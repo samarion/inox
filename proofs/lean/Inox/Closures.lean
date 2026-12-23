@@ -1,5 +1,7 @@
+import Inox.Joined.Truth
 import Inox.ParamFacts
 import Inox.Simplified
+import Inox.Steps.Exact
 import Inox.Steps.Table
 
 /-!
@@ -3943,6 +3945,119 @@ theorem refinesT_PropImplies_2 (hO : O.Sound) {Fs : List Fact} {a b b' : Expr}
   · cases ht
   · cases ht
 
+/-- Where an expression evaluates as `b` does in `env'`, it holds or fails as `b` does there, with
+some fuel. -/
+theorem truth_of_eval (hO : O.Sound) {n : Int} {env env' : Env} {e b : Expr} {r : Bool}
+    (hv : feval noGraph O P n env e = feval noGraph O P n env' b)
+    (h : ftruth noGraph O P n env' b = .Ok r) : ∃ m, ftruth noGraph O P m env e = .Ok r := by
+  obtain ⟨v, hv1, hvt⟩ := ftruth_vt h
+  exact vt_ftruth hO (hv.trans hv1) hvt
+
+theorem refinesT_Assume_2 (hO : O.Sound) {Fs : List Fact} {q a a' : Expr}
+    (h : RefinesT O P (Fs ++ [.holds q]) a a') : RefinesT O P Fs (.Assume q a) (.Assume q a') := by
+  intro fuel env r hF ht
+  obtain ⟨hq, ha⟩ := Inox.Joined.ftruth_assume hO Inox.FLocal.asmC_local ht
+  obtain ⟨m, hm⟩ := h fuel env r (holds_app hF (holds_true hq)) ha
+  refine truth_of_eval (n := max fuel m) hO ?_ (truth_up hO (by omega) hm)
+  rw [fevalA, bool_up hO hq (by omega)]; simp
+
+theorem refinesT_PropAssume_1 (hO : O.Sound) {Fs : List Fact} {q q' a : Expr}
+    (h : RefinesT O P Fs q q') : RefinesT O P Fs (.PropAssume q a) (.PropAssume q' a) := by
+  intro fuel env r hF ht
+  obtain ⟨hq, ha⟩ := Inox.Joined.ftruth_propAssume hO Inox.FLocal.asmC_local ht
+  obtain ⟨n, hn⟩ := (Inox.FMono.asmC_as_iff hO).1 hq
+  obtain ⟨m, hm⟩ := h (max fuel n) env true (facts_mono hO (by omega) hF)
+    (truth_up hO (by omega) hn)
+  refine truth_of_eval hO ?_ ha
+  rw [fevalA, (Inox.FMono.asmC_as_iff hO).2 ⟨m, hm⟩]
+
+theorem refinesT_PropAssume_2 (hO : O.Sound) {Fs : List Fact} {q a a' : Expr}
+    (h : RefinesT O P Fs a a') : RefinesT O P Fs (.PropAssume q a) (.PropAssume q a') := by
+  intro fuel env r hF ht
+  obtain ⟨hq, ha⟩ := Inox.Joined.ftruth_propAssume hO Inox.FLocal.asmC_local ht
+  obtain ⟨m, hm⟩ := h fuel env r hF ha
+  refine truth_of_eval hO ?_ hm
+  rw [fevalA, hq]
+
+theorem refinesT_IfExpr_2 (hO : O.Sound) {Fs : List Fact} {c a a' b : Expr}
+    (h : RefinesT O P (Fs ++ [.holds c]) a a') :
+    RefinesT O P Fs (.IfExpr c a b) (.IfExpr c a' b) := by
+  intro fuel env r hF ht
+  obtain ⟨t, hc, ha⟩ := Inox.Joined.ftruth_ite hO Inox.FLocal.asmC_local ht
+  cases t with
+  | true =>
+    obtain ⟨m, hm⟩ := h fuel env r (holds_app hF (holds_true hc)) ha
+    refine truth_of_eval (n := max fuel m) hO ?_ (truth_up hO (by omega) hm)
+    rw [fevalA, bool_up hO hc (by omega)]; simp
+  | false => exact truth_of_eval hO (by rw [fevalA, hc]; simp) ha
+
+theorem refinesT_IfExpr_3 (hO : O.Sound) {Fs : List Fact} {c a b b' : Expr}
+    (h : RefinesT O P (Fs ++ [.holds (.Not c)]) b b') :
+    RefinesT O P Fs (.IfExpr c a b) (.IfExpr c a b') := by
+  intro fuel env r hF ht
+  obtain ⟨t, hc, ha⟩ := Inox.Joined.ftruth_ite hO Inox.FLocal.asmC_local ht
+  cases t with
+  | true => exact truth_of_eval hO (by rw [fevalA, hc]; simp) ha
+  | false =>
+    obtain ⟨m, hm⟩ := h fuel env r (holds_app hF (holds_false hc)) ha
+    refine truth_of_eval (n := max fuel m) hO ?_ (truth_up hO (by omega) hm)
+    rw [fevalA, bool_up hO hc (by omega)]; simp
+
+theorem refinesT_Let_2 (hO : O.Sound) {Fs : List Fact} {x : Id} {v b b' : Expr}
+    (h : RefinesT O P (letFacts Fs x v) b b') : RefinesT O P Fs (.Let x v b) (.Let x v b') := by
+  intro fuel env r hF ht
+  obtain ⟨w, hw, hb⟩ := Inox.Joined.ftruth_let hO Inox.FLocal.asmC_local ht
+  obtain ⟨m, hm⟩ := h fuel _ r (letFacts_hold Inox.FLocal.asmC_local hw hF) hb
+  refine truth_of_eval (n := max fuel m) hO ?_ (truth_up hO (by omega) hm)
+  rw [fevalA, ok_up hO hw (by omega)]
+
+/-- A conditional on a proposition holds or fails as the branch that its condition takes. -/
+theorem truth_propIf (hO : O.Sound) {n m : Int} {env : Env} {c a b : Expr} {t r : Bool}
+    (hc : ftruth noGraph O P n env c = .Ok t)
+    (h : ftruth noGraph O P m env (if t then a else b) = .Ok r) :
+    ∃ k, ftruth noGraph O P k env (.PropIf c a b) = .Ok r := by
+  refine ⟨max n m, ?_⟩
+  rw [ftruthA, truth_up hO (by omega) hc]
+  cases t <;> simpa using truth_up hO (show m ≤ max n m by omega) h
+
+theorem refinesT_PropIf_1 (hO : O.Sound) {Fs : List Fact} {c c' a b : Expr}
+    (h : RefinesT O P Fs c c') : RefinesT O P Fs (.PropIf c a b) (.PropIf c' a b) := by
+  intro fuel env r hF ht
+  obtain ⟨t, hc, ha⟩ := Inox.Joined.ftruth_propIf ht
+  obtain ⟨m, hm⟩ := h fuel env t hF hc
+  exact truth_propIf hO hm ha
+
+theorem refinesT_PropIf_2 (hO : O.Sound) {Fs : List Fact} {c a a' b : Expr}
+    (h : RefinesT O P Fs a a') : RefinesT O P Fs (.PropIf c a b) (.PropIf c a' b) := by
+  intro fuel env r hF ht
+  obtain ⟨t, hc, ha⟩ := Inox.Joined.ftruth_propIf ht
+  cases t with
+  | true =>
+    obtain ⟨m, hm⟩ := h fuel env r hF ha
+    exact truth_propIf hO hc hm
+  | false => exact truth_propIf hO hc ha
+
+theorem refinesT_PropIf_3 (hO : O.Sound) {Fs : List Fact} {c a b b' : Expr}
+    (h : RefinesT O P Fs b b') : RefinesT O P Fs (.PropIf c a b) (.PropIf c a b') := by
+  intro fuel env r hF ht
+  obtain ⟨t, hc, ha⟩ := Inox.Joined.ftruth_propIf ht
+  cases t with
+  | true => exact truth_propIf hO hc ha
+  | false =>
+    obtain ⟨m, hm⟩ := h fuel env r hF ha
+    exact truth_propIf hO hc hm
+
+theorem refinesT_PropEquals (hO : O.Sound) {Fs : List Fact} {a a' b b' : Expr}
+    (h1 : RefinesT O P Fs a a') (h2 : RefinesT O P Fs b b') :
+    RefinesT O P Fs (.PropEquals a b) (.PropEquals a' b') := by
+  intro fuel env r hF ht
+  obtain ⟨s, t, hs, hu, rfl⟩ := Inox.Joined.ftruth_propEquals ht
+  obtain ⟨m, hm⟩ := h1 fuel env s hF hs
+  obtain ⟨k, hk⟩ := h2 fuel env t hF hu
+  refine ⟨max m k, ?_⟩
+  rw [ftruthA, truth_up hO (show m ≤ max m k by omega) hm,
+    truth_up hO (show k ≤ max m k by omega) hk]
+
 /-- A quantifier of a ground Boolean body `c`, whose value is `x`, holds or fails as `x` says,
 unless it holds over parameters whose types may have no values. -/
 theorem forall_ground (hO : O.Sound) {n : Nat} {ps : List Param} {c : Expr} {x y : Bool}
@@ -4150,14 +4265,17 @@ def anorm (e : Expr) : Expr :=
   | _ => e
 
 /-- `logic` over propositions: wherever the atoms of `t` and `t'` have results that `PairOk`
-allows and `t` holds or fails, `t'` does the same. At most 6 atoms are told apart. -/
-def propLogicCheck (t t' : Expr) : Bool :=
+allows and `t` holds or fails, `t'` does the same, where the atoms whose values are Booleans, by
+the facts `Fs`, hold or fail as these say. At most 6 atoms are told apart. -/
+def propLogicCheck (cs : List Constructor) (Fs : List Fact) (t t' : Expr) : Bool :=
   let all := (tatoms 1000 t ++ tatoms 1000 t').map anorm
   let A := dedup all
+  let B := A.map (Inox.Steps.Exact.boolVal cs Fs 1000)
   decide (A.length ≤ 6) &&
   all.all (fun a => A.any fun b => Inox.Lowered.exprEq 1000 b a) &&
   (assignsP A.length).all fun vals =>
     let ρ := fun a => lookupP (A.zip vals) (anorm a)
+    (B.zip vals).any (fun (b, p) => b && decide (p.1 ≠ p.2)) ||
     match teval (fun a => (ρ a).1) (fun a => (ρ a).2) 1000 t with
     | some (.val b) =>
       decide (teval (fun a => (ρ a).1) (fun a => (ρ a).2) 1000 t' = some (.val b))
@@ -4166,6 +4284,20 @@ def propLogicCheck (t t' : Expr) : Bool :=
 
 section
 variable {O : Oracle} {P : Program} {S : Bool}
+
+/-- Where the values of an expression are Booleans, it holds or fails as its result says. -/
+theorem truth4_of_bool {fuel : Int} {env : Env} {e : Expr}
+    (h : ∀ v, feval noGraph O P fuel env e = .Ok v → ∃ b, v = .BoolV b) :
+    truth4 (ftruth noGraph O P fuel env e) = res4 (feval noGraph O P fuel env e) := by
+  have hf : Inox.FMono.propForm e = false := by
+    refine Bool.eq_false_iff.mpr fun hp => ?_
+    obtain ⟨b, hb⟩ := h _ (Inox.FMono.feval_propForm hp)
+    cases hb
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf]
+  cases hv : feval noGraph O P fuel env e with
+  | Ok v => obtain ⟨b, rfl⟩ := h v hv; rfl
+  | Stuck => rfl
+  | OutOfFuel => rfl
 
 /-- Where an expression of Boolean shape has a result, it holds or fails as that says. -/
 theorem truth4_boolShaped {fuel : Int} {env : Env} {e : Expr} (h : boolShaped 1000 e = true) :
@@ -4366,9 +4498,11 @@ theorem anorm_val (hO : O.Sound) (fuel : Int) (env : Env) (a : Expr) :
   · rfl
 
 /-- `logic` over propositions keeps whether the proposition holds or fails. -/
-theorem propLogicCheck_refinesT (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
-    (h : propLogicCheck t t' = true) : RefinesT O P Fs t t' := by
-  intro fuel env r _ ht
+theorem propLogicCheck_refinesT (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
+    (hP : P = .Program fns cs ss is eqm ft) {Fs : List Fact} {t t' : Expr}
+    (h : propLogicCheck cs Fs t t' = true) : RefinesT O P Fs t t' := by
+  intro fuel env r hF ht
   refine ⟨fuel, ?_⟩
   unfold propLogicCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
@@ -4385,6 +4519,15 @@ theorem propLogicCheck_refinesT (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
       obtain ⟨a, _, rfl⟩ := List.mem_map.mp hv
       exact pairOk_val)
     rwa [List.length_map] at this)
+  rw [Bool.or_eq_true] at hc
+  replace hc := hc.resolve_left fun hb => by
+    obtain ⟨⟨b, p⟩, hm, hb⟩ := List.any_eq_true.mp hb
+    rw [List.zip_map', List.mem_map] at hm
+    obtain ⟨a, -, ha⟩ := hm
+    cases ha
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hb
+    subst hP
+    exact hb.2 (truth4_of_bool fun v hv => Inox.Steps.Exact.boolVal_eval hF 1000 a hb.1 hv).symm
   have hcongr : ∀ e, (∀ a ∈ tatoms 1000 e, a ∈ L) →
       teval (fun a => (lookupP (A.zip (A.map val)) (anorm a)).1)
         (fun a => (lookupP (A.zip (A.map val)) (anorm a)).2) 1000 e =
@@ -4413,7 +4556,7 @@ end
 
 /-- `e` where the subterm at the position `p` is what `r` makes of it, through the connectives
 of propositions and the quantifiers: at the other positions, it is what `fb` makes of the term
-under the position, with the facts `Fs`. In the body of a quantifier, the facts are none. The
+under the position, with the facts `Fs`. In the body of a quantifier, the facts are those of `pf`. The
 body of an existential quantifier, `(not (forall ps (not b)))`, is its position 2. Under a
 quantifier whose body is not a proposition, the body is rewritten by `fq`, with the parameters of
 the quantifier: a Boolean body that gets stuck makes an instance that the quantifier skips, so
@@ -4435,6 +4578,19 @@ def rewriteT (pf : List Fact → List Param → List Fact) (r : List Fact → Ex
   | Fs, (i + 1) :: p, .PropOr es => (atIdx (rewriteT pf r fb fq Fs p) i es).map .PropOr
   | Fs, 1 :: p, .PropImplies a b => (rewriteT pf r fb fq Fs p a).map (.PropImplies · b)
   | Fs, 2 :: p, .PropImplies a b => (rewriteT pf r fb fq Fs p b).map (.PropImplies a ·)
+  | Fs, 2 :: p, .Assume q a => (rewriteT pf r fb fq (Fs ++ [.holds q]) p a).map (.Assume q ·)
+  | Fs, 1 :: p, .PropAssume q a => (rewriteT pf r fb fq Fs p q).map (.PropAssume · a)
+  | Fs, 2 :: p, .PropAssume q a => (rewriteT pf r fb fq Fs p a).map (.PropAssume q ·)
+  | Fs, 2 :: p, .IfExpr c a b =>
+    (rewriteT pf r fb fq (Fs ++ [.holds c]) p a).map (.IfExpr c · b)
+  | Fs, 3 :: p, .IfExpr c a b =>
+    (rewriteT pf r fb fq (Fs ++ [.holds (.Not c)]) p b).map (.IfExpr c a ·)
+  | Fs, 2 :: p, .Let x v b => (rewriteT pf r fb fq (letFacts Fs x v) p b).map (.Let x v ·)
+  | Fs, 1 :: p, .PropIf c a b => (rewriteT pf r fb fq Fs p c).map (.PropIf · a b)
+  | Fs, 2 :: p, .PropIf c a b => (rewriteT pf r fb fq Fs p a).map (.PropIf c · b)
+  | Fs, 3 :: p, .PropIf c a b => (rewriteT pf r fb fq Fs p b).map (.PropIf c a ·)
+  | Fs, 1 :: p, .PropEquals a b => (rewriteT pf r fb fq Fs p a).map (.PropEquals · b)
+  | Fs, 2 :: p, .PropEquals a b => (rewriteT pf r fb fq Fs p b).map (.PropEquals a ·)
   | Fs, p, e => fb Fs p e
 
 section
@@ -4484,9 +4640,35 @@ theorem rewriteT_refines (hO : O.Sound) {pf : List Fact → List Param → List 
       exact refinesT_PropImplies_1 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
       exact refinesT_PropImplies_2 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ hb)
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_Assume_2 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_PropAssume_1 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_PropAssume_2 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_IfExpr_2 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_IfExpr_3 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_Let_2 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_PropIf_1 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_PropIf_2 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_PropIf_3 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_PropEquals hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha) refinesT_refl
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_PropEquals hO refinesT_refl
+        (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
     · exact refinesT_of hO (hfb _ _ _ _ h)
 termination_by _ p => p.length
-decreasing_by all_goals (clear hpf hr hfb hfq; simp_all)
+decreasing_by
+  all_goals
+    have hl := congrArg List.length ‹(_ : List Nat) = _ :: _›
+    rw [hl]; exact Nat.lt_succ_self _
 
 end
 
@@ -4548,7 +4730,7 @@ def stepX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : 
   let s := renameStep e s0
   (stepV cs ss fns fe s Fs s.pos e).or
     (rewriteT (bodyFacts cs ss) (fun Fs t => if (s.rule == "unused" && unusedCheck t s.result) ||
-        (s.rule == "logic" && propLogicCheck t s.result) ||
+        (s.rule == "logic" && propLogicCheck cs Fs t s.result) ||
         Inox.Steps.truthCheck false s.rule Fs t s.result then some s.result
       else none) (stepV cs ss fns fe s) (stepQ cs ss fns fe s) Fs s.pos e)
 
@@ -4759,7 +4941,7 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
       rcases hc with (hc | hc) | hc
       · exact unusedCheck_refinesT hO hc.2
-      · exact propLogicCheck_refinesT hO hc.2
+      · exact propLogicCheck_refinesT hO hP hc.2
       · exact Inox.Steps.truthCheck_refines hO (fun h => by cases h) hTW hc
     · cases ht
 

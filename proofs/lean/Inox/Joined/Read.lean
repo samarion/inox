@@ -1190,9 +1190,10 @@ def InputRead.sorted (R : InputRead) : Program :=
   .Program [] R.ctors R.sorts [] .NoFunctionEquality .PartialFunctions
 
 /-- The facts of the types of the variables of the input: they have values of these types, those of
-primitive types primitive values, and no type argument binds a type parameter. -/
+primitive types primitive values, and no type argument binds a type parameter; and which functions
+give Booleans. -/
 def InputRead.varFacts (R : InputRead) : List Fact :=
-  .noTys :: R.vars.flatMap fun p => ((R.vars.lookup p.1).map fun T =>
+  .noTys :: (Inox.Steps.Exact.boolFns R.funs).map .boolFn ++ R.vars.flatMap fun p => ((R.vars.lookup p.1).map fun T =>
     Inox.Closures.tyFacts R.ctors R.sorts true p.1 (R.tyOf p.1 T)).getD []
 
 /-- The facts that hold of the variables of the input: they have values of their types, and
@@ -4173,8 +4174,10 @@ theorem varFacts_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) (n : Int) :
     ∀ f ∈ R.varFacts, f.Holds O R.program n (.Env [] bs) := by
   intro f hf
-  rcases List.mem_cons.mp hf with rfl | hf
-  · rfl
+  rcases List.mem_append.mp hf with hf | hf
+  · rcases List.mem_cons.mp hf with rfl | hf
+    · rfl
+    · exact Inox.Steps.Exact.boolFns_hold n _ f hf
   obtain ⟨p, -, hf⟩ := List.mem_flatMap.mp hf
   cases hT : R.vars.lookup p.1 with
   | none => simp [hT] at hf

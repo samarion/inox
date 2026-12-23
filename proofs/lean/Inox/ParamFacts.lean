@@ -43,9 +43,10 @@ def isNoTys : Fact → Bool
   | _ => false
 
 /-- Whether the fact remains where variables `xs` are bound, with any fuel: it says what a
-variable that isn't one of them is, or that no type argument binds a type parameter. -/
+variable that isn't one of them is, that no type argument binds a type parameter, or what the
+calls of a function are. -/
 def keepFact (xs : List Id) : Fact → Bool
-  | .noTys => true
+  | .noTys | .boolFn _ => true
   | .typed x _ | .prim x => !xs.contains x
   | _ => false
 
@@ -121,6 +122,7 @@ theorem keepFact_hold {xs : List Id} {f : Fact} (h : keepFact xs f = true)
     exact ⟨w, (hE _ h).trans hw, hp⟩
   · obtain ⟨w, hw, hp⟩ := hf
     exact ⟨w, (hE _ h).trans hw, hp⟩
+  · exact hf
   · exact hf
 
 theorem parFacts_hold (hO : O.Sound) (hTW : O.TypingWF P) {nt : Bool} {tys : List TypeBinding}
