@@ -179,8 +179,8 @@ end
 its element and of its rest. -/
 def setPartsOf (qs : List Expr) : List (Id × Id × Id) := (qs.flatMap (sdOf 8)).eraseDups
 
-/-- The type of `e`, which is one of the variables `Γ` or a field of one of these types: of a constructor
-that is the only one of its datatype, or that `K` says that the value is of. -/
+/-- The type of `e`, which is one of the variables `Γ`, or a component of a tuple or a field in one: of a
+constructor that is the only one of its datatype, or that `K` says that the value is of. -/
 def varPart (D : List Data) (Γ : List (Id × Ty)) (K : List (Expr × Id)) : Expr → Option Ty
   | .Variable y => Γ.lookup y
   | .ADTSelector a x => match findSel D x, varPart D Γ K a with
@@ -188,6 +188,9 @@ def varPart (D : List Data) (Γ : List (Id × Ty)) (K : List (Expr × Id)) : Exp
       if d.name == s && (d.ctors.length == 1 || K.any fun p => Inox.Lowered.exprEq 0 p.1 a &&
         ((findCtor D p.2).any fun q => q.2.1 == i)) then some T else none
     | _, _ => none
+  | .TupleSelect a i => match varPart D Γ K a with
+    | some (.TupleType Ts) => if 1 ≤ i then Ts[(i - 1).toNat]? else none
+    | _ => none
   | _ => none
 
 /-- `c` states nothing of the values of the variables `Γ`, where `K` holds: it is `true`, an equality of a part
@@ -305,9 +308,19 @@ theorem varPart_eval (hD : DataOk D) (hPD : ProgData D P)
     simp only [hlc]
     rw [select_field_params hps]
     exact hw
-  | case3 => intro T h; cases h
-  | case4 => intro T h; cases h
-  | case5 => intro T h; cases h
+  | case5 a i Ts ha hi ih =>
+    intro T hT
+    obtain ⟨v, he, hv⟩ := ih ha
+    obtain ⟨ws, rfl, hws⟩ := hasV_tuple hv
+    have hl := hws.length_eq
+    have hj := (List.getElem?_eq_some_iff.mp hT).1
+    have hw : ws[(i - 1).toNat]? = some ws[(i - 1).toNat] := List.getElem?_eq_getElem (by omega)
+    have hn := nth_succ_of_getElem? ws _ _ hw
+    rw [show (1 : Int) + ((i - 1).toNat : Int) = i by omega] at hn
+    refine ⟨_, ?_, Inox.Bridge.forall₂_getElem? hws hw hT⟩
+    rw [fevalA, he]
+    exact hn
+  | _ => intro T h; cases h
 
 theorem typingAtom_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}

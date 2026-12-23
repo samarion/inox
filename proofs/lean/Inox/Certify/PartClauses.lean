@@ -25,14 +25,18 @@ namespace Inox.Certify
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
 
-/-- The value `w`, of the type `U`, is the value `v` of the type `T` or a field of it, at any depth. -/
+/-- The value `w`, of the type `U`, is the value `v` of the type `T`, or a field of it or a component of a
+tuple in it, at any depth. -/
 inductive PartOf (D : List Data) (v : Value) (T : Ty) : Value → Ty → Prop
   | self : PartOf D v T v T
   | field {c : Id} {us : List Value} {d : Data} {i j : Nat} {fs : List (Id × Ty)} {w : Value} {f : Id × Ty}
       (h : PartOf D v T (.ADTV c [] us) (.ADTType d.name [])) (hc : findCtor D c = some (d, i, fs))
       (hw : us[j]? = some w) (hf : fs[j]? = some f) : PartOf D v T w f.2
+  | comp {us : List Value} {Ts : List Ty} {j : Nat} {w : Value} {U : Ty}
+      (h : PartOf D v T (.TupleV us) (.TupleType Ts)) (hw : us[j]? = some w) (hU : Ts[j]? = some U) :
+      PartOf D v T w U
 
-/-- The type of the term `t`, one of the variables `ys` or a field of one, with the tests of the
+/-- The type of the term `t`, one of the variables `ys` or a field or component of one, with the tests of the
 constructors that its selections are of. -/
 def partTy (D : List Data) (Γ : List (Id × Ty)) (ys : List Id) : SmtTerm → Option (List SmtTerm × Ty)
   | .UConst s A => ys.findSome? fun y => match Γ.lookup y with
@@ -47,6 +51,9 @@ def partTy (D : List Data) (Γ : List (Id × Ty)) (ys : List Id) : SmtTerm → O
           | none => none
         | none => none
       | none => none
+    | some (gs, .TupleType Ts) => match findTuple D (trTs D Ts), Ts[j]? with
+      | some d, some U => if s = nm d.name ∧ dd = d.decl ∧ i = 0 then some (gs, U) else none
+      | _, _ => none
     | _ => none
   | _ => none
 
@@ -108,6 +115,19 @@ theorem impsOf_holds {M : SmtModel} {c : SmtTerm} (hb : ∃ b, __smtx_model_eval
     | false => rw [hg, hb']; rfl
     | true => rw [hg, ih fun h' => h (List.forall_mem_cons.mpr ⟨hg, h'⟩)]; rfl
 
+/-- A selection of a constructor of a datatype, applied to as many fields as it has. -/
+theorem eval_sel {d : Data} {i j : Nat} {Fs : List SmtType} {us : List Value} {w : Value}
+    (hF : ctorFields (__smtx_dt_resolve (__smtx_dd_lookup (nm d.name) d.decl) d.decl) i = some Fs)
+    (hl : us.length = Fs.length) (hw : us[j]? = some w) {M : SmtModel} {a : SmtTerm}
+    (ha : __smtx_model_eval M a = applyVs (.DtCons (nm d.name) d.decl i) (us.map (trV D))) :
+    __smtx_model_eval M (.Apply (.DtSel (nm d.name) d.decl i j) a) = trV D w := by
+  simp only [__smtx_model_eval, ha, __smtx_model_eval_dt_sel, head_applyVs, __smtx_apply_head_value,
+    native_veq, native_ite, decide_true, ↓reduceIte]
+  rw [dt_num_sels d.decl, hF]
+  simp only [Option.map_some, Option.getD_some, ← hl]
+  have := arg_nth_applyVs (.DtCons (nm d.name) d.decl i) (us.map (trV D)) j (trV D w) (by simp [hw])
+  simpa using this
+
 /-- A field of a construction, and the test of its constructor. -/
 theorem eval_field (hD : DataOk D) {c : Id} {us : List Value} {d : Data} {i j : Nat}
     {fs : List (Id × Ty)} {w : Value} (hc : findCtor D c = some (d, i, fs)) (hl : us.length = fs.length)
@@ -115,13 +135,8 @@ theorem eval_field (hD : DataOk D) {c : Id} {us : List Value} {d : Data} {i j : 
     (ha : __smtx_model_eval M a = trV D (.ADTV c [] us)) :
     __smtx_model_eval M (.Apply (.DtSel (nm d.name) d.decl i j) a) = trV D w := by
   obtain ⟨hd, hi⟩ := findCtor_spec hc
-  simp only [__smtx_model_eval, ha, __smtx_model_eval_dt_sel, trV, hc,
-    trVs_eq, head_applyVs, __smtx_apply_head_value, native_veq, native_ite, decide_true,
-    ↓reduceIte]
-  rw [dt_num_sels d.decl, ctorFields_data hD hd, hi]
-  simp only [Option.map_some, Option.getD_some, List.length_map, ← hl]
-  have := arg_nth_applyVs (.DtCons (nm d.name) d.decl i) (us.map (trV D)) j (trV D w) (by simp [hw])
-  simpa using this
+  refine eval_sel (us := us) (Fs := _) (by rw [ctorFields_data hD hd, hi]; rfl) (by simpa using hl) hw ?_
+  rw [ha]; simp only [trV, hc, trVs_eq]
 
 variable (D) in
 /-- The value of the term is a field, of the type `T`, of the value of one of the variables `ys`. -/
@@ -186,6 +201,20 @@ theorem partTy_sound (hD : DataOk D) {Γ : List (Id × Ty)} {ys : List Id} {env 
     have hw : us[j]? = some us[j] := List.getElem?_eq_getElem (by omega)
     exact ⟨y, hy, T0, v, us[j], h1, h2, .field h3 hc' hw hj,
       Inox.Bridge.forall₂_getElem? hvs hw (by simp [hj]), eval_field hD hc' hlen hw h5⟩
+  | case7 s dd i j a gs Ts ha d U hj hd he ih =>
+    intro gs' T h
+    obtain ⟨rfl, rfl, rfl⟩ := he
+    cases h
+    obtain ⟨ih1, ih2⟩ := ih ha
+    refine ⟨ih1, fun h => ?_⟩
+    obtain ⟨y, hy, T0, v, w, h1, h2, h3, h4, h5⟩ := ih2 h
+    obtain ⟨us, rfl, hvs⟩ := hasV_tuple h4
+    have hjl := (List.getElem?_eq_some_iff.mp hj).1
+    have hl := hvs.length_eq
+    have hw : us[j]? = some us[j] := List.getElem?_eq_getElem (by omega)
+    exact ⟨y, hy, T0, v, us[j], h1, h2, .comp h3 hw hj, Inox.Bridge.forall₂_getElem? hvs hw hj,
+      eval_sel (tupSorts_spec (findTuple_spec hd).2).2 (by simp [trTs_eq, hl]) hw
+        (h5.trans (trV_tuple hD hd hvs))⟩
   | _ => intro gs T h; cases h
 
 /-- The clauses of the fields hold in a model where the calls and the variables agree with a solution
