@@ -1529,10 +1529,14 @@ def mergesTypedCheck (R : InputRead) (is : List Interpretation) : Bool :=
         mergeTyOk (!R.total) T' && (!R.total || mergeKeysPrim T')
 
 /-- The interpretations `is` are merges that are typed (`mergesTypedCheck`), and the uninterpreted
-functions of `R` have type parameters: then `is` is typed as `InputRead.InterpsTyped` asks. The functions
-of the input have no contracts to hold. -/
+functions of `R` have type parameters: then `is` is typed as `InputRead.InterpsTyped` asks, where the
+contracts of `R` hold (`interpsTyped_of_merges`). -/
+def mergesOnlyCheck (R : InputRead) (is : List Interpretation) : Bool :=
+  R.unintTys.all (fun (_, tparams, _) => !tparams.isEmpty) && mergesTypedCheck R is
+
+/-- `mergesOnlyCheck`, where the functions of the input have no contracts to hold. -/
 def interpsTypedCheck (R : InputRead) (is : List Interpretation) : Bool :=
-  R.contracts.isEmpty && R.unintTys.all (fun (_, tparams, _) => !tparams.isEmpty) && mergesTypedCheck R is
+  R.contracts.isEmpty && mergesOnlyCheck R is
 
 theorem partialFns_program (R : InputRead) : partialFns R.program = !R.total := by
   unfold InputRead.program; cases R.total <;> rfl
@@ -1559,17 +1563,24 @@ theorem mergesTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpret
   refine ⟨h1, h2, fun ht => mergeInterp_refined hO hT1 (hT.2.resolve_left ?_) hn⟩
   simpa using ht
 
+theorem interpsTyped_of_merges (hO : O.Sound) {R : InputRead} {is : List Interpretation}
+    (hadm : ∀ K V, keyTy K = true → keyTy V = true → MergeAdm O { R with interps := is }.program K V)
+    (h : mergesOnlyCheck R is = true) (hC : InputRead.ContractsHold O { R with interps := is }) :
+    InputRead.InterpsTyped O { R with interps := is } := by
+  simp only [mergesOnlyCheck, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨hu, hi⟩ := h
+  refine ⟨hC, fun f T hf => ?_, fun f tparams T hf tps ps b hb hl =>
+    mergesTyped_of_check (R := { R with interps := is }) hO hadm hi hf hb hl⟩
+  have := hu _ hf
+  simp at this
+
 theorem interpsTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation}
     (hadm : ∀ K V, keyTy K = true → keyTy V = true → MergeAdm O { R with interps := is }.program K V)
     (h : interpsTypedCheck R is = true) :
     InputRead.InterpsTyped O { R with interps := is } := by
-  simp only [interpsTypedCheck, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨hc, hu⟩, hi⟩ := h
-  refine ⟨fun c hm => ?_, fun f T hf => ?_, fun f tparams T hf tps ps b hb hl =>
-    mergesTyped_of_check (R := { R with interps := is }) hO hadm hi hf hb hl⟩
-  · have hm : c ∈ R.contracts := hm
-    rw [hc] at hm; cases hm
-  · have := hu _ hf
-    simp at this
+  simp only [interpsTypedCheck, Bool.and_eq_true, List.isEmpty_iff] at h
+  refine interpsTyped_of_merges hO hadm h.2 fun c hm => ?_
+  have hm : c ∈ R.contracts := hm
+  rw [h.1] at hm; cases hm
 
 end Inox.BagInput.MergeTyped

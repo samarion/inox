@@ -197,20 +197,55 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Instance) 
 
 /-! ## Inputs without functions -/
 
-/-- **The input of a certificate that `check` accepts has no solution, whatever its interpretations,
-where the encoded input has none** with typed interpretations of merges of maps. -/
+/-- `contractsCheck` doesn't read the interpretations of the input. -/
+theorem contractsCheck_interps (certificate : Logos.Sexp) (R0 Re : InputRead) (is : List Interpretation) :
+    contractsCheck certificate { R0 with interps := is } Re = contractsCheck certificate R0 Re := by
+  unfold contractsCheck
+  rw [show Re = { Re with interps := Re.interps } from rfl, coverageOf_interps]
+  rfl
+
+/-- **The contracts of the encoded input hold** where `check` and `contractsCheck` accept it and those
+of the input hold, with the interpretations `encodedInterps`. -/
+theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {certificate : Logos.Sexp}
+    {R0 Re : InputRead} (hcc : contractsCheck certificate R0 Re = true) (hC0 : R0.ContractsHold O) :
+    InputRead.ContractsHold O { Re with interps := encodedInterps certificate R0 Re } := by
+  unfold contractsCheck at hcc
+  split at hcc
+  · next L C hC =>
+    have hi : ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).interps =
+        mergeInterps C.plain.sig { Re with interps := encodedInterps certificate R0 Re } := by
+      simp only [encodedInterps, hC]
+      rfl
+    obtain ⟨hok, h⟩ := coverageOf_sound hC
+    rw [← checkAt_interps' L C R0 Re (encodedInterps certificate R0 Re)] at h
+    simp only [checkAt, Bool.and_eq_true, List.isEmpty_iff] at h
+    obtain ⟨⟨⟨-, -⟩, hun⟩, h⟩ := h
+    obtain ⟨hFs0, -, hB⟩ := coverCheck_base hO hTW hok h (.of_eq hi)
+    have hFs : C.FunsIn O R0.program ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).program
+        (elemTy C.elems) :=
+      ⟨hFs0.1, fun f is _ _ hl => by simp [CSig.sig, hun, entryAt] at hl, hFs0.2⟩
+    exact contractsHold_of_keep (Sig.Extends.refl _) hB (sigOk_sound hok.1) (Coverage.funs hok hFs) hTW
+      hC0 hcc
+  · cases hcc
+
+/-- **The input of a certificate that `check` accepts has no solution, where the encoded input has
+none** with typed interpretations of merges of maps, at interpretations of the input under which its
+contracts hold. -/
 theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
     (hTW : O.TypingWF { Re with interps := encodedInterps certificate R0 Re }.program)
-    (h : check certificate R0 Re = true)
-    (ht : interpsTypedCheck Re (encodedInterps certificate R0 Re) = true) (is : List Interpretation)
+    (h : check certificate R0 Re = true) (hcc : contractsCheck certificate R0 Re = true)
+    (ht : mergesOnlyCheck Re (encodedInterps certificate R0 Re) = true) (is : List Interpretation)
+    (hC0 : InputRead.ContractsHold O { R0 with interps := is })
     (hno : InputRead.InterpsTyped O { Re with interps := encodedInterps certificate R0 Re } →
       ∀ vs, ¬ InputSolution O { Re with interps := encodedInterps certificate R0 Re } vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro vs hs
   rw [← check_interps _ _ _ is] at h
+  rw [← contractsCheck_interps _ _ _ is] at hcc
   obtain ⟨vs', hs'⟩ := solution_encoded hO hTW.toAnswered h hs
-  rw [encodedInterps_interps_input] at hs'
-  exact hno (interpsTyped_of_check hO (fun K V _ _ _ _ _ _ _ _ => hTW.admits _ _) ht) vs' hs'
+  have hC := contractsHold_encoded hO hTW.toAnswered hcc hC0
+  rw [encodedInterps_interps_input] at hs' hC
+  exact hno (interpsTyped_of_merges hO (fun K V _ _ _ _ _ _ _ _ => hTW.admits _ _) ht hC) vs' hs'
 
 /-! ## The check of a certificate -/
 

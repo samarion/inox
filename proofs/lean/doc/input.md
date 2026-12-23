@@ -500,7 +500,9 @@ the certificate check doesn't use `varsOf`.
 - datatypes with type parameters that hold bags, as arguments of functions, at bit vectors or
   floating-point numbers;
 - sorts with an equality of their own that have type parameters or function fields;
-- functions and lambdas with type parameters, and functions with contracts;
+- functions and lambdas with type parameters, and contracts of functions whose parameters or result are
+  of types with bags or functions, or whose refinements don't encode to themselves (the encoded input
+  drops these contracts; see below);
 - uninterpreted functions whose types have type parameters;
 - partial functions together with assumptions of propositions.
 
@@ -583,7 +585,18 @@ interpretations of that function as the merge at the type arguments of the merge
 (`Sig.mergeTys`, `MergeIn`, `mergeIn_of`), here two types without type parameters
 (`mergeTysCheck`, `CSig.mergeAt`, which the coverage fills with the merges of the encoded constraints
 and bodies). `bagsWhy` still takes encoded inputs without uninterpreted functions, until these
-interpretations are typed (`InterpsTyped`). The
+interpretations are typed (`InterpsTyped`). The encoded input assumes the contracts of its functions
+that encode those of the input ([`BagInput/ContractsEnc.lean`](../Inox/BagInput/ContractsEnc.lean)):
+`keepContract` keeps a contract of a function without type parameters of the coverage, total and
+without assumptions, of a contract of the input at the same parameters and result, whose parameters
+and result are of pure types with refinements that encode to themselves (`paramsCheck`, `refsCheck`);
+`bagsWhy` drops the others (`keptContracts`) and checks that all those left are kept
+(`contractsCheck`). These hold where those of the input do (`contractsHold_of_keep`): the closures of
+the two bodies relate (`Encoded.Rel.closure`), the values of the parameters and results relate to
+themselves, and the types of these are the same in both programs (`refsOver_iff`), so the contract of
+the input gives that of the encoded input both ways (`contract_of_rel`, `contract_enc`). The same
+check (`unintInterpsCheck`) keeps them next to uninterpreted functions, under the oracle of the encoded
+input (`allInterps_typed`). The
 types of its variables are those that quantifiers may range over (`ParamKind`), so
 that each value of a variable relates to a value of the encoded type
 (`param_alike`), with the relation of elements that `base_exists` gives. The values
