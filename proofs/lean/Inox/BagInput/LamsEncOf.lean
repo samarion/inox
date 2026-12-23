@@ -130,7 +130,7 @@ theorem lamTypedCheck_withSub {N : Names} {P Pe : Program} {Gi Ge : List Inst}
     {Cc : List (LambdaEntry × LamCert)} (hcl : certClosed N Cc = true)
     (ht : lamTypedCheck N P Gi Pe Ge Cc = true) (s : List Param) :
     lamTypedCheck N P Gi Pe Ge (Cc.map (withSub s)) = true := by
-  simp only [lamTypedCheck, Bool.and_eq_true] at ht ⊢
+  simp only [lamTypedCheck] at ht ⊢
   simp only [certClosed, List.all_eq_true, List.forall_mem_map] at hcl ht ⊢
   rintro ⟨⟨ps, b, ctx⟩, c⟩ hp
   have h1 := ht _ hp

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FnApply
+import Inox.ReadsDeclared
 import Inox.SortTyping
 import Inox.Joined.Read
 import Inox.Lowered.TypingOf
@@ -133,7 +134,9 @@ theorem const_admissible (hO : O.Sound) {b : Expr} {w : Value} {k : Kind}
     cases b <;> simp only [constVal, reduceCtorEq] at h <;> simp only [type_of, constTy]
   have hpu : ∀ ss, pure_expr ss b = true := by
     intro ss; cases b <;> simp only [constVal, reduceCtorEq] at h <;> rfl
-  simp only [instances_ok, erase, value_checks, no_type_bindings, hts, hcb, hp, e, hpu, Bool.true_and, decide_true,
+  have hrd : ∀ ss, reads_declared ss ps b = true := fun ss => reads_declared_of_closed (fun x => by
+    cases b <;> simp only [constVal, reduceCtorEq] at h <;> rfl) ps
+  simp only [instances_ok, erase, value_checks, no_type_bindings, hts, hcb, hp, e, hpu, hrd, Bool.true_and, decide_true,
     Bool.or_eq_true, decide_eq_true_eq]
   exact .inl ⟨[], by simp [ctx_bound, ctx_covers, captured_typed, declared_params, ht, is_type]⟩
 

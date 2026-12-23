@@ -176,7 +176,7 @@ theorem fitAll_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true) (hU
 /-- **`FitAll` with functions with type parameters.** -/
 theorem fitAll_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true) (hU : UnintDecl C R0) :
     FitAll C R0 :=
-  fun gt hgt => fit_of_poly hel hf hgt hU
+  fun _ hgt => fit_of_poly hel hf hgt hU
 
 theorem fitBase_of_P (hf : fitCheckP C R0 = true) : fitBase C R0 = true := by
   simp only [fitCheckP, Bool.and_eq_true] at hf; exact hf.1

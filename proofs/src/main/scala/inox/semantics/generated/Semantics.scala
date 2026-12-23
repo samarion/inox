@@ -5111,6 +5111,12 @@ object Semantics {
         case Program(_, _, ss, _, _, _) => ss
       })
 
+    def reads_declared(ss: List[Sort], ps: List[Param], e: Expr): Boolean =
+      ((ps) match {
+        case Nil() => true
+        case Cons(Param(x, t), rest) => ((!(occurs_free(x, e)) || declared_type(ss, t)) && reads_declared(ss, rest, e))
+      })
+
     def no_type_bindings(tys: List[TypeBinding]): Boolean =
       ((tys) match {
         case Nil() => true

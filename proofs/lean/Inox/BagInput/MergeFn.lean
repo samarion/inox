@@ -83,7 +83,7 @@ theorem det_has_type_mergeFn {m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab :
       (mergeFnTy K V) (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) = true := by
     have := admissible_merge (O := O) (fs := fs) (is := is) (eq := eqs) (ft := ft) (s := K)
       (x := m) (y := m) (m0 := m) (a0 := m) (b0 := m) hK.erase hV.erase hK.subst hV.subst hK.fo
-      hma hmb hab (O.lambdas (.Program fs cs ss is eqs ft))
+      hK.declared hV.declared hma hmb hab (O.lambdas (.Program fs cs ss is eqs ft))
     simp only [admissible, erase_mergeTy hK.erase hV.erase, eq] at this ⊢
     exact this
   simp only [Oracle.rhsWith, mergeFnTy]

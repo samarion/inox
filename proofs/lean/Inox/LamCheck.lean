@@ -39,7 +39,7 @@ structure LamCert where
 /-- The context in which `value_checks` checks the captured values of a closure of an entry, as
 the substitution of its type bindings makes it. -/
 abbrev entryCtxS (sub : List Param) (ctx : List Param) : List Param :=
-  zip_params (param_ids ctx) (subst_params sub ctx)
+  zip_params (param_ids ctx) (erase_all (subst_params sub ctx))
 
 theorem entryCtx_eq (O : Oracle) (tys : List TypeBinding) (ctx : List Param) :
     entryCtx O tys ctx = entryCtxS (env_subst O tys) ctx := rfl
