@@ -1863,8 +1863,9 @@ def LaW (R : InputRead) (L : Link) (c : Id) (p : Id × Id) : Prop :=
 
 theorem laW_of_laOk {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {p : Id × Id}
     (h : LaOk R r L c p) : LaW R L c p := by
-  rcases h with ⟨hn, hl, -⟩ | ⟨g, Ts, U, hg, hA, hl, -⟩
+  rcases h with ⟨hn, hl, -⟩ | ⟨g, Ts, U, -, hg, -, hA, hl, -⟩ | ⟨g, Ts, U, hg, hA, hl, -⟩
   · exact .inl ⟨hn, hl⟩
+  · exact .inr ⟨g, Ts, U, hg, hA, hl⟩
   · exact .inr ⟨g, Ts, U, Link.capG_some hg, hA, hl⟩
 
 /-- A variable that `laTy` gives a type is as `LaW` asks. -/
@@ -7134,6 +7135,17 @@ theorem awit_has {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) 
   · exact ⟨.Env [] [], collV_has_type hO hTW hk⟩
   · exact ⟨_, ht⟩
 
+/-- A witness of a type of function values is of it, in an environment without variables of types. -/
+theorem awit_fn_has {O : Oracle} {Q : Program} {cg : Wits} {v : Value} {T : Ty} (hS : FnShape T)
+    (hek : cg.ek T = none) (h : AWitV O Q cg.ek v T) :
+    ∃ vars, O.has_type Q (.Env [] vars) v T = true := by
+  rcases h with h | ⟨s, tps, E, rfl, -, ht, -⟩ | ⟨-, vars, ht⟩ | ⟨k, hk⟩ | ⟨h, -⟩
+  · rcases hS with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> simp [WitV, WitV.WitV0, keptTy] at h
+  · rcases hS with ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> cases h
+  · exact ⟨vars, ht⟩
+  · rcases hS with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> cases v <;> simp [CollV] at hk
+  · rw [hek] at h; cases h
+
 /-- A witness of a type of elements that `cg` gives a kind is of it, in an environment without
 variables of types. -/
 theorem awit_el {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {cg : Wits} {v : Value}
@@ -11950,15 +11962,17 @@ theorem vk_cap {E : Id → Bool} {Cd : Vals} {T : Ty} {v v' : Value}
 end CapKinds
 
 /-- Whether the rules about lambdas know that the query passes, for the variable `q.1` that the lambda
-`c` of the link captures, the lowering of a value of its type by `q.2`: `q.1` is a function value, a
+`c` of the link captures, the lowering of a value of its type by `q.2`: `q.1` is a function value (a
+variable of the input, or one that `capG` reads as one, as a witness of a quantifier), a
 variable of the input that is lowered to `q.2` at the kind of its values, or of a type whose equality
 the lowering keeps, or a witness of tuples of such values. -/
 def Link.capOk (L : Link) (R : InputRead) (c : Id) (q : Id × Id) : Bool :=
   match L.ψ.lookup q.1 with
   | some _ => true
-  | none => eqKind (L.sig R).injSorts (valK L.τ (L.ds R) (L.ltTy c q.1)) &&
+  | none => (L.capG R c q.1).isSome ||
+    (eqKind (L.sig R).injSorts (valK L.τ (L.ds R) (L.ltTy c q.1)) &&
       L.capData R (L.ltTy c q.1) ||
-    (match L.pre q.2 with
+    match L.pre q.2 with
       | none => match L.ltTy c q.1 with
         | .TupleType Ts => Ts.all keptTy
         | _ => false
@@ -12220,8 +12234,9 @@ theorem laVal_has {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
     ∃ w, Has (L.sig R).kinds Cd (valK L.τ (L.ds R) (L.ltTy c q.1)) w ∧
       VK (L.sig R).cmap C (valK L.τ (L.ds R) (L.ltTy c q.1)) w (laVal cd R r L bs AW' q) CT := by
   have hψq := Link.capG_none hcg
-  rcases hq with ⟨-, -, hw1⟩ | ⟨_, _, _, h, -⟩
-  swap
+  rcases hq with ⟨-, -, hw1⟩ | ⟨_, _, _, -, h, -⟩ | ⟨_, _, _, h, -⟩
+  rotate_left
+  · rw [hcg] at h; cases h
   · rw [hψq] at h; cases h
   generalize L.ltTy c q.1 = T0 at hw1 hek hcd hpre ⊢
   suffices h : ∃ w, Has (L.sig R).kinds Cd (valK L.τ (L.ds R) T0) w ∧
@@ -12321,7 +12336,8 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT :
     (hng : L.ωg.any (·.2 == q.2) = false) {Ts : List Ty} (hT : L.ltTy c q.1 = .TupleType Ts)
     (hTs : Ts.all keptTy = true) :
     ∃ vs, laVal cd R r L bs AW' q = .TupleV vs ∧ List.Forall₂ WitV.WitV0 vs Ts := by
-  rcases hq with ⟨-, -, ⟨-, ⟨-, hwq, T, hTq⟩ | ⟨⟨q', hq', hqe⟩, -⟩⟩ | ⟨h, -⟩⟩ | ⟨_, _, _, h, -⟩
+  rcases hq with ⟨-, -, ⟨-, ⟨-, hwq, T, hTq⟩ | ⟨⟨q', hq', hqe⟩, -⟩⟩ | ⟨h, -⟩⟩ |
+    ⟨_, _, _, -, -, -, -, -, -, -, h, -⟩ | ⟨_, _, _, h, -⟩
   · have hm : q.2 ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map
         Prod.fst := List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩
     rw [hT] at hwq
@@ -12376,7 +12392,62 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT :
   · simp only [List.any_eq_false, beq_iff_eq] at hng
     exact absurd hqe (hng q' hq')
   · rw [hpq] at h; cases h
+  · rw [hT] at h; simp [witFnKind] at h
   · rw [hψq] at h; cases h
+
+/-- The value `laVal` that the query passes for a witness of function values that a lambda captures is
+the code of a function value of its type: the witness, or, where the quantifier has none, one that
+`0` is the code of. -/
+theorem laVal_fnWit {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {r : TermSteps} {L : Link} {bs : List Binding} {AW AW' : List (Id × Value)}
+    (hAWv : ∀ y T v, AW.lookup y = some v → (L.wkeys R).lookup y = some T →
+      y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
+      AwOk O cd R L (codesT O R.program cd) (linkCT O cd R L) T v)
+    (hAWw : ∀ y T, (L.wkeys R).lookup y = some T → AW'.lookup y = AW.lookup y)
+    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW)
+    (hW : WitsOk O R.program (L.wits R) (L.sig R).kinds (CodeTy O R L))
+    {q : Id × Id} {T : Ty} {g : Id} (hψq : L.ψ.lookup q.1 = none) (hpq : L.pre q.2 = none)
+    (hwq : (L.wkeys R).lookup q.2 = some T) (hk : witFnKind (L.wits R) T = some (.code g))
+    (hd : adtWitOk R L q.2 = true ∨ L.qfn R T = some g)
+    (hm : q.2 ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) :
+    ∃ w, Has (L.sig R).kinds (CodeTy O R L) (.code g) w ∧
+      VK (L.sig R).cmap (codesT O R.program cd) (.code g) w (laVal cd R r L bs AW' q)
+        (linkCT O cd R L) := by
+  have hS := (witFnKind_shape hk).1
+  have hlw := laVal.eq_def cd R r L bs AW' q
+  cases hA : AW.lookup q.2 with
+  | some v =>
+    obtain ⟨hwv, hr, -⟩ := hAWv _ _ _ hA hwq hm
+    have hek : (L.wits R).ek T = none := by
+      rcases hS with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩
+      · exact (L.wits R).ek_fn _ _
+      · exact (L.wits R).ek_pi _ _
+    have hct : L.witCodeTy R q.2 = T := by simp [Link.witCodeTy, hwq]
+    obtain ⟨ps, b, e, hv⟩ := awit_clo hO hTW hS hwv
+    have hvr := (hr hek).2.resolve_right fun ⟨_, _, h⟩ => by rw [hv] at h; simp [CollV] at h
+    simp only [hψq, hpq, hAWw _ _ hwq, hA, hct, Option.isSome_none, Bool.false_eq_true,
+      ite_false, witLow_none hek] at hlw
+    have hdf := df_witFn (cd := cd) (K := (L.sig R).ctors) (O := O) (v := v) hwq hk
+    rw [hct] at hdf
+    refine ⟨v, .code ?_, ?_⟩
+    · obtain ⟨vars, ht⟩ := awit_fn_has hS hek hwv
+      exact hW.fns T g hk vars v ht
+    · rw [hlw]
+      exact vk_of_vr_df codesT_plain (Cd := { code := fun _ w => ∃ ps b e, w = .ClosureV ps b e })
+        (sig_plain L R) (fun _ _ h => h) rfl hvr (.code ⟨ps, b, e, hv⟩) hdf
+  | none =>
+    rcases hd with hd | hd
+    · obtain ⟨v, hv⟩ := hAWadt _ hd
+      obtain ⟨b, hb, -⟩ := lookup_of_mem hv
+      rw [hA] at hb
+      cases hb
+    · obtain ⟨u, -, hH, hV⟩ := qfn_code (cd := cd) hO hTW hd (.Env [] []) 0 rfl
+      have h0 : laVal cd R r L bs AW' q = .IntV 0 := by
+        simp only [hψq, hpq, hAWw _ _ hwq, hA, hwq, Option.isSome_none, Bool.false_eq_true,
+          ite_false] at hlw
+        rw [hlw]
+        rcases hS with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> simp [hk]
+      exact ⟨u, hH, h0 ▸ hV⟩
 
 /-- The variables of the query that name lambdas of the link have the codes of closures of these
 lambdas, or the closures that apply these codes, as `val` gives them (`Inox.Lowered.LamVar`), where
@@ -12400,6 +12471,8 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
     (hAWd : ∀ y T, AW.lookup y = none → (L.wkeys R).lookup y = some T →
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
       keptTy T = true ∨ (∃ Ts, T = .TupleType Ts) ∨ ∃ k, witFnKind (L.wits R) T = some k)
+    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW)
+    (hW : WitsOk O R.program (L.wits R) (L.sig R).kinds (CodeTy O R L))
     (hAWw : ∀ y T, (L.wkeys R).lookup y = some T →
       (AW ++ AWg).lookup y = AW.lookup y)
     (hLamC : ValuesOk (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L) noGraph G O R.program)
@@ -12426,6 +12499,7 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
         (laVal cd R r L bs (AW ++ AWg) p) := by
     intro q hq
     rcases hwit q hq with ⟨hcg, -, hw1⟩ |
+      ⟨g0, -, -, hψq, hcg, hf, -, -, hpq, hwq, hk, hd, T', hTq⟩ |
       ⟨g0, -, -, hψq, -, -, hpq, ⟨T, hT, hfT⟩, T', hTq⟩
     · have hψq := Link.capG_none hcg
       obtain ⟨hng, hco⟩ := (hfr q hq).2
@@ -12441,7 +12515,8 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
       have hk : (L.sig R).lamKind c q.1 = argK L.τ (L.ds R) (L.cg R) (L.ltTy c q.1) := by
         simp only [Link.sig, hcg]
       simp only [LamArgV, hk]
-      simp only [Link.capOk, hψq, Bool.or_eq_true, Bool.and_eq_true] at hco
+      simp only [Link.capOk, hψq, hcg, Option.isSome_none, Bool.false_or, Bool.or_eq_true,
+        Bool.and_eq_true] at hco
       rcases hco with ⟨hek, hcd⟩ | hco
       · obtain ⟨w, h2, h3⟩ := laVal_has (Cd := CodeTy O R L) hO codesT_plain (fun _ _ _ _ _ _ => trivial)
           (fun _ _ _ _ _ _ _ => trivial) (fun _ _ h => codeTy_clo h) hTW hbsT hAWv hAWd hAWw
@@ -12487,6 +12562,14 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
           rw [hl] at hev
           rw [hkn, Result.Ok.inj hev]
           exact ⟨_, by rw [hl, Result.Ok.inj hev], .sbv hb, _, rfl, rfl, hb⟩
+    · have hm : q.2 ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
+        List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩
+      have hl : lookup_var bs' q.2 = .Ok (laVal cd R r L bs (AW ++ AWg) q) := by
+        rw [hl' q.2 hm, queryVal_laVal_wit hψq hpq hwq (hAWw _ _ hwq)]
+      obtain ⟨w, hH, hV⟩ := laVal_fnWit (bs := bs) hO hTW hAWv hAWw hAWadt hW hψq hpq hwq hk hd hm
+      have hk : (L.sig R).lamKind c q.1 = .code g0 := by simp only [Link.sig, hcg, hf]
+      simp only [LamArgV, hk]
+      exact ⟨w, hl, hH, hV⟩
     · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
       obtain ⟨y, hy⟩ : ∃ y, L.ρ.lookup q.1 = some y := by
         unfold Link.pre at hpq
@@ -14939,7 +15022,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           simp only [hctx, ctxVar, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hc
           obtain ⟨hpre, y1, hy1, hy⟩ := hc
           exact ⟨hpre, List.mem_map.mpr ⟨y1, hy1, hy⟩⟩)
-        hAWv hAWd
+        hAWv hAWd hAWadt hCgW
         (fun y T hy => by simp only [List.lookup_append, hAWgnone y (hwg y T hy), Option.or_none])
         hLamC
     have hLV : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) →
@@ -15021,6 +15104,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           intro c as hwit hng q hq
           rcases hwit q hq with ⟨hψq, -, ⟨hpn, ⟨hpq, hwq, T, hTq⟩ | ⟨⟨q', hq', hqe⟩, hgq⟩⟩ |
               ⟨hpq, hTk, T, hTq⟩⟩ |
+            ⟨g0, -, -, hψq, -, -, -, -, hpq, hwq, -, -, T, hTq⟩ |
             ⟨g0, -, -, hψq, -, -, hpq, ⟨T, hT, hfT⟩, T', hTq⟩
           · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
             rw [hl]
@@ -15033,6 +15117,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
             rw [hl]
             exact congrArg _ (queryVal_laVal_pre (Link.capG_none hψq) hpq)
+          · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
+            rw [hl]
+            exact congrArg _ (queryVal_laVal_wit hψq hpq hwq (by
+              rw [List.lookup_append, hAWgnone q.2 (hwg q.2 _ hwq), Option.or_none]))
           · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
             obtain ⟨v, hv1, -⟩ := bind_lookup_typed R.vars vs bs hbs hvs q.1 T hT
             rw [hl]
