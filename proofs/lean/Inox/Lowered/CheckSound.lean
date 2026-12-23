@@ -582,12 +582,20 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       rcases h with (h | h) | h
       · split at h
         · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, Bool.or_eq_true] at h
-          obtain ⟨⟨hp, kk, hk, hx⟩, he⟩ := h
-          rcases hx with hx | hx
-          · exact .valTyp hp hk (ih _ _ _ _ hx) (ih _ _ _ _ he)
-          · split at hx
-            · exact .appTyp hk (ih _ _ _ _ hx) (ih _ _ _ _ he)
-            · cases hx
+          obtain ⟨⟨hp, (⟨kk, hk, hx⟩ | ⟨y, -, hy⟩)⟩, he⟩ := h
+          · rcases hx with hx | hx
+            · exact .valTyp hp hk (ih _ _ _ _ hx) (ih _ _ _ _ he)
+            · split at hx
+              · exact .appTyp hk (ih _ _ _ _ hx) (ih _ _ _ _ he)
+              · cases hx
+          · split at hy
+            · next y' ky hΓy =>
+              simp only [Bool.and_eq_true, List.any_eq_true] at hy
+              obtain ⟨hxe, kk, hk, hkk⟩ := hy
+              obtain rfl := exprEq_eq _ _ _ hxe
+              obtain rfl := LK.eqB_eq _ _ hkk
+              exact .varTyp hp hΓy hk (ih _ _ _ _ he)
+            · cases hy
         · cases h
       · simp only [Bool.and_eq_true, Option.any_eq_true] at h
         obtain ⟨⟨k', hk, he⟩, h⟩ := h
