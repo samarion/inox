@@ -3730,7 +3730,10 @@ def findVar (x : Id) : Nat → Expr → Expr → Option Expr
     | .FunctionInvocation _ _ es, .FunctionInvocation _ _ es' => all es es'
     | .Application f es, .FunctionInvocation _ _ es' | .Application f es, .UninterpretedCall _ _ es' =>
       all (f :: es) es'
-    | .UninterpretedCall _ _ es, .FunctionInvocation _ _ es' => all es es'
+    | .UninterpretedCall _ _ es, .FunctionInvocation _ _ es' =>
+      if es'.length = es.length + 1 then all es es'.tail else all es es'
+    | .UninterpretedCall _ _ es, .UninterpretedCall _ _ es' => all es es'
+    | .Application f es, .Application f' es' => all (f :: es) (f' :: es')
     | .ADT _ _ es, .ADT _ _ es' => all es es'
     | .IsConstructor a _, .IsConstructor a' _ => findVar x n a a'
     | .ADTSelector a _, .ADTSelector a' _ => findVar x n a a'

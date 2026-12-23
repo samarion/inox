@@ -31,6 +31,7 @@ public import Inox.TypedTerms.PredCalls
 public import Inox.Justified
 public import Inox.Certify.Cover
 public import Inox.Certify.LamTab
+public import Inox.Certify.RealConsts
 public import Inox.Certify.Witnesses
 public import Inox.Certify.CodeArgs
 public import Inox.Certify.CollWits
@@ -555,107 +556,27 @@ def allInstClauses (r : TermSteps) (ks : List SmtTerm) : List SmtTerm :=
       some (substSmt (bindParams [(a.1, a.2.1)] [u]) a.2.2)
     else none
 
-/-- The rational number that a term of the reals, or of the integers, writes, if it writes one. -/
-def ratOfT : SmtTerm → Option ℚ
-  | .Rational q => some q
-  | .Numeral n => some (n : ℚ)
-  | .uneg a => (ratOfT a).map (- ·)
-  | .qdiv a b => (ratOfT a).bind fun p => (ratOfT b).bind fun q => if q = 0 then none else some (p / q)
-  | _ => none
-
-theorem eval_ratOfT {M : SmtModel} : ∀ {t : SmtTerm} {q : ℚ}, ratOfT t = some q →
-    __smtx_to_real_coerce (__smtx_model_eval M t) = .Real (q : ℝ) := by
-  intro t
-  fun_induction ratOfT t with
-  | case1 q =>
-    intro q' h
-    cases h
-    simp [__smtx_model_eval, __smtx_to_real_coerce, native_rat_to_real]
-  | case2 n =>
-    intro q' h
-    cases h
-    simp [__smtx_model_eval, __smtx_to_real_coerce, native_int_to_real]
-  | case3 a ih =>
-    intro q' h
-    obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.mp h
-    have := ih hp
-    simp only [__smtx_model_eval]
-    cases hv : __smtx_model_eval M a <;> rw [hv] at this <;>
-      simp_all [__smtx_to_real_coerce, __smtx_model_eval_uneg, native_rneg, native_zneg,
-        native_int_to_real]
-  | case4 a b iha ihb =>
-    intro q' h
-    obtain ⟨p, hp, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨q, hq, h⟩ := Option.bind_eq_some_iff.mp h
-    split at h
-    · cases h
-    rename_i hq0
-    cases h
-    have hq0' : (q : ℝ) ≠ 0 := by exact_mod_cast hq0
-    simp only [__smtx_model_eval, iha hp, ihb hq]
-    simp [__smtx_model_eval_eq, native_veq, __smtx_model_eval_ite, __smtx_model_eval_qdiv_total,
-      native_rdiv_total, native_mk_real, hq0', __smtx_to_real_coerce]
-  | case5 => intro _ h; cases h
-
-/-- The elements of the `Outside` steps of `fresh` with sets to avoid. -/
-def outsideElems (fresh : List Inox.Extend.Step) : List SmtTerm :=
-  fresh.filterMap fun st => match st with
-    | .outside c _ sets => if sets.isEmpty then none else some (__eo_to_smt c)
-    | _ => none
-
-/-- The elements of the `Outside` steps of `fresh` are as `Step.Only` says. -/
-def OutsideOnly (fresh : List Inox.Extend.Step) (M : SmtModel) : Prop :=
-  ∀ c g sets, .outside c g sets ∈ fresh → (Inox.Extend.Step.outside c g sets).Only M
-
-/-- An element of `outsideElems` of the reals is a rational number: the model that the steps construct
-makes it a natural number outside the sets (`Extend.outsideValue`). -/
-theorem rational_of_outsideElems {fresh : List Inox.Extend.Step} {M : SmtModel}
-    (hO : OutsideOnly fresh M) {u : SmtTerm} (hu : u ∈ outsideElems fresh)
-    (hR : __smtx_typeof u = SmtType.Real) :
-    ∃ q : ℚ, __smtx_model_eval M u = SmtValue.Real q := by
-  obtain ⟨st, hst, he⟩ := List.mem_filterMap.mp hu
-  cases st with
-  | outside c g sets =>
-    simp only at he
-    split at he
-    · cases he
-    next hne =>
-    cases he
-    have ho := hO _ _ _ hst
-    simp only [Inox.Extend.Step.Only] at ho
-    exact ho (by simpa using hne) hR
-  | _ => simp at he
-
 /-- Whether each value of the sort of the type `T` that the term `u` may have is that of a value of
-Inox: every one is, but for the reals that aren't rational, and those of terms that write a rational
-number, and of the elements `Os` of `Outside` steps (`outsideElems`), are. -/
-def valueB (D : List Data) (Os : List SmtTerm) (T : Ty) (u : SmtTerm) : Bool :=
+Inox: every one is, but for the reals that aren't rational, and those of terms of `ratB` are, given the
+constants `cs` that have rational values. -/
+def valueB (cs : List SmtTerm) (D : List Data) (T : Ty) (u : SmtTerm) : Bool :=
   smtNoReal (trT D T) || (match T with
-    | .RealType => (ratOfT u).isSome || (decide (u ∈ Os) && decide (__smtx_typeof u = SmtType.Real))
+    | .RealType => ratB cs u
     | _ => false)
 
-theorem value_of_valueB [Inox.Bridge.FunTyping] {D : List Data} {S : List Sig} (hD : DataOk D)
-    {x : Id} {T : Ty} (hB : QBinder D S x T) {fresh : List Inox.Extend.Step} {u : SmtTerm}
-    (h : valueB D (outsideElems fresh) T u = true) {M : SmtModel} (hOs : OutsideOnly fresh M)
-    (hTy : __smtx_typeof_value (__smtx_model_eval M u) = trT D T) {uc : SmtUSortDom}
+theorem value_of_valueB [Inox.Bridge.FunTyping] {cs : List SmtTerm} {D : List Data} {S : List Sig} (hD : DataOk D)
+    {x : Id} {T : Ty} (hB : QBinder D S x T) {u : SmtTerm} (h : valueB cs D T u = true)
+    {M : SmtModel} (hcs : ∀ c ∈ cs, RatV (__smtx_model_eval M c)) (hTy : __smtx_typeof_value (__smtx_model_eval M u) = trT D T) {uc : SmtUSortDom}
     (hc : __smtx_value_canonical uc (__smtx_model_eval M u) = true) :
     ∃ v, trV D v = __smtx_model_eval M u ∧ HasV D v T ∧ NodupV D v := by
   rcases Bool.or_eq_true _ _ ▸ h with hR | h
   · exact value_of_typeof hD hB hR hTy hc
   cases T <;> try cases h
-  rcases Bool.or_eq_true _ _ ▸ h with h | h
-  · obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp h
-    have he := eval_ratOfT (M := M) hq
-    refine ⟨.RealV q.num q.den, ?_, hasV_real_of q, by simp [NodupV]⟩
-    rw [show trV D (.RealV q.num q.den) = .Real (q : ℝ) by
-      simp [trV, ratOf_num_den, native_rat_to_real], ← he]
-    cases hv : __smtx_model_eval M u <;> rw [hv] at hTy <;>
-      simp_all [__smtx_to_real_coerce, __smtx_typeof_value, trT]
-  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨q, hq⟩ := rational_of_outsideElems hOs h.1 h.2
-    refine ⟨.RealV q.num q.den, ?_, hasV_real_of q, by simp [NodupV]⟩
-    rw [hq]
-    simp [trV, ratOf_num_den, native_rat_to_real]
+  rcases ratB_ok hcs h with hv | ⟨n, hv⟩ | ⟨q, hv⟩ <;> rw [hv] at hTy ⊢
+  · simp [__smtx_typeof_value, trT] at hTy
+  · simp [__smtx_typeof_value, trT] at hTy
+  · exact ⟨.RealV q.num q.den, by simp [trV, ratOf_num_den, native_rat_to_real], hasV_real_of q,
+      by simp [NodupV]⟩
 
 /-- The conditions under which one of the terms `us` may not be of the type of its parameter of `ps`,
 in several ways: none for the types that every value of their sorts is of, and those of
@@ -670,9 +591,9 @@ def altsOf (te : TagEnv) : List (Id × Ty) → List SmtTerm → List (List SmtTe
 the program gives the types of the parameters. -/
 theorem altsOf_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} {te : TagEnv} {M : SmtModel} (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
-    (hte : te.Holds G O P D S M) {fresh : List Inox.Extend.Step} (hOs : OutsideOnly fresh M) :
+    (hte : te.Holds G O P D S M) {cs : List SmtTerm} (hcs : ∀ c ∈ cs, RatV (__smtx_model_eval M c)) :
     ∀ {ps : List (Id × Ty)} {us : List SmtTerm}, (∀ p ∈ ps, QBinder D S p.1 p.2) →
-      (∀ q ∈ ps.zip us, valueB D (outsideElems fresh) q.1.2 q.2 = true) →
+      (∀ q ∈ ps.zip us, valueB cs D q.1.2 q.2 = true) →
       List.Forall₂ (Typed M) (ptys D ps) (us.map (__smtx_model_eval M)) →
       ∀ A ∈ altsOf te ps us, (∃ g ∈ A, __smtx_model_eval M g = SmtValue.Boolean true) ∨
         ∃ vs, List.Forall₂ (fun v p => HasV D v p.2 ∧ ∀ env, O.has_type P env v p.2 = true) vs ps ∧
@@ -685,7 +606,7 @@ theorem altsOf_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P : Progra
     simp only [altsOf, List.mem_flatMap, List.mem_map] at hA
     obtain ⟨A1, hA1, A2, hA2, rfl⟩ := hA
     have hBp := hB p List.mem_cons_self
-    obtain ⟨w, hw, hwT, hwn⟩ := value_of_valueB hD hBp (hR (p, u) List.mem_cons_self) hOs hTy hcan
+    obtain ⟨w, hw, hwT, hwn⟩ := value_of_valueB hD hBp (hR (p, u) List.mem_cons_self) hcs hTy hcan
     have hal : (∃ g ∈ A1, __smtx_model_eval M g = SmtValue.Boolean true) ∨
         ∃ v, trV D v = trV D w ∧ HasV D v p.2 ∧ ∀ env, O.has_type P env v p.2 = true := by
       split at hA1
@@ -694,7 +615,7 @@ theorem altsOf_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P : Progra
       · exact hte.alts p.2 u w hBp.ty hwT hwn hw.symm A1 hA1
     rcases hal with ⟨g, hg, hgt⟩ | ⟨v, hv, hv'⟩
     · exact .inl ⟨g, List.mem_append_left _ hg, hgt⟩
-    rcases altsOf_hold hO hD hPD hte hOs (fun p hp => hB p (List.mem_cons_of_mem _ hp))
+    rcases altsOf_hold hO hD hPD hte hcs (fun p hp => hB p (List.mem_cons_of_mem _ hp))
       (fun p hp => hR p (List.mem_cons_of_mem _ hp)) hT A2 hA2 with ⟨g, hg, hgt⟩ | ⟨vs, hvs, he⟩
     · exact .inl ⟨g, List.mem_append_right _ hg, hgt⟩
     · exact .inr ⟨v :: vs, .cons hv' hvs, by simp [he, hv, hw]⟩
@@ -725,6 +646,7 @@ def altInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List SmtT
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let F := dataCheck D
+  let cs := ratConsts r
   (((queryEv r).flatMap condAlls).filter fun a => F && a.typed D S Γ &&
       !(a.conds.isEmpty && match a.ps with
       | [p] => dataFree p.2 && smtNoReal (trT D p.2) && (ks.any fun u => paramsB (ptys D [p]) [u]) &&
@@ -734,7 +656,7 @@ def altInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List SmtT
       let b := tr D S (a.ps ++ Γ) a.body
       (instTuples ks (instConsts r) D a.ps).flatMap fun us =>
         let V := Inox.Rules.instC D S te.vals Γ a.ps a.body us
-        if (paramsB (ptys D a.ps) us && (a.ps.zip us).all fun q => valueB D (outsideElems r.fresh) q.1.2 q.2) = true ∧
+        if (paramsB (ptys D a.ps) us && (a.ps.zip us).all fun q => valueB cs D q.1.2 q.2) = true ∧
             !V.contains (.Boolean true) then
           (altsOf te a.ps us).filterMap fun A =>
             let c := Inox.TypedTerms.orAll ((V ++ (G ++ A)).filter (!Inox.TypedTerms.refuted ·))
@@ -750,12 +672,13 @@ def failInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List Smt
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let F := dataCheck D
+  let cs := ratConsts r
   (((queryEv r).flatMap condAlls).filter fun a => F && a.typed D S Γ).flatMap fun a =>
     ((failsOf D S te.call (a.ps ++ Γ) a.body).toList).flatMap fun f =>
       let G := a.guards D S Γ
       let b := tr D S (a.ps ++ Γ) a.body
       (instTuples ks (instConsts r) D a.ps).flatMap fun us =>
-        if (paramsB (ptys D a.ps) us && (a.ps.zip us).all (fun q => valueB D (outsideElems r.fresh) q.1.2 q.2) &&
+        if (paramsB (ptys D a.ps) us && (a.ps.zip us).all (fun q => valueB cs D q.1.2 q.2) &&
             ((noBinder f || (quantOnly f && us.all noVarB)) &&
               (ptys D a.ps).all fun k => Inox.Fresh.avoidK k f)) = true then
           (altsOf te a.ps us).filterMap fun A =>
@@ -938,8 +861,8 @@ theorem altInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO
     (hC : Ctx G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
       (Inox.Rules.pathsI r) M)
-    (hte : te.Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M)
-    (hOs : OutsideOnly r.fresh M) (ks : List SmtTerm) :
+    (hrc : ∀ c ∈ ratConsts r, RatV (__smtx_model_eval M c))
+    (hte : te.Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M) (ks : List SmtTerm) :
     ∀ u ∈ altInstClauses r te ks, __smtx_model_eval M u = SmtValue.Boolean true := by
   intro u hu
   obtain ⟨a, ha, hu⟩ := List.mem_flatMap.mp hu
@@ -966,7 +889,7 @@ theorem altInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO
     (Or.imp_left Inox.TypedTerms.holds_not_refuted ?_)
   rcases hg with ⟨g, hg, hgt⟩ | hasm
   · exact .inl ⟨g, List.mem_append_right _ (List.mem_append_left _ hg), hgt⟩
-  rcases altsOf_hold hO hS_sig.data hP.data hte hOs hB (List.all_eq_true.mp hRT)
+  rcases altsOf_hold hO hS_sig.data hP.data hte hrc hB (List.all_eq_true.mp hRT)
     (params_of_paramsB hty hC.wf hp).2 A hA with ⟨g, hg, hgt⟩ | ⟨vs, hvs, hv⟩
   · exact .inl ⟨g, List.mem_append_right _ (List.mem_append_right _ hg), hgt⟩
   exact (Inox.Rules.eval_allsInstC hO hTQ hty hS_sig hP hEnv hC.wf hC.calls hC.vars hB hn hb halls.1
@@ -988,8 +911,8 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (h
     (hC : Ctx G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
       (Inox.Rules.pathsI r) M)
+    (hrc : ∀ c ∈ ratConsts r, RatV (__smtx_model_eval M c))
     (hte : te.Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M)
-    (hOs : OutsideOnly r.fresh M)
     (hcl : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) te.call) (ks : List SmtTerm) :
     ∀ u ∈ failInstClauses r te ks, __smtx_model_eval M u = SmtValue.Boolean true := by
   intro u hu
@@ -1025,7 +948,7 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (h
     (Or.imp_left Inox.TypedTerms.holds_not_refuted ?_)
   rcases hg with ⟨g, hg, hgt⟩ | hasm
   · exact .inl ⟨g, List.mem_append_left _ (List.mem_append_left _ hg), hgt⟩
-  rcases altsOf_hold hO hS_sig.data hP.data hte hOs hB (List.all_eq_true.mp hRT)
+  rcases altsOf_hold hO hS_sig.data hP.data hte hrc hB (List.all_eq_true.mp hRT)
     (params_of_paramsB hty hC.wf hp).2 A hA with ⟨g, hg, hgt⟩ | ⟨vs, hvs, hv⟩
   · exact .inl ⟨g, List.mem_append_left _ (List.mem_append_right _ hg), hgt⟩
   exact (eval_allsInst_or_failsP hO hTQ hty hS_sig hF hP hEnv hC.wf hC.calls hC.vars hB hn hb
@@ -1108,8 +1031,10 @@ theorem holds_allInstCheck : TagSound allInstCheck := by
   rcases List.mem_append.mp hu with hu | hu
   swap
   · exact (List.mem_append.mp hu).elim
-      (altInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hC hte (fun _ _ _ h => hM.2 _ h) _ u)
-      (failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hC hte (fun _ _ _ h => hM.2 _ h) hcl _ u)
+      (altInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hC
+        (ratConsts_ok hty hEnv htot hM hC) hte _ u)
+      (failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hC
+        (ratConsts_ok hty hEnv htot hM hC) hte hcl _ u)
   rcases List.mem_append.mp hu with hu | hu
   · obtain ⟨a, ha, hu⟩ := List.mem_flatMap.mp hu
     obtain ⟨k, -, hu⟩ := List.mem_filterMap.mp hu
@@ -2159,11 +2084,11 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       split at hc
       · cases hc
       exact (List.mem_append.mp hc).elim
-        (altInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx (hBt M hM hsat)
-          (fun _ _ _ h => hM.2 _ h) _ c)
+        (altInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx
+          (ratConsts_ok hty hEnv htot hM hctx) (hBt M hM hsat) _ c)
         fun hc => (List.mem_append.mp hc).elim
-          (failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx (hBt M hM hsat)
-            (fun _ _ _ h => hM.2 _ h) hCl _ c)
+          (failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx
+          (ratConsts_ok hty hEnv htot hM hctx) (hBt M hM hsat) hCl _ c)
           (fun hc => by
             split at hc
             · cases hc

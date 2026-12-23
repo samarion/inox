@@ -417,7 +417,8 @@ given the value `false`, and it follows if a node then gets both values,
 maybe under each value of some atoms (`STree`, `closes`), or if the values
 make it true by the check of the facts that need no clause (`verifyD`). An
 atom is any other Boolean term: one that is decided on its own has its
-value (`decided`), the testers of two constructors of a term are not both
+value (`decided`), such as a comparison of two terms whose parts cancel out, `x + 1 <= x`
+(`cmpL` of [`Inox/LinArith.lean`](../Inox/LinArith.lean)), the testers of two constructors of a term are not both
 true and a comparison has the other value than its negation (`linkVal`),
 and an atom with an `ite` is the atom of the branch that the condition
 selects (`NKind.case`). The table and the splits are computed by functions
@@ -520,6 +521,11 @@ the typings of the query show to be the lowerings of values of a type of the
 input lowered to that type, where the clause has the conditions that they may
 not be as literals (`linkAlts`, `linkAlts_hold`): the fields of a datatype of
 Logos are refined as those of the input are (`linkTyped_link`).
+The reals of Inox are the rational numbers, so a quantifier over them has instances only at terms with
+rational values: `ratB`
+([`Inox/Certify/RealConsts.lean`](../Inox/Certify/RealConsts.lean)) accepts those of arithmetic over
+literals, the variables of the query, the elements of the `Outside` steps, whose values the model
+of the steps takes from `outsideValue` (`Step.Only`), and the constants defined as such terms.
 A quantifier skips the instances whose evaluation gets stuck, which that of a
 body without calls never does (`safeB`). For the others, the clause has the
 conditions under which the body may have no value (`valC`), given the calls that
