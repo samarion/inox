@@ -1,0 +1,317 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Certify.QuotientClauses
+
+/-!
+# The calls of functions on values of quotients that are built in place
+
+The solver unfolds a call `(f q)` on a value `q` of a quotient that is built from a representation `k`
+with `k` for the reads of `q`, and not the representation of the member that stands for the class. The
+graph of the query answers such functions by the results of the calls of the input
+(`Inox.Lowered.ansGraph`), and where it does, the body of the function has the same value with any
+representation of the class for each read (`BuiltOk`). `builtX` gives the equations that the solver
+states of these calls: for each call that has a value where a guard holds, with each class of the terms
+of the steps for the arguments that the body reads, the call equals the body at the representation of
+that class, where the argument is the class. `builtX_hold` proves that they hold in the models of a
+solution of the query.
+-/
+
+namespace Inox.Certify
+
+open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
+open Inox.Joined (trV_inj_plain)
+
+/-- A function `f` of the query that the graph answers, with its body, where the variables `zs` stand for
+the representations of the arguments at the positions `reads`, each of a quotient. -/
+structure BuiltSig where
+  f : Id
+  zs : List (Id × Ty)
+  reads : List (Nat × ClassSig)
+  body : Expr
+
+/-- Where the function of `b` has a value, its body has it too, with any representations of the classes
+of the arguments for the variables of its reads. -/
+def BuiltOk [FunTyping] [FunCodes] (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (b : BuiltSig) : Prop :=
+  ∀ s ∈ S, s.name = b.f → ∀ vs n v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+    fcall G O P n s.name [] [] vs = .Ok v →
+    ∀ ms, List.Forall₂ (fun (rd : Nat × ClassSig) m => ∃ a, vs[rd.1]? = some a ∧
+      HasV D (.ADTV rd.2.c [] [m]) (.ADTType rd.2.d []) ∧
+      ClassOf G O P rd.2 (.ADTV rd.2.c [] [m]) a) b.reads ms →
+    ∀ bs, bind_all ((b.zs ++ s.params).map Prod.fst) (ms ++ vs) = .Ok bs →
+      ∃ m w, feval G O P m (.Env [] bs) b.body = .Ok w ∧ trV D w = trV D v
+
+/-- The classes of the quotient `q` that the clauses are about, with their representations. -/
+def itemsOf (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts : List SmtTerm) (q : ClassSig) :
+    List (SmtTerm × SmtTerm) :=
+  match classShape D S q with
+  | none => []
+  | some k => classItems D q k ts ++ varItems D q k Γ
+
+/-- One member of each list. -/
+def choices {α : Type} : List (List α) → List (List α)
+  | [] => [[]]
+  | l :: ls => l.flatMap fun a => (choices ls).map (a :: ·)
+
+/-- The conclusion `c` under the hypotheses `hs`. -/
+def impsOf (hs : List SmtTerm) (c : SmtTerm) : SmtTerm := hs.foldr .imp c
+
+/-- The equation of the call `c` under the guard `g`, for the function of `b` with the signature `s`,
+where the arguments that its body reads are the classes `its`. -/
+def builtClause (D : List Data) (S : List Sig) (b : BuiltSig) (s : Sig) (g c : SmtTerm)
+    (its : List (SmtTerm × SmtTerm)) : Option SmtTerm :=
+  let args := smtArgs c
+  let ps := b.zs ++ s.params
+  let us := its.map Prod.snd ++ args
+  let hs := g :: (b.reads.zip its).filterMap fun (rd, it) => (args[rd.1]?).map fun a => .eq a it.1
+  let e := SmtTerm.eq c (substSmt (bindParams (ptys D ps) us) (tr D S ps b.body))
+  if paramsB (ptys D ps) us && (e :: hs).all fun t => decide (__smtx_typeof t = .Bool) then
+    some (impsOf hs e)
+  else none
+
+/-- What the clauses of `b` need of its signature `s`. -/
+def builtShape (D : List Data) (S : List Sig) (b : BuiltSig) (s : Sig) : Bool :=
+  let ps := b.zs ++ s.params
+  !s.app && !s.prop && dataCheck D && (infer D S ps b.body).isSome && noBinder (tr D S ps b.body) &&
+    ps.all (fun p => S.all fun s' => p.1 != s'.name) &&
+    b.reads.length == b.zs.length &&
+    (b.reads.zip b.zs).all fun (rd, z) => match classShape D S rd.2 with
+      | some k => tyBeq k.T z.2 &&
+        (s.params[rd.1]?).any fun p => tyBeq p.2 (.ADTType rd.2.d [])
+      | none => false
+
+/-- The equations of the calls of `J` of the functions `Bs`, with the classes of the terms `ts` and of
+the variables `Γ` for the arguments that they read. -/
+def builtClausesWith (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts : List SmtTerm)
+    (Bs : List BuiltSig) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+  Bs.flatMap fun b => match S.find? (·.name == b.f) with
+    | none => []
+    | some s =>
+      if builtShape D S b s then
+        let its := choices (b.reads.map fun rd => (itemsOf D S Γ ts rd.2).eraseDups)
+        (J.filter fun q => decide (smtHead q.2 = ClassShape.head D s)).flatMap fun (g, c) =>
+          its.filterMap (builtClause D S b s g c)
+      else []
+
+/-- The equations that the unrolling states of the calls of `J` of the functions `Bs`, for the classes of
+the terms of the steps of `r`. -/
+def builtX (r : TermSteps) (Bs : List BuiltSig) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+  if Bs.isEmpty then [] else
+  builtClausesWith (dataOf r) (sigsR r)
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    ((stepTerms r).flatMap quotSubterms).eraseDups Bs J
+
+/-! ## The clauses hold -/
+
+theorem mem_choices {α : Type} : ∀ {ls : List (List α)} {t : List α}, t ∈ choices ls →
+    List.Forall₂ (fun l a => a ∈ l) ls t
+  | [], _, h => by cases List.mem_singleton.mp h; exact .nil
+  | l :: ls, _, h => by
+    obtain ⟨a, ha, h⟩ := List.mem_flatMap.mp h
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.mp h
+    exact .cons ha (mem_choices ht)
+
+/-- A conclusion holds under hypotheses where it holds if they do. -/
+theorem impsOf_true (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {c : SmtTerm}
+    (hc : __smtx_typeof c = .Bool) : ∀ {hs : List SmtTerm}, (∀ h ∈ hs, __smtx_typeof h = .Bool) →
+      ((∀ h ∈ hs, __smtx_model_eval M h = .Boolean true) → __smtx_model_eval M c = .Boolean true) →
+      __smtx_model_eval M (impsOf hs c) = .Boolean true
+  | [], _, h => h fun _ h => by cases h
+  | t :: hs, ht, h => by
+    show __smtx_model_eval_imp (__smtx_model_eval M t) (__smtx_model_eval M (impsOf hs c)) = _
+    obtain ⟨b, hb⟩ := eval_bool hty hw (ht t (.head _))
+    have key : ∀ {hs : List SmtTerm}, (∀ h ∈ hs, __smtx_typeof h = .Bool) →
+        ∃ b, __smtx_model_eval M (impsOf hs c) = .Boolean b := by
+      intro hs
+      induction hs with
+      | nil => exact fun _ => eval_bool hty hw hc
+      | cons u us ih =>
+        intro hu
+        obtain ⟨b1, h1⟩ := eval_bool hty hw (hu u (.head _))
+        obtain ⟨b2, h2⟩ := ih fun h hh => hu h (.tail _ hh)
+        refine ⟨!b1 || b2, ?_⟩
+        show __smtx_model_eval_imp (__smtx_model_eval M u) (__smtx_model_eval M (impsOf us c)) = _
+        rw [h1, h2]; cases b1 <;> cases b2 <;> rfl
+    cases b with
+    | false =>
+      obtain ⟨b2, h2⟩ := key fun h hh => ht h (.tail _ hh)
+      rw [hb, h2]; cases b2 <;> rfl
+    | true =>
+      rw [hb, impsOf_true hty hw hc (fun h hh => ht h (.tail _ hh)) fun hh => h fun u hu => by
+        rcases List.mem_cons.mp hu with rfl | hu
+        · exact hb
+        · exact hh u hu]
+      rfl
+
+section Sound
+variable [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+
+/-- What the clauses know of the classes of `itemsOf`. -/
+theorem itemsOf_ok (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {q : ClassSig}
+    (hq : ClassOk G O P D q)
+    (hvars : ∀ x, Γ.lookup x = some (.ADTType q.d []) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧
+      HasV D v (.ADTType q.d []) ∧ ClassOf G O P q v v)
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {ts : List SmtTerm} : ∀ it ∈ itemsOf D S Γ ts q, ItemOk G O P D q M it := by
+  intro it h
+  unfold itemsOf at h
+  split at h
+  · cases h
+  · next k hk =>
+    exact (List.mem_append.mp h).elim (classItems_ok hty hk hq hw hC it) (varItems_ok hk hq hvars hV it)
+
+/-- The equation of a call of `J` holds. -/
+theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {b : BuiltSig} {s : Sig} (hs : S.find? (·.name == b.f) = some s) (hsh : builtShape D S b s = true)
+    (hb : BuiltOk G O P D S b) {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M)
+    {g c : SmtTerm} (hc : smtHead c = ClassShape.head D s)
+    (hJ : __smtx_model_eval M g = .Boolean true → Called G O P D S M c)
+    {its : List (SmtTerm × SmtTerm)}
+    (hits : List.Forall₂ (fun rd it => ItemOk G O P D rd.2 M it) b.reads its) {t : SmtTerm}
+    (h : builtClause D S b s g c its = some t) : __smtx_model_eval M t = .Boolean true := by
+  unfold builtClause at h
+  dsimp only at h
+  split at h
+  swap
+  · cases h
+  next hchk =>
+  cases h
+  simp only [Bool.and_eq_true, List.all_cons, decide_eq_true_eq, List.all_eq_true] at hchk
+  obtain ⟨hpar, het, hgt, hht⟩ := hchk
+  refine impsOf_true hty hw het (fun h hh => ?_) fun hh => ?_
+  · rcases List.mem_cons.mp hh with rfl | hh
+    · exact hgt
+    · exact hht h hh
+  have hgv := hJ (hh g (.head _))
+  replace hh := fun h hm => hh h (List.mem_cons_of_mem _ hm)
+  obtain ⟨s', hs', us, vs, rfl, hus, hvs, n, v, hr⟩ := hgv
+  have hsm := List.mem_of_find?_eq_some hs
+  have hsn : s.name = b.f := by simpa using List.find?_some hs
+  simp only [smtHead_spine, smtHead, ClassShape.head] at hc
+  obtain rfl : s' = s := sig_eq_of_name hS.nodup hs' hsm (nm_inj (uconst_inj hc))
+  simp only [builtShape, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_eq_true,
+    bne_iff_ne, ne_eq] at hsh
+  obtain ⟨⟨⟨⟨⟨⟨⟨happ, hpr⟩, hD⟩, hinf⟩, hnb⟩, hfr⟩, hlen⟩, hrds⟩ := hsh
+  have hcall : fcall G O P n s'.name [] [] vs = .Ok v := by
+    rcases hr with ⟨-, h⟩ | ⟨h, -⟩
+    · exact h
+    · rw [happ] at h; cases h
+  simp only [smtArgs_spine, smtArgs, List.nil_append] at hpar hh ⊢
+  -- the arguments that the body reads are the classes of the items
+  have hread : ∃ ms, its.map (fun it => __smtx_model_eval M it.2) = ms.map (trV D) ∧
+      List.Forall₂ (HasV D) ms (b.zs.map Prod.snd) ∧
+      List.Forall₂ (fun (rd : Nat × ClassSig) m => ∃ a, vs[rd.1]? = some a ∧
+        HasV D (.ADTV rd.2.c [] [m]) (.ADTType rd.2.d []) ∧
+        ClassOf G O P rd.2 (.ADTV rd.2.c [] [m]) a) b.reads ms := by
+    clear hs hinf hnb hfr hpar het hht hgt
+    generalize b.reads = rds at hlen hrds hits hh
+    generalize b.zs = zs at hlen hrds
+    induction hits generalizing zs with
+    | nil =>
+      cases zs with
+      | nil => exact ⟨[], rfl, .nil, .nil⟩
+      | cons => simp at hlen
+    | @cons rd it rds its hit _ ih =>
+      cases zs with
+      | nil => simp at hlen
+      | cons z zs =>
+      obtain ⟨ms, h1, h2, h3⟩ := ih (fun h hm => hh h (by
+          simp only [List.zip_cons_cons, List.filterMap_cons]
+          split
+          · exact hm
+          · exact List.mem_cons_of_mem _ hm)) zs (by simpa using hlen)
+        (fun p hp => hrds p (.tail _ hp))
+      have hz := hrds (rd, z) (.head _)
+      simp only at hz
+      split at hz
+      swap
+      · cases hz
+      next k hk =>
+      simp only [Bool.and_eq_true, Option.any_eq_true] at hz
+      obtain ⟨hT, p, hp, hpT⟩ := hz
+      have hT := tyBeq_eq _ _ hT
+      have hpT := tyBeq_eq _ _ hpT
+      obtain ⟨fx, hf, -, -, -, -, -, -, -, -, -, -, -, -, -, hpl, hinj⟩ := classShape_spec hk
+      obtain ⟨x, w, hx, hcl, hwT, -, he1, he2⟩ := hit
+      -- the argument that is read
+      obtain ⟨hi, hp⟩ := List.getElem?_eq_some_iff.mp hp
+      have hl := hvs.length_eq
+      rw [List.length_map] at hl
+      have hul : us.length = vs.length := by simpa using congrArg List.length hus
+      have hi' : rd.1 < vs.length := hl ▸ hi
+      have hiu : rd.1 < us.length := hul ▸ hi'
+      have hvT : HasV D vs[rd.1] (.ADTType rd.2.d []) := by
+        have := (List.forall₂_iff_get.mp hvs).2 rd.1 hi' (by simpa using hi)
+        simpa [hp, hpT] using this
+      have hev : __smtx_model_eval M us[rd.1] = trV D vs[rd.1] := by
+        have := congrArg (·[rd.1]?) hus
+        simpa [List.getElem?_eq_getElem hiu, List.getElem?_eq_getElem hi'] using this
+      have heq := hh (.eq us[rd.1] it.1) (by
+        simp only [List.zip_cons_cons, List.filterMap_cons, List.getElem?_eq_getElem hiu, Option.map_some]
+        exact .head _)
+      simp only [__smtx_model_eval, hev, he1, eval_eq_trV', SmtValue.Boolean.injEq,
+        decide_eq_true_eq] at heq
+      have hvw := trV_inj_plain (dataOk_of_check hD) hpl _ _ _ hinj hvT hwT heq
+      exact ⟨x :: ms, by simp [he2, h1], .cons (hT ▸ hasV_field hf hx) h2,
+        .cons ⟨w, by rw [List.getElem?_eq_getElem hi', hvw], hx, hcl⟩ h3⟩
+  obtain ⟨ms, hms, hmT, hrd⟩ := hread
+  let s0 : Sig := { name := b.f, params := b.zs ++ s'.params, ret := .IntegerType }
+  have hall : List.Forall₂ (HasV D) (ms ++ vs) (s0.params.map Prod.snd) := by
+    simp only [s0, List.map_append]
+    exact List.rel_append hmT hvs
+  obtain ⟨hwf', hcalls', hVgen⟩ := bound_model' (G := G) (O := O) (P := P) hS (s := s0)
+    (fun p hp s1 hs1 => hfr p hp s1 hs1) hw hall
+  obtain ⟨bs, hbs⟩ := Inox.Bridge.bind_all_ok (ids := s0.params.map Prod.fst) (vs := ms ++ vs)
+    (by simpa using hall.length_eq.symm)
+  obtain ⟨m, w, hev, hwv⟩ := hb s' hsm hsn vs n v hvs hcall ms hrd bs hbs
+  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hinf
+  have hE : EnvTy D s0.params (.Env [] bs) := fun x T hx w hw => by
+    obtain ⟨u, hu, huT⟩ := bind_lookup s0.params _ bs hbs hall x T hx
+    rw [lookup_var_det hw hu]; exact huT
+  have hbody := (ev hO hty hS hP.data (call_ty' hO hty hS hP m)
+    (infer_sound (dataOk_of_check hD) (foData_of_check hD) S _ _ _ hk) _ _ hE hev).2 _ hwf'
+    (hcalls' m (hC m)) (hVgen bs hbs)
+  have hargs : (its.map Prod.snd ++ us).map (__smtx_model_eval M) = (ms ++ vs).map (trV D) := by
+    rw [List.map_append, List.map_append, hus, ← hms, List.map_map]; rfl
+  obtain ⟨hσ, -⟩ := params_of_paramsB hty hw hpar
+  have hl : __smtx_model_eval M (spine (.UConst (nm s'.name) (s'.toDef D).ty) us) = trV D v := by
+    rw [eval_spine M _ _ rfl, hus]
+    exact (hC n).1 s' hsm hpr [] vs v hvs hcall
+  have hrhs : __smtx_model_eval M (substSmt (bindParams (ptys D (b.zs ++ s'.params))
+      (its.map Prod.snd ++ us)) (tr D S (b.zs ++ s'.params) b.body)) = trV D v := by
+    rw [eval_subst hσ M _ hnb, bindingValues_bindParams, hargs]
+    exact hbody.trans hwv
+  simp only [__smtx_model_eval, hl, hrhs, eval_eq_trV', decide_true]
+
+/-- **The equations of the calls on values that are built in place hold** in a model of a solution of the
+query, where the graph and the program say of the quotients what `ClassOk` says, and of the functions
+what `BuiltOk` does. -/
+theorem builtClausesWith_hold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {ts : List SmtTerm} {Bs : List BuiltSig}
+    (hB : ∀ b ∈ Bs, BuiltOk G O P D S b)
+    (hok : ∀ b ∈ Bs, ∀ rd ∈ b.reads, ClassOk G O P D rd.2)
+    (hvars : ∀ b ∈ Bs, ∀ rd ∈ b.reads, ∀ x, Γ.lookup x = some (.ADTType rd.2.d []) →
+      ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v (.ADTType rd.2.d []) ∧ ClassOf G O P rd.2 v v)
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) :
+    ∀ c ∈ builtClausesWith D S Γ ts Bs J, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  obtain ⟨b, hb, hc⟩ := List.mem_flatMap.mp hc
+  split at hc
+  · cases hc
+  next s hs =>
+  split at hc
+  swap
+  · cases hc
+  next hsh =>
+  obtain ⟨⟨g, c'⟩, hq, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨hq, hh⟩ := List.mem_filter.mp hq
+  obtain ⟨its, hits, hc⟩ := List.mem_filterMap.mp hc
+  have hits := mem_choices hits
+  rw [List.forall₂_map_left_iff] at hits
+  exact builtClause_holds hO hty hS hP hs hsh (hB b hb) hw hC (of_decide_eq_true hh) (hJ _ hq)
+    (Inox.Bridge.forall₂_imp_mem hits fun rd hrd it h =>
+      itemsOf_ok hty (hok b hb rd hrd) (hvars b hb rd hrd) hw hC hV it (List.mem_eraseDups.mp h)) hc
+
+end Sound
+
+end Inox.Certify

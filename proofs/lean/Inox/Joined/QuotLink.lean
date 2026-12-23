@@ -352,12 +352,14 @@ theorem values_of_firstOrder (hO : O.Sound) (hTW : O.TypingWF R.program) (hft : 
   exact key (fun _ h => h) hvsI
 
 /-- What the lowering of a link of an input without lambdas says of the functions and the constructors of the
-input and the query, on the graphs `Gs` and `G`. -/
-structure LinkLowers (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) : Prop where
+input and the query, on the graphs `Gs` and `G`, with the codes `C` of the values. -/
+structure LinkLowers (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
+    (CT : DCodes) : Prop where
   first : ApplyOnly S
   funs : Funs Gs O Ps P S
   ctors : Ctors Ps P S
-  none : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none
+  none : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k
   inl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
     ∀ ts, S.inlT f = some ts → ts = tparams
   part : partialFns Ps = true → S.isPartial = true
@@ -381,7 +383,9 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
       (linkCT O (linkCd O R.program) R L) (linkCd O R.program) (L.sig R).held)
     (hGs : (L.sig R).hasQuots = false → Gs = noGraph)
     (hGf : ∀ s ∈ freeSigs r, G s.name = none ∨ GraphTy G (dataOf r) s)
-    (hGn : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hGn : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O R.program (L.sig R).kinds Cd (L.sig R).cmap C
+        (linkCT O (linkCd O R.program) R L) f o g ks k)
     {vs : List Value} {bs : List Binding}
     (hvsT : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
         O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
@@ -402,7 +406,7 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
       SolutionQ G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
         (queryOf r.tuples (appIds r) r.query) vs' ∧
-      LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) ∧
+      LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd (linkCT O (linkCd O R.program) R L) ∧
       ∃ bs', bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs' =
           .Ok bs' ∧ EnvOk G O (linkProgram R r L) (L.sig R).cmap C (L.sig R).kinds Cd 0 (L.ctx R)
             (.Env [] bs) (.Env [] bs') (linkCT O (linkCd O R.program) R L) := by

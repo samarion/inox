@@ -1,0 +1,156 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.QuotFacts
+import Inox.Joined.QuotTypes
+
+/-!
+# What a call of a function on quotients is given
+
+What the call of a function has that is lowered with values of kinds whose equality is kept: its
+arguments have the types of the parameters in any types of the type parameters (`typedArgs_of_has`) and
+hold no function values (`no_holds`), the representations whose classes are lowered alike are
+equivalent (`rep_alike`), and equal results are lowered to the same value (`lowered_same`).
+-/
+
+namespace Inox.Joined
+open Inox.Semantics Inox.Bridge Inox.Lowered Inox.QEquiv
+open Inox.Semantics.Intended (resolveT resolveA)
+open Inox.Quotient (HasE Holds TypedArgs RepR Veq Laws Shape simpleA simpleT inList sq_closed hasE_closed)
+
+section
+variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {E : Id → Bool} {D : Id → List Ty}
+
+/-- The values of a kind whose equality is kept hold no function values. -/
+theorem no_holds (hB : BaseOk T E D) {k : LK} {v : Value} (h : Has T Cd k v) :
+    (eqKind E k = true → ∀ f, ¬ Holds v f) ∧ ∀ ks vs, k = .tuple ks → v = .TupleV vs →
+      ks.all (eqKind E) = true → ∀ w ∈ vs, ∀ f, ¬ Holds w f := by
+  induction h with
+  | int | bool | real | str | bv => exact ⟨fun _ _ h => (by cases h), fun _ _ h => by cases h⟩
+  | tupleNil =>
+    exact ⟨fun h => (by simp [eqKind] at h), fun _ _ _ e _ w hw => by cases e; cases hw⟩
+  | tupleCons _ _ ih ihs =>
+    refine ⟨fun h => (by simp [eqKind] at h), fun ks vs e e' hk w hw f => ?_⟩
+    cases e; cases e'
+    simp only [List.all_cons, Bool.and_eq_true] at hk
+    rcases List.mem_cons.mp hw with rfl | hw
+    · exact ih.1 hk.1 f
+    · exact ihs.2 _ _ rfl rfl hk.2 w hw f
+  | data hc _ _ ih =>
+    refine ⟨fun h f hf => ?_, fun _ _ h => by cases h⟩
+    cases hf with
+    | adt hw hf => exact ih.2 _ _ rfl rfl (hB _ _ _ _ hc h).1 _ hw _ hf
+  | _ => exact ⟨fun h => (by simp [eqKind] at h), fun _ _ h => by cases h⟩
+
+end
+
+theorem closedTys_all : ∀ {ts : List Ty}, closedTys ts = true ↔ ∀ t ∈ ts, closedTy t = true
+  | [] => by simp [closedTys]
+  | t :: ts => by simp [closedTys, closedTys_all (ts := ts)]
+
+theorem has_append {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} : ∀ {ks js : List LK}
+    {vs ws : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → Has T Cd (.tuple js) (.TupleV ws) →
+      Has T Cd (.tuple (ks ++ js)) (.TupleV (vs ++ ws))
+  | [], _, [], _, _, h => h
+  | _ :: _, _, _ :: _, _, h, h' => by
+    cases h with | tupleCons h hs => exact .tupleCons h (has_append hs h')
+  | [], _, _ :: _, _, h, _ => by cases h
+  | _ :: _, _, [], _, h, _ => by cases h
+
+theorem vks_append {K : CMap} {C : Codes} {CT : DCodes} : ∀ {ks js : List LK} {vs ws vs' ws' : List Value},
+    VKs K C ks vs vs' CT → VKs K C js ws ws' CT → VKs K C (ks ++ js) (vs ++ ws) (vs' ++ ws') CT
+  | [], _, [], _, [], _, _, h => h
+  | _ :: _, _, _ :: _, _, _ :: _, _, h, h' => by
+    simp only [List.cons_append, VKs] at h ⊢
+    exact ⟨h.1, vks_append h.2 h'⟩
+  | [], _, _ :: _, _, _, _, h, _ | [], _, [], _, _ :: _, _, h, _ | _ :: _, _, [], _, _, _, h, _
+  | _ :: _, _, _ :: _, _, [], _, h, _ => by simp [VKs] at h
+
+/-- The value of each position of the lists of `VKs`. -/
+theorem vks_get {K : CMap} {C : Codes} {CT : DCodes} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
+    ∀ {ks : List LK} {vs vs' : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT →
+      ∀ (i : Nat) k, ks[i]? = some k → ∃ v v', vs[i]? = some v ∧ vs'[i]? = some v' ∧ Has T Cd k v ∧
+        VK K C k v v' CT
+  | _ :: _, _ :: _, _ :: _, h, h', i, k, hi => by
+    simp only [VKs] at h'
+    cases h with
+    | tupleCons h hs =>
+    cases i with
+    | zero => cases hi; exact ⟨_, _, rfl, rfl, h, h'.1⟩
+    | succ i => exact vks_get hs h'.2 i k hi
+  | [], _, _, _, _, _, _, h => by simp at h
+  | _ :: _, [], _, _, h, _, _, _ | _ :: _, _ :: _, [], _, h, _, _, _ => by simp [VKs] at h
+
+section
+variable {O : Oracle} {P : Program} {W : List (Id × List Ty)}
+
+/-- Values of the types `Ts`, flat ones of the instances `W`, are arguments of the types of the
+parameters where these resolve to `Ts`. -/
+theorem typedArgs_of_has (hW : ∀ p ∈ W, flatInst P W p = true) (hO : O.Sound) (hT : O.TypingWF P)
+    {f g : Id} {tparams params : List Id} {pts : List Ty} {ret : Ty} {body : Expr}
+    (hl : lookup_fun (Inox.Quotient.funs P) f = .Ok (.FunDef g tparams params pts ret body))
+    {tps : List Ty} {tenv : List TypeBinding} {Ts : List Ty}
+    (hTs : pts.map (O.resolve (bind_types tparams tps tenv)) = Ts)
+    (hf : ∀ U ∈ Ts, InstTy P W U) (hs : simpleA Ts = true) {vs : List Value} {bs : List Binding}
+    (hbs : bind_all params vs = .Ok bs) (hn : vs.length = Ts.length)
+    (hv : ∀ p ∈ vs.zip Ts, HasE O P p.2 p.1) : TypedArgs O P f tps tenv vs := by
+  have hD := detSorts_flat hW
+  subst hTs
+  cases P with
+  | Program fs cs ss is eqm ft =>
+  refine ⟨g, tparams, params, pts, ret, body, bs, hl, hbs, hT.detC _ _ (Inox.Quotient.det_types hT
+    (by simpa using hn) fun p hp => ?_)⟩
+  have hr : O.resolve = resolveT := Intended.soundRest_resolve_eq hO.toSoundRest
+  have hz : (p.1, O.resolve (bind_types tparams tps tenv) p.2) ∈
+      vs.zip (pts.map (O.resolve (bind_types tparams tps tenv))) := by
+    rw [List.zip_map_right]
+    exact List.mem_map.mpr ⟨p, hp, rfl⟩
+  have h1 := hv _ hz
+  have h2 := hf _ (List.of_mem_zip hz).2
+  have h3 := Inox.Quotient.simpleA_mem hs _ (List.of_mem_zip hz).2
+  have h := hasE_closed hT hO hD.fields hD.inv h1 h2.1 (stored_flat h1 h2.2)
+  rw [hr] at h h3
+  exact h.inv hT.rhs_sq (sq_equivalence.symm (sq_closed h3))
+
+end
+
+section
+variable [FunTyping] {O : Oracle} {Ps P : Program} {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes}
+  {E E' E'' : Id → Bool} {T : Id → List Ty} {σ nm : Id → Id} {F : Id → List Ty → Option (List Shape)}
+  {Rep : Id → List Ty → Value → Prop} {D : List Data} {S : List Id}
+
+variable (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S)
+include H
+
+omit [FunTyping] in
+/-- A representation whose class is what a value of the quotient is lowered to is equivalent to that of
+the value. -/
+theorem rep_alike {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equality Ps c = some f)
+    (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some c') {x m m' w' : Value}
+    (hx : Has K.kinds Cd (.data s) (.ADTV c tps [x])) (hv : VK K C (.data s) (.ADTV c tps [x]) w' CT)
+    (hm : Has K.kinds Cd k m) (hd : Cd.data (.ADTV c tps [m])) (hvm : VK K C k m m' CT)
+    (ha : absBy K Cd C CT c tps s k [.ADTV c' [] [m']] = .Ok w') : RepR O Ps Rep f tps x m := by
+  have hs := H.kinds.quot hf hc
+  have hm1 : Has K.kinds Cd (.data s) (.ADTV c tps [m]) := .data hc (.tupleCons hm .tupleNil) hd
+  obtain ⟨w1, a1, a2⟩ := abs_chosen H.sound H.kinds H.reps H.laws H.ctors H.rep H.ok H.sub H.keeps
+    H.congr hf hc hm hd hvm
+  rw [a1 _ [] hc'] at ha
+  cases ha
+  have r1 := H.reps.rep H.kinds hf hc hx
+  have r2 := H.reps.rep H.kinds hf hc hm1
+  obtain ⟨n, b, hb⟩ := H.laws.total c f tps x m hf r1 r2
+  have e := (H.keeps.el (eqKind_clK (k := .data s) H.sub hs)).eq ⟨hx, hv⟩ ⟨hm1, a2⟩
+    (Inox.Quotient.ve_adt_quot H.sound.toSoundRest hf hb)
+  refine ⟨r1, r2, n, ?_⟩
+  rw [hb, e]; simp
+
+/-- Equal values of a kind whose equality is kept are lowered to the same value of a plain type. -/
+theorem lowered_same {k : LK} (hk : eqKind E k = true) {v w v' w' : Value}
+    (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (hv' : VK K C k v v' CT) (hw' : VK K C k w w' CT)
+    (h : Veq O Ps v w true) {U : Ty} (hU : plainQField S U = true) (h1 : HasV D v' U)
+    (h2 : HasV D w' U) : v' = w' := by
+  obtain ⟨M, hM⟩ := h
+  have e := (H.keeps.el (eqKind_clK H.sub hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
+  exact eq_of_canonD_plain H.dataOk H.plain hU h1 h2 (by simpa using e)
+
+end
+
+end Inox.Joined

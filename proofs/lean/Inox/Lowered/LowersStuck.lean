@@ -980,7 +980,8 @@ too. The graphs of the lowered applications get stuck where the applications tha
 do. -/
 theorem lowers_stuck [S.Applies Gs] [G.Unfolds] {A : Asm}
     (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -1023,7 +1024,7 @@ theorem lowers_stuck [S.Applies Gs] [G.Unfolds] {A : Asm}
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A.as env p = some r →
           (asmC G O P).as env' p' = some r)
-    (hSP : S.isPartial = true)
+    (hpf : partialFns Ps = true) (hSP : S.isPartial = true)
     (hAppS : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B,
         codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
@@ -3116,6 +3117,23 @@ theorem lowers_stuck [S.Applies Gs] [G.Unfolds] {A : Asm}
         exact ⟨m, fun f hf => by
           simp only [peelK, peel, fevalA, tuple_stuck.mp (peelK_stuck (hm f hf))]⟩
       · cases hs
+    rcases hG f o g ks k0 hf hGf with hGn | ⟨gg, hgg, hans⟩
+    swap
+    · simp only [fevalA] at hs
+      split at hs
+      · next vs hvs =>
+        obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
+          (both n ha).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+        obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+        refine ⟨max 1 (max fuel Ne1), fun f' hf' => ?_⟩
+        simp only [peelK, peel, fevalA, eval_tuple_inv (e1 f' (by omega))]
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
+        exact (hans Θ tps (env_types env) vs vs' hTy hi hHas hvrs fuel).2 hpf ((Inox.FMono.fcall_mono_allA hO hAle (Int.le_refl fuel) _ _ _ _).stuck hs)
+      · next hsl =>
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+        exact ⟨m, fun f hf => by
+          simp only [peelK, peel, fevalA, tuple_stuck.mp (peelK_stuck (hm f hf))]⟩
+      · cases hs
     obtain ⟨tparams, params, params', body, body1, body', hFS, hFP, hnd, hl1, hl2, hTo, hlow⟩ :=
       hF f o g ks k0 hf hGf
     simp only [fevalA] at hs
@@ -3142,7 +3160,7 @@ theorem lowers_stuck [S.Applies Gs] [G.Unfolds] {A : Asm}
           hbody)
       refine ⟨max (max fuel Ne1) (m2 + 1), fun f' hf' => ?_⟩
       simp only [peelK, peel, fevalA, eval_tuple_inv (e1 f' (by omega))]
-      rw [fcall_fun (hG f o g ks k0 hf hGf) hFP (by omega) _ _ hbs']
+      rw [fcall_fun hGn hFP (by omega) _ _ hbs']
       exact peelK_stuck (hm2 (f' - 1) (by omega))
     · next hsl =>
       obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)

@@ -15,7 +15,8 @@ theorem LSig.at_self (S : LSig) (h : S.tenv = []) : S.at [] = S := by
 
 /-- `lowers_eval` where no type parameters are in scope. -/
 theorem lowers_eval0 {G : Graph} [G.Unfolds] {S : LSig} [S.Applies Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -60,7 +61,8 @@ theorem lowers_eval0 {G : Graph} [G.Unfolds] {S : LSig} [S.Applies Gs] (hO : O.S
 
 /-- `lowers_stuckC` where the type parameters have no types. -/
 theorem lowers_stuck0 {G : Graph} [G.Unfolds] {S : LSig} [S.Applies Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -102,7 +104,8 @@ theorem lowers_stuck0 {G : Graph} [G.Unfolds] {S : LSig} [S.Applies Gs] (hO : O.
 /-- `lowers_eval0` with a bound of the fuel uniform in the values, where no refinement of a
 result is assumed. -/
 theorem lowers_eval0U {G : Graph} [G.Unfolds] {S : LSig} [S.Applies Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -150,7 +153,8 @@ theorem lowers_eval0U {G : Graph} [G.Unfolds] {S : LSig} [S.Applies Gs] (hO : O.
 
 /-- `lowers_eval0` with some bound of the fuel, refinements of results assumed or not. -/
 theorem lowers_eval0N {G : Graph} [G.Unfolds] {S : LSig} [S.Applies Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -232,7 +236,7 @@ theorem base_sound {G : Graph} [G.Unfolds] {S : LSig} [S.Applies Gs] (hO : O.Sou
       field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, noEq := hC.noEq,
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := hC.totalP, noInv := hC.noInv,
-      tctor := hC.tctor } hG hSrc hApp hUn hUnT hGF ⟨hLamC.lam, hLamC.typ⟩ hInl
+      tctor := hC.tctor } (fun f o g ks k h hn => .inl (hG f o g ks k h hn)) hSrc hApp hUn hUnT hGF ⟨hLamC.lam, hLamC.typ⟩ hInl
     (fun f xs r pred h => by simp [LSig.base] at h)
     ⟨fun g kk h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h,
       fun g o h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) hPS rfl fuel.toNat

@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.QuotientClauses
+import Inox.Certify.BuiltLink
 import Inox.Certify.QuotientRules
 import Inox.Certify.ReadForm
 import Inox.Joined.QuotClasses
@@ -23,21 +23,21 @@ open Inox.Quotient (HasQuotients Decls allCtors fieldTysB ctors sorts)
 instances `es`, and of the steps `r`, whose facts are ones of the clauses `X` or follow by rules. The input
 may have variables of functions. -/
 def quotCheckFns (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
-    (es : List Semantics.Id) (X : List SmtTerm) (V : List (SmtTerm × SmtTerm)) : Bool :=
+    (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
   sourceCheck r && plainCheck r && quotLinkCheck R r L Q es && firstOrderCheck R r L &&
     typedCheck R r L && R.funTysOk && quotTypesCheck R L es && queryRulesCheck R r L X V
 
 /-- The checks of an input without variables of functions (`quotCheckFns`). -/
 def quotCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
-    (es : List Semantics.Id) (X : List SmtTerm) (V : List (SmtTerm × SmtTerm)) : Bool :=
+    (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
   !R.hasFns && quotCheckFns R r L Q es X V
 
-/-- What the clauses `X` and the calls `V` of the quotients `qs` need of a query: they hold, and have
-values, in the intended models of
-the steps `r`, where the quotients have `ClassOk` and the values of the variables of the datatypes of
-quotients are their own classes. -/
+/-- What the clauses `X` and the calls `V` of the quotients `qs` and of the functions `Bs` need of a
+query: they hold, and have values, in the intended models of the steps `r`, given calls that have
+values, where the quotients have `ClassOk`, the functions have `BuiltOk` and the values of the variables
+of the datatypes of quotients are their own classes. -/
 def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
-    (X : List SmtTerm) (V : List (SmtTerm × SmtTerm)) : Prop :=
+    (Bs : List BuiltSig) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Prop :=
   ∀ [FunTyping] {O : Oracle} {G : Graph} {vs' : List Value} {bs : List Binding},
     O.Sound → O.TypingWF (linkProgram R r L) →
     FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) →
@@ -46,25 +46,45 @@ def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
     List.Forall₂ (HasV (dataOf r)) vs'
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) →
     (∀ q ∈ qs, ClassOk G O (linkProgram R r L) (dataOf r) q) →
+    (SigOk (dataOf r) (sigsR r) → ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
+      ∀ b ∈ Bs, BuiltOk G O (linkProgram R r L) (dataOf r) (sigsR r) b) →
     bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs' = .Ok bs →
     (∀ q ∈ qs, ∀ y v, (y, Ty.ADTType q.d []) ∈ varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query →
       lookup_var bs y = .Ok v → HasV (dataOf r) v (.ADTType q.d []) →
         ClassOf G O (linkProgram R r L) q v v) →
+    SigOk (dataOf r) (sigsR r) → ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
     ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →
-      (∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true) ∧
-        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M V
+      ∀ J, Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J →
+        (∀ c ∈ X J, __smtx_model_eval M c = SmtValue.Boolean true) ∧
+          Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (V J)
 
-/-- The clauses that the solver states of the classes of the terms of the steps `r` (`quotX`) hold, and the
-calls of the class functions and of the equivalences (`quotCalls`) have values. -/
+/-- The clauses that the solver states of the classes of the terms of the steps `r` (`quotX`) and those of
+the calls of the functions `Bs` on them (`builtX`), given the calls that have values. -/
+def quotXs (r : TermSteps) (qs : List ClassSig) (Bs : List BuiltSig) : OfCalls SmtTerm :=
+  fun J => quotX r qs ++ builtX r Bs J
+
+/-- The clauses `quotXs` hold, and the calls of the class functions and of the equivalences (`quotCalls`)
+have values, where the functions `Bs` read the quotients `qs`. -/
 theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
-    {qs : List ClassSig} : ClausesHold R r L qs (quotX r qs) (quotCalls r qs) := by
-  intro _ O G vs' bs _ _ _ _ hvs hok hbs hvars
-  refine fun M hM hsat => ⟨quotX_holds hty hok (fun q hq x hx => ?_) M hM hsat,
+    {qs : List ClassSig} {Bs : List BuiltSig} (hB : ∀ b ∈ Bs, ∀ rd ∈ b.reads, rd.2 ∈ qs) :
+    ClausesHold R r L qs Bs (quotXs r qs Bs) (fun _ => quotCalls r qs) := by
+  intro _ O G vs' bs hO _ _ _ hvs hok hBs hbs hvars hS hP M hM hsat J hJ
+  have hvars' : ∀ q ∈ qs, ∀ x,
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
+        some (.ADTType q.d []) →
+      ∃ v, lookup_var (env_vars (.Env [] bs)) x = .Ok v ∧ HasV (dataOf r) v (.ADTType q.d []) ∧
+        ClassOf G O (linkProgram R r L) q v v := fun q hq x hx => by
+    obtain ⟨v, hv, hT⟩ := bind_lookup_typed _ vs' bs hbs hvs x _ hx
+    exact ⟨v, hv, hT, hvars q hq x v (Inox.Lowered.mem_of_lookup hx) hv hT⟩
+  refine ⟨fun c hc => (List.mem_append.mp hc).elim (quotX_holds hty hok hvars' M hM hsat c) fun hc => ?_,
     inv_quotCalls hty hok hsat.1⟩
-  obtain ⟨v, hv, hT⟩ := bind_lookup_typed _ vs' bs hbs hvs x _ hx
-  exact ⟨v, hv, hT, hvars q hq x v (Inox.Lowered.mem_of_lookup hx) hv hT⟩
+  unfold builtX at hc
+  split at hc
+  · cases hc
+  · exact builtClausesWith_hold hO hty hS hP (hBs hS hP) (fun b hb rd h => hok _ (hB b hb rd h))
+      (fun b hb rd h => hvars' _ (hB b hb rd h)) hsat.1 hM.1.1 hM.1.2.1 hJ c hc
 
 /-- **An input with quotients whose certificate the checks accept has no solution whose function values
 are congruent**, under what the solver assumes of the quotients. The oracle has to respect the
@@ -74,16 +94,16 @@ theorem no_congruent_solution_quotients {O : Oracle} (sound : LogosSound) (hO : 
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
     (htrust : r.TrustedHold) {R : InputRead} {L : Link} {Q : Inox.Lowered.Quots}
-    {es : List Semantics.Id} (hQ : L.quots = some Q) {X : List SmtTerm}
-    {V : List (SmtTerm × SmtTerm)}
-    (hX : ClausesHold R r L (quotClasses R r L Q es) X V) (h : quotCheckFns R r L Q es X V = true)
+    {es : List Semantics.Id} (hQ : L.quots = some Q) {X : OfCalls SmtTerm}
+    {V : OfCalls (SmtTerm × SmtTerm)}
+    (hX : ClausesHold R r L (quotClasses R r L Q es) (quotBuilts R r L Q es) X V) (h : quotCheckFns R r L Q es X V = true)
     (hA : HasQuotients R.program → R.QuotientsOk O) (hR : R.hasFns = true → O.Respects) :
     ∀ vs, (∀ v ∈ vs, R.Congruent O v) → ¬ InputSolution O R vs := by
   intro vs hI hS
   let _ : FunTyping := mkTyping (linkHs R r L)
   simp only [quotCheckFns, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨hsrc, hplain⟩, hq⟩, hfo⟩, htyped⟩, hft⟩, hqt⟩, hrules⟩ := h
-  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked hO (hTW _) (hTW _) hsrc hQ hq hfo htyped hft hqt
+  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked hO hty (hTW _) (hTW _) hsrc hQ hq hfo htyped hft hqt
     rfl hA hR hS hI
   have hh : heldOk R.funs R.sorts = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hfo
@@ -92,7 +112,8 @@ theorem no_congruent_solution_quotients {O : Oracle} (sound : LogosSound) (hO : 
     simp only [Bool.and_eq_true] at hl
     exact hl.1.2.1
   exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _) h1 h2 h3
-    (fun hbs => hX hO (hTW _) h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H hh hq) hbs
+    (fun hbs => hX hO (hTW _) h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H hh hq)
+      (quotBuilts_ok hO hty (hTW _) hqt (hA (hasQuotients_of_check hqt)) H) hbs
       fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT) h4
 
 /-- **An input with quotients whose certificate the checks accept has no solution**, under what the
@@ -102,9 +123,9 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
     (htrust : r.TrustedHold) {R : InputRead} {L : Link} {Q : Inox.Lowered.Quots}
-    {es : List Semantics.Id} (hQ : L.quots = some Q) {X : List SmtTerm}
-    {V : List (SmtTerm × SmtTerm)}
-    (hX : ClausesHold R r L (quotClasses R r L Q es) X V) (h : quotCheck R r L Q es X V = true)
+    {es : List Semantics.Id} (hQ : L.quots = some Q) {X : OfCalls SmtTerm}
+    {V : OfCalls (SmtTerm × SmtTerm)}
+    (hX : ClausesHold R r L (quotClasses R r L Q es) (quotBuilts R r L Q es) X V) (h : quotCheck R r L Q es X V = true)
     (hA : HasQuotients R.program → R.QuotientsOk O) :
     ∀ vs, ¬ InputSolution O R vs := by
   simp only [quotCheck, Bool.and_eq_true, Bool.not_eq_true'] at h
@@ -178,27 +199,49 @@ theorem flatInsts_interps : ∀ n es, flatInsts { R with interps := is } r L n e
     have h : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
     simp only [flatInsts, h, flatInsts_interps n]
 
-theorem queryRulesCheck_interps (X : List SmtTerm) (V : List (SmtTerm × SmtTerm)) :
+theorem queryRulesCheck_interps (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
     queryRulesCheck { R with interps := is } r L X V = queryRulesCheck R r L X V := by
   unfold queryRulesCheck queryTe
   rw [refs_interps]
 
-theorem quotCheck_interps (X : List SmtTerm) (V : List (SmtTerm × SmtTerm)) :
+theorem quotCheck_interps (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
     quotCheck { R with interps := is } r L Q es X V = quotCheck R r L Q es X V := by
   unfold quotCheck quotCheckFns
   rw [quotLinkCheck_interps, firstOrderCheck_interps, typedCheck_interps, quotTypesCheck_interps,
     queryRulesCheck_interps]
   rfl
 
+theorem classAt_interps (W : List Id) :
+    classAt { R with interps := is } r L Q es W = classAt R r L Q es W := by
+  funext e
+  unfold classAt funTargs
+  simp only [sig_interps, ctx_interps]
+  rfl
+
 theorem quotClasses_interps :
     quotClasses { R with interps := is } r L Q es = quotClasses R r L Q es := by
   have h1 : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
-  have h2 : classAt { R with interps := is } r L Q es = classAt R r L Q es := by
-    funext W e
-    unfold classAt funTargs
-    simp only [sig_interps, ctx_interps]
+  simp only [quotClasses, h1, classAt_interps, flatInsts_interps]
+
+theorem quotBuilts_interps :
+    quotBuilts { R with interps := is } r L Q es = quotBuilts R r L Q es := by
+  have h1 : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
+  have h2 : ∀ W, readClass { R with interps := is } r L Q es W = readClass R r L Q es W := fun W => by
+    funext g sd
+    unfold readClass
+    simp only [classAt_interps]
     rfl
-  simp only [quotClasses, h1, h2, flatInsts_interps]
+  have h3 : ∀ W, builtReads { R with interps := is } r L Q es W = builtReads R r L Q es W := fun W => by
+    funext xs ks calls
+    simp only [builtReads, h2]
+  have h4 : ({ R with interps := is } : InputRead).reached = R.reached := by
+    simp only [InputRead.reached, final_interps]
+  have h5 : ∀ W, builtAt { R with interps := is } r L Q es W = builtAt R r L Q es W := fun W => by
+    funext g
+    unfold builtAt cmpSorts
+    simp only [sig_interps, h3, h4, cmpDecls_interps]
+    rfl
+  simp only [quotBuilts, h1, h5, flatInsts_interps]
 
 end
 

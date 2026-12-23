@@ -8,7 +8,8 @@ import Inox.Joined.Foralls
 `Link.withQuots` finds the functions of the query that the quotients of the input are lowered to: the
 class function of a quotient is the free function of the query from the datatype of the quotient to
 itself, and a function that reads representations is lowered to the read of the field of the
-datatype. The checks of the link (`quotLinkCheck`) say whether the choice is right, so no proof relies
+datatype. The functions that no equation of the query defines and that read the representations of their
+arguments are answered by their results in the input (`Quots.ans`). The checks of the link (`quotLinkCheck`) say whether the choice is right, so no proof relies
 on it.
 -/
 
@@ -67,7 +68,14 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
     | _, _ => none
   let es := keptInsts tab (tab.length + 1) (tab.map (·.2.2.1)).eraseDups
   let fields := sels.map (·.2)
-  let Q : Quots := Quots.mk (abs.filterMap id) reads fields (readFns.map (·.1))
+  let abs := abs.filterMap id
+  -- the functions that no equation defines and that read representations of their arguments
+  let ans := (L.φ.filter fun (h, g) => !abs.any (·.2.2 == g) && !(sigsOf r.equations).any (·.name == g) &&
+    match lookup_fun R.funs (L.fn h) with
+    | .Ok (.FunDef _ _ xs _ _ b) => !xs.isEmpty && (readB P (L.fn h)).isNone &&
+      (callInsts [] 10000 b).any fun c => readFns.any (·.1 == c.1)
+    | _ => false).map (·.2)
+  let Q : Quots := { abs, reads, sels := fields, readFns := readFns.map (·.1), ans }
   some ({ L with quots := some Q }, es)
 
 end Inox.Joined

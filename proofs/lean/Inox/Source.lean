@@ -2732,8 +2732,8 @@ def codeFailHints (r : TermSteps) (hs : List (native_String × SmtType)) :
 
 /-- The signatures of the functions that the query and the equations of `r` call and that no
 equation defines, those that apply codes and those of the failures of these applications that the
-hints name (`codeHeads`, `codeFailHints`), those that only the assumptions of a body call (in the
-equation's source), the typing symbols of the unrollings of typings (`typingHeads`), the functions
+hints name (`codeHeads`, `codeFailHints`), those that the certificate doesn't have (`FnHints.calls`), those
+that only the assumptions of a body call (in the equation's source), the typing symbols of the unrollings of typings (`typingHeads`), the functions
 that lift lambdas (`liftHeads`) and those of no parameters that the bodies mention as constants
 (`globalsOf`) and that give the codes of uninterpreted functions in the query (`unintHeads`)
 included.
@@ -2744,7 +2744,7 @@ def freeSigs (r : TermSteps) : List Sig :=
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
       r.equations.flatMap globalsOf ++ unintHeads r ++ failHeads r ++ typingHeads r ++ codeHeads r ++
         liftHeads r).eraseDups
-  ((hs ++ (failHints r ++ appHints r ++ ordHints r ++ codeFailHints r hs).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
+  ((hs ++ (failHints r ++ appHints r ++ ordHints r ++ codeFailHints r hs ++ r.fns.calls).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
     (sigsOf r.equations).all fun s => s.name != idOf h.1).map
       (freeSigH r.tuples (fnApps r.tuples r.fns) · (fnFails r.tuples r.fns) (fnOrds r.tuples r.fns)
         (fnArgs r))
@@ -2831,8 +2831,8 @@ theorem sigsR_app {r : TermSteps} (hr : r.fns.apps = []) : NoApp (sigsR r) := by
 
 /-- The sorts of the functions that no equation defines (`freeSigs`): those that the query and
 the equations apply, the functions of no parameters that the bodies mention, those of the
-failures of applications, and those that the hints name (`failHints`, `appHints`, `ordHints`),
-as the facts apply them. Their signatures may mention datatypes that no term of the equations,
+failures of applications, those that the hints name (`failHints`, `appHints`, `ordHints`), as the
+facts apply them, and those that the certificate doesn't have (`FnHints.calls`). Their signatures may mention datatypes that no term of the equations,
 the base clauses or the query has. -/
 def freeSorts (r : TermSteps) : List SmtType :=
   let hs := ((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
@@ -2842,7 +2842,7 @@ def freeSorts (r : TermSteps) : List SmtType :=
   let hinted := if names.isEmpty then [] else
     ((r.facts.map __eo_to_smt).flatMap fun t => heads t ++ consts t).filter fun p =>
       names.contains p.1
-  ((hs ++ hinted).map (·.2)).eraseDups
+  ((hs ++ hinted ++ r.fns.calls).map (·.2)).eraseDups
 
 /-- The datatypes of the certificate: those that its equations, with the sorts of their
 parameters, its base clauses and its query mention, and those of the sorts of the functions that

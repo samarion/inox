@@ -68,7 +68,8 @@ without the typings, the witnesses and the guards of quantifiers over data, hold
 the graph of the query answers the dispatchers of the function values as the input applies these. -/
 theorem holds_applyOnly [G.Unfolds] [S.Applies Gs] {Pc : Program} (hO : O.Sound) (hTW : O.TypingWF Ps) (hTP : O.TypingWF P)
     (hS : ApplyOnly S) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hIn : InputOn Gs G O Ps P S C Cd CT cd S.held)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -123,7 +124,8 @@ theorem holds_applyOnly [G.Unfolds] [S.Applies Gs] {Pc : Program} (hO : O.Sound)
 /-- `holds_applyOnly` where there are no dispatchers. -/
 theorem holds_firstOrder [G.Unfolds] [S.Applies Gs] {Pc : Program} (hO : O.Sound) (hTW : O.TypingWF Ps) (hTP : O.TypingWF P)
     (hS : FirstOrder S) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hIn : InputOn Gs G O Ps P S C Cd CT cd S.held)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)

@@ -6,7 +6,7 @@ import Inox.Quotient.Decide
 
 Where a function is called on a value that is built from a representation, the solver unfolds the
 body of the function with this representation for the reads of the parameter, and not with that of
-the chosen member of the class. `BuiltChosen` says that this makes no difference, for a list of
+the chosen member of the class. `BuiltWith` says that this makes no difference, for a list of
 functions (`Built`), each with a body where the reads of parameters are variables of their own:
 with any representations of the classes of the arguments for these variables, the evaluation where
 the reads are of the chosen members has a result where it has one with the representations of the
@@ -23,11 +23,13 @@ namespace Inox.Quotient
 open Inox.Semantics Inox.Bridge
 open Inox.Semantics.Intended (resolveT resolveA resolveP)
 
-/-- A function `fn` of the program, at type arguments, and its body where the variables `z` of
+/-- A function `fn` of the program, at the type arguments `targs` in the types `tenv` of the type
+parameters of the caller, and its body where the variables `z` of
 `reads` stand for the calls `g(x)` of read functions on parameters, for each `(z, x, g)`. -/
 structure Built where
   fn : Id
   targs : List Ty
+  tenv : List TypeBinding := []
   reads : List (Id × Id × Id)
   body : Expr
 
@@ -38,30 +40,36 @@ def ReadAs (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop) 
   ∃ c θ x g sel, lookup_var bs r.2.1 = .Ok (.ADTV c θ [x]) ∧ sort_equality P c = some g ∧
     readFn P r.2.2 = some sel ∧ readRep P sel (ch (.ADTV c θ [x])) = .Ok l ∧ RepR O P Rep g θ x m
 
-/-- The bodies of `Bs` have the same results, up to what programs can't tell apart, with the
+/-- The bodies of `Bs` have the same results, up to `E`, with the
 representations of the chosen members for the variables of their reads and with any others of the
 same classes, one for each variable. The other reads are of the members that `ch` chooses, and the
 functions `A` and the function values `F` are answered by their results. The function values of the
 arguments are of `I`. -/
-def BuiltChosen (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
+def BuiltWith (E : Value → Value → Prop) (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
     (ch : Value → Value) (A : Id → Option (List Ty)) (Bs : List Built)
     (F : Value → Prop := fun _ => False) (I : Value → Prop := fun _ => True) : Prop :=
   ∀ B ∈ Bs, ∃ g tparams params ptypes r body,
     lookup_fun (funs P) B.fn = .Ok (.FunDef g tparams params ptypes r body) ∧
       tparams.length = B.targs.length ∧
-      ∀ vs bs, TypedArgs O P B.fn B.targs [] vs → (∀ v ∈ vs, Within I v) →
+      ∀ vs bs, TypedArgs O P B.fn B.targs B.tenv vs → (∀ v ∈ vs, Within I v) →
         bind_all params vs = .Ok bs →
         ∀ rs : List (Value × Value), List.Forall₂ (fun r p => ReadAs O P Rep ch bs r p.1 p.2) B.reads rs →
           ∀ bl bm, bind_all (B.reads.map (·.1) ++ params) (rs.map (·.1) ++ vs) = .Ok bl →
             bind_all (B.reads.map (·.1) ++ params) (rs.map (·.2) ++ vs) = .Ok bm →
-            (∀ n v, feval (classGraph O P ch A F) O P n (.Env (bind_types tparams B.targs []) bl)
+            (∀ n v, feval (classGraph O P ch A F) O P n (.Env (bind_types tparams B.targs B.tenv) bl)
                 B.body = .Ok v →
-              ∃ m w, feval (classGraph O P ch A F) O P m (.Env (bind_types tparams B.targs []) bm)
-                B.body = .Ok w ∧ SameV O P v w) ∧
-            ∀ n w, feval (classGraph O P ch A F) O P n (.Env (bind_types tparams B.targs []) bm)
+              ∃ m w, feval (classGraph O P ch A F) O P m (.Env (bind_types tparams B.targs B.tenv) bm)
+                B.body = .Ok w ∧ E v w) ∧
+            ∀ n w, feval (classGraph O P ch A F) O P n (.Env (bind_types tparams B.targs B.tenv) bm)
                 B.body = .Ok w →
-              ∃ m v, feval (classGraph O P ch A F) O P m (.Env (bind_types tparams B.targs []) bl)
-                B.body = .Ok v ∧ SameV O P w v
+              ∃ m v, feval (classGraph O P ch A F) O P m (.Env (bind_types tparams B.targs B.tenv) bl)
+                B.body = .Ok v ∧ E w v
+
+/-- `BuiltWith`, with results that programs can't tell apart. -/
+abbrev BuiltChosen (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
+    (ch : Value → Value) (A : Id → Option (List Ty)) (Bs : List Built)
+    (F : Value → Prop := fun _ => False) (I : Value → Prop := fun _ => True) : Prop :=
+  BuiltWith (SameV O P) O P Rep ch A Bs F I
 
 /-! ## Lists of values -/
 
@@ -202,9 +210,9 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
         List.Forall₂ (fun r R => ∃ s θ sel g, R = ST.rep g θ ∧
           look (params.zip Ts) r.2.1 = some (.sh (.adt s θ)) ∧ readFn P r.2.2 = some sel ∧
             RepSel P s sel g) B.reads Rs ∧
-        J D O P (bind_types tparams B.targs []) ((B.reads.map (·.1) ++ params).zip (Rs ++ Ts))
+        J D O P (bind_types tparams B.targs B.tenv) ((B.reads.map (·.1) ++ params).zip (Rs ++ Ts))
           B.body U ∧ U.Plain ∧
-        ∀ vs, TypedArgs O P B.fn B.targs [] vs → (∀ v ∈ vs, Within I v) →
+        ∀ vs, TypedArgs O P B.fn B.targs B.tenv vs → (∀ v ∈ vs, Within I v) →
           Near D O P Rep Te Ts vs ∧ ∀ (i : Nat) s θ v, Ts[i]? = some (.sh (.adt s θ)) →
             vs[i]? = some v → Good O P D.F Rep (.adt s θ) v) :
     BuiltChosen O P Rep ch A Bs F I := by
@@ -244,8 +252,8 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
   have go : ∀ {xs ys : List Value} {b b' : List Binding}, RL D O P Rep Te Rs xs ys →
       bind_all (B.reads.map (·.1) ++ params) (xs ++ us) = .Ok b →
       bind_all (B.reads.map (·.1) ++ params) (ys ++ us) = .Ok b' → ∀ n v,
-      feval (classGraph O P ch A F) O P n (.Env (bind_types tparams B.targs []) b) B.body = .Ok v →
-      ∃ m w, feval (classGraph O P ch A F) O P m (.Env (bind_types tparams B.targs []) b') B.body =
+      feval (classGraph O P ch A F) O P n (.Env (bind_types tparams B.targs B.tenv) b) B.body = .Ok v →
+      ∃ m w, feval (classGraph O P ch A F) O P m (.Env (bind_types tparams B.targs B.tenv) b') B.body =
         .Ok w ∧ SameV O P v w := by
     intro xs ys b b' h1 h2 h3 n v hn
     obtain ⟨b1, h4, he⟩ := (EnvR.nil (D := D) (O := O) (P := P) (Rep := Rep) (Te := Te)).bind
@@ -259,20 +267,20 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
   have key : ∀ {xs ys : List Value} {b b' : List Binding}, RL D O P Rep Te Rs xs ys →
       bind_all (B.reads.map (·.1) ++ params) (xs ++ vs) = .Ok b →
       bind_all (B.reads.map (·.1) ++ params) (ys ++ vs) = .Ok b' → ∀ n v,
-      feval (classGraph O P ch A F) O P n (.Env (bind_types tparams B.targs []) b) B.body = .Ok v →
-      ∃ m w, feval (classGraph O P ch A F) O P m (.Env (bind_types tparams B.targs []) b') B.body =
+      feval (classGraph O P ch A F) O P n (.Env (bind_types tparams B.targs B.tenv) b) B.body = .Ok v →
+      ∃ m w, feval (classGraph O P ch A F) O P m (.Env (bind_types tparams B.targs B.tenv) b') B.body =
         .Ok w ∧ SameV O P v w := by
     intro xs ys b b' h1 h2 h3 n v hn
     rcases hu with rfl | hc
     · exact go h1 h2 h3 n v hn
     · have code := classGraph_code (A := A) hch hc (h.fnClass hc)
-      obtain ⟨b1, h4, e1⟩ := (bindSame_class code (bind_types tparams B.targs []) _
+      obtain ⟨b1, h4, e1⟩ := (bindSame_class code (bind_types tparams B.targs B.tenv) _
         (sames_append xs hs)).1 b h2
       obtain ⟨v1, hv1, s1⟩ := (e1 _ _).1 v hn
-      obtain ⟨b2, h5, e2⟩ := (bindSame_class code (bind_types tparams B.targs []) _
+      obtain ⟨b2, h5, e2⟩ := (bindSame_class code (bind_types tparams B.targs B.tenv) _
         (sames_append ys hs)).1 b' h3
       obtain ⟨m, w1, hw1, hw⟩ := go h1 h4 h5 _ v1 hv1
-      obtain ⟨b3, h6, e3⟩ := (bindSame_class code (bind_types tparams B.targs []) _
+      obtain ⟨b3, h6, e3⟩ := (bindSame_class code (bind_types tparams B.targs B.tenv) _
         (sames_append ys hs)).2 b2 h5
       rw [h3] at h6; cases h6
       obtain ⟨w, hw2, s2⟩ := (e3 _ _).1 w1 hw1
@@ -314,7 +322,7 @@ def Decls.builtOk (B : Built) : Bool :=
   | .Ok (.FunDef _ xs params ptypes _ _) =>
     let ts := erase_all (subst_types (zip_params xs B.targs) ptypes)
     let Ts := stA dc.E ts
-    xs.length == B.targs.length && ts.all (okB dc.E dc.data) &&
+    B.tenv.isEmpty && xs.length == B.targs.length && ts.all (okB dc.E dc.data) &&
       match readTypes P (params.zip Ts) B.reads with
       | some Rs => match infer (dc.table P (zip_params xs B.targs))
           ((B.reads.map (·.1) ++ params).zip (Rs ++ Ts)) false B.body with
@@ -376,8 +384,9 @@ theorem built_of_check {O : Oracle} {P0 : Program} {F I : Value → Prop}
     split at h
     case h_2 => cases h
     next g xs params ptypes r body hf =>
-    simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-    obtain ⟨⟨h1, h2⟩, h3⟩ := h
+    simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.isEmpty_iff] at h
+    obtain ⟨⟨⟨h0, h1⟩, h2⟩, h3⟩ := h
+    rw [h0]
     split at h3
     case h_2 => cases h3
     next Rs hRs =>

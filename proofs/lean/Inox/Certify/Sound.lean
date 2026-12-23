@@ -35,6 +35,19 @@ theorem isSome_orElse {α : Type} {a b : Option α} (h : (a <|> b).isSome = true
     a.isSome = true ∨ b.isSome = true := by
   cases a <;> simp_all
 
+/-- An arm that holds with the functions that the certificate doesn't have (`withCalls`) holds of steps
+with the same assumptions. -/
+theorem withCalls_isSome {R : InputRead} {r : TermSteps} {L : Link}
+    {f : TermSteps → Link → Option String} (h : (withCalls R r L f).isSome = true) :
+    ∃ r' L', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
+      (L'.dw = L.dw ∧ L'.parts = L.parts ∧ L'.quots = L.quots) ∧ (f r' L').isSome = true := by
+  rcases isSome_orElse h with h | h
+  · exact ⟨r, L, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, h⟩
+  · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp h
+    obtain ⟨⟨r', L'⟩, hp, hs⟩ := Option.bind_eq_some_iff.mp hs
+    obtain ⟨h1, h2⟩ := Link.withCalls_same hp
+    exact ⟨r', L', h1, h2, by rw [hs]; rfl⟩
+
 theorem isSome_findSome? {α β : Type} {f : α → Option β} :
     ∀ {l : List α}, (l.findSome? f).isSome = true → ∃ x ∈ l, (f x).isSome = true
   | [], h => by simp at h
@@ -113,6 +126,7 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   refine no_solution_withParts hO hEC (L := (Link.choose input checked R r).addParts _)
     (chooseParts_ok R r _) hws hEw rfl ?_ is hit (hTW _)
   intro is hit _
+  obtain ⟨r1, L1, ⟨ha1, ht1⟩, ⟨hd1, hp1, -⟩, h⟩ := withCalls_isSome h
   split at h
   · simp at h
   · next hc =>
@@ -122,10 +136,11 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     simp only [linkedCheck, Bool.and_eq_true] at h
     obtain ⟨hrules, ⟨⟨⟨hsrc, hplain⟩, hlink⟩, htyped⟩, hfnT⟩ := h
     have hassums := termSteps_parse hr
-    exact no_input_solution_rules sound hO hEC hRsp hty hAccept
-      (by rw [Inox.Rules.arranged_assums]; exact hassums)
-      (fun t ht => htrust t (by rw [Inox.Rules.arranged_trusted] at ht; exact ht)) hsrc _
-      hplain hrules hlink htyped hc.1 hfnT (hTW _) (fun _ h => h) is hit (hTW _)
+    exact fun vs hw => no_input_solution_rules sound hO hEC hRsp hty hAccept
+      (by rw [Inox.Rules.arranged_assums]; exact ha1 ▸ hassums)
+      (fun t ht => htrust t (by rw [Inox.Rules.arranged_trusted] at ht; exact ht1 ▸ ht)) hsrc _
+      hplain hrules hlink htyped hc.1 hfnT (hTW _) (fun _ h => h) is hit (hTW _) vs
+      (fun bs hbs => by rw [hd1, hp1]; exact hw bs hbs)
 
 /-- The arms of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -277,15 +292,19 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   · next L es _ =>
     split at h
     · next Q hQ =>
+      obtain ⟨r1, L1, ⟨ha1, ht1⟩, ⟨-, -, hq1⟩, h⟩ := withCalls_isSome h
+      rw [← hq1] at hQ
       obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
       have hr1 : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
         obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
+        rw [← ha1, ← ht1]
         exact ⟨Inox.Rules.arranged_assums .., Inox.Rules.arranged_trusted ..⟩
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
-      rw [← quotCheck_interps R is', ← quotClasses_interps R is'] at h
+      rw [← quotCheck_interps R is', ← quotClasses_interps R is',
+        ← quotBuilts_interps R is'] at h
       exact no_input_solution_quotients sound hO hty hTW hAccept hassums
-        (fun t ht => by rw [hnil] at ht; cases ht) hQ (quotX_clausesHold hty) h hA vs hS
+        (fun t ht => by rw [hnil] at ht; cases ht) hQ (quotX_clausesHold hty quotBuilts_reads) h hA vs hS
     · simp at h
   · simp at h
 

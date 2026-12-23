@@ -228,24 +228,25 @@ theorem quotClasses_mem {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L
 omit [FunTyping] in
 /-- The graph of the query answers the class functions of `quotClasses`. -/
 theorem linkGraph_abs {E : Bool → Id → Bool} {c g s : Id} {θ : List Ty} {k : LK}
+    (hA : ∀ g, Q.ans.contains g = true → baseGraph E O R L Q es F g = none)
     (h : Q.absAt c θ = some g) (hk : L.ctorKinds R c θ = some (s, [k])) :
-    linkGraph E O R L Q es F g = some (absBy (L.sig R).cmap (linkVals E O R L es F)
+    linkGraph E O R r L Q es F g = some (absBy (L.sig R).cmap (linkVals E O R L es F)
       (linkCodes E O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) c θ s k) := by
   have hk' : (L.sig R).kinds c θ = some (s, [k]) := hk
-  simp only [linkGraph, quotGraph, Quots.absAt_find h, hk']
+  exact ansGraph_some hA (by simp only [baseGraph, quotGraph, Quots.absAt_find h, hk'])
 
 /-- **The clauses of the solver hold of the quotients of the query** (`Certify.ClassOk`). -/
 theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
     {vs' : List Value} (H : QuotCtx (cmpSorts R.program) O R r L Q es F vs') (hh : heldOk R.funs R.sorts = true)
     {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L Q es) :
-    Inox.Certify.ClassOk (linkGraph (cmpSorts R.program) O R L Q es F) O (linkProgram R r L) (dataOf r) q := by
+    Inox.Certify.ClassOk (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q := by
   obtain ⟨W, hW, e, he⟩ := quotClasses_mem h
   obtain ⟨c, θ, s, k, f, kr, -, h1, h2, h3, hkr, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, -⟩ := classAt_spec he
   have h1' : (L.sig R).cmap.kinds c θ = some (s, [k]) := h1
   have hty0 := hty
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, -⟩, -⟩, -⟩, -⟩, t6⟩, -⟩, -⟩, -⟩ := hty0
-  refine classOk_of H.hyps h3 h1' h2 (h5 ▸ h8) h5 (linkGraph_abs h6 h1) (fun c' d i fs hf hd => ?_)
+  refine classOk_of H.hyps h3 h1' h2 (h5 ▸ h8) h5 (linkGraph_abs H.base h6 h1) (fun c' d i fs hf hd => ?_)
     (fun x' hx => ?_) (fun x y x' y' b n hx hy hvx hvy hc => ?_)
   · obtain ⟨hm, p, hp, rfl⟩ := findCtor_mem hf
     exact h13 d hm (hd.trans h5.symm) p hp
@@ -270,7 +271,7 @@ theorem quotClasses_vars {vs' : List Value} (H : QuotCtx (cmpSorts R.program) O 
       .Ok bs') {y : Id}
     (hy : (y, Ty.ADTType q.d []) ∈ varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     {v : Value} (hv : lookup_var bs' y = .Ok v) (hT : HasV (dataOf r) v (.ADTType q.d [])) :
-    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R L Q es F) O (linkProgram R r L) q v v := by
+    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) q v v := by
   obtain ⟨W, hW, e, he⟩ := quotClasses_mem h
   obtain ⟨c, θ, s, k, f, kr, -, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, h14⟩ := classAt_spec he
   have h1' : (L.sig R).cmap.kinds c θ = some (s, [k]) := h1
@@ -299,7 +300,7 @@ theorem quotClasses_vars {vs' : List Value} (H : QuotCtx (cmpSorts R.program) O 
   match us, hus with
   | [u], hus =>
   have := (own_class H.hyps h3 h1' h2 (h5 ▸ h8) hu0 hv' (noTps_of_hasV _ _ hT)).2
-  exact ⟨1, by rw [fcall_graph (linkGraph_abs h6 h1) (by decide)]; exact this⟩
+  exact ⟨1, by rw [fcall_graph (linkGraph_abs H.base h6 h1) (by decide)]; exact this⟩
 
 end
 

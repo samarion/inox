@@ -23,6 +23,9 @@ structure Quots where
   sels : List Id := []
   /-- the functions that read representations, whose calls aren't inlined -/
   readFns : List Id := []
+  /-- the functions of the query whose calls have the values that the calls of the input have, rather than
+  those of their bodies (`ansGraph`) -/
+  ans : List Id := []
 
 /-- The class function of the constructor `c` at `tps`, which no other entry has. -/
 def Quots.absAt (Q : Quots) (c : Id) (tps : List Ty) : Option Id :=

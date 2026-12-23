@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Certify.Hints
 import Inox.Joined
+import Inox.Joined.ExtraCalls
 import Inox.LamInput
 import Inox.LamExt
 import Inox.LamSetMem
@@ -171,6 +172,12 @@ def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
+/-- The arm `f` of the steps `r` and the link `L`, or else of these with the functions of the input that
+the certificate doesn't have (`Link.withCalls`), where its functions call some. -/
+def withCalls (R : InputRead) (r : TermSteps) (L : Link) (f : TermSteps → Link → Option String) :
+    Option String :=
+  f r L <|> (L.withCalls R r).bind fun p => f p.1 p.2
+
 /-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), extended by
 the parts of its sets and maps that the query names (`chooseParts`) and by the arguments where
 function values differ if they do (`witDiffs`): each fact
@@ -189,11 +196,11 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
   -- witnesses read
   let ws := witDiffs R r L0
   let R := R.addVarsL ws
-  let L := L0.addWits ws
-  -- the link of the steps as they are read, first, to give up early
-  if !(R.funTysOk && linkedCheck R r L) then none else
-  arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L)
-    "the input has no solution"
+  withCalls R r (L0.addWits ws) fun r L =>
+    -- the link of the steps as they are read, first, to give up early
+    if !(R.funTysOk && linkedCheck R r L) then none else
+    arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L)
+      "the input has no solution"
 
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
 of the input `R0` gives one of `Re` (`Inox.BagInput.check`). -/
@@ -276,9 +283,9 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   let R := R0.readForm
   match (Link.choose certificate checked R r).withQuots R r with
   | some (L, es) => match L.quots with
-    | some Q => arm ((choicesOf R r L).any fun r' =>
+    | some Q => withCalls R r L fun r L => arm ((choicesOf R r L).any fun r' =>
         let qs := quotClasses R r' L Q es
-        quotCheck R r' L Q es (quotX r' qs) (quotCalls r' qs))
+        quotCheck R r' L Q es (quotXs r' qs (quotBuilts R r' L Q es)) (fun _ => quotCalls r' qs))
         "the input has no solution, where the equivalences of its quotients are congruences"
     | none => none
   | none => none
