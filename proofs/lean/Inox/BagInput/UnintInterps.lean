@@ -195,7 +195,7 @@ def unintInterpsCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re :
     Re.unintTys.all (fun p => !p.2.1.isEmpty ||
       C.sig.unint.any (fun u => u.1 == p.1) && unintCallOk C F R0 Re p.1 p.2.2) &&
     (mergeInterps C.plain.sig Re).all (fun | .Interpretation _ tps _ _ _ _ => !tps.isEmpty) &&
-    mergesTypedCheck (fun _ => true) Re (mergeInterps C.plain.sig Re)
+    mergesTypedCheck (mergeWideOf C R0) Re (mergeInterps C.plain.sig Re)
 
 /-- What `unintCallOk` says of the type of an uninterpreted function. -/
 theorem unintCallOk_spec {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re : InputRead} {f : Id} {T' : Ty}
@@ -338,7 +338,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
-    {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
+    (hfc : fnsForwardCheck C = true) {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain)
     (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F)
@@ -365,7 +365,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         cases hb
         have hown := own_of_check hbl hB hfx how
         refine ⟨plain, ⟨hk.keeps, fun t k ha hb he => by
-          have := hk.plain C.elems [] [] hcov t k (.base ha hb trivial) he
+          have := hk.plain C.elems [] [] hcov t k (.base (.base ha hb) trivial) he
           rwa [r0] at this, hown, elems_of_check hO1 hT1 hok h hi' hc hbl hel⟩, fun T T' k hr => ?_⟩
         simp only [resultBaseCheck, Bool.or_eq_true, Bool.and_eq_true] at hr
         rcases hr with hr | ⟨⟨h1, h2⟩, h3⟩
@@ -389,8 +389,16 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       exact List.mem_append_right _ (List.mem_filterMap.2 ⟨u, hu, he⟩)⟩
   · rw [hi] at hmi
     rcases List.mem_append.1 hmi with hmi | hmi
-    · exact mergesTyped_of_check hO1 (fun K V _ _ _ _ _ _ _ _ =>
-        (varOracle_typingWF hO hTW hR hne (hTWF _)).admits _ _) hmt hm hmi hl
+    · refine mergesTyped_of_check hO1 (fun K V hK hV => ?_) hmt hm hmi hl
+      by_cases hx : exactFns C = []
+      · exact fun _ _ _ _ _ _ => (varOracle_typingWF hO hTW hR hne hx (hTWF _)).admits _ _
+      · have hw : mergeWideOf C R0 = mergeWide C R0 := by
+          funext t; simp [mergeWideOf, List.isEmpty_iff, hx]
+        rw [hw] at hK hV
+        have hel : elemsOk C.plain = true := by
+          simp only [coverCheck, Bool.and_eq_true] at h
+          exact h.1.1.1.1.1.1.1.2
+        exact mergeAdm_encoded hO (hTWF _) (hTWF _) hok hel hfit.1 hfc (mergeFit_of hO hK) (mergeFit_of hO hV)
     · obtain ⟨u, hu, he⟩ := List.mem_filterMap.1 hmi
       obtain ⟨rfl, rfl, -⟩ := encInterp_spec he
       cases List.length_eq_zero_iff.1 hl

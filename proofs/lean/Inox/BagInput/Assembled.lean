@@ -4,18 +4,11 @@ import Inox.BagInput.EncodedAdmits
 import Inox.BagInput.FnsForward
 
 /-!
-# A solution of the input with bags gives an oracle and a solution of the encoded input
+# The oracle of the encoded input admits the closures of its lambdas
 
-`solution_admitsLams`: where the checks of the coverage hold, a solution of the input with bags gives
-an oracle that is sound, answered, respecting and coherent on extensional equality, admits the closures of lambdas `es` of the encoded
-input (`Oracle.AdmitsLams`; `InputRead.lams Re` in the assembly), and under which the encoded input has a solution. This is the form that
+`varOracle_admitsLams`: the oracle `varOracle` admits the closures of the lambdas `es` of the encoded input
+(`Oracle.AdmitsLams`; `InputRead.lams Re` in the assembly), where `exactLamsCheck` holds. This is the form that
 `linkedWhy_sound` takes.
-
-The oracle is `fnOracle`. The facts that remain to be derived from checks are hypotheses here:
-`FnsForward` (from `fnsForward_of`, where `AdmHooks` and `Ann` remain), `FnsEncoded` (where `congr`
-remains), and the hypotheses of `encOracle_admitsLams` for the lambdas of the encoded input other than
-`hG` (`fnKindsIbCheck`), `hA` (`fnKinds_admits`, from `fnKindsAdmitCheck`), `hTy`, `hArg` and `hP`
-(from `O.TypingWF Re.program`): `ha` and `hin`.
 -/
 
 namespace Inox.BagInput
@@ -59,39 +52,45 @@ theorem tysAt_empty {O O' : Oracle} (hO : O.Sound) (hO' : O'.Sound) {N : Inox.Ba
     h.2.2.1, fun i T hT hq => by
       rw [Inox.Bridge.resolve_empty hO']; rw [← Inox.Bridge.resolve_empty hO T]; exact h.2.2.2 i T hT hq⟩
 
-/-- The oracle `fnOracle` admits the encodings of the functions of the input at each type of functions
-of the coverage, and no others, where the checks hold. -/
+/-- The oracle `varOracle` admits the encodings of the functions of the input at each type of `exactFns`, and no
+others, where the checks hold. -/
 theorem fnKinds_admits (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls)
     {Te : Types} (hTy : TysAt O C.names (sigOf C).quant (TeOf Te) (elemsAt C) [] [])
     (hk : fnKindsAdmitCheck C Te = true) :
-    ∀ t k, (t, k) ∈ C.fnKinds → Admits (fnOracle O C R0 Re Ls) R0.program Re.program C.names
+    ∀ t k, (t, k) ∈ exactFns C → Admits (varOracle O C R0 Re Ls) R0.program Re.program C.names
       (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C) t k := by
-  have hO1 : (fnOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
-  have hT1 : (fnOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
+  have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
   obtain ⟨-, -, hfa, -, hki⟩ := sigOfCheck_sound hc
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
   intro t k hm
+  have ex := exactFns_of_mem hm
+  have hm := exactFns_sub _ hm
   have hk1 := List.all_eq_true.1 hk _ hm
   simp only [Bool.and_eq_true] at hk1
   obtain ⟨he, hk1⟩ := hk1
   have he := tyEq_eq he
   match t, k, hk1 with
   | .FunctionType ts u, .fn ks k', hk1 =>
-    have := C.admits hok hO hTW hR hne hB.erased (fun t k hm he f h => hf t k hm he f (.inl h))
-      (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by
-        simp only [stage]
-        rw [κOf_lt (hki _ _ _ hm)]
-        exact const_rel h⟩) (t := .FunctionType ts u) (k := .fn ks k')
+    have hv : varOracle O C R0 Re Ls = encOracle O R0.program Re.program C.names (relAt O C R0 Re)
+        (fun _ => veq O R0.program) (elemsAt C) (sigOf C) C.fnKinds Ls := by
+      unfold varOracle; rw [ex]
+    have ha : C.FnsAt (varOracle O C R0 Re Ls) (elemsAt C) (sigOf C) (.FunctionType ts u) (.fn ks k') :=
       ⟨hm, he, Te, [], [], ts, u, ks, k', tysAt_empty hO hO1 hTy, rfl,
         (Inox.Bridge.resolve_empty hO1 _).symm, fun hcmp => by
           have hS := sigOf_grows hfa
           rw [hS.cmpArgs] at hcmp
           simp only [hcmp, Bool.not_true, Bool.false_or] at hk1
           exact (argTyCheck_sound _ (Nat.lt_succ_self _) hk1).grow hS⟩
-    exact this
+    rw [hv] at ha ⊢
+    exact C.admits hok hO hTW hR hne hB.erased (fun t k hm he f h => hf t k hm he f (.inl h))
+      (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by
+        simp only [stage]
+        rw [κOf_lt (hki _ _ _ hm)]
+        exact const_rel h⟩) ha
 
 /-- Tuples of integers and Booleans are arguments of compared functions, at the kinds of `ibKind`. -/
 theorem argTy_ib {S : Sig} {N : Inox.Bags.Names} {Te : Nat → Ty → Prop} :
@@ -107,27 +106,27 @@ theorem argTy_ib {S : Sig} {N : Inox.Bags.Names} {Te : Nat → Ty → Prop} :
     · exact .pure (.int []) (by simp [closedTy]) (by simp [encTy])
     · exact .pure (.bool []) (by simp [closedTy]) (by simp [encTy])
 
-/-- Functions that relate at `sigOf C` correspond for `fnOracle` in both directions, where the checks
+/-- Functions that relate at `sigOf C` correspond for `varOracle` in both directions, where the checks
 hold and the functions of the signature are total. -/
 theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) {Ls : List LambdaEntry} (ht : (sigOf C).totalFns = true) :
-    ∀ ks k f f', Rel (fnOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re)
+    ∀ ks k f f', Rel (varOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re)
         (fun _ => veq O R0.program) (elemsAt C) (sigOf C) (.fn ks k) f f' →
-      FnTyping.ApplyBack (fnOracle O C R0 Re Ls) R0.program Re.program
-        (fun vs vs' => Rel (fnOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re)
+      FnTyping.ApplyBack (varOracle O C R0 Re Ls) R0.program Re.program
+        (fun vs vs' => Rel (varOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re)
           (fun _ => veq O R0.program) (elemsAt C) (sigOf C) (.tuple ks) (.TupleV vs)
           (.TupleV vs'))
-        (Rel (fnOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
+        (Rel (varOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
           (elemsAt C) (sigOf C) k) f f' := by
-  have hO1 : (fnOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
-  have hT1 : (fnOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
-  have hR1 : (fnOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
-  have hs1 : SameRest O (fnOracle O C R0 Re Ls) := encOracle_same hO
-  have hrel : relAt O C R0 Re = relAt (fnOracle O C R0 Re Ls) C R0 Re := elems_oracle hs1
-  have hveq : veq O R0.program = veq (fnOracle O C R0 Re Ls) R0.program := veq_oracle hs1
+  have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
+  have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
+  have hs1 : SameRest O (varOracle O C R0 Re Ls) := encOracle_same hO
+  have hrel : relAt O C R0 Re = relAt (varOracle O C R0 Re Ls) C R0 Re := elems_oracle hs1
+  have hveq : veq O R0.program = veq (varOracle O C R0 Re Ls) R0.program := veq_oracle hs1
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨hF, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
   have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
@@ -148,63 +147,38 @@ theorem totalProg_sound {P0 : Program} (h : totalProg P0 = true) :
   obtain ⟨_, _, _, _, _, ft⟩ := P0
   cases ft <;> simp_all [totalProg, Inox.AsmConverse.ftOf]
 
-/-- The checks of the functions of a coverage that the assembled solution takes: of the lambdas `es`
-of the encoded input (`capLamsCheck`), of the types of functions (`fnKindsIbCheck`,
-`fnKindsAdmitCheck`, `fnsForwardCheck`), the totality of the functions of the signature, and, where
-bodies may assume propositions, that the input has total functions. -/
-def fnsCheck (P0 : Program) (C : Coverage) (g : List (Id × Kind) → Expr → Kind)
+/-- The checks of the lambdas `es` of the encoded input that `varOracle_admitsLams` takes, where the oracle admits
+only encodings at some types: they encode lambdas of the input (`capLamsCheck`), and the types of functions are as
+`fnKindsIbCheck` and `fnKindsAdmitCheck` say. -/
+def exactLamsCheck (P0 : Program) (C : Coverage) (g : List (Id × Kind) → Expr → Kind)
     (lams : List (List Param × Expr)) (es : List LamEntry) : Bool :=
-  capLamsCheck P0 C.names C.sig C.elems g lams C.fnKinds es && fnKindsIbCheck C.names C.fnKinds &&
-    fnKindsAdmitCheck C C.elems && fnsForwardCheck C && C.sig.sig.totalFns &&
-    foKind (foOf C.sig) C.sig.paramKind && fnsFoCheck C &&
-    (!C.sig.asms || totalProg P0)
+  (exactFns C).isEmpty || capLamsCheck P0 C.names C.sig C.elems g lams (exactFns C) es &&
+    fnKindsIbCheck C.names (exactFns C) && fnKindsAdmitCheck C C.elems
 
-theorem fnsCheck_sound {C : Coverage} {g : List (Id × Kind) → Expr → Kind}
-    {lams : List (List Param × Expr)} {es : List LamEntry} {P0 : Program} (h : fnsCheck P0 C g lams es = true) :
-    capLamsCheck P0 C.names C.sig C.elems g lams C.fnKinds es = true ∧
-      fnKindsIbCheck C.names C.fnKinds = true ∧ fnKindsAdmitCheck C C.elems = true ∧
-      fnsForwardCheck C = true ∧ (sigOf C).totalFns = true ∧
-      foKind (foOf C.sig) C.sig.paramKind = true ∧
-      fnsFoCheck C = true ∧
-      (C.sig.asms = false ∨ Inox.AsmConverse.ftOf P0 = .TotalFunctions) := by
-  simp only [fnsCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-  exact ⟨h.1.1.1.1.1.1.1, h.1.1.1.1.1.1.2, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2,
-    h.1.2, h.2.imp id totalProg_sound⟩
-
-/-- **A solution of the input with bags gives an oracle that admits the lambdas of the encoded input
-and a solution of the encoded input under it**, where the checks hold. -/
-theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hE : O.ExtCoherent) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
+/-- **The oracle `varOracle` admits the lambdas of the encoded input**, where the checks hold. -/
+theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
+    (hTWF : O.TypingWF Re.program) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
-    (hne : R0.program ≠ Re.program)
-    (htot : R0.total = Re.total)
-    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
-    (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain) (hfs : fnSortsOk C R0 Re = true) (hvf : C.varFns = [])
-    {g : List (Id × Kind) → Expr → Kind}
-    {lams : List (List Param × Expr)} {es : List LamEntry}
-    (hfc : fnsCheck R0.program C g lams es = true)
+    (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (ht : (sigOf C).totalFns = true)
+    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls)
+    {g : List (Id × Kind) → Expr → Kind} {lams : List (List Param × Expr)} {es : List LamEntry}
+    (hx : exactFns C ≠ []) (hl : exactLamsCheck R0.program C g lams es = true)
     (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u, intOrBool u = true →
-      (.FunctionType (param_types ps) u, .fn ((param_types ps).map ibKind) (ibKind u)) ∈ C.fnKinds →
-      lamBodyTy R0.program ps b (capCtx C.names C.fnKinds (.Lambda ps b) ctx) = some (erase u) →
-      capsWf ps b (capCtx C.names C.fnKinds (.Lambda ps b) ctx) = true → ∀ vars,
-      (∀ x kx, (capKinds C.names C.fnKinds ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
-        ∃ v, lookup_var vars x = .Ok v ∧ CapQ O R0.program C.names C.fnKinds ctx x v) →
-      admitted O R0.program (.FunctionType (param_types ps) u) (.ClosureV ps b (.Env [] vars)) = true)
-    {vs : List Value} (hs : Solves O R0 vs) :
-    ∃ O1 : Oracle, O1.Sound ∧ O1.Answered ∧ O1.Respects ∧ O1.ExtCoherent ∧
-      O1.AdmitsLams Re.program es ∧
-      O1.admits Re.program = encAdmits O R0.program Re.program C.names (relAt O C R0 Re)
-        (fun _ => veq O R0.program) (elemsAt C) (sigOf C) C.fnKinds Re.program ∧
-      ∃ vs', InputSolution O1 Re vs' := by
-  obtain ⟨hcl, hG, hk, -, ht, hpk, hak, hna⟩ := fnsCheck_sound hfc
+      (.FunctionType (param_types ps) u, .fn ((param_types ps).map ibKind) (ibKind u)) ∈ exactFns C →
+      lamBodyTy R0.program ps b (capCtx C.names (exactFns C) (.Lambda ps b) ctx) = some (erase u) →
+      capsWf ps b (capCtx C.names (exactFns C) (.Lambda ps b) ctx) = true → ∀ vars,
+      (∀ x kx, (capKinds C.names (exactFns C) ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
+        ∃ v, lookup_var vars x = .Ok v ∧ CapQ O R0.program C.names (exactFns C) ctx x v) →
+      admitted O R0.program (.FunctionType (param_types ps) u) (.ClosureV ps b (.Env [] vars)) = true) :
+    (varOracle O C R0 Re Ls).AdmitsLams Re.program es := by
+  simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hl
+  obtain ⟨⟨hcl, hG⟩, hk⟩ := hl
   have hsame : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
-  refine ⟨fnOracle O C R0 Re Ls, encOracle_sound hO hTW hR hne, encOracle_answered hO hTW hR hne,
-    encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, rfl,
-    solution_fns hO hTW hR hok h hi hc hU hne htot hpk hak hna hf he hfs hvf hs⟩
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  exact encOracle_admitsLams hO hTW hR hne hsame (fns_applyBack hO hTW hR hok h hi hc hU hne htot ht) (sigOf_grows hfa) hcl (fnKindsIbCheck_sound hG)
+  exact encOracle_admitsLams hO hTW hR hne hsame (fns_applyBack hO hTW hR hok h hi hc hU hne htot ht) (sigOf_grows hfa)
+    hcl (fnKindsIbCheck_sound hG)
     (fnKinds_admits hO hTW hR hok h hi hc hne hf (tysAt_cover hO hTW hok h hi hc) hk)
     (tysAt_cover hO hTW hok h hi hc)
     (fun ts hts _ => argTy_ib ts hts) hin

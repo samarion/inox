@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.CheckFns
+import Inox.BagInput.LamsPoly
+import Inox.BagInput.UnintTypes
 import Inox.BagInput.GenericCopies
 
 /-!
@@ -14,7 +15,7 @@ and `erase_subst_enc`).
 What it takes:
 - the functions and constructors of both programs mention only their own type parameters
   (`TypeOfSubst.closedCheck`);
-- the instances of the uninterpreted functions of the encoded input mention no type parameters
+- the instances of the uninterpreted functions of both inputs mention no type parameters
   (`groundSigs`), so that a substitution keeps them;
 - the comparisons that the type checker makes in the encoded body, and in the bodies of the instances
   that it calls, pass at the encoded substitution (`LamEncCmp`), where the body is typed at `σ`.
@@ -33,6 +34,34 @@ computable checks alone.
 namespace Inox.BagInput
 
 open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
+
+/-- What the certificate gives for the lambdas of the input that `value-checks` lists: the entries
+of the encoded program, each entry of the input with its encoding, those with type parameters apart with
+these (`poly`), and the instances under which the bodies of the two programs type check. -/
+structure LamsCert where
+  entries : List LambdaEntry
+  certs : List (LambdaEntry × LamCert)
+  poly : List (LambdaEntry × List Id × LamCert)
+  inst : List Inst
+  instE : List Inst
+
+/-- The instances under which the bodies of the lambdas of the input type check: those of the certificate
+and of the uninterpreted functions of the input. -/
+def LamsCert.insts (LC : LamsCert) (C : Coverage) (R0 : InputRead) : List Inst :=
+  LC.inst ++ sigInsts (inSigs C R0)
+
+/-- The instances under which the bodies of the lambdas of the encoded input type check. -/
+def LamsCert.instsE (LC : LamsCert) (C : Coverage) (R0 Re : InputRead) : List Inst :=
+  LC.instE ++ sigInsts (encSigs C R0 Re)
+
+/-- The entries of the input of a certificate. -/
+def LamsCert.lams (LC : LamsCert) : List LambdaEntry := LC.certs.map Prod.fst ++ LC.poly.map Prod.fst
+
+/-- What the encodings of the lambdas with type parameters ask of the typing of their bodies under
+substitutions (`LamSubst`). -/
+def LamsCert.Subst (LC : LamsCert) (C : Coverage) (R0 Re : InputRead) : Prop :=
+  ∀ ps b ctx xs c, (LambdaEntry.LambdaEntry ps b ctx, xs, c) ∈ LC.poly →
+    LamSubst C.names R0.program Re.program (LC.insts C R0) ps b ctx c
 
 /-- The context of the body of an entry is `TypeOfSubst.bodyCtx`. -/
 theorem lamBodyCtx_eq (sub ps ctx : List Param) : lamBodyCtx sub ps ctx = TypeOfSubst.bodyCtx sub ps ctx := rfl
@@ -83,53 +112,6 @@ theorem lamSubst_of (hcl : TypeOfSubst.closedCheck Pi = true) (hcle : TypeOfSubs
 
 end
 
-section
-variable {L : BagLink} {C : Coverage} {lams : List (List Param × Expr)} {es : List LamEntry}
-  {G0 : List Inst} {LC : LamsCert} {R0 Re : InputRead}
-
-/-- What `LamEncCmp` asks of each entry of a certificate of lambdas with type parameters. -/
-def LamsCert.EncCmp (LC : LamsCert) (C : Coverage) (R0 Re : InputRead) : Prop :=
-  ∀ ps b ctx xs c, (LambdaEntry.LambdaEntry ps b ctx, xs, c) ∈ LC.poly →
-    LamEncCmp C.names R0.program Re.program (LC.instsE C R0 Re) ps b ctx c
-
-/-- **The bodies of the lambdas with type parameters keep their types under substitutions**
-(`LamsCert.Subst`), from what `checkFns` checks, where both programs are closed (`closedCheck`), the
-uninterpreted functions of the encoded input have types without type parameters (`groundSigs`), and the
-comparisons of the encoded bodies pass at the encoded substitutions (`LamsCert.EncCmp`). -/
-theorem LamsCert.subst_of (H : FnsChecked L C lams es G0 LC R0 Re)
-    (hi : Re.interps = mergeInterps C.plain.sig Re) (hid : InterpsDeclared R0)
-    (hcl0 : TypeOfSubst.closedCheck R0.program = true) (hcle : TypeOfSubst.closedCheck Re.program = true)
-    (hgr : groundSigs (encSigs C R0 Re) = true) (hE : LC.EncCmp C R0 Re) : LC.Subst C R0 Re := by
-  have hun : C.sig.unint = [] := H.unint
-  have hUD : UnintDecl C R0 := unintDecl_of (by simp [unintsAtCheck, hun]) H.unintDecl hid
-  have hEn : InterpsEncodable C R0 := fun f is ks k hm => by rw [hun] at hm; cases hm
-  have hia : Re.interps = allInterps C R0 Re := by
-    rw [hi]; simp [allInterps, encInterps, hun]
-  have hIF := instsFit_of hia H.bags H.prog H.eqFns H.declared hUD hEn H.unintDecl
-    (within_of_rel (interped_in H.unintDecl hid hEn) H.instsLams) H.instsFit
-  have hmc : mergeSigsCheck C Re = true := by
-    have h := H.instsFit
-    simp only [instsFitCheck, Bool.and_eq_true] at h
-    exact h.1.2
-  obtain ⟨Gia, hwi⟩ := within_of_rel (interped_in H.unintDecl hid hEn) H.instsLams
-  obtain ⟨Gea, hwe⟩ := within_of_rel
-    (interped_out hia H.bags H.prog H.eqFns H.declared hUD hEn H.unintDecl hmc hIF) H.instsLamsE
-  have hgi : TypeOfSubst.Ground (LC.insts C R0) := by
-    have h := H.instsLams
-    simp only [relInstsOk, Bool.and_eq_true] at h
-    exact ground_of h.1 (by simp [inSigs, hun, groundSigs])
-  have hge : TypeOfSubst.Ground (LC.instsE C R0 Re) := by
-    have h := H.instsLamsE
-    simp only [relInstsOk, Bool.and_eq_true] at h
-    exact ground_of h.1 hgr
-  have hD := (progFit_of H.bags H.prog H.eqFns).declEnc
-  intro ps b ctx xs c hm
-  have hp := List.all_eq_true.1 H.lamsPoly _ hm
-  simp only [lamPolyCheck, Bool.and_eq_true, List.isEmpty_iff] at hp
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hsub, -⟩, htc⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hp
-  exact lamSubst_of hcl0 hcle hwi hgi hwe hge hD hsub htc (hE ps b ctx xs c hm)
-
-
 /-- **The check of the comparisons of the encoded body of an entry with the type parameters `xs`**:
 the types that the encoded body and the bodies of the instances of `Ge` compare have no type
 parameters, or the body has no `PropAssume` and the type parameters of these types are among those that
@@ -169,40 +151,59 @@ theorem lamEncCmp_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2
 end
 
 /-- **The check that the bodies of the lambdas with type parameters keep their types under
-substitutions**: both programs are closed (`closedCheck`), the uninterpreted functions of the encoded
-input have types without type parameters (`groundSigs`), and the comparisons of each encoded body pass
-at every encoded substitution where the body is typed (`lamCmpCheck`). -/
+substitutions**: both programs are closed (`closedCheck`), the uninterpreted functions of both inputs have
+types without type parameters (`groundSigs`), and the comparisons of each encoded body pass at every
+encoded substitution where the body is typed (`lamCmpCheck`). It holds where no lambda has type
+parameters. -/
 def lamsSubstCheck (C : Coverage) (R0 Re : InputRead) (LC : LamsCert) : Bool :=
-  TypeOfSubst.closedCheck R0.program && TypeOfSubst.closedCheck Re.program &&
-    groundSigs (encSigs C R0 Re) &&
+  LC.poly.isEmpty || TypeOfSubst.closedCheck R0.program && TypeOfSubst.closedCheck Re.program &&
+    groundSigs (inSigs C R0) && groundSigs (encSigs C R0 Re) &&
     LC.poly.all fun p => match p.1 with
       | .LambdaEntry ps b ctx => lamCmpCheck C.names R0.program (LC.insts C R0) Re.program
           (LC.instsE C R0 Re) ps b ctx p.2.1 p.2.2
 
-/-- **`LamsCert.Subst` from the checks**: what `checkFns` checks, with `lamsSubstCheck`. -/
-theorem LamsCert.subst_of_check (H : FnsChecked L C lams es G0 LC R0 Re)
-    (hi : Re.interps = mergeInterps C.plain.sig Re) (hid : InterpsDeclared R0)
+section
+variable {L : BagLink} {C : Coverage} {LC : LamsCert} {R0 Re : InputRead}
+
+/-- **`LamsCert.Subst` from the checks**: `lamsSubstCheck`, where the definitions of the encoded input are
+encodings, and the instances that the bodies of the lambdas call are within tables of instances. -/
+theorem LamsCert.subst_of_check
+    (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
+    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
+    (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
+    (hwi : ∃ G, TypeOfSubst.Within R0.program (LC.insts C R0) G)
+    (hwe : ∃ G, TypeOfSubst.Within Re.program (LC.instsE C R0 Re) G)
+    (hli : relInstsOk R0.program (inSigs C R0) LC.inst = true)
+    (hle : relInstsOk Re.program (encSigs C R0 Re) LC.instE = true)
+    (hlq : lamsPolyCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re (LC.insts C R0) (LC.instsE C R0 Re)
+      LC.entries LC.poly = true)
     (h : lamsSubstCheck C R0 Re LC = true) : LC.Subst C R0 Re := by
-  simp only [lamsSubstCheck, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨hcl0, hcle⟩, hgr⟩, hp⟩ := h
-  have hun : C.sig.unint = [] := H.unint
-  have hEn : InterpsEncodable C R0 := fun f is ks k hm => by rw [hun] at hm; cases hm
-  obtain ⟨Gia, hwi⟩ := within_of_rel (interped_in H.unintDecl hid hEn) H.instsLams
+  simp only [lamsSubstCheck, Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff] at h
+  rcases h with h | ⟨⟨⟨⟨hcl0, hcle⟩, hgri⟩, hgr⟩, hp⟩
+  · intro ps b ctx xs c hm
+    rw [h] at hm
+    cases hm
+  obtain ⟨Gia, hwi⟩ := hwi
+  obtain ⟨Gea, hwe⟩ := hwe
   have hgi : TypeOfSubst.Ground (LC.insts C R0) := by
-    have h := H.instsLams
-    simp only [relInstsOk, Bool.and_eq_true] at h
-    exact ground_of h.1 (by simp [inSigs, hun, groundSigs])
-  have hF := progFit_of H.bags H.prog H.eqFns
-  refine LC.subst_of H hi hid hcl0 hcle hgr fun ps b ctx xs c hm => ?_
+    simp only [relInstsOk, Bool.and_eq_true] at hli
+    exact ground_of hli.1 hgri
+  have hge : TypeOfSubst.Ground (LC.instsE C R0 Re) := by
+    simp only [relInstsOk, Bool.and_eq_true] at hle
+    exact ground_of hle.1 hgr
+  have hF := progFit_of hb hpf hef
+  intro ps b ctx xs c hm
   have hc := List.all_eq_true.1 hp _ hm
-  have hpc := List.all_eq_true.1 H.lamsPoly _ hm
+  have hpc := List.all_eq_true.1 hlq _ hm
   simp only [lamPolyCheck, Bool.and_eq_true, List.isEmpty_iff] at hpc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hsub, -⟩, htc⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hpc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hsub, -⟩, htc0⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hpc
+  have htc := htc0
   simp only [lamTypedCheck, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, hsub] at htc
   obtain ⟨-, htc⟩ := htc
   cases hU0 : type_of R0.program (LC.insts C R0) [] (lamBodyCtx [] ps ctx) b with
   | none => rw [hU0] at htc; cases htc
-  | some U0 => exact lamEncCmp_of hF hcl0 hwi hgi hU0 hc
+  | some U0 => exact lamSubst_of hcl0 hcle hwi hgi hwe hge hF.declEnc hsub htc0 (lamEncCmp_of hF hcl0 hwi hgi hU0 hc)
+
 end
 
 end Inox.BagInput
