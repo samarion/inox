@@ -1,7 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.Literals
-import Inox.Refute
-import Inox.Bridge.Binders
+module
+
+public import Inox.TypedTerms.Literals
+public import Inox.Refute
+public import Inox.Bridge.Binders
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The linear facts between comparisons
@@ -160,8 +175,8 @@ def comparison : SmtTerm → Option Linear
 where
   gt (signed : Bool) (a b : SmtTerm) : Linear := (linearBv signed a).addMul (-1) (linearBv signed b)
 
-theorem zlt_eq (x y : Int) : native_zlt x y = decide (x < y) := rfl
-theorem zleq_eq (x y : Int) : native_zleq x y = decide (x ≤ y) := rfl
+theorem zlt_eq (x y : Int) : native_zlt x y = decide (x < y) := by rfl
+theorem zleq_eq (x y : Int) : native_zleq x y = decide (x ≤ y) := by rfl
 
 theorem eval_int (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t : SmtTerm}
     (h : __smtx_typeof t = .Int) : ∃ n, __smtx_model_eval M t = .Numeral n :=
