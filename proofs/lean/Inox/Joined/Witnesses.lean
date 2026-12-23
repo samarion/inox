@@ -2741,7 +2741,7 @@ theorem gfPred_sound {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S
     · cases h
   · cases h
 
-theorem false_sound [Gs.Unfolds] {G : Graph} [G.Unfolds] {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem false_sound {G : Graph} [G.Unfolds] {O : Oracle} {Ps P Pc : Program} {S : LSig} [S.Applies Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S C Cd CT)

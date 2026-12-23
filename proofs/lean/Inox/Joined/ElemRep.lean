@@ -109,7 +109,8 @@ variable {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {D : List Data}
       O.has_type P (.Env [] []) u (.ADTType s Us) = true →
       O.has_type (programWithR D Rf eqs extra fe) (.Env [] [])
         (lowC cs ss cd K τ τs M (.ADTType s Us) v) (lowTy τs M (.ADTType s Us)) = true)
-  (hH : ∀ k v T, O.has_type P (.Env [] []) v T = true → Has K.kinds Cd0 k v → Has K.kinds Cd k v)
+  (hH : ∀ k v T, O.has_type P (.Env [] []) v T = true → elK E k = true → Has K.kinds Cd0 k v →
+    Has K.kinds Cd k v)
   (hQ : ∀ {e : LK}, elK E e = true →
     ElRel O P (programWithR D Rf eqs extra fe) fun a b => VH K.kinds Cd K C e a b CT)
   (hNC : ∀ {e : LK}, elK E e = true → Inox.Lowered.NoClo fun a b => VH K.kinds Cd K C e a b CT)
@@ -120,7 +121,7 @@ include hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE
 theorem ek_vhR {A : Ty} {e : LK} (he : ekOf τ ds A = some e) {u v : Value} (hr : RepV C.rep u v)
     (hu : OfTy cs ss A u) (hv : OfTy cs ss A v) (ht : O.has_type P (.Env [] []) u A = true) :
     VH K.kinds Cd K C e u (lowC cs ss cd K τ τs M A v) CT :=
-  ⟨hH _ _ _ ht (ek_has hD he hu),
+  ⟨hH _ _ _ ht (ekOf_elK hdE he) (ek_has hD he hu),
     vk_flat.mpr ⟨v, hr, ek_vk Codes.flat_plain hD hE hK he (rep_self hv)⟩⟩
 
 mutual

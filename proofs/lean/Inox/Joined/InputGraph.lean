@@ -49,16 +49,16 @@ theorem inputOn_none {Cd : Vals} {CT : DCodes} (hO : O.Sound) (hT : O.TypingWF P
 
 /-- The graph of the chosen members answers none of the functions of `B`, where none of them reads a
 representation or is of `A`. -/
-theorem heldOn_srcGraph {E : Bool → Id → Bool} {A : Id → Option (List Ty)}
+theorem heldOn_srcGraph {E : Bool → Id → Bool} {A : Id → Option (List Ty)} {F : Value → Prop}
     (h : ∀ f, (heldSet fns ss).contains f = true → readFn Ps f = none ∧ A f = none) :
-    HeldOn (srcGraph E O Ps A) fns ss := fun f hf => by
+    HeldOn (srcGraph E O Ps A F) fns ss := fun f hf => by
   obtain ⟨h1, h2⟩ := h f hf
   simp [srcGraph, Inox.Quotient.classGraph, Inox.Quotient.readGraph, Inox.Quotient.resultGraph, h1,
     h2]
 
 /-- A program with quotients is read with the graph of the chosen members of their classes, under
 the assumption that Stainless proves of it. -/
-theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty)}
+theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty)} {F I : Value → Prop}
     {vars : List (Id × Ty)} {qs : List Expr} {σ : Id → Id} {CT : DCodes}
     {code : Id → Value → Prop} {B : Id → Bool} {D : Id → List Ty} (hO : O.Sound) (hT : O.TypingWF Ps)
     (hh : heldOk fns ss = true) (hB : S.held = heldSet fns ss) (hq : S.hasQuots = true)
@@ -68,11 +68,11 @@ theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty
     (hBE : ∀ s, B s = true → S.clSorts s = true)
     (hcl : ∀ {g : Id} {v : Value}, code g v → ∃ ps b env, v = .ClosureV ps b env) (hS : SortsCmp E Ps)
     (hcmp : ∀ s, B s = true → cmpT E false (.ADTType (σ s) (D s)) = true)
-    (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs)
-    (hcon : ConstructsTyped (srcGraph E O Ps A) O Ps S.kinds B)
-    (hsig : QuotSig (srcGraph E O Ps A) G Ps P S (linkCodes E O Ps cd)
+    (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs F I)
+    (hcon : ConstructsTyped (srcGraph E O Ps A F) O Ps S.kinds B)
+    (hsig : QuotSig (srcGraph E O Ps A F) G Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds B⟩ CT B (leastRep E O Ps)) :
-    InputOn (srcGraph E O Ps A) G O Ps P S (linkCodes E O Ps cd)
+    InputOn (srcGraph E O Ps A F) G O Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds B⟩ CT cd (heldSet fns ss) where
   invs := invsOn_of_heldOk hh (heldOn_srcGraph hr)
   refs := {

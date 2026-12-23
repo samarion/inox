@@ -1,5 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.InputGraph
+import Inox.Joined.LamRuns
+import Inox.Joined.QuotApps
 import Inox.Joined.QuotFacts
 import Inox.Joined.QuotLink
 import Inox.Lowered.QuotientSig
@@ -10,14 +12,16 @@ import Inox.Lowered.QuotientSig
 The solver's assumption of the quotients of a program (`QuotientAssumption`) turns a solution of an
 input with quotients into one of the query (`quot_model`), for a link that `firstOrderCheck` accepts
 and whose class functions and reads of representations are those of the quotients
-(`quotLinkCheck`). The graph of the query answers the class functions (`quotGraph`) and no other.
+(`quotLinkCheck`). The graph of the query answers the class functions (`quotGraph`), the dispatchers of
+the function values of the variables (`appsBy`), and no other. The solver takes the applications of
+these function values as their results, so that they are to be congruent (`FnVal`).
 -/
 
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Simplified (OfTy)
 open Inox.Quotient (HasQuotients QuotientAssumption SortsCmp cmpT fieldShapes readFn readB classGraph
-  readGraph resultGraph)
+  readGraph resultGraph CongruentFn Within shapeT shapeA)
 
 /-- The kinds of the constructors of the instances that the link lowers. -/
 def quotTab (R : InputRead) (L : Link) : List (Id × List Ty × Id × List LK) :=
@@ -63,6 +67,21 @@ def absSigOk (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List I
         plainQField (plainDatas (dataOf r)) A
     | _, _ => false
 
+/-- The dispatchers of the link are none of the class functions of `Q`, and take arguments and have
+results of the kinds of `es` and of scalars, of the types of their function values, and of plain types
+in the query. -/
+def dispatchOk (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) : Bool :=
+  L.ψ.all (fun (_, g) => !Q.abs.any (·.2.2 == g) && match (L.sig R).apps g with
+    | some (ks, k) => ks.all (eqKind es.contains) && eqKind es.contains k &&
+        (match k with | .bv _ w => decide (0 < w) | _ => true) &&
+        tysEqB [erase (L.dTy R g)] [.FunctionType (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R)))
+          (Inox.Lowered.kindTy L.srt (L.instTargs R) k)]
+    | none => true) &&
+  (freeSigs r).all fun s => match (L.sig R).apps s.name with
+    | some (_, k) => tysEqB [s.ret] [kindLowTy (quotData (dataOf r) L) k] &&
+        s.params.all fun p => plainQField (plainDatas (dataOf r)) p.2
+    | none => true
+
 /-- The check of a link with the functions `Q` of the quotients of its input, where the equality of
 the instances `es` is kept, which are those with quotients in their values and others whose values
 have none that the lowering tells apart. -/
@@ -78,21 +97,24 @@ def quotLinkCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : L
   r.equations.all (fun e => !Q.abs.any (·.2.2 == (sigOf e).name)) &&
   (freeSigs r).all (absSigOk R r L Q es) &&
   kindDataB (dataOf r) (L.ctorAt R) es.contains (quotData (dataOf r) L) (quotTab R L) &&
-  (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r)))
+  (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) &&
+  dispatchOk R r L Q es
 
 section
 variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 omit [FunTyping] in
-/-- The constraints of an input whose variables are scalars and datatypes hold after their
-simplifications (`InputRead.final`). -/
+/-- The constraints of an input whose variables are scalars, datatypes, sets, maps and functions hold
+after their simplifications (`InputRead.final`). -/
 theorem final_of_solution (hO : O.Sound) (hTW : O.TypingWF R.program) (hft : R.funTysOk = true)
-    (hvT : ∀ p ∈ R.vars, (isPrimTy p.2 || isDataTy p.2 || isCollTy p.2) = true) {vs : List Value}
+    (hvT : ∀ p ∈ R.vars, (isPrimTy p.2 || isDataTy p.2 || isCollTy p.2) = true ∨
+      isFunArrow p.2 = true) {vs : List Value}
     (hsol : InputSolution O R vs) : ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.final, ∃ n, ftruth noGraph O R.program n (.Env [] bs) q = .Ok true := by
   obtain ⟨hvsT, bs, hbs, hq⟩ := hsol
   refine ⟨bs, hbs, fun q hq' => ?_⟩
-  have hvs := values_of_firstOrder (Q := fun _ => True) hO hTW hft hvT (fun _ _ => trivial) hvsT
+  have hvs := values_of_firstOrder (Q := fun _ => True) hO hTW hft
+    (fun p hp => (hvT p hp).imp_left fun h => ⟨h, trivial⟩) hvsT
   obtain ⟨q0, h0, rfl⟩ := List.mem_map.mp hq'
   obtain ⟨n, hn⟩ := hq q0 h0
   refine finalOf_refines hO hTW R q0 _ _ _ (fun f hf => ?_) hn
@@ -101,100 +123,151 @@ theorem final_of_solution (hO : O.Sound) (hTW : O.TypingWF R.program) (hft : R.f
     obtain ⟨T, hT, hpf⟩ := Option.bind_eq_some_iff.mp hpf
     split at hpf
     · cases hpf
-    · cases hpf
+    · next hf =>
+      cases hpf
       obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 T hT
-      exact ⟨v, hv1, hv2.2.2.1⟩
+      exact ⟨v, hv1, (hv2.resolve_right fun h => absurd h.1 (by assumption)).2.2.1⟩
   · obtain ⟨p, _, hpf⟩ := List.mem_filterMap.mp hf
     obtain ⟨T, hT, hpf⟩ := Option.bind_eq_some_iff.mp hpf
     split at hpf
     · next hpT =>
       cases hpf
       obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 T hT
+      have hv2 := hv2.resolve_right fun h => by
+        have := h.1; cases T <;> simp [isPrimTy, isFunArrow] at hpT this
       exact ⟨v, hv1, primValue_of_typed hpT (typed_of_not_fun (O := O) (.inl ⟨hv2.2.2.1, hv2.2.2.2.2⟩)
         (by simp [hpT]))⟩
     · cases hpf
 
+/-- The function value `w` is one of `F` that the dispatcher `g` takes a code for: it is congruent, with
+results of its type. -/
+def FnVal (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (L : Link) (F : Value → Prop) (g : Id)
+    (w : Value) : Prop :=
+  CodeTy O R L g w ∧ F w ∧ ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
+    CongruentFn O R.program (LinkRep E O R.program) (shapeA ts) (shapeT u) w ∧
+      FnTyped O R.program ts u w
+
 /-- The values of the semantics that the link `L` lowers, where those of the instances `es` have the
-types of their sorts. -/
-abbrev linkVals (O : Oracle) (R : InputRead) (L : Link) (es : List Id) : Vals :=
-  ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) es.contains⟩
+types of their sorts, and the function values are those of `F` (`FnVal`). -/
+abbrev linkVals (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (L : Link) (es : List Id)
+    (F : Value → Prop) : Vals :=
+  ⟨FnVal E O R L F, TypedData O R.program (L.ctorKinds R) es.contains⟩
+
+/-- The graph that the constraints of the input are read with: it reads the chosen members of the
+classes, and answers the function values `F` with their results. -/
+noncomputable abbrev linkSrc (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (F : Value → Prop) :
+    Graph := srcGraph E O R.program (fun _ => none) F
 
 /-- The graph of the query of a link with the functions `Q` of the quotients of its input. -/
 noncomputable abbrev linkGraph (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (L : Link)
-    (Q : Quots) (es : List Id) : Graph :=
-  quotGraph (L.sig R) (linkCodes E O R.program (linkCd O R.program)) (linkVals O R L es)
-    (linkCT O (linkCd O R.program) R L) Q noGraph
+    (Q : Quots) (es : List Id) (F : Value → Prop) : Graph :=
+  quotGraph (L.sig R) (linkCodes E O R.program (linkCd O R.program)) (linkVals E O R L es F)
+    (linkCT O (linkCd O R.program) R L) Q
+    (appsBy (linkSrc E O R F) O R.program (L.sig R) (linkCodes E O R.program (linkCd O R.program))
+      (linkVals E O R L es F) (linkCT O (linkCd O R.program) R L) noGraph)
 
 /-- What a solution `vs'` of the query of a link with the functions `Q` of the quotients of its input,
 which comes from one of the input, has of the quotients: the lowering of the quotients
 (`ClassHyps`) and of the functions and the variables of the input, whose values are those of `bs`. -/
 structure QuotCtx (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
-    (Q : Quots) (es : List Id) (vs' : List Value) : Prop where
-  hyps : ClassHyps O R.program (linkProgram R r L) (linkVals O R L es) (L.sig R).cmap
+    (Q : Quots) (es : List Id) (F : Value → Prop) (vs' : List Value) : Prop where
+  hyps : ClassHyps O R.program (linkProgram R r L) (linkVals E O R L es F) (L.sig R).cmap
     (linkCodes E O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) es.contains
     (L.sig R).eqSorts (L.sig R).clSorts (L.instTargs R) L.srt (quotData (dataOf r) L)
     (fieldShapes R.program) (LinkRep E O R.program) (dataOf r) (plainDatas (dataOf r))
   tys : KindTys R.program (L.ctorKinds R) es.contains (L.instTargs R) L.srt
-  lowers : LinkLowers (srcGraph E O R.program fun _ => none) (linkGraph E O R L Q es) O R.program
+  lowers : LinkLowers (linkSrc E O R F) (linkGraph E O R L Q es F) O R.program
     (linkProgram R r L) (L.sig R)
-  source : Source (srcGraph E O R.program fun _ => none) (linkGraph E O R L Q es) O R.program
-    (linkProgram R r L) (L.sig R) (linkCodes E O R.program (linkCd O R.program)) (linkVals O R L es)
+  source : Source (linkSrc E O R F) (linkGraph E O R L Q es F) O R.program
+    (linkProgram R r L) (L.sig R) (linkCodes E O R.program (linkCd O R.program)) (linkVals E O R L es F)
     (linkCT O (linkCd O R.program) R L)
-  held : HeldOn (srcGraph E O R.program fun _ => none) R.funs R.sorts
+  applies : (L.sig R).Applies (linkSrc E O R F)
+  apps : AppsOk (linkSrc E O R F) (linkGraph E O R L Q es F) O R.program (L.sig R)
+    (linkCodes E O R.program (linkCd O R.program)) (linkVals E O R L es F)
+    (linkCT O (linkCd O R.program) R L)
+  held : HeldOn (linkSrc E O R F) R.funs R.sorts
   vars : ∃ bs bs', bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst)
-      vs' = .Ok bs' ∧ EnvOk (linkGraph E O R L Q es) O (linkProgram R r L) (L.sig R).cmap
-        (linkCodes E O R.program (linkCd O R.program)) (L.sig R).kinds (linkVals O R L es) 0 (L.ctx R)
+      vs' = .Ok bs' ∧ EnvOk (linkGraph E O R L Q es F) O (linkProgram R r L) (L.sig R).cmap
+        (linkCodes E O R.program (linkCd O R.program)) (L.sig R).kinds (linkVals E O R L es F) 0 (L.ctx R)
         (.Env [] bs) (.Env [] bs') (linkCT O (linkCd O R.program) R L)
 
 /-- **The solver's assumption of the quotients of a program turns a solution of an input into one of
 the query**: `hA` is that assumption, for the constraints of the input, and `hcon` that what the
 input constructs has the types of its sorts. The types `GT`, which those of the variables are of,
 have the chosen members of the classes of their values (`hRO`), and so have the types that the link
-lowers in the semantics (`hRT`). -/
+lowers in the semantics (`hRT`).
+
+The function values of the variables are closures of `F`, which the assumption takes as answered by
+their results, congruent and with results of their types (`hfv`), and those that the values of the
+variables hold are of `I` (`hI`). Their dispatchers take arguments of the types `N`, which are flat. -/
 theorem quot_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     (hchk : firstOrderCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hHQ : HasQuotients R.program)
-    {E : Bool → Id → Bool} (hS : SortsCmp E R.program)
+    {E : Bool → Id → Bool} {F I : Value → Prop} (hS : SortsCmp E R.program)
     (hcmp : ∀ s, es.contains s = true → cmpT E false (.ADTType (L.srt s) (L.instTargs R s)) = true)
-    {GT : Ty → Prop} (hGT : ClosedTys R.ctors R.sorts GT) (hvG : ∀ p ∈ R.vars, GT (erase p.2))
+    {GT : Ty → Prop} (hGT : ClosedTys R.ctors R.sorts GT)
+    (hvG : ∀ p ∈ R.vars, isFunArrow p.2 = false → GT (erase p.2))
     (hRO : RepsOfTy R.ctors R.sorts GT
       (chosenRep O R.program (fieldShapes R.program) (LinkRep E O R.program)))
     (hRT : RepsTyped O R.program L.μ
       (chosenRep O R.program (fieldShapes R.program) (LinkRep E O R.program)))
     (hA : QuotientAssumption (LinkRep E O R.program) O R.program (fieldShapes R.program)
-      (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final)
-    (hcon : ConstructsTyped (srcGraph E O R.program fun _ => none) O R.program (L.ctorKinds R)
+      (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final F I)
+    (hFc : ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e) (hFn : L.ψ = [] → ∀ v, ¬ F v)
+    (hD : (∃ v, F v) → Decides O R.program) {N : Ty → Prop} (hN : FlatTys R.program N)
+    (hNk : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ i ∈ ks,
+      N (Inox.Lowered.kindTy L.srt (L.instTargs R) i))
+    (hcon : ConstructsTyped (linkSrc E O R F) O R.program (L.ctorKinds R)
       es.contains)
-    {vs : List Value} (hSol : InputSolution O R vs) :
-    ∃ vs', let G := linkGraph E O R L Q es
-      QuotCtx E O R r L Q es vs' ∧ (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
+    {vs : List Value} (hSol : InputSolution O R vs) (hI : ∀ v ∈ vs, Within I v)
+    (hfv : ∀ x T g v, R.vars.lookup x = some T → isFunArrow T = true → L.ψ.lookup x = some g →
+      lookup_var (R.bindsOf vs) x = .Ok v →
+      (∀ E, O.has_type R.program (.Env [] E) v (erase (L.dTy R g)) = true) →
+        CodeTy O R L g v → FnVal E O R L F g v) :
+    ∃ vs', let G := linkGraph E O R L Q es F
+      QuotCtx E O R r L Q es F vs' ∧ (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
       FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) ∧
       List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true) vs'
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) ∧
       SolutionQ G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
         (queryOf r.tuples (appIds r) r.query) vs' := by
-  have hvT : ∀ p ∈ R.vars, (isPrimTy p.2 || isDataTy p.2 || isCollTy p.2) = true := by
-    simp only [firstOrderCheck, Bool.and_eq_true] at hchk
-    exact fun p hp => (foVarTy_spec (List.all_eq_true.mp hchk.1.1.1.1.2 p hp)).1
+  have hchk0 := hchk
+  simp only [firstOrderCheck, Bool.and_eq_true, List.all_eq_true] at hchk0
+  obtain ⟨⟨⟨⟨⟨⟨⟨hl0, hFO⟩, -⟩, hvT0⟩, -⟩, -⟩, -⟩, -⟩ := hchk0
+  have hvT : ∀ p ∈ R.vars, (isPrimTy p.2 || isDataTy p.2 || isCollTy p.2) = true ∨
+      isFunArrow p.2 = true := fun p hp => (Bool.or_eq_true_iff.mp (hvT0 p hp)).imp
+    (fun h => (foVarTy_spec h).1) fun h => by simp only [fnVarQ, Bool.and_eq_true] at h; exact h.1.1
+  have hdisp : ∀ g p, (L.sig R).apps g = some p → ∃ x, (x, g) ∈ L.ψ ∧ appCheckL R r L x g = true := by
+    intro g p h
+    obtain ⟨x, hx⟩ := Link.apps_firstOrder hFO h
+    refine ⟨x, hx, ?_⟩
+    unfold linkCheckWith at hl0
+    simp only [Bool.and_eq_true, List.all_eq_true] at hl0
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hψ⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hl0
+    exact hψ _ hx
   obtain ⟨bs, hbs, hsol⟩ := final_of_solution hO hTW hft hvT hSol
   have hvsT := hSol.1
   have hbe := bindsOf_eq hbs
   have hsrc0 := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   let cd : Ty → Value → Int := linkCd O R.program
-  let Gs := srcGraph E O R.program fun _ => none
+  let Gs := linkSrc E O R F
   let C : Codes := linkCodes E O R.program cd
   let B : Id → Bool := es.contains
-  let Cd : Vals := ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) B⟩
+  let Cd : Vals := linkVals E O R L es F
   let CT := linkCT O cd R L
-  let G : Graph := quotGraph (L.sig R) C Cd CT Q noGraph
-  have : Gs.Unfolds := inferInstanceAs (srcGraph E O R.program fun _ => none).Unfolds
-  have : G.Unfolds := inferInstanceAs (quotGraph (L.sig R) C Cd CT Q noGraph).Unfolds
+  let G : Graph := linkGraph E O R L Q es F
+  have hAps : (L.sig R).Applies Gs := applies_classGraph hFc fun ps b e h hF => by
+    simp only [Link.sig, hQL, Option.isNone_some, Bool.false_or, List.isEmpty_iff] at h
+    exact hFn h _ hF
+  have : G.Unfolds := inferInstanceAs (linkGraph E O R L Q es F).Unfolds
   simp only [quotLinkCheck, Bool.and_eq_true] at hq
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q1, q2⟩, q3⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, q11⟩, q12⟩ := hq
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q1, q2⟩, q3⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, q11⟩, q12⟩, q13⟩ := hq
+  simp only [dispatchOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at q13
+  obtain ⟨q13, q14⟩ := q13
   simp only [List.all_eq_true] at q4 q5 q6 q7 q8 q9 q10
   have hRQ : ReadsQuots R.program (L.sig R) Q := by
     refine ⟨by simp [Link.sig, hQL], fun c => ?_, fun f => by simp [Link.sig, hQL],
@@ -220,21 +293,32 @@ theorem quot_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     unfold linkCheckWith at hl
     simp only [Bool.and_eq_true] at hl
     exact hl.1.2.1
-  have hcl : ∀ {g : Id} {v : Value}, (CodeTy O R L).code g v → ∃ ps b env, v = .ClosureV ps b env :=
-    fun h => codeTy_clo h
+  have hcl : ∀ {g : Id} {v : Value}, FnVal E O R L F g v → ∃ ps b env, v = .ClosureV ps b env :=
+    fun h => codeTy_clo h.1
   have hrd : ∀ f, readFn R.program f = none → Gs f = none := fun f h => by
     simp [Gs, srcGraph, classGraph, readGraph, resultGraph, h]
-  have hno : ∀ g, (Q.abs.any (·.2.2 == g)) = false → G g = none := fun g h =>
+  have hno0 : ∀ g, (Q.abs.any (·.2.2 == g)) = false →
+      G g = appsBy Gs O R.program (L.sig R) C Cd CT noGraph g := fun g h =>
     quotGraph_none fun e he h' => by
       have := List.any_eq_false.mp h e he
       simp [h'] at this
+  have hno : ∀ g, (Q.abs.any (·.2.2 == g)) = false → (L.sig R).apps g = none → G g = none :=
+    fun g h h' => (hno0 g h).trans (appsBy_none h')
+  have hap : ∀ g, (∀ x, appCheckL R r L x g = true → False) → (L.sig R).apps g = none := fun g h => by
+    cases h' : (L.sig R).apps g with
+    | none => rfl
+    | some p =>
+      obtain ⟨x, -, hx⟩ := hdisp g p h'
+      exact (h x hx).elim
   have hfn : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) →
       Gs f = none ∧ G g = none := fun f o g ks k h => by
     obtain ⟨n, hn, hm⟩ := funs_name h
     have := q8 _ hm
     simp only [(nameAt_spec hn).1, Inox.Quotient.readB_eq, Bool.and_eq_true, Option.isNone_iff_eq_none,
       Bool.not_eq_true'] at this
-    exact ⟨hrd _ this.1, hno _ this.2⟩
+    refine ⟨hrd _ this.1, hno _ this.2 (hap _ fun x hx => ?_)⟩
+    obtain ⟨_, _, -, -, -, h', -⟩ := appCheckL_spec hx
+    exact h' _ hm rfl
   have hsig : QuotSig Gs G R.program (linkProgram R r L) (L.sig R) C Cd CT B
       (leastRep E O R.program) := by
     refine quotSig_of hTab hRQ q1 (fun f sel h => ?_) (fun f ps b h => ?_) (fun c x _ => ?_)
@@ -287,12 +371,57 @@ theorem quot_model (hO : O.Sound) (hTW : O.TypingWF R.program)
   have hflat : C.flat = codesT O R.program cd := by
     simp only [C, Codes.flat, linkCodes_of_eq hHQ]
     rfl
+  have hdk : ∀ {g ks k}, (L.sig R).apps g = some (ks, k) → ks.all (eqKind B) = true ∧
+      eqKind B k = true ∧ (∀ b w, k = .bv b w → 0 < w) ∧ (Q.abs.any (·.2.2 == g)) = false ∧
+        erase (L.dTy R g) = .FunctionType (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R)))
+          (Inox.Lowered.kindTy L.srt (L.instTargs R) k) := by
+    intro g ks k hg
+    obtain ⟨x, hx⟩ := Link.apps_firstOrder hFO hg
+    have h := q13 _ hx
+    simp only [hg, Bool.and_eq_true] at h
+    obtain ⟨h1, ⟨⟨h2, h3⟩, h4⟩, h5⟩ := h
+    have h5 := tysEqB_eq h5
+    simp only [List.cons.injEq, and_true] at h5
+    exact ⟨h2, h3, fun b w e => by subst e; simpa using h4, h1, h5⟩
+  have hAgr : AppsAgree Gs O R.program (L.sig R) C Cd CT :=
+    appsAgree_congruent (E := B) (E' := (L.sig R).eqSorts) (E'' := (L.sig R).clSorts)
+      (T := L.dTy R) (cd := cd) hO hTW hQ hK (fun _ => .rfl) hS hcmp hA.laws hsig.ctors hCrep
+      (by rw [hCrep]
+          exact Inox.Lowered.repsOk_chosen (Cd := Cd) hO hQ
+            (repKinds_typed hTW hO hQ hK (fun _ => .rfl) hS hcmp hA.laws) hA.laws hA.equal hC.noEq hcl)
+      (fun s hs => q4 s (List.contains_iff_mem.mp hs)) hIn.src.keeps
+      (fun g ks k hg => ⟨(hdk hg).1, (hdk hg).2.1, (hdk hg).2.2.1⟩) hN hNk classCd_link.1
+      fun g ks k hg j w hj => by
+        have h5 := (hdk hg).2.2.2.2
+        obtain ⟨h1, h2, h3⟩ := hj.1
+        exact fnAt_link (linkCodes_code cd) hj h5 (h5 ▸ codeTy_tcv h1) h2 (h3 _ _ h5).1 (h3 _ _ h5).2
+  have hAp : AppsOk Gs G O R.program (L.sig R) C Cd CT := by
+    by_cases hF : ∃ v, F v
+    · exact appsOk_by hO (fun h => ⟨_, fapply_of_apply hO (hD hF) h⟩) hAgr
+        (fun g ks k hg => (hno0 g (hdk hg).2.2.2.1).trans (appsBy_app hg)) fun _ _ h => h.2.1
+    · exact {
+        ok := fun _ _ _ _ w hw => (hF ⟨w, hw.2.1⟩).elim
+        stuck := fun _ _ _ _ w hw => (hF ⟨w, hw.2.1⟩).elim
+        sem := fun _ _ _ _ w hw => (hF ⟨w, hw.2.1⟩).elim }
   have hGf : ∀ s ∈ freeSigs r, G s.name = none ∨ GraphTy G (dataOf r) s := by
     intro s hs
     have h10 := q10 s hs
     unfold absSigOk at h10
     cases hf : Q.abs.find? (·.2.2 == s.name) with
-    | none => exact .inl (by simp only [G, quotGraph, hf])
+    | none =>
+      have hG0 : G s.name = appsBy Gs O R.program (L.sig R) C Cd CT noGraph s.name := by
+        simp only [G, quotGraph, hf]
+        rfl
+      cases hg : (L.sig R).apps s.name with
+      | none => exact .inl (hG0.trans (appsBy_none hg))
+      | some p =>
+        obtain ⟨ks, k⟩ := p
+        have h14 := q14 s hs
+        simp only [hg, Bool.and_eq_true, List.all_eq_true] at h14
+        have hr := tysEqB_eq h14.1
+        simp only [List.cons.injEq, and_true] at hr
+        exact .inr (graphTy_apps (nm := quotData (dataOf r) L) hQ.eqOk (kindData_of hTab q11) hReps
+          (dataOk_of_check hsrc.1.1.1.1) q12 (hdk hg).2.1 hAgr hg (hG0.trans (appsBy_app hg)) hr h14.2)
     | some e =>
       obtain ⟨c, θ, g⟩ := e
       simp only [hf] at h10
@@ -307,18 +436,23 @@ theorem quot_model (hO : O.Sound) (hTW : O.TypingWF R.program)
         exact .inr (graphTy_abs (K := (L.sig R).cmap) (C := C) (CT := CT) (Cd := Cd) (E := B) (T := L.instTargs R) hQ.eqOk
           (kindData_of hTab q11) hReps (dataOk_of_check hsrc.1.1.1.1)
             q12 hk' hi
-          (by simp only [G, quotGraph, hf, hk']) hret hps hpl)
+          (by simp only [G, quotGraph, hf, hk']; rfl) hret hps hpl)
       · cases h10
-  have hHas : ∀ k v T E, O.has_type R.program E v T = true →
+  have hHas : ∀ k v T E, O.has_type R.program E v T = true → contains_function v = false →
       Has (L.sig R).kinds (CodeTy O R L) k v → Has (L.sig R).kinds Cd k v := by
-    intro k v T E' ht h
-    exact has_typed (Cd0 := CodeTy O R L) (Cd := Cd) (fun _ _ h => h) (fun _ h => h) h
-      (.inl ⟨_, Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ E' _
+    intro k v T E' ht hc h
+    have h := has_typed (Cd0 := CodeTy O R L)
+      (Cd := ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) B⟩) (fun _ _ h => h)
+      (fun _ h => h) h (.inl ⟨_, Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ E' _
         (Nat.lt_succ_self _) ht⟩)
+    exact has_noClo_code (Cd0 := ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) B⟩)
+      (Cd := Cd) (fun g v h => by
+      obtain ⟨_, _, _, rfl⟩ := codeTy_clo h
+      simp [contains_function]) (fun _ h => h) h hc
   have hGsol : ∀ q ∈ R.final, ∃ n, ftruth Gs O R.program n (.Env [] bs) q = .Ok true := by
     intro q hq
     obtain ⟨n, hn⟩ := hsol q hq
-    refine hA.reads vs bs (by simpa [Function.comp_def] using hbs) ?_ (fun _ _ _ _ => trivial) q hq n true hn
+    refine hA.reads vs bs (by simpa [Function.comp_def] using hbs) ?_ hI q hq n true hn
     rw [List.map_map]
     exact hvsT.imp fun _ _ h => by
       rw [← hbe]
@@ -327,7 +461,10 @@ theorem quot_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     (G := G) (C := C) (Cd := Cd) hflat
     (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
     hvG (quotF_of hRQ q2) hIn (fun h => by simp [Link.sig, hQL] at h) hGf
-    (fun f o g ks k h _ => (hfn f o g ks k h).2) hvsT hbs hHas hGsol
+    (fun f o g ks k h _ => (hfn f o g ks k h).2) hvsT hbs hHas
+    (fun x T g v hT hf hx hv => hfv x T g v hT hf hx (hbe ▸ hv)) hAp (fun g p hg => by
+      obtain ⟨ks, k⟩ := p
+      rw [hno0 g (hdk hg).2.2.2.1, appsBy_app hg]; simp) hGsol
   have hrepK := repKinds_typed (Cd := Cd) hTW hO hQ hK (fun _ => .rfl) hS hcmp hA.laws
   exact ⟨vs', {
       hyps := {
@@ -341,12 +478,16 @@ theorem quot_model (hO : O.Sound) (hTW : O.TypingWF R.program)
       tys := hK
       lowers := h4
       source := hIn.src
+      applies := hAps
+      apps := hAp
       held := heldOn_srcGraph fun f hf => ⟨by
         have := q5 f (List.contains_iff_mem.mp hf)
         rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
         exact this, rfl⟩
       vars := ⟨bs, bs', h5, h6⟩ },
-    fun e he => hno _ (by simpa using q9 e he), h1, h2, h3⟩
+    fun e he => hno _ (by simpa using q9 e he) (hap _ fun x hx => by
+      obtain ⟨_, _, -, -, h', -⟩ := appCheckL_spec hx
+      exact h' e he rfl), h1, h2, h3⟩
 
 end
 end Inox.Joined

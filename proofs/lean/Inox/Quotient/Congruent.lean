@@ -102,6 +102,12 @@ theorem assumption_of_check_congruent {P0 : Program} {vars : List (Id × Ty)} {q
   · exact ⟨w, h3, h4, .opq (.inr ⟨h5, _, _, stA_map h1, stT_cmp h2, h6⟩)⟩
   · exact h
 
+/-- The values that the semantics admits at a type of functions are closures. -/
+theorem closure_of_admitted {T : Ty} {v : Value} (h : admitted O P T v = true) :
+    ∃ ps b e, v = .ClosureV ps b e := by
+  cases v <;> simp only [admitted, Bool.and_false, Bool.false_eq_true] at h
+  exact ⟨_, _, _, rfl⟩
+
 /-- The function value `v` is congruent at each type that it is admitted at, and these are of values
 that the program compares. -/
 def CongruentAt (E : Bool → Id → Bool) (O : Oracle) (P : Program)
@@ -110,10 +116,10 @@ def CongruentAt (E : Bool → Id → Bool) (O : Oracle) (P : Program)
     cmpA E false ts = true ∧ cmpT E false u = true ∧
       CongruentFn O P Rep (shapeA ts) (shapeT u) v
 
-/-- The function value is equivalent to one that is congruent at some type, in a program with
-quotients. -/
-def Answered (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop) (v : Value) : Prop :=
-  HasQuotients P ∧ ∃ Ss S w, Classes.Same v w ∧ CongruentFn O P Rep Ss S w
+/-- The value is a closure that is equivalent to a function value that is congruent at some type, in a
+program with quotients. -/
+def AnsweredFn (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop) (v : Value) : Prop :=
+  HasQuotients P ∧ (∃ ps b e, v = .ClosureV ps b e) ∧ ∃ Ss S w, Classes.Same v w ∧ CongruentFn O P Rep Ss S w
 
 /-- `assumption_of_check_congruent`, where all function values of the input are congruent, and those
 that are equivalent to a congruent one are answered. -/
@@ -123,16 +129,20 @@ theorem assumption_of_check_answered {P0 : Program} {vars : List (Id × Ty)} {qs
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
-    (hD : (dc.congruent O P Rep (Answered O P Rep)).Laws P O Rep) :
-    QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs (Answered O P Rep)
+    (hD : (dc.congruent O P Rep (AnsweredFn O P Rep)).Laws P O Rep) :
+    QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs (AnsweredFn O P Rep)
       (CongruentAt dc.E O P Rep) := by
   refine assumption_of_check_congruent hc hq hO hT hL hS hE hD ?_ ?_ ?_
-  · rintro - v w h ⟨hQ, Ss, S, u, h1, h2⟩
-    exact ⟨hQ, Ss, S, u, .trans (.symm (.step h)) h1, h2⟩
+  · rintro - v w h ⟨hQ, ⟨ps, b, e, rfl⟩, Ss, S, u, h1, h2⟩
+    refine ⟨hQ, ?_, Ss, S, u, .trans (.symm (.step h)) h1, h2⟩
+    obtain ⟨tys, vars⟩ := e
+    unfold equiv_value at h
+    cases w <;> simp only [Bool.false_eq_true] at h
+    exact ⟨_, _, _, rfl⟩
   · intro hQ; funext v; exact propext ⟨fun h => hQ h.1, False.elim⟩
   · intro hQ T v ts u hT' ha hv
     obtain ⟨h1, h2, h3⟩ := hv T ts u hT' ha
-    exact .inl ⟨h1, h2, v, .refl v, .inl rfl, ⟨hQ, _, _, v, .refl v, h3⟩, h3⟩
+    exact .inl ⟨h1, h2, v, .refl v, .inl rfl, ⟨hQ, closure_of_admitted ha, _, _, v, .refl v, h3⟩, h3⟩
 
 namespace Undisciplined
 
@@ -159,7 +169,7 @@ theorem answered {O : Oracle} (hO : O.Sound) {P0 : Program} (hT : O.TypingWF P0)
     (hs : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality prog c = some f)
     (hS : ∀ f tps x, TypedRep (CmpArgs E) O prog f tps x → Rep f tps x) :
     QuotientAssumption Rep O prog (fieldShapes prog) (fun _ => none) vars [constraint]
-      (Answered O prog Rep) (CongruentAt E O prog Rep) := by
+      (AnsweredFn O prog Rep) (CongruentAt E O prog Rep) := by
   have hE : decls.E = E := by
     funext b s; cases b <;> simp only [Decls.E, decls, E, List.contains, List.elem] <;>
       cases s == "Q" <;> rfl

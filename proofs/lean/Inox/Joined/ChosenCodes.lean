@@ -25,8 +25,9 @@ abbrev LinkRep : Id → List Ty → Value → Prop := TypedRep (CmpArgs E) O P
 noncomputable def leastRep : Value → Value := least O P (fieldShapes P) (LinkRep E O P)
 
 /-- The graph that the program `P` is read with: it reads the least members of the classes and
-answers the functions `A` with their results. -/
-noncomputable def srcGraph (A : Id → Option (List Ty)) : Graph := classGraph O P (leastRep E O P) A
+answers the functions `A` and the function values `F` with their results. -/
+noncomputable def srcGraph (A : Id → Option (List Ty)) (F : Value → Prop := fun _ => False) : Graph :=
+  classGraph O P (leastRep E O P) A F
 
 instance {A : Id → Option (List Ty)} : (srcGraph E O P A).Unfolds :=
   inferInstanceAs (classGraph O P (leastRep E O P) A).Unfolds

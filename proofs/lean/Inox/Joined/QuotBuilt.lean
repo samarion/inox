@@ -15,7 +15,7 @@ value of the body where the variables are what the reads give.
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Encoded (FunIn)
-open Inox.Quotient (Built BuiltChosen ReadAs classGraph readGraph readChosen readFn readRep funs TypedArgs SameV)
+open Inox.Quotient (Built BuiltChosen ReadAs classGraph readGraph readChosen readFn readRep funs TypedArgs SameV Within)
 
 /-- The reads `(z, x, g)` of the parameters `x`, each with the type arguments of its call. -/
 abbrev NamedReads := List ((Id × Id × Id) × List Ty)
@@ -81,12 +81,12 @@ theorem body_readNamed {n : Int} (hn : 0 < n) {tys : List TypeBinding} : ∀ {rs
 end
 
 section
-variable {Gs G : Graph} [Gs.Unfolds] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
-  {Cd : Vals} {CT : DCodes}
+variable {Gs G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs]
+  {C : Codes} {Cd : Vals} {CT : DCodes}
 
-/-- An expression that a link without function values lowers has in the query the lowering of its value. -/
+/-- An expression that a link without lambdas lowers has in the query the lowering of its value. -/
 theorem LinkLowers.expr (H : LinkLowers Gs G O Ps P S) (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hsrc : Source Gs G O Ps P S C Cd CT) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
+    (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK} (h : Lowers (S.at Θ) Γ e e' k) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (hT : TyOk O Θ env) {n : Int} {v : Value}
     (hv : feval Gs O Ps n env e = .Ok v) :
@@ -94,7 +94,7 @@ theorem LinkLowers.expr (H : LinkLowers Gs G O Ps P S) (hO : O.Sound) (hTW : O.T
       ∀ m, B' ≤ m → feval G O P m env' e' = .Ok v' := by
   have hS := H.first
   obtain ⟨h0, v', h1, B', -, h2⟩ := lowers_eval hO hTW H.funs H.ctors H.none hsrc
-    (fun g _ _ h => by rw [hS.apps] at h; cases h)
+    hAp.ok
     (fun f _ _ h => by rw [hS.unints] at h; cases h)
     (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
@@ -105,7 +105,7 @@ theorem LinkLowers.expr (H : LinkLowers Gs G O Ps P S) (hO : O.Sound) (hTW : O.T
     ⟨fun g _ h => (by rw [hS.merges] at h; cases h), fun g h => (by rw [hS.consts] at h; cases h),
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
-    (fun hp => ⟨H.part hp, fun g _ _ h => (by rw [hS.apps] at h; cases h),
+    (fun hp => ⟨H.part hp, hAp.stuck,
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
@@ -117,19 +117,20 @@ end
 section
 variable {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
   {Rep : Id → List Ty → Value → Prop} {ch : Value → Value} {A : Id → Option (List Ty)} {G : Graph}
-  [G.Unfolds] {Bs : List Built}
+  {F I : Value → Prop} [S.Applies (classGraph O Ps ch A F)] [G.Unfolds] {Bs : List Built}
 
 /-- **The solver may read any member of the classes of the arguments of a function that `BuiltChosen`
 has**: where a call has a value, the lowering of its body has the lowering of this value, with the
 lowerings of any members for the variables of the reads. -/
-theorem built_lowered (hO : O.Sound) (hTW : O.TypingWF Ps) (H : LinkLowers (classGraph O Ps ch A) G O Ps P S)
-    (hsrc : Source (classGraph O Ps ch A) G O Ps P S C Cd CT)
-    (hB : BuiltChosen O Ps Rep ch A Bs) {B : Built} (hm : B ∈ Bs) {rs : NamedReads}
+theorem built_lowered (hO : O.Sound) (hTW : O.TypingWF Ps) (H : LinkLowers (classGraph O Ps ch A F) G O Ps P S)
+    (hsrc : Source (classGraph O Ps ch A F) G O Ps P S C Cd CT)
+    (hAp : AppsOk (classGraph O Ps ch A F) G O Ps S C Cd CT)
+    (hB : BuiltChosen O Ps Rep ch A Bs F I) {B : Built} (hm : B ∈ Bs) {rs : NamedReads}
     (hrs : rs.map (·.1) = B.reads) {tparams params : List Id} {pts : List Ty} {r : Ty}
     {body : Expr} (hlk : lookup_fun (funs Ps) B.fn = .Ok (.FunDef B.fn tparams params pts r body))
     (hb : readNamed rs B.body = some body) (hap : ∀ r ∈ rs, ∀ r' ∈ rs, r.1.1 ≠ r'.1.2.1)
-    (hG : (classGraph O Ps ch A) B.fn = none) {vs : List Value} {bs : List Binding}
-    (hvs : TypedArgs O Ps B.fn B.targs [] vs) (hbs : bind_all params vs = .Ok bs)
+    (hG : (classGraph O Ps ch A F) B.fn = none) {vs : List Value} {bs : List Binding}
+    (hvs : TypedArgs O Ps B.fn B.targs [] vs) (hI : ∀ v ∈ vs, Within I v) (hbs : bind_all params vs = .Ok bs)
     (hrd : ∀ r ∈ B.reads, ∀ v sel, lookup_var bs r.2.1 = .Ok v → readFn Ps r.2.2 = some sel →
       ∃ l, readRep Ps sel v = .Ok l)
     {ms : List (Value × Value)}
@@ -140,7 +141,7 @@ theorem built_lowered (hO : O.Sound) (hTW : O.TypingWF Ps) (H : LinkLowers (clas
     (hl : Lowers (S.at Θ) Γ B.body e' k) {N : Int} {env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd N Γ (.Env (bind_types tparams B.targs []) bm) env' CT)
     (hT : TyOk O Θ (.Env (bind_types tparams B.targs []) bm)) {n : Int} {v : Value}
-    (hv : fcall (classGraph O Ps ch A) O Ps n B.fn B.targs [] vs = .Ok v) :
+    (hv : fcall (classGraph O Ps ch A F) O Ps n B.fn B.targs [] vs = .Ok v) :
     ∃ w w' m, SameV O Ps v w ∧ Has S.kinds Cd k w ∧ VK S.cmap C k w w' CT ∧
       ∀ m', m ≤ m' → feval G O P m' env' e' = .Ok w' := by
   have hf : FunIn B.fn tparams params body Ps := by
@@ -154,7 +155,7 @@ theorem built_lowered (hO : O.Sound) (hTW : O.TypingWF Ps) (H : LinkLowers (clas
   obtain ⟨bz, hbz⟩ := Inox.Bridge.bind_all_ok hlen
   cases (Inox.Steps.Quant.bind_all_append hbz hbs).symm.trans hbl
   have hread : List.Forall₂ (fun (r : (Id × Id × Id) × List Ty) l => ∃ v h, lookup_var bs r.1.2.1 = .Ok v ∧
-      (classGraph O Ps ch A) r.1.2.2 = some h ∧ h [v] = .Ok l) rs (ms.map (·.1)) := by
+      (classGraph O Ps ch A F) r.1.2.2 = some h ∧ h [v] = .Ok l) rs (ms.map (·.1)) := by
     rw [List.forall₂_map_right_iff]
     rw [← hrs, List.forall₂_map_left_iff] at hms
     refine Inox.Bridge.forall₂_imp_mem hms fun r hr p h => ?_
@@ -169,8 +170,8 @@ theorem built_lowered (hO : O.Sound) (hTW : O.TypingWF Ps) (H : LinkLowers (clas
   -- and with those of any others
   obtain ⟨g1, tp1, pr1, pt1, r1, b1, hk1, -, hB1⟩ := hB B hm
   cases hk1.symm.trans hlk
-  obtain ⟨m, w, h6, h7⟩ := (hB1 vs bs hvs (fun _ _ _ _ => trivial) hbs ms hms _ bm hbl hbm).1 _ v h1
-  obtain ⟨h8, w', N', h9, h10⟩ := H.expr hO hTW hsrc hl hE hT h6
+  obtain ⟨m, w, h6, h7⟩ := (hB1 vs bs hvs hI hbs ms hms _ bm hbl hbm).1 _ v h1
+  obtain ⟨h8, w', N', h9, h10⟩ := H.expr hO hTW hsrc hAp hl hE hT h6
   exact ⟨w, w', N', h7, h8, h9, h10⟩
 
 end

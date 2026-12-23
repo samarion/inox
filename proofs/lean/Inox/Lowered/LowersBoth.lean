@@ -893,7 +893,7 @@ have their values with the fuel `B` or more, and the value is of the kind of the
 lowered proposition holds where the proposition does, and fails where it does. The quantifiers
 of the input are read with any assignment `A` below their truth that says no more of them than
 the truth of quantifiers says of the lowered ones (`hA`). -/
-theorem lowers_bothN [Gs.Unfolds] [G.Unfolds] {A : Asm} {N : Nat}
+theorem lowers_bothN [S.Applies Gs] [G.Unfolds] {A : Asm} {N : Nat}
     (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S C Cd CT)
@@ -3892,7 +3892,7 @@ theorem lowers_bothN [Gs.Unfolds] [G.Unfolds] {A : Asm} {N : Nat}
       | code hcd =>
       split at hv
       · next vs hvs =>
-        obtain ⟨hpos, ps, b, e0, rfl⟩ := fapply_closure hv
+        obtain ⟨hpos, ps, b, e0, rfl⟩ := fapply_applies S hv
         obtain ⟨_, _, _, j, _, h0, rfl, hc, hb⟩ := vk_code_clo hr
         cases h0
         obtain ⟨hHas, t', rt, Ne1, Ue1, e1⟩ :=
@@ -3925,7 +3925,7 @@ theorem lowers_bothN [Gs.Unfolds] [G.Unfolds] {A : Asm} {N : Nat}
       | fn hcd =>
       split at hv
       · next vs hvs =>
-        obtain ⟨hpos, ps, b, e0, rfl⟩ := fapply_closure hv
+        obtain ⟨hpos, ps, b, e0, rfl⟩ := fapply_applies S hv
         obtain ⟨j, qs, hr, rfl, hnd, hlen⟩ := hr
         cases hr with
         | mk hc hb =>
@@ -4498,7 +4498,7 @@ theorem lowers_bothN [Gs.Unfolds] [G.Unfolds] {A : Asm} {N : Nat}
           (by omega)⟩
     · cases hv
     · cases hv
-  | @beta Γ ps b es e' k _ _ _ ihb =>
+  | @beta Γ ps b es e' k hβ _ _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4507,7 +4507,7 @@ theorem lowers_bothN [Gs.Unfolds] [G.Unfolds] {A : Asm} {N : Nat}
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
-      simp only [capture, fapplyA_closure] at hv
+      simp only [capture, fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ)] at hv
       split at hv
       · cases hv
       · next hpos =>
@@ -4552,7 +4552,7 @@ theorem lowers_bothN [Gs.Unfolds] [G.Unfolds] {A : Asm} {N : Nat}
         · cases hv
     · cases hv
     · cases hv
-  | @betaInl Γ f tps ps b es e' k hf h0 _ _ _ ihb =>
+  | @betaInl Γ f tps ps b es e' k hf h0 hβ _ _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4573,7 +4573,7 @@ theorem lowers_bothN [Gs.Unfolds] [G.Unfolds] {A : Asm} {N : Nat}
           subst hbs0
           simp only [fevalA, Result.Ok.injEq] at hbody
           subst hbody
-          simp only [capture, fapplyA_closure] at hv
+          simp only [capture, fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ)] at hv
           split at hv
           · cases hv
           · next hpos =>
@@ -5147,7 +5147,7 @@ theorem lowers_bothN [Gs.Unfolds] [G.Unfolds] {A : Asm} {N : Nat}
 
 
 /-- `lowers_bothN` where the applications of the codes are known at all fuels. -/
-theorem lowers_both [G.Unfolds] [Gs.Unfolds] {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+theorem lowers_both [G.Unfolds] [S.Applies Gs] {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →

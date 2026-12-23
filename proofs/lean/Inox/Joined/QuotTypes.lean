@@ -14,7 +14,8 @@ fields of flat types that are instances of the list too (`flatInst`).
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Inox.QEquiv
 open Inox.Quotient (allCtors_ok HasE HasQuotients QuotientAssumption SortsCmp cmpT cmpA ctors sorts ctorSort
-  fieldTys fieldTysB allCtors ctorId simpleT simpleA detB detBs DetSorts inList fieldShapes Stored)
+  fieldTys fieldTysB allCtors ctorId simpleT simpleA detB detBs DetSorts inList fieldShapes Stored
+  AnsweredFn CongruentAt Within)
 
 /-! ## The sorts whose values are compared -/
 
@@ -238,6 +239,33 @@ end
 
 /-! ## The check of a link -/
 
+theorem detBs_of {W : Id → List Ty → Bool} : ∀ {ts : List Ty}, (∀ t ∈ ts, detB W t = true) →
+    detBs W ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [detBs, h t (.head _), detBs_of fun u hu => h u (.tail _ hu), Bool.and_self]
+
+/-- A value of a variable is one of those that the variables are bound to. -/
+theorem lookup_mem_vals : ∀ {xs : List Id} {vs : List Value} {bs : List Binding} {x : Id} {v : Value},
+    bind_all xs vs = .Ok bs → lookup_var bs x = .Ok v → v ∈ vs
+  | [], [], _, _, _, h, hv => by
+    simp only [bind_all, Result.Ok.injEq] at h
+    subst h
+    simp [lookup_var] at hv
+  | [], _ :: _, _, _, _, h, _ => by simp [bind_all] at h
+  | _ :: _, [], _, _, _, h, _ => by simp [bind_all] at h
+  | y :: xs, a :: vs, bs, x, v, h, hv => by
+    rw [bind_all] at h
+    split at h
+    · next bs0 h0 =>
+      simp only [Result.Ok.injEq] at h
+      subst h
+      simp only [lookup_var] at hv
+      split at hv
+      · cases hv; exact .head _
+      · exact .tail _ (lookup_mem_vals h0 hv)
+    all_goals cases h
+
 /-- The instances of the datatypes of the input that the link `L` lowers. -/
 def quotInsts (R : InputRead) (L : Link) : List (Id × List Ty) :=
   ((L.μ.filterMap fun (T, _) => match T with
@@ -246,16 +274,28 @@ def quotInsts (R : InputRead) (L : Link) : List (Id × List Ty) :=
   (quotTab R L).filterMap fun (c, θ, _, _) => (ctorSort R.program c).map (·, θ)).foldl
     (fun W p => if inList W p.1 p.2 then W else W ++ [p]) []
 
+/-- The input has variables of function types. -/
+def InputRead.hasFns (R : InputRead) : Bool := R.vars.any fun p => isFunArrow p.2
+
+/-- The dispatchers of the link are of function types whose arguments are of flat types of the instances
+`W`. -/
+def dispatchTys (R : InputRead) (L : Link) (W : List (Id × List Ty)) : Bool :=
+  L.ψ.all fun (_, g) => match erase (L.dTy R g) with
+    | .FunctionType ts u => ts.all (fun t => detB (inList W) t && flatTyB (pSs R.program) t &&
+        Inox.Quotient.flatB t) && Inox.Quotient.simpleT u
+    | _ => false
+
 /-- The check of the types of an input with quotients, for a link that keeps the equality of the
 instances `es`: these are of sorts whose values are compared, and the types of the variables, those
 of the quotients that the link lowers and the instances `es` are of `quotInsts`, which are flat, but
-for the variables of sets and maps, whose elements are of flat types. -/
+for the variables of sets and maps, whose elements are of flat types. The variables of functions have
+dispatchers with arguments of flat types. -/
 def quotTypesCheck (R : InputRead) (L : Link) (es : List Id) : Bool :=
   let P := R.program
   let W := quotInsts R L
   W.all (flatInst P W) && cmpSortsB P &&
   es.all (fun s => cmpT (cmpSorts P) false (.ADTType (L.srt s) (L.instTargs R s))) &&
-  R.vars.all (fun p => collTyB P W (erase p.2)) &&
+  R.vars.all (fun p => isFunArrow p.2 || collTyB P W (erase p.2)) &&
   L.μ.all (fun (T, _) => match T with
     | .ADTType s tps => allCtors P s fun c => (sort_equality P c).isNone ||
         (simpleA tps && inList W s tps)
@@ -263,29 +303,49 @@ def quotTypesCheck (R : InputRead) (L : Link) (es : List Id) : Bool :=
   (quotTab R L).all (fun (c, θ, s, _) => !es.contains s || match ctorSort P c with
     | some s0 => inList W s0 θ && simpleA θ
     | none => false) &&
-  (ctors P).any fun k => (sort_equality P (ctorId k)).isSome
+  ((ctors P).any fun k => (sort_equality P (ctorId k)).isSome) &&
+  dispatchTys R L W && (!L.ψ.isEmpty || !R.hasFns)
+
+/-- The solver answers the applications of the function value `v` by their results, where the input `R`
+has variables of functions: `v` is equivalent to a congruent one. -/
+def InputRead.Answers (O : Oracle) (R : InputRead) (v : Value) : Prop :=
+  R.hasFns = true ∧ AnsweredFn O R.program (LinkRep (cmpSorts R.program) O R.program) v
+
+/-- The function values of the values `v` of the input are congruent, where it has variables of
+functions. -/
+def InputRead.Congruent (O : Oracle) (R : InputRead) (v : Value) : Prop :=
+  Within (fun f => R.hasFns = true →
+    CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program) f) v
+
+/-- The values of an input without variables of functions are any. -/
+theorem InputRead.congruent_of_none {O : Oracle} {R : InputRead} (h : R.hasFns = false) (v : Value) :
+    R.Congruent O v := fun _ _ h' => by rw [h] at h'; cases h'
 
 /-- What the solver assumes of the quotients of the input `R`: `QuotientAssumption`, of the
 representations that are compared (`cmpSorts`), for the program of `R` and the constraints on its
-variables that are lowered. -/
+variables that are lowered. Where the input has variables of functions, these are congruent, and the
+solver answers their applications by the results. -/
 def InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop :=
   QuotientAssumption (LinkRep (cmpSorts R.program) O R.program) O R.program (fieldShapes R.program)
-    (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final
+    (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final (R.Answers O)
+    (fun f => R.hasFns = true →
+      CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program) f)
 
 section
 variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- **A solution of an input with quotients gives one of the query**, where the checks of the link
-hold, under what the solver assumes of the quotients. -/
+hold, under what the solver assumes of the quotients, if its function values are congruent. -/
 theorem quot_model_checked (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     (hchk : firstOrderCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hty : quotTypesCheck R L es = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hA : HasQuotients R.program → R.QuotientsOk O)
-    {vs : List Value} (hSol : InputSolution O R vs) :
-    ∃ vs', let G := linkGraph (cmpSorts R.program) O R L Q es
-      QuotCtx (cmpSorts R.program) O R r L Q es vs' ∧ (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
+    (hR : R.hasFns = true → O.Respects) {vs : List Value} (hSol : InputSolution O R vs)
+    (hI : ∀ v ∈ vs, R.Congruent O v) :
+    ∃ vs', let G := linkGraph (cmpSorts R.program) O R L Q es (R.Answers O)
+      QuotCtx (cmpSorts R.program) O R r L Q es (R.Answers O) vs' ∧ (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
       FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) ∧
       List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true) vs'
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) ∧
@@ -293,7 +353,8 @@ theorem quot_model_checked (hO : O.Sound) (hTW : O.TypingWF R.program)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
         (queryOf r.tuples (appIds r) r.query) vs' := by
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty
-  obtain ⟨⟨⟨⟨⟨⟨t1, t2⟩, t3⟩, t4⟩, t5⟩, t6⟩, t7⟩ := hty
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, t2⟩, t3⟩, t4⟩, t5⟩, t6⟩, t7⟩, t8⟩, t9⟩ := hty
+  simp only [dispatchTys, List.all_eq_true] at t8
   have hHQ : HasQuotients R.program := by
     obtain ⟨k, -, h⟩ := List.any_eq_true.mp t7
     obtain ⟨f, h⟩ := Option.isSome_iff_exists.mp h
@@ -302,15 +363,20 @@ theorem quot_model_checked (hO : O.Sound) (hTW : O.TypingWF R.program)
   have hTab := quotTab_in R L
   have hK : QuotKinds R.program (L.ctorKinds R) es.contains (L.instTargs R) L.srt := by
     simp only [quotLinkCheck, Bool.and_eq_true] at hq
-    exact quotKinds_of_check hTab hq.1.1.1.1.1.1.1.1.1.2
+    exact quotKinds_of_check hTab hq.1.1.1.1.1.1.1.1.1.1.2
+  have hFO : L.firstOrder = true := by
+    simp only [firstOrderCheck, Bool.and_eq_true] at hchk
+    exact hchk.1.1.1.1.1.1.2
   have hN := flatTys_inst t1
   have hD := detSorts_flat t1
   refine quot_model hO hTW hTQ hsrc hQL hq hchk htyped hft hinst hHQ (sortsCmp_cmpSorts t2)
-    (fun s hs => t3 s (List.contains_iff_mem.mp hs)) (collTys_inst t1) (fun p hp => t4 p hp)
+    (fun s hs => t3 s (List.contains_iff_mem.mp hs)) (collTys_inst t1) (fun p hp hf => by simpa [hf] using t4 p hp)
     (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN fun _ _ _ _ _ _ h => by
       simp only [collTyB, Bool.and_eq_true] at h; exact h)
     (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD.fields hD.inv ?_) hA
-    (constructsTyped_flat t1 hTW hO ?_) hSol
+    (fun v h => h.2.2.1) (fun h v hv => by simp [h, hv.1] at t9)
+    (fun ⟨_, h⟩ => decides hO (hR h.1) hTW _) hN ?_
+    (constructsTyped_flat t1 hTW hO ?_) hSol hI ?_
   · intro s tps s' hm c fs hc hne
     have h := allCtors_ok (t5 _ hm) (c := c) (by
       revert hc
@@ -320,6 +386,16 @@ theorem quot_model_checked (hO : O.Sound) (hTW : O.TypingWF R.program)
       rw [hc])
     simp only [Bool.or_eq_true, Option.isNone_iff_eq_none, hne, false_or, Bool.and_eq_true] at h
     exact h
+  · intro g ks k hg i hi
+    obtain ⟨x, hx⟩ := Link.apps_firstOrder hFO hg
+    have h8 := t8 _ hx
+    simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
+    have h := hq.2.1 _ hx
+    simp only [hg, Bool.and_eq_true] at h
+    have h5 := tysEqB_eq h.2.2
+    simp only [List.cons.injEq, and_true] at h5
+    simp only [h5, Bool.and_eq_true, List.all_eq_true] at h8
+    exact (h8.1 _ (List.mem_map_of_mem hi)).1
   · intro c s θ ks h hs
     have h6 := t6 _ (hTab _ _ _ _ h)
     simp only [hs, Bool.not_true, Bool.false_or] at h6
@@ -328,6 +404,34 @@ theorem quot_model_checked (hO : O.Sound) (hTW : O.TypingWF R.program)
       simp only [Bool.and_eq_true] at h6
       exact ⟨s0, h0, h6.1, h6.2⟩
     · cases h6
+  · intro x T g v hx hf hg hv ht hcd
+    have hn : R.hasFns = true := List.any_eq_true.mpr ⟨_, Inox.Lowered.mem_of_lookup hx, hf⟩
+    obtain ⟨bs, hbs, -⟩ := hSol.2
+    obtain ⟨ps, b, e, rfl⟩ := codeTy_clo hcd
+    have hm : Value.ClosureV ps b e ∈ vs := lookup_mem_vals hbs (bindsOf_eq hbs ▸ hv)
+    have hc := hI _ hm _ (.fn ps b e) hn
+    have h8 := t8 _ (Inox.Lowered.mem_of_lookup hg)
+    have key : ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
+        Inox.Quotient.CongruentFn O R.program (LinkRep (cmpSorts R.program) O R.program)
+          (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) (.ClosureV ps b e) ∧
+        FnTyped O R.program ts u (.ClosureV ps b e) := by
+      intro ts u he
+      simp only [he, Bool.and_eq_true, List.all_eq_true] at h8
+      have ht := ht []
+      rw [he] at ht
+      have hE := Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _
+        (Nat.lt_succ_self _) ht
+      rw [show env_types (.Env [] []) = [] from rfl, resolveT_nil, ← he, erase_erase, he] at hE
+      refine ⟨?_, fnTyped_of_type hO hTW hTW hD.fields hD.inv
+        (detBs_of fun t h => (h8.1 t h).1.1) (List.all_eq_true.mpr fun t h => (h8.1 t h).2) h8.2 ht⟩
+      cases hE with
+      | prim h => simp at h
+      | clo h1 h2 => exact (hc _ _ _ h1 h2).2.2
+    obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g) = .FunctionType ts u := by
+      split at h8
+      · next h => exact ⟨_, _, h⟩
+      · cases h8
+    exact ⟨hcd, ⟨hn, hHQ, ⟨_, _, _, rfl⟩, _, _, _, .refl _, (key ts u he).1⟩, key⟩
 
 end
 

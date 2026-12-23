@@ -943,12 +943,13 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | none => false
       | _ => false
     | .Application (.Lambda ps b) es, e' =>
-      (!S.isPartial || (ps.length == es.length && es.all (totalB 1000 Γ · .any))) &&
+      (S.betas (.Lambda ps b) &&
+        (!S.isPartial || (ps.length == es.length && es.all (totalB 1000 Γ · .any)))) &&
       lowersCheck S n (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e' k
     | .Application (.FunctionInvocation f _ []) es, e' =>
       match S.inl f with
       | some ([], .Lambda ps b) =>
-        S.tenv.isEmpty && (!S.isPartial || (ps.length == es.length && es.all (totalB 1000 Γ · .any))) &&
+        S.tenv.isEmpty && S.betas (.Lambda ps b) && (!S.isPartial || (ps.length == es.length && es.all (totalB 1000 Γ · .any))) &&
           lowersCheck S n (inlineCtx Γ (param_ids ps) es) b e' k
       | _ => false
     | .UninterpretedCall f tps es, .FunctionInvocation g _ (c' :: es') =>
@@ -1649,7 +1650,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- The application of a lambda: its body, where its parameters are its arguments, variables
   or integers, and the variables that it captures are those of `Γ`. -/
   | beta {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {es : List Expr} {e' : Expr}
-      {k : LK} (hb : Lowers S (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e' k)
+      {k : LK} (hβ : S.betas (.Lambda ps b) = true) (hb : Lowers S (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e' k)
       (ht : ArgsTotal S Γ es) (hl : S.isPartial = true → ps.length = es.length) :
       Lowers S Γ (.Application (.Lambda ps b) es) e' k
   /-- The application of a call of a function of the input without parameters whose body is a
@@ -1657,7 +1658,8 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   integers. -/
   | betaInl {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {ps : List Param} {b : Expr}
       {es : List Expr} {e' : Expr} {k : LK} (hf : S.inl f = some ([], .Lambda ps b))
-      (h0 : S.tenv = []) (hb : Lowers S (inlineCtx Γ (param_ids ps) es) b e' k)
+      (h0 : S.tenv = []) (hβ : S.betas (.Lambda ps b) = true)
+      (hb : Lowers S (inlineCtx Γ (param_ids ps) es) b e' k)
       (ht : ArgsTotal S Γ es) (hl : S.isPartial = true → ps.length = es.length) :
       Lowers S Γ (.Application (.FunctionInvocation f tps []) es) e' k
   /-- A call of an uninterpreted function without type arguments: the call of the function that

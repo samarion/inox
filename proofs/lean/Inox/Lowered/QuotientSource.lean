@@ -278,17 +278,18 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     exact ⟨_, hg, fun v v' hv h => read_chosen (K := S.cmap) hO hQ hK hL rfl hf hv h⟩
 
 /-- `source_chosen` of what the solver assumes of a program with quotients, for the graph
-(`classGraph`) that reads the chosen members of the classes and answers the functions `A`. -/
+(`classGraph`) that reads the chosen members of the classes and answers the functions `A` and the
+function values `Ans`. -/
 theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Value → Prop)}
-    {A : Id → Option (List Ty)} {vars : List (Id × Ty)} {qs : List Expr}
+    {A : Id → Option (List Ty)} {vars : List (Id × Ty)} {qs : List Expr} {Ans I : Value → Prop}
     (hO : O.Sound) (hC : Ctors Ps P S) (hE : ∀ s, E s = true → S.clSorts s = true)
     (hQ : QuotKinds Ps S.kinds E D σ) (hK : RepKinds O Ps S.kinds Cd E D σ F Rep)
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
-    (hCd : ConstructsOk (Inox.Quotient.classGraph O Ps (least O Ps F Rep) A) O Ps S.kinds Cd)
-    (hA : QuotientAssumption Rep O Ps F A vars qs)
-    (hS : QuotSig (Inox.Quotient.classGraph O Ps (least O Ps F Rep) A) G Ps P S
+    (hCd : ConstructsOk (Inox.Quotient.classGraph O Ps (least O Ps F Rep) A Ans) O Ps S.kinds Cd)
+    (hA : QuotientAssumption Rep O Ps F A vars qs Ans I)
+    (hS : QuotSig (Inox.Quotient.classGraph O Ps (least O Ps F Rep) A Ans) G Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT E (least O Ps F Rep)) :
-    Source (Inox.Quotient.classGraph O Ps (least O Ps F Rep) A) G O Ps P S
+    Source (Inox.Quotient.classGraph O Ps (least O Ps F Rep) A Ans) G O Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT :=
   source_chosen hO hC hE hQ hK hcl hCd hA.laws hA.equal hS
 

@@ -58,14 +58,23 @@ sets, maps or tuples inside aren't lowered yet, as the equality of datatypes wit
 kept (`eqKind`). Sets and maps of values of quotients are lowered with the representatives of their
 elements, keys and values (`Joined/ElemRep.lean`), which keeps their comparisons and their types.
 
-The link of an input with quotients is one without function values (`Joined/QuotLink.lean`,
-`Joined/QuotModel.lean`), whose functions of the query `Link.withQuots` finds
+The link of an input with quotients is one whose only function values are those of the variables of the
+input (`Joined/QuotLink.lean`, `Joined/QuotModel.lean`), and whose functions of the query `Link.withQuots` finds
 (`Joined/QuotChoose.lean`) and whose checks are computed (`quotLinkCheck`, `quotTypesCheck`). A solution
 of the input then gives one of the query (`quot_model_checked`), and the class functions of the query
 give the values of a quotient as the solver's clauses say (`quotClasses_ok`,
 `Joined/QuotClasses.lean`). `quotientWhy` (`Certify/Check.lean`) is the arm of the verdict for these inputs
 (`no_input_solution_quotients`, `Certify/QuotCheck.lean`), and `certify_sound` assumes what the solver does
 of the quotients (`InputRead.QuotientsAssumed`) only of inputs that have some.
+
+A variable of a function type is applied by its dispatcher, whose graph gives the results of the function
+value in the input (`appsBy`, `Lowered/QuotientApps.lean`). The solver's dispatchers give equal results at
+equal codes, so a certificate says something only of the function values that are congruent: those that
+give results of one class at arguments of one class (`InputRead.Congruent`).
+`no_congruent_solution_quotients` (`Certify/QuotCheck.lean`) states that an input has no solution with such
+function values. The arguments and results of the dispatchers are scalars or of the datatypes whose
+equality is kept. `certify` doesn't use this theorem yet: `quotCheck` takes inputs without
+variables of functions, and `quotCheckFns` takes the others too.
 
 The clauses that the solver states of the classes of the terms of a query hold in its intended models
 (`quotX_holds`, `Certify/QuotientClauses.lean`), and the calls of the class functions and of the
@@ -75,8 +84,8 @@ in their place (`InputRead.readForm`, `Certify/ReadForm.lean`), which has the sa
 (`readForm_solution`).
 
 The checks take quotients with type parameters, quotients inside datatypes, and variables of sets and
-maps of quotients. They reject representations that hold values of other quotients, and function values
-next to quotients. The certificates of these are refused too:
+maps of quotients. They reject representations that hold values of other quotients, and lambdas next to
+quotients. The certificates of these are refused too:
 
 - those whose query unfolds the typing of a set or a map of quotients, whose elements the query names,
 - those that unfold a function at a value of a quotient that the input constructs, with the

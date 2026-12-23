@@ -2537,6 +2537,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
       | some n => .fn g n
       | none => .code g
     | none => argK L.τ (L.ds R) (L.cg R) (L.ltTy x)
+  -- next to quotients, the graph of the input answers the applications of the function values
+  betas _ := L.quots.isNone || L.ψ.isEmpty
   hasQuots := L.quots.isSome
   quots c := L.quots.isSome && (sort_equality R.sorted c).isSome
   quotf f := match L.quots with

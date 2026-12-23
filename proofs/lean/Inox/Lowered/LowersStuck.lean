@@ -978,7 +978,7 @@ set_option maxHeartbeats 1000000 in
 functions: the instances that the quantifiers of the input skip are skipped by the lowered ones
 too. The graphs of the lowered applications get stuck where the applications that they answer
 do. -/
-theorem lowers_stuck [Gs.Unfolds] [G.Unfolds] {A : Asm}
+theorem lowers_stuck [S.Applies Gs] [G.Unfolds] {A : Asm}
     (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S C Cd CT)
@@ -3192,14 +3192,14 @@ theorem lowers_stuck [Gs.Unfolds] [G.Unfolds] {A : Asm}
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
       exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
     · cases hs
-  case beta ps b es e' k0 hb ht hl ihb =>
+  case beta ps b es e' k0 hβ hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     cases env with
     | Env tys vars =>
     simp only [fevalA] at hs
     split at hs
     · next vs hvs =>
-      simp only [capture, fapplyA_closure] at hs
+      simp only [capture, fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ)] at hs
       split at hs
       · cases hs
       · next hpos =>
@@ -3216,7 +3216,7 @@ theorem lowers_stuck [Gs.Unfolds] [G.Unfolds] {A : Asm}
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
       exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
     · cases hs
-  case betaInl f tps ps b es e' k0 hf h0 hb ht hl ihb =>
+  case betaInl f tps ps b es e' k0 hf h0 hβ hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     obtain ⟨tparams, hFS, -⟩ := hInl f [] (.Lambda ps b) hf
     simp only [fevalA] at hs
@@ -3235,7 +3235,7 @@ theorem lowers_stuck [Gs.Unfolds] [G.Unfolds] {A : Asm}
           subst hbs0
           simp only [fevalA, Result.Ok.injEq] at hbody
           subst hbody
-          simp only [capture, fapplyA_closure] at hs
+          simp only [capture, fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ)] at hs
           split at hs
           · cases hs
           · next hpos =>

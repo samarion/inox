@@ -1109,6 +1109,9 @@ structure LSig where
   /-- the type parameters of each function of the input that the lowering inlines at an
   instance -/
   inlT : Id → Option (List Id) := fun _ => none
+  /-- the lambdas of the input whose applications the lowering may replace by their bodies: none that
+  the graph of the input answers (`LSig.Applies`) -/
+  betas : Expr → Bool := fun _ => true
   /-- the constructor and the datatype that wrap the integers of each type parameter -/
   wraps : Id → Option (Id × Id) := fun _ => none
   /-- the types of the type parameters in scope: those of the instance of the function whose
@@ -1280,6 +1283,52 @@ theorem eqKindT_of {E : Id → Bool} {k : LK} (h : eqKind E k = true) : eqKindT 
 /-- `S` where the types of the type parameters in scope are `Θ`. -/
 def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }
 
+/-- The application of a closure evaluates its body, where the graph doesn't answer it. -/
+theorem fapplyA_unfold {A : Asm} {G : Graph} {O : Oracle}
+    {P : Program} {n : Int} {ps : List Param} {b : Expr} {tys : List TypeBinding}
+    {vars : List Binding} {vs : List Value} (h : G.app (.ClosureV ps b (.Env tys vars)) = none) :
+    fapplyA A G O P n (.ClosureV ps b (.Env tys vars)) vs =
+      if _h : n ≤ 0 then .OutOfFuel else
+        match bind_all (param_ids ps) vs with
+        | .Ok bs => fevalA A G O P (n - 1) (.Env tys (append_env bs vars)) b
+        | .Stuck => .Stuck
+        | .OutOfFuel => .OutOfFuel := by
+  unfold fapplyA
+  split
+  · next h' => rw [h] at h'; cases h'
+  · rfl
+
+/-- The graph `Gs` of the input answers the applications of closures only, and of none of the lambdas
+whose applications the lowering may replace by their bodies. -/
+class LSig.Applies (S : LSig) (Gs : Graph) : Prop where
+  clo : ∀ v, Gs.app v ≠ none → ∃ ps b e, v = .ClosureV ps b e
+  beta : ∀ ps b e, S.betas (.Lambda ps b) = true → Gs.app (.ClosureV ps b e) = none
+
+instance {S : LSig} {Gs : Graph} [h : Gs.Unfolds] : S.Applies Gs :=
+  ⟨fun v hv => absurd (h.app v) hv, fun _ _ _ _ => h.app _⟩
+
+/-- An application that has a value has fuel, and is of a closure. -/
+theorem fapply_applies (S : LSig) {Gs : Graph} [hS : S.Applies Gs] {O : Oracle} {Am : Asm}
+    {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
+    (h : fapplyA Am Gs O Q fuel w vs = .Ok v) :
+    0 < fuel ∧ ∃ ps b e, w = .ClosureV ps b e := by
+  cases ha : Gs.app w with
+  | some g =>
+    refine ⟨?_, hS.clo w (by simp [ha])⟩
+    unfold fapplyA at h
+    simp only [ha] at h
+    split at h
+    · cases h
+    · omega
+  | none =>
+    unfold fapplyA at h
+    simp only [ha] at h
+    split at h
+    · split at h
+      · cases h
+      · exact ⟨by omega, _, _, _, rfl⟩
+    · cases h
+
 /-- `S` in the body of a function of the type parameters `tparams`: where these have the types of
 the instance `o` of the function that the lowering lowers, if it is one, and no other. -/
 def LSig.scope (S : LSig) (o : Option (List Ty)) (tparams : List Id) : LSig :=
@@ -1294,6 +1343,8 @@ def LSig.base (S : LSig) : LSig :=
     funs := S.rfuns, urefs := [], tenv := [], merges := fun _ _ => false, consts := fun _ => false,
     fps := fun _ => none, mergeOf := fun _ _ => none, constOf := fun _ _ => none,
     fpOf := fun _ => none }
+
+instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.base.Applies Gs := ⟨h.clo, h.beta⟩
 
 /-- The calls of the typing symbols `ts` of the parameters at the lowered arguments `es`. -/
 def guardCalls (ts : List (Option Id)) (es : List Expr) : List Expr :=

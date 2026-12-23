@@ -16,7 +16,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Encoded (FunIn)
 
 set_option linter.unusedSectionVars false
-variable {Gs G : Graph} [Gs.Unfolds] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
+variable {Gs G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}
 
 /-- A held function has, on a graph that answers none of the held functions, the values that it has in
@@ -32,10 +32,9 @@ theorem call_heldOn {fs : List FunDef} {cs : List Constructor} {ss : List ADTSor
     (fun _ _ _ he _ h' => held_graph h.1 h.2 (fun _ _ => rfl) hG he h') f hf tps tenv vs v
     (call_held (A := asmC noGraph O (.Program fs cs ss is eqs ft)) h.1 h.2 hf hv)
 
-/-- A call of a function that a link without function values lowers has in the query the lowering of its
-value. -/
+/-- A call of a function that a link without lambdas lowers has in the query the lowering of its value. -/
 theorem call_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hS : FirstOrder S) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hS : ApplyOnly S) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
@@ -74,7 +73,7 @@ theorem call_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
       (.FunctionInvocation f tps [.Variable "x", .Variable "y"]) = .Ok v := by
     simpa [fevalA, feval_listA, lookup_var, env_vars, env_types] using h
   obtain ⟨-, v', h1, B', -, h2⟩ := lowers_eval0 hO hTW hF hC hG hsrc
-    (fun g _ _ h => by rw [hS.apps] at h; cases h)
+    hAp.ok
     (fun f _ _ h => by rw [hS.unints] at h; cases h)
     (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
@@ -85,7 +84,7 @@ theorem call_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
     ⟨fun g _ h => (by rw [hS.merges] at h; cases h), fun g h => (by rw [hS.consts] at h; cases h),
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
-    (fun hp => ⟨hpt hp, fun g _ _ h => (by rw [hS.apps] at h; cases h),
+    (fun hp => ⟨hpt hp, hAp.stuck,
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
@@ -95,7 +94,7 @@ theorem call_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
 
 /-- **The equivalence of a quotient has the same value in the query**: what `classOk_of` needs of it. -/
 theorem eqv_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hS : FirstOrder S) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hS : ApplyOnly S) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
@@ -117,7 +116,7 @@ theorem eqv_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
     | Program fs cs ss is eqs ft =>
       obtain ⟨h1, h2⟩ := hheld _ _ _ _ _ _ rfl
       exact call_heldOn h1 h2 (hh _ _ _ _ _ _ rfl) h
-  obtain ⟨v', m, h1, h2⟩ := call_lowered hO hTW hS hF hC hG hsrc hInl hpt hf ho hcl her hx hy hvx hvy h0
+  obtain ⟨v', m, h1, h2⟩ := call_lowered hO hTW hS hAp hF hC hG hsrc hInl hpt hf ho hcl her hx hy hvx hvy h0
   rcases hkr with rfl | rfl
   · obtain ⟨-, rfl⟩ := h1
     exact ⟨m, h2⟩
