@@ -8360,6 +8360,21 @@ def Link.lowTy (L : Link) (R : InputRead) (D : List Data) (T : Ty) (k : LK) (A :
       | .code g => tyEq 100 (erase T) (erase (L.dTy R g))
       | _ => false
 
+/-- The kind `k` is that of a sort of `ds`, those of the datatypes without function values, that the type `T`
+is the instance of by `ta`, or refines. -/
+def dataKindTy (ds : Id → Bool) (ta : Id → List Ty) (k : LK) : Ty → Bool
+  | .RefinementType _ T _ => dataKindTy ds ta k T
+  | .ADTType s Us => (match k with
+      | .data s' => s == s'
+      | _ => false) && ds s && tysEqB (erase_all Us) (ta s) && closedTys Us
+  | _ => false
+
+/-- The lowerings, at the kind `k'` of a typing symbol, of the values of the type `T` of the input have the SMT
+values of lowerings at the kind `k` that are of the type `A` of the query (`Inox.TypedTerms.UpOk`). -/
+def Link.upTy (L : Link) (R : InputRead) (T : Ty) (k' k : LK) (A : Ty) : Bool :=
+  k'.plain && (fieldTyOk L.μ T A && ((k matches .any) || primKindTy k T || dataKindTy (L.sig R).dsorts (L.sig R).dtargs k T) ||
+    isFnTy T && tyBeq A .IntegerType && (k matches .any))
+
 /-- What the link gives of the values of the types of the input whose lowerings are of the types of
 the query. -/
 structure LinkTyped (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) : Prop where
@@ -8376,6 +8391,10 @@ structure LinkTyped (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) : Pr
   low : Inox.TypedTerms.LowOk (dataOf r) O R.program (L.sig R).cmap
     (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
     (L.lowTy R (dataOf r))
+  /-- the values of the types that `Link.upTy` accepts have lowerings of the SMT values of those that
+  their typing symbols hold of -/
+  syms : Inox.TypedTerms.UpOk (dataOf r) O R.program (L.sig R).cmap
+    (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) (L.upTy R)
   /-- the lowering keeps apart the values of the kinds that `eqKindT` accepts -/
   inj : Inox.Lowered.CapInj (L.sig R)
 
@@ -8486,7 +8505,7 @@ def linkBuild (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.Build
       Inox.TypedTerms.cmpDepth,
     key := fun tenv U k => Inox.TypedTerms.cmpTy false (Inox.TypedTerms.cmpSorts false R.ctors R.sorts)
       Inox.TypedTerms.cmpDepth tenv U && foK (L.sig R).eqSorts k,
-    consts := L.mapConsts R }
+    consts := L.mapConsts R, up := L.upTy R }
 
 /-- The keys of maps that the conclusions of typings read are as `KeyOk` asks. -/
 theorem linkBuild_key {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
@@ -8526,7 +8545,7 @@ theorem builtX_hold {G : Graph} {O : Oracle} (hO : O.Sound)
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   exact Inox.TypedTerms.buildClauses_sound (c := linkBuild R r L) hO hTW hty hw
     (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2) (fkOf_ok false _) hpr (Inox.TypedTerms.cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (fun _ h => fnCodes_none h)
+      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (fun _ h => fnCodes_none h)
     (hM.1 1) 12 ks
 
 open Eo SmtEval Smtm in
@@ -8579,7 +8598,7 @@ theorem linkAlts_hold {G : Graph} {O : Oracle} (hO : O.Sound)
   · next hf =>
     refine (Inox.TypedTerms.build_ok (c := linkBuild R r L) hO hTW hty hw
       (dataOk_of_check hsrc'.1.1.1.1) (fkOf_ok false _) hpr (Inox.TypedTerms.cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1) 12 _ [] [] [] z
+      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (hM.1 1) 12 _ [] [] [] z
       _ Tin T A
       trivial ⟨w, hwT, hz⟩ hA).imp_right fun ⟨v, v', he, _, hT, hr⟩ => ?_
     exact hL.typed.up Tin T v v' w _ hf hT hr (he.symm.trans hz) hwT
@@ -10623,6 +10642,62 @@ theorem codesAt_some {CT : DCodes} {g : Id} {C : Codes} {j : Int} {B : Value →
     (h : C j = some B) : codesAt CT g C j = some fun v => B v ∧ CT.ct g j v = true := by
   simp only [codesAt, h, Option.map_some]
 
+/-- A lowering of a value of a type of `dataKindTy` is one at the kind. -/
+theorem dataKindTy_vk {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
+    (hTW : O.TypingWF R.program) {C : Codes} {CT : DCodes} {k : LK} {v w : Value} : ∀ {T : Ty},
+    dataKindTy (L.sig R).dsorts (L.sig R).dtargs k T = true → ∀ {E : Env}, O.has_type R.program E v T = true →
+      VR (L.sig R).cmap C v w → VK (L.sig R).cmap C k v w CT
+  | .RefinementType _ T _, h, _, ht, hr => by
+    rw [dataKindTy] at h
+    exact dataKindTy_vk hO hTW h ((has_type_ref hO hTW).mp ht).1 hr
+  | .ADTType s Us, h, _, ht, hr => by
+    simp only [dataKindTy, Bool.and_eq_true] at h
+    obtain ⟨⟨⟨hk, hd⟩, hta⟩, hcl⟩ := h
+    split at hk
+    · simp only [beq_iff_eq] at hk
+      subst hk
+      exact vk_of_vr_df (Cd := fun _ _ => False) (sig_plain L R) (fun _ _ h => h.elim) rfl hr
+        (dsorts_has hO hTW hd (tysEqB_eq hta) hcl ht)
+        (.noClo (dsorts_noCloT hO hTW hd (tysEqB_eq hta) hcl ht))
+    · cases hk
+  | .IntegerType, h, _, _, _ | .BooleanType, h, _, _, _ | .RealType, h, _, _, _
+  | .StringType, h, _, _, _ | .BVType _ _, h, _, _, _ | .UnitType, h, _, _, _ | .CharType, h, _, _, _
+  | .FPType _ _, h, _, _, _ | .RoundingModeType, h, _, _, _ | .TypeParameter _, h, _, _, _
+  | .BagType _, h, _, _, _ | .MapType _ _, h, _, _, _ | .FunctionType _ _, h, _, _, _
+  | .TupleType _, h, _, _, _ | .SetType _, h, _, _, _ | .PropType, h, _, _, _ | .PiType _ _, h, _, _, _
+  | .SigmaType _ _, h, _, _, _ => by simp [dataKindTy] at h
+
+/-- The values of the types that `Link.upTy` accepts have lowerings of the type of the query, of the SMT
+values of those at the kinds of their typing symbols. -/
+theorem upTy_ok {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {cd : Ty → Value → Int} {r : TermSteps} {L : Link} {Rf : List Refinement} {I : Id → Option Id}
+    {CT : DCodes} (hdm : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
+    (hRC : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) Rf I L.μ) :
+    Inox.TypedTerms.UpOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program cd) CT
+      (L.upTy R) := by
+  intro T k' k A h bs v v' ht hr
+  simp only [Link.upTy, Bool.and_eq_true, Bool.or_eq_true] at h
+  obtain ⟨hp, ⟨hf, hk⟩ | ⟨⟨hfn, hA⟩, hk⟩⟩ := h
+  · have hvh := lower_vhL (K := (L.sig R).cmap) (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hdm hRC
+      (codesT_all (O := O) (P := R.program) cd) (sizeOf v + 1) v (by omega)
+      (sizeOf (env_types (Env.Env [] bs)) + sizeOf T + 1) T A (.Env [] bs) (by omega) ht
+      (by rw [show env_types (Env.Env [] bs) = [] from rfl, resolve_nil hO]; exact hf)
+    have hl := lowerT_low R.ctors R.sorts (allCd O R.program cd) (L.sig R).ctors T v
+    obtain ⟨u, hu, htr⟩ := vk_low (K := (L.sig R).cmap) (dataOf r) (sig_plain L R) hp hr (hvh _ hl).1 hl
+    obtain ⟨h1, h2⟩ := hvh u hu
+    have key : ∀ CT, VK (L.sig R).cmap (codesT O R.program cd) k v u CT := fun CT => by
+      rcases hk with (hk | hk) | hk
+      · cases k <;> simp at hk
+        exact vk_any_of_vr h1
+      · exact primKindTy_vk hO hTW hk ht h1
+      · exact dataKindTy_vk hO hTW hk ht h1
+    exact ⟨u, htr, h2, key _, key _⟩
+  · obtain ⟨-, ps, b, e, rfl⟩ := has_type_fn_clo hO hTW hfn ht
+    obtain ⟨j, B, rfl, hB, hb⟩ := vk_plain_clo hp hr
+    cases k <;> simp at hk
+    obtain rfl := tyBeq_eq _ _ hA
+    exact ⟨_, rfl, by simp [HasV], vk_any_of_vr (.code hB hb), vk_any_of_vr (.code hB hb)⟩
+
 /-- The values of the types that `Link.lowTy` accepts have lowerings of the kind and the type. -/
 theorem lowTy_ok {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {cd : Ty → Value → Int} {r : TermSteps} {L : Link} {K : CMap} {Rf : List Refinement}
@@ -10695,7 +10770,8 @@ theorem linkTyped_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link
       (freeDefs (freeSigs r) (freeBodies R r L0))) := by
     rw [← hLrefs]; exact hTQ
   rw [← hLc] at hdm hRC hIL
-  refine ⟨?_, lowTy_ok (K := (L0.sig R).cmap) hO hTW (hLμ ▸ hdm) (hLμ ▸ hRC), hI⟩
+  refine ⟨?_, lowTy_ok (K := (L0.sig R).cmap) hO hTW (hLμ ▸ hdm) (hLμ ▸ hRC),
+    upTy_ok hO hTW (hLμ ▸ hdm) (hLμ ▸ hRC), hI⟩
   intro Tin T v v' w CT hf ht hr hw hwT
   have h := typed_lower_vk (K := (L0.sig R).cmap) (sig_plain L0 R) (fieldTyOk_plain hf) hO hTW hTQm
     hdm hRC hIL (hLμ ▸ hf) ht hr w hw hwT
