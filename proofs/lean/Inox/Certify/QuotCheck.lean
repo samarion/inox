@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Certify.BuiltCalls
 import Inox.Certify.PartLink
 import Inox.Certify.QuotientRules
 import Inox.Certify.ReadForm
@@ -60,6 +61,9 @@ def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
     ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →
+      Ctx G O (linkProgram R r L) (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
+        (Inox.Rules.pathsI r) M →
       ∀ J, Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J →
         (∀ c ∈ X J, __smtx_model_eval M c = SmtValue.Boolean true) ∧
           Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (V J)
@@ -71,12 +75,17 @@ def quotXs (r : TermSteps) (qs : List ClassSig) (Bs : List BuiltSig) (ps : List 
   let X := quotX r qs ++ partX r ps qs
   fun J => X ++ builtX r Bs (leastGuards J)
 
-/-- The clauses `quotXs` hold, and the calls of the class functions and of the equivalences (`quotCalls`)
-have values, where the functions `Bs` read the quotients `qs`. -/
+/-- The calls of the class functions and of the equivalences of the quotients `qs` (`quotCalls`), and those
+in the bodies of the functions `Bs` (`builtVals`), given the calls that have values. -/
+def quotVs (r : TermSteps) (qs : List ClassSig) (Bs : List BuiltSig) : OfCalls (SmtTerm × SmtTerm) :=
+  let Q := quotCalls r qs
+  fun J => Q ++ builtVals r Bs J
+
+/-- The clauses `quotXs` hold, and the calls of `quotVs` have values, where the functions `Bs` read the quotients `qs`. -/
 theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs : List ClassSig} {Bs : List BuiltSig} {ps : List Id} (hB : ∀ b ∈ Bs, ∀ rd ∈ b.reads, rd.2 ∈ qs) :
-    ClausesHold R r L qs Bs ps (quotXs r qs Bs ps) (fun _ => quotCalls r qs) := by
-  intro _ O G vs' bs hO _ _ _ _ _ hvs hok hBs hbs hvars hps _ hS hP M hM hsat J hJ
+    ClausesHold R r L qs Bs ps (quotXs r qs Bs ps) (quotVs r qs Bs) := by
+  intro _ O G vs' bs hO _ _ _ _ _ hvs hok hBs hbs hvars hps _ hS hP M hM hsat hctx J hJ
   have hvars' : ∀ q ∈ qs, ∀ x,
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
         some (.ADTType q.d []) →
@@ -85,7 +94,18 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
     obtain ⟨v, hv, hT⟩ := bind_lookup_typed _ vs' bs hbs hvs x _ hx
     exact ⟨v, hv, hT, hvars q hq x v (Inox.Lowered.mem_of_lookup hx) hv hT⟩
   have hXs := fun x T hx => bind_lookup_typed _ vs' bs hbs hvs x T hx
-  refine ⟨fun c hc => ?_, inv_quotCalls hty hok hsat.1⟩
+  have hbX : ∀ c ∈ builtX r Bs (leastGuards J), __smtx_model_eval M c = SmtValue.Boolean true := by
+    intro c hc
+    unfold builtX at hc
+    split at hc
+    · cases hc
+    · have hf := fun ts => builtClausesWith_hold (ts := ts) hO hty hS hP (hBs hS hP)
+        (fun b hb rd h => hok _ (hB b hb rd h)) (fun b hb rd h => hvars' _ (hB b hb rd h)) hsat.1 hM.1.1
+        hM.1.2.1 (J := leastGuards J) (fun q hq => hJ q (List.mem_of_mem_filter hq))
+      exact addClasses_true hf 4 (hf _) c hc
+  refine ⟨fun c hc => ?_, inv_append (inv_quotCalls hty hok hsat.1) fun q hq h => inv_builtVals hO hty hS hP
+    (hBs hS hP) (fun b hb rd h => hok _ (hB b hb rd h)) (fun b hb rd h => hvars' _ (hB b hb rd h)) hctx
+    hM.1.1 hM.1.2.1 hbX hJ q hq h⟩
   rcases List.mem_append.mp hc with hc | hc
   · rcases List.mem_append.mp hc with hc | hc
     · exact quotX_holds hty hok hvars' M hM hsat c hc
@@ -97,19 +117,14 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
       · obtain ⟨v', hv', hT⟩ := hXs y T hl
         cases hv.symm.trans hv'
         exact hps q hq y hy T v w hv hT hw
-  unfold builtX at hc
-  split at hc
-  · cases hc
-  · exact builtClausesWith_hold hO hty hS hP (hBs hS hP) (fun b hb rd h => hok _ (hB b hb rd h))
-      (fun b hb rd h => hvars' _ (hB b hb rd h)) hsat.1 hM.1.1 hM.1.2.1
-      (fun q hq => hJ q (List.mem_of_mem_filter hq)) c hc
+  exact hbX c hc
 
 /-- The clauses of the typings of sets of quotients (`setX`) hold. -/
 theorem setX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs : List ClassSig} {Bs : List BuiltSig} {ps : List Id} :
     ClausesHold R r L qs Bs ps (fun _ => setX r (typingSyms r L) (ownSetVars R r L) qs) (fun _ => []) := by
   intro _ O G vs' bs _ _ hsrc hG _ _ hvs _ _ hbs _ _ hsets _ _
-  refine fun M hM hsat _ _ => ⟨setX_holds hty
+  refine fun M hM hsat _ _ _ => ⟨setX_holds hty
     (fun g hg v => ⟨1, typingSyms_true hsrc hg (hG g hg) (le_refl _) v⟩)
     (fun q hq y hy hT => ?_) M hM hsat, fun _ h => by cases h⟩
   obtain ⟨v, hv, hT'⟩ := bind_lookup_typed _ vs' bs hbs hvs y _ hT
@@ -127,10 +142,10 @@ def linkX (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) (Bs : 
 /-- The clauses `linkX` hold, and the calls of the class functions and of the equivalences have values. -/
 theorem linkX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs : List ClassSig} {Bs : List BuiltSig} {ps : List Id} (hB : ∀ b ∈ Bs, ∀ rd ∈ b.reads, rd.2 ∈ qs) :
-    ClausesHold R r L qs Bs ps (linkX R r L qs Bs ps) (fun _ => quotCalls r qs) := by
-  intro _ O G vs' bs a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat J hJ
-  obtain ⟨b1, b2⟩ := quotX_clausesHold hty hB a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat J hJ
-  have c1 := (setX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat J hJ).1
+    ClausesHold R r L qs Bs ps (linkX R r L qs Bs ps) (quotVs r qs Bs) := by
+  intro _ O G vs' bs a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat hctx J hJ
+  obtain ⟨b1, b2⟩ := quotX_clausesHold hty hB a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat hctx J hJ
+  have c1 := (setX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat hctx J hJ).1
   exact ⟨fun c hc => (List.mem_append.mp hc).elim (b1 c) (c1 c), b2⟩
 
 /-- **An input with quotients whose certificate the checks accept has no solution whose function values
