@@ -16,7 +16,8 @@ gives the type (`fixed_plain`), and the values of the type are those of `valTy`
 
 namespace Inox.BagInput.PlainTy
 
-open Inox.Semantics Inox.Encoded Inox.Joined Inox.Bags Inox.Typing Inox.SetOps Inox.Local Inox.Simplified
+open Inox.Semantics Inox.Encoded Inox.Joined Inox.Bags Inox.Typing Inox.SetOps
+  Inox.Local Inox.Simplified
 
 /-- The primitive types, whose formats exist. -/
 def primTy : Ty → Bool
@@ -419,7 +420,8 @@ theorem fixed_tparam (hO : O.Sound) {P : Program} (a : Id) (n : Nat) :
         (match v with | .GenericV y _ => decide (a = y) | _ => false) := fun v =>
     hO.det (leaf [] [] v (by simp [lookup_type]))
   have go : ∀ m tenv vars T v, sizeOf tenv < m → O.resolve tenv T = .TypeParameter a →
-      O.Det (.has_type P (.Env tenv vars) v T) (O.has_type P (.Env [] []) v (.TypeParameter a)) := by
+      O.Det (.has_type P (.Env tenv vars) v T)
+          (O.has_type P (.Env [] []) v (.TypeParameter a)) := by
     intro m
     induction m with
     | zero => exact fun _ _ _ _ h => absurd h (Nat.not_lt_zero _)
@@ -455,7 +457,8 @@ theorem fixed_prim (hO : O.Sound) {P : Program} {T0 : Ty} (h : primTy T0 = true)
     rw [hO.has_type _ _ _ _ (by wf_leaf), hO.has_type _ _ _ _ (by wf_leaf)]
 
 /-- The typing at a datatype of a sort of `plainTy`, given that at the types of its fields. -/
-theorem fixed_adt (hO : O.Sound) {P : Program} {s : Id} {Ts : List Ty} (hT : Plain P (.ADTType s Ts))
+theorem fixed_adt (hO : O.Sound) {P : Program} {s : Id} {Ts : List Ty}
+    (hT : Plain P (.ADTType s Ts))
     {n : Nat} (ih : ∀ T, Plain P T → Fixed O P T n) : Fixed O P (.ADTType s Ts) (n + 1) := by
   refine fixed_of hO (fun a => by simp) fun tenv vars T v hv hT' hr => ?_
   cases T <;> try (rw [hO.resolve] at hr; simp at hr; done)
@@ -681,7 +684,8 @@ theorem valTy_of_plain (hO : O.Sound) {P : Program} {T : Ty} (hT : Plain P T) {v
         have hds : sizeOf d < n := by
           have := default_size d xs kt vt
           omega
-        refine ⟨⟨⟨valMap_iff.mpr fun e hm => ?_, ih d V hds hV hd⟩, hk, prims_of_distinct hO hdi⟩, ht⟩
+        refine ⟨⟨⟨valMap_iff.mpr fun e hm => ?_,
+            ih d V hds hV hd⟩, hk, prims_of_distinct hO hdi⟩, ht⟩
         obtain ⟨a, b⟩ := e
         have := map_size (d := d) kt vt hm
         exact ⟨ih a K (by omega) hK (hx a b hm).1, ih b V (by omega) hV (hx a b hm).2⟩
@@ -724,10 +728,12 @@ theorem valTy_of_plain (hO : O.Sound) {P : Program} {T : Ty} (hT : Plain P T) {v
             simp only [pCs, pSs, valTy, htys, decide_true, Bool.true_and]
             have key : ∀ (ps : List Param) (ys : List Value), (∀ p ∈ ps, p ∈ fields) →
                 (∀ y ∈ ys, sizeOf y < n) → List.Forall₂ (fun v p => O.has_type
-                  (.Program fs cs ss is eq ft) (.Env [] []) v (fieldAt tparams tps (paramTy p)) = true)
+                  (.Program fs cs ss is eq ft) (.Env [] []) v (fieldAt tparams tps
+                      (paramTy p)) = true)
                     ys ps →
                 valTys cs ss (erase_all
-                  ((param_types ps).map (esubst fun x => (tparams.zip tps).lookup x))) ys = true := by
+                  ((param_types ps).map (esubst fun x => (tparams.zip tps).lookup x)))
+                      ys = true := by
               intro ps ys hps hys hf
               induction hf with
               | nil => simp [param_types, valTys]
@@ -807,7 +813,8 @@ theorem valTy_of_ofTy_plain {cs : List Constructor} {ss : List ADTSort} {T : Ty}
           simp only [BagEntry.BagEntry.sizeOf_spec] at this
           exact ih x A (by omega) hT (h x k hm)
         have key : ∀ l : List BagEntry,
-            (∀ x k, BagEntry.BagEntry x k ∈ l → valTy cs ss A x = true) → valBag cs ss A l = true := by
+            (∀ x k, BagEntry.BagEntry x k ∈ l → valTy cs ss A x = true) →
+                valBag cs ss A l = true := by
           intro l
           induction l with
           | nil => intro _; simp [valBag]
