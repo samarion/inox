@@ -19,10 +19,10 @@ of no other type (`dfltV_ty`), so that an integer that stands for it as the defa
 type isn't the code of a function value of the type of its place.
 
 Without function values the kinds and the codes say nothing: values of a first-order type that are
-lowered to one value have one normal form (`low_canonD`), and those of a type of `SameTy` are the
+lowered to one value have one normal form (`low_canonD`), and those of a type of `ToldTy` are the
 same (`low_eq`). The latter are built of scalars, tuples and data, also of sorts with an equality of
 their own, whose classes hold one value each: the bags of the query are data of such a sort. No
-value that Inox has for bags is lowered to one (`low_bag`), so that types of bags are of `SameTy`.
+value that Inox has for bags is lowered to one (`low_bag`), so that types of bags are of `ToldTy`.
 -/
 
 namespace Inox.Joined
@@ -586,8 +586,8 @@ theorem low_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
         (canonD_map_cls.mp hc).1, fun κ _ => H κ⟩
     case RefinementType => simp only [erase] at hE; exact absurd hE (erase_ne_refine _ _ _ _)
 
-/-- What the type `T` says for `T` to be a type of `SameTy`, whose components are of `S`. -/
-def SameStep (P : Program) (S : Ty → Prop) : Ty → Prop
+/-- What the type `T` says for `T` to be a type of `ToldTy`, whose components are of `S`. -/
+def ToldStep (P : Program) (S : Ty → Prop) : Ty → Prop
   | .TupleType Ts => ∀ T ∈ Ts, S T
   | .BagType _ => True
   | .ADTType s tps => ∀ c Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs → ∀ F ∈ erase_all Fs, S F
@@ -596,22 +596,22 @@ def SameStep (P : Program) (S : Ty → Prop) : Ty → Prop
 /-- Types whose values are the same where they are lowered to one value: those built of scalars and
 bags by tuples and data, also of sorts with an equality of their own. The greatest such set of
 types. -/
-def SameTy (P : Program) (T : Ty) : Prop := ∃ S : Ty → Prop, S T ∧ ∀ U, S U → SameStep P S U
+def ToldTy (P : Program) (T : Ty) : Prop := ∃ S : Ty → Prop, S T ∧ ∀ U, S U → ToldStep P S U
 
-theorem SameTy.step {T : Ty} (h : SameTy P T) : SameStep P (SameTy P) T := by
+theorem ToldTy.step {T : Ty} (h : ToldTy P T) : ToldStep P (ToldTy P) T := by
   obtain ⟨S, hT, hS⟩ := h
   have h := hS _ hT
-  cases T <;> simp only [SameStep] at h ⊢ <;> try exact h
+  cases T <;> simp only [ToldStep] at h ⊢ <;> try exact h
   · exact fun U hU => ⟨S, h U hU, hS⟩
   · exact fun c Fs hF F hm => ⟨S, h c Fs hF F hm, hS⟩
 
-/-- Values of a type of `SameTy` that are lowered to values of one normal form, at any kinds and with
+/-- Values of a type of `ToldTy` that are lowered to values of one normal form, at any kinds and with
 any codes, are the same. -/
-theorem low_eq (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {T : Ty} (hT : SameTy P T)
+theorem low_eq (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {T : Ty} (hT : ToldTy P T)
     {k k' : LK} {u v a b : Value} (tu : TCV O P T u) (tv : TCV O P T v)
     (hu : VK K C k u a CT) (hv : VK K C' k' v b CT') (hc : canonD a = canonD b) : u = v := by
   suffices H : ∀ n {T : Ty} {k : LK} {u v a b : Value}, sizeOf u < n → TCV O P T u →
-      VK K C k u a CT → (SameTy P T ∧ TCV O P T v ∧ ∃ k', VK K C' k' v b CT') →
+      VK K C k u a CT → (ToldTy P T ∧ TCV O P T v ∧ ∃ k', VK K C' k' v b CT') →
       canonD a = canonD b → u = v from H _ (Nat.lt_succ_self _) tu hu ⟨hT, tv, _, hv⟩ hc
   intro n
   induction n with
@@ -623,7 +623,7 @@ theorem low_eq (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some 
         (low_scalar (baseV_prim (scalarT_base hsc tu)) hu)
         (low_scalar (baseV_prim (scalarT_base hsc tv)) hv) hc
     have hT := hT.step
-    cases T <;> simp only [SameStep] at hT <;> try exact absurd hT hsc
+    cases T <;> simp only [ToldStep] at hT <;> try exact absurd hT hsc
     case TupleType Ts =>
       obtain ⟨xs, rfl, tx⟩ := tcv_tuple tu
       obtain ⟨ys, rfl, ty⟩ := tcv_tuple tv
@@ -631,7 +631,7 @@ theorem low_eq (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some 
       obtain ⟨ks', bs, hb, h2⟩ := low_tuple hv
       simp only [Value.TupleV.sizeOf_spec] at hs
       rw [eq_of_relTs (vks_match @ih (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) tx h1
-        (relTs_mk (F := SameTy P) (fun hF ty h => ⟨hF, ty, _, h⟩) hT ty h2) (tupleOf_canonD ha hb hc))]
+        (relTs_mk (F := ToldTy P) (fun hF ty h => ⟨hF, ty, _, h⟩) hT ty h2) (tupleOf_canonD ha hb hc))]
     case BagType =>
       cases tu with
       | base h => simp [baseV] at h
@@ -647,7 +647,7 @@ theorem low_eq (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some 
       cases hF.symm.trans hF'
       simp only [Value.ADTV.sizeOf_spec] at hs
       rw [eq_of_relTs (vks_match @ih (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) tx h1
-        (relTs_mk (F := SameTy P) (fun hF ty h => ⟨hF, ty, _, h⟩) (hT c Fs hF) ty h2) hc)]
+        (relTs_mk (F := ToldTy P) (fun hF ty h => ⟨hF, ty, _, h⟩) (hT c Fs hF) ty h2) hc)]
 
 end Plain
 
@@ -657,13 +657,13 @@ mutual
 /-- `v` is lowered to the value `v'` of the query, whose integers stand for the function values of `v`
 at the types of their places in the type of `v`: the components of tuples, the fields of data, the
 elements of sets and the values of maps. The other values are of first-order types or of types of
-`SameTy`, which data of sorts with an equality of their own is of. -/
+`ToldTy`, which data of sorts with an equality of their own is of. -/
 inductive Coded (O : Oracle) (P : Program) (cd : Ty → Value → Int) (K : CMap) (CT : DCodes)
     (dt : Ty → Prop) :
     Ty → Value → Value → Prop where
   | fo {T : Ty} {k : LK} {v v' : Value} (hT : FoTy P T) (h : VK K (codesT O P cd) k v v' CT) :
       Coded O P cd K CT dt T v v'
-  | same {T : Ty} {k : LK} {v v' : Value} (hT : SameTy P T) (h : VK K (codesT O P cd) k v v' CT) :
+  | same {T : Ty} {k : LK} {v v' : Value} (hT : ToldTy P T) (h : VK K (codesT O P cd) k v v' CT) :
       Coded O P cd K CT dt T v v'
   | fn {Ts : List Ty} {U : Ty} {v v' : Value} {j : Int} (hj : CarriesCode v' j)
       (h : CodeAt O P cd dt (.FunctionType Ts U) v j) : Coded O P cd K CT dt (.FunctionType Ts U) v v'
@@ -731,7 +731,7 @@ theorem csame_of_codes (hC : ClassCodes O P cd) {A : Ty} (hA : isArrow A = true)
     · obtain ⟨he, h⟩ := hC (hc'.trans hc.symm)
       rw [he, hT', hE] at h
       rcases h with rfl | h
-      · exact .step (cstep_self fun _ _ => tcv_tr (tcv_oracle tu))
+      · exact .step (cstep_self (selfT_of_tcv tu))
       · exact h
     · have he := dfltV_ty hd tu hA
       rw [erase_erase] at he
@@ -771,14 +771,13 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
     rintro T k u v a b hs tu hu ⟨⟨hE, tv⟩, hv, hn⟩ hc
     cases hv with
     | fo hT hv =>
-      have wu := tr_valTy (tcv_tr tu)
-      have wv := tr_valTy (tcv_tr tv)
+      have wu := tcv_valTy tu
+      have wv := tcv_valTy tv
       have h := low_canonD hK hT hE tu tv hu hv hc
-      exact .step ⟨fun _ _ => tcv_tr (tcv_oracle tu), fun _ _ => tcv_tr (tcv_oracle tv),
-        .inl fun _ _ => ⟨.perm hT wu wv h, .perm hT wv wu h.symm⟩⟩
+      exact .step ⟨selfT_of_tcv tu, selfT_of_tcv tv, .inl fun _ _ => ⟨none, leafOk_none, .perm hT wu wv h, .perm hT wv wu h.symm⟩⟩
     | same hT hv =>
       cases low_eq hK hT tu tv hu hv hc
-      exact .step (cstep_self fun _ _ => tcv_tr (tcv_oracle tu))
+      exact .step (cstep_self (selfT_of_tcv tu))
     | fn hj h =>
       obtain ⟨_, _, _, rfl⟩ := tcv_closure tu
       obtain ⟨i, B, hi, hB, hb⟩ := low_clo hu
@@ -853,7 +852,7 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
       refine csame_map hKT hB
         (cls_of_prims (fun e he => keyTy_prim hA (kf tx e he)) (ho ox.1))
         (cls_of_prims (fun e he => keyTy_prim hA (kf ty e he)) (ho oy.1))
-        (fun e he => tr_valTy (tcv_tr (kf tx e he))) (fun e he => tr_valTy (tcv_tr (kf ty e he)))
+        (fun e he => tcv_valTy (kf tx e he)) (fun e he => tcv_valTy (kf ty e he))
         (fun κ => ?_) hdd ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
       by_cases h : ∃ e, (e ∈ xs ∨ e ∈ ys) ∧ eqKey (entryKey e) = κ
       · obtain ⟨e, -, rfl⟩ := h

@@ -182,14 +182,14 @@ theorem inTys_total (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (htot : R.total = true) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {x : Id} {Ts : List Ty} {U : Ty}
     (hx : (inTys R).lookup x = some (.FunctionType Ts U)) (hTs : ∀ T ∈ Ts, Sh R.program T)
-    {w : Value} (hw : lookup_var bs x = .Ok w) {ys : List Value} (hys : TRL O R.program Ts ys ys) :
+    {w : Value} (hw : lookup_var bs x = .Ok w) {ys : List Value} (hys : TCVL O R.program Ts ys) :
     ∃ a, Has O R.program w ys a := by
   obtain ⟨w', hw', ht⟩ := inTys_typed h hbs hx
   rw [hw] at hw'; cases hw'
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
     simp [InputRead.program, htot]
-  have hh := have_types_sh hO hTW (E := bs) hTs hys
+  have hh := (have_types_told hO hTW (fun T h => by simp [Told, toldTy, hTs T h]) bs ys).2 hys
   rw [hP] at ht hh hTW ⊢
   exact has_of_total hO hTW ht hh
 
@@ -202,7 +202,7 @@ theorem side_total (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (hs : sideVars R e = true) (he : sideTotal R e Ts U = true) {v : Value}
     {m : Int}
     (hev : feval noGraph O R.program m (.Env [] bs) e = .Ok v) (hTs : ∀ T ∈ Ts, Sh R.program T)
-    {ys : List Value} (hys : TRL O R.program Ts ys ys) (hyt : TCVL O R.program Ts ys) :
+    {ys : List Value} (hyt : TCVL O R.program Ts ys) :
     ∃ a, Has O R.program v ys a := by
   unfold sideTotal at he
   split at he
@@ -211,7 +211,7 @@ theorem side_total (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     · next T hT =>
       rw [Inox.Lowered.tyEq_eq _ _ _ he] at hT
       simp only [fevalA, env_vars] at hev
-      exact inTys_total hO hTW htot h hbs hT hTs hev hys
+      exact inTys_total hO hTW htot h hbs hT hTs hev hyt
     · cases he
   · next ps b =>
     simp only [Bool.and_eq_true, beq_iff_eq] at he
@@ -231,8 +231,7 @@ theorem side_total (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
       · cases hy
       next hsh =>
       cases hy
-      exact inTys_total hO hTW htot h hbs hT (List.all_eq_true.mp hsh) (lookup_trim_ok hw).2
-        (tcvl_tr hx)
+      exact inTys_total hO hTW htot h hbs hT (List.all_eq_true.mp hsh) (lookup_trim_ok hw).2 hx
     simp only [fevalA, Result.Ok.injEq] at hev
     subst hev
     obtain ⟨a, ⟨k, hk⟩, -⟩ := valued_sound hO (gtOk_of_instances_ok (lamGt_ok R (.Lambda ps b)))
