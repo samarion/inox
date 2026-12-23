@@ -5209,6 +5209,11 @@ def nestSetPred (x y : Id) (T : Ty) (e : Expr) : Nat → Id → Expr
     .Forall [.Param s (nestSetTy k T)]
       (.Implies (.ElementOfSet (.Variable s) (.Variable cur)) (nestSetPred x y T e k s))
 
+/-- Whether an expression has the atom `a`. -/
+partial def mentionsAtom (a : String) : Sexp → Bool
+  | .atom b => a == b
+  | .expr es => es.any (mentionsAtom a)
+
 /-- The kinds of the parameters and the results of the functions of an input (`InputRead.sigs`),
 as `readInputKinds` gives them: with `setKinds`, those of the functions of sets and maps are the
 kinds of sets and maps, and with `genData`, those
@@ -5382,8 +5387,9 @@ def readInputKinds (certificate : Sexp) :
   -- doesn't type its functions. The refinements of a result are checked by the calls (the body
   -- assumes them of its result, above), and those of a parameter are facts about the calls that
   -- the encoders state (the typing of a call), which the link doesn't derive from the program
+  -- a function on bags has no kinds: only its encoding is lowered (`Inox.BagInput.check`)
   let sigsAt : SigsAt := fun setKinds genData => do
-    let sigs ← fs.mapM fun f => do
+    let sigs ← (fs.filter fun f => !(f.ret :: f.sorts).any (mentionsAtom "Bag")).mapM fun f => do
       let ks ← f.sorts.mapM fun s =>
         orThrow (kindOf setKinds genData f.tparams (peelRefs 100 s).1)
           s!"a parameter of {f.name} is of a sort that isn't read"
