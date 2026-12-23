@@ -1719,6 +1719,20 @@ arguments: those of the typing symbols, and the codes of the uninterpreted funct
 A body with an expression that `valC`
 has no case for, such as a division or a selection of a field, gets no such calls.
 
+A function value that equals another one has its results in the types of that one too: where the
+query says that `x` equals the first component of a tuple, `x` has the contract of the type of this
+component (`sameFns`, `sameFns_hold`, [`Certify/Rules.lean`](../Inox/Certify/Rules.lean)).
+
+Whether an argument meets a contract is often a matter of arithmetic that no step of the certificate
+does, such as that `y + 1 > 0` where `y > 0`. The checker takes clauses that say which comparisons
+of the certificate can't hold together (`linearClauses`, `linearClauses_hold`,
+[`Certify/Comparisons.lean`](../Inox/Certify/Comparisons.lean)). They are of up to two comparisons of
+integers or bit-vectors, or three where there are few comparisons, whose sum is false.
+
+Inox makes an operation in the body of a quantifier the application of a lambda of its own. This
+operation may be an argument of another application, as `(g 1)` is in `(f (g 1))` (`opInArgs`,
+[`Steps/OpLams.lean`](../Inox/Steps/OpLams.lean)).
+
 Predicates of strings, bit-vectors, reals and rounding modes, and those that call uninterpreted
 functions, themselves or through definitions, have a Boolean value where their expressions have values of
 their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A term is
