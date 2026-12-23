@@ -1776,6 +1776,68 @@ theorem andSplits_holds {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {f
       · cases he
     · exact from_ (pre := [b]) h e he
 
+/-- The bindings of variables other than `ids` are those of `vars`. -/
+theorem lookup_append_other : ∀ {ids : List Id} {vs : List Value} {bs vars : List Binding} {z : Id},
+    bind_all ids vs = .Ok bs → z ∉ ids → lookup_var (append_env bs vars) z = lookup_var vars z
+  | [], [], _, _, _, hb, _ => by
+    simp only [bind_all, Result.Ok.injEq] at hb; subst hb; rfl
+  | [], _ :: _, _, _, _, hb, _ => by simp [bind_all] at hb
+  | _ :: _, [], _, _, _, hb, _ => by simp [bind_all] at hb
+  | x :: ids, v :: vs, bs, vars, z, hb, hz => by
+    rw [bind_all] at hb
+    split at hb
+    · next bs0 hb0 =>
+      cases hb
+      simp only [List.mem_cons, not_or] at hz
+      simp only [append_env, lookup_var, hz.1, dite_false]
+      exact lookup_append_other hb0 hz.2
+    · cases hb
+    · cases hb
+
+/-- What `closedQ` gives of a quantifier that holds holds: an instance of the quantifier at values
+of its parameters (`inhabited_params`) holds, which no function skips, and so do the parts of its
+body (`conjs_holds`), which mention none of its parameters and so hold in the environment of the
+quantifier. -/
+theorem closedQ_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {P Pi : Program} (hTW : O.TypingWF P)
+    (hcs : pCs Pi = pCs P) (hss : pSs Pi = pSs P) {total : Bool}
+    (hpf : total = true → partialFns P = false) {f : Int} {env : Env} (hty : env_types env = [])
+    {q a : Expr} (ha : a ∈ closedQ total Pi q) (hq : ftruth Gs O P f env q = .Ok true) :
+    ∃ m : Int, 0 ≤ m ∧ ftruth Gs O P m env a = .Ok true := by
+  unfold closedQ at ha
+  split at ha
+  · next ps b =>
+    split at ha
+    · next hc =>
+      simp only [Bool.and_eq_true] at hc
+      obtain ⟨ha1, ha2⟩ := List.mem_filter.mp ha
+      obtain ⟨n, -, hn⟩ := List.any_eq_true.mp hc.2
+      rw [hcs, hss] at hn
+      obtain ⟨vs, hvs⟩ := inhabited_params hO hTW ps hn
+      rw [Inox.FMono.ftruth_forall] at hq
+      have ht := (Inox.FLocal.asmC_true_iff_total hO (hpf hc.1)).1 hq
+      cases env with
+      | Env tys vars =>
+        simp only [env_types] at hty
+        subst hty
+        obtain ⟨m, hm⟩ := ht vs fun _ => by simp only [capture]; exact hvs _
+        simp only [ftinstanceA] at hm
+        split at hm
+        · next bs hbs =>
+          obtain ⟨m', hm0, hm'⟩ := conjs_holds hO hTW 1000 b hm a ha1
+          refine ⟨m', hm0, ?_⟩
+          rw [← hm']
+          refine ((Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 a (Nat.lt_succ_self _) m' []
+            _ _ ?_).symm
+          intro z hz
+          apply lookup_append_other hbs
+          intro hzm
+          have := List.all_eq_true.mp ha2 z hzm
+          simp [hz] at this
+        · cases hm
+        · cases hm
+    · simp at ha
+  · simp at ha
+
 /-- A quantifier of a conjunction that holds is one of each of its conjuncts that holds, where the
 functions are total: no instance is skipped. -/
 theorem forall_and_holds_mem {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {f : Int}
@@ -2064,7 +2126,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               obtain ⟨_, _, hl'⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams ps pts r body) := hFS
               simpa only [witKeysP, witKeysC, hl', ite_true, List.zip_nil_right, instQ_nil] using this
           obtain ⟨B1, h1⟩ :=
-            false_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hRH hGFs hCg hTk 1000 _ _ body b'
+            false_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hCg hTk 1000 _ _ body b'
               fuel h0 (by cases tparams <;> simp [env_types, bind_types]) hE' hfc
               hft hw hk
           refine ⟨B1, fun f' hf' => ?_⟩
@@ -2075,7 +2137,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       · cases hf
     unfold holdsCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with ((((h | h) | h) | h) | h) | h
+    rcases h with ((((((h | h) | h) | h) | h) | h) | h) | h
     · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hq
       obtain ⟨hh, v', rv, B', -, hm⟩ :=
         lowers_eval0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 fuel.toNat ((lowers_sound _
@@ -2116,6 +2178,15 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           B env env' hE fuel (Int.self_le_toNat fuel) _ hev
       rw [vk_primLike_eq rfl rv] at hm
       exact ⟨max fuel B', hm⟩
+    · obtain ⟨a, ha, hh⟩ := List.any_eq_true.mp h
+      obtain ⟨m, hm0, hm⟩ := closedQ_holds hO hTW
+        (by cases Pc; cases Ps; exact hPc.1) (by cases Pc; cases Ps; exact hPc.2)
+        (fun ht => hC.totalP ht) hty ha hq
+      exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx
+        n a q' m hm0 hT hh hm
+    · split at h
+      · exact ⟨0, fun f _ => by rw [fevalA]⟩
+      · cases h
     · split at h
       · next p =>
         obtain ⟨B1, h1⟩ :=
@@ -2271,7 +2342,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           · cases hq
           · cases hq
         obtain ⟨B1, h1⟩ :=
-          false_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hRH hGFs hCg hTk 1000 Γ env _ b' fuel h0 hty hE hf
+          false_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hCg hTk 1000 Γ env _ b' fuel h0 hty hE hf
               hc'
             (fun p hp => hW _ he p hp) (witKeysP_forall ▸ hKW _ he)
         refine ⟨B1, fun f hf' => ?_⟩
