@@ -4144,11 +4144,8 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
     have hadm : admitted O P (O.resolve tys (.FunctionType Ts U))
         (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) = true :=
       admitted_of_inert hadm0 (by cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl)
-    have hcg := hqa _ _ (Inox.Typing.congruent_of_inert_det hO (P := P) (ps := witParams Ts) (body := wu)
-      (cenv := capture (.Env tys []) (.Lambda (witParams Ts) wu))
-      (by cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl))
     simp only [Oracle.rhsWith, param_types_wit, henv, hc, decide_true, Bool.true_and,
-      hqa _ _ hfh, hqa _ _ hft, hcg, hadm]
+      hqa _ _ hfh, hqa _ _ hft, hadm]
   · obtain ⟨v, _, ht⟩ := baseWitness_typed (As := asmC noGraph O P) (P := P) hO h 0 (.Env tys [])
     exact ⟨v, fun env' _ => ht env'⟩
 

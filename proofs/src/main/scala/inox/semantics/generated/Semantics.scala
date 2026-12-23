@@ -3378,18 +3378,6 @@ object Semantics {
     /** `pi-terminates` in the semantics, which quantifies over values: an oracle gives it. */
     def pi_terminates(v_P: Program, env: Env, f: Value, ps: List[Param]): Boolean
 
-    /** `congruent` in the semantics, which quantifies over values: an oracle gives it. */
-    def congruent(v_P: Program, f: Value): Boolean
-
-    def equal_results(v_P: Program, x: Value, y: Value): Boolean =
-      ((x) match {
-        case PropV(_, _) => ((y) match {
-            case PropV(_, _) => ((value_holds(v_P, x) == value_holds(v_P, y)) && (value_fails(v_P, x) == value_fails(v_P, y)))
-            case _ => false
-          })
-        case _ => ext_equal(v_P, x, y)
-      })
-
     def sigma_has_type(v_P: Program, env: Env, vs: List[Value], ps: List[Param], to: Type): Boolean =
       ((ps) match {
         case Nil() => ((vs) match {
