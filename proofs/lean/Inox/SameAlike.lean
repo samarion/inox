@@ -285,6 +285,120 @@ theorem fn_sameTy (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     have tv' := al.pair _ _ hr tv
     obtain ⟨ws', vs', rfl, hr', hve⟩ := relE_of_tuple hr.1
     exact (same tv hr' hve).2 (H vs' (by rw [wP]; exact tv'))
+
+/-! ## Congruence -/
+
+theorem all_same_length {qa : Question → Bool} {Q : Program} {d : Int} :
+    ∀ {vs ws : List Value}, all_same_upto_with O qa Q d vs ws = true → vs.length = ws.length
+  | [], [], _ => rfl
+  | [], _ :: _, h | _ :: _, [], h => by simp [all_same_upto_with] at h
+  | _ :: _, _ :: _, h => by
+    simp only [all_same_upto_with, Bool.and_eq_true] at h
+    simp [all_same_length h.2]
+
+theorem all_same_nonpos {qa : Question → Bool} {Q : Program} {d : Int} (hd : d ≤ 0) :
+    ∀ {vs ws : List Value}, vs.length = ws.length → all_same_upto_with O qa Q d vs ws = true
+  | [], [], _ => by simp only [all_same_upto_with]
+  | [], _ :: _, h | _ :: _, [], h => by simp at h
+  | _ :: _, _ :: _, h => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at h
+    simp only [all_same_upto_with, same_upto_nonpos hd, all_same_nonpos hd h, Bool.and_self]
+
+open Classical in
+/-- The encodings of the functions of the input are congruent, where the functions of the input relate
+at arguments that relate in both directions, and their values and arguments are the same where those
+of their encodings are. -/
+theorem congr_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hR : O.Respects)
+    {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
+    (hargs : EncAlike O Ps P N R E T0 Ko S (.TupleType ts) (.tuple ks))
+    (hsa : SameTy O Ps P N R E T0 Ko S (.TupleType ts) (.tuple ks))
+    (hres : SameTy O Ps P N R E T0 Ko S u k) :
+    CongrFwd O Ps P N R E T0 Ko S (.FunctionType ts u) (.fn ks k) := by
+  have hO := hB.sound
+  have hT := hB.typing
+  rintro f f' ⟨⟨g', hg, hE⟩, -⟩ tf
+  obtain ⟨ps, body, tys, vars, ps', body', tys', vars', rfl, rfl, het, -⟩ := rel_fn_inv hO hg
+  obtain ⟨pg, fg, cg⟩ := typed_closure hO hT tf
+  rw [hets] at pg
+  rw [pg] at het
+  have al := hargs [] []
+  rw [encTy] at al
+  have cS := (hT.det hO (q := .congruent Ps (.ClosureV ps body (.Env tys vars))) cg).rhs hT.consistentC
+  refine hT.step fun qa hqa => ?_
+  rw [← Inox.QEquiv.rhs_congruent hR hqa.1 hO.toSoundRest hE]
+  simp only [Oracle.rhsWith] at cS ⊢
+  rw [decide_eq_true_iff] at cS ⊢
+  simp only [env_types, pg, het] at cS ⊢
+  intro vs' ws'
+  -- the arguments of the encoded program at which it compares the encoding
+  have wP : ∀ vs', qa (.have_types P (.Env [] []) vs' (encTys N ts)) =
+      O.has_type P (.Env [] []) (.TupleV vs') (.TupleType (encTys N ts)) := fun vs' => by
+    have w := hT.wfc_asked (r := .have_types P (.Env [] []) vs' (encTys N ts))
+      (fun qa => by simp only [Oracle.rhsWith]) (al.wf (.TupleV vs'))
+    rw [wfc_answer hT hqa w]
+    cases e : O.has_type P (.Env [] []) (.TupleV vs') (.TupleType (encTys N ts))
+    · cases e' : O.answer (.have_types P (.Env [] []) vs' (encTys N ts))
+      · rfl
+      · rw [(tupleV_iff hO hT).2 e'] at e
+        cases e
+    · exact (tupleV_iff hO hT).1 e
+  rw [wP, wP]
+  cases h1 : O.has_type P (.Env [] []) (.TupleV vs') (.TupleType (encTys N ts)) <;>
+    cases h2 : O.has_type P (.Env [] []) (.TupleV ws') (.TupleType (encTys N ts)) <;>
+    simp only [Bool.false_and, Bool.and_false, Bool.not_false, Bool.true_or, Bool.true_and]
+  by_cases h3 : ∀ n, all_same_upto_with O qa P n vs' ws' = true
+  · simp only [h3, implies_true, decide_true, Bool.not_true, Bool.false_or, Bool.or_eq_true,
+      decide_eq_true_eq]
+    -- the arguments of the input that relate to them
+    obtain ⟨v, tv, hr, -⟩ := al.back _ h1
+    obtain ⟨vs, xs', rfl, hv, hve⟩ := tuple_of_relE hr
+    obtain ⟨w, tw, hr, -⟩ := al.back _ h2
+    obtain ⟨ws, ys', rfl, hw, hwe⟩ := tuple_of_relE hr
+    have sa := (hsa _ _ _ _ hv hw tv tw).ev hO hR ((Inox.Equivalent.eqv_iff _ _).2 ⟨_, rfl, hve⟩)
+      ((Inox.Equivalent.eqv_iff _ _).2 ⟨_, rfl, hwe⟩)
+    have hsame : ∀ n, all_same_upto_with O O.answer Ps n vs ws = true := by
+      have pos : ∀ n, 0 < n → all_same_upto_with O O.answer Ps n vs ws = true := fun n hn => by
+        have e := sa qa hqa n
+        rw [same_upto_tuple hn, same_upto_tuple hn] at e
+        rw [e]
+        exact h3 n
+      intro n
+      by_cases hn : 0 < n
+      · exact pos n hn
+      · exact all_same_nonpos (by omega) (all_same_length (pos 1 (by omega)))
+    have c := cS vs ws
+    have av : O.answer (.have_types Ps (.Env [] []) vs ts) = true := (tupleV_iff hO hT).1 tv
+    have aw : O.answer (.have_types Ps (.Env [] []) ws ts) = true := (tupleV_iff hO hT).1 tw
+    rw [av, aw] at c
+    simp only [hsame, implies_true, decide_true, Bool.and_self, Bool.not_true, Bool.false_or,
+      Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true',
+      decide_eq_false_iff_not] at c
+    have res : ∀ {vs n x}, O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true →
+        apply_with O O.answer Ps true n (.ClosureV ps body (.Env tys vars)) vs = .Ok x →
+        O.has_type Ps (.Env [] []) x u = true :=
+      fun tv e => (Inox.Joined.fht_with hO hT fg hT.consistentC e).2 ((tupleV_iff hO hT).1 tv)
+    have fwdV := fun {n x} (e : apply_with O O.answer Ps true n (.ClosureV ps body (.Env tys vars)) vs =
+      .Ok x) => apply_fwdE hB hSo hF ht hR hg (Inox.Equivalent.eqv_refl _) hv hve hqa.1 e
+    have fwdW := fun {n x} (e : apply_with O O.answer Ps true n (.ClosureV ps body (.Env tys vars)) ws =
+      .Ok x) => apply_fwdE hB hSo hF ht hR hg (Inox.Equivalent.eqv_refl _) hw hwe hqa.1 e
+    simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq]
+    rcases c with hn | ⟨n, x, y, ⟨e1, e2⟩, hs⟩
+    · refine .inl fun n x2 => ⟨fun e => ?_, fun e => ?_⟩
+      · obtain ⟨x, ex⟩ := apply_backE hB hSo hF ht hR hg (Inox.Equivalent.eqv_refl _) hv hve hqa.1
+          (qa := O.answer) e
+        exact absurd ex (hn n x).1
+      · obtain ⟨x, ex⟩ := apply_backE hB hSo hF ht hR hg (Inox.Equivalent.eqv_refl _) hw hwe hqa.1
+          (qa := O.answer) e
+        exact absurd ex (hn n x).2
+    · obtain ⟨m1, x', x2, r1, hE1, ex⟩ := fwdV e1
+      obtain ⟨m2, y', y2, r2, hE2, ey⟩ := fwdW e2
+      have su := (hres _ _ _ _ r1 r2 (res tv e1) (res tw e2)).ev hO hR hE1 hE2
+      refine .inr ⟨max m1 m2, x2, y2, ⟨ex _ (Int.le_max_left ..), ey _ (Int.le_max_right ..)⟩,
+        fun m => ?_⟩
+      rw [← su qa hqa m]
+      exact hs m
+  · simp [h3]
 end
 
 end Inox.Encoded
