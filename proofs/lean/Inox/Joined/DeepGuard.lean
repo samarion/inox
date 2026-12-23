@@ -59,7 +59,7 @@ theorem distinct_stored (hO : O.Sound) {T t : Ty} {xs : List Value} (hT : (keyTy
     ∃ fuel, distinct_values O P fuel xs = .Ok true := by
   simp only [storedOk, Bool.and_eq_true] at hs
   rcases Bool.or_eq_true_iff.mp hT with hT | hT
-  · exact ⟨0, (distinct_key hO hT (foTy_of_keyTy hT) fun x hx => tr_valTy (tcv_tr (l := none) (h x hx))).mpr
+  · exact ⟨0, (distinct_key hO hT (foTy_of_keyTy hT) fun x hx => tr_valTy (tcv_tr (Ws := (· = O)) (l := none) (h x hx))).mpr
       ((prims_nodup_iff fun x hx => keyTy_prim hT (h x hx)).mp hs.2)⟩
   · exact ⟨0, distinct_fnEls fun x hx => contains_fnEl hT (h x hx)⟩
 

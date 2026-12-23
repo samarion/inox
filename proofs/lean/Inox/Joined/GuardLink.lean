@@ -163,7 +163,7 @@ theorem LinkInsts.dataOnto {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {P
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kd = true)
     (hU : UpOk G O R.program (programWithR (dataOf r) Rf eqs extra fe) (L.sig R) C Cd up (lowM R r L) CT)
-    (n : Nat) :
+    (hrp : C.Plain) (hdat : ∀ v, Cd.data v) (n : Nat) :
     DataOnto O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C Cd CT L.τ L.τs ds.dom ds.nm
       (L.sig R).eqSorts (L.ontoData R r) L.μ n := by
   have hwrap : ∀ a c s, L.τ.lookup a = some c → L.τs.lookup a = some s → ∀ E w,
@@ -178,7 +178,7 @@ theorem LinkInsts.dataOnto {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {P
   rw [hnm]
   rcases hd with hd | ⟨⟨rfl, hs⟩, ⟨s0, Ts, s'⟩, hm, ⟨hs0, hTs⟩, hs'⟩
   · have hk := (ontoKd_spec hd).1
-    exact (kind_onto (E := (L.sig R).eqSorts) hO hTW (kindsA_link hk) (dataTyA_link hrm)
+    exact (kind_onto (E := (L.sig R).eqSorts) hO hTW hrp hdat (kindsA_link hk) (dataTyA_link hrm)
       (fun _ _ _ h => by cases h) hK (ElCtors.fo (link_elKinds L R)) foA_spec
       (fun s Us _ h => ⟨(ontoKd_spec h).2.2.2, (ontoKd_spec h).2.2.1⟩) hwrap n).data s Us
       (ontoKd_spec hd).2.1 hd

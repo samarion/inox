@@ -101,7 +101,8 @@ a name (`name`), which the kind `.data` of its values has, and is of a sort (`so
 arguments (`targs`); `has` holds of the datatypes without type parameters whose values are elements
 of sets and maps, and `rich` of the datatypes, at type arguments, whose fields are of any types, such
 as sets and maps: their values are of the kinds of the types of their fields; `richId` holds of the
-names of these. -/
+names of these. `low` gives the types of results of function values that are lowered along the type
+(`lowA`), such as sets and maps with function values inside, with the kinds of their values. -/
 structure Insts where
   has : Id → Bool := fun _ => false
   rich : Id → List Ty → Bool := fun _ _ => false
@@ -109,6 +110,12 @@ structure Insts where
   name : Id → List Ty → Id := fun s _ => s
   sort : Id → Id := id
   targs : Id → List Ty := fun _ => []
+  low : Ty → Option LK := fun _ => none
+
+/-- `low`, which holds of no type of function values. -/
+def Insts.lowOf (ds : Insts) : Ty → Option LK
+  | .FunctionType _ _ | .PiType _ _ => none
+  | T => ds.low T
 
 instance : CoeFun Insts fun _ => Id → Bool := ⟨Insts.has⟩
 
@@ -797,10 +804,23 @@ noncomputable def lowCs : List Ty → List Value → List Value
   | _, vs => lowerVs (cd .UnitType) K vs
 end
 
-/-- The value of the query of a result of a function value of the type `T`: the lowering of its
-normal form for the equality of the semantics (`canonD`), so that values that the semantics finds
-equal are lowered to one value. -/
-noncomputable def lowerR (T : Ty) (v : Value) : Value := lowC cs ss cd K τ τs M T (canonD v)
+/-- The lowering of the normal form of a value for the equality of the semantics (`canonD`), so that
+values that the semantics finds equal are lowered to one value. -/
+noncomputable def lowerD (T : Ty) (v : Value) : Value := lowC cs ss cd K τ τs M T (canonD v)
+
+open Classical in
+/-- The value that `v` is lowered with along the type `T`: one of the values of the type whose
+lowerings have the normal form of the lowering of `v`, the same one for each of these. -/
+noncomputable def lowRep (T : Ty) (v : Value) : Value :=
+  if h : ∃ w, OfTy cs ss T w ∧
+      canonD (lowA cs ss cd K τ τs M T w) = canonD (lowA cs ss cd K τ τs M T v) then h.choose else v
+
+/-- The value of the query of a result of a function value of the type `T`: the lowering along the type
+for the types of `Insts.low`, of a value that is the same for all values with lowerings of one normal
+form (`lowRep`), and `lowerD` for the others. -/
+noncomputable def lowerR (ds : Insts) (T : Ty) (v : Value) : Value :=
+  if (ds.lowOf T).isSome then lowA cs ss cd K τ τs M T (lowRep cs ss cd K τ τs M T v)
+  else lowerD cs ss cd K τ τs M T v
 
 /-- The value of the query of a value of a variable of the input of the type `T`: a set or a map of
 elements of `ekOf` is lowered through its elements (`lowC`), a value of a type that `fk` gives a kind
@@ -814,6 +834,34 @@ theorem lowerQ_none {ds : Insts} {fk : Ty → Option LK} {T : Ty} (h : smKind τ
     (hf : fk T = none) (v : Value) :
     lowerQ cs ss cd K τ τs M ds fk T v = lowerIn cs ss cd K τ T v := by
   simp [lowerQ, h, hf]
+
+theorem Insts.lowOf_low {ds : Insts} {T : Ty} {k : LK} (h : ds.lowOf T = some k) :
+    ds.low T = some k ∧ isArrow T = false := by
+  cases T <;> simp_all [Insts.lowOf, isArrow]
+
+theorem lowRep_spec {T : Ty} {v : Value} (hv : OfTy cs ss T v) :
+    OfTy cs ss T (lowRep cs ss cd K τ τs M T v) ∧
+      canonD (lowA cs ss cd K τ τs M T (lowRep cs ss cd K τ τs M T v)) =
+        canonD (lowA cs ss cd K τ τs M T v) := by
+  have h : ∃ w, OfTy cs ss T w ∧
+      canonD (lowA cs ss cd K τ τs M T w) = canonD (lowA cs ss cd K τ τs M T v) := ⟨v, hv, rfl⟩
+  rw [lowRep, dite_eq_left h]
+  exact h.choose_spec
+
+/-- Values of a type whose lowerings along the type have one normal form are lowered to one value. -/
+theorem lowerR_low {ds : Insts} {T : Ty} {k : LK} (hk : ds.lowOf T = some k) {v w : Value}
+    (hw : OfTy cs ss T w)
+    (h : canonD (lowA cs ss cd K τ τs M T v) = canonD (lowA cs ss cd K τ τs M T w)) :
+    lowerR cs ss cd K τ τs M ds T v = lowerR cs ss cd K τ τs M ds T w := by
+  have e : lowRep cs ss cd K τ τs M T v = lowRep cs ss cd K τ τs M T w := by
+    have key : ∀ {c c' : Value}, c = c' →
+        ∀ (h1 : ∃ u, OfTy cs ss T u ∧ canonD (lowA cs ss cd K τ τs M T u) = c)
+          (h2 : ∃ u, OfTy cs ss T u ∧ canonD (lowA cs ss cd K τ τs M T u) = c'),
+          h1.choose = h2.choose := by rintro _ _ rfl _ _; rfl
+    unfold lowRep
+    rw [dite_eq_left ⟨w, hw, h.symm⟩, dite_eq_left ⟨w, hw, rfl⟩]
+    exact key h _ _
+  simp only [lowerR, hk, Option.isSome_some, ↓reduceIte, e]
 
 end Canonical
 
@@ -1287,16 +1335,21 @@ theorem fnRes_spec {fg : List (Ty × Id)} {U : Ty} {h : Id} {n : Nat}
 theorem fnRes_nil (U : Ty) : fnRes [] U = none := by
   cases U <;> simp [fnRes, fnTyGraph]
 
-/-- `resKind`, or, where a graph of `fg` applies the results, the closures that it applies. -/
+/-- The kind of the results of the type `U`: that of `Insts.low` for the types that are lowered along the
+type, and `resKind` for the others. -/
+def resK (τ : List (Id × Id)) (ds : Insts) (cg : List (Ty × Id)) (cl : Id → List Ty → Option Id)
+    (U : Ty) : LK := (ds.lowOf U).getD (resKind τ ds cg cl U)
+
+/-- `resK`, or, where a graph of `fg` applies the results, the closures that it applies. -/
 def resKindF (τ : List (Id × Id)) (ds : Insts) (fg cg : List (Ty × Id))
     (cl : Id → List Ty → Option Id) (U : Ty) : LK :=
   match fnRes fg U with
   | some (h, n) => .fn h n
-  | none => resKind τ ds cg cl U
+  | none => resK τ ds cg cl U
 
 theorem resKindF_none {τ : List (Id × Id)} {ds : Insts} {fg cg : List (Ty × Id)}
     {cl : Id → List Ty → Option Id} {U : Ty}
-    (h : fnRes fg U = none) : resKindF τ ds fg cg cl U = resKind τ ds cg cl U := by
+    (h : fnRes fg U = none) : resKindF τ ds fg cg cl U = resK τ ds cg cl U := by
   simp only [resKindF, h]
 
 /-- The kinds of the parameters and of the result of a type of function values. -/

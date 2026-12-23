@@ -178,6 +178,12 @@ code through the graph `h` of their type (`mkClo`). Both cover every type of fun
   arguments of the calls are of them. For the results of operations, `shapeK`
   ([`Shape.lean`](../Inox/Lowered/Shape.lean)) gives the kind of Booleans, of literal strings and of
   unsigned bit-vectors.
+- **Results.** A result of an application may be a set, a map, a tuple or a value of a datatype with
+  function values in it, at any depth. It has the kind of its type (`Link.lowK`) and is lowered along
+  the type (`lowA`). Values of one class, such as two sets with the same functions in different
+  orders, have lowerings of one normal form (`fnK_csame` in
+  [`FnResults.lean`](../Inox/Joined/FnResults.lean)), and the graph of the query takes one value for
+  all of them (`lowRep`).
 - **Quantifiers over function values.** A quantifier of the input over the function values of a type
   is one over the integers in the query (`dataParam`, `LSig.qfn`). It is lowered because every
   integer stands for a function value of the type: the one it is the code of, or else a default one
