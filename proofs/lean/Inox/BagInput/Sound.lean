@@ -114,14 +114,6 @@ theorem closed_not_fn {ss : List ADTSort} {free : Bool} :
   | .PropType, _ | .SigmaType _ _, _ | .TypeParameter _, _ | .SetType _, _ | .MapType _ _, _
   | .TupleType _, _ | .ADTType _ _, _ => rfl
 
-theorem closed_sigPlain {ss : List ADTSort} {free : Bool} {T : Ty} (h : closedOk ss free T = true) :
-    sigPlain T = T := by
-  cases T <;> simp_all [closedOk, readTy, sigPlain]
-
-theorem fnClosed_sigPlain {ss : List ADTSort} {T : Ty} (h : fnClosedOk ss T = true) :
-    sigPlain T = T := by
-  cases T <;> simp_all [fnClosedOk, readTy, sigPlain]
-
 end
 
 section
@@ -206,7 +198,7 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
     · rcases hU with hU | hU
       · rw [hf] at hU; cases hU
       · exact .inl ⟨by
-          rw [fnClosed_sigPlain hU]; exact ofTy_of_fnClosed hB.sound hB.typing hcs hU (ht vars), ht vars, rfl⟩
+          exact ofTy_sigPlain (ofTy_of_fnClosed hB.sound hB.typing hcs hU (ht vars)), ht vars, rfl⟩
     · exact .inr ⟨ht vars, rfl⟩
   rw [Bool.and_eq_true] at hk
   obtain ⟨hU, hk⟩ := hk
@@ -219,7 +211,7 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
     have ht : ∀ vars, O.has_type Re.program (.Env [] vars) v' U = true := fun vars => by
       rw [param_vars hB hSo hC hT hp vars [] v']; exact h1
     exact ⟨v, v', Inox.Equivalent.eqv_refl _, .inl rfl, h2, fun vars => .inl ⟨by
-      rw [closed_sigPlain hU]; exact ho, ht vars, closed_not_fn _ hU⟩⟩
+      exact ofTy_sigPlain ho, ht vars, closed_not_fn _ hU⟩⟩
   · cases hk
 
 /-- The values of the variables of the input with bags relate to values of the variables of the

@@ -109,7 +109,7 @@ def funOk (N : Names) (fs fs' : List FunDef) (g : Id) : Bool :=
 /-- What `ProgFit` asks of the input `R0` and the encoded program `Re`. -/
 def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) : Bool :=
   match R0, Re with
-  | .Program fs cs ss _ _ _, .Program fs' cs' ss' is2 eqv2 ft2 =>
+  | .Program fs cs ss _ _ _, .Program fs' cs' ss' _ _ _ =>
     cs.all (fun k => match k with
       | .Constructor c _ _ => match lookup_ctor cs c, lookup_ctor cs' c with
         | .Ok k0, .Ok k1 => ctorEq k1 (encCtor N k0) && match k0 with

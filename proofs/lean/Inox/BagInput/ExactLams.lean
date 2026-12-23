@@ -88,18 +88,6 @@ def captureTyCheck (C : Coverage) (R0 Re : InputRead) (T : Ty) (k : Kind) : Bool
   dataCheck (foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own C.fnKinds (foOf C.sig))
     (captureSorts C R0 Re) T k
 
-/-- The types of functions at which the encoded program admits only encodings are types of functions of types that
-quantifiers may range over, without refinements, and, where bodies may assume propositions, of functions whose
-parameters have no functions. -/
-def exactFnsCheck (C : Coverage) : Bool :=
-  C.elems.all (fun p => tyEq p.2 p.2) && (exactFns C).all fun p =>
-    tyEq (erase p.1) p.1 && tyEq (atTy (elemTy C.elems) C.elems p.1) p.1 &&
-      match p with
-      | (.FunctionType ts u, .fn ks k) =>
-        foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig) (.FunctionType ts u)
-          (.fn ks k) && (!C.sig.asms || argTyCheck C.names C.sig C.elems (.TupleType ts) (.tuple ks))
-      | _ => false
-
 /-- The check of the lambdas `es` of the encoded input that `varOracle_admitsLams` takes, where the oracle admits
 only encodings at some types: they encode lambdas of the certificate `Cc` of the input (`encLamsCheck`), and the
 types of functions are as `exactFnsCheck` says. -/

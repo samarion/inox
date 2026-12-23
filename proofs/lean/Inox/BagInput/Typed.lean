@@ -6,9 +6,9 @@ import Inox.PrimValid
 /-!
 # The values of a type are of it for `OfTy`
 
-Inox types the values of a type (`has_type`) as `OfTy` does, where the type is without function
-types and bags, and the fields of the datatypes in it are too (`ofTy_of_typed`). The sorts may have
-type parameters and invariants, as those of the encoder of bags do.
+Inox types the values of a type (`has_type`) as `OfTy` does, where the type is without bags, and the
+fields of the datatypes in it are too (`ofTy_of_typed`, `ofTy_of_fnClosed`). The sorts may have type
+parameters and invariants, as those of the encoder of bags do.
 -/
 
 namespace Inox.BagInput
@@ -63,7 +63,7 @@ def sortOf (ss : List ADTSort) (s : Id) (n : Nat) : Bool :=
   | _ => false
 
 mutual
-/-- Types without function types, dependent types and bags, where `free` gives whether they may have
+/-- Types without function types and bags, where `free` gives whether they may have
 type parameters. -/
 def closedOk (ss : List ADTSort) (free : Bool) : Ty → Bool
   | .TypeParameter _ => free
@@ -71,12 +71,17 @@ def closedOk (ss : List ADTSort) (free : Bool) : Ty → Bool
   | .SetType T => closedOk ss free T
   | .MapType K V => closedOk ss free K && closedOk ss free V
   | .TupleType Ts => closedsOk ss free Ts
+  | .SigmaType ps U => closedParamsOk ss free ps && closedOk ss free U
   | .ADTType s args => sortOf ss s args.length && closedsOk ss free args
   | T => readTy T
 /-- `closedOk` of each type. -/
 def closedsOk (ss : List ADTSort) (free : Bool) : List Ty → Bool
   | [] => true
   | T :: Ts => closedOk ss free T && closedsOk ss free Ts
+/-- `closedOk` of the type of each parameter. -/
+def closedParamsOk (ss : List ADTSort) (free : Bool) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => closedOk ss free T && closedParamsOk ss free ps
 end
 
 mutual
@@ -88,6 +93,7 @@ def fnClosedOk (ss : List ADTSort) : Ty → Bool
   | .SetType T => fnClosedOk ss T
   | .MapType K V => fnClosedOk ss K && fnClosedOk ss V
   | .TupleType Ts => fnClosedsOk ss Ts
+  | .SigmaType ps U | .PiType ps U => fnClosedParamsOk ss ps && fnClosedOk ss U
   | .ADTType s args => sortOf ss s args.length && fnClosedsOk ss args
   | .TypeParameter _ => false
   | T => readTy T
@@ -95,11 +101,15 @@ def fnClosedOk (ss : List ADTSort) : Ty → Bool
 def fnClosedsOk (ss : List ADTSort) : List Ty → Bool
   | [] => true
   | T :: Ts => fnClosedOk ss T && fnClosedsOk ss Ts
+/-- `fnClosedOk` of the type of each parameter. -/
+def fnClosedParamsOk (ss : List ADTSort) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => fnClosedOk ss T && fnClosedParamsOk ss ps
 end
 
 mutual
-/-- The types of the fields of a sort of the type parameters `tps`: types without dependent types, bags and
-other type parameters. -/
+/-- The types of the fields of a sort of the type parameters `tps`: types without bags and other type
+parameters. -/
 def fieldTyOk (ss : List ADTSort) (tps : List Id) : Ty → Bool
   | .TypeParameter a => decide (a ∈ tps)
   | .ADTType s args => sortOf ss s args.length && fieldTysOk ss tps args
@@ -108,11 +118,16 @@ def fieldTyOk (ss : List ADTSort) (tps : List Id) : Ty → Bool
   | .SetType T => fieldTyOk ss tps T
   | .MapType K V => fieldTyOk ss tps K && fieldTyOk ss tps V
   | .TupleType Ts => fieldTysOk ss tps Ts
+  | .SigmaType ps U | .PiType ps U => fieldParamsOk ss tps ps && fieldTyOk ss tps U
   | T => readTy T
 /-- `fieldTyOk` of each type. -/
 def fieldTysOk (ss : List ADTSort) (tps : List Id) : List Ty → Bool
   | [] => true
   | T :: Ts => fieldTyOk ss tps T && fieldTysOk ss tps Ts
+/-- `fieldTyOk` of the type of each parameter. -/
+def fieldParamsOk (ss : List ADTSort) (tps : List Id) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => fieldTyOk ss tps T && fieldParamsOk ss tps ps
 end
 
 /-- The fields of the constructors are of `fieldTyOk`. -/
@@ -147,6 +162,13 @@ inductive At (ss : List ADTSort) : List TypeBinding → Ty → Ty → Prop where
   | fn {tenv : List TypeBinding} {Ts Gs : List Ty} {U G : Ty}
       (h : At ss tenv (.TupleType Ts) (.TupleType Gs)) (hu : At ss tenv U G) :
       At ss tenv (.FunctionType Ts U) (.FunctionType Gs G)
+  | sigmaNil {tenv : List TypeBinding} {U G : Ty} (h : At ss tenv U G) :
+      At ss tenv (.SigmaType [] U) (.SigmaType [] G)
+  | sigmaCons {tenv : List TypeBinding} {x : Id} {T T' U G : Ty} {ps qs : List Param} (h : At ss tenv T T')
+      (hr : At ss tenv (.SigmaType ps U) (.SigmaType qs G)) :
+      At ss tenv (.SigmaType (.Param x T :: ps) U) (.SigmaType (.Param x T' :: qs) G)
+  | pi {tenv : List TypeBinding} {U G : Ty} {ps qs : List Param}
+      (h : At ss tenv (.SigmaType ps U) (.SigmaType qs G)) : At ss tenv (.PiType ps U) (.PiType qs G)
 
 mutual
 theorem at_closed {ss : List ADTSort} {free : Bool} {tenv : List TypeBinding}
@@ -166,7 +188,10 @@ theorem at_closed {ss : List ADTSort} {free : Bool} {tenv : List TypeBinding}
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .RoundingModeType, _ => .prim rfl
   | .FPType _ _, h | .BVType _ _, h => .prim (by simpa only [closedOk] using h)
-  | .BagType _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+  | .SigmaType ps U, h => by
+    simp only [closedOk, Bool.and_eq_true] at h
+    exact sigma_closed hf (at_closed hf U h.2) ps h.1
+  | .BagType _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h => by
     simp [closedOk, readTy] at h
 theorem ats_closed {ss : List ADTSort} {free : Bool} {tenv : List TypeBinding}
     (hf : free = true → tenv = []) :
@@ -175,6 +200,13 @@ theorem ats_closed {ss : List ADTSort} {free : Bool} {tenv : List TypeBinding}
   | T :: Ts, h => by
     simp only [closedsOk, Bool.and_eq_true] at h
     exact .tupleCons (at_closed hf T h.1) (ats_closed hf Ts h.2)
+theorem sigma_closed {ss : List ADTSort} {free : Bool} {tenv : List TypeBinding}
+    (hf : free = true → tenv = []) {U : Ty} (hU : At ss tenv U U) :
+    ∀ ps : List Param, closedParamsOk ss free ps = true → At ss tenv (.SigmaType ps U) (.SigmaType ps U)
+  | [], _ => .sigmaNil hU
+  | .Param _ T :: ps, h => by
+    simp only [closedParamsOk, Bool.and_eq_true] at h
+    exact .sigmaCons (at_closed hf T h.1) (sigma_closed hf hU ps h.2)
 end
 
 mutual
@@ -195,14 +227,25 @@ theorem at_fnClosed {ss : List ADTSort} {tenv : List TypeBinding} :
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .RoundingModeType, _ => .prim rfl
   | .BVType _ _, h | .FPType _ _, h => .prim (by simpa only [fnClosedOk] using h)
-  | .TypeParameter _, h | .BagType _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp [fnClosedOk, readTy] at h
+  | .SigmaType ps U, h => by
+    simp only [fnClosedOk, Bool.and_eq_true] at h
+    exact sigma_fnClosed (at_fnClosed U h.2) ps h.1
+  | .PiType ps U, h => by
+    simp only [fnClosedOk, Bool.and_eq_true] at h
+    exact .pi (sigma_fnClosed (at_fnClosed U h.2) ps h.1)
+  | .TypeParameter _, h | .BagType _, h | .PropType, h => by simp [fnClosedOk, readTy] at h
 theorem ats_fnClosed {ss : List ADTSort} {tenv : List TypeBinding} :
     ∀ Ts : List Ty, fnClosedsOk ss Ts = true → At ss tenv (.TupleType Ts) (.TupleType Ts)
   | [], _ => .tupleNil
   | T :: Ts, h => by
     simp only [fnClosedsOk, Bool.and_eq_true] at h
     exact .tupleCons (at_fnClosed T h.1) (ats_fnClosed Ts h.2)
+theorem sigma_fnClosed {ss : List ADTSort} {tenv : List TypeBinding} {U : Ty} (hU : At ss tenv U U) :
+    ∀ ps : List Param, fnClosedParamsOk ss ps = true → At ss tenv (.SigmaType ps U) (.SigmaType ps U)
+  | [], _ => .sigmaNil hU
+  | .Param _ T :: ps, h => by
+    simp only [fnClosedParamsOk, Bool.and_eq_true] at h
+    exact .sigmaCons (at_fnClosed T h.1) (sigma_fnClosed hU ps h.2)
 end
 
 theorem at_length {ss : List ADTSort} {tenv : List TypeBinding} : ∀ {Ts Gs : List Ty},
@@ -265,7 +308,15 @@ theorem at_field {ss : List ADTSort} {tenv : List TypeBinding} {tps : List Id}
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .RoundingModeType, _ => .prim rfl
   | .FPType _ _, h | .BVType _ _, h => .prim (by simpa only [fieldTyOk] using h)
-  | .BagType _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [fieldTyOk, readTy] at h
+  | .SigmaType ps U, h => by
+    simp only [fieldTyOk, Bool.and_eq_true] at h
+    simp only [Inox.Simplified.substTy]
+    exact sigma_field hG hl (at_field hG hl U h.2) ps h.1
+  | .PiType ps U, h => by
+    simp only [fieldTyOk, Bool.and_eq_true] at h
+    simp only [Inox.Simplified.substTy]
+    exact .pi (sigma_field hG hl (at_field hG hl U h.2) ps h.1)
+  | .BagType _, h | .PropType, h => by simp [fieldTyOk, readTy] at h
 theorem ats_field {ss : List ADTSort} {tenv : List TypeBinding} {tps : List Id}
     {args Gs : List Ty} (hG : At ss tenv (.TupleType args) (.TupleType Gs))
     (hl : tps.length = args.length) :
@@ -276,10 +327,31 @@ theorem ats_field {ss : List ADTSort} {tenv : List TypeBinding} {tps : List Id}
     simp only [fieldTysOk, Bool.and_eq_true] at h
     simp only [Inox.Simplified.substTys]
     exact .tupleCons (at_field hG hl F h.1) (ats_field hG hl Fs h.2)
+theorem sigma_field {ss : List ADTSort} {tenv : List TypeBinding} {tps : List Id}
+    {args Gs : List Ty} (hG : At ss tenv (.TupleType args) (.TupleType Gs))
+    (hl : tps.length = args.length) {U G : Ty} (hU : At ss (bind_types tps args tenv) U G) :
+    ∀ ps : List Param, fieldParamsOk ss tps ps = true →
+      At ss (bind_types tps args tenv) (.SigmaType ps U)
+        (.SigmaType (Inox.Simplified.substPs (tps.zip Gs) ps) G)
+  | [], _ => by simp only [Inox.Simplified.substPs]; exact .sigmaNil hU
+  | .Param _ T :: ps, h => by
+    simp only [fieldParamsOk, Bool.and_eq_true] at h
+    simp only [Inox.Simplified.substPs]
+    exact .sigmaCons (at_field hG hl T h.1) (sigma_field hG hl hU ps h.2)
 end
 
 section
 variable {O : Oracle}
+
+theorem append_types_inj {t u : Ty} : ∀ {ts us : List Ty},
+    append_types ts [t] = append_types us [u] → ts = us ∧ t = u
+  | [], [], h => by simpa [append_types] using h
+  | [], b :: us, h => by cases us <;> simp [append_types] at h
+  | a :: ts, [], h => by cases ts <;> simp [append_types] at h
+  | a :: ts, b :: us, h => by
+    simp only [append_types, List.cons.injEq] at h
+    obtain ⟨h1, h2⟩ := append_types_inj h.2
+    exact ⟨by rw [h.1, h1], h2⟩
 
 /-- The type that Inox resolves a type to is the type that it is in the environment, but for the
 refinements. -/
@@ -306,6 +378,17 @@ theorem at_resolve (hO : O.Sound) {ss : List ADTSort} {tenv : List TypeBinding} 
     rw [hO.resolve] at ih ⊢
     simp only [erase, Ty.TupleType.injEq] at ih
     simp only [erase, ih, ihu]
+  | sigmaNil _ ih => rw [hO.resolve]; simp only [hO.resolve_params, erase, erase_params, ih]
+  | sigmaCons _ _ ih ihr =>
+    rw [hO.resolve] at ihr ⊢
+    simp only [hO.resolve_params _ (_ :: _), erase, erase_params, append_types, ih, Ty.TupleType.injEq,
+      List.cons.injEq, true_and] at ihr ⊢
+    exact ihr
+  | pi _ ih =>
+    rw [hO.resolve] at ih ⊢
+    simp only [erase, Ty.TupleType.injEq] at ih
+    obtain ⟨h1, h2⟩ := append_types_inj ih
+    simp only [erase, h1, h2]
 
 variable {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
@@ -413,6 +496,30 @@ theorem ofTy_at (hO : O.Sound) (hTW : O.Answered)
     cases v with
     | ClosureV => exact .fn
     | _ => simp at h
+  | pi _ _ =>
+    intro v vars _ h
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    cases v with
+    | ClosureV => exact .pi
+    | _ => simp at h
+  | sigmaNil hU _ =>
+    intro v vars hk h
+    obtain ⟨vs, rfl, hvs⟩ := (has_type_sigma hO hTW).mp h
+    match vs, hvs with
+    | [u], hu =>
+      simp only [Value.TupleV.sizeOf_spec, List.cons.sizeOf_spec] at hk
+      exact .sigma (.cons (ih u _ _ _ vars (by omega) hU (by simpa only [SigmaTyped] using hu)) .nil)
+  | @sigmaCons tenv x T T' U G ps qs hT hr _ ihr =>
+    intro v vars hk h
+    obtain ⟨vs, rfl, hvs⟩ := (has_type_sigma hO hTW).mp h
+    match vs, hvs with
+    | u :: vs, hu =>
+      simp only [SigmaTyped] at hu
+      simp only [Value.TupleV.sizeOf_spec, List.cons.sizeOf_spec] at hk
+      have h2 := ihr (.TupleV vs) (.Binding x u :: vars) (by simp only [Value.TupleV.sizeOf_spec]; omega)
+        ((has_type_sigma hO hTW).mpr ⟨_, rfl, hu.2⟩)
+      cases h2 with
+      | sigma h2 => exact .sigma (.cons (ih u _ _ _ vars (by omega) hT hu.1) h2)
   | @adt tenv s args Gs hs hg _ =>
     intro v vars hk h
     (rw [(hTW.so hO).has_type] at h <;> try twf)

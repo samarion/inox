@@ -5110,23 +5110,40 @@ def closedRefs : Nat → Ty → Bool
     | _ => true
 
 /-- The predicate of a refinement mentions the variables `xs` only: as `ownOnly`, with selections, and
-with equalities where `eqs` says that those of function values aren't propositions. -/
+with equalities, also those that sets and maps ask of their elements, where `eqs` says that those of function
+values aren't propositions. The types of its literals mention no other variables (`closedRefs`). -/
 def predIn (eqs : Bool) (xs : List Id) : Nat → Expr → Bool
   | 0, _ => false
   | n + 1, e => match e with
-    | .IntegerLiteral _ | .BooleanLiteral _ => true
+    | .IntegerLiteral _ | .BooleanLiteral _ | .CharLiteral _ | .BVLiteral _ _ _ | .FractionLiteral _ _
+    | .FPLiteral _ _ _ | .StringLiteral _ | .UnitLiteral | .RoundNearestTiesToEven | .RoundNearestTiesToAway
+    | .RoundTowardPositive | .RoundTowardNegative | .RoundTowardZero => true
     | .Variable z => xs.contains z
-    | .Not a | .UMinus a | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ =>
+    | .Not a | .UMinus a | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ | .StringLength a
+    | .BVNot a | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+    | .BVToInt a | .IntToBV _ _ a =>
       predIn eqs xs n a
-    | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-    | .GreaterEquals a b | .Implies a b | .Assume a b
-    | .MultiplicityInBag a b | .BagAdd a b | .BagUnion a b | .BagIntersection a b | .BagDifference a b =>
+    | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
+    | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .Implies a b | .Assume a b
+    | .StringConcat a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b
+    | .BVLShiftRight a b | .MapApply a b
+    | .MultiplicityInBag a b | .BagAdd a b | .BagUnion a b | .BagIntersection a b | .BagDifference a b
+    | .SetAdd a b | .SetUnion a b | .SetIntersection a b | .SetDifference a b =>
       predIn eqs xs n a && predIn eqs xs n b
-    | .Equals a b => eqs && predIn eqs xs n a && predIn eqs xs n b
-    | .IfExpr a b c => predIn eqs xs n a && predIn eqs xs n b && predIn eqs xs n c
-    | .And es | .Or es | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es =>
+    | .Equals a b | .ElementOfSet a b | .SubsetOf a b => eqs && predIn eqs xs n a && predIn eqs xs n b
+    | .IfExpr a b c | .SubString a b c | .MapUpdated a b c | .MapMerge a b c =>
+      predIn eqs xs n a && predIn eqs xs n b && predIn eqs xs n c
+    | .And es | .Or es | .Tuple es | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es =>
       es.all (predIn eqs xs n)
+    | .ADT _ Ts es => Ts.all (closedRefs n) && es.all (predIn eqs xs n)
+    | .FiniteSet es A => closedRefs n A && es.all (predIn eqs xs n)
+    | .FiniteBag es A => closedRefs n A && es.all fun | .ExprPair a b => predIn eqs xs n a && predIn eqs xs n b
+    | .FiniteMap es d K V => closedRefs n K && closedRefs n V && predIn eqs xs n d &&
+      es.all fun | .ExprPair a b => predIn eqs xs n a && predIn eqs xs n b
     | .Application f es => predIn eqs xs n f && es.all (predIn eqs xs n)
+    | .Let y a b => predIn eqs xs n a && predIn eqs (y :: xs) n b
+    | .Forall ps b | .Lambda ps b => ps.all (fun | .Param _ A => closedRefs n A) &&
+      predIn eqs (param_ids ps ++ xs) n b
     | _ => false
 
 /-- The refinements of the type mention the variables `xs`, their own and those of the parameters
@@ -5679,14 +5696,19 @@ def readInputKinds (certificate : Sexp) :
   -- the components before them in a tuple, is read as a variable of the sort, and its refinements as
   -- a constraint of the input (`varRefs`)
   let refinedVars : List (String × Ty × Expr) := declared.filterMap fun (x, s) => do
+    -- a function that is a component of a tuple is of its type, where the refinements in it don't mention other
+    -- components, as those of tuples without refined components are
+    let fnTy (T : Ty) : Ty := match s with
+      | .expr (.atom "Tuple" :: _) => if refsIn (!extEqs) 100 [] T then T else plainTy T
+      | _ => plainTy T
     let baseTy (b : Sexp) : Option Ty := match Inox.Input.readSortTy c [] 100 b with
       | some (.ADTType a tps) => some (.ADTType a tps)
       | some (.BagType A) => some (.BagType A)
       | some (.SetType A) => some (.SetType A)
       | some (.MapType K V) => some (.MapType K V)
       | some (.TupleType Ts) => some (.TupleType Ts)
-      | some (.FunctionType Ts U) => some (plainTy (.FunctionType Ts U))
-      | some (.PiType ps U) => some (plainTy (.PiType ps U))
+      | some (.FunctionType Ts U) => some (fnTy (.FunctionType Ts U))
+      | some (.PiType ps U) => some (fnTy (.PiType ps U))
       | _ => none
     let (T, rs, mk) ← varRefs baseTy x s
     -- the predicate of a component of a tuple may mention the components before it

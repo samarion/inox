@@ -119,16 +119,6 @@ theorem RefArg.erased {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {Γ : Lis
         rw [hk, ← hl]; exact (List.getElem?_eq_some_iff.1 h1).1
       exact ih j A A' _ h1 h2 (List.getElem?_eq_getElem hj)
 
-/-- The elements of a tree make its keys. -/
-theorem _root_.Inox.Bags.Tree.shape {N : Names} {K : Value → Prop} {t : Value} (h : Tree N K t) : ∃ d ks, Shape N K t d ks := by
-  induction h with
-  | leaf tps => exact ⟨_, _, .leaf tps⟩
-  | elem tps v n hv _ => exact ⟨_, _, .elem tps v n hv⟩
-  | node tps op a b _ _ ha hb =>
-    obtain ⟨_, _, ha⟩ := ha
-    obtain ⟨_, _, hb⟩ := hb
-    exact ⟨_, _, .node tps op a b _ _ _ _ ha hb⟩
-
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {inv bi eq b1 b2 : Id}
 
@@ -547,5 +537,14 @@ theorem refArg_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   let ⟨h1, h2, h3⟩ := refArg_alikeAt hB hSo hC hTW hT h
   ⟨typedAlike_of_at fun vars vars' => h1 vars vars' (.nil vars vars'), h2,
     fun vars v' hv => h3 [] vars (.nil _ _) v' hv⟩
+
+/-- The bags of refined elements, encoded as trees, and their elements. -/
+theorem refArg_bag (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) (hTW : O.Answered) {Te : Nat → Ty → Prop}
+    (hT : TysAt O N S.quant Te T0 [] []) {A A' : Ty} {i : Nat} {k : Kind} (h : RefArg S N Te [] A A' k)
+    (hk : BagKind S i k) (hi : Te i (erase A)) : erase A' = encTy N (erase A) ∧
+      (∀ x, O.WF (.has_type P (.Env [] []) x A')) ∧
+        TypedAlike O Ps P N R E T0 S [] [] (.BagType A) (.ADTType N.wbag [A']) (.bag i) :=
+  ⟨h.erased, (refArg_alike hB hSo hC hTW hT h).1.wfP [], (refArg_alike hB hSo hC hTW hT (.bag h hk hi)).1⟩
 
 end Inox.Encoded

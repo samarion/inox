@@ -359,7 +359,7 @@ theorem congr_back {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : e
 omit hB hSo hF ht hR hFt in
 /-- A closure that checks at a type of functions has the types of its parameters. -/
 theorem closure_params (hO : O.Sound) {L : List LambdaEntry} {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
-    (hets : erase_all ts = ts) {f f' : Value} (hf : RelE O P N R E T0 S (.fn ks k) f f')
+    {f f' : Value} (hf : RelE O P N R E T0 S (.fn ks k) f f')
     (hc : admissible O Ps L (.FunctionType ts u) f = true) : FnTyping.ParamsAre O (.Env [] []) ts f := by
   obtain ⟨g', hg, -⟩ := hf
   obtain ⟨ps, body, tys, vars, _, _, _, _, rfl, -, -, -⟩ := rel_fn_inv hO hg
@@ -393,7 +393,7 @@ theorem fn_back {plain : Ty → Prop} (hK : Keeps O Ps plain)
   have hetu : erase (.TupleType ts) = .TupleType ts := by simp only [erase, hets]
   have r0 := Inox.Bridge.resolve_empty hO
   have ra0 := Inox.Bridge.resolve_all_empty hO
-  have cl := closure_params hO hets hf hc
+  have cl := closure_params hO hf hc
   -- the arguments and the values that relate up to equivalence and check
   let RA := fun vs vs' => (∃ xs, equiv_values vs xs = true ∧
     RelE O P N R E T0 S (.tuple ks) (.TupleV xs) (.TupleV vs')) ∧
