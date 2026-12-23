@@ -837,16 +837,36 @@ def codeFailTerms (r : TermSteps) (L : Link) (V : ValSig) (zs : List SmtTerm) : 
   if ps.isEmpty then [] else
     failTerms (dataOf r) V ps zs (scriptTerms r)
 
+/-- That the selections of fields of applications of constructors in `ts` are the fields (`selR`): the
+function values that a term built in place holds are those put there. -/
+def selClauses (ts : List SmtTerm) : List SmtTerm :=
+  ts.filterMap fun t => match t with
+    | .Apply (.DtSel _ _ _ _) _ => if selR t = t then none else some (.eq t (selR t))
+    | _ => none
+
+theorem selClauses_ok (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {ts : List SmtTerm} :
+    ∀ c ∈ selClauses ts, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  obtain ⟨t, -, hc⟩ := List.mem_filterMap.mp hc
+  split at hc
+  · split at hc
+    · cases hc
+    · cases hc
+      simp only [__smtx_model_eval.eq_def _ (.eq _ _), eval_selR hty hw]
+      exact eval_eq_self _
+  · cases hc
+
 /-- The clauses of the failures of the applications of codes that the script `r` says, where `J` are
 calls that have values where their guards hold, and the applications of the lambdas `run` run their
-bodies: `calledClauses` and `lamClauses`. -/
+bodies: `calledClauses` and `lamClauses`, with the function values that terms built in place hold
+(`selClauses`). -/
 def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (J : List (SmtTerm × SmtTerm)) (run : List LamCode) : List SmtTerm :=
   let ps := failPairsOf (sigsR r) L.nf
   if ps.isEmpty then [] else
-    calledClauses (dataOf r) ps J ++
+    selClauses (scriptTerms r) ++ (calledClauses (dataOf r) ps J ++
       lamClauses (dataOf r) (sigsR r) V ps
-        (codeFailCall r L) run (lamCodeFailsOf R r L) (scriptTerms r)
+        (codeFailCall r L) run (lamCodeFailsOf R r L) (scriptTerms r))
 
 theorem codeFailClauses_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : ValSig) (J : List (SmtTerm × SmtTerm)) (run : List LamCode) :
@@ -904,6 +924,8 @@ theorem codeFailClauses_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceChec
   split at hc
   · cases hc
   · rcases List.mem_append.mp hc with hc | hc
+    · exact selClauses_ok hty hw c hc
+    rcases List.mem_append.mp hc with hc | hc
     · exact calledClauses_ok hty hS hw hC hps hJ c hc
     · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hC hvals hps hcall hrun hfail c hc
 

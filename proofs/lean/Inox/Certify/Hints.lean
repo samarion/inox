@@ -245,15 +245,31 @@ def fnHints : Logos.Sexp → FnHints
     let rules := items.flatMap fun
       | .expr (.atom "rules" :: rules) => rules
       | _ => []
-    let fails := (rules.filterMap fun
+    let defined := rules.filterMap fun
       | .expr (.atom "Define" :: .expr (.atom "args" :: args) :: _) =>
         args.findSome? fun
-          | .expr [.atom "value", .expr (.atom f :: .atom l :: _)] =>
-            if symbols.any (fun
-                | .expr (.atom name :: .atom "uninterpreted" :: _) => name == f
-                | _ => false) then (vars.lookup (nat l)).map (nat f, ·) else none
+          | .expr [.atom "value", .expr (.atom f :: ts)] => some (f, ts)
           | _ => none
-      | _ => none).foldl (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []
+      | _ => none
+    -- the function value of another term, such as a field, is of the type that the script applies it
+    -- at, to the same arguments, in the terms that it shares
+    let shared := items.flatMap fun
+      | .expr (.atom "cpc" :: cs) => cs.filterMap fun
+        | .expr [.atom "define", _, _, .expr (.atom f :: ts)] => some (f, ts)
+        | _ => none
+      | _ => []
+    let appliedAt (f : String) : Option FnTy := shared.findSome? fun (g, ts) =>
+      if g == f then shared.findSome? fun (d, us) => if us == ts then apps.lookup d else none
+      else none
+    let fails := (defined.filterMap fun (f, ts) =>
+      if symbols.any (fun
+          | .expr (.atom name :: .atom "uninterpreted" :: _) => name == f
+          | _ => false) then
+        (match ts with
+          | .atom l :: _ => vars.lookup (nat l)
+          | .expr _ :: _ => appliedAt f
+          | [] => none).map (nat f, ·)
+      else none).foldl (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []
     -- the functions that order the function values that lambdas capture, at the types of their
     -- parameters in the definitions of the sources
     let decls := (items.flatMap fun
