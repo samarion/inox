@@ -1124,6 +1124,10 @@ structure LSig where
   program of Logos that the graph answers as the function of the input (`hGF`), with the kinds of
   its parameters and of its result, integers and Booleans -/
   gfuns : Id → Option (Id × List LK × LK) := fun _ => none
+  /-- whether an assumption of a proposition is lowered: where it isn't, the lowering has a converse
+  under partial functions (`lowers_back`), as no quantifier is assumed that may diverge at an
+  instance that the query skips -/
+  propAsm : Bool := true
   /-- the typing symbols of the program of Logos of integers, with the types of the input whose
   typing at integers the graph answers them by (`hTI`) -/
   tysI : Id → Option Ty := fun _ => none

@@ -218,7 +218,7 @@ theorem bodySimp_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss
     obtain ⟨h1, h2⟩ := bodySteps_keeps (As := A) hO hA ⟨fns, is, eqm, ft, rfl⟩
       (part := S.isPartial) steps b
     exact ⟨fun v hv => ⟨v, h1 fuel _ v hF hv, .inl rfl⟩,
-      fun hp hs => (h2 hp fuel _ hF).symm.trans hs⟩
+      fun hp => (h2 hp fuel _ hF).symm⟩
   · exact BodyTo.refl
 
 end Inox.Joined

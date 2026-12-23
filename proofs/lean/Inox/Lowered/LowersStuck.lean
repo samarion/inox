@@ -17,9 +17,9 @@ expression that it is lowered to never evaluates. The same goes for every rule t
 replaces an operand that can get stuck: an error lowered to a value (`Lowers.error`), a component of
 a constructed tuple selected while another one gets stuck (`Lowers.tupleSel`), the arguments of an
 inlined call or a beta-reduced application that its body doesn't read (`Lowers.inline`,
-`Lowers.inlineAt`, `Lowers.beta`, `Lowers.betaInl`), arithmetic on a function value, which is
-lowered to its code, a number (`Lowers.plus`), and the sum `a + 0` of a value `a` that isn't a
-number (`Lowers.plusZeroId`). -/
+`Lowers.beta`, `Lowers.betaInl`), arithmetic on a function value, which is lowered to its code, a
+number (`Lowers.plus`), and the sum `a + 0` of a value `a` that isn't a number
+(`Lowers.plusZeroId`). -/
 theorem not_lowers_stuck {A : Asm} {C : Codes} {Cd : Id → Value → Prop} (x : Id)
     (hS : S.isPartial = false) :
     ¬ ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
@@ -2504,7 +2504,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
     cases hs
-  case propAssume p p' a a' k hp ha ihp iha =>
+  case propAssume p p' a a' k hpa hp ha ihp iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
     rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
     simp only [fevalA] at hs
@@ -3031,7 +3031,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0)
         hTyf (fuel - 1) (by omega)
-        ((hTo A hAle hAl hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs (fuel - 1)).2 hSP
+        (((hTo A hAle hAl hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs (fuel - 1)).2 hSP).trans
           hbody)
       refine ⟨max (max fuel Ne1) (m2 + 1), fun f' hf' => ?_⟩
       simp only [peelK, peel, fevalA, eval_tuple_inv (e1 f' (by omega))]
@@ -3056,31 +3056,6 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
         have h0' : Θ = [] := h0
         subst h0'; exact tyOk_nil _ _
       exact ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) hbody
-    · next hsl =>
-      obtain ⟨a, ha', hsa⟩ := list_stuck hsl
-      exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
-    · cases hs
-  case inlineAt f tps θ es e' k0 ps tparams body m hf htp hθ hl hb ht =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    obtain ⟨tparams', hFS, htp'⟩ := hInl f ps body hf
-    have htp'' : tparams = tparams' := htp' tparams htp
-    subst htp''
-    simp only [fevalA] at hs
-    split at hs
-    · next vs hvs =>
-      obtain ⟨hpos, hb0 | ⟨bs, hbs, hbody⟩⟩ := fcall_stuck_inv rfl hFS hs
-      · obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hl, list_length hvs])
-        rw [hbs] at hb0; cases hb0
-      have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
-      have hTy0 : TyOk O (tparams.zip θ) (Env.Env (bind_types tparams tps (env_types env)) bs) :=
-        tyOk_bind hO (tysAt_resolve hO hTy hθ)
-      have hlow : Lowers (S.at (tparams.zip θ)) _ body e' k0 :=
-        (lowers_sound _ m).1 _ _ _ _ hb
-      cases n with
-      | zero => omega
-      | succ n0 =>
-      exact ihn n0 (Nat.lt_succ_self n0) hlow Bf _ env' hE
-        hTy0 (fuel - 1) (by omega) hbody
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
       exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)

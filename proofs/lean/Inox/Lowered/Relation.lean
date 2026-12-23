@@ -1047,7 +1047,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           lowersCheck S n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
         | none => false
     | .PropAssume p a, .PropAssume p' a' =>
-      lowersCheck S n Γ p p' (propK p) && lowersCheck S n Γ a a' k
+      (S.propAsm && lowersCheck S n Γ p p' (propK p)) && lowersCheck S n Γ a a' k
     | .PropNot a, .PropNot a' => Sub .any k && lowersCheck S n Γ a a' (propK a)
     | .PropImplies a b, .PropImplies a' b' =>
       Sub .any k && lowersCheck S n Γ a a' (propK a) && lowersCheck S n Γ b b' (propK b)
@@ -1582,7 +1582,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.Forall ps b) (.Forall ps' b') .any
   /-- An assumption of a proposition. -/
   | propAssume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
-      (hp : Lowers S Γ p p' (propK p)) (ha : Lowers S Γ a a' k) :
+      (hpa : S.propAsm = true) (hp : Lowers S Γ p p' (propK p)) (ha : Lowers S Γ a a' k) :
       Lowers S Γ (.PropAssume p a) (.PropAssume p' a') k
   /-- The negation of a proposition. -/
   | propNot {Γ : Id → Option (Expr × LK)} {a a' : Expr}
@@ -1808,16 +1808,6 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {k : LK} {ps : List Id} {body : Expr} (hf : S.inl f = some (ps, body))
       (h0 : S.tenv = []) (hl : ps.length = es.length)
       (hb : Lowers S (inlineCtx Γ ps es) body e' k) (ht : ArgsTotal S Γ es) :
-      Lowers S Γ (.FunctionInvocation f tps es) e' k
-  /-- A call of a function of the input that is inlined at an instance: its body, where its
-  parameters are its arguments and its type parameters `tparams` the types `θ` of the type
-  arguments, lowered as the check `lowersCheck` lowers it at that instance. -/
-  | inlineAt {Γ : Id → Option (Expr × LK)} {f : Id} {tps θ : List Ty} {es : List Expr}
-      {e' : Expr} {k : LK} {ps tparams : List Id} {body : Expr} (n : Nat)
-      (hf : S.inl f = some (ps, body)) (ht : S.inlT f = some tparams)
-      (hθ : TysAt S.tenv tps θ) (hl : ps.length = es.length)
-      (hb : lowersCheck (S.at (tparams.zip θ)) n (inlineCtx Γ ps es) body e' k = true)
-      (ht : ArgsTotal S Γ es) :
       Lowers S Γ (.FunctionInvocation f tps es) e' k
   /-- The selection of a component of a tuple that is constructed: the component. -/
   | tupleSel {Γ : Id → Option (Expr × LK)} {es : List Expr} {i : Int} {e e' : Expr} {k : LK}
@@ -2163,7 +2153,7 @@ def SameV (k : LK) (v v1 : Value) : Prop :=
 `params`, of the kinds `ks`, and of a result of the kind `k`: at arguments of their kinds, `b1`
 has the value of `b` where `b` has one, with the same fuel and whatever the quantifiers that are
 decided (`Asm`) from the variables that they capture, and in a program with partial functions it
-is stuck where `b` is. The constructors that the kinds of `S` are about are those of `Ps`,
+has the result of `b`, also where `b` is stuck or runs out of fuel. The constructors that the kinds of `S` are about are those of `Ps`,
 at the type arguments of their instances. -/
 def BodyTo (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List LK) (k : LK)
     (b b1 : Expr) : Prop :=
@@ -2172,12 +2162,12 @@ def BodyTo (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List 
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs → ∀ fuel,
       (∀ v, fevalA A noGraph O Ps fuel (.Env tys bs) b = .Ok v →
         ∃ v1, fevalA A noGraph O Ps fuel (.Env tys bs) b1 = .Ok v1 ∧ SameV k v v1) ∧
-      (S.isPartial = true → fevalA A noGraph O Ps fuel (.Env tys bs) b = .Stuck →
-        fevalA A noGraph O Ps fuel (.Env tys bs) b1 = .Stuck)
+      (S.isPartial = true → fevalA A noGraph O Ps fuel (.Env tys bs) b1 =
+        fevalA A noGraph O Ps fuel (.Env tys bs) b)
 
 theorem BodyTo.refl {O : Oracle} {Ps : Program} {S : LSig} {params : List Id} {ks : List LK}
     {k : LK} {b : Expr} : BodyTo O Ps S params ks k b b :=
-  fun _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ h => h⟩
+  fun _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ => rfl⟩
 
 /-- The functions of `S` are those of `Ps`, and their bodies, at each of the instances that `S`
 lowers, or what the simplifications of the input make of them (`BodyTo`), are lowered to those of
