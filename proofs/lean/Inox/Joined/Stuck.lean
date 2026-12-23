@@ -53,7 +53,7 @@ def stuckE (cs : List Constructor) (ss : List ADTSort) (U : Id → Bool) (e : Ex
   | .Lambda _ b => stuckE cs ss U b
   | .Application f args => stuckE cs ss U f || stuckL cs ss U args
   | .FunctionInvocation g _ args => U g || stuckL cs ss U args
-  | .UninterpretedCall _ _ _ => true
+  | .UninterpretedCall _ _ args => stuckL cs ss U args
   | _ => false
 /-- `stuckE` of one of the expressions. -/
 def stuckL (cs : List Constructor) (ss : List ADTSort) (U : Id → Bool) (es : List Expr) : Bool :=
@@ -111,7 +111,10 @@ theorem tcE_stuck (hU : ∀ g, U g = true → ∀ tps, findInst GT g tps = none)
     slist x1
     simp only [stuckE, hx0, hx1, Bool.or_false]
   | .Forall _ _, _, _, _ => by simp only [stuckE]
-  | .UninterpretedCall _ _ _, Γ, T, h => by simp [tcE] at h
+  | .UninterpretedCall _ _ x2, Γ, T, h => by
+    simp only [tcE] at h
+    slist x2
+    simp only [stuckE, hx2]
   | .Error, _, _, _ => by simp only [stuckE]
   | .CharLiteral _, _, _, _ => by simp only [stuckE]
   | .BVLiteral _ _ _, _, _, _ => by simp only [stuckE]
@@ -643,7 +646,7 @@ def stuckFns (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Na
 theorem stuckFns_no_instance {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst}
     (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true) : ∀ (n : Nat) (g : Id),
-    g ∈ stuckFns fs cs ss n → ∀ us ts u, Instance.Instance g us ts u ∉ gt
+    g ∈ stuckFns fs cs ss n → ∀ us ts u, Inst.Instance g us ts u ∉ gt
   | 0, _, h => by simp [stuckFns] at h
   | n + 1, g, h => by
     intro us ts u hm
@@ -654,10 +657,10 @@ theorem stuckFns_no_instance {fs : List FunDef} {cs : List Constructor} {ss : Li
       | some r =>
         exfalso
         obtain ⟨⟨g2, us2, Ts2, U2⟩, hq, hg2, -, -⟩ := findInst_some hf
-        obtain ⟨⟨a, b, c, d⟩, hi, he⟩ := List.mem_map.1 hq
-        simp only [Prod.mk.injEq] at he
-        obtain ⟨rfl, -⟩ := he
-        exact stuckFns_no_instance hgt n _ (by simp only at hg2; subst hg2; exact List.contains_iff_mem.1 hg) _ _ _ hi
+        obtain ⟨⟨a, b, c, d⟩ | _, hi, he⟩ := List.mem_map.1 hq
+        · cases he; cases hg2
+          exact stuckFns_no_instance hgt n _ (List.contains_iff_mem.1 hg) _ _ _ hi
+        · cases he; cases hg2
     have hok := instances_ok_mem hgt _ hm
     simp only [stuckFns, List.mem_filterMap] at h
     obtain ⟨⟨g', _, _, _, _, _⟩, -, h⟩ := h

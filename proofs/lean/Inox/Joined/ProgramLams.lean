@@ -39,7 +39,7 @@ theorem someTy_eq {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     someTy P Γ a = U := by
   have he : ∃ U GT, GTOk P GT ∧ tcE (pCs P) (pSs P) GT [] Γ a = some U := ⟨U, GT, hGT, h⟩
   unfold someTy
-  rw [dif_pos he]
+  rw [dite_eq_left he]
   obtain ⟨GT', h1, h2⟩ := he.choose_spec
   exact tcE_unique h1 hGT h2 h
 
@@ -71,25 +71,23 @@ theorem sizeOf_valKid {a e : Expr} (h : a ∈ valKids e) : sizeOf a < sizeOf e :
     simp only [List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl <;> omega
   cases e <;> simp only [valKids, List.mem_cons, List.not_mem_nil, or_false] at h
-  all_goals first
-    | exact absurd h id
-    | (simp; first
-        | (rcases h with rfl | rfl | rfl | rfl <;> omega)
-        | (rcases h with rfl | rfl | rfl <;> omega)
-        | (rcases h with rfl | rfl <;> omega)
-        | (subst h; omega)
-        | (have := List.sizeOf_lt_of_mem h; omega)
-        | (have := hp h; omega)
-        | (rcases h with rfl | h
-           · omega
-           · first | (have := List.sizeOf_lt_of_mem h; omega) | (have := hp h; omega)))
+  all_goals
+    simp
+    first
+      | (rcases h with rfl | rfl | rfl | rfl <;> omega)
+      | (have := List.sizeOf_lt_of_mem h; omega)
+      | (have := hp h; omega)
+      | (rcases h with rfl | h; · omega
+         have := List.sizeOf_lt_of_mem h; omega)
+      | (rcases h with rfl | h; · omega
+         have := hp h; omega)
 
 theorem lamsOf_kid {P : Program} {n : Nat} {Γ : List (Id × Ty)} {a e : Expr} (h : a ∈ valKids e) :
     lamsOf P n Γ a ⊆ lamsOf P (n + 1) Γ e := by
   intro x hx
   cases e <;> first
-    | exact absurd h (by simp [valKids])
     | exact List.mem_flatMap.2 ⟨a, h, hx⟩
+    | simp [valKids] at h
 
 /-- `lamsOf` has the lambdas that evaluating the expression comes to. -/
 theorem lamsOf_of_lamIn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
@@ -124,21 +122,21 @@ theorem lamsOf_body {P : Program} : ∀ {n : Nat} {Γ Δ : List (Id × Ty)} {e :
     have hk : ∀ {a : Expr}, a ∈ valKids e → (Δ, ps, b) ∈ lamsOf P n Γ a →
         ∃ m, sizeOf b < m ∧ lamsOf P m (lamCtx ps (ctxL (lamFree Δ ps b))) b ⊆ lamsOf P (n + 1) Γ e := fun ha hm =>
       have ⟨m, h1, h2⟩ := lamsOf_body (by have := sizeOf_valKid ha; omega) hm
-      ⟨m, h1, h2.trans (lamsOf_kid ha)⟩
+      ⟨m, h1, List.Subset.trans h2 (lamsOf_kid ha)⟩
     cases e
     case Lambda qs c =>
       simp only [Expr.Lambda.sizeOf_spec] at hn
       rcases List.mem_cons.1 h with h | h
       · cases h; exact ⟨n, by omega, List.subset_cons_self _ _⟩
       · obtain ⟨m, h1, h2⟩ := lamsOf_body (by omega) h
-        exact ⟨m, h1, h2.trans (List.subset_cons_self _ _)⟩
+        exact ⟨m, h1, List.Subset.trans h2 (List.subset_cons_self _ _)⟩
     case Let y a c =>
       simp only [Expr.Let.sizeOf_spec] at hn
       rcases List.mem_append.1 h with h | h
       · obtain ⟨m, h1, h2⟩ := lamsOf_body (by omega) h
-        exact ⟨m, h1, h2.trans (List.subset_append_left _ _)⟩
+        exact ⟨m, h1, List.Subset.trans h2 (List.subset_append_left _ _)⟩
       · obtain ⟨m, h1, h2⟩ := lamsOf_body (by omega) h
-        exact ⟨m, h1, h2.trans (List.subset_append_right _ _)⟩
+        exact ⟨m, h1, List.Subset.trans h2 (List.subset_append_right _ _)⟩
     all_goals
       obtain ⟨a, ha, hm⟩ := List.mem_flatMap.1 h
       exact hk ha hm

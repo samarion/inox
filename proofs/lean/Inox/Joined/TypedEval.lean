@@ -1586,7 +1586,7 @@ theorem lamsOk_none {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : Li
 instance : EvalAdmits (.none O) P where
   apply _ _ _ _ _ _ := lamsOk_none
   call _ _ _ _ _ _ _ _ _ _ _ _ := lamsOk_none
-  interp _ _ _ _ _ _ _ _ _ _ _ _ _ := lamsOk_none
+  interp _ _ _ _ _ _ _ _ _ _ _ _ := lamsOk_none
 
 instance {O' : Oracle} : CollsOk (.none O') O P where
   adt _ _ _ := trivial

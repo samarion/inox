@@ -528,8 +528,7 @@ theorem sim_call {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P 
   simp only [Bool.and_eq_true, beq_iff_eq] at hqp
   obtain ⟨hq1, hq2⟩ := hqp
   have hq2 := ebeqs_sound hq2
-  obtain ⟨nm, tparams, ids, _, _, body, hl, hlen, -, hok⟩ := hGT q hmem
-  rw [hq1] at hl
+  obtain ⟨nm, tparams, ids, _, _, body, hl, hlen, -, hok⟩ := hGT.fn hmem hq1
   rw [hqe] at hok hlen
   rw [call, dite_eq_right hn]
   refine Sim.late 1 (fun m hm => by rw [call, dite_eq_right (by omega)]) ?_
@@ -546,6 +545,41 @@ theorem sim_call {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P 
     simp only [append_env_nil, List.append_nil] at hE' hB hE
     exact Sim.pred (H GT _ _ _ _ _ ⟨hGT, tyAgree_zip_erase (by rw [hq2]; exact hag tparams), hE', hE⟩
       body body _ hok hB (.inl rfl))
+
+/-- A call of an instance of `GT` of an uninterpreted function on related values. -/
+theorem sim_interp {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {f : Id}
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInterp GT f tps = some (Ts, U))
+    (tps0 : List Ty) (tenv : List TypeBinding) {xs xs' : List Value} (hx : RL (VR O P S) xs xs')
+    (hX : TCWL O P (erase_all Ts) xs') (htps : erase_all (O.resolve_all tenv tps0) = tps) :
+    Sim S (VR O P S) (callInterp O P true n f tps0 tenv xs)
+      (fun m => callInterp O P true m f tps0 tenv xs') := by
+  by_cases hn : n ≤ 0
+  · rw [callInterp, dite_eq_left hn]; exact .oof
+  replace H := H (by omega)
+  unfold findInterp findK at hg
+  obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
+  have hmem := List.mem_of_find?_eq_some hq
+  have hqp := List.find?_some hq
+  simp only [Bool.and_eq_true, beq_iff_eq] at hqp
+  obtain ⟨hq1, hq2⟩ := hqp
+  have hq2 := ebeqs_sound hq2
+  obtain ⟨-, _, _, ids, _, _, body, hl, hlen, -, hok⟩ := hGT.unint hmem hq1
+  rw [hq2, ← htps] at hl
+  rw [hqe] at hok hlen
+  rw [callInterp, dite_eq_right hn]
+  refine Sim.late 1 (fun m hm => by rw [callInterp, dite_eq_right (by omega)]) ?_
+  obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
+  simp only [pIs] at hl
+  simp only [hl]
+  rcases (EnvR.refl (O := O) (P := .Program fs cs ss is eqs x) (S := S) []).bind (ids := ids) hx with
+    ⟨h1, h2⟩ | ⟨bs, bs', h1, h2, hE⟩
+  · simp only [h1, h2]; exact .stuck
+  · simp only [h1, h2]
+    have hE' := ctxV_bind (ctxV_nil (vs := [])) hX h2
+    have hB := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen h2
+      fun x _ _ => by simp [ibVarTy, lookup_var]
+    simp only [append_env_nil, List.append_nil] at hE' hB hE
+    exact Sim.pred (H GT _ _ _ _ _ ⟨hGT, tyAgree_nil, hE', hE⟩ body body _ hok hB (.inl rfl))
 
 end
 
