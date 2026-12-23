@@ -286,21 +286,6 @@ theorem select_data {S : LSig} {CT : DCodes} {F : Id → Option Id} {Fk : Id →
   cases this
   exact ⟨v', h3 _ _ hn, r⟩
 
-/-- A field of values without closures has none. -/
-theorem select_no_closure : ∀ {fs : List Param} {vs : List Value} {sel : Id} {v : Value},
-    any_contains_function vs = false → select_field fs vs sel = .Ok v → contains_function v = false
-  | [], _, _, _, _, h => by simp [select_field] at h
-  | .Param _ _ :: _, [], _, _, _, h => by simp [select_field] at h
-  | .Param f _ :: fs, v0 :: vs, sel, v, hn, h => by
-    simp only [any_contains_function, Bool.or_eq_false_iff] at hn
-    by_cases hfs : f = sel
-    · subst hfs
-      simp [select_field] at h
-      subst h
-      exact hn.1
-    · simp only [select_field, hfs, dite_false] at h
-      exact select_no_closure hn.2 h
-
 /-- The field `sel` of the values `vs` of the fields `fs` is of its kind. -/
 theorem select_has {T : Id → List Ty → Option (Id × List LK)} {F : Id → Option LK} :
     ∀ {fs : List Param} {ks : List LK} {vs : List Value}, FieldKinds F fs ks →
@@ -391,9 +376,6 @@ theorem vk_primLike {K : CMap} {CT : DCodes} {T : Id → List Ty → Option (Id 
   case bv h | str h => exact ⟨⟨_, rfl, h⟩, rfl⟩
   all_goals exact ⟨⟨_, rfl⟩, rfl⟩
 
-theorem any_bool {K : CMap} {CT : DCodes} {b : Bool} {t : Value}
-    (h : VK K C .any (.BoolV b) t CT) : t = .BoolV b := any_prim h rfl
-
 /-- A proposition is lowered to a proposition. -/
 theorem any_prop {K : CMap} {CT : DCodes} {p : Expr} {env : Env} {t : Value}
     (h : VK K C .any (.PropV p env) t CT) : ∃ p' env', t = .PropV p' env' := by
@@ -419,10 +401,6 @@ theorem vk_prim_eq {K : CMap} {CT : DCodes} {k : LK} {v v' : Value} (h : VK K C 
 theorem vk_bool_eq {K : CMap} {CT : DCodes} {k : LK} {b : Bool} {t : Value}
     (h : VK K C k (.BoolV b) t CT) (hk : Sub k .any = true := by rfl) : t = .BoolV b :=
   vk_prim_eq h rfl hk
-
-theorem vr_bool {K : CMap} {b : Bool} {t : Value} (h : VR K C (.BoolV b) t) :
-    t = .BoolV b :=
-  vr_prim h rfl
 
 theorem not_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
     (h : fevalA Am G O Q fuel env (.Not e) = .Ok v) :
@@ -512,5 +490,17 @@ theorem construct_of {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {c : Id} 
   | Program fns cs ss is eqs _ =>
   obtain ⟨s, tps0, eq, hc, hs⟩ := h
   simp [fconstructA, hc, hs]
+
+/-- Under partial functions, the constructions of the constructors that `nofB` reads
+(`LSig.noInvB`) never run out of fuel in the input. -/
+theorem Ctors.noInv_nof {Ps P : Program} {S : LSig} (hC : Ctors Ps P S) (hSP : S.isPartial = true)
+    {Am : Asm} {G : Graph} {O : Oracle} {fuel : Int} {env : Env} :
+    ∀ c tps vs, S.noInvB c tps = true → fconstructA Am G O Ps fuel env c tps vs ≠ .OutOfFuel := by
+  intro c tps vs h
+  simp only [LSig.noInvB, Bool.and_eq_true, Option.isNone_iff_eq_none,
+    Option.isSome_iff_exists] at h
+  obtain ⟨hi, c', hc⟩ := h
+  obtain ⟨fs, hcf⟩ := hC.noInv hSP c tps c' hc hi
+  rw [construct_of hcf]; exact fun h => by cases h
 
 end Inox.Lowered

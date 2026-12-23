@@ -103,10 +103,6 @@ abbrev ToldR [ByResults] (P : Program) (T : Ty) : Prop :=
 compared by their codes: the type is of `extTy`. -/
 def InputRead.extOk [ByResults] (R : InputRead) (T : Ty) : Bool := !R.extEq || extTy R.program (erase T)
 
-theorem InputRead.extOk_spec [ByResults] {R : InputRead} {T : Ty} (h : R.extOk T = true) (hx : R.extEq = true) :
-    extTy R.program (erase T) = true := by
-  simpa [InputRead.extOk, hx] using h
-
 /-! ## The kinds of tuples and datatypes with function values -/
 
 open Inox.Lowered in

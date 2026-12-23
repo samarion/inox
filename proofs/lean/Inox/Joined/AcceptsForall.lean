@@ -30,7 +30,7 @@ theorem lowerForallG_accepts {S : LSig} {lc : List Param → Expr → Option Id}
     (sigK : ParamKinds S ps ks) (hb : WT S lc (bindPs Δ ps) b .BooleanType) :
     ∃ N, ∀ Γ, CtxAt S Δ Γ → FreshIn Γ (param_ids ps') → ∀ n, N ≤ n → ∀ bs, ∃ e',
       lowerForallG S lc M tys ge fe γ bs n Γ ps b xs = some e' := by
-  obtain ⟨N, h⟩ := (lower_accepts (lc := lc) hb _ rfl).1
+  obtain ⟨N, h⟩ := (lower_accepts (L := lower S lc) hb _ rfl).1
   refine ⟨N, fun Γ hΓ hf n hN bs => ?_⟩
   obtain ⟨b', h⟩ := h _ (ctxAt_foralls hΓ hl hn hf sigK).1 n hN
   have : ∃ b'', lowerBody S lc n (forallsCtx Γ (param_ids ps) (param_ids ps') ks)

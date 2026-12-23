@@ -215,33 +215,6 @@ theorem has_type_chain {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Lis
         exact ⟨f2, hq⟩
     | _ => simp at hr
 
-/-- A type that Inox gives a function value is a type of function values, once resolved. -/
-theorem closure_resolve {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {ps : List Param} {b : Expr}
-    {e : Env} : ∀ (m : Nat) (T : Ty) (E : Env), sizeOf (env_types E) + sizeOf T < m →
-      O.has_type P E (.ClosureV ps b e) T = true → isFnTy (O.resolve (env_types E) T) = true
-  | 0, _, _, hm, _ => absurd hm (Nat.not_lt_zero _)
-  | m + 1, T, E, hm, h => by
-    rw [hO.resolve]
-    cases T with
-    | TypeParameter a =>
-      simp only
-      (rw [(hTW.so hO).has_type] at h <;> try twf)
-      split
-      · next b u uenv hl =>
-        have hs := lookup_type_size2 hl
-        simp only [hl] at h
-        exact closure_resolve hO hTW m u (.Env uenv []) (by
-            have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
-            show sizeOf uenv + sizeOf u < m
-            omega) h
-      · next hl => simp [hl] at h
-    | RefinementType x u q =>
-      (rw [(hTW.so hO).has_type, Bool.and_eq_true] at h <;> try twf)
-      simp only [isFnTy]
-      exact closure_resolve hO hTW m u E (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega)
-        h.1
-    | _ => first | (simp [isFnTy]; done) | ((rw [(hTW.so hO).has_type] at h <;> try twf); simp at h)
-
 /-- A value that Inox gives a type of function values is a closure. -/
 theorem fn_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
     ∀ (m : Nat) (T : Ty) (E : Env) (v : Value), sizeOf (env_types E) + sizeOf T < m →
@@ -1915,11 +1888,6 @@ theorem lookup_bind_eq {env : Env} {x : Id} {v : Value} :
   cases env
   simp [env_bind, env_vars, lookup_var]
 
-theorem bool_of_eq {O : Oracle} (hO : O.Sound) {P : Program} {a b : Bool}
-    {fuel : Int} (h : O.value_eq P fuel (.BoolV a) (.BoolV b) = .Ok true) : a = b := by
-  rw [hO.value_eq] at h
-  simpa using h
-
 /-- Where `q` holds, what `letsCheck` lowers it to holds. -/
 theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
@@ -2513,18 +2481,6 @@ theorem typed_of_not_fun {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
   · exact h.1
   · cases T <;> simp_all [isPrimTy, isDataTy, FunPlain, isArrow]
 
-theorem funTyped_of {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
-    (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v)
-    (hT : isFunArrow T = true) :
-    FunPlain O R T v := by
-  rcases h with h | h
-  · cases T <;> simp [isFunArrow] at hT
-    simp [isFnTy] at h
-  · exact h
-
-theorem nfn_of_prim {T : Ty} (h : (isPrimTy T || isDataTy T) = true) : isFnTy T = false := by
-  cases T <;> simp_all [isPrimTy, isDataTy, isFnTy]
-
 theorem typed_of_not_fun' {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v)
     (hT : (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true) :
@@ -2565,32 +2521,10 @@ theorem not_fun_of_field {M : List (Ty × Id)} {T T' : Ty} (h : fieldTyOk M T T'
     isFunArrow T = false := by
   cases T <;> simp_all [fieldTyOk, isFunArrow]
 
-/-- The function values `u` and `v` behave the same: their applications to the same arguments
-have the same values. -/
-def Beh (O : Oracle) (P : Program) (u v : Value) : Prop :=
-  ∀ xs r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n v xs = .Ok r)
-
 open Classical in
 /-- The function values by their codes: a code stands for the function values that `cd` gives
 it. -/
 noncomputable def codes (cd : Value → Int) (j : Int) : Option (Value → Prop) :=
   if ∃ v, cd v = j then some fun u => cd u = j else none
-
-theorem codes_eq (cd : Value → Int) (v : Value) :
-    codes cd (cd v) = some fun u => cd u = cd v := by
-  simp only [codes, exists_apply_eq_apply, ite_true]
-
-theorem beh_refl (O : Oracle) (P : Program) (v : Value) : Beh O P v v := fun _ _ => Iff.rfl
-
-theorem beh_symm {O : Oracle} {P : Program} {u v : Value} (h : Beh O P u v) : Beh O P v u :=
-  fun xs r => (h xs r).symm
-
-theorem beh_trans {O : Oracle} {P : Program} {u v w : Value} (h1 : Beh O P u v)
-    (h2 : Beh O P v w) : Beh O P u w :=
-  fun xs r => (h1 xs r).trans (h2 xs r)
-
-theorem codes_code (cd : Value → Int) (v : Value) :
-    ∃ B, codes cd (cd v) = some B ∧ B v :=
-  ⟨_, codes_eq cd v, rfl⟩
 
 end Inox.Joined

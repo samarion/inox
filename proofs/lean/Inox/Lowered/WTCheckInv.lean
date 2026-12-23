@@ -14,8 +14,9 @@ lowering whatever names stand for the fields. `invOkB` decides a test that impli
 (`invOkB_sound`), so that the checker needs no assumption (`checkWT_inv_sound`):
 
 - what `instInv` gives has no binders and no constructions, and its depth is at most the fuel of
-  `instInv`: the lowering of such an expression is the same at every fuel of at least this depth
-  (`lower_fr`), so one fuel serves all names;
+  `instInv`: the steps of the lowering give such an expression the same at every fuel of at least
+  this depth (`lowerPlain_fr`), and every function that lowers expressions gives it that
+  (`lowerPlain_lowerFn`), so one fuel serves all names;
 - what `instInv` gives for two choices of names has the same types (`instInv_sim`), so one choice of
   names is checked.
 -/
@@ -250,10 +251,10 @@ theorem lowerStep_congr {r r' : (Id → Option (Expr × LK)) → Expr → Option
         · next a => simp only [h Γ a (hes a (by simp))]
         · rfl
 
-/-- **The lowering of an expression that `instInv` gives is the same at every fuel of at least its
-depth.** -/
-theorem lower_fr : ∀ (d : Nat) (e : Expr), Fr d e → ∀ n m, d ≤ n → d ≤ m →
-    ∀ Γ, lower S lc n Γ e = lower S lc m Γ e := by
+/-- **What the steps of the lowering give an expression that `instInv` gives is the same at every fuel of
+at least its depth.** -/
+theorem lowerPlain_fr : ∀ (d : Nat) (e : Expr), Fr d e → ∀ n m, d ≤ n → d ≤ m →
+    ∀ Γ, lowerPlain S lc n Γ e = lowerPlain S lc m Γ e := by
   intro d
   induction d with
   | zero => intro e he; cases he
@@ -261,9 +262,253 @@ theorem lower_fr : ∀ (d : Nat) (e : Expr), Fr d e → ∀ n m, d ≤ n → d �
     intro e he n m hn hm Γ
     obtain ⟨n, rfl⟩ : ∃ k, n = k + 1 := ⟨n - 1, by omega⟩
     obtain ⟨m, rfl⟩ : ∃ k, m = k + 1 := ⟨m - 1, by omega⟩
-    simp only [lower]
-    rw [lowerStep_congr (r := lower S lc n) (r' := lower S lc m) he
+    simp only [lowerPlain]
+    rw [lowerStep_congr (r := lowerPlain S lc n) (r' := lowerPlain S lc m) he
       (fun Γ e he => ih e he n m (by omega) (by omega) Γ)]
+
+/-- `r'` gives what `r` gives, where it gives something. -/
+def Extends (r r' : Expr → Option (Expr × LK)) (e : Expr) : Prop := r e = none ∨ r' e = r e
+
+theorem atK_none (k : LK) : atK none k = none := rfl
+
+theorem argsAt_extends {r r' : Expr → Option (Expr × LK)} : ∀ {es : List Expr} {ks : List LK}
+    {es' : List Expr}, (∀ e ∈ es, Extends r r' e) → argsAt r es ks = some es' →
+      argsAt r' es ks = some es'
+  | [], [], _, _, h => h
+  | [], _ :: _, _, _, h | _ :: _, [], _, _, h => by cases h
+  | e :: es, k :: ks, es', he, h => by
+    simp only [argsAt, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
+    obtain ⟨e', h1, es1, h2, h3⟩ := h
+    refine ⟨e', ?_, es1, argsAt_extends (fun a ha => he a (by simp [ha])) h2, h3⟩
+    rcases he e (by simp) with h0 | h0
+    · rw [h0] at h1; cases h1
+    · rw [h0]; exact h1
+
+theorem anyAll_extends {r r' : Expr → Option (Expr × LK)} : ∀ {es es' : List Expr},
+    (∀ e ∈ es, Extends r r' e) → anyAll r es = some es' → anyAll r' es = some es'
+  | [], _, _, h => h
+  | e :: es, es', he, h => by
+    simp only [anyAll, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
+    obtain ⟨e', h1, es1, h2, h3⟩ := h
+    refine ⟨e', ?_, es1, anyAll_extends (fun a ha => he a (by simp [ha])) h2, h3⟩
+    rcases he e (by simp) with h0 | h0
+    · rw [h0] at h1; cases h1
+    · rw [h0]; exact h1
+
+theorem negAll_extends {r r' : Expr → Option (Expr × LK)} : ∀ {es es' : List Expr},
+    (∀ e ∈ es, Extends r r' (.Not e)) → negAll r es = some es' → negAll r' es = some es'
+  | [], _, _, h => h
+  | e :: es, es', he, h => by
+    simp only [negAll, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
+    obtain ⟨e', h1, es1, h2, h3⟩ := h
+    refine ⟨e', ?_, es1, negAll_extends (fun a ha => he a (by simp [ha])) h2, h3⟩
+    rcases he e (by simp) with h0 | h0
+    · rw [h0] at h1; cases h1
+    · rw [h0]; exact h1
+
+/-! What a step gives that isn't nothing, it gives with what the operands are lowered to. -/
+
+theorem bin2_noneL {rb : Option (Expr × LK)} {ka kb k : LK} {mk : Expr → Expr → Expr} :
+    bin2 none rb ka kb mk k = none := rfl
+
+theorem bin2_noneR {ra : Option (Expr × LK)} {ka kb k : LK} {mk : Expr → Expr → Expr} :
+    bin2 ra none ka kb mk k = none := by
+  simp [bin2, atK_none]
+
+theorem un1_none {ka k : LK} {mk : Expr → Expr} : un1 none ka mk k = none := rfl
+
+theorem lowerOrd_noneL {rb : Option (Expr × LK)} {ko : LK} {mk : Expr → Expr → Expr} :
+    lowerOrd none rb ko mk = none := rfl
+
+theorem lowerOrd_noneR {ra : Option (Expr × LK)} {ko : LK} {mk : Expr → Expr → Expr} :
+    lowerOrd ra none ko mk = none := by
+  unfold lowerOrd; split <;> first | exact bin2_noneR | simp_all
+
+theorem signedPrim_none : signedPrim none = none := rfl
+
+theorem lowerBvBin_noneL {rb : Option (Expr × LK)} {ko : LK} {mk : Expr → Expr → Expr} {f : Bool}
+    {u : Option (Int → Int)} : lowerBvBin none rb mk f u ko = none := rfl
+
+theorem lowerBvBin_noneR {ra : Option (Expr × LK)} {ko : LK} {mk : Expr → Expr → Expr} {f : Bool}
+    {u : Option (Int → Int)} : lowerBvBin ra none mk f u ko = none := by
+  unfold lowerBvBin
+  split
+  · simp_all
+  · split
+    · simp_all
+    · split
+      · simp_all [signedPrim_none]
+      · exact bin2_noneR
+
+theorem opBvK_none {ra : Option (Expr × LK)} {o : Option Bool × Option Int} :
+    opBvK ra o none = none := rfl
+
+theorem lowerEq_noneL {rb : Option (Expr × LK)} : lowerEq S none rb = none := rfl
+
+theorem lowerEq_noneR {ra : Option (Expr × LK)} : lowerEq S ra none = none := by
+  unfold lowerEq; split <;> simp_all
+
+theorem lowerStep_extends {r r' : (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)} {d : Nat}
+    {e : Expr} (he : Fr (d + 1) e) {Γ : Id → Option (Expr × LK)}
+    (h : ∀ a, Fr d a → Extends (r Γ) (r' Γ) a) {x : Expr × LK} (hx : lowerStep S lc r Γ e = some x) :
+    lowerStep S lc r' Γ e = some x := by
+  have un : ∀ {a : Expr} (g : Option (Expr × LK) → Option (Expr × LK)), Fr d a → g none = none →
+      g (r Γ a) = some x → g (r' Γ a) = some x := by
+    intro a g ha hg hx
+    rcases h a ha with h0 | h0
+    · rw [h0, hg] at hx; cases hx
+    · rw [h0]; exact hx
+  have bin : ∀ {a b : Expr} (g : Option (Expr × LK) → Option (Expr × LK) → Option (Expr × LK)),
+      Fr d a → Fr d b → (∀ rb, g none rb = none) → (∀ ra, g ra none = none) →
+      g (r Γ a) (r Γ b) = some x → g (r' Γ a) (r' Γ b) = some x := by
+    intro a b g ha hb hl hr hx
+    rcases h a ha with h0 | h0
+    · rw [h0, hl] at hx; cases hx
+    · rcases h b hb with h1 | h1
+      · rw [h1, hr] at hx; cases hx
+      · rw [h0, h1]; exact hx
+  cases he with
+  | var | int | bool | frac | error => exact hx
+  | @not _ a ha =>
+    simp only [lowerStep] at hx ⊢
+    have plain := un (fun ra => un1 ra .any .Not .prim) ha rfl
+    cases ha with
+    | lt ha hb =>
+      exact bin (fun ra rb => lowerOrd ra rb (opK S) .GreaterEquals) ha.mono hb.mono
+        (fun _ => lowerOrd_noneL) (fun _ => lowerOrd_noneR) hx
+    | gt ha hb =>
+      exact bin (fun ra rb => lowerOrd ra rb (opK S) .LessEquals) ha.mono hb.mono
+        (fun _ => lowerOrd_noneL) (fun _ => lowerOrd_noneR) hx
+    | le ha hb =>
+      exact bin (fun ra rb => lowerOrd ra rb (opK S) .GreaterThan) ha.mono hb.mono
+        (fun _ => lowerOrd_noneL) (fun _ => lowerOrd_noneR) hx
+    | ge ha hb =>
+      exact bin (fun ra rb => lowerOrd ra rb (opK S) .LessThan) ha.mono hb.mono
+        (fun _ => lowerOrd_noneL) (fun _ => lowerOrd_noneR) hx
+    | implies ha hb =>
+      exact bin (fun ra rb => bin2 ra rb .any .any (fun x' ny => .And [x', ny]) .prim) ha.mono (.not hb)
+        (fun _ => bin2_noneL) (fun _ => bin2_noneR) hx
+    | and hes =>
+      simp only [lowerNot, Option.bind_eq_bind, Option.bind_eq_some_iff] at hx ⊢
+      obtain ⟨es', h1, h2⟩ := hx
+      exact ⟨es', negAll_extends (fun a ha => h _ (.not (hes a ha))) h1, h2⟩
+    | _ => exact plain hx
+  | uminus ha =>
+    rcases h _ ha with h0 | h0
+    · simp [lowerStep, h0, un1_none, signedPrim_none] at hx
+    · simp only [lowerStep, h0]; exact hx
+  | isCtor ha =>
+    rcases h _ ha with h0 | h0
+    · exfalso
+      simp only [lowerStep, h0, un1_none] at hx
+      split at hx
+      · next hs =>
+        obtain ⟨_, _, hs⟩ := List.exists_of_findSome?_eq_some hs
+        split at hs <;> cases hs
+      · split at hx <;> cases hx
+    · simp only [lowerStep, h0]; exact hx
+  | sel ha =>
+    rcases h _ ha with h0 | h0
+    · exfalso
+      simp only [lowerStep, h0, un1_none] at hx
+      split at hx
+      · cases hx
+      · split at hx
+        · next hs =>
+          obtain ⟨_, _, hs⟩ := List.exists_of_findSome?_eq_some hs
+          split at hs <;> cases hs
+        · split at hx <;> cases hx
+    · simp only [lowerStep, h0]; exact hx
+  | division ha hb | remainder ha hb | modulo ha hb =>
+    rcases h _ ha with h0 | h0
+    · simp [lowerStep, h0, bin2_noneL, signedPrim_none, opBvK_none] at hx
+    · rcases h _ hb with h1 | h1
+      · exfalso
+        simp only [lowerStep, h1, bin2_noneR, atK_none, Option.map_none] at hx
+        split at hx
+        · split at hx <;> cases hx
+        · cases hx
+      · simp only [lowerStep, h0, h1]; exact hx
+  | plus ha hb | minus ha hb | times ha hb
+  | lt ha hb | gt ha hb | le ha hb | ge ha hb | equals ha hb | implies ha hb =>
+    rcases h _ ha with h0 | h0
+    · exfalso
+      simp [lowerStep, h0, bin2_noneL, lowerBvBin_noneL, lowerOrd_noneL, lowerEq_noneL,
+        signedPrim_none] at hx
+    · rcases h _ hb with h1 | h1
+      · exfalso
+        simp [lowerStep, h1, bin2_noneR, lowerBvBin_noneR, lowerOrd_noneR, lowerEq_noneR,
+          signedPrim_none] at hx
+      · simp only [lowerStep, h0, h1]; exact hx
+  | assume ha hb =>
+    rcases h _ ha with h0 | h0
+    · simp [lowerStep, h0, atK_none] at hx
+    · rcases h _ hb with h1 | h1
+      · simp [lowerStep, h1] at hx
+      · simp only [lowerStep, h0, h1]; exact hx
+  | @ite _ c a b hc ha hb =>
+    rcases h _ hc with h0 | h0
+    · simp [lowerStep, h0, atK_none] at hx
+    · simp only [lowerStep, h0, Option.bind_eq_bind, Option.bind_eq_some_iff] at hx ⊢
+      obtain ⟨c', h1, hx⟩ := hx
+      refine ⟨c', h1, ?_⟩
+      unfold lowerIte at hx ⊢
+      split at hx
+      · rcases h _ hb with h1 | h1
+        · simp [h1] at hx
+        · simp only [h1]; exact hx
+      · rcases h _ ha with h1 | h1
+        · simp [h1] at hx
+        · simp only [h1]; exact hx
+      · rcases h _ ha with h1 | h1
+        · simp [h1] at hx
+        · rcases h _ hb with h2 | h2
+          · simp [h2] at hx
+          · simp only [h1, h2]; exact hx
+  | and hes | or hes =>
+    simp only [lowerStep, Option.bind_eq_bind, Option.bind_eq_some_iff] at hx ⊢
+    obtain ⟨es', h1, h2⟩ := hx
+    exact ⟨es', anyAll_extends (fun a ha => h _ (hes a ha)) h1, h2⟩
+  | @call _ f es hes =>
+    have args : ∀ {ks es'}, argsAt (r Γ) es ks = some es' → argsAt (r' Γ) es ks = some es' :=
+      argsAt_extends fun a ha => h _ (hes a ha)
+    simp only [lowerStep, Option.bind_eq_bind] at hx ⊢
+    split at hx
+    · obtain ⟨es', h1, h2⟩ := Option.bind_eq_some_iff.mp hx
+      rw [args h1]; exact h2
+    · split at hx
+      · split at hx
+        · next hk =>
+          obtain ⟨es', h1, h2⟩ := Option.bind_eq_some_iff.mp hx
+          rw [ite_eq_left hk, args h1]; exact h2
+        · cases hx
+      · split at hx
+        · next a =>
+          rcases h _ (hes a (by simp)) with h0 | h0
+          · exfalso
+            simp only [h0, un1_none] at hx
+            obtain ⟨_, _, hx⟩ := List.exists_of_findSome?_eq_some hx
+            split at hx <;> cases hx
+          · simp only [h0]; exact hx
+        · cases hx
+
+/-- What the steps of the lowering give an expression that `instInv` gives, every function that
+lowers expressions gives it. -/
+theorem lowerPlain_lowerFn {L : Nat → (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)}
+    [hL : LowerFn S lc L] : ∀ (n d : Nat) (e : Expr), Fr d e → ∀ {Γ x},
+    lowerPlain S lc n Γ e = some x → L n Γ e = some x
+  | 0, _, _, _, _, _, h => by cases h
+  | _ + 1, 0, _, he, _, _, _ => by cases he
+  | n + 1, d + 1, e, he, Γ, x, h => by
+    refine hL.step ?_
+    simp only [lowerPlain] at h
+    cases hs : lowerStep S lc (lowerPlain S lc n) Γ e with
+    | none => rw [hs] at h; cases h
+    | some y =>
+      rw [lowerStep_extends (r' := L n) he (fun a ha => ?_) hs, ← hs]; exact h
+      cases hr : lowerPlain S lc n Γ a with
+      | none => exact .inl hr
+      | some z => exact .inr ((lowerPlain_lowerFn n d a ha hr).trans hr.symm)
 
 end
 
@@ -730,7 +975,7 @@ theorem invOkB_sound (c : Id) (ks : List LK) (h : invOkB S lc tys c ks = true) :
     | ok u => exact ⟨u, rfl⟩
     | error f => rw [hc] at h; cases h
   obtain ⟨u, hchk⟩ := hchk
-  refine ⟨p, fields, B, 1000, hinv, fun xs hn hxl n hn1000 => ?_⟩
+  refine ⟨p, fields, B, hinv, fun L _ => ⟨1000, fun xs hn hxl n hn1000 => ?_⟩⟩
   have hl : (fieldNames ks.length).length = xs.length := by rw [fieldNames_length, hxl]
   have hv : ∀ (i : Nat) (h : i < (fieldNames ks.length).length) (h' : i < xs.length),
       namesTy (fieldNames ks.length) (fields.map paramTy) (fieldNames ks.length)[i] =
@@ -746,7 +991,7 @@ theorem invOkB_sound (c : Id) (ks : List LK) (h : invOkB S lc tys c ks = true) :
     have hU' : inferWT S lc tys noInv (namesTy xs (fields.map paramTy)) J = .ok U := by
       rw [← okOf_ok, ← hs.ty, okOf_ok]; exact hU
     exact (inferWT_sound (by simp [noInv]) J _ U hU').fit hfit
-  obtain ⟨N, hN⟩ := (lower_accepts (lc := lc) hwt _ rfl).1
+  obtain ⟨N, hN⟩ := (lower_accepts (L := lowerPlain S lc) hwt _ rfl).1
   have hΓ : CtxAt S (namesTy xs (fields.map paramTy)) (varsCtx xs ks) := by
     intro z T hz
     have hz' : (xs.zip (fields.map paramTy)).lookup z = some T := hz
@@ -762,7 +1007,8 @@ theorem invOkB_sound (c : Id) (ks : List LK) (h : invOkB S lc tys c ks = true) :
     exact ⟨.Variable xs[i], ks[i], by simp [varsCtx, lookup_zip_names hn i hi hik],
       hkT i hiT hik⟩
   obtain ⟨J', h'⟩ := hN _ hΓ (max N 1000) (by omega)
-  rw [lower_fr 1000 J (instInv_fr _ _ _ hJ) (max N 1000) n (by omega) hn1000] at h'
+  rw [lowerPlain_fr 1000 J (instInv_fr _ _ _ hJ) (max N 1000) n (by omega) hn1000] at h'
+  have h' := lowerPlain_lowerFn (L := L) n 1000 J (instInv_fr _ _ _ hJ) h'
   exact ⟨J, hJ, J', by simp [h', atK, Sub]⟩
 
 /-- **The checker succeeds only if the expression is well typed**, with no assumption on the

@@ -112,16 +112,6 @@ theorem hv_strict1 {α : Type} {R : α → α → Prop} (hR : ∀ a, R a a) (g :
   · exact RR.refl hR _
   · rw [hg _ h1, hg _ h2]; exact trivial
 
-theorem hv_strict2 {α : Type} {R : α → α → Prop} (hR : ∀ a, R a a) (g : Value → Value → Result α)
-    (hl : ∀ a b, scalar a = false → g a b = .Stuck)
-    (hr : ∀ a b, scalar b = false → g a b = .Stuck) {a a' b b' : Value} (ha : HV O P a a')
-    (hb : HV O P b b') : RR R (g a b) (g a' b') := by
-  rcases hv_scalar_or ha with rfl | ⟨h1, h2⟩
-  · rcases hv_scalar_or hb with rfl | ⟨h3, h4⟩
-    · exact RR.refl hR _
-    · rw [hr _ _ h3, hr _ _ h4]; exact trivial
-  · rw [hl _ _ h1, hl _ _ h2]; exact trivial
-
 theorem hl_bisim : ∀ {xs us ys : List Value}, HL O P xs us → LRel (Bisim O P) us ys → HL O P xs ys
   | [], [], [], .nil, _ => .nil
   | _ :: _, _ :: _, _ :: _, .cons h t, ⟨hb, hbs⟩ => .cons (hv_bisim h hb) (hl_bisim t hbs)
@@ -271,15 +261,6 @@ theorem hm_any_closure : ∀ (xs : List MapEntry) {ys : List MapEntry}, HM O P x
   | .MapEntry k v :: xs, _, .cons h hv t => by
     simp only [any_contains_function_map, hv_contains_function k h, hv_contains_function v hv, hm_any_closure xs t]
 end
-
-theorem hl_without_functions : ∀ {xs ys : List Value}, HL O P xs ys →
-    HL O P (without_functions xs) (without_functions ys)
-  | _, _, .nil => .nil
-  | _, _, .cons (a := x) h t => by
-    simp only [without_functions, hv_contains_function x h]
-    split
-    · exact hl_without_functions t
-    · exact .cons h (hl_without_functions t)
 
 /-- The constructor of a value. -/
 def vkind : Value → Nat

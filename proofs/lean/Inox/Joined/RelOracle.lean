@@ -74,37 +74,6 @@ section
 variable {O : Oracle} {P : Program} {R S : Value → Value → Prop} (hO : O.SoundRest) {n : Int} {s : Nat} (HV : HVr O P R n s)
 include hO HV
 
-theorem rr_values_eq : ∀ {xs xs' ys ys' : List Value}, (∀ x ∈ xs, sizeOf x < s) →
-    (∀ y ∈ ys, sizeOf y < s) → RL R xs xs' → RL R ys ys' →
-    ER Eq (O.values_eq P n xs ys) (fun m => O.values_eq P m xs' ys')
-  | _, _, _, _, _, _, .nil, .nil => fun r hr =>
-    ⟨0, r, rfl, fun m _ => by dsimp only; rw [hO.values_eq] at hr ⊢; exact hr⟩
-  | _, _, _, _, _, _, .nil, .cons _ _ => fun r hr =>
-    ⟨0, r, rfl, fun m _ => by dsimp only; rw [hO.values_eq] at hr ⊢; exact hr⟩
-  | _, _, _, _, _, _, .cons _ _, .nil => fun r hr =>
-    ⟨0, r, rfl, fun m _ => by dsimp only; rw [hO.values_eq] at hr ⊢; exact hr⟩
-  | x :: _, x' :: _, y :: _, y' :: _, hsx, hsy, .cons hx tx, .cons hy ty => by
-    intro r hr
-    rw [hO.values_eq] at hr
-    dsimp only at hr
-    split at hr
-    · rename_i same heq
-      refine absorbV (HV x y x' y' (hsx x (.head _)) (hsy y (.head _)) hx hy same heq) ?_
-      intro b hb; subst hb
-      by_cases hs : same = true
-      · subst hs
-        rw [dite_eq_left rfl] at hr
-        refine absorbV (rr_values_eq (fun z hz => hsx z (.tail _ hz))
-          (fun z hz => hsy z (.tail _ hz)) tx ty r hr) ?_
-        intro c hc; subst hc
-        exact closeV 0 r (fun m _ h2 h1 => by dsimp only; rw [hO.values_eq]; simp only [h1, dite_true]; exact h2)
-          rfl
-      · rw [dite_eq_right hs] at hr
-        exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.values_eq]; simp only [h1, hs, Bool.false_eq_true, dite_false]; exact hr)
-          rfl
-    · cases hr
-    · cases hr
-
 theorem rr_set_contains {v v' : Value} (hv : sizeOf v < s) (hvv : R v v') :
     ∀ {xs xs' : List Value}, (∀ x ∈ xs, sizeOf x < s) → RL R xs xs' →
     ER Eq (O.set_contains P n xs v) (fun m => O.set_contains P m xs' v')

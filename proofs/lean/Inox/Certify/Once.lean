@@ -32,20 +32,13 @@ namespace Inox.Certify
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox Inox.Bridge Inox.Semantics Inox.Joined
 
-/-- A reading of the script, and whether its steps are checked and in the fragment
-(`TermSteps.check`, `sourceCheck`), which takes long on large certificates and which the verdict
-and the reports both ask, each computed where it is first needed. -/
+/-- A reading of the script, which the verdict and the reports both ask, computed where it is first
+needed. -/
 structure Reading where
   steps : Thunk (Except String TermSteps)
-  ok : Thunk Bool
 
-/-- The reading `t`, with whether its steps are in the fragment. -/
-def readingOf (t : Unit → Except String TermSteps) : Reading :=
-  let s : Thunk (Except String TermSteps) := Thunk.mk t
-  { steps := s
-    ok := Thunk.mk fun _ => match s.get with
-      | .ok r => sourceCheck r
-      | .error _ => false }
+/-- The reading `t`. -/
+def readingOf (t : Unit → Except String TermSteps) : Reading := ⟨Thunk.mk t⟩
 
 /-- The readings of the script with the hints `tups` and `h`: as they are (`base`), with the
 typings of the counterexamples closed (`fold`), and both without the conclusions of negated
@@ -67,29 +60,14 @@ def stepsOf (p : Parsed) (tups : List SmtEval.native_String) (h : FnHints) : Ste
 def tableOf (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) : List Steps :=
   (hintsOf certificate checked).map fun (tups, h) => stepsOf p tups h
 
-/-- `termsWhy`, where `ok` says whether the steps `r` are in the fragment. -/
-def termsWhyC [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok : Bool) :
-    Option String :=
-  if !(r.trusted.isEmpty && ok) then none else
-  match readInputKinds certificate with
-  | .ok (R0, sigsAt, plain) =>
-    readingsWhy certificate checked r (opReadings certificate (inputReadings R0 sigsAt plain)) <|>
-      bagsWhy certificate checked r R0
-  | .error _ => none
-
-theorem termsWhyC_eq [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) :
-    termsWhyC certificate checked r (sourceCheck r) = termsWhy certificate checked r := by
-  simp only [termsWhyC, termsWhy]
-  rfl
-
 /-- `foldsWhy` of the reading `b`, and `f` with the typings closed. -/
 def foldsWhyS [ByResults] (certificate : Logos.Sexp) (checked : Checked) (b f : Reading) : Option String :=
   match b.steps.get with
   | .ok r =>
-    termsWhyC certificate checked r b.ok.get <|>
+    termsWhy certificate checked r <|>
       if !r.foldable then none else
       match f.steps.get with
-      | .ok r' => termsWhyC certificate checked r' f.ok.get
+      | .ok r' => termsWhy certificate checked r'
       | .error _ => none
   | .error _ => none
 
@@ -109,8 +87,7 @@ theorem foldsWhyS_eq [ByResults] (certificate : Logos.Sexp) (checked : Checked)
   cases termSteps checked tups h with
   | error e => rfl
   | ok r =>
-    simp only [termsWhyC_eq]
-    cases termSteps checked tups { h with fold := true } <;> simp only [termsWhyC_eq]
+    cases termSteps checked tups { h with fold := true } <;> rfl
 
 theorem hintedWhyS_eq [ByResults] (certificate : Logos.Sexp) (checked : Checked)
     (tups : List SmtEval.native_String) (h : FnHints) :
@@ -151,11 +128,6 @@ def certifyWhyTotalP (certificate : Logos.Sexp) : Option String :=
   let certificate := shareTuples certificate
   solutionWhyWithW true certificate (acceptTable certificate)
 
-/-- The first of the readings of the script is the plain one (`plainHints`). -/
-theorem tableOf_cons (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) :
-    ∃ l, tableOf certificate checked p = stepsOf p [] (plainHints certificate checked) :: l :=
-  ⟨_, rfl⟩
-
 theorem inputSolutionWhyW_eq [ByResults] (certificate : Logos.Sexp) :
     inputSolutionWhyW certificate (acceptTable certificate) = inputSolutionWhy certificate := by
   unfold inputSolutionWhyW acceptTable inputSolutionWhy
@@ -168,7 +140,7 @@ theorem inputSolutionWhyW_eq [ByResults] (certificate : Logos.Sexp) :
         ((hintedWhyS certificate checked) ∘ fun x => stepsOf (parsed checked) x.1 x.2) =
         (hintsOf certificate checked).findSome?
           (fun (tups, h) => hintedWhy certificate checked tups h) := by
-      congr 1; funext x; exact hintedWhyS_eq certificate checked x.1 x.2
+      congr 1
     rw [h1]
 
 @[csimp] theorem certifyWhy_eq_P : @certifyWhy = @certifyWhyP := by

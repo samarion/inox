@@ -59,6 +59,20 @@ def baseC (r : TermSteps) : List SmtTerm := r.base.map __eo_to_smt
 /-- The steps of `r.fresh`, as the recognizers read them. -/
 def freshC (r : TermSteps) : List CStep := r.fresh.map cstep
 
+/-- `inEqOf`, from the clauses as SMT terms. -/
+def inEqC (B : List SmtTerm) (K : List (SmtTerm × Bool)) (a : SmtTerm) : Bool :=
+  (K.any fun p => match p with
+    | (.eq x y, true) => decide (x = a) || decide (y = a)
+    | _ => false) ||
+  B.any fun t => match t with
+    | .eq x y => decide (x = a) || decide (y = a)
+    | _ => false
+
+theorem inEqC_eq (r : TermSteps) (K : List (SmtTerm × Bool)) (a : SmtTerm) :
+    inEqC (baseC r) K a = inEqOf r K a := by
+  simp only [inEqC, inEqOf, baseC, List.any_map, Function.comp_def]
+  rfl
+
 mutual
 def dTrueC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (prem : SmtTerm) :
     Nat → SmtTerm → Bool
@@ -142,30 +156,30 @@ def sameC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (prem
           let rhs' := rhs
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           nonRegTerm c' && nonRegTerm rhs' &&
-          ((decide (c' = a) && !sa.contains rhs' && sameC B F K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameC B F K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameC B F K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameC B F K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameC B F K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameC B F K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqC B K a) && !sb.contains rhs') && sameC B F K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqC B K a) && !sb.contains c') && sameC B F K prem sa (b :: sb) n a c'))
         | .defineGuarded c g rhs =>
           let c' := c
           let rhs' := rhs
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           nonRegTerm c' && nonRegTerm rhs' &&
           dTrueC B F K prem n (g) &&
-          ((decide (c' = a) && !sa.contains rhs' && sameC B F K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameC B F K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameC B F K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameC B F K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameC B F K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameC B F K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqC B K a) && !sb.contains rhs') && sameC B F K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqC B K a) && !sb.contains c') && sameC B F K prem sa (b :: sb) n a c'))
         | .defineGuardedR c g rhs =>
           let c' := c
           let rhs' := rhs
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           nonRegTerm c' && nonRegTerm rhs' &&
           dTrueC B F K prem n (g) &&
-          ((decide (c' = a) && !sa.contains rhs' && sameC B F K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameC B F K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameC B F K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameC B F K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameC B F K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameC B F K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqC B K a) && !sb.contains rhs') && sameC B F K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqC B K a) && !sb.contains c') && sameC B F K prem sa (b :: sb) n a c'))
         | _ => false)
 
 end
@@ -252,7 +266,7 @@ theorem dC_eq (r : TermSteps) (prem : SmtTerm) : ∀ n,
       congr
       funext st
       cases st <;> simp [cstep]
-    · simp only [sameC, sameTermVia, ihT, ihS]
+    · simp only [sameC, sameTermVia, ihT, ihS, inEqC_eq]
       simp only [baseC, freshC, List.any_map, Function.comp_def]
       congr
       funext st

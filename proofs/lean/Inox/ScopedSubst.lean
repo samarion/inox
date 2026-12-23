@@ -20,28 +20,6 @@ namespace Inox.TypeSubst
 
 open Inox.Semantics Inox.Scoped Inox.Equivalent
 
-/-- An expression in scope of some variables names no type: substituting types leaves it alone. -/
-theorem esubst_scoped (σ : Id → Option Ty) : ∀ (s : Nat) (e : Expr) (X : List Id), sizeOf e < s →
-    inScope X e = true → esubst σ e = e
-  | 0, _, _, hs, _ => absurd hs (Nat.not_lt_zero _)
-  | s + 1, e, X, hs, h => by
-    have ihL : ∀ (es : List Expr) (X : List Id), sizeOf es < s → inScopeL X es = true →
-        esubsts σ es = es := by
-      intro es X hes hl
-      induction es with
-      | nil => rfl
-      | cons a es iha =>
-        simp only [inScopeL, Bool.and_eq_true] at hl
-        simp only [List.cons.sizeOf_spec] at hes
-        simp only [esubsts]
-        rw [esubst_scoped σ s a X (by omega) hl.1, iha (by omega) hl.2]
-    cases e <;> simp only [inScope, Bool.and_eq_true, Bool.false_eq_true, List.isEmpty_iff] at h <;>
-      (try casesm* _ ∧ _) <;> simp at hs <;>
-      simp only [esubst] <;> (try subst_vars) <;> (try simp only [dsubsts]) <;>
-      (repeat' (first
-        | rw [esubst_scoped σ s _ _ (by omega) (by assumption)]
-        | rw [ihL _ _ (by omega) (by assumption)]))
-
 /-- Two closures of a lambda whose parameters and body name no type parameter, with the same
 captured values, are equivalent whatever types their environments bind. -/
 theorem ev_tyfree_clo {ps : List Param} {b : Expr} (hpp : psubst unitS ps = ps)
@@ -63,11 +41,6 @@ theorem ev_tyfree_clo {ps : List Param} {b : Expr} (hpp : psubst unitS ps = ps)
       · exact dy x y hm
     subst hxy
     exact lookup_refl _ _ fun v _ => eqv_refl v
-
-theorem same_tyfree_clo {ps : List Param} {b : Expr} (hpp : psubst unitS ps = ps)
-    (hb : esubst unitS b = b) (tys tys' : List TypeBinding) (vars : List Binding) :
-    Inox.Classes.Same (.ClosureV ps b (.Env tys vars)) (.ClosureV ps b (.Env tys' vars)) :=
-  .step (ev_tyfree_clo hpp hb tys tys' vars)
 
 mutual
 /-- The type names no type parameter and has no refinement or dependent subterm. -/
@@ -107,12 +80,5 @@ theorem dsubsts_plain (σ : Id → Option Ty) : ∀ {ts : List Ty}, plainTys ts 
     simp only [plainTys, Bool.and_eq_true] at h
     simp [dsubsts, dsubst_plain σ h.1, dsubsts_plain σ h.2]
 end
-
-theorem psubst_plain (σ : Id → Option Ty) : ∀ {ps : List Param},
-    (param_types ps).all plainTy = true → psubst σ ps = ps
-  | [], _ => rfl
-  | .Param x t :: ps, h => by
-    simp only [param_types, List.all_cons, Bool.and_eq_true] at h
-    simp [psubst, dsubst_plain σ h.1, psubst_plain σ h.2]
 
 end Inox.TypeSubst

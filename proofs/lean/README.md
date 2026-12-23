@@ -131,8 +131,9 @@ import all Inox.Semantics
 ## The parts of this description
 
 - [What is proved](doc/proved.md): what `inox-check` checks and the theorems about the script of a certificate.
-- [The bridge to the semantics (partly proved)](doc/bridge.md): how the terms that Logos reads relate to the semantics of Inox: the fragment, the translation, the intended model.
-- [What is proved of it so far](doc/bridge-proved.md): the theorems of the bridge, module by module, and how `inox-solution` runs their checks.
+- [The bridge to the semantics](doc/bridge.md): how the terms that Logos reads relate to the semantics of Inox: the fragment, the translation, the intended model.
+- [The theorems of the bridge](doc/bridge-proved.md): the verdict on a certificate, the modules of the bridge, and how `inox-solution` runs their checks.
+- [The rules of the unrolling](doc/rules.md): how the facts of a script are shown to hold in the intended model of a solution.
 - [The input and the encoders](doc/input.md): what is checked and proved between the input of a certificate and the script: the encoders, the steps of the simplification, function values, the lowering to the query.
 - [What the checker covers of what Inox can emit](doc/coverage.md): each expression of the semantics, kind of rule and rule of a step of the simplification, with what the checker has of it; written and checked by [`coverage.py`](coverage.py).
 - [The lowering of the input to the query](doc/lowering.md): what expressions, types and values are lowered to, the theorems about it, and how the link reads and checks it.

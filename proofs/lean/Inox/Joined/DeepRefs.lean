@@ -28,8 +28,10 @@ symbol holds of has a component of the type of the component, contracts included
 script may refute for the lambda. The symbols of the types of function values say the same of the
 function values themselves (`symFnRefs`).
 
-The terms of these calls are of the types of the symbols too where their parts are (`builtRefs`), as
-where the body of a function has a tuple of a parameter, which no term of the input is.
+The terms of the calls of the symbols of types of tuples, sets and maps are of these types too where
+their parts are (`builtRefs`), as where the body of a function has a tuple of a parameter, or merges two
+maps, which no term of the input is. And those of the calls of the symbols of types without refinements
+are of these types whatever they are (`freeRefs`).
 -/
 
 namespace Inox.Joined
@@ -97,15 +99,13 @@ def symFnRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig
       | _, _ => []
     | _ => []
 
-/-- `T` is a type of tuples, sets or maps that hold function values. -/
-def deepFnTy : Ty → Bool
-  | .TupleType Ts => !Inox.Simplified.noFnTy (.TupleType Ts)
-  | .SetType T => !Inox.Simplified.noFnTy T
-  | .MapType A B => !(Inox.Simplified.noFnTy A && Inox.Simplified.noFnTy B)
+/-- `T` is a type of tuples, sets or maps. -/
+def isCollTy : Ty → Bool
+  | .TupleType _ | .SetType _ | .MapType _ _ => true
   | _ => false
 
-/-- The typings of the terms of the calls `cs` of the typing symbols of types of tuples, sets and maps
-that hold function values, at these types, each unless one of the conditions `ways` holds. -/
+/-- The typings of the terms of the calls `cs` of the typing symbols of types of tuples, sets and maps,
+at these types, each unless one of the conditions `ways` holds. -/
 def builtRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     List (List SmtTerm × TRef) :=
@@ -113,7 +113,7 @@ def builtRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
   let S := sigsR r
   cs.flatMap fun
     | .Apply h z => L.tys.flatMap fun (g, _, T) =>
-      if deepFnTy T then
+      if isCollTy T then
         match S.find? (fun s => s.name == g) with
         | some s => match s.params.map Prod.snd with
           | [A] =>
@@ -170,6 +170,73 @@ theorem builtRefs_ok [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L
   rcases hw _ _ _ _ hz _ _ hG1 with ⟨x, hx, hxt⟩ | h
   · exact .inl ⟨x, List.mem_append_right _ hx, hxt⟩
   exact .inr ⟨[], trivial, h⟩
+
+/-- The typings of the terms of the calls `cs` of the typing symbols of types all of whose sort's values
+are what a value of the type is lowered to (`Link.freeElem`), at these types: they hold whatever the term
+is. -/
+def freeRefs (R : InputRead) (r : TermSteps) (L : Link) (cs : List SmtTerm) : List TRef :=
+  let D := dataOf r
+  let ns := Inox.TypedTerms.plainNames (L.refinements R) D
+  let Ts := L.tys.filterMap fun (g, _, T) =>
+    if isFnTy T then none else match L.freeElem R r T with
+      | some (T', k) =>
+        if fieldDataN ns D && fieldTyN ns T' && bindsTy D T' && smtNoReal (trT D T') then some (nm g, T, T', k)
+        else none
+      | none => none
+  if Ts.isEmpty then [] else cs.flatMap fun
+    | .Apply (.UConst n _) z => Ts.filterMap fun (g, T, T', k) =>
+      if n = g ∧ __smtx_typeof z = trT D T' ∧ trT D T' ≠ .None then some ⟨[], [], z, k, T, T'⟩ else none
+    | _ => []
+
+/-- The typings of `freeRefs` hold. -/
+theorem freeRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hty : LogosTyping)
+    (hD : DataOk (dataOf r)) (hFo : FoData (dataOf r)) (hL : LinkTruth O R r L G) {M : SmtModel}
+    (hw : model_wf M) (cs : List SmtTerm) :
+    RefsHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (freeRefs R r L cs) := by
+  intro t ht
+  unfold freeRefs at ht
+  simp only at ht
+  split at ht
+  · cases ht
+  obtain ⟨c, -, ht⟩ := List.mem_flatMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  next n _ z =>
+  obtain ⟨⟨g, T, T', k⟩, hT, ht⟩ := List.mem_filterMap.mp ht
+  simp only at ht
+  split at ht
+  swap
+  · cases ht
+  next hz =>
+  obtain ⟨-, hz⟩ := hz
+  cases ht
+  obtain ⟨⟨g0, k0, T0⟩, -, hT⟩ := List.mem_filterMap.mp hT
+  simp only at hT
+  split at hT
+  · cases hT
+  next hfn =>
+  split at hT
+  swap
+  · cases hT
+  next T1 k1 hf =>
+  split at hT
+  swap
+  · cases hT
+  next hc =>
+  cases hT
+  simp only [Bool.and_eq_true] at hc
+  obtain ⟨⟨⟨hns, hT1⟩, hb⟩, hR⟩ := hc
+  simp only [bindsTy, Bool.and_eq_true] at hb
+  have hFT := Inox.Bridge.fragTy_of_kind hFo hb.1
+  obtain ⟨h1, h2⟩ := canonical_of_typeof hty hw hz.1 hz.2
+  obtain ⟨w, hwe, hwT, hwn⟩ := QBindTy.value_of_typeof hD (qTyB_spec hb.2) hFT hR h1 h2
+  obtain ⟨v, hv, hvk⟩ := hL.free _ _ _ (by simpa using hfn) hf (.Env [] []) w
+    (typed_plainOn hO hTW hD hns (progData_programWithR _ _ _ _ _) plainOn_programWithR _ _ _ _
+      (Nat.lt_succ_self _) hT1 hFT hwT hwn)
+  exact ⟨[], trivial, v, w, hwe.symm, hwT, ⟨hv, vk_all hvk⟩, hvk⟩
 
 /-- The typings of `deepRefs` hold. -/
 theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
@@ -345,5 +412,8 @@ theorem deepRefs_interps [ByResults] (R : InputRead) (is : List Interpretation) 
 theorem builtRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     builtRefs { R with interps := is } r L V ways cs = builtRefs R r L V ways cs := rfl
+
+theorem freeRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (cs : List SmtTerm) : freeRefs { R with interps := is } r L cs = freeRefs R r L cs := rfl
 
 end Inox.Joined

@@ -72,19 +72,6 @@ theorem lowerT_fn {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value
   | .FunctionType Ts U, _ => ⟨.FunctionType Ts U, rfl, by simp only [lowerT]⟩
   | .PiType qs U, _ => ⟨.PiType qs U, rfl, by simp only [lowerT, lowerV]⟩
 
-theorem fieldKindOfTy_fn {nm : Id → List Ty → Id} : ∀ {T : Ty}, isFnTy T = true →
-    fieldKindOfTy nm T = .any
-  | .FunctionType _ _, _ | .PiType _ _, _ => rfl
-  | .RefinementType _ B _, h => by simp only [fieldKindOfTy]; exact fieldKindOfTy_fn (T := B) h
-
-/-- The kind of a field of function values: of their codes, or any value. -/
-theorem fieldKind_arrow' {L : Link} {R : InputRead} {i f : Id} {T : Ty} (h : isFnTy T = true) :
-    L.fieldKind R i (.Param f T) = .any ∨ ∃ g, L.fieldKind R i (.Param f T) = .code g := by
-  rw [fieldKind_arrow L R h]
-  unfold Link.fieldKind0
-  cases hψ : L.ψ.lookup (L.fieldKey i f) <;> cases hv : (R.fvTy (L.fieldKey i f)).isNone <;>
-    simp [h, hψ, hv, fieldKindOfTy_fn h]
-
 /-- The type at which a field of function values is lowered, and the type of the function values
 of the field at the instance, have one erasure. -/
 theorem erase_fnField {tparams : List Id} {Us : List Ty} {T0 : Ty} :
@@ -125,19 +112,6 @@ theorem dataSorts_kinds_noClo {L : Link} {R : InputRead}
     (nfn_of_plainField hpf)]
   exact noCloK_plainField (A := L.ins R) (fun s hs =>
     (plainSort_spec (hS s hs)).choose_spec.choose_spec.choose_spec.2.2.1) hpf
-
-/-- The kind of a field of a type of `PlainFieldE S A` is of a value without function values. -/
-theorem noCloK_plainFieldE {S : List Id} {A : Insts} :
-    ∀ {T : Ty}, PlainFieldE S A T → NoCloK (· ∈ S) (fieldKindOfTy A.name T)
-  | .IntegerType, _ => .int
-  | .BooleanType, _ => .bool
-  | .ADTType _ _, h => .data h.1
-  | .RefinementType _ T _, h => by
-    simpa only [fieldKindOfTy] using noCloK_plainFieldE (T := T) h
-  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
-  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
-  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h
-  | .PiType _ _, h | .SigmaType _ _, h => h.elim
 
 /-- A value of the datatype `s` is a value of a constructor of `s`, of fields of the types of its
 parameters, where the type parameters of the sort are bound to the type arguments. -/

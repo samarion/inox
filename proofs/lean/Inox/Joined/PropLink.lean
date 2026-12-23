@@ -59,30 +59,11 @@ def fnKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → Op
   | .Lambda _ _, .FunctionInvocation c _ _ | .Lambda _ _, .Variable c => (S.lams c).map (·.2.2)
   | e, _ => (lower S (fun _ _ => none) 1000 Γ e).map Prod.snd
 
-/-- Whether the extensional equality of `a` and `b` is lowered to the equality of `a'` and `b'`:
-both are lowered at the same kind of function values. -/
-def extLow (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool) (a b a' b' : Expr) :
-    Bool :=
-  match fnKindOf S Γ a a', fnKindOf S Γ b b' with
-  | some k, some k' =>
-    Fk a a' k && Fk b b' k && LK.eqB k k'
-  | _, _ => false
-
 /-- Kinds of function values whose integers can be compared: closures of distinct functions, or
 codes of the same dispatcher. -/
 def extCompat : LK → LK → Bool
   | .fn _ _, .fn _ _ => true
   | k, k' => LK.eqB k k'
-
-/-- Whether the extensional equality of `a` and `b`, where it doesn't hold, is lowered to the
-equality of `a'` and `b'`: each is lowered at a kind of function values of its own. Function values
-of distinct kinds call distinct functions, so their integers differ. -/
-def extLowN (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool) (a b a' b' : Expr) :
-    Bool :=
-  match fnKindOf S Γ a a', fnKindOf S Γ b b' with
-  | some k, some k' =>
-    Fk a a' k && Fk b b' k' && extCompat k k'
-  | _, _ => false
 
 /-- The kind of the elements of a set expression that is lowered from `s` to `s'`: that of its first
 element of a kind that `fnKindOf` tells, or that of the elements of the kind of a set that is no
@@ -98,6 +79,31 @@ def extElKind (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → O
   | s, s' => match fnKindOf S Γ s s' with
     | some (.mset _ e) => some e
     | _ => none
+
+/-- The kinds at which the operands of an extensional equality that is lowered to one of `a'` and `b'`
+may be lowered: those that `fnKindOf` tells of either, and sets of the kinds that `extElKind` tells of
+the elements of either. -/
+def extKinds (S : LSig) (Γ : Id → Option (Expr × LK)) (a b a' b' : Expr) : List LK :=
+  ((fnKindOf S Γ a a').toList ++ (fnKindOf S Γ b b').toList) ++
+    ((extElKind S Γ a a').toList ++ (extElKind S Γ b b').toList).map (LK.mset none)
+
+/-- Whether the extensional equality of `a` and `b` is lowered to the equality of `a'` and `b'`:
+both are lowered at one of the kinds that either tells. -/
+def extLow (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool) (a b a' b' : Expr) :
+    Bool :=
+  (extKinds S Γ a b a' b').any fun k => Fk a a' k && Fk b b' k
+
+/-- Whether the extensional equality of `a` and `b`, where it doesn't hold, is lowered to the
+equality of `a'` and `b'`: both at one of the kinds that either tells, whose values can be compared,
+or each at a kind of function values of its own. Function values of distinct kinds call distinct
+functions, so their integers differ. -/
+def extLowN (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool) (a b a' b' : Expr) :
+    Bool :=
+  (extKinds S Γ a b a' b').any (fun k => Fk a a' k && Fk b b' k && extCompat k k) ||
+  match fnKindOf S Γ a a', fnKindOf S Γ b b' with
+  | some k, some k' =>
+    Fk a a' k && Fk b b' k' && extCompat k k'
+  | _, _ => false
 
 /-- Whether the extensional membership of `a` in `s` is lowered to that of `a'` in `s'`: at the kind
 `k` of `a`, or of the elements of `s`, `a` is lowered to `a'`, and `s` to `s'` as a set of elements of
@@ -717,32 +723,11 @@ theorem ftruth_extSubsetOf {A : Asm} {O : Oracle} {P : Program} {f : Int} {env :
   · cases h
   · cases h
 
-theorem feval_setA_eq {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {e : Expr} {s : Value} (h : feval_setA A G O P fuel env e = .Ok s) :
-    ∃ base xs, s = .SetV base xs ∧ fevalA A G O P fuel env e = .Ok (.SetV base xs) := by
-  rw [feval_setA] at h
-  split at h
-  · next v hv =>
-    split at h
-    · cases h; exact ⟨_, _, rfl, hv⟩
-    · cases h
-  · cases h
-  · cases h
-
 theorem feval_setA_of_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {e : Expr} {base : Ty} {xs : List Value}
     (h : fevalA A G O P fuel env e = .Ok (.SetV base xs)) :
     feval_setA A G O P fuel env e = .Ok (.SetV base xs) := by
   rw [feval_setA, h]
-
-theorem feval_setA_empty {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {b : Ty} :
-    feval_setA A G O P fuel env (.FiniteSet [] b) =
-      .Ok (.SetV (O.resolve (env_types env) b) []) := by
-  rw [feval_setA, fevalA]
-  unfold feval_listA
-  unfold set_insert_all
-  rfl
 
 theorem extMemLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
     (hL : ∀ e e' k, Fk e e' k = true → ∀ v, fevalA A Gs O P f env e = .Ok v →
@@ -809,15 +794,6 @@ theorem feval_eq_bools (hO : O.Sound) {m : Int} {a b : Expr} {s t : Bool}
   simp only
   rw [hO.value_eq]
   cases s <;> cases t <;> simp
-
-/-- The expressions of `boolQ` are of the type of the Booleans. -/
-theorem boolQ_tyE {Γ : List (Id × Ty)} : ∀ {e : Expr}, Inox.Bridge.boolQ e = true → tyE D Sq Γ e = .BooleanType
-  | e, h => by
-    cases e with
-    | IfExpr _ a _ => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
-    | Assume _ b => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
-    | PropAssume _ b => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
-    | _ => simp_all [Inox.Bridge.boolQ, tyE]
 
 theorem ph_assume {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.BoolV true))
     (h : PH O G Pq D Sq Γq env' m b) (hs : evalShape true b = true) :
@@ -1359,17 +1335,13 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         ⟨ps, ps', hp, hp', hP0, hN0, hsh⟩ | ⟨a, s, a', s', rfl, rfl, hq⟩ |
         ⟨s1, s2, s1', s2', rfl, rfl, hq⟩ | rfl | hq | hq
       · -- an extensional equality that holds
-        unfold extLow at hq
-        split at hq
-        · next k k' hk hk' =>
-          simp only [Bool.and_eq_true] at hq
-          obtain ⟨⟨hf, hf'⟩, _⟩ := hq
-          obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
-          obtain ⟨x', hx', N1, h1⟩ := hL a a' k (.inl hf) x hx
-          obtain ⟨y', hy', N2, h2⟩ := hL b b' k (.inl hf') y hy
-          exact ⟨max N1 N2, fun m hm => hEqP k x y x' y' a b a' b' m hf hf' hx' hy' hxy
-            (h1 m (le_trans (le_max_left _ _) hm)) (h2 m (le_trans (le_max_right _ _) hm))⟩
-        · cases hq
+        obtain ⟨k, -, hq⟩ := List.any_eq_true.mp hq
+        obtain ⟨hf, hf'⟩ := Bool.and_eq_true_iff.mp hq
+        obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
+        obtain ⟨x', hx', N1, h1⟩ := hL a a' k (.inl hf) x hx
+        obtain ⟨y', hy', N2, h2⟩ := hL b b' k (.inl hf') y hy
+        exact ⟨max N1 N2, fun m hm => hEqP k x y x' y' a b a' b' m hf hf' hx' hy' hxy
+          (h1 m (le_trans (le_max_left _ _) hm)) (h2 m (le_trans (le_max_right _ _) hm))⟩
       · -- a negation
         rw [ftruthA] at hh
         split at hh
@@ -1581,17 +1553,22 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
       · -- under an assumption, a binding or a conditional, or an equivalence
         simpa using wrapLow_sound hO hAL hB' (hBA γ env hInv) hGd hInv (fun x v γ' w => hExt γ env x v γ' w hInv) ihP' ihN' false hX hq hh
       · -- an extensional equality that doesn't hold
-        unfold extLowN at hq
-        split at hq
-        · next k k' hk hk' =>
-          simp only [Bool.and_eq_true] at hq
-          obtain ⟨⟨hf, hf'⟩, hc⟩ := hq
-          obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
-          obtain ⟨x', hx', N1, h1⟩ := hL a a' k (.inr hf) x hx
-          obtain ⟨y', hy', N2, h2⟩ := hL b b' k' (.inr hf') y hy
-          exact ⟨max N1 N2, fun m hm => hEqN k k' x y x' y' a b a' b' m hf hf' hc hx' hy' hxy
-            (h1 m (le_trans (le_max_left _ _) hm)) (h2 m (le_trans (le_max_right _ _) hm))⟩
-        · cases hq
+        obtain ⟨k, k', hf, hf', hc⟩ : ∃ k k', FkN γ a a' k = true ∧ FkN γ b b' k' = true ∧
+            extCompat k k' = true := by
+          rcases Bool.or_eq_true_iff.mp hq with hq | hq
+          · obtain ⟨k, -, hq⟩ := List.any_eq_true.mp hq
+            simp only [Bool.and_eq_true] at hq
+            exact ⟨k, k, hq.1.1, hq.1.2, hq.2⟩
+          · split at hq
+            · next k k' _ _ =>
+              simp only [Bool.and_eq_true] at hq
+              exact ⟨k, k', hq.1.1, hq.1.2, hq.2⟩
+            · cases hq
+        obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
+        obtain ⟨x', hx', N1, h1⟩ := hL a a' k (.inr hf) x hx
+        obtain ⟨y', hy', N2, h2⟩ := hL b b' k' (.inr hf') y hy
+        exact ⟨max N1 N2, fun m hm => hEqN k k' x y x' y' a b a' b' m hf hf' hc hx' hy' hxy
+          (h1 m (le_trans (le_max_left _ _) hm)) (h2 m (le_trans (le_max_right _ _) hm))⟩
       · -- a negation
         rw [ftruthA] at hh
         split at hh
