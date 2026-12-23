@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Closures
 import Inox.Extensional
+import Inox.Steps.OpLams
 import Inox.Steps.RenameLam
 
 /-!
@@ -499,10 +500,11 @@ theorem refinesT_of_truth {Fs : List Fact} {e e' : Expr}
 end
 
 /-- `e` after the step `s0`, if it holds: by `Closures.stepX`, or in the bodies of the lambdas of
-extensional equalities and between equal lambdas (`stepL`). -/
+extensional equalities and between equal lambdas (`stepL`), or as an operation of a quantifier that
+becomes the application of a lambda (`OpLams.stepO`). -/
 def stepXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
     (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
-  (stepX cs ss fns fe Fs e s0).or (stepL cs ss fe s0 s0.pos e)
+  ((stepX cs ss fns fe Fs e s0).or (stepL cs ss fe s0 s0.pos e)).or (Inox.Steps.OpLams.stepO cs ss fe s0 s0.pos e)
 
 /-- `e` after the steps `ss`, if each of them holds (`stepXL`). -/
 def stepsApplyXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
@@ -525,6 +527,9 @@ theorem stepXL_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns 
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
     (h : stepXL cs ss fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
+  rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+  swap
+  · exact Inox.Steps.OpLams.stepO_refines hO hP hfe h
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
   · exact stepX_refines hO hTW hP hfe Fs s0 e e1 h
   · exact refinesT_of_truth (stepL_truth hO hTW hP (fun h => isExt_of_funEq (hfe' h)) s0 _ e e1 h)
