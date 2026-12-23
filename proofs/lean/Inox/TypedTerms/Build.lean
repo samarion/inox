@@ -1323,8 +1323,8 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
       have hw' := hw
       simp only [HasV] at hw
       obtain ⟨rfl, rfl, h1, h2, h3⟩ := hw
-      refine .inr ⟨_, _, he, fun _ => ⟨hw', vk_sub hk ⟨⟨_, rfl⟩, rfl⟩⟩,
-        (has_type_prim hO hTW (by simp)).mpr ?_, vk_sub hk ⟨⟨_, rfl⟩, rfl⟩⟩
+      refine .inr ⟨_, _, he, fun _ => ⟨hw', vk_sub hk ⟨⟨_, rfl, h1, h2, h3⟩, rfl⟩⟩,
+        (has_type_prim hO hTW (by simp)).mpr ?_, vk_sub hk ⟨⟨_, rfl, h1, h2, h3⟩, rfl⟩⟩
       simp [prim_has_type, pow2_eq (Int.le_of_lt h1), h2, h3]
     · exact leaf (fun _ hx => by cases hx) hG
   · -- a refinement

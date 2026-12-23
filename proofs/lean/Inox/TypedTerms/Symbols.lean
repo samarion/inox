@@ -395,13 +395,29 @@ theorem scalK_type {k : LK} (hk : scalK k = true) {B : Ty} {x y : Value} (hx : I
   cases k <;> simp only [scalK, LK.primLike, Bool.or_false, Bool.false_or, Bool.false_eq_true] at hk
   case any => exact vk_any.mpr (.prim hy)
   case prim => exact ⟨hy, rfl⟩
-  all_goals
-    simp only [VK] at h
-    first
-      | obtain ⟨⟨_, rfl⟩, -⟩ := h
-      | obtain ⟨⟨_, _, rfl⟩, -⟩ := h
+  all_goals simp only [VK] at h
+  case int | bool =>
+    obtain ⟨⟨_, rfl⟩, -⟩ := h
     cases B <;> simp only [HasV] at hxB
     cases y <;> simp_all [HasV, VK]
+  case real =>
+    obtain ⟨⟨_, _, rfl, -⟩, -⟩ := h
+    cases B <;> simp only [HasV] at hxB
+    cases y <;> simp only [HasV] at hyB
+    obtain ⟨q, rfl, rfl⟩ := hyB
+    exact ⟨⟨_, _, rfl, rat_canon q⟩, rfl⟩
+  case bv =>
+    obtain ⟨⟨_, rfl, -⟩, -⟩ := h
+    cases B <;> simp only [HasV] at hxB
+    cases y <;> simp only [HasV] at hyB
+    obtain ⟨rfl, rfl, -⟩ := hxB
+    obtain ⟨rfl, rfl, hb⟩ := hyB
+    exact ⟨⟨_, rfl, hb⟩, rfl⟩
+  case str =>
+    obtain ⟨⟨_, rfl, -⟩, -⟩ := h
+    cases B <;> simp only [HasV] at hxB
+    cases y <;> simp only [HasV] at hyB
+    exact ⟨⟨_, rfl, hyB⟩, rfl⟩
 
 /-- A value of a scalar type of the input is one of that of the query. -/
 theorem hasV_of_scal {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :

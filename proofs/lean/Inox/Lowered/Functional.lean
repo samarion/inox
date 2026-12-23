@@ -91,7 +91,11 @@ theorem vkF_fnD (hE : FoCtors E K.kinds)
     obtain ⟨i, _, rfl, rfl⟩ := h1
     obtain ⟨j, _, h, rfl⟩ := h2
     cases h; simp [canonD]
-  case char | sbv | fp | rm =>
+  case char | sbv | fp =>
+    obtain ⟨i, rfl, rfl, -⟩ := h1
+    obtain ⟨j, h, rfl, -⟩ := h2
+    cases h; rfl
+  case rm =>
     obtain ⟨i, rfl, rfl⟩ := h1
     obtain ⟨j, h, rfl⟩ := h2
     cases h; rfl

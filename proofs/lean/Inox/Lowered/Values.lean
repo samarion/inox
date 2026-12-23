@@ -354,7 +354,8 @@ theorem vk_primLike {K : CMap} {CT : DCodes} {T : Id → Option (Id × List Ty �
     (hk : k.primLike = true) {v : Value} (h : Has T Cd k v) : VK K C k v v CT := by
   cases h <;> simp only [LK.primLike, Bool.false_eq_true] at hk
   case prim h => exact ⟨h, rfl⟩
-  case real => exact ⟨⟨_, _, rfl⟩, rfl⟩
+  case real h => exact ⟨⟨_, _, rfl, h⟩, rfl⟩
+  case bv h | str h => exact ⟨⟨_, rfl, h⟩, rfl⟩
   all_goals exact ⟨⟨_, rfl⟩, rfl⟩
 
 /-- A construction is lowered to one of the constructor of `K`. -/

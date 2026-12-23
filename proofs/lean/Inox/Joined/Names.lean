@@ -1653,27 +1653,16 @@ theorem primKeyTy_spec {T : Ty} (h : primKeyTy T = true) :
     primElTy T = true ∧ ∀ cs ss, argTyOk cs ss T = true := by
   cases T <;> simp_all [primKeyTy, primElTy, argTyOk, argTyOk0]
 
-/-- A type of keys of maps whose values of its kind are the same where they are the same SMT value:
-a real or a string of the kind may be no value of the type, and share the SMT value of one. -/
-def injKeyTy : Ty → Bool
-  | .IntegerType | .BooleanType => true
-  | .BVType s w => !s && decide (0 < w)
-  | _ => false
-
-theorem injKeyTy_prim {T : Ty} (h : injKeyTy T = true) : primKeyTy T = true := by
-  cases T <;> simp_all [injKeyTy, primKeyTy, primElTy]
-
 /-- The types of sets and maps that the typing symbols of the query decide at their lowerings: of
-primitive elements, maybe refined, keys of `injKeyTy`, without refinements, as the SMT value of a
-map says nothing of a key of the default, and refinements of such types by predicates that type
-check. -/
+primitive elements, maybe refined, primitive keys without refinements, as the SMT value of a map says
+nothing of a key of the default, and refinements of such types by predicates that type check. -/
 def collTy (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .RefinementType x B p => collTy fs cs ss B &&
     match tcE cs ss (gtOf fs cs ss p) [] [(x, B)] p with
     | some .BooleanType => true
     | _ => false
   | .SetType E => primElTy E
-  | .MapType K V => injKeyTy K && primElTy V
+  | .MapType K V => primKeyTy K && primElTy V
   | _ => false
 
 /-- The types of sets and maps without refinements. -/

@@ -313,13 +313,26 @@ inductive PK where
   | str
 deriving DecidableEq
 
-/-- The value `v` is a primitive value of the kind `p`. -/
+/-- The fraction of `n` by `d` is one that the semantics gives: reduced, of a positive denominator. -/
+def RealOk (n d : Int) : Prop := 0 < d ∧ Inox.Semantics.gcd (Inox.Semantics.abs n) d = 1
+
+/-- The characters `xs` are those of a string that Inox types: of codes below `196608`. -/
+def StrOk (xs : List Int) : Prop := ∀ c ∈ xs, 0 ≤ c ∧ c < 196608
+
+/-- The number `x` is that of a bit-vector of the width `w` that Inox types. -/
+def BvOk (w x : Int) : Prop := 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat
+
+/-- The bits `x` are those of a floating-point number of `e` and `s` bits that Inox types: of its
+width, with the one encoding of NaN. -/
+def FpBits (e s x : Int) : Prop := (0 ≤ x ∧ x < 2 ^ (e + s).toNat) ∧ fp_canonical e s x = x
+
+/-- The value `v` is a primitive value of the kind `p`, one that Inox types. -/
 def PK.ofV : PK → Value → Prop
   | .int, v => ∃ i, v = .IntV i
   | .bool, v => ∃ b, v = .BoolV b
-  | .real, v => ∃ n d, v = .RealV n d
-  | .bv s w, v => ∃ x, v = .BVV s w x
-  | .str, v => ∃ xs, v = .StringV xs
+  | .real, v => ∃ n d, v = .RealV n d ∧ RealOk n d
+  | .bv s w, v => ∃ x, v = .BVV s w x ∧ BvOk w x
+  | .str, v => ∃ xs, v = .StringV xs ∧ StrOk xs
 
 /-- The lists `xs` and `xs'` are related by `R`, position by position. -/
 def Pw (R : Value → Value → Prop) : List Value → List Value → Prop
@@ -1517,14 +1530,14 @@ def AtomR (C : Codes) (CT : DCodes) : LK → Value → Value → Prop
   | .int, v, v' => (∃ i, v = .IntV i) ∧ v' = v
   | .prim, v, v' => IsPrim v = true ∧ v' = v
   | .bool, v, v' => (∃ b, v = .BoolV b) ∧ v' = v
-  | .bv s w, v, v' => (∃ x, v = .BVV s w x) ∧ v' = v
-  | .real, v, v' => (∃ n d, v = .RealV n d) ∧ v' = v
-  | .str, v, v' => (∃ xs, v = .StringV xs) ∧ v' = v
+  | .bv s w, v, v' => (∃ x, v = .BVV s w x ∧ BvOk w x) ∧ v' = v
+  | .real, v, v' => (∃ n d, v = .RealV n d ∧ RealOk n d) ∧ v' = v
+  | .str, v, v' => (∃ xs, v = .StringV xs ∧ StrOk xs) ∧ v' = v
   | .wrap w, v, v' => ∃ i tps, v = .GenericV w.1 i ∧ v' = .ADTV w.2 tps [.IntV i]
-  | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
+  | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c ∧ BvOk 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
-  | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
-  | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
+  | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x ∧ BvOk w x
+  | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x ∧ FpBits e s x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
   | .code h, v, v' => CodeR (codesAt CT h C) v v'
   | .fn h n, v, v' => ∃ j ps, CodeR (codesAt CT h C) v (.IntV j) ∧ v' = mkClo h ps j ∧
@@ -1566,9 +1579,9 @@ def VK (K : CMap) (C : Codes) (k : LK) (v v' : Value) (CT : DCodes := DCodes.all
   | .int, v, v' => (∃ i, v = .IntV i) ∧ v' = v
   | .prim, v, v' => IsPrim v = true ∧ v' = v
   | .bool, v, v' => (∃ b, v = .BoolV b) ∧ v' = v
-  | .bv s w, v, v' => (∃ x, v = .BVV s w x) ∧ v' = v
-  | .real, v, v' => (∃ n d, v = .RealV n d) ∧ v' = v
-  | .str, v, v' => (∃ xs, v = .StringV xs) ∧ v' = v
+  | .bv s w, v, v' => (∃ x, v = .BVV s w x ∧ BvOk w x) ∧ v' = v
+  | .real, v, v' => (∃ n d, v = .RealV n d ∧ RealOk n d) ∧ v' = v
+  | .str, v, v' => (∃ xs, v = .StringV xs ∧ StrOk xs) ∧ v' = v
   | .any, v, v' => AnyR K C (VKw K C CT) v v'
   | .data s, v, v' => DataR K (VKw K C CT) s v v'
   | .code h, v, v' => CodeR (codesAt CT h C) v v'
@@ -1582,12 +1595,12 @@ def VK (K : CMap) (C : Codes) (k : LK) (v v' : Value) (CT : DCodes := DCodes.all
   | .mmap _ _ k w, .MapV _ _ xs d, .MapV _ _ xs' d' =>
     LookRel (fun x x' => VK K C k x x' CT) (fun x x' => VK K C w x x' CT) xs d xs' d'
   | .mmap _ _ _ _, _, _ => False
-  | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
+  | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c ∧ BvOk 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
-  | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
+  | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x ∧ BvOk w x
   | .fn h n, v, v' => ∃ j ps, CodeR (codesAt CT h C) v (.IntV j) ∧ v' = mkClo h ps j ∧
     (param_ids ps).Nodup ∧ (param_ids ps).length = n
-  | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
+  | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x ∧ FpBits e s x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : CMap) (C : Codes) (ks : List LK) (vs vs' : List Value)
@@ -2077,7 +2090,8 @@ theorem vk_sub : ∀ {k k' : LK}, Sub k k' = true →
       first
         | exact h.1
         | (obtain ⟨⟨_, rfl⟩, -⟩ := h; rfl)
-        | (obtain ⟨⟨_, _, rfl⟩, -⟩ := h; rfl)
+        | (obtain ⟨⟨_, rfl, -⟩, -⟩ := h; rfl)
+        | (obtain ⟨⟨_, _, rfl, -⟩, -⟩ := h; rfl)
     cases k' <;> simp [Sub] at hs
     all_goals first
       | exact h

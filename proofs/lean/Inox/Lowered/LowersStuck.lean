@@ -3279,11 +3279,11 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
     split at hs
     · next va hva =>
       obtain ⟨-, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-      obtain ⟨x, rfl, rfl⟩ := ra
+      obtain ⟨x, rfl, rfl, -⟩ := ra
       split at hs
       · next vb hvb =>
         obtain ⟨-, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
-        obtain ⟨y, rfl, rfl⟩ := rb
+        obtain ⟨y, rfl, rfl, -⟩ := rb
         refine ⟨max (max fuel (max Ne1 Ne2)) 2, fun f hf => ?_⟩
         simp only [peelK, peel, fevalA, feval_listA, e1 f (by omega), e2 f (by omega)]
         rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -3305,7 +3305,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
     split at hs
     · next va hva =>
       obtain ⟨-, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-      obtain ⟨x, rfl, rfl⟩ := ra
+      obtain ⟨x, rfl, rfl, -⟩ := ra
       refine ⟨max (max fuel Ne1) 2, fun f hf => ?_⟩
       simp only [peelK, peel, fevalA, feval_listA, e1 f (by omega)]
       rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -3486,7 +3486,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
     · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn v hv
       cases hk; exact (hn _ _ _ rfl).elim
     · obtain ⟨-, va', ra, Ne1, -, e1'⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hv
-      obtain ⟨x', hx', rfl⟩ := ra
+      obtain ⟨x', hx', rfl, -⟩ := ra
       cases hx'
       refine ⟨max (max fuel Ne1) 2, fun f hf => ?_⟩
       simp only [peelK, peel, fevalA, feval_listA, e1' f (by omega)]

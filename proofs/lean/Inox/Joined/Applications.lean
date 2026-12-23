@@ -7936,7 +7936,7 @@ theorem comp_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Id → Value �
     simp only [compKind, Option.some.injEq] at hk
     subst hk
     obtain ⟨q, rfl, rfl⟩ := hr
-    exact ⟨.real (rat_canon q), ⟨_, _, rfl⟩, vr_prim h rfl⟩
+    exact ⟨.real (rat_canon q), ⟨_, _, rfl, rat_canon q⟩, vr_prim h rfl⟩
   | _, _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs hl hvs vtps he, _, hk, h => by
     simp only [compKind] at hk
     split at hk
@@ -8239,7 +8239,7 @@ def primKindTy (k : LK) : Ty → Bool
   | .RealType => (k matches .real | .prim)
   | .StringType => (k matches .str | .prim)
   | .BVType s w => (k matches .prim) || match k with
-    | .bv s' w' => s == s' && w == w'
+    | .bv s' w' => s == s' && w == w' && decide (0 < w)
     | _ => false
   | _ => false
 
@@ -8674,7 +8674,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
           cases hv2 <;> simp [isSignedTy] at hs
           subst hs
           rename_i hbits
-          refine ⟨.bv hbits, _, ⟨⟨_, rfl⟩, rfl⟩, fun _ _ => ?_⟩
+          refine ⟨.bv hbits, _, ⟨⟨_, rfl, hbits⟩, rfl⟩, fun _ _ => ?_⟩
           simp only [fevalA, hlv, hlv' rfl, lowerV]
         · next hs =>
           cases hyk
@@ -8699,9 +8699,10 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
                 (bpf_of_prim' (hpd x T h2 (by simpa using hft) hsk)))
               (.other (varKindOfTy_nc T).1 (varKindOfTy_nc T).2)
           · cases hv2 <;> simp [isConvTy] at hcf
-            · rw [hlv' rfl]; exact ⟨_, rfl, rfl⟩
+            · have e : (2 : Int) ^ (16 : Int).toNat = 65536 := by decide
+              rw [hlv' rfl]; exact ⟨_, rfl, rfl, by rw [BvOk, e]; omega⟩
             · rw [hlv' rfl]; exact ⟨rfl, rfl⟩
-            · rw [hlv' rfl]; exact ⟨_, rfl, rfl⟩
+            · rw [hlv' rfl]; exact ⟨_, rfl, rfl, by assumption, by assumption⟩
             · rw [hlv' rfl]; exact ⟨_, rfl, rfl⟩
       · rw [he] at hyk
         cases hyk
@@ -10510,7 +10511,10 @@ theorem primKindTy_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
     first
       | exact absurd hk Bool.false_ne_true
       | (rw [(hTW.so hO).has_type] at ht <;> try twf
-         cases v <;> simp at ht <;> cases hr <;> cases k <;> simp_all [VK, IsPrim])
+         cases v <;> simp at ht <;> cases hr <;> cases k <;> simp_all [VK, IsPrim] <;> first
+           | exact ht
+           | exact Inox.Lowered.valid_chars_mem ht
+           | exact ⟨by omega, ht.2.1, by rw [← pow2_eq (by omega), ← ht.1.2]; exact ht.2.2⟩)
 
 /-- A code of a function value, for a dispatcher. -/
 theorem codesAt_some {CT : DCodes} {g : Id} {C : Codes} {j : Int} {B : Value → Prop}
@@ -11178,7 +11182,7 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
           simp only [fevalA, env_vars] at hev
           rw [hl] at hev
           rw [hkn, Result.Ok.inj hev]
-          exact ⟨_, by rw [hl, Result.Ok.inj hev], .sbv hb, _, rfl, rfl⟩
+          exact ⟨_, by rw [hl, Result.Ok.inj hev], .sbv hb, _, rfl, rfl, hb⟩
     · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
       obtain ⟨y, hy⟩ : ∃ y, L.ρ.lookup q.1 = some y := by
         unfold Link.pre at hpq
@@ -11413,7 +11417,7 @@ theorem capArgs_eval {S : LSig} {G : Graph} {O : Oracle} {P : Program} {C : Code
         refine ⟨.BVV false n x :: vs, .cons ⟨_, hw, ?_⟩ h1, fun f hfB => by
           simp only [feval_listA, unsigned_of he f hfB, h2 f hfB]⟩
         rw [LamArgV, show S.lamKind c _ = _ from hK]
-        exact ⟨.sbv hb, _, rfl, rfl⟩
+        exact ⟨.sbv hb, _, rfl, rfl, hb⟩
 
 /-- The closure that a function value of the dispatcher `h` is lowered to, of the parameters
 `fnParams`, has the code of the function value at the type of `h`: where an integer that is no code

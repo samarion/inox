@@ -208,8 +208,7 @@ theorem tup_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
   | .SigmaType _ _, _, v, h, hv => by
     obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.mp (by simpa only [tupPrim] using h)
     obtain ⟨h1, h2⟩ := collPrim_has (T := F) (Cd := Cd) hp hv
-    have hP : IsPrim v = true := by
-      cases p <;> simp only [PK.ofV] at h2 <;> obtain ⟨_, _, rfl⟩ := h2 <;> rfl
+    have hP : IsPrim v = true := isPrim_ofV h2
     refine ⟨h1, ?_, fun v' hr => any_prim hr hP, has_type_of_hasV_prim hO (collPrim_spec hp).1 hv⟩
     exact vk_primLike (PK.lk_primLike p) h1
 /-- `tup_self` of each value. -/

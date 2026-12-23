@@ -343,10 +343,10 @@ theorem lowDecides_encoded {D : List Data} {O : Oracle} {Ps : Program} {K : CMap
   have hu := hu.2
   rcases hk with rfl | rfl | ⟨w, rfl⟩ | ⟨e, s, rfl⟩ | rfl | ⟨c, rfl, hc⟩ <;>
     simp only [VK] at hv hu
-  · obtain ⟨a, rfl, rfl⟩ := hv; obtain ⟨b, rfl, rfl⟩ := hu; simp_all [trV]
+  · obtain ⟨a, rfl, rfl, -⟩ := hv; obtain ⟨b, rfl, rfl, -⟩ := hu; simp_all [trV]
   · rw [hv.1, hu.1]
-  · obtain ⟨a, rfl, rfl⟩ := hv; obtain ⟨b, rfl, rfl⟩ := hu; simp_all [trV]
-  · obtain ⟨a, rfl, rfl⟩ := hv; obtain ⟨b, rfl, rfl⟩ := hu; simp_all [trV]
+  · obtain ⟨a, rfl, rfl, -⟩ := hv; obtain ⟨b, rfl, rfl, -⟩ := hu; simp_all [trV]
+  · obtain ⟨a, rfl, rfl, -⟩ := hv; obtain ⟨b, rfl, rfl, -⟩ := hu; simp_all [trV]
   · obtain ⟨a, rfl, rfl⟩ := hv; obtain ⟨b, rfl, rfl⟩ := hu
     cases a <;> cases b <;> simp_all [trV, rmCode]
   · obtain ⟨a, tps, rfl, rfl⟩ := hv; obtain ⟨b, tps', rfl, rfl⟩ := hu

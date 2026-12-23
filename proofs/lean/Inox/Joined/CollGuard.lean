@@ -58,7 +58,8 @@ theorem collPrim_scalar {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some
     (hv : HasV D v E) : ScalarV v := by
   have := (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) h hv).2
   cases p with
-  | real => obtain ⟨_, _, rfl⟩ := this; trivial
+  | real => obtain ⟨_, _, rfl, -⟩ := this; trivial
+  | bv | str => obtain ⟨_, rfl, -⟩ := this; trivial
   | _ => obtain ⟨_, rfl⟩ := this; trivial
 
 /-- The value of the key of an entry of a map of distinct primitive keys is that of the entry. -/
