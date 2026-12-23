@@ -4552,7 +4552,7 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
         cases he
         rw [hc] at hc'
         cases hc'
-        obtain ⟨⟨sel, T0⟩, -, hp⟩ := List.any_eq_true.mp h
+        obtain ⟨⟨sel, T0⟩, -, hp⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp h).2
         simp only at hp
         split at hp
         · next U hT' =>
