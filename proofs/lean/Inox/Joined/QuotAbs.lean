@@ -38,6 +38,8 @@ def kindLowTy (nm : Id → Id) : LK → Ty
   | .real => .RealType
   | .str => .StringType
   | .bv s w => .BVType s w
+  | .char => .BVType false 16
+  | .sbv w => .BVType false w
   | .data s => .ADTType (nm s) []
   | .tuple ks => .TupleType (kindLowTys nm ks)
   | .mset _ e => .SetType (kindLowTy nm e)
@@ -127,6 +129,14 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
     exact ⟨fun _ _ => ⟨.StringV cs, h, .scalar rfl ⟨⟨_, rfl, h⟩, rfl⟩⟩, fun _ _ h => by cases h⟩
   | @bv s w x h =>
     exact ⟨fun _ _ => ⟨.BVV s w x, ⟨rfl, rfl, h⟩, .scalar rfl ⟨⟨_, rfl, h⟩, rfl⟩⟩, fun _ _ h => by cases h⟩
+  | @char c h =>
+    have hb : BvOk 16 c := ⟨by decide, h.1, by
+      have : (2 : Int) ^ (16 : Int).toNat = 65536 := by decide
+      omega⟩
+    exact ⟨fun _ _ => ⟨.BVV false 16 c, ⟨rfl, rfl, hb⟩, .scalar rfl ⟨_, rfl, rfl, hb⟩⟩,
+      fun _ _ h => by cases h⟩
+  | @sbv w x h =>
+    exact ⟨fun _ _ => ⟨.BVV false w x, ⟨rfl, rfl, h⟩, .scalar rfl ⟨_, rfl, rfl, h⟩⟩, fun _ _ h => by cases h⟩
   | tupleNil =>
     refine ⟨fun hT _ => ⟨.TupleV [], ⟨hT, trivial⟩, .tuple .nil⟩, fun ks vs h1 h2 _ _ => ?_⟩
     cases h1; cases h2
