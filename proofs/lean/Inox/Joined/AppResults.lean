@@ -648,7 +648,7 @@ theorem appStepAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
       (linkCT O (linkCd O R.program) R L) M :=
     buildX_ok (c := appBuild R r L Y A) hO hTW hty hw hD (fkOf_ok false _) hpr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts (hM.1 1) hY
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts (hM.1 1) hY
   exact appStepWith_ok hO hTW hty hsrc hP hL hM hA hctx ht
     (Q := fun vs _ => ParamsTyped O R.program (.Env t.tenv bs) vs ps)
     (fun _ _ _ _ _ _ hws0 hus0 hm => argAlts_ok (c := appBuild R r L Y A) hO hTW (fkOf_ok false _) hpr
@@ -712,7 +712,7 @@ theorem appOpenAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
       (linkCT O (linkCd O R.program) R L) M :=
     buildX_ok (c := appBuild R r L Y A) hO hTW hty hw hD (fkOf_ok false _) hpr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts (hM.1 1) hY
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts (hM.1 1) hY
   unfold appOpenAt
   split
   · exact fun _ _ h => absurd h List.not_mem_nil
@@ -1198,7 +1198,7 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   obtain ⟨⟨⟨⟨heq, hk1⟩, hk2⟩, hqf⟩, hpd⟩ := hap
   have hb := build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr
     (fun _ _ _ _ h => by cases h) (cmpTy_ok hO hTW)
-    (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts
+    (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts
     (hM.1 1) (fun _ _ h => absurd h List.not_mem_nil) 12
   have hctx' : CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M []
@@ -1404,7 +1404,7 @@ theorem contractResults_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF 
       (linkCT O (linkCd O R.program) R L) M :=
     buildX_ok (c := appBuild R r L Y []) hO hTW hty hw hD (fkOf_ok false _) hpr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts (hM.1 1) hY
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts (hM.1 1) hY
   rcases argAlts_ok (c := appBuild R r L Y []) hO hTW (fkOf_ok false _) hpr
     (fun _ _ _ _ => boolT_ok hO hRsp hTW hit)
     happs

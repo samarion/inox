@@ -109,7 +109,7 @@ theorem codeArgsAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
       (linkCT O (linkCd O R.program) R L) M :=
     buildX_ok (c := appBuild R r L gs []) hO hTW hty hw hD (fkOf_ok false _) hpr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hL.interps) (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts (hM.1 1) hgs
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts (hM.1 1) hgs
   unfold codeArgsAt at hB
   split at hB
   swap

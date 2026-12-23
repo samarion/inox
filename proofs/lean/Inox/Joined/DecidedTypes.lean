@@ -55,7 +55,7 @@ def decTyB (cs : List Constructor) (ss : List ADTSort) (part : Bool)
   | .RoundingModeType | .BVType _ _ | .FPType _ _ => true
   | .RefinementType x B p => decTyB cs ss part kd Γ B && decide (kd (bindK Γ x B) p = some .bool)
   | .TupleType Ts => decTysB cs ss part kd Γ Ts
-  | T => part && tyBeq (erase T) T && tyBeq (erase (Intended.resolveT [] T)) T &&
+  | T => (part || noFun T) && tyBeq (erase T) T && tyBeq (erase (Intended.resolveT [] T)) T &&
       tcvTy ss (tcvSorts cs ss) T && typedTy cs ss T
 /-- `decTyB` of each type. -/
 def decTysB (cs : List Constructor) (ss : List ADTSort) (part : Bool)
@@ -149,7 +149,8 @@ theorem typed_of_open : ∀ {T : Ty} {Γ : List (Id × SK)}, decTyB cs ss part k
     have hr := tyBeq_eq _ _ hr
     have := tcv_of_typed hO hTW _ [] _ _ (hr.symm ▸ ht) (open_type hTW ho)
     rw [hr] at this
-    exact hTW.detC (.has_type _ _ _ _) _ (typed_of_tcv hO hTW (hpart hp) _ hty he _ this)
+    exact hTW.detC (.has_type _ _ _ _) _ (typed_of_tcv hO hTW _
+      ((Bool.or_eq_true_iff.mp hp).imp_left hpart) hty he _ this)
 /-- `typed_of_open` of each value. -/
 theorem typeds_of_open : ∀ {Ts : List Ty} {Γ : List (Id × SK)}, decTysB cs ss part kd Γ Ts = true →
     ∀ {E : List Binding}, EnvK Γ (.Env [] E) → ∀ {vs : List Value},

@@ -22,7 +22,7 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
-open Inox.TypedTerms
+open Inox.TypedTerms Inox.FMono
 
 /-- The signature of the link that the check accepts reads the applications, the uninterpreted
 functions, the kinds and the constructors as that of the link does. -/
@@ -49,6 +49,7 @@ def AssumesQD (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link
       env env' (linkCT O (linkCd O R.program) R L) →
       TyOk O Θ env → QD O R.program env p
 
+omit [FunTyping] in
 /-- Where a call of a function has a value in the semantics, it has it in the evaluator of the
 proofs. -/
 theorem fcall_of_call {P : Program} (hO : O.Sound) (hD : Decides O P) {n : Int} {f : Id}
@@ -58,10 +59,11 @@ theorem fcall_of_call {P : Program} (hO : O.Sound) (hD : Decides O P) {n : Int} 
       call_with O (qaOf (asmC noGraph O P)) P true n f tps tenv vs :=
     feq_call (fun _ env e => feval_eq_asmC O P (n - 1) env e) f tps tenv vs
   rw [h1]
-  exact (le_call_of (Int.le_refl n) (fun _ e env =>
+  exact (Inox.AnswerMono.le_call_of (Int.le_refl n) (fun _ e env =>
     Inox.AnswerMono.eval_mono hO (Inox.Complete.ansLe_good hD) (Int.le_refl _) e env) f tps tenv
       vs).ok (by rw [call_with_answer']; exact h)
 
+omit [FunTyping] in
 /-- A tuple of the kind of `ks` has as many components. -/
 theorem has_tuple_length {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
     ∀ {ks : List LK} {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → vs.length = ks.length

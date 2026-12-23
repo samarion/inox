@@ -488,7 +488,7 @@ theorem hasV_of_code {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
   · simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
     obtain ⟨rfl, rfl⟩ := hc
     refine ⟨hv, ?_⟩
-    obtain ⟨x, rfl, rfl⟩ := hv
+    obtain ⟨x, rfl, rfl, -⟩ := hv
     simp only [FragTy] at hB
     have h := (has_type_prim hO hTW (by simp)).mp h
     simp only [Inox.Semantics.prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at h
@@ -499,7 +499,7 @@ theorem hasV_of_code {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
   · simp only [decide_eq_true_eq] at hc
     subst hc
     refine ⟨hv, ?_⟩
-    obtain ⟨x, rfl, rfl⟩ := hv
+    obtain ⟨x, rfl, rfl, -⟩ := hv
     have h := (has_type_prim hO hTW (by simp)).mp h
     simp only [Inox.Semantics.prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at h
     simp only [HasV]
@@ -510,7 +510,7 @@ theorem hasV_of_code {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
   · simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
     obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hc
     refine ⟨hv, ?_⟩
-    obtain ⟨x, rfl, rfl⟩ := hv
+    obtain ⟨x, rfl, rfl, -⟩ := hv
     simp only [FragTy] at hB
     have h := (has_type_prim hO hTW (by simp)).mp h
     simp only [Inox.Semantics.prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at h

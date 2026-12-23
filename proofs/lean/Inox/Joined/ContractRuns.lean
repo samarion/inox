@@ -108,7 +108,7 @@ def contractRuns (R : InputRead) (r : TermSteps) (L : Link) (Y : List (List SmtT
 /-! ## Values without maps -/
 
 /-- A value of a type without maps nor functions has no entries that no lookup needs. -/
-theorem nrm_mapFree {D : List Data} {ns : List Id} (hM : MapFreeD D ns) :
+theorem nrm_mapFree [FunTyping] {D : List Data} {ns : List Id} (hM : MapFreeD D ns) :
     ∀ (n : Nat) (v : Value) (T : Ty), sizeOf v < n → mapFreeIn ns T = true → HasV D v T → nrm v = v
   | 0, _, _, h, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, T, hs, hT, hv => by
@@ -154,7 +154,7 @@ theorem nrm_mapFree {D : List Data} {ns : List Id} (hM : MapFreeD D ns) :
 
 /-- What values are lowered to, they are lowered to every value of the same types that is the same
 value of Logos, where these types are of values without maps nor functions. -/
-theorem vks_of_trVs {D : List Data} (hD : DataOk D) {ns : List Id} (hM : MapFreeD D ns) {K : CMap}
+theorem vks_of_trVs [FunTyping] {D : List Data} (hD : DataOk D) {ns : List Id} (hM : MapFreeD D ns) {K : CMap}
     {C : Codes} {CT : DCodes} {ks : List LK} {xs as bs : List Value} {Ts : List Ty}
     (hT : mapFreesIn ns Ts = true) (ha : List.Forall₂ (HasV D) as Ts)
     (hb : List.Forall₂ (HasV D) bs Ts) (he : as.map (trV D) = bs.map (trV D))
@@ -188,31 +188,6 @@ theorem paramsTyped_length {O : Oracle} {P : Program} : ∀ {ps : List Param} {v
     simp only [ParamsTyped] at h
     simp [param_ids, paramsTyped_length h.2]
   | [], _ :: _, _, h | _ :: _, [], _, h => by simp [ParamsTyped] at h
-
-/-- Where the body with the checks of the refinements of the result has a value, so has the body. -/
-theorem eval_of_postBody {O : Oracle} {P : Program} {env : Env} {v : Value} {U : Ty} {b : Expr} {n : Int}
-    (h : eval O P true n env (postBody U b) = .Ok v) : eval O P true n env b = .Ok v := by
-  induction U, b using postBody.induct generalizing v with
-  | case1 y T q b' ih =>
-    rw [postBody, eval] at h
-    split at h
-    · next w hw =>
-      have hx : ∀ k u, eval O P true k (env_bind env y w) (.Variable y) = .Ok u → u = w :=
-        fun k u hu => by
-          cases env
-          rw [eval] at hu
-          simpa [env_bind, env_vars, lookup_var, eq_comm] using hu
-      have hv : v = w := by
-        split at h <;> rw [eval] at h
-        · split at h
-          · split at h <;> first | exact hx _ _ h | cases h
-          · exact hx _ _ h
-        · split at h <;> first | exact hx _ _ h | cases h | (split at h <;> first | exact hx _ _ h | cases h)
-      exact hv ▸ ih hw
-    · cases h
-    · cases h
-  | case2 U b' hU' =>
-    cases U <;> first | exact h | exact absurd rfl (hU' _ _ _)
 
 section Sound
 variable [FunTyping]
@@ -254,6 +229,7 @@ theorem linkKindTo_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {C : Codes} {C
   · exact LK.eqB_eq _ _ h2 ▸ hw
   · exact relK_sound hA _ h2 hh hw
 
+omit [FunTyping] in
 /-- Where the contract of a function holds, the arguments are of the types of the parameters and its
 call has a value in the input, this is one of the type of the result. -/
 theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.ContractsHold O)
@@ -287,7 +263,7 @@ theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Cont
   · cases ha
   simp only [InputRead.program, hlk', hbs] at ha
   have hb := eval_of_postBody ha
-  refine has_type_result hO hTW hparts hdt hvs (n := n) (v := a) ?_
+  refine has_type_result hO hTW hparts hdt hvs (n := n) (r := a) ?_
   rw [apply]
   next hn =>
   simp only [hn, dite_false, hbs, append_env_nil]
@@ -384,7 +360,7 @@ theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
       (linkCT O (linkCd O R.program) R L) M :=
     buildX_ok (c := knownBuild R r L Y) hO hTW hty hw hD (fkOf_ok false _) hpr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts (hM.1 1) hY
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts (hM.1 1) hY
   rcases argAlts_ok (c := knownBuild R r L Y) hO hTW (fkOf_ok false _) hpr
     (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) appsOk_nil
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb

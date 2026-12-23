@@ -52,7 +52,7 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
     (buildStep_ok hO hTW hty hw hS.data (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hG
       fnCodes_le hL.consts (hM.1 1)
       (build_ok hO hTW hty hw hS.data (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hG
-        fnCodes_le (linkBuild_fnSym hO hTW) hL.consts (hM.1 1) hY 12)) hY hG (fun _ h => fnCodes_none h)
+        fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts (hM.1 1) hY 12)) hY hG (fun _ h => fnCodes_none h)
     (fun _ _ _ _ _ => mng_ty) (hM.1 1) ks
 
 theorem knownBuild_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
