@@ -73,9 +73,10 @@ theorem posTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {
 /-- `PosTy` at a signature with more elements. -/
 theorem _root_.Inox.Encoded.PosTy.move {S : Sig} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-    (hX : S.Extends ek fa ta qt) {N : Names} {Te : Nat → Ty → Prop}
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
+    (hX : S.Extends ek fa ta qt fu fl tot) {N : Names} {Te : Nat → Ty → Prop}
     {ok : Ty → Prop} {G : Ty → Kind → Prop} {t : Ty} {k : Kind} (h : PosTy S N Te ok G t k) :
-    PosTy (S.withElems ek fa ta qt) N Te ok G t k := by
+    PosTy (S.withElems ek fa ta qt fu fl tot) N Te ok G t k := by
   induction h with
   | base h ho => exact .base (h.move hX) ho
   | fn hg hts ho _ ih => exact .fn hg (hts.move hX) ho ih

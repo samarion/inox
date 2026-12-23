@@ -101,7 +101,7 @@ theorem sigOf_extends (hfa : C.sig.funsAt = []) :
   totalAt f tps h := by simp only [sigOf, h, Bool.or_true]
 
 theorem sigOf_grows (hfa : C.sig.funsAt = []) : C.sig.sig.Grows (sigOf C) :=
-  ⟨_, _, _, _, rfl, sigOf_extends hfa⟩
+  ⟨_, _, _, _, _, _, _, rfl, sigOf_extends hfa⟩
 
 /-- The functions of the coverage at the elements of `sigOf C`, where their scopes are below `top C`
 (`scopesBelow`) and the coverage has no functions at type arguments. -/
