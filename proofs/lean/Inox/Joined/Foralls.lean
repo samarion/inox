@@ -2502,6 +2502,10 @@ def holdsCheck (S : LSig) (Pi : Program) (qd : Id → Bool) (τok : TypGuards)
       qs'.all fun a' => (conjs 1000 q).any fun a => holdsCheck S Pi qd τok M Γ T cg ω X n a a') ||
     (conjs 1000 q).length != 1 &&
       (conjs 1000 q).any (fun a => holdsCheck S Pi qd τok M Γ T cg ω X n a q') ||
+    -- a proposition as the assumption of what it is lowered to: the quantifiers of both skip the
+    -- instances that get stuck under partial functions
+    (q' matches .PropAssume _ (.BooleanLiteral true)) &&
+      lowersCheck S 1000 Γ (.PropAssume q (.BooleanLiteral true)) q' .prim ||
     match q, q' with
     | q, .Assume p (.BooleanLiteral true) => holdsCheck S Pi qd τok M Γ T cg ω X n q p
     | q, .Assume p b' =>

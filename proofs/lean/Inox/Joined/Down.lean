@@ -1711,7 +1711,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
   | n + 1, q, q', fuel, h0, hT, h, hq => by
     unfold holdsCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with ((h | h) | h) | h
+    rcases h with (((h | h) | h) | h) | h
     · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hq
       obtain ⟨hh, v', rv, B', -, hm⟩ :=
         lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 fuel.toNat ((lowers_sound _
@@ -1739,6 +1739,16 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       obtain ⟨m, hm0, hm⟩ := conjs_holds hO 1000 q hq a ha
       exact holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk
         n a q' m hm0 hT hh hm
+    · have hev : feval noGraph O Ps fuel env (.PropAssume q (.BooleanLiteral true)) =
+          .Ok (.BoolV true) := by
+        rw [fevalA, (Inox.FMono.asmC_as_iff hO).mpr ⟨fuel, hq⟩]
+        simp only [fevalA]
+      obtain ⟨hh, v', rv, B', -, hm⟩ :=
+        lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0
+          fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ (Bool.and_eq_true_iff.mp h).2)
+          B env env' hE fuel (Int.self_le_toNat fuel) _ hev
+      rw [vk_primLike_eq rfl rv] at hm
+      exact ⟨max fuel B', hm⟩
     · split at h
       · next p =>
         obtain ⟨B1, h1⟩ :=
