@@ -53,9 +53,12 @@ class, the least member (`Lowered/QuotientReps.lean`):
   and truths (`RefsOn`, `InvsOn`, `TruthOn`) is proved for the graph that answers nothing, and
   `Joined/HeldGraph.lean` proves it of the expressions that hold for any other.
 
-The representations are of primitive values, and of datatypes and tuples of these (`repKind`,
-`Lowered/QuotientReps.lean`), which may hold values of other quotients. Those with function values, sets
-or maps inside aren't lowered yet: the lowering of a set is unique only up to the order of its elements.
+The representations are of primitive values, and of datatypes, tuples and sets of these (`repKind`,
+`Lowered/QuotientReps.lean`), which may hold values of other quotients. The lowering of a set is unique only
+up to the order of its elements, so the class functions choose a lowering, and agree on values that are the
+same SMT value (`graphTy_abs`, `Joined/QuotFacts.lean`). The sets are of integers, Booleans, strings and
+unsigned bit-vectors where the input constructs them (`flatTyB`, `Joined/QuotTypes.lean`), and the results of
+the dispatchers hold none (`plainTyB`). Representations with function values or maps inside aren't lowered yet.
 Sets and maps of values of quotients are lowered with the representatives of their
 elements, keys and values (`Joined/ElemRep.lean`), which keeps their comparisons and their types.
 
@@ -98,16 +101,17 @@ The solver assumes the typing of the variables of the input. That of a set names
 the set of the others, by variables that the input doesn't have, and that of other types is a call of a
 function that nothing defines. The link leaves these out of the constraint (`dropTypings`,
 `Joined/SetUnfold.lean`): the element and the rest have the values that they have in what the set of the
-input is lowered to, and these functions hold of every value. An element of a type of a quotient is then
-its own class (`ownClass_set`, `Joined/QuotClasses.lean`).
+input is lowered to, and these functions hold of every value. The set may be a field of a variable, or a
+component of a tuple in one (`partV_spec`), under constructors that are the only ones of their datatypes. An
+element of a type of a quotient is then its own class (`ownClass_part`, `Joined/QuotClasses.lean`).
 The solver unfolds these typings further, and `setX` (`Certify/SetClauses.lean`) gives the clauses that
 these steps follow from. The quotients inside of the fields of a variable, at any depth, are their own
 classes too (`quotClasses_parts`, `Certify/PartLink.lean`), and `partX` (`Certify/PartClauses.lean`) gives the
 clauses of the terms that select them, under the tests of the constructors that they are fields of.
 
 The checks take quotients with type parameters, quotients inside datatypes and representations,
-representations that are tuples, function variables, and variables of sets, maps and tuples of quotients.
-They reject lambdas next to quotients. The certificates of these are refused too:
+representations that are tuples or sets, function variables, and variables of sets, maps and tuples of
+quotients. They reject lambdas next to quotients. The certificates of these are refused too:
 
 - those whose query unfolds the typing of a map of quotients, whose keys and values the query names,
 - those that unfold a function whose results are sets, maps or function values, and that the query defines

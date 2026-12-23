@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Certify.BuiltClauses
+import Inox.Joined.SetUnfold
 
 /-!
 # The clauses of the quotients inside of the variables of a query
@@ -24,17 +25,7 @@ of a solution of the query where the fields of the values of the variables are t
 namespace Inox.Certify
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
-
-/-- The value `w`, of the type `U`, is the value `v` of the type `T`, or a field of it or a component of a
-tuple in it, at any depth. -/
-inductive PartOf (D : List Data) (v : Value) (T : Ty) : Value → Ty → Prop
-  | self : PartOf D v T v T
-  | field {c : Id} {us : List Value} {d : Data} {i j : Nat} {fs : List (Id × Ty)} {w : Value} {f : Id × Ty}
-      (h : PartOf D v T (.ADTV c [] us) (.ADTType d.name [])) (hc : findCtor D c = some (d, i, fs))
-      (hw : us[j]? = some w) (hf : fs[j]? = some f) : PartOf D v T w f.2
-  | comp {us : List Value} {Ts : List Ty} {j : Nat} {w : Value} {U : Ty}
-      (h : PartOf D v T (.TupleV us) (.TupleType Ts)) (hw : us[j]? = some w) (hU : Ts[j]? = some U) :
-      PartOf D v T w U
+open Inox.Joined (PartOf)
 
 /-- The type of the term `t`, one of the variables `ys` or a field or component of one, with the tests of the
 constructors that its selections are of. -/
@@ -223,9 +214,9 @@ theorem partClausesOf_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List
     {q : ClassSig} {ts : List SmtTerm} (hq : ClassOk G O P D q)
     (hvars : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v T)
     (hown : ∀ x, Γ.lookup x = some (.ADTType q.d []) → ∀ v, lookup_var (env_vars env) x = .Ok v →
-      ClassOf G O P q v v)
+      ClassOf G O P D q v v)
     (hparts : ∀ y ∈ ys, ∀ T v w, Γ.lookup y = some T → lookup_var (env_vars env) y = .Ok v →
-      PartOf D v T w (.ADTType q.d []) → ClassOf G O P q w w)
+      PartOf D v T w (.ADTType q.d []) → ClassOf G O P D q w w)
     {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
     ∀ c ∈ partClausesOf D S Γ ys ts q, __smtx_model_eval M c = .Boolean true := by
   intro c hc
@@ -295,11 +286,11 @@ theorem partX_holds (hty : LogosTyping) {r : TermSteps} {ys : List Id} {qs : Lis
     (hvars : ∀ x T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T →
       ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV (dataOf r) v T)
     (hown : ∀ q ∈ qs, ∀ x, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
-      some (.ADTType q.d []) → ∀ v, lookup_var (env_vars env) x = .Ok v → ClassOf G O P q v v)
+      some (.ADTType q.d []) → ∀ v, lookup_var (env_vars env) x = .Ok v → ClassOf G O P (dataOf r) q v v)
     (hparts : ∀ q ∈ qs, ∀ y ∈ ys, ∀ T v w,
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y = some T →
       lookup_var (env_vars env) y = .Ok v → PartOf (dataOf r) v T w (.ADTType q.d []) →
-      ClassOf G O P q w w) :
+      ClassOf G O P (dataOf r) q w w) :
     ∀ M, Inox.Rules.Intended G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env r M →
       Satisfies M (extend r.base r.fresh) →

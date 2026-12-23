@@ -21,12 +21,14 @@ open Inox.Quotient (Ev Veq Shape HasS Laws ctorSort least least_spec choice_leas
 
 mutual
 /-- The kinds of the representations of quotients, whose equality the lowering keeps: integers,
-Booleans, reals, strings, bit-vectors, the values of the datatypes of `E`, and tuples of these. -/
+Booleans, reals, strings, bit-vectors, the values of the datatypes of `E`, and tuples and sets of
+these. -/
 def repKind (E : Id → Bool) : LK → Bool
   | .int | .bool | .real | .str => true
   | .bv _ w => decide (0 < w)
   | .data s => E s
   | .tuple ks => repKinds E ks
+  | .mset _ e => repKind E e
   | _ => false
 /-- `repKind` of each kind. -/
 def repKinds (E : Id → Bool) : List LK → Bool
@@ -70,6 +72,7 @@ def kShape (σ : Id → Id) (D : Id → List Ty) : LK → Shape
   | .bv s w => .base (.bv s w)
   | .data s => .adt (σ s) (D s)
   | .tuple ks => .tuple (kShapes σ D ks)
+  | .mset _ e => .set (kShape σ D e)
   | _ => .base .none
 /-- `kShape` of each kind. -/
 def kShapes (σ : Id → Id) (D : Id → List Ty) : List LK → List Shape
@@ -110,6 +113,7 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
       rcases List.mem_cons.mp hp with rfl | hp
       · exact ih hk.1
       · exact hs p hp
+  | mset _ _ _ ih => exact .set fun x hx => ih x hx hk
   | _ => simp [repKind] at hk
 
 theorem has_tuple_length : ∀ {vs : List Value} {ks : List LK},
@@ -248,6 +252,20 @@ theorem chosen_ends (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
       obtain ⟨ws, hws⟩ := hlist N ih (fun x hx => Nat.lt_of_lt_of_le (Inox.Quotient.size_tuple hx)
         (Nat.le_of_lt_succ hn)) hk hH
       exact ⟨_, .tuple hws⟩
+    | @mset e A A' xs h _ _ =>
+      have hex : ∀ {vs : List Value}, (∀ v ∈ vs, v ∈ xs) →
+          ∃ ws, RepVs (chosenRep O Ps F Rep) vs ws := by
+        intro vs
+        induction vs with
+        | nil => exact fun _ => ⟨_, .nil⟩
+        | cons v vs ihv =>
+          intro hv
+          obtain ⟨w, hw⟩ := ih (k := e) (Nat.lt_of_lt_of_le (Inox.Quotient.size_set (hv v (.head _)))
+            (Nat.le_of_lt_succ hn)) hk (h v (hv v (.head _)))
+          obtain ⟨ws, hws⟩ := ihv fun x hx => hv x (.tail _ hx)
+          exact ⟨_, .cons hw hws⟩
+      obtain ⟨ws, hws⟩ := hex fun _ h => h
+      exact ⟨_, .set hws⟩
     | _ => simp [repKind] at hk
 
 open Classical in
@@ -294,7 +312,7 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
       Has T Cd k v → LowsK O Ps F Rep v w
   | _, _, _, .leaf hl, hk, h => by
     cases h with
-    | data | tupleNil | tupleCons => simp [isLeaf] at hl
+    | data | tupleNil | tupleCons | mset => simp [isLeaf] at hl
     | int | bool | real | str | bv => exact .base rfl
     | _ => simp [repKind] at hk
   | _, _, _, .tuple (vs := vs) hs, hk, h => by
@@ -306,7 +324,13 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     obtain ⟨ks, hk, h⟩ := hT
     obtain ⟨ps, rfl, rfl, h3⟩ := lows_of_repVs hO hQ hS hL hs (repKind_tuple ▸ hk) h
     exact .tuple h3
-  | _, _, _, .set _, hk, h => by cases h <;> simp [repKind] at hk
+  | _, _, _, .set hs, hk, h => by
+    cases h with
+    | mset h hA hn =>
+      simp only [repKind] at hk
+      obtain ⟨ps, rfl, rfl, h3⟩ := lows_of_repSet hO hQ hS hL hs hk h
+      exact .set h3
+    | _ => simp [repKind] at hk
   | _, _, _, .map _ _, hk, h => by cases h <;> simp [repKind] at hk
   | _, _, _, .adt (c := c) (tps := tps) hs, hk, h => by
     have hH := h
@@ -351,6 +375,19 @@ theorem lows_of_repVs (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
       rcases List.mem_cons.mp hp with rfl | hp
       · exact lows_of_repV hO hQ hS hL hv hk.1 ha
       · exact h3 p hp
+theorem lows_of_repSet (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
+    (hS : RepKinds O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep) :
+    ∀ {vs ws : List Value} {k : LK}, RepVs (chosenRep O Ps F Rep) vs ws → repKind E k = true →
+      (∀ v ∈ vs, Has T Cd k v) →
+        ∃ ps : List (Value × Value), ps.map (·.1) = vs ∧ ws = ps.map (·.2) ∧
+          ∀ p ∈ ps, LowsK O Ps F Rep p.1 p.2
+  | _, _, _, .nil, _, _ => ⟨[], rfl, rfl, fun _ h => by cases h⟩
+  | _, _, _, .cons (v := v) (w := w) hv hs, hk, h => by
+    obtain ⟨ps, rfl, rfl, h3⟩ := lows_of_repSet hO hQ hS hL hs hk fun x hx => h x (.tail _ hx)
+    refine ⟨(v, w) :: ps, rfl, rfl, fun p hp => ?_⟩
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact lows_of_repV hO hQ hS hL hv hk (h _ (.head _))
+    · exact h3 p hp
 end
 
 /-- The input compares two values of a kind of `E` with enough fuel, and a program without

@@ -332,10 +332,10 @@ theorem lookup_fun_reads (cs : List Constructor) {sel r : Id} :
 
 /-! ## The fragment of the simulation
 
-The expressions of `rdE` compute with integers, Booleans, strings, tuples and datatypes: they make
-no closure and apply none, make no set, bag or map, no proposition and no quantifier, assume no
+The expressions of `rdE` compute with integers, Booleans, strings, tuples, datatypes and sets: they make
+no closure and apply none, make no bag or map, no proposition and no quantifier, assume no
 proposition and call no uninterpreted function. Their values, where those of the variables are
-`plainV` (no closures, propositions or collections), are `plainV` (`plain_eval`).
+`plainV` (no closures, propositions, bags or maps), are `plainV` (`plain_eval`).
 -/
 
 mutual
@@ -343,11 +343,12 @@ mutual
 def rdE : Expr → Bool
   | .Assume a b | .Let _ a b | .Equals a b | .Implies a b | .StringConcat a b | .Plus a b
   | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b | .LessThan a b
-  | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b => rdE a && rdE b
+  | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .SetAdd a b | .ElementOfSet a b
+  | .SubsetOf a b | .SetIntersection a b | .SetUnion a b | .SetDifference a b => rdE a && rdE b
   | .IfExpr a b c | .SubString a b c => rdE a && rdE b && rdE c
   | .Not a | .UMinus a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _
   | .StringLength a => rdE a
-  | .And es | .Or es | .Tuple es | .ADT _ _ es | .FunctionInvocation _ _ es => rdL es
+  | .And es | .Or es | .Tuple es | .ADT _ _ es | .FunctionInvocation _ _ es | .FiniteSet es _ => rdL es
   | .Variable _ | .Error | .CharLiteral _ | .BVLiteral _ _ _ | .IntegerLiteral _
   | .FractionLiteral _ _ | .BooleanLiteral _ | .StringLiteral _ | .UnitLiteral => true
   | _ => false
@@ -429,11 +430,12 @@ theorem rdE_qaFree : ∀ {e : Expr}, rdE e = true → Inox.QaFree.qaFree (fun _ 
     all_goals frag_auto
 
 mutual
-/-- A value without closures, propositions, sets, bags or maps. -/
+/-- A value without closures, propositions, bags or maps. -/
 def plainV : Value → Bool
   | .TupleV vs => plainVs vs
   | .ADTV _ _ vs => plainVs vs
-  | .ClosureV _ _ _ | .PropV _ _ | .SetV _ _ | .BagV _ _ | .MapV _ _ _ _ => false
+  | .SetV _ vs => plainVs vs
+  | .ClosureV _ _ _ | .PropV _ _ | .BagV _ _ | .MapV _ _ _ _ => false
   | _ => true
 
 /-- `plainV` of each value. -/
@@ -615,6 +617,77 @@ theorem construct_plain {c : Id} {tps : List Ty} {ws : List Value} {v : Value}
     | (cases h; exact hp _)
     | split at h)
 
+/-! ### The elements of sets -/
+
+theorem without_functions_mem : ∀ {xs : List Value} {w : Value}, w ∈ without_functions xs → w ∈ xs
+  | [], w, h => by simp [without_functions] at h
+  | x :: xs, w, h => by
+    rw [without_functions] at h
+    split at h
+    · exact List.mem_cons_of_mem _ (without_functions_mem h)
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (without_functions_mem h)
+
+theorem set_insert_mem {xs ys : List Value} {v : Value} (h : set_insert O P n xs v = .Ok ys) :
+    ∀ w ∈ ys, w = v ∨ w ∈ xs := by
+  unfold set_insert at h
+  intro w hw
+  split at h
+  · cases h; exact List.mem_cons.mp hw
+  · split at h
+    · split at h
+      · cases h; exact .inr hw
+      · cases h; exact List.mem_cons.mp hw
+    · cases h
+    · cases h
+
+theorem set_insert_all_mem : ∀ {vs xs ys : List Value}, set_insert_all O P n xs vs = .Ok ys →
+    ∀ w ∈ ys, w ∈ vs ∨ w ∈ xs
+  | [], xs, ys, h, w, hw => by rw [set_insert_all] at h; cases h; exact .inr hw
+  | v :: vs, xs, ys, h, w, hw => by
+    rw [set_insert_all] at h
+    split at h
+    · rename_i zs hz
+      rcases set_insert_all_mem h w hw with h | h
+      · exact .inl (List.mem_cons_of_mem _ h)
+      · rcases set_insert_mem hz w h with rfl | h
+        · exact .inl List.mem_cons_self
+        · exact .inr h
+    · cases h
+    · cases h
+
+theorem set_filter_mem {vs : List Value} {k : Bool} : ∀ {xs ys : List Value},
+    set_filter O P n xs vs k = .Ok ys → ∀ w ∈ ys, w ∈ xs
+  | [], ys, h, w, hw => by rw [set_filter] at h; cases h; cases hw
+  | x :: xs, ys, h, w, hw => by
+    rw [set_filter] at h
+    split at h
+    · split at h
+      · rename_i zs hz
+        split at h
+        · cases h
+          rcases List.mem_cons.mp hw with rfl | hw
+          · exact List.mem_cons_self
+          · exact List.mem_cons_of_mem _ (set_filter_mem hz w hw)
+        · cases h; exact List.mem_cons_of_mem _ (set_filter_mem hz w hw)
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+
+/-- An expression that has a value as a set has that value, which is a set. -/
+theorem eval_set_inv {e : Expr} {v : Value} (h : eval_set_with O qa P g n env e = .Ok v) :
+    eval_with O qa P g n env e = .Ok v ∧ ∃ B xs, v = .SetV B xs := by
+  rw [eval_set_with] at h
+  split at h
+  · rename_i w hw
+    split at h
+    · cases h; exact ⟨hw, _, _, rfl⟩
+    · cases h
+  · cases h
+  · cases h
+
 set_option hygiene false in
 /-- The steps of `plain_step`. -/
 macro "plain_auto" : tactic => `(tactic| repeat' (first
@@ -720,6 +793,114 @@ theorem plain_step (hB : RdBodies P) (hpred : 0 < n → PlainAt O qa P g (n - 1)
       split at hv
       · rename_i ws hws
         exact call_plain hB hpred (hl (by omega) he hws) hv
+      · cases hv
+      · cases hv
+    case FiniteSet es B =>
+      simp only [rdE] at he
+      simp at hs
+      rw [eval_with] at hv
+      split at hv
+      · rename_i ws hws
+        split at hv
+        · rename_i zs hzs
+          cases hv
+          simp only [plainV]
+          refine plainVs_iff.mpr fun w hw => ?_
+          rcases set_insert_all_mem hzs w hw with h | h
+          · exact hl (by omega) he hws w h
+          · cases h
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    case SetAdd a b =>
+      simp only [rdE, Bool.and_eq_true] at he
+      simp at hs
+      rw [eval_with] at hv
+      split at hv
+      · rename_i x hx
+        obtain ⟨hx, B, xs, rfl⟩ := eval_set_inv hx
+        have hpx := ih a (by omega) he.1 _ _ hvs _ hx
+        split at hv
+        · rename_i y hy
+          split at hv
+          · rename_i zs hzs
+            cases hv
+            simp only [plainV, set_with] at hpx ⊢
+            refine plainVs_iff.mpr fun w hw => ?_
+            rcases set_insert_mem hzs w hw with rfl | h
+            · exact ih b (by omega) he.2 _ _ hvs _ hy
+            · exact plainVs_iff.mp hpx w h
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    case SetUnion a b =>
+      simp only [rdE, Bool.and_eq_true] at he
+      simp at hs
+      rw [eval_with] at hv
+      split at hv
+      · rename_i x hx
+        obtain ⟨hx, B, xs, rfl⟩ := eval_set_inv hx
+        have hpx := ih a (by omega) he.1 _ _ hvs _ hx
+        split at hv
+        · rename_i y hy
+          obtain ⟨hy, B', ys, rfl⟩ := eval_set_inv hy
+          have hpy := ih b (by omega) he.2 _ _ hvs _ hy
+          split at hv
+          · rename_i zs hzs
+            cases hv
+            simp only [plainV, set_with] at hpx hpy ⊢
+            refine plainVs_iff.mpr fun w hw => ?_
+            rcases set_insert_all_mem hzs w hw with h | h
+            · exact plainVs_iff.mp hpy w h
+            · exact plainVs_iff.mp hpx w h
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    case SetIntersection a b =>
+      simp only [rdE, Bool.and_eq_true] at he
+      simp at hs
+      rw [eval_with] at hv
+      split at hv
+      · rename_i x hx
+        obtain ⟨hx, B, xs, rfl⟩ := eval_set_inv hx
+        have hpx := ih a (by omega) he.1 _ _ hvs _ hx
+        split at hv
+        · split at hv
+          · rename_i zs hzs
+            cases hv
+            simp only [plainV, set_with] at hpx ⊢
+            exact plainVs_iff.mpr fun w hw => plainVs_iff.mp hpx w (set_filter_mem hzs w hw)
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    case SetDifference a b =>
+      simp only [rdE, Bool.and_eq_true] at he
+      simp at hs
+      rw [eval_with] at hv
+      split at hv
+      · rename_i x hx
+        obtain ⟨hx, B, xs, rfl⟩ := eval_set_inv hx
+        have hpx := ih a (by omega) he.1 _ _ hvs _ hx
+        split at hv
+        · split at hv
+          · rename_i zs hzs
+            cases hv
+            simp only [plainV, set_with] at hpx ⊢
+            exact plainVs_iff.mpr fun w hw => plainVs_iff.mp hpx w (set_filter_mem hzs w hw)
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
       · cases hv
       · cases hv
     all_goals simp only [rdE, Bool.and_eq_true, Bool.false_eq_true] at he
@@ -872,6 +1053,14 @@ theorem sim_string {a a' : Expr} (h : Sim (eval_with O qa P g n env a) (eval_wit
   · cases hv
   · cases hv
 
+theorem sim_set {a a' : Expr} (h : Sim (eval_with O qa P g n env a) (eval_with O qa P' g (n + 1) env a')) :
+    Sim (eval_set_with O qa P g n env a) (eval_set_with O qa P' g (n + 1) env a') := by
+  intro v hv; rw [eval_set_with] at hv ⊢
+  split at hv
+  · rename_i w hw; rw [h w hw]; exact hv
+  · cases hv
+  · cases hv
+
 theorem sim_list : ∀ {es : List Expr},
     (∀ a ∈ es, Sim (eval_with O qa P g n env a) (eval_with O qa P' g (n + 1) env (rwE N a))) →
     Sim (eval_list_with O qa P g n env es) (eval_list_with O qa P' g (n + 1) env (rwL N es))
@@ -962,6 +1151,50 @@ theorem values_eq_sim (hO : O.Sound) {P P' : Program} :
     · cases hv
     · cases hv
 
+theorem contains_sim (hO : O.Sound) {P P' : Program} {v : Value} :
+    ∀ {xs : List Value}, (∀ x ∈ xs, Sim (O.value_eq P n x v) (O.value_eq P' (n + 1) x v)) →
+      Sim (O.set_contains P n xs v) (O.set_contains P' (n + 1) xs v)
+  | [], _ => by intro r hr; rw [hO.set_contains] at hr ⊢; exact hr
+  | x :: xs, h => by
+    intro r hr
+    rw [hO.set_contains] at hr ⊢
+    dsimp only at hr ⊢
+    split at hr
+    · rename_i b hb
+      rw [h x List.mem_cons_self b hb]
+      dsimp only
+      split at hr
+      · rename_i hb'
+        rw [dite_eq_left_of_eq_true (eq_true hb')]
+        exact hr
+      · rename_i hb'
+        rw [dite_eq_right_of_eq_false (eq_false hb')]
+        exact contains_sim hO (fun a ha => h a (List.mem_cons_of_mem _ ha)) r hr
+    · cases hr
+    · cases hr
+
+theorem subset_sim (hO : O.Sound) {P P' : Program} {ys : List Value} :
+    ∀ {xs : List Value}, (∀ x ∈ xs, ∀ y ∈ ys, Sim (O.value_eq P n y x) (O.value_eq P' (n + 1) y x)) →
+      Sim (O.subset P n xs ys) (O.subset P' (n + 1) xs ys)
+  | [], _ => by intro r hr; rw [hO.subset] at hr ⊢; exact hr
+  | x :: xs, h => by
+    intro r hr
+    rw [hO.subset] at hr ⊢
+    dsimp only at hr ⊢
+    split at hr
+    · rename_i b hb
+      rw [contains_sim hO (h x List.mem_cons_self) b hb]
+      dsimp only
+      split at hr
+      · rename_i hb'
+        rw [dite_eq_left_of_eq_true (eq_true hb')]
+        exact subset_sim hO (fun a ha => h a (List.mem_cons_of_mem _ ha)) r hr
+      · rename_i hb'
+        rw [dite_eq_right_of_eq_false (eq_false hb')]
+        exact hr
+    · cases hr
+    · cases hr
+
 /-- Plain values are compared alike, where the equalities of the sorts give the results in `P'`
 with one more unit of fuel that they give in `P`. -/
 theorem veq_sim (hO : O.Sound)
@@ -1028,8 +1261,125 @@ theorem veq_sim (hO : O.Sound)
             rw [dite_eq_right_of_eq_false (eq_false hcd)]
             exact hv
       | _ => exact hv
-    | ClosureV _ _ _ | SetV _ _ | BagV _ _ | MapV _ _ _ _ | PropV _ _ => simp [plainV] at ha
+    | SetV A xs =>
+      cases b with
+      | SetV B ys =>
+        simp only [plainV] at ha hb
+        simp only [Value.SetV.sizeOf_spec] at h
+        have h1 : ∀ x ∈ xs, ∀ y ∈ ys, Sim (O.value_eq (.Program fs cs ss is eq ft) n y x)
+            (O.value_eq (.Program fs' cs ss is' eq ft) (n + 1) y x) := fun x hx y hy => ih y x (by
+          have := List.sizeOf_lt_of_mem hx; have := List.sizeOf_lt_of_mem hy; omega)
+          (plainVs_iff.mp hb y hy) (plainVs_iff.mp ha x hx)
+        have h2 : ∀ y ∈ ys, ∀ x ∈ xs, Sim (O.value_eq (.Program fs cs ss is eq ft) n x y)
+            (O.value_eq (.Program fs' cs ss is' eq ft) (n + 1) x y) := fun y hy x hx => ih x y (by
+          have := List.sizeOf_lt_of_mem hx; have := List.sizeOf_lt_of_mem hy; omega)
+          (plainVs_iff.mp ha x hx) (plainVs_iff.mp hb y hy)
+        dsimp only at hv ⊢
+        split at hv
+        · rename_i r hr
+          rw [subset_sim hO h1 r hr]
+          dsimp only
+          split at hv
+          · rename_i hb'
+            rw [dite_eq_left_of_eq_true (eq_true hb')]
+            exact subset_sim hO h2 v hv
+          · rename_i hb'
+            rw [dite_eq_right_of_eq_false (eq_false hb')]
+            exact hv
+        · cases hv
+        · cases hv
+      | _ => exact hv
+    | ClosureV _ _ _ | BagV _ _ | MapV _ _ _ _ | PropV _ _ => simp [plainV] at ha
     | _ => exact hv
+
+/-- The comparisons of plain values in the programs `P` and `P'` agree (`veq_sim`). -/
+def VeqSim (O : Oracle) (P P' : Program) (n : Int) : Prop :=
+  ∀ a b, plainV a = true → plainV b = true → Sim (O.value_eq P n a b) (O.value_eq P' (n + 1) a b)
+
+theorem insert_sim (hO : O.Sound) {P P' : Program} (H : VeqSim O P P' n) {xs : List Value} {v : Value}
+    (hxs : ∀ x ∈ xs, plainV x = true) (hv : plainV v = true) :
+    Sim (set_insert O P n xs v) (set_insert O P' (n + 1) xs v) := by
+  intro r hr
+  unfold set_insert at hr ⊢
+  split at hr
+  · rename_i hc
+    rw [dite_eq_left_of_eq_true (eq_true hc)]
+    exact hr
+  · rename_i hc
+    rw [dite_eq_right_of_eq_false (eq_false hc)]
+    split at hr
+    · rename_i b hb
+      rw [contains_sim hO (fun x hx => H x v (hxs x (without_functions_mem hx)) hv) b hb]
+      exact hr
+    · cases hr
+    · cases hr
+
+theorem insert_all_sim (hO : O.Sound) {P P' : Program} (H : VeqSim O P P' n) :
+    ∀ {vs xs : List Value}, (∀ x ∈ xs, plainV x = true) → (∀ x ∈ vs, plainV x = true) →
+      Sim (set_insert_all O P n xs vs) (set_insert_all O P' (n + 1) xs vs)
+  | [], xs, _, _ => by intro r hr; rw [set_insert_all] at hr ⊢; exact hr
+  | v :: vs, xs, hxs, hvs => by
+    intro r hr
+    rw [set_insert_all] at hr ⊢
+    split at hr
+    · rename_i ys hy
+      rw [insert_sim hO H hxs (hvs v List.mem_cons_self) ys hy]
+      dsimp only
+      refine insert_all_sim hO H (fun x hx => ?_) (fun x hx => hvs x (List.mem_cons_of_mem _ hx)) r hr
+      rcases set_insert_mem hy x hx with rfl | h
+      · exact hvs _ List.mem_cons_self
+      · exact hxs x h
+    · cases hr
+    · cases hr
+
+theorem filter_sim (hO : O.Sound) {P P' : Program} (H : VeqSim O P P' n) {ys : List Value} {k : Bool}
+    (hys : ∀ y ∈ ys, plainV y = true) : ∀ {xs : List Value}, (∀ x ∈ xs, plainV x = true) →
+      Sim (set_filter O P n xs ys k) (set_filter O P' (n + 1) xs ys k)
+  | [], _ => by intro r hr; rw [set_filter] at hr ⊢; exact hr
+  | x :: xs, hxs => by
+    intro r hr
+    rw [set_filter] at hr ⊢
+    split at hr
+    · rename_i b hb
+      rw [contains_sim hO (fun y hy => H y x (hys y hy) (hxs x List.mem_cons_self)) b hb]
+      dsimp only
+      split at hr
+      · rename_i zs hz
+        rw [filter_sim hO H hys (fun a ha => hxs a (List.mem_cons_of_mem _ ha)) zs hz]
+        exact hr
+      · cases hr
+      · cases hr
+    · cases hr
+    · cases hr
+
+theorem distinct_sim (hO : O.Sound) {P P' : Program} (H : VeqSim O P P' n) :
+    ∀ {xs : List Value}, (∀ x ∈ xs, plainV x = true) →
+      Sim (distinct_values O P n xs) (distinct_values O P' (n + 1) xs)
+  | [], _ => by intro r hr; rw [distinct_values] at hr ⊢; exact hr
+  | x :: xs, hxs => by
+    have ih := distinct_sim hO H fun a ha => hxs a (List.mem_cons_of_mem _ ha)
+    intro r hr
+    rw [distinct_values] at hr ⊢
+    split at hr
+    · rename_i hc
+      rw [dite_eq_left_of_eq_true (eq_true hc)]
+      exact ih r hr
+    · rename_i hc
+      rw [dite_eq_right_of_eq_false (eq_false hc)]
+      split at hr
+      · rename_i b hb
+        rw [contains_sim hO (fun y hy => H y x (hxs y (List.mem_cons_of_mem _ (without_functions_mem hy)))
+          (hxs x List.mem_cons_self)) b hb]
+        dsimp only
+        split at hr
+        · rename_i hb'
+          rw [dite_eq_left_of_eq_true (eq_true hb')]
+          exact hr
+        · rename_i hb'
+          rw [dite_eq_right_of_eq_false (eq_false hb')]
+          exact ih r hr
+      · cases hr
+      · cases hr
 
 end
 
@@ -1079,6 +1429,8 @@ theorem sim_step (hO : O.Sound) (hX : RwFuns N fs fs') (hB : RdBodies (.Program 
     intro f tps tenv ws hws
     rw [call_eq_with, call_eq_with]
     exact sim_call hX hpred hB hws
+  have hveq : VeqSim O (.Program fs cs ss is eq ft) (.Program fs' cs ss is' eq ft) n :=
+    fun a b ha hb => veq_sim hO hcall0 _ a b (Nat.lt_succ_self _) ha hb
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → rdE e = true → ∀ tys vs, PlainB vs →
       Sim (eval_with O qa (.Program fs cs ss is eq ft) g n (.Env tys vs) e)
         (eval_with O qa (.Program fs' cs ss is' eq ft) g (n + 1) (.Env tys vs) (rwE N e)) from
@@ -1167,6 +1519,197 @@ theorem sim_step (hO : O.Sound) (hX : RwFuns N fs fs') (hB : RdBodies (.Program 
         · cases hv
       · cases hv
       · cases hv
+    case SetAdd a b =>
+      simp only [rdE, Bool.and_eq_true] at he
+      simp at hs
+      simp only [rwE]
+      intro v hv
+      rw [eval_with] at hv ⊢
+      split at hv
+      · rename_i x hx
+        rw [sim_set (ih a (by omega) he.1 _ _ hvs) x hx]
+        dsimp only
+        obtain ⟨hx, B, xs, rfl⟩ := eval_set_inv hx
+        have hpx := hpl he.1 hx
+        split at hv
+        · rename_i y hy
+          rw [ih b (by omega) he.2 _ _ hvs y hy]
+          dsimp only
+          have hpy := hpl he.2 hy
+          simp only [plainV, set_elems] at hv hpx hpy ⊢
+          split at hv
+          · rename_i zs hzs
+            rw [insert_sim hO hveq (plainVs_iff.mp hpx) hpy zs hzs]
+            exact hv
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    case SetUnion a b =>
+      simp only [rdE, Bool.and_eq_true] at he
+      simp at hs
+      simp only [rwE]
+      intro v hv
+      rw [eval_with] at hv ⊢
+      split at hv
+      · rename_i x hx
+        rw [sim_set (ih a (by omega) he.1 _ _ hvs) x hx]
+        dsimp only
+        obtain ⟨hx, B, xs, rfl⟩ := eval_set_inv hx
+        have hpx := hpl he.1 hx
+        split at hv
+        · rename_i y hy
+          rw [sim_set (ih b (by omega) he.2 _ _ hvs) y hy]
+          dsimp only
+          obtain ⟨hy, B', ys, rfl⟩ := eval_set_inv hy
+          have hpy := hpl he.2 hy
+          simp only [plainV, set_elems] at hv hpx hpy ⊢
+          split at hv
+          · rename_i zs hzs
+            rw [insert_all_sim hO hveq (plainVs_iff.mp hpx) (plainVs_iff.mp hpy) zs hzs]
+            exact hv
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    case SetIntersection a b =>
+      simp only [rdE, Bool.and_eq_true] at he
+      simp at hs
+      simp only [rwE]
+      intro v hv
+      rw [eval_with] at hv ⊢
+      split at hv
+      · rename_i x hx
+        rw [sim_set (ih a (by omega) he.1 _ _ hvs) x hx]
+        dsimp only
+        obtain ⟨hx, B, xs, rfl⟩ := eval_set_inv hx
+        have hpx := hpl he.1 hx
+        split at hv
+        · rename_i y hy
+          rw [sim_set (ih b (by omega) he.2 _ _ hvs) y hy]
+          dsimp only
+          obtain ⟨hy, B', ys, rfl⟩ := eval_set_inv hy
+          have hpy := hpl he.2 hy
+          simp only [plainV, set_elems] at hv hpx hpy ⊢
+          split at hv
+          · rename_i zs hzs
+            rw [filter_sim hO hveq (plainVs_iff.mp hpy) (plainVs_iff.mp hpx) zs hzs]
+            exact hv
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    case SetDifference a b =>
+      simp only [rdE, Bool.and_eq_true] at he
+      simp at hs
+      simp only [rwE]
+      intro v hv
+      rw [eval_with] at hv ⊢
+      split at hv
+      · rename_i x hx
+        rw [sim_set (ih a (by omega) he.1 _ _ hvs) x hx]
+        dsimp only
+        obtain ⟨hx, B, xs, rfl⟩ := eval_set_inv hx
+        have hpx := hpl he.1 hx
+        split at hv
+        · rename_i y hy
+          rw [sim_set (ih b (by omega) he.2 _ _ hvs) y hy]
+          dsimp only
+          obtain ⟨hy, B', ys, rfl⟩ := eval_set_inv hy
+          have hpy := hpl he.2 hy
+          simp only [plainV, set_elems] at hv hpx hpy ⊢
+          split at hv
+          · rename_i zs hzs
+            rw [filter_sim hO hveq (plainVs_iff.mp hpy) (plainVs_iff.mp hpx) zs hzs]
+            exact hv
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    case ElementOfSet a b =>
+      simp only [rdE, Bool.and_eq_true] at he
+      simp at hs
+      simp only [rwE]
+      intro v hv
+      rw [eval_with] at hv ⊢
+      split at hv
+      · rename_i x hx
+        rw [ih a (by omega) he.1 _ _ hvs x hx]
+        dsimp only
+        have hpx := hpl he.1 hx
+        split at hv
+        · rename_i y hy
+          rw [sim_set (ih b (by omega) he.2 _ _ hvs) y hy]
+          dsimp only
+          obtain ⟨hy, B', ys, rfl⟩ := eval_set_inv hy
+          have hpy := hpl he.2 hy
+          simp only [plainV, set_elems] at hv hpx hpy ⊢
+          split at hv
+          · rename_i zs hzs
+            rw [contains_sim hO (fun z hz => hveq z x (plainVs_iff.mp hpy z hz) hpx) zs hzs]
+            exact hv
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    case SubsetOf a b =>
+      simp only [rdE, Bool.and_eq_true] at he
+      simp at hs
+      simp only [rwE]
+      intro v hv
+      rw [eval_with] at hv ⊢
+      split at hv
+      · rename_i x hx
+        rw [sim_set (ih a (by omega) he.1 _ _ hvs) x hx]
+        dsimp only
+        obtain ⟨hx, B, xs, rfl⟩ := eval_set_inv hx
+        have hpx := hpl he.1 hx
+        split at hv
+        · rename_i y hy
+          rw [sim_set (ih b (by omega) he.2 _ _ hvs) y hy]
+          dsimp only
+          obtain ⟨hy, B', ys, rfl⟩ := eval_set_inv hy
+          have hpy := hpl he.2 hy
+          simp only [plainV, set_elems] at hv hpx hpy ⊢
+          split at hv
+          · rename_i zs hzs
+            rw [subset_sim hO (fun z hz u hu => hveq u z (plainVs_iff.mp hpy u hu) (plainVs_iff.mp hpx z hz)) zs hzs]
+            exact hv
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    case FiniteSet es B =>
+      simp only [rdE] at he
+      simp at hs
+      simp only [rwE]
+      intro v hv
+      rw [eval_with] at hv ⊢
+      split at hv
+      · rename_i ws hws
+        rw [sim_list (fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
+          (rdL_iff.mp he a ha) _ _ hvs) ws hws]
+        dsimp only
+        split at hv
+        · rename_i zs hzs
+          rw [insert_all_sim hO hveq (by simp) (hl he hws) zs hzs]
+          exact hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
     case ADT c tps es =>
       simp only [rdE] at he
       simp at hs
@@ -1219,7 +1762,7 @@ end
 
 /-! ## Typing
 
-The values of the scalar types, of the sorts without type arguments and of their tuples (`dataTy`), where the
+The values of the scalar types, of the sorts without type arguments, and of their tuples and sets (`dataTy`), where the
 constructors have fields of such types (`DataCtors`), are typed by well-founded questions
 (`data_wf`), and they are `plainV`. Where `P'` has the constructors and the sorts of `P`, they have
 the types in `P'` that they have in `P` (`data_typed`): the invariants of the sorts hold of them in
@@ -1227,12 +1770,13 @@ the types in `P'` that they have in `P` (`data_typed`): the invariants of the so
 -/
 
 mutual
-/-- The scalar types, the sorts without type arguments, and the tuples of such types. -/
+/-- The scalar types, the sorts without type arguments, and the tuples and the sets of such types. -/
 def dataTy : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
   | .ADTType _ as => as.isEmpty
   | .TupleType ts => dataTys ts
+  | .SetType t => dataTy t
   | _ => false
 
 /-- `dataTy` of each type. -/
@@ -1241,9 +1785,9 @@ def dataTys : List Ty → Bool
   | T :: ts => dataTy T && dataTys ts
 end
 
-/-- A data type is a scalar type, a sort without type arguments or a tuple of data types. -/
+/-- A data type is a scalar type, a sort without type arguments, or a tuple or a set of data types. -/
 theorem dataTy_cases {T : Ty} (h : dataTy T = true) (hn : ∀ s, T ≠ .ADTType s [])
-    (ht : ∀ ts, T ≠ .TupleType ts) :
+    (ht : ∀ ts, T ≠ .TupleType ts) (hs : ∀ t, T ≠ .SetType t) :
     T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType ∨ T = .CharType ∨ T = .RealType ∨
       T = .StringType ∨ (∃ s w, T = .BVType s w) ∨ (∃ e s, T = .FPType e s) ∨
       T = .RoundingModeType := by
@@ -1252,6 +1796,7 @@ theorem dataTy_cases {T : Ty} (h : dataTy T = true) (hn : ∀ s, T ≠ .ADTType 
     simp only [dataTy, List.isEmpty_iff] at h
     exact absurd (by rw [h]) (hn s)
   | TupleType ts => exact absurd rfl (ht ts)
+  | SetType t => exact absurd rfl (hs t)
   | _ => simp_all [dataTy]
 
 /-- `dataTy` of the type of each parameter. -/
@@ -1310,14 +1855,21 @@ theorem inv_wf_rd (hO : O.Sound) (hB : RdBodies (.Program fs cs ss is eq ft)) {f
       fun ⟨fuel, r, h⟩ => ⟨fuel, r, key qa' qa fuel r h⟩⟩
 
 theorem prim_plain {v : Value} {T : Ty} (hT : dataTy T = true)
-    (hn : ∀ s, T ≠ .ADTType s []) (ht : ∀ ts, T ≠ .TupleType ts) (h : prim_has_type v T = true) : plainV v = true := by
-  rcases dataTy_cases hT hn ht with rfl | rfl | rfl | rfl | rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl <;>
+    (hn : ∀ s, T ≠ .ADTType s []) (ht : ∀ ts, T ≠ .TupleType ts) (hs : ∀ t, T ≠ .SetType t)
+    (h : prim_has_type v T = true) : plainV v = true := by
+  rcases dataTy_cases hT hn ht hs with rfl | rfl | rfl | rfl | rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl <;>
     cases v <;> simp_all [prim_has_type, plainV]
 
 theorem lt_of_adtv {c : Id} {tps : List Ty} {ws : List Value} {w : Value} (h : w ∈ ws) :
     sizeOf w < sizeOf (Value.ADTV c tps ws) := by
   have := List.sizeOf_lt_of_mem h
   simp only [Value.ADTV.sizeOf_spec]
+  omega
+
+theorem lt_of_setv {A : Ty} {ws : List Value} {w : Value} (h : w ∈ ws) :
+    sizeOf w < sizeOf (Value.SetV A ws) := by
+  have := List.sizeOf_lt_of_mem h
+  simp only [Value.SetV.sizeOf_spec]
   omega
 
 theorem lt_of_tuplev {ws : List Value} {w : Value} (h : w ∈ ws) :
@@ -1414,6 +1966,46 @@ theorem data_wf (hO : O.Sound) (hB : RdBodies (.Program fs cs ss is eq ft)) (hC 
       all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
       all_goals cases h
     have hnt : ∀ ts, T ≠ .TupleType ts := fun ts e => htup ⟨ts, e⟩
+    by_cases hset : ∃ t, T = .SetType t
+    · obtain ⟨t, rfl⟩ := hset
+      simp only [dataTy] at hT
+      cases v
+      case SetV B ws =>
+        have hp : ∀ us : List Value, (∀ w ∈ us, sizeOf w < M) →
+            O.WF (.all_have_type (.Program fs cs ss is eq ft) env us t) ∧
+              (O.all_have_type (.Program fs cs ss is eq ft) env us t = true →
+                ∀ w ∈ us, plainV w = true) := by
+          intro us
+          induction us with
+          | nil => exact fun _ => ⟨by wf_leaf, fun _ w hw => by cases hw⟩
+          | cons w rest ihw =>
+            intro hws
+            have h1 := ih w (hws w List.mem_cons_self) t env hT
+            have h2 := ihw fun u hu => hws u (List.mem_cons_of_mem _ hu)
+            have w1 := h1.1
+            have w2 := h2.1
+            have hwf : O.WF (.all_have_type (.Program fs cs ss is eq ft) env (w :: rest) t) := by
+              wf_of [w1, w2]
+            refine ⟨hwf, fun h => ?_⟩
+            rw [hO.all_have_type _ _ _ _ hwf] at h
+            simp only [Bool.and_eq_true] at h
+            intro u hu
+            rcases List.mem_cons.mp hu with rfl | hu
+            · exact h1.2 h.1
+            · exact h2.2 h.2 u hu
+        have hp := hp ws fun w hw => by have := lt_of_setv (A := B) hw; omega
+        have w := hp.1
+        have hwf : O.WF (.has_type (.Program fs cs ss is eq ft) env (.SetV B ws) (.SetType t)) := by
+          wf_of [w]
+        refine ⟨hwf, fun h => ?_⟩
+        rw [hO.has_type _ _ _ _ hwf] at h
+        simp only [Bool.and_eq_true] at h
+        simp only [plainV]
+        exact plainVs_iff.mpr (hp.2 h.2.1)
+      all_goals refine ⟨by wf_leaf, fun h => ?_⟩
+      all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+      all_goals cases h
+    have hns : ∀ t, T ≠ .SetType t := fun t e => hset ⟨t, e⟩
     by_cases hadt : ∃ s, T = .ADTType s []
     · obtain ⟨s, rfl⟩ := hadt
       cases v
@@ -1448,13 +2040,13 @@ theorem data_wf (hO : O.Sound) (hB : RdBodies (.Program fs cs ss is eq ft)) (hC 
       all_goals cases h
     · have hn : ∀ s, T ≠ .ADTType s [] := fun s e => hadt ⟨s, e⟩
       have hwf : O.WF (.has_type (.Program fs cs ss is eq ft) env v T) := by
-        rcases dataTy_cases hT hn hnt with
+        rcases dataTy_cases hT hn hnt hns with
           rfl | rfl | rfl | rfl | rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl <;> wf_leaf
       refine ⟨hwf, fun h => ?_⟩
       rw [hO.has_type _ _ _ _ hwf] at h
-      rcases dataTy_cases hT hn hnt with
+      rcases dataTy_cases hT hn hnt hns with
         rfl | rfl | rfl | rfl | rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl <;>
-        exact prim_plain hT hn hnt h
+        exact prim_plain hT hn hnt hns h
 
 
 /-- **Typing of data carries over**: a value of a data type in `P` has this type in `P'`, which has
@@ -1566,6 +2158,56 @@ theorem data_typed {N : ReadNames} {fs' : List FunDef} {is' : List Interpretatio
       case TupleV ws => exact hts ws (fun w hw => by have := lt_of_tuplev hw; omega) ts hT h
       all_goals cases h
     have hnt : ∀ ts, T ≠ .TupleType ts := fun ts e => htup ⟨ts, e⟩
+    by_cases hset : ∃ t, T = .SetType t
+    · obtain ⟨t, rfl⟩ := hset
+      have hwf := (data_wf hO hB hC (M + 1) v hM (.SetType t) env hT).1
+      have hwf' := (data_wf hO hB' hC (M + 1) v hM (.SetType t) env hT).1
+      rw [hO.has_type _ _ _ _ hwf] at h
+      rw [hO.has_type _ _ _ _ hwf']
+      simp only [dataTy] at hT
+      cases v
+      case SetV B ws =>
+        have hws : ∀ w ∈ ws, sizeOf w < M := fun w hw => by have := lt_of_setv (A := B) hw; omega
+        have wfs : ∀ (Q : Program), (Q = .Program fs cs ss is eq ft ∨ Q = .Program fs' cs ss is' eq ft) →
+            ∀ us : List Value, (∀ u ∈ us, sizeOf u < M) → O.WF (.all_have_type Q env us t) := by
+          intro Q hQ us
+          induction us with
+          | nil => intro _; wf_leaf
+          | cons u us ihu =>
+            intro hus
+            have w1 : O.WF (.has_type Q env u t) := by
+              rcases hQ with rfl | rfl
+              · exact (data_wf hO hB hC M u (hus u List.mem_cons_self) t env hT).1
+              · exact (data_wf hO hB' hC M u (hus u List.mem_cons_self) t env hT).1
+            have w2 := ihu fun z hz => hus z (List.mem_cons_of_mem _ hz)
+            wf_of [w1, w2]
+        have hall : ∀ us : List Value, (∀ u ∈ us, sizeOf u < M) →
+            O.all_have_type (.Program fs cs ss is eq ft) env us t = true →
+              O.all_have_type (.Program fs' cs ss is' eq ft) env us t = true ∧ ∀ u ∈ us, plainV u = true := by
+          intro us
+          induction us with
+          | nil =>
+            intro hus _
+            exact ⟨by rw [hO.all_have_type _ _ _ _ (wfs _ (.inr rfl) _ hus)], by simp⟩
+          | cons u us ihu =>
+            intro hus h
+            rw [hO.all_have_type _ _ _ _ (wfs _ (.inl rfl) _ hus)] at h
+            rw [hO.all_have_type _ _ _ _ (wfs _ (.inr rfl) _ hus)]
+            simp only [Bool.and_eq_true] at h ⊢
+            obtain ⟨g1, g2⟩ := ihu (fun z hz => hus z (List.mem_cons_of_mem _ hz)) h.2
+            refine ⟨⟨ih u (hus u List.mem_cons_self) t env hT h.1, g1⟩, fun z hz => ?_⟩
+            rcases List.mem_cons.mp hz with rfl | hz
+            · exact (data_wf hO hB hC M _ (hus _ List.mem_cons_self) t env hT).2 h.1
+            · exact g2 z hz
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+        obtain ⟨h1, h2, n, hn⟩ := h
+        obtain ⟨g1, g2⟩ := hall ws hws h2
+        refine ⟨h1, g1, n + 1, distinct_sim hO (fun a b ha hb => veq_sim hO (fun f tps tenv us hus => ?_) _ a b
+          (Nat.lt_succ_self _) ha hb) g2 true hn⟩
+        rw [call_eq_with, call_eq_with]
+        exact sim_call hX (fun _ => sim_eval hO hX hB _) hB hus
+      all_goals cases h
+    have hns : ∀ t, T ≠ .SetType t := fun t e => hset ⟨t, e⟩
     by_cases hadt : ∃ s, T = .ADTType s []
     · obtain ⟨s, rfl⟩ := hadt
       have hwf := (data_wf hO hB hC (M + 1) v hM (.ADTType s []) env rfl).1
@@ -1614,7 +2256,7 @@ theorem data_typed {N : ReadNames} {fs' : List FunDef} {is' : List Interpretatio
       have hwf' := (data_wf hO hB' hC (M + 1) v hM T env hT).1
       rw [hO.has_type _ _ _ _ hwf] at h
       rw [hO.has_type _ _ _ _ hwf']
-      rcases dataTy_cases hT hn hnt with
+      rcases dataTy_cases hT hn hnt hns with
         rfl | rfl | rfl | rfl | rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl <;> exact h
 
 end

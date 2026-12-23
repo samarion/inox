@@ -28,7 +28,7 @@ def InTab (T : Id → List Ty → Option (Id × List LK)) (tab : List (Id × Lis
 
 /-- The check of an entry of the table of kinds: its instance is of the sort of its constructor, a
 quotient is of `E` and has one field, and the constructors of the instances of `E` are at the type
-arguments `D` of these, with fields of the kinds of `repKind`, that have the types of their kinds. -/
+arguments `D` of these, with fields of the kinds of `repKind`, that have the types of their kinds, whose sets say the types of their elements. -/
 def quotEntryB (Ps : Program) (E : Id → Bool) (D : Id → List Ty) (σ : Id → Id) :
     Id × List Ty × Id × List LK → Bool
   | (c, tps, s, ks) =>
@@ -36,7 +36,8 @@ def quotEntryB (Ps : Program) (E : Id → Bool) (D : Id → List Ty) (σ : Id �
     ((sort_equality Ps c).isNone || (ks.length == 1 && E s)) &&
     (!E s || (match fieldTys Ps c tps with
         | some ts => tysEqB ts (ks.map (kindTy σ D))
-        | none => false) && tysEqB tps (D s) && ks.all (repKind E))
+        | none => false) && tysEqB tps (D s) && ks.all (repKind E) &&
+      ks.all (setTags σ D))
 
 /-- The check that an instance has all the constructors of its sort. -/
 def quotAllB (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (D : Id → List Ty)
@@ -93,7 +94,7 @@ theorem quotKinds_of_check (hT : InTab T tab)
     fun {c f s tps ks} hf hc => ?_, fun {c d f} hc hd => ?_⟩
   · have := h1 _ (hT _ _ _ _ hc)
     simp only [quotEntryB, hs, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
-    exact ⟨this.2.2, (tysEqB_eq this.2.1.2).symm⟩
+    exact ⟨this.2.1.2, (tysEqB_eq this.2.1.1.2).symm⟩
   · have := h1 _ (hT _ _ _ _ hc)
     simp only [quotEntryB, Bool.and_eq_true] at this
     have h := this.1.1
@@ -117,13 +118,16 @@ theorem kindTys_of_check (hT : InTab T tab) (hes : ∀ s, E s = true → s ∈ e
     (h : quotKindsB Ps T E D σ tab es = true) : KindTys Ps T E D σ := by
   simp only [quotKindsB, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨h1, h2⟩, -⟩ := h
-  refine ⟨fun hc hs => ?_, fun {c s} hs hc => ?_⟩
+  refine ⟨fun hc hs => ?_, fun hc hs => ?_, fun {c s} hs hc => ?_⟩
   · have := h1 _ (hT _ _ _ _ hc)
     simp only [quotEntryB, hs, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
-    have h := this.2.1.1
+    have h := this.2.1.1.1
     split at h
     · next h' => rw [h', tysEqB_eq h]
     · cases h
+  · have := h1 _ (hT _ _ _ _ hc)
+    simp only [quotEntryB, hs, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
+    exact this.2.2
   · have := h2 s (hes s hs)
     simp only [quotAllB, List.all_eq_true] at this
     have h := this c (ctorNames_of_sort hc)
