@@ -299,6 +299,145 @@ theorem TreeAt.snocsT (h : TreeAt N inv bi eq fs' cs' ss' is2 eqv2 ft2 gt' sub' 
 
 end Blocks2
 
+/-! ## The types at which the encoding instantiates functions and datatypes
+
+The encoded program checks a value under a finite list of instances of its functions, which are
+monomorphic, so the encoder's `get` and the invariant of its datatype have instances only at the
+types of elements that the encoding of a value uses: those that its calls and constructions are
+annotated with (`tysE`). -/
+
+/-- The type arguments of a call or a construction. -/
+def argTys : Expr → List Ty
+  | .ADT _ tps _ => tps
+  | .FunctionInvocation _ tps _ => tps
+  | _ => []
+
+mutual
+/-- The type arguments of the calls and constructions of an expression. -/
+def tysE (e : Expr) : List Ty :=
+  argTys e ++ match e with
+  | .Assume a0 a1 => tysE a0 ++ tysE a1
+  | .Variable _ => []
+  | .Let _ a1 a2 => tysE a1 ++ tysE a2
+  | .Application a0 a1 => tysE a0 ++ tysL a1
+  | .Lambda _ a1 => tysE a1
+  | .Forall _ a1 => tysE a1
+  | .UninterpretedCall _ _ a2 => tysL a2
+  | .Error => []
+  | .FunctionInvocation _ _ a2 => tysL a2
+  | .IfExpr a0 a1 a2 => tysE a0 ++ tysE a1 ++ tysE a2
+  | .CharLiteral _ => []
+  | .BVLiteral _ _ _ => []
+  | .IntegerLiteral _ => []
+  | .FractionLiteral _ _ => []
+  | .FPLiteral _ _ _ => []
+  | .BooleanLiteral _ => []
+  | .StringLiteral _ => []
+  | .UnitLiteral => []
+  | .RoundNearestTiesToEven => []
+  | .RoundNearestTiesToAway => []
+  | .RoundTowardPositive => []
+  | .RoundTowardNegative => []
+  | .RoundTowardZero => []
+  | .ADT _ _ a2 => tysL a2
+  | .IsConstructor a0 _ => tysE a0
+  | .ADTSelector a0 _ => tysE a0
+  | .Equals a0 a1 => tysE a0 ++ tysE a1
+  | .And a0 => tysL a0
+  | .Or a0 => tysL a0
+  | .Implies a0 a1 => tysE a0 ++ tysE a1
+  | .Not a0 => tysE a0
+  | .StringConcat a0 a1 => tysE a0 ++ tysE a1
+  | .SubString a0 a1 a2 => tysE a0 ++ tysE a1 ++ tysE a2
+  | .StringLength a0 => tysE a0
+  | .Plus a0 a1 => tysE a0 ++ tysE a1
+  | .Minus a0 a1 => tysE a0 ++ tysE a1
+  | .UMinus a0 => tysE a0
+  | .Times a0 a1 => tysE a0 ++ tysE a1
+  | .Division a0 a1 => tysE a0 ++ tysE a1
+  | .Remainder a0 a1 => tysE a0 ++ tysE a1
+  | .Modulo a0 a1 => tysE a0 ++ tysE a1
+  | .LessThan a0 a1 => tysE a0 ++ tysE a1
+  | .GreaterThan a0 a1 => tysE a0 ++ tysE a1
+  | .LessEquals a0 a1 => tysE a0 ++ tysE a1
+  | .GreaterEquals a0 a1 => tysE a0 ++ tysE a1
+  | .BVNot a0 => tysE a0
+  | .BVAnd a0 a1 => tysE a0 ++ tysE a1
+  | .BVOr a0 a1 => tysE a0 ++ tysE a1
+  | .BVXor a0 a1 => tysE a0 ++ tysE a1
+  | .BVShiftLeft a0 a1 => tysE a0 ++ tysE a1
+  | .BVAShiftRight a0 a1 => tysE a0 ++ tysE a1
+  | .BVLShiftRight a0 a1 => tysE a0 ++ tysE a1
+  | .BVNarrowingCast a0 _ => tysE a0
+  | .BVWideningCast a0 _ => tysE a0
+  | .BVUnsignedToSigned a0 => tysE a0
+  | .BVSignedToUnsigned a0 => tysE a0
+  | .BVToInt a0 => tysE a0
+  | .IntToBV _ _ a2 => tysE a2
+  | .FPEquals a0 a1 => tysE a0 ++ tysE a1
+  | .FPAdd a0 a1 a2 => tysE a0 ++ tysE a1 ++ tysE a2
+  | .FPSub a0 a1 a2 => tysE a0 ++ tysE a1 ++ tysE a2
+  | .FPUMinus a0 => tysE a0
+  | .FPFMA a0 a1 a2 a3 => tysE a0 ++ tysE a1 ++ tysE a2 ++ tysE a3
+  | .FPMul a0 a1 a2 => tysE a0 ++ tysE a1 ++ tysE a2
+  | .FPDiv a0 a1 a2 => tysE a0 ++ tysE a1 ++ tysE a2
+  | .FPAbs a0 => tysE a0
+  | .FPMax a0 a1 => tysE a0 ++ tysE a1
+  | .FPMin a0 a1 => tysE a0 ++ tysE a1
+  | .FPRound a0 a1 => tysE a0 ++ tysE a1
+  | .Sqrt a0 a1 => tysE a0 ++ tysE a1
+  | .FPCast _ _ a2 a3 => tysE a2 ++ tysE a3
+  | .FPFromBinary _ _ a2 => tysE a2
+  | .FPToBV _ _ a2 a3 => tysE a2 ++ tysE a3
+  | .FPToReal a0 => tysE a0
+  | .FPLessThan a0 a1 => tysE a0 ++ tysE a1
+  | .FPGreaterThan a0 a1 => tysE a0 ++ tysE a1
+  | .FPLessEquals a0 a1 => tysE a0 ++ tysE a1
+  | .FPGreaterEquals a0 a1 => tysE a0 ++ tysE a1
+  | .FPIsZero a0 => tysE a0
+  | .FPIsInfinite a0 => tysE a0
+  | .FPIsNaN a0 => tysE a0
+  | .FPIsNegative a0 => tysE a0
+  | .FPIsPositive a0 => tysE a0
+  | .FPIsNormal a0 => tysE a0
+  | .FPIsSubnormal a0 => tysE a0
+  | .Tuple a0 => tysL a0
+  | .TupleSelect a0 _ => tysE a0
+  | .FiniteSet a0 _ => tysL a0 ++ []
+  | .SetAdd a0 a1 => tysE a0 ++ tysE a1
+  | .ElementOfSet a0 a1 => tysE a0 ++ tysE a1
+  | .SubsetOf a0 a1 => tysE a0 ++ tysE a1
+  | .SetIntersection a0 a1 => tysE a0 ++ tysE a1
+  | .SetUnion a0 a1 => tysE a0 ++ tysE a1
+  | .SetDifference a0 a1 => tysE a0 ++ tysE a1
+  | .FiniteBag a0 _ => tysP a0 ++ []
+  | .BagAdd a0 a1 => tysE a0 ++ tysE a1
+  | .MultiplicityInBag a0 a1 => tysE a0 ++ tysE a1
+  | .BagIntersection a0 a1 => tysE a0 ++ tysE a1
+  | .BagUnion a0 a1 => tysE a0 ++ tysE a1
+  | .BagDifference a0 a1 => tysE a0 ++ tysE a1
+  | .FiniteMap a0 a1 _ _ => tysP a0 ++ tysE a1 ++ []
+  | .MapApply a0 a1 => tysE a0 ++ tysE a1
+  | .MapUpdated a0 a1 a2 => tysE a0 ++ tysE a1 ++ tysE a2
+  | .MapMerge a0 a1 a2 => tysE a0 ++ tysE a1 ++ tysE a2
+  | .PropAnd a0 => tysL a0
+  | .PropOr a0 => tysL a0
+  | .PropImplies a0 a1 => tysE a0 ++ tysE a1
+  | .PropNot a0 => tysE a0
+  | .PropEquals a0 a1 => tysE a0 ++ tysE a1
+  | .PropIf a0 a1 a2 => tysE a0 ++ tysE a1 ++ tysE a2
+  | .PropAssume a0 a1 => tysE a0 ++ tysE a1
+  | .ExtEquals a0 a1 => tysE a0 ++ tysE a1
+  | .ExtElementOfSet a0 a1 => tysE a0 ++ tysE a1
+  | .ExtSubsetOf a0 a1 => tysE a0 ++ tysE a1
+def tysL : List Expr → List Ty
+  | [] => []
+  | e :: es => tysE e ++ tysL es
+def tysP : List ExprPair → List Ty
+  | [] => []
+  | .ExprPair a b :: es => tysE a ++ tysE b ++ tysP es
+end
+
 /-! ## The hypotheses -/
 
 /-- What the typing of encodings needs of the constructors `cs` and sorts `ss` of the input, of
@@ -306,8 +445,8 @@ the instances `gt` of its functions, of the substitution `sub` of type parameter
 program's constructors `cs'`, sorts `ss'` and instances `gt'`, and of the encoder's configuration
 `K`. `es` are the sorts of the input with an equality, by their fields (`eq_sorts`). -/
 structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List ADTSort)
-    (cs' : List Constructor) (ss' : List ADTSort) (gt gt' : List Instance) (sub : List Param) :
-    Prop where
+    (cs' : List Constructor) (ss' : List ADTSort) (gt gt' : List Instance) (sub : List Param)
+    (U : Ty → Prop) : Prop where
   /-- The constructors of the input are those of the encoded program, of the encoded fields. -/
   ctor : ∀ c s, ctor_sort cs c = some s → ctor_sort cs' c = some s
   fields : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
@@ -329,15 +468,15 @@ structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List A
   selEq : ∀ s tps sel T, selector_type cs ss s tps sel = some T →
     bagsEqs ss (eq_sorts cs ss) tps = true → bagsEq ss (eq_sorts cs ss) T = true
   callEq : ∀ g tps nm itps ts u, find_instance gt g tps = some (.Instance nm itps ts u) →
-    bagsEq ss (eq_sorts cs ss) u = true
+    bagsEq ss (eq_sorts cs ss) (erase u) = true
   subEq : ∀ x u, ctx_type sub x = some u → bagsEq ss (eq_sorts cs ss) u = true
   /-- The encoder's trees, at the types of elements with an equality. -/
   treeSel : ∀ t, erase t = t →
     selector_type cs' ss' N.wbag [encTy N t] N.tree = some (.ADTType N.bag [encTy N t])
-  treeInv : ∀ t, erase t = t → eq_type ss (eq_sorts cs ss) [] t = true →
+  treeInv : ∀ t, erase t = t → eq_type ss (eq_sorts cs ss) [] t = true → U (encTy N t) →
     invariant_ok ss' gt' N.bag [encTy N t] = true
   treeSort : mem_id N.bag (eq_sorts cs' ss') = true
-  get : ∀ t, erase t = t → eq_type ss (eq_sorts cs ss) [] t = true →
+  get : ∀ t, erase t = t → eq_type ss (eq_sorts cs ss) [] t = true → U (encTy N t) →
     ∃ nm itps ts u, find_instance gt' N.get [encTy N t] = some (.Instance nm itps ts u) ∧
       erase_all ts = [.ADTType N.bag [encTy N t], encTy N t] ∧ erase u = .IntegerType
   /-- The types that the encoder gives the elements of the trees are those of the elements, once
@@ -396,22 +535,22 @@ variable {N : Names} {K : EncCfg} {fs : List FunDef} {cs : List Constructor} {ss
   {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
   {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort}
   {is2 : List Interpretation} {eqv2 : FunctionEquality} {ft2 : FunctionTypes}
-  {gt gt' : List Instance} {sub : List Param} {inv bi eq : Id}
+  {gt gt' : List Instance} {sub : List Param} {inv bi eq : Id} {U : Ty → Prop}
 
 /-- The trees of the elements of a type `t` with an equality, erased. -/
-theorem TypesFit.treeAt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
+theorem TypesFit.treeAt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
     (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
     (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2)) {A t : Ty} (ht : erase t = t)
     (hq : eq_type ss (eq_sorts cs ss) [] t = true)
-    (hA : erase (subst_type (encParams N sub) A) = encTy N t) :
+    (hA : erase (subst_type (encParams N sub) A) = encTy N t) (hU : U (encTy N t)) :
     TreeAt N inv bi eq fs' cs' ss' is2 eqv2 ft2 gt' (encParams N sub) A t where
   bags := hP
   sort := hS
   wrap := hW
   subst := hA
   erased := by rw [erase_enc, ht]
-  inv := hF.treeInv t ht hq
+  inv := hF.treeInv t ht hq hU
   eqTree := by
     obtain ⟨_, hbag, _⟩ := hS
     obtain ⟨_, hwbag⟩ := hW
@@ -419,16 +558,16 @@ theorem TypesFit.treeAt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
     have := eq_type_encTy (N := N) hw hF.hasEq hF.eqSorts hF.arity t hq
     simp [eq_type, eq_types, sort_has_equality, hbag, hF.treeSort, sort_arity_fits, ids_fit, this]
   sel := hF.treeSel t ht
-  get := hF.get t ht hq
+  get := hF.get t ht hq hU
 
 /-- The type of the elements of the trees of an operation on bags. -/
-theorem TypesFit.opElem (hF : TypesFit N K cs ss cs' ss' gt gt' sub) {t : Ty} (ht : erase t = t)
+theorem TypesFit.opElem (hF : TypesFit N K cs ss cs' ss' gt gt' sub U) {t : Ty} (ht : erase t = t)
     (hq : eq_type ss (eq_sorts cs ss) [] t = true) :
     erase (subst_type (encParams N sub) (encTy N (K.elemTy t))) = encTy N t := by
   rw [erase_subst_enc, hF.elemOp t ht hq]
 
 /-- The type of the elements of the trees of a literal. -/
-theorem TypesFit.litElem (hF : TypesFit N K cs ss cs' ss' gt gt' sub) (base : Ty) :
+theorem TypesFit.litElem (hF : TypesFit N K cs ss cs' ss' gt gt' sub U) (base : Ty) :
     erase (subst_type (encParams N sub) (encTy N (K.elemTy base))) = encTy N (erase (subst_type sub base)) := by
   rw [erase_subst_enc, subst_of_refines sub (hF.elemLit base)]
 
@@ -468,6 +607,68 @@ theorem mem_encPairs {P : Program} {ctx : List Param} {e' m' : Expr} : ∀ {l : 
     · obtain ⟨e, m, hm, h1, h2⟩ := mem_encPairs h
       exact ⟨e, m, List.mem_cons_of_mem _ hm, h1, h2⟩
 
+theorem U_of {U : Ty → Prop} {s : List Param} {L : List Ty} {A T : Ty}
+    (hU : ∀ A ∈ L, U (erase (subst_type s A))) (hA : erase (subst_type s A) = T) (hm : A ∈ L) : U T :=
+  hA ▸ hU A hm
+
+theorem tys_encSingle_A {A0 : Ty} {m e' m' : Expr} : A0 ∈ tysE (encSingle N K A0 m e' m') := by
+  unfold encSingle
+  split
+  · split <;> simp [tysE, argTys, singleTree]
+  · simp [tysE, argTys, singleTree]
+
+theorem tys_encPairs {P : Program} (ctx : List Param) {A : Ty} {a b : Expr} : ∀ {es : List ExprPair},
+    ExprPair.ExprPair a b ∈ es →
+    (A ∈ tysE (enc N K P gt sub ctx a) ∨ A ∈ tysE (enc N K P gt sub ctx b)) →
+    A ∈ tysP (encPairs N K P gt sub ctx es)
+  | [], h, _ => by simp at h
+  | .ExprPair c d :: es, h, hz => by
+    simp only [List.mem_cons, ExprPair.ExprPair.injEq] at h
+    simp only [encPairs, tysP, List.mem_append]
+    rcases h with ⟨rfl, rfl⟩ | h
+    · exact .inl hz
+    · exact .inr (tys_encPairs ctx h hz)
+
+theorem tys_snocs_mono {A A0 : Ty} :
+    ∀ (l : List ExprPair) (acc : Expr), A ∈ tysE acc → A ∈ tysE (snocs N K A0 acc l)
+  | [], _, h => h
+  | .ExprPair e' m' :: l, acc, h => tys_snocs_mono l _ (by simp [snocStep, tysE, h])
+
+theorem tys_snocs_pair {A A0 : Ty} : ∀ (l : List ExprPair) (acc : Expr) (e' m' : Expr),
+    ExprPair.ExprPair e' m' ∈ l → (A ∈ tysE e' ∨ A ∈ tysE m') → A ∈ tysE (snocs N K A0 acc l)
+  | [], _, _, _, hm, _ => by simp at hm
+  | .ExprPair a b :: l, acc, e', m', hm, hz => by
+    simp only [snocs]
+    rcases List.mem_cons.1 hm with h | h
+    · simp only [ExprPair.ExprPair.injEq] at h
+      obtain ⟨h1, h2⟩ := h
+      subst h1 h2
+      apply tys_snocs_mono
+      rcases hz with hz | hz <;> simp [snocStep, tysE, hz]
+    · exact tys_snocs_pair l _ e' m' h hz
+
+theorem tys_encSingle_e {A A0 : Ty} {m e' m' : Expr} (h : A ∈ tysE e') :
+    A ∈ tysE (encSingle N K A0 m e' m') := by
+  unfold encSingle
+  split
+  · split <;> simp [tysE, tysL, h]
+  · simp [tysE, h]
+
+theorem tys_encSingle_m {A A0 : Ty} {m e' m' : Expr} (h : A ∈ tysE m')
+    (hl : ∀ n, m = .IntegerLiteral n → m' = .IntegerLiteral n) :
+    A ∈ tysE (encSingle N K A0 m e' m') := by
+  unfold encSingle
+  split
+  · rename_i n; rw [hl n rfl] at h; simp [tysE, argTys] at h
+  · simp [singleTree, tysE, tysL, h]
+
+theorem tys_encBag {P : Program} {ctx : List Param} (es : List ExprPair) {base : Ty} :
+    encTy N (K.elemTy base) ∈ tysE (enc N K P gt sub ctx (.FiniteBag es base)) := by
+  rcases es with _ | ⟨⟨e, m⟩, _ | ⟨q, qs⟩⟩
+  · simp [enc, tysE, argTys]
+  · simp only [enc]; exact tys_encSingle_A
+  · simp only [enc]; exact tys_snocs_mono _ _ tys_encSingle_A
+
 /-- The annotated types whose bags have elements without an equality. -/
 abbrev bagsNoEq (ss : List ADTSort) (es : List Id) : Ty → Bool := fun t => !bagsEq ss es t
 
@@ -476,14 +677,16 @@ set_option hygiene false in
 macro "iht" a:term:max h:term:max : term => `(IH $a (by simp at hs; omega) ctx _ ctx' $h
   (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
   (by simp only [anyE, litNoEq, Bool.or_eq_false_iff, Bool.false_or] at hq; simp [hq])
-  hctx (fun x hx => hag x (by simp [enc, encL, occurs_free, occurs_free_exprs, treeOf, hx])))
+  hctx (fun x hx => hag x (by simp [enc, encL, occurs_free, occurs_free_exprs, treeOf, hx]))
+  (fun A hA => hU A (by simp [enc, encL, tysE, tysL, tysP, argTys, treeOf, hA])))
 
 set_option hygiene false in
 /-- The typing of the encodings of a list of subexpressions. -/
 macro "ihtl" a:term:max h:term:max : term => `(IHL $a (by simp at hs; omega) _ $h
   (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
   (by simp only [anyE, litNoEq, Bool.or_eq_false_iff, Bool.false_or] at hq; simp [hq])
-  (fun x hx => hag x (by simp [enc, encL, occurs_free, occurs_free_exprs] at hx ⊢; simp [hx])))
+  (fun x hx => hag x (by simp [enc, encL, occurs_free, occurs_free_exprs] at hx ⊢; simp [hx]))
+  (fun A hA => hU A (by simp [enc, encL, tysE, tysL, argTys] at hA ⊢; simp [hA])))
 
 set_option hygiene false in
 /-- An operator of two scalar operands. -/
@@ -604,7 +807,7 @@ theorem pairs_typed {N : Names} {K : EncCfg} {P P' : Program} {gt gt' : List Ins
     simp only [encPairs, type_of_pairs, h1, h2, is_type, decide_true, Bool.and_self, Bool.true_and]
     exact pairs_typed (fun a b hm => h a b (List.mem_cons_of_mem _ hm))
 
-theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
+theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
     (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
     (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2)) : ∀ n (e : Expr),
@@ -614,6 +817,8 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
     (∀ x t, ctx_type ctx x = some t → bagsEq ss (eq_sorts cs ss) t = true) →
     (∀ x, occurs_free x (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) = true →
       ctx_type ctx' x = ctx_type (encParams N ctx) x) →
+    (∀ A ∈ tysE (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e),
+      U (erase (subst_type (encParams N sub) A))) →
     erase T = T ∧ bagsEq ss (eq_sorts cs ss) T = true ∧
       type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' (encParams N sub) ctx'
         (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) = some (encTy N T) := by
@@ -623,23 +828,25 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
   induction n with
   | zero => intro e h; omega
   | succ n IH =>
-  intro e hs ctx T ctx' hT hg hq hctx hag
+  intro e hs ctx T ctx' hT hg hq hctx hag hU
   have IHL : ∀ (es : List Expr), sizeOf es < n → ∀ (ts : List Ty),
       type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es = some ts → anyL (gapE K) (nbq N) es = false →
       anyL (litNoEq ss (eq_sorts cs ss)) (bagsNoEq ss (eq_sorts cs ss)) es = false →
       (∀ x, occurs_free_exprs x (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es) = true →
         ctx_type ctx' x = ctx_type (encParams N ctx) x) →
+      (∀ A ∈ tysL (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es),
+        U (erase (subst_type (encParams N sub) A))) →
       erase_all ts = ts ∧ bagsEqs ss (eq_sorts cs ss) ts = true ∧
       type_of_list (.Program fs' cs' ss' is2 eqv2 ft2) gt' (encParams N sub) ctx'
         (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es) = some (encTys N ts) := by
     intro es
     induction es with
     | nil =>
-      intro _ ts h _ _ _
+      intro _ ts h _ _ _ _
       simp only [type_of_list, Option.some.injEq] at h; subst h
       simp [erase_all, bagsEqs, encL, type_of_list, encTys]
     | cons a es ih =>
-      intro hs' ts h hg' hq' hA'
+      intro hs' ts h hg' hq' hA' hU'
       simp only [type_of_list] at h
       cases ht : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
       | none => simp [ht] at h
@@ -653,8 +860,10 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
           simp only [List.cons.sizeOf_spec] at hs'
           obtain ⟨g1, g2, e1⟩ := IH a (by omega) ctx t ctx' ht hg'.1 hq'.1 hctx
             (fun x hx => hA' x (by simp [encL, occurs_free_exprs, hx]))
+            (fun A hA => hU' A (by simp [encL, tysL, hA]))
           obtain ⟨g3, g4, e2⟩ := ih (by omega) us hus hg'.2 hq'.2
             (fun x hx => hA' x (by simp [encL, occurs_free_exprs, hx]))
+            (fun A hA => hU' A (by simp [encL, tysL, hA]))
           refine ⟨by simp [erase_all, g1, g3], by simp [bagsEqs, g2, g4], ?_⟩
           simp only [encL, type_of_list, e1, e2, encTys]
   cases e with
@@ -942,6 +1151,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
           · simp [hxy]
           · simp only [hxy, dite_false]
             exact hag x (by simp [enc, hv, occurs_free, hxy, hx]))
+        (fun A hA => hU A (by simp [enc, hv, tysE, hA]))
       obtain ⟨g1, g2, eb⟩ := eb
       refine ⟨g1, g2, ?_⟩
       simp only [enc, hv]; rw [type_of]; simp [ev, eb]
@@ -1057,6 +1267,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
         simp only [Expr.FiniteSet.sizeOf_spec] at hs
         obtain ⟨-, -, el⟩ := IHL es (by omega) ts hts hg0.1 hq0.1
           (fun x hx => hag x (by simp [enc, occurs_free, hx]))
+          (fun A hA => hU A (by simp [enc, tysE, hA]))
         refine ⟨by simp [erase, erase_erase], ?_, ?_⟩
         · simp only [bagsEq]; exact bagsEq_erase _ (bagsEq_subst hF.subEq _ hb)
         · simp only [enc]; rw [type_of]
@@ -1078,6 +1289,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
         simp only [Expr.FiniteMap.sizeOf_spec] at hs
         obtain ⟨-, -, ed⟩ := IH d (by omega) ctx _ ctx' hd hg0.1.1.2 hq0.1.1.2 hctx
           (fun x hx => hag x (by simp [enc, occurs_free, hx]))
+          (fun A hA => hU A (by simp [enc, tysE, hA]))
         have hb : bagsEq ss (eq_sorts cs ss) kt = true ∧ bagsEq ss (eq_sorts cs ss) vt = true := by
           exact ⟨by simpa [bagsNoEq] using hq0.1.2, by simpa [bagsNoEq] using hq0.2⟩
         refine ⟨by simp [erase, erase_erase], ?_, ?_⟩
@@ -1095,10 +1307,15 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
             have hfa : ∀ z, occurs_free_entries z (encPairs N K (.Program fs cs ss is' eqv ft) gt sub ctx es) =
                 true → ctx_type ctx' z = ctx_type (encParams N ctx) z :=
               fun z hz => hag z (by simp [enc, occurs_free, hz])
+            have hUa : ∀ A ∈ tysP (encPairs N K (.Program fs cs ss is' eqv ft) gt sub ctx es),
+                U (erase (subst_type (encParams N sub) A)) :=
+              fun A hA => hU A (by simp [enc, tysE, hA])
             exact ⟨(IH a (by omega) ctx _ ctx' (is_type_inv ha) ga qa hctx
-                (fun z hz => hfa z (occurs_encPairs ctx hm (.inl hz)))).2.2,
+                (fun z hz => hfa z (occurs_encPairs ctx hm (.inl hz)))
+                (fun A hA => hUa A (tys_encPairs ctx hm (.inl hA)))).2.2,
               (IH b (by omega) ctx _ ctx' (is_type_inv hb') gb qb hctx
-                (fun z hz => hfa z (occurs_encPairs ctx hm (.inr hz)))).2.2⟩)
+                (fun z hz => hfa z (occurs_encPairs ctx hm (.inr hz)))
+                (fun A hA => hUa A (tys_encPairs ctx hm (.inr hA)))).2.2⟩)
           simp [ed, hp', erase_subst_enc, encTy]
       · cases hT
   | SetAdd a b =>
@@ -1276,7 +1493,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
         · cases hT; rename_i h; subst h
           obtain ⟨-, -, eargs⟩ := ihtl args hats
           obtain ⟨nm', itps', ts', u', hfi', hts', hu'⟩ := hF.call g _ nm itps ts u hfi
-          refine ⟨erase_erase u, bagsEq_erase _ (hF.callEq g _ nm itps ts u hfi), ?_⟩
+          refine ⟨erase_erase u, hF.callEq g _ nm itps ts u hfi, ?_⟩
           simp only [enc]; rw [type_of]
           simp [eraseAll_subst_enc, hfi', eargs, hts', hu']
         · cases hT
@@ -1360,6 +1577,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
           · rename_i hxi
             have hm : mem_id x (param_ids ps) = false := Bool.eq_false_iff.2 (fun h => hxi (mem_id_iff.1 h))
             exact hag x (by simp [enc, occurs_free, param_ids_encParams, hm, hx]))
+        (fun A hA => hU A (by simp [enc, tysE, hA]))
       refine ⟨by simp [erase, erase_all_erase_all, g1], by simp [bagsEq, hXb, g2], ?_⟩
       simp only [enc]; rw [type_of]
       simp [param_ids_encParams, param_types_encParams, subst_encTys, erase_all_enc, eb, encTy]
@@ -1371,6 +1589,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
     simp only [erase, Ty.BagType.injEq] at g1
     simp only [bagsEq, Bool.and_eq_true] at g2
     have hTA := hF.treeAt hP hS hW g1 g2.1 (hF.opElem g1 g2.1)
+      (U_of hU (hF.opElem g1 g2.1) (by simp [enc, bagElemTy, ha, tysE, tysL, argTys]))
     refine ⟨by simp [erase, g1], by simp [bagsEq, g2.1, g2.2], ?_⟩
     simp only [enc, bagElemTy, ha]
     simp only [encTy] at ea eb ⊢
@@ -1383,6 +1602,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
     simp only [erase, Ty.BagType.injEq] at g1
     simp only [bagsEq, Bool.and_eq_true] at g2
     have hTA := hF.treeAt hP hS hW g1 g2.1 (hF.opElem g1 g2.1)
+      (U_of hU (hF.opElem g1 g2.1) (by simp [enc, bagElemTy, ha, tysE, tysL, argTys]))
     refine ⟨by simp [erase, g1], by simp [bagsEq, g2.1, g2.2], ?_⟩
     simp only [enc, bagElemTy, ha]
     simp only [encTy] at ea eb ⊢
@@ -1395,6 +1615,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
     simp only [erase, Ty.BagType.injEq] at g1
     simp only [bagsEq, Bool.and_eq_true] at g2
     have hTA := hF.treeAt hP hS hW g1 g2.1 (hF.opElem g1 g2.1)
+      (U_of hU (hF.opElem g1 g2.1) (by simp [enc, bagElemTy, ha, tysE, tysL, argTys]))
     refine ⟨by simp [erase, g1], by simp [bagsEq, g2.1, g2.2], ?_⟩
     simp only [enc, bagElemTy, ha]
     simp only [encTy] at ea eb ⊢
@@ -1417,6 +1638,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
           simp only [erase, Ty.BagType.injEq] at g1
           simp only [bagsEq, Bool.and_eq_true] at g2
           have hTA := hF.treeAt hP hS hW g1 g2.1 (hF.opElem g1 g2.1)
+            (U_of hU (hF.opElem g1 g2.1) (by simp [enc, bagElemTy, ha, tysE, tysL, argTys]))
           refine ⟨by simp [erase, g1], by simp [bagsEq, g2.1, g2.2], ?_⟩
           simp only [enc, bagElemTy, ha]
           simp only [encTy] at ea ⊢
@@ -1440,6 +1662,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
           simp only [erase, Ty.BagType.injEq] at g1
           simp only [bagsEq, Bool.and_eq_true] at g2
           have hTA := hF.treeAt hP hS hW g1 g2.1 (hF.opElem g1 g2.1)
+            (U_of hU (hF.opElem g1 g2.1) (by simp [enc, bagElemTy, hb, tysE, tysL, argTys]))
           refine ⟨rfl, rfl, ?_⟩
           simp only [enc, bagElemTy, hb]
           simp only [encTy] at eb ⊢
@@ -1459,6 +1682,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
       have heq : eq_type ss (eq_sorts cs ss) [] (erase (subst_type sub base)) = true :=
         eq_type_erase _ (eq_type_subst sub _ heq0)
       have hTA := hF.treeAt hP hS hW ht heq (hF.litElem base)
+        (U_of hU (hF.litElem base) (tys_encBag _))
       refine ⟨by simp [erase, erase_erase], by
         simp [bagsEq, heq, bagsEq_erase _ (bagsEq_subst hF.subEq _ hb0)], ?_⟩
       simp only [encTy]
@@ -1470,7 +1694,11 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
                 (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m))
               (encPairs N K (.Program fs cs ss is' eqv ft) gt sub ctx rest) := by
           cases rest <;> simp [enc, snocs, encPairs]
-        rw [hpe] at hag ⊢
+        rw [hpe] at hag hU ⊢
+        have hU1 : ∀ A ∈ tysE (encSingle N K (encTy N (K.elemTy base)) m
+            (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
+            (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)),
+            U (erase (subst_type (encParams N sub) A)) := fun A hA => hU A (tys_snocs_mono _ _ hA)
         have hag1 : ∀ x, occurs_free x (encSingle N K (encTy N (K.elemTy base)) m
             (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
             (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) = true →
@@ -1481,6 +1709,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
         simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec, Expr.FiniteBag.sizeOf_spec] at hs
         obtain ⟨-, -, ee⟩ := IH e (by omega) ctx _ ctx' (is_type_inv hpe1) hg0.1.1.1 hpq.1.1 hctx
           (fun x hx => hag1 x (fv_encSingle_e hx))
+          (fun A hA => hU1 A (tys_encSingle_e hA))
         have hacc : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' (encParams N sub) ctx'
             (encSingle N K (encTy N (K.elemTy base)) m (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
               (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) =
@@ -1502,6 +1731,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
                 have hne : z ≠ x0 := fun h => by rw [h] at hz; simp_all
                 simp only [ctx_type, hne, dite_false]
                 exact hag1 z (fv_encSingle_m hF.fresh hz (fun n h => by subst h; simp [enc])))
+              (fun A hA => hU1 A (tys_encSingle_m hA (fun n h => by subst h; simp [enc])))
             rw [hx0, type_of]; simp only [ee]
             simp only [encTy] at em
             exact hTA.single (var_typed (by simp [ctx_type]) hTA.erased) em
@@ -1514,25 +1744,29 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
         constructor
         · intro c' hc'
           exact (IH e2 (by omega) ctx _ c' (is_type_inv he2) ge2 qe2 hctx (fun z hz => by
-            rw [hc' z hz]; exact hag z (fv_snocs_pair hF.fresh _ _ _ _ hmem (.inl hz)))).2.2
+            rw [hc' z hz]; exact hag z (fv_snocs_pair hF.fresh _ _ _ _ hmem (.inl hz)))
+            (fun A hA => hU A (tys_snocs_pair _ _ _ _ hmem (.inl hA)))).2.2
         · intro c' hc'
           exact (IH m2 (by omega) ctx _ c' (is_type_inv hm2') gm2 qm2 hctx (fun z hz => by
-            rw [hc' z hz]; exact hag z (fv_snocs_pair hF.fresh _ _ _ _ hmem (.inr hz)))).2.2
+            rw [hc' z hz]; exact hag z (fv_snocs_pair hF.fresh _ _ _ _ hmem (.inr hz)))
+            (fun A hA => hU A (tys_snocs_pair _ _ _ _ hmem (.inr hA)))).2.2
     · cases hT
 
 /-- `enc_typed_lt` at the encodings of the context: the encoding of an expression of the type `T`
 has the type `encTy N T` in the encoded program. -/
-theorem enc_typed (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
+theorem enc_typed (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
     (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
     (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2)) {ctx : List Param} {e : Expr} {T : Ty}
     (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) (hg : gapFree N K e = true)
     (hq : eqElems ss (eq_sorts cs ss) e = true)
-    (hctx : ∀ x t, ctx_type ctx x = some t → bagsEq ss (eq_sorts cs ss) t = true) :
+    (hctx : ∀ x t, ctx_type ctx x = some t → bagsEq ss (eq_sorts cs ss) t = true)
+    (hU : ∀ A ∈ tysE (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e),
+      U (erase (subst_type (encParams N sub) A))) :
     type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' (encParams N sub) (encParams N ctx)
       (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) = some (encTy N T) :=
   (enc_typed_lt hF hP hS hW _ e (Nat.lt_succ_self _) ctx T _ hT (by simpa [gapFree] using hg)
-    (by simpa [eqElems] using hq) hctx (fun _ _ => rfl)).2.2
+    (by simpa [eqElems] using hq) hctx (fun _ _ => rfl) hU).2.2
 
 end Main
 
