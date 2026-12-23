@@ -5225,13 +5225,13 @@ def readInputKinds (certificate : Sexp) :
   let paramTys (ps : List Id) (f : Inox.Input.Fun) : List (Id × Ty) :=
     ps.zip f.sorts |>.filterMap fun (x, s) => (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (x, ·)
   -- the functions whose bodies are propositions, whose calls are then propositions too
-  let props := Inox.PropRead.propFuns extEq ctors fnRets
+  let props := Inox.PropRead.propFuns extEq eqs ctors fnRets
     ((read.zip fs).map fun (d, f) => match d with
       | .FunDef g _ ps _ _ b => (g, paramTys ps f, b)) (fs.length + 1) []
   -- every expression is read with the connectives over propositions as propositional ones, and
   -- with extensional equalities where `extEq`
   let prop (Γ : List (Id × Ty)) (e : Expr) : Expr :=
-    Inox.PropRead.propify extEq ctors fnRets props 1000 Γ e
+    Inox.PropRead.propify extEq eqs ctors fnRets props 1000 Γ e
   let Γq := vars ++ funTys.map fun (f, T) => (f, plainTy T)
   let read := (read.zip fs).map fun (d, f) => match d with
     | .FunDef g tps ps pts r b => FunDef.FunDef g tps ps pts r (prop (paramTys ps f) b)

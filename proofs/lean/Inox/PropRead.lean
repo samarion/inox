@@ -22,6 +22,14 @@ such an equality as `ExtEquals` (`propify`), where the types of its operands, as
 them, contain functions (`hasFn`). The connectives, conditionals and assumptions over such a
 proposition are then propositional ones, made as the reader makes those over quantifiers
 (`Inox.Input.mkAnd` and the others), whose truth is that of the semantics (`ftruth`).
+
+## Equalities of quotients by propositions
+
+The equivalence of a quotient may be a function whose body is a proposition, such as a
+quantifier. `value_eq` is stuck on its values, but `ext_equal` compares them by the truth of the
+call of the equivalence on their representations. So the reader reads an equality of values of a
+type that holds such a quotient as `ExtEquals` too, whatever the solver says of functions, and so
+for memberships and inclusions.
 -/
 
 namespace Inox.PropRead
@@ -38,21 +46,22 @@ def isPropE : Expr → Bool
   | .IfExpr _ a b => isPropE a || isPropE b
   | _ => false
 
-/-- The type `T` contains functions: of function values, or of tuples, datatypes, sets, bags or
-maps that have components, fields, type arguments or elements that do. A datatype contains
-functions where a field of one of its constructors does; `seen` are the sorts already looked at. -/
-def hasFn (cs : List Constructor) : Nat → List Id → Ty → Bool
+/-- The type `T` contains functions, where `fn`, or values of the sorts of `q`: it is of
+function values or of a sort of `q`, or of tuples, datatypes, sets, bags or maps that have
+components, fields, type arguments or elements that are. A datatype contains them where a field of
+one of its constructors does; `seen` are the sorts already looked at. -/
+def hasFn (cs : List Constructor) (fn : Bool) (q : Id → Bool) : Nat → List Id → Ty → Bool
   | 0, _, _ => false
   | n + 1, seen, T => match T with
-    | .FunctionType _ _ | .PiType _ _ => true
-    | .TupleType Ts => Ts.any (hasFn cs n seen)
-    | .SigmaType ps U => (U :: param_types ps).any (hasFn cs n seen)
-    | .RefinementType _ B _ => hasFn cs n seen B
-    | .SetType A | .BagType A => hasFn cs n seen A
-    | .MapType K V => hasFn cs n seen K || hasFn cs n seen V
-    | .ADTType s tps => tps.any (hasFn cs n seen) || (!seen.contains s &&
+    | .FunctionType _ _ | .PiType _ _ => fn
+    | .TupleType Ts => Ts.any (hasFn cs fn q n seen)
+    | .SigmaType ps U => (U :: param_types ps).any (hasFn cs fn q n seen)
+    | .RefinementType _ B _ => hasFn cs fn q n seen B
+    | .SetType A | .BagType A => hasFn cs fn q n seen A
+    | .MapType K V => hasFn cs fn q n seen K || hasFn cs fn q n seen V
+    | .ADTType s tps => q s || tps.any (hasFn cs fn q n seen) || (!seen.contains s &&
         cs.any fun
-          | .Constructor _ s' fs => s' == s && (param_types fs).any (hasFn cs n (s :: seen)))
+          | .Constructor _ s' fs => s' == s && (param_types fs).any (hasFn cs fn q n (s :: seen)))
     | _ => false
 
 /-- The type of the field `sel` of the constructors `cs`. -/
@@ -107,17 +116,20 @@ propositional ones (`Inox.Input.isProp`), where the calls of the functions of `p
 propositions. With `ext`, where the solver compares functions by their values, its equalities of
 values of types that contain functions are also read as `ExtEquals`, its memberships of such
 values in sets as `ExtElementOfSet` and its inclusions of sets of such values as `ExtSubsetOf`,
-which are propositions too. Without `ext`, an expression without calls of functions of `props`
-is read as it is. -/
-def propify (ext : Bool) (cs : List Constructor) (fns : List (Id × Ty)) (props : List Id) :
-    Nat → List (Id × Ty) → Expr → Expr
+which are propositions too. So are those of values of types that hold quotients of `eqs`, the
+sorts with their equivalences, whose equivalences are of `props`. Otherwise, an expression without
+calls of functions of `props` is read as it is. -/
+def propify (ext : Bool) (eqs : List (Id × Id)) (cs : List Constructor) (fns : List (Id × Ty))
+    (props : List Id) : Nat → List (Id × Ty) → Expr → Expr
   | 0, _, e => e
   | n + 1, Γ, e =>
-    let go := propify ext cs fns props n Γ
+    let go := propify ext eqs cs fns props n Γ
     let under (ps : List Param) :=
-      propify ext cs fns props n (ps.map (fun | .Param x T => (x, T)) ++ Γ)
-    let fnTy : Expr → Bool := fun a => ext && match tyOfE cs fns 100 Γ a with
-      | some T => hasFn cs 100 [] T
+      propify ext eqs cs fns props n (ps.map (fun | .Param x T => (x, T)) ++ Γ)
+    -- the quotients whose equivalences are propositions
+    let pq : Id → Bool := fun s => eqs.any fun (s', f) => s' == s && props.contains f
+    let fnTy : Expr → Bool := fun a => match tyOfE cs fns 100 Γ a with
+      | some T => hasFn cs ext pq 100 [] T
       | none => false
     match e with
     | .Equals a b =>
@@ -145,7 +157,7 @@ def propify (ext : Bool) (cs : List Constructor) (fns : List (Id × Ty)) (props 
       let Γ' := match tyOfE cs fns 100 Γ a with
         | some T => (x, T) :: Γ
         | none => Γ
-      .Let x (go a) (propify ext cs fns props n Γ' b)
+      .Let x (go a) (propify ext eqs cs fns props n Γ' b)
     | .Forall ps b => .Forall ps (under ps b)
     | .Lambda ps b => .Lambda ps (under ps b)
     | .Application f args => .Application (go f) (args.attach.map fun ⟨x, _⟩ => go x)
@@ -237,13 +249,13 @@ def propify (ext : Bool) (cs : List Constructor) (fns : List (Id × Ty)) (props 
 of these functions are propositions: the least fixpoint from no function, which `bodies` reach
 in as many rounds as they have functions. Each body comes with the types of the parameters of its
 function. -/
-def propFuns (ext : Bool) (cs : List Constructor) (fns : List (Id × Ty))
+def propFuns (ext : Bool) (eqs : List (Id × Id)) (cs : List Constructor) (fns : List (Id × Ty))
     (bodies : List (Id × List (Id × Ty) × Expr)) : Nat → List Id → List Id
   | 0, props => props
   | n + 1, props =>
     let props' := bodies.filterMap fun (f, Γ, b) =>
-      if props.contains f || Inox.Input.isProp (propify ext cs fns props 1000 Γ b) props then some f
+      if props.contains f || Inox.Input.isProp (propify ext eqs cs fns props 1000 Γ b) props then some f
       else none
-    if props'.length == props.length then props else propFuns ext cs fns bodies n props'
+    if props'.length == props.length then props else propFuns ext eqs cs fns bodies n props'
 
 end Inox.PropRead
