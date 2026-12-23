@@ -1763,7 +1763,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       ctor := ?_
       inv := ?_
       sel := ?_
-      call := callFit_of hfn hgt
+      call := fun g tps nm itps ts u _ => callFit_of hfn hgt g tps nm itps ts u
       ucall := hucall
       bagOp := fun t hok => (elemsAt_bagOf hel (erase t) (erase_erase t) hok).1
       bagLit := fun base hok => ?_

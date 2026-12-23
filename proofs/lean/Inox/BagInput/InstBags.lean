@@ -16,8 +16,8 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input
 
 /-- What `instances_ok` says of one of its instances: its function, and the type of its body at the
 substitution of its type arguments. -/
-theorem instances_ok_mem {P : Program} {g0 : List Instance} :
-    ∀ {gt : List Instance}, instances_ok P g0 gt = true → ∀ {g us ts u}, Instance.Instance g us ts u ∈ gt →
+theorem instances_ok_mem {P : Program} {g0 : List Inst} :
+    ∀ {gt : List Inst}, instances_ok P g0 gt = true → ∀ {g us ts u}, Inst.Instance g us ts u ∈ gt →
       ∃ fs cs ss is' eqv ft nm tparams ids pts r body, P = .Program fs cs ss is' eqv ft ∧
         lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body) ∧
         type_of P g0 (zip_params tparams us) (zip_params ids ts) body = some (erase u)
@@ -41,6 +41,11 @@ theorem instances_ok_mem {P : Program} {g0 : List Instance} :
         · cases ht
       · cases h1
     · exact instances_ok_mem h2 hm
+  | .Interp _ _ _ _ :: gt, h, g, us, ts, u, hm => by
+    simp only [instances_ok, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 hm with e | hm
+    · cases e
+    · exact instances_ok_mem h.2 hm
 
 /-- **The bags of the instances of a function**: the body of an instance of `instances_ok` has the bags
 of `bagsOk` at the substitution of its type arguments, where it is of `gapFree` and its types and those
@@ -50,9 +55,9 @@ theorem inst_bagsOk {C : Coverage} {K' : EncCfg} {fs : List FunDef} {cs : List C
     (hgen : EqSorts C ss (eq_sorts cs ss true))
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
-    {gt : List Instance} (hok : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
-    (hgt : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag C.names u = true)
-    {g : Id} {us ts : List Ty} {u : Ty} (hm : Instance.Instance g us ts u ∈ gt)
+    {gt : List Inst} (hok : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
+    (hgt : InstResults (noBag C.names) gt)
+    {g : Id} {us ts : List Ty} {u : Ty} (hm : Inst.Instance g us ts u ∈ gt)
     {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr}
     (hl : lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body))
     (hus : ∀ v ∈ us, noBag C.names v = true) (hts : ∀ v ∈ ts, noBag C.names v = true)
