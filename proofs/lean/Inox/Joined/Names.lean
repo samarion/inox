@@ -70,16 +70,59 @@ def Names.at (N : Names) (Θ : List (Id × Ty)) : Names :=
     uinsts := N.uinsts.map fun (f, tps, c, g) => (f, tysAt Θ tps, c, g)
     cinsts := N.cinsts.map fun (c, tps, c') => (c, tysAt Θ tps, c') }
 
+/-- Whether the evaluation of `e` may get stuck, as far as its operations tell. It only chooses which
+premises `conjs` keeps. -/
+def mayFailE : Nat → Expr → Bool
+  | 0, _ => true
+  | n + 1, e => match e with
+    | .Variable _ | .IntegerLiteral _ | .BooleanLiteral _ | .FractionLiteral _ _ | .StringLiteral _
+    | .UnitLiteral | .Lambda _ _ | .Forall _ _ => false
+    | .Division _ _ | .Remainder _ _ | .Modulo _ _ | .Assume _ _ => true
+    | .IsConstructor a _ => mayFailE n a
+    | .ADT _ _ es => es.any (mayFailE n)
+    | e => match Inox.Lowered.kids e with
+      | some (_, es) => es.any (mayFailE n)
+      | none => true
+
+/-- The conjuncts `bs` with those of `pre ++ bs` before them. -/
+def withBefore : List Expr → List Expr → List (List Expr × Expr)
+  | _, [] => []
+  | pre, b :: bs => (pre, b) :: withBefore (pre ++ [b]) bs
+
+theorem withBefore_mem : ∀ {bs pre : List Expr} {q : List Expr × Expr}, q ∈ withBefore pre bs →
+    (∀ e ∈ q.1, e ∈ pre ++ bs) ∧ q.2 ∈ pre ++ bs
+  | b :: bs, pre, q, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨fun e he => List.mem_append_left _ he, by simp⟩
+    · have := withBefore_mem h
+      simpa using this
+
 /-- The expressions that hold where `q` does: the conjuncts of a conjunction, the premise and the
-negation of the conclusion of the negation of an implication, and what an assumption assumes and
-what it gives, `n` deep. -/
+negation of the conclusion of the negation of an implication, what an assumption assumes and what
+it gives, the quantifiers of the conjuncts of a quantifier over a conjunction of propositions, also
+under those before them that may fail, and the quantifier over all parameters of nested quantifiers,
+`n` deep. -/
 def conjs : Nat → Expr → List Expr
   | 0, q => [q]
   | n + 1, .And qs => qs.flatMap (conjs n)
   | n + 1, .PropAnd qs => qs.flatMap (conjs n)
   | n + 1, .Not (.Implies a b) => conjs n a ++ conjs n (.Not b)
   | n + 1, .Assume p a | n + 1, .PropAssume p a => conjs n p ++ conjs n a
+  | n + 1, .Forall ps (.PropAnd bs) =>
+    bs.flatMap (fun b => conjs n (.Forall ps b)) ++ (withBefore [] bs).flatMap fun q =>
+      let pre := q.1.filter (mayFailE 100)
+      if pre.isEmpty then [] else conjs n (.Forall ps (.PropImplies (.PropAnd pre) q.2))
+  | n + 1, .Forall ps (.PropImplies p (.PropAnd bs)) =>
+    bs.flatMap fun b => conjs n (.Forall ps (.PropImplies p b))
+  | n + 1, .Forall ps (.Forall qs b) =>
+    if (param_ids (ps ++ qs)).Nodup then conjs n (.Forall (ps ++ qs) b) else [.Forall ps (.Forall qs b)]
   | _ + 1, q => [q]
+
+/-- Whether `conjs` gives other quantifiers for the quantifier `q`. -/
+def nestedQ : Expr → Bool
+  | .Forall _ (.PropAnd _) | .Forall _ (.PropImplies _ (.PropAnd _)) => true
+  | .Forall ps (.Forall qs _) => (param_ids (ps ++ qs)).Nodup
+  | _ => false
 
 /-- Whether there are no names. -/
 def Names.isEmpty (N : Names) : Bool :=

@@ -2801,6 +2801,25 @@ def falseCallCheck (S : LSig) (Pi : Program) (τok : TypGuards) (Γ : Id → Opt
       ps.length == es.length && falseCheck S Pi τok cg ω 1000 (inlineCtx Γ ps es) body b'
     | none => false
 
+/-- The Boolean that evaluates to the truth of the proposition `p`, a Boolean or a conjunction of
+Booleans, as `boolHead` or `bx` tell. -/
+def boolOfP (bx : Expr → Bool) : Expr → Option Expr
+  | .PropAnd [p] => if boolHead p || bx p then some p else none
+  | .PropAnd ps => if ps.all (fun p => boolHead p || bx p) then some (.And ps) else none
+  | p => if boolHead p || bx p then some p else none
+
+/-- The quantifier `q` over an implication of propositions as one over an implication of Booleans, with
+the parameters of the quantifier that the conclusion is, if it is one, which the premise doesn't
+read (`pullQ_holds`). -/
+def pullQ (bx : Expr → Bool) : Expr → Option Expr
+  | .Forall ps (.PropImplies p (.Forall qs b)) => (boolOfP bx p).bind fun p' =>
+    if (boolHead b || bx b) && (param_ids (ps ++ qs)).Nodup &&
+      (param_ids qs).all (fun y => !occurs_free y p') then some (.Forall (ps ++ qs) (.Implies p' b))
+    else none
+  | .Forall ps (.PropImplies p b) => (boolOfP bx p).bind fun p' =>
+    if boolHead b || bx b then some (.Forall ps (.Implies p' b)) else none
+  | _ => none
+
 /-- Whether the constraint `q` of the input is lowered to the expression `q'` of the query where
 it holds: as an expression (`lowersCheck`), as the assumption that it holds, `(assume q' true)`,
 conjunct by conjunct, or, the negation of an implication, as the conjunction of its premise and
@@ -2818,8 +2837,9 @@ def holdsCheck (S : LSig) (bx : Expr → Bool) (Pi : Program) (qd : Id → Bool)
     lowersCheck S 1000 Γ q q' .prim ||
     (andArgs q').any (fun qs' =>
       qs'.all fun a' => (conjs 1000 q).any fun a => holdsCheck S bx Pi qd τok M Γ T cg ω X n a a') ||
-    (conjs 1000 q).length != 1 &&
+    ((conjs 1000 q).length != 1 || nestedQ q) &&
       (conjs 1000 q).any (fun a => holdsCheck S bx Pi qd τok M Γ T cg ω X n a q') ||
+    (pullQ bx q).any (fun q1 => holdsCheck S bx Pi qd τok M Γ T cg ω X n q1 q') ||
     match q, q' with
     | q, .Assume p (.BooleanLiteral true) => holdsCheck S bx Pi qd τok M Γ T cg ω X n q p
     | q, .Assume p b' =>
