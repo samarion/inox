@@ -376,6 +376,6 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     fun _ _ _ _ _ _ _ _ _ hx hf ht hθ hT hlow _ he => by
       beta_reduce at hlow
       rw [wctxK_prim hT.right] at hlow
-      exact fails_call_lowered hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hCg hf ht ⟨(List.map_congr_left (fun T _ => Inox.Lowered.tyAt_nil T)).trans (List.map_id _), hθ.2⟩ hT hty hE hlow he (fun p hp => (hW _ hx p hp).toFalse) (hKW _ hx)⟩
+      exact fails_call_lowered hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hCg hf ht hθ hT hty hE hlow he (fun p hp => (hW _ hx p hp).toFalse) (hKW _ hx)⟩
 
 end Inox.Joined

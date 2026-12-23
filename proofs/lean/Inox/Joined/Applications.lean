@@ -17018,7 +17018,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             ftruth noGraph O R.program f (.Env [] vs) e = .Ok r' → ∃ N : Int, ∀ m, N ≤ m →
               feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bsX) e' = .Ok (.BoolV r') := by
           intro B c vs hE e e' f r' h0 hl hh
-          obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ r' h0 (by envty) hE hl hh
+          obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ r' h0 hE hl hh
           exact ⟨max B' 1, fun m hm' => hσX false bsX (fun h => by cases h) hgX _ _ _
             (le_trans (le_max_right _ _) hm') (hm m (le_trans (le_max_left _ _) hm'))⟩
         have hBX : ∀ (c : LetCtx) E, (∃ vs, E = .Env [] vs ∧ LowCtxOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
@@ -17116,7 +17116,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           · exact ⟨0, fun m _ => hTvOf e e' true hq ⟨_, hh⟩ m⟩
           · exact hQ' hq
         · rcases Bool.or_eq_true_iff.mp hq with hq | hq
-          · exact hLS e' (hLow _ _ _ _ e (lamSub L e') _ true (le_max_right _ _) (by envty) hE1 hq hh)
+          · exact hLS e' (hLow _ _ _ _ e (lamSub L e') _ true (le_max_right _ _) hE1 hq hh)
           · exact hQ' hq
       obtain ⟨N, hN⟩ := (plow_sound (Rel := RelO O R.program (kindTy R L) (XRel O R L))
         (X := letCtx (L.sig R) (dataOf r) (sigsR r)
@@ -17150,7 +17150,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           simp only [Bool.or_eq_true] at hq
           rcases hq with (hq | hq) | hq
           · -- a Boolean expression that doesn't hold, lowered as the other constraints
-            obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ false (le_max_right _ _) (by envty) hE2 hq hh
+            obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ false (le_max_right _ _) hE2 hq hh
             exact ⟨max B' 1, fun m hm' => nf_of_false (hσ _ _ _ (le_trans (le_max_right _ _) hm')
               (hm m (le_trans (le_max_left _ _) hm')))⟩
           · -- the variable for the truth of a quantifier that fails

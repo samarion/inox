@@ -546,7 +546,7 @@ variable [ByResults] {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : 
   -- the typings of the parameters of quantifiers
   (hTk : TypGuardsOk G O Pq Ps S C Cd CT B env' τok)
   -- the lowering of Boolean expressions is sound
-  (hLow : ∀ B Γ vars e e' fuel r, 0 ≤ fuel → env_types env = [] →
+  (hLow : ∀ B Γ vars e e' fuel r, 0 ≤ fuel →
     EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
     lowersCheck S 1000 Γ e e' .prim = true → ftruth Gs O Ps fuel (.Env [] vars) e = .Ok r →
     ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok (.BoolV r))
@@ -611,7 +611,7 @@ theorem falseQ_sound :
             exact ⟨.Not p, ha.2, ftruth_not_of_propNot ha.1 hh⟩
           · cases ha
       obtain ⟨a0, ha0, hh0⟩ := hlow
-      obtain ⟨B', hB'⟩ := hLow _ Γ _ a0 (lamSubW L true a') fuel false h0 rfl hEo ha0 hh0
+      obtain ⟨B', hB'⟩ := hLow _ Γ _ a0 (lamSubW L true a') fuel false h0 hEo ha0 hh0
       exact ⟨max B' 1, fun m hm =>
         nf_of_false (hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm)))⟩
     unfold falseQ at h
@@ -659,9 +659,9 @@ theorem falseQ_sound :
           intro q hq
           obtain ⟨⟨Γ', p⟩, hp, hl⟩ := List.any_eq_true.mp hq
           obtain ⟨⟨tys0, vars0⟩, f0, hty0, hE0, hf0⟩ := hA _ hp
-          obtain rfl : tys0 = [] := hty0 rfl
+          obtain rfl : tys0 = [] := hty0
           obtain ⟨B', hB'⟩ := hLow _ _ _ p (lamSubW L true q) (max f0 0) true (le_max_right _ _)
-            hty0 hE0 hl (Inox.FMono.ftruth_of_bool
+            hE0 hl (Inox.FMono.ftruth_of_bool
               ((Inox.FMono.feval_mono_all hO (le_max_left f0 0) _ _).ok hf0))
           exact ⟨max B' 1, fun m hm =>
             hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm))⟩
@@ -737,7 +737,7 @@ theorem falseQ_sound :
           ftruthA (asmC Gs O Ps) Gs O Ps fuel E a = .Ok true →
           ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok (.BoolV true) := by
         rintro c _ ⟨vs, rfl, ⟨B1, hE1⟩, -⟩ fuel h0 a a' ha hh
-        obtain ⟨B', hB'⟩ := hLow _ _ _ a (lamSubW L true a') fuel true h0 rfl hE1 ha hh
+        obtain ⟨B', hB'⟩ := hLow _ _ _ a (lamSubW L true a') fuel true h0 hE1 ha hh
         exact ⟨max B' 1, fun m hm => hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm))⟩
       exact (plow_sound (Rel := RelO O Ps (kindTy R L) X) (D := D) (Sq := Sq) (Γq := Γq)
         (X := letCtx S D Sq Γq) (Inv := Inv)
