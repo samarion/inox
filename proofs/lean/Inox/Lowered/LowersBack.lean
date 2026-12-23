@@ -1606,6 +1606,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
   case shape e e' k ha hs iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     exact iha Bf env env' hΓ hTy fuel hfn _ hv
+  case opBv e e' a a' o s w h ho ha ih iha => exact ih
   case bvTyped e e' s w h ht ih => exact ih
   case varTyp t y kk k tpt e x' e' hp hy ht h ih =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
@@ -4582,6 +4583,10 @@ theorem truth_back (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (as
               done)
            | (rw [setArgs_prop ‹setArgs _ = some _›] at hpt; cases hpt))
   case shape e e' k h hs ih =>
+    rcases leaf_or_any hk with ⟨hpf, -⟩ | ⟨hpt, -⟩
+    · exact truth_leaf H hAl hLoc hAs hpf (hk ▸ h0) hΓ hTy hft
+    · cases (lowers_prop h hpt).1
+  case opBv e e' a a' o s w h ho ha ih iha =>
     rcases leaf_or_any hk with ⟨hpf, -⟩ | ⟨hpt, -⟩
     · exact truth_leaf H hAl hLoc hAs hpf (hk ▸ h0) hΓ hTy hft
     · cases (lowers_prop h hpt).1

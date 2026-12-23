@@ -2483,6 +2483,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
   case pullIte e c' a' b' k h ih => exact ih
   case sbvOf a a' w ha iha => exact iha
   case shape e e' k ha hs iha => exact iha
+  case opBv e e' a a' o s w h ho ha ih iha => exact ih
   case ofSbv a a' w ha iha => exact iha
   case bvTyped e e' s w h ht ih => exact ih
   case resign e e' h hso ih =>
