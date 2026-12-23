@@ -1,7 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.Refuted
-import Inox.BagInput.LamsPoly
-import Inox.BagInput.UnintTypes
+import Inox.BagInput.LamsSubstOf
 
 /-!
 # The check of an input whose quantifiers range over functions next to bags
@@ -17,34 +16,6 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined Inox.BagInput.
 
 /-- The fuel of the checks of the types of elements. -/
 def ownFuel : Nat := 1000
-
-/-- What the certificate gives for the lambdas of the input that `value-checks` lists: the entries
-of the encoded program, each entry of the input with its encoding, those with type parameters apart with
-these (`poly`), and the instances under which the bodies of the two programs type check. -/
-structure LamsCert where
-  entries : List LambdaEntry
-  certs : List (LambdaEntry × LamCert)
-  poly : List (LambdaEntry × List Id × LamCert)
-  inst : List Inst
-  instE : List Inst
-
-/-- The instances under which the bodies of the lambdas of the input type check: those of the certificate
-and of the uninterpreted functions of the input. -/
-def LamsCert.insts (LC : LamsCert) (C : Coverage) (R0 : InputRead) : List Inst :=
-  LC.inst ++ sigInsts (inSigs C R0)
-
-/-- The instances under which the bodies of the lambdas of the encoded input type check. -/
-def LamsCert.instsE (LC : LamsCert) (C : Coverage) (R0 Re : InputRead) : List Inst :=
-  LC.instE ++ sigInsts (encSigs C R0 Re)
-
-/-- The entries of the input of a certificate. -/
-def LamsCert.lams (LC : LamsCert) : List LambdaEntry := LC.certs.map Prod.fst ++ LC.poly.map Prod.fst
-
-/-- What the encodings of the lambdas with type parameters ask of the typing of their bodies under
-substitutions (`LamSubst`). -/
-def LamsCert.Subst (LC : LamsCert) (C : Coverage) (R0 Re : InputRead) : Prop :=
-  ∀ ps b ctx xs c, (LambdaEntry.LambdaEntry ps b ctx, xs, c) ∈ LC.poly →
-    LamSubst C.names R0.program Re.program (LC.insts C R0) ps b ctx c
 
 /-- The computed hypotheses of `no_solution_fns`, each with its name. -/
 def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
@@ -84,7 +55,9 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
         LC.entries LC.certs),
     ("the lambdas of the input with type parameters have encodings",
       lamsPolyCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re (LC.insts C R0) (LC.instsE C R0 Re)
-        LC.entries LC.poly)]
+        LC.entries LC.poly),
+    ("the bodies of the lambdas with type parameters keep their types under substitutions",
+      lamsSubstCheck C R0 Re LC)]
 
 /-- Whether the hypotheses of `no_solution_fns` that are computed hold. -/
 def checkFns (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
@@ -126,26 +99,24 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
   lamsPoly : lamsPolyCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re (LC.insts C R0) (LC.instsE C R0 Re)
         LC.entries
     LC.poly = true
+  lamsSubst : lamsSubstCheck C R0 Re LC = true
 
 theorem checkFns_sound (h : checkFns L C lams es G0 LC R0 Re = true) : FnsChecked L C lams es G0 LC R0 Re := by
   simp only [checkFns, fnsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, hu1, hu2, hu3, hu4, h4, h5, h6, hvf, h7, h8, h9, h10, hfs, hls, hlp⟩ := h
-  refine ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, hu1, hu2, hu3, hu4, h4, h5, h6, hvf, h7, fun e => h8 ?_, h9, h10, hfs, hls, hlp⟩
+  obtain ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, hu1, hu2, hu3, hu4, h4, h5, h6, hvf, h7, h8, h9, h10, hfs, hls, hlp, hlt⟩ := h
+  refine ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, hu1, hu2, hu3, hu4, h4, h5, h6, hvf, h7, fun e => h8 ?_, h9, h10, hfs, hls, hlp, hlt⟩
   simp only [InputRead.program, Program.Program.injEq] at e
   rw [e.2.1]
 
 /-- **`checkFns` decides that the input has no solution where the encoded input has none.** What is
 left is about evaluation and the oracle, not about the certificate: the lambdas that the oracle
 lists for the input are those of the certificate (`O.LamsIn`), the interpretations of the input are of the types of its
-uninterpreted functions (`InterpsDeclared`), the bodies of lambdas with type parameters keep their types under substitutions
-(`LamsCert.Subst`), evaluation keeps closures admissible
-in the encoded program (`Keeps`), and the input admits its lambdas. -/
+uninterpreted functions (`InterpsDeclared`), evaluation keeps closures admissible in the encoded program (`Keeps`), and the input admits its lambdas. -/
 theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hE : O.ExtCoherent) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
     (hi : Re.interps = mergeInterps C.plain.sig Re) (h : checkFns L C lams es G0 LC R0 Re = true)
     (hid : InterpsDeclared R0) (hL : O.LamsIn R0.program LC.lams)
-    (hLS : LC.Subst C R0 Re)
     {plain : Ty → Prop} (hk : Keeps (fnOracle O C R0 Re LC.entries) Re.program plain)
     (hp : ∀ Te tys tys', TysAt (fnOracle O C R0 Re LC.entries) C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
       FnsTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
@@ -178,6 +149,10 @@ theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hGi := instsHold_of_rel (interped_in H.unintDecl hid hEn) H.instsLams
   have hGe := instsHold_of_rel
     (interped_out hia H.bags H.prog H.eqFns H.declared hUD hEn H.unintDecl hmc hIF) H.instsLamsE
+  have hLS : LC.Subst C R0 Re := LC.subst_of_check H.bags H.prog H.eqFns
+    (within_of_rel (interped_in H.unintDecl hid hEn) H.instsLams)
+    (within_of_rel (interped_out hia H.bags H.prog H.eqFns H.declared hUD hEn H.unintDecl hmc hIF) H.instsLamsE)
+    H.instsLams H.instsLamsE H.lamsPoly H.lamsSubst
   have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO hTW0 hok H.cover (.of_eq hi) H.sig
     (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit H.plain H.arity H.declared hUD hIF H.bags H.prog H.eqFns
     fun _ hgt => lamsEnc_of_checks hO hTW hok H.cover (.of_eq hi) H.sig (plainCheck_sort H.plain) H.bags H.prog H.eqFns hGi hGe H.lams

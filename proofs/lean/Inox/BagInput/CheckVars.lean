@@ -58,7 +58,9 @@ def varsChecks (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : LamsCert) (R0
         LC.entries LC.certs),
     ("the lambdas of the input with type parameters have encodings",
       lamsPolyCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re (LC.insts C R0) (LC.instsE C R0 Re)
-        LC.entries LC.poly)]
+        LC.entries LC.poly),
+    ("the bodies of the lambdas with type parameters keep their types under substitutions",
+      lamsSubstCheck C R0 Re LC)]
 
 /-- Whether the hypotheses of `no_solution_of_checkVars` that are computed hold. -/
 def checkVars (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) :
@@ -69,14 +71,13 @@ def checkVars (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : LamsCert) (R0 
 encoded input has none** under the oracles that admit every function. What is left is about evaluation and
 the oracle, not about the certificate: the lambdas that the oracle lists for the input are those of
 the certificate (`O.LamsIn`), the interpretations of the input are typed (`InterpsTyped`), of the types of its
-uninterpreted functions (`InterpsDeclared`), the bodies of lambdas with type parameters keep their
-types under substitutions (`LamsCert.Subst`), and evaluation keeps closures admissible in the encoded
+uninterpreted functions (`InterpsDeclared`), and evaluation keeps closures admissible in the encoded
 program (`VarKeeps`, `KeepsAdmitted`). -/
 theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
     (hTW : ∀ Q, O.TypingWF Q) (hok : C.Ok) (hi : Re.interps = allInterps C R0 Re)
     {G0 : List Inst} {LC : LamsCert} (h : checkVars L C G0 LC R0 Re = true)
     (hid : InterpsDeclared R0)
-    (hL : O.LamsIn R0.program LC.lams) (hLS : LC.Subst C R0 Re) (hit : InputRead.InterpsTyped O R0) {plain : Ty → Prop}
+    (hL : O.LamsIn R0.program LC.lams) (hit : InputRead.InterpsTyped O R0) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re LC.entries) C R0 Re plain)
     [KeepsAdmitted (varOracle O C R0 Re LC.entries) Re.program]
     (hno : ∀ O1 : Oracle, O1.Sound → (∀ Q, O1.TypingWF Q) → O1.Respects → O1.ExtCoherent →
@@ -86,7 +87,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq, bne_iff_ne] at h
   obtain ⟨h, hc, hfit, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfns, htot, hlen, hm, hlp, hsc, hvc,
-    hvs, hls, hlq⟩ := h
+    hvs, hls, hlq, hlt⟩ := h
   have hne : R0.program ≠ Re.program := fun e => hlen (by
     simp only [InputRead.program, Program.Program.injEq] at e
     rw [e.2.1])
@@ -110,6 +111,9 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     exact h.1.2
   have hGi := instsHold_of_rel (interped_in hud hid hEn) hli
   have hGe := instsHold_of_rel (interped_out hi hb hpf hef hdc hUD hEn hud hmc hIF) hle
+  have hLS : LC.Subst C R0 Re := LC.subst_of_check hb hpf hef
+    (within_of_rel (interped_in hud hid hEn) hli)
+    (within_of_rel (interped_out hi hb hpf hef hdc hUD hEn hud hmc hIF) hle) hli hle hlq hlt
   have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO (hTW _) hok h hi' hc hfc
     hfd hfit hpl har hdc hUD hIF hb hpf hef
     fun _ hgt => lamsEnc_of_checks hO hTA hok h hi' hc (plainCheck_sort hpl) hb hpf hef hGi hGe hls hlq hLS hL hgt
