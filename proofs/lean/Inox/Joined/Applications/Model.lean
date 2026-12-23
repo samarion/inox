@@ -2773,24 +2773,44 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       rcases typedAsm_spec ha with ⟨g, q, rfl, hqg⟩ | ⟨g, e, rfl, hpa | hwa | hda⟩ |
         ⟨x, T, hxT, hcl, hun⟩ | hset
       · -- the typing symbol of a variable, called at its lowering
-        obtain ⟨x, T, T', k, k', g0, hxT, hctx, hf, hal, hfn, hkk, hkT⟩ : ∃ x T T' k k' g0,
+        obtain ⟨x, T, T', k, k', g0, hxT, hctx, hf, hkk, hkT, hty⟩ : ∃ x T T' k k' g0,
             R.vars.lookup x = some T ∧ L.ctx R x = some (.Variable q, k) ∧
-            L.tys.find? (·.1 == g) = some (g0, k', T') ∧ tyAlpha T' (R.tyOf x T) = true ∧
-            closedIn 100 [] (R.tyOf x T) = true ∧ symKind k' k = true ∧
-            L.fnKindOk R T' k = true := by
-          rcases hqg.imp_left typedVars_spec with
-            (⟨x, T, T', k, k', g0, hxT, -, hcl, hctx, hkk, hf, hal, hkT⟩ | hfa) | hfa
-          · exact ⟨x, T, T', k, k', g0, hxT, hctx, hf, hal, hcl, hkk, hkT⟩
-          all_goals
-            obtain ⟨x, T, T', k, k', g0, hxT, -, hcl, hctx, hkk, hf, hal, hkT⟩ := fnTypedAsm_spec hfa
-            exact ⟨x, T, T', k, k', g0, hxT, hctx, hf, hal, hcl, hkk, hkT⟩
+            L.tys.find? (·.1 == g) = some (g0, k', T') ∧ symKind k' k = true ∧
+            L.fnKindOk R T' k = true ∧ ∀ w, lookup_var bs x = .Ok w →
+              O.has_type R.program (Env.Env [] []) w T' = true := by
+          have hTa : ∀ {x T T'}, R.vars.lookup x = some T → tyAlpha T' (R.tyOf x T) = true →
+              closedIn 100 [] (R.tyOf x T) = true → ∀ w, lookup_var bs x = .Ok w →
+              O.has_type R.program (Env.Env [] []) w T' = true := fun hxT hal hcl w hw => by
+            obtain ⟨w', hw', hty⟩ := hTy _ _ hxT
+            cases hw.symm.trans hw'
+            exact (tyAlpha_has_type hTW hal [] w).trans (hty hcl)
+          rcases hqg with hqg | hfa
+          · rcases hqg.imp_left typedVars_spec with
+              (⟨x, T, T', k, k', g0, hxT, -, hcl, hctx, hkk, hf, hal, hkT⟩ | hfa) | hfa
+            · exact ⟨x, T, T', k, k', g0, hxT, hctx, hf, hkk, hkT, hTa hxT hal hcl⟩
+            all_goals
+              obtain ⟨x, T, T', k, k', g0, hxT, -, hcl, hctx, hkk, hf, hal, hkT⟩ := fnTypedAsm_spec hfa
+              exact ⟨x, T, T', k, k', g0, hxT, hctx, hf, hkk, hkT, hTa hxT hal hcl⟩
+          · -- the refinements of the type are constraints of the input, which hold
+            obtain ⟨x, T, T', T1, k, k', g0, hxT, hcl, hctx, hkk, hf, hr, hcl1, hkT⟩ :=
+              refTypedAsm_spec hfa
+            refine ⟨x, T, T', k, k', g0, hxT, hctx, hf, hkk, hkT, fun w hw => ?_⟩
+            obtain ⟨w', hw', hty⟩ := hTy _ _ hxT
+            cases hw.symm.trans hw'
+            have h0 : O.has_type R.program (Env.Env [] bs) w (R.tyOf x T) = true := by
+              have := hTW.respecting _ _ (sq_has_type_closed (P := R.program) (v := w) (tys := [])
+                (E := []) (E' := bs) hcl)
+              simp only [Oracle.answer] at this
+              rw [← this]; exact hty hcl
+            have h1 := refinedTy_has_type hO hTW (fun c hc => by
+              obtain ⟨e0, he0, hc⟩ := List.mem_flatMap.mp hc
+              obtain ⟨n1, hn1⟩ := hsol e0 he0
+              obtain ⟨m, -, hm⟩ := conjs_holds hO hTW 1000 e0 hn1 c hc
+              exact ⟨m, hm⟩) hw h0 hr
+            exact (tyAlpha_has_type hTW (refinedTy_alpha hr) [] w).trans
+              (has_type_closedC hTW hcl1 h1)
         obtain ⟨v0, hv0, -, v', hvk, hfe⟩ := hEnv x _ _ hctx
-        obtain ⟨w, hw, hty⟩ := hTy x T hxT
-        simp only [env_vars] at hv0
-        rw [hv0] at hw
-        cases hw
-        have hty0 : O.has_type R.program (Env.Env [] []) v0 T' = true :=
-          (tyAlpha_has_type hTW hal [] v0).trans (hty hfn)
+        have hty0 : O.has_type R.program (Env.Env [] []) v0 T' = true := hty v0 hv0
         refine ⟨1, fun m hm => typingSym_call hTG hf (by omega) (hfe m (by omega))
           ((vk_of_symKind hkk ((codesAtTy_link hO hTW).vk hkT hty0 hvk)).imp fun _ h => ⟨h.1, v0, hty0, h.2⟩)⟩
       · -- the typing symbol of the type of a path of the input, called at its lowering

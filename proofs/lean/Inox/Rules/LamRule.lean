@@ -314,6 +314,15 @@ def lamEqClauses {α : Type} (ns : List (LamName α)) (Q : α → α → List (L
   ns.flatMap fun n1 => ns.flatMap fun n2 => if n1.code = n2.code then [] else
     ((Q n1.ref n2.ref).map (lamEqClause n1 n2)).filter fun c => decide (__smtx_typeof c = .Bool)
 
+/-- The equality of two lambdas that `ns` names is among the clauses for each list of `Q`. -/
+theorem mem_lamEqClauses {α : Type} {ns : List (LamName α)} {Q : α → α → List (List (SmtTerm × SmtTerm))}
+    {n1 n2 : LamName α} {ts : List (SmtTerm × SmtTerm)} (h1 : n1 ∈ ns) (h2 : n2 ∈ ns)
+    (hc : n1.code ≠ n2.code) (hts : ts ∈ Q n1.ref n2.ref)
+    (hty : __smtx_typeof (lamEqClause n1 n2 ts) = .Bool) : lamEqClause n1 n2 ts ∈ lamEqClauses ns Q :=
+  List.mem_flatMap.mpr ⟨n1, h1, List.mem_flatMap.mpr ⟨n2, h2, by
+    rw [ite_eq_right hc]
+    exact List.mem_filter.mpr ⟨List.mem_map_of_mem hts, decide_eq_true hty⟩⟩⟩
+
 /-! ## Their soundness -/
 
 /-- **Equal terms give equal lambdas**: two lambdas that `ns` names have the same code where the terms of

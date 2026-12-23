@@ -405,6 +405,17 @@ def contractData (decls : List (String × List String × List (String × List (S
     let as := atomsS U
     as.contains "->" && as.contains ":restrict"
 
+/-- Whether the values of the type `T` of a datatype of `decls` have rounding modes or floating-point
+numbers in them, those of a field, `n` deep, included, but not those that function values take or
+return. They are lowered to their codes and bits, and not every code is of a rounding mode, nor all
+bits of a floating-point number, as there is one NaN. -/
+def codedData (decls : List (String × List String × List (String × List (String × Sexp))))
+    (n : Nat) (T : Sexp) : Bool :=
+  (reachedTypes decls n T).any fun U =>
+    let as := atomsS U
+    !as.contains "->" && ["RoundingMode", "FloatingPoint", "Float16", "Float32", "Float64",
+      "Float128"].any as.contains
+
 /-- The types of the variables of the quantifiers in `e`. -/
 partial def binderTypes : Sexp → List Sexp
   | .expr es => (match es with
