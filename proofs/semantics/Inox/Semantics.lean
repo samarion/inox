@@ -268,6 +268,9 @@ inductive BagOp : Type where
 inductive Instance : Type where
   | Instance (id : Id) (tps : List Ty) (params : List Ty) (result : Ty) : Instance
 
+inductive LambdaEntry : Type where
+  | LambdaEntry (params : List Param) (body : Expr) (ctx : List Param) : LambdaEntry
+
 inductive IdPair : Type where
   | IdPair (fst : Id) (snd : Id) : IdPair
 
@@ -345,7 +348,7 @@ structure Oracle : Type where
   fails : Program → Env → Expr → Bool
   ext_equal : Program → Value → Value → Bool
   admits : Program → Ty → Value → Bool
-  lambdas : Program → (List Expr)
+  lambdas : Program → (List LambdaEntry)
 
 def lookup_var (vars : List Binding) (x : Id) : Result Value :=
   (match vars with
@@ -5019,15 +5022,15 @@ def base_value (t : Ty) (v : Value) : Bool :=
   | _ =>
     false)
 
-def mem_expr (e : Expr) (es : List Expr) : Bool :=
-  (match es with
+def mem_lambda (ps : List Param) (b : Expr) (ctx : List Param) (L : List LambdaEntry) : Bool :=
+  (match L with
   | List.nil =>
     false
-  | (List.cons f rest) =>
-    ((decide (e = f)) || (mem_expr e rest)))
+  | (List.cons (LambdaEntry.LambdaEntry qs c d) rest) =>
+    ((((decide (ps = qs)) && (decide (b = c))) && (decide (ctx = d))) || (mem_lambda ps b ctx rest)))
 
 mutual
-def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr) (t : Ty) (v : Value) : Bool :=
+def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (t : Ty) (v : Value) : Bool :=
   (match t with
   | (Ty.TupleType ts) =>
     (match v with
@@ -5078,7 +5081,8 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr)
     | (Value.ClosureV ps b (Env.Env tys vars)) =>
       (let sub := (env_subst O tys)
       (let pts := (erase_all (subst_types sub (param_types ps)))
-      (((decide (pts = (erase_all ts))) && ((pure_expr b) || (mem_expr (Expr.Lambda ps b) L))) && (decide (∃ (ctx : List Param), (((ctx_bound ctx vars) && (captured_typed O P gt L ctx List.nil vars)) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) ctx) b))) = true)))))
+      ((decide (pts = (erase_all ts))) && (((pure_expr b) && (decide (∃ (ctx : List Param), (((ctx_bound ctx vars) && (captured_typed O P gt L ctx List.nil vars)) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) ctx) b))) = true))) || (decide (∃ (ctx : List Param), (let c := (zip_params (param_ids ctx) (subst_params sub ctx))
+        (((mem_lambda ps b ctx L) && ((ctx_bound c vars) && (captured_typed O P gt L c List.nil vars))) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) c) b)))) = true))))))
     | _ =>
       false)
   | (Ty.TypeParameter _) =>
@@ -5087,7 +5091,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr)
     (prim_has_type v t))
 termination_by (sizeOf v, sizeOf t)
 
-def values_check (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr) (ts : List Ty) (vs : List Value) : Bool :=
+def values_check (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (ts : List Ty) (vs : List Value) : Bool :=
   (match ts with
   | List.nil =>
     (match vs with
@@ -5103,7 +5107,7 @@ def values_check (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr)
       ((value_checks O P gt L t v) && (values_check O P gt L rest more))))
 termination_by (sizeOf vs, 0)
 
-def all_check (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr) (t : Ty) (vs : List Value) : Bool :=
+def all_check (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (t : Ty) (vs : List Value) : Bool :=
   (match vs with
   | List.nil =>
     true
@@ -5111,7 +5115,7 @@ def all_check (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr) (t
     ((value_checks O P gt L t v) && (all_check O P gt L t rest)))
 termination_by (sizeOf vs, 0)
 
-def bag_check (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr) (t : Ty) (xs : List BagEntry) : Bool :=
+def bag_check (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (t : Ty) (xs : List BagEntry) : Bool :=
   (match xs with
   | List.nil =>
     true
@@ -5119,7 +5123,7 @@ def bag_check (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr) (t
     (((decide ((0 : Int) < n)) && (value_checks O P gt L t v)) && (bag_check O P gt L t rest)))
 termination_by (sizeOf xs, 0)
 
-def map_check (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr) (k : Ty) (w : Ty) (xs : List MapEntry) : Bool :=
+def map_check (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (k : Ty) (w : Ty) (xs : List MapEntry) : Bool :=
   (match xs with
   | List.nil =>
     true
@@ -5127,7 +5131,7 @@ def map_check (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr) (k
     (((value_checks O P gt L k a) && (value_checks O P gt L w b)) && (map_check O P gt L k w rest)))
 termination_by (sizeOf xs, 0)
 
-def captured_typed (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr) (ctx : List Param) (seen : List Id) (bs : List Binding) : Bool :=
+def captured_typed (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (ctx : List Param) (seen : List Id) (bs : List Binding) : Bool :=
   (match bs with
   | List.nil =>
     true
@@ -6336,7 +6340,7 @@ def equiv_found (v : Value) (y : Id) (vars2 : List Binding) : Bool :=
 termination_by (sizeOf v + sizeOf vars2, 0, 0)
 end
 
-def admissible (O : Oracle) (P : Program) (L : List Expr) (t : Ty) (v : Value) : Bool :=
+def admissible (O : Oracle) (P : Program) (L : List LambdaEntry) (t : Ty) (v : Value) : Bool :=
   (decide (∃ (w : Value) (gt : List Instance), ((equiv_value v w) && ((instances_ok P gt gt) && (value_checks O P gt L (erase t) w))) = true))
 
 def equiv_chain (v : Value) (vs : List Value) (w : Value) : Bool :=

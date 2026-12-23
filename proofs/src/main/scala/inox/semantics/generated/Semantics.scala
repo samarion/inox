@@ -262,6 +262,8 @@ object Semantics {
 
   final case class Instance(id: Id, tps: List[Type], params: List[Type], result: Type)
 
+  final case class LambdaEntry(params: List[Param], body: Expr, ctx: List[Param])
+
   final case class IdPair(fst: Id, snd: Id)
 
   /** The functions of the semantics. Those that quantify over values are abstract, and a
@@ -4763,16 +4765,16 @@ object Semantics {
         case _ => false
       })
 
-    def mem_expr(e: Expr, es: List[Expr]): Boolean =
-      ((es) match {
+    def mem_lambda(ps: List[Param], b: Expr, ctx: List[Param], v_L: List[LambdaEntry]): Boolean =
+      ((v_L) match {
         case Nil() => false
-        case Cons(f, rest) => ((e == f) || mem_expr(e, rest))
+        case Cons(LambdaEntry(qs, c, d), rest) => ((((ps == qs) && (b == c)) && (ctx == d)) || mem_lambda(ps, b, ctx, rest))
       })
 
     /** `value-checks` in the semantics, which quantifies over values: an oracle gives it. */
-    def value_checks(v_P: Program, gt: List[Instance], v_L: List[Expr], t: Type, v: Value): Boolean
+    def value_checks(v_P: Program, gt: List[Instance], v_L: List[LambdaEntry], t: Type, v: Value): Boolean
 
-    def values_check(v_P: Program, gt: List[Instance], v_L: List[Expr], ts: List[Type], vs: List[Value]): Boolean =
+    def values_check(v_P: Program, gt: List[Instance], v_L: List[LambdaEntry], ts: List[Type], vs: List[Value]): Boolean =
       ((ts) match {
         case Nil() => ((vs) match {
             case Nil() => true
@@ -4784,25 +4786,25 @@ object Semantics {
           })
       })
 
-    def all_check(v_P: Program, gt: List[Instance], v_L: List[Expr], t: Type, vs: List[Value]): Boolean =
+    def all_check(v_P: Program, gt: List[Instance], v_L: List[LambdaEntry], t: Type, vs: List[Value]): Boolean =
       ((vs) match {
         case Nil() => true
         case Cons(v, rest) => (value_checks(v_P, gt, v_L, t, v) && all_check(v_P, gt, v_L, t, rest))
       })
 
-    def bag_check(v_P: Program, gt: List[Instance], v_L: List[Expr], t: Type, xs: List[BagEntry]): Boolean =
+    def bag_check(v_P: Program, gt: List[Instance], v_L: List[LambdaEntry], t: Type, xs: List[BagEntry]): Boolean =
       ((xs) match {
         case Nil() => true
         case Cons(BagEntry(v, n), rest) => (((BigInt(0) < n) && value_checks(v_P, gt, v_L, t, v)) && bag_check(v_P, gt, v_L, t, rest))
       })
 
-    def map_check(v_P: Program, gt: List[Instance], v_L: List[Expr], k: Type, w: Type, xs: List[MapEntry]): Boolean =
+    def map_check(v_P: Program, gt: List[Instance], v_L: List[LambdaEntry], k: Type, w: Type, xs: List[MapEntry]): Boolean =
       ((xs) match {
         case Nil() => true
         case Cons(MapEntry(a, b), rest) => ((value_checks(v_P, gt, v_L, k, a) && value_checks(v_P, gt, v_L, w, b)) && map_check(v_P, gt, v_L, k, w, rest))
       })
 
-    def captured_typed(v_P: Program, gt: List[Instance], v_L: List[Expr], ctx: List[Param], seen: List[Id], bs: List[Binding]): Boolean =
+    def captured_typed(v_P: Program, gt: List[Instance], v_L: List[LambdaEntry], ctx: List[Param], seen: List[Id], bs: List[Binding]): Boolean =
       ((bs) match {
         case Nil() => true
         case Cons(Binding(x, v), rest) => (if (mem_id(x, seen)) {
@@ -4816,7 +4818,7 @@ object Semantics {
       })
 
     /** `admissible` in the semantics, which quantifies over values: an oracle gives it. */
-    def admissible(v_P: Program, v_L: List[Expr], t: Type, v: Value): Boolean
+    def admissible(v_P: Program, v_L: List[LambdaEntry], t: Type, v: Value): Boolean
 
     /** `assumption-holds` in the semantics, which quantifies over values: an oracle gives it. */
     def assumption_holds(v_P: Program, env: Env, prop: Expr): Boolean
@@ -6299,6 +6301,6 @@ object Semantics {
     def admits(v_P: Program, t: Type, v: Value): Boolean
 
     /** `lambdas` in the semantics, which declares it without defining it: its user gives it. */
-    def lambdas(v_P: Program): List[Expr]
+    def lambdas(v_P: Program): List[LambdaEntry]
   }
 }
