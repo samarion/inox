@@ -1,0 +1,230 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+-- SPDX-License-Identifier: Apache-2.0
+import Inox.BagInput.ContractsEnc
+
+/-!
+# The contracts of encoded functions whose types have bags
+-/
+
+namespace Inox.BagInput
+
+open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined Inox.AsmConverse
+
+section
+variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {inv bi eq b1 b2 : Id}
+
+/-- A function `f'` that relates to a function `f` of the input whose results at the arguments `PT`
+are of `T`, and that has some where the input's functions are total, has results of `T'` at the
+arguments `PT'`, where each of these is equivalent to arguments that relate to some of `PT`, and `T`
+gives `T'` of the results that relate up to equivalence. -/
+theorem contract_of_relE (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hR : O.Respects)
+    (hTW : O.Answered) {ks : List Kind} {k : Kind}
+    {f f' : Value} (hf : Rel O P N R E T0 S (.fn ks k) f f') {tot : Prop}
+    {PT PT' : List Value → Prop} {T T' : List Value → Value → Prop}
+    (hargs : ∀ vs', PT' vs' → ∃ vs ws', PT vs ∧ Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV ws') ∧
+      equiv_values ws' vs' = true)
+    (hC : ∀ vs, PT vs → (∀ n r, apply O Ps true n f vs = .Ok r → T vs r) ∧
+      (tot → ∃ n r, apply O Ps true n f vs = .Ok r))
+    (hres : ∀ vs ws' vs' r r', PT vs → PT' vs' → Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV ws') →
+      equiv_values ws' vs' = true → RelE O P N R E T0 S k r r' → T vs r → T' vs' r') :
+    ∀ vs', PT' vs' → (∀ n r', apply O P true n f' vs' = .Ok r' → T' vs' r') ∧
+      (tot → ∃ n r', apply O P true n f' vs' = .Ok r') := by
+  have hqa := hTW.consistentC
+  intro vs' hp'
+  obtain ⟨vs, ws', hp, hRv, hE⟩ := hargs vs' hp'
+  have fwd : ∀ n r, apply O Ps true n f vs = .Ok r → ∃ r' m, Rel O P N R E T0 S k r r' ∧
+      ∀ l, m ≤ l → apply O P true l f' ws' = .Ok r' := fun n r h => by
+    have := apply_fwd hB hSo hF ht hf hRv O.answer O.answer (n := n) (v := r) (by simpa using h)
+    simpa using this
+  have mv : ∀ {a b : List Value}, equiv_values a b = true → ∀ n r, apply O P true n f' a = .Ok r →
+      ∃ r2, apply O P true n f' b = .Ok r2 ∧ equiv_value r r2 = true := fun hab n r h => by
+    have := (Inox.QEquiv.apply_rr' hR hqa.1 (P := P) (gd := true)
+      (Inox.Equivalent.eqv_refl f') hab n).ok (by simpa using h)
+    simpa using this
+  refine ⟨fun n r' h' => ?_, fun htot => ?_⟩
+  · obtain ⟨r2, e2, hr2⟩ := mv (Inox.Equivalent.values_symm' hE) n r' h'
+    obtain ⟨r, hr⟩ := apply_back hB hSo hF ht hf hRv O.answer O.answer (n := n) (v' := r2)
+      (by simpa using e2)
+    simp only [apply_with_answer'] at hr
+    obtain ⟨r'', m, hRr, e⟩ := fwd n r hr
+    have e1 := e (max n m) (Int.le_max_right n m)
+    have e3 := (Inox.Bridge.apply_mono_all hB.sound (Int.le_max_left n m) f' ws').ok e2
+    rw [e1] at e3
+    cases e3
+    exact hres vs ws' vs' r r' hp hp' hRv hE ⟨r2, hRr, Inox.Equivalent.eqv_symm hr2⟩ ((hC vs hp).1 n r hr)
+  · obtain ⟨n, r, hr⟩ := (hC vs hp).2 htot
+    obtain ⟨r', m, -, e⟩ := fwd n r hr
+    obtain ⟨r2, e2, -⟩ := mv hE m r' (e m (Int.le_refl m))
+    exact ⟨m, r2, e2⟩
+
+
+/-! ## Typing and truth in environments of equivalent values -/
+
+/-- Variables that have equivalent values in two lists of bindings, or none in both. -/
+def VarsEV (vars vars' : List Binding) : Prop := ∀ x, equiv_lookup x vars x vars' = true
+
+theorem varsEV_refl (vars : List Binding) : VarsEV vars vars := fun x =>
+  Inox.Equivalent.lookup_refl vars x fun v _ => Inox.Equivalent.eqv_refl v
+
+theorem has_type_varsEV (hT : O.Answered) {tys : List TypeBinding} {vars vars' : List Binding}
+    (h : VarsEV vars vars') {v w : Value} (hv : equiv_value v w = true) (Q : Program) (t : Ty) :
+    O.has_type Q (.Env tys vars) v t = O.has_type Q (.Env tys vars') w t := by
+  obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_type (Inox.Equivalent.TEq.self tys)
+    Inox.Equivalent.Diag.nil t
+  exact hT.respecting _ _ (.inr (.step (.has_type hv ⟨tys, tys, vars, vars', [], rfl, rfl, ps, hps,
+    Inox.Equivalent.Rel.same hd h⟩)))
+
+theorem holds_varsEV (hT : O.Answered) {tys : List TypeBinding} {vars vars' : List Binding}
+    (h : VarsEV vars vars') (Q : Program) (p : Expr) :
+    O.holds Q (.Env tys vars) p = O.holds Q (.Env tys vars') p := by
+  obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_expr (Inox.Equivalent.TEq.self tys)
+    Inox.Equivalent.Diag.nil p
+  exact hT.respecting _ _ (.inr (.step (.holds ⟨tys, tys, vars, vars', [], rfl, rfl, ps, hps,
+    Inox.Equivalent.Rel.same hd h⟩)))
+
+theorem varsEV_cons {vars vars' : List Binding} (h : VarsEV vars vars') (x : Id) {v w : Value}
+    (hv : equiv_value v w = true) : VarsEV (.Binding x v :: vars) (.Binding x w :: vars') := by
+  intro z
+  rw [Inox.Equivalent.lookup_eq]
+  have := h z
+  rw [Inox.Equivalent.lookup_eq] at this
+  by_cases e : z = x
+  · subst e
+    simpa [lookup_var, Inox.Equivalent.lk] using hv
+  · simpa [lookup_var, e] using this
+
+
+/-! ## Types whose refinements encode -/
+
+/-- A type `U` of the input and a type `U'` of the encoded program whose refinements encode, at the
+context `Γ` and with their value of the kind `k`, around bases of `Bs`. -/
+inductive RefsEnc (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (Bs : Ty → Ty → Kind → Prop)
+    (Γ : Id → Option Kind) (k : Kind) (u : Bool) : Ty → Ty → Prop where
+  | base {T T' : Ty} (h : Bs T T' k) : RefsEnc N S Te Bs Γ k u T T'
+  | ref {y : Id} {T T' : Ty} {q q' : Expr} (h : RefsEnc N S Te Bs Γ k u T T')
+      (hq : Encodes N S Te true (fun z => if z = y then some k else Γ z) q q' .bool u) :
+      RefsEnc N S Te Bs Γ k u (.RefinementType y T q) (.RefinementType y T' q')
+
+theorem lookup_bind_rel {Γ : Id → Option Kind} {vars vars' : List Binding} {y : Id} {k : Kind}
+    {v v' : Value}
+    (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var vars x = .Ok v ∧
+      lookup_var vars' x = .Ok v' ∧ Rel O P N R E T0 S k v v') (hr : Rel O P N R E T0 S k v v') :
+    ∀ z kz, (fun z => if z = y then some k else Γ z) z = some kz → ∃ w w',
+      lookup_var (.Binding y v :: vars) z = .Ok w ∧ lookup_var (.Binding y v' :: vars') z = .Ok w' ∧
+        Rel O P N R E T0 S kz w w' := fun z kz hz => by
+  by_cases e : z = y
+  · subst e
+    simp only [ite_true, Option.some.injEq] at hz
+    subst hz
+    exact ⟨v, v', by simp [lookup_var], by simp [lookup_var], hr⟩
+  · simp only [e, ite_false] at hz
+    obtain ⟨w, w', h1, h2, h3⟩ := hΓ z kz hz
+    exact ⟨w, w', by simp [lookup_var, e, h1], by simp [lookup_var, e, h2], h3⟩
+
+/-- **A value of the encoded type has one of the input's type that relates to an equivalent one**,
+where the bases do, in environments that relate. -/
+theorem refsEnc_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hTW : O.Answered)
+    {Te : Nat → Ty → Prop} {Bs : Ty → Ty → Kind → Prop} {Γ : Id → Option Kind} {k : Kind} {u : Bool}
+    {tys tys' : List TypeBinding} {vars vars' : List Binding} (hT : TysAt O N Te T0 tys tys')
+    (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var vars x = .Ok v ∧
+      lookup_var vars' x = .Ok v' ∧ Rel O P N R E T0 S k v v')
+    (hBk : ∀ T T', Bs T T' k → ∀ v', O.has_type P (.Env tys' vars') v' T' = true →
+      ∃ v w', O.has_type Ps (.Env tys vars) v T = true ∧ Rel O P N R E T0 S k v w' ∧
+        equiv_value w' v' = true) :
+    ∀ {U U'}, RefsEnc N S Te Bs Γ k u U U' → ∀ v', O.has_type P (.Env tys' vars') v' U' = true →
+      ∃ v w', O.has_type Ps (.Env tys vars) v U = true ∧ Rel O P N R E T0 S k v w' ∧
+        equiv_value w' v' = true
+  | _, _, .base h, v', hv => hBk _ _ h v' hv
+  | _, _, .ref (y := y) (q := q) (q' := q') h hq, v', hv => by
+    have hO := hB.sound
+    rw [has_type_ref_iff hO hTW] at hv
+    obtain ⟨v, w', h1, hr, he⟩ := refsEnc_back hB hSo hF ht hTW hT hΓ hBk h v' hv.1
+    refine ⟨v, w', (has_type_ref_iff hO hTW).2 ⟨h1, ?_⟩, hr, he⟩
+    have h2 : O.holds P (.Env tys' (.Binding y w' :: vars')) q' = true := by
+      rw [holds_varsEV hTW (varsEV_cons (varsEV_refl vars') y he)]
+      simpa [env_bind] using hv.2
+    have := (holds_enc_iff hB hSo hF ht hTW hq (env := .Env tys (.Binding y v :: vars))
+      (env' := .Env tys' (.Binding y w' :: vars')) (by simpa [env_types] using hT)
+      (by simpa [env_vars] using lookup_bind_rel hΓ hr)).2 h2
+    simpa [env_bind] using this
+
+/-- **A value that relates to one of the input's type is of the encoded type**, where this holds of
+the bases, in environments that relate. -/
+theorem refsEnc_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hTW : O.Answered)
+    {Te : Nat → Ty → Prop} {Bs : Ty → Ty → Kind → Prop} {Γ : Id → Option Kind} {k : Kind} {u : Bool}
+    {tys tys' : List TypeBinding} {vars vars' : List Binding} (hT : TysAt O N Te T0 tys tys')
+    (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var vars x = .Ok v ∧
+      lookup_var vars' x = .Ok v' ∧ Rel O P N R E T0 S k v v') {v v' : Value}
+    (hr : Rel O P N R E T0 S k v v')
+    (hBp : ∀ T T', Bs T T' k → O.has_type Ps (.Env tys vars) v T = true →
+      O.has_type P (.Env tys' vars') v' T' = true) :
+    ∀ {U U'}, RefsEnc N S Te Bs Γ k u U U' → O.has_type Ps (.Env tys vars) v U = true →
+      O.has_type P (.Env tys' vars') v' U' = true
+  | _, _, .base h, hv => hBp _ _ h hv
+  | _, _, .ref (y := y) (q := q) (q' := q') h hq, hv => by
+    have hO := hB.sound
+    rw [has_type_ref_iff hO hTW] at hv
+    refine (has_type_ref_iff hO hTW).2 ⟨refsEnc_pair hB hSo hF ht hTW hT hΓ hr hBp h hv.1, ?_⟩
+    have := (holds_enc_iff hB hSo hF ht hTW hq (env := .Env tys (.Binding y v :: vars))
+      (env' := .Env tys' (.Binding y v' :: vars')) (by simpa [env_types] using hT)
+      (by simpa [env_vars] using lookup_bind_rel hΓ hr)).1 (by simpa [env_bind] using hv.2)
+    simpa [env_bind] using this
+
+
+theorem paramsTyped_varsEV (hT : O.Answered) {Q : Program} {tys : List TypeBinding} :
+    ∀ {vars vars' : List Binding} {vs : List Value} {ps : List Param}, VarsEV vars vars' →
+      Inox.Lowered.ParamsTyped O Q (.Env tys vars) vs ps → Inox.Lowered.ParamsTyped O Q (.Env tys vars') vs ps
+  | _, _, [], [], _, _ => trivial
+  | vars, vars', v :: vs, .Param x t :: ps, h, hp => by
+    simp only [Inox.Lowered.ParamsTyped, env_bind] at hp ⊢
+    refine ⟨?_, paramsTyped_varsEV hT (varsEV_cons h x (Inox.Equivalent.eqv_refl v)) hp.2⟩
+    rw [← has_type_varsEV hT h (Inox.Equivalent.eqv_refl v)]
+    exact hp.1
+  | _, _, [], _ :: _, _, hp | _, _, _ :: _, [], _, hp => by simp [Inox.Lowered.ParamsTyped] at hp
+
+/-- Parameters `ps` of the input and `ps'` of the encoded program of types of `RefsEnc` at the kinds
+`ks`, each in the context of the ones before it. -/
+inductive ParamsEnc (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (Bs : Ty → Ty → Kind → Prop) (u : Bool) :
+    (Id → Option Kind) → List Param → List Param → List Kind → Prop where
+  | nil {Γ : Id → Option Kind} : ParamsEnc N S Te Bs u Γ [] [] []
+  | cons {Γ : Id → Option Kind} {x : Id} {t t' : Ty} {ps ps' : List Param} {k : Kind} {ks : List Kind}
+      (h : RefsEnc N S Te Bs Γ k u t t')
+      (hr : ParamsEnc N S Te Bs u (fun z => if z = x then some k else Γ z) ps ps' ks) :
+      ParamsEnc N S Te Bs u Γ (.Param x t :: ps) (.Param x t' :: ps') (k :: ks)
+
+/-- **Arguments of the encoded parameters are equivalent to some that relate to arguments of the
+parameters of the input**, where the bases have values that relate so, in environments that relate. -/
+theorem paramsEnc_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hTW : O.Answered)
+    {Te : Nat → Ty → Prop} {Bs : Ty → Ty → Kind → Prop} {u : Bool}
+    {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
+    (hBk : ∀ T T' k vars vars', Bs T T' k → ∀ v', O.has_type P (.Env tys' vars') v' T' = true →
+      ∃ v w', O.has_type Ps (.Env tys vars) v T = true ∧ Rel O P N R E T0 S k v w' ∧
+        equiv_value w' v' = true) :
+    ∀ {Γ : Id → Option Kind} {ps ps' : List Param} {ks : List Kind}, ParamsEnc N S Te Bs u Γ ps ps' ks →
+      ∀ {vars vars' : List Binding}, (∀ x k, Γ x = some k → ∃ v v', lookup_var vars x = .Ok v ∧
+        lookup_var vars' x = .Ok v' ∧ Rel O P N R E T0 S k v v') →
+      ∀ vs', Inox.Lowered.ParamsTyped O P (.Env tys' vars') vs' ps' →
+        ∃ vs ws', Inox.Lowered.ParamsTyped O Ps (.Env tys vars) vs ps ∧
+          Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV ws') ∧ equiv_values ws' vs' = true
+  | _, _, _, _, .nil, _, _, _, [], _ => ⟨[], [], trivial, .tupleNil, by simp⟩
+  | _, _, _, _, .nil, _, _, _, _ :: _, hp => by simp [Inox.Lowered.ParamsTyped] at hp
+  | _, _, _, _, .cons (x := x) h hr, _, _, _, [], hp => by simp [Inox.Lowered.ParamsTyped] at hp
+  | _, _, _, _, .cons (x := x) h hr, vars, vars', hΓ, v' :: vs', hp => by
+    simp only [Inox.Lowered.ParamsTyped, env_bind] at hp
+    obtain ⟨v, w', h1, hrel, he⟩ := refsEnc_back hB hSo hF ht hTW hT hΓ
+      (fun T T' hb => hBk T T' _ vars vars' hb) h v' hp.1
+    have hp2 := paramsTyped_varsEV hTW (varsEV_cons (varsEV_refl vars') x (Inox.Equivalent.eqv_symm he)) hp.2
+    obtain ⟨vs, ws', h2, hrs, hes⟩ := paramsEnc_back hB hSo hF ht hTW hT hBk hr
+      (lookup_bind_rel hΓ hrel) vs' hp2
+    refine ⟨v :: vs, w' :: ws', ?_, .tupleCons hrel hrs, by simp [he, hes]⟩
+    simp only [Inox.Lowered.ParamsTyped, env_bind]
+    exact ⟨h1, h2⟩
+
+end
+
+end Inox.BagInput
