@@ -21,9 +21,6 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 
 variable {O : Oracle} {P : Program}
 
-/-- The first-order types of the program. -/
-abbrev FoTy (P : Program) (T : Ty) : Prop := foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true
-
 /-! ## The levels of the relation at first-order types -/
 
 section Level

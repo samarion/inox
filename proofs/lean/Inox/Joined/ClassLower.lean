@@ -150,24 +150,26 @@ variable {O : Oracle} {P : Program}
 
 mutual
 /-- Values related by `TR`, one of them plain, are the same value. -/
-theorem tr_plain : ∀ {T : Ty} {a b : Value}, TR O P T a b → Plain a ∨ Plain b → a = b
-  | _, _, _, .base _, _ => rfl
-  | _, _, _, .refine h, hp => tr_plain h hp
-  | _, a, b, .perm _ ha hb h, hp => by
+theorem tr_plain : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → Plain a ∨ Plain b → a = b
+  | _, _, _, _, .base _, _ => rfl
+  | _, _, _, _, .refine h, hp => tr_plain h hp
+  | _, _, a, b, .perm _ ha hb h, hp => by
     rcases hp with hp | hp
     · exact eq_of_canonD_noColl a b _ (noColl_of_plain hp) ha hb h
     · exact (eq_of_canonD_noColl b a _ (noColl_of_plain hp) hb ha h.symm).symm
-  | _, _, _, .mapS .., hp => by simp [Plain] at hp
-  | _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
+  | _, _, _, _, .mapS .., hp => by simp [Plain] at hp
+  | _, _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
     subst hf hg; simp [Plain] at hp
-  | _, _, _, .clo .., hp | _, _, _, .prop .., hp | _, _, _, .bag _, hp => by simp [Plain] at hp
-  | _, _, _, .tuple h, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
-  | _, _, _, .adt _ h _ _, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
-  | _, _, _, .set _ _, hp | _, _, _, .map _ _ _, hp => by simp [Plain] at hp
-theorem trl_plain : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
+  | _, _, _, _, .comp _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
+    subst hf hg; simp [Plain] at hp
+  | _, _, _, _, .clo (hsd := _) .., hp | _, _, _, _, .prop (hsd := _) .., hp | _, _, _, _, .bag (hsd := _) _, hp => by simp [Plain] at hp
+  | _, _, _, _, .tuple h, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
+  | _, _, _, _, .adt _ h _ _, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
+  | _, _, _, _, .set _ _, hp | _, _, _, _, .map _ _ _, hp => by simp [Plain] at hp
+theorem trl_plain : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
     Plains xs ∨ Plains ys → xs = ys
-  | _, _, _, .nil, _ => rfl
-  | _, _, _, .cons h t, hp => by
+  | _, _, _, _, .nil, _ => rfl
+  | _, _, _, _, .cons h t, hp => by
     simp only [Plains] at hp
     rw [tr_plain h (hp.imp (·.1) (·.1)), trl_plain t (hp.imp (·.2) (·.2))]
 end
@@ -223,21 +225,22 @@ theorem csame_plain {T : Ty} {a b : Value} (h : CSame O P T a b) : Plain a ∨ P
 
 mutual
 /-- Values related by `TR` hold collections outside closures alike. -/
-theorem noColl_tr : ∀ {T : Ty} {a b : Value}, TR O P T a b → (NoColl a ↔ NoColl b)
-  | _, _, _, .base _ => Iff.rfl
-  | _, _, _, .tuple h => by simp only [NoColl]; exact noColls_trl h
-  | _, _, _, .adt _ h _ _ => by simp only [NoColl]; exact noColls_trl h
-  | _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
-  | _, _, _, .prop .. => by simp [NoColl]
-  | _, _, _, .set _ _ | _, _, _, .bag _ | _, _, _, .map _ _ _ | _, _, _, .mapS .. => by simp [NoColl]
-  | _, _, _, .refine h => noColl_tr h
-  | _, a, b, .perm _ _ _ h => by rw [← noColl_canonD a, h, noColl_canonD b]
-  | _, _, _, .clo .. => by simp [NoColl]
+theorem noColl_tr : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → (NoColl a ↔ NoColl b)
+  | _, _, _, _, .base _ => Iff.rfl
+  | _, _, _, _, .tuple h => by simp only [NoColl]; exact noColls_trl h
+  | _, _, _, _, .adt _ h _ _ => by simp only [NoColl]; exact noColls_trl h
+  | _, _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
+  | _, _, _, _, .comp _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
+  | _, _, _, _, .prop (hsd := _) .. => by simp [NoColl]
+  | _, _, _, _, .set _ _ | _, _, _, _, .bag (hsd := _) _ | _, _, _, _, .map _ _ _ | _, _, _, _, .mapS .. => by simp [NoColl]
+  | _, _, _, _, .refine h => noColl_tr h
+  | _, _, a, b, .perm _ _ _ h => by rw [← noColl_canonD a, h, noColl_canonD b]
+  | _, _, _, _, .clo (hsd := _) .. => by simp [NoColl]
 /-- `noColl_tr` position by position. -/
-theorem noColls_trl : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
+theorem noColls_trl : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
     (NoColls xs ↔ NoColls ys)
-  | _, _, _, .nil => Iff.rfl
-  | _, _, _, .cons h t => by simp only [NoColls]; rw [noColl_tr h, noColls_trl t]
+  | _, _, _, _, .nil => Iff.rfl
+  | _, _, _, _, .cons h t => by simp only [NoColls]; rw [noColl_tr h, noColls_trl t]
 end
 
 mutual
@@ -326,16 +329,16 @@ mutual
 theorem lowerT_cstepN
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b) :
-    ∀ {T : Ty} {a b : Value}, erase T = T → TR O P T a b →
+    ∀ {l : Leaf} {T : Ty} {a b : Value}, erase T = T → TRq O P l T a b →
     (∀ W, World O P W → TR W P T a b ∧ TR W P T b a) → SelfT O P T a → SelfT O P T b → NoColl a →
     lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a =
       lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b
-  | _, _, _, hT, .tuple h1, h, h3, h4, hN => by
+  | _, _, _, _, hT, .tuple h1, h, h3, h4, hN => by
     simp only [erase, Ty.TupleType.injEq] at hT
     simp only [lowerT]
     rw [lowerTs_cstepN hF hT h1 (fun W hW => ⟨tr_tuple_inv (h W hW).1, tr_tuple_inv (h W hW).2⟩)
       (selfT_tuple h3) (selfT_tuple h4) hN]
-  | _, _, _, _, (.adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _ _), h, h3, h4, hN => by
+  | _, _, _, _, _, (.adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _ _), h, h3, h4, hN => by
     have h2 : ∀ W, World O P W → TRL W P (erase_all Fs) xs ys ∧ TRL W P (erase_all Fs) ys xs :=
       fun W hW => by
         obtain ⟨-, -, Fs2, hF2, h2⟩ := tr_adt_inv (h W hW).1
@@ -347,30 +350,34 @@ theorem lowerT_cstepN
     rw [lowerTs_erase Fs xs, lowerTs_erase Fs ys,
       lowerTs_cstepN hF (erase_all_erase_all Fs) h1 h2
         (selfT_adt hF1 h3) (selfT_adt hF1 h4) hN]
-  | _, _, _, hT, .fo _ _ _ _ _ ⟨ps, b, e, hf⟩ ⟨ps', b', e', hg⟩, h2, h3, h4, _ => by
+  | _, _, _, _, hT, .fo _ _ _ _ _ ⟨ps, b, e, hf⟩ ⟨ps', b', e', hg⟩, h2, h3, h4, _ => by
     subst hf hg
     simp only [lowerT]
     rw [hT, hF _ _ _ _ hT ⟨h3, h4, .inl h2⟩]
-  | _, _, _, hT, (.clo ..), h2, h3, h4, _ => by
+  | _, _, _, _, hT, .comp _ _ ⟨ps, b, e, hf⟩ ⟨ps', b', e', hg⟩, h2, h3, h4, _ => by
+    subst hf hg
     simp only [lowerT]
     rw [hT, hF _ _ _ _ hT ⟨h3, h4, .inl h2⟩]
-  | _, _, _, _, .base _, _, _, _, _ => rfl
-  | _, _, _, hT, .refine _, _, _, _, _ => absurd hT (erase_ne_refine _ _ _ _)
-  | _, _, _, _, .prop .., _, _, _, hN => by simp [NoColl] at hN
-  | _, _, _, _, .set _ _, _, _, _, hN | _, _, _, _, .bag _, _, _, _, hN
-  | _, _, _, _, .mapS .., _, _, _, hN | _, _, _, _, .map _ _ _, _, _, _, hN => by simp [NoColl] at hN
-  | _, a, b, _, .perm _ ha hb h, _, _, _, hN => by rw [eq_of_canonD_noColl a b _ hN ha hb h]
+  | _, _, _, _, hT, (.clo (hsd := _) ..), h2, h3, h4, _ => by
+    simp only [lowerT]
+    rw [hT, hF _ _ _ _ hT ⟨h3, h4, .inl h2⟩]
+  | _, _, _, _, _, .base _, _, _, _, _ => rfl
+  | _, _, _, _, hT, .refine _, _, _, _, _ => absurd hT (erase_ne_refine _ _ _ _)
+  | _, _, _, _, _, .prop (hsd := _) .., _, _, _, hN => by simp [NoColl] at hN
+  | _, _, _, _, _, .set _ _, _, _, _, hN | _, _, _, _, _, .bag (hsd := _) _, _, _, _, hN
+  | _, _, _, _, _, .mapS .., _, _, _, hN | _, _, _, _, _, .map _ _ _, _, _, _, hN => by simp [NoColl] at hN
+  | _, _, a, b, _, .perm _ ha hb h, _, _, _, hN => by rw [eq_of_canonD_noColl a b _ hN ha hb h]
 /-- `lowerT_cstepN` position by position. -/
 theorem lowerTs_cstepN
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b) :
-    ∀ {Ts : List Ty} {xs ys : List Value}, erase_all Ts = Ts →
-    TRL O P Ts xs ys → (∀ W, World O P W → TRL W P Ts xs ys ∧ TRL W P Ts ys xs) →
+    ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, erase_all Ts = Ts →
+    TRLq O P l Ts xs ys → (∀ W, World O P W → TRL W P Ts xs ys ∧ TRL W P Ts ys xs) →
     SelfTs O P Ts xs → SelfTs O P Ts ys → NoColls xs →
     lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts xs =
       lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys
-  | _, _, _, _, .nil, _, _, _, _ => rfl
-  | _, _, _, hT, .cons h t, h2, h3, h4, hN => by
+  | _, _, _, _, _, .nil, _, _, _, _ => rfl
+  | _, _, _, _, hT, .cons h t, h2, h3, h4, hN => by
     simp only [erase_all_cons, List.cons.injEq] at hT
     obtain ⟨h3, t3⟩ := selfTs_cons h3
     obtain ⟨h4, t4⟩ := selfTs_cons h4

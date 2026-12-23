@@ -139,6 +139,9 @@ def foSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
     let E := foSortsIter cs ss (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
     if E.all (sortFieldsFo cs ss E) then E else []
 
+/-- The first-order types of the program. -/
+abbrev FoTy (P : Program) (T : Ty) : Prop := foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true
+
 theorem foSorts_fields (cs : List Constructor) (ss : List ADTSort) :
     ∀ s ∈ foSorts cs ss, sortFieldsFo cs ss (foSorts cs ss) s = true := by
   intro s hs

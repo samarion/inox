@@ -4,6 +4,7 @@ import Inox.Joined.ExtTypes
 import Inox.Joined.PropLink
 import Inox.Joined.Stored
 import Inox.Joined.FoEq
+import Inox.Joined.LeafTcv
 import Inox.Lowered.TypingOf
 import Inox.Joined.FnTyErase
 
@@ -631,85 +632,6 @@ theorem extT_of_extTy (hO : O.Sound) (hTW : O.TypingWF P) (hEC : O.ExtCoherent) 
     .res (resT0_of_fo hO hEC (sh_fo (by simpa only [extTy, extTyOf] using h)))
 
 /-! ## Function values of the types -/
-
-theorem tcv_unref : ∀ {T : Ty} {v : Value}, TCV O P (unrefTy T) v → TCV O P T v
-  | .RefinementType _ T _, v, h => .refine (tcv_unref (T := T) (by simpa only [unrefTy] using h))
-  | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h | .RealType, _, h
-  | .StringType, _, h | .BVType .., _, h | .FPType .., _, h | .RoundingModeType, _, h
-  | .TypeParameter _, _, h | .TupleType _, _, h | .SetType _, _, h | .BagType _, _, h
-  | .MapType .., _, h | .FunctionType .., _, h | .PropType, _, h | .PiType .., _, h
-  | .SigmaType .., _, h | .ADTType .., _, h => by simpa only [unrefTy] using h
-
-/-- Values of the shape of a first-order type are values of the type whose closures, of which they
-have none, are type checked. -/
-theorem tcv_of_valTy : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → FoTy P T →
-    valTy (pCs P) (pSs P) T v = true → TCV O P T v := by
-  intro s
-  induction s with
-  | zero => intro T v h; omega
-  | succ s ih =>
-    have hl : ∀ (Ts : List Ty) (xs : List Value), (∀ x ∈ xs, sizeOf x < s) →
-        foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true →
-        valTys (pCs P) (pSs P) Ts xs = true → TCVL O P Ts xs := by
-      intro Ts
-      induction Ts with
-      | nil => intro xs _ _ h; cases xs <;> simp only [valTys, Bool.false_eq_true] at h; exact .nil
-      | cons U Us ihs =>
-        intro xs hs hF h
-        cases xs <;> simp only [valTys, Bool.false_eq_true, Bool.and_eq_true] at h
-        simp only [foTys, Bool.and_eq_true] at hF
-        exact .cons (ih U _ (hs _ List.mem_cons_self) hF.1 h.1)
-          (ihs _ (fun z hz => hs z (List.mem_cons_of_mem _ hz)) hF.2 h.2)
-    intro T0 v hs hT0 h0
-    obtain ⟨hf, hv, hnr⟩ := unref_fo_valTy (cs := pCs P) (ss := pSs P)
-      (E := foSorts (pCs P) (pSs P)) T0 v
-    have hT : FoTy P (unrefTy T0) := hf.trans hT0
-    have h := hv.trans h0
-    refine tcv_unref ?_
-    generalize unrefTy T0 = T at hT h hnr
-    clear hf hv h0 hT0
-    cases T
-    case RefinementType x U p => exact absurd rfl (hnr x U p)
-    case TupleType Ts =>
-      cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
-      simp only [FoTy, foTy] at hT
-      simp only [Value.TupleV.sizeOf_spec] at hs
-      exact .tuple (hl Ts _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT h)
-    case ADTType sn tps =>
-      cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
-      simp only [Value.ADTV.sizeOf_spec] at hs
-      split at h
-      · rename_i Fs hFs
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-        exact .adt hFs (hl _ _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
-          (ctorTys_foTys hFs hT) h.2) h.1
-      · simp at h
-    case SetType U =>
-      cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
-      simp only [FoTy, foTy] at hT
-      simp only [Value.SetV.sizeOf_spec] at hs
-      simp only [Bool.and_eq_true] at h
-      exact .set (tcve_iff.2 fun x hx => ih U x (by have := List.sizeOf_lt_of_mem hx; omega) hT
-        (valAll_iff.mp h.1 x hx)) h.2
-    case MapType K V =>
-      cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
-      simp only [FoTy, foTy, Bool.and_eq_true] at hT
-      simp only [Value.MapV.sizeOf_spec] at hs
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      refine .map (tcvm_iff.2 fun a b hm => ?_) (ih V _ (by omega) hT.2 h.1.1.2) ⟨h.1.2, h.2⟩
-      have := List.sizeOf_lt_of_mem hm
-      simp only [MapEntry.MapEntry.sizeOf_spec] at this
-      have hv := valMap_iff.mp h.1.1.1 _ hm
-      exact ⟨ih K a (by omega) hT.1 hv.1, ih V b (by omega) hT.2 hv.2⟩
-    all_goals first
-      | (simp [FoTy, foTy] at hT; done)
-      | exact .base (by simpa only [valTy] using h)
-
-theorem tcvl_of_trl : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
-    TRL O P Ts xs ys → TCVL O P Ts xs
-  | _, _, _, _, .nil => .nil
-  | _, _, _, hT, .cons h t => .cons (tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (hT _ (.head _))
-      (tr_valTy h)) (tcvl_of_trl (fun U hU => hT U (.tail _ hU)) t)
 
 /-- A value of a type of `extTy` whose closures are type checked is of `ExtV`. -/
 theorem extV_of_tcv (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') : ∀ {T : Ty},
