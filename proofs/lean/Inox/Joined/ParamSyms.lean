@@ -1,12 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.AlphaTypes
-import Inox.Joined.CollParams
-import Inox.Joined.EraseKinds
-import Inox.Joined.DeepGuard
-import Inox.Joined.Foralls
-import Inox.Joined.LinkRich
-import Inox.Joined.ParamGuards
-import Inox.Joined.ParamTyping
+module
+
+public import Inox.Joined.AlphaTypes
+public import Inox.Joined.CollParams
+public import Inox.Joined.EraseKinds
+public import Inox.Joined.DeepGuard
+public import Inox.Joined.Foralls
+public import Inox.Joined.LinkRich
+public import Inox.Joined.ParamGuards
+public import Inox.Joined.ParamTyping
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The typing symbols of the parameters of uninterpreted functions

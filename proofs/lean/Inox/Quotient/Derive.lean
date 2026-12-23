@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Contract
-import Inox.Quotient.Fundamental
+module
+
+public import Inox.Quotient.Contract
+public import Inox.Quotient.Fundamental
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The solver's assumption on reads, from the laws of the functions and a check of the program

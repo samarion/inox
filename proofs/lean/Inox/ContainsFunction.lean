@@ -1,4 +1,9 @@
-import Inox.Semantics
+module
+
+public import Inox.Semantics
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Values that contain functions

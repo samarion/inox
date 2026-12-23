@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.TypingGraph
+module
+
+public import Inox.Lowered.TypingGraph
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The defining clauses of typing symbols hold in the intended model

@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.CodedValues
-import Inox.Joined.ExtFo
-import Inox.Joined.HasTypeTcv
-import Inox.Joined.TypedTy
+module
+
+public import Inox.Joined.CodedValues
+public import Inox.Joined.ExtFo
+public import Inox.Joined.HasTypeTcv
+public import Inox.Joined.TypedTy
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The types that the lowering of a value decides

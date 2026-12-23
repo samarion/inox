@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Equivalent
+module
+
+public import Inox.Equivalent
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Equivalent questions and determination by answers that respect them

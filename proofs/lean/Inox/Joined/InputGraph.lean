@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ChosenCodes
-import Inox.Joined.HeldGraph
-import Inox.Joined.PiTypings
+module
+
+public import Inox.Joined.ChosenCodes
+public import Inox.Joined.HeldGraph
+public import Inox.Joined.PiTypings
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The graph and the codes that the input is read with

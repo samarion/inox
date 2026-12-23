@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Kinds
-import Inox.NormalEq
+module
+
+public import Inox.Lowered.Kinds
+public import Inox.NormalEq
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The lowering keeps the equality of first-order values

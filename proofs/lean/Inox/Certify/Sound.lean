@@ -1,13 +1,26 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.Check
-import Inox.Joined.Semantic
-import Inox.LamExt
-import Inox.LamSetMemSound
-import Inox.LamCloSound
-import Inox.BagInput.Sound
-import Inox.Intended
-import Inox.IntendedClass
-import Inox.Joined.NoAsmOracle
+module
+
+public import Inox.Certify.Check
+public import Inox.Joined.Semantic
+public import Inox.LamExt
+public import Inox.LamSetMemSound
+public import Inox.LamCloSound
+public import Inox.BagInput.Sound
+public import Inox.Intended
+public import Inox.IntendedClass
+public import Inox.Joined.NoAsmOracle
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The verdict is sound

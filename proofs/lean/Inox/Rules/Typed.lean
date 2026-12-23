@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Theorem
-import Inox.Reached.Theorem
-import Inox.Reached.BodyInst2Sound
-import Inox.AdtTypings.Sound
+module
+
+public import Inox.Rules.Theorem
+public import Inox.Reached.Theorem
+public import Inox.Reached.BodyInst2Sound
+public import Inox.AdtTypings.Sound
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The rules theorem, generalized to typed queries, refinements, body quantifiers, and nested sets

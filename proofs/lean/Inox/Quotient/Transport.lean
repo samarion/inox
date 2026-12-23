@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FEquivalent
-import Inox.FLocal
-import Inox.Quotient.RespRep
+module
+
+public import Inox.FEquivalent
+public import Inox.FLocal
+public import Inox.Quotient.RespRep
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The truth of quantifiers, for equivalent code

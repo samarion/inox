@@ -1,9 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reached.Sound
-import Inox.Reached.Total
-import Inox.Reached.Refl
-import Inox.Reached.PredSound
-import Inox.Reached.BodyInst2Sound
+module
+
+public import Inox.Reached.Sound
+public import Inox.Reached.Total
+public import Inox.Reached.Refl
+public import Inox.Reached.PredSound
+public import Inox.Reached.BodyInst2Sound
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Bridge
 

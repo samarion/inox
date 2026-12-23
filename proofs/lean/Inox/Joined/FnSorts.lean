@@ -1,10 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Codes
-import Inox.Joined.LinkCodes
-import Inox.Joined.OfTyAll
-import Inox.Joined.ChainLower
-import Inox.Joined.TypedEval
-import Inox.Joined.Up
+module
+
+public import Inox.Joined.Codes
+public import Inox.Joined.LinkCodes
+public import Inox.Joined.OfTyAll
+public import Inox.Joined.ChainLower
+public import Inox.Joined.TypedEval
+public import Inox.Joined.Up
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Values of datatypes that hold function values

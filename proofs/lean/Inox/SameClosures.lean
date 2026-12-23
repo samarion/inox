@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Classes
-import Inox.Mathlib.Forall2
+module
+
+public import Inox.Classes
+public import Inox.Mathlib.Forall2
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Closures that capture values of the same class

@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Truth
-import Inox.Joined.HeldExpr
-import Inox.Joined.Up
-import Inox.Scoped
+module
+
+public import Inox.Truth
+public import Inox.Joined.HeldExpr
+public import Inox.Joined.Up
+public import Inox.Scoped
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Typings of function witnesses at their applications

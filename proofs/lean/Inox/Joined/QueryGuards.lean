@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Foralls
-import Inox.FLocal
-import Inox.Joined.Down
+module
+
+public import Inox.Joined.Foralls
+public import Inox.FLocal
+public import Inox.Joined.Down
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Quantifiers of the query guarded by typing symbols

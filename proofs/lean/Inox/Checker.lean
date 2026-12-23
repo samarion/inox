@@ -1,9 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Sexp
-import Inox.Lowering
-import Inox.Encoders
-import Inox.Meanings
-import Inox.Opaque
+module
+
+public import Inox.Sexp
+public import Inox.Lowering
+public import Inox.Encoders
+public import Inox.Meanings
+public import Inox.Opaque
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 The checker of the certificates that Inox prints for its unsat answers, as the Scala checker

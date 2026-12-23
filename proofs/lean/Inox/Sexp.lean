@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Logos.Sexp
-import Std.Data.HashMap
-import Std.Data.HashSet
+module
+
+public import Logos.Sexp
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 The s-expressions of a certificate, whose clauses are compared as text. An atom keeps its text.

@@ -1,5 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FailTerm
+module
+
+public import Inox.FailTerm
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # A term that is false wherever an expression has a value
@@ -272,7 +287,7 @@ theorem failArgsO_ok : ∀ (es : List Expr) (Ts : List Ty), es.length = Ts.lengt
       (failArgsO_ok es Ts (by simpa using hl) (fun p hp => ih p (.tail _ hp))
         hE hV hwf hC hVars ⟨n, ws, h2⟩)
 
-set_option maxHeartbeats 1000000 in
+set_option maxHeartbeats 3000000 in
 include hO hty hS hP in
 /-- The term `failO` of an expression of the fragment is false, in the models that agree with the
 calls and the variables, wherever the expression has a value, given terms of the calls that are

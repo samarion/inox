@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.FactRules
-import Inox.Rules.RefCall
-import Inox.Rules.ForallImp
-import Inox.Rules.Kinds
+module
+
+public import Inox.Rules.FactRules
+public import Inox.Rules.RefCall
+public import Inox.Rules.ForallImp
+public import Inox.Rules.Kinds
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Facts of the checks of the results of calls

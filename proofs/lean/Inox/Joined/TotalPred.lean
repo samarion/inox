@@ -1,10 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.AlwaysValued
-import Inox.Joined.HasTypeTcv
-import Inox.Joined.LamHasType
-import Inox.Joined.LamInstances
-import Inox.Joined.BodyVal
-import Inox.Joined.CallArgs
+module
+
+public import Inox.Joined.AlwaysValued
+public import Inox.Joined.HasTypeTcv
+public import Inox.Joined.LamHasType
+public import Inox.Joined.LamInstances
+public import Inox.Joined.BodyVal
+public import Inox.Joined.CallArgs
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Expressions that call uninterpreted functions, under total functions

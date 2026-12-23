@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Sexp
+module
+
+public import Inox.Sexp
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 The lowering of the sources of the templates of a certificate, which Inox's SMT-LIB 3 printer

@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.QuotientSource
-import Inox.Quotient.Typed
+module
+
+public import Inox.Lowered.QuotientSource
+public import Inox.Quotient.Typed
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The kinds of the lowering and the types of the program

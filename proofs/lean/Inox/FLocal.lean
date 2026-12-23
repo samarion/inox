@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FMono
-import Inox.Local
+module
+
+public import Inox.FMono
+public import Inox.Local
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The evaluation of the proofs reads only the free variables of an expression

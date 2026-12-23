@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BehEval
+module
+
+public import Inox.Joined.BehEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-! # The oracle's functions on values, as chains of `bnd` (generated from `Semantics.lean`) -/
 

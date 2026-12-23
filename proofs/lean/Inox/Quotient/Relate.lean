@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Judge
-import Inox.Quotient.RespRep
+module
+
+public import Inox.Quotient.Judge
+public import Inox.Quotient.RespRep
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The relation of values that can't be told apart

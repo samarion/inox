@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.Build
-import Inox.TypedTerms.FnTypes
-import Inox.TypedTerms.Preds
-import Inox.TypedTerms.TupleVals
+module
+
+public import Inox.TypedTerms.Build
+public import Inox.TypedTerms.FnTypes
+public import Inox.TypedTerms.Preds
+public import Inox.TypedTerms.TupleVals
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The negations of the predicates that apply a function value

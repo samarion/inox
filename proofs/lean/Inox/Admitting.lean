@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ExtCoherent
-import Inox.IntendedClass
+module
+
+public import Inox.ExtCoherent
+public import Inox.IntendedClass
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The oracle that admits given closures

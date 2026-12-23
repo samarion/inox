@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.TypedForall
+module
+
+public import Inox.Lowered.TypedForall
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Typing symbols in the intended model

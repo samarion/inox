@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.TupleVals
-import Inox.TypedTerms.Witness
-import Inox.Joined.OpenTyping
+module
+
+public import Inox.TypedTerms.TupleVals
+public import Inox.TypedTerms.Witness
+public import Inox.Joined.OpenTyping
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Applications to arguments whose typing isn't refuted

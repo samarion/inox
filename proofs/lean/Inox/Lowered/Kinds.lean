@@ -1,9 +1,15 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Encoded
-import Inox.FMono
-import Inox.Lowered.Mk
-import Inox.ExprEq
-import Inox.NormalForm
+module
+
+public import Inox.Encoded
+public import Inox.FMono
+public import Inox.Lowered.Mk
+public import Inox.ExprEq
+public import Inox.NormalForm
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 namespace Inox.Lowered
 

@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ClosedTyping
+module
+
+public import Inox.ClosedTyping
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Typing where type parameters stand for closed types

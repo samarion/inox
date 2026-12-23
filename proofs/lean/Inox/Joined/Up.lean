@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ElemLow
-import Inox.Joined.PurePred
-import Inox.Lowered.TypingOf
-import Inox.Lowered.Typed
+module
+
+public import Inox.Joined.ElemLow
+public import Inox.Joined.PurePred
+public import Inox.Lowered.TypingOf
+public import Inox.Lowered.Typed
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 

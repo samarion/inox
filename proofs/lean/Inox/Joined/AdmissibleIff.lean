@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.CheckEquiv
-import Inox.Joined.FreeVarsComplete
-import Inox.Joined.GTCombine
-import Inox.Joined.TypedEval
+module
+
+public import Inox.CheckEquiv
+public import Inox.Joined.FreeVarsComplete
+public import Inox.Joined.GTCombine
+public import Inox.Joined.TypedEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Admissible values are the values of type-checked closures

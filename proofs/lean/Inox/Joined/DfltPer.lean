@@ -1,10 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.AdmitsSameOf
-import Inox.Joined.CodedLow
-import Inox.Joined.PerCheck
-import Inox.Joined.TypedEval
-import Inox.Joined.WitFns
-import Inox.LocalTyping
+module
+
+public import Inox.Joined.AdmitsSameOf
+public import Inox.Joined.CodedLow
+public import Inox.Joined.PerCheck
+public import Inox.Joined.TypedEval
+public import Inox.Joined.WitFns
+public import Inox.LocalTyping
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The default function values where the classes go by results

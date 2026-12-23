@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.QuotientTypes
-import Inox.Simplified
+module
+
+public import Inox.Lowered.QuotientTypes
+public import Inox.Simplified
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # A check of the kinds of quotients

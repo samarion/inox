@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.Preds
-import Inox.TypedTerms.PredData
-import Inox.Joined.FnTyErase
-import Inox.Joined.Link
-import Inox.Joined.Names
-import Inox.Joined.Read
+module
+
+public import Inox.TypedTerms.Preds
+public import Inox.TypedTerms.PredData
+public import Inox.Joined.FnTyErase
+public import Inox.Joined.Link
+public import Inox.Joined.Names
+public import Inox.Joined.Read
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The predicates of an input that is linked to its query

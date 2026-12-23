@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ValueParts
-import Inox.Joined.NoAsm
+module
+
+public import Inox.Joined.ValueParts
+public import Inox.Joined.NoAsm
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Parts without propositions assume nothing

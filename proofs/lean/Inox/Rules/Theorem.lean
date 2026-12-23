@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Kinds
-import Inox.Sources.Axiom
-import Inox.Entailed
-import Inox.Reached.Theorem
-import Inox.Rules.EqualityCheck
-import Inox.Rules.LamCheck
-import Inox.Rules.Ctx
+module
+
+public import Inox.Rules.Kinds
+public import Inox.Sources.Axiom
+public import Inox.Entailed
+public import Inox.Reached.Theorem
+public import Inox.Rules.EqualityCheck
+public import Inox.Rules.LamCheck
+public import Inox.Rules.Ctx
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The rules theorem, in the intended model

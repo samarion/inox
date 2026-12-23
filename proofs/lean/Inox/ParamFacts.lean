@@ -1,9 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TcvOfTyped
-import Inox.Joined.TypedOfTy
-import Inox.Lowered.Kinds
-import Inox.Quant
-import Inox.Simplified
+module
+
+public import Inox.Joined.TcvOfTyped
+public import Inox.Joined.TypedOfTy
+public import Inox.Lowered.Kinds
+public import Inox.Quant
+public import Inox.Simplified
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The facts of the parameters of a quantifier

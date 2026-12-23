@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ByResults
-import Inox.Joined.ChainRuns
-import Inox.Joined.Per
+module
+
+public import Inox.Joined.ByResults
+public import Inox.Joined.ChainRuns
+public import Inox.Joined.Per
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Classes of functions by their results

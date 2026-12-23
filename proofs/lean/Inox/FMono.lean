@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FEval
-import Inox.MonoAll
-import Inox.Local
+module
+
+public import Inox.FEval
+public import Inox.MonoAll
+public import Inox.Local
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Fuel monotonicity of `feval`

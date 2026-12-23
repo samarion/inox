@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bridge.Agreement
+module
+
+public import Inox.Bridge.Agreement
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Expressions of the fragment that don't get stuck
@@ -675,6 +689,7 @@ macro "ns_sets " hs0:ident hu:ident ihs:ident ihu:ident t:term : tactic => `(tac
   · exact set_ns ($ihs hs.1.1 env hE hB hK hΦ) hv1 ‹_›
   · cases hst))
 
+set_option maxHeartbeats 1000000 in
 theorem noStuckP [G.Reads] {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n)
     {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :

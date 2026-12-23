@@ -1,11 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.SameUpto
-import Inox.Joined.TypedEval
-import Inox.Local
-import Inox.MonoAll
-import Inox.Quant
-import Inox.Scoped
-import Inox.EncodedBack
+module
+
+public import Inox.Joined.SameUpto
+public import Inox.Joined.TypedEval
+public import Inox.Local
+public import Inox.MonoAll
+public import Inox.Quant
+public import Inox.Scoped
+public import Inox.EncodedBack
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Operations and their operands

@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.LowersBoth
-import Inox.Lowered.Total
+module
+
+public import Inox.Lowered.LowersBoth
+public import Inox.Lowered.Total
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 namespace Inox.Lowered
 

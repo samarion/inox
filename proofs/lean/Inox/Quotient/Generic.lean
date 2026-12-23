@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Admits
-import Inox.Quotient.Decide
+module
+
+public import Inox.Quotient.Admits
+public import Inox.Quotient.Decide
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Unordered pairs of any type satisfy the solver's assumption

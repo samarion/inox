@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Evaluated
-import Inox.FLocal
-import Inox.Joined.PiTypings
-import Inox.LocalTyping
-import Inox.Joined.Up
-import Inox.Joined.CollWit
+module
+
+public import Inox.Lowered.Evaluated
+public import Inox.FLocal
+public import Inox.Joined.PiTypings
+public import Inox.LocalTyping
+public import Inox.Joined.Up
+public import Inox.Joined.CollWit
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 

@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.QEquiv
-import Inox.CapRank
-import Inox.Joined.NoAsm
+module
+
+public import Inox.QEquiv
+public import Inox.CapRank
+public import Inox.Joined.NoAsm
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Equivalent values are alike in `noAsmV`

@@ -1,33 +1,47 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FLocal
-import Inox.Joined.Never
-import Inox.Joined.TypedOfTy
-import Inox.Joined.LeafTcv
-import Inox.Joined.ChainCodes
-import Inox.Joined.TypingGraphTy
-import Inox.Reached
-import Inox.Halts
-import Inox.Input
-import Inox.Lowered
-import Inox.MergeFn
-import Inox.Joined.BoolInv
-import Inox.Simplified
-import Inox.Closures
-import Inox.LamBodies
-import Inox.Countable
-import Inox.ClassCodes
-import Inox.Joined.ClosedEnv
-import Inox.TypeSubst
-import Inox.TypingClass
-import Inox.PropRead
-import Inox.PropLets
-import Inox.Extensional
-import Inox.BoundTyping
-import Inox.Lowered.TypingOf
-import Inox.Lowered.PropAssumes
-import Inox.Joined.SetGuard
-import Inox.Joined.StepCtx
-import Inox.Joined.InlineCalls
+module
+
+public import Inox.FLocal
+public import Inox.Joined.Never
+public import Inox.Joined.TypedOfTy
+public import Inox.Joined.LeafTcv
+public import Inox.Joined.ChainCodes
+public import Inox.Joined.TypingGraphTy
+public import Inox.Reached
+public import Inox.Halts
+public import Inox.Input
+public import Inox.Lowered
+public import Inox.MergeFn
+public import Inox.Joined.BoolInv
+public import Inox.Simplified
+public import Inox.Closures
+public import Inox.LamBodies
+public import Inox.Countable
+public import Inox.ClassCodes
+public import Inox.Joined.ClosedEnv
+public import Inox.TypeSubst
+public import Inox.TypingClass
+public import Inox.PropRead
+public import Inox.PropLets
+public import Inox.Extensional
+public import Inox.BoundTyping
+public import Inox.Lowered.TypingOf
+public import Inox.Lowered.PropAssumes
+public import Inox.Joined.SetGuard
+public import Inox.Joined.StepCtx
+public import Inox.Joined.InlineCalls
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 

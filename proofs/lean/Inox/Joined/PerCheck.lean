@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.AlwaysValued
-import Inox.Joined.ExtFo
-import Inox.Joined.LetVals
+module
+
+public import Inox.Joined.AlwaysValued
+public import Inox.Joined.ExtFo
+public import Inox.Joined.LetVals
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Expressions that take functions with the same results to the same results

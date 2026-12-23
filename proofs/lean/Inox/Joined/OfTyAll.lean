@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ValueRange
-import Inox.Joined.Stored
-import Inox.Joined.FoEq
+module
+
+public import Inox.Joined.ValueRange
+public import Inox.Joined.Stored
+public import Inox.Joined.FoEq
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Values of the shape of their types are values of their types

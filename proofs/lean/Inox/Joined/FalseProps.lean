@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Witnesses
-import Inox.Joined.Operands
-import Inox.Joined.FailQ
+module
+
+public import Inox.Joined.Witnesses
+public import Inox.Joined.Operands
+public import Inox.Joined.FailQ
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Negated quantifiers over propositions

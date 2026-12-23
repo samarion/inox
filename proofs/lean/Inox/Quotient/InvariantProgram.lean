@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Invariants
+module
+
+public import Inox.Quotient.Invariants
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # A quotient of data whose invariant has quantifiers

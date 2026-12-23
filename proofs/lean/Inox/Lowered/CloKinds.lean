@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.CollOps
-import Inox.SetOps
+module
+
+public import Inox.Lowered.CollOps
+public import Inox.SetOps
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Elements of sets that hold function values

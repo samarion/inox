@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LinkModel
-import Inox.Justified
-import Inox.Incremental
-import Inox.Rules.CxVacuous
-import Inox.Rules.Typed
+module
+
+public import Inox.Justified
+public import Inox.Incremental
+public import Inox.Rules.CxVacuous
+public import Inox.Rules.Typed
+public import Inox.Joined.LinkModel
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The coverage of the facts of a certificate, once

@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Ground
-import Inox.Quotient.Stable
+module
+
+public import Inox.Quotient.Ground
+public import Inox.Quotient.Stable
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The discipline doesn't hang on the closures that the oracle admits
