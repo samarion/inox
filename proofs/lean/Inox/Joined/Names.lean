@@ -7,6 +7,7 @@ import Inox.Joined.ClassTypes
 import Inox.Joined.TcvOfTyped
 import Inox.Joined.DfltFns
 import Inox.Lowered.KindLike
+import Inox.Lowered.Quots
 import Inox.ExprEqRefl
 
 namespace Inox.Joined
@@ -428,6 +429,8 @@ captures, with the code of the closure in the environment of these values, as fo
   fields (`kA`), where some have fields that only these kinds are those of, such as sets and maps: `μ`
   has these with `richTy` -/
   kd : List (Id × List Ty) := []
+  /-- the functions that the quotients of the input are lowered to, where it has quotients -/
+  quots : Option Inox.Lowered.Quots := none
 
 /-- The graph answers the function `g` by an uninterpreted function (`Link.gf`) or as the failures of
 applications (`Link.nf`). -/
@@ -1585,11 +1588,12 @@ def Link.fieldsAllOf (L : Link) (R : InputRead) (chk : LK → Bool) (l : Id → 
 
 /-- The largest set of datatypes of the input whose fields are of the kinds that `chk` says for
 that set, found by removing the others as many times as there are sorts, and none unless the result
-is such a set and no sort has an equality of its own. -/
+is such a set and no sort has an equality of its own, or the link lowers quotients. -/
 def Link.keptList (L : Link) (R : InputRead) (chk : (Id → Bool) → LK → Bool) : List Id :=
   let step := fun (l : List Id) => l.filter fun s => L.fieldsAll R (chk (l.contains ·)) (· == s)
   let l := Nat.iterate step (L.instIds R).length (L.instIds R)
-  if R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) && L.fieldsAll R (chk (l.contains ·)) (l.contains ·)
+  if (L.quots.isSome || R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone)) &&
+    L.fieldsAll R (chk (l.contains ·)) (l.contains ·)
   then l else []
 
 /-- The datatypes of the input whose values the lowering keeps the equality of: those whose fields
@@ -1597,8 +1601,9 @@ are integers, primitive values, Booleans or values of these datatypes. -/
 def Link.eqList (L : Link) (R : InputRead) : List Id := L.keptList R elK
 
 /-- The datatypes of the input whose values that are lowered to the same value are equal: those of
-fields of the kinds of `eqKind`. -/
-def Link.injList (L : Link) (R : InputRead) : List Id := L.keptList R eqKind
+fields of the kinds of `eqKind`, and none where the link lowers quotients. -/
+def Link.injList (L : Link) (R : InputRead) : List Id :=
+  if L.quots.isSome then [] else L.keptList R eqKind
 
 /-- The datatypes of the elements of sets, whose fields may also hold function values. -/
 def Link.clList (L : Link) (R : InputRead) : List Id :=
@@ -1607,7 +1612,7 @@ def Link.clList (L : Link) (R : InputRead) : List Id :=
 
 theorem keptList_spec {L : Link} {R : InputRead} {chk : (Id → Bool) → LK → Bool} {s : Id}
     (h : (L.keptList R chk).contains s = true) :
-    R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) = true ∧
+    (L.quots.isSome || R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone)) = true ∧
       L.fieldsAll R (chk ((L.keptList R chk).contains ·)) ((L.keptList R chk).contains ·) = true := by
   unfold Link.keptList at h ⊢
   dsimp only at h ⊢
@@ -2425,7 +2430,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))
     | _, _ => none
   tysI t := tysKept (L.tys.find? (·.1 == t))
-  inl f := match lookup_fun R.funs f with
+  inl f := if L.quots.any (·.readFns.contains f) then none else match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none
   inlT f := match lookup_fun R.funs f with
@@ -2454,6 +2459,26 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
       | some n => .fn g n
       | none => .code g
     | none => argK L.τ (L.ds R) (L.cg R) (L.ltTy x)
+  hasQuots := L.quots.isSome
+  quots c := L.quots.isSome && (sort_equality R.sorted c).isSome
+  quotf f := match L.quots with
+    | some Q => Q.sels.contains f
+    | none => false
+  absf c θ := match L.quots with
+    | some Q => Q.absf (L.ctorKinds R) c θ
+    | none => none
+  reads f s := match L.quots with
+    | some Q => Q.readAt f s
+    | none => none
+
+/-- A signature reads the quotients of `L.quots` as the lowering of quotients does. -/
+theorem sig_readsQuots {L : Link} {R : InputRead} {Q : Inox.Lowered.Quots} (h : L.quots = some Q) :
+    Inox.Lowered.ReadsQuots R.program (L.sig R) Q where
+  hasQuots := by simp [Link.sig, h]
+  quots c := by simp only [Link.sig, h, Option.isSome_some, Bool.true_and]; rfl
+  quotf f := by simp only [Link.sig, h]
+  absf c θ := by simp only [Link.sig, h]
+  reads f s := by simp only [Link.sig, h]
 
 /-- A lambda of `Link.lr` is that of its constant up to the names of the variables that they bind,
 and captures the variables of `Link.la`, as that of the constant does. -/

@@ -39,7 +39,7 @@ structure QuotKinds (Ps : Program) (T : Id → List Ty → Option (Id × List LK
   inj : ∀ {c d f : Id}, sort_equality Ps c = some f → sort_equality Ps d = some f → c = d
 
 /-- The shape of the values of a kind whose equality is kept. -/
-def shapeK (σ : Id → Id) (D : Id → List Ty) : LK → Shape
+def kShape (σ : Id → Id) (D : Id → List Ty) : LK → Shape
   | .int => .base .int
   | .bool => .base .bool
   | .real => .base .real
@@ -68,7 +68,7 @@ variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × Lis
 
 /-- A value of a kind whose equality is kept has the shape of the kind. -/
 theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value}
-    (hk : eqKind E k = true) (h : Has T Cd k v) : HasS O Ps F Rep (shapeK σ D k) v := by
+    (hk : eqKind E k = true) (h : Has T Cd k v) : HasS O Ps F Rep (kShape σ D k) v := by
   cases h with
   | data hc h hd => exact hS.shape hk (.data hc h hd)
   | int | bool | real | str | bv => exact .base rfl
@@ -227,7 +227,7 @@ theorem repShape_some (hQ : QuotKinds Ps T E D σ) (hS : RepKinds O Ps T Cd E D 
   have h0 : ∃ S, ∀ x, Rep f tps x → HasS O Ps F Rep S x := by
     obtain ⟨k, rfl⟩ := List.length_eq_one_iff.mp (hQ.one hf hc)
     have hk := (hQ.eqOk _ _ _ _ hc hs).1
-    refine ⟨shapeK σ D k, fun y hy => ?_⟩
+    refine ⟨kShape σ D k, fun y hy => ?_⟩
     have h := hS.mem hf hc hs hy
     cases h with
     | data hc' h _ =>

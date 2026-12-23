@@ -80,6 +80,32 @@ theorem instance_ev {A1 A2 : Asm} (hR : O.Respects) (hG : GraphRespects Gr)
     · omega
   · rw [hb] at hi; cases hi
 
+/-- An instance of a quantifier that gets stuck does so for the quantifiers that match it. -/
+theorem instance_stuck {A1 A2 : Asm} (hR : O.Respects) (hG : GraphRespects Gr)
+    (hX : ExtRespects O P) (hA : AsmRespects A1 A2) {v1 v2 : List Binding}
+    {ta tb : List TypeBinding} {ps qs : List Param} {b c : Expr}
+    (hm : G [] v1 v2 (pair_expr ta tb [] (.Forall ps b) (.Forall qs c))) {xs : List Value}
+    (hb : ∃ bs, bind_all (param_ids ps) xs = .Ok bs) : (∃ bs, bind_all (param_ids qs) xs = .Ok bs) ∧
+      ∀ m, finstanceA A1 Gr O P m (.Env ta v1) ps xs b = .Stuck →
+        finstanceA A2 Gr O P m (.Env tb v2) qs xs c = .Stuck := by
+  obtain ⟨zs, hj, hrel⟩ := hm
+  simp only [pair_expr] at hj
+  obtain ⟨xs', ys', hxs, hys, rfl⟩ := join_some hj
+  have hlen := params_length hxs
+  obtain ⟨bs, hb⟩ := hb
+  rcases bind_cases (param_ids qs) xs with ⟨bs', hq, hl'⟩ | ⟨hq, hl'⟩
+  · refine ⟨⟨bs', hq⟩, fun m hi => ?_⟩
+    unfold finstanceA at hi ⊢
+    rw [hb] at hi
+    rw [hq]
+    dsimp only at hi ⊢
+    have hrel := (hrel.binds ps qs xs xs bs bs' hb hq (values_refl' xs)).right
+    exact (feval_respects_k hR hG hA hX _ m (Nat.le_refl _) b c _ _ _ ta tb
+      ⟨ys', hys, hrel⟩).1.stuck hi
+  · rcases bind_cases (param_ids ps) xs with ⟨_, _, hl⟩ | ⟨hb', _⟩
+    · omega
+    · rw [hb] at hb'; cases hb'
+
 /-- Matching propositions match in the environments that they capture. -/
 theorem prop_capture {t u : Expr} {e e' : Env} (h : EV (.PropV t e) (.PropV u e')) :
     EV (.PropV t (capture e t)) (.PropV u (capture e' u)) := by
@@ -88,7 +114,7 @@ theorem prop_capture {t u : Expr} {e e' : Env} (h : EV (.PropV t e) (.PropV u e'
   exact prop_ev (prop_match h)
 
 /-- That the instances of a quantifier have the truth `r`, where `A` gives the truth of the
-quantifiers in each. -/
+quantifiers in each. Those that get stuck don't count where functions are partial. -/
 def Insts (Gr : Graph) (O : Oracle) (P : Program) (A : List Value → Asm) (env : Env)
     (ps : List Param) (b : Expr) (r : Bool) : Prop :=
   (r = false ∧ ∃ vs,
@@ -98,6 +124,8 @@ def Insts (Gr : Graph) (O : Oracle) (P : Program) (A : List Value → Asm) (env 
   (r = true ∧ ∀ vs,
     (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) →
       O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+    (partialFns P = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) →
+      ¬ ∃ m, finstanceA (A vs) Gr O P m (capture env (.Forall ps b)) ps vs b = .Stuck) →
       ∃ m, ftinstanceA (A vs) Gr O P m (capture env (.Forall ps b)) ps vs b = .Ok true)
 
 theorem insts_capture {A : List Value → Asm} {env : Env} {ps : List Param} {b : Expr} {r : Bool} :
@@ -118,7 +146,10 @@ theorem insts_le (hO : O.Sound) {A A' : List Value → Asm} (hA : ∀ vs, (A vs)
     Insts Gr O P A' env ps b r := by
   rcases h with ⟨rfl, vs, h1, h2, m, h3⟩ | ⟨rfl, h⟩
   · exact .inl ⟨rfl, vs, h1, h2, m, ftinstance_le hO (hA vs) h3⟩
-  · exact .inr ⟨rfl, fun vs hv => let ⟨m, h⟩ := h vs hv; ⟨m, ftinstance_le hO (hA vs) h⟩⟩
+  · exact .inr ⟨rfl, fun vs hv hs =>
+      let ⟨m, h⟩ := h vs hv fun hp hb ⟨m, hm⟩ =>
+        hs hp hb ⟨m, (finstance_mono hO (hA vs) (Int.le_refl m) _ _ _ _).stuck hm⟩
+      ⟨m, ftinstance_le hO (hA vs) h⟩⟩
 
 /-- The instances of matching quantifiers have the same truth. -/
 theorem insts_ev (h : CodeOk Gr O P) {A1 A2 : List Value → Asm}
@@ -147,8 +178,10 @@ theorem insts_ev (h : CodeOk Gr O P) {A1 A2 : List Value → Asm}
   rcases hr with ⟨rfl, vs, hwf, hpt, m, hi⟩ | ⟨rfl, ht⟩
   · exact .inl ⟨rfl, vs, hW vs hwf, (hT vs).symm.trans hpt, m,
       instance_ev h.oracle h.graph h.ext (hA vs) hm (values_refl' vs) hi⟩
-  · refine .inr ⟨rfl, fun vs hpt => ?_⟩
-    obtain ⟨m, hi⟩ := ht vs fun hw => (hT vs).trans (hpt (hW vs hw))
+  · refine .inr ⟨rfl, fun vs hpt hs => ?_⟩
+    obtain ⟨m, hi⟩ := ht vs (fun hw => (hT vs).trans (hpt (hW vs hw))) fun hp hb ⟨m, hm'⟩ =>
+      let ⟨hq, hst⟩ := instance_stuck h.oracle h.graph h.ext (hA vs) hm hb
+      hs hp hq ⟨m, hst m hm'⟩
     exact ⟨m, instance_ev h.oracle h.graph h.ext (hA vs) hm (values_refl' vs) hi⟩
 
 /-- What the truth of quantifiers at a depth says of one, their truth at no depth in particular

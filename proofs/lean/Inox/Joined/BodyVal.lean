@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Rules.RefCall
-import Inox.Joined.Applications
+import Inox.Joined.LinkModel
 import Inox.Rules.Kinds
 import Inox.Bridge.NoStuck
 

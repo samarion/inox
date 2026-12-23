@@ -19,7 +19,7 @@ of the value itself (`vr_unfactor`). It is of the types of the value, where the 
 
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
-open Inox.Simplified (OfTy OfTys substParams)
+open Inox.Simplified (eqPrim OfTy OfTys substParams)
 open Inox.Quotient (HasE HasQuotients hasE_of_type)
 
 variable {cs : List Constructor} {ss : List ADTSort} {rep : Id → List Ty → List Value → List Value}
@@ -72,6 +72,50 @@ theorem ofTy_components (hG : ClosedTys cs ss G) {vs ws : List Value}
   | _, hT, .sigma hvs => .sigma (h _ (fun F hF => hG.tuple (by simpa only [erase] using hT) F
       (by rwa [append_erase_params])) hvs)
 
+theorem repV_eqPrim {v w : Value} (h : RepV rep v w) (hw : eqPrim w = true) : w = v := by
+  cases h <;> first | rfl | simp [eqPrim] at hw
+
+theorem repVs_eqPrim : ∀ {vs ws : List Value}, RepVs rep vs ws → (∀ w ∈ ws, eqPrim w = true) → ws = vs
+  | _, _, .nil, _ => rfl
+  | _, _, .cons h hs, hw => by
+    rw [repV_eqPrim h (hw _ (.head _)), repVs_eqPrim hs fun w h => hw w (.tail _ h)]
+
+theorem repVE_eqPrim : ∀ {xs ys : List MapEntry}, RepVE rep xs ys →
+    (∀ k ∈ map_keys ys, eqPrim k = true) → map_keys ys = map_keys xs
+  | _, _, .nil, _ => rfl
+  | _, _, .cons h _ hs, hw => by
+    simp only [map_keys, List.mem_cons, forall_eq_or_imp] at hw ⊢
+    rw [repV_eqPrim h hw.1, repVE_eqPrim hs hw.2]
+
+/-- A set is of the types of another whose elements are of the types of its elements, and that is
+the same where its elements are scalars. -/
+theorem ofTy_elemsR (hG : ClosedTys cs ss G) {B : Ty} {vs ws : List Value}
+    (h : ∀ A, G (erase A) → (∀ v ∈ vs, OfTy cs ss A v) → ∀ w ∈ ws, OfTy cs ss A w)
+    (he : (∀ w ∈ ws, eqPrim w = true) → ws = vs) :
+    ∀ {T : Ty}, G (erase T) → OfTy cs ss T (.SetV B vs) → OfTy cs ss T (.SetV B ws)
+  | _, hT, .refine hv => .refine (ofTy_elemsR hG h he hT hv)
+  | _, hT, .set hvs hB hn => .set (h _ (hG.set (by simpa only [erase] using hT)) hvs) hB fun hw => by
+      have := he hw
+      subst this
+      exact hn hw
+
+/-- So is a map. -/
+theorem ofTy_entriesR (hG : ClosedTys cs ss G) {B B' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hk : ∀ A, G (erase A) → (∀ k w, MapEntry.MapEntry k w ∈ xs → OfTy cs ss A k) →
+      ∀ k w, MapEntry.MapEntry k w ∈ ys → OfTy cs ss A k)
+    (hw : ∀ A, G (erase A) → (∀ k w, MapEntry.MapEntry k w ∈ xs → OfTy cs ss A w) →
+      ∀ k w, MapEntry.MapEntry k w ∈ ys → OfTy cs ss A w)
+    (hd : ∀ A, G (erase A) → OfTy cs ss A d → OfTy cs ss A e)
+    (he : (∀ k ∈ map_keys ys, eqPrim k = true) → map_keys ys = map_keys xs) :
+    ∀ {T : Ty}, G (erase T) → OfTy cs ss T (.MapV B B' xs d) → OfTy cs ss T (.MapV B B' ys e)
+  | _, hT, .refine hv => .refine (ofTy_entriesR hG hk hw hd he hT hv)
+  | _, hT, .map h1 h2 h3 h4 h5 hn =>
+    have hG' := hG.map (by simpa only [erase] using hT)
+    .map (hk _ hG'.1 h1) (hw _ hG'.2 h2) (hd _ hG'.2 h3) h4 h5 fun hp => by
+      have := he hp
+      rw [this] at hp ⊢
+      exact hn hp
+
 mutual
 /-- A value with its representatives is of the types of the value. -/
 theorem ofTy_repV (hG : ClosedTys cs ss G) (hR : RepsOfTy cs ss G rep) :
@@ -80,6 +124,35 @@ theorem ofTy_repV (hG : ClosedTys cs ss G) (hR : RepsOfTy cs ss G rep) :
   | _, _, .adt h, _, hT, hv =>
     ofTy_fields hG (fun _ hp hf => ofTys_repVs hG hR h hp hf) hT (hR _ _ _ _ hT hv)
   | _, _, .tuple h, _, hT, hv => ofTy_components hG (fun _ hp hf => ofTys_repVs hG hR h hp hf) hT hv
+  | _, _, .set h, _, hT, hv =>
+    ofTy_elemsR hG (fun _ hA hv => ofTy_repVs hG hR h hA hv) (repVs_eqPrim h) hT hv
+  | _, _, .map h hd, _, hT, hv =>
+    ofTy_entriesR hG (fun _ hA hv => (ofTy_repVE hG hR h).1 hA hv)
+      (fun _ hA hv => (ofTy_repVE hG hR h).2 hA hv) (fun _ hA hv => ofTy_repV hG hR hd hA hv)
+      (repVE_eqPrim h) hT hv
+theorem ofTy_repVs (hG : ClosedTys cs ss G) (hR : RepsOfTy cs ss G rep) :
+    ∀ {vs ws : List Value}, RepVs rep vs ws → ∀ {A : Ty}, G (erase A) →
+      (∀ v ∈ vs, OfTy cs ss A v) → ∀ w ∈ ws, OfTy cs ss A w
+  | _, _, .nil, _, _, _ => fun _ h => by cases h
+  | _, _, .cons h hs, _, hA, hv =>
+    List.forall_mem_cons.mpr ⟨ofTy_repV hG hR h hA (hv _ (.head _)),
+      ofTy_repVs hG hR hs hA fun v h => hv v (.tail _ h)⟩
+theorem ofTy_repVE (hG : ClosedTys cs ss G) (hR : RepsOfTy cs ss G rep) :
+    ∀ {xs ys : List MapEntry}, RepVE rep xs ys →
+      (∀ {A : Ty}, G (erase A) → (∀ k w, MapEntry.MapEntry k w ∈ xs → OfTy cs ss A k) →
+        ∀ k w, MapEntry.MapEntry k w ∈ ys → OfTy cs ss A k) ∧
+      ∀ {A : Ty}, G (erase A) → (∀ k w, MapEntry.MapEntry k w ∈ xs → OfTy cs ss A w) →
+        ∀ k w, MapEntry.MapEntry k w ∈ ys → OfTy cs ss A w
+  | _, _, .nil => ⟨fun _ _ _ _ h => (by cases h), fun _ _ _ _ h => (by cases h)⟩
+  | _, _, .cons ha hb hs =>
+    ⟨fun hA hv k w h => by
+      rcases List.mem_cons.mp h with h | h
+      · cases h; exact ofTy_repV hG hR ha hA (hv _ _ (.head _))
+      · exact (ofTy_repVE hG hR hs).1 hA (fun k w h => hv k w (.tail _ h)) k w h,
+    fun hA hv k w h => by
+      rcases List.mem_cons.mp h with h | h
+      · cases h; exact ofTy_repV hG hR hb hA (hv _ _ (.head _))
+      · exact (ofTy_repVE hG hR hs).2 hA (fun k w h => hv k w (.tail _ h)) k w h⟩
 theorem ofTys_repVs (hG : ClosedTys cs ss G) (hR : RepsOfTy cs ss G rep) :
     ∀ {vs ws : List Value}, RepVs rep vs ws → ∀ {fs : List Param}, ParamsIn G fs →
       OfTys cs ss fs vs → OfTys cs ss fs ws
@@ -99,6 +172,16 @@ theorem repVs_exists {n : Nat} (ih : ∀ v : Value, sizeOf v < n → ∃ w, RepV
     let ⟨ws, hws⟩ := repVs_exists ih vs fun u hu => h u (List.mem_cons_of_mem _ hu)
     ⟨w :: ws, .cons hw hws⟩
 
+theorem repVE_exists {n : Nat} (ih : ∀ v : Value, sizeOf v < n → ∃ w, RepV rep v w) :
+    ∀ xs : List MapEntry, sizeOf xs < n → ∃ ys, RepVE rep xs ys
+  | [], _ => ⟨[], .nil⟩
+  | .MapEntry a b :: xs, h => by
+    simp only [List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at h
+    obtain ⟨a', ha⟩ := ih a (by omega)
+    obtain ⟨b', hb⟩ := ih b (by omega)
+    obtain ⟨ys, hys⟩ := repVE_exists ih xs (by omega)
+    exact ⟨_, .cons ha hb hys⟩
+
 theorem repV_exists (hS : RepsSmaller rep) (v : Value) : ∃ w, RepV rep v w := by
   suffices h : ∀ n, ∀ v : Value, sizeOf v < n → ∃ w, RepV rep v w from h _ v (Nat.lt_succ_self _)
   intro n
@@ -116,6 +199,16 @@ theorem repV_exists (hS : RepsSmaller rep) (v : Value) : ∃ w, RepV rep v w := 
         have := List.sizeOf_lt_of_mem hw
         simp only [Value.TupleV.sizeOf_spec] at hv; omega
       exact ⟨_, .tuple hws⟩
+    | SetV A vs =>
+      obtain ⟨ws, hws⟩ := repVs_exists ih vs fun w hw => by
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.SetV.sizeOf_spec] at hv; omega
+      exact ⟨_, .set hws⟩
+    | MapV A B xs d =>
+      simp only [Value.MapV.sizeOf_spec] at hv
+      obtain ⟨ys, hys⟩ := repVE_exists ih xs (by omega)
+      obtain ⟨e, he⟩ := ih d (by omega)
+      exact ⟨_, .map hys he⟩
     | _ => exact ⟨_, .leaf rfl⟩
 
 open Classical in

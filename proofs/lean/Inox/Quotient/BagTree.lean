@@ -116,7 +116,7 @@ include hO hN hP hK
 
 /-- What `treeGet` gives, from some fuel on. -/
 theorem get_ev {t w : Value} (ht : Tree N K t) (hw : K w) : ∀ (tps : List Ty)
-    (tenv : List TypeBinding), Ev (fun n => fcall noGraph O P n N.get tps tenv [t, w])
+    (tenv : List TypeBinding), Ev (fun n => fcall noGraph O P n N.get tps tenv [w, t])
       (.IntV (mul N e w t)) := by
   induction ht with
   | leaf tps =>
@@ -126,7 +126,7 @@ theorem get_ev {t w : Value} (ht : Tree N K t) (hw : K w) : ∀ (tps : List Ty)
     dsimp only
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hget, bind_all, getBody]
-    simp [fevalA, feval_boolA, feval_andA, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf]
+    simp [fevalA, feval_boolA, feval_andA, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf, hN.b_x]
   | @elem tps k m hk _ =>
     obtain ⟨M, h⟩ := hK.ev _ _ hk hw
     refine fun tps' tenv => ⟨max 1 (M + 1), fun n hn => ?_⟩

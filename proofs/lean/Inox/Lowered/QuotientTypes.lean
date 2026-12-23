@@ -177,6 +177,90 @@ theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     intro k hA hk _
     cases k <;> simp [eqKind, kindTy] at hk hA
 
+theorem mem_zip_left {α β : Type} {x : α} : ∀ {xs : List α} {ys : List β}, xs.length = ys.length →
+    x ∈ xs → ∃ y, (x, y) ∈ xs.zip ys
+  | [], _, _, h => by cases h
+  | _ :: _, [], hl, _ => by simp at hl
+  | _ :: xs, y :: ys, hl, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨y, .head _⟩
+    · obtain ⟨z, hz⟩ := mem_zip_left (ys := ys) (by simpa using hl) h
+      exact ⟨z, .tail _ hz⟩
+
+/-- A value of a kind that has a type is of the kind where the constructions in it are typed. -/
+theorem has_typed {Cd0 : Vals} (hc : ∀ g v, Cd0.code g v → Cd.code g v)
+    (hd : ∀ v, TypedData O Ps T E v → Cd.data v) {k : LK} {v : Value} (h : Has T Cd0 k v) :
+    ((∃ A, HasE O Ps A v) ∨ ∃ vs, v = .TupleV vs ∧ ∀ w ∈ vs, ∃ A, HasE O Ps A w) →
+      Has T Cd k v := by
+  have parts : ∀ {ts : List Ty} {vs : List Value}, vs.length = ts.length →
+      (∀ p ∈ vs.zip ts, HasE O Ps p.2 p.1) → ∀ w ∈ vs, ∃ A, HasE O Ps A w := fun hl h w hw =>
+    let ⟨A, hA⟩ := mem_zip_left hl hw
+    ⟨A, h _ hA⟩
+  have tup : ∀ {vs : List Value}, ((∃ A, HasE O Ps A (.TupleV vs)) ∨ ∃ vs', Value.TupleV vs = .TupleV vs' ∧
+      ∀ w ∈ vs', ∃ A, HasE O Ps A w) → ∀ w ∈ vs, ∃ A, HasE O Ps A w := by
+    rintro vs (⟨A, hA⟩ | ⟨_, ⟨⟩, h⟩)
+    · cases hA with
+      | prim h => simp only [prim_has_type] at h; split at h <;> cases h
+      | tuple hl h => exact parts hl h
+      | clo _ h => simp [admitted] at h
+      | prop h => rcases h with ⟨_, h⟩ | ⟨_, _, h⟩ <;> cases h
+    · exact h
+  induction h with
+  | int n => exact fun _ => .int n
+  | prim h => exact fun _ => .prim h
+  | any v => exact fun _ => .any v
+  | tupleNil => exact fun _ => .tupleNil
+  | tupleCons _ _ ih ihr =>
+    exact fun ht => .tupleCons (ih (.inl (tup ht _ List.mem_cons_self)))
+      (ihr (.inr ⟨_, rfl, fun w hw => tup ht w (List.mem_cons_of_mem _ hw)⟩))
+  | data hk h _ ih =>
+    rintro (⟨A, hA⟩ | ⟨_, h, -⟩)
+    swap
+    · cases h
+    cases hA with
+    | prim h => simp only [prim_has_type] at h; split at h <;> cases h
+    | clo _ h => simp [admitted] at h
+    | prop h => rcases h with ⟨_, h⟩ | ⟨_, _, h⟩ <;> cases h
+    | adt hs _ hl hf ht =>
+      refine .data hk (ih (.inr ⟨_, rfl, parts hl hf⟩)) (hd _ ?_)
+      rintro _ _ _ _ _ ⟨⟩ - -
+      obtain ⟨env, args, ht⟩ := ht
+      exact ⟨_, env, args, hs, ht⟩
+  | code h => exact fun _ => .code (hc _ _ h)
+  | wrap i => exact fun _ => .wrap i
+  | bool b => exact fun _ => .bool b
+  | mset h hA hn ih =>
+    rintro (⟨A, hv⟩ | ⟨_, h, -⟩)
+    swap
+    · cases h
+    refine .mset (fun x hx => ih x hx (.inl ?_)) hA hn
+    cases hv with
+    | prim h => simp only [prim_has_type] at h; split at h <;> cases h
+    | clo _ h => simp [admitted] at h
+    | prop h => rcases h with ⟨_, h⟩ | ⟨_, _, h⟩ <;> cases h
+    | set h => exact ⟨_, h x hx⟩
+  | mmap hk hw hd' hA hB hn ihk ihw ihd =>
+    rintro (⟨A, hv⟩ | ⟨_, h, -⟩)
+    swap
+    · cases h
+    cases hv with
+    | prim h => simp only [prim_has_type] at h; split at h <;> cases h
+    | clo _ h => simp [admitted] at h
+    | prop h => rcases h with ⟨_, h⟩ | ⟨_, _, h⟩ <;> cases h
+    | map h1 h2 h3 =>
+      exact .mmap (fun a b h => ihk a b h (.inl ⟨_, h1 a b h⟩))
+        (fun a b h => ihw a b h (.inl ⟨_, h2 a b h⟩)) (ihd (.inl ⟨_, h3⟩)) hA hB hn
+  | bv h => exact fun _ => .bv h
+  | char h => exact fun _ => .char h
+  | unit => exact fun _ => .unit
+  | real h => exact fun _ => .real h
+  | sbv h => exact fun _ => .sbv h
+  | fn h => exact fun _ => .fn (hc _ _ h)
+  | fp h h' => exact fun _ => .fp h h'
+  | rm m => exact fun _ => .rm m
+  | str h => exact fun _ => .str h
+  | tupd _ ih => exact fun ht => .tupd (ih ht)
+
 /-- The values of the kinds whose equality is kept have the shapes of the types of these kinds, and
 the constructions of typed representations are of the kinds of their quotients. -/
 theorem repKinds_typed {C : Bool → Id → Bool} (hT : O.TypingWF P0) (hO : O.Sound)

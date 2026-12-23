@@ -1,55 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.QuotientCheck
+import Inox.Lowered.Quots
 import Inox.Quotient.Table
 
 /-!
 # The signature of a program with quotients
 
-`withQuots` adds to a signature the functions that construct and read the quotients of the input
-(`Quots`): the class function that each constructor of a quotient is lowered to at type arguments,
-and the field that each function that reads a representation is lowered to at an instance. It keeps
-only those that it finds to be of quotients of the input, so nothing is trusted of them. The graph `quotGraph` answers the class functions, and the others as another graph
-does. `quotSig_of` proves what the lowering needs of the reading of quotients (`QuotSig`) of these.
+A signature whose fields are those of `Quots` (`ReadsQuots`) reads the quotients of the input by the
+functions that `quotsCheck` finds to be of these: the class function that each constructor of a
+quotient is lowered to at type arguments, and the field that each function that reads a
+representation is lowered to at an instance. The graph `quotGraph` answers the class functions, and
+the others as another graph does. `quotSig_of` proves what the lowering needs of the reading of
+quotients (`QuotSig`) of these.
 -/
 
 namespace Inox.Lowered
 
 open Inox.Semantics
 open Inox.Quotient (readFn readB readChosen classGraph readGraph resultGraph)
-
-/-- The functions that the quotients of the input are lowered to. -/
-structure Quots where
-  /-- each constructor of a quotient at type arguments, with its class function -/
-  abs : List (Id × List Ty × Id) := []
-  /-- each function that reads the representation of the values of an instance, with the field that
-  it is lowered to -/
-  reads : List (Id × Id × Id) := []
-
-/-- The class function of the constructor `c` at `tps`, which no other entry has. -/
-def Quots.absAt (Q : Quots) (c : Id) (tps : List Ty) : Option Id :=
-  match Q.abs.find? fun e => e.1 == c && tysEqB e.2.1 tps with
-  | some (_, _, g) => match Q.abs.find? (·.2.2 == g) with
-    | some (c', tps', _) => if c' == c && tysEqB tps' tps then some g else none
-    | none => none
-  | none => none
-
-theorem Quots.absAt_find {Q : Quots} {c g : Id} {tps : List Ty} (h : Q.absAt c tps = some g) :
-    Q.abs.find? (·.2.2 == g) = some (c, tps, g) := by
-  unfold absAt at h
-  split at h
-  · next g0 _ =>
-    split at h
-    · next c' tps' g' hf =>
-      split at h
-      · next hc =>
-        cases h
-        simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        obtain ⟨rfl, ht⟩ := hc
-        have hg : g' = g := by simpa using List.find?_some hf
-        rw [hf, tysEqB_eq ht, hg]
-      · cases h
-    · cases h
-  · cases h
 
 /-- The constructors of the instance `s` in `tab` are of quotients of one field, `sel`, of the kind
 `k`, and are lowered to constructors of the field `f'` of `P`. -/
@@ -78,22 +46,14 @@ theorem ctorFieldB_spec {P : Program} {c f : Id} (h : readEntryB.ctorFieldB P c 
     exact ⟨ps, ⟨s, hc⟩, h⟩
   · cases h
 
-/-- The signature `S` with the functions `Q` of the quotients of the input, where the constructors
-at type arguments that have a kind are those of `tab`. -/
-def withQuots (Ps P : Program) (S : LSig) (Q : Quots) (tab : List (Id × List Ty × Id × List LK)) :
-    LSig :=
-  { S with
-    quots := fun c => (sort_equality Ps c).isSome
-    quotf := fun f => Inox.Quotient.isRepB Ps f
-    absf := fun c tps => match S.kinds c tps with
-      | some (s, [k]) => if (sort_equality Ps c).isSome then
-          (Q.absAt c tps).map fun g => (g, s, k) else none
-      | _ => none
-    reads := fun f s => match readB Ps f, Q.reads.find? (fun e => e.1 == f && e.2.1 == s),
-        tab.find? (·.2.2.1 == s) with
-      | some sel, some (_, _, f'), some (_, _, _, [k]) =>
-        if tab.all (readEntryB Ps P S.ctors sel f' s k) then some (f', k) else none
-      | _, _, _ => none }
+/-- The functions `Q` are of the quotients of the program `Ps`, where the constructors at type
+arguments that have a kind are those of `tab`, lowered to those of `P` as `K` says. -/
+def quotsCheck (Ps P : Program) (K : Id → List Ty → Option Id) (Q : Quots)
+    (tab : List (Id × List Ty × Id × List LK)) : Bool :=
+  (Q.abs.all fun e => (sort_equality Ps e.1).isSome) &&
+  Q.reads.all fun (f, s, f', k) => match readB Ps f with
+    | some sel => tab.all (readEntryB Ps P K sel f' s k)
+    | none => false
 
 /-- The graph that answers the class functions of `Q`, and the others as `G`. -/
 noncomputable def quotGraph (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes) (Q : Quots)
@@ -114,7 +74,8 @@ for a graph `Gs` that reads the members `ch` and answers no function that is inl
 and those that are lowered to functions as these are. -/
 theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
     {E : Id → Bool} {ch : Value → Value} {Q : Quots} {tab : List (Id × List Ty × Id × List LK)}
-    (hT : InTab S.kinds tab)
+    (hT : InTab S.kinds tab) (hS : ReadsQuots Ps S Q)
+    (hc : quotsCheck Ps P S.ctors Q tab = true)
     (hr : ∀ f sel, readFn Ps f = some sel → Gs f = some (readChosen Ps ch sel))
     (inl : ∀ f ps b, S.inl f = some (ps, b) → Gs f = none)
     (inv : ∀ c x, S.invs c = some x → ∀ fns cs ss is eqm ft c0 s fs s0 tps i eq,
@@ -127,76 +88,74 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
           (hs vs = .Stuck → gg vs' = .Stuck))
     (ctors : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true →
       ∃ c', S.ctors c tps = some c') :
-    QuotSig Gs (quotGraph S C Cd CT Q G) Ps P (withQuots Ps P S Q tab) C Cd CT E ch where
+    QuotSig Gs (quotGraph S C Cd CT Q G) Ps P S C Cd CT E ch where
   inl := inl
   inv := inv
   ans := ans
   quots c h := by
-    simpa only [withQuots, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] using h
+    simpa only [hS.quots, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] using h
   ctors := ctors
   abs c tps g s k h := by
-    simp only [withQuots] at h ⊢
+    rw [hS.absf] at h
+    unfold Quots.absf at h
     split at h
     · next s0 k0 hk =>
-      split at h
-      · next hc =>
-        obtain ⟨g0, hg, he⟩ := Option.map_eq_some_iff.mp h
-        cases he
-        refine ⟨Option.isSome_iff_exists.mp hc, hk, ?_⟩
-        simp only [quotGraph, Quots.absAt_find hg, hk]
-      · cases h
+      obtain ⟨g0, hg, he⟩ := Option.map_eq_some_iff.mp h
+      cases he
+      have hf := Quots.absAt_find hg
+      simp only [quotsCheck, Bool.and_eq_true, List.all_eq_true] at hc
+      refine ⟨Option.isSome_iff_exists.mp (hc.1 _ (List.mem_of_find?_eq_some hf)), hk, ?_⟩
+      simp only [quotGraph, hf, hk]
     · cases h
   read f s f' k h := by
-    simp only [withQuots] at h ⊢
-    split at h
-    · next sel _ _ _ _ _ _ _ hsel _ _ =>
-      split at h
-      · next hc =>
-        cases h
-        simp only [List.all_eq_true] at hc
-        refine ⟨sel, hr f sel (by rw [← Inox.Quotient.readB_eq]; exact hsel), fun c tps ks hck => ?_⟩
-        have := hc _ (hT _ _ _ _ hck)
-        simp only [readEntryB, bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at this
-        obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := this
-        obtain ⟨ps, hp, hn⟩ := ctorFieldB_spec h3
-        obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp h2
-        refine ⟨?_, ⟨e, ps, he, hp, hn⟩, fun c' hc' => ?_⟩
-        · split at h1
-          · rw [LK.eqB_eq _ _ h1]
-          · cases h1
-        rw [hc'] at h4
-        exact ctorFieldB_spec h4
-      · cases h
-    · cases h
+    rw [hS.reads] at h
+    simp only [quotsCheck, Bool.and_eq_true, List.all_eq_true] at hc
+    have hc := hc.2 _ (Quots.readAt_mem h)
+    dsimp only at hc
+    split at hc
+    · next sel hsel =>
+      simp only [List.all_eq_true] at hc
+      refine ⟨sel, hr f sel (by rw [← Inox.Quotient.readB_eq]; exact hsel), fun c tps ks hck => ?_⟩
+      have := hc _ (hT _ _ _ _ hck)
+      simp only [readEntryB, bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at this
+      obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := this
+      obtain ⟨ps, hp, hn⟩ := ctorFieldB_spec h3
+      obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp h2
+      refine ⟨?_, ⟨e, ps, he, hp, hn⟩, fun c' hc' => ?_⟩
+      · split at h1
+        · rw [LK.eqB_eq _ _ h1]
+        · cases h1
+      rw [hc'] at h4
+      exact ctorFieldB_spec h4
+    · cases hc
 
-/-- The constructors of quotients have one field. -/
-def quotFieldB : Program → Bool
+/-- The constructors of quotients have one field, which is one of `Q`. -/
+def quotFieldB (Q : Quots) : Program → Bool
   | P@(.Program _ cs _ _ _ _) => (ctorNames P).all fun c => (sort_equality P c).isNone ||
     match lookup_ctor cs c with
-    | .Ok (.Constructor _ _ [_]) => true
+    | .Ok (.Constructor _ _ ps) => match fieldNames ps with
+      | [f] => Q.sels.contains f
+      | _ => false
     | _ => false
 
-/-- The constructors and the fields of the signature with quotients are lowered as those of the
-signature. -/
-theorem ctors_withQuots {Ps P : Program} {S : LSig} {Q : Quots}
-    {tab : List (Id × List Ty × Id × List LK)} (hC : Ctors Ps P S) (h : quotFieldB Ps = true) :
-    Ctors Ps P (withQuots Ps P S Q tab) :=
-  { hC with
-    quotF := fun c fs hc hq f hf => by
-      cases Ps with
-      | Program fs' cs ss is eqm ft =>
-      obtain ⟨s, hc⟩ := hc
-      have hq : (sort_equality (.Program fs' cs ss is eqm ft) c).isSome = true := hq
-      obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp hq
-      simp only [quotFieldB, List.all_eq_true] at h
-      have := h c (ctorNames_of_eq he)
-      simp only [he, Option.isNone_some, Bool.false_or, hc] at this
-      split at this
-      · next p hk =>
-        cases hk
-        obtain ⟨sel, T⟩ := p
-        obtain rfl : f = sel := by simpa [fieldNames] using hf
-        exact Inox.Quotient.isRepB_iff.mpr ⟨c, c, s, T, hq, hc⟩
-      · cases this }
+/-- The fields of quotients are those of `S.quotf`. -/
+theorem quotF_of {Ps : Program} {S : LSig} {Q : Quots} (hS : ReadsQuots Ps S Q)
+    (h : quotFieldB Q Ps = true) : ∀ c fs, CtorIn c fs Ps → S.quots c = true →
+      ∀ f ∈ fieldNames fs, S.quotf f = true := fun c fs hc hq f hf => by
+  cases Ps with
+  | Program fs' cs ss is eqm ft =>
+  obtain ⟨s, hc⟩ := hc
+  rw [hS.quots] at hq
+  obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp hq
+  simp only [quotFieldB, List.all_eq_true] at h
+  have := h c (ctorNames_of_eq he)
+  simp only [he, Option.isNone_some, Bool.false_or, hc] at this
+  rw [hS.quotf]
+  split at this
+  · next f0 hk =>
+    rw [hk] at hf
+    obtain rfl : f = f0 := by simpa using hf
+    exact this
+  · cases this
 
 end Inox.Lowered

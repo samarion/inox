@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Build
-import Inox.Joined.Applications
+import Inox.Joined.LinkModel
 
 /-!
 # What a typing symbol says of its term where it holds

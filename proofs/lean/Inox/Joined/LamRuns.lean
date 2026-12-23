@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Applications
+import Inox.Joined.LinkModel
 import Inox.Joined.LamSim
 import Inox.Lowered.RightNorm
 import Inox.Joined.LamSteps

@@ -403,14 +403,14 @@ theorem key_of {S : Shape} {x y : Value} (h : Rl (.sh S) x y) :
 
 /-- The function `treeGet` gives equal elements the same multiplicity in the trees of one bag. -/
 theorem get_law {θ : List Ty} {vs vs' : List Value}
-    (h : RLl [.rep eq θ, .sh (shapeT (argTy N.T θ))] vs vs') :
+    (h : RLl [.sh (shapeT (argTy N.T θ)), .rep eq θ] vs vs') :
     ∃ m, ∀ tps tys, Ev (fun n => fcall noGraph O P n N.get tps tys vs) (.IntV m) ∧
       Ev (fun n => fcall noGraph O P n N.get tps tys vs') (.IntV m) := by
   cases h with | cons h1 h =>
   cases h with | cons h2 h =>
   cases h
-  obtain ⟨hx, hy, e⟩ := (rep_iff T hO hL hR).1 h1
-  obtain ⟨hv, hw, e'⟩ := key_of hF h2
+  obtain ⟨hx, hy, e⟩ := (rep_iff T hO hL hR).1 h2
+  obtain ⟨hv, hw, e'⟩ := key_of hF h1
   have hK := cmp_shape hO hL (F := fieldShapes P) (shapeT (argTy N.T θ))
   refine ⟨_, fun tps tys => ⟨get_ev hO T.names T.bags hK hx hv tps tys, ?_⟩⟩
   rw [e _ hv, mul_congr hK.equiv hy hv hw e']
@@ -522,7 +522,7 @@ end
 
 /-- The laws of the functions of bags of elements of `t`, whose values have the shape `S`. -/
 def sigs (N : Names) (eq inv : Id) (t : Ty) (S : Shape) : List Sig :=
-  [⟨N.get, [t], [.rep eq [t], .sh S], .int, true⟩, ⟨inv, [t], [.rep eq [t]], .bool, true⟩]
+  [⟨N.get, [t], [.sh S, .rep eq [t]], .int, true⟩, ⟨inv, [t], [.rep eq [t]], .bool, true⟩]
 
 /-- The laws of the constructors of trees of elements of `t`, whose values have the shape `S`. -/
 def claws (N : Names) (eq : Id) (t : Ty) (S : Shape) : List (Id × List Ty × Id × List ST) :=
