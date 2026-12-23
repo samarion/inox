@@ -106,15 +106,17 @@ def quotSubterms : SmtTerm → List SmtTerm
   | t => [t]
 
 /-- The classes of the terms `ts` that are classes of `k`, of terms of its datatype, with the
-representations of their constructions. -/
+representations of their constructions: the field of a construction, and the selection of the field,
+which the clauses of the solver have of the symbols that stand for constructions. -/
 def classItems (D : List Data) (q : ClassSig) (k : ClassShape) (ts : List SmtTerm) :
     List (SmtTerm × SmtTerm) :=
-  ts.filterMap fun t =>
+  ts.flatMap fun t =>
     match t with
     | .Apply h a =>
       if decide (h = ClassShape.head D k.sg) && decide (__smtx_typeof a = trT D (.ADTType q.d []))
-      then some (t, k.rep D a) else none
-    | _ => none
+      then if k.rep D a = k.sel a then [(t, k.sel a)] else [(t, k.rep D a), (t, k.sel a)]
+      else []
+    | _ => []
 
 /-- The constants of the variables of `Γ` of the datatype of `q`, with the selections of their
 fields. -/
@@ -142,7 +144,7 @@ def quotClausesOf (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts : Li
       cs.map (fun a => .eq (k.cls D a.1) a.1)
 
 /-- The clauses of the quotients `qs` of the terms `ts` and the variables `Γ`. -/
-def quotClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts : List SmtTerm)
+def quotClausesWith (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts : List SmtTerm)
     (qs : List ClassSig) : List SmtTerm :=
   qs.flatMap (quotClausesOf D S Γ (ts.flatMap quotSubterms).eraseDups)
 
@@ -155,7 +157,7 @@ def stepTerms (r : TermSteps) : List SmtTerm :=
 /-- The clauses that the unrolling states of the quotients `qs`, for the terms of the steps of
 `r`. -/
 def quotX (r : TermSteps) (qs : List ClassSig) : List SmtTerm :=
-  quotClauses (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+  quotClausesWith (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (stepTerms r) qs
 
 /-! ## The clauses hold -/
@@ -309,22 +311,32 @@ theorem classItems_ok (hty : LogosTyping) {q : ClassSig} {k : ClassShape}
     ∀ it ∈ classItems D q k ts, ItemOk G O P D q M it := by
   obtain ⟨fx, hc, -, hg, hgn, hgp, hgs, -, -, -, -, hD, hR, hvd, hvT, -, -⟩ := classShape_spec hk
   intro it hit
-  simp only [classItems, List.mem_filterMap] at hit
+  simp only [classItems, List.mem_flatMap] at hit
   obtain ⟨t, -, ht⟩ := hit
   split at ht
   · next h a =>
     split at ht
     · next hcond =>
-      cases ht
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
       obtain ⟨rfl, ha⟩ := hcond
       obtain ⟨va, hva, hea⟩ := val_of_typed hty hD hR hvd hw ha
       obtain ⟨x, rfl⟩ := hq.shape va hva
       obtain ⟨w, hcl, hwT, hww⟩ := hq.total _ hva
-      exact ⟨x, w, hva, hcl, hwT, hww, eval_cls hg hgn hgp hgs hC hva hcl hea,
-        eval_rep hty hD hR hc hvT hw hea⟩
-    · cases ht
-  · cases ht
+      have h1 := eval_cls hg hgn hgp hgs hC hva hcl hea
+      have h2 := eval_rep hty hD hR hc hvT hw hea
+      have h3 := eval_sel1 (dataOk_of_check hD) hc hea
+      have hit : it = (.Apply (ClassShape.head D k.sg) a, k.rep D a) ∨
+          it = (.Apply (ClassShape.head D k.sg) a, k.sel a) := by
+        split at ht
+        · simp only [List.mem_singleton] at ht
+          exact .inr ht
+        · simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
+          exact ht
+      rcases hit with rfl | rfl
+      · exact ⟨x, w, hva, hcl, hwT, hww, h1, h2⟩
+      · exact ⟨x, w, hva, hcl, hwT, hww, h1, h3⟩
+    · simp at ht
+  · simp at ht
 
 theorem varItems_ok {q : ClassSig} {k : ClassShape} (hk : classShape D S q = some k)
     (hq : ClassOk G O P D q) {Γ : List (Id × Ty)} {env : Env}
@@ -381,14 +393,14 @@ theorem cls_holds {q : ClassSig} {k : ClassShape} (hk : classShape D S q = some 
 /-- The clauses of the quotients hold in a model where the calls and the variables agree with a
 solution whose variables of the datatypes of the quotients are their own classes, where the graph
 and the program say of the quotients what `ClassOk` says. -/
-theorem quotClauses_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
+theorem quotClausesWith_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
     {qs : List ClassSig} {ts : List SmtTerm} (hok : ∀ q ∈ qs, ClassOk G O P D q)
     (hvars : ∀ q ∈ qs, ∀ x, Γ.lookup x = some (.ADTType q.d []) →
       ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v (.ADTType q.d []) ∧ ClassOf G O P q v v)
     {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
-    ∀ c ∈ quotClauses D S Γ ts qs, __smtx_model_eval M c = .Boolean true := by
+    ∀ c ∈ quotClausesWith D S Γ ts qs, __smtx_model_eval M c = .Boolean true := by
   intro c hc
-  simp only [quotClauses, List.mem_flatMap] at hc
+  simp only [quotClausesWith, List.mem_flatMap] at hc
   obtain ⟨q, hq, hc⟩ := hc
   unfold quotClausesOf at hc
   split at hc
@@ -420,7 +432,7 @@ theorem quotX_holds (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env r M →
       Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ quotX r qs, __smtx_model_eval M c = SmtValue.Boolean true :=
-  fun _ hM hsat => quotClauses_hold hty hok hvars hsat.1 hM.1.1 hM.1.2.1
+  fun _ hM hsat => quotClausesWith_hold hty hok hvars hsat.1 hM.1.1 hM.1.2.1
 
 end Sound
 
