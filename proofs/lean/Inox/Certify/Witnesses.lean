@@ -764,10 +764,7 @@ theorem selClauses_hold (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hw :
 /-- The arguments that the steps of `r` name where a function value of one of the terms `ts` isn't of
 a type of `witTys`: those of the applications of the term, with the constants that may say
 that it isn't of the type, where the equations `es` say which terms are the term. A term of the type
-itself has no such arguments (`ArgWit.typ`). The
-applications of the term itself, up to the selections of the fields of constructor applications
-(`selR`), come after those of terms that an equation says equal to it, so that `takeWits` prefers
-them. -/
+itself has no such arguments (`ArgWit.typ`). -/
 def witCandsBy (es : List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps) (L : Link)
     (names : Std.HashSet native_String) (ts : List (TRef × (Ty → Bool))) : List ArgWit :=
   let D := dataOf r
@@ -776,7 +773,6 @@ def witCandsBy (es : List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps) 
   let A := (appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (linkVals R r L (callsI r))
     (ts.map (·.1.z))).map fun a =>
     (a, equalTerms es 3 a.z)
-  [A.map fun (a, zs) => (a, zs.filter (· ≠ selR a.z)), A.map fun (a, _) => (a, [selR a.z])].flatMap fun A =>
   ts.flatMap fun (t, det) => tys.flatMap fun (ctx, T) =>
     let cands (t : TRef) (det typ : Bool) : List ArgWit := A.flatMap fun (a, zs) =>
       if zs.contains t.z then
@@ -801,7 +797,6 @@ theorem witCandsBy_mem {es : List (SmtTerm × SmtTerm)} {R : InputRead} {r : Ter
   simp only at hw
   split at hw
   · cases hw
-  obtain ⟨A, -, hw⟩ := List.mem_flatMap.mp hw
   obtain ⟨⟨t, det⟩, ht, hw⟩ := List.mem_flatMap.mp hw
   obtain ⟨⟨ctx, T⟩, hT, hw⟩ := List.mem_flatMap.mp hw
   simp only at hw
