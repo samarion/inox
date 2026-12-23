@@ -648,7 +648,7 @@ theorem arg_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         encTy N (erase (O.resolve [] (erase (O.resolve tys t)))) := fun hn => by
     rw [hT.2.2.1, resolve_enc hO, erase_enc]
     exact (refines_enc hO (TysRel.nil N) .refl .refl
-      (noBag_erase N _ (noBag_resolve hO N tys _ hT.2.2.2 hn))).1
+      (noBag_erase N _ (noBag_resolve hO N tys _ (hT.2.2.2 _ hO) hn))).1
   induction h with
   | @elem i t k h hq hk =>
     have e := hB.erased i
@@ -973,7 +973,7 @@ theorem arg_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         encTy N (erase (O.resolve [] (erase (O.resolve tys t)))) := fun hn => by
     rw [hT.2.2.1, resolve_enc hO, erase_enc]
     exact (refines_enc hO (TysRel.nil N) .refl .refl
-      (noBag_erase N _ (noBag_resolve hO N tys _ hT.2.2.2 hn))).1
+      (noBag_erase N _ (noBag_resolve hO N tys _ (hT.2.2.2 _ hO) hn))).1
   induction h with
   | @elem i t k h hq hk =>
     have e := hB.erased i

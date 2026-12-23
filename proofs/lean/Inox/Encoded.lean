@@ -634,7 +634,7 @@ theorem argTy_resolved (hO : O.Sound) {S : Sig} {N : Names} {Te : Nat → Ty →
     {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
     ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys t)) k := by
   have nb : ∀ {t : Ty}, noBag N t = true → noBag N (erase (O.resolve tys t)) = true := fun h =>
-    noBag_erase N _ (noBag_resolve hO N tys _ hT.2.2.2 h)
+    noBag_erase N _ (noBag_resolve hO N tys _ (hT.2.2.2 _ hO) h)
   induction h with
   | elem h hq hk => exact .elem (by rw [hT.1 _ _ h, he]) hq hk
   | refine _ ih => rw [hO.resolve]; simpa only [erase] using ih
@@ -1535,7 +1535,7 @@ theorem rel_map_inv {kk kv : Kind} {v v' : Value} (h : Rel O P N R E T0 S (.map 
 theorem ty_enc (hO : O.Sound) {tys tys' : List TypeBinding} (hT : TysRel N tys tys') {t : Ty}
     (ht : noBag N t = true) : TyEnc N (O.resolve tys t) (O.resolve tys' (encTy N t)) := by
   rw [hT.1, resolve_enc hO]
-  exact ⟨erase_enc N _, .inr (noBag_erase N _ (noBag_resolve hO N tys t hT.2 ht)), enc_of_erase N _⟩
+  exact ⟨erase_enc N _, .inr (noBag_erase N _ (noBag_resolve hO N tys t (hT.2 _ hO) ht)), enc_of_erase N _⟩
 
 /-- A type that the encoder makes of `t` up to refinements. -/
 theorem tyEnc_right (t : Ty) (h : noBag N (erase t) = true) :
@@ -3077,7 +3077,7 @@ theorem refines_enc (hO : O.Sound) {tys tys' : List TypeBinding} (hr : TysRel N 
     erase (O.resolve tys' A') = encTy N (erase (O.resolve tys A)) ∧
       noBag N (erase (O.resolve tys A)) = true := by
   rw [refines_erase hO tys hA, refines_erase hO tys' hA', hr.1, resolve_enc hO, erase_enc]
-  exact ⟨rfl, noBag_erase N _ (noBag_resolve hO N tys T hr.2 hn)⟩
+  exact ⟨rfl, noBag_erase N _ (noBag_resolve hO N tys T (hr.2 _ hO) hn)⟩
 
 /-- The elements of sets are distinct when those that they relate to are. -/
 theorem distinct_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {k : Kind} (hk : Fo S k)

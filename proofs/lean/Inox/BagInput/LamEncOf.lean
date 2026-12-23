@@ -27,7 +27,7 @@ theorem lamEnc_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck
     {g : List (Id × Kind) → Expr → Kind} {P : Program} {gt : List Instance}
     {Le Ls : List LambdaEntry} {Cc : List (LambdaEntry × LamCert)}
     (hlc : lamsCheck C.names C.sig C.elems g (K_of C) P gt Le Cc = true)
-    {ps : List Param} {b : Expr} {tys : List TypeBinding} (hn : nbTBs C.names tys = true)
+    {ps : List Param} {b : Expr} {tys : List TypeBinding} (hn : TysRel C.names tys (encTBs C.names tys))
     (hin : ∀ ctx, mem_lambda ps b ctx Ls = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ Cc ∧ c.sub = env_subst O tys) :
     LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) P gt Ls (QLe C.names Le) ps b tys := by

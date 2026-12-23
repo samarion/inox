@@ -127,13 +127,13 @@ theorem lamsCheck_sound {O : Oracle} {N : Names} {S : CSig} {S0 : Sig} (hS : S.s
     · rename_i t ht; exact ⟨t, ht, kindEq_eq hm'⟩
     · cases hm'
 
-/-- Types of elements without type parameters relate any type bindings without bags to their
+/-- Types of elements without type parameters relate any type bindings that `TysRel` takes to their
 encodings as they relate the empty ones. -/
 theorem TysAt.of_nil {O : Oracle} (hO : O.Sound) {N : Names} {Te : Nat → Ty → Prop} {T0 : Nat → Ty}
     (h0 : TysAt O N Te T0 [] []) (hc : ∀ i T, Te i T → closedTy T = true) {tys : List TypeBinding}
-    (hn : nbTBs N tys = true) : TysAt O N Te T0 tys (encTBs N tys) :=
+    (hn : TysRel N tys (encTBs N tys)) : TysAt O N Te T0 tys (encTBs N tys) :=
   TysAt.of hO (fun i T hT => by
     rw [resolve_closed hO tys T (hc i T hT), ← resolve_closed hO [] T (hc i T hT)]
-    exact h0.1 i T hT) ⟨rfl, hn⟩
+    exact h0.1 i T hT) hn
 
 end Inox.Encoded
