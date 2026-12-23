@@ -1147,7 +1147,7 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
       have hmk : ∀ {ek : LK},
           (if S.insOk ek then do
             let es' ← argsAt (lowerIn S lc n X Γ) es (es.map fun _ => ek)
-            pure (.FiniteSet es' (lowSetTy S T), .mset (S.storedTy T) ek)
+            pure (.FiniteSet es' (lowSetTy S (instTy S.tenv T)), .mset (S.storedTy T) ek)
           else none) = some (e', k) →
           Lowers S Γ (.FiniteSet es T) e' k := by
         intro ek hr

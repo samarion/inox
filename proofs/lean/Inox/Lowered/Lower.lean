@@ -752,7 +752,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     let mkSet (ek : LK) : Option (Expr × LK) :=
       if S.insOk ek then do
         let es' ← argsAt (rec Γ) es (es.map fun _ => ek)
-        pure (.FiniteSet es' (lowSetTy S T), .mset (S.storedTy T) ek)
+        pure (.FiniteSet es' (lowSetTy S (instTy S.tenv T)), .mset (S.storedTy T) ek)
       else none
     match S.kindAt T with
     | some ek => mkSet ek
@@ -770,7 +770,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
         match t with
         | .FiniteSet [] T =>
           if !hasVar a && storedAtB S.tenv A T then
-            pure (.FiniteSet [a'] (lowSetTy S T), .mset A ek)
+            pure (.FiniteSet [a'] (lowSetTy S (instTy S.tenv T)), .mset A ek)
           else pure (.SetAdd t' a', .mset A ek)
         | _ => pure (.SetAdd t' a', .mset A ek)
       else none
