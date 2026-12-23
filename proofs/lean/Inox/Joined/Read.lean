@@ -2,6 +2,7 @@
 import Inox.FLocal
 import Inox.Joined.Never
 import Inox.Joined.TypedOfTy
+import Inox.Joined.LeafTcv
 import Inox.Joined.ChainCodes
 import Inox.Joined.TypingGraphTy
 import Inox.Reached
@@ -1910,22 +1911,6 @@ theorem funPlain_erase {O : Oracle} {R : InputRead} {T T' : Ty} {v : Value}
 theorem funPlain_of_admissible {O : Oracle} (hO : O.SoundRest) {R : InputRead} {T : Ty} {v : Value}
     (hT : isArrow T = true) (h : admissible O R.program T v = true) : FunPlain O R T v :=
   let ⟨_, _, h⟩ := tcv_of_admissible hO h; ⟨hT, h⟩
-
-theorem tcv_closure {O : Oracle} {P : Program} {Ts : List Ty} {U : Ty} {v : Value}
-    (h : TCV O P (.FunctionType Ts U) v) : ∃ ps b e, v = .ClosureV ps b e := by
-  cases h with
-  | base h => simp [baseV] at h
-  | clo => exact ⟨_, _, _, rfl⟩
-
-/-- The parameters of a closure of `TCV` are of the types of the parameters of its type. -/
-theorem tcv_params {O : Oracle} (hO : O.SoundRest) {P : Program} {Ts : List Ty} {U : Ty}
-    {ps : List Param} {b : Expr} {e : Env} (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e)) :
-    erase_all (O.resolve_all (env_types e) (param_types ps)) = Ts := by
-  cases h with
-  | base h => simp [baseV] at h
-  | clo _ _ _ _ _ _ _ hag =>
-    simp only [env_types]
-    rw [Intended.soundRest_resolve_all_eq hO, tyAgree_map hag]
 
 /-- A function value is a closure. -/
 theorem funPlain_closure {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
