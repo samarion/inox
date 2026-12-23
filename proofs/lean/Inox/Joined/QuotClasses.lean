@@ -55,7 +55,7 @@ theorem typed_ctor {P P0 : Program} {W : List (Id × List Ty)} (hW : ∀ p ∈ W
 its datatype in the query are ones that they are lowered to. -/
 def flatInstB (R : InputRead) (r : TermSteps) (L : Link) (W : List Id) (s : Id) : Bool :=
   let tab := quotTab R L
-  tab.all (fun (c, _, s', ks) => s' != s || (sort_equality R.program c).isNone && ks.all (eqKind W.contains)) &&
+  tab.all (fun (c, _, s', ks) => s' != s || (sort_equality R.program c).isNone && ks.all (repKind W.contains)) &&
     (dataOf r).all fun d => d.name != quotData (dataOf r) L s || d.ctors.all fun k =>
       tab.any fun (c, θ, s', _) => s' == s && tysEqB θ (L.instTargs R s) && L.ctorAt R c θ == some k.1
 
@@ -91,7 +91,7 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
       let d := quotData D L s
       if Q.absAt c θ == some g && es.contains s && k1.eqB k && k2.eqB k && (kr.eqB .bool || kr.eqB .prim) &&
           plainQField (plainDatas D) (.ADTType d []) && closedTys θ && tysEqB (erase_all θ) θ &&
-          (heldSet R.funs R.sorts).contains f && eqKind W.contains k &&
+          (heldSet R.funs R.sorts).contains f && repKind W.contains k &&
           D.all (fun d' => d'.name != d || d'.ctors.all (·.1 == c')) &&
           ((coreVars r).all fun (y, T) =>
             !tysEqB [T] [.ADTType d []] || R.vars.any fun (x, _) => match L.ctx R x with
@@ -136,7 +136,7 @@ a kind is of one of the input. -/
 theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
     (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id}
     (hW : ∀ s ∈ W, es.contains s = true ∧ flatInstB R r L W s = true) {k : LK} {v' : Value}
-    (hk : eqKind W.contains k = true) (h : HasV (dataOf r) v' (kindLowTy (quotData (dataOf r) L) k)) :
+    (hk : repKind W.contains k = true) (h : HasV (dataOf r) v' (kindLowTy (quotData (dataOf r) L) k)) :
     ∃ v, HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v ∧
       Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) k v ∧
       VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v v'
@@ -147,7 +147,7 @@ theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
   have hB := H.hyps.kinds.eqOk
   have hW' : ∀ {s}, W.contains s = true → s ∈ W := fun h => List.contains_iff_mem.mp h
   have hq : ∀ c θ s ks, L.ctorKinds R c θ = some (s, ks) → W.contains s = true →
-      sort_equality R.program c = none ∧ ks.all (eqKind W.contains) = true := by
+      sort_equality R.program c = none ∧ ks.all (repKind W.contains) = true := by
     intro c θ s ks h hs
     have h1 := (hW s (hW' hs)).2
     simp only [flatInstB, Bool.and_eq_true] at h1
@@ -191,7 +191,7 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
       (L.sig R).funs f (funTargs R L f θ) = some (q.f, [k, k], kr) ∧
       q.d = quotData (dataOf r) L s ∧ Q.absAt c θ = some q.g ∧ es.contains s = true ∧
       plainQField (plainDatas (dataOf r)) (.ADTType q.d []) = true ∧ closedTys θ = true ∧
-      erase_all θ = θ ∧ (heldSet R.funs R.sorts).contains f = true ∧ eqKind W.contains k = true ∧
+      erase_all θ = θ ∧ (heldSet R.funs R.sorts).contains f = true ∧ repKind W.contains k = true ∧
       (∀ d' ∈ dataOf r, d'.name = q.d → ∀ p ∈ d'.ctors, p.1 = q.c) ∧
       (∀ y, (y, Ty.ADTType q.d []) ∈ coreVars r → ∃ x, L.ctx R x = some (.Variable y, .data s)) ∧
       ∀ x y k', x ∈ R.vars.map Prod.fst → L.ctx R x = some (.Variable y, k') →

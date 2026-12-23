@@ -142,7 +142,7 @@ def builtAt (g : Id) : Option BuiltSig :=
         if f' == f && R.reached.contains f && (readB P f).isNone && !s.prop &&
             tparams.length == θ.length &&
             xs.length == ks.length && s.params.length == ks.length && decide (zs ++ ps).Nodup && decide xs.Nodup &&
-            ks.all (eqKind es.contains) && eqKind es.contains k &&
+            ks.all (repKind es.contains) && repKind es.contains k &&
             tysEqB (pts.map (Inox.Lowered.tyAt Θ)) Ts && closedTys Ts && simpleA Ts &&
             Ts.all (fun U => detB (inList (quotInsts R L)) U && flatTyB (pSs P) U) &&
             tysEqB [Inox.Lowered.tyAt Θ ret] [ty k] && closedTy (ty k) && cmpT (cmpSorts P) false (ty k) &&
@@ -500,7 +500,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     refine List.map_congr_left fun t ht => resolve_tyAt hO (hTy bs) ?_
     rw [← hTs] at c13
     exact closedTys_all.mp c13 _ (List.mem_map_of_mem ht)
-  have hvE := (hasE_of_has_aux H.hyps.kinds H.tys (fun _ h => h) hv).2 _ _ rfl rfl c10
+  have hvE := hasE_of_hass H.hyps.kinds H.tys (fun _ h => h) c10 hv
   have hargs : TypedArgs O R.program (L.fn h0) tps1 tenv vs :=
     typedArgs_of_has hW1.1.1.1.1.1.1.1.1 hO hTW hlk' hres
       (fun U hU => by simpa [InstTy] using List.all_eq_true.mp c15 U hU) c14 hbs
@@ -539,7 +539,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
   subst hbs2'
   obtain ⟨w, w', m, h1, h2, h3, h4⟩ := built_lowered hO hTW H.lowers H.source H.apps hB (List.mem_singleton.mpr rfl)
     (rs := rds.map fun rd => ((rd.z, rd.x, rd.g), rd.tps)) (by simp [B]) hlk' hnamed hap hGf hargs
-    (fun u hu f hf => absurd hf ((no_holds H.hyps.kinds.eqOk hv).2 _ _ rfl rfl c10 u hu f)) hbs
+    (fun u hu f hf => (no_holds H.hyps.kinds.eqOk hv (repKind_tuple.trans c10) f (.tuple hu hf)).elim) hbs
     (fun r1 hr1 u sel hu hsel => by
       obtain ⟨rd, hrd, rfl⟩ := List.mem_map.mp hr1
       obtain ⟨hx, sd, hk, hq⟩ := hrs rd hrd
