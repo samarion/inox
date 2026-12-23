@@ -85,8 +85,9 @@ theorem witKindT_of {U : Ty} {k : LK} (h : witKind U = some k) : witKindT U = so
 
 /-- What the link says of the variables of the query that witness parameters of quantifiers. -/
 structure Wits where
-  /-- The functions that apply the function values of the types (`fnTyGraph`). -/
-  fns : List (Ty × Id) := []
+  /-- The functions that apply the function values of the types, with whether functions are total
+  (`witGraph`). -/
+  fns : List (Ty × Id × Bool) := []
   /-- The kinds of the values of the other types whose values are lowered by their types, those of
   elements (`ekOf`), where `witKindT` gives none. -/
   ek : Ty → Option LK := fun _ => none
@@ -100,9 +101,10 @@ refinements: that of `witTy`, or `U`, where `witKindT` gives it no kind. -/
 def witKeyTy (U : Ty) : Ty := if (witKindT U).isSome then witTy U else U
 
 /-- The kind of the values of a parameter of a quantifier of function values that a variable of
-the query may witness: the code of the closure, which the function of `cg` of its type applies. -/
+the query may witness: the code of the closure, which the function of `cg` of its type applies
+(`witGraph`). -/
 def witFnKind (cg : Wits) : Ty → Option LK
-  | T@(.FunctionType _ _) | T@(.PiType _ _) => (fnTyGraph cg.fns T).map .code
+  | T@(.FunctionType _ _) | T@(.PiType _ _) => (witGraph cg.fns T).map .code
   | _ => none
 
 /-- The variable of the query that `ω` matches with the parameter `x` of the type `T`, where it
@@ -773,6 +775,12 @@ theorem witV0_kind {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → 
 /-- The types of function values that `witFnKind` gives a kind. -/
 def FnShape (T : Ty) : Prop := (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W
 
+/-- What `totalFnTy` gives of a type of function values without refinements. -/
+theorem totalFnTy_shape {T : Ty} (hT : FnShape T) (h : totalFnTy T = true) :
+    (∃ As W, T = .FunctionType As W ∧ erase_all As = As) ∨
+      ∃ qs W, T = .PiType qs W ∧ detTys (param_types qs) = true := by
+  rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩ <;> exact totalFnTy_spec h
+
 /-- The values of the witnesses: of the integers or the Booleans, of a sort of closed type
 arguments, in some environment, of a type of function values, in an environment without
 variables of types, of sets or maps of primitive values, or of a type of elements that `ek` gives a
@@ -794,7 +802,7 @@ kind is the code of a closure that the function of `cg` of the type applies. -/
   cases U <;> rfl
 
 theorem witFnKind_shape {cg : Wits} {U : Ty} {k : LK} (h : witFnKind cg U = some k) :
-    FnShape U ∧ witTy U = U ∧ ∃ g, k = .code g ∧ fnTyGraph cg.fns U = some g := by
+    FnShape U ∧ witTy U = U ∧ ∃ g, k = .code g ∧ witGraph cg.fns U = some g := by
   cases U <;> simp only [witFnKind, reduceCtorEq] at h
   · obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp h
     exact ⟨.inl ⟨_, _, rfl⟩, rfl, g, rfl, hg⟩
