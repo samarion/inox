@@ -64,8 +64,8 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
   have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
   have hall : exactFns C = [] → ∀ t v, (varOracle O C R0 Re Ls).admits Re.program t v = true := fun hx t v => by
     rw [varOracle_admits hx]; exact (hTWF _).admits t v
-  have hRD := fun hx hG {a Γ t t' k} => refDet_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hEx hk hkS
-    hx hG refFuel (a := a) (Γ := Γ) (t := t) (t' := t') (k := k)
+  have hRD := fun hG {a Γ t t' k} => refDet_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hEx hk hkS
+    hG refFuel (a := a) (Γ := Γ) (t := t) (t' := t') (k := k)
   generalize varOracle O C R0 Re Ls = O1 at *
   obtain ⟨hpe, hsk⟩ := coverCheck_skips h
   have hap := fun ks k f f' hr => apply_alike_base hB hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
@@ -134,8 +134,8 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
       rcases hAA with ⟨h3, h4⟩ | ⟨h0, h3 | h3⟩
       · exact argsEnc_plain hO1 hT1 tS tP eA eA' h3 h4 (by rw [h3.symm.trans eA]; exact hal.1) hna Γ
       · exact argsEnc_refArg hT1 tS tP eA eA' hB hSo (Coverage.funs_parts hok hF).2.2 hT h3 hal.1 h0 Γ
-      · simp only [refParamsCheck, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at h3
-        obtain ⟨hE, hD⟩ := hRD h3.1.1 h3.1.2 h3.2
+      · simp only [refParamsCheck, Bool.and_eq_true] at h3
+        obtain ⟨hE, hD⟩ := hRD h3.1 h3.2
         exact argsEnc_refDet tS tP eA eA' hE hD h0
     refine { args with
       shape := ee, args0 := hal.1, sameA := hal.2, res0 := p1, sameR := p2
@@ -182,6 +182,8 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
     (fun A A' i hc => by
       obtain ⟨k, h1, h2, h3⟩ := refBagCheck_sound hc
       exact refArg_bag hB hSo hFn.2.2.2 hT1 hT (h1.move (sigOf_extends hfa)) ((sigOf_extends hfa).bag _ _ h2) h3)
+    (fun t k h => (closedField_sound h.1).1) fieldSort_sound
+    (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩)
     (refTyOf_sound _ (Nat.lt_succ_self _) hrt)
   obtain ⟨w, v', q, hr, ht⟩ := enc.fwd vars vars0 v ⟨vars0, envEV_refl _, hΓ⟩ hv
   exact ⟨w, v', q, .inr hfr, hr, fun vars' hr' => ht vars' ⟨vars', envEV_refl _, hr'⟩⟩

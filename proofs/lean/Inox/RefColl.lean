@@ -3,6 +3,7 @@ import Inox.CollPos
 import Inox.FnEncDet
 import Inox.Joined.GTCombine
 import Inox.RefTypes
+import Inox.SortClos
 import Inox.ValueChecksEnc
 
 /-!
@@ -112,13 +113,6 @@ theorem admissible_map_type {A B t u : Ty} {xs : List MapEntry} {d : Value}
   obtain ⟨k2, t2, ys, e, rfl, e1, e2, -, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
   simp only [erase, value_checks, Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨e1.trans (by simpa only [erase_erase] using h.1.1.1), e2.trans (by simpa only [erase_erase] using h.1.1.2)⟩
-
-open Classical in
-theorem admissible_iff {t : Ty} {v : Value} : admissible O P L t v = true ↔ ∃ w gt, equiv_value v w = true ∧
-    instances_ok P gt gt = true ∧ value_checks O P gt L (erase t) w = true := by
-  unfold admissible
-  rw [decide_eq_true_iff]
-  simp only [Bool.and_eq_true]
 
 /-- A set checks where its elements do. -/
 theorem admissible_set_of (hO : O.Sound) (hR : O.Respects) {A t : Ty} {xs : List Value} (ht : erase t = erase A)
@@ -531,7 +525,7 @@ variables in scope have values that relate. -/
 theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop} {bag : Ty → Ty → Nat → Prop}
-    (hpos : ∀ t k, pos t k → erase t = t ∧ EncPos O Ps P N R E T0 S t k)
+    {srt : Id → List Id → Prop} (hpos : ∀ t k, pos t k → erase t = t ∧ EncPos O Ps P N R E T0 S t k)
     (hpred : ∀ Γ k x p p', pred Γ k x p p' → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
       Rel O P N R E T0 S k v v' → O.holds Ps (.Env [] (.Binding x v :: vars)) p = true →
         O.holds P (.Env [] (.Binding x v' :: vars')) p' = true)
@@ -542,12 +536,14 @@ theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kin
     (hbag : ∀ A A' i, bag A A' i → erase A' = encTy N (erase A) ∧
       (∀ x, O.WF (.has_type P (.Env [] []) x A')) ∧
         TypedAlike O Ps P N R E T0 S [] [] (.BagType A) (.ADTType N.wbag [A']) (.bag i))
-    {a : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag a Γ T T' k) :
+    {fld : Ty → Kind → Prop} (hFB : FieldBase N fld) (hD : FieldSorts S N fld srt)
+    (hfld : ∀ t k, fld t k → ClosedTy O t ∧ pos t k) {a : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt a Γ T T' k) :
     RefEnc O Ps P N R E T0 S a Γ T T' k := by
   have hO := hB.sound
   have hT := hB.typing
-  induction h with
-  | @base a Γ t k h =>
+  have base : ∀ (a : Bool) (Γ : List (Id × Kind)) (t : Ty) (k : Kind), pos t k →
+      RefEnc O Ps P N R E T0 S a Γ t (encTy N t) k := by
+    intro a Γ t k h
     obtain ⟨e, h⟩ := hpos t k h
     refine ⟨by rw [erase_enc], fun _ vars vars' v v' _ hr hv => h.pair vars vars' v v' (by rwa [e] at hr) hv,
       fun vars vars0 v hΓ0 hv => ?_⟩
@@ -555,6 +551,8 @@ theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kin
     obtain ⟨w, v', q, t1, hr⟩ := h.below hT _ v (Nat.lt_succ_self _) hv
     exact ⟨w, v', q, hr, fun vars' _ => by
       rw [has_type_vars hO hT (by rw [erase_enc, e]) P vars' []]; exact t1⟩
+  induction h with
+  | base h => exact base _ _ _ _ h
   | @bag Γ A A' i h =>
     obtain ⟨e, hw, h⟩ := hbag A A' i h
     refine ⟨by simp only [erase, erase_all, encTy, e], fun h => (by cases h), fun vars vars0 v _ hv => ?_⟩
@@ -603,6 +601,11 @@ theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kin
   | map _ _ hn hn' ih ih' => exact map_refEnc hB.toBaseCore hn hn' ih ih'
   | sigmaLast _ ih => exact sigmaLast_refEnc hB.toBaseCore ih
   | sigmaCons _ _ ih ihr => exact sigmaCons_refEnc hB.toBaseCore ih ihr
+  | @sort a _ _ _ _ _ _ hs hl hl' hk hn _ ih =>
+    refine sort_refEnc hB.toBaseCore hFB hD (fun t k h => ?_) hs hl hl' hk hn ih _
+    have := base a [] t k (hfld t k h).2
+    rw [(hFB t k h).2.2.2.2.1] at this
+    exact ⟨(hfld t k h).1, this⟩
 
 end
 

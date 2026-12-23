@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.RefBack
+import Inox.SortClosDet
 
 /-!
 # The types with refinements whose values correspond in both directions
@@ -14,11 +15,6 @@ open Inox.Semantics Inox.SetOps Inox.Bags
 
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {inv bi eq b1 b2 : Id}
-
-theorem admissible_nil {Q : Program} {L : List LambdaEntry} :
-    admissible O Q L (.TupleType []) (.TupleV []) = true :=
-  admissible_iff.2 ⟨_, [], Inox.Equivalent.eqv_refl _, by simp [instances_ok],
-    by simp only [erase, erase_all, value_checks, values_check]⟩
 
 section
 variable (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
@@ -142,10 +138,10 @@ theorem sigmaLast_refDet {a : Bool} {Γ : List (Id × Kind)} {U U' : Ty} {k : Ki
       (show equiv_values [w] [u'] = true by simp [q])⟩, (sigma_nil_typed_iff hO hT).2 ⟨u, rfl, tu⟩⟩
   · obtain ⟨u, rfl, t⟩ := (sigma_nil_typed_iff hO hT).1 hv
     simp only [erase, erase_params, append_types]
-    exact admissible_tuple (h.adm vars _ t) admissible_nil
+    exact admissible_tuple (h.adm vars _ t) admissible_empty
   · obtain ⟨u, rfl, t⟩ := (sigma_nil_typed_iff hO hT).1 hv
     simp only [erase, erase_params, append_types, encTy, encTys]
-    exact admissible_tuple (h.admP vars' _ t) admissible_nil
+    exact admissible_tuple (h.admP vars' _ t) admissible_empty
 
 /-- Dependent tuples correspond where their first component does, and the others in its scope. -/
 theorem sigmaCons_refDet {a : Bool} {Γ : List (Id × Kind)} {x : Id} {A A' U U' : Ty} {ps ps' : List Param} {k : Kind}
@@ -208,7 +204,7 @@ theorem refTy_det {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Kee
     {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop} {bag : Ty → Ty → Nat → Prop}
-    (henc : ∀ a Γ T T' k, RefTy N pos pred fn pi bag a Γ T T' k → RefEnc O Ps P N R E T0 S a Γ T T' k)
+    {srt : Id → List Id → Prop} (henc : ∀ a Γ T T' k, RefTy N pos pred fn pi bag srt a Γ T T' k → RefEnc O Ps P N R E T0 S a Γ T T' k)
     (hpos : ∀ t k, pos t k → erase t = t ∧ EncAlike O Ps P N R E T0 S t k ∧
       ∀ r r', RelE O P N R E T0 S k r r' → admissible O Ps (O.lambdas Ps) t r = true →
         O.has_type P (.Env [] []) r' (encTy N t) = true → O.has_type Ps (.Env [] []) r t = true)
@@ -227,12 +223,14 @@ theorem refTy_det {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Kee
         admissible O Ps (O.lambdas Ps) (.BagType (erase A)) v = true) ∧
       ∀ vars v', O.has_type P (.Env [] vars) v' (.ADTType N.wbag [A']) = true →
         admissible O P (O.lambdas P) (encTy N (.BagType (erase A))) v' = true)
-    {a : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag a Γ T T' k) :
+    {fld : Ty → Kind → Prop} (hFB : FieldBase N fld) (hD : FieldSorts S N fld srt)
+    (hfld : ∀ t k, fld t k → ClosedTy O t ∧ pos t k) {a : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt a Γ T T' k) :
     RefDet O Ps P N R E T0 S a Γ T T' k := by
   have hO := hB.sound
   have hT := hB.typing
-  induction h with
-  | @base a Γ t k h =>
+  have base : ∀ (a : Bool) (Γ : List (Id × Kind)) (t : Ty) (k : Kind), pos t k →
+      RefDet O Ps P N R E T0 S a Γ t (encTy N t) k := by
+    intro a Γ t k h
     obtain ⟨hd, hpS, hp⟩ := hposD t k h
     obtain ⟨e, h, hb⟩ := hpos t k h
     refine ⟨fun vars vars' v' _ => (h vars vars').wf v', fun hA vars _ v _ => wfc_vars hO hT e Ps [] vars v (hd hA v),
@@ -245,6 +243,8 @@ theorem refTy_det {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Kee
       exact hb v v' hr hc hv
     · obtain ⟨v, t1, hr⟩ := (h vars vars').back v' hv
       exact ⟨v, hr.1, t1⟩
+  induction h with
+  | base h => exact base _ _ _ _ h
   | @refine a Γ t t' k x p p' hr0 hp ih =>
     -- the predicates have the same truth on values that relate
     have hpE : ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' → RelE O P N R E T0 S k v v' →
@@ -348,6 +348,12 @@ theorem refTy_det {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Kee
   | map h h' hn hn' ih ih' => exact map_refDet hB.toBaseCore hR hn hn' (henc _ _ _ _ _ h) (henc _ _ _ _ _ h') ih ih'
   | sigmaLast _ ih => exact sigmaLast_refDet hB.toBaseCore ih
   | sigmaCons h _ ih ihr => exact sigmaCons_refDet hB.toBaseCore (henc _ _ _ _ _ h) ih ihr
+  | @sort a _ _ _ _ _ _ hs hl hl' hk hn ha ih =>
+    refine sort_refDet hB.toBaseCore hFB hD (fun t k h => ?_) hs hl hl' hk hn
+      (fun j A A' k h1 h2 h3 => (henc _ _ _ _ _ (ha j A A' k h1 h2 h3)).erased) ih _
+    have := base a [] t k (hfld t k h).2
+    rw [(hFB t k h).2.2.2.2.1] at this
+    exact ⟨(hfld t k h).1, this⟩
 
 end
 
