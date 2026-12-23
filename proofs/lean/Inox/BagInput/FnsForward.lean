@@ -93,7 +93,7 @@ theorem rel_tparam (hel : elemsOk C.plain = true) (hfc : fnsForwardCheck C = tru
   · exact .other a n
 
 theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true)
     {Ls : List LambdaEntry}

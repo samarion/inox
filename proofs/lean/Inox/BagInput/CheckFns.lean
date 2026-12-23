@@ -45,6 +45,7 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
     ("the values of the elements of functions are typed", ownCheck C ownFuel),
     ("the values of the elements of quantifiers are typed", elemsCheck C ownFuel),
     ("the input has no uninterpreted functions", C.sig.unint.isEmpty),
+    ("the variables that hold functions are of types of quantifiers", C.varFns.isEmpty),
     ("functions are total in both or neither", R0.total == Re.total),
     ("the programs differ", R0.ctors.length != Re.ctors.length),
     ("the interpretations of merges are typed", interpsTypedCheck Re (mergeInterps C.plain.sig Re)),
@@ -78,6 +79,7 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
   own : ownCheck C ownFuel = true
   elems : elemsCheck C ownFuel = true
   unint : C.sig.unint = []
+  varFns : C.varFns = []
   total : R0.total = Re.total
   ne : R0.program ≠ Re.program
   merges : interpsTypedCheck Re (mergeInterps C.plain.sig Re) = true
@@ -89,8 +91,8 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
 theorem checkFns_sound (h : checkFns L C lams es G0 LC R0 Re = true) : FnsChecked L C lams es G0 LC R0 Re := by
   simp only [checkFns, fnsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, h4, h5, h6, h7, h8, h9, h10, hfs, hls⟩ := h
-  refine ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, h4, h5, h6, h7, fun e => h8 ?_, h9, h10, hfs, hls⟩
+  obtain ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, h4, h5, h6, hvf, h7, h8, h9, h10, hfs, hls⟩ := h
+  refine ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, h4, h5, h6, hvf, h7, fun e => h8 ?_, h9, h10, hfs, hls⟩
   simp only [InputRead.program, Program.Program.injEq] at e
   rw [e.2.1]
 
@@ -120,11 +122,11 @@ theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       O1.AdmitsLams Re.program es → InputRead.InterpsTyped O1 Re → ∀ vs, ¬ InputSolution O1 Re vs) :
     ∀ vs, ¬ InputSolution O R0 vs := by
   have H := checkFns_sound h
-  have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checks hO hTW0 hok H.cover hi H.sig
+  have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checks hO hTW0 hok H.cover (.of_eq hi) H.sig
     (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit H.plain H.arity H.declared H.bags H.prog H.eqFns
-    fun _ hgt => lamsEnc_of_check hO hTW hok H.cover hi H.sig (plainCheck_sort H.plain) H.bags H.prog H.eqFns H.lams hL hgt
-  exact no_solution_fns hO hTW hR hE hTW0 hTWF hok H.cover hi (by rw [hi]; exact H.merges) H.fit H.sig
-    (unintsAt_nil H.unint) H.ne H.total hf (sigOfCheck_sound H.sig).2.1 H.own H.elems hk hp H.fns H.fnSorts hin hno
+    fun _ hgt => lamsEnc_of_check hO hTW hok H.cover (.of_eq hi) H.sig (plainCheck_sort H.plain) H.bags H.prog H.eqFns H.lams hL hgt
+  exact no_solution_fns hO hTW hR hE hTW0 hTWF hok H.cover (.of_eq hi) (by rw [hi]; exact H.merges) H.fit H.sig
+    (unintsAt_nil H.unint) H.ne H.total hf (sigOfCheck_sound H.sig).2.1 H.own H.elems hk hp H.fns H.fnSorts H.varFns hin hno
 
 end
 

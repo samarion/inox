@@ -413,7 +413,7 @@ encoded input (`hi`). -/
 theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L : BagLink}
     {C : Coverage} (hok : C.Ok) {R0 Re : InputRead} (h : coverCheck L C R0 Re = true)
     (hp : C.sig.preds = []) (hbl : belowCheck C = true)
-    (hFs : C.FunsDefs O R0.program Re.program (elemsAt C)) (hi : Re.interps = mergeInterps C.sig Re) :
+    (hFs : C.FunsDefs O R0.program Re.program (elemsAt C)) (hi : Interprets Re.interps (mergeInterps C.sig Re)) :
     Base O R0.program Re.program C.names
       (elems O R0.program Re.program C.names (elemsAt C) (sigOf C) (κOf C))
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
@@ -426,7 +426,6 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
   rw [e] at hF
   simp only [programsCheck, Bool.and_eq_true] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse⟩, -⟩ := hsig
-  have hRe : ({ Re with interps := mergeInterps C.sig Re } : InputRead) = Re := by rw [← hi]
   have hTe : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = elemsAt C i := by
     intro i T hm
     have h := hel
@@ -441,7 +440,7 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
   exact base_sigOf hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hel hF hcmp hp hbl
     (Coverage.funs_parts hok hFs).2.2
     (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
-    (fun f g h => hRe ▸ mergeIn_of hm _ f g h) (sorts_of hs0) (sorts_of hse)
+    (fun f g h => mergeIn_of hm hi _ f g h) (sorts_of hs0) (sorts_of hse)
     (fo_of hfo)
     (fun i hi => ⟨nbOf C.sig, nb_of hnb, by simpa [hi] using (ok i).1.2⟩)
     (fun hB s args k hr => by

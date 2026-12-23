@@ -374,12 +374,19 @@ theorem lookup_mergeInterps (g : Id) (ps : List Id) (b : Expr) {tps : List Ty} :
       simp only [List.any_cons, Bool.or_eq_true] at h
       exact lookup_mergeInterps g ps b (h.resolve_left fun h' => e (tysEq_eq h'))
 
-/-- Where `mergeCheck` holds, the program of `R` with the interpretations `mergeInterps` has the
+/-- The interpretations `is` have those of `js`: where `js` has one, `is` has the same one. -/
+def Interprets (is js : List Interpretation) : Prop :=
+  ∀ f tps i, lookup_interpretation js f tps = .Ok i → lookup_interpretation is f tps = .Ok i
+
+theorem Interprets.of_eq {is js : List Interpretation} (h : is = js) : Interprets is js :=
+  fun _ _ _ hl => h ▸ hl
+
+/-- Where `mergeCheck` holds, the program of `R`, which has the interpretations `mergeInterps`, has the
 encoder's function of merges, and interprets its uninterpreted function as the merge at the type
 arguments of the merges of maps. -/
-theorem mergeIn_of {S : CSig} {R : InputRead} (h : mergeCheck S R = true) (T0 : Nat → Ty) :
-    ∀ f g, S.merge = some (f, g) →
-      MergeIn f g (S.sig.mergeTys T0) { R with interps := mergeInterps S R }.program := by
+theorem mergeIn_of {S : CSig} {R : InputRead} (h : mergeCheck S R = true)
+    (hi : Interprets R.interps (mergeInterps S R)) (T0 : Nat → Ty) :
+    ∀ f g, S.merge = some (f, g) → MergeIn f g (S.sig.mergeTys T0) R.program := by
   intro f g hS
   unfold mergeCheck at h
   rw [hS] at h
@@ -389,8 +396,7 @@ theorem mergeIn_of {S : CSig} {R : InputRead} (h : mergeCheck S R = true) (T0 : 
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨⟨⟨hAB, hxy⟩, hxz⟩, hyz⟩, hf⟩ := h
     refine ⟨A, B, x, y, z, x, y, z, hAB, hxy, hxz, hyz, hxy, hxz, hyz,
-      funIn_sound (R := { R with interps := mergeInterps S R }) hf, fun tps htps => ?_⟩
-    show lookup_interpretation (mergeInterps S R) g tps = _
+      funIn_sound hf, fun tps htps => hi _ _ _ ?_⟩
     simp only [mergeInterps, hS, hl]
     exact lookup_mergeInterps g _ _ htps
   · cases h

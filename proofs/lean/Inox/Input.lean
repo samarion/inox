@@ -393,6 +393,9 @@ structure Coverage where
   and at type arguments. -/
   bare : List (Id × List Nat) := []
   bareAt : List (Id × List Ty) := []
+  /-- The types that hold functions of the variables of the input, as `CSig.fns` gives those that
+  quantifiers range over, where no quantifier needs to range over them. -/
+  varFns : List (Types × Kind × Ty × Ty) := []
 
 /-- The types of the elements of bags of the coverage, by their number. -/
 def elemTy (elems : Types) (i : Nat) : Ty := (elems.lookup i).getD .IntegerType
