@@ -427,7 +427,8 @@ theorem quotientAssumption_of_classes {P0 : Program} {A : Id → Option (List Ty
   case neg => rw [(hA hQ).1, (hA hQ).2]; exact assumption_of_noEq hQ
   have hch : Choice O P D.F Rep (least O P (fieldShapes P) Rep) := by
     rw [hF]; exact choice_least hO hL
-  refine ⟨hL, hE, ?_, ?_⟩
+  refine ⟨hL.glaws hO, hL.boolEqvs hO, fun c f tps x y hc hx hy e => .inl (hE c f tps x y hc hx hy e),
+    ?_, ?_⟩
   · refine bodiesChosen_of hO hL (h hQ) hch hTe hN hCap fun f θ hf => ?_
     obtain ⟨g, tparams, params, ptypes, r, body, U, h1, h2, h3, h4, h5⟩ := hB f θ hf
     refine ⟨g, tparams, params, ptypes, r, body, _, U, h1, h2, h4, h5, fun vs ht hI => ?_⟩

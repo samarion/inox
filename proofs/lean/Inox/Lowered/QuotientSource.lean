@@ -574,7 +574,7 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
     (hG : ∀ s, E s = true → H (.data s)) :
     Source (Inox.Quotient.classGraph O Ps (least O Ps F Rep) A Ans) G O Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT :=
-  source_chosen hO hC hE hQ hK hcl hCd hA.laws hA.equal hN hG hS
+  source_chosen hO hC hE hQ hK hcl hCd hA.boolLaws hA.boolEqual hN hG hS
 
 end
 

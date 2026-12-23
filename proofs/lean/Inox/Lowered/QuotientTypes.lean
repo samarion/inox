@@ -446,7 +446,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et :
     Source (classGraph O Ps (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds Et⟩ CT :=
-  source_of_assumption hO hC hE hQ (repKinds_typed hT hO hQt hKt hQ hK (fun _ => .rfl) hS hcmp hA.laws)
+  source_of_assumption hO hC hE hQ (repKinds_typed hT hO hQt hKt hQ hK (fun _ => .rfl) hS hcmp hA.boolLaws)
     hcl (constructsOk_typed hQt hKt (fun _ => .rfl) hcon) hA hsig hN hG
 
 end

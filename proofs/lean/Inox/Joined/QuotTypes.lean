@@ -579,8 +579,8 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
   have hDi := (invDet_flat hO.toSoundRest hTW hD (Bool.and_eq_true_iff.mp t1).2 : Inox.Quotient.InvDet O _ _)
   refine quot_model off hO hRsp hL hTW hTQ hsrc hQL hq hchk hft hinst hHQ (sortsCmp_cmpSorts t2)
     (fun s hs => t3 s (List.contains_iff_mem.mp hs)) (varTys_closed tV) (fun p hp hf => by simpa [hf] using t4 p hp)
-    (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN (quotTys_var tV))
-    (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA
+    (repsOfTy_chosen hO hTW hA.boolLaws (fun h h' => hK.inj h h') hN (quotTys_var tV))
+    (repsTyped_chosen hO hTW hA.boolLaws (fun h h' => hK.inj h h') hD hDi ?_) hA
     (fun v h => h.2.2.1) (fun ps b e hψ hc hv => by
       rcases hv.1 with h | ⟨ps', b', e', he, h⟩
       · simp [hψ, h] at t9

@@ -600,8 +600,8 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (ht
     simp only [C, linkCodes_of_eq hHQ]; rfl
   have hReps : Inox.Lowered.RepsOk O R.program (linkProgram R r L) (L.ctorKinds R) Cd C.rep := by
     rw [hCrep]
-    exact Inox.Lowered.repsOk_chosen (Cd := Cd) hO hQ (repKinds_typed hTW hO hQt hKt hQ hK (fun _ => .rfl) hS hcmp hA.laws)
-      hA.laws hA.equal hC.noEq hcl
+    exact Inox.Lowered.repsOk_chosen (Cd := Cd) hO hQ (repKinds_typed hTW hO hQt hKt hQ hK (fun _ => .rfl) hS hcmp hA.boolLaws)
+      hA.boolLaws hA.boolEqual hC.noEq hcl
   have hflat : C.flat = codesT O R.program cd := by
     simp only [C, Codes.flat, linkCodes_of_eq hHQ]
     rfl
@@ -621,13 +621,13 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (ht
       hm1, hm2⟩
   have hAgr : AppsAgree Gs O R.program (L.sig R) C Cd CT N0 :=
     appsAgree_congruent (E := Bt) (E' := (L.sig R).eqSorts) (E'' := (L.sig R).clSorts)
-      (T := L.dTy R) (cd := cd) off hO hTW hQt hKt (fun _ => .rfl) hS (fun s hs => hcmp s (hBt s hs)) hA.laws
+      (T := L.dTy R) (cd := cd) off hO hTW hQt hKt (fun _ => .rfl) hS (fun s hs => hcmp s (hBt s hs)) hA.boolLaws
       (link_kindsFn L R) (fun c tps s ks h hs => hsig.ctors c tps s ks h (hBt s hs)) hC.ctorInj
       (fun _ _ h1 h2 h3 => (hLow h1 (repKind_mono hBt h2) h3))
       (fun g ks k hg => (hdk hg).2.2.1.2.2) hCrep
       (by rw [hCrep]
           exact Inox.Lowered.repsOk_chosen (Cd := Cd) hO hQ
-            (repKinds_typed hTW hO hQt hKt hQ hK (fun _ => .rfl) hS hcmp hA.laws) hA.laws hA.equal hC.noEq hcl)
+            (repKinds_typed hTW hO hQt hKt hQ hK (fun _ => .rfl) hS hcmp hA.boolLaws) hA.boolLaws hA.boolEqual hC.noEq hcl)
       (fun s hs => q4 s (List.contains_iff_mem.mp (hBt s hs))) hIn.src.keeps
       (fun g ks k hg => ⟨(hdk hg).1, (hdk hg).2.1⟩)
       (fun g ks k hg => (hdk hg).2.2.2.2.2)
@@ -645,17 +645,17 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (ht
         stuck := fun _ _ _ _ w hw => (hF ⟨w, hw.2.1⟩).elim
         sem := fun _ _ _ _ w hw => (hF ⟨w, hw.2.1⟩).elim }
   have hSig := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) hsrc.1.1.1.2
-  have hrepK := repKinds_typed (Cd := Cd) hTW hO hQt hKt hQ hK (fun _ => .rfl) hS hcmp hA.laws
+  have hrepK := repKinds_typed (Cd := Cd) hTW hO hQt hKt hQ hK (fun _ => .rfl) hS hcmp hA.boolLaws
   have hHyps : ClassHyps O R.program (linkProgram R r L) Cd (L.sig R).cmap C CT B (L.sig R).eqSorts
       (L.sig R).clSorts (L.instTargs R) L.srt (quotData (dataOf r) L) (fieldShapes R.program)
       (LinkRep E O R.program) (dataOf r) (foDatas (dataOf r)) := {
-    sound := hO, kinds := hQ, reps := hrepK, laws := hA.laws, ctors := hsig.ctors, rep := hCrep
+    sound := hO, kinds := hQ, reps := hrepK, laws := hA.boolLaws, ctors := hsig.ctors, rep := hCrep
     kindsFn := link_kindsFn L R, inj := hC.ctorInj, keys := hkeys
     ok := by
       rw [hCrep]
-      exact Inox.Lowered.repsOk_chosen (Cd := Cd) hO hQ hrepK hA.laws hA.equal hC.noEq hcl
+      exact Inox.Lowered.repsOk_chosen (Cd := Cd) hO hQ hrepK hA.boolLaws hA.boolEqual hC.noEq hcl
     sub := fun s hs => q4 s (List.contains_iff_mem.mp hs)
-    keeps := hIn.src.keeps, congr := hA.equal, data := kindData_of hTab q11
+    keeps := hIn.src.keeps, congr := hA.boolEqual, data := kindData_of hTab q11
     dataOk := dataOk_of_check hsrc.1.1.1.1, fo := q12 }
   have hGf : ∀ s ∈ freeSigs r, G s.name = none ∨ GraphTy G (dataOf r) s := by
     intro s hs
@@ -909,7 +909,7 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (ht
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
   have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hL hIn hGt hGf hAp hGa hGm hGc => firstOrder_model off hO hTW hTQ hsrc0 hchk
     hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat
-    (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
+    (hCrep ▸ repsSmaller_chosen hO hA.boolLaws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
     hvG hL hIn hGt hGf (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) hvsT hbs hHas
     (fun x T g v hT hf hx hv => hfv x T g v hT hf hx (hbe ▸ hv)) hAp hGa hGm hGc hGsol
   obtain ⟨-, hU0, -⟩ := model hL0 hIn hGt hGf hAp (fun g p h => by obtain ⟨_, h⟩ := hGa g p h; rw [h]; simp)
