@@ -10,7 +10,7 @@ closures, at any depth, have bodies that type check (`tcE`), and capture such va
 types. Its datatypes with an equality of their own carry the typing of this equality (`EqEv`). They
 are related to themselves (`tcv_tr`): `TR` by its syntactic cases only.
 
-`TCVA` also asks of the closures and the bags of a value what `A` says: nothing for `TCV`, which
+`TCVA` also asks of the parts of a value what `A` says: nothing for `TCV`, which
 doesn't read the oracle, and what `semantics.md` checks for `TCAd`, of whose closures the semantics
 admits each one, at any depth. The values that `semantics.md` admits are values of `TCAd`
 (`tcad_of_admissible`).
@@ -32,48 +32,50 @@ theorem ibVarTy_map_erase (x : Id) : ∀ Γ : List (Id × Ty),
     · rfl
     · exact ibVarTy_map_erase x Γ
 
-/-- What values of type-checked closures are asked beyond their types: `clo` of each closure at its
-type, and, if `bags`, that bags have positive counts of elements of types with an equality. -/
-structure Ask where
-  clo : Ty → Value → Prop
-  bags : Prop
+/-- What is asked of the data values, sets, bags, maps and closures in values of type-checked closures,
+at their types, beyond that they are of these types. -/
+abbrev Ask := Ty → Value → Prop
 
-/-- Nothing beyond the types. -/
-@[reducible] def Ask.none : Ask := ⟨fun _ _ => True, False⟩
+/-- Nothing beyond the types, whatever the oracle. -/
+@[reducible] def Ask.none (_O : Oracle) : Ask := fun _ _ => True
 
-/-- What `semantics.md` asks: that it admits each closure, and what it checks of bags. -/
-@[reducible] def Ask.admitted (O : Oracle) (P : Program) : Ask :=
-  ⟨fun T v => Inox.Semantics.admitted O P T v = true, True⟩
+/-- What `semantics.md` asks: that it admits each closure, that sets, bags and the keys of maps are of
+distinct elements, and that bags have positive counts of elements of types with an equality. -/
+def Ask.admitted (O : Oracle) (P : Program) : Ask
+  | .FunctionType Ts U, v => Inox.Semantics.admitted O P (.FunctionType Ts U) v = true
+  | .SetType _, .SetV _ xs => ∃ n, distinct_values O P n xs = .Ok true
+  | .BagType T, .BagV _ xs => eqTy (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase T) = true ∧
+      (∀ x k, BagEntry.BagEntry x k ∈ xs → 0 < k) ∧ ∃ n, distinct_values O P n (bag_elems xs) = .Ok true
+  | .MapType _ _, .MapV _ _ xs _ => ∃ n, distinct_values O P n (map_keys xs) = .Ok true
+  | _, _ => True
 
 /-- `p` holds, as an instance. -/
 class Asked (p : Prop) : Prop where
   out : p
 
 instance : Asked True := ⟨trivial⟩
-instance {p : Prop} : Asked (False → p) := ⟨False.elim⟩
 
 mutual
 /-- `v` is a value of `T` whose closures have type-checked bodies, as far as `TR` goes by its
-syntactic cases, with what `A` asks of closures and bags. -/
+syntactic cases, with what `A` asks of its parts. -/
 inductive TCVA (A : Ask) (P : Program) : Ty → Value → Prop where
   | base {T : Ty} {v : Value} (h : baseV T v = true) : TCVA A P T v
   | tuple {Ts : List Ty} {xs : List Value} (h : TCVLA A P Ts xs) : TCVA A P (.TupleType Ts) (.TupleV xs)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs : List Value} {Fs : List Ty}
       (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TCVLA A P (erase_all Fs) xs)
-      (heq : sortEq (pSs P) s = true → EqEv P s tps Fs) (hta : t = tps) :
-      TCVA A P (.ADTType s tps) (.ADTV c t xs)
+      (heq : sortEq (pSs P) s = true → EqEv P s tps Fs) (hta : t = tps)
+      [hA : Asked (A (.ADTType s tps) (.ADTV c t xs))] : TCVA A P (.ADTType s tps) (.ADTV c t xs)
   | prop {e : Expr} {tys : List TypeBinding} {vs : List Binding} (Γ : List (Id × Ty))
       (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true) (hbd : CtxBound Γ vs e)
       (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCVA A P (erase T) a) :
       TCVA A P .PropType (.PropV e (.Env tys vs))
-  | set {T t : Ty} {xs : List Value} (h : TCVEA A P T xs) (hok : storedOk T t xs = true) :
-      TCVA A P (.SetType T) (.SetV t xs)
+  | set {T t : Ty} {xs : List Value} (h : TCVEA A P T xs) (hok : storedOk T t xs = true)
+      [hA : Asked (A (.SetType T) (.SetV t xs))] : TCVA A P (.SetType T) (.SetV t xs)
   | bag {T t : Ty} {xs : List BagEntry} (h : TCVBA A P T xs) (ht : erase t = erase T)
-      [hc : Asked (A.bags → eqTy (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase T) = true)] :
-      TCVA A P (.BagType T) (.BagV t xs)
+      [hA : Asked (A (.BagType T) (.BagV t xs))] : TCVA A P (.BagType T) (.BagV t xs)
   | map {K V k t : Ty} {xs : List MapEntry} {d : Value} (h : TCVMA A P K V xs) (hd : TCVA A P V d)
-      (hok : storedOk K k (map_keys xs) = true ∧ erase t = erase V) :
-      TCVA A P (.MapType K V) (.MapV k t xs d)
+      (hok : storedOk K k (map_keys xs) = true ∧ erase t = erase V)
+      [hA : Asked (A (.MapType K V) (.MapV k t xs d))] : TCVA A P (.MapType K V) (.MapV k t xs d)
   | refine {x : Id} {T : Ty} {p : Expr} {v : Value} (h : TCVA A P T v) :
       TCVA A P (.RefinementType x T p) v
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs : List Binding}
@@ -84,7 +86,7 @@ inductive TCVA (A : Ask) (P : Program) : Ty → Value → Prop where
       (hbd : CtxBound Γ vs (.Lambda ps b))
       (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCVA A P (erase T) a)
       (hag : TyAgree σ tys)
-      [hadm : Asked (A.clo (.FunctionType
+      [hA : Asked (A (.FunctionType
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs)))] :
       TCVA A P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
@@ -104,7 +106,7 @@ inductive TCVEA (A : Ask) (P : Program) : Ty → List Value → Prop where
 inductive TCVBA (A : Ask) (P : Program) : Ty → List BagEntry → Prop where
   | nil {T : Ty} : TCVBA A P T []
   | cons {T : Ty} {a : Value} {k : Int} {as : List BagEntry} (h : TCVA A P T a)
-      (t : TCVBA A P T as) [hk : Asked (A.bags → 0 < k)] : TCVBA A P T (.BagEntry a k :: as)
+      (t : TCVBA A P T as) : TCVBA A P T (.BagEntry a k :: as)
 /-- Entries of maps of `TCVA` keys at `K` and values at `V`. -/
 inductive TCVMA (A : Ask) (P : Program) : Ty → Ty → List MapEntry → Prop where
   | nil {K V : Ty} : TCVMA A P K V []
@@ -113,15 +115,15 @@ inductive TCVMA (A : Ask) (P : Program) : Ty → Ty → List MapEntry → Prop w
 end
 
 /-- Values of type-checked closures, whatever the oracle. -/
-abbrev TCV (_O : Oracle) (P : Program) : Ty → Value → Prop := TCVA .none P
+abbrev TCV (O : Oracle) (P : Program) : Ty → Value → Prop := TCVA (.none O) P
 /-- `TCV` position by position. -/
-abbrev TCVL (_O : Oracle) (P : Program) : List Ty → List Value → Prop := TCVLA .none P
+abbrev TCVL (O : Oracle) (P : Program) : List Ty → List Value → Prop := TCVLA (.none O) P
 /-- Elements of sets of `TCV`. -/
-abbrev TCVE (_O : Oracle) (P : Program) : Ty → List Value → Prop := TCVEA .none P
+abbrev TCVE (O : Oracle) (P : Program) : Ty → List Value → Prop := TCVEA (.none O) P
 /-- Entries of bags of `TCV`. -/
-abbrev TCVB (_O : Oracle) (P : Program) : Ty → List BagEntry → Prop := TCVBA .none P
+abbrev TCVB (O : Oracle) (P : Program) : Ty → List BagEntry → Prop := TCVBA (.none O) P
 /-- Entries of maps of `TCV`. -/
-abbrev TCVM (_O : Oracle) (P : Program) : Ty → Ty → List MapEntry → Prop := TCVMA .none P
+abbrev TCVM (O : Oracle) (P : Program) : Ty → Ty → List MapEntry → Prop := TCVMA (.none O) P
 
 /-- Values of type-checked closures that the semantics admits. -/
 abbrev TCAd (O : Oracle) (P : Program) : Ty → Value → Prop := TCVA (.admitted O P) P
@@ -130,43 +132,43 @@ section
 variable {A A' : Ask} {P : Program}
 
 mutual
-/-- Values keep what asks for less, or for the same of closures. -/
-theorem tcva_mono (hc : ∀ T v, A.clo T v → A'.clo T v) (hb : A'.bags → A.bags) :
+/-- Values keep what asks for less. -/
+theorem tcva_mono (hA : ∀ T v, A T v → A' T v) :
     ∀ {T : Ty} {v : Value}, TCVA A P T v → TCVA A' P T v
   | _, _, .base h => .base h
-  | _, _, .tuple h => .tuple (tcvla_mono hc hb h)
-  | _, _, .adt hF h heq hta => .adt hF (tcvla_mono hc hb h) heq hta
-  | _, _, .prop Γ hfv hbd hval => .prop Γ hfv hbd fun x T a hx ha => tcva_mono hc hb (hval x T a hx ha)
-  | _, _, .set h hok => .set (tcvea_mono hc hb h) hok
-  | _, _, .bag (hc := h1) h ht => .bag (hc := ⟨fun h2 => h1.out (hb h2)⟩) (tcvba_mono hc hb h) ht
-  | _, _, .map h hd hok => .map (tcvma_mono hc hb h) (tcva_mono hc hb hd) hok
-  | _, _, .refine h => .refine (tcva_mono hc hb h)
-  | _, _, .clo (hadm := _) GT hGT σ Γ hb' hbd hval hag => .clo (hadm := ⟨hc _ _ (Asked.out (p := A.clo _ _))⟩) GT hGT σ Γ hb' hbd
-      (fun x T a hx ha => tcva_mono hc hb (hval x T a hx ha)) hag
-theorem tcvla_mono (hc : ∀ T v, A.clo T v → A'.clo T v) (hb : A'.bags → A.bags) :
+  | _, _, .tuple h => .tuple (tcvla_mono hA h)
+  | _, _, .adt (hA := h1) hF h heq hta => .adt (hA := ⟨hA _ _ h1.out⟩) hF (tcvla_mono hA h) heq hta
+  | _, _, .prop Γ hfv hbd hval => .prop Γ hfv hbd fun x T a hx ha => tcva_mono hA (hval x T a hx ha)
+  | _, _, .set (hA := h1) h hok => .set (hA := ⟨hA _ _ h1.out⟩) (tcvea_mono hA h) hok
+  | _, _, .bag (hA := h1) h ht => .bag (hA := ⟨hA _ _ h1.out⟩) (tcvba_mono hA h) ht
+  | _, _, .map (hA := h1) h hd hok => .map (hA := ⟨hA _ _ h1.out⟩) (tcvma_mono hA h) (tcva_mono hA hd) hok
+  | _, _, .refine h => .refine (tcva_mono hA h)
+  | _, _, .clo (hA := _) GT hGT σ Γ hb' hbd hval hag => .clo (hA := ⟨hA _ _ (‹Asked (A _ _)›).out⟩) GT hGT σ Γ hb' hbd
+      (fun x T a hx ha => tcva_mono hA (hval x T a hx ha)) hag
+theorem tcvla_mono (hA : ∀ T v, A T v → A' T v) :
     ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts xs → TCVLA A' P Ts xs
   | _, _, .nil => .nil
-  | _, _, .cons h t => .cons (tcva_mono hc hb h) (tcvla_mono hc hb t)
-theorem tcvea_mono (hc : ∀ T v, A.clo T v → A'.clo T v) (hb : A'.bags → A.bags) :
+  | _, _, .cons h t => .cons (tcva_mono hA h) (tcvla_mono hA t)
+theorem tcvea_mono (hA : ∀ T v, A T v → A' T v) :
     ∀ {T : Ty} {xs : List Value}, TCVEA A P T xs → TCVEA A' P T xs
   | _, _, .nil => .nil
-  | _, _, .cons h t => .cons (tcva_mono hc hb h) (tcvea_mono hc hb t)
-theorem tcvba_mono (hc : ∀ T v, A.clo T v → A'.clo T v) (hb : A'.bags → A.bags) :
+  | _, _, .cons h t => .cons (tcva_mono hA h) (tcvea_mono hA t)
+theorem tcvba_mono (hA : ∀ T v, A T v → A' T v) :
     ∀ {T : Ty} {xs : List BagEntry}, TCVBA A P T xs → TCVBA A' P T xs
   | _, _, .nil => .nil
-  | _, _, .cons (hk := hk) h t => .cons (hk := ⟨fun h2 => hk.out (hb h2)⟩) (tcva_mono hc hb h) (tcvba_mono hc hb t)
-theorem tcvma_mono (hc : ∀ T v, A.clo T v → A'.clo T v) (hb : A'.bags → A.bags) :
+  | _, _, .cons h t => .cons (tcva_mono hA h) (tcvba_mono hA t)
+theorem tcvma_mono (hA : ∀ T v, A T v → A' T v) :
     ∀ {K V : Ty} {xs : List MapEntry}, TCVMA A P K V xs → TCVMA A' P K V xs
   | _, _, _, .nil => .nil
-  | _, _, _, .cons h hv t => .cons (tcva_mono hc hb h) (tcva_mono hc hb hv) (tcvma_mono hc hb t)
+  | _, _, _, .cons h hv t => .cons (tcva_mono hA h) (tcva_mono hA hv) (tcvma_mono hA t)
 end
 
 /-- What is asked beyond the types can be forgotten. -/
 theorem TCVA.weak {O : Oracle} {T : Ty} {v : Value} (h : TCVA A P T v) : TCV O P T v :=
-  tcva_mono (fun _ _ _ => trivial) False.elim h
+  tcva_mono (fun _ _ _ => trivial) h
 
 theorem TCVLA.weak {O : Oracle} {Ts : List Ty} {xs : List Value} (h : TCVLA A P Ts xs) :
-    TCVL O P Ts xs := tcvla_mono (fun _ _ _ => trivial) False.elim h
+    TCVL O P Ts xs := tcvla_mono (fun _ _ _ => trivial) h
 
 end
 
@@ -229,10 +231,6 @@ set_option smartUnfolding false in
 theorem admitted_withAnswers (O : Oracle) (qa : Question → Bool) :
     admitted (O.withAnswers qa) = admitted O := by
   with_unfolding_all rfl
-
-theorem ask_withAnswers (O : Oracle) (qa : Question → Bool) :
-    Ask.admitted (O.withAnswers qa) P = Ask.admitted O P := by
-  simp only [Ask.admitted, admitted_withAnswers]
 
 /-- Variables of `Γ` with values of `TCV` at their erased types relate their environment to
 itself. -/

@@ -95,6 +95,7 @@ def tcGtCheck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (GT
     | .Ok (.FunDef _ tparams ids pts r body) =>
       let s := esubst fun x => (tparams.zip q.2.1).lookup x
       ids.length == q.2.2.1.length && etysEq q.2.2.1 (pts.map s) && etyEq q.2.2.2 (s r) &&
+        declared_types ss q.2.1 &&
         match tcE cs ss GT (tparams.zip q.2.1)
           (ids.zip q.2.2.1) body with
         | some U => ebeq U (erase q.2.2.2)
@@ -110,8 +111,8 @@ theorem tcGtCheck_ok {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
   · cases this
   rename_i nm tparams ids pts r body hl
   simp only [Bool.and_eq_true, beq_iff_eq] at this
-  obtain ⟨⟨⟨hlen, hts⟩, hu⟩, hty⟩ := this
-  refine ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨ebeqs_sound hts, ebeq_sound hu⟩, ?_⟩
+  obtain ⟨⟨⟨⟨hlen, hts⟩, hu⟩, hd⟩, hty⟩ := this
+  refine ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨ebeqs_sound hts, ebeq_sound hu, hd⟩, ?_⟩
   split at hty
   · rename_i U hU
     rw [ebeq_sound hty] at hU
