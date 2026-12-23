@@ -365,6 +365,7 @@ theorem tuple_cons_iff (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env
   · rintro ⟨v, vs, rfl, h1, h2⟩
     exact tup.2 (hT.have_types_cons_up hO h1 (tup.1 h2))
 
+open Classical in
 /-- A value that type checks does for some instances of the functions that it calls. -/
 theorem admissible_checks {L : List LambdaEntry} {t : Ty} {v : Value}
     (h : admissible O P L t v = true) : ∃ gt, ValChecks O P gt (erase t) v := by
@@ -381,12 +382,12 @@ theorem admissible_cons {L : List LambdaEntry} {v : Value} {vs : List Value} {t 
   unfold admissible at h ⊢
   obtain ⟨w, gt, hg⟩ := of_decide_eq_true h
   simp only [Bool.and_eq_true] at hg
-  obtain ⟨hE, hi, hg⟩ := hg
-  obtain ⟨ws, rfl, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
+  obtain ⟨hw, hi, hg⟩ := hg
+  obtain ⟨ws, rfl, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
   cases ws with
-  | nil => cases hE
+  | nil => simp at hE
   | cons w ws =>
-    simp only [equiv_values, Bool.and_eq_true] at hE
+    simp only [Inox.Equivalent.values_cons, Bool.and_eq_true] at hE
     simp only [erase, erase_all, value_checks, values_check, Bool.and_eq_true] at hg
     exact ⟨decide_eq_true ⟨w, gt, by simp [hE.1, hi, hg.1]⟩, decide_eq_true ⟨.TupleV ws, gt, by
       simp [(Inox.Equivalent.eqv_iff (.TupleV vs) (.TupleV ws)).2 ⟨ws, rfl, hE.2⟩, erase,
@@ -435,7 +436,7 @@ theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2)
     obtain ⟨⟨w1, hw, hE⟩, hc⟩ := hw
     rw [← has_type_ev hT hE]
     have hc : admissible O P (O.lambdas P) (encTy N (.TupleType (t :: ts))) w1 = true := by
-      rw [Inox.QEquiv.admissible_ev hO.toSoundRest P _ hE]; exact hc
+      rw [Inox.QEquiv.admissible_ev P _ _ hE]; exact hc
     cases hw with
     | tupleCons r1 r2 =>
       rw [encTy, encTys] at hc
@@ -445,8 +446,8 @@ theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2)
   · obtain ⟨v, vs, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
     obtain ⟨v1, ⟨v', r1, e1⟩, c1⟩ := h.fwd v h1
     obtain ⟨w1, ⟨w', r2, e2⟩, c2⟩ := hr.fwd _ h2
-    rw [← Inox.QEquiv.admissible_ev hO.toSoundRest P _ e1] at c1
-    rw [← Inox.QEquiv.admissible_ev hO.toSoundRest P _ e2] at c2
+    rw [← Inox.QEquiv.admissible_ev P _ _ e1] at c1
+    rw [← Inox.QEquiv.admissible_ev P _ _ e2] at c2
     obtain ⟨vs', rfl⟩ : ∃ ws, w' = .TupleV ws := by cases r2 <;> exact ⟨_, rfl⟩
     exact ⟨_, Rel.toE (.tupleCons r1 r2), checks _ (pair _ _ _ _ ⟨r1.toE, c1⟩ ⟨r2.toE, c2⟩ h1 h2)⟩
   · have hc := checks _ hv
@@ -506,7 +507,7 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Resp
       fun v' hv => ?_⟩⟩
     · rintro v v' ⟨⟨w', hr, hE⟩, hc⟩ hv
       rw [← has_type_ev hTP hE]
-      rw [← Inox.QEquiv.admissible_ev hO.toSoundRest P _ hE] at hc
+      rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
       obtain ⟨gt, hc⟩ := admissible_checks hc
       refine p gt vars vars' v w' hr hv ?_
       rwa [Inox.Bridge.resolve_empty hO]
@@ -563,7 +564,7 @@ theorem fnTy_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     exact h.wf v
   · rw [eS] at hv
     obtain ⟨_, ⟨v', hr, hE⟩, hc⟩ := h.fwd v hv
-    rw [← Inox.QEquiv.admissible_ev hO.toSoundRest P _ hE] at hc
+    rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
     exact ⟨v', by rw [eP, e']; exact h.pair v v' ⟨hr.toE, hc⟩ hv, hr⟩
   · rw [eP, e'] at hv
     obtain ⟨v, h1, ⟨w', hr, hE⟩, -⟩ := h.back v' hv

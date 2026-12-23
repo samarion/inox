@@ -109,7 +109,7 @@ mutual
 theorem same_upto_congr (h : AgreeAt P qa qa') (n : Int) (a b : Value) :
     same_upto_with O qa P n a b = same_upto_with O qa' P n a b := by
   have hp : ∀ f vs m, apply_with O qa P true m f vs = apply_with O qa' P true m f vs :=
-    fun f vs m => apply_with_congr (fun _ => eval_with_congr_at (fun _ => h.guard) _ _ _) _ _
+    fun f vs m => apply_with_congr (fun _ => eval_with_congr_at (fun _ => h.guard) _) _ _
   have ht := fun env a b => h (.have_types P env a b) rfl
   conv => lhs; rw [same_upto_with.eq_def]
   conv => rhs; rw [same_upto_with.eq_def]
@@ -120,7 +120,10 @@ theorem same_upto_congr (h : AgreeAt P qa qa') (n : Int) (a b : Value) :
   | ClosureV ps c e =>
     cases b <;> try rfl
     have ih := fun x y => same_upto_congr h (n - 1) x y
-    simp only [hp, ht, ih]
+    simp only []
+    rw [decide_eq_decide]
+    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq,
+      decide_eq_false_iff_not, hp, ht, ih]
   | PropV p e => cases b <;> simp only [value_holds_congr h, value_fails_congr h]
   | TupleV xs => cases b <;> try rfl
                  exact all_same_upto_congr h n _ _
@@ -567,8 +570,8 @@ theorem admitting_typingWF {P : Program} (hP : ∀ t v, a P t v = true) :
 
 /-- The oracle answers alike on equivalent values. -/
 theorem admitting_respects : (admitting a l).Respects := by
-  have h := base_withAdmits_respects ha
-  have hr := (admitting_answered ha).respecting
+  have h := base_withAdmits_respects (l := l) ha
+  have hr := (admitting_answered (l := l) ha).respecting
   refine ⟨h.value_eq, h.set_contains, h.subset, h.bag_get, h.map_get, h.resolve, h.resolve_all,
     fun P env p env2 q => ?_, h.admits⟩
   simp only [respects_assumption, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,

@@ -454,8 +454,8 @@ theorem adt_checks {s c : Id} {tparams : List Id} {tps vtps : List Ty} {xs : Lis
   cases P with
   | Program fs cs ss is eqs ft =>
   obtain ⟨s3, eqf, hs⟩ := hs
-  obtain ⟨L, w, hE, h⟩ := h
-  obtain ⟨ws, rfl, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
+  obtain ⟨L, w, hw, h⟩ := h
+  obtain ⟨ws, rfl, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
   simp only [value_checks, field_types, hs] at h
   cases hl : lookup_ctor cs c
   case Ok d =>

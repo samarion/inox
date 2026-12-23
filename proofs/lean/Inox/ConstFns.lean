@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FnApply
 import Inox.SortTyping
-import Inox.Joined.Admissible
+import Inox.Joined.TypeOfBridge
 import Inox.Lowered.TypingOf
 
 /-!

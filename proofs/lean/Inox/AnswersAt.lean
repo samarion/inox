@@ -238,7 +238,7 @@ theorem splice_same (hT : O.Answered) (hT' : O'.Answered) (ha : SameClosures O O
   rest' := splice_soundRest hO'
   answered := hT
   answered' := splice_answered hO hO' hT hT' ha
-  admits := ha
+  admits := ⟨ha.admits, ha.lambdas⟩
   answer := fun _ hq => (splice_answer_of hq).symm
 
 include hO hO' in
@@ -249,9 +249,9 @@ theorem splice_extCoherent (hE : O.ExtCoherent) (hE' : O'.ExtCoherent)
   by_cases hq : Q = P
   · subst hq
     rw [splice_answer_of (P := Q) (q := .ext_equal Q a b) rfl, hE]
-    exact hO.rhs_congr_at hrest ha (fun _ h => (splice_answer_of h).symm) rfl
+    exact hO.rhs_congr_at hrest ⟨ha.admits, ha.lambdas⟩ (fun _ h => (splice_answer_of h).symm) rfl
   · rw [splice_answer_not (q := .ext_equal Q a b) hq, hE']
-    exact hO'.rhs_congr_at hrest (.refl _ _) (fun q h => (splice_agree hq q h).symm) rfl
+    exact hO'.rhs_congr_at hrest ⟨rfl, rfl⟩ (fun q h => (splice_agree hq q h).symm) rfl
 
 theorem splice_respects (hT : (O.splice O' P).Answered) (hR : O'.Respects) :
     (O.splice O' P).Respects :=

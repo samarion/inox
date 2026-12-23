@@ -158,6 +158,7 @@ def qtag : Question → Nat
   | .prop_fails .. => 16
   | .fails .. => 17
   | .ext_equal .. => 18
+  | .congruent .. => 19
 
 theorem qe_tag {q q' : Question} (h : QE q q') : qtag q = qtag q' := by
   cases h <;> rfl

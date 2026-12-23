@@ -706,12 +706,12 @@ def ValChecks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : Valu
 theorem ValChecks.tuple {gt : List Instance} {t : Ty} {ts : List Ty} {v : Value} {vs : List Value}
     (h : ValChecks O P gt (.TupleType (t :: ts)) (.TupleV (v :: vs))) :
     ValChecks O P gt t v ∧ ValChecks O P gt (.TupleType ts) (.TupleV vs) := by
-  obtain ⟨L, w, hE, h⟩ := h
-  obtain ⟨ws, rfl, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
+  obtain ⟨L, w, hw, h⟩ := h
+  obtain ⟨ws, rfl, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
   cases ws with
-  | nil => cases hE
+  | nil => simp at hE
   | cons w ws =>
-    simp only [equiv_values, Bool.and_eq_true] at hE
+    simp only [Inox.Equivalent.values_cons, Bool.and_eq_true] at hE
     simp only [value_checks, values_check, Bool.and_eq_true] at h
     exact ⟨⟨L, w, hE.1, h.1⟩, L, .TupleV ws, (Inox.Equivalent.eqv_iff _ _).2 ⟨ws, rfl, hE.2⟩,
       by simpa only [value_checks] using h.2⟩
@@ -723,10 +723,9 @@ theorem ValChecks.adt {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
     (h : ValChecks O (.Program fs cs ss is eqs ft) gt (.ADTType s tps) (.ADTV c vt vs)) :
     ∃ Fs, field_types cs ss s tps c = some Fs ∧
       ValChecks O (.Program fs cs ss is eqs ft) gt (.TupleType (erase_all Fs)) (.TupleV vs) := by
-  obtain ⟨L, w, hE, h⟩ := h
-  obtain ⟨ws, rfl, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
+  obtain ⟨L, w, hw, h⟩ := h
+  obtain ⟨ws, rfl, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
   rw [value_checks] at h
-  simp only at h
   split at h
   · next Fs hF =>
     simp only [Bool.and_eq_true] at h
@@ -738,9 +737,9 @@ theorem all_check_mem {gt : List Instance} {L : List LambdaEntry} {t : Ty} {x : 
     ∀ {xs ys : List Value}, equiv_values xs ys = true → all_check O P gt L t ys = true → x ∈ xs →
       ValChecks O P gt t x
   | [], _, _, _, hx => by cases hx
-  | y :: ys, [], hE, _, _ => by cases hE
+  | y :: ys, [], hE, _, _ => by simp at hE
   | y :: ys, z :: zs, hE, h, hx => by
-    simp only [equiv_values, Bool.and_eq_true] at hE
+    simp only [Inox.Equivalent.values_cons, Bool.and_eq_true] at hE
     rw [all_check, Bool.and_eq_true] at h
     rcases List.mem_cons.1 hx with rfl | hx
     · exact ⟨L, z, hE.1, h.1⟩
@@ -748,8 +747,8 @@ theorem all_check_mem {gt : List Instance} {L : List LambdaEntry} {t : Ty} {x : 
 
 theorem ValChecks.set {gt : List Instance} {A t : Ty} {xs : List Value}
     (h : ValChecks O P gt (.SetType A) (.SetV t xs)) : ∀ x ∈ xs, ValChecks O P gt A x := by
-  obtain ⟨L, w, hE, h⟩ := h
-  obtain ⟨u, ys, rfl, -, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
+  obtain ⟨L, w, hw, h⟩ := h
+  obtain ⟨u, ys, rfl, -, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
   simp only [value_checks, Bool.and_eq_true] at h
   exact fun x hx => all_check_mem hE h.1.2 hx
 
@@ -757,7 +756,7 @@ theorem map_check_mem {gt : List Instance} {L : List LambdaEntry} {A B : Ty} {a 
     ∀ {xs ys : List MapEntry}, equiv_map xs ys = true → map_check O P gt L A B ys = true →
       MapEntry.MapEntry a b ∈ xs → ValChecks O P gt A a ∧ ValChecks O P gt B b
   | [], _, _, _, hx => by cases hx
-  | _ :: _, [], hE, _, _ => by cases hE
+  | _ :: _, [], hE, _, _ => by simp at hE
   | .MapEntry c d :: ys, .MapEntry c' d' :: zs, hE, h, hx => by
     simp only [equiv_map, Bool.and_eq_true] at hE
     rw [map_check, Bool.and_eq_true, Bool.and_eq_true] at h
@@ -768,8 +767,8 @@ theorem map_check_mem {gt : List Instance} {L : List LambdaEntry} {A B : Ty} {a 
 theorem ValChecks.map {gt : List Instance} {A B k t : Ty} {xs : List MapEntry} {d : Value}
     (h : ValChecks O P gt (.MapType A B) (.MapV k t xs d)) : ValChecks O P gt B d ∧
       ∀ a b, MapEntry.MapEntry a b ∈ xs → ValChecks O P gt A a ∧ ValChecks O P gt B b := by
-  obtain ⟨L, w, hE, h⟩ := h
-  obtain ⟨k2, t2, ys, e, rfl, -, -, hE, hd⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
+  obtain ⟨L, w, hw, h⟩ := h
+  obtain ⟨k2, t2, ys, e, rfl, -, -, hE, hd⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
   simp only [value_checks, Bool.and_eq_true] at h
   exact ⟨⟨L, e, hd, h.1.2.2⟩, fun a b hm => map_check_mem hE h.1.2.1 hm⟩
 
