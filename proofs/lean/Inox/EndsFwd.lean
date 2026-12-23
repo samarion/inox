@@ -433,6 +433,17 @@ def StuckAt (A A' : Asm) (n : Int) (Te : Nat → Ty → Prop) (Γ : Id → Optio
   ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' → ∀ fuel : Int, fuel ≤ n →
     fevalA A noGraph O Ps fuel env e = .Stuck → Ev fun f => fevalA A' noGraph O P f env' e' = .Stuck
 
+variable (O Ps P N R E T0 Ko S) in
+/-- `StuckAt` of each of the expressions `es` and its encoding in `es'`: what the induction gives of
+the components of a tuple, for constructs that evaluate them in another order than the tuple, or
+one at a time. -/
+def StuckEach (A A' : Asm) (n : Int) (Te : Nat → Ty → Prop) (Γ : Id → Option Kind) :
+    List Expr → List Expr → Prop
+  | [], [] => True
+  | e :: es, e' :: es' => StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e' ∧
+    StuckEach A A' n Te Γ es es'
+  | _, _ => False
+
 variable (O Ps P N R E T0 Ko S inv bi eq b1 b2) in
 /-- What the steps of the induction of `stuck_fwd` assume: the hypotheses of the theorem, and the
 theorem below the fuel `n`. -/
