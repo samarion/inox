@@ -577,7 +577,7 @@ theorem eq_vars_pair {tys1 tys2 : List TypeBinding} (cs : List Constructor) (ss 
     eq_vars cs ss c1 e = eq_vars cs ss c2 f := by
   simp only [eq_vars]
   exact decide_eq_decide.2 (vars_pair (fun o => match o with
-    | some t => eq_type ss (eq_sorts cs ss) [] t
+    | some t => eq_type ss (eq_sorts cs ss) t
     | none => false) h hc)
 
 theorem is_error_pair {tys1 tys2 : List TypeBinding} {rho ps : List IdPair} {e f : Expr} (h : pair_expr tys1 tys2 rho e f = some ps) :

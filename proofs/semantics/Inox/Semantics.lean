@@ -3510,13 +3510,13 @@ def same_upto (O : Oracle) (P : Program) (n : Int) (a : Value) (b : Value) : Boo
     | (Value.BagV _ xs) =>
       (match b with
       | (Value.BagV _ ys) =>
-        ((same_counts O P n xs ys) && (same_counts O P n ys xs))
+        ((same_counts O P n List.nil xs ys) && (same_counts O P n List.nil ys xs))
       | _ =>
         false)
     | (Value.MapV _ _ xs d) =>
       (match b with
       | (Value.MapV _ _ ys e) =>
-        ((same_upto O P n d e) && ((same_entries_of O P n xs ys e) && (same_entries_of O P n ys xs d)))
+        ((same_upto O P n d e) && ((same_entries_of O P n List.nil xs ys e) && (same_entries_of O P n List.nil ys xs d)))
       | _ =>
         false)
     | (Value.ADTV c _ xs) =>
@@ -3565,13 +3565,22 @@ def same_subset (O : Oracle) (P : Program) (n : Int) (xs : List Value) (ys : Lis
     ((same_member O P n ys x) && (same_subset O P n rest ys)))
 termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
 
-def same_counts (O : Oracle) (P : Program) (n : Int) (xs : List BagEntry) (ys : List BagEntry) : Bool :=
+def same_counts (O : Oracle) (P : Program) (n : Int) (seen : List BagEntry) (xs : List BagEntry) (ys : List BagEntry) : Bool :=
   (match xs with
   | List.nil =>
     true
   | (List.cons (BagEntry.BagEntry x k) rest) =>
-    ((decide ((same_count O P n ys x) = k)) && (same_counts O P n rest ys)))
-termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
+    (((same_element O P n seen x) || (decide ((k + (same_count O P n rest x)) = (same_count O P n ys x)))) && (same_counts O P n (List.cons (BagEntry.BagEntry x k) seen) rest ys)))
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+
+def same_element (O : Oracle) (P : Program) (n : Int) (seen : List BagEntry) (x : Value) : Bool :=
+  (match seen with
+  | List.nil =>
+    false
+  | (List.cons (BagEntry.BagEntry y _) rest) =>
+    ((same_upto O P n x y) || (same_element O P n rest x)))
+termination_by (n.toNat, sizeOf seen + sizeOf x, 0)
 
 def same_count (O : Oracle) (P : Program) (n : Int) (ys : List BagEntry) (v : Value) : Int :=
   (match ys with
@@ -3584,13 +3593,22 @@ def same_count (O : Oracle) (P : Program) (n : Int) (ys : List BagEntry) (v : Va
       (same_count O P n rest v)))
 termination_by (n.toNat, sizeOf ys + sizeOf v, 0)
 
-def same_entries_of (O : Oracle) (P : Program) (n : Int) (xs : List MapEntry) (ys : List MapEntry) (e : Value) : Bool :=
+def same_entries_of (O : Oracle) (P : Program) (n : Int) (seen : List MapEntry) (xs : List MapEntry) (ys : List MapEntry) (e : Value) : Bool :=
   (match xs with
   | List.nil =>
     true
   | (List.cons (MapEntry.MapEntry k v) rest) =>
-    ((same_entry O P n ys e k v) && (same_entries_of O P n rest ys e)))
-termination_by (n.toNat, sizeOf xs + sizeOf ys + sizeOf e, 0)
+    (((same_key O P n seen k) || (same_entry O P n ys e k v)) && (same_entries_of O P n (List.cons (MapEntry.MapEntry k v) seen) rest ys e)))
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys + sizeOf e, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+
+def same_key (O : Oracle) (P : Program) (n : Int) (seen : List MapEntry) (k : Value) : Bool :=
+  (match seen with
+  | List.nil =>
+    false
+  | (List.cons (MapEntry.MapEntry k2 _) rest) =>
+    ((same_upto O P n k k2) || (same_key O P n rest k)))
+termination_by (n.toNat, sizeOf seen + sizeOf k, 0)
 
 def same_entry (O : Oracle) (P : Program) (n : Int) (ys : List MapEntry) (e : Value) (k : Value) (v : Value) : Bool :=
   (match ys with
@@ -3890,7 +3908,7 @@ def sort_arity_fits (ss : List ADTSort) (s : Id) (tps : List Ty) : Bool :=
     false)
 
 mutual
-def eq_type (ss : List ADTSort) (es : List Id) (vs : List Id) (t : Ty) : Bool :=
+def eq_type (ss : List ADTSort) (es : List Id) (t : Ty) : Bool :=
   (match t with
   | Ty.IntegerType =>
     true
@@ -3910,39 +3928,43 @@ def eq_type (ss : List ADTSort) (es : List Id) (vs : List Id) (t : Ty) : Bool :=
     true
   | Ty.RoundingModeType =>
     true
-  | (Ty.TypeParameter x) =>
-    (mem_id x vs)
+  | (Ty.TypeParameter _) =>
+    true
   | (Ty.TupleType ts) =>
-    (eq_types ss es vs ts)
+    (eq_types ss es ts)
+  | (Ty.SetType u) =>
+    (eq_type ss es u)
   | (Ty.BagType u) =>
-    (eq_type ss es vs u)
+    (eq_type ss es u)
+  | (Ty.MapType k w) =>
+    ((eq_type ss es k) && (eq_type ss es w))
   | (Ty.ADTType s tps) =>
-    ((sort_has_equality ss s) || (((mem_id s es) && (sort_arity_fits ss s tps)) && (eq_types ss es vs tps)))
+    ((sort_has_equality ss s) || (((mem_id s es) && (sort_arity_fits ss s tps)) && (eq_types ss es tps)))
   | _ =>
     false)
 
-def eq_types (ss : List ADTSort) (es : List Id) (vs : List Id) (ts : List Ty) : Bool :=
+def eq_types (ss : List ADTSort) (es : List Id) (ts : List Ty) : Bool :=
   (match ts with
   | List.nil =>
     true
   | (List.cons t rest) =>
-    ((eq_type ss es vs t) && (eq_types ss es vs rest)))
+    ((eq_type ss es t) && (eq_types ss es rest)))
 end
 
-def all_eq_types (ss : List ADTSort) (es : List Id) (vs : List Id) (ts : List Ty) : Bool :=
-  (eq_types ss es vs ts)
+def all_eq_types (ss : List ADTSort) (es : List Id) (ts : List Ty) : Bool :=
+  (eq_types ss es ts)
 
-def ctors_fields_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id) (tparams : List Id) : Bool :=
+def ctors_fields_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id) : Bool :=
   (match cs with
   | List.nil =>
     true
   | (List.cons (Constructor.Constructor _ s2 fs) rest) =>
-    (((!(decide (s2 = s))) || (all_eq_types ss es tparams (param_types fs))) && (ctors_fields_eq rest ss es s tparams)))
+    (((!(decide (s2 = s))) || (all_eq_types ss es (param_types fs))) && (ctors_fields_eq rest ss es s)))
 
 def sort_fields_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id) : Bool :=
   (match (lookup_sort ss s) with
-  | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-    (ctors_fields_eq cs ss es s tparams)
+  | (Result.Ok _) =>
+    (ctors_fields_eq cs ss es s)
   | _ =>
     false)
 
@@ -4032,7 +4054,7 @@ def ctx_vars (ctx : List Param) (e : Expr) : Bool :=
 def eq_vars (cs : List Constructor) (ss : List ADTSort) (ctx : List Param) (e : Expr) : Bool :=
   (decide (∀ (z : Id), ((!(occurs_free z e)) || (match (ctx_type ctx z) with
     | (Option.some t) =>
-      (eq_type ss (eq_sorts cs ss) List.nil t)
+      (eq_type ss (eq_sorts cs ss) t)
     | Option.none =>
       false)) = true))
 
@@ -4067,54 +4089,10 @@ def boolean_of (a : Option Ty) : Option Ty :=
   | Option.none =>
     Option.none)
 
-mutual
-def elem_eq_type (ss : List ADTSort) (es : List Id) (t : Ty) : Bool :=
-  (match t with
-  | Ty.IntegerType =>
-    true
-  | Ty.BooleanType =>
-    true
-  | Ty.UnitType =>
-    true
-  | Ty.CharType =>
-    true
-  | Ty.RealType =>
-    true
-  | Ty.StringType =>
-    true
-  | (Ty.BVType _ _) =>
-    true
-  | (Ty.FPType _ _) =>
-    true
-  | Ty.RoundingModeType =>
-    true
-  | (Ty.TypeParameter _) =>
-    true
-  | (Ty.TupleType ts) =>
-    (elem_eq_types ss es ts)
-  | (Ty.SetType u) =>
-    (elem_eq_type ss es u)
-  | (Ty.BagType u) =>
-    (elem_eq_type ss es u)
-  | (Ty.MapType k w) =>
-    ((elem_eq_type ss es k) && (elem_eq_type ss es w))
-  | (Ty.ADTType s tps) =>
-    ((sort_has_equality ss s) || (((mem_id s es) && (sort_arity_fits ss s tps)) && (elem_eq_types ss es tps)))
-  | _ =>
-    false)
-
-def elem_eq_types (ss : List ADTSort) (es : List Id) (ts : List Ty) : Bool :=
-  (match ts with
-  | List.nil =>
-    true
-  | (List.cons t rest) =>
-    ((elem_eq_type ss es t) && (elem_eq_types ss es rest)))
-end
-
 def bag_elem_type (P : Program) (t : Ty) : Bool :=
   (match P with
   | (Program.Program _ cs ss _ _ _) =>
-    (elem_eq_type ss (eq_sorts cs ss) t))
+    (eq_type ss (eq_sorts cs ss) t))
 
 def set_op_type (a : Option Ty) (b : Option Ty) : Option Ty :=
   (match a with
@@ -4462,7 +4440,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         | (Option.some fs) =>
           (match (type_of_list P gt sub ctx args) with
           | (Option.some ats) =>
-            (if _h : (((invariant_ok ss gt s tps2) = true) ∧ (ats = (erase_all fs))) ∧ ((¬ ((sort_has_equality ss s) = true)) ∨ ((eq_types ss (eq_sorts cs ss) List.nil fs) = true)) then
+            (if _h : (((invariant_ok ss gt s tps2) = true) ∧ (ats = (erase_all fs))) ∧ ((¬ ((sort_has_equality ss s) = true)) ∨ ((eq_types ss (eq_sorts cs ss) fs) = true)) then
               (Option.some (Ty.ADTType s tps2))
             else
               Option.none)
@@ -7889,13 +7867,13 @@ def same_upto_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int)
     | (Value.BagV _ xs) =>
       (match b with
       | (Value.BagV _ ys) =>
-        ((same_counts_with O qa P n xs ys) && (same_counts_with O qa P n ys xs))
+        ((same_counts_with O qa P n List.nil xs ys) && (same_counts_with O qa P n List.nil ys xs))
       | _ =>
         false)
     | (Value.MapV _ _ xs d) =>
       (match b with
       | (Value.MapV _ _ ys e) =>
-        ((same_upto_with O qa P n d e) && ((same_entries_of_with O qa P n xs ys e) && (same_entries_of_with O qa P n ys xs d)))
+        ((same_upto_with O qa P n d e) && ((same_entries_of_with O qa P n List.nil xs ys e) && (same_entries_of_with O qa P n List.nil ys xs d)))
       | _ =>
         false)
     | (Value.ADTV c _ xs) =>
@@ -7944,13 +7922,22 @@ def same_subset_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : In
     ((same_member_with O qa P n ys x) && (same_subset_with O qa P n rest ys)))
 termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
 
-def same_counts_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (xs : List BagEntry) (ys : List BagEntry) : Bool :=
+def same_counts_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (seen : List BagEntry) (xs : List BagEntry) (ys : List BagEntry) : Bool :=
   (match xs with
   | List.nil =>
     true
   | (List.cons (BagEntry.BagEntry x k) rest) =>
-    ((decide ((same_count_with O qa P n ys x) = k)) && (same_counts_with O qa P n rest ys)))
-termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
+    (((same_element_with O qa P n seen x) || (decide ((k + (same_count_with O qa P n rest x)) = (same_count_with O qa P n ys x)))) && (same_counts_with O qa P n (List.cons (BagEntry.BagEntry x k) seen) rest ys)))
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+
+def same_element_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (seen : List BagEntry) (x : Value) : Bool :=
+  (match seen with
+  | List.nil =>
+    false
+  | (List.cons (BagEntry.BagEntry y _) rest) =>
+    ((same_upto_with O qa P n x y) || (same_element_with O qa P n rest x)))
+termination_by (n.toNat, sizeOf seen + sizeOf x, 0)
 
 def same_count_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (ys : List BagEntry) (v : Value) : Int :=
   (match ys with
@@ -7963,13 +7950,22 @@ def same_count_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int
       (same_count_with O qa P n rest v)))
 termination_by (n.toNat, sizeOf ys + sizeOf v, 0)
 
-def same_entries_of_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (xs : List MapEntry) (ys : List MapEntry) (e : Value) : Bool :=
+def same_entries_of_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (seen : List MapEntry) (xs : List MapEntry) (ys : List MapEntry) (e : Value) : Bool :=
   (match xs with
   | List.nil =>
     true
   | (List.cons (MapEntry.MapEntry k v) rest) =>
-    ((same_entry_with O qa P n ys e k v) && (same_entries_of_with O qa P n rest ys e)))
-termination_by (n.toNat, sizeOf xs + sizeOf ys + sizeOf e, 0)
+    (((same_key_with O qa P n seen k) || (same_entry_with O qa P n ys e k v)) && (same_entries_of_with O qa P n (List.cons (MapEntry.MapEntry k v) seen) rest ys e)))
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys + sizeOf e, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+
+def same_key_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (seen : List MapEntry) (k : Value) : Bool :=
+  (match seen with
+  | List.nil =>
+    false
+  | (List.cons (MapEntry.MapEntry k2 _) rest) =>
+    ((same_upto_with O qa P n k k2) || (same_key_with O qa P n rest k)))
+termination_by (n.toNat, sizeOf seen + sizeOf k, 0)
 
 def same_entry_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (ys : List MapEntry) (e : Value) (k : Value) (v : Value) : Bool :=
   (match ys with

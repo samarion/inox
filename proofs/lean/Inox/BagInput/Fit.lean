@@ -93,10 +93,11 @@ noncomputable def K0 (C : Coverage) : EncCfg where
   fresh := freshOf
 
 /-- The types whose bags the encoder takes past those of the coverage: those that don't mention the
-datatype of the encoder (`noBag`) and whose kind has neither functions nor propositions in it
-(`foKind`). The rule of typing on the elements of bags (`bag_elem_type`) is to give the second. -/
+datatype of the encoder (`noBag`), whose kind has neither functions nor propositions in it
+(`foKind`), and without type parameters (`closedTy`), so that type bindings don't change them. The
+rule of typing on the elements of bags (`bag_elem_type`) is to give the second. -/
 noncomputable def okTy (C : Coverage) (u : Ty) : Bool :=
-  noBag C.names u && foKind (fun _ => true) (kindOf (K0 C) u)
+  noBag C.names u && foKind (fun _ => true) (kindOf (K0 C) u) && closedTy u
 
 /-- Whether the encoder takes the bags of the elements of type `t` (`okTy` of its erasure). -/
 noncomputable def elemOkOf (C : Coverage) (t : Ty) : Bool := okTy C (erase t)
