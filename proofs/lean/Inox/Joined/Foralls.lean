@@ -1841,17 +1841,6 @@ theorem tup_pick {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes
   rw [vks_prims hks hwv' hvks] at hl
   exact ⟨vs, ks, hks, hwv', hux, hp1, hn1, hl⟩
 
-/-- Typings at types that are the same up to the names of their bound variables, and have no free
-variables, are equivalent questions, whatever the environments. -/
-theorem sq_has_type_alpha {P : Program} {tys : List TypeBinding} {v1 v2 : List Binding}
-    {v : Value} {T' T : Ty} (h : pair_type tys tys [] T' T = some []) :
-    QEquiv.SQ (.has_type P (.Env tys v1) v T') (.has_type P (.Env tys v2) v T) :=
-  .inr (.step (.has_type (Equivalent.eqv_refl v) ⟨tys, tys, v1, v2, [], rfl, rfl, [], h,
-    fun x y qs hq hm => by
-      simp only [pair_var, Option.some.injEq] at hq
-      subst hq
-      exact absurd (hm _ List.mem_cons_self) (by simp)⟩))
-
 /-- Where `e` holds, what `trueCheck` lowers it to holds, where the variables of the query that
 its quantifiers bind are of values of their types. -/
 theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
@@ -3195,11 +3184,12 @@ theorem parSort_sigma {D : List Data} {Q : List Id} {M : List (Ty × Id)} {τ : 
   · cases h
 
 /-- The parameters of the uninterpreted functions whose refinements the lowering guards have sorts in
-the query (`parSort`), whose values their typing symbols decide, or are sets or maps of `collTy`. -/
+the query (`parSort`), whose values their typing symbols decide, or are function values that the link applies, or sets or
+maps of `collTy`. -/
 def guardSortsOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   R.total || (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) &&
     L.ur.all fun (f, _) => match R.unintTys.find? (·.1 == f) with
-    | some (_, _, .PiType ps _) => (param_types ps).all fun T => freeArg R.ctors R.sorts T ||
+    | some (_, _, .PiType ps _) => (param_types ps).all fun T => L.freePar R T || L.fnPar R T ||
         collTy R.funs R.ctors R.sorts T ||
         (parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T).isSome
     | _ => true
@@ -3322,15 +3312,15 @@ def fnTypedAsm (R : InputRead) (L : Link) (g q : Id) : Bool :=
     | some T => isFnTy (R.tyOf x T) && closedIn 100 [] (R.tyOf x T) &&
       (match L.ctx R x, L.tys.find? (·.1 == g) with
         | some (.Variable q', k), some (_, k', T') =>
-          q' == q && symKind k' k && Inox.Lowered.tyEq 100 T' (R.tyOf x T) && L.fnKindOk R T' k
+          q' == q && symKind k' k && tyAlpha T' (R.tyOf x T) && L.fnKindOk R T' k
         | _, _ => false)
     | none => false
 
 /-- The variables of the query that typing symbols of the link type: `(q, g)` where the input
 variable `x`, whose type `R.tyOf x T` is no function type, is the variable `q` of the query at the kind
-`k` (`Link.ctx`), and the first entry of `g` in `tys` is `(g, k', R.tyOf x T)`, the type of `x` with
-its refinements, which mentions no variable, at a kind `k'` that relates values as `k` does
-(`symKind`); or, where it is a
+`k` (`Link.ctx`), and the first entry of `g` in `tys` is `(g, k', T')`, where `T'` is the type of `x`
+with its refinements, which mentions no variable, up to the names that it binds (`tyAlpha`), at a kind
+`k'` that relates values as `k` does (`symKind`); or, where it is a
 closed type of function values, `g` is the first typing symbol of the link of that type that holds
 of the lowering `q` of `x` (`fnTypedAsm`). -/
 def Link.typedVars (L : Link) (R : InputRead) : List (Id × Id) :=
@@ -3339,11 +3329,11 @@ def Link.typedVars (L : Link) (R : InputRead) : List (Id × Id) :=
     | some T, some (.Variable q, k) =>
       if isFnTy (R.tyOf x T) then (L.tys.find? fun t => fnTypedAsm R L t.1 q).map fun t => (q, t.1)
       else
-      match L.tys.find? (fun t => symKind t.2.1 k && Inox.Lowered.tyEq 100 t.2.2 (R.tyOf x T)) with
+      match L.tys.find? (fun t => symKind t.2.1 k && tyAlpha t.2.2 (R.tyOf x T)) with
       | some (g, _, _) =>
         match L.tys.find? (·.1 == g) with
         | some (_, k', T') =>
-          if symKind k' k && Inox.Lowered.tyEq 100 T' (R.tyOf x T) &&
+          if symKind k' k && tyAlpha T' (R.tyOf x T) &&
               closedIn 100 [] (R.tyOf x T) && L.fnKindOk R T' k then some (q, g) else none
         | none => none
       | none => none
@@ -5200,7 +5190,7 @@ def leafTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
       closedIn 100 [] T &&
       (match Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ es, L.tys.find? (·.1 == g) with
         | some (e'', k), some (_, k', T') => Inox.Lowered.exprEq 1000 e'' e' && symKind k' k &&
-          Inox.Lowered.tyEq 100 T' T && L.fnKindOk R T' k
+          tyAlpha T' T && L.fnKindOk R T' k
         | _, _ => false)
     | _ => false) ||
   (match T with
@@ -5936,8 +5926,38 @@ theorem withRefs_refinements {R : InputRead} {r : TermSteps} (L : Link) :
 theorem withRefs_ctors {R : InputRead} {r : TermSteps} (L : Link) :
     ((L.withRefs R r).sig R).ctors = (L.sig R).ctors := rfl
 
+section
+variable {R : InputRead} {L : Link} {ur : List (Id × List Id × Id × Expr)} {rf : List Id}
+
+mutual
+theorem argN_refs : ∀ T : Ty, ({ L with ur := ur, rf := rf } : Link).argN R T = L.argN R T
+  | .RefinementType _ T _ => by simp only [Link.argN, argN_refs T]
+  | .TupleType Ts => by simp only [Link.argN, argNs_refs Ts]
+  | .SetType E => by simp only [Link.argN, argN_refs E]; rfl
+  | .MapType A B => by simp only [Link.argN, argN_refs B]; rfl
+  | .FunctionType _ _ | .ADTType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType
+  | .RealType | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
+  | .BagType _ | .PropType | .PiType _ _ | .SigmaType _ _ => by simp only [Link.argN]; rfl
+
+theorem argNs_refs : ∀ Ts : List Ty, ({ L with ur := ur, rf := rf } : Link).argNs R Ts = L.argNs R Ts
+  | [] => by simp only [Link.argNs]
+  | T :: Ts => by simp only [Link.argNs, argN_refs T, argNs_refs Ts]
+end
+
+theorem refPar_refs : ({ L with ur := ur, rf := rf } : Link).refPar R = L.refPar R := by
+  funext b T
+  simp only [Link.refPar, Link.argC, argN_refs]
+  rfl
+
+theorem refsOf_refs : ({ L with ur := ur, rf := rf } : Link).refsOf R = L.refsOf R := by
+  unfold Link.refsOf
+  simp only [refPar_refs]
+  rfl
+
+end
+
 theorem withRefs_ur {R : InputRead} {r : TermSteps} (L : Link) :
-    (L.withRefs R r).ur = (L.withRefs R r).refsOf R := rfl
+    (L.withRefs R r).ur = (L.withRefs R r).refsOf R := refsOf_refs.symm
 
 /-- `linkCheckAt` of the link `L`, or of it where the lowering assumes the refinements of results
 of calls (`Link.withRefs`), which universal quantifiers can't be lowered with. -/

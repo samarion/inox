@@ -216,6 +216,24 @@ theorem typingGS_of_open {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     (decide_eq_true (show ∃ u', trV D u' = trV D v' ∧
       (TypingAt O Ps K C env k T u' ∨ OpenAt O Ps K C env k T u') from ⟨v', rfl, .inr h⟩))
 
+open Classical in
+/-- `typingGS_true_or` with either meaning of the typing symbol. -/
+theorem typingGB_true_or {opn : Bool} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value}
+    (h : typingGB opn D O Ps K C env k T [w] = .Ok (.BoolV true)) :
+    ∃ v', trV D v' = trV D w ∧ ∃ k', k.like k' = true ∧ ∃ v,
+      (O.has_type Ps env v T = true ∨ OpenFn O Ps env T v) ∧ VK K C k' v v' := by
+  obtain ⟨v', he, ⟨k', hk, v, ht, hv⟩ | ⟨-, k', hk, v, ht, hv⟩⟩ := typingGB_true h
+  · exact ⟨v', he, k', hk, v, .inl ht, hv⟩
+  · exact ⟨v', he, k', hk, v, .inr ht, hv⟩
+
+/-- `typingGS_true` with either meaning of the typing symbol. -/
+theorem typingGB_noFn {opn : Bool} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value} (hT : isFnTy T = false)
+    (h : typingGB opn D O Ps K C env k T [w] = .Ok (.BoolV true)) :
+    ∃ v', trV D v' = trV D w ∧ ∃ k', k.like k' = true ∧ ∃ v, LTyped O Ps K C env k' T v v' :=
+  typingGS_true hT (typingGB_eq hT ▸ h)
+
 /-- Where the SMT values of a type of values other than function values are those of one value each
 (`trV` is injective on them), `typingGS` is `typingG`. -/
 theorem typingGS_eq {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
