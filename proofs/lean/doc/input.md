@@ -339,7 +339,7 @@ rules:
 
 | Rule | What a step may do |
 | --- | --- |
-| `logic` | Three-valued propositional reasoning over the atoms of the subterm that the step rewrites, under the facts of the path to it, once the variables of its lets are their values, and where a quantifier of a double negation is one of what it negates. |
+| `logic` | Three-valued propositional reasoning over the atoms of the subterm that the step rewrites, under the facts of the path to it, once the variables of its lets are their values, and where a quantifier of a double negation is one of what it negates. Also sums and products that are grouped in another way, as in `(+ m a a)` for `(m + a) + a`, of integers, reals and bit-vectors (`Steps/Assoc.lean`). |
 | `select` | The selection of a field of a construction is the argument of the field, and that of a component of a tuple that is constructed is the component. |
 | `bind` | A let of a subterm that the term always evaluates, to a variable that it doesn't mention. |
 | `expand` | A variable is the value of its let. |
@@ -391,7 +391,9 @@ applications, memberships, insertions, conditionals, lets, implications,
 assumptions, conjunctions, disjunctions, the bodies of quantifiers and the
 fields of constructions of sorts without invariants. Where functions aren't
 compared, they are also taken in the values of lets and the bodies of lambdas,
-where a variable bound to a lambda of a ground body is that lambda.
+where a variable bound to a lambda of a ground body is that lambda. In the body of
+a let, a variable bound to a lambda, also one that captures variables, is that
+lambda, as long as no let in between binds a variable of it (`letFacts`).
 Where they are compared by their values, `select` and `logic` are also taken
 in the bodies of the lambdas of extensional equalities, under the connectives of
 propositions, where the step keeps the results both ways (`revCheck`) and both
@@ -1544,16 +1546,28 @@ its parts (`buildClauses_sound`), in programs of partial functions too, as the
 predicates are among those that evaluate to a Boolean (`negs`). The conditions on literals are evaluated
 (`groundVal`, [`TypedTerms/Literals.lean`](../Inox/TypedTerms/Literals.lean)), as
 no assumption of the certificate says that `(> 1 0)`: the clause for `1` at the
-positive integers is `(typing.T 1)`. A set of elements of any type is of a type of sets
+positive integers is `(typing.T 1)`. A value without parts is of its type where it is of the range of
+the type (`leafAlts_ok`, [`TypedTerms/Leaves.lean`](../Inox/TypedTerms/Leaves.lean)): the bits of a
+floating-point number are not those of a NaN other than that of the semantics, and those of a rounding
+mode are at most `4`.
+A set of elements of any type is of a type of sets
 where it is empty, or where the element that Logos chooses of it
 is of the type of the elements and the others are a typed set, and a set of one element and a union
 are where their parts are (`setAlts`, `setElems_typed`,
 [`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). The semantics asks that the
 elements without functions are distinct, which it finds by their normal forms (`eqC2_typed`,
 [`TypedTerms/Compared.lean`](../Inox/TypedTerms/Compared.lean)): elements whose type reaches a bag,
-or a datatype with an equality of its own, have no such clauses. Where the elements are not
+or a datatype with an equality of its own, have no such clauses, and bags and function values
+are elements only where typing symbols hold of them. Where the elements are not
 primitive, a typing symbol says that a set is typed only as a premise of typings that need no
 value of the type of the query (`setSymKind`).
+A map is of a type of maps where its parts are (`mapAlts`, `mapIs_typed`,
+[`TypedTerms/MapParts.lean`](../Inox/TypedTerms/MapParts.lean)): a constant map where its value is,
+and an updated map where the key, the value and the map are, this one by its own parts or by a typing
+symbol. The keys are of types that reach no function (`foV_typed`), and of kinds whose equality the
+lowering keeps (`KeyOk`), as an update takes the place of the entry of an equal key. The keys and the
+values are of types of the query without reals, whose values in a model need not be those of Inox. A map
+that is neither constant nor updated is typed only by a typing symbol.
 
 ### Quantifiers that are false
 

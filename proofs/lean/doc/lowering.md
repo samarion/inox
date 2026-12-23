@@ -230,6 +230,16 @@ code through the graph `h` of their type (`mkClo`). Both cover every type of fun
   A name of the query may stand for several lambdas of the input that are the same up to the names
   of the variables that they bind (`LSig.lamRens`, `Link.lr`): `Inox.Alpha.lamAlpha` compares them
   as the semantics does, so that their closures over the same values are of one class.
+- **Captured values.** The call that stands for a lambda takes each captured value at the kind of the
+  type of its variable (`argK`, `LSig.lamKind`, `capAt`). This kind gives the typing of its values
+  and their classes, so that the values that the code of the closure stands for are of the classes
+  of those that the lambda captures (`lamArgs_dec` in
+  [`Applications.lean`](../Inox/Joined/Applications.lean)). It isn't asked that the lowering keeps
+  their equality: captured values may be sets, maps, tuples and values of datatypes with function
+  values in them. The parameters of functions that lambdas capture have these kinds, too, so the
+  arguments of the calls are of them. For the results of operations, `shapeK`
+  ([`Shape.lean`](../Inox/Lowered/Shape.lean)) gives the kind of Booleans, of literal strings and of
+  unsigned bit-vectors.
 - **Quantifiers over function values.** A quantifier of the input over the function values of a type
   is one over the integers in the query (`dataParam`, `LSig.qfn`). It is lowered because every
   integer stands for a function value of the type: the one it is the code of, or else a default one

@@ -179,9 +179,9 @@ theorem bodyStep_keeps (hO : O.Sound) (hA : Inox.FLocal.ALocal As)
         · rw [hp] at h; cases h
         · exact revCheck_equiv hP' hr h
     · cases ht
-  exact ⟨rewriteAt_refines hO (fun Fs t t' ht => (key Fs t t' ht).1)
+  exact ⟨rewriteAt_refines hO hA (fun Fs t t' ht => (key Fs t t' ht).1)
       (fun Fs t t' ht hq => (key Fs t t' ht).2.1 hq) _ _ _ _ h,
-    fun hp => rewriteAt_equiv hO (fun Fs t t' ht => (key Fs t t' ht).2.2 hp) _ _ _ _ h⟩
+    fun hp => rewriteAt_equiv hO hA (fun Fs t t' ht => (key Fs t t' ht).2.2 hp) _ _ _ _ h⟩
 
 theorem bodySteps_keeps (hO : O.Sound) (hA : Inox.FLocal.ALocal As)
     (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft) {part : Bool} {Fs : List Fact} :

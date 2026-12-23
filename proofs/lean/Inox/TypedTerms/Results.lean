@@ -76,18 +76,20 @@ theorem buildX_ok {is : List Interpretation} {fe : FunctionEquality} {ft : Funct
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
+    (hkey : KeyOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C c.key)
     {Pq : Program} {G : Graph} {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C)
+    (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) {ext : Alts → Alts}
     (hext : ∀ rec, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M rec →
       RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (ext rec)) :
     ∀ n, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (buildX c ext n)
   | 0 => fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h
   | n + 1 => by
-    have ih := buildX_ok hTW hO hty hwf hD hfk hpr hcmp hG hle hcalls hext n
+    have ih := buildX_ok hTW hO hty hwf hD hfk hpr hcmp hkey hG hle hcst hcalls hext n
     intro full tenv ctx bs z k T A L hc hz hL0
     rcases List.mem_append.mp hL0 with hL | hL0
     · exact hext _ ih _ _ _ _ _ _ _ _ _ hc hz hL
@@ -98,7 +100,7 @@ theorem buildX_ok {is : List Interpretation} {fe : FunctionEquality} {ft : Funct
         rw [Bool.not_eq_true] at hf
         subst hf
         exact symAlts_ok hO hTW hG hle hcalls hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hG hle hcalls ih _ _ _ _ _ _ _ _ _ hc hz hL
+    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hG hle hcst hcalls ih _ _ _ _ _ _ _ _ _ hc hz hL
 
 /-- What `kindTo` says of the values of a type. -/
 def KindToOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)

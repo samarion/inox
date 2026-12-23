@@ -148,7 +148,7 @@ theorem linkArgs_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
   have hkt := linkKindTo_ok (r := r) (L := L) (C := codesT O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) hO hTW
   refine buildX_ok (c := linkBuild R r L) hTW hO hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-    hG fnCodes_le (hM.1 1) (fun rec hrec => ?_) 12
+    (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1) (fun rec hrec => ?_) 12
   intro full tenv ctx bs z k T B G' hc hz hG'
   rcases List.mem_append.mp hG' with hG' | hG'
   swap
@@ -732,7 +732,8 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   next hap =>
   simp only [resultApart, Bool.and_eq_true] at hap
   obtain ⟨⟨⟨⟨heq, hk1⟩, hk2⟩, hqf⟩, hpd⟩ := hap
-  have hb := build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW) hG fnCodes_le
+  have hb := build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+    (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts
     (hM.1 1) 12
   have hctx' : CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M []

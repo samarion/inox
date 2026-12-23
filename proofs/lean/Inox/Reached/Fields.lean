@@ -322,11 +322,6 @@ def apart (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) 
 which the quantifiers of the predicates would range. -/
 def propsOk (r : TermSteps) (R : List Refinement) : Bool := plainCheck r || R.isEmpty
 
-theorem propsOk_spec {r : TermSteps} {R : List Refinement} (h : propsOk r R = true) :
-    plainCheck r = false → R = [] := by
-  intro hp
-  simpa [propsOk, hp] using h
-
 /-- The check: the fresh symbols are apart from the program and the query, the certificate uses
 no predicate where the program has refinements (`propsOk`), and every fact is covered where the
 calls that evaluation goes through have values, in the program with the refinements `R`, where

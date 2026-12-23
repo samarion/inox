@@ -1078,8 +1078,8 @@ structure LSig where
   code, which holds of it (`hUn`) -/
   utyp : Id → Option Id := fun _ => none
   /-- the uninterpreted functions of the input without type arguments whose refined results the
-  lowering also guards by their typing: the typing symbol of the query of the integers or the
-  Booleans that they refine, which holds of their results (`hRef`) -/
+  lowering also guards by their typing: the typing symbol of the query of the type that they
+  refine, which holds of what their results are lowered to (`hRef`) -/
   rtyp : Id → Option Id := fun _ => none
   /-- the typing symbols of the query that hold of the results of each uninterpreted function of the
   input without type arguments, by which the lowering guards its calls (`hUn`) -/
@@ -1098,6 +1098,11 @@ structure LSig where
   with the parameters and the result of the refinement and the refinement, which the lowering
   assumes of their calls -/
   urefs : List (Id × List Id × Id × Expr) := []
+  /-- the uninterpreted functions of `urefs` that have parameters with refinements, whose results
+  are only refined where the arguments are of the types of the parameters (`RefsOk`): for each
+  parameter, the typing symbol of the query that says so of its lowered argument, if its type has
+  a refinement -/
+  uguard : Id → Option (List (Option Id)) := fun _ => none
   /-- the function of the lowered program that has no value at the arguments that a function of it
   holds of, such as the function that says where the applications of codes fail -/
   nf : Id → Option Id := fun _ => none
@@ -1158,7 +1163,7 @@ structure LSig where
   arguments of the call -/
   lamArgs : Id → List (Id × Id) := fun _ => []
   /-- the kinds of the variables of `lamArgs` of each constant of `lams`, whose values its call
-  takes (`lamK`): values whose equality the lowering keeps, passed as their lowerings, and function
+  takes: values without function values, passed as their lowerings, and function
   values, passed as their codes or as the closures that apply them, which the function of the
   constant decodes -/
   lamKind : Id → Id → LK := fun _ _ => .int
@@ -1212,12 +1217,6 @@ theorem sub_sK (S : LSig) (w : Int) : Sub (sK S w) .any = true := by unfold sK; 
 
 def zeroK (S : LSig) : LK := if S.isPartial then .int else .any
 
-/-- The kinds of the values that the lambdas of `lams` capture: those whose equality the lowering
-keeps (`eqKind`), and function values, passed as their codes or as the closures that apply them. -/
-def lamK (E : Id → Bool) : LK → Bool
-  | .code _ | .fn _ _ => true
-  | k => eqKind E k
-
 /-- `eqKind` of the kind, or of each component of the tuple of components that it is. -/
 def eqKindT (E : Id → Bool) : LK → Bool
   | .tuple ks => ks.all (eqKind E)
@@ -1243,6 +1242,34 @@ def LSig.base (S : LSig) : LSig :=
     funs := S.rfuns, urefs := [], tenv := [], merges := fun _ _ => false, consts := fun _ => false,
     fps := fun _ => none, mergeOf := fun _ _ => none, constOf := fun _ _ => none,
     fpOf := fun _ => none }
+
+/-- The calls of the typing symbols `ts` of the parameters at the lowered arguments `es`. -/
+def guardCalls (ts : List (Option Id)) (es : List Expr) : List Expr :=
+  match ts, es with
+  | some t :: ts, e :: es => .FunctionInvocation t [] [e] :: guardCalls ts es
+  | none :: ts, _ :: es => guardCalls ts es
+  | _, _ => []
+
+/-- The conjunction of `es`, which is the one expression of `es` if there is one. -/
+def andE : List Expr → Expr
+  | [e] => e
+  | es => .And es
+
+/-- The assumption `p` on the call of an uninterpreted function: `p` itself where the parameters have
+no refinements (`g` is `none`), and otherwise that `p` holds where the typing symbols of the
+parameters hold of the lowered arguments `es`. -/
+def guardedRef (g : Option (List (Option Id))) (es : List Expr) (p : Expr) : Expr :=
+  match g with
+  | none => p
+  | some ts => .Implies (andE (guardCalls ts es)) p
+
+/-- The arguments `es` that the calls of the typing symbols `ts` pass over before the last of
+them, with their lowerings `es'`. -/
+def guardFree : List (Option Id) → List Expr → List Expr → List (Expr × Expr)
+  | some _ :: ts, _ :: es, _ :: es' => guardFree ts es es'
+  | none :: ts, e :: es, e' :: es' =>
+    if ts.any (·.isSome) then (e, e') :: guardFree ts es es' else []
+  | _, _, _ => []
 
 /-- The types that are the same in all type environments: the integers and the Booleans. -/
 def atomTy : Ty → Bool

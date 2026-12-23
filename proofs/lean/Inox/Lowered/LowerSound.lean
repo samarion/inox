@@ -522,11 +522,7 @@ theorem capArgs_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
     obtain ⟨a, ha, as', has, rfl⟩ := h
     refine .cons ?_ (capArgs_spec has)
     split at ha
-    · rename_i a' k hΓ
-      split at ha
-      · rename_i hk; simp only [Bool.and_eq_true] at hk; cases ha
-        rw [LK.eqB_eq _ _ hk.1] at hΓ hk; exact ⟨hk.2, hΓ⟩
-      · cases ha
+    · next a' k hΓ => exact ⟨a', k, hΓ, ha⟩
     · cases ha
 
 theorem lowerApp_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
@@ -630,7 +626,13 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     have ihp : ∀ {e a' : Expr}, signedPrim (lower S lc n Γ e) = some a' →
         Lowers S Γ e (.BVUnsignedToSigned a') .prim :=
       fun h => signedPrim_lowers (fun _ _ hr => ih hr) h
-    cases e <;> simp only [lower, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    suffices key : ∀ {k : LK}, lowerStep S lc (lower S lc n) Γ e = some (e', k) → Lowers S Γ e e' k by
+      rcases shaped_inv h with h | ⟨h, hs⟩
+      · exact key h
+      · exact .shape (key h) hs
+    clear h k
+    intro k h
+    cases e <;> simp only [lowerStep, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq, Prod.mk.injEq, Prod.exists, reduceCtorEq] at h
     case Variable => exact .var h
     case Let x a b =>
@@ -661,14 +663,37 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         obtain ⟨rfl, rfl⟩ := h
         exact .charLit hc
       · cases h
-    case StringLiteral => obtain ⟨rfl, rfl⟩ := h; exact .strLit _
+    case StringLiteral =>
+      obtain ⟨rfl, rfl⟩ := h
+      split
+      · next hb =>
+        exact .strLitS (by
+          simpa only [List.all_eq_true, decide_eq_true_eq] using hb)
+      · exact .strLit _
     case StringConcat =>
-      obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h
-      exact .concatNil (ihk ha) (ihk hb)
+      split at h
+      · next h1 =>
+        cases h
+        obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h1
+        have ha := ihk ha
+        have hb := ihk hb
+        exact .strConcatS (.concatNil (.weaken ha rfl) (.weaken hb rfl)) ha hb
+      · obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h
+        exact .concatNil (ihk ha) (ihk hb)
     case StringLength => obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .strLen (ihk ha)
     case SubString =>
-      obtain ⟨a', ha, b', hb, c', hc, rfl, rfl⟩ := h
-      exact .substr (ihk ha) (ihk hb) (ihk hc)
+      split at h
+      · next h1 =>
+        cases h
+        simp only [substrAt, bind, pure, Option.bind_eq_some_iff, Option.some.injEq,
+          Prod.mk.injEq] at h1
+        obtain ⟨a', ha, b', hb, c', hc, rfl, rfl⟩ := h1
+        have ha := ihk ha
+        exact .substrS (.substr (.weaken ha rfl) (ihk hb) (ihk hc)) ha
+      · simp only [substrAt, bind, pure, Option.bind_eq_some_iff, Option.some.injEq,
+          Prod.mk.injEq] at h
+        obtain ⟨a', ha, b', hb, c', hc, rfl, rfl⟩ := h
+        exact .substr (ihk ha) (ihk hb) (ihk hc)
     case BVLiteral s w x =>
       cases s <;> simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true] at h
       · split at h
