@@ -3,6 +3,7 @@ import Inox.Joined.FnArgs
 import Inox.Bridge.Complete
 import Inox.Joined.AlwaysValued
 import Inox.Joined.LamHasType
+import Inox.Joined.TcvOfOpen
 import Inox.TypedTerms.FnTypes
 
 /-!
@@ -113,13 +114,8 @@ theorem typed_lam_res {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
       ∃ (n : Int) (r : Value), apply_with O qa P true n (.ClosureV ps b e) vs = .Ok r ∧ TypedV O P U r) :
     TypedV O P (.FunctionType Ts U) (.ClosureV ps b e) := by
   intro E
-  have hV : ∀ vs, openAns O (.have_types P (.Env [] E) vs Ts) = true → TCVL O P Ts vs := fun vs hv => by
-    have := tcvl_of_types hTW (tenv := []) (fun x _ T hm hs => by
-      obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-      exact tcv_of_typed hO hTW x [] T E (by
-        rw [QEquiv.resolveT_nil, erased_mem hE1 hm]
-        exact tcvTys_all.mp hTs T hm) (open_type hTW hs)) hv
-    rwa [QEquiv.resolveA_nil, hE1] at this
+  have hV : ∀ vs, openAns O (.have_types P (.Env [] E) vs Ts) = true → TCVL O P Ts vs :=
+    fun _ hv => hE1 ▸ tcvl_of_open hO hTW (hE1.symm ▸ hTs) hv
   refine typed_of_tcv_res hO hTW hTs hE1 hE2 E h (fun qa hqa vs hvs n r hr => ?_) ?_
     (congruent_of_congTy hO hTW h hTs hE1 hc1 hc2)
   · obtain ⟨m, r', hr', ht⟩ := hval qa hqa vs hvs
@@ -289,6 +285,51 @@ variable {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {P : Program} (hTW : O.
   {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
 include hO hRsp hTW hW hGT
 
+omit hRsp hTW in
+/-- The body `b` of a closure has a value at arguments of the types `Ts` of its parameters, where
+`valuedIn` finds one: in an environment of values of the types `Γ`, where the functions of `W` have
+values at arguments of its types, and so do the captured function values of `F`. -/
+theorem lam_body_value {Ts : List Ty} {ps : List Param} {b : Expr} {vars : List Binding}
+    (hE1 : erase_all Ts = Ts) {n : Nat} {σ Γ : List (Id × Ty)}
+    (hag : TyAgree σ []) (hΓ : CtxV O P Γ vars) (hB : CtxBound Γ vars (.Lambda ps b))
+    {F : List (Id × List Ty)} (hF : FunsV O P F vars) (hps : (param_ids ps).length = Ts.length)
+    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT n σ (F.filter fun p => !mem_id p.1 (param_ids ps))
+      ((param_ids ps).zip Ts ++ Γ) b = true) {vs : List Value} (hvs : TCVL O P Ts vs) :
+    ∃ bs m r, bind_all (param_ids ps) vs = .Ok bs ∧
+      CtxV O P ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) ∧
+      CtxBound ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) b ∧
+      FunsV O P (F.filter fun p => !mem_id p.1 (param_ids ps)) (append_env bs vars) ∧
+      eval O P true m (.Env [] (append_env bs vars)) b = .Ok r := by
+  obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hps.trans (tcvl_length hvs))
+  have h1 : CtxV O P ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) :=
+    ctxV_bind hΓ (by rw [hE1]; exact hvs) hbs
+  have h2 : CtxBound ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) b :=
+    CtxBound.bind hps hbs fun x hx hn => hB x (by simp [occurs_free, hx, hn])
+  have h3 : FunsV O P (F.filter fun p => !mem_id p.1 (param_ids ps)) (append_env bs vars) :=
+    funsV_bind hF hbs (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
+      simp [Inox.Canon.mem_id_iff.mpr hm] at hf
+  obtain ⟨r, ⟨m, hm⟩, -⟩ := valuedIn_sound (evalOk_of_sound hO) hW hGT n (.inr rfl) hag _ _ b
+    (append_env bs vars) hb h1 h2 h3
+  exact ⟨bs, m, r, hbs, h1, h2, h3, hm⟩
+
+omit hRsp hTW in
+/-- The applications of a closure have values at arguments of the types of its parameters, where
+`valuedIn` finds that its body has one (`lam_body_value`). -/
+theorem lam_applies {Ts : List Ty} {ps : List Param} {b : Expr} {vars : List Binding}
+    (hE1 : erase_all Ts = Ts) {n : Nat} {σ Γ : List (Id × Ty)}
+    (hag : TyAgree σ []) (hΓ : CtxV O P Γ vars) (hB : CtxBound Γ vars (.Lambda ps b))
+    {F : List (Id × List Ty)} (hF : FunsV O P F vars) (hps : (param_ids ps).length = Ts.length)
+    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT n σ (F.filter fun p => !mem_id p.1 (param_ids ps))
+      ((param_ids ps).zip Ts ++ Γ) b = true) {vs : List Value} (hvs : TCVL O P Ts vs) :
+    ∃ n r, apply O P true n (.ClosureV ps b (.Env [] vars)) vs = .Ok r := by
+  obtain ⟨bs, m, r, hbs, -, -, -, hm⟩ :=
+    lam_body_value hO hW hGT hE1 hag hΓ hB hF hps hb hvs
+  refine ⟨max m 0 + 1, r, ?_⟩
+  have h1 : ¬ max m 0 + 1 ≤ 0 := by omega
+  rw [apply]
+  simp only [h1, dite_false, hbs, Int.add_sub_cancel]
+  simpa using eval_up (evalOk_of_sound hO) (le_max_left m 0) hm
+
 /-- A closure that type checks is of the type of its values as Inox types it, where `valuedIn` finds
 that its body has a value: in an environment of values of the types `Γ`, where the functions of `W`
 have values at arguments of its types, as functions that terminate do, and so do the captured
@@ -309,16 +350,8 @@ theorem typed_lam_in {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr}
       ∀ m r, eval O P true m (.Env [] (append_env bs vars)) b = .Ok r → TCV O P U r → TypedV O P U r) :
     TypedV O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vars)) := by
   refine typed_lam_res hO hTW h hTs hE1 hE2 hc1 hc2 (fun qa hqa vs hvs => ?_)
-  obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hps.trans (tcvl_length hvs))
-  have h1 : CtxV O P ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) :=
-    ctxV_bind hΓ (by rw [hE1]; exact hvs) hbs
-  have h2 : CtxBound ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) b :=
-    CtxBound.bind hps hbs fun x hx hn => hB x (by simp [occurs_free, hx, hn])
-  have h3 : FunsV O P (F.filter fun p => !mem_id p.1 (param_ids ps)) (append_env bs vars) :=
-    funsV_bind hF hbs (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
-      simp [Inox.Canon.mem_id_iff.mpr hm] at hf
-  obtain ⟨r, ⟨m, hm⟩, -⟩ := valuedIn_sound (evalOk_of_sound hO) hW hGT n (.inr rfl) hag _ _ b
-    (append_env bs vars) hb h1 h2 h3
+  obtain ⟨bs, m, r, hbs, h1, h2, h3, hm⟩ :=
+    lam_body_value hO hW hGT hE1 hag hΓ hB hF hps hb hvs
   have hr := Inox.Truth.feval_sound_guarded_with hO hTW hqa
     (Inox.Complete.feval_of_eval hO hRsp hTW
       (eval_up (evalOk_of_sound hO) (le_max_left m 0) hm))
