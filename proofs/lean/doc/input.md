@@ -1608,13 +1608,17 @@ that say so (`typsX`, `typsX_hold`,
 domain of a quantifier over such a refinement, and has the instances at them. The same conditions
 type the arguments of uninterpreted functions and of function values (`appBuild`,
 [`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)), along with the typings that the
-typing symbols of the query give (`symRefs`).
+typing symbols of the query give (`knownRefs`): of the terms of the types without functions (`symRefs`),
+and of the tuples, sets and maps that hold function values, where the term is known to hold a value of
+the type without refinements (`deepRefs`,
+[`Joined/DeepRefs.lean`](../Inox/Joined/DeepRefs.lean)).
 
 The constant maps of the query are calls of a function that the checker declares, as Logos doesn't
 read them, and the steps of a proof that select from one are steps that it trusts. The equations of
 these selections with the values of the maps hold where the graph answers the calls with the constant
 maps, and the checker takes them as clauses (`constSelects`,
-[`Joined/ConstSelect.lean`](../Inox/Joined/ConstSelect.lean)).
+[`Joined/ConstSelect.lean`](../Inox/Joined/ConstSelect.lean)). Where the value of the map may not be one of
+Inox, as for some maps of reals and of function values, the clause has the condition of `valT_ok`.
 
 The values that `admissible` admits at a type are exactly the values of type-checked closures at
 the type without refinements (`admissible_iff_tcv`,
@@ -1689,9 +1693,8 @@ the types that are lowered to datatypes of the query (`Link.upTy`), and at refin
 such types. It doesn't at the types of maps, nor at refinements of sets, whose values may have
 elements that no value of the query has.
 
-The value of a term of the query is a value of the input for most types, but a real of a model needs
-not be a fraction. A clause for a term of a type with reals needs one of the typings that the checker
-knows already, as those of the variables and of the results of calls (`knownAlts`, `atAlts`).
+Where `valT_ok` says nothing of a term, a clause for it needs one of the typings that the checker knows
+already, as those of the results of calls (`knownAlts`, `atAlts`).
 
 A type of function values over integers and Booleans may refine its parameters and its result, as
 `(x: {x | x > 0}) => {r | r > x}` does. A function value of the type without refinements is of it unless,
