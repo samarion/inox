@@ -479,7 +479,7 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
         · have hpe := Inox.Input.pureExprCheck_sound hq
           have hl : lookup_var (env_vars (.Env [] [.Binding y w])) y = .Ok w := by
             simp [env_vars, lookup_var]
-          obtain ⟨w', hw', c, rfl⟩ := pkind_eval (A := As) (G := G) (P := Q) (fuel := 0) hO q
+          obtain ⟨w', hw', c, rfl⟩ := pkind_eval (A := As) (G := G) (P := Q) (fuel := 0) hO.toSoundRest q
             (.Env [] [.Binding y w]) _ _ (fun z k hz => by
               split at hz
               · next hzy => subst hzy; cases hz; exact ⟨w, hl, valKOf_has hO hTQ hw⟩

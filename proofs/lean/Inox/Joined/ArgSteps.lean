@@ -95,6 +95,12 @@ structure EvalOk (O : Oracle) (P : Program) : Prop where
   apply : ∀ {n m : Int}, n ≤ m → ∀ f vs, Le (apply O P true n f vs) (apply O P true m f vs)
   call : CallMono O P
 
+theorem evalOk_of_sound (hO : O.Sound) : EvalOk O P where
+  rest := hO.toSoundRest
+  eval h e env := eval_mono_all hO h e env
+  apply h f vs := Inox.Bridge.apply_mono_all hO h f vs
+  call := callMono_of_sound hO
+
 theorem evalOk_withAnswers (hO : O.Sound) (qa : Question → Bool) : EvalOk (O.withAnswers qa) P where
   rest := Oracle.soundRest_withAnswers hO.toSoundRest qa
   eval h e env := by rw [← Inox.QEquiv.eval_with_eq]; exact Inox.BridgeWith.eval_mono_all hO h e env
