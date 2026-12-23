@@ -6775,14 +6775,28 @@ def Link.withDeepTys (L : Link) (R : InputRead) (r : TermSteps) : Link :=
     else none
   { L with sy }
 
+/-- The link where the fields of function values of the instances of the datatypes that no
+function of the query applies (`Link.ψ`) are applied by the function of `Link.wa` of their type,
+such as that of the elements of a list of functions, which `Link.ψ` has then in place of
+`Link.wa`. -/
+def Link.withFieldApps (L : Link) (R : InputRead) : Link :=
+  let fields := (L.instIds R).flatMap fun i => R.ctors.flatMap fun
+    | .Constructor _ s fs => if s == L.srt i then fs.map (L.fieldKey i <| paramName ·) else []
+  let ms := fields.filterMap fun f => if (L.ψ.lookup f).isSome then none else
+    (L.fieldFnTy R f).bind fun T => (L.wa.find? fun p => tyEq 100 p.2 T).map (f, ·.1)
+  { L with ψ := L.ψ ++ ms, wa := L.wa.filter fun p => ms.all (·.2 != p.1) }
+
 /-- The link that the checks are of (`Link.chooseWith`): with names of their own for the lambdas of
 the bodies of functions where the link with them links, and otherwise without them; and with types
 for the typing symbols whose names give none (`Link.withPathTys`), with the variables for the
 truth of quantifiers (`Link.withTruths`), and with types of the query for the typing symbols of the
-types of sets, maps and tuples that hold function values (`Link.withDeepTys`). -/
+types of sets, maps and tuples that hold function values (`Link.withDeepTys`). The fields that no
+function applies have that of their type (`Link.withFieldApps`) where the link links with it. -/
 def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
   let L := (((Link.chooseWith certificate checked R r true).withPathTys checked R r).withTruths R
     r).withDeepTys R r
+  let F := L.withFieldApps R
+  if F.ψ.length != L.ψ.length && linkCheck R r F then F else
   if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
     (((Link.chooseWith certificate checked R r false).withPathTys checked R r).withTruths R
       r).withDeepTys R r
