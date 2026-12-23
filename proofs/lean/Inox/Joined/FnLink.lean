@@ -168,6 +168,7 @@ theorem cgFn_code {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program) {T : 
 theorem fnK_kfdom (h : L.kfOk R = true) {s : Id} {Us : List Ty} (hd : L.kfdom s Us = true) :
     L.fnK R (.ADTType s Us) = some (.data (L.nmE s Us)) := by
   obtain ⟨_, _, _, _, _, _, hE, -⟩ := kfOk_spec h hd
+  have hE : L.clS R (L.nmE s Us) = true := hE
   simp only [Link.fnK, h, ite_true, kA, hd, Option.filter, keysFo, hE]
 
 /-- The values that Inox gives a type of `InputRead.clTy` are of type-checked closures. -/
