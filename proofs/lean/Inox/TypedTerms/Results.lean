@@ -146,6 +146,7 @@ theorem buildX_ok (hO : O.Sound) (hTW : O.TypingWF (.Program c.funs c.ctors c.so
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr) (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
     (hkey : KeyOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C c.key) (hup : UpOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT c.up)
+    (hvals : ValsOk c.data M c.vals)
     {Pq : Program} {G : Graph} {CF : Ty → Codes} {mng : Id → Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGB (mng g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T) (.Env [] []) k T))
@@ -162,7 +163,7 @@ theorem buildX_ok (hO : O.Sound) (hTW : O.TypingWF (.Program c.funs c.ctors c.so
     · exact hext _ ih _ _ _ _ _ _ _ _ _ hc hz hL
     rcases List.mem_append.mp hL0 with hL | hL
     · exact symAlts_ok hO hTW hD hG hle hcmp hup hcalls hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hup hG hle hcst hcalls ih _ _ _ _ _ _ _ _ _
+    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hup hvals hG hle hcst hcalls ih _ _ _ _ _ _ _ _ _
         hc hz hL
 
 include hTW in

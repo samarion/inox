@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.AdmissibleIff
 import Inox.Joined.KnownTy
+import Inox.Joined.TypedTy
 
 /-!
 # Inox types the values of type-checked closures

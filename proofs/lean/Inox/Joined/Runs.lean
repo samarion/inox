@@ -21,14 +21,14 @@ variable {O : Oracle} {P : Program} [ByResults]
 abbrev SameO (O : Oracle) (P : Program) : Ty → Value → Value → Prop := SameW (· = O) P
 
 theorem sameO_refl {T : Ty} {a : Value} (h : CVal O P T a) : SameO O P T a a :=
-  .step (stepW_self fun _ hW => hW ▸ h)
+  .step (stepW_self (Ws := (· = O)) (O := O) rfl fun _ hW => hW ▸ h)
 
 theorem sameO_self {T : Ty} {a b : Value} (h : SameO O P T a b) : CVal O P T a ∧ CVal O P T b :=
   ⟨(sameW_self h).1 O rfl, (sameW_self h).2 O rfl⟩
 
-theorem sameO_tr {T : Ty} {a b : Value} (h : TR O P T a b) (h' : TR O P T b a) (ha : CVal O P T a)
+theorem sameO_tr {T : Ty} {a b : Value} (h : TR (· = O) P T a b) (h' : TR (· = O) P T b a) (ha : CVal O P T a)
     (hb : CVal O P T b) : SameO O P T a b :=
-  .step ⟨fun _ hW => hW ▸ ha, fun _ hW => hW ▸ hb, .inl fun _ hW => hW ▸ .tr none leafOk_none h h'⟩
+  .step ⟨fun _ hW => hW ▸ ha, fun _ hW => hW ▸ hb, .inl (.tr none leafOks_none h h')⟩
 
 /-- Function values of one class, applied to arguments of one class position by position, have
 results of one class. -/
@@ -60,7 +60,7 @@ theorem envV_cons {Γ : List (Id × Ty)} {E : List Binding} (h : EnvV O P Γ E) 
     exact ⟨b, by simpa [lookup_var, hxy] using hb, ht⟩
 
 theorem EnvV.tenvq {Γ : List (Id × Ty)} {E : List Binding} (h : EnvV O P Γ E) {l : Leaf} [Syn l] :
-    TEnvq O P l Γ E E :=
+    TEnvq (· = O) P l Γ E E :=
   ⟨fun _ _ _ _ ha => by simp [ha], fun x T a a' hx ha ha' => by
     obtain ⟨b, hb, ht⟩ := h x T hx
     cases ha.symm.trans hb; cases ha.symm.trans ha'
@@ -101,7 +101,8 @@ theorem perEnv_cons {Γ : List (Id × Ty)} {E1 E2 : List Binding} (h : PerEnv O 
 /-- Environments for the variables of `Γ` related both ways, with a leaf relation that applications
 keep or none, or by results where the classes go by them. -/
 inductive EBoth (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (E1 E2 : List Binding) : Prop where
-  | tr (l : Leaf) (hl : LeafOk O P l) (h : TEnvq O P l Γ E1 E2) (h' : TEnvq O P l Γ E2 E1)
+  | tr (l : Leaf) (hl : LeafOk (· = O) P l) (h : TEnvq (· = O) P l Γ E1 E2)
+      (h' : TEnvq (· = O) P l Γ E2 E1)
   | per (on : ByResults.on) (h : PerEnv O P Γ E1 E2)
 
 /-- One step of a class of environments for the variables of `Γ`: both of values of type-checked
@@ -136,10 +137,11 @@ theorem cenv_cons {Γ : List (Id × Ty)} {E1 E2 : List Binding} (h : CEnv O P Γ
   refine .trans (b := .Binding x b :: E1) ?_ ?_
   · induction hab with
     | step h => exact .step ⟨envV_cons h1 x (h.1 O rfl), envV_cons h1 x (h.2.1 O rfl), h.2.2.imp
-        (fun h => match h O rfl with
+        (fun h => match h with
           | .tr l hl h h' =>
-            have := hl.syn; .tr l hl (tenv_cons h1.tenvq x h) (tenv_cons h1.tenvq x h')
-          | .per on h => .per on (perEnv_cons (perEnv_self on h1) x h))
+            have := hl.syn (O := O) (Ws := (· = O)) rfl
+            .tr l (hl.ok (Ws := (· = O)) (O := O) rfl) (tenv_cons h1.tenvq x h) (tenv_cons h1.tenvq x h')
+          | .per on h => .per on (perEnv_cons (perEnv_self on h1) x (h O rfl)))
         fun h => lookEV_cons (lookEV_refl _) x h⟩
     | symm h ih => exact .symm (ih (sameO_self h).2)
     | trans _ h ih1 ih2 => exact .trans (ih1 (sameO_self h).1) (ih2 hb)
@@ -172,8 +174,8 @@ theorem lookup_envOf (Γ : List (Id × Ty)) (E : List Binding) (x : Id) :
       · subst hxy; simp only [hy] at ih ⊢; simpa using ih
       · simp only [hy, lookup_var, hxy, dite_false]; exact ih
 
-theorem tenvq_envOf {l : Leaf} {Γ : List (Id × Ty)} {E1 E2 : List Binding} (h : TEnvq O P l Γ E1 E2) :
-    TEnvq O P l Γ (envOf Γ E1) (envOf Γ E2) := by
+theorem tenvq_envOf {l : Leaf} {Γ : List (Id × Ty)} {E1 E2 : List Binding} (h : TEnvq (· = O) P l Γ E1 E2) :
+    TEnvq (· = O) P l Γ (envOf Γ E1) (envOf Γ E2) := by
   have e : ∀ {E : List Binding} {x : Id} {T : Ty}, ibVarTy Γ x = some T →
       lookup_var (envOf Γ E) x = lookup_var E x := fun hx => by simp [lookup_envOf, hx]
   exact ⟨fun x T a hx h1 => by rw [e hx] at h1 ⊢; exact h.1 x T a hx h1,
@@ -196,16 +198,16 @@ the classes don't go by results. -/
 theorem evals_cenv (off : ¬ByResults.on) (hO : Runs O P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {p : Expr} (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType)
     {E1 E2 : List Binding} (h : CEnv O P Γ E1 E2) : Evals O P E1 p ↔ Evals O P E2 p := by
-  have tr : ∀ {l : Leaf}, LeafOk O P l → ∀ {E1 E2 : List Binding}, TEnvq O P l Γ E1 E2 →
+  have tr : ∀ {l : Leaf}, LeafOk (· = O) P l → ∀ {E1 E2 : List Binding}, TEnvq (· = O) P l Γ E1 E2 →
       CtxBound Γ E1 p → CtxBound Γ E2 p → Evals O P E1 p → Evals O P E2 p := by
     rintro l hl E1 E2 h b1 b2 ⟨n, hn⟩
-    obtain ⟨N, w, hw, hN⟩ := tr_congr_leaf hO.rest hO.mono hl n GT hGT [] _ p _ [] _ _ hp h
+    obtain ⟨N, w, hw, hN⟩ := tr_congr_leaf (Ws := (· = O)) rfl hO.rest hO.mono hl n GT hGT [] _ p _ [] _ _ hp h
       tyAgree_nil ⟨fun _ _ => ⟨b1, b2⟩⟩ _ hn
     obtain ⟨rfl, -⟩ := tr_scalar hw (.inr (.inl rfl))
     exact ⟨N, hN N (Int.le_refl _)⟩
-  have trN : ∀ {E1 E2 : List Binding}, TEnv O P Γ E1 E2 → Evals O P E1 p → Evals O P E2 p := by
+  have trN : ∀ {E1 E2 : List Binding}, TEnv (· = O) P Γ E1 E2 → Evals O P E1 p → Evals O P E2 p := by
     rintro E1 E2 h ⟨n, hn⟩
-    obtain ⟨N, w, hw, hN⟩ := tr_congr hO.rest hO.mono n GT hGT [] _ p _ [] _ _ hp h tyAgree_nil _ hn
+    obtain ⟨N, w, hw, hN⟩ := tr_congr (Ws := (· = O)) rfl hO.rest hO.mono n GT hGT [] _ p _ [] _ _ hp h tyAgree_nil _ hn
     obtain ⟨rfl, -⟩ := tr_scalar hw (.inr (.inl rfl))
     exact ⟨N, hN N (Int.le_refl _)⟩
   have ev : ∀ {E1 E2 : List Binding}, LookEV E1 E2 → Evals O P E1 p → Evals O P E2 p := by

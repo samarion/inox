@@ -198,7 +198,7 @@ termination_by T => sizeOf T
 /-- Values that are the same as functions are related by the typed relation, with that relation of
 closures as its leaves. -/
 theorem trq_of_perS {T : Ty} {a b : Value} (h : PerS O P T a b) :
-    TRq O P (some (perLeaf (fnSpec O P))) T a b := (trq_iff_per T (perS_perTy _ _ _ h) a b).2 h
+    TRq (· = O) P (some (perLeaf (fnSpec O P))) T a b := (trq_iff_per T (perS_perTy _ _ _ h) a b).2 h
 
 /-! ## Steps between values related to themselves -/
 
@@ -364,8 +364,8 @@ theorem evs_zip : ∀ {Ts : List Ty} {xs ys : List Value}, xs.length = Ts.length
 
 /-- Values related by the typed relation both ways, each related to itself as a function, are
 related as functions. -/
-theorem steps_both (hO : Runs O P) {l : Leaf} (hl : LeafOk O P l) :
-    Steps S fun T a b => TRq O P l T a b ∧ TRq O P l T b a where
+theorem steps_both (hO : Runs O P) {l : Leaf} (hl : LeafOk (· = O) P l) :
+    Steps S fun T a b => TRq (· = O) P l T a b ∧ TRq (· = O) P l T b a where
   symm h := ⟨h.2, h.1⟩
   tuple {Ts xs ys} h := by
     obtain ⟨h1, h2⟩ := h
@@ -384,13 +384,13 @@ theorem steps_both (hO : Runs O P) {l : Leaf} (hl : LeafOk O P l) :
   fo hT _ _ h := tr_fo h.1 hT
   app {Ts U f g xs n r} h hx hr := by
     have := hl.syn
-    obtain ⟨m, s, hs, h1⟩ := tr_apply_allR hO hl h.1 (tcvl_tr hx) hr
-    obtain ⟨n', r', hr', h2⟩ := tr_apply_allR hO hl h.2 (tcvl_tr hx) hs
+    obtain ⟨m, s, hs, h1⟩ := tr_apply_allR (Ws := (· = O)) rfl hO hl h.1 (tcvl_tr hx) hr
+    obtain ⟨n', r', hr', h2⟩ := tr_apply_allR (Ws := (· = O)) rfl hO hl h.2 (tcvl_tr hx) hs
     cases hO.uniq hr hr'
     exact ⟨m, s, hs, h1, h2⟩
 
-theorem per_of_both (hO : Runs O P) {l : Leaf} (hl : LeafOk O P l) {T : Ty} {a b : Value}
-    (ha : PerT S T a a) (hb : PerT S T b b) (h1 : TRq O P l T a b) (h2 : TRq O P l T b a) :
+theorem per_of_both (hO : Runs O P) {l : Leaf} (hl : LeafOk (· = O) P l) {T : Ty} {a b : Value}
+    (ha : PerT S T a a) (hb : PerT S T b b) (h1 : TRq (· = O) P l T a b) (h2 : TRq (· = O) P l T b a) :
     PerT S T a b := per_of_steps (steps_both hO hl) T a b ha hb ⟨h1, h2⟩
 
 /-- Equivalent values, each related to itself as a function, are related as functions. -/

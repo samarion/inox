@@ -35,6 +35,7 @@ noncomputable def linkCT [ByResults] (O : Oracle) (cd : Ty → Value → Int) (R
   ct h j v := decide ((∃ T, erase T = erase (L.dTy R h) ∧ cd T v = j) ∨
     L.qfTy (erase (L.dTy R h)) = true ∧ DfltAt O R.program cd (L.dTy R h) v j)
   wk := L.wkeys R
+  df T := L.qfTy T = true
 
 theorem linkCT_ct [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id} {T : Ty}
     (hT : erase T = erase (L.dTy R h)) (v : Value) : (linkCT O cd R L).ct h (cd T v) v = true := by
@@ -198,6 +199,15 @@ theorem linkCT_ct_cd [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : I
 
 /-- A function value of the codes of the link at a dispatcher has a code that stands for it at the
 type of the dispatcher. -/
+theorem standsFor_codesAt [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
+    {j : Int} {B : Value → Prop} {v : Value}
+    (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B) (hb : B v) :
+    L.StandsFor O cd R (L.dTy R h) v j := by
+  have h := (codesAt_inv hj hb).2
+  simp only [linkCT, decide_eq_true_eq] at h
+  exact h
+
+/-- `standsFor_codesAt`, for a code that may be of no function value. -/
 theorem codeOf_codesAt [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
     {j : Int} {B : Value → Prop} {v : Value}
     (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B) (hb : B v) :
@@ -257,18 +267,28 @@ theorem cloArg_spec {L : Link} {R : InputRead} (hcl : L.CloSorts R (L.cloSorts R
 
 /-- A function value at a kind of a dispatcher `h` is lowered to a code that stands for it at the type
 of `h`. -/
+theorem vk_standsFor [ByResults] {K : CMap} {O : Oracle} {cd : Ty → Value → Int} {R : InputRead}
+    {L : Link} {k : LK} {h : Id} (hk : k = .code h ∨ ∃ n, k = .fn h n) {ps : List Param} {b : Expr}
+    {e : Env} {u' : Value}
+    (hu : VK K (codesT O R.program cd) k (.ClosureV ps b e) u' (linkCT O cd R L)) :
+    ∃ j, L.StandsFor O cd R (L.dTy R h) (.ClosureV ps b e) j ∧
+      (u' = .IntV j ∧ k = .code h ∨ ∃ qs, u' = mkClo h qs j) := by
+  rcases hk with rfl | ⟨n, rfl⟩
+  · obtain ⟨_, _, _, j, B, h, rfl, hj, hb⟩ := vk_code_clo hu
+    cases h
+    exact ⟨j, standsFor_codesAt hj hb, .inl ⟨rfl, rfl⟩⟩
+  · obtain ⟨j, ps', hv, rfl, -⟩ := hu
+    cases hv with
+    | mk hj hb => exact ⟨j, standsFor_codesAt hj hb, .inr ⟨ps', rfl⟩⟩
+
+/-- `vk_standsFor`, for a code that may be of no function value. -/
 theorem vk_codeOf [ByResults] {K : CMap} {O : Oracle} {cd : Ty → Value → Int} {R : InputRead}
     {L : Link} {k : LK} {h : Id} (hk : k = .code h ∨ ∃ n, k = .fn h n) {ps : List Param} {b : Expr}
     {e : Env} {u' : Value}
     (hu : VK K (codesT O R.program cd) k (.ClosureV ps b e) u' (linkCT O cd R L)) :
     ∃ j, CodeOf O R.program cd (L.dTy R h) (.ClosureV ps b e) j ∧
-      (u' = .IntV j ∧ k = .code h ∨ ∃ qs, u' = mkClo h qs j) := by
-  rcases hk with rfl | ⟨n, rfl⟩
-  · obtain ⟨_, _, _, j, B, h, rfl, hj, hb⟩ := vk_code_clo hu
-    cases h
-    exact ⟨j, codeOf_codesAt hj hb, .inl ⟨rfl, rfl⟩⟩
-  · obtain ⟨j, ps', hv, rfl, -⟩ := hu
-    cases hv with
-    | mk hj hb => exact ⟨j, codeOf_codesAt hj hb, .inr ⟨ps', rfl⟩⟩
+      (u' = .IntV j ∧ k = .code h ∨ ∃ qs, u' = mkClo h qs j) :=
+  let ⟨j, hj, h⟩ := vk_standsFor hk hu
+  ⟨j, hj.imp id And.right, h⟩
 
 end Inox.Joined

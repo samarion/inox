@@ -131,9 +131,9 @@ def _root_.Inox.Joined.LiftLam.code (l : LiftLam) (D : List Data) : LamCode wher
   eq := l.eq
 
 /-- The term `u` has the value of a value of the type `T` in every model of the query: a term of the
-sort of a type without reals and functions, or a variable of the query. -/
+sort of a type that reaches no real nor function, or a variable of the query. -/
 def capValB (D : List Data) (Γ : List (Id × Ty)) (T : Ty) (u : SmtTerm) : Bool :=
-  ((kind D T).isSome && noRealB T && realFreeB D && valueSortB u &&
+  ((kind D T).isSome && invTyB D T && valueSortB u &&
       decide (__smtx_typeof u = trT D T)) ||
     Γ.any fun z => decide (u = .UConst (nm z.1) (trT D T)) &&
       match Γ.lookup z.1 with
@@ -538,10 +538,10 @@ theorem capVal_spec {D : List Data} (hty : LogosTyping) (hD : dataCheck D = true
     {T : Ty} {u : SmtTerm} (h : capValB D Γ T u = true) :
     ∃ v, HasV D v T ∧ __smtx_model_eval M u = trV D v := by
   simp only [capValB, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
-  rcases h with ⟨⟨⟨⟨hk, hnr⟩, hrf⟩, hv⟩, ht⟩ | ⟨z, -, hu, hz⟩
+  rcases h with ⟨⟨⟨hk, hnr⟩, hv⟩, ht⟩ | ⟨z, -, hu, hz⟩
   · simp only [valueSortB, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hv
     obtain ⟨h1, h2⟩ := hty.1 M u hw hv.1
-    exact typed_inv1 (dataOk_of_check hD) (realFree_of hrf) (fragTy_of_kind (foData_of_check hD) hk) (noRealB_sound hnr)
+    exact typed_invB (dataOk_of_check hD) (fragTy_of_kind (foData_of_check hD) hk) hnr
       (h1.trans ht) h2
   · split at hz
     · next T' hT' =>

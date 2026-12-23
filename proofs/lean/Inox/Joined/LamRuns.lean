@@ -119,7 +119,7 @@ theorem fapply_of_appFun [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
     ∃ xs n r, W xs ws ∧
       fapply noGraph O R.program n v xs = .Ok r ∧ TCV O R.program (erase U) r := by
   obtain ⟨w, r0, xs, hbw, -, -, ⟨n, hn⟩, -, rfl, hS, hW⟩ := appFun_okA h
-  have hwv := hbw.csame hC hv
+  have hwv := hbw.typed.csame hC hv
   simp only [erase] at hwv
   have hargs : RelTs (CSame O R.program) (erase_all Ts) xs xs := relTs_self hS
   obtain ⟨m, r, hr, hrr⟩ := csame_apply hO hTW hwv hargs hn
@@ -508,7 +508,7 @@ theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
     List.forall₂_map_right_iff.mp hwsT
   -- the value of the body
   obtain ⟨m', r', hrb, hrr'⟩ := hwr hr
-  rw [show r' = r from hrr'.elim id fun h => ext_stepResTy h.1 (tcv_tr hrr) h.2] at hrb
+  rw [show r' = r from hrr'.elim id fun h => ext_stepResTy (Ws := (· = O)) h.1 (tcv_tr hrr) h.2] at hrb
   rw [fapplyA] at hrb
   split at hrb
   · cases hrb

@@ -145,20 +145,6 @@ def diffsCheckP [ByResults] (R : InputRead) : List DiffDef → Bool
 def DiffDef.dw (d : DiffDef) : Expr × Expr × List Id × Ty :=
   (d.f, d.g, d.ws, .FunctionType d.Ts d.U)
 
-/-- The definitions of `ds` that `diffStepCheckP` takes, in the input extended by the arguments of
-those before them. -/
-def takeDiffs [ByResults] (R : InputRead) : List DiffDef → List DiffDef
-  | [] => []
-  | d :: ds => if diffStepCheckP R d then d :: takeDiffs (R.addVars d.ws d.Ts) ds else takeDiffs R ds
-
-theorem takeDiffs_ok [ByResults] : ∀ (ds : List DiffDef) (R : InputRead), diffsCheckP R (takeDiffs R ds) = true
-  | [], _ => rfl
-  | d :: ds, R => by
-    unfold takeDiffs
-    split
-    · next h => simp only [diffsCheckP, h, takeDiffs_ok ds, Bool.and_self]
-    · exact takeDiffs_ok ds R
-
 /-- The expression of the input that the link `L` lowers to the variable `y` of the query, of a
 function value: a variable or a lambda. -/
 def Link.sideOf (L : Link) (y : Id) : Option Expr :=
@@ -166,27 +152,93 @@ def Link.sideOf (L : Link) (y : Id) : Option Expr :=
   | some x => some (.Variable x)
   | none => (L.lm.lookup y).map fun (ps, b, _) => .Lambda ps b
 
+/-- `sideOf`, where the variables `ws` are arguments of the witnesses that are defined already. -/
+def Link.sideIn (L : Link) (ws : List Id) (y : Id) : Option Expr :=
+  if ws.contains y then some (.Variable y) else L.sideOf y
+
+/-- The definition of the arguments `ws` of a witness, where the function values that the link `L`
+lowers to `y` and `z` differ, in the input `R` extended by the arguments `known`: where it is of
+`diffStepCheckP`. -/
+def witDiff [ByResults] (R : InputRead) (L : Link) (known : List Id) (w : Id × Id × List Id) :
+    Option DiffDef :=
+  match L.sideIn known w.1, L.sideIn known w.2.1 with
+  | some f, some g =>
+    match (tcE R.ctors R.sorts (instL (lamGt R f)) [] (sideCtx R f) f).map erase with
+    | some (.FunctionType Ts U) => some ⟨f, g, w.2.2, Ts, U⟩
+    | _ => none
+  | _, _ => none
+
+/-- The definitions of the witnesses `ps` that are steps, each in the input extended by those before
+it, and those that are none of them yet, whose function values may be arguments of later ones: in one
+pass. -/
+def diffPass [ByResults] (L : Link) : InputRead → List Id → List (Id × Id × List Id) →
+    List DiffDef × List (Id × Id × List Id)
+  | _, _, [] => ([], [])
+  | R, known, w :: ps => match witDiff R L known w with
+    | some d => if diffStepCheckP R d then
+        let q := diffPass L (R.addVars d.ws d.Ts) (d.ws ++ known) ps
+        (d :: q.1, q.2)
+      else
+        let q := diffPass L R known ps
+        (q.1, w :: q.2)
+    | none =>
+      let q := diffPass L R known ps
+      (q.1, w :: q.2)
+
+/-- The definitions of `n` passes over the witnesses `ps`, until one takes none. -/
+def diffPasses [ByResults] (L : Link) : Nat → InputRead → List Id → List (Id × Id × List Id) →
+    List DiffDef
+  | 0, _, _, _ => []
+  | n + 1, R, known, ps =>
+    let q := diffPass L R known ps
+    if q.1.isEmpty then [] else
+      q.1 ++ diffPasses L n (R.addVarsL q.1) (q.1.flatMap (·.ws) ++ known) q.2
+
 /-- The definitions of the arguments of the witnesses of `r` whose definitions are steps, at the
 link `L`: of each witness whose function values are those of expressions of the input
-(`Link.sideOf`), of a type of function values. -/
+(`Link.sideOf`) or arguments of other witnesses, of a type of function values. -/
 def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
   if !R.extEq then [] else
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  takeDiffs R <| ((witFsOf r (dataOf r) (sigsR r) Γ).filter (·.1.fail) ++
-      witTsOf r (dataOf r) (sigsR r) Γ).filterMap fun w =>
-    match L.sideOf w.2.2.1.1, L.sideOf w.2.2.2.1.1 with
-    | some f, some g =>
-      match (tcE R.ctors R.sorts (instL (lamGt R f)) [] (sideCtx R f) f).map erase with
-      | some (.FunctionType Ts U) => some ⟨f, g, w.2.2.2.2.map Prod.fst, Ts, U⟩
-      | _ => none
-    | _, _ => none
+  let ps := ((witFsOf r (dataOf r) (sigsR r) Γ).filter (·.1.fail) ++
+      witTsOf r (dataOf r) (sigsR r) Γ).map fun w =>
+    (w.2.2.1.1, w.2.2.2.1.1, w.2.2.2.2.map Prod.fst)
+  diffPasses L ps.length R [] ps
+
+theorem diffPass_ok [ByResults] (L : Link) : ∀ (ps : List (Id × Id × List Id)) (R : InputRead)
+    (known : List Id), diffsCheckP R (diffPass L R known ps).1 = true
+  | [], _, _ => rfl
+  | w :: ps, R, known => by
+    unfold diffPass
+    split
+    · split
+      · next h => simp only [diffsCheckP, h, diffPass_ok L ps, Bool.and_self]
+      · exact diffPass_ok L ps R known
+    · exact diffPass_ok L ps R known
+
+theorem diffsCheckP_append [ByResults] : ∀ (ds es : List DiffDef) (R : InputRead),
+    diffsCheckP R ds = true → diffsCheckP (R.addVarsL ds) es = true → diffsCheckP R (ds ++ es) = true
+  | [], _, _, _, h => h
+  | d :: ds, es, R, h, h' => by
+    simp only [diffsCheckP, Bool.and_eq_true, List.cons_append] at h ⊢
+    exact ⟨h.1, diffsCheckP_append ds es _ h.2 h'⟩
+
+theorem diffPasses_ok [ByResults] (L : Link) : ∀ (n : Nat) (R : InputRead) (known : List Id)
+    (ps : List (Id × Id × List Id)), diffsCheckP R (diffPasses L n R known ps) = true
+  | 0, _, _, _ => rfl
+  | n + 1, R, known, ps => by
+    unfold diffPasses
+    dsimp only
+    split
+    · rfl
+    · exact diffsCheckP_append _ _ _ (diffPass_ok L ps R known) (diffPasses_ok L n _ _ _)
 
 theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) :
     diffsCheckP R (witDiffs R r L) = true ∧ (witDiffs R r L = [] ∨ R.extEq = true) := by
   unfold witDiffs
   split
   · exact ⟨rfl, .inl rfl⟩
-  · next h => exact ⟨takeDiffs_ok _ _, .inr (by simpa using h)⟩
+  · next h => exact ⟨diffPasses_ok _ _ _ _ _, .inr (by simpa using h)⟩
 
 /-- `L` where the arguments of the definitions `ds` are the variables of the query of the same
 names, and are where the function values of the definitions differ if they do. Those that are

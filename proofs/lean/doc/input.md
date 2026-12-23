@@ -331,6 +331,19 @@ which have operations that the reader doesn't read yet, such as `exists` or
 
 ## The steps of the simplification
 
+### Terms that only have one value ([`ClosedEval.lean`](../Inox/ClosedEval.lean))
+
+A constraint that never holds needs no link with the query (`InputRead.isFalse`,
+[`Joined/Never.lean`](../Inox/Joined/Never.lean)). Besides the connectives,
+`neverIs` evaluates the terms of the constraint in the checker (`ceval`), also
+those that call functions and compute with function values and constructions of
+any types. It keeps what is known of each value: nothing, a literal, a closure
+with what is known of the variables that it captures, or a construction with
+what is known of its fields. Every value that the semantics gives, with any
+fuel, is one that `ceval` represents (`ceval_sound`), so a term that it
+evaluates to `false` never holds, whatever its variables, its assumptions and
+the steps of the simplification.
+
 ### Steps that keep the values ([`Simplified.lean`](../Inox/Simplified.lean))
 
 `Simplified.lean` checks the steps that the certificate records of the
@@ -404,6 +417,21 @@ or fails alike. `evaluate` of an extensional equality of two lambdas that are
 the same up to the names of their parameters, of integers or Booleans, whose
 bodies have integers or Booleans as values, is `true`, which the oracle
 determines (`lamEq_det`) ([`LamBodies.lean`](../Inox/LamBodies.lean)).
+
+Under a quantifier, the facts of a step include the types of the parameters and
+the conditions around the position ([`ParamFacts.lean`](../Inox/ParamFacts.lean)).
+Under partial functions a quantifier skips the instances that get stuck, so a
+step in its body must also keep stuckness (`StuckG`). It does in three cases:
+
+- what it rewrites never gets stuck (`noStuck`): literals, bound variables,
+  lambdas, and lets, constructions, selections, applications of lambdas and
+  calls of these;
+- its result gets stuck where what it rewrites does (`keepsStuck`): a selection
+  from a construction whose other arguments never get stuck, and the
+  application of a lambda;
+- both have the same results (`revCheck`, and `boolTermEquiv` between terms
+  whose values are Booleans, as told from the types of variables and from the
+  bodies of the functions and lambdas that they apply).
 
 At the positions of propositions, where a step only needs to keep whether the
 proposition holds or fails, `Closures.lean` also takes the checks of the second
@@ -1614,10 +1642,17 @@ are elements only where typing symbols hold of them.
 A map is of a type of maps where its parts are (`mapAlts`, `mapIs_typed`,
 [`TypedTerms/MapParts.lean`](../Inox/TypedTerms/MapParts.lean)): a constant map where its value is,
 and an updated map where the key, the value and the map are, this one by its own parts or by a typing
-symbol. The keys are of types that reach no function (`foV_typed`), and of kinds whose equality the
-lowering keeps (`KeyOk`), as an update takes the place of the entry of an equal key. The keys and the
-values are of types of the query without reals, whose values in a model need not be those of Inox. A map
-that is neither constant nor updated is typed only by a typing symbol.
+symbol. The keys of an updated map are of types that reach no function (`foV_typed`), and of kinds whose
+equality the lowering keeps (`KeyOk`), as an update takes the place of the entry of an equal key; those of
+a constant map are of any type (`constMap_typed`), as it has none. A map that is neither constant nor
+updated is typed only by a typing symbol.
+The typing reads the value of the term, which has to be one of Inox: a real of a model needs not be a
+fraction, nor an integer the code of a function value. Every value of a sort that reaches no real nor
+function is one (`atTy_of_invTy`, [`TypedTerms/Values.lean`](../Inox/TypedTerms/Values.lean)). The others are
+known of the variables of the query, of its calls where they have values (`valuesOf`), and of the terms made
+of such terms by the operations that take values of Inox to values of Inox (`valT_ok`): the arithmetic of
+reals, but for a division by zero, the constructors and the selectors, but for those of another constructor,
+the operations of sets and maps, and conditionals. Where this depends on a condition, the clause has it.
 The predicate of a refinement and the types that depend on a value read the value of the term, which has
 to be that of a lowering of the type of the term in the query. A typing symbol says that there is one
 (`symTy_ok`, [`TypedTerms/SymTypes.lean`](../Inox/TypedTerms/SymTypes.lean)) at the primitive types, at

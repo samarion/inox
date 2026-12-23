@@ -239,7 +239,7 @@ theorem funsV_of_tenvp {S : FnSpec O P} (htot : S.tot) {Γ : List (Id × Ty)} {v
   | base h => simp [baseV] at h
   | comp _ _ _ _ => exact (show False from ‹(perLeaf S).syn›).elim
   | perm hF => simp [foTy] at hF
-  | clo => rename_i hs; exact ((hs.out _ rfl).1).elim
+  | clo => exact ((‹SideC (some (perLeaf S)) _›.out _ rfl).1).elim
   | sem h _ _ =>
     obtain ⟨-, h⟩ := h
     simp only [PerT] at h

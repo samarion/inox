@@ -657,6 +657,25 @@ theorem failO_q (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e e' : E
     ok_split hv
     rename_i b0 hb0
     exact ⟨n, _, eval_bool_ok hb0⟩
+  | implies hqa _ iha ihb =>
+    intro env M hE hV hwf hC hVars hval
+    obtain ⟨n, v, hv⟩ := hval
+    rw [fevalA] at hv
+    ok_split hv
+    rename_i x hx
+    have h1 := eval_bool_ok hx
+    obtain ⟨bc, hbv, hbc⟩ := val_bool hO hty hS hP hE hwf hC hVars (hasTy_of_q hqa)
+      (eval_of_q hqa _ _ h1)
+    rw [← tr_of_q hqa] at hbc
+    cases hbv
+    have hf := iha hE hV hwf hC hVars ⟨n, _, h1⟩
+    simp only [failO]
+    cases x
+    · exact eval_or_ff hf (eval_ite_ff hbc rfl)
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at hv
+      ok_split hv
+      rename_i y hy
+      exact eval_or_ff hf (eval_ite_tf hbc (ihb hE hV hwf hC hVars ⟨n, _, eval_bool_ok hy⟩))
 
 end Ok
 
