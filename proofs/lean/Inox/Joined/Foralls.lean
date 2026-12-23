@@ -6461,7 +6461,7 @@ theorem argNs_refs : ∀ Ts : List Ty, ({ L with ur := ur, rf := rf } : Link).ar
 end
 
 theorem refPar_refs : ({ L with ur := ur, rf := rf } : Link).refPar R = L.refPar R := by
-  funext b T
+  funext T
   simp only [Link.refPar, Link.argC, argN_refs]
   rfl
 

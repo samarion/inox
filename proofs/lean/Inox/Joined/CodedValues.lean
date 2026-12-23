@@ -370,12 +370,11 @@ theorem codeds_of_clo {n : Nat}
     · rw [fieldKind_nfn L R hi (hnr hpf) (nfn_of_plainField hpf), fieldKindOf] at h1
       rw [← he] at tx ⊢
       exact ih _ (hs _ (.head _)) hpf tx h1
-    · rw [fieldKind_subst L R harr, hg] at h1
+    · rw [hg] at h1
       have hdT : erase (L.dTy R g) = erase (esubst (fun x => σ.lookup x) T) := by
         rw [← he]; simp [Link.dTy, hU]
-      obtain ⟨Ts, V, hA⟩ : ∃ Ts V, erase (esubst (fun x => σ.lookup x) T) = .FunctionType Ts V := by
-        cases T <;> simp only [isArrow, Bool.false_eq_true] at harr <;>
-          simp only [esubst, erase] <;> exact ⟨_, _, rfl⟩
+      obtain ⟨Ts, V, hA⟩ : ∃ Ts V, erase (esubst (fun x => σ.lookup x) T) = .FunctionType Ts V :=
+        erase_of_isFnTy harr
       rw [hA] at tx hdT ⊢
       obtain ⟨ps, b, e, rfl⟩ := tcv_closure tx
       obtain ⟨j, hj, h⟩ := vk_codeOf (.inl rfl) h1

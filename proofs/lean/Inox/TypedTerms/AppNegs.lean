@@ -2,6 +2,7 @@
 import Inox.TypedTerms.Build
 import Inox.TypedTerms.FnTypes
 import Inox.TypedTerms.Preds
+import Inox.TypedTerms.TupleVals
 
 /-!
 # The negations of the predicates that apply a function value
@@ -12,6 +13,9 @@ the type of its result at arguments of the types of its parameters. So `negsApp`
 applications of the variable of the refinement in the predicate (`absE`), reads the negations of what
 is left as those of a predicate of integers and Booleans (`negs`), and puts the applications back
 (`unabs`): one of these negations holds, unless the predicate does (`negsApp_ok`).
+
+The components of tuples in a predicate, such as in `{t: (BigInt, BigInt) | t._1 < t._2}`, have values
+whatever the functions are, so `negsApp` names them too: those that `sel` gives a kind.
 -/
 
 namespace Inox.TypedTerms
@@ -47,100 +51,111 @@ def unabs : Named → Expr → Option Expr
   | [], e => some e
   | (z, t, _) :: ds, e => (unabs ds e).bind (Inox.Simplified.subst z t 1000)
 
-/-- The applications `ds` are of the function value of `y`, of the type `T`, to arguments of the kinds
-of its parameters. -/
-def namedOk (fk : GFK) (tenv : List TypeBinding) (y : Id) (T : Ty) : Named → List (Id × SK) → Bool
+/-- The expressions `ds` have values: they are applications of the function value of `y`, of the type
+`T`, to arguments of the kinds of its parameters, where functions are total (`tot`), or are of the
+kinds that `sel` gives, which reads the variables `dom`. Their names are none of these variables. -/
+def namedOk (tot : Bool) (sel : Expr → Option SK) (dom : List Id) (fk : GFK) (tenv : List TypeBinding)
+    (y : Id) (T : Ty) : Named → List (Id × SK) → Bool
   | [], _ => true
   | (z, t, k) :: ds, Γ =>
-    (match t with
-    | .Application (.Variable x) as => decide (x = y) && decide (z ≠ y) &&
+    decide (z ≠ y) && !dom.contains z && (match t with
+    | .Application (.Variable x) as => tot && decide (x = y) &&
       match tkL false fk Γ as with
       | some (ks, _) => decide (appK tenv T ks = some k)
       | none => false
-    | _ => false) && namedOk fk tenv y T ds ((z, k) :: Γ)
+    | t => decide (sel t = some k)) && namedOk tot sel dom fk tenv y T ds ((z, k) :: Γ)
 
 /-- The names of the applications are those that no expression of the input has. -/
 def appName (i : Nat) : Id := "$app" ++ toString i
 
 mutual
-/-- The expression where the applications of `y` have names, those of `ds` and the ones that it adds,
-in the expressions that `tk` reads. -/
-def absE (fk : GFK) (tenv : List TypeBinding) (y : Id) (T : Ty) (Γ : List (Id × SK)) :
+/-- The expression where the applications of `y`, if `tot`, and the components of tuples that `sel`
+gives a kind have names, those of `ds` and the ones that it adds, in the expressions that `tk`
+reads. -/
+def absE (tot : Bool) (sel : Expr → Option SK) (fk : GFK) (tenv : List TypeBinding) (y : Id) (T : Ty) (Γ : List (Id × SK)) :
     Expr → Named → Expr × Named
   | .Application (.Variable x) as, ds =>
-    let (as', ds) := absL fk tenv y T Γ as ds
+    let (as', ds) := absL tot sel fk tenv y T Γ as ds
     let t := Expr.Application (.Variable x) as'
-    if x = y then
+    if tot && decide (x = y) then
       match ds.find? fun d => exprBeq d.2.1 t with
       | some d => (.Variable d.1, ds)
       | none => match (tkL false fk (namedK ds Γ) as').bind fun p => appK tenv T p.1 with
         | some k => (.Variable (appName ds.length), ds ++ [(appName ds.length, t, k)])
         | none => (t, ds)
     else (t, ds)
+  | .TupleSelect e i, ds =>
+    let t := Expr.TupleSelect e i
+    match sel t with
+    | some k => match ds.find? fun d => exprBeq d.2.1 t with
+      | some d => (.Variable d.1, ds)
+      | none => (.Variable (appName ds.length), ds ++ [(appName ds.length, t, k)])
+    | none => (t, ds)
   | .Equals a b, ds =>
-    let (a, ds) := absE fk tenv y T Γ a ds
-    let (b, ds) := absE fk tenv y T Γ b ds
+    let (a, ds) := absE tot sel fk tenv y T Γ a ds
+    let (b, ds) := absE tot sel fk tenv y T Γ b ds
     (.Equals a b, ds)
-  | .Not a, ds => let (a, ds) := absE fk tenv y T Γ a ds; (.Not a, ds)
-  | .And es, ds => let (es, ds) := absL fk tenv y T Γ es ds; (.And es, ds)
-  | .Or es, ds => let (es, ds) := absL fk tenv y T Γ es ds; (.Or es, ds)
+  | .Not a, ds => let (a, ds) := absE tot sel fk tenv y T Γ a ds; (.Not a, ds)
+  | .And es, ds => let (es, ds) := absL tot sel fk tenv y T Γ es ds; (.And es, ds)
+  | .Or es, ds => let (es, ds) := absL tot sel fk tenv y T Γ es ds; (.Or es, ds)
   | .Implies a b, ds =>
-    let (a, ds) := absE fk tenv y T Γ a ds
-    let (b, ds) := absE fk tenv y T Γ b ds
+    let (a, ds) := absE tot sel fk tenv y T Γ a ds
+    let (b, ds) := absE tot sel fk tenv y T Γ b ds
     (.Implies a b, ds)
   | .IfExpr c a b, ds =>
-    let (c, ds) := absE fk tenv y T Γ c ds
-    let (a, ds) := absE fk tenv y T Γ a ds
-    let (b, ds) := absE fk tenv y T Γ b ds
+    let (c, ds) := absE tot sel fk tenv y T Γ c ds
+    let (a, ds) := absE tot sel fk tenv y T Γ a ds
+    let (b, ds) := absE tot sel fk tenv y T Γ b ds
     (.IfExpr c a b, ds)
   | .LessThan a b, ds =>
-    let (a, ds) := absE fk tenv y T Γ a ds
-    let (b, ds) := absE fk tenv y T Γ b ds
+    let (a, ds) := absE tot sel fk tenv y T Γ a ds
+    let (b, ds) := absE tot sel fk tenv y T Γ b ds
     (.LessThan a b, ds)
   | .LessEquals a b, ds =>
-    let (a, ds) := absE fk tenv y T Γ a ds
-    let (b, ds) := absE fk tenv y T Γ b ds
+    let (a, ds) := absE tot sel fk tenv y T Γ a ds
+    let (b, ds) := absE tot sel fk tenv y T Γ b ds
     (.LessEquals a b, ds)
   | .GreaterThan a b, ds =>
-    let (a, ds) := absE fk tenv y T Γ a ds
-    let (b, ds) := absE fk tenv y T Γ b ds
+    let (a, ds) := absE tot sel fk tenv y T Γ a ds
+    let (b, ds) := absE tot sel fk tenv y T Γ b ds
     (.GreaterThan a b, ds)
   | .GreaterEquals a b, ds =>
-    let (a, ds) := absE fk tenv y T Γ a ds
-    let (b, ds) := absE fk tenv y T Γ b ds
+    let (a, ds) := absE tot sel fk tenv y T Γ a ds
+    let (b, ds) := absE tot sel fk tenv y T Γ b ds
     (.GreaterEquals a b, ds)
   | .Plus a b, ds =>
-    let (a, ds) := absE fk tenv y T Γ a ds
-    let (b, ds) := absE fk tenv y T Γ b ds
+    let (a, ds) := absE tot sel fk tenv y T Γ a ds
+    let (b, ds) := absE tot sel fk tenv y T Γ b ds
     (.Plus a b, ds)
   | .Minus a b, ds =>
-    let (a, ds) := absE fk tenv y T Γ a ds
-    let (b, ds) := absE fk tenv y T Γ b ds
+    let (a, ds) := absE tot sel fk tenv y T Γ a ds
+    let (b, ds) := absE tot sel fk tenv y T Γ b ds
     (.Minus a b, ds)
   | .Times a b, ds =>
-    let (a, ds) := absE fk tenv y T Γ a ds
-    let (b, ds) := absE fk tenv y T Γ b ds
+    let (a, ds) := absE tot sel fk tenv y T Γ a ds
+    let (b, ds) := absE tot sel fk tenv y T Γ b ds
     (.Times a b, ds)
   | .FunctionInvocation f tps as, ds =>
-    let (as, ds) := absL fk tenv y T Γ as ds
+    let (as, ds) := absL tot sel fk tenv y T Γ as ds
     (.FunctionInvocation f tps as, ds)
   | e, ds => (e, ds)
 /-- `absE` of the expressions of a list, one after the other. -/
-def absL (fk : GFK) (tenv : List TypeBinding) (y : Id) (T : Ty) (Γ : List (Id × SK)) :
+def absL (tot : Bool) (sel : Expr → Option SK) (fk : GFK) (tenv : List TypeBinding) (y : Id) (T : Ty) (Γ : List (Id × SK)) :
     List Expr → Named → List Expr × Named
   | [], ds => ([], ds)
   | e :: es, ds =>
-    let (e, ds) := absE fk tenv y T Γ e ds
-    let (es, ds) := absL fk tenv y T Γ es ds
+    let (e, ds) := absE tot sel fk tenv y T Γ e ds
+    let (es, ds) := absL tot sel fk tenv y T Γ es ds
     (e :: es, ds)
 end
 
 /-- Predicates of which one holds unless `p` does, where `p` may apply the variable `y`, a function
-value of the type `T`, under total functions (`tot`). -/
-def negsApp (tot : Bool) (fs : List FunDef) (fk : GFK) (tenv : List TypeBinding) (y : Id) (T : Ty)
+value of the type `T`, under total functions (`tot`), and the components of tuples that `sel` gives a
+kind, those of the variables `dom`. -/
+def negsApp (tot : Bool) (sel : Expr → Option SK) (dom : List Id) (fs : List FunDef) (fk : GFK) (tenv : List TypeBinding) (y : Id) (T : Ty)
     (Γ : List (Id × SK)) (p : Expr) : Option (List Expr) :=
-  let (p', ds) := if tot then absE fk tenv y T Γ p [] else (p, [])
-  if namedOk fk tenv y T ds Γ && (unabs ds p').any (exprBeq p) then
+  let (p', ds) := absE tot sel fk tenv y T Γ p []
+  if namedOk tot sel dom fk tenv y T ds Γ && (unabs ds p').any (exprBeq p) then
     (negs tenv.isEmpty fs fk 32 (namedK ds Γ) p').bind (allSome fun q => (unabs ds q).map ([·]))
   else none
 
@@ -271,36 +286,46 @@ theorem app_evs (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFu
     split at h <;> simp_all
   exact ⟨a, evs_of_apply hO hTW hHE hy hvs2 ha hka, hka⟩
 
-/-- Where the applications `ds` have names, their names have the values of the applications: an
-expression has there the value of the expression where the applications are in the place of their
-names, with enough fuel. -/
-theorem named_env (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFunctions)
-    (hHE : HoldsEval O P) {fk : GFK} (hfk : fkOk false P fk = true) {tenv : List TypeBinding}
-    {T : Ty} {y : Id} {f : Value} {bs : List Binding}
-    (hf : O.has_type P (.Env tenv bs) f T = true) : ∀ {ds : Named} {Γ : List (Id × SK)}
-    {vars : List Binding}, EnvK Γ (.Env tenv vars) → lookup_var vars y = .Ok f →
-      namedOk fk tenv y T ds Γ = true →
+/-- Where the expressions `ds` have names, their names have the values of the expressions: an
+expression has there the value of the expression where those of `ds` are in the place of their names,
+with enough fuel. -/
+theorem named_env {tot : Bool} {sel : Expr → Option SK} {dom : List Id}
+    (htot : tot = true → (∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFunctions) ∧
+      HoldsEval O P) {fk : GFK} (hfk : fkOk false P fk = true) {tenv : List TypeBinding}
+    {T : Ty} {y : Id} {f : Value} {bs vars0 : List Binding}
+    (hf : tot = true → lookup_var vars0 y = .Ok f ∧ O.has_type P (.Env tenv bs) f T = true)
+    (hsel : ∀ t k vars, sel t = some k → (∀ x ∈ dom, lookup_var vars x = lookup_var vars0 x) →
+      ∃ v, Evs O P (.Env tenv vars) t v ∧ k.has v) : ∀ {ds : Named} {Γ : List (Id × SK)}
+    {vars : List Binding}, EnvK Γ (.Env tenv vars) → lookup_var vars y = lookup_var vars0 y →
+      (∀ x ∈ dom, lookup_var vars x = lookup_var vars0 x) →
+      namedOk tot sel dom fk tenv y T ds Γ = true →
       ∃ vars', EnvK (namedK ds Γ) (.Env tenv vars') ∧ ∀ e e' v, unabs ds e = some e' →
         Evs O P (.Env tenv vars') e v → Evs O P (.Env tenv vars) e' v
-  | [], Γ, vars, hE, _, _ => ⟨vars, hE, fun e e' v h hv => by cases h; exact hv⟩
-  | (z, t, k) :: ds, Γ, vars, hE, hy, h => by
-    simp only [namedOk, Bool.and_eq_true] at h
-    obtain ⟨h1, h2⟩ := h
-    split at h1
-    swap
-    · cases h1
-    next x as =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
-    obtain ⟨⟨rfl, hz⟩, h1⟩ := h1
-    split at h1
-    swap
-    · cases h1
-    next ks n has =>
-    simp only [decide_eq_true_eq] at h1
-    obtain ⟨a, ⟨N, ha⟩, hka⟩ := app_evs hO hTW htot hHE hfk hE hy hf has h1
-    obtain ⟨vars', hE', hv'⟩ := named_env htot hHE hfk hf
+  | [], Γ, vars, hE, _, _, _ => ⟨vars, hE, fun e e' v h hv => by cases h; exact hv⟩
+  | (z, t, k) :: ds, Γ, vars, hE, hy, hdom, h => by
+    simp only [namedOk, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true',
+      List.contains_eq_mem, decide_eq_false_iff_not] at h
+    obtain ⟨⟨⟨hz, hzd⟩, h1⟩, h2⟩ := h
+    obtain ⟨a, ⟨N, ha⟩, hka⟩ : ∃ a, Evs O P (.Env tenv vars) t a ∧ k.has a := by
+      split at h1
+      · next x as =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
+        obtain ⟨⟨ht, rfl⟩, h1⟩ := h1
+        split at h1
+        swap
+        · cases h1
+        next ks n has =>
+        simp only [decide_eq_true_eq] at h1
+        obtain ⟨htot, hHE⟩ := htot ht
+        obtain ⟨hy0, hf⟩ := hf ht
+        exact app_evs hO hTW htot hHE hfk hE (hy.trans hy0) hf has h1
+      · exact hsel _ _ _ (by simpa using h1) hdom
+    obtain ⟨vars', hE', hv'⟩ := named_env htot hfk hf hsel
       (vars := .Binding z a :: vars) (envK_bind (env := .Env tenv vars) hE hka)
-      (by rw [lookup_var]; simp [hz.symm, hy]) h2
+      (by rw [lookup_var]; simp [hz.symm, hy])
+      (fun x hx => by
+        have : x ≠ z := fun h => hzd (h ▸ hx)
+        rw [lookup_var]; simp [this, hdom x hx]) h2
     refine ⟨vars', hE', fun e e' v he hv => ?_⟩
     obtain ⟨e1, he1, he2⟩ := Option.bind_eq_some_iff.mp he
     obtain ⟨N', hv1⟩ := hv' e e1 v he1 hv
@@ -312,20 +337,23 @@ theorem named_env (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .Total
 end Sound
 
 /-- One of the predicates of `negsApp` holds, unless the predicate does, where the variable that it
-applies is a function value of its type. -/
+applies is a function value of its type if functions are total. -/
 theorem negsApp_ok {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
     (hTW : O.TypingWF (.Program fs cs ss is fe ft)) {tot : Bool}
     (htot : tot = true → ft = .TotalFunctions ∧ HoldsEval O (.Program fs cs ss is fe ft))
     {fk : GFK} (hfk : fkOk false (.Program fs cs ss is fe ft) fk = true) {tenv : List TypeBinding}
     {T : Ty} {Γ : List (Id × SK)} {vars : List Binding} (hE : EnvK Γ (.Env tenv vars)) {y : Id}
-    {f : Value} {bs : List Binding} (hy : lookup_var vars y = .Ok f)
-    (hf : O.has_type (.Program fs cs ss is fe ft) (.Env tenv bs) f T = true) {p : Expr}
-    {l : List Expr} (h : negsApp tot fs fk tenv y T Γ p = some l) :
+    {f : Value} {bs : List Binding} (hf : tot = true → lookup_var vars y = .Ok f ∧
+      O.has_type (.Program fs cs ss is fe ft) (.Env tenv bs) f T = true)
+    {sel : Expr → Option SK} {dom : List Id}
+    (hsel : ∀ t k vars', sel t = some k → (∀ x ∈ dom, lookup_var vars' x = lookup_var vars x) →
+      ∃ v, Evs O (.Program fs cs ss is fe ft) (.Env tenv vars') t v ∧ k.has v) {p : Expr}
+    {l : List Expr} (h : negsApp tot sel dom fs fk tenv y T Γ p = some l) :
     Evs O (.Program fs cs ss is fe ft) (.Env tenv vars) p (.BoolV true) ∨
       ∃ q ∈ l, Evs O (.Program fs cs ss is fe ft) (.Env tenv vars) q (.BoolV true) := by
   unfold negsApp at h
-  generalize hr : (if tot then absE fk tenv y T Γ p [] else (p, [])) = r at h
+  generalize absE tot sel fk tenv y T Γ p [] = r at h
   obtain ⟨p', ds⟩ := r
   simp only at h
   split at h
@@ -338,15 +366,9 @@ theorem negsApp_ok {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Con
   obtain ⟨qs, hqs, hl⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨vars', hE', hv⟩ : ∃ vars', EnvK (namedK ds Γ) (.Env tenv vars') ∧ ∀ e e' v,
       unabs ds e = some e' → Evs O (.Program fs cs ss is fe ft) (.Env tenv vars') e v →
-        Evs O (.Program fs cs ss is fe ft) (.Env tenv vars) e' v := by
-    cases tot with
-    | false =>
-      simp only [Bool.false_eq_true, ite_false, Prod.mk.injEq] at hr
-      obtain ⟨-, rfl⟩ := hr
-      exact ⟨vars, hE, fun e e' v h hv => by cases h; exact hv⟩
-    | true =>
-      obtain ⟨rfl, hHE⟩ := htot rfl
-      exact named_env hO hTW ⟨_, _, _, _, _, rfl⟩ hHE hfk hf hE hy hds
+        Evs O (.Program fs cs ss is fe ft) (.Env tenv vars) e' v :=
+    named_env hO hTW (fun h => by obtain ⟨rfl, h⟩ := htot h; exact ⟨⟨_, _, _, _, _, rfl⟩, h⟩) hfk hf
+      hsel hE rfl (fun _ _ => rfl) hds
   rcases negs_ok hO hfk 32 hqs hE' (fun h => by simpa [env_types] using h) with h | ⟨q, hq, h⟩
   · exact .inl (hv _ _ _ hp1 h)
   · obtain ⟨l1, hl1, hsub⟩ := allSome_spec hl q hq

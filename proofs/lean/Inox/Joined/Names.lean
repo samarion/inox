@@ -680,8 +680,8 @@ def qParams : Nat → Expr → List (Id × Ty)
       | none => []
 
 /-- A type argument of a sort of the input that is matched with a sort of Logos: a type without
-type parameters and dependent types that doesn't refine a type of function values. -/
-def argTy (T : Ty) : Bool := closedTy T && !isArrow (erase T)
+type parameters and dependent types. -/
+def argTy (T : Ty) : Bool := closedTy T
 
 /-- `argTy` of each type. -/
 def argTys (Ts : List Ty) : Bool := Ts.all argTy
@@ -690,7 +690,7 @@ theorem argTys_closed : ∀ {Ts : List Ty}, argTys Ts = true → closedTys Ts = 
   | [], _ => rfl
   | T :: Ts, h => by
     simp only [argTys, List.all_cons, argTy, Bool.and_eq_true] at h
-    simp only [closedTys, h.1.1, argTys_closed (Ts := Ts) h.2, Bool.and_self]
+    simp only [closedTys, h.1, argTys_closed (Ts := Ts) h.2, Bool.and_self]
 
 /-- The type `T` is of the sort `s`. -/
 def sortIs (s : Id) : Ty → Bool
@@ -974,10 +974,9 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       let Θ := tps.zip (erase_all θ)
       R.ctors.flatMap fun (d : Constructor) => match d with
         | .Constructor _ s0 fs => if s0 != s then [] else fs.filterMap fun (d : Param) => match d with
-          | .Param f T => match plainTy T with
+          | .Param f T => match arrowAt Θ T with
             | .FunctionType Ts U =>
-              ((((N.apps.filter (·.1 == f)).map (·.2)) ++ dispatchers).find?
-                (applies (tysAt Θ Ts) (tyAt Θ U))).map ((if i == s then f else f ++ "@" ++ i), ·)
+              ((((N.apps.filter (·.1 == f)).map (·.2)) ++ dispatchers).find? (applies Ts U)).map ((if i == s then f else f ++ "@" ++ i), ·)
             | _ => none
     | _ => []
   let υ := (N.unints.eraseDups.filter fun (f, _) => !uis.any (·.2.1 == f)) ++
@@ -1176,10 +1175,10 @@ def Link.sortPairs (L : Link) : List (Id × List Ty × Id) :=
     | _ => none
 
 /-- The type arguments of the instance `i` of a sort of the input, where they are of `argTys`, or
-none. -/
+else these without their contracts, where those are, or none. -/
 def Link.sortTargs (L : Link) (i : Id) : List Ty :=
   match L.insts.lookup i with
-  | some (_, Ts) => if argTys Ts then Ts else []
+  | some (_, Ts) => if argTys Ts then Ts else if argTys (erase_all Ts) then erase_all Ts else []
   | none => []
 
 /-- The type arguments, without their refinements, of the values of the instance `i` of a sort of
@@ -1235,7 +1234,8 @@ def Link.fieldFnTy (L : Link) (R : InputRead) (x : Id) : Option Ty :=
   (L.instIds R).findSome? fun i => R.ctors.findSome? fun
     | .Constructor _ s fs => if s != L.srt i then none else
       (fs.find? fun p => L.fieldKey i (paramName p) == x).bind fun
-        | .Param _ T => if isArrow T then some (fnFieldTy (L.instArrow R i T)) else none
+        | .Param _ T => if isFnTy (L.instArrow R i T) then some (fnFieldTy (L.instArrow R i T))
+          else none
 
 /-- The type of the instance `f` of an uninterpreted function with type parameters, without the
 refinements and the dependency of its result. -/
@@ -1531,11 +1531,19 @@ theorem appTy_none {L : Link} {R : InputRead} {g : Id} (h1 : ∀ p ∈ L.ψ, p.2
 that is not a variable or an uninterpreted function, or that of its type. -/
 def Link.fieldKind0 (L : Link) (R : InputRead) (i : Id) : Param → LK
   | .Param f T =>
-    if isArrow T && (R.fvTy (L.fieldKey i f)).isNone then
+    if isFnTy T && (R.fvTy (L.fieldKey i f)).isNone then
       match L.ψ.lookup (L.fieldKey i f) with
       | some g => .code g
       | none => fieldKindOfTy L.nm T
     else fieldKindOfTy L.nm T
+
+theorem fieldKindOfTy_ne_code {nm : Id → List Ty → Id} {g : Id} : ∀ {T : Ty},
+    fieldKindOfTy nm T ≠ .code g
+  | .RefinementType _ T _ => by simp only [fieldKindOfTy]; exact fieldKindOfTy_ne_code
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _
+  | .SetType _ | .BagType _ | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType
+  | .PiType _ _ | .SigmaType _ _ => by simp [fieldKindOfTy]
 
 /-- The kind of a field of the values of the instance `i`, at its type arguments: that of its type
 (`kA`) for the instances of `Link.rich`, whose values have a kind that the fields of no other instance
@@ -1549,52 +1557,50 @@ def Link.fieldKind (L : Link) (R : InputRead) (i : Id) : Param → LK
       | .data j => if L.rich j then .any else .data j
       | k => k
 
-/-- The kind of a field of function values is that of its name, whatever its type parameters are. -/
-theorem fieldKind_subst (L : Link) (R : InputRead) {i : Id} {σ : List (Id × Ty)} {f : Id} {T : Ty}
-    (h : isArrow T = true) :
-    L.fieldKind R i (.Param f (Inox.Simplified.substTy σ T)) = L.fieldKind R i (.Param f T) := by
-  cases T <;> simp [isArrow] at h <;>
-    simp [Link.fieldKind, Link.fieldKind0, Inox.Simplified.substTy, isArrow, fieldKindOfTy, kA]
+theorem kA_fn {τ : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id} : ∀ {T : Ty},
+    isFnTy T = true → kA τ dom nm (fun _ => none) T = none
+  | .FunctionType _ _, _ | .PiType _ _, _ => by simp [kA]
+  | .RefinementType _ B _, h => by simp only [kA]; exact kA_fn (T := B) h
 
-theorem fieldKind_arrow (L : Link) (R : InputRead) {i f : Id} {T : Ty} (h : isArrow T = true) :
+theorem fieldKind_arrow (L : Link) (R : InputRead) {i f : Id} {T : Ty} (h : isFnTy T = true) :
     L.fieldKind R i (.Param f T) = L.fieldKind0 R i (.Param f T) := by
-  have h2 : fieldKindOfTy L.nm T = .any := by cases T <;> simp [isArrow] at h <;> rfl
+  have h2 : ∀ {T : Ty}, isFnTy T = true → fieldKindOfTy L.nm T = .any := by
+    intro T
+    induction T using fieldKindOfTy.induct <;> simp_all [isFnTy, fieldKindOfTy]
   have h0 : ∀ j, L.fieldKind0 R i (.Param f T) ≠ .data j := by
     intro j
-    simp only [Link.fieldKind0, h, h2, Bool.true_and]
+    simp only [Link.fieldKind0, h, h2 h, Bool.true_and]
     split
     · split <;> simp
     · simp
-  have h1 : kA L.τ (fun _ _ => true) (fun s tps => L.nm s (erase_all tps)) (fun _ => none) T = none := by
-    cases T <;> simp [isArrow] at h <;> simp [kA]
   unfold Link.fieldKind
   dsimp only
-  rw [h1, Option.getD_none]
+  rw [kA_fn h, Option.getD_none]
   split
   · rfl
   · split
     · next j hj => exact absurd hj (h0 j)
     · rfl
 
-/-- A field of function values of the kind of the codes of `g` is one that `ψ` matches with `g`. -/
-theorem fieldKind_code {L : Link} {R : InputRead} {i f g : Id} {T : Ty} (h : isArrow T = true)
+/-- A field of the kind of the codes of `g` is one that `ψ` matches with `g`. -/
+theorem fieldKind_code {L : Link} {R : InputRead} {i f g : Id} {T : Ty} (h : isFnTy T = true)
     (hk : L.fieldKind R i (.Param f T) = .code g) :
     (R.fvTy (L.fieldKey i f)).isNone = true ∧ L.ψ.lookup (L.fieldKey i f) = some g := by
   rw [fieldKind_arrow L R h] at hk
   unfold Link.fieldKind0 at hk
-  simp only [h, Bool.true_and] at hk
+  simp only at hk
   split at hk
   · next hnv =>
     split at hk
-    · next g' hg => cases hk; exact ⟨hnv, hg⟩
-    · cases T <;> simp [isArrow, fieldKindOfTy] at h hk
-  · cases T <;> simp [isArrow, fieldKindOfTy] at h hk
+    · next g' hg => cases hk; exact ⟨(Bool.and_eq_true_iff.mp hnv).2, hg⟩
+    · exact absurd hk fieldKindOfTy_ne_code
+  · exact absurd hk fieldKindOfTy_ne_code
 
 /-- The type is none of a datatype of `Link.rich`. -/
 def Link.notRich (L : Link) (T : Ty) : Prop := ∀ j, fieldKindOfTy L.nm T = .data j → L.rich j = false
 
 theorem fieldKind_nfn (L : Link) (R : InputRead) {i f : Id} {T : Ty} (hi : L.rich i = false)
-    (hT : L.notRich T) (h : isArrow T = false) :
+    (hT : L.notRich T) (h : isFnTy T = false) :
     L.fieldKind R i (.Param f T) = fieldKindOf L.nm (.Param f T) := by
   have h0 : L.fieldKind0 R i (.Param f T) = fieldKindOfTy L.nm T := by simp [Link.fieldKind0, h]
   simp only [Link.fieldKind, hi, Bool.false_eq_true, ite_false, h0, fieldKindOf]
@@ -1617,7 +1623,7 @@ theorem plainKinds_spec {L : Link} {i : Id} {ps : List Param} (h : L.plainKinds 
   simpa using this
 
 /-- The fields have no function types. -/
-def noFnParams (ps : List Param) : Prop := ∀ f T, Param.Param f T ∈ ps → isArrow T = false
+def noFnParams (ps : List Param) : Prop := ∀ f T, Param.Param f T ∈ ps → isFnTy T = false
 
 theorem fieldKinds_nfn (L : Link) (R : InputRead) {i : Id} (hi : L.rich i = false) :
     ∀ {ps : List Param}, noFnParams ps → (∀ p ∈ ps, L.notRich (paramTy p)) →
@@ -1772,7 +1778,7 @@ def Link.cloSort (L : Link) (R : InputRead) (S : List Id) (i : Id) : Bool :=
       | .Constructor _ s0 fs => s0 != L.srt i || fs.all fun
         | .Param f T => plainField S (L.ins R) (Inox.Simplified.substTy σ T) &&
             Inox.Lowered.tyEq 100 (erase (Inox.Simplified.substTy σ T)) (erase (esubst (fun x => σ.lookup x) T)) ||
-          isArrow T && (L.fieldKind R i (.Param f T) matches .code _) &&
+          isFnTy (arrowAt σ T) && (L.fieldKind R i (.Param f (Inox.Simplified.substTy σ T)) matches .code _) &&
             match L.fieldFnTy R (L.fieldKey i f) with
             | some U => Inox.Lowered.tyEq 100 U (fnFieldTy (L.instArrow R i T))
             | none => false
@@ -2195,11 +2201,14 @@ def freeArg (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
 /-- The parameters of the type `T` whose typing the query's typing symbol of `T` decides at their
 lowerings: those of types of `argL`, with refinements anywhere in them, whose values keep no sets
 or maps, whose elements have an order that their lowerings don't keep, and of the types of sets and
-maps of `collTy`. The datatypes in the first are those of `Link.plainSorts`: none of `Insts.rich`. -/
+maps of `collTy`. The values of `T` are of the kind of those of its erasure, which the link types them
+by. The datatypes in the first are those of `Link.plainSorts`: none of `Insts.rich`. -/
 def Link.decTy (L : Link) (R : InputRead) (T : Ty) : Bool :=
   argL (L.plainSorts R) (L.ins R) L.τ (L.ds R) R.fo T &&
-    (tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T) &&
-        argL (L.plainSorts R) (L.ins R) L.τ {} R.fo T || collTy R.funs R.ctors R.sorts T)
+    ((argL (L.plainSorts R) (L.ins R) L.τ (L.ds R) R.fo (erase T) &&
+        LK.eqB (valK L.τ (L.ds R) (erase T)) (valK L.τ (L.ds R) T)) &&
+      (tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T) &&
+          argL (L.plainSorts R) (L.ins R) L.τ {} R.fo T || collTy R.funs R.ctors R.sorts T))
 
 /-- A type of a parameter of function values whose arguments are function values that a graph
 of `fg` applies: a type of function values, of any parameters and result. -/
@@ -2210,27 +2219,27 @@ theorem fnArg_spec {fg : List (Ty × Id)} {T : Ty} (h : fnArg fg T = true) :
     (∃ g, fnTyGraph fg T = some g) ∧ isArrow T = true := by
   simpa only [fnArg, Bool.and_eq_true, Option.isSome_iff_exists] using h
 
-/-- The function values of the type `T`, up to its refinements, are applied by a function of the
+/-- The function values of the type `T`, without its contracts, are applied by a function of the
 link: a graph of `fg`, or a dispatcher of their codes (`cg`). -/
 def Link.fnPar (L : Link) (R : InputRead) (T : Ty) : Bool :=
-  fnArg L.fg (baseTy T) || fnArg (L.cg R) (baseTy T)
+  fnArg L.fg (erase T) || fnArg (L.cg R) (erase T)
 
 /-- The kind of the values of a parameter of the type `T` of an uninterpreted function, whose codes
-applications take without the refinements of the parameters (`plainTy`). -/
+applications take without the contracts of the parameters (`plainTy`). -/
 def Link.parKind (L : Link) (R : InputRead) (T : Ty) : LK :=
-  paramKind L.τ (L.ds R) L.fg (L.cg R) (baseTy T)
+  paramKind L.τ (L.ds R) L.fg (L.cg R) (erase T)
 
 /-- The types of parameters of whose values Inox types all: those of `freeArg`, and those of
 function values that Inox types at the erased type, whose contracts are all on the parameters of
 functions (`freeFnTy`). -/
 def Link.freePar (L : Link) (R : InputRead) (T : Ty) : Bool :=
-  freeArg R.ctors R.sorts T || L.fnPar R T && L.argTyped R (baseTy T) && freeFnTy R.total T
+  freeArg R.ctors R.sorts T || L.fnPar R T && L.argTyped R (erase T) && freeFnTy R.total T
 
 /-- The parameters of the type `T` of function values whose typing the query's typing symbol of `T`
 decides at their lowerings: those that Inox types at the erased type, that a dispatcher applies the
 codes of, and whose contracts, at any depth, say the same of all values of one class (`ctOk`). -/
 def Link.decFn (L : Link) (R : InputRead) (T : Ty) : Bool :=
-  L.fnPar R T && L.argTyped R (baseTy T) && (fnTyGraph (L.cg R) T).isSome && L.fnKindOk R T (L.parKind R T) &&
+  L.fnPar R T && L.argTyped R (erase T) && (fnTyGraph (L.cg R) T).isSome && L.fnKindOk R T (L.parKind R T) &&
     ctOk R.ctors R.sorts (instL (lamGt R (.And (tyPreds T)))) R.total (!R.extEq) T
 
 /-- The typing symbol of the query that says of the lowered argument of a parameter of the type `T`
@@ -2716,12 +2725,10 @@ def Link.lmArgs (L : Link) : List (Id × List Id) :=
     fun q => (q.1, ((L.la.lookup q.1).getD []).map Prod.snd)
 
 /-- The type of a parameter of an uninterpreted function whose refinements of results the lowering
-assumes: one of the types of arguments of function values (`Link.argC`), or of function values that
-the link applies (`Link.fnPar`). Where the function gives function values, as `arrow` says,
-applications take its parameters with their refinements (`plainTy`), so that a type of function values
-has none. -/
-def Link.refPar (L : Link) (R : InputRead) (arrow : Bool) (T : Ty) : Bool :=
-  L.argC R T || L.fnPar R T && (!arrow || isArrow T)
+assumes: without its contracts (`plainTy`), one of the types of arguments of function values
+(`Link.argC`), or of function values that the link applies (`Link.fnPar`). -/
+def Link.refPar (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  L.argC R (erase T) || L.fnPar R T
 
 /-- The uninterpreted functions of the input without type parameters whose results are refined,
 of parameters of types of `Link.refPar`, whose refinements, if any, have
@@ -2729,9 +2736,9 @@ typing symbols (`Link.paramSym`), that have codes: their parameters, the result 
 refinement. -/
 def Link.refsOf (L : Link) (R : InputRead) : List (Id × List Id × Id × Expr) :=
   L.υ.filterMap fun (f, _) => match R.unintTys.find? (·.1 == f) with
-    | some (_, [], .PiType ps (.RefinementType r B pred)) =>
+    | some (_, [], .PiType ps (.RefinementType r _ pred)) =>
       if (L.θs.lookup f).isNone &&
-          (param_types ps).all (L.refPar R (isFunArrow (baseTy B))) &&
+          (param_types ps).all (L.refPar R) &&
           (R.total || (param_types ps).all (L.freePar R) ||
             (L.paramSyms R (param_types ps)).isSome) &&
           boolExpr R.funs pred then
@@ -2743,7 +2750,7 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
     (h : (L.refsOf R).lookup f = some (xs, y, pred)) :
     ∃ f' ps B, R.unintTys.find? (·.1 == f) = some (f', [], .PiType ps (.RefinementType y B pred)) ∧
       xs = param_ids ps ∧
-      ((∀ T ∈ param_types ps, L.refPar R (isFunArrow (baseTy B)) T = true) ∧
+      ((∀ T ∈ param_types ps, L.refPar R T = true) ∧
         ((R.total = true ∨ ∀ T ∈ param_types ps, L.freePar R T = true) ∨
           (L.paramSyms R (param_types ps)).isSome = true)) ∧
       boolExpr R.funs pred = true := by
@@ -2826,8 +2833,8 @@ def Link.fnSort (L : Link) (R : InputRead) (i : Id) : Bool :=
     | .Constructor c s0 fs => s0 != L.srt i || (L.κ.lookup (c, i)).isSome &&
       fs.all fun
         | .Param f T => plainField S (L.ins R) (Inox.Simplified.substTy (L.instSub R i) T) ||
-          isArrow T && fnFieldOk R (L.instSub R i) T &&
-            (L.fieldKind R i (.Param f T) matches .code _) &&
+          isFnTy (arrowAt (L.instSub R i) T) && fnFieldOk R (L.instSub R i) T &&
+            (L.fieldKind R i (.Param f (Inox.Simplified.substTy (L.instSub R i) T)) matches .code _) &&
             match L.fieldFnTy R (L.fieldKey i f) with
             | some U => tyEq 100 U (fnFieldTy (L.instArrow R i T))
             | none => false

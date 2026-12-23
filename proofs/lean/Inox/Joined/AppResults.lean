@@ -689,9 +689,9 @@ theorem appStepAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
       (linkCT O (linkCd O R.program) R L) M (appStepAt R r L known A t ps U dep) := by
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
   have hD := dataOk_of_check (by simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)
-  have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (build (appBuild R r L A) n) :=
-    build_ok (c := appBuild R r L A) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+  have hb : BuildXOk (appBuild R r L A) O R.program (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M :=
+    buildX_ok (c := appBuild R r L A) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
       (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (hM.1 1)
   exact appStepWith_ok hO hTW hty hsrc hP hL hM hA hctx ht
     (Q := fun vs _ => ParamsTyped O R.program (.Env t.tenv bs) vs ps)
@@ -727,9 +727,9 @@ theorem appOpenAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
       (linkCT O (linkCd O R.program) R L) M (appOpenAt R r L known ws A t ps U dep) := by
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
   have hD := dataOk_of_check (by simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)
-  have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (build (appBuild R r L A) n) :=
-    build_ok (c := appBuild R r L A) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+  have hb : BuildXOk (appBuild R r L A) O R.program (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M :=
+    buildX_ok (c := appBuild R r L A) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
       (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (hM.1 1)
   unfold appOpenAt
   split
@@ -1385,9 +1385,9 @@ theorem contractResults_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF 
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hsc
   obtain ⟨rfl, hpp⟩ := hsc
   obtain ⟨ws0, hus0, hws0⟩ := argsTyped_ok hty hD hrf hw hat (hS.params s hsm)
-  have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
-    build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+  have hb : BuildXOk (linkBuild R r L) O R.program (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M :=
+    buildX_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
       (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (hM.1 1)
   rcases argAlts_ok (c := linkBuild R r L) hO hTW (fkOf_ok false _) hpr appsOk_nil
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
