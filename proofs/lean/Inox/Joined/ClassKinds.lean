@@ -50,9 +50,7 @@ theorem relK_ext_of_code {Tk : LK → Ty} {k k' : LK} {v w v' w' : Value}
   obtain ⟨-, -, -, hiw⟩ := hw
   rw [← hk] at hiw h
   refine (ext_iff_csame hO hTW hEC hE hT hiv hiw).2 ?_
-  rcases (chainCodeT_inv h).2 with rfl | hc
-  · exact .step (cstep_self hiv.selfT)
-  · exact hc
+  exact chainCodeT_inv hO.toSoundRest (erase_erase _) (erase_erase _) (erase_erase _) h hiv.selfT hiw.selfT
 
 /-- Function values related by `RelK` at a common code kind are extensionally equal exactly when
 their lowered integer codes are equal. -/

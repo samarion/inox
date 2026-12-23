@@ -202,7 +202,6 @@ def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
   let links := args.contains "--links"
   let byResults := args.contains "--total"
-  let _ : Inox.Joined.ByResults := ⟨byResults⟩
   let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total"
   if files.isEmpty then
     IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] <file>..."
@@ -221,7 +220,8 @@ def main (args : List String) : IO UInt32 := do
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificate := shareTuples certificate
         let acc := acceptTable certificate
-        match inputSolutionWhyW certificate acc with
+        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate⟩
+        match solutionWhyWithW byResults certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"

@@ -825,11 +825,8 @@ theorem csame_of_codes (hC : ClassCodes O P cd) {A : Ty} (hA : isArrow A = true)
   rcases hv with ⟨T', hT', hc⟩ | h
   · left
     obtain ⟨T, ⟨S, hS, hc'⟩ | ⟨hd, hn⟩⟩ := hu
-    · obtain ⟨he, h⟩ := hC (hc'.trans hc.symm)
-      rw [he, hT', hE] at h
-      rcases h with rfl | h
-      · exact .step (cstep_self tu.selfT)
-      · exact h
+    · have h := hC.same (A := A) (hc'.trans hc.symm) (hE.symm ▸ tu.selfT) (hE.symm ▸ tv.selfT)
+      rwa [hE] at h
     · have he := dfltV_ty hd tu.1 hA
       rw [erase_erase] at he
       exact absurd hc (hn T' v (hT'.trans (hE.trans he)) (he ▸ tv))

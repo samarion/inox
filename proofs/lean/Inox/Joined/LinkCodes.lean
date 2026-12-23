@@ -25,13 +25,13 @@ variable {cd : Ty → Value → Int}
 open Classical in
 /-- The codes of the link: a dispatcher `h` takes the codes of function values made at a type
 with the erasure of its type (`dTy`), and, where the query quantifies over function values of this
-type (`Link.qf`), the integers that stand for the default one (`DfltAt`). -/
+type (`Link.jf`), the integers that stand for the default one (`DfltAt`). -/
 noncomputable def linkCT [ByResults] (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (L : Link) :
     DCodes where
   ct h j v := decide ((∃ T, erase T = erase (L.dTy R h) ∧ cd T v = j) ∨
-    L.qfTy (erase (L.dTy R h)) = true ∧ DfltAt O R.program cd (L.dTy R h) v j)
+    L.jfTy (erase (L.dTy R h)) = true ∧ DfltAt O R.program cd (L.dTy R h) v j)
   wk := L.wkeys R
-  df T := L.qfTy T = true
+  df T := L.jfTy T = true
 
 theorem linkCT_ct [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id} {T : Ty}
     (hT : erase T = erase (L.dTy R h)) (v : Value) : (linkCT O cd R L).ct h (cd T v) v = true := by
@@ -65,11 +65,11 @@ theorem linkCT_ct_inv [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : 
   exact hj.imp id And.right
 
 /-- The integer `j` stands for the function value `v` at the type `T` in the link: it is its code, or,
-where the query quantifies over the function values of `T` (`Link.qf`), one that stands for the
+where the query quantifies over the function values of `T` (`Link.jf`), one that stands for the
 default one. -/
 def Link.StandsFor [ByResults] (L : Link) (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (T : Ty)
     (v : Value) (j : Int) : Prop :=
-  (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ L.qfTy (erase T) = true ∧ DfltAt O R.program cd T v j
+  (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ L.jfTy (erase T) = true ∧ DfltAt O R.program cd T v j
 
 theorem standsFor_erase [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {T T' : Ty}
     (h : erase T = erase T') {v : Value} {j : Int} (hv : L.StandsFor O cd R T v j) :
@@ -220,7 +220,7 @@ noncomputable def Link.mngC [ByResults] (O : Oracle) (cd : Ty → Value → Int)
 no function values of the type. -/
 theorem linkCT_ct_cd [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
     {j : Int} {v : Value} (hj : (linkCT O cd R L).ct h j v = true)
-    (hq : L.qfTy (erase (L.dTy R h)) = false) :
+    (hq : L.jfTy (erase (L.dTy R h)) = false) :
     ∃ T, erase T = erase (L.dTy R h) ∧ cd T v = j := by
   simp only [linkCT, decide_eq_true_eq, hq, Bool.false_eq_true, false_and, or_false] at hj
   exact hj

@@ -144,7 +144,8 @@ theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := b
   unfold truthVarOf
   simp only [truth_inBs]
 
-theorem fkR_inBs [ByResults] (S : LSig) (all : Bool) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) :
+theorem fkR_inBs [ByResults] (S : LSig) (all : Bool) (D : List Data) (Sq : List Sig)
+    (Γt : List (Id × Ty)) :
     fkR S R (L.withInBs bs) all D Sq Γt = fkR S R L all D Sq Γt := rfl
 
 theorem plowIn_inBs [ByResults] : plowIn R r (L.withInBs bs) = plowIn R r L := by
@@ -159,12 +160,24 @@ theorem quantProp_inBs [ByResults] : quantProp R r (L.withInBs bs) = quantProp R
   rw [sig_inBs, plowIn_inBs, lowM_inBs, guardElem_inBs, freeElem_inBs]
   rfl
 
+theorem dataLinkCheck_inBs (P : Program) (M : List (Id × List Ty × Id)) :
+    dataLinkCheck R (L.withInBs bs) P M = dataLinkCheck R L P M := rfl
+
+theorem lamSub_inBs : lamSub (L.withInBs bs) = lamSub L := rfl
+
+theorem lowerQuant_inBs (M : List (Id × List Ty × Id)) :
+    lowerQuant R r (L.withInBs bs) M = lowerQuant R r L M := by
+  funext e q'
+  unfold lowerQuant lowerConsW
+  simp only [lowerConsWBy_inBs, guardElem_inBs, freeElem_inBs, lamSub_inBs]
+  rfl
+
 set_option maxHeartbeats 1000000 in
 theorem plowR_inBs [ByResults] : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
   simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, quantProp_inBs, sig_inBs,
-    ctx_inBs, linkProgram_inBs]
+    ctx_inBs, linkProgram_inBs, fkR_inBs, qdOf_inBs, lowM_inBs, dataLinkCheck_inBs, lamSub_inBs, lowerQuant_inBs]
   rfl
 
 theorem plowTo_inBs [ByResults] : plowTo R r (L.withInBs bs) = plowTo R r L := by
@@ -182,7 +195,7 @@ theorem truthDefOk_inBs [ByResults] : truthDefOk R r (L.withInBs bs) = truthDefO
   funext q
   unfold truthDefOk truthDef
   simp only [truth_inBs, sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs, plowTo_inBs,
-    qdOf_inBs, lowM_inBs]
+    qdOf_inBs, lowM_inBs, dataLinkCheck_inBs, lamSub_inBs, lowerQuant_inBs]
   rfl
 
 theorem branchesOk_inBs (F A M Q p i σ) (cs : List Constructor) :

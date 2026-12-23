@@ -106,40 +106,6 @@ theorem eqLawsCheck_eqIdsOf (r : TermSteps) :
     Inox.Rules.eqLawsCheck (dataOf r) (sigsR r) (funEqs r) (eqIdsOf r) = true :=
   eqLawsCheck_eqCandIdsGo _ (dataOf r) (sigsR r) (funEqs r) _ (Nat.lt_succ_self _)
 
-mutual
-/-- Computable check that a type mentions no function/dependent-function types. -/
-def noFunTy : Ty → Bool
-  | .FunctionType _ _ => false
-  | .PiType _ _ => false
-  | .SigmaType _ _ => false
-  | .SetType A => noFunTy A
-  | .BagType A => noFunTy A
-  | .MapType A B => noFunTy A && noFunTy B
-  | .TupleType Ts => noFunTyList Ts
-  | .RefinementType _ T _ => noFunTy T
-  | .ADTType _ tps => noFunTyList tps
-  | _ => true
-
-/-- List helper for `noFunTy`. -/
-def noFunTyList : List Ty → Bool
-  | [] => true
-  | T :: Ts => noFunTy T && noFunTyList Ts
-end
-
-/-- Computable check that all datatype constructors in `D` have function-free fields. -/
-def noFunData (D : List Data) : Bool :=
-  D.all fun d => d.ctors.all fun c => c.2.all fun p => noFunTy p.2
-
-/-- Computable check that signature `s` is first-order (no `app`/`fail`/`ord` and function-free
-parameters and return type). -/
-def noFunSig (s : Sig) : Bool :=
-  !s.app && !s.fail && !s.ord && s.params.all (fun p => noFunTy p.2) && noFunTy s.ret
-
-/-- Computable check that `(D, S)` is completely first-order, allowing `mkTyping`-typed models to
-be lifted cleanly to `FunTyping.any` for `BodyInstN` and `CycleBlock`. -/
-def noFunSigsCheck (D : List Data) (S : List Sig) : Bool :=
-  noFunData D && S.all noFunSig
-
 /-- What the checks of the facts know of the program besides the steps: whether its datatypes
 have no refinements (`ProgPlain`), and the checks of the results of functions that no equation
 defines (`Inox.Rules.ChecksOk`). -/
@@ -1263,8 +1229,7 @@ def coveredITExt (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     Bool :=
   Inox.Rules.coveredITX r Rf typed X t ||
   Inox.Rules.extraRulesB r X t ||
-  (noFunSigsCheck (dataOf r) (sigsR r) &&
-    (Inox.Rules.bodyInstNI r Rf typed t || Inox.Rules.enablesEqB r t)) ||
+  (Inox.Rules.bodyInstNI r Rf typed t || Inox.Rules.enablesEqB r t) ||
   Inox.Rules.openJunctionB r t ||
   Inox.Rules.equalityI r (eqIdsOf r) t ||
   Inox.Rules.lamFactsB r (Inox.Rules.pathsI r)
@@ -1366,15 +1331,15 @@ def rulesCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
         (intendedX R r L) (lamTab R r L) · (teOf R r L))
 
 /-- `coveredITExt`, given what `coveredITX` reads from the certificate (`c`), what the rule
-recognizers read of it (`k`), whether its signatures are first-order (`fo`), `eqIdsOf r` (`ids`)
+recognizers read of it (`k`), `eqIdsOf r` (`ids`)
 and the calls that have values (`TagEnv.vals`), also in the bodies of the lambdas of `T` (`Jl`). -/
-def coveredITExtWith (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (fo : Bool) (ids : List Id)
+def coveredITExtWith (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term)
     (te : TagEnv := { plain := Rf.isEmpty }) : Bool :=
   c.covers r t ||
   Inox.Rules.extraRulesBP k r t ||
-  (fo && (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t)) ||
+  (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t) ||
   Inox.Rules.openJunctionB r t ||
   Inox.Rules.equalityIP k ids t ||
   Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
@@ -1385,7 +1350,7 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement)
     (typed : Bool) (X : List SmtTerm) (T : Inox.Rules.LamTab) (t : Term)
     (te : TagEnv := { plain := Rf.isEmpty }) :
     coveredITExtWith (Inox.Rules.coverITX r Rf typed X) (Inox.Rules.ruleCtx r X)
-      (noFunSigsCheck (dataOf r) (sigsR r)) (eqIdsOf r) r Rf typed T
+      (eqIdsOf r) r Rf typed T
       (Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals) t te =
       coveredITExt r Rf typed X T t te := by
   simp only [coveredITExtWith, Inox.Rules.coverITX_covers, coveredITExt,
@@ -1440,13 +1405,12 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
   let te := teOfWith JK.1 R r L
   let X := intendedXWith JK te R r L
   let c := Inox.Rules.coverITX r Rf typed X
-  let fo := noFunSigsCheck (dataOf r) (sigsR r)
   let rc := Inox.Rules.ruleCtx r X
   let ids := eqIdsOf r
   let T := lamTab R r L
   let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
   k (X ++ silentX r ++ Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail)
-    fun t => coveredITExtWith c rc fo ids r Rf typed T Jl t te
+    fun t => coveredITExtWith c rc ids r Rf typed T Jl t te
 
 /-- `rulesCheck`, reading the certificate once rather than once for each fact. -/
 def rulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
@@ -1759,266 +1723,6 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
   exact with_rulesIT_model_base hO hEC hRsp hty hsrc L hgL hplain hsk hlink htyped hft hfnT
     hinst hit hTW hTQ hWI hsol fun {G} {bs} hS_sig hP hEnv => k (G := G) (bs := bs) hS_sig hP hEnv hnd
 
-mutual
-private theorem hasV_toFunAny (inst : FunTyping) (D : List Data) :
-    ∀ (v : Value) (T : Ty), @HasV inst D v T → @HasV FunTyping.any D v T
-  | .IntV _, .IntegerType, h => h
-  | .BoolV _, .BooleanType, h => h
-  | .RealV _ _, .RealType, h => h
-  | .BVV _ _ _, .BVType _ _, h => h
-  | .StringV _, .StringType, h => h
-  | .ADTV _ _ vs, .ADTType _ [], h => by
-    obtain ⟨rfl, d, i, fs, hfc, rfl, hvs⟩ := h
-    exact ⟨rfl, d, i, fs, hfc, rfl, hasVs_toFunAny inst D vs (fs.map Prod.snd) hvs⟩
-  | .SetV _ xs, .SetType A, h => by
-    obtain ⟨hB, hA, hxs⟩ := h
-    exact ⟨hB, hA, hasVall_toFunAny inst D xs A hxs⟩
-  | .MapV _ _ es d, .MapType A B, h => by
-    obtain ⟨rfl, rfl, hA, hB, hk, hd, hes⟩ := h
-    exact ⟨rfl, rfl, hA, hB, hk, hasV_toFunAny inst D d _ hd, hasEs_toFunAny inst D es _ _ hes⟩
-  | .ClosureV _ _ _, .FunctionType _ _, h => ⟨h.1, trivial⟩
-  | .TupleV vs, .TupleType Ts, h => ⟨h.1, hasVs_toFunAny inst D vs Ts h.2⟩
-
-private theorem hasVs_toFunAny (inst : FunTyping) (D : List Data) :
-    ∀ (vs : List Value) (Ts : List Ty), @HasVs inst D vs Ts → @HasVs FunTyping.any D vs Ts
-  | [], [], _ => trivial
-  | v :: vs, T :: Ts, h => ⟨hasV_toFunAny inst D v T h.1, hasVs_toFunAny inst D vs Ts h.2⟩
-
-private theorem hasVall_toFunAny (inst : FunTyping) (D : List Data) :
-    ∀ (vs : List Value) (T : Ty), @HasVall inst D vs T → @HasVall FunTyping.any D vs T
-  | [], _, _ => trivial
-  | v :: vs, T, h => ⟨hasV_toFunAny inst D v T h.1, hasVall_toFunAny inst D vs T h.2⟩
-
-private theorem hasEs_toFunAny (inst : FunTyping) (D : List Data) :
-    ∀ (es : List MapEntry) (A B : Ty), @HasEs inst D es A B → @HasEs FunTyping.any D es A B
-  | [], _, _, _ => trivial
-  | .MapEntry k w :: es, A, B, h =>
-    ⟨hasV_toFunAny inst D k A h.1, hasV_toFunAny inst D w B h.2.1,
-      hasEs_toFunAny inst D es A B h.2.2⟩
-end
-
-private theorem noFunTyList_of_all {α : Type _} {f : α → Ty} :
-    ∀ {xs : List α}, (∀ x ∈ xs, noFunTy (f x) = true) → noFunTyList (xs.map f) = true
-  | [], _ => rfl
-  | x :: xs, h => by
-    simp only [List.map_cons, noFunTyList, Bool.and_eq_true]
-    exact ⟨h x List.mem_cons_self,
-      noFunTyList_of_all fun y hy => h y (List.mem_cons_of_mem _ hy)⟩
-
-mutual
-private theorem hasV_ofFunAny (inst : FunTyping) (D : List Data) (hD : noFunData D = true) :
-    ∀ (v : Value) (T : Ty), noFunTy T = true →
-      @HasV FunTyping.any D v T → @HasV inst D v T
-  | .IntV _, .IntegerType, _, h => h
-  | .BoolV _, .BooleanType, _, h => h
-  | .RealV _ _, .RealType, _, h => h
-  | .BVV _ _ _, .BVType _ _, _, h => h
-  | .StringV _, .StringType, _, h => h
-  | .ADTV _ _ vs, .ADTType _ [], _, h => by
-    obtain ⟨rfl, d, i, fs, hfc, rfl, hvs⟩ := h
-    obtain ⟨hd, hget⟩ := findCtor_spec hfc
-    have hfs : noFunTyList (fs.map Prod.snd) = true :=
-      noFunTyList_of_all fun p hp =>
-        List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp hD d hd)
-          _ (List.mem_of_getElem? hget)) p hp
-    exact ⟨rfl, d, i, fs, hfc, rfl, hasVs_ofFunAny inst D hD vs (fs.map Prod.snd) hfs hvs⟩
-  | .SetV _ xs, .SetType A, hT, h => by
-    obtain ⟨hB, hA, hxs⟩ := h
-    exact ⟨hB, hA, hasVall_ofFunAny inst D hD xs A hT hxs⟩
-  | .MapV _ _ es d, .MapType A B, hT, h => by
-    simp only [noFunTy, Bool.and_eq_true] at hT
-    obtain ⟨rfl, rfl, hA, hB, hk, hd, hes⟩ := h
-    exact ⟨rfl, rfl, hA, hB, hk, hasV_ofFunAny inst D hD d _ hT.2 hd,
-      hasEs_ofFunAny inst D hD es _ _ hT.1 hT.2 hes⟩
-  | .ClosureV _ _ _, .FunctionType _ _, hT, _ => by simp [noFunTy] at hT
-  | .TupleV vs, .TupleType Ts, hT, h =>
-    ⟨h.1, hasVs_ofFunAny inst D hD vs Ts hT h.2⟩
-
-private theorem hasVs_ofFunAny (inst : FunTyping) (D : List Data) (hD : noFunData D = true) :
-    ∀ (vs : List Value) (Ts : List Ty), noFunTyList Ts = true →
-      @HasVs FunTyping.any D vs Ts → @HasVs inst D vs Ts
-  | [], [], _, _ => trivial
-  | v :: vs, T :: Ts, hT, h => by
-    simp only [noFunTyList, Bool.and_eq_true] at hT
-    exact ⟨hasV_ofFunAny inst D hD v T hT.1 h.1, hasVs_ofFunAny inst D hD vs Ts hT.2 h.2⟩
-
-private theorem hasVall_ofFunAny (inst : FunTyping) (D : List Data) (hD : noFunData D = true) :
-    ∀ (vs : List Value) (T : Ty), noFunTy T = true →
-      @HasVall FunTyping.any D vs T → @HasVall inst D vs T
-  | [], _, _, _ => trivial
-  | v :: vs, T, hT, h =>
-    ⟨hasV_ofFunAny inst D hD v T hT h.1, hasVall_ofFunAny inst D hD vs T hT h.2⟩
-
-private theorem hasEs_ofFunAny (inst : FunTyping) (D : List Data) (hD : noFunData D = true) :
-    ∀ (es : List MapEntry) (A B : Ty), noFunTy A = true → noFunTy B = true →
-      @HasEs FunTyping.any D es A B → @HasEs inst D es A B
-  | [], _, _, _, _, _ => trivial
-  | .MapEntry k w :: es, A, B, hA, hB, h =>
-    ⟨hasV_ofFunAny inst D hD k A hA h.1, hasV_ofFunAny inst D hD w B hB h.2.1,
-      hasEs_ofFunAny inst D hD es A B hA hB h.2.2⟩
-end
-
-mutual
-private theorem noFunTy_of_field {ns : List Id} :
-    ∀ (T : Ty), Inox.Bridge.fieldTyN ns T = true → noFunTy T = true
-  | T, h => by
-    cases T with
-    | TupleType Ts =>
-      simp only [Inox.Bridge.fieldTyN] at h
-      simp only [noFunTy]
-      exact noFunTyList_of_field Ts h
-    | SetType A =>
-      simp only [Inox.Bridge.fieldTyN] at h
-      simpa [noFunTy] using noFunTy_of_field A h
-    | MapType A B =>
-      simp only [Inox.Bridge.fieldTyN, Bool.and_eq_true] at h
-      simp [noFunTy, noFunTy_of_field A h.1, noFunTy_of_field B h.2]
-    | _ => simp_all [Inox.Bridge.fieldTyN, noFunTy, noFunTyList]
-
-private theorem noFunTyList_of_field {ns : List Id} :
-    ∀ (Ts : List Ty), Inox.Bridge.fieldTyNL ns Ts = true → noFunTyList Ts = true
-  | [], _ => by simp [noFunTyList]
-  | T :: Ts, h => by
-    simp only [Inox.Bridge.fieldTyNL, Bool.and_eq_true] at h
-    simp only [noFunTyList, Bool.and_eq_true]
-    exact ⟨noFunTy_of_field T h.1, noFunTyList_of_field Ts h.2⟩
-end
-
-/-- The types of the parameters of quantifiers have no functions. -/
-private theorem noFunTy_of_binder {D : List Data} {S : List Sig} {x : Id} {T : Ty}
-    (hB : QBinder D S x T) : noFunTy T = true := by
-  have base : ∀ {U}, QBaseTy D U → noFunTy U = true := by
-    intro U hb
-    rcases hb with rfl | rfl | ⟨_, _, rfl⟩ | rfl | ⟨_, hs, -⟩
-    · rfl
-    · rfl
-    · rfl
-    · first | rfl
-    · exact noFunTy_of_field U (Inox.Bridge.fieldTyN_of_top hs)
-  have hrec : ∀ {U}, QBindTy D U → noFunTy U = true := by
-    intro U hq
-    induction hq with
-    | base hb => exact base hb
-    | set _ ih => simpa [noFunTy] using ih
-    | map _ _ ihA ihB => simp [noFunTy, ihA, ihB]
-    | real => rfl
-  exact hrec hB.data
-
-private theorem qTyped_toFunAny (inst : FunTyping) [FunCodes] {O : Oracle} {P : Program}
-    {D : List Data} {T : Ty} (hD : noFunData D = true) (hT : noFunTy T = true)
-    (h : @QTyped inst _ O P D T) : @QTyped FunTyping.any _ O P D T :=
-  fun env u hv hn => h env u (hasV_ofFunAny inst D hD u T hT hv) hn
-
-private theorem qGuarded_toFunAny (inst : FunTyping) [FunCodes] {G : Graph} {O : Oracle}
-    {P : Program} {D : List Data} {env : Env} {x : Id} {T : Ty} {b : Expr}
-    (hD : noFunData D = true) (hT : noFunTy T = true)
-    (h : @QGuarded inst _ G O P D env x T b) : @QGuarded FunTyping.any _ G O P D env x T b := by
-  obtain ⟨g, b', hb, hg⟩ := h
-  refine ⟨g, b', hb, @GuardOk.mk FunTyping.any _ G O P D env x T g ?_ ?_⟩
-  · intro u hu
-    exact hg.total u (hasV_ofFunAny inst D hD u T hT hu)
-  · intro u n hu he
-    obtain ⟨v, h1, h2, h3⟩ := hg.typed u n (hasV_ofFunAny inst D hD u T hT hu) he
-    exact ⟨v, h1, hasV_toFunAny inst D v T h2, h3⟩
-
-private theorem forall₂_hasV_toFunAny (inst : FunTyping) (D : List Data) :
-    ∀ {vs : List Value} {Ts : List Ty},
-      List.Forall₂ (fun v T => (letI := inst; HasV D v T)) vs Ts →
-      List.Forall₂ (fun v T => (letI := FunTyping.any; HasV D v T)) vs Ts
-  | [], [], .nil => .nil
-  | v :: _, T :: _, .cons h tl =>
-    .cons (hasV_toFunAny inst D v T h) (forall₂_hasV_toFunAny inst D tl)
-
-private theorem forall₂_hasV_ofFunAny (inst : FunTyping) (D : List Data) (hD : noFunData D = true) :
-    ∀ {vs : List Value} {Ts : List Ty}, noFunTyList Ts = true →
-      List.Forall₂ (fun v T => (letI := FunTyping.any; HasV D v T)) vs Ts →
-      List.Forall₂ (fun v T => (letI := inst; HasV D v T)) vs Ts
-  | [], [], _, .nil => .nil
-  | v :: _, T :: _, hT, .cons h tl => by
-    simp only [noFunTyList, Bool.and_eq_true] at hT
-    exact .cons (hasV_ofFunAny inst D hD v T hT.1 h) (forall₂_hasV_ofFunAny inst D hD hT.2 tl)
-
-private theorem envTy_toFunAny (inst : FunTyping) {D : List Data} {Γ : List (Id × Ty)} {env : Env}
-    (h : @EnvTy inst D Γ env) : @EnvTy FunTyping.any D Γ env :=
-  fun x T hx w hw => hasV_toFunAny inst D w T (h x T hx w hw)
-
-private theorem progTy_toFunAny (inst : FunTyping) {G : Graph} {O : Oracle}
-    {D : List Data} {S : List Sig} {P : Program} (hNF : noFunSigsCheck D S = true)
-    (h : (letI := inst; ProgTy G O D S P)) : @ProgTy FunTyping.any _ G O D S P := by
-  simp only [noFunSigsCheck, noFunSig, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hNF
-  obtain ⟨hD, hS⟩ := hNF
-  refine ⟨fun s hs => ⟨fun hp => ?_, (h.1 s hs).2⟩, h.2.1, fun s hs hf => ?_, ?_⟩
-  · have hsn := hS s hs
-    rcases (h.1 s hs).1 hp with ⟨happ, hb | hg | hfl⟩ | happ
-    · exact .inl ⟨happ, .inl hb⟩
-    · refine .inl ⟨happ, .inr (.inl ?_)⟩
-      obtain ⟨g, hgn, hg⟩ := hg
-      refine ⟨g, hgn, fun vs v hvs hv => ?_⟩
-      have hvs' := forall₂_hasV_ofFunAny inst D hD
-        (noFunTyList_of_all fun p hp' => hsn.1.2 p hp') hvs
-      have hr := hg vs v hvs' hv
-      refine ⟨hasV_toFunAny inst D v s.ret hr.1, fun vs' v' hvs'2 heq hv' => ?_⟩
-      have hvs2 := forall₂_hasV_ofFunAny inst D hD
-        (noFunTyList_of_all fun p hp' => hsn.1.2 p hp') hvs'2
-      exact hr.2 vs' v' hvs2 heq hv'
-    · refine .inl ⟨happ, .inr (.inr ?_)⟩
-      obtain ⟨hr, hgn, hp, happ', hfl⟩ := hfl
-      refine ⟨hr, hgn, hp, happ', fun f vs f' vs' h1 h2 => ?_⟩
-      have h1' := forall₂_hasV_ofFunAny inst D hD
-        (noFunTyList_of_all fun p hp' => hsn.1.2 p hp') h1
-      have h2' := forall₂_hasV_ofFunAny inst D hD
-        (noFunTyList_of_all fun p hp' => hsn.1.2 p hp') h2
-      exact hfl f vs f' vs' h1' h2'
-    · rw [happ.1] at hsn; simp at hsn
-  · have hsn := hS s hs
-    rw [hf] at hsn; simp at hsn
-  · refine ⟨@ordOk_of_none FunTyping.any _ G S fun s hs => (hS s hs).1.1.2, fun s hs hsf => ?_⟩
-    rcases h.2.2.2.2 s hs hsf with hb | ⟨g, hg, hns⟩
-    · exact .inl hb
-    · exact .inr ⟨g, hg, fun vs hvs => hns vs (forall₂_hasV_ofFunAny inst D hD
-        (noFunTyList_of_all fun p hp => (hS s hs).1.2 p hp) hvs)⟩
-
-private theorem intended_toFunAny (inst : FunTyping) {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
-    {M : SmtModel} (hNF : noFunSigsCheck D S = true)
-    (h : (letI := inst; Inox.Rules.Intended G O P D S Γ env r M)) :
-    @Inox.Rules.Intended FunTyping.any _ G O P D S Γ env r M := by
-  simp only [noFunSigsCheck, noFunSig, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hNF
-  obtain ⟨hD, hS⟩ := hNF
-  have hcalls : ∀ m, @CallsOk FunTyping.any _ G O P D S m M := fun m => by
-    refine ⟨fun s hs hp tenv vs v hvs hc => ?_, fun s hs ha => ?_, fun s hs hf => ?_⟩
-    · have hsn := hS s hs
-      have hvs' := forall₂_hasV_ofFunAny inst D hD
-        (noFunTyList_of_all fun p hp' => hsn.1.2 p hp') hvs
-      exact (h.1.1 m).1 s hs hp tenv vs v hvs' hc
-    · have hsn := hS s hs; rw [ha] at hsn; simp at hsn
-    · have hsn := hS s hs; rw [hf] at hsn; simp at hsn
-  have hpcalls : ∀ m, @PCallsOk FunTyping.any _ G O P D S m M := fun m s hs hp tenv vs b hvs ht => by
-    have hsn := hS s hs
-    have hvs' := forall₂_hasV_ofFunAny inst D hD
-      (noFunTyList_of_all fun p hp' => hsn.1.2 p hp') hvs
-    exact (h.1.2.2 m) s hs hp tenv vs b hvs' ht
-  have hcalled : ∀ c, @Called FunTyping.any _ G O P D S M c ↔
-      (letI := inst; Called G O P D S M c) := fun c => by
-    constructor <;> rintro ⟨s, hs, us, vs, hc, hus, hvs, hn⟩
-    · have hsn := hS s hs
-      have hvs' := forall₂_hasV_ofFunAny inst D hD
-        (noFunTyList_of_all fun p hp' => hsn.1.2 p hp') hvs
-      exact ⟨s, hs, us, vs, hc, hus, hvs', hn⟩
-    · exact ⟨s, hs, us, vs, hc, hus, forall₂_hasV_toFunAny inst D hvs, hn⟩
-  refine ⟨⟨hcalls, h.1.2.1, hpcalls⟩, fun st hst => ?_⟩
-  have hsem := h.2 st hst
-  cases st with
-  | enables c bs =>
-    simp only [Inox.Rules.SemOnly, Inox.Rules.StartMeans, Inox.Rules.mixMeans] at hsem ⊢
-    split
-    · next hcy =>
-      simp only [hcy, ↓reduceIte, Inox.Rules.callMeans] at hsem ⊢
-      exact ⟨fun hc q hq hqc => (hcalled q.2).mpr (hsem.1 hc q hq hqc),
-        fun hm => hsem.2 fun q hq hqc => (hcalled q.2).mp (hm q hq hqc)⟩
-    · next hcy => simpa only [hcy, Bool.false_eq_true, ↓reduceIte] using hsem
-  | _ => exact hsem
-
 private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
     (hTQ : O.TypingWF (linkProgram R r L)) [inst : Inox.Bridge.FunTyping]
@@ -2074,18 +1778,8 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
         Holds (fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M ∧ K M)
           assums t := by
-  have hallsAny : noFunSigsCheck (dataOf r) (sigsR r) = true →
-      @AllsOk FunTyping.any _ G O (linkProgram R r L) (dataOf r) (sigsR r)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
-        (pathsOf r).alls := by
-    intro hNF
-    simp only [noFunSigsCheck, Bool.and_eq_true] at hNF
-    refine ⟨halls.1, fun a ha => ?_⟩
-    obtain ⟨x, T, b, h1, h2, h3, h4, h5, h6⟩ := halls.2 a ha
-    exact ⟨x, T, b, h1, h2.imp (qTyped_toFunAny inst hNF.1 (noFunTy_of_binder h3))
-      (qGuarded_toFunAny inst hNF.1 (noFunTy_of_binder h3)), h3, h4, h5, h6⟩
-  simp only [coveredITExt, Bool.or_eq_true, Bool.and_eq_true] at ht
-  rcases ht with ((((((hcov | hext) | ⟨hNF, hbi | hee⟩) | hoj) | heq) | hlam) | hfr) | htag
+  simp only [coveredITExt, Bool.or_eq_true] at ht
+  rcases ht with ((((((hcov | hext) | hbi | hee) | hoj) | heq) | hlam) | hfr) | htag
   pick_goal 7
   · exact .inr fun _ hsub M hM => Inox.Rules.holds_lamFactsB C (fun M hM hs => (hBt M hM hs).vals) hT hlam hsub M hM.1
   pick_goal 2
@@ -2099,19 +1793,12 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
           assums t) ?_
   · exact .inl hcov
   · refine .inr fun assums hsub M hM hsat =>
-      @Inox.Rules.holds_bodyInstNI G O (linkProgram R r L) (linkProgram R r L) (dataOf r) (sigsR r)
-        hO hTQ hty hS_sig (progTy_toFunAny inst hNF hP) (L.refinements R) r.equations
-        (freeDefs (freeSigs r) (freeBodies R r L)) .NoFunctionEquality rfl
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
-        (envTy_toFunAny inst hEnv) L.fnT.isEmpty hbound hAdt r rfl rfl rfl hnd hbase hE hEB
-        (hallsAny hNF)
-        M (intended_toFunAny inst hNF hM) assums hsub hsat t hbi
+      Inox.Rules.holds_bodyInstNI hO hTQ hty hS_sig hP (Rf := L.refinements R) (eqs := r.equations)
+        (extra := freeDefs (freeSigs r) (freeBodies R r L)) (fe := .NoFunctionEquality) rfl
+        hEnv (typed := L.fnT.isEmpty) hbound hAdt rfl rfl rfl hnd hbase hE hEB halls hM hsub hsat hbi
   · refine .inr fun assums hsub M hM hsat =>
-      @Inox.Rules.holds_enablesEqB G O (linkProgram R r L) (dataOf r) (sigsR r)
-        hO (linkProgram R r L) hTQ hty hS_sig (progTy_toFunAny inst hNF hP)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
-        (envTy_toFunAny inst hEnv) r rfl rfl hnd hbase hE hEB (hallsAny hNF) t hee assums hsub
-        M (intended_toFunAny inst hNF hM) hsat
+      Inox.Rules.holds_enablesEqB hO hTQ hty hS_sig hP hEnv rfl rfl hnd hbase hE hEB halls hee hsub
+        M hM hsat
   · refine .inr fun assums hsub => Inox.Rules.holds_openJunctionB hty hoj hsub
   · have hlaws : Inox.Rules.EqLaws G O (linkProgram R r L) (dataOf r) (sigsR r) (eqIdsOf r) :=
       Inox.Rules.eqLaws_of_check hO hS_sig hP hEB (eqLawsCheck_eqIdsOf r)
@@ -2389,7 +2076,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       ∀ vs, WitFIn O { R with interps := is } L vs →
         ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
-  have : PerLink O { R with interps := is } L := perLink_of_check (fun on => hRes on is) (by
+  have : PerLink O { R with interps := is } L := perLink_of_check hO hTW (fun on => hRes on is) (by
     rw [perLinkOk_interps]; exact hPL)
   let _ : Inox.Bridge.FunTyping := mkTyping (linkHs R r L)
   have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by

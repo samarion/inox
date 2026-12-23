@@ -502,8 +502,8 @@ def ClassCd (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Prop :=
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b
 
 /-- The codes by classes are `ClassCd`. -/
-theorem classCd_chain : ClassCd O P (fun T => chainCodeT O P (erase T)) :=
-  ⟨classCodes_chain, _, rfl, fun _ _ _ _ hT h => chainCodeT_cstep hT h⟩
+theorem classCd_chain (hO : O.SoundRest) : ClassCd O P (fun T => chainCodeT O P (erase T)) :=
+  ⟨classCodes_chain hO, _, rfl, fun _ _ _ _ hT h => chainCodeT_cstep hT h⟩
 
 /-- `lowerIn_csame` for `ClassCd`. -/
 theorem lowerIn_csame_cd {cd : Ty → Value → Int} (hC : ClassCd O P cd) {K : Id → List Ty → Option Id}

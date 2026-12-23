@@ -255,6 +255,8 @@ private theorem forall₂_map_swap {α β : Type _} (f : α → List β) :
 
 section SoundnessEqEnables
 
+variable [FunTyping] [FunCodes]
+
 set_option linter.unusedSectionVars false
 
 /-- Congruence of `Called` under equal heads and model-equal arguments. -/

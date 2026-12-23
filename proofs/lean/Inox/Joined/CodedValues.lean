@@ -344,7 +344,7 @@ theorem codeds_of_clo {n : Nat}
     (ih : ∀ (U : Ty) {x a : Value}, sizeOf x < n → plainField S (L.ins R) U = true →
       TCV O R.program (erase U) x →
       Own.VK (L.sig R).cmap (codesT O R.program cd) (fieldKindOfTy L.nm U) x a (linkCT O cd R L) →
-      Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.qfTy · = true) (erase U) x a)
+      Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.jfTy · = true) (erase U) x a)
     (hnr : ∀ {U : Ty}, plainField S (L.ins R) U = true → L.notRich U) (i : Id) (hi : L.rich i = false)
     (σ : List (Id × Ty)) :
     ∀ (fs : List Param) {xs as : List Value}, (∀ x ∈ xs, sizeOf x < n) →
@@ -352,7 +352,7 @@ theorem codeds_of_clo {n : Nat}
       TCVL O R.program (erase_all ((param_types fs).map (esubst fun x => σ.lookup x))) xs →
       Own.VKs (L.sig R).cmap (codesT O R.program cd)
         ((Inox.Simplified.substParams σ fs).map (L.fieldKind R i)) xs as (linkCT O cd R L) →
-      CodedL O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.qfTy · = true)
+      CodedL O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.jfTy · = true)
         (erase_all ((param_types fs).map (esubst fun x => σ.lookup x))) xs as
   | [], _, as, _, _, tx, h1 => by
     simp only [param_types, List.map_nil, erase_all] at tx ⊢
@@ -386,7 +386,7 @@ codes of the link holds the codes of its function values at the types of their f
 theorem coded_of_clo (hS : L.CloSorts R S) : ∀ (n : Nat) (U : Ty) {x a : Value}, sizeOf x < n →
     plainField S (L.ins R) U = true → TCV O R.program (erase U) x →
     Own.VK (L.sig R).cmap (codesT O R.program cd) (fieldKindOfTy L.nm U) x a (linkCT O cd R L) →
-    Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.qfTy · = true) (erase U) x a
+    Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.jfTy · = true) (erase U) x a
   | 0, _, _, _, h, _, _, _ => by omega
   | n + 1, .RefinementType _ T _, _, _, hs, hp, tx, h1 => by
     rw [erase_refinement] at tx ⊢
@@ -438,7 +438,7 @@ codes of its function values at the types of their places. -/
 theorem coded_of_classOk {k : LK} {U : Ty} (hk : L.classOk R k U = true) {x a : Value}
     (tx : TCV O R.program U x)
     (h1 : Own.VK (L.sig R).cmap (codesT O R.program cd) k x a (linkCT O cd R L)) :
-    Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.qfTy · = true) U x a := by
+    Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.jfTy · = true) U x a := by
   refine coded_of_ck (fun _ _ _ => instAt_ok) (fun h1 h2 =>
       (link_kinds_inv h1).choose_spec.2.2.1.trans (link_kinds_inv h2).choose_spec.2.2.1.symm) (fun {k Ts U x a} hf tx h1 => ?_) _ (Nat.lt_succ_self _) hk
     tx h1
@@ -469,7 +469,7 @@ theorem coded_of_argN
     ∀ (T : Ty), L.argN R T = true → ∀ {x a : Value}, TCV O R.program (erase T) x →
       Own.VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.ds R) (L.cg R) T) x a
         (linkCT O cd R L) →
-      Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.qfTy · = true) (erase T) x a
+      Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.jfTy · = true) (erase T) x a
   | .FunctionType As B, hT, x, a, tx, h1 => by
     simp only [Link.argN, Option.isSome_iff_exists] at hT
     obtain ⟨g, hg⟩ := hT
@@ -542,7 +542,7 @@ theorem codedL_of_argN
       TCVL O R.program (erase_all Ts) xs →
       Own.VKs (L.sig R).cmap (codesT O R.program cd) (argKs L.τ (L.ds R) (L.cg R) Ts) xs as
         (linkCT O cd R L) →
-      CodedL O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.qfTy · = true) (erase_all Ts) xs as
+      CodedL O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.jfTy · = true) (erase_all Ts) xs as
   | [], _, _, as, tx, h1 => by
     simp only [erase_all] at tx ⊢
     cases tx
@@ -641,7 +641,7 @@ theorem param_typed_data {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
       (linkCT O cd R L))
     (h : typingGB s D O R.program (L.sig R).cmap (L.fnCodes O cd R (codesT O R.program cd) T)
       (.Env [] vars) (fieldKindOfTy L.nm (erase T)) T [v'] = .Ok (.BoolV true)) :
-    O.has_type R.program (.Env [] vars) v T = true ∨ DfltIn O R.program cd (L.qfTy · = true) (erase T) v v' := by
+    O.has_type R.program (.Env [] vars) v T = true ∨ DfltIn O R.program cd (L.jfTy · = true) (erase T) v v' := by
   obtain ⟨i, hTs, hm, he, hnm⟩ := cloArg_spec hcl hcA
   have hfn : isFnTy T = false := Bool.eq_false_iff.mpr fun h' => by
     have h' := isFnTy_erase h'
@@ -678,7 +678,7 @@ theorem param_typed_arg {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD
       (argK L.τ (L.ds R) (L.cg R) T) T v')
     (h : typingGB s D O R.program (L.sig R).cmap (L.fnCodes O cd R (codesT O R.program cd) T)
       (.Env [] vars) (argK L.τ (L.ds R) (L.cg R) T) T [v'] = .Ok (.BoolV true)) :
-    O.has_type R.program (.Env [] vars) v T = true ∨ DfltIn O R.program cd (L.qfTy · = true) (erase T) v v' := by
+    O.has_type R.program (.Env [] vars) v T = true ∨ DfltIn O R.program cd (L.jfTy · = true) (erase T) v v' := by
   have tv := tcv_of_type hO hTW (T := erase T) (by rw [erase_erase]; exact htc) hv
   rw [erase_erase] at tv
   exact param_typed_coded hD hS hO hTW hX hC hK hgt hT hg htc hA hlow hv hv'

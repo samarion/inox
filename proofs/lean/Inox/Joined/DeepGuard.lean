@@ -147,7 +147,7 @@ theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
     {T A : Ty} (hT : deepOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
     (hF : HasTyFields R.program) (hok : HasTyOk R.sorts T = true) (hfn : isFnTy T = false)
     (hg : (fnTyGraph (L.cg R) T).isNone = true) (hN : L.argN R T = true)
-    (hnd : noDflt R.ctors R.sorts L.qfTy (erase T) = true)
+    (hnd : noDflt R.ctors R.sorts L.jfTy (erase T) = true)
     (hA : qArg S A = true) (hFA : FragTy D A)
     (hr : rk D Dk (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A = true) (hs : s.ty = some A)
     {k : LK} {v v' : Value} (tv : TCV O R.program (erase T) v)
@@ -165,7 +165,7 @@ theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
   have hc := (trV_canonD hD hu' hw (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hw)).mp he
   rw [canonD_retype] at hc
   exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hu hv ((vk_own codesT_plain).mp huk)
-    (CT := linkCT O cd R L) (dt := (L.qfTy · = true))
+    (CT := linkCT O cd R L) (dt := (L.jfTy · = true))
     (coded_of_argN hpl T hN tv ((vk_own codesT_plain).mp hvk)) (fun hd => noDflt_ok hd hnd) hc
 end
 
