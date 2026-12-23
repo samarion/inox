@@ -28,7 +28,7 @@ theorem gk_spec {T : Ty} {k : LK} (h : L.gk R T = some k) :
   obtain ⟨h1, h2⟩ := Option.filter_eq_some_iff.mp h
   exact ⟨hc.1.1, hc.1.2, h1, h2⟩
 
-theorem gk_inner {T : Ty} {k : LK} (h : L.gk R T = some k) : L.innerTy R T = true := by
+theorem gk_inner {T : Ty} {k : LK} (h : L.gk R T = some k) : L.innerTy R T T = true := by
   unfold Link.gk at h
   exact (Bool.and_eq_true_iff.mp (Option.ite_none_right_eq_some.mp h).1).2
 
