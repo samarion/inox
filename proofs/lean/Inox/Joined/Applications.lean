@@ -8798,7 +8798,7 @@ theorem linkPredEval_ok {G : Graph} {O : Oracle} (hO : O.Sound)
     hpl.1 hpl.2 (fun m => call_ty' hO hty hS hP m)
     (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => by rw [codesT_plain]) hL.truth
     (fun _ T _ hT hf ht => codeTy_of_typed (by
-      rcases accepted_cases L R r with h | h <;> rw [h] at hT <;> exact hT) hf fun _ => ht) hw hM
+      rcases accepted_cases L R r with h | h <;> rw [h] at hT <;> exact hT) hf ht) hw hM
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The translations of the predicates of the input hold where the predicates do, in the models that

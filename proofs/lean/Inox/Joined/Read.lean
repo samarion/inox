@@ -5077,19 +5077,6 @@ def orThrow {α : Type} (o : Option α) (why : String) : Except String α :=
   | some a => .ok a
   | none => .error why
 
-/-- Whether the function `f` is one of the program that the input is read as: the definitions
-`definitions` of the input call it, or it is an uninterpreted function whose result is refined, as
-the calls of a variable of function values say nothing of the refinement. -/
-def calledIn (definitions : List Sexp) (f : String) : Bool :=
-  let rec mentions (f : String) : Nat → Sexp → Bool
-    | 0, _ => true
-    | _ + 1, .atom a => a == f
-    | n + 1, .expr items => items.any (mentions f n)
-  definitions.any fun d => match d with
-    | .expr [.atom "declare-fun", .atom g, .expr (_ :: _), .expr (.atom "!" :: _)] => g == f
-    | .expr (.atom "declare-fun" :: _) => false
-    | d => mentions f 1000 d
-
 /-- The predicate mentions no variable other than those of `xs` (`pureIn`), nor do the type
 arguments of its calls. -/
 def ownOnly (xs : List Id) (p : Expr) : Bool := pureIn xs p && argsNoRef p
@@ -5103,6 +5090,31 @@ def peelRefs : Nat → Sexp → Sexp × List (String × Sexp)
       let (b, rs) := peelRefs n base
       (b, rs ++ [(y, p)])
     | s => (s, [])
+
+/-- The sort `s`, without its refinements, is one of function values, of sets, of maps or of tuples. -/
+def compSort (s : Sexp) : Bool :=
+  match (peelRefs 100 s).1 with
+  | .expr (.atom h :: _) => ["->", "Set", "Array", "Tuple"].contains h
+  | _ => false
+
+/-- Whether the function `f` is one of the program that the input is read as: the definitions
+`definitions` of the input call it, or it is an uninterpreted function whose result is refined, as
+the calls of a variable of function values say nothing of the refinement, or one that takes or gives
+function values, sets, maps or tuples, as the variables of function values that are read don't. -/
+def calledIn (definitions : List Sexp) (f : String) : Bool :=
+  let rec mentions (f : String) : Nat → Sexp → Bool
+    | 0, _ => true
+    | _ + 1, .atom a => a == f
+    | n + 1, .expr items => items.any (mentions f n)
+  let refined : Sexp → Bool
+    | .expr (.atom "!" :: _) => true
+    | _ => false
+  definitions.any fun d => match d with
+    | .expr [.atom "declare-fun", .atom g, .expr ps@(_ :: _), ret]
+    | .expr [.atom "declare-fun", .expr [.atom "par", _, .expr [.atom g, .expr ps@(_ :: _), ret]]] =>
+      g == f && (refined ret || (ret :: ps).any compSort)
+    | .expr (.atom "declare-fun" :: _) => false
+    | d => mentions f 1000 d
 
 /-- The body that `n` checks of refinements of its value wrap, with their variables and predicates,
 innermost first. -/

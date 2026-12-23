@@ -1585,10 +1585,7 @@ of such typed terms (`TRef`), by recursion on their types:
   (`predTr_eval`). A quantifier is kept where the query ranges over the values that
   the input does: its parameters are of types that reach no refined field
   (`plainNames`). A predicate that holds has to evaluate to true in the evaluator
-  of the proofs. It does in a program of total functions (`holdsEval_program`). In
-  one of partial functions, where this isn't yet shown of every predicate, the
-  predicates are those that evaluate to a Boolean whatever the values of their
-  variables (`tk`, `evals_of_holds`).
+  of the proofs, which it does (`holdsEval_program`), under total and under partial functions.
 
 A constraint of the input may refine a type as well: where the input has
 `(forall ((y Int)) (=> (member y x) p))`, the variable `x` is of a set of integers
@@ -1624,6 +1621,21 @@ type of any parameters and result, dependent or not (`choose_witnesses`). In thi
 `witsOf` ([`Certify/Witnesses.lean`](../Inox/Certify/Witnesses.lean)) finds the arguments that the
 steps of a certificate name, of the function values of the variables of the input and of its lambdas
 (`lamRefs`).
+
+Sets and maps have such witnesses too (`CollWit`,
+[`TypedTerms/CollWitness.lean`](../Inox/TypedTerms/CollWitness.lean)). Where a set isn't of a type of
+sets, one of its elements isn't of the type of the elements (`ElemWit`, `choose_elems`), and where a map
+isn't of a type of maps, its value at some key isn't of the type of the values (`KeyWit`,
+`choose_keys`). The model takes such an element or key for the constant of the query, which nothing
+else of the query mentions (`collApart`), and then the set or the map is of the
+type, or the element or the value isn't (`collRefs_hold`). `collsOf`
+([`Certify/CollWits.lean`](../Inox/Certify/CollWits.lean)) finds them.
+
+A predicate that holds has been evaluated, so the calls that its evaluation goes through have values
+(`predCalls_eval`, [`TypedTerms/PredCalls.lean`](../Inox/TypedTerms/PredCalls.lean)), each where the
+branch that it is in is taken. Where the result of an uninterpreted function is of the type
+`{r > h(x)}`, the function value `h` has a value at `x`. `typedCalls` adds these calls to those that the
+intended models know the values of (`valuesOf`).
 
 Where the query applies codes, Inox says with a Boolean function `f` where the applications by a
 function `h` fail (`fails!1 g x` for `dynLambda!1 g x`). The link reads `f` as a function whose value the
