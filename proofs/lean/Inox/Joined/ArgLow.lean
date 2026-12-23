@@ -532,6 +532,13 @@ theorem valK_of_ek (hd : ∀ s, ds s = true → ds.name s [] = s) {A : Ty} {e : 
       simp only [ekOf] at h
       simp only [valK]
       exact ih A e (by simp only [Ty.RefinementType.sizeOf_spec] at hn; omega) h
+    | SigmaType ps U =>
+      rw [ekOf_sigma] at h
+      obtain ⟨es, h', rfl⟩ := Option.map_eq_some_iff.mp h
+      rw [valK_sigma, hs (param_types ps ++ [U]) es (fun B hB => by
+        have := List.sizeOf_lt_of_mem hB
+        have := sizeOf_sigma U ps
+        omega) h']
     | SetType A => simp only [valK, h, Option.getD_some]
     | MapType A B => simp only [valK, h, Option.getD_some]
     | TypeParameter a =>
