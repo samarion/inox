@@ -152,12 +152,17 @@ theorem scalar_trT {T : Ty} {k : LK} (hk : scalarK T = some k) (D D' : List Data
 
 theorem scalar_inj {T : Ty} {k : LK} (hk : scalarK T = some k) {D : List Data} (hD : DataOk D) {v v' : Value}
     (h : HasV D v T) (h' : HasV D v' T) (he : trV D v = trV D v') : v = v' := by
-  have any : ∀ x, HasV D x T → @HasV FunTyping.any D x T := by
-    intro x hx
-    cases T <;> simp only [scalarK, reduceCtorEq] at hk <;> cases x <;>
-      simp only [HasV] at hx ⊢ <;> exact hx
-  refine trV_inj_fo (T := T) hD ?_ (any _ h) (any _ h') he
-  cases T <;> simp only [scalarK, reduceCtorEq] at hk <;> rfl
+  cases T with
+  | BVType s w =>
+    cases v <;> cases v' <;> simp only [HasV] at h h'
+    simp only [trV] at he
+    injection he with _ hx
+    obtain ⟨rfl, rfl, -⟩ := h
+    obtain ⟨rfl, rfl, -⟩ := h'
+    rw [hx]
+  | IntegerType | BooleanType | RealType | StringType =>
+    exact trV_inj_plain hD (S := []) (by simp) v v' _ rfl h h' he
+  | _ => simp only [scalarK, reduceCtorEq] at hk
 
 /-! ## The terms of the holes -/
 

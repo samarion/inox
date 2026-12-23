@@ -5987,10 +5987,11 @@ def guardedFn (S : LSig) (T : Ty) : Option (Ty × LK) :=
   if isFnTy T then some (.IntegerType, ((S.gfn T).map LK.code).getD .any) else none
 
 /-- The typing symbol `g` of `tys` is one of the type `T`, up to the names of its variables, at the kind
-of its values that `ge` gives. -/
+of its values and at the sort that `ge` gives. -/
 def elemGuard (tys : List (Id × LK × Ty)) (T : Ty) (ge : Ty → Option (Ty × LK)) (g : Id) : Bool :=
   match tys.find? (·.1 == g), ge T with
-  | some (_, k, T'), some (_, k') => k.eqB k' && tyAlpha T' T
+  | some (_, k, T'), some (A, k') => k.eqB k' && (Inox.Lowered.tyEq 100 T' T ||
+      tyAlpha T' T && (ge T').any fun (A', _) => Inox.Lowered.tyEq 100 A' A)
   | _, _ => false
 
 /-- The parameter of the type `T` of a quantifier of the input, under the name `x`, as the query
