@@ -1,0 +1,121 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.FirstOrder
+import Inox.Joined.HeldGraph
+import Inox.Joined.HeldAny
+
+/-!
+# The equivalences of the quotients in the query
+
+A call of a function of the input that is lowered has in the query the lowering of its value
+(`call_lowered`), so the equivalences of quotients that no quotient occurs in have the same values in
+the input, whose calls the semantics makes on values as they are, and in the query (`eqv_lowered`).
+-/
+
+namespace Inox.Joined
+open Inox.Semantics Inox.Bridge Inox.Lowered
+open Inox.Encoded (FunIn)
+
+variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
+  {CT : DCodes} {cd : Ty → Value → Int}
+
+/-- A held function has, on a graph that answers none of the held functions, the values that it has in
+the semantics, whether guarded or not. -/
+theorem call_heldOn {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {gd : Bool}
+    (h : heldOk fs ss = true) (hG : HeldOn Gs fs) {f : Id} (hf : (heldSet fs).contains f = true)
+    {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value} {n : Int}
+    (hv : call O (.Program fs cs ss is eqs ft) gd n f tps tenv vs = .Ok v) :
+    fcall Gs O (.Program fs cs ss is eqs ft) n f tps tenv vs = .Ok v := by
+  simp only [heldOk, Bool.and_eq_true] at h
+  exact call_graph_of h.1 (fun _ _ => rfl) hG
+    (fun _ _ _ he _ h' => held_graph h.1 h.2 (fun _ _ => rfl) hG he h') f hf tps tenv vs v
+    (Any.call_held (A := asmC noGraph O (.Program fs cs ss is eqs ft)) h.1 h.2 hf hv)
+
+/-- A call of a function that a link without function values lowers has in the query the lowering of its
+value. -/
+theorem call_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
+    (hS : FirstOrder S) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hsrc : Source Gs G O Ps P S C Cd CT)
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hpt : partialFns Ps = true → S.isPartial = true)
+    {f g : Id} {k1 k2 k : LK} {tps : List Ty} (hf : S.funs f (some tps) = some (g, [k1, k2], k))
+    (hcl : closedTys tps = true) (her : erase_all tps = tps)
+    {x y x' y' v : Value} (hx : Has S.kinds Cd k1 x) (hy : Has S.kinds Cd k2 y)
+    (hvx : VK S.cmap C k1 x x' CT) (hvy : VK S.cmap C k2 y y' CT) {n : Int}
+    (h : fcall Gs O Ps n f tps [] [x, y] = .Ok v) :
+    ∃ v' m, VK S.cmap C k v v' CT ∧ fcall G O P m g [] [] [x', y'] = .Ok v' := by
+  let Γ : Id → Option (Expr × LK) := fun z => if z = "x" then some (.Variable "x", k1) else
+    if z = "y" then some (.Variable "y", k2) else none
+  have hθ : TysAt S.tenv tps tps := by
+    refine ⟨?_, hcl, her⟩
+    rw [hS.tenv]
+    exact List.map_id'' (fun t => Inox.Lowered.tyAt_nil t) _
+  have hl : Lowers S Γ (.FunctionInvocation f tps [.Variable "x", .Variable "y"])
+      (.FunctionInvocation g [] [.Variable "x", .Variable "y"]) k :=
+    .call hf (fun _ h => by cases h; exact hθ)
+      (.tupleCons (.var rfl) (.tupleCons (.var rfl) .tupleNil))
+  have hE : EnvOk G O P S.cmap C S.kinds Cd 0 Γ (.Env [] [.Binding "x" x, .Binding "y" y])
+      (.Env [] [.Binding "x" x', .Binding "y" y']) CT := by
+    intro z w k hz
+    simp only [Γ] at hz
+    split at hz
+    · next e =>
+      subst e; cases hz
+      exact ⟨x, rfl, hx, x', hvx, fun _ _ => by rw [fevalA]; rfl⟩
+    · split at hz
+      · next e =>
+        subst e; cases hz
+        exact ⟨y, rfl, hy, y', hvy, fun _ _ => by rw [fevalA]; rfl⟩
+      · cases hz
+  have hv : feval Gs O Ps n (.Env [] [.Binding "x" x, .Binding "y" y])
+      (.FunctionInvocation f tps [.Variable "x", .Variable "y"]) = .Ok v := by
+    simpa [fevalA, feval_listA, lookup_var, env_vars, env_types] using h
+  obtain ⟨-, v', h1, B', -, h2⟩ := lowers_eval0 hO hTW hF hC hG hsrc
+    (fun g _ _ h => by rw [hS.apps] at h; cases h)
+    (fun f _ _ h => by rw [hS.unints] at h; cases h)
+    (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
+    (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
+    ⟨fun c _ _ _ h => (by obtain ⟨_, _, h, -⟩ := h; rw [hS.lams] at h; cases h),
+      fun t k h => (by rw [hS.valKinds] at h; cases h)⟩
+    hInl
+    (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
+    ⟨fun g _ h => (by rw [hS.merges] at h; cases h), fun g h => (by rw [hS.consts] at h; cases h),
+      fun g _ h => (by rw [hS.fps] at h; cases h)⟩
+    (fun h => absurd hS.urefs h)
+    (fun hp => ⟨hpt hp, fun g _ _ h => (by rw [hS.apps] at h; cases h),
+      fun f _ _ h => (by rw [hS.unints] at h; cases h),
+      fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
+      fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
+    hS.tenv n.toNat hl 0 _ _ hE n (Int.self_le_toNat n) v hv
+  refine ⟨v', max n B', h1, ?_⟩
+  simpa [fevalA, feval_listA, lookup_var, env_vars, env_types] using h2 _ (Int.le_refl _)
+
+/-- **The equivalence of a quotient has the same value in the query**: what `classOk_of` needs of it. -/
+theorem eqv_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
+    (hS : FirstOrder S) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hsrc : Source Gs G O Ps P S C Cd CT)
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hpt : partialFns Ps = true → S.isPartial = true)
+    (hheld : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft →
+      heldOk fs ss = true ∧ HeldOn Gs fs)
+    {f g : Id} {k : LK} {tps : List Ty} (hf : S.funs f (some tps) = some (g, [k, k], .bool))
+    (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs).contains f = true)
+    (hcl : closedTys tps = true) (her : erase_all tps = tps)
+    {x y x' y' : Value} {b : Bool} {n : Int} (hx : Has S.kinds Cd k x) (hy : Has S.kinds Cd k y)
+    (hvx : VK S.cmap C k x x' CT) (hvy : VK S.cmap C k y y' CT)
+    (h : call O Ps false n f tps [] [x, y] = .Ok (.BoolV b)) :
+    ∃ m, fcall G O P m g [] [] [x', y'] = .Ok (.BoolV b) := by
+  have h0 : fcall Gs O Ps n f tps [] [x, y] = .Ok (.BoolV b) := by
+    cases Ps with
+    | Program fs cs ss is eqs ft =>
+      obtain ⟨h1, h2⟩ := hheld _ _ _ _ _ _ rfl
+      exact call_heldOn h1 h2 (hh _ _ _ _ _ _ rfl) h
+  obtain ⟨v', m, h1, h2⟩ := call_lowered hO hTW hS hF hC hG hsrc hInl hpt hf hcl her hx hy hvx hvy h0
+  obtain ⟨-, rfl⟩ := h1
+  exact ⟨m, h2⟩
+
+end Inox.Joined

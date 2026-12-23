@@ -186,6 +186,17 @@ theorem values_of_firstOrder (hO : O.Sound) (hTW : O.TypingWF R.program) (hft : 
         cases p.2 <;> simp [isPrimTy, isDataTy, isArrow]
   exact key (fun _ h => h) hvsI
 
+/-- What the lowering of a link without function values says of the functions and the constructors of the
+input and the query, on the graphs `Gs` and `G`. -/
+structure LinkLowers (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) : Prop where
+  first : FirstOrder S
+  funs : Funs Gs O Ps P S
+  ctors : Ctors Ps P S
+  none : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none
+  inl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+    ∀ ts, S.inlT f = some ts → ts = tparams
+  part : partialFns Ps = true → S.isPartial = true
+
 /-- A solution of the input gives one of the query of a link that `firstOrderCheck` accepts, where
 the constraints of the input are read with the graph `Gs`, the values of its variables are lowered
 with the representatives `C.rep`, and `G` answers the functions of the query that no body defines. -/
@@ -218,7 +229,11 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) ∧
       SolutionQ G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-        (queryOf r.tuples (appIds r) r.query) vs' := by
+        (queryOf r.tuples (appIds r) r.query) vs' ∧
+      LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) ∧
+      ∃ bs', bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs' =
+          .Ok bs' ∧ EnvOk G O (linkProgram R r L) (L.sig R).cmap C (L.sig R).kinds Cd 0 (L.ctx R)
+            (.Env [] bs) (.Env [] bs') (linkCT O (linkCd O R.program) R L) := by
   let cd : Ty → Value → Int := linkCd O R.program
   simp only [firstOrderCheck, noAdtWits, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff,
     Bool.not_eq_true'] at hchk
@@ -371,10 +386,14 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     hDH hC (fun x T hx hk => by rw [hsm x T hx] at hk; cases hk)
     hRCw (fun s g h => absurd h (hI1 s g)) (fun s g h => absurd h (hI1 s g)) hDo
     (foData_of_source hsrc) (fun _ s g h => absurd h (hI2 s g)) hnd' (fun _ h => by cases h) hAWadt
+  have hpt : partialFns R.program = true → (L.sig R).isPartial = true := fun h => by
+    simp only [partialFns, InputRead.program] at h
+    cases ht : R.total <;> simp [Link.sig, ht] at h ⊢
   refine ⟨_, freeOk_of_bodiesApp _ hDo hFd hsrc'.1.1.1.2 ⟨by simp [freeBodies], fun p hp hA hFl => ?_⟩
       (fun s hs h => by have := hfs s hs; simp [h] at this)
       (fun s hs h => by have := hfs s hs; simp [h] at this) (fun s hs => (hfs s hs).2),
-    hTy.imp fun _ _ h => h (.inl hfnTe), hHV, bs', hbs', fun q' hq' => ?_⟩
+    hTy.imp fun _ _ h => h (.inl hfnTe), ⟨hHV, bs', hbs', fun q' hq' => ?_⟩,
+    ⟨hS, hF, hC, hGn, hInl, hpt⟩, bs', hbs', hEnv⟩
   · refine (hGf _ (List.of_mem_zip hp).1).imp (fun h => ⟨h, ?_⟩) id
     have h := hfree p hp
     simp only [hA, hFl, Bool.false_eq_true, ↓reduceIte, hS.apps, Option.isSome_none, hυe, hmge, hcse, hfpse,
@@ -387,9 +406,7 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     obtain ⟨q, hqm, hc⟩ := h
     obtain ⟨n, hn⟩ := hsol q hqm
     obtain ⟨B, hB⟩ := holds_firstOrder (Pc := R.sorted) hO hTW hTQ hS hF hC hGn hIn
-      hInl (fun h => by
-        simp only [partialFns, InputRead.program] at h
-        cases ht : R.total <;> simp [Link.sig, ht] at h ⊢) ⟨rfl, rfl⟩
+      hInl hpt ⟨rfl, rfl⟩
       (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht
         (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
       (fun v' a c s' E' hw h => by

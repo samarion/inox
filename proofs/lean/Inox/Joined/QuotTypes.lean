@@ -261,7 +261,8 @@ theorem quot_model_checked (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hty : quotTypesCheck R L es = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hA : HasQuotients R.program → R.QuotientsOk O)
     {vs : List Value} (hSol : InputSolution O R vs) :
-    ∃ G vs', (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
+    ∃ vs', let G := linkGraph (cmpSorts R.program) O R L Q es
+      QuotCtx (cmpSorts R.program) O R r L Q es vs' ∧ (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
       FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) ∧
       List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true) vs'
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) ∧
