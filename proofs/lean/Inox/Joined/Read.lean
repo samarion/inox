@@ -5117,9 +5117,9 @@ def peelPost : Nat → Expr → Option (Expr × List (Id × Expr))
     if y = z then (peelPost n b).map fun (b, qs) => (b, qs ++ [(y, q)]) else none
   | _, _ => none
 
-/-- The refinements of the type mention no variable other than their own: a sort of function
-values whose refinements mention the variable of a parameter is a dependent type, which this
-type doesn't say. -/
+/-- The refinements of the type mention no variable other than their own, or, in a dependent tuple, also
+those of the components before them: a sort of function values whose refinements mention the variable of
+a parameter is a dependent type, which this type doesn't say. -/
 def closedRefs : Nat → Ty → Bool
   | 0, _ => false
   | n + 1, T => match T with
@@ -5129,7 +5129,14 @@ def closedRefs : Nat → Ty → Bool
     | .SetType A | .BagType A => closedRefs n A
     | .MapType K V => closedRefs n K && closedRefs n V
     | .ADTType _ Ts => Ts.all (closedRefs n)
-    | .PiType _ _ | .SigmaType _ _ => false
+    -- a dependent tuple whose refinements of components mention those before them only
+    | .SigmaType ps U =>
+      let top (xs : List Id) (A : Ty) : Bool := match A with
+        | .RefinementType y B p => ownOnly (y :: xs) p && closedRefs n B
+        | A => closedRefs n A
+      let (ok, xs) := ps.foldl (fun (ok, xs) (.Param x A) => (ok && top xs A, x :: xs)) (true, [])
+      ok && top xs U
+    | .PiType _ _ => false
     | _ => true
 
 /-- The predicate of a refinement mentions the variables `xs` only: as `ownOnly`, with selections, and
