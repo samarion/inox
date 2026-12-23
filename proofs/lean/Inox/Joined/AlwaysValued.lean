@@ -542,7 +542,7 @@ theorem valuedIn_sound (hO : EvalOk O P) {W : List (Id × List Ty × List Ty)} (
       (F : List (Id × List Ty)) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding),
       valuedIn W (pFs P) (pCs P) (pSs P) GT A n q σ F Γ e = true → CtxV O P Γ vs → CtxBound Γ vs e → FunsV O P F vs →
       (q = true → E Γ vs) → Val O P GT σ tys Γ vs e
-  | 0, _, _, _, _, _, _, _, _, h, _, _, _, _ => by simp [valuedIn] at h
+  | 0, _, _, _, _, _, _, _, _, _, h, _, _, _, _ => by simp [valuedIn] at h
   | n + 1, q, σ, tys, hwt, hag, F, Γ, e, vs, h, hV, hB, hF, hE => by
     -- it has a value, whose type is that of the expression
     suffices hv : ∃ v m, eval O P true m (.Env tys vs) e = .Ok v by
