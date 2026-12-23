@@ -242,16 +242,23 @@ def fnHints : Logos.Sexp → FnHints
     let vars := vars ++ sourced.filter fun p => vars.all (·.1 != p.1)
     -- the functions of the failures of applications: the uninterpreted symbols that a rule
     -- defines a literal as the application of to a function value, of the type of that value
+    -- (a variable, or what the application of one gives)
+    let valueTy : Logos.Sexp → Option FnTy
+      | .atom l => vars.lookup (nat l)
+      | .expr (.atom g :: _ :: _) => match apps.lookup g with
+        | some (.fn _ b@(.fn _ _)) => some b
+        | _ => none
+      | _ => none
     let rules := items.flatMap fun
       | .expr (.atom "rules" :: rules) => rules
       | _ => []
     let fails := (rules.filterMap fun
       | .expr (.atom "Define" :: .expr (.atom "args" :: args) :: _) =>
         args.findSome? fun
-          | .expr [.atom "value", .expr (.atom f :: .atom l :: _)] =>
+          | .expr [.atom "value", .expr (.atom f :: l :: _)] =>
             if symbols.any (fun
                 | .expr (.atom name :: .atom "uninterpreted" :: _) => name == f
-                | _ => false) then (vars.lookup (nat l)).map (nat f, ·) else none
+                | _ => false) then (valueTy l).map (nat f, ·) else none
           | _ => none
       | _ => none).foldl (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []
     -- the functions that order the function values that lambdas capture, at the types of their
