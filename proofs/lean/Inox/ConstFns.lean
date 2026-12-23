@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FnApply
 import Inox.SortTyping
-import Inox.Joined.TypeOfBridge
+import Inox.Joined.Read
 import Inox.Lowered.TypingOf
 
 /-!
@@ -15,18 +15,12 @@ of the type in the input, and relates to it (`const_back`).
 
 namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.QEquiv
-open Inox.Joined hiding Names
+open Inox.Joined
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names}
   {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
   {Ko : Value → Prop} {S : Sig}
-
-/-- The types of the parameters that a closure is checked at are those that it resolves them to. -/
-theorem subst_resolve (hO : O.SoundRest) (tys : List TypeBinding) (ts : List Ty) :
-    erase_all (subst_types (env_subst O tys) ts) = erase_all (O.resolve_all tys ts) := by
-  rw [Intended.soundRest_resolve_all_eq hO, tyAgree_erase_all (tyAgree_env_subst hO tys),
-    subst_types_eq]
 
 theorem param_types_zip : ∀ {ids : List Id} {ts : List Ty}, ids.length = ts.length →
     param_types (zip_params ids ts) = ts ∧ param_ids (zip_params ids ts) = ids
@@ -54,9 +48,10 @@ def constTy : Expr → Ty
   | .UnitLiteral => .UnitType
   | _ => .IntegerType
 
+open Classical in
 /-- What the checks of a closure say: an equivalent one has parameters of the types, and a body of the type
 of the results. -/
-theorem closure_checks (hO : O.SoundRest) {ps : List Param} {b : Expr} {tys : List TypeBinding}
+theorem closure_checks (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vars : List Binding} {ts : List Ty} {u : Ty} {L : List LambdaEntry}
     (h : admissible O P L (.FunctionType ts u) (.ClosureV ps b (.Env tys vars)) = true) :
     erase_all (O.resolve_all tys (param_types ps)) = erase_all ts ∧
@@ -77,14 +72,14 @@ theorem closure_checks (hO : O.SoundRest) {ps : List Param} {b : Expr} {tys : Li
   simp only [erase, value_checks, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq,
     Inox.Semantics.erase_all_erase_all] at hg
   obtain ⟨he, hg⟩ := hg
-  refine ⟨?_, c, tys, tys2, _, ?_⟩
-  · rw [Inox.QEquiv.closure_params hO hp, ← subst_resolve hO, he]
+  refine ⟨?_, c, tys, tys2, bind_pairs ps qs [], ?_⟩
+  · rw [Inox.QEquiv.closure_params hO.toSoundRest hp, ← erase_subst_resolve_all hO, he]
   · rcases hg with ⟨-, ctx, -, h⟩ | ⟨ctx, -, h⟩
     · exact ⟨_, _, gt, hpb, hty h⟩
     · exact ⟨_, _, gt, hpb, hty h⟩
 
 /-- What the checks of a function of a constant say of its type. -/
-theorem const_checks (hO : O.SoundRest) {ps : List Param} {b : Expr} {tys : List TypeBinding}
+theorem const_checks (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vars : List Binding} {w : Value} {k : Kind} (hb : constVal b = some (w, k)) {ts : List Ty}
     {u : Ty} {L : List LambdaEntry}
     (h : admissible O P L (.FunctionType ts u) (.ClosureV ps b (.Env tys vars)) = true) :
@@ -97,7 +92,7 @@ theorem const_checks (hO : O.SoundRest) {ps : List Param} {b : Expr} {tys : List
     exact (Option.some.inj ht).symm
 
 /-- A function without a body doesn't type check. -/
-theorem error_checks (hO : O.SoundRest) {ps : List Param} {e : Env} {ts : List Ty} {u : Ty}
+theorem error_checks (hO : O.Sound) {ps : List Param} {e : Env} {ts : List Ty} {u : Ty}
     {L : List LambdaEntry}
     (h : admissible O P L (.FunctionType ts u) (.ClosureV ps .Error e) = true) : False := by
   obtain ⟨tys, vars⟩ := e
@@ -127,11 +122,11 @@ theorem const_admissible (hO : O.Sound) {b : Expr} {w : Value} {k : Kind}
     (h : constVal b = some (w, k)) {ps : List Param} {ts : List Ty}
     (hp : param_types ps = ts) (hts : erase_all ts = ts) {L : List LambdaEntry} :
     admissible O Ps L (.FunctionType ts (constTy b)) (.ClosureV ps b (.Env [] [])) = true := by
-  have e := subst_resolve hO.toSoundRest [] (param_types ps)
+  have e := erase_subst_resolve_all hO [] (param_types ps)
   rw [Inox.Bridge.resolve_all_empty hO, hp, hts] at e
   have hcb : erase (constTy b) = constTy b := by cases b <;> rfl
   unfold admissible
-  refine decide_eq_true ⟨_, [], ?_⟩
+  refine decide_eq_true ⟨.ClosureV ps b (.Env [] []), [], ?_⟩
   rw [Inox.Equivalent.eqv_refl, Bool.true_and]
   obtain ⟨_, _, _, _, _, _⟩ := Ps
   have ht : ∀ sub ctx, type_of (.Program ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›) [] sub ctx b = some (constTy b) := by
@@ -159,8 +154,8 @@ theorem const_back (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty} {ks 
   simp only [erase, Ty.FunctionType.injEq] at ht
   rw [encTy] at h
   rcases inert_cases hb with rfl | ⟨w, k', hw⟩
-  · exact (error_checks hO.toSoundRest h).elim
-  obtain ⟨h1, h2⟩ := const_checks hO.toSoundRest hw h
+  · exact (error_checks hO h).elim
+  obtain ⟨h1, h2⟩ := const_checks hO hw h
   rw [erase_enc, ht.2] at h2
   rw [erase_all_enc, ht.1] at h1
   have hu : u = constTy b := by
@@ -226,7 +221,7 @@ theorem const_back (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty} {ks 
         · simp [hqa.2 _ _ ((Inox.Typing.have_types_len_det ws ts h2).detC sq_equivalence hT.rhs_sq)]
       · simp [hqa.2 _ _ ((Inox.Typing.have_types_len_det vs ts h1).detC sq_equivalence hT.rhs_sq)]
     · rw [env_types, Inox.Bridge.resolve_empty hO]
-      have := const_admissible (O := O) (Ps := Ps) hO hw p1 ht.1
+      have := const_admissible (O := O) (Ps := Ps) (L := O.lambdas Ps) hO hw p1 ht.1
       unfold admitted
       simp only [this, hb, Bool.true_or, Bool.and_self]
   · rw [p1, Inox.Bridge.resolve_all_empty hO, ht.1]
