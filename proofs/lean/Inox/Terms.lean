@@ -956,6 +956,35 @@ def hasAssume : Sexp → Bool
   | .expr es => es.attach.any fun ⟨e, _⟩ => hasAssume e
   | _ => false
 
+/-- The names that the quantifiers, lambdas and lets of `e` bind. -/
+def boundAtoms : Sexp → List String
+  | .expr (.atom h :: .expr bs :: rest) =>
+    (if h == "forall" || h == "exists" || h == "lambda" || h == "let" then
+      bs.filterMap fun | .expr (.atom x :: _) => some x | _ => none
+    else []) ++ (Sexp.expr bs :: rest).attach.flatMap fun ⟨e, _⟩ => boundAtoms e
+  | .expr es => es.attach.flatMap fun ⟨e, _⟩ => boundAtoms e
+  | _ => []
+
+/-- `e` without its assumptions of the typing of a variable that `known` doesn't have, each of which
+is what it assumes the typing for: a variable of the input that only a lambda captures is a symbol
+of the source expressions that no command declares. -/
+def dropUndeclared (known : String → Bool) : Sexp → Sexp
+  | .expr [.atom "assume", .expr [.atom t, .atom x], b] =>
+    if known x then .expr [.atom "assume", .expr [.atom t, .atom x], dropUndeclared known b]
+    else dropUndeclared known b
+  | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => dropUndeclared known e)
+  | a => a
+
+/-- The clause `e` with its assumptions marked (`markAssumes`), but for those of the typings of the
+variables that no command declares (`dropUndeclared`), which Logos can't read. -/
+def markClause (checked : Checked) : Sexp → Sexp :=
+  let names : Std.HashSet String := Std.HashSet.ofList
+    ((declarations checked ++ checked.lambdaDecls).flatMap fun c => (declaredNames c).getD [])
+  fun e =>
+    let bound := boundAtoms e
+    markAssumes (dropUndeclared (fun x => !x.contains '!' || names.contains x || bound.contains x)
+      (typingsTrue e))
+
 /-- The clauses: those of the query's assumptions, of each rule, and of the completeness
 assumptions, the definitions of the local symbols of the instances, and the source expressions
 of the instances of `expression` kind, whose assumptions `f` reads: without them (`dropAssumes`),
@@ -2882,7 +2911,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
     (tups : List SmtEval.native_String := []) (fns : FnHints := {}) :
     Except String TermSteps :=
   termStepsOfW checked terms tups fns (equations checked)
-    (Thunk.mk fun _ => parseProof (clauseText checked (markAssumes ∘ typingsTrue)))
+    (Thunk.mk fun _ => parseProof (clauseText checked (markClause checked)))
     (unconstrainedTerms checked) (lambdaEquations checked)
 
 /-- The marked assumption `(ite (xor c false) b b)` (`markAssumes`) is in `t`. -/
@@ -2971,7 +3000,7 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
       -- the source expressions that have assumptions, each with its marked reading
       let marked :=
         if checked.expressions.any hasAssume then
-          match parseProof (clauseText checked (markAssumes ∘ typingsTrue)) with
+          match parseProof (clauseText checked (markClause checked)) with
           | .ok (ms, _) => ((expressionTerms checked terms).zipWith (fun e s => replaceAll s e) r.cx).zip
               ((expressionTerms checked ms).zipWith (fun e s => replaceAll s e) r.cx)
           | .error _ => []
@@ -3030,7 +3059,7 @@ def parsed (checked : Checked) : Parsed :=
   { proof := Thunk.mk fun _ => parseProof checked.proof
     usable := u
     clauses := Thunk.mk fun _ => parseProof (clauseText u.get)
-    marked := Thunk.mk fun _ => parseProof (clauseText u.get (markAssumes ∘ typingsTrue))
+    marked := Thunk.mk fun _ => parseProof (clauseText u.get (markClause u.get))
     eqs := Thunk.mk fun _ => equations u.get
     given := Thunk.mk fun _ => unconstrainedTerms u.get
     lams := Thunk.mk fun _ => lambdaEquations u.get
