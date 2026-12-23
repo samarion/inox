@@ -58,7 +58,8 @@ theorem collPrim_scalar {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some
     (hv : HasV D v E) : ScalarV v := by
   have := (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) h hv).2
   cases p with
-  | real => obtain ⟨_, _, rfl⟩ := this; trivial
+  | real => obtain ⟨_, _, rfl, -⟩ := this; trivial
+  | bv | str => obtain ⟨_, rfl, -⟩ := this; trivial
   | _ => obtain ⟨_, rfl⟩ := this; trivial
 
 /-- The value of the key of an entry of a map of distinct primitive keys is that of the entry. -/
@@ -188,7 +189,7 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (hTW : O.TypingWF Ps) {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
     (hres : ∀ T, O.resolve [] T = T) {S : LSig} {C : Codes} {C' : Ty → Codes}
     {Cd : Id → Value → Prop} {CT : DCodes} {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
-    {opn : Id → Bool}
+    {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) →
       G g = some (typingGB (opn g) D O Ps S.cmap (C' T1) (.Env [] []) k1 T1))
     (hg : collGuard tys T g = true) (hcl : closedIn 100 [] T = true)

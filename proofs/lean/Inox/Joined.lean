@@ -1,6 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Applications
 import Inox.Joined.DiffCheck
+import Inox.Joined.DeepTypes
+import Inox.Joined.Retype
+import Inox.Joined.PartsInput
+import Inox.Joined.FnFields
 import Inox.Joined.HasTypeTcv
 
 /-!

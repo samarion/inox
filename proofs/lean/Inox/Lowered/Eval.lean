@@ -394,10 +394,10 @@ theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : CMap}
   case sbv w =>
     simp only [paramEntry, Prod.mk.injEq] at he
     obtain ⟨rfl, rfl⟩ := he
-    obtain ⟨x', rfl, rfl⟩ := h3
+    obtain ⟨x', rfl, rfl, -⟩ := h3
     cases h4 with
     | sbv hb =>
-      exact ⟨_, h1, .bv hb, _, ⟨⟨_, rfl⟩, rfl⟩, fun _ _ => by simp only [fevalA, env_vars, h2]⟩
+      exact ⟨_, h1, .bv hb, _, ⟨⟨_, rfl, hb⟩, rfl⟩, fun _ _ => by simp only [fevalA, env_vars, h2]⟩
   all_goals
     simp only [paramEntry, Prod.mk.injEq] at he
     obtain ⟨rfl, rfl⟩ := he
@@ -1154,7 +1154,8 @@ theorem vk_self {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {k : 
     (hk : Sub k .prim = true) (h : Has T Cd k w) : VK K C k w w CT := by
   cases h <;> simp only [Sub, Bool.false_eq_true] at hk
   case prim h => exact ⟨h, rfl⟩
-  case real => exact ⟨⟨_, _, rfl⟩, rfl⟩
+  case real h => exact ⟨⟨_, _, rfl, h⟩, rfl⟩
+  case bv h | str h => exact ⟨⟨_, rfl, h⟩, rfl⟩
   all_goals exact ⟨⟨_, rfl⟩, rfl⟩
 
 /-- The variables of `Γ` in the body of a quantifier, where its parameter is the value `w` of

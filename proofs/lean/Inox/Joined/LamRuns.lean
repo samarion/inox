@@ -204,7 +204,7 @@ theorem hasEs_nrmE {D : List Data} : ∀ {es : List MapEntry} {A B : Ty}, HasEs 
 end
 
 /-- `nrm` keeps the value of Logos of a value of a type that the semantics compares. -/
-theorem trV_nrm {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (plainData D S) = true)
+theorem trV_nrm {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (foData D S) = true)
     {v : Value} {T : Ty} (hT : qArg S T = true) (h : HasV D v T) : trV D (nrm v) = trV D v :=
   (trV_canonD hD (hasV_nrm h) h (foV_qArg hD hS _ _ hT (hasV_nrm h)) (foV_qArg hD hS _ _ hT h)).mpr
     (canonD_nrm v)
@@ -213,7 +213,7 @@ mutual
 /-- An argument `v` of the query of the normal form of `v''`, which `x` is lowered to, is the same
 value of Logos as one that `x` is lowered to (`vk_nrm`). -/
 theorem trV_arg {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) : ∀ {k : LK} {A : Ty} {x v'' v : Value},
+    (hS : S.all (foData D S) = true) : ∀ {k : LK} {A : Ty} {x v'' v : Value},
     argKindB S k A = true → VK K C k x v'' CT → canonD v'' = canonD v → HasV D v A →
     trV D (nrm v) = trV D v
   | .tuple ks, A, x, v'', v, hkA, h, hs, hv => by
@@ -238,8 +238,9 @@ theorem trV_arg {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataO
       first
         | (obtain ⟨hx, rfl⟩ := h; exact hx)
         | (obtain ⟨⟨_, rfl⟩, rfl⟩ := h; rfl)
-        | (obtain ⟨⟨_, _, rfl⟩, rfl⟩ := h; rfl)
-        | (obtain ⟨_, _, rfl⟩ := h; rfl)
+        | (obtain ⟨⟨_, rfl, -⟩, rfl⟩ := h; rfl)
+        | (obtain ⟨⟨_, _, rfl, -⟩, rfl⟩ := h; rfl)
+        | (obtain ⟨_, _, rfl, -⟩ := h; rfl)
     rw [nrm_prim (canonD_prim_eq hp hs ▸ hp)]
   | .fn _ _, _, x, v'', v, _, h, hs, _ => by
     simp only [VK] at h
@@ -252,7 +253,7 @@ theorem trV_arg {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataO
     trV_nrm hD hS (by simpa only [argKindB] using hkA) hv
 /-- `trV_arg` of each argument. -/
 theorem trV_args {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) :
+    (hS : S.all (foData D S) = true) :
     ∀ {ks : List LK} {As : List Ty} {xs vs'' vs : List Value}, argKindsB S ks As = true →
       VKs K C ks xs vs'' CT → canonDs vs'' = canonDs vs → List.Forall₂ (HasV D) vs As →
       (nrms vs).map (trV D) = vs.map (trV D)
@@ -271,7 +272,7 @@ end
 /-- The arguments `vs` of the query of the normal forms of `vs''`, which `xs` are lowered to, are the
 same values of Logos as arguments that `xs` are lowered to. -/
 theorem args_lowered {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataOk D)
-    {S : List Id} (hS : S.all (plainData D S) = true) {ks : List LK} {As : List Ty}
+    {S : List Id} (hS : S.all (foData D S) = true) {ks : List LK} {As : List Ty}
     {xs vs'' vs : List Value} (hA : argKindsB S ks As = true) (h : VKs K C ks xs vs'' CT)
     (hs : canonDs vs'' = canonDs vs) (hv : List.Forall₂ (HasV D) vs As) :
     ∃ ws, VKs K C ks xs ws CT ∧ canonDs ws = canonDs vs ∧ List.Forall₂ (HasV D) ws As ∧
@@ -403,15 +404,15 @@ theorem has_primRes {P : Program} {O : Oracle} {T : Id → List Ty → Option (I
       decide_eq_true_eq, Bool.false_eq_true] at hb
     obtain ⟨⟨rfl, rfl⟩, hw, h0, h1⟩ := hb
     rw [pow2_eq (Int.le_of_lt hw)] at h1
-    exact ⟨.bv ⟨hw, h0, h1⟩, ⟨_, rfl⟩, h.2⟩
+    exact ⟨.bv ⟨hw, h0, h1⟩, ⟨_, rfl, hw, h0, h1⟩, h.2⟩
   all_goals
     subst hU
     cases v <;> simp only [valTy, baseV, value_in_range, Bool.and_eq_true, decide_eq_true_eq,
       Bool.false_eq_true] at hb
   · exact ⟨.int _, ⟨_, rfl⟩, h.2⟩
   · exact ⟨.bool _, ⟨_, rfl⟩, h.2⟩
-  · exact ⟨.real hb, ⟨_, _, rfl⟩, h.2⟩
-  · exact ⟨.str (bound_of_valid_chars hb), ⟨_, rfl⟩, h.2⟩
+  · exact ⟨.real hb, ⟨_, _, rfl, hb⟩, h.2⟩
+  · exact ⟨.str (bound_of_valid_chars hb), ⟨_, rfl, bound_of_valid_chars hb⟩, h.2⟩
 
 /-- What a computed check says of a lambda of the query: the body `b` of the lambda of the
 parameters `ps`, whose applications `h` calls, is lowered to the body of the equation of `q`, whose
@@ -422,8 +423,8 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
   params : (sigOf q.eq).params.tail = xs
   ty : L.appTy R h = some (.FunctionType Ts U)
   kinds : (L.sig R).apps h = some (ks, k)
-  args : argKindsB (plainDatas D) ks (xs.map Prod.snd) = true
-  plain : (plainDatas D).all (plainData D (plainDatas D)) = true
+  args : argKindsB (foDatas D) ks (xs.map Prod.snd) = true
+  plain : (foDatas D).all (foData D (foDatas D)) = true
   nodup : (xs.map Prod.fst).Nodup
   ctx : ∀ z e k, z ∉ param_ids ps → Γ z = some (e, k) → ∃ y, e = .Variable y ∧ y ∉ xs.map Prod.fst
   low : ∃ k0, Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b

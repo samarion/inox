@@ -120,11 +120,11 @@ theorem back_val (hA : dataBackB D K K.kinds cs A = true) : ∀ (w : Value) {k :
     case h_13 =>
       obtain ⟨rfl, rfl⟩ := of_decide_eq_true h
       obtain ⟨x, rfl, -, h0, h1⟩ := hasV_bv hw
-      exact ⟨.CharV x, .char ⟨h0, h1⟩, by simp only [VK]; exact ⟨x, rfl, rfl⟩⟩
+      exact ⟨.CharV x, .char ⟨h0, h1⟩, by simp only [VK]; exact ⟨x, rfl, rfl, by decide, h0, h1⟩⟩
     case h_14 =>
       obtain ⟨rfl, rfl⟩ := of_decide_eq_true h
       obtain ⟨x, rfl, hr⟩ := hasV_bv hw
-      exact ⟨.BVV true _ x, .sbv hr, by simp only [VK]; exact ⟨x, rfl, rfl⟩⟩
+      exact ⟨.BVV true _ x, .sbv hr, by simp only [VK]; exact ⟨x, rfl, rfl, hr⟩⟩
     case h_10 s w0 s' w' =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨rfl, rfl⟩ := h

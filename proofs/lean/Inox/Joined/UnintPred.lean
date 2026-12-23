@@ -109,7 +109,7 @@ theorem buildU_ok (hO : O.Sound)
     (hup : Inox.TypedTerms.UpOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT c.up) {Pq : Program} {G : Graph}
     (hvals : ValsOk c.data M c.vals)
     {CF : Ty → Codes}
-    {opn : Id → Bool}
+    {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGB (opn g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
@@ -158,7 +158,7 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
     {R : InputRead} {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -176,7 +176,8 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
   exact altsClauses_sound (c := linkBuild R r L V) hty hw hvals
     (buildU_ok (c := linkBuild R r L V) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
       (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts
-      (hM.1 1) 12).2 hG (fun _ h => fnCodes_none h) (hM.1 1) ks
+      (hM.1 1) 12).2 hG (fun _ h => fnCodes_none h)
+    (fun _ _ _ _ _ => mng_ty) (hM.1 1) ks
 
 theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (V : ValSig) :
     typsX { R with interps := is } r L V = typsX R r L V := by

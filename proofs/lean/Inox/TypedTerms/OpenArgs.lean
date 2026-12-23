@@ -180,7 +180,7 @@ def openAlts (c : BuildSig) (tot : Bool) (kindTo : KindTo) (known : List TRef) (
         underAll G
           (openAlts c tot kindTo known wits tenv true (⟨x, k0, T0, A, u⟩ :: ctx) ps As ks us)
       else []) ++
-    (argWays c tot known tenv ctx u k T A).flatMap (fun (G, k0) =>
+    (argWays c tot kindTo known tenv ctx u k T A).flatMap (fun (G, k0) =>
       if kindTo tenv T k0 k then
         underAll G (openAlts c tot kindTo known wits tenv o (⟨x, k0, T, A, u⟩ :: ctx) ps As ks us)
       else [])).take altCap
@@ -227,7 +227,7 @@ theorem openAlts_ok
     (hap : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps) {tot : Bool}
     (htot : tot = true → ft = .TotalFunctions ∧
       HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
-    (hb : ∀ n, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (build c n))
+    (hb : BuildXOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT M)
     {kindTo : KindTo}
     (hkt : KindToOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT N Cd kindTo) {known : List TRef}
     (hk : ∀ r ∈ known, RefHold c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M r)
@@ -301,7 +301,7 @@ theorem openAlts_ok
       simp only [Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
       refine key ?_ hkk hG2
-      rcases argWays_ok hO hTW hfk hpr hap htot hb hk hc ⟨w0, hw, he.1⟩ hG1 with h | ⟨v, w, hv⟩
+      rcases argWays_ok hO hTW hfk hpr hap htot hb hkt hk hc ⟨w0, hw, he.1⟩ hG1 with h | ⟨v, w, hv⟩
       · exact .inl h
       · exact .inr ⟨v, w, hv, unrefuted_of_typed hTW hv.2.2.1.1⟩
 

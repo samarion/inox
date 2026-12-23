@@ -1051,9 +1051,21 @@ theorem qArgs_iff {S : List Id} : ∀ {Ts : List Ty}, qArgs S Ts = true ↔ ∀ 
   | [] => by simp [qArgs]
   | T :: Ts => by simp [qArgs, qArgs_iff (Ts := Ts)]
 
+/-- The datatypes of fields of `plainQField` are of fields of `qArg`. -/
+theorem foData_of_plain {D : List Data} {S : List Id} (h : S.all (plainData D S) = true) :
+    S.all (foData D S) = true := by
+  refine List.all_eq_true.mpr fun s hs => ?_
+  have h := List.all_eq_true.mp h s hs
+  unfold plainData at h
+  unfold foData
+  split at h
+  · simp only [List.all_eq_true] at h ⊢
+    exact fun c hc f hf => qArg_plain (h c hc f hf)
+  · cases h
+
 mutual
 /-- Values of the query of a type of `qArg` hold no function values. -/
-theorem foV_qArg {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (plainData D S) = true) :
+theorem foV_qArg {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (foData D S) = true) :
     ∀ (v : Value) (T : Ty), qArg S T = true → HasV D v T → FoV v
   | .IntV _, _, _, _ | .BoolV _, _, _, _ | .UnitV, _, _, _ | .CharV _, _, _, _ | .RealV _ _, _, _, _
   | .StringV _, _, _, _ | .BVV _ _ _, _, _, _ | .FPV _ _ _, _, _, _ | .RoundingModeV _, _, _, _ | .GenericV _ _, _, _, _ =>
@@ -1072,7 +1084,7 @@ theorem foV_qArg {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (plai
       obtain ⟨-, d, i, fs, hc, hd, hvs⟩ := h
       simp only [qArg, List.contains_iff_mem] at hT
       have hp := List.all_eq_true.mp hS s hT
-      simp only [plainData] at hp
+      simp only [foData] at hp
       split at hp
       · next d0 hd0 =>
         obtain ⟨hd0m, hd0n⟩ := findData_spec hd0
@@ -1080,7 +1092,7 @@ theorem foV_qArg {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (plai
         subst this
         have hcm := List.mem_of_getElem? (findCtor_spec hc).2
         have hfs := List.all_eq_true.mp (List.all_eq_true.mp hp _ hcm)
-        refine .adt (foV_qArgs hD hS vs _ (qArg_plain.qArgs_plains (plainQFields_iff.mpr fun T hT => ?_)) hvs)
+        refine .adt (foV_qArgs hD hS vs _ (qArgs_iff.mpr fun T hT => ?_) hvs)
         obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hT
         exact hfs f hf
       · cases hp
@@ -1098,7 +1110,7 @@ theorem foV_qArg {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (plai
   | .ClosureV _ _ _, T, hT, h => by cases T <;> simp [HasV, qArg] at h hT
   | .PropV _ _, T, _, h | .BagV _ _, T, _, h => by cases T <;> simp [HasV] at h
 /-- `foV_qArg` position by position. -/
-theorem foV_qArgs {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (plainData D S) = true) :
+theorem foV_qArgs {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (foData D S) = true) :
     ∀ (vs : List Value) (Ts : List Ty), qArgs S Ts = true → HasVs D vs Ts → ∀ v ∈ vs, FoV v
   | [], _, _, _ => by simp
   | v :: vs, [], _, h => by simp [HasVs] at h
@@ -1109,7 +1121,7 @@ theorem foV_qArgs {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (pla
     · rw [he]; exact foV_qArg hD hS v T hT.1 h.1
     · exact foV_qArgs hD hS vs Ts hT.2 h.2 x hx
 /-- `foV_qArg` of the elements of a set. -/
-theorem foV_qAll {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (plainData D S) = true) :
+theorem foV_qAll {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (foData D S) = true) :
     ∀ (vs : List Value) (T : Ty), qArg S T = true → HasVall D vs T → ∀ v ∈ vs, FoV v
   | [], _, _, _ => by simp
   | v :: vs, T, hT, h => fun x hx => by
@@ -1118,7 +1130,7 @@ theorem foV_qAll {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (plai
     · rw [he]; exact foV_qArg hD hS v T hT h.1
     · exact foV_qAll hD hS vs T hT h.2 x hx
 /-- `foV_qArg` of the entries of a map. -/
-theorem foV_qEs {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (plainData D S) = true) :
+theorem foV_qEs {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (foData D S) = true) :
     ∀ (es : List MapEntry) (A B : Ty), qArg S A = true → qArg S B = true → HasEs D es A B →
       ∀ a b, MapEntry.MapEntry a b ∈ es → FoV a ∧ FoV b
   | [], _, _, _, _, _ => by simp
@@ -1134,7 +1146,7 @@ end
 /-- Values of the query of types of `qArg` that are the same values of Logos have the same normal
 forms. -/
 theorem trVs_canonDs {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) :
+    (hS : S.all (foData D S) = true) :
     ∀ (vs vs' : List Value) (Ts : List Ty), (∀ T ∈ Ts, qArg S T = true) →
       HasVs D vs Ts → HasVs D vs' Ts → vs.map (trV D) = vs'.map (trV D) → canonDs vs = canonDs vs'
   | [], [], _, _, _, _, _ => rfl
@@ -1188,9 +1200,9 @@ theorem argL_argK {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     simp only [argK, valK, ekOf, hk, hw, Option.getD_some]
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _
-  | .ADTType _ _, _ | .BagType _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ => by
+  | .ADTType _ _, _ | .BagType _, _ | .PropType, _ | .SigmaType _ _, _ => by
     simp only [argK]
-  | .FunctionType _ _, h => by simp [argL] at h
+  | .FunctionType _ _, h | .PiType _ _, h => by simp [argL] at h
 /-- `argL_argK` of each type. -/
 theorem argLs_argKs {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     {fo : Ty → Bool} {cg : List (Ty × Id)} : ∀ {Ts : List Ty}, argLs S A τ ds fo Ts = true →

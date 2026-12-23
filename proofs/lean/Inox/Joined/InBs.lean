@@ -53,13 +53,13 @@ theorem pathsTo_inBs (S : LSig) (Γ : Id → Option (Expr × LK)) :
     simp only [pathsTo_inBs S Γ n]
     rfl
 
-theorem unfTypingOk_inBs (Γ : Id → Option (Expr × LK)) :
+theorem unfTypingOk_inBs (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),
-      unfTypingOk R (L.withInBs bs) Γ n es T κ a = unfTypingOk R L Γ n es T κ a
+      unfTypingOk R (L.withInBs bs) Γ ps n es T κ a = unfTypingOk R L Γ ps n es T κ a
   | 0, _, _, _, _ => rfl
   | n + 1, es, T, κ, a => by
-    have ih : unfTypingOk R (L.withInBs bs) Γ n = unfTypingOk R L Γ n := by
-      funext es T κ a; exact unfTypingOk_inBs Γ n es T κ a
+    have ih : unfTypingOk R (L.withInBs bs) Γ ps n = unfTypingOk R L Γ ps n := by
+      funext es T κ a; exact unfTypingOk_inBs Γ ps n es T κ a
     unfold unfTypingOk
     simp only [ih]
     rfl
@@ -112,10 +112,12 @@ theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := b
   unfold truthVarOf
   simp only [truth_inBs]
 
+set_option maxHeartbeats 1000000 in
 theorem plowR_inBs : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
-  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs]
+  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, sig_inBs, ctx_inBs,
+    linkProgram_inBs]
   rfl
 
 theorem plowTo_inBs : plowTo R r (L.withInBs bs) = plowTo R r L := by
@@ -170,7 +172,7 @@ theorem argC_inBs : (L.withInBs bs).argC R = L.argC R := by
 
 theorem refsOf_inBs : (L.withInBs bs).refsOf R = L.refsOf R := by
   have h : (L.withInBs bs).refPar R = L.refPar R := by
-    funext a T; simp only [Link.refPar, argC_inBs]; rfl
+    funext T; simp only [Link.refPar, argC_inBs]; rfl
   unfold Link.refsOf; simp only [h]; rfl
 
 theorem appCheckL_inBs : appCheckL R r (L.withInBs bs) = appCheckL R r L := by

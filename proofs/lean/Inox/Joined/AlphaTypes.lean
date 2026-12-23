@@ -52,29 +52,20 @@ theorem tyAlpha_erase {T U : Ty} (h : tyAlpha T U = true) : erase T = erase U :=
   · rw [tyEq_eq _ _ _ h]
   · exact tyEq_eq _ _ _ h.1
 
-/-- A type is one of function values where its erasure is. -/
-theorem isFnTy_erase_eq : ∀ T : Ty, isFnTy (erase T) = isFnTy T
-  | .RefinementType _ B _ => by
-    simp only [erase_refinement, isFnTy]; exact isFnTy_erase_eq B
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _
-  | .SetType _ | .BagType _ | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType
-  | .PiType _ _ | .SigmaType _ _ => by simp [erase, isFnTy]
-
 set_option linter.concreteInstances false in
 /-- The typing symbols of two types that are the same up to the names of the variables they bind
 have one interpretation: at types of function values, that of the strict meaning. -/
 theorem typingGB_alpha [Inox.Bridge.FunTyping] [Inox.Bridge.FunCodes] {O : Oracle} {P' : Program}
-    (hT : O.TypingWF P') {s : Bool} {D : List Inox.Bridge.Data} {P : Program} {K : CMap} {C : Codes}
+    (hT : O.TypingWF P') {s : Mng} {D : List Inox.Bridge.Data} {P : Program} {K : CMap} {C : Codes}
     {E : List Binding} {k : LK} {T U : Ty} (h : tyAlpha T U = true)
-    (hs : s = true → isFnTy T = false) :
+    (hs : s.opn = true → isFnTy T = false) :
     typingGB s D O P K C (.Env [] E) k T = typingGB s D O P K C (.Env [] E) k U := by
-  have hU : s = true → isFnTy U = false := fun h' => by
+  have hU : s.opn = true → isFnTy U = false := fun h' => by
     rw [← isFnTy_erase_eq, ← tyAlpha_erase h, isFnTy_erase_eq]; exact hs h'
   have ht : ∀ w', TypingAt O P K C (.Env [] E) k T w' ↔ TypingAt O P K C (.Env [] E) k U w' :=
     fun w' => by simp only [TypingAt, TypingOf, LTyped, tyAlpha_has_type hT h]
-  have hn : ∀ {V w'}, (s = true → isFnTy V = false) →
-      ¬ (s = true ∧ OpenAt O P K C (.Env [] E) k V w') := fun hV ⟨h1, _, _, _, h2, _⟩ => by
+  have hn : ∀ {V w'}, (s.opn = true → isFnTy V = false) →
+      ¬ (s.opn = true ∧ OpenAt O P K C (.Env [] E) k V w') := fun hV ⟨h1, _, _, _, h2, _⟩ => by
     have h3 := h2.1; rw [hV h1] at h3; cases h3
   funext ws
   rcases ws with _ | ⟨w, _ | ⟨_, _⟩⟩
@@ -82,7 +73,7 @@ theorem typingGB_alpha [Inox.Bridge.FunTyping] [Inox.Bridge.FunCodes] {O : Oracl
   · simp only [typingGB]
     exact congrArg (fun b => Result.Ok (Value.BoolV b))
       (decide_eq_decide.mpr (exists_congr fun w' => and_congr_right fun _ => by
-        rw [or_iff_left (hn hs), or_iff_left (hn hU)]; exact ht w'))
+        rw [or_iff_left (hn hs), or_iff_left (hn hU)]; exact and_congr_left fun _ => ht w'))
   · rfl
 
 end Inox.Joined

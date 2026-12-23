@@ -341,7 +341,7 @@ theorem totalCall_spec {fs : List Id} (hfs : ∀ g ∈ fs, Answers G S g)
 
 /-- The functions of `totalFns` have a value everywhere in the graph of the link. -/
 theorem totalFns_answer {L : Link} (hnf : ∀ p ∈ L.nf, NoAnswer G p.1 p.2) {Ps : Program}
-    {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Bool} (hG : Inox.Rules.TysGraph opn G D O Ps K C L.tys) :
+    {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng} (hG : Inox.Rules.TysGraph opn G D O Ps K C L.tys) :
     ∀ g ∈ totalFns S L, Answers G S g := by
   intro g hg s hs hsg
   rcases List.mem_append.mp hg with hg | hg
@@ -868,7 +868,7 @@ theorem codeFailTerms_ok (hL : LinkTruth O R r L G) {M : SmtModel}
 
 theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
-    {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Bool}
+    {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng}
     (hG : Inox.Rules.TysGraph opn G (dataOf r) O Ps K C L.tys)
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e) :
     CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall r L) :=

@@ -1814,9 +1814,11 @@ def nestedCalls (lams : List (Sexp × List (String × Sexp))) (σ : String → O
   | 0, _, _ => []
   | _ + 1, l@(.expr (.atom "lambda" :: _)), .atom v => ((liftedCall lams σ l).map (v, ·)).toList
   | n + 1, a@(.expr as), b@(.expr bs) =>
+    -- the names of the operations, those with the indices or the sorts of an identifier too
     let same : Bool := match as, bs with
-      | .atom f :: _, .atom g :: _ => f == g
-      | _, _ => true
+      | .expr (.atom i :: f :: _) :: _, .expr (.atom j :: g :: _) :: _ => i == j && f == g
+      | f :: _, g :: _ => f == g
+      | [], _ | _, [] => true
     let ds := if as.length != bs.length || !same then [] else
       (as.zip bs).flatMap fun (a, b) => nestedCalls lams σ n a b
     match ds, a, b with
@@ -2719,6 +2721,14 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | .Apply (.Apply (.UOp .eq) v) _ =>
         !((asConst (__eo_to_smt v)).map (fun (n, _) => defined.contains n || markedNames.contains n)
           |>.getD false)
+      | _ => true
+    -- nor is one that the certificate gives for the element or the rest of a set
+    -- (`Meanings.setTyping`), of a symbol that the marked readings mention
+    let defs := defs.filter fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) (.Apply (.UOp .set_choose) _)
+      | .Apply (.Apply (.UOp .eq) v) (.Apply (.Apply (.UOp .set_minus) _)
+          (.Apply (.UOp .set_singleton) (.Apply (.UOp .set_choose) _))) =>
+        !((asConst (__eo_to_smt v)).map (markedNames.contains ·.1) |>.getD false)
       | _ => true
     -- a typing whose result a fact defines, such as that of the rest of a set, is that
     -- definition rather than true, which Logos reads its source expression as, unless the

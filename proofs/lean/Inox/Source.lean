@@ -46,35 +46,38 @@ variable [FunTyping] [FunCodes]
 /-- The identifier whose characters have the codes `s`. -/
 def idOf (s : native_String) : Id := String.ofList (s.map Char.ofNat)
 
-mutual
+/-- The sorts of the fields of the first constructor of a datatype. -/
+def firstFields : SmtDatatype → List SmtType
+  | .sum c _ => fields c
+  | .null => []
+where
+  fields : SmtDatatypeCons → List SmtType
+    | .unit => []
+    | .cons T c => T :: fields c
+
+/-- `tyOf`, `n` deep. -/
+def tyOfN (tl : List native_String) : Nat → SmtType → Ty
+  | 0, _ => .UnitType
+  | n + 1, T => match T with
+    | .Int => .IntegerType
+    | .Bool => .BooleanType
+    | .Datatype s dd =>
+      if tl.contains s then
+        .TupleType ((firstFields (__smtx_dt_resolve (__smtx_dd_lookup s dd) dd)).map (tyOfN tl n))
+      else .ADTType (idOf s) []
+    | .TypeRef s => .ADTType (idOf s) []
+    | .BitVec n => .BVType false n
+    | .Real => .RealType
+    | .Set T => .SetType (tyOfN tl n T)
+    | .Map A B => .MapType (tyOfN tl n A) (tyOfN tl n B)
+    | .Seq .Char => .StringType
+    | _ => .UnitType
+
 /-- The type of a sort of the fragment. A datatype of `tl`, the datatypes that the certificate
 has for the tuples, is the type of the tuples of the types of the fields of its first
-constructor. -/
-def tyOf (tl : List native_String) : SmtType → Ty
-  | .Int => .IntegerType
-  | .Bool => .BooleanType
-  | .Datatype s dd => if tl.contains s then .TupleType (tupTysDecl tl s dd) else .ADTType (idOf s) []
-  | .TypeRef s => .ADTType (idOf s) []
-  | .BitVec n => .BVType false n
-  | .Real => .RealType
-  | .Set T => .SetType (tyOf tl T)
-  | .Map A B => .MapType (tyOf tl A) (tyOf tl B)
-  | .Seq .Char => .StringType
-  | _ => .UnitType
-
-/-- The types of the fields of the first constructor of the datatype `s` of a declaration. -/
-def tupTysDecl (tl : List native_String) (s : native_String) : SmtDatatypeDecl → List Ty
-  | .nil => []
-  | .cons s' d dd => if s' = s then tupTysDt tl d else tupTysDecl tl s dd
-
-def tupTysDt (tl : List native_String) : SmtDatatype → List Ty
-  | .null => []
-  | .sum c _ => tupTysCons tl c
-
-def tupTysCons (tl : List native_String) : SmtDatatypeCons → List Ty
-  | .unit => []
-  | .cons T c => tyOf tl T :: tupTysCons tl c
-end
+constructor, where those that its declaration refers to by their names, such as other tuples, are
+the datatypes that it declares. -/
+def tyOf (tl : List native_String) (T : SmtType) : Ty := tyOfN tl 1000 T
 
 /-- The name that the constructor of index `i` of the datatype `s` is read with. Logos has no
 names for the constructors and for the fields. -/
@@ -188,12 +191,9 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
     let b' := backG tl al gl b
     if al.propE a' || al.propE b' then .PropIf (backG tl al gl c) a' b'
     else .IfExpr (backG tl al gl c) a' b'
-  | .not (.exists s T (.exists s' T' (.exists s'' T'' (.not b)))) =>
-    .Forall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T'), .Param (idOf s'') (tyOf tl T'')]
-      (backG tl al gl b)
-  | .not (.exists s T (.exists s' T' (.not b))) =>
-    .Forall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T')] (backG tl al gl b)
-  | .not (.exists s T (.not b)) => .Forall [.Param (idOf s) (tyOf tl T)] (backG tl al gl b)
+  | .not (.exists s T r) =>
+    let (ps, b) := backExG tl al gl r
+    .Forall (.Param (idOf s) (tyOf tl T) :: ps) b
   | .not a =>
     let a' := backG tl al gl a
     if al.propE a' then .PropNot a' else .Not a'
@@ -301,6 +301,22 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
         | [] => .Error
       else .FunctionInvocation (backHead f) [] (backArgsG tl al gl f ++ [backG tl al gl a])
   | _ => .Error
+
+/-- The other parameters of the universal quantifier of which `r` is what one of them, negated, is
+said to exist for, and its body: those of a quantifier that is the body of another, or the conclusion
+of an implication that is, are parameters of the one quantifier over both. The quantifiers that the
+query assumes are what the input is checked to give (`Inox.Joined.holdsCheck`), so any reading of
+them is fine that the instances of the certificate are instances of. -/
+def backExG (tl : List native_String) (al : BackHints) (gl : List native_String) :
+    SmtTerm → List Param × Expr
+  | .exists s T r =>
+    let (ps, b) := backExG tl al gl r
+    (.Param (idOf s) (tyOf tl T) :: ps, b)
+  | .not b => match backG tl al gl b with
+    | .Forall ps q => (ps, q)
+    | .PropImplies p (.Forall ps q) => (ps, .Implies p q)
+    | e => ([], e)
+  | _ => ([], .Error)
 
 /-- The `let`s of the variables marked in `c`, each `(= v v)` of the mark `v` of a variable and
 its value, alone or in a conjunction, around the body `b`. -/
@@ -2260,6 +2276,10 @@ end
 testers and selectors. -/
 def typesOf : SmtTerm → List SmtType
   | .UConst _ T => [T]
+  -- the variables of quantifiers, whose sorts may be mentioned nowhere else, such as those of a
+  -- quantifier that the query assumes over a type of which the script mentions no value
+  | .Var _ T => [T]
+  | .forall _ T b | .exists _ T b => T :: typesOf b
   | .DtCons s dd _ | .DtSel s dd _ _ | .DtTester s dd _ => [.Datatype s dd]
   | .ite c a b => typesOf c ++ typesOf a ++ typesOf b
   | .set_empty T => [T]

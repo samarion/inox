@@ -214,8 +214,7 @@ theorem link_kinds_of {L : Link} {R : InputRead} {c c' s : Id} {tps : List Ty} {
     ← ht, Inox.Lowered.tysEqB_refl, ite_true]
 
 theorem nfn_of_plainField {S : List Id} {A : Insts} {T : Ty}
-    (h : plainField S A T = true) : isArrow T = false := by
-  cases T <;> simp [isArrow] <;> simp [plainField] at h
+    (h : plainField S A T = true) : isFnTy T = false := plainField_isFnTy T h
 
 theorem plain_noFn {cs : List Constructor} {ss : List ADTSort} {S : List Id} {A : Insts}
     {s c : Id} {fs : List Param} (hS : plainSort cs ss S A s = true)
