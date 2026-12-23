@@ -890,6 +890,31 @@ theorem cmpClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (C 
       Inox.Fresh.eval_eq_self]
     rfl
 
+/-- The equalities between the function values that the calls `J` apply, among the conditions of the
+blockers of `r`, each as a clause that says that it implies itself. The typing of one side is then
+one of the other where the two are equal (`Inox.TypedTerms.eqSteps`): Inox instantiates the contract
+of a function value at the arguments of each function value that it equals. -/
+def sameFns (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+  let fs := (J.filterMap fun q => (smtArgs q.2).head?).eraseDups
+  ((Inox.Rules.pathsI r).enab.flatMap fun q => q.2.flatMap clauseAtoms).eraseDups.filterMap fun
+    | .eq a b => if a ≠ b ∧ fs.contains a ∧ fs.contains b then some (.imp (.eq a b) (.eq a b)) else none
+    | _ => none
+
+theorem sameFns_hold {r : TermSteps} {J : List (SmtTerm × SmtTerm)} {M : SmtModel} :
+    ∀ c ∈ sameFns r J, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨t, -, hc⟩ := List.mem_filterMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next a b =>
+  simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hc
+  obtain ⟨-, rfl⟩ := hc
+  rw [__smtx_model_eval, __smtx_model_eval]
+  obtain ⟨e, he⟩ := eval_eq_bool' (__smtx_model_eval M a) (__smtx_model_eval M b)
+  rw [he]
+  cases e <;> rfl
+
 /-- The instances of `altInstClauses` hold where the query does. -/
 theorem altInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound)
     (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
@@ -1362,7 +1387,7 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let V := linkVals R r L J
   let B := codeFailTerms r L V ((lamTab R r L).run.map (·.code))
   let ws := witsOf R r L
-  let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L) (defClauses r J J)
+  let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L) (defClauses r J J ++ sameFns r J)
   let T := typedAppsX R r L J B ws gs
   let F := codeFailClauses R r L V J (lamTab R r L).run
   withSel <| T ++
@@ -1476,7 +1501,7 @@ def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
   let B := codeFailTerms r L V (T.map (·.code))
   let ws := witsOf R r L
   let ks := (ws.map (·.t.z)).eraseDups
-  let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L) (defClauses r J J)
+  let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L) (defClauses r J J ++ sameFns r J)
   let A := typedAppsX R r L J B ws gs
   let F := codeFailClauses R r L V J T
   withSel <| A ++
@@ -2321,7 +2346,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (zs := (lamTab R r L).run.map (·.code))
     have hgs := typedAll_ok hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hit
       (hVls M hM hsat.1) hJ hBs (hLr M hsat.1 hM.1).refs hK hK'
-      (E := defClauses r (valuesOf R r L).1 (valuesOf R r L).1) (defClauses_hold hO hty hS_sig hP hctx hJ (valuesOf R r L).1)
+      (E := defClauses r (valuesOf R r L).1 (valuesOf R r L).1 ++ sameFns r (valuesOf R r L).1)
+      fun c hc => (List.mem_append.mp hc).elim
+        (defClauses_hold hO hty hS_sig hP hctx hJ (valuesOf R r L).1 c) (sameFns_hold c)
     rcases List.mem_append.mp hc with hc | hc
     swap
     · rcases List.mem_append.mp hc with hc | hc
