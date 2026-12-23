@@ -58,7 +58,7 @@ theorem cover_elems_lt (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = tr
     ∀ p ∈ C.elems, p.1 < top C := by
   obtain ⟨hp, -, -, -, -, -⟩ := sigOfCheck_sound hc
   have h0 := h
-  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h0
+  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h0
   have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
   have hpl : C.plain = C := by simp only [Coverage.plain, e]
@@ -88,7 +88,7 @@ def fnsFoCheck (C : Coverage) : Bool :=
 /-- A solution of the input with bags gives one of the encoded input for the oracle `fnOracle`, where the
 checks hold. -/
 theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true) (hQc : PolyQClosed C)
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total)
     (hpk : foKind (foOf C.sig) C.sig.paramKind = true)
@@ -105,8 +105,8 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   have hveq : veq O R0.program = veq (fnOracle O C R0 Re Ls) R0.program := veq_oracle hs1
   obtain ⟨hp, -, -, hfa, hTe, hki⟩ := sigOfCheck_sound hc
   obtain ⟨hF, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
-  have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.2.1 hQc hF hU
-  refine solution_at (hQc := hQc) hO1 hT1 hok h hi hc hU ?_ (varsFwd_nil hvf) (hs.sameAt (encOracle_sameAt hO hTW hR hne))
+  have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.2.1 hF hU
+  refine solution_at hO1 hT1 hok h hi hc hU ?_ (varsFwd_nil hvf) (hs.sameAt (encOracle_sameAt hO hTW hR hne))
   refine C.oneWay hok (sigOf_extends hfa) (fun L k t t' hm p hp => elemsAt_lt (hTe L k t t' hm p hp))
     hB hFn (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1)
     (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems

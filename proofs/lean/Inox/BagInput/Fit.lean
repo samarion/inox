@@ -492,7 +492,7 @@ noncomputable def polyQOk (C : Coverage) (f : Id) (is : List Nat) : Bool :=
   | some xs => match tparamElems C xs with
     | some js => match entryAt C.scopes f js with
       | some c => c.types.all fun p => !quantOf C (instBag C xs (is.map (elemsAt C)) p.1) ||
-          !mentionsIn xs p.2 || paramsAll (fun a => (xs.zip (is.map (quantOf C))).lookup a == some true) p.2
+          !mentionsIn xs p.2 || paramsAll (fun a => (xs.zip (is.map (quantOf C))).lookup a != some false) p.2
       | none => true
     | none => true
   | none => true

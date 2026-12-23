@@ -123,7 +123,7 @@ theorem unintsAt_nil (hu : C.sig.unint = []) {Ps P : Program} {T0 : Nat → Ty} 
 /-- The functions of `sigOf C`, from the functions of the coverage (`Coverage.FunsDefs`) and its
 uninterpreted functions at `sigOf C` (`UnintsAt`), where it has no functions at type arguments. -/
 theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt = [])
-    (hpf : plainFuns C = true) (hsb : scopesBelow C = true) (hQc : PolyQClosed C) {Ps P : Program}
+    (hpf : plainFuns C = true) (hsb : scopesBelow C = true) {Ps P : Program}
     (hFs : C.FunsDefs O Ps P (elemsAt C)) (hU : UnintsAt C Ps P (elemsAt C)) :
     Funs O Ps P C.names (elemsAt C) (sigOf C) := by
   obtain ⟨h1, h3, h4⟩ := Coverage.funs_parts hok hFs
@@ -155,7 +155,7 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt 
       · cases hall
     | none =>
       rw [hc, Option.none_or] at h
-      exact polyFuns_funs hO hok hfa hQc hFs h
+      exact polyFuns_funs hO hok hfa hFs h
   · obtain ⟨Tu, params, body, body', i1, i2, he, hr⟩ := hU f is ks k h
     exact ⟨Tu, params, body, body', i1, i2, he, hr O hO⟩
   · have hna : C.sig.sig.funsAt f tps = none := by simp [CSig.sig, hfa, entryOf]
@@ -164,7 +164,7 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt 
     cases hf : C.sig.sig.funs f [] with
     | none =>
       rw [hf, Option.none_or] at h
-      exact polyAt_funs hO hok hfa hQc hFs h
+      exact polyAt_funs hO hok hfa hFs h
     | some x =>
       rw [hf, Option.some_or] at h
       cases h
@@ -221,7 +221,7 @@ theorem coverCheck_sigOf_fixed (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {
   have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
   have hpl : C.plain = C := by simp only [Coverage.plain, e]
   have h0 := h
-  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h0
+  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h0
   rw [hpl] at hsig
   have hFs := funsDefs_elemsAt hsb hfa hFs0
@@ -249,7 +249,7 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
       (elemsAt C) (sigOf C))
     (hV : VarsFwd O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
       (elemsAt C) (sigOf C) C.varFns)
-    (hQc : PolyQClosed C) {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution O Re vs' := by
+    {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution O Re vs' := by
   obtain ⟨hp, -, hsb, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
   obtain ⟨hFs, hB⟩ := coverCheck_sigOf hO hTW hok h hi hc
@@ -257,11 +257,11 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
   have hpl : C.plain = C := by simp only [Coverage.plain, e]
   have h0 := h
   have hsk := coverCheck_skips h
-  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h0
+  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, hcs⟩, -⟩, -⟩, -⟩, hvars⟩, hqs⟩ := h0
   rw [hpl] at hel
   have hC := (Coverage.funs_parts hok hFs).2.2
-  have hF := funs_sigOf hO hok hfa (sigOfCheck_plainFuns hc) hsb hQc hFs hU
+  have hF := funs_sigOf hO hok hfa (sigOfCheck_plainFuns hc) hsb hFs hU
   have hX := sigOf_extends hfa
   have hT' := tysAt_elemsAt (fun p hp => elems_lt hel p.1 p.2 hp) (hT (sigOf C).quant)
   obtain ⟨hty, bs, hbind, hq⟩ := hs

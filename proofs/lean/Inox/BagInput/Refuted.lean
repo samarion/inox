@@ -138,7 +138,7 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hE : O.ExtCoherent) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hit : interpsTypedCheck (mergeWide C R0) Re Re.interps = true) (hfit : FitAll C R0)
-    (hc : sigOfCheck C = true) (hQc : PolyQClosed C) (hU : UnintsAt C R0.program Re.program (elemsAt C))
+    (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {n : Nat}
     (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
@@ -170,7 +170,7 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.2
   obtain ⟨O1, h1, h2, h3, h4, h5, ha, vs', hs1⟩ :=
-    solution_admitsLams hO hTW hR hE hTWF hok h hi hc hQc hU hne htot hf
+    solution_admitsLams hO hTW hR hE hTWF hok h hi hc hU hne htot hf
       (fnsEncoded_of hO hTW hR hok h hi hc hne hbl how hel hk hp) hfs hvf hfc hin hs'
   exact hno O1 h1 h2 h3 h4 h5
     (interpsTyped_of_check (R := Re) (is := Re.interps) h1
