@@ -434,10 +434,18 @@ theorem noAnswerB_interps : noAnswerB { R with interps := is } L = noAnswerB R L
   unfold noAnswerB
   simp only [sig_interps]
 
+theorem dispOwnB_interps (qs : List ClassSig) :
+    dispOwnB { R with interps := is } r L qs = dispOwnB R r L qs := by
+  funext g
+  have h : instsApart { R with interps := is } L = instsApart R L := rfl
+  have h' : quotTab { R with interps := is } L = quotTab R L := rfl
+  unfold dispOwnB
+  simp only [sig_interps, h, h']
+
 theorem linkX_interps (qs : List ClassSig) (Bs : List BuiltSig) (ps : List Id) :
     linkX { R with interps := is } r L qs Bs ps = linkX R r L qs Bs ps := by
   unfold linkX ownSetVars setElTy callLinkX ownAnswersB
-  simp only [ctx_interps, refinements_interps, linkProgram_interps, noAnswerB_interps]
+  simp only [ctx_interps, refinements_interps, linkProgram_interps, noAnswerB_interps, dispOwnB_interps]
 
 theorem undefdFns_interps :
     undefdFns { R with interps := is } r L = undefdFns R r L := by
