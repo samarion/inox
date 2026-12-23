@@ -41,12 +41,13 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
     (hAd : AskChecked (.admitted O P) O P) (hE : AskEv (.admitted O P))
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     (h : lamsPure (pCs P) (pSs P) GT σ Γ e = true) : LamsOk (.admitted O P) P GT σ Γ e := by
-  intro Δ ps b hm U hb tys vs _ hbd hval
+  intro Δ ps b hm U hb tys vs _ _ hbd hval
   have hl := partsOk_lam hm h
   simp only [pureParts, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true,
     Bool.not_eq_true'] at hl
   obtain ⟨⟨⟨hp, hrd⟩, hcl⟩, hd⟩ := hl
   obtain ⟨hn1, hn2⟩ := lamClosedIn_noTy hcl
+  refine ⟨.inr (ctxDecl_of_mem fun p hp hx => (hd p hp).resolve_left (by simp [hx])), ?_⟩
   have hps : ∀ σ : List (Id × Ty), erase_all ((param_types ps).map (esubst fun x => σ.lookup x)) =
       erase_all (param_types ps) := fun σ => by
     rw [esubsts_noTy _ (dsubsts_param_types hn1), erase_all_map_erase]

@@ -1129,6 +1129,9 @@ structure LeafRel where
   /-- the lambdas that may be evaluated: where they are, their parameters and their bodies -/
   lams : List (Callee × List Ty × List Ty × Ty) → List (Id × Ty) → List (Id × Ty) → List Param → Expr →
     Prop
+  /-- what holds of the typing substitution and the type bindings where expressions are
+  evaluated -/
+  tys : List (Id × Ty) → List TypeBinding → Prop
 
 instance : CoeFun LeafRel fun _ => List Ty → Ty → Value → Value → Prop := ⟨LeafRel.rel⟩
 
@@ -1138,6 +1141,14 @@ abbrev Leaf := Option LeafRel
 
 /-- What a leaf relation asks of the values that closures are applied to; nothing without one. -/
 def leafAsks (l : Leaf) (T : Ty) (v : Value) : Prop := ∀ L, l = some L → L.asks T v
+
+/-- What a leaf relation asks of the typing substitution and the type bindings of evaluation;
+nothing without one. -/
+def leafTys (l : Leaf) (σ : List (Id × Ty)) (tys : List TypeBinding) : Prop :=
+  ∀ L, l = some L → L.tys σ tys
+
+theorem leafTys_none {σ : List (Id × Ty)} {tys : List TypeBinding} : leafTys none σ tys :=
+  fun _ h => by cases h
 
 /-- `leafAsks` of the values of the variables of `Γ`. -/
 def leafEnv (l : Leaf) (Γ : List (Id × Ty)) (vs : List Binding) : Prop :=
@@ -1218,7 +1229,8 @@ instance {p : Prop} : SideC none p := ⟨fun _ h => by cases h⟩
 
 /-- Where the closures of `Lambda ps b` in the environments `vs1` and `vs2` may replace each other
 by a leaf relation: both environments bind the variables of `Γ` to values that it asks for, it asks
-for both closures, and the body has lambdas that may be evaluated. -/
+for both closures, the body has lambdas that may be evaluated, and the leaf relation asks nothing
+more of the type bindings. -/
 def CloSide (P : Program) (l : Leaf) (GT : List (Callee × List Ty × List Ty × Ty)) (σ Γ : List (Id × Ty))
     (ps : List Param) (b : Expr) (U : Ty) (tys : List TypeBinding) (vs1 vs2 : List Binding) : Prop :=
   (CtxBound Γ vs1 (.Lambda ps b) ∧ CtxBound Γ vs2 (.Lambda ps b)) ∧
@@ -1228,7 +1240,8 @@ def CloSide (P : Program) (l : Leaf) (GT : List (Callee × List Ty × List Ty ×
       leafAsks l (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U)) (.ClosureV ps b (.Env tys vs2))) ∧
     partsOk (leafParts l GT σ) (tcE (pCs P) (pSs P) GT σ) ((param_ids ps).zip
-      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = true
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = true ∧
+    leafTys l σ tys
 
 theorem CloSide.symm {P : Program} {l : Leaf} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {tys : List TypeBinding}
@@ -1674,7 +1687,7 @@ def TEnvq (Ws : Oracle → Prop) (P : Program) (l : Leaf) (Γ : List (Id × Ty))
 /-- Type-checked bodies in environments of `TEnv` have related values with the fuel `n`. -/
 def TvHq (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n : Int) : Prop :=
   ∀ GT, GTOk P GT → ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnvq Ws P l Γ vs1 vs2 →
-    TyAgree σ tys →
+    TyAgree σ tys → leafTys l σ tys →
     Side l ((CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e) ∧ (leafEnv l Γ vs1 ∧ leafEnv l Γ vs2) ∧
       partsOk (leafParts l GT σ) (tcE (pCs P) (pSs P) GT σ) Γ e = true) →
     ER (TRq Ws P l (erase T)) (eval O P true n (.Env tys vs1) e) (fun m => eval O P true m (.Env tys vs2) e)
@@ -1690,9 +1703,9 @@ def TvH (Ws : Oracle → Prop) (O : Oracle) (P : Program) (n : Int) : Prop :=
       (fun m => eval O P true m (.Env tys vs2) e)
 
 theorem tvh_iff {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int} : TvH Ws O P n ↔ TvHq Ws O P none n :=
-  ⟨fun h GT hGT σ Γ e T tys vs1 vs2 hok hE hag _ => h GT hGT σ Γ e T tys vs1 vs2 hok hE hag,
+  ⟨fun h GT hGT σ Γ e T tys vs1 vs2 hok hE hag _ _ => h GT hGT σ Γ e T tys vs1 vs2 hok hE hag,
     fun h GT hGT σ Γ e T tys vs1 vs2 hok hE hag =>
-      h GT hGT σ Γ e T tys vs1 vs2 hok hE hag inferInstance⟩
+      h GT hGT σ Γ e T tys vs1 vs2 hok hE hag leafTys_none inferInstance⟩
 
 /-- Evaluation gives the values that the leaf relation asks for, and comes to the lambdas that it
 lets be evaluated: from the bodies of these, and from those of the functions of the program. -/
@@ -1701,20 +1714,22 @@ structure LeafKeeps (Ws : Oracle → Prop) (P : Program) (L : LeafRel) : Prop wh
     {e : Expr} {T : Ty} {tys : List TypeBinding} {vs : List Binding} {v : Value}, GTOk P GT →
     tcE (pCs P) (pSs P) GT σ Γ e = some T →
     partsOk (leafParts (some L) GT σ) (tcE (pCs P) (pSs P) GT σ) Γ e = true →
-    leafEnv (some L) Γ vs → CtxBound Γ vs e → TyAgree σ tys →
+    leafEnv (some L) Γ vs → CtxBound Γ vs e → TyAgree σ tys → L.tys σ tys →
     eval W P true n (.Env tys vs) e = .Ok v → L.asks (erase T) v
   body : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
     {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty}, GTOk P GT →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U →
-    leafEnv (some L) Γ vs → CtxBound Γ vs (.Lambda ps b) → TyAgree σ tys → L.lams GT σ Γ ps b →
+    leafEnv (some L) Γ vs → CtxBound Γ vs (.Lambda ps b) → TyAgree σ tys → L.tys σ tys →
+      L.lams GT σ Γ ps b →
     partsOk (leafParts (some L) GT σ) (tcE (pCs P) (pSs P) GT σ) ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = true
   clo : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
     {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty}, GTOk P GT →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U →
-    leafEnv (some L) Γ vs → CtxBound Γ vs (.Lambda ps b) → TyAgree σ tys → L.lams GT σ Γ ps b →
+    leafEnv (some L) Γ vs → CtxBound Γ vs (.Lambda ps b) → TyAgree σ tys → L.tys σ tys →
+      L.lams GT σ Γ ps b →
     L.asks (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
       (.ClosureV ps b (.Env tys vs))
   call : ∀ {GT : List (Callee × List Ty × List Ty × Ty)}, GTOk P GT → ∀ q ∈ GT, ∀ {g : Id},
@@ -1728,6 +1743,14 @@ structure LeafKeeps (Ws : Oracle → Prop) (P : Program) (L : LeafRel) : Prop wh
     ∀ {f' : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {r : Ty} {body : Expr},
       lookup_interpretation (pIs P) f (erase_all q.2.1) = .Ok (.Interpretation f' us ps pts r body) →
       partsOk (leafParts (some L) GT []) (tcE (pCs P) (pSs P) GT []) (ps.zip q.2.2.1) body = true
+  tys_call : ∀ {GT : List (Callee × List Ty × List Ty × Ty)}, GTOk P GT → ∀ q ∈ GT, ∀ {g : Id},
+    q.1 = .DefinedFun g →
+    ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr},
+      lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
+      ∀ (tps0 : List Ty) (tenv : List TypeBinding),
+        erase_all (Intended.resolveA tenv tps0) = erase_all q.2.1 →
+        L.tys (tparams.zip q.2.1) (bind_types tparams tps0 tenv)
+  tys_interp : L.tys [] []
   adt : ∀ {s c : Id} {tps Fs : List Ty} {xs : List Value},
     ctorTys (pCs P) (pSs P) s tps c = some Fs → (sortEq (pSs P) s = true → EqEv P s tps Fs) →
     List.Forall₂ L.asks (erase_all Fs) xs → L.asks (.ADTType s tps) (.ADTV c tps xs)
@@ -2542,8 +2565,9 @@ theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g :
         obtain ⟨bs', hbs', hE⟩ := tenv_bind (Ts := erase_all _) ⟨hdom, hval, hstk⟩
           (by rwa [erase_all_erase_all]) hbs
         obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ _ _ _ _ hb hE hag
+          (fun L h => ((‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).out L h).2.2.2.2.2 L h)
           ⟨fun L h => by
-            obtain ⟨hs, hg, -, hp⟩ := ((‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).out L h).2
+            obtain ⟨hs, hg, -, hp, -⟩ := ((‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).out L h).2
             have hlen : ∀ ps : List Param, (param_ids ps).length = (erase_all ((param_types ps).map
                 (esubst fun x => σ.lookup x))).length := fun ps => by
               simp [erase_all_len, Inox.Typing.param_ids_length', Inox.QEquiv.param_types_length]
@@ -2576,17 +2600,20 @@ omit hW hpred in
 /-- A call of an instance of `GT` on related arguments, given that the evaluation of its body with
 less fuel keeps the relation. -/
 theorem tr_call_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
-    (hbody : 0 < n → ∀ q ∈ GT, q.1 = .DefinedFun g → ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty}
+    (tps0 : List Ty) (tenv : List TypeBinding) {tps : List Ty}
+    (hbody : 0 < n → ∀ q ∈ GT, q.1 = .DefinedFun g → erase_all q.2.1 = tps → ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty}
       {r : Ty} {body : Expr}, lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
-      ∀ {tys : List TypeBinding} {vs1 vs2 : List Binding},
+      ∀ {vs1 vs2 : List Binding},
         tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2) →
-        TEnvq Ws P l (ids.zip q.2.2.1) vs1 vs2 → TyAgree (tparams.zip q.2.1) tys →
+        TEnvq Ws P l (ids.zip q.2.2.1) vs1 vs2 →
+        TyAgree (tparams.zip q.2.1) (bind_types tparams tps0 tenv) →
         Side l (CtxBound (ids.zip q.2.2.1) vs1 body ∧ CtxBound (ids.zip q.2.2.1) vs2 body) →
         leafEnv l (ids.zip q.2.2.1) vs1 ∧ leafEnv l (ids.zip q.2.2.1) vs2 →
-        ER (TRq Ws P l (erase (erase q.2.2.2))) (eval O P true (n - 1) (.Env tys vs1) body)
-          (fun m => eval O P true m (.Env tys vs2) body))
-    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
-    (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
+        ER (TRq Ws P l (erase (erase q.2.2.2)))
+          (eval O P true (n - 1) (.Env (bind_types tparams tps0 tenv) vs1) body)
+          (fun m => eval O P true m (.Env (bind_types tparams tps0 tenv) vs2) body))
+    {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
+    {xs ys : List Value}
     (hxy : TRLq Ws P l (erase_all Ts) xs ys)
     (hx : List.Forall₂ (leafAsks l) (erase_all Ts) xs)
     (hy : List.Forall₂ (leafAsks l) (erase_all Ts) ys)
@@ -2620,7 +2647,7 @@ theorem tr_call_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTO
             obtain ⟨bs', hbs', hE⟩ := tenv_bind (tenv_nil (Ws := Ws) (P := .Program fs cs ss is eq x)
               [] []) hxy hbs
             simp only [append_env_nil, List.append_nil] at hE
-            obtain ⟨N, r', hrr, hN⟩ := hbody (by omega) q hmem hq1 hl (by rw [hqe]; exact hok)
+            obtain ⟨N, r', hrr, hN⟩ := hbody (by omega) q hmem hq1 hq2 hl (by rw [hqe]; exact hok)
               (by rw [hqe]; exact hE)
               (tyAgree_zip_erase (by rw [hq2]; exact hag tparams))
               ⟨fun _ _ => by
@@ -2732,11 +2759,19 @@ theorem tr_call (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty ×
     (hxy : TRLq Ws P l (erase_all Ts) xs ys)
     (hx : List.Forall₂ (leafAsks l) (erase_all Ts) xs)
     (hy : List.Forall₂ (leafAsks l) (erase_all Ts) ys)
-    (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) :
-    ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) :=
-  tr_call_body hGT (fun hn q hq hqg _ _ _ _ _ _ hf _ _ _ hok hE hag hB hG =>
-    hpred hn GT hGT _ _ _ _ _ _ _ hok hE hag ⟨fun L h => ⟨hB.out L h, hG, by
-      subst h; exact (hl L rfl).2.1.call hGT q hq hqg hf⟩⟩) hg tps0 tenv hxy hx hy hag
+    (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv))
+    [htd : Side l (erase_all (Intended.resolveA tenv tps0) = tps)] :
+    ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) := by
+  have hqt : ∀ q ∈ GT, (q.1 = .DefinedFun g ∧ erase_all q.2.1 = tps) → ∀ L, l = some L →
+      ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr},
+        lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
+        L.tys (tparams.zip q.2.1) (bind_types tparams tps0 tenv) :=
+    fun q hq h L hL _ _ _ _ _ _ hf =>
+      (hl L hL).2.1.tys_call hGT q hq h.1 hf tps0 tenv (by rw [h.2]; exact htd.out L hL)
+  exact tr_call_body hGT tps0 tenv (fun hn q hq hqg hqt' _ _ _ _ _ _ hf _ _ hok hE hag hB hG =>
+    hpred hn GT hGT _ _ _ _ _ _ _ hok hE hag (fun L h => hqt q hq ⟨hqg, hqt'⟩ L h hf)
+      ⟨fun L h => ⟨hB.out L h, hG, by
+        subst h; exact (hl L rfl).2.1.call hGT q hq hqg hf⟩⟩) hg hxy hx hy hag
 
 
 omit hW in
@@ -2751,7 +2786,8 @@ theorem tr_interp (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty 
     ER (TRq Ws P l (erase U)) (callInterp O P true n f tps0 tenv xs)
       (fun m => callInterp O P true m f tps0 tenv ys) :=
   tr_interp_body hGT (fun hn q hq hqf _ _ _ _ _ _ hf _ _ hok hE hB hG =>
-    hpred hn GT hGT _ _ _ _ _ _ _ hok hE tyAgree_nil ⟨fun L h => ⟨hB.out L h, hG, by
+    hpred hn GT hGT _ _ _ _ _ _ _ hok hE tyAgree_nil (fun L h => (hl L h).2.1.tys_interp)
+      ⟨fun L h => ⟨hB.out L h, hG, by
       subst h; exact (hl L rfl).2.1.interp hGT q hq hqf hf⟩⟩) hg tps0 tenv hxy hx hy htps
 end
 

@@ -472,7 +472,7 @@ theorem sim_apply {Ts : List Ty} {U : Ty} {f f' : Value} (hf : VR O P S f f')
   | refl =>
     cases hT with
     | base h => simp [baseV] at h
-    | clo GT hGT σ Γ hb hbd hval hag =>
+    | clo GT hGT σ Γ hb hbd hval hag hdecl =>
       rename_i ps b tys vs U _
       rw [apply, dite_eq_right hn]
       refine Sim.late 1 (fun m hm => by rw [apply, dite_eq_right (by omega)]) ?_

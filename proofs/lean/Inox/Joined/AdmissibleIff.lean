@@ -529,7 +529,7 @@ theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCV O P T v → erase T = T �
       distinct_checks hR hds (map_keys_ev h1), decide_true,
       Bool.and_self]
   | _, _, .refine h, he => absurd he (by simp only [erase]; exact erase_ne_refinement _)
-  | _, _, .clo (hA := _) GT hGT σ Γ hb hbd hval hag, he => by
+  | _, _, .clo (hA := _) GT hGT σ Γ hb hbd hval hag _, he => by
     classical
     have ha := (‹Asked (Ask.admitted O P _ _)›).out
     have h := admissible_of_admitted ha

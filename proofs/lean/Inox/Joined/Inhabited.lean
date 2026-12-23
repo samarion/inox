@@ -233,6 +233,7 @@ theorem tcad_constV (hO : O.Sound) (hR : DistinctEv O P)
     unfold admissible at ha ⊢; rw [← he]; exact ha
   have ha := (admitted_erase he).trans (hC _ _ _ ha)
   have := TCVA.clo (hA := ⟨ha⟩) [] gtOk_nil [] [(constVar, U)] hb hbd hval tyAgree_nil
+    (.inr (ctxDecl_of_mem fun p hp _ => by simp at hp; subst hp; exact hU))
   rwa [hps, erase_erase] at this
 
 /-- `v` is a value that the semantics admits at the type `T`, and Inox gives it the type in every
