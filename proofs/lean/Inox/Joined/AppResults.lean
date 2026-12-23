@@ -644,7 +644,7 @@ and where the results of `v` at arguments of the types of the parameters `ps` ar
 theorem appStepAt_okAt (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -730,7 +730,7 @@ theorem linkSame_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hD : DataOk (da
   obtain ⟨hz, hk, hAA, heq, hk1, hk2, hqf, hpd⟩ := h
   have hAt := atomsOk_link (r := r) (L := L) (C := codesT O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) hO hTW
-    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
+    (Cd := CodeTy O R L) (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => rfl) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
   have hh : ∀ {T : Ty} {k : LK} {E : List Binding} {v : Value},
       hasK (linkPred R r L).atomH (linkPred R r L).depth [] T k = true →
       O.has_type R.program (.Env [] E) v T = true → Has (L.sig R).kinds (CodeTy O R L) k v :=
@@ -739,7 +739,7 @@ theorem linkSame_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hD : DataOk (da
   have hww : w = w' := trV_inj_plain hD hpd _ _ _ hqf hA (tyBeq_eq _ _ hAA ▸ hA')
     (he.symm.trans (hz ▸ he'))
   subst hww
-  exact Inox.Lowered.vk_inj_eq hT.inj.1 hT.inj.2.1 hT.inj.2.2 (hh hk1 ht) heq (hh hk2 ht') hr (LK.eqB_eq _ _ hk ▸ hr')
+  exact Inox.Lowered.vk_inj_eq hT.inj.1 hT.inj.2.1 hT.inj.2.2 codesT_plain (hh hk1 ht) heq (hh hk2 ht') hr (LK.eqB_eq _ _ hk ▸ hr')
 
 /-- The typings that `appOpenAt` gives of a term hold where the term holds a value of its type. -/
 theorem appOpenAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
@@ -980,7 +980,7 @@ theorem givenAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
       (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
@@ -1698,9 +1698,9 @@ def erasedLeaf (R : InputRead) (r : TermSteps) (tys : List (Id × LK × Ty)) (ok
 
 /-- The clauses that the typings `gs` of the terms of the query give (`typedAll`): the calls of the
 typing symbols, the predicates of the refinements and the invariants of the datatypes; and those that
-the arguments `ws` where function values aren't of their types give, through the equations of `E`. -/
+the arguments `ws` where function values aren't of their types give. -/
 def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
-    (B : List AppTerm) (ws : List ArgWit) (gs : List (List SmtTerm × TRef)) (E : List SmtTerm := []) : List SmtTerm :=
+    (B : List AppTerm) (ws : List ArgWit) (gs : List (List SmtTerm × TRef)) : List SmtTerm :=
   leafClauses
     (fun t => typingLeaf (dataOf r) (sigsR r) L.tys (L.fnKindOk R) t ++
       (erasedLeaf R r L.tys (L.fnKindOk R) t ++
@@ -1884,7 +1884,7 @@ theorem deepSymRefs_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
       (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -1931,7 +1931,7 @@ theorem knownRefs_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
       (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
