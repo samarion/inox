@@ -331,7 +331,7 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     (hp : qArg S (.ADTType (nm s) []) = true)
     (hd : q.d = nm s) (hG : G q.g = some (absBy K Cd C CT (LowTyped D nm) c tps s k))
     (hone : ∀ c' d i fs, findCtor D c' = some (d, i, fs) → d.name = nm s → c' = q.c)
-    (hup : ∀ x', HasV D x' (kindLowTy nm k) →
+    (hup : q.full = true → ∀ x', HasV D x' (kindLowTy nm k) →
       ∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT)
     (hcall : ∀ x y x' y' b n, Has K.kinds Cd k x → Has K.kinds Cd k y → VK K C k x x' CT →
       VK K C k y y' CT → call O Ps false n f tps [] [x, y] = .Ok (.BoolV b) →
@@ -374,17 +374,25 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     intro x x' hx hdx hv
     obtain ⟨w', a1, a2⟩ := H.abs hf hc hx hdx hv
     exact ⟨w', a1 _ [] hc', (absBy_some (a1 _ [] hc')).1, a2⟩
-  refine ⟨fun v hv => (hsh v hv).imp fun _ h => h.1, fun v hv => ?_, fun x' y' v w hx hy hv hw => ?_⟩
+  refine ⟨fun v hv => (hsh v hv).imp fun _ h => h.1, fun hfull v hv => ?_, fun x' y' v w hx hy hv hw => ?_⟩
   · obtain ⟨x', rfl, hx'⟩ := hsh v hv
-    obtain ⟨x, hx, hdx, hvx⟩ := hup x' hx'
+    obtain ⟨x, hx, hdx, hvx⟩ := hup hfull x' hx'
     obtain ⟨w', a1, a2, a3⟩ := habs hx hdx hvx
     exact ⟨w', hgo.mpr ⟨w', a1, a2, rfl⟩, hd ▸ a2, hgo.mpr (own_class H hf hc hc' hp (hdat hx hdx) a3 a2)⟩
   · obtain ⟨_, e, hx'⟩ := hsh _ hx
     cases e
     obtain ⟨_, e, hy'⟩ := hsh _ hy
     cases e
-    obtain ⟨x, hx, hdx, hvx⟩ := hup x' hx'
-    obtain ⟨y, hy, hdy, hvy⟩ := hup y' hy'
+    -- representations with a class are what ones of the input are lowered to
+    have hsrc : ∀ {x' v}, Inox.Certify.ClassOf G O P D q (.ADTV q.c [] [x']) v → ∃ x, Has K.kinds Cd k x ∧
+        Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT := by
+      intro x' v h
+      obtain ⟨w', h, -⟩ := hgo.mp h
+      obtain ⟨-, _, _, x, _, e, -, h1, h2, h3, -⟩ := absBy_some h
+      cases e
+      exact ⟨x, h1, h2, h3⟩
+    obtain ⟨x, hx, hdx, hvx⟩ := hsrc hv
+    obtain ⟨y, hy, hdy, hvy⟩ := hsrc hw
     obtain ⟨v', a1, a2, a3⟩ := habs hx hdx hvx
     obtain ⟨w', b1, b2, b3⟩ := habs hy hdy hvy
     obtain ⟨_, hv, -, hv'⟩ := hgo.mp hv

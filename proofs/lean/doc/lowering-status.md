@@ -109,6 +109,13 @@ these steps follow from. The quotients inside of the fields of a variable, at an
 classes too (`quotClasses_parts`, `Certify/PartLink.lean`), and `partX` (`Certify/PartClauses.lean`) gives the
 clauses of the terms that select them, under the tests of the constructors that they are fields of.
 
+The sort of a representation may have an invariant with Boolean results that assumes nothing (`invsFlat`,
+`Joined/InvFlat.lean`), as the values of the input then have their types whatever the solver assumes. The query
+states it of the parts of its variables, and it holds of these as they are what values of the input are lowered
+to (`invsHold_of_check`, `Joined/QuotInvs.lean`). Not every value of the datatype of such a representation is
+one that a value of the input is lowered to, so that the clauses of the quotient are of its variables only
+(`ClassSig.full`).
+
 The checks take quotients with type parameters, quotients inside datatypes and representations,
 representations that are tuples or sets, function variables, and variables of sets, maps and tuples of
 quotients, and of datatypes with such fields: the constructions of these have no types to check
@@ -117,7 +124,9 @@ different. They reject lambdas next to quotients. The certificates of these are 
 
 - those whose query unfolds the typing of a map of quotients, whose keys and values the query names,
 - those that unfold a function whose results are sets, maps or function values, and that the query defines
-  by an equation, at a value of a quotient that the input constructs (`ansEqOk`).
+  by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
+- those with an invariant on the sort of a quotient itself, or that construct values of a quotient, or have sets of
+  values of one, whose representations have an invariant.
 
 The full build of `Lowered/` has no `sorry`.
 

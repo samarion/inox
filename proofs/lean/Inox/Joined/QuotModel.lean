@@ -184,6 +184,22 @@ noncomputable abbrev linkGraph (E : Bool → Id → Bool) (O : Oracle) (R : Inpu
     (linkCodes E O R.program (linkCd O R.program)) (linkVals E O R L es F)
     (linkCT O (linkCd O R.program) R L) Q.ans.contains
 
+/-- The functions that the typings of the query state of the parts of its variables hold of those of what the
+values of the input are lowered to, whatever the graph of the query answers as the link lowers the input. -/
+def InvsHold (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (es : List Id)
+    (F : Value → Prop) : Prop :=
+  ∀ {G : Graph} [G.Unfolds], LinkLowers (linkSrc E O R F) G O R.program (linkProgram R r L) (L.sig R)
+      (linkCodes E O R.program (linkCd O R.program)) (linkVals E O R L es F) (linkCT O (linkCd O R.program) R L) →
+    Source (linkSrc E O R F) G O R.program (linkProgram R r L) (L.sig R)
+      (linkCodes E O R.program (linkCd O R.program)) (linkVals E O R L es F) (linkCT O (linkCd O R.program) R L) →
+    AppsOk (linkSrc E O R F) G O R.program (L.sig R) (linkCodes E O R.program (linkCd O R.program))
+      (linkVals E O R L es F) (linkCT O (linkCd O R.program) R L) →
+    ∀ g x y k v v' T0 w T, quotInv L g y T = true → x ∈ R.vars.map Prod.fst →
+      L.ctx R x = some (.Variable y, k) → Has (L.sig R).kinds (linkVals E O R L es F) k v →
+      VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k v v' (linkCT O (linkCd O R.program) R L) →
+      HasV (dataOf r) v' T0 → PartOf (dataOf r) v' T0 w T → ∃ M : Int, ∀ m, M ≤ m →
+        fcall G O (linkProgram R r L) m g [] [] [w] = .Ok (.BoolV true)
+
 /-- What the query of a link with the functions `Q` of the quotients of its input has of the quotients:
 the lowering of the quotients (`ClassHyps`) and of the functions of the input. -/
 structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
@@ -270,7 +286,7 @@ variables hold are of `I` (`hI`). Their dispatchers take arguments of the types 
 theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
-    (hchk : firstOrderCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
+    (hchk : firstOrderCheck R r L = true) (hft : R.funTysOk = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hHQ : HasQuotients R.program)
     {E : Bool → Id → Bool} {F I : Value → Prop} (hS : SortsCmp E R.program)
     (hcmp : ∀ s, es.contains s = true → cmpT E false (.ADTType (L.srt s) (L.instTargs R s)) = true)
@@ -303,7 +319,8 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
       ∀ B xs, w = .SetV B xs → ∀ u ∈ xs, Own u A)
     (hdflt : QuotBase E O R r L Q es F → ∀ A, FragTy (dataOf r) A →
       setElTy R r L A = true → ∃ v,
-      O.has_type (linkProgram R r L) (.Env [] []) v A = true ∧ HasV (dataOf r) v A ∧ Own v A) :
+      O.has_type (linkProgram R r L) (.Env [] []) v A = true ∧ HasV (dataOf r) v A ∧ Own v A)
+    (hInvS : QuotBase E O R r L Q es F → InvsHold E O R r L es F) :
     ∃ vs', let G := linkGraph E O R r L Q es F
       QuotCtx E O R r L Q es F Own vs' ∧ (∀ e ∈ r.equations, AnswerTy G (dataOf r) e ∧
         (Q.ans.contains (sigOf e).name = false → G (sigOf e).name = none)) ∧
@@ -617,9 +634,9 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     srcs := fun f o g ks k h => (hfn f o g ks k h).1 }
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
   have model := fun {G1 : Graph} [G1.Unfolds] hL hIn hGt hGf hAp hGa => firstOrder_model hO hTW hTQ hsrc0 hchk
-    htyped hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat
+    hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat
     (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
-    hvG hL hIn hGt hGf (hOwnS hBase) (hdflt hBase) hvsT hbs hHas
+    hvG hL hIn hGt hGf (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) hvsT hbs hHas
     (fun x T g v hT hf hx hv => hfv x T g v hT hf hx (hbe ▸ hv)) hAp hGa hGsol
   obtain ⟨-, hU0, -⟩ := model hL0 hIn hGt hGf hAp fun g p h => by obtain ⟨_, h⟩ := hGa g p h; rw [h]; simp
   simp only [sourceCheck, Bool.and_eq_true] at hsrc0

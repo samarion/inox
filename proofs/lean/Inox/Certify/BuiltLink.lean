@@ -235,9 +235,7 @@ theorem class_value (H : QuotBase (cmpSorts R.program) O R r L Q es F)
 
 /-- A member of the class that an argument is lowered to is the lowering of a representation of the
 class of the argument. -/
-theorem read_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
-    (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id}
-    (hW : ∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true) {e : Id × List Ty × Id}
+theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id} {e : Id × List Ty × Id}
     {q : ClassSig} (he : classAt R r L Q es W e = some q) {s : Id} {k : LK}
     (hk : L.ctorKinds R e.1 e.2.1 = some (s, [k])) {x a m' : Value}
     (hx : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.data s) (.ADTV e.1 e.2.1 [x]))
@@ -254,7 +252,7 @@ theorem read_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
       Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) k m ∧
       VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k m m'
         (linkCT O (linkCd O R.program) R L) := by
-  obtain ⟨c, θ, s1, k1, f, kr, rfl, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, h12, h13, -⟩ := classAt_spec he
+  obtain ⟨c, θ, s1, k1, f, kr, rfl, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, -⟩ := classAt_spec he
   obtain ⟨rfl, rfl⟩ : s1 = s ∧ k1 = k := by rw [hk] at h1; cases h1; exact ⟨rfl, rfl⟩
   have h1' : (L.sig R).cmap.kinds c θ = some (s1, [k1]) := h1
   have hm' : HasV (dataOf r) m' (kindLowTy (quotData (dataOf r) L) k1) := by
@@ -265,17 +263,6 @@ theorem read_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
     rw [g3] at a3
     exact a3.1
   refine ⟨hm', ?_⟩
-  have hty0 := hty
-  simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty0
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, -⟩, -⟩, -⟩, -⟩, t6⟩, -⟩, -⟩, -⟩ := hty0
-  obtain ⟨m, a1, a2, a3⟩ := flat_up hO hTW hty H hW h12 (by simpa using H.tys.tags h1 h7) hm'
-  have hd : (linkVals (cmpSorts R.program) O R L es F).data (.ADTV c θ [m]) := by
-    rintro c1 tps1 vs1 s1 ks1 e hc1 -
-    cases e
-    have h6 := t6 _ (quotTab_in R L _ _ _ _ h1)
-    simp only [H.typedKinds.quot h3 h1', Bool.not_true, Bool.false_or, H.hyps.kinds.sort h1', Bool.and_eq_true] at h6
-    exact ⟨_, (typed_ctor t1 hTW hO (H.hyps.kinds.sort h1') h6.1 h6.2 (H.tys.fields h1 h7) rfl
-      (by simpa using a1)).imp fun _ h => h.imp fun _ h => ⟨H.hyps.kinds.sort h1', h⟩⟩
   obtain ⟨n, a1', hn, ha1, hea⟩ := ha
   have habs : absBy (L.sig R).cmap (linkVals (cmpSorts R.program) O R L es F)
       (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
@@ -283,6 +270,8 @@ theorem read_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
     by_cases h0 : n ≤ 0
     · rw [fcallA, dite_eq_left h0] at hn; cases hn
     · rwa [fcall_graph (linkGraph_abs H.base h6 h1) h0] at hn
+  obtain ⟨-, _, _, m, _, he, -, a2, hd, a3, -⟩ := absBy_some habs
+  cases he
   obtain ⟨y, e1, -⟩ := chosen_spec hO H.hyps.kinds H.hyps.reps H.hyps.laws (H.hyps.kinds.quot h3 h1') h3 hx
   exact ⟨f, y, m, h3, e1, rep_alike H.hyps h3 h1' h2 hx hxa a2 hd a3 habs
     (by rw [h5] at h8; exact h8) (by rw [h5] at haT; exact haT) (by rw [h5] at ha1; exact ha1) hea.symm,
@@ -371,7 +360,7 @@ theorem reads_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChe
     obtain ⟨v, a', c1, c2, c3, c4⟩ := vks_get hv hvs _ _ hk
     cases c2.symm.trans ha
     obtain ⟨x, rfl⟩ := class_value H b2 b3 c3
-    obtain ⟨d0, f, y, m, d1, d2, d3, d4, d5⟩ := read_up hO hTW hty H hW b2 b3 c3 c4 haT hm hcl
+    obtain ⟨d0, f, y, m, d1, d2, d3, d4, d5⟩ := read_up hO H b2 b3 c3 c4 haT hm hcl
     refine ⟨(y, m) :: ms, .cons ⟨e.1, e.2.1, x, f, sel, lookup_bind_get hn hbs _ _ _ hx c1, d1, b1, ?_, d3⟩ a1,
       .tupleCons d4 a2, ?_, .cons d0 a4⟩
     · rw [d2]; exact readRep_ctor d1 b4
