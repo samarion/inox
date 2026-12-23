@@ -689,8 +689,16 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
           let es' ← argsAt (rec Γ) es ks
           pure (.FunctionInvocation g [] es', k)
         else none
-      | none => none
-  | .ADT c tps es => match S.ctorAt c tps with
+      | none => match es with
+        | [a] => (S.instsOf Γ a f).findSome? fun s => match S.reads f s with
+          | some (f', k) => un1 (rec Γ a) (.data s) (fun a' => .ADTSelector a' f') k
+          | none => none
+        | _ => none
+  | .ADT c tps es => match S.absAt c tps with
+    | some (g, s, k) => if S.isPartial && (S.invs c).isSome then none else match es with
+      | [a] => un1 (rec Γ a) k (fun a' => .FunctionInvocation g [] [a']) (.data s)
+      | _ => none
+    | none => match S.ctorAt c tps with
     | some c' => if S.isPartial && (S.invs c).isSome then none else
       let asAny := (argsAt (rec Γ) es (es.map fun _ => .any)).map
         fun es' => (Expr.ADT c' [] es', LK.any)
@@ -709,7 +717,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     | none => match S.ctors1 c with
       | some c' => un1 (rec Γ a) .any (fun a' => .IsConstructor a' c') .prim
       | none => none
-  | .ADTSelector a f =>
+  | .ADTSelector a f => if S.quotf f then none else
     match (S.instsOf Γ a f).findSome? fun s => match S.fields s f, S.fieldKinds s f with
       | some f', some kf =>
         un1 (rec Γ a) (.data s) (fun a' => .ADTSelector a' f') kf
@@ -1010,7 +1018,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | none => none
     else none
   | .PropAssume p a => do
-    let p' ← atK (rec Γ p) (propK p)
+    let p' ← if S.propAsm then atK (rec Γ p) (propK p) else none
     let (a', k) ← rec Γ a
     pure (.PropAssume p' a', k)
   | .PropNot a => un1 (rec Γ a) (propK a) .PropNot .any

@@ -247,7 +247,7 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
             exact param_typed (P := R.program) (K := (L.sig R).cmap) hO hTW (dsIn_link L R) (plainSorts_ok L R) hD hQ hK
               (richIn_link L R fun _ h => h) (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
               (foCtors_link (plainSorts_ok L R)) hM (plCtors_plain (plainSorts_ok L R)) (fun _ h => h)
-              hdt.1 hd2.2 hd2.1 hB hvT hk hbv
+              codesT_plain hdt.1 hd2.2 hd2.1 hB hvT hk hbv
         · -- an argument that holds function values
           have hty : (L.mng R t).ty = some A := by simp only [Link.mng, hf, Option.bind_some, hsy]
           obtain ⟨hN, hqA, hFA, hrA⟩ := hE T List.mem_cons_self hdd t A h1 hty

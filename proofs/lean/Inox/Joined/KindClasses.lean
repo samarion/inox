@@ -166,13 +166,13 @@ theorem cmpTy_of_ck {k : LK} {T : Ty} (h : ck (pCs P) (pSs P) G Fn D k T = true)
   · simp only [Bool.and_eq_true] at h; exact hfo h.2
 
 /-- Values of a first-order type and kind that are lowered to equal values are of one class. -/
-theorem fo_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hG : FoCtors G K.kinds)
+theorem fo_csame (hr : C.Plain) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hG : FoCtors G K.kinds)
     {k : LK} {U : Ty} {x y a b : Value} (hk : foK G k = true) (hT : FoTy P U)
     (hx : TCV O P U x) (hy : TCV O P U y) (h1 : VK K C k x a CT) (h2 : VK K C k y b CT')
     (hc : canonD a = canonD b) : CSame O P U x y := by
   have vx := tcv_valTy hx
   have vy := tcv_valTy hy
-  have h := (vk_canonD hK hG hk h1 h2 (foV_of_fo hT vx) (foV_of_fo hT vy)).mpr hc
+  have h := (vk_canonD hr hK hG hk h1 h2 (foV_of_fo hT vx) (foV_of_fo hT vy)).mpr hc
   exact .step ⟨selfT_of_tcv hx, selfT_of_tcv hy, .inl ⟨none, leafOks_none, .perm hT vx vy h, .perm hT vy vx h.symm⟩⟩
 
 theorem keyTy_prim {K : Ty} {v : Value} (h : keyTy K = true) (hv : TCV O P K v) :
@@ -191,7 +191,7 @@ theorem lookupK_eq_mget {xs : List MapEntry} {d a : Value} : lookupK (eqKey a) x
 include hD in
 /-- Values of a kind and a type of `ck` that are lowered to equal values are of one class, where
 function values are. -/
-theorem ck_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hKF : KindsFn K.kinds)
+theorem ck_csame (hr : C.Plain) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hKF : KindsFn K.kinds)
     (hG : FoCtors G K.kinds)
     (hFn : ∀ {k Ts U x y a b}, Fn k (.FunctionType Ts U) = true → TCV O P (.FunctionType Ts U) x →
       TCV O P (.FunctionType Ts U) y → VK K C k x a CT → VK K C k y b CT' → canonD a = canonD b →
@@ -244,6 +244,7 @@ theorem ck_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
         obtain ⟨d, ys, Fs', rfl, hF', ty'⟩ := tcv_adt ty
         obtain ⟨c', _, _, ks, as, rfl, hc1, hk1, r1⟩ := vk_adt_iff.mp h1
         obtain ⟨d', _, _, ks', bs, rfl, hd1, hk2, r2⟩ := vk_adt_iff.mp h2
+        rw [hr] at r1 r2
         simp only [canonD, Value.ADTV.injEq] at hc
         obtain ⟨rfl, -, hc⟩ := hc
         cases hK _ _ _ _ _ hc1 hd1
@@ -256,7 +257,7 @@ theorem ck_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
         simp only [Value.ADTV.sizeOf_spec] at hs
         exact csame_adt hF (by simp only [ckSort, Bool.and_eq_true, Bool.not_eq_true'] at hsc; exact hsc.1)
           (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hks tx' ty' r1 r2 hc)
-      · exact fo_csame hK hG (k := .data i) (by simpa only [foK] using hk.1) hk.2 tx ty h1 h2 hc
+      · exact fo_csame hr hK hG (k := .data i) (by simpa only [foK] using hk.1) hk.2 tx ty h1 h2 hc
     · next A e T =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
       rcases hk with hk | hk
@@ -277,14 +278,15 @@ theorem ck_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
           obtain ⟨a, ha, he⟩ := c2 b hb
           obtain ⟨x, hx, r1⟩ := h1.2 a ha
           exact ⟨x, hx, H x hx y hy a b r1 r2 he⟩
-      · exact fo_csame hK hG hk.1 hk.2 tx ty h1 h2 hc
+      · exact fo_csame hr hK hG hk.1 hk.2 tx ty h1 h2 hc
     · next A B e w KT V =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
       rcases hk with ⟨⟨hke, hkt⟩, hk⟩ | hk
       · obtain ⟨k1, t1, xs, d, rfl, tx, td, ox⟩ := tcv_map tx
         obtain ⟨k2, t2, ys, d', rfl, ty, td', oy⟩ := tcv_map ty
-        cases a <;> simp only [VK] at h1
-        cases b <;> simp only [VK] at h2
+        rw [vk_own hr] at h1 h2
+        cases a <;> simp only [Own.VK] at h1
+        cases b <;> simp only [Own.VK] at h2
         rename_i xs' δ _ _ ys' δ'
         have hKT : FoTy P KT := foTy_of_keyTy hkt
         have hd := (canonD_map_cls.mp hc).1
@@ -310,7 +312,7 @@ theorem ck_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
             simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega
         have ho := fun {T t : Ty} {l : List Value} (h : storedOk T t l = true) =>
           show prims_distinct l = true by simp only [storedOk, Bool.and_eq_true] at h; exact h.2
-        have rd : CSame O P V d d' := ih hs'.2 hk td td' h1.1 h2.1 hd
+        have rd : CSame O P V d d' := ih hs'.2 hk td td' ((vk_own hr).mpr h1.1) ((vk_own hr).mpr h2.1) hd
         refine csame_map hKT (cmpTy_of_ck hD hk)
           (cls_of_prims (fun e he => keyTy_prim hkt (kf (δ := d) tx e he)) (ho ox.1))
           (cls_of_prims (fun e he => keyTy_prim hkt (kf (δ := d) ty e he)) (ho oy.1))
@@ -321,28 +323,31 @@ theorem ck_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
         · obtain ⟨k, tk, rfl, hm⟩ := h
           rw [lookupK_eq_mget, lookupK_eq_mget]
           -- keys are lowered to the same values whichever codes function values have
-          let R := fun a b => VK K C e a b CT ∨ VK K C e a b CT'
+          let R := fun a b => Own.VK K C e a b CT ∨ Own.VK K C e a b CT'
           have hR : KeepsD R := fun _ _ _ _ fa fb h1 h2 => by
-            rcases h1 with h1 | h1 <;> rcases h2 with h2 | h2 <;> exact vk_canonD hK hG hke h1 h2 fa fb
+            rcases h1 with h1 | h1 <;> rcases h2 with h2 | h2 <;> exact Own.vk_canonD hK hG hke h1 h2 fa fb
           have h1 := lookRel_mono (Rk' := R) (fun _ _ => .inl) (fun _ _ h => h) h1
           have h2 := lookRel_mono (Rk' := R) (fun _ _ => .inr) (fun _ _ h => h) h2
           have fx : ∀ a ∈ entryKeys xs, FoV a := fun a ha => vk (fk tx a ha)
           have fy : ∀ a ∈ entryKeys ys, FoV a := fun a ha => vk (fk ty a ha)
           have both : ∀ {b}, R k b → CSame O P V (mget xs d k) (mget ys d' k) := fun r =>
             ih (sm k) hk (tm tx td k) (tm ty td' k)
-              (lookRel_get (A := KT) (B := V) hR (vk_leftD w) (.inr fx) h1 (vk tk) r)
-              (lookRel_get (A := KT) (B := V) hR (vk_leftD w) (.inr fy) h2 (vk tk) r)
+              ((vk_own hr).mpr
+                (lookRel_get (A := KT) (B := V) hR (Own.vk_leftD w) (.inr fx) h1 (vk tk) r))
+              ((vk_own hr).mpr
+                (lookRel_get (A := KT) (B := V) hR (Own.vk_leftD w) (.inr fy) h2 (vk tk) r))
               (mget_canonD hc _)
           -- a key that a map has, where it finds another value than the default
           have key : ∀ {zs : List MapEntry} {ε : Value}, canonD (mget zs ε k) ≠ canonD ε →
               ∃ k0 ∈ entryKeys zs, canonD k0 = canonD k := fun h => by
             by_contra h1; exact h (by rw [mget_none h1])
           have via : ∀ {k0 : Value}, TCV O P KT k0 → canonD k0 = canonD k → ∀ {b}, R k0 b → R k b :=
-            fun _ he _ r => r.imp (vk_leftD e _ _ _ · he) (vk_leftD e _ _ _ · he)
+            fun _ he _ r => r.imp (Own.vk_leftD e _ _ _ · he) (Own.vk_leftD e _ _ _ · he)
           by_cases n1 : canonD (mget xs d k) = canonD d
           · by_cases n2 : canonD (mget ys d' k) = canonD d'
-            · exact ih (sm k) hk (tm tx td k) (tm ty td' k) (vk_leftD w _ _ _ h1.1 n1.symm)
-                (vk_leftD w _ _ _ h2.1 n2.symm) hd
+            · exact ih (sm k) hk (tm tx td k) (tm ty td' k)
+                ((vk_own hr).mpr (Own.vk_leftD w _ _ _ h1.1 n1.symm))
+                ((vk_own hr).mpr (Own.vk_leftD w _ _ _ h2.1 n2.symm)) hd
             · obtain ⟨k0, hk0, he⟩ := key n2
               obtain ⟨b, r, -⟩ := h2.2.1 k0 hk0 (by rwa [mget_congr he])
               exact both (via (fk ty _ hk0) he r)
@@ -357,10 +362,10 @@ theorem ck_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
           rw [lookupK_nil (hn (kf (δ := d) tx) fun _ => .inl),
             lookupK_nil (hn (kf (δ := d) ty) fun _ => .inr)]
           exact rd
-      · exact fo_csame hK hG hk.1 hk.2 tx ty h1 h2 hc
+      · exact fo_csame hr hK hG hk.1 hk.2 tx ty h1 h2 hc
     · exact hFn hk tx ty h1 h2 hc
     · simp only [Bool.and_eq_true] at hk
-      exact fo_csame hK hG hk.1 hk.2 tx ty h1 h2 hc
+      exact fo_csame hr hK hG hk.1 hk.2 tx ty h1 h2 hc
 
 end
 

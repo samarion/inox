@@ -212,7 +212,7 @@ theorem candidates_mem {cs : List Constructor} {K : KindTab}
     | false => rfl
     | true => have := isLit_eval hF ha h; simp at this
 
-theorem fieldKind_select {K : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem fieldKind_select {K : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {f : Id} {k : LK} : ∀ {fs : List Param} {ks : List LK} {vs : List Value},
       fieldKind f fs ks = some k → Has K Cd (.tuple ks) (.TupleV vs) →
         ∃ v, select_field fs vs f = .Ok v ∧ Has K Cd k v

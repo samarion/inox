@@ -117,6 +117,17 @@ partial def appliedFns (apps : List (String × FnTy)) : Logos.Sexp →
       | _ => []
     here ++ items.flatMap (appliedFns apps)
 
+/-- The type of the function values that a function of `apps` applies to `args` in `t`: the first of
+these arguments is one of them. -/
+partial def appliedAt (apps : List (String × FnTy)) (args : List Logos.Sexp) :
+    Logos.Sexp → Option FnTy
+  | .atom _ => none
+  | .expr items =>
+    let here := match items with
+      | .atom d :: as => if as == args then apps.lookup d else none
+      | _ => none
+    here.or (items.findSome? (appliedAt apps args))
+
 /-- The sexp `t` with the parameters `ps` replaced by the arguments `as`. -/
 partial def substSexp (ps : List String) (as : List Logos.Sexp) : Logos.Sexp → Logos.Sexp
   | .atom a => match (ps.zip as).lookup a with
@@ -241,19 +252,28 @@ def fnHints : Logos.Sexp → FnHints
         | _ => none
     let vars := vars ++ sourced.filter fun p => vars.all (·.1 != p.1)
     -- the functions of the failures of applications: the uninterpreted symbols that a rule
-    -- defines a literal as the application of to a function value, of the type of that value
+    -- defines a literal as the application of to a function value, of the type of that value, or,
+    -- where this is no variable, of the function that the script applies to the same arguments
     let rules := items.flatMap fun
       | .expr (.atom "rules" :: rules) => rules
       | _ => []
+    let script := items.filter fun
+      | .expr (.atom "script" :: _) => true
+      | _ => false
     let fails := (rules.filterMap fun
       | .expr (.atom "Define" :: .expr (.atom "args" :: args) :: _) =>
         args.findSome? fun
-          | .expr [.atom "value", .expr (.atom f :: .atom l :: _)] =>
+          | .expr [.atom "value", .expr (.atom f :: l :: as)] =>
             if symbols.any (fun
                 | .expr (.atom name :: .atom "uninterpreted" :: _) => name == f
-                | _ => false) then (vars.lookup (nat l)).map (nat f, ·) else none
+                | _ => false) then some (f, l, as) else none
           | _ => none
-      | _ => none).foldl (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []
+      | _ => none).foldl (fun acc (f, l, as) =>
+        if acc.any (·.1 == nat f) then acc else
+          match (match l with | .atom l => vars.lookup (nat l) | _ => none).or
+              (script.findSome? (appliedAt apps (l :: as))) with
+          | some T => acc ++ [(nat f, T)]
+          | none => acc) []
     -- the functions that order the function values that lambdas capture, at the types of their
     -- parameters in the definitions of the sources
     let decls := (items.flatMap fun
