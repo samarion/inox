@@ -3,6 +3,7 @@ import Inox.Joined.AlphaTypes
 import Inox.Joined.CollParams
 import Inox.Joined.Foralls
 import Inox.Joined.ParamGuards
+import Inox.Joined.LinkRich
 import Inox.Joined.ParamTyping
 
 /-!
