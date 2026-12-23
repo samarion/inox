@@ -52,7 +52,7 @@ def mapParts (f : Expr → Expr) : Expr → Expr
   | e => e
 
 /-- The parts of `e` that `mapParts` maps. -/
-def partsOf : Expr → List Expr
+def guardPartsOf : Expr → List Expr
   | .Assume a b | .Implies a b | .Equals a b | .Plus a b | .Minus a b | .Times a b
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .SetAdd a b
   | .ElementOfSet a b | .SubsetOf a b | .SetUnion a b | .MapApply a b => [a, b]
@@ -75,7 +75,7 @@ def asmConds : Nat → Expr → List Expr
   | 0, _ => []
   | n + 1, e => (match e with
       | .Assume a _ => condParts a
-      | _ => []) ++ (partsOf e).flatMap (asmConds n)
+      | _ => []) ++ (guardPartsOf e).flatMap (asmConds n)
 
 section
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
