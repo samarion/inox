@@ -699,6 +699,18 @@ theorem elem2_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} 
           exact absurd h (construct_elem_ns hB.names hB.bags hB.sort _ _ (by omega))
       all_goals (left; simp only [feval_intA, hy])
 
+/-- What `map_without` gives at some fuel, it gives at more. -/
+theorem without_le {O : Oracle} {Q : Program} (hO : O.Sound) {n m : Int} (h : n ≤ m)
+    {xs : List MapEntry} {ks : List Value} :
+    Inox.Bridge.Le (map_without O Q n xs ks) (map_without O Q m xs ks) :=
+  Inox.Bridge.le_map_without hO fun a b => Inox.Bridge.value_eq_mono_all hO h a b
+
+/-- What `map_take` gives at some fuel, it gives at more. -/
+theorem take_le {O : Oracle} {Q : Program} (hO : O.Sound) {n m : Int} (h : n ≤ m)
+    {xs acc : List MapEntry} {d : Value} {ks : List Value} :
+    Inox.Bridge.Le (map_take O Q n acc ks xs d) (map_take O Q m acc ks xs d) :=
+  Inox.Bridge.le_map_take hO fun a b => Inox.Bridge.value_eq_mono_all hO h a b
+
 /-- The entries of literals of maps, whose keys and values have the claim, read one by one. -/
 theorem entries_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
@@ -1146,7 +1158,6 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     intro env env' hE fuel hfn hv'
     simp only [fevalA] at hv' ⊢
     exact hv'
-  | mapMerge => intro hcl; cases hcl
   | ite hc ha hb ihc iha ihb =>
     intro hcl
     subst hcl
@@ -1492,7 +1503,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
                 exact ⟨u, u', by rw [g1, h1], by rw [g2, h2], h3⟩⟩
             (fuel - 1) (by omega) hv'
         · simp only [hbs]
-    | const hb hp _ _ =>
+    | const hb _ hp _ _ =>
       obtain ⟨hf0, hbs'⟩ := const_apply_stuck hb hv'
       exact apply_bind_stuck hf0 (bind_all_stuck (rel_tuple_len hR) (by rw [hp]; exact hbs'))
   | eq hn ha hb iha ihb =>
@@ -2044,6 +2055,88 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
           · simp [feval_intA, fevalA, lookup_bind_self] at h4 h2
             omega
         · exact absurd h3 (leaf_ns hB)
+  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS hm ha hb ihm iha ihb =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Bm := back_of hB hSo hF hasms hA hm hE ((ihm rfl).1 _ _ hE fuel hfn)
+    have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
+    have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
+    simp only [fevalA, feval_setA, feval_listA] at hv' ⊢
+    rcases Back.cases Bm with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨sv, sv', e1, e2, hRm⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    obtain ⟨t1, t1', ks, ks', rfl, rfl, hks, _⟩ := rel_set_inv hRm
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨mv1, mv1', e1, e2, hRa⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    obtain ⟨kt1, kt1', vt1, vt1', xs, xs', d1, d1', rfl, rfl, hxs, hd1, _⟩ := rel_map_inv hRa
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Bb with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨mv2, mv2', e1, e2, hRb⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    obtain ⟨kt, kt', vt, vt', ys, ys', d2, d2', rfl, rfl, hys, hd2, _⟩ := rel_map_inv hRb
+    simp only [e1, e2] at hv' ⊢
+    obtain ⟨A0, B0, x, y, z, q0, q1, q2, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
+      hB.toBaseCore.merge f g hS
+    by_cases hpos : ¬ 0 < fuel
+    · rw [fcallA, dite_eq_left_of_eq_true (eq_true (by omega))] at hv'
+      cases hv'
+    replace hpos : 0 < fuel := by omega
+    rw [call_fun hFP hpos _ _ rfl] at hv'
+    have hargs : feval_listA A' noGraph O P (fuel - 1)
+        (Env.Env (bind_types [A0, B0] tps (env_types env'))
+          [.Binding x (.SetV t1' ks'), .Binding y (.MapV kt1' vt1' xs' d1'),
+            .Binding z (.MapV kt' vt' ys' d2')])
+        [.Variable x, .Variable y, .Variable z] =
+        .Ok [.SetV t1' ks', .MapV kt1' vt1' xs' d1', .MapV kt' vt' ys' d2'] := by
+      simp only [feval_listA, fevalA, env_vars, lookup_var, hxy, hxz, hyz,
+        dite_true, dite_false, Ne.symm hxy, Ne.symm hxz, Ne.symm hyz]
+    by_cases hpos2 : ¬ 0 < fuel - 1
+    · simp only [fevalA, hargs, show fuel - 1 ≤ 0 by omega, dite_true, reduceCtorEq] at hv'
+    replace hpos2 : 0 < fuel - 1 := by omega
+    rw [uninterp_fun (hI _) rfl hargs hpos2 rfl] at hv'
+    simp only [fevalA, feval_setA, env_vars, lookup_var, h01, h02, h12, dite_true,
+      dite_false, Ne.symm h01, Ne.symm h02, Ne.symm h12, set_elems] at hv'
+    simp only [set_elems]
+    have he := rel_value_eq_agree (T0 := T0) (fuel := fuel - 1 - 1) (k := kk) hB.eqs
+    have aw := Inox.SetOps.map_without_agree hB.sound he
+      (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hks.symm (hys.symm.imp fun _ _ h => h.symm)
+    cases hw' : map_without O P (fuel - 1 - 1) ys' ks' with
+    | OutOfFuel => simp only [hw', reduceCtorEq] at hv'
+    | Stuck =>
+      rw [hw'] at aw
+      rcases without_le (Q := Ps) hB.sound (show fuel - 1 - 1 ≤ fuel by omega) (xs := ys) (ks := ks)
+        with h | h
+      · rw [aw] at h; cases h
+      · rw [aw] at h; simp only [h]
+    | Ok rest' =>
+      rw [hw'] at aw
+      obtain ⟨rest, hr, hrr⟩ := aw
+      have hr2 : map_without O Ps fuel ys ks = .Ok rest := by
+        rcases without_le (Q := Ps) hB.sound (show fuel - 1 - 1 ≤ fuel by omega) (xs := ys) (ks := ks)
+          with h | h
+        · rw [hr] at h; cases h
+        · rw [h, hr]
+      simp only [hw'] at hv'
+      simp only [hr2]
+      have at' := Inox.SetOps.map_take_agree hB.sound he
+        (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hd1 (hxs.symm.imp fun _ _ h => h.symm)
+        hks.symm hrr
+      cases hz' : map_take O P (fuel - 1 - 1) rest' ks' xs' d1' with
+      | OutOfFuel => simp only [hz', reduceCtorEq] at hv'
+      | Ok zs' => simp only [hz', reduceCtorEq] at hv'
+      | Stuck =>
+        rw [hz'] at at'
+        rcases take_le (Q := Ps) hB.sound (show fuel - 1 - 1 ≤ fuel by omega) (xs := xs) (d := d1)
+          (acc := rest) (ks := ks) with h | h
+        · rw [at'] at h; cases h
+        · rw [at'] at h; simp only [h]
 
 end
 
