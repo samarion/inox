@@ -796,7 +796,7 @@ theorem tr_fo : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
     exact canonD_map_iff.mpr ⟨tr_fo hd hT.2, fun κ => by
       unfold lookupK
       exact trc_fo (h κ) hT.1 hT.2 (tr_fo hd hT.2)⟩
-  | _, _, _, _, .bag (hsd := _) _, hT | _, _, _, _, .fo .., hT | _, _, _, _, .comp .., hT | _, _, _, _, .clo (hsd := _) .., hT | _, _, _, _, .prop (hsd := _) .., hT => by
+  | _, _, _, _, .bag (hsd := _) _, hT | _, _, _, _, .fo .., hT | _, _, _, _, .comp .., hT | _, _, _, _, .sem .., hT | _, _, _, _, .clo (hsd := _) .., hT | _, _, _, _, .prop (hsd := _) .., hT => by
     simp [foTy] at hT
 
 theorem trl_fo : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →

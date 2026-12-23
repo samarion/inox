@@ -84,9 +84,13 @@ theorem SameTy.of_step {O : Oracle} {P : Program} {T : Ty} (h : SameStep O P (Sa
 
 /-- Closures of a function type that are the same, as a leaf relation. -/
 def sameLeaf (O : Oracle) (P : Program) (S : Int → Value → Value → Prop) :
-    List Ty → Ty → Value → Value → Prop :=
-  fun Ts U b c => (∀ n, S n b c) ∧ TCV O P (.FunctionType Ts U) b ∧
+    LeafRel where
+  rel Ts U b c := (∀ n, S n b c) ∧ TCV O P (.FunctionType Ts U) b ∧
     TCV O P (.FunctionType Ts U) c ∧ ArgsTold O P Ts ∧ SameTy O P U
+  syn := True
+
+instance {O : Oracle} {P : Program} {S : Int → Value → Value → Prop} :
+    Syn (some (sameLeaf O P S)) := ⟨fun _ h => by cases h; trivial⟩
 
 section
 variable {O : Oracle} {P : Program} {S : Int → Value → Value → Prop}
@@ -96,11 +100,11 @@ theorem tcv_valTy {T : Ty} {v : Value} (h : TCV O P T v) : valTy (pCs P) (pSs P)
 
 theorem trq_sameLeaf {T : Ty} {a b : Value} (h : TRq O P (some (sameLeaf O P S)) T a b) :
     TCV O P T a ∧ TCV O P T b :=
-  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => h.2.2.1⟩
+  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.2.1, h.2.2.1⟩⟩
 
 theorem trlq_sameLeaf {Ts : List Ty} {xs ys : List Value}
     (h : TRLq O P (some (sameLeaf O P S)) Ts xs ys) : TCVL O P Ts xs ∧ TCVL O P Ts ys :=
-  trlq_tcv h ⟨_, rfl, fun _ _ _ _ h => h.2.2.1⟩
+  trlq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.2.1, h.2.2.1⟩⟩
 
 variable (hO : O.SoundRest) (hM : CallMono O P) (hA : ApplyMono O P) (hS : SameUpto O P S)
 include hO hM hA hS
@@ -187,13 +191,15 @@ theorem trq_same : ∀ {T : Ty} (_ : SameTy O P T) (a : Value) {b c : Value},
       trq_same (hTs _ _ hF T hT) a) hl (fun n hn => (hz' n hn).2) hS.zero hz
   | fn hG hU =>
     have hb := trq_sameLeaf h
-    exact .comp h ⟨hs, hb.2, hc, hG, hU⟩ (tcv_closure hb.1) (tcv_closure hc)
+    exact .comp (hs := trivial) h ⟨hs, hb.2, hc, hG, hU⟩ (tcv_closure hb.1) (tcv_closure hc)
 termination_by _ _ a => sizeOf a
 
 /-- Closures that are the same give related results at related arguments. -/
 theorem sameLeaf_ok : LeafOk O P (some (sameLeaf O P S)) := by
-  rintro L hL Ts U b c hbc xs ys hxy n r hr
+  rintro L hL
   cases hL
+  refine ⟨trivial, ?_⟩
+  rintro Ts U b c hbc xs ys hxy n r hr
   obtain ⟨hs, hb, hc, hG, hU⟩ := hbc
   have hy := (trlq_sameLeaf hxy).2
   have hn : ∀ n, 0 < n → ∃ m y, apply O P true m c ys = .Ok y ∧ S (n - 1) r y := fun n hn => by

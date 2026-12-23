@@ -3122,7 +3122,7 @@ theorem answersNS_of_total {O : Oracle} {R : InputRead} {r : TermSteps} {L : Lin
     obtain ⟨_, env, k, T, hm0, -, hG⟩ := typingAll_graph (cd := cd) (O := O) (C := C)
       (D := D) htys ⟨c, hc, by simpa using he⟩
     obtain ⟨A, hA, -⟩ := (tysCheck_spec (htys _ hm0)).1 s hs rfl
-    refine ⟨_, hG.2, fun vs hvs => ?_⟩
+    refine ⟨_, hG, fun vs hvs => ?_⟩
     rw [hA] at hvs
     match vs, hvs with
     | [_], .cons _ .nil => simp [typingGB]

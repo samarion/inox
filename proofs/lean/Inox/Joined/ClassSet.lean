@@ -125,6 +125,7 @@ theorem cstep_set_head (hT : CmpTy (pCs P) (pSs P) T) {a b : Value} {xs : List V
   rcases h with h | h
   · exact .inl fun W hW =>
       let ⟨l, hl, h1, h2⟩ := h W hW
+      have := hl.syn
       have hx := fun x hm => tcv_tr (hx' W hW x hm)
       ⟨l, hl, tr_set_head hT hx (tcv_tr (ha W hW)) (tcv_tr (hb W hW)) h1,
         tr_set_head hT hx (tcv_tr (hb W hW)) (tcv_tr (ha W hW)) h2⟩

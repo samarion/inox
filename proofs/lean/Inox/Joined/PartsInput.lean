@@ -335,7 +335,7 @@ theorem inputSolution_addPart (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     induction hxs with
     | nil => exact .nil
     | @cons p x l xs h _ ih =>
-      obtain ⟨hc, -, hs⟩ := hm p (.head _)
+      obtain ⟨hc, hs⟩ := hm p (.head _)
       exact .cons ⟨fun _ => by rw [sigPlain_noSig hs]; exact h.2, fun E => has_type_open hTW hc h.1⟩
         (ih fun q hq => hm q (.tail _ hq))
   obtain ⟨hsol', hbs'⟩ := inputSolution_addTyped hTW hsol (by simp) hfit hfr hbs

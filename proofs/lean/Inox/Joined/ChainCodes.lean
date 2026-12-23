@@ -311,7 +311,7 @@ theorem stepW_fun (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f g : Value}
     ∃ m b, apply O P true m g xs = .Ok b ∧ StepW Ws P U a b :=
   hf.2.2.elim
     (fun h => results_tr hW hf.1 hf.2.1 hs hs (fun W hW => let ⟨l, hl, h⟩ := h W hW
-      ⟨l, hl, h, tcvl_tr (hs W hW), tcvl_tr (hs W hW)⟩) ha)
+      have := hl.syn; ⟨l, hl, h, tcvl_tr (hs W hW), tcvl_tr (hs W hW)⟩) ha)
     fun h => results_ev hW hf.1 hf.2.1 h hs hs (Inox.Equivalent.values_refl' xs) ha
 
 /-- One function value, applied to lists of arguments of one step, gives results of one step. -/
@@ -321,7 +321,7 @@ theorem stepW_args (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f : Value}
     ∃ m b, apply O P true m f ys = .Ok b ∧ StepW Ws P U a b :=
   hs.2.2.elim
     (fun h => results_tr hW hf hf hs.1 hs.2.1 (fun W hW => let ⟨l, hl, h⟩ := h W hW
-      ⟨l, hl, ⟨tcv_tr (hf W hW), tcv_tr (hf W hW)⟩, h⟩) ha)
+      have := hl.syn; ⟨l, hl, ⟨tcv_tr (hf W hW), tcv_tr (hf W hW)⟩, h⟩) ha)
     fun h => results_ev hW hf hf (Inox.Equivalent.eqv_refl f) hs.1 hs.2.1 h ha
 
 /-- Results that the steps of a chain keep, the chain keeps, both ways. -/
@@ -377,7 +377,7 @@ theorem gen_head {T : Ty} {Ts : List Ty} {xs : List Value} (hxs : SelfsW Ws P Ts
   | step h =>
     exact .step ⟨fun W hW => .cons (h.1 W hW) (hxs W hW), fun W hW => .cons (h.2.1 W hW) (hxs W hW),
       h.2.2.imp (fun h W hW => let ⟨l, hl, h1, h2⟩ := h W hW
-        ⟨l, hl, .cons h1 (tcvl_tr (hxs W hW)), .cons h2 (tcvl_tr (hxs W hW))⟩) fun h => by
+        have := hl.syn; ⟨l, hl, .cons h1 (tcvl_tr (hxs W hW)), .cons h2 (tcvl_tr (hxs W hW))⟩) fun h => by
         show equiv_values _ _ = true
         unfold equiv_values
         exact Bool.and_eq_true_iff.mpr ⟨h, Inox.Equivalent.values_refl' xs⟩⟩
@@ -391,7 +391,7 @@ theorem gen_tail {T : Ty} {Ts : List Ty} {a : Value} (ha : SelfW Ws P T a) {xs y
   | step h =>
     exact .step ⟨fun W hW => .cons (ha W hW) (h.1 W hW), fun W hW => .cons (ha W hW) (h.2.1 W hW),
       h.2.2.imp (fun h W hW => let ⟨l, hl, h1, h2⟩ := h W hW
-        ⟨l, hl, .cons (tcv_tr (ha W hW)) h1, .cons (tcv_tr (ha W hW)) h2⟩) fun h => by
+        have := hl.syn; ⟨l, hl, .cons (tcv_tr (ha W hW)) h1, .cons (tcv_tr (ha W hW)) h2⟩) fun h => by
         show equiv_values _ _ = true
         unfold equiv_values
         exact Bool.and_eq_true_iff.mpr ⟨Inox.Equivalent.eqv_refl a, h⟩⟩
