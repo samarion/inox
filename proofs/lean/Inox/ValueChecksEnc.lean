@@ -127,6 +127,146 @@ theorem tuple_check {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry}
   rw [value_checks]
   exact values_check_enc (by rw [h1, h2.1, h2.2]) h
 
+/-! ## Sets, maps and bags -/
+
+theorem all_check_of {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry} {t : Ty} :
+    ∀ {xs : List Value}, (∀ x ∈ xs, value_checks O P0 gt0 L0 t x = true) →
+    all_check O P0 gt0 L0 t xs = true
+  | [], _ => by simp [all_check]
+  | x :: xs, h => by
+    rw [all_check, Bool.and_eq_true]
+    exact ⟨h x List.mem_cons_self, all_check_of fun y hy => h y (List.mem_cons_of_mem _ hy)⟩
+
+theorem map_check_of {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry} {k w : Ty} :
+    ∀ {xs : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ xs →
+      value_checks O P0 gt0 L0 k a = true ∧ value_checks O P0 gt0 L0 w b = true) →
+    map_check O P0 gt0 L0 k w xs = true
+  | [], _ => by simp [map_check]
+  | .MapEntry a b :: xs, h => by
+    rw [map_check, Bool.and_eq_true, Bool.and_eq_true]
+    exact ⟨h a b List.mem_cons_self,
+      map_check_of fun c d hm => h c d (List.mem_cons_of_mem _ hm)⟩
+
+/-- The type that the encoder makes of an erased type is erased. -/
+theorem erase_encTy_erase (t : Ty) : erase (encTy N (erase t)) = encTy N (erase t) := by
+  rw [erase_enc, erase_erase]
+
+/-- The type of a set or map, in the input checked at `u`, and that of its encoding. -/
+theorem tyEnc_check {t t' u : Ty} (ht : TyEnc N t t') (hu : erase t = erase u) :
+    erase t' = erase (encTy N (erase u)) := by
+  rw [ht.1, hu, erase_encTy_erase]
+
+/-- The encoding of a set whose encoded elements are checked, where the elements have no
+functions in them. -/
+theorem set_check {Ps : Program} {inv bi eq b1 b2 : Id}
+    (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {gt0 : List Instance}
+    {L0 : List LambdaEntry} {gt' : List Instance} {L' : List LambdaEntry} {u t t' : Ty}
+    {xs xs' : List Value} (hk : Fo S (kindOf K u))
+    (hc : value_checks O Ps gt0 L0 (.SetType u) (.SetV t xs) = true)
+    (hr : Rel O P N R E T0 Ko S (kindOf K (.SetType u)) (.SetV t xs) (.SetV t' xs'))
+    (h : ∀ x' ∈ xs', value_checks O P gt' L' (encTy N (erase u)) x' = true) :
+    value_checks O P gt' L' (encTy N (erase (.SetType u))) (.SetV t' xs') = true := by
+  simp only [kindOf] at hr
+  obtain ⟨_, _, _, _, he, he', hE, ht⟩ := rel_set_inv hr
+  cases he; cases he'
+  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
+  obtain ⟨⟨hu, -⟩, hd⟩ := hc
+  simp only [erase, encTy]
+  rw [value_checks]
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨⟨tyEnc_check ht hu, all_check_of h⟩, (distinct_alike hB hk hE).1 hd⟩
+
+/-- The encoding of a map whose encoded keys, values and default are checked, where the keys have
+no functions in them. -/
+theorem map_check {Ps : Program} {inv bi eq b1 b2 : Id}
+    (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {gt0 : List Instance}
+    {L0 : List LambdaEntry} {gt' : List Instance} {L' : List LambdaEntry} {k w kt vt kt' vt' : Ty}
+    {xs xs' : List MapEntry} {d d' : Value} (hk : Fo S (kindOf K k))
+    (hc : value_checks O Ps gt0 L0 (.MapType k w) (.MapV kt vt xs d) = true)
+    (hr : Rel O P N R E T0 Ko S (kindOf K (.MapType k w)) (.MapV kt vt xs d) (.MapV kt' vt' xs' d'))
+    (h : ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' →
+      value_checks O P gt' L' (encTy N (erase k)) a' = true ∧
+        value_checks O P gt' L' (encTy N (erase w)) b' = true)
+    (hd : value_checks O P gt' L' (encTy N (erase w)) d' = true) :
+    value_checks O P gt' L' (encTy N (erase (.MapType k w))) (.MapV kt' vt' xs' d') = true := by
+  simp only [kindOf] at hr
+  obtain ⟨_, _, _, _, _, _, _, _, he, he', hE, -, hkt, hvt⟩ := rel_map_inv hr
+  cases he; cases he'
+  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
+  obtain ⟨⟨⟨hku, hwu⟩, -⟩, hdis⟩ := hc
+  simp only [erase, encTy]
+  rw [value_checks]
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨⟨⟨tyEnc_check hkt hku, tyEnc_check hvt hwu⟩, map_check_of h, hd⟩,
+    (distinct_alike hB hk hE.keys).1 hdis⟩
+
+/-- The encoding of entries whose elements are checked at `A` is checked at the encoder's datatype
+of trees. -/
+theorem entries_check {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry} {inv bi : Id}
+    (hP : HasBags N P0) (hS : HasSort N inv bi P0) {A : Ty} (hA : erase A = A) :
+    ∀ {ys : List BagEntry}, (∀ y n, BagEntry.BagEntry y n ∈ ys → value_checks O P0 gt0 L0 A y = true) →
+    value_checks O P0 gt0 L0 (.ADTType N.bag [A]) (encodeEntries N A ys) = true := by
+  cases P0 with
+  | Program fs cs ss is eqs ft =>
+  obtain ⟨_, hnode, helem⟩ := hP
+  obtain ⟨_, hbag, hleaf⟩ := hS
+  intro ys
+  induction ys with
+  | nil =>
+    intro _
+    simp [encodeEntries, value_checks, field_types, hleaf, hbag, subst_types, param_types,
+      erase_all, hA, values_check]
+  | cons e ys ih =>
+    obtain ⟨y, n⟩ := e
+    intro h
+    have hy := h y n List.mem_cons_self
+    have hys := ih fun z m hz => h z m (List.mem_cons_of_mem _ hz)
+    simp only [encodeEntries] at hys ⊢
+    simp [value_checks, field_types, hnode, helem, hbag, subst_types, param_types, subst_type,
+      zip_params, ctx_type, erase_all, erase, hA, values_check, hy, hys, prim_has_type]
+
+/-- The elements on the right of entries that relate. -/
+theorem entriesRel_right {Q : Value → Prop} : ∀ {xs ys : List BagEntry},
+    EntriesRel (fun _ y => Q y) xs ys → ∀ y n, BagEntry.BagEntry y n ∈ ys → Q y
+  | _, _, .nil, _, _, hy => by cases hy
+  | _, _, .cons m hq hr, y, n, hy => by
+    rcases List.mem_cons.1 hy with e | hy
+    · cases e; exact hq
+    · exact entriesRel_right hr y n hy
+
+theorem rel_bag_ty {i : Nat} {t : Ty} {xs : List BagEntry} {v' : Value}
+    (h : Rel O P N R E T0 Ko S (.bag i) (.BagV t xs) v') : erase t = erase (T0 i) := by
+  cases h with
+  | bag _ _ _ _ _ _ _ _ ht _ => exact ht
+
+/-- The encoding of a bag whose encoded elements are checked, in a program with the datatypes of the
+encoder, where the type of the elements of the bags is erased. -/
+theorem bag_check {inv bi eq : Id} (hP : HasBags N P) (hS : HasSort N inv bi P) (hW : HasWrap N eq P)
+    {Ps : Program} {gt0 : List Instance} {L0 : List LambdaEntry} {gt' : List Instance}
+    {L' : List LambdaEntry} {u t : Ty} {xs ys : List BagEntry}
+    (hT : erase (T0 (K.bag (erase u))) = T0 (K.bag (erase u)))
+    (hc : value_checks O Ps gt0 L0 (.BagType u) (.BagV t xs) = true)
+    (hys : EntriesRel (fun _ y => value_checks O P gt' L' (encTy N (erase u)) y = true) xs ys)
+    (hr : Rel O P N R E T0 Ko S (kindOf K (.BagType u)) (.BagV t xs)
+      (.ADTV N.wrap [encTy N (T0 (K.bag (erase u)))] [encodeEntries N (encTy N (T0 (K.bag (erase u)))) ys])) :
+    value_checks O P gt' L' (encTy N (erase (.BagType u)))
+      (.ADTV N.wrap [encTy N (T0 (K.bag (erase u)))]
+        [encodeEntries N (encTy N (T0 (K.bag (erase u)))) ys]) = true := by
+  simp only [kindOf] at hr
+  have ht := rel_bag_ty hr
+  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
+  have hTu : T0 (K.bag (erase u)) = erase u := by rw [← hT, ← ht, hc.1.1.1]
+  rw [hTu]
+  have hA := erase_encTy_erase (N := N) u
+  have htr := entries_check (O := O) (gt0 := gt') (L0 := L') hP hS hA (entriesRel_right hys)
+  cases P with
+  | Program fs cs ss is eqs ft =>
+  obtain ⟨hwrap, hwbag⟩ := hW
+  simp only [erase, encTy]
+  rw [value_checks]
+  simp [field_types, hwrap, hwbag, subst_types, param_types, subst_type, zip_params, ctx_type,
+    erase_all, erase, hA, values_check, htr]
+
 /-! ## Contexts of the variables that a closure reads -/
 
 /-- The parameters of the variables that `f` keeps. -/
