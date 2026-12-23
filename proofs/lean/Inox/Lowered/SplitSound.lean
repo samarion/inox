@@ -1,8 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Split
-import Inox.Lowered.ConjunctsSound
-import Inox.FLocal
-import Inox.Steps.DropPart
+module
+
+public import Inox.Lowered.Split
+public import Inox.Lowered.ConjunctsSound
+public import Inox.FLocal
+public import Inox.Steps.DropPart
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The quantifiers split at their conjuncts hold

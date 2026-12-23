@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagOrder
-import Inox.FSound
-import Inox.MonoAll
+module
+
+public import Inox.BagOrder
+public import Inox.FSound
+public import Inox.MonoAll
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The equality of the encoder of bags is an equivalence

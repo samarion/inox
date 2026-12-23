@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ContainsFunction
-import Inox.Canon
-import Inox.Mathlib.CasesM
+module
+
+public import Inox.ContainsFunction
+public import Inox.Canon
+public import Inox.Mathlib.CasesM
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Evaluation gives equivalent values to matching expressions

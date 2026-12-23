@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BehOps
-import Inox.Joined.EvalBnd
-import Inox.MonoAll
+module
+
+public import Inox.Joined.BehOps
+public import Inox.Joined.EvalBnd
+public import Inox.MonoAll
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Evaluation keeps Howe's closure

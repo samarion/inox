@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.BagQuotient
-import Inox.Quotient.Admits
+module
+
+public import Inox.Quotient.BagQuotient
+public import Inox.Quotient.Admits
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # A program with bags of the values of its own quotient satisfies the solver's assumption

@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FLocal
-import Inox.Lowered.Lower
+module
+
+public import Inox.FLocal
+public import Inox.Lowered.Lower
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Expressions without the assumptions that hold
@@ -92,7 +98,7 @@ def impConds : Nat → Expr → List Expr
   | 0, _ => []
   | n + 1, e => (match e with
       | .Implies a _ => condParts a
-      | _ => []) ++ (partsOf e).flatMap (impConds n)
+      | _ => []) ++ (guardPartsOf e).flatMap (impConds n)
 
 section
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}

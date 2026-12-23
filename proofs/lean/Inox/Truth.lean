@@ -1,11 +1,17 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FSound
-import Inox.MonoWith
-import Inox.Equivalent
-import Inox.TypingClass
-import Inox.QEquiv
-import Inox.FEq
-import Inox.Bridge.AnswerMono
+module
+
+public import Inox.FSound
+public import Inox.MonoWith
+public import Inox.Equivalent
+public import Inox.TypingClass
+public import Inox.QEquiv
+public import Inox.FEq
+public import Inox.Bridge.AnswerMono
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The truth of the proofs is the truth of the oracle

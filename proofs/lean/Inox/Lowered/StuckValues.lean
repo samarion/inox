@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Check
+module
+
+public import Inox.Lowered.Check
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Operations on values get stuck where their lowerings do

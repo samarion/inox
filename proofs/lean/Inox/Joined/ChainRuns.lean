@@ -1,9 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TypedEval
-import Inox.QEquiv
-import Inox.EquivSymm
-import Inox.Extensional
-import Inox.MonoWith
+module
+
+public import Inox.Joined.TypedEval
+public import Inox.QEquiv
+public import Inox.EquivSymm
+public import Inox.Extensional
+public import Inox.MonoWith
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # What the classes of the codes need of an oracle

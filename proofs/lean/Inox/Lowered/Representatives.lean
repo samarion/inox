@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.RepK
-import Inox.Lowered.Transport
+module
+
+public import Inox.Lowered.RepK
+public import Inox.Lowered.Transport
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The lowering of quotients to representatives keeps the comparisons of values

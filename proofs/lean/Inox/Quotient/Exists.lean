@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EquivSymm
-import Inox.Intended
-import Inox.Quotient.Disciplined
+module
+
+public import Inox.EquivSymm
+public import Inox.Intended
+public import Inox.Quotient.Disciplined
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Oracles whose function values obey the discipline

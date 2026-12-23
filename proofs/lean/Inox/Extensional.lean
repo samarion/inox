@@ -1,9 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Applied
-import Inox.Typing
-import Inox.MonoWith
-import Inox.ExtCoherent
-import Inox.Intended
+module
+
+public import Inox.Applied
+public import Inox.Typing
+public import Inox.MonoWith
+public import Inox.ExtCoherent
+public import Inox.Intended
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Function values, where the program compares them by their values

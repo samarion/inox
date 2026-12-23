@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Reflexive
-import Inox.IntendedClass
-import Inox.Joined.SameUpto
+module
+
+public import Inox.Quotient.Reflexive
+public import Inox.IntendedClass
+public import Inox.Joined.SameUpto
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # A function value that reads a representation breaks the assumption on reads

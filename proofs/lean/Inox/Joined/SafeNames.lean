@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.NoAsm
+module
+
+public import Inox.Joined.NoAsm
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The functions that assume nothing, whatever the interpretations are

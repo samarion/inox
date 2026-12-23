@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.DefCodes
-import Inox.Joined.FnTyErase
-import Inox.Joined.Down
+module
+
+public import Inox.Joined.DefCodes
+public import Inox.Joined.FnTyErase
+public import Inox.Joined.Down
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The codes of the function values of the link

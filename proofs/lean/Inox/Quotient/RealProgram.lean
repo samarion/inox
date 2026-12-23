@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.ClassAdmission
-import Inox.Quotient.RealQuotient
-import Inox.Quotient.SetProgram
+module
+
+public import Inox.Quotient.ClassAdmission
+public import Inox.Quotient.RealQuotient
+public import Inox.Quotient.SetProgram
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # A program with sets of reals satisfies the solver's assumption

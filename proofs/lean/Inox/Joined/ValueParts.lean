@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FEq
+module
+
+public import Inox.FEq
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # What the evaluation of an expression comes to

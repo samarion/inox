@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Held
-import Inox.Truth
+module
+
+public import Inox.Joined.Held
+public import Inox.Truth
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Held expressions on a graph
@@ -112,6 +118,12 @@ theorem map_entries_graph {env : Env} :
     sub_step h1.2
     split <;> try first | exact Sub.stuck _ | exact Sub.oof _
     exact map_entries_graph _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
+
+theorem held_body (hB : heldFuns fs B = true) {f g : Id} {tps ps pts r} {body : Expr}
+    (hf : B.contains f = true) (hl : lookup_fun fs f = .Ok (.FunDef g tps ps pts r body)) :
+    heldE B body = true := by
+  have := List.all_eq_true.mp hB f (List.contains_iff_mem.mp hf)
+  simpa [hl] using this
 
 theorem call_graph_of (hB : heldFuns fs B = true) (hG : ∀ f, B.contains f = true → G f = none)
     (hG' : ∀ f, B.contains f = true → G' f = none)
@@ -263,13 +275,19 @@ theorem refsOn_value (hO : O.Sound) (hD : Decides O P) (h : heldOk fs ss = true)
   simp only [heldOk, Bool.and_eq_true] at h
   exact held_graph h.1 h.2 (fun _ _ => rfl) hG hp h0
 
+/-- A held expression has the value without a graph that it has on the graph. -/
+theorem value_held (h : heldOk fs ss = true) (hG : HeldOn Gs fs) {E : Env} {p : Expr}
+    (hp : heldE (heldSet fs) p = true) {fuel : Int} {v : Value}
+    (he : feval Gs O P fuel E p = .Ok v) : feval noGraph O P fuel E p = .Ok v := by
+  simp only [heldOk, Bool.and_eq_true] at h
+  exact held_graph h.1 h.2 hG (fun _ _ => rfl) hp he
+
 /-- The truth of a held Boolean on the graph is its truth in the semantics. -/
 theorem truth_held (hO : O.Sound) {Q : Program} (hT : O.TypingWF Q) (h : heldOk fs ss = true) (hG : HeldOn Gs fs)
     {E : Env} {p : Expr} (hp : heldE (heldSet fs) p = true) {fuel : Int} {b : Bool}
     (he : feval Gs O P fuel E p = .Ok (.BoolV b)) :
-    O.WFC (.holds P E p) ∧ O.holds P E p = b := by
-  simp only [heldOk, Bool.and_eq_true] at h
-  exact Inox.Truth.ftruth_holds hO hT (ftruth_of_bool (held_graph h.1 h.2 hG (fun _ _ => rfl) hp he))
+    O.WFC (.holds P E p) ∧ O.holds P E p = b :=
+  Inox.Truth.ftruth_holds hO hT (ftruth_of_bool (value_held h hG hp he))
 end
 
 end Inox.Joined

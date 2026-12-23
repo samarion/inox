@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Truth
-import Inox.Lowered.Check
-import Inox.Lowered.Lower
-import Inox.Bridge.Props
-import Inox.PropRead
-import Inox.FnEq
+module
+
+public import Inox.Joined.Truth
+public import Inox.Lowered.Check
+public import Inox.Lowered.Lower
+public import Inox.Bridge.Props
+public import Inox.PropRead
+public import Inox.FnEq
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The lowering of the propositions of the input

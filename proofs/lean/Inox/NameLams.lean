@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Relation
-import Inox.Subst
-import Inox.Joined.FreeVars
+module
+
+public import Inox.Lowered.Relation
+public import Inox.Subst
+public import Inox.Joined.FreeVars
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Lambdas named by variables

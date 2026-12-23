@@ -1,13 +1,26 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Applications
-import Inox.Joined.DiffCheck
-import Inox.Joined.DeepTypes
-import Inox.Joined.DeepGuard
-import Inox.Joined.Retype
-import Inox.Joined.NamedLams
-import Inox.Joined.PartsInput
-import Inox.Joined.FnFields
-import Inox.Joined.HasTypeTcv
+module
+
+public import Inox.Joined.Applications
+public import Inox.Joined.DiffCheck
+public import Inox.Joined.DeepTypes
+public import Inox.Joined.DeepGuard
+public import Inox.Joined.Retype
+public import Inox.Joined.NamedLams
+public import Inox.Joined.PartsInput
+public import Inox.Joined.FnFields
+public import Inox.Joined.HasTypeTcv
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The input has no solution

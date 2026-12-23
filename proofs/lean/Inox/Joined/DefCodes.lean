@@ -1,10 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ExtTy
-import Inox.Joined.ClassLower
-import Inox.Joined.DfltFns
-import Inox.Joined.Down
-import Inox.Joined.ScopedTyping
-import Inox.Joined.TypedClosures
+module
+
+public import Inox.Joined.ExtTy
+public import Inox.Joined.ClassLower
+public import Inox.Joined.DfltFns
+public import Inox.Joined.Down
+public import Inox.Joined.ScopedTyping
+public import Inox.Joined.TypedClosures
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The function values that integers stand for

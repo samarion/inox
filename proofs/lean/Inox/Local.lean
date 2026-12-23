@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Canon
-import Inox.Guarded
+module
+
+public import Inox.Canon
+public import Inox.Guarded
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Evaluation reads only the free variables of an expression

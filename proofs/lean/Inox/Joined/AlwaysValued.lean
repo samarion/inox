@@ -1,13 +1,26 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ArgSteps
-import Inox.Joined.Never
-import Inox.Joined.TypedEval
-import Inox.Joined.TypeOfBridge
-import Inox.Joined.FoEq
-import Inox.Joined.CollTotal
-import Inox.Joined.TotalOps
-import Inox.MonoAll
-import Inox.Lowered.Mk
+module
+
+public import Inox.Joined.ArgSteps
+public import Inox.Joined.Never
+public import Inox.Joined.TypedEval
+public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.FoEq
+public import Inox.Joined.CollTotal
+public import Inox.Joined.TotalOps
+public import Inox.MonoAll
+public import Inox.Lowered.Mk
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Expressions that always have a value
@@ -533,6 +546,7 @@ theorem map_entries_val {m : Int} {env : Env} {K V : Ty} (hC : Cmp O P m (TCV O 
       (all_map_put_kv (p := fun k _ => TCV O P K k) hz ha hv)
     exact ⟨ys, by rw [eval_map_entries]; simp only [h1, h2, hz, hy]⟩
 
+set_option maxHeartbeats 800000 in
 /-- An expression of `valued` has a value, where the type parameters of `σ` are bound as in `tys`. -/
 theorem valuedIn_sound (hO : EvalOk O P) {W : List (Id × List Ty × List Ty)} (hW : CallsV O P W) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool} {R : Ty → Value → Prop}

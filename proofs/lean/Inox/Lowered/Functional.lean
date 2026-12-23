@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.CanonK
+module
+
+public import Inox.Lowered.CanonK
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # A value of a first-order kind has one lowering

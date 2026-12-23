@@ -1,7 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reached.BodyInst2Sound
-import Inox.Rules.Typed
-import Inox.AdtTypings.Sound
+module
+
+public import Inox.Reached.BodyInst2Sound
+public import Inox.Rules.Typed
+public import Inox.AdtTypings.Sound
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # N-ary, arbitrary-term, and refined-program function-body quantifier instantiation
@@ -97,7 +112,7 @@ theorem stripExs_eq : ∀ {t : SmtTerm} {ks : List (native_String × SmtType)} {
     rcases Prod.mk.inj h with ⟨rfl, rfl⟩
     rfl
 
-private def addBoundBinding (s : native_String) (T : SmtType) (u : SmtTerm)
+def addBoundBinding (s : native_String) (T : SmtType) (u : SmtTerm)
     (acc : List (native_String × SmtType × SmtTerm)) :
     Option (List (native_String × SmtType × SmtTerm)) :=
   match acc.find? (fun e => e.1 == s && e.2.1 == T) with
@@ -105,7 +120,7 @@ private def addBoundBinding (s : native_String) (T : SmtType) (u : SmtTerm)
   | none => some ((s, T, u) :: acc)
 
 set_option linter.internalConstructors false in
-private def matchBoundVarsAux : SmtTerm → SmtTerm →
+def matchBoundVarsAux : SmtTerm → SmtTerm →
     List (native_String × SmtType × SmtTerm) →
     Option (List (native_String × SmtType × SmtTerm))
   | .Var s T, ψ, acc => addBoundBinding s T ψ acc
@@ -834,7 +849,7 @@ private theorem asImpB_eq_some {u g v : SmtTerm} (h : asImpB u = some (g, v)) :
     rw [h.1, h.2]
   | _ => cases h
 
-private def stripImpsDepth : SmtTerm → Nat
+def stripImpsDepth : SmtTerm → Nat
   | .imp _ u => stripImpsDepth u + 1
   | _ => 0
 

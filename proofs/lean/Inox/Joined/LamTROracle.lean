@@ -1,5 +1,18 @@
-import Inox.Joined.SetRel
-import Inox.Joined.Stored
+module
+
+public import Inox.Joined.SetRel
+public import Inox.Joined.Stored
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The typed relation is structural

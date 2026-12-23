@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LevelsSafe
-import Inox.Joined.NoAsmTyped
-import Inox.Joined.NoAsmEquiv
-import Inox.Joined.TrpNoAsm
+module
+
+public import Inox.Joined.LevelsSafe
+public import Inox.Joined.NoAsmTyped
+public import Inox.Joined.NoAsmEquiv
+public import Inox.Joined.TrpNoAsm
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The oracles of the typings admit the lambdas of the levels

@@ -1,8 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EquivSymm
-import Inox.FMono
-import Inox.Classes
-import Inox.QEquiv
+module
+
+public import Inox.EquivSymm
+public import Inox.FMono
+public import Inox.Classes
+public import Inox.QEquiv
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The proof evaluator gives equivalent values to matching expressions

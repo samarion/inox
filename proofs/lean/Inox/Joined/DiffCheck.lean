@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.SideTyping
-import Inox.Joined.Inhabited
-import Inox.Joined.WitVals
-import Inox.Joined.Link
-import Inox.Joined.WitLink
+module
+
+public import Inox.Joined.SideTyping
+public import Inox.Joined.Inhabited
+public import Inox.Joined.WitVals
+public import Inox.Joined.Link
+public import Inox.Joined.WitLink
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Checking the extensions of an input by arguments where function values differ
@@ -56,7 +70,7 @@ theorem hasValue_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
 theorem hasValue_typedR {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (T : Ty)
     (h : hasValue (pCs P) (pSs P) T = true) : ∃ v, InhabR O P false T v :=
   let ⟨n, _, hn⟩ := List.any_eq_true.mp h
-  inhabitedR_typed hO hTW n false T hn
+  inhabitedR_typed hO hTW (pt := false) (by simp) n [] false T hn
 
 /-- The definition `d` is of `diffTyCheck`, of variables that the input says differ or whose
 parameters are of types that have values. -/

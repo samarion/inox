@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ExtFo
-import Inox.Joined.CmpSet
-import Inox.Lowered.EqKinds
+module
+
+public import Inox.Joined.ExtFo
+public import Inox.Joined.CmpSet
+public import Inox.Lowered.EqKinds
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Extensional equality at tuples and datatypes with function values

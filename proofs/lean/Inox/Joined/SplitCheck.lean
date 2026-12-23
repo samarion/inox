@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Closures
-import Inox.Joined.FreeVars
-import Inox.Joined.SimStep
+module
+
+public import Inox.Closures
+public import Inox.Joined.FreeVars
+public import Inox.Joined.SimStep
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Logical steps, by the results of the atoms
@@ -470,9 +484,8 @@ theorem factLeaf_ok {ev : Expr → Out} {Fs : List Expr} (h : factLeaf ev Fs = .
     split at hr
     · next r hr' => exact ⟨f, hf, r, hr', by simpa using hr⟩
     · cases hr
-  · cases hm : (Fs.findSome? fun f => match ev f with
-      | .need a => some a
-      | _ => none) <;> simp [hm] at h
+  · generalize List.findSome? _ Fs = o at h
+    cases o <;> cases h
 
 /-- `t'` has the value of `t` and, with `keep`, gets stuck where `t` does, with enough fuel. With
 `b`, the results are compared as those of Booleans. -/

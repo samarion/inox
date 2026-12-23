@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Kinds
-import Inox.Lowered.Shape
-import Inox.Lowered.SubstA
+module
+
+public import Inox.Lowered.Kinds
+public import Inox.Lowered.Shape
+public import Inox.Lowered.SubstA
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The lowering of the input, as a function

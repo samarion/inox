@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ContainsFunction
-import Inox.Semantics
+module
+
+public import Inox.ContainsFunction
+public import Inox.Semantics
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Fuel monotonicity of the generated evaluator, on a first-order fragment

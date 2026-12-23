@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FLocal
-import Inox.Lowered.Eval
-import Inox.Lowered.TypingOf
+module
+
+public import Inox.FLocal
+public import Inox.Lowered.Eval
+public import Inox.Lowered.TypingOf
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Quantifiers over typed variables of any type

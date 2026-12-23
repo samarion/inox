@@ -1,14 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Eval
-import Inox.Lowered.ShapeSound
-import Inox.Lowered.EqKinds
-import Inox.Lowered.FpRange
-import Inox.Lowered.FpToInt
-import Inox.Lowered.FpCanon
-import Inox.FLocal
-import Inox.Lowered.CheckSound
-import Inox.Lowered.Lets
-import Inox.Lowered.Total
+module
+
+public import Inox.Lowered.Eval
+public import Inox.Lowered.ShapeSound
+public import Inox.Lowered.EqKinds
+public import Inox.Lowered.FpRange
+public import Inox.Lowered.FpToInt
+public import Inox.Lowered.FpCanon
+public import Inox.FLocal
+public import Inox.Lowered.CheckSound
+public import Inox.Lowered.Lets
+public import Inox.Lowered.Total
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 namespace Inox.Lowered
 
@@ -627,19 +633,19 @@ theorem envOk_inline {A : Asm} {C : Codes} {Cd : Vals} {Bf : Int}
 /-- The environment of the body of a function that is inlined at arguments that aren't all variables or
 integers: from the bound `B'` on, that of those that the body reads (`argsCtx`), which have values in
 the query as `H` tells. -/
-theorem envOk_args {A : Asm} {C : Codes} {Cd : Id → Value → Prop} {Bf M : Int} {q : Prop}
+theorem envOk_args {A : Asm} {C : Codes} {Cd : Vals} {Bf M : Int} {q : Prop}
     {Γ ω : Id → Option (Expr × LK)} {es : List Expr} {env env' : Env} {fuel : Int} {E : Id → Expr}
     {tys : List TypeBinding} (hΓ : EnvOk G O P S.cmap C S.kinds Cd Bf Γ env env' CT)
     {ps : List Id} {vs : List Value} {bs : List Binding}
-    (hvs : feval_listA A noGraph O Ps fuel env es = .Ok vs) (hbs : bind_all ps vs = .Ok bs)
+    (hvs : feval_listA A Gs O Ps fuel env es = .Ok vs) (hbs : bind_all ps vs = .Ok bs)
     (hz : ∀ p a k, ω p = some (a, k) → (ps.zip es).lookup p = some (E p))
-    (H : ∀ p a k, ω p = some (a, k) → ∀ v, fevalA A noGraph O Ps fuel env (E p) = .Ok v →
+    (H : ∀ p a k, ω p = some (a, k) → ∀ v, fevalA A Gs O Ps fuel env (E p) = .Ok v →
       Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.cmap C k v v' CT ∧
         ∃ B' : Int, (q → B' ≤ M) ∧ ∀ f : Int, max fuel B' ≤ f → feval G O P f env' a = .Ok v') :
     ∃ B' : Int, Bf ≤ B' ∧ (q → B' ≤ max Bf (max fuel M)) ∧
       EnvOk G O P S.cmap C S.kinds Cd B' (argsCtx Γ ps es ω) (Env.Env tys bs) env' CT := by
   have hl : ∀ l : List Id, ∃ B' : Int, Bf ≤ B' ∧ (q → B' ≤ max Bf (max fuel M)) ∧
-      ∀ p ∈ l, ∀ a k, ω p = some (a, k) → ∀ v, fevalA A noGraph O Ps fuel env (E p) = .Ok v →
+      ∀ p ∈ l, ∀ a k, ω p = some (a, k) → ∀ v, fevalA A Gs O Ps fuel env (E p) = .Ok v →
         Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.cmap C k v v' CT ∧
           ∀ f : Int, B' ≤ f → feval G O P f env' a = .Ok v' := by
     intro l
@@ -647,7 +653,7 @@ theorem envOk_args {A : Asm} {C : Codes} {Cd : Id → Value → Prop} {Bf M : In
     | nil => exact ⟨Bf, Int.le_refl _, fun _ => by omega, fun _ h => absurd h List.not_mem_nil⟩
     | cons p l ih =>
       obtain ⟨B1, h1, hu1, hl1⟩ := ih
-      by_cases hp : ∃ a k v, ω p = some (a, k) ∧ fevalA A noGraph O Ps fuel env (E p) = .Ok v
+      by_cases hp : ∃ a k v, ω p = some (a, k) ∧ fevalA A Gs O Ps fuel env (E p) = .Ok v
       · obtain ⟨a, k, v, hp, hv⟩ := hp
         obtain ⟨hk, v', hv', B2, hu2, h2⟩ := H p a k hp v hv
         refine ⟨max B1 (max fuel B2), by omega, fun h => by
@@ -4603,7 +4609,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
-      obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hv
+      obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv (hSrc.inl _ _ _ hf) hFS hv
       obtain ⟨B1, hB1, hu1, hE⟩ := envOk_args (tys := bind_types tparams tps (env_types env)) hΓ hvs
         hbs hz fun p a k hp => (iha p a k hp).1 Bf env env' hΓ hTy fuel hfn
       have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by

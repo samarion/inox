@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.LowersBoth
-import Inox.Lowered.Total
+module
+
+public import Inox.Lowered.LowersBoth
+public import Inox.Lowered.Total
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 namespace Inox.Lowered
 
@@ -3251,7 +3257,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
     simp only [fevalA] at hs
     split at hs
     · next vs hvs =>
-      obtain ⟨hpos, hb0 | ⟨bs, hbs, hbody⟩⟩ := fcall_stuck_inv rfl hFS hs
+      obtain ⟨hpos, hb0 | ⟨bs, hbs, hbody⟩⟩ := fcall_stuck_inv (hSrc.inl _ _ _ hf) hFS hs
       · obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hl, list_length hvs])
         rw [hbs] at hb0; cases hb0
       obtain ⟨B1, -, -, hE⟩ := envOk_args (tys := bind_types tparams tps (env_types env)) hΓ hvs
@@ -3263,8 +3269,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
       rcases ht (by simpa [LSig.at] using hSP) a ha' with ht | ⟨hst, m, ht⟩
-      · exact absurd hsa (total_not_stuck (envOk_all hΓ) ht fuel)
-      · exact ihs hst Bf env env' hΓ hTy fuel hfn (strict_stuck (envOk_all hΓ).has hsa m b0 ht)
+      · exact absurd hsa (total_not_stuck hO (envOk_all hΓ) ht fuel)
+      · exact ihs hst Bf env env' hΓ hTy fuel hfn (strict_stuck hO (envOk_all hΓ).has hsa m b0 ht)
     · cases hs
   case beta ps b es e' k0 hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs

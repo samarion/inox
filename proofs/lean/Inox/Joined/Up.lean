@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ElemLow
-import Inox.Joined.PurePred
-import Inox.Lowered.TypingOf
-import Inox.Lowered.Typed
+module
+
+public import Inox.Joined.ElemLow
+public import Inox.Joined.PurePred
+public import Inox.Lowered.TypingOf
+public import Inox.Lowered.Typed
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 
@@ -1339,7 +1352,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
     have ht := a (fun f hf => by rw [hc.2] at hf; cases hf)
     refine ⟨ht, b, c ?_, d⟩
     generalize upV L L.targs v = u at b ht
-    obtain ⟨_, _, _, _, _, rfl, _⟩ := vk_adt_iff.mp b
+    obtain ⟨_, _, _, _, _, _, _, _, rfl, _⟩ := vk_data_inv b
     exact hCd _ _ _ _ _ _ ht
 
 /-- A value of the query of the datatype of a sort with an invariant (`invSortOk`) is lowered from its

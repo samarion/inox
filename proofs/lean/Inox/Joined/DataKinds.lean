@@ -1,6 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TotalOps
-import Inox.Lowered.Values
+module
+
+public import Inox.Joined.TotalOps
+public import Inox.Lowered.Values
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Expressions over datatypes that have a value
@@ -36,14 +51,14 @@ def ofValK : ValK → LK
   | .other => .any
   | _ => .prim
 
-theorem toValK_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {k : LK}
+theorem toValK_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {k : LK}
     {v : Value} (h : Has T Cd k v) : (toValK k).has v := by
   cases h <;> first
     | trivial
     | exact ⟨_, rfl⟩
     | exact ⟨_, _, rfl, by omega⟩
 
-theorem ofValK_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {κ : ValK}
+theorem ofValK_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {κ : ValK}
     {v : Value} (h : κ.has v) : Has T Cd (ofValK κ) v := by
   cases κ <;> simp only [ValK.has] at h
   case int => obtain ⟨i, rfl⟩ := h; exact .int i
@@ -114,7 +129,7 @@ theorem primArgs_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : I
     · cases h
   all_goals
     obtain ⟨rfl, rfl, rfl⟩ := h
-    simp only [fevalA, feval_stringA, feval_intA, ha, hb]
+    simp only [fevalA, feval_stringA, ha, hb]
 
 /-- The variables that stand for the operands of an operation (`primArgs`). -/
 def opKinds (ka kb : LK) : Id → Option ValK := fun z =>
@@ -215,11 +230,11 @@ theorem ctorIn_fn {Ps : Program} {c : Id} {fs fs' : List Param} (h : CtorIn c fs
   cases h'; rfl
 
 section
-variable {O : Oracle} {Ps : Program} {env : Env}
+variable {Gs : Graph} {O : Oracle} {Ps : Program} {env : Env}
 
 /-- The constructors that a condition narrows to are those of the values of the variables. -/
 theorem narrow_ok (hO : O.Sound) : ∀ (n : Nat) (b : Bool) (cx : Id → Option Shapes) (e : Expr),
-    ShapesOk Ps cx env → (∃ f, feval noGraph O Ps f env e = .Ok (.BoolV b)) →
+    ShapesOk Ps cx env → (∃ f, feval Gs O Ps f env e = .Ok (.BoolV b)) →
     ShapesOk Ps (narrow n b cx e) env
   | 0, _, _, _, h, _ => h
   | n + 1, b, cx, e, h, ⟨f, he⟩ => by
@@ -291,7 +306,7 @@ theorem narrow_ok (hO : O.Sound) : ∀ (n : Nat) (b : Bool) (cx : Id → Option 
     all_goals exact h
 
 /-- A field that all the constructors that a value may be of have is read from it, of its kind. -/
-theorem select_some {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem select_some {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {F : Id → Option LK} {f : Id} {k : LK} (hf : F f = some k) :
     ∀ {fs : List Param} {ks : List LK} {vs : List Value}, FieldKinds F fs ks →
       Has T Cd (.tuple ks) (.TupleV vs) → f ∈ fieldNames fs →
@@ -310,12 +325,12 @@ theorem select_some {T : Id → List Ty → Option (Id × List LK)} {Cd : Id →
       simp only [fieldNames, List.mem_cons] at hm
       exact select_some hf h.2 hr (hm.resolve_left (Ne.symm hg))
 
-variable {S : LSig} {X : Id → Option Shapes} {Cd : Id → Value → Prop}
+variable {S : LSig} {X : Id → Option Shapes} {Cd : Vals}
 
 /-- The value of `a` is of the constructors that `shapesOf` gives. -/
 theorem shapesOf_ok (hX : ShapesAll S Ps X) {cx : Id → Option Shapes} (hx : ShapesOk Ps cx env)
     {a : Expr} {k : LK} {cs : Shapes} (h : shapesOf X cx a k = some cs) {v : Value} {f : Int}
-    (hv : feval noGraph O Ps f env a = .Ok v) (hk : Has S.kinds Cd k v) : ShapeOk Ps cs v := by
+    (hv : feval Gs O Ps f env a = .Ok v) (hk : Has S.kinds Cd k v) : ShapeOk Ps cs v := by
   have hd : ∀ i, k = .data i → X i = some cs → ShapeOk Ps cs v := by
     rintro i rfl hi
     cases hk with
@@ -335,12 +350,12 @@ theorem shapesOf_ok (hX : ShapesAll S Ps X) {cx : Id → Option Shapes} (hx : Sh
 their conjunction, or their disjunction, has a value. -/
 theorem allBool_eval (hO : O.Sound) {n : Nat} {g : (Id → Option Shapes) → Expr → Option LK}
     (hg : ∀ cx e, ShapesOk Ps cx env → g cx e = some .bool →
-      ∃ fu c, ∀ f, fu ≤ f → feval noGraph O Ps f env e = .Ok (.BoolV c)) :
+      ∃ fu c, ∀ f, fu ≤ f → feval Gs O Ps f env e = .Ok (.BoolV c)) :
     ∀ (es : List Expr) (cx : Id → Option Shapes), ShapesOk Ps cx env →
       (allBool (narrow n true) g cx es = true →
-        ∃ fu c, ∀ f, fu ≤ f → feval_andA (asmC noGraph O Ps) noGraph O Ps f env es = .Ok (.BoolV c)) ∧
+        ∃ fu c, ∀ f, fu ≤ f → feval_andA (asmC Gs O Ps) Gs O Ps f env es = .Ok (.BoolV c)) ∧
       (allBool (narrow n false) g cx es = true →
-        ∃ fu c, ∀ f, fu ≤ f → feval_orA (asmC noGraph O Ps) noGraph O Ps f env es = .Ok (.BoolV c))
+        ∃ fu c, ∀ f, fu ≤ f → feval_orA (asmC Gs O Ps) Gs O Ps f env es = .Ok (.BoolV c))
   | [], _, _ => ⟨fun _ => ⟨0, true, fun f _ => by simp [feval_andA]⟩,
       fun _ => ⟨0, false, fun f _ => by simp [feval_orA]⟩⟩
   | e :: es, cx, hx => by
@@ -366,12 +381,12 @@ theorem allBool_eval (hO : O.Sound) {n : Nat} {g : (Id → Option Shapes) → Ex
 
 /-- Expressions that have values at each fuel from some on have a list of them. -/
 theorem list_vals (R : Expr → Value → Prop) : ∀ (es : List Expr),
-    (∀ e ∈ es, ∃ fu w, (∀ f, fu ≤ f → feval noGraph O Ps f env e = .Ok w) ∧ R e w) →
+    (∀ e ∈ es, ∃ fu w, (∀ f, fu ≤ f → feval Gs O Ps f env e = .Ok w) ∧ R e w) →
     ∃ fu vs, vs.length = es.length ∧
-      (∀ f, fu ≤ f → feval_list noGraph O Ps f env es = .Ok vs) ∧
+      (∀ f, fu ≤ f → feval_list Gs O Ps f env es = .Ok vs) ∧
       ∀ (ps : List Id) (bs : List Binding), bind_all ps vs = .Ok bs → ps.length = es.length →
         ∀ p e, (ps.zip es).lookup p = some e → ∃ w, lookup_var bs p = .Ok w ∧ R e w ∧
-          ∃ f, feval noGraph O Ps f env e = .Ok w
+          ∃ f, feval Gs O Ps f env e = .Ok w
   | [], _ => ⟨0, [], rfl, fun f _ => by simp [feval_listA], fun ps bs _ _ p e h => by simp at h⟩
   | e :: es, h => by
     obtain ⟨fu, w, hw, hr⟩ := h e List.mem_cons_self
@@ -400,7 +415,7 @@ theorem list_vals (R : Expr → Value → Prop) : ∀ (es : List Expr),
 
 /-- An expression of a kind (`dkind`) has a value of its kind, at each fuel from some on, where its
 variables have values of their kinds and constructors. -/
-theorem dkind_eval (hO : O.Sound)
+theorem dkind_eval (hO : O.Sound) (hNi : ∀ f ps b, S.inl f = some (ps, b) → Gs f = none)
     (hK : ∀ c s tps ks, S.kinds c tps = some (s, ks) →
       ∃ fs, CtorIn c fs Ps ∧ FieldKinds (S.fieldKinds s) fs ks)
     (hX : ShapesAll S Ps X)
@@ -409,24 +424,24 @@ theorem dkind_eval (hO : O.Sound)
       dkind S X n kd cx e = some k →
       (∀ z k, kd z = some k → ∃ w, lookup_var (env_vars env) z = .Ok w ∧ Has S.kinds Cd k w) →
       ShapesOk Ps cx env →
-      ∃ fu w, (∀ f, fu ≤ f → feval noGraph O Ps f env e = .Ok w) ∧ Has S.kinds Cd k w
+      ∃ fu w, (∀ f, fu ≤ f → feval Gs O Ps f env e = .Ok w) ∧ Has S.kinds Cd k w
   | 0, _, _, _, _, _, h, _, _ => by simp [dkind] at h
   | n + 1, kd, cx, env, e, k, h, hy, hx => by
     have ih := fun cx' e' k' (h' : dkind S X n kd cx' e' = some k') (hx' : ShapesOk Ps cx' env) =>
-      dkind_eval hO hK hX hInl n kd cx' env e' k' h' hy hx'
+      dkind_eval hO hNi hK hX hInl n kd cx' env e' k' h' hy hx'
     have ihb : ∀ cx' e', ShapesOk Ps cx' env → dkind S X n kd cx' e' = some .bool →
-        ∃ fu c, ∀ f, fu ≤ f → feval noGraph O Ps f env e' = .Ok (.BoolV c) := by
+        ∃ fu c, ∀ f, fu ≤ f → feval Gs O Ps f env e' = .Ok (.BoolV c) := by
       intro cx' e' hx' h'
       obtain ⟨fu, w, hw, hk⟩ := ih cx' e' _ h' hx'
       cases hk with
       | bool c => exact ⟨fu, c, hw⟩
     have hprim : ∀ k', (pkind (fun z => (kd z).map toValK) e).map ofValK = some k' →
-        ∃ fu w, (∀ f, fu ≤ f → feval noGraph O Ps f env e = .Ok w) ∧ Has S.kinds Cd k' w := by
+        ∃ fu w, (∀ f, fu ≤ f → feval Gs O Ps f env e = .Ok w) ∧ Has S.kinds Cd k' w := by
       intro k' h'
       obtain ⟨κ, hκ, rfl⟩ := Option.map_eq_some_iff.mp h'
       refine ⟨0, ?_⟩
-      obtain ⟨w, hw, hk⟩ := pkind_eval (A := asmC noGraph O Ps) (G := noGraph) (P := Ps)
-        (fuel := 0) hO e env _ _ (fun z κ hz => by
+      obtain ⟨w, hw, hk⟩ := pkind_eval (A := asmC Gs O Ps) (G := Gs) (P := Ps)
+        (fuel := 0) hO.toSoundRest e env _ _ (fun z κ hz => by
           obtain ⟨k0, h0, rfl⟩ := Option.map_eq_some_iff.mp hz
           obtain ⟨w, hl, hw⟩ := hy z k0 h0
           exact ⟨w, hl, toValK_has hw⟩) hκ
@@ -437,7 +452,7 @@ theorem dkind_eval (hO : O.Sound)
             (pkind (opKinds ka kb) (op (.Variable "a") (.Variable "b"))).map ofValK
           | _, _ => none
         | none => (pkind (fun z => (kd z).map toValK) e).map ofValK) = some k →
-        ∃ fu w, (∀ f, fu ≤ f → feval noGraph O Ps f env e = .Ok w) ∧ Has S.kinds Cd k w := by
+        ∃ fu w, (∀ f, fu ≤ f → feval Gs O Ps f env e = .Ok w) ∧ Has S.kinds Cd k w := by
       intro h
       split at h
       · next a b op hop =>
@@ -449,8 +464,8 @@ theorem dkind_eval (hO : O.Sound)
           let env' : Env := .Env [] [.Binding "a" va, .Binding "b" vb]
           have la : lookup_var (env_vars env') "a" = .Ok va := by simp [env', env_vars, lookup_var]
           have lb : lookup_var (env_vars env') "b" = .Ok vb := by simp [env', env_vars, lookup_var]
-          obtain ⟨w, hw, hk⟩ := pkind_eval (A := asmC noGraph O Ps) (G := noGraph) (P := Ps)
-            (fuel := max fa fb) hO _ env' _ _ (fun z κ hz => by
+          obtain ⟨w, hw, hk⟩ := pkind_eval (A := asmC Gs O Ps) (G := Gs) (P := Ps)
+            (fuel := max fa fb) hO.toSoundRest _ env' _ _ (fun z κ hz => by
               simp only [opKinds] at hz
               split at hz
               · next h1 => subst h1; cases hz; exact ⟨va, la, toValK_has hka⟩
@@ -575,7 +590,7 @@ theorem dkind_eval (hO : O.Sound)
       · next kv hv =>
         obtain ⟨fu, w, hw, hk⟩ := ih cx v _ hv hx
         obtain ⟨tys, vars⟩ := env
-        obtain ⟨fu', w', hw', hk'⟩ := dkind_eval hO hK hX hInl n _ _
+        obtain ⟨fu', w', hw', hk'⟩ := dkind_eval hO hNi hK hX hInl n _ _
           (env_bind (.Env tys vars) z w) b k h (fun y k' hy' => by
             simp only [env_bind, env_vars, lookup_var]
             by_cases hyz : y = z
@@ -611,7 +626,7 @@ theorem dkind_eval (hO : O.Sound)
               obtain ⟨fu, w, hw, hk⟩ := ih cx e _ hk0 hx
               exact ⟨fu, w, hw, fun k hk' => by rw [hk0] at hk'; cases hk'; exact hk⟩)
           obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by omega)
-          obtain ⟨fu', w, hw, hk⟩ := dkind_eval hO hK hX hInl n _ _
+          obtain ⟨fu', w, hw, hk⟩ := dkind_eval hO hNi hK hX hInl n _ _
             (.Env (bind_types tparams tps (env_types env)) bs) body k h (fun p k' hp => by
               obtain ⟨e, he, hke⟩ := Option.bind_eq_some_iff.mp hp
               obtain ⟨w, h1, h2, -⟩ := hb ps bs hbs hlen p e he
@@ -622,7 +637,7 @@ theorem dkind_eval (hO : O.Sound)
               exact ⟨w, h1, shapesOf_ok (Cd := Cd) hX hx hs h3 (h2 _ hk0)⟩)
           refine ⟨max (max fu fu') 0 + 1, w, fun f' hf => ?_, hk⟩
           simp only [fevalA, hvs f' (by omega)]
-          rw [fcall_fun (by rfl) hFS (by omega) tps (env_types env) hbs]
+          rw [fcall_fun (hNi _ _ _ hinl) hFS (by omega) tps (env_types env) hbs]
           exact hw _ (by omega)
         · cases h
       · cases h

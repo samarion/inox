@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Applications
-import Inox.Joined.PerKnown
-import Inox.Joined.AdmitsSameOf
+module
+
+public import Inox.Joined.Applications
+public import Inox.Joined.PerKnown
+public import Inox.Joined.AdmitsSameOf
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The checks of the classes by results
@@ -70,7 +83,7 @@ theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
     simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
     have := h.1.2 g (appTy_resGs hT)
     simp only [hT, Option.all_some, Bool.and_eq_true] at this
-    simpa using this.2, fun on x T hT => ?_, fun on x T hx hk => by
+    simpa using this.2, fun on c x T hT => ?_, fun on x T hx hk => by
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
     have h := h.1.1.2 _ (Inox.Lowered.mem_of_lookup hx)
@@ -88,7 +101,7 @@ theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.2⟩
-  simp only [Link.laTy] at hT
+  unfold Link.laTy at hT
   split at hT
   · split at hT
     · next hl =>
@@ -96,7 +109,8 @@ theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
       · cases hT
         have h := h on
         simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
-        exact (perTy_defs _).trans (h.2 _ (Inox.Lowered.mem_of_lookup hl))
+        obtain ⟨l1, l2, he, -⟩ := List.lookup_eq_some_iff.mp hl
+        exact (perTy_defs _).trans (h.2 _ (he ▸ List.mem_append_right l1 List.mem_cons_self))
       · cases hT
     · cases hT; simp [erase, perTy, foTy]
   · split at hT

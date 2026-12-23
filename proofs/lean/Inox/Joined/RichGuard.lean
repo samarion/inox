@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Foralls
-import Inox.Joined.LinkRich
-import Inox.Joined.MapFree
-import Inox.Joined.TypedOfTy
+module
+
+public import Inox.Joined.Foralls
+public import Inox.Joined.LinkRich
+public import Inox.Joined.MapFree
+public import Inox.Joined.TypedOfTy
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The typing of the datatypes that are lowered along the types of their fields

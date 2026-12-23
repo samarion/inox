@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Propositions
+module
+
+public import Inox.Quotient.Propositions
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Invariants and refinements that don't hang on what is assumed

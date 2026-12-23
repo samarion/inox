@@ -1,10 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LamSim
-import Inox.Joined.ChainLower
-import Inox.Joined.LinkCodes
-import Inox.Joined.LinkRich
-import Inox.Joined.ParamTyping
-import Inox.Joined.TypedEval
+module
+
+public import Inox.Joined.LamSim
+public import Inox.Joined.ChainLower
+public import Inox.Joined.LinkCodes
+public import Inox.Joined.LinkRich
+public import Inox.Joined.ParamTyping
+public import Inox.Joined.TypedEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The results of function values are lowered to one value of Logos

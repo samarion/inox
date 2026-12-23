@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Values
-import Inox.Lowered.CollOps
+module
+
+public import Inox.Lowered.Values
+public import Inox.Lowered.CollOps
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 namespace Inox.Lowered
 
@@ -319,7 +325,8 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       | nil =>
         simp only [instInv, Option.map_eq_some_iff] at h
         obtain ⟨es', hes, rfl⟩ := h
-        simp only [fevalA, (eval_lists_eq ih _ _ hes).2.2, fcall_nil_tenv f (tenv := env_types env1) (tenv' := env_types env2)]
+        simp only [fevalA, (eval_lists_eq ih _ _ hes).2.2, fcall_nil_tenv f (env_types env1),
+          fcall_nil_tenv f (env_types env2)]
     all_goals simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
     all_goals try first
       | (obtain ⟨a', h1, b', h2, rfl⟩ := h; simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2])

@@ -1,9 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.CheckEquiv
-import Inox.EquivSymm
-import Inox.QEquiv
-import Inox.Quotient.Equal
-import Inox.Quotient.Typed
+module
+
+public import Inox.CheckEquiv
+public import Inox.EquivSymm
+public import Inox.QEquiv
+public import Inox.Quotient.Equal
+public import Inox.Quotient.Typed
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Equivalent values are of the same shapes

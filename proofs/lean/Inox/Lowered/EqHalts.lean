@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.CollOps
-import Inox.Quotient.ValueEq
+module
+
+public import Inox.Lowered.CollOps
+public import Inox.Quotient.ValueEq
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The comparisons of the input that return

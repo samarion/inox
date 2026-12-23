@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.KnownTy
-import Inox.Joined.PerSorts
+module
+
+public import Inox.Joined.KnownTy
+public import Inox.Joined.PerSorts
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The sorts whose datatypes hold functions, that Inox types by the values of their parts

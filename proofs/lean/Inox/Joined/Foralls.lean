@@ -1,33 +1,47 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TypedData
-import Inox.Joined.OntoTypes
-import Inox.FLocal
-import Inox.LocalTyping
-import Inox.Joined.Witnesses
-import Inox.Joined.LiftLams
-import Inox.Joined.Typings
-import Inox.Joined.DataKinds
-import Inox.Joined.AlphaTypes
-import Inox.Subst
-import Inox.Joined.PropKinds
-import Inox.Joined.FalseProps
-import Inox.Joined.DropGuards
-import Inox.Joined.TruthVars
-import Inox.Truth
-import Inox.Lowered.Conjuncts
-import Inox.Lowered.KindLike
-import Inox.ArgTyping
-import Inox.Lowered.Split
-import Inox.Rules.LamCheck
-import Inox.Joined.LamTR
-import Inox.Joined.LamInstances
-import Inox.Joined.ScopedTyping
-import Inox.Joined.BodySteps
-import Inox.Joined.InlineBody
-import Inox.Joined.PlainSorts
-import Inox.Joined.HasTypeTcv
-import Inox.Joined.TypedTy
-import Inox.Lowered.PartsLow
+module
+
+public import Inox.Joined.TypedData
+public import Inox.Joined.OntoTypes
+public import Inox.FLocal
+public import Inox.LocalTyping
+public import Inox.Joined.Witnesses
+public import Inox.Joined.LiftLams
+public import Inox.Joined.Typings
+public import Inox.Joined.AlphaTypes
+public import Inox.Subst
+public import Inox.Joined.PropKinds
+public import Inox.Joined.FalseProps
+public import Inox.Joined.DropGuards
+public import Inox.Joined.TruthVars
+public import Inox.Truth
+public import Inox.Lowered.Conjuncts
+public import Inox.Lowered.KindLike
+public import Inox.ArgTyping
+public import Inox.Lowered.Split
+public import Inox.Rules.LamCheck
+public import Inox.Joined.LamTR
+public import Inox.Joined.LamInstances
+public import Inox.Joined.ScopedTyping
+public import Inox.Joined.BodySteps
+public import Inox.Joined.InlineBody
+public import Inox.Joined.PlainSorts
+public import Inox.Joined.HasTypeTcv
+public import Inox.Joined.TypedTy
+public import Inox.Lowered.PartsLow
+public import Inox.Joined.DataKinds
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 
@@ -607,6 +621,7 @@ def trueCheck (S : LSig) (sk : Bool) (M : List (Id × List Ty × Id)) (ω : List
             (fun z => if z = x then some (.data (S.instOf s (erase_all Ts))) else none)
             (fun z => if z = x then S.shapes (S.instOf s (erase_all Ts)) else none)
             (.FunctionInvocation f Ts [.Variable x])) &&
+          truthOk S (.FunctionInvocation f Ts [.Variable x]) &&
           lowersCheck S 1000 (uwctx Γ S.wraps S.instOf ω [.Param x T])
             (.FunctionInvocation f Ts [.Variable x]) g .prim &&
           trueCheck S sk M ω tps n (uwctx Γ S.wraps S.instOf ω [.Param x T]) body b''
@@ -2405,7 +2420,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             rw [← hfst] at ha
             obtain ⟨b, hb, rfl⟩ := List.mem_map.1 ha
             obtain ⟨fu, hev⟩ := hq0 hc b hb
-            obtain ⟨hhw, hhv⟩ := hTr (List.all_eq_true.mp hok _ (List.of_mem_zip hb).1) hev
+            obtain ⟨hhw, hhv⟩ := hTr.holds hO hTW (List.all_eq_true.mp hok _ (List.of_mem_zip hb).1) hev
             exact hTW.det hO hhv
           cases c with
           | false =>
@@ -2584,7 +2599,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         split at h
         · next k s Ts f s' hk hfi =>
           simp only [Bool.and_eq_true] at h
-          obtain ⟨⟨⟨⟨hsafe, htk⟩, hdk⟩, hg⟩, hb⟩ := h
+          obtain ⟨⟨⟨⟨⟨hsafe, htk⟩, hdk⟩, hok⟩, hg⟩, hb⟩ := h
           have hmem := List.mem_of_find?_eq_some hfi
           obtain rfl : Ty.ADTType s Ts = T := by
             have := List.find?_some hfi
@@ -2619,7 +2634,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           have hlx : lookup_var (env_vars (Env.Env [] (append_env [Binding.Binding x (up v')] vars0)))
               x = .Ok (up v') := by simp [env_vars, append_env, lookup_var]
           -- the invariant has a value, and what it is lowered to has the same
-          obtain ⟨fu, w, hw, hkw⟩ := dkind_eval (Cd := Cd) hO hC.kinds hU.shapes
+          obtain ⟨fu, w, hw, hkw⟩ := dkind_eval (Cd := Cd) hO hSrc.inl hC.kinds hU.shapes
             (fun f ps b h => let ⟨tp, h, _⟩ := hInl f ps b h; ⟨tp, h⟩) 100 _ _
             (Env.Env [] (append_env [Binding.Binding x (up v')] vars0)) _ _ (isBoolK_eq hdk)
             (fun z k1 hz => by
@@ -2653,6 +2668,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           | true =>
             -- the invariant holds, so the value of the input is of the sort, and the instance of
             -- the quantifier at it holds
+            have hw0 := hTr hok hw0
             have hty1 := hinv ⟨max fu 0, by
               simp only [fevalA, feval_listA, hlx] at hw0
               simpa only [env_types] using hw0⟩
@@ -2708,7 +2724,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               have hev : feval Gs O Ps fuel
                   (Env.Env tys (Binding.Binding y v :: vars0)) (.BooleanLiteral true) =
                   .Ok (.BoolV true) := by simp [fevalA]
-              obtain ⟨hhw, hhv⟩ := hTr (by simp [truthOk, heldE]) hev
+              obtain ⟨hhw, hhv⟩ := hTr.holds hO hTW (by simp [truthOk, heldE]) hev
               exact hTW.det hO hhv
           have hpr : O.params_have_types Ps (Env.Env tys vars0) [v]
               [.Param x T] = true :=
@@ -2754,7 +2770,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               _ [] p gy (bindsEnv_kinds hwv' hbok (Env.Env tys vars0)) hEy htyy (by simp) hgc
             refine ⟨c, N, fun f hf => by simp [feval_boolA, hm f hf], fun hc => ?_⟩
             obtain ⟨fu, hev⟩ := hq hc
-            obtain ⟨hhw, hhv⟩ := hTr (hok _ (List.of_mem_zip ha).1) hev
+            obtain ⟨hhw, hhv⟩ := hTr.holds hO hTW (hok _ (List.of_mem_zip ha).1) hev
             exact hTW.det hO hhv
           obtain ⟨c, N1, hg1, hq⟩ := chainGuard_eval (Q := fun a : Binds × Expr =>
               O.DetC QEquiv.SQ (.holds Ps (bindsEnv (Env.Env tys vars0) vs a.1) a.2) true)
@@ -2806,7 +2822,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               subst hp
               have hev : feval Gs O Ps fuel (bindsEnv (Env.Env tys vars0) vs bnd)
                   (.BooleanLiteral true) = .Ok (.BoolV true) := by simp [fevalA]
-              obtain ⟨hhw, hhv⟩ := hTr (by simp [truthOk, heldE]) hev
+              obtain ⟨hhw, hhv⟩ := hTr.holds hO hTW (by simp [truthOk, heldE]) hev
               exact hTW.det hO hhv
           have hpr : O.params_have_types Ps (Env.Env tys vars0) [.TupleV vs]
               [.Param x T] = true :=

@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Truth
-import Inox.Joined.HeldExpr
-import Inox.Joined.Up
-import Inox.Scoped
+module
+
+public import Inox.Truth
+public import Inox.Joined.HeldExpr
+public import Inox.Joined.Up
+public import Inox.Scoped
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Typings of function witnesses at their applications
@@ -288,15 +302,20 @@ structure RefsOn (Gs : Graph) (O : Oracle) (P : Program) (ok : Expr → Bool) (f
     ∃ f0 w0, feval Gs O P f0 (.Env tys (.Binding x v :: vars)) (piExpr x a? r p n) = .Ok w0 ∧
       value_holds O P w0 = true
 
+/-- The expressions of `ok` that have a value on the graph `Gs` have it without a graph. -/
+def TruthOn (Gs : Graph) (O : Oracle) (P : Program) (ok : Expr → Bool) : Prop :=
+  ∀ {n : Int} {env : Env} {e : Expr} {v : Value}, ok e = true →
+    feval Gs O P n env e = .Ok v → feval noGraph O P n env e = .Ok v
+
+theorem truthOn_noGraph {ok : Expr → Bool} : TruthOn noGraph O Ps ok := fun _ h => h
+
 /-- The predicates of `ok` that evaluate to a Boolean on the graph `Gs` have its truth in the
 semantics. -/
-def TruthOn (Gs : Graph) (O : Oracle) (P : Program) (ok : Expr → Bool) : Prop :=
-  ∀ {n : Int} {env : Env} {e : Expr} {r : Bool}, ok e = true →
-    feval Gs O P n env e = .Ok (.BoolV r) → O.WFC (.holds P env e) ∧ O.holds P env e = r
-
-theorem truthOn_noGraph (hO : O.Sound) (hTW : O.TypingWF Ps) {ok : Expr → Bool} :
-    TruthOn noGraph O Ps ok :=
-  fun _ h => Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool h)
+theorem TruthOn.holds {Gs : Graph} {ok : Expr → Bool} (hTr : TruthOn Gs O Ps ok) (hO : O.Sound)
+    (hTW : O.TypingWF Ps) {n : Int} {env : Env} {e : Expr} {r : Bool} (he : ok e = true)
+    (h : feval Gs O Ps n env e = .Ok (.BoolV r)) :
+    O.WFC (.holds Ps env e) ∧ O.holds Ps env e = r :=
+  Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool (hTr he h))
 
 /-- The predicates whose value on the graph of the input is their truth in the semantics: all of
 them where the input has no quotients, and those that are held where it has. -/

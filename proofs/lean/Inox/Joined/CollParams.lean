@@ -1,8 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.MapOrder
-import Inox.Joined.CollWit
-import Inox.Joined.ParamTyping
-import Inox.Lowered.TypingOf
+module
+
+public import Inox.MapOrder
+public import Inox.Joined.CollWit
+public import Inox.Joined.ParamTyping
+public import Inox.Lowered.TypingOf
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.Proofs.Canonical.Maps
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The typing of sets and maps, from their lowerings

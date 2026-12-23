@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Steps.Arith
-import Inox.Data
-import Mathlib.Tactic.LinearCombination
+module
+
+public import Inox.Steps.Arith
+public import Inox.Data
+public import Mathlib.Tactic.LinearCombination
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Steps of the rule `logic`: how sums and products are grouped

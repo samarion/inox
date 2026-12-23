@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Retype
-import Inox.Joined.CollParams
-import Inox.Joined.TypedEval
+module
+
+public import Inox.Joined.Retype
+public import Inox.Joined.CollParams
+public import Inox.Joined.TypedEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Lowered values are of the types of the query

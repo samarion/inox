@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.LowersEval
-import Inox.Lowered.Compared
-import Inox.Lowered.EqHalts
+module
+
+public import Inox.Lowered.LowersEval
+public import Inox.Lowered.Compared
+public import Inox.Lowered.EqHalts
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 namespace Inox.Lowered
 
@@ -3276,9 +3282,9 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
         obtain ⟨a, ha', hoa⟩ := list_oof h
         rcases ht hSP' a ha' with ht | ⟨-, m, ht⟩
         · obtain ⟨va, hva, -⟩ := total_ok (A := asmC noGraph O Ps) (G := noGraph) (O := O) (P := Ps)
-            hΓ.has ht N
+            hO hΓ.has ht N
           rw [hva] at hoa; cases hoa
-        · rcases strict_oof hΓ.has hoa m b0 ht with h1 | h1
+        · rcases strict_oof hO hΓ.has hoa m b0 ht with h1 | h1
           · obtain ⟨M, hM⟩ := H.stuck (hs0 hst) Bf env env' hΓ hTy N h1
             have h2 := hM (max M fuel) (by omega)
             rw [(Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) hO

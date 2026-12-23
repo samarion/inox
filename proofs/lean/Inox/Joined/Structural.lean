@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BodyVal
-import Inox.Joined.MemberLaws
-import Inox.Rules.RefFacts
-import Inox.TypedTerms.Values
+module
+
+public import Inox.Joined.BodyVal
+public import Inox.Joined.MemberLaws
+public import Inox.Rules.RefFacts
+public import Inox.TypedTerms.Values
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Functions that recurse on parts of an argument

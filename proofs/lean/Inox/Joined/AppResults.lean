@@ -1,15 +1,30 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.CallArgs
-import Inox.Joined.ContractRuns
-import Inox.Joined.DecidedTypes
-import Inox.Joined.DeepRefs
-import Inox.Joined.DiffInput
-import Inox.Joined.PostTyped
-import Inox.Joined.TotalPred
-import Inox.TypedTerms.CollWitness
-import Inox.TypedTerms.OpenArgs
-import Inox.TypedTerms.Refuted
-import Inox.TypedTerms.Symbols
+module
+
+public import Inox.Joined.CallArgs
+public import Inox.Joined.ContractRuns
+public import Inox.Joined.DecidedTypes
+public import Inox.Joined.DeepRefs
+public import Inox.Joined.DiffInput
+public import Inox.Joined.PostTyped
+public import Inox.Joined.TotalPred
+public import Inox.TypedTerms.CollWitness
+public import Inox.TypedTerms.OpenArgs
+public import Inox.TypedTerms.Refuted
+public import Inox.TypedTerms.Symbols
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The typing of the results of function values in the query
@@ -1983,7 +1998,7 @@ theorem deepSymRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Resp
 
 /-- The graph interprets each typing symbol of `depTys` by the typing of its type where the variables of
 the input have values `E`, and the terms of its context hold those of the variables of the type. -/
-theorem depTys_ok (hTW : O.TypingWF R.program) {env : Env} {M : SmtModel}
+theorem depTys_ok [ByResults] (hTW : O.TypingWF R.program) {env : Env} {M : SmtModel}
     (hvars : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
@@ -1994,7 +2009,7 @@ theorem depTys_ok (hTW : O.TypingWF R.program) {env : Env} {M : SmtModel}
     {g : Id} {k : LK} {T : Ty} {ctx : List CVar} (hm : (g, k, T, ctx) ∈ depTys R r L) :
     ∃ bs E, CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
         (linkCT O (linkCd O R.program) R L) M [] ctx bs ∧
-      G g = some (typingGB ⟨true, none⟩ (dataOf r) O R.program (L.sig R).cmap
+      G g = some (typingGB ⟨true, none, .all⟩ (dataOf r) O R.program (L.sig R).cmap
         (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program)) T)
         (.Env [] E) k T) ∧
       ∀ v, O.has_type R.program (.Env [] bs) v T = O.has_type R.program (.Env [] E) v T := by
@@ -2061,7 +2076,7 @@ theorem knownRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respec
       fun hm => by
         obtain ⟨⟨g, k, T, ctx⟩, hd, hm⟩ := List.mem_flatMap.mp hm
         obtain ⟨bs, E, hb, hGg, hE⟩ := depTys_ok hTW hM.2.1 hV hd
-        exact symRefsIn_ok (c := linkBuild R r L V) hO hTW hS hvals (anyFields_link L R) hGg hb hE
+        exact symRefsIn_ok (c := linkBuild R r L V) codesT_plain hO hTW hS hvals (anyFields_link L R) hGg hb hE
           (fnCodes_le T) (hM.1 1) _ G t hm)
       (hkn G t)
   exact fun G t hm => (List.mem_append.mp hm).elim (hY G t)

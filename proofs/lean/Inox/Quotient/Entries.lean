@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Decide
+module
+
+public import Inox.Quotient.Decide
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The laws of a program, one by one

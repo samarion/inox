@@ -1,12 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.TypingOf
-import Inox.Joined.TypedEval
-import Inox.Joined.DeepDefs
-import Inox.Joined.Stored
-import Inox.Joined.Read
-import Inox.Joined.TypedTy
-import Inox.Joined.Up
-import Inox.CheckEquiv
+module
+
+public import Inox.Lowered.TypingOf
+public import Inox.Joined.TypedEval
+public import Inox.Joined.DeepDefs
+public import Inox.Joined.Stored
+public import Inox.Joined.Read
+public import Inox.Joined.TypedTy
+public import Inox.Joined.Up
+public import Inox.CheckEquiv
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Values of a type are type-checked values

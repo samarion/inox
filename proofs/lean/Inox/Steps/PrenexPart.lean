@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Steps.Prenex
+module
+
+public import Inox.Steps.Prenex
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Steps of the rule `prenex` where functions are partial

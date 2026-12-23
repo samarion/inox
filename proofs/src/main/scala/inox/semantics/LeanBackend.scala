@@ -623,7 +623,7 @@ object LeanBackend {
       questions: Set[String] = LeanBackend.questions): String = {
     val w = new Writer(spec, measures, assumed, questions)
     val b = new StringBuilder
-    b ++= "/- Copyright 2009-2026 EPFL, Lausanne -/\n\n"
+    b ++= "/- Copyright 2009-2026 EPFL, Lausanne -/\nmodule\n\n@[expose] public section\n\n"
     b ++= s"-- Generated from $source by inox.semantics.Codegen. Do not edit: change $source\n"
     b ++= "-- and regenerate (see proofs/README.md).\n\n"
     b ++= "set_option autoImplicit false\n"

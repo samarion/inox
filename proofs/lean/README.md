@@ -109,6 +109,25 @@ will cover.
 does on the corpus of the Scala checker, with `--terms` (the `certificates`
 job).
 
+## The files are modules
+
+Every file is a module (`module`, in Lean's module system): what its importers read of it is what
+its `public section` states, with the bodies of its definitions (`@[expose]`) and without its proofs,
+so that a change of a proof recompiles its file only, and not those that import it. A new file starts
+as the others do:
+
+```lean
+module
+
+public import Inox.Semantics
+import all Inox.Semantics
+
+@[expose] public section
+```
+
+`import all M` also gives what `M` keeps to itself: the functions that the compiler doesn't expose
+(those that recurse on a measure, `where` helpers of theorems), which a proof that unfolds them needs.
+
 ## The parts of this description
 
 - [What is proved](doc/proved.md): what `inox-check` checks and the theorems about the script of a certificate.

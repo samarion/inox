@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.Compared
-import Inox.Lowered.Total
-import Inox.Joined.FoEq
-import Inox.Truth
-import Inox.LocalTyping
-import Inox.FLocal
+module
+
+public import Inox.TypedTerms.Compared
+public import Inox.Lowered.Total
+public import Inox.Joined.FoEq
+public import Inox.Truth
+public import Inox.LocalTyping
+public import Inox.FLocal
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The types that the constraints of an input give its variables

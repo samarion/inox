@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Eval
-import Inox.Lowered.KeepsEq
+module
+
+public import Inox.Lowered.Eval
+public import Inox.Lowered.KeepsEq
+import all Inox.Semantics
+
+@[expose] public section
 
 /-! The kinds whose equality the lowering keeps: values of these kinds compare as their lowerings do,
 so an equality of two of them is lowered to the equality of their lowerings. -/

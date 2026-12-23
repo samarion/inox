@@ -1,10 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.CodedValues
-import Inox.Joined.DeepTypes
-import Inox.Joined.RetypeTyped
-import Inox.Joined.RkInst
-import Inox.Joined.LamHasType
-import Inox.Joined.TypingGraphTy
+module
+
+public import Inox.Joined.CodedValues
+public import Inox.Joined.DeepTypes
+public import Inox.Joined.RetypeTyped
+public import Inox.Joined.RkInst
+public import Inox.Joined.LamHasType
+public import Inox.Joined.TypingGraphTy
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Arguments that hold function values with contracts

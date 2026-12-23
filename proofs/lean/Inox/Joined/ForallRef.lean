@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ForallData
+module
+
+public import Inox.Joined.ForallData
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Quantifiers over refinements
@@ -363,7 +377,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps
               O.DetC QEquiv.SQ (.holds Ps (env_bind (Env.Env [] vars0) a.1 w) a.2) true := by
             intro a ha
             obtain ⟨fu, hev⟩ := hq0 rfl a ha
-            obtain ⟨-, hhv⟩ := hTr (hok a ha) hev
+            obtain ⟨-, hhv⟩ := hTr.holds hO hTW (hok a ha) hev
             exact hTW.det hO hhv
           have hrt := refChainB_has_type hTW (env := Env.Env [] vars0) T b0 rs hrs hw0 hqd
           have hpr : O.params_have_types Ps (Env.Env [] vars0) [w] [.Param x T] = true :=

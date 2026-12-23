@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ChosenCodes
-import Inox.Joined.HeldGraph
-import Inox.Joined.PiTypings
+module
+
+public import Inox.Joined.ChosenCodes
+public import Inox.Joined.HeldGraph
+public import Inox.Joined.PiTypings
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The graph and the codes that the input is read with
@@ -43,7 +56,7 @@ theorem inputOn_none [ByResults] {Cd : Vals} {CT : DCodes} (hO : O.Sound) (hR : 
     InputOn noGraph G O Ps P S (codesT O Ps cd) Cd CT cd where
   invs := invsOn_noGraph (invsHeld hO (decides hO hR hT _))
   refs := refsOn_noGraph hO hT (refsHeld hO (decides hO hR hT _))
-  truth := truthOn_noGraph hO hT
+  truth := truthOn_noGraph
   src := hsrc
   plain _ := ⟨rfl, rfl⟩
 
@@ -79,7 +92,7 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     value := fun E p h fuel w hw => ⟨fuel, refsOn_value hO (decides hO hR hT _) hh (heldOn_srcGraph hr)
       (by simpa [truthOk, hq, hB] using h) hw⟩
     app := fun h => by rw [hq] at h; cases h }
-  truth := fun h he => truth_held hO hT hh (heldOn_srcGraph hr)
+  truth := fun h he => value_held hh (heldOn_srcGraph hr)
     (by simpa [truthOk, hq, hB] using h) he
   src := by
     rw [linkCodes_of_eq hE] at hsig ⊢

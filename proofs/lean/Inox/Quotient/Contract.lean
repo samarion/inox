@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FEq
-import Inox.Quotient.Chosen
+module
+
+public import Inox.FEq
+public import Inox.Quotient.Chosen
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # What the solver assumes of the reads of representations

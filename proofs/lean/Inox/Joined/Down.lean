@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Link
-import Inox.Joined.ElemLow
-import Inox.Joined.Flatten
-import Inox.Lowered.ConjunctsSound
-import Inox.Lowered.Representatives
+module
+
+public import Inox.Joined.Link
+public import Inox.Joined.ElemLow
+public import Inox.Joined.Flatten
+public import Inox.Lowered.ConjunctsSound
+public import Inox.Lowered.Representatives
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 
@@ -1813,7 +1827,7 @@ theorem closedQ_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {P Pi : Program} 
       obtain ⟨ha1, ha2⟩ := List.mem_filter.mp ha
       obtain ⟨n, -, hn⟩ := List.any_eq_true.mp hc.2
       rw [hcs, hss] at hn
-      obtain ⟨vs, hvs⟩ := inhabited_params hO hTW (by simp) ps hn
+      obtain ⟨vs, hvs⟩ := inhabited_params hO hTW (pt := false) (by simp) ps hn
       rw [Inox.FMono.ftruth_forall] at hq
       have ht := (Inox.FLocal.asmC_true_iff_total hO (hpf hc.1)).1 hq
       cases env with

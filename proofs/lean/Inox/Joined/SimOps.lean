@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.SimEval
+module
+
+public import Inox.Joined.SimEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Operations of one, two or three values before and after a step
@@ -281,6 +294,7 @@ macro "compare2 " h:term ", " h':term ", " F:term : tactic => `(tactic| (
     with b b' N3 hb hr3 hg3
   exact .ok (hb ▸ .refl _)))
 
+set_option maxHeartbeats 800000 in
 theorem sim_op2 {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {c : Expr → Expr → Expr} (hc : Op2 c) {a a' b b' : Expr}
     (hBa : CtxBound Γ vs' a') (hBb : CtxBound Γ vs' b') {T : Ty}

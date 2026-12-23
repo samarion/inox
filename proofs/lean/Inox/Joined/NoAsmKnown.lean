@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.NoAsmTypesDet
-import Inox.Joined.PerKnown
+module
+
+public import Inox.Joined.NoAsmTypesDet
+public import Inox.Joined.PerKnown
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The types of closures without assumptions, at datatypes that hold functions
@@ -635,9 +648,7 @@ include hO
 /-- The typing at a map of keys of `keyTy` is determined where that of its values is. -/
 theorem knOk_map {K V : Ty} (hK : keyTy K = true) (hV : KnOk O P V) :
     KnOk O P (.MapType K V) := by
-  have hKs : ShB P (fun _ => true) K := by
-    cases K <;> simp only [keyTy, Bool.false_eq_true] at hK <;> simp_all [ShB, shTy, shPrim]
-  have hKo := knOk_fo hO hKs
+  have hKo := knOk_fo hO (shB_key (P := P) (fun _ => true) (keyTyF_true hK))
   intro E v
   cases v
   case MapV kt vt xs d =>

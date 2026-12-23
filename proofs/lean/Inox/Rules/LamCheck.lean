@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.EqualityCheck
-import Inox.Rules.Model
-import Inox.Extensional
-import Inox.ExprEq
-import Inox.ExprIds
+module
+
+public import Inox.Rules.EqualityCheck
+public import Inox.Rules.Model
+public import Inox.Extensional
+public import Inox.ExprEq
+public import Inox.ExprIds
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # What the checks of the rules about lambdas read

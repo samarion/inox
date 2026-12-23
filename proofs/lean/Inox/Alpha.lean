@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Equivalent
-import Inox.Canon
+module
+
+public import Inox.Equivalent
+public import Inox.Canon
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Lambdas that are the same up to the names of bound variables

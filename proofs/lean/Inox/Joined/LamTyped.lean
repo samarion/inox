@@ -1,11 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FnArgs
-import Inox.Bridge.Complete
-import Inox.Joined.AlwaysValued
-import Inox.Joined.LamHasType
-import Inox.Joined.TcvOfOpen
-import Inox.TypedTerms.FnTypes
-import Inox.Joined.TkNoAsm
+module
+
+public import Inox.Joined.FnArgs
+public import Inox.Bridge.Complete
+public import Inox.Joined.AlwaysValued
+public import Inox.Joined.LamHasType
+public import Inox.Joined.TcvOfOpen
+public import Inox.TypedTerms.FnTypes
+public import Inox.Joined.TkNoAsm
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Inox types the closures of lambdas of integers and Booleans
@@ -118,7 +131,8 @@ theorem typed_lam_res {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
   have hV : ∀ vs, openAns O (.have_types P (.Env [] E) vs Ts) = true → TCVL O P Ts vs :=
     fun _ hv => hE1 ▸ tcvl_of_open hO hTW (hE1.symm ▸ hTs) hv
   have hV' : ∀ vs, openAns O (.have_types P (.Env [] E) vs Ts) = true → ∀ x ∈ vs, O.AdmitNeed P x :=
-    fun _ hv => admitNeed_of_types hO hTW (fun T hT => erased_mem hE1 hT ▸ tcvTys_all.mp hTs T hT) hv
+    fun _ hv => admitNeed_of_types hO hTW (fun T hT => by
+      rw [erased_mem hE1 hT]; exact tcvTys_all.mp hTs T hT) hv
   refine typed_of_tcv_res hO hTW hTs hE1 hE2 E h hN (fun qa hqa vs hvs hvN n r hr => ?_) ?_
     (congruent_of_congTy hO hTW h hTs hE1 hc1 hc2)
   · obtain ⟨m, r', hr', ht⟩ := hval qa hqa vs hvs hvN

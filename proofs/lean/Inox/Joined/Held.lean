@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bridge.Complete
-import Inox.Joined.BoolInv
+module
+
+public import Inox.Joined.BoolInv
+public import Inox.FLocal
+public import Inox.Bridge.Complete
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # What has a value in the semantics has it in the evaluator of the proofs

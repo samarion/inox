@@ -1,8 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.RefCall
-import Inox.Joined.Applications
-import Inox.Rules.Kinds
-import Inox.Bridge.NoStuck
+module
+
+public import Inox.Rules.RefCall
+public import Inox.Joined.Applications
+public import Inox.Rules.Kinds
+public import Inox.Bridge.NoStuck
+import all Inox.FEval
+import all Inox.Semantics
+import all Inox.Reached.Total
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The calls of definitions have values where the calls of their bodies do
@@ -482,6 +498,7 @@ theorem failC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgT
   | false => exact .inr (hv.mp rfl)
   | true => exact .inl ⟨_, List.mem_singleton_self _, (hA.subst f hc.1 hc.2).trans hb⟩
 
+set_option maxHeartbeats 800000 in
 /-- An expression has a value unless one of the conditions of `valC` holds. -/
 theorem valC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M : SmtModel} (hw : model_wf M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)

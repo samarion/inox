@@ -1,6 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bridge.Binders
-import Inox.FLocal
+module
+
+public import Inox.Bridge.Binders
+public import Inox.FLocal
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Bridge
 
@@ -646,7 +661,7 @@ private theorem ev_rarith {a b e : Expr} (ha : HasTy D S Γ a .RealType)
       __smtx_model_eval__, __smtx_model_eval_mult, native_rplus, native_rneg, native_rmult,
       native_rat_to_real, ratOf_add, ratOf_sub, ratOf_mul]
     congr 1
-  · rw [Rat.cast_sub, sub_eq_add_neg]
+  all_goals push_cast; ring
 
 /-- The agreement for the division of reals. -/
 private theorem ev_rDiv {a b : Expr} (ha : HasTy D S Γ a .RealType)

@@ -1,8 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Respect
-import Inox.Quotient.Decide
-import Inox.Quotient.Exists
-import Inox.Quotient.Match
+module
+
+public import Inox.Quotient.Respect
+public import Inox.Quotient.Decide
+public import Inox.Quotient.Exists
+public import Inox.Quotient.Match
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Equivalent function values obey the discipline alike

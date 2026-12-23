@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Entries
+module
+
+public import Inox.Quotient.Entries
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The quotients of a program, one by one

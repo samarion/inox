@@ -1,9 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FEq
-import Inox.FLocal
-import Inox.QEquiv
-import Inox.Bridge.AnswerMono
-import Inox.ExtCoherent
+module
+
+public import Inox.FEq
+public import Inox.FLocal
+public import Inox.QEquiv
+public import Inox.Bridge.AnswerMono
+public import Inox.ExtCoherent
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Completeness of the evaluator of the proofs

@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Logos.Sexp
-import Std.Data.HashMap
-import Std.Data.HashSet
+module
+
+public import Logos.Sexp
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 The s-expressions of a certificate, whose clauses are compared as text. An atom keeps its text.
@@ -330,7 +335,6 @@ partial def guardSorts (guards : List (Sexp × String × Sexp)) : Sexp → Sexp
   | .expr es => .expr (es.map (guardSorts guards))
   | a => a
 
-/-- The body of the typing function of the datatype type `T` with refined type arguments at the
 /-- The invariants of the datatypes that the declarations `defs` state: the datatype, its type
 parameters, the variable of the invariant and its body. -/
 def datatypeInvariants (defs : List Sexp) : List (String × List String × String × Sexp) :=

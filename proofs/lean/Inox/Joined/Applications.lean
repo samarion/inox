@@ -1,83 +1,98 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Truth
-import Inox.ExprEqRefl
-import Inox.Joined.DfltPer
-import Inox.Joined.LinkRich
-import Inox.Joined.FnLink
-import Inox.Joined.KindTyped
-import Inox.Joined.FnResults
-import Inox.Joined.LowTyped
-import Inox.Joined.RichGuard
-import Inox.Joined.ArgLow
-import Inox.Joined.EraseKinds
-import Inox.Bridge.Complete
-import Inox.Joined.ChainLower
-import Inox.Joined.ClassLower
-import Inox.Joined.SameTrV
-import Inox.Joined.ClassExt
-import Inox.Joined.DiffInput
-import Inox.Joined.Down
-import Inox.Joined.Fails
-import Inox.Joined.ForallData
-import Inox.Joined.ForallRef
-import Inox.Lowered.CapInj
-import Inox.Lowered.ConjunctsSound
-import Inox.Lowered.SplitSound
-import Inox.Joined.InvLow
-import Inox.Joined.PerSelf
-import Inox.Joined.Held
-import Inox.Joined.Mk
-import Inox.Joined.LamRen
-import Inox.Joined.PathTy
-import Inox.Joined.Parts
-import Inox.Joined.InBs
-import Inox.Joined.LetVals
-import Inox.Joined.ScopedTyping
-import Inox.Joined.IbValues
-import Inox.Joined.Admissible
-import Inox.Joined.LamTCongr
-import Inox.Joined.LamInstances
-import Inox.Joined.LamHasType
-import Inox.Joined.FnArgs
-import Inox.Joined.FnTyErase
-import Inox.Joined.FnSorts
-import Inox.Joined.FnClo
-import Inox.Joined.PropCodes
-import Inox.Joined.CollParams
-import Inox.Joined.GuardElem
-import Inox.Joined.GuardFn
-import Inox.Joined.GuardLink
-import Inox.Joined.TypingGraphTy
-import Inox.Joined.QueryGuards
-import Inox.Joined.ForallTyped
-import Inox.Joined.ForallProps
-import Inox.Joined.SetGuard
-import Inox.Joined.ElemGuard
-import Inox.Joined.TupleGuard
-import Inox.Reached.Sound
-import Inox.Rules.TypingFacts
-import Inox.TypedTerms.Linked
-import Inox.TypedTerms.Witnessed
-import Inox.TypedTerms.Compared
-import Inox.TypedTerms.PredLinked
-import Inox.TypedTerms.Build
-import Inox.TypedTerms.Values
-import Inox.TypedTerms.Witness
-import Inox.Bridge.Complete
-import Inox.Joined.FalseSound
-import Inox.Joined.WitVals
-import Inox.Joined.TruthVals
-import Inox.Joined.PiDepSound
-import Inox.Joined.WitFns
-import Inox.Joined.SameTrV
-import Inox.Joined.TupleSel
-import Inox.Joined.TypeOfBridge
-import Inox.Joined.ExtKinds
-import Inox.Joined.WitLink
-import Inox.Joined.KindClasses
-import Inox.Joined.LamSim
-import Inox.Joined.LinkCodes
-import Inox.Joined.ParamSyms
+module
+
+public import Inox.Truth
+public import Inox.ExprEqRefl
+public import Inox.Joined.DfltPer
+public import Inox.Joined.LinkRich
+public import Inox.Joined.FnLink
+public import Inox.Joined.KindTyped
+public import Inox.Joined.FnResults
+public import Inox.Joined.LowTyped
+public import Inox.Joined.RichGuard
+public import Inox.Joined.ArgLow
+public import Inox.Joined.EraseKinds
+public import Inox.Bridge.Complete
+public import Inox.Joined.ChainLower
+public import Inox.Joined.ClassLower
+public import Inox.Joined.SameTrV
+public import Inox.Joined.ClassExt
+public import Inox.Joined.DiffInput
+public import Inox.Joined.Down
+public import Inox.Joined.Fails
+public import Inox.Joined.ForallData
+public import Inox.Joined.ForallRef
+public import Inox.Lowered.CapInj
+public import Inox.Lowered.ConjunctsSound
+public import Inox.Lowered.SplitSound
+public import Inox.Joined.InvLow
+public import Inox.Joined.PerSelf
+public import Inox.Joined.Held
+public import Inox.Joined.Mk
+public import Inox.Joined.LamRen
+public import Inox.Joined.PathTy
+public import Inox.Joined.Parts
+public import Inox.Joined.InBs
+public import Inox.Joined.LetVals
+public import Inox.Joined.ScopedTyping
+public import Inox.Joined.IbValues
+public import Inox.Joined.Admissible
+public import Inox.Joined.LamTCongr
+public import Inox.Joined.LamInstances
+public import Inox.Joined.LamHasType
+public import Inox.Joined.FnArgs
+public import Inox.Joined.FnTyErase
+public import Inox.Joined.FnSorts
+public import Inox.Joined.FnClo
+public import Inox.Joined.PropCodes
+public import Inox.Joined.CollParams
+public import Inox.Joined.GuardElem
+public import Inox.Joined.GuardFn
+public import Inox.Joined.GuardLink
+public import Inox.Joined.TypingGraphTy
+public import Inox.Joined.QueryGuards
+public import Inox.Joined.ForallTyped
+public import Inox.Joined.ForallProps
+public import Inox.Joined.SetGuard
+public import Inox.Joined.ElemGuard
+public import Inox.Joined.TupleGuard
+public import Inox.Reached.Sound
+public import Inox.Rules.TypingFacts
+public import Inox.TypedTerms.Linked
+public import Inox.TypedTerms.Witnessed
+public import Inox.TypedTerms.Compared
+public import Inox.TypedTerms.PredLinked
+public import Inox.TypedTerms.Build
+public import Inox.TypedTerms.Values
+public import Inox.TypedTerms.Witness
+public import Inox.Bridge.Complete
+public import Inox.Joined.FalseSound
+public import Inox.Joined.WitVals
+public import Inox.Joined.TruthVals
+public import Inox.Joined.PiDepSound
+public import Inox.Joined.WitFns
+public import Inox.Joined.SameTrV
+public import Inox.Joined.TupleSel
+public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.ExtKinds
+public import Inox.Joined.WitLink
+public import Inox.Joined.KindClasses
+public import Inox.Joined.LamSim
+public import Inox.Joined.LinkCodes
+public import Inox.Joined.ParamSyms
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 
@@ -200,7 +215,7 @@ class PerLink (O : Oracle) (R : InputRead) (L : Link) : Prop where
   app : ByResults.on → ∀ g T, L.appTy R g = some T →
     toldTy true true R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true
   tight : ByResults.on → ∀ g T, L.appTy R g = some T → R.loose T = false
-  cap : ByResults.on → ∀ x T, L.laTy R x = some T → perTy R.program (erase T) = true
+  cap : ByResults.on → ∀ c x T, L.laTy R c x = some T → perTy R.program (erase T) = true
   var : ByResults.on → ∀ x T, R.vars.lookup x = some T → (L.fk R T).isSome = true →
     toldTy true true R.ctors R.sorts (erase T) = true ∧
       (R.tyOf x T = erase T ∨ isFnTy (R.tyOf x T) = true ∧ totalFnTy (R.tyOf x T) = true)
@@ -562,8 +577,7 @@ theorem sdInts_eq {bs : List Binding} {x : Id} {B : Ty} {is0 : List Int}
     induction is0 with
     | nil => rfl
     | cons i is ih => simp only [List.map_cons, List.filterMap_cons, ih]
-  rw [h2]
-  exact hn.dedup
+  exact (congrArg List.dedup h2).trans hn.dedup
 
 /-- The elements of a set of integers and those of what it is lowered to are the same
 integers. -/
@@ -5468,7 +5482,7 @@ theorem lamArgs_dec {R : InputRead} {L : Link} [PerLink O R L] {c : Id} {vars : 
         have ht : ∀ i, CVal O R.program .IntegerType (.IntV i) := fun _ =>
           val_fo (by simp [FoTy, foTy]) (.base rfl)
         exact ⟨ht _, .step (cstep_self (ht _).selfT)⟩
-      · have hp := fun on => PerLink.cap (O := O) on _ _ hT
+      · have hp := fun on => PerLink.cap (O := O) on _ _ _ hT
         have h1 := argN_val hS hcl hN hp hH
         exact ⟨h1, argN_csame hK hC hS hN ⟨(argN_of_has hS hcl hN hH).1, h1⟩
           ⟨(argN_of_has hS hcl hN hd.1).1, argN_val hS hcl hN hp hd.1⟩ hvk hd.2.1 hd.2.2.symm⟩
@@ -12903,7 +12917,7 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT :
 the code of a function value of its type: the witness, or, where the quantifier has none, one that
 `0` is the code of. -/
 theorem laVal_fnWit {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {r : TermSteps} {L : Link} {bs : List Binding} {AW AW' : List (Id × Value)}
+    {r : TermSteps} {L : Link} [PerLink O R L] {bs : List Binding} {AW AW' : List (Id × Value)}
     (hAWv : ∀ y T v, AW.lookup y = some v → (L.wkeys R).lookup y = some T →
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
       AwOk O cd R L (codesT O R.program cd) (linkCT O cd R L) T v)
@@ -12957,7 +12971,7 @@ theorem laVal_fnWit {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 lambdas, or the closures that apply these codes, as `val` gives them (`Inox.Lowered.LamVar`), where
 the variables that they capture are free in them, and the query has the variables that these are
 read from. -/
-theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link} {G : Graph}
+theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L] {G : Graph}
     {Pq : Program} {bs bs' : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool}
     {sk : Id → Int} {B0 : Int}
     (hl' : ∀ y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst,
@@ -13897,7 +13911,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   have hIH : InvsOn noGraph O R.program := invsOn_noGraph (invsHeld hO hD)
   have hRH : ∀ {ok}, RefsOn noGraph O R.program ok (!(L.sig R).hasQuots) :=
     refsOn_noGraph hO hTW (refsHeld hO hD)
-  have hTr : TruthOn noGraph O R.program (truthOk (L.sig R)) := truthOn_noGraph hO hTW
+  have hTr : TruthOn noGraph O R.program (truthOk (L.sig R)) := truthOn_noGraph
   have hF : Funs noGraph O R.program (linkProgram R r L0) (L.sig R) := by
     intro f o g ks k hf
     obtain ⟨h, hn, hm⟩ := funs_name hf
@@ -14973,9 +14987,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       intro e he
       obtain ⟨e0, he0, hfe⟩ := List.mem_map.mp he
       obtain ⟨n1, hn1⟩ := hsol e0 he0
-      obtain ⟨n2, hn2⟩ := finalOf_refines hO _hRsp R hTW e0 _ _ _ (hfacts' n1) (ctx_hold hO hTW hvsO hbs) hn1
+      obtain ⟨n2, hn2⟩ := finalOf_refines hO hRsp R hTW e0 _ _ _ (hfacts' n1) (ctx_hold hO hTW hvsO hbs) hn1
       rw [← hfe]
-      exact inlineCalls_truth hO _hRsp hTW _ hn2
+      exact inlineCalls_truth hO hRsp hTW _ hn2
     have hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R)
         (invLowFn R r L0) L.μ := by
       have ht := htyped
@@ -16833,7 +16847,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ r' h0 hE hl hh
           exact ⟨max B' 1, fun m hm' => hσX false bsX (fun h => by cases h) hgX _ _ _
             (le_trans (le_max_right _ _) hm') (hm m (le_trans (le_max_left _ _) hm'))⟩
-        have hBX : ∀ (c : LetCtx) E, (∃ vs, E = .Env [] vs ∧ CtxOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
+        have hBX : ∀ (c : LetCtx) E, (∃ vs, E = .Env [] vs ∧ LowCtxOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
               (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) c vs bsX) →
             ∀ f0 : Int, ∀ e e', (Inox.Lowered.lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim || A c e e') = true →
             ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) E e = .Ok true →
@@ -16846,7 +16860,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           · exact hA c vs bsX hgX hcx e e' hq ⟨_, hh⟩
         exact (plow_sound (Rel := RelO O R.program (kindTy R L) (XRel O R L))
           (X := letCtx (L.sig R) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
-          (Inv := fun c E => ∃ vs, E = .Env [] vs ∧ CtxOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)
+          (Inv := fun c E => ∃ vs, E = .Env [] vs ∧ LowCtxOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)
             (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) c vs bsX)
           (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, hD⟩ e e' k hk v hv => by
             subst hE1
@@ -17787,11 +17801,11 @@ theorem truth_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
 theorem truthVarOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     truthVarOf { R with interps := is } r L = truthVarOf R r L := rfl
 
-theorem fkR_interps [ByResults] (R : InputRead) (is : List Interpretation) (L : Link) (S : LSig) (all : Bool)
+theorem fkR_interps (R : InputRead) (is : List Interpretation) (L : Link) (S : LSig) (all : Bool)
     (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) :
     fkR S { R with interps := is } L all D Sq Γt = fkR S R L all D Sq Γt := rfl
 
-theorem plowIn_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+theorem plowIn_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     plowIn { R with interps := is } r L = plowIn R r L := by
   funext A c q q'
   unfold plowIn
@@ -17800,7 +17814,7 @@ theorem plowIn_interps [ByResults] (R : InputRead) (is : List Interpretation) (r
 theorem freeElem_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     L.freeElem { R with interps := is } r = L.freeElem R r := rfl
 
-theorem quantProp_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+theorem quantProp_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     quantProp { R with interps := is } r L = quantProp R r L := by
   funext c e e'
   unfold quantProp

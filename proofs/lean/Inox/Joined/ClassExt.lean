@@ -1,9 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ClassClo
-import Inox.Joined.ClassLower
-import Inox.Joined.LamTCongr
-import Inox.Joined.IbValues
-import Inox.Joined.PropCodes
+module
+
+public import Inox.Joined.ClassClo
+public import Inox.Joined.ClassLower
+public import Inox.Joined.LamTCongr
+public import Inox.Joined.IbValues
+public import Inox.Joined.PropCodes
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Classes of integers and Booleans

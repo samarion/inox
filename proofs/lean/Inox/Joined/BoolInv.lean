@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Typing
-import Inox.FSound
-import Inox.Joined.HeldExpr
+module
+
+public import Inox.Typing
+public import Inox.FSound
+public import Inox.Joined.HeldExpr
+import all Inox.Semantics
+
+@[expose] public section
 
 /-! Invariants that are Boolean.
 

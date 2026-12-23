@@ -1,11 +1,26 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LamFails
-import Inox.Joined.LiftLams
-import Inox.Joined.Valued
-import Inox.Rules.Complete
-import Inox.SameClosures
-import Inox.Rules.LamRule
-import Inox.TypedTerms.Symbols
+module
+
+public import Inox.Joined.LamFails
+public import Inox.Joined.LiftLams
+public import Inox.Joined.Valued
+public import Inox.Rules.Complete
+public import Inox.SameClosures
+public import Inox.Rules.LamRule
+public import Inox.TypedTerms.Symbols
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The lambdas of the query of a certificate
@@ -713,7 +728,7 @@ theorem lamCode_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
   obtain ⟨ws0, ws, B, hcv, hj, hB, hcd, hcap⟩ := lamVar_of_info hL hbs hi hf
   have hcode := hV c C hc _ hcv
   intro hg
-  replace hbb := appsTo_of_body hO hbb (w := .ClosureV ps b (.Env [] ws0))
+  replace hbb : AppsTo O R.program _ _ _ _ := appsTo_of_body hO hbb (w := .ClosureV ps b (.Env [] ws0))
     (lamCond_true hO hL hty hS hP hEnv hw hcalls hV (envOk_caps hcap) hg) fun h => ⟨_, h⟩
   refine ⟨[], bs, ⟨hEnv, fun z T hz => ?_⟩, ?_⟩
   · obtain ⟨v, hv⟩ := bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hz))
