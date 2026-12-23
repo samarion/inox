@@ -65,7 +65,8 @@ def CoverIT.clausesB (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
         (plainSubstC r.fresh c.clauses.get t ||
           (Coverage.hornFact c.chains.get (__eo_to_smt t) ||
             (Coverage.hornSubst r.fresh c.chains.get t ||
-              Coverage.unitFact c.chains.get (__eo_to_smt t))))))
+              (Coverage.unitFact c.chains.get (__eo_to_smt t) ||
+                Coverage.splitFact c.chains.get (__eo_to_smt t)))))))
 
 /-- `coveredITX`, given what it reads from the certificate. -/
 def CoverIT.covers (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
@@ -84,14 +85,18 @@ def CoverIT.coversFirst (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
               plainSubstC r.fresh c.clauses.get t))))))
 
 /-- What `CoverIT.covers` asks last: the chains of clauses and the unit propagation, which read all
-the clauses again for each fact. -/
+the clauses again for each fact, also of the parts of a fact (`Coverage.splitB`). -/
 def CoverIT.coversChain (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
-  Coverage.hornFact c.chains.get (__eo_to_smt t) ||
-    (Coverage.hornSubst r.fresh c.chains.get t || Coverage.unitFact c.chains.get (__eo_to_smt t))
+  Coverage.splitB (c.clausesB r) 2 t
 
 theorem CoverIT.covers_eq (c : CoverIT) (r : TermSteps) (t : Term) :
     c.covers r t = (c.coversFirst r t || c.coversChain r t) := by
-  simp only [covers, coversFirst, coversChain, Bool.or_assoc]
+  rw [Bool.eq_iff_iff]
+  simp only [covers, coversFirst, coversChain, Bool.or_eq_true]
+  have h (hb : c.clausesB r t = true) : Coverage.splitB (c.clausesB r) 2 t = true := by
+    simp [Coverage.splitB, hb]
+  simp only [clausesB, Bool.or_eq_true] at h
+  grind
 
 /-- What `coveredITX r Rf typed X` reads from the certificate. -/
 def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
