@@ -3,6 +3,7 @@ import Inox.Alpha
 import Inox.Joined.AlphaTypes
 import Inox.Joined.ContractDefs
 import Inox.Joined.Read
+import Inox.Joined.LamBeta
 import Inox.Joined.LamTR
 import Inox.Joined.LamInstances
 import Inox.Joined.ClassTypes
@@ -170,13 +171,19 @@ def lamsIn : Nat → Expr → List (List Param × Expr)
     | .PropAnd es | .PropOr es | .FunctionInvocation _ _ es | .ADT _ _ es
     | .UninterpretedCall _ _ es => all es
     | .Application f es => all (f :: es)
-    | e => match Inox.Lowered.kids e with
+    | e => match operands e with
       | some (_, es) => all es
       | none => []
 
 /-- Whether a lambda in `e` captures `x`. -/
 def lamCaptures (x : Id) (e : Expr) : Bool :=
   (lamsIn 1000 e).any fun (ps, b) => occurs_free x (.Lambda ps b)
+
+/-- How many implications `e` nests on the right, where a disjunction is one. -/
+def impDepth : Nat → Expr → Nat
+  | n + 1, .Implies _ b | n + 1, .PropImplies _ b => impDepth n b + 1
+  | _, .Or _ | _, .PropOr _ => 1
+  | _, _ => 0
 
 /-- The names of `e` with those of `e'` at the same positions. They are only candidates, which
 the check checks. A call of a function that `I` inlines, which isn't lowered to a call, is
@@ -248,6 +255,9 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Times a b, .Times a' (.Times b' (.IntegerLiteral 1)) => all [a, b] [a', b']
     | .Forall _ b, .Forall _ b' => pairsI I n b b'
     | e, .Assume p (.BooleanLiteral true) => pairsI I n e p
+    -- under the types of its parameters, where the query assumes them
+    | .Forall _ b, .Implies a' b' =>
+      pairsI I n b (if impDepth 1000 b ≤ impDepth 1000 b' then b' else .Implies a' b')
     | .Forall _ b, e' => pairsI I n b e'
     | .Not (.Implies a b), .And [a', b'] => all [a, .Not b] [a', b']
     | .Not (.Implies a b), .And qs' => alignBy (pairsI I n) (conjs 1000 (.Not (.Implies a b))) qs'
@@ -255,7 +265,7 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Not (.PropImplies a b), .And qs' =>
       alignBy (pairsI I n) (conjs 1000 a ++ [.PropNot b]) qs'
     | .Not (.Forall [.Param _ (.RefinementType _ _ _)] b), .Not (.Implies _ b') => pairsI I n b b'
-    | .Not (.Forall _ b), .Not b' => pairsI I n b b'
+    | .Not (.Forall ps b), .Not b' => pairsI I n (.Forall ps b) b'
     | .Not (.Not a), e' => pairsI I n a e'
     | .Implies a b, .Implies (.BooleanLiteral true) (.Or [na, b']) => all [.Not a, b] [na, b']
     | .Implies a b, .Or [na, b'] => all [.Not a, b] [na, b']
@@ -276,7 +286,7 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .PropImplies a b, .Implies a' b' => all [a, b] [a', b']
     | e, .Implies (.BooleanLiteral true) e' => pairsI I n e e'
     | e, e' =>
-      match kids e, kids e' with
+      match operands e, operands e' with
       | some (i, es), some (j, es') => if i == j then all es es' else under e e'
       | _, _ => under e e'
 
@@ -637,7 +647,7 @@ def hasUnintT : Nat → Expr → Bool
     | .UninterpretedCall _ (_ :: _) _ => true
     | .UninterpretedCall _ [] es | .FunctionInvocation _ _ es => es.any (hasUnintT n)
     | .Let _ a b => hasUnintT n a || hasUnintT n b
-    | e => match Inox.Lowered.kids e with
+    | e => match operands e with
       | some (_, es) => es.any (hasUnintT n)
       | none => false
 
@@ -691,7 +701,7 @@ def qParams : Nat → Expr → List (Id × Ty)
     | .PropAssume p b | .Assume p b | .PropImplies p b | .Let _ p b => qParams n p ++ qParams n b
     | .PropNot a => qParams n a
     | .PropAnd es | .PropOr es => es.flatMap (qParams n)
-    | e => match kids e with
+    | e => match operands e with
       | some (_, es) => es.flatMap (qParams n)
       | none => []
 
@@ -742,7 +752,7 @@ def ctorInsts : Nat → Expr → List (Id × List Ty)
     | .PropImplies a b | .PropEquals a b | .PropAssume a b => ctorInsts n a ++ ctorInsts n b
     | .PropNot a | .Forall _ a => ctorInsts n a
     | .PropIf c a b => ctorInsts n c ++ ctorInsts n a ++ ctorInsts n b
-    | e => match kids e with
+    | e => match operands e with
       | some (_, es) => es.flatMap (ctorInsts n)
       | none => []
 

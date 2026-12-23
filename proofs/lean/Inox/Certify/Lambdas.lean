@@ -452,14 +452,31 @@ def lamFailsOf (R : InputRead) (r : TermSteps) (L0 : Link) : List LamCode :=
     lamFailOkB R r { L0 with ur := [] } q.guard q.eq &&
       lamFailOkB R r (L0.withRefs R r) q.guard q.eq
 
+/-- Whether the lambdas `c1` and `c2` have the same type for the variable `x` that they capture. -/
+def ltSameB (L : Link) (c1 c2 x : Id) : Bool :=
+  match L.lt.lookup (c1, x), L.lt.lookup (c2, x) with
+  | none, none => true
+  | some T, some U => tyBeq T U
+  | _, _ => false
+
+theorem ltSameB_eq {L : Link} {c1 c2 x : Id} (h : ltSameB L c1 c2 x = true) :
+    L.lt.lookup (c1, x) = L.lt.lookup (c2, x) := by
+  unfold ltSameB at h
+  split at h
+  · next h1 h2 => rw [h1, h2]
+  · next h1 h2 => rw [h1, h2, tyBeq_eq _ _ h]
+  · cases h
+
 /-- Whether the lambdas of `q1` and `q2` come from one lambda of the input, whose captured variables
-the query reads from the same variables. -/
+the query reads from the same variables, at the same types. -/
 def lamPairB (L : Link) (q1 q2 : LamCode) : Bool :=
   (match lamInfo L (LamCode.codeVar q1), lamInfo L (LamCode.codeVar q2) with
     | some (c1, ps1, b1, h1), some (c2, ps2, b2, h2) => c1 == c2 && h1 == h2 &&
       exprBeq (.Lambda ps1 b1) (.Lambda ps2 b2)
     | _, _ => false) &&
-  decide (lamCaps L (LamCode.codeVar q1) = lamCaps L (LamCode.codeVar q2))
+  decide (lamCaps L (LamCode.codeVar q1) = lamCaps L (LamCode.codeVar q2)) &&
+  (lamCaps L (LamCode.codeVar q2)).all fun p =>
+    ltSameB L (LamCode.codeVar q1) (LamCode.codeVar q2) p.1
 
 section
 variable [inst : Inox.Bridge.FunTyping]
@@ -1468,7 +1485,7 @@ theorem lamCodes_same {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
   obtain ⟨c1, ps1, b1, h1, hi1, ws1, hw1, he1⟩ := hcode q1 hq1
   obtain ⟨c2, ps2, b2, h2, hi2, ws2, hw2, he2⟩ := hcode q2 hq2
   simp only [lamPairB, hi1, hi2, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hE
-  obtain ⟨⟨⟨rfl, rfl⟩, hpb⟩, hcaps⟩ := hE
+  obtain ⟨⟨⟨⟨rfl, rfl⟩, hpb⟩, hcaps⟩, hlt⟩ := hE
   obtain ⟨rfl, rfl⟩ := Expr.Lambda.inj (exprBeq_eq _ _ hpb)
   rw [hcaps] at he1 hw1
   have hws : ws1 = ws2 := by
@@ -1482,7 +1499,17 @@ theorem lamCodes_same {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
         rw [h] at h'
         cases h'
         rw [ih _ hr]
+  -- the types of the captured variables are the same, so that their values are read in the same way
+  have hdec : ((lamCaps L (LamCode.codeVar q2)).map Prod.fst).map
+      (L.dec O (linkCd O R.program) R (LamCode.codeVar q1)) =
+      ((lamCaps L (LamCode.codeVar q2)).map Prod.fst).map
+        (L.dec O (linkCd O R.program) R (LamCode.codeVar q2)) := by
+    refine List.map_congr_left fun x hx => ?_
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
+    have h := ltSameB_eq (List.all_eq_true.mp hlt p hp)
+    simp only [Link.dec, Link.capG, Link.ltTy, h]
   rw [he1, he2, hws]
+  simp only [Link.lcCode, hdec]
 
 end
 

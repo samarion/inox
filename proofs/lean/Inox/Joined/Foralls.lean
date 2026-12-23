@@ -4367,7 +4367,7 @@ def callInsts (Θ : List (Id × Ty)) : Nat → Expr → List (Id × List Ty)
     | .PropIf a b c => go [a, b, c]
     | .PropEquals a b => go [a, b]
     | .PropAssume a b => go [a, b]
-    | e => match kids e with
+    | e => match operands e with
       | some (_, es) => go es
       | none => []
 
@@ -4424,7 +4424,7 @@ def bindersIn (R : InputRead) : Nat → List (Id × Ty) → Expr → List (Id ×
     | .PropAnd es | .PropOr es | .FunctionInvocation _ _ es | .ADT _ _ es
     | .UninterpretedCall _ _ es => all es
     | .Application f es => all (f :: es)
-    | e => match Inox.Lowered.kids e with
+    | e => match operands e with
       | some (_, es) => all es
       | none => []
 

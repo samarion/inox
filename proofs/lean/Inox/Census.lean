@@ -595,7 +595,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       ("mg", L.mg.all (fun m => m.h != c && m.c != c)), ("cs", L.cs.all (·.1 != c)),
       ("φ", L.φ.all (·.2 != c)), ("equations", r.equations.all (fun e => (sigOf e).name != c)),
       ("freeSigs", (freeSigs r).all (·.name != c)), ("lm c", (L.lm.lookup c).isNone),
-      ("fps", L.fps.all (·.1 != c)), ("laCheck", as.all (laCheck R r L)),
+      ("fps", L.fps.all (·.1 != c)), ("laCheck", as.all (laCheck R r L c)),
       ("nodup", decide (as.map Prod.fst).Nodup)] ++
       (match L.appTy R h with
         | some (.FunctionType Ts U) =>
@@ -610,7 +610,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     let ds := (L.ld.lookup c).getD []
     let parts : List (String × Bool) := [
       ("lfCheck", Inox.Joined.lfCheck R r L (c, ps, b, h)),
-      ("captured types", as.all fun p => (L.laTy R p.1).isSome),
+      ("captured types", as.all fun p => (L.laTy R c p.1).isSome),
       ("lets move into the lambda", Inox.Joined.letsIn ps ds)] ++
       (match L.appTy R h with
         | some T => [
