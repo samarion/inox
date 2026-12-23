@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lams
+import Inox.Joined.AdmitsLams
 import Inox.Truth
 import Inox.Joined.ChainLower
 import Inox.Joined.ClassLower
@@ -3926,59 +3926,6 @@ theorem laCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id}
 /-- The types that the body of a lambda of `Link.lc` gives the variables `as` that it captures. -/
 def Link.laCtx (L : Link) (R : InputRead) (as : List (Id × Id)) : List (Id × Ty) :=
   as.map fun p => (p.1, (L.laTy R p.1).getD .IntegerType)
-
-/-- The lambdas of the link (`lm`, `lc`): the lambdas whose closures the proofs type
-(`Oracle.AdmitsLams`). -/
-def Link.lamsOf (L : Link) : List (List Param × Expr) :=
-  (L.lm ++ L.lc).map fun (_, ps, b, _) => (ps, b)
-
-theorem Link.mem_lamsOf {L : Link} {c : Id} {ps : List Param} {b : Expr} {h : Id}
-    (hm : (c, ps, b, h) ∈ L.lm ∨ (c, ps, b, h) ∈ L.lc) : (ps, b) ∈ L.lamsOf :=
-  List.mem_map.mpr ⟨_, List.mem_append.mpr hm, rfl⟩
-
-/-- Whether the lambda `ps b` is one of `l`. -/
-def lamIn (l : List (List Param × Expr)) (ps : List Param) (b : Expr) : Bool :=
-  l.any fun (qs, c) => Inox.Lowered.paramsEq 1000 qs ps && Inox.Lowered.exprEq 1000 c b
-
-theorem mem_of_lamIn {l : List (List Param × Expr)} {ps : List Param} {b : Expr}
-    (h : lamIn l ps b = true) : (ps, b) ∈ l := by
-  obtain ⟨⟨qs, c⟩, hm, he⟩ := List.any_eq_true.mp h
-  simp only [Bool.and_eq_true] at he
-  rw [← Inox.Lowered.paramsEq_eq he.1, ← Inox.Lowered.exprEq_eq _ _ _ he.2]
-  exact hm
-
-/-- The lambdas of the input that don't depend on its interpretations: those of its functions,
-of the fields of its constructors, of the types of its variables, and of its constraints, before
-and after their simplifications. -/
-def InputRead.srcLams (R : InputRead) : List (List Param × Expr) :=
-  R.funs.flatMap Inox.Lams.funLams ++ R.ctors.flatMap Inox.Lams.ctorLams ++
-    Inox.Lams.tysLams (R.vars.map Prod.snd) ++ Inox.Lams.exprsLams R.query ++
-    Inox.Lams.exprsLams R.final
-
-/-- The lambdas of the input (see `Inox/Lams.lean`): those of `srcLams`, and of the
-interpretations of its uninterpreted functions. -/
-def InputRead.lams (R : InputRead) : List (List Param × Expr) :=
-  R.srcLams ++ R.interps.flatMap Inox.Lams.interpLams
-
-/-- The lambdas of the input hold the lambdas of the parameters and bodies of each of them. -/
-theorem InputRead.lams_closed (R : InputRead) : Inox.Lams.LamsClosed R.lams :=
-  Inox.Lams.lamsClosed_append (Inox.Lams.lamsClosed_append (Inox.Lams.lamsClosed_append
-    (Inox.Lams.lamsClosed_append (Inox.Lams.lamsClosed_append
-      (Inox.Lams.lamsClosed_flatMap Inox.Lams.funLams_closed _)
-      (Inox.Lams.lamsClosed_flatMap Inox.Lams.ctorLams_closed _)) (Inox.Lams.tysLams_closed _))
-      (Inox.Lams.exprsLams_closed _)) (Inox.Lams.exprsLams_closed _))
-    (Inox.Lams.lamsClosed_flatMap Inox.Lams.interpLams_closed _)
-
-theorem InputRead.srcLams_sub (R : InputRead) : ∀ x ∈ R.srcLams, x ∈ R.lams :=
-  fun _ h => List.mem_append_left _ h
-
-/-- The lambdas of the link are lambdas of the input. -/
-def lamsInCheck (R : InputRead) (L : Link) : Bool :=
-  L.lamsOf.all fun (ps, b) => lamIn R.srcLams ps b
-
-theorem lamsOf_sub {R : InputRead} {L : Link} (h : lamsInCheck R L = true) :
-    ∀ x ∈ L.lamsOf, x ∈ R.lams := fun ⟨_, _⟩ hx =>
-  R.srcLams_sub _ (mem_of_lamIn (List.all_eq_true.mp h _ hx))
 
 /-- The variables of `laCheck` that `ψ` doesn't read as codes are integer witnesses. -/
 theorem laOk_ext {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id} (h : LaOk R r L p)
@@ -14923,7 +14870,6 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
 section Interps
 variable (R : InputRead) (is : List Interpretation)
 theorem wkeys_interps (L : Link) : L.wkeys { R with interps := is } = L.wkeys R := rfl
-theorem srcLams_interps : InputRead.srcLams { R with interps := is } = R.srcLams := rfl
 theorem dlc_interps (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
     dataLinkCheck { R with interps := is } L P M = dataLinkCheck R L P M := rfl
 theorem refs_interps (L : Link) : L.refinements { R with interps := is } = L.refinements R := by

@@ -1,4 +1,5 @@
 import Inox.Joined.Read
+import Inox.Joined.AdmitsLams
 import Inox.Typing
 
 namespace Inox.Joined
