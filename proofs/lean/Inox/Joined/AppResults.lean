@@ -100,7 +100,7 @@ function at type arguments, which may have no interpretation, are such where one
 def codeRefs (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) :
     List (List SmtTerm × TRef) :=
   L.υ.flatMap fun (f, c) =>
-    match R.unintTys.find? (·.1 == f), L.ψ.lookup f,
+    match R.unintTys.find? (·.1 == L.fn f), L.ψ.lookup f,
       (sigsR r).find? fun s => decide (s.name = c) && s.params.isEmpty && !s.prop with
     | some (_, tps, T), some g, some s =>
       let t : TRef := ⟨[], [], .UConst (nm s.name) (s.toDef (dataOf r)).ty, .code g,
@@ -125,18 +125,6 @@ def codeResults (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (
     | none => []
     | some (ps, U, dep) => (appStepAt R r L known A t ps U dep).map fun (G', t') => (G ++ G', t')
   else []
-
-theorem anyFields_link (L : Link) (R : InputRead) : AnyFields (L.sig R).cmap := by
-  intro c s tps ks h
-  have h := sig_plain L R c s tps ks h
-  clear * - h
-  induction ks with
-  | nil => rfl
-  | cons k ks ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    simp only [SubAny, Bool.and_eq_true]
-    refine ⟨?_, ih h.2⟩
-    cases k <;> first | rfl | simp [LK.plain] at h
 
 section Sound
 variable [FunTyping]
@@ -681,7 +669,8 @@ query holds where the input does (`LinkTruth`), the variables are lowerings of v
 types, and the calls of `J` have values where their guards hold. -/
 theorem typedAll_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
-    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
@@ -728,7 +717,7 @@ theorem typedAll_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
   refine close_sound (fun t ht G' t' hm => ?_) _ _ _ h0 h0
   rcases List.mem_append.mp hm with hm | hm
   · refine steps_sound hO hTW hD hK hty hsat.1 (constDefs_ok hty hsat.1 fun c hc => ?_)
-      (fun _ h => absurd h List.not_mem_nil) (foCtors_plain (plainSorts_ok L R)) ht G' t' hm
+      (fun _ h => absurd h List.not_mem_nil) (foCtors_plain (plainSorts_ok L R)) (anyFields_link L R) ht G' t' hm
     obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hc
     exact hsat.2 t ht
   · exact appStep_ok hO hTW hty hsrc' hP hG hL hM hsat.1 hrs
@@ -761,7 +750,8 @@ query holds where the input does (`LinkTruth`), the variables are lowerings of v
 types, and the calls of `J` have values where their guards hold. -/
 theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
-    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)

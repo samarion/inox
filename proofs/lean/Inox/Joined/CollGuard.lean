@@ -59,7 +59,7 @@ theorem collPrim_frag {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p
   · cases h
 
 /-- The values of a type of `collPrim` are of its kind. -/
-theorem collPrim_has {D : List Data} {T : Id → Option (Id × List Ty × List LK)}
+theorem collPrim_has {D : List Data} {T : Id → List Ty → Option (Id × List LK)}
     {Cd : Id → Value → Prop} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
     (hv : HasV D v E) : Has T Cd p.lk v ∧ p.ofV v := by
   unfold collPrim at h
@@ -188,7 +188,7 @@ theorem trV_inj_prim {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p)
 /-- The values of a type of `collPrim` are compared alike in any program. -/
 theorem collPrim_scalar {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
     (hv : HasV D v E) : ScalarV v := by
-  have := (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) h hv).2
+  have := (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) h hv).2
   cases p with
   | real => obtain ⟨_, _, rfl⟩ := this; trivial
   | _ => obtain ⟨_, rfl⟩ := this; trivial

@@ -33,7 +33,7 @@ def ValClass.ofKind : LK → ValClass
   | .bool => .bool
   | _ => .any
 
-theorem ValClass.is_ofKind {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+theorem ValClass.is_ofKind {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {k : LK} {v : Value} (h : Has T Cd k v) : (ValClass.ofKind k).Is v := by
   unfold ValClass.ofKind
   split

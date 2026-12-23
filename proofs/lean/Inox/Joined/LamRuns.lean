@@ -96,7 +96,7 @@ value of the type `Ts → U` that `j` stands for, and `appFun` answers
 of `ws`, of the class of its result type. -/
 theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
     {K : CMap} (hC : ClassCodes O R.program cd)
-    {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {ds : Id → Bool} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
+    {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {ds : Insts} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     {H : Ty → Bool} {CT : DCodes} {W : List Value → List Value → Prop} {j : Int} {v : Value}
     (hv : TypedCodeOf O R.program cd (.FunctionType Ts U) v j) {ws : List Value} {a : Value}
     (h : appFun cd O R K (codesT O R.program cd) CT τ τs μ ds fg cg H W Ts U (.IntV j :: ws) = .Ok a) :
@@ -318,7 +318,7 @@ def lamBodyCtx (Γ : Id → Option (Expr × LK)) (ps ys : List Id) (ks : List LK
   | some (y, k) => some (.Variable y, k)
   | none => Γ z
 
-theorem lookup_params {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+theorem lookup_params {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {K : CMap} {C : Codes} {CT : DCodes}
     (vars1 vars2 : List Binding) : ∀ {ps ys : List Id} {ks : List LK} {vs vs' : List Value}
     {bs1 bs2 : List Binding}, ys.Nodup → Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT →
@@ -373,7 +373,7 @@ theorem lookup_params {T : Id → Option (Id × List Ty × List LK)} {Cd : Id �
 /-- The parameters of a lambda and the variables that it captures, at arguments and the values
 that these are lowered to. -/
 theorem envOk_lamBody {G : Graph} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {CT : DCodes} {B : Int}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {CT : DCodes} {B : Int}
     {Γ : Id → Option (Expr × LK)} {vars1 vars2 : List Binding} {tys tys' : List TypeBinding}
     (hE : EnvOk G O P K C T Cd B Γ (.Env tys vars1) (.Env tys' vars2) CT) {ps ys : List Id}
     (hΓ : ∀ z e k, z ∉ ps → Γ z = some (e, k) → ∃ y, e = .Variable y ∧ y ∉ ys)
@@ -419,7 +419,7 @@ def primRes : Ty → Option LK
   | _ => none
 
 /-- A primitive value of the type `U` that is lowered to `v'` is so at the kind of `U`. -/
-theorem has_primRes {P : Program} {O : Oracle} {T : Id → Option (Id × List Ty × List LK)}
+theorem has_primRes {P : Program} {O : Oracle} {T : Id → List Ty → Option (Id × List LK)}
     {Cd : Id → Value → Prop} {K : CMap} {C : Inox.Lowered.Codes} {CT : DCodes} {U : Ty} {k : LK}
     (hU : primRes U = some k) {v v' : Value} (hv : TR O P U v v)
     (h : VK K C .prim v v' CT) : Has T Cd k v ∧ VK K C k v v' CT := by
@@ -510,7 +510,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
       trV D a' = trV D a := by
   -- the graph answers it
   have hgf : gg = wrapF (fnRes L.fg U) (appFun cd O R (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L) L.τ L.τs L.μ
-      (L.elemData R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R (codesT O R.program cd) Ts) Ts U) := by
+      (L.ds R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R (codesT O R.program cd) Ts) Ts U) := by
     rw [hG] at hgg
     simp only [appGraph, hl.ty, Option.some.injEq] at hgg
     exact hgg.symm
@@ -524,7 +524,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   obtain ⟨u, hu⟩ := wrapF_ok (hgf ▸ hans)
   obtain ⟨as, m, r, ⟨hH, ws2, hse, hvk⟩, hr, hrr⟩ :=
     fapply_of_appFun hO hD hTW hC hjT hu
-  have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
+  have hks : ks = Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R)) := by
     have := (sig_apps_inv hl.kinds).2
     simp only [hl.ty, Option.bind_some, funKinds, Option.map_some] at this
     simp only [Option.some.injEq, Prod.mk.injEq] at this

@@ -34,20 +34,6 @@ theorem plains_iff : ∀ {xs : List Value}, Plains xs ↔ ∀ x ∈ xs, Plain x
   | [] => by simp [Plains]
   | _ :: _ => by simp only [Plains, List.mem_cons, forall_eq_or_imp]; rw [plains_iff]
 
-mutual
-/-- `v` holds no bag, proposition, set nor map outside closures: `lowerT` lowers values related by
-`TR` alike (`lowerT_cstepN`), as it keeps sets and maps as they are. -/
-def NoColl : Value → Prop
-  | .SetV _ _ | .MapV _ _ _ _ | .BagV _ _ | .PropV _ _ => False
-  | .TupleV vs => NoColls vs
-  | .ADTV _ _ vs => NoColls vs
-  | _ => True
-/-- `NoColl` of each value. -/
-def NoColls : List Value → Prop
-  | [] => True
-  | v :: vs => NoColl v ∧ NoColls vs
-end
-
 /-- Erasing gives no refinement type. -/
 theorem erase_ne_refine (x : Id) (U : Ty) (p : Expr) : ∀ T : Ty, erase T ≠ .RefinementType x U p
   | .RefinementType _ T _ => by rw [erase_refinement]; exact erase_ne_refine x U p T
@@ -311,7 +297,7 @@ theorem noColl_csame {T : Ty} {a b : Value} (h : CSame O P T a b) : NoColl a ↔
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
 section
-variable {c : Ty → Value → Int} {K : Id → Option Id}
+variable {c : Ty → Value → Int} {K : Id → List Ty → Option Id}
   (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
     CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b)
 
@@ -416,7 +402,7 @@ theorem csame_tparam {x : Id} {a b : Value} (h : CSame O P (.TypeParameter x) a 
 /-- Values of one class at the erasure of `U`, the second without collections, are lowered
 alike at `U`, as the results of applications are, by codes at erased types that give the function
 values of one class one code. -/
-theorem lowerIn_csame {c : Ty → Value → Int} {K : Id → Option Id} {τ : List (Id × Id)}
+theorem lowerIn_csame {c : Ty → Value → Int} {K : Id → List Ty → Option Id} {τ : List (Id × Id)}
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b)
     {U : Ty} {a b : Value} (h : CSame O P (erase U) a b) (hN : NoColl b) :
@@ -451,7 +437,7 @@ theorem classCd_chain : ClassCd O P (fun T => chainCodeT O P (erase T)) :=
   ⟨classCodes_chain, _, rfl, fun _ _ _ _ hT h => chainCodeT_cstep hT h⟩
 
 /-- `lowerIn_csame` for `ClassCd`. -/
-theorem lowerIn_csame_cd {cd : Ty → Value → Int} (hC : ClassCd O P cd) {K : Id → Option Id}
+theorem lowerIn_csame_cd {cd : Ty → Value → Int} (hC : ClassCd O P cd) {K : Id → List Ty → Option Id}
     {τ : List (Id × Id)} {U : Ty} {a b : Value} (h : CSame O P (erase U) a b) (hN : NoColl b) :
     lowerIn (pCs P) (pSs P) cd K τ U a = lowerIn (pCs P) (pSs P) cd K τ U b := by
   obtain ⟨-, c, rfl, hF⟩ := hC

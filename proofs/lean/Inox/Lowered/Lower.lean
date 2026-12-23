@@ -383,7 +383,7 @@ in its body. -/
 def capArgs (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) :
     Option (List Expr) :=
   args.mapM fun p => match Γ p.1 with
-    | some (a, k) => if k.eqB (S.lamKind c p.1) && lamK S.eqSorts k then some a else none
+    | some (a, k) => if k.eqB (S.lamKind c p.1) && lamK S.injSorts k then some a else none
     | none => none
 
 /-- An application of a function value lowered to `f'` of the kind `k`, to arguments that `rec`
@@ -403,8 +403,8 @@ def lowerApp (S : LSig) (rec : Expr → Option (Expr × LK)) (f' : Expr) (k : LK
     | none => none
   | _ => none
 
-/-- A call of an uninterpreted function: without type arguments (`unints`), or at its one instance
-of type arguments (`unintsT`), as the call of the dispatcher of the code of its interpretation on
+/-- A call of an uninterpreted function: without type arguments (`unints`), or at its type
+arguments (`unintsT`), as the call of the dispatcher of the code of its interpretation on
 that code and the arguments. -/
 def lowerUnint (S : LSig) (rec : Expr → Option (Expr × LK)) (f : Id) :
     List Ty → List Expr → Option (Expr × LK)
@@ -413,21 +413,17 @@ def lowerUnint (S : LSig) (rec : Expr → Option (Expr × LK)) (f : Id) :
       | some (ks, k) => (argsAt rec es ks).map fun es' =>
         (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k)
       | none => none
-    | none => match S.unintsT f with
-      | some (θ, c, g) =>
-        if tysAtB S.tenv [] θ then match S.apps g with
-          | some (ks, k) => (argsAt rec es ks).map fun es' =>
-            (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k)
-          | none => none
-        else none
-      | none => none
-  | tps, es => match S.unintsT f with
-    | some (θ, c, g) =>
-      if tysAtB S.tenv tps θ then match S.apps g with
+    | none => match S.unintAt f [] with
+      | some (c, g) => match S.apps g with
         | some (ks, k) => (argsAt rec es ks).map fun es' =>
           (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k)
         | none => none
-      else none
+      | none => none
+  | tps, es => match S.unintAt f tps with
+    | some (c, g) => match S.apps g with
+      | some (ks, k) => (argsAt rec es ks).map fun es' =>
+        (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k)
+      | none => none
     | none => none
 
 /-- Lowers each key-value pair of a finite map left-to-right, wrapping a base lowered map
@@ -644,12 +640,10 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       let p' ← atK (lower S lc n Γ p) .any
       let (a', k) ← lower S lc n Γ a
       pure (.Assume p' a', k)
-    | .FunctionInvocation f tps es => match S.funs f with
-      | some (g, ks, k) =>
-        if finstOk S f tps then do
-          let es' ← argsAt (lower S lc n Γ) es ks
-          pure (.FunctionInvocation g [] es', k)
-        else none
+    | .FunctionInvocation f tps es => match S.funAt f tps with
+      | some (g, ks, k) => do
+        let es' ← argsAt (lower S lc n Γ) es ks
+        pure (.FunctionInvocation g [] es', k)
       | none => match S.gfuns f with
         | some (g, ks, k) =>
           if k.primLike && ks.all LK.primLike && !S.isPartial then do
@@ -657,32 +651,34 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
             pure (.FunctionInvocation g [] es', k)
           else none
         | none => none
-    | .ADT c tps es => match S.ctors c with
+    | .ADT c tps es => match S.ctorAt c tps with
       | some c' => if S.isPartial && (S.invs c).isSome then none else
         let asAny := (argsAt (lower S lc n Γ) es (es.map fun _ => .any)).map
           fun es' => (Expr.ADT c' [] es', LK.any)
-        match S.kinds c with
-        | some (s, tps0, ks) =>
-          if closedTys (tps.map (tyAt S.tenv)) && tysEqB (erase_all (tps.map (tyAt S.tenv))) tps0 then
-            match argsAt (lower S lc n Γ) es ks with
-            | some es' => some (.ADT c' [] es', .data s)
-            | none => asAny
-          else asAny
+        match S.kindsAt c tps with
+        | some (s, ks) =>
+          match argsAt (lower S lc n Γ) es ks with
+          | some es' => some (.ADT c' [] es', .data s)
+          | none => asAny
         | none => asAny
       | none => none
-    | .IsConstructor a c => match S.ctors c with
-      | some c' => un1 (lower S lc n Γ a) .any (fun a' => .IsConstructor a' c') .prim
-      | none => none
-    | .ADTSelector a f => match S.fields f with
-      | some f' =>
-        let fallback := if (S.fieldKinds f).all (Sub ·.2 .any) then
-          un1 (lower S lc n Γ a) .any (fun a' => .ADTSelector a' f') .any else none
-        match S.fieldKinds f with
-        | some (s, kf) => match atK (lower S lc n Γ a) (.data s) with
-          | some a' => some (.ADTSelector a' f', kf)
-          | none => fallback
-        | none => fallback
-      | none => none
+    | .IsConstructor a c =>
+      match (S.instsOf Γ a c).findSome? fun s => match S.ctors c (S.dtargs s) with
+        | some c' => un1 (lower S lc n Γ a) (.data s) (fun a' => .IsConstructor a' c') .prim
+        | none => none with
+      | some r => some r
+      | none => match S.ctors1 c with
+        | some c' => un1 (lower S lc n Γ a) .any (fun a' => .IsConstructor a' c') .prim
+        | none => none
+    | .ADTSelector a f =>
+      match (S.instsOf Γ a f).findSome? fun s => match S.fields s f, S.fieldKinds s f with
+        | some f', some kf =>
+          un1 (lower S lc n Γ a) (.data s) (fun a' => .ADTSelector a' f') kf
+        | _, _ => none with
+      | some r => some r
+      | none => match S.fields1 f with
+        | some f' => un1 (lower S lc n Γ a) .any (fun a' => .ADTSelector a' f') .any
+        | none => none
     | .Tuple es => do
       let (es', ks) ← lowerTuple (lower S lc n Γ) es
       pure (.Tuple es', .tuple ks)

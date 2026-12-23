@@ -520,18 +520,19 @@ theorem vk_tuple {K : CMap} {C : Codes} {k : LK} {vs : List Value} {v' : Value}
       | mset _ _ | mmap _ _ _ _ => cases v' <;> simp [VK] at h
       | _ => cases hk
 
-/-- The kinds `ks` of the `n` fields of a construction of `c`, of the kind `k`: those of the
-constructor, at the kind of its datatype and at `.any`, or `.any` for each at `.any`. -/
-def FieldKs (K : CMap) (k : LK) (c : Id) (n : Nat) (ks : List LK) : Prop :=
+/-- The kinds `ks` of the `n` fields of a construction of `c`, of the kind `k`, that is lowered as
+at the type arguments `θ`: those of the constructor there, at the kind of its datatype and at
+`.any`, or `.any` for each at `.any`. -/
+def FieldKs (K : CMap) (k : LK) (c : Id) (θ : List Ty) (n : Nat) (ks : List LK) : Prop :=
   (k = .any ∧ ks = List.replicate n .any) ∨
-    ∃ s tps0, (k = .any ∨ k = .data s) ∧ K.kinds c = some (s, tps0, ks)
+    ∃ s, (k = .any ∨ k = .data s) ∧ K.kinds c θ = some (s, ks)
 
 /-- The lowering of a value of a datatype is a value of a datatype, whose fields are the
 lowerings of its fields. -/
 theorem vk_adt {K : CMap} {C : Codes} {k : LK} {c : Id} {tps : List Ty}
     {vs : List Value} {v' : Value} (h : VK K C k (.ADTV c tps vs) v') :
-    ∃ c' tps' vs' ks, v' = .ADTV c' tps' vs' ∧ K c = some c' ∧ FieldKs K k c vs.length ks ∧
-      VKs K C ks vs vs' := by
+    ∃ c' tps' vs' ks, v' = .ADTV c' tps' vs' ∧
+      (∃ θ, K c θ = some c' ∧ FieldKs K k c θ vs.length ks) ∧ VKs K C ks vs vs' := by
   cases k with
   | tuple _ | tupd _ _ => cases v' <;> simp [VK] at h
   | wrap _ => obtain ⟨_, _, h, -⟩ := h; cases h
@@ -546,18 +547,18 @@ theorem vk_adt {K : CMap} {C : Codes} {k : LK} {c : Id} {tps : List Ty}
   | int | prim | bool | bv _ _ | real | str => simp [VK, IsPrim] at h
   | data s =>
     obtain ⟨c', tps', tps0, ks, vs', rfl, hc, hk, hs⟩ := vk_adt_iff.mp h
-    exact ⟨_, _, _, _, rfl, hc, .inr ⟨s, _, .inr rfl, hk⟩, hs⟩
+    exact ⟨_, _, _, _, rfl, ⟨_, hc, .inr ⟨s, .inr rfl, hk⟩⟩, hs⟩
   | any =>
     cases h with
     | prim hp => simp [IsPrim] at hp
-    | adt hc hs => exact ⟨_, _, _, _, rfl, hc, .inl ⟨rfl, rfl⟩, anyRs_vks hs⟩
+    | adt hc hs => exact ⟨_, _, _, _, rfl, ⟨_, hc, .inl ⟨rfl, rfl⟩⟩, anyRs_vks hs⟩
     | kind hk h =>
       rename_i k
       have h := vk_iff_vkw.mpr h
       cases k with
       | data s =>
         obtain ⟨c', tps', tps0, ks, vs', rfl, hc, hk, hs⟩ := vk_adt_iff.mp h
-        exact ⟨_, _, _, _, rfl, hc, .inr ⟨s, _, .inl rfl, hk⟩, hs⟩
+        exact ⟨_, _, _, _, rfl, ⟨_, hc, .inr ⟨s, .inl rfl, hk⟩⟩, hs⟩
       | mset _ _ | mmap _ _ _ _ => cases v' <;> simp [VK] at h
       | _ => cases hk
 
@@ -662,7 +663,7 @@ def Unfold (O : Oracle) (P : Program) (K : CMap) (C : Codes) (env : Env) (k : LK
     match P with
     | .Program _ cs ss _ _ _ =>
       ∃ c tps vs c' tps' vs' ks c0 fields s0 tparams inv eq, v = .ADTV c tps vs ∧
-        v' = .ADTV c' tps' vs' ∧ K c = some c' ∧ FieldKs K k c vs.length ks ∧
+        v' = .ADTV c' tps' vs' ∧ (∃ θ, K c θ = some c' ∧ FieldKs K k c θ vs.length ks) ∧
         lookup_ctor cs c = .Ok (.Constructor c0 s fields) ∧
         lookup_sort ss s = .Ok (.Sort s0 tparams inv eq) ∧
         tps = erase_all (O.resolve_all (env_types env) args) ∧
@@ -729,8 +730,8 @@ theorem typed_unfold {P : Program} {K : CMap} {C : Codes} {env : Env} {k : LK} :
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
     obtain ⟨c, tps, vs, c0, fields, s0, tparams, inv, eq, rfl, hc, hs, htps, hp, hinv⟩ :=
       (has_type_adt hO hTW).mp h
-    obtain ⟨c', tps', vs', ks, rfl, hK, hf, hks⟩ := vk_adt hk
-    exact ⟨c, tps, vs, c', tps', vs', ks, c0, fields, s0, tparams, inv, eq, rfl, rfl, hK, hf, hc, hs,
+    obtain ⟨c', tps', vs', ks, rfl, hK, hks⟩ := vk_adt hk
+    exact ⟨c, tps, vs, c', tps', vs', ks, c0, fields, s0, tparams, inv, eq, rfl, rfl, hK, hc, hs,
       htps, lTypedPs_of hp hks, hinv⟩
   | .TypeParameter x, v, v', ⟨h, hk⟩ => by
     simp only [Unfold]
@@ -828,7 +829,7 @@ theorem typed_fold {P : Program} {K : CMap} {C : Codes} {env : Env} {k : LK} :
     revert h
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
     intro h
-    obtain ⟨c, tps, vs, c', tps', vs', ks, c0, fields, s0, tparams, inv, eq, rfl, rfl, -, -, hc, hs,
+    obtain ⟨c, tps, vs, c', tps', vs', ks, c0, fields, s0, tparams, inv, eq, rfl, rfl, -, hc, hs,
       htps, hp, hinv⟩ := h
     exact ⟨(has_type_adt hO hTW).mpr ⟨c, tps, vs, c0, fields, s0, tparams, inv, eq, rfl, hc, hs,
       htps, paramsTyped_of_lTypedPs hp, hinv⟩, hk⟩

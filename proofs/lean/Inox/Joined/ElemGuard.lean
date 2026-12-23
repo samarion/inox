@@ -362,14 +362,15 @@ section
 variable {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTWs : O.TypingWF Ps)
   (hTW : O.TypingWF P) {D : List Data}
   (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P) {ns : List Id} (hP : PlainData D ns P)
-  {K : CMap} {C : Codes} {CT : DCodes} {τ τs : List (Id × Id)} {ds : Id → Bool}
+  {K : CMap} {C : Codes} {CT : DCodes} {τ τs : List (Id × Id)} {ds : Insts}
   {M : List (Ty × Id)} {E : Env}
   (hW : ∀ c s, (∃ a, τ.lookup a = some c) → wrapOk D c s = true → ∀ i env',
     O.has_type P env' (.ADTV c [] [.IntV i]) (.ADTType s []) = true)
   (hDt : ∀ s, ds s = true → ∀ v v' w, O.has_type Ps E v (.ADTType s []) = true →
-    VK K C (.data s) v v' CT → trV D v' = trV D w → HasV D w (.ADTType (lowData M s) []) →
-      ∃ u, TypedAs D O P (.ADTType (lowData M s) []) w u)
-include hO hTWs hTW hD hF hPD hP hW hDt
+    VK K C (.data s) v v' CT → trV D v' = trV D w → HasV D w (.ADTType (lowData M s []) []) →
+      ∃ u, TypedAs D O P (.ADTType (lowData M s []) []) w u)
+  (hRi : ∀ s Us, ds.rich s Us = true → richIn M s Us = true)
+include hO hTWs hTW hD hF hPD hP hW hDt hRi
 
 mutual
 /-- A value `w` of the sort that a type `A` of the input is lowered to, with the SMT value of the
@@ -400,12 +401,19 @@ theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ 
         trV D (.ADTV c tps [.IntV i]) by simp only [trV]).trans ht, wrapOk_hasV hok.1.1 i,
         hW c s ⟨a, hc⟩ hok.1.1 i⟩
     · cases hok
-  | .ADTType s [], _, h, _, _, v, v', w, hv, hk, ht, hw => by
+  | .ADTType s Us, _, h, _, hm, v, v', w, hv, hk, ht, hw => by
     simp only [ekOf] at h
-    split at h <;> cases h
-    next hs =>
-    simp only [lowTy] at hw ⊢
-    exact hDt s hs v v' w hv hk ht hw
+    split at h
+    · next hr =>
+      simp only [mapsPlain, hRi s Us hr, Bool.not_true, Bool.false_or] at hm
+      have h1 := foInB_spec hm
+      exact hasV_typed hO hTW hD hPD hP _ _ _ (Nat.lt_succ_self _) hw h1.1 h1.2
+    · split at h <;> cases h
+      next hs =>
+      simp only [Bool.and_eq_true, List.isEmpty_iff] at hs
+      obtain ⟨rfl, hs⟩ := hs
+      simp only [lowTy] at hw ⊢
+      exact hDt s hs v v' w hv hk ht hw
   | .RefinementType _ T _, _, h, hok, hm, v, v', w, hv, hk, ht, hw =>
     ek_guard (A := T) h hok hm ((has_type_ref hO hTWs).mp hv).1 hk ht hw
   | .TupleType Ts, _, h, hok, hm, v, v', w, hv, hk, ht, hw => by
@@ -454,7 +462,7 @@ theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ 
     have h2 := foInB_spec hm.2
     simp only [lowTy] at hw ⊢
     exact hasV_typed hO hTW hD hPD hP _ _ _ (Nat.lt_succ_self _) hw ⟨h1.1, h2.1⟩ ⟨h1.2, h2.2⟩
-  | .ADTType _ (_ :: _), _, h, _, _, _, _, _, _, _, _, _ | .BagType _, _, h, _, _, _, _, _, _, _, _, _
+  | .BagType _, _, h, _, _, _, _, _, _, _, _, _
   | .FunctionType _ _, _, h, _, _, _, _, _, _, _, _, _ | .PropType, _, h, _, _, _, _, _, _, _, _, _
   | .PiType _ _, _, h, _, _, _, _, _, _, _, _, _
   | .SigmaType _ _, _, h, _, _, _, _, _, _, _, _, _ => by simp [ekOf] at h

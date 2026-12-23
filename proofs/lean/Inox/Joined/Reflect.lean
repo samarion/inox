@@ -397,7 +397,7 @@ def reflB (S : LSig) (K : Id → Bool) (F F' : Id → Option (List Id × Expr)) 
     | .Or (a :: es), .Or (a' :: es') =>
       re Γ a a' && lc Γ a a' .prim && re Γ (.Or es) (.Or es')
     | .FunctionInvocation f _ es, .FunctionInvocation g _ es' =>
-      match S.funs f, F f, F' g with
+      match S.funs f none, F f, F' g with
       | some (_, ks, _), some (ps, b), some (ys, b') =>
         args Γ es es' ks && decide ys.Nodup && decide (ps.length = es.length) &&
           re (Inox.Joined.lamBodyCtx (fun _ => none) ps ys ks) b b'
@@ -859,7 +859,7 @@ value are the same at, or function values of the same results: of the type that 
 taken at. -/
 def appReflB (R : InputRead) (L : Link) (g : Id) : Bool :=
   match L.appTy R g with
-  | some (.FunctionType Ts _) => Ts.all fun T => match paramKind L.τ (L.elemData R) L.fg (L.cg R) T with
+  | some (.FunctionType Ts _) => Ts.all fun T => match paramKind L.τ (L.ds R) L.fg (L.cg R) T with
     | .int | .prim | .bool => true
     | .code h | .fn h _ => tyBeq (erase (L.dTy R h)) (erase T)
     | _ => false
@@ -871,15 +871,15 @@ variable [FunTyping] {cd : Ty → Value → Int}
 /-- Arguments of the types of `appReflB` that are lowered to one value are of one class. -/
 theorem relTs_of_reflB {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hC : ClassCodes O R.program cd) : ∀ {Ts : List Ty} {xs vs us vs' : List Value},
-    (Ts.all fun T => match paramKind L.τ (L.elemData R) L.fg (L.cg R) T with
+    (Ts.all fun T => match paramKind L.τ (L.ds R) L.fg (L.cg R) T with
       | .int | .prim | .bool => true
       | .code h | .fn h _ => tyBeq (erase (L.dTy R h)) (erase T)
       | _ => false) = true →
-    Has (L.sig R).kinds (CodeTy O R L) (.tuple (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)))) (.TupleV xs) →
-    Has (L.sig R).kinds (CodeTy O R L) (.tuple (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)))) (.TupleV vs) →
-    VKs (L.sig R).cmap (codesT O R.program cd) (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R))) xs us (linkCT O cd R L) →
+    Has (L.sig R).kinds (CodeTy O R L) (.tuple (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R)))) (.TupleV xs) →
+    Has (L.sig R).kinds (CodeTy O R L) (.tuple (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R)))) (.TupleV vs) →
+    VKs (L.sig R).cmap (codesT O R.program cd) (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R))) xs us (linkCT O cd R L) →
     canonDs us = canonDs vs' →
-    VKs (L.sig R).cmap (codesT O R.program cd) (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R))) vs vs' (linkCT O cd R L) →
+    VKs (L.sig R).cmap (codesT O R.program cd) (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R))) vs vs' (linkCT O cd R L) →
     List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts →
     RelTs (CSame O R.program) (erase_all Ts) xs vs
   | [], xs, vs, _, _, _, hx, hv, _, _, _, _ => by
@@ -904,7 +904,7 @@ theorem relTs_of_reflB {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     simp only [List.all_cons, Bool.and_eq_true] at hT
     simp only [erase_all, RelTs]
     refine ⟨?_, relTs_of_reflB hO hC hT.2 hxs hvs h1.2 hss h2.2 hrs⟩
-    have prim : (paramKind L.τ (L.elemData R) L.fg (L.cg R) T).primLike = true →
+    have prim : (paramKind L.τ (L.ds R) L.fg (L.cg R) T).primLike = true →
         CSame O R.program (erase T) x v := by
       intro hk
       have hpx := has_primLike hk hx
@@ -916,8 +916,8 @@ theorem relTs_of_reflB {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
         rwa [canonD_prim hpx, canonD_prim hpv] at hs
       subst this
       exact .step (cstep_self hr)
-    have fn : ∀ h, (paramKind L.τ (L.elemData R) L.fg (L.cg R) T = .code h ∨
-        ∃ n, paramKind L.τ (L.elemData R) L.fg (L.cg R) T = .fn h n) → tyBeq (erase (L.dTy R h)) (erase T) = true →
+    have fn : ∀ h, (paramKind L.τ (L.ds R) L.fg (L.cg R) T = .code h ∨
+        ∃ n, paramKind L.τ (L.ds R) L.fg (L.cg R) T = .fn h n) → tyBeq (erase (L.dTy R h)) (erase T) = true →
         CSame O R.program (erase T) x v := by
       intro h hk he
       have hcx : CodeTy O R L h x := by
@@ -964,7 +964,7 @@ theorem appRefl_link {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   swap
   · cases hK
   next Ts U hT =>
-  have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
+  have hks : ks = Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R)) := by
     replace hg := (sig_apps_inv hg).2
     simp only [hT, Option.bind_some, funKinds, Option.map_some] at hg
     simp only [Option.some.injEq, Prod.mk.injEq] at hg

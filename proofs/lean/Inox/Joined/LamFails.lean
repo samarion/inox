@@ -108,7 +108,7 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
     (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k) {As : List Ty} {B' : Ty}
     (hpar : (sigOf q.eq).params = (c, .FunctionType As B') :: xs0) (hAs : xs0.map Prod.snd = As)
-    (hA : appReflB R L h = true) {cs : List Id}
+    (hA : appReflB R L h = true) {cs : List (Id × List Ty)}
     (hargs : lamArgsB D (L.sig R).ctors (L.sig R).kinds cs ks (xs0.map Prod.snd) = true)
     (hr : reflB (L.sig R) (appReflB R L) F F' 1000
       (lamBodyCtx Γ (param_ids ps) (xs0.map Prod.fst) ks) b (Inox.Bridge.bodyOf q.eq) = true)

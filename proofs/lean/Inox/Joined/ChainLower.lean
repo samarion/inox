@@ -35,7 +35,7 @@ theorem trl_inv {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
   cases h with
   | cons h t => exact ⟨h, t⟩
 
-theorem lowerT_unref {cd : Ty → Value → Int} {K : Id → Option Id} : ∀ (T : Ty) (v : Value),
+theorem lowerT_unref {cd : Ty → Value → Int} {K : Id → List Ty → Option Id} : ∀ (T : Ty) (v : Value),
     lowerT (pCs P) (pSs P) cd K (unrefTy T) v = lowerT (pCs P) (pSs P) cd K T v
   | .RefinementType _ T _, v => by simp only [unrefTy, lowerT]; exact lowerT_unref T v
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
@@ -62,7 +62,7 @@ def lowSpec : Ty → Value → Bool
   | _, _ => false
 
 theorem lowerT_dflt {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} {T : Ty} {v : Value} (h : lowSpec T v = false) :
+    {K : Id → List Ty → Option Id} {T : Ty} {v : Value} (h : lowSpec T v = false) :
     lowerT cs ss cd K T v = lowerV (cd T) K v := by
   cases T <;> cases v <;> simp_all [lowSpec, lowerT]
 
@@ -70,7 +70,7 @@ theorem lowSpec_erase {T : Ty} {v : Value} (h : lowSpec T v = false) : lowSpec (
   cases T <;> cases v <;> simp_all [lowSpec, erase]
 
 section
-variable {cs : List Constructor} {ss : List ADTSort} {c : Ty → Value → Int} {K : Id → Option Id}
+variable {cs : List Constructor} {ss : List ADTSort} {c : Ty → Value → Int} {K : Id → List Ty → Option Id}
 
 theorem ctorTys_erase_none {s d : Id} {tps : List Ty} (h : ctorTys cs ss s tps d = none) :
     ctorTys cs ss s (erase_all tps) d = none := by
@@ -131,7 +131,7 @@ end
 where function values of one step of a class have one code, and values of the types that are
 neither of tuples, nor of data, nor of function values are lowered alike. `A` and `Q` are what is
 known of the types and of the values, which their parts keep. -/
-theorem lowerT_ev {c : Ty → Value → Int} {K : Id → Option Id} {A : Ty → Prop} {Q : Value → Prop}
+theorem lowerT_ev {c : Ty → Value → Int} {K : Id → List Ty → Option Id} {A : Ty → Prop} {Q : Value → Prop}
     (hAt : ∀ Ts, A (.TupleType Ts) → ∀ T ∈ Ts, A T)
     (hAd : ∀ s tps c Fs, A (.ADTType s tps) → ctorTys (pCs P) (pSs P) s tps c = some Fs →
       ∀ T ∈ erase_all Fs, A T)

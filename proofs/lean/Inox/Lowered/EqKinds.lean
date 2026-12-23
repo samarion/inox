@@ -11,7 +11,7 @@ open Inox.Semantics
 open Inox.Encoded (IsPrim)
 
 /-- Values of the kind `k` compare as their lowerings do. -/
-def EqK (O : Oracle) (Ps P : Program) (T : Id → Option (Id × List Ty × List LK))
+def EqK (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (Id × List LK))
     (Cd : Id → Value → Prop) (K : CMap) (C : Codes) (CT : DCodes) (k : LK) : Prop :=
   ∀ {fuel : Int} {a a' b b' : Value} {r : Bool}, Has T Cd k a → Has T Cd k b → VK K C k a a' CT →
     VK K C k b b' CT → O.value_eq Ps fuel a b = .Ok r → O.value_eq P fuel a' b' = .Ok r
@@ -26,7 +26,7 @@ variable {O : Oracle} {CT : DCodes} {Ps P : Program} {Cd : Id → Value → Prop
   {K : CMap} {C : Codes}
 
 theorem eq_kept_cl (hO : O.Sound)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hE : ElCtors E K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hE : ElCtors E K.kinds)
     (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps) (hne : ∀ c, sort_equality P c = none)
     {k : LK} (hk : clK E F k = true) {fuel : Int} {a a' b b' : Value} {r : Bool}
     (ha : VH K.kinds Cd K C k a a' CT) (hb : VH K.kinds Cd K C k b b' CT)
@@ -37,7 +37,7 @@ theorem eq_kept_cl (hO : O.Sound)
 mutual
 /-- Values of the kinds whose equality the lowering keeps compare as their lowerings do. -/
 theorem eq_kept (hO : O.Sound)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hE : ElCtors E K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hE : ElCtors E K.kinds)
     (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps)
     (hne : ∀ c, sort_equality P c = none) :
     ∀ {k : LK}, eqLK E F k = true → ∀ {fuel : Int} {a a' b b' : Value} {r : Bool},
@@ -64,7 +64,7 @@ theorem eq_kept (hO : O.Sound)
     simp [eqLK] at hk
 /-- `eq_kept` of each component of two tuples. -/
 theorem eqs_kept (hO : O.Sound)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hE : ElCtors E K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hE : ElCtors E K.kinds)
     (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps)
     (hne : ∀ c, sort_equality P c = none) :
     ∀ {ks : List LK}, eqLKs E F ks = true → ∀ {fuel : Int}
@@ -119,7 +119,7 @@ mutual
 /-- Where the input's comparison of values without function values of the kinds whose equality the
 lowering keeps gets stuck, so does the comparison of their lowerings. -/
 theorem eq_kept_stuck (hO : O.Sound)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hE : ElCtors E K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hE : ElCtors E K.kinds)
     (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none) :
     ∀ {k : LK}, eqLKt E k = true → ∀ {fuel : Int} {a a' b b' : Value},
     VH K.kinds Cd K C k a a' CT → VH K.kinds Cd K C k b b' CT → O.value_eq Ps fuel a b = .Stuck →
@@ -145,7 +145,7 @@ theorem eq_kept_stuck (hO : O.Sound)
     simp [eqLKt] at hk
 /-- `eq_kept_stuck` of each component of two tuples. -/
 theorem eqs_kept_stuck (hO : O.Sound)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hE : ElCtors E K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hE : ElCtors E K.kinds)
     (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none) :
     ∀ {ks : List LK}, eqLKts E ks = true → ∀ {fuel : Int}
     {vs vs' ws ws' : List Value}, Has K.kinds Cd (.tuple ks) (.TupleV vs) →

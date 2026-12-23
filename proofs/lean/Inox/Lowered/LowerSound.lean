@@ -556,29 +556,25 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
     (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {f : Id} {tps : List Ty}
     {es : List Expr} {e' : Expr} {k : LK} (h : lowerUnint S rec f tps es = some (e', k)) :
     Lowers S Γ (.UninterpretedCall f tps es) e' k := by
-  have hunT : ∀ {tps : List Ty}, (match S.unintsT f with
-      | some (θ, c, g) =>
-        if tysAtB S.tenv tps θ then match S.apps g with
-          | some (ks, k0) => (argsAt rec es ks).map fun es' =>
-            (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k0)
-          | none => none
-        else none
+  have hunT : ∀ {tps : List Ty}, (match S.unintAt f tps with
+      | some (c, g) => match S.apps g with
+        | some (ks, k0) => (argsAt rec es ks).map fun es' =>
+          (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k0)
+        | none => none
       | none => none) = some (e', k) →
       Lowers S Γ (.UninterpretedCall f tps es) e' k := by
     intro tps h
-    rcases hu : S.unintsT f with _ | ⟨θ, c, g⟩ <;> rw [hu] at h
+    rcases hu : S.unintAt f tps with _ | ⟨c, g⟩ <;> rw [hu] at h
     · cases h
-    · simp only at h
-      split at h
-      · next ht =>
-        rcases hg : S.apps g with _ | ⟨ks, k0⟩ <;> rw [hg] at h
-        · cases h
-        · simp only at h
-          obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
-          simp only [Prod.mk.injEq] at he
-          obtain ⟨rfl, rfl⟩ := he
-          exact .unintT hu (tysAt_of ht) hg (argsAt_lowers hrec hes)
+    · obtain ⟨θ, hu, ht⟩ := unintAt_spec hu
+      simp only at h
+      rcases hg : S.apps g with _ | ⟨ks, k0⟩ <;> rw [hg] at h
       · cases h
+      · simp only at h
+        obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
+        simp only [Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        exact .unintT hu ht hg (argsAt_lowers hrec hes)
   cases tps with
   | nil =>
     simp only [lowerUnint] at h
@@ -957,13 +953,10 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     case FunctionInvocation f tps es =>
       split at h
       · rename_i g ks k0 hf
-        split at h
-        · rename_i hi
-          simp only [Option.bind_eq_some_iff,
-            Option.some.injEq, Prod.mk.injEq] at h
-          obtain ⟨_, hes, rfl, rfl⟩ := h
-          exact .call hf (finstOk_spec hi) (argsAt_lowers ihr hes)
-        · cases h
+        simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨_, hes, rfl, rfl⟩ := h
+        obtain ⟨o, ho, hi⟩ := funAt_spec hf
+        exact .call ho hi (argsAt_lowers ihr hes)
       · split at h
         · rename_i g ks k0 hf
           split at h
@@ -992,45 +985,41 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
           simp only [Prod.mk.injEq] at he
           obtain ⟨rfl, rfl⟩ := he
-          exact .adt hc (argsAt_lowers ihr hes) (subAny_map es) hni
+          exact .adt (ctorAt_spec hc) (argsAt_lowers ihr hes) (subAny_map es) hni
         split at h
-        · next s tps0 ks hk =>
+        · next s ks hk =>
+          obtain ⟨hcl, hk⟩ := kindsAt_spec hk
           split at h
-          · next hc0 =>
-            simp only [Bool.and_eq_true] at hc0
-            obtain ⟨hcl, htp⟩ := hc0
-            split at h
-            · next es' hes =>
-              simp only [Option.some.injEq, Prod.mk.injEq] at h
-              obtain ⟨rfl, rfl⟩ := h
-              exact .adtData hc hk ⟨hcl, tysEqB_eq htp⟩ (argsAt_lowers ihr hes) hni
-            · exact hany h
+          · next es' hes =>
+            simp only [Option.some.injEq, Prod.mk.injEq] at h
+            obtain ⟨rfl, rfl⟩ := h
+            exact .adtData (ctorAt_spec hc) hk hcl (argsAt_lowers ihr hes) hni
           · exact hany h
         · exact hany h
       · cases h
     case IsConstructor =>
       split at h
-      · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .isCtor (by assumption) (ihk ha)
-      · cases h
+      · next hr =>
+        cases h
+        obtain ⟨s, -, h⟩ := List.exists_of_findSome?_eq_some hr
+        split at h
+        · next hc => obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .isCtorData hc (ihk ha)
+        · cases h
+      · split at h
+        · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .isCtor (by assumption) (ihk ha)
+        · cases h
     case ADTSelector a f =>
       split at h
-      · next f' hf =>
-        have hfb : (if (S.fieldKinds f).all (Sub ·.2 .any) then
-            un1 (lower S lc n Γ a) .any (fun a' => .ADTSelector a' f') .any else none) =
-              some (e', k) → Lowers S Γ (.ADTSelector a f) e' k := by
-          intro hr
-          split at hr
-          · next hs =>
-            obtain ⟨_, ha, rfl, rfl⟩ := un1_spec hr
-            exact .sel hf hs (ihk ha)
-          · cases hr
+      · next hr =>
+        cases h
+        obtain ⟨s, -, h⟩ := List.exists_of_findSome?_eq_some hr
         split at h
-        · next s kf hfk =>
-          split at h
-          · next a' ha => cases h; exact .selData hf hfk (ihk ha)
-          · exact hfb h
-        · exact hfb h
-      · cases h
+        · next hf hk =>
+          obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .selData hf hk (ihk ha)
+        · cases h
+      · split at h
+        · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .sel (by assumption) (ihk ha)
+        · cases h
     case Tuple es =>
       obtain ⟨es', ks, h1, rfl, rfl⟩ := h
       exact lowerTuple_lowers ihr h1

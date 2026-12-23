@@ -156,7 +156,7 @@ def ctxK (tenv : List TypeBinding) : List CVar → List (Id × SK)
 
 /-- What `build` reads: the datatypes of the query, the functions, the constructors and
 the sorts of the input, the names of
-the constructors that these are lowered to, the functions of the query and its typing symbols, the
+the constructors that these are lowered to at their type arguments, the functions of the query and its typing symbols, the
 functions of the input whose calls have values, and the translation of its predicates. -/
 structure BuildSig where
   data : List Data
@@ -228,11 +228,13 @@ def adtAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) 
   | some d, .Ok (.Sort _ tparams none _) => if 2 < selDepth z then [] else (List.range d.ctors.length).flatMap fun i =>
     match d.ctors[i]?, ctorCond z (nm d.name) d.decl i with
     | some (c', fs'), some cond =>
-      match c.ctors.find? fun | .Constructor cn s _ => c.names cn == some c' && s == sI with
+      match c.ctors.find? fun
+        | .Constructor cn s _ =>
+          c.names cn (erase_all (Intended.resolveA tenv args)) == some c' && s == sI with
       | some (.Constructor cn _ _) => match lookup_ctor c.ctors cn with
         | .Ok (.Constructor _ s1 fields) =>
-          match fieldKinds c.names k cn fs'.length with
-          | some ks => if s1 = sI ∧ c.names cn = some c' then
+          match fieldKinds c.names k cn (erase_all (Intended.resolveA tenv args)) fs'.length with
+          | some ks => if s1 = sI ∧ c.names cn (erase_all (Intended.resolveA tenv args)) = some c' then
               (fieldAlts rec full (fieldT (nm d.name) d.decl i z) (bind_types tparams args tenv) []
                 0 ks fields (fs'.map Prod.snd)).map (cond ++ ·)
             else []
@@ -498,17 +500,19 @@ theorem vk_of_tupKinds {K : CMap} {CT : DCodes} {k : LK} {n : Nat} {ks : List LK
   · exact vk_any.mpr (.tuple (vks_rep_any h))
 
 /-- A construction of fields that are lowered at the kinds of `fieldKinds` is so at the kind. -/
-theorem vk_of_fieldKinds {K : CMap} {CT : DCodes} {k : LK} {cn c' : Id} {n : Nat} {ks : List LK}
-    (hk : fieldKinds K k cn n = some ks) (hc : K cn = some c') {vs ws : List Value}
+theorem vk_of_fieldKinds {K : CMap} {CT : DCodes} {k : LK} {cn c' : Id} {θ : List Ty} {n : Nat}
+    {ks : List LK} (hk : fieldKinds K k cn θ n = some ks) (hc : K cn θ = some c') {vs ws : List Value}
     {tps tps' : List Ty} (h : VKs K C ks vs ws CT) :
     VK K C k (.ADTV cn tps vs) (.ADTV c' tps' ws) CT := by
   unfold fieldKinds at hk
   split at hk
-  · next hN =>
-    split at hk <;> cases hk
-    next hs =>
-      subst hs
-      exact vk_data.mpr (.mk hc hN (vks_rels.mp h))
+  · split at hk
+    · next hN =>
+      split at hk <;> cases hk
+      next hs =>
+        subst hs
+        exact vk_data.mpr (.mk hc hN (vks_rels.mp h))
+    · cases hk
   · split at hk <;> cases hk
     exact vk_any.mpr (.adt hc (vks_rep_any h))
   · cases hk
@@ -790,7 +794,8 @@ theorem adtAlts_ok (hD : DataOk c.data) {rec : Alts}
                 (fun _ _ _ _ _ => rfl) hvs hsel hG1 with
                 ⟨g, hg, hgt⟩ | ⟨vs, ws', hp, hrs, hes, hfs⟩
               · exact .inl ⟨g, List.mem_append_right _ hg, hgt⟩
-              · refine .inr ⟨.ADTV cn (erase_all (O.resolve_all tenv args)) vs, .ADTV c' [] ws',
+              · rw [← Intended.soundRest_resolve_all_eq hO.toSoundRest] at hK hks
+                refine .inr ⟨.ADTV cn (erase_all (O.resolve_all tenv args)) vs, .ADTV c' [] ws',
                   ?_, fun h => ⟨?_, vk_of_fieldKinds hks hK (hfs h).2⟩, ?_,
                   vk_of_fieldKinds hks hK hrs⟩
                 · rw [he]; simp only [trV, hc2, trVs_eq, hes]

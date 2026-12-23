@@ -20,7 +20,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Encoded (IsPrim)
 
 theorem cks_mem {cs : List Constructor} {ss : List ADTSort} {G : Id → Bool} {Fn : LK → Ty → Bool}
-    {D : Id → List Ty → Bool} : ∀ {ks : List LK} {Ts : List Ty}, cks cs ss G Fn D ks Ts = true →
+    {D : Id → Id → List Ty → Bool} : ∀ {ks : List LK} {Ts : List Ty}, cks cs ss G Fn D ks Ts = true →
       ∀ T ∈ Ts, ∃ k, ck cs ss G Fn D k T = true
   | [], [], _ => by simp
   | k :: ks, T :: Ts, h => by
@@ -34,11 +34,12 @@ theorem foTy_of_keyTy {ss : List ADTSort} {S : List Id} {K : Ty} (h : keyTy K = 
 
 /-- The constructor of values of a type of `ckSort` that a kind reads, with the kinds and the types
 of its fields. -/
-theorem ckSort_ctor {P : Program} {G : Id → Bool} {Fn : LK → Ty → Bool} {D : Id → List Ty → Bool}
-    {K : Id → Option (Id × List Ty × List LK)} {s : Id} {tps : List Ty}
-    (h : ckSort P G Fn D K s tps = true) {c : Id} {Fs : List Ty}
+theorem ckSort_ctor {P : Program} {G : Id → Bool} {Fn : LK → Ty → Bool} {D : Id → Id → List Ty → Bool}
+    {K : Id → List Ty → Option (Id × List LK)} {i s : Id} {tps : List Ty}
+    (h : ckSort P G Fn D K i s tps = true) {c : Id} {Fs : List Ty}
     (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) :
-    ∃ s1 tps1 ks, K c = some (s1, tps1, ks) ∧ cks (pCs P) (pSs P) G Fn D ks (erase_all Fs) = true := by
+    ∃ ks, K c tps = some (i, ks) ∧
+      cks (pCs P) (pSs P) G Fn D ks (erase_all Fs) = true := by
   simp only [ckSort, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨c0, fs, hlk⟩ : ∃ c0 fs, lookup_ctor (pCs P) c = .Ok (.Constructor c0 s fs) := by
     unfold ctorTys at hF
@@ -53,7 +54,11 @@ theorem ckSort_ctor {P : Program} {G : Id → Bool} {Fn : LK → Ty → Bool} {D
   have h := h.2 _ hm
   simp only [bne_self_eq_false, Bool.false_or, hF] at h
   split at h
-  · next s1 tps1 ks Fs' hk hF' => cases hF'; exact ⟨_, _, _, hk, h⟩
+  · next i' ks Fs' hk hF' =>
+    cases hF'
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, h'⟩ := h
+    exact ⟨_, hk, h'⟩
   · cases h
 
 /-! ## Values of first-order types -/
@@ -129,8 +134,8 @@ theorem foV_of_fo {P : Program} {T : Ty} {v : Value} (hT : FoTy P T)
 
 section
 variable {O : Oracle} {P : Program} {G : Id → Bool}
-  {Fn : LK → Ty → Bool} {D : Id → List Ty → Bool} {K : CMap} {C : Codes} {CT CT' : DCodes}
-  (hD : ∀ s tps, D s tps = true → ckSort P G Fn D K.kinds s tps = true)
+  {Fn : LK → Ty → Bool} {D : Id → Id → List Ty → Bool} {K : CMap} {C : Codes} {CT CT' : DCodes}
+  (hD : ∀ i s tps, D i s tps = true → ckSort P G Fn D K.kinds i s tps = true)
 
 include hD in
 /-- The types of `ck` are of `CmpTy`. -/
@@ -144,13 +149,13 @@ theorem cmpTy_of_ck {k : LK} {T : Ty} (h : ck (pCs P) (pSs P) G Fn D k T = true)
   unfold ck at h
   split at h
   · exact fun T hT => .inr (cks_mem h T hT)
-  · next s s' tps =>
-    simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-    rcases h with ⟨rfl, h⟩ | h
-    · have hs := hD _ _ h
+  · next i s tps =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | h
+    · have hs := hD _ _ _ h
       refine ⟨?_, fun c Fs hF F hm => ?_⟩
       · simp only [ckSort, Bool.and_eq_true, Bool.not_eq_true'] at hs; exact hs.1
-      · obtain ⟨_, _, _, -, hk⟩ := ckSort_ctor hs hF
+      · obtain ⟨_, -, hk⟩ := ckSort_ctor hs hF
         exact .inr (cks_mem hk F hm)
     · exact hfo h.2
   · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
@@ -161,7 +166,7 @@ theorem cmpTy_of_ck {k : LK} {T : Ty} (h : ck (pCs P) (pSs P) G Fn D k T = true)
   · simp only [Bool.and_eq_true] at h; exact hfo h.2
 
 /-- Values of a first-order type and kind that are lowered to equal values are of one class. -/
-theorem fo_csame (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hG : FoCtors G K.kinds)
+theorem fo_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hG : FoCtors G K.kinds)
     {k : LK} {U : Ty} {x y a b : Value} (hk : foK G k = true) (hT : FoTy P U)
     (hx : TCV O P U x) (hy : TCV O P U y) (h1 : VK K C k x a CT) (h2 : VK K C k y b CT')
     (hc : canonD a = canonD b) : CSame O P U x y := by
@@ -186,7 +191,8 @@ theorem lookupK_eq_mget {xs : List MapEntry} {d a : Value} : lookupK (eqKey a) x
 include hD in
 /-- Values of a kind and a type of `ck` that are lowered to equal values are of one class, where
 function values are. -/
-theorem ck_csame (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hG : FoCtors G K.kinds)
+theorem ck_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hKF : KindsFn K.kinds)
+    (hG : FoCtors G K.kinds)
     (hFn : ∀ {k Ts U x y a b}, Fn k (.FunctionType Ts U) = true → TCV O P (.FunctionType Ts U) x →
       TCV O P (.FunctionType Ts U) y → VK K C k x a CT → VK K C k y b CT' → canonD a = canonD b →
         CSame O P (.FunctionType Ts U) x y) :
@@ -231,25 +237,26 @@ theorem ck_csame (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (h
       simp only [canonD, Value.TupleV.injEq] at hc
       simp only [Value.TupleV.sizeOf_spec] at hs
       exact csame_tuple (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hk tl tl' h1 h2 hc)
-    · next s s' tps =>
-      simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hk
-      rcases hk with ⟨rfl, hk⟩ | hk
-      · obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt tx
-        obtain ⟨d, ys, Fs', rfl, hF', ty⟩ := tcv_adt ty
+    · next i s tps =>
+      simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
+      rcases hk with hk | hk
+      · obtain ⟨c, xs, Fs, rfl, hF, tx'⟩ := tcv_adt tx
+        obtain ⟨d, ys, Fs', rfl, hF', ty'⟩ := tcv_adt ty
         obtain ⟨c', _, _, ks, as, rfl, hc1, hk1, r1⟩ := vk_adt_iff.mp h1
         obtain ⟨d', _, _, ks', bs, rfl, hd1, hk2, r2⟩ := vk_adt_iff.mp h2
         simp only [canonD, Value.ADTV.injEq] at hc
         obtain ⟨rfl, -, hc⟩ := hc
-        cases hK _ _ _ hc1 hd1
-        rw [hk1] at hk2; cases hk2
+        cases hK _ _ _ _ _ hc1 hd1
         rw [hF] at hF'; cases hF'
-        have hsc := hD _ _ hk
-        obtain ⟨_, _, _, hk3, hks⟩ := ckSort_ctor hsc hF
-        rw [hk1] at hk3; cases hk3
+        have hsc := hD _ _ _ hk
+        obtain ⟨_, hk3, hks⟩ := ckSort_ctor hsc hF
+        obtain rfl := hKF hk1 hk3
+        obtain rfl := hKF hk2 hk3
+        rw [hk1] at hk2 hk3; cases hk2; cases hk3
         simp only [Value.ADTV.sizeOf_spec] at hs
         exact csame_adt hF (by simp only [ckSort, Bool.and_eq_true, Bool.not_eq_true'] at hsc; exact hsc.1)
-          (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hks tx ty r1 r2 hc)
-      · exact fo_csame hK hG (k := .data s) (by simpa only [foK] using hk.1) hk.2 tx ty h1 h2 hc
+          (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hks tx' ty' r1 r2 hc)
+      · exact fo_csame hK hG (k := .data i) (by simpa only [foK] using hk.1) hk.2 tx ty h1 h2 hc
     · next A e T =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
       rcases hk with hk | hk
