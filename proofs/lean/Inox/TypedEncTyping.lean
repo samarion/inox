@@ -484,6 +484,10 @@ structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List A
   call : ∀ g tps nm itps ts u, find_instance gt g tps = some (.Instance nm itps ts u) →
     ∃ nm' itps' ts' u', find_instance gt' g (encTys N tps) = some (.Instance nm' itps' ts' u') ∧
       erase_all ts' = encTys N (erase_all ts) ∧ erase u' = encTy N (erase u)
+  /-- So do those of the uninterpreted functions. -/
+  ucall : ∀ f tps nm itps ts u, find_interp gt f tps = some (.Interp nm itps ts u) →
+    ∃ nm' itps' ts' u', find_interp gt' f (encTys N tps) = some (.Interp nm' itps' ts' u') ∧
+      erase_all ts' = encTys N (erase_all ts) ∧ erase u' = encTy N (erase u)
   /-- The encoder's trees, at the types of elements with an equality. -/
   treeSel : ∀ t, erase t = t →
     selector_type cs' ss' N.wbag [encTy N t] N.tree = some (.ADTType N.bag [encTy N t])
@@ -1524,7 +1528,9 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     cases hfi : find_instance gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨nm, itps, ts, u⟩ := inst
+      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ := inst
+      rotate_left
+      · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
       | some ats =>
@@ -1614,7 +1620,25 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
               rw [type_of]
               simp [htps, hfi, type_of_list, em, ea, eb, hts, hu]
             · cases hT
-  | UninterpretedCall _ _ _ => simp [type_of] at hT
+  | UninterpretedCall g tps args =>
+    simp only [type_of] at hT
+    cases hfi : find_interp gt g (erase_all (subst_types sub tps)) with
+    | none => simp [hfi] at hT
+    | some inst =>
+      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ := inst
+      · simp [hfi] at hT
+      cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
+      | none => simp [hfi, hats] at hT
+      | some ats =>
+        simp only [hfi, hats] at hT
+        split at hT
+        · cases hT; rename_i h; subst h
+          obtain ⟨-, eargs⟩ := ihtl args hats
+          obtain ⟨nm', itps', ts', u', hfi', hts', hu'⟩ := hF.ucall g _ nm itps ts u hfi
+          refine ⟨erase_erase u, ?_⟩
+          simp only [enc]; rw [type_of]
+          simp [eraseAll_subst_enc, hfi', eargs, hts', hu']
+        · cases hT
   | Error => simp [type_of] at hT
   | Lambda ps b =>
     simp only [type_of] at hT

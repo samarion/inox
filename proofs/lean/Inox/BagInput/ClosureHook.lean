@@ -8,8 +8,8 @@ import Inox.BagInput.ProgFitCheck
 /-!
 # The hook of closures of `Ann` for a coverage
 
-`closureHook_of` gives the hook of closures of `annHooks_declared`: for a pure closure, `gapFree` from
-`pure_expr` (`gapFree_pure`), the signature from `closureFit_nil`, and `bagsOk` as given; for the
+`closureHook_of_fit` gives the hook of closures of `annHooks_declared`: for a pure closure, `gapFree` from
+`pure_expr` (`gapFree_pure`), the signature from `closureFit_nil_of`, and `bagsOk` as given; for the
 closures of the lambdas of the input, `LamEnc` from `lamEnc_of`; and at the captured types, the
 types without the datatype of the encoder or propositions, from `declared_params` where the
 datatype of the encoder isn't a sort of the program.
@@ -226,7 +226,7 @@ theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : 
     (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
-    (hgtB : ∀ g us ts u, Inst.Instance g us ts u ∈ gt → noBag C.names u = true)
+    (hgtB : InstResults (noBag C.names) gt)
     {ts : List Ty} {u : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vars : List Binding} (hD : declared_type R0.sorts (.FunctionType ts u) = true)
     (hc : value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
@@ -269,22 +269,6 @@ theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : 
     simp only [env_subst, subst_nils] at this hT hF
     exact ⟨Te, hT, hF, this (List.all_eq_true.2 hpk)⟩
 
-
-/-- `pureEnc_of_fit` at the `Fit` of `fit_of`. -/
-theorem pureEnc_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true) (hO : O.Sound)
-    (hgt : instances_ok R0.program gt gt = true) (har : sortArityCheck C R0 = true)
-    (hgen : EqSorts C R0.sorts (eq_sorts R0.ctors R0.sorts true))
-    (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
-    (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
-      (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
-    (hgtB : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag C.names u = true)
-    {ts : List Ty} {u : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
-    {vars : List Binding} (hD : declared_type R0.sorts (.FunctionType ts u) = true)
-    (hc : value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
-      (.ClosureV ps b (.Env tys vars)) = true) :
-    PureEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.ctors R0.sorts
-      (Pin fs R0.ctors R0.sorts is' eqv ft) gt L u ps b tys vars :=
-  pureEnc_of_fit hel (fitAll_of hel hf) hO hgt har hgen hW hcs hgtB hD hc
 end Pure
 
 /-- The types of the context of an entry, in a substitution, are those of the entry's own
@@ -362,7 +346,7 @@ theorem annHooks_declared {C : Coverage} (hel : elemsOk C.plain = true) {O : Ora
   closure := hclo
 
 /-- The hook of closures of `annHooks_declared` for a coverage. Pure closures take theirs from
-`pureEnc_of`; the closures of the lambdas `L` take `LamEnc` as given (`lamEnc_of` gives it from a
+`pureEnc_of_fit`; the closures of the lambdas `L` take `LamEnc` as given (`lamEnc_of` gives it from a
 certificate); the captured values of a pure closure have declared types, and those of an entry of
 `L` have the types of its context, which are declared, in a declared substitution. -/
 theorem closureHook_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : O.Sound)
@@ -371,7 +355,7 @@ theorem closureHook_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (h
     (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
-    (hgtB : ∀ g us ts u, Inst.Instance g us ts u ∈ gt → noBag C.names u = true)
+    (hgtB : InstResults (noBag C.names) gt)
     (hlam : ∀ ts u ps b tys vars, declared_type R0.sorts (.FunctionType ts u) = true →
       value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
         (.ClosureV ps b (.Env tys vars)) = true →
@@ -394,29 +378,6 @@ theorem closureHook_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (h
   · simp only [program_sorts] at hd hdc
     obtain ⟨T, hT, rfl⟩ := ctx_type_entry _ ht
     exact declared_erase _ _ (declared_subst (fun _ _ h => declared_ctx_type hd h) _ (declared_mem hdc hT))
-
-/-- `closureHook_of_fit` at the `Fit` of `fit_of`. -/
-theorem closureHook_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true) (hO : O.Sound)
-    (hgt : instances_ok R0.program gt gt = true) (har : sortArityCheck C R0 = true)
-    (hgen : EqSorts C R0.sorts (eq_sorts R0.ctors R0.sorts true))
-    (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
-    (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
-      (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
-    (hgtB : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag C.names u = true)
-    (hlam : ∀ ts u ps b tys vars, declared_type R0.sorts (.FunctionType ts u) = true →
-      value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
-        (.ClosureV ps b (.Env tys vars)) = true →
-      LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) (Pin fs R0.ctors R0.sorts is' eqv ft) gt L QL ps b tys) :
-    ∀ ts u ps b tys vars, declared_type R0.sorts (.FunctionType ts u) = true →
-      value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
-        (.ClosureV ps b (.Env tys vars)) = true →
-      PureEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.ctors R0.sorts
-          (Pin fs R0.ctors R0.sorts is' eqv ft) gt L u ps b tys vars ∧
-        LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) (Pin fs R0.ctors R0.sorts is' eqv ft) gt L QL ps b tys ∧
-        ∀ c x t, PureCtx O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L u ps b tys vars c ∨
-              LamCtx O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L u ps b tys vars c →
-          ctx_type c x = some t → declared_type R0.sorts (erase t) = true :=
-  closureHook_of_fit hel (fitAll_of hel hf) hO hgt har hgen hW hcs hgtB hlam
 
 end Hook
 

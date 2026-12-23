@@ -1416,7 +1416,7 @@ theorem contractResults_ok (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R
   refine .inr ?_
   obtain ⟨n, a, bs0, hbs0, hev, hres⟩ := contract_call hO hTW hL.interps htot hd hok hvs
   simp only [contractOk, Bool.and_eq_true, decide_eq_true_eq] at hok
-  obtain ⟨⟨⟨⟨-, hnd⟩, -⟩, -⟩, hat⟩ := hok
+  obtain ⟨⟨⟨⟨⟨-, hnd⟩, -⟩, -⟩, hat⟩, -⟩ := hok
   have hidl := bind_all_length hbs0
   have hlen := Inox.Lowered.vks_length hvks
   obtain ⟨m, q, hq, hvk⟩ := def_call hO hRsp hTW hL hf (θ := o.getD [])

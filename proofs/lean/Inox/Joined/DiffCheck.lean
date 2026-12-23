@@ -312,6 +312,7 @@ theorem no_solution_withWits {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
     (hE : ds = [] ∨ R.extEq = true)
     (h : ∀ (is : List Interpretation), InputRead.InterpsTyped O { R.addVarsL ds with interps := is } →
       O.TypingWF { R.addVarsL ds with interps := is }.program →
+      KeepsAdmitted O { R.addVarsL ds with interps := is }.program →
       ∀ vs, WitFIn O { R.addVarsL ds with interps := is } (L.addWits ds) vs →
         ¬ InputSolution O { R.addVarsL ds with interps := is } vs) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
@@ -323,6 +324,7 @@ theorem no_solution_withWits {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
   intro is hit hTW hKA vs hparts
   have h' := h is (by rw [← addVarsL_interps]; exact interpsTyped_addVarsL ds hit)
     (by rw [← addVarsL_interps, addVarsL_program]; exact hTW)
+    (by rw [← addVarsL_interps, addVarsL_program]; exact hKA)
   rcases hE with rfl | hx
   · refine h' vs fun bs hbs => ⟨fun p hp => by simp [Link.addWits] at hp, fun d hd => ?_⟩
     have := hparts bs hbs [] d hd
