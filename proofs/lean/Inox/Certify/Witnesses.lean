@@ -219,8 +219,8 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : 
 
 /-- The variables of the query that name lambdas hold function values of the types of `lamRefs`,
 whose applications have values where `lamRefsD` says so. -/
-theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
-    {r : TermSteps} (hTW : O.TypingWF R.program) {L0 L : Link} {G : Graph} {vs : List Value}
+theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+    {R : InputRead} {r : TermSteps} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L0 L : Link} {G : Graph} {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs)
@@ -237,7 +237,7 @@ theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : I
     · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hp
       obtain ⟨h1, h2⟩ := valLamRefs_closed t ht
       obtain ⟨bs', hc, f, f', hf⟩ :=
-        valLamRefs_hold hO hTW (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
+        valLamRefs_hold hO hRsp hTW hit (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
       rw [h2] at hc
       cases bs' with
       | nil => exact ⟨h1, h2, f, f', h1 ▸ hf, fun _ h => by cases h⟩
