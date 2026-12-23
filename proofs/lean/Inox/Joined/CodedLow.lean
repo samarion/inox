@@ -228,17 +228,17 @@ theorem low_tuple {xs : List Value} {a : Value} (h : VK K C k (.TupleV xs) a CT)
 /-- Data is lowered to data of the lowerings of its fields. -/
 theorem low_adt {c : Id} {t : List Ty} {xs : List Value} {a : Value}
     (h : VK K C k (.ADTV c t xs) a CT) :
-    ∃ c' t' ks as, a = .ADTV c' t' as ∧ K c t = some c' ∧ VKs K C ks xs as CT := by
+    ∃ c' t' ks as, a = .ADTV c' t' as ∧ (∃ θ, K c θ = some c') ∧ VKs K C ks xs as CT := by
   have data : ∀ {s}, VK K C (.data s) (.ADTV c t xs) a CT →
-      ∃ c' t' ks as, a = .ADTV c' t' as ∧ K c t = some c' ∧ VKs K C ks xs as CT := fun h => by
+      ∃ c' t' ks as, a = .ADTV c' t' as ∧ (∃ θ, K c θ = some c') ∧ VKs K C ks xs as CT := fun h => by
     cases vk_data.mp h with
-    | mk hc hk hs => exact ⟨_, _, _, _, rfl, hc, hs⟩
+    | mk hc hk hs => exact ⟨_, _, _, _, rfl, ⟨_, hc⟩, hs⟩
   cases k with
   | any =>
     simp only [VK] at h
     cases h with
     | prim h => simp [IsPrim] at h
-    | adt hc hs => exact ⟨_, _, _, _, rfl, hc, anyRs_vks hs⟩
+    | adt hc hs => exact ⟨_, _, _, _, rfl, ⟨_, hc⟩, anyRs_vks hs⟩
     | @kind k _ _ hk h =>
       have h := vk_iff_vkw.mpr h
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
@@ -534,8 +534,8 @@ theorem low_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
     case ADTType s tps =>
       obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt tu
       obtain ⟨d, ys, Fs', rfl, hF', ty⟩ := tcv_adt tv
-      obtain ⟨c', _, ks, as, rfl, hc1, h1⟩ := low_adt hu
-      obtain ⟨d', _, ks', bs, rfl, hd1, h2⟩ := low_adt hv
+      obtain ⟨c', _, ks, as, rfl, ⟨_, hc1⟩, h1⟩ := low_adt hu
+      obtain ⟨d', _, ks', bs, rfl, ⟨_, hd1⟩, h2⟩ := low_adt hv
       simp only [canonD, Value.ADTV.injEq] at hc
       obtain ⟨rfl, -, hc⟩ := hc
       cases hK _ _ _ _ _ hc1 hd1
@@ -639,8 +639,8 @@ theorem low_eq (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some 
     case ADTType s tps =>
       obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt tu
       obtain ⟨d, ys, Fs', rfl, hF', ty⟩ := tcv_adt tv
-      obtain ⟨c', _, ks, as, rfl, hc1, h1⟩ := low_adt hu
-      obtain ⟨d', _, ks', bs, rfl, hd1, h2⟩ := low_adt hv
+      obtain ⟨c', _, ks, as, rfl, ⟨_, hc1⟩, h1⟩ := low_adt hu
+      obtain ⟨d', _, ks', bs, rfl, ⟨_, hd1⟩, h2⟩ := low_adt hv
       simp only [canonD, Value.ADTV.injEq] at hc
       obtain ⟨rfl, -, hc⟩ := hc
       cases hK _ _ _ _ _ hc1 hd1
@@ -668,7 +668,7 @@ inductive Coded (O : Oracle) (P : Program) (cd : Ty → Value → Int) (K : CMap
       (h : CodeOf O P cd (.FunctionType Ts U) v j) : Coded O P cd K CT (.FunctionType Ts U) v v'
   | tuple {Ts : List Ty} {xs ys : List Value} {v' : Value} (ht : TupleOf v' ys)
       (h : CodedL O P cd K CT Ts xs ys) : Coded O P cd K CT (.TupleType Ts) (.TupleV xs) v'
-  | adt {s c c' : Id} {tps t t' Fs : List Ty} {xs ys : List Value} (hc : K c t = some c')
+  | adt {s c c' : Id} {tps t t' θ Fs : List Ty} {xs ys : List Value} (hc : K c θ = some c')
       (hs : sortEq (pSs P) s = false) (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
       (h : CodedL O P cd K CT (erase_all Fs) xs ys) :
       Coded O P cd K CT (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)

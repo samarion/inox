@@ -7279,8 +7279,8 @@ theorem param_ids_types_length : ∀ ps : List Param, (param_ids ps).length = (p
   | .Param _ _ :: ps => by simp [param_ids, param_types, param_ids_types_length ps]
 
 /-- The arguments of parameters of types of `argL` are of them, whatever the refinements. -/
-theorem argOfs_argL {O : Oracle} {R : InputRead} {S : List Id} {A : Id → List Ty}
-    {τ : List (Id × Id)} {ds : Id → Bool} {fo : Ty → Bool}
+theorem argOfs_argL {O : Oracle} {R : InputRead} {S : List Id} {A : Insts}
+    {τ : List (Id × Id)} {ds : Insts} {fo : Ty → Bool}
     (hS : S.all (plainSort R.ctors R.sorts S A) = true)
     (hfo : ∀ T, fo T = true → FoTy R.program (erase T)) {vs : List Value} {Ts : List Ty} (hT : ∀ T ∈ Ts, argL S A τ ds fo T = true)
     (h : List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v) vs Ts) :
@@ -7340,7 +7340,8 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
     (hCs : ∀ T, isFnTy T = false → Cs T = C) {D : List Data} (hD : DataOk D) {Q : List Id}
     (hQ : Q.all (plainData D Q) = true)
     (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors D L.μ = true)
-    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d) :
+    (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
+      (L.sig R).ctors d tps' = some c' → c = d) :
     ∀ {ps : List Param} {vs vs' : List Value} {ts : List (Option Id)},
       L.paramSyms R (param_types ps) = some ts →
       (∀ T ∈ param_types ps, (freeArg R.ctors R.sorts T = true ∨
@@ -7392,9 +7393,9 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
           ⟨?_, (params_have_types_iff hO hTW).mp (hrest h.2 _)⟩
         refine (hTW.respecting _ _ (sq_has_type_closed (E' := []) hc)).trans ?_
         by_cases hcl : collTy R.funs R.ctors R.sorts T = true
-        · exact coll_param_typed hO hTW (fun _ h => h) (plainSorts_ok L R) hD hd.1 hcl hv hk hbv
+        · exact coll_param_typed hO hTW (dsIn_link L R) (fun _ h => h) (plainSorts_ok L R) hD hd.1 hcl hv hk hbv
         · obtain ⟨B, hB⟩ := (hA T List.mem_cons_self).resolve_left (by simp [hn, hcl])
-          exact param_typed (P := R.program) (K := (L.sig R).cmap) hO hTW (plainSorts_ok L R) hD hQ hK
+          exact param_typed (P := R.program) (K := (L.sig R).cmap) hO hTW (dsIn_link L R) (plainSorts_ok L R) hD hQ hK
             (foCtors_plain (plainSorts_ok L R)) hM (plCtors_plain (plainSorts_ok L R)) (fun _ h => h) hd.1
             ((Bool.or_eq_true _ _ ▸ hd.2).resolve_right hcl) hB hv hk hbv
     · cases hs
@@ -7407,7 +7408,8 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
     {Cd : Id → Value → Prop} (hit : R.InterpsTyped O) (hυ : unintsCheck R r L = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hD : DataOk (dataOf r)) (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
-    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
+    (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
+      (L.sig R).ctors d tps' = some c' → c = d)
     (hur : L.ur = L.refsOf R) {G : Graph} {C : Codes} {CT : DCodes} {Cs : Ty → Codes}
     (hCs : ∀ T, isFnTy T = false → Cs T = C)
     (hG : ∀ f c g, (L.sig R).unints f = some (c, g) → ∀ ts, L.uguardOf R f = some ts →
@@ -7462,7 +7464,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
       Prod.mk.injEq] at hg
     obtain ⟨rfl, -⟩ := hg
     rw [hks] at hHas
-    have hpr := argLs_ofTys (plainSorts_ok L R) (argLs_iff.mpr hbase) hHas
+    have hpr := argLs_ofTys (dsIn_link L R) (plainSorts_ok L R) (argLs_iff.mpr hbase) hHas
     obtain ⟨bs, hbs⟩ : ∃ bs, bind_all (param_ids ps) vs = .Ok bs := by
       refine Inox.Bridge.bind_all_ok ?_
       have h1 := hpr.length_eq
@@ -11040,7 +11042,7 @@ theorem eqKind_plain {E : Id → Bool} {k : LK} (h : eqKind E k = true) : k.plai
 
 /-- A type whose equality the lowering keeps has no function values, sets or maps in it, so that its
 values are of the kind of `valK` as arguments, too. -/
-theorem argK_of_eqKind {E : Id → Bool} {τ : List (Id × Id)} {ds : Id → Bool} {cg : List (Ty × Id)} :
+theorem argK_of_eqKind {E : Id → Bool} {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} :
     ∀ {T : Ty}, eqKind E (valK τ ds T) = true → argK τ ds cg T = valK τ ds T
   | .RefinementType _ T _, h => by
     simp only [valK] at h; simp only [argK, valK]; exact argK_of_eqKind h
@@ -11051,14 +11053,14 @@ theorem argK_of_eqKind {E : Id → Bool} {τ : List (Id × Id)} {ds : Id → Boo
   | .TypeParameter _, _ | .BagType _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _
   | .BVType _ _, _ | .UnitType, _ | .CharType, _ | .FPType _ _, _ | .RoundingModeType, _ => rfl
 
-theorem argK_kept {τ : List (Id × Id)} {ds : Id → Bool} {cg : List (Ty × Id)} {T : Ty}
+theorem argK_kept {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} {T : Ty}
     (h : keptTy T = true) : argK τ ds cg T = primK T := by
   rw [← valK_kept (τ := τ) (ds := ds) h]
   cases T <;> first | rfl | simp [keptTy] at h
 
 /-- A tuple of values of `keptTy` is of the kind of its type, and is lowered to itself. -/
 theorem kept_tuple {K : CMap} {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
-    {τ : List (Id × Id)} {ds : Id → Bool} {cg : List (Ty × Id)} {vs : List Value} {Ts : List Ty}
+    {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} {vs : List Value} {Ts : List Ty}
     (hT : Ts.all keptTy = true) (h : List.Forall₂ WitV.WitV0 vs Ts) :
     Has K.kinds Cd (argK τ ds cg (.TupleType Ts)) (.TupleV vs) ∧
       VK K C (argK τ ds cg (.TupleType Ts)) (.TupleV vs) (.TupleV vs) CT := by

@@ -715,10 +715,10 @@ def unintRefLetArm (S : LSig) (chkB : (Id → Option (Expr × LK)) → Expr → 
     | _, _, _ => false
   | _, _, _ => false
 
-/-- The width of the results of the uninterpreted function `f`, where they are signed
-bit-vectors, lowered to their unsigned bits. -/
-def unintWidth (S : LSig) (f : Id) : Option Int :=
-  let g := ((S.unints f).map (·.2)).orElse fun _ => (S.unintsT f).map (·.2.2)
+/-- The width of the results of the uninterpreted function `f` at the type arguments `tps`, where
+they are signed bit-vectors, lowered to their unsigned bits. -/
+def unintWidth (S : LSig) (f : Id) (tps : List Ty) : Option Int :=
+  let g := ((S.unints f).map (·.2)).orElse fun _ => (S.unintAt f tps).map (·.2)
   match g.bind S.apps with
   | some (_, .sbv w) => some w
   | _ => none
@@ -728,7 +728,7 @@ shape: the check binds the variable of a let of `e` at that kind only then. -/
 def mayStr (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Bool
   | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => true
   | .Variable x => (Γ x).any (·.2 matches .str)
-  | .FunctionInvocation f _ _ => (S.funs f).any (·.2.2 matches .str)
+  | .FunctionInvocation f tps _ => (S.funAt f tps).any (·.2.2 matches .str)
   | .UninterpretedCall _ _ _ | .ADTSelector _ _ | .TupleSelect _ _ | .Application _ _
   | .MapApply _ _ => true
   | .IfExpr _ a _ | .Let _ _ a | .Assume _ a => mayStr S Γ a
@@ -1204,7 +1204,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       -- the signed view of a call whose result is of the kind of its unsigned bits
       (match e, e' with
         | .UninterpretedCall f tps es, .BVUnsignedToSigned e0 =>
-          match unintWidth S f with
+          match unintWidth S f tps with
           | some w =>
             Sub (.bv true w) k && lowersCheck S n Γ (.UninterpretedCall f tps es) e0 (.sbv w)
           | none => false
@@ -2144,8 +2144,8 @@ def SameV (k : LK) (v v1 : Value) : Prop :=
 `params`, of the kinds `ks`, and of a result of the kind `k`: at arguments of their kinds, `b1`
 has the value of `b` where `b` has one, with the same fuel and whatever the quantifiers that are
 decided (`Asm`) from the variables that they capture, and in a program with partial functions it
-is stuck where `b` is. The constructors that the kinds of `S` are about are those of `Ps`, at the type arguments
-of their instances. -/
+is stuck where `b` is. The constructors that the kinds of `S` are about are those of `Ps`,
+at the type arguments of their instances. -/
 def BodyTo (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List LK) (k : LK)
     (b b1 : Expr) : Prop :=
   ∀ A : Asm, A.Le (asmC noGraph O Ps) → Inox.FLocal.ALocal A →

@@ -111,7 +111,7 @@ theorem coded_of_ck {G : Id → Bool} {Fn : LK → Ty → Bool} {D : Id → Id �
 /-! ## Types without function values that the link applies function values to -/
 
 section Plain
-variable {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Id → Bool} {fo : Ty → Bool}
+variable {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts} {fo : Ty → Bool}
 
 theorem mem_fields {g : Ty → Ty} {F : Ty} : ∀ {fs : List Param},
     F ∈ erase_all ((param_types fs).map g) → ∃ f T, Param.Param f T ∈ fs ∧ F = erase (g T)
@@ -136,9 +136,13 @@ where
     | .IntegerType, _ | .BooleanType, _ => rfl
     | .ADTType s Us, h => by
       simp only [plainField, Bool.and_eq_true, List.contains_iff_mem] at h
-      cases tysEqB_eq h.2
-      have hp := List.all_eq_true.mp hS s h.1
-      obtain ⟨tparams, inv, eq, hls, hlen, he, hcs⟩ := plainSort_spec hp
+      obtain ⟨⟨hi, hsi⟩, hU⟩ := h
+      have hU := tysEqB_eq hU
+      simp only [beq_iff_eq] at hsi
+      generalize A.name s Us = i at *
+      subst hU hsi
+      have hp := List.all_eq_true.mp hS i hi
+      obtain ⟨tparams, inv, eq, hls, hlen, he, hcs, -⟩ := plainSort_spec hp
       simp only [erase, he]
       intro c Fs hF F hm
       unfold ctorTys at hF
@@ -149,13 +153,14 @@ where
         split at hF
         · next hss =>
           simp only [Bool.and_eq_true, beq_iff_eq] at hss
-          obtain ⟨rfl, -⟩ := hss
+          obtain ⟨hs1, -⟩ := hss
+          subst hs1
           cases hF
           have hc := (Inox.Simplified.lookup_ctor_mem hl)
           obtain ⟨hc, _, _, e⟩ := hc
           cases e
           obtain ⟨f, T, hf, rfl⟩ := mem_fields hm
-          refine ⟨Inox.Simplified.substTy (tparams.zip (A s1)) T, ?_, ?_⟩
+          refine ⟨Inox.Simplified.substTy (tparams.zip (A.targs i)) T, ?_, ?_⟩
           · exact List.all_eq_true.mp (hcs _ _ _ hc rfl) _ (substParams_mem hf)
           · exact (plainSort_erase hp hls hc hf).symm
         · cases hF
@@ -292,7 +297,7 @@ theorem coded_lowerT (hG : Holds P G) (K : CMap) {CT : DCodes} : ∀ (T : Ty) (v
         have hf := h.2 _ _ hF
         rw [he] at hx hf
         simp only [lowerT, hc] at h1 ⊢
-        obtain ⟨_, _, _, _, e, hKc, h1⟩ := low_adt h1
+        obtain ⟨_, _, _, _, e, ⟨_, hKc⟩, h1⟩ := low_adt h1
         cases e
         exact .adt hKc h.1 hF (by rw [he]; exact codedL_lowerTs hG K Fs0 xs hf hx h1)
   | .IntegerType, v, _, hT, _, h1 | .BooleanType, v, _, hT, _, h1 | .UnitType, v, _, hT, _, h1
