@@ -3960,26 +3960,22 @@ values of a type that holds such a quotient is then a proposition too.
         (_ false)))
     ((TupleV xs) (match b ((TupleV ys) (all-ext-equal P xs ys)) (_ false)))
     ((SetV _ xs) (match b ((SetV _ ys) (and (ext-subset P xs ys) (ext-subset P ys xs))) (_ false)))
-    ((ADTV c _ xs)
+    ((ADTV c tps xs)
       (match (sort-equality P c)
         ((Some f)
           (or (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true)))
-            (equivalence-holds P f a b)))
+            ;; the call of an equivalence that is a proposition holds
+            (match xs
+              ((Cons x (Nil))
+                (match b
+                  ((ADTV _ _ (Cons y (Nil)))
+                    (exists ((fuel Int) (t Expr) (cenv Env))
+                      (and (= (call P false fuel f tps (Nil) (Cons x (Cons y (Nil)))) (Ok (PropV t cenv)))
+                        (prop-holds P cenv t))))
+                  (_ false)))
+              (_ false))))
         ((None) (match b ((ADTV d _ ys) (and (= c d) (all-ext-equal P xs ys))) (_ false)))))
     (_ (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))))
-
-;; the equivalence `f` of a quotient, whose call on the representations of `a` and `b` is a
-;; proposition, holds of them
-(define (equivalence-holds (P Program) (f Id) (a Value) (b Value)) Bool
-  (match a
-    ((ADTV _ tps (Cons x (Nil)))
-      (match b
-        ((ADTV _ _ (Cons y (Nil)))
-          (exists ((fuel Int) (t Expr) (cenv Env))
-            (and (= (call P false fuel f tps (Nil) (Cons x (Cons y (Nil)))) (Ok (PropV t cenv)))
-              (prop-holds P cenv t))))
-        (_ false)))
-    (_ false)))
 
 (define (all-ext-equal (P Program) (xs (List Value)) (ys (List Value))) Bool
   (match xs

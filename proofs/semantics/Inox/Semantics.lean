@@ -8285,10 +8285,18 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         ((ext_subset_with O qa P xs ys) && (ext_subset_with O qa P ys xs))
       | _ =>
         false)
-    | (Value.ADTV c _ xs) =>
+    | (Value.ADTV c tps xs) =>
       (match (sort_equality P c) with
-      | (Option.some _) =>
-        (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true))
+      | (Option.some f) =>
+        ((decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true)) || (match xs with
+        | (List.cons x List.nil) =>
+          (match b with
+          | (Value.ADTV _ _ (List.cons y List.nil)) =>
+            (decide (∃ (fuel : Int) (t : Expr) (cenv : Env), ((decide ((call O P false fuel f tps List.nil (List.cons x (List.cons y List.nil))) = (Result.Ok (Value.PropV t cenv)))) && (qa (Question.prop_holds P cenv t))) = true))
+          | _ =>
+            false)
+        | _ =>
+          false))
       | Option.none =>
         (match b with
         | (Value.ADTV d _ ys) =>
@@ -8970,10 +8978,18 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
         ((ext_subset O P xs ys) && (ext_subset O P ys xs))
       | _ =>
         false)
-    | (Value.ADTV c _ xs) =>
+    | (Value.ADTV c tps xs) =>
       (match (sort_equality P c) with
-      | (Option.some _) =>
-        (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true))
+      | (Option.some f) =>
+        ((decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true)) || (match xs with
+        | (List.cons x List.nil) =>
+          (match b with
+          | (Value.ADTV _ _ (List.cons y List.nil)) =>
+            (decide (∃ (fuel : Int) (t : Expr) (cenv : Env), ((decide ((call O P false fuel f tps List.nil (List.cons x (List.cons y List.nil))) = (Result.Ok (Value.PropV t cenv)))) && (O.prop_holds P cenv t)) = true))
+          | _ =>
+            false)
+        | _ =>
+          false))
       | Option.none =>
         (match b with
         | (Value.ADTV d _ ys) =>
