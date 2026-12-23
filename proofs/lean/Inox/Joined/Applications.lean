@@ -81,7 +81,6 @@ namespace Inox.Joined
 
 
 set_option linter.unusedSectionVars false
-set_option warn.sorry false -- TEMP
 variable [Inox.Bridge.FunTyping]
 
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
@@ -5349,11 +5348,20 @@ theorem witDK_notRich {L : Link} {R : InputRead} {i s : Id} {tps : List Ty}
   · exact dataKind_notRich hd
   · exact fnSort_notRich hfn
 
-set_option warn.sorry false in -- TEMP
-/-- TEMP: the sets and maps that `kA_onto` makes of the values of a model are distinct for the
-semantics, not only as values. -/
-theorem collOfHas_codeTy {O : Oracle} {R : InputRead} {L : Link} :
-    CollOfHas (L.sig R).kinds (CodeTy O R L) := sorry
+/-- The sets and maps that `kA_onto` makes of the values of a model are distinct for the semantics of
+the input: what their elements are lowered to contains no functions, and the semantics of the query,
+which finds these distinct, and that of the input compare those by their normal forms. -/
+theorem collOfHas_codeTy {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {CT : DCodes}
+    {P : Program} (hO : O.Sound) (hrp : C.Plain) (hne : ∀ c, sort_equality P c = none)
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d) :
+    CollOfHas O P (L.sig R).cmap C CT (CodeTy O R L) (L.sig R).clSorts := by
+  have hCd : ∀ g v, CodeTy O R L g v → contains_function v = true := fun g v h => by
+    obtain ⟨_, _, _, rfl⟩ := codeTy_clo h; rfl
+  have hE := (link_clKinds L R).nf
+  refine ⟨fun k ys ws xs hk h hd hs => dist_sublist hO hs ?_, fun k xs hk hh hf hp =>
+    dist_of_canonD hO hE.fv (link_noOwnEq L R) hCd (nfK_fvK hk) hh hf hp⟩
+  exact Own.dist_of_low hO hK hE (link_noOwnEq L R) hne hCd hk
+    (h.imp fun _ _ r => ⟨r.1, (vk_own hrp).mp r.2⟩) hd
 
 /-- The values of the datatypes of the link are of their kinds, and lowered to values that these
 kinds relate them to. -/
@@ -11236,7 +11244,8 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     cases h
     exact guardUp_ek hO hTW hTQ hD hF hPD (fnCodes_le T).rep.symm codesT_plain
       (fun _ _ _ he _ _ ht => linkInsts_wit.ofTy hO hTW (fun _ hs => (witData_spec hs).2) he ht)
-      (linkInsts_wit.dataOnto hO hTQ hC.ctorInj hrm hU codesT_plain (fun _ => trivial) collOfHas_codeTy)
+      (linkInsts_wit.dataOnto hO hTQ hC.ctorInj hrm hU codesT_plain (fun _ => trivial)
+        (collOfHas_codeTy hO codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _) hC.ctorInj))
       linkInsts_wit.name_nil foA_spec hC.eqKinds linkInsts_wit.elK hC.ctorInj
       (fun _ _ _ he => dataHas_link hC.ctorInj hdm _ _ _ (linkInsts_wit.ds he))
       hsd hk (fun _ _ ht => hasColls_of_has_type hO hTW.toAnswered ht)
@@ -11247,7 +11256,8 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       cases h
       have hfn := fnOnto_link (L := L) (cd := cd) hO hTW
       exact guardUp_fn hO hTW hTQ hD hF hPD hfn
-        (dataOnto_kf hO hTQ codesT_plain (fun _ => trivial) collOfHas_codeTy hC.ctorInj hrmF hfn (fnK_spec (gk_spec hk).2.2.1).1 hU)
+        (dataOnto_kf hO hTQ codesT_plain (fun _ => trivial)
+        (collOfHas_codeTy hO codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _) hC.ctorInj) hC.ctorInj hrmF hfn (fnK_spec (gk_spec hk).2.2.1).1 hU)
         (fun _ _ h => (ontoKf_spec h).2.1) hC.ctorInj
         hsd hk (fun ht => gk_has hO hTW hk ht) hok
         (Bool.and_eq_true_iff.mp hc).2 hn hwf hcl (hty.trans hA) hct hG
@@ -11270,7 +11280,8 @@ theorem guardUp_free_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermStep
   obtain ⟨k0, hk, -⟩ := Option.map_eq_some_iff.mp h'
   simp only [Bool.and_eq_true] at hc
   have hfn := fnOnto_link (L := L) (cd := cd) hO hTW
-  exact guardUp_free hO hTW hTQ codesT_plain hfn (dataOnto_kf hO hTQ codesT_plain (fun _ => trivial) collOfHas_codeTy hC.ctorInj hrmF hfn (fnK_spec hk).1 hU)
+  exact guardUp_free hO hTW hTQ codesT_plain hfn (dataOnto_kf hO hTQ codesT_plain (fun _ => trivial)
+        (collOfHas_codeTy hO codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _) hC.ctorInj) hC.ctorInj hrmF hfn (fnK_spec hk).1 hU)
     hC.ctorInj (fun _ _ => codeTy_clo) (fun F g v hg hc => by rw [cgFn_dTy hg]; exact codeTy_tcv hc)
     (fun _ h => h) h
     (sortTyped_wf hO hD hLrefs hc.1.2)

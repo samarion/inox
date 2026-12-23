@@ -4,6 +4,7 @@ import Inox.Joined.ElemLow
 import Inox.Joined.OntoTypes
 import Inox.Lowered.CanonK
 import Inox.Joined.LowAll
+import Inox.Lowered.FreeEq
 
 /-!
 # Every value of the type of an element is what a value of the input is lowered to
@@ -21,9 +22,23 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Lowered Inox.Bridge
 open Inox.Encoded (IsPrim)
 
-/-- `Cd.coll` holds of distinct values of a kind. -/
-def CollOfHas (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) : Prop :=
-  ∀ k xs, (∀ x ∈ xs, Has T Cd k x) → xs.Nodup → Cd.coll xs
+/-- `Cd.coll` holds of the values of a kind of `nfK` that some values are lowered to that the semantics
+finds distinct, and of those of the values that are left without some, and of values of such a kind
+without functions of distinct normal forms. -/
+def CollOfHas (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes) (Cd : Vals)
+    (Q : Id → Bool) : Prop :=
+  (∀ k ys ws xs, nfK Q k = true →
+    List.Forall₂ (fun x w => Has K.kinds Cd k x ∧ VK K C k x w CT) ys ws → Dist O P ws →
+      xs.Sublist ys → Cd.coll xs) ∧
+  ∀ k xs, nfK Q k = true → (∀ x ∈ xs, Has K.kinds Cd k x) →
+    (∀ x ∈ xs, contains_function x = false) → xs.Pairwise (fun a b => canonD a ≠ canonD b) →
+      Cd.coll xs
+
+/-- `CollOfHas` for fewer datatypes. -/
+theorem CollOfHas.mono {O : Oracle} {P : Program} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Vals}
+    {Q Q' : Id → Bool} (hQ : ∀ s, Q s = true → Q' s = true) (h : CollOfHas O P K C CT Cd Q') :
+    CollOfHas O P K C CT Cd Q :=
+  ⟨fun k ys ws xs hk => h.1 k ys ws xs (nfK_mono hQ hk), fun k xs hk => h.2 k xs (nfK_mono hQ hk)⟩
 
 /-- The values, smaller than `n`, of the datatypes of the query that the datatypes of `dom` and `dk`
 are lowered to, and those of the datatypes of the wrappers of type parameters, are what values are
@@ -37,7 +52,8 @@ structure DataOnto (O : Oracle) (P : Program) (K : CMap) (C : Codes) (Cd : Vals)
         VK K C (.data (nm s Us)) x w CT
   wrap : ∀ a c s, τ.lookup a = some c → τs.lookup a = some s → ∀ E w,
     O.has_type P E w (.ADTType s []) = true → ∃ i tps, w = .ADTV c tps [.IntV i]
-  coll : CollOfHas K.kinds Cd
+  coll : ∃ Q, (∀ s Us, dom s Us = true → dk s Us = true → Q (nm s Us) = true) ∧
+    CollOfHas O P K C CT Cd Q
 
 /-- Every integer stands for a function value of the types of `fn` that `cg` gives a dispatcher, one of
 `Cd`. -/
@@ -124,6 +140,13 @@ theorem prims_distinct_dedupE (es : List MapEntry) : prims_distinct (entryKeys (
   exact (List.pairwise_map.mp (dedupTr_nodup (fun e => canonD (entryKey e)) es)).imp
     fun h _ he => h (congrArg canonD he)
 
+/-- The keys of the entries that are left without those of keys that come earlier are of distinct
+normal forms. -/
+theorem pairwise_dedupE (es : List MapEntry) :
+    (entryKeys (dedupE es)).Pairwise (fun a b => canonD a ≠ canonD b) := by
+  rw [entryKeys_eq_map, List.pairwise_map]
+  exact List.pairwise_map.mp (dedupTr_nodup (fun e => canonD (entryKey e)) es)
+
 /-- The keys of the entries that are left without those of keys that come earlier are distinct. -/
 theorem nodup_dedupE (es : List MapEntry) : (entryKeys (dedupE es)).Nodup := by
   rw [entryKeys_eq_map, List.Nodup, List.pairwise_map]
@@ -168,6 +191,67 @@ variable {O : Oracle} {P PW : Program} {K : CMap} {C : Codes} {CT : DCodes}
   {τ τs : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id}
   {cg : Ty → Option Id} {E Q : Id → Bool} {dk : Id → List Ty → Bool} {fn ky : Ty → Bool}
   {M : List (Ty × Id)} {n : Nat} {Cd : Vals}
+
+mutual
+/-- The kinds of the types of `ontoTy` are of `nfK`, at datatypes of `Q`. -/
+theorem kA_nfK (hQ : ∀ s Us, dom s Us = true → dk s Us = true → Q (nm s Us) = true) :
+    ∀ {A : Ty} {k : LK}, kA τ dom nm cg A = some k → ontoTy τs dk fn ky A = true → nfK Q k = true
+  | .IntegerType, _, h, _ | .BooleanType, _, h, _ | .RealType, _, h, _ | .StringType, _, h, _
+  | .CharType, _, h, _ | .UnitType, _, h, _ | .RoundingModeType, _, h, _ => by cases h; rfl
+  | .BVType s w, _, h, _ => by
+    simp only [kA] at h
+    split at h <;> cases h
+    cases s <;> rfl
+  | .FPType _ _, _, h, _ => by
+    simp only [kA] at h
+    split at h <;> cases h
+    rfl
+  | .TypeParameter _, _, h, _ => by
+    obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp h; rfl
+  | .FunctionType _ _, _, h, _ | .PiType _ _, _, h, _ => by
+    simp only [kA] at h
+    obtain ⟨g, -, rfl⟩ := Option.map_eq_some_iff.mp h; rfl
+  | .ADTType s Us, _, h, hu => by
+    simp only [kA] at h
+    split at h <;> cases h
+    next hd => simpa only [nfK] using hQ s Us hd (by simpa only [ontoTy] using hu)
+  | .RefinementType _ T _, _, h, hu =>
+    kA_nfK hQ (A := T) (by simpa only [kA] using h) (by simpa only [ontoTy] using hu)
+  | .TupleType Ts, _, h, hu => by
+    obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
+    simp only [nfK]; exact kAs_nfKs hQ hk (by simpa only [ontoTy] using hu)
+  | .SigmaType ps U, _, h, hu => by
+    rw [kA_sigma] at h
+    rw [ontoTy_sigma] at hu
+    obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
+    simp only [nfK]; exact kAs_nfKs hQ hk (by simpa only [ontoTy] using hu)
+  | .SetType A, _, h, hu => by
+    obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
+    simp only [nfK]; exact kA_nfK hQ (A := A) hk (by simpa only [ontoTy] using hu)
+  | .MapType A B, _, h, hu => by
+    simp only [kA] at h
+    split at h <;> cases h
+    next hk hw =>
+    simp only [ontoTy, Bool.and_eq_true] at hu
+    simp only [nfK, kA_nfK hQ hk hu.1.2, kA_nfK hQ hw hu.2, Bool.and_self]
+  | .BagType _, _, h, _ | .PropType, _, h, _ => by
+    simp [kA] at h
+termination_by A => 2 * sizeOf A
+decreasing_by all_goals sigma_dec
+/-- `kA_nfK` of each type. -/
+theorem kAs_nfKs (hQ : ∀ s Us, dom s Us = true → dk s Us = true → Q (nm s Us) = true) :
+    ∀ {As : List Ty} {ks : List LK}, kAs τ dom nm cg As = some ks →
+      ontoTys τs dk fn ky As = true → nfKs Q ks = true
+  | [], _, h, _ => by cases h; rfl
+  | A :: As, _, h, hu => by
+    simp only [kAs] at h
+    split at h <;> cases h
+    next hk hks =>
+    simp only [ontoTys, Bool.and_eq_true] at hu
+    simp only [nfKs, kA_nfK hQ hk hu.1, kAs_nfKs hQ hks hu.2, Bool.and_self]
+termination_by As => 2 * sizeOf As - 1
+decreasing_by all_goals sigma_dec
+end
 
 mutual
 /-- **Every value of the type of an element of the query is what a value of the kind of the element
@@ -278,7 +362,7 @@ theorem kA_onto (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C.Plain)
   | .SetType A, _, h, hu, env, w, hsz, hw => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     simp only [lowTy] at hw
-    obtain ⟨b, ws, rfl, -, hv, -⟩ := (has_type_set hO hTW).mp hw
+    obtain ⟨b, ws, rfl, -, hv, hdi⟩ := (has_type_set hO hTW).mp hw
     obtain ⟨xs, hxs⟩ := exists_preimages (R := fun x w => Has K.kinds Cd k x ∧ VK K C k x w CT) fun w hw =>
       kA_onto hO hTW hrp hD hfn hK hE hky hk (by simpa only [ontoTy] using hu) (by
         have := List.sizeOf_lt_of_mem hw
@@ -289,8 +373,8 @@ theorem kA_onto (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C.Plain)
     refine ⟨.SetV A xs.dedup, fun hf => .set fun x hx =>
       foV_of_forall₂ (by simpa only [foK] using hf) hxs x (List.mem_dedup.mp hx),
       .mset (fun x hx => ?_) (fun T hT => by cases hT; rfl) ((prims_distinct_iff _).mpr ?_)
-        (hD.coll k _ (fun x hx => let ⟨_, _, h, _⟩ := hm.1 x (List.mem_dedup.mp hx); h)
-          (List.nodup_dedup xs)), ?_⟩
+        (hD.coll.choose_spec.2.1 k xs ws _ (kA_nfK hD.coll.choose_spec.1 hk
+          (by simpa only [ontoTy] using hu)) (hxs.imp fun _ _ h => h.2) hdi (List.dedup_sublist xs)), ?_⟩
     · obtain ⟨_, -, h, -⟩ := hm.1 x (List.mem_dedup.mp hx); exact h
     · refine (List.nodup_iff_pairwise_ne.mp (List.nodup_dedup xs)).imp ?_
       intro _ _ h _
@@ -332,10 +416,13 @@ theorem kA_onto (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C.Plain)
     refine ⟨.MapV A B (dedupE (es.map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e)))) (ub d),
       fun hf => ?_, .mmap (fun a b hm => ?_) (fun a b hm => ?_) (hb d hd').2.1
         (fun T hT => by cases hT; rfl) (fun T hT => by cases hT; rfl) (prims_distinct_dedupE _)
-        (hD.coll k _ (fun a hak => by
+        (hD.coll.choose_spec.2.2 k _ (kA_nfK hD.coll.choose_spec.1 hk hu.1.2) (fun a hak => by
           obtain ⟨b, hm⟩ := entryKeys_mem hak
           obtain ⟨⟨a0, b0⟩, hab, he⟩ := List.mem_map.mp (dedupTr_sub _ hm)
-          cases he; exact (ha a0 (hA _ _ hab)).2.1) (nodup_dedupE _)), ?_⟩
+          cases he; exact (ha a0 (hA _ _ hab)).2.1) (fun a hak => by
+          obtain ⟨b, hm⟩ := entryKeys_mem hak
+          obtain ⟨⟨a0, b0⟩, hab, he⟩ := List.mem_map.mp (dedupTr_sub _ hm)
+          cases he; exact foV_noClo (ha a0 (hA _ _ hab)).1) (pairwise_dedupE _)), ?_⟩
     · simp only [foK, Bool.and_eq_true] at hf
       refine .map ((hb d hd').1 hf.2) (fun a b hm => ?_) (fun a b hm => ?_)
       · obtain ⟨⟨a0, b0⟩, hab, he⟩ := List.mem_map.mp (dedupTr_sub _ hm)
