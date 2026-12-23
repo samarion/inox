@@ -58,22 +58,22 @@ def lamRef (R : InputRead) (L : Link) (D : List Data) (c : Id) (C : Ty) : Option
     ⟨[], [], .UConst (nm c) (trT D C), if clo then .fn h ps.length else .code h,
       erase (L.dTy R h), C⟩
 
-/-- The applications of the lambda of the parameters `qs` and the body `b`, which captures `as` at the
+/-- The applications of the lambda `c` of the parameters `qs` and the body `b`, which captures `as` at the
 kinds `kd`, have values at arguments of the types `Ts`: these are integers and Booleans, and the body is
 of a kind (`kindE`), or these are of any types, and the body has values as `lamRuns` finds. -/
-def lamDet (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (kd : Id → LK)
-    (as : List (Id × Id)) (qs : List Param) (b : Expr) (Ts : List Ty) : Bool :=
+def lamDet (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (c : Id)
+    (kd : Id → LK) (as : List (Id × Id)) (qs : List Param) (b : Expr) (Ts : List Ty) : Bool :=
   (match kindsOf Ts with
     | some ks => decide ((param_ids qs).length = ks.length) &&
         (kindE (fkOf false R.program) ((param_ids qs).zip ks ++ capKinds kd as) b).isSome
-    | none => false) || lamRuns R L W kd as qs b Ts
+    | none => false) || lamRuns R L W c kd as qs b Ts
 
 /-- The applications of the lambda that the variable `c` of the query names have values, at arguments of
 the erasures of the types of the parameters of `T` (`lamDet`). -/
 def lamDetB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (c : Id) (T : Ty) : Bool :=
   match lamInfo L c, fnParts T with
   | some (_, qs, b, _), some (ps, _, _) =>
-    lamDet R L W ((L.sig R).lamKind c) (lamCaps L c) qs b (erase_params ps)
+    lamDet R L W c ((L.sig R).lamKind c) (lamCaps L c) qs b (erase_params ps)
   | _, _ => false
 
 /-- The variables of the query that name lambdas of the input whose closures Inox types whatever their
@@ -95,7 +95,7 @@ def liftValuedB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
   R.total && ((L.sig R).lamDefs f).isEmpty &&
     ((L.sig R).lamArgs f).all (fun p => occurs_free p.1 (.Lambda ps b)) &&
     match (L.appTy R h).map erase with
-    | some (.FunctionType Ts U) => lamValued R L W V ((L.sig R).lamKind f) ((L.sig R).lamArgs f) ps b Ts U
+    | some (.FunctionType Ts U) => lamValued R L W V f ((L.sig R).lamKind f) ((L.sig R).lamArgs f) ps b Ts U
     | _ => false
 
 /-- The function that lifts a lambda of the body of a function of the input whose call the term `u`
@@ -125,7 +125,7 @@ def liftDetB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (f
   match (L.sig R).lams f, fnParts T with
   | some (qs, b, _), some (ps, _, _) => ((L.sig R).lamDefs f).isEmpty &&
       ((L.sig R).lamArgs f).all (fun p => occurs_free p.1 (.Lambda qs b)) &&
-      lamDet R L W ((L.sig R).lamKind f) ((L.sig R).lamArgs f) qs b (erase_params ps)
+      lamDet R L W f ((L.sig R).lamKind f) ((L.sig R).lamArgs f) qs b (erase_params ps)
   | _, _ => false
 
 /-- The calls of the functions that lift lambdas of the bodies of functions of the input (`liftRefB`),
@@ -226,10 +226,10 @@ theorem capKinds_ok {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
 theorem lamDet_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {L : Link} (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
     {W : List (Id × List Ty × List Ty)} (hW : CallsV O R.program W)
-    {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
+    {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {qs : List Param} {b : Expr} {Ts : List Ty} (hE1 : erase_all Ts = Ts)
-    (hc : lamDet R L W kd as qs b Ts = true) :
+    (hc : lamDet R L W c kd as qs b Ts = true) :
     AppsDet O R.program (.ClosureV qs b (.Env [] vs)) Ts := by
   unfold lamDet at hc
   rcases Bool.or_eq_true _ _ ▸ hc with hc | hc
@@ -243,12 +243,12 @@ theorem lamDet_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.
 
 theorem lamDet_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamDet R (L.withInBs bs) = lamDet R L := by
-  funext W kd as qs b Ts
+  funext W c kd as qs b Ts
   simp only [lamDet, lamRuns_inBs]
 
 theorem lamDet_refs (R : InputRead) (L : Link) (u : List (Id × List Id × Id × Expr)) (rf : List Id) :
     lamDet R { L with ur := u, rf := rf } = lamDet R L := by
-  funext W kd as qs b Ts
+  funext W c kd as qs b Ts
   simp only [lamDet, lamRuns_refs]
 
 theorem lamDetB_refs (R : InputRead) (L : Link) (u : List (Id × List Id × Id × Expr)) (rf : List Id) :
@@ -991,7 +991,7 @@ theorem lamRefsD_interps (R : InputRead) (is : List Interpretation) (r : TermSte
     simp only [liftRefB, liftValuedB, sig_interps, capTermB_interps, lamValued_interps]
     rfl
   have h3 : ∀ L', lamDet { R with interps := is } L' = lamDet R L' := fun L' => by
-    funext W kd as qs b Ts
+    funext W c kd as qs b Ts
     simp only [lamDet, lamRuns_interps]
     rfl
   have h4 : ∀ L', lamDetB { R with interps := is } L' = lamDetB R L' := fun L' => by
