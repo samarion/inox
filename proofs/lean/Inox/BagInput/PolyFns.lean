@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.Fit
+import Inox.BagInput.FitBase
 import Inox.AnnChecks
 
 /-!
@@ -363,5 +363,494 @@ theorem okTy_subst (hel : elemsOk C.plain = true) {xs : List Id} {us : List Ty} 
       have := hu u (ctx_type_zip_mem h)
       simp only [okTy, Bool.and_eq_true] at this
       simp only [kindOf_K]; exact this.2
+
+/-! ## What the check of functions with type parameters gives -/
+
+theorem foKinds_append (A : Id → Bool) : ∀ a b : List Kind, foKinds A (a ++ b) = (foKinds A a && foKinds A b)
+  | [], _ => by simp [foKinds]
+  | k :: a, b => by simp only [List.cons_append, foKinds, foKinds_append A a b, Bool.and_assoc]
+
+mutual
+/-- First-order kinds of types don't depend on the elements of bags. -/
+theorem foKind_kindOf_congr {K K' : EncCfg} (ht : K.tparam = K'.tparam) (hg : K.gen = K'.gen)
+    (A : Id → Bool) : ∀ t : Ty, foKind A (Encoded.kindOf K t) = foKind A (Encoded.kindOf K' t)
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .PropType | .BagType _ => rfl
+  | .TypeParameter _ => by simp only [Encoded.kindOf, ht]
+  | .TupleType ts => by simp only [Encoded.kindOf, foKind, foKinds_kindOf_congr ht hg A ts]
+  | .SetType t => by simp only [Encoded.kindOf, foKind, foKind_kindOf_congr ht hg A t]
+  | .MapType k v => by simp only [Encoded.kindOf, foKind, foKind_kindOf_congr ht hg A k, foKind_kindOf_congr ht hg A v]
+  | .FunctionType _ _ | .PiType _ _ => by simp only [Encoded.kindOf, foKind]
+  | .ADTType s ts => by
+    simp only [Encoded.kindOf, hg]
+    split <;> simp only [foKind, foKinds_kindOf_congr ht hg A ts]
+  | .RefinementType _ t _ => by simp only [Encoded.kindOf, foKind_kindOf_congr ht hg A t]
+  | .SigmaType ps t => by
+    simp only [Encoded.kindOf, foKind, foKinds_append, foKindsP_kindOf_congr ht hg A ps, foKinds,
+      foKind_kindOf_congr ht hg A t]
+theorem foKinds_kindOf_congr {K K' : EncCfg} (ht : K.tparam = K'.tparam) (hg : K.gen = K'.gen)
+    (A : Id → Bool) : ∀ ts : List Ty, foKinds A (kindsOf K ts) = foKinds A (kindsOf K' ts)
+  | [] => rfl
+  | t :: ts => by simp only [kindsOf, foKinds, foKind_kindOf_congr ht hg A t, foKinds_kindOf_congr ht hg A ts]
+theorem foKindsP_kindOf_congr {K K' : EncCfg} (ht : K.tparam = K'.tparam) (hg : K.gen = K'.gen)
+    (A : Id → Bool) : ∀ ps : List Param, foKinds A (kindsOfP K ps) = foKinds A (kindsOfP K' ps)
+  | [] => rfl
+  | .Param _ t :: ps => by
+    simp only [kindsOfP, foKinds, foKind_kindOf_congr ht hg A t, foKindsP_kindOf_congr ht hg A ps]
+end
+
+theorem okTyC_eq (u : Ty) : okTyC C u = okTy C u := by
+  simp only [okTyC, okTy, foKind_kindOf_congr (K := KC C) (K' := K0 C) rfl rfl]
+
+/-- The elements of the coverage of a type are of that type. -/
+theorem elemsAt_bagOf_index (hel : elemsOk C.plain = true) {u : Ty} {l : Nat} (h : indexOf C u = some l) :
+    bagOf C u = l ∧ l < top C ∧ elemsAt C l = u := by
+  obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 h
+  have hm := List.mem_of_find?_eq_some hp
+  have hpu := List.find?_some hp
+  cases tyEq_eq hpu
+  obtain ⟨hlt, he⟩ := elems_plain hel p hm
+  exact ⟨bagOf_index h, hlt, by rw [elemsAt_lt hlt, he]⟩
+
+/-- The elements of `elemsFit` are of erased types. -/
+theorem elemsAt_erase (hf : elemsFit C = true) (i : Nat) : erase (elemsAt C i) = elemsAt C i := by
+  by_cases hi : i < top C
+  · simp only [elemsFit, List.all_eq_true, List.mem_range, Bool.and_eq_true] at hf
+    rw [elemsAt_lt hi]; exact tyEq_eq (hf i hi).1
+  · exact (elemsAt_ge hi).1
+
+/-- The kinds of the elements of `elemsFit` are those of their types. -/
+theorem elemKind_fit (hf : elemsFit C = true) {i : Nat} (hi : i < top C) :
+    C.sig.sig.elemKind i = Encoded.kindOf (K_of C) (elemsAt C i) := by
+  simp only [elemsFit, List.all_eq_true, List.mem_range, Bool.and_eq_true] at hf
+  have h := (hf i hi).2
+  rw [elemsAt_lt hi]
+  split at h
+  · next k hk => rw [pkind_kind C _ k hk, kindEq_eq h]
+  · cases h
+
+mutual
+theorem bagsIn_sound (hel : elemsOk C.plain = true) (xs : List Id) : ∀ t : Ty, bagsIn C xs t = true → BagsAt C xs t
+  | .BagType t, h => fun hm => by
+    simp only [bagsIn, hm, Bool.not_true, Bool.false_or, Option.isSome_iff_exists] at h
+    obtain ⟨l, hl⟩ := h
+    obtain ⟨e1, -, e2⟩ := elemsAt_bagOf_index hel hl
+    rw [e1, e2]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ | .TypeParameter _, _ => trivial
+  | .TupleType ts, h | .ADTType _ ts, h => bagsInL_sound hel xs ts h
+  | .SetType t, h | .RefinementType _ t _, h => bagsIn_sound hel xs t h
+  | .MapType k v, h => by
+    simp only [bagsIn, Bool.and_eq_true] at h; exact ⟨bagsIn_sound hel xs k h.1, bagsIn_sound hel xs v h.2⟩
+  | .FunctionType ts t, h => by
+    simp only [bagsIn, Bool.and_eq_true] at h; exact ⟨bagsInL_sound hel xs ts h.1, bagsIn_sound hel xs t h.2⟩
+  | .PiType ps t, h | .SigmaType ps t, h => by
+    simp only [bagsIn, Bool.and_eq_true] at h; exact ⟨bagsInP_sound hel xs ps h.1, bagsIn_sound hel xs t h.2⟩
+theorem bagsInL_sound (hel : elemsOk C.plain = true) (xs : List Id) :
+    ∀ ts : List Ty, bagsInL C xs ts = true → BagsAtL C xs ts
+  | [], _ => trivial
+  | t :: ts, h => by
+    simp only [bagsInL, Bool.and_eq_true] at h; exact ⟨bagsIn_sound hel xs t h.1, bagsInL_sound hel xs ts h.2⟩
+theorem bagsInP_sound (hel : elemsOk C.plain = true) (xs : List Id) :
+    ∀ ps : List Param, bagsInP C xs ps = true → BagsAtP C xs ps
+  | [], _ => trivial
+  | .Param _ t :: ps, h => by
+    simp only [bagsInP, Bool.and_eq_true] at h; exact ⟨bagsIn_sound hel xs t h.1, bagsInP_sound hel xs ps h.2⟩
+end
+
+/-- The elements of the type parameters are of these. -/
+theorem tparamElems_elemsAt (hel : elemsOk C.plain = true) : ∀ {xs : List Id} {js : List Nat},
+    tparamElems C xs = some js → js.map (elemsAt C) = xs.map .TypeParameter ∧ ∀ j ∈ js, j < top C
+  | [], js, h => by simp only [tparamElems, List.mapM_nil, Option.pure_def, Option.some.injEq] at h; subst h; simp
+  | x :: xs, js, h => by
+    simp only [tparamElems, List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at h
+    obtain ⟨j, hj, js', hjs, rfl⟩ := h
+    obtain ⟨-, hlt, he⟩ := elemsAt_bagOf_index hel hj
+    obtain ⟨ih1, ih2⟩ := tparamElems_elemsAt hel (xs := xs) hjs
+    refine ⟨by simp only [List.map_cons, he, ih1], fun i hi => ?_⟩
+    rcases List.mem_cons.1 hi with rfl | hi
+    · exact hlt
+    · exact ih2 i hi
+
+theorem ctx_type_zip_none {xs : List Id} {a : Id} (h : xs.contains a = false) (us : List Ty) :
+    ctx_type (zip_params xs us) a = none := by
+  rw [ctx_type_zip, idx_none h]; rfl
+
+mutual
+/-- **Fixed kinds**: `instSub C xs us` keeps the kinds of `fixedK`. -/
+theorem fixedK_kind (xs : List Id) (us : List Ty) : ∀ k : Kind, fixedK C xs k = true →
+    (instSub C xs us).kind k = k
+  | .elem i, h | .bag i, h => by
+    simp only [fixedK, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
+    simp only [KSub.kind_elem, KSub.kind_bag, instSub, instBag, elemsAt_lt h.1, h.2, Bool.false_eq_true,
+      ↓reduceIte]
+  | .other a, h => by
+    simp only [fixedK, Bool.not_eq_true'] at h
+    simp only [KSub.kind_other, instSub, ctx_type_zip_none h]
+  | .tuple ks, h => by simp only [fixedK] at h; simp only [KSub.kind, fixedKs_kind xs us ks h]
+  | .app s ks, h => by simp only [fixedK] at h; simp only [KSub.kind, fixedKs_kind xs us ks h]
+  | .fn ks k, h => by
+    simp only [fixedK, Bool.and_eq_true] at h
+    simp only [KSub.kind, fixedKs_kind xs us ks h.1, fixedK_kind xs us k h.2]
+  | .set k, h => by simp only [fixedK] at h; simp only [KSub.kind, fixedK_kind xs us k h]
+  | .map k v, h => by
+    simp only [fixedK, Bool.and_eq_true] at h
+    simp only [KSub.kind, fixedK_kind xs us k h.1, fixedK_kind xs us v h.2]
+  | .int, _ | .bool, _ | .prim _, _ | .adt _, _ | .param _, _ | .prop, _ => by simp only [KSub.kind]
+theorem fixedKs_kind (xs : List Id) (us : List Ty) : ∀ ks : List Kind, fixedKs C xs ks = true →
+    (instSub C xs us).kinds ks = ks
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [fixedKs, Bool.and_eq_true] at h
+    simp only [KSub.kinds, fixedK_kind xs us k h.1, fixedKs_kind xs us ks h.2]
+end
+
+theorem instBagC_sound (hel : elemsOk C.plain = true) {xs : List Id} {vs : List Ty} {i l : Nat}
+    (h : instBagC C xs vs i = some l) : instBag C xs vs i = l := by
+  unfold instBagC at h
+  split at h
+  · next hi =>
+    simp only [instBag, elemsAt_lt hi]
+    split at h
+    · next hm => simp only [hm, ↓reduceIte]; exact (elemsAt_bagOf_index hel h).1
+    · next hm => simp only [hm, Bool.false_eq_true, ↓reduceIte]; cases h; rfl
+  · cases h
+
+mutual
+/-- `instKindC` computes `instSub`. -/
+theorem instKindC_sound (hel : elemsOk C.plain = true) (xs : List Id) (vs : List Ty) :
+    ∀ k k' : Kind, instKindC C xs vs k = some k' → (instSub C xs vs).kind k = k'
+  | .elem i, k', h => by
+    simp only [instKindC, Option.map_eq_some_iff] at h
+    obtain ⟨l, hl, rfl⟩ := h
+    simp only [KSub.kind_elem, instSub, instBagC_sound hel hl]
+  | .bag i, k', h => by
+    simp only [instKindC, Option.map_eq_some_iff] at h
+    obtain ⟨l, hl, rfl⟩ := h
+    simp only [KSub.kind_bag, instSub, instBagC_sound hel hl]
+  | .other a, k', h => by
+    simp only [instKindC] at h
+    simp only [KSub.kind_other, instSub]
+    split at h
+    · next u hu => exact pkind_kind C u k' h
+    · next hu => cases h; rfl
+  | .tuple ks, k', h => by
+    simp only [instKindC, Option.map_eq_some_iff] at h
+    obtain ⟨l, hl, rfl⟩ := h
+    simp only [KSub.kind, instKindsC_sound hel xs vs ks l hl]
+  | .app s ks, k', h => by
+    simp only [instKindC, Option.map_eq_some_iff] at h
+    obtain ⟨l, hl, rfl⟩ := h
+    simp only [KSub.kind, instKindsC_sound hel xs vs ks l hl]
+  | .fn ks k, k', h => by
+    simp only [instKindC] at h
+    split at h
+    · next a b ha hb => cases h; simp only [KSub.kind, instKindsC_sound hel xs vs ks a ha, instKindC_sound hel xs vs k b hb]
+    · cases h
+  | .set k, k', h => by
+    simp only [instKindC, Option.map_eq_some_iff] at h
+    obtain ⟨l, hl, rfl⟩ := h
+    simp only [KSub.kind, instKindC_sound hel xs vs k l hl]
+  | .map k v, k', h => by
+    simp only [instKindC] at h
+    split at h
+    · next a b ha hb => cases h; simp only [KSub.kind, instKindC_sound hel xs vs k a ha, instKindC_sound hel xs vs v b hb]
+    · cases h
+  | .int, k', h | .bool, k', h | .prim _, k', h | .adt _, k', h | .param _, k', h | .prop, k', h => by
+    simp only [instKindC, Option.some.injEq] at h; subst h; simp only [KSub.kind]
+theorem instKindsC_sound (hel : elemsOk C.plain = true) (xs : List Id) (vs : List Ty) :
+    ∀ ks ks' : List Kind, instKindsC C xs vs ks = some ks' → (instSub C xs vs).kinds ks = ks'
+  | [], ks', h => by simp only [instKindsC, Option.some.injEq] at h; subst h; rfl
+  | k :: ks, ks', h => by
+    simp only [instKindsC] at h
+    split at h
+    · next a b ha hb => cases h; simp only [KSub.kinds, instKindC_sound hel xs vs k a ha, instKindsC_sound hel xs vs ks b hb]
+    · cases h
+end
+
+mutual
+/-- Kinds of types have no type parameters of sorts. -/
+theorem substKind_kindOf (C : Coverage) (ks : List Kind) : ∀ t : Ty, substKind ks (Encoded.kindOf (K_of C) t) = Encoded.kindOf (K_of C) t
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .PropType | .BagType _ | .TypeParameter _ => rfl
+  | .TupleType ts => by simp only [Encoded.kindOf, substKind, substKinds_kindsOf C ks ts]
+  | .SetType t => by simp only [Encoded.kindOf, substKind, substKind_kindOf C ks t]
+  | .MapType k v => by simp only [Encoded.kindOf, substKind, substKind_kindOf C ks k, substKind_kindOf C ks v]
+  | .FunctionType ts t => by simp only [Encoded.kindOf, substKind, substKinds_kindsOf C ks ts, substKind_kindOf C ks t]
+  | .ADTType s ts => by
+    simp only [Encoded.kindOf]
+    split
+    · simp only [substKind, substKinds_kindsOf C ks ts]
+    · rfl
+  | .RefinementType _ t _ => by simp only [Encoded.kindOf, substKind_kindOf C ks t]
+  | .PiType ps t => by simp only [Encoded.kindOf, substKind, substKinds_kindsOfP C ks ps, substKind_kindOf C ks t]
+  | .SigmaType ps t => by
+    simp only [Encoded.kindOf, substKind, substKinds_append, substKinds_kindsOfP C ks ps, substKinds,
+      substKind_kindOf C ks t]
+theorem substKinds_kindsOf (C : Coverage) (ks : List Kind) :
+    ∀ ts : List Ty, substKinds ks (kindsOf (K_of C) ts) = kindsOf (K_of C) ts
+  | [] => rfl
+  | t :: ts => by simp only [kindsOf, substKinds, substKind_kindOf C ks t, substKinds_kindsOf C ks ts]
+theorem substKinds_kindsOfP (C : Coverage) (ks : List Kind) :
+    ∀ ps : List Param, substKinds ks (kindsOfP (K_of C) ps) = kindsOfP (K_of C) ps
+  | [] => rfl
+  | .Param _ t :: ps => by simp only [kindsOfP, substKinds, substKind_kindOf C ks t, substKinds_kindsOfP C ks ps]
+end
+
+/-- `instSub` has no type parameters of sorts in its kinds. -/
+theorem instSub_closed (xs : List Id) (us : List Ty) : (instSub C xs us).Closed := by
+  refine ⟨fun ks i => rfl, fun ks a => ?_⟩
+  simp only [instSub]
+  split
+  · exact substKind_kindOf C ks _
+  · rfl
+
+/-! ## Instances of instances -/
+
+theorem idx_some {a : Id} : ∀ {xs : List Id}, xs.contains a = true → ∃ i, idx xs a = some i
+  | [], h => by simp at h
+  | x :: xs, h => by
+    simp only [idx]
+    by_cases hax : a = x
+    · exact ⟨0, by simp [hax]⟩
+    · simp only [List.contains_cons, Bool.or_eq_true, beq_iff_eq, hax, false_or] at h
+      obtain ⟨i, hi⟩ := idx_some (xs := xs) (by simpa using h)
+      exact ⟨i + 1, by simp [hax, hi]⟩
+
+theorem ctx_type_zip_map (ys : List Id) (vs : List Ty) (F : Ty → Ty) (a : Id) :
+    ctx_type (zip_params ys (vs.map F)) a = (ctx_type (zip_params ys vs) a).map F := by
+  rw [ctx_type_zip, ctx_type_zip]
+  cases idx ys a <;> simp [List.getElem?_map]
+
+theorem ctx_type_zip_some {ys : List Id} {vs : List Ty} (hl : ys.length = vs.length) {a : Id}
+    (h : ys.contains a = true) : ∃ v, ctx_type (zip_params ys vs) a = some v := by
+  obtain ⟨i, hi⟩ := idx_some h
+  have hlt := idx_lt hi
+  rw [ctx_type_zip, hi]
+  exact ⟨vs[i], by simp only [Option.bind_some]; exact List.getElem?_eq_getElem (by omega)⟩
+
+section Comp
+variable (xs : List Id) (us : List Ty) {ys : List Id} {vs : List Ty}
+
+mutual
+/-- **Substitutions of substitutions**: substituting `us` for `xs` in the type where `vs` stand for
+`ys` is substituting for `ys` the types `vs` where `us` stand for `xs`, for types whose type
+parameters are of `ys`. -/
+theorem subst_comp (hl : ys.length = vs.length) : ∀ T : Ty, tpsIn ys T = true →
+    erase (subst_type (zip_params xs us) (subst_type (zip_params ys vs) T)) =
+      erase (subst_type (zip_params ys (vs.map fun v => erase (subst_type (zip_params xs us) v))) T)
+  | .TypeParameter a, h => by
+    simp only [tpsIn] at h
+    obtain ⟨v, hv⟩ := ctx_type_zip_some hl h
+    simp only [subst_type, ctx_type_zip_map, hv, Option.map_some, erase_erase]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
+  | .TupleType ts, h => by
+    simp only [tpsIn] at h; simp only [subst_type, erase, subst_comp_all hl ts h]
+  | .ADTType _ ts, h => by
+    simp only [tpsIn] at h; simp only [subst_type, erase, subst_comp_all hl ts h]
+  | .SetType t, h => by simp only [tpsIn] at h; simp only [subst_type, erase, subst_comp hl t h]
+  | .BagType t, h => by simp only [tpsIn] at h; simp only [subst_type, erase, subst_comp hl t h]
+  | .RefinementType _ t _, h => by simp only [tpsIn] at h; simp only [subst_type, subst_comp hl t h]
+  | .MapType k v, h => by
+    simp only [tpsIn, Bool.and_eq_true] at h; simp only [subst_type, erase, subst_comp hl k h.1, subst_comp hl v h.2]
+  | .FunctionType ts t, h => by
+    simp only [tpsIn, Bool.and_eq_true] at h
+    simp only [subst_type, erase, subst_comp_all hl ts h.1, subst_comp hl t h.2]
+  | .PiType ps t, h => by
+    simp only [tpsIn, Bool.and_eq_true] at h
+    simp only [subst_type, erase, subst_comp_params hl ps h.1, subst_comp hl t h.2]
+  | .SigmaType ps t, h => by
+    simp only [tpsIn, Bool.and_eq_true] at h
+    simp only [subst_type, erase, Inox.QEquiv.subst_types_append, Inox.QEquiv.erase_all_append',
+      subst_comp_params hl ps h.1, subst_types, erase_all, subst_comp hl t h.2]
+theorem subst_comp_all (hl : ys.length = vs.length) : ∀ ts : List Ty, tpsInL ys ts = true →
+    erase_all (subst_types (zip_params xs us) (subst_types (zip_params ys vs) ts)) =
+      erase_all (subst_types (zip_params ys (vs.map fun v => erase (subst_type (zip_params xs us) v))) ts)
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [tpsInL, Bool.and_eq_true] at h
+    simp only [subst_types, erase_all, subst_comp hl t h.1, subst_comp_all hl ts h.2]
+theorem subst_comp_params (hl : ys.length = vs.length) : ∀ ps : List Param, tpsInP ys ps = true →
+    erase_all (subst_types (zip_params xs us) (subst_params (zip_params ys vs) ps)) =
+      erase_all (subst_params (zip_params ys (vs.map fun v => erase (subst_type (zip_params xs us) v))) ps)
+  | [], _ => rfl
+  | .Param _ t :: ps, h => by
+    simp only [tpsInP, Bool.and_eq_true] at h
+    simp only [subst_params, subst_types, erase_all, subst_comp hl t h.1, subst_comp_params hl ps h.2]
+end
+
+end Comp
+
+section
+variable {O : Oracle} (hO : O.Sound) (tys : List TypeBinding)
+include hO
+
+mutual
+/-- Types without type parameters resolve to themselves. -/
+theorem resolve_closed : ∀ t : Ty, freeTP t = false → O.resolve tys t = t
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => by rw [hO.resolve]
+  | .TypeParameter _, h => by simp [freeTP] at h
+  | .TupleType ts, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_all_closed ts h]
+  | .ADTType _ ts, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_all_closed ts h]
+  | .SetType t, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_closed t h]
+  | .BagType t, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_closed t h]
+  | .RefinementType _ t _, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_closed t h]
+  | .MapType k v, h => by
+    simp only [freeTP, Bool.or_eq_false_iff] at h; rw [hO.resolve]
+    simp only [resolve_closed k h.1, resolve_closed v h.2]
+  | .FunctionType ts t, h => by
+    simp only [freeTP, Bool.or_eq_false_iff] at h; rw [hO.resolve]
+    simp only [resolve_all_closed ts h.1, resolve_closed t h.2]
+  | .PiType ps t, h => by
+    simp only [freeTP, Bool.or_eq_false_iff] at h; rw [hO.resolve]
+    simp only [resolve_params_closed ps h.1, resolve_closed t h.2]
+  | .SigmaType ps t, h => by
+    simp only [freeTP, Bool.or_eq_false_iff] at h; rw [hO.resolve]
+    simp only [resolve_params_closed ps h.1, resolve_closed t h.2]
+theorem resolve_all_closed : ∀ ts : List Ty, freeTPs ts = false → O.resolve_all tys ts = ts
+  | [], _ => by rw [hO.resolve_all]
+  | t :: ts, h => by
+    simp only [freeTPs, Bool.or_eq_false_iff] at h; rw [hO.resolve_all]
+    simp only [resolve_closed t h.1, resolve_all_closed ts h.2]
+theorem resolve_params_closed : ∀ ps : List Param, freeTPP ps = false → O.resolve_params tys ps = ps
+  | [], _ => by rw [hO.resolve_params]
+  | .Param _ t :: ps, h => by
+    simp only [freeTPP, Bool.or_eq_false_iff] at h; rw [hO.resolve_params]
+    simp only [resolve_closed t h.1, resolve_params_closed ps h.2]
+end
+
+end
+
+mutual
+theorem mentionsIn_of_freeTP (xs : List Id) : ∀ t : Ty, freeTP t = false → mentionsIn xs t = false
+  | .TypeParameter _, h => by simp [freeTP] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
+  | .TupleType ts, h | .ADTType _ ts, h => by
+    simp only [freeTP] at h; simp only [mentionsIn, mentionsInL_of_freeTPs xs ts h]
+  | .SetType t, h | .BagType t, h | .RefinementType _ t _, h => by
+    simp only [freeTP] at h; simp only [mentionsIn, mentionsIn_of_freeTP xs t h]
+  | .MapType k v, h => by
+    simp only [freeTP, Bool.or_eq_false_iff] at h
+    simp only [mentionsIn, mentionsIn_of_freeTP xs k h.1, mentionsIn_of_freeTP xs v h.2, Bool.or_self]
+  | .FunctionType ts t, h => by
+    simp only [freeTP, Bool.or_eq_false_iff] at h
+    simp only [mentionsIn, mentionsInL_of_freeTPs xs ts h.1, mentionsIn_of_freeTP xs t h.2, Bool.or_self]
+  | .PiType ps t, h | .SigmaType ps t, h => by
+    simp only [freeTP, Bool.or_eq_false_iff] at h
+    simp only [mentionsIn, mentionsInP_of_freeTPP xs ps h.1, mentionsIn_of_freeTP xs t h.2, Bool.or_self]
+theorem mentionsInL_of_freeTPs (xs : List Id) : ∀ ts : List Ty, freeTPs ts = false → mentionsInL xs ts = false
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [freeTPs, Bool.or_eq_false_iff] at h
+    simp only [mentionsInL, mentionsIn_of_freeTP xs t h.1, mentionsInL_of_freeTPs xs ts h.2, Bool.or_self]
+theorem mentionsInP_of_freeTPP (xs : List Id) : ∀ ps : List Param, freeTPP ps = false → mentionsInP xs ps = false
+  | [], _ => rfl
+  | .Param _ t :: ps, h => by
+    simp only [freeTPP, Bool.or_eq_false_iff] at h
+    simp only [mentionsInP, mentionsIn_of_freeTP xs t h.1, mentionsInP_of_freeTPP xs ps h.2, Bool.or_self]
+end
+
+section Inst
+variable (hel : elemsOk C.plain = true) (hf : elemsFit C = true) {xs : List Id} {us : List Ty}
+  (hu : ∀ u ∈ us, okTy C u = true)
+include hel hf hu
+
+/-- The elements that an instance makes of elements of types of `okTy`, whose bags that mention the type
+parameters are of the elements of their types, are of the types of the instance. -/
+theorem elemsAt_instBag {i : Nat} (hB : BagsAt C xs (elemsAt C i)) (hok : okTy C (elemsAt C i) = true) :
+    elemsAt C (instBag C xs us i) = erase (subst_type (zip_params xs us) (elemsAt C i)) := by
+  unfold instBag
+  split
+  · exact (elemsAt_bagOf hel _ (erase_erase _) (okTy_subst hel hB hok hu)).1
+  · next hm =>
+    rw [Bool.not_eq_true] at hm
+    rw [subst_unmentioned xs us _ hm, erase_erase, elemsAt_erase hf]
+
+omit hf hu in
+/-- The elements of an instance at the types of another instance. -/
+theorem instBag_comp {ys : List Id} {vs : List Ty} (hl : ys.length = vs.length)
+    (hv : ∀ v ∈ vs, okTy C v = true) {i : Nat} (hg : genElem C ys i = true) :
+    instBag C xs us (instBag C ys vs i) =
+      instBag C ys (vs.map fun v => erase (subst_type (zip_params xs us) v)) i := by
+  simp only [genElem, Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hg
+  obtain ⟨hi, hg⟩ := hg
+  rw [← elemsAt_lt hi] at hg
+  rcases hg with hg | ⟨⟨⟨hm, hok⟩, hb⟩, htp⟩
+  · have hy := mentionsIn_of_freeTP ys _ hg
+    have hx := mentionsIn_of_freeTP xs _ hg
+    simp only [instBag, hy, hx, Bool.false_eq_true, ↓reduceIte]
+  · rw [okTyC_eq] at hok
+    have hB := bagsIn_sound hel ys _ hb
+    have hW := okTy_subst (us := vs) hel hB hok hv
+    obtain ⟨hW1, -⟩ := elemsAt_bagOf hel _ (erase_erase _) hW
+    have hc := subst_comp xs us hl _ htp
+    have e1 : instBag C ys vs i = bagOf C (erase (subst_type (zip_params ys vs) (elemsAt C i))) := by
+      simp only [instBag, hm, ↓reduceIte]
+    have e2 : instBag C ys (vs.map fun v => erase (subst_type (zip_params xs us) v)) i =
+        bagOf C (erase (subst_type (zip_params xs us) (subst_type (zip_params ys vs) (elemsAt C i)))) := by
+      simp only [instBag, hm, ↓reduceIte, hc]
+    rw [e1, e2]
+    unfold instBag
+    rw [hW1]
+    split
+    · rw [Inox.QEquiv.subst_erase]
+    · next hx =>
+      rw [Bool.not_eq_true] at hx
+      rw [← Inox.QEquiv.subst_erase (zip_params xs us) (subst_type (zip_params ys vs) (elemsAt C i)),
+        subst_unmentioned xs us _ hx, erase_erase, erase_erase]
+
+omit hf in
+set_option linter.unusedSectionVars false in
+mutual
+/-- **Instances of instances**: the kinds of an instance at the types of another instance are what the
+second makes of the kinds of the first, for the kinds of `genK`. -/
+theorem instSub_comp {ys : List Id} {vs : List Ty} (hl : ys.length = vs.length)
+    (hv : ∀ v ∈ vs, BagsAt C xs v ∧ okTy C v = true) : ∀ k : Kind, genK C ys k = true →
+    (instSub C xs us).kind ((instSub C ys vs).kind k) =
+      (instSub C ys (vs.map fun v => erase (subst_type (zip_params xs us) v))).kind k
+  | .elem i, h => by
+    simp only [genK] at h
+    simp only [KSub.kind_elem, instSub, instBag_comp hel hl (fun v hv' => (hv v hv').2) h]
+  | .bag i, h => by
+    simp only [genK] at h
+    simp only [KSub.kind_bag, instSub, instBag_comp hel hl (fun v hv' => (hv v hv').2) h]
+  | .other a, h => by
+    simp only [genK] at h
+    obtain ⟨v, hv'⟩ := ctx_type_zip_some hl h
+    have hm : v ∈ vs := ctx_type_zip_mem hv'
+    have e : (instSub C ys vs).other a = Encoded.kindOf (K_of C) v := by simp only [instSub, hv']
+    have e' : (instSub C ys (vs.map fun v => erase (subst_type (zip_params xs us) v))).other a =
+        Encoded.kindOf (K_of C) (erase (subst_type (zip_params xs us) v)) := by
+      simp only [instSub, ctx_type_zip_map, hv', Option.map_some]
+    rw [KSub.kind_other, KSub.kind_other, e, e', ← kindOf_subst hel xs us v (hv v hm).1, Encoded.kindOf_erase]
+  | .tuple ks, h => by
+    simp only [genK] at h
+    simp only [KSub.kind, instSubs_comp hl hv ks h]
+  | .app s ks, h => by
+    simp only [genK] at h
+    simp only [KSub.kind, instSubs_comp hl hv ks h]
+  | .fn ks k, h => by
+    simp only [genK, Bool.and_eq_true] at h
+    simp only [KSub.kind, instSubs_comp hl hv ks h.1, instSub_comp hl hv k h.2]
+  | .set k, h => by simp only [genK] at h; simp only [KSub.kind, instSub_comp hl hv k h]
+  | .map k v, h => by
+    simp only [genK, Bool.and_eq_true] at h
+    simp only [KSub.kind, instSub_comp hl hv k h.1, instSub_comp hl hv v h.2]
+  | .int, _ | .bool, _ | .prim _, _ | .adt _, _ | .param _, _ | .prop, _ => by simp only [KSub.kind]
+theorem instSubs_comp {ys : List Id} {vs : List Ty} (hl : ys.length = vs.length)
+    (hv : ∀ v ∈ vs, BagsAt C xs v ∧ okTy C v = true) : ∀ ks : List Kind, genKs C ys ks = true →
+    (instSub C xs us).kinds ((instSub C ys vs).kinds ks) =
+      (instSub C ys (vs.map fun v => erase (subst_type (zip_params xs us) v))).kinds ks
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [genKs, Bool.and_eq_true] at h
+    simp only [KSub.kinds, instSub_comp hl hv k h.1, instSubs_comp hl hv ks h.2]
+end
+
+end Inst
 
 end Inox.BagInput
