@@ -465,11 +465,12 @@ def fieldKinds (K : CMap) (k : LK) (c : Id) (θ : List Ty) (n : Nat) : Option (L
   | .data s' => match K.kinds c θ with
     | some (s, ks) => if s = s' then some ks else none
     | none => none
-  | .any => some (List.replicate n .any)
+  | .any => if (K c θ).all K.anyF then some (List.replicate n .any) else none
   | _ => none
 
-/-- The fields of the constructors are of kinds in that of any value. -/
-def AnyFields (K : CMap) : Prop := ∀ c θ s ks, K.kinds c θ = some (s, ks) → SubAny ks = true
+/-- The fields of the constructors of `anyF` are of kinds in that of any value. -/
+def AnyFields (K : CMap) : Prop := ∀ c θ c' s ks, K c θ = some c' → K.anyF c' = true →
+  K.kinds c θ = some (s, ks) → SubAny ks = true
 
 /-- The components of a tuple of the types `Ts` that `z` holds. -/
 def tupleRefs (D : List Data) (r : TRef) (Ts : List Ty) : List TRef :=
@@ -639,7 +640,7 @@ theorem vk_comps {k : LK} {vs vs' : List Value} (h : VK K C k (.TupleV vs) (.Tup
 `fieldKinds`. -/
 theorem vk_fieldKinds (hKF : KindsFn K.kinds) (hKA : AnyFields K) {k : LK} {c c' : Id}
     {tps tps' θ : List Ty} {vs vs' : List Value} {ks : List LK}
-    (h : VK K C k (.ADTV c tps vs) (.ADTV c' tps' vs') CT)
+    (h : VK K C k (.ADTV c tps vs) (.ADTV c' tps' vs') CT) (hc' : K c θ = some c')
     (hks : fieldKinds K k c θ vs.length = some ks) : VKs K C ks vs vs' CT := by
   unfold fieldKinds at hks
   split at hks
@@ -654,16 +655,18 @@ theorem vk_fieldKinds (hKF : KindsFn K.kinds) (hKA : AnyFields K) {k : LK} {c c'
         exact h
       · cases hks
     · cases hks
-  · cases hks
+  · split at hks <;> cases hks
+    next hF =>
+    rw [hc', Option.all_some] at hF
     cases vk_any.mp h with
     | prim hp => simp [Inox.Encoded.IsPrim] at hp
     | adt _ hs => exact anyRs_vks (anyRs_mono (codesLe_refl _) (fun _ _ _ => vk_iff_vkw.mp) hs)
     | @kind k _ _ hc h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
       case data s =>
-        obtain ⟨_, _, _, _, _, he, _, hk', h⟩ := vk_adt_iff.mp h
+        obtain ⟨_, _, _, _, _, he, hc1, hk', h⟩ := vk_adt_iff.mp h
         cases he
-        exact anyRs_vks (vks_any (hKA _ _ _ _ hk') h)
+        exact anyRs_vks (vks_any (hKA _ _ _ _ _ hc1 hF hk') h)
       all_goals exact h.elim
   · cases hks
 
@@ -1201,7 +1204,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
               simp only [List.mem_singleton, Constructor.Constructor.injEq] at hin
               obtain ⟨-, -, rfl⟩ := hin
               rw [← lTypedPs_length hps] at hks0
-              have hks := vk_fieldKinds hfo.1 hKA hV hks0
+              have hks := vk_fieldKinds hfo.1 hKA hV hcn.1 hks0
               replace hps := lTypedPs_of (paramsTyped_of_lTypedPs hps) (vks_all hks)
               refine paramRefs_sound (tenv := bind_types tparams args tenv) (ctx := [])
                 (bs := []) hps hks trivial (fun j w A hw hAj => ?_) _ hr0

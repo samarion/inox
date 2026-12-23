@@ -3127,19 +3127,28 @@ def invKind (R : InputRead) (L : Link) (s : Id) : LK :=
 
 /-- The function of Logos that holds of the lowerings of the values of the sort `s` of the input:
 the function that the invariant of the sort is lowered to, of a parameter of a kind that the
-values of the sort are of (`invKind`) and a result of a primitive kind, where it is total in the equations of the certificate (`totalFns`)
-and of a parameter of the type that the sort is lowered to. -/
-def invLowFn (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Option Id :=
+values of the sort are of (`kd`) and a result of a primitive kind, where it is total in the
+equations of the certificate (`totalFns`) and of a parameter of a type that `ok` accepts for the sort. -/
+def invLowFnW (kd : Id → LK) (ok : Id → Ty → Bool) (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Option Id :=
   match lookup_sort R.sorts s with
   | .Ok (.Sort _ [] (some i) _) => match (L.sig R).funs i none with
     | some (g, [k1], k0) =>
-      if Sub (invKind R L s) k1 && Sub k0 .prim && (totalFns (dataOf r) (funEqs r)).contains g &&
+      if Sub (kd s) k1 && Sub k0 .prim && (totalFns (dataOf r) (funEqs r)).contains g &&
           ((sigsR r).find? (·.name == g)).any (fun sg => match sg.params.map Prod.snd with
-            | [B] => fieldTyOk L.μ (.ADTType s []) B
+            | [B] => ok s B
             | _ => false)
       then some g else none
     | _ => none
   | _ => none
+
+/-- The function of `invLowFnW` of a parameter of the type that the sort is lowered to. -/
+def invLowFn (R : InputRead) (r : TermSteps) (L : Link) : Id → Option Id :=
+  invLowFnW (invKind R L) (fun s B => fieldTyOk L.μ (.ADTType s []) B) R r L
+
+/-- The function of `invLowFnW` of a parameter of the type that `lowTy` gives the sort, for the sorts
+whose values are lowered along the types of their fields. -/
+def invLowFnA (R : InputRead) (r : TermSteps) (L : Link) : Id → Option Id :=
+  invLowFnW (fun s => .data (L.nmE s [])) (fun s B => Inox.Lowered.tyEq 100 (lowTy L.τs L.μ (.ADTType s [])) B) R r L
 
 /-- The refinements of the fields of the constructors of Logos: those of the fields of the
 constructors of the input that `κ` and `σ` match with them, at the type arguments of the values
@@ -4716,10 +4725,16 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- instances without refinements, as their fields have none
   let ns := typingFunNames checked
   let ts := (typingSigs r ns).map Prod.snd
-  let μ := (L.μ.map fun (T, s') => if ts.contains s' then (erase T, s') else (T, s')).foldl
+  let eraseI (T : Ty) : Ty := match T with
+    | .RefinementType x (.ADTType s tps) b => .RefinementType x (.ADTType s (erase_all tps)) b
+    | T => erase T
+  let kd := L.kd.map fun (s, tps) =>
+    if L.μ.any fun p => ts.contains p.2 && tyEq 100 (unRich p.1) (.ADTType s tps) then
+      (s, erase_all tps) else (s, tps)
+  let μ := (L.μ.map fun (T, s') => if ts.contains s' then (eraseI T, s') else (T, s')).foldl
     (fun acc (T, s') => if acc.any (fun (U, s'') => s'' == s' && tyEq 100 U T) then acc
       else acc ++ [(T, s')]) []
-  let L := { L with μ }
+  let L := { L with μ, kd }
   let L := { L with typFns := chooseTypFns R r ns L }
   -- the sorts whose invariants refine the fields of their sort: those whose invariants are
   -- lowered to total functions of Logos
@@ -6212,6 +6227,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
         (L.instFields R i fs).all (fieldKindOk (S.fieldKinds i) (L.fieldKind R i))
       | _ => true) &&
     dataMapOk R.ctors R.sorts S.ctors (dataOf r) L.μ &&
+    richMapOk R.ctors R.sorts S.ctors (dataOf r) L.τ L.τs L.μ L.kd &&
     L.ψ.all (fun (x, g) => appCheckL R r L x g) &&
     L.ψr.all (fun (x, g) => rappCheck R r L x g) &&
     unintsCheck R r L &&

@@ -1053,6 +1053,9 @@ structure LSig where
   /-- the instance that the values of each constructor at the given type arguments are of, and the
   kinds of its fields at these type arguments -/
   kinds : Id → List Ty → Option (Id × List LK) := fun _ _ => none
+  /-- the constructors of the lowered program whose fields, in the instances of datatypes that are
+  lowered to them, are of kinds in that of any value -/
+  anyCtors : Id → Bool := fun _ => true
   /-- the kind of each field of the values of an instance of a datatype -/
   fieldKinds : Id → Id → Option LK := fun _ _ => none
   /-- the parameter of the invariant of each constructor of a sort with an invariant, its fields
@@ -1152,6 +1155,9 @@ structure LSig where
   /-- the datatypes of the input whose values the lowering keeps the equality of: those without
   an equality of their own, of fields of the kinds of `eqKind` -/
   eqSorts : Id → Bool := fun _ => false
+  /-- the datatypes whose values are equal where they are lowered to the same value, of fields of
+  the kinds of `eqKind` -/
+  injSorts : Id → Bool := fun _ => false
   /-- the datatypes of the elements of sets, whose values may hold function values: those without an
   equality of their own, of fields of the kinds of `clK`, among them those of `eqSorts` -/
   clSorts : Id → Bool := fun _ => false
@@ -1475,11 +1481,13 @@ to at its type arguments, and the instance of its datatype there with the kinds 
 structure CMap where
   name : Id → List Ty → Option Id
   kinds : Id → List Ty → Option (Id × List LK)
+  /-- the constructors of the lowered program whose fields are of kinds in that of any value -/
+  anyF : Id → Bool := fun _ => true
 
 instance : CoeFun CMap fun _ => Id → List Ty → Option Id := ⟨CMap.name⟩
 
 /-- The constructors of `S`. -/
-abbrev LSig.cmap (S : LSig) : CMap := ⟨S.ctors, S.kinds⟩
+abbrev LSig.cmap (S : LSig) : CMap := ⟨S.ctors, S.kinds, S.anyCtors⟩
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program up to the names of
