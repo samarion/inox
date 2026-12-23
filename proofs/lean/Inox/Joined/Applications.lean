@@ -11576,7 +11576,7 @@ theorem qfn_code {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
   obtain ⟨Ts, U, hgT, he, -⟩ := fnTyGraph_cg hg
   have hdT : erase (L.dTy R g) = erase T := by rw [Link.dTy, hgT, Option.getD_some, he]
   obtain ⟨u, hu, htc⟩ := codeOf_total (O := O) (P := R.program) (cd := cd) (fun on =>
-    ⟨he ▸ (PerLink.app (O := O) (L := L) on _ _ hgT).2, dfltPer_of hO hTW.admits⟩) hd i
+    ⟨he ▸ (PerLink.app (O := O) (L := L) on _ _ hgT).2, dfltPer_of hO (dfltAdm_of hTW)⟩) hd i
   have hfp : FunPlain O R T u := ⟨harr, htc.1⟩
   have hht : ∀ E, O.has_type R.program (.Env [] E) u (erase T) = true := fun E => by
     split at hty

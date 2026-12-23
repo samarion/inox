@@ -331,7 +331,8 @@ theorem tcv_of_typed {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List C
       (∃ ps b e, v = .ClosureV ps b e) →
       TCV O (.Program fs cs ss is eqs ft) (erase (Intended.resolveT tenv t)) v := by
     rintro t h ⟨ps, b, e, rfl⟩
-    rw [hTW.admitted, Intended.soundRest_resolve_eq hO.toSoundRest] at h
+    replace h := admissible_of_admitted h
+    rw [Intended.soundRest_resolve_eq hO.toSoundRest] at h
     exact (tcv_of_admissible hO.toSoundRest h).choose_spec.2
   cases T with
   | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | RoundingModeType

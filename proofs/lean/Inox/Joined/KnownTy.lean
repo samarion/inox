@@ -420,7 +420,7 @@ theorem has_type_fn_of_tcv (hP : Inox.Typing.PartialFns P) {Ts : List Ty} {U : T
           (hr r (apply_with_tcv hO qa hf (hA E vs (openAns_of hqa hv)) ha))
         simp [hqa.2 _ _ hd]
     · simp [ha]
-  · rw [hTW.admitted, env_types, resolve_empty hO]
+  · rw [hTW.admitted _ _ _ _ (Inox.Typing.admitNeed_of_partial hP _), env_types, resolve_empty hO]
     exact admissible_of_tcv hO.toSoundRest (hEr.symm ▸ hf)
 
 /-- Where functions are partial, Inox gives the types of `knTy` exactly to the values of type-checked
@@ -436,7 +436,8 @@ theorem has_type_kn (hP : Inox.Typing.PartialFns P) : ∀ (T : Ty), Kn P T →
     constructor
     · intro hv
       obtain ⟨ps, b, e, rfl, -, -, -, -, ha⟩ := (Inox.Lowered.has_type_fn hO hTW).mp hv
-      rw [hTW.admitted, env_types, resolve_empty hO] at ha
+      replace ha := admissible_of_admitted ha
+      rw [env_types, resolve_empty hO] at ha
       have := (admissible_iff_tcv hO.toSoundRest).mp ha
       rwa [hEr] at this
     · intro hv

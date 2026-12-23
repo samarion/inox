@@ -87,9 +87,61 @@ theorem dfltE_val (hO : O.Sound) {T : Ty} {e : Expr} (h : dfltE (compP P) T = so
     (by rw [eval_with_answer]; exact hv)
   simpa only [erase_erase] using this
 
+/-- The oracle admits the closures whose bodies are default expressions, in any environments. -/
+def DfltAdm (O : Oracle) (P : Program) : Prop :=
+  ∀ T U b ps E, dfltE (compP P) U = some b → erase U = U → O.admits P T (.ClosureV ps b E) = true
+
+mutual
+/-- Default expressions assume nothing and call no function. -/
+theorem dfltE_noAsm {E : List Id} (S : Safe) : ∀ {T : Ty} {e : Expr}, dfltE E T = some e →
+    noAsm S e = true
+  | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .RealType, _, h
+  | .StringType, _, h | .SetType _, _, h => by
+    simp only [dfltE, Option.some.injEq] at h; subst h; simp [noAsm, noAsmL]
+  | .BagType _, _, h => by
+    simp only [dfltE] at h
+    split at h
+    · simp only [Option.some.injEq] at h; subst h; simp [noAsm, noAsmE]
+    · cases h
+  | .TupleType Ts, _, h => by
+    simp only [dfltE, Option.map_eq_some_iff] at h
+    obtain ⟨es, hs, rfl⟩ := h
+    simp only [noAsm]; exact dfltEs_noAsm S hs
+  | .FunctionType Ts U, _, h => by
+    simp only [dfltE, Option.map_eq_some_iff] at h
+    obtain ⟨b, hb, rfl⟩ := h
+    simp only [noAsm]; exact dfltE_noAsm S hb
+  | .CharType, _, h | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h
+  | .TypeParameter _, _, h | .MapType _ _, _, h | .ADTType _ _, _, h | .PropType, _, h
+  | .PiType _ _, _, h | .SigmaType _ _, _, h | .RefinementType _ _ _, _, h => by
+    simp [dfltE] at h
+theorem dfltEs_noAsm {E : List Id} (S : Safe) : ∀ {Ts : List Ty} {es : List Expr},
+    dfltEs E Ts = some es → noAsmL S es = true
+  | [], _, h => by simp only [dfltEs, Option.some.injEq] at h; subst h; rfl
+  | T :: Ts, _, h => by
+    simp only [dfltEs] at h
+    split at h
+    · next e es h1 h2 =>
+      simp only [Option.some.injEq] at h; subst h
+      simp only [noAsmL, dfltE_noAsm S h1, dfltEs_noAsm S h2, Bool.and_self]
+    · cases h
+end
+
+theorem noAsmFree_closed {S : Safe} {e : Expr} (h : ∀ x, occurs_free x e = false) :
+    ∀ (seen : List Id) (bs : List Binding), noAsmFree S e seen bs = true
+  | _, [] => by simp [noAsmFree]
+  | seen, .Binding y v :: bs => by simp [noAsmFree, h, noAsmFree_closed h (y :: seen) bs]
+
+/-- An oracle of the typings admits the closures of default expressions. -/
+theorem dfltAdm_of (hTW : O.TypingWF P) : DfltAdm O P := fun T U b ps E hb hE => by
+  obtain ⟨tys, bs⟩ := E
+  refine hTW.admits _ _ (.inr (.inr ?_))
+  simp only [noAsmV, dfltE_noAsm _ hb, noAsmFree_closed (fun x => dfltE_closed x hb hE),
+    Bool.and_self, Bool.or_true]
+
 /-- Closures of related results at any arguments are related, where the oracle admits closures. -/
-theorem per_clo (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) {Ts : List Ty} {U : Ty}
-    {b : Expr} {E E' : Env} {ps ps' : List Param}
+theorem per_clo (hO : O.Sound) {Ts : List Ty} {U : Ty}
+    {b : Expr} (hA : ∀ T ps E, O.admits P T (.ClosureV ps b E) = true) {E E' : Env} {ps ps' : List Param}
     (hT : perTy P (erase (.FunctionType Ts U)) = true)
     (h1 : TCV O P (erase (.FunctionType Ts U)) (.ClosureV ps b E))
     (h2 : TCV O P (erase (.FunctionType Ts U)) (.ClosureV ps' b E'))
@@ -155,7 +207,7 @@ theorem per_fo (hO : O.Sound) {T : Ty} {e : Expr} {w : Value} (h : dfltE (compP 
 
 mutual
 /-- The default expression of a type has related values in any two environments. -/
-theorem dfltE_per (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) :
+theorem dfltE_per (hO : O.Sound) (hA : DfltAdm O P) :
     ∀ (T : Ty) {e : Expr}, dfltE (compP P) T = some e → erase T = T → perTy P (erase T) = true →
       ∃ n, ∀ vs vs' : List Binding, ∃ v v', eval O P true n (.Env [] vs) e = .Ok v ∧
         eval O P true n (.Env [] vs') e = .Ok v' ∧ PerS O P (erase T) v v'
@@ -173,7 +225,8 @@ theorem dfltE_per (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) :
         ⟨sort_bindings (trim_vars (.Lambda (Ts.map (.Param "$x")) b) [] vs), by simp [eval, capture]⟩
     obtain ⟨us, h1⟩ := e1 vs
     obtain ⟨us', h2⟩ := e1 vs'
-    exact ⟨_, _, h1, h2, per_clo hO hA hp (dfltE_val hO h0 hE h1) (dfltE_val hO h0 hE h2)
+    exact ⟨_, _, h1, h2, per_clo hO (fun T ps E => hA T U b ps E hb hE'.2) hp (dfltE_val hO h0 hE h1)
+      (dfltE_val hO h0 hE h2)
       (apply_dflt hO (dfltE_per hO hA U hb hE'.2 hp'.2) us us')⟩
   | .TupleType Ts, _, h, hE, hp => by
     simp only [dfltE, Option.map_eq_some_iff] at h
@@ -208,7 +261,7 @@ theorem dfltE_per (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) :
   | .RefinementType _ _ _, _, h, _, _ | .PropType, _, h, _, _ | .PiType _ _, _, h, _, _
   | .SigmaType _ _, _, h, _, _ => by simp [dfltE] at h
 /-- `dfltE_per` of each type. -/
-theorem dfltEs_per (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) :
+theorem dfltEs_per (hO : O.Sound) (hA : DfltAdm O P) :
     ∀ (Ts : List Ty) {es : List Expr}, dfltEs (compP P) Ts = some es → erase_all Ts = Ts → perTys P (erase_all Ts) = true →
       ∃ n, ∀ vs vs' : List Binding, ∃ xs xs', eval_list O P true n (.Env [] vs) es = .Ok xs ∧
         eval_list O P true n (.Env [] vs') es = .Ok xs' ∧ PerL (fnSpec O P) (erase_all Ts) xs xs'
@@ -238,7 +291,7 @@ theorem dfltEs_per (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) :
 end
 
 /-- Where the oracle admits every closure, the default function values are of a class. -/
-theorem dfltPer_of [ByResults] (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) : DfltPer O P := by
+theorem dfltPer_of [ByResults] (hO : O.Sound) (hA : DfltAdm O P) : DfltPer O P := by
   have key : ∀ T v, erase T = T → perTy P (erase T) = true → dfltV (compP P) T = some v →
       PerS O P (erase T) v v := by
     intro T v hE hp h
@@ -250,7 +303,8 @@ theorem dfltPer_of [ByResults] (hO : O.Sound) (hA : ∀ T v, O.admits P T v = tr
     simp only [erase, perTy, Bool.and_eq_true] at hp'
     have hE' := hE
     simp only [erase, Ty.FunctionType.injEq] at hE'
-    exact per_clo hO hA hp h0 h0 (apply_dflt hO (dfltE_per hO hA U hb hE'.2 hp'.2) [] [])
+    exact per_clo hO (fun T ps E => hA T U b ps E hb hE'.2) hp h0 h0
+      (apply_dflt hO (dfltE_per hO hA U hb hE'.2 hp'.2) [] [])
   intro T v hp h
   have := key (erase T) v (erase_erase T) (by rwa [erase_erase]) h
   rwa [erase_erase] at this

@@ -2,6 +2,7 @@
 import Inox.Joined.FnArgs
 import Inox.Joined.LamHasType
 import Inox.TypedTerms.FnTypes
+import Inox.Joined.TkNoAsm
 
 /-!
 # Inox types the closures of lambdas of integers and Booleans
@@ -103,6 +104,7 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (hps : (param_ids ps).length = ks.length) {n : Nat}
     (hb : tk false fk ((param_ids ps).zip ks ++ Γ) b = some (k, n)) (E : List Binding) :
     O.has_type P (.Env [] E) (.ClosureV ps b e) (.FunctionType Ts U) = true := by
+  have hN : O.AdmitNeed P (.ClosureV ps b e) := .inr (.inr (noAsmV_tk hfk hb hΓ))
   have hprim : ∀ T ∈ Ts, T = .IntegerType ∨ T = .BooleanType := fun T hT => by
     have : skOf T ∈ ks.map some := hTs ▸ List.mem_map_of_mem hT
     obtain ⟨k', -, hk'⟩ := List.mem_map.mp this
@@ -140,7 +142,7 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
         · exact .inl ⟨_, rfl⟩
         · exact .inr ⟨_, rfl⟩
   refine hTW.detC _ _ (typed_of_tcv_fun hO hTW (tcvTys_all.mpr htT) hE1
-    (by rcases hU' with rfl | rfl <;> rfl) E h (fun r hr => ?_) ?_
+    (by rcases hU' with rfl | rfl <;> rfl) E h hN (fun r hr => ?_) ?_
     (congruent_of_congTy hO hTW h (tcvTys_all.mpr htT) hE1
       (congTys_iff.2 fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [congTy, foTy])
       (by rcases hU' with rfl | rfl <;> simp [congTy, foTy])))
