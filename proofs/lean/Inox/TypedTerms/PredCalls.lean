@@ -128,7 +128,7 @@ theorem propParts_true {G : Graph} {O : Oracle} {P : Program} : ∀ (n : Nat) {e
 section Sound
 
 variable [FunTyping] [FunCodes]
-variable {c : PredSig} {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {Cd : Id → Value → Prop}
+variable {c : PredSig} {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {Cd : Vals}
   {CT : DCodes} {M : SmtModel}
 
 /-- What `predCalls` gives of a predicate that holds has values, in the models where the calls of the
