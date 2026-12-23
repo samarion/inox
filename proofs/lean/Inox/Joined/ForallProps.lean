@@ -80,6 +80,20 @@ theorem declV_under (hO : O.Sound) (hTW : O.TypingWF Ps) {Δ : Id → Option Ty}
     · cases hb
     · cases hb
 
+/-- A variable free in the type of a parameter, which no parameter binds, is free in the
+parameters. -/
+theorem occurs_free_params_of_mem {z y : Id} {T : Ty} : ∀ {ps : List Param},
+    Param.Param y T ∈ ps → occurs_free_type z T = true → z ∉ param_ids ps →
+      occurs_free_params z ps = true
+  | [], h, _, _ => by cases h
+  | .Param x U :: ps, h, hT, hz => by
+    simp only [occurs_free_params, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
+      decide_eq_false_iff_not]
+    rcases List.mem_cons.mp h with h | h
+    · cases h; exact .inl hT
+    · exact .inr ⟨fun e => hz (by simp [param_ids, e]),
+        occurs_free_params_of_mem h hT fun hm => hz (by simp [param_ids, hm])⟩
+
 /-- The variables of the context `c` have the values `vars` in the input, which the query has in
 `bsX`. -/
 def LowCtxOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
@@ -87,35 +101,43 @@ def LowCtxOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (C
   (∃ B, EnvOk G O P S.cmap C S.kinds Cd B c.Γ (.Env [] vars) (.Env [] bsX) CT) ∧
     DeclV O Ps c.Δ vars
 
-/-- The quantifiers that `A` lowers hold in the query where they do in the input. -/
+/-- The quantifiers that `A` lowers hold in the query where they do in the input, in the contexts
+whose environments are of `Top` at the top level. -/
 def QuantsOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
-    (Good : List Binding → Prop) (A : LetCtx → Expr → Expr → Bool) : Prop :=
-  ∀ c vars bsX, Good bsX → LowCtxOk G O Ps P S C Cd CT c vars bsX → ∀ e e', A c e e' = true →
+    (Good Top : List Binding → Prop) (A : LetCtx → Expr → Expr → Bool) : Prop :=
+  ∀ c vars bsX, Good bsX → LowCtxOk G O Ps P S C Cd CT c vars bsX → (c.top = true → Top vars) →
+    ∀ e e', A c e e' = true →
     (∃ f, ftruth noGraph O Ps f (.Env [] vars) e = .Ok true) →
     ∃ N : Int, ∀ m, N ≤ m → feval G O P m (.Env [] bsX) e' = .Ok (.BoolV true)
 
 /-- The quantifiers of the input whose bodies are propositions are lowered by `lowerForallP` to
 quantifiers that hold where they do, given that `plow` lowers the bodies to what holds where they do,
 for the quantifiers in them that `lowerForallP` lowers. `Good` are the environments of the query, which
-the parameters extend. -/
+the parameters extend. At the top level, where the environment of the input is `E0`, the guards of
+`tysD`, of types that mention the variables `vs`, are of `GuardUpD` in `E0`. -/
 theorem lowerForallP_sound (hO : O.Sound) (hTW : O.TypingWF Ps) {M : List (Id × List Ty × Id)}
-    {tys : List (Id × LK × Ty)} {ge fe : Ty → Option (Ty × LK)} {D : List Data} {Sq : List Sig}
+    {tys : List (Id × LK × Ty)} {tysD : List (Id × LK × Ty × List (Id × Expr))} {vs : List Id}
+    {E0 : List Binding} {ge fe : Ty → Option (Ty × LK)} {D : List Data} {Sq : List Sig}
     {Γt : List (Id × Ty)} {plow : (LetCtx → Expr → Expr → Bool) → LetCtx → Expr → Expr → Bool}
     (hUp : ∀ γ x T p k g, guardedParam S M tys ge fe γ x T = some (p, k, g) →
       ∃ T', p = .Param x T' ∧ GuardUp G O Ps P S C Cd CT g T T' k)
+    (hUpD : ∀ bad γ x T p k g, guardedParamD S M tys tysD vs bad ge fe γ x T = some (p, k, g) →
+      ∃ T', p = .Param x T' ∧ (GuardUp G O Ps P S C Cd CT g T T' k ∨
+        (∀ y ∈ bad, occurs_free_type y T = false) ∧ GuardUpD G O Ps P S C Cd CT E0 g T T' k))
     {Good : List Binding → Prop}
     (hGood : ∀ bsX xs ws bs, Good bsX → bind_all xs ws = .Ok bs → (∀ x ∈ xs, Γt.lookup x = none) →
       Good (append_env bs bsX))
-    (hPlow : ∀ A, QuantsOk G O Ps P S C Cd CT Good A → ∀ c vars bsX, Good bsX →
+    (hPlow : ∀ A, QuantsOk G O Ps P S C Cd CT Good (· = E0) A → ∀ c vars bsX, Good bsX →
       LowCtxOk G O Ps P S C Cd CT c vars bsX → c.top = false → ∀ q q', plow A c q q' = true →
       (∃ f, ftruth noGraph O Ps f (.Env [] vars) q = .Ok true) →
       ∃ N : Int, ∀ m, N ≤ m → PH O G P D Sq Γt (.Env [] bsX) m q') :
-    ∀ n, QuantsOk G O Ps P S C Cd CT Good (lowerForallP S (declTy Ps) M tys ge fe D Sq Γt plow n) := by
+    ∀ n, QuantsOk G O Ps P S C Cd CT Good (· = E0)
+      (lowerForallP S (declTy Ps) M tys tysD vs ge fe D Sq Γt plow n) := by
   intro n
   induction n with
-  | zero => intro c vars bsX _ _ e e' h; simp [lowerForallP] at h
+  | zero => intro c vars bsX _ _ _ e e' h; simp [lowerForallP] at h
   | succ n ih =>
-  intro c vars bsX hg ⟨⟨B, hΓ⟩, hΔ⟩ e e' h ht
+  intro c vars bsX hg ⟨⟨B, hΓ⟩, hΔ⟩ hTop e e' h ht
   unfold lowerForallP at h
   split at h
   case h_2 => cases h
@@ -133,11 +155,26 @@ theorem lowerForallP_sound (hO : O.Sound) (hTW : O.TypingWF Ps) {M : List (Id ×
   obtain ⟨fuel, ht⟩ := ht
   refine passume_true hO ⟨0, fun f _ => ?_⟩
   rw [hq, Inox.FMono.ftruth_forall]
-  have hup := guarded_up hO hTW (guardPs_of (hUp _) hps)
+  have hGP : GuardPsD G O Ps P S C Cd CT E0
+      (fun T => c.top = true ∧ ∀ y ∈ param_ids ps, occurs_free_type y T = false) ps qs' ks gs :=
+    guardPsD_of (fun x T p k g hg => by
+      by_cases hct : c.top = true
+      · simp only [LetCtx.depTys, hct, if_true] at hg
+        obtain ⟨T', rfl, hu⟩ := hUpD _ _ _ _ _ _ _ hg
+        exact ⟨T', rfl, hu.imp_right fun ⟨hb, hd⟩ => ⟨⟨hct, hb⟩, hd⟩⟩
+      · simp only [LetCtx.depTys, hct, if_false, Bool.false_eq_true, guardedParamD_nil] at hg
+        obtain ⟨T', rfl, hu⟩ := hUp _ _ _ _ _ _ hg
+        exact ⟨T', rfl, .inl hu⟩) hps
+  have hup := guarded_upD hO hTW hGP
+    (Z := fun z => c.top = true ∧ z ∉ param_ids ps ∧ occurs_free z (.Forall ps (.BooleanLiteral true)) = true)
+    (fun x hx hz => hz.2.1 hx)
+    (fun y T hm hQ z hz => ⟨hQ.1, fun hzp => by simp [hQ.2 z hzp] at hz, by
+      simp only [occurs_free, Bool.or_eq_true]
+      exact .inl (occurs_free_params_of_mem hm hz fun hzp => by simp [hQ.2 z hzp] at hz)⟩)
     (capture (.Env [] bsX) (.Forall qs' (.BooleanLiteral true)))
   refine (Inox.FLocal.asmC_true_iff hO).2 fun vs' hvs' _ => ?_
   obtain ⟨bbs, hbbs, hus⟩ := hup.2 vs' (hvs' (hTW.wfc (hup.1 vs')))
-  obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPs_len (guardPs_of (hUp _) hps) hbbs)
+  obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPsD_len hGP hbbs)
   have hlk := lookup_bind_all bsX hnd hbs'
   have hge : ∀ m : Int, 0 < m → feval_andA (asmC G O P) G O P m
       (.Env [] (append_env bs' bsX)) (guardsE (param_ids qs') gs) =
@@ -151,6 +188,9 @@ theorem lowerForallP_sound (hO : O.Sound) (hTW : O.TypingWF Ps) {M : List (Id ×
   | true =>
     obtain ⟨us, hPs, hDV, hDT⟩ := hus hall
       (capture (.Env [] vars) (.Forall ps (.BooleanLiteral true))) (by simp [capture, env_types])
+      fun z ⟨hct, _, hz⟩ => by
+        rw [← hTop hct]
+        exact agree_capture _ _ _ z hz
     obtain ⟨m, hm⟩ := forall_true_open hO hTW ht _ hPs (by
       rintro - ⟨bs, hbs⟩ ⟨ms, hms⟩
       simp only [finstanceA, hbs] at hms
