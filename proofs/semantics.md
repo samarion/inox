@@ -5276,6 +5276,13 @@ semantics nor Inox's checks give:
   values that these function values capture satisfy the invariants of their
   sorts, which their types don't check.
 
+A function of a value of a quotient gives equal results on equal values,
+whatever members its reads give. So a function that returns the representation
+that it reads isn't one that the solver takes, though the functions that call it
+may give equal results: the solver says that its value on a construction `(c r)`
+is `r`, which differs on constructions of the same class. Neither is one that
+measures the representation.
+
 Then each read of a representation may give any member of the class of its
 value without changing the truth of a constraint. That functions give equal
 results on equal arguments is not enough: a function may build two equal
