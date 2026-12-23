@@ -271,6 +271,14 @@ theorem sizeOf_sigma (U : Ty) : ∀ ps : List Param,
       Param.Param.sizeOf_spec] at this ⊢
     omega
 
+theorem sizeOf_sigma_dec (ps : List Param) (U : Ty) :
+    2 * sizeOf (param_types ps ++ [U]) - 1 < 2 * (1 + sizeOf ps + sizeOf U) := by
+  have := sizeOf_sigma U ps
+  simp only [Ty.SigmaType.sizeOf_spec] at this
+  omega
+
+/-- The termination of the proofs on types and their lists of components, those of dependent tuples
+included. -/
 macro "sigma_dec" : tactic => `(tactic| (simp_wf <;> first | omega | exact sizeOf_sigma_dec _ _))
 
 /-- `c` is the constructor of the datatype `s` of `D` of a single integer field. -/
@@ -1732,6 +1740,19 @@ def InputRead.facts (R : InputRead) : List Fact :=
     R.vars.filterMap fun p => (R.vars.lookup p.1).bind fun T =>
       if isPrimTy T then some (.prim p.1) else none)
 
+/-- The types of values whose typing in Inox is that of `OfTy`: integers, Booleans, and
+datatypes without type arguments. -/
+def monoTy : Ty → Bool
+  | .IntegerType | .BooleanType | .ADTType _ [] => true
+  | _ => false
+
+/-- The datatypes of the constructors `cs` and the sorts `ss` have no type parameters, and fields
+of `monoTy` types. -/
+def MonoSorts (cs : List Constructor) (ss : List ADTSort) : Prop :=
+  ∀ c c' s fs, lookup_ctor cs c = .Ok (.Constructor c' s fs) →
+    (∀ f T, Param.Param f T ∈ fs → monoTy T = true) ∧
+    ∀ s' tps inv eq, lookup_sort ss s = .Ok (.Sort s' tps inv eq) → tps = []
+
 theorem lookup_sort_noEq : ∀ {D : List Data} {s : Id} {x : ADTSort},
     lookup_sort (D.map fun d => .Sort d.name [] none none) s = .Ok x →
       ∃ t, x = .Sort t [] none none
@@ -2366,6 +2387,19 @@ theorem eval_pevalV {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : Li
     pevalE ρ p = some v ∧ ∀ w, v = w → (∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b :=
   eval_pevalVB p hp (fun x hx w hw => let h := hρ x hx w hw; ⟨h.1, .inl h.2⟩) v hv
 
+/-- A predicate of `pShape` that holds partially evaluates to `true`, where its variables are
+integers or Booleans. -/
+theorem eval_pevalVB_holds {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {ρ : List (Id × Value)} (p : Expr) (hp : pShape p = true)
+    (hρ : ∀ x ∈ pVars p, ∀ w, lookup_var (env_vars env) x = .Ok w →
+      ρ.lookup x = some w ∧ ((∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b))
+    {w : Value} (hev : eval O P true fuel env p = .Ok w)
+    (hw : value_holds O P w = true) : pevalE ρ p = some (.BoolV true) := by
+  have h := eval_pevalVB p hp hρ _ hev
+  obtain rfl : w = .BoolV true := holds_true (fun a b hab => by
+    rcases h.2 _ hab with ⟨_, h'⟩ | ⟨_, h'⟩ <;> cases h') hw
+  exact h.1
+
 mutual
 /-- The sort of a predicate that `pevalE` evaluates wherever its variables have values of their
 sorts `σ`: `some true` for Booleans, `some false` for integers. It is of literals, variables,
@@ -2398,6 +2432,11 @@ def qSorts (σ : Id → Option Bool) : List Expr → Bool
   | [] => true
   | e :: es => qSort σ e == some true && qSorts σ es
 end
+
+/-- A value of the sort `s`: a Boolean where `s`, an integer otherwise. -/
+def SortV : Bool → Value → Prop
+  | true, v => ∃ b, v = .BoolV b
+  | false, v => ∃ i, v = .IntV i
 
 section
 variable {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : List (Id × Value)}

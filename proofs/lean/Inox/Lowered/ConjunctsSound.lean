@@ -252,6 +252,14 @@ def NegIn (X : List Expr) (e : Expr) : Prop :=
   (∀ qs b, e = .PropNot (.Forall qs b) → .Forall qs b ∈ X) ∧
   (∀ f tps es, e = .PropNot (.FunctionInvocation f tps es) → .FunctionInvocation f tps es ∈ X)
 
+/-- Recursive quantifier/call witness membership for `lowerHoldsEx` / `lowerPropEx` across
+nested `.PropAnd`, `.Assume`, and `.PropAssume`. -/
+def PropIn (X : List Expr) : Expr → Prop
+  | .PropAnd es => ∀ e ∈ es, PropIn X e
+  | .Assume _ p => PropIn X p
+  | .PropAssume g p => PropIn X g ∧ PropIn X p
+  | e => NegIn X e
+
 /-- A negated proposition that holds is the negation of one that fails. -/
 theorem ftruth_propNot_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
     {env : Env} {a : Expr} (h : ftruthA A G O P n env (.PropNot a) = .Ok true) :

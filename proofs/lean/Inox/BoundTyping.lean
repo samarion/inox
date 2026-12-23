@@ -271,6 +271,13 @@ noncomputable def gb (σ : Id → Option Ty) (tenv t2 : List TypeBinding) (w2 : 
     (r : Question) : Question :=
   if CQ (substQ σ t2 w2 r) = true ∧ tysOf r = some tenv then substQ σ t2 w2 r else r
 
+theorem gb_of {σ : Id → Option Ty} {tenv t2 : List TypeBinding} {w2 : List Binding}
+    {r : Question} (hc : CQ (substQ σ t2 w2 r) = true) (ht : tysOf r = some tenv) :
+    gb σ tenv t2 w2 r = substQ σ t2 w2 r := by
+  simp [gb, hc, ht]
+
+set_option hygiene false in
+/-- Moves a consulted question at types that stand for closed types. -/
 macro "bmove" : tactic => `(tactic|
   (intros; apply gb_of <;> simp_all [CQ, tysOf, substQ, env_types, tsubst, tsubsts, tyClosed,
     tysClosed]))

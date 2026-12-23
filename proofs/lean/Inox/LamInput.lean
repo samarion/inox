@@ -182,6 +182,37 @@ theorem eval_linE {P : Program} {fuel : Int} {ev : Env} {env : List (Id × (Int 
     simp only [arith_neg, at_, Result.Ok.injEq, Value.IntV.injEq]
     ring
 
+theorem feval_linE {G : Graph} {P : Program} {fuel : Int} {ev : Env}
+    {env : List (Id × (Int × Int))}
+    (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
+    ∀ (e : Expr) (L : Int × Int), linE env e = some L →
+      feval G O P fuel ev e = .Ok (.IntV (at_ L i)) := by
+  intro e L h
+  cases e <;> simp only [linE, reduceCtorEq] at h
+  case Variable y => rw [fevalA]; exact hρ y L h
+  case IntegerLiteral k => cases h; simp [fevalA, at_]
+  case Plus a b =>
+    split at h
+    · next p q p' q' ha hb =>
+      cases h
+      rw [fevalA, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
+      simp only [arith_plus, at_, Result.Ok.injEq, Value.IntV.injEq]
+      ring
+    · cases h
+  case Minus a b =>
+    split at h
+    · next p q p' q' ha hb =>
+      cases h
+      rw [fevalA, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
+      simp only [arith_minus, at_, Result.Ok.injEq, Value.IntV.injEq]
+      ring
+    · cases h
+  case UMinus a =>
+    obtain ⟨L', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+    rw [fevalA, feval_linE hρ a _ ha]
+    simp only [arith_neg, at_, Result.Ok.injEq, Value.IntV.injEq]
+    ring
+
 mutual
 theorem eval_linP (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
     {env : List (Id × (Int × Int))}

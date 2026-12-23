@@ -2332,4 +2332,11 @@ theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {
 
 end
 
+/-- Related function values applied to related arguments, without a leaf relation. -/
+theorem tr_apply {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int} (hW : Ws O) (hpred : 0 < n → TvH Ws O P (n - 1))
+    {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR Ws P (.FunctionType Ts U) f g)
+    {xs ys : List Value} (hxy : TRL Ws P Ts xs ys) :
+    ER (TR Ws P U) (apply O P true n f xs) (fun m => apply O P true m g ys) :=
+  tr_apply_leaf hW (fun h => tvh_iff.mp (hpred h)) leafOk_none hfg hxy
+
 end Inox.Joined

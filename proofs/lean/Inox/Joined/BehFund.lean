@@ -76,6 +76,14 @@ theorem hv_hc {v w : Value} (h : HC O P v w) : HV O P v w := .mk h (bisim_refl _
 
 /-! ## The cases of evaluation -/
 
+theorem er2_dite {α β : Type} {R : α → β → Prop} {c : Prop} [Decidable c] {A : c → Result α}
+    {B : ¬c → Result α} {A' : Int → c → Result β} {B' : Int → ¬c → Result β}
+    (ha : ∀ h : c, ER2 R (A h) (fun m => A' m h)) (hb : ∀ h : ¬c, ER2 R (B h) (fun m => B' m h)) :
+    ER2 R (dite c A B) (fun m => dite c (A' m) (B' m)) := by
+  by_cases h : c
+  · simp only [h, dite_true]; exact ha h
+  · simp only [h, dite_false]; exact hb h
+
 macro "strict_tac" : tactic => `(tactic| (
   intros a b h
   first

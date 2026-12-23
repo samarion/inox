@@ -69,6 +69,14 @@ end
 
 /-! ## Values of the types of integers, Booleans and sorts without type parameters -/
 
+theorem esubst_mono (σ : Id → Option Ty) : ∀ {T : Ty}, monoTy T = true → esubst σ T = T
+  | .IntegerType, _ | .BooleanType, _ => rfl
+  | .ADTType _ [], _ => rfl
+
+theorem erase_mono : ∀ {T : Ty}, monoTy T = true → erase T = T
+  | .IntegerType, _ | .BooleanType, _ => rfl
+  | .ADTType _ [], _ => rfl
+
 mutual
 /-- Where the sorts have no type parameters and fields of the integer, the Boolean or such sorts
 (`MonoSorts`), a value of the shape of such a type (`valTy`) is a value of that type. -/

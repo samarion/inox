@@ -32,6 +32,9 @@ variable [Inox.Bridge.FunTyping]
 open Inox.Semantics Inox.Bridge
 open Inox.Simplified (OfTy OfTys)
 
+/-- The name of the variable of the component `i` (from 1) of the tuple parameter `z`. -/
+def selNm (z : Id) (i : Nat) : Id := "$" ++ z ++ "." ++ toString i
+
 mutual
 /-- The predicate `e` where the selections of the components of the tuple variables `zs`, of
 their numbers of components, are the variables of their components (`selNm`); none where `e`

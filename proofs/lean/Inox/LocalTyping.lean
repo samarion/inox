@@ -116,6 +116,10 @@ noncomputable def sw (v1 v2 : List Binding) : Env → Env
     if w.drop (w.length - v1.length) = v1 then .Env t (w.take (w.length - v1.length) ++ v2)
     else .Env t w
 
+theorem sw_app (v1 v2 : List Binding) (t : List TypeBinding) (l : List Binding) :
+    sw v1 v2 (.Env t (l ++ v1)) = .Env t (l ++ v2) := by
+  simp [sw]
+
 section
 variable (v1 v2 : List Binding)
 
@@ -131,10 +135,30 @@ noncomputable def swQ (q : Question) : Question :=
   | some e => setEnv q (sw v1 v2 e)
   | none => q
 
+/-- The question with `v2` in place of `v1`, where that keeps the bindings it reads. -/
+noncomputable def gsw (r : Question) : Question :=
+  open Classical in if Good v1 v2 r then swQ v1 v2 r else r
+
 end
 
 /-- Questions in environments that keep the same bindings of the variables they read. -/
 def Rel (q q' : Question) : Prop := q' = q ∨ ∃ v1 v2, Good v1 v2 q ∧ q' = swQ v1 v2 q
+
+/-- A question that the definition of a question of `Good` consults, in its environment with
+bindings `bs` in front, that reads the variables it reads out of `bs`, is of `Good` too. -/
+theorem gsw_sub {v1 v2 : List Binding} {p : Id → Bool} {t : List TypeBinding} {l : List Binding}
+    (hq : ∀ z, p z = true → lookup_var (l ++ v1) z = lookup_var (l ++ v2) z) (bs : List Binding)
+    {r : Question}
+    (he : envQ r = some (.Env t (bs ++ (l ++ v1))))
+    (hs : ∀ z, fvQ r z = true → (∀ b ∈ bs, match b with | .Binding x _ => z ≠ x) → p z = true) :
+    gsw v1 v2 r = setEnv r (.Env t (bs ++ (l ++ v2))) := by
+  have hg : Good v1 v2 r := ⟨t, bs ++ l, by simpa using he, fun z hz => by
+    simp only [List.append_assoc]
+    refine lookup_append_of bs fun hb => hq z (hs z hz fun b hb' => ?_)
+    cases b with
+    | Binding x _ => exact fun e => hb _ hb' e.symm⟩
+  simp only [gsw, ite_eq_left hg, swQ, he]
+  rw [← List.append_assoc, sw_app, List.append_assoc]
 
 /-- The identifiers of bindings. -/
 def bIds (bs : List Binding) : List Id := bs.map fun | .Binding x _ => x

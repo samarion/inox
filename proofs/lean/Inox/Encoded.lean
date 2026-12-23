@@ -795,6 +795,37 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   sortsP : SortsIn S.sorts S.invs P
   partialP : partialFns Ps = partialFns P
 
+theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : ElemTy O P T0) (v : Value) :
+    O.WF (.has_type P (.Env [] []) v T0) := by
+  have h := hs.simple
+  cases T0 with
+  | ADTType s args =>
+    cases args with
+    | nil => exact hs.wf s rfl [] [] v
+    | cons => simp [SimpleTy] at h
+  | _ =>
+    first
+      | (simp [SimpleTy] at h; done)
+      | wf_leaf
+
+theorem tparam_wf {O : Oracle} {P : Program} {N : Names} {T0 : Ty} (hs : ElemTy O P T0)
+    (bs : List Binding) (v : Value) :
+    O.WF (.has_type P (.Env (bind_types [N.T] [T0] []) bs) v (.TypeParameter N.T)) := by
+  obtain ⟨β, d⟩ := simple_leaf_wf (O := O) (P := P) hs v
+  exact ⟨β, Oracle.Det.tparam (env := .Env (bind_types [N.T] [T0] []) bs) (y := N.T)
+    (by simp [bind_types, env_types, lookup_type]) d⟩
+
+theorem params_tparam_wf {O : Oracle} {P : Program} {N : Names} {T0 : Ty} (hs : ElemTy O P T0)
+    (bs : List Binding) (vs : List Value) :
+    O.WF (.params_have_types P (.Env (bind_types [N.T] [T0] []) bs) vs
+      [.Param N.x (.TypeParameter N.T)]) := by
+  cases vs with
+  | nil => wf_leaf
+  | cons v rest =>
+    obtain ⟨β, h⟩ := tparam_wf (O := O) (P := P) (N := N) hs bs v
+    exact wf_params_cons h fun _ => by cases rest <;> wf_leaf
+
+/-- Discharges the well-foundedness of the typing questions of simple types. -/
 macro "ewf" : tactic => `(tactic| first | wf_leaf | assumption | exact tparam_wf ‹_› _ _ | exact params_tparam_wf ‹_› _ _ | exact simple_leaf_wf ‹_› _ | exact tparam_wf (by assumption) _ _ | exact tparam_wf ‹Base _ _ _ _ _ _ _ _ _ _ _ _ _ _›.elemTy _ _ | exact params_tparam_wf ‹Base _ _ _ _ _ _ _ _ _ _ _ _ _ _›.elemTy _ _ | exact simple_leaf_wf ‹Base _ _ _ _ _ _ _ _ _ _ _ _ _ _›.elemTy _ | exact simple_leaf_wf ‹Base _ _ _ _ _ _ _ _ _ _ _ _ _ _›.elemTyS _)
 
 section Values

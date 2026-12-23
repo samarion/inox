@@ -238,6 +238,102 @@ theorem value_eq_halts (hO : O.SoundRest) (hEq : ∀ c, sort_equality P c = none
 variable (hO : O.Sound) (hve : ∀ a b, VeDn O P n a b)
 include hO hve
 
+theorem dn_set_insert {xs : List Value} {v : Value} : Dn (set_insert O P n xs v) := by
+  rw [set_insert]
+  split
+  · exact Dn.ok _
+  dn_step (dn_set_contains (xs := without_functions xs) hO.toSoundRest fun x _ => hve x v)
+  split <;> exact Dn.ok _
+
+theorem dn_set_insert_all : ∀ {xs vs : List Value}, Dn (set_insert_all O P n xs vs)
+  | _, [] => by rw [set_insert_all]; exact Dn.ok _
+  | xs, v :: rest => by
+    rw [set_insert_all]
+    dn_step (dn_set_insert hO hve (xs := xs) (v := v))
+    exact dn_set_insert_all
+
+theorem dn_set_filter {ys : List Value} {keep : Bool} : ∀ {xs : List Value},
+    Dn (set_filter O P n xs ys keep)
+  | [] => by rw [set_filter]; exact Dn.ok _
+  | x :: rest => by
+    rw [set_filter]
+    dn_step (dn_set_contains hO.toSoundRest fun y _ => hve y x)
+    dn_step (dn_set_filter (xs := rest))
+    split <;> exact Dn.ok _
+
+omit hO in
+theorem dn_map_remove {k : Value} : ∀ {xs : List MapEntry}, Dn (map_remove O P n xs k)
+  | [] => by rw [map_remove]; exact Dn.ok _
+  | .MapEntry x v :: rest => by
+    rw [map_remove]
+    dn_step (hve x k)
+    split
+    · exact Dn.ok _
+    · dn_step (dn_map_remove (xs := rest)); exact Dn.ok _
+
+omit hO in
+theorem dn_map_put {xs : List MapEntry} {k v : Value} : Dn (map_put O P n xs k v) := by
+  rw [map_put]
+  dn_step (dn_map_remove hve (xs := xs) (k := k))
+  exact Dn.ok _
+
+theorem dn_map_get' {xs : List MapEntry} {k d : Value} : Dn (O.map_get P n xs k d) :=
+  dn_map_get hO.toSoundRest fun _ _ _ => hve _ _
+
+theorem dn_bag_get' {xs : List BagEntry} {v : Value} : Dn (O.bag_get P n xs v) :=
+  dn_bag_get hO.toSoundRest fun _ _ _ => hve _ _
+
+omit hO in
+theorem dn_bag_remove {v : Value} : ∀ {xs : List BagEntry}, Dn (bag_remove O P n xs v)
+  | [] => by rw [bag_remove]; exact Dn.ok _
+  | .BagEntry x k :: rest => by
+    rw [bag_remove]
+    dn_step (hve x v)
+    split
+    · exact Dn.ok _
+    · dn_step (dn_bag_remove (xs := rest)); exact Dn.ok _
+
+omit hO in
+theorem dn_bag_set {xs : List BagEntry} {v : Value} {k : Int} : Dn (bag_set O P n xs v k) := by
+  rw [bag_set]
+  dn_step (dn_bag_remove hve (xs := xs) (v := v))
+  split <;> exact Dn.ok _
+
+theorem dn_bag_merge {op : BagOp} {ys : List BagEntry} : ∀ {acc xs : List BagEntry},
+    Dn (bag_merge O P n op acc xs ys)
+  | _, [] => by rw [bag_merge]; exact Dn.ok _
+  | acc, .BagEntry x k :: rest => by
+    rw [bag_merge]
+    dn_step (dn_bag_get' hO hve (xs := ys) (v := x))
+    dn_step (dn_bag_set hve (xs := acc) (v := x))
+    exact dn_bag_merge
+
+theorem dn_bag_add_all : ∀ {acc xs : List BagEntry}, Dn (bag_add_all O P n acc xs)
+  | _, [] => by rw [bag_add_all]; exact Dn.ok _
+  | acc, .BagEntry x k :: rest => by
+    rw [bag_add_all]
+    dn_step (dn_bag_get' hO hve (xs := acc) (v := x))
+    dn_step (dn_bag_set hve (xs := acc) (v := x))
+    exact dn_bag_add_all
+
+theorem dn_map_without {ks : List Value} : ∀ {xs : List MapEntry},
+    Dn (map_without O P n xs ks)
+  | [] => by rw [map_without]; exact Dn.ok _
+  | .MapEntry k v :: rest => by
+    rw [map_without]
+    dn_step (dn_set_contains hO.toSoundRest (xs := ks) fun y _ => hve y k)
+    dn_step (dn_map_without (xs := rest))
+    split <;> exact Dn.ok _
+
+theorem dn_map_take {xs : List MapEntry} {d : Value} : ∀ {acc : List MapEntry} {ks : List Value},
+    Dn (map_take O P n acc ks xs d)
+  | _, [] => by rw [map_take]; exact Dn.ok _
+  | acc, k :: rest => by
+    rw [map_take]
+    dn_step (dn_map_get' hO hve (xs := xs) (k := k) (d := d))
+    dn_step (dn_map_put hve (xs := acc) (k := k))
+    exact dn_map_take
+
 end Values
 
 /-! ## Operations -/
@@ -311,13 +407,159 @@ def NoInv (P : Program) (c : Id) : Prop :=
 section Ops
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
 
+theorem lookup_var_dn : ∀ (bs : List Binding) (x : Id), Dn (lookup_var bs x)
+  | [], _ => by rw [lookup_var]; exact Dn.stuck
+  | .Binding _ _ :: rest, x => by
+    rw [lookup_var]; split
+    · exact Dn.ok _
+    · exact lookup_var_dn rest x
+
+theorem lookup_ctor_dn : ∀ (cs : List Constructor) (c : Id), Dn (lookup_ctor cs c)
+  | [], _ => by rw [lookup_ctor]; exact Dn.stuck
+  | _ :: rest, c => by
+    rw [lookup_ctor]; split
+    · exact Dn.ok _
+    · exact lookup_ctor_dn rest c
+
+theorem lookup_sort_dn : ∀ (ss : List ADTSort) (s : Id), Dn (lookup_sort ss s)
+  | [], _ => by rw [lookup_sort]; exact Dn.stuck
+  | _ :: rest, s => by
+    rw [lookup_sort]; split
+    · exact Dn.ok _
+    · exact lookup_sort_dn rest s
+
+theorem select_field_dn : ∀ (fs : List Param) (vs : List Value) (x : Id), Dn (select_field fs vs x)
+  | [], _, _ => by unfold select_field; exact Dn.stuck
+  | .Param _ _ :: _, [], _ => by unfold select_field; exact Dn.stuck
+  | .Param _ _ :: fs, _ :: vs, x => by
+    unfold select_field; dsimp only; split
+    · exact Dn.ok _
+    · exact select_field_dn fs vs x
+
+theorem nth_dn : ∀ (vs : List Value) (i : Int), Dn (nth vs i)
+  | [], _ => by rw [nth]; exact Dn.stuck
+  | _ :: vs, i => by
+    rw [nth]; split
+    · exact Dn.ok _
+    · exact nth_dn vs _
+
+theorem fconstruct_dn {c : Id} (h : NoInv P c) (tps : List Ty) (vs : List Value) :
+    Dn (fconstructA A G O P n env c tps vs) := by
+  cases P with
+  | Program fns cs ss is eqm ft =>
+    rw [fconstructA]
+    dsimp only
+    dn_step (lookup_ctor_dn cs c)
+    rename_i k hc
+    obtain ⟨c0, s, fs⟩ := k
+    dsimp only
+    dn_step (lookup_sort_dn ss s)
+    rename_i srt hs
+    obtain ⟨s0, tps', inv, eq⟩ := srt
+    cases h _ _ _ _ _ _ _ _ _ _ _ _ _ rfl hc hs
+    exact Dn.ok _
+
+/-- Results of functions of the semantics that aren't recursive. -/
 macro "dn_op" f:ident : tactic => `(tactic| (unfold $f; repeat' first
   | exact Dn.ok _
   | exact Dn.stuck
   | split))
 
+theorem real_dn (a b : Int) : Dn (real a b) := by dn_op real
+theorem plus_dn (a b : Value) : Dn (arith_plus a b) := by
+  unfold arith_plus; repeat' first | exact Dn.ok _ | exact Dn.stuck | exact real_dn _ _ | split
+theorem minus_dn (a b : Value) : Dn (arith_minus a b) := by
+  unfold arith_minus; repeat' first | exact Dn.ok _ | exact Dn.stuck | exact real_dn _ _ | split
+theorem neg_dn (a : Value) : Dn (arith_neg a) := by
+  unfold arith_neg; repeat' first | exact Dn.ok _ | exact Dn.stuck | split
+theorem times_dn (a b : Value) : Dn (arith_times a b) := by
+  unfold arith_times; repeat' first | exact Dn.ok _ | exact Dn.stuck | exact real_dn _ _ | split
+theorem div_dn (a b : Value) : Dn (arith_div a b) := by
+  unfold arith_div; repeat' first | exact Dn.ok _ | exact Dn.stuck | exact real_dn _ _ | split | dsimp only
+theorem rem_dn (a b : Value) : Dn (arith_rem a b) := by
+  unfold arith_rem; repeat' first | exact Dn.ok _ | exact Dn.stuck | split | dsimp only
+theorem mod_dn (a b : Value) : Dn (arith_mod a b) := by
+  unfold arith_mod; repeat' first | exact Dn.ok _ | exact Dn.stuck | split | dsimp only
+theorem lt_dn (a b : Value) : Dn (arith_lt a b) := by dn_op arith_lt
+theorem le_dn (a b : Value) : Dn (arith_le a b) := by
+  unfold arith_le; dn_step (lt_dn b a); exact Dn.ok _
+theorem bv_binary_dn (o : BitOp) (a b : Value) : Dn (bv_binary o a b) := by dn_op bv_binary
+theorem bv_cast_dn (a : Value) (v : Int) : Dn (bv_cast a v) := by dn_op bv_cast
+theorem fp_rel_dn (o : FPRel) (a b : Value) : Dn (fp_rel o a b) := by dn_op fp_rel
+theorem fp_binary_dn (o : FPOp) (m : RoundingMode) (a b : Value) : Dn (fp_binary o m a b) := by
+  dn_op fp_binary
+theorem fp_class_dn (o : FPClass) (a : Value) : Dn (fp_class o a) := by dn_op fp_class
+theorem fp_cast_dn (m : RoundingMode) (e s : Int) (a : Value) : Dn (fp_cast m e s a) := by
+  dn_op fp_cast
+
 /-! ### Operands -/
 
+theorem dn_int {e : Expr} (h : Dn (fevalA A G O P n env e)) : Dn (feval_intA A G O P n env e) := by
+  rw [feval_intA]; dn_step h; split <;> first | exact Dn.ok _ | exact Dn.stuck
+theorem dn_bool {e : Expr} (h : Dn (fevalA A G O P n env e)) :
+    Dn (feval_boolA A G O P n env e) := by
+  rw [feval_boolA]; dn_step h; split <;> first | exact Dn.ok _ | exact Dn.stuck
+theorem dn_rm {e : Expr} (h : Dn (fevalA A G O P n env e)) : Dn (feval_rmA A G O P n env e) := by
+  rw [feval_rmA]; dn_step h; split <;> first | exact Dn.ok _ | exact Dn.stuck
+theorem dn_string {e : Expr} (h : Dn (fevalA A G O P n env e)) :
+    Dn (feval_stringA A G O P n env e) := by
+  rw [feval_stringA]; dn_step h; split <;> first | exact Dn.ok _ | exact Dn.stuck
+theorem dn_set {e : Expr} (h : Dn (fevalA A G O P n env e)) : Dn (feval_setA A G O P n env e) := by
+  rw [feval_setA]; dn_step h; split <;> first | exact Dn.ok _ | exact Dn.stuck
+theorem dn_bag {e : Expr} (h : Dn (fevalA A G O P n env e)) : Dn (feval_bagA A G O P n env e) := by
+  rw [feval_bagA]; dn_step h; split <;> first | exact Dn.ok _ | exact Dn.stuck
+
+theorem dn_list : ∀ {es : List Expr}, (∀ a ∈ es, Dn (fevalA A G O P n env a)) →
+    Dn (feval_listA A G O P n env es)
+  | [], _ => by rw [feval_listA]; exact Dn.ok _
+  | e :: rest, h => by
+    rw [feval_listA]
+    dn_step (h e List.mem_cons_self)
+    dn_step (dn_list fun a ha => h a (List.mem_cons_of_mem _ ha))
+    exact Dn.ok _
+
+theorem dn_and : ∀ {es : List Expr}, (∀ a ∈ es, Dn (fevalA A G O P n env a)) →
+    Dn (feval_andA A G O P n env es)
+  | [], _ => by rw [feval_andA]; exact Dn.ok _
+  | e :: rest, h => by
+    rw [feval_andA]
+    dn_step (dn_bool (h e List.mem_cons_self))
+    split
+    · exact dn_and fun a ha => h a (List.mem_cons_of_mem _ ha)
+    · exact Dn.ok _
+
+theorem dn_or : ∀ {es : List Expr}, (∀ a ∈ es, Dn (fevalA A G O P n env a)) →
+    Dn (feval_orA A G O P n env es)
+  | [], _ => by rw [feval_orA]; exact Dn.ok _
+  | e :: rest, h => by
+    rw [feval_orA]
+    dn_step (dn_bool (h e List.mem_cons_self))
+    split
+    · exact Dn.ok _
+    · exact dn_or fun a ha => h a (List.mem_cons_of_mem _ ha)
+
+theorem dn_bag_entries (hve : ∀ a b, VeDn O P n a b) : ∀ {es : List ExprPair} (acc : List BagEntry),
+    (∀ a ∈ pairKids es, Dn (fevalA A G O P n env a)) → Dn (feval_bag_entriesA A G O P n env acc es)
+  | [], acc, _ => by rw [feval_bag_entriesA]; exact Dn.ok _
+  | .ExprPair k c :: rest, acc, h => by
+    rw [feval_bag_entriesA]
+    dn_step (h k (by simp [pairKids]))
+    dn_step (dn_int (h c (by simp [pairKids])))
+    dn_step (dn_bag_set hve)
+    exact dn_bag_entries hve _ fun a ha => h a (by simp [pairKids, ha])
+
+theorem dn_map_entries (hve : ∀ a b, VeDn O P n a b) : ∀ {es : List ExprPair} (acc : List MapEntry),
+    (∀ a ∈ pairKids es, Dn (fevalA A G O P n env a)) → Dn (feval_map_entriesA A G O P n env acc es)
+  | [], acc, _ => by rw [feval_map_entriesA]; exact Dn.ok _
+  | .ExprPair k c :: rest, acc, h => by
+    rw [feval_map_entriesA]
+    dn_step (h k (by simp [pairKids]))
+    dn_step (h c (by simp [pairKids]))
+    dn_step (dn_map_put hve)
+    exact dn_map_entries hve _ fun a ha => h a (by simp [pairKids, ha])
+
+set_option hygiene false in
+/-- One step of the proof of `halts_step`, for the operands `H`. -/
 macro "dn_auto" : tactic => `(tactic| repeat' (first
   | exact Dn.ok _
   | exact Dn.stuck
@@ -398,6 +640,39 @@ theorem int_ok {a : Expr} {b : Int} (h : feval_intA A G O P n env a = .Ok b) :
   · cases h
   · cases h
 
+theorem string_ok {a : Expr} {b : List Int} (h : feval_stringA A G O P n env a = .Ok b) :
+    ∃ w, fevalA A G O P n env a = .Ok w := by
+  rw [feval_stringA] at h
+  split at h
+  · exact ⟨_, ‹_›⟩
+  · cases h
+  · cases h
+
+theorem rm_ok {a : Expr} {b : RoundingMode} (h : feval_rmA A G O P n env a = .Ok b) :
+    ∃ w, fevalA A G O P n env a = .Ok w := by
+  rw [feval_rmA] at h
+  split at h
+  · exact ⟨_, ‹_›⟩
+  · cases h
+  · cases h
+
+theorem set_ok {a : Expr} {b : Value} (h : feval_setA A G O P n env a = .Ok b) :
+    ∃ w, fevalA A G O P n env a = .Ok w := by
+  rw [feval_setA] at h
+  split at h
+  · exact ⟨_, ‹_›⟩
+  · cases h
+  · cases h
+
+theorem bag_ok {a : Expr} {b : Value} (h : feval_bagA A G O P n env a = .Ok b) :
+    ∃ w, fevalA A G O P n env a = .Ok w := by
+  rw [feval_bagA] at h
+  split at h
+  · exact ⟨_, ‹_›⟩
+  · cases h
+  · cases h
+
+/-- `a` has a value, by a hypothesis. -/
 macro "ok_at" : tactic => `(tactic| first
   | exact ⟨_, ‹_›⟩ | exact bool_ok ‹_› | exact int_ok ‹_› | exact string_ok ‹_› | exact rm_ok ‹_›
   | exact set_ok ‹_› | exact bag_ok ‹_›)
