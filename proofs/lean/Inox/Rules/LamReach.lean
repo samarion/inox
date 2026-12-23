@@ -561,8 +561,9 @@ theorem kSound_lamIn (hD : dataCheck D = true) {qs : List LamCode}
     dsimp only
     split
     · exact hK
-    · have h := kSound_append hK fun d hd =>
-        kSound_lamEqs C hctx hJ hD hqs hK d (List.mem_filter.mp hd).1
+    · have h : KSound M (K ++ (p.lamEqs D S qs J K).filter fun e => !K.contains e) :=
+        kSound_append hK fun d hd =>
+          kSound_lamEqs C hctx hJ hD hqs hK d (List.mem_filter.mp hd).1
       exact kSound_lamIn hD hqs hs n (kSound_append h (kSound_altEqs C hctx h hs))
 
 theorem kSound_knowLam (hD : dataCheck D = true) {qs : List LamCode}
