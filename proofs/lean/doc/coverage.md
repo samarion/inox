@@ -207,7 +207,7 @@ Informational table computed from the Lean sources (not gated by `coverage.tsv`)
 | `RefinementType` | yes | none | erased | Unwrapped to its base type in `ekOfTy`/`lowSetTy`; refinements are checked separately. |
 | `PropType` | no | none | none | Propositional connectives are tracked on `Expr` (`Prop*`). |
 | `PiType` | yes | none | none | Dependent function types have no lowered kind. |
-| `SigmaType` | yes | none | none | Dependent tuple types have no lowered kind. |
+| `SigmaType` | yes | none | none | Of the kind of the tuple of its components (`kA_sigma`, `ekOf_sigma`). |
 
 ## `Input.readPure` coverage
 
