@@ -863,6 +863,14 @@ theorem printExprs_ne {N : Names} {e : Expr} {es : List Expr} {ss : List Sexp}
     (h : printExprs N (e :: es) = some ss) : ss ≠ [] := by
   rintro rfl; exact absurd (printExprs_nil h) (by simp)
 
+/-- What holds of a bag, of every union and of every conditional holds of the unions of the
+bag. -/
+theorem unionsFrom_of {α : Type} (o : UnionOps α) (P : α → Prop) (hu : ∀ a b, P (o.union a b))
+    (hi : ∀ i a b, P (o.ite i a b)) : ∀ (bag : α) (xs : List (List Bool × α × α)), P bag →
+      P (unionsFrom o bag xs)
+  | _, [], h => h
+  | _, (_, _, _) :: xs, _ => unionsFrom_of o P hu hi _ xs (by split <;> first | exact hu _ _ | exact hi _ _ _)
+
 theorem fuel_succ {n k : Nat} (h : k < n) : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
 
 end Inox.InputPrint

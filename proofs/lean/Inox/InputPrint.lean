@@ -25,9 +25,9 @@ on a symbol only to pick its symbol of the script (`(as @ S)`, `(as tuple S)`, t
 of a selector or of an error), which the reader doesn't read, are `Names.sortOf` of the type.
 
 The printer is `none` where Inox doesn't print the expression in this syntax (an operation on
-values of a type that it has no operation for) and where this module doesn't model what Inox prints
-(`FiniteBag` of several elements, which Inox prints as unions of bags under conditions on their keys,
-`bagUnions`). A sum (a product) whose operands are sums (products) of the same operation of SMT-LIB
+values of a type that it has no operation for). A bag of several elements is printed as
+`SymbolOps.bagUnions` makes it, the unions of the empty bag with the singletons of its pairs under
+conditions on their keys (`unionsFrom`). A sum (a product) whose operands are sums (products) of the same operation of SMT-LIB
 is printed as one sum of all their operands, as `SMTLIBTarget.flattenPlus` makes it.
 -/
 
@@ -149,6 +149,78 @@ def appOrAtom (h : Sexp) : List Sexp → Sexp
 prints it: `(as k key)` without arguments, `((as k key) args)` with. -/
 def keyed (k key : Sexp) (args : List Sexp) : Sexp :=
   appOrAtom (.expr [.atom "as", k, key]) args
+
+/-! ## Bags of several elements
+
+Inox prints a bag of two or more pairs as `SymbolOps.bagUnions` makes it: the unions of the empty
+bag with the singletons of its pairs, in order, where each union is under the condition that no
+later key equals the pair's key (`(ite (or (= k' k) …) bag (bag.union bag (bag.singleton k v)))`),
+as in a bag a later pair of a key overrides an earlier one. Which later keys it compares the key
+with depends on the expressions only: those that `bagCompared` keeps. The unions are built over any
+representation of the expressions (`UnionOps`): their print, and what the reader reads it as. -/
+
+-- The structural equality of the expressions, as Scala compares case classes.
+deriving instance BEq for Ty, Param, Expr, ExprPair
+
+/-- Whether an expression is a literal that `bagUnions` tells apart from the other literals. -/
+def isBagLit : Expr → Bool
+  | .IntegerLiteral _ | .BVLiteral .. | .BooleanLiteral _ | .CharLiteral _ | .StringLiteral _
+  | .UnitLiteral => true
+  | _ => false
+
+/-- Which of the later keys `later` `bagUnions` compares the key `key` with, given the keys `seen`
+that it already compares it with: not a literal other than the literal `key`
+(`filterNot`), and only the first of equal keys (`distinct`). -/
+def bagCompared (key : Expr) (seen : List Expr) : List Expr → List Bool
+  | [] => []
+  | k :: ks =>
+    if (isBagLit k && isBagLit key && k != key) || seen.contains k then
+      false :: bagCompared key seen ks
+    else true :: bagCompared key (k :: seen) ks
+
+/-- For each key, which of the later keys it is compared with. -/
+def bagMasks : List Expr → List (List Bool)
+  | [] => []
+  | k :: ks => bagCompared k [] ks :: bagMasks ks
+
+/-- The elements of a list that a mask keeps. -/
+def select {α : Type} : List Bool → List α → List α
+  | true :: ms, x :: xs => x :: select ms xs
+  | false :: ms, _ :: xs => select ms xs
+  | _, _ => []
+
+/-- The operations that the unions of a bag are built with. -/
+structure UnionOps (α : Type) where
+  eq : α → α → α
+  or : List α → α
+  ite : α → α → α → α
+  union : α → α → α
+  single : α → α → α
+
+/-- The unions of `bag` with the pairs of `ps`, each with the mask of the later keys that its key
+is compared with, as `bagUnions` folds them: a pair whose key is compared with none is added, and
+one whose key is compared with some is added where none equals it. -/
+def unionsFrom {α : Type} (o : UnionOps α) (bag : α) : List (List Bool × α × α) → α
+  | [] => bag
+  | (m, k, v) :: ps =>
+    let added := o.union bag (o.single k v)
+    let next := match (select m (ps.map (·.2.1))).map (o.eq · k) with
+      | [] => added
+      | [x] => o.ite x bag added
+      | xs => o.ite (o.or xs) bag added
+    unionsFrom o next ps
+
+/-- The operations of the print of the unions. -/
+def printOps : UnionOps Sexp where
+  eq a b := .expr [.atom "=", a, b]
+  or xs := .expr (.atom "or" :: xs)
+  ite c a b := .expr [.atom "ite", c, a, b]
+  union a b := .expr [.atom "bag.union", a, b]
+  single k v := .expr [.atom "bag.singleton", k, v]
+
+/-- The key of a pair. -/
+def pairKey : ExprPair → Expr
+  | .ExprPair k _ => k
 
 mutual
 /-- The sort of a type, as `smtlib3.Printer.sortOf` prints it: dependent function and tuple types
@@ -403,7 +475,9 @@ def printExpr (N : Names) : Expr → Option Sexp
     match ← printPairs N ps with
     | [] => pure (.expr [.atom "as", .atom "bag.empty", ← printTy N t])
     | [(k, v)] => pure (.expr [.atom "bag.singleton", k, v])
-    | _ => none
+    | qs => do
+      pure (unionsFrom printOps (.expr [.atom "as", .atom "bag.empty", ← printTy N t])
+        ((bagMasks (ps.map pairKey)).zip qs))
   | .BagAdd b e => do pure (.expr [.atom "bag.insert", ← printExpr N b, ← printExpr N e])
   | .MultiplicityInBag e b => do
     pure (.expr [.atom "bag.multiplicity", ← printExpr N e, ← printExpr N b])
@@ -448,7 +522,8 @@ of them:
   operand is one as the reader tells it (`mkNot`, …), the equality and the membership and inclusion
   of sets of values with functions (`ExtEquals`, `ExtElementOfSet`, `ExtSubsetOf`) the ordinary ones;
 - a set and a map with elements are the insertions and updates of the empty set and the constant
-  map, and the type of the elements of a bag of one element is that of the context.
+  map, a bag of several elements the unions that it is printed as (`unionsFrom`, `readOps`), and
+  the type of the elements of a singleton bag is that of the context.
 -/
 
 /-- The operation of SMT-LIB that a sum whose first operand is `a` is printed with. -/
@@ -494,6 +569,18 @@ def timesNest : List Expr → Expr
 /-- The type of the elements of a bag of one element, which the reader takes from the context, as
 Inox prints the bag without it. -/
 def bagElemTy (c : Ctx) : Ty := if c.ints then .IntegerType else elemTy c.table c.elem
+
+/-- The operations of what the reader reads the unions of a bag as. -/
+def readOps (c : Ctx) : UnionOps Expr where
+  eq a b := Inox.Input.mkEquals a b
+  or xs := Inox.Input.mkOr xs
+  ite i a b := Inox.Input.mkIte i a b
+  union := .BagUnion
+  single k v := .FiniteBag [.ExprPair k v] (bagElemTy c)
+
+/-- The key and the value of a pair. -/
+def pairPair : ExprPair → Expr × Expr
+  | .ExprPair k v => (k, v)
 
 mutual
 /-- What `readExpr` reads the print of an expression as (see above). -/
@@ -613,7 +700,8 @@ def readBack (N : Names) (c : Ctx) : Expr → Expr
   | .FiniteBag ps t =>
     match readBackPairs N c ps with
     | [] => .FiniteBag [] t
-    | qs => .FiniteBag qs (bagElemTy c)
+    | [p] => .FiniteBag [p] (bagElemTy c)
+    | qs => unionsFrom (readOps c) (.FiniteBag [] t) ((bagMasks (ps.map pairKey)).zip (qs.map pairPair))
   | .BagAdd b e => .BagAdd (readBack N c b) (readBack N c e)
   | .MultiplicityInBag e b => .MultiplicityInBag (readBack N c e) (readBack N c b)
   | .BagIntersection a b => .BagIntersection (readBack N c a) (readBack N c b)
@@ -753,8 +841,9 @@ def ExprOk (N : Names) (c : Ctx) : Expr → Prop
   | .SetIntersection a b | .SetUnion a b | .SetDifference a b | .BagAdd a b
   | .MultiplicityInBag a b | .BagIntersection a b | .BagUnion a b | .BagDifference a b
   | .MapApply a b => ExprOk N c a ∧ ExprOk N c b
-  -- the empty bag under the type of its elements, and a bag of one element of the elements
-  | .FiniteBag ps t => PairsOk N c ps ∧ (ps = [] → TyArgOk N c t)
+  -- the type of the elements of a bag that isn't of one element, which Inox prints under the
+  -- sort of its empty bag, reads back
+  | .FiniteBag ps t => PairsOk N c ps ∧ (ps.length ≠ 1 → TyArgOk N c t)
   | .FiniteMap ps d k v => PairsOk N c ps ∧ ExprOk N c d ∧ TyArgOk N c k ∧ TyArgOk N c v
   | .MapUpdated m k v | .MapMerge m k v => ExprOk N c m ∧ ExprOk N c k ∧ ExprOk N c v
 
