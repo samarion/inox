@@ -9642,6 +9642,10 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           ((smKind L.τ (L.ds R) T).isSome = true ∧
             ∀ T0, smTyOk (dataOf r) L.τ L.τs (L.ds R) L.μ T T0 = true →
               O.has_type (linkProgram R r L0) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
+                L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true) ∨
+          (isDataTy T = true ∧ smKind L.τ (L.ds R) T = none ∧
+            ∀ T0, fnTyOk (dataOf r) L.τ L.τs (L.fk R) L.μ T T0 = true →
+              O.has_type (linkProgram R r L0) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
                 L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true)) ∧ lookup_var bs x = .Ok v ∧
         ((OfTy R.ctors R.sorts T v ∧ HasNA O R.program T u ∧ isFnTy T = false) ∨
         (FunPlain O R T v ∧ ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true)) ∧
@@ -9824,10 +9828,11 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           simp only [smTyOk, Bool.and_eq_true] at hT; exact hT.1.1
         have hnf : isFunArrow T' = false := by revert hsk; cases T' <;> simp [smKind, isFunArrow]
         simp only [hnf, Bool.false_eq_true, ↓reduceIte]
-        rcases hsp with ⟨rfl, hKp⟩ | h | ⟨-, h⟩
+        rcases hsp with ⟨rfl, hKp⟩ | h | ⟨-, h⟩ | h
         rotate_left
         · rw [h.2.1] at hsk; cases hsk
         · exact h _ hT
+        · rw [h.2.1] at hsk; cases hsk
         rcases hv with ⟨ho, ht, -⟩ | hf
         · show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
             (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true
@@ -9915,10 +9920,14 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
         obtain ⟨hal, hsk, -, hfn⟩ := fk_spec hk
         obtain ⟨har, hnf, -⟩ := alongTy_cases hal
         simp only [hnf, Bool.false_eq_true, ↓reduceIte]
+        rcases hsp with ⟨rfl, -⟩ | h | h | h
+        rotate_left
+        · rw [h.2.2] at hk; cases hk
+        · rw [hsk] at h; cases h.1
+        · exact h.2.2 _ hT
         simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
           ite_false, ite_true]
         rw [hT2]
-        obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [hsk, hk])
         rcases hv with ⟨ho, ht, -⟩ | hf
         · show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
             (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true

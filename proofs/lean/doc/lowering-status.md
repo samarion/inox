@@ -53,9 +53,9 @@ class, the least member (`Lowered/QuotientReps.lean`):
   and truths (`RefsOn`, `InvsOn`, `TruthOn`) is proved for the graph that answers nothing, and
   `Joined/HeldGraph.lean` proves it of the expressions that hold for any other.
 
-The representations are of primitive values and of datatypes of these. Those with function values,
-sets, maps or tuples inside aren't lowered yet, as the equality of datatypes with such fields isn't
-kept (`eqKind`). Sets and maps of values of quotients are lowered with the representatives of their
+The representations are of primitive values, and of datatypes and tuples of these (`repKind`,
+`Lowered/QuotientReps.lean`). Those with function values, sets or maps inside aren't lowered yet: the
+lowering of a set is unique only up to the order of its elements. Sets and maps of values of quotients are lowered with the representatives of their
 elements, keys and values (`Joined/ElemRep.lean`), which keeps their comparisons and their types.
 
 The link of an input with quotients is one whose only function values are those of the variables of the
@@ -92,8 +92,8 @@ its own class (`ownClass_set`, `Joined/QuotClasses.lean`).
 The solver unfolds these typings further, and `setX` (`Certify/SetClauses.lean`) gives the clauses that
 these steps follow from.
 
-The checks take quotients with type parameters, quotients inside datatypes, and variables of sets and
-maps of quotients. They reject representations that hold values of other quotients, and lambdas next to
+The checks take quotients with type parameters, quotients inside datatypes, representations that are
+tuples, and variables of sets and maps of quotients. They reject representations that hold values of other quotients, and lambdas next to
 quotients. The certificates of these are refused too:
 
 - those whose query unfolds the typing of a map of quotients, whose keys and values the query names,

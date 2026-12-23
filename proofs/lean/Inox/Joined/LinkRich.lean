@@ -84,7 +84,7 @@ theorem kdom_mem {s : Id} {tps : List Ty} (h : L.kdom s tps = true) : (s, tps) �
   rw [← tysEqB_eq he]; exact hm
 
 theorem kdOk_spec (h : L.kdOk R = true) {s : Id} {tps : List Ty} (hd : L.kdom s tps = true) :
-    ∃ tparams inv, lookup_sort R.sorts s = .Ok (.Sort s tparams inv none) ∧
+    ∃ tparams inv eq, lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) ∧
       tparams.length = tps.length ∧ L.srt (L.nmE s tps) = s ∧
       L.instTargs R (L.nmE s tps) = erase_all tps ∧ (L.sig R).eqSorts (L.nmE s tps) = true ∧
       ∀ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
@@ -95,10 +95,10 @@ theorem kdOk_spec (h : L.kdOk R = true) {s : Id} {tps : List Ty} (hd : L.kdom s 
   have h := List.all_eq_true.mp h _ (kdom_mem hd)
   dsimp only at h
   split at h
-  · next s' tparams inv hs =>
+  · next s' tparams inv eq hs =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨rfl, hl⟩, hsrt⟩, hE⟩, ht⟩, hc⟩ := h
-    refine ⟨tparams, inv, hs, hl, hsrt, tysEqB_eq ht, hE, fun c fs hlc => ?_⟩
+    refine ⟨tparams, inv, eq, hs, hl, hsrt, tysEqB_eq ht, hE, fun c fs hlc => ?_⟩
     have hc := List.all_eq_true.mp hc _ (Inox.Simplified.lookup_ctor_mem hlc).1
     simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at hc
     obtain ⟨he, hk⟩ := hc
@@ -116,18 +116,18 @@ theorem kdOk_spec (h : L.kdOk R = true) {s : Id} {tps : List Ty} (hd : L.kdom s 
 theorem kindsA_link (h : L.kdOk R = true) :
     KindsA R.ctors R.sorts (L.sig R).kinds L.τ L.kdom L.nmE (fun _ => none) where
   srt s tps hd := by
-    obtain ⟨tparams, inv, hs, hl, -⟩ := kdOk_spec h hd
-    exact ⟨tparams, inv, none, hs, hl⟩
+    obtain ⟨tparams, inv, eq, hs, hl, -⟩ := kdOk_spec h hd
+    exact ⟨tparams, inv, eq, hs, hl⟩
   fwd s tps hd c fs hc := by
-    obtain ⟨_, _, _, _, _, _, -, hk⟩ := kdOk_spec h hd
+    obtain ⟨_, _, _, _, _, _, _, -, hk⟩ := kdOk_spec h hd
     obtain ⟨-, ks, h1, h2⟩ := hk c fs hc
     exact ⟨ks, h2, h1⟩
   bwd s tps hd c t ks hk := by
-    obtain ⟨_, _, _, _, hsrt, ht, -⟩ := kdOk_spec h hd
+    obtain ⟨_, _, _, _, _, hsrt, ht, -⟩ := kdOk_spec h hd
     obtain ⟨fs, hc, -, ht', -⟩ := link_kinds_inv hk
     exact ⟨ht'.trans ht, fs, by rw [← hsrt]; exact hc⟩
   era s tps hd c fs tparams inv eq hc hs := by
-    obtain ⟨_, _, hs', _, _, _, -, hk⟩ := kdOk_spec h hd
+    obtain ⟨_, _, _, hs', _, _, _, -, hk⟩ := kdOk_spec h hd
     rw [hs'] at hs; cases hs
     exact (hk c fs hc).1
 
@@ -136,7 +136,7 @@ theorem richAt_spec {s : Id} {Us : List Ty} (h : (L.ds R).rich s Us = true) :
       (L.sig R).eqSorts (L.nmE s Us) = true := by
   change L.richAt R s Us = true at h
   simp only [Link.richAt, Bool.and_eq_true] at h
-  exact ⟨h.1.1.1, h.1.1.2, h.1.2, (kdOk_spec h.1.2 h.1.1.1).choose_spec.choose_spec.2.2.2.2.1⟩
+  exact ⟨h.1.1.1, h.1.1.2, h.1.2, (kdOk_spec h.1.2 h.1.1.1).choose_spec.choose_spec.choose_spec.2.2.2.2.1⟩
 
 theorem richAt_rich {s : Id} {Us : List Ty} (h : (L.ds R).rich s Us = true) :
     L.rich (L.nm s (erase_all Us)) = true := by
@@ -197,7 +197,7 @@ end
 theorem kAs_link (h : L.kdOk R = true) (s : Id) (tps : List Ty) (hd : L.kdom s tps = true) (c : Id)
     (fs : List Param) (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) :
     ∃ ks, kAs L.τ L.kdom L.nmE (fun _ => none) (fieldsAt R.ctors R.sorts s tps c) = some ks := by
-  obtain ⟨_, _, _, _, _, _, _, hf⟩ := kdOk_spec h hd
+  obtain ⟨_, _, _, _, _, _, _, _, hf⟩ := kdOk_spec h hd
   obtain ⟨-, ks, -, h2⟩ := hf c fs hc
   exact ⟨ks, h2⟩
 
@@ -248,7 +248,7 @@ theorem kdom_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
       ∃ ks, kAs L.τ L.kdom L.nmE (fun _ => none) (fieldsAt R.ctors R.sorts s tps c) = some ks ∧
         elKs (L.sig R).eqSorts ks = true := fun s tps hd c fs hc => by
-    obtain ⟨_, _, _, _, _, _, hE, hf⟩ := kdOk_spec hk hd
+    obtain ⟨_, _, _, _, _, _, _, hE, hf⟩ := kdOk_spec hk hd
     obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
     exact ⟨ks, h2, hEl.2 _ _ _ _ h1 hE⟩
   refine lowA_vk hrp (K := (L.sig R).cmap) (E := (L.sig R).eqSorts) (P := (L.sig R).eqSorts)
@@ -257,13 +257,13 @@ theorem kdom_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
     hK hEl.1 (fun c s tps ks hks hE => keysFos_of_el (hEl.2 _ _ _ _ hks hE))
     (dataVK_of hrp (K := (L.sig R).cmap) hA fun s tps hd c fs hc => ?_)
     (fun _ _ _ _ _ _ h => by cases h) _ y _ (Nat.lt_succ_self _) hy (kA_kdom h)
-    (kdOk_spec hk h).choose_spec.choose_spec.2.2.2.2.1
+    (kdOk_spec hk h).choose_spec.choose_spec.choose_spec.2.2.2.2.1
   · obtain ⟨ks, h1, h2⟩ := hel s tps hd c fs hc
     exact ⟨ks, h1, elKs_foKs h2⟩
   · obtain ⟨ks', h1, h2⟩ := hel s tps hd c fs hc
     rw [h1] at hks; cases hks
     exact keysFos_of_el h2
-  · obtain ⟨_, _, _, _, _, _, -, hf⟩ := kdOk_spec hk hd
+  · obtain ⟨_, _, _, _, _, _, _, -, hf⟩ := kdOk_spec hk hd
     obtain ⟨-, ks, h1, -⟩ := hf c fs hc
     obtain ⟨c', hκ⟩ := link_kinds_κ (L := L) (R := R) h1
     show (L.ctorAt R c (erase_all tps)).isSome = true

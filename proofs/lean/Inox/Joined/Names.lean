@@ -827,15 +827,9 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
           else none
       | _ => none
     | _ => none
-  let ofSort (T : Ty) (ok : ADTSort → Bool) : Bool := match T with
-    | .ADTType s _ => match lookup_sort R.sorts s with
-      | .Ok d => ok d
-      | _ => false
-    | _ => false
   let plain := filterFix (fun S (T, s') => (fieldsOfInst T s').any (·.all fun (fs, fs') =>
     fieldsMatch S fs fs')) (μ2.length + 1) μ2
   let kdsOf (cg : Ty → Option Id) := filterFix (fun S (T, s') =>
-    ofSort T (fun | .Sort _ _ _ eq => eq.isNone) &&
     (μ2.find? (fun p => sameInst p.1 T)).any (·.2 == s') &&
     (fieldsOfInst T s').any (·.all fun (fs, fs') =>
       let Ts := fs.map paramTy
@@ -1756,12 +1750,12 @@ def Link.kdom (L : Link) (s : Id) (tps : List Ty) : Bool :=
 /-- The name of the instance of the sort `s` at the type arguments `tps`. -/
 def Link.nmE (L : Link) (s : Id) (tps : List Ty) : Id := L.nm s (erase_all tps)
 
-/-- The values of the datatypes of `kd` have the kinds of the types of their fields: each has no
-equality of its own, the lowering keeps its equality (`eqList`), and all its constructors have the kinds of these types. -/
+/-- The values of the datatypes of `kd` have the kinds of the types of their fields: the lowering keeps
+the equality of each (`eqList`), and all its constructors have the kinds of these types. -/
 def Link.kdOk (L : Link) (R : InputRead) : Bool :=
   let E := L.eqList R
   L.kd.all fun (s, tps) => match lookup_sort R.sorts s with
-    | .Ok (.Sort s' tparams _ none) => s' == s && tparams.length == tps.length &&
+    | .Ok (.Sort s' tparams _ _) => s' == s && tparams.length == tps.length &&
       L.srt (L.nmE s tps) == s && E.contains (L.nmE s tps) &&
       Inox.Lowered.tysEqB (L.instTargs R (L.nmE s tps)) (erase_all tps) &&
       R.ctors.all fun
@@ -2004,12 +1998,12 @@ def Link.kfdom (L : Link) (s : Id) (tps : List Ty) : Bool :=
 
 /-- The values of the datatype `s` at the type arguments `tps` have the kinds of the types of their
 fields, with the codes of the function values of the types that `Link.cg` gives a graph, where those
-of the datatypes of `kf` do: it has no equality of its own, it is one of `rich` where `μ` matches it, all its constructors have the kinds of
+of the datatypes of `kf` do: it is one of `rich` where `μ` matches it, all its constructors have the kinds of
 these types, the keys of the maps of its fields have no function values, and the function values inside
 are type-checked closures (`InputRead.clTy`). -/
 def Link.kfOkAt (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Bool :=
   match lookup_sort R.sorts s with
-  | .Ok (.Sort s' tparams _ none) => s' == s && tparams.length == tps.length &&
+  | .Ok (.Sort s' tparams _ _) => s' == s && tparams.length == tps.length &&
     L.srt (L.nmE s tps) == s && ((L.eqList R).contains (L.nmE s tps) || (L.clList R).contains (L.nmE s tps)) &&
     Inox.Lowered.tysEqB (L.instTargs R (L.nmE s tps)) (erase_all tps) &&
     R.clTy (.ADTType s tps) &&
