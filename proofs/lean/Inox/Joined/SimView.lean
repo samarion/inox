@@ -106,10 +106,9 @@ theorem view_typed {e : Expr} {op : List Expr → Expr} {es : List Expr} (h : vi
         | true => obtain ⟨U, hU⟩ := parts_typed h2 a ha; rw [h1] at hU; cases hU
     cases e <;> simp only [view, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;>
       obtain ⟨-, rfl⟩ := h
-    case FunctionInvocation | ADT | Tuple | FiniteSet =>
+    case FunctionInvocation | UninterpretedCall | ADT | Tuple | FiniteSet =>
       simp only [tcE, lst ha] at ht
       (repeat' split at ht) <;> simp_all
-    case UninterpretedCall => simp [tcE] at ht
     case Application =>
       rcases List.mem_cons.1 ha with rfl | ha
       · simp [tcE, h1] at ht

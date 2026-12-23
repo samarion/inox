@@ -233,10 +233,12 @@ theorem dataHas_of (hM : dataMapOk cs ss K D M = true) {P : Id → Bool}
     (hCd : ∀ g v, Cd g v → ∃ ps b e, v = .ClosureV ps b e)
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s []) []) = true)
     (hDp : ∀ s, ds s = true → P s = true)
-    (hDk : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → Has K.kinds Cd (.data s) x)
+    (hDk : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
+      Has K.kinds { Cd with coll := fun _ => True } (.data s) x)
     (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → contains_function x = false)
     (hR : ∀ s Us, ds.rich s Us = true →
-      (∀ x, OfTy cs ss (.ADTType s Us) x → Has K.kinds Cd (.data (ds.name s (erase_all Us))) x) ∧
+      (∀ x, OfTy cs ss (.ADTType s Us) x →
+        Has K.kinds { Cd with coll := fun _ => True } (.data (ds.name s (erase_all Us))) x) ∧
       ∀ y, Rep cs ss (.ADTType s Us) y → VK K C (.data (ds.name s (erase_all Us))) y
         (lowC cs ss cd K τ τs M (.ADTType s Us) y) CT) :
     DataHas cd Cd K C CT cs ss τ τs M ds := fun s Us e he => by
@@ -251,7 +253,7 @@ theorem dataHas_of (hM : dataMapOk cs ss K D M = true) {P : Id → Bool}
     simp only [lowC, richIn_field hM (hDs s hs), Bool.false_eq_true, ite_false]
     rw [lowerIn_none (by rfl)]
     have h : VK K C (.data s) x (lowerT cs ss cd K (.ADTType s []) x) CT :=
-      vk_of_vr_df hrp hT hCd (hDp s hs) (lower_tyL hM hC (ownReps_plain hrp) hx (hDs s hs) (lowerT_low _ _ _ _ _ _)).1
+      vk_of_vr_df (Cd := { Cd with coll := fun _ => True }) hrp hT hCd (hDp s hs) (lower_tyL hM hC (ownReps_plain hrp) hx (hDs s hs) (lowerT_low _ _ _ _ _ _)).1
         (hDk s hs x hx) (.noClo (hNC s hs x hx))
     have hN := noColl_fieldTy hM hx (hDs s hs)
     have hv := valTy_fieldTy hM hx (hDs s hs)
@@ -315,7 +317,7 @@ structure ResTyped (cd : Ty → Value → Int) (Cd : Vals) (K : CMap) (C : Codes
   dat : ∀ {s Us i v}, cl s Us = some i → OfTy cs ss (.ADTType s Us) v → P (.ADTType s Us) v →
     Has K.kinds Cd (.data i) v ∧ (VR K C v (lowerT cs ss cd K (.ADTType s Us) v) →
       VK K C (.data i) v (lowerT cs ss cd K (.ADTType s Us) v) CT)
-  coll : CollOfTy cs ss Cd
+  coll : ∀ {T v}, P T v → HasColls Cd.coll v
 
 theorem resKind_adt (s : Id) (Us : List Ty) :
     resKind τ ds cg cl (.ADTType s Us) = (ekOf τ ds (.ADTType s Us)).getD
@@ -458,7 +460,7 @@ theorem resTy_has (hP : ResTyped cd Cd K C CT cs ss cg cl P)
     simp only [resTyOk, Bool.and_eq_true] at h
     obtain ⟨k, hk, -, -⟩ := smTyOk_spec h.1
     simp only [resKind, valK, smKind_ek hk, Option.getD_some]
-    exact ek_has hD hP.coll (smKind_ek hk) hr
+    exact ek_has hD (smKind_ek hk) hr (hP.coll hp)
   | .TupleType Ts, T', r, h, hr, hp => by
     cases T' <;> simp only [resTyOk, Bool.false_eq_true, Bool.and_eq_true] at h
     cases hr with
@@ -472,7 +474,7 @@ theorem resTy_has (hP : ResTyped cd Cd K C CT cs ss cg cl P)
   | .ADTType s Us, T', r, h, hr, hp => by
     rw [resKind_adt]
     cases he : ekOf τ ds (.ADTType s Us) with
-    | some e => exact ek_has hD hP.coll he hr
+    | some e => exact ek_has hD he hr (hP.coll hp)
     | none =>
       simp only [Option.getD_none]
       split
