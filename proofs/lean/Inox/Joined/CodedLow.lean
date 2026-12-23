@@ -35,65 +35,140 @@ variable {O : Oracle} {P : Program} {cd : Ty → Value → Int}
 
 /-! ## The default function value of a type is of no other type -/
 
-mutual
-/-- The default expression of a type is of the type, where the types of type parameters are those of
-the input. -/
-theorem dfltE_tcS {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
-    (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) :
-    ∀ {T : Ty} {e : Expr} {Γ : List (Id × Ty)}, dfltE (compSorts cs ss) T = some e →
-      tcE cs ss GT σ Γ e = some (erase T)
-  | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .RealType, _, _, h => by
-    simp only [dfltE, Option.some.injEq] at h; subst h; simp [tcE, erase]
-  | .StringType, _, _, h => by
-    simp only [dfltE, Option.some.injEq] at h; subst h; simp [tcE, erase, value_in_range, valid_chars]
-  | .SetType T, _, _, h => by
-    simp only [dfltE, Option.some.injEq] at h; subst h
-    simp [tcE, tcL, erase, hσ T]
-  | .BagType T, _, _, h => by
-    simp only [dfltE] at h
-    split at h
-    · next hE => cases h; simp [tcE, tcP, erase, hσ T, hE]
-    · cases h
-  | .TupleType Ts, _, _, h => by
-    simp only [dfltE, Option.map_eq_some_iff] at h
-    obtain ⟨es, h, rfl⟩ := h
-    simp [tcE, erase, dfltEs_tcS hσ h]
-  | .FunctionType Ts U, _, _, h => by
-    simp only [dfltE, Option.map_eq_some_iff] at h
-    obtain ⟨b, h, rfl⟩ := h
-    simp only [tcE, erase, dfltE_tcS hσ h, Option.map_some, param_types_dflt]
-    rw [erases_esubst hσ Ts]
-  | .CharType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h | .RoundingModeType, _, _, h
-  | .TypeParameter _, _, _, h | .MapType _ _, _, _, h | .ADTType _ _, _, _, h
-  | .RefinementType _ _ _, _, _, h | .PropType, _, _, h | .PiType _ _, _, _, h
-  | .SigmaType _ _, _, _, h => by simp [dfltE] at h
-theorem dfltEs_tcS {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
-    (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) :
-    ∀ {Ts : List Ty} {es : List Expr} {Γ : List (Id × Ty)}, dfltEs (compSorts cs ss) Ts = some es →
-      tcL cs ss GT σ Γ es = some (erase_all Ts)
-  | [], _, _, h => by simp only [dfltEs, Option.some.injEq] at h; subst h; simp [tcL, erase_all]
-  | T :: Ts, _, _, h => by
-    simp only [dfltEs] at h
-    split at h
-    · next e es he hes =>
-      cases h
-      simp [tcL, erase_all, dfltE_tcS hσ he, dfltEs_tcS hσ hes]
-    · cases h
 theorem erases_esubst {σ : List (Id × Ty)}
     (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) : ∀ Ts : List Ty,
       erase_all (Ts.map (esubst fun y => σ.lookup y)) = erase_all Ts
   | [] => rfl
   | T :: Ts => by simp only [List.map_cons, erase_all, hσ T, erases_esubst hσ Ts]
-end
+
+/-- The variables of `dfltN` of the context are of the type parameters. -/
+def DfltCtxOk (Γ : List (Id × Ty)) (L : List Id) : Prop :=
+  ∀ a ∈ L, ∀ T, ibVarTy Γ (dfltN a) = some T → erase T = .TypeParameter a
+
+theorem dfltN_ne (a : Id) : dfltN a ≠ "$x" := fun h => by
+  have := congrArg (fun s : String => s.toList.head?) h
+  simp [dfltN, String.toList_append] at this
+
+theorem dfltCtxOk_params {Γ : List (Id × Ty)} {L : List Id} (h : DfltCtxOk Γ L) (Ts Us : List Ty) :
+    DfltCtxOk ((param_ids (Ts.map (.Param "$x"))).zip Us ++ Γ) L := by
+  have : ∀ (Ts Us : List Ty) (x : Id), x ≠ "$x" →
+      ibVarTy ((param_ids (Ts.map (.Param "$x"))).zip Us ++ Γ) x = ibVarTy Γ x := by
+    intro Ts
+    induction Ts with
+    | nil => intro Us x _; simp [param_ids]
+    | cons T Ts ih =>
+      intro Us x hx
+      cases Us with
+      | nil => simp [param_ids]
+      | cons U Us =>
+        simp only [List.map_cons, param_ids, List.zip_cons_cons, List.cons_append, ibVarTy, hx, ite_false]
+        exact ih Us x hx
+  intro a ha T hT
+  rw [this _ _ _ (dfltN_ne a)] at hT
+  exact h a ha T hT
+
+/-- The expressions of `dfltE` are of no other types, in any context whose types of the variables of
+`dfltN` are the type parameters. -/
+theorem dfltE_ty {cs : List Constructor} {ss : List ADTSort} {S : List (Id × Id)} {L : List Id}
+    {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+    (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) :
+    ∀ (n : Nat) {seen : List Ty} {T A : Ty} {e : Expr} {Γ : List (Id × Ty)}, DfltCtxOk Γ L →
+      dfltE cs ss S L n seen T = some e → tcE cs ss GT σ Γ e = some A → A = erase T := by
+  intro n
+  induction n with
+  | zero => intro _ _ _ _ _ _ h; cases h
+  | succ n ih =>
+    intro seen T A e Γ hΓ h ht
+    have ihL : ∀ {seen : List Ty} {Ts As : List Ty} {es : List Expr},
+        allSome (dfltE cs ss S L n seen) Ts = some es → tcL cs ss GT σ Γ es = some As →
+          As = erase_all Ts := by
+      intro seen Ts
+      induction Ts with
+      | nil => intro As es h ht; cases h; simp only [tcL, Option.some.injEq] at ht; simp [← ht, erase_all]
+      | cons T Ts ihT =>
+        intro As es h ht
+        simp only [allSome] at h
+        split at h
+        · next e es he hes =>
+          cases h
+          simp only [tcL] at ht
+          split at ht
+          · next B Bs hB hBs => cases ht; simp only [erase_all, ih hΓ he hB, ihT hes hBs]
+          · cases ht
+        · cases h
+    cases T <;> simp only [dfltE, Option.some.injEq, reduceCtorEq] at h
+    case IntegerType | BooleanType | UnitType | RealType | RoundingModeType =>
+      subst h; simp only [tcE, Option.some.injEq] at ht; simp [← ht, erase]
+    case CharType | StringType | BVType | FPType =>
+      subst h
+      simp only [tcE, Option.ite_none_right_eq_some, Option.some.injEq] at ht
+      simp [← ht.2, erase]
+    case TypeParameter a =>
+      split at h
+      · next ha =>
+        cases h
+        simp only [tcE, Option.map_eq_some_iff] at ht
+        obtain ⟨B, hB, rfl⟩ := ht
+        simpa only [erase] using hΓ a (by simpa using ha) B hB
+      · cases h
+    case SetType T =>
+      subst h
+      simp only [tcE, tcL, hσ T, List.all_nil, ite_true, Option.some.injEq] at ht
+      simp [← ht, erase]
+    case BagType T =>
+      subst h
+      simp only [tcE, hσ T, Option.ite_none_right_eq_some, Option.some.injEq] at ht
+      simp [← ht.2, erase]
+    case MapType K V =>
+      obtain ⟨d, -, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [tcE, hσ K, hσ V] at ht
+      split at ht
+      · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at ht
+        simp [← ht.2, erase]
+      · cases ht
+    case TupleType Ts =>
+      obtain ⟨es, hes, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [tcE, Option.map_eq_some_iff] at ht
+      obtain ⟨As, hAs, rfl⟩ := ht
+      simp only [erase, ihL hes hAs]
+    case FunctionType Ts U =>
+      obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [tcE, Option.map_eq_some_iff] at ht
+      obtain ⟨B, hB, rfl⟩ := ht
+      rw [ih (dfltCtxOk_params hΓ _ _) hb hB]
+      simp only [param_types_dflt, erases_esubst hσ, erase]
+    case ADTType s Us =>
+      split at h
+      · cases h
+      · split at h
+        · next c hc =>
+          split at h
+          · next Fs hF =>
+            obtain ⟨es, -, rfl⟩ := Option.map_eq_some_iff.mp h
+            have hs : ctorSortP cs c = some s := by
+              unfold ctorTys at hF
+              split at hF
+              · next h1 _ =>
+                split at hF
+                · next hc => simp only [Bool.and_eq_true, beq_iff_eq] at hc; simp [ctorSortP, h1, hc.1]
+                · cases hF
+              · cases hF
+            simp only [tcE, hs, erases_esubst hσ] at ht
+            split at ht
+            · split at ht
+              · cases ht; simp [erase]
+              · cases ht
+            · cases ht
+          · cases h
+        · cases h
 
 /-- The default function value of a type is of the type only. -/
-theorem dfltV_ty {T A : Ty} {v : Value} (h : dfltV (compP P) T = some v) (hv : TCV O P A v)
+theorem dfltV_ty {T A : Ty} {v : Value} (h : dfltV (pCs P) (pSs P) T = some v) (hv : TCV O P A v)
     (hA : isArrow A = true) : A = erase T := by
   cases T <;> simp only [dfltV, reduceCtorEq] at h
   case FunctionType Ts U =>
   obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
+  have hbE := (Option.filter_eq_some_iff.mp hb).1
   cases A <;> simp only [isArrow, Bool.false_eq_true] at hA
   · cases hv with
     | base h => simp [baseV] at h
@@ -101,8 +176,27 @@ theorem dfltV_ty {T A : Ty} {v : Value} (h : dfltV (compP P) T = some v) (hv : T
       have hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T := fun T =>
         (tyAgree_erase hag T).symm.trans ((tyAgree_erase tyAgree_nil T).trans
           (by rw [esubst_nil, erase_erase]))
-      rw [dfltE_tcS hσ hb] at hb'
-      cases hb'
+      have hΓ : DfltCtxOk Γ (tyPars (erase U)) := fun a ha T hT => by
+        have hl : ∀ L : List Id, a ∈ L → lookup_var (dfltVars L) (dfltN a) = .Ok (.GenericV a 0) := by
+          intro L
+          induction L with
+          | nil => intro h; cases h
+          | cons b L ih =>
+            intro h
+            simp only [dfltVars, List.map_cons, lookup_var]
+            split
+            · next hab =>
+              have : a = b := by
+                simpa [dfltN] using hab
+              rw [this]
+            · next hab =>
+              refine ih ((List.mem_cons.mp h).resolve_left fun h => hab (by rw [h]))
+        have h1 := hval _ _ _ hT (hl _ ha)
+        generalize hT' : erase T = T' at h1
+        cases h1 with
+        | base h => cases T' <;> simp [baseV] at h; rw [h]
+        | refine h => exact absurd hT' (erase_ne_refine _ _ _ T)
+      rw [dfltE_ty hσ 100 (dfltCtxOk_params hΓ _ _) hbE hb']
       simp only [param_types_dflt, erases_esubst hσ, erase, erase_erase]
   · cases hv with
     | base h => simp [baseV] at h

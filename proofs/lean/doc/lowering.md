@@ -279,8 +279,10 @@ code through the graph `h` of their type (`mkClo`). Both cover every type of fun
   is one over the integers in the query (`dataParam`, `LSig.qfn`). It is lowered because every
   integer stands for a function value of the type: the one it is the code of, or else a default one
   (`CodeOf`, `codeOf_total`), so whatever the solver finds for an integer is so for a function value.
-  `Link.qf` lists these types: functions without refinements, of a result that has a closed literal
-  (`dfltV`), where the functions of the input are partial. Values of these types can't be compared
+  `Link.qf` lists these types: functions without refinements, of a result that has a value (`dfltV`),
+  where the functions of the input are partial. The body of the default function value is a literal of
+  the type (`dfltE`): one of a constructor whose fields have values for a datatype without an invariant,
+  and a captured variable for a type parameter. Values of these types can't be compared
   extensionally by their codes, as two integers may stand for the default one.
 - **Quantifiers guarded by the typing of a function value.** Over a dependent or refined type of
   functions, the query guards the quantifier by the typing symbol of the type, which says what the

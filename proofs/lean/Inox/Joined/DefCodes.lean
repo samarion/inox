@@ -25,60 +25,42 @@ theorem param_types_dflt (Ts : List Ty) : param_types (Ts.map (.Param "$x")) = T
   | nil => rfl
   | cons T Ts ih => simp only [List.map_cons, param_types, ih]
 
-mutual
-theorem dfltE_tc {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Id × List Ty × List Ty × Ty)} :
-    ∀ {T : Ty} {e : Expr} {Γ : List (Id × Ty)}, dfltE (compSorts cs ss) T = some e →
-      tcE cs ss GT [] Γ e = some (erase T)
-  | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .RealType, _, _, h => by
-    simp only [dfltE, Option.some.injEq] at h; subst h; simp [tcE, erase]
-  | .StringType, _, _, h => by
-    simp only [dfltE, Option.some.injEq] at h; subst h; simp [tcE, erase, value_in_range, valid_chars]
-  | .SetType T, _, _, h => by
-    simp only [dfltE, Option.some.injEq] at h; subst h
-    have := esubst_nil T
-    simp only [List.lookup_nil] at this
-    simp [tcE, tcL, erase, this, erase_erase]
-  | .BagType T, _, _, h => by
-    simp only [dfltE] at h
+/-- The body of a default function value is of the type of its result. -/
+theorem dfltB_tc {cs : List Constructor} {ss : List ADTSort} {Ts : List Ty} {U : Ty} {b : Expr}
+    (h : dfltB cs ss Ts U = some b) :
+    tcE cs ss [] [] ((param_ids (Ts.map (.Param "$x"))).zip
+      (erase_all ((param_types (Ts.map (.Param "$x"))).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++
+        dfltCtx (tyPars (erase U))) b = some (erase U) := by
+  obtain ⟨-, h⟩ := Option.filter_eq_some_iff.mp h
+  split at h
+  · next T hT => rw [hT, ebeq_sound h]
+  · cases h
+
+theorem ibVarTy_dfltCtx {x : Id} {T : Ty} : ∀ {L : List Id}, ibVarTy (dfltCtx L) x = some T →
+    ∃ a, T = .TypeParameter a ∧ lookup_var (dfltVars L) x = .Ok (.GenericV a 0)
+  | [], h => by simp [dfltCtx, ibVarTy] at h
+  | a :: L, h => by
+    simp only [dfltCtx, List.map_cons, ibVarTy] at h
+    simp only [dfltVars, List.map_cons, lookup_var]
     split at h
-    · next hE =>
-      cases h
-      have := esubst_nil T
-      simp only [List.lookup_nil] at this
-      simp [tcE, tcP, erase, this, erase_erase, hE]
-    · cases h
-  | .TupleType Ts, _, _, h => by
-    simp only [dfltE, Option.map_eq_some_iff] at h
-    obtain ⟨es, h, rfl⟩ := h
-    simp [tcE, erase, dfltEs_tc h]
-  | .FunctionType Ts U, _, _, h => by
-    simp only [dfltE, Option.map_eq_some_iff] at h
-    obtain ⟨b, h, rfl⟩ := h
-    simp only [tcE, erase, dfltE_tc h, Option.map_some, param_types_dflt]
-    rw [← esubsts_nil Ts]
-  | .CharType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h | .RoundingModeType, _, _, h
-  | .TypeParameter _, _, _, h | .MapType _ _, _, _, h | .ADTType _ _, _, _, h
-  | .RefinementType _ _ _, _, _, h | .PropType, _, _, h | .PiType _ _, _, _, h
-  | .SigmaType _ _, _, _, h => by simp [dfltE] at h
-theorem dfltEs_tc {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Id × List Ty × List Ty × Ty)} :
-    ∀ {Ts : List Ty} {es : List Expr} {Γ : List (Id × Ty)}, dfltEs (compSorts cs ss) Ts = some es →
-      tcL cs ss GT [] Γ es = some (erase_all Ts)
-  | [], _, _, h => by simp only [dfltEs, Option.some.injEq] at h; subst h; simp [tcL, erase_all]
-  | T :: Ts, _, _, h => by
-    simp only [dfltEs] at h
+    · next hx => cases h; exact ⟨a, rfl, by simp [hx]⟩
+    · next hx => simp only [hx, dite_false]; exact ibVarTy_dfltCtx h
+
+theorem lookup_dfltVars {x : Id} {v : Value} : ∀ {L : List Id}, lookup_var (dfltVars L) x = .Ok v →
+    (ibVarTy (dfltCtx L) x).isSome = true
+  | [], h => by simp [dfltVars, lookup_var] at h
+  | a :: L, h => by
+    simp only [dfltVars, List.map_cons, lookup_var] at h
+    simp only [dfltCtx, List.map_cons, ibVarTy]
     split at h
-    · next e es he hes =>
-      cases h
-      simp [tcL, erase_all, dfltE_tc he, dfltEs_tc hes]
-    · cases h
-end
+    · next hx => simp [hx]
+    · next hx => simp only [hx, ite_false]; exact lookup_dfltVars h
 
 /-- A function value of a type of functions that has a default one, whose applications get stuck. -/
-def stuckV (E : List Id) : Ty → Value
-  | .FunctionType Ts U => match dfltE E U with
-    | some b => .ClosureV (Ts.map (.Param "$x")) (.Assume (.BooleanLiteral false) b) (.Env [] [])
+def stuckV (cs : List Constructor) (ss : List ADTSort) : Ty → Value
+  | .FunctionType Ts U => match dfltB cs ss Ts U with
+    | some b => .ClosureV (Ts.map (.Param "$x")) (.Assume (.BooleanLiteral false) b)
+        (.Env [] (dfltVars (tyPars (erase U))))
     | none => .UnitV
   | _ => .UnitV
 
@@ -86,7 +68,7 @@ variable {O : Oracle} {P : Program} {cd : Ty → Value → Int}
 
 /-- No application of `stuckV` has a value. -/
 theorem stuckV_apply (T : Ty) (n : Int) (xs : List Value) (r : Value) :
-    apply O P true n (stuckV (compP P) T) xs ≠ .Ok r := by
+    apply O P true n (stuckV (pCs P) (pSs P) T) xs ≠ .Ok r := by
   intro h
   unfold stuckV at h
   split at h
@@ -102,33 +84,44 @@ theorem stuckV_apply (T : Ty) (n : Int) (xs : List Value) (r : Value) :
   · simp [apply] at h
 
 
+/-- A closure of the parameters of a default function value that captures its values is of the types of
+the parameters and of its body. -/
+theorem dflt_clo {Ts : List Ty} {U : Ty} {b : Expr} {L : List Id}
+    (hb : tcE (pCs P) (pSs P) [] [] ((param_ids (Ts.map (.Param "$x"))).zip
+      (erase_all ((param_types (Ts.map (.Param "$x"))).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++
+        dfltCtx L) b = some (erase U)) :
+    TCV O P (erase (.FunctionType Ts U)) (.ClosureV (Ts.map (.Param "$x")) b (.Env [] (dfltVars L))) := by
+  have := TCV.clo (O := O) (P := P) (tys := []) (vs := dfltVars L) [] gtOk_nil [] (dfltCtx L) hb
+    (fun x _ => ⟨fun h => by
+        obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp h
+        obtain ⟨a, -, ha⟩ := ibVarTy_dfltCtx hT
+        exact ⟨_, ha⟩, fun ⟨_, h⟩ => lookup_dfltVars h⟩)
+    (fun x T v hx hv => by
+      obtain ⟨a, rfl, ha⟩ := ibVarTy_dfltCtx hx
+      rw [ha] at hv; cases hv
+      exact .base (by simp [erase, baseV])) tyAgree_nil
+  simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
+
 /-- The default function value of a type is of the erased type. -/
-theorem dfltV_tcv {T : Ty} {v : Value} (h : dfltV (compP P) T = some v) : TCV O P (erase T) v := by
+theorem dfltV_tcv {T : Ty} {v : Value} (h : dfltV (pCs P) (pSs P) T = some v) : TCV O P (erase T) v := by
   cases T <;> simp only [dfltV, reduceCtorEq] at h
   case FunctionType Ts U =>
   obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
-  have := TCV.clo (O := O) (P := P) (ps := Ts.map (.Param "$x")) (b := b) (tys := []) (vs := [])
-    [] gtOk_nil [] [] (dfltE_tc hb) (fun x _ => by simp [ibVarTy, lookup_var])
-    (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil
-  simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
+  exact dflt_clo (dfltB_tc hb)
 
-theorem stuckV_tcv {T : Ty} {v : Value} (h : dfltV (compP P) T = some v) :
-    TCV O P (erase T) (stuckV (compP P) T) := by
+theorem stuckV_tcv {T : Ty} {v : Value} (h : dfltV (pCs P) (pSs P) T = some v) :
+    TCV O P (erase T) (stuckV (pCs P) (pSs P) T) := by
   cases T <;> simp only [dfltV, reduceCtorEq] at h
   case FunctionType Ts U =>
   obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
   simp only [stuckV, hb]
-  have := TCV.clo (O := O) (P := P) (ps := Ts.map (.Param "$x"))
-    (b := .Assume (.BooleanLiteral false) b) (U := erase U) (tys := []) (vs := [])
-    [] gtOk_nil [] [] (by simp [tcE, isTy, dfltE_tc hb, ebeq]) (fun x _ => by simp [ibVarTy, lookup_var])
-    (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil
-  simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
+  exact dflt_clo (by simp only [tcE, isTy, dfltB_tc hb]; simp [ebeq])
 
 /-- The integer `j` is the code of no function value of the erasure of `T`, which has a default
 function value, `v`. -/
 def DfltAt (O : Oracle) (P : Program) (cd : Ty → Value → Int) (T : Ty) (v : Value) (j : Int) :
     Prop :=
-  dfltV (compP P) (erase T) = some v ∧ ∀ T' w, erase T' = erase T → TCV O P (erase T) w →
+  dfltV (pCs P) (pSs P) (erase T) = some v ∧ ∀ T' w, erase T' = erase T → TCV O P (erase T) w →
     cd T' w ≠ j
 
 /-- The integer `j` stands for the function value `v` at the type `T`: it is its code, or the code of
@@ -154,7 +147,7 @@ theorem codeOf_erase {T T' : Ty} (h : erase T = erase T') {v : Value} {j : Int}
   simpa only [CodeOf, DfltAt, h] using hv
 
 /-- Every integer stands for a function value of a type that has a default one. -/
-theorem codeOf_total {T : Ty} (h : (dfltV (compP P) (erase T)).isSome = true) (j : Int) :
+theorem codeOf_total {T : Ty} (h : (dfltV (pCs P) (pSs P) (erase T)).isSome = true) (j : Int) :
     ∃ v, CodeOf O P cd T v j ∧ TCV O P (erase T) v := by
   by_cases hj : ∃ T' w, erase T' = erase T ∧ TCV O P (erase T) w ∧ cd T' w = j
   · obtain ⟨T', w, hT, hw, hj⟩ := hj
@@ -214,7 +207,7 @@ isn't among them. -/
 theorem typedCodeOf_stuckV (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     (hC : ClassCodes O P cd) {T T0 : Ty} (h0 : erase T0 = erase T) {Ts : List Ty} {U : Ty}
     (hT : erase T = .FunctionType Ts U) {w : Value}
-    (hw : TypedCodeOf O P cd T w (cd T0 (stuckV (compP P) (erase T0)))) {xs : List Value}
+    (hw : TypedCodeOf O P cd T w (cd T0 (stuckV (pCs P) (pSs P) (erase T0)))) {xs : List Value}
     (hxs : SelfTs O P Ts xs) (n : Int) (r : Value) : apply O P true n w xs ≠ .Ok r := by
   intro ha
   obtain ⟨⟨T1, h1, h⟩ | ⟨hd, hn⟩, -⟩ := hw

@@ -2783,7 +2783,7 @@ quantifier of the query quantifies (`qfTy`), with a default function value, wher
 partial. -/
 def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
   if !R.total && (T matches .FunctionType _ _) && tyEq 100 (erase T) T && L.qfTy (erase T) &&
-    typedTy R.ctors R.sorts (erase T) && (dfltV (compSorts R.ctors R.sorts) (erase T)).isSome then fnTyGraph (L.cg R) T
+    typedTy R.ctors R.sorts (erase T) && (dfltV R.ctors R.sorts (erase T)).isSome then fnTyGraph (L.cg R) T
   else none
 
 /-- The type of a variable `x` that a lambda captures and that `Link.capG` doesn't read as a function
