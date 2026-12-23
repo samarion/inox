@@ -379,6 +379,26 @@ theorem fold_eq_lits (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact
     fun s t w v x y => fold_of_foldEq (foldEq_lits (litVal_bv s w x) (litVal_bv t v y)
       (by simp [Fold.primEq]))⟩
 
+theorem litVal_real {n d : Int} {v : Value} (h : real n d = .Ok v) :
+    Fold.litVal (.FractionLiteral n d) = some v := by
+  simp [Fold.litVal, h, okOf]
+
+/-- R2: an equality of literals of reals is whether their fractions in lowest terms are the same
+(`fold`). -/
+theorem fold_eq_real (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {n d n' d' a b a' b' : Int}
+    (h : real n d = .Ok (.RealV a b)) (h' : real n' d' = .Ok (.RealV a' b')) :
+    rootCheck cs ss "fold" Fs (.Equals (.FractionLiteral n d) (.FractionLiteral n' d'))
+      (.BooleanLiteral (a == a' && b == b')) = true :=
+  fold_of_foldEq (foldEq_lits (litVal_real h) (litVal_real h') (by simp [Fold.primEq]))
+
+/-- R2: `Constructors.equality` compares literals of reals as they are written, which is their
+equality for fractions in lowest terms with a positive denominator. -/
+theorem fold_eq_real_lowest (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
+    {n d n' d' : Int} (h : real n d = .Ok (.RealV n d)) (h' : real n' d' = .Ok (.RealV n' d')) :
+    rootCheck cs ss "fold" Fs (.Equals (.FractionLiteral n d) (.FractionLiteral n' d'))
+      (.BooleanLiteral (n == n' && d == d')) = true :=
+  fold_eq_real cs ss Fs h h'
+
 /-- R1: `a == a` becomes `true` for a literal, and for a variable that the facts say has a value of
 a primitive type. -/
 theorem arith_refl (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {a : Expr}
