@@ -1001,7 +1001,8 @@ def typsC (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.BuildSig 
 
 theorem typsC_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     typsC { R with interps := is } r L = typsC R r L := by
-  simp only [typsC, valuesOf_interps, lamRefs_interps, lamTab_interps, typedAll_interps, knownBuild_interps]
+  simp only [typsC, valuesOf_interps, linkVals_interps, lamRefs_interps, lamTab_interps, typedAll_interps,
+    knownBuild_interps]
 
 /-- What the tag checks know of the program of the link. -/
 def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
