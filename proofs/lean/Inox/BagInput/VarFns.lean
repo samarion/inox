@@ -568,7 +568,7 @@ def refFuel : Nat := 100
 /-- Whether the arguments that the type of tuples `t` describes, of `t'` in the encoding, may be functions of types with
 refinements, whose values and their encodings correspond in both directions. -/
 def refParamsCheck (C : Coverage) (Γ : List (Id × Kind)) (t t' : Ty) (k : Kind) : Bool :=
-  !(exactFns C).isEmpty && exactFnsCheck C && refDetCheck C refFuel true Γ t t' k
+  exactFnsCheck C && refDetCheck C refFuel true Γ t t' k
 
 /-- Whether the functions of a type of the parameters `As`, without refinements, and the result `u`, whose arguments
 are the tuples of `t`, and of `t'` in the encoding, are those of a type of functions of the coverage once refinements
