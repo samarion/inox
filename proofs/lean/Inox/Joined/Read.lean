@@ -4519,7 +4519,8 @@ theorem queryProps_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Progra
     · exact h0
     · rw [List.mem_singleton.mp hq]; exact hf _ (List.mem_map_of_mem hq0)
 
-theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (hTW : O.TypingWF R.program) (q : Expr) :
+theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hR : O.Respects) (R : InputRead)
+    (hTW : O.TypingWF R.program) (q : Expr) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
   refine refinesH_trans hO ?_ fun fuel env r _ _ h =>
@@ -4530,7 +4531,7 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (hTW : O.Typ
     | none => exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
     | some e =>
       simp only [Option.getD_some]
-      exact stepsApplyXC_refines (P := R.program) hO hTW rfl
+      exact stepsApplyXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, h, partialFns])
@@ -4801,7 +4802,8 @@ theorem ctx_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
 that hold, one that never evaluates to `true`: the steps keep the values of the constraints up to
 closures, so at a Boolean they keep them; or where one is that a variable of a type of
 `emptySetTy` isn't the empty set. -/
-theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hR : O.Respects)
+    {R : InputRead} (hTW : O.TypingWF R.program)
     (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvs, bs, hbs, hsol⟩
   obtain ⟨q, hq, hn⟩ := List.any_eq_true.mp h
@@ -4818,7 +4820,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
       (R.partialOf q) := by
     unfold InputRead.partialOf
     split
-    · exact stepsPartialXC_refines (P := R.program) hO hTW rfl
+    · exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, h, partialFns])
