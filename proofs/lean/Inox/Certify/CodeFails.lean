@@ -633,8 +633,7 @@ def lamCodeFailsOf (R : InputRead) (r : TermSteps) (L0 : Link) : List LamCode :=
 lowered body of the lambda does (`bodyReflB`). -/
 theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
-    (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
+    {G : Graph} {vs0 : List Value} (hD : Decides O R.program)
     (hL : LamsLinked O R r L0 L G vs0)
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
     {M : SmtModel} {q : LamCode} {h c : Id} {ps : List Param} {b b' : Expr} {xs : List (Id × Ty)}
@@ -708,7 +707,6 @@ bodies do**, in the graph of the link, where `liftFailOkB` accepts them. -/
 theorem liftLam_failsIn [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     {R : InputRead} {r : TermSteps} {L0 L : Link}
     {G : Graph} {vs0 : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
-    (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs0) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
@@ -728,7 +726,7 @@ theorem liftLam_failsIn [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
   obtain ⟨ps, b, h, c, xs, Ts, U, ks, k, b', vsI, vars, w, j, B, hlk, hpar, hname, hbb, hl, hj, hB, hcd,
     hap, hap', hE, hEv, hcode⟩ := liftLam_at hO hD hTW hL hty hS hP hbs hEnv hw hcalls hV h hg
   simp only [liftFailOkB, hlk, hpar] at hf
-  exact ⟨[], vars, hE, failsIn_of_code hO hD hTW hG hL hEB hbb hl hpar hname hf hj hB hcd hap
+  exact ⟨[], vars, hE, failsIn_of_code hO hD hL hEB hbb hl hpar hname hf hj hB hcd hap
     (fun ha => ⟨_, hap' ha⟩) hEv hcode⟩
 
 /-- **The applications of the codes of the lambdas of the query fail exactly where their bodies do**,
@@ -736,7 +734,6 @@ in the graph of the link, where `lamCodeFailOkB` accepts them. -/
 theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     {R : InputRead} {r : TermSteps} {L0 L : Link}
     {G : Graph} {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
-    (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs)
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
     {bs : List Binding}
@@ -785,7 +782,7 @@ theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O
   obtain ⟨hCi, hname⟩ := hC
   obtain rfl : C = .IntegerType := by cases C <;> simp_all
   intro _
-  refine ⟨[], bs, ⟨hEnv, fun z T hz => ?_⟩, failsIn_of_code hO hD hTW hG hL hEB hbb hl hpar hname hfe
+  refine ⟨[], bs, ⟨hEnv, fun z T hz => ?_⟩, failsIn_of_code hO hD hL hEB hbb hl hpar hname hfe
     hj hB hcd (fun h => ⟨_, h⟩) (fun h => ⟨_, h⟩) (envOk_caps hcap) hcode⟩
   obtain ⟨v, hv⟩ := bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hz))
   exact ⟨v, hv, by simpa only [LamCode.term, lamCodeOf, List.lookup_nil] using hV z T hz v hv⟩
@@ -854,7 +851,7 @@ theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (h
     have hl := (List.mem_filter.mp hl).2
     simp only [Bool.and_eq_true] at hl
     obtain ⟨⟨h1, h2⟩, h3, h4⟩ := hl
-    refine liftLam_failsIn hO hD hTW hG hL hty hS hP hEB hbs hEnv hw hcalls hV ?_ ?_
+    refine liftLam_failsIn hO hD hTW hL hty hS hP hEB hbs hEnv hw hcalls hV ?_ ?_
     · obtain ⟨_, rfl | rfl⟩ := hL.link
       · exact (congrFun (congrFun (congrFun (congrFun (liftOkB_inBs R _ _) _) _) _) l).trans h1
       · exact (congrFun (congrFun (congrFun (congrFun (liftOkB_inBs R _ _) _) _) _) l).trans h2
@@ -870,7 +867,7 @@ theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (h
     split at hqe <;> cases hqe
     rfl
   simp only [Bool.and_eq_true, hqeq] at hf
-  refine lamCode_failsIn_link hO hD hTW hG hL hEB hbs hEnv hV ?_ ?_ hqe
+  refine lamCode_failsIn_link hO hD hTW hL hEB hbs hEnv hV ?_ ?_ hqe
   · obtain ⟨_, rfl | rfl⟩ := hL.link
     · exact (congrFun (congrFun (congrFun (congrFun (lamOkB_inBs R _ _) _) _) _) e).trans he.1
     · exact (congrFun (congrFun (congrFun (congrFun (lamOkB_inBs R _ _) _) _) _) e).trans he.2
