@@ -5,6 +5,8 @@ import Inox.AnswersAt
 import Inox.RelOracle
 import Inox.ResolvedTyping
 import Inox.CoverageMove
+import Inox.FnsData
+import Inox.Joined.FunRec
 
 /-!
 # The input with bags and its encoding: soundness
@@ -114,33 +116,75 @@ theorem closed_not_fn {ss : List ADTSort} {free : Bool} :
   | .PropType, _ | .SigmaType _ _, _ | .TypeParameter _, _ | .SetType _, _ | .MapType _ _, _
   | .TupleType _, _ | .ADTType _ _, _ => rfl
 
-theorem field_not_arrow {ss : List ADTSort} {tps : List Id} {T : Ty}
-    (h : fieldTyOk ss tps T = true) : isArrow T = false := by
-  cases T <;> simp_all [fieldTyOk, closedOk, Joined.readTy, isArrow]
+/-- The function values of the fields of the values `vs` of the fields `fs` of a constructor, of a sort
+of the type parameters `tparams` at the type arguments `Us`, of `fnFieldOk`, are of the types of their
+fields at these arguments as `FieldFns` takes them. -/
+theorem fields_fns (hO : O.Sound) (hTW : O.Answered) {Re : InputRead} {tparams : List Id}
+    {Us : List Ty} : ∀ {fs : List Param} {vs : List Value} {vars : List Binding},
+    (∀ p ∈ fs, fnFieldOk Re.ctors Re.sorts tparams Us p = true) →
+    O.params_have_types Re.program (.Env (bind_types tparams Us []) vars) vs fs = true →
+    List.Forall₂ (fun p w => match p with
+      | .Param _ T0 => isArrow T0 = true →
+        FunPlain O Re (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w ∧
+          ∀ E, O.has_type Re.program (.Env [] E) w
+            (erase (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0))) = true) fs vs
+  | [], [], _, _, _ => .nil
+  | [], _ :: _, _, _, h | _ :: _, [], _, _, h => by
+    (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
+  | .Param x T0 :: fs, w :: vs, vars, hf, h => by
+    (rw [(hTW.so hO).params_have_types] at h <;> try twf)
+    simp only [Bool.and_eq_true] at h
+    refine .cons (fun ha => ?_) (fields_fns hO hTW (fun p hp => hf p (List.mem_cons_of_mem _ hp)) h.2)
+    have hp := hf _ List.mem_cons_self
+    simp only [fnFieldOk, ha, Bool.not_true, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at hp
+    obtain ⟨⟨⟨⟨⟨hT, h1⟩, h2⟩, hl⟩, h3⟩, hr⟩ := hp
+    have e0 := tyEq_eq h1
+    have eU := tysEq_eq h2
+    rw [eU] at h3 hr
+    cases T0 with
+    | FunctionType Ts R =>
+      have eX : fnFieldTy (arrowAt (tparams.zip (erase_all Us)) (.FunctionType Ts R)) =
+          fieldAt tparams Us (.FunctionType Ts R) := by
+        simp only [arrowAt, isArrow, ite_true, esubst, e0, eU]
+        rfl
+      have e3 : esubst (fun x => (tparams.zip Us).lookup x) (.FunctionType Ts R) =
+          fieldAt tparams Us (.FunctionType Ts R) := by
+        simp only [esubst, e0]; rfl
+      rw [e3] at h3 hr
+      rw [eX]
+      have he := tyEq_eq h3
+      have ht := (field_typing hO hTW hl.symm e0 he Re.program vars w).1
+      rw [ht] at h
+      have hE : ∀ E, O.has_type Re.program (.Env [] E) w (erase (fieldAt tparams Us (.FunctionType Ts R)))
+          = true := fun E => by
+        rw [he, has_type_vars hO hTW he _ E []]; exact h.1
+      have eF : fieldAt tparams Us (.FunctionType Ts R) =
+          .FunctionType (Inox.Local.tsubsts (Inox.Local.argS tparams Us) Ts)
+            (Inox.Local.tsubst (Inox.Local.argS tparams Us) R) := by
+        simp only [fieldAt, Inox.Local.tsubst]
+      refine ⟨?_, hE⟩
+      rw [eF] at hr hE ⊢
+      exact funPlain_of_erase hO hTW hr (hE [])
+    | _ => simp at hT
 
-theorem forall_of_ofTys {cs : List Constructor} {ss : List ADTSort} {σ : List (Id × Ty)}
-    {q : Param → Value → Prop} : ∀ {fs : List Param} {vs : List Value},
-    OfTys cs ss (substParams σ fs) vs → (∀ p ∈ fs, ∀ v, q p v) → List.Forall₂ q fs vs
-  | [], _, h, _ => by simp only [substParams] at h; cases h; exact .nil
-  | .Param f T :: fs, _, h, hq => by
-    simp only [substParams] at h
-    cases h with
-    | cons _ hr => exact .cons (hq _ (.head _) _) (forall_of_ofTys hr fun p hp => hq p (.tail _ hp))
-
-/-- Values of `OfTy` have no fields of function types, where the fields are of `fieldTyOk`. -/
-theorem fieldFns_of {Re : InputRead} (hC : ctorsTyOk Re.ctors Re.sorts = true) {U : Ty} {v : Value}
-    (h : OfTy Re.ctors Re.sorts U v) : FieldFns O Re U v := by
-  cases h with
-  | @adt c s tps fs vs tparams inv eq hc hs hl hvs =>
-    intro fs' tparams' inv' eq' hc' hs'
-    rw [hc] at hc'
-    cases hc'
-    have hm := (lookup_ctor_mem hc).1
-    have := List.all_eq_true.mp hC _ hm
-    simp only [hs, List.all_eq_true] at this
-    refine forall_of_ofTys hvs fun p hp v => ?_
-    cases p with
-    | Param f T => exact fun ha => by simp [field_not_arrow (this _ hp)] at ha
+/-- The function values of the fields of a value that Inox gives a type of `fnFieldsOk` are of the
+types of their fields as `FieldFns` takes them. -/
+theorem fieldFns_typed (hO : O.Sound) (hTW : O.Answered) {Re : InputRead} {U : Ty} {v : Value}
+    (hc : fnFieldsOk Re.ctors Re.sorts U = true) {vars : List Binding}
+    (hv : O.has_type Re.program (.Env [] vars) v U = true) : FieldFns O Re U v := by
+  cases U with
+  | ADTType s Us =>
+    cases v with
+    | ADTV c tps vs =>
+      intro fs tparams inv eq hc' hs'
+      (rw [(hTW.so hO).has_type] at hv <;> try twf)
+      simp only [InputRead.program, hc', hs', env_types, Bool.and_eq_true] at hv
+      obtain ⟨-, hp, -⟩ := hv
+      simp only [fnFieldsOk, hs'] at hc
+      have hf := List.all_eq_true.1 hc _ (lookup_ctor_mem hc').1
+      simp only [bne_self_eq_false, Bool.false_or, List.all_eq_true] at hf
+      exact fields_fns hO hTW hf hp
+    | _ => trivial
   | _ => trivial
 
 end
@@ -168,7 +212,7 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt)
     (hT : TysAt O C.names (TeOf C.elems) T0 [] [])
     (hW : OneWay O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta qt))
     (hcs : ctorsTyOk Re.ctors Re.sorts = true) {T U : Ty} {k : Kind}
-    (hk : varOk C Re.sorts T U k = true) {v : Value} {env : List Binding}
+    (hk : varOk C Re.ctors Re.sorts T U k = true) {v : Value} {env : List Binding}
     (hv : O.has_type R0.program (.Env [] env) v T = true) :
     ∃ w v', equiv_value v w = true ∧ (w = v ∨ Inox.FEquivalent.FRespects noGraph O R0.program) ∧
       Rel O Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta qt) k w v' ∧ ∀ vars,
@@ -176,10 +220,11 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt)
         isFnTy U = false) ∨ (O.has_type Re.program (.Env [] vars) v' U = true ∧ isFnTy U = true)) ∧
         FieldFns O Re U v' := by
   unfold varOk at hk
-  rw [Bool.or_eq_true] at hk
+  rw [Bool.and_eq_true, Bool.or_eq_true] at hk
+  obtain ⟨hff, hk⟩ := hk
   rcases hk with hk | hk
   rotate_left
-  · simp only [Bool.and_eq_true, List.any_eq_true] at hk
+  · simp only [Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true] at hk
     obtain ⟨⟨hU, he⟩, ⟨Te, k', t, t'⟩, hm, ⟨⟨h1, h2⟩, h3⟩, hTe⟩ := hk
     obtain rfl := (tyEq_eq h1).symm
     obtain rfl := (tyEq_eq h2).symm
@@ -189,10 +234,15 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt)
     obtain ⟨w, v', hE, hw, h1, h2⟩ := (hW _ _ _ _ ⟨Te, hm, rfl⟩ [] [] hT').fwd env [] v hv
     have e : erase (O.resolve [] U) = O.resolve [] U := by
       rw [Inox.Bridge.resolve_empty hB.sound]; exact tyEq_eq he
-    refine ⟨w, v', hE, hw, h2, fun vars => ⟨.inr ⟨?_, hU⟩, ?_⟩⟩
-    · rw [hB.typing.has_type_resolved hB.sound e _ vars [] v', Inox.Bridge.resolve_empty hB.sound]
+    have ht : ∀ vars, O.has_type Re.program (.Env [] vars) v' U = true := fun vars => by
+      rw [hB.typing.has_type_resolved hB.sound e _ vars [] v', Inox.Bridge.resolve_empty hB.sound]
       exact h1
-    · cases U <;> trivial
+    refine ⟨w, v', hE, hw, h2, fun vars => ⟨?_, fieldFns_typed hB.sound hB.typing hff (ht vars)⟩⟩
+    cases hf : isFnTy U
+    · rcases hU with hU | hU
+      · rw [hf] at hU; cases hU
+      · exact .inl ⟨ofTy_of_fnClosed hB.sound hB.typing hcs hU (ht vars), ht vars, rfl⟩
+    · exact .inr ⟨ht vars, rfl⟩
   rw [Bool.and_eq_true] at hk
   obtain ⟨hU, hk⟩ := hk
   split at hk
@@ -201,9 +251,10 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt)
     have hp := (paramKindCheck_sound hp).move hX
     obtain ⟨v', h1, h2⟩ := (param_alike hB hSo hC hT hp).fwd env [] v hv
     have ho : OfTy Re.ctors Re.sorts U v' := ofTy_of_typed hB.sound hB.typing hcs hU h1
-    exact ⟨v, v', Inox.Equivalent.eqv_refl _, .inl rfl, h2, fun vars => ⟨.inl ⟨ho,
-      by rw [param_vars hB hSo hC hT hp vars [] v']; exact h1,
-      closed_not_fn _ hU⟩, fieldFns_of hcs ho⟩⟩
+    have ht : ∀ vars, O.has_type Re.program (.Env [] vars) v' U = true := fun vars => by
+      rw [param_vars hB hSo hC hT hp vars [] v']; exact h1
+    exact ⟨v, v', Inox.Equivalent.eqv_refl _, .inl rfl, h2, fun vars => ⟨.inl ⟨ho, ht vars,
+      closed_not_fn _ hU⟩, fieldFns_typed hB.sound hB.typing hff (ht vars)⟩⟩
   · cases hk
 
 /-- The values of the variables of the input with bags relate to values of the variables of the
@@ -215,7 +266,7 @@ theorem vars_enc (hX : C.sig.sig.Extends ek fa ta qt)
     (hW : OneWay O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta qt))
     (hcs : ctorsTyOk Re.ctors Re.sorts = true) {env : List Binding} :
     ∀ (r0 re : List (Id × Ty)) (rc : List (Id × Kind)) (vs : List Value) (bs : List Binding),
-      varsOk C Re.sorts r0 re rc = true → bind_all (r0.map Prod.fst) vs = .Ok bs →
+      varsOk C Re.ctors Re.sorts r0 re rc = true → bind_all (r0.map Prod.fst) vs = .Ok bs →
       List.Forall₂ (fun v T => O.has_type R0.program (.Env [] env) v T = true) vs
         (r0.map Prod.snd) →
       ∃ ws ws' vs' bs', equiv_values vs ws = true ∧

@@ -6,12 +6,13 @@ import Inox.SortTyping
 # Values that hold functions anywhere in them
 
 The types of `FnsTy` hold functions in tuples and in the arguments and results of functions. The
-types of `FnsData` may also hold them in the fields of sorts, which may be recursive and have type
-parameters, and in the values of maps, next to bags and the other types of `ArgTy`. The values of such
-a type and those of what the encoder makes of it correspond (`fnsData_alike`), where the encoded
-program admits the encodings of the functions of the types of functions that they hold (`Admits`, as
-for `FnsTy`). As sorts are recursive, this is proved of the values below a size (`EncBelow`), by
-induction on the size, with the fields of a sort below its values (`sort_encBelow`).
+types of `FnsData` may also hold them in the fields of sorts at type arguments (`FnSorts`), which may
+be recursive, next to bags and the other types of `ArgTy`. The values of such a type and those of what
+the encoder makes of it correspond below each size (`fnsData_below`), which gives `TypedFwd`
+(`below_fwd`), where the encoded program admits the encodings of the functions of the types of
+functions that they hold (`Admits`, as for `FnsTy`). As sorts are recursive, this is proved of the
+values below a size (`EncBelow`), by induction on the size, with the fields of a sort below its values
+(`sort_encBelow`). The sorts have no invariants and their fields no refinements.
 
 The arguments and results of the functions in these types are of `FnsTy`: the correspondence of the
 functions of a type needs that of all values of their arguments, which, for a sort whose fields hold

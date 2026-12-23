@@ -106,19 +106,6 @@ theorem argTy_ib {S : Sig} {N : Inox.Bags.Names} {Te : Nat → Ty → Prop} :
     · exact .pure (.int []) (by simp [closedTy]) (by simp [encTy])
     · exact .pure (.bool []) (by simp [closedTy]) (by simp [encTy])
 
-/-- The types of the elements of the coverage are those of `elemsAt C`, where the checks hold. -/
-theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Re.interps = mergeInterps C.plain.sig Re) (hc : sigOfCheck C = true) : TysAt O C.names (TeOf C.elems) (elemsAt C) [] [] := by
-  obtain ⟨hp, -, -, -, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
-  have h0 := h
-  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h0
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h0
-  have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
-  have hpl : C.plain = C := by simp only [Coverage.plain, e]
-  rw [hpl] at hel
-  exact tysAt_elemsAt (fun p hp => elems_lt hel p.1 p.2 hp) hT
-
 /-- Functions that relate at `sigOf C` correspond for `fnOracle` in both directions, where the checks
 hold and the functions of the signature are total. -/
 theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
@@ -192,7 +179,7 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
-    (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain)
+    (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain) (hfs : fnSortsOk C R0 Re = true)
     {g : List (Id × Kind) → Expr → Kind}
     {lams : List (List Param × Expr)} {es : List LamEntry}
     (hfc : fnsCheck R0.program C g lams es = true)
@@ -214,7 +201,7 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [FnTyping.SameFns, InputRead.program, htot]
   refine ⟨fnOracle O C R0 Re Ls, encOracle_sound hO hTW hR hne, encOracle_answered hO hTW hR hne,
     encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, rfl,
-    solution_fns hO hTW hR hok h hi hc hU hne htot hpk hak hna hf he hs⟩
+    solution_fns hO hTW hR hok h hi hc hU hne htot hpk hak hna hf he hfs hs⟩
   obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
   exact encOracle_admitsLams hO hTW hR hne hsame (fns_applyBack hO hTW hR hok h hi hc hU hne htot ht) (sigOf_grows hfa) hcl (fnKindsIbCheck_sound hG)
     (fnKinds_admits hO hTW hR hok h hi hc hne hf (tysAt_cover hO hTW hok h hi hc) hk)

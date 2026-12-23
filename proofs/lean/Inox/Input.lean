@@ -383,8 +383,8 @@ structure Coverage where
   /-- The types of functions that quantifiers range over, as the environments of these quantifiers
   make them, and the kinds of their values. -/
   fnKinds : List (Ty × Kind) := []
-  /-- The sorts at type arguments whose fields hold functions, which the values of the types of `fnKinds`
-  may hold, with the kinds of their values. -/
+  /-- The sorts at type arguments whose fields hold functions, in the values of the types that
+  quantifiers range over, with the kinds of their values (`Inox.Encoded.FnSorts`). -/
   fnSorts : List (Id × List Ty × Kind) := []
   /-- The predicates that refine the types of the fields of the sorts of `ranges`. -/
   refs : List SortRefs := []
@@ -567,7 +567,7 @@ def fnsCheck (N : Names) (S : CSig) (elems : Types) (own : List Nat) (G : List (
     (F : List (Id × List Ty × Kind)) : Bool :=
   (S.fns.all fun (Te, k, t, t') =>
     S.totalFns && tyEq (erase t) t && tyEq (encTy N t) t' && (Te.all fun p => tyEq p.2 p.2) &&
-      fnDataCheck N S (elemTy elems) Te own G F t k) &&
+      (F.isEmpty || elems.all fun p => tyEq p.2 p.2) && fnDataCheck N S (elemTy elems) Te own G F t k) &&
   G.all fun p => noBag N p.1 && (match p with | (.FunctionType _ u, .fn _ k) => litKindAt S u k | _ => true) &&
     G.all fun q => tyNe p.1 q.1 || kindEq p.2 q.2
 

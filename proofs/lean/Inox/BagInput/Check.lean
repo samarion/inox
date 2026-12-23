@@ -94,23 +94,44 @@ def elemsOk (C : Coverage) : Bool :=
   C.elems.all (fun (i, T) => decide (i < C.sig.elems.length) && tyEq (elemTy C.elems i) T) &&
     (List.range C.sig.elems.length).all fun i => elemOk C.names C.sig (elemTy C.elems) C.ranges i
 
+/-- Whether the field `p` of a constructor of a sort of the type parameters `tparams`, at the type
+arguments `Us`, holds no function values, or is of a type of functions without refinements, which is
+at these arguments, without refinements, of a type of `recOk`. -/
+def fnFieldOk (cs : List Constructor) (ss : List ADTSort) (tparams : List Id) (Us : List Ty) :
+    Param → Bool
+  | .Param _ T0 => !isArrow T0 || ((match T0 with | .FunctionType _ _ => true | _ => false) &&
+      tyEq (erase T0) T0 && tysEq (erase_all Us) Us && tparams.length == Us.length &&
+      tyEq (erase (esubst (fun x => (tparams.zip (erase_all Us)).lookup x) T0))
+        (esubst (fun x => (tparams.zip (erase_all Us)).lookup x) T0) &&
+      recOk cs ss (esubst (fun x => (tparams.zip (erase_all Us)).lookup x) T0))
+
+/-- The fields of the constructors of the sort of a type of a datatype are of `fnFieldOk`. -/
+def fnFieldsOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .ADTType s Us => match lookup_sort ss s with
+    | .Ok (.Sort _ tparams _ _) => cs.all fun
+      | .Constructor _ s' fs => s' != s || fs.all (fnFieldOk cs ss tparams Us)
+    | _ => true
+  | _ => true
+
 /-- A variable of the type `T` in the input with bags and `U` in the encoded input is of the
-kind `k`, and the types of its values in the encoded input are those of `OfTy`, or it is a function of
-a type whose functions correspond (`fnsCheck`). -/
-def varOk (C : Coverage) (ss : List ADTSort) (T U : Ty) (k : Kind) : Bool :=
-  (closedOk ss true U && match paramKindCheck C.names C.sig C.elems T U with
+kind `k`, and the types of its values in the encoded input are those of `OfTy`, or it is of a type
+of functions, or of a type of `fnClosedOk` that may hold functions, whose values correspond
+(`fnsCheck`). The function values of the fields of its values are of `fnFieldsOk`. -/
+def varOk (C : Coverage) (cs : List Constructor) (ss : List ADTSort) (T U : Ty) (k : Kind) : Bool :=
+  fnFieldsOk cs ss U &&
+  ((closedOk ss true U && match paramKindCheck C.names C.sig C.elems T U with
     | some k' => kindEq k' k
     | none => false) ||
-  (isFnTy U && tyEq (erase U) U && C.sig.fns.any fun (Te, k', t, t') =>
+  ((isFnTy U || fnClosedOk ss U) && tyEq (erase U) U && C.sig.fns.any fun (Te, k', t, t') =>
     tyEq t T && tyEq t' U && kindEq k' k && Te.all fun p => C.elems.any fun q =>
-      q.1 == p.1 && tyEq q.2 p.2)
+      q.1 == p.1 && tyEq q.2 p.2))
 
 /-- The variables of the two inputs and of the coverage are the same, one by one (`varOk`). -/
-def varsOk (C : Coverage) (ss : List ADTSort) :
+def varsOk (C : Coverage) (cs : List Constructor) (ss : List ADTSort) :
     List (Id × Ty) → List (Id × Ty) → List (Id × Kind) → Bool
   | [], [], [] => true
   | (x, T) :: r0, (y, U) :: re, (z, k) :: rc =>
-    x == y && x == z && varOk C ss T U k && varsOk C ss r0 re rc
+    x == y && x == z && varOk C cs ss T U k && varsOk C cs ss r0 re rc
   | _, _, _ => false
 
 /-- The constraints of the two inputs are those of the coverage, one by one. -/
@@ -135,7 +156,7 @@ def coverCheck (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
     (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) &&
     (C.sig.fns.isEmpty || (R0.total == Re.total && R0.ctors.length != Re.ctors.length)) &&
     R0.funTys.isEmpty && Re.funTys.isEmpty &&
-    unintsOk C.plain.sig Re && varsOk C Re.sorts R0.vars Re.vars C.vars &&
+    unintsOk C.plain.sig Re && varsOk C Re.ctors Re.sorts R0.vars Re.vars C.vars &&
     queriesOk R0.query Re.query C.covered
 
 /-- A solution of the input `R0` of the certificate, with its bags, gives one of the encoded

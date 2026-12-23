@@ -29,7 +29,8 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
     ("the programs differ", R0.ctors.length != Re.ctors.length),
     ("the interpretations of merges are typed", interpsTypedCheck Re (mergeInterps C.plain.sig Re)),
     ("the lambdas of the encoded input are encodings",
-      fnsCheck R0.program C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) lams es)]
+      fnsCheck R0.program C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) lams es),
+    ("the sorts whose fields hold functions are encoded", fnSortsOk C R0 Re)]
 
 /-- Whether the hypotheses of `no_solution_fns` that are computed hold. -/
 def checkFns (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
