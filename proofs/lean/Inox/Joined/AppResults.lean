@@ -1232,7 +1232,7 @@ theorem def_call (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
         (linkCT O (linkCd O R.program) R L) := by
   obtain ⟨bs', hbs'⟩ := bind_all_ok' (ids := ids) (vs := ws) hlen
   let Γ : Id → Option (Expr × LK) := fun x => ((ids.zip ks).lookup x).map fun k => (.Variable x, k)
-  have hc : ((L.accepted R r).sig R).ctors = (L.sig R).cmap ∧
+  have hc : ((L.accepted R r).sig R).cmap = (L.sig R).cmap ∧
       ((L.accepted R r).sig R).kinds = (L.sig R).kinds ∧
       ((L.accepted R r).sig R).finst = (L.sig R).finst := by
     rcases accepted_cases L R r with h | h <;> rw [h] <;> exact ⟨rfl, rfl, rfl⟩
@@ -1244,7 +1244,7 @@ theorem def_call (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     .call hf' (fun θ' h => hθ θ' (by rw [← hc.2.2]; exact h))
       (lowers_vars (forall2_imp_mem (lookup_zip_kinds hnd hidl) fun x k' _ h => by
         simp only [Γ, h, Option.map_some]))
-  have hEnv : EnvOk G O (linkProgram R r L) ((L.accepted R r).sig R).ctors
+  have hEnv : EnvOk G O (linkProgram R r L) ((L.accepted R r).sig R).cmap
       (codesT O R.program (linkCd O R.program)) ((L.accepted R r).sig R).kinds (CodeTy O R L) 0 Γ
       (.Env [] bs) (.Env [] bs') (linkCT O (linkCd O R.program) R L) := by
     rw [hc.1, hc.2.1]

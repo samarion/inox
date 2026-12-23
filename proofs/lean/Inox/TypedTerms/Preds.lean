@@ -171,9 +171,9 @@ structure LowerTruth (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
   /-- an expression that has a value is lowered to one that has a value it relates to -/
   value : ∀ (Θ : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK),
     Lowers (S.at Θ) Γ e e' k → ∀ (B : Int) (env env' : Env),
-      EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → TyOk O Θ env →
+      EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT → TyOk O Θ env →
         ∀ (fuel : Int) (v : Value), feval noGraph O Ps fuel env e = .Ok v →
-          Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' CT ∧
+          Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.cmap C k v v' CT ∧
             ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' e' = .Ok v'
 
 /-- What holds in the semantics of the program `P` of the input holds in the evaluator of the
