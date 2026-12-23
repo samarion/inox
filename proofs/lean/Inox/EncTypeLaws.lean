@@ -125,13 +125,13 @@ theorem arity_congr (ss : List ADTSort) (s : Id) {ts us : List Ty} (h : ts.lengt
   · rfl
 
 section EqType
-variable {ss : List ADTSort} {es : List Id}
+variable {ss : List ADTSort} {es : List Id} {sets : Bool}
 
 mutual
 /-- A type with an equality has one after a substitution of types with an equality for its type
 parameters. -/
-theorem eq_type_subst (s : List Param) (hs : ∀ x u, ctx_type s x = some u → eq_type ss es u = true) :
-    ∀ t : Ty, eq_type ss es t = true → eq_type ss es (subst_type s t) = true
+theorem eq_type_subst (s : List Param) (hs : ∀ x u, ctx_type s x = some u → eq_type ss es sets u = true) :
+    ∀ t : Ty, eq_type ss es sets t = true → eq_type ss es sets (subst_type s t) = true
   | .TypeParameter x, _ => by
     simp only [subst_type]
     split
@@ -140,10 +140,10 @@ theorem eq_type_subst (s : List Param) (hs : ∀ x u, ctx_type s x = some u → 
   | .BagType t, h => by
     simp only [eq_type, subst_type] at h ⊢; exact eq_type_subst s hs t h
   | .SetType t, h => by
-    simp only [eq_type, subst_type] at h ⊢; exact eq_type_subst s hs t h
+    simp only [eq_type, subst_type, Bool.and_eq_true] at h ⊢; exact ⟨h.1, eq_type_subst s hs t h.2⟩
   | .MapType k w, h => by
     simp only [eq_type, subst_type, Bool.and_eq_true] at h ⊢
-    exact ⟨eq_type_subst s hs k h.1, eq_type_subst s hs w h.2⟩
+    exact ⟨h.1, eq_type_subst s hs k h.2.1, eq_type_subst s hs w h.2.2⟩
   | .TupleType ts, h => by
     simp only [eq_type, subst_type] at h ⊢; exact eq_types_subst s hs ts h
   | .ADTType srt ts, h => by
@@ -157,8 +157,8 @@ theorem eq_type_subst (s : List Param) (hs : ∀ x u, ctx_type s x = some u → 
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
     simp [eq_type, subst_type]
-theorem eq_types_subst (s : List Param) (hs : ∀ x u, ctx_type s x = some u → eq_type ss es u = true) :
-    ∀ ts : List Ty, eq_types ss es ts = true → eq_types ss es (subst_types s ts) = true
+theorem eq_types_subst (s : List Param) (hs : ∀ x u, ctx_type s x = some u → eq_type ss es sets u = true) :
+    ∀ ts : List Ty, eq_types ss es sets ts = true → eq_types ss es sets (subst_types s ts) = true
   | [], _ => by simp [eq_types, subst_types]
   | t :: ts, h => by
     simp only [eq_types, subst_types, Bool.and_eq_true] at h ⊢
@@ -166,14 +166,14 @@ theorem eq_types_subst (s : List Param) (hs : ∀ x u, ctx_type s x = some u →
 end
 
 mutual
-theorem eq_type_erase : ∀ t : Ty, eq_type ss es t = true → eq_type ss es (erase t) = true
+theorem eq_type_erase : ∀ t : Ty, eq_type ss es sets t = true → eq_type ss es sets (erase t) = true
   | .BagType t, h => by
     simp only [eq_type, erase] at h ⊢; exact eq_type_erase t h
   | .SetType t, h => by
-    simp only [eq_type, erase] at h ⊢; exact eq_type_erase t h
+    simp only [eq_type, erase, Bool.and_eq_true] at h ⊢; exact ⟨h.1, eq_type_erase t h.2⟩
   | .MapType k w, h => by
     simp only [eq_type, erase, Bool.and_eq_true] at h ⊢
-    exact ⟨eq_type_erase k h.1, eq_type_erase w h.2⟩
+    exact ⟨h.1, eq_type_erase k h.2.1, eq_type_erase w h.2.2⟩
   | .TupleType ts, h => by
     simp only [eq_type, erase] at h ⊢; exact eq_types_erase ts h
   | .ADTType srt ts, h => by
@@ -186,8 +186,8 @@ theorem eq_type_erase : ∀ t : Ty, eq_type ss es t = true → eq_type ss es (er
   | .TypeParameter _, h | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h
   | .RealType, h | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h => by
     simpa [erase] using h
-theorem eq_types_erase : ∀ ts : List Ty, eq_types ss es ts = true →
-    eq_types ss es (erase_all ts) = true
+theorem eq_types_erase : ∀ ts : List Ty, eq_types ss es sets ts = true →
+    eq_types ss es sets (erase_all ts) = true
   | [], _ => by simp [eq_types, erase_all]
   | t :: ts, h => by
     simp only [eq_types, erase_all, Bool.and_eq_true] at h ⊢
@@ -197,7 +197,7 @@ end
 end EqType
 
 section EqEnc
-variable {N : Names} {ss ss' : List ADTSort} {es es' : List Id}
+variable {N : Names} {ss ss' : List ADTSort} {es es' : List Id} {sets : Bool}
 
 mutual
 /-- The encoding of a type with an equality has one in the encoded program, where the sorts with
@@ -207,19 +207,19 @@ theorem eq_type_encTy (hW : sort_has_equality ss' N.wbag = true)
     (hE : ∀ s, sort_has_equality ss s = true → sort_has_equality ss' s = true)
     (hM : ∀ s, mem_id s es = true → mem_id s es' = true)
     (hA : ∀ s ts, sort_arity_fits ss s ts = true → sort_arity_fits ss' s (encTys N ts) = true) :
-    ∀ t : Ty, eq_type ss es t = true → eq_type ss' es' (encTy N t) = true
+    ∀ t : Ty, eq_type ss es sets t = true → eq_type ss' es' sets (encTy N t) = true
   | .BagType _, _ => by simp [encTy, eq_type, hW]
   | .SetType t, h => by
-    simp only [eq_type, encTy] at h ⊢; exact eq_type_encTy hW hE hM hA t h
+    simp only [eq_type, encTy, Bool.and_eq_true] at h ⊢; exact ⟨h.1, eq_type_encTy hW hE hM hA t h.2⟩
   | .MapType k w, h => by
     simp only [eq_type, encTy, Bool.and_eq_true] at h ⊢
-    exact ⟨eq_type_encTy hW hE hM hA k h.1, eq_type_encTy hW hE hM hA w h.2⟩
+    exact ⟨h.1, eq_type_encTy hW hE hM hA k h.2.1, eq_type_encTy hW hE hM hA w h.2.2⟩
   | .TupleType ts, h => by
     simp only [eq_type, encTy] at h ⊢; exact eq_types_encTys hW hE hM hA ts h
   | .ADTType srt ts, h => by
     simp only [eq_type, encTy, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
     rcases h with h | ⟨⟨hm, ha⟩, hts⟩
-    · exact .inl (hE _ h)
+    · exact .inl ⟨h.1, hE _ h.2⟩
     · exact .inr ⟨⟨hM _ hm, hA _ _ ha⟩, eq_types_encTys hW hE hM hA ts hts⟩
   | .FunctionType _ _, h | .RefinementType _ _ _, h
   | .PiType _ _, h | .SigmaType _ _, h | .PropType, h => by simp [eq_type] at h
@@ -230,7 +230,7 @@ theorem eq_types_encTys (hW : sort_has_equality ss' N.wbag = true)
     (hE : ∀ s, sort_has_equality ss s = true → sort_has_equality ss' s = true)
     (hM : ∀ s, mem_id s es = true → mem_id s es' = true)
     (hA : ∀ s ts, sort_arity_fits ss s ts = true → sort_arity_fits ss' s (encTys N ts) = true) :
-    ∀ ts : List Ty, eq_types ss es ts = true → eq_types ss' es' (encTys N ts) = true
+    ∀ ts : List Ty, eq_types ss es sets ts = true → eq_types ss' es' sets (encTys N ts) = true
   | [], _ => by simp [eq_types, encTys]
   | t :: ts, h => by
     simp only [eq_types, encTys, Bool.and_eq_true] at h ⊢
@@ -288,7 +288,7 @@ theorem elem_typed (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
 
 theorem wrap_typed (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2))
     (hA : erase (subst_type sub' A) = encTy N t) (he : erase (encTy N t) = encTy N t)
-    (hE : eq_type ss' (eq_sorts cs' ss') (.ADTType N.bag [encTy N t]) = true) {tr : Expr}
+    (hE : eq_type ss' (eq_sorts cs' ss' true) true (.ADTType N.bag [encTy N t]) = true) {tr : Expr}
     (htr : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c tr = some (.ADTType N.bag [encTy N t])) :
     type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c (.ADT N.wrap [A] [tr]) =
       some (.ADTType N.wbag [encTy N t]) := by
