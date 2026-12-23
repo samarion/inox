@@ -6035,16 +6035,13 @@ theorem tcv_of_has {O : Oracle} {R : InputRead} {L : Link}
     | (simp [kindVTy, kindVTyOf] at hT; done)
     | cases hT; exact .base (by simp_all [erase, baseV, value_in_range])
 
-/-- The variables of `opCtx` have values. -/
-theorem opCtx_bound {O : Oracle} {R : InputRead} {L : Link}
+/-- The variables that have types in `opCtx` have values. -/
+theorem opCtx_lookup {O : Oracle} {R : InputRead} {L : Link}
     {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
     {vars : List Binding} {env' : Env} {CT : DCodes}
     (hE : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vars) env' CT)
-    {Δ : Id → Option Ty} (hΔ : DeclV O R.program Δ vars) {e : Expr}
-    (h : ∀ x ∈ fvE e, (ibVarTy (opCtx R L Γ Δ e) x).isSome = true) :
-    CtxBound (opCtx R L Γ Δ e) vars e := by
-  refine fun x hx => ⟨fun hs => ?_, fun _ => h x (fvE_sound _ hx)⟩
-  obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp hs
+    {Δ : Id → Option Ty} (hΔ : DeclV O R.program Δ vars) {e : Expr} {x : Id} {T : Ty}
+    (hT : ibVarTy (opCtx R L Γ Δ e) x = some T) : ∃ v, lookup_var vars x = .Ok v := by
   obtain ⟨p, hp, rfl⟩ := ibVarTy_mem hT
   simp only [opCtx, List.mem_filterMap, Option.map_eq_some_iff] at hp
   obtain ⟨y, -, U, hU, rfl⟩ := hp
@@ -6057,6 +6054,18 @@ theorem opCtx_bound {O : Oracle} {R : InputRead} {L : Link}
     obtain ⟨⟨z, k⟩, hΓ, -⟩ := Option.bind_eq_some_iff.mp hk
     obtain ⟨u, hu, -⟩ := hE _ _ _ hΓ
     exact ⟨u, by simpa only [env_vars] using hu⟩
+
+/-- The variables of `opCtx` have values. -/
+theorem opCtx_bound {O : Oracle} {R : InputRead} {L : Link}
+    {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
+    {vars : List Binding} {env' : Env} {CT : DCodes}
+    (hE : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vars) env' CT)
+    {Δ : Id → Option Ty} (hΔ : DeclV O R.program Δ vars) {e : Expr}
+    (h : ∀ x ∈ fvE e, (ibVarTy (opCtx R L Γ Δ e) x).isSome = true) :
+    CtxBound (opCtx R L Γ Δ e) vars e := by
+  refine fun x hx => ⟨fun hs => ?_, fun _ => h x (fvE_sound _ hx)⟩
+  obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp hs
+  exact opCtx_lookup hE hΔ hT
 
 /-- The variables of an operand have values of `TCV` at the types of `opCtx`. -/
 theorem opCtx_val {O : Oracle} {R : InputRead} {L : Link}

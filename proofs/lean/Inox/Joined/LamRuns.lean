@@ -433,6 +433,24 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
     (L.detSorts R).contains (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)))
     k (erase U) (sigOf q.eq).ret = true
 
+/-- The types of the variables of `e` in the body of a lambda, by the kinds of the captured
+variables (`Γ`) and of the parameters `ps`, which are `ys` in the query: those that the kinds tell. -/
+def bodyTys (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps ys : List Id) (ks : List LK)
+    (e : Expr) : List (Id × Ty) :=
+  opCtx R L (lamBodyCtx Γ ps ys ks) (fun _ => none) e
+
+/-- The variables of the body of a lambda have values of their types, at arguments that the query
+passes. -/
+theorem ctxH_bodyTys {O : Oracle} {R : InputRead} {L : Link} {G : Graph} {P : Program} {C : Inox.Lowered.Codes}
+    {B : Int} {Γ : Id → Option (Expr × LK)} {ps ys : List Id} {ks : List LK} {vars : List Binding}
+    {env' : Env} {CT : DCodes}
+    (hE : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds (CodeTy O R L) B (lamBodyCtx Γ ps ys ks)
+      (.Env [] vars) env' CT) (e : Expr) :
+    CtxH O R.program (bodyTys R L Γ ps ys ks e) (.Env [] vars) := by
+  refine ⟨vars, rfl, fun x T hx => ?_⟩
+  obtain ⟨v, hv⟩ := opCtx_lookup hE declV_none hx
+  exact ⟨v, hv, opCtx_val hE declV_none e x T v hx hv⟩
+
 /-- Results of kinds of dispatchers are closures. -/
 theorem clo_of_code {O : Oracle} {R : InputRead} {L : Link} {h : Id} {r : Value}
     (hr : CodeTy O R L h r) : ∃ ps e env, r = .ClosureV ps e env := codeTy_clo hr
@@ -466,7 +484,9 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k) {vs : List Binding} {w : Value} {i : Int}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) i = some B)
     (hB : B w) (hcd : CodeTy O R L h w)
-    (hwr : AppsTo O R.program (stepResTy (erase U)) w (.ClosureV ps b (.Env [] vs)))
+    {e0 : Expr} (hwr : AppsTo O R.program (ArgsIn (CtxH O R.program
+      (bodyTys R L Γ (param_ids ps) (xs0.map Prod.fst) ks e0)) ps (.Env [] vs))
+      (stepResTy (erase U)) w (.ClosureV ps b (.Env [] vs)))
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L))
@@ -506,7 +526,10 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   replace hwsT : List.Forall₂ (fun u p => HasV D u p.2) ws' xs0 :=
     List.forall₂_map_right_iff.mp hwsT
   -- the value of the body
-  obtain ⟨m', r', hrb, hrr'⟩ := hwr hr
+  obtain ⟨bs2, hbs2⟩ := bind_all_ok (ids := xs0.map Prod.fst) (vs := ws')
+    (by simpa using hwsT.length_eq.symm)
+  obtain ⟨m', r', hrb, hrr'⟩ := hwr (fun bs hbs =>
+    ctxH_bodyTys (envOk_lamBody hE hl.ctx hl.nodup hH hvk' hbs hbs2) e0) hr
   rw [show r' = r from hrr'.elim id fun h => ext_stepResTy (Ws := (· = O)) h.1 (tcv_tr hrr) h.2] at hrb
   rw [fapplyA] at hrb
   split at hrb
@@ -517,8 +540,6 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   · cases hrb
   · cases hrb
   next bs1 hbs1 =>
-  obtain ⟨bs2, hbs2⟩ := bind_all_ok (ids := xs0.map Prod.fst) (vs := ws')
-    (by simpa using hwsT.length_eq.symm)
   obtain ⟨k0, hlow, hk0⟩ := hl.low
   obtain ⟨hHr, r1, hr1, N, hN⟩ := hsim.low hlow (envOk_lamBody hE hl.ctx hl.nodup hH hvk'
     hbs1 hbs2) rfl _ _ hrb
@@ -563,7 +584,9 @@ theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     {vs : List Binding} {w : Value} {j : Int} {B : Value → Prop}
     (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
     (hB : B w) (hcd : CodeTy O R L h w)
-    (hwr : AppsTo O R.program (stepResTy (erase U)) w (.ClosureV ps b (.Env [] vs)))
+    {e0 : Expr} (hwr : AppsTo O R.program (ArgsIn (CtxH O R.program
+      (bodyTys R L Γ (param_ids ps) (xs.map Prod.fst) ks e0)) ps (.Env [] vs))
+      (stepResTy (erase U)) w (.ClosureV ps b (.Env [] vs)))
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) {M : SmtModel}
@@ -626,7 +649,8 @@ theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (
     {vs : List Binding} {j : Int} {B : Value → Prop}
     (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
     (hB : B (.ClosureV ps b0 (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b0 (.Env [] vs)))
-    (hbb : RunTo O R.program (stepResTy (erase U)) b0 b)
+    {e0 : Expr} (hbb : RunTo O R.program (CtxH O R.program
+      (bodyTys R L Γ (param_ids ps) (xs.map Prod.fst) ks e0)) (stepResTy (erase U)) b0 b)
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) {M : SmtModel}
