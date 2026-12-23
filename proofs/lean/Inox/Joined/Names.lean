@@ -3,7 +3,6 @@ import Inox.Alpha
 import Inox.Joined.AlphaTypes
 import Inox.Joined.ContractDefs
 import Inox.Joined.Read
-import Inox.Joined.UpTypes
 import Inox.Joined.LamTR
 import Inox.Joined.LamInstances
 import Inox.Joined.ClassTypes
@@ -2473,11 +2472,9 @@ end
 
 /-- The type of the parameter of the typing symbol of the type `T`, where the symbol says that the
 lowerings that it holds of are of this type (`Mng.ty`): for the types of `collKeys`, and for the types
-of elements, where a value of the parameter is one of the type (`upTy`) but for the datatypes in it, so
-that the symbol can guard quantifiers (`guardUp_ek`). -/
+of elements, so that the symbol can guard quantifiers (`guardUp_ek`). -/
 def Link.symTy (L : Link) (R : InputRead) (T : Ty) : Option Ty :=
-  if collKeys R.sorts (tcvSorts R.ctors R.sorts) T ||
-      (ekOf L.τ (L.ds R) T).isSome && upTy L.τs (fun _ _ => true) T then
+  if collKeys R.sorts (tcvSorts R.ctors R.sorts) T || (ekOf L.τ (L.ds R) T).isSome then
     some (lowTy L.τs L.μ T)
   else none
 

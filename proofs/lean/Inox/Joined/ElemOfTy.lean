@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ElemUp
+import Inox.Joined.ElemOnto
 import Inox.Joined.LowTyped
 import Inox.Joined.ParamTyping
 

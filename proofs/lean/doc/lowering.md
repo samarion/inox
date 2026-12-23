@@ -183,13 +183,13 @@ side the quantifier is on.
   at type arguments, type parameters, and tuples, sets and maps of these, at any depth. The typing
   symbol holds of a value `v` whose lowering has the normal form of `w` (`typingGB_typed`,
   `Link.symTy`). As `w` is of the type of the query, it is also what some value `x` is lowered to
-  (`ek_up`). Values lowered to values of one normal form have one normal form themselves
+  (`kA_onto`). Values lowered to values of one normal form have one normal form themselves
   (`vk_keepsD`), so `v` has that of `x`, and is lowered to `w` too (`vk_leftD`). The rule doesn't
   look into the values, so it asks nothing of the elements of sets or of the keys of maps.
   Of the types, it asks only that every value of the type of the query is what a value of the type is
-  lowered to (`upTy`). For the datatypes that are lowered along the types of their fields
+  lowered to (`ontoTy`). For the datatypes that are lowered along the types of their fields
   (`Link.kd`), that follows from the types of the fields, by induction on the size of the value
-  (`kind_up`, `Link.upKd`).
+  (`kind_onto`, `Link.ontoKd`).
 - **A quantifier that fails** has a witness, a value of the types of its parameters, so the guard
   only has to hold of a value of the type. `typedGuardsOk` takes any conjunction of assumptions
   that `unfTypingOk` accepts of one of the parameters, for quantifiers of Boolean bodies

@@ -2,6 +2,7 @@
 import Inox.Joined.ElemCodes
 import Inox.Joined.ForallTyped
 import Inox.Joined.ElemOfTy
+import Inox.Joined.LinkRich
 
 /-!
 # Typing symbols guard the parameters of every type of elements
@@ -33,22 +34,24 @@ variable [FunTyping] [FunCodes]
 `typingGB` at the kind of the type, with the meaning that the value it finds is of the type of the
 parameter. A value `w` of this type at which the symbol is `true` has the SMT value of what a value `v`
 of `T` is lowered to, which is of the same type, so the two have one normal form (`trV_canonD_eq`).
-As `w` is what some value is lowered to (`ek_up`), this value has the normal form of `v`, and `w` is
-what `v` is lowered to. -/
+So `w` is what `v` is lowered to (`kA_right`). -/
 theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P) {D : List Data} (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {S : LSig} {C C' : Codes} {Cd : Id → Value → Prop} {CT : DCodes} {cd : Ty → Value → Int}
-    {τ τs : List (Id × Id)} {ds : Insts} {dk : Id → List Ty → Bool} {E : Id → Bool}
+    {τ τs : List (Id × Id)} {ds : Insts} {dk : Id → List Ty → Bool} {ky : Ty → Bool} {E : Id → Bool}
     {M : List (Ty × Id)} {ns : List Id}
     (hd : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → ∀ v,
       O.has_type Ps (.Env [] []) v (.ADTType s Us) = true → OfTy (pCs Ps) (pSs Ps) (.ADTType s Us) v)
-    (hU : ∀ n, DataUp O P S.cmap C CT τ τs ds dk M n)
+    (hU : ∀ n, DataOnto O P S.cmap C CT τ τs ds.dom ds.nm E dk M n)
+    (hnm : ∀ s, ds s = true → ds.name s [] = s)
+    (hky : ∀ A k, kA τ ds.dom ds.nm (fun _ => none) A = some k → ky A = true → foK E k = true)
     (hE : ElCtors E S.kinds)
     (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → elK E e = true)
     (hK : ∀ c tps d tps' c', S.cmap c tps = some c' → S.cmap d tps' = some c' → c = d)
     (hDt : DataHas cd Cd S.cmap C CT (pCs Ps) (pSs Ps) τ τs M ds)
     (hns : fieldDataN ns D = true) {g : Id} {T : Ty} {k : LK} (hk : ekOf τ ds T = some k)
-    (hok : ekTyOk D τ τs M T = true) (hm : upTy τs dk T = true)
+    (hok : ekTyOk D τ τs M T = true) 
+    (hm : rightTy (ontoTy τs dk (fun _ => false) ky) T = true)
     (hn : fieldTyN ns (lowTy τs M T) = true)
     (hwf : ∀ E w, O.WF (.has_type P E w (lowTy τs M T))) (hcl : closedIn 100 [] T = true)
     {m : Mng} (hty : m.ty = some (lowTy τs M T))
@@ -66,10 +69,11 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
   have hof := ek_ofTy hO hTW hd hk ht
   have hvk := vk_elK_codes (C' := C) (CT' := CT) hE hel hvk
   have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw).mp htr
-  obtain ⟨x, fx, hx⟩ := ek_up hO hTP (hU _) hK hE.fo hdF hk hm (Nat.lt_succ_self _) hwt
-  have fv : FoV v := ek_foV hDt ⟨E, hdF, hE.fo⟩ hk (rep_self hof)
-  have hvw : VK S.cmap C k v w CT :=
-    vk_leftD k _ _ _ hx ((vk_keepsD hK hE.fo (elK_foK hel) _ _ _ _ fx fv hx hvk).mpr hc.symm)
+  have hvw : VK S.cmap C k v w CT := kA_right (E := E) (Q := E) (cg := fun _ => none) hO hTP (hU _)
+    (fun _ _ _ h => by cases h) hK hE.fo hky
+    (fun s Us hd _ => by simpa only [elK] using hdE s Us _ (ekOf_dom hnm hd)) hE.1
+    (fun c s tps ks hks hs => keysFos_of_el (hE.2 _ _ _ _ hks hs)) (ekOf_kA hnm hk) hm
+    (Nat.lt_succ_self _) hwt hvk hc
   refine ⟨v, hTW.not_false (q := .has_type Ps E0 v T) ?_, ek_has hDt hk hof, hvw⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0

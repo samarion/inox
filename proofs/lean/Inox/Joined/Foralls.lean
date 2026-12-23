@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.OntoTypes
 import Inox.FLocal
 import Inox.LocalTyping
 import Inox.Joined.Witnesses
@@ -5595,19 +5596,20 @@ def fieldsAll (R : InputRead) (s : Id) (tps : List Ty) (ok : List Ty → Bool) :
   R.ctors.all fun | .Constructor c s0 _ => s0 != s || ok (fieldsAt R.ctors R.sorts s tps c)
 
 /-- The datatypes, at type arguments, that are lowered along the types of their fields, whose values in
-the query are all what a value of the input is lowered to: the types of their fields are of `upTy`,
+the query are all what a value of the input is lowered to: the types of their fields are of `ontoTy`,
 and the constructors of the datatype of the query are those of their constructors. -/
-def Link.upKd (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
-  L.kdOk R && L.instFix (fun dk s tps => fieldsAll R s tps (upTys L.τs dk) &&
+def Link.ontoKd (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
+  L.kdOk R && L.instFix (fun dk s tps => fieldsAll R s tps (ontoTys L.τs dk (fun _ => false)
+        (foA (L.sig R).eqSorts L.τ L.kdom L.nmE fun _ => none)) &&
     (dataOf r).all fun d => d.name != lowData L.μ s tps || d.ctors.all fun p =>
       R.ctors.any fun | .Constructor c _ _ => (match lookup_ctor R.ctors c with
           | .Ok (.Constructor c0 s0 _) => c0 == c && s0 == s
           | _ => false) && (L.sig R).ctors c (erase_all tps) == some p.1) s tps
 
 /-- The datatypes, at type arguments, whose values in the query are all what a value of the input is
-lowered to: those of `upKd`, and those of `elemData` that `lowM` pairs with a datatype of the query. -/
-def Link.upData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
-  L.upKd R r s tps || tps.isEmpty && L.elemData R s && (lowM R r L).any fun (s0, Ts, s') =>
+lowered to: those of `ontoKd`, and those of `elemData` that `lowM` pairs with a datatype of the query. -/
+def Link.ontoData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
+  L.ontoKd R r s tps || tps.isEmpty && L.elemData R s && (lowM R r L).any fun (s0, Ts, s') =>
     s0 == s && Ts.isEmpty && s' == lowData L.μ s []
 
 /-- The sort of a parameter of a type `T` of elements (`ekOf`) whose values a typing symbol guards,
@@ -5619,7 +5621,8 @@ def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option 
   let A := lowTy L.τs L.μ T
   match ekOf L.τ (L.witDs R) T with
   | some k =>
-    if ekTyOk D L.τ L.τs L.μ T && upTy L.τs (L.upData R r) T && (L.symTy R T).isSome &&
+    if ekTyOk D L.τ L.τs L.μ T && rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false)
+          (foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none)) T && (L.symTy R T).isSome &&
         Inox.Bridge.fieldTyN (wfNames (L.refinements R) D) A &&
         wfDatas (L.refinements R) D (wfNames (L.refinements R) D) && foDataCheck D
     then some (A, k) else none

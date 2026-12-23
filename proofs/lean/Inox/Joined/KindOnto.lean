@@ -7,7 +7,7 @@ import Inox.Joined.ElemOfTy
 The values of a datatype at type arguments whose constructors have fields of kinds of elements
 (`KindsA`), such as sets and maps, are lowered along the types of these fields. By induction on the
 size of the values, those that Inox types are of `OfTy` (`kind_ofTy`), and those of the query are what
-values are lowered to (`kind_up`), where the constructors of the query are those of the input.
+values are lowered to (`kind_onto`), where the constructors of the query are those of the input.
 -/
 
 namespace Inox.Joined
@@ -125,13 +125,13 @@ theorem kind_ofTy {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
 
 /-- The constructor of the input and the fields that `KindsA` gives a construction of the kind of a
 datatype of `dom`. -/
-theorem kind_ctor
-    (hA : KindsA cs ss K.kinds τ dom (fun s tps => nm s (erase_all tps)) (fun _ => none))
+theorem kind_ctor {nm : Id → List Ty → Id} {cg : Ty → Option Id}
+    (hA : KindsA cs ss K.kinds τ dom nm cg)
     (hDA : DataTyA cs ss D K.name τ τs M dom) {s : Id} {Us : List Ty} (hd : dom s Us = true)
     {c c' : Id} {tps : List Ty} {ks : List LK} (hc : K c tps = some c')
-    (hk : K.kinds c tps = some (nm s (erase_all Us), ks)) :
+    (hk : K.kinds c tps = some (nm s Us, ks)) :
     ∃ fs d i fs', lookup_ctor cs c = .Ok (.Constructor c s fs) ∧
-      ekOfs τ (kindInsts dom nm) (fieldsAt cs ss s Us c) = some ks ∧
+      kAs τ dom nm cg (fieldsAt cs ss s Us c) = some ks ∧
       findCtor D c' = some (d, i, fs') ∧ d.name = lowData M s Us ∧
       fs'.map Prod.snd = lowTys τs M (fieldsAt cs ss s Us c) ∧
       ekTysOk D τ τs M (fieldsAt cs ss s Us c) = true := by
@@ -141,30 +141,30 @@ theorem kind_ctor
   obtain ⟨d, i, fs', hf, hn, hfs, hok⟩ := hDA s Us hd c fs hlc
   have hc0 : K.name c (erase_all Us) = some c' := hc
   rw [hc0] at hf
-  exact ⟨fs, d, i, fs', hlc, by rw [ekOfs_kindInsts]; exact hks, hf, hn, hfs, hok⟩
+  exact ⟨fs, d, i, fs', hlc, hks, hf, hn, hfs, hok⟩
 
 /-- The values of the query of the datatypes of `dk`, whose constructors are those that the
-constructors of the input are lowered to, with fields of types of `upTy`, are what values of the
+constructors of the input are lowered to, with fields of types of `ontoTy`, are what values of the
 input are lowered to. -/
-theorem kind_up {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List Refinement}
+theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List Refinement}
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hA : KindsA cs ss K.kinds τ dom (fun s tps => nm s (erase_all tps)) (fun _ => none))
-    (hDA : DataTyA cs ss D K.name τ τs M dom)
+    {nm : Id → List Ty → Id} {cg : Ty → Option Id} {fn ky : Ty → Bool}
+    (hA : KindsA cs ss K.kinds τ dom nm cg)
+    (hDA : DataTyA cs ss D K.name τ τs M dom) (hfn : FnOnto K C CT cg fn)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {E : Id → Bool}
     (hE : FoCtors E K.kinds)
-    (hdE : ∀ s Us e, ekOf τ (kindInsts dom nm) (.ADTType s Us) = some e → foK E e = true)
+    (hky : ∀ A k, kA τ dom nm cg A = some k → ky A = true → foK E k = true)
     (hdk : ∀ s Us, dom s Us = true → dk s Us = true →
       (∀ c' d i fs', findCtor D c' = some (d, i, fs') → d.name = lowData M s Us →
         ∃ c fs, lookup_ctor cs c = .Ok (.Constructor c s fs) ∧ K c (erase_all Us) = some c') ∧
       ∀ c fs, lookup_ctor cs c = .Ok (.Constructor c s fs) →
-        upTys τs dk (fieldsAt cs ss s Us c) = true)
+        ontoTys τs dk fn ky (fieldsAt cs ss s Us c) = true)
     (hwrap : ∀ a c s, τ.lookup a = some c → τs.lookup a = some s → ∀ E w,
       O.has_type (programWithR D Rf eqs extra fe) E w (.ADTType s []) = true →
         ∃ i tps, w = .ADTV c tps [.IntV i]) :
-    ∀ n, DataUp O (programWithR D Rf eqs extra fe) K C CT τ τs (kindInsts dom nm) dk M n
-  | 0 => ⟨fun _ _ _ _ _ _ _ h => absurd h (Nat.not_lt_zero _), hwrap⟩
-  | n + 1 => ⟨fun s Us e he hk E' w hs hw => by
-    obtain ⟨hd, rfl⟩ := ekOf_kind he
+    ∀ n, DataOnto O (programWithR D Rf eqs extra fe) K C CT τ τs dom nm E dk M n
+  | 0 => ⟨fun _ _ _ _ _ _ h => absurd h (Nat.not_lt_zero _), hwrap⟩
+  | n + 1 => ⟨fun s Us hd hk E' w hs hw => by
     obtain ⟨c', tps, ws, c0, fields, s0, tparams, inv, eq, rfl, hlc', hls, -, hpv, -⟩ :=
       (Inox.Lowered.has_type_adt hO hTW).mp hw
     obtain rfl := (Inox.Simplified.lookup_ctor_mem hlc').2
@@ -178,12 +178,14 @@ theorem kind_up {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List R
     rw [hf] at hf'; cases hf'
     have ht := paramsTyped_plain hO hTW hpv
     rw [hfs] at ht
-    obtain ⟨xs, hx, hv⟩ := eks_up hO hTW (kind_up hO hTW hA hDA hK hE hdE hdk hwrap n) hK hE hdE hek
-      (hup c fs hlc) (fun y hy => by
+    obtain ⟨xs, hx, hv⟩ := kAs_onto hO hTW
+      (kind_onto hO hTW hA hDA hfn hK hE hky hdk hwrap n) hfn hK hE hky hek (hup c fs hlc)
+      (fun y hy => by
         have := List.sizeOf_lt_of_mem hy
         simp only [Value.ADTV.sizeOf_spec] at hs
         omega) ht
-    exact ⟨.ADTV c (erase_all Us) xs, .adt hx, vk_data.mpr (.mk hc hkk (vks_rels.mp hv))⟩, hwrap⟩
+    exact ⟨.ADTV c (erase_all Us) xs, fun h => .adt (hx (hE _ _ _ _ hkk h)),
+      vk_data.mpr (.mk hc hkk (vks_rels.mp hv))⟩, hwrap⟩
 
 end
 

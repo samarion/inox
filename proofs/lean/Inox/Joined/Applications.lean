@@ -11092,7 +11092,7 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     progPure_programWithR (hLrefs ▸ hwd)
   exact guardUp_ek hO hTW hTQ hD hF hPD
     (fun _ _ _ he _ ht => linkInsts_wit.ofTy hO hTW (fun _ hs => (witData_spec hs).2) he ht)
-    (linkInsts_wit.dataUp hO hTQ hC.ctorInj hrm hU) hC.eqKinds linkInsts_wit.elK hC.ctorInj
+    (linkInsts_wit.dataOnto hO hTQ hC.ctorInj hrm hU) linkInsts_wit.name_nil foA_spec hC.eqKinds linkInsts_wit.elK hC.ctorInj
     (fun _ _ _ he => dataHas_link hC.ctorInj hdm _ _ _ (linkInsts_wit.ds he))
     hsd hk hok hm hn
     (fun E w => has_type_wf_r hO hD hsd hPD hpu (sizeOf w + 1) w _ E
