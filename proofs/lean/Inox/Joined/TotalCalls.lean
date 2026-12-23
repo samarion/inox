@@ -359,7 +359,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap

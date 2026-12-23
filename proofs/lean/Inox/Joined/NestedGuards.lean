@@ -63,24 +63,24 @@ mutual
 /-- The types whose predicates type check in `Γ`, and that have refinements at the top, in the
 components of tuples and in those of dependent tuples only: typings at them that aren't
 determined to be false are such in all environments of one class (`open_env`). -/
-def EnvOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) : Ty → Prop
-  | .RefinementType x B p => EnvOk P GT Γ B ∧
+def PredEnvOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) : Ty → Prop
+  | .RefinementType x B p => PredEnvOk P GT Γ B ∧
     tcE (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = some .BooleanType ∧
     tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase B) = true
-  | .TupleType Ts => EnvOks P GT Γ Ts
-  | .SigmaType ps U => EnvOkP P GT Γ ps ∧ EnvOk P GT (sctx Γ ps) U
+  | .TupleType Ts => PredEnvOks P GT Γ Ts
+  | .SigmaType ps U => PredEnvOkP P GT Γ ps ∧ PredEnvOk P GT (sctx Γ ps) U
   | T => erase T = T
-/-- `EnvOk` of each type. -/
-def EnvOks (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) :
+/-- `PredEnvOk` of each type. -/
+def PredEnvOks (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) :
     List Ty → Prop
   | [] => True
-  | T :: Ts => EnvOk P GT Γ T ∧ EnvOks P GT Γ Ts
-/-- `EnvOk` of the types of parameters, each in the variables of those before it. -/
-def EnvOkP (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) :
+  | T :: Ts => PredEnvOk P GT Γ T ∧ PredEnvOks P GT Γ Ts
+/-- `PredEnvOk` of the types of parameters, each in the variables of those before it. -/
+def PredEnvOkP (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) :
     List Param → Prop
   | [] => True
-  | .Param x T :: ps => EnvOk P GT Γ T ∧
-    tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true ∧ EnvOkP P GT ((x, T) :: Γ) ps
+  | .Param x T :: ps => PredEnvOk P GT Γ T ∧
+    tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true ∧ PredEnvOkP P GT ((x, T) :: Γ) ps
 end
 
 theorem mem_erase_all_of : ∀ {Ts : List Ty} {T : Ty}, T ∈ Ts → erase T ∈ erase_all Ts
@@ -177,11 +177,11 @@ theorem holds_iff_evals {Γ : List (Id × Ty)} {p : Expr} {E : List Binding}
 
 mutual
 /-- Typings that aren't determined to be false are such in all environments of one class. -/
-theorem open_env : ∀ (T : Ty) {Γ : List (Id × Ty)}, EnvOk P GT Γ T → ∀ {E1 E2 : List Binding}
+theorem open_env : ∀ (T : Ty) {Γ : List (Id × Ty)}, PredEnvOk P GT Γ T → ∀ {E1 E2 : List Binding}
     {v : Value}, CEnv (openO O) P Γ E1 E2 → openAns O (.has_type P (.Env [] E1) v T) = true →
       openAns O (.has_type P (.Env [] E2) v T) = true
   | .RefinementType x B p, Γ, hT, E1, E2, v, hE, h => by
-    simp only [EnvOk] at hT
+    simp only [PredEnvOk] at hT
     have h := open_type hTW h
     refine open_of_rhs hTW ?_
     simp only [Oracle.rhsWith, Bool.and_eq_true, env_bind] at h ⊢
@@ -191,14 +191,14 @@ theorem open_env : ∀ (T : Ty) {Γ : List (Id × Ty)}, EnvOk P GT Γ T → ∀ 
       ((evals_cenv (runs_withAnswers hO (openAns_consistent hTW)) hGT hT.2.1 hE').1
         (evals_of_open hO hTW hGT hT.2.1 (cenv_self hE').1 h.2))⟩
   | .TupleType Ts, Γ, hT, E1, E2, v, hE, h => by
-    simp only [EnvOk] at hT
+    simp only [PredEnvOk] at hT
     have h := open_type hTW h
     refine open_of_rhs hTW ?_
     simp only [Oracle.rhsWith] at h ⊢
     cases v <;> simp only [Bool.false_eq_true] at h ⊢
     exact open_envs Ts hT hE h
   | .SigmaType ps U, Γ, hT, E1, E2, v, hE, h => by
-    simp only [EnvOk] at hT
+    simp only [PredEnvOk] at hT
     have h := open_type hTW h
     refine open_of_rhs hTW ?_
     simp only [Oracle.rhsWith] at h ⊢
@@ -213,10 +213,10 @@ theorem open_env : ∀ (T : Ty) {Γ : List (Id × Ty)}, EnvOk P GT Γ T → ∀ 
   | .MapType _ _, _, hT, E1, E2, v, _, h | .ADTType _ _, _, hT, E1, E2, v, _, h
   | .FunctionType _ _, _, hT, E1, E2, v, _, h | .PiType _ _, _, hT, E1, E2, v, _, h
   | .PropType, _, hT, E1, E2, v, _, h => by
-    simp only [EnvOk] at hT
+    simp only [PredEnvOk] at hT
     exact open_erased_env hO hTW hT E1 E2 h
 /-- `open_env` position by position. -/
-theorem open_envs : ∀ (Ts : List Ty) {Γ : List (Id × Ty)}, EnvOks P GT Γ Ts →
+theorem open_envs : ∀ (Ts : List Ty) {Γ : List (Id × Ty)}, PredEnvOks P GT Γ Ts →
     ∀ {E1 E2 : List Binding} {vs : List Value}, CEnv (openO O) P Γ E1 E2 →
       openAns O (.have_types P (.Env [] E1) vs Ts) = true →
         openAns O (.have_types P (.Env [] E2) vs Ts) = true
@@ -225,7 +225,7 @@ theorem open_envs : ∀ (Ts : List Ty) {Γ : List (Id × Ty)}, EnvOks P GT Γ Ts
     refine open_of_rhs hTW ?_
     cases vs <;> simp only [Oracle.rhsWith] at h ⊢; exact h
   | T :: Ts, Γ, hT, E1, E2, vs, hE, h => by
-    simp only [EnvOks] at hT
+    simp only [PredEnvOks] at hT
     have h := open_types hTW h
     refine open_of_rhs hTW ?_
     cases vs with
@@ -234,7 +234,7 @@ theorem open_envs : ∀ (Ts : List Ty) {Γ : List (Id × Ty)}, EnvOks P GT Γ Ts
       simp only [Oracle.rhsWith, Bool.and_eq_true] at h ⊢
       exact ⟨open_env T hT.1 hE h.1, open_envs Ts hT.2 hE h.2⟩
 /-- `open_env` of the components of a dependent tuple. -/
-theorem open_envS : ∀ (ps : List Param) (U : Ty) {Γ : List (Id × Ty)}, EnvOkP P GT Γ ps →
+theorem open_envS : ∀ (ps : List Param) (U : Ty) {Γ : List (Id × Ty)}, PredEnvOkP P GT Γ ps →
     (∀ {E1 E2 : List Binding} {v : Value}, CEnv (openO O) P (sctx Γ ps) E1 E2 →
       openAns O (.has_type P (.Env [] E1) v U) = true →
         openAns O (.has_type P (.Env [] E2) v U) = true) →
@@ -247,7 +247,7 @@ theorem open_envS : ∀ (ps : List Param) (U : Ty) {Γ : List (Id × Ty)}, EnvOk
     rcases vs with _ | ⟨v, _ | ⟨w, vs⟩⟩ <;> simp only [Oracle.rhsWith, Bool.false_eq_true] at h ⊢
     exact hU hE h
   | .Param x T :: ps, U, Γ, hT, hU, E1, E2, vs, hE, h => by
-    simp only [EnvOkP] at hT
+    simp only [PredEnvOkP] at hT
     have h := open_sigma hTW h
     refine open_of_rhs hTW ?_
     cases vs with
@@ -260,7 +260,7 @@ theorem open_envS : ∀ (ps : List Param) (U : Ty) {Γ : List (Id × Ty)}, EnvOk
 end
 
 /-- `open_env` of the arguments of a dependent function. -/
-theorem open_envP : ∀ (ps : List Param) {Γ : List (Id × Ty)}, EnvOkP P GT Γ ps →
+theorem open_envP : ∀ (ps : List Param) {Γ : List (Id × Ty)}, PredEnvOkP P GT Γ ps →
     ∀ {E1 E2 : List Binding} {vs : List Value}, CEnv (openO O) P Γ E1 E2 →
       openAns O (.params_have_types P (.Env [] E1) vs ps) = true →
         openAns O (.params_have_types P (.Env [] E2) vs ps) = true
@@ -269,7 +269,7 @@ theorem open_envP : ∀ (ps : List Param) {Γ : List (Id × Ty)}, EnvOkP P GT Γ
     refine open_of_rhs hTW ?_
     cases vs <;> simp only [Oracle.rhsWith] at h ⊢; exact h
   | .Param x T :: ps, Γ, hT, E1, E2, vs, hE, h => by
-    simp only [EnvOkP] at hT
+    simp only [PredEnvOkP] at hT
     have h := open_params hTW h
     refine open_of_rhs hTW ?_
     cases vs with
@@ -313,13 +313,13 @@ def CtOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (er opn both
   | .TupleType Ts => CtOks P GT er opn both same Γ Ts
   | .FunctionType As U => er = true ∧ FreeTy (totalFns P) (.FunctionType As U) ∨
     (tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_all As) = true ∧
-      (same = true ∨ opn = true ∧ EnvOks P GT Γ As) ∧ (totalFns P = true ∨ opn = true) ∧
+      (same = true ∨ opn = true ∧ PredEnvOks P GT Γ As) ∧ (totalFns P = true ∨ opn = true) ∧
       (er = true ∨ RawRes P As U) ∧
       ∃ er', (er' = true → er = true ∧ domOks (totalFns P) As) ∧
         (er' = false → totalFns P = true) ∧ CtOk P GT er' opn (totalFns P) same Γ U)
   | .PiType ps U => er = true ∧ FreeTy (totalFns P) (.PiType ps U) ∨
     (tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_params ps) = true ∧
-      (same = true ∨ opn = true ∧ EnvOkP P GT Γ ps) ∧ (totalFns P = true ∨ opn = true) ∧
+      (same = true ∨ opn = true ∧ PredEnvOkP P GT Γ ps) ∧ (totalFns P = true ∨ opn = true) ∧
       (er = true ∨ RawRes P (param_types ps) U) ∧
       ∃ er', (er' = true → er = true ∧ domOkP (totalFns P) ps) ∧
         (er' = false → totalFns P = true) ∧

@@ -746,8 +746,9 @@ of each type `T` at the codes `CF T`. -/
 theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
     (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.data c.sigs) {CF : Ty → Codes}
     (hKs : AnyFields c.names)
+    {opn : Id → Bool}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O P c.names (CF T) (.Env [] []) k T))
+      G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (cs : List SmtTerm) :
     GHold c.data O P c.names C CT M (symRefs c cs) := by
   intro Gs t ht
@@ -792,7 +793,7 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
   obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFree_of hR) hBf (noRealTy_sound hflat) hT.1 hT.2
   have hGg := hG _ _ _ _ hf
   rw [← hname] at hGg
-  obtain ⟨b, hb⟩ : ∃ b, typingGS c.data O P c.names (CF T) (.Env [] []) k T [w] = .Ok (.BoolV b) :=
+  obtain ⟨b, hb⟩ : ∃ b, typingGB (opn s.name) c.data O P c.names (CF T) (.Env [] []) k T [w] = .Ok (.BoolV b) :=
     ⟨_, rfl⟩
   have hcall : fcall G O Pq 1 s.name [] [] [w] = .Ok (.BoolV b) := by
     rw [fcall_graph hGg (by decide)]; exact hb
@@ -816,7 +817,7 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
     split at hsym
     · cases hsym
     next hfn =>
-    obtain ⟨w', hv', k', hkk, v, hT⟩ := typingGS_true (Bool.not_eq_true _ ▸ hfn) hb
+    obtain ⟨w', hv', k', hkk, v, hT⟩ := typingGB_noFn (Bool.not_eq_true _ ▸ hfn) hb
     split at hsym
     · next hk =>
       rw [Bool.and_eq_true] at hk

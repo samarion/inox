@@ -96,10 +96,11 @@ theorem has_type_intRef {Ps : Program} {v : Value} :
 open Classical in
 include hO hTW in
 /-- The typing symbol of a refined type of integers, at an integer, is its typing. -/
-theorem typingGS_intRef {D : List Data} {Ps : Program} {K : CMap} {C : Codes}
+theorem typingGB_intRef {opn : Bool} {D : List Data} {Ps : Program} {K : CMap} {C : Codes}
     {n : Nat} {T : Ty} (hT : intRef n T = true) (i : Int) :
-    typingGS D O Ps K C (.Env [] []) .int T [.IntV i] =
+    typingGB opn D O Ps K C (.Env [] []) .int T [.IntV i] =
       .Ok (.BoolV (O.has_type Ps (.Env [] []) (.IntV i) T)) := by
+  rw [typingGB_eq (intRef_isFnTy n T hT)]
   simp only [typingGS]
   congr 2
   cases hb : O.has_type Ps (.Env [] []) (.IntV i) T
@@ -235,7 +236,8 @@ include hO hTW hLE hLS hfk in
 /-- The typing symbol of a refined type of integers is what its guard evaluates to. -/
 theorem guard_agree {D : List Data} {K : CMap} {C' : Codes} {sym x : Id} {T : Ty}
     {g : Expr} (hg : typingGuardOk S fk x T g = true)
-    (hG : G sym = some (typingGS D O Ps K C' (.Env [] []) .int T)) {n : Int} {tys : List TypeBinding}
+    {opn : Id → Bool}
+    (hG : G sym = some (typingGB (opn sym) D O Ps K C' (.Env [] []) .int T)) {n : Int} {tys : List TypeBinding}
     {vars : List Binding} {m : Int} {b : Bool} (tenv : List TypeBinding)
     (hm : feval G O P m (.Env tys (.Binding x (.IntV n) :: vars)) g = .Ok (.BoolV b)) :
     ∃ k, fcall G O P k sym [] tenv [.IntV n] = .Ok (.BoolV b) := by
@@ -251,7 +253,7 @@ theorem guard_agree {D : List Data} {K : CMap} {C' : Codes} {sym x : Id} {T : Ty
   unfold fcallA
   rw [dite_eq_right (by omega), hG]
   simp only
-  rw [typingGS_intRef hO hTW hT n]
+  rw [typingGB_intRef hO hTW hT n]
   congr 2
   rw [← hb]
   cases hty : O.has_type Ps (.Env [] []) (.IntV n) T
@@ -271,14 +273,15 @@ variable {G : Graph} {O : Oracle} {P Ps : Program}
 fuel and in any environment of types. -/
 theorem typing_total (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data}
     {K : CMap} {C' : Codes} {sym : Id} {T : Ty} (hT : intRef 100 T = true)
-    (hG : G sym = some (typingGS D O Ps K C' (.Env [] []) .int T)) (n : Int)
+    {opn : Id → Bool}
+    (hG : G sym = some (typingGB (opn sym) D O Ps K C' (.Env [] []) .int T)) (n : Int)
     (tenv : List TypeBinding) :
     ∃ b : Bool, ∀ k : Int, 0 < k → fcall G O P k sym [] tenv [.IntV n] = .Ok (.BoolV b) := by
   refine ⟨O.has_type Ps (.Env [] []) (.IntV n) T, fun k hk => ?_⟩
   unfold fcallA
   rw [dite_eq_right (by omega), hG]
   simp only
-  exact typingGS_intRef hO hTW hT n
+  exact typingGB_intRef hO hTW hT n
 
 end
 
@@ -315,8 +318,9 @@ theorem typingGuards_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hLE : LowEval G O P Ps S C Cd CT) (hLS : LowStuck G O P Ps S C Cd CT)
     {D D' : List Data} (hD : DataOk D) (hF : FoData D) {K : CMap} {C' : Ty → Codes}
     {tys : List (Id × LK × Ty)}
+    {opn : Id → Bool}
     (hTG : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS D' O Ps K (C' T) (.Env [] []) k T))
+      G g = some (typingGB (opn g) D' O Ps K (C' T) (.Env [] []) k T))
     (lc : List Param → Expr → Option Id) (Ss : List Sig) :
     Inox.Rules.TypingGuards G O P D Ss (guardsOf S lc (fkOf true Ps) D Ss tys) := by
   intro q hq
