@@ -70,10 +70,10 @@ def codeTy : LK → Ty → Ty → Bool
   | .rm, .RoundingModeType, .BVType false w => decide (w = 3)
   | _, _, _ => false
 
-/-- The keys of maps of the type `A` of the query, at the kind `k`: integers or Booleans, whose SMT
-values tell them apart. -/
+/-- The keys of maps of the type `A` of the query, at the kind `k`: scalars, whose SMT values tell
+them apart. -/
 def symKey : LK → Ty → Bool
-  | .int, .IntegerType | .bool, .BooleanType => true
+  | .int, .IntegerType | .bool, .BooleanType | .real, .RealType | .str, .StringType => true
   | _, _ => false
 
 mutual
@@ -491,17 +491,39 @@ theorem hasV_of_code {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
     cases m <;> simp [rmCode]
   · cases hc
 
-/-- Integers and Booleans of the same SMT value are the same, and so are their keys. -/
-theorem symKey_inj {a : LK} {A : Ty} (h : symKey a A = true) {x y : Value} (hx : HasV D x A)
-    (hy : ∃ x0, VK K C a x0 y CT) (e : trV D x = trV D y) : x = y := by
-  obtain ⟨x0, hy⟩ := hy
+/-- Keys of the kind of `symKey` are what they are lowered to, and those of the type, which are of the
+kind. -/
+theorem symKey_spec {a : LK} {A : Ty} (h : symKey a A = true) :
+    (scalK a = true ∧ plainQField [] A = true) ∧
+      (∀ {CT : DCodes} {x y : Value}, VK K C a x y CT → x = y ∧ IsPrim y = true ∧ HasV D y A) ∧
+      ∀ {x : Value}, HasV D x A → IsPrim x = true ∧ ∀ CT : DCodes, VK K C a x x CT := by
   unfold symKey at h
   split at h
-  · obtain ⟨⟨i, rfl⟩, rfl⟩ := hy
-    cases x <;> simp_all [HasV, trV]
-  · obtain ⟨⟨i, rfl⟩, rfl⟩ := hy
-    cases x <;> simp_all [HasV, trV]
+  · refine ⟨⟨rfl, rfl⟩, fun hr => ?_, fun {x} hx => ?_⟩
+    · obtain ⟨⟨i, rfl⟩, rfl⟩ := hr; exact ⟨rfl, rfl, by simp [HasV]⟩
+    · cases x <;> simp [HasV] at hx; exact ⟨rfl, fun _ => ⟨⟨_, rfl⟩, rfl⟩⟩
+  · refine ⟨⟨rfl, rfl⟩, fun hr => ?_, fun {x} hx => ?_⟩
+    · obtain ⟨⟨i, rfl⟩, rfl⟩ := hr; exact ⟨rfl, rfl, by simp [HasV]⟩
+    · cases x <;> simp [HasV] at hx; exact ⟨rfl, fun _ => ⟨⟨_, rfl⟩, rfl⟩⟩
+  · refine ⟨⟨rfl, rfl⟩, fun hr => ?_, fun {x} hx => ?_⟩
+    · obtain ⟨⟨n, d, rfl, hc⟩, rfl⟩ := hr
+      exact ⟨rfl, rfl, by simp only [HasV]; exact rat_of_canon hc.1 hc.2⟩
+    · cases x <;> simp only [HasV] at hx
+      obtain ⟨q, rfl, rfl⟩ := hx
+      exact ⟨rfl, fun _ => ⟨⟨_, _, rfl, rat_canon q⟩, rfl⟩⟩
+  · refine ⟨⟨rfl, rfl⟩, fun hr => ?_, fun {x} hx => ?_⟩
+    · obtain ⟨⟨cs, rfl, hc⟩, rfl⟩ := hr
+      exact ⟨rfl, rfl, by simp only [HasV]; exact hc⟩
+    · cases x <;> simp only [HasV] at hx
+      exact ⟨rfl, fun _ => ⟨⟨_, rfl, hx⟩, rfl⟩⟩
   · cases h
+
+/-- Keys of the same SMT value are the same. -/
+theorem symKey_inj (hD : DataOk D) {a : LK} {A : Ty} (h : symKey a A = true) {x y : Value} (hx : HasV D x A)
+    (hy : ∃ x0, VK K C a x0 y CT) (e : trV D x = trV D y) : x = y := by
+  obtain ⟨x0, hy⟩ := hy
+  have hs := symKey_spec (D := D) (K := K) (C := C) h
+  exact trV_inj_plain hD (S := []) rfl _ _ A hs.1.2 hx (hs.2.1 hy).2.2 e
 
 omit [FunTyping] in
 /-- The lookups by SMT values of a key find what those by values find, where the SMT values tell the
@@ -669,8 +691,7 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
     obtain ⟨A1, B1, es, dw, rfl, hA1, hB1, -, -, -, hdw, hes⟩ := hasV_map hw
     cases w' <;> simp only [VK] at hr
     rename_i a2 b2 ys d'
-    have hsa : scalK a = true := by
-      unfold symKey at ha; split at ha <;> first | rfl | cases ha
+    have hsa : scalK a = true := (symKey_spec (D := D) (K := K) (C := C) ha).1.1
     have hdv := hasV_of_scal (D := D) hO hTW hU hB.2.1 hd
     have hkv : ∀ x y, MapEntry.MapEntry x y ∈ xs → (HasV D x A ∧ IsPrim x = true) ∧
         (HasV D y B ∧ IsPrim y = true) := fun x y hm =>
@@ -683,27 +704,20 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
     -- keys of the kind of the map are what they are lowered to
     have hself : ∀ x x', VK K C a x x' CT → x = x' ∧ IsPrim x' = true ∧ VK K C a x' x' CT :=
       fun x x' hr => by
-        unfold symKey at ha
-        split at ha
-        · obtain ⟨⟨i, rfl⟩, rfl⟩ := hr; exact ⟨rfl, rfl, ⟨_, rfl⟩, rfl⟩
-        · obtain ⟨⟨i, rfl⟩, rfl⟩ := hr; exact ⟨rfl, rfl, ⟨_, rfl⟩, rfl⟩
-        · cases ha
-    have hkA : ∀ x, HasV D x A → IsPrim x = true ∧ ∀ CT, VK K C a x x CT := fun x hx => by
-      unfold symKey at ha
-      split at ha
-      · cases x <;> simp [HasV] at hx; exact ⟨rfl, fun _ => ⟨⟨_, rfl⟩, rfl⟩⟩
-      · cases x <;> simp [HasV] at hx; exact ⟨rfl, fun _ => ⟨⟨_, rfl⟩, rfl⟩⟩
-      · cases ha
+        obtain ⟨rfl, hp, -⟩ := (symKey_spec (D := D) ha).2.1 hr
+        exact ⟨rfl, hp, hr⟩
+    have hkA : ∀ x, HasV D x A → IsPrim x = true ∧ ∀ CT, VK K C a x x CT := fun x hx =>
+      (symKey_spec ha).2.2 hx
     have hbb : ∀ y, IsPrim y = true → HasV D y B → VK K C b y y CT' := fun y hp hy => by
       exact scalK_type hb hdv.2 hp hdv.1 hy (scalK_refl hb hdv.2 hr.1)
     have hys : ∀ x ∈ entryKeys ys, ∃ x0, VK K C a x0 x CT := fun x hx => by
       obtain ⟨x0, -, h, -⟩ := hr.2.2.1 x hx; exact ⟨x0, h⟩
     have hlk : ∀ x, HasV D x A → getE D d' x ys = getE D d x xs := fun x hx => by
-      rw [getE_mget (fun y hy e => symKey_inj (K := K) (C := C) (CT := CT) ha hx (hys y hy) e)
+      rw [getE_mget (fun y hy e => symKey_inj (K := K) (C := C) (CT := CT) hD ha hx (hys y hy) e)
           fun y hy => let ⟨_, h⟩ := hys y hy; (hself _ _ h).2.1,
         getE_mget (fun y hy e => by
           obtain ⟨z, hz⟩ := entryKeys_mem hy
-          exact symKey_inj (K := K) (C := C) (CT := CT) ha hx ⟨y, (hkA y (hkv _ _ hz).1.1).2 _⟩ e)
+          exact symKey_inj (K := K) (C := C) (CT := CT) hD ha hx ⟨y, (hkA y (hkv _ _ hz).1.1).2 _⟩ e)
           fun y hy => by obtain ⟨z, hz⟩ := entryKeys_mem hy; exact (hkv _ _ hz).1.2]
       exact lookRel_mget hsa hb hpx hdv.2 hr (fun y _ y0 h => (hself _ _ h).1) (hkA x hx).1
     have hE : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B := fun e hm => by
