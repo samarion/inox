@@ -4,6 +4,7 @@ import Inox.LocalTyping
 import Inox.Joined.Witnesses
 import Inox.Joined.LiftLams
 import Inox.Joined.Typings
+import Inox.Joined.AlphaTypes
 import Inox.Subst
 import Inox.Joined.PropKinds
 import Inox.Joined.FalseProps
@@ -1885,17 +1886,6 @@ theorem tup_pick {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes
   rw [vks_prims hks hwv' hvks] at hl
   exact ⟨vs, ks, hks, hwv', hux, hp1, hn1, hl⟩
 
-/-- Typings at types that are the same up to the names of their bound variables, and have no free
-variables, are equivalent questions, whatever the environments. -/
-theorem sq_has_type_alpha {P : Program} {tys : List TypeBinding} {v1 v2 : List Binding}
-    {v : Value} {T' T : Ty} (h : pair_type tys tys [] T' T = some []) :
-    QEquiv.SQ (.has_type P (.Env tys v1) v T') (.has_type P (.Env tys v2) v T) :=
-  .inr (.step (.has_type (Equivalent.eqv_refl v) ⟨tys, tys, v1, v2, [], rfl, rfl, [], h,
-    fun x y qs hq hm => by
-      simp only [pair_var, Option.some.injEq] at hq
-      subst hq
-      exact absurd (hm _ List.mem_cons_self) (by simp)⟩))
-
 theorem implies_stuck {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {env : Env}
     {g b : Expr} {N m : Int}
     (hg : ∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env g = .Ok true)
@@ -1951,7 +1941,7 @@ theorem or_single_stuck {G : Graph} {O : Oracle} {P : Program} {env : Env} {a : 
 /-- Where `e` gets stuck, so does what `trueCheck` lowers it to with `sk`. -/
 theorem true_stuck {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
@@ -1966,7 +1956,7 @@ theorem true_stuck {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
