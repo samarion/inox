@@ -823,9 +823,9 @@ def instancesOkC (P : Program) (gt : List Inst) (insts : List Inst) : Bool :=
 /-! ## They are those of the semantics -/
 
 /-- Closes equalities of terms that differ in how they decide the equality of types. -/
-local macro "dec_eq" : tactic => 
-  `(tactic| first | rfl | ((repeat' split) <;> (first | rfl | (congr; done) | (solve | apply_assumption <;> rfl) |
-    simp_all)))
+syntax "dec_eq" : tactic
+local macro_rules
+  | `(tactic| dec_eq) => `(tactic| first | rfl | (congr; done) | (split <;> dec_eq) | simp_all)
 
 theorem ctxVarsC_eq (ctx : List Param) (e : Expr) : ctxVarsC ctx e = ctx_vars ctx e := by
   rw [Bool.eq_iff_iff]
@@ -937,7 +937,10 @@ theorem typeOfC_eq_lt (P : Program) (gt : List Inst) (sub : List Param) : ∀ n 
           bagOpTypeC_eq, findInstanceC_eq, findInterpC_eq, invariantOkC_eq, equalityOkC_eq, selectorTypeC_eq,
           allBooleanC_eq, allSameTypeC_eq, ctxVarsC_eq, eqVarsC_eq]
           | (unfold typeOfC type_of; rfl)) <;>
-        dec_eq
+        dec_eq <;>
+        first
+          | (rename_i x; exact absurd rfl (x _ _ _ _ rfl rfl rfl))
+          | (rename_i x _ _ _; exact absurd rfl (x _ _ _ _ rfl rfl rfl))
     · cases es <;> (try simp at h) <;> simp (disch := omega) only [typeOfListC, type_of_list, he, hl] <;> dec_eq
     · cases es with
       | nil => simp only [typeOfPairsC, type_of_pairs]
