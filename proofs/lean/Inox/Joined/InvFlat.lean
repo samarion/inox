@@ -89,7 +89,7 @@ end
 assumed, is the value of the constructor, whose invariant holds in the program. -/
 theorem construct_holds {O : Oracle} {Gs : Graph} {A : Asm} {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
-    (h : heldOk fns ss = true) (hG : HeldOn Gs fns ss)
+    (h : heldOk fns cs ss = true) (hG : HeldOn Gs fns cs ss)
     {n : Int} {tps : List Ty} {tys : List TypeBinding}
     {vars : List Binding} {c : Id} {xs : List Value} {v : Value}
     (hv : fconstructA A Gs O (.Program fns cs ss is eqs ft) n (.Env tys vars) c tps xs = .Ok v) :
@@ -127,7 +127,7 @@ theorem construct_holds {O : Oracle} {Gs : Graph} {A : Asm} {fns : List FunDef} 
     rw [hs] at h4; cases h4
     refine ⟨tps, tys, n, r, rfl, ?_, e.2⟩
     have hi := List.all_eq_true.mp h2 i (lookup_sort_inv hs)
-    exact call_graph_of h1 hG (fun _ _ => rfl)
-      (fun _ _ _ he _ h' => held_graph h1 h2 hG (fun _ _ => rfl) he h') i hi tps tys _ r hr
+    exact call_graph_of h1 hG.1 (fun _ _ => rfl)
+      (fun _ _ _ he _ h' => held_graph h1 h2 hG.1 (fun _ _ => rfl) (fun s hs => ⟨hG.2 s hs, rfl⟩) he h') i hi tps tys _ r hr
 
 end Inox.Joined
