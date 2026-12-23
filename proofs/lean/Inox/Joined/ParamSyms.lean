@@ -28,7 +28,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Simplified (OfTy OfTys)
 
 /-- The kind of the arguments of a type is that of its values without its refinements. -/
-theorem argK_baseTy {τ : List (Id × Id)} {ds : Id → Bool} {cg : List (Ty × Id)} : ∀ T : Ty,
+theorem argK_baseTy {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} : ∀ T : Ty,
     argK τ ds cg (baseTy T) = argK τ ds cg T
   | .RefinementType _ T _ => by simp only [baseTy, argK]; exact argK_baseTy T
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
@@ -115,7 +115,7 @@ theorem uguard_total {O : Oracle} {R : InputRead} {L : Link} {G : Graph} {P : Pr
 /-- The kind of the values of a parameter of an uninterpreted function without its refinements is
 that at which the applications of its codes take it. -/
 theorem parKind_eq {L : Link} {R : InputRead} {b : Bool} {T : Ty} (h : L.refPar R b T = true) :
-    paramKind L.τ (L.elemData R) L.fg (L.cg R) T = L.parKind R T ∨ b = false := by
+    paramKind L.τ (L.ds R) L.fg (L.cg R) T = L.parKind R T ∨ b = false := by
   cases b with
   | false => exact .inr rfl
   | true =>
@@ -180,7 +180,8 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
     {L : Link} {G : Graph} {D : List Data} (hD : DataOk D) {Q : List Id}
     (hQ : Q.all (plainData D Q) = true)
     (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors D L.μ = true)
-    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d) :
+    (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
+      (L.sig R).ctors d tps' = some c' → c = d) :
     ∀ {ps : List Param} {vs vs' : List Value} {ts : List (Option Id)},
       L.paramSyms R (param_types ps) = some ts →
       (∀ T ∈ param_types ps, L.decTy R T = true → L.freePar R T = false →
@@ -263,14 +264,14 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
             hC (lamGt_ok R _) hks (totalFns_program R ▸ hct) hg0 hkT (hfv hfp hat []) hk (fun h => by cases h) hbv
         · have hcs := hA T List.mem_cons_self hdt hn
           simp only [Link.decTy, Bool.and_eq_true] at hdt
-          have hkd : L.parKind R T = valK L.τ (L.elemData R) T := by
+          have hkd : L.parKind R T = valK L.τ (L.ds R) T := by
             rw [Link.parKind, argL_paramKind (argL_baseTy hdt.1), valK_baseTy]
           rw [hkd] at hk hbv
           rw [fnCodes_none (fnTyGraph_noFn (argL_isFnTy hdt.1)), typingGB_eq (argL_isFnTy hdt.1)] at hbv
           by_cases hcl : collTy R.funs R.ctors R.sorts T = true
-          · exact coll_param_typed hO hTW (fun _ h => h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
+          · exact coll_param_typed hO hTW (dsIn_link L R) (fun _ h => h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
           · obtain ⟨B, hB⟩ := hcs.resolve_left hcl
-            exact param_typed (P := R.program) (K := (L.sig R).cmap) hO hTW (plainSorts_ok L R) hD hQ hK
+            exact param_typed (P := R.program) (K := (L.sig R).cmap) hO hTW (dsIn_link L R) (plainSorts_ok L R) hD hQ hK
               (foCtors_plain (plainSorts_ok L R)) hM (plCtors_plain (plainSorts_ok L R)) (fun _ h => h)
               hdt.1 ((Bool.or_eq_true _ _ ▸ hdt.2).resolve_right hcl) hB hvT hk hbv
     · cases hs

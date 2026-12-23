@@ -27,11 +27,11 @@ variable {O : Oracle} {Ps P : Program} {K : CMap} {C : Codes} {CT : DCodes} {E F
 
 /-- A value is also lowered to what others are lowered to where it is equal to what it is lowered
 to. -/
-def RightD (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (k : LK)
+def RightD (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) (k : LK)
     (R : Value → Value → Prop) : Prop :=
   ∀ {x x' y y'}, Has T Cd k x → Has T Cd k y → R x x' → R y y' → canonD x' = canonD y' → R x y'
 
-theorem rels_rightD {T : Id → Option (Id × List Ty × List LK)} {R : LK → Value → Value → Prop}
+theorem rels_rightD {T : Id → List Ty → Option (Id × List LK)} {R : LK → Value → Value → Prop}
     (hR : ∀ k, clK E F k = true → RightD T Cd k (R k)) :
     ∀ {ks : List LK} {xs xs' ys ys' : List Value}, clKs E F ks = true →
       Has T Cd (.tuple ks) (.TupleV xs) → Has T Cd (.tuple ks) (.TupleV ys) →
@@ -52,7 +52,7 @@ theorem rels_rightD {T : Id → Option (Id × List Ty × List LK)} {R : LK → V
 theorem canonD_inj_prim {x y : Value} (hx : IsPrim x = true) (hy : IsPrim y = true)
     (h : canonD x = canonD y) : x = y := by rwa [canonD_prim hx, canonD_prim hy] at h
 
-theorem vkF_rightD (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hE : ElCtors E K.kinds)
+theorem vkF_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hE : ElCtors E K.kinds)
     (hF : ClCtors E F K.kinds) {R : LK → Value → Value → Prop}
     (hR : ∀ k, clK E F k = true → RightD K.kinds Cd k (R k)) (hl : ∀ k, LeftD (R k))
     (hr : ∀ k, foK E k = true → KeepsD (R k)) {k : LK} (hk : clK E F k = true) :
@@ -88,12 +88,15 @@ theorem vkF_rightD (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) 
     cases hy with | mk hc' hks' hs' =>
     simp only [canonD, Value.ADTV.injEq, true_and] at he
     obtain ⟨rfl, he⟩ := he
-    obtain rfl := hK _ _ _ hc hc'
+    obtain rfl := hK _ _ _ _ _ hc hc'
+    obtain rfl := hE.1 hks hks'
     rw [hks] at hks'; cases hks'
     cases tx with | data h1 h2 =>
     cases ty with | data h3 h4 =>
+    obtain rfl := hE.1 h1 hks
+    obtain rfl := hE.1 h3 hks
     rw [hks] at h1 h3; cases h1; cases h3
-    exact .mk hc hks (rels_rightD hR (hF.2 _ _ _ _ hks hk) h2 h4 hs hs' he)
+    exact .mk hc hks (rels_rightD hR (hF.2.2 _ _ _ _ hks hk) h2 h4 hs hs' he)
   case tuple ks =>
     cases x <;> cases x' <;> try exact hx.elim
     cases y <;> cases y' <;> try exact hy.elim
@@ -143,7 +146,7 @@ theorem vkF_rightD (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) 
     · obtain ⟨a, fa, r, -⟩ := hy.2.2.1 a' ha
       exact ⟨a, fa, r, key fa r⟩
 
-theorem vkn_rightD (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hE : ElCtors E K.kinds)
+theorem vkn_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hE : ElCtors E K.kinds)
     (hF : ClCtors E F K.kinds) : ∀ (n : Nat) (k : LK), clK E F k = true →
       RightD K.kinds Cd k (VKn K C CT n k)
   | 0, _, _ => fun _ _ h => h.elim
@@ -152,7 +155,7 @@ theorem vkn_rightD (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) 
 
 /-- A value is also lowered to what others are lowered to where the lowered program finds it equal
 to what it is lowered to. -/
-theorem cl_right (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hE : ElCtors E K.kinds)
+theorem cl_right (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hE : ElCtors E K.kinds)
     (hF : ClCtors E F K.kinds) {k : LK} (hk : clK E F k = true) {x x' y y' : Value}
     (hx : VH K.kinds Cd K C k x x' CT) (hy : VH K.kinds Cd K C k y y' CT)
     (he : canonD x' = canonD y') : VH K.kinds Cd K C k x y' CT := by
@@ -165,12 +168,12 @@ theorem cl_right (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (h
 
 /-- Where the semantics compares values that `R` relates to others, the answer is whether these
 have the same normal form. -/
-def EqD (O : Oracle) (Ps : Program) (T : Id → Option (Id × List Ty × List LK))
+def EqD (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK))
     (Cd : Id → Value → Prop) (k : LK) (R : Value → Value → Prop) : Prop :=
   ∀ {n : Int} {x x' y y' r}, Has T Cd k x → Has T Cd k y → R x x' → R y y' →
     O.value_eq Ps n x y = .Ok r → r = decide (canonD x' = canonD y')
 
-theorem rels_eqD (hO : O.Sound) {T : Id → Option (Id × List Ty × List LK)}
+theorem rels_eqD (hO : O.Sound) {T : Id → List Ty → Option (Id × List LK)}
     {R : LK → Value → Value → Prop} (hR : ∀ k, clK E F k = true → EqD O Ps T Cd k (R k)) {n : Int} :
     ∀ {ks : List LK} {xs xs' ys ys' : List Value} {r : Bool}, clKs E F ks = true →
       Has T Cd (.tuple ks) (.TupleV xs) → Has T Cd (.tuple ks) (.TupleV ys) →
@@ -231,7 +234,7 @@ theorem same_entries_inv (hO : O.Sound) {n : Int} {xs ys : List MapEntry} {d e :
       all_goals cases h
     all_goals cases h
 
-theorem set_eqD (hO : O.Sound) {T : Id → Option (Id × List Ty × List LK)} {k : LK}
+theorem set_eqD (hO : O.Sound) {T : Id → List Ty → Option (Id × List LK)} {k : LK}
     {R : Value → Value → Prop} (hR : EqD O Ps T Cd k R) {n : Int} {xs xs' ys ys' : List Value}
     (tx : ∀ x ∈ xs, Has T Cd k x) (ty : ∀ y ∈ ys, Has T Cd k y) (hx : Pm R xs xs') (hy : Pm R ys ys')
     {r : Bool} (h : O.subset Ps n xs ys = .Ok r) :
@@ -251,13 +254,13 @@ theorem set_eqD (hO : O.Sound) {T : Id → Option (Id × List Ty × List LK)} {k
     have := hR (ty y hym) (tx x hxm) ry rx ((contains_inv hO.toSoundRest hc).2 rfl y hym)
     exact of_decide_eq_false this.symm e
 
-theorem vkF_eqD (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+theorem vkF_eqD (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps)
     {R : LK → Value → Value → Prop} (hR : ∀ k, clK E F k = true → EqD O Ps K.kinds Cd k (R k))
     (hl : ∀ k, LeftD (R k)) (hr : ∀ k, foK E k = true → KeepsD (R k)) {k : LK}
     (hk : clK E F k = true) : EqD O Ps K.kinds Cd k (VKF K C CT R k) := by
   intro n x x' y y' r tx ty hx hy he
-  have hsE : NoOwnEq E K.kinds Ps := fun c s tps ks h h' => hs c s tps ks h (hF.1 s h')
+  have hsE : NoOwnEq E K.kinds Ps := fun c s tps ks h h' => hs c s tps ks h (hF.2.1 s h')
   -- the kinds without components, that the semantics always compares
   have h0 : elK E k = true → r = decide (canonD x' = canonD y') := fun h => by
     rw [(eqC2_has hO hE hsE h tx ty).1 n] at he
@@ -279,17 +282,20 @@ theorem vkF_eqD (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c'
     split at he
     · next hcd =>
       subst hcd
+      obtain rfl := hE.1 hks hks'
       rw [hc] at hc'; cases hc'
       rw [hks] at hks'; cases hks'
       cases tx with | data h1 h2 =>
       cases ty with | data h3 h4 =>
+      obtain rfl := hE.1 h1 hks
+      obtain rfl := hE.1 h3 hks
       rw [hks] at h1 h3; cases h1; cases h3
-      simpa only [true_and] using rels_eqD hO hR (hF.2 _ _ _ _ hks hk) h2 h4 hrs hrs' he
+      simpa only [true_and] using rels_eqD hO hR (hF.2.2 _ _ _ _ hks hk) h2 h4 hrs hrs' he
     · next hcd =>
       cases he
       rw [eq_comm, decide_eq_false_iff_not]
       rintro ⟨rfl, -⟩
-      exact hcd (hK _ _ _ hc hc')
+      exact hcd (hK _ _ _ _ _ hc hc')
   case tuple ks =>
     cases x <;> cases x' <;> try exact hx.elim
     cases y <;> cases y' <;> try exact hy.elim
@@ -424,7 +430,7 @@ theorem vkF_eqD (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c'
     all_goals cases he
   all_goals exact h0 rfl
 
-theorem vkn_eqD (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+theorem vkn_eqD (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps) :
     ∀ (n : Nat) (k : LK), clK E F k = true → EqD O Ps K.kinds Cd k (VKn K C CT n k)
   | 0, _, _ => fun _ _ h => h.elim
@@ -433,7 +439,7 @@ theorem vkn_eqD (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c'
 
 /-- Where the semantics compares two values of a kind of `clK`, the answer is whether what they are
 lowered to have the same normal form. -/
-theorem cl_eq (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+theorem cl_eq (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps) {k : LK}
     (hk : clK E F k = true) {n : Int} {x x' y y' : Value} {r : Bool}
     (hx : VH K.kinds Cd K C k x x' CT) (hy : VH K.kinds Cd K C k y y' CT)
@@ -457,7 +463,7 @@ structure ElRel (O : Oracle) (Ps P : Program) (R : Value → Value → Prop) : P
   clo : ∀ {x x'}, R x x' → contains_function x' = false
 
 /-- Values of a kind of `clK` and what they are lowered to. -/
-theorem cl_elRel (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+theorem cl_elRel (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps)
     (hne : ∀ c, sort_equality P c = none) {k : LK} (hk : clK E F k = true) :
     ElRel O Ps P fun x x' => VH K.kinds Cd K C k x x' CT where

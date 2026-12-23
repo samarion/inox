@@ -590,7 +590,7 @@ def lamCodeFailOkB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) : B
   | (c, _) :: xs => match lamInfo L c with
     | some (false, ps, b, h) => match (L.sig R).apps h with
       | some (ks, _) => appReflB R L h &&
-        lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (L.κ.map Prod.fst) ks
+        lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks
           (xs.map Prod.snd) &&
         decide (ps.length = xs.length) &&
         (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R) [] ps b)).any fun b =>
@@ -715,7 +715,7 @@ theorem lamCodesOf_interps (R : InputRead) (is : List Interpretation) (r : TermS
     funext D S Γ e
     have h : L'.capData { R with interps := is } = L'.capData R := funext fun T =>
       capData_congr (L := L') (L' := L') (R := R) (R' := { R with interps := is }) (fun _ => rfl)
-        (fun _ => rfl) T
+        (fun _ _ => rfl) (fun _ _ _ => rfl) T
     simp only [lamOkB, lamLowB, Link.capOk, h, sig_interps, simpBodies_interps]
     rfl
   simp only [lamCodesOf, h1, withRefs_interps]

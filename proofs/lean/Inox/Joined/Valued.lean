@@ -77,7 +77,7 @@ def ofKinds : List LK → List ValClass
 end
 
 mutual
-theorem is_ofKind {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} :
+theorem is_ofKind {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
     ∀ {k : LK} {v : Value}, Has T Cd k v → (ofKind k).Is v
   | .tuple ks, v, h => by
     obtain ⟨vs, rfl⟩ : ∃ vs, v = .TupleV vs := by cases h <;> exact ⟨_, rfl⟩
@@ -92,7 +92,7 @@ theorem is_ofKind {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
       exact ⟨vs, rfl, are_ofKinds h⟩
     · cases h with | tupd h => exact ⟨_, rfl, are_ofKinds h⟩
     · trivial
-theorem are_ofKinds {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} :
+theorem are_ofKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
     ∀ {ks : List LK} {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → AreAll (ofKinds ks) vs
   | [], _, .tupleNil => trivial
   | _ :: _, _, .tupleCons h hr => ⟨is_ofKind h, are_ofKinds hr⟩

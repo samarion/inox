@@ -208,6 +208,22 @@ def ctorsOf : Program → List Constructor
 def sortsOf : Program → List ADTSort
   | .Program _ _ ss _ _ _ => ss
 
+/-- The datatypes of the constructors at the type arguments of the instances, with the kinds of
+their fields, and the type arguments of each instance. -/
+structure KindTab where
+  kinds : Id → List Ty → Option (Id × List Lowered.LK)
+  targs : Id → List Ty
+
+/-- The kinds of the fields of the constructor `c` of the instance `s`. -/
+def KindTab.at (K : KindTab) (c s : Id) : Option (List Lowered.LK) :=
+  match K.kinds c (K.targs s) with
+  | some (s', ks) => if s' == s then some ks else none
+  | none => none
+
+theorem KindTab.at_of {K : KindTab} {c s : Id} {tps : List Ty} {ks : List Lowered.LK}
+    (h : K.kinds c tps = some (s, ks)) (ht : K.targs s = tps) : K.at c s = some ks := by
+  simp [KindTab.at, ht, h]
+
 /-- A fact that holds where evaluation reaches a position: an expression is `true`, the
 variable `x` has the value of the expression `v`, that of its let, the variable `x` has a
 value of a primitive type, the variable `x` has a value of the type `T`, as a free variable
@@ -222,7 +238,7 @@ inductive Fact where
   | outer (e : Expr)
   /-- the variable `x` has a value of the kind `k`, where `K` gives the datatypes of the
   constructors and the kinds of their fields -/
-  | kinded (K : Id → Option (Id × List Ty × List Lowered.LK)) (x : Id) (k : Lowered.LK)
+  | kinded (K : KindTab) (x : Id) (k : Lowered.LK)
   /-- the calls of the function `f` that have values have Boolean ones -/
   | boolFn (f : Id)
   | refines (t t' : Expr)
@@ -248,8 +264,8 @@ def Fact.Holds (fuel : Int) (env : Env) (f : Fact) (A : Asm := asmC noGraph O P)
   | .prim x => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ primValue w = true
   | .typed x T => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ OfTy (ctorsOf P) (sortsOf P) T w
   | .outer e => fevalA A noGraph O P fuel env e = .Ok (.BoolV true)
-  | .kinded K x k => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ (∃ Cd, Lowered.Has K Cd k w) ∧
-      ∀ c s tps ks, K c = some (s, tps, ks) →
+  | .kinded K x k => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ (∃ Cd, Lowered.Has K.kinds Cd k w) ∧
+      ∀ c s tps ks, K.kinds c tps = some (s, ks) → K.targs s = tps ∧
         ∃ s' fs, lookup_ctor (ctorsOf P) c = .Ok (.Constructor c s' fs)
   | .boolFn f => ∀ n tps tenv vs v, fcallA A noGraph O P n f tps tenv vs = .Ok v →
       ∃ b, v = .BoolV b

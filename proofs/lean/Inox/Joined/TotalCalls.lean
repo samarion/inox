@@ -99,7 +99,7 @@ theorem lookup_zip_kinds : ∀ {ids : List Id} {ks : List LK}, ids.Nodup → ids
 
 /-- Names bound to related values are bound to values of their kinds. -/
 theorem lookup_kinds {K : CMap} {C : Codes} {CT : DCodes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} :
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
     ∀ {ids : List Id} {ks : List LK} {vs ws : List Value} {bs bs' : List Binding},
       bind_all ids vs = .Ok bs → bind_all ids ws = .Ok bs' → Has T Cd (.tuple ks) (.TupleV vs) →
       VKs K C ks vs ws CT → ∀ x k, (ids.zip ks).lookup x = some k →
@@ -357,7 +357,8 @@ theorem argsTyped_ok (hty : LogosTyping) {D : List Data} (hD : DataOk D) (hrf : 
 /-- The calls of `totalApps` have values where their guards hold. -/
 theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
-    (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)

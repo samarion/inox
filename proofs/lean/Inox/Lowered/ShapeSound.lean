@@ -145,7 +145,7 @@ theorem not_bvV {w x : Int} (h : BvV w (.BVV false w x)) :
 
 /-- The value of an expression of `bvShape` is an unsigned bit-vector of its width. -/
 theorem bvShape_val {A : Asm} {G : Graph} {O : Oracle} {P : Program}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {fuel : Int} {env : Env}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {fuel : Int} {env : Env}
     {Γ : Id → Option (Expr × LK)} (hΓ : ∀ x a k, Γ x = some (a, k) →
       ∃ v, lookup_var (env_vars env) x = .Ok v ∧ Has T Cd k v) (e : Expr) :
     ∀ {w : Int} {v : Value}, bvShape Γ e = some w → fevalA A G O P fuel env e = .Ok v →
@@ -231,7 +231,7 @@ theorem bvShape_val {A : Asm} {G : Graph} {O : Oracle} {P : Program}
 
 /-- The value of an expression, where it has one, is of the kind that `shapeK` gives it. -/
 theorem shapeK_has {A : Asm} {G : Graph} {O : Oracle} {P : Program}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {fuel : Int} {env : Env}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {fuel : Int} {env : Env}
     {Γ : Id → Option (Expr × LK)} (hΓ : ∀ x a k, Γ x = some (a, k) →
       ∃ v, lookup_var (env_vars env) x = .Ok v ∧ Has T Cd k v) {e : Expr} {k : LK} {v : Value}
     (h : shapeK Γ e = some k) (hv : fevalA A G O P fuel env e = .Ok v) : Has T Cd k v := by

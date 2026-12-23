@@ -173,7 +173,7 @@ mutual
 /-- The values of a sort of `tupPrim` are of its kind, lowered to themselves alone, and are of the
 sort in any program. -/
 theorem tup_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {D : List Data}
-    {F : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {K : CMap}
+    {F : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {K : CMap}
     {C : Codes} {CT : DCodes} :
     ∀ {T : Ty} {k : LK} {v : Value}, tupPrim T = some k → HasV D v T →
       Has F Cd k v ∧ VK K C k v v CT ∧ (∀ v', VK K C .any v v' CT → v' = v) ∧
@@ -214,7 +214,7 @@ theorem tup_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
     exact vk_primLike (PK.lk_primLike p) h1
 /-- `tup_self` of each value. -/
 theorem tups_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {D : List Data}
-    {F : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {K : CMap}
+    {F : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {K : CMap}
     {C : Codes} {CT : DCodes} :
     ∀ {Ts : List Ty} {ks : List LK} {vs : List Value}, tupPrims Ts = some ks →
       List.Forall₂ (HasV D) vs Ts →
