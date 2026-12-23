@@ -2183,7 +2183,11 @@ def refinedIn : Nat → Sexp → Bool
 def tyOf (c : Ctx) (s : Sexp) : Ty :=
   match s with
   | .atom a =>
-    if a != c.elem && c.table.kind a == "sort" then .ADTType (c.table.id a) [] else readTy s
+    if a != c.elem && c.table.kind a == "sort" then .ADTType (c.table.id a) []
+    -- the other sorts of a symbol, such as the reals, the strings or an uninterpreted sort, as
+    -- the sorts of the parameters are read
+    else if a != c.elem then (readSortTy c [] 100 s).getD (readTy s)
+    else readTy s
   | _ => (readSortTy c [] 100 s).getD (readTy s)
 
 /-- The type of the elements: that of `elem`, or the sort that it gives (`sortElem`). -/
