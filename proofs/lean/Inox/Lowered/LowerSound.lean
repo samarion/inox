@@ -177,9 +177,9 @@ theorem un1_spec {ra : Option (Expr × LK)} {ka k0 k : LK} {mk : Expr → Expr} 
   obtain ⟨a', ha, rfl, rfl⟩ := h
   exact ⟨a', ha, rfl, rfl⟩
 
-theorem errorAt_spec {k : LK} {e' : Expr} (h : errorAt k = some e') :
-    ∃ x, e' = .Assume (.BooleanLiteral false) x := by
-  unfold errorAt at h; split at h <;> cases h <;> exact ⟨_, rfl⟩
+theorem errorAt_spec (k : LK) (b' : Expr) :
+    ∃ x, errorAt k b' = .Assume (.BooleanLiteral false) x := by
+  unfold errorAt; split <;> exact ⟨_, rfl⟩
 
 /-- What `opBvK` gives an operation of `bvOf` is a lowering of it, where the lowerings of its operand
 and of it are. -/
@@ -276,6 +276,19 @@ theorem lowerBvBin_lowers {Γ : Id → Option (Expr × LK)} {ra rb : Option (Exp
       cases h
   · exact hrest unit? hu h
 
+/-- What `lowerOrd` gives a comparison, or its negation, is a lowering of it. -/
+theorem lowerOrd_lowers {Γ : Id → Option (Expr × LK)} {ra rb : Option (Expr × LK)}
+    {o o' : Expr → Expr → Expr} {e a b e' : Expr} {k : LK} (ho : CmpE o o') (he : e = o a b)
+    (ha : ∀ e'' k', ra = some (e'', k') → Lowers S Γ a e'' k')
+    (hb : ∀ e'' k', rb = some (e'', k') → Lowers S Γ b e'' k')
+    (hn : ∀ {a' b'}, Lowers S Γ a a' (opK S) → Lowers S Γ b b' (opK S) → Lowers S Γ e (o' a' b') .prim)
+    (h : lowerOrd ra rb (opK S) o' = some (e', k)) : Lowers S Γ e e' k := by
+  unfold lowerOrd at h
+  split at h
+  · cases h; exact .cmpChar ho he (ha _ _ rfl) (hb _ _ rfl)
+  · obtain ⟨_, _, hx, hy, rfl, rfl⟩ := bin2_spec h
+    exact hn (atK_lowers ha hx) (atK_lowers hb hy)
+
 theorem lowerNot_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
     (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {a e' : Expr} {k : LK}
     (h : lowerNot rec (opK S) a = some (e', k)) : Lowers S Γ (.Not a) e' k := by
@@ -283,10 +296,10 @@ theorem lowerNot_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option
     fun h => atK_lowers (hrec _) h
   unfold lowerNot at h
   split at h
-  · obtain ⟨_, _, hx, hy, rfl, rfl⟩ := bin2_spec h; exact .notLt (hk hx) (hk hy)
-  · obtain ⟨_, _, hx, hy, rfl, rfl⟩ := bin2_spec h; exact .notGt (hk hx) (hk hy)
-  · obtain ⟨_, _, hx, hy, rfl, rfl⟩ := bin2_spec h; exact .notLe (hk hx) (hk hy)
-  · obtain ⟨_, _, hx, hy, rfl, rfl⟩ := bin2_spec h; exact .notGe (hk hx) (hk hy)
+  · exact lowerOrd_lowers .notLt rfl (hrec _) (hrec _) (fun ha hb => .notLt ha hb) h
+  · exact lowerOrd_lowers .notGt rfl (hrec _) (hrec _) (fun ha hb => .notGt ha hb) h
+  · exact lowerOrd_lowers .notLe rfl (hrec _) (hrec _) (fun ha hb => .notLe ha hb) h
+  · exact lowerOrd_lowers .notGe rfl (hrec _) (hrec _) (fun ha hb => .notGe ha hb) h
   · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
       Prod.mk.injEq] at h
     obtain ⟨_, hes, rfl, rfl⟩ := h
@@ -303,12 +316,12 @@ theorem lowerIte_lowers {Γ : Id → Option (Expr × LK)} {c : Expr}
   split at h
   · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
       Prod.mk.injEq, Prod.exists] at h
-    obtain ⟨b', kb, hb, a', he, rfl, rfl⟩ := h
-    exact .ite hc (.error _ _ fun _ => errorAt_spec he) (hrec _ _ _ hb)
+    obtain ⟨b', kb, hb, rfl, rfl⟩ := h
+    exact .ite hc (.error _ _ fun _ => errorAt_spec _ _) (hrec _ _ _ hb)
   · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
       Prod.mk.injEq, Prod.exists] at h
-    obtain ⟨a', ka, ha, b', he, rfl, rfl⟩ := h
-    exact .ite hc (hrec _ _ _ ha) (.error _ _ fun _ => errorAt_spec he)
+    obtain ⟨a', ka, ha, rfl, rfl⟩ := h
+    exact .ite hc (hrec _ _ _ ha) (.error _ _ fun _ => errorAt_spec _ _)
   · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
     obtain ⟨⟨a', ka⟩, ha, h⟩ := h
     obtain ⟨⟨b', kb⟩, hb, h⟩ := h
@@ -1000,10 +1013,10 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       · next a' w ha => cases h; exact .sbvOf (.unSignedW (o := .neg) rfl (.ofSbv (ih ha)))
       · next a0 w ha => cases h; exact .sbvOf (.unSignedW (o := .neg) rfl (ih ha))
       · exact hrest h
-    case LessThan => obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .lt (ihk ha) (ihk hb)
-    case GreaterThan => obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .gt (ihk ha) (ihk hb)
-    case LessEquals => obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .le (ihk ha) (ihk hb)
-    case GreaterEquals => obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .ge (ihk ha) (ihk hb)
+    case LessThan => exact lowerOrd_lowers .lt rfl (ihr _) (ihr _) (fun ha hb => .lt ha hb) h
+    case GreaterThan => exact lowerOrd_lowers .gt rfl (ihr _) (ihr _) (fun ha hb => .gt ha hb) h
+    case LessEquals => exact lowerOrd_lowers .le rfl (ihr _) (ihr _) (fun ha hb => .le ha hb) h
+    case GreaterEquals => exact lowerOrd_lowers .ge rfl (ihr _) (ihr _) (fun ha hb => .ge ha hb) h
     case Equals a b =>
       split at h
       · next a0 b0 ha hb =>

@@ -96,12 +96,20 @@ def negAll (rec : Expr → Option (Expr × LK)) : List Expr → Option (List Exp
     let es' ← negAll rec es
     pure (e' :: es')
 
-/-- What an error of the kind `k` is lowered to: an assumption that never holds of a value that
-Logos reads (`Lowering.lean`). -/
-def errorAt : LK → Option Expr
-  | .int => some (.Assume (.BooleanLiteral false) (.IntegerLiteral 0))
-  | .bool => some (.Assume (.BooleanLiteral false) (.BooleanLiteral false))
-  | _ => none
+/-- An expression of the type of `e` that isn't larger: `e` without its conditionals and its
+assumptions. -/
+def leafOf : Expr → Expr
+  | .IfExpr _ a _ => leafOf a
+  | .Assume _ a => leafOf a
+  | e => e
+
+/-- What an error next to a branch lowered to `b'`, of the kind `k`, is lowered to: an assumption that
+never holds of a value that Logos reads (`Lowering.lean`) at the type of that branch. A leaf of the
+branch is one at every type, and it keeps the size of nested conditionals linear. -/
+def errorAt : LK → Expr → Expr
+  | .int, _ => .Assume (.BooleanLiteral false) (.IntegerLiteral 0)
+  | .bool, _ => .Assume (.BooleanLiteral false) (.BooleanLiteral false)
+  | _, b' => .Assume (.BooleanLiteral false) (leafOf b')
 
 def isPlus : Expr → Bool
   | .Plus _ _ => true
@@ -203,14 +211,20 @@ def plusRealE (b : Expr) (a' b' : Expr) : Expr :=
 def timesRealE (b : Expr) (a' b' : Expr) : Expr :=
   if isTimes b then .Times a' b' else .Times a' (.Times b' (.FractionLiteral (-1) (-1)))
 
+/-- A comparison: of two characters, by their codes, or of two numbers, which are of the kind `ko`. -/
+def lowerOrd (ra rb : Option (Expr × LK)) (ko : LK) (mk : Expr → Expr → Expr) : Option (Expr × LK) :=
+  match ra, rb with
+  | some (a', .char), some (b', .char) => some (mk a' b', .prim)
+  | _, _ => bin2 ra rb ko ko mk .prim
+
 /-- The negation of `a`, as Logos reads it back: the opposite comparison, the disjunction of the
 negations of a conjunction, and the conjunction of the premise and the negation of the
 conclusion of an implication. -/
 def lowerNot (rec : Expr → Option (Expr × LK)) (ko : LK) : Expr → Option (Expr × LK)
-  | .LessThan x y => bin2 (rec x) (rec y) ko ko .GreaterEquals .prim
-  | .GreaterThan x y => bin2 (rec x) (rec y) ko ko .LessEquals .prim
-  | .LessEquals x y => bin2 (rec x) (rec y) ko ko .GreaterThan .prim
-  | .GreaterEquals x y => bin2 (rec x) (rec y) ko ko .LessThan .prim
+  | .LessThan x y => lowerOrd (rec x) (rec y) ko .GreaterEquals
+  | .GreaterThan x y => lowerOrd (rec x) (rec y) ko .LessEquals
+  | .LessEquals x y => lowerOrd (rec x) (rec y) ko .GreaterThan
+  | .GreaterEquals x y => lowerOrd (rec x) (rec y) ko .LessThan
   | .And es => do
     let es' ← negAll rec es
     pure (.Or es', .prim)
@@ -222,12 +236,10 @@ branch, or of the kind of both. -/
 def lowerIte (rec : Expr → Option (Expr × LK)) (c' : Expr) : Expr → Expr → Option (Expr × LK)
   | .Error, b => do
     let (b', kb) ← rec b
-    let a' ← errorAt kb
-    pure (.IfExpr c' a' b', kb)
+    pure (.IfExpr c' (errorAt kb b') b', kb)
   | a, .Error => do
     let (a', ka) ← rec a
-    let b' ← errorAt ka
-    pure (.IfExpr c' a' b', ka)
+    pure (.IfExpr c' a' (errorAt ka a'), ka)
   | a, b => do
     let (a', ka) ← rec a
     let (b', kb) ← rec b
@@ -690,10 +702,10 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     | _ => match signedPrim ra with
       | some a0 => some (.BVUnsignedToSigned (.UMinus a0), .prim)
       | none => un1 ra (opK S) .UMinus .prim
-  | .LessThan a b => bin2 (rec Γ a) (rec Γ b) (opK S) (opK S) .LessThan .prim
-  | .GreaterThan a b => bin2 (rec Γ a) (rec Γ b) (opK S) (opK S) .GreaterThan .prim
-  | .LessEquals a b => bin2 (rec Γ a) (rec Γ b) (opK S) (opK S) .LessEquals .prim
-  | .GreaterEquals a b => bin2 (rec Γ a) (rec Γ b) (opK S) (opK S) .GreaterEquals .prim
+  | .LessThan a b => lowerOrd (rec Γ a) (rec Γ b) (opK S) .LessThan
+  | .GreaterThan a b => lowerOrd (rec Γ a) (rec Γ b) (opK S) .GreaterThan
+  | .LessEquals a b => lowerOrd (rec Γ a) (rec Γ b) (opK S) .LessEquals
+  | .GreaterEquals a b => lowerOrd (rec Γ a) (rec Γ b) (opK S) .GreaterEquals
   | .Equals a b =>
     let ra := rec Γ a
     let rb := rec Γ b

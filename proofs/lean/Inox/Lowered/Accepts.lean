@@ -50,6 +50,11 @@ inductive NumTy : Ty → Prop
   | real : NumTy .RealType
   | bv (s : Bool) (w : Int) : NumTy (.BVType s w)
 
+/-- The types whose values the comparisons order: the numbers and the characters. -/
+inductive OrdTy : Ty → Prop
+  | num {T : Ty} (h : NumTy T) : OrdTy T
+  | char : OrdTy .CharType
+
 /-- The operations of two numbers of a type that give a number of this type. -/
 inductive ArithOp : (Expr → Expr → Expr) → Prop
   | plus : ArithOp .Plus
@@ -62,7 +67,7 @@ inductive RemOp : (Expr → Expr → Expr) → Prop
   | remainder : RemOp .Remainder
   | modulo : RemOp .Modulo
 
-/-- The comparisons of two numbers. -/
+/-- The comparisons. -/
 inductive OrdOp : (Expr → Expr → Expr) → Prop
   | lt : OrdOp .LessThan
   | gt : OrdOp .GreaterThan
@@ -161,7 +166,7 @@ inductive WT (S : LSig) (lc : List Param → Expr → Option Id) : (Id → Optio
   | rem {Δ o a b T} (ho : RemOp o) (hT : T = .IntegerType ∨ ∃ s w, T = .BVType s w)
       (ha : WT S lc Δ a T) (hb : WT S lc Δ b T) : WT S lc Δ (o a b) T
   | neg {Δ a T} (hT : NumTy T) (ha : WT S lc Δ a T) : WT S lc Δ (.UMinus a) T
-  | ord {Δ o a b T} (ho : OrdOp o) (hT : NumTy T) (ha : WT S lc Δ a T) (hb : WT S lc Δ b T) :
+  | ord {Δ o a b T} (ho : OrdOp o) (hT : OrdTy T) (ha : WT S lc Δ a T) (hb : WT S lc Δ b T) :
       WT S lc Δ (o a b) .BooleanType
   | bitwise {Δ o a b s w} (ho : BitwiseOp o) (ha : WT S lc Δ a (.BVType s w))
       (hb : WT S lc Δ b (.BVType s w)) : WT S lc Δ (o a b) (.BVType s w)
@@ -182,8 +187,13 @@ inductive WT (S : LSig) (lc : List Param → Expr → Option Id) : (Id → Optio
   | or {Δ es} (h : ∀ e ∈ es, WT S lc Δ e .BooleanType) : WT S lc Δ (.Or es) .BooleanType
   | implies {Δ a b} (ha : WT S lc Δ a .BooleanType) (hb : WT S lc Δ b .BooleanType) :
       WT S lc Δ (.Implies a b) .BooleanType
-  | ite {Δ c a b T} (gapError : a ≠ .Error ∧ b ≠ .Error) (hc : WT S lc Δ c .BooleanType)
+  | ite {Δ c a b T} (hc : WT S lc Δ c .BooleanType)
       (ha : WT S lc Δ a T) (hb : WT S lc Δ b T) : WT S lc Δ (.IfExpr c a b) T
+  /-- An error has the type of the other branch. -/
+  | iteErrorL {Δ c b T} (hc : WT S lc Δ c .BooleanType) (hb : WT S lc Δ b T) :
+      WT S lc Δ (.IfExpr c .Error b) T
+  | iteErrorR {Δ c a T} (hc : WT S lc Δ c .BooleanType) (ha : WT S lc Δ a T) :
+      WT S lc Δ (.IfExpr c a .Error) T
   | assume {Δ p a T} (hp : WT S lc Δ p .BooleanType) (ha : WT S lc Δ a T) : WT S lc Δ (.Assume p a) T
   | tuple {Δ es Ts} (hl : es.length = Ts.length)
       (h : ∀ (i : Nat) (hi : i < es.length), WT S lc Δ es[i] (Ts[i]'(hl ▸ hi))) :
@@ -487,16 +497,29 @@ theorem lowers_neg {T : Ty} (hT : NumTy T) {a : Expr} {k : LK} (hk : S.kindAt T 
   | real => cases hk; simp [lowerStep, ha, shaped, bitsOf]
   | bv s w => rw [kindAt_bv] at hk; cases hk; cases s <;> simp [lowerStep, ha, bvK, shaped, bitsOf]
 
-theorem lowers_ord {o : Expr → Expr → Expr} (ho : OrdOp o) {T : Ty} (hT : NumTy T) {a b : Expr}
+theorem lowerOrd_num {a' b' : Expr} {T : Ty} (hT : OrdTy T) {k : LK} (hk : S.kindAt T = some k)
+    (mk : Expr → Expr → Expr) :
+    ∃ e', lowerOrd (some (a', k)) (some (b', k)) (opK S) mk = some (e', .prim) := by
+  cases hT with
+  | char => cases hk; exact ⟨_, rfl⟩
+  | num hT =>
+    obtain ⟨a1, ha1⟩ := atK_opK (S := S) (a' := a') hT hk
+    obtain ⟨b1, hb1⟩ := atK_opK (S := S) (a' := b') hT hk
+    unfold lowerOrd
+    split
+    · exact ⟨_, rfl⟩
+    · exact ⟨mk a1 b1, by simp [bin2, ha1, hb1]⟩
+
+theorem lowers_ord {o : Expr → Expr → Expr} (ho : OrdOp o) {T : Ty} (hT : OrdTy T) {a b : Expr}
     {k : LK} (hk : S.kindAt T = some k) (ha : Lw S lc Δ a k) (hb : Lw S lc Δ b k) :
-    Lw S lc Δ (o a b) .bool := by
-  refine ha.bin hb fun Γ m a' b' ha hb => ?_
-  obtain ⟨a1, ha1⟩ := atK_opK (S := S) (a' := a') hT hk
-  obtain ⟨b1, hb1⟩ := atK_opK (S := S) (a' := b') hT hk
-  cases ho <;> exact ⟨_, by
-    simp only [lowerStep, ha, hb, bin2, ha1, hb1, Option.bind_eq_bind, Option.bind_some,
-      Option.pure_def]
-    exact out_bool _ rfl⟩
+    Lw S lc Δ (o a b) .bool ∧ Lw S lc Δ (.Not (o a b)) .bool := by
+  refine ⟨ha.bin hb fun Γ m a' b' ha hb => ?_, ha.bin hb fun Γ m a' b' ha hb => ?_⟩ <;>
+    (obtain ⟨e1, h1⟩ := lowerOrd_num (S := S) (a' := a') (b' := b') hT hk .LessThan
+     obtain ⟨e2, h2⟩ := lowerOrd_num (S := S) (a' := a') (b' := b') hT hk .GreaterThan
+     obtain ⟨e3, h3⟩ := lowerOrd_num (S := S) (a' := a') (b' := b') hT hk .LessEquals
+     obtain ⟨e4, h4⟩ := lowerOrd_num (S := S) (a' := a') (b' := b') hT hk .GreaterEquals
+     cases ho <;> simp only [lowerStep, lowerNot, ha, hb, h1, h2, h3, h4] <;>
+       exact ⟨_, out_bool _ rfl⟩)
 
 theorem lowers_bitwise {o : Expr → Expr → Expr} (ho : BitwiseOp o) {a b : Expr} {s : Bool} {w : Int}
     (ha : Lw S lc Δ a (bvK s w)) (hb : Lw S lc Δ b (bvK s w)) : Lw S lc Δ (o a b) (bvK s w) := by
@@ -720,14 +743,26 @@ theorem asSbv_none {e : Expr} {k : LK} (hk : TyK k) (h : ∀ w, k ≠ .sbv w) : 
 
 theorem joinK_self (k : LK) : joinK k k = some k := by simp [joinK, sub_refl]
 
+theorem lowerIte_errorL {rec : Expr → Option (Expr × LK)} {c' b b' : Expr} {k : LK}
+    (hb : rec b = some (b', k)) : ∃ e', lowerIte rec c' .Error b = some (e', k) := by
+  simp [lowerIte, hb]
+
+theorem lowerIte_errorR {rec : Expr → Option (Expr × LK)} {c' a a' : Expr} {k : LK}
+    (ha : rec a = some (a', k)) : ∃ e', lowerIte rec c' a .Error = some (e', k) := by
+  unfold lowerIte
+  split
+  · simp [ha]
+  · simp [ha]
+  · next h => exact absurd rfl (h _)
+
 /-- A conditional whose branches are of one kind. -/
 theorem lowerIte_same {rec : Expr → Option (Expr × LK)} {c' a b a' b' : Expr} {k : LK} (hk : TyK k)
-    (hne : a ≠ .Error ∧ b ≠ .Error) (ha : rec a = some (a', k)) (hb : rec b = some (b', k)) :
+    (ha : rec a = some (a', k)) (hb : rec b = some (b', k)) :
     ∃ e', lowerIte rec c' a b = some (e', k) := by
   unfold lowerIte
   split
-  · exact absurd rfl hne.1
-  · exact absurd rfl hne.2
+  · simp [hb]
+  · simp [ha]
   · by_cases hs : ∃ w, k = .sbv w
     · obtain ⟨w, rfl⟩ := hs; simp [ha, hb, asSbv]
     · have h : ∀ e, asSbv (e, k) = none := fun e => asSbv_none hk fun w h => hs ⟨w, h⟩
@@ -834,16 +869,12 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
     intro k hk; cases hk
     obtain ⟨k, hk⟩ : ∃ k, S.kindAt T = some k := by
       cases hT with
-      | int | real => exact ⟨_, rfl⟩
-      | bv s w => exact ⟨_, kindAt_bv s w⟩
-    refine ⟨lowers_ord ho hT hk (iha _ hk).1 (ihb _ hk).1, fun _ => ?_, fun _ _ he => by cases ho <;> cases he⟩
-    refine (iha _ hk).1.bin (ihb _ hk).1 fun Γ m a' b' ha hb => ?_
-    obtain ⟨a1, ha1⟩ := atK_opK (S := S) (a' := a') hT hk
-    obtain ⟨b1, hb1⟩ := atK_opK (S := S) (a' := b') hT hk
-    cases ho <;> exact ⟨_, by
-      simp only [lowerStep, lowerNot, ha, hb, bin2, ha1, hb1, Option.bind_eq_bind, Option.bind_some,
-        Option.pure_def]
-      exact out_bool _ rfl⟩
+      | char => exact ⟨_, rfl⟩
+      | num hT => cases hT with
+        | int | real => exact ⟨_, rfl⟩
+        | bv s w => exact ⟨_, kindAt_bv s w⟩
+    obtain ⟨h1, h2⟩ := lowers_ord (lc := lc) ho hT hk (iha _ hk).1 (ihb _ hk).1
+    exact ⟨h1, fun _ => h2, fun _ _ he => by cases ho <;> cases he⟩
   | bitwise ho _ _ iha ihb =>
     refine .of (by cases ho <;> rfl) fun k hk => ?_; rw [kindAt_bv] at hk; cases hk
     exact lowers_bitwise ho (iha _ (kindAt_bv _ _)).1 (ihb _ (kindAt_bv _ _)).1
@@ -896,11 +927,27 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
       fun _ _ he => by cases he⟩
     · simp [lowerStep, ha, hb, bin2, atK, Sub, shaped, bitsOf, shapeK]
     · simp [lowerStep, lowerNot, ha, hb, bin2, atK, Sub, shaped, bitsOf, shapeK]
-  | ite hne _ _ _ ihc iha ihb =>
+  | iteErrorL _ _ ihc ihb =>
+    refine .of rfl fun k hk => ?_
+    have ht := kindOfTy_tyK hk
+    exact (ihc _ rfl).1.bin (ihb _ hk).1 fun Γ m c' b' hc hb => by
+      obtain ⟨e', h⟩ := lowerIte_errorL (c' := c') hb
+      refine ⟨e', ?_⟩
+      simp only [lowerStep, hc, atK, Sub, Option.bind_eq_bind, Option.bind_some, ite_true, h]
+      exact out_self _ _ ht.1 ht.2.2
+  | iteErrorR _ _ ihc iha =>
+    refine .of rfl fun k hk => ?_
+    have ht := kindOfTy_tyK hk
+    exact (ihc _ rfl).1.bin (iha _ hk).1 fun Γ m c' a' hc ha => by
+      obtain ⟨e', h⟩ := lowerIte_errorR (c' := c') ha
+      refine ⟨e', ?_⟩
+      simp only [lowerStep, hc, atK, Sub, Option.bind_eq_bind, Option.bind_some, ite_true, h]
+      exact out_self _ _ ht.1 ht.2.2
+  | ite _ _ _ ihc iha ihb =>
     refine .of rfl fun k hk => ?_
     have ht := kindOfTy_tyK hk
     exact (ihc _ rfl).1.ter (iha _ hk).1 (ihb _ hk).1 fun Γ m c' a' b' hc ha hb => by
-      obtain ⟨e', h⟩ := lowerIte_same (c' := c') ht hne ha hb
+      obtain ⟨e', h⟩ := lowerIte_same (c' := c') ht ha hb
       refine ⟨e', ?_⟩
       simp only [lowerStep, hc, atK, Sub, Option.bind_eq_bind, Option.bind_some, ite_true, h]
       exact out_self _ _ ht.1 ht.2.2

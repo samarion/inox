@@ -444,6 +444,38 @@ theorem le_lt {a b : Value} {r : Bool} (h : arith_le a b = .Ok r) :
   split at h <;> cases h
   simp_all
 
+/-- The operands of a comparison that has a value have one. -/
+theorem cmpE_operands {Am : Asm} {G : Graph} {Q : Program} {fuel : Int} {env : Env} {a b : Expr} {v : Value}
+    {o o' : Expr → Expr → Expr} (ho : CmpE o o') (h : fevalA Am G O Q fuel env (o a b) = .Ok v) :
+    ∃ va vb, fevalA Am G O Q fuel env a = .Ok va ∧ fevalA Am G O Q fuel env b = .Ok vb := by
+  cases ho <;> simp only [fevalA, feval_boolA] at h <;>
+    cases ha : fevalA Am G O Q fuel env a <;> cases hb : fevalA Am G O Q fuel env b <;>
+      simp_all
+
+/-- A comparison gets stuck on one of its operands, or on their values. -/
+theorem cmpE_stuck {Am : Asm} {G : Graph} {Q : Program} {fuel : Int} {env : Env} {a b : Expr}
+    {o o' : Expr → Expr → Expr} (ho : CmpE o o') (h : fevalA Am G O Q fuel env (o a b) = .Stuck) :
+    fevalA Am G O Q fuel env a = .Stuck ∨
+      (∃ va, fevalA Am G O Q fuel env a = .Ok va ∧ fevalA Am G O Q fuel env b = .Stuck) ∨
+      ∃ va vb, fevalA Am G O Q fuel env a = .Ok va ∧ fevalA Am G O Q fuel env b = .Ok vb := by
+  cases ho <;> simp only [fevalA, feval_boolA] at h <;>
+    cases ha : fevalA Am G O Q fuel env a <;> cases hb : fevalA Am G O Q fuel env b <;>
+      simp_all
+
+/-- A comparison of two characters is that of their codes. -/
+theorem cmpE_char {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
+    {a b : Expr} {v : Value} {x y : Int}
+    {o o' : Expr → Expr → Expr} (ho : CmpE o o') (ha : fevalA Am G O Q fuel env a = .Ok (.CharV x))
+    (hb : fevalA Am G O Q fuel env b = .Ok (.CharV y)) (h : fevalA Am G O Q fuel env (o a b) = .Ok v) :
+    ∃ r, v = .BoolV r ∧ ∀ {Am' : Asm} {G' : Graph} {O' : Oracle} {Q' : Program} {f : Int} {env' : Env}
+        {a' b' : Expr},
+      fevalA Am' G' O' Q' f env' a' = .Ok (.BVV false 16 x) →
+      fevalA Am' G' O' Q' f env' b' = .Ok (.BVV false 16 y) →
+      fevalA Am' G' O' Q' f env' (o' a' b') = .Ok (.BoolV r) := by
+  cases ho <;> simp only [fevalA, feval_boolA, ha, hb, arith_lt, arith_le, Result.Ok.injEq] at h <;>
+    refine ⟨_, h.symm, @fun _ _ _ _ _ _ _ _ ha' hb' => ?_⟩ <;>
+    simp [fevalA, ha', hb', arith_lt, arith_le, same_bv, bv_int]
+
 /-- What a comparison of `a` and `b` evaluates to: a comparison of their values. -/
 theorem cmp_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a b : Expr} {v : Value}
     {c : Expr → Expr → Expr} {op : Value → Value → Result Bool}

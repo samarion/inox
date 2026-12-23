@@ -2134,6 +2134,21 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
       · cases hv
     · cases hv
     · cases hv
+  | cmpChar ho he _ _ iha ihb =>
+    refine ⟨?_, fun hp => by subst he; cases ho <;> simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    subst he
+    obtain ⟨va, vb, ha, hb⟩ := cmpE_operands ho hv
+    obtain ⟨_, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+    obtain ⟨_, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
+    obtain ⟨x, rfl, rfl, hx⟩ := ra
+    obtain ⟨y, rfl, rfl, hy⟩ := rb
+    obtain ⟨r, rfl, hr⟩ := cmpE_char ho ha hb hv
+    exact ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf (max Ne1 Ne2)),
+      fun hu => by have := Ue1 hu; have := Ue2 hu; omega,
+      fun f hf => hr (e1 f (by omega)) (e2 f (by omega))⟩
   | lt _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1

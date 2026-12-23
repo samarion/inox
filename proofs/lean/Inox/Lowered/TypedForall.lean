@@ -35,45 +35,6 @@ variable {Gs : Graph}
 
 variable {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {Cd : Vals}
 
-/-- Binding a parameter of the input to a value of its kind, and the parameter of the query to
-what it is lowered to, keeps the variables of `Γ` related. -/
-theorem envOk_bind {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
-    {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    {x x' : Id} {k : LK} {u u' : Value}
-    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) (hk : Has T Cd k u)
-    (hv : VK K C k u u') :
-    EnvOk G O P K C T Cd B (forallCtx Γ x x' k) (.Env tys (.Binding x u :: vars))
-      (.Env tys' (.Binding x' u' :: vars')) := by
-  intro z y k' hz
-  unfold forallCtx at hz
-  by_cases hzx : z = x
-  · subst hzx
-    simp only [ite_true, Option.some.injEq, Prod.mk.injEq] at hz
-    obtain ⟨rfl, rfl⟩ := hz
-    exact ⟨u, by simp [env_vars, lookup_var], hk, u', hv,
-      fun _ _ => by simp [fevalA, env_vars, lookup_var]⟩
-  · simp only [hzx, ite_false] at hz
-    split at hz
-    · next y0 k0 hΓz =>
-      by_cases hyx : y0 = x'
-      · simp [hyx] at hz
-      · simp only [hyx, ite_false, Option.some.injEq, Prod.mk.injEq] at hz
-        obtain ⟨rfl, rfl⟩ := hz
-        obtain ⟨v, h1, h2, v', h3, h4⟩ := h z _ _ hΓz
-        refine ⟨v, by simpa [env_vars, lookup_var, hzx] using h1, h2, v', h3, fun f hf => ?_⟩
-        have := h4 f hf
-        simp only [fevalA, env_vars] at this
-        simp only [fevalA, env_vars, lookup_var, hyx, dite_false, this]
-    · next i k0 hΓz =>
-      simp only [Option.some.injEq, Prod.mk.injEq] at hz
-      obtain ⟨rfl, rfl⟩ := hz
-      obtain ⟨v, h1, h2, v', h3, h4⟩ := h z _ _ hΓz
-      refine ⟨v, by simpa [env_vars, lookup_var, hzx] using h1, h2, v', h3, fun f hf => ?_⟩
-      have := h4 f hf
-      simp only [fevalA] at this ⊢
-      exact this
-    · cases hz
-
 /-- The values of each type of the parameters `ps` are of the kind at its position in `ks`, in
 any environment. -/
 def KindsOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
@@ -87,7 +48,7 @@ def KindsOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
 /-- Binding the parameters of a quantifier of the input to values of their types, and the
 parameters `xs'` of the quantifier of the query to their lowerings, keeps the variables of `Γ`
 related. -/
-theorem envOk_binds {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
+theorem envOk_forallVs {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) {ks : List LK} :
     ∀ {E : Env} {ps : List Param} {xs' : List Id} {us us' : List Value}
@@ -122,7 +83,7 @@ theorem envOk_binds {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {
       · next bs0' hb0' =>
         simp only [Result.Ok.injEq] at h1 h2
         subst h1 h2
-        exact envOk_bind (ih hK.2 hT.2 hb0 hb0') (hK.1 _ _ _ hT.1) hT.1.2
+        exact envOk_forallV (ih hK.2 hT.2 hb0 hb0') (hK.1 _ _ _ hT.1) hT.1.2
       · cases h2
       · cases h2
     · cases h1
@@ -169,7 +130,7 @@ theorem forall_typed (hO : O.Sound) (hTW : O.TypingWF Ps) {K : CMap} {T : Id →
   simp only [ftinstanceA] at hm
   split at hm
   · next bs hbs =>
-    exact hb _ _ (envOk_binds hΓ hK hu hbs hbs') m hm
+    exact hb _ _ (envOk_forallVs hΓ hK hu hbs hbs') m hm
   · cases hm
   · cases hm
 

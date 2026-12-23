@@ -3,6 +3,7 @@ module
 
 public import Inox.Lowered.Values
 public import Inox.Lowered.CollOps
+public import Inox.FLocal
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -1190,6 +1191,47 @@ theorem vk_self {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {k : 
   case bv h | str h => exact ⟨⟨_, rfl, h⟩, rfl⟩
   all_goals exact ⟨⟨_, rfl⟩, rfl⟩
 
+/-- A variable that isn't free in an expression doesn't change its value. -/
+theorem feval_bind_off {z : Id} {e : Expr} (h : occurs_free z e = false) (tys : List TypeBinding)
+    (l : List Binding) (w : Value) (n : Int) :
+    feval G O P n (.Env tys (.Binding z w :: l)) e = feval G O P n (.Env tys l) e := by
+  refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 e (Nat.lt_succ_self _) n tys _ _ ?_
+  refine Inox.Local.Agree.of_trim ?_
+  rw [Inox.Local.trim_eq, Inox.Local.trim_eq]
+  simp only [Inox.Local.tr, h, Bool.false_eq_true, false_and, ite_false]
+  refine Inox.Local.tr_seen l fun y hy => ?_
+  have hne : y ≠ z := by intro e; subst e; rw [h] at hy; cases hy
+  simp [hne, mem_id]
+
+/-- Binding a parameter of the input to a value of its kind and the parameter of the query to
+the value it is lowered to keeps the variables of `Γ` related. -/
+theorem envOk_forallV {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
+    {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
+    {x x' : Id} {k : LK} {u u' : Value}
+    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) (hk : Has T Cd k u)
+    (hv : VK K C k u u' CT) :
+    EnvOk G O P K C T Cd B (forallCtx Γ x x' k) (.Env tys (.Binding x u :: vars))
+      (.Env tys' (.Binding x' u' :: vars')) CT := by
+  intro z y k' hz
+  unfold forallCtx at hz
+  by_cases hzx : z = x
+  · subst hzx
+    simp only [ite_true, Option.some.injEq, Prod.mk.injEq] at hz
+    obtain ⟨rfl, rfl⟩ := hz
+    exact ⟨u, by simp [env_vars, lookup_var], hk, u', hv,
+      fun _ _ => by simp [fevalA, env_vars, lookup_var]⟩
+  · simp only [hzx, ite_false] at hz
+    split at hz
+    · next a k0 hΓz =>
+      split at hz
+      · cases hz
+      · next hf =>
+        cases hz
+        obtain ⟨v, h1, h2, v', h3, h4⟩ := h z _ _ hΓz
+        exact ⟨v, by simpa [env_vars, lookup_var, hzx] using h1, h2, v', h3, fun f hf' => by
+          rw [feval_bind_off (Bool.eq_false_iff.mpr hf)]; exact h4 f hf'⟩
+    · cases hz
+
 /-- The variables of `Γ` in the body of a quantifier, where its parameter is the value `w` of
 its kind. -/
 theorem envOk_forall {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
@@ -1198,36 +1240,8 @@ theorem envOk_forall {K : CMap} {T : Id → List Ty → Option (Id × List LK)} 
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) (hk : Has T Cd k w)
     (hpl : Sub k .prim = true) :
     EnvOk G O P K C T Cd B (forallCtx Γ x x' k) (.Env tys (.Binding x w :: vars))
-      (.Env tys' (.Binding x' w :: vars')) CT := by
-  intro z y k' hz
-  unfold forallCtx at hz
-  by_cases hzx : z = x
-  · subst hzx
-    simp only [ite_true, Option.some.injEq, Prod.mk.injEq] at hz
-    obtain ⟨rfl, rfl⟩ := hz
-    exact ⟨w, by simp [env_vars, lookup_var], hk, w, vk_self hpl hk,
-      fun _ _ => by simp [fevalA, env_vars, lookup_var]⟩
-  · simp only [hzx, ite_false] at hz
-    split at hz
-    · next y0 k0 hΓz =>
-      by_cases hyx : y0 = x'
-      · simp [hyx] at hz
-      · simp only [hyx, ite_false, Option.some.injEq, Prod.mk.injEq] at hz
-        obtain ⟨rfl, rfl⟩ := hz
-        obtain ⟨v, h1, h2, v', h3, h4⟩ := h z _ _ hΓz
-        refine ⟨v, by simpa [env_vars, lookup_var, hzx] using h1, h2, v', h3, fun f hf => ?_⟩
-        have := h4 f hf
-        simp only [fevalA, env_vars] at this
-        simp only [fevalA, env_vars, lookup_var, hyx, dite_false, this]
-    · next i k0 hΓz =>
-      simp only [Option.some.injEq, Prod.mk.injEq] at hz
-      obtain ⟨rfl, rfl⟩ := hz
-      obtain ⟨v, h1, h2, v', h3, h4⟩ := h z _ _ hΓz
-      refine ⟨v, by simpa [env_vars, lookup_var, hzx] using h1, h2, v', h3, fun f hf => ?_⟩
-      have := h4 f hf
-      simp only [fevalA] at this ⊢
-      exact this
-    · cases hz
+      (.Env tys' (.Binding x' w :: vars')) CT :=
+  envOk_forallV h hk (vk_self hpl hk)
 
 theorem instance_one {Am : Asm} {Q : Program} {fuel : Int} {tys : List TypeBinding} {vars : List Binding}
     {x : Id} {T : Ty} {w : Value} {b : Expr} :

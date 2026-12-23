@@ -1662,6 +1662,21 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
       obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
+  case cmpChar o o' e a a' b b' ho he ha hb iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    subst he
+    rcases cmpE_stuck ho hs with hsa | ⟨va, hva, hsb⟩ | ⟨va, vb, hva, hvb⟩
+    · obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      exact ⟨m, fun f hf => by
+        cases ho <;> simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
+    · obtain ⟨-, va', -, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+      exact ⟨max (max fuel Ne1) m, fun f hf => by
+        cases ho <;>
+          simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
+    · obtain ⟨-, va', ⟨x, rfl, -⟩, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨-, vb', ⟨y, rfl, -⟩, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+      cases ho <;> simp [fevalA, feval_boolA, hva, hvb, arith_lt, arith_le] at hs
   case lt a a' b b' ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
@@ -2483,6 +2498,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
   case pullIte e c' a' b' k h ih => exact ih
   case sbvOf a a' w ha iha => exact iha
   case shape e e' k ha hs iha => exact iha
+  case opBv e e' a a' o s w h ho ha ih iha => exact ih
   case ofSbv a a' w ha iha => exact iha
   case bvTyped e e' s w h ht ih => exact ih
   case resign e e' h hso ih =>

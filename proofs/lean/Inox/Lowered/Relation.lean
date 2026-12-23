@@ -1316,6 +1316,17 @@ def lowersArgs (S : LSig) :
 end
 
 
+/-- A comparison of two operands, or its negation, and the comparison that it is lowered to. -/
+inductive CmpE : (Expr → Expr → Expr) → (Expr → Expr → Expr) → Prop
+  | lt : CmpE .LessThan .LessThan
+  | gt : CmpE .GreaterThan .GreaterThan
+  | le : CmpE .LessEquals .LessEquals
+  | ge : CmpE .GreaterEquals .GreaterEquals
+  | notLt : CmpE (fun a b => .Not (.LessThan a b)) .GreaterEquals
+  | notGt : CmpE (fun a b => .Not (.GreaterThan a b)) .LessEquals
+  | notLe : CmpE (fun a b => .Not (.LessEquals a b)) .GreaterThan
+  | notGe : CmpE (fun a b => .Not (.GreaterEquals a b)) .LessThan
+
 /-- `Lowers S Γ e e' k`: the expression `e` of the input is lowered to `e'`, and its values are
 of the kind `k`, where each variable `x` of `Γ` is lowered to the expression `y` of
 `Γ x = some (y, k)`, of the kind `k`: a variable, or what the value of a let is lowered to where
@@ -1576,6 +1587,10 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (.LessEquals a b) (.LessEquals a' b') .prim
   | ge {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
       (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (.GreaterEquals a b) (.GreaterEquals a' b') .prim
+  /-- A comparison of two characters, as the one of their codes, which are unsigned bit-vectors. -/
+  | cmpChar {Γ : Id → Option (Expr × LK)} {o o' : Expr → Expr → Expr} {e a a' b b' : Expr}
+      (ho : CmpE o o') (he : e = o a b) (ha : Lowers S Γ a a' .char) (hb : Lowers S Γ b b' .char) :
+      Lowers S Γ e (o' a' b') .prim
   | not {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
       Lowers S Γ (.Not a) (.Not a') .prim
   /-- The negation of a comparison, as Logos reads it: the opposite comparison. -/

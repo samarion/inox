@@ -3127,15 +3127,15 @@ def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr �
 def trueCtx (Γ : Id → Option (Expr × LK)) (x : Id) : Id → Option (Expr × LK) :=
   fun z => if z = x then some (.BooleanLiteral true, .bool) else Γ z
 
-/-- `Γ` in the body of a universal quantifier of the parameter `x`, of the kind `k`: `x` itself,
-and the variables that `Γ` lowers to variables other than `x`. -/
+/-- `Γ` in the body of a universal quantifier of the parameter `x`, of the kind `k`, lowered to the
+parameter `x'`: `x` itself, and the variables that `Γ` lowers to expressions in which `x'` isn't
+free. -/
 def forallCtx (Γ : Id → Option (Expr × LK)) (x x' : Id) (k : LK) :
     Id → Option (Expr × LK) :=
   fun z => if z = x then some (.Variable x', k) else
     match Γ z with
-    | some (.Variable y, k') => if y = x' then none else some (.Variable y, k')
-    | some (.IntegerLiteral i, k') => some (.IntegerLiteral i, k')
-    | _ => none
+    | some (a, k') => if occurs_free x' a then none else some (a, k')
+    | none => none
 
 /-- `Γ` in the body of a universal quantifier of the parameters `xs`, of the kinds `ks`, lowered
 to the parameters `xs'`: `forallCtx` of each, the first outermost. -/
