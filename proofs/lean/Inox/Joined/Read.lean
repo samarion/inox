@@ -4440,8 +4440,8 @@ def InputRead.final (R : InputRead) : List Expr := R.query.map fun q => inlineCa
 /-- The constraints with the propositions that their lets name in the places of the names, before
 their simplifications and after them. -/
 def InputRead.queryProps (R : InputRead) : List Expr := R.query.flatMap fun q =>
-  if exprEq 1000 (R.inlineLets q) (R.finalOf q) then [R.inlineLets q]
-  else [R.inlineLets q, R.finalOf q]
+  let q' := inlineCalls R.funs (R.finalOf q)
+  if exprEq 1000 (R.inlineLets q) q' then [R.inlineLets q] else [R.inlineLets q, q']
 
 /-- The propositions of `queryProps` hold where the constraints do, before their simplifications
 and after them. -/
@@ -4451,6 +4451,7 @@ theorem queryProps_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Progra
     ∀ q ∈ R.queryProps, ∃ n, ftruth noGraph O P n env q = .Ok true := by
   intro q hq
   obtain ⟨q0, hq0, hq⟩ := List.mem_flatMap.mp hq
+  dsimp only at hq
   have h0 : ∃ n, ftruth noGraph O P n env (R.inlineLets q0) = .Ok true := by
     obtain ⟨n, hn⟩ := h q0 hq0
     exact ⟨n, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 q0 env true hn⟩
