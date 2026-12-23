@@ -1766,7 +1766,7 @@ theorem capData_congr {L L' : Link} {R R' : InputRead}
   | ADTType s Us => simp only [Link.capData, h1, h2, h3]
   | _ => rfl
 
-theorem kindClass_congr {R R' : InputRead} {L L' : Link} (h1 : L'.sig R' = L.sig R)
+theorem kindClass_congr {R R' : InputRead} {L L' : Link} (h1 : (L'.sig R').kinds = (L.sig R).kinds)
     (h2 : L'.κ = L.κ) (h3 : L'.instTargs R' = L.instTargs R) :
     ∀ n k, kindClass R' L' n k = kindClass R L n k
   | 0, k => by simp only [kindClass]
