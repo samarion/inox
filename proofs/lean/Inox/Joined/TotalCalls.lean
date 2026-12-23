@@ -99,7 +99,7 @@ theorem lookup_zip_kinds : ∀ {ids : List Id} {ks : List LK}, ids.Nodup → ids
 
 /-- Names bound to related values are bound to values of their kinds. -/
 theorem lookup_kinds {K : CMap} {C : Codes} {CT : DCodes}
-    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
     ∀ {ids : List Id} {ks : List LK} {vs ws : List Value} {bs bs' : List Binding},
       bind_all ids vs = .Ok bs → bind_all ids ws = .Ok bs' → Has T Cd (.tuple ks) (.TupleV vs) →
       VKs K C ks vs ws CT → ∀ x k, (ids.zip ks).lookup x = some k →
@@ -391,8 +391,8 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
   have hS := sigOk_of_check hD hFo hsrc.1.1.1.2
   have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
-    build_ok (c := linkBuild R r L) hO hTW hty hsat.1 hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
+    build_ok (c := linkBuild R r L) hO hTW hty hsat.1 hD codesT_plain (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+      (linkBuild_key hO hTW codesT_plain hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
   rintro ⟨gd, c⟩ hq hgd
   unfold totalApps at hq
   split at hq
@@ -438,7 +438,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
   rcases hall G0 t ht with ⟨x, hx, h⟩ | ⟨bs, hctx, v, w, hzv, hwA, ⟨hvT, -⟩, hvk⟩
   · exact absurd h (hno x (List.mem_append_left _ hx))
   have hwA0 : HasV (dataOf r) w A0 := tyBeq_eq _ _ hA0 ▸ hwA
-  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) hO hTW _ _ _ _ hkt bs v w hvT hvk
+  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) codesT_plain hO hTW _ _ _ _ hkt bs v w hvT hvk
   obtain ⟨ws0, hus0, hws0⟩ : ∃ ws0, us.map (__smtx_model_eval M) = ws0.map (trV (dataOf r)) ∧
       List.Forall₂ (HasV (dataOf r)) ws0 As := by
     have hpp := hS.params s hsm
@@ -449,7 +449,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
       simp only [List.map_cons, List.cons.injEq] at hps
       obtain ⟨-, rfl⟩ := hps
       exact argsTyped_ok hty hD hrf hsat.1 hat fun p hp => hpp p (List.mem_cons_of_mem _ hp)
-  rcases argAlts_ok (c := linkBuild R r L) hTW hb (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
+  rcases argAlts_ok (c := linkBuild R r L) hTW hb (linkKindTo_ok (r := r) codesT_plain hO hTW) hk hctx hws0 hus0
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩
   · exact absurd h (hno x (List.mem_append_right _ hx))
   obtain ⟨n, a, ha⟩ := has_of_parts hO hTW ⟨_, _, _, _, _, by

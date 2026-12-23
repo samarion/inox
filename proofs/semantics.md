@@ -5283,8 +5283,9 @@ values, store them in a map, and tell them apart by reading them there. Where
 the conditions fail, the clauses of the unrolling may have no model while the
 program has a solution. A program without quotients satisfies them.
 
-The encoders' own quotients (bags, sets and reals) are meant to satisfy them by
-construction, and front-ends prove them of the others, as Stainless does with
+The encoders' own quotients (bags, sets and reals) satisfy them by construction,
+as `Inox/Quotient/BagQuotient.lean`, `SetQuotient.lean` and `RealQuotient.lean`
+prove of the sorts and the functions that the encoders emit, and front-ends prove them of the others, as Stainless does with
 the laws of its quotient classes: a law assumes the precondition of one of the
 two calls that it compares, and that of the other must follow.
 The link of the Lean checker doesn't read quotients yet, so it rejects the

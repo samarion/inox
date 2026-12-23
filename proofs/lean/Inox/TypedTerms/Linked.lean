@@ -39,7 +39,7 @@ variable [FunTyping] [FunCodes]
 
 theorem queryTyped_of_env {D : List Data} {G : Graph} {O : Oracle} {P : Program} {R : InputRead}
     {L : Link} {K : CMap} {C : Codes} {CT : DCodes} {N : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} {n : Int} {Γ : List (Id × Ty)} {vs : List Value}
+    {Cd : Vals} {n : Int} {Γ : List (Id × Ty)} {vs : List Value}
     {bs bs' : List Binding} (hsol : InputSolution O R vs)
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
     (hEnv : EnvOk G O P K C N Cd n (L.ctx R) (.Env [] bs) (.Env [] bs') CT)

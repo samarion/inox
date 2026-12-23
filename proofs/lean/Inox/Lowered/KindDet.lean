@@ -10,12 +10,12 @@ dispatcher (`OneCode`). So the query compares what one value is lowered to in tw
 values, also where Inox doesn't compare the value with itself, as function values.
 -/
 
-namespace Inox.Lowered
+namespace Inox.Lowered.Own
 
 open Inox.Semantics
 open Classical
 
-variable {E F : Id → Bool} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Id → Value → Prop}
+variable {E F : Id → Bool} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Vals}
 
 /-- Each function value has at most one code at each dispatcher. -/
 def OneCode (C : Codes) (CT : DCodes) : Prop :=
@@ -136,4 +136,4 @@ theorem vk_canon (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
   exact vkn_oneD hK hE hF hC (max n m) k hk _ _ _ hv (vkn_le (Nat.le_max_left _ _) h1)
     (vkn_le (Nat.le_max_right _ _) h2)
 
-end Inox.Lowered
+end Inox.Lowered.Own

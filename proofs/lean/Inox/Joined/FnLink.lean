@@ -187,14 +187,14 @@ theorem cgFn_dTy {T : Ty} {g : Id} (h : L.cgFn R (erase T) = some g) :
 /-- The function values of the types that the values of a type `T` with a kind have inside are of the
 code kinds, where these hold of the values of the types of their graphs. -/
 theorem fnK_has {O : Oracle} {T : Ty} {k : LK} (h : L.fnK R T = some k)
-    {Cd : Id → Value → Prop}
+    {Cd : Vals}
     (hC : ∀ As B g ps b e, L.cgFn R (erase (.FunctionType As B)) = some g →
       TCV O R.program (erase (.FunctionType As B)) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
-    {x : Value} (hx : OfTy R.ctors R.sorts T x) (ht : TCV O R.program (erase T) x) :
+    (hCd : HasData R.ctors R.sorts Cd) {x : Value} (hx : OfTy R.ctors R.sorts T x) (ht : TCV O R.program (erase T) x) :
     Has (L.sig R).kinds Cd k x := by
   obtain ⟨hk, h1, -⟩ := fnK_spec h
   have hA := kindsF_link hk
-  exact kA_hasH (H := fun A v => TCV O R.program (erase A) v) (partsH_tcv (P := R.program) hA) hA hC _ x _
+  exact kA_hasH (H := fun A v => TCV O R.program (erase A) v) (partsH_tcv (P := R.program) hA) hA hC hCd _ x _
     (Nat.lt_succ_self _) hx ht h1
 
 theorem clKs_eq_all (E F : Id → Bool) : ∀ ks : List LK, clKs E F ks = ks.all (clK E F)
@@ -233,11 +233,11 @@ theorem fnK_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
   have hEl := link_elKinds L R
   have hCl := link_clKinds L R
   have hle : ∀ i, (L.sig R).eqSorts i = true → (L.sig R).clSorts i = true := hCl.2.1
-  refine lowA_vk (K := (L.sig R).cmap) (E := (L.sig R).eqSorts) (P := (L.sig R).clSorts)
+  refine lowA_vk codesT_plain (K := (L.sig R).cmap) (E := (L.sig R).eqSorts) (P := (L.sig R).clSorts)
     (dom := L.kfdom) (nm := L.nmE) (cg := L.cgFn R) (fun s tps hd he c fs hc => ?_)
-    (fun k hf => vk_keepsD hK (ElCtors.fo hEl) hf) (fun s tps hd c fs hc ks hks => ?_)
+    (fun k hf => vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf) (fun s tps hd c fs hc ks hks => ?_)
     hK hEl.1 (fun c s tps ks hks hE => keysFos_of_cl hle (hCl.2.2 _ _ _ _ hks hE))
-    (dataVK_of (K := (L.sig R).cmap) hA fun s tps hd c fs hc => ?_)
+    (dataVK_of codesT_plain (K := (L.sig R).cmap) hA fun s tps hd c fs hc => ?_)
     hC _ y _ (Nat.lt_succ_self _) hy h1 h2
   · obtain ⟨_, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
     obtain ⟨-, ks, h1, h2⟩ := hf c fs hc

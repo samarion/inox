@@ -32,7 +32,7 @@ def primParam : LK → Bool
   | .int | .bool | .bv _ _ | .char | .unit | .real | .str | .sbv _ => true
   | _ => false
 
-theorem primParam_value {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {k : LK}
+theorem primParam_value {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {k : LK}
     {v : Value} (hk : primParam k = true) (h : Has T Cd k v) : primValue v = true := by
   cases h <;> simp_all [primParam, primValue]
 
@@ -44,7 +44,7 @@ def kindFacts (K : KindTab) (params : List Id) (ks : List LK) :
     | some k => .kinded K x k :: if primParam k then [.prim x] else []
     | none => []
 
-theorem bind_kind {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
+theorem bind_kind {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
     ∀ {params : List Id} {ks : List LK} {vs : List Value} {bs : List Binding},
       Has T Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs → ∀ {x k},
         (params.zip ks).lookup x = some k → ∃ v, lookup_var bs x = .Ok v ∧ Has T Cd k v
@@ -71,7 +71,7 @@ theorem bind_kind {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → V
       · cases hb
 
 theorem kindFacts_hold {As : Asm} {O : Oracle} {P : Program}
-    {K : KindTab} {Cd : Id → Value → Prop} {params : List Id}
+    {K : KindTab} {Cd : Vals} {params : List Id}
     {ks : List LK} {vs : List Value} {bs : List Binding} {tys : List TypeBinding}
     (hK : ∀ c s tps ks, K.kinds c tps = some (s, ks) → K.targs s = tps ∧ ∃ fs, CtorIn c fs P)
     (h : Has K.kinds Cd (.tuple ks) (.TupleV vs)) (hb : bind_all params vs = .Ok bs) (fuel : Int) :
@@ -204,7 +204,7 @@ end
 theorem bodySimp_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : _} (hO : O.Sound) (S : LSig)
     (simps : List (Expr × List Step)) (params : List Id) (ks : List LK) (k : LK) (b : Expr) :
-    BodyTo O (.Program fns cs ss is eqm ft) S params ks k b
+    BodyTo noGraph O (.Program fns cs ss is eqm ft) S params ks k b
       (bodySimp fns cs ss S.isPartial ⟨S.kinds, S.dtargs⟩ simps params ks b) := by
   unfold bodySimp
   split

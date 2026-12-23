@@ -59,7 +59,7 @@ def unintK (R : InputRead) (f : Id) (ks : List SK) : Option SK :=
 theorem unint_total (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) {f : Id} {ks : List SK} {k : SK} (h : unintK R f ks = some k)
     {vs : List Value} (hvs : SK.hasL ks vs) :
-    ∃ n v, unintEval O R.program n f vs = .Ok v ∧ k.has v := by
+    ∃ n v, unintEval noGraph O R.program n f vs = .Ok v ∧ k.has v := by
   unfold unintK at h
   split at h
   swap
@@ -126,8 +126,8 @@ theorem unint_total (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.
 
 /-- A call of an uninterpreted function has the same value with more fuel. -/
 theorem unintEval_mono (hO : O.Sound) {P : Program} {n m : Int} (hnm : n ≤ m) {f : Id}
-    {vs : List Value} {v : Value} (h : unintEval O P n f vs = .Ok v) :
-    unintEval O P m f vs = .Ok v := by
+    {vs : List Value} {v : Value} (h : unintEval noGraph O P n f vs = .Ok v) :
+    unintEval noGraph O P m f vs = .Ok v := by
   unfold unintEval at h ⊢
   split at h
   · cases h
@@ -451,7 +451,7 @@ def KindsOk (O : Oracle) (P : Program) (kd : List (Id × SK) → Expr → Option
 
 /-- The conditions of `predAlts` are sound where those under them are. -/
 theorem predAlts_ok (hO : O.Sound) (hTW : O.TypingWF P)
-    (hpr : PredEvalOk c.data O P c.names C CT M c.pr) {kd : List (Id × SK) → Expr → Option SK}
+    (hpr : PredEvalOk noGraph c.data O P c.names C CT M c.pr) {kd : List (Id × SK) → Expr → Option SK}
     (hkd : KindsOk O P kd) {rec : Alts} (hrec : RecOk c.data O P c.names C CT M rec) :
     RecOk c.data O P c.names C CT M (predAlts c kd rec) := by
   intro full tenv ctx bs z k T A L hc hz hL
@@ -490,9 +490,9 @@ variable {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
 /-- What `buildU` gives is sound at every depth. -/
 theorem buildU_ok (hO : O.Sound)
     (hTW : O.TypingWF (.Program c.funs c.ctors c.sorts is fe ft)) (hty : LogosTyping)
-    (hwf : model_wf M) (hD : DataOk c.data)
+    (hwf : model_wf M) (hD : DataOk c.data) (hrp : C.Plain)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     {kd : List (Id × SK) → Expr → Option SK}
     (hkd : KindsOk O (.Program c.funs c.ctors c.sorts is fe ft) kd)
     (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
@@ -514,7 +514,7 @@ theorem buildU_ok (hO : O.Sound)
     unfold buildStepU at hL
     split at hL
     · exact predAlts_ok hO hTW hpr hkd hrec _ _ _ _ _ _ _ _ _ hc hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hG hle hcst hcalls hrec
+    · exact buildStep_ok hO hTW hty hwf hD hrp hfk hpr hcmp hkey hG hle hcst hcalls hrec
         _ _ _ _ _ _ _ _ _ hc hz hL
   intro n
   induction n with
@@ -572,8 +572,8 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
   have hkd : KindsOk O R.program (kindU R (fkOf false R.program) 32) := fun _ _ _ _ h hE =>
     kindU_ok hO hRsp hTW hit (fkOf_ok false _) 32 h hE
   exact altsClauses_sound (c := linkBuild R r L) hty hw hS
-    (buildU_ok (c := linkBuild R r L) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts
+    (buildU_ok (c := linkBuild R r L) hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
+      (linkBuild_key hO hTW codesT_plain hL.typed.inj.1) hG fnCodes_le hL.consts
       (hM.1 1) 12).2 hG (fun _ h => fnCodes_none h) (hM.1 1) ks
 
 theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

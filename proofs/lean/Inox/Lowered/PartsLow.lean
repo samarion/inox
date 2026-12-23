@@ -12,12 +12,12 @@ included (`set_parts_low`), and that of a map is what the map is lowered to, upd
 (`map_parts_low`).
 -/
 
-namespace Inox.Lowered
+namespace Inox.Lowered.Own
 
 open Inox.Semantics
 open Classical
 
-variable {E F : Id → Bool} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Id → Value → Prop}
+variable {E F : Id → Bool} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Vals}
 variable {O : Oracle} {P : Program}
 
 /-- The element that the expression `a`, of the query, makes a set of: that of an addition to the
@@ -295,4 +295,4 @@ theorem map_parts_query (hO : O.Sound)
   rw [fevalA]
   simp only [hr, hka, hvb, hz]
 
-end Inox.Lowered
+end Inox.Lowered.Own

@@ -21,15 +21,17 @@ open Classical
 
 section
 variable {O : Oracle} {Ps P : Program} {K : CMap} {C : Codes} {CT : DCodes} {E F : Id → Bool}
-  {Cd : Id → Value → Prop}
+  {Cd : Vals}
 
 /-! ## What values are lowered to, up to its normal form -/
 
 /-- A value is also lowered to what others are lowered to where it is equal to what it is lowered
 to. -/
-def RightD (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) (k : LK)
+def RightD (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (k : LK)
     (R : Value → Value → Prop) : Prop :=
   ∀ {x x' y y'}, Has T Cd k x → Has T Cd k y → R x x' → R y y' → canonD x' = canonD y' → R x y'
+
+namespace Own
 
 theorem rels_rightD {T : Id → List Ty → Option (Id × List LK)} {R : LK → Value → Value → Prop}
     (hR : ∀ k, clK E F k = true → RightD T Cd k (R k)) :
@@ -49,8 +51,12 @@ theorem rels_rightD {T : Id → List Ty → Option (Id × List LK)} {R : LK → 
     cases hy with | tupleCons b bs =>
     exact ⟨hR k hk.1 a b h.1 h'.1 he.1, rels_rightD hR hk.2 as bs h.2 h'.2 he.2⟩
 
+end Own
+
 theorem canonD_inj_prim {x y : Value} (hx : IsPrim x = true) (hy : IsPrim y = true)
     (h : canonD x = canonD y) : x = y := by rwa [canonD_prim hx, canonD_prim hy] at h
+
+namespace Own
 
 theorem vkF_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hE : ElCtors E K.kinds)
     (hF : ClCtors E F K.kinds) {R : LK → Value → Value → Prop}
@@ -166,12 +172,16 @@ theorem cl_right (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
 
 /-! ## The semantics and the lowered program give the same answers -/
 
+end Own
+
 /-- Where the semantics compares values that `R` relates to others, the answer is whether these
 have the same normal form. -/
 def EqD (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK))
-    (Cd : Id → Value → Prop) (k : LK) (R : Value → Value → Prop) : Prop :=
+    (Cd : Vals) (k : LK) (R : Value → Value → Prop) : Prop :=
   ∀ {n : Int} {x x' y y' r}, Has T Cd k x → Has T Cd k y → R x x' → R y y' →
     O.value_eq Ps n x y = .Ok r → r = decide (canonD x' = canonD y')
+
+namespace Own
 
 theorem rels_eqD (hO : O.Sound) {T : Id → List Ty → Option (Id × List LK)}
     {R : LK → Value → Value → Prop} (hR : ∀ k, clK E F k = true → EqD O Ps T Cd k (R k)) {n : Int} :
@@ -205,6 +215,8 @@ theorem rels_eqD (hO : O.Sound) {T : Id → List Ty → Option (Id × List LK)}
         rw [hqt, eq_comm, decide_eq_false_iff_not] at hq
         simp [canonDs, hq]
     all_goals cases he
+
+end Own
 
 /-- What the comparison of the entries of two maps says of the comparisons of their lookups. -/
 theorem same_entries_inv (hO : O.Sound) {n : Int} {xs ys : List MapEntry} {d e : Value} :
@@ -253,6 +265,8 @@ theorem set_eqD (hO : O.Sound) {T : Id → List Ty → Option (Id × List LK)} {
     obtain ⟨y, hym, ry⟩ := hy.2 y' hy'
     have := hR (ty y hym) (tx x hxm) ry rx ((contains_inv hO.toSoundRest hc).2 rfl y hym)
     exact of_decide_eq_false this.symm e
+
+namespace Own
 
 theorem vkF_eqD (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps)
@@ -449,6 +463,8 @@ theorem cl_eq (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K 
   exact vkn_eqD hO hK hE hF hs (max m m') k hk hx.1 hy.1 (vkn_le (Nat.le_max_left _ _) h1)
     (vkn_le (Nat.le_max_right _ _) h2) h
 
+end Own
+
 /-! ## Operations on sets -/
 
 /-- What the operations on sets need of the relation of the elements to what they are lowered to:
@@ -462,6 +478,8 @@ structure ElRel (O : Oracle) (Ps P : Program) (R : Value → Value → Prop) : P
   right : ∀ {x x' y y'}, R x x' → R y y' → canonD x' = canonD y' → R x y'
   clo : ∀ {x x'}, R x x' → contains_function x' = false
 
+namespace Own
+
 /-- Values of a kind of `clK` and what they are lowered to. -/
 theorem cl_elRel (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps)
@@ -471,6 +489,8 @@ theorem cl_elRel (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' →
   low hx hy := (eqC2_cl hO hK hF hne hk hx.2 hy.2).1
   right hx hy h := cl_right hK hE hF hk hx hy h
   clo hx := foV_noClo (cl_foV hF hk hx.2)
+
+end Own
 
 variable {R : Value → Value → Prop} {fuel : Int}
 

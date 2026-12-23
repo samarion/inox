@@ -2470,16 +2470,16 @@ theorem refinesG_ADT {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i :
   | _ => rw [hes] at hv; cases hv
 
 /-- A value holds or fails: a Boolean as it says, and a proposition as its truth. -/
-def VT (v : Value) (r : Bool) : Prop :=
+def VT (Gs : Graph) (v : Value) (r : Bool) : Prop :=
   v = .BoolV r ∨
-    ∃ p e n, v = .PropV p e ∧ Inox.FMono.propForm p = true ∧ ftruth noGraph O P n e p = .Ok r
+    ∃ p e n, v = .PropV p e ∧ Inox.FMono.propForm p = true ∧ ftruth Gs O P n e p = .Ok r
 
-theorem ftruth_vt {n : Int} {env : Env} {a : Expr} {r : Bool}
-    (h : ftruth noGraph O P n env a = .Ok r) :
-    ∃ v, feval noGraph O P n env a = .Ok v ∧ VT (O := O) (P := P) v r := by
+theorem ftruth_vt {Gs : Graph} {n : Int} {env : Env} {a : Expr} {r : Bool}
+    (h : ftruth Gs O P n env a = .Ok r) :
+    ∃ v, feval Gs O P n env a = .Ok v ∧ VT (O := O) (P := P) Gs v r := by
   by_cases hf : Inox.FMono.propForm a = false
   · rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf] at h
-    cases hv : feval noGraph O P n env a with
+    cases hv : feval Gs O P n env a with
     | Ok v =>
       rw [hv] at h
       refine ⟨v, rfl, ?_⟩
@@ -2495,9 +2495,9 @@ theorem ftruth_vt {n : Int} {env : Env} {a : Expr} {r : Bool}
   · have hp : Inox.FMono.propForm a = true := by simpa using hf
     exact ⟨_, Inox.FMono.feval_propForm hp, .inr ⟨a, _, n, rfl, hp, by rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local]; exact h⟩⟩
 
-theorem vt_ftruth (hO : O.Sound) {n : Int} {env : Env} {a : Expr} {v : Value} {r : Bool}
-    (hv : feval noGraph O P n env a = .Ok v) (ht : VT (O := O) (P := P) v r) :
-    ∃ m, ftruth noGraph O P m env a = .Ok r := by
+theorem vt_ftruth (hO : O.Sound) {Gs : Graph} {n : Int} {env : Env} {a : Expr} {v : Value} {r : Bool}
+    (hv : feval Gs O P n env a = .Ok v) (ht : VT (O := O) (P := P) Gs v r) :
+    ∃ m, ftruth Gs O P m env a = .Ok r := by
   rcases ht with rfl | ⟨p, e, k, rfl, hpf, hk⟩
   · exact ⟨n, Inox.FMono.ftruth_of_bool hv⟩
   · by_cases hf : Inox.FMono.propForm a = false
@@ -2513,8 +2513,8 @@ theorem vt_ftruth (hO : O.Sound) {n : Int} {env : Env} {a : Expr} {v : Value} {r
       cases hv
       exact ⟨k, by rw [← Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local]; exact hk⟩
 
-theorem ext_vt {v v' : Value} {r : Bool} (h : Ext O P S v v') (ht : VT (O := O) (P := P) v r) :
-    VT (O := O) (P := P) v' r := by
+theorem ext_vt {v v' : Value} {r : Bool} (h : Ext O P S v v') (ht : VT (O := O) (P := P) noGraph v r) :
+    VT (O := O) (P := P) noGraph v' r := by
   rcases ht with rfl | ⟨p, e, k, rfl, hpf, hk⟩
   · rw [ext_bool h]; exact .inl rfl
   · cases h with
