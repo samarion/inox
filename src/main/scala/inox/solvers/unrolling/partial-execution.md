@@ -177,15 +177,19 @@ whether a function that diverges on an input equals another one is therefore und
 `(x: BigInt) => loop(x)` is neither shown equal to nor distinct from `(x: BigInt) => 0`, and such
 queries get `Unknown`.
 
-**Quantified assumptions cost more.** The failure literal of an `Assume` is equal to the negation
-of its condition. When the encoding of the condition depends on its polarity (a quantifier, an
+**Quantified assumptions may fail where they hold.** The failure literal of an `Assume` is equal to
+the negation of its condition. When the encoding of the condition depends on its polarity (an
 equality of a sort with an equality function, a call whose result type refines `Boolean`), the
-condition is encoded twice: positively, with all the instances of its quantifiers, on the path where
-the assumption doesn't fail, and negatively, with a fresh witness for each quantifier, on the path
-where it does. Formulas assert that their assumptions don't fail, so only the positive encoding is
-reached from them. Under `--assume-checked`, assumptions can't fail and their conditions are only
-encoded positively. With many quantified assumptions, such as in TIP's `Tutorial`, the witnesses can
-keep feeding new instantiations, so such queries are best run under `--assume-checked`.
+condition is encoded twice: positively on the path where the assumption doesn't fail, and negatively
+on the path where it does. A condition with a quantifier is only encoded positively, with all the
+instances of its quantifiers, where the assumption doesn't fail, and its failure literal is
+otherwise free: a negative encoding would give each quantifier a fresh witness, and with many
+quantified assumptions, such as in TIP's `Tutorial`, the witnesses keep feeding new instantiations.
+The assumption may then fail where its condition holds, which only lets the instances of the
+quantifiers that reach it not count, and the models are checked. Formulas assert that their
+assumptions don't fail, so they still get the condition. Inside an instance, though, a proof that
+needs the quantified assumption to hold is out of reach, and the query is `Unknown`. Under
+`--assume-checked`, assumptions can't fail and their conditions are only encoded positively.
 
 **Instances must be found where they don't fail.** A quantifier whose instances fail on the terms
 that the solver instantiates it with only holds there vacuously: `∀z. assume(x > z, false)` is

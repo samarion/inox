@@ -73,10 +73,37 @@
 (check-sat)
 (pop 1)
 
+; an assumption that quantifies may fail inside an instance even where it holds, so the solver may not
+; show that it holds there
 (push 1)
 (set-info :status unsat)
+(set-info :inox-may-be-unknown true)
 (define-fun-rec h ((n Int)) Int (assume (forall ((z Int)) (>= (+ z n) z)) n))
 (assert (forall ((z Int)) (> (h (f z)) 0)))
+(assert (= (f y) 0))
+(check-sat)
+(pop 1)
+
+; an instance whose assumption quantifies doesn't count where that quantifier is false
+(push 1)
+(set-info :status sat)
+(define-fun-rec k ((n Int)) Int (assume (forall ((z Int)) (>= (+ z n) z)) n))
+(assert (forall ((z Int)) (> (k (f z)) 0)))
+(assert (= (f y) (- 1)))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status sat)
+(assert (forall ((z Int)) (assume (forall ((w Int)) (>= (+ w (f z)) w)) (> (f z) 0))))
+(assert (= (f y) (- 1)))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status unsat)
+(set-info :inox-may-be-unknown true)
+(assert (forall ((z Int)) (assume (forall ((w Int)) (>= (+ w (f z)) w)) (> (f z) 0))))
 (assert (= (f y) 0))
 (check-sat)
 (pop 1)
