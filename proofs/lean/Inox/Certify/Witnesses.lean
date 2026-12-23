@@ -105,7 +105,7 @@ theorem FnRefsOk.wit [Inox.Bridge.FunTyping] {D : List Data} {O : Oracle} {PW : 
     {C : Inox.Lowered.Codes} {CT : DCodes} {M : SmtModel} {ps : List (TRef × (Ty → Bool))}
     (h : FnRefsOk D O Ps K C CT M ps) {low : Ty → LK → Ty → Bool} {w : ArgWit}
     (hok : w.ok D low = true) {p : TRef × (Ty → Bool)} (hp : p ∈ ps) (ht : w.t = p.1)
-    (hd : w.det = p.2 w.T)
+    (hd : w.det = p.2 w.T) (hy : w.typ = false)
     (hE : ∃ E, CtxOk D O Ps K C CT M [] w.ctx E) : WitRef D O Ps K C CT M w := by
   simp only [ArgWit.ok, Bool.and_eq_true] at hok
   have hs := hok.1.1.1.1.1.2
@@ -113,7 +113,8 @@ theorem FnRefsOk.wit [Inox.Bridge.FunTyping] {D : List Data} {O : Oracle} {PW : 
   rw [ht, h1] at hs
   obtain ⟨E, hE⟩ := hE
   rw [has_type_sameClosed hTW hs [] E] at hfT
-  exact ⟨E, f, f', hE, by rw [ht]; exact ⟨hz, hA, ⟨hfT, hall⟩, hk⟩, fun h => hf _ (hd ▸ h)⟩
+  exact ⟨E, f, f', hE, by rw [ht]; exact ⟨hz, hA, ⟨hfT, hall⟩, hk⟩, fun h => hf _ (hd ▸ h),
+    fun h => by rw [hy] at h; cases h⟩
 
 theorem capKinds_ok {S : LSig} {C : Inox.Lowered.Codes} {Cd : Id → Value → Prop} {CT : DCodes}
     {kd : Id → LK} {bs vs : List Binding} : ∀ {as : List (Id × Id)} {ws : List Value},
@@ -431,7 +432,7 @@ theorem selClauses_hold (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hw :
 
 /-- The arguments that the steps of `r` name where a function value of one of the terms `ts` isn't of
 a type of `witTys`: those of the applications of the term, with the constants that may say
-that it isn't of the type. -/
+that it isn't of the type. A term of the type itself has no such arguments (`ArgWit.typ`). -/
 def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet native_String)
     (ts : List (TRef × (Ty → Bool))) : List ArgWit :=
   let D := dataOf r
@@ -441,19 +442,23 @@ def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet nat
   let A := (appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (linkVals R r L (callsI r)) []).map fun a =>
     (a, equalTerms es 3 a.z)
   ts.flatMap fun (t, det) => tys.flatMap fun (ctx, T) =>
-    if t.tenv.isEmpty && sameClosed t.tenv t.T (erase T) then A.flatMap fun (a, zs) =>
+    let cands (t : TRef) (det typ : Bool) : List ArgWit := A.flatMap fun (a, zs) =>
       if zs.contains t.z then
         match (appHead D a.s a.us.length t.k).bind (L.sig R).apps with
         | some (ks, _) => match argConsts a.us ks ((a.s.params.map Prod.snd).drop 1) with
-          | some xs => (choiceConsts r names a.c).map fun c => ⟨c, t, ctx, T, xs, det T⟩
+          | some xs => (choiceConsts r names a.c).map fun c => ⟨c, t, ctx, T, xs, det, typ⟩
           | none => []
         | none => []
       else []
+    if t.tenv.isEmpty && sameClosed t.tenv t.T (erase T) then cands t (det T) false
+    else if t.tenv.isEmpty && sameClosed [] t.T T then
+      ((eraseRef R t).map fun t' => cands t' false true).getD []
     else []
 
 theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.HashSet native_String}
     {ts : List (TRef × (Ty → Bool))} :
-    ∀ w ∈ witCands R r L names ts, ∃ p ∈ ts, w.t = p.1 ∧ w.det = p.2 w.T ∧
+    ∀ w ∈ witCands R r L names ts, ∃ p ∈ ts, ((w.t = p.1 ∧ w.det = p.2 w.T ∧ w.typ = false) ∨
+        (eraseRef R p.1 = some w.t ∧ w.det = false ∧ p.1.tenv = [] ∧ sameClosed [] p.1.T w.T = true)) ∧
       (w.ctx = [] ∨ ∃ t ∈ ts.map Prod.fst, t.tenv = [] ∧ w.ctx = t.ctx) := by
   intro w hw
   unfold witCands at hw
@@ -463,21 +468,43 @@ theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.Has
   obtain ⟨⟨t, det⟩, ht, hw⟩ := List.mem_flatMap.mp hw
   obtain ⟨⟨ctx, T⟩, hT, hw⟩ := List.mem_flatMap.mp hw
   simp only at hw
+  have key : ∀ {A : List (AppTerm × List SmtTerm)} {t : TRef} {det typ : Bool},
+      w ∈ (A.flatMap fun (a, zs) =>
+        if zs.contains t.z then
+          match (appHead (dataOf r) a.s a.us.length t.k).bind (L.sig R).apps with
+          | some (ks, _) => match argConsts a.us ks ((a.s.params.map Prod.snd).drop 1) with
+            | some xs => (choiceConsts r names a.c).map fun c => (⟨c, t, ctx, T, xs, det, typ⟩ : ArgWit)
+            | none => []
+          | none => []
+        else []) → w.t = t ∧ w.ctx = ctx ∧ w.T = T ∧ w.det = det ∧ w.typ = typ := by
+    intro A t det typ hw
+    obtain ⟨⟨a, zs⟩, -, hw⟩ := List.mem_flatMap.mp hw
+    split at hw
+    split at hw
+    swap
+    · cases hw
+    split at hw
+    swap
+    · cases hw
+    split at hw
+    swap
+    · cases hw
+    obtain ⟨c, -, rfl⟩ := List.mem_map.mp hw
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  split at hw
+  · obtain ⟨h1, h2, h3, h4, h5⟩ := key hw
+    exact ⟨_, ht, .inl ⟨h1, by rw [h4, h3], h5⟩, h2 ▸ witTys_ctx _ hT⟩
   split at hw
   swap
   · cases hw
-  obtain ⟨⟨a, zs⟩, -, hw⟩ := List.mem_flatMap.mp hw
-  split at hw
-  swap
-  · cases hw
-  split at hw
-  swap
-  · cases hw
-  split at hw
-  swap
-  · cases hw
-  obtain ⟨c, -, rfl⟩ := List.mem_map.mp hw
-  exact ⟨_, ht, rfl, rfl, witTys_ctx _ hT⟩
+  next hc =>
+  rw [Bool.and_eq_true, List.isEmpty_iff] at hc
+  cases he : eraseRef R t with
+  | none => simp [he] at hw
+  | some t' =>
+    simp only [he, Option.map_some, Option.getD_some] at hw
+    obtain ⟨h1, h2, h3, h4, -⟩ := key hw
+    exact ⟨_, ht, .inr ⟨by rw [h1]; exact he, h4, hc.1, by rw [h3]; exact hc.2⟩, h2 ▸ witTys_ctx _ hT⟩
 
 /-- The names that the constants of the arguments of `witsOf` don't have: those of the query, and those
 of the symbols that its model reads as false (`silents`). -/

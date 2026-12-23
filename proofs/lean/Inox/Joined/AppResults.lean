@@ -1469,7 +1469,7 @@ theorem fnRefs_hold [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW
         cases ht : R.total <;> simp_all) (kindE_ok hO (fkOf_ok false _)) hdec (ArgWit.parts hT)
       (by
         have h := domCheckP_sound hdom
-        cases ht : R.total <;> simpa [ht, totalFns] using h) (happ hd) hfT hn
+        cases ht : R.total <;> simpa [ht, totalFns] using h) (happ.1 hd) hfT hn
   · exact .inl ⟨_, List.mem_singleton_self _, h1⟩
 
 /-- The calls of typing symbols that the definitions of the script name, and those on the sets whose
@@ -1504,7 +1504,8 @@ their terms (`deepRefs`), where these hold values of the erased types by the typ
 and through the applications `A`. -/
 def deepSymRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (Y : List (List SmtTerm × TRef))
     (known : List TRef) (A : List AppTerm) : List (List SmtTerm × TRef) :=
-  deepRefs R r L V (argWays (appBuild R r L V Y A) R.total (linkKindTo R r L) known [] []) (symCalls r)
+  let ways := argWays (appBuild R r L V Y A) R.total (linkKindTo R r L) known [] []
+  deepRefs R r L V ways (symCalls r) ++ builtRefs R r L V ways (symCalls r)
 
 /-- The typings that the conditions of arguments read (`BuildSig.known`): those of the terms of the
 typing symbols (`symRefs`, `deepSymRefs`), and the typings `kn`. -/
@@ -1563,7 +1564,7 @@ def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × 
     (dropRefuted gs) ++ chosenClauses (typedScan R r L) ++
     let V := linkVals R r L J
     ws.flatMap fun w => witTyping (dataOf r) (sigsR r) (L.openTys R) (L.fnKindOk R) w ++
-      appFails R r L V (appTermsOf (dataOf r) (sigsR r) J ++ B) w
+      ((if w.typ then [.not w.con] else []) ++ appFails R r L V (appTermsOf (dataOf r) (sigsR r) J ++ B) w)
 
 theorem contractOk_interps (R : InputRead) (is : List Interpretation) (d : Contract) (θ : List Ty) :
     contractOk { R with interps := is } d θ = contractOk R d θ := by
@@ -1611,7 +1612,7 @@ theorem appStep_interps (known : List TRef) (ws : List ArgWit) (A : List AppTerm
 theorem deepSymRefs_interps (known : List TRef) (A : List AppTerm) :
     deepSymRefs { R with interps := is } r L V Y known A = deepSymRefs R r L V Y known A := by
   unfold deepSymRefs
-  rw [linkKindTo_interps, appBuild_interps, deepRefs_interps]
+  simp only [linkKindTo_interps, appBuild_interps, deepRefs_interps, builtRefs_interps]
 
 theorem knownRefs_interps (kn : List (List SmtTerm × TRef)) (known : List TRef) (A : List AppTerm) :
     knownRefs { R with interps := is } r L V kn known A = knownRefs R r L V kn known A := by
@@ -1721,12 +1722,20 @@ theorem deepSymRefs_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) (cmpTy_ok hO hTW)
       (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le
       (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY
-  exact deepRefs_ok hO hTW (sigOk_of_check hD hFo hsrc'.1.1.1.2) hFo hK hG (hM.1 1) hvals
-    (fun z k T A' hz N k' hN => argWays_ok (c := appBuild R r L V Y A) (bs := []) hO hTW
+  have hw' : ∀ z k T A', AtTy (dataOf r) M z A' → ∀ N k', (N, k') ∈ argWays (appBuild R r L V Y A) R.total
+      (linkKindTo R r L) known [] [] z k T A' →
+      (∃ g ∈ N, __smtx_model_eval M g = .Boolean true) ∨
+        ∃ v w, HoldsAt (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+          (linkCT O (linkCd O R.program) R L) M (.Env [] []) z k' T A' v w :=
+    fun z k T A' hz N k' hN => argWays_ok (c := appBuild R r L V Y A) (bs := []) hO hTW
       (fkOf_ok false _) hpr (fun _ _ _ _ => boolT_ok hO hRsp hTW hit)
       (linkApps_ok hO hRsp hTW hty hsrc hP hL hM hA)
       (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-      (linkKindTo_ok (r := r) hO hTW) hk (tenv := []) (ctx := []) trivial hz hN) _
+      (linkKindTo_ok (r := r) hO hTW) hk (tenv := []) (ctx := []) trivial hz hN
+  intro Gs t ht
+  rcases List.mem_append.mp ht with ht | ht
+  · exact deepRefs_ok hO hTW (sigOk_of_check hD hFo hsrc'.1.1.1.2) hFo hK hG (hM.1 1) hvals hw' _ _ _ ht
+  · exact builtRefs_ok (L := L) hvals hw' _ _ _ ht
 
 /-- The typings of `knownRefs` hold. -/
 theorem knownRefs_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
@@ -1858,6 +1867,32 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
   · exact appStep_ok hO hRsp hTW hty hsrc' hP hG hL hM hsat.1 hit (hVals J hJ) hY hrs
       hA ht hws G' t' hm
 
+/-- `WitRef` of a term that holds a function value of the type of `w`. -/
+theorem witRef_of_typed (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data} {K : CMap}
+    {C : Codes} {CT : DCodes} {M : SmtModel} {low : Ty → LK → Ty → Bool} {w : ArgWit}
+    (hok : w.ok D low = true) (hd : w.det = false) {t : TRef} (ht : RefHold D O R.program K C CT M t)
+    (he : eraseRef R t = some w.t) (hte : t.tenv = []) (hT : sameClosed [] t.T w.T = true)
+    (hE : ∃ E, CtxOk D O R.program K C CT M [] w.ctx E) : WitRef D O R.program K C CT M w := by
+  simp only [ArgWit.ok, Bool.and_eq_true] at hok
+  have hs := hok.1.1.1.1.1.2
+  unfold eraseRef at he
+  split at he
+  swap
+  · cases he
+  next hcond =>
+  simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.or_eq_true, Bool.not_eq_true'] at hcond
+  obtain ⟨⟨-, hfn⟩, htot⟩ := hcond
+  obtain ⟨bs, -, v, v', hz, hA, ⟨hvT, hall⟩, hvk⟩ := ht
+  obtain ⟨E, hE⟩ := hE
+  rw [hte] at hvT
+  have h1 := has_type_erase_isFn hO hTW hfn (fun h => htot.resolve_left (by simp [h])) hvT bs
+  rw [has_type_sameClosed hTW hT bs E] at hvT
+  cases w with | mk c t0 ctx T xs det typ => ?_
+  cases he
+  simp only [hte] at hs
+  rw [has_type_sameClosed hTW hs bs E] at h1
+  exact ⟨E, v, v', hE, ⟨hz, hA, ⟨h1, hall⟩, hvk⟩, fun h => by (rw [hd] at h; cases h), fun _ => hvT⟩
+
 /-- A term of function values is also one of the erasure of their type, where `eraseRef` gives it. -/
 theorem eraseRef_hold (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data} {K : CMap}
     {C : Codes} {CT : DCodes} {M : SmtModel} {t t' : TRef} (ht : RefHold D O R.program K C CT M t)
@@ -1936,6 +1971,14 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
           exact hG g g0 k T (openTys_find h).1,
           fun _ hv => typingGB_of_open (openTys_find h).2 hv⟩) (hM.1 1) (hws w hw)
         c hc
+    rcases List.mem_append.mp hc with hc | hc
+    · split at hc
+      · next hy =>
+        obtain ⟨-, -, -, -, -, ⟨-, ht⟩, -⟩ := hws w hw
+        rw [List.mem_singleton.mp hc]
+        simp only [__smtx_model_eval, ht hy]
+        rfl
+      · cases hc
     · exact appFails_hold hO hTW hty hsrc' hP hG hL hM hsat.1 (hVals J hJ) hA
         (hws w hw) c hc
   rcases List.mem_append.mp hc with hc | hc
