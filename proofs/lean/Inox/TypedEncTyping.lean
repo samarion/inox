@@ -27,42 +27,33 @@ open Inox.Semantics Inox.Bags
 
 theorem subst_params_types (s : List Param) : ∀ ps : List Param,
     subst_params s ps = subst_types s (param_types ps)
-  | [] => by simp [subst_params, param_types, subst_types]
-  | .Param _ t :: ps => by simp [subst_params, param_types, subst_types, subst_params_types s ps]
-
-theorem erase_all_append_types : ∀ (ts us : List Ty),
-    erase_all (append_types ts us) = append_types (erase_all ts) (erase_all us)
-  | [], _ => rfl
-  | t :: ts, us => by
-    show erase t :: erase_all (append_types ts us) = erase t :: _
-    rw [erase_all_append_types ts us]
+  | [] => rfl
+  | .Param _ t :: ps => by simp only [subst_params, param_types, subst_types, subst_params_types s ps]
 
 theorem subst_types_append_types (s : List Param) : ∀ ts us : List Ty,
     subst_types s (append_types ts us) = append_types (subst_types s ts) (subst_types s us)
-  | [], _ => by simp [append_types, subst_types]
-  | t :: ts, us => by simp [append_types, subst_types, subst_types_append_types s ts us]
+  | [], _ => rfl
+  | t :: ts, us => by
+    simp only [append_types, subst_types, subst_types_append_types s ts us]
 
-/-- A substitution, up to erasure, doesn't read refinements. -/
+/-- A substitution doesn't read refinements. -/
 theorem subst_of_refines (s : List Param) {T A : Ty} (h : Refines T A) :
     erase (subst_type s A) = erase (subst_type s T) := by
   induction h with
   | refl => rfl
   | refine _ ih => simp only [subst_type]; exact ih
   | tupleCons _ _ ih1 ih2 =>
-    simp only [subst_type, subst_types, erase, erase_all, Ty.TupleType.injEq] at ih2 ⊢; rw [ih1, ih2]
-  | bag _ ih => simp only [subst_type, erase, ih]
-  | set _ ih => simp only [subst_type, erase, ih]
-  | map _ _ ih1 ih2 => simp only [subst_type, erase, ih1, ih2]
-  | adt _ ih => simp only [subst_type, erase, Ty.TupleType.injEq] at ih ⊢; rw [ih]
-  | fn _ _ ih1 ih2 => simp only [subst_type, erase, Ty.TupleType.injEq] at ih1 ⊢; rw [ih1, ih2]
+    simp only [subst_type, subst_types, Ty.TupleType.injEq] at ih2 ⊢; rw [ih1, ih2]
+  | bag _ ih => simp only [subst_type, ih]
+  | set _ ih => simp only [subst_type, ih]
+  | map _ _ ih1 ih2 => simp only [subst_type, ih1, ih2]
+  | adt _ ih => simp only [subst_type, Ty.TupleType.injEq] at ih ⊢; rw [ih]
+  | fn _ _ ih1 ih2 => simp only [subst_type, Ty.TupleType.injEq] at ih1 ⊢; rw [ih1, ih2]
   | pi _ _ ih1 ih2 =>
-    simp only [subst_type, erase, Ty.TupleType.injEq] at ih1 ⊢
-    rw [subst_params_types, ← ih1, ih2]
+    simp only [subst_type, Ty.TupleType.injEq] at ih1 ⊢; rw [subst_params_types, ih1, ih2]
   | sigma _ ih =>
-    simp only [subst_type, erase, Ty.TupleType.injEq] at ih ⊢
-    rw [subst_params_types, ← ih, subst_types_append_types, erase_all_append_types,
-      erase_all_append_types]
-    simp [subst_types, erase_all]
+    simp only [subst_type, Ty.TupleType.injEq] at ih ⊢
+    rw [← ih, subst_types_append_types, subst_params_types]; rfl
 
 theorem encTy_scalar (N : Names) {t : Ty} (h : scalar_type t = true) : encTy N t = t := by
   cases t <;> simp_all [scalar_type, encTy]

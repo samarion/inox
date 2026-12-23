@@ -257,7 +257,8 @@ inductive Ann (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
   | set (u t : Ty) (xs : List Value) (ht : encTy N (erase t) = erase t ∨ noBag N (erase t) = true)
       (h : ∀ x ∈ xs, Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL u x) :
       Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (.SetType u) (.SetV t xs)
-  | bag (u t : Ty) (xs : List BagEntry) (ht : erase t = erase (T0 (K.bag (erase u))))
+  | bag (u t : Ty) (xs : List BagEntry) (hok : K.elemOk u = true)
+      (ht : erase t = erase (T0 (K.bag (erase u))))
       (h : ∀ x n, BagEntry.BagEntry x n ∈ xs → Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL u x) :
       Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (.BagType u) (.BagV t xs)
   | map (k w kt vt : Ty) (xs : List MapEntry) (d : Value)
@@ -442,7 +443,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
       (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
         (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
-    (hBK : ∀ t, BagKind S (K.bag (erase t)) (kindOf K t))
+    (hBK : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t))
     (hKS : ∀ i, KeyEq O (Pin fs cs ss is' eqv ft) (Dom (R i)) (E i))
     (hKP : ∀ i, KeyRel O P (R i) (E i))
     (hkR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v')
@@ -506,7 +507,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
     refine ⟨_, hr, hQ.set u t xs t' xs' hc0 hr fun x' hx' => ?_⟩
     obtain ⟨x, hx⟩ := mem_zip_right hl hx'
     exact (hxs x x' hx).2
-  | bag u t xs ht _ ih =>
+  | bag u t xs hok ht _ ih =>
     have hc0 := hc
     simp only [value_checks, Bool.and_eq_true] at hc
     have hcs := bag_check_mem hc.1.2
@@ -514,7 +515,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
     simp only [decide_eq_true_eq] at hdis
     have hRel : ∀ x x', Rel O P N R E T0 Ko S (kindOf K u) x x' → R (K.bag (erase u)) x x' := by
       intro x x' hx'
-      rcases hBK u with h | h
+      rcases hBK u hok with h | h
       · rw [h] at hx'; cases hx'; assumption
       · rw [h] at hx'; exact hkR _ _ _ hx'
     obtain ⟨ys, hys⟩ := entries_choose (Q := fun x y => R (K.bag (erase u)) x y ∧ Q u y) xs
@@ -634,7 +635,7 @@ theorem admitted_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_ty
       (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
         (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
-    (hBK : ∀ t, BagKind S (K.bag (erase t)) (kindOf K t))
+    (hBK : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t))
     (hKS : ∀ i, KeyEq O (Pin fs cs ss is' eqv ft) (Dom (R i)) (E i))
     (hKP : ∀ i, KeyRel O P (R i) (E i))
     (hkR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v')
