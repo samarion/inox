@@ -70,7 +70,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.
 theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
-    (hfd : fnKindsDeclaredCheck C R0 = true) (hfit : fitCheckQ C R0 = true) (hlc : litsCheck C R0 = true)
+    (hfd : fnKindsDeclaredCheck C R0 = true) (hfit : fitCheckQ C R0 = true)
     (hvc : valsPlainCheck C = true)
     (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true) (hdc : declCheck R0 = true)
     (hUD : UnintDecl C R0) (hIF : InstsFit C.names (K_of C) R0.program Re.program)
@@ -83,7 +83,7 @@ theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok 
     FnsForward O C R0 Re Ls :=
   fnsForward_of_fit hO hTW hok h hi hc hfc hfd (fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.2) hfit hlc hpl hdc hUD) (fitBase_of_Q hfit) hvc hpl har hdc hUD hIF hb hpf hef hL
+    exact h.1.1.1.1.1.1.1.2) hfit hUD) (fitBase_of_Q hfit) hvc hpl har hdc hUD hIF hb hpf hef hL
 end
 
 end Inox.BagInput

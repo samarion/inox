@@ -187,9 +187,10 @@ def polyPlain (C : Coverage) (f : Id) : Bool :=
   | none => false
 
 /-- The calls that the encoder takes: those of functions without type parameters, or whose bodies have
-elements of types that don't mention them (`polyPlain`), and of the others at erased type arguments. -/
-def callOkOf (C : Coverage) (g : Id) (tps : List Ty) : Bool :=
-  (polyOf C g).isNone || polyPlain C g || tysEq (erase_all tps) tps
+elements of types that don't mention them (`polyPlain`), and of the others at erased type arguments whose
+elements the encoder takes (`okTy`). -/
+noncomputable def callOkOf (C : Coverage) (g : Id) (tps : List Ty) : Bool :=
+  (polyOf C g).isNone || polyPlain C g || tysEq (erase_all tps) tps && tps.all (okTy C)
 
 /-- **Values of functions next to functions with type parameters whose bags mention them**: where the
 coverage has kinds of functions or uninterpreted functions, so that the input may hold closures, its functions with type parameters
