@@ -226,17 +226,17 @@ theorem typed_closure (hO : O.Sound) (hT : O.Answered) {ps : List Param} {b : Ex
 /-- A function that terminates, of a program with total functions, has a value at the arguments of
 the types of its parameters. -/
 theorem terminates_at (hO : O.Sound) (hT : O.Answered)
-    (hft : Inox.AsmConverse.ftOf Ps = .TotalFunctions) {f : Value} {ts : List Ty} {vs : List Value}
-    (h : O.function_terminates Ps (.Env [] []) f ts = true)
-    (tv : O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true) :
+    (hft : Inox.AsmConverse.ftOf Ps = .TotalFunctions) {vars : List Binding} {f : Value} {ts : List Ty} {vs : List Value}
+    (h : O.function_terminates Ps (.Env [] vars) f ts = true)
+    (tv : O.has_type Ps (.Env [] vars) (.TupleV vs) (.TupleType ts) = true) :
     ∃ n x, apply_with O O.answer Ps true n f vs = .Ok x := by
-  have c := (hT.det hO (q := .function_terminates Ps (.Env [] []) f ts) h).rhs hT.consistentC
+  have c := (hT.det hO (q := .function_terminates Ps (.Env [] vars) f ts) h).rhs hT.consistentC
   obtain ⟨_, _, _, _, _, ft⟩ := Ps
   simp only [Inox.AsmConverse.ftOf] at hft
   subst hft
   simp only [Oracle.rhsWith, decide_eq_true_eq] at c
   have c := c vs
-  have av : O.answer (.have_types _ (.Env [] []) vs ts) = true := (tupleV_iff hO hT).1 tv
+  have av : O.answer (.have_types _ (.Env [] vars) vs ts) = true := (tupleV_iff hO hT).1 tv
   rw [av] at c
   simpa using c
 
@@ -408,23 +408,28 @@ theorem all_same_nonpos {qa : Question → Bool} {Q : Program} {d : Int} (hd : d
     simp only [all_same_upto_with, same_upto_nonpos hd, all_same_nonpos hd h, Bool.and_self]
 
 open Classical in
-/-- The encodings of the functions of the input are congruent, where the functions of the input relate
-at arguments that relate in both directions, and their values and arguments are the same where those
-of their encodings are. -/
-theorem congr_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+/-- The encoding of a function of the input is congruent, where the function relates to it at arguments that
+relate in both directions, and its values and arguments are the same where those of the encoding are. Where
+bodies may have assumptions, the function has a value at each argument of its type. -/
+theorem congr_fwd_of (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) (hR : O.Respects)
     (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
-    (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
+    {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
     (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hsa : SameTy O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
-    (hres : SameTy O Ps P N R E T0 S u k) :
-    CongrFwd O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k) := by
+    (hres : SameTy O Ps P N R E T0 S u k) {f f' : Value} (hf : RelE O P N R E T0 S (.fn ks k) f f')
+    (hp : FnTyping.ParamsAre O (.Env [] []) ts f) (cg : O.congruent Ps f = true)
+    (res : ∀ vs n x, O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true →
+      apply_with O O.answer Ps true n f vs = .Ok x → O.has_type Ps (.Env [] []) x u = true)
+    (hA : S.asms = false ∨ ∀ vs, O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true →
+      ∃ n x, apply_with O O.answer Ps true n f vs = .Ok x) :
+    O.DetC QEquiv.SQ (.congruent P f') true := by
   have hO := hB.sound
   have hT := hB.typing
-  rintro f f' ⟨⟨g', hg, hE⟩, -⟩ tf
+  obtain ⟨g', hg, hE⟩ := hf
   obtain ⟨ps, body, tys, vars, ps', body', tys', vars', rfl, rfl, het, -⟩ := rel_fn_inv hO hg
-  obtain ⟨pg, fg, cg, mg⟩ := typed_closure hO hT tf
-  rw [hets] at pg
+  have pg : erase_all (O.resolve_all tys (param_types ps)) = ts := by
+    simpa only [FnTyping.ParamsAre, env_types, Inox.Bridge.resolve_all_empty hO, hets] using hp
   rw [pg] at het
   have al := hargs [] []
   rw [encTy] at al
@@ -478,10 +483,6 @@ theorem congr_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [hsame, implies_true, decide_true, Bool.and_self, Bool.not_true, Bool.false_or,
       Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true',
       decide_eq_false_iff_not] at c
-    have res : ∀ {vs n x}, O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true →
-        apply_with O O.answer Ps true n (.ClosureV ps body (.Env tys vars)) vs = .Ok x →
-        O.has_type Ps (.Env [] []) x u = true :=
-      fun tv e => (Inox.Joined.fht_with hO hT fg hT.consistentC e).2 ((tupleV_iff hO hT).1 tv)
     have fwdV := fun {n x} (e : apply_with O O.answer Ps true n (.ClosureV ps body (.Env tys vars)) vs =
       .Ok x) => apply_fwdE hB hSo hF ht hR hFt hg (Inox.Equivalent.eqv_refl _) hv hve hqa e
     have fwdW := fun {n x} (e : apply_with O O.answer Ps true n (.ClosureV ps body (.Env tys vars)) ws =
@@ -490,19 +491,42 @@ theorem congr_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     rcases c with hn | ⟨n, x, y, ⟨e1, e2⟩, hs⟩
     · refine .inl fun n x2 => ⟨fun e => ?_, fun e => ?_⟩
       · obtain ⟨m, x, ex⟩ := apply_backE hB hSo hF ht hR hg (Inox.Equivalent.eqv_refl _) hv hve hqa
-          (hA.imp id fun hft => terminates_at hO hT hft mg tv) e
+          (hA.imp id fun h => h _ tv) e
         exact absurd ex (hn m x).1
       · obtain ⟨m, x, ex⟩ := apply_backE hB hSo hF ht hR hg (Inox.Equivalent.eqv_refl _) hw hwe hqa
-          (hA.imp id fun hft => terminates_at hO hT hft mg tw) e
+          (hA.imp id fun h => h _ tw) e
         exact absurd ex (hn m x).2
     · obtain ⟨m1, x', x2, r1, hE1, ex⟩ := fwdV e1
       obtain ⟨m2, y', y2, r2, hE2, ey⟩ := fwdW e2
-      have su := (hres _ _ _ _ r1 r2 (res tv e1) (res tw e2)).ev hO hR hE1 hE2
+      have su := (hres _ _ _ _ r1 r2 (res _ _ _ tv e1) (res _ _ _ tw e2)).ev hO hR hE1 hE2
       refine .inr ⟨max m1 m2, x2, y2, ⟨ex _ (Int.le_max_left ..), ey _ (Int.le_max_right ..)⟩,
         fun m => ?_⟩
       rw [← su qa hqa m]
       exact hs m
   · simp [h3]
+
+/-- The encodings of the functions of the input are congruent, where the functions of the input relate
+at arguments that relate in both directions, and their values and arguments are the same where those
+of their encodings are. -/
+theorem congr_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) (hR : O.Respects)
+    (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
+    (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
+    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    (hsa : SameTy O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    (hres : SameTy O Ps P N R E T0 S u k) :
+    CongrFwd O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k) := by
+  rintro f f' ⟨hf, -⟩ tf
+  have hO := hB.sound
+  have hT := hB.typing
+  have hf0 := hf
+  obtain ⟨g', hg, -⟩ := hf0
+  obtain ⟨ps, body, tys, vars, _, _, _, _, rfl, -, -, -⟩ := rel_fn_inv hO hg
+  obtain ⟨pg, fg, cg, mg⟩ := typed_closure hO hT tf
+  exact congr_fwd_of hB hSo hF ht hR hFt hets hargs hsa hres hf
+    (by simpa only [FnTyping.ParamsAre, env_types, Inox.Bridge.resolve_all_empty hO] using pg) cg
+    (fun _ _ _ tv e => (Inox.Joined.fht_with hO hT fg hT.consistentC e).2 ((tupleV_iff hO hT).1 tv))
+    (hA.imp id fun hft _ tv => terminates_at hO hT hft mg tv)
 
 /-! ## Kinds without functions -/
 
