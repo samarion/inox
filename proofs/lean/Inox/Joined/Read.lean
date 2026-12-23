@@ -18,6 +18,7 @@ import Inox.Joined.ClosedEnv
 import Inox.TypeSubst
 import Inox.TypingClass
 import Inox.PropRead
+import Inox.PropLets
 import Inox.Extensional
 import Inox.BoundTyping
 import Inox.Lowered.TypingOf
@@ -3900,11 +3901,35 @@ theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
         | SigmaType _ _ => simp [FunTypedE] at h
         | _ => exact .inr (funTyped_plain hO h)
 
-/-- What the constraint `q` is after the steps of its simplification, if they hold. -/
+/-- Whether `v` is of a proposition: one itself, or a call of a function whose body is one. -/
+def InputRead.propValue (R : InputRead) (v : Expr) : Bool :=
+  Inox.PropRead.isPropE v || match v with
+    | .FunctionInvocation f _ _ =>
+      R.funs.any fun | .FunDef g _ _ _ _ b => g == f && Inox.PropRead.isPropE b
+    | _ => false
+
+/-- The constraint `q` with the propositions that its lets name in the places of the names. -/
+def InputRead.inlineLets (R : InputRead) (q : Expr) : Expr :=
+  Inox.PropLets.inlineProps R.propValue 1000 q
+
+/-- The constraints with the propositions that their lets name in the places of the names. -/
+def InputRead.queryProps (R : InputRead) : List Expr := R.query.map R.inlineLets
+
+theorem queryProps_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Program} {env : Env}
+    (h : ∀ q ∈ R.query, ∃ n, ftruth noGraph O P n env q = .Ok true) :
+    ∀ q ∈ R.queryProps, ∃ n, ftruth noGraph O P n env q = .Ok true := by
+  intro q hq
+  obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hq
+  obtain ⟨n, hn⟩ := h q0 hq0
+  exact ⟨n, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 q0 env true hn⟩
+
+/-- What the constraint `q` is after the steps of its simplification, if they hold, with the
+propositions that its lets name in the places of the names. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
-  match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => (Inox.LamBodies.stepsApplyXL R.ctors R.sorts R.funs R.extEq R.facts ss q).getD q
-  | none => q
+  R.inlineLets (match R.simps.find? (fun p => exprEq 1000 p.1 q) with
+    | some (_, ss) =>
+      (Inox.LamBodies.stepsApplyXL R.ctors R.sorts R.funs R.extEq R.facts ss q).getD q
+    | none => q)
 
 /-- The constraints after their simplifications. -/
 def InputRead.final (R : InputRead) : List Expr := R.query.map R.finalOf
@@ -3912,6 +3937,8 @@ def InputRead.final (R : InputRead) : List Expr := R.query.map R.finalOf
 theorem finalOf_refines {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (R : InputRead) (q : Expr) :
     Inox.Closures.RefinesT O R.program R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
+  refine Inox.Closures.refinesT_trans hO ?_ fun fuel env r _ h =>
+    ⟨fuel, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 _ env r h⟩
   split
   · next ss _ =>
     cases h : Inox.LamBodies.stepsApplyXL R.ctors R.sorts R.funs R.extEq R.facts ss q with

@@ -137,22 +137,30 @@ def BackHints.reSet (al : BackHints) (a : SmtTerm) (e : Expr) : Expr :=
   | some T => reBase T e
   | none => e
 
-/-- The assumptions of the conjuncts `ps`, in turn, around `b`: a `PropAssume` for a quantifier,
-which is a proposition, and an `Assume` for the others. -/
-def assumeEach : List Expr → Expr → Expr
-  | [], b => b
-  | .Forall qs q :: ps, b => .PropAssume (.Forall qs q) (assumeEach ps b)
-  | p :: ps, b => .Assume p (assumeEach ps b)
+/-- The quantifier that the condition `p` of an assumption says holds: `p` itself, or that of
+`p` where it is `true` under the assumption of one, as the source expressions name the truth of a
+quantifier. -/
+def forallOf : Expr → Option Expr
+  | .Forall qs q | .PropAssume (.Forall qs q) (.BooleanLiteral true) => some (.Forall qs q)
+  | _ => none
 
-/-- Whether `p` is a quantifier. -/
-def isForall : Expr → Bool
-  | .Forall _ _ => true
-  | _ => false
+/-- The assumption of `p` around `b`: a `PropAssume` of a quantifier (`forallOf`), which is a
+proposition, and an `Assume` of another condition. -/
+def assumeOf (p b : Expr) : Expr :=
+  match forallOf p with
+  | some q => .PropAssume q b
+  | none => .Assume p b
+
+/-- The assumptions of the conjuncts `ps`, in turn, around `b` (`assumeOf`). -/
+def assumeEach (ps : List Expr) (b : Expr) : Expr := ps.foldr assumeOf b
+
+/-- Whether `p` says that a quantifier holds (`forallOf`). -/
+def isForall (p : Expr) : Bool := (forallOf p).isSome
 
 mutual
 /-- The expression that the term `t` is read as. A term outside the fragment is read as `Error`,
 which no check accepts. An assumption is read from its mark (`markAssumes` of
-`Inox/Terms.lean`), as a `PropAssume` where it is a quantifier, which is a proposition, and as
+`Inox/Terms.lean`), as a `PropAssume` where it says that a quantifier holds (`forallOf`), and as
 the assumptions of its conjuncts in turn where it is a conjunction of which one is (`assumeEach`),
 and `mod` as `Modulo`, which is `Remainder` on integers. A constant of `gl` is read as a call of the
 function of no parameters of its name, and a call of a function of `al` as the application of its
@@ -163,14 +171,13 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | .Boolean b => .BooleanLiteral b
   | .ite (.xor c (.Boolean false)) a _ =>
     match backG tl al gl c with
-    | .Forall ps q => .PropAssume (.Forall ps q) (backG tl al gl a)
     | .And es =>
       if es.any isForall then assumeEach es (backG tl al gl a)
       else .Assume (.And es) (backG tl al gl a)
     | .PropAnd es =>
       if es.any isForall then assumeEach es (backG tl al gl a)
       else .Assume (.PropAnd es) (backG tl al gl a)
-    | p => .Assume p (backG tl al gl a)
+    | p => assumeOf p (backG tl al gl a)
   -- a variable of a `let` (`markVar` of `Inox/Terms.lean`), whose value is marked with its name
   | .ite (.xor (.eq (.String x) (.String _)) (.Boolean true)) _ _ => .Variable (idOf x)
   -- the body of a `let` (`markBody`), marked with its variables, whose values are those of

@@ -1851,6 +1851,65 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true)
   | 0, _, _, _, _, _, h, _ => by simp [holdsCheck] at h
   | n + 1, q, q', fuel, h0, hT, h, hq => by
+    -- a call of a function that is false is lowered as the body of the function
+    have hcall : ∀ (f : Id) (es : List Expr) (b' : Expr),
+        falseCallCheck S Pc τok Γ cg ω X f es b' = true →
+        ftruth noGraph O Ps fuel env (.FunctionInvocation f [] es) = .Ok false →
+        ∃ B' : Int, ∀ m, B' ≤ m → feval G O P m env' (.Not b') = .Ok (.BoolV true) := by
+      intro f es b' h hc'
+      unfold falseCallCheck at h
+      simp only [Bool.and_eq_true, List.any_eq_true] at h
+      obtain ⟨⟨e, he, hee⟩, hf⟩ := h
+      have hee := Inox.Lowered.exprEq_eq _ _ _ hee
+      subst hee
+      split at hf
+      · next ps body hinl =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hf
+        obtain ⟨-, hfc⟩ := hf
+        obtain ⟨tparams, hFS, -⟩ := hInl f ps body hinl
+        obtain ⟨v, hev, -⟩ := Inox.Closures.ftruth_vt hc'
+        have hev0 := hev
+        simp only [fevalA] at hev
+        split at hev
+        · next vs hvs =>
+          obtain ⟨hpos, bs, hbs, hbody⟩ := Lowered.fcall_inv rfl hFS hev
+          have hft : ftruth noGraph O Ps fuel
+              (Env.Env (bind_types tparams [] (env_types env)) bs) body = .Ok false :=
+            ftruth_of_leaf hO Inox.FLocal.asmC_local rfl
+              (hev0.trans ((Inox.FMono.feval_mono_all hO (by omega) body _).ok hbody).symm) hc'
+          have hE' : EnvOk G O P S.ctors C S.kinds Cd B (inlineCtx Γ ps es)
+              (Env.Env (bind_types tparams [] (env_types env)) bs) env' CT :=
+            envOk_inline hE hvs hbs
+          have hav : argVals O Ps env es = vs := argVals_eq hO h0 (by simp only [fevalA, hvs])
+          have hw : ∀ p ∈ wits O Ps cg ω (Env.Env (bind_types tparams [] (env_types env)) bs) body,
+              WitL S.ctors C env' p cg ω CT := by
+            intro p hp
+            apply hW _ he p
+            revert hFS hav
+            cases Ps with
+            | Program fns cs ss is eqs ft =>
+              intro hFS hav
+              obtain ⟨_, _, hl'⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams ps pts r body) := hFS
+              simp only [witsC, hl', hav, hbs, ite_true, List.zip_nil_right, instQ_nil]
+              exact hp
+          have hk : KeysIn CT (witKeys cg ω body) := by
+            have := hKW _ he
+            revert hFS this
+            cases Ps with
+            | Program fns cs ss is eqs ft =>
+              intro hFS this
+              obtain ⟨_, _, hl'⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams ps pts r body) := hFS
+              simpa only [witKeysP, witKeysC, hl', ite_true, List.zip_nil_right, instQ_nil] using this
+          obtain ⟨B1, h1⟩ :=
+            false_sound hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hPc hDK hBI hIH hRH hGFs hCg hTk 1000 _ _ body b'
+              fuel h0 (by cases tparams <;> simp [env_types, bind_types]) hE' hfc
+              hft hw hk
+          refine ⟨B1, fun f' hf' => ?_⟩
+          have := h1 f' hf'
+          simp [fevalA, feval_boolA, this]
+        · cases hev
+        · cases hev
+      · cases hf
     unfold holdsCheck at h
     simp only [Bool.or_eq_true] at h
     rcases h with ((h | h) | h) | h
@@ -2041,57 +2100,16 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         have := h1 f hf'
         simp [fevalA, feval_boolA, this]
       · next f es b' =>
-        simp only [Bool.and_eq_true, List.any_eq_true] at h
-        obtain ⟨⟨e, he, hee⟩, hf⟩ := h
-        have hee := Inox.Lowered.exprEq_eq _ _ _ hee
-        subst hee
-        split at hf
-        · next ps body hinl =>
-          simp only [Bool.and_eq_true, beq_iff_eq] at hf
-          obtain ⟨-, hfc⟩ := hf
-          obtain ⟨c, hc, hcv⟩ := not_ok
-            (Inox.FMono.ftruth_bool hq fun _ hv => feval_not_bool hv)
-          have hc' : feval noGraph O Ps fuel env (.FunctionInvocation f [] es) =
-              .Ok (.BoolV false) := by
-            cases c <;> simp_all
-          obtain ⟨tparams, hFS, -⟩ := hInl f ps body hinl
-          simp only [fevalA] at hc'
-          split at hc'
-          · next vs hvs =>
-            obtain ⟨hpos, bs, hbs, hbody⟩ := Lowered.fcall_inv rfl hFS hc'
-            have hE' : EnvOk G O P S.cmap C S.kinds Cd B (inlineCtx Γ ps es)
-                (Env.Env (bind_types tparams [] (env_types env)) bs) env' CT :=
-              envOk_inline hE hvs hbs
-            have hav : argVals O Ps env es = vs := argVals_eq hO h0 (by simp only [fevalA, hvs])
-            have hw : ∀ p ∈ wits O Ps cg ω (Env.Env (bind_types tparams [] (env_types env)) bs) body,
-                WitL S.cmap C env' p cg ω CT (dataWit S) := by
-              intro p hp
-              apply hW _ he p
-              revert hFS hav
-              cases Ps with
-              | Program fns cs ss is eqs ft =>
-                intro hFS hav
-                obtain ⟨_, _, hl'⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams ps pts r body) := hFS
-                simp only [witsC, hl', hav, hbs, ite_true, List.zip_nil_right, instQ_nil]
-                exact hp
-            have hk : KeysIn CT (witKeys cg ω body) := by
-              have := hKW _ he
-              revert hFS this
-              cases Ps with
-              | Program fns cs ss is eqs ft =>
-                intro hFS this
-                obtain ⟨_, _, hl'⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams ps pts r body) := hFS
-                simpa only [witKeysP, witKeysC, hl', ite_true, List.zip_nil_right, instQ_nil] using this
-            obtain ⟨B1, h1⟩ :=
-              false_sound hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hRH hGFs hCg hTk 1000 _ _ body b'
-                (fuel - 1) (by omega) (by cases tparams <;> simp [env_types, bind_types]) hE' hfc
-                (Inox.FMono.ftruth_of_bool hbody) hw hk
-            refine ⟨B1, fun f' hf' => ?_⟩
-            have := h1 f' hf'
-            simp [fevalA, feval_boolA, this]
-          · cases hc'
-          · cases hc'
-        · cases hf
+        obtain ⟨c, hc, hcv⟩ := not_ok
+          (Inox.FMono.ftruth_bool hq fun _ hv => feval_not_bool hv)
+        exact hcall f es b' h (Inox.FMono.ftruth_of_bool (by cases c <;> simp_all))
+      · next f es b' =>
+        refine hcall f es b' h ?_
+        rw [ftruthA] at hq
+        split at hq
+        · next c hc => cases c <;> simp_all
+        · cases hq
+        · cases hq
       · next x a b a1 a2 b' =>
         simp only [Bool.and_eq_true, Bool.or_eq_true, Option.any_eq_true] at h
         obtain ⟨⟨⟨⟨b0, hs, hb0⟩, h12⟩, hk⟩, hb⟩ := h
