@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypeParams
 import Inox.BagInput.PolyFns
+import Inox.EncPure
 
 /-!
 # Typing under a substitution of the type parameters
@@ -12,18 +13,30 @@ instance of `gt` (`Covers`), such as `gt.map (sinst σ)`.
 
 What it takes:
 - the annotations of the expression are substituted by `s'` as by `s` and then `σ`, up to erasure
-  (`annOk`), which holds for every type when `erase (subst_type s' t) = erase (subst_type σ
-  (subst_type s t))`;
+  (`anyE (fun _ => false) (annQ σ s s')`), which always holds for `s = []` and `s' = σ`
+  (`anyE_annQ_nil`), and for the instances of a function at type arguments and their images
+  (`anyE_annQ_zip`);
 - the contexts agree through `erase ∘ subst_type σ` (`CtxRel`);
 - the instances of both tables have the types of their functions at their type arguments
   (`SigOk`, from `instances_ok`), and those of `gt` as many type arguments as type parameters
-  (`Arity`);
-- the signatures of functions and the fields of constructors mention only their own type parameters
-  (`closedCheck`);
+  (`Arity`, from `arityCheck`);
+- the signatures of functions, the annotations of their bodies and the fields of constructors
+  mention only their own type parameters (`closedCheck`);
 - the checks that `type_of` makes of the types it computes, which a type parameter passes but its
   image under `σ` may not (`comparing`, `bag_elem_type`, `fo_type`, `eq_types` of the fields of
-  constructors of sorts with an equality), pass at the images under `σ` (`cmpE`). The typing of the
-  expression at `s'`, under any instances that `instances_ok` accepts, gives it (`cmpE_of_typed`).
+  constructors of sorts with an equality), pass at the images under `σ` (`cmpE`).
+
+**Two typings** (`type_of_rel`): if the expression also has a type `T0` at `s'` under any table
+`gt0` whose instances have the types of their functions, then `T0 = erase (subst_type σ T)`, and
+`cmpE` holds when the expression has no `PropAssume` (whose typing reads the unerased types of the
+context).
+
+**The substituted table** (`instances_ok_sinst`): `gt.map (sinst σ)` is accepted by `instances_ok`
+when `gt` is, `σ` is declared, and the comparisons of the bodies of the instances pass at `σ`
+(`BodiesCmp`, which `bodyCmp_of_typed` gives from a typing of the body at the images).
+
+**Bodies of lambdas** (`type_of_at_subst`, `type_of_at_subst_exists`), in the context `bodyCtx`
+(`lamBodyCtx` of `BagInput.LamChecks`): the two parts of `BagInput.LamSubst`.
 -/
 
 namespace Inox.TypeOfSubst
@@ -849,6 +862,10 @@ variable {P : Program} {gt gt' : List Instance} {σ s s' : List Param}
 include hs ha hs' hcv hcl
 
 set_option maxHeartbeats 10000000 in
+set_option linter.unusedSimpArgs false in
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
+set_option linter.unnecessarySeqFocus false in
 /-- The types under a substitution, at expressions below a size. -/
 theorem type_of_subst_lt : ∀ n : Nat,
     (∀ e ctx ctx', sizeOf e < n → anyE (fun _ => false) (annQ σ s s') e = false → CtxRel σ ctx ctx' →
@@ -1992,5 +2009,3763 @@ theorem type_of_subst_lt : ∀ n : Nat,
           hp es ctx ctx' k v (by omega) ha'.2 hctx hc.2 h3⟩
 
 end Main
+
+/-! ## Monotonicity of `anyE` in the annotation predicate -/
+
+section Mono
+variable {p : Expr → Bool} {q q' : Ty → Bool}
+
+theorem q_mono (hq : ∀ t, q' t = true → q t = true) (t : Ty) : q t = false → q' t = false := by
+  intro h
+  cases h' : q' t
+  · rfl
+  · rw [hq t h'] at h; cases h
+
+theorem any_mono (hq : ∀ t, q' t = true → q t = true) (ts : List Ty) : ts.any q = false → ts.any q' = false := by
+  simp only [List.any_eq_false]
+  intro h t ht h'
+  exact h t ht (hq t h')
+
+mutual
+theorem anyE_mono (hq : ∀ t, q' t = true → q t = true) : ∀ e : Expr, anyE p q e = false → anyE p q' e = false
+  | .Assume a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .Variable _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .Let _ a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a1
+    have := anyE_mono hq a2
+    simp_all
+  | .Application a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyL_mono hq a1
+    simp_all
+  | .Lambda a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a1
+    have := any_mono hq (param_types a0)
+    simp_all
+  | .Forall a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a1
+    have := any_mono hq (param_types a0)
+    simp_all
+  | .UninterpretedCall _ a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyL_mono hq a2
+    have := any_mono hq a1
+    simp_all
+  | .Error, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .FunctionInvocation _ a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyL_mono hq a2
+    have := any_mono hq a1
+    simp_all
+  | .IfExpr a0 a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    have := anyE_mono hq a2
+    simp_all
+  | .CharLiteral _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .BVLiteral _ _ _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .IntegerLiteral _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .FractionLiteral _ _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .FPLiteral _ _ _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .BooleanLiteral _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .StringLiteral _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .UnitLiteral, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .RoundNearestTiesToEven, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .RoundNearestTiesToAway, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .RoundTowardPositive, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .RoundTowardNegative, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .RoundTowardZero, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    simp_all
+  | .ADT _ a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyL_mono hq a2
+    have := any_mono hq a1
+    simp_all
+  | .IsConstructor a0 _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .ADTSelector a0 _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .Equals a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .And a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyL_mono hq a0
+    simp_all
+  | .Or a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyL_mono hq a0
+    simp_all
+  | .Implies a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .Not a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .StringConcat a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .SubString a0 a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    have := anyE_mono hq a2
+    simp_all
+  | .StringLength a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .Plus a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .Minus a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .UMinus a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .Times a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .Division a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .Remainder a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .Modulo a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .LessThan a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .GreaterThan a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .LessEquals a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .GreaterEquals a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .BVNot a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .BVAnd a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .BVOr a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .BVXor a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .BVShiftLeft a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .BVAShiftRight a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .BVLShiftRight a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .BVNarrowingCast a0 _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .BVWideningCast a0 _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .BVUnsignedToSigned a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .BVSignedToUnsigned a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .BVToInt a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .IntToBV _ _ a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a2
+    simp_all
+  | .FPEquals a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .FPAdd a0 a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    have := anyE_mono hq a2
+    simp_all
+  | .FPSub a0 a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    have := anyE_mono hq a2
+    simp_all
+  | .FPUMinus a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .FPFMA a0 a1 a2 a3, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    have := anyE_mono hq a2
+    have := anyE_mono hq a3
+    simp_all
+  | .FPMul a0 a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    have := anyE_mono hq a2
+    simp_all
+  | .FPDiv a0 a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    have := anyE_mono hq a2
+    simp_all
+  | .FPAbs a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .FPMax a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .FPMin a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .FPRound a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .Sqrt a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .FPCast _ _ a2 a3, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a2
+    have := anyE_mono hq a3
+    simp_all
+  | .FPFromBinary _ _ a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a2
+    simp_all
+  | .FPToBV _ _ a2 a3, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a2
+    have := anyE_mono hq a3
+    simp_all
+  | .FPToReal a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .FPLessThan a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .FPGreaterThan a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .FPLessEquals a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .FPGreaterEquals a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .FPIsZero a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .FPIsInfinite a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .FPIsNaN a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .FPIsNegative a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .FPIsPositive a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .FPIsNormal a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .FPIsSubnormal a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .Tuple a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyL_mono hq a0
+    simp_all
+  | .TupleSelect a0 _, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .FiniteSet a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyL_mono hq a0
+    have := q_mono hq a1
+    simp_all
+  | .SetAdd a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .ElementOfSet a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .SubsetOf a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .SetIntersection a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .SetUnion a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .SetDifference a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .FiniteBag a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyPairs_mono hq a0
+    have := q_mono hq a1
+    simp_all
+  | .BagAdd a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .MultiplicityInBag a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .BagIntersection a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .BagUnion a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .BagDifference a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .FiniteMap a0 a1 a2 a3, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyPairs_mono hq a0
+    have := anyE_mono hq a1
+    have := q_mono hq a2
+    have := q_mono hq a3
+    simp_all
+  | .MapApply a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .MapUpdated a0 a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    have := anyE_mono hq a2
+    simp_all
+  | .MapMerge a0 a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    have := anyE_mono hq a2
+    simp_all
+  | .PropAnd a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyL_mono hq a0
+    simp_all
+  | .PropOr a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyL_mono hq a0
+    simp_all
+  | .PropImplies a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .PropNot a0, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    simp_all
+  | .PropEquals a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .PropIf a0 a1 a2, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    have := anyE_mono hq a2
+    simp_all
+  | .PropAssume a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .ExtEquals a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .ExtElementOfSet a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+  | .ExtSubsetOf a0 a1, h => by
+    simp only [anyE, Bool.or_eq_false_iff] at h ⊢
+    have := anyE_mono hq a0
+    have := anyE_mono hq a1
+    simp_all
+theorem anyL_mono (hq : ∀ t, q' t = true → q t = true) : ∀ es : List Expr, anyL p q es = false → anyL p q' es = false
+  | [], _ => rfl
+  | e :: es, h => by
+    simp only [anyL, Bool.or_eq_false_iff] at h ⊢
+    exact ⟨anyE_mono hq e h.1, anyL_mono hq es h.2⟩
+theorem anyPairs_mono (hq : ∀ t, q' t = true → q t = true) :
+    ∀ es : List ExprPair, anyPairs p q es = false → anyPairs p q' es = false
+  | [], _ => rfl
+  | .ExprPair a b :: es, h => by
+    simp only [anyPairs, Bool.or_eq_false_iff] at h ⊢
+    exact ⟨⟨anyE_mono hq a h.1.1, anyE_mono hq b h.1.2⟩, anyPairs_mono hq es h.2⟩
+end
+
+mutual
+theorem anyE_ff : ∀ e : Expr, anyE (fun _ => false) (fun _ => false) e = false
+  | .Assume a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .Variable _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .Let _ a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a1
+    have := anyE_ff a2
+    simp_all
+  | .Application a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyL_ff a1
+    simp_all
+  | .Lambda a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a1
+    simp_all
+  | .Forall a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a1
+    simp_all
+  | .UninterpretedCall _ a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyL_ff a2
+    simp_all
+  | .Error => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .FunctionInvocation _ a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyL_ff a2
+    simp_all
+  | .IfExpr a0 a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    have := anyE_ff a2
+    simp_all
+  | .CharLiteral _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .BVLiteral _ _ _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .IntegerLiteral _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .FractionLiteral _ _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .FPLiteral _ _ _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .BooleanLiteral _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .StringLiteral _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .UnitLiteral => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .RoundNearestTiesToEven => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .RoundNearestTiesToAway => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .RoundTowardPositive => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .RoundTowardNegative => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .RoundTowardZero => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    simp_all
+  | .ADT _ a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyL_ff a2
+    simp_all
+  | .IsConstructor a0 _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .ADTSelector a0 _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .Equals a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .And a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyL_ff a0
+    simp_all
+  | .Or a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyL_ff a0
+    simp_all
+  | .Implies a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .Not a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .StringConcat a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .SubString a0 a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    have := anyE_ff a2
+    simp_all
+  | .StringLength a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .Plus a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .Minus a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .UMinus a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .Times a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .Division a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .Remainder a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .Modulo a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .LessThan a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .GreaterThan a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .LessEquals a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .GreaterEquals a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .BVNot a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .BVAnd a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .BVOr a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .BVXor a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .BVShiftLeft a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .BVAShiftRight a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .BVLShiftRight a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .BVNarrowingCast a0 _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .BVWideningCast a0 _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .BVUnsignedToSigned a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .BVSignedToUnsigned a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .BVToInt a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .IntToBV _ _ a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a2
+    simp_all
+  | .FPEquals a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .FPAdd a0 a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    have := anyE_ff a2
+    simp_all
+  | .FPSub a0 a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    have := anyE_ff a2
+    simp_all
+  | .FPUMinus a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .FPFMA a0 a1 a2 a3 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    have := anyE_ff a2
+    have := anyE_ff a3
+    simp_all
+  | .FPMul a0 a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    have := anyE_ff a2
+    simp_all
+  | .FPDiv a0 a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    have := anyE_ff a2
+    simp_all
+  | .FPAbs a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .FPMax a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .FPMin a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .FPRound a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .Sqrt a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .FPCast _ _ a2 a3 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a2
+    have := anyE_ff a3
+    simp_all
+  | .FPFromBinary _ _ a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a2
+    simp_all
+  | .FPToBV _ _ a2 a3 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a2
+    have := anyE_ff a3
+    simp_all
+  | .FPToReal a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .FPLessThan a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .FPGreaterThan a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .FPLessEquals a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .FPGreaterEquals a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .FPIsZero a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .FPIsInfinite a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .FPIsNaN a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .FPIsNegative a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .FPIsPositive a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .FPIsNormal a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .FPIsSubnormal a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .Tuple a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyL_ff a0
+    simp_all
+  | .TupleSelect a0 _ => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .FiniteSet a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyL_ff a0
+    simp_all
+  | .SetAdd a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .ElementOfSet a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .SubsetOf a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .SetIntersection a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .SetUnion a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .SetDifference a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .FiniteBag a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyPairs_ff a0
+    simp_all
+  | .BagAdd a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .MultiplicityInBag a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .BagIntersection a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .BagUnion a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .BagDifference a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .FiniteMap a0 a1 a2 a3 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyPairs_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .MapApply a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .MapUpdated a0 a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    have := anyE_ff a2
+    simp_all
+  | .MapMerge a0 a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    have := anyE_ff a2
+    simp_all
+  | .PropAnd a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyL_ff a0
+    simp_all
+  | .PropOr a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyL_ff a0
+    simp_all
+  | .PropImplies a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .PropNot a0 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    simp_all
+  | .PropEquals a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .PropIf a0 a1 a2 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    have := anyE_ff a2
+    simp_all
+  | .PropAssume a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .ExtEquals a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .ExtElementOfSet a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+  | .ExtSubsetOf a0 a1 => by
+    simp only [anyE, Bool.or_eq_false_iff]
+    have := anyE_ff a0
+    have := anyE_ff a1
+    simp_all
+theorem anyL_ff : ∀ es : List Expr, anyL (fun _ => false) (fun _ => false) es = false
+  | [] => rfl
+  | e :: es => by simp only [anyL, anyE_ff e, anyL_ff es, Bool.or_self]
+theorem anyPairs_ff : ∀ es : List ExprPair, anyPairs (fun _ => false) (fun _ => false) es = false
+  | [] => rfl
+  | .ExprPair a b :: es => by simp only [anyPairs, anyE_ff a, anyE_ff b, anyPairs_ff es, Bool.or_self]
+end
+
+end Mono
+
+/-! ## Two typings -/
+
+/-- `PropAssume`, which `cmpE` doesn't accept. -/
+def isPA : Expr → Bool
+  | .PropAssume _ _ => true
+  | _ => false
+
+theorem is_type_some {u : Ty} : ∀ {o : Option Ty}, is_type u o = true → o = some u
+  | some t, h => by simp only [is_type, decide_eq_true_eq] at h; rw [h]
+  | none, h => by simp [is_type] at h
+
+theorem orel_some (t : Ty) : ORel σ (some t) (some (sty σ t)) := fun _ h => by cases h; rfl
+
+theorem comparing_set_some {cs : List Constructor} {ss : List ADTSort} {o : Option Ty} {T : Ty}
+    (h : comparing_set cs ss o = some T) :
+    ∃ u, T = .SetType u ∧ o = some (.SetType u) ∧ comparable_type (comparable_sorts cs ss) u = true := by
+  unfold comparing_set at h
+  split at h
+  · rename_i u
+    simp only [comparing] at h
+    split at h
+    · cases h; exact ⟨u, rfl, rfl, by assumption⟩
+    · cases h
+  · cases h
+
+theorem set_op_some {a b : Option Ty} {T : Ty} (h : set_op_type a b = some T) :
+    ∃ u, T = .SetType u ∧ a = some (.SetType u) ∧ b = some (.SetType u) := by
+  unfold set_op_type at h
+  split at h
+  · split at h
+    · split at h
+      · rename_i h'; cases h; subst h'; exact ⟨_, rfl, rfl, rfl⟩
+      · cases h
+    · cases h
+  · cases h
+
+theorem bag_op_some {P : Program} {a b : Option Ty} {T : Ty} (h : bag_op_type P a b = some T) :
+    ∃ u, T = .BagType u ∧ a = some (.BagType u) ∧ b = some (.BagType u) ∧ bag_elem_type P u = true := by
+  unfold bag_op_type at h
+  split at h
+  · split at h
+    · split at h
+      · rename_i h'; cases h; obtain ⟨rfl, hb⟩ := h'; exact ⟨_, rfl, rfl, rfl, hb⟩
+      · cases h
+    · cases h
+  · cases h
+
+theorem is_some_some {o : Option Ty} (h : is_some_type o = true) : ∃ t, o = some t := by
+  cases o with
+  | none => simp [is_some_type] at h
+  | some t => exact ⟨t, rfl⟩
+
+theorem scalar_1_some {o : Option Ty} {t : Ty} (h : scalar_1 o = some t) : o = some t := by
+  cases o with
+  | none => simp [scalar_1] at h
+  | some u =>
+    simp only [scalar_1] at h
+    split at h
+    · exact h
+    · cases h
+
+theorem scalar_2_some {a b : Option Ty} {t : Ty} (h : scalar_2 a b = some t) : a = some t ∧ b = some t := by
+  cases a with
+  | none => simp [scalar_2] at h
+  | some u =>
+    cases b with
+    | none => simp [scalar_2] at h
+    | some v =>
+      simp only [scalar_2] at h
+      split at h
+      · rename_i hc; cases h; rw [hc.2]; exact ⟨rfl, rfl⟩
+      · cases h
+
+section Rel2
+variable {P : Program} {gt gt0 : List Instance} {σ s s' : List Param}
+  (hs : SigOk P gt) (ha : Arity P gt) (hs0 : SigOk P gt0) (hcl : closedCheck P = true)
+include hs ha hs0 hcl
+
+/-- The types of the instances that two tables find, at a key and at its image. -/
+theorem sig_rel {g : Id} {K : List Ty} {g0 g1 : Id} {us ts us0 ts0 : List Ty} {u u0 : Ty}
+    (hf : find_instance gt g K = some (.Instance g0 us ts u))
+    (hf0 : find_instance gt0 g (K.map (sty σ)) = some (.Instance g1 us0 ts0 u0)) :
+    erase_all ts0 = ts.map (sty σ) ∧ erase u0 = sty σ u := by
+  obtain ⟨us', ts', u', he, hm, hk, nm, tps, ids, pts, r, body, hl, e1, e2⟩ := sigAt hs hf
+  simp only [Instance.Instance.injEq] at he
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := he
+  have hlen : tps.length = K.length := by
+    rw [← hk, Inox.BagInput.length_erase_all]; exact ha _ _ _ _ hm _ _ _ _ _ _ hl
+  obtain ⟨hpt, hr, -⟩ := fnClosed_of hcl hl
+  obtain ⟨us1, ts1, u1, he1, -, -, nm', tps', ids', pts', r', body', hl', e1', e2'⟩ := sigAt hs0 hf0
+  simp only [Instance.Instance.injEq] at he1
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := he1
+  cases lookup_fun_det hl hl'
+  refine ⟨?_, ?_⟩
+  · rw [e1', ← sty_zips σ hlen hpt, ← map_sty_erase_all, ← e1, map_sty_erase_all]
+  · rw [e2', ← sty_zip σ hlen hr, ← sty_erase, ← e2, sty_erase]
+
+set_option maxHeartbeats 10000000 in
+set_option linter.unusedSimpArgs false in
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
+set_option linter.unnecessarySeqFocus false in
+/-- **Two typings**: an expression typed at `s` under `gt`, and at `s'` under any table whose instances
+have the types of their functions, has there the image under `σ` of its type; without `PropAssume`,
+the comparisons that `type_of` makes pass at the images (`cmpE`). -/
+theorem type_of_rel_lt : ∀ n : Nat,
+    (∀ e ctx ctx' T T0, sizeOf e < n → anyE (fun _ => false) (annQ σ s s') e = false →
+      CtxRel σ ctx ctx' → type_of P gt s ctx e = some T → type_of P gt0 s' ctx' e = some T0 →
+      T0 = sty σ T ∧ (anyE isPA (fun _ => false) e = false → cmpE P gt s σ ctx e = true)) ∧
+    (∀ es ctx ctx' ts ts0, sizeOf es < n → anyL (fun _ => false) (annQ σ s s') es = false →
+      CtxRel σ ctx ctx' → type_of_list P gt s ctx es = some ts → type_of_list P gt0 s' ctx' es = some ts0 →
+      ts0 = ts.map (sty σ) ∧ (anyL isPA (fun _ => false) es = false → cmpL P gt s σ ctx es = true)) ∧
+    (∀ es ctx ctx' k v, sizeOf es < n → anyPairs (fun _ => false) (annQ σ s s') es = false →
+      CtxRel σ ctx ctx' → type_of_pairs P gt s ctx k v es = true →
+      type_of_pairs P gt0 s' ctx' (sty σ k) (sty σ v) es = true →
+      anyPairs isPA (fun _ => false) es = false → cmpPairs P gt s σ ctx es = true)
+  | 0 => ⟨fun _ _ _ _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ _ _ _ h => absurd h (Nat.not_lt_zero _),
+      fun _ _ _ _ _ h => absurd h (Nat.not_lt_zero _)⟩
+  | n + 1 => by
+    obtain ⟨he, hl, hp⟩ := type_of_rel_lt n
+    refine ⟨fun e ctx ctx' T T0 hz ha' hctx h1 h2 => ?_, fun es ctx ctx' ts ts0 hz ha' hctx h1 h2 => ?_,
+      fun es ctx ctx' k v hz ha' hctx h1 h2 hq => ?_⟩
+    · have hcs : ∀ k ∈ progCs P, ctorClosed (program_sorts P) k = true := fun k hk => ctorClosed_of hcl hk
+      obtain ⟨fs, cs, ss, is', eqv, ft⟩ := P
+      simp only [progCs, program_sorts] at hcs
+      cases e
+      case Assume a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case Variable x =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of, erase_type_eq] at h1 h2
+        obtain ⟨a, ha1, rfl⟩ := Option.map_eq_some_iff.1 h1
+        have := hctx x
+        rw [ha1, h2] at this
+        simp only [Option.map_some, Option.some.injEq] at this
+        rw [sty_erase]; exact this
+      case Let y v b =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        cases hx : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx v with
+        | none => simp [hx] at h1
+        | some t =>
+        cases hy : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' v with
+        | none => simp [hy] at h2
+        | some u =>
+        obtain ⟨rfl, Cv⟩ := he v ctx ctx' t u (by omega) ha'.1 hctx hx hy
+        simp only [hx, hy] at h1 h2
+        obtain ⟨hT, Cb⟩ := he b _ _ T T0 (by omega) ha'.2 (hctx.cons y (erase_sty σ t)) h1 h2
+        refine ⟨hT, fun hq => ?_⟩
+        simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+        simp only [cmpE, Bool.and_eq_true, hx]
+        exact ⟨Cv hq.1, Cb hq.2⟩
+      case Application a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        cases hx : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp [hx] at h1
+        | some t =>
+        cases hy : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp [hy] at h2
+        | some u =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t u (by omega) ha'.1 hctx hx hy
+        simp only [hx, hy] at h1 h2
+        cases t <;> (try (simp at h1; done))
+        rename_i ts r
+        simp only [sty_fun] at h1 h2
+        cases hl1 : type_of_list (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp [hl1] at h1
+        | some ats =>
+        cases hl2 : type_of_list (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp [hl2] at h2
+        | some ats0 =>
+        obtain ⟨rfl, C1⟩ := hl a1 ctx ctx' ats ats0 (by omega) ha'.2 hctx hl1 hl2
+        simp only [hl1, hl2] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · split at h1
+          · split at h2
+            · cases h1; cases h2; rfl
+            · cases h2
+          · cases h1
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          simp [cmpE, C0 hq.1, C1 hq.2]
+      case Lambda a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        have hts := ann_map (σ := σ) (s := s) (s' := s') (ts := param_types a0) (fun t ht => by
+          have := List.any_eq_false.1 ha'.1 t ht; simpa [annQ] using this)
+        have hctx' := hctx.append (param_ids a0) (ts := erase_all (subst_types s (param_types a0)))
+          (ts' := erase_all (subst_types s' (param_types a0))) (by rw [hts, List.map_map, erase_comp_sty])
+        simp only [type_of] at h1 h2
+        cases hx : type_of (Program.Program fs cs ss is' eqv ft) gt s
+            (append_params (zip_params (param_ids a0) (erase_all (subst_types s (param_types a0)))) ctx) a1 with
+        | none => simp [hx] at h1
+        | some u =>
+        cases hy : type_of (Program.Program fs cs ss is' eqv ft) gt0 s'
+            (append_params (zip_params (param_ids a0) (erase_all (subst_types s' (param_types a0)))) ctx') a1 with
+        | none => simp [hy] at h2
+        | some u0 =>
+        obtain ⟨rfl, C1⟩ := he a1 _ _ u u0 (by omega) ha'.2 hctx' hx hy
+        simp only [hx, hy, Option.some.injEq] at h1 h2
+        subst h1; subst h2
+        refine ⟨by rw [hts]; simp, fun hq => ?_⟩
+        simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+        simp [cmpE, C1 hq.2]
+      case Forall a0 a1 =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case UninterpretedCall _ a1 a2 =>
+        simp [type_of] at h1
+      case Error  =>
+        simp [type_of] at h1
+      case FunctionInvocation g a1 a2 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        have hK := ann_map (σ := σ) (s := s) (s' := s') (ts := a1) (fun t ht => by
+          have := List.any_eq_false.1 ha'.1 t ht; simpa [annQ] using this)
+        simp only [type_of] at h1 h2
+        rw [hK] at h2
+        cases hf : find_instance gt g (erase_all (subst_types s a1)) with
+        | none => simp [hf] at h1
+        | some i =>
+        cases hf0 : find_instance gt0 g ((erase_all (subst_types s a1)).map (sty σ)) with
+        | none => simp [hf0] at h2
+        | some i0 =>
+        obtain ⟨g0, us, ts, u⟩ := i
+        obtain ⟨g1, us0, ts0, u0⟩ := i0
+        obtain ⟨e1, e2⟩ := sig_rel hs ha hs0 hcl hf hf0
+        simp only [hf, hf0] at h1 h2
+        cases hl1 : type_of_list (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
+        | none => simp [hl1] at h1
+        | some ats =>
+        cases hl2 : type_of_list (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a2 with
+        | none => simp [hl2] at h2
+        | some ats0 =>
+        obtain ⟨rfl, C1⟩ := hl a2 ctx ctx' ats ats0 (by omega) ha'.2 hctx hl1 hl2
+        simp only [hl1, hl2] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · split at h1
+          · split at h2
+            · cases h1; cases h2; rw [e2, sty_erase]
+            · cases h2
+          · cases h1
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          simp [cmpE, C1 hq.2]
+      case IfExpr a0 a1 a2 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        split at h1
+        · rename_i hb1
+          split at h2
+          · rename_i hb2
+            obtain ⟨-, Cc⟩ := he a0 ctx ctx' _ _ (by omega) ha'.1.1 hctx (is_type_some hb1) (is_type_some hb2)
+            by_cases het : is_error a1 = true
+            · simp only [het, ↓reduceDIte] at h1 h2
+              obtain ⟨hT, Cf⟩ := he a2 ctx ctx' T T0 (by omega) ha'.2 hctx h1 h2
+              refine ⟨hT, fun hq => ?_⟩
+              simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+              have : a1 = .Error := by cases a1 <;> simp_all [is_error]
+              subst this
+              simp [cmpE, Cc hq.1.1, Cf hq.2]
+            · by_cases hef : is_error a2 = true
+              · simp only [het, hef, ↓reduceDIte, Bool.false_eq_true] at h1 h2
+                obtain ⟨hT, Ct⟩ := he a1 ctx ctx' T T0 (by omega) ha'.1.2 hctx h1 h2
+                refine ⟨hT, fun hq => ?_⟩
+                simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+                have : a2 = .Error := by cases a2 <;> simp_all [is_error]
+                subst this
+                simp [cmpE, Cc hq.1.1, Ct hq.1.2]
+              · simp only [het, hef, ↓reduceDIte, Bool.false_eq_true] at h1 h2
+                cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+                | none => simp [hx1] at h1
+                | some t1 =>
+                cases hx2 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
+                | none => simp [hx1, hx2] at h1
+                | some t2 =>
+                cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+                | none => simp [hy1] at h2
+                | some u1 =>
+                cases hy2 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a2 with
+                | none => simp [hy1, hy2] at h2
+                | some u2 =>
+                obtain ⟨rfl, Ct⟩ := he a1 ctx ctx' _ _ (by omega) ha'.1.2 hctx hx1 hy1
+                obtain ⟨rfl, Cf⟩ := he a2 ctx ctx' _ _ (by omega) ha'.2 hctx hx2 hy2
+                simp only [hx1, hx2, hy1, hy2] at h1 h2
+                refine ⟨?_, fun hq => ?_⟩
+                · split at h1
+                  · split at h2
+                    · cases h1; cases h2; rfl
+                    · cases h2
+                  · cases h1
+                · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+                  simp [cmpE, Cc hq.1.1, Ct hq.1.2, Cf hq.2]
+          · cases h2
+        · cases h1
+      case CharLiteral _ =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case BVLiteral _ _ _ =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case IntegerLiteral _ =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case FractionLiteral _ _ =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case FPLiteral _ _ _ =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case BooleanLiteral _ =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case StringLiteral _ =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case UnitLiteral  =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case RoundNearestTiesToEven  =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case RoundNearestTiesToAway  =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case RoundTowardPositive  =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case RoundTowardNegative  =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case RoundTowardZero  =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case ADT c a1 a2 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        have hK := ann_map (σ := σ) (s := s) (s' := s') (ts := a1) (fun t ht => by
+          have := List.any_eq_false.1 ha'.1 t ht; simpa [annQ] using this)
+        simp only [type_of] at h1 h2
+        simp only [hK] at h2
+        cases hcs0 : ctor_sort cs c with
+        | none => simp [hcs0] at h1
+        | some s0 =>
+        simp only [hcs0] at h1 h2
+        cases hft : field_types cs ss s0 (erase_all (subst_types s a1)) c with
+        | none => simp [hft] at h1
+        | some fs0 =>
+        obtain ⟨fs', hft', hfs⟩ := field_types_map (σ := σ) hcs hft
+        simp only [hft, hft'] at h1 h2
+        cases hl1 : type_of_list (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
+        | none => simp [hl1] at h1
+        | some ats =>
+        cases hl2 : type_of_list (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a2 with
+        | none => simp [hl2] at h2
+        | some ats0 =>
+        obtain ⟨rfl, C1⟩ := hl a2 ctx ctx' ats ats0 (by omega) ha'.2 hctx hl1 hl2
+        simp only [hl1, hl2] at h1 h2
+        split at h1
+        · split at h2
+          · rename_i hc2
+            cases h1; cases h2
+            refine ⟨by simp, fun hq => ?_⟩
+            simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+            have hse := hc2.2
+            rw [hfs] at hse
+            simp only [cmpE, Bool.and_eq_true, C1 hq.2, true_and, adtOk, progCs, program_sorts, hcs0, hft]
+            rcases hse with hse | hse
+            · simp [hse]
+            · simp [hse]
+          · cases h2
+        · cases h1
+      case IsConstructor a0 _ =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case ADTSelector a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        cases hx : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp [hx] at h1
+        | some t =>
+        cases hy : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp [hy] at h2
+        | some u =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t u (by omega) ha' hctx hx hy
+        simp only [hx, hy] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · cases t <;> (try (simp at h1; done))
+          simp only at h1
+          simp only [sty_adt] at h2
+          rw [selector_type_map hcs h1] at h2
+          exact (Option.some.inj h2).symm
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          simp [cmpE, C0 hq]
+      case Equals a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case And a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        cases hl1 : type_of_list (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp [hl1] at h1
+        | some ats =>
+        cases hl2 : type_of_list (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp [hl2] at h2
+        | some ats0 =>
+        obtain ⟨rfl, C1⟩ := hl a0 ctx ctx' ats ats0 (by omega) ha' hctx hl1 hl2
+        simp only [hl1, hl2] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · split at h1
+          · split at h2
+            · cases h1; cases h2; simp
+            · cases h2
+          · cases h1
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          simp [cmpE, C1 hq]
+      case Or a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        cases hl1 : type_of_list (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp [hl1] at h1
+        | some ats =>
+        cases hl2 : type_of_list (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp [hl2] at h2
+        | some ats0 =>
+        obtain ⟨rfl, C1⟩ := hl a0 ctx ctx' ats ats0 (by omega) ha' hctx hl1 hl2
+        simp only [hl1, hl2] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · split at h1
+          · split at h2
+            · cases h1; cases h2; simp
+            · cases h2
+          · cases h1
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          simp [cmpE, C1 hq]
+      case Implies a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case Not a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case StringConcat a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case SubString a0 a1 a2 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        cases hx2 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t2 =>
+        cases hy2 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u2 =>
+        obtain ⟨rfl, C2⟩ := he a2 ctx ctx' t2 u2 (by omega) (by assumption) hctx hx2 hy2
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1, hx2]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case StringLength a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case Plus a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case Minus a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case UMinus a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case Times a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case Division a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case Remainder a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case Modulo a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case LessThan a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case GreaterThan a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case LessEquals a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case GreaterEquals a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BVNot a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BVAnd a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BVOr a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BVXor a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BVShiftLeft a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BVAShiftRight a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BVLShiftRight a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BVNarrowingCast a0 _ =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BVWideningCast a0 _ =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BVUnsignedToSigned a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BVSignedToUnsigned a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BVToInt a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case IntToBV _ _ a2 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a2 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a2 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPEquals a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPAdd a0 a1 a2 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        cases hx2 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t2 =>
+        cases hy2 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u2 =>
+        obtain ⟨rfl, C2⟩ := he a2 ctx ctx' t2 u2 (by omega) (by assumption) hctx hx2 hy2
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1, hx2]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPSub a0 a1 a2 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        cases hx2 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t2 =>
+        cases hy2 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u2 =>
+        obtain ⟨rfl, C2⟩ := he a2 ctx ctx' t2 u2 (by omega) (by assumption) hctx hx2 hy2
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1, hx2]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPUMinus a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPFMA a0 a1 a2 a3 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        split at h1
+        · rename_i c1
+          split at h2
+          · rename_i c2
+            obtain ⟨e1, e2⟩ := scalar_2_some h1
+            obtain ⟨f1, f2⟩ := scalar_2_some h2
+            obtain ⟨E, C1⟩ := he a1 ctx ctx' _ _ (by omega) (by assumption) hctx e1 f1
+            obtain ⟨-, C2⟩ := he a2 ctx ctx' _ _ (by omega) (by assumption) hctx e2 f2
+            obtain ⟨-, C0⟩ := he a0 ctx ctx' _ _ (by omega) (by assumption) hctx (is_type_some c1.1) (is_type_some c2.1)
+            obtain ⟨t, ht⟩ := is_some_some c1.2
+            obtain ⟨t', ht'⟩ := is_some_some c2.2
+            obtain ⟨-, C3⟩ := he a3 ctx ctx' _ _ (by omega) (by assumption) hctx (scalar_2_some ht).2 (scalar_2_some ht').2
+            refine ⟨E, fun hq => ?_⟩
+            simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+            try casesm* _ ∧ _
+            simp [cmpE, C0 ‹_›, C1 ‹_›, C2 ‹_›, C3 ‹_›]
+          · cases h2
+        · cases h1
+      case FPMul a0 a1 a2 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        cases hx2 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t2 =>
+        cases hy2 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u2 =>
+        obtain ⟨rfl, C2⟩ := he a2 ctx ctx' t2 u2 (by omega) (by assumption) hctx hx2 hy2
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1, hx2]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPDiv a0 a1 a2 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        cases hx2 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t2 =>
+        cases hy2 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u2 =>
+        obtain ⟨rfl, C2⟩ := he a2 ctx ctx' t2 u2 (by omega) (by assumption) hctx hx2 hy2
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1, hx2]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPAbs a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPMax a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPMin a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPRound a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case Sqrt a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPCast _ _ a2 a3 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        split at h1
+        · rename_i c1
+          split at h2
+          · rename_i c2
+            cases h1; cases h2
+            refine ⟨by simp, fun hq => ?_⟩
+            obtain ⟨-, C0⟩ := he a2 ctx ctx' _ _ (by omega) (by assumption) hctx (is_type_some c1.2.1) (is_type_some c2.2.1)
+            obtain ⟨t, ht⟩ := is_some_some c1.2.2
+            obtain ⟨t', ht'⟩ := is_some_some c2.2.2
+            obtain ⟨-, C1⟩ := he a3 ctx ctx' _ _ (by omega) (by assumption) hctx (scalar_1_some ht) (scalar_1_some ht')
+            simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+            try casesm* _ ∧ _
+            simp [cmpE, C0 ‹_›, C1 ‹_›]
+          · cases h2
+        · cases h1
+      case FPFromBinary _ _ a2 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        split at h1
+        · rename_i c1
+          split at h2
+          · rename_i c2
+            cases h1; cases h2
+            refine ⟨by simp, fun hq => ?_⟩
+            obtain ⟨t, ht⟩ := is_some_some c1.2
+            obtain ⟨t', ht'⟩ := is_some_some c2.2
+            obtain ⟨-, C1⟩ := he a2 ctx ctx' _ _ (by omega) (by assumption) hctx (scalar_1_some ht) (scalar_1_some ht')
+            simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+            try casesm* _ ∧ _
+            simp [cmpE, C1 ‹_›]
+          · cases h2
+        · cases h1
+      case FPToBV _ _ a2 a3 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        split at h1
+        · rename_i c1
+          split at h2
+          · rename_i c2
+            cases h1; cases h2
+            refine ⟨by simp, fun hq => ?_⟩
+            obtain ⟨-, C0⟩ := he a2 ctx ctx' _ _ (by omega) (by assumption) hctx (is_type_some c1.2.1) (is_type_some c2.2.1)
+            obtain ⟨t, ht⟩ := is_some_some c1.2.2
+            obtain ⟨t', ht'⟩ := is_some_some c2.2.2
+            obtain ⟨-, C1⟩ := he a3 ctx ctx' _ _ (by omega) (by assumption) hctx (scalar_1_some ht) (scalar_1_some ht')
+            simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+            try casesm* _ ∧ _
+            simp [cmpE, C0 ‹_›, C1 ‹_›]
+          · cases h2
+        · cases h1
+      case FPToReal a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        split at h1
+        · rename_i c1
+          split at h2
+          · rename_i c2
+            cases h1; cases h2
+            refine ⟨by simp, fun hq => ?_⟩
+            obtain ⟨t, ht⟩ := is_some_some c1
+            obtain ⟨t', ht'⟩ := is_some_some c2
+            obtain ⟨-, C1⟩ := he a0 ctx ctx' _ _ (by omega) (by assumption) hctx (scalar_1_some ht) (scalar_1_some ht')
+            simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+            try casesm* _ ∧ _
+            simp [cmpE, C1 ‹_›]
+          · cases h2
+        · cases h1
+      case FPLessThan a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPGreaterThan a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPLessEquals a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPGreaterEquals a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPIsZero a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPIsInfinite a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPIsNaN a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPIsNegative a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPIsPositive a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPIsNormal a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case FPIsSubnormal a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        clear he hl hp
+        simp only [hx0, hy0] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case Tuple a0 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        cases hl1 : type_of_list (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp [hl1, map_tuple_type] at h1
+        | some ats =>
+        cases hl2 : type_of_list (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp [hl2, map_tuple_type] at h2
+        | some ats0 =>
+        obtain ⟨rfl, C1⟩ := hl a0 ctx ctx' ats ats0 (by omega) ha' hctx hl1 hl2
+        simp only [hl1, hl2, map_tuple_type, Option.some.injEq] at h1 h2
+        subst h1; subst h2
+        refine ⟨by simp, fun hq => ?_⟩
+        simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+        simp [cmpE, C1 hq]
+      case TupleSelect a0 i =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        cases hx : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp [hx] at h1
+        | some t =>
+        cases hy : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp [hy] at h2
+        | some u =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t u (by omega) ha' hctx hx hy
+        simp only [hx, hy] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · cases t <;> simp only [reduceCtorEq] at h1
+          rename_i ts
+          simp only [sty_tuple] at h2
+          by_cases hi : (1:Int) ≤ i
+          · simp only [hi, ↓reduceDIte, type_at_map] at h1 h2
+            rw [h1] at h2
+            simp only [Option.map_some, Option.some.injEq] at h2
+            exact h2.symm
+          · simp only [hi, ↓reduceDIte, reduceCtorEq] at h1
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          simp [cmpE, C0 hq]
+      case FiniteSet a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        have hb : erase (subst_type s' a1) = sty σ (erase (subst_type s a1)) := ann_one (by simpa [annQ] using ha'.2)
+        simp only [type_of] at h1 h2
+        simp only [hb] at h2
+        cases hl1 : type_of_list (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp [hl1] at h1
+        | some ats =>
+        cases hl2 : type_of_list (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp [hl2] at h2
+        | some ats0 =>
+        obtain ⟨rfl, C1⟩ := hl a0 ctx ctx' ats ats0 (by omega) ha'.1 hctx hl1 hl2
+        simp only [hl1, hl2] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · split at h1
+          · split at h2
+            · cases h1; cases h2; simp
+            · cases h2
+          · cases h1
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          simp [cmpE, C1 hq.1]
+      case SetAdd a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case ElementOfSet a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case SubsetOf a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case SetIntersection a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        obtain ⟨u, rfl, h1', -⟩ := comparing_set_some h1
+        obtain ⟨u0, rfl, h2', hc0⟩ := comparing_set_some h2
+        obtain ⟨v, hv, e0, e1⟩ := set_op_some h1'
+        obtain ⟨v0, hv0, f0, f1⟩ := set_op_some h2'
+        cases hv; cases hv0
+        obtain ⟨E, C0⟩ := he a0 ctx ctx' _ _ (by omega) ha'.1 hctx e0 f0
+        obtain ⟨-, C1⟩ := he a1 ctx ctx' _ _ (by omega) ha'.2 hctx e1 f1
+        simp only [sty_set, Ty.SetType.injEq] at E
+        subst E
+        refine ⟨by simp, fun hq => ?_⟩
+        simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+        simp [cmpE, C0 hq.1, C1 hq.2, setCmp, e0, progCmp, progCs, program_sorts, hc0]
+      case SetUnion a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case SetDifference a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        obtain ⟨u, rfl, h1', -⟩ := comparing_set_some h1
+        obtain ⟨u0, rfl, h2', hc0⟩ := comparing_set_some h2
+        obtain ⟨v, hv, e0, e1⟩ := set_op_some h1'
+        obtain ⟨v0, hv0, f0, f1⟩ := set_op_some h2'
+        cases hv; cases hv0
+        obtain ⟨E, C0⟩ := he a0 ctx ctx' _ _ (by omega) ha'.1 hctx e0 f0
+        obtain ⟨-, C1⟩ := he a1 ctx ctx' _ _ (by omega) ha'.2 hctx e1 f1
+        simp only [sty_set, Ty.SetType.injEq] at E
+        subst E
+        refine ⟨by simp, fun hq => ?_⟩
+        simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+        simp [cmpE, C0 hq.1, C1 hq.2, setCmp, e0, progCmp, progCs, program_sorts, hc0]
+      case FiniteBag a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        have hb : erase (subst_type s' a1) = sty σ (erase (subst_type s a1)) := ann_one (by simpa [annQ] using ha'.2)
+        simp only [type_of] at h1 h2
+        simp only [hb] at h2
+        split at h1
+        · split at h2
+          · rename_i hc1 hc2
+            cases h1; cases h2
+            refine ⟨by simp, fun hq => ?_⟩
+            simp only [anyPairs, anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+            have C1 := hp a0 ctx ctx' _ _ (by omega) ha'.1 hctx hc1.2 (by simpa using hc2.2) hq.1
+            have hbe := hc2.1
+            rw [sty_erase] at hbe
+            simp [cmpE, C1, hbe]
+          · cases h2
+        · cases h1
+      case BagAdd a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case MultiplicityInBag a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case BagIntersection a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        obtain ⟨u, rfl, e0, e1, -⟩ := bag_op_some h1
+        obtain ⟨u0, rfl, f0, f1, hb0⟩ := bag_op_some h2
+        obtain ⟨E, C0⟩ := he a0 ctx ctx' _ _ (by omega) ha'.1 hctx e0 f0
+        obtain ⟨-, C1⟩ := he a1 ctx ctx' _ _ (by omega) ha'.2 hctx e1 f1
+        simp only [sty_bag, Ty.BagType.injEq] at E
+        subst E
+        refine ⟨by simp, fun hq => ?_⟩
+        simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+        simp [cmpE, C0 hq.1, C1 hq.2, bagCmp, e0, hb0]
+      case BagUnion a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        obtain ⟨u, rfl, e0, e1, -⟩ := bag_op_some h1
+        obtain ⟨u0, rfl, f0, f1, hb0⟩ := bag_op_some h2
+        obtain ⟨E, C0⟩ := he a0 ctx ctx' _ _ (by omega) ha'.1 hctx e0 f0
+        obtain ⟨-, C1⟩ := he a1 ctx ctx' _ _ (by omega) ha'.2 hctx e1 f1
+        simp only [sty_bag, Ty.BagType.injEq] at E
+        subst E
+        refine ⟨by simp, fun hq => ?_⟩
+        simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+        simp [cmpE, C0 hq.1, C1 hq.2, bagCmp, e0, hb0]
+      case BagDifference a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        obtain ⟨u, rfl, e0, e1, -⟩ := bag_op_some h1
+        obtain ⟨u0, rfl, f0, f1, hb0⟩ := bag_op_some h2
+        obtain ⟨E, C0⟩ := he a0 ctx ctx' _ _ (by omega) ha'.1 hctx e0 f0
+        obtain ⟨-, C1⟩ := he a1 ctx ctx' _ _ (by omega) ha'.2 hctx e1 f1
+        simp only [sty_bag, Ty.BagType.injEq] at E
+        subst E
+        refine ⟨by simp, fun hq => ?_⟩
+        simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+        simp [cmpE, C0 hq.1, C1 hq.2, bagCmp, e0, hb0]
+      case FiniteMap a0 a1 a2 a3 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        have hk : erase (subst_type s' a2) = sty σ (erase (subst_type s a2)) := ann_one (by simpa [annQ] using ha'.1.2)
+        have hv : erase (subst_type s' a3) = sty σ (erase (subst_type s a3)) := ann_one (by simpa [annQ] using ha'.2)
+        simp only [type_of] at h1 h2
+        simp only [hk, hv] at h2
+        cases hx : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp [hx] at h1
+        | some t =>
+        cases hy : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp [hy] at h2
+        | some u =>
+        obtain ⟨rfl, C0⟩ := he a1 ctx ctx' t u (by omega) ha'.1.1.2 hctx hx hy
+        simp only [hx, hy] at h1 h2
+        split at h1
+        · split at h2
+          · rename_i hc1 hc2
+            simp only [comparing] at h1 h2
+            split at h1
+            · split at h2
+              · rename_i hk2
+                cases h1; cases h2
+                refine ⟨by simp, fun hq => ?_⟩
+                simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+                have C1 := hp a0 ctx ctx' _ _ (by omega) ha'.1.1.1 hctx hc1.1 (by rw [← hk, ← hv]; exact hc2.1) hq.1.1.1
+                rw [sty_erase] at hk2
+                simp [cmpE, C1, C0 hq.1.1.2, hx, progCmp, progCs, program_sorts, hk2]
+              · cases h2
+            · cases h1
+          · cases h2
+        · cases h1
+      case MapApply a0 a1 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case MapUpdated a0 a1 a2 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        cases hx2 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t2 =>
+        cases hy2 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u2 =>
+        obtain ⟨rfl, C2⟩ := he a2 ctx ctx' t2 u2 (by omega) (by assumption) hctx hx2 hy2
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1, hx2]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case MapMerge a0 a1 a2 =>
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        try casesm* _ ∧ _
+        simp only [type_of] at h1 h2
+        cases hx0 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a0 with
+        | none => simp only [hx0] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t0 =>
+        cases hy0 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a0 with
+        | none => simp only [hx0, hy0] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u0 =>
+        obtain ⟨rfl, C0⟩ := he a0 ctx ctx' t0 u0 (by omega) (by assumption) hctx hx0 hy0
+        cases hx1 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a1 with
+        | none => simp only [hx0, hy0, hx1] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t1 =>
+        cases hy1 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a1 with
+        | none => simp only [hx0, hy0, hx1, hy1] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u1 =>
+        obtain ⟨rfl, C1⟩ := he a1 ctx ctx' t1 u1 (by omega) (by assumption) hctx hx1 hy1
+        cases hx2 : type_of (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2] at h1; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some t2 =>
+        cases hy2 : type_of (Program.Program fs cs ss is' eqv ft) gt0 s' ctx' a2 with
+        | none => simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2; (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        | some u2 =>
+        obtain ⟨rfl, C2⟩ := he a2 ctx ctx' t2 u2 (by omega) (by assumption) hctx hx2 hy2
+        clear he hl hp
+        simp only [hx0, hy0, hx1, hy1, hx2, hy2] at h1 h2
+        refine ⟨?_, fun hq => ?_⟩
+        · (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+        · simp only [anyE, isPA, Bool.or_eq_false_iff, Bool.false_or] at hq
+          try casesm* _ ∧ _
+          simp only [cmpE, Bool.and_eq_true, hx0, hx1, hx2]
+          (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all [scalar_1, scalar_2, boolean_of, is_type, is_some_type, set_op_type, bag_op_type, comparing_set, comparing, sty_scalar, cmpAt, setCmp, bagCmp, mapCmp, mapFo, progCmp, progCs, program_sorts, type_at_map]
+      case PropAnd a0 =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case PropOr a0 =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case PropImplies a0 a1 =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case PropNot a0 =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case PropEquals a0 a1 =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case PropIf a0 a1 a2 =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case PropAssume a0 a1 =>
+        refine ⟨?_, fun hq => by simp [anyE, isPA] at hq⟩
+        simp at hz
+        simp only [anyE, Bool.or_eq_false_iff, Bool.false_or] at ha'
+        simp only [type_of] at h1 h2
+        split at h1
+        · split at h2
+          · exact (he a1 ctx ctx' T T0 (by omega) ha'.2 hctx h1 h2).1
+          · cases h2
+        · cases h1
+      case ExtEquals a0 a1 =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case ExtElementOfSet a0 a1 =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+      case ExtSubsetOf a0 a1 =>
+        refine ⟨?_, fun _ => by simp [cmpE]⟩
+        simp only [type_of] at h1 h2
+        (try simp only [scalar_1, scalar_2, boolean_of, set_op_type, bag_op_type, comparing_set, comparing] at h1 h2); (repeat' split at h1) <;> (repeat' split at h2) <;> (try simp only [Option.some.injEq, reduceCtorEq] at h1 h2) <;> (try subst T) <;> (try subst T0) <;> (try subst_vars) <;> simp_all
+    · cases es with
+      | nil =>
+        simp only [type_of_list, Option.some.injEq] at h1 h2
+        subst h1; subst h2
+        exact ⟨rfl, fun _ => rfl⟩
+      | cons e es =>
+        simp at hz
+        simp only [anyL, Bool.or_eq_false_iff] at ha'
+        simp only [type_of_list] at h1 h2
+        cases hx : type_of P gt s ctx e with
+        | none => simp [hx] at h1
+        | some t =>
+        cases hy : type_of P gt0 s' ctx' e with
+        | none => simp [hy] at h2
+        | some u =>
+        cases hxl : type_of_list P gt s ctx es with
+        | none => simp [hx, hxl] at h1
+        | some ts1 =>
+        cases hyl : type_of_list P gt0 s' ctx' es with
+        | none => simp [hy, hyl] at h2
+        | some us1 =>
+        simp only [hx, hy, hxl, hyl, Option.some.injEq] at h1 h2
+        subst h1; subst h2
+        obtain ⟨rfl, C0⟩ := he e ctx ctx' t u (by omega) ha'.1 hctx hx hy
+        obtain ⟨rfl, C1⟩ := hl es ctx ctx' ts1 us1 (by omega) ha'.2 hctx hxl hyl
+        refine ⟨rfl, fun hq => ?_⟩
+        simp only [anyL, Bool.or_eq_false_iff] at hq
+        simp [cmpL, C0 hq.1, C1 hq.2]
+    · cases es with
+      | nil => simp [cmpPairs]
+      | cons pr es =>
+        obtain ⟨a, b⟩ := pr
+        simp at hz
+        simp only [anyPairs, Bool.or_eq_false_iff] at ha' hq
+        simp only [type_of_pairs, Bool.and_eq_true] at h1 h2
+        obtain ⟨-, C0⟩ := he a ctx ctx' _ _ (by omega) ha'.1.1 hctx (is_type_some h1.1.1) (is_type_some h2.1.1)
+        obtain ⟨-, C1⟩ := he b ctx ctx' _ _ (by omega) ha'.1.2 hctx (is_type_some h1.1.2) (is_type_some h2.1.2)
+        simp [cmpPairs, C0 hq.1.1, C1 hq.1.2, hp es ctx ctx' k v (by omega) ha'.2 hctx h1.2 h2.2 hq.2]
+
+end Rel2
+
+/-! ## Corollaries -/
+
+section Cor
+variable {P : Program} {gt gt0 gt' : List Instance} {σ s s' : List Param}
+
+theorem sty_nil (t : Ty) : sty σ (subst_type [] t) = sty σ t := by
+  rw [← sty_erase σ (subst_type [] t), erase_subst_nil, sty_erase]
+
+theorem sty_sty_nil (t : Ty) : sty σ (sty [] t) = sty σ t := by
+  show sty σ (erase (subst_type [] t)) = sty σ t
+  rw [sty_erase]; exact sty_nil t
+
+/-- At the substitution `[]` against `σ`, no annotation differs. -/
+theorem annQ_nil (σ : List Param) (t : Ty) : annQ σ [] σ t = false := by
+  simp only [annQ, Bool.not_eq_false', decide_eq_true_eq]
+  exact (sty_nil t).symm
+
+theorem anyE_annQ_nil (σ : List Param) (e : Expr) : anyE (fun _ => false) (annQ σ [] σ) e = false :=
+  anyE_mono (q := fun _ => false) (fun t h => by rw [annQ_nil] at h; cases h) e (anyE_ff e)
+
+/-- At the type arguments of an instance against their images, no annotation that mentions only the
+type parameters of the function differs. -/
+theorem annQ_zip {tps : List Id} {us : List Ty} (hl : tps.length = us.length) {t : Ty}
+    (h : tpsIn tps t = true) : annQ σ (zip_params tps us) (zip_params tps (us.map (sty σ))) t = false := by
+  simp only [annQ, Bool.not_eq_false', decide_eq_true_eq]
+  rw [sty_zip σ hl h]; rfl
+
+theorem anyE_annQ_zip {tps : List Id} {us : List Ty} (hl : tps.length = us.length) {body : Expr}
+    (hb : anyE (fun _ => false) (fun t => !tpsIn tps t) body = false) :
+    anyE (fun _ => false) (annQ σ (zip_params tps us) (zip_params tps (us.map (sty σ)))) body = false :=
+  anyE_mono (fun t h => by
+    cases h' : tpsIn tps t
+    · rfl
+    · rw [annQ_zip hl h'] at h; cases h) body hb
+
+/-- The context of the parameters, at `[]` and at `σ`. -/
+theorem ctxRel_params (ids : List Id) (pts : List Ty) :
+    CtxRel σ (zip_params ids (erase_all (subst_types [] pts))) (zip_params ids (erase_all (subst_types σ pts))) :=
+  fun x => ctxRel_zip x ids (by
+    rw [erase_all_substs, erase_all_substs, List.map_map, List.map_map]
+    exact List.map_congr_left (fun t _ => by simp only [Function.comp, erase_sty, sty_sty_nil]))
+
+theorem subst_params_map_erase (σ : List Param) : ∀ ctx : List Param,
+    (subst_params σ ctx).map erase = (param_types ctx).map (sty σ)
+  | [] => rfl
+  | .Param _ t :: ctx => by
+    simp only [subst_params, param_types, List.map_cons, subst_params_map_erase σ ctx]; rfl
+
+theorem subst_params_eq (s : List Param) : ∀ ctx : List Param,
+    subst_params s ctx = (param_types ctx).map (subst_type s)
+  | [] => rfl
+  | .Param _ t :: ctx => by simp only [subst_params, param_types, List.map_cons, subst_params_eq s ctx]
+
+/-- The context of captured values, at `[]` and at `σ`. -/
+theorem ctxRel_captured (ids : List Id) (ctx : List Param) :
+    CtxRel σ (zip_params ids (subst_params [] ctx)) (zip_params ids (subst_params σ ctx)) :=
+  fun x => ctxRel_zip x ids (by
+    rw [subst_params_map_erase, subst_params_eq, List.map_map]
+    exact List.map_congr_left (fun t _ => (sty_nil t).symm))
+
+/-- **Two typings of an expression**, at `s` under `gt` and at `s'` under `gt0`: the second type is the
+image under `σ` of the first, and the comparisons of the expression pass at `σ` if it has no
+`PropAssume`. -/
+theorem type_of_rel (hs : SigOk P gt) (ha : Arity P gt) (hs0 : SigOk P gt0) (hcl : closedCheck P = true)
+    {e : Expr} {ctx ctx' : List Param} {T T0 : Ty}
+    (hann : anyE (fun _ => false) (annQ σ s s') e = false) (hctx : CtxRel σ ctx ctx')
+    (h1 : type_of P gt s ctx e = some T) (h2 : type_of P gt0 s' ctx' e = some T0) :
+    T0 = sty σ T ∧ (anyE isPA (fun _ => false) e = false → cmpE P gt s σ ctx e = true) :=
+  (type_of_rel_lt hs ha hs0 hcl (sizeOf e + 1)).1 e ctx ctx' T T0 (Nat.lt_succ_self _) hann hctx h1 h2
+
+/-- **Typing under a substitution of the type parameters.** -/
+theorem type_of_subst (hs : SigOk P gt) (ha : Arity P gt) (hs' : SigOk P gt') (hcv : Covers σ gt gt')
+    (hcl : closedCheck P = true) {e : Expr} {ctx ctx' : List Param} {T : Ty}
+    (hann : anyE (fun _ => false) (annQ σ s s') e = false) (hctx : CtxRel σ ctx ctx')
+    (hc : cmpE P gt s σ ctx e = true) (h : type_of P gt s ctx e = some T) :
+    type_of P gt' s' ctx' e = some (sty σ T) :=
+  (type_of_subst_lt hs ha hs' hcv hcl (sizeOf e + 1)).1 e ctx ctx' (Nat.lt_succ_self _) hann hctx hc T h
+
+theorem arity_sinst (ha : Arity P gt) (σ : List Param) : Arity P (gt.map (sinst σ)) := by
+  intro g us ts u hm nm tps ids pts r body hl
+  obtain ⟨⟨g', us0, ts0, u0⟩, hm0, he⟩ := List.mem_map.1 hm
+  simp only [sinst, Instance.Instance.injEq] at he
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := he
+  rw [List.length_map]; exact ha _ _ _ _ hm0 _ _ _ _ _ _ hl
+
+theorem sigOk_sinst (hs : SigOk P gt) (ha : Arity P gt) (hcl : closedCheck P = true) (σ : List Param) :
+    SigOk P (gt.map (sinst σ)) := by
+  intro g us ts u hm
+  obtain ⟨⟨g', us0, ts0, u0⟩, hm0, he⟩ := List.mem_map.1 hm
+  simp only [sinst, Instance.Instance.injEq] at he
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := he
+  obtain ⟨nm, tps, ids, pts, r, body, hl, e1, e2⟩ := hs _ _ _ _ hm0
+  have hlen := ha _ _ _ _ hm0 _ _ _ _ _ _ hl
+  obtain ⟨hpt, hr, -⟩ := fnClosed_of hcl hl
+  refine ⟨nm, tps, ids, pts, r, body, hl, ?_, ?_⟩
+  · rw [erase_all_map_sty, ← map_sty_erase_all, e1, map_sty_erase_all, sty_zips σ hlen hpt]
+  · rw [erase_sty, ← sty_erase, e2, sty_erase, sty_zip σ hlen hr]
+
+/-- The comparisons of the bodies of the instances of a table pass at `σ`. -/
+def BodiesCmp (P : Program) (gt : List Instance) (σ : List Param) : Prop :=
+  ∀ g us ts u, Instance.Instance g us ts u ∈ gt → ∀ nm tps ids pts r body,
+    lookup_fun (progFuns P) g = .Ok (.FunDef nm tps ids pts r body) →
+    cmpE P gt (zip_params tps us) σ (zip_params ids ts) body = true
+
+theorem ids_fit_map (f : Ty → Ty) : ∀ (ids : List Id) (ts : List Ty),
+    ids_fit_exactly ids (ts.map f) = ids_fit_exactly ids ts
+  | [], [] => rfl
+  | [], _ :: _ => rfl
+  | _ :: _, [] => rfl
+  | _ :: ids, _ :: ts => by simp only [List.map_cons, ids_fit_exactly]; exact ids_fit_map f ids ts
+
+theorem declared_ctx_type {ss : List ADTSort} : ∀ {σ : List Param}, declared_params ss σ = true →
+    ∀ x u, ctx_type σ x = some u → declared_type ss u = true
+  | [], _, x, u, h => by simp [ctx_type] at h
+  | .Param y t :: σ, hd, x, u, h => by
+    simp only [declared_params, Bool.and_eq_true] at hd
+    simp only [ctx_type] at h
+    by_cases hxy : x = y
+    · simp only [hxy, ↓reduceDIte, Option.some.injEq] at h; subst h; exact hd.1
+    · simp only [hxy, ↓reduceDIte] at h; exact declared_ctx_type hd.2 x u h
+
+theorem declared_sty {ss : List ADTSort} (hd : declared_params ss σ = true) {t : Ty}
+    (ht : declared_type ss t = true) : declared_type ss (sty σ t) = true :=
+  declared_erase ss _ (declared_subst (declared_ctx_type hd) t ht)
+
+theorem declared_types_sty {ss : List ADTSort} (hd : declared_params ss σ = true) :
+    ∀ {ts : List Ty}, declared_types ss ts = true → declared_types ss (ts.map (sty σ)) = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [declared_types, Bool.and_eq_true, List.map_cons] at h ⊢
+    exact ⟨declared_sty hd h.1, declared_types_sty hd h.2⟩
+
+theorem instances_ok_cons (i : Instance) (l : List Instance) :
+    instances_ok P gt (i :: l) = (instances_ok P gt [i] && instances_ok P gt l) := by
+  obtain ⟨g, us, ts, u⟩ := i
+  simp only [instances_ok, Bool.and_true]
+
+theorem instances_ok_of_mem : ∀ {l : List Instance}, (∀ i ∈ l, instances_ok P gt [i] = true) →
+    instances_ok P gt l = true
+  | [], _ => rfl
+  | i :: l, h => by
+    have h1 := h i List.mem_cons_self
+    have h2 := instances_ok_of_mem (fun j hj => h j (List.mem_cons_of_mem _ hj))
+    rw [instances_ok_cons, h1, h2]; rfl
+
+/-- One instance of the substituted table. -/
+theorem inst_ok_sinst (hs : SigOk P gt) (ha : Arity P gt) (hcl : closedCheck P = true)
+    (hd : declared_params (program_sorts P) σ = true) (hb : BodiesCmp P gt σ)
+    {g : Id} {us ts : List Ty} {u : Ty} (hm : Instance.Instance g us ts u ∈ gt)
+    (h : instances_ok P gt [.Instance g us ts u] = true) :
+    instances_ok P (gt.map (sinst σ)) [sinst σ (.Instance g us ts u)] = true := by
+  have hs' := sigOk_sinst hs ha hcl σ
+  have hcv := covers_sinst σ gt
+  show instances_ok P _ [.Instance g (us.map (sty σ)) (ts.map (sty σ)) (sty σ u)] = true
+  obtain ⟨fs, cs, ss, is, eqv, ft⟩ := P
+  simp only [instances_ok, Bool.and_true] at h ⊢
+  split at h
+  · rename_i nm tps ids pts r body hl
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+    obtain ⟨⟨⟨hid, hdc⟩, e1, e2⟩, hty⟩ := h
+    have hlen := ha _ _ _ _ hm _ _ _ _ _ _ hl
+    obtain ⟨hpt, hr, hbd⟩ := fnClosed_of hcl hl
+    have hT := type_of_subst (s' := zip_params tps (us.map (sty σ))) (ctx' := zip_params ids (ts.map (sty σ)))
+      hs ha hs' hcv hcl (anyE_annQ_zip hlen hbd)
+      (fun x => ctxRel_zip x ids (by rw [List.map_map]; exact List.map_congr_left (fun t _ => erase_sty σ t)))
+      (hb _ _ _ _ hm _ _ _ _ _ _ hl) (is_type_some hty)
+    refine ⟨⟨⟨by rw [ids_fit_map]; exact hid, declared_types_sty hd hdc⟩, ?_, ?_⟩, ?_⟩
+    · rw [erase_all_map_sty, ← map_sty_erase_all, e1, map_sty_erase_all, sty_zips σ hlen hpt]
+    · rw [erase_sty, ← sty_erase, e2, sty_erase, sty_zip σ hlen hr]
+    · rw [hT]; simp [is_type, erase_sty, sty_erase]
+  · cases h
+
+/-- **The substituted table is a table of instances**, where `σ` is declared and the comparisons of
+the bodies of the instances pass at `σ`. -/
+theorem instances_ok_sinst (hok : instances_ok P gt gt = true) (ha : Arity P gt) (hcl : closedCheck P = true)
+    (hd : declared_params (program_sorts P) σ = true) (hb : BodiesCmp P gt σ) :
+    instances_ok P (gt.map (sinst σ)) (gt.map (sinst σ)) = true := by
+  apply instances_ok_of_mem
+  intro i hi
+  obtain ⟨i0, hm, rfl⟩ := List.mem_map.1 hi
+  obtain ⟨g, us, ts, u⟩ := i0
+  exact inst_ok_sinst (sigOk_of hok) ha hcl hd hb hm (Joined.instances_ok_mem hok _ hm)
+
+end Cor
+
+/-! ## The bodies of lambdas -/
+
+section Lam
+variable {P : Program} {gt gt0 : List Instance} {σ : List Param}
+
+/-- The context of the body of a lambda with parameters `ps` and captured values `ctx` at `sub`:
+`lamBodyCtx` of `BagInput.LamChecks`, unfolded. -/
+def bodyCtx (sub ps ctx : List Param) : List Param :=
+  append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps))))
+    (zip_params (param_ids ctx) (subst_params sub ctx))
+
+theorem ctxRel_bodyCtx (ps ctx : List Param) : CtxRel σ (bodyCtx [] ps ctx) (bodyCtx σ ps ctx) :=
+  (ctxRel_captured (param_ids ctx) ctx).append (param_ids ps) (by
+    rw [erase_all_substs, erase_all_substs, List.map_map, List.map_map]
+    exact List.map_congr_left (fun t _ => by simp only [Function.comp, erase_sty, sty_sty_nil]))
+
+/-- Each instance has as many type arguments as its function has type parameters, as a check. -/
+def arityCheck (P : Program) (gt : List Instance) : Bool :=
+  gt.all fun
+    | .Instance g us _ _ =>
+      match lookup_fun (progFuns P) g with
+      | .Ok (.FunDef _ tps _ _ _ _) => tps.length == us.length
+      | _ => true
+
+theorem arity_of (h : arityCheck P gt = true) : Arity P gt := by
+  intro g us ts u hm nm tps ids pts r body hl
+  have := List.all_eq_true.1 h _ hm
+  simp only [hl, beq_iff_eq] at this
+  exact this
+
+/-- **The type of a body at a substitution `σ`, under any table, is the image of its type at `[]`**,
+and the comparisons of the body pass at `σ` if it has no `PropAssume`. -/
+theorem type_of_at_subst (hok : instances_ok P gt gt = true) (ha : arityCheck P gt = true)
+    (hok0 : instances_ok P gt0 gt0 = true) (hcl : closedCheck P = true) {e : Expr} {ps ctx : List Param}
+    {U0 U : Ty} (h1 : type_of P gt [] (bodyCtx [] ps ctx) e = some U0)
+    (h2 : type_of P gt0 σ (bodyCtx σ ps ctx) e = some U) :
+    U = erase (subst_type σ U0) ∧
+      (anyE isPA (fun _ => false) e = false → cmpE P gt [] σ (bodyCtx [] ps ctx) e = true) :=
+  type_of_rel (sigOk_of hok) (arity_of ha) (sigOk_of hok0) hcl (anyE_annQ_nil σ e) (ctxRel_bodyCtx ps ctx) h1 h2
+
+/-- **A body typed at `[]` is typed at a declared substitution `σ`**, under the substituted table,
+when the comparisons of the body and of the bodies of the instances pass at `σ`. -/
+theorem type_of_at_subst_exists (hok : instances_ok P gt gt = true) (ha : arityCheck P gt = true)
+    (hcl : closedCheck P = true) (hd : declared_params (program_sorts P) σ = true) (hb : BodiesCmp P gt σ)
+    {e : Expr} {ps ctx : List Param} {U0 : Ty} (hc : cmpE P gt [] σ (bodyCtx [] ps ctx) e = true)
+    (h : type_of P gt [] (bodyCtx [] ps ctx) e = some U0) :
+    ∃ ge, instances_ok P ge ge = true ∧ type_of P ge σ (bodyCtx σ ps ctx) e = some (erase (subst_type σ U0)) :=
+  ⟨gt.map (sinst σ), instances_ok_sinst hok (arity_of ha) hcl hd hb,
+    type_of_subst (sigOk_of hok) (arity_of ha) (sigOk_sinst (sigOk_of hok) (arity_of ha) hcl σ)
+      (covers_sinst σ gt) hcl (anyE_annQ_nil σ e) (ctxRel_bodyCtx ps ctx) hc h⟩
+
+/-- The comparisons of the body of an instance pass at `σ` where the body is also typed at the images
+of the type arguments and of the types of the parameters, under any table. -/
+theorem bodyCmp_of_typed (hs : SigOk P gt) (ha : Arity P gt) (hs0 : SigOk P gt0) (hcl : closedCheck P = true)
+    {g : Id} {us ts : List Ty} {u : Ty} (hm : Instance.Instance g us ts u ∈ gt) {nm : Id} {tps ids : List Id}
+    {pts : List Ty} {r : Ty} {body : Expr} (hl : lookup_fun (progFuns P) g = .Ok (.FunDef nm tps ids pts r body))
+    {T T0 : Ty} (hT : type_of P gt (zip_params tps us) (zip_params ids ts) body = some T)
+    (hT0 : type_of P gt0 (zip_params tps (us.map (sty σ))) (zip_params ids (ts.map (sty σ))) body = some T0)
+    (hpa : anyE isPA (fun _ => false) body = false) :
+    cmpE P gt (zip_params tps us) σ (zip_params ids ts) body = true :=
+  (type_of_rel hs ha hs0 hcl (anyE_annQ_zip (ha _ _ _ _ hm _ _ _ _ _ _ hl) (fnClosed_of hcl hl).2.2)
+    (fun x => ctxRel_zip x ids (by rw [List.map_map]; exact List.map_congr_left (fun t _ => erase_sty σ t)))
+    hT hT0).2 hpa
+
+end Lam
 
 end Inox.TypeOfSubst
