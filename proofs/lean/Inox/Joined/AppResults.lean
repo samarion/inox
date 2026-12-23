@@ -207,7 +207,7 @@ def givenRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
 
 /-- The typings of the applications `A` of the function value of the term `t`, whatever the
 refinements of the parameters. -/
-def givenStep (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+def givenStep [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) (known : List TRef) (A : List AppTerm) (t : TRef) : List (List SmtTerm × TRef) :=
   match fnParts (bareParams t.T) with
   | none => []
