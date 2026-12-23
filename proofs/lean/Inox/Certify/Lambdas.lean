@@ -164,14 +164,14 @@ def srcFun (R : InputRead) (f : Id) : Option (List Id × Expr) :=
 
 /-- The expression of the input that the expression `e` of the query may be the lowering of: its
 variables are those that the link matches with those of `e`, and the functions that it calls are
-those that the link lowers to the functions that `e` calls, where `pre` and `ctx` are those of the
-link and `fn` gives the function of the input and its type arguments for each function of the
-query. It is only a candidate, which `capExprB` checks. -/
+those that the link lowers to the functions that `e` calls, at the type arguments of the instance,
+where `pre` and `ctx` are those of the link and `fns` gives the function of the input and the type
+arguments (`Link.callOf`). It is only a candidate, which `capExprB` checks. -/
 def unlink (pre : Id → Option Id) (ctx : Id → Option (Expr × LK))
-    (fn : Id → Option (Id × List Ty)) : Nat → Expr → Expr
+    (fns : Id → Option (Id × List Ty)) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, e =>
-    let re := unlink pre ctx fn n
+    let re := unlink pre ctx fns n
     let var (y : Id) : Expr := .Variable ((pre y).getD y)
     match e with
     | .Variable y => var y
@@ -194,10 +194,15 @@ def unlink (pre : Id → Option Id) (ctx : Id → Option (Expr × LK))
     | .Or es => .Or (es.map re)
     | .IfExpr c a b => .IfExpr (re c) (re a) (re b)
     | .FunctionInvocation g _ es =>
-      match fn g with
-      | some (f, tps) => .FunctionInvocation f tps (es.map re)
+      match fns g with
+      | some (f, θ) => .FunctionInvocation f θ (es.map re)
       | none => e
     | e => e
+
+/-- The function of the input that is lowered to the function `g` of the query, with the type
+arguments of its instance. -/
+def _root_.Inox.Joined.Link.callOf (L : Link) (g : Id) : Option (Id × List Ty) :=
+  (L.φ.find? (·.2 == g)).map fun (h, _) => (L.fn h, (L.θs.lookup h).getD [])
 
 /-- The term `u` of the type `T` is that of an expression of the query to which an expression of the
 input is lowered at the kind `k` that always has a value (`classOf`), as a variable that the link
@@ -205,8 +210,7 @@ matches with one of the input, or a tuple of such variables. -/
 def capExprB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (k : LK) (T : Ty) (u : SmtTerm) : Bool :=
   let e' := Inox.Bridge.backG ((D.filter (·.tuple)).map fun d => nm d.name) {} [] u
-  let e := unlink L.pre (L.ctx R) (fun g => (L.φ.find? (·.2 == g)).map fun (h, _) =>
-    (L.fn h, (L.θs.lookup h).getD [])) 1000 e'
+  let e := unlink L.pre (L.ctx R) L.callOf 1000 e'
   decide (tr D S Γ e' = u) &&
     (match infer D S Γ e' with
       | some k' => tyBeq k'.ty T
@@ -252,13 +256,16 @@ def capTermB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : Lis
     S.any fun s => !s.prop && tyBeq s.ret T &&
       decide (u = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs u)) &&
       decide ((s.params.map Prod.fst).Nodup) &&
-      R.funs.any fun | .FunDef f _ _ _ _ _ => match (L.sig R).funs f none with
+      L.φ.any fun (h, _) =>
+        let f := L.fn h
+        let θ := (L.θs.lookup h).getD []
+        match (L.sig R).funAt f θ with
         | some (g, ks, _) => g == s.name && decide (ks.length = s.params.length) &&
           decide ((smtArgs u).length = s.params.length) &&
           (classOf (srcFun R) 1000 ((s.params.map Prod.fst).zip (ks.map ValClass.ofKind))
-            (.FunctionInvocation f [] ((s.params.map Prod.fst).map .Variable))).isSome &&
+            (.FunctionInvocation f θ ((s.params.map Prod.fst).map .Variable))).isSome &&
           lowersCheck (L.sig R) 1000 (varsCtx ((s.params.map Prod.fst).zip ks))
-            (.FunctionInvocation f [] ((s.params.map Prod.fst).map .Variable))
+            (.FunctionInvocation f θ ((s.params.map Prod.fst).map .Variable))
             (.FunctionInvocation s.name [] ((s.params.map Prod.fst).map .Variable)) k &&
           (((smtArgs u).zip (ks.zip s.params)).all fun a => capTermB R L D S Γ Δ n a.2.1 a.2.2.2 a.1)
         | none => false
@@ -797,7 +804,7 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
       refine ⟨v', _, hvT, ?_, hh, hvk⟩
       rw [hu, ← hve, hl1]
     · simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
-      obtain ⟨s, hs, ⟨⟨⟨hsp, hsT⟩, hu⟩, hnd⟩, ⟨f, _, _, _, _, _⟩, -, h⟩ := h
+      obtain ⟨s, hs, ⟨⟨⟨hsp, hsT⟩, hu⟩, hnd⟩, _, -, h⟩ := h
       cases tyBeq_eq _ _ hsT
       split at h
       swap
