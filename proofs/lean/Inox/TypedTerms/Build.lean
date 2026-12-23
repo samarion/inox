@@ -1523,7 +1523,7 @@ theorem mapAlts_ok (hrp : C.Plain) (hvals : ValsOk c.data M c.vals)
 
 omit hO hTW in
 /-- The negation that `boolNeg` gives of a predicate holds, or the predicate does. -/
-theorem boolNeg_ok {P : Program} (hpr : PredEvalOk c.data O P c.names C CT M c.pr)
+theorem boolNeg_ok {P : Program} (hpr : PredEvalOk noGraph c.data O P c.names C CT M c.pr)
     (hbl : BoolsOk c.data O P c.names C CT M c.bools) {tenv : List TypeBinding} {ctx : List CVar}
     {bs : List Binding} (hc : CtxOk c.data O P c.names C CT M tenv ctx bs) {p : Expr} {t : SmtTerm}
     (ht : t ∈ boolNeg c tenv ctx p) :
