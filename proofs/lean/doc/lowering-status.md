@@ -128,7 +128,8 @@ different. They take the lambdas that capture no variables and that the query na
 which `lams_of_checked` derives from the laws of the quotients in `Joined/QuotLamsOk.lean`), and reject other
 lambdas next to quotients. The certificates of these are refused too:
 
-- those whose query unfolds the typing of a map of quotients, whose keys and values the query names,
+- those with constant maps, as in the literals of maps with quotients as keys (Inox gives no certificates for
+  variables that are maps of quotients, whose typing it can't state to cvc5),
 - those that unfold a function whose results are sets, maps or function values, and that the query defines
   by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
 - those with an invariant on the sort of a quotient itself, or that construct values of a quotient, or have sets of

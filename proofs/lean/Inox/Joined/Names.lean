@@ -186,6 +186,9 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
       (pairsI I n f f').app (all es es')
     | .ADT c tps es, .ADT c' _ es' | .ADT c tps es, .Assume _ (.ADT c' _ es') =>
       ({ ctors := [(c, c')], cinsts := [(c, tps, c')] } : Names).app (all es es')
+    -- the class of a value of a quotient that the input constructs
+    | .ADT c tps es, .FunctionInvocation _ _ [.ADT c' _ es'] =>
+      ({ ctors := [(c, c')], cinsts := [(c, tps, c')] } : Names).app (all es es')
     | .BVUnsignedToSigned a, .BVUnsignedToSigned a' => pairsI I n a a'
     | .BVUnsignedToSigned a, e' => pairsI I n a e'
     | .BVSignedToUnsigned a, e' => pairsI I n a e'
@@ -875,6 +878,24 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     N.fields.filterMap fun (f, f') => match ctorOfField R.ctors f with
       | some (_, s) => if noInst s then some ((s, f), f') else none
       | none => none).eraseDups
+  -- the instances of the equivalences of quotients, which no expression of the input calls, and of the
+  -- functions that they call: those of the parameters of the type of the representation in the query
+  let eqvs := μp.filterMap fun (p : Ty × Id) => match p with
+    | (.ADTType s θ@(_ :: _), s') =>
+      (R.ctors.findSome? fun
+        | .Constructor c s0 _ => if s0 == s then sort_equality R.program c else none).bind fun f =>
+      ((findData D s').bind fun d => match d.ctors with
+        | [(_, [(_, T')])] => some T'
+        | _ => none).bind fun T' =>
+      (N.funs.find? fun (f0, g) => f0 == f && (sigsOf r.equations).any fun s =>
+        s.name == g && tysEqB (s.params.map Prod.snd) [T', T']).map fun (_, g) =>
+          (f, erase_all θ, g)
+    | _ => none
+  let E := if eqvs.isEmpty then {} else funPairs R (r.equations.map funOf) (R.funs.length + 1)
+    { funs := eqvs.map fun (f, _, g) => (f, g), finsts := eqvs }
+  let N := { N with
+    funs := N.funs ++ E.funs.filter fun p => !N.funs.contains p
+    finsts := N.finsts ++ E.finsts }
   -- the instances of the uninterpreted functions with type parameters, and of the functions
   -- with type parameters whose bodies call them with type arguments, of the types of the
   -- parameters of the functions of Logos that they are matched with
