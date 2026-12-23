@@ -53,21 +53,17 @@ theorem captured_typed_mono_of {c : List Param} : ∀ {bs : List Binding} {seen 
     have ih' : ∀ z a, Binding.Binding z a ∈ rest → ∀ t, value_checks O P gt L t a = true →
         value_checks O P gt' L t a = true := fun z a hm => ih z a (.tail _ hm)
     simp only [captured_typed] at h ⊢
-    split
-    · rename_i hy
-      rw [dif_pos hy] at h
+    by_cases hy : mem_id y seen = true
+    · simp only [hy, ↓reduceDIte] at h ⊢
       exact captured_typed_mono_of ih' h
-    · rename_i hy
-      rw [dif_neg hy, Bool.and_eq_true] at h
-      rw [Bool.and_eq_true]
+    · simp only [hy, ↓reduceDIte, Bool.false_eq_true, Bool.and_eq_true] at h ⊢
       refine ⟨?_, captured_typed_mono_of ih' h.2⟩
       have h1 := h.1
-      split at h1
-      · rename_i t ht; rw [ht]; exact ih y w (.head _) _ h1
-      · rename_i ht
-        split
-        · rename_i t ht'; exact absurd ht' (ht t)
-        · rfl
+      cases ht : ctx_type c y with
+      | none => rfl
+      | some t =>
+        simp only [ht] at h1 ⊢
+        exact ih y w (.head _) _ h1
 
 theorem values_check_mono_of : ∀ {ts : List Ty} {xs : List Value},
     (∀ a ∈ xs, ∀ t, value_checks O P gt L t a = true → value_checks O P gt' L t a = true) →

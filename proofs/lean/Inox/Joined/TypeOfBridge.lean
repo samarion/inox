@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LamTREval
+import Inox.Joined.LamTROracle
 import Inox.Joined.FreeVarsComplete
 
 /-!
@@ -66,6 +66,27 @@ theorem ebeqs_iff_r {as bs : List Ty} (hb : erase_all bs = bs) : ebeqs as bs = t
 
 theorem erase_sc' {T : Ty} (h : scalarTy T = true) : erase T = T := by
   cases T <;> first | rfl | cases h
+
+theorem sc1_inv' {r : Option Ty} {T : Ty} (h : sc1 r = some T) : r = some T ∧ scalarTy T = true := by
+  unfold sc1 at h; split at h
+  · split at h
+    · cases h; exact ⟨rfl, by assumption⟩
+    · cases h
+  · cases h
+
+theorem sc2_inv' {r1 r2 : Option Ty} {T : Ty} (h : sc2 r1 r2 = some T) :
+    r1 = some T ∧ r2 = some T ∧ scalarTy T = true := by
+  unfold sc2 at h; split at h
+  · split at h
+    · rename_i hc
+      cases h
+      simp only [Bool.and_eq_true] at hc
+      have := ebeq_sound hc.2
+      subst this
+      exact ⟨rfl, rfl, hc.1⟩
+    · cases h
+  · cases h
+
 
 theorem scalar_1_eq (a : Option Ty) : scalar_1 a = sc1 a := by
   cases a <;> simp [scalar_1, sc1, scalar_type_eq]
@@ -512,8 +533,8 @@ theorem tcE_erased {cs : List Constructor} {ss : List ADTSort} {GT : List (Id ×
       | (exact ih' hok (by omega))
       | (exact selTy_erased hok)
       | (cases hok; rfl)
-      | (exact erase_sc (sc2_inv hok).2.2)
-      | (exact erase_sc (sc1_inv hok).2)
+      | (exact erase_sc' (sc2_inv' hok).2.2)
+      | (exact erase_sc' (sc1_inv' hok).2)
       | (obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hok; rfl)
       | (obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hok; exact erase_erase _)
       | (cases hok; exact erase_erase _)
@@ -621,7 +642,7 @@ theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort
       ctxL_cons, ctxL_append, ctxL_zip, ctx_type_eq, erase_type_eq, scalar_1_eq, scalar_2_eq,
       boolean_of_eq, map_tuple_type_eq, is_error_eq, is_some_type_eq, all_boolean_eq,
       selector_type_eq, ctor_sort_eq, field_types_eq, invariant_ok_eq, sort_has_equality_eq,
-      eq_types_eq, eq_sorts_eq, subst_types_map, subst_type_eq, ctx_vars_eq, eq_vars_eq,
+      eq_type_eq, eq_types_eq, eq_sorts_eq, subst_types_map, subst_type_eq, ctx_vars_eq, eq_vars_eq,
       ← find_instance_eq, set_op_type, bag_op_type, bag_elem_type, dite_eq_ite, is_type_eq (u := Ty.BooleanType) rfl, is_type_eq (u := Ty.IntegerType) rfl,
       is_type_eq (u := Ty.StringType) rfl, is_type_eq (u := Ty.RoundingModeType) rfl]
     all_goals clear ih IHL
@@ -640,8 +661,10 @@ theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort
         · rcases hA : tcL cs ss (instL gt) (ctxL sub) (ctxL ctx) args with _ | As
           · rfl
           · simp [tysSame, ebeqs_eq_l (tcL_erased' hA)]
+    case succ.FiniteBag es base =>
+      rw [IHP _ (by omega) _ _ (erase_erase _) rfl]
+      simp only [Bool.and_eq_true]
     all_goals (repeat' split) <;> (simp_all)
-    all_goals (try rw [IHP _ (by omega) _ _ (erase_erase _) rfl] at *)
     all_goals clear IHP
     all_goals add_erased
     all_goals (try simp_all [ebeq_eq_l, ebeq_eq_r, ebeqs_eq_l, erase, erase_erase, tysSame, all_same_type_eq, type_at_eq'])
