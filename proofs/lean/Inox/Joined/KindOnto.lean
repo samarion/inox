@@ -129,7 +129,8 @@ theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List
         ontoTys τs dk fn ky (fieldsAt cs ss s Us c) = true)
     (hwrap : ∀ a c s, τ.lookup a = some c → τs.lookup a = some s → ∀ E w,
       O.has_type (programWithR D Rf eqs extra fe) E w (.ADTType s []) = true →
-        ∃ i tps, w = .ADTV c tps [.IntV i]) (hcoll : CollOfHas K.kinds Cd) :
+        ∃ i tps, w = .ADTV c tps [.IntV i]) (hcoll : ∃ Q, (∀ s Us, dom s Us = true → dk s Us = true → Q (nm s Us) = true) ∧
+      CollOfHas O (programWithR D Rf eqs extra fe) K C CT Cd Q) :
     ∀ n, DataOnto O (programWithR D Rf eqs extra fe) K C Cd CT τ τs dom nm E dk M n
   | 0 => ⟨fun _ _ _ _ _ _ h => absurd h (Nat.not_lt_zero _), hwrap, hcoll⟩
   | n + 1 => ⟨fun s Us hd hk E' w hs hw => by
