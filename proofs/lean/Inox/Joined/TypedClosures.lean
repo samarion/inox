@@ -7,8 +7,10 @@ import Inox.Joined.Stored
 
 A value of the type `T` is, for the proofs, one of `TCV` at `T` without its refinements: its
 closures, at any depth, have bodies that type check (`tcE`), and capture such values at their
-types. The values that `semantics.md` admits are such values (`tcv_of_admissible`), and they are
-related to themselves (`tcv_tr`): `TR` by its syntactic cases only.
+types. The semantics admits its closures (`admitted`), and its datatypes with an equality of their
+own carry the typing of this equality (`EqEv`). The values that `semantics.md` admits are
+equivalent to such values (`tcv_of_admissible`), and they are related to themselves (`tcv_tr`): `TR`
+by its syntactic cases only.
 -/
 
 namespace Inox.Joined
@@ -35,7 +37,7 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
   | tuple {Ts : List Ty} {xs : List Value} (h : TCVL O P Ts xs) : TCV O P (.TupleType Ts) (.TupleV xs)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs : List Value} {Fs : List Ty}
       (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TCVL O P (erase_all Fs) xs)
-      (hta : t = tps) :
+      (heq : sortEq (pSs P) s = true → EqEv P s tps Fs) (hta : t = tps) :
       TCV O P (.ADTType s tps) (.ADTV c t xs)
   | prop {e : Expr} {tys : List TypeBinding} {vs : List Binding} (Γ : List (Id × Ty))
       (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true) (hbd : CtxBound Γ vs e)
@@ -43,7 +45,8 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
       TCV O P .PropType (.PropV e (.Env tys vs))
   | set {T t : Ty} {xs : List Value} (h : TCVE O P T xs) (hok : storedOk T t xs = true) :
       TCV O P (.SetType T) (.SetV t xs)
-  | bag {T t : Ty} {xs : List BagEntry} (h : TCVB O P T xs) (ht : erase t = erase T) :
+  | bag {T t : Ty} {xs : List BagEntry} (h : TCVB O P T xs) (ht : erase t = erase T)
+      (hc : eqTy (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase T) = true) :
       TCV O P (.BagType T) (.BagV t xs)
   | map {K V k t : Ty} {xs : List MapEntry} {d : Value} (h : TCVM O P K V xs) (hd : TCV O P V d)
       (hok : storedOk K k (map_keys xs) = true ∧ erase t = erase V) :
@@ -57,7 +60,10 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
       (hbd : CtxBound Γ vs (.Lambda ps b))
       (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a)
-      (hag : TyAgree σ tys) :
+      (hag : TyAgree σ tys)
+      (hadm : admitted O P (.FunctionType
+        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+        (.ClosureV ps b (.Env tys vs)) = true) :
       TCV O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U))
         (.ClosureV ps b (.Env tys vs))
@@ -74,7 +80,7 @@ inductive TCVE (O : Oracle) (P : Program) : Ty → List Value → Prop where
 /-- Entries of bags of `TCV` at `T`. -/
 inductive TCVB (O : Oracle) (P : Program) : Ty → List BagEntry → Prop where
   | nil {T : Ty} : TCVB O P T []
-  | cons {T : Ty} {a : Value} {k : Int} {as : List BagEntry} (h : TCV O P T a)
+  | cons {T : Ty} {a : Value} {k : Int} {as : List BagEntry} (hk : 0 < k) (h : TCV O P T a)
       (t : TCVB O P T as) : TCVB O P T (.BagEntry a k :: as)
 /-- Entries of maps of `TCV` keys at `K` and values at `V`. -/
 inductive TCVM (O : Oracle) (P : Program) : Ty → Ty → List MapEntry → Prop where
@@ -92,27 +98,21 @@ instance : Syn none := ⟨fun _ h => by cases h⟩
 theorem LeafOk.syn {Ws : Oracle → Prop} (h : LeafOk Ws P l) : Syn l := ⟨fun L hL => (h L hL).1⟩
 
 section
--- semantics-joined only: `sorry`, until TCV.adt carries the typing of the custom equality
--- (`EqEv`), as the branch semantics-joined-closures adds
-set_option warningAsError false in
-theorem tcv_eqEv_todo (P : Program) (s : Id) (tps Fs : List Ty) :
-    sortEq (pSs P) s = true → EqEv P s tps Fs := sorry
-
 mutual
 /-- Values of type-checked closures are related to themselves, whatever the leaf relation, if it
 lets closures be related by their bodies and environments. -/
 theorem tcv_tr [hl : Syn l] : ∀ {T : Ty} {v : Value}, TCV O P T v → TRq Ws P l T v v
   | _, _, .base h => .base h
   | _, _, .tuple h => .tuple (tcvl_tr h)
-  | _, _, .adt hF h hta => .adt hF (tcvl_tr h) (tcv_eqEv_todo P _ _ _) hta
+  | _, _, .adt hF h heq hta => .adt hF (tcvl_tr h) heq hta
   | _, _, .prop Γ hfv hbd hval => .prop (hsd := ⟨fun L h => ⟨hl.out L h, hbd, hbd⟩⟩) Γ hfv (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
       (fun _ _ _ h => h)
   | _, _, .set h hok => .set (tcve_tr h) ⟨hok, hok⟩
-  | _, _, .bag h ht => .bag (hsd := ⟨fun _ _ => ht⟩) (tcvb_tr h)
+  | _, _, .bag h ht _ => .bag (hsd := ⟨fun _ _ => ht⟩) (tcvb_tr h)
   | _, _, .map h hd hok => .map (tcvm_tr h) (tcv_tr hd) ⟨hok.1, hok.1, hok.2⟩
   | _, _, .refine h => .refine (tcv_tr h)
-  | _, _, .clo GT hGT σ Γ hb hbd hval hag => .clo (hsd := ⟨fun L h => ⟨hl.out L h, hbd, hbd⟩⟩) GT hGT σ Γ hb (fun _ _ _ _ ha => by simp [ha])
+  | _, _, .clo GT hGT σ Γ hb hbd hval hag _ => .clo (hsd := ⟨fun L h => ⟨hl.out L h, hbd, hbd⟩⟩) GT hGT σ Γ hb (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
       (fun _ _ _ h => h) hag
 theorem tcvl_tr [hl : Syn l] : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TRLq Ws P l Ts xs xs
@@ -123,7 +123,7 @@ theorem tcve_tr [hl : Syn l] : ∀ {T : Ty} {xs : List Value}, TCVE O P T xs →
   | _, _, .cons h t => .cons (tcv_tr h) (tcve_tr t)
 theorem tcvb_tr [hl : Syn l] : ∀ {T : Ty} {xs : List BagEntry}, TCVB O P T xs → TRBq Ws P l T xs xs
   | _, _, .nil => .nil
-  | _, _, .cons h t => .cons (tcv_tr h) (tcvb_tr t)
+  | _, _, .cons _ h t => .cons (tcv_tr h) (tcvb_tr t)
 theorem tcvm_tr [hl : Syn l] : ∀ {K V : Ty} {xs : List MapEntry}, TCVM O P K V xs → TRMq Ws P l K V xs xs
   | _, _, _, .nil => .nil
   | _, _, _, .cons h hv t => .cons (tcv_tr h) (tcv_tr hv) (tcvm_tr t)
@@ -131,33 +131,56 @@ end
 
 end
 
-/-! ## Values of type-checked closures, whatever the oracle -/
+/-! ## Values of type-checked closures, in oracles that admit the same closures -/
 
 section
 variable {O O' : Oracle} {P : Program}
 
+/-- `O'` admits the closures that `O` does. -/
+class AdmitsAs (O O' : Oracle) (P : Program) : Prop where
+  adm : ∀ T v, admitted O P T v = true → admitted O' P T v = true
+
+instance admitsAs_refl : AdmitsAs O O P := ⟨fun _ _ h => h⟩
+
+set_option smartUnfolding false in
+/-- The closures that an oracle admits don't depend on its answers. -/
+theorem admitted_withAnswers (O : Oracle) (qa : Question → Bool) :
+    admitted (O.withAnswers qa) = admitted O := by
+  with_unfolding_all rfl
+
+instance admitsAs_withAnswers {qa : Question → Bool} : AdmitsAs O (O.withAnswers qa) P :=
+  ⟨fun T v h => by rwa [admitted_withAnswers]⟩
+
+instance admitsAs_of_withAnswers {qa : Question → Bool} : AdmitsAs (O.withAnswers qa) O P :=
+  ⟨fun T v h => by rwa [admitted_withAnswers] at h⟩
+
+instance admitsAs_withAnswers_both {qa qa' : Question → Bool} :
+    AdmitsAs (O.withAnswers qa) (O.withAnswers qa') P :=
+  ⟨fun T v h => by rwa [admitted_withAnswers] at h ⊢⟩
+
 mutual
-/-- `TCV` doesn't read the oracle. -/
-theorem tcv_oracle : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O' P T v
+/-- `TCV` reads the oracle only for the closures that the semantics admits. -/
+theorem tcv_oracle [AdmitsAs O O' P] : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O' P T v
   | _, _, .base h => .base h
   | _, _, .tuple h => .tuple (tcvl_oracle h)
-  | _, _, .adt hF h hta => .adt hF (tcvl_oracle h) hta
+  | _, _, .adt hF h heq hta => .adt hF (tcvl_oracle h) heq hta
   | _, _, .prop Γ hfv hbd hval => .prop Γ hfv hbd fun x T a hx ha => tcv_oracle (hval x T a hx ha)
   | _, _, .set h hok => .set (tcve_oracle h) hok
-  | _, _, .bag h ht => .bag (tcvb_oracle h) ht
+  | _, _, .bag h ht hc => .bag (tcvb_oracle h) ht hc
   | _, _, .map h hd hok => .map (tcvm_oracle h) (tcv_oracle hd) hok
   | _, _, .refine h => .refine (tcv_oracle h)
-  | _, _, .clo GT hGT σ Γ hb hbd hval hag => .clo GT hGT σ Γ hb hbd (fun x T a hx ha => tcv_oracle (hval x T a hx ha)) hag
-theorem tcvl_oracle : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TCVL O' P Ts xs
+  | _, _, .clo GT hGT σ Γ hb hbd hval hag hadm => .clo GT hGT σ Γ hb hbd
+      (fun x T a hx ha => tcv_oracle (hval x T a hx ha)) hag (AdmitsAs.adm _ _ hadm)
+theorem tcvl_oracle [AdmitsAs O O' P] : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TCVL O' P Ts xs
   | _, _, .nil => .nil
   | _, _, .cons h t => .cons (tcv_oracle h) (tcvl_oracle t)
-theorem tcve_oracle : ∀ {T : Ty} {xs : List Value}, TCVE O P T xs → TCVE O' P T xs
+theorem tcve_oracle [AdmitsAs O O' P] : ∀ {T : Ty} {xs : List Value}, TCVE O P T xs → TCVE O' P T xs
   | _, _, .nil => .nil
   | _, _, .cons h t => .cons (tcv_oracle h) (tcve_oracle t)
-theorem tcvb_oracle : ∀ {T : Ty} {xs : List BagEntry}, TCVB O P T xs → TCVB O' P T xs
+theorem tcvb_oracle [AdmitsAs O O' P] : ∀ {T : Ty} {xs : List BagEntry}, TCVB O P T xs → TCVB O' P T xs
   | _, _, .nil => .nil
-  | _, _, .cons h t => .cons (tcv_oracle h) (tcvb_oracle t)
-theorem tcvm_oracle : ∀ {K V : Ty} {xs : List MapEntry}, TCVM O P K V xs → TCVM O' P K V xs
+  | _, _, .cons hk h t => .cons hk (tcv_oracle h) (tcvb_oracle t)
+theorem tcvm_oracle [AdmitsAs O O' P] : ∀ {K V : Ty} {xs : List MapEntry}, TCVM O P K V xs → TCVM O' P K V xs
   | _, _, _, .nil => .nil
   | _, _, _, .cons h hv t => .cons (tcv_oracle h) (tcv_oracle hv) (tcvm_oracle t)
 end
