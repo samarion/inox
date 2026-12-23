@@ -150,6 +150,37 @@ theorem lowered_same {k : LK} (hk : repKind E k = true) {v w v' w' : Value}
   have e := (H.keeps.el (repKind_clK H.sub hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
   exact eq_of_canonD_plain H.dataOk H.plain hU h1 h2 (by simpa using e)
 
+/-- A value of a kind whose equality is kept is lowered to one value of a plain type. -/
+theorem lowered_unique {k : LK} (hk : repKind E k = true) {v v' w' : Value} (hv : Has K.kinds Cd k v)
+    (hv' : VK K C k v v' CT) (hw' : VK K C k v w' CT) {U : Ty} (hU : plainQField S U = true)
+    (h1 : HasV D v' U) (h2 : HasV D w' U) : v' = w' :=
+  lowered_same H hk hv hv hv' hw' (Inox.Quotient.veq_refl H.sound H.laws (H.reps.hasS hk hv)) hU h1 h2
+
+end
+
+section
+variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+
+/-- **The body of a function has the value that the graph answers**: where the graph of the query answers
+a call of a function of `Q.ans` whose results are of a kind whose equality is kept, in a plain type,
+the body of the function has the same value there. -/
+theorem QuotBase.body_eq {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
+    (H : QuotBase E O R r L Q es F) (hO : O.Sound) (hTW : O.TypingWF R.program) {g : Id}
+    (hg : Q.ans.contains g = true) {n : Int} {vs' : List Value} {w : Value}
+    (hc : fcall (linkGraph E O R r L Q es F) O (linkProgram R r L) n g [] [] vs' = .Ok w)
+    (hk : ∀ f o ks k, (L.sig R).funs f o = some (g, ks, k) → repKind es.contains k = true) {U : Ty}
+    (hU : plainQField (plainDatas (dataOf r)) U = true) (hw : HasV (dataOf r) w U)
+    (hb : ∀ params body bs m v', Inox.Encoded.FunIn g [] params body (linkProgram R r L) →
+      bind_all params vs' = .Ok bs →
+      feval (linkGraph E O R r L Q es F) O (linkProgram R r L) m (.Env [] bs) body = .Ok v' →
+      HasV (dataOf r) v' U) :
+    ∃ params body bs m, Inox.Encoded.FunIn g [] params body (linkProgram R r L) ∧
+      bind_all params vs' = .Ok bs ∧ ∀ m', m ≤ m' →
+        feval (linkGraph E O R r L Q es F) O (linkProgram R r L) m' (.Env [] bs) body = .Ok w := by
+  obtain ⟨f, o, ks, k, v, params, body, bs, h1, h2, h3, h4, h5, v', m, h6, h7⟩ := H.body hO hTW hg hc
+  cases lowered_unique H.hyps (hk _ _ _ _ h1) h4 h5 h6 hU hw (hb _ _ _ _ _ h2 h3 (h7 m (Int.le_refl _)))
+  exact ⟨params, body, bs, m, h2, h3, h7⟩
+
 end
 
 end Inox.Joined

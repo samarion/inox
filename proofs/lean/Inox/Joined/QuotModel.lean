@@ -203,6 +203,7 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
   held : HeldOn (linkSrc E O R F) R.funs R.sorts
   base : ∀ g, Q.ans.contains g = true → baseGraph E O R L Q es F g = none
   typing : ∀ g ∈ typingSyms r L, linkGraph E O R r L Q es F g = none
+  srcs : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → linkSrc E O R F f = none
 
 /-- What a solution `vs'` of the query, which comes from one of the input, has besides (`QuotBase`): its
 values are those that the ones `bs` of the variables of the input are lowered to, and `Own` holds of
@@ -216,6 +217,40 @@ structure QuotCtx (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : T
         (.Env [] bs) (.Env [] bs') (linkCT O (linkCd O R.program) R L) ∧
       ∀ p ∈ queryVars r, p ∉ coreVars r → ∀ v, lookup_var bs' p.1 = .Ok v →
         GoodV O (linkProgram R r L) (dataOf r) (setElTy R r L) Own v p.2
+
+/-- **The answers of the graph satisfy the equations of the functions**: where the graph of the query answers
+a call of a function of `Q.ans`, the answer is what the value `v` of a call in the input is lowered to, and
+the body of the function has a value there that `v` is lowered to as well. -/
+theorem QuotBase.body {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
+    (H : QuotBase E O R r L Q es F) (hO : O.Sound) (hTW : O.TypingWF R.program) {g : Id}
+    (hg : Q.ans.contains g = true) {n : Int} {vs' : List Value} {w : Value}
+    (hc : fcall (linkGraph E O R r L Q es F) O (linkProgram R r L) n g [] [] vs' = .Ok w) :
+    ∃ f o ks k v params body bs, (L.sig R).funs f o = some (g, ks, k) ∧
+      Inox.Encoded.FunIn g [] params body (linkProgram R r L) ∧ bind_all params vs' = .Ok bs ∧
+      Has (L.sig R).kinds (linkVals E O R L es F) k v ∧
+      VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k v w
+        (linkCT O (linkCd O R.program) R L) ∧
+      ∃ v' m, VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k v v'
+          (linkCT O (linkCd O R.program) R L) ∧
+        ∀ m', m ≤ m' → feval (linkGraph E O R r L Q es F) O (linkProgram R r L) m' (.Env [] bs) body = .Ok v' := by
+  have := H.applies
+  obtain ⟨gg, hgg, h⟩ := ansGraph_ok (Gs := linkSrc E O R F) (G := baseGraph E O R L Q es F) (O := O)
+    (Ps := R.program) (P := linkProgram R r L) (S := L.sig R)
+    (C := linkCodes E O R.program (linkCd O R.program)) (Cd := linkVals E O R L es F)
+    (CT := linkCT O (linkCd O R.program) R L) hg
+  by_cases hn : n ≤ 0
+  · rw [Inox.Bridge.fcall_zero hn] at hc; cases hc
+  rw [Inox.Bridge.fcall_graph hgg hn] at hc
+  obtain ⟨⟨f, o, ks, k, Θ, tps, tenv, vs, n0, v, hf, hT, hθ, hv, hvs, h0⟩, -⟩ := h vs' w hc
+  have hs := H.srcs f o g ks k hf
+  obtain ⟨params, body, bs, h1, h2, h3, h4⟩ := H.lowers.body hO hTW H.source H.apps hf hs hT hθ hv hvs h0
+  refine ⟨f, o, ks, k, v, params, body, bs, hf, h1, h2, h3, ?_, h4⟩
+  rcases H.lowers.none f o g ks k hf hs with h | ⟨gg', h, ha⟩
+  · rw [hgg] at h; cases h
+  · obtain rfl : gg = gg' := by rw [hgg] at h; exact Option.some.inj h
+    obtain ⟨-, w', a1, a2⟩ := (ha Θ tps tenv vs vs' hT hθ hv hvs n0).1 v h0
+    rw [hc] at a2; cases a2
+    exact a1
 
 /-- **The solver's assumption of the quotients of a program turns a solution of an input into one of
 the query**: `hA` is that assumption, for the constraints of the input, and `hcon` that what the
@@ -555,7 +590,8 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
       rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
       exact this, rfl⟩
     base := hnone
-    typing := fun g hg => (ansGraph_none (hansT g hg)).trans (hGt g hg) }
+    typing := fun g hg => (ansGraph_none (hansT g hg)).trans (hGt g hg)
+    srcs := fun f o g ks k h => (hfn f o g ks k h).1 }
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
   have model := fun {G1 : Graph} [G1.Unfolds] hL hIn hGt hGf hAp hGa => firstOrder_model hO hTW hTQ hsrc0 hchk
     htyped hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat
