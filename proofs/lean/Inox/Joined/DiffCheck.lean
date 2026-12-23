@@ -48,7 +48,7 @@ def hasValue (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
 theorem hasValue_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (T : Ty)
     (h : hasValue (pCs P) (pSs P) T = true) : ∃ v, Inhab O P T v :=
   let ⟨n, _, hn⟩ := List.any_eq_true.mp h
-  inhabited_typed hO hTW n T hn
+  inhabited_typed hO hTW hTW.admitsConsts n T hn
 
 /-- The definition `d` is of `diffTyCheck`, of variables that the input says differ or whose
 parameters are of types that have values. -/

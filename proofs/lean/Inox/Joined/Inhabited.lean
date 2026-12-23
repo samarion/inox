@@ -216,7 +216,7 @@ def Inhab (O : Oracle) (P : Program) (T : Ty) (v : Value) : Prop :=
 def InhabR (O : Oracle) (P : Program) (r : Bool) (T : Ty) (v : Value) : Prop :=
   Inhab O P T v ∧ (r = true → SelfSame O P v)
 
-theorem inhab_of_det (hTW : O.TypingWF P) {r : Bool} {T : Ty} {v : Value}
+theorem inhab_of_det (hTW : O.Answered) {r : Bool} {T : Ty} {v : Value}
     (h : TCV O P (erase T) v) (hs : SelfSame O P v)
     (ht : ∀ E, O.Det (.has_type P (.Env [] E) v T) true) :
     ∃ v, InhabR O P r T v :=
@@ -254,7 +254,7 @@ theorem constV_both (hA : ApplyMono O P) (Ts : List Ty) (v : Value) {vs ws : Lis
   · exact .inl fun m x => ⟨fun h1 => h ⟨m, x, h1⟩, fun h1 => h ⟨_, _, (ht hl.symm h1).choose_spec⟩⟩
 
 /-- A constant function whose constant is the same as itself is congruent, and the same as itself. -/
-theorem constV_congruent (hO : O.Sound) (hTW : O.TypingWF P) (Ts : List Ty) {v : Value}
+theorem constV_congruent (hO : O.Sound) (hTW : O.Answered) (Ts : List Ty) {v : Value}
     (hv : SelfSame O P v) :
     O.congruent P (constV Ts v) = true ∧ SelfSame O P (constV Ts v) := by
   constructor
@@ -272,7 +272,7 @@ theorem constV_congruent (hO : O.Sound) (hTW : O.TypingWF P) (Ts : List Ty) {v :
       · exact .inr ⟨m, v, v, h1, h2, hv qa hqa _⟩
     · exact same_zero (by omega) _ _
 
-theorem inhab_list (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
+theorem inhab_list (hTW : O.Answered) {r : Bool} {f : Ty → Bool}
     (ih : ∀ T, f T = true → ∃ v, InhabR O P r T v) :
     ∀ Ts : List Ty, Ts.all f = true → ∃ vs, TCVL O P (erase_all Ts) vs ∧
       (∀ E, O.DetC QEquiv.SQ (.have_types P (.Env [] E) vs Ts) true) ∧
@@ -288,7 +288,7 @@ theorem inhab_list (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
       fun hr qa hq n => .cons (s1 hr qa hq n) (s2 hr qa hq n)⟩
 
 /-- Values of the types of the fields `fs`, where `tys` binds their type parameters as `σ` does. -/
-theorem inhab_fields (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
+theorem inhab_fields (hTW : O.Answered) {r : Bool} {f : Ty → Bool}
     (ih : ∀ T, f T = true → ∃ v, InhabR O P r T v) {σ σ' : Id → Option Ty} {tys : List TypeBinding}
     (hE : ERc σ tys) (hσ : ∀ x, (σ' x).map erase = (σ x).map erase) :
     ∀ fs : List Param, (fs.all fun | .Param _ F => f (dsubst σ F)) = true →
@@ -310,13 +310,22 @@ theorem inhab_fields (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
       exact hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ ht, hqa.2 _ _ (h4 _), Bool.and_self]
 
+/-- The oracle admits in `P` the constant functions that are admissible. An oracle that admits every
+closure does. -/
+def _root_.Inox.Semantics.Oracle.AdmitsConsts (O : Oracle) (P : Program) : Prop :=
+  ∀ Ts U v, admissible O P (O.lambdas P) (.FunctionType Ts U) (constV Ts v) = true →
+    admitted O P (.FunctionType Ts U) (constV Ts v) = true
+
+theorem _root_.Inox.Semantics.Oracle.TypingWF.admitsConsts {P' : Program} (hT : O.TypingWF P') :
+    O.AdmitsConsts P' := fun _ _ _ h => by rw [hT.admitted]; exact h
+
 open Classical in
 /-- A type of `inhabitedR` has a value, which is the same as itself if `r`. -/
-theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
+theorem inhabitedR_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) :
     ∀ (n : Nat) (r : Bool) (T : Ty), inhabitedR (pCs P) (pSs P) n r T = true → ∃ v, InhabR O P r T v
   | 0, _, _, h => by simp [inhabitedR] at h
   | n + 1, r, T, h => by
-    have ih := inhabitedR_typed hO hTW n
+    have ih := inhabitedR_typed hO hTW hC n
     have scalar : ∀ v, baseV (erase T) v = true →
         (∀ E, O.Det (.has_type P (.Env [] E) v T) true) → ∃ v, InhabR O P r T v :=
       fun v hb ht => inhab_of_det hTW (.base hb) (fun qa _ _ =>
@@ -393,14 +402,14 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
             simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO, hU, hqa.2 _ _ (h2 E),
               Bool.or_true, Bool.and_self]
           · simp [ha]
-      have hadm : admissible O P (.FunctionType Ts U) (constV Ts v) = true :=
-        admissible_of_tcv hO.toSoundRest ht
+      have hadm : admitted O P (.FunctionType Ts U) (constV Ts v) = true :=
+        hC Ts U v (admissible_of_tcv hO.toSoundRest ht)
       exact hTW.step fun qa hqa => by
         have h3 := hqa.2 _ _ hf
         have h4 := hqa.2 _ _ (hTW.detC_of_det (constV_terminates (O := O) (P := P) Ts v (.Env [] E)))
         have h5 := hqa.2 _ _ hcg
         simp only [constV] at h3 h4 h5 hadm ⊢
-        simp only [Oracle.rhsWith, hTW.admitted, env_types, Inox.Bridge.resolve_empty hO, hadm,
+        simp only [Oracle.rhsWith, env_types, Inox.Bridge.resolve_empty hO, hadm,
           param_types_const, h3, h4, h5, decide_true, Bool.and_self]
     · next s args =>
       obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
@@ -440,12 +449,12 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
     · cases h
 
 /-- A type of `inhabited` has a value. -/
-theorem inhabited_typed (hO : O.Sound) (hTW : O.TypingWF P) (n : Nat) (T : Ty)
+theorem inhabited_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) (n : Nat) (T : Ty)
     (h : inhabited (pCs P) (pSs P) n T = true) : ∃ v, Inhab O P T v :=
-  (inhabitedR_typed hO hTW n false T h).imp fun _ h => h.1
+  (inhabitedR_typed hO hTW hC n false T h).imp fun _ h => h.1
 
 /-- The parameters of `inhabited` types have values of their types. -/
-theorem inhabited_params (hO : O.Sound) (hTW : O.TypingWF P) {n : Nat} :
+theorem inhabited_params (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) {n : Nat} :
     ∀ ps : List Param, (ps.all fun | .Param _ T => inhabited (pCs P) (pSs P) n T) = true →
       ∃ vs, ∀ E, O.params_have_types P (.Env [] E) vs ps = true := by
   have key : ∀ ps : List Param, (ps.all fun | .Param _ T => inhabited (pCs P) (pSs P) n T) = true →
@@ -457,7 +466,7 @@ theorem inhabited_params (hO : O.Sound) (hTW : O.TypingWF P) {n : Nat} :
       obtain ⟨x, T⟩ := p
       intro h
       simp only [List.all_cons, Bool.and_eq_true] at h
-      obtain ⟨v, -, h1⟩ := inhabited_typed hO hTW n T h.1
+      obtain ⟨v, -, h1⟩ := inhabited_typed hO hTW hC n T h.1
       obtain ⟨vs, h2⟩ := ihp h.2
       exact ⟨v :: vs, fun E => hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ (h1 E), hqa.2 _ _ (h2 _), Bool.and_self]⟩
