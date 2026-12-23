@@ -348,7 +348,7 @@ theorem coll_typed {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
       have hp := hT.2
       split at hp
       · next hp' =>
-        exact holds_tr hO hTW (gtOf_ok R p) tyAgree_nil (tenv_nil _ _) hp'
+        exact holds_tr hO hTW (gtOf_ok R.program p) tyAgree_nil (tenv_nil _ _) hp'
           (argL_tr (P := R.program) hR hS hfo B hA hu hv hc) h.2
       · cases hp
   | .SetType E, _, hT, u, v, hu, hv, hc, h => by

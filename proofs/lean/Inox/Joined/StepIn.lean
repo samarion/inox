@@ -231,15 +231,15 @@ theorem bnd_cons {Γ : List (Id × Ty)} {vs : List Binding} (h : Bnd Γ vs) (y :
 theorem bnd_bind {Γ : List (Id × Ty)} {vs : List Binding} (h : Bnd Γ vs) {ids : List Id}
     {Ts : List Ty} {xs : List Value} {bs : List Binding} (hl : ids.length = Ts.length)
     (hb : bind_all ids xs = .Ok bs) : Bnd (ids.zip Ts ++ Γ) (bs ++ vs) := fun x => by
-  rw [← append_env_eq]
+  rw [← append_env_list]
   exact CtxBound.bind (b := .Variable x) hl hb (fun z _ _ => h z) x (by simp [occurs_free])
 
 section
 variable {O : Oracle} {P : Program}
 
-theorem param_types_len : ∀ ps : List Param, (param_types ps).length = ps.length
+theorem param_types_count : ∀ ps : List Param, (param_types ps).length = ps.length
   | [] => by simp [param_types]
-  | .Param _ _ :: ps => by simp [param_types, param_types_len ps]
+  | .Param _ _ :: ps => by simp [param_types, param_types_count ps]
 
 /-- The parameters of the names `ids` and the types `Ts`. -/
 def mkPs (ids : List Id) (Ts : List Ty) : List Param := List.zipWith .Param ids Ts
@@ -294,9 +294,9 @@ theorem view_strict {e : Expr} {op : List Expr → Expr} {es : List Expr} (h : v
     | exact ⟨rfl, strict_app _⟩
 
 /-- The types that a closure asks of its arguments are those that `tcE` has for its body. -/
-theorem argTys_eq (hO : EvalOk O P) {σ : List (Id × Ty)} {tys : List TypeBinding} (hσ : TyAgree σ tys)
-    (ps : List Param) : argTys O tys ps = lamTys σ ps := by
-  rw [argTys, lamTys, Intended.soundRest_resolve_all_eq hO.rest, tyAgree_map hσ]
+theorem askedTys_eq (hO : EvalOk O P) {σ : List (Id × Ty)} {tys : List TypeBinding} (hσ : TyAgree σ tys)
+    (ps : List Param) : askedTys O tys ps = lamTys σ ps := by
+  rw [askedTys, lamTys, Intended.soundRest_resolve_all_eq hO.rest, tyAgree_map hσ]
 
 section
 variable (hO : EvalOk O P) {gk : Ty → Bool} (hK : Known O P gk)
@@ -327,7 +327,7 @@ theorem sameAt_self {Γ : List (Id × Ty)} {e : Expr}
       have hC := takes_of_tc hK hGT hσ hb hv (ps := []) (b := e) (U := T)
         (by simp [lamTys, param_types]) h (by simpa [param_ids] using ht)
       have hn : O.have_types P (.Env [] []) [] (erase_all (O.resolve_all tys (param_types []))) = true := by
-        rw [show erase_all (O.resolve_all tys (param_types [])) = lamTys σ [] from argTys_eq hO hσ []]
+        rw [show erase_all (O.resolve_all tys (param_types [])) = lamTys σ [] from askedTys_eq hO hσ []]
         exact (hK.typed (by simp [lamTys, param_types]) _).2 (by
           simp only [lamTys, param_types, List.map_nil, erase_all]; exact .nil)
       have hi := fun x => apply_iff (P := P) hO (ps := []) (b := e) (tys := tys) (vars := vs)
@@ -348,7 +348,7 @@ theorem tcvl_of_eval {tys : List TypeBinding} (hσ : TyAgree σ tys) {Γ : List 
     split at ht
     · next T Ts' h1 h2 =>
       cases ht
-      obtain ⟨x, xs, hx, hxs, rfl⟩ := list_cons.1 h
+      obtain ⟨x, xs, hx, hxs, rfl⟩ := evals_cons.1 h
       rw [erase_all_cons]
       exact .cons (tcv_eval hO.rest hO.call m GT hGT σ Γ e T tys vs h1 hv
         (bnd_bound hb _) hσ x hx) (tcvl_of_eval hσ hb hv h2 hxs)
@@ -368,9 +368,9 @@ theorem sameAt_let {Γ : List (Id × Ty)} {x : Id} {v v' b : Expr} {T T' U : Ty}
     (by rw [hl]; simpa using hT) hU (by rw [hl]; simpa [param_ids] using hb)
   have typed : ∀ {e : Expr} {T' : Ty}, tcE (pCs P) (pSs P) GT σ Γ e = some T' → erase T = erase T' →
       ∀ m w, eval O P true m (.Env tys vs) e = .Ok w →
-      O.have_types P (.Env [] []) [w] (argTys O tys [.Param x T]) = true := by
+      O.have_types P (.Env [] []) [w] (askedTys O tys [.Param x T]) = true := by
     intro e T' he hE m w hw
-    rw [argTys_eq hO hσ, hl]
+    rw [askedTys_eq hO hσ, hl]
     refine (hK.typed (by simpa using hT) _).2 (.cons ?_ .nil)
     rw [hE]
     exact tcv_eval hO.rest hO.call m GT hGT σ Γ e T' tys vs he hV
@@ -396,10 +396,10 @@ theorem sameAt_lambda {Γ : List (Id × Ty)} {ps : List Param} {b b' : Expr}
   intro tys vs hσ hB hV
   refine sameVal_lambda hO rfl fun ws bs bs' hw hb hb' => ?_
   rw [hb] at hb'; cases hb'
-  rw [argTys_eq hO hσ, hK.typed hps _] at hw
+  rw [askedTys_eq hO hσ, hK.typed hps _] at hw
   refine h tys _ hσ (bnd_bind hB ?_ hb) ?_
-  · rw [param_ids_length, lamTys, erase_all_len, List.length_map, param_types_len]
-  · rw [← append_env_eq]
+  · rw [param_ids_length, lamTys, erase_all_len, List.length_map, param_types_count]
+  · rw [← append_env_list]
     exact ctxV_bind hV (by rw [lamTys, erase_all_erase_all]; exact hw) hb
 
 /-- A step in the operands of an operation. -/
@@ -427,9 +427,9 @@ theorem sameAt_op {Γ : List (Id × Ty)} {op : List Expr → Expr} {es es' : Lis
       refine sameVal_strict hO hop (by rw [h1]; exact hn)
         (by rw [← param_ids_length, h1]; simp [opIds]) hC rfl
         (h.imp fun _ _ h => h tys vs hσ hB hV) (fun m xs hx => ?_) (fun m xs hx => ?_)
-      · rw [argTys_eq hO hσ, hl]
+      · rw [askedTys_eq hO hσ, hl]
         exact (hK.typed hG _).2 (tcvl_of_eval hO hGT hσ hB hV ht hx)
-      · rw [argTys_eq hO hσ, hl, etysEq_eq hE]
+      · rw [askedTys_eq hO hσ, hl, etysEq_eq hE]
         exact (hK.typed (by rw [← etysEq_eq hE]; exact hG) _).2
           (tcvl_of_eval hO hGT hσ hB hV ht' hx)
     · cases hU
