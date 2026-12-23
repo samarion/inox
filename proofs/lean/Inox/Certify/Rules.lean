@@ -1253,7 +1253,7 @@ def callEqsAt (J : List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps) (L
   let E := defClauses r J ++
     freeClauses (freeFns R r L) (dataOf r) (sigsR r) (linkVals R r L J) J (J.map Prod.snd).eraseDups
   E ++ (viaClauses (Inox.Rules.baseCtx r) E ++
-    (J.flatMap (callFacts (dataOf r) (sigsR r) (funEqs r) false)).eraseDups)
+    (J.flatMap (callFacts (dataOf r) (sigsR r) (callDefs r (freeFns R r L)) false)).eraseDups)
 
 /-- `callEqsAt` of the calls of `valuesOf`. -/
 def callEqs (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
@@ -2283,7 +2283,8 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     · exact hE c hc
     rcases List.mem_append.mp hc with hc | hc
     · exact viaClauses_hold hty hsat.1 (Inox.Rules.eval_baseCtx hsat fun _ h => h) hE c hc
-    · exact callFacts_hold hO hty (foData_of_source hsrc) hS_sig hP hsat.1 hM.1.1 hEB
+    · exact callFacts_hold hO hty (foData_of_source hsrc) hS_sig hP hsat.1 hM.1.1
+        (defOk_callDefs (foData_of_source hsrc) hS_sig hEB hFr)
         (hVal M hM hsat) false c (List.mem_eraseDups.mp hc)
   -- the clauses and the conditions that conclude the typings of terms hold in the intended models
   have hBt : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)

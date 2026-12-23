@@ -6,7 +6,8 @@ import Inox.Instances
 
 A definition that is put in place of its name (`substN`) can put a construction under a selection,
 where the clauses of the query state the field. `selAll` puts the fields in place of such selections
-everywhere in a term but under its binders.
+everywhere in a term but under its binders. It also writes the insertion into the empty set, which the
+clauses write as a singleton, as one (`unionR`).
 -/
 
 namespace Inox
@@ -15,8 +16,30 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 
 set_option linter.internalConstructors false
 
+/-- The union of `a` and `b`: `a` where it is a singleton and `b` the empty set of its elements' type. -/
+def unionR (a b : SmtTerm) : SmtTerm :=
+  match a, b with
+  | .set_singleton x, .set_empty T =>
+    if __smtx_typeof x = T ∧ T ≠ SmtType.None then .set_singleton x else .set_union a b
+  | _, _ => .set_union a b
+
+theorem eval_unionR (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) (a b : SmtTerm) :
+    __smtx_model_eval M (unionR a b) = __smtx_model_eval M (.set_union a b) := by
+  unfold unionR
+  split
+  · next x T =>
+    split
+    · next h =>
+      have hT : __smtx_typeof_value (__smtx_model_eval M x) = T := by
+        rw [(hty.1 M _ hwf (h.1 ▸ h.2)).1, h.1]
+      simp [__smtx_model_eval, __smtx_model_eval_set_singleton, __smtx_model_eval_set_union,
+        __smtx_set_union, __smtx_set_op_rec, __smtx_map_lookup, __smtx_map_get_default,
+        __smtx_map_update_aux, __smtx_map_update_aux_no_default, native_iff, native_ite, native_veq, hT]
+    · rfl
+  · rfl
+
 /-- `t` with the selections of fields of applications of constructors (`selR`) in place as the fields,
-outside of its binders. -/
+and the singletons in place of the insertions into empty sets (`unionR`), outside of its binders. -/
 def selAll : SmtTerm → SmtTerm
   | .None => .None
   | .Boolean x1 => .Boolean x1
@@ -158,7 +181,7 @@ def selAll : SmtTerm → SmtTerm
   | .choice x1 x2 x3 => .choice x1 x2 x3
   | .set_empty x1 => .set_empty x1
   | .set_singleton x1 => .set_singleton (selAll x1)
-  | .set_union x1 x2 => .set_union (selAll x1) (selAll x2)
+  | .set_union x1 x2 => unionR (selAll x1) (selAll x2)
   | .set_inter x1 x2 => .set_inter (selAll x1) (selAll x2)
   | .set_minus x1 x2 => .set_minus (selAll x1) (selAll x2)
   | .set_member x1 x2 => .set_member (selAll x1) (selAll x2)
@@ -186,6 +209,8 @@ theorem eval_selAll (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) (t : S
       rw [eval_apply_plain M hp, ihf, ihx]
       cases f <;> first | rfl | cases hp
     · cases f <;> simp only [__smtx_model_eval, ihx]
+  case set_union x1 x2 =>
+    simp only [selAll, eval_unionR hty hwf, __smtx_model_eval, eval_selAll hty hwf]
   all_goals simp only [selAll, __smtx_model_eval, eval_selAll hty hwf]
 termination_by structural t
 
