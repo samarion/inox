@@ -83,19 +83,19 @@ end Img
 
 mutual
 /-- The type has no refinements or dependent types, and its type parameters are among `xs`. -/
-def cl (xs : List Id) : Ty → Bool
+def tpClosed (xs : List Id) : Ty → Bool
   | .TypeParameter x => xs.contains x
-  | .TupleType ts => cls xs ts
-  | .SetType u | .BagType u => cl xs u
-  | .MapType u w => cl xs u && cl xs w
-  | .FunctionType ts u => cls xs ts && cl xs u
-  | .ADTType _ ts => cls xs ts
+  | .TupleType ts => tpClosedL xs ts
+  | .SetType u | .BagType u => tpClosed xs u
+  | .MapType u w => tpClosed xs u && tpClosed xs w
+  | .FunctionType ts u => tpClosedL xs ts && tpClosed xs u
+  | .ADTType _ ts => tpClosedL xs ts
   | .RefinementType _ _ _ | .PiType _ _ | .SigmaType _ _ => false
   | _ => true
-/-- `cl` of each type. -/
-def cls (xs : List Id) : List Ty → Bool
+/-- `tpClosed` of each type. -/
+def tpClosedL (xs : List Id) : List Ty → Bool
   | [] => true
-  | t :: ts => cl xs t && cls xs ts
+  | t :: ts => tpClosed xs t && tpClosedL xs ts
 end
 
 theorem lookup_zip_map (f : Ty → Ty) : ∀ (xs : List Id) (K : List Ty) (x : Id),
@@ -133,40 +133,40 @@ set_option linter.unusedSectionVars false in
 mutual
 /-- Substituting the images of the type arguments is substituting them and then `σ`, for a type
 that mentions only the type parameters. -/
-theorem comp : ∀ t : Ty, cl xs t = true →
+theorem comp : ∀ t : Ty, tpClosed xs t = true →
     erase (Inox.Local.tsubst (fun x => (xs.zip (K.map (img σ))).lookup x) t) =
       img σ (Inox.Local.tsubst (fun x => (xs.zip K).lookup x) t)
   | .TypeParameter x, h => by
-    simp only [cl] at h
+    simp only [tpClosed] at h
     obtain ⟨k, hk⟩ := lookup_zip_some hl h
     simp only [Inox.Local.tsubst, lookup_zip_map, hk, Option.map_some, erase_img]
   | .TupleType ts, h => by
-    simp only [cl] at h
+    simp only [tpClosed] at h
     simp only [Inox.Local.tsubst, erase, img_tuple, comps ts h]
   | .SetType u, h => by
-    simp only [cl] at h
+    simp only [tpClosed] at h
     simp only [Inox.Local.tsubst, erase, img_set, comp u h]
   | .BagType u, h => by
-    simp only [cl] at h
+    simp only [tpClosed] at h
     simp only [Inox.Local.tsubst, erase, img_bag, comp u h]
   | .MapType u w, h => by
-    simp only [cl, Bool.and_eq_true] at h
+    simp only [tpClosed, Bool.and_eq_true] at h
     simp only [Inox.Local.tsubst, erase, img_map, comp u h.1, comp w h.2]
   | .FunctionType ts u, h => by
-    simp only [cl, Bool.and_eq_true] at h
+    simp only [tpClosed, Bool.and_eq_true] at h
     simp only [Inox.Local.tsubst, erase, img_fun, comps ts h.1, comp u h.2]
   | .ADTType s ts, h => by
-    simp only [cl] at h
+    simp only [tpClosed] at h
     simp only [Inox.Local.tsubst, erase, img_adt, comps ts h]
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
-  | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by simp [cl] at h
-theorem comps : ∀ ts : List Ty, cls xs ts = true →
+  | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by simp [tpClosed] at h
+theorem comps : ∀ ts : List Ty, tpClosedL xs ts = true →
     erase_all (Inox.Local.tsubsts (fun x => (xs.zip (K.map (img σ))).lookup x) ts) =
       (Inox.Local.tsubsts (fun x => (xs.zip K).lookup x) ts).map (img σ)
   | [], _ => rfl
   | t :: ts, h => by
-    simp only [cls, Bool.and_eq_true] at h
+    simp only [tpClosedL, Bool.and_eq_true] at h
     simp only [Inox.Local.tsubsts, erase_all, List.map_cons, comp t h.1, comps ts h.2]
 end
 
@@ -176,12 +176,12 @@ end Comp
 
 /-- The result type of a function mentions only its type parameters. -/
 def fnRClosed : FunDef → Bool
-  | .FunDef _ tparams _ _ r _ => cl tparams (erase r)
+  | .FunDef _ tparams _ _ r _ => tpClosed tparams (erase r)
 
 /-- The fields of a constructor mention only the type parameters of its sort. -/
 def ctorClosedTC (ss : List ADTSort) : Constructor → Bool
   | .Constructor _ s fs => match lookup_sort ss s with
-    | .Ok (.Sort _ tparams _ _) => (param_types fs).all fun T => cl tparams (erase T)
+    | .Ok (.Sort _ tparams _ _) => (param_types fs).all fun T => tpClosed tparams (erase T)
     | _ => true
 
 /-- **The check of the program**: result types of functions and fields of constructors mention only
@@ -236,7 +236,7 @@ theorem inst_rel (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hcl : closedTC P = true)
   rw [hl] at hl'
   simp only [Result.Ok.injEq, FunDef.FunDef.injEq] at hl'
   obtain ⟨-, rfl, rfl, rfl, rfl, rfl⟩ := hl'
-  have hc : cl tparams (erase rr) = true := by
+  have hc : tpClosed tparams (erase rr) = true := by
     simp only [closedTC, Bool.and_eq_true, List.all_eq_true] at hcl
     exact hcl.1 _ (lookup_fun_mem' hl)
   rw [r] at e; rw [r0] at e0
@@ -304,7 +304,7 @@ theorem erase_all_map_img : ∀ ts : List Ty, erase_all (ts.map (img σ)) = ts.m
 
 /-- A field at the images of the type arguments of its sort. -/
 theorem field_img {tparams : List Id} {tps : List Ty} (hl : tparams.length = tps.length) {T0 : Ty}
-    (hc : cl tparams (erase T0) = true) :
+    (hc : tpClosed tparams (erase T0) = true) :
     erase (esubst (fun x => (tparams.zip (tps.map (img σ))).lookup x) T0) =
       img σ (erase (esubst (fun x => (tparams.zip tps).lookup x) T0)) := by
   rw [erase_esubst_zip', erase_all_map_img, comp σ tparams tps hl _ hc, img_erase]; rfl
