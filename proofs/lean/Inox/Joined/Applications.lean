@@ -13024,6 +13024,20 @@ def LiftOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (G : Graph) (O : Ora
       ∃ v', VK S.cmap C k (letsFn O Ps (S.lamDefs c) ps b vs) v' CT ∧
         ∃ gc, G c = some gc ∧ gc ws = .Ok v'
 
+/-- `LamVar`, for all values that the captured variables may have: at any values `ws'` of the query that
+the equality of the semantics finds the same as its own, `ws`, and any values of the input that are
+lowered to these, the code of the variable is that of the closure of the lambda. -/
+def LamVarAll (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes) (kd : Id → LK) (val : Int → Value)
+    (code : List Value → Int) (bs' : List Binding) (c : Id) (ps : List Param) (b : Expr) (h : Id)
+    (as : List (Id × Id)) : Prop :=
+  LamVar S C Cd CT kd val code bs' c ps b h as ∧
+  ∀ vs ws ws', List.Forall₂ (fun p v => lookup_var bs' p.2 = .Ok v) as ws →
+    List.Forall₂ (fun p v => ∃ w, lookup_var vs p.1 = .Ok w ∧ CapVal S C Cd CT kd p.1 w v) as ws' →
+    ws'.map canonD = ws.map canonD →
+    ∃ B, codesAt CT h C (code ws) = some B ∧
+      B (.ClosureV ps b (capture (.Env [] vs) (.Lambda ps b))) ∧
+      Cd h (.ClosureV ps b (capture (.Env [] vs) (.Lambda ps b)))
+
 /-- The variables of the query that name lambdas of the link have the codes of closures of these
 lambdas, or the closures that apply these codes, as `val` gives them (`Inox.Lowered.LamVar`), where
 the variables that they capture are free in them, and the query has the variables that these are
@@ -13064,7 +13078,7 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
     (hnd : (((L.la.lookup c).getD []).map Prod.fst).Nodup)
     (hfr : ∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
       L.ωg.any (·.2 == p.2) = false ∧ L.capOk R c p = true) :
-    LamVar (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) ((L.sig R).lamKind c) val
+    LamVarAll (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) ((L.sig R).lamKind c) val
       (L.lcCode O cd R c ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs' c ps b h
       ((L.la.lookup c).getD []) := by
   generalize has : (L.la.lookup c).getD [] = as at *
@@ -13198,8 +13212,48 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
   cases hgc
   cases hgv
   obtain ⟨B, hj, hB⟩ := hdec _ _ hvk
-  exact ⟨_, as.map (laVal cd R r L bs (AW ++ AWg)), B, hqc, hj, hB, hcd _ hhas,
-    forall₂_of_map _ as fun p hp => ⟨_, hlu p hp, (hwf p hp).1, (hwf p hp).2⟩⟩
+  refine ⟨⟨_, as.map (laVal cd R r L bs (AW ++ AWg)), B, hqc, hj, hB, hcd _ hhas,
+    forall₂_of_map _ as fun p hp => ⟨_, hlu p hp, (hwf p hp).1, (hwf p hp).2⟩⟩,
+    fun vs1 ws ws' h1 h2 h3 => ?_⟩
+  obtain rfl : ws = as.map (laVal cd R r L bs (AW ++ AWg)) := by
+    have h4 := forall₂_of_map (P := fun p v => lookup_var bs' p.2 = .Ok v)
+      (laVal cd R r L bs (AW ++ AWg)) as fun p hp => (hwf p hp).1
+    revert h1 h4
+    generalize as.map (laVal cd R r L bs (AW ++ AWg)) = us
+    clear * -
+    intro h1 h4
+    induction h1 generalizing us with
+    | nil => cases h4; rfl
+    | cons h _ ih =>
+      cases h4 with
+      | cons h' hr => rw [h] at h'; cases h'; rw [ih _ hr]
+  obtain ⟨hhas1, v1, hvk1, gc1, hgc1, hgv1⟩ := (hLift c ps b k hlk).2 vs1 ws' (by rw [hla]; exact h2)
+  rw [hds, letsFn_nil hO] at hhas1 hvk1
+  rw [hgr] at hgc1
+  cases hgc1
+  cases hgv1
+  have hdecs : ∀ {fs : List (Value → Value)} {us us' : List Value},
+      (∀ f ∈ fs, ∀ v v', canonD v = canonD v' → f v = f v') → us'.map canonD = us.map canonD →
+      decArgs fs us' = decArgs fs us := by
+    clear * -
+    intro fs
+    induction fs with
+    | nil => intros; simp only [decArgs]
+    | cons f fs ih =>
+      intro us us' hf h
+      cases us <;> cases us' <;> simp only [List.map_cons, List.map_nil, List.cons.injEq, reduceCtorEq] at h
+      · rfl
+      · simp only [decArgs]
+        rw [hf f (.head _) _ _ h.1, ih (fun g hg => hf g (.tail _ hg)) h.2]
+  have hc : L.lcCode O cd R c ps b h (as.map Prod.fst) ws' =
+      L.lcCode O cd R c ps b h (as.map Prod.fst) (as.map (laVal cd R r L bs (AW ++ AWg))) := by
+    simp only [Link.lcCode]
+    rw [hdecs (fun f hf v v' hv => ?_) h3]
+    obtain ⟨x, -, rfl⟩ := List.mem_map.mp hf
+    exact dec_congr hv
+  rw [hc] at hvk1
+  obtain ⟨B1, hj1, hB1⟩ := hdec _ _ hvk1
+  exact ⟨B1, hj1, hB1, hcd _ hhas1⟩
 
 /-- What the link theorem gives of the lambdas of the link: the link `L` is `L0` with or without
 its refinements of results, at some values `inBs` of the input, the lowering of the expressions of
@@ -13224,14 +13278,14 @@ structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) 
     ∀ c ps b h, L.lc.lookup c = some (ps, b, h) →
       (∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
         L.ωg.any (·.2 == p.2) = false ∧ L.capOk R c p = true) →
-      LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind c)
+      LamVarAll (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind c)
         .IntV (L.lcCode O (linkCd O R.program) R c ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs c ps b h
         ((L.la.lookup c).getD [])
   varsFn : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
     ∀ c ps b h, L.lm.lookup c = some (ps, b, h) →
       (∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
         L.ωg.any (·.2 == p.2) = false ∧ L.capOk R c p = true) →
-      LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind c)
+      LamVarAll (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind c)
         (mkClo h (Inox.Lowered.fnParams ps.length))
         (L.lcCode O (linkCd O R.program) R c ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs c ps b h
         ((L.la.lookup c).getD [])
@@ -14385,13 +14439,13 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       (∀ c ps b h, L.lc.lookup c = some (ps, b, h) →
         (∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
           L.ωg.any (·.2 == p.2) = false ∧ L.capOk R c p = true) →
-        LamVar (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) ((L.sig R).lamKind c)
+        LamVarAll (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) ((L.sig R).lamKind c)
           .IntV (L.lcCode O cd R c ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs' c ps b h
           ((L.la.lookup c).getD [])) ∧
       (∀ c ps b h, L.lm.lookup c = some (ps, b, h) →
         (∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
           L.ωg.any (·.2 == p.2) = false ∧ L.capOk R c p = true) →
-        LamVar (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) ((L.sig R).lamKind c)
+        LamVarAll (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) ((L.sig R).lamKind c)
           (mkClo h (Inox.Lowered.fnParams ps.length))
           (L.lcCode O cd R c ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs' c ps b h
           ((L.la.lookup c).getD [])) := by
@@ -15819,7 +15873,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     have hLV : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) →
         (∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
           L.ωg.any (·.2 == p.2) = false ∧ L.capOk R c p = true) →
-        LamVar (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) ((L.sig R).lamKind c)
+        LamVarAll (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) ((L.sig R).lamKind c)
           .IntV (L.lcCode O cd R c ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs' c ps b h
           ((L.la.lookup c).getD []) := by
       intro c ps b h hlk hfr
@@ -15841,7 +15895,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     have hLVF : ∀ c ps b h, L.lm.lookup c = some (ps, b, h) →
         (∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
           L.ωg.any (·.2 == p.2) = false ∧ L.capOk R c p = true) →
-        LamVar (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) ((L.sig R).lamKind c)
+        LamVarAll (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) ((L.sig R).lamKind c)
           (mkClo h (Inox.Lowered.fnParams ps.length))
           (L.lcCode O cd R c ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs' c ps b h
           ((L.la.lookup c).getD []) := by

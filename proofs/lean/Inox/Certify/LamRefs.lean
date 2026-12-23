@@ -70,7 +70,7 @@ theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : L
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs) : LamVars O R L0 bs := by
   intro c ps b h hlc hf
-  have hv := hL.vars bs hbs c ps b h
+  have hv := fun h1 h2 => (hL.vars bs hbs c ps b h h1 h2).1
   obtain ⟨Bs, rfl | rfl⟩ := hL.link
   all_goals
     obtain ⟨vs, ws, B, h1, h2, h3, h4, h5⟩ := hv hlc fun p hp =>
