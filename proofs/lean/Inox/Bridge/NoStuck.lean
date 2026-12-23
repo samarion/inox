@@ -647,7 +647,7 @@ macro "ns_sets " hs0:ident hu:ident ihs:ident ihu:ident t:term : tactic => `(tac
   · exact set_ns ($ihs hs.1.1 env hE hB hΦ) hv1 ‹_›
   · cases hst))
 
-theorem noStuckP {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
+theorem noStuckP [G.Reads] {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n)
     {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
     ∀ {Φ}, safeP D S Φ Γ e = true → NSP G O P D n Φ Γ e := by
@@ -1137,7 +1137,7 @@ theorem noStuckP {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (
       | Program fns cs ss is eq _ =>
       obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 _ d' i' _ hc'
       obtain ⟨v, hv⟩ := select_field_at hj (by simpa using hvs.length_eq)
-      simp only [hlc] at hst
+      simp only [hlc, Graph.Reads.sel] at hst
       rw [select_field_params hps, hv] at hst
       cases hst
     · exact iha hs.1 env hE hB hΦ ‹_›
@@ -1145,7 +1145,7 @@ theorem noStuckP {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (
   | _ => intro Φ hs; simp [safeP] at hs
 
 /-- An expression that `safeB` accepts doesn't get stuck. -/
-theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
+theorem noStuck [G.Reads] {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (h : HasTy D S Γ e T) (hs : safeB D S Γ e = true) : NS G O P D n Γ e :=
   fun env hE hB => noStuckP hO hty hS hPD hct h hs env hE hB fun _ hp => by cases hp

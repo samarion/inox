@@ -29,7 +29,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- The bodies of the functions of `S` are typed, so their calls give values of their types, with
 any fuel. -/
-theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) :
+theorem call_ty [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) :
     ∀ (k : Nat) (n : Int), n.toNat = k → CallTy G O P D S n
   | 0, n, hn => by
     refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he =>
@@ -77,7 +77,7 @@ theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
     · rw [fcall_graph hg hn] at hc
       exact (hgT vs v hvs hc).1
 
-theorem call_ty' (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem call_ty' [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (n : Int) :
     CallTy G O P D S n :=
   call_ty hO hty hS hP _ n rfl
@@ -502,7 +502,7 @@ theorem star_apply (hS : SigOk D S) (I : Def → List SmtValue → SmtValue) (M0
 
 /-- The calls and the applications with `n` fuel agree with the functions of a model that
 interprets them by an interpretation that agrees with their results. -/
-theorem callsOk_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem callsOk_of [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (I : Def → List SmtValue → SmtValue) (M0 N : SmtModel) (cd : Codes) (n : Int)
     (hIn : ∀ s ∈ S, ∀ vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
       SRes G O P n s vs v → I (s.toDef D) (vs.map (trV D)) = trV D v)
@@ -732,7 +732,7 @@ theorem toDef_ty_eq {s s' : Sig} (hp : s.params.map Prod.snd = s'.params.map Pro
 /-- The value of a call is that of the term of the body of the function, in a well-formed model
 where the calls with less fuel agree and where the constants of the parameters are set to the
 arguments. -/
-theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem call_eval [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} (hs : s ∈ S) {ws : List (Id × Expr)} {body : Expr} (hbody : HasBodyW G P s ws body)
     (hbty : HasTy D S s.params body s.ret) {M : SmtModel} (hw : model_wf M) {n : Int}
     (hcalls0 : CallsOk G O P D S (n - 1) M) {vs : List Value} {v : Value}
@@ -760,7 +760,7 @@ theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
 
 /-- The calls to values that are the same SMT values give the same SMT value: the value of a
 call is that of a term in a model that depends on the SMT values of the arguments only. -/
-theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem call_congr [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) : ∀ (k : Nat) (n : Int), n.toNat = k → CallCongr G O P D S n
   | 0, n, hn => fun s hs vs vs' v v' hvs hvs' hm hc hc' => by
@@ -803,7 +803,7 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
       exact (hgT vs v hvs hc).2 vs' v' hvs' hm hc'
 
 /-- The calls agree with the functions of the intended model. -/
-theorem callsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem callsOk_star [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) (n : Int) :
     CallsOk G O P D S n (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
@@ -813,7 +813,7 @@ theorem callsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- A well-formed model where the calls agree satisfies the defining equations of the program on
 the values of Inox where the calls give values. -/
-theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem goodOn_callsV [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
     (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P D S m M) :
     GoodOn (okCallV G O P D S) eqs M := by
@@ -841,7 +841,7 @@ theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
 
 /-- A well-formed model where the calls agree satisfies the defining equations of the program on
 the arguments where the calls give values, when no real is among the parameters. -/
-theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem goodOn_calls [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hdis : Discrete D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
     (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P D S m M) : GoodOn (okCall G O P D S) eqs M := by
@@ -856,7 +856,7 @@ theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
 
 /-- The intended model satisfies the defining equations of the program on the arguments where
 the calls give values. -/
-theorem goodOn_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem goodOn_star [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hdis : Discrete D S) {eqs : List Equation}
     (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
     {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
@@ -880,7 +880,7 @@ functions are the calls of `P`, does not satisfy the base clauses of the query, 
 facts hold in the models where the equations hold on the arguments where the calls give values
 (except the unfoldings whose guards imply that the calls give values). The hypothesis on the
 facts stays: only the guarded unfoldings are discharged. -/
-theorem no_star_model (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem no_star_model [G.Reads] (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hdis : Discrete D S)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}

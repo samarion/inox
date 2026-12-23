@@ -52,18 +52,24 @@ noncomputable section
 
 open Classical
 
-/-- A graph answers the calls of some functions and the applications of some function values:
-`G f = some g` gives the result `g vs` to the calls of `f` to the values `vs`, and `G.app v = some g`
-to the applications of `v` to them. -/
+/-- A graph answers the calls of some functions, the applications of some function values and the
+selections of some fields: `G f = some g` gives the result `g vs` to the calls of `f` to the values
+`vs`, `G.app v = some g` to the applications of `v` to them, and `G.sel s = some g` the result `g v`
+to the selections of the field `s` of the value `v`. -/
 structure Graph where
   call : Id → Option (List Value → Result Value)
   app : Value → Option (List Value → Result Value) := fun _ => none
+  sel : Id → Option (Value → Result Value) := fun _ => none
 
 instance : CoeFun Graph (fun _ => Id → Option (List Value → Result Value)) := ⟨Graph.call⟩
 
 /-- The graph answers no application: those of closures evaluate their bodies. -/
 class Graph.Unfolds (G : Graph) : Prop where
   app : ∀ v, G.app v = none
+
+/-- The graph answers no selection: selections read the fields of the values. -/
+class Graph.Reads (G : Graph) : Prop where
+  sel : ∀ s, G.sel s = none
 
 /-- A truth assignment says of some quantifiers, of an environment, parameters and a body, whether
 they hold (`fa`), and of some propositions assumed in an environment whether they hold (`as`). -/
@@ -269,6 +275,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
   | (Expr.ADTSelector adt sel) =>
     (match (fevalA A G O P fuel env adt) with
     | Result.Ok v =>
+      (match G.sel sel with
+      | (Option.some g) => (g v)
+      | Option.none =>
       (match v with
       | (Value.ADTV c _ vs) =>
         (match P with
@@ -281,7 +290,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
           | Result.Stuck => Result.Stuck
           | Result.OutOfFuel => Result.OutOfFuel))
       | _ =>
-        Result.Stuck)
+        Result.Stuck))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Equals lhs rhs) =>

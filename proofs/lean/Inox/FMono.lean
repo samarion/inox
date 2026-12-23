@@ -969,6 +969,8 @@ abbrev _root_.Inox.Semantics.noGraph : Graph := { call := fun _ => none }
 
 instance : noGraph.Unfolds := ⟨fun _ => rfl⟩
 
+instance : noGraph.Reads := ⟨fun _ => rfl⟩
+
 /-- The application of a closure evaluates its body, where the graph answers no application. -/
 theorem _root_.Inox.Semantics.fapplyA_closure {A : Asm} {G : Graph} [hG : G.Unfolds] {O : Oracle}
     {P : Program} {n : Int} {ps : List Param} {b : Expr} {tys : List TypeBinding}
