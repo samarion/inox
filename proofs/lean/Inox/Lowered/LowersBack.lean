@@ -3285,14 +3285,13 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     · cases hv
   case inline f tps es e' k0 ps body hf h0 hl hb ht ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    obtain ⟨tparams, hFS, -⟩ := H.hInl f ps body hf
+    obtain ⟨tparams, hFS, hTp⟩ := H.hInl f ps body hf
     obtain ⟨vs, hvs⟩ := total_list_stable (Ps := Ps) hO hΓ.has (ht (by simpa [LSig.at] using hSP))
     have hvs0 := hvs 0 (Int.le_refl _)
     obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hl, list_length hvs0])
     have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs0 hbs
-    have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by
-      have h0' : Θ = [] := h0
-      subst h0'; exact tyOk_nil _ _
+    have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) :=
+      tyOk_inl (S := S.at Θ) hO h0 hTp
     obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO (ihb Bf _ env' hE hTy0 fuel hfn v' hv)
     refine ⟨max N1 0 + 1, ?_⟩
     have hv1 := hvs (max N1 0 + 1) (by omega)
@@ -3320,16 +3319,15 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     exact hr1
   case betaInl f tps ps b es e' k0 hf h0 hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    obtain ⟨tparams, hFS, -⟩ := H.hInl f [] (.Lambda ps b) hf
+    obtain ⟨tparams, hFS, hTp⟩ := H.hInl f [] (.Lambda ps b) hf
     obtain ⟨vs, hvs⟩ := total_list_stable (Ps := Ps) hO hΓ.has (ht (by simpa [LSig.at] using hSP))
     have hvs0 := hvs 0 (Int.le_refl _)
     obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := param_ids ps) (vs := vs)
       (by rw [list_length hvs0, ← hl (by simpa [LSig.at] using hSP), pids_length])
     have hE := envOk_betaInl (tys := bind_types tparams tps (env_types env)) hΓ hvs0 hbs
     have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env))
-        (append_env bs [])) := by
-      have h0' : Θ = [] := h0
-      subst h0'; exact tyOk_nil _ _
+        (append_env bs [])) :=
+      tyOk_inl (S := S.at Θ) hO h0 hTp
     obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO (ihb Bf _ env' hE hTy0 fuel hfn v' hv)
     refine ⟨max N1 0 + 2, ?_⟩
     have hv1 := hvs (max N1 0 + 2) (by omega)

@@ -3034,6 +3034,8 @@ def Link.fieldKindAt (L : Link) (R : InputRead) (i f : Id) : Option LK := R.ctor
 
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
+  abs := L.τ.map (·.1)
+  tenv := Inox.Lowered.absTys (L.τ.map (·.1))
   total := R.total
   isPartial := !R.total
   propAsm := R.propAsm

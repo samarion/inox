@@ -26,43 +26,47 @@ open Inox.Semantics Inox.FMono
 
 variable {O : Oracle} {P : Program}
 
-/-- A type-checked expression that has a value in an environment has one of the same code in any
-environment of values of the same codes, whatever types the environments bind, and has none in both
-or in neither: the expression is the body of a closure without parameters. -/
+/-- A type-checked expression `e` that has a value in an environment has one of the same code in any
+environment of values of the same codes, and has none in both or in neither: the expression is the
+body of a closure without parameters. The first environment may bind type parameters, to types that
+agree with `σ`, and evaluate another expression `e1` of the same type at `σ`, where the closures of
+the two are equivalent. -/
 theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty × List Ty × Ty)}
-    (hGT : GTOk P GT) {Γ : List (Id × Ty)} {X : List Id} {e : Expr} {U : Ty}
-    (hcl : lamClosedIn X [] e = true) (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U)
-    {tys : List TypeBinding} {vs1 vs2 : List Binding} (hbd : CtxBound Γ vs1 (.Lambda [] e))
+    (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {tys : List TypeBinding} (hag : TyAgree σ tys)
+    {e1 e : Expr} {U : Ty} (hT1 : tcE (pCs P) (pSs P) GT σ Γ e1 = some U)
+    (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U) {vs1 vs2 : List Binding}
+    (hev : Inox.Equivalent.EV (.ClosureV [] e1 (.Env tys vs1)) (.ClosureV [] e (.Env [] vs1)))
+    (hbd1 : CtxBound Γ vs1 (.Lambda [] e1)) (hbd : CtxBound Γ vs1 (.Lambda [] e))
     (hbd2 : CtxBound Γ vs2 (.Lambda [] e))
     (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
-    (∀ {n : Int} {v : Value}, eval O P true n (.Env tys vs1) e = .Ok v →
+    (∀ {n : Int} {v : Value}, eval O P true n (.Env tys vs1) e1 = .Ok v →
       TCV O P (erase U) v ∧ ∃ m v', eval O P true m (.Env [] vs2) e = .Ok v' ∧
         chainCodeT O P (erase U) v = chainCodeT O P (erase U) v') ∧
     ∀ {n : Int} {v : Value}, eval O P true n (.Env [] vs2) e = .Ok v →
-      ∃ m v', eval O P true m (.Env tys vs1) e = .Ok v' := by
+      ∃ m v', eval O P true m (.Env tys vs1) e1 = .Ok v' := by
   have hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → TCV O P (erase T) a := by
     intro x T a hx ha
     rcases h x T hx with ⟨a', _, h1, _, h2, _⟩ | ⟨h1, _⟩ <;> rw [h1] at ha <;> cases ha
     exact h2
-  have hc := tcv_lam hGT hcl (ps := []) (b := e) (Γ := Γ) (by simpa [param_ids, param_types] using hT)
-    (vs := vs1) hbd hval tys
+  have hc : TCV O P (.FunctionType [] (erase U)) (.ClosureV [] e1 (.Env tys vs1)) :=
+    .clo GT hGT σ Γ (ps := []) (by simpa [param_ids, param_types] using hT1) hbd1 hval hag
   have hcode := lam_code hGT (ps := []) (b := e) (Γ := Γ) (U := U)
-    (by simpa [param_ids, param_types] using hT) hbd hbd2 h rfl (selfT_of_tcv hc) (ev_lam_tys hcl tys [] vs1)
-  -- the bodies of the closures are the expression
-  have happ : ∀ {n : Int} {tys : List TypeBinding} {vs : List Binding} {v : Value},
+    (by simpa [param_ids, param_types] using hT) hbd hbd2 h rfl (selfT_of_tcv hc) hev
+  -- the bodies of the closures are the expressions
+  have happ : ∀ {n : Int} {tys : List TypeBinding} {vs : List Binding} {e : Expr} {v : Value},
       eval O P true n (.Env tys vs) e = .Ok v →
         ∃ m, apply O P true m (.ClosureV [] e (.Env tys vs)) [] = .Ok v := by
-    intro n tys vs v h
+    intro n tys vs e v h
     refine ⟨max n 0 + 1, ?_⟩
     rw [apply.eq_def]
     simp only [param_ids, bind_all, append_env]
     rw [dite_eq_right_of_eq_false (eq_false (by omega))]
     rw [← eval_with_answer] at h ⊢
     exact (Inox.BridgeWith.eval_mono_all hO (by omega) e _).ok h
-  have hbody : ∀ {n : Int} {tys : List TypeBinding} {vs : List Binding} {v : Value},
+  have hbody : ∀ {n : Int} {tys : List TypeBinding} {vs : List Binding} {e : Expr} {v : Value},
       apply O P true n (.ClosureV [] e (.Env tys vs)) [] = .Ok v →
         eval O P true (n - 1) (.Env tys vs) e = .Ok v := by
-    intro n tys vs v h
+    intro n tys vs e v h
     rw [apply.eq_def] at h
     simp only [param_ids, bind_all, append_env] at h
     split at h
@@ -72,12 +76,25 @@ theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty ×
     (csame_of_code (selfT_of_tcv hc) hcode)
   refine ⟨fun hv => ?_, fun hv => ?_⟩
   · obtain ⟨m, v', hv', hs⟩ := hcs.1 _ _ (happ hv).choose_spec
-    exact ⟨eval_with_tcv hO O.answer hGT ((tcE_noTyParams _ (lamClosedIn_noTy hcl).2 _).trans hT)
-        hval (fun x hx => hbd x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx))
-        (tyAgree_tysOf tys) (by rw [eval_with_answer]; exact hv),
+    exact ⟨eval_with_tcv hO O.answer hGT hT1
+        hval (fun x hx => hbd1 x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx))
+        hag (by rw [eval_with_answer]; exact hv),
       _, v', hbody hv', chainCodeT_eq hs⟩
   · obtain ⟨m, v', hv', -⟩ := hcs.2 _ _ (happ hv).choose_spec
     exact ⟨_, v', hbody hv'⟩
+
+/-- `let_val` of one expression, in environments that bind no types. -/
+theorem let_val_nil (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty × List Ty × Ty)}
+    (hGT : GTOk P GT) {Γ : List (Id × Ty)} {e : Expr} {U : Ty}
+    (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U) {vs1 vs2 : List Binding}
+    (hbd : CtxBound Γ vs1 (.Lambda [] e)) (hbd2 : CtxBound Γ vs2 (.Lambda [] e))
+    (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
+    (∀ {n : Int} {v : Value}, eval O P true n (.Env [] vs1) e = .Ok v →
+      TCV O P (erase U) v ∧ ∃ m v', eval O P true m (.Env [] vs2) e = .Ok v' ∧
+        chainCodeT O P (erase U) v = chainCodeT O P (erase U) v') ∧
+    ∀ {n : Int} {v : Value}, eval O P true n (.Env [] vs2) e = .Ok v →
+      ∃ m v', eval O P true m (.Env [] vs1) e = .Ok v' :=
+  let_val hO hTW hGT tyAgree_nil hT hT (Inox.Equivalent.eqv_refl _) hbd hbd hbd2 h
 
 open Classical in
 /-- The function value of the lambda of the parameters `ps` and the body `b` with the lets of `ds`
@@ -118,10 +135,8 @@ theorem letsFn_none {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {vs : 
 codes, are of its type and have the same code. -/
 theorem letsFn_code (hO : O.Sound) (hTW : O.TypingWF P)
     {GT GT' : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hGT' : GTOk P GT')
-    {Γ : List (Id × Ty)} {X : List Id} {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {U : Ty}
-    (hcl : lamClosedIn X [] (Inox.Lowered.letsE ds (.Lambda ps b)) = true)
+    {Γ : List (Id × Ty)} {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {U : Ty}
     (hT : tcE (pCs P) (pSs P) GT [] Γ (Inox.Lowered.letsE ds (.Lambda ps b)) = some U)
-    (hcl' : lamClosedIn X [] (.Lambda ps (Inox.Lowered.letsE ds b)) = true)
     (hT' : tcE (pCs P) (pSs P) GT' [] Γ (.Lambda ps (Inox.Lowered.letsE ds b)) = some U)
     {vs1 vs2 : List Binding}
     (hbd : CtxBound Γ vs1 (.Lambda [] (Inox.Lowered.letsE ds (.Lambda ps b))))
@@ -132,7 +147,7 @@ theorem letsFn_code (hO : O.Sound) (hTW : O.TypingWF P)
     TCV O P (erase U) (letsFn O P ds ps b vs1) ∧
       chainCodeT O P (erase U) (letsFn O P ds ps b vs1) =
         chainCodeT O P (erase U) (letsFn O P ds ps b vs2) := by
-  have h1 := let_val hO hTW hGT hcl hT hbd hbd2 h (tys := [])
+  have h1 := let_val_nil hO hTW hGT hT hbd hbd2 h
   by_cases hx : ∃ v n, eval O P true n (.Env [] vs1) (Inox.Lowered.letsE ds (.Lambda ps b)) = .Ok v
   · obtain ⟨v, n, hv⟩ := hx
     obtain ⟨ht, m, v', hv', hc⟩ := h1.1 hv
@@ -140,7 +155,7 @@ theorem letsFn_code (hO : O.Sound) (hTW : O.TypingWF P)
     exact ⟨ht, hc⟩
   · have hx' : ¬ ∃ v n, eval O P true n (.Env [] vs2) (Inox.Lowered.letsE ds (.Lambda ps b)) =
         .Ok v := fun ⟨v, n, hv⟩ => let ⟨m, v', hv'⟩ := h1.2 hv; hx ⟨v', m, hv'⟩
-    obtain ⟨ht, m, v', hv', hc⟩ := (let_val hO hTW hGT' hcl' hT' hbd' hbd2' h (tys := [])).1 (n := 0)
+    obtain ⟨ht, m, v', hv', hc⟩ := (let_val_nil hO hTW hGT' hT' hbd' hbd2' h).1 (n := 0)
       (v := .ClosureV ps (Inox.Lowered.letsE ds b)
         (capture (.Env [] vs1) (.Lambda ps (Inox.Lowered.letsE ds b)))) (by simp [eval])
     simp only [eval, Result.Ok.injEq] at hv'

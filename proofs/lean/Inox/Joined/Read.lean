@@ -5039,10 +5039,14 @@ a function of its own, it is also the constraint, read with the symbols of the i
 and the subterms of its steps where the encoding differs from the constraint are those of the
 constraint: the steps rewrite the constraint as they rewrite its encoding, which they check.
 
-The bodies of the functions, with the steps of their simplifications, are among them. -/
+The bodies of the functions, with the steps of their simplifications, are among them. The sorts
+that `cIn` reads as type parameters of the input are read as those here too. -/
 def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
     (encs : List (Sexp × Sexp) := []) : List (Expr × List Step) :=
-  let c : Ctx := ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩
+  let t := unintTable us (sectionOf certificate "source-symbols")
+  let t : Table := { t with rows := t.rows.map fun (a, k, d) =>
+    if k == "sort" && cIn.table.kind a == "usort" then (a, "usort", d) else (a, k, d) }
+  let c : Ctx := ⟨t, "Int", true, []⟩
   (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>

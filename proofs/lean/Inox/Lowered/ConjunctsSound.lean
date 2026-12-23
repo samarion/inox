@@ -40,7 +40,7 @@ def TruthSound (Gs : Graph) (S : LSig) (Γ : Id → Option (Expr × LK)) (O : Or
     TysAt S.tenv tps tps → Inox.FMono.propForm body = true → Inox.FMono.propForm body' = true →
     (∀ fuel E, ftruth Gs O Ps fuel E body = .Ok true →
       ∃ m, ftruth Gs O Ps m E body' = .Ok true) →
-    Lowers (S.at (tparams.zip tps)) (inlineCtx Γ ps es) body' p' .any →
+    Lowers (S.scope (some tps) tparams) (inlineCtx Γ ps es) body' p' .any →
     ∀ fuel, ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
       ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' p' = .Ok true)
 
@@ -152,7 +152,7 @@ def CallRefSound (Gs : Graph) (rc : LSig → (Id → Option (Expr × LK)) → Ex
     (P : Program) (env' : Env) : Prop :=
   ∀ f tps es ps qs b tparams xs q, S.inl f = some (ps, .Forall qs b) → S.inlT f = some tparams →
     TysAt S.tenv tps tps →
-    rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) (.FunctionInvocation f tps es) qs b xs = some q →
+    rc (S.scope (some tps) tparams) (inlineCtx Γ ps es) (.FunctionInvocation f tps es) qs b xs = some q →
     ∀ fuel, ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
       ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' q = .Ok true
 
@@ -236,7 +236,7 @@ def FalseSound (Gs : Graph) (S : LSig) (Γ : Id → Option (Expr × LK))
   (∀ f tps es ps qs b b' tparams ks, .FunctionInvocation f tps es ∈ X →
     S.inl f = some (ps, .Forall qs b) → S.inlT f = some tparams → TysAt S.tenv tps tps →
     PrimPs (tparams.zip tps) qs (instParams (tparams.zip tps) qs) ks →
-    Lowers (S.at (tparams.zip tps)) (wx (instParams (tparams.zip tps) qs) (inlineCtx Γ ps es)) b b'
+    Lowers (S.scope (some tps) tparams) (wx (instParams (tparams.zip tps) qs) (inlineCtx Γ ps es)) b b'
       .prim →
     ∀ fuel, ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok false →
       ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' b' = .Ok (.BoolV false))

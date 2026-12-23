@@ -802,9 +802,18 @@ theorem tyOk_scope {O : Oracle} (hO : O.Sound) {S : LSig} {tparams : List Id}
     {env : Env} {bs : List Binding} {tps : List Ty} {o : Option (List Ty)}
     (hTy : TyOk O S.tenv env) (hi : ∀ θ, o = some θ → TysAt S.tenv tps θ) :
     TyOk O (S.scope o tparams).tenv (.Env (bind_types tparams tps (env_types env)) bs) := by
+  intro a u hu
   rcases o with _ | θ
-  · exact tyOk_nil _ _
-  · exact tyOk_bind hO (tysAt_resolve hO hTy (hi θ rfl))
+  · obtain ⟨rfl, ha⟩ := lookup_absTys hu
+    simp only [List.mem_filter, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at ha
+    exact resolve_unbound hO (lookup_bind_types ha.2 _ _)
+  · have hθ := hi θ rfl
+    change (tparams.zip θ ++ absTys S.abs).lookup a = some u at hu
+    rw [List.lookup_append, Option.or_eq_some_iff] at hu
+    rcases hu with hu | ⟨hn, hu⟩
+    · exact tyOk_bind hO (tysAt_resolve hO hTy hθ) a u hu
+    · obtain ⟨rfl, -⟩ := lookup_absTys hu
+      exact resolve_unbound hO (lookup_bind_zip a _ (by rw [← hθ.1, List.length_map]) hn)
 
 /-- The constructor of a construction is that of its values, at the type arguments that they
 carry. -/
@@ -4493,16 +4502,15 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
-    obtain ⟨tparams, hFS, -⟩ := hInl f ps body hf
+    obtain ⟨tparams, hFS, hTp⟩ := hInl f ps body hf
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
       obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv (hSrc.inl _ _ _ hf) hFS hv
       have hE : EnvOk G O P S.cmap C S.kinds Cd Bf (inlineCtx Γ ps es)
           (Env.Env (bind_types tparams tps (env_types env)) bs) env' CT := envOk_inline hΓ hvs hbs
-      have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by
-        have h0' : Θ = [] := h0
-        subst h0'; exact tyOk_nil _ _
+      have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) :=
+        tyOk_inl (S := S.at Θ) hO h0 hTp
       obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) v hbody
       exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega, fun f' hf' => e2 f'
           (by omega)⟩
@@ -4566,7 +4574,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
-    obtain ⟨tparams, hFS, -⟩ := hInl f [] (.Lambda ps b) hf
+    obtain ⟨tparams, hFS, hTp⟩ := hInl f [] (.Lambda ps b) hf
     simp only [fevalA] at hv
     split at hv
     · next cl hcl =>
@@ -4610,9 +4618,8 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
                     ⟨⟨_, rfl⟩, rfl⟩, fun _ _ => by simp only [fevalA]⟩
                 · cases hp
               have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env))
-                  (append_env bs [])) := by
-                have h0' : Θ = [] := h0
-                subst h0'; exact tyOk_nil _ _
+                  (append_env bs [])) :=
+                tyOk_inl (S := S.at Θ) hO h0 hTp
               obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) v hv
               exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega,
                 fun f' hf' => e2 f' (by omega)⟩

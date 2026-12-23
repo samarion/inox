@@ -2720,12 +2720,13 @@ theorem heldAssumes_ok {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {B :
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     (he : feval Gs O Ps fuel env e = .Ok v) :
     ∀ q ∈ heldAssumes S Γ e, ∃ (env0 : Env) (f : Int),
+      (env_types env = [] → env_types env0 = []) ∧
       EnvOk G O P S.cmap C S.kinds Cd B q.1 env0 env' CT ∧
       feval Gs O Ps f env0 q.2 = .Ok (.BoolV true) := by
   intro q hq
   simp only [heldAssumes, List.mem_append, List.mem_map] at hq
   rcases hq with ⟨p, hp, rfl⟩ | hq
-  · exact ⟨env, fuel, hE, topAssumes_ok he p hp⟩
+  · exact ⟨env, fuel, id, hE, topAssumes_ok he p hp⟩
   · split at hq
     · next f es =>
       split at hq
@@ -2736,7 +2737,8 @@ theorem heldAssumes_ok {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {B :
         split at he
         · next vs hvs =>
           obtain ⟨-, bs, hbs, hbody⟩ := fcall_inv (hGi f ps b hinl) hFS he
-          exact ⟨_, _, envOk_inline hE hvs hbs, topAssumes_ok hbody p hp⟩
+          exact ⟨_, _, fun _ => by cases tparams <;> simp [env_types, bind_types],
+            envOk_inline hE hvs hbs, topAssumes_ok hbody p hp⟩
         · cases he
         · cases he
       · cases hq
@@ -2881,7 +2883,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
+    (hS0 : TyOk0 O S) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
       Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →
@@ -3111,7 +3113,8 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         have hA := heldAssumes_ok hInl hSrc.inl hE hev
         obtain ⟨B2, h2⟩ := noFail_false (P := P) (env := env') hO (fun q hq => by
           obtain ⟨⟨Γ', p⟩, hp, hlow⟩ := List.any_eq_true.mp hq
-          obtain ⟨env0, f0, hE0, hf0⟩ := hA _ hp
+          obtain ⟨env0, f0, hty0, hE0, hf0⟩ := hA _ hp
+          replace hty0 := hty0 hty
           obtain ⟨-, v', rv, B', -, hm⟩ :=
             lowers_eval0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 f0.toNat
               ((lowers_sound _ 1000).1 _ _ _ _ hlow) B env0 env' hE0 f0 (Int.self_le_toNat f0) _ hf0

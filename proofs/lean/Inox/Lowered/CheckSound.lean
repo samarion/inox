@@ -950,7 +950,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         exact .beta (ih _ _ _ _ h.2) (chk_beta h.1).1 (chk_beta h.1).2
       · split at h
         · next ps b hf =>
-          simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+          simp only [Bool.and_eq_true] at h
           exact .betaInl hf h.1.1 (ih _ _ _ _ h.2) (chk_beta h.1.2).1 (chk_beta h.1.2).2
         · cases h
       · rcases Bool.or_eq_true_iff.mp h with h | h
@@ -1026,7 +1026,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · rcases Bool.or_eq_true_iff.mp h with h | h
         · split at h
           · next ps b hi =>
-            simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+            simp only [Bool.and_eq_true, beq_iff_eq] at h
             exact .inline hi h.1.1.1 h.1.1.2 (ih _ _ _ _ h.2) (chk_args h.1.2)
           · cases h
         · split at h

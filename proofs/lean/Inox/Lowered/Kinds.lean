@@ -1281,6 +1281,9 @@ where the input does (`lowers_stuck`) -/
   /-- The function that applies the codes of the function values of a type, for the parameters that a
   typing symbol guards. -/
   gfn : Ty → Option Id := fun _ => none
+  /-- type parameters of the input itself, the types of its variables: no environment binds them,
+  but in the bodies of the functions that have type parameters of the same name -/
+  abs : List Id := []
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
@@ -1353,21 +1356,38 @@ def eqKindT (E : Id → Bool) : LK → Bool
 theorem eqKindT_of {E : Id → Bool} {k : LK} (h : eqKind E k = true) : eqKindT E k = true := by
   cases k <;> simp_all [eqKindT, eqKind]
 
+/-- The type parameters `as` as types of their own. -/
+def absTys (as : List Id) : List (Id × Ty) := as.map fun a => (a, .TypeParameter a)
+
 /-- `S` where the types of the type parameters in scope are `Θ`. -/
 def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }
 
 /-- `S` in the body of a function of the type parameters `tparams`: where these have the types of
-the instance `o` of the function that the lowering lowers, if it is one, and no other. -/
+the instance `o` of the function that the lowering lowers, if it is one, and those of the input
+(`LSig.abs`) are types of their own. -/
 def LSig.scope (S : LSig) (o : Option (List Ty)) (tparams : List Id) : LSig :=
   S.at (match o with
-    | some θ => tparams.zip θ
-    | none => [])
+    | some θ => tparams.zip θ ++ absTys S.abs
+    | none => absTys (S.abs.filter fun a => !tparams.contains a))
+
+/-- The type parameters in scope of `S` are only those of the input: a function has none of its
+own. -/
+def LSig.baseTy (S : LSig) : Bool :=
+  S.tenv.length == S.abs.length &&
+    S.tenv.all fun p => match p.2 with | .TypeParameter a => a == p.1 | _ => false
+
+/-- The function `f` can be inlined where the type parameters have the types of `S.tenv`: these are
+type parameters of the input, which the body of `f` has too as it has none of its own of their
+names. -/
+def LSig.inlTy (S : LSig) (f : Id) : Bool :=
+  S.tenv.isEmpty || (S.inlT f).any fun ts => S.tenv.all fun p =>
+    (match p.2 with | .TypeParameter a => a == p.1 | _ => false) && !ts.contains p.1
 
 /-- `S` where the refinements of results of calls are lowered: with the functions of `rfuns`,
 no refinements of results of calls assumed, and no type parameters in scope. -/
 def LSig.base (S : LSig) : LSig :=
   { S with
-    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ _ => false, consts := fun _ => false,
+    funs := S.rfuns, urefs := [], tenv := [], abs := [], merges := fun _ _ => false, consts := fun _ => false,
     fps := fun _ => none, mergeOf := fun _ _ => none, constOf := fun _ _ => none,
     fpOf := fun _ => none }
 
@@ -1443,10 +1463,26 @@ theorem tysAt_nil : ∀ ts : List Ty, tysAt [] ts = ts
   | t :: ts => by simp only [tysAt, tyAt_nil t, tysAt_nil ts]
 end
 
-/-- The type arguments `tps` are the types `θ`, closed, where the type parameters have the types
-`Θ`. -/
+mutual
+/-- The type parameters that the type mentions are of `Θ`, where `tyAt` replaces them. -/
+def scopedTy (Θ : List (Id × Ty)) : Ty → Bool
+  | .TypeParameter a => (Θ.lookup a).isSome
+  | .TupleType ts => scopedTys Θ ts
+  | .SetType u | .BagType u => scopedTy Θ u
+  | .MapType u w => scopedTy Θ u && scopedTy Θ w
+  | .FunctionType ts u => scopedTys Θ ts && scopedTy Θ u
+  | .ADTType _ ts => scopedTys Θ ts
+  | t => closedTy t
+/-- `scopedTy` of each type. -/
+def scopedTys (Θ : List (Id × Ty)) : List Ty → Bool
+  | [] => true
+  | t :: ts => scopedTy Θ t && scopedTys Θ ts
+end
+
+/-- The type arguments `tps` are the types `θ` where the type parameters, all of those that they
+mention, have the types `Θ`. -/
 def TysAt (Θ : List (Id × Ty)) (tps θ : List Ty) : Prop :=
-  tps.map (tyAt Θ) = θ ∧ closedTys θ = true
+  tps.map (tyAt Θ) = θ ∧ scopedTys Θ tps = true
 
 /-- The type parameters have the types `Θ` in the type environment of `env`. -/
 def TyOk (O : Oracle) (Θ : List (Id × Ty)) (env : Env) : Prop :=
@@ -1462,52 +1498,155 @@ mutual
 /-- A type at the instance `Θ` of the type parameters, to which it resolves where it is closed
 there. -/
 theorem resolve_tyAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
-    (hT : TyOk O Θ env) : ∀ {t : Ty}, closedTy (tyAt Θ t) = true →
+    (hT : TyOk O Θ env) : ∀ {t : Ty}, scopedTy Θ t = true →
       O.resolve (env_types env) t = tyAt Θ t
   | .TypeParameter a, h => by
-    simp only [tyAt] at h ⊢
+    simp only [tyAt, scopedTy] at h ⊢
     cases hl : Θ.lookup a with
-    | none => simp [hl, closedTy] at h
+    | none => simp [hl] at h
     | some u => simp only [Option.getD_some]; exact hT a u hl
   | .TupleType ts, h => by
-    simp only [tyAt, closedTy] at h ⊢
+    simp only [tyAt, scopedTy] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_tysAt hO hT h]
   | .SetType u, h => by
-    simp only [tyAt, closedTy] at h ⊢
+    simp only [tyAt, scopedTy] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_tyAt hO hT h]
   | .BagType u, h => by
-    simp only [tyAt, closedTy] at h ⊢
+    simp only [tyAt, scopedTy] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_tyAt hO hT h]
   | .MapType u w, h => by
-    simp only [tyAt, closedTy, Bool.and_eq_true] at h ⊢
+    simp only [tyAt, scopedTy, Bool.and_eq_true] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_tyAt hO hT h.1, resolve_tyAt hO hT h.2]
   | .FunctionType ts u, h => by
-    simp only [tyAt, closedTy, Bool.and_eq_true] at h ⊢
+    simp only [tyAt, scopedTy, Bool.and_eq_true] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_tysAt hO hT h.1, resolve_tyAt hO hT h.2]
   | .ADTType s ts, h => by
-    simp only [tyAt, closedTy] at h ⊢
+    simp only [tyAt, scopedTy] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_tysAt hO hT h]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .PropType, h
   | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp only [tyAt] at h ⊢; exact resolve_closed hO _ h
+    simp only [tyAt, scopedTy] at h ⊢; exact resolve_closed hO _ h
 theorem resolve_tysAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
-    (hT : TyOk O Θ env) : ∀ {ts : List Ty}, closedTys (tysAt Θ ts) = true →
+    (hT : TyOk O Θ env) : ∀ {ts : List Ty}, scopedTys Θ ts = true →
       O.resolve_all (env_types env) ts = tysAt Θ ts
   | [], _ => by rw [hO.resolve_all]; rfl
   | t :: ts, h => by
-    simp only [tysAt, closedTys, Bool.and_eq_true] at h ⊢
+    simp only [tysAt, scopedTys, Bool.and_eq_true] at h ⊢
     rw [hO.resolve_all]
     show O.resolve _ t :: O.resolve_all _ ts = _
     rw [resolve_tyAt hO hT h.1, resolve_tysAt hO hT h.2]
 end
 
+theorem lookup_tenv_mem {α : Type} {l : List (Id × α)} {a : Id} {u : α} (h : l.lookup a = some u) :
+    (a, u) ∈ l := by
+  induction l with
+  | nil => simp at h
+  | cons p l ih =>
+    obtain ⟨y, w⟩ := p
+    rw [List.lookup_cons] at h
+    split at h
+    · next hy => cases h; rw [beq_iff_eq.mp hy]; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih h)
+
+theorem lookup_absTys {as : List Id} {a : Id} {u : Ty} (h : (absTys as).lookup a = some u) :
+    u = .TypeParameter a ∧ a ∈ as := by
+  have hm := lookup_tenv_mem h
+  simp only [absTys, List.mem_map, Prod.mk.injEq] at hm
+  obtain ⟨_, hm, rfl, rfl⟩ := hm
+  exact ⟨rfl, hm⟩
+
+/-- The type parameters in scope of `S`, those of the input at most, have their types in the
+environments that bind no types. -/
+def TyOk0 (O : Oracle) (S : LSig) : Prop := ∀ env, env_types env = [] → TyOk O S.tenv env
+
+theorem baseTy_lookup {S : LSig} (h : S.baseTy = true) {a : Id} {u : Ty}
+    (hu : S.tenv.lookup a = some u) : u = .TypeParameter a := by
+  have := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 _ (lookup_tenv_mem hu)
+  split at this
+  · next b hb =>
+    obtain rfl : b = a := beq_iff_eq.mp this
+    exact hb
+  · cases this
+
+/-- Only those are in scope in the body of a function that has no type parameters of its own. -/
+theorem baseTy_scope {S : LSig} {tparams : List Id} {θ : List Ty}
+    (h : (S.scope (some θ) tparams).baseTy = true) : tparams.zip θ = [] := by
+  have h1 := beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).1
+  simp only [LSig.scope, LSig.at, absTys, List.length_append, List.length_map] at h1
+  exact List.length_eq_zero_iff.mp (by omega)
+
+theorem tyOk0_nil {O : Oracle} {S : LSig} (h : S.tenv = []) : TyOk0 O S := fun env _ => by
+  rw [h]; exact tyOk_nil O env
+
+theorem lookup_bind_types {tparams : List Id} {a : Id} (ha : a ∉ tparams) (tenv : List TypeBinding) :
+    ∀ tps : List Ty, lookup_type (bind_types tparams tps tenv) a = none := by
+  induction tparams with
+  | nil => intro tps; simp [bind_types, lookup_type]
+  | cons b as ih =>
+    intro tps
+    simp only [List.mem_cons, not_or] at ha
+    cases tps with
+    | nil => simp [bind_types, lookup_type]
+    | cons t ts => simp only [bind_types, lookup_type, dite_eq_right ha.1, ih ha.2]
+
+theorem lookup_bind_zip (a : Id) (tenv : List TypeBinding) : ∀ {tparams : List Id} {tps θ : List Ty},
+    tps.length = θ.length → (tparams.zip θ).lookup a = none →
+      lookup_type (bind_types tparams tps tenv) a = none
+  | [], _, _, _, _ => by simp [bind_types, lookup_type]
+  | _ :: _, [], _, _, _ => by simp [bind_types, lookup_type]
+  | _ :: _, _ :: _, [], hl, _ => by simp at hl
+  | b :: _, _ :: tps, _ :: θ, hl, h => by
+    simp only [List.zip_cons_cons, List.lookup_cons] at h
+    split at h
+    · cases h
+    · next hb =>
+      have hb : a ≠ b := by simpa using hb
+      simp only [bind_types, lookup_type, dite_eq_right hb]
+      exact lookup_bind_zip a tenv (by simpa using hl) h
+
+/-- A type parameter that an environment doesn't bind is a type of its own there. -/
+theorem resolve_unbound {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {a : Id}
+    (h : lookup_type tenv a = none) : O.resolve tenv (.TypeParameter a) = .TypeParameter a := by
+  rw [hO.resolve]; simp [h]
+
+/-- The type parameters of the input are types of their own where no type is bound. -/
+theorem tyOk0_base {O : Oracle} (hO : O.Sound) {S : LSig} (h : S.baseTy = true) : TyOk0 O S :=
+  fun env he a u hu => by
+    obtain rfl := baseTy_lookup h hu
+    exact resolve_unbound hO (by rw [he]; simp [lookup_type])
+
+/-- The type parameters of the input are types of their own where no type is bound. -/
+theorem tyOk_abs {O : Oracle} (hO : O.Sound) (as : List Id) {env : Env} (he : env_types env = []) :
+    TyOk O (absTys as) env := fun a u h => by
+  obtain ⟨rfl, -⟩ := lookup_absTys h
+  exact resolve_unbound hO (by rw [he]; simp [lookup_type])
+
+/-- The type parameters of the body of an inlined function (`LSig.inlTy`). -/
+theorem tyOk_inl {O : Oracle} (hO : O.Sound) {S : LSig} {f : Id} (h : S.inlTy f = true)
+    {tparams : List Id} (hT : ∀ ts, S.inlT f = some ts → ts = tparams) {tps : List Ty}
+    {tenv : List TypeBinding} {bs : List Binding} :
+    TyOk O S.tenv (.Env (bind_types tparams tps tenv) bs) := fun a u hu => by
+  simp only [LSig.inlTy, Bool.or_eq_true, List.isEmpty_iff] at h
+  rcases h with h | h
+  · rw [h] at hu; simp at hu
+  · obtain ⟨ts, hts, h⟩ := (Option.any_eq_true _ _).mp h
+    obtain rfl := hT ts hts
+    have := List.all_eq_true.mp h _ (lookup_tenv_mem hu)
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at this
+    obtain ⟨h1, h2⟩ := this
+    split at h1
+    · next b _ =>
+      rw [beq_iff_eq.mp h1]
+      exact resolve_unbound hO (lookup_bind_types h2 _ _)
+    · cases h1
+
 /-- Type arguments at the instance `Θ` of the type parameters, which resolve to it where they
 are closed there. -/
 theorem resolve_all_tyAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
-    (hT : TyOk O Θ env) {tps : List Ty} (h : closedTys (tps.map (tyAt Θ)) = true) :
+    (hT : TyOk O Θ env) {tps : List Ty} (h : scopedTys Θ tps = true) :
     O.resolve_all (env_types env) tps = tps.map (tyAt Θ) := by
-  rw [← tysAt_eq_map] at h ⊢
+  rw [← tysAt_eq_map]
   exact resolve_tysAt hO hT h
 
 /-- Type arguments of their types resolve to them. -/
@@ -3202,11 +3341,11 @@ theorem paramsEq_eq {n : Nat} {ps ps' : List Param} (h : paramsEq n ps ps' = tru
 
 /-- The constant `c` names the closures, of the kind `k`, of the expression `e`, a lambda or lets
 around one: the lambda of `LSig.lams`, or one of `LSig.lamRens`, with the lets of `LSig.lamDefs`
-around it, or an expression that is this one where the type parameters in scope are replaced by
+around it, which names no type parameter, or an expression that is this one where the type parameters in scope are replaced by
 their types, as in the body of a function of these type parameters. -/
 def LSig.NamesLam (S : LSig) (c : Id) (e : Expr) (k : LK) : Prop :=
   ∃ ps0 b0, S.lams c = some (ps0, b0, k) ∧ ∃ q, (q = (ps0, b0) ∨ q ∈ S.lamRens c) ∧
-    (e = letsE (S.lamDefs c) (.Lambda q.1 q.2) ∨
+    (Inox.TypeSubst.esubst Inox.TypeSubst.unitS e = e ∧ e = letsE (S.lamDefs c) (.Lambda q.1 q.2) ∨
       (∀ a u, S.tenv.lookup a = some u → erase u = u) ∧
       Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS S.tenv)) e = e ∧
       Inox.TypeSubst.esubst (Inox.TypeSubst.instS S.tenv) e = letsE (S.lamDefs c) (.Lambda q.1 q.2))
@@ -3216,21 +3355,10 @@ def LSig.lamOf (S : LSig) (c : Id) (e : Expr) : Option LK :=
   (S.lams c).bind fun (ps0, b0, k) =>
     let named (e : Expr) : Bool :=
       ((ps0, b0) :: S.lamRens c).any fun q => exprEq 1000 e (letsE (S.lamDefs c) (.Lambda q.1 q.2))
-    if named e || (!S.tenv.isEmpty && (S.tenv.all fun p => tyEq 1000 (erase p.2) p.2) &&
+    if named e && exprEq 1000 (Inox.TypeSubst.esubst Inox.TypeSubst.unitS e) e || (!S.tenv.isEmpty && (S.tenv.all fun p => tyEq 1000 (erase p.2) p.2) &&
         named (Inox.TypeSubst.esubst (Inox.TypeSubst.instS S.tenv) e) &&
         exprEq 1000 (Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS S.tenv)) e) e)
     then some k else none
-
-theorem tenv_lookup_mem {α : Type} {l : List (Id × α)} {a : Id} {u : α} (h : l.lookup a = some u) :
-    (a, u) ∈ l := by
-  induction l with
-  | nil => simp at h
-  | cons p l ih =>
-    obtain ⟨y, w⟩ := p
-    rw [List.lookup_cons] at h
-    split at h
-    · next hy => cases h; rw [beq_iff_eq.mp hy]; exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ih h)
 
 theorem LSig.lamOf_spec {S : LSig} {c : Id} {e : Expr} {k : LK}
     (h : S.lamOf c e = some k) : S.NamesLam c e k := by
@@ -3247,12 +3375,13 @@ theorem LSig.lamOf_spec {S : LSig} {c : Id} {e : Expr} {k : LK}
     cases h
     rw [Bool.or_eq_true] at ha
     rcases ha with ha | ha
-    · obtain ⟨q, hq, he⟩ := named ha
-      exact ⟨ps0, b0, hl, q, hq, .inl he⟩
+    · rw [Bool.and_eq_true] at ha
+      obtain ⟨q, hq, he⟩ := named ha.1
+      exact ⟨ps0, b0, hl, q, hq, .inl ⟨exprEq_eq _ _ _ ha.2, he⟩⟩
     · simp only [Bool.and_eq_true, List.all_eq_true] at ha
       obtain ⟨⟨⟨-, ht⟩, hn⟩, hx⟩ := ha
       obtain ⟨q, hq, he⟩ := named hn
-      exact ⟨ps0, b0, hl, q, hq, .inr ⟨fun a u hu => tyEq_eq _ _ _ (ht _ (tenv_lookup_mem hu)),
+      exact ⟨ps0, b0, hl, q, hq, .inr ⟨fun a u hu => tyEq_eq _ _ _ (ht _ (lookup_tenv_mem hu)),
         exprEq_eq _ _ _ hx, he⟩⟩
   · cases h
 
@@ -3291,8 +3420,8 @@ theorem isLetsLam_esubst (σ : Id → Option Ty) (e : Expr) :
 theorem LSig.NamesLam.lets {S : LSig} {c : Id} {e : Expr} {k : LK} (h : S.NamesLam c e k) :
     ∃ ps b, e = letsE (peelLets e).1 (.Lambda ps b) := by
   have he : isLetsLam e = true := by
-    obtain ⟨_, _, _, q, _, rfl | ⟨_, _, h⟩⟩ := h
-    · exact isLetsLam_letsE _ _ _
+    obtain ⟨_, _, _, q, _, ⟨_, h⟩ | ⟨_, _, h⟩⟩ := h
+    · rw [h]; exact isLetsLam_letsE _ _ _
     · rw [← isLetsLam_esubst (Inox.TypeSubst.instS S.tenv), h]; exact isLetsLam_letsE _ _ _
   obtain ⟨ps, b, hb⟩ := peelLets_lam e he
   exact ⟨ps, b, by rw [← hb]; exact (peelLets_eq e).symm⟩
@@ -3305,7 +3434,7 @@ theorem tysEqB_eq {Ts Ts' : List Ty} (h : tysEqB Ts Ts' = true) : Ts = Ts' :=
 
 /-- `TysAt`, as a check. -/
 def tysAtB (Θ : List (Id × Ty)) (tps θ : List Ty) : Bool :=
-  tysEqB (tps.map (tyAt Θ)) θ && closedTys θ
+  tysEqB (tps.map (tyAt Θ)) θ && scopedTys Θ tps
 
 theorem tysAt_of {Θ : List (Id × Ty)} {tps θ : List Ty} (h : tysAtB Θ tps θ = true) :
     TysAt Θ tps θ := by
@@ -3316,14 +3445,14 @@ theorem tysAt_of {Θ : List (Id × Ty)} {tps θ : List Ty} (h : tysAtB Θ tps θ
 arguments, or at those that `tps` are where the type parameters have the types of `S.tenv`. The
 constructions of quotients are lowered to calls of functions (`LSig.absf`) instead. -/
 def LSig.CtorAt (S : LSig) (c : Id) (tps : List Ty) (c' : Id) : Prop :=
-  S.quots c = false ∧ (S.ctors1 c = some c' ∨ (closedTys (tps.map (tyAt S.tenv)) = true ∧
+  S.quots c = false ∧ (S.ctors1 c = some c' ∨ (scopedTys S.tenv tps = true ∧
     S.ctors c (erase_all (tps.map (tyAt S.tenv))) = some c'))
 
 /-- The constructor of `LSig.CtorAt`. -/
 def LSig.ctorAt (S : LSig) (c : Id) (tps : List Ty) : Option Id :=
   if S.quots c then none else match S.ctors1 c with
   | some c' => some c'
-  | none => if closedTys (tps.map (tyAt S.tenv)) then S.ctors c (erase_all (tps.map (tyAt S.tenv)))
+  | none => if scopedTys S.tenv tps then S.ctors c (erase_all (tps.map (tyAt S.tenv)))
     else none
 
 theorem ctorAt_spec {S : LSig} {c : Id} {tps : List Ty} {c' : Id} (h : S.ctorAt c tps = some c') :
@@ -3341,7 +3470,7 @@ theorem ctorAt_spec {S : LSig} {c : Id} {tps : List Ty} {c' : Id} (h : S.ctorAt 
 
 /-- `LSig.CtorAt`, as a check. -/
 def LSig.ctorAtB (S : LSig) (c : Id) (tps : List Ty) (c' : Id) : Bool :=
-  !S.quots c && (S.ctors1 c == some c' || (closedTys (tps.map (tyAt S.tenv)) &&
+  !S.quots c && (S.ctors1 c == some c' || (scopedTys S.tenv tps &&
     S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c'))
 
 theorem ctorAtB_spec {S : LSig} {c c' : Id} {tps : List Ty} (h : S.ctorAtB c tps c' = true) :
@@ -3351,10 +3480,10 @@ theorem ctorAtB_spec {S : LSig} {c c' : Id} {tps : List Ty} (h : S.ctorAtB c tps
 /-- The function of `LSig.absf` that the constructions of a quotient with the type arguments `tps` are
 lowered to calls of, where these are closed. -/
 def LSig.absAt (S : LSig) (c : Id) (tps : List Ty) : Option (Id × Id × LK) :=
-  if closedTys (tps.map (tyAt S.tenv)) then S.absf c (erase_all (tps.map (tyAt S.tenv))) else none
+  if scopedTys S.tenv tps then S.absf c (erase_all (tps.map (tyAt S.tenv))) else none
 
 theorem absAt_spec {S : LSig} {c : Id} {tps : List Ty} {r : Id × Id × LK}
-    (h : S.absAt c tps = some r) : closedTys (tps.map (tyAt S.tenv)) = true ∧
+    (h : S.absAt c tps = some r) : scopedTys S.tenv tps = true ∧
       S.absf c (erase_all (tps.map (tyAt S.tenv))) = some r := by
   unfold LSig.absAt at h
   split at h
@@ -3364,10 +3493,10 @@ theorem absAt_spec {S : LSig} {c : Id} {tps : List Ty} {r : Id × Id × LK}
 /-- The instance of the constructions of `c` with the type arguments `tps`, where these are closed,
 and the kinds of its fields. -/
 def LSig.kindsAt (S : LSig) (c : Id) (tps : List Ty) : Option (Id × List LK) :=
-  if closedTys (tps.map (tyAt S.tenv)) then S.kinds c (erase_all (tps.map (tyAt S.tenv))) else none
+  if scopedTys S.tenv tps then S.kinds c (erase_all (tps.map (tyAt S.tenv))) else none
 
 theorem kindsAt_spec {S : LSig} {c : Id} {tps : List Ty} {r : Id × List LK}
-    (h : S.kindsAt c tps = some r) : closedTys (tps.map (tyAt S.tenv)) = true ∧
+    (h : S.kindsAt c tps = some r) : scopedTys S.tenv tps = true ∧
       S.kinds c (erase_all (tps.map (tyAt S.tenv))) = some r := by
   unfold LSig.kindsAt at h
   split at h

@@ -537,7 +537,7 @@ def trueCheck (S : LSig) (sk : Bool) (M : List (Id × List Ty × Id)) (ω : List
       | .Forall [.Param x _] _, .Implies (.BooleanLiteral true) b'' =>
         tps.any fun (k, _) => trueCheck S sk M ((x, k) :: ω) tps n Γ e b''
       | .FunctionInvocation f [] es, b' => match S.inl f with
-        | some (ps, body) => S.tenv.isEmpty && ps.length == es.length &&
+        | some (ps, body) => S.baseTy && ps.length == es.length &&
           (!sk || S.total || es.all fun a => totalB 1000 Γ a .any) &&
           trueCheck S sk M ω tps n (inlineCtx Γ ps es) body b'
         | none => false
@@ -1399,7 +1399,7 @@ theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = [])
+    (hS0 : TyOk0 O S)
     {B : Int} {Γ : Id → Option (Expr × LK)} {env' : Env} {kd : Id → Option ValK} :
     ∀ (env : Env) (as : List Expr) (p g : Expr),
       (∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧ κ.has w) →
@@ -1983,15 +1983,15 @@ theorem true_stuck {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) (hpf : partialFns Ps = true) {M : List (Id × List Ty × Id)}
+    (hS0 : TyOk0 O S) (hpf : partialFns Ps = true) {M : List (Id × List Ty × Id)}
     {ω : List (Id × Id)} {tps : List (Id × Ty)} {B : Int} {env' : Env} :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
       EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
       trueCheck S true M ω tps n Γ e b' = true →
-      feval Gs O Ps fuel env e = .Stuck →
+      feval Gs O Ps fuel env e = .Stuck → ∀ (_ : env_types env = [] := by no_types),
       ∃ m, feval G O P m env' b' = .Stuck
-  | 0, _, _, _, _, _, _, h, _ => by simp [trueCheck] at h
-  | n + 1, Γ, env, e, b', fuel, hE, h, he => by
+  | 0, _, _, _, _, _, _, h, _, _ => by simp [trueCheck] at h
+  | n + 1, Γ, env, e, b', fuel, hE, h, he, _ => by
     have low : ∀ {a a' : Expr} {k : LK} {fuel : Int}, Lowers S Γ a a' k →
         feval Gs O Ps fuel env a = .Stuck → ∃ m, feval G O P m env' a' = .Stuck :=
       fun hl hs => lowers_stuck0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
@@ -2009,8 +2009,8 @@ theorem true_stuck {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
       · next b0 f es =>
         split at h
         · next ps body hinl =>
-          simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, Bool.not_true, hnt,
-            Bool.false_or, List.all_eq_true] at h
+          simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_true, hnt, Bool.false_or,
+            List.all_eq_true] at h
           obtain ⟨⟨⟨h0, hl⟩, ht⟩, hb⟩ := h
           obtain ⟨tparams, hFS, -⟩ := hInl f ps body hinl
           simp only [fevalA] at he
@@ -2019,7 +2019,9 @@ theorem true_stuck {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
             obtain ⟨-, hb0 | ⟨bs, hbs, hbody⟩⟩ := fcall_stuck_inv (hSrc.inl _ _ _ hinl) hFS he
             · obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hl, list_length hvs])
               rw [hbs] at hb0; cases hb0
-            · exact true_stuck hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
+            · have hty0 : env_types (.Env (bind_types tparams [] (env_types env)) bs) = [] := by
+                cases tparams <;> simp [env_types, bind_types]
+              exact true_stuck hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
                 hPS hS0 hpf n _ _ body b' _ (envOk_inline hE hvs hbs) hb hbody
           · next hsl =>
             obtain ⟨a, ha, hsa⟩ := list_stuck hsl
@@ -2141,7 +2143,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = [])
+    (hS0 : TyOk0 O S)
     (hTr : TruthOn Gs O Ps (truthOk S)) (hTI : ∀ t T b0 rs, S.tysI t = some T → refChainB T = some (b0, rs) → ∃ gt, G t = some gt ∧
       ∀ v, WitV.WitV0 v b0 → ∃ b, gt [v] = .Ok (.BoolV b) ∧
         (b = true → O.has_type Ps (.Env [] []) v T = true))
@@ -2180,7 +2182,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       · next b0 f es =>
         split at h
         · next ps body hinl =>
-          simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
           obtain ⟨⟨⟨h0, hl⟩, -⟩, hb⟩ := h
           obtain ⟨tparams, hFS, -⟩ := hInl f ps body hinl
           obtain ⟨v, he, hvt⟩ := Inox.Closures.ftruth_vt he
@@ -2715,7 +2717,7 @@ inlined, whose body is one. -/
 def boolShaped (S : LSig) : Nat → Expr → Bool
   | 0, _ => false
   | n + 1, .FunctionInvocation f [] es => match S.inl f with
-    | some (ps, body) => S.tenv.isEmpty && ps.length == es.length && boolShaped S n body
+    | some (ps, body) => S.baseTy && ps.length == es.length && boolShaped S n body
     | none => false
   | _ + 1, _ => false
 
@@ -4492,6 +4494,23 @@ def bodyLams (L : Link) (R : InputRead) : List (Id × List Param × Expr × List
     else acc ++ [(ps, b, xs)]) []
   lams.zipIdx.map fun ((ps, b, xs), i) => ("lamB$" ++ toString i, ps, b, xs)
 
+/-- The calls in `e`, `n` deep, with their type arguments and their arguments. -/
+def callsWith : Nat → Expr → List (Id × List Ty × List Expr)
+  | 0, _ => []
+  | n + 1, e =>
+    let all (es : List Expr) : List (Id × List Ty × List Expr) := es.flatMap (callsWith n)
+    match e with
+    | .FunctionInvocation f tps es => (f, tps, es) :: all es
+    | .Lambda _ b | .Forall _ b => callsWith n b
+    | .Let _ a b | .PropAssume a b | .PropImplies a b | .PropEquals a b => all [a, b]
+    | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => callsWith n a
+    | .PropIf c a b => all [c, a, b]
+    | .PropAnd es | .PropOr es | .ADT _ _ es | .UninterpretedCall _ _ es => all es
+    | .Application f es => all (f :: es)
+    | e => match operands e with
+      | some (_, es) => all es
+      | none => []
+
 /-- The variables that the lambdas of the link may capture, with those of the query that have their
 values: the witnesses of `ω` and `ωg`, and the variables of the input of the query, of the
 variables `Γt`. -/
@@ -4840,7 +4859,9 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- the lambdas that the query names by integers (the codes of their closures), and the
   -- function variables that the query has as integers and doesn't apply, which are compared
   -- with them through the graphs of their variables of the query
-  let lamsC := F.lams.filter fun (y, _, _) => Γt.lookup y matches some .IntegerType
+  -- (a variable of the query that is one of the input names no lambda: the steps of the
+  -- simplification make `h` of `x ↦ h(x)`)
+  let lamsC := F.lams.filter fun (y, _, _) => (Γt.lookup y matches some .IntegerType) && (L.pre y).isNone
   let lamsF := F.lams.filter fun (y, _, _) => !(Γt.lookup y matches some .IntegerType)
   -- the lambdas of the bodies of functions that the certificate lifts to functions of Logos of the
   -- parameters that they capture, with these parameters and their types, and with the lets around
@@ -5058,6 +5079,22 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
           (((lamsB.lookup q.1).bind fun m => m.2.2.lookup x).any (tyEq 100 · T)) then
         some (i, argK L.τ (L.ds R) (L.cg R) T) else none
     | _ => []
+  -- so are the parameters that the functions pass on to these, as arguments of their calls
+  let calls := L.φ.map fun (f, _) => match lookup_fun R.funs (L.fn f) with
+    | .Ok (.FunDef _ tps ps _ _ b) =>
+      let Θ := tps.zip ((L.θs.lookup f).getD [])
+      (f, (callsWith 1000 b).filterMap fun (g, tys, es) =>
+        ((L.fkey g (tys.map (Inox.Lowered.tyAt Θ))).or (if L.plainFn g then some g else none)).map fun h =>
+          (h, es.map fun | .Variable x => ps.idxOf? x | _ => none))
+    | _ => (f, [])
+  let passK (K : List (Id × List (Nat × LK))) : List (Id × List (Nat × LK)) := K.map fun (f, ks) =>
+    (f, ((calls.lookup f).getD []).foldl (fun ks (h, is) =>
+      ((K.lookup h).getD []).foldl (fun ks (i, k) => match is[i]?.join with
+        | some j => if (ks.lookup j).isSome then ks else ks ++ [(j, k)]
+        | none => ks) ks) ks)
+  let capKs := L.φ.map fun (f, _) => (f, capKinds f)
+  let capKs := if capKs.all (·.2.isEmpty) then capKs else
+    (List.range L.φ.length).foldl (fun K _ => passK K) capKs
   -- the parameters of tuples, sets and maps that hold function values are of the kinds of their
   -- types at the instance, whose function values are codes that the functions of the link apply
   let deepKinds (f : Id) : List (Nat × LK) := match lookup_fun R.funs (L.fn f) with
@@ -5069,7 +5106,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       | _ => none
     | _ => []
   let L : Link := { L with fpk := (L.φ.map Prod.fst).eraseDups.filterMap fun f =>
-    let ps := (L.fpk.lookup f).getD [] ++ capKinds f ++ deepKinds f
+    let ps := (L.fpk.lookup f).getD [] ++ (capKs.lookup f).getD [] ++ deepKinds f
     if ps.isEmpty then none else some (f, ps) }
   -- the lambdas that the query names by one constant, up to the names of the variables that they
   -- bind
@@ -5665,7 +5702,7 @@ the predicates of the chain (`chainPreds`). The query may give the body (`lowerB
 def lowerForallR (S : LSig) (lc : List Param → Expr → Option Id) (bs : List (List Id × Expr)) (n : Nat)
     (Γ : Id → Option (Expr × LK)) : List Param → Expr → List Id → Option Expr
   | [.Param x T], e, [x'] =>
-    if S.urefs.isEmpty && S.tenv.isEmpty then
+    if S.urefs.isEmpty && S.baseTy then
       match refChainB T with
       | some (b, rs) => if rs.isEmpty || !rs.all (fun a => truthOk S a.2) then none else do
         let gs ← chainPreds S lc n Γ x' b [] rs
@@ -5759,7 +5796,7 @@ body (`lowerBody`). -/
 def lowerForallG (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (tys : List (Id × LK × Ty)) (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id))
     (bs : List (List Id × Expr)) (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
-  if S.urefs.isEmpty && S.tenv.isEmpty then
+  if S.urefs.isEmpty && S.baseTy then
     match guardedParams S M tys ge fe γ ps xs with
     | some (ps', ks, gs) =>
       if !decide (param_ids ps').Nodup then none

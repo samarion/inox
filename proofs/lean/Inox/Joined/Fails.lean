@@ -57,7 +57,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
+    (hS0 : TyOk0 O S) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : WitsOk O Ps cg S.kinds Cd)
     {dk : Id → List Ty → Option Id}
     (hDK : ∀ s tps i vars v, dk s tps = some i → closedTys tps = true →
@@ -173,7 +173,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (_hS0 : S.tenv = []) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
+    (_hS0 : TyOk0 O S) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : WitsOk O Ps cg S.kinds Cd)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param}
     {ks : List LK} {b b' : Expr} {fuel : Int} (hT : PrimPs [] qs qs ks)
@@ -234,14 +234,14 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
+    (hS0 : TyOk0 O S) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : WitsOk O Ps cg S.kinds Cd)
     {Γ : Id → Option (Expr × LK)} {env : Env} {f : Id} {tps : List Ty} {es : List Expr}
     {ps tparams : List Id} {qs : List Param} {ks : List LK} {b b' : Expr} {fuel : Int}
     (hf : S.inl f = some (ps, .Forall qs b)) (ht : S.inlT f = some tparams)
-    (hθ : TysAt [] tps tps) (hT : PrimPs (tparams.zip tps) qs (instParams (tparams.zip tps) qs) ks)
-    (_hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
-    (hlow : Lowers (S.at (tparams.zip tps))
+    (hθ : TysAt S.tenv tps tps) (hT : PrimPs (tparams.zip tps) qs (instParams (tparams.zip tps) qs) ks)
+    (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
+    (hlow : Lowers (S.scope (some tps) tparams)
       (wctx (inlineCtx Γ ps es) cg ω (instParams (tparams.zip tps) qs)) b b' .prim)
     (he : ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok false)
     (hW : ∀ p ∈ witsC Gs O Ps cg ω env (.FunctionInvocation f tps es), WitL S.cmap C env' p cg ω CT)
@@ -264,7 +264,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
       simp only [Inox.FMono.propForm, ite_true] at he
       rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at he
       have hTy : TyOk O (tparams.zip tps) (Env.Env (bind_types tparams tps (env_types env)) bs) :=
-        tyOk_bind hO (tysAt_resolve hO (env := env) (tyOk_nil _ _) hθ)
+        tyOk_bind hO (tysAt_resolve hO (hS0 env hty) hθ)
       have he' := forall_inst_false hO hTW hTy hT he
       have hE' := envOk_inline (tys := bind_types tparams tps (env_types env)) hE hvs hbs
       have hav : argVals Gs O Ps env es = vs :=
@@ -272,7 +272,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
       have hT0 : PrimPs [] (instParams (tparams.zip tps) qs) (instParams (tparams.zip tps) qs) ks :=
         hT.right
       refine fails_lowered_at hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hCg hT0
-        hTy hE' hlow he' (fun p hp => hW p ?_) (fnKeys_of (hKW.mono fun k hk => ?_))
+        (tyOk_scope (o := some tps) hO (hS0 env hty) fun _ h => by cases h; exact hθ) hE' hlow he' (fun p hp => hW p ?_) (fnKeys_of (hKW.mono fun k hk => ?_))
       all_goals revert hFS hav
       rotate_left
       · cases Ps with
@@ -345,7 +345,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
+    (hS0 : TyOk0 O S) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : WitsOk O Ps cg S.kinds Cd)
     {dk : Id → List Ty → Option Id}
     (hDK : ∀ s tps i vars v, dk s tps = some i → closedTys tps = true →
@@ -362,6 +362,6 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     fun _ _ _ _ _ _ _ _ _ hx hf ht hθ hT hlow _ he => by
       beta_reduce at hlow
       rw [wctxK_prim hT.right] at hlow
-      exact fails_call_lowered hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hCg hf ht (hS0 ▸ hθ) hT hty hE hlow he (fun p hp => (hW _ hx p hp).toFalse) (hKW _ hx)⟩
+      exact fails_call_lowered hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hCg hf ht hθ hT hty hE hlow he (fun p hp => (hW _ hx p hp).toFalse) (hKW _ hx)⟩
 
 end Inox.Joined

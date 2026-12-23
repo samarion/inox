@@ -138,7 +138,7 @@ theorem esubst_tysE {Θ : List (Id × Ty)} {tys : List TypeBinding}
   | none => rw [hl] at h; simpa [erase] using h.symm
   | some w => rw [hl] at h; simpa [tysE_erased tys x w hl] using h.symm
 
-/-- `let_val`, where the first environment binds the type parameters of `Θ`, which the expression
+/-- `let_val` where the first environment binds the type parameters of `Θ`, which the expression
 may name, to the types of `Θ`, and the expression of the second has these types in their place. -/
 theorem let_val_inst (hO : O.Sound) (hTW : O.TypingWF P)
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Θ : List (Id × Ty)}
@@ -155,37 +155,11 @@ theorem let_val_inst (hO : O.Sound) (hTW : O.TypingWF P)
     TCV O P (erase U) v ∧ ∃ m v',
       eval O P true m (.Env [] vs2) (Inox.TypeSubst.esubst (instS Θ) e) = .Ok v' ∧
         chainCodeT O P (erase U) v = chainCodeT O P (erase U) v' := by
-  have hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → TCV O P (erase T) a := by
-    intro x T a hx ha
-    rcases h x T hx with ⟨a', _, h1, _, h2, _⟩ | ⟨h1, _⟩ <;> rw [h1] at ha <;> cases ha
-    exact h2
-  have hbd1 : CtxBound Γ vs1 (.Lambda [] e) := fun x hx => hbd x (by
-    simpa only [occurs_free, occ_inst (σ := instS Θ) he] using hx)
   have hT1 : tcE (pCs P) (pSs P) GT (tysE tys) Γ e = some U := by
     rw [tcE_inst (tysE_erased tys), esubst_tysE hr he hX]; exact hT
-  have hc : TCV O P (.FunctionType [] (erase U)) (.ClosureV [] e (.Env tys vs1)) :=
-    .clo GT hGT (tysE tys) Γ (ps := []) (by simpa [param_ids, param_types] using hT1) hbd1 hval
-      (tyAgree_tysE tys)
-  have hcode := lam_code hGT (ps := []) (Γ := Γ) (U := U)
-    (by simpa [param_ids, param_types] using hT) hbd hbd2 h rfl (selfT_of_tcv hc)
-    (ev_inst_clo hr he (ps := []) rfl hX vs1)
-  have happ : ∃ m, apply O P true m (.ClosureV [] e (.Env tys vs1)) [] = .Ok v := by
-    refine ⟨max n 0 + 1, ?_⟩
-    rw [apply.eq_def]
-    simp only [param_ids, bind_all, append_env]
-    rw [dite_eq_right_of_eq_false (eq_false (by omega))]
-    rw [← eval_with_answer] at hv ⊢
-    exact (Inox.BridgeWith.eval_mono_all hO (by omega) e _).ok hv
-  obtain ⟨m, v', hv', hs⟩ := (csame_apply_fun hO hTW (xs := []) (Ts := []) (fun _ _ => .nil)
-    (csame_of_code (selfT_of_tcv hc) hcode)).1 _ _ happ.choose_spec
-  refine ⟨eval_with_tcv hO O.answer hGT hT1 hval (fun x hx => hbd1 x (by
-      simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx))
-    (tyAgree_tysE tys) (by rw [eval_with_answer]; exact hv), m - 1, v', ?_, chainCodeT_eq hs⟩
-  rw [apply.eq_def] at hv'
-  simp only [param_ids, bind_all, append_env] at hv'
-  split at hv'
-  · cases hv'
-  · exact hv'
+  exact (let_val hO hTW hGT (tyAgree_tysE tys) hT1 hT (ev_inst_clo hr he (ps := []) rfl hX vs1)
+    (fun x hx => hbd x (by simpa only [occurs_free, occ_inst (σ := instS Θ) he] using hx))
+    hbd hbd2 h).1 hv
 
 end
 

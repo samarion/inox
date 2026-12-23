@@ -125,7 +125,7 @@ def callRc (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × 
     (bl : Expr → Bool) (n : Nat) (hint : Expr → Option Expr) (mt : Expr → Expr → Bool)
     (S : LSig) (Γ : Id → Option (Expr × LK)) (e : Expr) (ps : List Param) (b : Expr)
     (xs : List Id) : Option Expr :=
-  (splitRf S lc M (fun Γ ps b xs => if S.tenv.isEmpty then rfm S Γ ps b xs else none) bl n
+  (splitRf S lc M (fun Γ ps b xs => if S.baseTy then rfm S Γ ps b xs else none) bl n
     (fun _ => hint e) mt Γ ps b xs).or (lowerForallD S lc M n Γ ps b xs)
 
 end Inox.Lowered
