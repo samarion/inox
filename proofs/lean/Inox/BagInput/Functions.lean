@@ -32,7 +32,7 @@ over has an encoding that type checks. The encodings of functions have equal res
 since the functions of the input do (`congr_fwd`). -/
 structure FnsEncoded (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty → Prop) : Prop where
   keeps : Keeps O Re.program plain
-  plain : ∀ Te tys tys', TysAt O C.names (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
+  plain : ∀ Te tys tys', TysAt O C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
     FnsTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
       OwnedC O Re.program C.names (relAt O C R0 Re) (elemsAt C) i)
       (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) t k → erase t = t →
@@ -66,9 +66,10 @@ theorem cover_elems_lt (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = tr
 
 /-- The types of the elements of the coverage are those of `elemsAt C`, where the checks hold. -/
 theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true) : TysAt O C.names (TeOf C.elems) (elemsAt C) [] [] := by
+    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true) {Q : Nat → Bool} :
+    TysAt O C.names Q (TeOf C.elems) (elemsAt C) [] [] := by
   obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
-  exact tysAt_elemsAt (cover_elems_lt h hc) hT
+  exact tysAt_elemsAt (cover_elems_lt h hc) (hT Q)
 
 /-- The sorts of the coverage whose fields hold functions are as `FnSorts` takes them, at the types of
 the elements, the types of functions and the sorts without functions of the coverage
@@ -86,7 +87,7 @@ def fnsFoCheck (C : Coverage) : Bool :=
 /-- A solution of the input with bags gives one of the encoded input for the oracle `fnOracle`, where the
 checks hold. -/
 theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true) (hQc : PolyQClosed C)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total)
     (hpk : foKind (foOf C.sig) C.sig.paramKind = true)
@@ -103,8 +104,8 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   have hveq : veq O R0.program = veq (fnOracle O C R0 Re Ls) R0.program := veq_oracle hs1
   obtain ⟨hp, -, -, hfa, hTe, hki⟩ := sigOfCheck_sound hc
   obtain ⟨hF, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
-  have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) hF hU
-  refine solution_at hO1 hT1 hok h hi hc hU ?_ (varsFwd_nil hvf) (hs.sameAt (encOracle_sameAt hO hTW hR hne))
+  have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.2.1 hQc hF hU
+  refine solution_at (hQc := hQc) hO1 hT1 hok h hi hc hU ?_ (varsFwd_nil hvf) (hs.sameAt (encOracle_sameAt hO hTW hR hne))
   refine C.oneWay hok (sigOf_extends hfa) (fun L k t t' hm p hp => elemsAt_lt (hTe L k t t' hm p hp))
     hB hFn (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1)
     (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems

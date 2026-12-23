@@ -343,7 +343,7 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
     (hpk : foKind A S.paramKind = true)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
-    {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
+    {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       ValChecks O P gt (encTy N (T0 i)) v' →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
@@ -418,7 +418,7 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     simp only [erase, Ty.SetType.injEq] at ht
     obtain ⟨h1, h2, h3⟩ := ih ht
     rw [hO.resolve] at pl ⊢
-    have nb := noBag_resolve hO N tys _ (hT.2.2.2 _ hO) hn
+    have nb := noBag_resolve hO N tys _ (hT.2.2.1.2 _ hO) hn
     exact ⟨by simp only [erase, h1], set_enc_pos hB.toBaseCore hK h1 nb pl h2, set_sameTy hO hTP h3⟩
   | map hk hv hn hn' ih ihv =>
     have pl := hp _ _ ((PosTy.map hk hv hn hn').mono (fun _ => trivial) id id) ht
@@ -426,21 +426,21 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     obtain ⟨h1, h2, h3⟩ := ih ht.1
     obtain ⟨g1, g2, g3⟩ := ihv ht.2
     rw [hO.resolve] at pl ⊢
-    have nb := fun {t} => noBag_resolve hO N tys t (hT.2.2.2 _ hO)
+    have nb := fun {t} => noBag_resolve hO N tys t (hT.2.2.1.2 _ hO)
     exact ⟨by simp only [erase, h1, g1],
       map_enc_pos hB.toBaseCore hK h1 g1 (nb hn) (nb hn') pl h2 g2, map_sameTy hO hTP h3 g3⟩
 
 /-- The values of a type whose values have encodings below each size have encodings of the encoded type,
 in any environments with the type bindings of `TysAt`, as `TypedFwd` asks of the values of variables. -/
 theorem FwdBelow.typed (hO : O.Sound) (hTP : O.Answered)
-    {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') {t : Ty} {k : Kind}
+    {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys') {t : Ty} {k : Kind}
     (e : erase (O.resolve tys t) = O.resolve tys t)
     (h : ∀ n, FwdBelow O Ps P N R E T0 S (O.resolve tys t) (encTy N (O.resolve tys t)) k n)
     (vars vars' : List Binding) {v : Value} (hv : O.has_type Ps (.Env tys vars) v t = true) :
     ∃ w v', equiv_value v w = true ∧ O.has_type P (.Env tys' vars') v' (encTy N t) = true ∧
       Rel O P N R E T0 S k w v' := by
   have e' : O.resolve tys' (encTy N t) = encTy N (O.resolve tys t) := by
-    rw [hT.2.2.1, resolve_enc hO]
+    rw [hT.2.2.1.1, resolve_enc hO]
   have e2 : erase (O.resolve tys' (encTy N t)) = O.resolve tys' (encTy N t) := by
     rw [e', erase_enc, e]
   rw [hTP.has_type_resolved hO e Ps vars [] v] at hv

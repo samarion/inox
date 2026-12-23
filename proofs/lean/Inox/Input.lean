@@ -1645,8 +1645,10 @@ def Coverage.FunsIn (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat → T
   (∀ f is ks k tparams params body body' c, C.sig.sig.funs f is = some (ks, k) →
     C.defs.lookup f = some (tparams, params, body, body') → entryAt C.scopes f is = some c →
       FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
-        ∀ tys tps, O.resolve_all tys tps = is.map T0 →
-          ∀ i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
+        ∀ tys tps, ResElems C.sig.sig.quant T0 is (O.resolve_all tys tps) →
+          (∀ i T, (i, T) ∈ c.types → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
+            ∀ i T, (i, T) ∈ c.types → (C.sig.sig.quant i = true ∨ tparams = []) →
+              O.resolve (bind_types tparams tps tys) T = T0 i) ∧
   (∀ f is ks k, C.sig.sig.unint f is = some (ks, k) →
     ∃ Tu params body body', InterpIn f (is.map T0) params body Ps ∧
       InterpIn f (is.map fun i => encTy C.names (T0 i)) params body' P ∧
@@ -1662,8 +1664,10 @@ def Coverage.FunsDefs (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat →
   (∀ f is ks k tparams params body body' c, C.sig.sig.funs f is = some (ks, k) →
     C.defs.lookup f = some (tparams, params, body, body') → entryAt C.scopes f is = some c →
       FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
-        ∀ tys tps, O.resolve_all tys tps = is.map T0 →
-          ∀ i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
+        ∀ tys tps, ResElems C.sig.sig.quant T0 is (O.resolve_all tys tps) →
+          (∀ i T, (i, T) ∈ c.types → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
+            ∀ i T, (i, T) ∈ c.types → (C.sig.sig.quant i = true ∨ tparams = []) →
+              O.resolve (bind_types tparams tps tys) T = T0 i) ∧
   ∀ f tps ks k tparams params body body' c, C.sig.sig.funsAt f tps = some (ks, k) →
     C.defs.lookup f = some (tparams, params, body, body') → entryOf C.scopesAt f tps = some c →
       FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
@@ -1681,8 +1685,9 @@ theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
         FunIn f tparams params body' P ∧
         Encodes C.names C.sig.sig Tf (C.sig.sig.total f is) (fun x => (params.zip ks).lookup x) body body' k
           (C.sig.sig.flat f is) ∧
-        ∀ tys tps, O.resolve_all tys tps = is.map T0 →
-          ∀ i T, Tf i T → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
+        ∀ tys tps, ResElems C.sig.sig.quant T0 is (O.resolve_all tys tps) →
+          (∀ i T, Tf i T → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
+            ∀ i T, Tf i T → C.sig.sig.quant i = true → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
     (∀ f tps ks k, C.sig.sig.funsAt f tps = some (ks, k) →
       ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧
         FunIn f tparams params body' P ∧
@@ -1732,7 +1737,8 @@ theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
       cases P; exact this
   · obtain ⟨tparams, params, body, body', c, hd, he, hall⟩ := hfun f is ks k hf
     obtain ⟨h1, h2, h3⟩ := hdefs f is ks k tparams params body body' c hf hd he
-    exact ⟨_, tparams, params, body, body', h1, h2, encodesCheck_sound hall, h3⟩
+    exact ⟨_, tparams, params, body, body', h1, h2, encodesCheck_sound hall, fun tys tps hr =>
+      ⟨(h3 tys tps hr).1, fun i T hT hq => (h3 tys tps hr).2 i T hT (.inl hq)⟩⟩
   · have hall := List.all_eq_true.1 hD.1.2 _ (entryOf_mem hf)
     dsimp only at hall
     split at hall
@@ -1757,7 +1763,7 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
     (hB : Base O Ps P C.names R E T0 C.sig.sig inv bi eq b1 b2)
     (hF : C.FunsIn O Ps P T0) (hW : OneWay O Ps P C.names R E T0 C.sig.sig)
     (hpe : partialFns P = partialFns Ps) (hsk : partialFns P = true → C.sig.skips = true) {env env' : Env}
-    (hT : TysAt O C.names (TeOf C.elems) T0 (env_types env) (env_types env'))
+    (hT : TysAt O C.names C.sig.sig.quant (TeOf C.elems) T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, C.vars.lookup x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P C.names R E T0 C.sig.sig k v v')
     (hsol : ∀ p ∈ C.covered, ∃ n, ftruth noGraph O Ps n env p.1 = .Ok true) :
@@ -1779,7 +1785,7 @@ theorem covers_encoded (certificate : Sexp) {O : Oracle} {Ps P : Program}
     (hpe : partialFns P = partialFns Ps)
     (hsk : partialFns P = true → (covers certificate).sig.skips = true)
     {env env' : Env}
-    (hT : TysAt O (covers certificate).names (TeOf (covers certificate).elems) T0 (env_types env)
+    (hT : TysAt O (covers certificate).names (covers certificate).sig.sig.quant (TeOf (covers certificate).elems) T0 (env_types env)
       (env_types env'))
     (hΓ : ∀ x k, (covers certificate).vars.lookup x = some k → ∃ v v',
       lookup_var (env_vars env) x = .Ok v ∧ lookup_var (env_vars env') x = .Ok v' ∧

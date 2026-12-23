@@ -28,14 +28,14 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value 
 
 /-- The types of the elements of bags in environments without type bindings. -/
 theorem tysAt_nil (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) :
-    TysAt O N (fun i T => T = T0 i) T0 [] [] :=
-  .of hB.sound (fun i _ h => h ▸ hB.closed i) (.nil N)
+    TysAt O N S.quant (fun i T => T = T0 i) T0 [] [] :=
+  .exact hB.sound hB.erased (fun i _ h => h ▸ hB.closed i) (.nil N)
 
 /-- The values that a comparison of functions ranges over relate: those of the erased type of an
 argument, in environments without bindings. -/
 theorem arg_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
-    (hT : TysAt O N Te T0 tys tys') {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
+    (hT : TysAt O N S.quant Te T0 tys tys') {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
     TypedAlike O Ps P N R E T0 S [] [] (erase (O.resolve tys t))
       (erase (O.resolve tys' (encTy N t))) k := by
   have hO := hB.sound
@@ -47,14 +47,14 @@ theorem arg_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       erase (O.resolve [] (erase (O.resolve tys' (encTy N t)))) =
         encTy N (erase (O.resolve [] (erase (O.resolve tys t)))) ∧
       noBag N (erase (O.resolve [] (erase (O.resolve tys t)))) = true := fun hn => by
-    rw [hT.2.2.1, resolve_enc hO, erase_enc]
+    rw [hT.2.2.1.1, resolve_enc hO, erase_enc]
     exact refines_enc hO (TysRel.nil N) .refl .refl
-      (noBag_erase N _ (noBag_resolve hO N tys _ (hT.2.2.2 _ hO) hn))
+      (noBag_erase N _ (noBag_resolve hO N tys _ (hT.2.2.1.2 _ hO) hn))
   induction h with
   | @elem i t k h hq hk =>
     have e := hB.erased i
-    exact elem_alike hB hq hk (by rw [hT.1 i _ h, e, hB.closed])
-      (by rw [hT.2.1 i _ h, erase_enc, e, enc0])
+    exact elem_alike hB hq hk (by rw [hT.1 i _ h, hB.closed])
+      (by rw [hT.2.1 i _ h, enc0])
   | refine _ ih =>
     rw [hO.resolve, encTy, hO.resolve tys']
     simpa only [erase] using ih
@@ -66,8 +66,8 @@ theorem arg_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     rw [hO.resolve, encTy, hO.resolve tys']
     simp only [erase, hO.resolve_all, erase_all]
     refine bag_alike hB.toBaseCore ih hk ?_ ?_
-    · rw [hT.1 i _ hi, e, hB.closed, e]
-    · rw [hT.2.1 i _ hi, erase_enc, e]
+    · rw [hT.1 i _ hi, hB.closed, e]
+    · rw [hT.2.1 i _ hi]
       simp only [hO.resolve_all, erase_all, enc0, erase_enc, e]
   | set _ hk hn ih =>
     rw [hO.resolve, encTy, hO.resolve tys']
@@ -135,7 +135,7 @@ theorem rel_fn_inv (hO : O.Sound) {ks : List Kind} {k : Kind} {f f' : Value}
   | closure hub hcb Γ0 hids hT hb hr hv hv' hps hnb hty =>
     refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, ?_, hty⟩
     subst hps
-    rw [param_types_enc, hT.2.2.1, resolve_all_enc hO, erase_all_enc]
+    rw [param_types_enc, hT.2.2.1.1, resolve_all_enc hO, erase_all_enc]
   | const hb _ hp ht hty => exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, ht, hty⟩
 
 /-- A function has a value where one that it relates to has, and both values relate. -/

@@ -477,9 +477,36 @@ def polyOk (C : Coverage) : Bool :=
 /-- The types `us` are of `okTy`. -/
 noncomputable def okArgs (C : Coverage) (us : List Ty) : Bool := us.all (okTy C)
 
+/-- The elements that quantifiers may range over in `sigOf C`: those of the coverage below `top C`,
+and those of other type parameters. -/
+noncomputable def quantOf (C : Coverage) (i : Nat) : Bool :=
+  if i < top C then C.sig.sig.quant i else isTParam C (elemsAt C i)
+
+/-- The instance of a function with type parameters at the elements `is` takes the types of the
+elements that quantifiers range over (`quantOf`) only from type arguments at such elements: the type
+parameters of the types of such elements of its body are bound, at their first occurrence, to
+arguments at elements of `quantOf`. A call then binds these exactly where the arguments are bound
+exactly at the elements that quantifiers range over. -/
+noncomputable def polyQOk (C : Coverage) (f : Id) (is : List Nat) : Bool :=
+  match polyOf C f with
+  | some xs => match tparamElems C xs with
+    | some js => match entryAt C.scopes f js with
+      | some c => c.types.all fun p => !quantOf C (instBag C xs (is.map (elemsAt C)) p.1) ||
+          paramsAll (fun a => (xs.zip (is.map (quantOf C))).lookup a == some true) p.2
+      | none => true
+    | none => true
+  | none => true
+
+/-- `polyQOk` at the elements that the instances of functions with type parameters make of the
+elements of the calls in their bodies. This is for now a hypothesis of the theorems on the instances;
+the closure by rank over the calls of the bodies is to give it. -/
+def PolyQClosed (C : Coverage) : Prop :=
+  ∀ (g : Id) (is : List Nat) (xs : List Id) (us : List Ty), polyQOk C g (is.map (instBag C xs us)) = true
+
 /-- The entry of a function with type parameters at the elements `is`, where the coverage has none. -/
 noncomputable def polyFuns (C : Coverage) (f : Id) (is : List Nat) : Option (List Kind × Kind) :=
-  if polyOk C && okArgs C (is.map (elemsAt C)) && (C.sig.sig.funs f is).isNone && (C.sig.sig.unint f is).isNone
+  if polyOk C && okArgs C (is.map (elemsAt C)) && (C.sig.sig.funs f is).isNone && (C.sig.sig.unint f is).isNone &&
+      polyQOk C f is
   then polyEntry C f (is.map (elemsAt C))
   else none
 
@@ -510,7 +537,7 @@ noncomputable def sigOf (C : Coverage) : Sig :=
   let S := C.sig.sig
   { S with
     elemKind := fun i => if i < top C then S.elemKind i else kindOf (K_of C) (elemsAt C i)
-    quant := fun i => if i < top C then S.quant i else isTParam C (elemsAt C i)
+    quant := quantOf C
     funsAt := fun f tps => ((S.funs f []).or (S.funsAt f tps)).or (polyAt C f tps)
     totalAt := fun f tps => S.total f [] || S.totalAt f tps || ((polyAt C f tps).isSome && polyTotal C f)
     funs := fun f is => (S.funs f is).or (polyFuns C f is)
@@ -1339,7 +1366,7 @@ theorem argTy_sigOf (hel : elemsOk C.plain = true) {N : Names} {t : Ty} {k : Kin
       simp only [sigOf, (elems_plain hel _ h).1, ↓reduceIte, hk]
   induction h with
   | elem h hq hk =>
-    exact .elem (hTe _ _ h) (by simp only [sigOf, (elems_plain hel _ h).1, ↓reduceIte, hq]) (hB _ _ _ h hk)
+    exact .elem (hTe _ _ h) (by simp only [sigOf, quantOf, (elems_plain hel _ h).1, ↓reduceIte, hq]) (hB _ _ _ h hk)
   | refine _ ih => exact .refine ih
   | pure h hc he => exact .pure h hc he
   | bag _ hk h ih => exact .bag ih (hB _ _ _ h hk) (hTe _ _ h)
@@ -1501,12 +1528,12 @@ theorem argTy_of_kind (hel : elemsOk C.plain = true) : ∀ t : Ty, paramTyOk C.s
     | some i =>
       simp only [hi, argKindOk, Bool.and_eq_true, decide_eq_true_eq] at h
       rw [bagOf_index hi] at he
-      exact .elem he (by simp only [sigOf, h.1.1, ↓reduceIte, h.1.2])
+      exact .elem he (by simp only [sigOf, quantOf, h.1.1, ↓reduceIte, h.1.2])
         (.inr (by simp only [sigOf, h.1.1, ↓reduceIte, kindEq_eq h.2]))
     | none =>
       have hge : ¬ bagOf C (.TypeParameter a) < top C := by
         simp only [bagOf, hi, Option.getD_none]; omega
-      refine .elem he (by simp only [sigOf, hge, ↓reduceIte, he, isTParam, hi, Option.isNone_none]) (.inr ?_)
+      refine .elem he (by simp only [sigOf, quantOf, hge, ↓reduceIte, he, isTParam, hi, Option.isNone_none]) (.inr ?_)
       simp only [sigOf, hge, ↓reduceIte, he, Encoded.kindOf, K_of, K0]
   | .RefinementType _ t _, hp, h => by
     simp only [Encoded.kindOf, paramTyOk, erase] at hp h ⊢
@@ -1837,9 +1864,10 @@ theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
     simp only [fitCheck, Bool.and_eq_true] at hf; exact hf.1.1.1.2) hgt)
 
 /-- The types of elements of `sigOf` are those of the environments without type bindings. -/
-theorem tysAt_nil {O : Oracle} (hO : O.Sound) (N : Names) :
-    TysAt O N (teOf C) (elemsAt C) [] [] :=
-  .of hO (fun i T h => by rw [Inox.Bridge.resolve_empty hO]; exact h.symm) (TysRel.nil N)
+theorem tysAt_nil {O : Oracle} (hO : O.Sound) (N : Names) {Q : Nat → Bool}
+    (he : ∀ i, erase (elemsAt C i) = elemsAt C i) :
+    TysAt O N Q (teOf C) (elemsAt C) [] [] :=
+  .exact hO he (fun i T h => by rw [Inox.Bridge.resolve_empty hO]; exact h.symm) (TysRel.nil N)
 
 end Fit
 

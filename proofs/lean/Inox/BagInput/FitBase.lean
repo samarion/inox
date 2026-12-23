@@ -443,7 +443,7 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
     have hi := h.1 _ hm
     rw [elemsAt_lt hi.1]
-    exact (elems_at hO hel).1 i T hm
+    exact elems_res hO hel i T hm
   have ok := fun i => by
     have h := elemOk_all hel i
     simp only [elemOk, Bool.and_eq_true] at h

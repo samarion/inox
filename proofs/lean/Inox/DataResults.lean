@@ -163,7 +163,7 @@ variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
   (hpk : foKind A S.paramKind = true)
   (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
-  {Te : Nat → Ty → Prop} (hTe : TysAt O N Te T0 [] [])
+  {Te : Nat → Ty → Prop} (hTe : TysAt O N S.quant Te T0 [] [])
   (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
     ValChecks O P gt (encTy N (T0 i)) v' →
     O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)

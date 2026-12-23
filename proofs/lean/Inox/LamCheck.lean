@@ -98,7 +98,7 @@ theorem lookup_mem_of_eq {x : Id} {k : Kind} : ∀ {Γ : List (Id × Kind)}, Γ.
 types of `ArgTy`. -/
 theorem lamArgs_of {O : Oracle} (hO : O.Sound) {N : Names} {S : CSig} {S0 : Sig} (hS : S.sig.Grows S0) {Te : Types}
     {T0 : Nat → Ty} (he : ∀ i, erase (T0 i) = T0 i) {K : EncCfg} {tys tys' : List TypeBinding}
-    (hTy : TysAt O N (TeOf Te) T0 tys tys') {sub ps : List Param} {ts : List Ty}
+    (hTy : TysAt O N S0.quant (TeOf Te) T0 tys tys') {sub ps : List Param} {ts : List Ty}
     (hpts : erase_all (subst_types sub (param_types ps)) = erase_all ts)
     (h : S.sig.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = false ∨
       argTyCheck N S Te (.TupleType (param_types ps))
@@ -119,7 +119,7 @@ theorem lamsCheck_sound {O : Oracle} (hO : O.Sound) {N : Names} {S : CSig} {S0 :
     {g : List (Id × Kind) → Expr → Kind} {K : EncCfg} {P : Program} {gt : List Instance}
     {Le L : List LambdaEntry} {C : List (LambdaEntry × LamCert)}
     (h : lamsCheck N S Te g K P gt Le C = true) {ps : List Param} {b : Expr} {tys : List TypeBinding}
-    (hTy : TysAt O N (TeOf Te) T0 tys (encTBs N tys))
+    (hTy : TysAt O N S0.quant (TeOf Te) T0 tys (encTBs N tys))
     (hin : ∀ ctx, mem_lambda ps b ctx L = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ C ∧ c.sub = env_subst O tys) :
     LamEnc O N S0 T0 K P gt L (QLe N Le) ps b tys := by
@@ -146,11 +146,13 @@ theorem lamsCheck_sound {O : Oracle} (hO : O.Sound) {N : Names} {S : CSig} {S0 :
 
 /-- Types of elements without type parameters relate any type bindings that `TysRel` takes to their
 encodings as they relate the empty ones. -/
-theorem TysAt.of_nil {O : Oracle} (hO : O.Sound) {N : Names} {Te : Nat → Ty → Prop} {T0 : Nat → Ty}
-    (h0 : TysAt O N Te T0 [] []) (hc : ∀ i T, Te i T → closedTy T = true) {tys : List TypeBinding}
-    (hn : TysRel N tys (encTBs N tys)) : TysAt O N Te T0 tys (encTBs N tys) :=
+theorem TysAt.of_nil {O : Oracle} (hO : O.Sound) {N : Names} {Q : Nat → Bool} {Te : Nat → Ty → Prop}
+    {T0 : Nat → Ty} (h0 : TysAt O N Q Te T0 [] []) (hc : ∀ i T, Te i T → closedTy T = true)
+    {tys : List TypeBinding} (hn : TysRel N tys (encTBs N tys)) : TysAt O N Q Te T0 tys (encTBs N tys) :=
   TysAt.of hO (fun i T hT => by
     rw [resolve_closed hO tys T (hc i T hT), ← resolve_closed hO [] T (hc i T hT)]
-    exact h0.1 i T hT) hn
+    exact h0.1 i T hT) (fun i T hT hq => by
+    rw [resolve_closed hO tys T (hc i T hT), ← resolve_closed hO [] T (hc i T hT)]
+    exact h0.2.2.2 i T hT hq) hn
 
 end Inox.Encoded

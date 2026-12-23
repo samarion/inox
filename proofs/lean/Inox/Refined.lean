@@ -29,7 +29,7 @@ section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (hs : S.asms = false) {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {k : Kind} {u : Bool}
   (h : Encodes N S Te true Γ p p' k u) {env env' : Env}
-  (hT : TysAt O N Te T0 (env_types env) (env_types env'))
+  (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env'))
   (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
     lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v')
 include hB hSo hF hs h hT hΓ
@@ -67,7 +67,7 @@ well-founded. -/
 theorem pred_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hs : S.asms = false) {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {u : Bool}
     (h : Encodes N S Te true Γ p p' .bool u) {env env' : Env}
-    (hT : TysAt O N Te T0 (env_types env) (env_types env'))
+    (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v') :
     O.WF (.holds Ps env p) ∧ O.WF (.holds P env' p') ∧ O.holds Ps env p = O.holds P env' p' := by
@@ -165,7 +165,7 @@ theorem rel_under_iff {A : Id → Bool} (hA : S.fo A) {k : Kind} (hk : foKind A 
 /-- What the theorems assume of the programs doesn't depend on the functions of the signature, where the
 elements of bags have no functions, but for the predicates of refined types. -/
 theorem Base.under (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i))
-    (hr : ∀ Te k x p p', S'.refine Te k x p p' → ∀ tys tys', TysAt O N Te T0 tys tys' →
+    (hr : ∀ Te k x p p', S'.refine Te k x p p' → ∀ tys tys', TysAt O N S.quant Te T0 tys tys' →
       ∀ vars vars' v v', Rel O P N R E T0 (S.under S') k v v' →
         O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
         O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
@@ -195,14 +195,14 @@ for the signature with other functions, those of `S'`. -/
 theorem refined_of (hB : Base O Ps P N R E T0 (S.under S') inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 (S.under S')) (hs : S'.asms = false) {Te : Nat → Ty → Prop} {k : Kind} {x : Id} {p p' : Expr}
     (h : PredEnc N (S.under S') Te k x p p') {tys tys' : List TypeBinding}
-    (hT : TysAt O N Te T0 tys tys') (vars vars' : List Binding) {v v' : Value}
+    (hT : TysAt O N S.quant Te T0 tys tys') (vars vars' : List Binding) {v v' : Value}
     (hv : Rel O P N R E T0 S k v v') :
     O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
       O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
       O.holds Ps (.Env tys (.Binding x v :: vars)) p =
         O.holds P (.Env tys' (.Binding x v' :: vars')) p' := by
   obtain ⟨⟨A, hA, hk⟩, u, h⟩ := h
-  refine pred_alike hB hSo hF hs h (by simpa [env_types] using hT) fun y ky hy => ?_
+  refine pred_alike hB hSo hF hs h (by simpa [env_types] using (show TysAt O N (S.under S').quant Te T0 tys tys' from hT)) fun y ky hy => ?_
   split at hy
   · next e =>
     cases hy
@@ -243,7 +243,7 @@ theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : �
 relate, which is well-founded. -/
 theorem ref_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 (S.bare S')) (hs : (S.bare S').asms = false) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
-    (hT : TysAt O N Te T0 tys tys') {k : Kind} {x : Id} {p p' : Expr}
+    (hT : TysAt O N S.quant Te T0 tys tys') {k : Kind} {x : Id} {p p' : Expr}
     (h : PredEnc N (S.bare S') Te k x p p') (vars vars' : List Binding)
     {v v' : Value} (hv : Rel O P N R E T0 S k v v') :
     O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
@@ -251,7 +251,7 @@ theorem ref_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i,
         O.holds Ps (.Env tys (.Binding x v :: vars)) p = O.holds P (.Env tys' (.Binding x v' :: vars')) p' := by
   obtain ⟨⟨A, hA, hk⟩, u, h⟩ := h
   exact pred_alike (env := .Env tys (.Binding x v :: vars)) (env' := .Env tys' (.Binding x v' :: vars'))
-    (hB.bare (S' := S') hE) hSo hF hs h hT fun y ky hy => by
+    (hB.bare (S' := S') hE) hSo hF hs h hT.weak fun y ky hy => by
       split at hy
       · next e =>
         cases hy
@@ -281,7 +281,7 @@ theorem inv_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i,
     (hv : Rel O P N R E T0 S k v v') :
     O.WF (.invariant_holds Ps g tps [] v) ∧ O.WF (.invariant_holds P g (encTys N tps) [] v') ∧
       O.invariant_holds Ps g tps [] v = O.invariant_holds P g (encTys N tps) [] v' := by
-  obtain ⟨⟨β, w⟩, ⟨γ, w'⟩, e⟩ := ref_alike hB hE hSo hF hs (.of hB.sound hTe (TysRel.nil N)) h [] [] hv
+  obtain ⟨⟨β, w⟩, ⟨γ, w'⟩, e⟩ := ref_alike hB hE hSo hF hs (.exact hB.sound hB.erased hTe (TysRel.nil N)) h [] [] hv
   have d := w.of_rhs (rhs_inv Ps g tps [] v x)
   have d' := w'.of_rhs (rhs_inv P g (encTys N tps) [] v' x)
   exact ⟨⟨β, d⟩, ⟨γ, d'⟩, ((hB.sound.det d).trans (hB.sound.det w).symm).trans

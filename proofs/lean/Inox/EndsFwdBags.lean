@@ -853,7 +853,7 @@ theorem merge_eval {f g : Id} (hS : S.merge = some (f, g)) {tps : List Ty} {env'
 
 theorem mapMerge {f g : Id} {kk kv : Kind} {tps : List Ty} {m m' a a' b b' : Expr}
     (hS : S.merge = some (f, g)) (hl : tps.length = 2)
-    (ht : ∀ (O : Oracle), O.Sound → ∀ T0 tys tys', TysAt O N Te T0 tys tys' →
+    (ht : ∀ (O : Oracle), O.Sound → ∀ T0 tys tys', TysAt O N (fun _ => false) Te T0 tys tys' →
       S.mergeTys T0 (erase_all (O.resolve_all tys' tps)))
     (hm : Encodes N S Te true Γ m m' (.set kk) false)
     (ha : Encodes N S Te true Γ a a' (.map kk kv) false)
@@ -918,7 +918,7 @@ theorem mapMerge {f g : Id} {kk kv : Kind} {tps : List Ty} {m m' a a' b b' : Exp
                     have := Int.le_max_left (max (max q q4) q5) 0; have := Int.le_max_right (max (max q q4) q5) 0
                     have := Int.le_max_left (max q q4) q5; have := Int.le_max_right (max q q4) q5
                     have := Int.le_max_left q q4; have := Int.le_max_right q q4
-                    rw [C.merge_eval hS hl (ht O C.base.sound T0 _ _ hE.1) (by omega) (hq f' (by omega))]
+                    rw [C.merge_eval hS hl (ht O C.base.sound T0 _ _ hE.1.weak) (by omega) (hq f' (by omega))]
                     simp only [h4 _ (show q4 ≤ f' - 1 - 1 by omega), h5 _ (show q5 ≤ f' - 1 - 1 by omega)]
                   · cases hst
                 · rename_i hrest
@@ -926,7 +926,7 @@ theorem mapMerge {f g : Id} {kk kv : Kind} {tps : List Ty} {m m' a a' b b' : Exp
                   refine .of (max (max q q4) 0 + 2) fun f' hf' => ?_
                   have := Int.le_max_left (max q q4) 0; have := Int.le_max_right (max q q4) 0
                   have := Int.le_max_left q q4; have := Int.le_max_right q q4
-                  rw [C.merge_eval hS hl (ht O C.base.sound T0 _ _ hE.1) (by omega) (hq f' (by omega))]
+                  rw [C.merge_eval hS hl (ht O C.base.sound T0 _ _ hE.1.weak) (by omega) (hq f' (by omega))]
                   simp only [h4 _ (show q4 ≤ f' - 1 - 1 by omega)]
                 · cases hst
               · exact l3 e1 e2 s3

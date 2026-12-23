@@ -40,14 +40,14 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hpe : partialFns P = partialFns Ps) (hsk : partialFns P = true → S.skips = true) :
     ∀ (d : Depth), (∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {ps ps' : List Param} {body body' : Expr}
       {u : Bool}, Encodes N S Te cl Γ (.Forall ps body) (.Forall ps' body') .prop u → (S.asms = true → cl = true) →
-      ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
+      ∀ (env env' : Env), TysAt O N S.quant Te T0 (env_types env) (env_types env') →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v') →
         ∀ r, asmD noGraph O Ps d env ps body = some r →
           asmC noGraph O P env' ps' body' = some r) ∧
     (∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
       Encodes N S Te cl Γ p p' kp u → (S.asms = true → cl = true) → TruthKind kp p u cl →
-      ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
+      ∀ (env env' : Env), TysAt O N S.quant Te T0 (env_types env) (env_types env') →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v') →
         ∀ r, (asmD noGraph O Ps d).as env p = some r → (asmC noGraph O P).as env' p' = some r) := by
@@ -282,7 +282,7 @@ theorem encodes_truth (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hpe : partialFns P = partialFns Ps) (hsk : partialFns P = true → S.skips = true) {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
     {u : Bool} (h : Encodes N S Te cl Γ e e' k u) (hcl : S.asms = true → cl = true)
     (hk : TruthKind k e u cl) {env env' : Env}
-    (hT : TysAt O N Te T0 (env_types env) (env_types env'))
+    (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v')
     {fuel : Int} {r : Bool} (hr : ftruth noGraph O Ps fuel env e = .Ok r) :

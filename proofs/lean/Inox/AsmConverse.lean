@@ -57,7 +57,7 @@ kinds of variables `Γ`. -/
 def EnvAlike (O : Oracle) (P : Program) (N : Inox.Bags.Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig)
     (Te : Nat → Ty → Prop) (Γ : Id → Option Kind) (env env' : Env) : Prop :=
-  TysAt O N Te T0 (env_types env) (env_types env') ∧
+  TysAt O N S.quant Te T0 (env_types env) (env_types env') ∧
     ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v'
 
@@ -103,7 +103,7 @@ equalities of values that relate. -/
 structure Hyps : Prop where
   /-- The parameters of quantifiers whose types the encoder encodes. -/
   params : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}
-    {ks : List Kind}, TysAt O N Te T0 tys tys' → ParamsOk S N Te true ps ps' ks →
+    {ks : List Kind}, TysAt O N S.quant Te T0 tys tys' → ParamsOk S N Te true ps ps' ks →
     ∀ (vars vars' : List Binding),
       (∀ vs', ∃ β, O.DetC SQ (.params_have_types P (.Env tys' vars') vs' ps') β) ∧
       (∀ vs, O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) true →
@@ -114,7 +114,7 @@ structure Hyps : Prop where
           Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
   /-- The parameters of quantifiers that the body doesn't read, whose types are inhabited. -/
   unused : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps : List Param},
-    TysAt O N Te T0 tys tys' → (∀ p ∈ ps, Inhab S Te (Inox.Typing.paramTy p)) →
+    TysAt O N S.quant Te T0 tys tys' → (∀ p ∈ ps, Inhab S Te (Inox.Typing.paramTy p)) →
     ∀ (vars vars' : List Binding),
       (∀ vs', ∃ β, O.DetC SQ (.params_have_types P (.Env tys' vars') vs' ps) β) ∧
       (∃ vs, O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) true) ∧
@@ -440,11 +440,11 @@ structure StepProps (qa qa' : Question → Bool) (β fa : Bool) : Prop where
   truth : ∀ {r r'}, QRel O Ps P N R E T0 S r r' → qa r = dflt β fa r ∨ qa' r' = qa r
   aux : ∀ {r γ}, qaux r = true → O.DetC SQ r γ → qa r = γ
   paramsT : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}
-    {ks : List Kind}, TysAt O N Te T0 tys tys' → ParamsOk S N Te true ps ps' ks →
+    {ks : List Kind}, TysAt O N S.quant Te T0 tys tys' → ParamsOk S N Te true ps ps' ks →
     ∀ {vars : List Binding} {vs : List Value}, qa (.params_have_types Ps (.Env tys vars) vs ps) = true →
       O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) true
   paramsU : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps : List Param},
-    TysAt O N Te T0 tys tys' → (∀ p ∈ ps, Inhab S Te (Inox.Typing.paramTy p)) →
+    TysAt O N S.quant Te T0 tys tys' → (∀ p ∈ ps, Inhab S Te (Inox.Typing.paramTy p)) →
     ∀ {vars : List Binding} {vs : List Value}, qa (.params_have_types Ps (.Env tys vars) vs ps) = true →
       O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) true
 

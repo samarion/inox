@@ -590,7 +590,7 @@ include hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs he ha
 
 /-- The values of a type of `FnsData` below a size and those of what the encoder makes of it correspond,
 where those of the sorts of `D` do below the size. -/
-theorem data_below {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
+theorem data_below {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
     {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
     (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
@@ -625,7 +625,7 @@ theorem data_below {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT 
     exact tuple_below hO hB.typing h1 h2
 
 /-- The values of the sorts of `FnSorts` below each size and those of their encodings correspond. -/
-theorem sorts_below {Te : Nat → Ty → Prop} (hT : TysAt O N Te T0 [] [])
+theorem sorts_below {Te : Nat → Ty → Prop} (hT : TysAt O N S.quant Te T0 [] [])
     {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
     (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G t k → erase t = t →
       plain (encTy N (O.resolve [] t)))
@@ -649,7 +649,7 @@ theorem sorts_below {Te : Nat → Ty → Prop} (hT : TysAt O N Te T0 [] [])
 correspond, below each size, where the sorts of `D` are of `FnSorts` in the environment `Te0` of the
 elements without type bindings, and the encoded program admits the encodings of the functions of the
 types of functions in them. -/
-theorem fnsData_below {Te0 : Nat → Ty → Prop} (hT0 : TysAt O N Te0 T0 [] [])
+theorem fnsData_below {Te0 : Nat → Ty → Prop} (hT0 : TysAt O N S.quant Te0 T0 [] [])
     {G0 : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
     (hp0 : ∀ t k, FnsTy S N Te0 (fun A => ∀ i, Te0 i A → OwnedC O P N R T0 i) G0 t k → erase t = t →
       plain (encTy N (O.resolve [] t)))
@@ -659,7 +659,7 @@ theorem fnsData_below {Te0 : Nat → Ty → Prop} (hT0 : TysAt O N Te0 T0 [] [])
       erase (.FunctionType ts u) = .FunctionType ts u →
       Admits O Ps P N R E T0 S (O.resolve [] (.FunctionType ts u)) (.fn ks k))
     (hD : FnSorts O Ps P S N A Te0 (fun A => ∀ i, Te0 i A → OwnedC O P N R T0 i) G0 D)
-    {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
+    {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
     {G : Ty → Kind → Prop}
     (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
@@ -710,14 +710,14 @@ theorem below_fwd {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value �
     {inv bi eq b1 b2 : Id} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2)
     (hFs : Inox.FEquivalent.FRespects noGraph O Ps)
     (hF : Inox.FEquivalent.FRespects noGraph O P) {Te : Nat → Ty → Prop}
-    {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') {t : Ty} {k : Kind}
+    {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys') {t : Ty} {k : Kind}
     (e : erase (O.resolve tys t) = O.resolve tys t)
     (h : ∀ n, EncBelow O Ps P N R E T0 S (O.resolve tys t) (encTy N (O.resolve tys t)) k n) :
     TypedFwd O Ps P N R E T0 S tys tys' t (encTy N t) k := by
   have hO := hB.sound
   have hTP := hB.typing
   have e' : O.resolve tys' (encTy N t) = encTy N (O.resolve tys t) := by
-    rw [hT.2.2.1, resolve_enc hO]
+    rw [hT.2.2.1.1, resolve_enc hO]
   have e2 : erase (O.resolve tys' (encTy N t)) = O.resolve tys' (encTy N t) := by
     rw [e', erase_enc, e]
   have eS := fun vars v => hTP.has_type_resolved hO e Ps vars [] v

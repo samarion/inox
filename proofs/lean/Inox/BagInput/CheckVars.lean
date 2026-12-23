@@ -101,12 +101,12 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     rw [e] at hty
     exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
   have hU := unintsAt_of hO hTA hok h hi hc hfa hpl har hdc hb hpf hef hm hit hP
-  obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR (hTW _) hok h hi' hc hU hne htot
+  obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR (hTW _) hok h hi' hc hQc hU hne htot
     hfns hsc hvc hvs (sigOfCheck_sound hc).2.1 how hel hf hk hs'
   exact hno _ h1 hW1 (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
-    (allInterps_typed hO hTA hR hTW hok h hi hc hfa hpl har hdc hb hpf hef hne htot hsc
+    (allInterps_typed hO hTA hR hTW hok h hi hc hQc hfa hpl har hdc hb hpf hef hne htot hsc
       (sigOfCheck_sound hc).2.1 how hel hf hk
-      (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hfns hsc hvs (sigOfCheck_sound hc).2.1
+      (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hQc hU hne htot hfns hsc hvs (sigOfCheck_sound hc).2.1
         how hel hf hk) hm hit hP) vs' hs1
 
 end

@@ -178,12 +178,12 @@ theorem lamsEnc_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : cov
   intro ps b tys hd
   simp only [lamsEncCheck, Bool.and_eq_true] at hlc
   obtain ⟨⟨hlc, hlt⟩, hcl⟩ := hlc
-  have h0 := tysAt_cover hO hTW hok h hi hc
+  have h0 := tysAt_cover hO hTW hok h hi hc (Q := (sigOf C).quant)
   have hF := progFit_of hb hpf hef
-  have hT0 : TysAt O C.names (TeOf (closedElems C)) (elemsAt C) [] [] :=
+  have hT0 : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) [] [] :=
     ⟨fun i T hm => h0.1 i T (List.mem_of_mem_filter hm), fun i T hm => h0.2.1 i T (List.mem_of_mem_filter hm),
-      h0.2.2⟩
-  have hT : TysAt O C.names (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys) :=
+      h0.2.2.1, fun i T hm => h0.2.2.2 i T (List.mem_of_mem_filter hm)⟩
+  have hT : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys) :=
     TysAt.of_nil hO hT0 (fun i T hm => by simpa using (List.mem_filter.1 hm).2) (tysRel_of_declared hO hW hd)
   obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
   refine lamEnc_mono (fun ctx _ _ _ _ hq => qLt_qLD hO hF.declEnc hq)

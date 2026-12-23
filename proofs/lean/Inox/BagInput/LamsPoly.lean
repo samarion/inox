@@ -296,7 +296,7 @@ theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : C.sig.fu
     {ps : List Param} {b : Expr} {ctx : List Param} {xs : List Id} {c : LamCert}
     (hlc : lamPolyCheck C g R0 Re Gi Ge Le ps b ctx xs c = true)
     (hLS : LamSubst C.names R0.program Re.program Gi ps b ctx c) {tys : List TypeBinding}
-    (hT : TysAt O C.names (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys)) {gt : List Instance}
+    (hT : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys)) {gt : List Instance}
     (hgt : instances_ok R0.program gt gt = true) :
     LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.program gt [.LambdaEntry ps b ctx]
       (QLt O C.names R0.program Re.program Le) ps b tys := by
@@ -415,12 +415,12 @@ theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : co
     exact h'.1.1.1.1.1.1.1.1.1.2
   simp only [lamsEncCheck, Bool.and_eq_true] at hlc
   obtain ⟨⟨hlc, hlt⟩, hcl⟩ := hlc
-  have h0 := tysAt_cover hO hTW hok h hi hc
+  have h0 := tysAt_cover hO hTW hok h hi hc (Q := (sigOf C).quant)
   have hF := progFit_of hb hpf hef
-  have hT0 : TysAt O C.names (TeOf (closedElems C)) (elemsAt C) [] [] :=
+  have hT0 : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) [] [] :=
     ⟨fun i T hm => h0.1 i T (List.mem_of_mem_filter hm), fun i T hm => h0.2.1 i T (List.mem_of_mem_filter hm),
-      h0.2.2⟩
-  have hT : TysAt O C.names (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys) :=
+      h0.2.2.1, fun i T hm => h0.2.2.2 i T (List.mem_of_mem_filter hm)⟩
+  have hT : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys) :=
     TysAt.of_nil hO hT0 (fun i T hm => by simpa using (List.mem_filter.1 hm).2) (tysRel_of_declared hO hW hd)
   obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
   refine lamEnc_mono (fun ctx _ _ _ _ hq => qLt_qLD hO hF.declEnc hq) ?_

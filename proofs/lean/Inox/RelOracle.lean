@@ -50,8 +50,8 @@ theorem enc_oracle {R : Value → Value → Prop} {E : Value → Value → Bool}
     {t : Value} (he : Enc O P N R E xs t) : Enc O' P N R E xs t :=
   ⟨he.1, fun w w' hw => (he.2 w w' hw).imp fun _ => mult_oracle h⟩
 
-theorem tysAt_oracle {Te : Nat → Ty → Prop} {T0 : Nat → Ty} {tys tys' : List TypeBinding}
-    (ht : TysAt O N Te T0 tys tys') : TysAt O' N Te T0 tys tys' := by
+theorem tysAt_oracle {Q : Nat → Bool} {Te : Nat → Ty → Prop} {T0 : Nat → Ty} {tys tys' : List TypeBinding}
+    (ht : TysAt O N Q Te T0 tys tys') : TysAt O' N Q Te T0 tys tys' := by
   unfold TysAt at ht ⊢
   rwa [← h.resolve]
 

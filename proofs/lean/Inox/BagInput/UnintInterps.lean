@@ -362,7 +362,7 @@ theorem resultsRefined_of (hO : O.Sound) (hTW : O.Answered) {R : InputRead} {ts 
 the oracle `varOracle`, where those of the input are. -/
 theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true)
+    (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true) (hQc : PolyQClosed C)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
     (hdc : declCheck R0 = true) {G0 : List Instance}
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
@@ -389,7 +389,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   · obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
     obtain ⟨hF, hB, -⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi' hc
     exact contractsHold_of_keep (sigOf_extends hfa) hB (sigOk_sound hok.1)
-      (funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) hF hU) (encOracle_respects hO hTW hR hne) hT1 hcov
+      (funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.2.1 hQc hF hU) (encOracle_respects hO hTW hR hne) hT1 hcov
       (contractsHold_congr (encOracle_sameAt hO hTW hR hne) hty1 hit.1) hcon
   · have h1 := hun _ hm
     simp only [List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.any_eq_true,
@@ -421,7 +421,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         ((varOracle O C R0 Re Ls).lambdas Re.program) hgt hd hts hw hq hp
         (by rw [param_ids_interpParams]; exact hty)
       rw [param_ids_interpParams, encParams_interpParams] at hr ha
-      have hpos := (foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hk htb hcov
+      have hpos := (foPos_enc hO hTW hR (hTWF _) hok h hi' hc hQc hU hne htot hsc hbl how hel hf hk htb hcov
         hD hfo (by simp only [erase, hts, hw])).2.1
       rw [Inox.Bridge.resolve_empty hO1] at hpos
       have hht' := hpos.pair [] [] _ _ ⟨hr.toE, ha⟩ (by rw [hty1]; exact hht)

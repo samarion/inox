@@ -40,7 +40,7 @@ theorem lambda_closure_rel {O : Oracle} {P : Program} {N : Names} {R : Nat → V
     {Te : Nat → Ty → Prop} {cl u : Bool} {Γ : Id → Option Kind} {ps ps' : List Param}
     {body body' : Expr} {ks : List Kind} {k : Kind}
     (he : Encodes N S Te cl Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u)
-    {tys tys' : List TypeBinding} {vars vars' : List Binding} (hTy : TysAt O N Te T0 tys tys')
+    {tys tys' : List TypeBinding} {vars vars' : List Binding} (hTy : TysAt O N S.quant Te T0 tys tys')
     (hArg : S.cmpArgs ks = true →
       ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks))
     (hcap : ∀ x kx, Γ x = some kx → occurs_free x (.Lambda ps body) = true →
@@ -76,7 +76,7 @@ theorem closure_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → 
     (hg : gapFree N K (.Lambda ps b) = true)
     (hbo : bagsOk K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b) = true)
     {tys tys' : List TypeBinding}
-    {vars vars' : List Binding} (hTy : TysAt O N Te T0 tys tys')
+    {vars vars' : List Binding} (hTy : TysAt O N S.quant Te T0 tys tys')
     (hArg : S.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = true →
       ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
         (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps))))))

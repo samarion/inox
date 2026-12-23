@@ -212,7 +212,7 @@ theorem Coverage.fields {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     funext y
     rw [lookup_cons]
     rfl
-  refine ref_alike hB (elems_fo hel) hSo hfuns rfl (.of hB.sound (fun i V hV => ?_) ((TysRel.nil C.names).bind tps hn))
+  refine ref_alike hB (elems_fo hel) hSo hfuns rfl (.exact hB.sound hB.erased (fun i V hV => ?_) ((TysRel.nil C.names).bind tps hn))
     ⟨hk, _, e ▸ he⟩ vars vars' hv
   have h := hL _ hV
   obtain ⟨h1, h2⟩ := h

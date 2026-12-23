@@ -128,7 +128,7 @@ where the bases do, in environments that relate. -/
 theorem refsEnc_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hTW : O.Answered)
     {Te : Nat → Ty → Prop} {Bs : Ty → Ty → Kind → Prop} {Γ : Id → Option Kind} {k : Kind} {u : Bool}
-    {tys tys' : List TypeBinding} {vars vars' : List Binding} (hT : TysAt O N Te T0 tys tys')
+    {tys tys' : List TypeBinding} {vars vars' : List Binding} (hT : TysAt O N S.quant Te T0 tys tys')
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var vars x = .Ok v ∧
       lookup_var vars' x = .Ok v' ∧ Rel O P N R E T0 S k v v')
     (hBk : ∀ T T', Bs T T' k → ∀ v', O.has_type P (.Env tys' vars') v' T' = true →
@@ -156,7 +156,7 @@ the bases, in environments that relate. -/
 theorem refsEnc_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hTW : O.Answered)
     {Te : Nat → Ty → Prop} {Bs : Ty → Ty → Kind → Prop} {Γ : Id → Option Kind} {k : Kind} {u : Bool}
-    {tys tys' : List TypeBinding} {vars vars' : List Binding} (hT : TysAt O N Te T0 tys tys')
+    {tys tys' : List TypeBinding} {vars vars' : List Binding} (hT : TysAt O N S.quant Te T0 tys tys')
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var vars x = .Ok v ∧
       lookup_var vars' x = .Ok v' ∧ Rel O P N R E T0 S k v v') {v v' : Value}
     (hr : Rel O P N R E T0 S k v v')
@@ -201,7 +201,7 @@ parameters of the input**, where the bases have values that relate so, in enviro
 theorem paramsEnc_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hTW : O.Answered)
     {Te : Nat → Ty → Prop} {Bs : Ty → Ty → Kind → Prop} {u : Bool}
-    {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
+    {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
     (hBk : ∀ T T' k vars vars', Bs T T' k → ∀ v', O.has_type P (.Env tys' vars') v' T' = true →
       ∃ v w', O.has_type Ps (.Env tys vars) v T = true ∧ Rel O P N R E T0 S k v w' ∧
         equiv_value w' v' = true) :
@@ -320,10 +320,10 @@ theorem contract_enc_bags (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S
   obtain ⟨-, -, rfl⟩ := funIn_unique hFP hlP
   rw [htf] at hEnc
   have hbody := postBody_encs hnr hue hEnc
-  have hT : TysAt O N Tf T0 [] [] :=
+  have hT : TysAt O N S.quant Tf T0 [] [] :=
     .of hO (fun i T h => by simpa [bind_types] using hTf [] [] (by simp [hO.resolve_all]) i T h)
       (TysRel.nil N)
-  have hT0 : TysAt O N Te0 T0 [] [] := .of hO (fun i T h => (hTe0 i T h).elim) (TysRel.nil N)
+  have hT0 : TysAt O N S.quant Te0 T0 [] [] := .of hO (fun i T h => (hTe0 i T h).elim) (TysRel.nil N)
   have hf : Rel O P N R E T0 S (.fn ks k) (.ClosureV c.ps c.body (.Env [] []))
       (.ClosureV (encParams N c.ps) c'.body (.Env [] [])) :=
     .closure (by simp [hfl]) (fun _ => rfl) [] (param_ids_encParams N c.ps).symm hT (by simpa using hbody)
@@ -387,7 +387,7 @@ def PureBase (S : Sig) (T T' : Ty) (k : Kind) : Prop :=
     isRefTy T = false
 
 theorem argBase_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) {Te : Nat → Ty → Prop} (hTe : TysAt O N Te T0 [] []) :
+    (hF : Funs O Ps P N T0 S) {Te : Nat → Ty → Prop} (hTe : TysAt O N S.quant Te T0 [] []) :
     ∀ T T' k vars vars', ArgBase S N Te T T' k → ∀ v', O.has_type P (.Env [] vars') v' T' = true →
       ∃ v w', O.has_type Ps (.Env [] vars) v T = true ∧ Rel O P N R E T0 S k v w' ∧
         equiv_value w' v' = true := by
@@ -485,7 +485,7 @@ theorem keepContract_holds {C : Coverage} {R0 Re : InputRead} {R : Nat → Value
     (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
     (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok)
     (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)) (hR : O.Respects) (hTW : O.Answered)
-    (hTe : TysAt O C.names (TeOf C.elems) T0 [] [])
+    (hTe : TysAt O C.names C.sig.sig.quant (TeOf C.elems) T0 [] [])
     (hR0 : R0.ContractsHold O) {c' : Contract}
     (hk : keepContract C R0 Re c' = true) : ContractAt O Re.program Re.total c' [] := by
   simp only [keepContract, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff, List.any_eq_true,
@@ -527,7 +527,7 @@ theorem contractsHold_of_keep {C : Coverage} {R0 Re : InputRead} {R : Nat → Va
     (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
     (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok)
     (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)) (hR : O.Respects) (hTW : O.Answered)
-    (hTe : TysAt O C.names (TeOf C.elems) T0 [] [])
+    (hTe : TysAt O C.names C.sig.sig.quant (TeOf C.elems) T0 [] [])
     (hR0 : R0.ContractsHold O) (hall : Re.contracts.all (keepContract C R0 Re) = true) :
     Re.ContractsHold O := by
   intro c hc θ hl _

@@ -277,11 +277,11 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.R
 
 /-- What an environment makes of a type of `ArgTy` without refinements has none. -/
 theorem argTy_resolve (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
-    {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') {t : Ty} {k : Kind}
+    {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys') {t : Ty} {k : Kind}
     (h : ArgTy S N Te t k) (ht : erase t = t) : erase (O.resolve tys t) = O.resolve tys t := by
   have hO := hB.sound
   induction h with
-  | @elem i t k h _ _ => rw [hT.1 i _ h, hB.erased]
+  | @elem i t k h hq _ => rw [hT.2.2.2 i _ h hq, hB.erased]
   | refine _ _ => exact absurd ht (erase_ne _ _ _ _)
   | pure _ hc _ => rw [resolve_closed hO _ _ hc, ht]
   | bag _ _ _ ih | set _ _ _ ih =>
@@ -303,7 +303,7 @@ theorem argTy_resolve (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Na
 
 /-- What an environment makes of a type of `FnsTy` without refinements has none. -/
 theorem fnTy_erase (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
-    {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') {ok : Ty → Prop}
+    {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys') {ok : Ty → Prop}
     {G : Ty → Kind → Prop} {t : Ty} {k : Kind} (h : FnsTy S N Te ok G t k) (ht : erase t = t) :
     erase (O.resolve tys t) = O.resolve tys t := by
   have hO := hB.sound
@@ -476,7 +476,7 @@ theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
 theorem fnTy_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2)
     (hFs : Inox.FEquivalent.FRespects noGraph O Ps)
     (hF : Inox.FEquivalent.FRespects noGraph O P) {Te : Nat → Ty → Prop}
-    {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') {t : Ty} {k : Kind}
+    {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys') {t : Ty} {k : Kind}
     (h : erase (O.resolve tys t) = O.resolve tys t ∧
       EncAlike O Ps P N R E T0 S (O.resolve tys t) k) :
     TypedFwd O Ps P N R E T0 S tys tys' t (encTy N t) k := by
@@ -484,7 +484,7 @@ theorem fnTy_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2)
   have hTP := hB.typing
   obtain ⟨e, h⟩ := h
   have e' : O.resolve tys' (encTy N t) = encTy N (O.resolve tys t) := by
-    rw [hT.2.2.1, resolve_enc hO]
+    rw [hT.2.2.1.1, resolve_enc hO]
   have e2 : erase (O.resolve tys' (encTy N t)) = O.resolve tys' (encTy N t) := by
     rw [e', erase_enc, e]
   have eS := fun vars v => hTP.has_type_resolved hO e Ps vars [] v

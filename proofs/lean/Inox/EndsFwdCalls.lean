@@ -237,7 +237,7 @@ theorem call_stuck {g : Id} {tparams params : List Id} {body body' : Expr}
     (hFS : FunIn g tparams params body Ps) (hFP : FunIn g tparams params body' P)
     (hEnc : Encodes N S Tf true (fun x => (params.zip ks).lookup x) body body' k ub)
     {tps tps' : List Ty} {tys tys' : List TypeBinding}
-    (hT : TysAt O N Tf T0 (bind_types tparams tps tys) (bind_types tparams tps' tys'))
+    (hT : TysAt O N S.quant Tf T0 (bind_types tparams tps tys) (bind_types tparams tps' tys'))
     {vs vs' : List Value} (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
     {fuel : Int} (hfn : fuel ≤ n) (hst : fcallA A noGraph O Ps fuel g tps tys vs = .Stuck) :
     Ev fun f => fcallA A' noGraph O P f g tps' tys' vs' = .Stuck := by
@@ -265,7 +265,7 @@ theorem call_ok {g : Id} {tparams params : List Id} {body body' : Expr}
     (hFS : FunIn g tparams params body Ps) (hFP : FunIn g tparams params body' P)
     (hEnc : Encodes N S Tf true (fun x => (params.zip ks).lookup x) body body' k ub)
     {tps tps' : List Ty} {tys tys' : List TypeBinding}
-    (hT : TysAt O N Tf T0 (bind_types tparams tps tys) (bind_types tparams tps' tys'))
+    (hT : TysAt O N S.quant Tf T0 (bind_types tparams tps tys) (bind_types tparams tps' tys'))
     {vs vs' : List Value} (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
     {fuel : Int} {r : Value} (hv : fcallA A noGraph O Ps fuel g tps tys vs = .Ok r) :
     (∃ r', Rel O P N R E T0 S k r r' ∧ Ev fun f => fcallA A' noGraph O P f g tps' tys' vs' = .Ok r') ∨
@@ -289,7 +289,7 @@ the encoded program constructs none on the values that relate. -/
 theorem construct_stuck {u : Bool} {c s : Id} {fs : List (Id × Kind)}
     (hc : CtorIn S.invs c s fs Ps) (hc' : CtorIn S.invs c s fs P) {tps : List Ty} {k : Kind}
     (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps k) (hnb : noBags N tps = true)
-    {env env' : Env} (hT : TysAt O N Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
+    {env env' : Env} (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
     (hR : Rel O P N R E T0 S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
       (.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs'))
     {fuel : Int} (hfn : fuel ≤ n) (hst : fconstructA A noGraph O Ps fuel env c tps vs = .Stuck) :
@@ -428,7 +428,7 @@ theorem adt {u : Bool} {c s : Id} {fs : List (Id × Kind)} (tps tps' : List Ty) 
   split at hst
   · rename_i vs hvs
     rcases sa.2 vs hvs with ⟨vs', hR, ev⟩ | sv
-    · have hR' := Rel.adt hc hR (.inr (tps_enc C.base.sound N hE.1.2.2 hnb))
+    · have hR' := Rel.adt hc hR (.inr (tps_enc C.base.sound N hE.1.2.2.1 hnb))
       exact (ev.and (C.construct_stuck (C.base.ctorS _ _ _ hc) (C.base.ctor _ _ _ hc) hi hnb hE.1
         hR' hfn hst)).mono fun f h' => by simp only [fevalA, h'.1, h'.2]
     · exact sv.mono fun f h' => by simp only [fevalA, h']
@@ -450,8 +450,8 @@ theorem adtApp {u : Bool} {c s : Id} {fs : List (Id × Kind)} {ks : List Kind} (
   split at hst
   · rename_i vs hvs
     rcases sa.2 vs hvs with ⟨vs', hR, ev⟩ | sv
-    · have hR' := Rel.app hc hR (tps_enc C.base.sound N hE.1.2.2 hnb).1
-        (tps_enc C.base.sound N hE.1.2.2 hnb).2
+    · have hR' := Rel.app hc hR (tps_enc C.base.sound N hE.1.2.2.1 hnb).1
+        (tps_enc C.base.sound N hE.1.2.2.1 hnb).2
       exact (ev.and (C.construct_stuck (C.base.pctorS _ _ _ hc) (C.base.pctor _ _ _ hc) hi hnb
         hE.1 hR' hfn hst)).mono fun f h' => by simp only [fevalA, h'.1, h'.2]
     · exact sv.mono fun f h' => by simp only [fevalA, h']
@@ -539,9 +539,9 @@ theorem callPoly {u : Bool} {f : Id} {is : List Nat} {tps : List Ty} {ks : List 
   intro env env' hE fuel hfn hst
   obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := C.funs.1 _ _ _ _ hf
   rw [hcl] at hEnc
-  have hT : TysAt O N Tf T0 (bind_types tparams tps (env_types env))
+  have hT : TysAt O N S.quant Tf T0 (bind_types tparams tps (env_types env))
       (bind_types tparams (encTys N tps) (env_types env')) :=
-    .of C.base.sound (hTf _ _ (poly_tys C.base.toBaseCore hE.1 hts).1) (hE.1.2.2.bind tparams hnb)
+    .ofAnd C.base.sound (hTf _ _ (poly_tys C.base.toBaseCore hE.1 hts).1) (hE.1.2.2.1.bind tparams hnb)
   have sa := C.args ha iha hE hfn
   simp only [fevalA] at hst
   split at hst
@@ -564,9 +564,9 @@ theorem callAt {f : Id} {tps : List Ty} {ks : List Kind} {k : Kind} {es es' : Li
   intro env env' hE fuel hfn hst
   obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := C.funs.2.2.1 _ _ _ _ hf
   rw [hcl] at hEnc
-  have hT : TysAt O N Tf T0 (bind_types tparams tps (env_types env))
+  have hT : TysAt O N S.quant Tf T0 (bind_types tparams tps (env_types env))
       (bind_types tparams (encTys N tps) (env_types env')) :=
-    .of C.base.sound (hTf _) (hE.1.2.2.bind tparams hnb)
+    .exact C.base.sound C.base.erased (hTf _) (hE.1.2.2.1.bind tparams hnb)
   have sa := C.args ha iha hE hfn
   simp only [fevalA] at hst
   split at hst
@@ -647,7 +647,7 @@ theorem uninterp {u : Bool} {is : List Nat} {f : Id} {tps : List Ty} {ks : List 
         rw [hb] at hst
         obtain ⟨bs', hbs', hl'⟩ := rel_bind hR hb
         obtain ⟨m, -, hm⟩ := C.below (fuel - 1).toNat (by omega) hEnc (Env.Env [] bs)
-          (Env.Env [] bs') ⟨.of C.base.sound hTu (TysRel.nil N), fun x k hx => hl' x k hx⟩
+          (Env.Env [] bs') ⟨.exact C.base.sound C.base.erased hTu (TysRel.nil N), fun x k hx => hl' x k hx⟩
           (fuel - 1) (Int.self_le_toNat _) hst
         exact .of (max m1 (max (m + 1) 1)) fun f' hf' => by
           rw [uninterp_eq hIP hrP]
