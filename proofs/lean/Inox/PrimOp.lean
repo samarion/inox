@@ -62,7 +62,7 @@ it is stuck in the input and in its encoding alike. -/
 inductive PrimOp : Expr → Expr → List Expr → List Expr → List PrimK → PrimK → Prop where
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : PrimOp (.CharLiteral c) (.CharLiteral c) [] [] [] (.prim .char)
   | unit : PrimOp .UnitLiteral .UnitLiteral [] [] [] (.prim .unit)
-  | fpLit {e s b : Int} (h : 0 ≤ b ∧ b < pow2 (e + s)) :
+  | fpLit {e s b : Int} (h : 0 ≤ fp_canonical e s b ∧ fp_canonical e s b < pow2 (e + s)) :
       PrimOp (.FPLiteral e s b) (.FPLiteral e s b) [] [] [] (.prim .fp)
   | rne : PrimOp .RoundNearestTiesToEven .RoundNearestTiesToEven [] [] [] (.prim .rm)
   | rna : PrimOp .RoundNearestTiesToAway .RoundNearestTiesToAway [] [] [] (.prim .rm)
@@ -345,8 +345,7 @@ theorem primOp_has {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : Pri
   case unit | rne | rna | rtp | rtn | rtz => simp only [fevalA] at he; cases he; rfl
   case fpLit h =>
     simp only [fevalA] at he; cases he
-    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_canonical_range a b h,
-      Lowered.FpCanon.canon_canonical⟩
+    exact fp_has_of fun a b => ⟨h, Lowered.FpCanon.canon_canonical⟩
   case fpToReal =>
     prim_pre
     obtain ⟨n', d', rfl, h1, h2⟩ := Valid.real_valid he
