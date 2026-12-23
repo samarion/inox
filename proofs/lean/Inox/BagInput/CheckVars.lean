@@ -24,7 +24,9 @@ def varsChecks (L : BagLink) (C : Coverage) (es : List LamEntry)
     List (String × Bool) :=
   [("the encoded input is the encoding of the input", coverCheck L C R0 Re),
     ("the elements of bags are those of the coverage", sigOfCheck C),
-    ("the definitions fit the coverage", fitCheckP C R0),
+    ("the definitions fit the coverage", fitCheckQ C R0),
+    ("no values of functions next to generic functions whose bags mention their type parameters",
+      valsPlainCheck C),
     ("the kinds of the types of functions are those of the coverage", fnsForwardCheck C),
     ("the types of functions are of types of the input", fnKindsDeclaredCheck C R0),
     ("the input doesn't use the datatype of the encoder", plainCheck C.names R0),
@@ -95,9 +97,9 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     ∀ vs, ¬ InputSolution O R0 vs := by
   have hTA : O.Answered := (hTW R0.program).toAnswered
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
-    beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h, hc, hfit, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, htot, hlen, hm, hlp, hsc, hvc,
-    hvs, hls, hlq, hlt, hxl⟩ := h
+    List.isEmpty_iff, beq_iff_eq, bne_iff_ne] at h
+  obtain ⟨h, hc, hfit, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, htot, hlen, hm, hlp, hsc,
+    hvc, hvs, hls, hlq, hlt, hxl⟩ := h
   have hne : R0.program ≠ Re.program := fun e => hlen (by
     simp only [InputRead.program, Program.Program.injEq] at e
     rw [e.2.1])
@@ -110,10 +112,12 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     simp only [unintInterpsCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.2
   have hUD : UnintDecl C R0 := unintDecl_of hat hud hid
-  have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_poly (by
+  have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.2) hfit hUD, fitBase_of_P hfit⟩
-  have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hb hpf hef hm hit hP
+    exact h.1.1.1.1.1.1.1.2) hfit hUD, fitBase_of_Q hfit⟩
+  have hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true := fun hne =>
+    callOk_of_vals hvl (.inr hne)
+  have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hb hpf hef hm hit hP hco
   have hIF := instsFit_of hi hb hpf hef hdc hUD hEn hud (within_of_rel (interped_in hud hid hEn) hli) hif
   have hmc : mergeSigsCheck C Re = true := by
     have h := hif
@@ -125,12 +129,12 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (within_of_rel (interped_in hud hid hEn) hli)
     (within_of_rel (interped_out hi hb hpf hef hdc hUD hEn hud hmc hIF) hle) hli hle hlq hlt
   have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO (hTW _) hok h hi' hc hfc
-    hfd hfit hpl har hdc hUD hIF hb hpf hef
+    hfd hfit hvl hpl har hdc hUD hIF hb hpf hef
     fun _ hgt => lamsEnc_of_checks hO hTA hok h hi' hc (plainCheck_sort hpl) hb hpf hef hGi hGe hls hlq hLS hL hgt
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>
     varOracle_typingWF hO hTA hR hne hx (hTW Q)
   have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
-  have hU := unintsAt_of hO hTA hok h hi hc hfa hpl har hdc hUD hb hpf hef hm hit hP
+  have hU := unintsAt_of hO hTA hok h hi hc hfa hpl har hdc hUD hb hpf hef hm hit hP hco
   have hEx : ExactAdmits O C R0 Re LC.entries := exactAdmits_of hO hTA hR hTW hok h hi' hc hU hne htot hsc
     (sigOfCheck_sound hc).1 how hel (plainCheck_sort hpl) hf hk hkS fun hx => by
       simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
@@ -147,7 +151,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (allInterps_typed hO hTA hR hTW hok h hi hc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc hfc
       (sigOfCheck_sound hc).1 how hel hf hEx hk
       (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hfw hsc hvs (sigOfCheck_sound hc).1
-        how hel hf hEx hk) hm hit hP) vs' hs1
+        how hel hf hEx hk) hm hit hP hco) vs' hs1
 
 end
 

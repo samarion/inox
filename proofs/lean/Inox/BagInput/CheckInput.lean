@@ -96,7 +96,7 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
       exactLamsCheck C g R0 Re Gi Ge Cc es := fun _ _ _ _ => rfl
   have hv : varSortsCheck C ({ R0 with interps := is } : InputRead).program Re.program =
       varSortsCheck C R0.program Re.program := by unfold varSortsCheck; rfl
-  have h1 : fitCheckP C { R0 with interps := is } = fitCheckP C R0 := rfl
+  have h1 : fitCheckQ C { R0 with interps := is } = fitCheckQ C R0 := rfl
   have h2 : fnKindsDeclaredCheck C { R0 with interps := is } = fnKindsDeclaredCheck C R0 := rfl
   have h3 : plainCheck C.names { R0 with interps := is } = plainCheck C.names R0 := rfl
   have h4 : sortArityCheck C { R0 with interps := is } = sortArityCheck C R0 := rfl

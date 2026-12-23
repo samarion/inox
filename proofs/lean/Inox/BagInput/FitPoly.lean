@@ -66,12 +66,11 @@ def fitCheckP (C : Coverage) (R0 : InputRead) : Bool :=
 
 /-- **The calls of functions with type parameters**: the calls of the functions of `funFitsP` are in
 `sigOf C`. -/
-theorem fnsFit_poly (hf : R0.funs.all (funFitsP C) = true) : FnsFit C R0 := by
-  have hfun := List.all_eq_true.1 hf
-  intro g tparams ids pts r body hl tps itps hlen hkey
-  obtain ⟨hmf, a0, b0, c0, d0, e0, hfd⟩ := lookup_fun_some hl
-  cases hfd
-  have hfi' := hfun _ hmf
+theorem fnFit_poly {g : Id}
+    (hfun : ∀ tparams ids pts r body, lookup_fun R0.funs g = .Ok (.FunDef g tparams ids pts r body) →
+      funFitsP C (.FunDef g tparams ids pts r body) = true) : FnFit C R0 g := by
+  intro tparams ids pts r body hl tps itps hlen hkey
+  have hfi' := hfun _ _ _ _ _ hl
   simp only [funFitsP, Bool.or_eq_true] at hfi'
   rcases hfi' with hfi' | hfi'
   · simp only [funFits, Bool.and_eq_true, List.isEmpty_iff] at hfi'
@@ -140,12 +139,16 @@ theorem fnsFit_poly (hf : R0.funs.all (funFitsP C) = true) : FnsFit C R0 := by
           rw [hpa, hpt]; simp
       · cases hfi'
 
+/-- `fnFit_poly` of every function of `funFitsP`. -/
+theorem fnsFit_poly (hf : R0.funs.all (funFitsP C) = true) : FnsFit C R0 := fun _ =>
+  fnFit_poly fun _ _ _ _ _ hl => List.all_eq_true.1 hf _ (lookup_fun_some hl).1
+
 /-- **`Fit` with functions with type parameters.** -/
 theorem fit_of_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true)
     {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) (hU : UnintDecl C R0) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitCheckP, Bool.and_eq_true] at hf
-  exact fit_of_with hel hf.1 hgt (fnsFit_poly hf.2) (ucallFit_of hU (instDecl_of_all hgt))
+  exact fit_of_with hel hf.1 (fnsFit_poly hf.2).inv (callFit_of (fnsFit_poly hf.2) hgt) (ucallFit_of hU (instDecl_of_all hgt))
 
 /-- `Fit` at every well typed list of instances of the input, without type bindings: what the
 consumers of `fit_of_poly` take. -/
