@@ -99,12 +99,14 @@ theorem ev_ite {M : SmtModel} {k x y : SmtTerm} {c : Bool}
 /-- A term with its truth value. -/
 abbrev Lit := SmtTerm × Bool
 
-/-- `x` has the value `w`: it is that constant, `S` says so, or it is the negation of a term that
-`S` gives the other value. -/
+/-- `x` has the value `w`: it is that constant, `S` says so, it is the negation of a term known to
+have the other value, or a conjunction known true or a disjunction known false by its sides. -/
 def known (S : List Lit) (x : SmtTerm) (w : Bool) : Bool :=
-  decide (x = .Boolean w) || S.contains (x, w) || match x with
-    | .not y => S.contains (y, !w)
-    | _ => false
+  decide (x = .Boolean w) || S.contains (x, w) || match x, w with
+    | .not y, w => known S y (!w)
+    | .and a b, true => known S a true && known S b true
+    | .or a b, false => known S a false && known S b false
+    | _, _ => false
 
 /-- The literals that `φ` having the value `v` gives where those of `S` hold. -/
 def ugive (S : List Lit) : SmtTerm → Bool → List Lit
@@ -171,15 +173,25 @@ def LitsHold (M : SmtModel) (S : List Lit) : Prop :=
 
 theorem known_sound {M : SmtModel} {S : List Lit} (hS : LitsHold M S) {x : SmtTerm} {w : Bool}
     (h : known S x w = true) : __smtx_model_eval M x = .Boolean w := by
-  simp only [known, Bool.or_eq_true, decide_eq_true_eq, List.contains_iff_mem] at h
+  unfold known at h
+  simp only [Bool.or_eq_true, decide_eq_true_eq, List.contains_iff_mem] at h
   rcases h with (rfl | h) | h
   · simp [__smtx_model_eval]
   · exact hS _ h
   · split at h
-    · next y =>
-      have hy := hS _ (List.contains_iff_mem.mp h)
-      simp only at hy
+    · next y w =>
+      have hy := known_sound hS h
       simp only [__smtx_model_eval, hy, __smtx_model_eval_not, native_not, Bool.not_not]
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      have ha := known_sound hS h.1
+      have hb := known_sound hS h.2
+      simp only [__smtx_model_eval, ha, hb]; rfl
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      have ha := known_sound hS h.1
+      have hb := known_sound hS h.2
+      simp only [__smtx_model_eval, ha, hb]; rfl
     · cases h
 
 theorem ugive_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {S : List Lit}
@@ -691,7 +703,7 @@ theorem unitFact_enables {C : List SmtTerm} {b c : SmtTerm} (h : SmtTerm.imp b c
     hcl _ (List.mem_append_right _ h2) _ (by simp [ugive, mem_ugive_self])
   have hct : (c, true) ∈ R := by
     refine hcl (.imp b c, true) (List.mem_append_left _ (List.mem_map_of_mem h)) _ ?_
-    have hk : known R b true = true := by simp [known, hbt]
+    have hk : known R b true = true := by unfold known; simp [hbt]
     simp [ugive, hk, mem_ugive_self]
   simp only [unitFact, hb, hc, decide_true, Bool.true_and]
   simp only [clash, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem]

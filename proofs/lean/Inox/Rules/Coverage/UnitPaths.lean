@@ -58,7 +58,7 @@ inductive UDerives (C : List SmtTerm) (S : List Lit) : Lit → Prop
 
 theorem known_of_mem {S : List Lit} {x : SmtTerm} {w : Bool} (h : (x, w) ∈ S) :
     known S x w = true := by
-  simp [known, h]
+  unfold known; simp [h]
 
 /-- A set of literals that is closed under `ugive` and holds `S` holds every derived literal. -/
 theorem UDerives.mem {C : List SmtTerm} {S R : List Lit} (hcl : UClosed C R) (hsub : S ⊆ R)
@@ -137,5 +137,42 @@ theorem unitFact_unreachable {C : List SmtTerm} {b fails a ψ : SmtTerm}
   have hfa : UDerives C [(b, true), (.not fails, false)] (fails, true) :=
     .notE (v := false) (.base (by simp))
   exact unitFact_of_derives hb hf (.eqT_L (.clause hdef) hfa) (hp.derives hψ)
+
+/-- The terms that unit propagation knows true: those it derives true, `true`, and conjunctions of
+such terms. -/
+inductive UKnown (C : List SmtTerm) (S : List Lit) : SmtTerm → Prop
+  | der {x : SmtTerm} : UDerives C S (x, true) → UKnown C S x
+  | tru : UKnown C S (.Boolean true)
+  | and {x y : SmtTerm} : UKnown C S x → UKnown C S y → UKnown C S (.and x y)
+
+theorem UKnown.isKnown {C : List SmtTerm} {S R : List Lit} (hcl : UClosed C R) (hsub : S ⊆ R)
+    {x : SmtTerm} (h : UKnown C S x) : known R x true = true := by
+  induction h with
+  | der h => exact known_of_mem (h.mem hcl hsub)
+  | tru => unfold known; simp
+  | and _ _ ihx ihy => unfold known; simp [ihx, ihy]
+
+/-- The conjunction of terms that propagation derives true is known true. -/
+theorem UKnown.foldr_and {C : List SmtTerm} {S : List Lit} :
+    ∀ {gs : List SmtTerm}, (∀ g ∈ gs, UDerives C S (g, true)) →
+      UKnown C S (gs.foldr .and (.Boolean true))
+  | [], _ => .tru
+  | _ :: _, h => .and (.der (h _ List.mem_cons_self))
+      (UKnown.foldr_and fun g hg => h g (List.mem_cons_of_mem _ hg))
+
+/-- `unitFact` accepts `(=> b φ)` where a clause `(=> k φ)` of `C` has a premise that unit
+propagation knows true where `b` is. -/
+theorem unitFact_imp {C : List SmtTerm} {b k φ : SmtTerm} (h : SmtTerm.imp k φ ∈ C)
+    (hk : UKnown C [(b, true), (φ, false)] k)
+    (hb : __smtx_typeof b = .Bool) (hφ : __smtx_typeof φ = .Bool) :
+    unitFact C (.imp b φ) = true := by
+  obtain ⟨hcl, hsub⟩ := propagate_closed C [(b, true), (φ, false)]
+  have hkn := hk.isKnown hcl hsub
+  have ht : (φ, true) ∈ propagate C [(b, true), (φ, false)] :=
+    hcl (.imp k φ, true) (List.mem_append_left _ (List.mem_map_of_mem h)) _
+      (by simp [ugive, hkn, mem_ugive_self])
+  simp only [unitFact, hb, hφ, decide_true, Bool.true_and]
+  simp only [clash, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem]
+  exact ⟨(φ, true), ht, rfl, hsub (by simp)⟩
 
 end Inox.Rules.Coverage
