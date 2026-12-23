@@ -904,7 +904,7 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
         · rename_i zs hzs
           cases hv
           exact .bag (tcvb_iff.2 (tcv_bag_entries hzs (fun _ _ h => by cases h)
-            (Bool.and_eq_true _ _ ▸ hP).1
+            (Bool.and_eq_true _ _ ▸ hP).2
             (IHP es (by omega)))) (resolve_tag hO hag _)
         all_goals cases hv
       · cases hok
