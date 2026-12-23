@@ -24,6 +24,8 @@ namespace Inox.AsmConverse
 
 open Inox.Semantics Inox.Encoded Inox.FMono Inox.Bags
 
+namespace StuckBack
+
 /-- Where `r'` is stuck, `r` is, and where `r'` has a value, `r` is stuck or has one that relates
 to it. -/
 def Back {α : Type} (Rk : α → α → Prop) (r r' : Result α) : Prop :=
@@ -210,6 +212,116 @@ theorem Back.set {k : Kind}
   · simp only [e1, e2]
     obtain ⟨t, t', xs, xs', rfl, rfl, _, _⟩ := rel_set_inv r
     exact ⟨fun h => (nomatch h), fun _ e => .inr ⟨_, rfl, by cases e; exact r⟩⟩
+
+end
+
+/-! ## Bags in the encoded program -/
+
+section
+variable {A : Asm} {O : Oracle} {Q : Program} {N : Names} {inv bi eq : Id} {fuel : Int} {env : Env}
+
+/-- The constructors of the encoder's trees aren't stuck, whatever the fuel. -/
+theorem construct_leaf_ns (hN : N.Distinct) (hS : HasSort N inv bi Q) (tps : List Ty) :
+    fconstructA A noGraph O Q fuel env N.leaf tps [] ≠ .Stuck := by
+  by_cases hf : 0 < fuel
+  · rw [construct_leaf hN hS hf]; exact fun h => (nomatch h)
+  · cases Q with
+    | Program fs cs ss is eqs _ =>
+    obtain ⟨_, hsort, hleaf⟩ := hS
+    rw [fconstructA]
+    simp only [hleaf, hsort]
+    rw [fcallA, dite_eq_left_of_eq_true (eq_true (by omega))]
+    exact fun h => (nomatch h)
+
+theorem construct_node_ns (hN : N.Distinct) (hP : HasBags N Q) (hS : HasSort N inv bi Q)
+    (tps : List Ty) (vs : List Value) :
+    fconstructA A noGraph O Q fuel env N.node tps vs ≠ .Stuck := by
+  by_cases hf : 0 < fuel
+  · rw [construct_node hN hP hS hf]; exact fun h => (nomatch h)
+  · cases Q with
+    | Program fs cs ss is eqs _ =>
+    obtain ⟨_, hsort, _⟩ := hS
+    obtain ⟨_, hnode, _⟩ := hP
+    rw [fconstructA]
+    simp only [hnode, hsort]
+    rw [fcallA, dite_eq_left_of_eq_true (eq_true (by omega))]
+    exact fun h => (nomatch h)
+
+theorem construct_elem_ns (hN : N.Distinct) (hP : HasBags N Q) (hS : HasSort N inv bi Q)
+    (tps : List Ty) (k : Value) {n : Int} (hn : 0 ≤ n) :
+    fconstructA A noGraph O Q fuel env N.elem tps [k, .IntV n] ≠ .Stuck := by
+  by_cases hf : 0 < fuel
+  · rw [construct_elem hN hP hS hf env tps k hn]; exact fun h => (nomatch h)
+  · cases Q with
+    | Program fs cs ss is eqs _ =>
+    obtain ⟨_, hsort, _⟩ := hS
+    obtain ⟨_, _, helem⟩ := hP
+    rw [fconstructA]
+    simp only [helem, hsort]
+    rw [fcallA, dite_eq_left_of_eq_true (eq_true (by omega))]
+    exact fun h => (nomatch h)
+
+/-- Where the tree that the encoder reads of a bag is stuck, the bag is stuck or isn't of the
+datatype of the encoder. -/
+theorem operand_back (hW : HasWrap N eq Q) :
+    ∀ {e t : Expr}, IsOperand N e t → fevalA A noGraph O Q fuel env t = .Stuck →
+      fevalA A noGraph O Q fuel env e = .Stuck ∨
+        ∃ v, fevalA A noGraph O Q fuel env e = .Ok v ∧ ∀ tps tv, v ≠ .ADTV N.wrap tps [tv] := by
+  intro e t ho
+  induction ho with
+  | wrapped tps0 t =>
+    intro ht
+    left
+    simp only [fevalA, feval_listA, ht]
+  | sel e =>
+    intro ht
+    cases he : fevalA A noGraph O Q fuel env e with
+    | Ok v =>
+      refine .inr ⟨v, rfl, ?_⟩
+      rintro tps tv rfl
+      cases Q with
+      | Program fs cs ss is eqs _ =>
+      obtain ⟨hwrap, _⟩ := hW
+      simp [fevalA, he, hwrap, select_field] at ht
+    | Stuck => exact .inl rfl
+    | OutOfFuel => simp [fevalA, he] at ht
+  | @ite c x y p q _ _ ihx ihy =>
+    intro ht
+    cases hc : feval_boolA A noGraph O Q fuel env c with
+    | Ok b =>
+      simp only [fevalA, hc] at ht ⊢
+      cases b with
+      | true => simp only [dite_true] at ht ⊢; exact ihx ht
+      | false => simp only [Bool.false_eq_true, dite_false] at ht ⊢; exact ihy ht
+    | Stuck => left; simp only [fevalA, hc]
+    | OutOfFuel => simp [fevalA, hc] at ht
+
+/-- Where the tree that the encoder reads of a bag has a value, so has the bag. -/
+theorem operand_ok (hW : HasWrap N eq Q) :
+    ∀ {e t : Expr}, IsOperand N e t → ∀ {w : Value}, fevalA A noGraph O Q fuel env t = .Ok w →
+      ∃ v, fevalA A noGraph O Q fuel env e = .Ok v := by
+  intro e t ho
+  induction ho with
+  | wrapped tps0 t =>
+    intro w ht
+    simp only [fevalA, feval_listA, ht, construct_wrap hW]
+    exact ⟨_, rfl⟩
+  | sel e =>
+    intro w ht
+    cases he : fevalA A noGraph O Q fuel env e with
+    | Ok v => exact ⟨v, rfl⟩
+    | Stuck => simp [fevalA, he] at ht
+    | OutOfFuel => simp [fevalA, he] at ht
+  | @ite c x y p q _ _ ihx ihy =>
+    intro w ht
+    cases hc : feval_boolA A noGraph O Q fuel env c with
+    | Ok b =>
+      simp only [fevalA, hc] at ht ⊢
+      cases b with
+      | true => simp only [dite_true] at ht ⊢; exact ihx ht
+      | false => simp only [Bool.false_eq_true, dite_false] at ht ⊢; exact ihy ht
+    | Stuck => simp [fevalA, hc] at ht
+    | OutOfFuel => simp [fevalA, hc] at ht
 
 end
 
@@ -406,6 +518,107 @@ def EachStuck (A A' : Asm) (n : Nat) (Te : Nat → Ty → Prop) (Γ : Id → Opt
       StuckAt O Ps P N R E T0 Ko S A A' n Te Γ x x' ∧ EachStuck A A' n Te Γ ks xs xs'
   | [], [], [] => True
   | _, _, _ => False
+
+/-- Environments that relate, without the variable `x`, which the encoded one binds. -/
+theorem envAlike_hide {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {env env' : Env}
+    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') (x : Id) (w : Value) :
+    EnvAlike O P N R E T0 Ko S Te (fun y => if y = x then none else Γ y) env
+      (env_bind env' x w) :=
+  ⟨by rw [bind_tys]; exact hE.1, bind_none hE.2⟩
+
+/-- Where the tree that the encoder reads of a bag is stuck, so is the bag of the input. -/
+theorem opnd_stuck (hW : HasWrap N eq P) {A A' : Asm} {fuel : Int} {env env' : Env} {i : Nat}
+    {e e' t : Expr} (ho : IsOperand N e' t)
+    (hb : Back (Rel O P N R E T0 Ko S (.bag i)) (fevalA A noGraph O Ps fuel env e)
+      (fevalA A' noGraph O P fuel env' e'))
+    (ht : fevalA A' noGraph O P fuel env' t = .Stuck) :
+    feval_bagA A noGraph O Ps fuel env e = .Stuck := by
+  rw [feval_bagA]
+  rcases operand_back hW ho ht with h | ⟨v, h, hn⟩
+  · rw [hb.1 h]
+  · rcases hb.2 v h with h | ⟨u, e1, hR⟩
+    · rw [h]
+    · cases hR; exact absurd rfl (hn _ _)
+
+/-- Where the tree that the encoder reads of a bag has a value, the bag of the input is stuck or
+is a bag. -/
+theorem opnd_ok (hW : HasWrap N eq P) {A A' : Asm} {fuel : Int} {env env' : Env} {i : Nat}
+    {e e' t : Expr} (ho : IsOperand N e' t)
+    (hb : Back (Rel O P N R E T0 Ko S (.bag i)) (fevalA A noGraph O Ps fuel env e)
+      (fevalA A' noGraph O P fuel env' e'))
+    {w : Value} (ht : fevalA A' noGraph O P fuel env' t = .Ok w) :
+    feval_bagA A noGraph O Ps fuel env e = .Stuck ∨
+      ∃ tb xs, feval_bagA A noGraph O Ps fuel env e = .Ok (.BagV tb xs) := by
+  rw [feval_bagA]
+  obtain ⟨v, h⟩ := operand_ok hW ho ht
+  rcases hb.2 v h with h | ⟨u, e1, hR⟩
+  · rw [h]; exact .inl rfl
+  · cases hR; rw [e1]; exact .inr ⟨_, _, rfl⟩
+
+/-- The bags of the encoder are never stuck themselves. -/
+theorem wrap_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
+    {env' : Env} {tps : List Ty} {x : Expr}
+    (h : fevalA A' noGraph O P fuel env' (.ADT N.wrap tps [x]) = .Stuck) :
+    fevalA A' noGraph O P fuel env' x = .Stuck := by
+  cases hx : fevalA A' noGraph O P fuel env' x with
+  | Stuck => rfl
+  | OutOfFuel => simp [fevalA, feval_listA, hx] at h
+  | Ok w => simp [fevalA, feval_listA, hx, construct_wrap hB.wrap] at h
+
+theorem leaf_ns (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
+    {env' : Env} {tps : List Ty} :
+    fevalA A' noGraph O P fuel env' (.ADT N.leaf tps []) ≠ .Stuck := by
+  simp only [fevalA, feval_listA]
+  exact construct_leaf_ns hB.names hB.sort _
+
+theorem ite_false_eval {A' : Asm} {Q : Program} {fuel : Int} {env' : Env} {a b : Expr} :
+    fevalA A' noGraph O Q fuel env' (.IfExpr (.BooleanLiteral false) a b) =
+      fevalA A' noGraph O Q fuel env' b := by
+  simp [fevalA, feval_boolA]
+
+/-- Where the encoding of an operation on two bags is stuck, the encoding of one of them is. -/
+theorem node_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
+    {env' : Env} {tps' : List Ty} {j : Int} {x y : Expr}
+    (h : fevalA A' noGraph O P fuel env' (.ADT N.node tps' [.IntegerLiteral j, x, y]) = .Stuck) :
+    fevalA A' noGraph O P fuel env' x = .Stuck ∨
+      ∃ w, fevalA A' noGraph O P fuel env' x = .Ok w ∧ fevalA A' noGraph O P fuel env' y = .Stuck := by
+  cases hx : fevalA A' noGraph O P fuel env' x with
+  | Stuck => exact .inl rfl
+  | OutOfFuel => simp [fevalA, feval_listA, hx] at h
+  | Ok w =>
+    refine .inr ⟨w, rfl, ?_⟩
+    cases hy : fevalA A' noGraph O P fuel env' y with
+    | Stuck => rfl
+    | OutOfFuel => simp [fevalA, feval_listA, hx, hy] at h
+    | Ok z =>
+      simp only [fevalA, feval_listA, hx, hy] at h
+      exact absurd h (construct_node_ns hB.names hB.bags hB.sort _ _)
+
+/-- Where the encoding of an element of a bag is stuck, so is the element. -/
+theorem elem_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
+    {env' : Env} {tps : List Ty} {x : Expr} {n : Int} (hn : 0 ≤ n)
+    (h : fevalA A' noGraph O P fuel env' (.ADT N.elem tps [x, .IntegerLiteral n]) = .Stuck) :
+    fevalA A' noGraph O P fuel env' x = .Stuck := by
+  cases hx : fevalA A' noGraph O P fuel env' x with
+  | Stuck => rfl
+  | OutOfFuel => simp [fevalA, feval_listA, hx] at h
+  | Ok w =>
+    simp only [fevalA, feval_listA, hx] at h
+    exact absurd h (construct_elem_ns hB.names hB.bags hB.sort _ _ hn)
+
+/-- The encoder's multiplicity of an element in the tree of a bag isn't stuck, whatever the
+fuel. -/
+theorem get_ns (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {i : Nat}
+    {xs : List BagEntry} {t : Value} (henc : Enc O P N (R i) (E i) xs t) {w w' : Value}
+    (hw : R i w w') (fuel : Int) (tps : List Ty) (tenv : List TypeBinding) :
+    fcallA A' noGraph O P fuel N.get tps tenv [t, w'] = .OutOfFuel ∨
+      fcallA A' noGraph O P fuel N.get tps tenv [t, w'] = .Ok (.IntV (Bags.mult (E i) xs w)) := by
+  obtain ⟨d, hd⟩ := henc.2 w w' hw
+  have e := get_eval (A := A') hB.sound hB.names hB.bags hd (max fuel (d + 1)) tps tenv (by omega)
+  rcases fcall_mono_all (A := A') (G := noGraph) hB.sound (show fuel ≤ max fuel (d + 1) by omega) N.get tps tenv
+    [t, w'] with h | h
+  · exact .inl h
+  · exact .inr (h ▸ e)
 
 /-- The entries of literals of maps, whose keys and values have the claim, read one by one. -/
 theorem entries_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
@@ -1475,8 +1688,62 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     · simp only [e2]
     simp only [e1, e2] at hv' ⊢
     simp at hv'
+  | union i hT ha oa hb ob iha ihb | difference i hT ha oa hb ob iha ihb
+  | intersection i hT ha oa hb ob iha ihb =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
+    have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
+    rcases node_stuck hB (wrap_stuck hB hv') with hx | ⟨w, hx, hy⟩
+    · simp only [fevalA, opnd_stuck hB.wrap oa Ba hx]
+    · rcases opnd_ok hB.wrap oa Ba hx with h | ⟨tb, xs, h⟩
+      · simp only [fevalA, h]
+      · simp only [fevalA, h, opnd_stuck hB.wrap ob Bb hy]
+  | add i hT hk hb ob he ihb ihe =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
+    have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
+    rcases node_stuck hB (wrap_stuck hB hv') with hx | ⟨w, hx, hy⟩
+    · simp only [fevalA, opnd_stuck hB.wrap ob Bb hx]
+    · rcases opnd_ok hB.wrap ob Bb hx with h | ⟨tb, xs, h⟩
+      · simp only [fevalA, h]
+      · simp only [fevalA, h, Be.1 (elem_stuck hB (by decide) hy)]
+  | empty i hT hbase hA0 =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    exact absurd (wrap_stuck hB hv') (leaf_ns hB)
+  | single i hT hbase hA0 n0 hn hk he ihe =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
+    have h := wrap_stuck hB hv'
+    rw [ite_false_eval] at h
+    rcases node_stuck hB h with hx | ⟨w, hx, hy⟩
+    · exact absurd hx (leaf_ns hB)
+    · simp only [fevalA, feval_bag_entriesA, Be.1 (elem_stuck hB (by omega) hy)]
+  | singleZero i hT hbase hA0 n0 hn hs =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have h := wrap_stuck hB hv'
+    rw [ite_false_eval] at h
+    rcases node_stuck hB h with hx | ⟨w, hx, hy⟩
+    · exact absurd hx (leaf_ns hB)
+    · exact absurd hy (leaf_ns hB)
   | _ => sorry
 
 end
+
+end StuckBack
 
 end Inox.AsmConverse
