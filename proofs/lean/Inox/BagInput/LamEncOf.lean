@@ -22,7 +22,8 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 theorem lamEnc_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hc : sigOfCheck C = true) (hcl : elemsClosedCheck C = true) {S : CSig} (hS : S.sig = sigOf C)
+    (hi : Re.interps = mergeInterps C.plain.sig Re) (hc : sigOfCheck C = true)
+    (hcl : elemsClosedCheck C = true) {S : CSig} (hS : S.sig = sigOf C)
     {g : List (Id × Kind) → Expr → Kind} {P : Program} {gt : List Instance}
     {Le Ls : List LambdaEntry} {Cc : List (LambdaEntry × LamCert)}
     (hlc : lamsCheck C.names S C.elems g (K_of C) P gt Le Cc = true)
@@ -30,7 +31,7 @@ theorem lamEnc_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck
     (hin : ∀ ctx, mem_lambda ps b ctx Ls = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ Cc ∧ c.sub = env_subst O tys) :
     LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) P gt Ls (QLe C.names Le) ps b tys := by
-  have h0 := tysAt_cover hO hTW hok h hc
+  have h0 := tysAt_cover hO hTW hok h hi hc
   have hT : TysAt O C.names (TeOf C.elems) (elemsAt C) tys (encTBs C.names tys) :=
     TysAt.of_nil hO h0 (fun i T hm => by
       have := List.all_eq_true.1 hcl _ hm
