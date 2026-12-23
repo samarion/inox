@@ -47,7 +47,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
     simp only [Inox.Input.fnsCheck, Bool.and_eq_true, List.all_eq_true] at hG
     have hT : T = mergeFnTy K V := encTy_inj (N := C.names) (hG.2 _ hm).1.1 hnb (by rw [hee, e])
     subst hT
-    refine decide_eq_true ⟨_, k, _, hm, e, hO.det (det_has_type_mergeFn hO hK hV hma hmb hab
+    refine decide_eq_true ⟨_, k, _, hm, e, hO.det (det_has_type_mergeFn_key hO hK hV hma hmb hab
       fun _ _ _ _ _ _ => hTW0.admits _ _), ?_⟩
     have hk : kindOf (K_of C) (mergeFnTy K V) = k := by
       have hki := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm

@@ -16,72 +16,75 @@ namespace Inox.BagInput.MergeTyped
 open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 section
-variable {O : Oracle} (hO : O.Sound) {P : Program}
-include hO
+variable {O : Oracle} (hO : O.Sound) {fs : List FunDef} {is : List Interpretation}
+  {eqs : FunctionEquality} {ft : FunctionTypes} {cs : List Constructor} {ss : List ADTSort}
+  {K V : Ty} {okK okV : Value → Bool} {D : Value → Prop} {E : Value → Value → Prop}
+  (hK : KeyEq O (.Program fs cs ss is eqs ft) cs ss K okK D E)
+  (hV : ValEq O (.Program fs cs ss is eqs ft) V okV)
+include hO hK hV
 
 open Classical in
 /-- The merge of maps is of the type `mergeFnTy`, where the oracle admits it there. -/
-theorem det_has_type_mergeFn {K V : Ty} (hK : keyTy K = true) (hV : keyTy V = true) {m a b : Id}
-    (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b)
-    (hadm : MergeAdm O P K V) :
-    O.Det (.has_type P (.Env [] []) (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] []))
-      (mergeFnTy K V)) true := by
-  have hd : ∀ t ∈ [Ty.SetType K, .MapType K V, .MapType K V], dTy t = true := by
-    simp [dTy, hK, hV]
+theorem det_has_type_mergeFn {m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b)
+    (hadm : MergeAdm O (.Program fs cs ss is eqs ft) K V) :
+    O.Det (.has_type (.Program fs cs ss is eqs ft) (.Env [] [])
+      (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) (mergeFnTy K V)) true := by
   have ee : erase_all [Ty.SetType K, .MapType K V, .MapType K V] =
       [.SetType K, .MapType K V, .MapType K V] := by
-    simp [erase, erase_all, erase_key hK, erase_key hV]
-  have d1 : O.Det (.function_has_type P (.Env [] []) (.ClosureV (mergeParams K V m a b)
-      (mergeBody m a b) (.Env [] [])) [.SetType K, .MapType K V, .MapType K V] (.MapType K V)) true :=
+    simp [erase, erase_all, hK.erase, hV.erase]
+  have d1 : O.Det (.function_has_type (.Program fs cs ss is eqs ft) (.Env [] [])
+      (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] []))
+      [.SetType K, .MapType K V, .MapType K V] (.MapType K V)) true :=
     Oracle.Det.step fun qa hqa => by
       simp only [Oracle.rhsWith]
       refine decide_eq_true fun vs fuel r => ?_
-      have e1 := hqa _ _ (det_haves hO (P := P) hd (vars := []) vs)
+      have e1 := hqa _ _ (det_mergeHaves hO hK hV.toTyDet (vars := []) vs)
       simp only [env_vars, env_types, Bridge.resolve_empty hO, Bridge.resolve_all_empty hO, ee, erase,
-        erase_key hK, erase_key hV, e1, havesOk_merge (m := m) (a := a) (b := b)]
-      cases hp : paramsOk vs (mergeParams K V m a b)
+        hK.erase, hV.erase, e1]
+      cases hp : mergeArgsOk K V okK okV E vs
       · simp
-      obtain ⟨base, ks, kt1, vt1, xs, d1, kt2, vt2, ys, d2, rfl, h0, h1, h2⟩ := paramsOk_merge hp
-      obtain ⟨hks, hxs⟩ := kinds_of_ok hK h0 h1
-      obtain ⟨-, hys⟩ := kinds_of_ok hK h0 h2
-      rw [apply_merge hO hma hmb hab hks hxs hys]
+      obtain ⟨base, ks, kt1, vt1, xs, d1, kt2, vt2, ys, d2, rfl, h0, h1, h2⟩ := mergeArgsOk_spec hp
+      obtain ⟨hks, hxs⟩ := keys_of_ok hK h0 h1
+      obtain ⟨-, hys⟩ := keys_of_ok hK h0 h2
+      rw [apply_merge hO hK (param_ids_mergeParams K V m a b) hma hmb hab hks hxs hys]
       by_cases hf : fuel ≤ 0
       · simp [hf]
-      by_cases hr : r = .MapV kt2 vt2 (mergeD ks xs d1 ys) d2
+      by_cases hr : r = .MapV kt2 vt2 (mergeE E ks xs d1 ys) d2
       · subst hr
-        have e3 := hqa _ _ (det_map hO (P := P) hK hV (vars := [])
-          (.MapV kt2 vt2 (mergeD ks xs d1 ys) d2))
-        simp [e3, mapOk_merge h0 h1 h2]
+        have e3 := hqa _ _ (det_mapE hO hK hV.toTyDet (vars := [])
+          (.MapV kt2 vt2 (mergeE E ks xs d1 ys) d2))
+        simp [e3, mapOkE_merge hK.equiv hK.dom_ok h0 h1 h2]
       · simp [hf, Ne.symm hr]
-  have d2 : O.Det (.function_terminates P (.Env [] []) (.ClosureV (mergeParams K V m a b)
-      (mergeBody m a b) (.Env [] [])) [.SetType K, .MapType K V, .MapType K V]) true :=
+  have d2 : O.Det (.function_terminates (.Program fs cs ss is eqs ft) (.Env [] [])
+      (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] []))
+      [.SetType K, .MapType K V, .MapType K V]) true :=
     Oracle.Det.step fun qa hqa => by
-      have e := fun vs => hqa _ _ (det_haves hO (P := P) hd (vars := []) vs)
-      obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+      have e := fun vs => hqa _ _ (det_mergeHaves hO hK hV.toTyDet (vars := []) vs)
       cases ft
       · rfl
       simp only [Oracle.rhsWith]
       refine decide_eq_true fun vs => ?_
-      rw [e vs, havesOk_merge (m := m) (a := a) (b := b)]
-      cases hp : paramsOk vs (mergeParams K V m a b)
+      rw [e vs]
+      cases hp : mergeArgsOk K V okK okV E vs
       · simp
-      obtain ⟨base, ks, kt1, vt1, xs, d1, kt2, vt2, ys, d2, rfl, h0, h1, h2⟩ := paramsOk_merge hp
-      obtain ⟨hks, hxs⟩ := kinds_of_ok hK h0 h1
-      obtain ⟨-, hys⟩ := kinds_of_ok hK h0 h2
+      obtain ⟨base, ks, kt1, vt1, xs, d1, kt2, vt2, ys, d2, rfl, h0, h1, h2⟩ := mergeArgsOk_spec hp
+      obtain ⟨hks, hxs⟩ := keys_of_ok hK h0 h1
+      obtain ⟨-, hys⟩ := keys_of_ok hK h0 h2
       simp only [Bool.not_true, Bool.false_or]
-      exact decide_eq_true ⟨1, .MapV kt2 vt2 (mergeD ks xs d1 ys) d2,
-        by simp [apply_merge hO (fuel := 1) hma hmb hab hks hxs hys]⟩
+      exact decide_eq_true ⟨1, .MapV kt2 vt2 (mergeE E ks xs d1 ys) d2,
+        by simp [apply_merge hO hK (fuel := 1) (param_ids_mergeParams K V m a b) hma hmb hab hks hxs hys]⟩
   refine Oracle.Det.step fun qa hqa => ?_
   have e1 := hqa _ _ d1
   have e2 := hqa _ _ d2
-  have ec := hqa _ _ (det_congruent_merge hO (P := P) hK hV hma hmb hab)
+  have ec := hqa _ _ (det_congruent_merge hO hK hV hma hmb hab)
   have eq : erase (mergeFnTy K V) = mergeFnTy K V := by
-    simp only [mergeFnTy, erase, ee, erase_key hK, erase_key hV]
-  have ea : admissible O P (O.lambdas P) (mergeFnTy K V)
-      (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) = true := by
-    have := admissible_merge (O := O) (s := K) (x := m) (y := m) (m0 := m) (a0 := m) (b0 := m)
-      hK hV hma hmb hab P (O.lambdas P)
-    simp only [admissible, erase_mergeTy hK hV, eq] at this ⊢
+    simp only [mergeFnTy, erase, ee, hK.erase, hV.erase]
+  have ea : admissible O (.Program fs cs ss is eqs ft) (O.lambdas (.Program fs cs ss is eqs ft))
+      (mergeFnTy K V) (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) = true := by
+    have := admissible_merge (O := O) (fs := fs) (is := is) (eq := eqs) (ft := ft) (s := K)
+      (x := m) (y := m) (m0 := m) (a0 := m) (b0 := m) hK.erase hV.erase hK.subst hV.subst hK.fo
+      hma hmb hab (O.lambdas (.Program fs cs ss is eqs ft))
+    simp only [admissible, erase_mergeTy hK.erase hV.erase, eq] at this ⊢
     exact this
   simp only [Oracle.rhsWith, mergeFnTy]
   simp only [env_types, Bridge.resolve_empty hO, admitted]
@@ -90,6 +93,16 @@ theorem det_has_type_mergeFn {K V : Ty} (hK : keyTy K = true) (hV : keyTy V = tr
   exact ee
 
 end
+
+/-- `det_has_type_mergeFn` at keys and values of primitive types or type parameters, in any
+program. -/
+theorem det_has_type_mergeFn_key {O : Oracle} (hO : O.Sound) {P : Program} {K V : Ty}
+    (hK : keyTy K = true) (hV : keyTy V = true) {m a b : Id} (hma : m ≠ a) (hmb : m ≠ b)
+    (hab : a ≠ b) (hadm : MergeAdm O P K V) :
+    O.Det (.has_type P (.Env [] [])
+      (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) (mergeFnTy K V)) true := by
+  obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+  exact det_has_type_mergeFn hO (keyEq_key hO (cs := cs) (ss := ss) hK) (valEq_key hO hV) hma hmb hab hadm
 
 /-- The types of keys and values of merges are their own encodings. -/
 theorem encTy_key {N : Names} {t : Ty} (ht : keyTy t = true) : encTy N t = t := by
