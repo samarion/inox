@@ -186,4 +186,28 @@ theorem ctx_subst_free {O : Oracle} (hO : O.SoundRest) {σ : List (Id × Ty)} {t
     exact hσ T0
   · rfl
 
+/-- The context of the types `Γ`. -/
+def pCtx (Γ : List (Id × Ty)) : List Param := Γ.map fun p => .Param p.1 p.2
+
+theorem ctxL_pCtx : ∀ Γ : List (Id × Ty), ctxL (pCtx Γ) = Γ
+  | [] => rfl
+  | (x, T) :: Γ => by
+    have ih := ctxL_pCtx Γ
+    simp only [pCtx, ctxL, List.map_cons, List.cons.injEq] at ih ⊢
+    exact ⟨trivial, ih⟩
+
+/-- The type check reads the types of the free variables alone. -/
+theorem tcE_free_congr {O : Oracle} (hO : O.SoundRest) {P : Program}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Γ' : List (Id × Ty)} {e : Expr}
+    (h : ∀ x, occurs_free x e = true → ibVarTy Γ x = ibVarTy Γ' x) :
+    tcE (pCs P) (pSs P) GT σ Γ e = tcE (pCs P) (pSs P) GT σ Γ' e := by
+  obtain ⟨fs, cs, ss, is, eqs, fx⟩ := P
+  have e1 := type_of_eq fs cs ss is eqs fx (GT.map instOf) _ e (Nat.lt_succ_self _) (pCtx σ) (pCtx Γ)
+  have e2 := type_of_eq fs cs ss is eqs fx (GT.map instOf) _ e (Nat.lt_succ_self _) (pCtx σ) (pCtx Γ')
+  rw [instL_surj, ctxL_pCtx, ctxL_pCtx] at e1 e2
+  show tcE cs ss GT σ Γ e = tcE cs ss GT σ Γ' e
+  rw [← e1, ← e2]
+  exact Inox.QEquiv.type_of_ctx_congr _ _ hO _ e _ _ fun x hx => by
+    rw [ctx_type_eq, ctx_type_eq, ctxL_pCtx, ctxL_pCtx]; exact h x hx
+
 end Inox.Joined
