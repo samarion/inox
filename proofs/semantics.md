@@ -2878,7 +2878,10 @@ of the program and of what is asked of it (`lambdas`), which evaluation makes,
 each with the types of the variables of its scope, resolved in the type
 bindings of the closure (a lambda of a generic function has type parameters in
 its scope); a lambda fixes the types of its free variables, as an empty set
-checks at any element type. The context is not
+checks at any element type. Either context gives a type to each captured
+variable that the lambda reads (`ctx-covers`), and binds no variable that the
+closure doesn't capture (`ctx-bound`), as type annotations of a body may read
+variables that its type doesn't depend on. The context is not
 inferred from the values: a value doesn't tell the type it is used at (an
 empty set checks at any element type). Collections are annotated with the
 erasure of their type, and the elements of sets and the keys of maps that
@@ -4052,6 +4055,13 @@ through one variable is admissible where the other is.
     ((Cons (Param x _) rest)
       (and (match (lookup-var bs x) ((Ok _) true) (_ false)) (ctx-bound rest bs)))))
 
+;; the variables that `bs` binds and that are free in `e` are variables of `ctx`
+(define (ctx-covers (ctx (List Param)) (bs (List Binding)) (e Expr)) Bool
+  (match bs
+    ((Nil) true)
+    ((Cons (Binding y _) rest)
+      (and (or (not (occurs-free y e)) (is-some-type (ctx-type ctx y))) (ctx-covers ctx rest e)))))
+
 ;; the values of the scalar types and of the type parameters
 (define (base-value (t Type) (v Value)) Bool
   (match t
@@ -4132,7 +4142,8 @@ through one variable is admissible where the other is.
                   ;; a pure body, without type bindings, in some context of declared types
                   (and (and (pure-expr (program-sorts P) b) (no-type-bindings tys))
                     (exists ((ctx (List Param)))
-                      (and (and (and (ctx-bound ctx vars) (declared-params (program-sorts P) ctx))
+                      (and (and (and (and (ctx-bound ctx vars) (ctx-covers ctx vars (Lambda ps b)))
+                            (declared-params (program-sorts P) ctx))
                           (captured-typed P gt L ctx (Nil) vars))
                         (is-type (erase u)
                           (type-of P gt sub (append-params (zip-params (param-ids ps) pts) ctx) b)))))
@@ -4142,7 +4153,8 @@ through one variable is admissible where the other is.
                     (let ((c (zip-params (param-ids ctx) (subst-params sub ctx))))
                       (and (and (and (and (mem-lambda ps b ctx L) (declared-params (program-sorts P) ctx))
                             (declared-params (program-sorts P) sub))
-                          (and (ctx-bound c vars) (captured-typed P gt L c (Nil) vars)))
+                          (and (and (ctx-bound c vars) (ctx-covers c vars (Lambda ps b)))
+                            (captured-typed P gt L c (Nil) vars)))
                         (is-type (erase u)
                           (type-of P gt sub (append-params (zip-params (param-ids ps) pts) c) b))))))))))
         (_ false)))
