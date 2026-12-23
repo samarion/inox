@@ -316,12 +316,11 @@ def lamFailOkB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) : Bool 
   match (sigOf e).params with
   | (c, _) :: xs => match lamInfo L c with
     | some (true, ps, b, h) => match (L.sig R).apps h with
-      | some (ks, _) => appReflB R L h &&
-        lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks
+      | some (ks, _) => lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks
           (xs.map Prod.snd) &&
         decide (ps.length = xs.length) &&
         (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R) [] ps b)).any fun b =>
-          reflB (L.sig R) (appReflB R L) (srcFun R) (qryFun r) 1000
+          reflB (L.sig R) (srcFun R) (qryFun r) 1000
             (lamBodyCtx (lamCapCtx ((L.sig R).lamKind c) (lamCaps L c)) (param_ids ps)
               (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
       | none => false
@@ -1124,7 +1123,7 @@ theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSte
   swap
   · cases hCf
   next As B' =>
-  refine failsAs_of_clo hinst hO hD hTW classCd_link.1 hG hL.sim (defines_srcFun R)
+  refine failsAs_of_clo hinst hO hD hTW classCd_link.1 hG hL.sim hL.apps (defines_srcFun R)
     (defines_qryFun hEB) hl hpar (tysBeq_eq _ _ hCf) hA hargs hr hlen hj hB hcd hbb hb2
     (envOk_caps hcap)
     ⟨hEnv, fun z T hz => ?_⟩ ⟨_, hfT, hcode.symm⟩ hcode

@@ -11826,6 +11826,9 @@ structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) 
   link : ∃ Bs, L = Link.withInBs { L0 with ur := [] } Bs ∨ L = (L0.withRefs R r).withInBs Bs
   sim : LinkSim G O (linkProgram R r L0) R.program (L.sig R) (codesT O R.program (linkCd O R.program))
     (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
+  apps : ∀ h ks k, (L.sig R).apps h = some (ks, k) →
+    AppsBoth G O R.program (L.sig R).cmap (L.sig R).kinds (codesT O R.program (linkCd O R.program))
+      (CodeTy O R L) (linkCT O (linkCd O R.program) R L) h ks k
   lifts : LiftOk (linkCT O (linkCd O R.program) R L) (L.sig R) (codesT O R.program (linkCd O R.program))
     (CodeTy O R L) G O R.program
   env : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
@@ -12385,6 +12388,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) :=
     ctors_link hLrefs hctors (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq))
       hσ hfk fun t ht => (htdc t ht).1
+  have hAB := fun h ks k (hk : (L.sig R).apps h = some (ks, k)) =>
+    appsBoth_link hO hTW classCd_link hdm hψ hψr hgtc hwac hC.ctorInj (dataFo_link hC) hk
   -- the function values of the variables of the input, by their codes, and the graph of the
   -- functions that their applications call
   have hU := unintsCheck_spec hυ
@@ -15066,7 +15071,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have hCT : linkCT O (linkCd O R.program) R L0 = linkCT O cd R L := by
         rcases hLL with rfl | rfl <;> rfl
       rw [hLcm, hTVeq, hCT]; exact hTV0,
-      ⟨_, hLL⟩, hSim0, hLift0, fun bs hb => by rw [hbs0] at hb; cases hb; exact hEnv0,
+      ⟨_, hLL⟩, hSim0, hAB, hLift0, fun bs hb => by rw [hbs0] at hb; cases hb; exact hEnv0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLV0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLVF0⟩, fun bs hb => ?_, ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>
       h.imp Inox.FMono.ftruth_of_bool fun h => ⟨h.1, by

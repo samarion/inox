@@ -589,11 +589,10 @@ the variables `as`, of the kinds `kd`, and has the parameters `xs` in the query.
 def bodyReflB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) (kd : Id → LK) (h : Id)
     (ps : List Param) (b : Expr) (as : List (Id × Id)) (xs : List (Id × Ty)) : Bool :=
   match (L.sig R).apps h with
-  | some (ks, _) => appReflB R L h &&
-    lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks (xs.map Prod.snd) &&
+  | some (ks, _) => lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks (xs.map Prod.snd) &&
     decide (ps.length = xs.length) &&
     (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R) [] ps b)).any fun b =>
-      reflB (L.sig R) (appReflB R L) (srcFun R) (qryFun r) 1000
+      reflB (L.sig R) (srcFun R) (qryFun r) 1000
         (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
   | none => false
 
@@ -684,7 +683,7 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     obtain ⟨m, v, ha, he⟩ := appsTo_of_runTo hO hb2 (ps := ps) (env := .Env [] vs) (fun h => ⟨_, h⟩) ha
     obtain ⟨m, ha⟩ := hap' ha
     exact ⟨m, v, ha, he⟩
-  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW classCd_link.1 hG hL.sim (defines_srcFun R)
+  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW classCd_link.1 hG hL.sim hL.apps (defines_srcFun R)
     (defines_qryFun hEB) hl hA hr hlen hj hB hcd (appsTo_of_runTo hO hbb hap) hback hE hH hVk hbs'
   have hsn : s.name = h := hh.name.trans hname
   refine Iff.trans ⟨fun ⟨n, a, hres⟩ => ⟨a, ?_⟩, fun ⟨a, ha⟩ => ⟨1, a, .inl ⟨hsp, ?_⟩⟩⟩ hiff

@@ -45,12 +45,14 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hC : ClassCodes O R.program cd) {D D' : List Data}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
+    (hAB : ∀ h ks k, (L.sig R).apps h = some (ks, k) → AppsBoth G O R.program (L.sig R).cmap
+      (L.sig R).kinds (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) h ks k)
     {F F' : Id → Option (List Id × Expr)} (hF : Defines noGraph R.program F)
     (hF' : Defines G P F') {q : LamCode} {h : Id}
     {ps : List Param} {b b' : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
-    (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k) (hA : appReflB R L h = true)
-    (hr : reflB (L.sig R) (appReflB R L) F F' 1000
+    (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k)
+    (hr : reflB (L.sig R) F F' 1000
       (lamBodyCtx Γ (param_ids ps) (xs0.map Prod.fst) ks) b' (Inox.Bridge.bodyOf q.eq) = true)
     (hlen : ps.length = xs0.length)
     {vs : List Binding} {i : Int} {w : Value}
@@ -66,9 +68,9 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     {bs : List Binding} (hbs : bind_all (xs0.map Prod.fst) ws = .Ok bs) :
     ∃ gg, G h = some gg ∧ ((∃ a, gg (.IntV i :: ws) = .Ok a) ↔
       HasVal G O P (.Env tys (append_env bs vars)) (Inox.Bridge.bodyOf q.eq)) := by
-  have hrefl := appRefl_link (L := L) (cd := cd) (D := D') hO hD hTW hC
-  rw [← hG] at hrefl
-  obtain ⟨gg, hgg, hback⟩ := hrefl h ks k hl.kinds hA
+  have hrefl := appRefl_of_apps hO hD (fun _ _ => clo_of_code) hAB
+  obtain ⟨gg, hgg, hback⟩ := hrefl h ks k hl.kinds _ hcd _ (fun _ _ _ _ => ⟨_, _, rfl, hj, hB⟩)
+    xs ws hH hV
   have hxl : xs.length = xs0.length := by
     have := bind_all_length hbs
     rw [← (vks_length hV)] at this
@@ -77,7 +79,7 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (by rw [Inox.Encoded.param_ids_length, hlen, hxl])
   have hE' := envOk_lamBody hE hl.ctx hl.nodup hH hV hbs1 hbs
   refine ⟨gg, hgg, ⟨fun ⟨a, ha⟩ => ?_, fun hv => ?_⟩⟩
-  · obtain ⟨n, v, hv⟩ := hback _ hcd _ (fun _ _ _ _ => ⟨_, _, rfl, hj, hB⟩) xs ws hH hV a ha
+  · obtain ⟨n, v, hv⟩ := hback a ha
     obtain ⟨_, v, hv, -⟩ := hb1 hv
     rw [fapplyA] at hv
     split at hv
@@ -108,15 +110,17 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hC : ClassCodes O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
+    (hAB : ∀ h ks k, (L.sig R).apps h = some (ks, k) → AppsBoth G O R.program (L.sig R).cmap
+      (L.sig R).kinds (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) h ks k)
     {F F' : Id → Option (List Id × Expr)} (hF : Defines noGraph R.program F)
     (hF' : Defines G P F') {q : LamCode} {h : Id}
     {ps : List Param} {b0 b b' : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs0 : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
     (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k) {As : List Ty} {B' : Ty}
     (hpar : (sigOf q.eq).params = (c, .FunctionType As B') :: xs0) (hAs : xs0.map Prod.snd = As)
-    (hA : appReflB R L h = true) {cs : List (Id × List Ty)}
+    {cs : List (Id × List Ty)}
     (hargs : lamArgsB D (L.sig R).ctors (L.sig R).kinds cs ks (xs0.map Prod.snd) = true)
-    (hr : reflB (L.sig R) (appReflB R L) F F' 1000
+    (hr : reflB (L.sig R) F F' 1000
       (lamBodyCtx Γ (param_ids ps) (xs0.map Prod.fst) ks) b' (Inox.Bridge.bodyOf q.eq) = true)
     (hlen : ps.length = xs0.length)
     {vs : List Binding} {j : Int}
@@ -143,7 +147,7 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
   obtain ⟨us, hH, hV⟩ := lamArgs_back (K := (L.sig R).cmap) (Cd := CodeTy O R L) (C := codesT O R.program cd)
     (CT := linkCT O cd R L) hargs
     (List.forall₂_map_right_iff.mpr hws)
-  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW hC hG hsim hF hF' hl hA hr hlen hj hB hcd
+  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW hC hG hsim hAB hF hF' hl hr hlen hj hB hcd
     (appsTo_of_runTo hO hb1 fun h => ⟨_, h⟩) (appsTo_of_runTo hO hb2 fun h => ⟨_, h⟩) hE hH hV hbs
   subst hinst
   let _ := mkTyping Hs
