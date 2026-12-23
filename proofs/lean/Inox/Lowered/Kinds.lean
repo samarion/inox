@@ -3669,7 +3669,7 @@ def kindOfTy (S : LSig) : Ty → Option LK
   | .IntegerType => some .int
   | .BooleanType => some .bool
   | .RealType => some .real
-  | .BVType s w => some (.bv s w)
+  | .BVType s w => some (if s then .sbv w else .bv false w)
   | .StringType => some .str
   | .CharType => some .char
   | .UnitType => some .unit
@@ -3683,11 +3683,17 @@ def kindOfTy (S : LSig) : Ty → Option LK
       (.mmap (closedErase A) (closedErase B) k)
   | .RefinementType _ U _ => kindOfTy S U
   | .FunctionType Ts U => (S.cfn (erase (.FunctionType Ts U))).map .code
+  | .PiType ps U => (S.cfn (erase (.PiType ps U))).map .code
+  | .SigmaType ps U => (kindOfTy S U).bind fun k => (kindsOfPs S ps).map fun ks => .tuple (ks ++ [k])
   | _ => none
 /-- `kindOfTy` of each type. -/
 def kindsOfTys (S : LSig) : List Ty → Option (List LK)
   | [] => some []
   | t :: ts => (kindOfTy S t).bind fun k => (kindsOfTys S ts).map (k :: ·)
+/-- `kindOfTy` of the type of each parameter. -/
+def kindsOfPs (S : LSig) : List Param → Option (List LK)
+  | [] => some []
+  | .Param _ T :: ps => (kindOfTy S T).bind fun k => (kindsOfPs S ps).map (k :: ·)
 end
 
 /-- The kind that values of the type `T` are lowered at, where the type parameters have their
