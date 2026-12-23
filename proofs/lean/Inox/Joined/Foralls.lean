@@ -4638,14 +4638,15 @@ def InputRead.guardTys (R : InputRead) : List Ty :=
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
 (`no_input_solution_rules`): a wrong one makes the checks fail. With `bodyL`, the lambdas of the
-bodies of the functions have names of their own (`bodyLams`). -/
+bodies of the functions have names of their own (`bodyLams`), and with `rich` the types of
+`richQTys` have the kinds of their fields. -/
 def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
-    (bodyL : Bool) : Link :=
+    (bodyL : Bool) (rich : Bool := false) : Link :=
   -- the witnesses of the parameters of quantifiers that the certificate gives, before those that
   -- `pairs` finds
   let T := readWitnesses certificate checked
   let F := Link.found R r
-  let F := { F with vars := T ++ F.vars.filter fun (x, _) => T.all (·.1 != x) }
+  let F := { F with vars := T ++ F.vars.filter fun (x, _) => T.all (·.1 != x), rich }
   let L := match readLowering certificate checked with
     | some W => Link.prune R r (Link.ofWitness R r W F)
     | none => Link.ofNames R r F
@@ -6818,21 +6819,42 @@ def Link.withFieldApps (L : Link) (R : InputRead) : Link :=
     (L.fieldFnTy R f).bind fun T => (L.wa.find? fun p => tyEq 100 p.2 T).map (f, ·.1)
   { L with ψ := L.ψ ++ ms, wa := L.wa.filter fun p => ms.all (·.2 != p.1) }
 
-/-- The link that the checks are of (`Link.chooseWith`): with names of their own for the lambdas of
+/-- The link where the results of the applications of curried function values, which the query applies
+only where calls return them, are applied by the function of `Link.wa` of their type, which `Link.ψr`
+has then in place of `Link.wa`. -/
+def Link.withResultApps (L : Link) (R : InputRead) : Link :=
+  let ms := L.ψ.filterMap fun (x, _) => if (L.ψr.lookup x).isSome then none else match L.xTy R x with
+    | some (.FunctionType _ T@(.FunctionType _ _)) => (L.wa.find? fun p => tyEq 100 p.2 T).map (x, ·.1)
+    | _ => none
+  { L with ψr := L.ψr ++ ms, wa := L.wa.filter fun p => ms.all (·.2 != p.1) }
+
+/-- The link of `Link.chooseWith`, with names of their own for the lambdas of
 the bodies of functions where the link with them links, and otherwise without them; and with types
 for the typing symbols whose names give none (`Link.withPathTys`), with the variables for the
 truth of quantifiers (`Link.withTruths`), and with types of the query for the typing symbols of the
 types of sets, maps and tuples that hold function values (`Link.withDeepTys`). The fields that no
-function applies have that of their type (`Link.withFieldApps`) where the link links with it. -/
-def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
-  let L := (((Link.chooseWith certificate checked R r true).withPathTys checked R r).withTruths R
+function applies, and the results of curried function values that it applies only where calls return
+them, have that of their type (`Link.withFieldApps`, `Link.withResultApps`) where the link links with
+it. -/
+def Link.chooseAs (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
+    (rich : Bool) : Link :=
+  let L := (((Link.chooseWith certificate checked R r true rich).withPathTys checked R r).withTruths R
     r).withDeepTys R r
-  let F := L.withFieldApps R
-  if F.ψ.length != L.ψ.length && linkCheck R r F then F else
+  let F := (L.withFieldApps R).withResultApps R
+  if (F.ψ.length != L.ψ.length || F.ψr.length != L.ψr.length) && linkCheck R r F then F else
   if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
-    (((Link.chooseWith certificate checked R r false).withPathTys checked R r).withTruths R
+    (((Link.chooseWith certificate checked R r false rich).withPathTys checked R r).withTruths R
       r).withDeepTys R r
   else L
+
+/-- The link that the checks are of (`Link.chooseAs`): where it doesn't link and quantifiers range over
+datatypes at refined type arguments (`richQTys`), the one that reads these with the kinds of their
+fields, if that links. -/
+def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
+  let L := Link.chooseAs certificate checked R r false
+  if (richQTys R).isEmpty || linkCheck R r L then L else
+  let L' := Link.chooseAs certificate checked R r true
+  if linkCheck R r L' then L' else L
 
 /-- An expression of the query that `lowerCheck` accepts: the conjunct that the constraints of
 the input are lowered to (`lowerOk`), or a literal of the solver that values of the variables of

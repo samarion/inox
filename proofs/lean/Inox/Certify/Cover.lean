@@ -4,6 +4,7 @@ import Inox.Justified
 import Inox.Incremental
 import Inox.Rules.CxVacuous
 import Inox.Rules.Typed
+import Inox.TypedTerms.Closed
 
 /-!
 # The coverage of the facts of a certificate, once
@@ -74,9 +75,11 @@ def coverFrom (r : TermSteps) (cx : Bool) (cov : Term → Bool) :
   | c, t :: ts =>
     (cov t || follows r cx c t) && coverFrom r cx cov (Thunk.mk fun _ => addFact c.get t) ts
 
-/-- The cache of the clauses of the steps of `r` and of the clauses `X`, without binders. -/
+/-- The cache of the clauses of the steps of `r` and of the clauses `X`, as they are and with the
+literals of the values of their closed terms (`Inox.TypedTerms.closedClauses`), without binders. -/
 def clauseCache (r : TermSteps) (X : List SmtTerm) : Refute.RCache :=
-  Refute.refuteCache (((extend r.base r.fresh).map __eo_to_smt ++ X).filter noBinder) []
+  Refute.refuteCache (((extend r.base r.fresh).map __eo_to_smt ++
+    (X ++ Inox.TypedTerms.closedClauses X)).filter noBinder) []
 
 /-- Whether `cov` covers each fact of `r`, or it follows from the clauses of the steps, the clauses
 `X` and the facts before it (`follows`). -/
@@ -123,7 +126,9 @@ theorem coverAll_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermS
     rcases List.mem_append.mp (List.mem_of_mem_filter hc) with hc | hc
     · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hc
       exact hsat.2 a ha
-    · exact hX M hM hsat c hc) h
+    · rcases List.mem_append.mp hc with hc | hc
+      · exact hX M hM hsat c hc
+      · exact Inox.TypedTerms.closedClauses_hold (hX M hM hsat) c hc) h
 
 /-! ## What the input gives of them -/
 

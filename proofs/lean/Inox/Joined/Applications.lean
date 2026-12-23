@@ -8465,8 +8465,9 @@ theorem linkCheckAt_accepted {R : InputRead} {r : TermSteps} {L : Link}
 
 open Eo SmtEval Smtm in
 /-- What a predicate that evaluates to true gives of the terms that its variables have: its
-translation at them. The lowering is that of the link that the check accepts. -/
-def linkPredEval (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.PredTr :=
+translation at them. The lowering is that of the link that the check accepts, which the code finds once
+where it names this function rather than for each predicate: hence the inlining. -/
+@[inline] def linkPredEval (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.PredTr :=
   Inox.TypedTerms.predTr (Inox.TypedTerms.linkPred R r (L.accepted R r))
 
 /-- The kind `k` is one of the values of the primitive type `T`, which are lowered to themselves. -/

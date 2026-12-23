@@ -157,11 +157,11 @@ def totalK (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtT
   totalIter R r L (C.filter (appCallIn R L D S)) (C.filter fun c => (defEqIn es D c).isSome) J 3
     (modelCalls R r L (linkVals R r L J) C)
 
-/-- The equations of the calls of functions of `K`, under their guards, where the calls of `J` have
-values under theirs. -/
-def defClauses (r : TermSteps) (J K : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+/-- The equations of the calls of functions of `J`, which have values where their guards hold, under
+these guards. -/
+def defClauses (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   let qs := (Inox.Rules.pathsI r).eqs
-  K.filterMap fun (g, c) => (defBody r c).bind fun b =>
+  J.eraseDups.filterMap fun (g, c) => (defBody r c).bind fun b =>
     if guardedEq0 qs J g c b then some (.imp g (.eq c b)) else none
 
 /-- The clauses `C` that conclude an equation, `g ⇒ x = y`, for the other side of an equation of `B` of
@@ -315,9 +315,8 @@ theorem defClauses_hold (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
     (hC : Ctx G O P (dataOf r) (sigsR r) Γ env (Inox.Rules.pathsI r) M)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P (dataOf r) (sigsR r) M J)
-    (K : List (SmtTerm × SmtTerm)) :
-    ∀ c ∈ defClauses r J K, __smtx_model_eval M c = SmtValue.Boolean true := by
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P (dataOf r) (sigsR r) M J) :
+    ∀ c ∈ defClauses r J, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
   obtain ⟨⟨g, c'⟩, -, h⟩ := List.mem_filterMap.mp hc
   obtain ⟨b, -, h⟩ := Option.bind_eq_some_iff.mp h
