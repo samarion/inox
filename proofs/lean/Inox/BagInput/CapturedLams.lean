@@ -156,7 +156,7 @@ theorem caps_back (hO : O.Sound) (hT : O.Answered) {G : List (Ty × Kind)}
     simp only [capTy] at hct
     have hmem := List.mem_of_find?_eq_some hct
     have he : encTy N t = .FunctionType as b := Inox.Input.tyEq_eq (by simpa using List.find?_some hct)
-    obtain ⟨-, -, -, -, -, -, -, hadm⟩ := (Inox.Lowered.has_type_fn hO hT).1 ht
+    obtain ⟨-, -, -, -, -, -, -, -, hadm⟩ := (Inox.Lowered.has_type_fn hO hT).1 ht
     rw [env_types, Inox.Bridge.resolve_empty hO, ← he] at hadm
     obtain ⟨f, hf, hr⟩ := ((hA t k hmem).iff v' (admissible_of_admitted hadm)).1 hadm
     exact ⟨f, v', hv', ⟨_, _, _, hl, hct, hf⟩, hr⟩

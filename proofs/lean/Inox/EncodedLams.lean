@@ -2,7 +2,6 @@
 import Inox.FnApplyBack
 import Inox.FnAdmit
 import Inox.LambdaBack
-import Inox.Joined.ClassKinds
 import Inox.Joined.FnArgs
 
 /-!
@@ -35,6 +34,14 @@ theorem encs_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → enc
   | [], _ => rfl
   | T :: Ts, h => by
     simp only [encTys, enc_ib (h T (.head _)), encs_ib fun T hT => h T (.tail _ hT)]
+
+private theorem erase_ib {U : Ty} (hU : intOrBool U = true) : erase U = U := by
+  revert hU; cases U <;> simp [intOrBool, erase]
+
+private theorem erase_all_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → erase_all Ts = Ts
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [erase_all, erase_ib (h T (.head _)), erase_all_ib fun T hT => h T (.tail _ hT)]
 
 /-- A value of a type of integers or Booleans relates to itself. -/
 theorem rel_ib (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env} {T : Ty} {v : Value}
@@ -190,7 +197,7 @@ theorem encOracle_closure (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hn
     (by simp only [FnTyping.ParamsAre, env_types, hps]) (hadm vars hq) h1 h2
   rw [encOracle_has_type] at hty
   unfold admitted
-  simp only [hc, Bool.true_and, Bool.or_eq_true]
+  simp only [encOracle_lambdas, hc, Bool.true_and, Bool.or_eq_true]
   right
   show encAdmits O Ps P N R E T0 Ko S G P (erase (.FunctionType ts u)) _ = true
   have hen : encTy N (.FunctionType ts u) = .FunctionType ts u := by

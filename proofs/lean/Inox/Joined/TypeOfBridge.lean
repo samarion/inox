@@ -230,38 +230,34 @@ theorem sort_arity_fits_eq (ss : List ADTSort) (s : Id) (tps : List Ty) :
   all_goals rfl
 
 mutual
-theorem eq_type_eq (ss : List ADTSort) (es vs : List Id) : ∀ t : Ty, eq_type ss es vs t = eqTy ss es vs t
-  | .TypeParameter x => by
-    simp only [eq_type, eqTy]
-    exact Bool.eq_iff_iff.mpr ⟨fun h => decide_eq_true (Inox.Canon.mem_id_iff.1 h),
-      fun h => Inox.Canon.mem_id_iff.2 (of_decide_eq_true h)⟩
-  | .TupleType ts => by simp only [eq_type, eqTy, eq_types_eq ss es vs ts]
-  | .SetType u => by simp only [eq_type, eqTy]
-  | .BagType u => by simp only [eq_type, eqTy, eq_type_eq ss es vs u]
-  | .MapType u w => by simp only [eq_type, eqTy]
+theorem eq_type_eq (ss : List ADTSort) (es : List Id) : ∀ t : Ty, eq_type ss es t = eqTy ss es t
+  | .TupleType ts => by simp only [eq_type, eqTy, eq_types_eq ss es ts]
+  | .SetType u => by simp only [eq_type, eqTy, eq_type_eq ss es u]
+  | .BagType u => by simp only [eq_type, eqTy, eq_type_eq ss es u]
+  | .MapType u w => by simp only [eq_type, eqTy, eq_type_eq ss es u, eq_type_eq ss es w]
   | .ADTType s tps => by
     have hm : mem_id s es = decide (s ∈ es) :=
       Bool.eq_iff_iff.mpr ⟨fun h => decide_eq_true (Inox.Canon.mem_id_iff.1 h),
         fun h => Inox.Canon.mem_id_iff.2 (of_decide_eq_true h)⟩
-    simp only [eq_type, eqTy, eq_types_eq ss es vs tps, sort_has_equality_eq, sort_arity_fits_eq, hm]
+    simp only [eq_type, eqTy, eq_types_eq ss es tps, sort_has_equality_eq, sort_arity_fits_eq, hm]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .RefinementType _ _ _ | .PropType
-  | .PiType _ _ | .SigmaType _ _ | .FunctionType _ _ => by simp only [eq_type, eqTy]
+  | .PiType _ _ | .SigmaType _ _ | .FunctionType _ _ | .TypeParameter _ => by simp only [eq_type, eqTy]
 
-theorem eq_types_eq (ss : List ADTSort) (es vs : List Id) :
-    ∀ ts : List Ty, eq_types ss es vs ts = eqTys ss es vs ts
+theorem eq_types_eq (ss : List ADTSort) (es : List Id) :
+    ∀ ts : List Ty, eq_types ss es ts = eqTys ss es ts
   | [] => rfl
-  | t :: ts => by simp only [eq_types, eqTys, eq_type_eq ss es vs t, eq_types_eq ss es vs ts]
+  | t :: ts => by simp only [eq_types, eqTys, eq_type_eq ss es t, eq_types_eq ss es ts]
 end
 
-theorem eqTys_all (ss : List ADTSort) (es vs : List Id) :
-    ∀ ts : List Ty, eqTys ss es vs ts = ts.all (eqTy ss es vs)
+theorem eqTys_all (ss : List ADTSort) (es : List Id) :
+    ∀ ts : List Ty, eqTys ss es ts = ts.all (eqTy ss es)
   | [] => rfl
-  | t :: ts => by simp only [eqTys, List.all_cons, eqTys_all ss es vs ts]
+  | t :: ts => by simp only [eqTys, List.all_cons, eqTys_all ss es ts]
 
-theorem ctors_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id)
-    (tparams : List Id) : ctors_fields_eq cs ss es s tparams = cs.all fun
-      | .Constructor _ s' fs => s' != s || (param_types fs).all (eqTy ss es tparams) := by
+theorem ctors_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id) :
+    ctors_fields_eq cs ss es s = cs.all fun
+      | .Constructor _ s' fs => s' != s || (param_types fs).all (eqTy ss es) := by
   induction cs with
   | nil => rfl
   | cons k cs ih =>
@@ -274,7 +270,7 @@ theorem sort_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List
   unfold sort_fields_eq sortFieldsEq
   generalize lookup_sort ss s = r
   rcases r with ⟨⟨_, _, _, _⟩⟩ | _ | _
-  · exact ctors_fields_eq_eq _ _ _ _ _
+  · exact ctors_fields_eq_eq _ _ _ _
   all_goals rfl
 
 theorem filter_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) :

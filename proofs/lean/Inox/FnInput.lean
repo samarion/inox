@@ -2,6 +2,7 @@
 import Inox.Input
 import Inox.FnApply
 import Inox.FnAdmit
+import Inox.CoverageMove
 
 /-!
 # The types of functions that the quantifiers of an input range over
@@ -118,6 +119,16 @@ theorem atTy_eq (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : Ty
 
 end
 
+/-- `FnsTy` at a signature with more elements. -/
+theorem _root_.Inox.Encoded.FnsTy.move {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
+    {ta : Id → List Ty → Bool} (hX : S.Extends ek fa ta) {N : Names} {Te : Nat → Ty → Prop}
+    {ok : Ty → Prop} {G : Ty → Kind → Prop} {t : Ty} {k : Kind} (h : FnsTy S N Te ok G t k) :
+    FnsTy (S.withElems ek fa ta) N Te ok G t k := by
+  induction h with
+  | base h ho => exact .base (h.move hX) ho
+  | fn hg hc _ _ ih ihu => exact .fn hg (fun h => (hc h).move hX) ih ihu
+  | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
+
 theorem fnTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {own : List Nat}
     {G : List (Ty × Kind)} {ok : Nat → Prop} (h : ∀ i ∈ own, ok i) :
     ∀ (n : Nat) {t : Ty} {k : Kind}, sizeOf t < n → fnTyCheck N S T0 Te own G t k = true →
@@ -148,52 +159,57 @@ theorem fnTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {o
       · cases hc
 
 /-- A type of functions of a coverage, in environments that make the types of elements theirs. -/
-def Coverage.FnsAt (C : Coverage) (O : Oracle) (t : Ty) (k : Kind) : Prop :=
+def Coverage.FnsAt (C : Coverage) (O : Oracle) (T0 : Nat → Ty) (S : Sig) (t : Ty) (k : Kind) : Prop :=
   (t, k) ∈ C.fnKinds ∧ erase t = t ∧
     ∃ (Te : Types) (tys tys' : List TypeBinding) (ts : List Ty) (u : Ty) (ks : List Kind) (k' : Kind),
-      TysAt O C.names (TeOf Te) (elemTy C.elems) tys tys' ∧ k = .fn ks k' ∧
-        t = O.resolve tys (.FunctionType ts u) ∧ (C.sig.sig.cmpArgs ks = true →
-          ArgTy C.sig.sig C.names (TeOf Te) (.TupleType ts) (.tuple ks))
+      TysAt O C.names (TeOf Te) T0 tys tys' ∧ k = .fn ks k' ∧
+        t = O.resolve tys (.FunctionType ts u) ∧ (S.cmpArgs ks = true →
+          ArgTy S C.names (TeOf Te) (.TupleType ts) (.tuple ks))
 
 /-- The values of the types of quantified parameters whose typing need not be determined in the input
 relate to those of what the encoder makes of these types, where the values of the elements `C.own` of
 bags are of their types, the encoded program admits the encodings of functions of the input, and its
 evaluation keeps type checks. -/
 theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
-    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {Ko : Value → Prop}
-    {inv bi eq b1 b2 : Id}
-    (hB : Base O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig inv bi eq b1 b2)
-    (hF : C.FunsIn O Ps P (elemTy C.elems))
+    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
+    {Ko : Value → Prop} {inv bi eq b1 b2 : Id} {ek : Nat → Kind}
+    {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
+    (hX : C.sig.sig.Extends ek fa ta)
+    (hT0 : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → ∀ p ∈ L, T0 p.1 = elemTy C.elems p.1)
+    (hB : Base O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) inv bi eq b1 b2)
+    (hFn : Funs O Ps P C.names T0 (C.sig.sig.withElems ek fa ta))
     (hR : Inox.FEquivalent.FRespects noGraph O P) (hs : FnTyping.SameFns Ps P)
     {plain : Ty → Prop} (hK : Keeps O P plain)
-    (hp : ∀ Te tys tys', TysAt O C.names (TeOf Te) (elemTy C.elems) tys tys' → ∀ t k,
-      FnsTy C.sig.sig C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
-        OwnedC O P C.names R (elemTy C.elems) i) (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds)
+    (hp : ∀ Te tys tys', TysAt O C.names (TeOf Te) T0 tys tys' → ∀ t k,
+      FnsTy (C.sig.sig.withElems ek fa ta) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
+        OwnedC O P C.names R T0 i) (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds)
         t k → erase t = t → plain (encTy C.names (O.resolve tys t)))
     (he : ∀ i, C.sig.sig.quant i = true → ∀ gt v v', R i v v' →
-      O.has_type Ps (.Env [] []) v (elemTy C.elems i) = true →
-      ValChecks O P gt (encTy C.names (elemTy C.elems i)) v' →
-        O.has_type P (.Env [] []) v' (encTy C.names (elemTy C.elems i)) = true)
-    (how : ∀ i ∈ C.own, OwnedC O P C.names R (elemTy C.elems) i)
-    (ha : ∀ t k, C.FnsAt O t k → CongrFwd O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig t k ∧
-      Admits O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig t k) :
-    OneWay O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig := by
+      O.has_type Ps (.Env [] []) v (T0 i) = true →
+      ValChecks O P gt (encTy C.names (T0 i)) v' →
+        O.has_type P (.Env [] []) v' (encTy C.names (T0 i)) = true)
+    (how : ∀ i ∈ C.own, OwnedC O P C.names R T0 i)
+    (ha : ∀ t k, C.FnsAt O T0 (C.sig.sig.withElems ek fa ta) t k →
+      CongrFwd O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) t k ∧
+        Admits O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) t k) :
+    OneWay O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) := by
   rintro Te k t t' ⟨L, hm, rfl⟩ tys tys' hT
   have h := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2.2).1 _ hm
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨htot, he1⟩, he2⟩, hrf⟩, hty⟩ := h
   cases tyEq_eq he2
-  have hFn := C.funs hC hF
-  have hFT := fnTyCheck_sound how _ (Nat.lt_succ_self _) hty
+  have hFT := (fnTyCheck_sound how _ (Nat.lt_succ_self _) hty).move hX
   have hO := hB.sound
   have hrf := List.all_eq_true.1 hrf
-  have eS : ∀ ts, O.resolve tys (.TupleType ts) = .TupleType (O.resolve_all tys ts) := fun ts => by
-    rw [hO.resolve]
-  refine fnTy_fwd hB hR hT (fnTy_alike hB hR.oracle hK (sigOk_sound hC.1) hFn.2.2.2 hs hT he
-    (fun _ _ _ _ hr => apply_alike hB (sigOk_sound hC.1) hFn htot rfl hr)
+  have hSo : (C.sig.sig.withElems ek fa ta).Ok := sigOk_sound hC.1
+  refine fnTy_fwd hB hR hT (fnTy_alike hB hR.oracle hK hSo hFn.2.2.2 hs hT he
+    (fun _ _ _ _ hr => apply_alike hB hSo hFn htot rfl hr)
     hFT (hp L tys tys' hT) (fun ts u ks k hf hg hc he => ha _ _ ⟨?_, ?_, L, tys, tys', ts, u, ks, k,
       hT, rfl, rfl, hc⟩) (tyEq_eq he1))
-  · rw [atTy_eq hO hrf hT hf]
+  · have e := hT0 _ _ _ _ hm
+    have hT' : TysAt O C.names (TeOf L) (elemTy C.elems) tys tys' :=
+      ⟨fun i T h => e (i, T) h ▸ hT.1 i T h, fun i T h => e (i, T) h ▸ hT.2.1 i T h, hT.2.2⟩
+    rw [atTy_eq hO hrf hT' hf]
     exact hg
   · exact fnTy_erase hB.toBaseCore hT hf he
 
@@ -208,7 +224,7 @@ theorem litKind_sound {u : Ty} {k : Kind} (h : litKind u k = true) {b : Expr} {w
 of bags are such elements. -/
 theorem litKindAt_rel {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {C : CSig}
-    (hR : ∀ i b w, constVal b = some (w, elemKindAt C i) → R i w w) {u : Ty} {k : Kind}
+    {u : Ty} {k : Kind} (hR : ∀ i, k = .elem i → ∀ b w, constVal b = some (w, elemKindAt C i) → R i w w)
     (h : litKindAt C u k = true) {b : Expr} {w : Value} {k' : Kind} (hb : constVal b = some (w, k'))
     (hu : u = constTy b) : Encoded.Rel O P N R E T0 Ko S k w w := by
   unfold litKindAt at h
@@ -218,7 +234,7 @@ theorem litKindAt_rel {O : Oracle} {P : Program} {N : Names} {R : Nat → Value 
     exact const_rel hb
   · split at h
     · next i =>
-      exact .elem i _ _ (hR i b w (litKind_sound h hb hu ▸ hb))
+      exact .elem i _ _ (hR i rfl b w (litKind_sound h hb hu ▸ hb))
     · cases h
 
 /-- What the check says of a type of functions and its kind. -/
@@ -239,26 +255,29 @@ theorem Coverage.fnKinds_sound {C : Coverage} (hC : C.Ok) {t : Ty} {k : Kind}
 types of functions of a coverage does so, where each of these functions has an encoding that type
 checks. -/
 theorem Coverage.admits {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
-    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {Ko : Value → Prop}
+    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
+    {Ko : Value → Prop} {S : Sig}
     (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
-    {L : List LambdaEntry} (hT0 : ∀ i, erase (elemTy C.elems i) = elemTy C.elems i)
+    {L : List LambdaEntry} (hT0 : ∀ i, erase (T0 i) = T0 i)
     (hfwd : ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f, O.has_type Ps (.Env [] []) f t = true →
-      ∃ f', Encoded.Rel O P C.names R E (elemTy C.elems) Ko C.sig.sig k f f' ∧
+      ∃ f', Encoded.Rel O P C.names R E T0 Ko S k f f' ∧
         admissible O P L (encTy C.names t) f' = true)
-    (hlit : ∀ i b w, constVal b = some (w, elemKindAt C.sig i) → R i w w) {t : Ty} {k : Kind}
-    (h : C.FnsAt (encOracle O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig C.fnKinds L) t k) :
-    Admits (encOracle O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig C.fnKinds L) Ps P C.names R E
-      (elemTy C.elems) Ko C.sig.sig t k := by
-  have hO1 := encOracle_sound (P := P) (N := C.names) (R := R) (E := E) (T0 := elemTy C.elems)
-    (Ko := Ko) (S := C.sig.sig) (G := C.fnKinds) (L := L) hO hT hR hne
+    (hlit : ∀ i, (∃ ts u ks, (.FunctionType ts u, .fn ks (.elem i)) ∈ C.fnKinds) → ∀ b w,
+      constVal b = some (w, elemKindAt C.sig i) → R i w w) {t : Ty} {k : Kind}
+    (h : C.FnsAt (encOracle O Ps P C.names R E T0 Ko S C.fnKinds L) T0 S t k) :
+    Admits (encOracle O Ps P C.names R E T0 Ko S C.fnKinds L) Ps P C.names R E
+      T0 Ko S t k := by
+  have hO1 := encOracle_sound (P := P) (N := C.names) (R := R) (E := E) (T0 := T0)
+    (Ko := Ko) (S := S) (G := C.fnKinds) (L := L) hO hT hR hne
   obtain ⟨hm, he, Te, tys, tys', ts, u, ks, k', hTy, rfl, rfl, hc⟩ := h
-  have e : ∀ ts u, (encOracle O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig C.fnKinds L).resolve tys
+  have e : ∀ ts u, (encOracle O Ps P C.names R E T0 Ko S C.fnKinds L).resolve tys
       (.FunctionType ts u) = .FunctionType _ _ := fun ts u => hO1.resolve _ _
   rw [e] at hm he ⊢
   obtain ⟨-, -, h3⟩ := C.fnKinds_sound hC hm
   refine encOracle_admits hO hT hR hne (fun t k k' h h' => (C.fnKinds_sound hC h).2.1 _ h')
     (fun t k h => (C.fnKinds_sound hC h).1) hm he (fun hks => ?_)
-    (fun b w k' hb hu => litKindAt_rel hlit (h3 _ _ _ _ rfl rfl) hb hu) (hfwd _ _ hm he)
+    (fun b w k' hb hu => litKindAt_rel (fun i hi => hlit i ⟨_, _, _, hi ▸ hm⟩)
+      (h3 _ _ _ _ rfl rfl) hb hu) (hfwd _ _ hm he)
   have := argTy_resolved hO1 hT0 hTy (hc hks)
   rw [hO1.resolve] at this
   simp only [erase, Ty.FunctionType.injEq] at this he

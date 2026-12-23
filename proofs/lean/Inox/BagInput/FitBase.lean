@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Inox.BagInput.Fit
 import Inox.Refined
+import Inox.EncodesMove
 
 /-!
 # The elements of bags of the encoder of a coverage
@@ -84,11 +85,6 @@ theorem kindsBelow_map {n : Nat} (f : Kind → Kind) :
 section Move
 variable {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
   {ta : Id → List Ty → Bool}
-
-/-- The signature `S` with the kinds of elements `ek` and the functions `fa`, `ta`. -/
-abbrev _root_.Inox.Encoded.Sig.withElems (S : Sig) (ek : Nat → Kind) (fa : Id → List Ty → Option (List Kind × Kind))
-    (ta : Id → List Ty → Bool) : Sig :=
-  { S with elemKind := ek, funsAt := fa, totalAt := ta }
 
 /-- The types of elements of `ElemOf` at kinds below `n` carry over to a signature with other
 elements, where the elements below `n` are the same. -/
@@ -400,7 +396,8 @@ theorem base_sigOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 
 refined types. -/
 theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L : BagLink}
     {C : Coverage} (hok : C.Ok) {R0 Re : InputRead} (h : coverCheck L C R0 Re = true)
-    (hp : C.sig.preds = []) (hbl : belowCheck C = true) :
+    (hp : C.sig.preds = []) (hbl : belowCheck C = true) (hfs : C.sig.funs = [])
+    (hfa : C.sig.funsAt = []) :
     Base O R0.program Re.program C.names
       (elems O R0.program Re.program C.names (elemsAt C) (fun _ => False) (sigOf C) (κOf C))
       (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C)
@@ -409,18 +406,15 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
   have hpl : C.plain = C := by simp only [Coverage.plain, e]
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hF⟩, -⟩, hcmp⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
-  rw [hpl] at hel
+  rw [hpl] at hel hsig
   rw [e] at hF
-  simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hc, hf⟩, hu⟩, hs⟩, hfa⟩, hpc⟩, hm⟩, hcs⟩, -⟩ := hsig
-  have hc : ∀ c, C.sig.sig.ctors c = none := fun c => by simp [CSig.sig, hc]
-  have hpc : ∀ c, C.sig.sig.pctors c = none := fun c => by simp [CSig.sig, hpc]
-  have hs : ∀ s, C.sig.sig.sorts s = none := fun s => by simp [CSig.sig, hs]
-  have hsorts : ∀ Q : Program, SortsIn C.sig.sig.sorts C.sig.sig.invs Q := fun Q => by
-    cases Q
-    exact fun s _ _ h => by simp [hs] at h
+  have hu : C.sig.unint = [] := by
+    simp only [programsCheck, funsCheck, Bool.and_eq_true, List.isEmpty_iff] at hsig
+    exact hsig.2.1.2
+  simp only [programsCheck, Bool.and_eq_true, Option.isNone_iff_eq_none] at hsig
+  obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse⟩, -⟩ := hsig
   have hFs : C.FunsIn O R0.program Re.program (elemsAt C) :=
-    ⟨fun f is _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hf, entryAt] at hl,
+    ⟨fun f is _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hfs, entryAt] at hl,
       fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl,
       fun f tps _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hfa, entryOf] at hl⟩
   have hTe : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = elemsAt C i := by
@@ -435,13 +429,10 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     simp only [elemOk, Bool.and_eq_true] at h
     exact h
   exact base_sigOf hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hel hF hcmp hp hbl
-    (calls_same hcs _ _)
-    (fun c _ _ h => by simp [hc] at h) (fun c _ _ h => by simp [hc] at h)
-    (fun c _ _ h => by simp [hpc] at h) (fun c _ _ h => by simp [hpc] at h)
-    (fun f g h => by simp [CSig.sig, hm] at h) (hsorts _) (hsorts _)
-    ⟨fun c _ _ h => by simp [hc] at h, fun c _ _ h => by simp [hpc] at h⟩
-    (fun i hi => ⟨fun _ => true, ⟨fun c _ _ h => by simp [hc] at h, fun c _ _ h => by simp [hpc] at h⟩,
-      by simpa [hi] using (ok i).1.2⟩)
+    (Coverage.funs hok hFs).2.2.2
+    (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
+    (fun f g h => by simp [CSig.sig, hm] at h) (sorts_of hs0) (sorts_of hse) (fo_of hfo)
+    (fun i hi => ⟨nbOf C.sig, nb_of hnb, by simpa [hi] using (ok i).1.2⟩)
     (fun hB s args k hr => by
       have := C.invs hok (e ▸ hB) hFs hTe hr
       rwa [e] at this)
