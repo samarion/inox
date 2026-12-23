@@ -5514,7 +5514,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Lambd
     | (Value.ClosureV ps b (Env.Env tys vars)) =>
       (let sub := (env_subst O tys)
       (let pts := (erase_all (subst_types sub (param_types ps)))
-      ((decide (pts = (erase_all ts))) && ((((pure_expr (program_sorts P) b) && (no_type_bindings tys)) && (decide (∃ (ctx : List Param), ((((ctx_bound ctx vars) && (declared_params (program_sorts P) ctx)) && (captured_typed O P gt L ctx List.nil vars)) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) ctx) b))) = true))) || (decide (∃ (ctx : List Param), (let c := (zip_params (param_ids ctx) (subst_params sub ctx))
+      ((decide (pts = (erase_all ts))) && (((((pure_expr (program_sorts P) b) && (declared_params (program_sorts P) ps)) && (no_type_bindings tys)) && (decide (∃ (ctx : List Param), ((((ctx_bound ctx vars) && (declared_params (program_sorts P) ctx)) && (captured_typed O P gt L ctx List.nil vars)) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) ctx) b))) = true))) || (decide (∃ (ctx : List Param), (let c := (zip_params (param_ids ctx) (subst_params sub ctx))
         ((((mem_lambda ps b ctx L) && (declared_params (program_sorts P) sub)) && ((ctx_bound c vars) && (captured_typed O P gt L c List.nil vars))) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) c) b)))) = true))))))
     | _ =>
       false)

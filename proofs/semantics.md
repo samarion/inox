@@ -2867,8 +2867,9 @@ check at the type, in some context of types of the variables that their
 environment binds, at which their captured values check, and whose bodies are
 pure: without propositions nor assumptions of propositions (`pure-expr`), which
 have no type of their own that a function could return. Such a closure has no
-type bindings, as one with its types substituted is equivalent, and its context
-and the types that annotate its body are of the sorts of the program
+type bindings, as one with its types substituted is equivalent, and its
+parameters, its context and the types that annotate its body are of the sorts of
+the program
 (`declared-type`) and without propositions: a value that names other sorts,
 such as an empty set of elements of an unknown sort, is left out, as is a type
 parameter bound inside it. The closures of a list
@@ -4126,7 +4127,8 @@ through one variable is admissible where the other is.
               (and (= pts (erase-all ts))
                 (or
                   ;; a pure body, without type bindings, in some context of declared types
-                  (and (and (pure-expr (program-sorts P) b) (no-type-bindings tys))
+                  (and (and (and (pure-expr (program-sorts P) b) (declared-params (program-sorts P) ps))
+                      (no-type-bindings tys))
                     (exists ((ctx (List Param)))
                       (and (and (and (ctx-bound ctx vars) (declared-params (program-sorts P) ctx))
                           (captured-typed P gt L ctx (Nil) vars))
