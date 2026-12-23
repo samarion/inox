@@ -5250,6 +5250,15 @@ def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
       | _ => []
     | _ => []
 
+/-- The type of the sort `s`, `n` deep, where the predicate of a refinement may call functions
+of the input, which `readSortTy` doesn't read. -/
+def readRefSort (c : Ctx) : Nat → Sexp → Option Ty
+  | 0, _ => none
+  | n + 1, s => (Inox.Input.readSortTy c [] 100 s).orElse fun _ => match s with
+    | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
+      pure (.RefinementType y (← readRefSort c n base) (← (readExpr c 1000 p).toOption))
+    | _ => none
+
 /-- The type of a variable of the input of an uninterpreted sort, a symbol without a declaration,
 which Inox reads as a type parameter, or of function values over those and primitive sorts. -/
 def uninterpTy (t : Table) (s : Sexp) : Option Ty :=
@@ -5312,6 +5321,14 @@ def calledIn (definitions : List Sexp) (f : String) : Bool :=
     | .expr (.atom "declare-fun" :: _) => false
     | d => mentions f 1000 d
 
+/-- The predicates of the refinements that `s` mentions, `n` deep. -/
+def restrictions : Nat → Sexp → List Sexp
+  | 0, _ => []
+  | n + 1, .expr [.atom "!", base, .atom ":var", .atom _, .atom ":restrict", p] =>
+    p :: restrictions n base
+  | n + 1, .expr items => items.flatMap (restrictions n)
+  | _, .atom _ => []
+
 /-- The uninterpreted functions of the input that are read as variables, with the sorts of their
 parameters and of their results: those that no definition calls (`calledIn`), as those that definitions
 call are called in the program, where they have interpretations, since a body doesn't bind variables.
@@ -5319,7 +5336,8 @@ One with type parameters is read so where the input only mentions it at these ty
 themselves (`parUsesOk`), which are then sorts of the input that no definition declares: it is the
 function of these sorts. -/
 def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sexp) :=
-  let called := calledIn definitions
+  -- a function that a refinement calls is called in the program too
+  let called := calledIn (definitions ++ input.flatMap (restrictions 1000))
   let constraints := input.filter fun | .expr (.atom "constraint" :: _) => true | _ => false
   (unintsOf definitions).filter (fun (f, _, _) => !called f) ++ definitions.filterMap fun
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
@@ -5721,7 +5739,7 @@ def readInputKinds (certificate : Sexp) :
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
   -- the uninterpreted functions, which are read as variables of function values
   -- (`varUnints`)
-  let called := calledIn definitions
+  let called := calledIn (definitions ++ input.flatMap (restrictions 1000))
   let unints := varUnints input definitions
   let us := unints.map (·.1)
   let decls := (definitions.filter fun | .expr (.atom "declare-fun" :: _) => true | _ => false).length
@@ -5856,7 +5874,7 @@ def readInputKinds (certificate : Sexp) :
     let why := s!"the uninterpreted function {f} is of sorts that aren't read"
     let named := namedParams t ps ret
     -- a sort of the input that no definition declares is a type parameter (`uninterpTy`)
-    let sortTy (s : Sexp) : Option Ty := (Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
+    let sortTy (s : Sexp) : Option Ty := (readRefSort c 100 s).orElse fun _ =>
       match s with
       -- the unit type, whose value is lowered to the empty tuple
       | .atom "UnitTuple" => some .UnitType
@@ -5969,7 +5987,7 @@ def readInputKinds (certificate : Sexp) :
     | _, _ => none
   -- the variables of refinements, of their types, which `vars` reads as variables of what these refine
   let refVarTys : List (Id × Ty) := declared.filterMap fun (x, s) =>
-    match refinedVars.lookup x, Inox.Input.readSortTy c [] 100 s with
+    match refinedVars.lookup x, readRefSort c 100 s with
     | some (T, _), some (.RefinementType y B p) =>
       let T' := Ty.RefinementType y B p
       if tyEq 100 (varTy T') T && !isFnTy T && closedIn 100 [] T' then some (x, T') else none
@@ -6060,7 +6078,7 @@ def readInputKinds (certificate : Sexp) :
       -- the types of the typing symbols of the query are those of the sources, whose sorts
       -- are named as the source symbols name them, with their calls of the uninterpreted functions
       -- read as those of the input
-      sortTy := fun s0 => let s := unintApps us 1000 s0; ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
+      sortTy := fun s0 => let s := unintApps us 1000 s0; ((readRefSort c 100 s).orElse fun _ =>
         Inox.Input.readSortTy
           ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩ [] 100 s).orElse
         -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
