@@ -1121,75 +1121,41 @@ partial def predsIn (N : Names) (S : CSig) (Te : Types) (t t' : Ty) :
   | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => predsIn N S Te t t'
   | _, _ => []
 
-/-- The predicates that refine the type `t` of a parameter of functions, encoded as `t'`, on values of the kinds
-that `kindOf` gives, the innermost first. -/
-partial def paramPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
-    List (List (Nat × Ty) × Kind × Id × Expr × Expr) :=
+/-- The predicates that refine the type `t`, encoded as `t'`, or its parts, also the parameters and results of functions,
+on values of the kinds that `kindOf` gives, each with the variables in scope and their kinds, the last first: those of
+the lists `Γs`, and the parameters and components before it. Those in types of parts are also given without the
+variables in scope. -/
+partial def refPreds (kindOf : Ty → Option Kind) (Te : Types) (Γs : List (List (Id × Kind))) (t t' : Ty) :
+    List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr) :=
+  let inner := if Γs.any (·.isEmpty) then Γs else [] :: Γs
+  -- the types of parameters or components in turn, and that of the result or of the last component
+  let rec go (Γs : List (List (Id × Kind))) (U U' : Ty) :
+      List (Param × Param) → List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr)
+    | [] => refPreds kindOf Te Γs U U'
+    | (.Param x A, .Param _ A') :: rest => refPreds kindOf Te Γs A A' ++ match kindOf A with
+      | some k => go (Γs.map ((x, k) :: ·)) U U' rest
+      | none => []
   match t, t' with
   | .RefinementType x A p, .RefinementType _ A' p' =>
-    paramPreds kindOf Te A A' ++ (kindOf A).toList.map fun k => (Te, k, x, p, p')
-  | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => paramPreds kindOf Te A A'
-  | .MapType A B, .MapType A' B' => paramPreds kindOf Te A A' ++ paramPreds kindOf Te B B'
-  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => paramPreds kindOf Te t t'
-  -- the refinements of the components of a dependent tuple are those of `depPreds`
-  | .SigmaType ps U, .SigmaType ps' U' =>
-    ((ps.map paramTy ++ [U]).zip (ps'.map paramTy ++ [U'])).flatMap fun (t, t') => match t, t' with
-      | .RefinementType _ A _, .RefinementType _ A' _ => paramPreds kindOf Te A A'
-      | t, t' => paramPreds kindOf Te t t'
-  | _, _ => []
-
-/-- The predicates that refine the components of the dependent tuples of the type `t` of a parameter of
-functions, encoded as `t'`, which may mention the components before them, with these and their kinds, the last
-first (`RefArg`). -/
-partial def depPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
-    List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr) :=
-  match t, t' with
-  | .RefinementType _ A _, .RefinementType _ A' _ => depPreds kindOf Te A A'
-  | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => depPreds kindOf Te A A'
-  | .MapType A B, .MapType A' B' => depPreds kindOf Te A A' ++ depPreds kindOf Te B B'
-  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => depPreds kindOf Te t t'
-  | .SigmaType ps U, .SigmaType ps' U' =>
-    let comp (Γ : List (Id × Kind)) (t t' : Ty) := depPreds kindOf Te t t' ++ match t, t' with
-      | .RefinementType x A p, .RefinementType _ _ p' => (kindOf A).toList.map fun k => (Te, Γ, k, x, p, p')
-      | _, _ => []
-    let rec go (Γ : List (Id × Kind)) :
-        List (Param × Param) → List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr)
-      | [] => comp Γ U U'
-      | (.Param x A, .Param _ A') :: rest =>
-        comp Γ A A' ++ match kindOf A with
-          | some k => go ((x, k) :: Γ) rest
-          | none => []
-    go [] (ps.zip ps')
-  | _, _ => []
-
-/-- `depPreds` for the parameters of the functions in the type `t`, encoded as `t'`. -/
-partial def fnDepPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
-    List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr) :=
-  match t, t' with
+    refPreds kindOf Te inner A A' ++ (kindOf A).toList.flatMap fun k => Γs.map (Te, ·, k, x, p, p')
+  | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => refPreds kindOf Te inner A A'
+  | .MapType A B, .MapType A' B' => refPreds kindOf Te inner A A' ++ refPreds kindOf Te inner B B'
+  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => refPreds kindOf Te inner t t'
   | .FunctionType ts u, .FunctionType ts' u' =>
-    depPreds kindOf Te (.TupleType ts) (.TupleType ts') ++ fnDepPreds kindOf Te u u'
-  | .RefinementType _ A _, .RefinementType _ A' _ => fnDepPreds kindOf Te A A'
-  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => fnDepPreds kindOf Te t t'
+    (ts.zip ts').flatMap (fun (t, t') => refPreds kindOf Te inner t t') ++ refPreds kindOf Te Γs u u'
+  -- the first parameter of a name is the one that the result is on
+  | .PiType ps u, .PiType ps' u' => go Γs .UnitType .UnitType (ps.zip ps') ++
+      match ps.mapM fun p => kindOf (paramTy p) with
+      | some ks => refPreds kindOf Te (Γs.map ((param_ids ps).zip ks ++ ·)) u u'
+      | none => []
+  | .SigmaType ps u, .SigmaType ps' u' => go Γs u u' (ps.zip ps')
   | _, _ => []
 
-/-- `paramPreds` for the parameters of the functions in the type `t`, encoded as `t'`. -/
-partial def fnParamPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
-    List (List (Nat × Ty) × Kind × Id × Expr × Expr) :=
-  match t, t' with
-  | .FunctionType ts u, .FunctionType ts' u' =>
-    paramPreds kindOf Te (.TupleType ts) (.TupleType ts') ++ fnParamPreds kindOf Te u u'
-  | .RefinementType _ A _, .RefinementType _ A' _ => fnParamPreds kindOf Te A A'
-  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => fnParamPreds kindOf Te t t'
-  | _, _ => []
-
-/-- `paramPreds` for the results of the functions in the type `t`, encoded as `t'`. -/
-partial def fnResPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
-    List (List (Nat × Ty) × Kind × Id × Expr × Expr) :=
-  match t, t' with
-  | .FunctionType _ u, .FunctionType _ u' => paramPreds kindOf Te u u' ++ fnResPreds kindOf Te u u'
-  | .RefinementType _ A _, .RefinementType _ A' _ => fnResPreds kindOf Te A A'
-  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => fnResPreds kindOf Te t t'
-  | _, _ => []
+/-- The predicates `es` without those that are among the ones before them. -/
+def dedupPreds (es : List (Types × List (Id × Kind) × Kind × Id × Expr × Expr)) :
+    List (Types × List (Id × Kind) × Kind × Id × Expr × Expr) :=
+  (es.foldl (fun l e => if l.any fun d => ctxEq d.2.1 e.2.1 && kindEq d.2.2.1 e.2.2.1 && d.2.2.2.1 == e.2.2.2.1 &&
+    exprEq d.2.2.2.2.1 e.2.2.2.2.1 && exprEq d.2.2.2.2.2 e.2.2.2.2.2 && typesEq d.1 e.1 then l else e :: l) []).reverse
 
 /-- Whether functions may be parts of the values of the type `t`, other than in the fields of sorts. -/
 def mentionsFns (t : Ty) : Bool := (partsTy t).any fun | .FunctionType _ _ | .PiType _ _ => true | _ => false
@@ -1549,11 +1515,9 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let quants := R.quants.map ((closed, ·)) ++ entries.flatMap fun e => e.fn.quants.map ((e.scope, ·))
   -- the types with functions and refinements that quantifiers range over
   let fnQuants := (quants.filter fun (_, t, _) => mentionsFns t && !tyEq (erase t) t).map (·.2)
-  let preds := ((quants.flatMap fun (C, t, t') => predsIn N S C.types t t') ++
-    (R.varTys.map (·.2) ++ fnQuants).flatMap (fun (t, t') => fnParamPreds (E.of closed) closed.types t t') ++
-    fnQuants.flatMap fun (t, t') => paramPreds (E.of closed) closed.types t t' ++
-      fnResPreds (E.of closed) closed.types t t').map (fun (L, e) => (L, [], e)) ++
-    (R.varTys.map (·.2) ++ fnQuants).flatMap fun (t, t') => fnDepPreds (E.of closed) closed.types t t'
+  let preds := dedupPreds <|
+    (quants.flatMap fun (C, t, t') => (predsIn N S C.types t t').map fun (L, e) => (L, [], e)) ++
+      (R.varTys.map (·.2) ++ fnQuants).flatMap fun (t, t') => refPreds (E.of closed) closed.types [[]] t t'
   let rec keepLow (sigOf : CSig → List (Id × List Nat) → List (Id × List Ty) → CSig) :
       Nat → List Entry → List Entry
     | 0, es => es

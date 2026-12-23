@@ -16,8 +16,8 @@ The result of a dependent type of functions `(x₁ : T₁, …, xₙ : Tₙ) →
 that the predicates of `U` hold in environments that bind them (`PiEnc`): the types of `RefTy` are those of
 the variables `Γ` in scope, whose values relate, up to equivalence in the encoding (`VarsRel`).
 
-`refTy_enc` gives, for the types of `RefTy`, that what relates to a value of the type and type checks is of
-the encoded type (`RefEnc.pair`), and that each value of the type relates to such a value (`RefEnc.fwd`).
+`refTy_enc` (`Inox/RefColl.lean`) gives, for the types of `RefTy`, that what relates to a value of the type and type
+checks is of the encoded type (`RefEnc.pair`), and that each value of the type relates to such a value (`RefEnc.fwd`).
 -/
 
 namespace Inox.Encoded
@@ -140,7 +140,8 @@ theorem pi_terminates_at (hO : O.Sound) (hT : O.Answered)
 /-- The type `T` of the input, what the encoder makes of it, and the kind of its values, where the variables
 `Γ` are in scope: a type of `pos`, or one that refines such types by predicates of `pred`, which may mention
 the variables of `Γ`, also in the results of functions, and in their arguments as `fn` says, and dependent types
-of functions as `pi` says, whose results may mention their parameters. -/
+of functions as `pi` says, whose results may mention their parameters; and tuples, sets and maps of these, and dependent
+tuples, whose components may mention those before them. -/
 inductive RefTy (N : Names) (pos : Ty → Kind → Prop)
     (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop)
     (fn : List Ty → List Ty → Ty → List Kind → Kind → Prop)
@@ -160,6 +161,18 @@ inductive RefTy (N : Names) (pos : Ty → Kind → Prop)
       (h : RefTy N pos pred fn pi Γ t t' k)
       (hr : RefTy N pos pred fn pi Γ (.TupleType ts) (.TupleType ts') (.tuple ks)) :
       RefTy N pos pred fn pi Γ (.TupleType (t :: ts)) (.TupleType (t' :: ts')) (.tuple (k :: ks))
+  | set {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (h : RefTy N pos pred fn pi Γ A A' k)
+      (hn : noBag N (erase A) = true) : RefTy N pos pred fn pi Γ (.SetType A) (.SetType A') (.set k)
+  | map {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv : Kind} (h : RefTy N pos pred fn pi Γ A A' kk)
+      (h' : RefTy N pos pred fn pi Γ B B' kv) (hn : noBag N (erase A) = true) (hn' : noBag N (erase B) = true) :
+      RefTy N pos pred fn pi Γ (.MapType A B) (.MapType A' B') (.map kk kv)
+  | sigmaLast {Γ : List (Id × Kind)} {U U' : Ty} {k : Kind} (h : RefTy N pos pred fn pi Γ U U' k) :
+      RefTy N pos pred fn pi Γ (.SigmaType [] U) (.SigmaType [] U') (.tuple [k])
+  | sigmaCons {Γ : List (Id × Kind)} {x : Id} {A A' U U' : Ty} {ps ps' : List Param} {k : Kind} {ks : List Kind}
+      (h : RefTy N pos pred fn pi Γ A A' k)
+      (hr : RefTy N pos pred fn pi ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)) :
+      RefTy N pos pred fn pi Γ (.SigmaType (.Param x A :: ps) U) (.SigmaType (.Param x A' :: ps') U')
+        (.tuple (k :: ks))
 
 /-- What the encodings of the functions of the type `ts → u` take, of its parameters `ts'` in the encoding: the
 arguments of the types without refinements correspond, and are the same where their encodings are; the results do
@@ -468,68 +481,6 @@ theorem pi_refEnc {Γ : List (Id × Kind)} {ps ps' : List Param} {u u' : Ty} {ks
   obtain ⟨w, f', q, hr, hc⟩ := h.fwd f (by rwa [admitted_erase (u := .PiType ps u) (erase_erase _)])
   exact ⟨w, f', q, hr, fun vars' hΓ => pair vars vars' w f' hΓ ⟨hr.toE, hc⟩
     (by rw [← has_type_ev hT q]; exact hf)⟩
-
-/-- **The values of the types of `RefTy` have encodings**, of what the encoder makes of the type, where the
-variables in scope have values that relate. -/
-theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
-    {fn : List Ty → List Ty → Ty → List Kind → Kind → Prop}
-    {pi : List Param → List Param → Ty → List Kind → Kind → Prop}
-    (hpos : ∀ t k, pos t k → erase t = t ∧ EncPos O Ps P N R E T0 S t k)
-    (hpred : ∀ Γ k x p p', pred Γ k x p p' → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
-      Rel O P N R E T0 S k v v' → O.holds Ps (.Env [] (.Binding x v :: vars)) p = true →
-        O.holds P (.Env [] (.Binding x v' :: vars')) p' = true)
-    (hfn : ∀ ts ts' u ks k, fn ts ts' u ks k → FnEnc O Ps P N R E T0 S ts ts' u ks k)
-    (hpi : ∀ ps ps' u ks k, pi ps ps' u ks k → PiEnc O Ps P N R E T0 S ps ps' u ks k)
-    {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi Γ T T' k) :
-    RefEnc O Ps P N R E T0 S Γ T T' k := by
-  have hO := hB.sound
-  have hT := hB.typing
-  induction h with
-  | @base Γ t k h =>
-    obtain ⟨e, h⟩ := hpos t k h
-    refine ⟨by rw [erase_enc], fun vars vars' v v' _ hr hv => h.pair vars vars' v v' (by rwa [e] at hr) hv,
-      fun vars v hv => ?_⟩
-    rw [has_type_vars hO hT e Ps vars []] at hv
-    obtain ⟨w, v', q, t1, hr⟩ := h.below hT _ v (Nat.lt_succ_self _) hv
-    exact ⟨w, v', q, hr, fun vars' _ => by
-      rw [has_type_vars hO hT (by rw [erase_enc, e]) P vars' []]; exact t1⟩
-  | @refine Γ t t' k x p p' _ hp ih =>
-    refine ⟨by simpa only [erase] using ih.erased, fun vars vars' v v' hΓ hr hv => ?_, fun vars v hv => ?_⟩
-    · obtain ⟨h1, h2⟩ := (refine_iff hO hT _ _ _ _ _ _ _).1 hv
-      have t1 := ih.pair vars vars' v v' hΓ (by simpa only [erase] using hr) h1
-      obtain ⟨⟨w', hw, hE⟩, -⟩ := hr
-      rw [← has_type_ev hT hE] at t1 ⊢
-      exact (refine_iff hO hT _ _ _ _ _ _ _).2 ⟨t1, hpred _ _ _ _ _ hp vars vars' v w' hΓ hw h2⟩
-    · obtain ⟨w, v', q, hr, t1⟩ := ih.fwd vars v ((refine_iff hO hT _ _ _ _ _ _ _).1 hv).1
-      rw [has_type_ev hT q] at hv
-      exact ⟨w, v', q, hr, fun vars' hΓ => (refine_iff hO hT _ _ _ _ _ _ _).2
-        ⟨t1 vars' hΓ, hpred _ _ _ _ _ hp vars vars' w v' hΓ hr ((refine_iff hO hT _ _ _ _ _ _ _).1 hv).2⟩⟩
-  | fn hf _ ih => exact fn_refEnc hB hR hK hSo hF htot hFt hs ha (hfn _ _ _ _ _ hf) ih
-  | pi hf _ ih => exact pi_refEnc hB hR hK hSo hF htot hFt hs ha (hpi _ _ _ _ _ hf) ih
-  | @tupleCons Γ t t' ts ts' k ks _ _ ih ihr =>
-    have er := ihr.erased
-    simp only [erase, encTy, Ty.TupleType.injEq] at er
-    refine ⟨by simp only [erase, erase_all, encTy, encTys, ih.erased, er], fun vars vars' v v' hΓ hr hv => ?_,
-      fun vars v hv => ?_⟩
-    · obtain ⟨a, as, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
-      obtain ⟨⟨w1, hw, hE⟩, hc⟩ := hr
-      rw [← has_type_ev hT hE]
-      rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
-      cases hw with
-      | tupleCons r1 r2 =>
-        simp only [erase, erase_all, encTy, encTys] at hc
-        have c := admissible_cons hc
-        exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih.pair vars vars' _ _ hΓ ⟨r1.toE, c.1⟩ h1,
-          ihr.pair vars vars' _ _ hΓ ⟨r2.toE, by simpa only [erase, encTy] using c.2⟩ h2⟩
-    · obtain ⟨a, as, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
-      obtain ⟨w1, v1, q1, r1, t1⟩ := ih.fwd vars a h1
-      obtain ⟨W, w1', q2, r2, t2⟩ := ihr.fwd vars _ h2
-      obtain ⟨ws, vs', rfl, rfl⟩ := rel_tuple_inv r2 rfl
-      obtain ⟨_, e, q2⟩ := (Inox.Equivalent.eqv_iff _ _).1 q2
-      cases e
-      exact ⟨.TupleV (w1 :: ws), _, Inox.Equivalent.ev_tuple
-        (show equiv_values (a :: as) (w1 :: ws) = true by simp [q1, q2]), .tupleCons r1 r2,
-        fun vars' hΓ => (tuple_cons_iff hO hT).2 ⟨_, _, rfl, t1 vars' hΓ, t2 vars' hΓ⟩⟩
 
 end
 

@@ -1,15 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FnTyAdmits
-import Inox.Joined.GTCombine
 import Inox.RefArgs
-import Inox.RefTypes
+import Inox.RefColl
 
 /-!
 # Quantifiers over types with refinements that hold functions
 
 A quantifier may range over the functions of a type with refinements, such as `{x : Int | 0 ≤ x} → Int` or
 `Int → {r : Int | 0 ≤ r}`, over functions that a predicate refines, and over tuples of these. The values of such a
-type and those of what the encoder makes of it correspond in both directions (`refTy_det`): with what
+type and those of what the encoder makes of it correspond in both directions (`refTy_det`, `Inox/RefTyDet.lean`): with what
 `Inox/RefTypes.lean` says of the encodings of the values of the input, whether a value of the encoded program is
 of the type is determined (`RefDet.wf`), and one that is encodes a value of the type (`RefDet.exist`).
 
@@ -99,32 +98,6 @@ theorem admissible_tuple {L : List LambdaEntry} {t : Ty} {ts : List Ty} {v : Val
   exact ⟨Inox.Equivalent.ev_tuple (show equiv_values (_ :: _) (_ :: _) = true by simp only [equiv_values, hg.1, hE, Bool.and_self]), h1, by
     simp only [erase, erase_all, value_checks, values_check, c1, c2, Bool.and_self]⟩
 
-/-- The components of a dependent tuple are typed in turn. -/
-theorem sigma_typed_cons (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env} {v : Value} {x : Id} {A U : Ty}
-    {ps : List Param} (h : O.has_type Q env v (.SigmaType (.Param x A :: ps) U) = true) :
-    ∃ w ws, v = .TupleV (w :: ws) ∧ O.has_type Q env w A = true ∧
-      O.has_type Q (env_bind env x w) (.TupleV ws) (.SigmaType ps U) = true := by
-  rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
-  cases v <;> simp only [Bool.false_eq_true] at h
-  rw [(hT.so hO).sigma_has_type _ _ _ _ _ (hT.wf (q := .sigma_has_type ..) h)] at h
-  rename_i vs
-  cases vs with
-  | nil => simp at h
-  | cons w ws =>
-    simp only [Bool.and_eq_true] at h
-    exact ⟨w, ws, rfl, h.1, hT.has_type_up hO (by simpa only [Oracle.rhsWith, Oracle.answer] using h.2)⟩
-
-theorem sigma_typed_nil (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env} {v : Value} {U : Ty}
-    (h : O.has_type Q env v (.SigmaType [] U) = true) : ∃ u, v = .TupleV [u] ∧ O.has_type Q env u U = true := by
-  rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
-  cases v <;> simp only [Bool.false_eq_true] at h
-  rw [(hT.so hO).sigma_has_type _ _ _ _ _ (hT.wf (q := .sigma_has_type ..) h)] at h
-  rename_i vs
-  match vs with
-  | [] => simp at h
-  | [u] => exact ⟨u, rfl, h⟩
-  | _ :: _ :: _ => simp at h
-
 /-- An argument of a parameter with refinements is of the type without these. -/
 theorem RefArg.typed_erase (hO : O.Sound) (hT : O.Answered) {Q : Program} {Te : Nat → Ty → Prop}
     {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind} (h : RefArg S N Te Γ t t' k) :
@@ -160,12 +133,12 @@ theorem RefArg.typed_erase (hO : O.Sound) (hT : O.Answered) {Q : Program} {Te : 
     · rw [h1', erase_erase]
   | sigmaLast _ ih =>
     intro vars v hv
-    obtain ⟨u, rfl, h⟩ := sigma_typed_nil hO hT hv
+    obtain ⟨u, rfl, h⟩ := (sigma_nil_typed_iff hO hT).1 hv
     simp only [erase, erase_params, append_types]
     exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih vars u h, (nil_typed hO _ _ _).2.2 rfl⟩
   | @sigmaCons Γ x A A' U U' ps ps' k ks _ _ ih ihr =>
     intro vars v hv
-    obtain ⟨w, ws, rfl, h1, h2⟩ := sigma_typed_cons hO hT hv
+    obtain ⟨w, ws, rfl, h1, h2⟩ := (sigma_cons_typed_iff hO hT).1 hv
     have h2 := ihr _ _ h2
     rw [has_type_vars hO hT (erase_erase _) Q _ vars] at h2
     simp only [erase, erase_params, append_types] at h2 ⊢
@@ -556,132 +529,6 @@ theorem fn_refDet {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
   · have := FnTyping.typed_admitted hO hT hv
     rw [env_types, r0, admitted_erase (u := encTy N (erase (.FunctionType ts u))) (by rw [← e0, erase_erase])] at this
     exact admissible_of_admitted this
-
-/-- **The values of the types of `RefTy` and those of what the encoder makes of these correspond**, where the
-variables in scope have values that relate. -/
-theorem refTy_det {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Keeps O Ps plainS)
-    (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.ClosureV ps b e) = true →
-      admitted O Ps t (.ClosureV ps b e) = true)
-    {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
-    {fn : List Ty → List Ty → Ty → List Kind → Kind → Prop}
-    (henc : ∀ Γ T T' k, RefTy N pos pred fn (fun _ _ _ _ _ => False) Γ T T' k → RefEnc O Ps P N R E T0 S Γ T T' k)
-    (hpos : ∀ t k, pos t k → erase t = t ∧ EncAlike O Ps P N R E T0 S t k ∧
-      ∀ r r', RelE O P N R E T0 S k r r' → admissible O Ps (O.lambdas Ps) t r = true →
-        O.has_type P (.Env [] []) r' (encTy N t) = true → O.has_type Ps (.Env [] []) r t = true)
-    (hposD : ∀ t k, pos t k → (S.asms = false → TypeDet O Ps t) ∧ plainS t ∧ plain (encTy N t))
-    (hpred : ∀ Γ k x p p', pred Γ k x p p' → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
-      Rel O P N R E T0 S k v v' → O.WFC (.holds Ps (.Env [] (.Binding x v :: vars)) p) ∧
-        O.WFC (.holds P (.Env [] (.Binding x v' :: vars')) p') ∧
-        O.holds Ps (.Env [] (.Binding x v :: vars)) p = O.holds P (.Env [] (.Binding x v' :: vars')) p')
-    (hfn : ∀ ts ts' u ks k, fn ts ts' u ks k → FnDet O Ps P N R E T0 S ts ts' u ks k ∧
-      plainS (.TupleType (erase_all ts)))
-    {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn (fun _ _ _ _ _ => False) Γ T T' k) :
-    RefDet O Ps P N R E T0 S Γ T T' k := by
-  have hO := hB.sound
-  have hT := hB.typing
-  induction h with
-  | @base Γ t k h =>
-    obtain ⟨hd, hpS, hp⟩ := hposD t k h
-    obtain ⟨e, h, hb⟩ := hpos t k h
-    refine ⟨fun vars vars' v' _ => (h vars vars').wf v', fun hA vars _ v _ => wfc_vars hO hT e Ps [] vars v (hd hA v),
-      fun vars vars' v v' _ hr hc hv => ?_, fun vars vars' v' _ hv => ?_,
-      fun vars v hv => by rw [e]; exact hKS.typed t e hpS vars v hv,
-      fun vars' v' hv => by rw [e]; exact hK.typed _ (by rw [erase_enc, e]) hp vars' v' hv⟩
-    · rw [has_type_vars hO hT e Ps vars []]
-      rw [has_type_vars hO hT (by rw [erase_enc, e]) P vars' []] at hv
-      rw [e] at hc
-      exact hb v v' hr hc hv
-    · obtain ⟨v, t1, hr⟩ := (h vars vars').back v' hv
-      exact ⟨v, hr.1, t1⟩
-  | @refine Γ t t' k x p p' hr0 hp ih =>
-    -- the predicates have the same truth on values that relate
-    have hpE : ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' → RelE O P N R E T0 S k v v' →
-        O.WFC (.holds P (.Env [] (.Binding x v' :: vars')) p') ∧
-          O.holds Ps (.Env [] (.Binding x v :: vars)) p = O.holds P (.Env [] (.Binding x v' :: vars')) p' := by
-      intro vars vars' v v' hΓ ⟨w, hr, hE⟩
-      obtain ⟨-, h1, h2⟩ := hpred _ _ _ _ _ hp vars vars' v w hΓ hr
-      have ee := envEV_cons (envEV_refl vars') x hE
-      refine ⟨?_, h2.trans (holds_envEV hT ee P p')⟩
-      obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_expr (Inox.Equivalent.TEq.self [])
-        Inox.Equivalent.Diag.nil p'
-      exact wfc_sq hT (.inr (.step (.holds ⟨[], [], _, _, [], rfl, rfl, ps, hps,
-        Inox.Equivalent.Rel.same hd ee⟩))) h1
-    refine ⟨fun vars vars' v' hΓ => ?_, fun hA vars vars' v hΓ => ?_, fun vars vars' v v' hΓ hr hc hv => ?_,
-      fun vars vars' v' hΓ hv => ?_,
-      fun vars v hv => by simp only [erase]; exact ih.adm vars v ((refine_iff hO hT _ _ _ _ _ _ _).1 hv).1,
-      fun vars' v' hv => by simp only [erase]; exact ih.admP vars' v' ((refine_iff hO hT _ _ _ _ _ _ _).1 hv).1⟩
-    · have w := ih.wf vars vars' v' hΓ
-      refine wfc_of hT fun qa1 qa2 h1 h2 h => ?_
-      have h : qa1 (.has_type P (.Env [] vars') v' t') = true ∧
-          qa1 (.holds P (.Env [] (.Binding x v' :: vars')) p') = true := by
-        cases v' <;> simpa only [Oracle.rhsWith, env_bind, Bool.and_eq_true] using h
-      obtain ⟨t1, t2⟩ := h
-      rw [wfc_answer hT h1 w] at t1
-      obtain ⟨v, hr, -⟩ := ih.exist vars vars' v' hΓ t1
-      have wp := (hpE vars vars' v v' hΓ hr).1
-      rw [wfc_answer hT h1 wp, ← wfc_answer hT h2 wp] at t2
-      rw [← wfc_answer hT h2 w] at t1
-      cases v' <;> simp only [Oracle.rhsWith, env_bind, t1, t2, Bool.and_self]
-    · have w := ih.wfS hA vars vars' v hΓ
-      refine wfc_of hT fun qa1 qa2 h1 h2 h => ?_
-      have h : qa1 (.has_type Ps (.Env [] vars) v t) = true ∧
-          qa1 (.holds Ps (.Env [] (.Binding x v :: vars)) p) = true := by
-        cases v <;> simpa only [Oracle.rhsWith, env_bind, Bool.and_eq_true] using h
-      obtain ⟨t1, t2⟩ := h
-      rw [wfc_answer hT h1 w] at t1
-      obtain ⟨w1, v', q, hr, -⟩ := (henc _ _ _ _ hr0).fwd vars v t1
-      have wp : O.WFC (.holds Ps (.Env [] (.Binding x v :: vars)) p) := by
-        obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_expr (Inox.Equivalent.TEq.self [])
-          Inox.Equivalent.Diag.nil p
-        exact wfc_sq hT (.inr (.step (.holds ⟨[], [], _, _, [], rfl, rfl, ps, hps,
-          Inox.Equivalent.Rel.same hd (envEV_cons (envEV_refl vars) x (Inox.Equivalent.eqv_symm q))⟩)))
-          (hpred _ _ _ _ _ hp vars vars' w1 v' hΓ hr).1
-      rw [wfc_answer hT h1 wp, ← wfc_answer hT h2 wp] at t2
-      rw [← wfc_answer hT h2 w] at t1
-      cases v <;> simp only [Oracle.rhsWith, env_bind, t1, t2, Bool.and_self]
-    · obtain ⟨h1, h2⟩ := (refine_iff hO hT _ _ _ _ _ _ _).1 hv
-      simp only [erase] at hc
-      exact (refine_iff hO hT _ _ _ _ _ _ _).2 ⟨ih.back vars vars' v v' hΓ hr hc h1,
-        by rw [(hpE vars vars' v v' hΓ hr).2]; exact h2⟩
-    · obtain ⟨h1, h2⟩ := (refine_iff hO hT _ _ _ _ _ _ _).1 hv
-      obtain ⟨v, hr, t1⟩ := ih.exist vars vars' v' hΓ h1
-      exact ⟨v, hr, (refine_iff hO hT _ _ _ _ _ _ _).2 ⟨t1, by rw [(hpE vars vars' v v' hΓ hr).2]; exact h2⟩⟩
-  | fn hf h ih =>
-    obtain ⟨h1, h2⟩ := hfn _ _ _ _ _ hf
-    exact fn_refDet hB hR hSo hF htot hFt hs hKS hAd h1 h2 (henc _ _ _ _ h) ih
-  | pi hf _ _ => exact hf.elim
-  | @tupleCons Γ t t' ts ts' k ks _ _ ih ihr =>
-    refine ⟨fun vars vars' v' hΓ => wfc_tupleType hT (fun v => ih.wf vars vars' v hΓ)
-        (fun v => ihr.wf vars vars' v hΓ) v',
-      fun hA vars vars' v hΓ => wfc_tupleType hT (fun v => ih.wfS hA vars vars' v hΓ)
-        (fun v => ihr.wfS hA vars vars' v hΓ) v,
-      fun vars vars' v v' hΓ hr hc hv => ?_, fun vars vars' v' hΓ hv => ?_, fun vars v hv => ?_, fun vars' v' hv => ?_⟩
-    · obtain ⟨_, _, rfl, t1, t2⟩ := (tuple_cons_iff hO hT).1 hv
-      obtain ⟨w', hr0, hE⟩ := hr
-      cases hr0 with
-      | tupleCons a1 a2 =>
-        have hE2 := hE
-        simp only [equiv_value, equiv_values, Bool.and_eq_true] at hE2
-        simp only [erase, erase_all] at hc ihr
-        have hc := admissible_cons hc
-        exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih.back vars vars' _ _ hΓ ⟨_, a1, hE2.1⟩ hc.1 t1,
-          ihr.back vars vars' _ _ hΓ ⟨_, a2, Inox.Equivalent.ev_tuple hE2.2⟩ hc.2 t2⟩
-    · obtain ⟨_, _, rfl, t1, t2⟩ := (tuple_cons_iff hO hT).1 hv
-      obtain ⟨a, ⟨a', ra, ea⟩, h1⟩ := ih.exist vars vars' _ hΓ t1
-      obtain ⟨b, ⟨b', rb, eb⟩, h2⟩ := ihr.exist vars vars' _ hΓ t2
-      obtain ⟨bs, bs', rfl, rfl⟩ := rel_tuple_inv rb rfl
-      obtain ⟨_, e, eb⟩ := (Inox.Equivalent.eqv_iff _ _).1 eb
-      cases e
-      exact ⟨.TupleV (a :: bs), ⟨_, .tupleCons ra rb, Inox.Equivalent.ev_tuple (show equiv_values (a' :: bs') (_ :: _) = true by simp only [equiv_values, ea, eb, Bool.and_self])⟩,
-        (tuple_cons_iff hO hT).2 ⟨_, _, rfl, h1, h2⟩⟩
-    · obtain ⟨_, _, rfl, t1, t2⟩ := (tuple_cons_iff hO hT).1 hv
-      have a2 := ihr.adm vars _ t2
-      simp only [erase, erase_all] at a2 ⊢
-      exact admissible_tuple (ih.adm vars _ t1) a2
-    · obtain ⟨_, _, rfl, t1, t2⟩ := (tuple_cons_iff hO hT).1 hv
-      have a2 := ihr.admP vars' _ t2
-      simp only [erase, erase_all, encTy, encTys] at a2 ⊢
-      exact admissible_tuple (ih.admP vars' _ t1) a2
 
 end
 

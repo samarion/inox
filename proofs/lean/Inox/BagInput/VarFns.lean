@@ -268,6 +268,13 @@ def refTyOf (N : Names) (pos : Ty → Kind → Bool) (pred : List (Id × Kind) �
       pi ps ps' u ks k && refTyOf N pos pred fn pi ((param_ids ps).zip ks ++ Γ) u u' k
     | .TupleType (t :: ts), .TupleType (t' :: ts'), .tuple (k :: ks) =>
       refTyOf N pos pred fn pi Γ t t' k && refTyOf N pos pred fn pi Γ (.TupleType ts) (.TupleType ts') (.tuple ks)
+    | .SetType A, .SetType A', .set k => refTyOf N pos pred fn pi Γ A A' k && noBag N (erase A)
+    | .MapType A B, .MapType A' B', .map kk kv =>
+      refTyOf N pos pred fn pi Γ A A' kk && refTyOf N pos pred fn pi Γ B B' kv && noBag N (erase A) && noBag N (erase B)
+    | .SigmaType [] U, .SigmaType [] U', .tuple [k] => refTyOf N pos pred fn pi Γ U U' k
+    | .SigmaType (.Param x A :: ps) U, .SigmaType (.Param x' A' :: ps') U', .tuple (k :: ks) =>
+      x == x' && refTyOf N pos pred fn pi Γ A A' k &&
+        refTyOf N pos pred fn pi ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)
     | _, _, _ => false
 termination_by _ t => sizeOf t
 
@@ -297,6 +304,15 @@ theorem refTyOf_sound {N : Names} {pos : Ty → Kind → Bool} {pred : List (Id 
       · simp only [Bool.and_eq_true] at hc
         exact .tupleCons (refTyOf_sound n (by simp at hn; omega) hc.1)
           (refTyOf_sound n (by simp at hn ⊢; omega) hc.2)
+      · simp only [Bool.and_eq_true] at hc
+        exact .set (refTyOf_sound n (by simp at hn; omega) hc.1) hc.2
+      · simp only [Bool.and_eq_true] at hc
+        exact .map (refTyOf_sound n (by simp at hn; omega) hc.1.1.1) (refTyOf_sound n (by simp at hn; omega) hc.1.1.2)
+          hc.1.2 hc.2
+      · exact .sigmaLast (refTyOf_sound n (by simp at hn; omega) hc)
+      · simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨⟨rfl, h1⟩, h2⟩ := hc
+        exact .sigmaCons (refTyOf_sound n (by simp at hn; omega) h1) (refTyOf_sound n (by simp at hn ⊢; omega) h2)
       · cases hc
 
 /-- Whether a predicate of a type that a quantifier ranges over, on the variable `x` of the kind `k` and the

@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.ExactLams
-import Inox.RefBack
+import Inox.RefTyDet
 import Inox.TypeSubst
 
 /-!
