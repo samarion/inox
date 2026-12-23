@@ -95,4 +95,64 @@ theorem nsQ_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vs :
   exact noStuck_sound (Oracle.soundRest_withAnswers hO.toSoundRest qa) (callMono_withAnswers hO qa)
     (gtOk_of_instances_ok (lamGt_ok R b)) nsLeafOk_false (okBodies_of hbod) hns hV hB kOk_nil m hm
 
+/-! ## Equalities of variables with themselves -/
+
+/-- A typed value is of type-checked closures, at a type whose values Inox types so. -/
+theorem tcv_of_typedP (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {T : Ty}
+    {E : List Binding} {v : Value}
+    (hT : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
+    (h : O.has_type P (.Env [] E) v T = true) : TCV O P (erase T) v := by
+  have hd := hTW.true_detC (.has_type P (.Env [] E) v T) (by simp [Question.IsExt]) h
+  have ho : openAns O (.has_type P (.Env [] E) v T) = true := by
+    simp only [openAns, decide_eq_true_eq]
+    intro hf
+    cases hTW.detC_functional hd hf
+  exact tcv_of_open' hO hTW hT ho
+
+/-- What a relation says, position by position, of the values `g y` of the variables of `Γs`
+and their types, it says of a variable and its type. -/
+theorem forall2_lookup {Q : Value → Ty → Prop} {g : Id → Value} :
+    ∀ {Γs : List (Id × Ty)}, List.Forall₂ Q ((Γs.map Prod.fst).map g) (Γs.map Prod.snd) →
+      ∀ {x : Id} {T : Ty}, Γs.lookup x = some T → Q (g x) T
+  | [], _, _, _, h => by simp at h
+  | (y, U) :: Γs, .cons h1 h2, x, T, h => by
+    by_cases hxy : x = y
+    · subst hxy
+      simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at h
+      subst h; exact h1
+    · have hne : (x == y) = false := by simpa using hxy
+      simp only [List.lookup, hne] at h
+      exact forall2_lookup h2 h
+
+/-- **The equalities of `reflGuard` hold**: where the variables of `Γs` have values of their types in
+`P`, the equality of one with itself is true, at any fuel. -/
+theorem reflGuard_true (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {G : Graph}
+    {Γs : List (Id × Ty)} {bs : List Binding} {g : Id → Value} {C : Prop}
+    (hl : ∀ y ∈ Γs.map Prod.fst, lookup_var bs y = .Ok (g y))
+    (hT : List.Forall₂ (fun v T => (C ∨ ∀ As B, T ≠ .FunctionType As B) →
+      O.has_type P (.Env [] []) v T = true) ((Γs.map Prod.fst).map g) (Γs.map Prod.snd))
+    {e : Expr} (h : reflGuard P Γs e = true) (m : Int) :
+    feval G O P m (.Env [] bs) e = .Ok (.BoolV true) := by
+  unfold reflGuard at h
+  split at h
+  · next x y =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, h⟩ := h
+    split at h
+    · next T hx =>
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨hfo, htc⟩ := h
+      have hfn : ∀ As B, T ≠ .FunctionType As B := by
+        rintro As B rfl; simp [erase, foTy] at hfo
+      have hty := forall2_lookup hT hx (.inr hfn)
+      have hv := tr_valTy (tcv_tr (tcv_of_typedP hO hTW htc hty))
+      have hmem : x ∈ Γs.map Prod.fst :=
+        List.mem_map_of_mem (f := Prod.fst) (Inox.Input.mem_of_lookup hx)
+      rw [fevalA, fevalA]
+      simp only [env_vars, hl x hmem]
+      rw [value_eq_canonD (n := m) hO.toSoundRest hfo hv hv]
+      simp
+    · cases h
+  · cases h
+
 end Inox.Joined
