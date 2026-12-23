@@ -410,6 +410,61 @@ theorem lowA_typed [FunTyping] [FunCodes] (hO : O.Sound)
         simp only [lowAs, lowTys]
         exact .cons (lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI hH n v (hszs v (.head _)) t E E' hv _
           rfl hy hhv ⟨_, hk1⟩ hok.1) (ihs _ hks1 hys (fun x hx => hszs x (.tail _ hx)) hok.2 hh)
+    | SigmaType ps U =>
+      subst hres
+      obtain ⟨vs, rfl, hvs⟩ := (has_type_sigma hO hTW).mp h
+      obtain ⟨k, hk'⟩ := hkT
+      rw [kA_sigma] at hk'
+      rw [ekTyOk_sigma] at hok
+      obtain ⟨ks, hks, -⟩ := Option.map_eq_some_iff.mp hk'
+      obtain ⟨_, hy, hys⟩ := ofTy_tuple (ofTy_bareTy.mpr hrep)
+      cases hy
+      simp only [ekTyOk, Bool.and_eq_true] at hok
+      rw [lowA_sigma, lowTy_sigma]
+      simp only [lowA, lowTy]
+      refine (has_type_tuple hO hTQ).mpr ⟨_, rfl, ?_⟩
+      have hszs : ∀ x ∈ vs, sizeOf x < n := fun x hx => by
+        have := List.sizeOf_lt_of_mem hx
+        simp only [Value.TupleV.sizeOf_spec] at hsz
+        omega
+      replace hok := hok.1
+      replace hh := hH.tuple (hH.sigma hh)
+      clear h hrep hk' hV hm hsz ihm
+      generalize he : env_types E = tenv at hks hys hok hh ⊢
+      induction ps generalizing vs ks E with
+      | nil =>
+        rw [hO.resolve_params] at hks hys hok hh ⊢
+        simp only [param_types, List.nil_append] at hks hys hok hh ⊢
+        cases hys with
+        | @cons _ v _ vs hy hys =>
+        cases hys
+        cases hh with
+        | cons hhv _ =>
+        simp only [SigmaTyped] at hvs
+        simp only [kAs] at hks
+        split at hks <;> cases hks
+        next hk1 _ =>
+        simp only [ekTysOk, Bool.and_eq_true] at hok
+        simp only [lowAs, lowTys]
+        exact .cons (lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI hH n v (hszs v (.head _)) U E E' hvs _
+          (by rw [he]) hy hhv ⟨_, hk1⟩ hok.1) .nil
+      | cons p ps ihs =>
+        obtain ⟨x, t⟩ := p
+        rw [hO.resolve_params] at hks hys hok hh ⊢
+        simp only [param_types, List.cons_append] at hks hys hok hh ⊢
+        cases hys with
+        | @cons _ v _ vs hy hys =>
+        cases hh with
+        | cons hhv hh =>
+        simp only [SigmaTyped] at hvs
+        simp only [kAs] at hks
+        split at hks <;> cases hks
+        next hk1 hks1 =>
+        simp only [ekTysOk, Bool.and_eq_true] at hok
+        simp only [lowAs, lowTys]
+        exact .cons (lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI hH n v (hszs v (.head _)) t E E' hvs.1 _
+          (by rw [he]) hy hhv ⟨_, hk1⟩ hok.1) (ihs _ _ hvs.2 _ (fun x hx => hszs x (.tail _ hx))
+            (by rw [Inox.Simplified.env_types_bind, he]) hks1 hys hok.2 hh)
     | SetType A =>
       subst hres
       obtain ⟨B, xs, rfl, -, hxs, -⟩ := (has_type_set hO hTW).mp h

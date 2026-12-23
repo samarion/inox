@@ -2371,16 +2371,6 @@ theorem argL_sigma {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     argLs S A τ ds fo (param_types ps ++ [U]) = true := by
   rw [argLps_append]; simpa only [argL] using h
 
-/-- The components of a dependent tuple are no larger than its type. -/
-theorem sizeOf_sigma (U : Ty) : ∀ ps : List Param,
-    sizeOf (param_types ps ++ [U]) ≤ sizeOf (Ty.SigmaType ps U)
-  | [] => by simp [param_types]
-  | .Param x T :: ps => by
-    have := sizeOf_sigma U ps
-    simp only [param_types, List.cons_append, List.cons.sizeOf_spec, Ty.SigmaType.sizeOf_spec,
-      Param.Param.sizeOf_spec] at this ⊢
-    omega
-
 /-- A type of `primElTy` without refinements. -/
 def primKeyTy : Ty → Bool
   | .RefinementType _ _ _ => false
@@ -3123,29 +3113,10 @@ makes type-checked closures and what they capture (`InputRead.clTy`). -/
 def Link.fk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if alongTy L.μ T && (smKind L.τ (L.ds R) T).isNone && R.clTy T then L.fnK R T else none
 
-mutual
-/-- The type has dependent tuples among its components, at any nesting of tuples. -/
-def sigIn : Ty → Bool
-  | .SigmaType _ _ => true
-  | .RefinementType _ T _ => sigIn T
-  | .TupleType Ts => sigIns Ts
-  | _ => false
-/-- `sigIn` of one of the types. -/
-def sigIns : List Ty → Bool
-  | [] => false
-  | T :: Ts => sigIn T || sigIns Ts
-end
-
-/-- The type along which the values of `T` are lowered: `T`, or where it has dependent tuples among its
-components, the type of tuples of its components without their refinements (`sigComp`). -/
-def alongSig (T : Ty) : Ty := if sigIn T then sigComp T else T
-
-/-- The kind of the values of a type `T` other than of function values, along the type (`alongSig`):
-those that may have function values inside, type-checked closures (`InputRead.clTy`), and those of
-dependent tuples. -/
+/-- The kind of the values of a type `T` other than of function values, along the type: those that may
+have function values inside, type-checked closures (`InputRead.clTy`), and those of dependent tuples. -/
 def Link.gk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
-  if R.clTy T && !isFnTy T && (!sigIn T || closedIn 100 [] (sigComp T)) then
-    (L.fnK R (alongSig T)).filter (·.noFn) else none
+  if R.clTy T && !isFnTy T then (L.fnK R T).filter (·.noFn) else none
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the
 variable `y` of the query: of the kind of the values of its sort for a sort of `dataKind` or of

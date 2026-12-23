@@ -225,6 +225,20 @@ theorem kA_onto (hO : O.Sound) (hTW : O.TypingWF PW)
         omega) (hv.imp fun _ _ h => ⟨_, h⟩)
     exact ⟨.TupleV xs, fun hf => .tuple (h1 (by simpa only [foK] using hf)),
       by simpa only [VK] using h2⟩
+  | .SigmaType ps U, _, h, hu, env, w, hsz, hw => by
+    rw [kA_sigma] at h
+    rw [ontoTy_sigma] at hu
+    rw [lowTy_sigma] at hw
+    obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp h
+    simp only [lowTy] at hw
+    obtain ⟨ws, rfl, hv⟩ := (has_type_tuple hO hTW).mp hw
+    obtain ⟨xs, h1, h2⟩ := kAs_onto hO hTW hD hfn hK hE hky hks (by simpa only [ontoTy] using hu)
+      (fun x hx => by
+        have := List.sizeOf_lt_of_mem hx
+        simp only [Value.TupleV.sizeOf_spec] at hsz
+        omega) (hv.imp fun _ _ h => ⟨_, h⟩)
+    exact ⟨.TupleV xs, fun hf => .tuple (h1 (by simpa only [foK] using hf)),
+      by simpa only [VK] using h2⟩
   | .SetType A, _, h, hu, env, w, hsz, hw => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     simp only [lowTy] at hw
@@ -279,8 +293,9 @@ theorem kA_onto (hO : O.Sound) (hTW : O.TypingWF PW)
       exact lookRel_unmap (vk_keepsD hK hE hkf)
         (fun a b hm => ⟨(ha a (hA _ _ hm)).1, (ha a (hA _ _ hm)).2, (hb b (hB _ _ hm)).2⟩)
         (hb d hd').2
-  | .BagType _, _, h, _, _, _, _, _ | .PropType, _, h, _, _, _, _, _
-  | .SigmaType _ _, _, h, _, _, _, _, _ => by simp [kA] at h
+  | .BagType _, _, h, _, _, _, _, _ | .PropType, _, h, _, _, _, _, _ => by simp [kA] at h
+termination_by A => 2 * sizeOf A
+decreasing_by all_goals sigma_dec
 /-- `kA_onto` of each component. -/
 theorem kAs_onto (hO : O.Sound) (hTW : O.TypingWF PW)
     (hD : DataOnto O P K C CT τ τs dom nm E dk M n) (hfn : FnOnto K C CT cg fn)
@@ -313,6 +328,8 @@ theorem kAs_onto (hO : O.Sound) (hTW : O.TypingWF PW)
       · exact f1 hf.1
       · exact f2 hf.2 y hy
     · cases h
+termination_by As => 2 * sizeOf As - 1
+decreasing_by all_goals sigma_dec
 end
 
 mutual
@@ -345,6 +362,11 @@ theorem kA_keysFo (hky : ∀ A k, kA τ dom nm cg A = some k → ky A = true →
   | .TupleType Ts, _, h, hu => by
     obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     simp only [keysFo]; exact kAs_keysFo hky hQ hk (by simpa only [ontoTy] using hu)
+  | .SigmaType ps U, _, h, hu => by
+    rw [kA_sigma] at h
+    rw [ontoTy_sigma] at hu
+    obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
+    simp only [keysFo]; exact kAs_keysFo hky hQ hk (by simpa only [ontoTy] using hu)
   | .SetType A, _, h, hu => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     simp only [keysFo]; exact kA_keysFo hky hQ (A := A) hk (by simpa only [ontoTy] using hu)
@@ -355,8 +377,10 @@ theorem kA_keysFo (hky : ∀ A k, kA τ dom nm cg A = some k → ky A = true →
     simp only [ontoTy, Bool.and_eq_true] at hu
     simp only [keysFo, hky A _ hk hu.1.1, kA_keysFo hky hQ hk hu.1.2, kA_keysFo hky hQ hw hu.2,
       Bool.and_self]
-  | .BagType _, _, h, _ | .PropType, _, h, _ | .SigmaType _ _, _, h, _ => by
+  | .BagType _, _, h, _ | .PropType, _, h, _ => by
     simp [kA] at h
+termination_by A => 2 * sizeOf A
+decreasing_by all_goals sigma_dec
 /-- `kA_keysFo` of each type. -/
 theorem kAs_keysFo (hky : ∀ A k, kA τ dom nm cg A = some k → ky A = true → foK E k = true)
     (hQ : ∀ s Us, dom s Us = true → dk s Us = true → Q (nm s Us) = true) :
@@ -369,6 +393,8 @@ theorem kAs_keysFo (hky : ∀ A k, kA τ dom nm cg A = some k → ky A = true �
     next hk hks =>
     simp only [ontoTys, Bool.and_eq_true] at hu
     simp only [keysFos, kA_keysFo hky hQ hk hu.1, kAs_keysFo hky hQ hks hu.2, Bool.and_self]
+termination_by As => 2 * sizeOf As - 1
+decreasing_by all_goals sigma_dec
 end
 
 mutual
@@ -390,6 +416,20 @@ theorem kA_right (hO : O.Sound) (hTW : O.TypingWF PW)
     kA_right hO hTW hD hfn hK hE hky hQ hFn hKeys (A := T) (by simpa only [kA] using h)
       (by simpa only [rightTy] using hu) hsz (by simpa only [lowTy] using hw) hv he
   | .TupleType Ts, _, h, hu, env, w, hsz, hw, v, v', hv, he => by
+    obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp h
+    simp only [lowTy] at hw
+    obtain ⟨ws, rfl, hws⟩ := (has_type_tuple hO hTW).mp hw
+    cases v <;> cases v' <;> simp only [VK] at hv ⊢
+    simp only [canonD, Value.TupleV.injEq] at he
+    exact kAs_right hO hTW hD hfn hK hE hky hQ hFn hKeys hks (by simpa only [rightTy] using hu)
+      (fun x hx => by
+        have := List.sizeOf_lt_of_mem hx
+        simp only [Value.TupleV.sizeOf_spec] at hsz
+        omega) hws hv he
+  | .SigmaType ps U, _, h, hu, env, w, hsz, hw, v, v', hv, he => by
+    rw [kA_sigma] at h
+    rw [rightTy_sigma] at hu
+    rw [lowTy_sigma] at hw
     obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp h
     simp only [lowTy] at hw
     obtain ⟨ws, rfl, hws⟩ := (has_type_tuple hO hTW).mp hw
@@ -465,9 +505,10 @@ theorem kA_right (hO : O.Sound) (hTW : O.TypingWF PW)
     refine vk_right_prim ?_ hv he
     simp only [VK] at hv
     cases hv; rfl
-  | .BagType _, _, h, _, _, _, _, _, _, _, _, _ | .PropType, _, h, _, _, _, _, _, _, _, _, _
-  | .SigmaType _ _, _, h, _, _, _, _, _, _, _, _, _ => by
+  | .BagType _, _, h, _, _, _, _, _, _, _, _, _ | .PropType, _, h, _, _, _, _, _, _, _, _, _ => by
     simp [kA] at h
+termination_by A => 2 * sizeOf A
+decreasing_by all_goals sigma_dec
 /-- `kA_right` of each component. -/
 theorem kAs_right (hO : O.Sound) (hTW : O.TypingWF PW)
     (hD : DataOnto O P K C CT τ τs dom nm E dk M n) (hfn : FnOnto K C CT cg fn)
@@ -499,6 +540,8 @@ theorem kAs_right (hO : O.Sound) (hTW : O.TypingWF PW)
     simp only [VKs]
     exact ⟨kA_right hO hTW hD hfn hK hE hky hQ hFn hKeys hk hu.1 (hs _ (.head _)) h1 hv.1 he.1,
       kAs_right hO hTW hD hfn hK hE hky hQ hFn hKeys hks hu.2 (fun w h => hs w (.tail _ h)) h2 hv.2 he.2⟩
+termination_by As => 2 * sizeOf As - 1
+decreasing_by all_goals sigma_dec
 end
 
 end

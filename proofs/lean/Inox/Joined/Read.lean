@@ -192,12 +192,47 @@ def lowTy (τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Ty
   | .SetType A => .SetType (lowTy τs M A)
   | .MapType A B => .MapType (lowTy τs M A) (lowTy τs M B)
   | .FunctionType _ _ | .PiType _ _ => .IntegerType
+  | .SigmaType ps U => .TupleType (lowPs τs M ps ++ [lowTy τs M U])
   | T => T
 /-- `lowTy` of each type. -/
 def lowTys (τs : List (Id × Id)) (M : List (Ty × Id)) : List Ty → List Ty
   | [] => []
   | T :: Ts => lowTy τs M T :: lowTys τs M Ts
+/-- `lowTy` of the type of each parameter. -/
+def lowPs (τs : List (Id × Id)) (M : List (Ty × Id)) : List Param → List Ty
+  | [] => []
+  | .Param _ T :: ps => lowTy τs M T :: lowPs τs M ps
 end
+
+/-- A dependent tuple is lowered to the tuple of its components. -/
+theorem lowTy_sigma (τs : List (Id × Id)) (M : List (Ty × Id)) (ps : List Param) (U : Ty) :
+    lowTy τs M (.SigmaType ps U) = lowTy τs M (.TupleType (param_types ps ++ [U])) := by
+  have h : ∀ ps : List Param, lowPs τs M ps ++ [lowTy τs M U] = lowTys τs M (param_types ps ++ [U]) := by
+    intro ps
+    induction ps with
+    | nil => rfl
+    | cons p ps ih => cases p; simp only [lowPs, param_types, List.cons_append, lowTys, ih]
+  simp only [lowTy, h]
+
+/-- The components of a dependent tuple are no larger than its type. -/
+theorem sizeOf_sigma (U : Ty) : ∀ ps : List Param,
+    sizeOf (param_types ps ++ [U]) ≤ sizeOf (Ty.SigmaType ps U)
+  | [] => by simp [param_types]
+  | .Param x T :: ps => by
+    have := sizeOf_sigma U ps
+    simp only [param_types, List.cons_append, List.cons.sizeOf_spec, Ty.SigmaType.sizeOf_spec,
+      Param.Param.sizeOf_spec] at this ⊢
+    omega
+
+theorem sizeOf_sigma_dec (ps : List Param) (U : Ty) :
+    2 * sizeOf (param_types ps ++ [U]) - 1 < 2 * (1 + sizeOf ps + sizeOf U) := by
+  have := sizeOf_sigma U ps
+  simp only [Ty.SigmaType.sizeOf_spec] at this
+  omega
+
+/-- The termination of the proofs on types and their lists of components, those of dependent tuples
+included. -/
+macro "sigma_dec" : tactic => `(tactic| (simp_wf <;> first | omega | exact sizeOf_sigma_dec _ _))
 
 /-- `c` is the constructor of the datatype `s` of `D` of a single integer field. -/
 def wrapOk (D : List Data) (c s : Id) : Bool :=
@@ -593,6 +628,12 @@ def fieldsAt (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty
     (substParams (tparams.zip tps) fs).map paramTy
   | _, _ => []
 
+/-- The refinements and the dependent tuple around a type, which `lowA` goes through before the value. -/
+def sigRank : Ty → Nat
+  | .RefinementType _ T _ => sigRank T + 1
+  | .SigmaType _ _ => 1
+  | _ => 0
+
 section Def
 variable (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
   (K : Id → List Ty → Option Id) (τ τs : List (Id × Id)) (M : List (Ty × Id))
@@ -603,6 +644,7 @@ map, are lowered without repeats: function values that are lowered to one code a
 noncomputable def lowA : Ty → Value → Value
   | .RefinementType _ T _, v => lowA T v
   | .TupleType Ts, .TupleV vs => .TupleV (lowAs Ts vs)
+  | .SigmaType ps U, v => lowA (.TupleType (param_types ps ++ [U])) v
   | .SetType A, .SetV _ xs => .SetV (lowTy τs M A) (dedupTr canonD (lowAl A xs))
   | .MapType A B, .MapV _ _ es d =>
     .MapV (lowTy τs M A) (lowTy τs M B) (dedupE (lowAe A B es)) (lowA B d)
@@ -613,23 +655,32 @@ noncomputable def lowA : Ty → Value → Value
     | none => .GenericV b i
   | T, .ClosureV ps b e => .IntV (cd T (.ClosureV ps b e))
   | T, v => lowerV (cd T) (fun _ _ => none) v
-termination_by T v => (sizeOf v, sizeOf T)
+termination_by T v => (sizeOf v, sigRank T)
+decreasing_by
+  all_goals first
+    | decreasing_tactic
+    | exact Prod.Lex.right _ (by simp [sigRank])
 /-- `lowA` position by position. -/
 noncomputable def lowAs : List Ty → List Value → List Value
   | T :: Ts, v :: vs => lowA T v :: lowAs Ts vs
   | _, _ => []
-termination_by Ts vs => (sizeOf vs, sizeOf Ts)
+termination_by _ vs => (sizeOf vs, 0)
 /-- `lowA` of each value, at one type. -/
 noncomputable def lowAl (A : Ty) : List Value → List Value
   | [] => []
   | v :: vs => lowA A v :: lowAl A vs
-termination_by vs => (sizeOf vs, sizeOf A)
+termination_by vs => (sizeOf vs, 0)
 /-- `lowA` of the keys and of the values of entries. -/
 noncomputable def lowAe (A B : Ty) : List MapEntry → List MapEntry
   | [] => []
   | .MapEntry a b :: es => .MapEntry (lowA A a) (lowA B b) :: lowAe A B es
 termination_by es => (sizeOf es, 0)
 end
+
+/-- The values of a dependent tuple are lowered as those of the tuple of its components. -/
+theorem lowA_sigma (ps : List Param) (U : Ty) (v : Value) : lowA cs ss cd K τ τs M (.SigmaType ps U) v =
+    lowA cs ss cd K τ τs M (.TupleType (param_types ps ++ [U])) v := by
+  rw [lowA]
 
 theorem lowAl_eq (A : Ty) : ∀ xs : List Value,
     lowAl cs ss cd K τ τs M A xs = xs.map (lowA cs ss cd K τ τs M A)
@@ -684,6 +735,9 @@ def kA (τ : List (Id × Id)) (dom : Id → List Ty → Bool) (nm : Id → List 
     | _, _ => none
   | .FunctionType As B => (cg (erase (.FunctionType As B))).map .code
   | .PiType ps B => (cg (erase (.PiType ps B))).map .code
+  | .SigmaType ps U => (kPs τ dom nm cg ps (match kA τ dom nm cg U with
+    | some k => some [k]
+    | none => none)).map .tuple
   | _ => none
 /-- `kA` of each type. -/
 def kAs (τ : List (Id × Id)) (dom : Id → List Ty → Bool) (nm : Id → List Ty → Id)
@@ -692,7 +746,27 @@ def kAs (τ : List (Id × Id)) (dom : Id → List Ty → Bool) (nm : Id → List
   | T :: Ts => match kA τ dom nm cg T, kAs τ dom nm cg Ts with
     | some k, some ks => some (k :: ks)
     | _, _ => none
+/-- `kA` of the type of each parameter, before other kinds. -/
+def kPs (τ : List (Id × Id)) (dom : Id → List Ty → Bool) (nm : Id → List Ty → Id)
+    (cg : Ty → Option Id) : List Param → Option (List LK) → Option (List LK)
+  | [], r => r
+  | .Param _ T :: ps, r => match kA τ dom nm cg T, kPs τ dom nm cg ps r with
+    | some k, some ks => some (k :: ks)
+    | _, _ => none
 end
+
+/-- The kind of a dependent tuple is that of the tuple of its components. -/
+theorem kA_sigma {τ : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id}
+    {cg : Ty → Option Id} (ps : List Param) (U : Ty) :
+    kA τ dom nm cg (.SigmaType ps U) = kA τ dom nm cg (.TupleType (param_types ps ++ [U])) := by
+  have h : ∀ ps : List Param, kPs τ dom nm cg ps (match kA τ dom nm cg U with
+      | some k => some [k]
+      | none => none) = kAs τ dom nm cg (param_types ps ++ [U]) := by
+    intro ps
+    induction ps with
+    | nil => simp only [kPs, param_types, List.nil_append, kAs]; cases kA τ dom nm cg U <;> rfl
+    | cons p ps ih => cases p; simp only [kPs, param_types, List.cons_append, kAs, ih]
+  simp only [kA, h]
 
 section Canonical
 variable (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int) (K : Id → List Ty → Option Id)
@@ -787,12 +861,32 @@ def ekTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty
   | .TupleType Ts => ekTysOk D τ τs M Ts && (findTuple D (trTs D (lowTys τs M Ts))).isSome
   | .SetType A => ekTyOk D τ τs M A
   | .MapType A B => ekTyOk D τ τs M A && ekTyOk D τ τs M B && infSort (trT D (lowTy τs M A))
+  | .SigmaType ps U => ekPsOk D τ τs M ps && ekTyOk D τ τs M U &&
+    (findTuple D (trTs D (lowTys τs M (param_types ps ++ [U])))).isSome
   | _ => false
 /-- `ekTyOk` of each type. -/
 def ekTysOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : List Ty → Bool
   | [] => true
   | T :: Ts => ekTyOk D τ τs M T && ekTysOk D τ τs M Ts
+/-- `ekTyOk` of the type of each parameter. -/
+def ekPsOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => ekTyOk D τ τs M T && ekPsOk D τ τs M ps
 end
+
+/-- The components of a dependent tuple are lowered to those of the tuple of them. -/
+theorem ekTyOk_sigma {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty × Id)} (ps : List Param)
+    (U : Ty) : ekTyOk D τ τs M (.SigmaType ps U) =
+      ekTyOk D τ τs M (.TupleType (param_types ps ++ [U])) := by
+  have h : ∀ ps : List Param, (ekPsOk D τ τs M ps && ekTyOk D τ τs M U) =
+      ekTysOk D τ τs M (param_types ps ++ [U]) := by
+    intro ps
+    induction ps with
+    | nil => simp only [ekPsOk, param_types, List.nil_append, ekTysOk, Bool.true_and, Bool.and_true]
+    | cons p ps ih =>
+      cases p
+      simp only [ekPsOk, param_types, List.cons_append, ekTysOk, ← ih, Bool.and_assoc]
+  simp only [ekTyOk, h]
 
 /-- A variable of the input of a type of sets or maps is lowered to a variable of the query of
 the type `T`: its elements are of `ekTyOk`, and the keys of a map are infinite. -/
@@ -804,6 +898,13 @@ theorem map_paramTy (Ts : List Ty) : (Ts.map (Param.Param "")).map paramTy = Ts 
   induction Ts with
   | nil => rfl
   | cons T Ts ih => simp only [List.map_cons, paramTy, List.cons.injEq, true_and]; exact ih
+
+/-- The types of the components of a dependent tuple. -/
+theorem map_paramTy_sigma (U : Ty) : ∀ ps : List Param,
+    (ps ++ [Param.Param "" U]).map paramTy = param_types ps ++ [U]
+  | [] => rfl
+  | .Param _ _ :: ps => by
+    simp only [List.cons_append, List.map_cons, paramTy, param_types, map_paramTy_sigma U ps]
 
 mutual
 /-- A variable of the input of the type of tuples `T` is lowered to a variable of Logos of the
@@ -966,6 +1067,8 @@ def dataPairs : Nat → Ty → Ty → List (Ty × Id)
   | n + 1, .RefinementType _ T _, T' => dataPairs n T T'
   | _ + 1, .ADTType s tps, .ADTType s' [] => [(.ADTType s tps, s')]
   | n + 1, .TupleType Ts, .TupleType Ts' => (Ts.zip Ts').flatMap fun (T, T') => dataPairs n T T'
+  | n + 1, .SigmaType ps U, .TupleType Ts' =>
+    ((param_types ps ++ [U]).zip Ts').flatMap fun (T, T') => dataPairs n T T'
   | n + 1, .SetType A, .SetType A' => dataPairs n A A'
   | n + 1, .MapType A B, .MapType A' B' => dataPairs n A A' ++ dataPairs n B B'
   | _, _, _ => []
@@ -1821,6 +1924,16 @@ theorem erase_all_map_baseTy : ∀ Ts : List Ty, erase_all (Ts.map baseTy) = era
 theorem erase_params_types : ∀ ps : List Param, erase_params ps = erase_all (param_types ps)
   | [] => by simp [erase_params, param_types]
   | .Param _ _ :: ps => by simp [erase_params, param_types, erase_params_types ps]
+
+/-- The components of a dependent tuple type, without refinements. -/
+theorem erase_sigma (ps : List Param) (U : Ty) :
+    erase (.SigmaType ps U) = .TupleType (erase_all (param_types ps ++ [U])) := by
+  have h : ∀ ts : List Ty, append_types (erase_all ts) [erase U] = erase_all (ts ++ [U]) := by
+    intro ts
+    induction ts with
+    | nil => rfl
+    | cons t ts ih => simp only [List.cons_append, erase_all, append_types, ih]
+  rw [erase, erase_params_types, h]
 
 /-- The refinements of the type `U` hold of the value `r` in the environment `env`, as Inox
 checks them where it types `r` (`has_type`). -/

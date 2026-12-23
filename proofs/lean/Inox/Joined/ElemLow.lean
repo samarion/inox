@@ -583,6 +583,11 @@ theorem ek_eqTy (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true →
   | .TupleType Ts, h => by
     simp only [ekTyOk, Bool.and_eq_true] at h
     exact ek_eqTys hF h.1
+  | .SigmaType ps U, h => by
+    rw [ekTyOk_sigma] at h
+    rw [lowTy_sigma]
+    simp only [ekTyOk, Bool.and_eq_true] at h
+    exact ek_eqTys hF h.1
   | .SetType A, h => ek_eqTy hF (A := A) h
   | .MapType A B, h => by
     simp only [ekTyOk, Bool.and_eq_true] at h
@@ -590,7 +595,9 @@ theorem ek_eqTy (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true →
     have h2 := ek_eqTy hF h.1.2
     exact ⟨⟨h1.1, h2.1⟩, ⟨h1.2, h2.2⟩⟩
   | .BagType _, h
-  | .PropType, h | .SigmaType _ _, h => by simp [ekTyOk] at h
+  | .PropType, h => by simp [ekTyOk] at h
+termination_by A => 2 * sizeOf A
+decreasing_by all_goals sigma_dec
 theorem ek_eqTys (hF : FoData D) : ∀ {As : List Ty}, ekTysOk D τ τs M As = true →
     Fos (lowTys τs M As) ∧ FoIns (foNames D) (lowTys τs M As)
   | [], _ => ⟨trivial, trivial⟩
@@ -599,6 +606,8 @@ theorem ek_eqTys (hF : FoData D) : ∀ {As : List Ty}, ekTysOk D τ τs M As = t
     have h1 := ek_eqTy hF h.1
     have h2 := ek_eqTys hF h.2
     exact ⟨⟨h1.1, h2.1⟩, ⟨h1.2, h2.2⟩⟩
+termination_by As => 2 * sizeOf As - 1
+decreasing_by all_goals sigma_dec
 end
 
 theorem ek_eq (hF : FoData D) {A : Ty} (h : ekTyOk D τ τs M A = true) : EqTy D (lowTy τs M A) :=
@@ -629,18 +638,27 @@ theorem ek_frag (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true → F
   | .TupleType Ts, h => by
     simp only [ekTyOk, Bool.and_eq_true] at h
     exact ⟨ek_frags hF h.1, h.2⟩
+  | .SigmaType ps U, h => by
+    rw [ekTyOk_sigma] at h
+    rw [lowTy_sigma]
+    simp only [ekTyOk, Bool.and_eq_true] at h
+    exact ⟨ek_frags hF h.1, h.2⟩
   | .SetType A, h => ⟨ek_frag hF (A := A) h, .inl (ek_eq hF h)⟩
   | .MapType A B, h => by
     simp only [ekTyOk, Bool.and_eq_true] at h
     exact ⟨ek_frag hF h.1.1, ek_frag hF h.1.2, infSort_finite h.2, ek_eq hF h.1.1, ek_eq hF h.1.2⟩
   | .BagType _, h
-  | .PropType, h | .SigmaType _ _, h => by simp [ekTyOk] at h
+  | .PropType, h => by simp [ekTyOk] at h
+termination_by A => 2 * sizeOf A
+decreasing_by all_goals sigma_dec
 theorem ek_frags (hF : FoData D) : ∀ {As : List Ty}, ekTysOk D τ τs M As = true →
     FragTys D (lowTys τs M As)
   | [], _ => trivial
   | A :: As, h => by
     simp only [ekTysOk, Bool.and_eq_true] at h
     exact ⟨ek_frag hF h.1, ek_frags hF h.2⟩
+termination_by As => 2 * sizeOf As - 1
+decreasing_by all_goals sigma_dec
 end
 
 mutual

@@ -54,6 +54,7 @@ theorem erase_fieldsAt (hT : KindsA cs ss T τ dom nm cg) {s c : Id} {tps : List
 theorem partsH_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom nm cg) :
     PartsH (pCs P) (pSs P) dom fun A v => TCV O P (erase A) v where
   refine h := by rwa [erase_refinement] at h
+  sigma h := by rwa [← erase_bareTy, bareTy] at h
   tuple {Ts vs} h := by
     simp only [erase] at h
     cases h with
@@ -111,14 +112,16 @@ theorem kA_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom 
         simp only [erase_all]
         exact .cons (kA_tcv hT hC n y A (hs _ (.head _)) hk1 h ho)
           (ih _ (fun z hz => hs z (.tail _ hz)) hr hks)
-    induction A using bareTy.induct with
-    | case1 y A p ih =>
-      cases ho with
-      | refine ho => rw [erase_refinement]; exact ih (by simpa only [kA] using hk) ho
-    | case2 A hne =>
+    rw [← erase_bareTy]
+    replace ho := ofTy_bareTy.mpr ho
+    rw [← kA_bareTy] at hk
+    have hne := fun x U p => bareTy_ne x U p A
+    have hns := fun ps U => bareTy_ne_sigma ps U A
+    generalize bareTy A = A at ho hk hne hns ⊢
     have hvr := vr_of_ofTy ho
     cases ho with
     | refine => exact absurd rfl (hne _ _ _)
+    | sigma => exact absurd rfl (hns _ _)
     | fn | pi =>
       obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hk
       cases hx with | code h => exact hC _ _ _ hg h

@@ -21,55 +21,12 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Simplified
 variable {L : Link} {R : InputRead}
 
 theorem gk_spec {T : Ty} {k : LK} (h : L.gk R T = some k) :
-    R.clTy T = true ∧ isFnTy T = false ∧ L.fnK R (alongSig T) = some k ∧ k.noFn = true ∧
-      (sigIn T = true → closedIn 100 [] (sigComp T) = true) := by
+    R.clTy T = true ∧ isFnTy T = false ∧ L.fnK R T = some k ∧ k.noFn = true := by
   unfold Link.gk at h
   obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
-  simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true] at hc
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
   obtain ⟨h1, h2⟩ := Option.filter_eq_some_iff.mp h
-  exact ⟨hc.1.1, hc.1.2, h1, h2, fun hs => hc.2.resolve_left (by simp [hs])⟩
-
-theorem alongSig_of_not {T : Ty} (h : sigIn T = false) : alongSig T = T := by simp [alongSig, h]
-
-/-- `alongSig` has the erasure of the type. -/
-theorem erase_alongSig (T : Ty) : erase (alongSig T) = erase T := by
-  unfold alongSig
-  split
-  · exact erase_sigComp T
-  · rfl
-
-/-- The values of a type are of the type along which they are lowered. -/
-theorem ofTy_alongSig {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
-    (h : OfTy cs ss T v) : OfTy cs ss (alongSig T) v := by
-  unfold alongSig
-  split
-  · exact ofTy_sigComp h
-  · exact h
-
-mutual
-/-- A type of elements (`ekOf`) has no dependent tuples among its components. -/
-theorem ekOf_sigIn {τ : List (Id × Id)} {ds : Insts} :
-    ∀ {T : Ty} {k : LK}, ekOf τ ds T = some k → sigIn T = false
-  | .RefinementType _ T _, _, h => by
-    simp only [ekOf] at h; simp only [sigIn]; exact ekOf_sigIn h
-  | .TupleType Ts, _, h => by
-    simp only [ekOf, Option.map_eq_some_iff] at h
-    obtain ⟨_, h, -⟩ := h
-    simp only [sigIn]; exact ekOfs_sigIns h
-  | .SigmaType _ _, _, h => by simp [ekOf] at h
-  | .IntegerType, _, _ | .BooleanType, _, _ | .RealType, _, _ | .StringType, _, _ | .CharType, _, _
-  | .UnitType, _, _ | .RoundingModeType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _
-  | .TypeParameter _, _, _ | .ADTType _ _, _, _ | .SetType _, _, _ | .MapType _ _, _, _
-  | .BagType _, _, _ | .PropType, _, _ | .FunctionType _ _, _, _ | .PiType _ _, _, _ => by simp [sigIn]
-theorem ekOfs_sigIns {τ : List (Id × Id)} {ds : Insts} :
-    ∀ {Ts : List Ty} {ks : List LK}, ekOfs τ ds Ts = some ks → sigIns Ts = false
-  | [], _, _ => rfl
-  | T :: Ts, _, h => by
-    simp only [ekOfs] at h
-    split at h
-    · next h1 h2 => simp only [sigIns, ekOf_sigIn h1, ekOfs_sigIns h2, Bool.or_self]
-    · cases h
-end
+  exact ⟨hc.1, hc.2, h1, h2⟩
 
 variable [FunTyping] [FunCodes]
 
@@ -104,23 +61,23 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
     (hCd : ∀ F g ps b e, L.cgFn R (erase F) = some g →
       TCV O R.program (erase F) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
     (hns : fieldDataN ns D = true) {g : Id} {T : Ty} {k : LK} (hk : L.gk R T = some k)
-    (hok : ekTyOk D L.τ L.τs L.μ (alongSig T) = true)
+    (hok : ekTyOk D L.τ L.τs L.μ T = true)
     (hm : rightTy (ontoTy L.τs dk (L.ontoFn R)
-      (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R))) (alongSig T) = true)
-    (hn : fieldTyN ns (lowTy L.τs L.μ (alongSig T)) = true)
-    (hwf : ∀ E w, O.WF (.has_type P E w (lowTy L.τs L.μ (alongSig T)))) (hcl : closedIn 100 [] T = true)
-    {m : Mng} (hty : m.ty = some (lowTy L.τs L.μ (alongSig T))) (hct : m.ct = linkCT O cd R L)
+      (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R))) T = true)
+    (hn : fieldTyN ns (lowTy L.τs L.μ T) = true)
+    (hwf : ∀ E w, O.WF (.has_type P E w (lowTy L.τs L.μ T))) (hcl : closedIn 100 [] T = true)
+    {m : Mng} (hty : m.ty = some (lowTy L.τs L.μ T)) (hct : m.ct = linkCT O cd R L)
     (hG : G g = some (typingGB m D O R.program (L.sig R).cmap
       (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T)) :
     GuardUp G O R.program P (L.sig R) (codesT O R.program cd) Cd (linkCT O cd R L) (some g) T
-      (lowTy L.τs L.μ (alongSig T)) k := by
-  obtain ⟨hclT, hnf, hfk, hnk, -⟩ := gk_spec hk
+      (lowTy L.τs L.μ T) k := by
+  obtain ⟨hclT, hnf, hfk, hnk⟩ := gk_spec hk
   obtain ⟨hkf, hkA, hkeys⟩ := fnK_spec hfk
   have hEl := link_elKinds L R
   have hCl := link_clKinds L R
   intro E' w
   refine ⟨hwf E' w, fun hwt => ⟨_, ⟨_, hG, rfl⟩, fun hb E0 hE0 => ?_⟩⟩
-  have hw : HasV D w (lowTy L.τs L.μ (alongSig T)) := hasV_of_has_type_k hO hD hns hPD (sizeOf w + 1) w _ E'
+  have hw : HasV D w (lowTy L.τs L.μ T) := hasV_of_has_type_k hO hD hns hPD (sizeOf w + 1) w _ E'
     (Nat.lt_succ_self _) hn (ek_frag hF hok) (hwf E' w) hwt
   obtain ⟨v', htr, hv', k2, hlk, v, ht, hvk⟩ :=
     typingGB_typed hnf hty hw (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
@@ -136,7 +93,7 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
       (fun c s tps ks hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs)) hkA hm
       (Nat.lt_succ_self _) hwt hvk hc
   refine ⟨v, hTW.not_false (q := .has_type R.program E0 v T) ?_,
-    fnK_has hfk hCd (ofTy_alongSig (ofTy_of_tcv htc)) (by rwa [erase_alongSig]), hvw⟩
+    fnK_has hfk hCd (ofTy_of_tcv htc) htc, hvw⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0

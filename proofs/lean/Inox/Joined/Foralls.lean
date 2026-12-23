@@ -2930,8 +2930,8 @@ def Link.wits (L : Link) (R : InputRead) : Wits where
 
 /-- `lowC` lowers the values of the type `T'` of elements to values of the type `T`. -/
 def witElOk (D : List Data) (L : Link) (T' T : Ty) : Bool :=
-  Inox.Lowered.tyEq 100 (lowTy L.τs L.μ (alongSig T')) T &&
-    ekTyOk D L.τ L.τs L.μ (alongSig T')
+  Inox.Lowered.tyEq 100 (lowTy L.τs L.μ T') T &&
+    ekTyOk D L.τ L.τs L.μ T'
 
 /-- The variables of the query that witness the parameters of those, with their types. -/
 def Link.wkeys (L : Link) (R : InputRead) : List (Id × Ty) :=
@@ -4209,6 +4209,7 @@ def partFnTys (R : InputRead) : Nat → Bool → Ty → List Ty
   | n + 1, inside, T => match T with
     | .RefinementType _ T _ | .SetType T => partFnTys R n inside T
     | .TupleType Ts => Ts.flatMap (partFnTys R n inside)
+    | .SigmaType ps U => (param_types ps ++ [U]).flatMap (partFnTys R n inside)
     | .MapType A B => partFnTys R n true A ++ partFnTys R n true B
     | .ADTType s Us => R.ctors.flatMap fun
       | .Constructor c s0 _ => if s0 == s then
@@ -5141,8 +5142,8 @@ theorem witTyOk_cases {D : List Data} {R : InputRead} {L : Link} {y : Id} {T' T 
     (h : witTyOk D R L y T' T = true) :
     ((L.wits R).ek T' = none ∧ (witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y) ||
       witTupOk D T' T || witFnTyOk (L.wits R) T' T || (witCollOk T' T && adtWitOk R L y)) = true) ∨
-    ∃ k, (L.wits R).ek T' = some k ∧ lowTy L.τs L.μ (alongSig T') = T ∧
-      ekTyOk D L.τ L.τs L.μ (alongSig T') = true ∧
+    ∃ k, (L.wits R).ek T' = some k ∧ lowTy L.τs L.μ T' = T ∧
+      ekTyOk D L.τ L.τs L.μ T' = true ∧
       adtWitOk R L y = true := by
   unfold witTyOk at h
   split at h
@@ -5703,14 +5704,13 @@ def Link.ontoData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : Lis
   L.ontoKd R r s tps || tps.isEmpty && L.elemData R s && (lowM R r L).any fun (s0, Ts, s') =>
     s0 == s && Ts.isEmpty && s' == lowData L.μ s []
 
-/-- The values of the type that `T` is lowered to (`lowTy`, `alongSig`) are typed by the program of the
+/-- The values of the type that `T` is lowered to (`lowTy`) are typed by the program of the
 query with an answer, as its datatypes have fields refined only by predicates of `PureExpr`, and the
 typing symbol of `T` says that the value it finds is of this type. -/
 def Link.guardSort (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Bool :=
   let D := dataOf r
-  let S := alongSig T
-  let A := lowTy L.τs L.μ S
-  ekTyOk D L.τ L.τs L.μ S && (L.symTy R T).any (Inox.Lowered.tyEq 100 · A) &&
+  let A := lowTy L.τs L.μ T
+  ekTyOk D L.τ L.τs L.μ T && (L.symTy R T).any (Inox.Lowered.tyEq 100 · A) &&
     Inox.Bridge.fieldTyN (wfNames (L.refinements R) D) A &&
     wfDatas (L.refinements R) D (wfNames (L.refinements R) D) && foDataCheck D
 
@@ -5723,12 +5723,12 @@ def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option 
   | some k =>
     if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false)
           (foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none)) T
-    then some (lowTy L.τs L.μ (alongSig T), k) else none
+    then some (lowTy L.τs L.μ T, k) else none
   | none => match L.gk R T with
     | some k =>
       if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R)
-            (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R))) (alongSig T)
-      then some (lowTy L.τs L.μ (alongSig T), k) else none
+            (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R))) T
+      then some (lowTy L.τs L.μ T, k) else none
     | none => none
 
 /-- `lowerConsWBy` with quantifiers over refinements guarded by their predicates (`lowerForallR`),
@@ -6803,7 +6803,7 @@ def Link.withDeepTys (L : Link) (R : InputRead) (r : TermSteps) : Link :=
   let parOf (g : Id) : Option (List Ty) := ((freeSigs r).find? (·.name == g)).map (·.params.map Prod.snd)
   let sy := L.tys.filterMap fun (g, _, T) => if L.decDeep R T || (L.gk R T).isSome then match parOf g with
       | some [A] => if (L.decDeep R T && deepSort R r L T A ||
-          !L.decDeep R T && Inox.Lowered.tyEq 100 A (lowTy L.τs L.μ (alongSig T))) && L.tys.all fun (g', _, T') =>
+          !L.decDeep R T && Inox.Lowered.tyEq 100 A (lowTy L.τs L.μ T)) && L.tys.all fun (g', _, T') =>
           !tyBeq T T' || (parOf g').any (tysEqB [A]) then some (T, A) else none
       | _ => none
     else none
