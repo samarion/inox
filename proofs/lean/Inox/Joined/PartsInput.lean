@@ -335,7 +335,7 @@ theorem inputSolution_addPart (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     induction hxs with
     | nil => exact .nil
     | @cons p x l xs h _ ih =>
-      obtain ⟨hc, -, hs⟩ := hm p (.head _)
+      obtain ⟨hc, hs⟩ := hm p (.head _)
       exact .cons ⟨fun _ => by rw [sigPlain_noSig hs]; exact h.2, fun E => has_type_open hTW hc h.1⟩
         (ih fun q hq => hm q (.tail _ hq))
   obtain ⟨hsol', hbs'⟩ := inputSolution_addTyped hTW hsol (by simp) hfit hfr hbs
@@ -438,7 +438,7 @@ def Link.addParts (L : Link) (ds : List PartDef) : Link :=
 its extension by the parts of definitions of `partsCheck`, and then by the arguments of definitions
 of `diffsCheckP`, has none whose values are the parts of the sets and maps and are where the
 function values of the definitions differ if they do. -/
-theorem no_solution_withParts (hO : O.Sound) (hEC : O.ExtCoherent)
+theorem no_solution_withParts [ByResults] (hO : O.Sound) (hEC : O.ExtCoherent)
     {R : InputRead} {L : Link} {ps : List PartDef} {ds : List DiffDef} (hps : partsCheck R ps = true)
     (hok : diffsCheckP (R.addParts ps) ds = true) (hE : ds = [] ∨ (R.addParts ps).extEq = true)
     (hL : L.parts = ps)

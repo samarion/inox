@@ -70,7 +70,7 @@ noncomputable def Link.fnCodes [ByResults] (L : Link) (O : Oracle) (cd : Ty → 
     (C : Codes) (T : Ty) : Codes :=
   if (fnTyGraph (L.cg R) T).isSome then fun j => some fun v => L.StandsFor O cd R T v j else C
 
-theorem fnCodes_none {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C : Codes}
+theorem fnCodes_none [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C : Codes}
     {T : Ty} (h : (fnTyGraph (L.cg R) T).isNone = true) : L.fnCodes O cd R C T = C := by
   unfold Link.fnCodes
   rw [ite_eq_right (by simpa using h)]

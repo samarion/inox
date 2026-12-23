@@ -659,7 +659,7 @@ mutual
 at the types of their places in the type of `v`: the components of tuples, the fields of data, the
 elements of sets and the values of maps. The other values are of first-order types or of types of
 `ToldTy`, which data of sorts with an equality of their own is of. -/
-inductive Coded (O : Oracle) (P : Program) (cd : Ty → Value → Int) (K : CMap) (CT : DCodes) :
+inductive Coded [ByResults] (O : Oracle) (P : Program) (cd : Ty → Value → Int) (K : CMap) (CT : DCodes) :
     Ty → Value → Value → Prop where
   | fo {T : Ty} {k : LK} {v v' : Value} (hT : FoTy P T) (h : VK K (codesT O P cd) k v v' CT) :
       Coded O P cd K CT T v v'
@@ -683,7 +683,7 @@ inductive Coded (O : Oracle) (P : Program) (cd : Ty → Value → Int) (K : CMap
       (hd : ∀ x, ValOf xs d x → canonD x = canonD d → R x d') :
       Coded O P cd K CT (.MapType A B) (.MapV t u xs d) (.MapV t' u' ys d')
 /-- `Coded` position by position. -/
-inductive CodedL (O : Oracle) (P : Program) (cd : Ty → Value → Int) (K : CMap) (CT : DCodes) :
+inductive CodedL [ByResults] (O : Oracle) (P : Program) (cd : Ty → Value → Int) (K : CMap) (CT : DCodes) :
     List Ty → List Value → List Value → Prop where
   | nil : CodedL O P cd K CT [] [] []
   | cons {T : Ty} {Ts : List Ty} {v v' : Value} {vs vs' : List Value} (h : Coded O P cd K CT T v v')
@@ -694,7 +694,7 @@ mutual
 /-- In the place of a function value of `v` the value `v'` of the query holds an integer that is the
 code of no function value of the type of the place, and the function value is the default one of
 that type (`DfltAt`). -/
-inductive DfltIn (O : Oracle) (P : Program) (cd : Ty → Value → Int) :
+inductive DfltIn [ByResults] (O : Oracle) (P : Program) (cd : Ty → Value → Int) :
     Ty → Value → Value → Prop where
   | here {Ts : List Ty} {U : Ty} {v v' : Value} {j : Int} (hj : CarriesCode v' j)
       (h : DfltAt O P cd (.FunctionType Ts U) v j) : DfltIn O P cd (.FunctionType Ts U) v v'
@@ -709,7 +709,7 @@ inductive DfltIn (O : Oracle) (P : Program) (cd : Ty → Value → Int) :
       (hy : ValOf ys d' y) (h : DfltIn O P cd B x y) :
       DfltIn O P cd (.MapType A B) (.MapV t u xs d) (.MapV t' u' ys d')
 /-- `DfltIn` at some position. -/
-inductive DfltInL (O : Oracle) (P : Program) (cd : Ty → Value → Int) :
+inductive DfltInL [ByResults] (O : Oracle) (P : Program) (cd : Ty → Value → Int) :
     List Ty → List Value → List Value → Prop where
   | head {T : Ty} {Ts : List Ty} {v v' : Value} {vs vs' : List Value} (h : DfltIn O P cd T v v') :
       DfltInL O P cd (T :: Ts) (v :: vs) (v' :: vs')
@@ -734,7 +734,7 @@ theorem csame_of_codes (hC : ClassCodes O P cd) {A : Ty} (hA : isArrow A = true)
       · exact h
     · have he := dfltV_ty hd tu.1 hA
       rw [erase_erase] at he
-      exact absurd hc (hn T' v (hT'.trans (hE.trans he)) (he ▸ tv.1))
+      exact absurd hc (hn T' v (hT'.trans (hE.trans he)) (he ▸ tv))
   · exact .inr h
 
 /-- `Coded` position by position, of typed values without default function values. -/
@@ -742,7 +742,7 @@ theorem codedL_rel {K : CMap} {CT : DCodes} : ∀ {Ts : List Ty} {ys bs : List V
     erase_all Ts = Ts → CVals O P Ts ys → CodedL O P cd K CT Ts ys bs → ¬ DfltInL O P cd Ts ys bs →
       RelTs (fun T y b => (erase T = T ∧ CVal O P T y) ∧ Coded O P cd K CT T y b ∧
         ¬ DfltIn O P cd T y b) Ts ys bs
-  | _, _, _, _, .nil, .nil, _ => trivial
+  | _, _, _, _, _, .nil, _ => trivial
   | _, _, _, hE, ht, .cons h hs, hn => by
     obtain ⟨ty, tys⟩ := vals_cons ht
     simp only [erase_all, List.cons.injEq] at hE

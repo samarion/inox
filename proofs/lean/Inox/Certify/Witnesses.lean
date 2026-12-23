@@ -114,7 +114,7 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r :
   have hval := hV c C hc _ hcv
   have htyE : O.has_type R.program (.Env [] []) (.ClosureV ps b (.Env [] ws0))
       (erase (L.dTy R h)) = true := by
-    rw [Link.dTy, hT]; exact hty hB.1 []
+    rw [Link.dTy, hT]; exact hty.1 hB.1 []
   refine ⟨[], trivial, .ClosureV ps b (.Env [] ws0), _, hval, hA, ⟨htyE, ?_⟩, ?_⟩ <;>
     cases clo <;> simp only [Bool.false_eq_true, ↓reduceIte]
   · exact vk_code_of (codesAt_some hB1) ⟨hb1, rfl⟩

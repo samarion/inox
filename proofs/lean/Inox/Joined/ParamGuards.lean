@@ -110,7 +110,7 @@ theorem has_type_of_csame {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
     cenv_refl (hE _)
   has_type_csame hO hTW hGT T hT (fun _ => rfl) (.inl rfl) (fun h => by cases h) (fun _ => rfl)
     (env _) (fun _ => env _)
-    (fun ho => sameW_mono (fun _ hW => .inr ⟨hX ho, _, openAns_consistent hTW, hW⟩) h)
+    (fun ho => sameW_mono (fun _ hW => .inr ⟨⟨hX ho, NotByResults.off⟩, _, openAns_consistent hTW, hW⟩) h)
     (fun _ => sameW_mono (fun _ hW => .inl hW) h) htv hu fun _ => hv
 
 /-- The lowering of a value determines its typing at a type with contracts at any depth whose
@@ -324,6 +324,8 @@ theorem param_typed_fo {s : Mng} {D : List Data} (hD : DataOk D) {S : List Id}
     (hvk : VK K C k v v' CT)
     (h : typingGB s D O P K C (.Env [] vars) k T [v'] = .Ok (.BoolV true)) :
     O.has_type P (.Env [] vars) v T = true :=
+  letI : ByResults := ⟨false⟩
+  haveI : NotByResults := ⟨nofun⟩
   typed_of_typingGB (lowDecides_fo hD hS hO hTW hK (gtOk_of_instances_ok hgt) (Γ := [])
     (fun _ => envV_nil _) (ctOk_sound hT) hfo htc hA hlow hv hv' hvk)
     (fun _ => not_openNear (isFnTy_of_fo hfo) v') h

@@ -98,6 +98,7 @@ theorem valLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermS
   have h4 : ∀ c, (L.sig { R with interps := is }).lamKind c = (L.sig R).lamKind c := fun _ => rfl
   simp only [h1, h2, h3, h4]
 
+omit [ByResults] in
 theorem mapM_skOf : ∀ {Ts : List Ty} {ks : List SK}, Ts.mapM skOf = some ks →
     Ts.map skOf = ks.map some
   | [], _, h => by simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h; subst h; rfl
@@ -107,6 +108,7 @@ theorem mapM_skOf : ∀ {Ts : List Ty} {ks : List SK}, Ts.mapM skOf = some ks �
     obtain ⟨k, hk, ks, hks, rfl⟩ := h
     simp only [List.map_cons, hk, mapM_skOf hks]
 
+omit [ByResults] in
 /-- The captured integers and Booleans have values of their kinds. -/
 theorem envK_capKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
