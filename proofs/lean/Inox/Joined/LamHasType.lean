@@ -1,13 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.AdmissibleIff
 import Inox.Joined.KnownTy
+import Inox.Joined.RankedTypes
 import Inox.Joined.TypedTy
 
 /-!
 # Inox types the values of type-checked closures
 
 Where the programs' functions are partial, or a type has no function values, Inox gives the values of type-checked closures (`TCV`) of
-a type of `typedTy` that type, in every environment (`typed_of_tcv`). They are admissible
+a type of `flatTy` that type, in every environment (`typed_of_flat`). They are admissible
 (`admitted_of_tcv`), whatever they capture, and the results of their applications are values of
 type-checked closures again, of the type of the result. The parameters of the function values may be
 of any types whose values the types tell: all but sets, bags and maps, whose types don't tell those
@@ -20,13 +21,13 @@ namespace Inox.Joined
 open Inox.Semantics
 open Inox.Simplified (OfTy)
 
-theorem typedTys_mem {cs : List Constructor} {ss : List ADTSort} :
-    ∀ {Ts : List Ty}, typedTys cs ss Ts = true → ∀ {T : Ty}, T ∈ Ts → typedTy cs ss T = true
+theorem flatTys_mem {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {Ts : List Ty}, flatTys cs ss Ts = true → ∀ {T : Ty}, T ∈ Ts → flatTy cs ss T = true
   | _ :: _, h, _, hm => by
-    simp only [typedTys, Bool.and_eq_true] at h
+    simp only [flatTys, Bool.and_eq_true] at h
     cases hm with
     | head => exact h.1
-    | tail _ hm => exact typedTys_mem h.2 hm
+    | tail _ hm => exact flatTys_mem h.2 hm
 
 theorem noFuns_mem : ∀ {Ts : List Ty}, noFuns Ts = true → ∀ {T : Ty}, T ∈ Ts → noFun T = true
   | _ :: _, h, _, hm => by
@@ -43,9 +44,9 @@ theorem erased_mem : ∀ {Ts : List Ty}, erase_all Ts = Ts → ∀ {T : Ty}, T �
 theorem noFun_elem {T : Ty} (h : elemTy T = true) : noFun T = true := by
   cases T <;> simp_all [elemTy, noFun]
 
-theorem typedTy_elem {cs : List Constructor} {ss : List ADTSort} {T : Ty} (h : elemTy T = true)
-    (ha : argTyOk0 cs ss T = true) : typedTy cs ss T = true := by
-  cases T <;> simp_all [elemTy, typedTy]
+theorem flatTy_elem {cs : List Constructor} {ss : List ADTSort} {T : Ty} (h : elemTy T = true)
+    (ha : argTyOk0 cs ss T = true) : flatTy cs ss T = true := by
+  cases T <;> simp_all [elemTy, flatTy]
 
 section
 set_option linter.unusedSectionVars false
@@ -66,7 +67,7 @@ theorem detC_types_of_tcvl (hTW : O.TypingWF P) {env : Env} : ∀ {Ts : List Ty}
 /-- The value of a type-checked closure of a type of function values is of the type as Inox types it,
 in every environment of variables, where its applications terminate, their results are of the type of
 the result, and it is congruent. -/
-theorem typed_of_tcv_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
+theorem typed_of_flat_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
     (hTs : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) Ts = true) (hE1 : erase_all Ts = Ts) (hE2 : erase U = U)
     (E : List Binding) {ps : List Param} {b : Expr} {e : Env}
     (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e))
@@ -142,12 +143,12 @@ theorem detC_map_of_tcvm (hTW : O.TypingWF P) {env : Env} {K V : Ty}
       exact hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ h2, hqa.2 _ _ h3, Bool.and_self]
 
-/-- The values of type-checked closures of a type of `typedTy` are of the type as Inox types it,
+/-- The values of type-checked closures of a type of `flatTy` are of the type as Inox types it,
 in every environment of variables, where functions are partial or the type has no function
 values. -/
-theorem typed_of_tcv (hO : O.Sound) (hTW : O.TypingWF P) (T : Ty)
+theorem typed_of_flat (hO : O.Sound) (hTW : O.TypingWF P) (T : Ty)
     (hP : Inox.Typing.PartialFns P ∨ noFun T = true)
-    (hT : typedTy (pCs P) (pSs P) T = true) (hE : erase T = T) (E : List Binding)
+    (hT : flatTy (pCs P) (pSs P) T = true) (hE : erase T = T) (E : List Binding)
     {v : Value} (h : TCV O P T v) :
     O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true := by
   have leaf : argTyOk0 (pCs P) (pSs P) T = true →
@@ -157,19 +158,19 @@ theorem typed_of_tcv (hO : O.Sound) (hTW : O.TypingWF P) (T : Ty)
     exact hTW.detC_of_det (det_has_type_arg0 hO hv h1)
   cases T with
   | TupleType Ts =>
-    simp only [typedTy] at hT
+    simp only [flatTy] at hT
     simp only [erase, Ty.TupleType.injEq] at hE
     cases h with
     | base h => simp [baseV] at h
     | @tuple _ xs h =>
     have ht := detC_types_of_tcvl hTW (env := .Env [] E) (fun T hm x hx =>
       have := List.sizeOf_lt_of_mem hm
-      (typed_of_tcv hO hTW T (hP.imp_right fun h => noFuns_mem (by simpa only [noFun] using h) hm)
-        (typedTys_mem hT hm) (erased_mem hE hm) E hx)) h
+      (typed_of_flat hO hTW T (hP.imp_right fun h => noFuns_mem (by simpa only [noFun] using h) hm)
+        (flatTys_mem hT hm) (erased_mem hE hm) E hx)) h
     exact hTW.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ ht]
   | FunctionType Ts U =>
     replace hP := hP.resolve_right (by simp [noFun])
-    simp only [typedTy, Bool.and_eq_true, List.all_eq_true] at hT
+    simp only [flatTy, Bool.and_eq_true, List.all_eq_true] at hT
     obtain ⟨⟨hTs, hU⟩, hUs⟩ := hT
     have hEr := hE
     simp only [erase, Ty.FunctionType.injEq] at hE
@@ -178,45 +179,60 @@ theorem typed_of_tcv (hO : O.Sound) (hTW : O.TypingWF P) (T : Ty)
       (fun qa hqa T hm => sameTy_of hO hTW hqa T (fun V _ hV => hkn V hV) (hTs T hm).2)
       (fun qa hqa => sameTy_of hO hTW hqa U (fun V _ hV => hkn V hV) hUs)
       (fun E xs hx => tcvl_of_openTcv hTW (fun T hm => ?_) (fun _ h => h) hx)
-      (fun r hr => hTW.detC _ _ (typed_of_tcv hO hTW U (.inl hP) hU hE.2 E hr)) hEr)
+      (fun r hr => hTW.detC _ _ (typed_of_flat hO hTW U (.inl hP) hU hE.2 E hr)) hEr)
     rcases Bool.or_eq_true _ _ ▸ (hTs T hm).1 with h1 | h1
     · exact openTcv_tcvTy hO hTW h1 (erased_mem hE.1 hm)
     · exact kn_open hO hTW T h1
   | SetType T =>
-    simp only [typedTy, Bool.and_eq_true] at hT
+    simp only [flatTy, Bool.and_eq_true] at hT
     simp only [erase, Ty.SetType.injEq] at hE
     cases h with
     | base h => simp [baseV] at h
     | @set _ t xs h hok =>
     simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at hok
     have ht := detC_all_of_tcve hTW (env := .Env [] E) (fun x hx =>
-      typed_of_tcv hO hTW T (.inr (noFun_elem hT.1)) (typedTy_elem hT.1 hT.2) hE E hx) h
+      typed_of_flat hO hTW T (.inr (noFun_elem hT.1)) (flatTy_elem hT.1 hT.2) hE E hx) h
     exact hTW.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa.2 _ _ ht, env_types, Inox.Bridge.resolve_empty hO, hok.1]
       simpa using ⟨0, distinct_of_prims hO hT.1 _ _ h hok.2⟩
   | MapType K V =>
-    simp only [typedTy, Bool.and_eq_true] at hT
+    simp only [flatTy, Bool.and_eq_true] at hT
     simp only [erase, Ty.MapType.injEq] at hE
     cases h with
     | base h => simp [baseV] at h
     | @map _ _ k t xs d h hd hok =>
     obtain ⟨hok, ht⟩ := hok
     simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at hok
-    have ihV := fun x (hx : TCV O P V x) => typed_of_tcv hO hTW V
+    have ihV := fun x (hx : TCV O P V x) => typed_of_flat hO hTW V
       (hP.imp_right fun h => by simpa only [noFun] using h) hT.2 hE.2 E hx
     have hd' := ihV d hd
     have hm := detC_map_of_tcvm hTW (env := .Env [] E) (fun x hx =>
-      typed_of_tcv hO hTW K (.inr (noFun_elem hT.1.1)) (typedTy_elem hT.1.1 hT.1.2) hE.1 E hx) ihV h
+      typed_of_flat hO hTW K (.inr (noFun_elem hT.1.1)) (flatTy_elem hT.1.1 hT.1.2) hE.1 E hx) ihV h
     exact hTW.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa.2 _ _ hm, hqa.2 _ _ hd', env_types,
         Inox.Bridge.resolve_empty hO, hok.1, ht]
       simpa using ⟨0, distinct_of_prims hO hT.1.1 _ _ (tcve_keys h) hok.2⟩
   | _ =>
-    simp only [typedTy] at hT
+    simp only [flatTy] at hT
     exact leaf hT
 termination_by sizeOf T
 
 end
+
+/-- The values of type-checked closures of a type of `typedTy` are of the type as Inox types it, in
+every environment of variables, where functions are partial or the type is of `totalTy`. -/
+theorem typed_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound)
+    (hTW : O.TypingWF P) (T : Ty)
+    (hT : Inox.Typing.PartialFns P ∧ typedTy (pCs P) (pSs P) T = true ∨
+      totalTy (pCs P) (pSs P) T = true) (hE : erase T = T) (E : List Binding)
+    {v : Value} (h : TCV O P T v) :
+    O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true := by
+  simp only [typedTy, totalTy, Bool.or_eq_true, Bool.and_eq_true] at hT
+  rcases hT with ⟨hP, hT | hT⟩ | ⟨hN, hT⟩ | hT
+  · exact typed_of_flat hO hTW T (.inl hP) hT hE E h
+  · exact typed_of_rankTy hO hTW (fun _ => hP) hT hE E h
+  · exact typed_of_flat hO hTW T (.inr hN) hT hE E h
+  · exact typed_of_rankTy hO hTW (fun h => by cases h) hT hE E h
 
 /-- The function values of a type whose erasure is of `typedTy` are of the erasure, as Inox types
 them, in every environment, where the functions of the input are partial. -/
@@ -225,7 +241,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsA
     (hT : typedTy R.ctors R.sorts (erase T) = true) (h : FunPlain O R T x) (E : List Binding) :
     O.has_type R.program (.Env [] E) x (erase T) = true :=
   hTW.detC _ _ (typed_of_tcv hO hTW _
-    (.inl (by simp [InputRead.program, Inox.Typing.PartialFns, hP])) hT
+    (.inl ⟨by simp [InputRead.program, Inox.Typing.PartialFns, hP], hT⟩)
     (erase_erase T) E h.2)
 
 end Inox.Joined

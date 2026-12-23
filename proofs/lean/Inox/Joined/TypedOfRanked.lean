@@ -82,7 +82,7 @@ theorem typed_fn (hO : O.SoundRest) (hT : O.Answered) {Ts : List Ty} {U : Ty} {f
 /-- Inox gives the values of type-checked closures at types of `ok n` the type, where the types that
 the results of their function values have are of smaller ranks. -/
 theorem typed_of_ranked [EvalAdmits A P] (hO : O.Sound) (hT : O.Answered)
-    (hC : ∀ qa, CollsOk A (O.withAnswers qa) P) {ok : Nat → Ty → Prop} (hR : Ranked P ok)
+    (hC : ∀ qa, O.ConsistentC qa → CollsOk A (O.withAnswers qa) P) {ok : Nat → Ty → Prop} (hR : Ranked P ok)
     (hadm : ∀ Ts U f, TCVA A P (.FunctionType Ts U) f → admitted O P (.FunctionType Ts U) f = true)
     (hdata : ∀ n T v, ok n T → TCVA A P T v → A T v → (∀ Ts U, T ≠ .FunctionType Ts U) →
       Ask.typed O P T v)
@@ -105,7 +105,7 @@ theorem typed_of_ranked [EvalAdmits A P] (hO : O.Sound) (hT : O.Answered)
     have hE : erase (.FunctionType Ts U) = .FunctionType Ts U := tcva_fn_erased h
     refine typed_fn hO.toSoundRest hT hE h (hadm _ _ _ h) (fun qa hq vs hv fuel r hr => ?_)
       (hfn n _ _ _ hk h).1 (hfn n _ _ _ hk h).2
-    have := hC qa
+    have := hC qa hq
     simp only [erase, Ty.FunctionType.injEq] at hE
     exact ih m hm hU (apply_with_tcv hO qa h (hargs n _ _ hk qa hq vs hv) hr) hE.2
   · exact hdata n T v hk h ha fun Ts U e => hF ⟨Ts, U, e⟩
