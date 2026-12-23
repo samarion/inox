@@ -8879,10 +8879,11 @@ theorem codesAt_some {CT : DCodes} {g : Id} {C : Codes} {j : Int} {B : Value →
 theorem vk_any_clo {K : CMap} {C : Codes} {CT : DCodes} {ps : List Param} {b : Expr} {e : Env}
     {v' : Value} (h : VK K C .any (.ClosureV ps b e) v' CT) :
     ∃ j B, C j = some B ∧ B (.ClosureV ps b e) ∧ v' = .IntV j := by
-  obtain ⟨u, r, h⟩ := vk_rep.mp h
+  obtain ⟨u, r, h1⟩ := vk_rep.mp h
+  clear h
   cases repV_leaf r rfl
-  simp only [Own.VK] at h
-  cases h with
+  simp only [Own.VK] at h1
+  cases h1 with
   | prim h => simp [IsPrim] at h
   | code h hb => exact ⟨_, _, h, hb, rfl⟩
   | kind hk h =>
@@ -9957,7 +9958,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
           (fun s Us e he hok x hx htx => elems_typed hO hTW hTQm hdm hRC hIL hDo hFo hrm hRCA
             (fun a c hm => List.all_eq_true.mpr (hwr (a, c) hm)) hILA (linkInsts_wit.ds he) hok hx htx)
           codesT_plain (fun h => hP ▸ hKp.el (elK_clK hC.clKinds.2.1 h))
-          (fun h hab => Own.vh_noClo (K := (L.sig R).cmap) hC.eqKinds h
+          (fun h _ _ hab => Own.vh_noClo (K := (L.sig R).cmap) hC.eqKinds h
             ⟨hab.1, (vk_own codesT_plain).mp hab.2⟩)
           linkInsts_wit.elK hok he (witEl_ofTy hO hTW hek ht) ht
       rw [witLow_none hek]
