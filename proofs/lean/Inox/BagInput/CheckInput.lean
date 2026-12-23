@@ -13,7 +13,8 @@ coverage of the input without quantifiers over functions (`varsCover`), the inst
 and the encodings of its lambdas (`lamsCertOf`). Where it accepts the certificate, the input has no
 solution where the encoded input has none (`no_solution_of_varsOf`), whatever the interpretations of the
 input. What is left is about the oracle and evaluation: the oracle lists the lambdas of the input
-(`inputLams`), and evaluation keeps closures admissible in the encoded program (`VarKeeps`).
+(`inputLams`), and evaluation keeps closures admissible in the encoded program (`VarKeeps`,
+`KeepsAdmitted`).
 -/
 
 namespace Inox.BagInput
@@ -61,12 +62,29 @@ theorem type_of_interps (ctx : List Param) (e : Expr) :
     type_of (.Program fs cs ss is eqv ft) gt sub ctx e = type_of (.Program fs cs ss js eqv ft) gt sub ctx e :=
   (type_of_interps_lt (sizeOf e + 1)).1 e ctx (Nat.lt_succ_self _)
 
-theorem instances_ok_interps : ∀ insts : List Inst,
+theorem instances_ok_interps : ∀ insts : List Inst, insts.all isInstance = true →
     instances_ok (.Program fs cs ss is eqv ft) gt insts = instances_ok (.Program fs cs ss js eqv ft) gt insts
-  | [] => rfl
-  | .Instance g tps ts u :: rest => by
-    simp only [instances_ok, instances_ok_interps rest, type_of_interps (is := is) (js := js)]
+  | [], _ => rfl
+  | .Instance g tps ts u :: rest, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    simp only [instances_ok, instances_ok_interps rest h.2, type_of_interps (is := is) (js := js)]
     rfl
+  | .Interp .. :: _, h => by simp [isInstance] at h
+
+/-- `relInstsOk` doesn't read the interpretations of the program. -/
+theorem relInstsOk_interps (U : InterpSigs) (G : List Inst) :
+    relInstsOk (.Program fs cs ss is eqv ft) U G = relInstsOk (.Program fs cs ss js eqv ft) U G := by
+  unfold relInstsOk
+  cases h : G.all isInstance with
+  | false => simp
+  | true => simp only [Bool.true_and]; exact instances_ok_interps G h
+
+/-- `keepContract` doesn't read the interpretations of the encoded input. -/
+theorem keepContract_interps (C : Coverage) (R0 Re : InputRead) (js : List Interpretation)
+    (rb : Option (Ty → Ty → Kind → Bool)) (c : Contract) :
+    keepContract C R0 { Re with interps := js } rb c = keepContract C R0 Re rb c := by
+  simp only [keepContract, keepsCheck, InputRead.program, type_of_interps (is := js) (js := Re.interps)]
+  rfl
 
 end
 
@@ -80,16 +98,16 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : La
     fun _ _ => rfl
   have t : ∀ gt sub ctx e, type_of ({ R0 with interps := is } : InputRead).program gt sub ctx e =
       type_of R0.program gt sub ctx e := fun _ _ _ _ => type_of_interps _ _
-  have i : ∀ gt gt', instances_ok ({ R0 with interps := is } : InputRead).program gt gt' =
-      instances_ok R0.program gt gt' := fun _ _ => instances_ok_interps _
+  have i : ∀ U G, relInstsOk ({ R0 with interps := is } : InputRead).program U G =
+      relInstsOk R0.program U G := fun _ _ => relInstsOk_interps _ _
   have hc : coverCheck L C { R0 with interps := is } Re = coverCheck L C R0 Re := by
     simp only [coverCheck, h, h']
   have hl : ∀ g Gi Ge Le Cc, lamsEncCheck C g { R0 with interps := is } Re Gi Ge Le Cc =
       lamsEncCheck C g R0 Re Gi Ge Le Cc := fun _ _ _ _ _ => by
-    simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t, i]
+    simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t]
   have hp : ∀ g Gi Ge Le Cp, lamsPolyCheck C g { R0 with interps := is } Re Gi Ge Le Cp =
       lamsPolyCheck C g R0 Re Gi Ge Le Cp := fun _ _ _ _ _ => by
-    simp only [lamsPolyCheck, lamPolyCheck, lamCheckC, lamTypedCheck, t, i]
+    simp only [lamsPolyCheck, lamPolyCheck, lamCheckC, lamTypedCheck, t]
   have hv : varSortsCheck C ({ R0 with interps := is } : InputRead).program Re.program =
       varSortsCheck C R0.program Re.program := by unfold varSortsCheck; rfl
   have h1 : fitCheckP C { R0 with interps := is } = fitCheckP C R0 := rfl
@@ -97,8 +115,14 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : La
   have h3 : plainCheck C.names { R0 with interps := is } = plainCheck C.names R0 := rfl
   have h4 : sortArityCheck C { R0 with interps := is } = sortArityCheck C R0 := rfl
   have h5 : declCheck { R0 with interps := is } = declCheck R0 := rfl
-  have h6 : progFitCheck C.names L.inv L.bi ({ R0 with interps := is } : InputRead).program Re.program G0 =
-      progFitCheck C.names L.inv L.bi R0.program Re.program G0 := by unfold progFitCheck; rfl
+  have h6 : progFitCheck C.names L.inv L.bi ({ R0 with interps := is } : InputRead).program Re.program =
+      progFitCheck C.names L.inv L.bi R0.program Re.program := by unfold progFitCheck; rfl
+  have u1 : unintDeclCheck C { R0 with interps := is } = unintDeclCheck C R0 := rfl
+  have u2 : instsFitCheck C { R0 with interps := is } Re G0 = instsFitCheck C R0 Re G0 := rfl
+  have u3 : inSigs C { R0 with interps := is } = inSigs C R0 := rfl
+  have u4 : encSigs C { R0 with interps := is } Re = encSigs C R0 Re := rfl
+  have u5 : LC.insts C { R0 with interps := is } = LC.insts C R0 := rfl
+  have u6 : LC.instsE C { R0 with interps := is } Re = LC.instsE C R0 Re := rfl
   have h0 : ∀ n, checkedRanges C { R0 with interps := is } Re n = checkedRanges C R0 Re n := fun n => by
     have : ∀ m G, checkedSorts C.names C.sig.noPreds (elemTy C.elems) (fun j => C.sig.sig.quant j) C.ranges
         ({ R0 with interps := is } : InputRead).program Re.program n m G =
@@ -134,10 +158,10 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : La
   have h10 : ∀ F, unintInterpsCheck C F { R0 with interps := is } Re = unintInterpsCheck C F R0 Re :=
     fun _ => rfl
   unfold checkVars varsChecks
-  rw [hc, hl, hp, hv, h11, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10]
+  rw [hc, u5, u6, hl, hp, hv, h11, h1, h2, h3, h4, h5, h6, u1, u2, i, u3, u4, h7, h8, h9, h10]
 
 /-- `checkVars` doesn't read the interpretations of the encoded input. -/
-theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Instance) (LC : LamsCert)
+theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : LamsCert)
     (R0 Re : InputRead) (js : List Interpretation) :
     checkVars L C G0 LC R0 { Re with interps := js } = checkVars L C G0 LC R0 Re := by
   have h : ∀ {N S refs T0 F P}, rangesCheck N S refs T0 F P ({ Re with interps := js } : InputRead).program =
@@ -146,8 +170,8 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Instance) 
     fun _ _ => rfl
   have t : ∀ gt sub ctx e, type_of ({ Re with interps := js } : InputRead).program gt sub ctx e =
       type_of Re.program gt sub ctx e := fun _ _ _ _ => type_of_interps _ _
-  have i : ∀ gt gt', instances_ok ({ Re with interps := js } : InputRead).program gt gt' =
-      instances_ok Re.program gt gt' := fun _ _ => instances_ok_interps _
+  have i : ∀ U G, relInstsOk ({ Re with interps := js } : InputRead).program U G =
+      relInstsOk Re.program U G := fun _ _ => relInstsOk_interps _ _
   have hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 ({ Re with interps := js } : InputRead).program =
       bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program := rfl
   have hb' : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 ({ Re with interps := js } : InputRead).program =
@@ -156,17 +180,23 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Instance) 
     simp only [coverCheck, h, h', hb', unintsOk]
   have hl : ∀ g Gi Ge Le Cc, lamsEncCheck C g R0 { Re with interps := js } Gi Ge Le Cc =
       lamsEncCheck C g R0 Re Gi Ge Le Cc := fun _ _ _ _ _ => by
-    simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t, i]
+    simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t]
   have hp : ∀ g Gi Ge Le Cp, lamsPolyCheck C g R0 { Re with interps := js } Gi Ge Le Cp =
       lamsPolyCheck C g R0 Re Gi Ge Le Cp := fun _ _ _ _ _ => by
-    simp only [lamsPolyCheck, lamPolyCheck, lamCheckC, lamTypedCheck, t, i]
+    simp only [lamsPolyCheck, lamPolyCheck, lamCheckC, lamTypedCheck, t]
   have hv : varSortsCheck C R0.program ({ Re with interps := js } : InputRead).program =
       varSortsCheck C R0.program Re.program := by unfold varSortsCheck; rfl
-  have h6 : progFitCheck C.names L.inv L.bi R0.program ({ Re with interps := js } : InputRead).program G0 =
-      progFitCheck C.names L.inv L.bi R0.program Re.program G0 := by
-    have := i G0 G0
-    simp only [InputRead.program] at this
-    simp only [progFitCheck, InputRead.program, this]
+  have h6 : progFitCheck C.names L.inv L.bi R0.program ({ Re with interps := js } : InputRead).program =
+      progFitCheck C.names L.inv L.bi R0.program Re.program := by unfold progFitCheck; rfl
+  have u4 : encSigs C R0 { Re with interps := js } = encSigs C R0 Re := rfl
+  have u2 : instsFitCheck C R0 { Re with interps := js } G0 = instsFitCheck C R0 Re G0 := by
+    have hm : mergeSigsCheck C { Re with interps := js } = mergeSigsCheck C Re := by
+      unfold mergeSigsCheck
+      simp only [t]
+      rfl
+    unfold instsFitCheck
+    rw [hm, i, u4]
+  have u6 : LC.instsE C R0 { Re with interps := js } = LC.instsE C R0 Re := rfl
   have h0 : ∀ n, checkedRanges C R0 { Re with interps := js } n = checkedRanges C R0 Re n := fun n => by
     have : ∀ m G, checkedSorts C.names C.sig.noPreds (elemTy C.elems) (fun j => C.sig.sig.quant j) C.ranges
         R0.program ({ Re with interps := js } : InputRead).program n m G =
@@ -197,9 +227,10 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Instance) 
     rw [a]
     exact congrArg (fun p => keepAll p _ _) rfl
   have h9 : ∀ F, unintInterpsCheck C F R0 { Re with interps := js } = unintInterpsCheck C F R0 Re :=
-    fun _ => rfl
+    fun F => by
+      simp only [unintInterpsCheck, funext (keepContract_interps C R0 Re js (some (resultBaseCheck C F)))]; rfl
   unfold checkVars varsChecks
-  rw [hc, hl, hp, hv, h11, h6, h7, h8, h9, hb]
+  rw [hc, u6, hl, hp, hv, h11, h6, u2, i, u4, h7, h8, h9, hb]
 
 /-! ## Inputs without functions -/
 
@@ -212,7 +243,8 @@ theorem contractsCheck_interps (certificate : Logos.Sexp) (R0 Re : InputRead) (i
 
 /-- **The contracts of the encoded input hold** where `check` and `contractsCheck` accept it and those
 of the input hold, with the interpretations `encodedInterps`. -/
-theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {certificate : Logos.Sexp}
+theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
+    {certificate : Logos.Sexp}
     {R0 Re : InputRead} (hcc : contractsCheck certificate R0 Re = true) (hC0 : R0.ContractsHold O) :
     InputRead.ContractsHold O { Re with interps := encodedInterps certificate R0 Re } := by
   unfold contractsCheck at hcc
@@ -226,21 +258,23 @@ theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {ce
     rw [← checkAt_interps' L C R0 Re (encodedInterps certificate R0 Re)] at h
     simp only [checkAt, Bool.and_eq_true, List.isEmpty_iff] at h
     obtain ⟨⟨⟨-, -⟩, hun⟩, h⟩ := h
-    obtain ⟨hFs0, -, hB⟩ := coverCheck_base hO hTW hok h (.of_eq hi)
+    obtain ⟨hFs0, hT, hB⟩ := coverCheck_base hO hTW hok h (.of_eq hi)
     have hFs : C.FunsIn O R0.program ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).program
         (elemTy C.elems) :=
       ⟨hFs0.1, fun f is _ _ hl => by simp [CSig.sig, hun, entryAt] at hl, hFs0.2⟩
-    exact contractsHold_of_keep (Sig.Extends.refl _) hB (sigOk_sound hok.1) (Coverage.funs hok hFs) hTW
-      hC0 hcc
+    exact contractsHold_of_keep (Sig.Extends.refl _) hB (sigOk_sound hok.1) (Coverage.funs hok hFs) hR hTW
+      hT (rb := none) (fun _ h => by cases h) hC0
+      (by simpa only [funext (keepContract_interps C R0 Re (encodedInterps certificate R0 Re) none)] using hcc)
   · cases hcc
 
 /-- **The input of a certificate that `check` accepts has no solution, where the encoded input has
 none** with typed interpretations of merges of maps, at interpretations of the input under which its
 contracts hold. -/
-theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
+theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) (hR : O.Respects) {certificate : Logos.Sexp}
+    {R0 Re : InputRead}
     (hTW : O.TypingWF { Re with interps := encodedInterps certificate R0 Re }.program)
     (h : check certificate R0 Re = true) (hcc : contractsCheck certificate R0 Re = true)
-    (ht : mergesOnlyCheck Re (encodedInterps certificate R0 Re) = true) (is : List Interpretation)
+    (ht : mergesOnlyCheck (fun _ => true) Re (encodedInterps certificate R0 Re) = true) (is : List Interpretation)
     (hC0 : InputRead.ContractsHold O { R0 with interps := is })
     (hno : InputRead.InterpsTyped O { Re with interps := encodedInterps certificate R0 Re } →
       ∀ vs, ¬ InputSolution O { Re with interps := encodedInterps certificate R0 Re } vs) :
@@ -249,7 +283,7 @@ theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) {certificate : Logos.
   rw [← check_interps _ _ _ is] at h
   rw [← contractsCheck_interps _ _ _ is] at hcc
   obtain ⟨vs', hs'⟩ := solution_encoded hO hTW.toAnswered h hs
-  have hC := contractsHold_encoded hO hTW.toAnswered hcc hC0
+  have hC := contractsHold_encoded hO hTW.toAnswered hR hcc hC0
   rw [encodedInterps_interps_input] at hs' hC
   exact hno (interpsTyped_of_merges hO (fun K V _ _ _ _ _ _ _ _ => hTW.admits _ _) ht hC) vs' hs'
 
@@ -324,20 +358,21 @@ theorem lamsIn_intended (P : Program) (Ls : List LambdaEntry) : Oracle.intended.
 
 /-- **The input of a certificate that `varsOf` accepts has no solution, whatever its interpretations are
 where they are typed, where the encoded input has none** under the oracles that admit every function, for
-all typed interpretations, given that instances have the arity of their functions (`ArityOk`), the bodies of
-lambdas with type parameters keep their types under substitutions (`LamsCert.Subst`), that the oracle lists
-for the input its lambdas and that evaluation keeps
-closures admissible in the encoded program. -/
+all typed interpretations, given that these are of the types of its uninterpreted functions
+(`InterpsDeclared`), that the bodies of lambdas with type parameters keep their types under substitutions
+(`LamsCert.Subst`), that the oracle lists for the input its lambdas and that evaluation keeps closures
+admissible in the encoded program. -/
 theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
     (hTW : ∀ Q, O.TypingWF Q) {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (is : List Interpretation)
-    (hA : ArityOk C R0)
+    (hid : InterpsDeclared { R0 with interps := is })
     (hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (inputLams R0))
-    (hLS : ∀ js, (lamsCertOf C R0 (withMerges C Re)).Subst C.names
-      ({ R0 with interps := is } : InputRead).program ({ Re with interps := js } : InputRead).program)
+    (hLS : ∀ js, (lamsCertOf C R0 (withMerges C Re)).Subst C { R0 with interps := is } { Re with interps := js })
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) {plain : Ty → Prop}
     (hk : ∀ js, VarKeeps (varOracle O C { R0 with interps := is } { Re with interps := js }
       (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is } { Re with interps := js } plain)
+    (hKA : ∀ js, KeepsAdmitted (varOracle O C { R0 with interps := is } { Re with interps := js }
+      (lamsCertOf C R0 (withMerges C Re)).entries) ({ Re with interps := js } : InputRead).program)
     (hno : ∀ O1 : Oracle, O1.Sound → (∀ Q, O1.TypingWF Q) → O1.Respects → O1.ExtCoherent →
       ∀ js, InputRead.InterpsTyped O1 { Re with interps := js } →
         ∀ vs, ¬ InputSolution O1 { Re with interps := js } vs) :
@@ -345,7 +380,9 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
   obtain ⟨hok, h⟩ := varsOf_sound h
   rw [← checkVars_interps _ _ _ _ _ _ is, withMerges, checkVars_interps_enc,
     ← checkVars_interps_enc _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
-  refine no_solution_of_checkVars hO hR hE hTW hok rfl h (fun gt hgt => hA gt ((instances_ok_interps gt).symm.trans hgt)) ?_ (hLS _) hit (hk _)
+  have := hKA (allInterps C { R0 with interps := is } Re)
+  simp only [withMerges] at this
+  refine no_solution_of_checkVars hO hR hE hTW hok rfl h hid ?_ (hLS _) hit (hk _)
     fun O1 h1 h2 h3 h4 => hno O1 h1 h2 h3 h4 _
   exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)
 

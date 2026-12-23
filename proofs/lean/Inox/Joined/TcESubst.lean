@@ -4,16 +4,15 @@ import Inox.Joined.LamTR
 # The type check under a substitution of the type parameters
 
 `tcE` of an expression at the substitution `[]` (its type parameters left as `TypeParameter`) and at
-a substitution `σ`, under any instances that `GTOk` accepts: the second type is the image of the
-first under `σ`, up to erasure (`tcE_subst`).
+a substitution `σ`, under any instances of the types that the program declares (`GTSig`): the second
+type is the image of the first under `σ`, up to erasure (`tcE_subst`).
 
 What it takes:
 - the types of the variables of the two contexts agree through `σ`, up to erasure;
 - the result types of the functions of the program, and the fields of its constructors, mention
   only their own type parameters (`closedTC`);
-- the interpretations of an uninterpreted function at type arguments and at their images have
-  result types that agree through `σ` (`InterpSubst`): nothing else relates them, as the
-  certificate gives one interpretation per instance.
+- the uninterpreted functions have declared types, whose results mention only their own type
+  parameters, and which their interpretations have (`SigsOk`).
 
 No check has to carry over: both typings are given, so only their types have to match.
 -/
@@ -189,13 +188,92 @@ their own type parameters. -/
 def closedTC (P : Program) : Bool :=
   (progFuns P).all fnRClosed && (pCs P).all (ctorClosedTC (pSs P))
 
-/-- The interpretations of an uninterpreted function at type arguments and at their images under
-`σ` have result types that agree through `σ`. -/
-def InterpSubst (P : Program) (σ : List (Id × Ty)) : Prop :=
-  ∀ f K f1 us1 ps1 pts1 r1 b1 f2 us2 ps2 pts2 r2 b2,
-    lookup_interpretation (pIs P) f K = .Ok (.Interpretation f1 us1 ps1 pts1 r1 b1) →
-    lookup_interpretation (pIs P) f (K.map (img σ)) = .Ok (.Interpretation f2 us2 ps2 pts2 r2 b2) →
-    erase r2 = img σ (erase r1)
+/-- What a program declares of an uninterpreted function: its type parameters, and the types of its
+parameters and of its result. -/
+abbrev USig : Type := Id → List Id × List Ty × Ty
+
+/-- The interpretations of `P` have the types that `S` declares, at their type arguments, and the
+result types that `S` declares mention only their own type parameters. -/
+def SigsOk (P : Program) (S : USig) : Prop :=
+  (∀ f, tpClosed (S f).1 (erase (S f).2.2) = true) ∧
+    ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ pIs P →
+      (S f).1.length = us.length ∧
+        erase_all pts = erase_all ((S f).2.1.map (esubst fun x => ((S f).1.zip us).lookup x)) ∧
+        erase r = erase (esubst (fun x => ((S f).1.zip us).lookup x) (S f).2.2)
+
+/-- The instances of `GT` have the types that the functions of `P`, or `S` for uninterpreted ones,
+declare, at their type arguments. Unlike `GTOk`, this doesn't ask that the bodies type check at these
+instances: type checks read the types of the instances alone, so generic bodies are typed with the
+instances that they call, even those that no interpretation is at, or that call others without end. -/
+def GTSig (P : Program) (S : USig) (GT : List (Callee × List Ty × List Ty × Ty)) : Prop :=
+  ∀ q ∈ GT, match q.1 with
+    | .DefinedFun g => ∃ nm tparams ids pts r body,
+        lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) ∧
+          tparams.length = q.2.1.length ∧
+          erase_all q.2.2.1 = erase_all (pts.map (esubst fun x => (tparams.zip q.2.1).lookup x)) ∧
+          erase q.2.2.2 = erase (esubst (fun x => (tparams.zip q.2.1).lookup x) r)
+    | .UninterpretedFun f => (S f).1.length = q.2.1.length ∧
+        erase_all q.2.2.1 = erase_all ((S f).2.1.map (esubst fun x => ((S f).1.zip q.2.1).lookup x)) ∧
+          erase q.2.2.2 = erase (esubst (fun x => ((S f).1.zip q.2.1).lookup x) (S f).2.2)
+
+theorem GTSig.fn {P : Program} {S : USig} {GT : List (Callee × List Ty × List Ty × Ty)}
+    (h : GTSig P S GT) {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {g : Id}
+    (hg : q.1 = .DefinedFun g) : ∃ nm tparams ids pts r body,
+      lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) ∧
+        tparams.length = q.2.1.length ∧
+        erase_all q.2.2.1 = erase_all (pts.map (esubst fun x => (tparams.zip q.2.1).lookup x)) ∧
+        erase q.2.2.2 = erase (esubst (fun x => (tparams.zip q.2.1).lookup x) r) := by
+  have := h q hq
+  rwa [hg] at this
+
+theorem GTSig.unint {P : Program} {S : USig} {GT : List (Callee × List Ty × List Ty × Ty)}
+    (h : GTSig P S GT) {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {f : Id}
+    (hf : q.1 = .UninterpretedFun f) : (S f).1.length = q.2.1.length ∧
+      erase_all q.2.2.1 = erase_all ((S f).2.1.map (esubst fun x => ((S f).1.zip q.2.1).lookup x)) ∧
+        erase q.2.2.2 = erase (esubst (fun x => ((S f).1.zip q.2.1).lookup x) (S f).2.2) := by
+  have := h q hq
+  rwa [hf] at this
+
+theorem gtSig_nil {P : Program} {S : USig} : GTSig P S [] := fun q hq => by cases hq
+
+theorem GTSig.append {P : Program} {S : USig} {GT GT' : List (Callee × List Ty × List Ty × Ty)}
+    (h : GTSig P S GT) (h' : GTSig P S GT') : GTSig P S (GT ++ GT') := fun q hq =>
+  (List.mem_append.1 hq).elim (h q) (h' q)
+
+theorem lookup_interpretation_spec : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
+    {f' : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {body : Expr},
+    lookup_interpretation is f tps = .Ok (.Interpretation f' us qs pts r body) →
+      f' = f ∧ us = tps ∧ Interpretation.Interpretation f' us qs pts r body ∈ is
+  | [], _, _, _, _, _, _, _, _, h => by simp [lookup_interpretation] at h
+  | .Interpretation g us ps pts r b :: is, f, tps, _, _, _, _, _, _, h => by
+    rw [lookup_interpretation] at h
+    split at h
+    · next hc => cases h; exact ⟨hc.1.symm, hc.2.symm, List.mem_cons_self⟩
+    · obtain ⟨h1, h2, h3⟩ := lookup_interpretation_spec h
+      exact ⟨h1, h2, List.mem_cons_of_mem _ h3⟩
+
+theorem erases_esubst_zip (xs : List Id) (us pts : List Ty) :
+    erase_all (pts.map (esubst fun x => (xs.zip us).lookup x)) =
+      erase_all (pts.map (esubst fun x => (xs.zip (erase_all us)).lookup x)) := by
+  induction pts with
+  | nil => rfl
+  | cons p pts ih =>
+    simp only [List.map_cons, erase_all, ih, List.cons.injEq, and_true]
+    rw [esubst, esubst, erase_tsubst_zip xs us (erase p)]
+
+/-- Instances whose bodies type check have the types that the program declares. -/
+theorem GTOk.sig {P : Program} {S : USig} (hS : SigsOk P S)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (h : GTOk P GT) : GTSig P S GT := by
+  intro q hq
+  rcases hk : q.1 with g | f <;> simp only
+  · obtain ⟨nm, tparams, ids, pts, r, body, hl, -, ⟨h1, h2, -, h3⟩, -⟩ := h.fn hq hk
+    exact ⟨nm, tparams, ids, pts, r, body, hl, h3, h1, h2⟩
+  · obtain ⟨-, f', us, ps, pts, r, body, hl, -, ⟨h1, h2⟩, -⟩ := h.unint hq hk
+    obtain ⟨rfl, rfl, hm⟩ := lookup_interpretation_spec hl
+    obtain ⟨e0, e1, e2⟩ := hS.2 _ _ _ _ _ _ hm
+    refine ⟨by rw [e0, erase_all_len], ?_, ?_⟩
+    · rw [h1, e1, ← erases_esubst_zip]
+    · rw [h2, e2, esubst, esubst, ← erase_tsubst_zip]
 
 theorem lookup_fun_mem' : ∀ {fs : List FunDef} {g : Id} {fd : FunDef}, lookup_fun fs g = .Ok fd → fd ∈ fs
   | [], _, _, h => by simp [lookup_fun] at h
@@ -216,7 +294,7 @@ theorem findK_spec {GT : List (Callee × List Ty × List Ty × Ty)} {k : Callee}
   exact ⟨q, hm, hp.1, ebeqs_sound hp.2, rfl⟩
 
 section Inst
-variable {P : Program} {GT0 GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+variable {P : Program} {S : USig} {GT0 GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
 
 theorem erase_esubst_zip' (xs : List Id) (us : List Ty) (r : Ty) :
     erase (esubst (fun x => (xs.zip us).lookup x) r) =
@@ -224,15 +302,15 @@ theorem erase_esubst_zip' (xs : List Id) (us : List Ty) (r : Ty) :
   erase_tsubst_zip xs us (erase r)
 
 /-- The result types of the instances of a function at type arguments and at their images. -/
-theorem inst_rel (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hcl : closedTC P = true) {g : Id} {tps : List Ty}
+theorem inst_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = true) {g : Id} {tps : List Ty}
     {Ts0 Ts : List Ty} {U0 U : Ty}
     (h0 : findInst GT0 g (erase_all (tps.map (esubst fun x => List.lookup x []))) = some (Ts0, U0))
     (h : findInst GT g (erase_all (tps.map (esubst fun x => σ.lookup x))) = some (Ts, U)) :
     erase U = img σ (erase U0) := by
   obtain ⟨q0, hq0, k0, K0, r0⟩ := findK_spec h0
   obtain ⟨q, hq, k, K, r⟩ := findK_spec h
-  obtain ⟨nm, tparams, ids, pts, rr, body, hl, -, ⟨-, e0, -, len0⟩, -⟩ := hGT0.fn hq0 k0
-  obtain ⟨nm', tparams', ids', pts', rr', body', hl', -, ⟨-, e, -, len⟩, -⟩ := hGT.fn hq k
+  obtain ⟨nm, tparams, ids, pts, rr, body, hl, len0, -, e0⟩ := hGT0.fn hq0 k0
+  obtain ⟨nm', tparams', ids', pts', rr', body', hl', len, -, e⟩ := hGT.fn hq k
   rw [hl] at hl'
   simp only [Result.Ok.injEq, FunDef.FunDef.injEq] at hl'
   obtain ⟨-, rfl, rfl, rfl, rfl, rfl⟩ := hl'
@@ -257,22 +335,29 @@ end Inst
 /-! ## Uninterpreted calls, selectors and contexts -/
 
 section More
-variable {P : Program} {GT0 GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+variable {P : Program} {S : USig} {GT0 GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
 
-theorem interp_rel (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hI : InterpSubst P σ) {f : Id} {tps : List Ty}
+theorem interp_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hS : SigsOk P S) {f : Id} {tps : List Ty}
     {Ts0 Ts : List Ty} {U0 U : Ty}
     (h0 : findInterp GT0 f (erase_all (tps.map (esubst fun x => List.lookup x []))) = some (Ts0, U0))
     (h : findInterp GT f (erase_all (tps.map (esubst fun x => σ.lookup x))) = some (Ts, U)) :
     erase U = img σ (erase U0) := by
   obtain ⟨q0, hq0, k0, K0, r0⟩ := findK_spec h0
   obtain ⟨q, hq, k, K, r⟩ := findK_spec h
-  obtain ⟨-, f1, us1, ps1, pts1, r1, b1, hl1, -, ⟨-, e1⟩, -⟩ := hGT0.unint hq0 k0
-  obtain ⟨-, f2, us2, ps2, pts2, r2, b2, hl2, -, ⟨-, e2⟩, -⟩ := hGT.unint hq k
-  rw [r0] at e1; rw [r] at e2
-  simp only at e1 e2
-  rw [K0] at hl1
-  rw [K, ann_map] at hl2
-  rw [e2, hI _ _ _ _ _ _ _ _ _ _ _ _ _ _ hl1 hl2, ← img_erase, ← e1, img_erase]
+  obtain ⟨len0, -, e0⟩ := hGT0.unint hq0 k0
+  obtain ⟨-, -, e⟩ := hGT.unint hq k
+  have hc := hS.1 f
+  rw [r] at e; rw [r0] at e0
+  simp only at e e0
+  have hlen : (S f).1.length = (erase_all (tps.map (esubst fun x => List.lookup x []))).length := by
+    rw [← K0, erase_all_len]; exact len0
+  have h1 : erase U = img σ (Inox.Local.tsubst (fun x => ((S f).1.zip
+      (erase_all (tps.map (esubst fun x => List.lookup x [])))).lookup x) (erase (S f).2.2)) := by
+    rw [e, erase_esubst_zip', K, ann_map, comp σ (S f).1 _ hlen _ hc]
+  have h2 : img σ (erase U0) = img σ (Inox.Local.tsubst (fun x => ((S f).1.zip
+      (erase_all (tps.map (esubst fun x => List.lookup x [])))).lookup x) (erase (S f).2.2)) := by
+    rw [e0, erase_esubst_zip', img_erase, K0]
+  exact h1.trans h2.symm
 
 theorem same_arity_len : ∀ {xs : List Id} {ts : List Ty}, same_arity xs ts = true → xs.length = ts.length
   | [], [], _ => rfl
@@ -455,7 +540,7 @@ local macro "rsub " x:term : tactic => `(tactic| (
   on_goal 1 => first
     | (simp [hx, sc1, sc2, isTy] at h; done)
     | (simp only [hx] at h; (repeat' split at h) <;> simp_all [sc1, sc2, isTy])
-  obtain rfl := tcE_rel hGT0 hGT hcl hI $x Γ0 Γ X0 X hC hx0 hx
+  obtain rfl := tcE_rel hGT0 hGT hcl hS $x Γ0 Γ X0 X hC hx0 hx
   rw [hx0] at h0; rw [hx] at h))
 
 set_option hygiene false in
@@ -469,7 +554,7 @@ local macro "rlist " x:term : tactic => `(tactic| (
   on_goal 1 => first
     | (simp [hx] at h; done)
     | (simp only [hx] at h; (repeat' split at h) <;> simp_all)
-  obtain rfl := tcL_rel hGT0 hGT hcl hI $x Γ0 Γ X0 X hC hx0 hx
+  obtain rfl := tcL_rel hGT0 hGT hcl hS $x Γ0 Γ X0 X hC hx0 hx
   rw [hx0] at h0; rw [hx] at h))
 
 set_option hygiene false in
@@ -488,7 +573,7 @@ local macro "rfin" : tactic => `(tactic| (
     simp_all [img_esubst, img_esubsts, img_nil, img_erase, erase_img, img_comp_erase, List.map_map,
       esubst_none, map_img_esubst_none]))
 
-variable {P : Program} {GT0 GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+variable {P : Program} {S : USig} {GT0 GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
 
 set_option maxHeartbeats 10000000 in
 set_option linter.unusedSimpArgs false in
@@ -496,9 +581,9 @@ set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
 set_option linter.unnecessarySeqFocus false in
 mutual
-/-- **The type check at `σ` of an expression typed at `[]`**: under instances that `GTOk`
-accepts, in contexts that agree through `σ`, the second type is the image of the first. -/
-theorem tcE_rel (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hcl : closedTC P = true) (hI : InterpSubst P σ) :
+/-- **The type check at `σ` of an expression typed at `[]`**: under instances of
+the types that the program declares (`GTSig`), in contexts that agree through `σ`, the second type is the image of the first. -/
+theorem tcE_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = true) (hS : SigsOk P S) :
     ∀ (e : Expr) (Γ0 Γ : List (Id × Ty)) (T0 T : Ty), CtxR σ Γ0 Γ →
       tcE (pCs P) (pSs P) GT0 [] Γ0 e = some T0 → tcE (pCs P) (pSs P) GT σ Γ e = some T → T = img σ T0
   | .Assume a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
@@ -514,7 +599,7 @@ theorem tcE_rel (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hcl : closedTC P = true) 
   | .Let y v b, Γ0, Γ, T0, T, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub v
-    exact tcE_rel hGT0 hGT hcl hI b _ _ T0 T (hC.cons y (erase_img σ X0)) h0 h
+    exact tcE_rel hGT0 hGT hcl hS b _ _ T0 T (hC.cons y (erase_img σ X0)) h0 h
   | .Application a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
@@ -525,7 +610,7 @@ theorem tcE_rel (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hcl : closedTC P = true) 
     obtain ⟨B0, hb0, rfl⟩ := Option.map_eq_some_iff.1 h0
     obtain ⟨B, hb, rfl⟩ := Option.map_eq_some_iff.1 h
     rw [ann_map] at hb
-    obtain rfl := tcE_rel hGT0 hGT hcl hI b _ _ B0 B (hC.zip_append _ _) hb0 hb
+    obtain rfl := tcE_rel hGT0 hGT hcl hS b _ _ B0 B (hC.zip_append _ _) hb0 hb
     rw [img_fun, ann_map]
   | .Forall a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
     simp only [tcE] at h0 h
@@ -541,7 +626,7 @@ theorem tcE_rel (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hcl : closedTC P = true) 
     have hT0 : T0 = erase U0 := by (repeat' split at h0) <;> simp_all
     have hT : T = erase U := by (repeat' split at h) <;> simp_all
     subst hT0 hT
-    exact interp_rel hGT0 hGT hI hf0 hf
+    exact interp_rel hGT0 hGT hS hf0 hf
   | .Error, Γ0, Γ, T0, T, hC, h0, h => by simp [tcE] at h0
   | .FunctionInvocation g tps args, Γ0, Γ, T0, T, hC, h0, h => by
     simp only [tcE] at h0 h
@@ -565,10 +650,10 @@ theorem tcE_rel (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hcl : closedTC P = true) 
       simp only [img_bool, hbb, ite_true] at h0 h
       by_cases het : isError t = true
       · simp only [het, ite_true] at h0 h
-        exact tcE_rel hGT0 hGT hcl hI f _ _ T0 T hC h0 h
+        exact tcE_rel hGT0 hGT hcl hS f _ _ T0 T hC h0 h
       · by_cases hef : isError f = true
         · simp only [het, hef, ite_true, Bool.false_eq_true, ite_false] at h0 h
-          exact tcE_rel hGT0 hGT hcl hI t _ _ T0 T hC h0 h
+          exact tcE_rel hGT0 hGT hcl hS t _ _ T0 T hC h0 h
         · simp only [het, hef, Bool.false_eq_true, ite_false] at h0 h
           rsub t
           rsub f
@@ -1038,7 +1123,7 @@ theorem tcE_rel (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hcl : closedTC P = true) 
     simp only [tcE] at h0 h
     rfin
 /-- `tcE_rel` of each expression. -/
-theorem tcL_rel (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hcl : closedTC P = true) (hI : InterpSubst P σ) :
+theorem tcL_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = true) (hS : SigsOk P S) :
     ∀ (es : List Expr) (Γ0 Γ : List (Id × Ty)) (Ts0 Ts : List Ty), CtxR σ Γ0 Γ →
       tcL (pCs P) (pSs P) GT0 [] Γ0 es = some Ts0 → tcL (pCs P) (pSs P) GT σ Γ es = some Ts →
       Ts = Ts0.map (img σ)
@@ -1052,22 +1137,22 @@ theorem tcL_rel (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hcl : closedTC P = true) 
 end
 
 /-- **The type check under a substitution of the type parameters.** -/
-theorem tcE_subst (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hcl : closedTC P = true) (hI : InterpSubst P σ)
+theorem tcE_subst (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = true) (hS : SigsOk P S)
     (e : Expr) {Γ0 Γ : List (Id × Ty)} {T0 T : Ty}
     (hC : ∀ x U0 U, ibVarTy Γ0 x = some U0 → ibVarTy Γ x = some U →
       erase U = erase (esubst (fun y => σ.lookup y) U0))
     (h0 : tcE (pCs P) (pSs P) GT0 [] Γ0 e = some T0) (h : tcE (pCs P) (pSs P) GT σ Γ e = some T) :
     T = erase (esubst (fun y => σ.lookup y) T0) :=
-  tcE_rel hGT0 hGT hcl hI e Γ0 Γ T0 T hC h0 h
+  tcE_rel hGT0 hGT hcl hS e Γ0 Γ T0 T hC h0 h
 
 /-- `tcE_subst` of each expression. -/
-theorem tcL_subst (hGT0 : GTOk P GT0) (hGT : GTOk P GT) (hcl : closedTC P = true) (hI : InterpSubst P σ)
+theorem tcL_subst (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = true) (hS : SigsOk P S)
     (es : List Expr) {Γ0 Γ : List (Id × Ty)} {Ts0 Ts : List Ty}
     (hC : ∀ x U0 U, ibVarTy Γ0 x = some U0 → ibVarTy Γ x = some U →
       erase U = erase (esubst (fun y => σ.lookup y) U0))
     (h0 : tcL (pCs P) (pSs P) GT0 [] Γ0 es = some Ts0) (h : tcL (pCs P) (pSs P) GT σ Γ es = some Ts) :
     Ts = Ts0.map fun T0 => erase (esubst (fun y => σ.lookup y) T0) :=
-  tcL_rel hGT0 hGT hcl hI es Γ0 Γ Ts0 Ts hC h0 h
+  tcL_rel hGT0 hGT hcl hS es Γ0 Γ Ts0 Ts hC h0 h
 
 
 end Inox.Joined

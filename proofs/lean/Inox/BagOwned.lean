@@ -35,7 +35,7 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.Typing
 
 /-- The types whose values are typed by their kind alone: integers, booleans, unit, rounding modes,
-and tuples of these. -/
+bit vectors and floating-point numbers, whose kinds have their widths, and tuples of these. -/
 inductive FlatTy : Ty → Prop where
   | int : FlatTy .IntegerType
   | bool : FlatTy .BooleanType
@@ -44,6 +44,8 @@ inductive FlatTy : Ty → Prop where
   | char : FlatTy .CharType
   | real : FlatTy .RealType
   | string : FlatTy .StringType
+  | bv (sg : Bool) (w : Int) : FlatTy (.BVType sg w)
+  | fp {e m : Int} (he : 1 ≤ e) (hm : 2 ≤ m) : FlatTy (.FPType e m)
   | tupleNil : FlatTy (.TupleType [])
   | tupleCons {t : Ty} {ts : List Ty} (h : FlatTy t) (hr : FlatTy (.TupleType ts)) :
       FlatTy (.TupleType (t :: ts))
@@ -64,7 +66,8 @@ inductive Exact (S : Sig) (T0 : Nat → Ty) (κ : Nat → Kind) (D : Nat → Pro
       Exact S T0 κ D (.TupleType (t :: ts)) (.tuple (k :: ks))
 
 theorem FlatTy.enc {N : Names} : ∀ {T : Ty}, FlatTy T → encTy N T = T
-  | _, .int | _, .bool | _, .unit | _, .rm | _, .char | _, .real | _, .string => rfl
+  | _, .int | _, .bool | _, .unit | _, .rm | _, .char | _, .real | _, .string
+  | _, .bv _ _ | _, .fp _ _ => rfl
   | _, .tupleNil => by simp only [encTy, encTys]
   | _, .tupleCons h hr => by
     have e := hr.enc (N := N)
@@ -77,9 +80,9 @@ variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value →
 
 /-- A primitive value of a class whose values are all of its type. -/
 private theorem prim_typed (hO : O.Sound) {env : Env} {T : Ty} {v : Value}
-    (hT : T = .UnitType ∨ T = .RoundingModeType ∨ T = .CharType ∨ T = .RealType ∨ T = .StringType)
+    (hT : (∃ sg w, T = .BVType sg w) ∨ (∃ e m, 1 ≤ e ∧ 2 ≤ m ∧ T = .FPType e m) ∨ T = .UnitType ∨ T = .RoundingModeType ∨ T = .CharType ∨ T = .RealType ∨ T = .StringType)
     (h : Rel O P N R E T0 S (pureKind S.paramKind T) v v') : O.has_type P env v' T = true := by
-  rcases hT with rfl | rfl | rfl | rfl | rfl <;> simp only [pureKind] at h <;>
+  rcases hT with ⟨_, _, rfl⟩ | ⟨e, m, he, hm, rfl⟩ | rfl | rfl | rfl | rfl | rfl <;> simp only [pureKind] at h <;>
   · cases h with
     | prim _ _ h =>
       rw [hO.has_type _ _ _ _ (by wf_leaf)]
@@ -97,11 +100,13 @@ theorem flat_typed (hO : O.Sound) (hT : O.Answered) {env : Env} :
     simp only [pureKind] at h
     cases h
     exact hO.det Oracle.Det.bool
-  | _, .unit, _, _, h => prim_typed hO (.inl rfl) h
-  | _, .rm, _, _, h => prim_typed hO (.inr (.inl rfl)) h
-  | _, .char, _, _, h => prim_typed hO (.inr (.inr (.inl rfl))) h
-  | _, .real, _, _, h => prim_typed hO (.inr (.inr (.inr (.inl rfl)))) h
-  | _, .string, _, _, h => prim_typed hO (.inr (.inr (.inr (.inr rfl)))) h
+  | _, .unit, _, _, h => prim_typed hO (by simp) h
+  | _, .rm, _, _, h => prim_typed hO (by simp) h
+  | _, .char, _, _, h => prim_typed hO (by simp) h
+  | _, .real, _, _, h => prim_typed hO (by simp) h
+  | _, .string, _, _, h => prim_typed hO (by simp) h
+  | _, .bv _ _, _, _, h => prim_typed hO (.inl ⟨_, _, rfl⟩) h
+  | _, .fp he hm, _, _, h => prim_typed hO (.inr (.inl ⟨_, _, he, hm, rfl⟩)) h
   | _, .tupleNil, _, _, h => by
     simp only [pureKind, pureKinds] at h
     cases h
@@ -194,7 +199,8 @@ open Inox.Semantics Inox.Encoded
 /-- Whether a type is of `FlatTy`. -/
 def flatTyCheck : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .RoundingModeType | .CharType | .RealType
-  | .StringType => true
+  | .StringType | .BVType _ _ => true
+  | .FPType e m => decide (1 ≤ e) && decide (2 ≤ m)
   | .TupleType [] => true
   | .TupleType (t :: ts) => flatTyCheck t && flatTyCheck (.TupleType ts)
   | _ => false
@@ -207,11 +213,14 @@ theorem flatTyCheck_sound : ∀ {T : Ty}, flatTyCheck T = true → FlatTy T
   | .CharType, _ => .char
   | .RealType, _ => .real
   | .StringType, _ => .string
+  | .BVType _ _, _ => .bv _ _
+  | .FPType _ _, h => by
+    simp only [flatTyCheck, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact .fp h.1 h.2
   | .TupleType [], _ => .tupleNil
   | .TupleType (t :: ts), h => by
     simp only [flatTyCheck, Bool.and_eq_true] at h
     exact .tupleCons (flatTyCheck_sound h.1) (flatTyCheck_sound h.2)
-  | .BVType _ _, h | .FPType _ _, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
   | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h
   | .PropType, h => by simp [flatTyCheck] at h
