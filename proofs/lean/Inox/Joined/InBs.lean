@@ -34,7 +34,6 @@ theorem ctx_inBs : (L.withInBs bs).ctx R = L.ctx R := rfl
 
 theorem wkeys_inBs : (L.withInBs bs).wkeys R = L.wkeys R := rfl
 
-theorem wg_inBs : (L.withInBs bs).wg R = L.wg R := rfl
 
 theorem qdOf_inBs : qdOf R r (L.withInBs bs) = qdOf R r L := rfl
 
@@ -147,7 +146,7 @@ set_option maxHeartbeats 1000000 in
 theorem truthDefOk_inBs : truthDefOk R r (L.withInBs bs) = truthDefOk R r L := by
   funext q
   unfold truthDefOk truthDef
-  simp only [truth_inBs, sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs, plowTo_inBs, wg_inBs,
+  simp only [truth_inBs, sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs, plowTo_inBs,
     qdOf_inBs, lowM_inBs]
   rfl
 
