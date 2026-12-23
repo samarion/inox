@@ -17,33 +17,34 @@ mutual
 datatypes of `dk`. Reals and strings aren't of such types, as those that aren't normalized have the
 SMT values of others, and neither are sets and maps, whose SMT values have the types of their
 elements. -/
-def keyTyOk (τs : List (Id × Id)) (dk : Id → Bool) : Ty → Bool
+def keyTyOk (τs : List (Id × Id)) (dk : Id → List Ty → Bool) : Ty → Bool
   | .IntegerType | .BooleanType | .BVType _ _ | .CharType | .UnitType | .FPType _ _ => true
   | .TypeParameter a => (τs.lookup a).isSome
-  | .ADTType s [] => dk s
+  | .ADTType s Us => dk s Us
   | .RefinementType _ T _ => keyTyOk τs dk T
   | .TupleType Ts => keyTysOk τs dk Ts
   | _ => false
 /-- `keyTyOk` of each type. -/
-def keyTysOk (τs : List (Id × Id)) (dk : Id → Bool) : List Ty → Bool
+def keyTysOk (τs : List (Id × Id)) (dk : Id → List Ty → Bool) : List Ty → Bool
   | [] => true
   | T :: Ts => keyTyOk τs dk T && keyTysOk τs dk Ts
 end
 
 mutual
-/-- The types of the keys of the maps in `A` are of `keyTyOk`, and its type parameters have a
-datatype. -/
-def mapKeysOk (τs : List (Id × Id)) (dk : Id → Bool) : Ty → Bool
+/-- The types of the keys of the maps in `A` are of `keyTyOk`, its type parameters have a datatype,
+and its datatypes are of `md`. -/
+def mapKeysOk (τs : List (Id × Id)) (dk md : Id → List Ty → Bool) : Ty → Bool
   | .TypeParameter a => (τs.lookup a).isSome
-  | .RefinementType _ T _ => mapKeysOk τs dk T
-  | .TupleType Ts => mapsKeysOk τs dk Ts
-  | .SetType A => mapKeysOk τs dk A
-  | .MapType A B => keyTyOk τs dk A && mapKeysOk τs dk B
+  | .ADTType s Us => md s Us
+  | .RefinementType _ T _ => mapKeysOk τs dk md T
+  | .TupleType Ts => mapsKeysOk τs dk md Ts
+  | .SetType A => mapKeysOk τs dk md A
+  | .MapType A B => keyTyOk τs dk A && mapKeysOk τs dk md B
   | _ => true
 /-- `mapKeysOk` of each type. -/
-def mapsKeysOk (τs : List (Id × Id)) (dk : Id → Bool) : List Ty → Bool
+def mapsKeysOk (τs : List (Id × Id)) (dk md : Id → List Ty → Bool) : List Ty → Bool
   | [] => true
-  | T :: Ts => mapKeysOk τs dk T && mapsKeysOk τs dk Ts
+  | T :: Ts => mapKeysOk τs dk md T && mapsKeysOk τs dk md Ts
 end
 
 end Inox.Joined

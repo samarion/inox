@@ -179,12 +179,17 @@ side the quantifier is on.
   `guardUp_link` proves `GuardUp` for all of them at once: the symbol holds of `w` where `w` has
   the SMT value of a lowering of a value of the type (`typingGS`), and a value of a plain sort
   (`plainQField`) is given by its SMT value (`trV_inj_plain`), so `w` is that lowering.
-  One rule covers every type of elements (`Link.guardElem`, `guardUp_ek`): refinements, datatypes,
-  type parameters, and tuples, sets and maps of these, at any depth. The value `v` of the type and
-  `w` are related by the kind of the type (`ek_right`), by induction on the type: tuples by their
-  components, sets by their members, and maps by their lookups, as equal SMT maps give the same
-  value at each key. The keys of `w` are what values are lowered to (`keysAt_ek`), and the keys of
-  the maps are of types whose values are told apart by their SMT values (`keyTyOk`).
+  One rule covers every type of elements (`Link.guardElem`, `guardUp_ek`): refinements, datatypes
+  at type arguments, type parameters, and tuples, sets and maps of these, at any depth. The value
+  `v` of the type and `w` are related by the kind of the type (`ek_right`), by induction on the
+  type: tuples by their components, sets by their members, and maps by their lookups, as equal SMT
+  maps give the same value at each key. The keys of `w` are what values are lowered to
+  (`entries_ek`), and the keys of the maps are of types whose values are told apart by their SMT
+  values (`keyTyOk`).
+  Of the datatypes in the type, the rule asks that their values are what the values of the input
+  are lowered to (`DataRight`, `DataKey`, `DataUp`). For those that are lowered along the types of
+  their fields (`Link.kd`), whose fields may have sets and maps in them, that follows from the rule
+  for the types of the fields, by induction on the size of the value (`KindRight`, `GuardLink`).
 - **A quantifier that fails** has a witness, a value of the types of its parameters, so the guard
   only has to hold of a value of the type. `typedGuardsOk` takes any conjunction of assumptions
   that `unfTypingOk` accepts of one of the parameters, for quantifiers of Boolean bodies
@@ -325,8 +330,9 @@ reader, `Link.choose` and `queryOf`) show what the function has to produce, beyo
   for each parameter, with the counterexample meaning that the certificate gives (`cx`). The
   lowering lowers `¬ ∀ x. p` to `¬ p[x ↦ c]` with `c` named by the certificate, and `lowerSol`
   extends the lowered solution with a counterexample, which exists because the input's `¬ ∀`
-  holds. This is the one place where `lowerSol` is not `map lowerV`; it replaces `ω`, `skolemVars`
-  and `fwits`.
+  holds. The value of such a variable is what the value of the parameter is lowered to at its
+  type, for every type of elements (`Link.wits`), or its code at a type of functions. This is
+  the one place where `lowerSol` is not `map lowerV`; it replaces `ω`, `skolemVars` and `fwits`.
 - Booleans of the query that the template introduces (`litOk`) are blockers and literals of
   quantifiers; with the meanings of the `where`, they are lowered from the input like any other
   subterm: a blocker is the condition of its path.

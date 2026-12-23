@@ -2868,6 +2868,11 @@ def holdsCheck (S : LSig) (bx : Expr → Bool) (Pi : Program) (qd : Id → Bool)
 def Link.witData (L : Link) (R : InputRead) (s : Id) : Bool :=
   L.elemData R s && tcvTy R.sorts (tcvSorts R.ctors R.sorts) (.ADTType s [])
 
+/-- The datatypes of the elements of the parameters that variables of the query witness: those of
+`witData`, and those, at type arguments, that are lowered along the types of their fields. -/
+def Link.witDs (L : Link) (R : InputRead) : Insts :=
+  { L.ins R with has := L.witData R, rich := L.richAt R }
+
 omit [Inox.Bridge.FunTyping] in
 theorem witKinds_base : ∀ Ts : List Ty, witKinds (Ts.map baseTy) = witKinds Ts
   | [] => rfl
@@ -2895,7 +2900,7 @@ theorem witKindT_witTy {T : Ty} (h : (witKindT T).isSome = true) :
 `lowC`, at the kinds of `ekOf`. -/
 def Link.wits (L : Link) (R : InputRead) : Wits where
   fns := L.wg R
-  ek T := if (witKindT T).isSome then none else ekOf L.τ (L.witData R) T
+  ek T := if (witKindT T).isSome then none else ekOf L.τ (L.witDs R) T
   ek_wit U h := ⟨by simp [h], by simp [witKindT_witTy h]⟩
   ek_fn As B := by simp [ekOf]
   ek_pi ps B := by simp [ekOf]
@@ -4982,7 +4987,7 @@ theorem witTyOk_cases {D : List Data} {R : InputRead} {L : Link} {y : Id} {T' T 
   · next hk => exact .inl ⟨by simpa using hk, h⟩
 
 theorem Link.wits_ek {R : InputRead} {L : Link} {T : Ty} {k : LK} (h : (L.wits R).ek T = some k) :
-    ekOf L.τ (L.witData R) T = some k := by
+    ekOf L.τ (L.witDs R) T = some k := by
   simp only [Link.wits] at h
   split at h
   · cases h
@@ -5535,12 +5540,42 @@ def guardedSorts (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Bool :=
   qdOf R r L s && S.contains s && S.all (plainData (dataOf r) S)
 
 /-- The datatypes of the elements of the parameters that typing symbols guard: those of `elemData`
-whose values Inox types as `OfTy` does, matched with a sort of `guardedSorts` that `lowM` pairs with
-them. -/
+whose values Inox types as `OfTy` does, matched with a sort of `guardedSorts`. -/
 def Link.guardData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) : Bool :=
   L.elemData R s && tcvTy R.sorts (tcvSorts R.ctors R.sorts) (.ADTType s []) &&
-    guardedSorts R r L (lowData L.μ s) && (lowM R r L).any fun (s0, Ts, s') =>
-      s0 == s && Ts.isEmpty && s' == lowData L.μ s
+    guardedSorts R r L (lowData L.μ s [])
+
+/-- The datatypes of the elements of the parameters that typing symbols guard: those of `guardData`,
+and those, at type arguments, that are lowered along the types of their fields. -/
+def Link.guardDs (L : Link) (R : InputRead) (r : TermSteps) : Insts :=
+  { L.ins R with has := L.guardData R r, rich := L.richAt R }
+
+/-- The instances of datatypes of `kd` that `chk` accepts, where it is given the instances that it
+accepts. -/
+def Link.instFix (L : Link) (chk : (Id → List Ty → Bool) → Id → List Ty → Bool) :
+    Id → List Ty → Bool :=
+  let mem := fun (l : List (Id × List Ty)) s tps =>
+    l.any fun p => p.1 == s && Inox.Lowered.tysEqB p.2 tps
+  mem (filterFix (fun l p => chk (mem l) p.1 p.2) (L.kd.length + 1) L.kd)
+
+/-- The types of the fields of every constructor of the datatype `s` at the type arguments `tps`
+are of `ok`. -/
+def fieldsAll (R : InputRead) (s : Id) (tps : List Ty) (ok : List Ty → Bool) : Bool :=
+  R.ctors.all fun | .Constructor c s0 _ => s0 != s || ok (fieldsAt R.ctors R.sorts s tps c)
+
+/-- The datatypes, at type arguments, of the keys of maps: the types of their fields are of
+`keyTyOk`, and the constructors of the datatype of the query that they are lowered to are those of
+their constructors. -/
+def Link.keyData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
+  L.kdOk R && L.instFix (fun dk s tps => fieldsAll R s tps (keyTysOk L.τs dk) &&
+    (dataOf r).all fun d => d.name != lowData L.μ s tps || d.ctors.all fun p =>
+      R.ctors.any fun | .Constructor c _ _ => (match lookup_ctor R.ctors c with
+          | .Ok (.Constructor c0 s0 _) => c0 == c && s0 == s
+          | _ => false) && (L.sig R).ctors c (erase_all tps) == some p.1) s tps
+
+/-- The datatypes, at type arguments, whose fields have maps of keys of `keyTyOk`. -/
+def Link.mapData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
+  L.kdOk R && L.instFix (fun md s tps => fieldsAll R s tps (mapsKeysOk L.τs (L.keyData R r) md)) s tps
 
 /-- The sort of a parameter of a type `T` of elements (`ekOf`) whose values a typing symbol guards,
 and the kind of these values: the type that `T` is lowered to (`lowTy`), whose values the program of
@@ -5549,9 +5584,10 @@ the query types with an answer, as its datatypes have fields refined only by pre
 def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
   let D := dataOf r
   let A := lowTy L.τs L.μ T
-  match ekOf L.τ (L.guardData R r) T with
+  match ekOf L.τ (L.guardDs R r) T with
   | some k =>
-    if ekTyOk D L.τ L.τs L.μ T && mapKeysOk L.τs (fun _ => false) T &&
+    if ekTyOk D L.τ L.τs L.μ T && mapKeysOk L.τs (L.keyData R r)
+          (fun s tps => !L.richAt R s tps || L.mapData R r s tps) T &&
         Inox.Bridge.fieldTyN (Inox.Bridge.simpleNames D) A &&
         (L.refinements R).all (fun r => Inox.Input.pureExprCheck r.2.2.1 r.2.2.2) &&
         Inox.Bridge.simpleDataN (Inox.Bridge.simpleNames D) D && foDataCheck D

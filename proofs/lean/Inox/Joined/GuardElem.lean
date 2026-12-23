@@ -18,7 +18,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Simplified (OfTy OfTys)
 
 /-- A type that has a kind of elements is not one of function values. -/
-theorem ekOf_isFnTy {τ : List (Id × Id)} {ds : Id → Bool} :
+theorem ekOf_isFnTy {τ : List (Id × Id)} {ds : Insts} :
     ∀ {A : Ty} {k : LK}, ekOf τ ds A = some k → isFnTy A = false
   | .RefinementType _ T _, _, h => ekOf_isFnTy (A := T) h
   | .FunctionType _ _, _, h | .PiType _ _, _, h => by simp [ekOf] at h
@@ -91,18 +91,21 @@ value of `T` is lowered to. -/
 theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P) {D : List Data} (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {S : LSig} {C C' : Codes} {Cd : Id → Value → Prop} {CT : DCodes} {cd : Ty → Value → Int}
-    {τ τs : List (Id × Id)} {ds dk E : Id → Bool} {M : List (Ty × Id)} {ns : List Id}
-    (hd : ∀ s, ds s = true → ∀ v, O.has_type Ps (.Env [] []) v (.ADTType s []) = true →
-      OfTy (pCs Ps) (pSs Ps) (.ADTType s []) v)
-    (hR : DataRight D S.cmap C CT O Ps ds dk M) (hU : DataUp O P S.cmap C CT τ τs ds M)
-    (hE : ElCtors E S.kinds) (hdE : ∀ s, ds s = true → E s = true)
-    (hK : ∀ c d c', S.cmap c = some c' → S.cmap d = some c' → c = d)
+    {τ τs : List (Id × Id)} {ds : Insts} {dk md : Id → List Ty → Bool} {E : Id → Bool}
+    {M : List (Ty × Id)} {ns : List Id}
+    (hd : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → ∀ v,
+      O.has_type Ps (.Env [] []) v (.ADTType s Us) = true → OfTy (pCs Ps) (pSs Ps) (.ADTType s Us) v)
+    (hR : ∀ n, DataRight D S.cmap C CT O P (pCs Ps) (pSs Ps) τ ds md M n)
+    (hk0 : ∀ n, DataKey D S.cmap C CT τ ds dk M n)
+    (hU : ∀ n, DataUp O P S.cmap C CT τ τs ds dk M n)
+    (hE : ElCtors E S.kinds)
+    (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → elK E e = true)
+    (hK : ∀ c tps d tps' c', S.cmap c tps = some c' → S.cmap d tps' = some c' → c = d)
     (hne : ∀ c, sort_equality P c = none)
-    (hDt : DataHas cd Cd S.cmap C CT (pCs Ps) (pSs Ps) ds)
-    (hDV : ∀ s, ds s = true → ∀ y, Rep (pCs Ps) (pSs Ps) (.ADTType s []) y →
-      HasV D (lowerT (pCs Ps) (pSs Ps) cd S.cmap (.ADTType s []) y) (.ADTType (lowData M s) []))
+    (hDt : DataHas cd Cd S.cmap C CT (pCs Ps) (pSs Ps) τ τs M ds)
+    (hDV : DataHasV cd S.cmap (pCs Ps) (pSs Ps) D τ τs M ds)
     (hns : fieldDataN ns D = true) {g : Id} {T : Ty} {k : LK} (hk : ekOf τ ds T = some k)
-    (hok : ekTyOk D τ τs M T = true) (hm : mapKeysOk τs dk T = true)
+    (hok : ekTyOk D τ τs M T = true) (hm : mapKeysOk τs dk md T = true)
     (hn : fieldTyN ns (lowTy τs M T) = true)
     (hwf : ∀ E w, O.WF (.has_type P E w (lowTy τs M T))) (hcl : closedIn 100 [] T = true)
     (hG : G g = some (typingGS D O Ps S.cmap C' (.Env [] []) k T)) :
@@ -115,10 +118,11 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
   obtain ⟨v', htr, k2, hlk, v, ht, hvk⟩ :=
     typingGS_true (ekOf_isFnTy hk) (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
   cases like_eq (noFn_foK (elK_foK hel)) hlk
-  have hvw := ek_right hO hTW hD hF hd hR hE.fo hdE hK hDt hDV hk hok hm ht
-    (vk_elK_codes (C' := C) (CT' := CT) hE hel hvk) htr hw
-    (keysAt_ek hO hTP hU hK hE hdE hne hk (mapKeysOk_up hm) hwt)
-  refine ⟨v, hTW.not_false (q := .has_type Ps E0 v T) ?_, ek_has hDt hk (ek_ofTy hO hTW hd hk ht), hvw⟩
+  have hof := ek_ofTy hO hTW hd hk ht
+  have hvw := ek_right hO hTW hD hF (hR _) hk0 (hU _) hE hdE hK hne
+    (elLow_of hF hK ⟨E, fun s Us e h => elK_foK (hdE s Us e h), hE.fo⟩ hDt hDV) hk hok hm
+    (Nat.lt_succ_self _) hof (vk_elK_codes (C' := C) (CT' := CT) hE hel hvk) htr hw hwt
+  refine ⟨v, hTW.not_false (q := .has_type Ps E0 v T) ?_, ek_has hDt hk hof, hvw⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0
