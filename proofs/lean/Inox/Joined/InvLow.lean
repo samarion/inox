@@ -122,7 +122,7 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
     (hPS : PartialOk Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
     (hS0 : (L.sig R).tenv = [])
     (hS : SigOk (dataOf r) (sigsR r))
-    (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
+    (hEq : ∀ e ∈ funEqs r, EqBody G O (programWithR (dataOf r) Rf r.equations extra fe)
       (dataOf r) (sigsR r) e) :
     ∀ s g, invLowFnW kd ok R r L s = some g → ∀ E2 w w', O.has_type R.program E2 w (.ADTType s []) = true →
       Has (L.sig R).kinds Cd (kd s) w → VK (L.sig R).cmap C (kd s) w w' CT →
@@ -189,8 +189,8 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
             (Nat.lt_succ_self _) sg hsgS (hsgn ▸ hgT) B hps hvB (env_types (env_bind E1 y
               (w')))
           have hfree : ∀ f ∈ totalFns (dataOf r) (funEqs r), G f = none := fun f hf => by
-            obtain ⟨e', he', hname', -⟩ := totalFns_spec hf
-            exact hname' ▸ (hEq e' he').2.1.1
+            obtain ⟨e', he', hname', ht'⟩ := totalFns_spec hf
+            exact hname' ▸ ((hEq e' he').hasBodyW (answered_of_unfolds (unfolds_of_totEq ht'))).1
           have hrG := hr G hfree
           have hrN := hr noGraph fun _ _ => rfl
           have hr0 : r0 = .BoolV true := by
@@ -259,7 +259,7 @@ theorem invLow_sound {G Gs : Graph} [G.Unfolds] {O : Oracle} {R : InputRead} {r 
     (hPS : PartialOk Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
     (hS0 : (L.sig R).tenv = [])
     (hS : SigOk (dataOf r) (sigsR r))
-    (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
+    (hEq : ∀ e ∈ funEqs r, EqBody G O (programWithR (dataOf r) Rf r.equations extra fe)
       (dataOf r) (sigsR r) e)
     (hVR : ∀ {T B : Ty} {E : Env} {v u w' : Value}, O.has_type R.program E v T = true →
       fieldTyOk L.μ (O.resolve (env_types E) T) B = true → RepV C.rep v u →

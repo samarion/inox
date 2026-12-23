@@ -38,12 +38,13 @@ def defBody (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
 
 /-- The calls among the terms `C` of functions of equations, each with a guard where the calls of the
 function's body have values, given that those of `J` have some where their guards hold, and where the
-assumptions of the body and the checks of the refinements of its result hold (`defConds`). -/
+assumptions of the body and the checks of the refinements of its result hold (`defConds`). The calls
+of functions that the graph may answer (`Equation.answered`) are left out. -/
 def defCalls (r : TermSteps) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
     List (SmtTerm × SmtTerm) :=
   if realFreeB (dataOf r) then C.filterMap fun c => match defEq r c with
     | some e =>
-      if decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) &&
+      if !e.answered && decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) &&
           argsTyped (dataOf r) (smtArgs c) ((sigOf e).params.map Prod.snd) then
         let G := defConds (dataOf r) (sigsR r) J e (smtArgs c)
         if G.contains (.Boolean true) then none else some (guardOf G, c)
@@ -225,7 +226,7 @@ variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P 
 /-- The calls of `defCalls` have values where their guards hold. -/
 theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {M : SmtModel} (hw : model_wf M)
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P (dataOf r) (sigsR r) M J) (C : List SmtTerm) :
     Inv G O P (dataOf r) (sigsR r) M (defCalls r J C) := by
@@ -248,13 +249,13 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
   split at hq
   · cases hq
   cases hq
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-  obtain ⟨⟨hsp, hpar⟩, hat⟩ := hc
+  simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hc
+  obtain ⟨⟨⟨hna, hsp⟩, hpar⟩, hat⟩ := hc
   have hh := List.find?_some he
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hh
   have heb := hE e (List.mem_of_find?_eq_some he)
   obtain ⟨vs, hus, hvs⟩ := argsTyped_ok hty hS.data hrf hw hat (hS.params _ heb.1)
-  rcases called_of_defConds hO hty hF hS hP hw hC hJ heb hpar hvs hus with ⟨x, hx, h⟩ | h
+  rcases called_of_defConds hO hty hF hS hP hw hC hJ heb hna hpar hvs hus with ⟨x, hx, h⟩ | h
   · exact absurd h (guardOf_sound hg x hx)
   · rwa [← hh.1, hsp] at h
 
@@ -321,7 +322,7 @@ theorem inv_totalK [G.Unfolds] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Typin
     (hKi : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
-    (hE : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
+    (hE : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L) (dataOf r) (sigsR r) e)
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)

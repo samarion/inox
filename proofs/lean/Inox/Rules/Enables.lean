@@ -250,7 +250,7 @@ theorem ctx_sem_of {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done 
     (hdone : ∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls) :
     Ctx G O P D S Γ env (pathsSem r cyc done) M where
   alls := halls
@@ -295,7 +295,7 @@ theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : L
     (hdone : ∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls) :
     Ctx G O P D S Γ env (pathsSem r cyc done) M :=
   ctx_sem_of hA hsat.1 (fun _ _ hst => hsat.2 _ (hsub _ hst _ (by simp [Step.clauses]))) hnd hdin
@@ -334,7 +334,7 @@ theorem enables_sem_obligation_of (hO : O.Sound) {PW : Program} (hTW : O.TypingW
     (hchk : enablesSemB r cands cyc done c bs = true)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hnd : (targetsOf all).Nodup) (hdin : ∀ st ∈ done, st ∈ all)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M)
@@ -366,7 +366,7 @@ theorem enables_sem_obligation (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
     (hchk : enablesSemB r cands cyc done c bs = true)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hnd : (targetsOf all).Nodup) (hdin : ∀ st ∈ done, st ∈ all)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) {assums : List Term}
@@ -388,7 +388,7 @@ theorem enables_fact_sem (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     (hbool : __smtx_typeof (__eo_to_smt (mkImp b c)) = SmtType.Bool)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hnd : (targetsOf r.fresh).Nodup)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) {assums : List Term}
@@ -415,7 +415,7 @@ theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) {PW : Program} (hTW : O.Typin
     (hnd : (targetsOf all).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls) :
     ∀ (sts : List Step) (assums : List Term) (done : List Step), StepsFresh assums sts →
       (∀ st ∈ sts, KeepsConst (Agrees G O P D S Γ env) st.const) →
@@ -472,7 +472,7 @@ theorem stepsSemOk_of_check (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
     (hapart : apart D S Γ r = true) (hen : enablesCheck r = true)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls) :
     StepsSemOk (Agrees G O P D S Γ env)
       (mixMeans G O P D S r.fresh (callCands r) (cycTargets r)) [] r.base r.fresh := by
@@ -528,7 +528,7 @@ theorem no_agreeing_model_of_accept_mix (sound : LogosSound) (hO : O.Sound) {PW 
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hen : enablesCheck r = true)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const)
     (hfacts : FactsHold (fun M => (Agrees G O P D S Γ env M ∧ K M) ∧
@@ -580,7 +580,7 @@ theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) {P
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {covered : Term → Bool}
     (hcov : ∀ t, covered t = true → ∀ assums, extend r.base r.fresh ⊆ assums →

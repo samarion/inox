@@ -59,8 +59,8 @@ structure RulesCtx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
   hSr : S = sigsR r
   hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
     ∃ n v, feval G O P n env q = .Ok v
-  hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e
-  hEB : ∀ e ∈ funEqs r, EqBody G P D S e
+  hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e
+  hEB : ∀ e ∈ funEqs r, EqBody G O P D S e
   halls : AllsOk G O P D S Γ env (pathsOf r).alls
   hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →

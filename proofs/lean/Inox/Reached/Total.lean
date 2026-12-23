@@ -502,6 +502,16 @@ theorem totalFns_spec {eqs : List Equation} {f : Id} (h : f ∈ totalFns D eqs) 
     exact ⟨e, he, hb.1, hb.2⟩
   · cases h
 
+omit [FunTyping] [FunCodes] in
+/-- The functions that `totEq` accepts are unfolded. -/
+theorem unfolds_of_totEq {fs : List Id} {e : Equation} (h : totEq D fs e = true) :
+    e.unfolds = true := by
+  simp only [totEq] at h
+  split at h
+  · simp only [Bool.and_eq_true] at h
+    exact h.2.2
+  · cases h
+
 theorem sizeOf_field {v w : Value} {k : Id} {vs : List Value} (hv : v = .ADTV k [] vs)
     (hw : w ∈ vs) : sizeOf w < sizeOf v := by
   subst hv
@@ -512,7 +522,7 @@ theorem sizeOf_field {v w : Value} {k : Id} {vs : List Value} (hv : v = .ADTV k 
 /-- The calls of the functions that `totalFns` accepts give values of their types at the values
 of the types of their parameters. -/
 theorem total_call (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {eqs : List Equation}
-    (hE : ∀ e ∈ eqs, EqBody G P D S e) {fs : List Id}
+    (hE : ∀ e ∈ eqs, EqBody G O P D S e) {fs : List Id}
     (hfs : ∀ f ∈ fs, ∃ e ∈ eqs, (sigOf e).name = f ∧ totEq D fs e = true) :
     ∀ (N : Nat) (v : Value), sizeOf v < N → ∀ s ∈ S, s.name ∈ fs → ∀ B,
       s.params.map Prod.snd = [B] → HasV D v B → ∀ tenv,
@@ -542,9 +552,8 @@ theorem total_call (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {eqs : L
         hty (by rw [hps]) none htot.2.1 (fun _ h => by cases h)
       refine ⟨max n0 0 + 1, r, fun G' hG' => ?_, hrT⟩
       have hb' : HasBody G' P (sigOf e) (bodyOf e) := by
-        have hr0 : refsOf e = [] := by
-          simp only [List.isEmpty_iff] at htot; simp [refsOf, htot.2.2]
-        exact ⟨hG' _ hfn, by rw [← hr0]; exact hbody.2⟩
+        have hb := hasBody_of_unfolds hbody htot.2.2
+        exact ⟨hG' _ hfn, hb.2⟩
       rw [fcall_body hb' (by omega), hps]
       simp only [List.map_cons, List.map_nil, bind_all]
       exact ev_mono hO (by omega) (hr G' hG')
@@ -552,7 +561,7 @@ theorem total_call (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {eqs : L
 
 /-- The calls of `totalCall` give values, whatever their guards. -/
 theorem inv_totalCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) (hR : realFreeB D = true)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G O P D S e) (hR : realFreeB D = true)
     {M : SmtModel} (hw : model_wf M) {q : SmtTerm × SmtTerm}
     (hq : totalCall D S (totalFns D eqs) q = true) : Called G O P D S M q.2 := by
   obtain ⟨g, c⟩ := q
@@ -585,8 +594,8 @@ theorem inv_totalCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
       obtain ⟨n, r, hr, -⟩ := total_call hO hS hP.2.1 hE (fun f hf => totalFns_spec hf)
         (sizeOf v + 1) v (Nat.lt_succ_self _) s hs hfn A (by rw [hps]; rfl) hv []
       replace hr := hr G fun f hf => by
-        obtain ⟨e', he', hname', -⟩ := totalFns_spec hf
-        exact hname' ▸ (hE e' he').2.1.1
+        obtain ⟨e', he', hname', ht'⟩ := totalFns_spec hf
+        exact hname' ▸ ((hE e' he').hasBodyW (answered_of_unfolds (unfolds_of_totEq ht'))).1
       refine ⟨s, hs, [u], [v], rfl, by simp [hvu], ?_, n, r, .inl ⟨hprop, hr⟩⟩
       rw [hps]
       exact .cons hv .nil
@@ -595,7 +604,7 @@ theorem inv_totalCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
 
 /-- The calls of `totalCalls` give values, whatever their guards. -/
 theorem inv_totalCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping) (hP : ProgTy G O (dataOf r) (sigsR r) P)
-    (hS : SigOk (dataOf r) (sigsR r)) (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e)
+    (hS : SigOk (dataOf r) (sigsR r)) (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e)
     {M : SmtModel} (hw : model_wf M) (cands : List (SmtTerm × SmtTerm)) :
     Inv G O P (dataOf r) (sigsR r) M (totalCalls r cands) := by
   intro q hq _
@@ -820,7 +829,7 @@ theorem flat_eval (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env}
 /-- The calls of the functions of `flatFns` give values at the values of the types of their
 parameters. -/
 theorem flat_call (hO : O.Sound) (hS : SigOk D S) {eqs : List Equation}
-    (hE : ∀ e ∈ eqs, EqBody G P D S e) {s : Sig} (hs : s ∈ S) (hfn : s.name ∈ flatFns eqs)
+    (hE : ∀ e ∈ eqs, EqBody G O P D S e) {s : Sig} (hs : s ∈ S) (hfn : s.name ∈ flatFns eqs)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) :
     s.prop = false ∧ ∃ n r, fcall G O P n s.name [] [] vs = .Ok r := by
   obtain ⟨e, he, hname⟩ := List.mem_map.mp hfn
@@ -838,10 +847,7 @@ theorem flat_call (hO : O.Sound) (hS : SigOk D S) {eqs : List Equation}
     fun x T hx => bind_lookup _ vs bs hbs hvs x T hx
   obtain ⟨n0, r, hr, -⟩ := flat_eval (O := O) (P := P) hO hE' hty rfl hfl.2.1
   refine ⟨max n0 0 + 1, r, ?_⟩
-  have hr0 : refsOf e = [] := by
-    simp only [List.isEmpty_iff] at hfl; simp [refsOf, hfl.2.2]
-  rw [hr0] at hbody
-  rw [fcall_body hbody (by omega), hbs]
+  rw [fcall_body (hasBody_of_unfolds hbody hfl.2.2) (by omega), hbs]
   exact ev_mono hO (by omega) (hr G)
 
 /-- The arguments of a call that `flatCall` accepts have values of the types of the
@@ -869,7 +875,7 @@ theorem flat_args (hty : LogosTyping) (hD : DataOk D) (hR : RealFree D) {M : Smt
 
 /-- The calls of `flatCall` give values, whatever their guards. -/
 theorem inv_flatCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) (hR : realFreeB D = true)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G O P D S e) (hR : realFreeB D = true)
     {M : SmtModel} (hw : model_wf M) {q : SmtTerm × SmtTerm}
     (hq : flatCall D S (flatFns eqs) q = true) : Called G O P D S M q.2 := by
   obtain ⟨g, c⟩ := q
@@ -883,7 +889,7 @@ theorem inv_flatCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- The calls of `flatCalls` give values, whatever their guards. -/
 theorem inv_flatCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk (dataOf r) (sigsR r)) (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e)
+    (hS : SigOk (dataOf r) (sigsR r)) (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e)
     {M : SmtModel} (hw : model_wf M) (cands : List (SmtTerm × SmtTerm)) :
     Inv G O P (dataOf r) (sigsR r) M (flatCalls r cands) := by
   intro q hq _
@@ -915,7 +921,7 @@ theorem foldOf_of_foldLook {eqs : List Equation} {hs : List (Term × SmtTerm)} {
 
 /-- The binding of `foldOf` holds. -/
 theorem foldOf_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) (hR : realFreeB D = true)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G O P D S e) (hR : realFreeB D = true)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     {hs : List (Term × SmtTerm)} {d : Term} {b : (native_String × SmtType × SmtTerm) × (Term × Term)}
     (h : foldOf p.eqs hs D S (totalFns D eqs) d = some b)
