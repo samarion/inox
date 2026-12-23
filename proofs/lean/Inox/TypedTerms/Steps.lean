@@ -1387,8 +1387,8 @@ theorem TRef.same_eq {r r' : TRef} (h : r.same r' = true) : r = r' := by
   obtain ⟨⟨⟨⟨⟨rfl, hk⟩, hT⟩, hA⟩, hc⟩, he⟩ := h
   rw [LK.eqB_eq _ _ hk, tyBeq_eq _ _ hT, tyBeq_eq _ _ hA, ctxBeq_eq hc, tenvBeq_eq he]
 
-/-- The elements of `new` whose terms aren't among `seen`, nor before them in `new`, at the same or at
-fewer conditions, which say more. -/
+/-- The elements of `new` that say more than those of `seen` and those before them in `new`: none of
+these is of the same typing under some of the same conditions. -/
 def fresh (seen : List (List SmtTerm × TRef)) :
     List (List SmtTerm × TRef) → List (List SmtTerm × TRef)
   | [] => []
