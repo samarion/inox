@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EndsFwd
+import Inox.EndsFwdBags
+import Inox.EndsFwdCalls
 
 /-!
 # Encodings end where the input ends: the induction
@@ -303,7 +304,63 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     have he := (iha rfl).2 _ _ rfl rfl
     clear ihn iha
     cases hp <;> prim_go
-  | _ => sorry
+  | empty i hi hbase hA => intro hcl; exact ⟨FwdCtx.empty, by intro _ _ h; cases h⟩
+  | single i hi hbase hA n hn hek he ihe => intro hcl; subst hcl; exact ⟨C.single n he (ihe rfl).1, by intro _ _ h; cases h⟩
+  | singleZero i hi hbase hA n hn hs => intro hcl; subst hcl; exact ⟨C.singleZero n hn (hs rfl), by intro _ _ h; cases h⟩
+  | singleIf i hi hbase hA hek he hm hm2 hs ihe ihm ihm2 => intro hcl; subst hcl; exact ⟨C.singleIf hm (ihm rfl).1 (hs rfl), by intro _ _ h; cases h⟩
+  | singleLet i hi hbase hA hek he x hm hm2 ihe ihm ihm2 => intro hcl; subst hcl; exact ⟨C.singleLet he x hm (ihe rfl).1 (ihm rfl).1, by intro _ _ h; cases h⟩
+  | snoc i hi hA hek b x y hxb hyb hyx hb he hm ihb ihe ihm => intro hcl; subst hcl; exact ⟨C.snoc hek b x y hb he hm (ihb rfl).1 (ihe rfl).1 (ihm rfl).1, by intro _ _ h; cases h⟩
+  | add i hi hek hb ob he ihb ihe => intro hcl; subst hcl; exact ⟨C.add hek hb ob he (ihb rfl).1 (ihe rfl).1, by intro _ _ h; cases h⟩
+  | union i hi ha oa hb ob iha ihb => intro hcl; subst hcl; exact ⟨C.union ha oa hb ob (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
+  | difference i hi ha oa hb ob iha ihb => intro hcl; subst hcl; exact ⟨C.difference ha oa hb ob (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
+  | intersection i hi ha oa hb ob iha ihb => intro hcl; subst hcl; exact ⟨C.intersection ha oa hb ob (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
+  | mapEmpty hkt hvt hd ihd => intro hcl; subst hcl; exact ⟨FwdCtx.mapEmpty hd (ihd rfl).1, by intro _ _ h; cases h⟩
+  | mapLit hu hkt hvt hks hvs hd ihks ihvs ihd => intro hcl; subst hcl; exact ⟨C.mapLit hks hvs hd ((ihks rfl).2 _ _ rfl rfl) ((ihvs rfl).2 _ _ rfl rfl) (ihd rfl).1, by intro _ _ h; cases h⟩
+  | mapApply hu hm hk ihm ihk => intro hcl; subst hcl; exact ⟨C.mapApply hm hk (ihm rfl).1 (ihk rfl).1, by intro _ _ h; cases h⟩
+  | mapUpdated hu hm hk hw ihm ihk ihw => intro hcl; subst hcl; exact ⟨C.mapUpdated hm hk hw (ihm rfl).1 (ihk rfl).1 (ihw rfl).1, by intro _ _ h; cases h⟩
+  | setEmpty k ht => intro hcl; exact ⟨FwdCtx.setEmpty, by intro _ _ h; cases h⟩
+  | setLit hu ht ha iha => intro hcl; subst hcl; exact ⟨C.setLit ha (iha rfl).1, by intro _ _ h; cases h⟩
+  | setAdd hu ha he iha ihe => intro hcl; subst hcl; exact ⟨C.setAdd ha he (iha rfl).1 (ihe rfl).1, by intro _ _ h; cases h⟩
+  | member hu he ha ihe iha => intro hcl; subst hcl; exact ⟨C.member he ha (ihe rfl).1 (iha rfl).1, by intro _ _ h; cases h⟩
+  | subset hu ha hb iha ihb => intro hcl; subst hcl; exact ⟨C.subset ha hb (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
+  | setUnion hu ha hb iha ihb => intro hcl; subst hcl; exact ⟨C.setUnion ha hb (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
+  | setInter hu ha hb iha ihb => intro hcl; subst hcl; exact ⟨C.setInter ha hb (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
+  | setDiff hu ha hb iha ihb => intro hcl; subst hcl; exact ⟨C.setDiff ha hb (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
+  | mult i hi hek he hb ob hs ihe ihb => intro hcl; subst hcl; exact ⟨C.multTotal hek he hb ob (ihe rfl).1 (ihb rfl).1 (hs rfl), by intro _ _ h; cases h⟩
+  | multLet i hi hek he x hb ob ihe ihb => intro hcl; subst hcl; exact ⟨C.multLet hek he x hb ob (ihe rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
+  | tupleNil => intro hcl; subst hcl; exact ⟨FwdCtx.tupleNil, fun _ _ h1 h2 => by cases h1; cases h2; trivial⟩
+  | tupleCons he hr ihe ihr =>
+    intro hcl; subst hcl
+    exact ⟨C.tupleCons he hr (ihe rfl).1 (ihr rfl).1, fun _ _ h1 h2 => by
+      cases h1; cases h2; exact FwdCtx.tupleCons_each (ihe rfl).1 ((ihr rfl).2 _ _ rfl rfl)⟩
+  | tupleSelect i ht hk iht => intro hcl; subst hcl; exact ⟨C.tupleSelect i ht (iht rfl).1, by intro _ _ h; cases h⟩
+  | adt tps tps' hc htps hnb hi ha iha => intro hcl; subst hcl; exact ⟨C.adt tps tps' hc htps hnb hi ha (iha rfl).1, by intro _ _ h; cases h⟩
+  | adtApp tps tps' hc ha htps hnb hi iha => intro hcl; subst hcl; exact ⟨C.adtApp tps tps' hc ha htps hnb hi (iha rfl).1, by intro _ _ h; cases h⟩
+  | sel sl he hk ihe => intro hcl; subst hcl; exact ⟨C.sel sl he (ihe rfl).1, by intro _ _ h; cases h⟩
+  | selApp sl he hk ihe => intro hcl; subst hcl; exact ⟨C.selApp sl he (ihe rfl).1, by intro _ _ h; cases h⟩
+  | isCtor c he ihe => intro hcl; subst hcl; exact ⟨C.isCtor c he (ihe rfl).1, by intro _ _ h; cases h⟩
+  | isCtorApp c he ihe => intro hcl; subst hcl; exact ⟨C.isCtorApp c he (ihe rfl).1, by intro _ _ h; cases h⟩
+  | callPoly hf hts hnb hu hcl ha iha => intro hc; subst hc; exact ⟨C.callPoly hf hts hnb (hcl rfl) ha (iha rfl).1, by intro _ _ h; cases h⟩
+  | callAt hf ha hnb hcl iha => intro hc; subst hc; exact ⟨C.callAt hf ha hnb (hcl rfl) (iha rfl).1, by intro _ _ h; cases h⟩
+  | app hub hcl hf ha ihf iha => intro hc; subst hc; exact ⟨C.app (hcl rfl) hf ha (ihf rfl).1 (iha rfl).1, by intro _ _ h; cases h⟩
+  | uninterp hf hts hnb hu hcl ha iha => intro hc; subst hc; exact ⟨C.uninterp hf hts (hcl rfl) ha (iha rfl).1, by intro _ _ h; cases h⟩
+  | lambda => intro hcl; subst hcl; exact ⟨FwdCtx.lambda, by intro _ _ h; cases h⟩
+
+/-- **`EndsFwd`.** Where an expression of the input ends, its encoding with the converse ends. -/
+theorem endsFwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) : EndsFwd O Ps P N R E T0 Ko S := by
+  intro A A' hA Te Γ e e' k u h env env' hE n hn
+  have ev : ∀ {p : Int → Prop}, Ev p → ∃ m, p m := fun ⟨m, _, hm⟩ => ⟨m, hm m (Int.le_refl m)⟩
+  cases hr : fevalA A noGraph O Ps n env e with
+  | Ok v =>
+    rcases ok_fwd_ev hB hSo hF hasms hA h hE hr with ⟨v', -, e1⟩ | e1
+    · obtain ⟨m, hm⟩ := ev e1; exact ⟨m, by rw [hm]; exact nofun⟩
+    · obtain ⟨m, hm⟩ := ev e1; exact ⟨m, by rw [hm]; exact nofun⟩
+  | Stuck =>
+    obtain ⟨m, hm⟩ := ev ((stuck_fwd hB hSo hF hasms hA n.toNat h rfl).1 env env' hE n
+      (by omega) hr)
+    exact ⟨m, by rw [hm]; exact nofun⟩
+  | OutOfFuel => exact absurd hr hn
 
 end
 
