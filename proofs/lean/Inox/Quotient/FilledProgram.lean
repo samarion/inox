@@ -53,6 +53,7 @@ def decls : Decls where
   data := []
   ans := [("treeContains", [I]), ("contains", [I]), ("treeDifference", [I]), ("treeIntersect", [I]),
     ("included", [I]), ("subset", [I])]
+  opq := true
 
 /-- The graph unfolds the invariant. -/
 theorem unanswered : decls.A "filled" = none := by decide
@@ -151,20 +152,17 @@ theorem declared : decls.Laws prog O (RepP hO hT) := by
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
     rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> cases hl
 
-variable (ha : ∀ t v, O.admits prog t v = false)
-include ha
-
 theorem disciplined : ReadDiscipline decls.E (decls.rules prog O) O prog (RepP hO hT) (SameTys O) :=
-  discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h
+  discipline_of_opaque rfl
 
-/-- What the solver assumes holds of the program and the constraints, for an oracle that admits
-no closures in the program but those of literals. -/
+/-- What the solver assumes holds of the program and the constraints, whichever closures the oracle
+admits, since these apply no function value. -/
 theorem assumption_of :
     QuotientAssumption (RepP hO hT) O prog (fieldShapes prog) decls.A vars constraints :=
   assumption_of_check checks hO hT (laws hO hT)
     (fun _ _ _ h => typed_of_parts (apart hO hT) (covered hO hT) h)
     (fun _ _ _ _ _ hc hx hy h => equal_of_parts (apart hO hT) (covered hO hT) hc hx hy h)
-    (declared hO hT) (disciplined hO hT ha)
+    (declared hO hT) (disciplined hO hT)
 
 /-- A value that is built of a typed set where the chosen members are read, which unfolds the
 invariant, satisfies it in the program, and has its type. -/
@@ -178,7 +176,7 @@ theorem built {X : Asm} {n : Int} {bs : List Binding} {x w : Value}
   have ht : tag O [] [I] = [I] := by rw [tag, resolveAll_nil hO.toSoundRest]; rfl
   have := constructed_unfolded hT hO checks checks_inv.1 checks_inv.2 (laws hO hT)
     (fun _ _ _ h => typed_of_parts (apart hO hT) (covered hO hT) h) (declared hO hT)
-    (disciplined hO hT ha) (choice_least hO (laws hO hT)) hX (ts := [SI]) hv (s := "Filled") rfl
+    (disciplined hO hT) (choice_least hO (laws hO hT)) hX (ts := [SI]) hv (s := "Filled") rfl
     (by simp only [env_types, ht]; decide) (by simp only [env_types, ht]; decide +kernel)
     (by simp only [env_types, ht]; exact resolveAll_nil hO.toSoundRest _) rfl
     (by simp only [env_types, ht, ← fieldTysB_eq]; rfl) rfl

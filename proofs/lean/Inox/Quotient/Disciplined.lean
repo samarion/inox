@@ -125,10 +125,10 @@ theorem self_call {f : Id} {tps : List Ty} {tys : List TypeBinding} {Ts : List S
   exact r
 
 /-- And that of an application of a function value that obeys the discipline. -/
-theorem self_apply {f : Value} {Ts : List ST} {U : ST} {vs : List Value} {n : Int} {v : Value}
+theorem self_apply (hn : ¬ D.Opaque) {f : Value} {Ts : List ST} {U : ST} {vs : List Value} {n : Int} {v : Value}
     (hf : R D O P Rep Te (.fn Ts U) f f) (hr : RL D O P Rep Te Ts vs vs)
     (hv : fapply noGraph O P n f vs = .Ok v) : R D O P Rep Te U v v := by
-  obtain ⟨w, hw, r⟩ := apply_ok (fun _ => fundamental hO hL h.ok (calls_self hO hL h) _) hf hr hv
+  obtain ⟨w, hw, r⟩ := apply_ok (fun _ => fundamental hO hL h.ok (calls_self hO hL h) _) hn hf hr hv
   cases hw.det (fun m hm => fapply_mono_allA hO (Asm.Le.refl _) hm _ _) hv
   exact r
 

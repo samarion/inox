@@ -147,7 +147,7 @@ theorem checks : J D O prog [] ((vars.map Prod.fst).zip
       = [("f", .fn [.sh (.adt "Q" [])] .int), ("q", .sh (.adt "Q" []))] := by
     simp [vars, resolveT, resolveA, erase, erase_all, stT, stA, E, cmpA, shapeT]
   rw [e]
-  refine .eq (S := .base .int) (.app (Ts := [.sh (.adt "Q" [])]) (.var rfl .refl) rfl fun p hp => ?_)
+  refine .eq (S := .base .int) (.app id (Ts := [.sh (.adt "Q" [])]) (.var rfl .refl) rfl fun p hp => ?_)
     (.lit rfl)
   simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_singleton] at hp
   subst hp; exact .var rfl .refl

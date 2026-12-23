@@ -108,6 +108,7 @@ def decls : Decls where
   data := []
   ans := [("treeContains", [I]), ("contains", [I]), ("treeDifference", [I]), ("treeIntersect", [I]),
     ("included", [I]), ("subset", [I]), ("treeGet", [SI]), ("get", [SI]), ("inv", [SI])]
+  opq := true
 
 /-- The trees that the encoders make of sets and bags. -/
 def set (t : Expr) : Expr := .ADT "Set" [I] [t]
@@ -242,31 +243,27 @@ theorem declared : decls.Laws prog O (RepP hO hT) := by
     · exact Sets.claws_law sets hO (laws hO hT) (rep_set hO hT) rfl p hp
     · exact Bag.claws_law bags hO (laws hO hT) (rep_bag hO hT) rfl p hp
 
-/-- What the solver assumes holds of the program and the constraints, for an oracle that admits
-no closures in the program but those of literals. -/
-theorem assumption_of (ha : ∀ t v, O.admits prog t v = false) :
+/-- What the solver assumes holds of the program and the constraints, whichever closures the oracle
+admits, since these apply no function value. -/
+theorem assumption_of :
     QuotientAssumption (RepP hO hT) O prog (fieldShapes prog) decls.A vars constraints :=
-  assumption_of_check checks hO hT (laws hO hT)
+  assumption_of_check_opaque checks rfl hO hT (laws hO hT)
     (fun _ _ _ h => typed_of_parts (apart hO hT) (covered hO hT) h)
     (fun _ _ _ _ _ hc hx hy h => equal_of_parts (apart hO hT) (covered hO hT) hc hx hy h)
-    (declared hO hT) (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
+    (declared hO hT)
 
 end
 
-open Classical in
-/-- An oracle that admits no closures in the program but those of literals. -/
-noncomputable def oracle : Oracle := admitting fun P _ _ => decide (P ≠ prog)
+/-- An oracle that admits every closure in every program. -/
+noncomputable def oracle : Oracle := admitting fun _ _ _ => true
 
-open Classical in
 theorem oracle_sound : oracle.Sound ∧
-    oracle.TypingWF (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) := by
-  have h0 : ∀ (t : Ty) (v : Value), (fun (P : Program) (_ : Ty) (_ : Value) => decide (P ≠ prog))
-      (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) t v = true := by simp [prog]
-  exact ⟨admitting_sound fun _ _ _ _ _ => rfl, admitting_typingWF (fun _ _ _ _ _ => rfl) h0⟩
+    oracle.TypingWF (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) :=
+  ⟨admitting_sound fun _ _ _ _ _ => rfl, admitting_typingWF (fun _ _ _ _ _ => rfl) fun _ _ => rfl⟩
 
 /-- What the theorem asks can be satisfied by a program with bags of sets. -/
 theorem assumption : QuotientAssumption (RepP oracle_sound.1 oracle_sound.2) oracle prog
     (fieldShapes prog) decls.A vars constraints :=
-  assumption_of oracle_sound.1 oracle_sound.2 fun _ _ => by simp [oracle, admitting_admits]
+  assumption_of oracle_sound.1 oracle_sound.2
 
 end Inox.Quotient.SetProgram

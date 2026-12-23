@@ -201,7 +201,8 @@ representations of an equivalence (`reps`), the sorts at type arguments whose va
 without invariants, at type arguments, that quantifiers range over (`det`), and the sorts that are
 only checked where their values are compared or at type arguments of `data`, as those whose
 invariants apply functions (`inv`), and the templates that satisfy a law, with the types of their
-holes and of their instances (`exps`). The check looks for `depth` instances inside each other. -/
+holes and of their instances (`exps`). The check looks for `depth` instances inside each other. With
+`opq`, it rejects the applications of function values, and nothing is asked of these. -/
 structure Decls where
   cmp : List Id
   cmpS : List Id
@@ -216,6 +217,7 @@ structure Decls where
   inv : List Id := []
   exps : List (Tm × List ST × ST) := []
   depth : Nat := 8
+  opq : Bool := false
 
 /-- The type parameters of a function. -/
 def tparamsOf (P : Program) (f : Id) : List Id :=
@@ -269,6 +271,7 @@ def Decls.rules (O : Oracle) : Rules where
   Ext _ := False
   Cap := ST.Plain
   Exp t Ts U := (t, Ts, U) ∈ dc.exps
+  Opaque := dc.opq = true
 
 /-- The types of the field `sel` in the constructors of a sort. -/
 def Decls.fieldTs (s : Id) (θ : List Ty) (sel : Id) : List ST :=
@@ -345,6 +348,7 @@ def Decls.plainTable (σ : List Param) : Table where
       some (stA dc.E ts) else none
   ext _ := false
   cap := ST.plain
+  opq := dc.opq
 
 /-- The table that finds the instances of templates, of which `n` inside each other. -/
 def Decls.tableN (σ : List Param) : Nat → Table
@@ -503,6 +507,7 @@ theorem plainTable_sound : (dc.plainTable P (zip_params xs θ)).Sound (dc.rules 
   ext h := by cases h
   cap h := ST.plain_ok h
   exp h := by cases h
+  opq h := by change dc.opq = false at h; simp [Decls.rules, h]
 
 /-- The table of a program holds of the rules. -/
 theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P tys := by
@@ -513,7 +518,7 @@ theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P t
     | zero => exact h0
     | succ n ih =>
       exact ⟨h0.tg, h0.csort, h0.ceq, h0.ft, h0.cmp, h0.field, h0.rep, h0.read, h0.sig, h0.con,
-        h0.int, h0.claw, h0.rept, h0.inv, h0.bnd, h0.ext, h0.cap, expT_sound ih fun h => h⟩
+        h0.int, h0.claw, h0.rept, h0.inv, h0.bnd, h0.ext, h0.cap, expT_sound ih fun h => h, h0.opq⟩
   exact h _
 
 end

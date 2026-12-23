@@ -395,10 +395,10 @@ theorem j_pair (hO : O.SoundRest) (hS : D.Stable P) {e : Expr} {T : ST} (hj : J 
     obtain ⟨h4, h5⟩ := jl_pair ‹pair_exprs _ _ _ _ _ = some _› (parts hc) hl ih
     rw [tag_pair hO ‹pair_types _ _ _ _ _ = some _›] at hI
     exact .uninterp hI h4 h5
-  | app _ hl _ ihf ih =>
+  | app hn _ hl _ ihf ih =>
     intro f rho ps Γ' hp hc; match_inv hp
     obtain ⟨h4, h5⟩ := jl_pair ‹pair_exprs _ _ _ _ _ = some _› (parts hc) hl ih
-    exact .app (ihf ‹pair_expr _ _ _ _ _ = some _› (parts hc)) h4 h5
+    exact .app hn (ihf ‹pair_expr _ _ _ _ _ = some _› (parts hc)) h4 h5
   | lam hx hl _ ih =>
     intro f rho ps Γ' hp hc
     have h0 := hp
@@ -644,6 +644,7 @@ theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (hr : ∀ t
       (j_pair hO.toSoundRest hS hj e2 (CtxP.binds hq hl ((ctxP_paired Γ _).mono fun q m =>
         List.mem_append_right _ m)))
       (hr _) .refl (env hk hc fun x T v w a b c => @ih x T v w a b c)
+  | opq h => exact .opq h
   | @prop e tys tys' vs vs' Γ τ hj _ hk _ _ _ _ ih =>
     obtain ⟨c, tys2, us, pairs, rfl, hp, hc⟩ := (Equivalent.eqv_iff _ _).1 hw
     exact r_prop (j_pair hO.toSoundRest hS hj hp (ctxP_paired Γ _))

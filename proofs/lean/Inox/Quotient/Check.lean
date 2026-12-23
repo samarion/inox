@@ -255,7 +255,7 @@ functions (`sig`) and of uninterpreted functions (`int`), the constructors that 
 (`claw`), those that values are built with (`con`), the plain types of representations (`rept`), the invariants that take values of a type
 (`inv`), and the types of quantified variables, of extensional equality and of captured variables
 (`bnd`, `ext`, `cap`), and a type of the expressions that match a template that satisfies a law
-(`exp`). -/
+(`exp`), and whether nothing applies a function value (`opq`). -/
 structure Table where
   tg : List Ty → List Ty
   ty : Ty → ST
@@ -276,6 +276,7 @@ structure Table where
   ext : ST → Bool
   cap : ST → Bool
   exp : List (Id × ST) → Expr → Option ST := fun _ _ => none
+  opq : Bool := false
 
 /-- The entries of the table hold of the program and of the rules. -/
 structure Table.Sound (K : Table) (D : Rules) (O : Oracle) (P : Program)
@@ -300,6 +301,7 @@ structure Table.Sound (K : Table) (D : Rules) (O : Oracle) (P : Program)
   ext : ∀ {T}, K.ext T = true → D.Ext T
   cap : ∀ {T}, K.cap T = true → D.Cap T
   exp : ∀ {Γ e T}, K.exp Γ e = some T → J D O P tys Γ e T
+  opq : K.opq = false → ¬ D.Opaque
 
 /-! ## The types of results -/
 
@@ -565,6 +567,7 @@ def infer (Γ : List (Id × ST)) (w : Bool) (e : Expr) : Option ST :=
         (.fn ((param_types ps).map K.ty))
     else none
   | .Application f es =>
+    if K.opq then none else
     match infer Γ false f with
     | some (.fn Ts U) => callT K [(Ts, U)] (inferL Γ true es)
     | _ => none
@@ -1122,11 +1125,14 @@ theorem infer_step (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {T
   | .Application f es, hx, h => by
     rw [infer, hx] at h; dsimp only at h
     split at h
+    case isTrue => cases h
+    next hn =>
+    split at h
     case h_2 => cases h
     next hf =>
     obtain ⟨Ts, hm, h1, h2⟩ := callT_sound hK (inferL_sound hK Γ true es) h
     cases List.mem_singleton.1 hm
-    exact .app (infer_sound hK Γ false f hf) h1 h2
+    exact .app (hK.opq (by simpa using hn)) (infer_sound hK Γ false f hf) h1 h2
   | .FunctionInvocation f tps es, hx, h => by
     rw [infer, hx] at h; dsimp only at h
     split at h

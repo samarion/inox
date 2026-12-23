@@ -235,10 +235,11 @@ theorem interp_ok {tys tys' : List TypeBinding} {vars vars' : List Binding} {f :
 
 include ih in
 theorem apply_ok {f f' : Value} {Ts : List ST} {U : ST} {vs vs' : List Value} {v : Value}
+    (hn : ¬ D.Opaque)
     (hf : R D O P Rep Te (.fn Ts U) f f') (hv : RL D O P Rep Te Ts vs vs')
     (h : fapplyA A G O P n f vs = .Ok v) :
     ∃ w, Ev (fun m => fapply G' O P m f' vs') w ∧ R D O P Rep Te U v w := by
-  obtain ⟨ps, b, tys, tys', us, us', Γ, rfl, rfl, hl, hj, ht, he⟩ := r_clo_inv hf
+  obtain ⟨ps, b, tys, tys', us, us', Γ, rfl, rfl, hl, hj, ht, he⟩ := r_clo_inv hn hf
   rw [fapplyA] at h
   split at h
   · cases h
@@ -666,7 +667,7 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     cases hv
     exact ⟨_, ev_const fun m => by rw [fevalA]; rfl, r_clo hl hb ht (he.caps hc)
       (he.capture (.Lambda ps b))⟩
-  | app _ hl _ ihf ihe =>
+  | app hn _ hl _ ihf ihe =>
     refine lf rfl fun v hv => ?_
     rw [fevalA] at hv
     split at hv <;> try cases hv
@@ -675,7 +676,7 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     next xs hxs =>
     obtain ⟨f', h1, r1⟩ := (ihf he).1 f hf
     obtain ⟨ys, h2, r2⟩ := valsL hl (fun p m => (ihe p m he).1) hxs
-    obtain ⟨w, h3, r⟩ := apply_ok ih r1 r2 hv
+    obtain ⟨w, h3, r⟩ := apply_ok ih hn r1 r2 hv
     exact ⟨w, h1.step3 h2 h3 fun m e1 e2 e3 => by
       rw [fevalA, e1]; dsimp only; rw [e2]; exact e3, r⟩
   | call hs hl _ ihe =>

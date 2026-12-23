@@ -511,6 +511,17 @@ theorem assumption_of_check {P0 : Program} {Rep : Id → List Ty → Value → P
     QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs :=
   assumption_of_check_classes hc hO hT hL hS hE hD hR.classes
 
+/-- The assumption of the solver on a program with quotients that the check accepts, from the laws
+that are declared, where the check rejects the applications of function values. -/
+theorem assumption_of_check_opaque {P0 : Program} {Rep : Id → List Ty → Value → Prop}
+    {vars : List (Id × Ty)} {qs : List Expr} (hc : dc.check P vars qs = true)
+    (hq : dc.opq = true) (hO : O.Sound) (hT : O.TypingWF P0) (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
+    (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
+      Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
+    (hD : dc.Laws P O Rep) : QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs :=
+  assumption_of_check hc hO hT hL hS hE hD (discipline_of_opaque hq)
+
 end
 
 end Inox.Quotient

@@ -15,7 +15,8 @@ a closure that reads a representation, for which `ReadsChosen` fails.
 A closure that captures values of quotients, reads their representations and passes them to the
 functions with a law obeys it, as any closure of checked code does (`discipline_closure`).
 
-`quotientAssumption_of` puts the derivation together.
+`quotientAssumption_of` puts the derivation together. Where the program and the query apply no
+function value (`Rules.Opaque`), nothing is asked of these (`quotientAssumption_of_opaque`).
 -/
 
 namespace Inox.Quotient
@@ -92,6 +93,10 @@ theorem NearV.of {V : Prop} {Rep : Id → List Ty → Value → Prop} {T : ST} {
 theorem NearV.self {Rep : Id → List Ty → Value → Prop} {T : ST} {v : Value}
     (h : NearV False D O P Rep Te T v) : R D O P Rep Te T v v :=
   let ⟨_, _, hw, h⟩ := h; hw.resolve_right id ▸ h
+
+/-- Where nothing applies a function value, any obeys the discipline. -/
+theorem discipline_of_opaque {Rep : Id → List Ty → Value → Prop} (h : D.Opaque) :
+    ReadDiscipline E D O P Rep Te := fun _ _ _ _ _ _ _ => .opq h
 
 theorem ReadDiscipline.classes {V : Prop} {Rep : Id → List Ty → Value → Prop}
     (h : ReadDiscipline E D O P Rep Te) : ClassDiscipline E V D O P Rep Te :=
@@ -443,6 +448,34 @@ theorem quotientAssumption_of {P0 : Program} {A : Id → Option (List Ty)} {vars
       ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) q T) :
     QuotientAssumption Rep O P (fieldShapes P) A vars qs :=
   quotientAssumption_of_classes hO hT hL hS hE hR.classes hA h hC hW hF hFT hTe hN hCap hB hv hq
+
+/-- The assumption of the solver on a program with quotients, from the laws of its functions, the
+check of its bodies and constraints, where these apply no function value: nothing is asked of the
+function values that they pass on. -/
+theorem quotientAssumption_of_opaque {P0 : Program} {A : Id → Option (List Ty)} {vars : List (Id × Ty)}
+    {qs : List Expr} (hO : O.Sound) (hT : O.TypingWF P0) (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → Rep f tps x)
+    (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x →
+      Rep f tps y → Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] =
+        .Ok (.BoolV true))
+    (hR : D.Opaque) (hA : ¬ HasQuotients P → A = fun _ => none)
+    (h : HasQuotients P → Checked D O P Rep Te A)
+    (hC : SortsCmp E P) (hW : SortsOk E P W) (hF : D.F = fieldShapes P)
+    (hFT : ∀ c s θ ts, ctorSort P c = some s → W s θ → fieldTys P c θ = some ts →
+    D.FT c θ = some (stA E ts))
+    (hTe : ∀ a b, Te a b → SameTys O a b)
+    (hN : ∀ c θ Ts, D.FT c θ = some Ts → ∀ T ∈ Ts, T.Plain) (hCap : ∀ T, D.Cap T → T.Plain)
+    (hB : ∀ f θ, A f = some θ → ∃ g tparams params ptypes r body U,
+      lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body) ∧
+        tparams.length = θ.length ∧
+        (∀ t ∈ erase_all (resolveA (bind_types tparams θ []) ptypes), okT E W t) ∧
+        D.Body f (bind_types tparams θ [])
+          (stA E (erase_all (resolveA (bind_types tparams θ []) ptypes))) U ∧ U.Plain)
+    (hv : ∀ t ∈ vars.map Prod.snd, okT E W (erase (resolveT [] t)))
+    (hq : ∀ q ∈ qs, ∃ T : ST, T.Truthy ∧ J D O P []
+      ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) q T) :
+    QuotientAssumption Rep O P (fieldShapes P) A vars qs :=
+  quotientAssumption_of hO hT hL hS hE (discipline_of_opaque hR) hA h hC hW hF hFT hTe hN hCap hB hv hq
 
 end
 

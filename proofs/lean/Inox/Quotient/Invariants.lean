@@ -119,6 +119,7 @@ theorem noFn_related {D : Rules} {Te : List TypeBinding → List TypeBinding →
     exact ⟨.map (fun k v m => noFn_hasS hR (h1 k v m).1) (fun k v m => (i1 k v m hT).1) (i3 hT).1,
       .map (fun k v m => noFn_hasS hR (h2 k v m).1) (fun k v m => (i2 k v m hT).2) (i3 hT).2⟩
   | clo => intro hT; simp [noFnT] at hT
+  | opq => intro hT; simp [noFnT] at hT
   | prop => intro hT; simp [noFnT] at hT
   | rep h => intro _; exact ⟨hR _ _ _ h.1, hR _ _ _ h.2.1⟩
   | both _ _ i1 i2 =>

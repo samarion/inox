@@ -141,7 +141,7 @@ theorem j_tys {tys tys' : List TypeBinding} (ht : tag O tys = tag O' tys')
   | sel _ h2 i1 => exact .sel i1 h2
   | read h1 _ h3 i1 => exact .read h1 i1 h3
   | lam h1 h2 _ i1 => exact .lam h1 h2 i1
-  | app _ h2 _ i1 i2 => exact .app i1 h2 i2
+  | app hn _ h2 _ i1 i2 => exact .app hn i1 h2 i2
   | call h1 h2 _ i1 => exact .call (hs h1) h2 i1
   | uninterp h1 h2 _ i1 =>
     rw [ht] at *; exact .uninterp h1 h2 i1
@@ -213,6 +213,7 @@ theorem r_symm (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (ht : ∀
     exact .clo Γ τ h1 (hj h3 h2) (ht h3) h4.symm (fun i x y v w e1 e2 e3 => h5 i y x w v e2 e1 (Ne.symm e3))
       (fun i x y v w e1 e2 e3 => i1 i y x w v e2 e1 (Ne.symm e3))
       fun x T v w e1 e2 e3 => i2 x T w v e1 e3 e2
+  | opq h => exact .opq h
   | prop Γ τ h2 h3 h4 h5 _ _ i1 i2 =>
     exact .prop Γ τ (hj h3 h2) (ht h3) h4.symm (fun i x y v w e1 e2 e3 => h5 i y x w v e2 e1 (Ne.symm e3))
       (fun i x y v w e1 e2 e3 => i1 i y x w v e2 e1 (Ne.symm e3))
@@ -381,6 +382,7 @@ theorem r_mono (h : SameData O O')
       (by rw [← hasS_same h, ← eqB_same h]; exact i4)
   | clo Γ τ h1 h2 h3 h4 h5 _ _ i1 i2 =>
     exact .clo Γ τ h1 (j_mono h.resolve_all h2) h3 h4 h5 i1 i2
+  | opq h => exact .opq h
   | prop Γ τ h2 h3 h4 h5 _ _ i1 i2 =>
     exact .prop Γ τ (j_mono h.resolve_all h2) h3 h4 h5 i1 i2
   | rep h1 => exact .rep (repR_same h ▸ h1)

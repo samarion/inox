@@ -203,6 +203,7 @@ theorem r_same (hO : O.Sound) (hL : Laws O P Rep) (hT : ∀ a b, Te a b → Same
       · exact e ▸ .refl _
       · exact ih i x y v w e1 e2 e (hC _ (hc i x y v w e1 e2 e))
     exact .closure (hT _ _ ht) h
+  | opq _ => intro _; exact .refl _
   | prop Γ τ _ ht hk hc _ _ ih _ =>
     intro _
     obtain ⟨ps, rfl, rfl, h⟩ := binds_same (C := SameV O P) hk fun i x y v w e1 e2 => by
