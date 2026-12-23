@@ -60,10 +60,6 @@ def indexOf (C : Coverage) (u : Ty) : Option Nat := (C.elems.find? fun p => tyEq
 /-- The elements of bags of the type `u`: those of the coverage, or the code of `u` past them. -/
 noncomputable def bagOf (C : Coverage) (u : Ty) : Nat := (indexOf C u).getD (top C + tyCode u)
 
-/-- The types of the elements: those of the coverage, then every other type, erased. -/
-noncomputable def elemsAt (C : Coverage) (i : Nat) : Ty :=
-  if i < top C then elemTy C.elems i else erase (tyOfCode (i - top C))
-
 /-- The sorts whose constructors the signature describes with type parameters. -/
 def genOf (C : Coverage) (s : Id) : Bool := C.sig.pctors.any fun e => e.2.1 == s
 
@@ -89,12 +85,33 @@ theorem freshOf_not_free (e : Expr) : occurs_free (freshOf e) e = false := by
 /-- The configuration of the encoder for the coverage `C`: bags are numbered by `bagOf`, their
 trees have the erased types of the elements, type parameters are of the kind of the integers, and
 the sorts with type parameters are those of `C.sig.pctors`. -/
-noncomputable def K_of (C : Coverage) : EncCfg where
+noncomputable def K0 (C : Coverage) : EncCfg where
   bag := bagOf C
   elemTy := erase
   tparam _ := .int
   gen := genOf C
   fresh := freshOf
+
+/-- The types whose bags the encoder takes past those of the coverage: those that don't mention the
+datatype of the encoder (`noBag`) and whose kind has neither functions nor propositions in it
+(`foKind`). The rule of typing on the elements of bags (`bag_elem_type`) is to give the second. -/
+noncomputable def okTy (C : Coverage) (u : Ty) : Bool :=
+  noBag C.names u && foKind (fun _ => true) (kindOf (K0 C) u)
+
+/-- Whether the encoder takes the bags of the elements of type `t` (`okTy` of its erasure). -/
+noncomputable def elemOkOf (C : Coverage) (t : Ty) : Bool := okTy C (erase t)
+
+/-- The types of the elements: those of the coverage, then every other type of `okTy`, erased, and
+integers in place of the others. -/
+noncomputable def elemsAt (C : Coverage) (i : Nat) : Ty :=
+  if i < top C then elemTy C.elems i
+  else if okTy C (erase (tyOfCode (i - top C))) then erase (tyOfCode (i - top C)) else .IntegerType
+
+/-- `K0` with the elements that the encoder takes. -/
+noncomputable def K_of (C : Coverage) : EncCfg := { K0 C with elemOk := elemOkOf C }
+
+theorem kindOf_K (C : Coverage) (t : Ty) : kindOf (K_of C) t = kindOf (K0 C) t :=
+  kindOf_congr (K := K_of C) (K' := K0 C) rfl rfl rfl t
 
 /-- The signature of the coverage, with the elements of every other type, of the kinds of their
 types, and functions without type parameters called at any type arguments. -/
@@ -273,10 +290,10 @@ theorem pkind_subst (C : Coverage) (xs : List Id) (us : List Ty) : ∀ (t : Ty) 
     subst h
     simp only [subst_type, ctx_type_zip]
     cases hi : idx xs a with
-    | none => simp [Encoded.kindOf, K_of, substKind]
+    | none => simp [Encoded.kindOf, K_of, K0, substKind]
     | some i =>
       simp only [Option.bind_some, substKind, kindsOf_getElem?]
-      cases us[i]? <;> simp [Encoded.kindOf, K_of]
+      cases us[i]? <;> simp [Encoded.kindOf, K_of, K0]
   | .TupleType ts, k, h => by
     simp only [pkind, Option.map_eq_some_iff] at h
     obtain ⟨ks, h, rfl⟩ := h
@@ -292,7 +309,7 @@ theorem pkind_subst (C : Coverage) (xs : List Id) (us : List Ty) : ∀ (t : Ty) 
     · rename_i hm
       obtain ⟨i, hi, rfl⟩ := Option.map_eq_some_iff.1 h
       simp only [Bool.not_eq_true] at hm
-      simp only [subst_type, Encoded.kindOf, subst_unmentioned xs us t hm, erase_erase, substKind, K_of,
+      simp only [subst_type, Encoded.kindOf, subst_unmentioned xs us t hm, erase_erase, substKind, K_of, K0,
         bagOf_index hi]
   | .MapType a b, k, h => by
     simp only [pkind] at h
@@ -391,7 +408,7 @@ theorem pkind_kind (C : Coverage) : ∀ (t : Ty) (k : Kind), pkind C [] t = some
     split at h
     · cases h
     · obtain ⟨i, hi, rfl⟩ := Option.map_eq_some_iff.1 h
-      simp only [Encoded.kindOf, K_of, bagOf_index hi]
+      simp only [Encoded.kindOf, K_of, K0, bagOf_index hi]
   | .MapType a b, k, h => by
     simp only [pkind] at h
     split at h
@@ -773,7 +790,8 @@ theorem entry_of {gen : Bool} {e : Id × Id × List (Id × Kind)} (h : entryOk C
   · cases h
 
 /-- The elements of bags of each type are of that type. -/
-theorem elemsAt_bagOf (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u = u) : elemsAt C (bagOf C u) = u ∧
+theorem elemsAt_bagOf (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u = u)
+    (hok : okTy C u = true) : elemsAt C (bagOf C u) = u ∧
     ∀ i, indexOf C u = some i → i < top C ∧ (i, u) ∈ C.elems := by
   have hel : ∀ p ∈ C.elems, p.1 < top C ∧ elemTy C.elems p.1 = p.2 := by
     simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel
@@ -793,7 +811,7 @@ theorem elemsAt_bagOf (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u = u)
   | none =>
     refine ⟨?_, fun i h => by cases h⟩
     simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + tyCode u < top C by omega,
-      ite_false, Nat.add_sub_cancel_left, tyOfCode_tyCode, hu]
+      Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, ↓reduceIte]
 
 /-- `Fit` holds of `K_of C` and `sigOf C` for the closures without type bindings, where the
 checks hold. -/
@@ -810,9 +828,9 @@ theorem fit_of (N : Names) (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = 
       inv := ?_
       sel := ?_
       call := ?_
-      bagOp := fun t => (elemsAt_bagOf hel (erase t) (erase_erase t)).1
-      bagLit := fun base => ?_
-      bagKind := fun t => ?_
+      bagOp := fun t hok => (elemsAt_bagOf hel (erase t) (erase_erase t) hok).1
+      bagLit := fun base hok => ?_
+      bagKind := fun t hok => ?_
       cmp := fun ps h => ?_
       closed := fun x t => fv_erase x t
       fresh := fun x e h => h ▸ freshOf_not_free e }
@@ -944,9 +962,12 @@ theorem fit_of (N : Names) (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = 
     · cases hok
   · -- bag literals
     rw [subst_nil, erase_erase]
-    exact ⟨(elemsAt_bagOf hel (erase base) (erase_erase base)).1, refines_erase_self base⟩
+    have hok : okTy C (erase base) = true := by
+      simpa only [K_of, elemOkOf, subst_nil, erase_erase] using hok
+    exact ⟨(elemsAt_bagOf hel (erase base) (erase_erase base) hok).1, refines_erase_self base⟩
   · -- kinds of bags
-    have ⟨_, hidx⟩ := elemsAt_bagOf hel (erase t) (erase_erase t)
+    have hok : okTy C (erase t) = true := by simpa only [K_of, elemOkOf, erase_erase] using hok
+    have ⟨_, hidx⟩ := elemsAt_bagOf hel (erase t) (erase_erase t) hok
     cases hi : indexOf C (erase t) with
     | some i =>
       obtain ⟨hlt, hm⟩ := hidx i hi
@@ -964,8 +985,8 @@ theorem fit_of (N : Names) (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = 
     | none =>
       right
       have hlt : ¬ top C + tyCode (erase t) < top C := by omega
-      simp only [K_of, bagOf, hi, Option.getD_none, sigOf, ↓reduceIte, elemsAt, hlt, ↓reduceIte,
-        Nat.add_sub_cancel_left, tyOfCode_tyCode, erase_erase, kindOf_erase]
+      simp only [K_of, K0, bagOf, hi, Option.getD_none, sigOf, ↓reduceIte, elemsAt, hlt, ↓reduceIte,
+        Nat.add_sub_cancel_left, tyOfCode_tyCode, erase_erase, kindOf_erase, hok]
   · -- comparisons
     simp [sigOf, CSig.sig, hcmp] at h
 
