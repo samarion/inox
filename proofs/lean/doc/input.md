@@ -502,9 +502,38 @@ the certificate check doesn't use `varsOf`.
 - variables of functions that take functions, and of maps and sets of functions whose types mention bags;
 - sorts with an equality of their own that have type parameters or function fields;
 - sorts with an invariant that have type parameters (`invIn`);
-- merges of maps whose keys or values aren't primitive values or type parameters (`keyTy`);
-- contracts of functions whose parameters or result are of types with bags or functions, or whose
-  refinements don't encode to themselves (the encoded input drops these contracts; see below);
+- merges of maps whose keys or values aren't primitive values, type parameters or plain first-order
+  types (`mergeKeyTy` in [`BagInput/MergeTyped.lean`](../Inox/BagInput/MergeTyped.lean): tuples, sets
+  and maps of these, and datatypes, with or without type parameters, of sorts without an invariant or
+  an equality of their own whose fields are of these, `PlainTy.plainTy` and `FoTy`). What merges ask of
+  keys is a typing that Inox decides and an equivalence that the equality of the semantics decides
+  (`KeyEq`), and of values a typing that Inox decides and an equality that holds of each value and
+  itself (`ValEq`); the instances are `keyEq_key`, `keyEq_plain`, `valEq_key` and `valEq_plain`. Keys
+  can't be bags or hold functions, as the type of a merge asks first-order keys (`fo_type`). Values
+  that hold functions aren't covered: the predicate of the type of the merge compares the values with
+  `==`, which is stuck at closures, and the typing of a function type consults that of its arguments
+  where it fails, which is determined only where it is structural (`fixed_plain`). Bags are values of
+  the encoder's sort in the encoded input, which has an invariant and an equality of its own, so maps
+  of bags aren't covered either, nor are datatypes with invariants, whose typing evaluates them;
+- in total programs, merges whose keys aren't integers, Booleans, reals, strings, bit vectors or type
+  parameters, or whose values aren't primitive values or type parameters (`mergeTcvOk`): closures check
+  their arguments as `TCV` types them, which keeps the keys of sets and maps distinct only where they
+  are such values (`eq_prim`);
+- in the check of the functions of the input (`interpsTypedCheck` with `mergeWide`), the types of keys
+  and values of merges other than primitive types and type parameters are also their own encodings,
+  mention no bag, and their sorts have the arities of the signature, so that the merge relates to itself
+  (`mergeAdm_encoded`, `rel_mergeFn`);
+- merges of maps at type arguments with type parameters (`mergeTysCheck`): the encoded input
+  interprets the uninterpreted function of merges at the type arguments of `CSig.mergeAt` only, as
+  `lookup_interpretation` compares type arguments exactly, while `Encodes.mapMerge` relates a merge in
+  every type environment, since the bodies of functions with type parameters are taken at any type
+  arguments (`fit_of_poly`). Merges of the constraints at type parameters of the input are evaluated
+  without type bindings, so they would be covered by a relation that knows the environment binds none of
+  their type parameters; merges in bodies of functions with type parameters would need the type
+  arguments the functions are called at (`CSig.funsAt`, which the checks ask to be empty);
+- contracts of functions whose parameters are of types with functions, and, where `bagsWhy` reads
+  them (`contractsCheck`), whose results are of types with bags or functions (the encoded input drops
+  these contracts; see below);
 - lambdas with type parameters are taken from one entry of a certificate at the substitution `[]`
   (`lamsPolyCheck`, `lamPolyEnc`, `lamsEnc_of_checks` in
   [`LamsPoly.lean`](../Inox/BagInput/LamsPoly.lean)), where their bodies have no quantifiers, the kinds
@@ -610,19 +639,36 @@ interpretations of that function as the merge at the type arguments of the merge
 `encodedInterps`), which are those that `Encodes.mapMerge` asks the merges to resolve to
 (`Sig.mergeTys`, `MergeIn`, `mergeIn_of`), here two types without type parameters
 (`mergeTysCheck`, `CSig.mergeAt`, which the coverage fills with the merges of the encoded constraints
-and bodies). `bagsWhy` still takes encoded inputs without uninterpreted functions, until these
+and bodies). These interpretations are typed at the types of the uninterpreted function
+(`mergesTypedCheck`, `mergesTyped_of_check` in [`BagInput/MergeTyped.lean`](../Inox/BagInput/MergeTyped.lean))
+where the keys and values are of the types that merges take (see the limits above). `bagsWhy` still takes encoded inputs without uninterpreted functions, until these
 interpretations are typed (`InterpsTyped`). The encoded input assumes the contracts of its functions
-that encode those of the input ([`BagInput/ContractsEnc.lean`](../Inox/BagInput/ContractsEnc.lean)):
+that encode those of the input ([`BagInput/ContractsBags.lean`](../Inox/BagInput/ContractsBags.lean),
+[`BagInput/ContractsKeeps.lean`](../Inox/BagInput/ContractsKeeps.lean)):
 `keepContract` keeps a contract of a function without type parameters of the coverage, total and
-without assumptions, of a contract of the input at the same parameters and result, whose parameters
-and result are of pure types with refinements that encode to themselves (`paramsCheck`, `refsCheck`);
-`bagsWhy` drops the others (`keptContracts`) and checks that all those left are kept
+without assumptions, of a contract of the input of the same function. The parameters of the input are
+of types of compared arguments (`ArgTy`: bags, sets, maps and tuples of elements of the coverage and
+of pure types) and those of the encoded input of their encodings (`ArgBase`, `ParamsEnc`); the
+result is of a pure type, the same in both (`PureBase`); and the refinements of the types of the
+input encode to those of the encoded input (`RefsEnc`, `paramsEncCheck`, `refsEncCheck`). `bagsWhy`
+drops the other contracts (`keptContracts`) and checks that all those left are kept
 (`contractsCheck`). These hold where those of the input do (`contractsHold_of_keep`): the closures of
-the two bodies relate (`Encoded.Rel.closure`), the values of the parameters and results relate to
-themselves, and the types of these are the same in both programs (`refsOver_iff`), so the contract of
-the input gives that of the encoded input both ways (`contract_of_rel`, `contract_enc`). The same
-check (`unintInterpsCheck`) keeps them next to uninterpreted functions, under the oracle of the encoded
-input (`allInterps_typed`). The
+the two bodies relate (`Encoded.Rel.closure`); arguments of the encoded parameters are equivalent to
+some that relate to arguments of the parameters of the input (`paramsEnc_back`, from `arg_alike`),
+whose refinements hold in both (`holds_enc_iff`); the encoded function at these has the results of
+the function of the input, up to equivalence (`contract_of_relE`); and those that relate to results
+of the type of the input are of the encoded type (`refsEnc_pair`), so the contract of the input gives
+that of the encoded input (`contract_enc_bags`). The same check (`unintInterpsCheck`) keeps them next
+to uninterpreted functions, under the oracle of the encoded input (`allInterps_typed`), and there also
+those whose results are of types of compared arguments whose bags hold elements that the coverage
+owns, or of types of `foPosTyCheck`, which may hold functions, without refinements (`ResBase`,
+`resultBaseCheck`): evaluation keeps closures admissible in the encoded program
+(`Keeps`, which `VarKeeps` gives), the closure of the encoded function is admissible, its body being
+pure and of the type of its result (`keepsCheck`), and so are its arguments, of the encodings of
+compared arguments (`paramsEnc_tuple`), so its results are admissible (`keeps_result`); and an
+admissible value that relates to a typed value of the input is of the encoded type (`resBase_pair`,
+from `arg_pairC` and, for functions, `foPos_enc`), so the contract of the input gives that of the encoded input
+(`contract_enc_core`). The
 types of its variables are those that quantifiers may range over (`ParamKind`), so
 that each value of a variable relates to a value of the encoded type
 (`param_alike`), with the relation of elements that `base_exists` gives. The values

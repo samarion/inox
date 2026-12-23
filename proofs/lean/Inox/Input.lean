@@ -1008,13 +1008,13 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     quants := pairs.flatMap fun (i, e) => quantsIn cin cout i e }
 
 /-- A function at type arguments: at elements of bags where these are types of them. -/
-structure Inst where
+structure FunInst where
   fn : ReadFun
   tps : List Ty
   atElems : Bool
 
 /-- A function at type arguments with its kinds, and with the elements that these are of. -/
-structure Entry extends Inst where
+structure Entry extends FunInst where
   is : List Nat
   scope : Scope
   kinds : List Kind
@@ -1024,7 +1024,7 @@ structure Entry extends Inst where
 without type parameters call them, and those at which these functions do in turn, with the types of
 elements of bags there, and the invariants of the datatypes in these types. The type arguments are types of
 elements too where `ok` holds of them. -/
-def instsOf (R : Read) (ok : Ty → Bool) : List Inst × List Ty × List (Id × List Ty) :=
+def instsOf (R : Read) (ok : Ty → Bool) : List FunInst × List Ty × List (Id × List Ty) :=
   let start := (R.funs.filter (·.tparams.isEmpty)).map fun f => (f, ([] : List Ty))
   let closed := R.datas.foldl (fun l d => d.ctors.foldl (fun l (_, fs) => fs.foldl (fun l (_, T) =>
     addTys l ((elemsOf R.inner [T]).filter (!mentions d.tparams ·))) l) l) R.elems
@@ -1052,8 +1052,8 @@ where
         | none => ([], inv)
       | _ => ([], [])
     (uses.flatMap (·.1), uses.flatMap (·.2))
-  go : Nat → List (ReadFun × List Ty) → List Inst → List Ty → List (Id × List Ty) →
-      List Inst × List Ty × List (Id × List Ty)
+  go : Nat → List (ReadFun × List Ty) → List FunInst → List Ty → List (Id × List Ty) →
+      List FunInst × List Ty × List (Id × List Ty)
     | 0, _, done, elems, us => (done, elems, us)
     | _, [], done, elems, us => (done, elems, us)
     | n + 1, (f, tps) :: rest, done, elems, us =>

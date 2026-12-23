@@ -78,7 +78,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
       ((K_of C).gen s = false → ∃ fs, (sigOf C).ctors c = some (s, fs) ∧
         fs.map Prod.snd = kindsOf (K_of C) fts) ∧
       ((K_of C).gen s = true → ∃ fs, (sigOf C).pctors c = some (s, fs) ∧
-        (substFields (kindsOf (K_of C) tps) fs).map Prod.snd = kindsOf (K_of C) fts))
+        (substFields (argKinds (K_of C) s tps) fs).map Prod.snd = kindsOf (K_of C) fts))
     (hBK : ∀ t, (K_of C).elemOk t = true → BagKind (sigOf C) ((K_of C).bag (erase t)) (kindOf (K_of C) t))
     (ha : ∀ gt w T k, (T, k) ∈ C.fnKinds → erase T = T → instances_ok R0.program gt gt = true →
       value_checks O R0.program gt (O.lambdas R0.program) T w = true →

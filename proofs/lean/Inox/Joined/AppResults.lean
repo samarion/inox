@@ -672,12 +672,12 @@ theorem linkSame_ok (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF
   obtain ⟨hz, hk, hAA, heq, hk1, hk2, hqf, hpd⟩ := h
   have hAt := atomsOk_link (r := r) (L := L) (C := codesT O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) hO hTW
-    (Cd := CodeTy O R L) (fun _ _ _ _ _ _ _ => trivial)
+    (Cd := CodeTy O R L) (fun _ _ _ _ _ _ _ => trivial) (fun _ h => h)
     (fun _ _ _ _ _ _ _ => by rw [codesT_plain]) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
   have hh : ∀ {T : Ty} {k : LK} {E : List Binding} {v : Value},
       hasK (linkPred R r L).atomH (linkPred R r L).depth [] T k = true →
       O.has_type R.program (.Env [] E) v T = true → Has (L.sig R).kinds (CodeTy O R L) k v :=
-    fun h hv => hasK_sound (m := sizeOf _ + 1) hO hTW
+    fun h hv => hasK_sound (m := sizeOf _ + 1) hO hTW (fun _ h => h)
       (fun tenv T k h bs v _ hv => hAt.has tenv T k h bs v hv) _ h (Nat.lt_succ_self _) hv
   have hww : w = w' := trV_inj_plain hD hpd _ _ _ hqf hA (tyBeq_eq _ _ hAA ▸ hA')
     (he.symm.trans (hz ▸ he'))
@@ -1225,12 +1225,12 @@ theorem appFails_hold (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.Typing
   subst hww
   have hAt := atomsOk_link (r := r) (L := L) (C := codesT O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) hO hTW
-    (Cd := CodeTy O R L) (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => rfl)
+    (Cd := CodeTy O R L) (fun _ _ _ _ _ _ _ => trivial) (fun _ h => h) (fun _ _ _ _ _ _ _ => rfl)
     fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
   have hh : ∀ {T : Ty} {E : List Binding} {v : Value},
       hasK (linkPred R r L).atomH (linkPred R r L).depth [] T k = true →
       O.has_type R.program (.Env [] E) v T = true → Has (L.sig R).kinds (CodeTy O R L) k v :=
-    fun h hv => hasK_sound (m := sizeOf _ + 1) hO hTW
+    fun h hv => hasK_sound (m := sizeOf _ + 1) hO hTW (fun _ h => h)
       (fun tenv T k h bs v _ hv => hAt.has tenv T k h bs v hv) _ h (Nat.lt_succ_self _) hv
   have := Inox.Lowered.vk_inj_eq hL.typed.inj.1 hL.typed.inj.2.1 hL.typed.inj.2.2 codesT_plain
     (hh hk2 (hre [])) heq (hh hk1 hv0) hvk' hr0
@@ -1416,7 +1416,7 @@ theorem contractResults_ok (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R
   refine .inr ?_
   obtain ⟨n, a, bs0, hbs0, hev, hres⟩ := contract_call hO hTW hL.interps htot hd hok hvs
   simp only [contractOk, Bool.and_eq_true, decide_eq_true_eq] at hok
-  obtain ⟨⟨⟨⟨-, hnd⟩, -⟩, -⟩, hat⟩ := hok
+  obtain ⟨⟨⟨⟨⟨-, hnd⟩, -⟩, -⟩, hat⟩, -⟩ := hok
   have hidl := bind_all_length hbs0
   have hlen := Inox.Lowered.vks_length hvks
   obtain ⟨m, q, hq, hvk⟩ := def_call hO hRsp hTW hL hf (θ := o.getD [])

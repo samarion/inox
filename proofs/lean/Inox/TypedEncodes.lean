@@ -1410,7 +1410,27 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
                   simpa [mergeTys, ha] using hF.mergeTys (by simp [hK]) _ _ O hO T0 tys tys' hT)
                 em ea eb
             · cases hT
-  | UninterpretedCall _ _ _ => simp [type_of] at hT
+  | UninterpretedCall g tps args =>
+    simp only [type_of] at hT
+    cases hfi : find_interp gt g (erase_all (subst_types sub tps)) with
+    | none => simp [hfi] at hT
+    | some inst =>
+      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ := inst
+      · simp [hfi] at hT
+      cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
+      | none => simp [hfi, hats] at hT
+      | some ats =>
+        simp only [hfi, hats] at hT
+        split at hT
+        · cases hT; rename_i h; subst h
+          have eh := ihl args hats
+          rw [kindsOf_erase] at eh
+          have hnb : noBags N tps = true := noBags_of_any (by
+            simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.1)
+          simp only [enc]; rw [kindOf_erase]
+          obtain ⟨is, hf, hts, htot⟩ := hF.ucall g tps nm itps ts u hfi
+          exact .uninterp hf hts hnb (fun h => nomatch h) (fun _ => htot) eh
+        · cases hT
   | Error => simp [type_of] at hT
   | Lambda ps b =>
     simp only [type_of] at hT

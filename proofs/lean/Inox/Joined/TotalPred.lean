@@ -546,10 +546,10 @@ theorem unint_tcv (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hT
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at hc
   obtain ⟨rfl, rfl⟩ := hc
   have hmem := List.mem_of_find?_eq_some hfd
-  obtain ⟨ps0, b0, hi0⟩ := hit.2.1 _ _ hmem
+  obtain ⟨ps0, _, _, b0, hi0⟩ := hit.2.1 _ _ hmem
   obtain ⟨i, hl⟩ := lookup_interpretation_some hi0
-  obtain ⟨hi, ps', b, rfl⟩ := lookup_interpretation_mem hl
-  have ht := (hit.2.2 _ _ _ hmem [] ps' b hi rfl).2.1
+  obtain ⟨hi, ps', _, _, b, rfl⟩ := lookup_interpretation_mem hl
+  have ht := (hit.2.2 _ _ _ hmem [] ps' _ _ b hi rfl).2.1
   simp only [List.zip_nil_left, tyAt_nil] at ht
   have hpt : ParamsTyped O R.program (.Env [] []) vs ps :=
     paramsTyped_of_tcv hO hTW ⟨_, rfl⟩ hvs her hok

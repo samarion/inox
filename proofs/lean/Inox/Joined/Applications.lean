@@ -1244,7 +1244,7 @@ theorem unintSem_det {O : Oracle} (hO : O.Sound) {Ps : Program} {n m : Int} {u :
   simp only at h1 h2
   rcases hl : lookup_interpretation is u [] with i | _ | _ <;> simp only [hl] at h1 h2 <;>
     try cases h1
-  obtain ⟨_, _, ps, b⟩ := i
+  obtain ⟨_, _, ps, _, _, b⟩ := i
   simp only at h1 h2
   rcases hb : bind_all ps vs with bs | _ | _ <;> simp only [hb] at h1 h2 <;> try cases h1
   have := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [h2]; simp) (n := n - 1) (m := m - 1)
@@ -7812,7 +7812,7 @@ interpretation, as a closure at any type `T` of the function. -/
 theorem unintEval_apply {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (T : Ty) {f : Id} {fuel : Int} {vs : List Value} {v : Value}
     (hv : unintEval noGraph O R.program fuel f vs = .Ok v) :
-    ∃ ps b, Interpretation.Interpretation f [] ps b ∈ R.interps ∧
+    ∃ ps pts r b, Interpretation.Interpretation f [] ps pts r b ∈ R.interps ∧
       apply O R.program true fuel (interpClosure T ps b) vs = .Ok v := by
   unfold unintEval at hv
   by_cases hpos : fuel ≤ 0
@@ -7826,7 +7826,7 @@ theorem unintEval_apply {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typ
     subst f0 tps0
     split at hv
     · next bs' hbs' =>
-      exact ⟨ps', b, hmi,
+      exact ⟨ps', _, _, b, hmi,
         Inox.Truth.fapply_sound_guarded hO hTW (by rw [fapply_interp hpos hbs']; exact hv)⟩
     · cases hv
     · cases hv
@@ -7846,7 +7846,7 @@ theorem unint_answer {O : Oracle} (hO : O.Sound) {R : InputRead}
       (O.params_have_types R.program (.Env [] []) vs ps = true → ∃ bs,
         bind_all (param_ids ps) vs = .Ok bs ∧
           O.has_type R.program (.Env [] (append_env bs [])) v U = true) := by
-  obtain ⟨ps', b, hmi, happ⟩ := unintEval_apply hO hTW (.PiType ps U) hv
+  obtain ⟨ps', _, _, b, hmi, happ⟩ := unintEval_apply hO hTW (.PiType ps U) hv
   have hft := (hit.2.2 f [] _ hfm [] ps' _ _ b hmi rfl).1
   simp only [List.zip_nil_left, tyAt_nil] at hft
   unfold FunTyped FunTypedE at hft
@@ -7864,7 +7864,7 @@ theorem unint_typed {O : Oracle} (hO : O.Sound) {R : InputRead}
     ∃ bs, bind_all (param_ids ps) vs = .Ok bs ∧
       O.has_type R.program (.Env [] (append_env bs [])) v U = true := by
   rcases hpt with htot | hpt
-  · obtain ⟨ps', b, hmi, happ⟩ := unintEval_apply hO hTW (.PiType ps U) hv
+  · obtain ⟨ps', _, _, b, hmi, happ⟩ := unintEval_apply hO hTW (.PiType ps U) hv
     have hrr := (hit.2.2 f [] _ hfm [] ps' _ _ b hmi rfl).2.2 htot
     simp only [List.zip_nil_left, tyAt_nil] at hrr
     obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids ps) vs (by
