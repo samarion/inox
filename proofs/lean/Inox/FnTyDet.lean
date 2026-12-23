@@ -367,7 +367,7 @@ variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
     (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
     erase (.FunctionType ts u) = .FunctionType ts u →
     Admits O Ps P N R E T0 S (O.resolve tys (.FunctionType ts u)) (.fn ks k))
-  (hel : ElemsSame O Ps R E)
+  (hel : ElemsSame O Ps S R E)
   (hdt : S.asms = false ∨ ∀ ts u ks k,
     FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G (.FunctionType ts u) (.fn ks k) →
     erase (.FunctionType ts u) = .FunctionType ts u → ArgTy S N Te (.TupleType ts) (.tuple ks))
@@ -387,7 +387,7 @@ theorem fnTy_det {t : Ty} {k : Kind}
   have hO := hB.sound
   have hTP := hB.typing
   induction h with
-  | base h ho => exact ⟨fun _ => argTy_det hB hSo hC hT h ht, fo_sameAns hB.toBaseCore hel hfo (argTy_fo hq hpk h hkf)⟩
+  | base h ho => exact ⟨fun _ => argTy_det hB hSo hC hT h ht, fo_sameAns hB.toBaseCore hel hfo ⟨argTy_fo hq hpk h hkf, argTy_elemsFo hB.quantFo hB.paramFo h⟩⟩
   | @fn ts u ks k hg hc hts hu iht ihu =>
     have hfw := hfw _ _ _ _ (.fn hg hc hts hu) ht
     have htf := ht
@@ -554,16 +554,17 @@ theorem FnsTy.fn_inv {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty �
 /-- The elements of the stages of `elems` are the same where `value_eq` says so, whatever the answers. -/
 theorem elems_same {κ : Nat → Kind}
     (hB : BaseCore O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2)
-    {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, foKind A (κ i) = true) :
-    ElemsSame O Ps (elems O Ps P N T0 S κ) fun _ => veq O Ps := by
+    {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, S.foElem i = true → FK S A (κ i)) :
+    ElemsSame O Ps S (elems O Ps P N T0 S κ) fun _ => veq O Ps := by
   intro qa
-  have key : ∀ n i, KeyEq O Ps (Dom (stage O Ps P N T0 S κ n i)) (veq O Ps) := fun n i => {
-    eq := fun fuel a b ⟨_, ha⟩ ⟨_, hb⟩ => (hB.keyS i).eq fuel a b ⟨_, n, ha⟩ ⟨_, n, hb⟩
-    refl := fun a ⟨_, h⟩ => (hB.keyS i).refl a ⟨_, n, h⟩
-    symm := fun a b ⟨_, ha⟩ ⟨_, hb⟩ => (hB.keyS i).symm a b ⟨_, n, ha⟩ ⟨_, n, hb⟩
-    trans := fun a b c ⟨_, ha⟩ ⟨_, hb⟩ ⟨_, hc⟩ => (hB.keyS i).trans a b c ⟨_, n, ha⟩ ⟨_, n, hb⟩ ⟨_, n, hc⟩ }
-  have keyP : ∀ n i, KeyRel O P (stage O Ps P N T0 S κ n i) (veq O Ps) := fun n i =>
-    ⟨fun a a' b b' ha hb => (hB.key i).eq a a' b b' ⟨n, ha⟩ ⟨n, hb⟩⟩
+  have key : ∀ n i, S.foElem i = true → KeyEq O Ps (Dom (stage O Ps P N T0 S κ n i)) (veq O Ps) :=
+    fun n i hi => {
+    eq := fun fuel a b ⟨_, ha⟩ ⟨_, hb⟩ => (hB.keyS i hi).eq fuel a b ⟨_, n, ha⟩ ⟨_, n, hb⟩
+    refl := fun a ⟨_, h⟩ => (hB.keyS i hi).refl a ⟨_, n, h⟩
+    symm := fun a b ⟨_, ha⟩ ⟨_, hb⟩ => (hB.keyS i hi).symm a b ⟨_, n, ha⟩ ⟨_, n, hb⟩
+    trans := fun a b c ⟨_, ha⟩ ⟨_, hb⟩ ⟨_, hc⟩ => (hB.keyS i hi).trans a b c ⟨_, n, ha⟩ ⟨_, n, hb⟩ ⟨_, n, hc⟩ }
+  have keyP : ∀ n i, S.foElem i = true → KeyRel O P (stage O Ps P N T0 S κ n i) (veq O Ps) := fun n i hi =>
+    ⟨fun a a' b b' ha hb => (hB.key i hi).eq a a' b b' ⟨n, ha⟩ ⟨n, hb⟩⟩
   have up1 : ∀ n i v v', stage O Ps P N T0 S κ n i v v' → stage O Ps P N T0 S κ (n + 1) i v v' := by
     intro n
     induction n with
@@ -578,17 +579,17 @@ theorem elems_same {κ : Nat → Kind}
       Dom (stage O Ps P N T0 S κ (max n m) i) a ∧ Dom (stage O Ps P N T0 S κ (max n m) i) b :=
     fun n m i a b ⟨_, ha⟩ ⟨_, hb⟩ =>
       ⟨⟨_, up (Nat.le_max_left ..) ha⟩, ⟨_, up (Nat.le_max_right ..) hb⟩⟩
-  have all : ∀ n i a b, Dom (stage O Ps P N T0 S κ n i) a → Dom (stage O Ps P N T0 S κ n i) b →
-      ∀ d, 0 < d → same_upto_with O qa Ps d a b = veq O Ps a b := by
+  have all : ∀ n i, S.foElem i = true → ∀ a b, Dom (stage O Ps P N T0 S κ n i) a →
+      Dom (stage O Ps P N T0 S κ n i) b → ∀ d, 0 < d → same_upto_with O qa Ps d a b = veq O Ps a b := by
     intro n
     induction n with
-    | zero => exact fun _ _ _ ⟨_, h⟩ => h.elim
+    | zero => exact fun _ _ _ _ _ ⟨_, h⟩ => h.elim
     | succ n ih =>
-      intro i a b ha hb d hd
-      exact fo_same_size hB.sound (key n) hB.ctorS hB.pctorS hA ih (sizeOf a + sizeOf b + 1) (hfo i)
+      intro i hi a b ha hb d hd
+      exact fo_same_size hB.sound (key n) hB.ctorS hB.pctorS hA ih (sizeOf a + sizeOf b + 1) (hfo i hi)
         (by omega) (by omega) ha hb d hd
-  intro i a b ⟨a', n, ha⟩ ⟨b', m, hb⟩ d hd
+  intro i hi a b ⟨a', n, ha⟩ ⟨b', m, hb⟩ d hd
   obtain ⟨h1, h2⟩ := same n m i a b ⟨_, ha⟩ ⟨_, hb⟩
-  exact all _ i a b h1 h2 d hd
+  exact all _ i hi a b h1 h2 d hd
 
 end Inox.Encoded

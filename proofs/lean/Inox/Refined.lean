@@ -124,20 +124,21 @@ def Sig.under (S S' : Sig) : Sig :=
     refine := S'.refine, oneWay := S'.oneWay }
 
 /-- Values without functions relate alike in signatures with the same constructors. -/
-theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) {A : Id → Bool} (hA : S.fo A)
+theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) (h3 : S'.foElem = S.foElem)
+    {A : Id → Bool} (hA : S.fo A)
     {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
     foKind A k = true → Rel O P N R E T0 S' k v v' := by
   induction h with
   | elem i v v' h => exact fun _ => .elem i v v' h
   | int n => exact fun _ => .int n
   | bool b => exact fun _ => .bool b
-  | bag i t xs c args hxs henc hc ht hto => exact fun _ => .bag i t xs c args hxs henc hc ht hto
+  | bag i t xs c args hxs henc hc ht hto hfo => exact fun _ => .bag i t xs c args hxs henc hc ht hto (h3 ▸ hfo)
   | tupleNil => exact fun _ => .tupleNil
   | tupleCons _ _ ih ihr =>
     intro hk
     simp only [foKind, foKinds, Bool.and_eq_true] at hk ihr
     exact .tupleCons (ih hk.1) (ihr hk.2)
-  | adt h _ htps ih => exact fun hk => .adt (h1 ▸ h) (ih (hA.1 _ _ _ h hk)) htps
+  | adt h _ htps ih => exact fun hk => .adt (h1 ▸ h) (ih (hA.1 _ _ _ h hk).1) htps
   | closure | const => intro hk; simp [foKind] at hk
   | prim c v h => exact fun _ => .prim c v h
   | other a n => exact fun _ => .other a n
@@ -146,7 +147,7 @@ theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) {A : Id 
     simp only [foKind, Bool.and_eq_true] at hk
     refine .app (h2 ▸ h) (ih ?_) htps hnb
     simp only [foKind, substFields_snd]
-    exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1)
+    exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1
   | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
     intro hk
     simp only [foKind, Bool.and_eq_true] at hk
@@ -157,22 +158,24 @@ theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) {A : Id 
   | prop => intro hk; simp [foKind] at hk
 
 /-- Variables of values without functions relate alike in signatures with the same constructors. -/
-theorem relEnv_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) {Γ : List (Id × Kind)}
-    (hΓ : ∀ y ky, Γ.lookup y = some ky → ∃ A, S.fo A ∧ foKind A ky = true) {vars vars' : List Binding}
+theorem relEnv_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) (h3 : S'.foElem = S.foElem)
+    {Γ : List (Id × Kind)}
+    (hΓ : ∀ y ky, Γ.lookup y = some ky → Fo S ky) {vars vars' : List Binding}
     (h : RelEnv O P N R E T0 S Γ vars vars') : RelEnv O P N R E T0 S' Γ vars vars' := fun y ky hy =>
   let ⟨w, w', e1, e2, hr⟩ := h y ky hy
-  let ⟨_, hA, hk⟩ := hΓ y ky hy
-  ⟨w, w', e1, e2, rel_ctors h1 h2 hA hr hk⟩
+  let ⟨_, hA, hk, _⟩ := hΓ y ky hy
+  ⟨w, w', e1, e2, rel_ctors h1 h2 h3 hA hr hk⟩
 
 /-- Values without functions relate alike whatever the functions of the signature. -/
 theorem rel_under_iff {A : Id → Bool} (hA : S.fo A) {k : Kind} (hk : foKind A k = true) {v v' : Value} :
     Rel O P N R E T0 S k v v' ↔ Rel O P N R E T0 (S.under S') k v v' :=
-  ⟨fun h => rel_ctors (S := S) (S' := S.under S') rfl rfl hA h hk,
-    fun h => rel_ctors (S := S.under S') (S' := S) rfl rfl hA h hk⟩
+  ⟨fun h => rel_ctors (S := S) (S' := S.under S') rfl rfl rfl hA h hk,
+    fun h => rel_ctors (S := S.under S') (S' := S) rfl rfl rfl hA h hk⟩
 
 /-- What the theorems assume of the programs doesn't depend on the functions of the signature, where the
 elements of bags have no functions, but for the predicates of refined types. -/
-theorem Base.under (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i))
+theorem Base.under (hB : Base O Ps P N R E T0 S inv bi eq b1 b2)
+    (hE : ∀ i, S.foElem i = true → Fo S (S.elemKind i))
     (hr : ∀ Te Γ k x p p', S'.refine Te Γ k x p p' → ∀ tys tys', TysAt O N S.quant Te T0 tys tys' →
       ∀ vars vars', RelEnv O P N R E T0 (S.under S') Γ vars vars' → ∀ v v', Rel O P N R E T0 (S.under S') k v v' →
         O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
@@ -181,10 +184,10 @@ theorem Base.under (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo
           O.holds P (.Env tys' (.Binding x v' :: vars')) p') :
     Base O Ps P N R E T0 (S.under S') inv bi eq b1 b2 :=
   { hB with
-    kindR := fun i v v' h => let ⟨_, hA, hk⟩ := hE i; hB.kindR i v v' ((rel_under_iff hA hk).2 h)
-    relK := fun i v v' h => let ⟨_, hA, hk⟩ := hE i; (rel_under_iff hA hk).1 (hB.relK i v v' h)
-    keyK := fun k ⟨A, hA, hk⟩ => by
-      obtain ⟨E', h⟩ := hB.keyK k ⟨A, hA, hk⟩
+    kindR := fun i hi v v' h => let ⟨_, hA, hk, _⟩ := hE i hi; hB.kindR i hi v v' ((rel_under_iff hA hk).2 h)
+    relK := fun i hi v v' h => let ⟨_, hA, hk, _⟩ := hE i hi; (rel_under_iff hA hk).1 (hB.relK i hi v v' h)
+    keyK := fun k ⟨A, hA, hk, hF⟩ => by
+      obtain ⟨E', h⟩ := hB.keyK k ⟨A, hA, hk, hF⟩
       refine ⟨E', ?_⟩
       have e : Dom (Rel O P N R E T0 (S.under S') k) = Dom (Rel O P N R E T0 S k) := by
         funext v
@@ -217,8 +220,8 @@ theorem refinedIn_of (hB : Base O Ps P N R E T0 (S.under S') inv bi eq b1 b2) (h
       O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
       O.holds Ps (.Env tys (.Binding x v :: vars)) p =
         O.holds P (.Env tys' (.Binding x v' :: vars')) p' := by
-  obtain ⟨⟨A, hA, hk⟩, hΓk, u, h⟩ := h
-  have hΓ' := (relEnv_ctors (S := S) (S' := S.under S') rfl rfl hΓk hΓ).cons (x := x)
+  obtain ⟨⟨A, hA, hk, -⟩, hΓk, u, h⟩ := h
+  have hΓ' := (relEnv_ctors (S := S) (S' := S.under S') rfl rfl rfl hΓk hΓ).cons (x := x)
     ((rel_under_iff (S := S) hA hk).1 hv)
   exact pred_alike hB hSo hF hs h
     (by simpa [env_types] using (show TysAt O N (S.under S').quant Te T0 tys tys' from hT)) hΓ'
@@ -234,7 +237,7 @@ theorem refined_of (hB : Base O Ps P N R E T0 (S.under S') inv bi eq b1 b2) (hSo
       O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
       O.holds Ps (.Env tys (.Binding x v :: vars)) p =
         O.holds P (.Env tys' (.Binding x v' :: vars')) p' := by
-  obtain ⟨⟨A, hA, hk⟩, u, h⟩ := h
+  obtain ⟨⟨A, hA, hk, -⟩, u, h⟩ := h
   refine pred_alike hB hSo hF hs h (by simpa [env_types] using (show TysAt O N (S.under S').quant Te T0 tys tys' from hT)) fun y ky hy => ?_
   split at hy
   · next e =>
@@ -252,14 +255,15 @@ def Sig.bare (S S' : Sig) : Sig :=
 
 /-- What the theorems assume of the programs for a signature without quantifiers over the types of
 elements asks nothing of the typing of the values of these types. -/
-theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) :
+theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
+    (hE : ∀ i, S.foElem i = true → Fo S (S.elemKind i)) :
     Base O Ps P N R E T0 (S.bare S') inv bi eq b1 b2 :=
   have iff : ∀ {k v v'}, Fo S k → (Rel O P N R E T0 S k v v' ↔ Rel O P N R E T0 (S.bare S') k v v') :=
-    fun ⟨_, hA, hk⟩ => ⟨fun h => rel_ctors (S := S) (S' := S.bare S') rfl rfl hA h hk,
-      fun h => rel_ctors (S := S.bare S') (S' := S) rfl rfl hA h hk⟩
+    fun ⟨_, hA, hk, _⟩ => ⟨fun h => rel_ctors (S := S) (S' := S.bare S') rfl rfl rfl hA h hk,
+      fun h => rel_ctors (S := S.bare S') (S' := S) rfl rfl rfl hA h hk⟩
   { hB with
-    kindR := fun i v v' h => hB.kindR i v v' ((iff (hE i)).2 h)
-    relK := fun i v v' h => (iff (hE i)).1 (hB.relK i v v' h)
+    kindR := fun i hi v v' h => hB.kindR i hi v v' ((iff (hE i hi)).2 h)
+    relK := fun i hi v v' h => (iff (hE i hi)).1 (hB.relK i hi v v' h)
     keyK := fun k hk => by
       obtain ⟨E', h⟩ := hB.keyK k hk
       refine ⟨E', ?_⟩
@@ -270,11 +274,13 @@ theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : �
       exact h
     typed := fun _ h => by cases h
     inhab := fun _ h => by cases h
+    quantFo := fun _ h => by cases h
     refined := fun _ _ _ _ _ _ h => h.elim }
 
 /-- A predicate on values without functions and what the encoder makes of it have the same truth on values that
 relate, which is well-founded. -/
-theorem ref_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) (hSo : S.Ok)
+theorem ref_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
+    (hE : ∀ i, S.foElem i = true → Fo S (S.elemKind i)) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 (S.bare S')) (hs : (S.bare S').asms = false) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
     (hT : TysAt O N S.quant Te T0 tys tys') {k : Kind} {x : Id} {p p' : Expr}
     (h : PredEnc N (S.bare S') Te k x p p') (vars vars' : List Binding)
@@ -282,14 +288,14 @@ theorem ref_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i,
     O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
       O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
         O.holds Ps (.Env tys (.Binding x v :: vars)) p = O.holds P (.Env tys' (.Binding x v' :: vars')) p' := by
-  obtain ⟨⟨A, hA, hk⟩, u, h⟩ := h
+  obtain ⟨⟨A, hA, hk, -⟩, u, h⟩ := h
   exact pred_alike (env := .Env tys (.Binding x v :: vars)) (env' := .Env tys' (.Binding x v' :: vars'))
     (hB.bare (S' := S') hE) hSo hF hs h hT.weak fun y ky hy => by
       split at hy
       · next e =>
         cases hy
         exact ⟨v, v', by simp [env_vars, lookup_var, e], by simp [env_vars, lookup_var, e],
-          rel_ctors (S := S) (S' := S.bare S') rfl rfl hA hv hk⟩
+          rel_ctors (S := S) (S' := S.bare S') rfl rfl rfl hA hv hk⟩
       · cases hy
 
 /-- The call of the invariant `g` on the value of `x`, at the type arguments `tps`. -/
@@ -307,7 +313,8 @@ theorem rhs_inv (Q : Program) (g : Id) (tps : List Ty) (tenv : List TypeBinding)
 
 /-- The invariant of a sort of the input, which is a function of a signature, and what the encoder makes of it
 have the same truth on values that relate, which is well-founded. -/
-theorem inv_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) (hSo : S.Ok)
+theorem inv_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
+    (hE : ∀ i, S.foElem i = true → Fo S (S.elemKind i)) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 (S.bare S')) (hs : (S.bare S').asms = false) {Te : Nat → Ty → Prop} (hTe : ∀ i T, Te i T → O.resolve [] T = T0 i)
     {k : Kind} {x g : Id} {tps : List Ty}
     (h : PredEnc N (S.bare S') Te k x (invCall g tps x) (invCall g (encTys N tps) x)) {v v' : Value}

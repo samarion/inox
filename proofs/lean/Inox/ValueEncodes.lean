@@ -534,10 +534,10 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
         (substFields (argKinds K s tps) fs).map Prod.snd = kindsOf K fts))
     (hBK : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t))
-    (hKS : ∀ i, KeyEq O (Pin fs cs ss is' eqv ft) (Dom (R i)) (E i))
-    (hKP : ∀ i, KeyRel O P (R i) (E i))
-    (hkR : ∀ i v v', Rel O P N R E T0 S (S.elemKind i) v v' → R i v v')
-    (hO : O.Sound) (hnc : ∀ i v v', R i v v' → contains_function v = false)
+    (hKS : ∀ i, S.foElem i = true → KeyEq O (Pin fs cs ss is' eqv ft) (Dom (R i)) (E i))
+    (hKP : ∀ i, S.foElem i = true → KeyRel O P (R i) (E i))
+    (hkR : ∀ i, S.foElem i = true → ∀ v v', Rel O P N R E T0 S (S.elemKind i) v v' → R i v v')
+    (hO : O.Sound) (hnc : ∀ i, S.foElem i = true → ∀ v v', R i v v' → contains_function v = false)
     (htp : ∀ a n, Rel O P N R E T0 S (K.tparam a) (.GenericV a n) (.GenericV a n))
     (hQ : QHooks O P N R E T0 S K fs cs ss is' eqv ft gt L Q QL)
     {t : Ty} {v : Value} (ha : Ann O P N R E T0 S K fs cs ss is' eqv ft gt L Q QL t v)
@@ -605,9 +605,9 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
     simp only [decide_eq_true_eq] at hdis
     have hRel : ∀ x x', Rel O P N R E T0 S (kindOf K u) x x' → R (K.bag (erase u)) x x' := by
       intro x x' hx'
-      rcases hBK u hok with h | h
+      rcases (hBK u hok).1 with h | h
       · rw [h] at hx'; cases hx'; assumption
-      · rw [h] at hx'; exact hkR _ _ _ hx'
+      · rw [h] at hx'; exact hkR _ (hBK u hok).2 _ _ hx'
     obtain ⟨ys, hys⟩ := entries_choose (Q := fun x y => R (K.bag (erase u)) x y ∧ Q u y) xs
       fun x n hx => by
         obtain ⟨x', hx', hq⟩ := ih x n hx (hcs x n hx).2
@@ -615,12 +615,12 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
     obtain ⟨hys, hysQ⟩ := entriesRel_and hys
     have hcn : Canon (E (K.bag (erase u))) (Dom (R (K.bag (erase u)))) xs := by
       obtain ⟨fuel, hd⟩ := hdis
-      refine canon_of_distinct (fuel := fuel) hO (hKS _) (fun v ⟨v', hv⟩ => (hnc _ v v' hv)) ?_ hd
+      refine canon_of_distinct (fuel := fuel) hO (hKS _ (hBK u hok).2) (fun v ⟨v', hv⟩ => (hnc _ (hBK u hok).2 v v' hv)) ?_ hd
       intro x n hx
       obtain ⟨x', hx', -⟩ := ih x n hx (hcs x n hx).2
       exact ⟨⟨x', hRel x x' hx'⟩, (hcs x n hx).1⟩
     obtain ⟨c, args, he, hcc⟩ := encodeEntries_ctor (N := N) (encTy N (T0 (K.bag (erase u)))) ys
-    have henc := enc_entries (N := N) (hKS (K.bag (erase u))) (hKP (K.bag (erase u)))
+    have henc := enc_entries (N := N) (hKS (K.bag (erase u)) (hBK u hok).2) (hKP (K.bag (erase u)) (hBK u hok).2)
       (encTy N (T0 (K.bag (erase u)))) hys hcn
     have hto := treeOf_entries N (encTy N (T0 (K.bag (erase u)))) (xs := ys) fun y n hy => by
       obtain ⟨x, hx⟩ := entriesRel_mem hys hy
@@ -630,7 +630,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
           [encodeEntries N (encTy N (T0 (K.bag (erase u)))) ys]) := by
       rw [he] at henc hto ⊢
       simp only [kindOf]
-      exact .bag _ t xs c args hcn henc hcc ht hto
+      exact .bag _ t xs c args hcn henc hcc ht hto (hBK u hok).2
     exact ⟨_, hr, hQ.bag u t xs ys hc0 hysQ hr⟩
   | map k w kt vt xs d hkt hvt _ _ _ ihk ihw ihd =>
     have hc0 := hc
@@ -740,10 +740,10 @@ theorem admitted_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_ty
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
         (substFields (argKinds K s tps) fs).map Prod.snd = kindsOf K fts))
     (hBK : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t))
-    (hKS : ∀ i, KeyEq O (Pin fs cs ss is' eqv ft) (Dom (R i)) (E i))
-    (hKP : ∀ i, KeyRel O P (R i) (E i))
-    (hkR : ∀ i v v', Rel O P N R E T0 S (S.elemKind i) v v' → R i v v')
-    (hO : O.Sound) (hnc : ∀ i v v', R i v v' → contains_function v = false)
+    (hKS : ∀ i, S.foElem i = true → KeyEq O (Pin fs cs ss is' eqv ft) (Dom (R i)) (E i))
+    (hKP : ∀ i, S.foElem i = true → KeyRel O P (R i) (E i))
+    (hkR : ∀ i, S.foElem i = true → ∀ v v', Rel O P N R E T0 S (S.elemKind i) v v' → R i v v')
+    (hO : O.Sound) (hnc : ∀ i, S.foElem i = true → ∀ v v', R i v v' → contains_function v = false)
     (htp : ∀ a n, Rel O P N R E T0 S (K.tparam a) (.GenericV a n) (.GenericV a n))
     {Q : List Inst → Ty → Value → Prop}
     (hQ : ∀ gt, instances_ok (Pin fs cs ss is' eqv ft) gt gt = true →

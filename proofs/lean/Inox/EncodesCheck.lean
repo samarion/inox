@@ -1224,6 +1224,7 @@ def extCheck (S : CSig) : Nat → Kind → Bool
         match k' with
         | .fn ks r => S.totalFns && !S.asms && S.cmpArgs.any (kindsEq ks) && extCheck S n r
         | .prop => false
+        | .elem i => S.sig.foElem i
         | _ => true
 
 theorem extCheck_sound {S : CSig} : ∀ (n : Nat) {k : Kind}, extCheck S n k = true → CmpExt S.sig k
@@ -1248,6 +1249,7 @@ theorem extCheck_sound {S : CSig} : ∀ (n : Nat) {k : Kind}, extCheck S n k = t
         exact fun c fs hc p hm => hp p (List.mem_flatMap.2 ⟨_, mem_of_lookup hc, by simpa using hm⟩)
       | app s ks =>
         exact fun c fs hc p hm => hp p (List.mem_flatMap.2 ⟨_, mem_of_lookup hc, by simpa using hm⟩)
+      | elem i => exact h2
       | _ => trivial
     all_goals
       have h2 := (h.2 _ hk).2

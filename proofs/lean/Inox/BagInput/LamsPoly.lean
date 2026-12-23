@@ -167,10 +167,10 @@ theorem lamSub_fits (hfa : C.sig.funsAt = []) {xs : List Id} (hfx : sigFixed C x
     intro i T k h hk
     show BagKind C.sig.sig (instBag C xs us i) _
     rw [hb i T h]
-    rcases hk with rfl | rfl
-    · refine .inl ?_
+    rcases hk with ⟨rfl | rfl, hf⟩
+    · refine ⟨.inl ?_, hf⟩
       simp only [KSub.kind_elem, instSub, hb i T h]
-    · refine .inr ?_
+    · refine ⟨.inr ?_, hf⟩
       show (instSub C xs us).kind (match C.sig.elems[i]? with | some e => e.1 | none => .elem i) =
         (match C.sig.elems[i]? with | some e => e.1 | none => .elem i)
       cases he : C.sig.elems[i]? with

@@ -74,7 +74,7 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
     (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
     (hpS : ∀ t k, FnsTy S N Te (OwnedBoth O Ps P N R T0 Te) G t k → erase t = t → plainS (O.resolve tys t))
-    (hel : ElemsSame O Ps R E) (hW : ∀ d, S.sorts N.wbag ≠ some d)
+    (hel : ElemsSame O Ps S R E) (hW : ∀ d, S.sorts N.wbag ≠ some d)
     (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.ClosureV ps b e) = true →
       admitted O Ps t (.ClosureV ps b e) = true)
     (hdt : S.asms = false ∨ ∀ ts u ks k, G (.FunctionType ts u) (.fn ks k) →

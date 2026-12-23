@@ -41,9 +41,9 @@ inductive ElemOf (S : Sig) (N : Names) (oks : Id → Bool) (F : Id → List Ty �
       (hb : encTy N T = T) (hp : plainTy oks (fun _ => true) T = true) :
       ElemOf S N oks F T0 κ T (pureKind S.paramKind T)
   | sort {s : Id} {args : List Ty} {k : Kind} (h : F s args k) : ElemOf S N oks F T0 κ (.ADTType s args) k
-  | elem {i : Nat} (h : ElemOf S N oks F T0 κ (T0 i) (κ i)) (hi : inhKind (κ i) = true) :
-      ElemOf S N oks F T0 κ (T0 i) (.elem i)
-  | bag {i : Nat} (h : ElemOf S N oks F T0 κ (T0 i) (κ i)) :
+  | elem {i : Nat} (h : ElemOf S N oks F T0 κ (T0 i) (κ i)) (hi : inhKind (κ i) = true)
+      (hfo : S.foElem i = true) : ElemOf S N oks F T0 κ (T0 i) (.elem i)
+  | bag {i : Nat} (h : ElemOf S N oks F T0 κ (T0 i) (κ i)) (hfo : S.foElem i = true) :
       ElemOf S N oks F T0 κ (.BagType (T0 i)) (.bag i)
   | set {A : Ty} {k : Kind} (h : ElemOf S N oks F T0 κ A k) (hk : Fo S k) :
       ElemOf S N oks F T0 κ (.SetType A) (.set k)
@@ -328,8 +328,8 @@ theorem elemOf_plain {oks : Id → Bool} {pred : Id → List Ty → List Id → 
     · exact .inl (by simp [ha])
     · exact .inr ⟨by simp only [sortsOks, Bool.or_eq_true, decide_eq_true_eq]; exact .inr ⟨_, _, h, ha⟩,
         (hF s args k h).2.1⟩
-  | elem _ _ ih => exact ih
-  | bag _ ih | set _ _ ih => simpa only [plainTy] using ih
+  | elem _ _ _ ih => exact ih
+  | bag _ _ ih | set _ _ ih => simpa only [plainTy] using ih
   | map _ _ _ ih1 ih2 => simp only [plainTy, ih1, ih2, Bool.and_self]
   | tupleNil => simp only [plainTy, plainTys]
   | tupleCons _ _ ih ihr =>
@@ -454,7 +454,7 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
     (hI : ∀ s args k, F s args k → InvAlike O Ps P N R E T0 S s args k)
     (hp : ∀ s args k tps, F s args k → args.length = tps.length → PredsAlike O Ps P N R E T0 S
       (pred s args tps) (bind_types tps args []) (bind_types tps (encTys N args) []))
-    (hκ : ∀ i v v', Rel O P N R E T0 S (κ i) v v' → R i v v') (n : Nat) :
+    (hκ : ∀ i, S.foElem i = true → ∀ v v', Rel O P N R E T0 S (κ i) v v' → R i v v') (n : Nat) :
     ∀ {T : Ty} {k : Kind}, ElemOf S N oks F T0 κ T k → erase T = T → noBag N T = true →
       TypedBelow O Ps P N R E T0 S [] [] T (encTy N T) k n := by
   have hO := hB.sound
@@ -472,13 +472,14 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
   | succ n ihn =>
   intro T k h
   -- the values of `T0 i` are elements `i`
-  have elem : ∀ {i m}, TypedBelow O Ps P N R E T0 S [] [] (T0 i) (encTy N (T0 i)) (κ i) m →
-      TypedBelow O Ps P N R E T0 S [] [] (T0 i) (encTy N (T0 i)) (.elem i) m := fun {i m} h =>
+  have elem : ∀ {i m}, S.foElem i = true →
+      TypedBelow O Ps P N R E T0 S [] [] (T0 i) (encTy N (T0 i)) (κ i) m →
+      TypedBelow O Ps P N R E T0 S [] [] (T0 i) (encTy N (T0 i)) (.elem i) m := fun {i m} hi h =>
     ⟨h.wfS, h.wfP,
       fun vars vars' v hs hv => let ⟨v', h1, h2⟩ := h.fwd vars vars' v hs hv
-        ⟨v', h1, .elem i _ _ (hκ i _ _ h2)⟩,
+        ⟨v', h1, .elem i _ _ (hκ i hi _ _ h2)⟩,
       fun vars vars' v hs hv => let ⟨v', h1, h2⟩ := h.back vars vars' v hs hv
-        ⟨v', h1, .elem i _ _ (hκ i _ _ h2)⟩⟩
+        ⟨v', h1, .elem i _ _ (hκ i hi _ _ h2)⟩⟩
   induction h with
   | tparam a =>
     intro _ _
@@ -517,10 +518,10 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
     simpa only [encTy] using sort_below hO h' he (fun T k h => elemOf_moves hB hoS hoP hF hm h.1)
       (hp s args k tps h h'.len)
       (hI s args k h) fun T k h => ihn h.1 h.2.1 h.2.2
-  | elem _ _ ih => exact fun he hn => elem (ih he hn)
-  | @bag i _ ih =>
+  | elem _ _ hfo ih => exact fun he hn => elem hfo (ih he hn)
+  | @bag i _ hfo ih =>
     intro _ _
-    have h := bag_below hB (elem (ih (hB.erased i) (hB.noBag i))) (.inl rfl) (by rw [res, hB.erased]) (by
+    have h := bag_below hB (elem hfo (ih (hB.erased i) (hB.noBag i))) ⟨.inl rfl, hfo⟩ (by rw [res, hB.erased]) (by
       simp only [Inox.Bridge.resolve_all_empty hO, erase_all, erase_enc, hB.erased])
     simpa only [encTy] using h.mono (Nat.le_succ _)
   | set _ hk ih =>
@@ -566,7 +567,7 @@ theorem elemOf_inhab (hO : O.Sound) {oks : Id → Bool} {pred : Id → List Ty �
     intro _ _ hk
     obtain ⟨_, _, _, h⟩ := hF _ _ _ h
     rcases h.kind with rfl | ⟨κs, rfl⟩ <;> simp [inhKind] at hk
-  | elem _ hi ih => exact fun he hn _ => ih he hn hi
+  | elem _ hi _ ih => exact fun he hn _ => ih he hn hi
   | @bag i h _ =>
     intro _ _ _
     exact ⟨.BagV (T0 i) [], (bag_iff hO (fun _ => (hf h (he0 i) (hn0 i) _).nil_wf hO [])).2
@@ -619,8 +620,11 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
     (hm : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P)
     (sS : SortsIn S.sorts S.invs Ps) (sP : SortsIn S.sorts S.invs P)
     {κ : Nat → Kind} (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
-    {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, foKind A (κ i) = true)
-    (hf : ∀ i, S.flatElem i = true → Nb S (κ i))
+    {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, S.foElem i = true → FK S A (κ i))
+    (hpk : ∀ i, S.foElem i = false → passedKind (κ i) = true)
+    (hqf : ∀ i, S.quant i = true → S.foElem i = true ∧ elemsFo S.foElem (S.elemKind i) = true)
+    (hpf : elemsFo S.foElem S.paramKind = true)
+    (hf : ∀ i, S.foElem i = true → S.flatElem i = true → Nb S (κ i))
     (hfe : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P))
     (closed : ∀ i, O.resolve [] (T0 i) = T0 i)
     (erased : ∀ i, erase (T0 i) = T0 i) (noBag : ∀ i, noBag N (T0 i) = true)
@@ -643,43 +647,43 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
         ∀ n, Fixed O P (encTy N T) n := by
   have wS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo sS)
   have wP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo sP)
-  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 cS cP pS pP hA hfo hf
+  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 cS cP pS pP hA hfo hpk hf
   have up : ∀ n m i v v', n ≤ m → stage O Ps P N T0 S κ n i v v' →
       stage O Ps P N T0 S κ m i v v' := by
     intro n m i v v' h
     induction h with
     | refl => exact id
     | step _ ih => exact fun h => (ok _).2 i v v' (ih h)
-  have noClosure : ∀ n i v v', stage O Ps P N T0 S κ n i v v' →
+  have noClosure : ∀ n i, S.foElem i = true → ∀ v v', stage O Ps P N T0 S κ n i v v' →
       contains_function v = false ∧ contains_function v' = false := by
     intro n
     induction n with
-    | zero => exact fun _ _ _ h => h.elim
-    | succ n ih => exact fun i v v' h => rel_noClosure hA ih h (hfo i)
-  have same : ∀ n i a a' b b', stage O Ps P N T0 S κ n i a a' → stage O Ps P N T0 S κ n i b b' →
-      SameExt O Ps P a a' b b' := by
+    | zero => exact fun _ _ _ _ h => h.elim
+    | succ n ih => exact fun i hi v v' h => rel_noClosure hA ih h (hfo i hi).1 (hfo i hi).2
+  have same : ∀ n i, S.foElem i = true → ∀ a a' b b', stage O Ps P N T0 S κ n i a a' →
+      stage O Ps P N T0 S κ n i b b' → SameExt O Ps P a a' b b' := by
     intro n
     induction n with
-    | zero => exact fun _ _ _ _ _ h => h.elim
-    | succ n ih => exact fun i _ _ _ _ h h' => fo_sameExt (ok n).1 ih hA (hfo i) h h'
+    | zero => exact fun _ _ _ _ _ _ h => h.elim
+    | succ n ih => exact fun i hi _ _ _ _ h h' => fo_sameExt (ok n).1 ih hA (hfo i hi).1 (hfo i hi).2 h h'
   -- facts about finitely many elements hold where they hold at each stage
   have two : ∀ {i a a' b b'}, elems O Ps P N T0 S κ i a a' → elems O Ps P N T0 S κ i b b' →
       ∃ n, stage O Ps P N T0 S κ n i a a' ∧ stage O Ps P N T0 S κ n i b b' :=
     fun ⟨n, h⟩ ⟨m, h'⟩ =>
       ⟨max n m, up _ _ _ _ _ (Nat.le_max_left ..) h, up _ _ _ _ _ (Nat.le_max_right ..) h'⟩
   have sst := stage_same hO (fun n => (ok n).1) cS pS hA hfo
-  have keyS : ∀ i, KeyEq O Ps (Dom (elems O Ps P N T0 S κ i)) (veq O Ps) := fun i => {
+  have keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (elems O Ps P N T0 S κ i)) (veq O Ps) := fun i hi => {
       eq := fun fuel a b ⟨_, ha⟩ ⟨_, hb⟩ =>
-        let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i).eq fuel a b ⟨_, h1⟩ ⟨_, h2⟩
-      refl := fun a ⟨_, n, h⟩ => ((ok n).1.keyS i).refl a ⟨_, h⟩
+        let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i hi).eq fuel a b ⟨_, h1⟩ ⟨_, h2⟩
+      refl := fun a ⟨_, n, h⟩ => ((ok n).1.keyS i hi).refl a ⟨_, h⟩
       symm := fun a b ⟨_, ha⟩ ⟨_, hb⟩ =>
-        let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i).symm a b ⟨_, h1⟩ ⟨_, h2⟩
+        let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i hi).symm a b ⟨_, h1⟩ ⟨_, h2⟩
       trans := fun a b c ⟨_, ha⟩ ⟨_, hb⟩ ⟨_, m, hc⟩ =>
         let ⟨n, h1, h2⟩ := two ha hb
-        ((ok (max n m)).1.keyS i).trans a b c ⟨_, up _ _ _ _ _ (Nat.le_max_left ..) h1⟩
+        ((ok (max n m)).1.keyS i hi).trans a b c ⟨_, up _ _ _ _ _ (Nat.le_max_left ..) h1⟩
           ⟨_, up _ _ _ _ _ (Nat.le_max_left ..) h2⟩ ⟨_, up _ _ _ _ _ (Nat.le_max_right ..) hc⟩ }
-  have key : ∀ i, KeyRel O P (elems O Ps P N T0 S κ i) (veq O Ps) := fun i => ⟨fun a a' b b' ha hb =>
-      let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.key i).eq a a' b b' h1 h2⟩
+  have key : ∀ i, S.foElem i = true → KeyRel O P (elems O Ps P N T0 S κ i) (veq O Ps) := fun i hi =>
+    ⟨fun a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.key i hi).eq a a' b b' h1 h2⟩
   have core : BaseCore O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1
       b2 := {
     sound := hO, typing := hT, names := hN, bags := hP, sort := hS, wrap := hW
@@ -687,26 +691,28 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
     ctorS := cS, ctor := cP, pctorS := pS, merge := hm, pctor := pP
     erased := erased, noBag := noBag
     closed := closed, funEq := hfe
-    ext := fun i a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; same n i a a' b b' h1 h2
-    same := fun i a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; (sst n i a a' b b' h1 h2).2
-    sameS := fun i a b ⟨_, ha⟩ ⟨_, hb⟩ d hd =>
-      let ⟨n, h1, h2⟩ := two ha hb; (sst n i _ _ _ _ h1 h2).1 d hd
+    ext := fun i hi a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; same n i hi a a' b b' h1 h2
+    same := fun i hi a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; (sst n i hi a a' b b' h1 h2).2
+    sameS := fun i hi a b ⟨_, ha⟩ ⟨_, hb⟩ d hd =>
+      let ⟨n, h1, h2⟩ := two ha hb; (sst n i hi _ _ _ _ h1 h2).1 d hd
     sortsS := sS, sortsP := sP
     keyS := keyS, key := key
-    keyK := fun k ⟨_, hA', hk⟩ => ⟨_, rel_keyEq hO keyS cS pS hA' hk⟩
-    flat := fun i hi a a' b b' ha hb =>
-      let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.flat i hi a a' b b' h1 h2
-    noClosure := fun i v v' ⟨n, h⟩ => noClosure n i v v' h
-    kindR := fun i v v' h => by
+    keyK := fun k ⟨_, hA', hk, hF⟩ => ⟨_, rel_keyEq hO keyS cS pS hA' hk hF⟩
+    flat := fun i hfo' hi a a' b b' ha hb =>
+      let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.flat i hfo' hi a a' b b' h1 h2
+    noClosure := fun i hi v v' ⟨n, h⟩ => noClosure n i hi v v' h
+    passed := fun i hi v v' ⟨n, h⟩ => (ok n).1.passed i hi v v' h
+    quantFo := hqf, paramFo := hpf
+    kindR := fun i hi v v' h => by
       rcases hκ i with e | e
       · rw [e] at h
         cases h with
         | elem _ _ _ h => exact h
       · rw [e] at h
         obtain ⟨n, h⟩ := rel_lower hO hN hP up (fun n => (ok n).1.keyS) (fun n => (ok n).1.key) hA h
-          (hfo i)
+          (hfo i hi).1
         exact ⟨n + 1, h⟩
-    relK := fun i v v' h => by
+    relK := fun i hi v v' h => by
       rcases hκ i with e | e
       · exact e ▸ .elem i v v' h
       · obtain ⟨n, h⟩ := h
@@ -714,9 +720,9 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
         | zero => exact h.elim
         | succ n =>
           exact e ▸ rel_lift hO hN hP (fun i v v' h => ⟨n, h⟩) keyS key h }
-  have kind : ∀ i v v', Rel O P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S (κ i) v v' →
-      elems O Ps P N T0 S κ i v v' := fun i v v' h =>
-    let ⟨n, h⟩ := rel_lower hO hN hP up (fun n => (ok n).1.keyS) (fun n => (ok n).1.key) hA h (hfo i)
+  have kind : ∀ i, S.foElem i = true → ∀ v v', Rel O P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S (κ i) v v' →
+      elems O Ps P N T0 S κ i v v' := fun i hi v v' h =>
+    let ⟨n, h⟩ := rel_lower hO hN hP up (fun n => (ok n).1.keyS) (fun n => (ok n).1.key) hA h (hfo i hi).1
     ⟨n + 1, h⟩
   have alike := fun {T k} h he hn n =>
     elemOf_alike core hSo hC hoS hoP hF hm' (hI core) (hp core) kind n (T := T) (k := k) h he hn
@@ -731,9 +737,9 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
       ⟨Fixed.elemTy hO (fun n => (h n).1) (erased i),
         Fixed.elemTy hO (fun n => (h n).2) (by rw [erase_enc, erased i]),
         fun v hv => let ⟨v', h1, h2⟩ := (alike (hq i hi).1 (erased i) (noBag i) _).fwd [] [] v (Nat.lt_succ_self _) hv
-          ⟨v', hO.det h1, kind i _ _ h2⟩,
+          ⟨v', hO.det h1, kind i (hqf i hi).1 _ _ h2⟩,
         fun v hv => let ⟨v', h1, h2⟩ := (alike (hq i hi).1 (erased i) (noBag i) _).back [] [] v (Nat.lt_succ_self _) hv
-          ⟨v', hO.det h1, kind i _ _ h2⟩⟩
+          ⟨v', hO.det h1, kind i (hqf i hi).1 _ _ h2⟩⟩
     inhab := fun i hi hk => elemOf_inhab hO hF (fun h he hn n => (fixed h he hn n).1) erased noBag
       (hq i hi).1 (erased i) (noBag i) (by
         rcases hκ i with e | e
@@ -754,8 +760,11 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     (hm : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P)
     (sS : SortsIn S.sorts S.invs Ps) (sP : SortsIn S.sorts S.invs P)
     {κ : Nat → Kind} (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
-    {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, foKind A (κ i) = true)
-    (hf : ∀ i, S.flatElem i = true → Nb S (κ i))
+    {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, S.foElem i = true → FK S A (κ i))
+    (hpk : ∀ i, S.foElem i = false → passedKind (κ i) = true)
+    (hqf : ∀ i, S.quant i = true → S.foElem i = true ∧ elemsFo S.foElem (S.elemKind i) = true)
+    (hpf : elemsFo S.foElem S.paramKind = true)
+    (hf : ∀ i, S.foElem i = true → S.flatElem i = true → Nb S (κ i))
     (hfe : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P))
     (closed : ∀ i, O.resolve [] (T0 i) = T0 i)
     (erased : ∀ i, erase (T0 i) = T0 i) (noBag : ∀ i, noBag N (T0 i) = true)
@@ -774,7 +783,7 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
       (S.elemKind i = .elem i → inhKind (κ i) = true))
     (hr : ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p') :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 :=
-  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hSo hC cS cP pS pP hm sS sP hκ hA hfo hf hfe closed erased noBag hoS hoP hF hm' hI hp hq hr).1
+  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hSo hC cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe closed erased noBag hoS hoP hF hm' hI hp hq hr).1
 
 end
 

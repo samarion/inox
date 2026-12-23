@@ -434,6 +434,11 @@ theorem bag_rel_inv {i : Nat} {v : Value} {tv : Value}
   | bag _ t xs _ _ hxs _ _ _ _ => exact ⟨t, xs, rfl, hxs⟩
 
 omit C in
+theorem bag_rel_fo {i : Nat} {v v' : Value} (h : Rel O P N R E T0 S (.bag i) v v') : S.foElem i = true := by
+  cases h with
+  | bag _ _ _ _ _ _ _ _ _ _ hfo => exact hfo
+
+omit C in
 theorem empty {base A0 : Ty} :
     StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteBag [] base)
       (.ADT N.wrap [A0] [.ADT N.leaf [A0] []]) := by
@@ -595,7 +600,7 @@ theorem snoc {i : Nat} {ps : List ExprPair} {e e' m m' b' : Expr} {k : Kind} {ba
             have sm := sub_intV (C.sub hm ihm hEx hfn)
             split at hxs
             · have hd : Dom (R i) ve := ⟨_, rel_bagKind C.base.toBaseCore hk hRe⟩
-              rw [bag_set_eq (C.base.keyS i) hcan hd] at hxs
+              rw [bag_set_eq (C.base.keyS i hk.2) hcan hd] at hxs
               cases hxs
             · rename_i hmv
               exact ((eb.and ee).and (sm.1 hmv)).mono fun f e => by
@@ -631,8 +636,8 @@ theorem add {i : Nat} {T : Ty} {b b' b'' e e' : Expr} {k : Kind} (hk : BagKind S
         rcases se.2 ve hve with ⟨ve', hRe, ee⟩ | se'
         · obtain ⟨t, xs, rfl, hxs⟩ := bag_rel_inv hRb
           have hd : Dom (R i) ve := ⟨_, rel_bagKind C.base.toBaseCore hk hRe⟩
-          simp only [bag_entries, bag_get_eq C.base.sound (C.base.keyS i) hxs hd,
-            bag_set_eq (C.base.keyS i) hxs hd] at hst
+          simp only [bag_entries, bag_get_eq C.base.sound (C.base.keyS i hk.2) hxs hd,
+            bag_set_eq (C.base.keyS i hk.2) hxs hd] at hst
           cases hst
         · exact (eb.and se').mono fun f e => by simp only [fevalA, feval_listA, e.1, e.2]
       · rename_i hve
@@ -675,7 +680,7 @@ theorem union {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
   stbag2 C.bag_opnd ha oa iha hE hfn, C.bag_opnd hb ob ihb hE hfn =>
     obtain ⟨t, xs, rfl, hxs⟩ := bag_rel_inv hRa
     obtain ⟨u, ys, rfl, hys⟩ := bag_rel_inv hRb
-    simp only [bag_entries, bag_add_all_eq C.base.sound (C.base.keyS i) hxs hys] at hst
+    simp only [bag_entries, bag_add_all_eq C.base.sound (C.base.keyS i (bag_rel_fo hRa)) hxs hys] at hst
     cases hst
 
 theorem difference {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
@@ -690,7 +695,7 @@ theorem difference {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
     obtain ⟨t, xs, rfl, hxs⟩ := bag_rel_inv hRa
     obtain ⟨u, ys, rfl, hys⟩ := bag_rel_inv hRb
     simp only [bag_entries,
-      bag_merge_eq C.base.sound (C.base.keyS i) .DifferenceOp hys (acc := []) trivial hxs] at hst
+      bag_merge_eq C.base.sound (C.base.keyS i (bag_rel_fo hRa)) .DifferenceOp hys (acc := []) trivial hxs] at hst
     cases hst
 
 theorem intersection {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
@@ -705,7 +710,7 @@ theorem intersection {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
     obtain ⟨t, xs, rfl, hxs⟩ := bag_rel_inv hRa
     obtain ⟨u, ys, rfl, hys⟩ := bag_rel_inv hRb
     simp only [bag_entries,
-      bag_merge_eq C.base.sound (C.base.keyS i) .IntersectionOp hys (acc := []) trivial hxs] at hst
+      bag_merge_eq C.base.sound (C.base.keyS i (bag_rel_fo hRa)) .IntersectionOp hys (acc := []) trivial hxs] at hst
     cases hst
 
 /-- The multiplicity of an element in a bag. -/
@@ -728,7 +733,7 @@ theorem mult {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKind 
         rcases sb.2 vb hvb with ⟨tv, hRb, eb⟩ | sb'
         · obtain ⟨t, xs, rfl, hxs⟩ := bag_rel_inv hRb
           have hd : Dom (R i) ve := ⟨_, rel_bagKind C.base.toBaseCore hk hRe⟩
-          simp only [bag_entries, bag_get_eq C.base.sound (C.base.keyS i) hxs hd] at hst
+          simp only [bag_entries, bag_get_eq C.base.sound (C.base.keyS i hk.2) hxs hd] at hst
           cases hst
         · exact (ee.and sb').mono fun f e => by simp only [fevalA, feval_listA, e.1, e.2]
       · rename_i hvb

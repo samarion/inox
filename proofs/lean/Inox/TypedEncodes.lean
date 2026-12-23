@@ -1619,7 +1619,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
       match es, elems, single, hA with
       | [], _, _, _ =>
         simp only [enc]
-        exact .empty _ hTe hRe .refl
+        exact .empty _ hTe hRe .refl hkb.2
       | [.ExprPair e m], _, single, hA =>
         simp only [enc] at hA ⊢
         exact single e m Γ (by simp) hA

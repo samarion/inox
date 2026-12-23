@@ -280,7 +280,7 @@ theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCh
     · have h := sigOf_elemKind_lt hi
       exact .inr ⟨h, h ▸ sigOf_elemKind_fo hel i⟩
     · exact .inl (sig_elemKind_ge hi)
-  have hB := BaseCore.restrict (S := C.sig.noPreds.sig) hA hE hB
+  have hB := BaseCore.restrict (S := C.sig.noPreds.sig) hA hE (fun _ _ => ⟨rfl, elemsFo_true _⟩) (elemsFo_true _) hB
   simp only [belowCheck, Bool.and_eq_true, List.all_eq_true] at hbl
   refine ⟨fun s args k hr => invAlike_move (S := C.sig.noPreds.sig) hA (hbl.1.1.1.2 _ hr).2 ?_, fun s args tps hl =>
     predsAlike_move (S := C.sig.noPreds.sig) hA (fun k x p p' h => ?_) ?_⟩

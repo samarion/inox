@@ -300,6 +300,40 @@ theorem foKinds_subst {A : Id → Bool} {ks : List Kind} (h : foKinds A ks = tru
 end
 
 mutual
+/-- The elements of a kind are of `F` where those of it and of the type arguments of its sort are. -/
+theorem elemsFo_subst {F : Nat → Bool} {ks : List Kind} (h : elemsFos F ks = true) :
+    ∀ k, elemsFo F k = true → elemsFo F (substKind ks k) = true
+  | .param i, _ => by
+    simp only [substKind]
+    induction ks generalizing i with
+    | nil => rfl
+    | cons k ks ih =>
+      simp only [elemsFos, Bool.and_eq_true] at h
+      cases i with
+      | zero => exact h.1
+      | succ i => simpa using ih h.2 i rfl
+  | .tuple ls, hk => by
+    simp only [elemsFo, substKind] at hk ⊢; exact elemsFos_subst h ls hk
+  | .app s ls, hk => by
+    simp only [elemsFo, substKind] at hk ⊢; exact elemsFos_subst h ls hk
+  | .set l, hk => by simp only [elemsFo, substKind] at hk ⊢; exact elemsFo_subst h l hk
+  | .map k v, hk => by
+    simp only [elemsFo, substKind, Bool.and_eq_true] at hk ⊢
+    exact ⟨elemsFo_subst h k hk.1, elemsFo_subst h v hk.2⟩
+  | .fn ls l, hk => by
+    simp only [elemsFo, substKind, Bool.and_eq_true] at hk ⊢
+    exact ⟨elemsFos_subst h ls hk.1, elemsFo_subst h l hk.2⟩
+  | .elem _, hk | .bag _, hk => hk
+  | .int, _ | .bool, _ | .prim _, _ | .other _, _ | .prop, _ | .adt _, _ => rfl
+theorem elemsFos_subst {F : Nat → Bool} {ks : List Kind} (h : elemsFos F ks = true) :
+    ∀ ls, elemsFos F ls = true → elemsFos F (substKinds ks ls) = true
+  | [], _ => rfl
+  | l :: ls, hk => by
+    simp only [elemsFos, substKinds, Bool.and_eq_true] at hk ⊢
+    exact ⟨elemsFo_subst h l hk.1, elemsFos_subst h ls hk.2⟩
+end
+
+mutual
 /-- A kind has no bags where neither it nor the type arguments of its sort have any. -/
 theorem nbKind_subst {F : Nat → Bool} {B : Id → Bool} {ks : List Kind}
     (h : nbKinds F B ks = true) : ∀ k, nbKind F B k = true → nbKind F B (substKind ks k) = true
@@ -547,6 +581,7 @@ def ExtParts (S : Sig) (K : Kind → Prop) (F : List Kind → Kind → Prop) : K
   | .set k => K k
   | .adt s => ∀ c fs, S.ctors c = some (s, fs) → ∀ k ∈ fs.map Prod.snd, K k
   | .app s ks => ∀ c fs, S.pctors c = some (s, fs) → ∀ k ∈ (substFields ks fs).map Prod.snd, K k
+  | .elem i => S.foElem i = true
   | _ => True
 
 /-- The kinds of the values that the input may compare extensionally: those of a set `K` of kinds
@@ -1461,12 +1496,16 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
     contains_function v = false ∧ contains_function v' = false
   /-- The other elements are only passed around: they are closures, or values of type parameters. -/
   passed : ∀ i, S.foElem i = false → ∀ v v', R i v v' → Passed v v'
+  /-- The elements that quantifiers range over, and the elements in their kinds and in the kind of
+  the type parameters of sorts, are first-order. -/
+  quantFo : ∀ i, S.quant i = true → S.foElem i = true ∧ elemsFo S.foElem (S.elemKind i) = true
+  paramFo : elemsFo S.foElem S.paramKind = true
   erased : ∀ i, erase (T0 i) = T0 i
   /-- The types of the elements don't use the datatype of the encoder. -/
   noBag : ∀ i, noBag N (T0 i) = true
   /-- Values are elements where they relate at the kind of the elements. -/
-  kindR : ∀ i v v', Rel O P N R E T0 S (S.elemKind i) v v' → R i v v'
-  relK : ∀ i v v', R i v v' → Rel O P N R E T0 S (S.elemKind i) v v'
+  kindR : ∀ i, S.foElem i = true → ∀ v v', Rel O P N R E T0 S (S.elemKind i) v v' → R i v v'
+  relK : ∀ i, S.foElem i = true → ∀ v v', R i v v' → Rel O P N R E T0 S (S.elemKind i) v v'
   /-- The equality of the values without functions is an equivalence. -/
   keyK : ∀ k, Fo S k → ∃ E', KeyEq O Ps (Dom (Rel O P N R E T0 S k)) E'
   sortsS : SortsIn S.sorts S.invs Ps
@@ -2340,9 +2379,9 @@ theorem poly_tys (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat →
 
 theorem rel_bagKind (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat} {k : Kind}
     (hk : BagKind S i k) {v v' : Value} (h : Rel O P N R E T0 S k v v') : R i v v' := by
-  rcases hk with ⟨rfl | rfl, -⟩
+  rcases hk with ⟨rfl | rfl, hfo⟩
   · cases h; assumption
-  · exact hB.kindR i v v' h
+  · exact hB.kindR i hfo v v' h
 
 theorem real_prim {n d : Int} {v : Value} (h : real n d = .Ok v) :
     Inox.Prim.PrimC.real.has v = true := by
@@ -3528,9 +3567,9 @@ theorem elem_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {tys tys' : Lis
     (eS : O.resolve tys A = T0 i) (eP : O.resolve tys' A' = encTy N (T0 i)) :
     TypedAlike O Ps P N R E T0 S tys tys' A A' k := by
   have rel : ∀ v v', R i v v' → Rel O P N R E T0 S k v v' := fun v v' h => by
-    rcases hk with rfl | rfl
+    rcases hk with ⟨rfl | rfl, hfo⟩
     · exact .elem i v v' h
-    · exact hB.relK i v v' h
+    · exact hB.relK i hfo v v' h
   have hA := hB.typed i hq
   refine ⟨fun vars v => hA.tyS.wf tys vars _ v eS, fun vars v => hA.tyP.wf tys' vars _ v eP,
     fun vars vars' v hv => ?_, fun vars vars' v hv => ?_⟩

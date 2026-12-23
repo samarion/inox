@@ -106,7 +106,7 @@ theorem elems_fo {S : CSig} (h : ∀ e ∈ S.elems, foCheck S e.1 = true) (i : N
   | none =>
     have h1 : S.noPreds.sig.elemKind i = .elem i := by simp [CSig.sig, CSig.noPreds, he]
     rw [h1]
-    exact ⟨fun _ => false, ⟨fun _ _ _ _ h => by simp at h, fun _ _ _ _ h => by simp at h⟩, rfl⟩
+    exact ⟨fun _ => false, ⟨fun _ _ _ _ h => by simp at h, fun _ _ _ _ h => by simp at h⟩, rfl, rfl⟩
 
 /-- What the theorems assume of the programs for the signature of a coverage holds where it does for the
 signature without the predicates of refined types. -/
@@ -125,18 +125,18 @@ theorem Coverage.base {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   have hSo : C.sig.noPreds.sig.Ok := sigOk_sound (S := C.sig) hC.1
   have hlow : Base O Ps P C.names R E T0
       (C.sig.noPreds.sig.under (C.sig.low C.low C.lowAt).sig) inv bi eq b1 b2 :=
-    hB.under hE fun _ _ _ _ _ _ ⟨_, h, _⟩ => by cases h
+    hB.under (fun i _ => hE i) fun _ _ _ _ _ _ ⟨_, h, _⟩ => by cases h
   have hFl := C.funsFor hC rfl rfl rfl rfl (fun _ _ => rfl) hb hF
-  refine hB.under (S' := C.sig.sig) hE fun Te Γ k x p p' hr tys tys' hT vars vars' hΓ v v' hv => ?_
+  refine hB.under (S' := C.sig.sig) (fun i _ => hE i) fun Te Γ k x p p' hr tys tys' hT vars vars' hΓ v v' hv => ?_
   obtain ⟨L, hm, rfl⟩ := hr
   have h := hp _ hm
   simp only [predOk, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨h1, h2⟩, h3⟩ := h
-  obtain ⟨A, hA, hk⟩ := foCheck_sound h1
+  obtain ⟨A, hA, hk, hk'⟩ := foCheck_sound h1
   have hΓk := fun y ky (hy : Γ.lookup y = some ky) => foCheck_sound (h2 _ (mem_of_lookup' hy))
   exact refinedIn_of (S := C.sig.noPreds.sig) (S' := (C.sig.low C.low C.lowAt).sig) hlow hSo
-    hFl rfl ⟨⟨A, hA, hk⟩, hΓk, false, encodesCheck_sound h3⟩ hT vars vars'
-    (relEnv_ctors (S := C.sig.noPreds.sig.under C.sig.sig) (S' := C.sig.noPreds.sig) rfl rfl hΓk hΓ)
+    hFl rfl ⟨⟨A, hA, hk, hk'⟩, hΓk, false, encodesCheck_sound h3⟩ hT vars vars'
+    (relEnv_ctors (S := C.sig.noPreds.sig.under C.sig.sig) (S' := C.sig.noPreds.sig) rfl rfl rfl hΓk hΓ)
     ((rel_under_iff (S := C.sig.noPreds.sig) (S' := C.sig.sig) hA hk).2 hv)
 
 /-- The signature `CSig.bare` is `Sig.bare` with its functions. -/
@@ -185,7 +185,7 @@ theorem Coverage.invs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     funext y
     rw [lookup_cons]
     rfl
-  exact inv_alike hB (elems_fo hel) hSo hfuns rfl hT ⟨hk, _, e ▸ he⟩ hv
+  exact inv_alike hB (fun i _ => elems_fo hel i) hSo hfuns rfl hT ⟨hk, _, e ▸ he⟩ hv
 
 /-- The predicates that refine the types of the fields of the sorts of `ranges` have the same truth on values
 that relate, where the coverage is checked. -/
@@ -219,7 +219,7 @@ theorem Coverage.fields {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     funext y
     rw [lookup_cons]
     rfl
-  refine ref_alike hB (elems_fo hel) hSo hfuns rfl (.exact hB.sound hB.erased (fun i V hV => ?_) ((TysRel.nil C.names).bind tps hn))
+  refine ref_alike hB (fun i _ => elems_fo hel i) hSo hfuns rfl (.exact hB.sound hB.erased (fun i V hV => ?_) ((TysRel.nil C.names).bind tps hn))
     ⟨hk, _, e ▸ he⟩ vars vars' hv
   have h := hL _ hV
   obtain ⟨h1, h2⟩ := h

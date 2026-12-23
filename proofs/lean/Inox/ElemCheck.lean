@@ -37,12 +37,13 @@ def elemOfCheck (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty)
       | .ADTType s args => F.any fun e => e.1 == s && tysEq e.2.1 args && kindEq e.2.2 k
       | _ => false) ||
     match k with
-    | .elem i => tyEq (T0 i) T && inhKind (elemKindAt S i) && elemOfCheck N S T0 F n T (elemKindAt S i)
+    | .elem i => tyEq (T0 i) T && inhKind (elemKindAt S i) && S.sig.foElem i &&
+        elemOfCheck N S T0 F n T (elemKindAt S i)
     | .other a => match T with
       | .TypeParameter b => a == b
       | _ => false
     | .bag i => match T with
-      | .BagType A => tyEq (T0 i) A && elemOfCheck N S T0 F n A (elemKindAt S i)
+      | .BagType A => tyEq (T0 i) A && S.sig.foElem i && elemOfCheck N S T0 F n A (elemKindAt S i)
       | _ => false
     | .set k => match T with
       | .SetType A => foCheck S k && elemOfCheck N S T0 F n A k
@@ -212,16 +213,16 @@ theorem elemOfCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty}
       · cases h
     split at h
     · simp only [Bool.and_eq_true] at h
-      cases tyEq_eq h.1.1
-      exact .elem (elemOfCheck_sound n h.2) h.1.2
+      cases tyEq_eq h.1.1.1
+      exact .elem (elemOfCheck_sound n h.2) h.1.1.2 h.1.2
     · split at h
       · cases eq_of_beq h
         exact .tparam _
       · cases h
     · split at h
-      · rw [Bool.and_eq_true] at h
-        cases tyEq_eq h.1
-        exact .bag (elemOfCheck_sound n h.2)
+      · simp only [Bool.and_eq_true] at h
+        cases tyEq_eq h.1.1
+        exact .bag (elemOfCheck_sound n h.2) h.1.2
       · cases h
     · split at h
       · rw [Bool.and_eq_true] at h

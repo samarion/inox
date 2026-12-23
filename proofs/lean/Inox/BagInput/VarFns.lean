@@ -226,8 +226,8 @@ theorem refArgCheck_sound {N : Names} {S : CSig} {Te : Types} : ∀ (n : Nat) {�
       cases hj
       cases tyEq_eq hT
       rcases h1 with h1 | h1
-      · exact .bag (refArgCheck_sound n (by simp at hn; omega) h1) (.inl rfl) hm
-      · exact .bag (refArgCheck_sound n (by simp at hn; omega) h1) (.inr rfl) hm
+      · exact .bag (refArgCheck_sound n (by simp at hn; omega) h1) ⟨.inl rfl, rfl⟩ hm
+      · exact .bag (refArgCheck_sound n (by simp at hn; omega) h1) ⟨.inr rfl, rfl⟩ hm
     · simp only [Bool.and_eq_true] at h
       exact .set (refArgCheck_sound n (by simp at hn; omega) h.1.1) (foCheck_sound h.1.2) h.2
     · simp only [Bool.and_eq_true] at h
