@@ -1252,7 +1252,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     exact ⟨_, by
       simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i) .IntersectionOp hys (acc := []) trivial hxs, bag_with]
       rfl⟩
-  | mult i hi hek he hb ob ihe ihb =>
+  | mult i hi hek he hb ob _ ihe ihb =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1271,6 +1271,42 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       exact ⟨_, by
         simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i) hxs hk]
         rfl⟩
+    · cases hv'
+    · cases hv'
+  | @multLet cl Γ i T hi e e' b b' b'' k hek he x hb ob ihe ihb =>
+    intro hu
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    simp only [fevalA] at hv'
+    split at hv'
+    · next ve' he' =>
+      have hΓx : ∀ y k, (fun y => if y = x then none else Γ y) y = some k → ∃ v v',
+          lookup_var (env_vars env) y = .Ok v ∧
+          lookup_var (env_vars (env_bind env' x ve')) y = .Ok v' ∧ Rel O P N R E T0 Ko S k v v' :=
+        fun y k hy => by
+          by_cases hyx : y = x
+          · simp [hyx] at hy
+          · simp only [hyx, ite_false] at hy
+            obtain ⟨u, u', h1, h2, hRu⟩ := hΓ y k hy
+            cases env'
+            exact ⟨u, u', h1, by simpa [env_bind, env_vars, lookup_var, hyx] using h2, hRu⟩
+      have hTx : TysAt O N Te T0 (env_types env) (env_types (env_bind env' x ve')) := by
+        cases env'; exact hT
+      split at hv'
+      · next vs' hvs' =>
+        obtain ⟨_, hb'⟩ := adt_arg.list_arg hvs' _ (.head _)
+        obtain ⟨vb', hb'⟩ := operand_inv hB.wrap ob hb'
+        obtain ⟨vb, eb⟩ := (ihb hu).1 env _ hTx hΓx fuel hfn _ hb'
+        obtain ⟨ve, ee⟩ := (ihe hu).1 env env' hT hΓ fuel hfn _ he'
+        have hk : Dom (R i) ve :=
+          ⟨_, rel_bagKind hB.toBaseCore hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩
+        cases fwd_rel hB hSo hF hA hle hb hu hTx hΓx eb hb' with
+        | bag _ t xs c args hxs henc hc =>
+        exact ⟨_, by
+          simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i) hxs hk]
+          rfl⟩
+      · cases hv'
+      · cases hv'
     · cases hv'
     · cases hv'
   | @callAt cl Γ f tps ks k es es' hf ha hnb hcl iha =>

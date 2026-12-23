@@ -1493,7 +1493,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
     match g Γ b with
     | .bag i =>
       f == N.get && encAt N Te i t && bagKindCheck S i (g Γ e) &&
-        encodesCheck N S Te g cl Γ e e' (g Γ e) false &&
+        encodesCheck N S Te g cl Γ e e' (g Γ e) false && totalCheck S cl Γ e (g Γ e) &&
         (encodesCheck N S Te g cl Γ b (unop N t b') (.bag i) false ||
           encodesCheck N S Te g cl Γ b (.ADT N.wrap [t] [b']) (.bag i) false)
     | _ => false
@@ -1855,11 +1855,11 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     exact .intersection _ hT ha oa hb ob
   · next ihe ihb1 ihb2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨rfl, ht⟩, hk⟩, he⟩, hb⟩ := h
+    obtain ⟨⟨⟨⟨⟨rfl, ht⟩, hk⟩, he⟩, hs⟩, hb⟩ := h
     obtain ⟨T, hT, rfl⟩ := encAt_sound ht
     obtain ⟨_, hb, ob⟩ := operand_sound (N := N)
       (P := fun x => Encodes N S.sig (TeOf Te) _ _ _ x (.bag _) false) ihb1 ihb2 hb
-    exact .mult _ hT (bagKindCheck_sound hk) (ihe he) hb ob
+    exact .mult _ hT (bagKindCheck_sound hk) (ihe he) hb ob (totalCheck_sound hs)
   · cases h
   · exact .tupleNil
   · next iha ihb =>

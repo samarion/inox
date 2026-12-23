@@ -116,7 +116,7 @@ theorem tyEnc_ex {N : Names} {t : Ty} (h : encTy N (erase t) = erase t ∨ noBag
 section
 variable {O : Oracle} {P : Program} {gt : List Instance}
 
-theorem all_check_mem {t : Ty} : ∀ {xs : List Value}, all_check O P gt t xs = true →
+private theorem all_check_mem {t : Ty} : ∀ {xs : List Value}, all_check O P gt t xs = true →
     ∀ x ∈ xs, value_checks O P gt t x = true
   | [], _, _, h => by simp at h
   | y :: ys, h, x, hx => by
@@ -135,7 +135,7 @@ theorem bag_check_mem {t : Ty} : ∀ {xs : List BagEntry}, bag_check O P gt t xs
     · exact h.1
     · exact bag_check_mem h.2 x n hx
 
-theorem map_check_mem {k w : Ty} : ∀ {xs : List MapEntry}, map_check O P gt k w xs = true →
+private theorem map_check_mem {k w : Ty} : ∀ {xs : List MapEntry}, map_check O P gt k w xs = true →
     ∀ a b, MapEntry.MapEntry a b ∈ xs → value_checks O P gt k a = true ∧ value_checks O P gt w b = true
   | [], _, _, _, h => by simp at h
   | .MapEntry y z :: ys, h, a, b, hx => by

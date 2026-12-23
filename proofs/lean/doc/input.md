@@ -33,7 +33,8 @@ and the final theorem trusts none of them:
   merge (`MergeFn.merge_ok`), so the theorem is about the input with its merges.
 - `bags` is the one whose encoding the theorem goes through: where the input
   has bags of primitive values, type parameters, tuples, sets, maps and bags of
-  these, nested to any depth, and no functions or datatypes of its own, a solution of
+  these, nested to any depth, next to functions and datatypes that both inputs
+  define as the coverage reads them, and no uninterpreted functions, a solution of
   the input gives one of the encoded input (`BagInput.solution_encoded`), so
   that the input has no solution where the encoded one has none. Other
   inputs with bags are not lowered (the bag operations are `none` in the
@@ -432,6 +433,30 @@ elements in `T0`, and its entries are distinct and of positive multiplicities, a
 signature that fits the program (`Fit`) and type bindings that relate (`TysAt`); and propositions,
 the values of quantifiers, relate. Values of type parameters relate to themselves at their kinds.
 
+### Quantifiers over functions next to bags ([`FnApply.lean`](../Inox/FnApply.lean), [`FnAdmit.lean`](../Inox/FnAdmit.lean), [`BagInput/Functions.lean`](../Inox/BagInput/Functions.lean))
+
+A quantifier over functions ranges over the closures that the oracle admits (`Oracle.admits`), and
+those of the encoded program are more than the encodings of functions of the input. So the solution of
+the encoded input is one for another oracle, `encOracle`: at what the encoder makes of a type of
+functions that quantifiers range over (`Coverage.fnKinds`), it admits the closures equivalent to an
+encoding of a typed function of the input (`EncodesFn`), and it answers all else as the given
+oracle does.
+
+- `encOracle` has the laws of the oracle (`encOracle_sound`, `encOracle_answered`,
+  `encOracle_respects`, `encOracle_extCoherent`), and a solution of the input stays one, because the
+  truth of a constraint only reads the answers about its own program ([`AnswersAt.lean`](../Inox/AnswersAt.lean)).
+- `Coverage.oneWay` relates the functions of these types in both directions, given that each function
+  of the input has an encoding that checks (`FnsForward`) and that the encoded functions take
+  typed arguments to typed results (`Keeps`). They relate up to the names of the variables of closures
+  (`RelE`). `fnsCheck` decides the shape of the types, and a function of the encoded program
+  that returns a literal relates to one of the input (`Rel.const`, [`ConstFns.lean`](../Inox/ConstFns.lean)). A result type
+  that is a type parameter of the elements of bags isn't covered by this rule.
+- `solution_fns` gives the solution of the encoded input. The certificate then refutes the encoded
+  input for each oracle that admits the closures of its lambdas; `lambda_back`
+  ([`LambdaBack.lean`](../Inox/LambdaBack.lean)) relates these to closures of the lambdas of the input.
+
+`check` doesn't accept these inputs yet: `FnsForward` and `Keeps` are hypotheses.
+
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
 `Input.lean` reads the definitions and the constraints of a certificate's input
@@ -495,7 +520,16 @@ type of elements that the input calls it at.
 ### Solutions of an input with bags ([`BagInput.lean`](../Inox/BagInput.lean))
 
 `check` decides that a solution of the input gives one of the encoded input
-(`solution_encoded`), for an input without functions and datatypes of its own. The
+(`solution_encoded`). Both programs define the signature of the coverage as
+`Coverage.encoded` assumes, which [`Programs.lean`](../Inox/BagInput/Programs.lean) checks
+(`programsCheck`): each constructor and sort of the signature is one of both programs, with the same
+fields (`ctorsIn`, `sortsIn`); each function is defined in the input with its body and in the encoded
+input with its encoded body, and the types of the elements of bags in its body resolve to those of the
+elements where its type parameters are bound to the types it is called at (`resolvesTo`,
+`funsCheck`, `funsIn_of`). The input has no uninterpreted functions: the theorems are about each of
+their interpretations, which the encoded input would need the encodings of. The functions that predicates call are then defined in both
+(`Coverage.funs`). Merges of maps are left out: the encoder's function needs an interpretation of
+the merge at every type (`MergeIn`). The
 types of its variables are those that quantifiers may range over (`ParamKind`), so
 that each value of a variable relates to a value of the encoded type
 (`param_alike`), with the relation of elements that `base_exists` gives. The values
@@ -1699,7 +1733,7 @@ input has none: where `check` holds (in
 (`solution_encoded`), through `covers_encoded` with the names that
 `bagsCheck` checks, so that nothing of the encoder is trusted. The check takes
 inputs of variables of the integers, the Booleans and the bags of integers,
-with no functions or datatypes of their own. The link doesn't relate the
+next to the functions and datatypes that both inputs define (`programsCheck`). The link doesn't relate the
 members that the solver chooses of the classes of a quotient sort yet (the
 `abs` of its variables), so inputs with variables of bags are not linked.
 

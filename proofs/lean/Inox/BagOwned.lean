@@ -297,7 +297,7 @@ end Inox.Encoded
 namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.Typing Inox.Local
 
-theorem ctx_type_zip : ∀ (tps : List Id) (args : List Ty) (a : Id),
+private theorem ctx_type_zip : ∀ (tps : List Id) (args : List Ty) (a : Id),
     ctx_type (zip_params tps args) a = argS tps args a
   | [], _, _ => rfl
   | _ :: _, [], _ => rfl

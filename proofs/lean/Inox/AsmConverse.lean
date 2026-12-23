@@ -38,8 +38,10 @@ encoded program's typing of an encoding of the value is too, and conversely; the
 typing is determined; and the equalities are determined alike. Propositions that relate are
 encodings with the converse (`Rel.prop`, where `Sig.asms` holds).
 
-The programs have total functions: under `PartialFunctions`, a quantifier also needs its
-instances not to run out of fuel, which `encodes_back` and `encodes_both` say nothing of.
+Here the programs have total functions (`detC_encoded`); the corollaries take determination as a
+hypothesis (`DetEnc`). Under `PartialFunctions`, a quantifier also needs its instances not to run
+out of fuel, which `encodes_back` and `encodes_both` say nothing of: `Inox/AsmPartial.lean` covers
+that case and both together (`detEnc`).
 -/
 
 namespace Inox.AsmConverse
@@ -187,35 +189,71 @@ variable {O : Oracle} {Ps : Program}
   (hrhs : ∀ q q' qa, SQ q q' → Respecting SQ qa → O.rhsWith qa q = O.rhsWith qa q')
 
 /-- Where `E` doesn't answer a class: the determination of the input for the typings and the
-equalities, and `dflt` otherwise. -/
-def rest (O : Oracle) (E : Question → Bool → Prop) (β fa : Bool) (r : Question) (γ : Bool) : Prop :=
+equalities, and `d` otherwise. -/
+def rest (O : Oracle) (E : Question → Bool → Prop) (d : Question → Bool) (r : Question) (γ : Bool) :
+    Prop :=
   (¬∃ r0 γ0, SQ r0 r ∧ E r0 γ0) ∧
-    ((qaux r = true ∧ O.DetC SQ r γ) ∨ (¬(qaux r = true ∧ ∃ γ', O.DetC SQ r γ') ∧ γ = dflt β fa r))
+    ((qaux r = true ∧ O.DetC SQ r γ) ∨ (¬(qaux r = true ∧ ∃ γ', O.DetC SQ r γ') ∧ γ = d r))
 
 open Classical in
-/-- The answers of a step. -/
-noncomputable def stepAnswers (O : Oracle) (E : Question → Bool → Prop) (β fa : Bool) :
+/-- The answers that agree with `E`, and with `d` where neither `E` nor determination of the
+typings and the equalities answers. -/
+noncomputable def stepAnswersD (O : Oracle) (E : Question → Bool → Prop) (d : Question → Bool) :
     Question → Bool :=
-  classAnswers SQ E (rest O E β fa)
+  classAnswers SQ E (rest O E d)
+
+/-- The answers of a step. -/
+noncomputable abbrev stepAnswers (O : Oracle) (E : Question → Bool → Prop) (β fa : Bool) :
+    Question → Bool :=
+  stepAnswersD O E (dflt β fa)
+
+/-- The defaults of a step answer equivalent questions alike. -/
+theorem dflt_sq (β fa : Bool) {r r' : Question} (h : SQ r r') : dflt β fa r = dflt β fa r' :=
+  dflt_of_tag β fa (sq_tag h)
 
 include hrhs in
-theorem rest_classFun {E : Question → Bool → Prop} {β fa : Bool} :
-    ClassFun SQ (rest O E β fa) := by
+theorem rest_classFun {E : Question → Bool → Prop} {d : Question → Bool}
+    (hd : ∀ r r', SQ r r' → d r = d r') :
+    ClassFun SQ (rest O E d) := by
   intro r r' γ γ' hr ⟨_, h⟩ ⟨_, h'⟩
-  have ht := sq_tag hr
-  have ha := aux_of_tag ht
-  rcases h with ⟨hx, hd⟩ | ⟨hn, rfl⟩ <;> rcases h' with ⟨hx', hd'⟩ | ⟨hn', rfl⟩
-  · exact Oracle.DetC.classFun sq_equivalence hrhs hd hr hd'
-  · exact (hn' ⟨ha ▸ hx, γ, hd.inv hrhs hr⟩).elim
+  have ha := aux_of_tag (sq_tag hr)
+  rcases h with ⟨hx, hd0⟩ | ⟨hn, rfl⟩ <;> rcases h' with ⟨hx', hd'⟩ | ⟨hn', rfl⟩
+  · exact Oracle.DetC.classFun sq_equivalence hrhs hd0 hr hd'
+  · exact (hn' ⟨ha ▸ hx, γ, hd0.inv hrhs hr⟩).elim
   · exact (hn ⟨ha.symm ▸ hx', γ', hd'.inv hrhs (sq_equivalence.symm hr)⟩).elim
-  · exact dflt_of_tag β fa ht
+  · exact hd r r' hr
+
+include hrhs in
+theorem stepAnswersD_spec {E : Question → Bool → Prop} (hE : ClassFun SQ E) {d : Question → Bool}
+    (hd : ∀ r r', SQ r r' → d r = d r') :
+    Respecting SQ (stepAnswersD O E d) ∧ (∀ r γ, E r γ → stepAnswersD O E d r = γ) ∧
+      (∀ r γ, rest O E d r γ → stepAnswersD O E d r = γ) :=
+  classAnswers_spec sq_equivalence hE (rest_classFun hrhs hd)
+    (fun r _ _ _ hr e ⟨hn, _⟩ => absurd ⟨r, _, hr, e⟩ hn)
 
 include hrhs in
 theorem stepAnswers_spec {E : Question → Bool → Prop} (hE : ClassFun SQ E) (β fa : Bool) :
     Respecting SQ (stepAnswers O E β fa) ∧ (∀ r γ, E r γ → stepAnswers O E β fa r = γ) ∧
-      (∀ r γ, rest O E β fa r γ → stepAnswers O E β fa r = γ) :=
-  classAnswers_spec sq_equivalence hE (rest_classFun hrhs)
-    (fun r _ _ _ hr e ⟨hn, _⟩ => absurd ⟨r, _, hr, e⟩ hn)
+      (∀ r γ, rest O E (dflt β fa) r γ → stepAnswers O E β fa r = γ) :=
+  stepAnswersD_spec hrhs hE (fun _ _ => dflt_sq β fa)
+
+include hrhs in
+/-- The answer to a typing or an equality that `E` doesn't answer the class of, and that
+determination answers. -/
+theorem stepAnswersD_aux {E : Question → Bool → Prop} (hE : ClassFun SQ E) {d : Question → Bool}
+    (hd : ∀ r r', SQ r r' → d r = d r')
+    {r : Question} (hn : ¬∃ r0 γ0, SQ r0 r ∧ E r0 γ0) (hx : qaux r = true) {γ : Bool}
+    (hd0 : O.DetC SQ r γ) : stepAnswersD O E d r = γ :=
+  (stepAnswersD_spec hrhs hE hd).2.2 _ _ ⟨hn, .inl ⟨hx, hd0⟩⟩
+
+include hrhs in
+/-- The answer to a question that determination doesn't answer if it is a typing or an equality,
+and that `E` doesn't answer the class of. -/
+theorem stepAnswersD_none {E : Question → Bool → Prop} (hE : ClassFun SQ E) {d : Question → Bool}
+    (hd : ∀ r r', SQ r r' → d r = d r')
+    {r : Question} (hn : ¬∃ r0 γ0, SQ r0 r ∧ E r0 γ0) (hx : ¬(qaux r = true ∧ ∃ γ', O.DetC SQ r γ')) :
+    stepAnswersD O E d r = d r :=
+  (stepAnswersD_spec hrhs hE hd).2.2 _ _ ⟨hn, .inr ⟨hx, rfl⟩⟩
 
 include hrhs in
 /-- The answer of a step to a typing or an equality that `E` doesn't answer the class of, and that
@@ -223,7 +261,7 @@ determination answers. -/
 theorem stepAnswers_aux {E : Question → Bool → Prop} (hE : ClassFun SQ E) (β fa : Bool)
     {r : Question} (hn : ¬∃ r0 γ0, SQ r0 r ∧ E r0 γ0) (hx : qaux r = true) {γ : Bool}
     (hd : O.DetC SQ r γ) : stepAnswers O E β fa r = γ :=
-  (stepAnswers_spec hrhs hE β fa).2.2 _ _ ⟨hn, .inl ⟨hx, hd⟩⟩
+  stepAnswersD_aux hrhs hE (fun _ _ => dflt_sq β fa) hn hx hd
 
 include hrhs in
 /-- The answer of a step to a typing or an equality that determination doesn't answer and `E`
@@ -231,14 +269,14 @@ doesn't answer the class of. -/
 theorem stepAnswers_aux_none {E : Question → Bool → Prop} (hE : ClassFun SQ E) (β fa : Bool)
     {r : Question} (hn : ¬∃ r0 γ0, SQ r0 r ∧ E r0 γ0) (hd : ¬∃ γ', O.DetC SQ r γ') :
     stepAnswers O E β fa r = dflt β fa r :=
-  (stepAnswers_spec hrhs hE β fa).2.2 _ _ ⟨hn, .inr ⟨fun h => hd h.2, rfl⟩⟩
+  stepAnswersD_none hrhs hE (fun _ _ => dflt_sq β fa) hn (fun h => hd h.2)
 
 include hrhs in
 /-- The answer of a step to a truth that `E` doesn't answer the class of. -/
 theorem stepAnswers_truth {E : Question → Bool → Prop} (hE : ClassFun SQ E) (β fa : Bool)
     {r : Question} (hn : ¬∃ r0 γ0, SQ r0 r ∧ E r0 γ0) (hx : qaux r = false) :
     stepAnswers O E β fa r = dflt β fa r :=
-  (stepAnswers_spec hrhs hE β fa).2.2 _ _ ⟨hn, .inr ⟨fun h => by simp [hx] at h, rfl⟩⟩
+  stepAnswersD_none hrhs hE (fun _ _ => dflt_sq β fa) hn (fun h => by simp [hx] at h)
 
 end Step
 
@@ -1330,6 +1368,22 @@ theorem detC_encoded {q : Question} {β : Bool} (h : O.DetC SQ q β) :
   · cases β <;> simp at e
   · exact e
 
+end Main
+
+variable (O Ps P N R E T0 Ko S) in
+/-- That determination is the same in the encoded program: a question of the input that
+determination answers `β` has encoded questions that it answers `β`. -/
+def DetEnc : Prop :=
+  ∀ q β, O.DetC SQ q β → ∀ q', QRel O Ps P N R E T0 Ko S q q' → O.DetC SQ q' β
+
+section Cor
+variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {inv bi eq b1 b2 : Id}
+  (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+  (hasms : S.asms = true) (hD : DetEnc O Ps P N R E T0 Ko S)
+
+include hD in
 /-- An assumption that is determined to hold, or not to hold, in the input is determined alike
 in the encoded program. -/
 theorem asm_encoded {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind}
@@ -1338,8 +1392,9 @@ theorem asm_encoded {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' :
     (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {β : Bool}
     (h : O.DetC SQ (.assumption_holds Ps (capture env p) p) β) :
     O.DetC SQ (.assumption_holds P (capture env' p') p') β :=
-  detC_encoded hB hSo hF hasms hFt hFt' hR hH h _ (asm_qrel hp hkp hE)
+  hD _ _ h _ (asm_qrel hp hkp hE)
 
+include hB hSo hF hasms hD in
 /-- Where an encoded expression with the converse has a value with answers of the encoded
 program that agree with its determination, the expression of the input has a value that relates
 with the hopeful answers. -/
@@ -1352,10 +1407,11 @@ theorem eval_encoded {qa' : Question → Bool} (hqa' : O.ConsistentC qa')
   refine eval_back hB hSo hF hasms (fun hp hkp env env' hE hq => ?_) he hE h
   simp only [Oracle.hopeful, decide_eq_true_eq]
   intro hd
-  have := hqa'.2 _ _ (asm_encoded hB hSo hF hasms hFt hFt' hR hH hp hkp hE hd)
+  have := hqa'.2 _ _ (asm_encoded hD hp hkp hE hd)
   rw [hq] at this
   cases this
 
+include hB hSo hF hasms hD in
 /-- **Where an encoded function has a value, the function of the input has one**, with the hopeful
 answers, given answers of the encoded program that agree with its determination. -/
 theorem apply_encoded (htot : S.totalFns = true) {qa' : Question → Bool} (hqa' : O.ConsistentC qa')
@@ -1389,7 +1445,7 @@ theorem apply_encoded (htot : S.totalFns = true) {qa' : Question → Bool} (hqa'
           · obtain ⟨u, u', h1, h2, h3⟩ := rel_lookups hr hv1 hv2 x kx hx
             obtain ⟨g1, g2⟩ := hn x hz
             exact ⟨u, u', by rw [g1, h1], by rw [g2, h2], h3⟩
-        obtain ⟨v, ev, hrv⟩ := eval_encoded hB hSo hF hasms hFt hFt' hR hH hqa' hb hE h
+        obtain ⟨v, ev, hrv⟩ := eval_encoded hB hSo hF hasms hD hqa' hb hE h
         exact ⟨v, by simp only [hbs]; exact ev, hrv⟩
       · cases h
       · cases h
@@ -1412,6 +1468,6 @@ theorem apply_encoded (htot : S.totalFns = true) {qa' : Question → Bool} (hqa'
       · cases h
       · cases h
 
-end Main
+end Cor
 
 end Inox.AsmConverse
