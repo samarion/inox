@@ -120,7 +120,7 @@ theorem stuckV_tcv {T : Ty} {v : Value} (h : dfltV (pCs P) (pSs P) T = some v) :
 
 /-- Where the classes go by results, the default function values are the same as themselves as functions. -/
 def DfltPer (O : Oracle) (P : Program) : Prop :=
-  ∀ T v, perTy P (erase T) = true → dfltV (compP P) (erase T) = some v → PerS O P (erase T) v v
+  ∀ T v, perTy P (erase T) = true → dfltV (pCs P) (pSs P) (erase T) = some v → PerS O P (erase T) v v
 
 /-- The integer `j` is the code of no function value of the erasure of `T`, which has a default
 function value, `v`. -/
