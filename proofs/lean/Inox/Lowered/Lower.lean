@@ -1040,14 +1040,53 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
   | .PropOr es => (propAll (rec Γ) es).map fun es' => (.PropOr es', .any)
   | _ => none
 
+/-- What the parameters `ps` of a function that the lowering inlines at the arguments `es` are lowered
+to: what `r` lowers their arguments to. -/
+def inlArgs (r : Expr → Option (Expr × LK)) (ps : List Id) (es : List Expr) : List (Id × Expr × LK) :=
+  ps.filterMap fun p => ((ps.zip es).lookup p).bind fun a => (r a).map (p, ·)
+
+theorem inlArgs_spec {r : Expr → Option (Expr × LK)} {ps : List Id} {es : List Expr} {p : Id}
+    {v : Expr × LK} (h : (inlArgs r ps es).lookup p = some v) :
+    ∃ a, (ps.zip es).lookup p = some a ∧ r a = some v := by
+  obtain ⟨l1, l2, hl, -⟩ := List.lookup_eq_some_iff.mp h
+  obtain ⟨q, -, hq⟩ := List.mem_filterMap.mp (show (p, v) ∈ inlArgs r ps es by rw [hl]; simp)
+  simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at hq
+  obtain ⟨a, ha, w, hw, he⟩ := hq
+  cases he
+  exact ⟨a, ha, hw⟩
+
+/-- The body of the function that `e` calls and its context, where the lowering has no function
+that it lowers the call to and the function isn't one of `X`, which are being inlined: its name, the
+types of its type parameters, the context of its parameters, whose arguments `r` lowers, and its
+body. Under partial functions, no argument may get stuck. -/
+def inlCall (S : LSig) (X : List Id) (r : Expr → Option (Expr × LK)) (Γ : Id → Option (Expr × LK)) :
+    Expr → Option (Id × List (Id × Ty) × (Id → Option (Expr × LK)) × Expr)
+  | .FunctionInvocation f tps es =>
+    if X.contains f || (S.funAt f tps).isSome || (S.gfuns f).isSome then none
+    else match S.inl f with
+      | some (ps, b) =>
+        if ps.length == es.length && (!S.isPartial || es.all (totalB 1000 Γ · .any)) then
+          some (f, S.inlEnv S.tenv f tps, argsCtx Γ ps es ((inlArgs r ps es).lookup ·), b)
+        else none
+      | none => none
+  | _ => none
+
+/-- `lower`, inside of the bodies of the functions `X` that are being inlined. -/
+def lowerIn (S : LSig) (lc : List Param → Expr → Option Id) :
+    Nat → List Id → (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)
+  | 0, _, _, _ => none
+  | n + 1, X, Γ, e => ((shaped Γ e (lowerStep S lc (lowerIn S lc n X) Γ e)).or
+    -- without the branches that the conditions around them leave out
+    ((known? S Γ e).bind (lowerIn S lc n X Γ))).or
+    -- the body of a function that the query has inlined
+    ((inlCall S X (lowerIn S lc n X Γ) Γ e).bind fun (f, Θ, Γ', b) =>
+      lowerIn (S.at Θ) lc n (f :: X) Γ' b)
+
 /-- The lowering of the expression `e` of the input, with `n` fuel, where the variables are
 lowered as `Γ` says: what the query has in its place, and the kind of its values. A lambda is
 lowered to the constant that `lc` names for it, which the lambdas of `S` check. -/
-def lower (S : LSig) (lc : List Param → Expr → Option Id) :
-    Nat → (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)
-  | 0, _, _ => none
-  | n + 1, Γ, e => (shaped Γ e (lowerStep S lc (lower S lc n) Γ e)).or
-    -- without the branches that the conditions around them leave out
-    ((known? S Γ e).bind (lower S lc n Γ))
+def lower (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
+    (Γ : Id → Option (Expr × LK)) (e : Expr) : Option (Expr × LK) :=
+  lowerIn S lc n [] Γ e
 
 end Inox.Lowered

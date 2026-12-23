@@ -83,7 +83,8 @@ theorem lowers_stuckV {Gs : Graph} (hO : O.Sound) (hC : Ctors Ps P S) (hN : Ctor
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := fun h => by simp [LSig.vals] at h,
       noInv := fun _ c tps c' hc hi =>
-        let ⟨_, fs, _, h, _⟩ := hC.ctor c tps c' hc; ⟨fs, hN c fs h hi⟩, tctor := hC.tctor }
+        let ⟨_, fs, _, h, _⟩ := hC.ctor c tps c' hc; ⟨fs, hN c fs h hi⟩, tctor := hC.tctor,
+      shapes := hC.shapes }
     (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { inl := fun _ _ _ h => by simp [LSig.vals] at h, inv := hSrc.inv,
       ans := fun _ _ _ _ _ _ h => by simp [LSig.vals] at h, keeps := hSrc.keeps,

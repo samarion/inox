@@ -1370,6 +1370,8 @@ theorem eqKindT_of {E : Id → Bool} {k : LK} (h : eqKind E k = true) : eqKindT 
 /-- `S` where the types of the type parameters in scope are `Θ`. -/
 def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }
 
+theorem LSig.at_at (S : LSig) (Θ Θ' : List (Id × Ty)) : (S.at Θ).at Θ' = S.at Θ' := rfl
+
 /-- `S` in the body of a function of the type parameters `tparams`: where these have the types of
 the instance `o` of the function that the lowering lowers, if it is one, and no other. -/
 def LSig.scope (S : LSig) (o : Option (List Ty)) (tparams : List Id) : LSig :=
@@ -3325,6 +3327,14 @@ theorem kindsAt_spec {S : LSig} {c : Id} {tps : List Ty} {r : Id × List LK}
   split at h
   · next hc => exact ⟨hc, h⟩
   · cases h
+
+/-- The types of the type parameters of the function `f` that the lowering inlines, in its body,
+where it is called with the type arguments `tps` and the type parameters in scope have the types
+`Θ`: none, where these don't tell the type arguments. -/
+def LSig.inlEnv (S : LSig) (Θ : List (Id × Ty)) (f : Id) (tps : List Ty) : List (Id × Ty) :=
+  match S.inlT f with
+  | some tparams => if tysAtB Θ tps (tps.map (tyAt Θ)) then tparams.zip (tps.map (tyAt Θ)) else []
+  | none => []
 
 /-- The function that the calls of `f` with the type arguments `tps` are lowered to calls of, with
 the kinds of its parameters and of its result: whatever the type arguments, or at the instance
