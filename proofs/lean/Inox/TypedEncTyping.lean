@@ -90,7 +90,9 @@ theorem selector_type_erased {cs : List Constructor} {ss : List ADTSort} {s : Id
   split at h
   · split at h
     · split at h
-      · cases h; rename_i hsel _; exact selector_types_erased (by rw [hsel]; exact List.mem_cons_self)
+      · split at h
+        · cases h; rename_i hsel _; exact selector_types_erased (by rw [hsel]; exact List.mem_cons_self)
+        · cases h
       · cases h
     · cases h
   · cases h

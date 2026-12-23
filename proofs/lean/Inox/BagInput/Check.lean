@@ -140,43 +140,102 @@ def coverCheck (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
     unintsOk C.plain.sig Re && varsOk C Re.sorts R0.vars Re.vars C.vars &&
     queriesOk R0.query Re.query C.covered
 
+/-- The checks of `check` for the names `L` of the encoder and the coverage `C`: those of `coverCheck`,
+where the coverage has no types of functions and no uninterpreted functions. -/
+def checkAt (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
+  C.sig.fns.isEmpty && C.varFns.isEmpty && C.sig.unint.isEmpty && coverCheck L C R0 Re
+
+/-- The names of the encoder of bags in the encoded input `Re` of the certificate, and a coverage of its
+input that `checkAt` accepts: that of `coversRead`, or that where the bodies of functions have values
+and type parameters are of no type (`coversTotal`). -/
+def coverageOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × Coverage) :=
+  match linkOf (encoderSymbols certificate "bags") Re with
+  | some L =>
+    let r := Inox.Input.readInput certificate (some L.N)
+    let C := coversRead r
+    if checkAt L C R0 Re then some (L, C) else
+      let C := coversTotal r
+      if checkAt L C R0 Re then some (L, C) else none
+  | none => none
+
+theorem coverageOf_sound {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
+    (h : coverageOf certificate R0 Re = some (L, C)) : C.Ok ∧ checkAt L C R0 Re = true := by
+  unfold coverageOf at h
+  split at h
+  · simp only at h
+    split at h
+    · next h1 =>
+      cases h
+      exact ⟨coversRead_ok _, h1⟩
+    · split at h
+      · next h1 =>
+        cases h
+        exact ⟨coversTotal_ok _, h1⟩
+      · cases h
+  · cases h
+
 /-- A solution of the input `R0` of the certificate, with its bags, gives one of the encoded
 input `Re` (`Inox.BagInput.solution_encoded`). -/
 def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
-  match linkOf (encoderSymbols certificate "bags") Re with
-  | some L =>
-    let C := coversRead (Inox.Input.readInput certificate (some L.N))
-    C.sig.fns.isEmpty && C.varFns.isEmpty && C.sig.unint.isEmpty && coverCheck L C R0 Re
-  | none => false
+  (coverageOf certificate R0 Re).isSome
 
 /-- The interpretations of the encoded input that the solution of `check` is of (`mergeInterps`). -/
-def encodedInterps (certificate : Logos.Sexp) (Re : InputRead) : List Interpretation :=
-  match linkOf (encoderSymbols certificate "bags") Re with
-  | some L => mergeInterps (coversRead (Inox.Input.readInput certificate (some L.N))).plain.sig Re
+def encodedInterps (certificate : Logos.Sexp) (R0 Re : InputRead) : List Interpretation :=
+  match coverageOf certificate R0 Re with
+  | some (_, C) => mergeInterps C.plain.sig Re
   | none => []
 
-/-- `check` doesn't read the interpretations of the encoded input. -/
-theorem check_interps' (certificate : Logos.Sexp) (R0 Re : InputRead) (is : List Interpretation) :
-    check certificate R0 { Re with interps := is } = check certificate R0 Re := by
+/-- `checkAt` doesn't read the interpretations of the encoded input. -/
+theorem checkAt_interps' (L : BagLink) (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) :
+    checkAt L C R0 { Re with interps := is } = checkAt L C R0 Re := by
   have h : ∀ {N S refs T0 F P}, rangesCheck N S refs T0 F P ({ Re with interps := is } : InputRead).program =
       rangesCheck N S refs T0 F P Re.program := rangesCheck_same'
   have hb : ∀ {N inv bi eq b1 b2}, bagsCheck N inv bi eq b1 b2 ({ Re with interps := is } : InputRead).program =
       bagsCheck N inv bi eq b1 b2 Re.program := rfl
   have h' : ∀ C T0, programsCheck C T0 R0 { Re with interps := is } = programsCheck C T0 R0 Re :=
     fun _ _ => rfl
-  simp only [check, coverCheck, h, hb, h']
+  simp only [checkAt, coverCheck, h, hb, h']
   rfl
 
-theorem encodedInterps_interps (certificate : Logos.Sexp) (Re : InputRead) (is : List Interpretation) :
-    encodedInterps certificate { Re with interps := is } = encodedInterps certificate Re := rfl
-
-/-- `check` doesn't read the interpretations of the input. -/
-theorem check_interps (certificate : Logos.Sexp) (R0 Re : InputRead) (is : List Interpretation) :
-    check certificate { R0 with interps := is } Re = check certificate R0 Re := by
+/-- `checkAt` doesn't read the interpretations of the input. -/
+theorem checkAt_interps (L : BagLink) (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) :
+    checkAt L C { R0 with interps := is } Re = checkAt L C R0 Re := by
   have h : ∀ {N S refs T0 F P}, rangesCheck N S refs T0 F ({ R0 with interps := is } : InputRead).program P =
       rangesCheck N S refs T0 F R0.program P := rangesCheck_same
   have h' : ∀ C T0, programsCheck C T0 { R0 with interps := is } Re = programsCheck C T0 R0 Re :=
     fun _ _ => rfl
-  simp only [check, coverCheck, h, h']
+  simp only [checkAt, coverCheck, h, h']
+
+/-- The coverage doesn't read the interpretations of the inputs. -/
+theorem coverageOf_interps (certificate : Logos.Sexp) (R0 Re : InputRead) (is js : List Interpretation) :
+    coverageOf certificate { R0 with interps := is } { Re with interps := js } =
+      coverageOf certificate R0 Re := by
+  simp only [coverageOf, checkAt_interps, checkAt_interps']
+  rfl
+
+/-- `check` doesn't read the interpretations of the encoded input. -/
+theorem check_interps' (certificate : Logos.Sexp) (R0 Re : InputRead) (is : List Interpretation) :
+    check certificate R0 { Re with interps := is } = check certificate R0 Re := by
+  unfold check
+  rw [show R0 = { R0 with interps := R0.interps } from rfl, coverageOf_interps]
+
+theorem encodedInterps_interps (certificate : Logos.Sexp) (R0 Re : InputRead) (is : List Interpretation) :
+    encodedInterps certificate R0 { Re with interps := is } = encodedInterps certificate R0 Re := by
+  unfold encodedInterps
+  rw [show R0 = { R0 with interps := R0.interps } from rfl, coverageOf_interps]
+  rfl
+
+/-- `encodedInterps` doesn't read the interpretations of the input. -/
+theorem encodedInterps_interps_input (certificate : Logos.Sexp) (R0 Re : InputRead)
+    (is : List Interpretation) :
+    encodedInterps certificate { R0 with interps := is } Re = encodedInterps certificate R0 Re := by
+  unfold encodedInterps
+  rw [show Re = { Re with interps := Re.interps } from rfl, coverageOf_interps]
+
+/-- `check` doesn't read the interpretations of the input. -/
+theorem check_interps (certificate : Logos.Sexp) (R0 Re : InputRead) (is : List Interpretation) :
+    check certificate { R0 with interps := is } Re = check certificate R0 Re := by
+  unfold check
+  rw [show Re = { Re with interps := Re.interps } from rfl, coverageOf_interps]
 
 end Inox.BagInput

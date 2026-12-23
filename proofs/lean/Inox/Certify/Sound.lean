@@ -142,17 +142,16 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
   simp only at h
   split at h
   · next Re _ =>
-    have hc : ({ Re with contracts := [] } : InputRead).contracts = [] := rfl
-    generalize ({ Re with contracts := [] } : InputRead) = Re at h hc
+    generalize ({ Re with contracts := [] } : InputRead) = Re at h
     split at h
     · next hbags =>
-      have hu := Inox.BagInput.unintTys_of_check hbags
-      obtain ⟨vs', hs'⟩ := Inox.BagInput.solution_encoded hO (R0 := { R0 with interps := is })
-        (hTW _) (hTW _) hbags hs
-      exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust
-        (by simpa using h) Re.interps
-        ⟨fun c h => by simp [hc] at h, fun f T h => by simp [hu] at h,
-          fun f tparams T h => by simp [hu] at h⟩ vs' hs'
+      obtain ⟨hbags, hty'⟩ := Bool.and_eq_true_iff.1 hbags
+      rw [← Inox.BagInput.check_interps _ _ _ is] at hbags
+      obtain ⟨vs', hs'⟩ := Inox.BagInput.solution_encoded hO (hTW R0.program).toAnswered hbags hs
+      rw [Inox.BagInput.encodedInterps_interps_input] at hs'
+      exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust (by simpa using h) _
+        (Inox.BagInput.interpsTyped_of_check hO
+          (fun K V _ _ _ _ _ _ _ _ => (hTW _).admits _ _) hty') vs' hs'
     · simp at h
   · simp at h
 
@@ -182,11 +181,12 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
       subst e0
       rcases isSome_orElse h with h | h
       · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
+        obtain ⟨R2, hmem, hsimps⟩ := opReadings_read hmem
         obtain ⟨-, -, -, -, hsigs⟩ := inputReadings_read hk hmem
         have e : ({ R with interps := is } : InputRead) =
             { { R1 with interps := is } with
                 sigs := R.sigs, simps := R.simps, reading := R.reading } := by
-          rw [hsigs]
+          rw [hsimps, hsigs]
         intro vs hs
         refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hR is ?_ vs ?_
         · rw [e]; exact hit
@@ -277,6 +277,7 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit
+  replace hR := (readInput_shareTuples certificate _ _ _).trans hR
   unfold certify certifyWhy inputSolutionWhy at h
   split at h
   · next checked hAccept =>

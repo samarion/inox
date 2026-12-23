@@ -49,13 +49,13 @@ by `TR`, of the oracle of these answers. -/
 theorem eval_with_tr (hO : O.Sound) (qa : Question → Bool)
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) {tys : List TypeBinding}
-    {vs : List Binding} (hE : TEnv (O.withAnswers qa) P Γ vs vs) (hag : TyAgree σ tys) {n : Int}
+    {vs : List Binding} (hE : TEnv (· = O.withAnswers qa) P Γ vs vs) (hag : TyAgree σ tys) {n : Int}
     {v : Value} (hv : eval_with O qa P true n (.Env tys vs) e = .Ok v) :
-    TR (O.withAnswers qa) P (erase T) v v := by
+    TR (· = O.withAnswers qa) P (erase T) v v := by
   have hS := Oracle.soundRest_withAnswers hO.toSoundRest qa
   have hv' := hv
   rw [Inox.QEquiv.eval_with_eq] at hv'
-  obtain ⟨N, w, hvw, hN⟩ := tr_congr hS (callMono_withAnswers hO qa) n GT hGT σ Γ e T tys vs vs hT hE hag v hv'
+  obtain ⟨N, w, hvw, hN⟩ := tr_congr (Ws := (· = O.withAnswers qa)) rfl hS (callMono_withAnswers hO qa) n GT hGT σ Γ e T tys vs vs hT hE hag v hv'
   have h1 : eval (O.withAnswers qa) P true (max N n) (.Env tys vs) e = .Ok w :=
     hN (max N n) (Int.le_max_left _ _)
   rw [← Inox.QEquiv.eval_with_eq] at h1
@@ -67,14 +67,14 @@ theorem eval_with_tr (hO : O.Sound) (qa : Question → Bool)
 /-- A function value of a function type, applied with any answers to arguments of the types of its
 parameters, has values of the type of its result. -/
 theorem apply_with_tr (hO : O.Sound) (qa : Question → Bool) {Ts : List Ty} {U : Ty} {f : Value}
-    (hf : TR (O.withAnswers qa) P (.FunctionType Ts U) f f) {xs : List Value}
-    (hxs : TRL (O.withAnswers qa) P Ts xs xs) {n : Int} {r : Value}
+    (hf : TR (· = O.withAnswers qa) P (.FunctionType Ts U) f f) {xs : List Value}
+    (hxs : TRL (· = O.withAnswers qa) P Ts xs xs) {n : Int} {r : Value}
     (hr : apply_with O qa P true n f xs = .Ok r) :
-    TR (O.withAnswers qa) P U r r := by
+    TR (· = O.withAnswers qa) P U r r := by
   have hS := Oracle.soundRest_withAnswers hO.toSoundRest qa
   have hr' := hr
   rw [Inox.QEquiv.apply_with_eq] at hr'
-  obtain ⟨N, w, hrw, hN⟩ := tr_apply (fun _ => tr_congr hS (callMono_withAnswers hO qa) (n - 1)) hf hxs r hr'
+  obtain ⟨N, w, hrw, hN⟩ := tr_apply (Ws := (· = O.withAnswers qa)) rfl (fun _ => tr_congr (Ws := (· = O.withAnswers qa)) rfl hS (callMono_withAnswers hO qa) (n - 1)) hf hxs r hr'
   have h1 : apply (O.withAnswers qa) P true (max N n) f xs = .Ok w :=
     hN (max N n) (Int.le_max_left _ _)
   rw [← Inox.QEquiv.apply_with_eq] at h1
@@ -91,7 +91,7 @@ theorem eval_with_type_of (hO : O.Sound) {gt : List Instance} (hgt : instances_o
     (hE : ∀ x T a, ctx_type ctx x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a)
     (qa : Question → Bool) {n : Int} {v : Value}
     (hv : eval_with O qa P true n (.Env tys vs) e = .Ok v) :
-    TR (O.withAnswers qa) P (erase U) v v := by
+    TR (· = O.withAnswers qa) P (erase U) v v := by
   obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
   rw [type_of_eq fs cs ss is eqs x gt _ e (Nat.lt_succ_self _)] at hU
   exact eval_with_tr hO qa (gtOk_of_instances_ok hgt) hU
@@ -104,15 +104,15 @@ are integers and Booleans (`tr_withAnswers_ib`), such as the function values of 
 def TypedWith (O : Oracle) (P : Program) (qa : Question → Bool) (ctx : List Param)
     (vs : List Binding) : Prop :=
   ∀ x T a, ctx_type ctx x = some T → lookup_var vs x = .Ok a →
-    TR (O.withAnswers qa) P (erase T) a a
+    TR (· = O.withAnswers qa) P (erase T) a a
 
 theorem typedWith_of_tcv {ctx : List Param} {vs : List Binding}
     (hE : ∀ x T a, ctx_type ctx x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a)
     (qa : Question → Bool) : TypedWith O P qa ctx vs :=
-  fun x T a hx ha => tcv_tr (tcv_oracle (hE x T a hx ha))
+  fun x T a hx ha => tcv_tr (O := O.withAnswers qa) (tcv_oracle (hE x T a hx ha))
 
 theorem tenv_of_typedWith {qa : Question → Bool} {ctx : List Param} {vs : List Binding}
-    (hE : TypedWith O P qa ctx vs) : TEnv (O.withAnswers qa) P (ctxL ctx) vs vs :=
+    (hE : TypedWith O P qa ctx vs) : TEnv (· = O.withAnswers qa) P (ctxL ctx) vs vs :=
   ⟨fun _ _ _ _ ha => by simp [ha],
     fun x T a a' hx ha ha' => by
       rw [ha] at ha'; cases ha'; exact hE x T a (by rw [ctx_type_eq]; exact hx) ha,
@@ -129,9 +129,9 @@ theorem apply_with_type_of_tr (hO : O.Sound) {gt : List Instance}
     {tys : List TypeBinding} {vs : List Binding} (hag : TyAgree (ctxL sub) tys)
     (qa : Question → Bool)
     (hE : TypedWith O P qa ctx vs) {xs : List Value}
-    (hxs : TRL (O.withAnswers qa) P (erase_all ts) xs xs) {n : Int} {r : Value}
+    (hxs : TRL (· = O.withAnswers qa) P (erase_all ts) xs xs) {n : Int} {r : Value}
     (hr : apply_with O qa P true n (.ClosureV ps b (.Env tys vs)) xs = .Ok r) :
-    TR (O.withAnswers qa) P (erase U) r r := by
+    TR (· = O.withAnswers qa) P (erase U) r r := by
   obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
   rw [type_of_eq fs cs ss is eqs x gt _ b (Nat.lt_succ_self _), ctxL_append, ctxL_zip] at hU
   rw [apply_with] at hr
@@ -155,8 +155,8 @@ theorem apply_with_type_of (hO : O.Sound) {gt : List Instance} (hgt : instances_
     {xs : List Value} (hxs : TCVL O P (erase_all ts) xs)
     (qa : Question → Bool) {n : Int} {r : Value}
     (hr : apply_with O qa P true n (.ClosureV ps b (.Env tys vs)) xs = .Ok r) :
-    TR (O.withAnswers qa) P (erase U) r r :=
-  apply_with_type_of_tr hO hgt hU hag qa (typedWith_of_tcv hE qa) (tcvl_tr (tcvl_oracle hxs)) hr
+    TR (· = O.withAnswers qa) P (erase U) r r :=
+  apply_with_type_of_tr hO hgt hU hag qa (typedWith_of_tcv hE qa) (tcvl_tr (O := O.withAnswers qa) (tcvl_oracle hxs)) hr
 
 /-- `apply_with_type_of_tr`, with all the answers that agree with determination: the captured
 values and the arguments need only be of their types with these answers. -/
@@ -165,8 +165,8 @@ theorem resAll_type_of_tr (hO : O.Sound) {gt : List Instance} (hgt : instances_o
     (hU : type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b = some U)
     {tys : List TypeBinding} {vs : List Binding} (hag : TyAgree (ctxL sub) tys)
     (hE : ∀ qa, O.ConsistentC qa → TypedWith O P qa ctx vs) {xs : List Value}
-    (hxs : ∀ qa, O.ConsistentC qa → TRL (O.withAnswers qa) P (erase_all ts) xs xs)
-    {C : Value → Prop} (hC : ∀ qa r, TR (O.withAnswers qa) P (erase U) r r → C r) :
+    (hxs : ∀ qa, O.ConsistentC qa → TRL (· = O.withAnswers qa) P (erase_all ts) xs xs)
+    {C : Value → Prop} (hC : ∀ qa r, TR (· = O.withAnswers qa) P (erase U) r r → C r) :
     ResAll O P (.ClosureV ps b (.Env tys vs)) xs C :=
   fun qa hqa _ r hr => hC qa r (apply_with_type_of_tr hO hgt hU hag qa (hE qa hqa) (hxs qa hqa) hr)
 
@@ -177,10 +177,10 @@ theorem resAll_type_of (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P
     {tys : List TypeBinding} {vs : List Binding} (hag : TyAgree (ctxL sub) tys)
     (hE : ∀ x T a, ctx_type ctx x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a)
     {xs : List Value} (hxs : TCVL O P (erase_all ts) xs) {C : Value → Prop}
-    (hC : ∀ qa r, TR (O.withAnswers qa) P (erase U) r r → C r) :
+    (hC : ∀ qa r, TR (· = O.withAnswers qa) P (erase U) r r → C r) :
     ResAll O P (.ClosureV ps b (.Env tys vs)) xs C :=
   resAll_type_of_tr hO hgt hU hag (fun qa _ => typedWith_of_tcv hE qa)
-    (fun _ _ => tcvl_tr (tcvl_oracle hxs)) hC
+    (fun qa _ => tcvl_tr (O := O.withAnswers qa) (tcvl_oracle hxs)) hC
 
 /-! ## Captured function values -/
 
@@ -191,11 +191,16 @@ theorem tr_withAnswers_ib (hO : O.Sound) (qa : Question → Bool) {Ts : List Ty}
     {w : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true)
     (hw : ∃ ps b e, w = .ClosureV ps b e)
     (hF : ∀ n xs r, List.Forall₂ IBV Ts xs → apply_with O qa P true n w xs = .Ok r → IBV U r) :
-    TR (O.withAnswers qa) P (.FunctionType Ts U) w w :=
-  tr_fo_ib hTs (fun n xs r hxs hr => hF n xs r hxs (by rwa [Inox.QEquiv.apply_with_eq]))
-    (fun n xs r _ hr => ⟨n, fun m hm => by
+    TR (· = O.withAnswers qa) P (.FunctionType Ts U) w w :=
+  have up : ∀ n xs r, apply (O.withAnswers qa) P true n w xs = .Ok r →
+      ∃ N, ∀ m, N ≤ m → apply (O.withAnswers qa) P true m w xs = .Ok r := fun n xs r hr =>
+    ⟨n, fun m hm => by
       rw [← Inox.QEquiv.apply_with_eq] at hr ⊢
-      exact (Inox.BridgeWith.apply_mono_all hO hm w xs).ok hr⟩) hw hw
+      exact (Inox.BridgeWith.apply_mono_all hO hm w xs).ok hr⟩
+  tr_fo_ib hTs (fun _ hW n xs r hxs hr => by
+      cases hW; rw [or_self] at hr
+      exact hF n xs r hxs (by rwa [Inox.QEquiv.apply_with_eq]))
+    (fun _ hW n xs r _ => by cases hW; exact ⟨up n xs r, up n xs r⟩) hw hw
 
 end
 
@@ -216,7 +221,7 @@ theorem resAll_valTy (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P g
   resAll_type_of hO hgt hU hag hE hxs fun _ _ h => tr_valTy h
 
 /-- A value related to itself at the integer or the Boolean type is a value of that type. -/
-theorem ofTy_of_tr {T : Ty} (hT : intOrBool T = true) {v : Value} (h : TR O P T v v)
+theorem ofTy_of_tr {T : Ty} (hT : intOrBool T = true) {v : Value} (h : TR (· = O) P T v v)
     (cs : List Constructor) (ss : List ADTSort) : Inox.Simplified.OfTy cs ss T v := by
   have hv := tr_valTy h
   cases T <;> simp [intOrBool] at hT <;> cases v <;> simp [valTy, baseV] at hv <;> constructor
@@ -249,7 +254,7 @@ theorem resAll_ofTy_tr (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P
     (hIB : intOrBool (baseTy U) = true) {tys : List TypeBinding} {vs : List Binding}
     (hag : TyAgree (ctxL sub) tys)
     (hE : ∀ qa, O.ConsistentC qa → TypedWith O P qa ctx vs) {xs : List Value}
-    (hxs : ∀ qa, O.ConsistentC qa → TRL (O.withAnswers qa) P (erase_all ts) xs xs)
+    (hxs : ∀ qa, O.ConsistentC qa → TRL (· = O.withAnswers qa) P (erase_all ts) xs xs)
     (cs : List Constructor) (ss : List ADTSort) :
     ResAll O P (.ClosureV ps b (.Env tys vs)) xs (Inox.Simplified.OfTy cs ss (baseTy U)) := by
   have hB : erase (erase U) = baseTy U := by
@@ -345,7 +350,7 @@ theorem resAll_ofTy_mono (hO : O.Sound) {gt : List Instance} (hgt : instances_ok
     (hmono : monoTy (baseTy U) = true) {tys : List TypeBinding} {vs : List Binding}
     (hag : TyAgree (ctxL sub) tys)
     (hE : ∀ qa, O.ConsistentC qa → TypedWith O P qa ctx vs) {xs : List Value}
-    (hxs : ∀ qa, O.ConsistentC qa → TRL (O.withAnswers qa) P (erase_all ts) xs xs) :
+    (hxs : ∀ qa, O.ConsistentC qa → TRL (· = O.withAnswers qa) P (erase_all ts) xs xs) :
     ResAll O P (.ClosureV ps b (.Env tys vs)) xs
       (Inox.Simplified.OfTy (pCs P) (pSs P) (baseTy U)) := by
   have hB : erase (erase U) = baseTy U := by

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.AdmissibleIff
+import Inox.Joined.Read
 import Inox.Joined.SameUpto
 import Inox.Joined.ShTy
 import Inox.Joined.TypedTy
@@ -159,7 +160,7 @@ theorem tcvl_iff_forall₂ : ∀ {Ts : List Ty} {xs : List Value},
     exact ⟨fun h => by cases h with | cons h t => exact ⟨h, t⟩, fun h => .cons h.1 h.2⟩
 
 /-- What Inox answers `true`, any answers that agree with determination may. -/
-theorem openAns_true (hTW : O.TypingWF P) {q : Question} (hx : ¬q.IsExt) (h : O.answer q = true) :
+theorem openAns_true (hTW : O.Answered) {q : Question} (hx : ¬q.IsExt) (h : O.answer q = true) :
     openAns O q = true := by
   simp only [openAns, decide_eq_true_eq]
   intro hf
@@ -171,7 +172,7 @@ def OpenTcv (O : Oracle) (P : Program) (T : Ty) : Prop :=
   ∀ E v, openAns O (.has_type P (.Env [] E) v T) = true → TCV O P T v
 
 section
-variable (hO : O.Sound) (hTW : O.TypingWF P)
+variable (hO : O.Sound) (hTW : O.Answered)
 include hO hTW
 
 omit hO in

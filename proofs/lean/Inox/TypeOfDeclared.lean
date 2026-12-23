@@ -359,9 +359,11 @@ theorem declared_selector_type {cs : List Constructor} {s sel : Id} {tps : List 
   split at h
   · split at h
     · split at h
-      · cases h
-        exact declared_selector_types (ctxDeclared_zip htps) hcs _
-          (by rename_i h _; rw [h]; exact List.mem_cons_self)
+      · split at h
+        · cases h
+          exact declared_selector_types (ctxDeclared_zip htps) hcs _
+            (by rename_i h _; rw [h]; exact List.mem_cons_self)
+        · cases h
       · cases h
     · cases h
   · cases h

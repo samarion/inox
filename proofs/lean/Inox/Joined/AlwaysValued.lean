@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.DiffInput
+import Inox.Joined.ArgSteps
+import Inox.Joined.Never
 import Inox.Joined.TypedEval
 import Inox.Joined.TypeOfBridge
 import Inox.Joined.FoEq
@@ -165,22 +166,22 @@ def FunsV (O : Oracle) (P : Program) (F : List (Id × List Ty)) (vs : List Bindi
   ∀ f Ts w, F.lookup f = some Ts → lookup_var vs f = .Ok w →
     ∀ xs, TCVL O P Ts xs → ∃ r, Has O P w xs r
 
-theorem eval_up (hO : O.Sound) {m k : Int} {env : Env} {e : Expr} {v : Value} (hm : m ≤ k)
+theorem eval_up (hO : EvalOk O P) {m k : Int} {env : Env} {e : Expr} {v : Value} (hm : m ≤ k)
     (h : eval O P true m env e = .Ok v) : eval O P true k env e = .Ok v :=
-  (eval_mono_all hO hm e env).ok h
+  (hO.eval hm e env).ok h
 
-theorem up_list (hO : O.Sound) {m k : Int} {env : Env} (hm : m ≤ k) (es : List Expr)
+theorem up_list (hO : EvalOk O P) {m k : Int} {env : Env} (hm : m ≤ k) (es : List Expr)
     {xs : List Value} (h : eval_list O P true m env es = .Ok xs) :
     eval_list O P true k env es = .Ok xs :=
-  (le_list fun a _ => eval_mono_all hO hm a env).ok h
+  (le_list fun a _ => hO.eval hm a env).ok h
 
-theorem up_and (hO : O.Sound) {m k : Int} {env : Env} (hm : m ≤ k) (es : List Expr)
+theorem up_and (hO : EvalOk O P) {m k : Int} {env : Env} (hm : m ≤ k) (es : List Expr)
     {v : Value} (h : eval_and O P true m env es = .Ok v) : eval_and O P true k env es = .Ok v :=
-  (le_and fun a _ => eval_mono_all hO hm a env).ok h
+  (le_and fun a _ => hO.eval hm a env).ok h
 
-theorem up_or (hO : O.Sound) {m k : Int} {env : Env} (hm : m ≤ k) (es : List Expr)
+theorem up_or (hO : EvalOk O P) {m k : Int} {env : Env} (hm : m ≤ k) (es : List Expr)
     {v : Value} (h : eval_or O P true m env es = .Ok v) : eval_or O P true k env es = .Ok v :=
-  (le_or fun a _ => eval_mono_all hO hm a env).ok h
+  (le_or fun a _ => hO.eval hm a env).ok h
 
 theorem lookup_filter_some {β : Type} {q : Id → Bool} : ∀ {F : List (Id × β)} {f : Id} {b : β},
     (F.filter fun p => q p.1).lookup f = some b → q f = true ∧ F.lookup f = some b
@@ -208,7 +209,7 @@ section
 variable {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {tys : List TypeBinding}
   {Γ : List (Id × Ty)} {vs : List Binding}
 
-theorem valued_list (hO : O.Sound) : ∀ {es : List Expr} {As : List Ty}, (∀ e ∈ es, Val O P GT σ tys Γ vs e) →
+theorem valued_list (hO : EvalOk O P) : ∀ {es : List Expr} {As : List Ty}, (∀ e ∈ es, Val O P GT σ tys Γ vs e) →
     tcL (pCs P) (pSs P) GT σ Γ es = some As →
     ∃ xs, (∃ m, eval_list O P true m (.Env tys vs) es = .Ok xs) ∧ TCVL O P As xs
   | [], As, _, h => by
@@ -259,7 +260,7 @@ theorem val_string {e : Expr} (hT : isTy .StringType (tcE (pCs P) (pSs P) GT σ 
   exact ⟨_, m, hm⟩
 
 /-- The values of two operands of one type of `f`, with one fuel. -/
-theorem val_two (hO : O.Sound) {f : Ty → Bool} {a b : Expr}
+theorem val_two (hO : EvalOk O P) {f : Ty → Bool} {a b : Expr}
     (hT : bothTy f (tcE (pCs P) (pSs P) GT σ Γ a) (tcE (pCs P) (pSs P) GT σ Γ b) = true)
     (ha : Val O P GT σ tys Γ vs a) (hb : Val O P GT σ tys Γ vs b) :
     ∃ T v w, f T = true ∧ TCV O P T v ∧ TCV O P T w ∧ ∃ m, eval O P true m (.Env tys vs) a = .Ok v ∧
@@ -368,9 +369,9 @@ theorem nzLit_sem {e : Expr} (h : nzLit e = true) {m : Int} {env : Env} {v : Val
     rw [eval, hr] at hv; cases hv; exact hn h.1
 
 /-- The values of a first-order type compare. -/
-theorem cmp_fo (hO : O.Sound) {T : Ty} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
+theorem cmp_fo (hO : EvalOk O P) {T : Ty} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
     (m : Int) : Cmp O P m (TCV O P T) := fun _ _ hx hy =>
-  ⟨_, value_eq_canonD hO.toSoundRest hT (tcv_valTy hx) (tcv_valTy hy)⟩
+  ⟨_, value_eq_canonD hO.rest hT (tcv_valTy hx) (tcv_valTy hy)⟩
 end
 
 theorem nth_get : ∀ {xs : List Value} {i : Int}, 1 ≤ i → (i - 1).toNat < xs.length →
@@ -405,7 +406,7 @@ theorem funsV_bind {F : List (Id × List Ty)} {vs bs : List Binding} (h : FunsV 
     (hq : ∀ f, q f = true → f ∉ ids) : FunsV O P (F.filter fun p => q p.1) (append_env bs vs) := by
   intro f Ts w hf hw
   obtain ⟨h1, h2⟩ := lookup_filter_some hf
-  rw [append_env_eq, lookup_append_of_ne (keys_bind_all hb f (hq f h1))] at hw
+  rw [Inox.Bridge.lookup_bind_not vs hb (hq f h1)] at hw
   exact h f Ts w h2 hw
 
 theorem tcvl_same {T : Ty} : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → (∀ A ∈ Ts, A = T) →
@@ -429,7 +430,7 @@ theorem tcP_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × Li
     · exact tcP_mem h3 hm
 
 /-- The keys and the values of the entries have values with the same fuel. -/
-theorem pairs_up (hO : O.Sound) {env : Env} {K V : Ty} : ∀ {es : List ExprPair},
+theorem pairs_up (hO : EvalOk O P) {env : Env} {K V : Ty} : ∀ {es : List ExprPair},
     (∀ k c, ExprPair.ExprPair k c ∈ es → (∃ v m, eval O P true m env k = .Ok v ∧ TCV O P K v) ∧
       ∃ v m, eval O P true m env c = .Ok v ∧ TCV O P V v) →
     ∃ m, ∀ k c, ExprPair.ExprPair k c ∈ es → (∃ v, eval O P true m env k = .Ok v ∧ TCV O P K v) ∧
@@ -477,7 +478,7 @@ theorem map_entries_val {m : Int} {env : Env} {K V : Ty} (hC : Cmp O P m (TCV O 
     exact ⟨ys, by rw [eval_map_entries]; simp only [h1, h2, hz, hy]⟩
 
 /-- An expression of `valued` has a value, where the type parameters of `σ` are bound as in `tys`. -/
-theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) :
+theorem valued_sound (hO : EvalOk O P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) :
     ∀ (n : Nat) {σ : List (Id × Ty)} {tys : List TypeBinding} (_ : TyAgree σ tys)
       (F : List (Id × List Ty)) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding),
       valued (pFs P) (pCs P) (pSs P) GT n σ F Γ e = true → CtxV O P Γ vs → CtxBound Γ vs e → FunsV O P F vs →
@@ -488,8 +489,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
     suffices hv : ∃ v m, eval O P true m (.Env tys vs) e = .Ok v by
       obtain ⟨v, m, hm⟩ := hv
       refine ⟨v, ⟨m, hm⟩, fun T hT => ?_⟩
-      have := eval_with_tcv (qa := O.answer) hO hGT hT hV hB hag
-        (by rw [eval_with_answer]; exact hm)
+      have := tcv_eval hO.rest hO.call m GT hGT σ Γ e T tys vs hT hV hB hag v hm
       rwa [tcE_erased' hT] at this
     have IH : ∀ {a : Expr}, valued (pFs P) (pCs P) (pSs P) GT n σ F Γ a = true →
         (∀ x, occurs_free x a = true → occurs_free x e = true) → Val O P GT σ tys Γ vs a :=
@@ -618,7 +618,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       exact ⟨_, m, by rw [eval]; simp only [eval_bool, hm]; rfl⟩
     case Equals a b =>
       obtain ⟨T, v, w, hT, hv, hw, m, h1, h2⟩ := two h fun x hx => by simpa [occurs_free] using hx
-      have := value_eq_canonD (n := m) hO.toSoundRest hT (tcv_valTy hv) (tcv_valTy hw)
+      have := value_eq_canonD (n := m) hO.rest hT (tcv_valTy hv) (tcv_valTy hw)
       exact ⟨_, m, by rw [eval]; simp only [h1, h2, this]; rfl⟩
     case Plus a b =>
       obtain ⟨T, v, w, hT, hv, hw, m, h1, h2⟩ := two h fun x hx => by simpa [occurs_free] using hx
@@ -804,7 +804,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       obtain ⟨w, k, hk, hw⟩ := typed hb h2 fun x hx => by simp [occurs_free, hx]
       have hC := cmp_fo (P := P) hO hc (max m k)
       obtain ⟨t, xs, rfl, hx, -⟩ := tcv_set hv
-      obtain ⟨ys, hy⟩ := insert_val hO.toSoundRest hC hx hw
+      obtain ⟨ys, hy⟩ := insert_val hO.rest hC hx hw
       exact ⟨_, max m k, by
         rw [eval]
         simp only [eval_set, set_elems, up (le_max_left m k) hm, up (le_max_right m k) hk, hy]
@@ -828,7 +828,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       have hC := cmp_fo (P := P) hO hc (max m k)
       obtain ⟨t, xs, rfl, hx, -⟩ := tcv_set hv
       obtain ⟨u, ys, rfl, hy, -⟩ := tcv_set hw
-      obtain ⟨zs, hz⟩ := subset_val hO.toSoundRest hC hy hx
+      obtain ⟨zs, hz⟩ := subset_val hO.rest hC hy hx
       exact ⟨_, max m k, by
         rw [eval]
         simp only [eval_set, set_elems, up (le_max_left m k) hm, up (le_max_right m k) hk, hz]
@@ -852,7 +852,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       have hC := cmp_fo (P := P) hO hc (max m k)
       obtain ⟨t, xs, rfl, hx, -⟩ := tcv_set hv
       obtain ⟨u, ys, rfl, hy, -⟩ := tcv_set hw
-      obtain ⟨zs, hz⟩ := filter_val hO.toSoundRest hC (keep := true) hy hx
+      obtain ⟨zs, hz⟩ := filter_val hO.rest hC (keep := true) hy hx
       exact ⟨_, max m k, by
         rw [eval]
         simp only [eval_set, set_elems, up (le_max_left m k) hm, up (le_max_right m k) hk, hz]
@@ -876,7 +876,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       have hC := cmp_fo (P := P) hO hc (max m k)
       obtain ⟨t, xs, rfl, hx, -⟩ := tcv_set hv
       obtain ⟨u, ys, rfl, hy, -⟩ := tcv_set hw
-      obtain ⟨zs, hz⟩ := insert_all_val hO.toSoundRest hC hx hy
+      obtain ⟨zs, hz⟩ := insert_all_val hO.rest hC hx hy
       exact ⟨_, max m k, by
         rw [eval]
         simp only [eval_set, set_elems, up (le_max_left m k) hm, up (le_max_right m k) hk, hz]
@@ -900,7 +900,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       have hC := cmp_fo (P := P) hO hc (max m k)
       obtain ⟨t, xs, rfl, hx, -⟩ := tcv_set hv
       obtain ⟨u, ys, rfl, hy, -⟩ := tcv_set hw
-      obtain ⟨zs, hz⟩ := filter_val hO.toSoundRest hC (keep := false) hy hx
+      obtain ⟨zs, hz⟩ := filter_val hO.rest hC (keep := false) hy hx
       exact ⟨_, max m k, by
         rw [eval]
         simp only [eval_set, set_elems, up (le_max_left m k) hm, up (le_max_right m k) hk, hz]
@@ -923,7 +923,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       obtain ⟨w, k, hk, hw⟩ := typed hb h2 fun x hx => by simp [occurs_free, hx]
       have hC := cmp_fo (P := P) hO hc (max m k)
       obtain ⟨t, xs, rfl, hx, -⟩ := tcv_set hw
-      obtain ⟨b, hy⟩ := contains_val hO.toSoundRest hC hv hx
+      obtain ⟨b, hy⟩ := contains_val hO.rest hC hv hx
       exact ⟨_, max m k, by
         rw [eval]
         simp only [eval_set, set_elems, up (le_max_left m k) hm, up (le_max_right m k) hk, hy]
@@ -946,7 +946,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       obtain ⟨w, k, hk, hw⟩ := typed hb h2 fun x hx => by simp [occurs_free, hx]
       have hC := cmp_fo (P := P) hO hc (max m k)
       obtain ⟨t, xs, rfl, hx, -⟩ := tcv_bag hv
-      obtain ⟨j, hj⟩ := bag_get_val hO.toSoundRest hC hw hx
+      obtain ⟨j, hj⟩ := bag_get_val hO.rest hC hw hx
       obtain ⟨ys, hy⟩ := bag_set_val hC hw (k := j + 1) hx
       exact ⟨_, max m k, by
         rw [eval]
@@ -970,7 +970,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       obtain ⟨w, k, hk, hw⟩ := typed hb h2 fun x hx => by simp [occurs_free, hx]
       have hC := cmp_fo (P := P) hO hc (max m k)
       obtain ⟨t, xs, rfl, hx, -⟩ := tcv_bag hw
-      obtain ⟨j, hj⟩ := bag_get_val hO.toSoundRest hC hv hx
+      obtain ⟨j, hj⟩ := bag_get_val hO.rest hC hv hx
       exact ⟨_, max m k, by
         rw [eval]
         simp only [eval_bag, bag_entries, up (le_max_left m k) hm, up (le_max_right m k) hk, hj]
@@ -994,7 +994,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       have hC := cmp_fo (P := P) hO hc (max m k)
       obtain ⟨t, xs, rfl, hx, -⟩ := tcv_bag hv
       obtain ⟨u, ys, rfl, hy, -⟩ := tcv_bag hw
-      obtain ⟨zs, hz⟩ := bag_merge_val hO.toSoundRest hC (op := .IntersectionOp) hy (acc := []) (fun _ _ h => by cases h) hx
+      obtain ⟨zs, hz⟩ := bag_merge_val hO.rest hC (op := .IntersectionOp) hy (acc := []) (fun _ _ h => by cases h) hx
       exact ⟨_, max m k, by
         rw [eval]
         simp only [eval_bag, bag_entries, up (le_max_left m k) hm, up (le_max_right m k) hk, hz]
@@ -1018,7 +1018,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       have hC := cmp_fo (P := P) hO hc (max m k)
       obtain ⟨t, xs, rfl, hx, -⟩ := tcv_bag hv
       obtain ⟨u, ys, rfl, hy, -⟩ := tcv_bag hw
-      obtain ⟨zs, hz⟩ := bag_add_all_val hO.toSoundRest hC hx hy
+      obtain ⟨zs, hz⟩ := bag_add_all_val hO.rest hC hx hy
       exact ⟨_, max m k, by
         rw [eval]
         simp only [eval_bag, bag_entries, up (le_max_left m k) hm, up (le_max_right m k) hk, hz]
@@ -1042,7 +1042,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       have hC := cmp_fo (P := P) hO hc (max m k)
       obtain ⟨t, xs, rfl, hx, -⟩ := tcv_bag hv
       obtain ⟨u, ys, rfl, hy, -⟩ := tcv_bag hw
-      obtain ⟨zs, hz⟩ := bag_merge_val hO.toSoundRest hC (op := .DifferenceOp) hy (acc := []) (fun _ _ h => by cases h) hx
+      obtain ⟨zs, hz⟩ := bag_merge_val hO.rest hC (op := .DifferenceOp) hy (acc := []) (fun _ _ h => by cases h) hx
       exact ⟨_, max m k, by
         rw [eval]
         simp only [eval_bag, bag_entries, up (le_max_left m k) hm, up (le_max_right m k) hk, hz]
@@ -1065,7 +1065,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       obtain ⟨w, k, hk, hw⟩ := typed hb h2 fun x hx => by simp [occurs_free, hx]
       have hC := cmp_fo (P := P) hO hc (max m k)
       obtain ⟨kt, t, xs, d, rfl, hx, -⟩ := tcv_map hv
-      obtain ⟨r, hr⟩ := map_get_val hO.toSoundRest hC (d := d) hw fun k w hm => (hx k w hm).1
+      obtain ⟨r, hr⟩ := map_get_val hO.rest hC (d := d) hw fun k w hm => (hx k w hm).1
       exact ⟨r, max m k, by
         rw [eval]
         simp only [up (le_max_left m k) hm, up (le_max_right m k) hk, hr]⟩
@@ -1123,8 +1123,8 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       obtain ⟨st, ks, rfl, hks, -⟩ := tcv_set hv
       obtain ⟨kt, t, xs, d, rfl, hx, -⟩ := tcv_map hw
       obtain ⟨kt', t', ys, d', rfl, hy, -⟩ := tcv_map hu
-      obtain ⟨rs, hr⟩ := map_without_val hO.toSoundRest hC hks (xs := ys) fun k w hm => (hy k w hm).1
-      obtain ⟨zs, hz⟩ := map_take_val hO.toSoundRest hC (xs := xs) (d := d) (fun k w hm => (hx k w hm).1) hks
+      obtain ⟨rs, hr⟩ := map_without_val hO.rest hC hks (xs := ys) fun k w hm => (hy k w hm).1
+      obtain ⟨zs, hz⟩ := map_take_val hO.rest hC (xs := xs) (d := d) (fun k w hm => (hx k w hm).1) hks
         (all_map_without_kv (p := fun k _ => TCV O P _ k) hr fun k w hm => (hy k w hm).1)
       exact ⟨_, max m (max k l), by
         rw [eval]
@@ -1149,7 +1149,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       next hA =>
       cases hR
       obtain ⟨xs, ⟨m, hm⟩, hx⟩ := valued_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
-      obtain ⟨ys, hy⟩ := insert_all_val hO.toSoundRest (cmp_fo (P := P) hO hc m) (xs := [])
+      obtain ⟨ys, hy⟩ := insert_all_val hO.rest (cmp_fo (P := P) hO hc m) (xs := [])
         (fun _ h => by cases h) (tcvl_same hx fun A hm => ebeq_sound (List.all_eq_true.mp hA A hm))
       exact ⟨_, m, by rw [eval]; simp only [hm, hy]; rfl⟩
     case FiniteBag es base =>
@@ -1169,7 +1169,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       obtain ⟨m, hm⟩ := pairs_up (K := _) (V := .IntegerType) (O := O) (P := P) hO (env := .Env tys vs) fun k c hk => by
         have h0 := List.all_eq_true.mp h1 _ hk
         simp only [Bool.and_eq_true] at h0
-        obtain ⟨t1, t2⟩ := tcP_mem (Bool.and_eq_true_iff.mp hP).1 hk
+        obtain ⟨t1, t2⟩ := tcP_mem (by simp only [Bool.and_eq_true] at hP; first | exact hP.1.1 | exact hP.1.2 | exact hP.2.1 | exact hP.2) hk
         exact ⟨typed t1 h0.1 fun x hx => by
             simp [occurs_free, occurs_free_entries_of_mem (.inl hx) hk],
           typed t2 h0.2 fun x hx => by simp [occurs_free, occurs_free_entries_of_mem (.inr hx) hk]⟩
@@ -1331,7 +1331,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
         refine ⟨r, max (max m k) l, ?_⟩
         rw [eval, eval_up hO (le_trans (le_max_right m k) (le_max_left _ l)) hw]
         simp only [(up_list hO (le_trans (le_max_left m k) (le_max_left _ l)) es) hm]
-        exact (apply_mono_all hO (le_max_right _ l) w xs).ok hl
+        exact (hO.apply (le_max_right _ l) w xs).ok hl
       split at h
       · next x =>
         split at h
@@ -1381,7 +1381,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨hl, h⟩ := h
       obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hl.trans (tcvl_length hx))
-      have hap : append_env bs [] = bs := by rw [append_env_eq, List.append_nil]
+      have hap : append_env bs [] = bs := by rw [append_env_list, List.append_nil]
       obtain ⟨r, ⟨k, hk⟩, -⟩ := valued_sound hO hGT n tyAgree_nil [] (ids.zip As) b bs h
         (by
           have := ctxV_bind (O := O) (P := P) (ctxV_nil (vs := [])) (ids := ids) (Ts := As)

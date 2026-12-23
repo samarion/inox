@@ -45,7 +45,7 @@ theorem values_pairs (hO : O.SoundRest) {ps : List (Value × Value)}
   rwa [e] at this
 
 /-- Values of a shape that can't be told apart are equal. -/
-theorem sameV_veq (hO : O.Sound) (hL : Laws O P Rep)
+theorem sameV_veq (hO : O.Sound) (hL : Laws O P Rep) (hResp : O.Respects) (hs : RespRep P Rep)
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y → SameV O P x y →
       ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true)) :
     ∀ {v w : Value}, SameV O P v w → ∀ {T : Shape}, HasS O P F Rep T v → HasS O P F Rep T w →
@@ -65,6 +65,10 @@ theorem sameV_veq (hO : O.Sound) (hL : Laws O P Rep)
   induction h with
   | refl v => intro T hv _; exact veq_refl hO hL hv
   | eq h => intro T _ _; exact h
+  | code h1 _ h2 ih =>
+    intro T hv hw
+    exact (veq_class hResp h1 h2.symm).2
+      (ih ((hasS_class hResp hs h1).1 hv) ((hasS_class hResp hs h2).2 hw))
   | @tuple ps hp ih =>
     intro T hv hw
     cases hv with

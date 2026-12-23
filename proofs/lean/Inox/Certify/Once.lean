@@ -60,7 +60,7 @@ def termsWhyC (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok
   if !(r.trusted.isEmpty && ok) then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
-    (inputReadings R0 sigsAt plain).findSome? (linkedWhy certificate checked r) <|>
+    (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy certificate checked r) <|>
       bagsWhy certificate checked r R0
   | .error _ => none
 
@@ -123,6 +123,7 @@ def acceptTable (certificate : Logos.Sexp) : Except String (Checked × List Step
 
 /-- `certifyWhy`, parsing the certificate once and reading its script once with each hint. -/
 def certifyWhyP (certificate : Logos.Sexp) : Option String :=
+  let certificate := shareTuples certificate
   inputSolutionWhyW certificate (acceptTable certificate)
 
 /-- The first of the readings of the script is the plain one (`plainHints`). -/

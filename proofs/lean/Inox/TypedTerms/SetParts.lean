@@ -109,7 +109,7 @@ variable [FunTyping] [FunCodes]
 
 theorem ofV_collPrim {D : List Data} {A : Ty} {p : PK} (h : collPrim A = some p) {v : Value}
     (hv : HasV D v A) : p.ofV v :=
-  (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) h hv).2
+  (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) h hv).2
 
 section
 variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
@@ -377,7 +377,7 @@ theorem setElems_of_typed {C' : Codes} (hle : CodesLe C' C) {E : Env} {U A : Ty}
 
 /-- A set of lowerings of values of the type of the elements is the lowering of a set of the type of
 sets of them, where the semantics compares those without functions. -/
-theorem setElems_typed {tenv : List TypeBinding} {bs : List Binding} {U A : Ty} {s : SmtValue}
+theorem setElems_typed (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding} {U A : Ty} {s : SmtValue}
     {k e : LK} (hk : setKind k = some e)
     (hc : ∀ a b, O.has_type P (.Env tenv bs) a U = true → O.has_type P (.Env tenv bs) b U = true →
       contains_function a = false → contains_function b = false → EqC O P a b)
@@ -404,7 +404,7 @@ theorem setElems_typed {tenv : List TypeBinding} {bs : List Binding} {U A : Ty} 
       exact ⟨p.2, List.mem_map_of_mem hp, h p hp⟩
     · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
       obtain ⟨x, hx, hxp⟩ := dedupTr_cover canonD (List.mem_map_of_mem (f := Prod.fst) hp)
-      exact ⟨x, hx, vk_leftD e _ _ _ (h p hp) hxp.symm⟩
+      exact ⟨x, hx, vk_leftD hrp e _ _ _ (h p hp) hxp.symm⟩
   have hty : ∀ v ∈ vs, O.has_type P (.Env tenv bs) v U = true := fun v hv => by
     obtain ⟨p, hp, rfl⟩ := hvs v hv
     exact (hl p hp).2.1

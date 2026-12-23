@@ -42,10 +42,12 @@ def EqR (s : Sig) (a b : Value) : Prop :=
   ∃ n v, SRes G O P n s [a, b] v ∧ trV D v = .Boolean true
 
 /-- The laws of the equality functions of `S` named in `eqs`: each has two parameters of one type,
-and on the values of that type it is reflexive and transitive up to the translation of values,
-and symmetric. -/
+and on the values of that type it gives a Boolean with some fuel, and is reflexive and transitive up
+to the translation of values, and symmetric. -/
 structure EqLaws (eqs : List Id) : Prop where
   params : ∀ s ∈ S, s.name ∈ eqs → ∃ T, s.params.map Prod.snd = [T, T]
+  total : ∀ s ∈ S, s.name ∈ eqs → ∀ T a b, s.params.map Prod.snd = [T, T] → HasV D a T →
+    HasV D b T → ∃ n r, SRes G O P n s [a, b] (.BoolV r)
   refl : ∀ s ∈ S, s.name ∈ eqs → ∀ T a b, s.params.map Prod.snd = [T, T] → HasV D a T →
     HasV D b T → trV D a = trV D b → EqR G O P D s a b
   symm : ∀ s ∈ S, s.name ∈ eqs → ∀ T n a b v, s.params.map Prod.snd = [T, T] → HasV D a T →

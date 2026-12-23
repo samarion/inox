@@ -254,13 +254,6 @@ theorem same_arity_iff : ∀ (xs : List Id) (ts : List Ty),
   | _ :: _, [] => by simp [same_arity]
   | _ :: xs, _ :: ts => by simp [same_arity, same_arity_iff xs ts]
 
-/-- Temporary: `selector_type` is to ask for as many type arguments as the sort has type parameters,
-as `field_types` does. -/
-axiom tmp_selector_arity {cs : List Constructor} {ss : List ADTSort} {s sel name : Id}
-    {tps : List Ty} {T : Ty} {tparams : List Id} {inv eq : Option Id}
-    (h : selector_type cs ss s tps sel = some T)
-    (hs : lookup_sort ss s = .Ok (.Sort name tparams inv eq)) : tparams.length = tps.length
-
 theorem idx_none {xs : List Id} {a : Id} (h : xs.contains a = false) : idx xs a = none := by
   induction xs with
   | nil => rfl
@@ -1355,34 +1348,36 @@ theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
     · cases hi
   · -- selectors
     intro s tps sel T hT
-    have hT0 := hT
     unfold selector_type at hT
     split at hT
     · rename_i name tparams inv eq hs
       split at hT
-      · rename_i T' rest hst
+      · rename_i har
         split at hT
-        · rename_i hsame
-          cases hT
-          refine ⟨fun hg c fs hc k' hk => ?_, fun _ c fs hc k' hk => ?_⟩
-          · obtain ⟨fields, name', tparams', inv', eq', hc', hs', hm', hfo⟩ :=
-              entry_of ((Bool.or_eq_true _ _ ▸ hce _ (lookup_mem (show C.sig.ctors.lookup c = some (s, fs) from hc))).resolve_left
-                (by simp [← hgen, hg]))
-            rw [hs] at hs'; cases hs'
-            simp only at hfo
-            obtain ⟨t, ht, hkt, hmt⟩ := fieldsOf_field hfo hk (hm' rfl)
-            have hmem := selector_types_mem (sub := zip_params tparams tps) (lookup_ctor_some hc').1 ht
-            rw [hst] at hmem
-            rw [← all_same_mem hsame hmem, subst_unmentioned _ _ _ hmt, erase_erase, kindOf_erase,
-              pkind_kind C _ _ hkt]
-          · obtain ⟨fields, name', tparams', inv', eq', hc', hs', -, hfo⟩ :=
-              entry_of (hpe _ (lookup_mem (show C.sig.pctors.lookup c = some (s, fs) from hc)))
-            rw [hs] at hs'; cases hs'
-            simp only [ite_true] at hfo
-            obtain ⟨t, ht, hkt, -⟩ := fieldsOf_field (ys := []) hfo hk (mentionsInL_nil _)
-            have hmem := selector_types_mem (sub := zip_params tparams tps) (lookup_ctor_some hc').1 ht
-            rw [hst] at hmem
-            rw [← all_same_mem hsame hmem, kindOf_erase, pkind_subst C (tmp_selector_arity hT0 hs) _ _ hkt]
+        · rename_i T' rest hst
+          split at hT
+          · rename_i hsame
+            cases hT
+            refine ⟨fun hg c fs hc k' hk => ?_, fun _ c fs hc k' hk => ?_⟩
+            · obtain ⟨fields, name', tparams', inv', eq', hc', hs', hm', hfo⟩ :=
+                entry_of ((Bool.or_eq_true _ _ ▸ hce _ (lookup_mem (show C.sig.ctors.lookup c = some (s, fs) from hc))).resolve_left
+                  (by simp [← hgen, hg]))
+              rw [hs] at hs'; cases hs'
+              simp only at hfo
+              obtain ⟨t, ht, hkt, hmt⟩ := fieldsOf_field hfo hk (hm' rfl)
+              have hmem := selector_types_mem (sub := zip_params tparams tps) (lookup_ctor_some hc').1 ht
+              rw [hst] at hmem
+              rw [← all_same_mem hsame hmem, subst_unmentioned _ _ _ hmt, erase_erase, kindOf_erase,
+                pkind_kind C _ _ hkt]
+            · obtain ⟨fields, name', tparams', inv', eq', hc', hs', -, hfo⟩ :=
+                entry_of (hpe _ (lookup_mem (show C.sig.pctors.lookup c = some (s, fs) from hc)))
+              rw [hs] at hs'; cases hs'
+              simp only [ite_true] at hfo
+              obtain ⟨t, ht, hkt, -⟩ := fieldsOf_field (ys := []) hfo hk (mentionsInL_nil _)
+              have hmem := selector_types_mem (sub := zip_params tparams tps) (lookup_ctor_some hc').1 ht
+              rw [hst] at hmem
+              rw [← all_same_mem hsame hmem, kindOf_erase, pkind_subst C ((same_arity_iff _ _).1 har) _ _ hkt]
+          · cases hT
         · cases hT
       · cases hT
     · cases hT

@@ -59,6 +59,8 @@ theorem map_fnD {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (hlk : LeftD
 
 variable {K : CMap} {C : Codes} {CT : DCodes} {E : Id → Bool}
 
+namespace Own
+
 theorem rels_fnD {R : LK → Value → Value → Prop} (hR : ∀ k, foK E k = true → FnD (R k)) :
     ∀ {ks : List LK} {xs ys zs : List Value}, foKs E ks = true → Rels R ks xs ys →
       Rels R ks xs zs → canonDs ys = canonDs zs
@@ -133,5 +135,7 @@ theorem vk_fnD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some 
   obtain ⟨m, h2⟩ := vk_iff_vkw.mp h2
   exact vkn_fnD hK hE (max n m) k hk _ _ _ (vkn_le (Nat.le_max_left _ _) h1)
     (vkn_le (Nat.le_max_right _ _) h2)
+
+end Own
 
 end Inox.Lowered

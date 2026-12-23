@@ -510,29 +510,25 @@ interpretations `encodedInterps` of the uninterpreted function of merges of maps
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
     (hTW : O.Answered)
     (h : check certificate R0 Re = true) {vs : List Value} (hs : InputSolution O R0 vs) :
-    ∃ vs', InputSolution O { Re with interps := encodedInterps certificate Re } vs' := by
-  rw [← check_interps' certificate R0 Re (encodedInterps certificate Re)] at h
+    ∃ vs', InputSolution O { Re with interps := encodedInterps certificate R0 Re } vs' := by
   unfold check at h
-  split at h
-  · next L hL =>
-    have hi : ({ Re with interps := encodedInterps certificate Re } : InputRead).interps =
-        mergeInterps (coversRead (Inox.Input.readInput certificate (some L.N))).plain.sig
-          { Re with interps := encodedInterps certificate Re } := by
-      have hL' : linkOf (encoderSymbols certificate "bags") Re = some L := hL
-      simp only [encodedInterps, hL']
-      rfl
-    have hok := coversRead_ok (Inox.Input.readInput certificate (some L.N))
-    simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-    obtain ⟨⟨⟨hfns, hvf⟩, hun⟩, h⟩ := h
-    refine solution_of hO hTW hok h (.of_eq hi) hun ?_ (varsFwd_nil hvf) (vs := vs) ?_
-    · exact fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
-    · simp only [coverCheck, Bool.and_eq_true, List.isEmpty_iff] at h
-      obtain ⟨hty, hq⟩ := hs
-      have e : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
-        simp [InputRead.tyOf, h.1.1.1.1.2]
-      rw [e] at hty
-      exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
-  · cases h
+  obtain ⟨⟨L, C⟩, hC⟩ := Option.isSome_iff_exists.1 h
+  have hi : ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).interps =
+      mergeInterps C.plain.sig { Re with interps := encodedInterps certificate R0 Re } := by
+    simp only [encodedInterps, hC]
+    rfl
+  obtain ⟨hok, h⟩ := coverageOf_sound hC
+  rw [← checkAt_interps' L C R0 Re (encodedInterps certificate R0 Re)] at h
+  simp only [checkAt, Bool.and_eq_true, List.isEmpty_iff] at h
+  obtain ⟨⟨⟨hfns, hvf⟩, hun⟩, h⟩ := h
+  refine solution_of hO hTW hok h (.of_eq hi) hun ?_ (varsFwd_nil hvf) (vs := vs) ?_
+  · exact fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
+  · simp only [coverCheck, Bool.and_eq_true, List.isEmpty_iff] at h
+    obtain ⟨hty, hq⟩ := hs
+    have e : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
+      simp [InputRead.tyOf, h.1.1.1.1.2]
+    rw [e] at hty
+    exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
 
 end
 

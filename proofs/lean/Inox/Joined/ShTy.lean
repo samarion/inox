@@ -365,7 +365,7 @@ theorem params_sh {PW : Program} (hTW : O.TypingWF PW) {σ : Id → Option Ty}
     simp only [param_types, List.mem_cons, forall_eq_or_imp] at h
     simp only [Inox.Lowered.ParamsTyped, param_types, List.map_cons, List.forall₂_cons, env_bind]
     rw [params_sh hTW hE h.2]
-    have := Inox.TypeSubst.has_type_dsubst_closed hTW hE w [] v F (sh_pair tenv h.1)
+    have := Inox.TypeSubst.has_type_dsubst_closed (P := PW) hTW.toAnswered hE w [] v F (sh_pair tenv h.1)
     exact and_congr_left fun _ => by rw [show O.has_type PW (.Env tenv w) v F = _ from this]; rfl
 
 theorem valTys_values_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty} {xs : List Value},

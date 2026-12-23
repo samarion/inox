@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Classes
 import Inox.Quotient.ValueEq
 import Inox.Mathlib.Forall2
 
@@ -71,7 +72,8 @@ the same value, two equal ones, or two that hold such values at the same places.
 when they give such values to each key, of a set `C` of keys that the program compares and that
 holds those of both: they may list different members of a class of keys, and in another order.
 Closures and propositions, which are not compared, are the same code where the variables have such
-values, in type environments that give types the same meaning. -/
+values, in type environments that give types the same meaning, or code that is the same up to the
+names of its variables. -/
 inductive SameV (O : Oracle) (P : Program) : Value → Value → Prop where
   | refl (v : Value) : SameV O P v v
   | eq {v w : Value} : Veq O P v w true → SameV O P v w
@@ -102,6 +104,7 @@ inductive SameV (O : Oracle) (P : Program) : Value → Value → Prop where
       SameTys O tys tys' → (∀ p ∈ vars, SameV O P p.2.1 p.2.2) →
       SameV O P (.PropV b (.Env tys (vars.map fun p => .Binding p.1 p.2.1)))
         (.PropV b (.Env tys' (vars.map fun p => .Binding p.1 p.2.2)))
+  | code {v v' w w' : Value} : Classes.Same v v' → SameV O P v' w' → Classes.Same w' w → SameV O P v w
 
 /-- The arguments `vs` have the types of the parameters of the function `f` of `P`, at the type
 arguments `tps`, which may mention the parameters. -/

@@ -1,11 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Certify.Hints
+import Inox.Certify.OpReadings
+import Inox.Certify.Share
 import Inox.Joined
 import Inox.LamInput
 import Inox.LamExt
 import Inox.LamSetMem
 import Inox.LamClo
 import Inox.BagInput.Check
+import Inox.BagInput.MergeTyped
 import Inox.Certify.Rules
 import Inox.Certify.Cover
 import Inox.Rules.Arrange
@@ -204,15 +207,18 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
     "the input has no solution"
 
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
-of the input `R0` gives one of `Re` (`Inox.BagInput.check`). -/
+of the input `R0` gives one of `Re` (`Inox.BagInput.check`), with typed interpretations of its
+uninterpreted functions (`Inox.BagInput.encodedInterps`). -/
 def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
   match readInput encoded false false true with
   | .ok Re =>
     -- the contracts that are assumed are those of the functions of `R0`
-    if Inox.BagInput.check certificate R0 { Re with contracts := [] } then
-      (linkedWhy encoded checked r { Re with contracts := [] }).map fun _ =>
+    let Re := { Re with contracts := [] }
+    if Inox.BagInput.check certificate R0 Re &&
+        Inox.BagInput.interpsTypedCheck Re (Inox.BagInput.encodedInterps certificate R0 Re) then
+      (linkedWhy encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
   | .error _ => none
@@ -223,7 +229,7 @@ def termsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Op
   if !(r.trusted.isEmpty && sourceCheck r) then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
-    (inputReadings R0 sigsAt plain).findSome? (linkedWhy certificate checked r) <|>
+    (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy certificate checked r) <|>
       bagsWhy certificate checked r R0
   | .error _ => none
 
@@ -277,9 +283,10 @@ def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
   | .error _ => inputWhy certificate
 
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
-so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`). -/
+so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`). The types of
+tuples whose components the script gives the same sorts share a datatype (`shareTuples`). -/
 def certifyWhy (certificate : Logos.Sexp) : Option String :=
-  inputSolutionWhy certificate
+  inputSolutionWhy (shareTuples certificate)
 
 /-- Whether a theorem that trusts nothing says that the input of the certificate has no solution
 (`certify_sound`, `certify_sound_sem`). -/

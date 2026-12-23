@@ -1556,7 +1556,7 @@ theorem Oracle.Answered.so (hT : O.Answered) (hO : O.Sound) : O.SoundOn O.WFC :=
 macro "wfc_leaf" : tactic => `(tactic| exact Oracle.WFC.leaf fun _ _ => rfl)
 
 macro "twf" : tactic =>
-  `(tactic| first | wf_leaf | wfc_leaf | (apply Oracle.Answered.wf (by answered); assumption))
+  `(tactic| first | wf_leaf | wfc_leaf | (apply Oracle.Answered.wf (Oracle.TypingWF.toAnswered (by assumption)); assumption))
 
 end Inox.Semantics
 

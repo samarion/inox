@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Rules.FactRules
+import Inox.Rules.Flat
 import Inox.Rules.LamExtract
 import Inox.Rules.LamMeaning
 
@@ -61,8 +62,9 @@ def normT (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm �
       if t' = t then t else normT σ n t'
     else t
 
-/-- The term `t` with the definitions of `p` in place. -/
-def _root_.Inox.Bridge.Paths.norm (p : Paths) (t : SmtTerm) : SmtTerm := normT p.binds 8 t
+/-- The term `t` with the definitions of `p` in place, and its sums, products, conjunctions and
+disjunctions grouped to the right. -/
+def _root_.Inox.Bridge.Paths.norm (p : Paths) (t : SmtTerm) : SmtTerm := flatT (normT p.binds 8 t)
 
 /-- The call `c` with the definitions of `p` in place in its arguments. -/
 def _root_.Inox.Bridge.Paths.normCall (p : Paths) (c : SmtTerm) : SmtTerm :=
@@ -329,7 +331,7 @@ theorem eval_normT {M : SmtModel} {σ : List (native_String × SmtType × SmtTer
 
 theorem eval_norm {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) (hty : LogosTyping)
     (t : SmtTerm) : __smtx_model_eval M (p.norm t) = __smtx_model_eval M t :=
-  eval_normT (binds_sound hctx hty) 8 t
+  (eval_flatT M _).trans (eval_normT (binds_sound hctx hty) 8 t)
 
 /-- A call stays one with arguments of the same values, and only then is one. -/
 theorem called_map {M : SmtModel} {f : SmtTerm → SmtTerm}

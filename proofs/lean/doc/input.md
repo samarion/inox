@@ -452,7 +452,38 @@ oracle does.
   input for each oracle that admits the closures of its lambdas; `lambda_back`
   ([`LambdaBack.lean`](../Inox/LambdaBack.lean)) relates these to closures of the lambdas of the input.
 
-`check` doesn't accept these inputs yet: `FnsForward` and `Keeps` are hypotheses.
+`checkFns` ([`BagInput/CheckFns.lean`](../Inox/BagInput/CheckFns.lean)) decides `FnsForward` from the
+certificate. The certificate check doesn't use it yet: it needs the refutation of the encoded input for
+oracles that don't admit every closure.
+
+### Variables that hold functions next to bags ([`BagInput/VarFns.lean`](../Inox/BagInput/VarFns.lean), [`BagInput/CheckInput.lean`](../Inox/BagInput/CheckInput.lean))
+
+Where no quantifier ranges over functions, only the functions that the variables of a solution
+hold need encodings, in one direction: `VarsFwd` says that each value of the type of a variable has one.
+These types are functions of first-order arguments (`foPosTyCheck`) and datatypes that hold such
+functions (`varSortsCheck`), recursive ones included. No oracle is restricted then: `varOracle` admits
+every closure of the encoded program.
+
+- `checkVars` decides from the certificate that the definitions and the lambdas of the input have
+  encodings that type check, that the types of the values of the elements of bags are those of the
+  coverage, and that the interpretations of merges of maps are typed. `varsChecks` names each check.
+- `no_solution_of_checkVars` then says that the input has no solution where the encoded input has none.
+- `varsOf` computes what `checkVars` takes from a certificate (`lamsCertOf` encodes the lambdas), and
+  `no_solution_of_varsOf` states the theorem whatever the interpretations of the input.
+
+**What is left as hypotheses.** The oracle lists for the input its own lambdas (`Oracle.LamsIn`), and
+evaluation keeps closures admissible in the encoded program (`VarKeeps`). Until the second is proven,
+the certificate check doesn't use `varsOf`.
+
+**Limits.** Next to bags, these inputs are refused:
+
+- variables of functions that take functions, of functions whose results are datatypes that hold
+  functions, and of maps and sets of functions or of datatypes that hold some;
+- datatypes that hold functions and have an invariant, refined fields, or function fields whose types mention
+  the type parameters of the sort;
+- sorts with an equality of their own that have type parameters or function fields;
+- functions and lambdas with type parameters, uninterpreted functions, and functions with contracts;
+- partial functions together with assumptions of propositions.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
@@ -723,6 +754,15 @@ step in its body must also keep stuckness (`StuckG`). It does in three cases:
   whose values are Booleans, as told from the types of variables and from the
   bodies of the functions and lambdas that they apply).
 
+`logic` is also taken at a proposition of a constraint under what holds around
+it: the conjuncts before it in a conjunction, the negations of the disjuncts
+before it in a disjunction, the premises of its implications and the conditions
+of its conditionals. The step is followed where the proposition and what it is
+rewritten to agree at each assignment of truth values to their atoms, at most
+seven, that makes the propositions around it true, as for a disjunct
+`(not (member f s))` that another conjunct makes false
+([`PropContext.lean`](../Inox/PropContext.lean)).
+
 At the positions of propositions, where a step only needs to keep whether the
 proposition holds or fails, `Closures.lean` also takes the checks of the second
 table of `Steps/Table.lean` (`truthTable`, `TruthRefines`): a quantifier over
@@ -755,6 +795,53 @@ It proves that
   where they are related (`fl_ext`);
 - so what the steps rewrite a constraint into refines it up to closures
   (`stepsApplyX_refines`).
+
+### Steps in the arguments of calls ([`Joined/StepCtx.lean`](../Inox/Joined/StepCtx.lean))
+
+A step may rewrite the body of a function value that a term passes to a call, a
+constructor or a let, as in `twice(\y. y + 0, x)`. The function value before the
+step and the one after are then different closures, whose bodies differ by a step.
+What the call gives for them differs at most by such closures again: the
+evaluation after the step follows the one before it, operation by operation, with
+values that are related in this way (`VR`). This holds at all types, also for
+sets, bags and maps of function values and for datatypes with an equality of
+their own, because the terms type check, and evaluation doesn't compare function
+values (sets and bags keep all those that are added to them).
+
+- [`Joined/StepIn.lean`](../Inox/Joined/StepIn.lean) takes a step at any position
+  of a term (`stepIn`), with the types of the variables and the conditions there.
+- [`Joined/SimVal.lean`](../Inox/Joined/SimVal.lean) relates the values, and
+  `SimEval.lean`, `SimOps.lean`, `SimOpsN.lean` and `SimView.lean` follow equality,
+  applications and all operations.
+- [`Joined/SimStep.lean`](../Inox/Joined/SimStep.lean) proves it of all terms
+  (`run_step`): where the term before the step has a value, the one after has a
+  related one, and, if the step keeps this at its own position, where the term
+  before gets stuck, the one after does.
+- `StepCtx.lean` starts from the constraint: it keeps the types of the variables
+  under its connectives, quantifiers and lets, and takes the step in the Boolean
+  term that it reaches (`stepC`, `stepC_refines`). The rule keeps the value of the
+  term that it rewrites (`oneWay`), this term type checks, and so does the Boolean
+  term after the step.
+
+Where functions are partial, the instances of a quantifier that get stuck don't
+count, so a step in its body must keep them, unless there are none (`unstuck`).
+The step then also keeps what gets stuck at its own position (`stepRoot`): its
+rule gives the same results in both directions (`revCheck`), the term that it
+rewrites never gets stuck (`noStuck`, `valued`), or the result keeps what may get
+stuck in it (`keepsStuck`). Instances that diverge need nothing: they are neither
+instances that hold nor ones that fail, before the step, so the constraint has no
+value to keep.
+
+The step may use the conditions of the conditionals, assumptions, implications,
+conjunctions and disjunctions around it, and the values that the lets around it
+bind, those inside of the term (`PathH`, `dropPath`) and those outside of it. The
+rule `logic` takes the ones from outside of a let or a lambda only where they say
+something of the atoms of the step, directly or through other conditions
+(`outerFacts` in [`Simplified.lean`](../Inox/Simplified.lean)), as its cost is
+exponential in the atoms. Where functions are partial, the body of a
+quantifier that isn't a proposition must be one that never gets stuck
+(`unstuck`), because a step in an argument may turn a body that gets stuck into
+one that diverges.
 
 ### Steps in the bodies of the definitions ([`Joined/BodySteps.lean`](../Inox/Joined/BodySteps.lean))
 
@@ -1304,7 +1391,7 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   the refinements of the type arguments.
 - **Type parameters.** The datatype of the input may have type parameters, of
   type arguments of integers, Booleans, their refinements and such datatypes
-  (`argTys`): the fields are then checked in an environment of the type
+  (`askedTys`): the fields are then checked in an environment of the type
   arguments, in which they resolve to the fields where the type parameters are
   the type arguments (`resolve_inst`).
 - **Refined fields.** The program that the input is lowered to refines the
@@ -1489,8 +1576,12 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   (`Link.kf`, `Link.kfOkAt`): their values are of the kinds (`kA_hasH`), related
   to what they are lowered to (`fnK_vk`), and typed by the program of Logos,
   invariants included (`lowA_typed`).
+- **Function values that the query never applies.** A type of function values that
+  occurs only inside sets, maps, tuples or datatypes has no dispatcher in the query.
+  The link gives such a type a name of its own (`heldCodeGraphs`), at which its
+  values have codes like those of the others.
 - **One code.** Each function value has one code at a dispatcher where the query
-  quantifies over no function values (`oneCode_link`). A value of these kinds is
+  quantifies over no function values of its type (`oneCode_link`, `Link.oneK`). A value of these kinds is
   then lowered to values of one normal form (`vk_canon`), so an equality of the
   query with the empty set or map says that the value of the input is empty.
 - **Elements and entries.** The query names an element, or an entry, of an
@@ -1499,6 +1590,12 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   equations of the query that define them are checked by lowering those of the
   input (`partEqs`, `partLow`) and hold by `set_parts_query` and
   `map_parts_query`.
+- **Tuples named by a datatype.** Logos reads a tuple as the construction of a
+  datatype, whose constructor `Link.td` gives. The components of a tuple with
+  function values are lowered along their types there too (`Link.ctxF`,
+  `Link.tdFnOk`).
+- **Arguments.** The datatypes of `Link.kf` are arguments of function values, at
+  the kind of their type (`Link.argN`).
 - **Typing symbols.** A typing symbol of such a type is read with the kind of the
   type, where the sort that its values are lowered to has no refined fields
   (`plainSym`).
@@ -1735,8 +1832,16 @@ function says (`ContractsHold`), which the theorem assumes. Under
 `--assume-checked`, a call of the query of a function of the input at arguments
 of the types of the parameters so holds a value of the type of the result
 (`contractResults`, [`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)).
-Without it, the checker doesn't use the contracts yet: the call of the query may
-have a value where that of the input has none.
+Without it, a call of the query may have a value where that of the input has none.
+The converse of the lowering decides this: where the lowering of an expression
+has a value, the expression has one, and the first is a lowering of it
+(`lowers_back`, [`Lowered/LowersBack.lean`](../Inox/Lowered/LowersBack.lean)). So the
+calls of the query that have values are those of calls of the input that have some, whose
+results the contracts type (`contractRuns`,
+[`Joined/ContractRuns.lean`](../Inox/Joined/ContractRuns.lean)). This holds in inputs that
+assume no proposition, as an assumed quantifier may be true where Inox determines no value of it,
+and of the functions whose parameters reach neither maps nor function values: the values of Logos are
+their normal forms, which drop the entries of maps that no lookup needs.
 
 The width of a bit-vector that a parameter of a function is comes from the
 sort of the parameter (`widthOf` reads the sorts of the parameters, with
@@ -1809,7 +1914,9 @@ of such typed terms (`TRef`), by recursion on their types:
 A constraint of the input may refine a type as well: where the input has
 `(forall ((y Int)) (=> (member y x) p))`, the variable `x` is of a set of integers
 of `p`, at any depth of sets and for any type of members whose equality is that
-of values (`refOf`, `refOf_sound`). `typingClauses_sound` is the one theorem: every
+of values (`refOf`, `refOf_sound`). Where the functions are partial, the quantifier
+says nothing of the instances that get stuck, so `p` has to have a value whatever the
+values of its variables (`elemTotal`, by `TotalK`). `typingClauses_sound` is the one theorem: every
 clause holds in each model of the definitions of the script where the terms hold
 values of their types. The theorems on the terms take these clauses as extra ones
 (`typedVarsX`).
@@ -1880,14 +1987,27 @@ arguments: those of the typing symbols, and the codes of the uninterpreted funct
 A body with an expression that `valC`
 has no case for, such as a division or a selection of a field, gets no such calls.
 
-A predicate that calls uninterpreted functions, itself or through definitions, has a value then, too
-(`kindU`, `kindU_ok`, [`Joined/UnintPred.lean`](../Inox/Joined/UnintPred.lean)), so a term is of a
-refinement by it where the predicate is true of the term. The checker takes the clauses that say so
-(`typsX`, `typsX_hold`): with them it knows the terms that are in the domain of a quantifier over such a
-refinement, and has the instances at them. `kindU` has the fragment of integers and Booleans, and
-the uninterpreted functions whose parameters are of these types without refinements. It has no case
-for assumptions, so a predicate that both assumes and calls an uninterpreted function gets no such
-clause.
+Predicates of strings, bit-vectors, reals and rounding modes, and those that call uninterpreted
+functions, themselves or through definitions, have a Boolean value where their expressions have values of
+their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A term is
+then of a refinement by such a predicate unless the negation of the predicate is true of the term
+(`boolNeg`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)). The checker takes the clauses
+that say so (`typsX`, `typsX_hold`,
+[`Joined/UnintPred.lean`](../Inox/Joined/UnintPred.lean)): with them it knows the terms that are in the
+domain of a quantifier over such a refinement, and has the instances at them. The same conditions
+type the arguments of uninterpreted functions and of function values (`appBuild`,
+[`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)), along with the typings that the
+typing symbols of the query give (`knownRefs`): of the terms of the types without functions (`symRefs`),
+and of the tuples, sets and maps that hold function values, where the term is known to hold a value of
+the type without refinements (`deepRefs`,
+[`Joined/DeepRefs.lean`](../Inox/Joined/DeepRefs.lean)).
+
+The constant maps of the query are calls of a function that the checker declares, as Logos doesn't
+read them, and the steps of a proof that select from one are steps that it trusts. The equations of
+these selections with the values of the maps hold where the graph answers the calls with the constant
+maps, and the checker takes them as clauses (`constSelects`,
+[`Joined/ConstSelect.lean`](../Inox/Joined/ConstSelect.lean)). Where the value of the map may not be one of
+Inox, as for some maps of reals and of function values, the clause has the condition of `valT_ok`.
 
 The values that `admissible` admits at a type are exactly the values of type-checked closures at
 the type without refinements (`admissible_iff_tcv`,
@@ -1909,10 +2029,17 @@ that return them do, applied to arguments of their parameters' types (`apply_has
 graphs whose function values are typed are the largest set of graphs that this holds of
 (`Link.typedGs`), so that function values may return and take each other's.
 
+A function value whose applications have values is of a type whose typings are all determined, unless
+some arguments show that it isn't (`has_type_of_open_fn`,
+[`Joined/DecidedTypes.lean`](../Inox/Joined/DecidedTypes.lean)). So the constant that a certificate
+introduces to say that a lambda fails its type also types the lambda where it is false (`fnRefs`),
+and the typing symbol of a type of function values gives the typing of the codes that it holds of where it
+holds of no others (`BuildSig.fnSym`).
+
 The converse, that a term is of a type, comes from the same types
-(`buildClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
+(`altsClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
 call of a typing symbol at a term holds where the predicates of the type hold of
-its parts (`buildClauses_sound`), in programs of partial functions too, as the
+its parts (`altsClauses_sound`), in programs of partial functions too, as the
 predicates are among those that evaluate to a Boolean (`negs`). The conditions on literals are evaluated
 (`groundVal`, [`TypedTerms/Literals.lean`](../Inox/TypedTerms/Literals.lean)), as
 no assumption of the certificate says that `(> 1 0)`: the clause for `1` at the
@@ -1920,6 +2047,11 @@ positive integers is `(typing.T 1)`. A value without parts is of its type where 
 the type (`leafAlts_ok`, [`TypedTerms/Leaves.lean`](../Inox/TypedTerms/Leaves.lean)): the bits of a
 floating-point number are not those of a NaN other than that of the semantics, and those of a rounding
 mode are at most `4`.
+A typing symbol gives the typing of its term at the kind of the lowerings that the query reads there
+(`symKind`, [`TypedTerms/Symbols.lean`](../Inox/TypedTerms/Symbols.lean)): that of any value where the
+SMT values tell the lowerings apart, and else the kind of the symbol. This one it gives for the scalars that
+the query reads as their codes or their bits (`codeTy`), for sets and maps of scalars, and for tuples
+and dependent pairs of these, component by component (`collTy`, `collPs`).
 A set of elements of any type is of a type of sets
 where it is empty, or where the element that Logos chooses of it
 is of the type of the elements and the others are a typed set, and a set of one element and a union
@@ -1949,6 +2081,9 @@ to be that of a lowering of the type of the term in the query. A typing symbol s
 the types that are lowered to datatypes of the query (`Link.upTy`), and at refinements, tuples and sets of
 such types. It doesn't at the types of maps, nor at refinements of sets, whose values may have
 elements that no value of the query has.
+
+Where `valT_ok` says nothing of a term, a clause for it needs one of the typings that the checker knows
+already, as those of the results of calls (`knownAlts`, `atAlts`).
 
 A type of function values over integers and Booleans may refine its parameters and its result, as
 `(x: {x | x > 0}) => {r | r > x}` does. A function value of the type without refinements is of it unless,

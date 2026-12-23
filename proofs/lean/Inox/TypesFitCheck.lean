@@ -116,7 +116,7 @@ theorem all_same_of {t : Ty} : ∀ {ts : List Ty}, (∀ u ∈ ts, u = t) → all
 /-- A selector of a sort, whose constructors that have it give it the type `T`. -/
 theorem selector_type_of {cs : List Constructor} {ss : List ADTSort} {s sel : Id} {tps : List Ty}
     {T : Ty} {id : Id} {tparams : List Id} {inv eq : Option Id}
-    (hl : lookup_sort ss s = .Ok (.Sort id tparams inv eq))
+    (hl : lookup_sort ss s = .Ok (.Sort id tparams inv eq)) (ha : same_arity tparams tps = true)
     (h : ∀ c fs, Constructor.Constructor c s fs ∈ cs → ∀ t,
       field_type sel fs = some t → erase (subst_type (zip_params tparams tps) t) = T)
     {c : Id} {fs : List Param} {t : Ty} (hm : Constructor.Constructor c s fs ∈ cs)
@@ -124,7 +124,7 @@ theorem selector_type_of {cs : List Constructor} {ss : List ADTSort} {s sel : Id
     selector_type cs ss s tps sel = some T := by
   have hall := selector_types_all h
   have hne := selector_types_ne (sub := zip_params tparams tps) hm ht
-  simp only [selector_type, hl]
+  simp only [selector_type, hl, ha, dite_true]
   rcases hq : selector_types cs s (zip_params tparams tps) sel with _ | ⟨u, rest⟩
   · exact absurd hq hne
   · rw [hq] at hall
@@ -192,13 +192,13 @@ theorem bag_selector' (hN : N.Distinct) (hP : HasBags N (.Program fs cs ss is eq
   have hBT : erase (subst_type (zip_params [N.T] [A]) (.ADTType N.bag [.TypeParameter N.T])) =
       .ADTType N.bag [A] := by
     simp [subst_type, subst_types, zip_params, ctx_type, erase_all, hA]
-  refine ⟨selector_type_of hbag ?_ mn (t := .ADTType N.bag [.TypeParameter N.T])
+  refine ⟨selector_type_of hbag rfl ?_ mn (t := .ADTType N.bag [.TypeParameter N.T])
       (by simp [field_type, hN.op_left]),
-    selector_type_of hbag ?_ mn (t := .ADTType N.bag [.TypeParameter N.T])
+    selector_type_of hbag rfl ?_ mn (t := .ADTType N.bag [.TypeParameter N.T])
       (by simp [field_type, hN.op_right, hN.left_right]),
-    selector_type_of hbag ?_ mn (t := .IntegerType) (by simp [field_type]),
-    selector_type_of hbag ?_ me (t := .TypeParameter N.T) (by simp [field_type]),
-    selector_type_of hbag ?_ me (t := .IntegerType) (by simp [field_type, hN.key_value])⟩ <;>
+    selector_type_of hbag rfl ?_ mn (t := .IntegerType) (by simp [field_type]),
+    selector_type_of hbag rfl ?_ me (t := .TypeParameter N.T) (by simp [field_type]),
+    selector_type_of hbag rfl ?_ me (t := .IntegerType) (by simp [field_type, hN.key_value])⟩ <;>
   · intro c fs hm t ht
     rcases hB c fs hm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
       simp only [field_type, hN.op_left, hN.op_right, hN.left_right, hN.key_value, Ne.symm hN.op_left,
@@ -455,7 +455,7 @@ theorem all_same_mem {t : Ty} : ∀ {ts : List Ty}, all_same_type t ts = true �
 has it, of which there is one. -/
 theorem selector_type_inv {cs : List Constructor} {ss : List ADTSort} {s sel : Id} {tps : List Ty}
     {T : Ty} (h : selector_type cs ss s tps sel = some T) :
-    ∃ id tparams inv eq, lookup_sort ss s = .Ok (.Sort id tparams inv eq) ∧
+    ∃ id tparams inv eq, lookup_sort ss s = .Ok (.Sort id tparams inv eq) ∧ same_arity tparams tps = true ∧
       (∀ c fs, Constructor.Constructor c s fs ∈ cs → ∀ t,
         field_type sel fs = some t → erase (subst_type (zip_params tparams tps) t) = T) ∧
       ∃ c fs t, Constructor.Constructor c s fs ∈ cs ∧ field_type sel fs = some t ∧
@@ -464,21 +464,24 @@ theorem selector_type_inv {cs : List Constructor} {ss : List ADTSort} {s sel : I
   split at h
   · rename_i id tparams inv eq hl
     split at h
-    · rename_i u0 rest hq
+    · rename_i ha
       split at h
-      · rename_i hall
-        cases h
-        have hall' := all_same_mem hall
-        refine ⟨id, tparams, inv, eq, hl, fun c fs hm t ht => ?_, ?_⟩
-        · have hu : erase (subst_type (zip_params tparams tps) t) ∈
-              selector_types cs s (zip_params tparams tps) sel := mem_selector_types hm ht
-          rw [hq] at hu
-          rcases List.mem_cons.1 hu with h | h
-          · exact h
-          · exact hall' _ h
-        · have : T ∈ selector_types cs s (zip_params tparams tps) sel := by rw [hq]; exact List.mem_cons_self
-          obtain ⟨c, fs, t, hm, ht, he⟩ := selector_types_mem this
-          exact ⟨c, fs, t, hm, ht, he⟩
+      · rename_i u0 rest hq
+        split at h
+        · rename_i hall
+          cases h
+          have hall' := all_same_mem hall
+          refine ⟨id, tparams, inv, eq, hl, ha, fun c fs hm t ht => ?_, ?_⟩
+          · have hu : erase (subst_type (zip_params tparams tps) t) ∈
+                selector_types cs s (zip_params tparams tps) sel := mem_selector_types hm ht
+            rw [hq] at hu
+            rcases List.mem_cons.1 hu with h | h
+            · exact h
+            · exact hall' _ h
+          · have : T ∈ selector_types cs s (zip_params tparams tps) sel := by rw [hq]; exact List.mem_cons_self
+            obtain ⟨c, fs, t, hm, ht, he⟩ := selector_types_mem this
+            exact ⟨c, fs, t, hm, ht, he⟩
+        · cases h
       · cases h
     · cases h
   · cases h
@@ -654,9 +657,9 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
   eqOkC := fun _ _ _ _ _ h => equality_ok_enc hF hgt hgt' hcall (erase_all_enc N _) h
   sel := by
     intro s tps sel T h
-    obtain ⟨id, tparams, i, e, hl, hall, c, fl, t, hm, ht, rfl⟩ := selector_type_inv h
+    obtain ⟨id, tparams, i, e, hl, hsa, hall, c, fl, t, hm, ht, rfl⟩ := selector_type_inv h
     have hl' := hF.sort s _ hl
-    refine selector_type_of hl' (fun c' fl' hm' t' ht' => ?_) (hF.sortCtors' c s fl hm)
+    refine selector_type_of hl' (by rw [same_arity_encTys]; exact hsa) (fun c' fl' hm' t' ht' => ?_) (hF.sortCtors' c s fl hm)
       (t := encTy N t) (by rw [field_type_enc, ht]; rfl)
     obtain ⟨fl0, hm0, rfl⟩ := hF.sortCtors s _ hl c' fl' hm'
     rw [field_type_enc] at ht'
@@ -704,7 +707,7 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     have hW := hF.wrap
     simp only [HasWrap] at hW
     obtain ⟨hwrap, hwbag⟩ := hW
-    refine selector_type_of hwbag (fun c fl hm t' ht' => ?_) (lookup_ctor_mem hwrap)
+    refine selector_type_of hwbag rfl (fun c fl hm t' ht' => ?_) (lookup_ctor_mem hwrap)
       (t := .ADTType N.bag [.TypeParameter N.T]) (by simp [field_type])
     obtain ⟨rfl, rfl⟩ := hF.wrapCtors c fl hm
     simp only [field_type, dite_true, Option.some.injEq] at ht'

@@ -223,7 +223,7 @@ theorem ctxAgree_ok {D : List Data} {O : Oracle} {P : Program} {K : CMap} {C : C
 variable {c : BuildSig} {O : Oracle} (hO : O.Sound) {is : List Interpretation}
   {fe : FunctionEquality} {ft : FunctionTypes}
   (hTW : O.TypingWF (.Program c.funs c.ctors c.sorts is fe ft)) {C : Codes} {CT : DCodes} {M : SmtModel}
-  {N : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+  {N : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
 
 include hTW in
 theorem openWays_ok {same : CVar → CVar → Bool}
@@ -247,7 +247,7 @@ theorem openWays_ok {same : CVar → CVar → Bool}
   obtain ⟨hz, hcond⟩ := hcond
   simp only [Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hcond
   obtain ⟨⟨hA, hT⟩, hE⟩ := hcond
-  obtain ⟨E, f, f', hctx, ⟨he, hA', ⟨ht, hr1⟩, hr2⟩, ⟨-, hd⟩ | ⟨hd, -⟩⟩ := hw w hwm
+  obtain ⟨E, f, f', hctx, ⟨he, hA', ⟨ht, hr1⟩, hr2⟩, -, ⟨-, hd⟩ | ⟨hd, -⟩⟩ := hw w hwm
   · refine .inr ⟨f, f', ⟨hz ▸ he, tyBeq_eq _ _ hA ▸ hA', ⟨?_, hr1⟩, hr2⟩, ?_⟩
     · exact (has_type_sameClosed hTW hE bs E f).trans ht
     · rcases hT with hT | ⟨⟨rfl, hT⟩, hag⟩
@@ -263,10 +263,11 @@ include hO hTW
 the parameters aren't refuted, to which the context binds these. -/
 theorem openAlts_ok
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hbl : BoolsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.bools)
     (hap : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps) {tot : Bool}
     (htot : tot = true → ft = .TotalFunctions ∧
-      HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
+      HoldsEval noGraph O (.Program c.funs c.ctors c.sorts is fe ft))
     (hb : BuildXOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT M)
     {kindTo : KindTo}
     (hkt : KindToOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT N Cd kindTo) {known : List TRef}
@@ -313,7 +314,7 @@ theorem openAlts_ok
       intro o' G1 G2 k0 T0 ctx2 h1 hkk hG2
       rcases h1 with ⟨g, hg, h⟩ | ⟨v, w, hv, hopen⟩
       · exact .inl ⟨g, List.mem_append_left _ hg, h⟩
-      rcases openAlts_ok hfk hpr hap htot hb hkt hk hs hwit (ctx := ⟨x, k0, T0, A, u⟩ :: ctx)
+      rcases openAlts_ok hfk hpr hbl hap htot hb hkt hk hs hwit (ctx := ⟨x, k0, T0, A, u⟩ :: ctx)
         (bs := .Binding x v :: bs) ⟨rfl, ⟨w, hv⟩, hc⟩ hws he.2 hG2 with
         ⟨g, hg, h⟩ | ⟨vs, ws, h1, h2, h3, h4, h5, h6⟩
       · exact .inl ⟨g, List.mem_append_right _ hg, h⟩
@@ -343,7 +344,7 @@ theorem openAlts_ok
       simp only [Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
       refine key ?_ hkk hG2
-      rcases argWays_ok hO hTW hfk hpr hap htot hb hkt hk hc ⟨w0, hw, he.1⟩ hG1 with h | ⟨v, w, hv⟩
+      rcases argWays_ok hO hTW hfk hpr hbl hap htot hb hkt hk hc ⟨w0, hw, he.1⟩ hG1 with h | ⟨v, w, hv⟩
       · exact .inl h
       · exact .inr ⟨v, w, hv, unrefuted_of_typed hTW hv.2.2.1.1⟩
 

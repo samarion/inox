@@ -20,6 +20,7 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Lowered Inox.Bridge
 open Inox.Encoded (IsPrim)
+open Inox.Lowered.Own (Rels VKn VKF AtomR)
 open Logos
 
 set_option linter.unusedSectionVars false
@@ -240,8 +241,8 @@ theorem hasV_retypeN (hD : DataOk D) (hK : RkData O P D K Dk) : ∀ (n : Nat) {k
 /-- **What a value of the input is lowered to is, with the stored types of `A`, of the type `A`.** -/
 theorem hasV_retype (hD : DataOk D) (hK : RkData O P D K Dk) {k : LK} {T : Option Ty} {A : Ty}
     {v w : Value} (hr : rk D Dk k T A = true) (hF : FragTy D A) (hv : OfO O P T v)
-    (h : VK K C k v w CT) : HasV D (retype D A w) A := by
-  obtain ⟨n, h⟩ := vk_iff_vkw.mp h
+    (hrp : C.Plain) (h : VK K C k v w CT) : HasV D (retype D A w) A := by
+  obtain ⟨n, h⟩ := Own.vk_iff_vkw.mp ((vk_own hrp).mp h)
   exact hasV_retypeN hD hK n hr hF hv h
 
 end Inox.Joined

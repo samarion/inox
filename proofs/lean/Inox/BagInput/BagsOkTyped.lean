@@ -122,8 +122,10 @@ theorem noBag_selector_type {cs : List Constructor} {ss : List ADTSort} {s sel :
   split at h
   · split at h
     · split at h
-      · cases h
-        exact noBag_selector_types (ctxNoBag_zip htps) hcs _ (by rename_i h _; rw [h]; exact List.mem_cons_self)
+      · split at h
+        · cases h
+          exact noBag_selector_types (ctxNoBag_zip htps) hcs _ (by rename_i h _; rw [h]; exact List.mem_cons_self)
+        · cases h
       · cases h
     · cases h
   · cases h
