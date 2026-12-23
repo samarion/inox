@@ -88,82 +88,11 @@ def kindClass (R : InputRead) (L : Link) : Nat → LK → ValClass
     | _ => .adt
   | _, k => .ofKind k
 
-/-- The expression of the input that the expression `e` of the query may be the lowering of: its
-variables are those that the link matches with those of `e`, and the functions that it calls are
-those that the link lowers to the functions that `e` calls, at the type arguments of the instance,
-where `pre` and `ctx` are those of the link and `fns` gives the function of the input and the type
-arguments (`Link.callOf`), `cs` the constructor and `flds` the field (`Link.ctorOf`, `Link.fieldOf`). The literals of bit-vectors are signed if `sg` holds: the query has the bits
-only. It is only a candidate, which `capExprB` checks. -/
-def unlink (sg : Bool) (pre : Id → Option Id) (ctx : Id → Option (Expr × LK))
-    (fns cs : Id → Option (Id × List Ty)) (flds : Id → Option Id) : Nat → Expr → Expr
-  | 0, e => e
-  | n + 1, e =>
-    let re := unlink sg pre ctx fns cs flds n
-    let var (y : Id) : Expr := .Variable ((pre y).getD y)
-    match e with
-    | .Variable y => var y
-    | .BVUnsignedToSigned (.Variable y) => match (pre y).bind ctx with
-      | some (.BVUnsignedToSigned _, _) | some (_, .sbv _) => var y
-      | _ => .BVUnsignedToSigned (var y)
-    | .Tuple es => .Tuple (es.map re)
-    | .TupleSelect a i => .TupleSelect (re a) i
-    | .Plus a b => .Plus (re a) (re b)
-    | .Minus a b => .Minus (re a) (re b)
-    | .Times a b => .Times (re a) (re b)
-    | .UMinus a => .UMinus (re a)
-    | .LessThan a b => .LessThan (re a) (re b)
-    | .GreaterThan a b => .GreaterThan (re a) (re b)
-    | .LessEquals a b => .LessEquals (re a) (re b)
-    | .GreaterEquals a b => .GreaterEquals (re a) (re b)
-    | .Equals a b => .Equals (re a) (re b)
-    | .Not a => .Not (re a)
-    | .And es => .And (es.map re)
-    | .Or es => .Or (es.map re)
-    | .IfExpr c a b => .IfExpr (re c) (re a) (re b)
-    | .BVLiteral s w x => .BVLiteral (s || sg) w x
-    | .StringConcat a b => .StringConcat (re a) (re b)
-    | .StringLength a => .StringLength (re a)
-    | .SubString a b c => .SubString (re a) (re b) (re c)
-    | .SetAdd s a => .SetAdd (re s) (re a)
-    | .FiniteSet es T => .FiniteSet (es.map re) T
-    | .ElementOfSet a s => .ElementOfSet (re a) (re s)
-    | .SubsetOf a b => .SubsetOf (re a) (re b)
-    | .SetUnion a b => .SetUnion (re a) (re b)
-    | .SetIntersection a b => .SetIntersection (re a) (re b)
-    | .SetDifference a b => .SetDifference (re a) (re b)
-    | .FiniteMap [] d A B => .FiniteMap [] (re d) A B
-    | .MapApply m k => .MapApply (re m) (re k)
-    | .MapUpdated m k v => .MapUpdated (re m) (re k) (re v)
-    | .FunctionInvocation g _ es =>
-      match fns g with
-      | some (f, θ) => .FunctionInvocation f θ (es.map re)
-      | none => e
-    | .ADT c _ es => match cs c with
-      | some (c0, θ) => .ADT c0 θ (es.map re)
-      | none => e
-    | .IsConstructor a c => .IsConstructor (re a) (((cs c).map Prod.fst).getD c)
-    | .ADTSelector a f => .ADTSelector (re a) ((flds f).getD f)
-    | e => e
-
-/-- The function of the input that is lowered to the function `g` of the query, with the type
-arguments of its instance. -/
-def _root_.Inox.Joined.Link.callOf (L : Link) (g : Id) : Option (Id × List Ty) :=
-  (L.φ.find? (·.2 == g)).map fun (h, _) => (L.fn h, (L.θs.lookup h).getD [])
-
-/-- The constructor of the input that is lowered to the constructor `c` of the query, with the type
-arguments of its instance. -/
-def _root_.Inox.Joined.Link.ctorOf (R : InputRead) (L : Link) (c : Id) : Option (Id × List Ty) :=
-  (L.κ.find? (·.2 == c)).map fun ((c0, i), _) => (c0, L.instTargs R i)
-
-/-- The field of the input that is lowered to the field `f` of the query. -/
-def _root_.Inox.Joined.Link.fieldOf (L : Link) (f : Id) : Option Id :=
-  (L.σ.find? (·.2 == f)).map (·.1.2)
-
 /-- `exprTerm?`, for the candidate whose literals of bit-vectors are signed if `sg` holds. -/
 def exprTermAt? (sg : Bool) (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (pre : Id → Option Id) (ctx : Id → Option (Expr × LK)) (k : LK) (T : Ty) (u : SmtTerm) : Option Expr :=
   let e' := Inox.Bridge.backG ((D.filter (·.tuple)).map fun d => nm d.name) {} [] u
-  let e := unlink sg pre ctx L.callOf (L.ctorOf R) L.fieldOf 1000 e'
+  let e := unlink sg pre ctx L.callOf (L.ctorOf R) L.fieldOf (fun _ => none) (fun _ => false) 1000 e'
   if decide (tr D S Γ e' = u) &&
     (match infer D S Γ e' with
       | some k' => tyBeq k'.ty T
@@ -377,7 +306,8 @@ def capVars (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List
           ((L.sig R).lams s.name).isSome with
       | some s => ((L.sig R).lams s.name).map fun q => (z, s.ret, q.2.2)
       | none =>
-        let e := unlink false L.pre (L.ctx R) L.callOf (L.ctorOf R) L.fieldOf 1000 (back d.2)
+        let e := unlink false L.pre (L.ctx R) L.callOf (L.ctorOf R) L.fieldOf (fun _ => none)
+          (fun _ => false) 1000 (back d.2)
         match infer D S Γ (back d.2), kindOf (L.sig R) (L.ctx R) e with
         | some T, some k => some (z, T.ty, k)
         | _, _ => none

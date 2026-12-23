@@ -910,16 +910,49 @@ def codeFailTerms (r : TermSteps) (L : Link) (V : ValSig) (zs : List SmtTerm) : 
   if ps.isEmpty then [] else
     failTerms (dataOf r) V ps zs (scriptTerms r)
 
+/-- The equalities of `ts` with a term of `zs` as a side, each as a clause that says that it implies the
+equality with its sides the other way around: `lamClauses` has the code of the lambda on the right, and
+the solver has the sides in the order in which it compares the two function values. -/
+def flipClauses (zs ts : List SmtTerm) : List SmtTerm :=
+  ts.filterMap fun
+    | .eq a b =>
+      if (zs.contains a ∨ zs.contains b) ∧ __smtx_typeof a ≠ .RegLan ∧ __smtx_typeof a ≠ .None then
+        some (.imp (.eq a b) (.eq b a)) else none
+    | _ => none
+
+theorem flipClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {zs ts : List SmtTerm} :
+    ∀ c ∈ flipClauses zs ts, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨t, -, hc⟩ := List.mem_filterMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next a b =>
+  simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hc
+  obtain ⟨⟨-, ha⟩, rfl⟩ := hc
+  rw [__smtx_model_eval, __smtx_model_eval, __smtx_model_eval]
+  obtain ⟨e, he⟩ := eval_eq_bool' (__smtx_model_eval M a) (__smtx_model_eval M b)
+  cases e with
+  | false =>
+    obtain ⟨e', he'⟩ := eval_eq_bool' (__smtx_model_eval M b) (__smtx_model_eval M a)
+    rw [he, he']
+    cases e' <;> rfl
+  | true =>
+    rw [he, Inox.TypedTerms.eval_eq_of_def hty hw ha.1 ha.2 he, Inox.Fresh.eval_eq_self]
+    rfl
+
 /-- The clauses of the failures of the applications of codes that the script `r` says, where `J` are
 calls that have values where their guards hold, and the applications of the lambdas `run` run their
-bodies: `calledClauses` and `lamClauses`. -/
+bodies: `calledClauses` and `lamClauses`, with the equalities of the codes of `run` either way around
+(`flipClauses`). -/
 def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (J : List (SmtTerm × SmtTerm)) (run : List LamCode) : List SmtTerm :=
   let ps := failPairsOf (sigsR r) L.nf
   if ps.isEmpty then [] else
     calledClauses (dataOf r) ps J ++
       lamClauses (dataOf r) (sigsR r) V ps
-        (codeFailCall R r L) (fun _ _ _ => [[]]) run (lamCodeFailsOf true R r L) (scriptTerms r)
+        (codeFailCall R r L) (fun _ _ _ => [[]]) run (lamCodeFailsOf true R r L) (scriptTerms r) ++
+      flipClauses (run.map (·.code)) (scriptTerms r)
 
 theorem codeFailCall_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     codeFailCall { R with interps := is } r L = codeFailCall R r L := rfl
@@ -1013,6 +1046,9 @@ theorem codeFailClauses_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceChec
   split at hc
   · cases hc
   · rcases List.mem_append.mp hc with hc | hc
+    swap
+    · exact flipClauses_hold hty hw c hc
+    rcases List.mem_append.mp hc with hc | hc
     · exact calledClauses_ok hty hS hw hC hps hJ c hc
     · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hC hvals hps hcall hrun hfail
         (fun _ _ _ ws _ _ hws hus => .inr ⟨ws, hws, hus, .inl rfl⟩) c hc
