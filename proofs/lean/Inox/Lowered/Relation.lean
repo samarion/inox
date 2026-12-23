@@ -577,10 +577,24 @@ def collKind (S : LSig) (Γ : Id → Option (Expr × LK)) (k : LK) (e : Expr) : 
   | .mset _ _ | .mmap _ _ _ _ => some k
   | _ => (kindOf S Γ e).map LK.weak
 
+mutual
+/-- The kind apparent of one of two expressions, of tuples that of their components. -/
+def pairKind (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → Option LK
+  | .Tuple as, .Tuple bs => (pairKinds S Γ as bs).map .tuple
+  | a, b => (kindOf S Γ a).orElse fun _ => kindOf S Γ b
+/-- `pairKind` of each pair. -/
+def pairKinds (S : LSig) (Γ : Id → Option (Expr × LK)) : List Expr → List Expr → Option (List LK)
+  | [], [] => some []
+  | a :: as, b :: bs => match pairKind S Γ a b, pairKinds S Γ as bs with
+    | some k, some ks => some (k :: ks)
+    | _, _ => none
+  | _, _ => none
+end
+
 /-- The kind that the operands of an equality or of an inclusion are checked at: that which is
 apparent of one of them. -/
 def eqKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) (a b : Expr) : Option LK :=
-  ((kindOf S Γ a).orElse fun _ => kindOf S Γ b).map LK.weak
+  (pairKind S Γ a b).map LK.weak
 
 /-- Whether the variables `xs` of lowered lets of the arguments `es'` are distinct, one for
 each, and not free in them. -/
