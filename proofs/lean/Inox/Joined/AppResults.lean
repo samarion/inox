@@ -59,9 +59,21 @@ def fnKindOk (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (g : 
       tyEq 100 (erase T) (erase (.FunctionType Ts U))
   | _ => false
 
+/-- The function values of the type `T`, up to its refinements, are of the kind `k` of a function of
+the link. -/
+def codeH (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (k : LK) : Bool :=
+  linkFnH R L tenv T k || match k with
+    | .code g | .fn g _ => fnKindOk R L tenv T g
+    | _ => false
+
+/-- `linkAtomH`, where the fields of the datatypes may be of types of function values with
+refinements. -/
+def codeAtomH (R : InputRead) (L : Link) : List TypeBinding → Ty → LK → Bool :=
+  dataH R.ctors R.sorts (L.sig R).kinds L.nm (codeH R L) 32
+
 /-- The kinds of the values of the types of the input that the link takes function values to. -/
 def linkKindTo (R : InputRead) (r : TermSteps) (L : Link) : KindTo := fun tenv T k0 k =>
-  (hasK (linkPred R r L).atomH (linkPred R r L).depth tenv T k &&
+  (hasK (codeAtomH R L) (linkPred R r L).depth tenv T k &&
     (LK.eqB k0 k || relK (linkPred R r L).atomR ((linkPred R r L).depth + 1) k0 k)) ||
   (LK.eqB k0 k && match k with
     | .code g | .fn g _ => fnKindOk R L tenv T g
@@ -153,7 +165,7 @@ def appOpenAt (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (known : L
     List (List SmtTerm × TRef) :=
   if ws.isEmpty then [] else
   appStepWith R r L A
-    (openAlts (appBuild R r L V A) R.total (linkKindTo R r L) known ws t.tenv false t.ctx ps) t U dep
+    (openAlts (appBuild R r L V A) R.total (linkKindTo R r L) known ws t.tenv U false [] t.ctx ps) t U dep
 
 /-- The typings of the applications `A` of the function value of the term `t`, where the terms
 `known` hold values of their types and `ws` are the arguments where function values aren't of their
@@ -265,6 +277,35 @@ theorem fnKindOk_sound (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List 
     exact has_type_erase_isFn hO hTW hT (fnOk_spec htot ((loose_erase he).symm.trans hlo)) hv E
   · cases h
 
+/-- The values of the types of `codeAtomH` are of its kinds. -/
+theorem codeAtomH_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List TypeBinding} {T : Ty}
+    {k : LK} (h : codeAtomH R L tenv T k = true) {bs : List Binding} {v : Value}
+    (hv : O.has_type R.program (.Env tenv bs) v T = true) :
+    Has (L.sig R).kinds (CodeTy O R L) k v := by
+  refine dataH_sound (Cd := CodeTy O R L) hO hTW (fun _ _ _ _ _ _ _ => trivial)
+    (fun tenv T k h bs v hv => ?_) h bs v hv
+  rcases (Bool.or_eq_true _ _).mp h with h | h
+  · have hfn : ∀ g Ts U, L.appTy R g = some (.FunctionType Ts U) →
+        sameClosed tenv T (erase (.FunctionType Ts U)) = true → CodeTy O R L g v := by
+      intro g Ts U hg hs
+      have ht : ∀ E, O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts U)) = true :=
+        fun E => (has_type_sameClosed hTW hs bs E v).symm.trans hv
+      exact codeTy_of_typed hg (funPlain_at hO hTW (T := erase (.FunctionType Ts U))
+        (by simp [erase, isArrow]) (ht []) rfl (erase_erase _).symm) fun _ => ht
+    unfold linkFnH at h
+    split at h
+    · split at h
+      · next hg => exact .code (hfn _ _ _ hg h)
+      · cases h
+    · split at h
+      · next hg => exact .fn (hfn _ _ _ hg h)
+      · cases h
+    · cases h
+  · split at h
+    · exact .code (fnKindOk_sound hO hTW h hv)
+    · exact .fn (fnKindOk_sound hO hTW h hv)
+    · cases h
+
 theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CT : DCodes} :
     KindToOk O R.program (L.sig R).cmap C CT (L.sig R).kinds (CodeTy O R L) (linkKindTo R r L) := by
@@ -275,7 +316,7 @@ theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) (hTW : O.TypingW
   simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
   rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
   · have hh := hasK_sound hO hTW (m := sizeOf v + 1)
-      (fun tenv T k h bs v _ hv => hA.has tenv T k h bs v hv) _ h1 (Nat.lt_succ_self _) hv
+      (fun _ _ _ h _ _ _ hv => codeAtomH_ok hO hTW h hv) _ h1 (Nat.lt_succ_self _) hv
     refine ⟨hh, ?_⟩
     rcases h2 with h2 | h2
     · exact LK.eqB_eq _ _ h2 ▸ hw
@@ -604,8 +645,9 @@ theorem appStepWith_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosT
           Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) ∧
           VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs ws
             (linkCT O (linkCd O R.program) R L) ∧
-          CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-            (linkCT O (linkCd O R.program) R L) M t.tenv ctx' (bindArgs ps vs bs))
+          ∃ bs', CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+              (linkCT O (linkCd O R.program) R L) M t.tenv ctx' bs' ∧
+            ∀ z ∈ fvT U, lookup_var (bindArgs ps vs bs) z = lookup_var bs' z)
     (hres : ∀ s n g ks k, appHead (dataOf r) s n t.k = some g → (L.sig R).apps g = some (ks, k) →
       ∀ vs ctx', Q vs ctx' →
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → ∀ m q,
@@ -658,16 +700,16 @@ theorem appStepWith_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosT
     simp only [List.map_cons, List.cons.injEq] at hus'
     exact ⟨vs1, hvs1, hus'.2⟩
   rcases halts _ _ _ _ _ _ hws0 hus0
-    hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩
+    hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, bs', hctx', ha'⟩
   · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
   refine .inr ?_
   obtain ⟨n, v', w', hv', hev, hw', hvk'⟩ :=
     app_value hO hty hS hP hL hM.1 has hps hcall hg hgk (hz ▸ hzv) hwA0 hvh hvk hus hws hvh' hvks
   have hres' := hres _ _ _ _ _ hg hgk vs ctx' hvs hvh' n v' hv'
-  refine ⟨if dep then bindArgs ps vs bs else bs, ?_, v', w', hac ▸ hev, hw', ⟨hres', vk_all hvk'⟩, hvk'⟩
   cases dep
-  · exact hctx
-  · exact hctx'
+  · exact ⟨bs, hctx, v', w', hac ▸ hev, hw', ⟨hres', vk_all hvk'⟩, hvk'⟩
+  · exact ⟨bs', hctx', v', w', hac ▸ hev, hw',
+      ⟨(has_type_agree hTW ha').symm.trans hres', vk_all hvk'⟩, hvk'⟩
 
 /-- The typings that `appStepAt` gives of a term `t` hold where the term holds a value `v` of its type,
 and where the results of `v` at arguments of the types of the parameters `ps` are of the type `U`. -/
@@ -705,10 +747,11 @@ theorem appStepAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
       (linkBuild_key (r := r) (V := V) hO hTW codesT_plain hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
   exact appStepWith_ok hO hTW hty hsrc hP hL hM hA hctx ht
     (Q := fun vs _ => ParamsTyped O R.program (.Env t.tenv bs) vs ps)
-    (fun _ _ _ _ _ _ hws0 hus0 hm => argAlts_ok (c := appBuild R r L V A) hO hTW (fkOf_ok false _) hpr
+    (fun _ _ _ _ _ _ hws0 hus0 hm => (argAlts_ok (c := appBuild R r L V A) hO hTW (fkOf_ok false _) hpr
       (linkApps_ok hO hRsp hTW hty hsrc hP hL hM hA)
       (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-      (linkKindTo_ok (r := r) codesT_plain hO hTW) hk hctx hws0 hus0 hm)
+      (linkKindTo_ok (r := r) codesT_plain hO hTW) hk hctx hws0 hus0 hm).imp_right
+        fun ⟨vs, ws, h1, h2, h3, h4, h5, h6⟩ => ⟨vs, ws, h1, h2, h3, h4, h5, _, h6, fun _ _ => rfl⟩)
     fun s n g ks k hg hgk vs _ hvs => hres s n g ks k hg hgk vs hvs
 
 /-- The typings that `appOpenAt` gives of a term hold where the term holds a value of its type. -/
@@ -749,8 +792,9 @@ theorem appOpenAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
     (Q := fun vs _ => ParamsOpen O R.program (.Env t.tenv bs) vs ps)
     (fun _ _ _ _ _ _ hws0 hus0 hm => openAlts_ok (c := appBuild R r L V A) hO hTW (fkOf_ok false _) hpr
       (linkApps_ok hO hRsp hTW hty hsrc hP hL hM hA)
-      (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-      (linkKindTo_ok (r := r) codesT_plain hO hTW) hk hws hctx hws0 hus0 hm)
+      (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb hD (ownNames_plain codesT_plain)
+      (fun _ => trivial) (linkKindTo_ok (r := r) codesT_plain hO hTW) hk hws hctx (fun _ _ => rfl) hws0
+      hus0 hm)
     fun _ _ _ _ _ _ _ _ _ hvs _ _ _ ha => has_type_result_open hO hTW hparts ht.2.2.1.1 hvs ha
 
 /-- The typings that `appStep` gives of a term hold where the term holds a value of its type. -/

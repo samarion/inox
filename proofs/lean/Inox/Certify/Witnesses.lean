@@ -188,15 +188,30 @@ theorem takeWits_spec : ∀ {ws : List ArgWit},
 
 end
 
-/-- The Boolean constants of the instances of `r` that `t` occurs in, other than those that a step
-defines and those of `names`: such as one that says that a function value isn't of a type. -/
+/-- `t`, where the selections of its applications of constructors are their arguments. -/
+def selArgs : SmtTerm → SmtTerm
+  | .Apply (.DtSel s dd i j) z => fieldT s dd i (selArgs z) j
+  | .Apply f a => .Apply (selArgs f) (selArgs a)
+  | t => t
+
+/-- The Boolean constants of the instances of `r` that `t` occurs in, up to `selArgs`, other than
+those that a step defines and those of `names`: such as one that says that a function value isn't of a
+type. Those in one clause with `t` are taken alone, where there are any: the instance of a type that
+holds types of function values in several places has the constants of all of these. -/
 def choiceConsts (r : TermSteps) (names : Std.HashSet native_String) (t : SmtTerm) :
     List native_String :=
   let steps := addClauseNames {} (r.fresh.map (·.const))
-  ((r.instances.map fun (ds, cs) => ((ds ++ cs).map __eo_to_smt).flatMap subtermsSmt).filter
-      (·.contains t)).flatten.filterMap (fun
+  let has (us : List SmtTerm) : Bool :=
+    us.contains t || us.any fun u => (u matches .Apply _ _) && selArgs u = t
+  let consts (us : List SmtTerm) : List native_String := us.filterMap fun
     | .UConst n .Bool => if names.contains n || steps.contains n then none else some n
-    | _ => none) |>.eraseDups
+    | _ => none
+  let insts : List (List (List SmtTerm)) := r.instances.filterMap fun (ds, cs) =>
+    let ts := (ds ++ cs).map fun c => subtermsSmt (__eo_to_smt c)
+    if ts.any has then some ts else none
+  match (insts.flatMap fun ts => (ts.filter has).flatMap consts).eraseDups with
+  | [] => (insts.flatMap fun ts => ts.flatMap consts).eraseDups
+  | ns => ns
 
 /-- The constants of the arguments `us` of an application, of the kinds `ks` and of the types `As`
 that its function reads. -/
@@ -205,21 +220,33 @@ def argConsts : List SmtTerm → List LK → List Ty → Option (List ArgConst)
   | .UConst n _ :: us, k :: ks, A :: As => (argConsts us ks As).map ((n, k, A) :: ·)
   | _, _, _ => none
 
-/-- The types of function values in the type `T`, `n` deep: `T`, and those of the parameters and of the
-results of a type of function values. -/
-def fnTysIn : Nat → Ty → List Ty
+/-- The types of function values in the type `T`, `n` deep: `T`, those of the parameters and of the
+results of a type of function values, those of the components of tuples, of the elements of sets and
+maps, and those of the fields of datatypes. -/
+def fnTysIn (R : InputRead) : Nat → Ty → List Ty
   | 0, _ => []
-  | n + 1, T => match T with
-    | .RefinementType _ U _ => fnTysIn n U
-    | .FunctionType Ts U => T :: ((Ts ++ [U]).flatMap (fnTysIn n))
-    | .PiType ps U => T :: ((param_types ps ++ [U]).flatMap (fnTysIn n))
+  | n + 1, T =>
+    let all (Ts : List Ty) : List Ty := Ts.flatMap (fnTysIn R n)
+    match T with
+    | .RefinementType _ U _ | .SetType U => fnTysIn R n U
+    | .FunctionType Ts U => T :: all (Ts ++ [U])
+    | .PiType ps U => T :: all (param_types ps ++ [U])
+    | .TupleType Ts => all Ts
+    | .SigmaType ps U => all (param_types ps ++ [U])
+    | .MapType K V => all [K, V]
+    | .ADTType s args => all (args ++ R.ctors.flatMap fun
+        | .Constructor c s' _ => if s' == s then
+            (fieldsAt R.ctors R.sorts s args c).filter fun
+              | .ADTType s' _ => s' != s
+              | _ => true
+          else [])
     | _ => []
 
 /-- The types that the steps of `r` may say that a function value isn't of: those of the typing symbols,
 and those in the types of the terms `ts` and in these, such as the types of the parameters of a
 function value that the query applies. -/
-def witTys (L : Link) (ts : List TRef) : List Ty :=
-  let all := ((L.tys.map fun q => q.2.2) ++ ts.map TRef.T).flatMap (fnTysIn 8)
+def witTys (R : InputRead) (L : Link) (ts : List TRef) : List Ty :=
+  let all := ((L.tys.map fun q => q.2.2) ++ ts.map TRef.T).flatMap (fnTysIn R 8)
   let tys := all.filter fun T => (fnParts T).isSome && !tyBeq T (erase T)
   tys.foldl (fun Ts T => if Ts.any (tyBeq T) then Ts else Ts ++ [T]) []
 
@@ -229,9 +256,9 @@ that it isn't of the type. -/
 def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet native_String)
     (ts : List TRef) : List ArgWit :=
   let D := dataOf r
-  let tys := witTys L ts
+  let tys := witTys R L ts
   if tys.isEmpty then [] else
-  let A := appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (linkVals R r L (callsI r)) []
+  let A := appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (linkVals R r L (callsI r)) (ts.map TRef.z)
   ts.flatMap fun t => tys.flatMap fun T =>
     if sameClosed t.tenv t.T (erase T) then A.flatMap fun a =>
       if a.z = t.z then

@@ -196,6 +196,24 @@ def fieldHints (items : List Logos.Sexp) (sorts : List (Logos.Sexp × Smtm.SmtTy
       | none => []
     | _ => []
 
+/-- The selectors of the datatypes that the script declares whose fields hold function values, with
+the types of these: `fields` has them by the datatype, the constructor and the field. -/
+def selectorTys (items : List Logos.Sexp)
+    (fields : List ((SmtEval.native_String × Nat × Nat) × FnTy)) : List (String × FnTy) :=
+  (items.flatMap fun
+    | .expr (.atom "script" :: ds) => ds
+    | _ => []).flatMap fun
+      | .expr [.atom "declare-datatypes", .expr heads, .expr bodies] =>
+        (heads.zip bodies).flatMap fun
+          | (.expr (.atom name :: _), .expr cs) => cs.zipIdx.flatMap fun
+            | (.expr (_ :: fs), i) => fs.zipIdx.filterMap fun
+              | (.expr [.atom f, _], j) =>
+                (fields.lookup (name.toList.map Char.toNat, i, j)).map (f, ·)
+              | _ => none
+            | _ => []
+          | _ => []
+      | _ => []
+
 /-- The function values of the script, from the certificate's table of the solver's symbols: the
 variables whose type the table gives a sort of functions, and the functions that apply the
 function values of a type. A hint that nothing relies on (`termSteps`). -/
@@ -242,12 +260,16 @@ def fnHints : Logos.Sexp → FnHints
     let vars := vars ++ sourced.filter fun p => vars.all (·.1 != p.1)
     -- the functions of the failures of applications: the uninterpreted symbols that a rule
     -- defines a literal as the application of to a function value, of the type of that value
-    -- (a variable, or what the application of one gives)
+    -- (a variable, what the application of one gives, or a field of a datatype)
+    let fields := fieldHints items sorts symbols
+    let sels := selectorTys items fields
     let valueTy : Logos.Sexp → Option FnTy
       | .atom l => vars.lookup (nat l)
       | .expr (.atom g :: _ :: _) => match apps.lookup g with
         | some (.fn _ b@(.fn _ _)) => some b
-        | _ => none
+        | _ => match sels.lookup g with
+          | some (.fn as b) => some (.fn as b)
+          | _ => none
       | _ => none
     let rules := items.flatMap fun
       | .expr (.atom "rules" :: rules) => rules
@@ -275,7 +297,7 @@ def fnHints : Logos.Sexp → FnHints
     { vars
       fails
       ords
-      fields := fieldHints items sorts symbols
+      fields
       apps := symbols.filterMap fun
         | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
           | some (.fn as b) => some (nat name, .fn as b)
