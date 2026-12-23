@@ -46,11 +46,12 @@ def witGroups (R : InputRead) (L : Link) (Γ : List (Id × Ty)) : List (List QVa
   (negParams R).map (witGroup (L.sig R) (L.ctx R) (L.wits R) L.ω Γ (inputVars R))
 
 theorem wctxD_congr {S S' : LSig} (h : (dataWit S, S.instOf) = (dataWit S', S'.instOf)) (Γc : Id → Option (Expr × LK))
-    (cg : Wits) (ω : List (Id × Id)) :
-    ∀ ps, wctxD S Γc cg ω ps = wctxD S' Γc cg ω ps
-  | [] => rfl
-  | .Param x T :: ps => by
-    simp only [wctxD, (Prod.mk.inj h).1, (Prod.mk.inj h).2, wctxD_congr h Γc cg ω ps]
+    (cg : Wits) (ω : List (Id × Id)) (ps : List Param) :
+    wctxD S Γc cg ω ps = wctxD S' Γc cg ω ps := by
+  have hd : witInst S cg.dk = witInst S' cg.dk := by
+    funext s tps
+    simp only [witInst, dataWitI, (Prod.mk.inj h).1, (Prod.mk.inj h).2]
+  simp only [wctxD, hd]
 
 /-- What links that agree on the variables and on their witnesses give is the same. -/
 theorem witGroups_congr {R : InputRead} {L L' : Link}
@@ -161,7 +162,7 @@ theorem witGroup_typed [FunTyping] {D : List Data} {G : Graph} {O : Oracle} {P Q
     (hxs : ∀ p ∈ xs, ∃ v, lookup_var vars p.1 = .Ok v ∧ O.has_type Q (.Env [] vars) v p.2 = true)
     (hV : ∀ q A, Γ.lookup q = some A → ∃ w, lookup_var bs' q = .Ok w ∧ HasV D w A)
     {ps : List Param} {vs : List Value} (hp : O.params_have_types Q (.Env [] vars) vs ps = true)
-    (hW : ∀ p ∈ named cg ω ps vs, WitL S.cmap C (.Env [] bs') p cg ω CT (dataWitI S))
+    (hW : ∀ p ∈ named cg ω ps vs, WitL S.cmap C (.Env [] bs') p cg ω CT (witInst S cg.dk))
     (hK : KeysIn CT cg (keysOf cg ω ps)) :
     ∃ E, QVarsTyped D O Q S.cmap C CT Γ E (.Env [] bs')
       ((witGroup S Γc cg ω Γ xs ps).1 ++ (witGroup S Γc cg ω Γ xs ps).2) := by

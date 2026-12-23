@@ -46,21 +46,55 @@ omit hO hTW in
 theorem told_sh {T : Ty} (h : Told P T) (hP : partFns P = false) : Sh P T := by
   simpa [Told, toldTy, hP] using h
 
-/-- The types of `extTy` are those of `ext_iff_csame`. -/
-theorem extT_of_extTy : ∀ {T : Ty}, extTy P T = true → ExtT O P T
-  | .FunctionType Ts U, h => by
-    simp only [extTy, extTyOf, Bool.and_eq_true, List.all_eq_true] at h
-    exact .fn (argsTold_told hO hTW h.1) (extT_of_extTy h.2)
-  | .TupleType Ts, h => by
-    simp only [extTy, extTyOf, extTysOf_iff] at h
-    exact .tuple fun T hT =>
-      have := List.sizeOf_lt_of_mem hT
-      extT_of_extTy (h T hT)
+/-- The types of `extTyOf` are those of `ext_iff_csame`, if the semantics gives those of `toldTy`
+exactly the values that the classes speak of. -/
+theorem extT_of_told [ByResults] {part : Bool} (h : ∀ T, toldTy part (pCs P) (pSs P) T = true →
+    ∀ v, O.has_type P (.Env [] []) v T = true ↔ CVal O P T v) :
+    ∀ {T : Ty}, extTyOf part (pCs P) (pSs P) T = true → ExtT O P T
+  | .FunctionType Ts U, hT => by
+    simp only [extTyOf, Bool.and_eq_true, List.all_eq_true] at hT
+    refine .fn (fun xs => ?_) (extT_of_told h hT.2)
+    rw [Inox.Lowered.have_types_iff hO hTW, vals_iff_forall₂]
+    exact forall₂_congr_mem fun v _ T hm => h T (hT.1 T hm) v
+  | .TupleType Ts, hT => by
+    simp only [extTyOf, extTysOf_iff] at hT
+    exact .tuple fun T hm =>
+      have := List.sizeOf_lt_of_mem hm
+      extT_of_told h (hT T hm)
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h | .RefinementType _ _ _, h =>
-    .fo (by simpa only [extTy, extTyOf] using h)
+    .fo (by simpa only [extTyOf] using h)
+
+/-- Where the classes go by results, the semantics gives the types of `toldTy` exactly the values that
+are the same as themselves as functions, in every environment. -/
+def ResTold [ByResults] (O : Oracle) (P : Program) : Prop :=
+  ∀ T, toldTy true (pCs P) (pSs P) T = true → ∀ E v,
+    O.has_type P (.Env [] E) v T = true ↔ CVal O P T v
+
+/-- The semantics gives the types of `ToldR` exactly the values that the classes speak of. -/
+theorem has_type_toldR [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} (hT : ToldR P T)
+    (E : List Binding) (v : Value) : O.has_type P (.Env [] E) v T = true ↔ CVal O P T v := by
+  by_cases on : ByResults.on
+  · exact hR on T (by simpa only [ToldR, on, Bool.or_true] using hT) E v
+  · refine (has_type_told hO hTW (by simpa only [ToldR, on, Bool.or_false] using hT) E v).trans
+      ⟨fun h => ⟨h, fun on' => (on on').elim⟩, And.left⟩
+
+/-- The types of `extTy` are those of `ext_iff_csame`. -/
+theorem extT_of_extTy [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty}
+    (h : extTy P T = true) : ExtT O P T :=
+  extT_of_told hO hTW (fun _ hT v => has_type_toldR hO hTW hR hT [] v) h
+
+omit hO hTW in
+theorem toldR_erase [ByResults] {T : Ty} (h : ToldR P T) : erase T = T := by
+  simp only [ToldR, toldTy, Bool.or_eq_true, Bool.and_eq_true] at h
+  exact h.elim sh_erase fun h => knTy_erase T h.2
+
+theorem argsVal_toldR [ByResults] (hR : ByResults.on → ResTold O P) {Ts : List Ty}
+    (hT : ∀ T ∈ Ts, ToldR P T) : ArgsVal O P Ts := fun xs => by
+  rw [Inox.Lowered.have_types_iff hO hTW, vals_iff_forall₂]
+  exact forall₂_congr_mem fun v _ T hm => has_type_toldR hO hTW hR (hT T hm) [] v
 
 end Inox.Joined

@@ -35,6 +35,8 @@ open Inox.Extend
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
+variable [ByResults]
+
 /-- The lambda of the input that the variable `c` of the query names, with the function that its
 applications call, and whether `c` is a closure that applies the code of the lambda rather than
 this code. -/
@@ -68,7 +70,9 @@ def lamLowB (R : InputRead) (L : Link) (D : List Data) (e : Equation) (kd : Id �
     (foDatas D).all (foData D (foDatas D)) && decide (xs.map Prod.fst).Nodup &&
     as.all (fun p => decide (p.2 ∉ xs.map Prod.fst)) &&
     (opBodies L (Inox.Bridge.bodyOf e)
-      (b :: simpBodies R (lamBodyStep R (stepResTy (erase U))) vs ps b)).any (fun b =>
+      (b :: simpBodies R (lamBodyStep R
+        (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks b)
+        (stepResTy (erase U))) vs ps b)).any (fun b =>
       lowersCheck (L.sig R) 1000 (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks)
         b (Inox.Bridge.bodyOf e) k ||
       (match primRes (erase U) with
@@ -329,7 +333,9 @@ def lamFailOkB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) : Bool 
       | some (ks, _) => lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks
           (xs.map Prod.snd) &&
         decide (ps.length = xs.length) &&
-        (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R) [] ps b)).any fun b =>
+        (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R (bodyTys R L
+          (lamCapCtx ((L.sig R).lamKind c) (lamCaps L c)) (param_ids ps)
+          (xs.map Prod.fst) ks b)) [] ps b)).any fun b =>
           reflB R (L.sig R) (qryFun r) 1000
             (lamBodyCtx (lamCapCtx ((L.sig R).lamKind c) (lamCaps L c)) (param_ids ps)
               (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
@@ -359,7 +365,8 @@ theorem lamLow_of_B {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     {vs : List Id} {ps : List Param} {b : Expr} {as : List (Id × Id)} {c : Id × Ty} {xs : List (Id × Ty)}
     (hpar : (sigOf q.eq).params = c :: xs)
     (hb : lamLowB R L D q.eq kd h vs ps b as xs = true) :
-    ∃ Ts U ks k b', RunTo O R.program (stepResTy (erase U)) b b' ∧
+    ∃ Ts U ks k b', RunTo O R.program (CtxH O R.program
+        (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks b)) (stepResTy (erase U)) b b' ∧
       LamLow R L D q h ps b' (lamCapCtx kd as) xs Ts U ks k := by
   unfold lamLowB at hb
   split at hb
@@ -938,7 +945,9 @@ theorem liftLam_at {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
     ∃ ps b h c xs Ts U ks k b' vsI vars w j B,
       (L.sig R).lams l.sig.name = some (ps, b, .code h) ∧
       (sigOf l.eq).params = (c, .IntegerType) :: xs ∧ (sigOf l.eq).name = h ∧
-      RunTo O R.program (stepResTy (erase U)) (letsE ((L.sig R).lamDefs l.sig.name) b) b' ∧
+      RunTo O R.program (CtxH O R.program (bodyTys R L (lamCapCtx ((L.sig R).lamKind l.sig.name) l.vars)
+          (param_ids ps) (xs.map Prod.fst) ks (letsE ((L.sig R).lamDefs l.sig.name) b)))
+        (stepResTy (erase U)) (letsE ((L.sig R).lamDefs l.sig.name) b) b' ∧
       LamLow R L (dataOf r) (l.code (dataOf r)) h ps b'
         (lamCapCtx ((L.sig R).lamKind l.sig.name) l.vars) xs Ts U ks k ∧
       codesAt (linkCT O (linkCd O R.program) R L) h (codesT O R.program (linkCd O R.program)) j =
@@ -1146,7 +1155,9 @@ theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSte
   simp only [hl.kinds, Bool.and_eq_true, decide_eq_true_eq] at hfe
   obtain ⟨⟨hargs, hlen⟩, hr⟩ := hfe
   obtain ⟨b2, hb2, hr⟩ := List.any_eq_true.mp hr
-  have hb2 : RunTo O R.program false b2 b := by
+  have hb2 : RunTo O R.program (CtxH O R.program (bodyTys R L
+      (lamCapCtx ((L.sig R).lamKind c) (lamCaps L c)) (param_ids ps)
+      (xs.map Prod.fst) ks b)) false b2 b := by
     obtain ⟨b1, hb1, -, h1⟩ := runTo_of_opBodies (P := R.program) hO hb2
     refine runTo_trans h1 ?_
     rcases List.mem_cons.mp hb1 with rfl | hb1
@@ -1162,7 +1173,7 @@ theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSte
   · cases hCf
   next As B' =>
   refine failsAs_of_clo hinst hO hD hL.sim hL.apps
-    (defines_qryFun hEB) hl hpar (tysBeq_eq _ _ hCf) hargs hr hlen hj hB hcd hbb hb2
+    (defines_qryFun hEB) hl hpar (tysBeq_eq _ _ hCf) hargs hr hlen hj hB hcd rfl hbb hb2
     (envOk_caps hcap)
     ⟨hEnv, fun z T hz => ?_⟩ ⟨_, hfT, hcode.symm⟩ hcode
   obtain ⟨v, hv⟩ := bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hz))

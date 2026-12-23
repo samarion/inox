@@ -16,6 +16,9 @@ the readings of the script and of the input that `certify` makes, and reports th
 furthest, or that leaves the fewest facts. With `--remaining` it prints the clauses of these facts,
 and with `--links` where the lowering of the input to the query stops (`census`).
 
+With `--total` it goes by `Inox.Certify.certifyTotal` (`Inox.Certify.certifyTotal_sound`), whose
+classes of function values are of those with the same results, in inputs where functions are total.
+
 It is an executable of the verification package, since these checks are defined over the
 semantics of Inox: `lake build inox-solution` in `proofs/lean/verification`.
 -/
@@ -103,7 +106,7 @@ def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov : Eo.Term → Bool) :
   left.reverse
 
 /-- What fails of `rulesCheck R r L`, where the input `R` is linked with the query of `r`. -/
-def diagnoseRules (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.Link)
+def diagnoseRules [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.Link)
     (remaining : Bool) : Report :=
   let clash := r.fresh.filter fun st =>
     !apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -125,7 +128,7 @@ def diagnoseRules (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.L
         (if remaining then "".intercalate (left.map fun (k, clause) => s!"\n  {k}: {text clause}") else "") }
 
 /-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`). -/
-def diagnoseLinked (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
+def diagnoseLinked [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
     (R : Inox.Joined.InputRead) : Option Report :=
   let L0 := Inox.Joined.Link.choose certificate checked R r
   let ps := Inox.Joined.chooseParts R r L0
@@ -141,12 +144,14 @@ def diagnoseLinked (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps
       ("the refinements of the fields of Logos are not those of the input", fun _ =>
         Inox.Joined.typedCheck R r L),
       ("results of functions applied to function values have refinements", fun _ =>
-        Inox.Joined.fnTCheck R r L)] with
+        Inox.Joined.fnTCheck R r L),
+      ("the relation of results doesn't speak of the types of its function values", fun _ =>
+        Inox.Joined.perLinkOk R L)] with
     | some why => some { stage := 3, why, at? := some (certificate, checked, R, r) }
     | none => Report.best ((choicesOf R r L).map fun r' => diagnoseRules R r' L remaining))
 
 /-- What fails of the arms of the terms `t` that Logos reads from the certificate (`termsWhy`). -/
-def diagnoseTerms (certificate : Logos.Sexp) (checked : Checked) (remaining : Bool)
+def diagnoseTerms [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : Checked) (remaining : Bool)
     (t : Except String TermSteps) : Report :=
   match t with
   | .error why => { stage := 0, why := s!"on terms: {why}" }
@@ -169,7 +174,7 @@ def diagnoseTerms (certificate : Logos.Sexp) (checked : Checked) (remaining : Bo
       | none => { stage := 2, why := "the input isn't read" }
 
 /-- What fails of `certify certificate`, of the reading that goes the furthest. -/
-def diagnose (certificate : Logos.Sexp) (acc : Except String (Checked × List Steps))
+def diagnose [Inox.Joined.ByResults] (certificate : Logos.Sexp) (acc : Except String (Checked × List Steps))
     (remaining : Bool) : Report :=
   let refused := match acc with
     | .ok _ => ""
@@ -196,9 +201,11 @@ def diagnose (certificate : Logos.Sexp) (acc : Except String (Checked × List St
 def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
   let links := args.contains "--links"
-  let files := args.filter fun a => a != "--remaining" && a != "--links"
+  let byResults := args.contains "--total"
+  let _ : Inox.Joined.ByResults := ⟨byResults⟩
+  let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total"
   if files.isEmpty then
-    IO.eprintln "usage: inox-solution [--remaining] [--links] <file>..."
+    IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] <file>..."
     return 2
   let mut total := 0
   let mut proved := 0
@@ -210,8 +217,8 @@ def main (args : List String) : IO UInt32 := do
       match parsed with
       | .error e => IO.println s!"not shown {file} {n}: the certificate doesn't parse: {e}"
       | .ok certificate =>
-        -- `certifyWhy certificate` (`Inox.Certify.certifyWhy_eq_P`), whose readings of the script
-        -- the report is on
+        -- `certifyWhy certificate` (`Inox.Certify.certifyWhy_eq_P`), or `certifyWhyTotal certificate`
+        -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificate := shareTuples certificate
         let acc := acceptTable certificate
         match inputSolutionWhyW certificate acc with
@@ -227,5 +234,6 @@ def main (args : List String) : IO UInt32 := do
               for line in census c checked R r do IO.println s!"  census: {line}"
       (← IO.getStdout).flush
   IO.println (s!"certify holds of {proved} of {total} certificates " ++
-    "(Inox.Certify.certify_sound, certify_sound_sem, certify_sound_intended, certify_sound_intended_sem)")
+    (if byResults then "(Inox.Certify.certifyTotal_sound)" else
+      "(Inox.Certify.certify_sound, certify_sound_sem, certify_sound_intended, certify_sound_intended_sem)"))
   return if proved == total && total > 0 then 0 else 1

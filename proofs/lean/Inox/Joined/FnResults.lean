@@ -20,7 +20,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Simplified (OfTy)
 
-variable {L : Link} {R : InputRead}
+variable {L : Link} {R : InputRead} {br : ByResults}
 
 /-- The kind of a type relates a value of the type to the lowering of each value of the type that has
 the normal form of its own. -/

@@ -21,13 +21,13 @@ open Inox.TypedTerms
 
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the
 query, where the conditions of `Inox.TypedTerms.build` don't hold. -/
-def typsX (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
+def typsX [ByResults] (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
   altsClauses c (buildStep c (build c 12)) ks
 
 /-- The clauses of `typsX` hold in the models that agree with the evaluation, where the graph interprets
 the typing symbols by `typingGS` and the terms `Y` hold values of their types. -/
-theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program)
+theorem typsX_hold [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+    {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L] (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
@@ -56,7 +56,7 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
         fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY 12)) hY hG (fun _ h => fnCodes_none h)
     (fun _ _ _ _ _ hf h => ⟨mng_ty hf h, rfl⟩) (hM.1 1) ks
 
-theorem knownBuild_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (V : ValSig)
+theorem knownBuild_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) :
     knownBuild { R with interps := is } r L V Y = knownBuild R r L V Y := by
   have hb : linkBuild { R with interps := is } r L V = linkBuild R r L V := by

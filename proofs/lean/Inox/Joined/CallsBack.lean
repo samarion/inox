@@ -26,7 +26,7 @@ open Inox.TypedTerms Inox.FMono
 
 /-- The signature of the link that the check accepts reads the applications, the uninterpreted
 functions, the kinds and the constructors as that of the link does. -/
-theorem accepted_sig_parts [FunTyping] (L : Link) (R : InputRead) (r : TermSteps) :
+theorem accepted_sig_parts [ByResults] [FunTyping] (L : Link) (R : InputRead) (r : TermSteps) :
     ((L.accepted R r).sig R).apps = (L.sig R).apps ∧
       ((L.accepted R r).sig R).unints = (L.sig R).unints ∧
       ((L.accepted R r).sig R).unintsT = (L.sig R).unintsT ∧
@@ -41,7 +41,7 @@ variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- The quantifiers of the assumptions of the input have a truth (`QD`), at the lowering of the
 link. -/
-def AssumesQD (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) : Prop :=
+def AssumesQD [ByResults] (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) : Prop :=
   ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK},
     Lowers (((L.accepted R r).sig R).at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k →
     ∀ (B : Int) (env env' : Env), EnvOk G O (linkProgram R r L) ((L.accepted R r).sig R).cmap
@@ -72,7 +72,7 @@ theorem has_tuple_length {T : Id → List Ty → Option (Id × List LK)} {Cd : V
 
 /-- The graph of the link answers the applications of the code of the interpretation of an
 uninterpreted function of the link only where its calls halt. -/
-theorem codes_halt (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem codes_halt [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) {f c g : Id} (hc : L.υ.lookup f = some c)
     (hg : L.ψ.lookup f = some g) {ks : List LK} {k : LK}
     (hk : (L.sig R).apps g = some (ks, k)) :
@@ -96,13 +96,13 @@ theorem codes_halt (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
 
 /-- The graph of the link answers the applications of function values and the calls of
 uninterpreted functions only where those of the input halt. -/
-theorem link_backExtra (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) (hAsQ : AssumesQD G O R r L) :
     BackExtra G O R.program (linkProgram R r L) ((L.accepted R r).sig R)
       (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) where
-  own c s tps ks hk hs := link_noOwnEq (L.accepted R r) R c s tps ks hk
-    (Bool.or_eq_true_iff.mpr (.inl hs))
+  own := eqHalts_of hO (link_elKinds (L.accepted R r) R) (ownHalts_of_noOwn fun c s tps ks hk hs =>
+    link_noOwnEq (L.accepted R r) R c s tps ks hk (Bool.or_eq_true_iff.mpr (.inl hs)))
   app g ks k hg w hw j B hj hB vs vs' hHas hvks := by
     obtain ⟨ha, -, -, hk, hc, -⟩ := accepted_sig_parts L R r
     rw [ha] at hg
@@ -167,7 +167,7 @@ theorem link_backExtra (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
 
 /-- Where the lowering of the link lowers no assumption of a proposition, their quantifiers have a
 truth. -/
-theorem assumesQD_of (htot : R.total = false) (hp : R.propAsm = false) : AssumesQD G O R r L := by
+theorem assumesQD_of [ByResults] (htot : R.total = false) (hp : R.propAsm = false) : AssumesQD G O R r L := by
   intro Θ Γ p p' a a' k h
   have h1 := lowers_propAsm h (by
     rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, LSig.at, htot]) ⟨p, a, rfl⟩
@@ -180,7 +180,7 @@ theorem assumesQD_of (htot : R.total = false) (hp : R.propAsm = false) : Assumes
 /-- Where the call of the query of the function `g` that a function `f` of the input is lowered to
 has a value, at the lowerings of values bound to the names `ids`, the call of `f` has a value in
 the input, under partial functions, which it lowers to: the converse of `def_call`. -/
-theorem def_call_back (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem def_call_back [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) (htot : R.total = false) (hAsQ : AssumesQD G O R r L)
     {f g : Id} {ks : List LK} {k : LK} {o : Option (List Ty)}
     (hf : (L.sig R).funs f o = some (g, ks, k)) {θ : List Ty}

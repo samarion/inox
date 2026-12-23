@@ -511,6 +511,33 @@ stuck in it (`keepsStuck`). Instances that diverge need nothing: they are neithe
 instances that hold nor ones that fail, before the step, so the constraint has no
 value to keep.
 
+Two checks at the position of a step in a term go by no rule of values alone:
+
+- `byCases` in [`Joined/SplitCheck.lean`](../Inox/Joined/SplitCheck.lean)
+  compares two terms of any type by the results of their conditions: `true`,
+  `false`, stuck or divergent. It evaluates the connectives, conditionals,
+  assumptions and lets of both terms from left to right, and tells the results of
+  a condition apart only when it needs them. The types of the variables exclude
+  some of them (`possRes`): a condition that always has a value is not stuck and
+  doesn't diverge, and a test for the only constructor of a sort is not `false`.
+- `unfoldCheck` in [`Joined/UnfoldStep.lean`](../Inox/Joined/UnfoldStep.lean)
+  replaces a call of a function without type parameters by its body under lets of
+  the parameters. Both have the same results, function values included.
+
+A step at the position of a proposition also goes by the cases of its conditions:
+`propCases` in [`Joined/SplitProp.lean`](../Inox/Joined/SplitProp.lean) evaluates
+the connectives of propositions as `byCases` does those of values. Its atoms are
+the conditions whose values are Booleans and the other propositions, such as
+quantifiers, which hold, fail, or do neither. So negations move through
+conjunctions and disjunctions of any length. Where all functions are total,
+`stepC` takes the rules of propositions that need this too (`truthCheck`).
+
+A variable has values of its type at all types but those of propositions
+(`ctxTy`), so sets, bags and maps of any elements are among them: the elements of
+a value that Inox types are values of type-checked function values and data
+themselves (`tcv_of_parts` in
+[`Joined/TcvOfTyped.lean`](../Inox/Joined/TcvOfTyped.lean)).
+
 The step may use the conditions of the conditionals, assumptions, implications,
 conjunctions and disjunctions around it, and the values that the lets around it
 bind, those inside of the term (`PathH`, `dropPath`) and those outside of it. The
@@ -975,7 +1002,14 @@ refinements of the types may mention.
   in the program, which the proof doesn't depend on (`no_input_solution_rules_at`),
   where the interpretations are function values of the types of the functions,
   at their type arguments, as the variables of function values are
-  (`InterpsTyped`).
+  (`InterpsOfTypes`).
+- Under `--assume-checked`, it assumes of the solution that the results of its
+  function values are of the types of their results, refinements included, also
+  at arguments that the contracts of their parameters exclude, where they have
+  results there (`CallsTyped`): those of the uninterpreted functions, of the
+  variables, and of the function values that these hold or give. Logos assumes
+  this of every application, as the front-end has then checked every call. The
+  checker doesn't check that it did. Nothing is assumed of partial functions.
 - It assumes that the contracts of the functions of the input hold
   (`ContractsHold`), which the front-end checks on its own: for the functions
   whose result type is refined, at arguments of the types of the parameters, a
@@ -1592,10 +1626,7 @@ of such typed terms (`TRef`), by recursion on their types:
   (`predTr_eval`). A quantifier is kept where the query ranges over the values that
   the input does: its parameters are of types that reach no refined field
   (`plainNames`). A predicate that holds has to evaluate to true in the evaluator
-  of the proofs. It does in a program of total functions (`holdsEval_program`). In
-  one of partial functions, where this isn't yet shown of every predicate, the
-  predicates are those that evaluate to a Boolean whatever the values of their
-  variables (`tk`, `evals_of_holds`).
+  of the proofs, which it does (`holdsEval_program`), under total and under partial functions.
 
 A constraint of the input may refine a type as well: where the input has
 `(forall ((y Int)) (=> (member y x) p))`, the variable `x` is of a set of integers
@@ -1631,6 +1662,21 @@ type of any parameters and result, dependent or not (`choose_witnesses`). In thi
 `witsOf` ([`Certify/Witnesses.lean`](../Inox/Certify/Witnesses.lean)) finds the arguments that the
 steps of a certificate name, of the function values of the variables of the input and of its lambdas
 (`lamRefs`).
+
+Sets and maps have such witnesses too (`CollWit`,
+[`TypedTerms/CollWitness.lean`](../Inox/TypedTerms/CollWitness.lean)). Where a set isn't of a type of
+sets, one of its elements isn't of the type of the elements (`ElemWit`, `choose_elems`), and where a map
+isn't of a type of maps, its value at some key isn't of the type of the values (`KeyWit`,
+`choose_keys`). The model takes such an element or key for the constant of the query, which nothing
+else of the query mentions (`collApart`), and then the set or the map is of the
+type, or the element or the value isn't (`collRefs_hold`). `collsOf`
+([`Certify/CollWits.lean`](../Inox/Certify/CollWits.lean)) finds them.
+
+A predicate that holds has been evaluated, so the calls that its evaluation goes through have values
+(`predCalls_eval`, [`TypedTerms/PredCalls.lean`](../Inox/TypedTerms/PredCalls.lean)), each where the
+branch that it is in is taken. Where the result of an uninterpreted function is of the type
+`{r > h(x)}`, the function value `h` has a value at `x`. `typedCalls` adds these calls to those that the
+intended models know the values of (`valuesOf`).
 
 Where the query applies codes, Inox says with a Boolean function `f` where the applications by a
 function `h` fail (`fails!1 g x` for `dynLambda!1 g x`). The link reads `f` as a function whose value the

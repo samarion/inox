@@ -350,6 +350,14 @@ steps may also change the bodies of the function values that the body makes on t
 (`ext_stepResTy`). The rule of failures needs the other direction, which the steps have that keep the
 results both ways (`runTo_of_simpBodiesRev`).
 
+A step may also be at any position of the body, inside of the arguments of calls and of other lambdas,
+with the types of the variables and the conditions around it (`lamStepAt`, on the same `stepIn` as the
+steps of the constraints, see [input.md](input.md)). The body type checks where its variables have the
+types that their kinds in the query tell (`bodyTys`), and its values must be of a type without functions
+and propositions (`sameValTy`), as those are then the same and not only up to the bodies of function
+values (`vr_same`). For the other direction, the step back from the result gives the body
+(`lamStepBack`).
+
 **Which applications the facts may speak of.** An unfolding holds where evaluation goes through the
 application. `lamCalls` (`Inox/Rules/LamReach.lean`) follows the evaluation through the bodies of
 lambdas: from the calls that it goes through, an application of a known lambda adds the calls of the
