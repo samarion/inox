@@ -261,10 +261,8 @@ conjunct, and `lowerC_true` says that it holds, with enough fuel, where the typi
 constraints are Booleans that are true; what it takes of the lowering is `LowSound`, that an
 expression lowered at the kind `any` evaluates to the Boolean of the input, which `lowers_eval`
 gives (`lowSound_of_eval`). Constraints whose value is a proposition (quantified ones) are the
-quantifier stage. The other constraints that aren't Booleans, such as the quantifier
-`∀ y. y ∈ s ⟹ p y` that a variable `s` of a set of refined elements gives (`refinedVars`), are
-left out (`lowerInputs`): the query has the typing of the variable instead, and a conjunct with
-fewer assumptions still holds.
+quantifier stage. The other constraints that aren't Booleans are left out (`lowerInputs`): a
+conjunct with fewer assumptions still holds.
 
 Quantifiers, as the certificates show them: a call of a function whose body is a quantifier,
 which holds, is lowered to `(passume (forall ps' b') true)`, whose value is `true` where the
