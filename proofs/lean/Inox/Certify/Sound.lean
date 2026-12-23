@@ -96,12 +96,19 @@ variable {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping) (hO :
   (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
 include sound hty hO hEC hRsp hTW
 
+omit hTW in
 /-- The arm of an input linked with the query, which the link of any certificate `input` may give:
-the one that Logos accepts, or the one of its input with the bags encoded. -/
-theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r : TermSteps}
+the one that Logos accepts, or the one of its input with the bags encoded. The oracle answers as
+determined (`Oracle.Answered`), and admits the closures of the lambdas of the input whose captured
+values have the types of their binders in the input (`InputRead.lams`, `Oracle.AdmitsLams`,
+`CapsTypedAt`), which an oracle that admits every closure does (`linkedWhy_sound_typingWF`). -/
+theorem linkedWhy_sound (hTW : O.Answered) {certificate input : Logos.Sexp} {checked : Checked}
+    {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold) {R : InputRead}
-    (h : (linkedWhy input checked r R).isSome = true) :
+    (h : (linkedWhy input checked r R).isSome = true)
+    (hL : ∀ is : List Interpretation, O.AdmitsLams { R with interps := is }.program
+      { R with interps := is }.lams) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit
@@ -119,7 +126,19 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     exact no_input_solution_rules sound hO hEC hRsp hty hAccept
       (by rw [Inox.Rules.arranged_assums]; exact hassums)
       (fun t ht => htrust t (by rw [Inox.Rules.arranged_trusted] at ht; exact ht)) hsrc _
-      hplain hrules hlink htyped hc.1 hfnT (hTW _) (fun _ h => h) is hit (hTW _)
+      hplain hrules hlink htyped hc.1.1 hfnT hTW (fun _ h => h) is hit hTW
+      ((hL is).mono (lamsOf_sub (R := { R with interps := is }) hc.2))
+
+/-- `linkedWhy_sound`, for an oracle that admits every closure. -/
+theorem linkedWhy_sound_typingWF {certificate input : Logos.Sexp} {checked : Checked}
+    {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold) {R : InputRead}
+    (h : (linkedWhy input checked r R).isSome = true) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+      ∀ vs, ¬ InputSolution O { R with interps := is } vs :=
+  linkedWhy_sound sound hty hO hEC hRsp (hTW R.program).toAnswered hAccept hr htrust h
+    fun _ => (hTW _).admitsLams _
 
 /-- The arms of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -139,7 +158,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
       obtain ⟨hbags, hu⟩ := hc
       obtain ⟨vs', hs'⟩ := Inox.BagInput.solution_encoded hO (R0 := { R0 with interps := is })
         (hTW Re.program).toAnswered (by rw [Inox.BagInput.check_interps]; exact hbags) hs
-      exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust
+      exact linkedWhy_sound_typingWF sound hty hO hEC hRsp hTW hAccept hr htrust
         (by simpa using h) _
         (Inox.BagInput.MergeTyped.interpsTyped_of_check hO (hTW _) hu) vs' hs'
     · simp at h
@@ -177,7 +196,7 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
                 sigs := R.sigs, simps := R.simps, reading := R.reading } := by
           rw [hsigs]
         intro vs hs
-        refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hR is ?_ vs ?_
+        refine linkedWhy_sound_typingWF sound hty hO hEC hRsp hTW hAccept hr htrust hR is ?_ vs ?_
         · rw [e]; exact hit
         · rw [e]; exact hs
       · exact bagsWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust h is
@@ -263,9 +282,9 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : 
   rw [hR0] at h
   simp only at h
   rcases isSome_orElse h with h | h
-  · exact no_input_solution_of_false hO (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
+  · exact no_input_solution_of_false hO (hTW R0.program).toAnswered (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
-  · exact Inox.LamInput.no_input_solution_lamApp hO (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
+  · exact Inox.LamInput.no_input_solution_lamApp hO (hTW R0.program).toAnswered (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
   · exact Inox.LamInput.no_input_solution_lamExt hO hEC (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h

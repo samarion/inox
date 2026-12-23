@@ -61,12 +61,12 @@ theorem set_op_type_inv {a b : Option Ty} {T : Ty} (h : set_op_type a b = some T
     · cases h
   · cases h
 
-theorem bag_op_type_inv {a b : Option Ty} {T : Ty} (h : bag_op_type a b = some T) :
+theorem bag_op_type_inv {P : Program} {a b : Option Ty} {T : Ty} (h : bag_op_type P a b = some T) :
     ∃ t, a = some (.BagType t) ∧ b = some (.BagType t) ∧ T = .BagType t := by
   unfold bag_op_type at h; split at h
   · split at h
     · split at h
-      · cases h; rename_i h; subst h; exact ⟨_, rfl, rfl, rfl⟩
+      · cases h; rename_i h; obtain ⟨h, -⟩ := h; subst h; exact ⟨_, rfl, rfl, rfl⟩
       · cases h
     · cases h
   · cases h
@@ -741,25 +741,44 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     simp only [enc, kindOf]
     exact .primOp .unit .tupleNil rfl
   | CharLiteral v =>
-    simp only [type_of, Option.some.injEq] at hT; subst hT
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i hc
+    cases hT
     simp only [enc, kindOf]
-    exact .primOp (.char v) .tupleNil rfl
+    simp only [prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
+    exact .primOp (.char hc) .tupleNil rfl
   | FPLiteral a b d =>
-    simp only [type_of, Option.some.injEq] at hT; subst hT
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i hc
+    cases hT
     simp only [enc, kindOf]
-    exact .primOp (.fpLit a b d) .tupleNil rfl
+    simp only [prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
+    exact .primOp (.fpLit (by omega)) .tupleNil rfl
   | BVLiteral a b d =>
-    simp only [type_of, Option.some.injEq] at hT; subst hT
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i hc
+    cases hT
     simp only [enc, kindOf]
-    exact .bvLit a b d
+    simp only [prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
+    exact .bvLit a b d hc.2
   | FractionLiteral a b =>
     simp only [type_of, Option.some.injEq] at hT; subst hT
     simp only [enc, kindOf]
     exact .frac a b
   | StringLiteral a =>
-    simp only [type_of, Option.some.injEq] at hT; subst hT
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i hc
+    cases hT
     simp only [enc, kindOf]
-    exact .strLit a
+    exact .strLit a hc
   | RoundNearestTiesToEven =>
     simp only [type_of, Option.some.injEq] at hT; subst hT
     simp only [enc, kindOf]
@@ -1419,7 +1438,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
       | some u =>
         simp only [hb] at hT
         split at hT
-        · cases hT; rename_i h; subst h
+        · cases hT; rename_i h; obtain ⟨h, -⟩ := h; subst h
           have ea := ihc a ha
           have eb := ihc b hb
           simp only [kindOf] at ea ⊢
@@ -1441,15 +1460,24 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         cases t <;> simp only [hb, reduceCtorEq] at hT
         rename_i t
         split at hT
-        · cases hT; rename_i h; subst h
+        · cases hT; rename_i h; obtain ⟨h, -⟩ := h; subst h
           have ea := ihc a ha
-          have eb := ihc b hb
+          have hx := hF.fresh _ _ (rfl : K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) = _)
+          have eb := IH b (by simp at hs; omega) _ _
+            (fun y => if y = K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) then none else Γ y) hb
+            (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
+            (by simp only [bagsOk, bagOkAt, Bool.and_eq_true] at hbo; simp [hbo])
+            (fun y t hy ht => by
+              have hne : y ≠ K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) := by
+                rintro rfl; simp [hx] at hy
+              simp only [hne, ite_false]
+              exact hA y t (by simp [enc, occurs_free, occurs_free_exprs, treeOf, hy, hne]) ht)
           simp only [kindOf] at eb ⊢
           have hbt : bagElemTy K (.Program fs cs ss is' eqv ft) gt sub ctx b = K.elemTy u := by simp [bagElemTy, hb]
           simp only [enc, hbt, treeOf]
           have hok : K.elemOk u = true := by
             simp only [bagsOk, bagOkAt, hb, Bool.and_eq_true] at hbo; exact hbo.1.1
-          exact .mult _ (hF.bagOp u hok) (hF.bagKind u hok) ea eb (.sel _)
+          exact .multLet _ (hF.bagOp u hok) (hF.bagKind u hok) ea _ eb (.sel _)
         · cases hT
   | FiniteBag es base =>
     have hok : K.elemOk (erase (subst_type sub base)) = true := by
@@ -1462,6 +1490,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     simp only [type_of] at hT
     split at hT
     · rename_i hps
+      replace hps := hps.2
       cases hT
       simp only [kindOf, erase_erase]
       have hgs : anyPairs (gapE K) (nbq N) es = false := by

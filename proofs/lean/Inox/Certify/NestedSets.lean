@@ -268,7 +268,7 @@ theorem set_contains_refl_setTyN {O : Oracle} (hO : O.Sound) {cs : List Construc
   rw [Inox.Lowered.contains_ok hO (fun w hw => value_eq_setTyN hO cs ss P fuel k (hxs w hw) hv)]
   rw [decide_eq_true ⟨v, hmem, value_eq_refl_setTyN hO cs ss P fuel k hv⟩]
 
-theorem all_have_type_mem {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem all_have_type_mem {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} {env : Env} {T : Ty} :
     ∀ {xs : List Value}, O.all_have_type P env xs T = true → ∀ x ∈ xs, O.has_type P env x T = true
   | [], _, x, hx => by cases hx
@@ -279,13 +279,13 @@ theorem all_have_type_mem {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
     | head => exact h.1
     | tail _ hx' => exact all_have_type_mem hO hTW h.2 x hx'
 
-theorem has_type_int_any {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
+theorem has_type_int_any {O : Oracle} (hTW : O.Answered)
     (P : Program) (env : Env) (i : Int) :
     O.has_type P env (.IntV i) .IntegerType = true :=
   hTW.answer_of_step (q := .has_type P env (.IntV i) .IntegerType) fun _ _ => by
     simp [Oracle.rhsWith, Inox.Semantics.prim_has_type]
 
-theorem params_have_types_one {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
+theorem params_have_types_one {O : Oracle} (hTW : O.Answered)
     {P : Program} {env : Env} {v : Value} {x : Id} {T : Ty}
     (hv : O.has_type P env v T = true) :
     O.params_have_types P env [v] [.Param x T] = true := by
@@ -296,7 +296,7 @@ theorem params_have_types_one {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
   exact hTW.answer_of_step (q := .params_have_types P env [v] [.Param x T]) fun qa hqa => by
     simp only [Oracle.rhsWith, hqa.2 _ _ hd, hqa.2 _ _ ht, Bool.and_self]
 
-theorem has_type_setTyN_mem {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem has_type_setTyN_mem {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} {env : Env} {k : Nat} {A : Ty} {xs : List Value}
     (h : O.has_type P env (.SetV A xs) (setTyN (k + 1)) = true) :
     ∀ x ∈ xs, O.has_type P env x (setTyN k) = true := by
@@ -307,7 +307,7 @@ theorem has_type_setTyN_mem {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.
   simp only [Bool.and_eq_true] at h
   exact all_have_type_mem hO hTW h.2.1
 
-theorem all_have_type_detC {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
+theorem all_have_type_detC {O : Oracle} (hTW : O.Answered)
     {P : Program} {env : Env} {T : Ty} :
     ∀ {xs : List Value}, (∀ x ∈ xs, O.has_type P env x T = true) →
       O.DetC QEquiv.SQ (.all_have_type P env xs T) true
@@ -318,7 +318,7 @@ theorem all_have_type_detC {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
     hTW.step (q := .all_have_type P env (x :: xs) T) fun qa hqa => by
       simp only [Oracle.rhsWith, hqa.2 _ _ hx, hqa.2 _ _ hxs, Bool.and_self]
 
-theorem has_type_setTyN_env {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem has_type_setTyN_env {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} :
     ∀ k {vars₁ vars₂ : List Binding} {v : Value},
       O.has_type P (.Env [] vars₁) v (setTyN k) = true →
@@ -555,7 +555,7 @@ theorem nestPredOfExpr_succ_inv {k : Nat} {x y : Id} {q e : Expr}
   · cases hpred
 
 open Classical in
-theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} {cs : List Constructor} {ss : List ADTSort} :
     ∀ k {d : Depth} {n : Int} {bs : List Binding} {x y : Id} {q e : Expr} {v : Value},
       nestPredOfExpr x q = some (k, y, e) →
@@ -782,7 +782,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
                 (by simp [lookup_var]) (hws w hw) (htype_w w hw) hm
       · cases hft
 
-theorem setForallN_members {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem setForallN_members {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} {cs : List Constructor} {ss : List ADTSort}
     {k : Nat} {n : Int} {bs : List Binding} {x y : Id} {q e : Expr} {v : Value}
     (hpred : nestPredOfExpr x q = some (k, y, e))
@@ -795,7 +795,7 @@ theorem setForallN_members {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.T
 
 /-! ## Bridging `InputSolution` and `LinkModelBase` to `SetOkN` -/
 
-theorem inputSolution_nestV {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem inputSolution_nestV {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {R : InputRead} (hft : R.funTysOk = true) {vs0 : List Value} {bs0 : List Binding}
     (hsol : InputSolution O R vs0) (hbs0 : bind_all (R.vars.map Prod.fst) vs0 = .Ok bs0)
     {x : Id} {k : Nat} {y : Id} {e : Expr} (hx : (x, k, y, e) ∈ setNestPredsOf R) :
@@ -897,7 +897,7 @@ theorem nestV_of_sameSetV {ρ : List (Id × Value)} {y : Id} {e : Expr} :
     obtain ⟨w, hw, hww'⟩ := sameSetVs_mem_right hsame w' hw'
     exact nestV_of_sameSetV k hww' (hws w hw)
 
-theorem setOkN_of_input_same {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem setOkN_of_input_same {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {R : InputRead} (hft : R.funTysOk = true) {Γ : List (Id × Ty)} {L : Link}
     {vs0 : List Value} {bs0 bs : List Binding}
     (hsol : InputSolution O R vs0) (hbs0 : bind_all (R.vars.map Prod.fst) vs0 = .Ok bs0)

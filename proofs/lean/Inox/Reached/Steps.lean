@@ -2611,7 +2611,7 @@ theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- An activation literal that guards a call, also through the bodies of the lambdas, implies
 that the call gives a value. -/
-theorem inv_guardsL (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem inv_guardsL (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {Lc : List Equation} (hL : ∀ q ∈ lamEnvs Γ env Lc, LamClos D S Γ env M q.2.1 q.2.2 q.1)
     {ts : List SmtTerm} {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
@@ -2925,7 +2925,7 @@ theorem called_fwd {r : TermSteps} (hO : O.Sound)
 set_option linter.internalConstructors false in
 /-- The calls that `Paths.fwdCalled` accepts give values where their guards hold, given that
 those of `J` do. -/
-theorem called_fwdCalled {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem called_fwdCalled {r : TermSteps} {p : Paths} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
     (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hEnv : EnvTy (dataOf r) Γ env)
@@ -2975,7 +2975,7 @@ theorem called_fwdCalled {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Progra
 
 /-- The calls that `Paths.fwdGuards` accepts give values where their guards hold, given that
 those of `J` do. -/
-theorem inv_fwd {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem inv_fwd {r : TermSteps} {p : Paths} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
     (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hEnv : EnvTy (dataOf r) Γ env)
@@ -2987,7 +2987,7 @@ theorem inv_fwd {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (hTW :
   intro q hq hd
   exact called_fwdCalled hO hTW hty hP hS hE hEnv hM hJ hd 4 q.2 (List.mem_filter.mp hq).2
 
-theorem inv_fwdIter {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem inv_fwdIter {r : TermSteps} {p : Paths} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
     (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hEnv : EnvTy (dataOf r) Γ env)
@@ -3000,7 +3000,7 @@ theorem inv_fwdIter {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (h
       (inv_append hJ (inv_fwd hO hTW hty hP hS hE hEnv hM hJ cands))
 
 /-- The guards of `guardedCallsOn` imply that their calls give values, where those of `J` do. -/
-theorem inv_guardedCallsOn (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem inv_guardedCallsOn (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {r : TermSteps} {p : Paths} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hEq : ∀ e ∈ funEqs r, EqBody G P D S e) {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
@@ -3015,14 +3015,14 @@ theorem inv_guardedCallsOn (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (
   · exact inv_flatCalls hO hty hS hEq hM.wf _
 
 /-- The guards of `guardedCalls` imply that their calls give values. -/
-theorem inv_guardedCalls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem inv_guardedCalls (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {r : TermSteps}
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
     {M : SmtModel} (hM : Ctx G O P D S Γ env (pathsOf r) M) : Inv G O P D S M (guardedCalls r) :=
   inv_guardedCallsOn hO hTW hty hS hP hE hDr hSr hEq hM fun _ h => by cases h
 
 /-- The guards of `guardedCallsL` imply that their calls give values. -/
-theorem inv_callsL (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem inv_callsL (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {r : TermSteps} {M : SmtModel}
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
     (hM : Ctx G O P D S Γ env (pathsOf r) M) {Lc : List Equation}
@@ -3051,7 +3051,7 @@ theorem inv_callsL (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Lo
 goes through has a value, the function value is the same value of Logos as the closure of the
 lambda, so the closure has a result at the arguments (`AppSig`), the value of its body, whose
 failure term is false there. -/
-theorem closHoldClause_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem closHoldClause_sound (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J)
@@ -3182,7 +3182,7 @@ theorem closHoldClause_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   rfl
 
 /-- The clauses of `closHoldClauses` hold. -/
-theorem closHoldClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem closHoldClauses_sound (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {r : TermSteps}
     {M : SmtModel} (hM : Ctx G O P D S Γ env (pathsOf r) M)
     (hJ : Inv G O P D S M (guardedCalls r))
@@ -3291,9 +3291,9 @@ theorem lamClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · cases hφ
 
 /-- A fact that `reachedCovered0` accepts holds in the models that the check is about. -/
-theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) 
-    {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation} 
+theorem holds_reachedCovered0 (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P)
+    {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation}
     (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {r : TermSteps}
@@ -3693,7 +3693,7 @@ theorem typedFn_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
 
 /-- The clauses of `fieldClauses` hold in the models where the variables of the query have their
 values, of their types in the program with the refinements. -/
-theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) {r : TermSteps}
+theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) {r : TermSteps}
     (hS : SigOk (dataOf r) (sigsR r)) {R : List Refinement} {eqs : List Equation}
     {extra : List FunDef}
     {P : Program} (hpw : P = programWithR (dataOf r) R eqs extra fe) {typed : Bool} {env : Env}
@@ -3718,9 +3718,9 @@ theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.T
   · cases hc
 
 /-- A fact that `reachedCoveredT` accepts holds in the models that the check is about. -/
-theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) 
-    {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation} 
+theorem holds_reachedCovered (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P)
+    {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation}
     (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {r : TermSteps}

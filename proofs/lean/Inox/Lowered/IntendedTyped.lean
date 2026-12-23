@@ -606,7 +606,7 @@ mutual
 /-- A typed value of a type of the kind `k` of `KP` is of that kind and has a lowering, whatever
 the function values of the codes are. -/
 theorem typed_plain {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
-    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) {env0 : Env}
+    (hA : CodesAll C) (hTW : O.Answered) (hD : DataKinds Ps S Tg D Ta) {env0 : Env}
     {σ : Id → Option Ty} {k : LK} {T : Ty} {env : Env} {r : Value}
     (hE : ER O (KP Tg D Ta) σ (env_types env)) (hk : KP Tg D Ta σ k T)
     (h : Typed O Ps env r T) : Has S.kinds (TypedCd O Ps env0 Tg) k r ∧ ∃ r', VR S.ctors C r r' := by
@@ -691,7 +691,7 @@ decreasing_by
 
 /-- Typed values of types of the kinds `ks` of `KP` are of these kinds and have lowerings. -/
 theorem typed_plains {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
-    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) {env0 : Env}
+    (hA : CodesAll C) (hTW : O.Answered) (hD : DataKinds Ps S Tg D Ta) {env0 : Env}
     {σ : Id → Option Ty} {ks : List LK} {Ts : List Ty} {env : Env} {vs : List Value}
     (hE : ER O (KP Tg D Ta) σ (env_types env))
     (hk : KPs Tg D Ta σ ks Ts) (hw : O.WF (.have_types Ps env vs Ts))
@@ -725,7 +725,7 @@ decreasing_by
 /-- Typed fields of parameters of types of the kinds `ks` of `KP` are of these kinds and have
 lowerings. -/
 theorem typed_fields {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
-    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) {env0 : Env}
+    (hA : CodesAll C) (hTW : O.Answered) (hD : DataKinds Ps S Tg D Ta) {env0 : Env}
     {σ : Id → Option Ty} {ks : List LK} {fields : List Param} {env : Env} {vs : List Value}
     (hE : ER O (KP Tg D Ta) σ (env_types env))
     (hk : KPf Tg D Ta σ ks fields) (hw : O.WF (.params_have_types Ps env vs fields))
@@ -865,7 +865,7 @@ theorem pw_exists {R : Value → Value → Prop} : ∀ {xs : List Value},
 
 /-- A typed element of a type of the kind `e` is of that kind and has a lowering. -/
 theorem typed_elem {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
-    (hF : FunTys Tg) (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) :
+    (hF : FunTys Tg) (hA : CodesAll C) (hTW : O.Answered) (hD : DataKinds Ps S Tg D Ta) :
     ∀ {e : EK} {U : Ty}, KE D Ta e U → ∀ {r : Value}, Typed O Ps env r U →
       Has S.kinds (TypedCd O Ps env Tg) e.lk r ∧ ∃ r', VE S.ctors C e r r'
   | _, _, .int, r, ⟨hw, ht⟩ => by
@@ -911,7 +911,7 @@ theorem pwE_exists {Rk Rw : Value → Value → Prop} : ∀ {xs : List MapEntry}
 mutual
 /-- A typed value of a type of the kind `k` is of that kind and has a lowering. -/
 theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
-    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) :
+    (hA : CodesAll C) (hTW : O.Answered) (hD : DataKinds Ps S Tg D Ta) :
     ∀ {k : LK} {T : Ty}, KT Tg D Ta k T → ∀ {r : Value}, Typed O Ps env r T →
       Has S.kinds (TypedCd O Ps env Tg) k r ∧ ∃ r', VK S.ctors C k r r'
   | _, _, .int, r, ⟨hw, ht⟩ => by
@@ -977,7 +977,7 @@ theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : I
 
 /-- Typed values of types of the kinds `ks` are of these kinds and have lowerings. -/
 theorem typed_kinds {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
-    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) :
+    (hA : CodesAll C) (hTW : O.Answered) (hD : DataKinds Ps S Tg D Ta) :
     ∀ {ks : List LK} {Ts : List Ty}, KTs Tg D Ta ks Ts → ∀ {vs : List Value},
       O.WF (.have_types Ps env vs Ts) → O.have_types Ps env vs Ts = true →
       Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) ∧
@@ -999,7 +999,7 @@ end
 types of the parameters, give results of the kinds of the dispatchers' results, which have
 lowerings. -/
 theorem appTyped_dom {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
-    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta)
+    (hA : CodesAll C) (hTW : O.Answered) (hD : DataKinds Ps S Tg D Ta)
     (hK : ∀ g ks k, S.apps g = some (ks, k) → ∀ As B, Tg g = some (.FunctionType As B) →
       KT Tg D Ta k B) :
     AppTyped O Ps S C (TypedCd O Ps env Tg) (typedDom O Ps env Tg) := by
@@ -1170,7 +1170,7 @@ end
 refinements, the applications through the dispatchers of the closures of their types are typed
 on all arguments of their kinds. -/
 theorem appTyped_plain {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
-    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) (hDA : DataArgs Ps S Tg D Ta)
+    (hA : CodesAll C) (hTW : O.Answered) (hD : DataKinds Ps S Tg D Ta) (hDA : DataArgs Ps S Tg D Ta)
     (hK : ∀ g ks k, S.apps g = some (ks, k) → ∃ As B, Tg g = some (.FunctionType As B) ∧
       KTAs Tg D Ta ks As ∧ KT Tg D Ta k B) :
     AppTyped O Ps S C (TypedCd O Ps env Tg) anyDom := by

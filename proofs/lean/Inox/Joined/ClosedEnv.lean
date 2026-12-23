@@ -446,6 +446,10 @@ theorem fE_of {E : List Binding} {q : Question} (h : CQ E q) : fE E q = mvQ E q 
 theorem fE_not {E : List Binding} {q : Question} (h : ¬ CQ E q) : fE E q = q := by
   simp [fE, h]
 
+/-- `fE` leaves the congruence of a closure, which has no environment, where it is. -/
+theorem fE_congruent {E : List Binding} (P : Program) (v : Value) :
+    fE E (.congruent P v) = .congruent P v := fE_not (by simp [CQ])
+
 /-- `fE` leaves the questions of guarded evaluation where they are. -/
 theorem agree_fE {E : List Binding} (qa : Question → Bool) : AgreeGuard (fun r => qa (fE E r)) qa :=
   ⟨fun _ _ _ => by show qa (fE E _) = _; rw [fE_not (by simp [CQ])],
@@ -785,10 +789,11 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     | FunctionType Ts U =>
       cases hT with
       | fn hTs hU =>
-      simp only [Oracle.rhsWith, Function.comp, fE_fht hx (Cl.fn hTs hU), fE_fterm hx hTs]
+      simp only [Oracle.rhsWith, Function.comp, fE_fht hx (Cl.fn hTs hU), fE_fterm hx hTs,
+        fE_congruent]
       rfl
     | PiType ps U =>
-      simp only [Oracle.rhsWith, Function.comp, fE_pht hx hT, fE_pterm hx hT]
+      simp only [Oracle.rhsWith, Function.comp, fE_pht hx hT, fE_pterm hx hT, fE_congruent]
       rfl
     | TupleType Ts =>
       cases hT with
@@ -1111,7 +1116,7 @@ theorem sq_has_type_closed {P : Program} {n : Nat} {T : Ty} (hT : closedIn n [] 
 
 /-- A value of a type whose refinements mention no variable is of it without the variables,
 as an oracle that answers equivalent questions alike types it. -/
-theorem has_type_closedC {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program}
+theorem has_type_closedC {O : Oracle} (hT : O.Answered) {P : Program}
     {E : List Binding} {v : Value} {T : Ty} {n : Nat} (hc : closedIn n [] T = true)
     (ht : O.has_type P (.Env [] E) v T = true) : O.has_type P (.Env [] []) v T = true := by
   have := hT.respecting _ _ (sq_has_type_closed (P := P) (v := v) (tys := []) (E := E) (E' := []) hc)

@@ -22,7 +22,7 @@ open Inox.Encoded (FunIn IsPrim)
 
 /-- The body of a quantifier that fails, lowered at the witnesses of its parameters, is false
 where the variables of the query that witness them have the values of the witnesses. -/
-theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.Answered)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -144,7 +144,7 @@ theorem ftinstance_inst {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : In
 
 /-- A quantifier over parameters of the integers or the Booleans, at an instance of the type
 parameters, fails where the quantifier fails. -/
-theorem forall_inst_false {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q)
+theorem forall_inst_false {G : Graph} {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} {Θ : List (Id × Ty)} {env : Env} (hTy : TyOk O Θ env) {qs : List Param}
     {ks : List LK} (hT : PrimPs Θ qs (instParams Θ qs) ks) {b : Expr} {n : Int}
     (h : ftruth G O P n env (.Forall qs b) = .Ok false) :
@@ -161,7 +161,7 @@ theorem forall_inst_false {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} 
 
 /-- `fails_lowered` at an instance `Θ` of the type parameters, for parameters of the integers or
 the Booleans. -/
-theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.Answered)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -238,7 +238,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
 or the Booleans at the instance of the type arguments, which fails, lowered at the arguments of the
 call, at that instance, and at the witnesses of the parameters of the quantifier, is false where
 the variables of the query that witness them have the values of the witnesses. -/
-theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.Answered)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -343,7 +343,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
 
 /-- `fails_lowered` and `fails_call_lowered` give `FalseSound` for the quantifiers and calls `X`
 whose witnesses are the values of the variables of the query that witness them. -/
-theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.Answered)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →

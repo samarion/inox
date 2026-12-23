@@ -92,7 +92,7 @@ theorem relK_code_closure {Tk : LK → Ty} {g : Id} {v v' : Value}
 
 /-- A closure of a type of function values from integers and Booleans to integers or Booleans,
 as `FunPlain` types it, is of `IbFun` at that type. -/
-theorem ibFun_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.TypingWF R.program)
+theorem ibFun_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Answered)
     {Ts : List Ty} {U : Ty} {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true)
     (hU : intOrBool U = true) (h : FunPlain O R (.FunctionType Ts U) v) :
     IbFun O R.program Ts U v := by
@@ -116,7 +116,7 @@ theorem erase_all_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) �
 integers and Booleans to integers or Booleans, is related by `RelK` to the value of the kind of
 its code. -/
 theorem relK_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} {L : Link}
-    (hTW : O.TypingWF R.program) {k : LK} {Ts : List Ty} {U : Ty} {v : Value}
+    (hTW : O.Answered) {k : LK} {Ts : List Ty} {U : Ty} {v : Value}
     (hk : kindTy R L k = .FunctionType Ts U) (hTs : ∀ T ∈ Ts, intOrBool T = true)
     (hU : intOrBool U = true) (h : FunPlain O R (.FunctionType Ts U) v) :
     RelK O R.program (kindTy R L) k v

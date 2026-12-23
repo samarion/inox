@@ -76,13 +76,13 @@ theorem Oracle.exists_sound_respects :
     ∃ O : Oracle, O.Sound ∧ O.Respects ∧ ∀ P, O.TypingWF P :=
   ⟨_, Oracle.intended_sound, Oracle.intended_respects, Oracle.intended_typingWF⟩
 
-/-- A sound oracle that admits the closures that the oracle of the semantics admits gives each
-well-founded question the answer of the oracle of the semantics. -/
+/-- A sound oracle that admits the closures that the oracle of the semantics admits, and lists the
+same lambdas of programs, gives each well-founded question the answer of the oracle of the semantics. -/
 theorem Oracle.Sound.answer_intended {O : Oracle} (hO : O.Sound)
-    (ha : O.admits = Oracle.base.admits) {q : Question} (hq : O.WF q) :
-    O.answer q = Oracle.intended.answer q := by
+    (ha : O.admits = Oracle.base.admits) (hl : O.lambdas = Oracle.base.lambdas) {q : Question}
+    (hq : O.WF q) : O.answer q = Oracle.intended.answer q := by
   have e : O.rhsWith = Oracle.intended.rhsWith := by
-    rw [hO.toSoundRest.eq_base ha, Oracle.intended, Oracle.rhsWith_withAnswers,
+    rw [hO.toSoundRest.eq_base ha hl, Oracle.intended, Oracle.rhsWith_withAnswers,
       Oracle.rhsWith_withAnswers]
   exact hO.unique Oracle.intended_sound e.symm hq
 

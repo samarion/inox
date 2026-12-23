@@ -33,7 +33,7 @@ theorem admitted_erase {P : Program} {t u : Ty} {v : Value} (h : erase t = erase
 
 /-- A closure whose body is a literal or an error is admitted where it type checks. -/
 theorem admitted_of_inert {P : Program} {t : Ty} {ps : List Param} {b : Expr} {e : Env}
-    (h : admissible O P t (.ClosureV ps b e) = true) (hb : inert_expr b = true) :
+    (h : admissible O P (O.lambdas P) t (.ClosureV ps b e) = true) (hb : inert_expr b = true) :
     admitted O P t (.ClosureV ps b e) = true := by
   simp [admitted, h, hb]
 
@@ -196,6 +196,127 @@ theorem ext_member_with_answer_eq : ext_member_with O O.answer = ext_member O :=
 theorem ext_subset_with_answer_eq : ext_subset_with O O.answer = ext_subset O := by
   funext; simp
 
+section
+open Classical
+
+mutual
+@[simp] theorem same_upto_with_answer (P : Program) (n : Int) (a b : Value) :
+    same_upto_with O O.answer P n a b = same_upto O P n a b := by
+  rw [same_upto_with.eq_def, same_upto.eq_def]
+  by_cases h : n ≤ 0
+  · simp only [h, dite_true]
+  · simp only [h, dite_false]
+    cases a <;> cases b <;> (try rfl)
+    case neg.ClosureV.ClosureV ps bd cenv _ _ _ =>
+      have ih : ∀ x y, same_upto_with O O.answer P (n - 1) x y = same_upto O P (n - 1) x y :=
+        fun x y => same_upto_with_answer P (n - 1) x y
+      simp only [apply_with_answer_eq, ih]; rfl
+    case neg.TupleV.TupleV xs ys => simp only [all_same_upto_with_answer P n xs ys]
+    case neg.SetV.SetV xs _ ys =>
+      simp only [same_subset_with_answer P n xs ys, same_subset_with_answer P n ys xs]
+    case neg.BagV.BagV xs _ ys =>
+      simp only [same_counts_with_answer P n [] xs ys, same_counts_with_answer P n [] ys xs]
+    case neg.MapV.MapV xs d _ _ ys e =>
+      simp only [same_upto_with_answer P n d e, same_entries_of_with_answer P n [] xs ys e,
+        same_entries_of_with_answer P n [] ys xs d]
+    case neg.ADTV.ADTV c _ xs _ _ ys =>
+      simp only [all_same_upto_with_answer P n xs ys]
+termination_by (n.toNat, sizeOf a + sizeOf b, 0)
+
+@[simp] theorem all_same_upto_with_answer (P : Program) (n : Int) (xs ys : List Value) :
+    all_same_upto_with O O.answer P n xs ys = all_same_upto O P n xs ys := by
+  match xs, ys with
+  | [], ys => cases ys <;> simp only [all_same_upto_with, all_same_upto]
+  | _ :: _, [] => simp only [all_same_upto_with, all_same_upto]
+  | x :: rest, y :: more =>
+    simp only [all_same_upto_with, all_same_upto, same_upto_with_answer P n x y,
+      all_same_upto_with_answer P n rest more]
+termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
+
+@[simp] theorem same_member_with_answer (P : Program) (n : Int) (xs : List Value) (v : Value) :
+    same_member_with O O.answer P n xs v = same_member O P n xs v := by
+  match xs with
+  | [] => simp only [same_member_with, same_member]
+  | x :: rest =>
+    simp only [same_member_with, same_member, same_upto_with_answer P n v x,
+      same_member_with_answer P n rest v]
+termination_by (n.toNat, sizeOf xs + sizeOf v, 0)
+
+@[simp] theorem same_subset_with_answer (P : Program) (n : Int) (xs ys : List Value) :
+    same_subset_with O O.answer P n xs ys = same_subset O P n xs ys := by
+  match xs with
+  | [] => simp only [same_subset_with, same_subset]
+  | x :: rest =>
+    simp only [same_subset_with, same_subset, same_member_with_answer P n ys x,
+      same_subset_with_answer P n rest ys]
+termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
+
+@[simp] theorem same_count_with_answer (P : Program) (n : Int) (ys : List BagEntry) (v : Value) :
+    same_count_with O O.answer P n ys v = same_count O P n ys v := by
+  match ys with
+  | [] => simp only [same_count_with, same_count]
+  | .BagEntry y k :: rest =>
+    simp only [same_count_with, same_count, same_upto_with_answer P n v y,
+      same_count_with_answer P n rest v]
+termination_by (n.toNat, sizeOf ys + sizeOf v, 0)
+
+@[simp] theorem same_element_with_answer (P : Program) (n : Int) (seen : List BagEntry) (x : Value) :
+    same_element_with O O.answer P n seen x = same_element O P n seen x := by
+  match seen with
+  | [] => simp only [same_element_with, same_element]
+  | .BagEntry y k :: rest =>
+    simp only [same_element_with, same_element, same_upto_with_answer P n x y,
+      same_element_with_answer P n rest x]
+termination_by (n.toNat, sizeOf seen + sizeOf x, 0)
+
+@[simp] theorem same_counts_with_answer (P : Program) (n : Int) (seen xs ys : List BagEntry) :
+    same_counts_with O O.answer P n seen xs ys = same_counts O P n seen xs ys := by
+  match xs with
+  | [] => simp only [same_counts_with, same_counts]
+  | .BagEntry x k :: rest =>
+    simp only [same_counts_with, same_counts, same_element_with_answer P n seen x,
+      same_count_with_answer P n rest x, same_count_with_answer P n ys x,
+      same_counts_with_answer P n (.BagEntry x k :: seen) rest ys]
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+
+@[simp] theorem same_entry_with_answer (P : Program) (n : Int) (ys : List MapEntry) (e k v : Value) :
+    same_entry_with O O.answer P n ys e k v = same_entry O P n ys e k v := by
+  match ys with
+  | [] => simp only [same_entry_with, same_entry, same_upto_with_answer P n v e]
+  | .MapEntry k2 v2 :: rest =>
+    simp only [same_entry_with, same_entry, same_upto_with_answer P n k k2,
+      same_upto_with_answer P n v v2, same_entry_with_answer P n rest e k v]
+termination_by (n.toNat, sizeOf ys + sizeOf e + sizeOf k + sizeOf v, 0)
+
+@[simp] theorem same_key_with_answer (P : Program) (n : Int) (seen : List MapEntry) (k : Value) :
+    same_key_with O O.answer P n seen k = same_key O P n seen k := by
+  match seen with
+  | [] => simp only [same_key_with, same_key]
+  | .MapEntry k2 v2 :: rest =>
+    simp only [same_key_with, same_key, same_upto_with_answer P n k k2,
+      same_key_with_answer P n rest k]
+termination_by (n.toNat, sizeOf seen + sizeOf k, 0)
+
+@[simp] theorem same_entries_of_with_answer (P : Program) (n : Int) (seen xs ys : List MapEntry)
+    (e : Value) :
+    same_entries_of_with O O.answer P n seen xs ys e = same_entries_of O P n seen xs ys e := by
+  match xs with
+  | [] => simp only [same_entries_of_with, same_entries_of]
+  | .MapEntry k v :: rest =>
+    simp only [same_entries_of_with, same_entries_of, same_key_with_answer P n seen k,
+      same_entry_with_answer P n ys e k v,
+      same_entries_of_with_answer P n (.MapEntry k v :: seen) rest ys e]
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys + sizeOf e, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+end
+
+end
+
+theorem same_with_answer_eqs :
+    same_upto_with O O.answer = same_upto O ∧ all_same_upto_with O O.answer = all_same_upto O :=
+  ⟨by funext; simp, by funext; simp⟩
+
 theorem with_answer_eqs :
     value_holds_with O O.answer = value_holds O ∧ all_hold_with O O.answer = all_hold O ∧
       some_holds_with O O.answer = some_holds O ∧ all_ext_equal_with O O.answer = all_ext_equal O :=
@@ -218,6 +339,8 @@ macro "answer_rhs" h:ident : tactic => `(tactic| (
   try rw [with_answer_eqs'.2.2] at $h:ident
   try rw [ext_member_with_answer_eq] at $h:ident
   try rw [ext_subset_with_answer_eq] at $h:ident
+  try rw [same_with_answer_eqs.1] at $h:ident
+  try rw [same_with_answer_eqs.2] at $h:ident
   try rw [eval_with_answer_eq] at $h:ident
   try rw [call_with_answer_eq] at $h:ident
   try rw [apply_with_answer_eq] at $h:ident))
@@ -309,6 +432,7 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     (try rw [with_answer_eqs'.1]); (try rw [with_answer_eqs'.2.1]);
     (try rw [with_answer_eqs'.2.2]); (try rw [ext_member_with_answer_eq]);
     (try rw [ext_subset_with_answer_eq]); (try rw [eval_with_answer_eq]);
+    (try rw [same_with_answer_eqs.1]); (try rw [same_with_answer_eqs.2]);
     (try rw [call_with_answer_eq]); (try rw [apply_with_answer_eq])
   all_goals first
     | exact hO.holds _ _ _ hq
@@ -329,6 +453,7 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     | exact hO.prop_fails _ _ _ hq
     | exact hO.fails _ _ _ hq
     | exact hO.ext_equal _ _ _ hq
+    | exact hO.congruent _ _ hq
 
 /-- An oracle that is sound on the functions that aren't questions, and answers each
 well-founded question as its definition does, is sound. -/
@@ -368,7 +493,8 @@ theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e }
+    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    congruent := fun x0 x1 hq => by have e := h _ hq; answer_rhs e; exact e }
 
 /-- A sound oracle gives each well-founded question the answer that determination gives it. -/
 theorem Oracle.Sound.det (hO : O.Sound) {q : Question} {β : Bool} (h : O.Det q β) :
@@ -881,8 +1007,10 @@ theorem Oracle.Sound.wf_function_has_type {P : Program} {env : Env} {ps : List P
     (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
     O.WF (.function_has_type P env (.ClosureV ps body cenv) As B) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h'
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1, h'.2.2, h])
+  rw [hO.has_type _ _ _ _ hw] at h'
+  simp only [Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by
+    simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1.1, h'.2.1.2, h'.2.2, h])
 
 theorem Oracle.Sound.wf_function_terminates {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
@@ -890,8 +1018,21 @@ theorem Oracle.Sound.wf_function_terminates {P : Program} {env : Env} {ps : List
     (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
     O.WF (.function_terminates P env (.ClosureV ps body cenv) As) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h'
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1, h'.2.2, h])
+  rw [hO.has_type _ _ _ _ hw] at h'
+  simp only [Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by
+    simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1.1, h'.2.1.2, h'.2.2, h])
+
+theorem Oracle.Sound.wf_congruent {P : Program} {env : Env} {ps : List Param}
+    {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
+    (hw : O.WF (.has_type P env (.ClosureV ps body cenv) (.FunctionType As B)))
+    (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
+    O.WF (.congruent P (.ClosureV ps body cenv)) := by
+  have h' := h
+  rw [hO.has_type _ _ _ _ hw] at h'
+  simp only [Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by
+    simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1.1, h'.2.1.2, h'.2.2, h])
 
 open Classical in
 /-- The typing of the result of a function value applied to arguments of its types is
@@ -1067,7 +1208,8 @@ theorem Oracle.SoundOn.of_answer {W : Question → Prop} (hO : O.SoundRest)
     fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e }
+    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    congruent := fun x0 x1 hq => by have e := h _ hq; answer_rhs e; exact e }
 
 /-! ## Oracles whose true answers are determined
 
@@ -1098,6 +1240,10 @@ closure whose body type checks (`admits`, see Admissible programs in `semantics.
 quantifiers of Inox's solver range over all the closures that a program can write. -/
 structure Oracle.TypingWF (O : Oracle) (P : Program) : Prop extends O.Answered where
   admits : ∀ t v, O.admits P t v = true
+
+/-- An oracle that admits every closure answers as determined: the theorems that only need the
+latter take it. -/
+instance {P : Program} : CoeOut (O.TypingWF P) O.Answered := ⟨(·.toAnswered)⟩
 
 theorem Oracle.Answered.wf (hT : O.Answered) {q : Question}
     (h : O.answer q = true) (hq : ¬q.IsExt := by simp [Question.IsExt]) : O.WFC q :=

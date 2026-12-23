@@ -2125,7 +2125,7 @@ private theorem kSound_under_prem (hty : LogosTyping) {Γ : List (Id × Ty)} {en
     (kSound_append (kSound_closeK hctx.close (p.defs.length + p.ones.length) (lits_sound q true hq))
       hctx.known)
 
-private theorem called_of_callReached (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+private theorem called_of_callReached (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {M : SmtModel}
@@ -2553,7 +2553,7 @@ theorem unfoldConc_eq {conc lhs rhs : SmtTerm} (h : unfoldConc conc = some (lhs,
       rw [hi] at h
       exact .inr ⟨g, by rw [asImp_eq hi, asEq_eq h]⟩
 
-private theorem holds_lamUnfoldSiteB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+private theorem holds_lamUnfoldSiteB (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hF : FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -2654,7 +2654,7 @@ private theorem holds_lamUnfoldSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typi
 
 /-- A lambda `Unfold` fact accepted by `lamUnfoldB` holds in the intended models for
 `FunCodes.classes`, under `LamSites`, `SiteEnvOk`, `SiteVarsOk`, and `FRespects`. -/
-theorem holds_lamUnfoldB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_lamUnfoldB (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hF : FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -2694,7 +2694,7 @@ theorem holds_lamUnfoldB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       · exact hunf hprem
       · exact eval_imp_of hty hctx.wf (typeof_imp_bool hbool).2 fun _ => hunf hprem
 
-private theorem holds_lamAssumesSiteB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+private theorem holds_lamAssumesSiteB (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hF : FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -2776,7 +2776,7 @@ private theorem holds_lamAssumesSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typ
 
 /-- An assumption of a lambda's body accepted by `lamAssumesB` holds in the intended models for
 `FunCodes.classes`, under `LamSites`, `SiteEnvOk`, `SiteVarsOk`, and `FRespects`. -/
-theorem holds_lamAssumesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_lamAssumesB (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hF : FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -3110,7 +3110,7 @@ theorem holds_lamEqIntB (hty : LogosTyping)
   exact holds_lamEqIntCapB hty hnd hbase hE halls hTys' h hsub M ⟨hI', hCap⟩ hsat
 
 /-- Combined soundness for `lamCapI` in the intended models for `FunCodes.classes`. -/
-theorem holds_lamCapI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_lamCapI (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hF : FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -3142,7 +3142,7 @@ theorem holds_lamCapI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       ⟨hI, hSV⟩ hsat
 
 /-- Combined soundness for `lamI` in the intended models for `FunCodes.classes`. -/
-theorem holds_lamI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_lamI (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hF : FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)

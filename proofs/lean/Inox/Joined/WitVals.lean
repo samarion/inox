@@ -298,7 +298,7 @@ theorem feval_witNe_inv {m : Int} {env : Env} {a b : Id} {ws : List Id} {v : Val
   all_goals cases h
 
 /-- Values that Inox gives types of the Booleans are Booleans. -/
-theorem bools_of_have_types (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {Ts : List Ty}
+theorem bools_of_have_types (hO : O.Sound) (hTW : O.Answered) {env : Env} {Ts : List Ty}
     (hTs : ∀ T ∈ Ts, T = .BooleanType) {vs : List Value}
     (h : O.have_types P env vs (erase_all Ts) = true) :
     ∃ cs : List Bool, vs = cs.map .BoolV ∧ cs.length = Ts.length := by
@@ -315,7 +315,7 @@ theorem bools_of_have_types (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {Ts 
 
 /-- Function values of `ABase` of Boolean parameters that the input applies at every list of
 Booleans, and that aren't extensionally equal, have distinct values at some list of Booleans. -/
-theorem differ_at (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) (hTW : O.TypingWF P) {Ts : List Ty}
+theorem differ_at (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) (hTW : O.Answered) {Ts : List Ty}
     (hTs : ∀ T ∈ Ts, T = .BooleanType) {vf vg : Value}
     (hvf : ABase O P Ts vf) (hvg : ABase O P Ts vg) (hne : O.ext_equal P vf vg = false)
     {U : Ty} (hrf : ∀ vs, O.have_types P noEnv vs Ts = true → ∀ a, Has O P vf vs a → RT U a)
@@ -726,7 +726,7 @@ theorem ofTys_bools {cs0 : List Constructor} {ss : List ADTSort} : ∀ {Ts : Lis
     exact .cons (.bool c) (ofTys_bools (fun U hU => hT U (List.mem_cons_of_mem _ hU))
       (by simpa using hl))
 
-theorem base_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
+theorem base_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered)
     {Ts : List Ty} (hTs : ∀ T ∈ Ts, T = .BooleanType) {v : Value} (hv : ABase O P Ts v)
     {cs : List Bool} (hl : cs.length = Ts.length) {m : Int} {r : Value}
     (h : fapply noGraph O P m v (cs.map .BoolV) = .Ok r) : BaseV r :=
@@ -735,7 +735,7 @@ theorem base_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingW
 
 /-- The values of a function value of `ABase` of Boolean parameters at lists of Booleans are of
 the type `U` where its values at arguments of its types are. -/
-theorem rt_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
+theorem rt_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered)
     {Ts : List Ty} (hTs : ∀ T ∈ Ts, T = .BooleanType) {v : Value} (hv : ABase O P Ts v) {U : Ty}
     (hr : ∀ vs, O.have_types P noEnv vs Ts = true → ∀ a, Has O P v vs a → RT U a)
     {cs : List Bool} (hl : cs.length = Ts.length) {m : Int} {r : Value}
@@ -763,7 +763,7 @@ theorem total_of {O : Oracle} {R : InputRead} {bs : List Binding}
 /-- Where the input applies `f` and `g` at every list of Booleans and says that they differ, they
 differ at the arguments `witArgs`: `¬(f(ws) = g(ws))` holds where `ws` are bound to them. -/
 theorem witArgs_true {O : Oracle} {R : InputRead} (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt R.program)
-    (hTW : O.TypingWF R.program) {bs : List Binding}
+    (hTW : O.Answered) {bs : List Binding}
     (hsol : ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program n (.Env [] bs) q = .Ok true)
     {f g : Id} {ws : List Id} (hnd : ws.Nodup) (hfw : f ∉ ws) (hgw : g ∉ ws)
     {vf vg : Value} {Ts : List Ty} (hlf : lookup_var bs f = .Ok vf)

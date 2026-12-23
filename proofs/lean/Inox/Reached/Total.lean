@@ -985,7 +985,7 @@ set_option linter.internalConstructors false in
 the sort of the field, holds in the models where the calls agree: the call evaluates to `true` in
 the semantics, and the evaluator of the proofs gives it the same value with or without the graph,
 since the calls of total functions go through no function of the graph. -/
-theorem invRef_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D) (hS : SigOk D S)
+theorem invRef_key (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {Γ : List (Id × Ty)}
     {env : Env} {M : SmtModel} (hE : EnvTy D Γ env) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
@@ -1071,7 +1071,7 @@ set_option linter.internalConstructors false in
 their types in the program with the refinements, and the calls agree: if its testers hold, the
 selector reads the field of the value of its term, whose refinement holds, as `peval` evaluates
 it, or as the call of the total function of the refinement does. -/
-theorem fieldRefClause_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hD : DataOk D) (hS : SigOk D S)
+theorem fieldRefClause_sound (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hD : DataOk D) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hwf : model_wf M) (hE : EnvTy D Γ env)
     (hV : VarsOk D Γ env M)

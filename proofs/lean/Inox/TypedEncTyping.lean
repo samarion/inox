@@ -183,7 +183,7 @@ structure TreeAt (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Cons
   subst : erase (subst_type sub' A) = encTy N t
   erased : erase (encTy N t) = encTy N t
   inv : invariant_ok ss gt' N.bag [encTy N t] = true
-  eqTree : eq_type ss (eq_sorts cs ss) [] (.ADTType N.bag [encTy N t]) = true
+  eqTree : eq_type ss (eq_sorts cs ss) (.ADTType N.bag [encTy N t]) = true
   sel : selector_type cs ss N.wbag [encTy N t] N.tree = some (.ADTType N.bag [encTy N t])
   get : ∃ nm itps ts u, find_instance gt' N.get [encTy N t] = some (.Instance nm itps ts u) ∧
     erase_all ts = [.ADTType N.bag [encTy N t], encTy N t] ∧ erase u = .IntegerType
@@ -490,15 +490,15 @@ structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List A
   /-- The encoder's trees, at the types of elements with an equality. -/
   treeSel : ∀ t, erase t = t →
     selector_type cs' ss' N.wbag [encTy N t] N.tree = some (.ADTType N.bag [encTy N t])
-  treeInv : ∀ t, erase t = t → eq_type ss (eq_sorts cs ss) [] t = true → U (encTy N t) →
+  treeInv : ∀ t, erase t = t → groundEq ss (eq_sorts cs ss) t = true → U (encTy N t) →
     invariant_ok ss' gt' N.bag [encTy N t] = true
   treeSort : mem_id N.bag (eq_sorts cs' ss') = true
-  get : ∀ t, erase t = t → eq_type ss (eq_sorts cs ss) [] t = true → U (encTy N t) →
+  get : ∀ t, erase t = t → groundEq ss (eq_sorts cs ss) t = true → U (encTy N t) →
     ∃ nm itps ts u, find_instance gt' N.get [encTy N t] = some (.Instance nm itps ts u) ∧
       erase_all ts = [.ADTType N.bag [encTy N t], encTy N t] ∧ erase u = .IntegerType
   /-- The types that the encoder gives the elements of the trees are those of the elements, once
   substituted and erased; the variables that it binds are fresh. -/
-  elemOp : ∀ t, erase t = t → eq_type ss (eq_sorts cs ss) [] t = true →
+  elemOp : ∀ t, erase t = t → groundEq ss (eq_sorts cs ss) t = true →
     erase (subst_type sub (K.elemTy t)) = t
   elemLit : ∀ base, Refines (K.elemTy base) base
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
@@ -511,7 +511,7 @@ structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List A
 
 /-- A literal bag whose elements have no equality. -/
 def litNoEq (ss : List ADTSort) (es : List Id) : Expr → Bool
-  | .FiniteBag _ base => !eq_type ss es [] base
+  | .FiniteBag _ base => !groundEq ss es base
   | _ => false
 
 /-- The elements of bags in the types that annotate the expression, and of its literal bags, have
@@ -559,7 +559,7 @@ theorem TypesFit.treeAt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
     (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
     (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2)) {A t : Ty} (ht : erase t = t)
-    (hq : eq_type ss (eq_sorts cs ss) [] t = true)
+    (hq : groundEq ss (eq_sorts cs ss) t = true)
     (hA : erase (subst_type (encParams N sub) A) = encTy N t) (hU : U (encTy N t)) :
     TreeAt N inv bi eq fs' cs' ss' is2 eqv2 ft2 gt' (encParams N sub) A t where
   bags := hP
@@ -572,14 +572,14 @@ theorem TypesFit.treeAt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     obtain ⟨_, hbag, _⟩ := hS
     obtain ⟨_, hwbag⟩ := hW
     have hw : sort_has_equality ss' N.wbag = true := by simp [sort_has_equality, hwbag]
-    have := eq_type_encTy (N := N) hw hF.hasEq hF.eqSorts hF.arity t hq
+    have := eq_type_encTy (N := N) hw hF.hasEq hF.eqSorts hF.arity t (eq_of_groundEq t hq)
     simp [eq_type, eq_types, sort_has_equality, hbag, hF.treeSort, sort_arity_fits, ids_fit, this]
   sel := hF.treeSel t ht
   get := hF.get t ht hq hU
 
 /-- The type of the elements of the trees of an operation on bags. -/
 theorem TypesFit.opElem (hF : TypesFit N K cs ss cs' ss' gt gt' sub U) {t : Ty} (ht : erase t = t)
-    (hq : eq_type ss (eq_sorts cs ss) [] t = true) :
+    (hq : groundEq ss (eq_sorts cs ss) t = true) :
     erase (subst_type (encParams N sub) (encTy N (K.elemTy t))) = encTy N t := by
   rw [erase_subst_enc, hF.elemOp t ht hq]
 
@@ -786,6 +786,14 @@ macro "lit" : tactic => `(tactic| (
   simp only [type_of, Option.some.injEq] at hT; subst hT
   refine ⟨rfl, rfl, ?_⟩
   simp only [enc]; rw [type_of]; rfl))
+
+set_option hygiene false in
+/-- A literal that the typing checks. -/
+macro "litc" : tactic => `(tactic| (
+  simp only [type_of] at hT
+  split at hT
+  · rename_i hh; cases hT; refine ⟨rfl, rfl, ?_⟩; simp only [enc]; rw [type_of]; simp only [hh, dite_true]; rfl
+  · cases hT))
 
 set_option hygiene false in
 /-- An operation on bit-vectors that keeps or changes their width. -/
@@ -996,11 +1004,11 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
   | IntegerLiteral v => lit
   | BooleanLiteral v => lit
   | UnitLiteral => lit
-  | CharLiteral v => lit
-  | FPLiteral a b d => lit
-  | BVLiteral a b d => lit
+  | CharLiteral v => litc
+  | FPLiteral a b d => litc
+  | BVLiteral a b d => litc
   | FractionLiteral a b => lit
-  | StringLiteral a => lit
+  | StringLiteral a => litc
   | RoundNearestTiesToEven => lit
   | RoundNearestTiesToAway => lit
   | RoundTowardPositive => lit
@@ -1483,7 +1491,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
             · simp only [bagsEq]; exact bagsEqs_erase _ (bagsEqs_subst hF.subEq _ hb)
             · subst hat
               have heq' : ¬ sort_has_equality ss' s = true ∨
-                  eq_types ss' (eq_sorts cs' ss') [] (encTys N fts) = true := by
+                  eq_types ss' (eq_sorts cs' ss') (encTys N fts) = true := by
                 rw [hF.ctorEq ctor s hcs]
                 rcases heq with h | h
                 · exact .inl h
@@ -1649,7 +1657,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
       | some u =>
         simp only [hb] at hT
         split at hT
-        · cases hT; rename_i h; subst h
+        · cases hT; rename_i h; obtain ⟨h, -⟩ := h; subst h
           obtain ⟨g1, g2, ea⟩ := iht a ha
           obtain ⟨-, -, eb⟩ := iht b hb
           simp only [erase, Ty.BagType.injEq] at g1
@@ -1673,17 +1681,28 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
         cases t <;> simp only [hb, reduceCtorEq] at hT
         rename_i t
         split at hT
-        · cases hT; rename_i h; subst h
-          obtain ⟨-, -, ea⟩ := iht a ha
-          obtain ⟨g1, g2, eb⟩ := iht b hb
+        · cases hT; rename_i h; obtain ⟨h, -⟩ := h; subst h
+          obtain ⟨ga, -, ea⟩ := iht a ha
+          obtain ⟨x0, hx0⟩ : ∃ x0, K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) = x0 :=
+            ⟨_, rfl⟩
+          have fx0 := hF.fresh _ _ hx0
+          obtain ⟨g1, g2, eb⟩ := IH b (by simp at hs; omega) ctx _ (.Param x0 (encTy N u) :: ctx') hb
+            (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
+            (by simp only [anyE, litNoEq, Bool.or_eq_false_iff, Bool.false_or] at hq; simp [hq])
+            hctx (fun z hz => by
+              have hne : z ≠ x0 := fun h => by rw [h] at hz; simp_all
+              simp only [ctx_type, hne, dite_false]
+              exact hag z (by simp [enc, occurs_free, occurs_free_exprs, treeOf, hz, hx0, hne]))
+            (fun A hA => hU A (by simp [enc, tysE, tysL, argTys, treeOf, hA]))
           simp only [erase, Ty.BagType.injEq] at g1
           simp only [bagsEq, Bool.and_eq_true] at g2
           have hTA := hF.treeAt hP hS hW g1 g2.1 (hF.opElem g1 g2.1)
             (U_of hU (hF.opElem g1 g2.1) (by simp [enc, bagElemTy, hb, tysE, tysL, argTys]))
           refine ⟨rfl, rfl, ?_⟩
-          simp only [enc, bagElemTy, hb]
+          simp only [enc, bagElemTy, hb, hx0]
           simp only [encTy] at eb ⊢
-          exact hTA.getT (hTA.tree eb) ea
+          rw [type_of]; simp only [ea]
+          exact hTA.getT (hTA.tree eb) (var_typed (by simp [ctx_type]) (by rw [erase_enc, ga]))
         · cases hT
   | FiniteBag es base =>
     simp only [type_of] at hT
@@ -1696,8 +1715,8 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
       have hg0 := hg
       simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg0
       have ht : erase (erase (subst_type sub base)) = erase (subst_type sub base) := erase_erase _
-      have heq : eq_type ss (eq_sorts cs ss) [] (erase (subst_type sub base)) = true :=
-        eq_type_erase _ (eq_type_subst sub _ heq0)
+      have heq : groundEq ss (eq_sorts cs ss) (erase (subst_type sub base)) = true :=
+        groundEq_erase _ (groundEq_subst sub _ heq0)
       have hTA := hF.treeAt hP hS hW ht heq (hF.litElem base)
         (U_of hU (hF.litElem base) (tys_encBag _))
       refine ⟨by simp [erase, erase_erase], by
@@ -1721,7 +1740,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
             (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) = true →
             ctx_type ctx' x = ctx_type (encParams N ctx) x := fun x hx => hag x (fv_snocs_mono _ _ hx)
         simp only [type_of_pairs, Bool.and_eq_true] at hp
-        obtain ⟨⟨hpe1, hpm1⟩, hrest⟩ := hp
+        obtain ⟨-, ⟨hpe1, hpm1⟩, hrest⟩ := hp
         simp only [anyPairs, Bool.or_eq_false_iff] at hpq hg0
         simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec, Expr.FiniteBag.sizeOf_spec] at hs
         obtain ⟨-, -, ee⟩ := IH e (by omega) ctx _ ctx' (is_type_inv hpe1) hg0.1.1.1 hpq.1.1 hctx

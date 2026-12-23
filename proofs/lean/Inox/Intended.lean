@@ -800,6 +800,7 @@ def mkOracle (C : Program → Int → Id → List Ty → List Value → Result V
   resolve_params := resolveP
   resolve_all := resolveA
   admits := fun _ _ _ => true
+  lambdas := fun _ => []
   has_type := fun _ _ _ _ => false
   holds := fun _ _ _ => false
   assumption_holds := fun _ _ _ => false
@@ -809,6 +810,7 @@ def mkOracle (C : Program → Int → Id → List Ty → List Value → Result V
   pi_has_type := fun _ _ _ _ _ => false
   function_terminates := fun _ _ _ _ => false
   pi_terminates := fun _ _ _ _ => false
+  congruent := fun _ _ => false
   sigma_has_type := fun _ _ _ _ _ => false
   have_types := fun _ _ _ _ => false
   params_have_types := fun _ _ _ _ => false
@@ -1646,7 +1648,8 @@ open Intended
 /-- An oracle that gives the functions that aren't questions as the semantics defines them, and
 admits the closures that the oracle of the semantics admits, is the oracle of the semantics with
 answers to the questions. -/
-theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) (ha : O.admits = Oracle.base.admits) :
+theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) (ha : O.admits = Oracle.base.admits)
+    (hlam : O.lambdas = Oracle.base.lambdas) :
     O = Oracle.base.withAnswers O.answer := by
   have hv := fun P j => soundRest_value_eq hO _ j rfl P
   have hl := soundRest_lists hO
@@ -1665,7 +1668,7 @@ theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) (ha : O.admits 
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.1.trans (congrArg mapGet (hv P j)),
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.2.trans (congrArg sameEntries (hv P j)),
     hr, hrp, hra, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ha⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ha, hlam⟩
 
 namespace Intended
 

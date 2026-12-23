@@ -4,6 +4,7 @@ import Inox.BagBase
 import Inox.AnswersAt
 import Inox.RelOracle
 import Inox.ResolvedTyping
+import Inox.CoverageMove
 
 /-!
 # The input with bags and its encoding: soundness
@@ -146,7 +147,8 @@ end
 
 section
 variable {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
+  {E : Nat → Value → Value → Bool} {Ko : Value → Prop} {inv bi eq b1 b2 : Id} {T0 : Nat → Ty}
+  {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
 
 /-- The types of elements `Te` are among those of `L`. -/
 theorem sub {Te L : Types} (h : (Te.all fun p => L.any fun q => q.1 == p.1 && tyEq q.2 p.2) = true)
@@ -160,14 +162,15 @@ theorem sub {Te L : Types} (h : (Te.all fun p => L.any fun q => q.1 == p.1 && ty
 
 /-- A value of a variable of the input with bags relates to a value of the variable in the encoded
 input. -/
-theorem var_enc (hB : Base O R0.program Re.program C.names R E (elemTy C.elems) Ko C.sig.sig inv bi eq b1 b2)
+theorem var_enc (hX : C.sig.sig.Extends ek fa ta)
+    (hB : Base O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) inv bi eq b1 b2)
     (hSo : C.sig.sig.Ok) (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program)
-    (hT : TysAt O C.names (TeOf C.elems) (elemTy C.elems) [] [])
-    (hW : OneWay O R0.program Re.program C.names R E (elemTy C.elems) Ko C.sig.sig)
+    (hT : TysAt O C.names (TeOf C.elems) T0 [] [])
+    (hW : OneWay O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta))
     (hcs : ctorsTyOk Re.ctors Re.sorts = true) {T U : Ty} {k : Kind}
     (hk : varOk C Re.sorts T U k = true) {v : Value} {env : List Binding}
     (hv : O.has_type R0.program (.Env [] env) v T = true) :
-    ∃ v', Rel O Re.program C.names R E (elemTy C.elems) Ko C.sig.sig k v v' ∧ ∀ vars,
+    ∃ v', Rel O Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) k v v' ∧ ∀ vars,
       ((OfTy Re.ctors Re.sorts U v' ∧ O.has_type Re.program (.Env [] vars) v' U = true ∧
         isFnTy U = false) ∨ (O.has_type Re.program (.Env [] vars) v' U = true ∧ isFnTy U = true)) ∧
         FieldFns O Re U v' := by
@@ -180,7 +183,7 @@ theorem var_enc (hB : Base O R0.program Re.program C.names R E (elemTy C.elems) 
     obtain rfl := (tyEq_eq h1).symm
     obtain rfl := (tyEq_eq h2).symm
     obtain rfl := (kindEq_eq h3).symm
-    have hT' : TysAt O C.names (TeOf Te) (elemTy C.elems) [] [] :=
+    have hT' : TysAt O C.names (TeOf Te) T0 [] [] :=
       ⟨fun i T h => hT.1 i T (sub hTe h), fun i T h => hT.2.1 i T (sub hTe h), hT.2.2⟩
     obtain ⟨v', h1, h2⟩ := (hW _ _ _ _ ⟨Te, hm, rfl⟩ [] [] hT').fwd env [] v hv
     have e : erase (O.resolve [] U) = O.resolve [] U := by
@@ -194,7 +197,7 @@ theorem var_enc (hB : Base O R0.program Re.program C.names R E (elemTy C.elems) 
   split at hk
   · next k' hp =>
     cases kindEq_eq hk
-    have hp := paramKindCheck_sound hp
+    have hp := (paramKindCheck_sound hp).move hX
     obtain ⟨v', h1, h2⟩ := (param_alike hB hSo hC hT hp).fwd env [] v hv
     have ho : OfTy Re.ctors Re.sorts U v' := ofTy_of_typed hB.sound hB.typing hcs hU h1
     exact ⟨v', h2, fun vars => ⟨.inl ⟨ho, by rw [param_vars hB hSo hC hT hp vars [] v']; exact h1,
@@ -203,10 +206,11 @@ theorem var_enc (hB : Base O R0.program Re.program C.names R E (elemTy C.elems) 
 
 /-- The values of the variables of the input with bags relate to values of the variables of the
 encoded input, of their types there. -/
-theorem vars_enc (hB : Base O R0.program Re.program C.names R E (elemTy C.elems) Ko C.sig.sig inv bi eq b1 b2)
+theorem vars_enc (hX : C.sig.sig.Extends ek fa ta)
+    (hB : Base O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) inv bi eq b1 b2)
     (hSo : C.sig.sig.Ok) (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program)
-    (hT : TysAt O C.names (TeOf C.elems) (elemTy C.elems) [] [])
-    (hW : OneWay O R0.program Re.program C.names R E (elemTy C.elems) Ko C.sig.sig)
+    (hT : TysAt O C.names (TeOf C.elems) T0 [] [])
+    (hW : OneWay O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta))
     (hcs : ctorsTyOk Re.ctors Re.sorts = true) {env : List Binding} :
     ∀ (r0 re : List (Id × Ty)) (rc : List (Id × Kind)) (vs : List Value) (bs : List Binding),
       varsOk C Re.sorts r0 re rc = true → bind_all (r0.map Prod.fst) vs = .Ok bs →
@@ -214,7 +218,7 @@ theorem vars_enc (hB : Base O R0.program Re.program C.names R E (elemTy C.elems)
         (r0.map Prod.snd) →
       ∃ vs' bs', bind_all (re.map Prod.fst) vs' = .Ok bs' ∧
         (∀ x k, rc.lookup x = some k → ∃ v v', lookup_var bs x = .Ok v ∧ lookup_var bs' x = .Ok v' ∧
-          Rel O Re.program C.names R E (elemTy C.elems) Ko C.sig.sig k v v') ∧ ∀ vars,
+          Rel O Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) k v v') ∧ ∀ vars,
         List.Forall₂ (fun v T => (OfTy Re.ctors Re.sorts T v ∧
             O.has_type Re.program (.Env [] vars) v T = true ∧ isFnTy T = false) ∨
           (O.has_type Re.program (.Env [] vars) v T = true ∧ isFnTy T = true)) vs'
@@ -231,9 +235,9 @@ theorem vars_enc (hB : Base O R0.program Re.program C.names R E (elemTy C.elems)
       cases hb
       cases hg with
       | cons hv hrest =>
-      obtain ⟨v', hrel, hty⟩ := var_enc hB hSo hC hT hW hcs hk hv
+      obtain ⟨v', hrel, hty⟩ := var_enc hX hB hSo hC hT hW hcs hk hv
       obtain ⟨vs', bs', hb', hrels, htys⟩ :=
-        vars_enc hB hSo hC hT hW hcs r0 re rc vs bs0 hr hb0 hrest
+        vars_enc hX hB hSo hC hT hW hcs r0 re rc vs bs0 hr hb0 hrest
       refine ⟨v' :: vs', .Binding x v' :: bs', by simp [bind_all, hb'], fun x' k' hl => ?_,
         fun vars => ⟨.cons (hty vars).1 (htys vars).1, .cons (hty vars).2 (htys vars).2⟩⟩
       by_cases hx : x' = x
@@ -442,7 +446,7 @@ theorem solution_of (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
   obtain ⟨hty, bs, hbind, hq⟩ := hs
   have htyOfE : Re.vars.map (fun p => Re.tyOf p.1 p.2) = Re.vars.map Prod.snd := by
     simp [InputRead.tyOf, hftE]
-  obtain ⟨vs', bs', hbind', hrel, htys⟩ := vars_enc hB (sigOk_sound hok.1) (Coverage.funs hok hFs).2.2.2 hT
+  obtain ⟨vs', bs', hbind', hrel, htys⟩ := vars_enc (Sig.Extends.refl _) hB (sigOk_sound hok.1) (Coverage.funs hok hFs).2.2.2 hT
     hW hcs _ _ _ vs bs hvars hbind hty
   have henc := Coverage.encoded hok hB hFs hW (env := .Env [] bs) (env' := .Env [] bs') hT hrel
     (fun p hp => hq p.1 (queries_fst _ _ _ hqs p hp))

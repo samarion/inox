@@ -361,9 +361,10 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
           .function_has_type P (.Env t2 w) f ts u := by gmove
       have e2 : ∀ f, gt t t2 (.function_terminates P (.Env t w) f ts) =
           .function_terminates P (.Env t2 w) f ts := by gmove
+      have e3 : ∀ f, gt t t2 (.congruent P f) = .congruent P f := fun f => gt_off (by simp [tysOf])
       simp only [tyClosed, Bool.and_eq_true] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
-        e1, e2, env_types]
+        e1, e2, e3, env_types]
       simp only [resolve_all_closed hO t hc.1, resolve_all_closed hO t2 hc.1,
         resolve_closed hO t (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2]),
         resolve_closed hO t2 (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2])]
@@ -482,7 +483,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     refine ⟨id, hid, fun qa => ?_⟩
     simp only [retys, Oracle.rhsWith, Function.comp_id, call_with_tys f t2 t]
   | holds | pi_has_type | pi_terminates | sigma_has_type | params_have_types | prop_holds
-  | prop_fails | fails | ext_equal | assumption_holds | assumption_fails => simp [CQ] at hc
+  | prop_fails | fails | ext_equal | congruent | assumption_holds | assumption_fails => simp [CQ] at hc
 
 /-- A question at closed types is determined alike with its types moved to other bindings. -/
 theorem det_retys {O : Oracle} (hO : O.Sound) {q : Question} {β : Bool} (hc : CQ q = true)

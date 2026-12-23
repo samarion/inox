@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Inox.BagInput.Fit
 import Inox.Refined
+import Inox.EncodesMove
 
 /-!
 # The elements of bags of the encoder of a coverage
@@ -84,11 +85,6 @@ theorem kindsBelow_map {n : Nat} (f : Kind → Kind) :
 section Move
 variable {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
   {ta : Id → List Ty → Bool}
-
-/-- The signature `S` with the kinds of elements `ek` and the functions `fa`, `ta`. -/
-abbrev _root_.Inox.Encoded.Sig.withElems (S : Sig) (ek : Nat → Kind) (fa : Id → List Ty → Option (List Kind × Kind))
-    (ta : Id → List Ty → Bool) : Sig :=
-  { S with elemKind := ek, funsAt := fa, totalAt := ta }
 
 /-- The types of elements of `ElemOf` at kinds below `n` carry over to a signature with other
 elements, where the elements below `n` are the same. -/
@@ -259,7 +255,7 @@ theorem elemsAt_ge {i : Nat} (h : ¬ i < top C) :
   split
   · rename_i hok
     simp only [okTy, Bool.and_eq_true] at hok
-    exact ⟨erase_erase _, hok.1, by rw [kindOf_K]; exact hok.2⟩
+    exact ⟨erase_erase _, hok.1.1, by rw [kindOf_K]; exact hok.1.2⟩
   · exact ⟨rfl, rfl, rfl⟩
 
 theorem sigOf_elemKind_lt {i : Nat} (h : i < top C) : (sigOf C).elemKind i = C.sig.sig.elemKind i := by
@@ -401,8 +397,8 @@ refined types, given its functions at the elements `elemsAt C` (`hFs`) and the i
 encoded input (`hi`). -/
 theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L : BagLink}
     {C : Coverage} (hok : C.Ok) {R0 Re : InputRead} (h : coverCheck L C R0 Re = true)
-    (hp : C.sig.preds = []) (hbl : belowCheck C = true)
-    (hi : Re.interps = mergeInterps C.sig Re) (hFs : C.FunsIn O R0.program Re.program (elemsAt C)) :
+    (hp : C.sig.preds = []) (hbl : belowCheck C = true) (hfs : C.sig.funs = [])
+    (hfa : C.sig.funsAt = []) (hi : Re.interps = mergeInterps C.sig Re) :
     Base O R0.program Re.program C.names
       (elems O R0.program Re.program C.names (elemsAt C) (fun _ => False) (sigOf C) (κOf C))
       (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C)
@@ -413,9 +409,16 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hF⟩, -⟩, hcmp⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   rw [hpl] at hel hsig
   rw [e] at hF
+  have hu : C.sig.unint = [] := by
+    simp only [programsCheck, funsCheck, Bool.and_eq_true, List.isEmpty_iff] at hsig
+    exact hsig.2.1.2
   simp only [programsCheck, Bool.and_eq_true] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse⟩, -⟩ := hsig
   have hRe : ({ Re with interps := mergeInterps C.sig Re } : InputRead) = Re := by rw [← hi]
+  have hFs : C.FunsIn O R0.program Re.program (elemsAt C) :=
+    ⟨fun f is _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hfs, entryAt] at hl,
+      fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl,
+      fun f tps _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hfa, entryOf] at hl⟩
   have hTe : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = elemsAt C i := by
     intro i T hm
     have h := hel

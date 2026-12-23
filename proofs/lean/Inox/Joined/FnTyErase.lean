@@ -34,7 +34,7 @@ theorem sq_has_type_erase {P : Program} {T : Ty} {E E' : List Binding} {v : Valu
 
 omit [Bridge.FunTyping] in
 /-- A value of an erased type in an environment is of it in any environment of the same types. -/
-theorem has_type_erase_env {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program}
+theorem has_type_erase_env {O : Oracle} (hT : O.Answered) {P : Program}
     {T : Ty} {E E' : List Binding} {v : Value}
     (h : O.has_type P (.Env [] E) v (erase T) = true) :
     O.has_type P (.Env [] E') v (erase T) = true := by
@@ -47,7 +47,7 @@ omit [Bridge.FunTyping] in
 /-- A closure that Inox gives a type of function values, in an environment without types, is of
 its erasure. -/
 theorem has_type_erase_fun {O : Oracle} (hO : O.Sound) {R : InputRead}
-    (hTW : O.TypingWF R.program) {vars : List Binding} {As : List Ty} {W : Ty} {v : Value}
+    (hTW : O.Answered) {vars : List Binding} {As : List Ty} {W : Ty} {v : Value}
     (hAs : R.total = true → erase_all As = As)
     (h : O.has_type R.program (.Env [] vars) v (.FunctionType As W) = true) :
     O.has_type R.program (.Env [] vars) v (erase (.FunctionType As W)) = true := by
@@ -84,10 +84,11 @@ theorem has_type_erase_fun {O : Oracle} (hO : O.Sound) {R : InputRead}
       refine ⟨⟨?_, hqa _ (hTW.detC _ _ hf')⟩, ?_, by
           simpa only [env_types] using hadm'⟩
       swap
-      · cases ht : R.total
+      · refine ⟨?_, hqa _ hterm.2⟩
+        cases ht : R.total
         · exact hqa _ (Inox.Typing.function_terminates_of_partial hO
             (by simp [InputRead.program, Inox.Typing.PartialFns, ht]))
-        · rw [hAs ht]; exact hqa _ hterm
+        · rw [hAs ht]; exact hqa _ hterm.1
       rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_all_empty hO] at hps
       rw [hps]
       simp only [env_types, Inox.Bridge.resolve_all_empty hO, erase_all_erase_all]
@@ -126,7 +127,7 @@ theorem erase_all_intOrBool : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = t
 
 /-- A closure that terminates on the arguments of the types of the parameters of a dependent type
 of function values of integers and Booleans terminates on the arguments of their types. -/
-theorem fterm_of_pterm {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem fterm_of_pterm {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered)
     {env : Env} {f : Value} {qs : List Param} (hq : ∀ T ∈ param_types qs, intOrBool T = true)
     (h : O.pi_terminates P env f qs = true) :
     O.function_terminates P env f (param_types qs) = true := by
@@ -159,7 +160,7 @@ theorem fterm_of_pterm {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
 /-- A closure that Inox gives a dependent type of function values, in an environment without
 types, is of its erasure. -/
 theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
-    (hTW : O.TypingWF R.program) {vars : List Binding} {qs : List Param} {W : Ty} {v : Value}
+    (hTW : O.Answered) {vars : List Binding} {qs : List Param} {W : Ty} {v : Value}
     (hP : R.total = true → ∀ A ∈ param_types qs, intOrBool A = true)
     (h : O.has_type R.program (.Env [] vars) v (.PiType qs W) = true) :
     O.has_type R.program (.Env [] vars) v (erase (.PiType qs W)) = true := by
@@ -202,14 +203,14 @@ theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
     exact hTW.up_has_type hO fun qa hqa => by
       simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
       refine ⟨⟨?_, hqa _ (hTW.detC _ _ hf')⟩,
-        hqa _ ?_, by
+        ⟨hqa _ ?_, hqa _ hterm.2⟩, by
           simpa only [env_types] using hadm'⟩
       swap
       · cases ht : R.total
         · exact Inox.Typing.function_terminates_of_partial hO
             (by simp [InputRead.program, Inox.Typing.PartialFns, ht])
         · rw [erase_params_types, erase_all_intOrBool (hP ht)]
-          exact fterm_of_pterm hO hTW (hP ht) hterm
+          exact fterm_of_pterm hO hTW (hP ht) hterm.1
       rw [hps]
       simp only [env_types, Inox.Bridge.resolve_all_empty hO, erase_params_types,
         erase_all_erase_all]
@@ -218,7 +219,7 @@ theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
 /-- A closure that Inox gives a type of function values, dependent or not, in an environment
 without types, is of its erasure in every environment without types. -/
 theorem has_type_erase_fn {O : Oracle} (hO : O.Sound) {R : InputRead}
-    (hTW : O.TypingWF R.program) {vars : List Binding} {T : Ty} {v : Value}
+    (hTW : O.Answered) {vars : List Binding} {T : Ty} {v : Value}
     (hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W)
     (hTot : R.total = true → (∃ As W, T = .FunctionType As W ∧ erase_all As = As) ∨
       ∃ qs W, T = .PiType qs W ∧ ∀ A ∈ param_types qs, intOrBool A = true)
@@ -251,7 +252,7 @@ theorem fnShape_baseTy : ∀ {T : Ty}, isFnTy T = true →
 /-- A function value that Inox gives a type of function values, possibly refined, in an
 environment without types, is of its erasure in every environment without types. -/
 theorem has_type_erase_isFn {O : Oracle} (hO : O.Sound) {R : InputRead}
-    (hTW : O.TypingWF R.program) {vars : List Binding} {T : Ty} {v : Value}
+    (hTW : O.Answered) {vars : List Binding} {T : Ty} {v : Value}
     (hT : isFnTy T = true) (hTot : R.total = true → totalFnTy T = true)
     (h : O.has_type R.program (.Env [] vars) v T = true)
     (E : List Binding) : O.has_type R.program (.Env [] E) v (erase T) = true := by
@@ -270,7 +271,7 @@ theorem totalFn_of_check {b f t : Bool} (h : (!b || !f || t) = true) (hf : f = t
 
 /-- The function values of the variables of the input, of their types as Inox types them, are
 of the erasure of the types of `vars`, in every environment without types. -/
-theorem erased_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem erased_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
     (hR : R.funTysOk = true) {E0 : Ty → List Binding} :
     ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
     List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
