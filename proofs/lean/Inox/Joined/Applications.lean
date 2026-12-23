@@ -47,6 +47,7 @@ import Inox.TypedTerms.Linked
 import Inox.TypedTerms.Compared
 import Inox.TypedTerms.PredLinked
 import Inox.TypedTerms.Build
+import Inox.TypedTerms.Values
 import Inox.TypedTerms.Witness
 import Inox.Bridge.Complete
 import Inox.Joined.FalseSound
@@ -8736,8 +8737,41 @@ theorem linkPredEval_holds {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Res
     (holdsEval_program hO hRsp hTW _ _ hp)
 
 open Eo SmtEval Smtm in
-/-- What the conclusions of typings read (`Inox.TypedTerms.build`). -/
-def linkBuild (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.BuildSig :=
+/-- What is known of the values of the terms of the query, where the calls `J` have values where their
+guards hold (`Inox.TypedTerms.valT`). -/
+def linkVals (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
+    Inox.TypedTerms.ValSig :=
+  Inox.TypedTerms.queryVals (dataOf r) (sigsR r) (L.mapConsts R)
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) J
+
+open Eo SmtEval Smtm in
+/-- The terms have the values that `linkVals` says in the model, for all calls that have values. -/
+def ValsHold (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (M : SmtModel) :
+    Prop :=
+  ∀ J, Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J →
+    Inox.TypedTerms.ValsOk (dataOf r) M (linkVals R r L J).vals
+
+open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
+theorem valsHold {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
+    (hty : Inox.Extend.LogosTyping) (hsrc : sourceCheck r = true)
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
+    {env : Env} {M : SmtModel} (hw : model_wf M)
+    (hC : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
+    (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env)
+    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
+    (hB : ∀ x T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T →
+      ∃ v, lookup_var (env_vars env) x = .Ok v) : ValsHold G O R r L M := by
+  have hFo := foData_of_source hsrc
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc
+  exact fun J hJ => Inox.TypedTerms.queryVals_ok hO hty
+    (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2) hFo hP hw hC hEnv hV hB hJ
+    hL.consts
+
+open Eo SmtEval Smtm in
+/-- What the conclusions of typings read (`Inox.TypedTerms.build`), given what `V` knows of the values
+of the terms. -/
+def linkBuild (R : InputRead) (r : TermSteps) (L : Link) (V : Inox.TypedTerms.ValSig) :
+    Inox.TypedTerms.BuildSig :=
   { data := dataOf r, funs := R.funs, ctors := R.ctors, sorts := R.sorts, names := (L.sig R).cmap,
     sigs := sigsR r, tys := L.tys, fk := fkOf false R.program, pr := linkPredEval R r L,
     allC := fun T => (fnTyGraph (L.cg R) T).isNone,
@@ -8745,14 +8779,15 @@ def linkBuild (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.Build
       Inox.TypedTerms.cmpDepth,
     key := fun tenv U k => Inox.TypedTerms.cmpTy false (Inox.TypedTerms.cmpSorts false R.ctors R.sorts)
       Inox.TypedTerms.cmpDepth tenv U && foK (L.sig R).eqSorts k,
-    consts := L.mapConsts R, up := L.upTy R }
+    consts := L.mapConsts R, up := L.upTy R, vals := V.vals }
 
 /-- The keys of maps that the conclusions of typings read are as `KeyOk` asks. -/
 theorem linkBuild_key {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
+    {V : Inox.TypedTerms.ValSig}
     (hTW : O.TypingWF R.program) {C : Codes}
     (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
       (L.sig R).ctors d tps' = some c' → c = d) :
-    Inox.TypedTerms.KeyOk O R.program (L.sig R).cmap C (linkBuild R r L).key := by
+    Inox.TypedTerms.KeyOk O R.program (L.sig R).cmap C (linkBuild R r L V).key := by
   intro tenv U k h
   simp only [linkBuild, Bool.and_eq_true] at h
   have hF := fun bs a => Inox.TypedTerms.foTy_ok hO hTW h.1 (bs := bs) (a := a)
@@ -8763,8 +8798,8 @@ theorem linkBuild_key {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
 open Eo SmtEval Smtm in
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the
 query, from their unfolded typings (`Inox.TypedTerms.buildClauses`). -/
-def builtX (R : InputRead) (r : TermSteps) (L : Link) (ks : List SmtTerm) : List SmtTerm :=
-  Inox.TypedTerms.buildClauses (linkBuild R r L) 12 ks
+def builtX (R : InputRead) (r : TermSteps) (L : Link) (V : Inox.TypedTerms.ValSig) (ks : List SmtTerm) : List SmtTerm :=
+  Inox.TypedTerms.buildClauses (linkBuild R r L V) 12 ks
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The clauses of `builtX` hold in the models that agree with the evaluation, where the graph
@@ -8779,14 +8814,15 @@ theorem builtX_hold {G : Graph} {O : Oracle} (hO : O.Sound)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
+    {V : Inox.TypedTerms.ValSig} (hvals : Inox.TypedTerms.ValsOk (dataOf r) M V.vals)
     (ks : List SmtTerm) :
-    ∀ c ∈ builtX R r L ks, __smtx_model_eval M c = SmtValue.Boolean true := by
+    ∀ c ∈ builtX R r L V ks, __smtx_model_eval M c = SmtValue.Boolean true := by
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
-  exact Inox.TypedTerms.buildClauses_sound (c := linkBuild R r L) hO hTW hty hw
+  exact Inox.TypedTerms.buildClauses_sound (c := linkBuild R r L V) hO hTW hty hw
     (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2) (fkOf_ok false _) hpr (Inox.TypedTerms.cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (fun _ h => fnCodes_none h)
+      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts (fun _ h => fnCodes_none h)
     (hM.1 1) 12 ks
 
 open Eo SmtEval Smtm in
@@ -8794,12 +8830,12 @@ open Eo SmtEval Smtm in
 gives the type `T`, in several ways, each with a condition that holds then: none where `T` reaches
 no refined field (`Inox.TypedTerms.plainNames`), and those under which it is not the lowering of a value of a type of the input that is lowered to `T`
 (`Inox.TypedTerms.build`). -/
-def linkAlts (R : InputRead) (r : TermSteps) (L : Link) (T : Ty) (z : SmtTerm) :
-    List (List SmtTerm) :=
+def linkAlts (R : InputRead) (r : TermSteps) (L : Link) (V : Inox.TypedTerms.ValSig) (T : Ty)
+    (z : SmtTerm) : List (List SmtTerm) :=
   let ns := Inox.TypedTerms.plainNames (L.refinements R) (dataOf r)
   (if fieldDataN ns (dataOf r) && fieldTyN ns T then [[]] else []) ++
   (L.μ.map (·.1)).flatMap fun Tin =>
-    if fieldTyOk L.μ Tin T then Inox.TypedTerms.build (linkBuild R r L) 12 false [] [] z
+    if fieldTyOk L.μ Tin T then Inox.TypedTerms.build (linkBuild R r L V) 12 false [] [] z
       (kindOfTy Tin) Tin T
     else []
 
@@ -8816,10 +8852,11 @@ theorem linkAlts_hold {G : Graph} {O : Oracle} (hO : O.Sound)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
+    {V : Inox.TypedTerms.ValSig} (hvals : Inox.TypedTerms.ValsOk (dataOf r) M V.vals)
     {T : Ty} {z : SmtTerm} {w : Value} (hFT : FragTy (dataOf r) T)
     (hwT : HasV (dataOf r) w T) (hwn : NodupV (dataOf r) w)
     (hz : __smtx_model_eval M z = trV (dataOf r) w) :
-    ∀ A ∈ linkAlts R r L T z, (∃ g ∈ A, __smtx_model_eval M g = SmtValue.Boolean true) ∨
+    ∀ A ∈ linkAlts R r L V T z, (∃ g ∈ A, __smtx_model_eval M g = SmtValue.Boolean true) ∨
       ∃ u, trV (dataOf r) u = trV (dataOf r) w ∧ HasV (dataOf r) u T ∧
         ∀ env', O.has_type (linkProgram R r L) env' u T = true := by
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
@@ -8837,9 +8874,9 @@ theorem linkAlts_hold {G : Graph} {O : Oracle} (hO : O.Sound)
   obtain ⟨Tin, -, hA⟩ := List.mem_flatMap.mp hA
   split at hA
   · next hf =>
-    refine (Inox.TypedTerms.build_ok (c := linkBuild R r L) hO hTW hty hw
+    refine (Inox.TypedTerms.build_ok (c := linkBuild R r L V) hO hTW hty hw
       (dataOk_of_check hsrc'.1.1.1.1) (fkOf_ok false _) hpr (Inox.TypedTerms.cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (hM.1 1) 12 _ [] [] [] z
+      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1) 12 _ [] [] [] z
       _ Tin T A
       trivial ⟨w, hwT, hz⟩ hA).imp_right fun ⟨v, v', he, _, hT, hr⟩ => ?_
     exact hL.typed.up Tin T v v' w _ hf hT hr (he.symm.trans hz) hwT
@@ -15804,14 +15841,20 @@ theorem linkPredEval_interps (R : InputRead) (is : List Interpretation) (r : Ter
     linkPredEval { R with interps := is } r L = linkPredEval R r L := by
   simp only [linkPredEval, accepted_interps]; rfl
 
-theorem builtX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    builtX { R with interps := is } r L = builtX R r L := by
+theorem linkVals_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    linkVals { R with interps := is } r L = linkVals R r L :=
+  rfl
+
+theorem builtX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (V : Inox.TypedTerms.ValSig) :
+    builtX { R with interps := is } r L V = builtX R r L V := by
   unfold builtX linkBuild
   rw [linkPredEval_interps]
   rfl
 
-theorem linkAlts_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    linkAlts { R with interps := is } r L = linkAlts R r L := by
+theorem linkAlts_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (V : Inox.TypedTerms.ValSig) :
+    linkAlts { R with interps := is } r L V = linkAlts R r L V := by
   unfold linkAlts linkBuild
   rw [linkPredEval_interps, refs_interps]
   rfl

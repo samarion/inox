@@ -254,7 +254,7 @@ def reflFact (D : List Data) (S : List Sig) (refl : List (Id × Nat × Nat)) (Lc
     Lc.any fun e => match (sigOf e).params, bodyOf e with
       | [(c, C), (p1, T1), (_, T2)], .FunctionInvocation f [] [.Variable q1, .Variable q2] =>
         decide (dn = nm (sigOf e).name) && decide (dT = ((sigOf e).toDef D).ty) &&
-        decide (code = .UConst (nm c) (trT D C)) && tyBeq T1 T2 && noRealB T1 &&
+        decide (code = .UConst (nm c) (trT D C)) && tyBeq T1 T2 && invTyB D T1 &&
         decide (__smtx_typeof a = trT D T1) && q1 == p1 &&
         q2 == ((sigOf e).params[2]?.map Prod.fst).getD p1 && refl.contains (f, 0, 1) &&
         match findSig S f with
@@ -271,7 +271,7 @@ def reflClauses (r : TermSteps) (Lc : List Equation) : List SmtTerm :=
   match Lc with
   | [] => []
   | _ :: _ =>
-    if realFreeB (dataOf r) && dataCheck (dataOf r) then
+    if dataCheck (dataOf r) then
       let refl := reflFns (dataOf r) (sigsR r) (funEqs r)
       if refl.isEmpty then []
       else (r.facts.map __eo_to_smt).filter (reflFact (dataOf r) (sigsR r) refl Lc)

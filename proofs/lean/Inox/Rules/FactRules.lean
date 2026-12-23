@@ -2903,9 +2903,7 @@ private theorem eval_of_foldedE_intended {G : Graph} {O : Oracle} {P : Program}
   dsimp only at hq
   split at hq
   · cases hq
-  · have hR : realFreeB (dataOf r) = true := by
-      cases h : realFreeB (dataOf r) <;> simp_all
-    simp only [List.mem_flatMap] at hq
+  · simp only [List.mem_flatMap] at hq
     obtain ⟨⟨defs, cs⟩, _, hq⟩ := hq
     dsimp only at hq
     split at hq
@@ -2918,7 +2916,7 @@ private theorem eval_of_foldedE_intended {G : Graph} {O : Oracle} {P : Program}
       · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hb
         obtain ⟨d, hd, hf⟩ := List.mem_filterMap.mp hf
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
-        exact foldOf_sound hO hty hS hP hE hR hM (foldOf_of_foldLook hf) (hsat.2 d (hsub hd.2))
+        exact foldOf_sound hO hty hS hP hE hM (foldOf_of_foldLook hf) (hsat.2 d (hsub hd.2))
       · obtain ⟨d, hd, hb⟩ := List.mem_filterMap.mp hb
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
         exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))

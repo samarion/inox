@@ -498,6 +498,7 @@ theorem buildU_ok (hO : O.Sound)
     (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
     (hkey : KeyOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C c.key)
     (hup : Inox.TypedTerms.UpOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT c.up) {Pq : Program} {G : Graph}
+    (hvals : ValsOk c.data M c.vals)
     {CF : Ty → Codes}
     {opn : Id → Bool}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
@@ -516,7 +517,7 @@ theorem buildU_ok (hO : O.Sound)
     unfold buildStepU at hL
     split at hL
     · exact predAlts_ok hO hTW hpr hkd hrec _ _ _ _ _ _ _ _ _ hc hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hup hG hle hcst hcalls hrec
+    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hup hvals hG hle hcst hcalls hrec
         _ _ _ _ _ _ _ _ _ hc hz hL
   intro n
   induction n with
@@ -538,12 +539,13 @@ end Build
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the
 query: those of `builtX`, and under total functions also those of the refinements whose predicates call
 uninterpreted functions. -/
-def typsX (R : InputRead) (r : TermSteps) (L : Link) (ks : List SmtTerm) : List SmtTerm :=
+def typsX (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (ks : List SmtTerm) :
+    List SmtTerm :=
   if R.total && !R.unintTys.isEmpty then
-    let c := linkBuild R r L
+    let c := linkBuild R r L V
     let kd := kindU R c.fk 32
     altsClauses c (buildStepU c kd (buildU c kd 12)) ks
-  else builtX R r L ks
+  else builtX R r L V ks
 
 /-- The clauses of `typsX` hold in the models that agree with the evaluation, where the graph
 interprets the typing symbols by `typingGS`. -/
@@ -556,25 +558,25 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
-    (ks : List SmtTerm) :
-    ∀ c ∈ typsX R r L ks, __smtx_model_eval M c = SmtValue.Boolean true := by
+    {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals) (ks : List SmtTerm) :
+    ∀ c ∈ typsX R r L V ks, __smtx_model_eval M c = SmtValue.Boolean true := by
   unfold typsX
   split
   swap
-  · exact builtX_hold hO hTW hty hsrc hP hG hL hM hw ks
+  · exact builtX_hold hO hTW hty hsrc hP hG hL hM hw hvals ks
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hS := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2
   have hkd : KindsOk O R.program (kindU R (fkOf false R.program) 32) := fun _ _ _ _ h hE =>
     kindU_ok hO hRsp hTW hit (fkOf_ok false _) 32 h hE
-  exact altsClauses_sound (c := linkBuild R r L) hty hw hS
-    (buildU_ok (c := linkBuild R r L) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts
+  exact altsClauses_sound (c := linkBuild R r L V) hty hw hvals
+    (buildU_ok (c := linkBuild R r L V) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
+      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts
       (hM.1 1) 12).2 hG (fun _ h => fnCodes_none h) (hM.1 1) ks
 
-theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    typsX { R with interps := is } r L = typsX R r L := by
+theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (V : ValSig) :
+    typsX { R with interps := is } r L V = typsX R r L V := by
   funext ks
   have hk : ∀ fk n Γ e, kindU { R with interps := is } fk n Γ e = kindU R fk n Γ e := by
     intro fk n
@@ -586,7 +588,7 @@ theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
       rfl
   have hk' : ∀ fk, kindU { R with interps := is } fk 32 = kindU R fk 32 := fun fk =>
     funext fun _ => funext fun _ => hk _ _ _ _
-  have hb : linkBuild { R with interps := is } r L = linkBuild R r L := by
+  have hb : linkBuild { R with interps := is } r L V = linkBuild R r L V := by
     unfold linkBuild
     rw [linkPredEval_interps]
     rfl
