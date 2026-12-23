@@ -1055,7 +1055,7 @@ theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : 
     (cg : Wits) (ω : List (Id × Id)) (env : Env) (e : Expr) (hE : env_types env = []) :
     ∀ p ∈ witsC O (.Program fns cs ss is eqs ft) cg ω env e,
       ∃ T, (p.1, T) ∈ witKeysC fns cg ω e ∧
-        AWitV O (.Program fns cs ss is eqs ft) cg.ek p.2 T (∃ qs b, e = .Forall qs b) := by
+        AWitV O (.Program fns cs ss is eqs ft) cg.ek p.2 T (∀ f tps es, e = .FunctionInvocation f tps es → tps = []) := by
   cases e
   case FunctionInvocation f tps es =>
     simp only [witsC, witKeysC]
@@ -1068,12 +1068,13 @@ theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : 
         | Ok bs =>
           by_cases ht : tps = []
           · simp only [ht, ite_true]
-            exact wits_ty hO hTW cg ω _ _ (fun ⟨_, _, h⟩ => by cases h) (.inr (by simp [env_types, bind_types_nil]))
+            exact wits_ty hO hTW cg ω _ _ (fun _ => by simp [env_types, bind_types_nil])
+              (.inr (by simp [env_types, bind_types_nil]))
           · simp only [ht, ite_false]
             exact fun p hp => by
               obtain ⟨T, hT, hw⟩ := wits_ty hO hTW {} ω _ _
-                (ty0 := ∃ qs b, Expr.FunctionInvocation f tps es = .Forall qs b)
-                (fun ⟨_, _, h⟩ => by cases h) (.inl rfl) p hp
+                (ty0 := ∀ f' tps' es', Expr.FunctionInvocation f tps es = .FunctionInvocation f' tps' es' →
+                  tps' = []) (fun h => absurd (h _ _ _ rfl) ht) (.inl rfl) p hp
               exact ⟨T, hT, hw.imp id (.imp id (.imp id (.imp id fun h => by cases h.1)))⟩
         | _ => simp
     | _ => simp
@@ -1929,7 +1930,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     {cg : Wits} {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])
     (hCg : WitsOk O Ps cg S.kinds Cd)
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
-    (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps cg ω env e, WitL S.cmap C env' p cg ω CT (dataWitI S))
+    (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps cg ω env e,
+      WitL S.cmap C env' p cg ω CT (witInst S (exDK cg.dk e)))
     (hKW : ∀ e ∈ X, KeysIn CT cg (witKeysP Ps cg ω e))
     {qd : Id → Bool} (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s [])))
     {τok : TypGuards} (hTk : TypGuardsOk G O P Ps S C Cd CT B env' τok)
@@ -1972,7 +1974,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             envOk_inline hE hvs hbs
           have hav : argVals O Ps env es = vs := argVals_eq hO h0 (by simp only [fevalA, hvs])
           have hw : ∀ p ∈ wits O Ps cg ω (Env.Env (bind_types tparams [] (env_types env)) bs) body,
-              WitL S.cmap C env' p cg ω CT (dataWitI S) := by
+              WitL S.cmap C env' p cg ω CT (witInst S cg.dk) := by
             intro p hp
             apply hW _ he p
             revert hFS hav

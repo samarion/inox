@@ -214,7 +214,12 @@ side the quantifier is on.
   unfolded to any depth. It is the check of the assumptions that the query makes of the
   variables of the input, in the context of the witnesses. A witness is related to what it is lowered to
   at the kind of its type: through its elements (`ekOf`), or along the type where it has function values
-  inside (`Link.gk`), in `Link.wits`.
+  inside (`Link.gk`), in `Link.wits`. One of a datatype is of the kind of the instance of its sort
+  (`Wits.dk`, `Link.witDK`), also with function values in its fields, except where the quantifier is the
+  body of a call with type arguments (`exDK`).
+- **The typing of a counterexample** may stay a local symbol of the certificate, which unrolls the typing of
+  a function value inside. The source expression is then read with the instance as the certificate means it,
+  with the call of the typing symbol for this guard (`termStepsOfW`).
 
 ## Function values and dispatchers
 
