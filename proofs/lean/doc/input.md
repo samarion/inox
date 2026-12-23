@@ -465,10 +465,11 @@ These types are functions of first-order arguments, tuples, and datatypes that h
 ones included (`PosTy`, `foPosTyCheck`). No oracle is restricted then: `varOracle` admits every closure of the
 encoded program.
 
-A function may give values of a datatype that holds functions. Its encoding then needs more of the datatype:
-the encoded values that relate to typed values are typed, and values are the same where their encodings are
-(`dataSorts_pos` in [`DataResults.lean`](../Inox/DataResults.lean)). `dataSorts` collects the datatypes in
-layers for this: the functions that a datatype holds may give values of the datatypes of the layers before it.
+A function may give values of a datatype that holds functions, also of the one that holds the function, such as
+a stream with a function for its tail (`dataSorts_pos` in [`DataResults.lean`](../Inox/DataResults.lean)).
+The encoded values that relate to typed results are typed, by induction on what a typing needs (`needs_induct`
+in [`Needs.lean`](../Inox/Needs.lean)), and results are the same where their encodings are, by induction on
+the depth at which the semantics compares them. `dataSorts` are the datatypes of the coverage that these cover.
 
 - `checkVars` decides from the certificate that the definitions and the lambdas of the input have
   encodings that type check, that the types of the values of the elements of bags are those of the
@@ -496,8 +497,6 @@ the certificate check doesn't use `varsOf`.
 
 - variables of functions that take functions, and of maps and sets of functions or of datatypes that hold
   some;
-- datatypes that hold functions whose results are of the same datatype, such as a stream with a function for its
-  tail;
 - datatypes with type parameters that hold bags, as arguments of functions, at bit vectors or
   floating-point numbers;
 - sorts with an equality of their own that have type parameters or function fields;

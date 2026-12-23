@@ -2,6 +2,7 @@
 import Inox.BagOwned
 import Inox.BagBase
 import Inox.FnsData
+import Inox.Needs
 
 /-!
 # Encodings of typed values that check are typed
@@ -172,14 +173,25 @@ theorem fieldEnc_subst {tps : List Id} {args : List Ty} (ha : erase_all args = a
     exact fieldAt_enc N hB
   | refine _ _ ih => exact ⟨ih.1, by simpa only [subst_type, erase] using ih.2⟩
 
-/-- The fields of a constructor that relate to typed fields and check are typed. -/
-theorem fields_pair (hO : O.Sound) (hT : O.Answered) {Chk : Ty → Value → Prop} (hCh : ChecksParts P Chk) {tps : List Id} {args : List Ty}
+/-- The typing of a field needs that at the type that its type refines. -/
+theorem field_needs (hT : O.Answered) {Z : Question → Prop} (hZ : NeedsClosed O Z)
+    {pr : Id → Expr → Expr → Prop} {F F' B : Ty} (h : FieldEnc N pr F F' B) {Q : Program} {env : Env}
+    {v : Value} (hz : Z (.has_type Q env v F)) : Z (.has_type Q env v B) := by
+  induction h with
+  | base => exact hz
+  | refine _ _ ih => exact ih (hZ.needs hz (needs_refine hT))
+
+/-- The fields of a constructor that relate to typed fields and check are typed, where this holds of the
+types of `field`. `Z` are questions that the typing of the fields needs, for inductions on these
+(`needs_induct`). -/
+theorem fields_pair (hO : O.Sound) (hT : O.Answered) {Chk : Ty → Value → Prop} (hCh : ChecksParts P Chk)
+    {Z : Question → Prop} (hZ : NeedsClosed O Z) {tps : List Id} {args : List Ty}
     (hl : args.length = tps.length) (ha : erase_all args = args) {m : Nat}
     {pr : Kind → Id → Expr → Expr → Prop} {field : Ty → Kind → Prop}
     (hp : PredsFwd O Ps P N R E T0 S pr (bind_types tps args []) (bind_types tps (encTys N args) []))
     (hup : ∀ {k v v'}, Rel O P N R' E T0 S k v v' → Rel O P N R E T0 S k v v')
     (hfe : ∀ T k, field T k → erase T = T)
-    (hf : ∀ T k, field T k → ∀ v v', sizeOf v' < m → Rel O P N R' E T0 S k v v' →
+    (hf : ∀ T k, field T k → ∀ v v', sizeOf v' < m → Z (.has_type Ps (.Env [] []) v T) → Rel O P N R' E T0 S k v v' →
       O.has_type Ps (.Env [] []) v T = true → Chk (encTy N T) v' →
       O.has_type P (.Env [] []) v' (encTy N T) = true)
     {ps ps' : List Param} {ks : List Kind} (h : FieldsEnc N pr field tps args ps ps' ks) :
@@ -187,12 +199,13 @@ theorem fields_pair (hO : O.Sound) (hT : O.Answered) {Chk : Ty → Value → Pro
       (∀ v' ∈ vs', sizeOf v' < m) →
       Chk (.TupleType (erase_all (subst_types (zip_params tps (encTys N args))
         (param_types ps')))) (.TupleV vs') → ∀ vars vars',
+      Z (.params_have_types Ps (.Env (bind_types tps args []) vars) vs ps) →
       O.params_have_types Ps (.Env (bind_types tps args []) vars) vs ps = true →
       O.params_have_types P (.Env (bind_types tps (encTys N args) []) vars') vs' ps' = true := by
   induction h with
-  | nil => intro _ _ hr _ _ _ _ _; cases hr; exact hT.params_up hO (by simp only [Oracle.rhsWith])
+  | nil => intro _ _ hr _ _ _ _ _ _; cases hr; exact hT.params_up hO (by simp only [Oracle.rhsWith])
   | @cons x x' F F' B k ps ps' ks hF hk _ ih =>
-    intro _ _ hr hs hc vars vars' hv
+    intro _ _ hr hs hc vars vars' hz hv
     cases hr with
     | @tupleCons _ _ w w' ws ws' h1 h2 =>
       simp only [param_types, subst_types, erase_all] at hc
@@ -204,22 +217,28 @@ theorem fields_pair (hO : O.Sound) (hT : O.Answered) {Chk : Ty → Value → Pro
       cases q
       have t0 := field_base hO hT hF t1
       rw [(field_typing hO hT hl hB he Ps vars w).1] at t0
-      have t := hf _ _ hk w w' (hs _ List.mem_cons_self) h1 t0 hc.1
+      have z := field_needs hT hZ hF (hZ.needs hz (needs_params_head hT))
+      have t := hf _ _ hk w w' (hs _ List.mem_cons_self)
+        (hZ.sq z (field_typing hO hT hl hB he Ps vars w).2) h1 t0 hc.1
       refine (params_parts hO hT _ _ _ _ _ _).2 ⟨w', ws', rfl,
         field_fwd hO hT hl hp hF he (hup h1) t vars vars' t1, ?_⟩
-      exact ih h2 (fun v hv => hs v (List.mem_cons_of_mem _ hv)) hc.2 _ _ t2
+      exact ih h2 (fun v hv => hs v (List.mem_cons_of_mem _ hv)) hc.2 _ _
+        (hZ.needs hz (needs_params_tail hT)) t2
 
-/-- A value of a sort that relates to a typed value and checks is typed, where its fields are. -/
-theorem sort_pair (hO : O.Sound) (hT : O.Answered) {Chk : Ty → Value → Prop} (hCh : ChecksParts P Chk) {s : Id} {args : List Ty} {k : Kind}
+/-- A value of a sort that relates to a typed value and checks is typed, where its fields are. `Z` is as in
+`fields_pair`. -/
+theorem sort_pair (hO : O.Sound) (hT : O.Answered) {Chk : Ty → Value → Prop} (hCh : ChecksParts P Chk)
+    {Z : Question → Prop} (hZ : NeedsClosed O Z) {s : Id} {args : List Ty} {k : Kind}
     {tps : List Id} {m : Nat} {pr : Kind → Id → Expr → Expr → Prop} {field : Ty → Kind → Prop}
     (h : SortEnc Ps P N S pr field s args k tps) (he : erase_all args = args)
     (hp : PredsFwd O Ps P N R E T0 S pr (bind_types tps args []) (bind_types tps (encTys N args) []))
     (hI : InvFwd O Ps P N R E T0 S s args k)
     (hup : ∀ {k v v'}, Rel O P N R' E T0 S k v v' → Rel O P N R E T0 S k v v')
     (hfe : ∀ T k, field T k → erase T = T)
-    (hf : ∀ T k, field T k → ∀ v v', sizeOf v' < m → Rel O P N R' E T0 S k v v' →
+    (hf : ∀ T k, field T k → ∀ v v', sizeOf v' < m → Z (.has_type Ps (.Env [] []) v T) → Rel O P N R' E T0 S k v v' →
       O.has_type Ps (.Env [] []) v T = true → Chk (encTy N T) v' →
       O.has_type P (.Env [] []) v' (encTy N T) = true) {v v' : Value} (hs : sizeOf v' < m + 1)
+    (hz : ∀ {r}, Needs O (.has_type Ps (.Env [] []) v (.ADTType s args)) r → Z r)
     (hr : Rel O P N R' E T0 S k v v') (hv : O.has_type Ps (.Env [] []) v (.ADTType s args) = true)
     (hc : Chk (.ADTType s (encTys N args)) v') :
     O.has_type P (.Env [] []) v' (.ADTType s (encTys N args)) = true := by
@@ -244,6 +263,7 @@ theorem sort_pair (hO : O.Sound) (hT : O.Answered) {Chk : Ty → Value → Prop}
     unfold InvFwd at hI
     generalize S.invs s = I at hS hP hI
     have hr' := hup hr
+    have hz' := fun {ps} (hc : CtorDef Ps c s ps) => hz (needs_adt hT h.sortS hc)
     rcases Ps with ⟨fsS, csS, ssS, isS, eqS, ftS⟩
     rcases P with ⟨fsP, csP, ssP, isP, eqP, ftP⟩
     obtain ⟨s3, eqf, hss⟩ := hS
@@ -254,7 +274,7 @@ theorem sort_pair (hO : O.Sound) (hT : O.Answered) {Chk : Ty → Value → Prop}
     rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) hv)] at hv'
     simp only [hss, hcs, env_types, r0, Bool.and_eq_true] at hv'
     obtain ⟨-, hpar, hi⟩ := hv'
-    have t := fields_pair (R := R) hO hT hCh h.len he hp hup hfe hf hF (hrel ks hk) size hvc [] [] hpar
+    have t := fields_pair (R := R) hO hT hCh hZ h.len he hp hup hfe hf hF (hrel ks hk) size hvc [] [] (hz' ⟨c1, hcs⟩) hpar
     refine hT.has_type_up hO ?_
     have e1 : erase_all (encTys N args) = encTys N args := by rw [erase_all_enc, he]
     simp only [Oracle.rhsWith, hcp, hssP, env_types, r0, e1, decide_true, Bool.true_and, Bool.and_eq_true,
@@ -321,8 +341,8 @@ theorem pairTy_typed (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     intro _ v v' hs' hr hv hc
     obtain ⟨ha, tps, hE⟩ := hG s args k h
     simp only [encTy] at hc ⊢
-    exact sort_pair hO hT .valChecks hE ha (hp s args k tps h hE.len) (hI s args k h) hup (fun _ _ h => h.2)
-      (fun T k h v v' hs hr hv hc => ihm h.1 h.2 hs hr hv hc) hs' hr hv hc
+    exact sort_pair hO hT .valChecks .true hE ha (hp s args k tps h hE.len) (hI s args k h) hup (fun _ _ h => h.2)
+      (fun T k h v v' hs _ hr hv hc => ihm h.1 h.2 hs hr hv hc) hs' (fun _ => trivial) hr hv hc
   | elem h _ =>
     intro _ v v' _ hr hv hc
     cases hr with

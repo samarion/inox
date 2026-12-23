@@ -124,16 +124,10 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Instance) (LC 
     cases R0.total <;> rfl
   have h11 : dataSorts C ({ R0 with interps := is } : InputRead).program Re.program =
       dataSorts C R0.program Re.program := by
-    have a : fnRefs C ({ R0 with interps := is } : InputRead).program Re.program =
-      fnRefs C R0.program Re.program := by unfold fnRefs; rfl
-    have b : ∀ refs base F, sortInvCheck C refs base ({ R0 with interps := is } : InputRead).program Re.program F =
-      sortInvCheck C refs base R0.program Re.program F := fun _ _ _ => rfl
-    have c : ∀ F refs, nextSorts C refs ({ R0 with interps := is } : InputRead).program Re.program F =
-      nextSorts C refs R0.program Re.program F := fun _ _ =>
-        congrArg (fun p => keepAll p _ _) (funext fun F => b _ _ F)
+    have a : fnRefs C ({ R0 with interps := is } : InputRead).program Re.program = fnRefs C R0.program Re.program := by unfold fnRefs; rfl
     unfold dataSorts
     rw [a]
-    exact congrArg (fun p => growList p _ _) (funext fun F => c F _)
+    exact congrArg (fun p => keepAll p _ _) rfl
   have h10 : ∀ F, unintInterpsCheck C F { R0 with interps := is } Re = unintInterpsCheck C F R0 Re :=
     fun _ => rfl
   unfold checkVars varsChecks
@@ -192,16 +186,10 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Instance) 
     simp only [elemsCheck, pairAt, h0, hr]
   have h11 : dataSorts C R0.program ({ Re with interps := js } : InputRead).program =
       dataSorts C R0.program Re.program := by
-    have a : fnRefs C R0.program ({ Re with interps := js } : InputRead).program =
-      fnRefs C R0.program Re.program := by unfold fnRefs; rfl
-    have b : ∀ refs base F, sortInvCheck C refs base R0.program ({ Re with interps := js } : InputRead).program F =
-      sortInvCheck C refs base R0.program Re.program F := fun _ _ _ => rfl
-    have c : ∀ F refs, nextSorts C refs R0.program ({ Re with interps := js } : InputRead).program F =
-      nextSorts C refs R0.program Re.program F := fun _ _ =>
-        congrArg (fun p => keepAll p _ _) (funext fun F => b _ _ F)
+    have a : fnRefs C R0.program ({ Re with interps := js } : InputRead).program = fnRefs C R0.program Re.program := by unfold fnRefs; rfl
     unfold dataSorts
     rw [a]
-    exact congrArg (fun p => growList p _ _) (funext fun F => c F _)
+    exact congrArg (fun p => keepAll p _ _) rfl
   have h9 : ∀ F, unintInterpsCheck C F R0 { Re with interps := js } = unintInterpsCheck C F R0 Re :=
     fun _ => rfl
   unfold checkVars varsChecks
