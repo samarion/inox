@@ -139,9 +139,15 @@ theorem map_up {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps
   obtain ⟨_, _, _, _, he, hA', hB', -, -, hKI, hd, hes⟩ := hasV_map hw
   cases he
   obtain ⟨a1, b1, ys, dv, rfl, -, -, hdv, hys, -⟩ := (has_type_map hO hTW).mp hv
-  cases v' <;> simp only [VK] at hk
-  rename_i a2 b2 ys' dv'
-  obtain ⟨hkd, -, hk1, -⟩ := hk
+  obtain ⟨a2, b2, ys', dv', rfl, -⟩ := vk_map hk
+  have hpA := fun (x : Value) (h : HasV D x A) =>
+    isPrim_ofV (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hA h).2
+  have hpB := fun (x : Value) (h : HasV D x (stripRefs B)) =>
+    isPrim_ofV (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hB h).2
+  obtain ⟨hkd, -, hk1, -⟩ := lookRel_of_prims h1 h2 (fun a b hm =>
+      ⟨hpA a (collPrim_hasV hO hA (hys a b hm).1),
+        hpB b (collPrim_hasV hO hB (has_type_stripRefs hO hTW (hys a b hm).2))⟩)
+    (hpB dv (collPrim_hasV hO hB (has_type_stripRefs hO hTW hdv))) hk
   cases vk_primLike_eq h2 hkd
   have hdV : HasV D dv (stripRefs B) := collPrim_hasV hO hB (has_type_stripRefs hO hTW hdv)
   simp only [trV, Smtm.SmtValue.Map.injEq] at ht
@@ -298,19 +304,7 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
       exact hA'
     · rintro _ ⟨⟩
       exact hB'
-    · simp only [VK]
-      have hm : ∀ a, q.ofV (mget es d a) := fun a => by
-        rcases mget_mem es d a with h | ⟨_, hm, -⟩
-        · rw [h]; exact hdk.2
-        · exact (hbe _ _ hm).2
-      have hk : ∀ a ∈ entryKeys es, p.ofV a := fun a ha => by
-        obtain ⟨w, hm⟩ := entryKeys_mem ha
-        exact (hae _ _ hm).2
-      exact ⟨vk_pk.mpr ⟨hdk.2, rfl⟩,
-        fun a ha _ => ⟨a, vk_pk.mpr ⟨hk a ha, rfl⟩, vk_pk.mpr ⟨hm a, rfl⟩⟩,
-        fun a ha => ⟨a, .prim (isPrim_ofV (hk a ha)), vk_pk.mpr ⟨hk a ha, rfl⟩,
-          vk_pk.mpr ⟨hm a, rfl⟩⟩,
-        fun a b hab => ⟨b, vk_pk.mpr ⟨(hbe a b hab).2, rfl⟩⟩⟩
+    · exact vk_mmap_self (fun a b hab => ⟨(hae a b hab).2, (hbe a b hab).2⟩) hdk.2
   · cases hT
 
 end Inox.Joined

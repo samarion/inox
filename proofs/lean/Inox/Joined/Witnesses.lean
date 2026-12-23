@@ -2719,7 +2719,7 @@ theorem gfPred_sound {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S
       obtain ⟨⟨⟨⟨rfl, rfl⟩, hkp⟩, hha⟩, hlow⟩ := h
       rcases hws : eval_list O Ps true f0 E as with ws | _ | _
       · rw [eval_unint_sem hO hws] at hf0
-        have htup := hRH _ _ hha _ _ (show eval O Ps true f0 _ (.Tuple as) = .Ok (.TupleV ws) by
+        obtain ⟨_, htup⟩ := hRH.value _ _ hha _ _ (show eval O Ps true f0 _ (.Tuple as) = .Ok (.TupleV ws) by
           rw [eval, hws])
         obtain ⟨hh, t', rt, N, hm⟩ := hL _ _ _ _ _ hlow htup
         obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt

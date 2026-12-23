@@ -88,7 +88,9 @@ theorem ofTys_forall : ∀ {fs : List Param} {vs : List Value},
 
 /-- The values of a type that has a kind are of the kind. -/
 theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
-    (hC : ∀ As B g ps b e, cg (erase (.FunctionType As B)) = some g → Cd g (.ClosureV ps b e)) :
+    (hC : ∀ As B g ps b e, cg (erase (.FunctionType As B)) = some g → Cd g (.ClosureV ps b e))
+    (hCd : ∀ s tps c vtps vs, OfTy cs ss (.ADTType s tps) (.ADTV c vtps vs) →
+      Cd.data (.ADTV c vtps vs)) :
     ∀ (n : Nat) (x : Value) (A : Ty), sizeOf x < n → OfTy cs ss A x → ∀ {k : LK},
       kA τ dom nm cg A = some k → Lowered.Has T Cd k x
   | 0, _, _, h, _, _, _ => absurd h (Nat.not_lt_zero _)
@@ -104,7 +106,7 @@ theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
         simp only [kAs] at h1
         split at h1 <;> cases h1
         next hk1 hks =>
-        exact .cons (kA_has hT hC n y A (hs _ (.head _)) h hk1)
+        exact .cons (kA_has hT hC hCd n y A (hs _ (.head _)) h hk1)
           (ih _ (fun z hz => hs z (.tail _ hz)) hks)
     induction A using bareTy.induct with
     | case1 y A p ih =>
@@ -145,7 +147,7 @@ theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
       omega
     | @set A A' xs h he hn =>
       obtain ⟨k, hkk, rfl⟩ := Option.map_eq_some_iff.mp hk
-      refine .mset (fun y hy => kA_has hT hC n y A ?_ (h y hy) hkk) (fun T hT => by cases hT; exact he)
+      refine .mset (fun y hy => kA_has hT hC hCd n y A ?_ (h y hy) hkk) (fun T hT => by cases hT; exact he)
         (prims_distinct_ofTy h hn)
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.SetV.sizeOf_spec] at hsz
@@ -159,9 +161,9 @@ theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
         have := List.sizeOf_lt_of_mem h
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
-      exact .mmap (fun a b hm => kA_has hT hC n a A (hs a b hm).1 (h1 a b hm) hk1)
-        (fun a b hm => kA_has hT hC n b B (hs a b hm).2 (h2 a b hm) hk2)
-        (kA_has hT hC n d B (by omega) hd hk2) (fun T hT => by cases hT; exact hA)
+      exact .mmap (fun a b hm => kA_has hT hC hCd n a A (hs a b hm).1 (h1 a b hm) hk1)
+        (fun a b hm => kA_has hT hC hCd n b B (hs a b hm).2 (h2 a b hm) hk2)
+        (kA_has hT hC hCd n d B (by omega) hd hk2) (fun T hT => by cases hT; exact hA)
         (fun T hT => by cases hT; exact hB) (prims_distinct_ofTy (fun x hm => by
           obtain ⟨w, hw⟩ := entryKeys_mem hm; exact h1 x w hw) hn)
     | @adt c s tps fs vs tparams inv eq hc hs hlen hvs vtps he =>
@@ -172,6 +174,7 @@ theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
       obtain ⟨ks, hks, hK⟩ := hT.fwd s tps hd c fs hc
       refine .data hK (has_tuple_of (hl _ _ ks (fun y hy => ?_) (forall_ofTys hvs)
         (by simpa only [fieldsAt, hc, hs] using hks)))
+        (hCd _ _ _ _ _ (.adt hc hs hlen hvs rfl))
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.ADTV.sizeOf_spec] at hsz
       omega

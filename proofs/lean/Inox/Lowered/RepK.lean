@@ -66,6 +66,13 @@ theorem vk_canonD (hr : C.Plain)
 theorem vk_leftD (hr : C.Plain) (k : LK) : LeftD fun x x' => VK K C k x x' CT := fun x y x' h he =>
   (vk_own hr).mpr (Own.vk_leftD k x y x' ((vk_own hr).mp h) he)
 
+/-- Where no representatives are chosen, maps are lowered as their lookups are. -/
+theorem vk_mmap_plain (hr : C.Plain) {A0 B0 : Option Ty} {k w : LK} {A B A' B' : Ty}
+    {xs ys : List MapEntry} {d e : Value} :
+    VK K C (.mmap A0 B0 k w) (.MapV A B xs d) (.MapV A' B' ys e) CT ↔
+      LookRel (fun x y => VK K C k x y CT) (fun x y => VK K C w x y CT) xs d ys e := by
+  simp only [vk_own hr, Own.VK]
+
 mutual
 /-- What a value is lowered to with its representatives is one of its lowerings. -/
 theorem vr_unfactor : ∀ {v w v' : Value}, RepV C.rep v w → VR K C.flat w v' → VR K C v v'
