@@ -5365,7 +5365,13 @@ def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sex
     | _ => []
   (unintsOf definitions).filter (fun (f, _, _) => !called f) ++ definitions.filterMap fun
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
-      if !called f && constraints.all (parUsesOk f tps ps vars 1000) then some (f, ps, ret) else none
+      -- its own declaration doesn't make it called: a generic function of sets, maps or tuples
+      -- is one of function values at the sorts that the input takes it at
+      let others := definitions.filter fun
+        | .expr [.atom "declare-fun", .expr [.atom "par", _, .expr (.atom g :: _)]] => g != f
+        | _ => true
+      if !calledIn (others ++ input.flatMap (restrictions 1000)) f &&
+          constraints.all (parUsesOk f tps ps vars 1000) then some (f, ps, ret) else none
     | _ => none
 
 /-- The body that `n` checks of refinements of its value wrap, with their variables and predicates,
@@ -6032,7 +6038,7 @@ def readInputKinds (certificate : Sexp) :
           .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
         some (f, tps.filterMap (fun | .atom a => some a | _ => none), ps, ret)
       | _ => none
-    if ps.isEmpty || !called f then none
+    if ps.isEmpty || !called f || us.contains f then none
     -- a refinement of the result may call the functions of the input
     let U ← match ret with
       | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
