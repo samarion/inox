@@ -511,6 +511,55 @@ theorem perL_trans {Ts : List Ty} {xs ys zs : List Value} (h1 : PerL S Ts xs ys)
   perL_iff_relL.2 (relL_imp (fun T _ _ _ h => let ⟨_, h1, h2⟩ := h; perT_trans T _ _ _ h1 h2)
     (relL_comp (perL_iff_relL.1 h1) (perL_iff_relL.1 h2)))
 
+/-- A relation of values of types of `perTy` that a step keeps, with arguments related by `PerT`,
+relates values that `PerT` relates. -/
+theorem perT_coind (C : Ty → Value → Value → Prop)
+    (hC : ∀ T a b, C T a b → perTy P T = true ∧ PerF S (PerT S) C T a b) {T : Ty} {a b : Value}
+    (h : C T a b) : PerT S T a b := by
+  refine ⟨(hC _ _ _ h).1, lev_coind (fun T' a b => C T' a b ∧ rk P T' < rk P T + 1)
+    (fun T a b h => ?_) ⟨h, Nat.lt_succ_self _⟩⟩
+  obtain ⟨h, hk⟩ := h
+  obtain ⟨hT, u⟩ := hC _ _ _ h
+  cases T
+  case FunctionType Ts U =>
+    obtain ⟨hTs, hU, hrU⟩ := perTy_rk_fn hT
+    simp only [PerF] at u ⊢
+    exact ⟨u.1, u.2.1, fun xs ys hl => (u.2.2 xs ys (perL_iff_relL.1 (perL_of_relL (fun T hm =>
+      ⟨(hTs T hm).1, by have := (hTs T hm).2; omega⟩) hl))).mono fun r s h => ⟨h, by omega⟩⟩
+  case TupleType Ts =>
+    have hTs := perTy_rk_tuple hT
+    simp only [PerF] at u ⊢
+    obtain ⟨xs, ys, ha, hb, u⟩ := u
+    exact ⟨xs, ys, ha, hb, relL_imp (fun T hm _ _ h => ⟨h, by have := (hTs T hm).2; omega⟩) u⟩
+  case ADTType s tps =>
+    simp only [PerF] at u ⊢
+    refine u.imp id fun u => ⟨u.1, ?_⟩
+    obtain ⟨c, xs, ys, Fs, ha, hb, hF, u'⟩ := u.2
+    have hFs := perTy_rk_adt hT u.1 hF
+    exact ⟨c, xs, ys, Fs, ha, hb, hF,
+      relL_imp (fun F hm _ _ h => ⟨h, by have := (hFs F hm).2; omega⟩) u'⟩
+  all_goals simpa only [PerF] using u
+
+/-- `PerT` is kept by its step. -/
+theorem perT_unfold {T : Ty} {a b : Value} (h : PerT S T a b) : PerF S (PerT S) (PerT S) T a b := by
+  cases T
+  case FunctionType Ts U =>
+    have h := perT_fn h
+    simp only [PerF]
+    exact ⟨h.1, h.2.1, fun xs ys hl => h.2.2 xs ys (perL_iff_relL.2 hl)⟩
+  case TupleType Ts =>
+    obtain ⟨xs, ys, ha, hb, h⟩ := perT_tuple.1 h
+    simp only [PerF]
+    exact ⟨xs, ys, ha, hb, perL_iff_relL.1 h⟩
+  case ADTType s tps =>
+    simp only [PerF]
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+    · obtain ⟨-, c, xs, ys, Fs, ha, hb, hF, h⟩ := (perT_adt hf).1 h
+      exact .inr ⟨rfl, c, xs, ys, Fs, ha, hb, hF, perL_iff_relL.1 h⟩
+    · exact .inl ⟨hf, (perT_fo_iff hf (fun _ h => by cases h)).1 h⟩
+  all_goals simp only [PerF]; exact (perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
+    (fun _ _ h => by cases h)).1 h
+
 /-! ## The typed relation with a leaf relation alone -/
 
 /-- `PerT` as the leaf relation, which alone relates closures. -/
