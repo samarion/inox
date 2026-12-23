@@ -195,9 +195,6 @@ private theorem lookup_size : ∀ {vars : List Binding} {x : Id} {a : Value},
     · cases h; simp; omega
     · have := lookup_size h; simp; omega
 
-private theorem prim_base {v : Value} {t : Ty} (h : prim_has_type v t = true) : base_value t v = true := by
-  cases t <;> cases v <;> simp_all [prim_has_type, base_value]
-
 /-- **A value that checks at a type of `D` has the annotation `Ann`.** -/
 theorem ann_of_checks {D : Ty → Prop}
     (hH : AnnHooks O P N R E T0 S K fs cs ss is' eqv ft gt L Q QL D) :
@@ -236,7 +233,7 @@ theorem ann_of_checks {D : Ty → Prop}
       | none => simp [hft] at hc
       | some fts =>
         simp only [hft, Bool.and_eq_true, decide_eq_true_eq] at hc
-        obtain ⟨rfl, hcs⟩ := hc
+        obtain ⟨⟨rfl, -⟩, hcs⟩ := hc
         obtain ⟨-, hcs⟩ := values_check_mem hcs
         obtain ⟨hn, hg⟩ := hH.adtEnc s tps hD
         refine .adt s tps c _ xs hn hg fun fts' hft' p hp => ?_
@@ -254,7 +251,7 @@ theorem ann_of_checks {D : Ty → Prop}
     | SetV a xs =>
       have hc0 := hc
       simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
-      obtain ⟨⟨he, hcs⟩, -⟩ := hc
+      obtain ⟨⟨he, -⟩, hcs⟩ := hc
       obtain ⟨hu, hn⟩ := hH.set u hD
       refine .set u a xs (by rw [he]; exact hn) fun x hx => hrec x ?_ u hu (all_checks_mem hcs x hx)
       have := List.sizeOf_lt_of_mem hx
@@ -265,7 +262,7 @@ theorem ann_of_checks {D : Ty → Prop}
     | BagV a xs =>
       have hc0 := hc
       simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
-      obtain ⟨⟨⟨-, -⟩, hcs⟩, -⟩ := hc
+      obtain ⟨⟨-, -⟩, hcs⟩ := hc
       obtain ⟨hu, hok, ht⟩ := hH.bag u a xs hD hc0
       refine .bag u a xs hok ht fun x k hx => hrec x ?_ u hu (bag_check_mem hcs x k hx).2
       have := List.sizeOf_lt_of_mem hx
@@ -275,7 +272,7 @@ theorem ann_of_checks {D : Ty → Prop}
     cases v with
     | MapV ka wa xs d =>
       simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
-      obtain ⟨⟨⟨hka, hwa⟩, hcs, hd⟩, -⟩ := hc
+      obtain ⟨⟨⟨hka, hwa⟩, -⟩, hcs, hd⟩ := hc
       obtain ⟨hk, hw, hnk, hnw⟩ := hH.map k w hD
       refine .map k w ka wa xs d (by rw [hka]; exact hnk) (by rw [hwa]; exact hnw)
         (fun a b hx => hrec a ?_ k hk (map_checks_mem hcs a b hx).1)
@@ -303,10 +300,8 @@ theorem ann_of_checks {D : Ty → Prop}
       simp only [Value.ClosureV.sizeOf_spec, Env.Env.sizeOf_spec]; omega
     | _ => simp [value_checks] at hc
   | _ =>
-    simp only [value_checks] at hc
-    first
-    | exact .base _ v (prim_base hc)
-    | exact .base _ v hc
+    simp only [value_checks, Bool.and_eq_true] at hc
+    exact .base _ v hc.1
 
 end
 

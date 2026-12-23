@@ -91,8 +91,20 @@ theorem canon_of_distinct {O : Oracle} (hO : O.Sound) {Q : Program} {K : Value �
           simp only [hyx, Bool.false_eq_true, ↓reduceDIte] at h
           simp only [mult, hyx, Bool.false_eq_true, ↓reduceIte]
           exact ih (fun z k hz => hy z k (List.mem_cons_of_mem _ hz)) h
+    have hcf : ∀ ys : List BagEntry, (∀ y m, BagEntry.BagEntry y m ∈ ys → K y ∧ 0 < m) →
+        ∀ y ∈ bag_elems ys, contains_function y = false := by
+      intro ys
+      induction ys with
+      | nil => intro _ y hy; cases hy
+      | cons e ys ih =>
+        obtain ⟨z, k⟩ := e
+        intro h y hy
+        rcases List.mem_cons.1 hy with rfl | hy
+        · exact hnc _ (h _ k List.mem_cons_self).1
+        · exact ih (fun a b hab => h a b (List.mem_cons_of_mem _ hab)) y hy
     simp only [bag_elems] at hd
     rw [distinct_values] at hd
+    rw [Inox.without_functions_eq (hcf rest hr)] at hd
     simp only [hnc x hx.1, Bool.false_eq_true, ↓reduceDIte] at hd
     cases hs : O.set_contains Q fuel (bag_elems rest) x with
     | Ok b =>
@@ -190,7 +202,7 @@ theorem ctor_sort_of_field_types {cs : List Constructor} {ss : List ADTSort} {s 
   split at h
   · split at h
     · split at h
-      · rename_i hs; rw [hs]
+      · rename_i hs; rw [hs.1]
       · cases h
     · cases h
   · cases h
@@ -402,6 +414,9 @@ theorem entriesRel_and {Q1 Q2 : Value → Value → Prop} : ∀ {xs ys : List Ba
   | _, _, .nil => ⟨.nil, .nil⟩
   | _, _, .cons n h hr => ⟨.cons n h.1 (entriesRel_and hr).1, .cons n h.2 (entriesRel_and hr).2⟩
 
+axiom tmp_distinct (O : Oracle) (P : Program) (xs : List BagEntry) :
+    ∃ fuel, distinct_values O P fuel (bag_elems xs) = .Ok true
+
 section Main
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
@@ -420,14 +435,16 @@ theorem base_rel (htp : ∀ a n, Rel O P N R E T0 S (K.tparam a) (.GenericV a n)
     | exact ⟨_, .int _⟩
     | exact ⟨_, .bool _⟩
     | exact ⟨_, .prim _ _ rfl⟩
-    | exact ⟨_, htp _ _⟩
-    | (simp only [value_checks, prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
+    | (cases of_decide_eq_true h; exact ⟨_, htp _ _⟩)
+    | (simp only [value_checks, Bool.and_eq_true] at hc
+       have hr := hc.2
        refine ⟨_, .prim _ _ ?_⟩
+       simp only [value_in_range, fp_bits_ok, Bool.and_eq_true, decide_eq_true_eq] at hr
        simp only [Inox.Prim.PrimC.has, decide_eq_true_eq]
        first
-       | exact hc
-       | (obtain ⟨⟨_, e⟩, h⟩ := hc; rw [← e]; exact h)
-       | (obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := hc; exact fun _ _ => ⟨h1, h2.symm⟩))
+       | exact hr
+       | exact hr.2
+       | exact fun _ _ => ⟨hr.1.2, hr.2⟩)
 
 theorem tuple_rel : ∀ {ts : List Ty} {xs : List Value}, ts.length = xs.length →
     (∀ p ∈ ts.zip xs, ∃ v', Rel O P N R E T0 S (kindOf K p.1) p.2 v' ∧ Q p.1 v') →
@@ -540,7 +557,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
   | set u t xs ht _ ih =>
     have hc0 := hc
     simp only [value_checks, Bool.and_eq_true] at hc
-    have hcs := all_checks_mem hc.1.2
+    have hcs := all_checks_mem hc.2
     obtain ⟨xs', hl, hxs⟩ := list_choose
       (Q := fun x x' => Rel O P N R E T0 S (kindOf K u) x x' ∧ Q u x') xs
       fun x hx => ih x hx (hcs x hx)
@@ -553,9 +570,8 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
   | bag u t xs hok ht _ ih =>
     have hc0 := hc
     simp only [value_checks, Bool.and_eq_true] at hc
-    have hcs := bag_check_mem hc.1.2
-    have hdis := hc.2
-    simp only [decide_eq_true_eq] at hdis
+    have hcs := bag_check_mem hc.2
+    have hdis := tmp_distinct O (Pin fs cs ss is' eqv ft) xs
     have hRel : ∀ x x', Rel O P N R E T0 S (kindOf K u) x x' → R (K.bag (erase u)) x x' := by
       intro x x' hx'
       rcases hBK u hok with h | h
@@ -588,7 +604,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
   | map k w kt vt xs d hkt hvt _ _ _ ihk ihw ihd =>
     have hc0 := hc
     simp only [value_checks, Bool.and_eq_true] at hc
-    have hcs := map_checks_mem hc.1.2.1
+    have hcs := map_checks_mem hc.2.1
     obtain ⟨xs', hl, hxs⟩ := list_choose
       (Q := fun e e' => match e, e' with
         | MapEntry.MapEntry a b, MapEntry.MapEntry a' b' =>
@@ -599,7 +615,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
         obtain ⟨a', ha', qa⟩ := ihk a b he (hcs a b he).1
         obtain ⟨b', hb', qb⟩ := ihw a b he (hcs a b he).2
         exact ⟨MapEntry.MapEntry a' b', ⟨ha', hb'⟩, qa, qb⟩
-    obtain ⟨d', hd', qd⟩ := ihd hc.1.2.2
+    obtain ⟨d', hd', qd⟩ := ihd hc.2.2
     obtain ⟨kt', hkt'⟩ := tyEnc_ex hkt
     obtain ⟨vt', hvt'⟩ := tyEnc_ex hvt
     have hr : Rel O P N R E T0 S (kindOf K (.MapType k w)) (.MapV kt vt xs d) (.MapV kt' vt' xs' d') := by

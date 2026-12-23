@@ -224,8 +224,8 @@ def exactCheck (S : CSig) (T0 : Nat → Ty) (D : Nat → Bool) : Nat → Ty → 
     (flatTyCheck T && kindEq k (pureKind S.sig.paramKind T)) ||
     match k with
     | .elem i => tyEq (T0 i) T && exactCheck S T0 D n T (elemKindAt S i)
-    | .int => match T with
-      | .TypeParameter _ => true
+    | .other a => match T with
+      | .TypeParameter b => a == b
       | _ => false
     | .bag i => match T with
       | .BagType A => tyEq (T0 i) A && D i && exactCheck S T0 D n A (elemKindAt S i)
@@ -254,7 +254,8 @@ theorem exactCheck_sound {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool} :
       cases tyEq_eq h.1
       exact .elem (exactCheck_sound n h.2)
     · split at h
-      · exact .tparam _
+      · cases eq_of_beq h
+        exact .tparam _
       · cases h
     · split at h
       · simp only [Bool.and_eq_true] at h
@@ -463,8 +464,10 @@ theorem adt_checks {s c : Id} {tparams : List Id} {tps vtps : List Ty} {xs : Lis
     simp only [hl] at h
     by_cases he : s2 = s
     · subst he
-      simp only [dite_true, Bool.and_eq_true, decide_eq_true_eq] at h
-      exact ⟨fields, ⟨c1, hl⟩, h.1, L, .TupleV ws, (Inox.Equivalent.eqv_iff _ _).2 ⟨ws, rfl, hE⟩,
+      by_cases har : same_arity tparams tps = true
+      case neg => simp [har] at h
+      simp only [har, and_self, dite_true, Bool.and_eq_true, decide_eq_true_eq] at h
+      exact ⟨fields, ⟨c1, hl⟩, h.1.1, L, .TupleV ws, (Inox.Equivalent.eqv_iff _ _).2 ⟨ws, rfl, hE⟩,
         by simpa only [value_checks] using h.2⟩
     · simp [he] at h
   all_goals simp [hl] at h
@@ -620,8 +623,8 @@ def checkedCheck (S : CSig) (T0 : Nat → Ty) (D : Nat → Bool) (F : List (Id �
       | _ => false) ||
     match k with
     | .elem i => tyEq (T0 i) T && checkedCheck S T0 D F n T (elemKindAt S i)
-    | .int => match T with
-      | .TypeParameter _ => true
+    | .other a => match T with
+      | .TypeParameter b => a == b
       | _ => false
     | .bag i => match T with
       | .BagType A => tyEq (T0 i) A && D i && checkedCheck S T0 D F n A (elemKindAt S i)
@@ -661,7 +664,8 @@ theorem checkedCheck_sound {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool} {F : 
       cases tyEq_eq h.1
       exact .elem (checkedCheck_sound n h.2)
     · split at h
-      · exact .tparam _
+      · cases eq_of_beq h
+        exact .tparam _
       · cases h
     · split at h
       · simp only [Bool.and_eq_true] at h
