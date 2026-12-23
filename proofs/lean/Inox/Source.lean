@@ -300,8 +300,10 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | _ => .Error
 
 /-- The other parameters of the universal quantifier of which `r` is what one of them, negated, is
-said to exist for, and its body: those of a quantifier that is the body of another are parameters of
-the one quantifier over both. -/
+said to exist for, and its body: those of a quantifier that is the body of another, or the conclusion
+of an implication that is, are parameters of the one quantifier over both. The quantifiers that the
+query assumes are what the input is checked to give (`Inox.Joined.holdsCheck`), so any reading of
+them is fine that the instances of the certificate are instances of. -/
 def backExG (tl : List native_String) (al : BackHints) (gl : List native_String) :
     SmtTerm → List Param × Expr
   | .exists s T r =>
@@ -309,6 +311,7 @@ def backExG (tl : List native_String) (al : BackHints) (gl : List native_String)
     (.Param (idOf s) (tyOf tl T) :: ps, b)
   | .not b => match backG tl al gl b with
     | .Forall ps q => (ps, q)
+    | .PropImplies p (.Forall ps q) => (ps, .Implies p q)
     | e => ([], e)
   | _ => ([], .Error)
 
