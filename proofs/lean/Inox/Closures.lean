@@ -1,3 +1,4 @@
+import Inox.ParamFacts
 import Inox.Simplified
 import Inox.Steps.Table
 
@@ -2083,8 +2084,26 @@ theorem refinesG_IfExpr_1 {Fs : List Fact} {G : List (Id × Expr)} {c c' a b : E
     | _ => simp at hv
   | _ => rw [hcv] at hv; cases hv
 
+/-- A fact added to those that hold. -/
+theorem holds_app {Fs : List Fact} {fuel : Int} {env : Env} {g : Fact}
+    (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (hg : g.Holds O P fuel env) :
+    ∀ f ∈ Fs ++ [g], f.Holds O P fuel env := by
+  intro f hf
+  rcases List.mem_append.mp hf with hf | hf
+  · exact hF f hf
+  · rw [List.mem_singleton.mp hf]; exact hg
+
+theorem holds_true {fuel : Int} {env : Env} {c : Expr}
+    (h : feval_bool noGraph O P fuel env c = .Ok true) : (Fact.holds c).Holds O P fuel env :=
+  eval_bool_ok.mp h
+
+theorem holds_false {fuel : Int} {env : Env} {c : Expr}
+    (h : feval_bool noGraph O P fuel env c = .Ok false) :
+    (Fact.holds (.Not c)).Holds O P fuel env := by
+  simp only [Fact.Holds, fevalA, h, Bool.not_false]
+
 theorem refinesG_IfExpr_2 {Fs : List Fact} {G : List (Id × Expr)} {c a a' b : Expr}
-    (h : RefinesG (O := O) (P := P) (S := S) Fs G a a') :
+    (h : RefinesG (O := O) (P := P) (S := S) (Fs ++ [.holds c]) G a a') :
     RefinesG (O := O) (P := P) (S := S) Fs G (.IfExpr c a b) (.IfExpr c a' b) := by
   intro fuel env v hF hG hv
   simp only [fevalA] at hv ⊢
@@ -2093,12 +2112,13 @@ theorem refinesG_IfExpr_2 {Fs : List Fact} {G : List (Id × Expr)} {c a a' b : E
     rw [hcv] at hv
     simp only at hv ⊢
     by_cases hbc : bc = true
-    · simp only [hbc, dite_true] at hv ⊢; exact h fuel env v hF hG hv
+    · subst hbc
+      simp only [dite_true] at hv ⊢; exact h fuel env v (holds_app hF (holds_true hcv)) hG hv
     · simp only [hbc] at hv ⊢; exact ⟨v, hv, .refl v⟩
   | _ => rw [hcv] at hv; cases hv
 
 theorem refinesG_IfExpr_3 {Fs : List Fact} {G : List (Id × Expr)} {c a b b' : Expr}
-    (h : RefinesG (O := O) (P := P) (S := S) Fs G b b') :
+    (h : RefinesG (O := O) (P := P) (S := S) (Fs ++ [.holds (.Not c)]) G b b') :
     RefinesG (O := O) (P := P) (S := S) Fs G (.IfExpr c a b) (.IfExpr c a b') := by
   intro fuel env v hF hG hv
   simp only [fevalA] at hv ⊢
@@ -2108,7 +2128,9 @@ theorem refinesG_IfExpr_3 {Fs : List Fact} {G : List (Id × Expr)} {c a b b' : E
     simp only at hv ⊢
     by_cases hbc : bc = true
     · simp only [hbc, dite_true] at hv ⊢; exact ⟨v, hv, .refl v⟩
-    · simp only [hbc] at hv ⊢; exact h fuel env v hF hG hv
+    · rw [Bool.not_eq_true] at hbc; subst hbc
+      simp only [Bool.false_eq_true, dite_false] at hv ⊢
+      exact h fuel env v (holds_app hF (holds_false hcv)) hG hv
   | _ => rw [hcv] at hv; cases hv
 
 theorem refinesG_LetV (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
@@ -2160,15 +2182,15 @@ theorem gHolds_let (hO : O.Sound) {G : List (Id × Expr)} {x : Id} {v : Expr} {f
     exact hw
 
 theorem refinesG_LetB (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)} {x : Id}
-    {v b b' : Expr} (h : RefinesG (O := O) (P := P) (S := S) [] (letG x v G) b b') :
+    {v b b' : Expr} (h : RefinesG (O := O) (P := P) (S := S) (letFacts Fs x v) (letG x v G) b b') :
     RefinesG (O := O) (P := P) (S := S) Fs G (.Let x v b) (.Let x v b') := by
-  intro fuel env w _ hG hw
+  intro fuel env w hF hG hw
   simp only [fevalA] at hw ⊢
   cases hv : feval noGraph O P fuel env v with
   | Ok vv =>
     rw [hv] at hw
     simp only at hw ⊢
-    exact h fuel _ w (fun _ h => by simp at h) (gHolds_let hO hv hG) hw
+    exact h fuel _ w (letFacts_hold Inox.FLocal.asmC_local hv hF) (gHolds_let hO hv hG) hw
   | _ => rw [hv] at hw; cases hw
 
 /-- The variables of `G` that the parameters `ps` don't bind have values related to those of their
@@ -2194,11 +2216,21 @@ theorem boundIn_params {ps : List Param} {vs : List Value} {bs : List Binding}
   obtain ⟨v, hv⟩ := bind_all_bound _ vs hb x hx
   exact ⟨v, by simp only [env_vars, lookup_append _ vs hb, hx, ite_true]; exact hv⟩
 
+/-- The facts of `keepFact` hold in the body of a lambda or a quantifier, with any fuel. -/
+theorem keepFacts_hold {Fs : List Fact} {ps : List Param} {vs : List Value} {n m : Int}
+    {tys : List TypeBinding} {vars bs : List Binding} (hb : bind_all (param_ids ps) vs = .Ok bs)
+    (hF : ∀ f ∈ Fs, f.Holds O P n (.Env tys vars)) :
+    ∀ f ∈ Fs.filter (keepFact (param_ids ps)), f.Holds O P m (.Env tys (append_env bs vars)) := by
+  intro f hf
+  obtain ⟨hf, hk⟩ := List.mem_filter.mp hf
+  exact keepFact_hold hk (fun y hy => Inox.Bridge.lookup_bind_not vars hb hy) (hF f hf)
+
 /-- A closure gets stuck at arguments where its body does. -/
-theorem fapply_stuck (hO : O.Sound) {G : List (Id × Expr)} {ps : List Param} {b b' : Expr}
+theorem fapply_stuck (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)} {ps : List Param} {b b' : Expr}
     {fuel0 : Int} {tys : List TypeBinding} {vars : List Binding}
+    (hF : ∀ f ∈ Fs, f.Holds O P fuel0 (.Env tys vars))
     (hG : GHolds (O := O) (P := P) G fuel0 (.Env tys vars))
-    (hS : StuckG (O := O) (P := P) [] (param_ids ps) (lamG ps G) b b') {fuel : Int} {vs : List Value}
+    (hS : StuckG (O := O) (P := P) (Fs.filter (keepFact (param_ids ps))) (param_ids ps) (lamG ps G) b b') {fuel : Int} {vs : List Value}
     (h : fapply noGraph O P fuel (.ClosureV ps b (.Env tys vars)) vs = .Stuck) :
     ∃ m, fapply noGraph O P m (.ClosureV ps b' (.Env tys vars)) vs = .Stuck := by
   simp only [fapplyA] at h ⊢
@@ -2209,7 +2241,7 @@ theorem fapply_stuck (hO : O.Sound) {G : List (Id × Expr)} {ps : List Param} {b
     | Ok bs =>
       rw [hb] at h
       simp only at h
-      obtain ⟨m, hm⟩ := hS (fuel - 1) _ (fun _ h => by simp at h) (boundIn_params hb tys vars)
+      obtain ⟨m, hm⟩ := hS (fuel - 1) _ (keepFacts_hold hb hF) (boundIn_params hb tys vars)
         (gholds_lamG hO hG hb) h
       refine ⟨max m (fuel - 1) + 1, ?_⟩
       rw [dite_eq_right (by omega)]
@@ -2220,10 +2252,12 @@ theorem fapply_stuck (hO : O.Sound) {G : List (Id × Expr)} {ps : List Param} {b
 
 theorem refinesG_Lam (hO : O.Sound) (hNo : funEq P = false) {Fs : List Fact}
     {G : List (Id × Expr)} {ps : List Param} {b b' : Expr}
-    (h : RefinesG (O := O) (P := P) (S := S) [] (lamG ps G) b b')
-    (hS : S = true → StuckG (O := O) (P := P) [] (param_ids ps) (lamG ps G) b b') :
+    (h : RefinesG (O := O) (P := P) (S := S) (Fs.filter (keepFact (param_ids ps)))
+      (lamG ps G) b b')
+    (hS : S = true → StuckG (O := O) (P := P) (Fs.filter (keepFact (param_ids ps)))
+      (param_ids ps) (lamG ps G) b b') :
     RefinesG (O := O) (P := P) (S := S) Fs G (.Lambda ps b) (.Lambda ps b') := by
-  intro fuel env w _ hG hw
+  intro fuel env w hF hG hw
   simp only [fevalA] at hw ⊢
   cases hw
   cases env with
@@ -2240,7 +2274,7 @@ theorem refinesG_Lam (hO : O.Sound) (hNo : funEq P = false) {Fs : List Fact}
       | Ok bs =>
         rw [hb] at ha
         simp only at ha ⊢
-        refine h (fuel' - 1) _ a (fun _ h => by simp at h) (fun y e hye => ?_) ha
+        refine h (fuel' - 1) _ a (keepFacts_hold hb hF) (fun y e hye => ?_) ha
         simp only [lamG, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true',
           contains_false] at hye
         obtain ⟨hye, hyi, hc⟩ := hye
@@ -2262,7 +2296,7 @@ theorem refinesG_Lam (hO : O.Sound) (hNo : funEq P = false) {Fs : List Fact}
     rw [apply_det ha' ha'']
     exact hx
   · simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at hst ⊢
-    exact fapply_stuck hO hG (hS hs) hst
+    exact fapply_stuck hO hF hG (hS hs) hst
 
 theorem bool_of_G {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr}
     (h : RefinesG (O := O) (P := P) (S := S) Fs G a a') {fuel : Int} {env : Env}
@@ -2282,7 +2316,7 @@ theorem refinesG_Implies_1 {Fs : List Fact} {G : List (Id × Expr)} {a a' b : Ex
   | _ => rw [ha] at hv; cases hv
 
 theorem refinesG_Implies_2 {Fs : List Fact} {G : List (Id × Expr)} {a b b' : Expr}
-    (h : RefinesG (O := O) (P := P) (S := S) Fs G b b') :
+    (h : RefinesG (O := O) (P := P) (S := S) (Fs ++ [.holds a]) G b b') :
     RefinesG (O := O) (P := P) (S := S) Fs G (.Implies a b) (.Implies a b') := by
   intro fuel env v hF hG hv
   simp only [fevalA] at hv ⊢
@@ -2294,7 +2328,7 @@ theorem refinesG_Implies_2 {Fs : List Fact} {G : List (Id × Expr)} {a b b' : Ex
     · next hx =>
       rw [dite_eq_left_of_eq_true (eq_true hx)]
       cases hb : feval_bool noGraph O P fuel env b with
-      | Ok y => rw [hb] at hv; rw [bool_of_G h hF hG hb]; exact ⟨v, hv, .refl v⟩
+      | Ok y => rw [hb] at hv; rw [bool_of_G h (holds_app hF (holds_true (hx ▸ ha))) hG hb]; exact ⟨v, hv, .refl v⟩
       | _ => rw [hb] at hv; cases hv
     · next hx => rw [dite_eq_right_of_eq_false (eq_false hx)]; exact ⟨v, hv, .refl v⟩
   | _ => rw [ha] at hv; cases hv
@@ -2309,7 +2343,7 @@ theorem refinesG_Assume_1 {Fs : List Fact} {G : List (Id × Expr)} {q q' a : Exp
   | _ => rw [hq] at hv; cases hv
 
 theorem refinesG_Assume_2 {Fs : List Fact} {G : List (Id × Expr)} {q a a' : Expr}
-    (h : RefinesG (O := O) (P := P) (S := S) Fs G a a') :
+    (h : RefinesG (O := O) (P := P) (S := S) (Fs ++ [.holds q]) G a a') :
     RefinesG (O := O) (P := P) (S := S) Fs G (.Assume q a) (.Assume q a') := by
   intro fuel env v hF hG hv
   simp only [fevalA] at hv ⊢
@@ -2318,7 +2352,7 @@ theorem refinesG_Assume_2 {Fs : List Fact} {G : List (Id × Expr)} {q a a' : Exp
     rw [hq] at hv
     simp only at hv ⊢
     split at hv
-    · next hx => simp only [hx, dite_true]; exact h fuel env v hF hG hv
+    · next hx => simp only [hx, dite_true]; exact h fuel env v (holds_app hF (holds_true (hx ▸ hq))) hG hv
     · cases hv
   | _ => rw [hq] at hv; cases hv
 
@@ -2338,14 +2372,16 @@ theorem atIdx_some {f : Expr → Option Expr} {i : Nat} {es es' : List Expr}
     exact ⟨t, t', post, hd, ht, rfl⟩
   · cases h
 
-theorem eval_and_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
-    (h : RefinesG (O := O) (P := P) (S := S) Fs G t t') {fuel : Int} {env : Env}
-    (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (hG : GHolds (O := O) (P := P) G fuel env) :
-    ∀ (i : Nat) (es post : List Expr) {v : Value}, es.drop i = t :: post →
+theorem eval_and_at {G : List (Id × Expr)} {t t' : Expr}
+    {fuel : Int} {env : Env} (hG : GHolds (O := O) (P := P) G fuel env) :
+    ∀ (i : Nat) (Fs : List Fact) (es post : List Expr) {v : Value},
+      RefinesG (O := O) (P := P) (S := S) (Fs ++ (es.take i).map .holds) G t t' →
+      (∀ f ∈ Fs, f.Holds O P fuel env) → es.drop i = t :: post →
       feval_and noGraph O P fuel env es = .Ok v →
         feval_and noGraph O P fuel env (es.take i ++ t' :: post) = .Ok v
-  | _, [], _, _, hd, _ => by simp at hd
-  | 0, e :: es, post, v, hd, hv => by
+  | _, _, [], _, _, _, _, hd, _ => by simp at hd
+  | 0, Fs, e :: es, post, v, h, hF, hd, hv => by
+    simp only [List.take_zero, List.map_nil, List.append_nil] at h
     simp only [List.drop_zero, List.cons.injEq] at hd
     obtain ⟨rfl, rfl⟩ := hd
     simp only [List.take_zero, List.nil_append]
@@ -2353,7 +2389,7 @@ theorem eval_and_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
     cases hb : feval_bool noGraph O P fuel env e with
     | Ok b => rw [hb] at hv; rw [bool_of_G h hF hG hb]; exact hv
     | _ => rw [hb] at hv; cases hv
-  | i + 1, e :: es, post, v, hd, hv => by
+  | i + 1, Fs, e :: es, post, v, h, hF, hd, hv => by
     simp only [List.drop_succ_cons] at hd
     simp only [List.take_succ_cons, List.cons_append]
     rw [feval_andA] at hv ⊢
@@ -2362,18 +2398,21 @@ theorem eval_and_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
       rw [hb] at hv
       simp only at hv ⊢
       split at hv
-      · next hb' => rw [dite_eq_left_of_eq_true (eq_true hb')]; exact eval_and_at h hF hG i es post hd hv
+      · next hb' => rw [dite_eq_left_of_eq_true (eq_true hb')]; exact eval_and_at hG i (Fs ++ [.holds e]) es post
+          (by simpa using h) (holds_app hF (holds_true (hb' ▸ hb))) hd hv
       · next hb' => rw [dite_eq_right_of_eq_false (eq_false hb')]; exact hv
     | _ => rw [hb] at hv; cases hv
 
-theorem eval_or_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
-    (h : RefinesG (O := O) (P := P) (S := S) Fs G t t') {fuel : Int} {env : Env}
-    (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (hG : GHolds (O := O) (P := P) G fuel env) :
-    ∀ (i : Nat) (es post : List Expr) {v : Value}, es.drop i = t :: post →
+theorem eval_or_at {G : List (Id × Expr)} {t t' : Expr}
+    {fuel : Int} {env : Env} (hG : GHolds (O := O) (P := P) G fuel env) :
+    ∀ (i : Nat) (Fs : List Fact) (es post : List Expr) {v : Value},
+      RefinesG (O := O) (P := P) (S := S) (Fs ++ (es.take i).map fun e => .holds (.Not e)) G t t' →
+      (∀ f ∈ Fs, f.Holds O P fuel env) → es.drop i = t :: post →
       feval_or noGraph O P fuel env es = .Ok v →
         feval_or noGraph O P fuel env (es.take i ++ t' :: post) = .Ok v
-  | _, [], _, _, hd, _ => by simp at hd
-  | 0, e :: es, post, v, hd, hv => by
+  | _, _, [], _, _, _, _, hd, _ => by simp at hd
+  | 0, Fs, e :: es, post, v, h, hF, hd, hv => by
+    simp only [List.take_zero, List.map_nil, List.append_nil] at h
     simp only [List.drop_zero, List.cons.injEq] at hd
     obtain ⟨rfl, rfl⟩ := hd
     simp only [List.take_zero, List.nil_append]
@@ -2381,7 +2420,7 @@ theorem eval_or_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
     cases hb : feval_bool noGraph O P fuel env e with
     | Ok b => rw [hb] at hv; rw [bool_of_G h hF hG hb]; exact hv
     | _ => rw [hb] at hv; cases hv
-  | i + 1, e :: es, post, v, hd, hv => by
+  | i + 1, Fs, e :: es, post, v, h, hF, hd, hv => by
     simp only [List.drop_succ_cons] at hd
     simp only [List.take_succ_cons, List.cons_append]
     rw [feval_orA] at hv ⊢
@@ -2391,24 +2430,25 @@ theorem eval_or_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
       simp only at hv ⊢
       split at hv
       · next hb' => rw [dite_eq_left_of_eq_true (eq_true hb')]; exact hv
-      · next hb' => rw [dite_eq_right_of_eq_false (eq_false hb')]; exact eval_or_at h hF hG i es post hd hv
+      · next hb' => rw [dite_eq_right_of_eq_false (eq_false hb')]; exact eval_or_at hG i (Fs ++ [.holds (.Not e)]) es post
+          (by simpa using h) (holds_app hF (holds_false ((Bool.not_eq_true _ ▸ hb') ▸ hb))) hd hv
     | _ => rw [hb] at hv; cases hv
 
 theorem refinesG_And {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i : Nat}
     {es post : List Expr} (hd : es.drop i = t :: post)
-    (h : RefinesG (O := O) (P := P) (S := S) Fs G t t') :
+    (h : RefinesG (O := O) (P := P) (S := S) (Fs ++ (es.take i).map .holds) G t t') :
     RefinesG (O := O) (P := P) (S := S) Fs G (.And es) (.And (es.take i ++ t' :: post)) := by
   intro fuel env v hF hG hv
   simp only [fevalA] at hv ⊢
-  exact ⟨v, eval_and_at h hF hG i es post hd hv, .refl v⟩
+  exact ⟨v, eval_and_at hG i Fs es post h hF hd hv, .refl v⟩
 
 theorem refinesG_Or {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i : Nat}
     {es post : List Expr} (hd : es.drop i = t :: post)
-    (h : RefinesG (O := O) (P := P) (S := S) Fs G t t') :
+    (h : RefinesG (O := O) (P := P) (S := S) (Fs ++ (es.take i).map fun e => .holds (.Not e)) G t t') :
     RefinesG (O := O) (P := P) (S := S) Fs G (.Or es) (.Or (es.take i ++ t' :: post)) := by
   intro fuel env v hF hG hv
   simp only [fevalA] at hv ⊢
-  exact ⟨v, eval_or_at h hF hG i es post hd hv, .refl v⟩
+  exact ⟨v, eval_or_at hG i Fs es post h hF hd hv, .refl v⟩
 
 theorem eval_list_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
     (h : RefinesG (O := O) (P := P) (S := S) Fs G t t') {fuel : Int} {env : Env}
@@ -2600,9 +2640,12 @@ theorem refinesG_PropAssume_2 {Fs : List Fact} {G : List (Id × Expr)} {q a a' :
 /-- The instances of quantifiers of bodies that `StuckG` relates: where the variables of `G`
 have values, an instance of `b` gets stuck where that of `b'` does, so that under
 `PartialFunctions` the quantifier of `b'` skips only instances that that of `b` skips. -/
-theorem stuckG_inst (hO : O.Sound) {G : List (Id × Expr)} {ps : List Param} {b b' : Expr}
-    (hS : StuckG (O := O) (P := P) [] (param_ids ps) (lamG ps G) b b') {fuel : Int} {env : Env}
+theorem stuckG_inst (hO : O.Sound) {Fs Fs' : List Fact} {G : List (Id × Expr)} {ps : List Param} {b b' : Expr}
+    (hS : StuckG (O := O) (P := P) Fs' (param_ids ps) (lamG ps G) b b') {fuel : Int} {env : Env}
+    (hB : BodyFacts O P Fs Fs' ps) (hF : ∀ f ∈ Fs, f.Holds O P fuel env)
     (hG : GHolds (O := O) (P := P) G fuel env) {vs : List Value}
+    (hvs : (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) →
+      O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true))
     (hns : ¬ ∃ m, finstance noGraph O P m env ps vs b' = .Stuck) :
     ¬ ∃ m, finstance noGraph O P m env ps vs b = .Stuck := by
   rintro ⟨m, hm⟩
@@ -2611,7 +2654,7 @@ theorem stuckG_inst (hO : O.Sound) {G : List (Id × Expr)} {ps : List Param} {b 
   simp only [finstanceA] at hm hns
   split at hm
   · next bs hbs =>
-    obtain ⟨m', hm'⟩ := hS m _ (fun _ h => by simp at h) (boundIn_params hbs tys vars)
+    obtain ⟨m', hm'⟩ := hS m _ (hB _ _ _ _ _ _ _ hF hvs hbs) (boundIn_params hbs tys vars)
       (gholds_lamG hO hG hbs) hm
     exact hns ⟨m', by simp only [hbs]; exact hm'⟩
   · next hbs => exact hns ⟨0, by simp only [hbs]⟩
@@ -2619,12 +2662,12 @@ theorem stuckG_inst (hO : O.Sound) {G : List (Id × Expr)} {ps : List Param} {b 
 
 /-- A quantifier of a body that refines another, up to closures, holds or fails where that of
 the other does: their values are related propositions. -/
-theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
-    {ps : List Param} {b b' : Expr} {S' : Bool}
-    (h : RefinesG (O := O) (P := P) (S := S') [] (lamG ps G) b b')
-    (hS : StuckG (O := O) (P := P) [] (param_ids ps) (lamG ps G) b b') :
+theorem refinesG_Forall (hO : O.Sound) {Fs Fs' : List Fact} {G : List (Id × Expr)}
+    {ps : List Param} {b b' : Expr} {S' : Bool} (hB : BodyFacts O P Fs Fs' ps)
+    (h : RefinesG (O := O) (P := P) (S := S') Fs' (lamG ps G) b b')
+    (hS : StuckG (O := O) (P := P) Fs' (param_ids ps) (lamG ps G) b b') :
     RefinesG (O := O) (P := P) (S := S) Fs G (.Forall ps b) (.Forall ps b') := by
-  intro fuel env w _ hG hw
+  intro fuel env w hF hG hw
   rw [Inox.FMono.feval_propForm rfl] at hw ⊢
   cases hw
   refine ⟨_, rfl, .prop (fun r ⟨k, hk⟩ => ?_) fun _ => rfl⟩
@@ -2632,9 +2675,12 @@ theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
   rw [Inox.FMono.ftruth_forall] at hk
   suffices hs : asmC noGraph O P env ps b' = some r from
     ⟨1, (Inox.FMono.ftruth_forall _ _ _ 1 _ _ _ _).2 hs⟩
-  have key : ∀ vs m x, ftinstance noGraph O P m env ps vs b = .Ok x →
+  have key : ∀ vs m x,
+      (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) →
+      O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+      ftinstance noGraph O P m env ps vs b = .Ok x →
       ∃ m', ftinstance noGraph O P m' env ps vs b' = .Ok x := by
-    intro vs m x ha
+    intro vs m x hvs ha
     cases env with
     | Env tys vars =>
     simp only [ftinstanceA] at ha ⊢
@@ -2655,20 +2701,20 @@ theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
         refine ⟨u, ?_, u'', hu'', ext_trans hx (closedLam_ext hO hc hu' hu'')⟩
         simp only [env_vars, lookup_append _ vs hb, hyi, ite_false] at hu ⊢
         exact hu
-      exact refinesG_truth hO h (fun _ h => by simp at h) hG'
+      exact refinesG_truth hO h (hB _ _ _ _ _ _ _ hF hvs hb) hG'
         ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _)
           (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) b _).ok ha)
     | _ => rw [hb] at ha; cases ha
   cases r with
   | false =>
     obtain ⟨vs, hw, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hk
-    obtain ⟨m', hm'⟩ := key vs m false hm
+    obtain ⟨m', hm'⟩ := key vs m false (fun _ => hvs) hm
     exact (Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hw, hvs, m', hm'⟩
   | true =>
     have ht := (Inox.FLocal.asmC_true_iff hO).1 hk
     exact (Inox.FLocal.asmC_true_iff hO).2
-      fun vs hvs hns => let ⟨m, hm⟩ := ht vs hvs fun hp hb => stuckG_inst hO hS hG (hns hp hb)
-        key vs m true hm
+      fun vs hvs hns => let ⟨m, hm⟩ := ht vs hvs fun hp hb => stuckG_inst hO hS hB hF hG hvs (hns hp hb)
+        key vs m true hvs hm
 
 end
 
@@ -3140,7 +3186,7 @@ theorem stuckG_IfExpr_1 (hO : O.Sound) {c c' a b : Expr}
   | OutOfFuel => rw [hc] at hst; cases hst
 
 theorem stuckG_IfExpr_2 (hO : O.Sound) {c a a' b : Expr}
-    (_h : RefinesG (O := O) (P := P) (S := true) Fs G a a') (hs : StuckG (O := O) (P := P) Fs B G a a') :
+    (_h : RefinesG (O := O) (P := P) (S := true) (Fs ++ [.holds c]) G a a') (hs : StuckG (O := O) (P := P) (Fs ++ [.holds c]) B G a a') :
     StuckG (O := O) (P := P) Fs B G (.IfExpr c a b) (.IfExpr c a' b) := by
   intro fuel env hF hB hG hst
   simp only [fevalA] at hst ⊢
@@ -3149,14 +3195,14 @@ theorem stuckG_IfExpr_2 (hO : O.Sound) {c a a' b : Expr}
     rw [hc] at hst
     by_cases hbc : bc = true
     · simp only [hbc, dite_true] at hst
-      obtain ⟨m, hm, hm'⟩ := sub_stuck hO hs hF hB hG hst
+      obtain ⟨m, hm, hm'⟩ := sub_stuck hO hs (holds_app hF (holds_true (hbc ▸ hc))) hB hG hst
       exact ⟨m, by rw [bool_up hO hc hm]; simp only [hbc, dite_true]; exact hm'⟩
     · exact ⟨fuel, by rw [hc]; simp only [hbc] at hst ⊢; exact hst⟩
   | Stuck => exact ⟨fuel, by rw [hc]⟩
   | OutOfFuel => rw [hc] at hst; cases hst
 
 theorem stuckG_IfExpr_3 (hO : O.Sound) {c a b b' : Expr}
-    (_h : RefinesG (O := O) (P := P) (S := true) Fs G b b') (hs : StuckG (O := O) (P := P) Fs B G b b') :
+    (_h : RefinesG (O := O) (P := P) (S := true) (Fs ++ [.holds (.Not c)]) G b b') (hs : StuckG (O := O) (P := P) (Fs ++ [.holds (.Not c)]) B G b b') :
     StuckG (O := O) (P := P) Fs B G (.IfExpr c a b) (.IfExpr c a b') := by
   intro fuel env hF hB hG hst
   simp only [fevalA] at hst ⊢
@@ -3166,7 +3212,7 @@ theorem stuckG_IfExpr_3 (hO : O.Sound) {c a b b' : Expr}
     by_cases hbc : bc = true
     · exact ⟨fuel, by rw [hc]; simp only [hbc, dite_true] at hst ⊢; exact hst⟩
     · simp only [hbc] at hst
-      obtain ⟨m, hm, hm'⟩ := sub_stuck hO hs hF hB hG hst
+      obtain ⟨m, hm, hm'⟩ := sub_stuck hO hs (holds_app hF (holds_false ((Bool.not_eq_true _ ▸ hbc) ▸ hc))) hB hG hst
       exact ⟨m, by rw [bool_up hO hc hm]; simp only [hbc]; exact hm'⟩
   | Stuck => exact ⟨fuel, by rw [hc]⟩
   | OutOfFuel => rw [hc] at hst; cases hst
@@ -3186,7 +3232,7 @@ theorem stuckG_Implies_1 (hO : O.Sound) {a a' b : Expr}
   | OutOfFuel => rw [hc] at hst; cases hst
 
 theorem stuckG_Implies_2 (hO : O.Sound) {a b b' : Expr}
-    (h : RefinesG (O := O) (P := P) (S := true) Fs G b b') (hs : StuckG (O := O) (P := P) Fs B G b b') :
+    (h : RefinesG (O := O) (P := P) (S := true) (Fs ++ [.holds a]) G b b') (hs : StuckG (O := O) (P := P) (Fs ++ [.holds a]) B G b b') :
     StuckG (O := O) (P := P) Fs B G (.Implies a b) (.Implies a b') := by
   intro fuel env hF hB hG hst
   simp only [fevalA] at hst ⊢
@@ -3198,7 +3244,7 @@ theorem stuckG_Implies_2 (hO : O.Sound) {a b b' : Expr}
       cases hb : feval_bool noGraph O P fuel env b with
       | Ok bb => rw [hb] at hst; cases hst
       | Stuck =>
-        obtain ⟨m, hm, hm'⟩ := bool_stuck hO h hs hF hB hG hb
+        obtain ⟨m, hm, hm'⟩ := bool_stuck hO h hs (holds_app hF (holds_true (hba ▸ hc))) hB hG hb
         exact ⟨m, by rw [bool_up hO hc hm]; simp only [hba, dite_true]; rw [hm']⟩
       | OutOfFuel => rw [hb] at hst; cases hst
     · simp only [hba] at hst; cases hst
@@ -3220,7 +3266,7 @@ theorem stuckG_Assume_1 (hO : O.Sound) {q q' a : Expr}
   | OutOfFuel => rw [hc] at hst; cases hst
 
 theorem stuckG_Assume_2 (hO : O.Sound) {q a a' : Expr}
-    (_h : RefinesG (O := O) (P := P) (S := true) Fs G a a') (hs : StuckG (O := O) (P := P) Fs B G a a') :
+    (_h : RefinesG (O := O) (P := P) (S := true) (Fs ++ [.holds q]) G a a') (hs : StuckG (O := O) (P := P) (Fs ++ [.holds q]) B G a a') :
     StuckG (O := O) (P := P) Fs B G (.Assume q a) (.Assume q a') := by
   intro fuel env hF hB hG hst
   simp only [fevalA] at hst ⊢
@@ -3229,7 +3275,7 @@ theorem stuckG_Assume_2 (hO : O.Sound) {q a a' : Expr}
     rw [hc] at hst
     by_cases hbq : bq = true
     · simp only [hbq, dite_true] at hst
-      obtain ⟨m, hm, hm'⟩ := sub_stuck hO hs hF hB hG hst
+      obtain ⟨m, hm, hm'⟩ := sub_stuck hO hs (holds_app hF (holds_true (hbq ▸ hc))) hB hG hst
       exact ⟨m, by rw [bool_up hO hc hm]; simp only [hbq, dite_true]; exact hm'⟩
     · exact ⟨fuel, by rw [hc]; simp [hbq]⟩
   | Stuck => exact ⟨fuel, by rw [hc]⟩
@@ -3249,8 +3295,8 @@ theorem stuckG_PropAssume_2 (_hO : O.Sound) {q a a' : Expr}
     | false => intro _; exact ⟨fuel, rfl⟩
 
 theorem stuckG_LetB (hO : O.Sound) {x : Id} {v b b' : Expr}
-    (_h : RefinesG (O := O) (P := P) (S := true) [] (letG x v G) b b')
-    (hs : StuckG (O := O) (P := P) [] (x :: B) (letG x v G) b b') :
+    (_h : RefinesG (O := O) (P := P) (S := true) (letFacts Fs x v) (letG x v G) b b')
+    (hs : StuckG (O := O) (P := P) (letFacts Fs x v) (x :: B) (letG x v G) b b') :
     StuckG (O := O) (P := P) Fs B G (.Let x v b) (.Let x v b') := by
   intro fuel env hF hB hG hst
   simp only [fevalA] at hst ⊢
@@ -3259,20 +3305,23 @@ theorem stuckG_LetB (hO : O.Sound) {x : Id} {v b b' : Expr}
     rw [hv] at hst
     simp only at hst
     have hB' : BoundIn (x :: B) (env_bind env x vv) := boundIn_bind hB x vv
-    obtain ⟨m, hm, hm'⟩ := sub_stuck hO hs (fun _ h => by simp at h) hB' (gHolds_let hO hv hG) hst
+    obtain ⟨m, hm, hm'⟩ := sub_stuck hO hs (letFacts_hold Inox.FLocal.asmC_local hv hF) hB' (gHolds_let hO hv hG) hst
     exact ⟨m, by rw [ok_up hO hv hm]; exact hm'⟩
   | Stuck => exact ⟨fuel, by rw [hv]⟩
   | OutOfFuel => rw [hv] at hst; cases hst
 
 theorem and_stuck_at (hO : O.Sound) {t t' : Expr}
-    (h : RefinesG (O := O) (P := P) (S := true) Fs G t t') (hs : StuckG (O := O) (P := P) Fs B G t t')
-    {fuel : Int} {env : Env} (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (hB : BoundIn B env)
+    {fuel : Int} {env : Env} (hB : BoundIn B env)
     (hG : GHolds (O := O) (P := P) G fuel env) :
-    ∀ (i : Nat) (es post : List Expr), es.drop i = t :: post →
+    ∀ (i : Nat) (Fs : List Fact) (es post : List Expr),
+      RefinesG (O := O) (P := P) (S := true) (Fs ++ (es.take i).map .holds) G t t' →
+      StuckG (O := O) (P := P) (Fs ++ (es.take i).map .holds) B G t t' →
+      (∀ f ∈ Fs, f.Holds O P fuel env) → es.drop i = t :: post →
       feval_and noGraph O P fuel env es = .Stuck →
         ∃ m, fuel ≤ m ∧ feval_and noGraph O P m env (es.take i ++ t' :: post) = .Stuck
-  | _, [], _, hd, _ => by simp at hd
-  | 0, e :: es, post, hd, hv => by
+  | _, _, [], _, _, _, _, hd, _ => by simp at hd
+  | 0, Fs, e :: es, post, h, hs, hF, hd, hv => by
+    simp only [List.take_zero, List.map_nil, List.append_nil] at h hs
     simp only [List.drop_zero, List.cons.injEq] at hd
     obtain ⟨rfl, rfl⟩ := hd
     simp only [List.take_zero, List.nil_append]
@@ -3285,7 +3334,7 @@ theorem and_stuck_at (hO : O.Sound) {t t' : Expr}
       obtain ⟨m, hm, hm'⟩ := bool_stuck hO h hs hF hB hG hb
       exact ⟨m, hm, by rw [feval_andA, hm']⟩
     | OutOfFuel => rw [hb] at hv; cases hv
-  | i + 1, e :: es, post, hd, hv => by
+  | i + 1, Fs, e :: es, post, h, hs, hF, hd, hv => by
     simp only [List.drop_succ_cons] at hd
     simp only [List.take_succ_cons, List.cons_append]
     rw [feval_andA] at hv
@@ -3295,21 +3344,25 @@ theorem and_stuck_at (hO : O.Sound) {t t' : Expr}
       simp only at hv
       split at hv
       · next hbt =>
-        obtain ⟨m, hm, hm'⟩ := and_stuck_at hO h hs hF hB hG i es post hd hv
+        obtain ⟨m, hm, hm'⟩ := and_stuck_at hO hB hG i (Fs ++ [.holds e]) es post
+          (by simpa using h) (by simpa using hs) (holds_app hF (holds_true (hbt ▸ hb))) hd hv
         exact ⟨m, hm, by rw [feval_andA, bool_up hO hb hm]; simp only [hbt, dite_true]; exact hm'⟩
       · cases hv
     | Stuck => exact ⟨fuel, Int.le_refl _, by rw [feval_andA, hb]⟩
     | OutOfFuel => rw [hb] at hv; cases hv
 
 theorem or_stuck_at (hO : O.Sound) {t t' : Expr}
-    (h : RefinesG (O := O) (P := P) (S := true) Fs G t t') (hs : StuckG (O := O) (P := P) Fs B G t t')
-    {fuel : Int} {env : Env} (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (hB : BoundIn B env)
+    {fuel : Int} {env : Env} (hB : BoundIn B env)
     (hG : GHolds (O := O) (P := P) G fuel env) :
-    ∀ (i : Nat) (es post : List Expr), es.drop i = t :: post →
+    ∀ (i : Nat) (Fs : List Fact) (es post : List Expr),
+      RefinesG (O := O) (P := P) (S := true) (Fs ++ (es.take i).map fun e => .holds (.Not e)) G t t' →
+      StuckG (O := O) (P := P) (Fs ++ (es.take i).map fun e => .holds (.Not e)) B G t t' →
+      (∀ f ∈ Fs, f.Holds O P fuel env) → es.drop i = t :: post →
       feval_or noGraph O P fuel env es = .Stuck →
         ∃ m, fuel ≤ m ∧ feval_or noGraph O P m env (es.take i ++ t' :: post) = .Stuck
-  | _, [], _, hd, _ => by simp at hd
-  | 0, e :: es, post, hd, hv => by
+  | _, _, [], _, _, _, _, hd, _ => by simp at hd
+  | 0, Fs, e :: es, post, h, hs, hF, hd, hv => by
+    simp only [List.take_zero, List.map_nil, List.append_nil] at h hs
     simp only [List.drop_zero, List.cons.injEq] at hd
     obtain ⟨rfl, rfl⟩ := hd
     simp only [List.take_zero, List.nil_append]
@@ -3322,7 +3375,7 @@ theorem or_stuck_at (hO : O.Sound) {t t' : Expr}
       obtain ⟨m, hm, hm'⟩ := bool_stuck hO h hs hF hB hG hb
       exact ⟨m, hm, by rw [feval_orA, hm']⟩
     | OutOfFuel => rw [hb] at hv; cases hv
-  | i + 1, e :: es, post, hd, hv => by
+  | i + 1, Fs, e :: es, post, h, hs, hF, hd, hv => by
     simp only [List.drop_succ_cons] at hd
     simp only [List.take_succ_cons, List.cons_append]
     rw [feval_orA] at hv
@@ -3333,7 +3386,8 @@ theorem or_stuck_at (hO : O.Sound) {t t' : Expr}
       split at hv
       · cases hv
       · next hbt =>
-        obtain ⟨m, hm, hm'⟩ := or_stuck_at hO h hs hF hB hG i es post hd hv
+        obtain ⟨m, hm, hm'⟩ := or_stuck_at hO hB hG i (Fs ++ [.holds (.Not e)]) es post
+          (by simpa using h) (by simpa using hs) (holds_app hF (holds_false ((Bool.not_eq_true _ ▸ hbt) ▸ hb))) hd hv
         exact ⟨m, hm, by rw [feval_orA, bool_up hO hb hm]; simp only [hbt]; exact hm'⟩
     | Stuck => exact ⟨fuel, Int.le_refl _, by rw [feval_orA, hb]⟩
     | OutOfFuel => rw [hb] at hv; cases hv
@@ -3383,21 +3437,21 @@ theorem list_stuck_at (hO : O.Sound) {t t' : Expr}
     | OutOfFuel => rw [he] at hv; cases hv
 
 theorem stuckG_And (hO : O.Sound) {t t' : Expr} {i : Nat} {es post : List Expr}
-    (hd : es.drop i = t :: post) (h : RefinesG (O := O) (P := P) (S := true) Fs G t t')
-    (hs : StuckG (O := O) (P := P) Fs B G t t') :
+    (hd : es.drop i = t :: post) (h : RefinesG (O := O) (P := P) (S := true) (Fs ++ (es.take i).map .holds) G t t')
+    (hs : StuckG (O := O) (P := P) (Fs ++ (es.take i).map .holds) B G t t') :
     StuckG (O := O) (P := P) Fs B G (.And es) (.And (es.take i ++ t' :: post)) := by
   intro fuel env hF hB hG hst
   simp only [fevalA] at hst ⊢
-  obtain ⟨m, -, hm⟩ := and_stuck_at hO h hs hF hB hG i es post hd hst
+  obtain ⟨m, -, hm⟩ := and_stuck_at hO hB hG i Fs es post h hs hF hd hst
   exact ⟨m, hm⟩
 
 theorem stuckG_Or (hO : O.Sound) {t t' : Expr} {i : Nat} {es post : List Expr}
-    (hd : es.drop i = t :: post) (h : RefinesG (O := O) (P := P) (S := true) Fs G t t')
-    (hs : StuckG (O := O) (P := P) Fs B G t t') :
+    (hd : es.drop i = t :: post) (h : RefinesG (O := O) (P := P) (S := true) (Fs ++ (es.take i).map fun e => .holds (.Not e)) G t t')
+    (hs : StuckG (O := O) (P := P) (Fs ++ (es.take i).map fun e => .holds (.Not e)) B G t t') :
     StuckG (O := O) (P := P) Fs B G (.Or es) (.Or (es.take i ++ t' :: post)) := by
   intro fuel env hF hB hG hst
   simp only [fevalA] at hst ⊢
-  obtain ⟨m, -, hm⟩ := or_stuck_at hO h hs hF hB hG i es post hd hst
+  obtain ⟨m, -, hm⟩ := or_stuck_at hO hB hG i Fs es post h hs hF hd hst
   exact ⟨m, hm⟩
 
 theorem stuckG_ADT (hO : O.Sound) {t t' : Expr} {i : Nat} {c : Id} {tps : List Ty}
@@ -3425,64 +3479,66 @@ under the facts `Fs` and the variables `G` with the values of closed lambdas. Wh
 rewrite also keeps stuckness, with the variables `B` bound: so it is in a body of a quantifier
 that is not a proposition, whose instances that get stuck the quantifier skips, and in the bodies
 of lambdas there, whose stuckness that of their applications is. -/
-def rewriteX (fe : Bool) (nc : Id → Bool)
+def rewriteX (pf : List Fact → List Param → List Fact) (fe : Bool) (nc : Id → Bool)
     (r : Bool → List Fact → List Id → List (Id × Expr) → Expr → Option Expr) :
     Bool → List Fact → List Id → List (Id × Expr) → List Nat → Expr → Option Expr
   | sp, Fs, B, G, [], e => r sp Fs B G e
-  | sp, Fs, B, G, 1 :: p, .Not a => (rewriteX fe nc r sp Fs B G p a).map .Not
-  | sp, Fs, B, G, 1 :: p, .Plus a b => (rewriteX fe nc r sp Fs B G p a).map (.Plus · b)
-  | sp, Fs, B, G, 2 :: p, .Plus a b => (rewriteX fe nc r sp Fs B G p b).map (.Plus a ·)
-  | sp, Fs, B, G, 1 :: p, .Minus a b => (rewriteX fe nc r sp Fs B G p a).map (.Minus · b)
-  | sp, Fs, B, G, 2 :: p, .Minus a b => (rewriteX fe nc r sp Fs B G p b).map (.Minus a ·)
-  | sp, Fs, B, G, 1 :: p, .Times a b => (rewriteX fe nc r sp Fs B G p a).map (.Times · b)
-  | sp, Fs, B, G, 2 :: p, .Times a b => (rewriteX fe nc r sp Fs B G p b).map (.Times a ·)
-  | sp, Fs, B, G, 1 :: p, .Division a b => (rewriteX fe nc r sp Fs B G p a).map (.Division · b)
-  | sp, Fs, B, G, 2 :: p, .Division a b => (rewriteX fe nc r sp Fs B G p b).map (.Division a ·)
-  | sp, Fs, B, G, 1 :: p, .Remainder a b => (rewriteX fe nc r sp Fs B G p a).map (.Remainder · b)
-  | sp, Fs, B, G, 2 :: p, .Remainder a b => (rewriteX fe nc r sp Fs B G p b).map (.Remainder a ·)
-  | sp, Fs, B, G, 1 :: p, .Modulo a b => (rewriteX fe nc r sp Fs B G p a).map (.Modulo · b)
-  | sp, Fs, B, G, 2 :: p, .Modulo a b => (rewriteX fe nc r sp Fs B G p b).map (.Modulo a ·)
-  | sp, Fs, B, G, 1 :: p, .LessThan a b => (rewriteX fe nc r sp Fs B G p a).map (.LessThan · b)
-  | sp, Fs, B, G, 2 :: p, .LessThan a b => (rewriteX fe nc r sp Fs B G p b).map (.LessThan a ·)
-  | sp, Fs, B, G, 1 :: p, .GreaterThan a b => (rewriteX fe nc r sp Fs B G p a).map (.GreaterThan · b)
-  | sp, Fs, B, G, 2 :: p, .GreaterThan a b => (rewriteX fe nc r sp Fs B G p b).map (.GreaterThan a ·)
-  | sp, Fs, B, G, 1 :: p, .LessEquals a b => (rewriteX fe nc r sp Fs B G p a).map (.LessEquals · b)
-  | sp, Fs, B, G, 2 :: p, .LessEquals a b => (rewriteX fe nc r sp Fs B G p b).map (.LessEquals a ·)
-  | sp, Fs, B, G, 1 :: p, .GreaterEquals a b => (rewriteX fe nc r sp Fs B G p a).map (.GreaterEquals · b)
-  | sp, Fs, B, G, 2 :: p, .GreaterEquals a b => (rewriteX fe nc r sp Fs B G p b).map (.GreaterEquals a ·)
-  | sp, Fs, B, G, 1 :: p, .UMinus a => (rewriteX fe nc r sp Fs B G p a).map .UMinus
-  | sp, Fs, B, G, 1 :: p, .Equals a b => (rewriteX fe nc r sp Fs B G p a).map (.Equals · b)
-  | sp, Fs, B, G, 2 :: p, .Equals a b => (rewriteX fe nc r sp Fs B G p b).map (.Equals a ·)
-  | sp, Fs, B, G, 1 :: p, .ADTSelector a f => (rewriteX fe nc r sp Fs B G p a).map (.ADTSelector · f)
-  | sp, Fs, B, G, 1 :: p, .IsConstructor a c => (rewriteX fe nc r sp Fs B G p a).map (.IsConstructor · c)
-  | sp, Fs, B, G, 1 :: p, .Application a es => (rewriteX fe nc r sp Fs B G p a).map (.Application · es)
-  | sp, Fs, B, G, 1 :: p, .ElementOfSet a s => (rewriteX fe nc r sp Fs B G p a).map (.ElementOfSet · s)
-  | sp, Fs, B, G, 2 :: p, .ElementOfSet a s => (rewriteX fe nc r sp Fs B G p s).map (.ElementOfSet a ·)
-  | sp, Fs, B, G, 1 :: p, .SetAdd s a => (rewriteX fe nc r sp Fs B G p s).map (.SetAdd · a)
-  | sp, Fs, B, G, 2 :: p, .SetAdd s a => (rewriteX fe nc r sp Fs B G p a).map (.SetAdd s ·)
-  | sp, Fs, B, G, 1 :: p, .IfExpr c a b => (rewriteX fe nc r sp Fs B G p c).map (.IfExpr · a b)
-  | sp, Fs, B, G, 2 :: p, .IfExpr c a b => (rewriteX fe nc r sp Fs B G p a).map (.IfExpr c · b)
-  | sp, Fs, B, G, 3 :: p, .IfExpr c a b => (rewriteX fe nc r sp Fs B G p b).map (.IfExpr c a ·)
-  | sp, _, B, G, 2 :: p, .Let x v b =>
-    (rewriteX fe nc r sp [] (x :: B) (letG x v G) p b).map (.Let x v ·)
+  | sp, Fs, B, G, 1 :: p, .Not a => (rewriteX pf fe nc r sp Fs B G p a).map .Not
+  | sp, Fs, B, G, 1 :: p, .Plus a b => (rewriteX pf fe nc r sp Fs B G p a).map (.Plus · b)
+  | sp, Fs, B, G, 2 :: p, .Plus a b => (rewriteX pf fe nc r sp Fs B G p b).map (.Plus a ·)
+  | sp, Fs, B, G, 1 :: p, .Minus a b => (rewriteX pf fe nc r sp Fs B G p a).map (.Minus · b)
+  | sp, Fs, B, G, 2 :: p, .Minus a b => (rewriteX pf fe nc r sp Fs B G p b).map (.Minus a ·)
+  | sp, Fs, B, G, 1 :: p, .Times a b => (rewriteX pf fe nc r sp Fs B G p a).map (.Times · b)
+  | sp, Fs, B, G, 2 :: p, .Times a b => (rewriteX pf fe nc r sp Fs B G p b).map (.Times a ·)
+  | sp, Fs, B, G, 1 :: p, .Division a b => (rewriteX pf fe nc r sp Fs B G p a).map (.Division · b)
+  | sp, Fs, B, G, 2 :: p, .Division a b => (rewriteX pf fe nc r sp Fs B G p b).map (.Division a ·)
+  | sp, Fs, B, G, 1 :: p, .Remainder a b => (rewriteX pf fe nc r sp Fs B G p a).map (.Remainder · b)
+  | sp, Fs, B, G, 2 :: p, .Remainder a b => (rewriteX pf fe nc r sp Fs B G p b).map (.Remainder a ·)
+  | sp, Fs, B, G, 1 :: p, .Modulo a b => (rewriteX pf fe nc r sp Fs B G p a).map (.Modulo · b)
+  | sp, Fs, B, G, 2 :: p, .Modulo a b => (rewriteX pf fe nc r sp Fs B G p b).map (.Modulo a ·)
+  | sp, Fs, B, G, 1 :: p, .LessThan a b => (rewriteX pf fe nc r sp Fs B G p a).map (.LessThan · b)
+  | sp, Fs, B, G, 2 :: p, .LessThan a b => (rewriteX pf fe nc r sp Fs B G p b).map (.LessThan a ·)
+  | sp, Fs, B, G, 1 :: p, .GreaterThan a b => (rewriteX pf fe nc r sp Fs B G p a).map (.GreaterThan · b)
+  | sp, Fs, B, G, 2 :: p, .GreaterThan a b => (rewriteX pf fe nc r sp Fs B G p b).map (.GreaterThan a ·)
+  | sp, Fs, B, G, 1 :: p, .LessEquals a b => (rewriteX pf fe nc r sp Fs B G p a).map (.LessEquals · b)
+  | sp, Fs, B, G, 2 :: p, .LessEquals a b => (rewriteX pf fe nc r sp Fs B G p b).map (.LessEquals a ·)
+  | sp, Fs, B, G, 1 :: p, .GreaterEquals a b => (rewriteX pf fe nc r sp Fs B G p a).map (.GreaterEquals · b)
+  | sp, Fs, B, G, 2 :: p, .GreaterEquals a b => (rewriteX pf fe nc r sp Fs B G p b).map (.GreaterEquals a ·)
+  | sp, Fs, B, G, 1 :: p, .UMinus a => (rewriteX pf fe nc r sp Fs B G p a).map .UMinus
+  | sp, Fs, B, G, 1 :: p, .Equals a b => (rewriteX pf fe nc r sp Fs B G p a).map (.Equals · b)
+  | sp, Fs, B, G, 2 :: p, .Equals a b => (rewriteX pf fe nc r sp Fs B G p b).map (.Equals a ·)
+  | sp, Fs, B, G, 1 :: p, .ADTSelector a f => (rewriteX pf fe nc r sp Fs B G p a).map (.ADTSelector · f)
+  | sp, Fs, B, G, 1 :: p, .IsConstructor a c => (rewriteX pf fe nc r sp Fs B G p a).map (.IsConstructor · c)
+  | sp, Fs, B, G, 1 :: p, .Application a es => (rewriteX pf fe nc r sp Fs B G p a).map (.Application · es)
+  | sp, Fs, B, G, 1 :: p, .ElementOfSet a s => (rewriteX pf fe nc r sp Fs B G p a).map (.ElementOfSet · s)
+  | sp, Fs, B, G, 2 :: p, .ElementOfSet a s => (rewriteX pf fe nc r sp Fs B G p s).map (.ElementOfSet a ·)
+  | sp, Fs, B, G, 1 :: p, .SetAdd s a => (rewriteX pf fe nc r sp Fs B G p s).map (.SetAdd · a)
+  | sp, Fs, B, G, 2 :: p, .SetAdd s a => (rewriteX pf fe nc r sp Fs B G p a).map (.SetAdd s ·)
+  | sp, Fs, B, G, 1 :: p, .IfExpr c a b => (rewriteX pf fe nc r sp Fs B G p c).map (.IfExpr · a b)
+  | sp, Fs, B, G, 2 :: p, .IfExpr c a b => (rewriteX pf fe nc r sp (Fs ++ [.holds c]) B G p a).map (.IfExpr c · b)
+  | sp, Fs, B, G, 3 :: p, .IfExpr c a b => (rewriteX pf fe nc r sp (Fs ++ [.holds (.Not c)]) B G p b).map (.IfExpr c a ·)
+  | sp, Fs, B, G, 2 :: p, .Let x v b =>
+    (rewriteX pf fe nc r sp (letFacts Fs x v) (x :: B) (letG x v G) p b).map (.Let x v ·)
   | sp, Fs, B, G, 1 :: 0 :: 1 :: p, .Let x v b =>
-    if !fe && !sp && safe [x] 100 b then (rewriteX fe nc r sp Fs B G p v).map (.Let x · b)
+    if !fe && !sp && safe [x] 100 b then (rewriteX pf fe nc r sp Fs B G p v).map (.Let x · b)
     else none
-  | sp, _, _, G, 2 :: p, .Lambda ps b =>
-    if !fe then (rewriteX fe nc r sp [] (param_ids ps) (lamG ps G) p b).map (.Lambda ps ·)
+  | sp, Fs, _, G, 2 :: p, .Lambda ps b =>
+    if !fe then (rewriteX pf fe nc r sp (Fs.filter (keepFact (param_ids ps))) (param_ids ps) (lamG ps G) p b).map
+      (.Lambda ps ·)
     else none
-  | sp, Fs, B, G, 1 :: p, .Implies a b => (rewriteX fe nc r sp Fs B G p a).map (.Implies · b)
-  | sp, Fs, B, G, 2 :: p, .Implies a b => (rewriteX fe nc r sp Fs B G p b).map (.Implies a ·)
-  | sp, Fs, B, G, 1 :: p, .Assume q a => (rewriteX fe nc r sp Fs B G p q).map (.Assume · a)
-  | sp, Fs, B, G, 2 :: p, .Assume q a => (rewriteX fe nc r sp Fs B G p a).map (.Assume q ·)
-  | _, _, _, G, 2 :: p, .Forall ps b =>
-    (rewriteX fe nc r (!Inox.FMono.propForm b) [] (param_ids ps) (lamG ps G) p b).map (.Forall ps ·)
-  | sp, Fs, B, G, 1 :: p, .PropNot a => (rewriteX fe nc r sp Fs B G p a).map .PropNot
-  | sp, Fs, B, G, 2 :: p, .PropAssume q a => (rewriteX fe nc r sp Fs B G p a).map (.PropAssume q ·)
-  | sp, Fs, B, G, (i + 1) :: p, .And es => (atIdx (rewriteX fe nc r sp Fs B G p) i es).map .And
-  | sp, Fs, B, G, (i + 1) :: p, .Or es => (atIdx (rewriteX fe nc r sp Fs B G p) i es).map .Or
+  | sp, Fs, B, G, 1 :: p, .Implies a b => (rewriteX pf fe nc r sp Fs B G p a).map (.Implies · b)
+  | sp, Fs, B, G, 2 :: p, .Implies a b => (rewriteX pf fe nc r sp (Fs ++ [.holds a]) B G p b).map (.Implies a ·)
+  | sp, Fs, B, G, 1 :: p, .Assume q a => (rewriteX pf fe nc r sp Fs B G p q).map (.Assume · a)
+  | sp, Fs, B, G, 2 :: p, .Assume q a => (rewriteX pf fe nc r sp (Fs ++ [.holds q]) B G p a).map (.Assume q ·)
+  | _, Fs, _, G, 2 :: p, .Forall ps b =>
+    (rewriteX pf fe nc r (!Inox.FMono.propForm b) (pf Fs ps) (param_ids ps) (lamG ps G) p b).map
+      (.Forall ps ·)
+  | sp, Fs, B, G, 1 :: p, .PropNot a => (rewriteX pf fe nc r sp Fs B G p a).map .PropNot
+  | sp, Fs, B, G, 2 :: p, .PropAssume q a => (rewriteX pf fe nc r sp Fs B G p a).map (.PropAssume q ·)
+  | sp, Fs, B, G, (i + 1) :: p, .And es => (atIdx (rewriteX pf fe nc r sp (Fs ++ (es.take i).map .holds) B G p) i es).map .And
+  | sp, Fs, B, G, (i + 1) :: p, .Or es => (atIdx (rewriteX pf fe nc r sp (Fs ++ (es.take i).map fun e => .holds (.Not e)) B G p) i es).map .Or
   | sp, Fs, B, G, (i + 1) :: p, .ADT c tps es =>
-    if nc c then (atIdx (rewriteX fe nc r sp Fs B G p) i es).map (.ADT c tps) else none
+    if nc c then (atIdx (rewriteX pf fe nc r sp Fs B G p) i es).map (.ADT c tps) else none
   | _, _, _, _, _, _ => none
 
 section
@@ -3490,16 +3546,17 @@ variable {O : Oracle} {P : Program} {S : Bool}
 
 /-- The stuckness of the body of a quantifier, which `rewriteX` keeps where the body isn't a
 proposition. -/
-theorem stuckG_body {G : List (Id × Expr)} {ps : List Param} {b b' : Expr}
+theorem stuckG_body {Fs : List Fact} {G : List (Id × Expr)} {ps : List Param} {b b' : Expr}
     (h : (!Inox.FMono.propForm b) = true →
-      StuckG (O := O) (P := P) [] (param_ids ps) (lamG ps G) b b') :
-    StuckG (O := O) (P := P) [] (param_ids ps) (lamG ps G) b b' := by
+      StuckG (O := O) (P := P) Fs (param_ids ps) (lamG ps G) b b') :
+    StuckG (O := O) (P := P) Fs (param_ids ps) (lamG ps G) b b' := by
   cases hb : Inox.FMono.propForm b
   · exact h (by simp [hb])
   · exact stuckG_propForm hb
 
 set_option maxHeartbeats 800000 in
-theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fe : Bool}
+theorem rewriteX_refines (hO : O.Sound) {pf : List Fact → List Param → List Fact}
+    (hpf : ∀ Fs ps, BodyFacts O P Fs (pf Fs ps) ps) (hEq : ∀ c, sort_equality P c = none) {fe : Bool}
     (hfe : fe = false → funEq P = false)
     {nc : Id → Bool} (hnc : ∀ c, nc c = true → ∀ tps fuel env vs,
       fconstruct noGraph O P fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
@@ -3508,7 +3565,7 @@ theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) 
       RefinesG (O := O) (P := P) (S := sp) Fs G t t' ∧
         (sp = true → StuckG (O := O) (P := P) Fs B G t t')) :
     ∀ (sp : Bool) (Fs : List Fact) (B : List Id) (G : List (Id × Expr)) (p : List Nat) (e e' : Expr),
-      rewriteX fe nc r sp Fs B G p e = some e' →
+      rewriteX pf fe nc r sp Fs B G p e = some e' →
         RefinesG (O := O) (P := P) (S := sp) Fs G e e' ∧
           (sp = true → StuckG (O := O) (P := P) Fs B G e e')
   | sp, Fs, B, G, [], e, e', h => hr sp Fs B G e e' (by simpa [rewriteX] using h)
@@ -3518,14 +3575,14 @@ theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) 
     all_goals first
       | (obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
          obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-         obtain ⟨ih1, ih2⟩ := rewriteX_refines hO hEq hfe hnc hr _ _ _ _ _ _ _ ht'
+         obtain ⟨ih1, ih2⟩ := rewriteX_refines hO hpf hEq hfe hnc hr _ _ _ _ _ _ _ ht'
          first
           | exact ⟨refinesG_And hd ih1, fun hs => by subst hs; exact stuckG_And hO hd ih1 (ih2 rfl)⟩
           | exact ⟨refinesG_Or hd ih1, fun hs => by subst hs; exact stuckG_Or hO hd ih1 (ih2 rfl)⟩)
       | (obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-         obtain ⟨ih1, ih2⟩ := rewriteX_refines hO hEq hfe hnc hr _ _ _ _ _ _ _ ht
+         obtain ⟨ih1, ih2⟩ := rewriteX_refines hO hpf hEq hfe hnc hr _ _ _ _ _ _ _ ht
          first
-          | exact ⟨refinesG_Forall hO ih1 (stuckG_body ih2), fun _ => stuckG_propForm rfl⟩
+          | exact ⟨refinesG_Forall hO (hpf _ _) ih1 (stuckG_body ih2), fun _ => stuckG_propForm rfl⟩
           | exact ⟨refinesG_PropNot hO ih1, fun _ => stuckG_propForm rfl⟩
           | exact ⟨refinesG_Implies_1 ih1, fun hs => by subst hs; exact stuckG_Implies_1 hO ih1 (ih2 rfl)⟩
           | exact ⟨refinesG_Implies_2 ih1, fun hs => by subst hs; exact stuckG_Implies_2 hO ih1 (ih2 rfl)⟩
@@ -3571,14 +3628,14 @@ theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) 
          · next hc =>
            obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
            obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-           obtain ⟨ih1, ih2⟩ := rewriteX_refines hO hEq hfe hnc hr _ _ _ _ _ _ _ ht'
+           obtain ⟨ih1, ih2⟩ := rewriteX_refines hO hpf hEq hfe hnc hr _ _ _ _ _ _ _ ht'
            exact ⟨refinesG_ADT (hnc _ hc _) hd ih1,
              fun hs => by subst hs; exact stuckG_ADT hO (hnc _ hc _) hd ih1 (ih2 rfl)⟩
          · cases h)
       | (split at h
          · next hc =>
            obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-           obtain ⟨ih1, ih2⟩ := rewriteX_refines hO hEq hfe hnc hr _ _ _ _ _ _ _ ht
+           obtain ⟨ih1, ih2⟩ := rewriteX_refines hO hpf hEq hfe hnc hr _ _ _ _ _ _ _ ht
            simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
            first
             | (obtain ⟨⟨hfe0, rfl⟩, hsafe⟩ := hc
@@ -3711,16 +3768,20 @@ theorem refinesT_PropNot {Fs : List Fact} {a a' : Expr} (h : RefinesT O P Fs a a
 
 /-- A quantifier of a body that refines another as a proposition holds or fails where that of
 the other does. -/
-theorem refinesT_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' : Expr}
-    (h : RefinesT O P [] b b') (hS : StuckG (O := O) (P := P) [] (param_ids ps) [] b b') :
+theorem refinesT_Forall (hO : O.Sound) {Fs Fs' : List Fact} {ps : List Param} {b b' : Expr}
+    (hB : BodyFacts O P Fs Fs' ps)
+    (h : RefinesT O P Fs' b b') (hS : StuckG (O := O) (P := P) Fs' (param_ids ps) [] b b') :
     RefinesT O P Fs (.Forall ps b) (.Forall ps b') := by
-  intro fuel env r _ hk
+  intro fuel env r hF hk
   rw [Inox.FMono.ftruth_forall] at hk
   suffices hs : asmC noGraph O P env ps b' = some r from
     ⟨1, (Inox.FMono.ftruth_forall _ _ _ 1 _ _ _ _).2 hs⟩
-  have key : ∀ vs m x, ftinstance noGraph O P m env ps vs b = .Ok x →
+  have key : ∀ vs m x,
+      (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) →
+      O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+      ftinstance noGraph O P m env ps vs b = .Ok x →
       ∃ m', ftinstance noGraph O P m' env ps vs b' = .Ok x := by
-    intro vs m x ha
+    intro vs m x hvs ha
     cases env with
     | Env tys vars =>
     simp only [ftinstanceA] at ha ⊢
@@ -3728,20 +3789,20 @@ theorem refinesT_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' 
     | Ok bs =>
       rw [hb] at ha
       simp only at ha ⊢
-      exact h m _ x (fun _ h => by simp at h) ha
+      exact h m _ x (hB _ _ _ _ _ _ _ hF hvs hb) ha
     | _ => rw [hb] at ha; cases ha
   cases r with
   | false =>
     obtain ⟨vs, hw, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hk
-    obtain ⟨m', hm'⟩ := key vs m false hm
+    obtain ⟨m', hm'⟩ := key vs m false (fun _ => hvs) hm
     exact (Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hw, hvs, m', hm'⟩
   | true =>
     have ht := (Inox.FLocal.asmC_true_iff hO).1 hk
     exact (Inox.FLocal.asmC_true_iff hO).2
       fun vs hvs hns =>
         let ⟨m, hm⟩ := ht vs hvs fun hp hb =>
-          stuckG_inst (G := []) (fuel := 0) hO hS (fun _ _ h => by simp at h) (hns hp hb)
-        key vs m true hm
+          stuckG_inst (G := []) (fuel := fuel) hO hS hB hF (fun _ _ h => by simp at h) hvs (hns hp hb)
+        key vs m true hvs hm
 
 theorem all_up (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {es : List Expr} {r : Bool}
     (h : ftruth_all noGraph O P n env es = .Ok r) : ftruth_all noGraph O P m env es = .Ok r := by
@@ -4267,7 +4328,7 @@ theorem asmC_eq_of (hO : O.Sound) {ps : List Param} {b b' : Expr} (h1 : RefinesT
       StuckG (O := O) (P := P) [] (param_ids ps) [] b b' → ∀ r,
       asmC noGraph O P env ps b = some r → asmC noGraph O P env ps b' = some r := by
     intro b b' h hs r hr
-    obtain ⟨m, hm⟩ := refinesT_Forall (Fs := []) (ps := ps) hO h hs 0 env r
+    obtain ⟨m, hm⟩ := refinesT_Forall (Fs := []) (ps := ps) hO bodyFacts_nil h hs 0 env r
       (fun _ h => by simp at h) ((Inox.FMono.ftruth_forall _ _ _ 0 _ _ _ _).2 hr)
     exact (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).1 hm
   cases ha : asmC noGraph O P env ps b with
@@ -4352,37 +4413,38 @@ body of an existential quantifier, `(not (forall ps (not b)))`, is its position 
 quantifier whose body is not a proposition, the body is rewritten by `fq`, with the parameters of
 the quantifier: a Boolean body that gets stuck makes an instance that the quantifier skips, so
 these steps must keep stuckness. -/
-def rewriteT (r : List Fact → Expr → Option Expr)
+def rewriteT (pf : List Fact → List Param → List Fact) (r : List Fact → Expr → Option Expr)
     (fb : List Fact → List Nat → Expr → Option Expr)
-    (fq : List Id → List Nat → Expr → Option Expr) :
+    (fq : List Fact → List Id → List Nat → Expr → Option Expr) :
     List Fact → List Nat → Expr → Option Expr
   | Fs, [], e => (r Fs e).or (fb Fs [] e)
-  | Fs, 1 :: p, .PropNot a => (rewriteT r fb fq Fs p a).map .PropNot
-  | _, 2 :: p, .PropNot (.Forall ps (.PropNot b)) =>
-    (rewriteT r fb fq [] p b).map fun b' => .PropNot (.Forall ps (.PropNot b'))
-  | _, 2 :: p, .PropNot (.Forall ps (.Not b)) =>
-    (fq (param_ids ps) p b).map fun b' => .PropNot (.Forall ps (.Not b'))
-  | _, 2 :: p, .Forall ps b =>
-    if Inox.FMono.propForm b then (rewriteT r fb fq [] p b).map (.Forall ps ·)
-    else (fq (param_ids ps) p b).map (.Forall ps ·)
-  | Fs, (i + 1) :: p, .PropAnd es => (atIdx (rewriteT r fb fq Fs p) i es).map .PropAnd
-  | Fs, (i + 1) :: p, .PropOr es => (atIdx (rewriteT r fb fq Fs p) i es).map .PropOr
-  | Fs, 1 :: p, .PropImplies a b => (rewriteT r fb fq Fs p a).map (.PropImplies · b)
-  | Fs, 2 :: p, .PropImplies a b => (rewriteT r fb fq Fs p b).map (.PropImplies a ·)
+  | Fs, 1 :: p, .PropNot a => (rewriteT pf r fb fq Fs p a).map .PropNot
+  | Fs, 2 :: p, .PropNot (.Forall ps (.PropNot b)) =>
+    (rewriteT pf r fb fq (pf Fs ps) p b).map fun b' => .PropNot (.Forall ps (.PropNot b'))
+  | Fs, 2 :: p, .PropNot (.Forall ps (.Not b)) =>
+    (fq (pf Fs ps) (param_ids ps) p b).map fun b' => .PropNot (.Forall ps (.Not b'))
+  | Fs, 2 :: p, .Forall ps b =>
+    if Inox.FMono.propForm b then (rewriteT pf r fb fq (pf Fs ps) p b).map (.Forall ps ·)
+    else (fq (pf Fs ps) (param_ids ps) p b).map (.Forall ps ·)
+  | Fs, (i + 1) :: p, .PropAnd es => (atIdx (rewriteT pf r fb fq Fs p) i es).map .PropAnd
+  | Fs, (i + 1) :: p, .PropOr es => (atIdx (rewriteT pf r fb fq Fs p) i es).map .PropOr
+  | Fs, 1 :: p, .PropImplies a b => (rewriteT pf r fb fq Fs p a).map (.PropImplies · b)
+  | Fs, 2 :: p, .PropImplies a b => (rewriteT pf r fb fq Fs p b).map (.PropImplies a ·)
   | Fs, p, e => fb Fs p e
 
 section
 variable {O : Oracle} {P : Program} {S : Bool}
 
-theorem rewriteT_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr}
+theorem rewriteT_refines (hO : O.Sound) {pf : List Fact → List Param → List Fact}
+    (hpf : ∀ Fs ps, BodyFacts O P Fs (pf Fs ps) ps) {r : List Fact → Expr → Option Expr}
     {fb : List Fact → List Nat → Expr → Option Expr}
-    {fq : List Id → List Nat → Expr → Option Expr}
+    {fq : List Fact → List Id → List Nat → Expr → Option Expr}
     (hr : ∀ Fs t t', r Fs t = some t' → RefinesT O P Fs t t')
     (hfb : ∀ Fs p t t', fb Fs p t = some t' → RefinesX (O := O) (P := P) (S := false) Fs t t')
-    (hfq : ∀ B p t t', fq B p t = some t' →
-      RefinesG (O := O) (P := P) (S := true) [] [] t t' ∧ StuckG (O := O) (P := P) [] B [] t t') :
+    (hfq : ∀ Fs B p t t', fq Fs B p t = some t' →
+      RefinesG (O := O) (P := P) (S := true) Fs [] t t' ∧ StuckG (O := O) (P := P) Fs B [] t t') :
     ∀ (Fs : List Fact) (p : List Nat) (e e' : Expr),
-      rewriteT r fb fq Fs p e = some e' → RefinesT O P Fs e e'
+      rewriteT pf r fb fq Fs p e = some e' → RefinesT O P Fs e e'
   | Fs, p, e, e', h => by
     unfold rewriteT at h
     split at h
@@ -4390,32 +4452,32 @@ theorem rewriteT_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       · exact hr _ _ _ h
       · exact refinesT_of hO (hfb _ _ _ _ h)
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesT_PropNot (rewriteT_refines hO hr hfb hfq _ _ _ _ ha)
+      exact refinesT_PropNot (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesT_PropNot (refinesT_Forall hO (refinesT_PropNot
-        (rewriteT_refines hO hr hfb hfq _ _ _ _ hb)) (stuckG_propForm rfl))
+      exact refinesT_PropNot (refinesT_Forall hO (hpf _ _) (refinesT_PropNot
+        (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ hb)) (stuckG_propForm rfl))
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      obtain ⟨h1, h2⟩ := hfq _ _ _ _ hb
-      exact refinesT_PropNot (refinesT_Forall hO (refinesT_of hO (refinesX_of_G (refinesX_Not h1)))
+      obtain ⟨h1, h2⟩ := hfq _ _ _ _ _ hb
+      exact refinesT_PropNot (refinesT_Forall hO (hpf _ _) (refinesT_of hO (refinesX_of_G (refinesX_Not h1)))
         (stuckG_Not hO h1 h2))
     · next hpb =>
       split at h
       · next hpf =>
         obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact refinesT_Forall hO (rewriteT_refines hO hr hfb hfq _ _ _ _ hb) (stuckG_propForm hpf)
+        exact refinesT_Forall hO (hpf _ _) (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ hb) (stuckG_propForm hpf)
       · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-        obtain ⟨h1, h2⟩ := hfq _ _ _ _ hb
-        exact refinesT_Forall hO (refinesT_of hO (refinesX_of_G h1)) h2
+        obtain ⟨h1, h2⟩ := hfq _ _ _ _ _ hb
+        exact refinesT_Forall hO (hpf _ _) (refinesT_of hO (refinesX_of_G h1)) h2
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      exact refinesT_PropAnd hO hd (rewriteT_refines hO hr hfb hfq _ _ _ _ ht')
+      exact refinesT_PropAnd hO hd (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ht')
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      exact refinesT_PropOr hO hd (rewriteT_refines hO hr hfb hfq _ _ _ _ ht')
+      exact refinesT_PropOr hO hd (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ht')
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesT_PropImplies_1 hO (rewriteT_refines hO hr hfb hfq _ _ _ _ ha)
+      exact refinesT_PropImplies_1 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ ha)
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesT_PropImplies_2 hO (rewriteT_refines hO hr hfb hfq _ _ _ _ hb)
+      exact refinesT_PropImplies_2 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ hb)
     · exact refinesT_of hO (hfb _ _ _ _ h)
 termination_by _ p => p.length
 decreasing_by all_goals (simp_all)
@@ -4464,14 +4526,14 @@ def stepV (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : 
       else none) (fun Fs t t' => revCheck cs ss s.rule Fs t t') Fs p e with
   | some e1 => some e1
   | none =>
-    if noEq ss then rewriteX fe (noInvCtor cs ss) (ruleV cs ss fns s) false Fs [] [] p e
+    if noEq ss then rewriteX (bodyFacts cs ss) fe (noInvCtor cs ss) (ruleV cs ss fns s) false Fs [] [] p e
     else none
 
 /-- `e`, the body of a quantifier whose parameters are `B` and that is not a proposition, after
 the step `s` at the position `p`, if it holds and keeps stuckness. -/
 def stepQ (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool) (s : Step)
-    (B : List Id) (p : List Nat) (e : Expr) : Option Expr :=
-  if noEq ss then rewriteX fe (noInvCtor cs ss) (ruleV cs ss fns s) true [] B [] p e else none
+    (Fs : List Fact) (B : List Id) (p : List Nat) (e : Expr) : Option Expr :=
+  if noEq ss then rewriteX (bodyFacts cs ss) fe (noInvCtor cs ss) (ruleV cs ss fns s) true Fs B [] p e else none
 
 /-- `e` after the step `s0`, if it holds (`stepV`), or, at a position of a proposition, if it
 keeps its truth (`rewriteT`): `unused` drops a quantifier. -/
@@ -4479,7 +4541,7 @@ def stepX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : 
     (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   let s := renameStep e s0
   (stepV cs ss fns fe s Fs s.pos e).or
-    (rewriteT (fun Fs t => if (s.rule == "unused" && unusedCheck t s.result) ||
+    (rewriteT (bodyFacts cs ss) (fun Fs t => if (s.rule == "unused" && unusedCheck t s.result) ||
         (s.rule == "logic" && propLogicCheck t s.result) ||
         Inox.Steps.truthCheck false s.rule Fs t s.result then some s.result
       else none) (stepV cs ss fns fe s) (stepQ cs ss fns fe s) Fs s.pos e)
@@ -4605,11 +4667,18 @@ theorem ruleV_sound {fns : List FunDef}
     · cases ht
   · cases ht
 
+/-- `bodyFacts_hold` of a program of the constructors `cs` and the sorts `ss`. -/
+theorem bodyFacts_program {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.TypingWF P)
+    (hP : P = .Program fns cs ss is eqm ft) (Fs : List Fact) (ps : List Param) :
+    BodyFacts O P Fs (bodyFacts cs ss Fs ps) ps := by
+  subst hP; exact bodyFacts_hold hO hTW Fs ps
+
 /-- A step that holds at a position refines the expression that it starts from, up to
 closures. -/
 theorem stepV_refines {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (_hTW : O.TypingWF PW)
+    {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.TypingWF P)
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (s : Step) (Fs : List Fact) (p : List Nat) (e e1 : Expr)
     (h : stepV cs ss fns fe s Fs p e = some e1) :
@@ -4641,7 +4710,7 @@ theorem stepV_refines {fns : List FunDef}
     · next hne =>
       have hEq := fun c => (hP ▸ sort_equality_none (fs := fns) (is := is) (eqm := eqm) hne c :
         sort_equality P c = none)
-      exact refinesX_of_G (rewriteX_refines hO hEq hfe (fun c hc tps => construct_noinv' hO hP hc)
+      exact refinesX_of_G (rewriteX_refines hO (bodyFacts_program hO hTW hP) hEq hfe (fun c hc tps => construct_noinv' hO hP hc)
         (ruleV_sound hO hP hEq s) false Fs [] [] p e e1 h).1
     · cases h
 
@@ -4649,17 +4718,17 @@ theorem stepV_refines {fns : List FunDef}
 stuckness. -/
 theorem stepQ_sound {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
-    (hfe : fe = false → funEq P = false) (s : Step) (B : List Id) (p : List Nat) (e e1 : Expr)
-    (h : stepQ cs ss fns fe s B p e = some e1) :
-    RefinesG (O := O) (P := P) (S := true) [] [] e e1 ∧ StuckG (O := O) (P := P) [] B [] e e1 := by
+    {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.TypingWF P) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    (hfe : fe = false → funEq P = false) (s : Step) (Fs : List Fact) (B : List Id) (p : List Nat) (e e1 : Expr)
+    (h : stepQ cs ss fns fe s Fs B p e = some e1) :
+    RefinesG (O := O) (P := P) (S := true) Fs [] e e1 ∧ StuckG (O := O) (P := P) Fs B [] e e1 := by
   simp only [stepQ] at h
   split at h
   · next hne =>
     have hEq := fun c => (hP ▸ sort_equality_none (fs := fns) (is := is) (eqm := eqm) hne c :
       sort_equality P c = none)
-    obtain ⟨h1, h2⟩ := rewriteX_refines hO hEq hfe (fun c hc tps => construct_noinv' hO hP hc)
-      (ruleV_sound hO hP hEq s) true [] B [] p e e1 h
+    obtain ⟨h1, h2⟩ := rewriteX_refines hO (bodyFacts_program hO hTW hP) hEq hfe (fun c hc tps => construct_noinv' hO hP hc)
+      (ruleV_sound hO hP hEq s) true Fs B [] p e e1 h
     exact ⟨h1, h2 rfl⟩
   · cases h
 
@@ -4668,16 +4737,16 @@ end
 /-- A step that holds refines the expression that it starts from as a proposition. -/
 theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.TypingWF P) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
     (h : stepX cs ss fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
   simp only [stepX] at h
   generalize renameStep e s0 = s at h
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
   · exact refinesT_of hO (stepV_refines hO hTW hP hfe s Fs s.pos e e1 h)
-  · refine rewriteT_refines hO (fun Fs t t' ht => ?_)
+  · refine rewriteT_refines hO (bodyFacts_program hO hTW hP) (fun Fs t t' ht => ?_)
       (fun Fs p t t' ht => stepV_refines hO hTW hP hfe s Fs p t t' ht)
-      (fun B p t t' ht => stepQ_sound hO hP hfe s B p t t' ht) Fs s.pos e e1 h
+      (fun Fs B p t t' ht => stepQ_sound hO hTW hP hfe s Fs B p t t' ht) Fs s.pos e e1 h
     split at ht
     · next hc =>
       cases ht
@@ -4691,7 +4760,7 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
 /-- The steps that hold refine the expression that they start from as a proposition. -/
 theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.TypingWF P) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
     ∀ (steps : List Step) (e e' : Expr), stepsApplyX cs ss fns fe Fs steps e = some e' →
       RefinesT O P Fs e e'
@@ -4707,7 +4776,7 @@ theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
 proposition. -/
 theorem stepsPartialX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.TypingWF P)
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
     ∀ (steps : List Step) (e : Expr),
