@@ -1,8 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.VarFns
-import Inox.BagInput.Unints
-import Inox.BagInput.ClosedChecks
+import Inox.BagInput.ContractsEnc
 
 /-!
 # The interpretations of the uninterpreted functions that definitions call
@@ -144,7 +142,7 @@ def unintCallOk (C : Coverage) (R0 Re : InputRead) (f : Id) (T' : Ty) : Bool :=
 /-- Whether the uninterpreted functions of the encoded input are those of merges of maps, whose
 interpretations are typed, and the ones of the coverage, whose encodings are (`unintCallOk`). -/
 def unintInterpsCheck (C : Coverage) (R0 Re : InputRead) : Bool :=
-  Re.contracts.isEmpty && typesBelow C C.elems && unintsAtCheck C R0 &&
+  Re.contracts.all (keepContract C R0 Re) && typesBelow C C.elems && unintsAtCheck C R0 &&
     C.sig.unint.all (fun u => Re.unintTys.any fun p => p.1 == u.1 && p.2.1.isEmpty) &&
     Re.unintTys.all (fun p => !p.2.1.isEmpty ||
       C.sig.unint.any (fun u => u.1 == p.1) && unintCallOk C R0 Re p.1 p.2.2) &&
@@ -384,10 +382,14 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hty1 : ∀ env v t, (varOracle O C R0 Re Ls).has_type R0.program env v t = O.has_type R0.program env v t :=
     encOracle_has_type
   have hck' := hck
-  simp only [unintInterpsCheck, Bool.and_eq_true, List.all_eq_true (l := Re.unintTys), List.isEmpty_iff] at hck'
+  simp only [unintInterpsCheck, Bool.and_eq_true, List.all_eq_true (l := Re.unintTys)] at hck'
   obtain ⟨⟨⟨⟨⟨⟨hcon, htb⟩, -⟩, -⟩, hun⟩, hne'⟩, hmt⟩ := hck'
-  refine ⟨fun c hm => ?_, fun f T hm => ?_, fun f tparams T hm tps ps b hmi hl => ?_⟩
-  · rw [hcon] at hm; cases hm
+  refine ⟨?_, fun f T hm => ?_, fun f tparams T hm tps ps b hmi hl => ?_⟩
+  · obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
+    obtain ⟨hF, hB, -⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi' hc
+    exact contractsHold_of_keep (sigOf_extends hfa) hB (sigOk_sound hok.1)
+      (funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) hF hU) hT1
+      (contractsHold_congr (encOracle_sameAt hO hTW hR hne) hty1 hit.1) hcon
   · have h1 := hun _ hm
     simp only [List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.any_eq_true,
       beq_iff_eq] at h1

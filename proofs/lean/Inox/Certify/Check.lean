@@ -8,6 +8,7 @@ import Inox.LamExt
 import Inox.LamSetMem
 import Inox.LamClo
 import Inox.BagInput.Check
+import Inox.BagInput.ContractsCheck
 import Inox.BagInput.MergeTyped
 import Inox.Certify.Rules
 import Inox.Certify.Cover
@@ -208,16 +209,16 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
 
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
 of the input `R0` gives one of `Re` (`Inox.BagInput.check`), with typed interpretations of its
-uninterpreted functions (`Inox.BagInput.encodedInterps`). -/
+uninterpreted functions (`Inox.BagInput.encodedInterps`). `Re` assumes the contracts of its functions
+that encode those of `R0` (`Inox.BagInput.keepContract`), which hold where those of `R0` do. -/
 def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
   match readInput encoded false false true with
   | .ok Re =>
-    -- the contracts that are assumed are those of the functions of `R0`
-    let Re := { Re with contracts := [] }
-    if Inox.BagInput.check certificate R0 Re &&
-        Inox.BagInput.MergeTyped.interpsTypedCheck Re (Inox.BagInput.encodedInterps certificate R0 Re) then
+    let Re := { Re with contracts := Inox.BagInput.keptContracts certificate R0 Re }
+    if Inox.BagInput.check certificate R0 Re && Inox.BagInput.contractsCheck certificate R0 Re &&
+        Inox.BagInput.MergeTyped.mergesOnlyCheck Re (Inox.BagInput.encodedInterps certificate R0 Re) then
       (linkedWhy encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none

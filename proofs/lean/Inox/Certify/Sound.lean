@@ -136,17 +136,19 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold)
     {R0 : InputRead}
     (h : (bagsWhy certificate checked r R0).isSome = true) :
-    ∀ (is : List Interpretation), ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  intro is vs hs
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+      ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
+  intro is hit vs hs
   unfold bagsWhy at h
   simp only at h
   split at h
   · next Re _ =>
-    generalize ({ Re with contracts := [] } : InputRead) = Re at h
+    generalize ({ Re with contracts := Inox.BagInput.keptContracts certificate R0 Re } : InputRead) = Re at h
     split at h
     · next hbags =>
-      obtain ⟨hbags, hty'⟩ := Bool.and_eq_true_iff.1 hbags
-      exact Inox.BagInput.no_solution_of_encoded hO (hTW _) hbags hty' is
+      simp only [Bool.and_eq_true] at hbags
+      obtain ⟨⟨hbags, hcc⟩, hty'⟩ := hbags
+      exact Inox.BagInput.no_solution_of_encoded hO (hTW _) hbags hcc hty' is hit.1
         (linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust (by simpa using h) _) vs hs
     · simp at h
   · simp at h
@@ -187,7 +189,7 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hR is ?_ vs ?_
         · rw [e]; exact hit
         · rw [e]; exact hs
-      · exact bagsWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust h is
+      · exact bagsWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust h is hit
     · simp at h
 
 /-- The arms of a reading of the script, closing the typings of the counterexamples or not. -/
