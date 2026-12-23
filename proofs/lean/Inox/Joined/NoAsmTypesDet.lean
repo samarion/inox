@@ -382,7 +382,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
   · -- primitive types
     intro T hp _hT σ tenv w _hS _hf
     have he : dsubst σ T = T := by
-      clear ihn ihk; clear ihn ihk; cases T <;> simp_all only [shPrim, dsubst, Bool.false_eq_true]
+      clear ihn ihk; cases T <;> simp_all only [shPrim, dsubst, Bool.false_eq_true]
     rw [he]
     exact prim_ok S hp _ v
   · -- type parameters

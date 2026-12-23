@@ -174,8 +174,8 @@ def comparison : SmtTerm → Option Linear
 where
   gt (signed : Bool) (a b : SmtTerm) : Linear := (linearBv signed a).addMul (-1) (linearBv signed b)
 
-theorem zlt_eq (x y : Int) : native_zlt x y = decide (x < y) := rfl
-theorem zleq_eq (x y : Int) : native_zleq x y = decide (x ≤ y) := rfl
+theorem zlt_eq (x y : Int) : native_zlt x y = decide (x < y) := (rfl)
+theorem zleq_eq (x y : Int) : native_zleq x y = decide (x ≤ y) := (rfl)
 
 theorem eval_int (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t : SmtTerm}
     (h : __smtx_typeof t = .Int) : ∃ n, __smtx_model_eval M t = .Numeral n :=

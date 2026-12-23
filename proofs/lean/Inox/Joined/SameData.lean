@@ -347,18 +347,16 @@ theorem openTcv_map {K V : Ty} (hK : keyTy K = true) (hV : OpenTcv O P V) :
   cases v <;> simp only [Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨hk, ht⟩, hd, hm, n, hn⟩ := h
   rw [env_types, resolve_empty hO] at hk ht
-  have hx := open_map hTW (keyTy_openTcv hO hTW hK) hV hm
-  refine .map (tcvm_iff.2 hx) (hV E _ hd) ⟨?_, ht⟩
-  simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨hk, keyTy_distinct hO hK (fun k hk => ?_) hn⟩
-  rw [map_keys_eq] at hk
-  obtain ⟨⟨a, b⟩, he, rfl⟩ := List.mem_map.mp hk
-  exact (hx a b he).1
+  have hKo : OpenTcv O P K := openTcv_tcvTy hO hTW (by cases K <;> simp_all [keyTy, tcvTyC])
+    (by cases K <;> simp_all [keyTy, erase])
+  exact .map (tcvm_of_map hTW (fun _ _ _ =>
+      ⟨fun h => hKo E _ h, fun h => hV E _ h⟩) hm) (hV E _ hd)
+    ⟨storedOk_iff.2 ⟨hk, Inox.prims_distinct_of_values hO.toSoundRest hn⟩, ht⟩
 
 /-- The values that any answers that agree with determination give a type of `knD` are values of
 type-checked closures of it. -/
 theorem open_knD : ∀ (T : Ty), knD (pCs P) (pSs P) T = true → OpenTcv O P T
-  | .FunctionType Ts U, h => openTcv_tcvTy hO hTW (by simp only [tcvTy]) (knD_erase _ h)
+  | .FunctionType Ts U, h => openTcv_tcvTy hO hTW (by simp only [tcvTy, tcvTyC]) (knD_erase _ h)
   | .TupleType Ts, h => fun E v hv => by
     simp only [knD, knDs_iff] at h
     replace hv := open_type hTW hv
@@ -500,11 +498,8 @@ theorem has_type_knD (hP : Inox.Typing.PartialFns P) : ∀ (T : Ty), knD (pCs P)
     · rintro ⟨kt, vt, xs, d, rfl, h1, h2, h3, h4, n, h5⟩
       have hx : ∀ a b, MapEntry.MapEntry a b ∈ xs → TCV O P K a ∧ TCV O P V b := fun a b hm =>
         ⟨(hkey E a).1 (h4 a b hm).1, (hV E b).1 (h4 a b hm).2⟩
-      refine .map (tcvm_iff.2 hx) ((hV E d).1 h3)
-        ⟨storedOk_iff.2 ⟨h1, keyTy_distinct hO hk (fun k hk => ?_) h5⟩, h2⟩
-      rw [map_keys_eq] at hk
-      obtain ⟨⟨a, b⟩, he, rfl⟩ := List.mem_map.mp hk
-      exact (hx a b he).1
+      exact .map (tcvm_iff.2 hx) ((hV E d).1 h3)
+        ⟨storedOk_iff.2 ⟨h1, Inox.prims_distinct_of_values hO.toSoundRest h5⟩, h2⟩
     · intro hv
       cases hv with
       | base h => simp [baseV] at h
