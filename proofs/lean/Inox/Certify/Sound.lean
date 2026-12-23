@@ -35,19 +35,6 @@ theorem isSome_orElse {α : Type} {a b : Option α} (h : (a <|> b).isSome = true
     a.isSome = true ∨ b.isSome = true := by
   cases a <;> simp_all
 
-/-- An arm that holds with the functions that the certificate doesn't have (`withCalls`) holds of steps
-with the same assumptions. -/
-theorem withCalls_isSome {R : InputRead} {r : TermSteps} {L : Link}
-    {f : TermSteps → Link → Option String} (h : (withCalls R r L f).isSome = true) :
-    ∃ r' L', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
-      (L'.dw = L.dw ∧ L'.parts = L.parts ∧ L'.quots = L.quots) ∧ (f r' L').isSome = true := by
-  rcases isSome_orElse h with h | h
-  · exact ⟨r, L, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, h⟩
-  · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp h
-    obtain ⟨⟨r', L'⟩, hp, hs⟩ := Option.bind_eq_some_iff.mp hs
-    obtain ⟨h1, h2⟩ := Link.withCalls_same hp
-    exact ⟨r', L', h1, h2, by rw [hs]; rfl⟩
-
 theorem isSome_findSome? {α β : Type} {f : α → Option β} :
     ∀ {l : List α}, (l.findSome? f).isSome = true → ∃ x ∈ l, (f x).isSome = true
   | [], h => by simp at h
@@ -59,6 +46,20 @@ theorem isSome_findSome? {α β : Type} {f : α → Option β} :
       rw [hx] at h
       obtain ⟨y, hy, hfy⟩ := isSome_findSome? h
       exact ⟨y, .tail _ hy, hfy⟩
+
+/-- An arm that holds with the functions that the certificate doesn't have (`withCalls`) holds of steps
+with the same assumptions. -/
+theorem withCalls_isSome {R : InputRead} {r : TermSteps} {L : Link}
+    {f : TermSteps → Link → Option String} (h : (withCalls R r L f).isSome = true) :
+    ∃ r' L', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
+      (L'.dw = L.dw ∧ L'.parts = L.parts ∧ L'.quots = L.quots) ∧ (f r' L').isSome = true := by
+  rcases isSome_orElse h with h | h
+  · exact ⟨r, L, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, h⟩
+  · obtain ⟨_, _, h⟩ := isSome_findSome? h
+    obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp h
+    obtain ⟨⟨r', L'⟩, hp, hs⟩ := Option.bind_eq_some_iff.mp hs
+    obtain ⟨h1, h2⟩ := Link.withCalls_same hp
+    exact ⟨r', L', h1, h2, by rw [hs]; rfl⟩
 
 theorem arm_isSome {b : Bool} {why : String} (h : (arm b why).isSome = true) : b = true := by
   cases b <;> simp_all [arm]

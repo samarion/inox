@@ -173,10 +173,11 @@ def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
 /-- The arm `f` of the steps `r` and the link `L`, or else of these with the functions of the input that
-the certificate doesn't have (`Link.withCalls`), where its functions call some. -/
+the certificate doesn't have (`Link.withCalls`), where its functions call some: the recursive ones, or all, as
+calls at arguments other than variables aren't inlined. -/
 def withCalls (R : InputRead) (r : TermSteps) (L : Link) (f : TermSteps → Link → Option String) :
     Option String :=
-  f r L <|> (L.withCalls R r).bind fun p => f p.1 p.2
+  f r L <|> [false, true].findSome? fun all => (L.withCalls R r all).bind fun p => f p.1 p.2
 
 /-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), extended by
 the parts of its sets and maps that the query names (`chooseParts`) and by the arguments where
