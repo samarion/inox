@@ -1063,6 +1063,23 @@ def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
     apps := (pairsOf "dispatchers").map fun (a, b) =>
       (if asVar a then a else if t.kind a == "selector" then t.field a else t.id a, b)
     unints := ((pairsOf "interpretations").filter (!asVar ·.1)).map fun (a, b) => (t.id a, b) }
+  -- the constructors and the fields of the datatypes that the lowering leaves as the sources
+  -- write them, which the checker declares (`Lowering.Tables.absentDecls`): those of the sources
+  -- that the script declares and the session doesn't name
+  let src := sectionOf certificate "source-symbols"
+  let st := Table.of src
+  let solver := (sectionOf certificate "solver-symbols").filterMap fun
+    | .expr (.atom a :: _) => some a
+    | _ => none
+  let declared := checked.script.flatMap fun
+    | .expr [.atom "declare-datatypes", _, bodies] => atomsS bodies
+    | _ => []
+  let absent := (src.filterMap fun
+    | .expr (.atom a :: _) => some a
+    | _ => none).filter fun a => declared.contains a && !solver.contains a
+  let W := { W with
+    ctors := W.ctors ++ (absent.filter (st.kind · == "constructor")).map fun a => (st.id a, a)
+    fields := W.fields ++ (absent.filter (st.kind · == "selector")).map fun a => (st.field a, a) }
   let session := (W.vars ++ W.funs ++ W.ctors ++ W.fields ++ W.apps ++ W.unints).map (·.2)
   some (W.rename (logosNames checked session.eraseDups))
 

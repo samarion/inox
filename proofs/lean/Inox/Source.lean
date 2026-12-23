@@ -2273,6 +2273,10 @@ end
 testers and selectors. -/
 def typesOf : SmtTerm → List SmtType
   | .UConst _ T => [T]
+  -- the variables of quantifiers, whose sorts may be mentioned nowhere else, such as those of a
+  -- quantifier that the query assumes over a type of which the script mentions no value
+  | .Var _ T => [T]
+  | .forall _ T b | .exists _ T b => T :: typesOf b
   | .DtCons s dd _ | .DtSel s dd _ _ | .DtTester s dd _ => [.Datatype s dd]
   | .ite c a b => typesOf c ++ typesOf a ++ typesOf b
   | .set_empty T => [T]
