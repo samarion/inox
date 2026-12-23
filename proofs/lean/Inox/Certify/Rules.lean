@@ -1217,7 +1217,7 @@ theorem typsC_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
 /-- What the tag checks know of the program of the link. -/
 def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
   let J := (valuesOf R r L).1
-  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsX (typsC R r L),
+  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsXD R r L (typsC R r L),
     alts := linkAlts R r L (linkVals R r L J), vals := J, call := codeFailCall r L }
 
 /-- The bodies of the functions without equations whose calls the graph doesn't answer have the
@@ -1309,7 +1309,7 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let F := codeFailClauses R r L V J (lamTab R r L).run
   withSel <| T ++
     ((E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
-      (typsX (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
+      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
         (F ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
@@ -1325,7 +1325,7 @@ theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     intendedX { R with interps := is } r L = intendedX R r L := by
   simp only [intendedX, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, valuesOf_interps,
-    linkVals_interps, knownBuild_interps, witFlag_interps, lamRefs_interps, witsOf_interps, collsOf_interps, lamTab_interps,
+    linkVals_interps, typsXD_interps, knownBuild_interps, witFlag_interps, lamRefs_interps, witsOf_interps, collsOf_interps, lamTab_interps,
     codeFailClauses_interps, witInsts, teOf_interps, constSelects_interps]
 
 /-- The quantifiers of the counterexamples are ones that the query assumes (`Paths.alls`): they
@@ -1398,7 +1398,7 @@ def teOfWith (J : List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps) (L 
   let V := linkVals R r L J
   let c := knownBuild R r L V (typedAll R r L J (codeFailTerms r L V ((lamTab R r L).run.map (·.code)))
     (lamRefs R r L) [])
-  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsX c,
+  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsXD R r L c,
     alts := linkAlts R r L V, vals := J, call := codeFailCall r L }
 
 /-- `intendedX`, given what `valuesOf` and `teOf` read from the certificate. -/
@@ -1416,7 +1416,7 @@ def intendedXWith (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)) 
   let F := codeFailClauses R r L V J T
   withSel <| A ++
     ((E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
-      (typsX (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
+      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
         (F ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
@@ -1517,7 +1517,8 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
       (Inox.TypedTerms.qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
       R.query (R.CallsTyped O L.outer)
-        (Inox.TypedTerms.witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) →
+        (Inox.TypedTerms.witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+        (DepGraph O R r L G) →
     Inox.Rules.ChecksOk G (linkProgram R r L) (sigsR r) (freeChecks R r L) →
     (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
@@ -1736,7 +1737,8 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
       (Inox.TypedTerms.qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
       R.query (R.CallsTyped O L.outer)
-        (Inox.TypedTerms.witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) →
+        (Inox.TypedTerms.witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+        (DepGraph O R r L G) →
     Inox.Rules.ChecksOk G (linkProgram R r L) (sigsR r) (freeChecks R r L) →
     (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
@@ -2205,7 +2207,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →
       (teOf R r L).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M :=
-    fun M hM hsat => ⟨fun ks => typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1
+    fun M hM hsat => ⟨fun ks => typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 hTV
         (hVls M hM hsat.1 _ (hVal M hM hsat))
         (hGs M hM hsat _ (hVal M hM hsat)) ks,
       fun _ _ _ hFT hwT hwn hz =>
@@ -2257,7 +2259,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       · exact hE c hc
       · exact viaClauses_hold hty hsat.1 (Inox.Rules.eval_baseCtx hsat fun _ h => h) hE c hc
     rcases List.mem_append.mp hc with hc | hc
-    · exact typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1
+    · exact typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 hTV
         (hVls M hM hsat.1 _ hJ) hgs _ c hc
     rcases List.mem_append.mp hc with hc | hc
     · exact codeFailClauses_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1

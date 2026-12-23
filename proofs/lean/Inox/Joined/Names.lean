@@ -513,8 +513,8 @@ captures, with the code of the closure in the environment of these values, as fo
   the classes of these go by their results (`PerLink.quant`), so that the values of the classes are
   those that the semantics types -/
   qt : Bool := false
-  /-- the functions that apply the function values that the applications of the functions of `ψr` and
-  `wa` give, where these are function values: the results are the codes that these functions
+  /-- the functions that apply the function values that the applications of the functions of `ψ`,
+  `ψr` and `wa` give, where these are function values: the results are the codes that these functions
   (`Link.resCode`) apply -/
   wr : List (Id × Id) := []
   /-- the free functions of the query that say where the applications of codes of function values
