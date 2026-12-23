@@ -72,9 +72,13 @@ def InputRead.declSig (R : InputRead) : USig := fun f =>
   | _ => ([], [], .UnitType)
 
 /-- Every uninterpreted function has one declaration, that of the input where it has one, and its
-interpretations are of the types that it declares, at their type arguments. -/
+interpretations are of the types that it declares, at their type arguments. The lambdas in the
+bodies of the interpretations only capture variables of declared types, and so no propositions. -/
 def InputRead.SigsFit (R : InputRead) : Prop :=
-  ∃ S, SigsOk R.program S ∧ ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f
+  ∃ S, SigsOk R.program S ∧ (∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) ∧
+    ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ R.interps →
+      ∀ t ∈ genLams R.program S (qs.zip (erase_all pts)) body,
+        declared_params R.sorts (lamFrees t.1 t.2.1 t.2.2) = true
 
 /-- The instance of `g` at the type arguments `tps`, of the types that the input declares. -/
 def sigFn (R : InputRead) (g : Id) (tps : List Ty) : Option (Callee × List Ty × List Ty × Ty) :=
@@ -106,11 +110,31 @@ def hasLam : Nat → Expr → Bool
   | n + 1, .Let _ a c => hasLam n a || hasLam n c
   | n + 1, e => (valKids e).any (hasLam n)
 
+/-- Whether the lambdas that evaluating `e` in the context `Γ` comes to, directly or in the bodies of
+others, only capture variables of declared types, and `e` isn't too deep for the number. The types
+of the variables that lets bind are read with the instances `GT`. -/
+def lamsDeclB (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty)) :
+    Nat → List (Id × Ty) → Expr → Bool
+  | 0, _, _ => false
+  | n + 1, Γ, .Lambda ps b => declared_params ss (lamFrees Γ ps b) &&
+      lamsDeclB cs ss GT n (lamCtx ps (ctxL (lamFrees Γ ps b))) b
+  | n + 1, Γ, .Let y a c => lamsDeclB cs ss GT n Γ a &&
+      match tcE cs ss GT [] Γ a with
+      | some U => lamsDeclB cs ss GT n ((y, U) :: Γ) c
+      | none => false
+  | n + 1, Γ, e => (valKids e).all (lamsDeclB cs ss GT n Γ)
+
+/-- Whether `e` type checks generically in the context `Γ`, and its lambdas only capture variables of
+declared types. -/
+def genericAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
+  let GT := sigTable R e
+  (tcE R.ctors R.sorts GT [] Γ e).isSome && lamsDeclB R.ctors R.sorts GT 1000 Γ e
+
 /-- The bodies of the functions of the input that have lambdas type check generically, and the results
 of its functions and the fields of its constructors mention only their own type parameters. -/
 def genericB (R : InputRead) : Bool :=
-  closedTC R.program && R.funs.all fun | .FunDef _ _ ids pts _ body => !hasLam 1000 body ||
-    (tcE R.ctors R.sorts (sigTable R body) [] (ids.zip (erase_all pts)) body).isSome
+  closedTC R.program && R.funs.all fun
+    | .FunDef _ _ ids pts _ body => (!hasLam 1000 body || genericAt R (ids.zip (erase_all pts)) body)
 
 theorem hasLam_of_lamIn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param} {b : Expr}
@@ -157,19 +181,96 @@ theorem sigTable_ok {R : InputRead} {S : USig}
       exact ⟨hlen.2, rfl, rfl⟩
     · cases hc
 
+theorem lamsOf_nil {P : Program} {S : USig} : ∀ (n : Nat) {m : Nat} {Γ : List (Id × Ty)} {e : Expr},
+    hasLam n e = false → lamsOf P S m Γ e = []
+  | 0, _, _, _, h => by cases h
+  | _ + 1, 0, _, _, _ => rfl
+  | n + 1, m + 1, Γ, e, h => by
+    have hk : (valKids e).any (hasLam n) = false → (valKids e).flatMap (lamsOf P S m Γ) = [] := by
+      intro h
+      rw [List.flatMap_eq_nil_iff]
+      intro a ha
+      exact lamsOf_nil n (by simpa using List.any_eq_false.1 h a ha)
+    cases e
+    case Lambda => cases h
+    case Let y a c =>
+      simp only [hasLam, Bool.or_eq_false_iff] at h
+      simp only [lamsOf, lamsOf_nil n h.1, lamsOf_nil n h.2, List.append_nil]
+    all_goals exact hk h
+
+theorem lamsDeclB_ok {R : InputRead} {S : USig} {GT : List (Callee × List Ty × List Ty × Ty)}
+    (hGT : GTSig R.program S GT) : ∀ {n m : Nat} {Γ : List (Id × Ty)} {e : Expr},
+    lamsDeclB R.ctors R.sorts GT n Γ e = true → ∀ t ∈ lamsOf R.program S m Γ e,
+      declared_params R.sorts (lamFrees t.1 t.2.1 t.2.2) = true
+  | 0, _, _, _, h => by cases h
+  | _ + 1, 0, _, _, _ => fun _ h => by cases h
+  | n + 1, m + 1, Γ, e, h => by
+    have hk : (valKids e).all (lamsDeclB R.ctors R.sorts GT n Γ) = true →
+        ∀ t ∈ (valKids e).flatMap (lamsOf R.program S m Γ),
+          declared_params R.sorts (lamFrees t.1 t.2.1 t.2.2) = true := by
+      intro h t ht
+      obtain ⟨a, ha, ht⟩ := List.mem_flatMap.1 ht
+      exact lamsDeclB_ok hGT (List.all_eq_true.1 h a ha) t ht
+    cases e
+    case Lambda ps b =>
+      simp only [lamsDeclB, Bool.and_eq_true] at h
+      intro t ht
+      rcases List.mem_cons.1 ht with rfl | ht
+      · exact h.1
+      · exact lamsDeclB_ok hGT h.2 t ht
+    case Let y a c =>
+      simp only [lamsDeclB, Bool.and_eq_true] at h
+      obtain ⟨h1, h2⟩ := h
+      split at h2
+      · next U hU =>
+        intro t ht
+        rcases List.mem_append.1 ht with ht | ht
+        · exact lamsDeclB_ok hGT h1 t ht
+        · rw [someTy_eq hGT hU] at ht
+          exact lamsDeclB_ok hGT h2 t ht
+      · cases h2
+    all_goals exact hk h
+
+/-- What `genericAt` says of an expression. -/
+theorem genericAt_ok {R : InputRead} {S : USig}
+    (hS : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) {Γ : List (Id × Ty)} {e : Expr}
+    (h : genericAt R Γ e = true) : Generic R.program S Γ e ∧ ∀ t ∈ genLams R.program S Γ e,
+      declared_params R.sorts (lamFrees t.1 t.2.1 t.2.2) = true := by
+  simp only [genericAt, Bool.and_eq_true] at h
+  obtain ⟨T, hT⟩ := Option.isSome_iff_exists.1 h.1
+  exact ⟨⟨_, T, sigTable_ok hS e, hT⟩, fun t ht =>
+    lamsDeclB_ok (sigTable_ok hS e) h.2 t (mem_genLams.1 ht).2⟩
+
+theorem genLams_declared {R : InputRead} {S : USig}
+    (hS : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) {Γ : List (Id × Ty)} {e : Expr}
+    (h : (!hasLam 1000 e || genericAt R Γ e) = true) : ∀ t ∈ genLams R.program S Γ e,
+      declared_params R.sorts (lamFrees t.1 t.2.1 t.2.2) = true := by
+  intro t ht
+  simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
+  rcases h with h | h
+  · have he := (mem_genLams.1 ht).2
+    rw [lamsAll, lamsOf_nil _ h] at he
+    cases he
+  · exact (genericAt_ok hS h).2 t ht
+
 /-- The bodies of the functions of an input that `genericB` accepts type check generically. -/
 theorem genericB_ok {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
     GenericBodies R.program ∧ closedTC R.program = true := by
-  obtain ⟨S, h1, h2⟩ := hS
+  obtain ⟨S, h1, h2, h3⟩ := hS
   rw [genericB, Bool.and_eq_true] at h
   refine ⟨?_, h.1⟩
   replace h := h.2
-  refine ⟨S, h1, fun g nm tparams ids pts r body hl hx => ?_⟩
-  obtain ⟨GT, σ, Γ, Δ, ps, b, hlam⟩ := hx
-  have := List.all_eq_true.1 h _ (Inox.Bridge.lookup_fun_mem hl)
-  simp only [hasLam_of_lamIn hlam, Bool.not_true, Bool.false_or] at this
-  obtain ⟨T, hT⟩ := Option.isSome_iff_exists.1 this
-  exact ⟨_, T, sigTable_ok h2 body, hT⟩
+  refine ⟨S, h1, fun g nm tparams ids pts r body hl hx => ?_, fun t ht => ?_⟩
+  · obtain ⟨GT, σ, Γ, Δ, ps, b, hlam⟩ := hx
+    have := List.all_eq_true.1 h _ (Inox.Bridge.lookup_fun_mem hl)
+    simp only [hasLam_of_lamIn hlam, Bool.not_true, Bool.false_or] at this
+    exact (genericAt_ok h2 this).1
+  · rcases List.mem_append.1 ht with ht | ht <;> obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 ht
+    · obtain ⟨nm, tparams, ids, pts, r, body⟩ := d
+      have := List.all_eq_true.1 h _ hd
+      exact genLams_declared h2 this t hm
+    · obtain ⟨f, us, qs, pts, r, body⟩ := d
+      exact h3 f us qs pts r body hd t hm
 
 theorem genericB_interps (R : InputRead) (is : List Interpretation) :
     genericB { R with interps := is } = genericB R := rfl
@@ -178,17 +279,19 @@ theorem genericB_interps (R : InputRead) (is : List Interpretation) :
 def sigsFitB (R : InputRead) (is : List Interpretation) : Bool :=
   (R.unintTys.all fun u => tpClosed (R.declSig u.1).1 (erase (R.declSig u.1).2.2)) &&
     is.all fun
-      | .Interpretation f us _ pts r _ =>
+      | .Interpretation f us qs pts r body =>
         decide ((R.declSig f).1.length = us.length) &&
           ebeqs (erase_all pts) (erase_all ((R.declSig f).2.1.map
             (esubst fun x => ((R.declSig f).1.zip us).lookup x))) &&
           ebeq (erase r) (erase (esubst (fun x => ((R.declSig f).1.zip us).lookup x)
-            (R.declSig f).2.2))
+            (R.declSig f).2.2)) &&
+          (!hasLam 1000 body || genericAt R (qs.zip (erase_all pts)) body)
 
 theorem sigsFitB_ok {R : InputRead} {is : List Interpretation} (h : sigsFitB R is = true) :
     InputRead.SigsFit { R with interps := is } := by
   simp only [sigsFitB, Bool.and_eq_true, List.all_eq_true] at h
-  refine ⟨R.declSig, ⟨fun f => ?_, fun f us qs pts r body hm => ?_⟩, fun _ _ => rfl⟩
+  refine ⟨R.declSig, ⟨fun f => ?_, fun f us qs pts r body hm => ?_⟩, fun _ _ => rfl,
+    fun f us qs pts r body hm => ?_⟩
   · by_cases hf : R.unintTys.any (·.1 == f) = true
     · obtain ⟨u, hu, he⟩ := List.any_eq_true.1 hf
       have := h.1 u hu
@@ -199,6 +302,9 @@ theorem sigsFitB_ok {R : InputRead} {is : List Interpretation} (h : sigsFitB R i
       simp [InputRead.declSig, this, erase, tpClosed]
   · have := h.2 _ hm
     simp only [decide_eq_true_eq] at this
-    exact ⟨this.1.1, ebeqs_sound this.1.2, ebeq_sound this.2⟩
+    exact ⟨this.1.1.1, ebeqs_sound this.1.1.2, ebeq_sound this.1.2⟩
+  · have := h.2 _ hm
+    simp only [decide_eq_true_eq] at this
+    exact genLams_declared (R := { R with interps := is }) (fun _ _ => rfl) this.2
 
 end Inox.Joined
