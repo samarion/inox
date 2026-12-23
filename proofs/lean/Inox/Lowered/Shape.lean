@@ -40,11 +40,13 @@ def bvShape (Γ : Id → Option (Expr × LK)) : Expr → Option (Bool × Int)
   | .UMinus a | .BVNot a | .BVShiftLeft a _ | .BVAShiftRight a _ | .BVLShiftRight a _ => bvShape Γ a
   | _ => none
 
-/-- The first operand of an operation that gives a bit-vector of the signedness of this operand, with
-the width of the result where it isn't that of the operand. -/
-def bvOf : Expr → Option (Expr × Option Int)
-  | .Division a _ | .Remainder a _ | .Modulo a _ => some (a, none)
-  | .BVNarrowingCast a v | .BVWideningCast a v => if 0 < v then some (a, some v) else none
+/-- The first operand of an operation that gives a bit-vector where this operand is one, with the
+signedness and the width of the result where they aren't those of the operand. -/
+def bvOf : Expr → Option (Expr × Option Bool × Option Int)
+  | .Division a _ | .Remainder a _ | .Modulo a _ => some (a, none, none)
+  | .BVNarrowingCast a v | .BVWideningCast a v => if 0 < v then some (a, none, some v) else none
+  | .BVUnsignedToSigned a => some (a, some true, none)
+  | .BVSignedToUnsigned a => some (a, some false, none)
   | _ => none
 
 /-- The kind of the value of `e`, where it has one, as its operation gives it: the Booleans, the

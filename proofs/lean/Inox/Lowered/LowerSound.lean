@@ -183,7 +183,7 @@ theorem errorAt_spec {k : LK} {e' : Expr} (h : errorAt k = some e') :
 
 /-- What `opBvK` gives an operation of `bvOf` is a lowering of it, where the lowerings of its operand
 and of it are. -/
-theorem opBvK_lowers {Γ : Id → Option (Expr × LK)} {ra r : Option (Expr × LK)} {o : Option Int}
+theorem opBvK_lowers {Γ : Id → Option (Expr × LK)} {ra r : Option (Expr × LK)} {o : Option Bool × Option Int}
     {e a e' : Expr} {k : LK} (ho : bvOf e = some (a, o))
     (ha : ∀ e'' k', ra = some (e'', k') → Lowers S Γ a e'' k')
     (hr : ∀ e'' k', r = some (e'', k') → Lowers S Γ e e'' k')
@@ -638,12 +638,20 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     have ihp : ∀ {e a' : Expr}, signedPrim (lower S lc n Γ e) = some a' →
         Lowers S Γ e (.BVUnsignedToSigned a') .prim :=
       fun h => signedPrim_lowers (fun _ _ hr => ih hr) h
-    suffices key : ∀ {k : LK}, lowerStep S lc (lower S lc n) Γ e = some (e', k) → Lowers S Γ e e' k by
-      rcases shaped_inv h with h | ⟨h, hs⟩
-      · exact key h
-      · exact .shape (key h) hs
-    clear h k
-    intro k h
+    suffices key : ∀ {e' : Expr} {k : LK}, lowerStep S lc (lower S lc n) Γ e = some (e', k) →
+        Lowers S Γ e e' k by
+      have keyS : ∀ {e' : Expr} {k : LK}, shaped Γ e (lowerStep S lc (lower S lc n) Γ e) =
+          some (e', k) → Lowers S Γ e e' k := by
+        intro e' k h
+        rcases shaped_inv h with h | ⟨h, hs⟩
+        · exact key h
+        · exact .shape (key h) hs
+      rcases bitsOf_inv (show bitsOf (shaped Γ e (lowerStep S lc (lower S lc n) Γ e)) = some (e', k)
+        from h) with h2 | ⟨w, rfl, h2⟩
+      · exact keyS h2
+      · exact .sbvOf (keyS h2)
+    clear h k e'
+    intro e' k h
     cases e <;> simp only [lowerStep, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq, Prod.mk.injEq, Prod.exists, reduceCtorEq] at h
     case Variable => exact .var h
@@ -730,6 +738,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           obtain ⟨rfl, rfl⟩ := h
           exact .bvSignedLit w x
     case BVSignedToUnsigned a =>
+      refine opBvK_lowers rfl (fun _ _ => ih) (fun e' k h => ?_) h
       split at h
       · next a0 ha =>
         simp only [Option.some.injEq, Prod.mk.injEq] at h
@@ -740,7 +749,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       split at h
       · next a' w ha =>
         cases h
-        exact .toSigned w (.weaken (ih ha) (by unfold sK; split <;> simp [Sub]))
+        exact .opBv (.toSigned w (.weaken (ih ha) (by unfold sK; split <;> simp [Sub]))) rfl (ih ha)
       · split at h
         · next hp =>
           split at h

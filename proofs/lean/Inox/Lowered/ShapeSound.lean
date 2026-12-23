@@ -282,9 +282,9 @@ theorem shapeK_has {A : Asm} {G : Graph} {O : Oracle} {P : Program}
 /-- The value of an operation of `bvOf`, where it has one, is a bit-vector of the signedness of its
 first operand, whose value `ha` says to be one. -/
 theorem bvOf_val {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {e a : Expr} {o : Option Int} {s : Bool} {w : Int} {v : Value} (h : bvOf e = some (a, o))
+    {e a : Expr} {o : Option Bool × Option Int} {s : Bool} {w : Int} {v : Value} (h : bvOf e = some (a, o))
     (ha : ∀ u, fevalA A G O P fuel env a = .Ok u → BvV s w u)
-    (hv : fevalA A G O P fuel env e = .Ok v) : BvV s (o.getD w) v := by
+    (hv : fevalA A G O P fuel env e = .Ok v) : BvV (o.1.getD s) (o.2.getD w) v := by
   unfold bvOf at h
   split at h
   case h_1 | h_2 | h_3 =>
@@ -307,6 +307,16 @@ theorem bvOf_val {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {
         cases hv; exact bv_bvV hw _
       all_goals cases hv
     · cases h
-  case h_6 => cases h
+  case h_6 | h_7 =>
+    cases h
+    simp only [fevalA] at hv
+    split at hv
+    · next h1 =>
+      obtain ⟨x, rfl, hx⟩ := ha _ h1
+      split at hv
+      · next he => cases he; cases hv; exact ⟨_, rfl, hx⟩
+      · cases hv
+    all_goals cases hv
+  case h_8 => cases h
 
 end Inox.Lowered

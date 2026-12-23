@@ -322,12 +322,12 @@ def hasVar : Expr → Bool
   | .Lambda _ b | .Forall _ b => hasVar b
   | _ => false
 
-/-- What the lowering gives an operation of `bvOf` on the operand `ra`, with the width `o` of its
-result where it isn't that of the operand, at the kind of the bit-vectors of the signedness of `ra`. -/
-def opBvK (ra : Option (Expr × LK)) (o : Option Int) : Option (Expr × LK) → Option (Expr × LK)
+/-- What the lowering gives an operation of `bvOf` on the operand `ra`, with the signedness and the
+width `o` of its result where they aren't those of the operand, at the kind of these bit-vectors. -/
+def opBvK (ra : Option (Expr × LK)) (o : Option Bool × Option Int) : Option (Expr × LK) → Option (Expr × LK)
   | some (e', .prim) => match ra with
-    | some (_, .bv s w) => some (e', .bv s (o.getD w))
-    | some (_, .sbv w) => some (e', .bv true (o.getD w))
+    | some (_, .bv s w) => some (e', .bv (o.1.getD s) (o.2.getD w))
+    | some (_, .sbv w) => some (e', .bv (o.1.getD true) (o.2.getD w))
     | _ => some (e', .prim)
   | r => r
 
@@ -483,6 +483,20 @@ theorem shaped_inv {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK} {r :
     | some k' => rw [hs] at h; exact .inr ⟨rfl, by rw [← h]; rfl⟩
   · exact .inl h
 
+/-- What the lowering gives, with the bits of a signed bit-vector in place of its signed view: each
+type has one kind, so that a value lowered inside of another one, such as a tuple, is of the kind that
+the type of the latter gives it (`Lowered/Accepts.lean`). -/
+def bitsOf : Option (Expr × LK) → Option (Expr × LK)
+  | some (.BVUnsignedToSigned a, .bv true w) => some (a, .sbv w)
+  | r => r
+
+theorem bitsOf_inv {r : Option (Expr × LK)} {e' : Expr} {k : LK} (h : bitsOf r = some (e', k)) :
+    r = some (e', k) ∨ ∃ w, k = .sbv w ∧ r = some (.BVUnsignedToSigned e', .bv true w) := by
+  unfold bitsOf at h
+  split at h
+  · cases h; exact .inr ⟨_, rfl, rfl⟩
+  · exact .inl h
+
 /-- `lower` of `e`, where `rec` lowers the expressions in it. -/
 def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     (rec : (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)) (Γ : Id → Option (Expr × LK))
@@ -533,11 +547,11 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       if bvBitsOk w x then some (.BVLiteral false w x, .sbv w)
       else some (.BVUnsignedToSigned (.BVLiteral false w x), .prim)
   | .BVSignedToUnsigned a =>
-    match atK (rec Γ a) .prim with
+    opBvK (rec Γ a) (some false, none) (match atK (rec Γ a) .prim with
     | some (.BVUnsignedToSigned a') => some (a', .prim)
-    | _ => none
+    | _ => none)
   | .BVUnsignedToSigned a => match rec Γ a with
-    | some (a', .bv false _w) => some (.BVUnsignedToSigned a', .prim)
+    | some (a', .bv false w) => some (.BVUnsignedToSigned a', .bv true w)
     | r => if S.isPartial then match bvTy Γ a with
         | some (false, _w) => un1 r .prim .BVUnsignedToSigned .prim
         | _ => none
@@ -571,7 +585,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     let ra := rec Γ a
     match ra with
     | some (a', .bv false _) => if 0 < v then some (.BVWideningCast a' v, .bv false v) else none
-    | _ => (if 0 < v then opBvK ra (some v) else id) (match signedPrim ra with
+    | _ => (if 0 < v then opBvK ra (none, some v) else id) (match signedPrim ra with
       | some a0 =>
         some (.BVUnsignedToSigned (.BVSignedToUnsigned (.BVWideningCast (.BVUnsignedToSigned a0) v)), .prim)
       | none => un1 ra (opK S) (fun a' => .BVWideningCast a' v) .prim)
@@ -629,7 +643,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | some r => some r
       | none =>
         if notIntReal ra && notIntReal rb then
-          opBvK ra none (match signedPrim ra with
+          opBvK ra (none, none) (match signedPrim ra with
           | some a0 => (atK rb (opK S)).map fun b' =>
             (.BVUnsignedToSigned (.BVSignedToUnsigned (.Division (.BVUnsignedToSigned a0) b')), .prim)
           | none => bin2 ra rb (opK S) (opK S) .Division .prim)
@@ -641,7 +655,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     | some r => some r
     | none =>
       if notIntReal ra && notIntReal rb then
-        opBvK ra none (match signedPrim ra with
+        opBvK ra (none, none) (match signedPrim ra with
         | some a0 => (atK rb (opK S)).map fun b' =>
           (.BVUnsignedToSigned (.BVSignedToUnsigned (.Modulo (.BVUnsignedToSigned a0) b')), .prim)
         | none => bin2 ra rb (opK S) (opK S) .Modulo .prim)
@@ -653,7 +667,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     | some r => some r
     | none =>
       if notIntReal ra && notIntReal rb then
-        opBvK ra none (match signedPrim ra with
+        opBvK ra (none, none) (match signedPrim ra with
         | some a0 => (atK rb (opK S)).map fun b' =>
           (.BVUnsignedToSigned (.BVSignedToUnsigned (.Remainder (.BVUnsignedToSigned a0) b')), .prim)
         | none => bin2 ra rb (opK S) (opK S) .Remainder .prim)
@@ -1056,6 +1070,6 @@ lowered to the constant that `lc` names for it, which the lambdas of `S` check. 
 def lower (S : LSig) (lc : List Param → Expr → Option Id) :
     Nat → (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)
   | 0, _, _ => none
-  | n + 1, Γ, e => shaped Γ e (lowerStep S lc (lower S lc n) Γ e)
+  | n + 1, Γ, e => bitsOf (shaped Γ e (lowerStep S lc (lower S lc n) Γ e))
 
 end Inox.Lowered
