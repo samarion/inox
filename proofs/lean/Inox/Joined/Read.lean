@@ -1292,26 +1292,32 @@ def plainDataOf (D : List Data) : Nat → List Id → List Id
 /-- The datatypes of Logos whose values are integers, Booleans and values of such datatypes. -/
 def plainDatas (D : List Data) : List Id := plainDataOf D (D.length + 1) (D.map (·.name))
 
+/-- The fields of the constructors of the datatype `s` of `D` are of the types `qArg S`: they hold no
+function values where the values of the datatypes of `S` hold none. -/
+def foData (D : List Data) (S : List Id) (s : Id) : Bool :=
+  match findData D s with
+  | some d => d.ctors.all fun c => c.2.all fun f => qArg S f.2
+  | none => false
+
+/-- The datatypes of Logos whose values hold no function values, in sets, maps and tuples of their
+fields included. -/
+def foDatas (D : List Data) : List Id := filterFix (foData D) (D.length + 1) (D.map (·.name))
+
 /-- The name of a field. -/
 def paramName : Param → Id
   | .Param f _ => f
 
-/-- Two kinds that are the same. -/
-def kindEq (a b : LK) : Bool := LK.eqB a b
-
-theorem kindEq_eq {a b : LK} (h : kindEq a b = true) : a = b := LK.eqB_eq a b h
-
 /-- `F` gives the field `p` the datatype `s` and its kind. -/
 def fieldKindOk (F : Id → Option LK) (K : Param → LK) (p : Param) : Bool :=
   match F (paramName p) with
-  | some k => kindEq k (K p)
+  | some k => LK.eqB k (K p)
   | none => false
 
 theorem fieldKindOk_eq {F : Id → Option LK} {K : Param → LK} {p : Param}
     (h : fieldKindOk F K p = true) : F (paramName p) = some (K p) := by
   unfold fieldKindOk at h
   split at h
-  · next k he => rw [he, kindEq_eq h]
+  · next k he => rw [he, LK.eqB_eq _ _ h]
   · cases h
 
 /-- The input: its functions, with the kinds of their parameters and of their results, its
