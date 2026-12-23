@@ -303,14 +303,14 @@ theorem contract_enc_bags (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S
     (hlS : FunIn c.f [] (param_ids c.ps) (postBody c.U c.body) Ps)
     (hlP : FunIn c.f [] (param_ids c.ps) (postBody c'.U c'.body) P)
     (hids : param_ids c'.ps = param_ids c.ps) (hnb : noBagPs N c.ps = true)
-    {Te0 : Nat → Ty → Prop} (hTe0 : ∀ i T, ¬ Te0 i T) {Bs : Ty → Ty → Kind → Prop}
-    (hnr : ∀ T T' k, Bs T T' k → ∀ b, postBody T b = b ∧ postBody T' b = b)
+    {Te0 : Nat → Ty → Prop} (hTe0 : ∀ i T, ¬ Te0 i T) {Bs Bu : Ty → Ty → Kind → Prop}
+    (hnr : ∀ T T' k, Bu T T' k → ∀ b, postBody T b = b ∧ postBody T' b = b)
     (hpe : ParamsEnc N S Te0 Bs u0 (fun _ => none) c.ps c'.ps ks)
-    (hue : RefsEnc N S Te0 Bs (fun x => ((param_ids c.ps).zip ks).lookup x) k u1 c.U c'.U)
+    (hue : RefsEnc N S Te0 Bu (fun x => ((param_ids c.ps).zip ks).lookup x) k u1 c.U c'.U)
     (hBk : ∀ T T' k vars vars', Bs T T' k → ∀ v', O.has_type P (.Env [] vars') v' T' = true →
       ∃ v w', O.has_type Ps (.Env [] vars) v T = true ∧ Rel O P N R E T0 S k v w' ∧
         equiv_value w' v' = true)
-    (hBp : ∀ T T' k vars vars' v v', Bs T T' k → Rel O P N R E T0 S k v v' →
+    (hBp : ∀ T T' k vars vars' v v', Bu T T' k → Rel O P N R E T0 S k v v' →
       O.has_type Ps (.Env [] vars) v T = true → O.has_type P (.Env [] vars') v' T' = true)
     {totS totP : Bool} (htot : totP = true → totS = true) (hR0 : ContractAt O Ps totS c []) :
     ContractAt O P totP c' [] := by
@@ -371,6 +371,56 @@ theorem contract_enc_bags (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S
     rw [hbs1] at hbs'
     cases hbs'
     exact ⟨n - 1, r, e⟩
+
+
+/-! ## Bases of types of compared arguments and of pure types -/
+
+/-- The bases of the types of parameters: types of compared arguments (`ArgTy`) without refinements,
+and their encodings. -/
+def ArgBase (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (T T' : Ty) (k : Kind) : Prop :=
+  ArgTy S N Te T k ∧ erase T = T ∧ T' = encTy N T
+
+/-- Whether a type is a refinement. -/
+def isRefTy : Ty → Bool
+  | .RefinementType _ _ _ => true
+  | _ => false
+
+/-- The bases of the types of results: pure types other than refinements, the same in both
+programs. -/
+def PureBase (S : Sig) (T T' : Ty) (k : Kind) : Prop :=
+  PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] T ∧ k = pureKind S.paramKind T ∧ T' = T ∧
+    isRefTy T = false
+
+theorem argBase_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) {Te : Nat → Ty → Prop} (hTe : TysAt O N Te T0 [] []) :
+    ∀ T T' k vars vars', ArgBase S N Te T T' k → ∀ v', O.has_type P (.Env [] vars') v' T' = true →
+      ∃ v w', O.has_type Ps (.Env [] vars) v T = true ∧ Rel O P N R E T0 S k v w' ∧
+        equiv_value w' v' = true := by
+  rintro T T' k vars vars' ⟨h, he, rfl⟩ v' hv
+  have hO := hB.sound
+  have a := arg_alike hB hSo hF.2.2.2 hTe h
+  rw [Inox.Bridge.resolve_empty hO, Inox.Bridge.resolve_empty hO, he, erase_enc, he] at a
+  obtain ⟨v, h1, hr⟩ := a.back vars vars' v' hv
+  exact ⟨v, v', h1, hr, Inox.Equivalent.eqv_refl v'⟩
+
+theorem pureBase_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) :
+    ∀ T T' k vars vars' v v', PureBase S T T' k → Rel O P N R E T0 S k v v' →
+      O.has_type Ps (.Env [] vars) v T = true → O.has_type P (.Env [] vars') v' T' = true := by
+  rintro T T' k vars vars' v v' ⟨hp, rfl, rfl, -⟩ hr hv
+  have hO := hB.sound
+  have hC := hF.2.2.2
+  have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
+  have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
+  have e := has_type_same hO hB.sortsS hB.sortsP hSo.1 pS pP
+    (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
+    (Nat.le_refl _) 0 (tenv := []) (tenv' := []) vars vars' hp (by simp [Cond])
+  rw [rel_pure_eq hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars hp (by simp [Cond]) hv v' hr, ← e]
+  exact hv
+
+theorem pureBase_post {S : Sig} : ∀ T T' k, PureBase S T T' k → ∀ b, postBody T b = b ∧ postBody T' b = b := by
+  rintro T T' k ⟨-, -, rfl, hr⟩ b
+  cases T' <;> first | exact ⟨rfl, rfl⟩ | simp [isRefTy] at hr
 
 end
 
