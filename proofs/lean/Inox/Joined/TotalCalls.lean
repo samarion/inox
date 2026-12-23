@@ -392,7 +392,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
   have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
     build_ok (c := linkBuild R r L) hO hTW hty hsat.1 hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      hG fnCodes_le (hM.1 1)
+      (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
   rintro ⟨gd, c⟩ hq hgd
   unfold totalApps at hq
   split at hq

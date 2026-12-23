@@ -229,8 +229,8 @@ theorem vr_of_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id} {A
     rw [htp] at he
     subst he
     cases vk_data.mp hk with
-    | mk hc' hk hr =>
-    obtain ⟨rfl, fs', hl', rfl⟩ := hP _ _ _ _ hk h
+    | mk hc' hkc hr =>
+    obtain ⟨rfl, fs', hl', rfl⟩ := hP _ _ _ _ hkc h
     cases hc.symm.trans hl'
     have hf := hcs _ _ _ (lookup_ctor_mem hc).1 rfl
     rw [instFieldsA_of hs, show (Inox.Simplified.substParams (tparams.zip (A.targs i)) fs).map

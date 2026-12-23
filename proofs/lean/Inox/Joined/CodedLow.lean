@@ -793,10 +793,10 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
     | adt hcv hse hF h =>
       obtain ⟨c, xs, Fs1, rfl, hF1, tx⟩ := tcv_adt tu
       obtain ⟨_, _, Fs2, e, hF2, ty⟩ := tcv_adt tv; cases e
-      obtain ⟨c', _, ks, as, rfl, hcu, h1⟩ := low_adt hu
+      obtain ⟨c', _, ks, as, rfl, ⟨_, hcu⟩, h1⟩ := low_adt hu
       simp only [canonD, Value.ADTV.injEq] at hc
       obtain ⟨rfl, -, hc⟩ := hc
-      cases hK _ _ _ hcu hcv
+      cases hK _ _ _ _ _ hcu hcv
       cases hF.symm.trans hF1
       cases hF.symm.trans hF2
       simp only [Value.ADTV.sizeOf_spec] at hs

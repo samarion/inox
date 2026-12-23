@@ -10,7 +10,8 @@ import Inox.TypedTerms.SetParts
 The semantics types a set where its elements are distinct, but for those that contain functions
 (`distinct_values`). Two values of one type without functions are compared by their normal forms
 (`eqC2_typed`), whatever the type: of sets, maps, tuples, dependent or not, datatypes, refinements and
-type parameters of others. The types that `CmpT` leaves out are those that reach a sort with an equality
+type parameters of others. Where `F` does not hold, `CmpT` leaves out the types that reach function
+values too, so that every value of the type is first-order (`foV_typed`). The types that `CmpT` leaves out are those that reach a sort with an equality
 of its own, propositions, and bags, whose normal form is not that of their equality.
 
 `cmpTy` checks it of a type, for sorts that `cmpSorts` finds in the program; `cmpTy_ok` is what
@@ -28,39 +29,40 @@ def leafTy : Ty → Bool
   | _ => false
 
 /-- The values without functions of the type `T`, in the environment `tenv` of type parameters, are
-compared by their normal forms, where so are those of the sorts `S`. -/
-inductive CmpT (S : Id → Prop) : List TypeBinding → Ty → Prop where
-  | prim {tenv : List TypeBinding} {T : Ty} (h : leafTy T = true) : CmpT S tenv T
+compared by their normal forms, where so are those of the sorts `S`; it reaches types of functions
+only where `F` holds. -/
+inductive CmpT (F : Prop) (S : Id → Prop) : List TypeBinding → Ty → Prop where
+  | prim {tenv : List TypeBinding} {T : Ty} (h : leafTy T = true) : CmpT F S tenv T
   | bound {tenv uenv : List TypeBinding} {x y : Id} {U : Ty}
-      (hl : lookup_type tenv x = some (.TypeBinding y U uenv)) (h : CmpT S uenv U) :
-      CmpT S tenv (.TypeParameter x)
+      (hl : lookup_type tenv x = some (.TypeBinding y U uenv)) (h : CmpT F S uenv U) :
+      CmpT F S tenv (.TypeParameter x)
   | free {tenv : List TypeBinding} {x : Id} (hl : lookup_type tenv x = none) :
-      CmpT S tenv (.TypeParameter x)
-  | tuple {tenv : List TypeBinding} {Ts : List Ty} (h : ∀ T ∈ Ts, CmpT S tenv T) :
-      CmpT S tenv (.TupleType Ts)
+      CmpT F S tenv (.TypeParameter x)
+  | tuple {tenv : List TypeBinding} {Ts : List Ty} (h : ∀ T ∈ Ts, CmpT F S tenv T) :
+      CmpT F S tenv (.TupleType Ts)
   | sigma {tenv : List TypeBinding} {ps : List Param} {U : Ty}
-      (h : ∀ T ∈ param_types ps ++ [U], CmpT S tenv T) : CmpT S tenv (.SigmaType ps U)
-  | set {tenv : List TypeBinding} {U : Ty} (h : CmpT S tenv U) : CmpT S tenv (.SetType U)
-  | map {tenv : List TypeBinding} {U W : Ty} (hk : CmpT S tenv U) (hv : CmpT S tenv W) :
-      CmpT S tenv (.MapType U W)
-  | func {tenv : List TypeBinding} {Ts : List Ty} {U : Ty} : CmpT S tenv (.FunctionType Ts U)
-  | pi {tenv : List TypeBinding} {ps : List Param} {U : Ty} : CmpT S tenv (.PiType ps U)
+      (h : ∀ T ∈ param_types ps ++ [U], CmpT F S tenv T) : CmpT F S tenv (.SigmaType ps U)
+  | set {tenv : List TypeBinding} {U : Ty} (h : CmpT F S tenv U) : CmpT F S tenv (.SetType U)
+  | map {tenv : List TypeBinding} {U W : Ty} (hk : CmpT F S tenv U) (hv : CmpT F S tenv W) :
+      CmpT F S tenv (.MapType U W)
+  | func {tenv : List TypeBinding} {Ts : List Ty} {U : Ty} (hf : F) : CmpT F S tenv (.FunctionType Ts U)
+  | pi {tenv : List TypeBinding} {ps : List Param} {U : Ty} (hf : F) : CmpT F S tenv (.PiType ps U)
   | adt {tenv : List TypeBinding} {s : Id} {args : List Ty} (hs : S s)
-      (h : ∀ T ∈ args, CmpT S tenv T) : CmpT S tenv (.ADTType s args)
-  | ref {tenv : List TypeBinding} {x : Id} {U : Ty} {p : Expr} (h : CmpT S tenv U) :
-      CmpT S tenv (.RefinementType x U p)
+      (h : ∀ T ∈ args, CmpT F S tenv T) : CmpT F S tenv (.ADTType s args)
+  | ref {tenv : List TypeBinding} {x : Id} {U : Ty} {p : Expr} (h : CmpT F S tenv U) :
+      CmpT F S tenv (.RefinementType x U p)
 
 /-- The sorts `S` have no equality of their own, and the fields of their constructors are of types that
 `CmpT` holds of. -/
-def CmpSorts (S : Id → Prop) (cs : List Constructor) (ss : List ADTSort) : Prop :=
+def CmpSorts (F : Prop) (S : Id → Prop) (cs : List Constructor) (ss : List ADTSort) : Prop :=
   ∀ c s fs, Constructor.Constructor c s fs ∈ cs → S s →
     (∀ s0 tps inv eq, lookup_sort ss s = .Ok (.Sort s0 tps inv eq) → eq = none) ∧
-      ∀ T ∈ param_types fs, CmpT S [] T
+      ∀ T ∈ param_types fs, CmpT F S [] T
 
 /-- `CmpT` of a type is that of its instances at types that it holds of. -/
-theorem CmpT.inst {S : Id → Prop} {tenv : List TypeBinding} {T : Ty} (h : CmpT S [] T)
-    (hE : ∀ x y U uenv, lookup_type tenv x = some (.TypeBinding y U uenv) → CmpT S uenv U) :
-    CmpT S tenv T := by
+theorem CmpT.inst {F : Prop} {S : Id → Prop} {tenv : List TypeBinding} {T : Ty} (h : CmpT F S [] T)
+    (hE : ∀ x y U uenv, lookup_type tenv x = some (.TypeBinding y U uenv) → CmpT F S uenv U) :
+    CmpT F S tenv T := by
   generalize he : ([] : List TypeBinding) = E at h
   induction h with
   | prim h => exact .prim h
@@ -73,8 +75,8 @@ theorem CmpT.inst {S : Id → Prop} {tenv : List TypeBinding} {T : Ty} (h : CmpT
   | sigma _ ih => exact .sigma fun T hT => ih T hT he
   | set _ ih => exact .set (ih he)
   | map _ _ ih1 ih2 => exact .map (ih1 he) (ih2 he)
-  | func => exact .func
-  | pi => exact .pi
+  | func hf => exact .func hf
+  | pi hf => exact .pi hf
   | adt hs _ ih => exact .adt hs fun T hT => ih T hT he
   | ref _ ih => exact .ref (ih he)
 
@@ -96,8 +98,8 @@ theorem eqC2_tuple_of {P : Program} {Q : Value → Ty → Prop} : ∀ {vs ws : L
 
 include hO hTW in
 /-- The semantics compares two values without functions of one type by their normal forms. -/
-theorem eqC2_typed {S : Id → Prop} (hS : CmpSorts S cs ss) : ∀ (m : Nat)
-    {tenv : List TypeBinding} {T : Ty}, CmpT S tenv T → ∀ {bs bs' : List Binding} {a b : Value},
+theorem eqC2_typed {F : Prop} {S : Id → Prop} (hS : CmpSorts F S cs ss) : ∀ (m : Nat)
+    {tenv : List TypeBinding} {T : Ty}, CmpT F S tenv T → ∀ {bs bs' : List Binding} {a b : Value},
       sizeOf a < m → sizeOf b < m →
         O.has_type (.Program fns cs ss is fe ft) (.Env tenv bs) a T = true →
           O.has_type (.Program fns cs ss is fe ft) (.Env tenv bs') b T = true →
@@ -105,9 +107,9 @@ theorem eqC2_typed {S : Id → Prop} (hS : CmpSorts S cs ss) : ∀ (m : Nat)
               EqC2 O (.Program fns cs ss is fe ft) a b
   | 0, _, _, _, _, _, _, _, h, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | m + 1, tenv, T, hT, bs, bs', a, b, na, nb, ha, hb, fa, fb => by
-    have ih := fun {tenv : List TypeBinding} {T : Ty} (h : CmpT S tenv T) {bs bs' : List Binding}
+    have ih := fun {tenv : List TypeBinding} {T : Ty} (h : CmpT F S tenv T) {bs bs' : List Binding}
       {a b : Value} => eqC2_typed hS m h (bs := bs) (bs' := bs') (a := a) (b := b)
-    have ihs : ∀ {tenv : List TypeBinding} {Ts : List Ty}, (∀ T ∈ Ts, CmpT S tenv T) →
+    have ihs : ∀ {tenv : List TypeBinding} {Ts : List Ty}, (∀ T ∈ Ts, CmpT F S tenv T) →
         ∀ {vs ws : List Value}, sizeOf vs ≤ m → sizeOf ws ≤ m →
           List.Forall₂ (fun v T => ∃ bs,
             O.has_type (.Program fns cs ss is fe ft) (.Env tenv bs) v T = true) vs Ts →
@@ -216,33 +218,93 @@ theorem eqC2_typed {S : Id → Prop} (hS : CmpSorts S cs ss) : ∀ (m : Nat)
       obtain ⟨rfl, hU⟩ := Inox.TypeSubst.lookup_bind_types _ _ hl
       exact h U hU
 
+include hO hTW in
+/-- The values of a type that reaches no function type are first-order. -/
+theorem foV_typed {S : Id → Prop} (hS : CmpSorts False S cs ss) : ∀ (m : Nat)
+    {tenv : List TypeBinding} {T : Ty}, CmpT False S tenv T → ∀ {bs : List Binding} {a : Value},
+      sizeOf a < m → O.has_type (.Program fns cs ss is fe ft) (.Env tenv bs) a T = true → FoV a
+  | 0, _, _, _, _, _, h, _ => absurd h (Nat.not_lt_zero _)
+  | m + 1, tenv, T, hT, bs, a, na, ha => by
+    have ihs : ∀ {tenv : List TypeBinding} {Ts : List Ty}, (∀ T ∈ Ts, CmpT False S tenv T) →
+        ∀ {vs : List Value}, sizeOf vs ≤ m →
+          List.Forall₂ (fun v T => ∃ bs,
+            O.has_type (.Program fns cs ss is fe ft) (.Env tenv bs) v T = true) vs Ts →
+          ∀ v ∈ vs, FoV v := by
+      intro tenv Ts h vs nv hv v hm
+      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hm
+      obtain ⟨hl, h2⟩ := List.forall₂_iff_get.mp hv
+      obtain ⟨bs, h2⟩ := h2 i hi (hl ▸ hi)
+      have := List.sizeOf_lt_of_mem hm
+      exact foV_typed hS m (h _ (List.get_mem _ _)) (by omega) h2
+    induction hT generalizing bs with
+    | @prim tenv T h =>
+      cases T <;> simp only [leafTy, Bool.false_eq_true] at h
+      all_goals
+        have ha := (has_type_prim hO hTW (by simp)).mp ha
+        cases a <;> simp only [prim_has_type, Bool.false_eq_true] at ha
+        exact .prim rfl
+    | bound hl _ ih => exact ih _ ((has_type_tparam_bound hO hTW (env := .Env _ _) hl).mp ha)
+    | free hl =>
+      obtain ⟨i, rfl⟩ := (has_type_tparam_free hO hTW (env := .Env _ _) hl).mp ha
+      exact .prim rfl
+    | ref _ ih => exact ih _ ((has_type_ref hO hTW).mp ha).1
+    | tuple h =>
+      obtain ⟨vs, rfl, hv⟩ := (has_type_tuple hO hTW).mp ha
+      simp only [Value.TupleV.sizeOf_spec] at na
+      exact .tuple (ihs h (by omega) (hv.imp fun _ _ h => ⟨_, h⟩))
+    | sigma h =>
+      obtain ⟨vs, rfl, hv⟩ := (has_type_sigma hO hTW).mp ha
+      simp only [Value.TupleV.sizeOf_spec] at na
+      exact .tuple (ihs h (by omega) (sigmaTyped_forall hv))
+    | set h =>
+      obtain ⟨_, xs, rfl, -, hx, -⟩ := (has_type_set hO hTW).mp ha
+      simp only [Value.SetV.sizeOf_spec] at na
+      exact .set fun x h1 => foV_typed hS m h (by have := List.sizeOf_lt_of_mem h1; omega) (hx x h1)
+    | map hk hv =>
+      obtain ⟨_, _, xs, d, rfl, -, -, hd, hx, -⟩ := (has_type_map hO hTW).mp ha
+      simp only [Value.MapV.sizeOf_spec] at na
+      exact .map (foV_typed hS m hv (by omega) hd)
+        (fun a b h => foV_typed hS m hk (by have := entry_lt h; omega) (hx a b h).1)
+        fun a b h => foV_typed hS m hv (by have := entry_lt h; omega) (hx a b h).2
+    | func hf | pi hf => exact hf.elim
+    | adt hs h =>
+      obtain ⟨c, tps, vs, c0, fs, s0, tparams, inv, eq, rfl, hc, hsr, -, hv, -⟩ :=
+        (Lowered.has_type_adt hO hTW).mp ha
+      simp only [env_types] at hv
+      obtain ⟨rfl, hcm⟩ := lookup_ctor_mem hc
+      simp only [Value.ADTV.sizeOf_spec] at na
+      refine .adt (ihs (fun T hT => ((hS _ _ _ hcm hs).2 T hT).inst fun x y U uenv hl => ?_) (by omega)
+        (paramsTyped_forall hv))
+      obtain ⟨rfl, hU⟩ := Inox.TypeSubst.lookup_bind_types _ _ hl
+      exact h U hU
+
 end Sound
 
 /-! ## The check -/
 
-/-- Checks `CmpT` of the type `T`, for the sorts `S`. -/
-def cmpTy (S : List Id) : Nat → List TypeBinding → Ty → Bool
+/-- Checks `CmpT` of the type `T`, for the sorts `S`, with types of functions where `F` says so. -/
+def cmpTy (F : Bool) (S : List Id) : Nat → List TypeBinding → Ty → Bool
   | 0, _, _ => false
   | n + 1, tenv, T => leafTy T || match T with
-    | .FunctionType _ _ | .PiType _ _ => true
+    | .FunctionType _ _ | .PiType _ _ => F
     | .TypeParameter x => match lookup_type tenv x with
-      | some (.TypeBinding _ U uenv) => cmpTy S n uenv U
+      | some (.TypeBinding _ U uenv) => cmpTy F S n uenv U
       | none => true
-    | .TupleType Ts => Ts.all (cmpTy S n tenv)
-    | .SigmaType ps U => (param_types ps ++ [U]).all (cmpTy S n tenv)
-    | .SetType U | .RefinementType _ U _ => cmpTy S n tenv U
-    | .MapType U W => cmpTy S n tenv U && cmpTy S n tenv W
-    | .ADTType s args => S.contains s && args.all (cmpTy S n tenv)
+    | .TupleType Ts => Ts.all (cmpTy F S n tenv)
+    | .SigmaType ps U => (param_types ps ++ [U]).all (cmpTy F S n tenv)
+    | .SetType U | .RefinementType _ U _ => cmpTy F S n tenv U
+    | .MapType U W => cmpTy F S n tenv U && cmpTy F S n tenv W
+    | .ADTType s args => S.contains s && args.all (cmpTy F S n tenv)
     | _ => false
 
-theorem cmpTy_sound {S : List Id} : ∀ {n : Nat} {tenv : List TypeBinding} {T : Ty},
-    cmpTy S n tenv T = true → CmpT (fun s => S.contains s = true) tenv T
+theorem cmpTy_sound {F : Bool} {S : List Id} : ∀ {n : Nat} {tenv : List TypeBinding} {T : Ty},
+    cmpTy F S n tenv T = true → CmpT (F = true) (fun s => S.contains s = true) tenv T
   | n + 1, tenv, T, h => by
     rcases Bool.or_eq_true_iff.mp h with h | h
     · exact .prim h
     split at h
-    · exact .func
-    · exact .pi
+    · exact .func h
+    · exact .pi h
     · split at h
       · next hl => exact .bound hl (cmpTy_sound h)
       · next hl => exact .free hl
@@ -261,25 +323,26 @@ def cmpDepth : Nat := 1000
 
 /-- The constructor is not of a sort of `S`, or its sort has no equality of its own and its fields are
 of types that `cmpTy` accepts. -/
-def cmpCtor (ss : List ADTSort) (S : List Id) : Constructor → Bool
+def cmpCtor (F : Bool) (ss : List ADTSort) (S : List Id) : Constructor → Bool
   | .Constructor _ s fs => !S.contains s ||
     (match lookup_sort ss s with | .Ok (.Sort _ _ _ eq) => eq.isNone | _ => true) &&
-      (param_types fs).all (cmpTy S cmpDepth [])
+      (param_types fs).all (cmpTy F S cmpDepth [])
 
 /-- The sorts among `S` whose constructors `cmpCtor` accepts, after at most `n` removals. -/
-def cmpSortsFrom (cs : List Constructor) (ss : List ADTSort) : Nat → List Id → List Id
-  | 0, S => if cs.all (cmpCtor ss S) then S else []
+def cmpSortsFrom (F : Bool) (cs : List Constructor) (ss : List ADTSort) : Nat → List Id → List Id
+  | 0, S => if cs.all (cmpCtor F ss S) then S else []
   | n + 1, S =>
-    if cs.all (cmpCtor ss S) then S
-    else cmpSortsFrom cs ss n (S.filter fun s => cs.all fun
-      | .Constructor c s' fs => s' != s || cmpCtor ss S (.Constructor c s' fs))
+    if cs.all (cmpCtor F ss S) then S
+    else cmpSortsFrom F cs ss n (S.filter fun s => cs.all fun
+      | .Constructor c s' fs => s' != s || cmpCtor F ss S (.Constructor c s' fs))
 
-/-- The sorts of a program whose values without functions the semantics compares. -/
-def cmpSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
-  cmpSortsFrom cs ss ss.length (ss.map fun | .Sort s _ _ _ => s)
+/-- The sorts of a program whose values without functions the semantics compares, of those with functions
+only where `F` says so. -/
+def cmpSorts (F : Bool) (cs : List Constructor) (ss : List ADTSort) : List Id :=
+  cmpSortsFrom F cs ss ss.length (ss.map fun | .Sort s _ _ _ => s)
 
-theorem cmpSortsFrom_ok (cs : List Constructor) (ss : List ADTSort) : ∀ (n : Nat) (S : List Id),
-    cs.all (cmpCtor ss (cmpSortsFrom cs ss n S)) = true
+theorem cmpSortsFrom_ok (F : Bool) (cs : List Constructor) (ss : List ADTSort) : ∀ (n : Nat) (S : List Id),
+    cs.all (cmpCtor F ss (cmpSortsFrom F cs ss n S)) = true
   | 0, S => by
     unfold cmpSortsFrom
     split
@@ -289,25 +352,36 @@ theorem cmpSortsFrom_ok (cs : List Constructor) (ss : List ADTSort) : ∀ (n : N
     unfold cmpSortsFrom
     split
     · next h => exact h
-    · exact cmpSortsFrom_ok cs ss n _
+    · exact cmpSortsFrom_ok F cs ss n _
 
-theorem cmpSorts_ok (cs : List Constructor) (ss : List ADTSort) :
-    CmpSorts (fun s => (cmpSorts cs ss).contains s = true) cs ss := by
+theorem cmpSorts_ok (F : Bool) (cs : List Constructor) (ss : List ADTSort) :
+    CmpSorts (F = true) (fun s => (cmpSorts F cs ss).contains s = true) cs ss := by
   intro c s fs hc hs
-  have h := List.all_eq_true.mp (cmpSortsFrom_ok cs ss ss.length (ss.map fun | .Sort s _ _ _ => s))
+  have h := List.all_eq_true.mp (cmpSortsFrom_ok F cs ss ss.length (ss.map fun | .Sort s _ _ _ => s))
     _ hc
-  change cmpCtor ss (cmpSorts cs ss) _ = true at h
+  change cmpCtor F ss (cmpSorts F cs ss) _ = true at h
   simp only [cmpCtor, hs, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
   refine ⟨fun s0 tps inv eq he => ?_, fun T hT => cmpTy_sound (List.all_eq_true.mp h.2 T hT)⟩
   simpa only [he, Option.isNone_iff_eq_none] using h.1
 
 /-- What `cmpTy` accepts for the sorts of the program is as `CmpOk` asks. -/
-theorem cmpTy_ok {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+theorem cmpTy_ok {F : Bool} {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
     (hTW : O.TypingWF (.Program fns cs ss is fe ft)) :
-    CmpOk O (.Program fns cs ss is fe ft) (cmpTy (cmpSorts cs ss) cmpDepth) :=
+    CmpOk O (.Program fns cs ss is fe ft) (cmpTy F (cmpSorts F cs ss) cmpDepth) :=
   fun _ _ h _ a b ha hb fa fb =>
-    (eqC2_typed hO hTW (cmpSorts_ok cs ss) (max (sizeOf a) (sizeOf b) + 1) (cmpTy_sound h)
+    (eqC2_typed hO hTW (cmpSorts_ok F cs ss) (max (sizeOf a) (sizeOf b) + 1) (cmpTy_sound h)
       (by omega) (by omega) ha hb fa fb).1
+
+/-- The values of the types that `cmpTy` accepts without those of functions are first-order. -/
+theorem foTy_ok {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
+    (hTW : O.TypingWF (.Program fns cs ss is fe ft)) {tenv : List TypeBinding} {U : Ty}
+    (h : cmpTy false (cmpSorts false cs ss) cmpDepth tenv U = true) {bs : List Binding} {a : Value}
+    (ha : O.has_type (.Program fns cs ss is fe ft) (.Env tenv bs) a U = true) : FoV a := by
+  have hS := cmpSorts_ok false cs ss
+  have hU := cmpTy_sound h
+  simp only [Bool.false_eq_true] at hS hU
+  exact foV_typed hO hTW hS (sizeOf a + 1) hU (by omega) ha
 
 end Inox.TypedTerms
