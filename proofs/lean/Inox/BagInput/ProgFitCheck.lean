@@ -94,12 +94,12 @@ theorem funIs_eq {fs : List FunDef} {g : Id} {tp ids : List Id} {pts : List Ty} 
     rw [hl, h1, h2, h3, tysEq_eq h4, tyEq_eq h5, exprEq_eq h6]
   · cases h
 
-/-- The function `g` of `fs` has no type parameters, a result with equalities in its bags, and its
-encoding in `fs'` has the encoded types. -/
-def funOk (N : Names) (cs : List Constructor) (ss : List ADTSort) (fs fs' : List FunDef) (g : Id) : Bool :=
+/-- The function `g` of `fs` has no type parameters, and its encoding in `fs'` has the encoded
+types. -/
+def funOk (N : Names) (fs fs' : List FunDef) (g : Id) : Bool :=
   match lookup_fun fs g with
   | .Ok (.FunDef _ tparams _ pts r _) =>
-    tparams.isEmpty && bagsEq ss (eq_sorts cs ss true) (erase r) &&
+    tparams.isEmpty &&
       match lookup_fun fs' g with
       | .Ok (.FunDef _ tp' _ pts' r' _) =>
         tp'.isEmpty && tysEq (erase_all pts') (encTys N (erase_all pts)) && tyEq (erase r') (encTy N (erase r))
@@ -138,16 +138,45 @@ noncomputable def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 :
     funIs fs' N.get [N.T] [N.b, N.x] [.ADTType N.bag [.TypeParameter N.T], .TypeParameter N.T]
       .IntegerType (getBody N) &&
     funIs fs' inv [N.T] [bi] [.ADTType N.bag [.TypeParameter N.T]] .BooleanType (invBody N bi) &&
-    cs.all (fun k => match k with
-      | .Constructor _ _ fl => fl.all fun p => match p with
-        | .Param _ t => bagsEq ss (eq_sorts cs ss true) t) &&
     fs.all (fun d => match d with
-      | .FunDef g _ _ _ _ _ => funOk N cs ss fs fs' g) &&
+      | .FunDef g _ _ _ _ _ => funOk N fs fs' g) &&
     N.get != inv &&
     instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) G0 G0 &&
     fs.all (fun d => match d with
       | .FunDef g _ _ _ _ _ => G0.any fun i => match i with
         | .Instance h _ _ _ => h == g)
+
+/-- What `ProgFit` asks of the encoder's `equals` and `sameOn` in the encoded program: their types,
+and names apart from each other and from `get` and `inv`. -/
+def eqFnsCheck (N : Names) (inv eq b1 b2 : Id) (fs' : List FunDef) : Bool :=
+  match lookup_fun fs' eq with
+  | .Ok (.FunDef _ _ _ _ _ (.And (.FunctionInvocation same _ _ :: _))) =>
+    match lookup_fun fs' same with
+    | .Ok (.FunDef _ _ [keys, c1, c2] _ _ _) =>
+      funIs fs' eq [N.T] [b1, b2]
+        [.ADTType N.bag [.TypeParameter N.T], .ADTType N.bag [.TypeParameter N.T]] .BooleanType
+        (equalsBody N same b1 b2) &&
+      funIs fs' same [N.T] [keys, c1, c2]
+        [.ADTType N.bag [.TypeParameter N.T], .ADTType N.bag [.TypeParameter N.T],
+          .ADTType N.bag [.TypeParameter N.T]] .BooleanType (sameBody N same keys c1 c2) &&
+      (b1 != b2 && keys != c1 && keys != c2 && c1 != c2 && same != N.get && eq != N.get &&
+        same != eq && eq != inv && same != inv)
+    | _ => false
+  | _ => false
+
+theorem eqFnsCheck_sound {N : Names} {inv eq b1 b2 : Id} {fs' : List FunDef}
+    (h : eqFnsCheck N inv eq b1 b2 fs' = true) {cs' : List Constructor} {ss' : List ADTSort}
+    {is2 : List Interpretation} {eqv2 : FunctionEquality} {ft2 : FunctionTypes} :
+    ∃ same keys c1 c2, EqNames N inv eq b1 b2 same keys c1 c2 ∧
+      HasEqFns N eq b1 b2 same keys c1 c2 (.Program fs' cs' ss' is2 eqv2 ft2) := by
+  unfold eqFnsCheck at h
+  split at h
+  · split at h
+    · simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+      obtain ⟨⟨hq, hs⟩, ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩⟩ := h
+      exact ⟨_, _, _, _, ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩, funIs_eq hq, funIs_eq hs⟩
+    · cases h
+  · cases h
 
 /-- `progFitCheck` gives `ProgFit`, with what `bagsCheck` gives of the encoded program. -/
 theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : List Constructor}
@@ -155,11 +184,12 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
     {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort} {is2 : List Interpretation}
     {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {G0 : List Instance}
     (hb : bagsCheck N inv bi eq b1 b2 (.Program fs' cs' ss' is2 eqv2 ft2) = true)
-    (h : progFitCheck N inv bi (.Program fs cs ss is eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) G0 = true) :
+    (h : progFitCheck N inv bi (.Program fs cs ss is eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) G0 = true)
+    (he : eqFnsCheck N inv eq b1 b2 fs' = true) :
     ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2 := by
   obtain ⟨hN, hP, hS, -, -, -, -, hW, -, -⟩ := bagsCheck_sound hb
   simp only [progFitCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hct, hso⟩, hsc⟩, hsc'⟩, heq⟩, hbe⟩, hbc⟩, hwc⟩, hap⟩, hget⟩, hinv⟩, hfe⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hct, hso⟩, hsc⟩, hsc'⟩, heq⟩, hbe⟩, hbc⟩, hwc⟩, hap⟩, hget⟩, hinv⟩,
     hfn⟩, hgi⟩, hok⟩, hg0⟩ := h
   -- the constructors of the input
   have ctor : ∀ c k, lookup_ctor cs c = .Ok k → lookup_ctor cs' c = .Ok (encCtor N k) ∧
@@ -191,9 +221,9 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
       bagSort := hS
       wrap := hW
       bagFns := ⟨funIs_eq hget, funIs_eq hinv⟩
-      fieldsEq := fun c s fl hm x t ht => ?_
       funs := fun g nm tparams ids pts r body hl => ?_
       getInv := hgi
+      eqFns := ⟨b1, b2, eqFnsCheck_sound he⟩
       g0 := ⟨G0, hok, fun g d hl => ?_⟩ }
   · obtain ⟨_, d', s', fl', he, hs⟩ := ctor c _ hl
     simp only [Constructor.Constructor.injEq] at he
@@ -233,14 +263,13 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
     exact ⟨h.1, paramsEq_eq h.2⟩
   · obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := hap
     exact ⟨h1, h2, h3, h4, h5, h6⟩
-  · exact hfe _ hm _ ht
   · obtain ⟨hm, a, b, c, d, e, he⟩ := lookup_fun_some hl
     simp only [FunDef.FunDef.injEq] at he
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := he
     have h := hfn _ hm
     simp only [funOk, hl, Bool.and_eq_true, List.isEmpty_iff] at h
-    obtain ⟨⟨rfl, hbq⟩, h⟩ := h
-    refine ⟨rfl, hbq, ?_⟩
+    obtain ⟨rfl, h⟩ := h
+    refine ⟨rfl, ?_⟩
     split at h
     · rename_i nm' tp' ids' pts' r' body' hl'
       simp only [Bool.and_eq_true, List.isEmpty_iff] at h
@@ -260,10 +289,11 @@ open Inox.Joined in
 encoder. -/
 theorem progFit_read {L : BagLink} {R0 Re : InputRead} {G0 : List Instance}
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
-    (h : progFitCheck L.N L.inv L.bi R0.program Re.program G0 = true) :
+    (h : progFitCheck L.N L.inv L.bi R0.program Re.program G0 = true)
+    (he : eqFnsCheck L.N L.inv L.eq L.b1 L.b2 Re.funs = true) :
     ProgFit L.N L.inv L.bi L.eq R0.funs R0.ctors R0.sorts Re.funs Re.ctors Re.sorts Re.interps
       (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (if Re.total then .TotalFunctions else .PartialFunctions) :=
-  progFit_of hb h
+  progFit_of hb h he
 
 end Inox.BagInput
