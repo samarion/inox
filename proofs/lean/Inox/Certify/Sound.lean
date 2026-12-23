@@ -306,9 +306,9 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
       rw [← quotCheck_interps R is', ← quotClasses_interps R is',
-        ← quotBuilts_interps R is'] at h
+        ← quotBuilts_interps R is', ← linkX_interps R is'] at h
       exact no_input_solution_quotients sound hO hty hTW hAccept hassums
-        (fun t ht => by rw [hnil] at ht; cases ht) hQ (quotX_clausesHold hty quotBuilts_reads) h hA
+        (fun t ht => by rw [hnil] at ht; cases ht) hQ (linkX_clausesHold hty quotBuilts_reads) h hA
         (fun _ => hRsp) vs hC hS
     · simp at h
   · simp at h
