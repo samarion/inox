@@ -286,7 +286,7 @@ theorem sigOf_quant_ge {i : Nat} (h : ¬ i < top C) (hq : (sigOf C).quant i = tr
     refine ⟨a, rfl, ?_⟩
     simp only [he, isTParam, Option.isNone_iff_eq_none] at hq
     rw [hκ, he]
-    simp only [Encoded.kindOf, K_of, K0, tparamKind, hq]
+    simp only [Encoded.kindOf, K_of, K0]
   | _ => simp [he, isTParam] at hq
 
 end Coverage

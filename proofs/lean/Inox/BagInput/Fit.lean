@@ -81,20 +81,13 @@ theorem freshOf_not_free (e : Expr) : occurs_free (freshOf e) e = false := by
   · rfl
   · exact absurd (Inox.Joined.fvE_sound e h) (awayFrom_not_mem _)
 
-/-- The kind of the type parameter `a`: that of the elements of its type of the coverage, or of
-its own values. -/
-def tparamKind (C : Coverage) (a : Id) : Kind :=
-  match indexOf C (.TypeParameter a) with
-  | some i => .elem i
-  | none => .other a
-
 /-- The configuration of the encoder for the coverage `C`: bags are numbered by `bagOf`, their
-trees have the erased types of the elements, type parameters are of the kinds of `tparamKind`, and
+trees have the erased types of the elements, type parameters are of the kinds of their own values, and
 the sorts with type parameters are those of `C.sig.pctors`. -/
 noncomputable def K0 (C : Coverage) : EncCfg where
   bag := bagOf C
   elemTy := erase
-  tparam := tparamKind C
+  tparam := .other
   gen := genOf C
   fresh := freshOf
 
@@ -202,7 +195,7 @@ def pkind (C : Coverage) (xs : List Id) : Ty → Option Kind
   | .RoundingModeType => some (.prim .rm)
   | .TypeParameter a => match idx xs a with
     | some i => if (indexOf C (.TypeParameter a)).isNone then some (.param i) else none
-    | none => some (tparamKind C a)
+    | none => some (.other a)
   | .TupleType ts => (pkinds C xs ts).map .tuple
   | .SetType t => (pkind C xs t).map .set
   | .BagType t => if mentionsIn xs t then none else (indexOf C (erase t)).map .bag
@@ -352,8 +345,7 @@ theorem pkind_subst (C : Coverage) {xs : List Id} {us : List Ty} (hl : xs.length
     | none =>
       simp only [hi, Option.some.injEq] at h
       subst h
-      simp only [Option.bind_none, Encoded.kindOf, K_of, K0, tparamKind]
-      split <;> rfl
+      rfl
     | some i =>
       simp only [hi, Option.isNone_iff_eq_none] at h
       split at h
@@ -685,6 +677,9 @@ these kinds. -/
 def argKindOk (C : Coverage) : Kind → Bool
   | .int | .bool | .prim _ => true
   | .elem i => decide (i < top C) && C.sig.sig.quant i
+  | .other a => match indexOf C (.TypeParameter a) with
+    | some i => decide (i < top C) && C.sig.sig.quant i && kindEq (C.sig.sig.elemKind i) (.other a)
+    | none => true
   | .bag i => decide (i < top C) && noBag C.names (elemTy C.elems i) &&
       argTyCheck C.names C.sig C.elems (.BagType (elemTy C.elems i)) (.bag i)
   | .set k => argKindOk C k && foCheck C.sig k
@@ -1040,15 +1035,7 @@ theorem erase_of_kind (hel : elemsOk C.plain = true) : ∀ (t u : Ty), paramTyOk
   | .BVType _ _, _, _, h | .FPType _ _, _, _, h | .PropType, _, _, h => by
     simp [Encoded.kindOf, tyOfKind] at h
   | .TypeParameter a, u, _, h => by
-    simp only [Encoded.kindOf, K_of, K0, tparamKind] at h
-    simp only [erase]
-    split at h
-    · next i hi =>
-      obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 hi
-      have hT := tyEq_eq (List.find?_some (p := fun p : Nat × Ty => tyEq p.2 (.TypeParameter a)) hp)
-      simp only [tyOfKind, (elems_plain hel _ (List.mem_of_find?_eq_some hp)).2, hT, Option.some.injEq] at h
-      exact h
-    · simpa only [tyOfKind, Option.some.injEq] using h
+    simpa only [Encoded.kindOf, K_of, K0, erase, tyOfKind, Option.some.injEq] using h
   | .RefinementType _ t _, u, hp, h => by
     simp only [Encoded.kindOf, paramTyOk, erase] at hp h ⊢; exact erase_of_kind hel t u hp h
   | .BagType t, u, _, h => by
@@ -1154,21 +1141,20 @@ theorem argTy_of_kind (hel : elemsOk C.plain = true) : ∀ t : Ty, paramTyOk C.s
   | .RoundingModeType, _, _ => ⟨.pure (.prim _ .rm) rfl rfl, rfl⟩
   | .TypeParameter a, _, h => by
     refine ⟨?_, rfl⟩
-    have hok : okTy C (.TypeParameter a) = true := by
-      simp only [okTy, noBag, Encoded.kindOf, K0, tparamKind, Bool.true_and]
-      split <;> rfl
+    have hok : okTy C (.TypeParameter a) = true := rfl
     have ⟨he, hidx⟩ := elemsAt_bagOf hel (.TypeParameter a) rfl hok
-    simp only [Encoded.kindOf, K_of, K0, tparamKind] at h ⊢
+    simp only [Encoded.kindOf, K_of, K0] at h ⊢
     cases hi : indexOf C (.TypeParameter a) with
     | some i =>
       simp only [hi, argKindOk, Bool.and_eq_true, decide_eq_true_eq] at h
       rw [bagOf_index hi] at he
-      exact .elem he (by simp only [sigOf, h.1, ↓reduceIte, h.2]) (.inl rfl)
+      exact .elem he (by simp only [sigOf, h.1.1, ↓reduceIte, h.1.2])
+        (.inr (by simp only [sigOf, h.1.1, ↓reduceIte, kindEq_eq h.2]))
     | none =>
       have hge : ¬ bagOf C (.TypeParameter a) < top C := by
         simp only [bagOf, hi, Option.getD_none]; omega
       refine .elem he (by simp only [sigOf, hge, ↓reduceIte, he, isTParam, hi, Option.isNone_none]) (.inr ?_)
-      simp only [sigOf, hge, ↓reduceIte, he, Encoded.kindOf, K_of, K0, tparamKind, hi]
+      simp only [sigOf, hge, ↓reduceIte, he, Encoded.kindOf, K_of, K0]
   | .RefinementType _ t _, hp, h => by
     simp only [Encoded.kindOf, paramTyOk, erase] at hp h ⊢
     exact argTy_of_kind hel t hp h

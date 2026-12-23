@@ -53,7 +53,7 @@ theorem foKind_eq_type (hgen : EqSorts C ss es) : ∀ t : Ty,
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
   | .TypeParameter _, _ => by
-    simp only [Encoded.kindOf, K0, tparamKind]
+    simp only [Encoded.kindOf, K0]
     first | rfl | (split <;> rfl)
   | .FunctionType _ _, h | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h => by simp [eq_type] at h

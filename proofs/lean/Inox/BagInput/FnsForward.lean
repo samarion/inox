@@ -66,32 +66,6 @@ theorem fnTy_shape : ∀ {t : Ty}, (match t with | .FunctionType _ _ => true | _
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-/-- The values of a type parameter relate to themselves, at the kind that `K_of C` gives it. -/
-theorem rel_tparam (hel : elemsOk C.plain = true) (hfc : fnsForwardCheck C = true) (a : Id) (n : Int) :
-    Rel O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
-      ((K_of C).tparam a) (.GenericV a n) (.GenericV a n) := by
-  show Rel O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
-    (tparamKind C a) (.GenericV a n) (.GenericV a n)
-  simp only [tparamKind]
-  split
-  · next i hx =>
-    simp only [indexOf, Option.map_eq_some_iff] at hx
-    obtain ⟨p, hp, rfl⟩ := hx
-    have hm := List.mem_of_find?_eq_some hp
-    have hT : p.2 = .TypeParameter a :=
-      tyEq_eq (by simpa using List.find?_some (p := fun p : Nat × Ty => tyEq p.2 (.TypeParameter a)) hp)
-    simp only [fnsForwardCheck, Bool.and_eq_true, List.all_eq_true] at hfc
-    have hk := hfc.2 p hm
-    rw [hT] at hk
-    simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel
-    have hi : p.1 < top C := by
-      have := (hel.1 p hm).1
-      simpa [top, Coverage.plain, CSig.noPreds] using this
-    refine .elem _ _ _ ⟨1, ?_⟩
-    simp only [stage, κOf_lt hi, kindEq_eq hk]
-    exact .other a n
-  · exact .other a n
-
 theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
@@ -141,7 +115,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
   obtain ⟨w, gt, hew, hgt, hck⟩ := hadm.1
   rw [he] at hck
   obtain ⟨w', hrw, hq⟩ := value_rel (hC gt hgt) hBK hB.keyS hB.key hB.kindR hO
-    (fun i v v' h => (hB.noClosure i v v' h).1) (rel_tparam hel hfc) (hQ gt hgt)
+    (fun i v v' h => (hB.noClosure i v v' h).1) (fun a n => .other a n) (hQ gt hgt)
     (ha gt w _ _ hm (by rw [he]) hgt hck) hck
   refine ⟨w, w', hew, hk ▸ hrw, ?_⟩
   have := admissible_of_encChk (by rw [he]; exact hdt) hq
