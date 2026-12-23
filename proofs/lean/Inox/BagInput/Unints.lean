@@ -117,7 +117,7 @@ interprets the functions as `encInterp`. -/
 theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
     (hc : unintsAtCheck C R0 = true)
     (hE : InterpsEncodable C R0) {P : Program}
-    (hP : ∀ f ps b', encInterp C R0 f = some (.Interpretation f [] ps b') → InterpIn f [] ps b' P) :
+    (hP : ∀ f ps b', (∃ u ∈ C.sig.unint, u.1 = f) → encInterp C R0 f = some (.Interpretation f [] ps b') → InterpIn f [] ps b' P) :
     UnintsAt C R0.program P (elemsAt C) := by
   intro f is ks k hu
   have hm : (f, is, ks, k) ∈ C.sig.unint := entryAt_mem hu
@@ -143,7 +143,7 @@ theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true
       rw [hΓ] at he
       refine ⟨teOf C, ps, b,
         enc C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b, hl,
-        hP f ps _ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
+        hP f ps _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
       · have hfl' : (sigOf C).flat f [] = false := by
           simpa [sigOf, CSig.sig] using hfl
         rw [hfl']

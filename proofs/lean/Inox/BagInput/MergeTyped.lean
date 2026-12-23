@@ -1519,20 +1519,45 @@ theorem mergeInterpOk_spec {f : Id} {tps : List Ty} {ps : List Id} {b : Expr}
     exact ⟨m, a, c, h.1, rfl, h.2⟩
   · simp at h
 
-/-- The interpretations `is` are merges, and the uninterpreted functions of `R` that they interpret,
-which have type parameters, are of the type of a function of merges at the type arguments of each:
-then `is` is typed as `InputRead.InterpsTyped` asks. The functions of the input have no contracts to
-hold. -/
+/-- The interpretations `is` are merges, and the uninterpreted functions of `R` that they interpret are
+of the type of a function of merges at the type arguments of each. -/
+def mergesTypedCheck (R : InputRead) (is : List Interpretation) : Bool :=
+  is.all fun i => mergeInterpOk i && match i with
+    | .Interpretation f tps _ _ => R.unintTys.all fun (g, tparams, T) =>
+      g != f || tparams.length != tps.length ||
+        let T' := tyAt (tparams.zip tps) T
+        mergeTyOk (!R.total) T' && (!R.total || mergeKeysPrim T')
+
+/-- The interpretations `is` are merges that are typed (`mergesTypedCheck`), and the uninterpreted
+functions of `R` have type parameters: then `is` is typed as `InputRead.InterpsTyped` asks. The functions
+of the input have no contracts to hold. -/
 def interpsTypedCheck (R : InputRead) (is : List Interpretation) : Bool :=
-  R.contracts.isEmpty && R.unintTys.all (fun (_, tparams, _) => !tparams.isEmpty) &&
-    is.all fun i => mergeInterpOk i && match i with
-      | .Interpretation f tps _ _ => R.unintTys.all fun (g, tparams, T) =>
-        g != f || tparams.length != tps.length ||
-          let T' := tyAt (tparams.zip tps) T
-          mergeTyOk (!R.total) T' && (!R.total || mergeKeysPrim T')
+  R.contracts.isEmpty && R.unintTys.all (fun (_, tparams, _) => !tparams.isEmpty) && mergesTypedCheck R is
 
 theorem partialFns_program (R : InputRead) : partialFns R.program = !R.total := by
   unfold InputRead.program; cases R.total <;> rfl
+
+/-- The merges of `mergesTypedCheck` are of the types of the uninterpreted functions that they interpret,
+whatever the interpretations of the input. -/
+theorem mergesTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation}
+    (hadm : ∀ K V, keyTy K = true → keyTy V = true → MergeAdm O R.program K V)
+    (h : mergesTypedCheck R is = true) {f : Id} {tparams : List Id} {T : Ty}
+    (hf : (f, tparams, T) ∈ R.unintTys) {tps : List Ty} {ps : List Id} {b : Expr}
+    (hb : Interpretation.Interpretation f tps ps b ∈ is) (hl : tparams.length = tps.length) :
+    let T' := tyAt (tparams.zip tps) T
+    FunTyped O R T' (interpClosure T' ps b) ∧
+      O.has_type R.program (.Env [] []) (interpClosure T' ps b) T' = true ∧
+      (R.total = true → ResultsRefined O R T' (interpClosure T' ps b)) := by
+  simp only [mergesTypedCheck, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨hm, hT⟩ := h _ hb
+  obtain ⟨m, a, c, rfl, rfl, hn⟩ := mergeInterpOk_spec hm
+  have hT := hT _ hf
+  simp only [bne_self_eq_false, hl, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true] at hT
+  have hT1 : mergeTyOk (partialFns R.program) (tyAt (tparams.zip tps) T) = true := by
+    rw [partialFns_program]; exact hT.1
+  obtain ⟨h1, h2⟩ := mergeInterp_typed hO hadm hT1 hn
+  refine ⟨h1, h2, fun ht => mergeInterp_refined hO hT1 (hT.2.resolve_left ?_) hn⟩
+  simpa using ht
 
 theorem interpsTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation}
     (hadm : ∀ K V, keyTy K = true → keyTy V = true → MergeAdm O { R with interps := is }.program K V)
@@ -1540,19 +1565,11 @@ theorem interpsTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpre
     InputRead.InterpsTyped O { R with interps := is } := by
   simp only [interpsTypedCheck, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
   obtain ⟨⟨hc, hu⟩, hi⟩ := h
-  refine ⟨fun c hm => ?_, fun f T hf => ?_, fun f tparams T hf tps ps b hb hl => ?_⟩
+  refine ⟨fun c hm => ?_, fun f T hf => ?_, fun f tparams T hf tps ps b hb hl =>
+    mergesTyped_of_check (R := { R with interps := is }) hO hadm hi hf hb hl⟩
   · have hm : c ∈ R.contracts := hm
     rw [hc] at hm; cases hm
   · have := hu _ hf
     simp at this
-  · obtain ⟨hm, hT⟩ := hi _ hb
-    obtain ⟨m, a, c, rfl, rfl, hn⟩ := mergeInterpOk_spec hm
-    have hT := hT _ hf
-    simp only [bne_self_eq_false, hl, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true] at hT
-    have hT1 : mergeTyOk (partialFns { R with interps := is }.program)
-        (tyAt (tparams.zip tps) T) = true := by rw [partialFns_program]; exact hT.1
-    obtain ⟨h1, h2⟩ := mergeInterp_typed hO hadm hT1 hn
-    refine ⟨h1, h2, fun ht => mergeInterp_refined hO hT1 (hT.2.resolve_left ?_) hn⟩
-    simpa using ht
 
 end Inox.BagInput.MergeTyped
