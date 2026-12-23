@@ -141,18 +141,19 @@ theorem codeOf_fnCodes {T : Ty} (hg : (fnTyGraph (L.cg R) T).isSome = true)
 
 /-- With the codes of the link, the lowering of a function value determines its typing at a
 function type with contracts at any depth, as a code and as the closure that applies the code
-through a dispatcher. -/
+through a dispatcher, for a typing symbol at a kind `k0` that relates the values that the kind of
+the function value does (`symKind`). -/
 theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a →
-      TCV O R.program (erase T) a) {k : LK} {T : Ty}
+      TCV O R.program (erase T) a) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
     (hT : CtOk R.program GT true opn true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
     (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
     (hvk : VK K (codesT O R.program cd) k v v' (linkCT O cd R L)) :
-    LowDecides D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T
+    LowDecides D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k0 T
       v v' := by
   obtain ⟨g0, hg0⟩ := Option.isSome_iff_exists.mp hg
   have hfn := isFnTy_of_graph hg0
@@ -186,16 +187,32 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
     codeOf_csame hC (codeOf_fnCodes hg h) (codeOf_erase hd hj) tu tv
   rcases hkg with rfl | ⟨n, rfl⟩
   · obtain ⟨rfl, -⟩ | ⟨qs, rfl⟩ := hv'
-    · obtain rfl := like_eq (k := .code g) rfl hl
-      obtain ⟨_, _, _, j1, B, -, rfl, -, -⟩ := vk_code_clo hu
-      simp only [trV, Smtm.SmtValue.Numeral.injEq] at he
-      subst he
-      replace hu : CodeR (codesAt .all g _) _ _ := hu
-      rwa [codesAt_all] at hu
+    · have hk1 : k0 = .code g ∨ k0 = .any := by
+        cases k0 <;> simp_all [symKind, Inox.Lowered.Sub, LK.like, LK.eqB]
+        exact hk0.elim Eq.symm id
+      rcases hk1 with rfl | rfl
+      · obtain rfl := like_eq (k := .code g) rfl hl
+        obtain ⟨_, _, _, j1, B, -, rfl, -, -⟩ := vk_code_clo hu
+        simp only [trV, Smtm.SmtValue.Numeral.injEq] at he
+        subst he
+        replace hu : CodeR (codesAt .all g _) _ _ := hu
+        rwa [codesAt_all] at hu
+      · obtain rfl := like_eq (k := .any) rfl hl
+        cases vk_any.mp hu with
+        | prim h => simp [Inox.Encoded.IsPrim] at h
+        | code hj1 hb1 =>
+          simp only [trV, Smtm.SmtValue.Numeral.injEq] at he
+          subst he
+          exact .mk hj1 hb1
+        | kind hk h => rename_i k; cases k <;> simp [LK.coll] at hk <;>
+            first | cases vk_data.mp h | simp [VK] at h
     · obtain ⟨_, _, _, j1, _, -, h1, -, -⟩ := vk_code_clo hvk
       cases h1
   · obtain ⟨-, h⟩ | ⟨qs, rfl⟩ := hv'
     · cases h
+    obtain ⟨g1, rfl⟩ : ∃ g1, k0 = .fn g1 n := by
+      cases k0 <;> simp_all [symKind, Inox.Lowered.Sub, LK.like, LK.eqB]
+      exact hk0.elim (fun h => h.2.symm) id
     cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true] at hl
     obtain ⟨j1, qs1, hr, rfl, -⟩ := hu
     have := Decidable.not_not.mp fun hne => trV_mkClo_ne (D := D) hne he
@@ -211,30 +228,30 @@ theorem typed_of_fn_symbol {s : Bool} {D : List Data} (hO : O.Sound) (hTW : O.Ty
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a →
-      TCV O R.program (erase T) a) {k : LK} {T : Ty}
+      TCV O R.program (erase T) a) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
     (hT : CtOk R.program GT true opn true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
     (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
     (hvk : VK K (codesT O R.program cd) k v v' (linkCT O cd R L))
-    (ho : s = true → ¬ OpenNear D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T v')
-    (h : typingGB s D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T
+    (ho : s = true → ¬ OpenNear D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k0 T v')
+    (h : typingGB s D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k0 T
       [v'] = .Ok (.BoolV true)) : O.has_type R.program (.Env [] vars) v T = true :=
-  typed_of_typingGB (lowDecides_fn hO hTW hX hC hGT hE hT hg hk hv hvk) ho h
+  typed_of_typingGB (lowDecides_fn hO hTW hX hC hGT hE hk0 hT hg hk hv hvk) ho h
 
 /-- `typed_of_fn_symbol` for a type that mentions no variables, whose contracts a check accepts
 (`ctOk`): the type of a parameter that the link guards with a typing symbol. -/
 theorem param_typed_fn {s : Bool} {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
     {gt : List Instance} (hgt : instances_ok R.program gt gt = true) {vars : List Binding}
-    {k : LK} {T : Ty} (hT : ctOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
+    {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty} (hT : ctOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
     (hg : (fnTyGraph (L.cg R) T).isSome = true) (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
     (hvk : VK K (codesT O R.program cd) k v v' (linkCT O cd R L))
-    (ho : s = true → ¬ OpenNear D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T v')
-    (h : typingGB s D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T
+    (ho : s = true → ¬ OpenNear D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k0 T v')
+    (h : typingGB s D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k0 T
       [v'] = .Ok (.BoolV true)) : O.has_type R.program (.Env [] vars) v T = true :=
   typed_of_fn_symbol hO hTW hX hC (gtOk_of_instances_ok hgt) (Γ := [])
-    (fun _ _ _ hx => by simp [ibVarTy] at hx) (ctOk_sound hT) hg hk hv hvk ho h
+    (fun _ _ _ hx => by simp [ibVarTy] at hx) hk0 (ctOk_sound hT) hg hk hv hvk ho h
 
 end Link
 
