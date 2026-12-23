@@ -396,7 +396,8 @@ theorem congruent_of_takesSame {P' : Program} (hTW : O.TypingWF P') {ps : List P
   rcases this with h | ⟨m, x, y, hx, hy, hxy⟩
   · exact .inl fun m x => by simp [(h m x).1, (h m x).2]
   · refine .inr ⟨m, x, y, ?_⟩
-    simp only [hx, hy, decide_true, Bool.and_self, Bool.true_and, decide_eq_true_eq]
+    simp only [apply_with_answer', same_upto_with_answer, hx, hy, decide_true, Bool.and_self,
+      Bool.true_and, decide_eq_true_eq]
     exact hxy
 
 /-- The value is the same as itself at every depth, whatever the answers to the questions that agree

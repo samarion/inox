@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Quotient.Reflexive
 import Inox.IntendedClass
+import Inox.Joined.SameUpto
 
 /-!
 # A function value that reads a representation breaks the assumption on reads
@@ -9,16 +10,20 @@ The program has one quotient, of the integers by the relation that always holds,
 that reads its representations. The constraint `f(q) == 1` on a function `f` and a value `q` of
 the quotient reads no representation, and the program satisfies all that `quotientAssumption_of`
 asks but the discipline of its function values. Still, the solver's assumption doesn't hold
-(`undisciplined`): the closure `q => if (read(q) == z) 0 else 1` is a value of the type of `f`, and
-where `z` is the representation of the chosen member of the class, the constraint holds of the
-actual member `z + 1` and not of the chosen one.
+(`undisciplined`). The closure `p => if (read(q) == z) 0 else 1`, which captures the member
+`z + 1` as `q`, is a value of the type of `f`. It is the constant function of 1 (`closure_const`).
+But where `z` is the representation of the chosen member of the class, its body reads `z` in the
+evaluation that reads the chosen members, and the constraint doesn't hold there.
 
 So the discipline can't be derived from the laws and a check of the program
-(`undisciplined_values`), and it can't be dropped.
+(`undisciplined_values`), and it can't be dropped. It also doesn't follow from typing if this asks
+function values for equal results on equal arguments, as a constant function has these: the
+assumption on reads evaluates the bodies of the function values with the chosen members, and says
+nothing of the functions that they are.
 -/
 
 namespace Inox.Quotient.Undisciplined
-open Inox.Semantics Inox.Bridge
+open Inox.Semantics Inox.Bridge Inox.Joined
 open Inox.Semantics.Intended (resolveT resolveA resolveP)
 
 /-- The type of the quotient. -/
@@ -42,13 +47,14 @@ def constraint : Expr :=
 /-- The member of the class with the representation `z`. -/
 def member (z : Int) : Value := .ADTV "abs" [] [.IntV z]
 
-/-- The body of the closure, which tells the member `z` from the others. -/
+/-- The body of the closures, which tells the member `z` from the others. -/
 def body (z : Int) : Expr :=
   .IfExpr (.Equals (.FunctionInvocation "read" [] [.Variable "q"]) (.IntegerLiteral z))
     (.IntegerLiteral 0) (.IntegerLiteral 1)
 
-/-- The closure `q => if (read(q) == z) 0 else 1`. -/
-def closure (z : Int) : Value := .ClosureV [.Param "q" Q] (body z) (.Env [] [])
+/-- The closure `p => if (read(q) == z) 0 else 1`, which captures the member `z + 1` as `q`. -/
+def closure (z : Int) : Value :=
+  .ClosureV [.Param "p" Q] (body z) (.Env [] [.Binding "q" (member (z + 1))])
 
 /-- The sorts whose values are compared. -/
 def E (_ : Bool) (s : Id) : Bool := s == "Q"
@@ -191,7 +197,66 @@ theorem closure_admissible (z : Int) :
   simp [instances_ok, prog, lookup_fun, zip_params, ids_fit_exactly, erase_all, erase, subst_types,
     subst_type, is_type, type_of, closure, body, value_checks, value_type, env_subst, param_types,
     captured_ctx, captured_check, param_ids, append_params, ctx_type, erase_type, selector_type,
-    find_instance, type_of_list, lookup_sort, selector_types, field_type, all_same_type]
+    find_instance, type_of_list, lookup_sort, selector_types, field_type, all_same_type, occurs_free, occurs_free_params, occurs_free_types,
+    occurs_free_exprs, occurs_free_type, lookup_ctor, mem_id, member,
+    values_check, field_types, ctor_sort, same_arity, base_value,
+    value_in_range]
+
+omit hO in
+/-- The closure is the constant function of 1: it gives equal results on all arguments, whatever
+equality of values these are compared with. -/
+theorem closure_const {O : Oracle} (hO : O.SoundRest) (z : Int) (v : Value) {n : Int} (hn : 2 < n) :
+    apply O prog true n (closure z) [v] = .Ok (.IntV 1) := by
+  have hv : O.value_eq prog (n - 1) (.IntV (z + 1)) (.IntV z) = .Ok false := by
+    rw [ve_base hO (k := .int) rfl rfl]; simp
+  have hr : call O prog true (n - 1) "read" [] [] [member (z + 1)] = .Ok (.IntV (z + 1)) := by
+    rw [call]
+    simp only [show ¬ n - 1 ≤ 0 by omega, dite_false, prog, lookup_fun, bind_all, dite_true,
+      show ¬ ("read" : Id) = "eqv" by decide]
+    simp [eval, env_vars, lookup_var, member, select_field, lookup_ctor]
+  rw [closure, apply]
+  simp only [show ¬ n ≤ 0 by omega, dite_false, param_ids, bind_all, append_env]
+  simp only [body, eval, eval_bool, eval_list, env_vars, lookup_var, dite_true, env_types,
+    dite_false, show ¬ ("q" : Id) = "p" by decide, hr, hv, Bool.false_eq_true]
+
+/-- So it gives equal results on equal arguments, whatever the answers to the questions. -/
+theorem det_congruent (z : Int) : O.DetC QEquiv.SQ (.congruent prog (closure z)) true := by
+  refine det_true fun qa _ => ?_
+  have hO' : (O.withAnswers qa).SoundRest := Oracle.soundRest_withAnswers hO.toSoundRest qa
+  rw [show O.rhsWith qa = (O.withAnswers qa).rhsWith (O.withAnswers qa).answer by
+    rw [Oracle.rhsWith_withAnswers, Oracle.answer_withAnswers]]
+  revert hO'
+  generalize O.withAnswers qa = O
+  intro hO
+  have hc : ∀ v, apply O prog true 3 (closure z) [v] = .Ok (.IntV 1) := fun v =>
+    closure_const hO z v (by omega)
+  have hn : ∀ {vs : List Value}, vs.length ≠ 1 → ∀ n x, apply O prog true n (closure z) vs ≠ .Ok x := by
+    intro vs hl n x h
+    rw [closure, apply] at h
+    split at h
+    · cases h
+    · rcases vs with _ | ⟨_, _ | ⟨_, _⟩⟩
+      · simp [param_ids, bind_all] at h
+      · exact hl rfl
+      · simp [param_ids, bind_all] at h
+  rw [closure] at hc hn ⊢
+  simp only [Oracle.rhsWith, decide_eq_true_eq]
+  intro vs ws
+  simp only [Oracle.answer, apply_with_answer', same_upto_with_answer, all_same_upto_with_answer]
+  by_cases hs : ∀ n, all_same_upto O prog n vs ws = true
+  swap
+  · simp [hs]
+  have hl := (all_same_iff.1 (hs 0)).length_eq
+  simp only [Bool.or_eq_true, decide_eq_true_eq]
+  refine .inr ?_
+  by_cases h1 : vs.length = 1
+  · obtain ⟨v, rfl⟩ := List.length_eq_one_iff.1 h1
+    obtain ⟨w, rfl⟩ := List.length_eq_one_iff.1 (hl ▸ h1)
+    exact .inr ⟨3, .IntV 1, .IntV 1, by
+      have h := fun n => sameR_base (P := prog) (n := n) hO (T := .IntegerType) (v := .IntV 1) rfl
+      simp only [sameR] at h
+      simpa [hc] using h⟩
+  · exact .inl fun n x => by simp [hn h1 n x, hn (hl ▸ h1) n x]
 
 theorem det_closure (hA : ∀ t v, O.admits prog t v = true) {env : Env} (z : Int) :
     O.DetC QEquiv.SQ (.has_type prog env (closure z) (.FunctionType [Q] .IntegerType)) true := by
@@ -217,9 +282,10 @@ theorem det_closure (hA : ∀ t v, O.admits prog t v = true) {env : Env} (z : In
     simp only [closure, admitted, this, hA, Bool.or_true, Bool.and_self]
   have e1 := hq _ (h1 env)
   have e2 := hq _ (h2 env)
+  have e3 := hq _ (det_congruent hO z)
   simp only [Oracle.rhsWith, h3, a]
-  simp only [closure] at e1 e2 ⊢
-  simp [e1, e2, param_types, hO.resolve_all, hO.resolve]
+  simp only [closure] at e1 e2 e3 ⊢
+  simp [e1, e2, e3, param_types, hO.resolve_all, hO.resolve]
 
 /-! ## The constraint -/
 
@@ -235,7 +301,8 @@ theorem truth {G : Graph} (hO : O.Sound) {z m k : Int} (hm : 2 < m) (hr : ∀ n,
   have ha : fapply G O prog m (closure z) [member (z + 1)] = .Ok (.IntV (if k = z then 0 else 1)) := by
     rw [closure, fapplyA]
     simp only [show ¬ m ≤ 0 by omega, dite_false, param_ids, bind_all, append_env]
-    simp only [body, fevalA, feval_boolA, feval_listA, env_vars, lookup_var, dite_true, env_types]
+    simp only [body, fevalA, feval_boolA, feval_listA, env_vars, lookup_var, dite_true, env_types,
+      dite_false, show ¬ ("q" : Id) = "p" by decide]
     rw [hr']
     dsimp only
     rw [hv]
@@ -297,7 +364,7 @@ theorem not_readsChosen {ch : Value → Value}
     (.cons (hT.detC _ _ (det_closure hO hT.admits z)) (.cons (typed _) .nil)) constraint
     List.mem_cons_self 3 true (by
       rw [truth hO (by omega) (k := z + 1) fun n hn => call_readFn rfl read_isRead hn (reads _)]
-      simp; omega)
+      simp)
   have h1 := (FMono.ftruth_mono_allA hO (Asm.Le.refl _) (Int.le_max_left m 3) _ _).ok hm
   rw [truth hO (by omega) (k := z) fun n hn => by
     rw [call_readGraph read_isRead (by omega), readChosen, reads]; dsimp only; rw [hz', reads]] at h1
