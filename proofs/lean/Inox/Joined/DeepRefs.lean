@@ -233,9 +233,9 @@ theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
   exact .inr ⟨[], trivial, v, w, he, hwA, ⟨hT, vk_all hvk⟩, hvk⟩
 
 /-- The typings of `symFnRefs` hold. -/
-theorem symFnRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem symFnRefs_ok [FunTyping] [ByResults] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
     {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     {Pq : Program} (hcalls : CallsOk G O Pq (dataOf r) (sigsR r) 1 M)
     {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)

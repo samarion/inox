@@ -49,7 +49,7 @@ noncomputable def ownCT (cd : Ty → Value → Int) (R : InputRead) (L : Link) :
 def Link.Takes (L : Link) (R : InputRead) (cd : Ty → Value → Int) (CT : DCodes) : Prop :=
   ∀ (h : Id) (T : Ty) (v : Value), erase T = erase (L.dTy R h) → CT.ct h (cd T v) v = true
 
-theorem linkCT_takes {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} :
+theorem linkCT_takes [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} :
     L.Takes R cd (linkCT O cd R L) := fun _ _ v hT => linkCT_ct hT v
 
 theorem ownCT_takes {cd : Ty → Value → Int} {R : InputRead} {L : Link} :
