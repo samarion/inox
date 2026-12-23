@@ -5772,15 +5772,27 @@ def typedAsmsOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr �
       | _ => false)
   | _ + 1, _ => false
 
+/-- The equality of a variable of `Γs` with itself, at a first-order type of `P` whose values
+are type-checked closures where they are typed (`tcvTy`): the semantics compares such values by
+their normal forms, so it holds wherever the variable has a value of its type. -/
+def reflGuard (P : Program) (Γs : List (Id × Ty)) : Expr → Bool
+  | .Equals (.Variable x) (.Variable y) => x == y && match Γs.lookup x with
+    | some T => foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) &&
+        tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T)
+    | none => false
+  | _ => false
+
 /-- The condition `g'` of an assumption of the query is an assumption of the typings of the
 variables (`typedAsm`), or is entailed (`holdsCheck`) by a typing or a final constraint of the
-input, so it is true where the input holds. -/
+input, so it is true where the input holds, or is the equality of a variable of the query with
+itself (`reflGuard`). -/
 def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   typedAsm R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g' ||
-  R.heldFacts.any fun e =>
+  R.heldFacts.any (fun e =>
     holdsCheck (L.sig R) (nsQ R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) R.heldFacts
-      (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L g')
+      (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L g')) ||
+  reflGuard (linkProgram R r L) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g'
 
 /-- `guardOk` of a condition, or of the branch of a conditional on `true`, or of each conjunct of a
 conjunction, within `n` of them. -/
