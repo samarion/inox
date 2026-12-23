@@ -6,7 +6,7 @@ import Inox.BagInput.EncodedAdmits
 # A solution of the input with bags gives an oracle and a solution of the encoded input
 
 `solution_admitsLams`: where the checks of the coverage hold, a solution of the input with bags gives
-an oracle that is sound, answered and respecting, admits the closures of lambdas `es` of the encoded
+an oracle that is sound, answered, respecting and coherent on extensional equality, admits the closures of lambdas `es` of the encoded
 input (`Oracle.AdmitsLams`; `InputRead.lams Re` in the assembly), and under which the encoded input has a solution. This is the form that
 `linkedWhy_sound` takes.
 
@@ -43,7 +43,8 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 /-- **A solution of the input with bags gives an oracle that admits the lambdas of the encoded input
 and a solution of the encoded input under it**, where the checks hold. -/
-theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
+theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
+    (hE : O.ExtCoherent) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
@@ -75,12 +76,13 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) 
       (¬ ∃ T k, (T, k) ∈ C.fnKinds ∧ t = encTy C.names T) →
       O.admits Re.program t (.ClosureV ps b (.Env [] vs)) = true)
     {vs : List Value} (hs : Solves O R0 vs) :
-    ∃ O1 : Oracle, O1.Sound ∧ O1.Answered ∧ O1.Respects ∧ O1.AdmitsLams Re.program es ∧
+    ∃ O1 : Oracle, O1.Sound ∧ O1.Answered ∧ O1.Respects ∧ O1.ExtCoherent ∧
+      O1.AdmitsLams Re.program es ∧
       ∃ vs', InputSolution O1 Re vs' := by
   have hsame : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   refine ⟨fnOracle O C R0 Re Ls, encOracle_sound hO hTW hR hne, encOracle_answered hO hTW hR hne,
-    encOracle_respects hO hTW hR hne, ?_, solution_fns hO hTW hR hok h hc hne htot hf he hs⟩
+    encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, solution_fns hO hTW hR hok h hc hne htot hf he hs⟩
   exact encOracle_admitsLams hO hTW hR hne hsame ha hS hcl hG hA hTy hArg hin hP
 
 end
