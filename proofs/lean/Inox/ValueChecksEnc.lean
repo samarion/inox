@@ -207,6 +207,77 @@ theorem type_of_keep (hO : O.SoundRest) {P' : Program} {gt' : List Instance} {ps
     simp [this]
   · rfl
 
+theorem ids_types_length : ∀ ps : List Param, (param_ids ps).length = (param_types ps).length
+  | [] => rfl
+  | .Param _ _ :: ps => by simp [param_ids, param_types, ids_types_length ps]
+
+theorem ctx_type_of_mem {x : Id} {t : Ty} : ∀ {c : List Param}, Param.Param x t ∈ c →
+    ∃ t', ctx_type c x = some t'
+  | [], h => by simp at h
+  | .Param y u :: c, h => by
+    simp only [ctx_type]
+    split
+    · exact ⟨_, rfl⟩
+    · rename_i hxy
+      rcases List.mem_cons.1 h with h | h
+      · cases h; exact absurd rfl hxy
+      · exact ctx_type_of_mem h
+
+theorem mem_encParams {x : Id} {t' : Ty} : ∀ {c : List Param}, Param.Param x t' ∈ encParams N c →
+    ∃ t, Param.Param x t ∈ c
+  | [], h => by simp [encParams] at h
+  | .Param y u :: c, h => by
+    simp only [encParams] at h
+    rcases List.mem_cons.1 h with h | h
+    · cases h; exact ⟨u, List.mem_cons_self⟩
+    · obtain ⟨t, ht⟩ := mem_encParams h; exact ⟨t, List.mem_cons_of_mem _ ht⟩
+
+/-- The encoding of a closure without type bindings, of a pure body, whose captured values that the
+body reads are encoded to values checked at the encoded types of the check's context `c`, and whose
+encoded body has the encoded type of the result. -/
+theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Instance}
+    {L' : List LambdaEntry} {Pi : Program} {gti : List Instance}
+    (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false)
+    {ts : List Ty} {u : Ty} {ps : List Param} {b : Expr} {vars vars' : List Binding} {c : List Param}
+    (hpts : erase_all (param_types ps) = erase_all ts) (hpure : pure_expr b = true)
+    (hb : ctx_bound c vars = true)
+    (hcap : ∀ x v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v →
+      ctx_type c x = some t → ∃ v', lookup_var vars' x = .Ok v' ∧
+        value_checks O P' gt' L' (encTy N (erase t)) v' = true)
+    (hty : type_of P' gt' [] (encParams N (bodyCtx [] c ps)) (enc N K Pi gti [] (bodyCtx [] c ps) b) =
+      some (encTy N (erase u))) :
+    value_checks O P' gt' L' (encTy N (erase (.FunctionType ts u)))
+      (.ClosureV (encParams N ps) (enc N K Pi gti [] (bodyCtx [] c ps) b) (.Env [] vars')) = true := by
+  let f := fun x => occurs_free x (.Lambda ps b)
+  have hl : (param_ids ps).length = (encTys N (erase_all (param_types ps))).length := by
+    rw [encTys_len, eraseAll_length, ids_types_length]
+  refine closure_check (c' := keepCtx f (encParams N c)) hpts (pure_enc _ _ hpure) ?_ ?_ ?_
+  · refine ctx_bound_of fun x t' hm => ?_
+    obtain ⟨hm, hf⟩ := mem_keep hm
+    obtain ⟨t, ht⟩ := mem_encParams hm
+    obtain ⟨t1, ht1⟩ := ctx_type_of_mem ht
+    obtain ⟨v, hv⟩ := lookup_of_ctx_bound hb ht1
+    obtain ⟨v', hv', -⟩ := hcap x v t1 hf hv ht1
+    exact ⟨v', hv'⟩
+  · refine captured_typed_of fun x v' t' _ hl' ht' => ?_
+    rw [ctx_type_keep] at ht'
+    split at ht'
+    · rename_i hf
+      rw [ctx_type_encParams] at ht'
+      obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 ht'
+      obtain ⟨v, hv⟩ := lookup_of_ctx_bound hb ht
+      obtain ⟨v'', hv'', hc⟩ := hcap x v t hf hv ht
+      rw [hl'] at hv''
+      cases hv''
+      rw [erase_enc]; exact hc
+    · cases ht'
+  · rw [type_of_keep hO hl (fun x hx => fv_enc hK _ _ x hx)]
+    have he : encParams N (bodyCtx [] c ps) = append_params (zip_params (param_ids ps)
+        (encTys N (erase_all (param_types ps)))) (encParams N c) := by
+      simp only [bodyCtx, encParams_append, encParams_zip, erase_substs_nil]
+    rw [he] at hty
+    exact hty
+
 end Shapes
 
 end Inox.Encoded
