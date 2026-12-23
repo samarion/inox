@@ -84,7 +84,7 @@ hold where the solver assumes that the function gives one result on the members 
 (`InputRead.QuotientsOk.builts`). Where the query defines such a function by an equation, the equation is
 marked `answered`: it holds from a call that has a value to the body, which has the same value
 (`QuotBase.answerOk`, `Joined/BuiltFacts.lean`), and the rules use it in no other way
-(`no_solutionQ_rules_answered`). The assumption of the solver is false of a function that returns a representation, and a certificate
+(`no_solutionQ_rules`). The assumption of the solver is false of a function that returns a representation, and a certificate
 that needs this assumption of one says nothing of the input.
 
 The clauses that the solver states of the classes of the terms of a query hold in its intended models

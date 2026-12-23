@@ -21,7 +21,7 @@ in the input has a value.
 The rules take the function of an equation marked `answered` (`Equation.answered`) to be unfolded,
 or answered with values that its body has (`BodyOk`): they use only the first half of the equation
 for it, and leave it out of the rules that go from a body that has a value to its call. The theorem
-on the query of a certificate with such functions is `no_solutionQ_rules_answered`, under
+on the query of a certificate with such functions is `no_solutionQ_rules`, under
 `AnswerOk`, which `answerOk_of_graph` gives.
 -/
 
