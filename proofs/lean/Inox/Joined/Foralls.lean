@@ -3135,6 +3135,7 @@ def Link.wits (L : Link) (R : InputRead) : Wits where
   ek_fn As B := by simp [ekOf, Link.gk, isFnTy]
   ek_pi ps B := by simp [ekOf, Link.gk, isFnTy]
   dk := L.witDK R
+  free := true
 
 /-- `lowC` lowers the values of the type `T'` of elements to values of the type `T`. -/
 def witElOk (D : List Data) (L : Link) (T' T : Ty) : Bool :=
@@ -5093,7 +5094,8 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let μw := (L.wkeys R).filterMap fun (y, T) => match T, Γt.lookup y with
     | .ADTType s tps, some (.ADTType s' []) =>
-      if L.μ.any (fun (U, _) => tyEq 100 U T) then none else some (.ADTType s tps, s')
+      if L.μ.any (fun (U, _) => tyEq 100 U T || tyEq 100 U (richTy T)) then none
+      else some (.ADTType s tps, s')
     | _, _ => none
   -- the witnesses of parameters that are not variables of the query, as where the query leaves
   -- out the negated quantifier, are left out
@@ -6366,9 +6368,9 @@ the input of the type `T`: the call of the typing symbol of `T`, a closed type, 
 `{z: B | p}` with `p` a pure predicate on `z` (`pureExprCheck`), `p` at `es`, lowered, or the
 predicate of one of the refinements of `T` (`refTypingOk`), or, where `T` is a datatype with an
 invariant, the call of the invariant at `es`, lowered. -/
-def leafTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
+def leafTypingOk (R : InputRead) (L : Link) (tv : Id → Bool) (Γ : Id → Option (Expr × LK))
     (es : Expr) (T : Ty) (c : Expr) : Bool :=
-  (match c with
+  ((match c with
     | .FunctionInvocation g [] [e'] =>
       closedIn 100 [] T &&
       (match Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ es, L.tys.find? (·.1 == g) with
@@ -6389,7 +6391,12 @@ def leafTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
       (Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ
         (.FunctionInvocation f tps' [es])) .any).any (Inox.Lowered.exprEq 1000 · c)
     | _ => false
-  | _ => false)
+  | _ => false)) ||
+  -- the inhabitation of a type parameter, which a Boolean of the query that the link makes true
+  -- stands for (`trueVar`)
+  (match c, T with
+  | .Variable y, .TypeParameter _ => tv y
+  | _, _ => false)
 
 /-- A value of the constructor `cI` at the type arguments `θ` that is lowered at the kind `k` is
 lowered to the constructor of this instance: `k` is the kind of the instance, or the datatype has
@@ -6539,13 +6546,22 @@ def hasSub (e : Expr) : Nat → Expr → Bool
       | some (_, es) => es.any (hasSub e n)
       | none => true
 
+/-- `a` has a variable as a branch of a conditional or as a conjunct, to the depth `n`: such as the
+inhabitation of a type parameter (`trueVar`), which the typing of a part of this type is. -/
+def boolLeaf : Nat → Expr → Bool
+  | 0, _ => false
+  | _ + 1, .Variable _ => true
+  | n + 1, .And as => as.any (boolLeaf n)
+  | n + 1, .IfExpr _ a b => boolLeaf n a || boolLeaf n b
+  | _ + 1, _ => false
+
 /-- The assumption `a` of the query may be about the value of the expression `es` of the input: it is
-a literal, or it has the lowering of `es`, as the typings of its parts have. The paths to the parts of
-a value of a recursive datatype are not followed further than those that `a` has. -/
+a literal, it has a variable of `boolLeaf`, or it has the lowering of `es`, as the typings of its parts
+have. The paths to the parts of a value of a recursive datatype are not followed further than those that `a` has. -/
 def aboutPath (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (es a : Expr) : Bool :=
   match a, Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ es with
   | .BooleanLiteral _, _ => true
-  | _, some (e, _) => hasSub e 100 a
+  | _, some (e, _) => hasSub e 100 a || boolLeaf 100 a
   | _, none => true
 
 /-- The assumption `a` of the query is a conjunction, or a conditional on the test of the constructor of
@@ -6571,38 +6587,46 @@ typing of a field, at the type arguments of `T` (`fieldTyAt`). Fields are only t
 depth at which `a` selects them (`fieldDepth`): the paths into a recursive datatype are exponentially
 many. Where `T` is a type of sets or maps and `es` the path of a definition of `ps`, it is one
 unfolded at its parts (`partGuard`). -/
-def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
+def unfTypingOk (R : InputRead) (L : Link) (tv : Id → Bool) (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     Nat → Expr → Ty → Option (Id × List Param) → Expr → Bool
   | 0, _, _, _, _ => false
   | n + 1, es, T, κ, a => aboutPath R L Γ es a && (
-    leafTypingOk R L Γ es T a ||
+    leafTypingOk R L tv Γ es T a ||
     (match a with
       | .BooleanLiteral b => b
-      | .And as => as.all (unfTypingOk R L Γ ps n es T κ)
+      | .And as => as.all (unfTypingOk R L tv Γ ps n es T κ)
       | .IfExpr g a1 a2 => match κ, T with
         | some (cI, _), .ADTType _ tps => match testAt R L Γ es cI (erase_all tps) g with
-          | some b => unfTypingOk R L Γ ps n es T κ (if b then a1 else a2)
+          | some b => unfTypingOk R L tv Γ ps n es T κ (if b then a1 else a2)
           | none => false
         | _, _ => false
       | _ => false) ||
     (!splitsHere R L Γ es T κ a && match T, κ with
-      | .RefinementType _ B _, _ => unfTypingOk R L Γ ps n es B κ a
+      | .RefinementType _ B _, _ => unfTypingOk R L tv Γ ps n es B κ a
       | .TupleType Ts, _ => (List.range Ts.length).any fun i => match Ts[i]? with
-        | some U => unfTypingOk R L Γ ps n (.TupleSelect es (i + 1)) U none a
+        | some U => unfTypingOk R L tv Γ ps n (.TupleSelect es (i + 1)) U none a
         | none => false
       | .SigmaType Ps U, _ => (List.range (Ps.length + 1)).any fun i =>
         match (param_types Ps ++ [U])[i]? with
-        | some V => unfTypingOk R L Γ ps n (.TupleSelect es (1 + i)) V none a
+        | some V => unfTypingOk R L tv Γ ps n (.TupleSelect es (1 + i)) V none a
         | none => false
       | .ADTType s _, none => R.ctors.all fun
-        | .Constructor cI s' fs => s' != s || unfTypingOk R L Γ ps n es T (some (cI, fs)) a
+        | .Constructor cI s' fs => s' != s || unfTypingOk R L tv Γ ps n es T (some (cI, fs)) a
       | .ADTType s tps, some (_, fs) => decide (fieldSels es ≤ fieldDepth 1000 a) && fs.any fun
         | .Param sel _ => match (fieldTy fs sel).bind (fieldTyAt (plainOk R) (sortSub R.sorts s tps)) with
-          | some U => unfTypingOk R L Γ ps n (.ADTSelector es sel) U none a
+          | some U => unfTypingOk R L tv Γ ps n (.ADTSelector es sel) U none a
           | none => false
       | _, _ => false) ||
     ps.any (fun d => Inox.Lowered.exprEq 1000 d.path es &&
-      partGuard R L Γ (fun e U c => unfTypingOk R L Γ ps n e U none c) T d a))
+      partGuard R L Γ (fun e U c => unfTypingOk R L tv Γ ps n e U none c) T d a))
+
+/-- The Boolean variable `y` of the query that the link makes true: matched with no variable of the
+input, witnessing nothing, standing for the truth of no quantifier (`Link.tv`) and negated nowhere
+in the query, such as the inhabitation of a type parameter of the input (`tp_is_empty`). -/
+def trueVar (R : InputRead) (r : TermSteps) (L : Link) (y : Id) : Bool :=
+((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y matches some .BooleanType) &&
+    L.pre y == none && ((L.wkeys R).lookup y).isNone && (L.tv.lookup y).isNone &&
+    !negated (queryOf r.tuples (appIds r) r.query) y
 
 /-- The conjunct `c` is the predicate of one of the refinements of the type `T` (`refsOf`), with
 its variable bound to the expression `e'` of the query, of the kind `k`, lowered
@@ -6852,8 +6876,8 @@ def witTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
 /-- Whether an expression of the query holds where a variable of the input, in a context, has a value
 of a type: it is the typing of the variable, unfolded (`unfTypingOk`), or one that holds of a witness
 of the query (`witTypedAsm`). -/
-def typGuards (R : InputRead) (L : Link) : TypGuards :=
-  fun Γ x T a => unfTypingOk R L Γ [] 40 (.Variable x) T none a || (match a with
+def typGuards (R : InputRead) (r : TermSteps) (L : Link) : TypGuards :=
+  fun Γ x T a => unfTypingOk R L (trueVar R r L) Γ [] 40 (.Variable x) T none a || (match a with
     | .FunctionInvocation g [] [e] => witTypedAsm R L g e
     | _ => false)
 
@@ -6874,7 +6898,7 @@ def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Boo
     | _ => false) ||
   (R.vars.any fun (x, _) => match R.vars.lookup x with
     | some T => closedIn 100 [] (R.tyOf x T) &&
-      unfTypingOk R L (L.ctx R) L.parts 40 (.Variable x) (R.tyOf x T) none a
+      unfTypingOk R L (fun _ => false) (L.ctx R) L.parts 40 (.Variable x) (R.tyOf x T) none a
     | none => false) ||
   setTypingAsm R L Γs a
 
@@ -6896,7 +6920,7 @@ def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
   let M := keptPairs R L (linkProgram R r L) L.sortPairs
   typedAsm R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g' ||
   R.heldFacts.any fun e =>
-    holdsCheck (L.sig R) (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) R.heldFacts
+    holdsCheck (L.sig R) (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts
       (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L g')
 
 /-- `guardOk` of a condition, or of the branch of a conditional on `true`, or of each conjunct of a
@@ -7003,13 +7027,13 @@ def plowR [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) :
   let M := keptPairs R L (linkProgram R r L) L.sortPairs
   let Fk := fun (c : LetCtx) a a' k => R.extEq && fkR S R L false D (sigsR r) Γt c.Γ c.Δ a a' k
   plowP S (letCtx S D (sigsR r) Γt) (fun c e e' => trueLit e' || if c.top then
-        holdsCheck S (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) R.heldFacts (L.wits R)
+        holdsCheck S (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts (L.wits R)
           L.ω (Link.exs R) 1000 e (lamSub L e') || lowerQuant R r L (lowM R r L) e e' ||
           truthVarOf R r L e e' || quantProp R r L c e e'
       else lowersCheck S 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e')
     (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim || c.top && truthVarOf R r L e e' ||
       c.top && (Link.exs R).any (exprEq 1000 e) &&
-      falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
+      falseQ S R L D (sigsR r) Γt (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
       (L.gkeys R).all fun (y, _) => !occurs_free y e')
     (boolExpr R.funs) (guardOkN R r L 4) Fk Fk 1000 ⟨L.ctx R, R.declTys, true⟩ q q'
 
@@ -7036,7 +7060,7 @@ def truthDef [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (y : Id) (e 
     (lowerQuant R r L (lowM R r L) e q1 || plowTo R r L e q1)
   | .Implies (.Not (.Variable z)) q1 => z == y &&
     let M := keptPairs R L (linkProgram R r L) L.sortPairs
-    (holdsCheck (L.sig R) (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) R.heldFacts (L.wits R)
+    (holdsCheck (L.sig R) (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts (L.wits R)
       L.ω (Link.exs R) 1000 (.PropNot e) (lamSub L q1) ||
       plowTo R r L (.PropNot e) q1)
   | _ => false
@@ -7176,11 +7200,11 @@ def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : B
   let M := keptPairs R L (linkProgram R r L) L.sortPairs
   truthDefOk R r L q' || lowerOk R L (lowM R r L) q' || litOk L W Γt Qt q' ||
     (R.finals.any fun q =>
-      holdsCheck S (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
+      holdsCheck S (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
       letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
     plowOk R r L q' ||
     let ok := fun b => trueLit b || lowerOkW R r L (lowM R r L) b || (R.finals.any fun q =>
-      holdsCheck S (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q
+      holdsCheck S (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q
         (lamSub L b)) || plowOk R r L b
     (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')
 

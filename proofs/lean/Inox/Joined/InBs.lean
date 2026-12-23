@@ -78,13 +78,13 @@ theorem pathsTo_inBs (S : LSig) (Γ : Id → Option (Expr × LK)) :
     simp only [pathsTo_inBs S Γ n]
     rfl
 
-theorem unfTypingOk_inBs (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
+theorem unfTypingOk_inBs (tv : Id → Bool) (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),
-      unfTypingOk R (L.withInBs bs) Γ ps n es T κ a = unfTypingOk R L Γ ps n es T κ a
+      unfTypingOk R (L.withInBs bs) tv Γ ps n es T κ a = unfTypingOk R L tv Γ ps n es T κ a
   | 0, _, _, _, _ => rfl
   | n + 1, es, T, κ, a => by
-    have ih : unfTypingOk R (L.withInBs bs) Γ ps n = unfTypingOk R L Γ ps n := by
-      funext es T κ a; exact unfTypingOk_inBs Γ ps n es T κ a
+    have ih : unfTypingOk R (L.withInBs bs) tv Γ ps n = unfTypingOk R L tv Γ ps n := by
+      funext es T κ a; exact unfTypingOk_inBs tv Γ ps n es T κ a
     unfold unfTypingOk
     simp only [ih]
     rfl
@@ -95,8 +95,10 @@ theorem witTypedAsm_inBs : witTypedAsm R (L.withInBs bs) = witTypedAsm R L := by
   simp only [pathsTo_inBs]
   rfl
 
-theorem typGuards_inBs : typGuards R (L.withInBs bs) = typGuards R L := by
-  funext Γ x T g; simp only [typGuards, unfTypingOk_inBs, witTypedAsm_inBs]
+theorem trueVar_inBs : trueVar R r (L.withInBs bs) = trueVar R r L := rfl
+
+theorem typGuards_inBs : typGuards R r (L.withInBs bs) = typGuards R r L := by
+  funext Γ x T g; simp only [typGuards, unfTypingOk_inBs, witTypedAsm_inBs, trueVar_inBs]
 
 theorem setTypingAsm_inBs (Γs : List (Id × Ty)) :
     setTypingAsm R (L.withInBs bs) Γs = setTypingAsm R L Γs := rfl
