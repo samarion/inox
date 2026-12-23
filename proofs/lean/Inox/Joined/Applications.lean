@@ -3231,7 +3231,7 @@ theorem tysCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : L
   unfold tysCheck at hc
   simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, Option.isNone_iff_eq_none]
     at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hs⟩, -⟩, hT⟩, hυ⟩, hmg⟩, hcs⟩, hfps⟩, hlm⟩, hlc⟩, hlf⟩, hφ⟩, he⟩, -⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hs, -⟩, hT⟩, hυ⟩, hmg⟩, hcs⟩, hfps⟩, hlm⟩, hlc⟩, hlf⟩, hφ⟩, he⟩, -⟩ := hc
   refine ⟨fun s hs' hn => ?_, hT, hυ, hmg, hcs, hfps, hlm, hlc, hlf, hφ, he⟩
   · have h := hs s hs'
     simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.and_eq_true, beq_iff_eq,
@@ -3256,91 +3256,59 @@ theorem tysCheck_symTy {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : 
   simp only [hA, List.all_eq_true, Bool.or_eq_true, bne_iff_ne, ne_eq] at h
   exact Inox.Lowered.tysEqB_eq ((h s hs).resolve_left fun h => h hn)
 
-/-- The parameter sort of a typing symbol that the check accepts lowers its type, at a plain
-kind, or is the integers of the codes of the values of a type of functions, or is the sort of a type of
-elements (`elemSym`), or of tuples of primitive values, or a wrapper's, or one without refined fields
-(`plainSym`), where the kind has no closures and the type is not of `parOnly` nor `partSym`. -/
-theorem tysCheck_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : LK} {T : Ty}
-    (hc : tysCheck R r L (g, k, T) = true) (hk : k.noFn = true)
-    (hpo : parOnly T = false) (hpt : partSym k T = false) {s} (hs : s ∈ freeSigs r)
-    (hn : s.name = g) :
+/-- The parameter sort of a typing symbol of `symSortOk` lowers its type, at a plain kind, or is the
+integers of the codes of the values of a type of functions, or is the sort of a type of elements
+(`elemSym`), or of tuples of primitive values, or a wrapper's, or one without refined fields
+(`plainSym`). -/
+theorem symSortOk_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : LK} {T : Ty}
+    (hc : symSortOk R r L (g, k, T) = true) {s} (hs : s ∈ freeSigs r) (hn : s.name = g) :
     ∃ A, s.params.map Prod.snd = [A] ∧
       (k.plain = true ∧ (fieldTyOk L.μ T A = true ∨ A = .IntegerType) ∨
         ekIs L.τ (L.ds R) T k = true ∧ elemSym R r L T A = true ∨
         tupSym (dataOf r) T A = true ∨ wrapSymOk R r L k A = true ∨
         plainSym R r L T A = true) := by
-  unfold tysCheck at hc
-  simp only [Bool.and_eq_true, List.all_eq_true] at hc
-  have h := hc.1.1.1.1.1.1.1.1.1.1.1.1.2 s hs
-  simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.and_eq_true] at h
-  rcases h with h | ⟨-, hm⟩
+  simp only [symSortOk, List.all_eq_true] at hc
+  have h := hc s hs
+  simp only [Bool.or_eq_true, bne_iff_ne, ne_eq] at h
+  rcases h with h | hm
   · exact absurd hn h
   · revert hm
     match s.params.map Prod.snd with
     | [A] =>
       intro hm
       refine ⟨A, rfl, ?_⟩
-      simp only [Bool.or_eq_true, Bool.and_eq_true, hpo, hpt, Bool.false_eq_true, or_false] at hm
-      rcases hm with ((((⟨hk, hm | ⟨-, hm⟩⟩ | hm) | ⟨-, hm⟩) | hm) | hm) | ⟨-, hm | hm⟩
+      simp only [Bool.or_eq_true, Bool.and_eq_true] at hm
+      rcases hm with (((⟨hk, hm | ⟨-, hm⟩⟩ | hm) | ⟨-, hm⟩) | hm) | ⟨-, hm | hm⟩
       · exact .inl ⟨hk, .inl hm⟩
       · exact .inl ⟨hk, .inr (by cases A <;> simp_all)⟩
       · exact .inr (.inl hm)
       · exact .inr (.inr (.inl hm))
       · exact .inr (.inr (.inr (.inl hm)))
-      · simp [hk] at hm
       · exact .inr (.inr (.inr (.inr hm)))
       · exact .inr (.inr (.inl hm))
     | [] => simp
     | _ :: _ :: _ => simp
 
-/-- A type of tuples is no type of function values, nor of the fields of `fieldTyOk`. -/
-theorem fieldTyOk_tup {M : List (Ty × Id)} {A : Ty} {Ts : List Ty} :
-    ∀ {T : Ty}, erase T = .TupleType Ts → isFnTy T = false ∧ fieldTyOk M T A = false
-  | .RefinementType _ U _, h => by
-    simp only [erase] at h
-    simpa only [isFnTy, fieldTyOk] using fieldTyOk_tup h
-  | .TupleType _, _ | .SigmaType _ _, _ => by simp [isFnTy, fieldTyOk]
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
-  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h => by
-    simp [erase] at h
-
 /-- The sort of the parameter of a typing symbol of a type of tuples that the check accepts, at a
 plain kind. -/
 theorem tysCheck_tup {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k k' : LK} {T T' : Ty}
-    (hc : tysCheck R r L (g, k, T) = true) (hk : k.noFn = true) (hpl : k.plain = true)
+    (hc : tysCheck R r L (g, k, T) = true) (hpl : k.plain = true)
     (ht : guardedTup T = some (T', k')) : tupSym (dataOf r) T T' = true := by
   unfold tysCheck at hc
   simp only [Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq] at hc
   obtain ⟨s, hs, hn⟩ := hc.1.1.1.1.1.1.1.1.1.1.1.2
-  have h := hc.1.1.1.1.1.1.1.1.1.1.1.1.2 s hs
-  simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.and_eq_true] at h
-  obtain ⟨he, -, Ts, rfl⟩ := guardedTup_spec ht
+  have h := hc.1.1.1.1.1.1.1.1.1.1.1.1 s hs
+  simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.and_eq_true, hpl, ht, Bool.not_true,
+    Option.isNone_some, Bool.false_eq_true, false_or] at h
   rcases h with h | ⟨-, hm⟩
   · exact absurd hn h
   · revert hm
     match s.params.map Prod.snd with
     | [A] =>
       intro hm
-      obtain ⟨h1, h2⟩ := fieldTyOk_tup (M := L.μ) (A := A) he
-      simp only [Bool.or_eq_true, Bool.and_eq_true, h1, h2, Bool.false_eq_true, false_and,
-        and_false, or_self, false_or] at hm
-      rcases hm with (((((⟨-, hm⟩ | ⟨-, hm⟩) | hm) | hm) | hm) | hm) | ⟨-, hm | hm⟩
-      · simp only [elemSym, ht, Option.isNone_some, Bool.and_eq_true, Bool.false_eq_true, and_false,
-          false_and] at hm
-      · obtain ⟨_, hg, -⟩ := tupSym_spec hm
-        cases hg.symm.trans ht
-        exact hm
-      · unfold wrapSymOk at hm
-        split at hm <;> first | (simp [LK.plain] at hpl; done) | cases hm
-      · simp [hk] at hm
-      · simp [parOnly, ht] at hm
-      · cases k <;> simp_all [partSym, LK.plain]
-      · simp [plainSym, ht] at hm
-      · obtain ⟨_, hg, -⟩ := tupSym_spec hm
-        cases hg.symm.trans ht
-        exact hm
+      obtain ⟨_, hg, -⟩ := tupSym_spec hm
+      cases hg.symm.trans ht
+      exact hm
     | [] => simp
     | _ :: _ :: _ => simp
 
@@ -11373,7 +11341,7 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
         (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (invLowFnA R r L0))
     (env : Env) :
     GuardsOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) (sigsR r)
-      env L.guardSyms := by
+      env (L.guardSyms R r) := by
   unfold linkCheckAt linkCheckWith qArms at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
@@ -11390,11 +11358,10 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
       (freeDefs (freeSigs r) (freeBodies R r L0))) := by
     rw [← hLrefs]; exact hTQ
   intro s hs hc y A hp x
-  obtain ⟨⟨g0, k, T⟩, ht0, ⟨hkn, hpo⟩, hpt⟩ : ∃ t, L.tys.find? (·.1 == s.name) = some t ∧
-      (t.2.1.noFn = true ∧ parOnly t.2.2 = false) ∧ partSym t.2.1 t.2.2 = false := by
+  obtain ⟨⟨g0, k, T⟩, ht0, hkn, hso⟩ : ∃ t, L.tys.find? (·.1 == s.name) = some t ∧
+      t.2.1.noFn = true ∧ symSortOk R r L t = true := by
     unfold Link.guardSyms at hc
-    simp only [List.contains_iff_mem, List.mem_filter, Option.any_eq_true, Bool.and_eq_true,
-      Bool.not_eq_true'] at hc
+    simp only [List.contains_iff_mem, List.mem_filter, Option.any_eq_true, Bool.and_eq_true] at hc
     exact hc.2
   have hm0 := List.mem_of_find?_eq_some ht0
   have he0 : g0 = s.name := by simpa using List.find?_some ht0
@@ -11406,7 +11373,7 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs'
       exact absurd rfl (heq e he)
     · exact hs'
-  obtain ⟨A', hA', hf⟩ := tysCheck_field hck hkn hpo hpt hsf rfl
+  obtain ⟨A', hA', hf⟩ := symSortOk_field hso hsf rfl
   rw [hp] at hA'
   simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hA'
   subst hA'
@@ -11812,7 +11779,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
   case h_1 g1 k1 T1 hf =>
   simp only [Bool.and_eq_true] at hg
   cases Inox.Lowered.tyEq_eq _ _ _ hg.2
-  exact tysCheck_tup (hTc _ (List.mem_of_find?_eq_some hf)) hg.1.1 hg.1.2 hs
+  exact tysCheck_tup (hTc _ (List.mem_of_find?_eq_some hf)) hg.1.2 hs
 
 /-- The lowerings of a value of a type of tuples, from those of the values of the types of its
 components. -/
@@ -12972,7 +12939,7 @@ def LinkModelBase (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : 
     (vs : List Value) : Prop :=
   (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
   FreeOk G O (linkProgram R r L0) (dataOf r) (sigsR r) (freeSigs r) ∧
-  (∀ env, GuardsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) env L0.guardSyms) ∧
+  (∀ env, GuardsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) env (L0.guardSyms R r)) ∧
   (L0.fnT.isEmpty = true → List.Forall₂ (fun v T => O.DetC QEquiv.SQ (.has_type
       (linkProgram R r L0) (Env.Env [] []) v T) true) vs
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) ∧
@@ -13533,7 +13500,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     ∀ vs, WitFIn O R L0 vs → InputSolution O R vs → ∃ G vs',
       (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
       FreeOk G O (linkProgram R r L0) (dataOf r) (sigsR r) (freeSigs r) ∧
-      (∀ env, GuardsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) env L0.guardSyms) ∧
+      (∀ env, GuardsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) env (L0.guardSyms R r)) ∧
       List.Forall₂ (fun v T => (L0.fnT = [] ∨ ∀ As B, T ≠ .FunctionType As B) →
           O.DetC QEquiv.SQ (.has_type (linkProgram R r L0) (Env.Env [] []) v T) true) vs'
           ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) ∧
@@ -14046,7 +14013,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       FreeOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) (sigsR r)
         (freeSigs r) ∧
       (∀ env, GuardsOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
-        (dataOf r) (sigsR r) env L0.guardSyms) ∧
+        (dataOf r) (sigsR r) env (L0.guardSyms R r)) ∧
       Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).cmap
         (codesT O R.program cd) (linkCT O cd R L)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs')
@@ -15718,7 +15685,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     refine ⟨bs', hbs', hEnv, hl', hvs', hvsT', ?_,
       freeOk_of_bodiesApp _ (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
         hsrc'.1.1.1.2 hbodies hDisp hFailS (freeSigs_ord hfo.2.1) hSafe, (fun env => by
-        have hty0 : L0.guardSyms = L.guardSyms := by rcases hLL with rfl | rfl <;> rfl
+        have hty0 : L0.guardSyms R r = L.guardSyms R r := by rcases hLL with rfl | rfl <;> rfl
         rw [hty0]
         exact guardsOk_link hO hTW hTQ (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1) hlinkL hLrefs hLp0 hFb0 hRCw hIL hC hRCA hILA env),
         hTV, Inox.TypedTerms.lowerTruth_of hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef
@@ -17034,7 +17001,7 @@ theorem wkeys_interps (L : Link) : L.wkeys { R with interps := is } = L.wkeys R 
 theorem dlc_interps (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
     dataLinkCheck { R with interps := is } L P M = dataLinkCheck R L P M := rfl
 theorem refs_interps (L : Link) : L.refinements { R with interps := is } = L.refinements R := by
-  simp only [Link.refinements, Link.instIds]
+  simp only [Link.refinements, Link.instIds, Link.fieldRef]
 theorem fb_interps (r : TermSteps) (L : Link) :
     freeBodies { R with interps := is } r L = freeBodies R r L := rfl
 theorem lp_interps (r : TermSteps) (L : Link) :
