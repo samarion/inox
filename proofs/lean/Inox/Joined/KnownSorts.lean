@@ -84,12 +84,33 @@ theorem knSorts_per {cs : List Constructor} {ss : List ADTSort} {s : Id} (h : s 
   exact h.1
 
 mutual
-/-- Types of `knTy`, datatypes of `knSorts` at such types, and tuples and functions of these. -/
+/-- Types whose values the semantics compares with any value of the type (`CmpTy`): function
+types, tuples of these, and first-order types. -/
+def cmpK (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType _ _ => true
+  | .TupleType Ts => cmpKs cs ss Ts
+  | T => foTy ss (foSorts cs ss) T
+/-- `cmpK` of each type. -/
+def cmpKs (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
+  | [] => true
+  | T :: Ts => cmpK cs ss T && cmpKs cs ss Ts
+end
+
+theorem cmpKs_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty},
+    cmpKs cs ss Ts = true ↔ ∀ T ∈ Ts, cmpK cs ss T = true
+  | [] => by simp [cmpKs]
+  | T :: Ts => by simp [cmpKs, cmpKs_iff (Ts := Ts)]
+
+mutual
+/-- Types of `knTy`, datatypes of `knSorts` at such types, maps of keys of `keyTy` to values of such
+types that hold functions, and tuples and functions of these. -/
 def knR (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => knRs cs ss Ts && knR cs ss U
   | .TupleType Ts => knRs cs ss Ts
   | .ADTType s tps => knTy ss (shSorts cs ss) (tcvSorts cs ss) (.ADTType s tps) ||
       (decide (s ∈ knSorts cs ss) && sortAr ss s tps.length && erasedBs tps && knRs cs ss tps)
+  | .MapType K V => knTy ss (shSorts cs ss) (tcvSorts cs ss) (.MapType K V) ||
+      (keyTy K && !foTy ss (foSorts cs ss) V && cmpK cs ss V && knR cs ss V)
   | T => knTy ss (shSorts cs ss) (tcvSorts cs ss) T
 /-- `knR` of each type. -/
 def knRs (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
@@ -117,10 +138,10 @@ theorem knR_of_kn : ∀ (T : Ty), Kn P T → KnR P T
     simp only [Kn, knTy, knTys_iff] at h
     simp only [KnR, knR, knRs_iff]
     exact fun T hT => have := List.sizeOf_lt_of_mem hT; knR_of_kn T (h T hT)
-  | .ADTType _ _, h => by simp only [KnR, knR, h, Bool.true_or]
+  | .ADTType _ _, h | .MapType _ _, h => by simp only [KnR, knR, h, Bool.true_or]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => h
 termination_by T => sizeOf T
 
@@ -140,9 +161,15 @@ theorem knR_erase : ∀ (T : Ty), KnR P T → erase T = T
     rcases h with h | ⟨⟨-, h⟩, -⟩
     · exact knTy_erase _ h
     · simp only [erase, erase_all_of_erasedBs h]
+  | .MapType K V, h => by
+    simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨⟨⟨hk, -⟩, -⟩, h⟩
+    · exact knTy_erase _ h
+    · have hK : erase K = K := by cases K <;> simp_all [keyTy, erase]
+      simp only [erase, hK, knR_erase V h]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => knTy_erase _ h
 termination_by T => sizeOf T
 

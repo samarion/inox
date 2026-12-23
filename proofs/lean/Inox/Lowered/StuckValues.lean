@@ -90,7 +90,7 @@ theorem lowers_stuckV {Gs : Graph} (hO : O.Sound) (hC : Ctors Ps P S) (hN : Ctor
       good := hSrc.good, own := hSrc.own, abs := hSrc.abs, read := hSrc.read }
     (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
-    (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ⟩
+    (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     hMerge (fun h => absurd rfl h) ⟨fun _ _ _ _ h => by simp [noAsm] at h,
       fun _ _ _ h => by simp [noAsm] at h⟩

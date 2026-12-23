@@ -104,6 +104,70 @@ theorem truth_leaf {E E' : Env} {d a : Expr} (hd : propForm d = false)
     · exact hN _ (by omega)
     · exact hN _ (by omega)
 
+/-- A value of a proposition holds, or fails: a Boolean value, or a proposition that does in its
+environment. -/
+def ValT (O : Oracle) (P : Program) (v : Value) (r : Bool) : Prop :=
+  match v with
+  | .BoolV b => b = r
+  | .PropV p env => propForm p = true ∧ ∃ m, ftruth noGraph O P m env p = .Ok r
+  | _ => False
+
+/-- What holds or fails has a value, which does. -/
+theorem valT_of_truth {E : Env} {t : Expr} {n : Int} {r : Bool}
+    (h : ftruth noGraph O P n E t = .Ok r) : ∃ v, feval noGraph O P n E t = .Ok v ∧ ValT O P v r := by
+  cases hp : propForm t with
+  | true => exact ⟨_, Inox.FMono.feval_propForm hp, hp, n, by
+      rwa [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local]⟩
+  | false =>
+    rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hp] at h
+    cases hv : feval noGraph O P n E t with
+    | Ok v =>
+      refine ⟨v, rfl, ?_⟩
+      rw [hv] at h
+      cases v with
+      | BoolV b => cases h; rfl
+      | PropV p env =>
+        simp only [leafT] at h
+        split at h
+        · cases h
+        · split at h
+          · next hq => exact ⟨hq, _, h⟩
+          · cases h
+      | _ => cases h
+    | Stuck => rw [hv] at h; cases h
+    | OutOfFuel => rw [hv] at h; cases h
+
+/-- What has a value that holds or fails does. -/
+theorem truth_of_valT (hO : O.Sound) {E : Env} {t : Expr} {n : Int} {v : Value} {r : Bool}
+    (h : feval noGraph O P n E t = .Ok v) (hv : ValT O P v r) :
+    ∃ m, ftruth noGraph O P m E t = .Ok r := by
+  cases hp : propForm t with
+  | true =>
+    rw [Inox.FMono.feval_propForm hp] at h
+    cases h
+    obtain ⟨-, m, hm⟩ := hv
+    exact ⟨m, by rwa [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at hm⟩
+  | false =>
+    cases v with
+    | BoolV b => cases hv; exact ⟨n, by rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hp, h]; rfl⟩
+    | PropV p env =>
+      obtain ⟨hq, m, hm⟩ := hv
+      refine ⟨max n (max m 0 + 1), ?_⟩
+      rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hp,
+        (Inox.FMono.feval_mono_all hO (Int.le_max_left _ _) _ _).ok h]
+      simp only [leafT]
+      rw [ite_eq_right (by omega), ite_eq_left hq]
+      exact truth_up hO (by omega) hm
+    | _ => exact hv.elim
+
+/-- A term that has the value of `t` holds and fails where `t` does. -/
+theorem truth_val (hO : O.Sound) {E E' : Env} {t t' : Expr} {n : Int} {r : Bool}
+    (hv : ∀ v, feval noGraph O P n E t = .Ok v → ∃ m, feval noGraph O P m E' t' = .Ok v)
+    (ht : ftruth noGraph O P n E t = .Ok r) : ∃ m, ftruth noGraph O P m E' t' = .Ok r := by
+  obtain ⟨v, h, hr⟩ := valT_of_truth ht
+  obtain ⟨m, hm⟩ := hv v h
+  exact truth_of_valT hO hm hr
+
 /-- What the evaluation finds of whether `e` holds is right. -/
 def Out.Tells (O : Oracle) (P : Program) (env : Env) (e : Expr) : Out → Prop
   | .need _ => True
@@ -348,8 +412,13 @@ theorem sevT_tells (hO : O.Sound) {isB : Expr → Bool} {ρ : List (Expr × Res4
             refine Out.Tells.imp (ih ((x, v) :: C) a (env_bind env' x w) ⟨⟨max K0 K, fun k hk e => ?_⟩,
               fun e r h => ?_⟩) fun q hq => (truth_leaf rfl ⟨_, hlet a⟩ q).2 hq
             · simp only [wrapLets]
-              rw [hK k (by omega), hlet e k hk]
-            · exact (truth_leaf rfl ⟨_, hlet e⟩ r).1 (hC.truth _ r h)
+              rw [hK k (by omega), bindIn_eval (hconst k hk)]
+            · refine (truth_leaf rfl ⟨_, hlet e⟩ r).1 ?_
+              have h := hC.truth _ r h
+              have hb : ∀ k, max K0 K ≤ k → feval noGraph O P k env' (.Let x v e) =
+                  feval noGraph O P k env' (bindIn x v e) := fun k hk => by
+                rw [hlet e k hk, bindIn_eval (hconst k hk)]
+              exact (truth_leaf rfl ⟨_, hb⟩ r).2 h
         | stuck =>
           refine ⟨max K0 K, fun k hk => ?_⟩
           have := hd k hk

@@ -79,7 +79,7 @@ theorem lowering_own (hE : BaseOk K.kinds E D)
 theorem lowering_ex (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : Laws O Ps Rep)
     (hK : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c')
-    (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P K.kinds Cd E' C.rep) {k : LK}
+    (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P K.kinds Cd C.rep) {k : LK}
     {v : Value} (hk : eqKind E k = true) (h : Has K.kinds Cd k v) : ∃ v', VK K C k v v' CT := by
   obtain ⟨w, hw⟩ := (chosen_ends hO hQ hS hL _).1 (Nat.lt_succ_self (sizeOf v)) hk h
   rw [← hrep] at hw
@@ -121,7 +121,7 @@ representations that the input finds equal. -/
 theorem abs_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : Laws O Ps Rep)
     (hK : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c')
-    (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P K.kinds Cd E' C.rep)
+    (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P K.kinds Cd C.rep)
     (hE : ∀ s, E s = true → E'' s = true) (hq : KeepsEq O Ps P K.kinds Cd K C CT E' E'')
     (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x → Rep f tps y →
       Veq O Ps x y true → ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true))
@@ -252,9 +252,10 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
       Veq O Ps x y true → ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true))
     (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E (least O Ps F Rep)) :
     Source Gs G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT := by
-  have hR := repsOk_chosen (P := P) (G := S.eqSorts) hO hQ hK hL hcongr hC.noEq hcl
+  have hR := repsOk_chosen (P := P) hO hQ hK hL hcongr hC.noEq hcl
   have hkeep : KeepsEq O Ps P S.kinds Cd S.cmap (repCodes code (chosenRep O Ps F Rep)) CT S.eqSorts
     S.clSorts := keepsEq_reps (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hC.noEq hR
+    (hK.ownHalts hQ hL)
   refine ⟨hS.inl, hS.inv, hS.ans, hkeep, hCd, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
     fun c tps g s k h => ?_, fun f s f' k h => ?_⟩
   · obtain ⟨⟨f, hf⟩, hc, hg⟩ := hS.abs c tps g s k h

@@ -81,6 +81,11 @@ def failC (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm →
   | some f => if noBinder f && noVarB f then [w f] else [.Boolean true]
   | none => [.Boolean true]
 
+/-- The type of the elements of the sets of the type `T`. -/
+def elTy : Ty → Ty
+  | .SetType A => A
+  | T => T
+
 /-- The conditions under which an expression of variables of the types `Γ` may have no value, given
 that the calls of `J` have some where their guards hold, as terms of the query through `w`. -/
 def valC (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Γ : List (Id × Ty))
@@ -91,10 +96,17 @@ def valC (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Γ : Li
       if eqTyCheck D (tyE D S Γ a) then [] else [.Boolean true]
   | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
   | .GreaterEquals a b => valC D S J Γ w a ++ valC D S J Γ w b
+  | .SetAdd a b | .SetUnion a b | .SetIntersection a b | .SetDifference a b | .SubsetOf a b =>
+      valC D S J Γ w a ++ valC D S J Γ w b ++
+        if eqTyCheck D (elTy (tyE D S Γ a)) then [] else [.Boolean true]
+  | .ElementOfSet a b => valC D S J Γ w a ++ valC D S J Γ w b ++
+      if eqTyCheck D (tyE D S Γ a) then [] else [.Boolean true]
+  | .FiniteSet es _ => es.flatMap (valC D S J Γ w)
   | .Not a | .UMinus a | .IsConstructor a _ | .TupleSelect a _ => valC D S J Γ w a
   | .ADTSelector a s => valC D S J Γ w a ++
       match (findSel D s).bind fun q => q.1.ctors[q.2.1]? with
-      | some (c, _) => [.not (w (tr D S Γ (.IsConstructor a c)))]
+      | some (c, _) => if (findSel D s).any fun q => decide (q.1.ctors.length = 1) then []
+        else [.not (w (tr D S Γ (.IsConstructor a c)))]
       | none => [.Boolean true]
   | .Implies a b => valC D S J Γ w a ++ underC (w (tr D S Γ a)) (valC D S J Γ w b)
   | .IfExpr c a b => valC D S J Γ w c ++ (underC (w (tr D S Γ c)) (valC D S J Γ w a) ++
@@ -405,6 +417,41 @@ macro "val_bin " ha:ident hb:ident iha:ident ihb:ident hO:ident hty:ident hS:ide
   simp [ev_mono $hO (le_max_left n m) hx, ev_mono $hO (le_max_right n m) hy, arith_plus,
     arith_minus, arith_times, arith_lt, arith_le, bv_binary, same_bv, real, Rat.den_nz]))
 
+/-- An operation of a set and of another, or of an element, has a value where its operands do, as `t`
+says of the elements that the operands have. -/
+macro "val_set " ha:ident hb:ident iha:ident ihb:ident hA:ident hO:ident hty:ident hS:ident
+    hP:ident t:term : tactic => `(tactic| (
+  simp only [valC]
+  rcases $iha $hA with h | ⟨n, x, hx⟩
+  · exact .inl h.left.left
+  rcases $ihb $hA with h | ⟨m, y, hy⟩
+  · exact .inl h.right.left
+  split
+  swap
+  · exact .inl hit_true.right
+  next hc =>
+  rw [tyE_eq $ha] at hc
+  have hC := cmpOk_of_eqTy ($hS).data $hO ($hP).data (eqTy_of_check ($hS).data hc)
+  have hx' := (($hA).val $hO $hty $hS $hP $ha hx).1
+  have hy' := (($hA).val $hO $hty $hS $hP $hb hy).1
+  have hx := ev_mono $hO (le_max_left n m) hx
+  have hy := ev_mono $hO (le_max_right n m) hy
+  first
+    | (obtain ⟨X, xs, ex, -, -, hxs⟩ := hasV_set hx'
+       subst ex
+       obtain ⟨Y, ys, ey, -, -, hys⟩ := hasV_set hy'
+       subst ey
+       obtain ⟨z, hz⟩ := $t hC (max n m) xs ys hxs hys
+       exact .inr ⟨max n m, _, by rw [fevalA]; simp only [feval_setA, hx, hy, set_elems, hz]; rfl⟩)
+    | (obtain ⟨X, xs, ex, -, -, hxs⟩ := hasV_set hx'
+       subst ex
+       obtain ⟨z, hz⟩ := $t hC (max n m) xs y hxs hy'
+       exact .inr ⟨max n m, _, by rw [fevalA]; simp only [feval_setA, hx, hy, set_elems, hz]; rfl⟩)
+    | (obtain ⟨Y, ys, ey, -, -, hys⟩ := hasV_set hy'
+       subst ey
+       obtain ⟨z, hz⟩ := $t hC (max n m) ys x hys hx'
+       exact .inr ⟨max n m, _, by rw [fevalA]; simp only [feval_setA, hx, hy, set_elems, hz]; rfl⟩)))
+
 /-- An expression has a value unless the condition of `failC` holds. -/
 theorem failC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
@@ -667,13 +714,23 @@ theorem valC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
     rcases iha hA with h | ⟨n, x, hx⟩
     · exact .inl h.left
     have hcons : HasTy D S Γ (.IsConstructor a c) .BooleanType := .isCons hc ha
-    obtain ⟨c', vs, d', i', fs', rfl, hc', -, hvs⟩ := hasV_data (hA.val hO hty hS hP ha hx).1
+    obtain ⟨c', vs, d', i', fs', rfl, hc', hn, hvs⟩ := hasV_data (hA.val hO hty hS hP ha hx).1
     obtain ⟨-, ht⟩ := hA.val hO hty hS hP hcons (n := n) (v := .BoolV (decide (c = c')))
       (by rw [fevalA, hx])
     by_cases hcc : c = c'
     swap
-    · refine .inl (Hit.right ⟨_, List.mem_singleton_self _, not_of_false ?_⟩)
-      simpa [hcc, trV] using ht
+    · by_cases h1 : d.ctors.length = 1
+      · -- a datatype of one constructor
+        refine absurd ?_ hcc
+        obtain ⟨hd', hi'⟩ := findCtor_spec hc'
+        obtain rfl : d' = d := data_eq_of_name hS.data.nodup hd' hd hn
+        have e1 := (List.getElem?_eq_some_iff.mp hi).1
+        have e2 := (List.getElem?_eq_some_iff.mp hi').1
+        obtain rfl : i = i' := by omega
+        rw [hi] at hi'
+        exact congrArg Prod.fst (Option.some.inj hi')
+      refine .inl (Hit.right ⟨_, ?_, not_of_false (by simpa [hcc, trV] using ht)⟩)
+      simp [h1]
     subst hcc
     rw [hc] at hc'
     cases hc'
@@ -687,6 +744,41 @@ theorem valC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
     simp only [hlc]
     rw [select_field_params hps]
     exact hv
+  | setUnion ha hb _ iha ihb =>
+    intro w N env hA
+    val_set ha hb iha ihb hA hO hty hS hP
+      (fun hC n xs ys hx hy => insert_all_total (n := n) (xs := xs) (vs := ys) hO hC hx hy)
+  | setInter ha hb _ iha ihb =>
+    intro w N env hA
+    val_set ha hb iha ihb hA hO hty hS hP
+      (fun hC n xs ys hx hy => filter_total (n := n) (keep := true) (xs := xs) (ys := ys) hO hC hy hx)
+  | setDiff ha hb _ iha ihb =>
+    intro w N env hA
+    val_set ha hb iha ihb hA hO hty hS hP
+      (fun hC n xs ys hx hy => filter_total (n := n) (keep := false) (xs := xs) (ys := ys) hO hC hy hx)
+  | subsetOf ha hb _ iha ihb =>
+    intro w N env hA
+    val_set ha hb iha ihb hA hO hty hS hP
+      (fun hC n xs ys hx hy => subset_total (n := n) (xs := xs) (ys := ys) hO hC hx hy)
+  | setAdd ha hb _ iha ihb =>
+    intro w N env hA
+    val_set ha hb iha ihb hA hO hty hS hP
+      (fun hC n xs v hx hv => (insert_total (n := n) (xs := xs) (v := v) hO hC hx hv).imp
+        fun _ h => h.1)
+  | elementOf ha hb _ iha ihb =>
+    intro w N env hA
+    val_set ha hb iha ihb hA hO hty hS hP
+      (fun hC n xs v hx hv => contains_ok (n := n) (xs := xs) (v := v) hO hC hx hv)
+  | @setEmpty _ A _ =>
+    intro w N env hA
+    exact .inr ⟨0, .SetV (O.resolve (env_types env) A) [], by
+      rw [fevalA, feval_listA]; simp only [set_insert_all]⟩
+  | @setOne _ _ A ha _ iha =>
+    intro w N env hA
+    simp only [valC, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    refine (iha hA).imp_right fun ⟨n, x, hx⟩ => ⟨n, .SetV (O.resolve (env_types env) A) [x], ?_⟩
+    rw [fevalA, feval_listA, hx]
+    simp only [feval_listA, set_insert_all_one hO]
   | bvDiv ha hb | sDiv ha hb | rDiv ha hb | bvRem ha hb | sRem ha hb | bvMod ha hb | sMod ha hb =>
     intro w N env hA
     simp only [valC]

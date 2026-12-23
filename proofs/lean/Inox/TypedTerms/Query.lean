@@ -83,6 +83,14 @@ theorem has_type_agree {PW : Program} (hTW : O.TypingWF PW) {tys : List TypeBind
     (v1 := v1) (v2 := v2) fun z hz => h z (fvT_sound T hz))
   simpa only [Oracle.answer] using this
 
+theorem tele_sub : ∀ (vs : List CVar) {c : CVar}, c ∈ tele vs → c ∈ vs
+  | [], _, h => h
+  | _ :: cs, _, h => by
+    unfold tele at h
+    split at h
+    · exact (List.mem_cons.mp h).elim (fun h => h ▸ .head _) fun h => .tail _ (tele_sub cs h)
+    · exact .tail _ (tele_sub cs h)
+
 /-- The kept variables make a context, whose variables have the values of `E`. -/
 theorem tele_ok {PW : Program} (hTW : O.TypingWF PW) : ∀ {vs : List CVar},
     VarsHold D O Ps K C CT M E vs → ∃ bs, CtxOk D O Ps K C CT M [] (tele vs) bs ∧
@@ -120,6 +128,19 @@ theorem ctxOver_ok {PW : Program} (hTW : O.TypingWF PW) {vs : List CVar}
   · cases List.mem_singleton.mp hm
     obtain ⟨bs, h1, h2⟩ := tele_ok hTW h
     exact ⟨bs, h1, fun z hz => h2 z (hin z hz)⟩
+
+/-- The variables of a context that `ctxOver` finds have values in `E`. -/
+theorem ctxOver_val {vs : List CVar} (h : VarsHold D O Ps K C CT M E vs) {xs : List Id}
+    {ctx : List CVar} (hc : ctxOver vs xs = some ctx) : ∀ z ∈ xs, ∃ v, lookup_var E z = .Ok v := by
+  intro z hz
+  have hxs := List.find?_some hc
+  have hz' : z ∈ cnames ctx := by simpa using List.all_eq_true.mp hxs z hz
+  rcases List.mem_cons.mp (List.mem_of_find?_eq_some hc) with rfl | hm
+  · cases hz'
+  · cases List.mem_singleton.mp hm
+    obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hz'
+    obtain ⟨v, _, hv, -⟩ := h c (tele_sub vs hc)
+    exact ⟨v, hv⟩
 
 /-- The terms of the variables hold values of the types that the input declares and that its
 constraints give, where the constraints hold. -/
