@@ -29,22 +29,55 @@ theorem filterFix_sub {α : Type} {ok : List α → α → Bool} : ∀ {n : Nat}
 
 variable {L : Link} {R : InputRead} {r : TermSteps}
 
-/-- The instances of `Link.instFix` are of `kd`, and accepted by `chk` with these instances. -/
-theorem instFix_spec {chk : (Id → List Ty → Bool) → Id → List Ty → Bool} {s : Id} {Us : List Ty}
-    (h : L.instFix chk s Us = true) : L.kdom s Us = true ∧ chk (L.instFix chk) s Us = true := by
+/-- The datatype `s` at the type arguments `Us` is of the list `l`. -/
+def inInsts (l : List (Id × List Ty)) (s : Id) (Us : List Ty) : Bool :=
+  l.any fun p => p.1 == s && Inox.Lowered.tysEqB p.2 Us
+
+/-- The instances of `instFix` are of the list, and accepted by `chk` with these instances. -/
+theorem instFix_spec {l : List (Id × List Ty)} {chk : (Id → List Ty → Bool) → Id → List Ty → Bool} {s : Id}
+    {Us : List Ty} (h : instFix l chk s Us = true) :
+    inInsts l s Us = true ∧ chk (instFix l chk) s Us = true := by
   have h0 := h
-  simp only [Link.instFix, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+  simp only [instFix, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨⟨s', Us'⟩, hm, rfl, he⟩ := h
   cases tysEqB_eq he
   have h1 := List.all_eq_true.mp (filterFix_all (Nat.lt_succ_self _)) _ hm
   refine ⟨?_, h1⟩
-  simp only [Link.kdom, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
+  simp only [inInsts, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
   exact ⟨_, filterFix_sub hm, rfl, he⟩
 
 theorem ctorFieldsAll_spec {s : Id} {Us : List Ty} {ok : List Ty → Bool}
     (h : ctorFieldsAll R s Us ok = true) {c : Id} {fs : List Param} (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) :
     ok (fieldsAt R.ctors R.sorts s Us c) = true := by
   simpa using List.all_eq_true.mp h _ (Inox.Simplified.lookup_ctor_mem hc).1
+
+/-- What the checks of `Link.ontoIn` say of a datatype. -/
+theorem ontoIn_spec {l : List (Id × List Ty)} {cg : Ty → Option Id} {fn : Ty → Bool} {s : Id}
+    {Us : List Ty} (h : L.ontoIn R r l cg fn s Us = true) :
+    inInsts l s Us = true ∧
+      (∀ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
+        ontoTys L.τs (L.ontoIn R r l cg fn) fn
+          (foA (L.sig R).eqSorts L.τ (inInsts l) L.nmE cg) (fieldsAt R.ctors R.sorts s Us c) = true) ∧
+      ∀ c' d i fs', findCtor (dataOf r) c' = some (d, i, fs') → d.name = lowData L.μ s Us →
+        ∃ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) ∧
+          (L.sig R).ctors c (erase_all Us) = some c' := by
+  unfold Link.ontoIn at h
+  obtain ⟨hd, h1⟩ := instFix_spec h
+  simp only [Bool.and_eq_true] at h1
+  refine ⟨hd, fun c fs hc => ctorFieldsAll_spec h1.1 hc, fun c' d i fs' hf hn => ?_⟩
+  obtain ⟨hdm, hcm⟩ := findCtor_spec hf
+  have h2 := List.all_eq_true.mp h1.2 d hdm
+  simp only [hn, bne_self_eq_false, Bool.false_or] at h2
+  have h3 := List.all_eq_true.mp h2 _ (List.mem_of_getElem? hcm)
+  obtain ⟨⟨c, s1, fs1⟩, -, h4⟩ := List.any_eq_true.mp h3
+  simp only [Bool.and_eq_true, beq_iff_eq] at h4
+  obtain ⟨h4, h5⟩ := h4
+  split at h4
+  · next c0 s0 fs hl =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h4
+    obtain ⟨rfl, rfl⟩ := h4
+    exact ⟨_, fs, hl, h5⟩
+  · cases h4
 
 /-- What the checks of `Link.ontoKd` say of a datatype. -/
 theorem ontoKd_spec {s : Id} {Us : List Ty} (h : L.ontoKd R r s Us = true) :
@@ -55,35 +88,26 @@ theorem ontoKd_spec {s : Id} {Us : List Ty} (h : L.ontoKd R r s Us = true) :
       ∀ c' d i fs', findCtor (dataOf r) c' = some (d, i, fs') → d.name = lowData L.μ s Us →
         ∃ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) ∧
           (L.sig R).ctors c (erase_all Us) = some c' := by
-  unfold Link.ontoKd at h
-  simp only [Bool.and_eq_true] at h
-  obtain ⟨hk, h⟩ := h
-  obtain ⟨hd, h1⟩ := instFix_spec h
-  simp only [Bool.and_eq_true] at h1
-  refine ⟨hk, hd, fun c fs hc => ?_, fun c' d i fs' hf hn => ?_⟩
-  · have := ctorFieldsAll_spec h1.1 hc
-    have he : L.ontoKd R r = L.instFix (fun dk s tps =>
-        ctorFieldsAll R s tps (ontoTys L.τs dk (fun _ => false)
-          (foA (L.sig R).eqSorts L.τ L.kdom L.nmE fun _ => none)) &&
-        (dataOf r).all fun d => d.name != lowData L.μ s tps || d.ctors.all fun p =>
-          R.ctors.any fun | .Constructor c _ _ => (match lookup_ctor R.ctors c with
-              | .Ok (.Constructor c0 s0 _) => c0 == c && s0 == s
-              | _ => false) && (L.sig R).ctors c (erase_all tps) == some p.1) := by
-      funext s tps; unfold Link.ontoKd; rw [hk]; rfl
-    rw [he]; exact this
-  · obtain ⟨hdm, hcm⟩ := findCtor_spec hf
-    have h2 := List.all_eq_true.mp h1.2 d hdm
-    simp only [hn, bne_self_eq_false, Bool.false_or] at h2
-    have h3 := List.all_eq_true.mp h2 _ (List.mem_of_getElem? hcm)
-    obtain ⟨⟨c, s1, fs1⟩, -, h4⟩ := List.any_eq_true.mp h3
-    simp only [Bool.and_eq_true, beq_iff_eq] at h4
-    obtain ⟨h4, h5⟩ := h4
-    split at h4
-    · next c0 s0 fs hl =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at h4
-      obtain ⟨rfl, rfl⟩ := h4
-      exact ⟨_, fs, hl, h5⟩
-    · cases h4
+  obtain ⟨hk, h⟩ := Bool.and_eq_true_iff.mp h
+  have he : L.ontoKd R r = L.ontoIn R r L.kd (fun _ => none) (fun _ => false) := by
+    funext s tps; unfold Link.ontoKd; rw [hk]; rfl
+  rw [he]
+  exact ⟨hk, ontoIn_spec h⟩
+
+/-- What the checks of `Link.ontoKf` say of a datatype. -/
+theorem ontoKf_spec {s : Id} {Us : List Ty} (h : L.ontoKf R r s Us = true) :
+    L.kfOk R = true ∧ L.kfdom s Us = true ∧
+      (∀ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
+        ontoTys L.τs (L.ontoKf R r) (L.ontoFn R)
+          (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)) (fieldsAt R.ctors R.sorts s Us c) = true) ∧
+      ∀ c' d i fs', findCtor (dataOf r) c' = some (d, i, fs') → d.name = lowData L.μ s Us →
+        ∃ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) ∧
+          (L.sig R).ctors c (erase_all Us) = some c' := by
+  obtain ⟨hk, h⟩ := Bool.and_eq_true_iff.mp h
+  have he : L.ontoKf R r = L.ontoIn R r L.kf (L.cgFn R) (L.ontoFn R) := by
+    funext s tps; unfold Link.ontoKf; rw [hk]; rfl
+  rw [he]
+  exact ⟨hk, ontoIn_spec h⟩
 
 /-- The instances `ds` are named as the link names them, and those of `ds.rich` are of `Link.ds`. -/
 structure LinkInsts (L : Link) (R : InputRead) (ds : Insts) : Prop where
@@ -140,7 +164,7 @@ theorem LinkInsts.dataOnto {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {P
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kd = true)
     (hU : UpOk G O R.program (programWithR (dataOf r) Rf eqs extra fe) (L.sig R) C Cd up (lowM R r L) CT)
     (n : Nat) :
-    DataOnto O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C CT L.τ L.τs ds.dom ds.nm
+    DataOnto O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C Cd CT L.τ L.τs ds.dom ds.nm
       (L.sig R).eqSorts (L.ontoData R r) L.μ n := by
   have hwrap : ∀ a c s, L.τ.lookup a = some c → L.τs.lookup a = some s → ∀ E w,
       O.has_type (programWithR (dataOf r) Rf eqs extra fe) E w (.ADTType s []) = true →
@@ -170,7 +194,7 @@ theorem LinkInsts.dataOnto {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {P
     rw [hf] at h1 h2
     rw [hn0]
     exact ⟨up w, fun _ => has_foV (ElCtors.fo (link_elKinds L R)) h1
-      (by simpa only [foK] using hel), h2⟩
+      (by simpa only [foK] using hel), h1, h2⟩
 
 /-- The values that Inox gives a datatype of `kd` are of it for `OfTy`. -/
 theorem kdom_ofTy (hO : O.Sound) (hTW : O.TypingWF R.program) (hk : L.kdOk R = true) {s : Id}

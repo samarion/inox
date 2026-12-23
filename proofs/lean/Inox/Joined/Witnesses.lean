@@ -96,7 +96,6 @@ structure Wits where
   ek_wit : ∀ U, (witKindT U).isSome = true → ek U = none ∧ ek (witTy U) = none := by simp
   ek_fn : ∀ As B, ek (.FunctionType As B) = none := by simp
   ek_pi : ∀ ps B, ek (.PiType ps B) = none := by simp
-  ek_sigma : ∀ ps B, ek (.SigmaType ps B) = none := by simp
 
 /-- The type of the variable of the query that witnesses a parameter of the type `U` without its
 refinements: that of `witTy`, or `U`, where `witKindT` gives it no kind. -/
@@ -617,7 +616,8 @@ def falseCheck (S : LSig) (Pi : Program) (τok : TypGuards) (cg : Wits) (ω : Li
       | none => false
     | .Forall [.Param x (.SigmaType [.Param a A] U)] body, .Implies τ b'' =>
       match witVar cg ω x (.SigmaType [.Param a A] U) with
-      | some (k, .tuple [ka, kb]) => sigGuardOk S Γ k ka kb a A U τ &&
+      | some (k, .tuple [ka, kb]) => (witKindT (.SigmaType [.Param a A] U)).isSome &&
+          sigGuardOk S Γ k ka kb a A U τ &&
           falseCheck S Pi τok cg ω n (wctx Γ cg ω [.Param x (.SigmaType [.Param a A] U)]) body b''
       | _ => false
     | .Forall [.Param x T] body, .And bs =>
@@ -2990,7 +2990,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         split at h
         · next k ka kb hk =>
           simp only [Bool.and_eq_true] at h
-          obtain ⟨hτ, hb''⟩ := h
+          obtain ⟨⟨hsk, hτ⟩, hb''⟩ := h
           obtain ⟨hp, Nw, hNw, hi⟩ := witness_spec hO (forall_false hO he)
           obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
           simp only [wits, List.mem_append] at hw
@@ -2999,12 +2999,10 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
           have hvt := Inox.Local.has_type_uncapture hO hTW hvt
           have hkT : witKindT (.SigmaType [.Param a A] U) = some (.tuple [ka, kb]) := by
-            rcases (witVar_cases hk).2 with h | ⟨-, h | ⟨-, h⟩⟩
+            rcases (witVar_cases hk).2 with h | ⟨h, -⟩
             · exact h
-            · cases h
-            · rw [show baseTy (.SigmaType [.Param a A] U) = .SigmaType [.Param a A] U from rfl,
-                cg.ek_sigma] at h
-              cases h
+            · rw [show baseTy (.SigmaType [.Param a A] U) = .SigmaType [.Param a A] U from rfl] at h
+              rw [h] at hsk; cases hsk
           have hkM : moreKind (baseTy (.SigmaType [.Param a A] U)) = some (.tuple [ka, kb]) := by
             simpa [baseTy, moreKind] using hkT
           obtain ⟨v', hkv, hr, -⟩ := (hw (k, v) (.inl (by rw [hvs]; simp [named, hk]))).old

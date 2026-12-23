@@ -175,7 +175,8 @@ side the quantifier is on.
 - **A quantifier that holds** has every instance at values of the types of its parameters. The
   query's instance is at a value `w` of the sort, so the guard has to give a value of the type
   whose lowering is `w` (`GuardUp`). `lowerForallG` lowers a quantifier over any number of
-  parameters, each guarded by the typing symbol of its type (`guardedParam`) or by nothing.
+  parameters, each guarded by the typing symbol of its type (`guardedParam`) or by nothing
+  (`underGuards`).
   `guardUp_link` proves `GuardUp` for all of them at once: the symbol holds of `w` where `w` has
   the SMT value of a lowering of a value of the type (`typingGS`), and a value of a plain sort
   (`plainQField`) is given by its SMT value (`trV_inj_plain`), so `w` is that lowering.
@@ -190,12 +191,30 @@ side the quantifier is on.
   lowered to (`ontoTy`). For the datatypes that are lowered along the types of their fields
   (`Link.kd`), that follows from the types of the fields, by induction on the size of the value
   (`kind_onto`, `Link.ontoKd`).
+- **Types with function values inside** follow the same rule (`Link.gk`, `guardUp_fn`), at the kind
+  along the type (`kA`), where functions may be of dependent types too. A dependent tuple, at any
+  place of the type, has the kind of the tuple of its components (`kA_sigma`, `lowA_sigma`). An
+  integer that is no code is of no kind, so here the type of the query has more values than the type
+  has lowerings. The typing symbol settles it: it reads the codes that it finds at the types of their
+  dispatchers (`Mng.ct`). It leaves out parts of the values of maps and datatypes, such
+  as the default of a map, so of the types of functions inside of these, and only of these, every integer
+  has to stand for a function value (`rightTy`, `kA_right`, `Link.ontoFn`, `Link.ontoKf`).
+- **Without a guard** the quantifier of the query is over every value of the sort. Inox states one so where
+  the type has no refinements, such as a tuple or a datatype with function values inside. The rule
+  (`Link.freeElem`, `guardUp_free`) asks that every value of the sort is what a value of the type is
+  lowered to (`ontoTy`, now of the whole type), one of the kind of the type (`kA_onto`). Such a value is
+  one of type-checked closures (`kA_tcv`), and Inox types it (`Link.typesTcv`): where functions are
+  partial, or the type has no function values. Datatypes with function values in their fields, also
+  recursive ones, are of these types where their fields are, at the type arguments (`typedDt`,
+  `typed_of_tcvIn`).
 - **A quantifier that fails** has a witness, a value of the types of its parameters, so the guard
   only has to hold of a value of the type. `typedGuardsOk` takes any conjunction of assumptions
   that `unfTypingOk` accepts of one of the parameters, for quantifiers of Boolean bodies
   (`falseCheck`) and over propositions (`falseQ`): the typing symbol of the type, or the typing
   unfolded to any depth. It is the check of the assumptions that the query makes of the
-  variables of the input, in the context of the witnesses.
+  variables of the input, in the context of the witnesses. A witness is related to what it is lowered to
+  at the kind of its type: through its elements (`ekOf`), or along the type where it has function values
+  inside (`Link.gk`), in `Link.wits`.
 
 ## Function values and dispatchers
 

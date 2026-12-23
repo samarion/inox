@@ -433,6 +433,15 @@ step in its body must also keep stuckness (`StuckG`). It does in three cases:
   whose values are Booleans, as told from the types of variables and from the
   bodies of the functions and lambdas that they apply).
 
+`logic` is also taken at a proposition of a constraint under what holds around
+it: the conjuncts before it in a conjunction, the negations of the disjuncts
+before it in a disjunction, the premises of its implications and the conditions
+of its conditionals. The step is followed where the proposition and what it is
+rewritten to agree at each assignment of truth values to their atoms, at most
+seven, that makes the propositions around it true, as for a disjunct
+`(not (member f s))` that another conjunct makes false
+([`PropContext.lean`](../Inox/PropContext.lean)).
+
 At the positions of propositions, where a step only needs to keep whether the
 proposition holds or fails, `Closures.lean` also takes the checks of the second
 table of `Steps/Table.lean` (`truthTable`, `TruthRefines`): a quantifier over

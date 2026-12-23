@@ -88,9 +88,9 @@ exactly where the value is of the type. -/
 theorem typingGB_iff {s : Mng} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
     (hd : LowDecides D O Ps K C env k T v v') (ho : s.opn = true → ¬ OpenNear D O Ps K C env k T v')
-    (hv : VK K C k v v') :
+    (hv : VK K C k v v' s.ct) :
     typingGB s D O Ps K C env k T [v'] = .Ok (.BoolV true) ↔ O.has_type Ps env v T = true :=
-  ⟨typed_of_typingGB hd ho, fun h => typingGB_of (typingAt_of ⟨_, h, hv⟩)⟩
+  ⟨typed_of_typingGB hd ho, fun h => typingGB_of ⟨k, like_refl k, v, h, hv⟩⟩
 
 /-- Values of one class at the erased type are of the same types with contracts at any depth:
 `has_type_csame` for the classes of the codes, in one environment. In a program that compares
