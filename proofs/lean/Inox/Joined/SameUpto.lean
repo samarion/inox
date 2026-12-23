@@ -395,6 +395,10 @@ theorem sameUpto_sameR (hO : O.SoundRest) : SameUpto O P (sameR O P) where
     cases hc : sort_equality P c with
     | none => rfl
     | some f => rw [sortEq_of_ctorTys hF hc] at hs; cases hs)
+  set hn := same_set hn
+  eq {_ s _ c _ _ _ _} hn hs hF := by
+    obtain ⟨f, hf⟩ := sort_equality_of_sortEq hF hs
+    rw [sameR, same_upto.eq_def]; simp [not_le.mpr hn, hf]
   fo hn hT ha hb := same_fo hO hn hT ha hb
   map {n _ _ _ _ _ xs ys _ _} hn hK hx hy := by
     have key : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, (sameR O P n (entryKey x) (entryKey y) ↔

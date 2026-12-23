@@ -230,9 +230,9 @@ theorem typed_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Soun
   simp only [typedTy, totalTy, Bool.or_eq_true, Bool.and_eq_true] at hT
   rcases hT with ⟨hP, hT | hT⟩ | ⟨hN, hT⟩ | hT
   · exact typed_of_flat hO hTW T (.inl hP) hT hE E h
-  · exact typed_of_rankTy hO hTW (fun _ => hP) hT hE E h
+  · exact typed_of_rankTy hO hTW (reflEqs_none O P) (fun _ => hP) hT hE E h
   · exact typed_of_flat hO hTW T (.inr hN) hT hE E h
-  · exact typed_of_rankTy hO hTW (fun h => by cases h) hT hE E h
+  · exact typed_of_rankTy hO hTW (reflEqs_none O P) (fun h => by cases h) hT hE E h
 
 /-- The function values of a type whose erasure is of `typedTy` are of the erasure, as Inox types
 them, in every environment, where the functions of the input are partial. -/

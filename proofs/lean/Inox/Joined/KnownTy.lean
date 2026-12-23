@@ -338,12 +338,13 @@ theorem sameTy_of {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : T
   | .RefinementType _ _ _, _, h => .of_step (.fo (by simpa only [sameTy] using h))
 
 include hTW in
-/-- A type-checked closure whose parameters and results are of `SameTy` is congruent, where the
+/-- A type-checked closure whose parameters and results are of `SameTyW` is congruent, where the
 arguments that Inox types, with any answers that agree with determination, are values of type-checked
 closures. -/
 theorem congruent_of_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionType Ts U) f)
-    (hTs : ∀ qa, O.ConsistentC qa → ∀ T ∈ Ts, SameTy (.admitted O P) (O.withAnswers qa) P T)
-    (hU : ∀ qa, O.ConsistentC qa → SameTy (.admitted O P) (O.withAnswers qa) P U)
+    (hTs : ∀ qa, O.ConsistentC qa → ∀ T ∈ Ts, SameTyW False True (.admitted O P) (O.withAnswers qa) P T)
+    (hU : ∀ qa, O.ConsistentC qa →
+      SameTyW True (∀ T ∈ Ts, FoTy P T) (.admitted O P) (O.withAnswers qa) P U)
     (hA : ∀ xs, openAns O (.have_types P (.Env [] []) xs Ts) = true → TCVL O P Ts xs) :
     O.congruent P f = true := by
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure hf
@@ -357,8 +358,11 @@ theorem congruent_of_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.Fun
       exact (congrFun (Oracle.answer_withAnswers (O := O) qa)
         (.have_types P (.Env [] []) xs Ts)).symm))
   rw [tcv_params hS hf] at hv hw
-  exact same_results hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
-    (sameUpto_sameR hS) hf (hTs qa hqa) (hU qa hqa) (hq _ hv) (hq _ hw) h
+  by_cases hfo : ∀ T ∈ Ts, FoTy P T
+  · exact same_results_fo hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
+      (sameUpto_sameR hS) hf hfo ((hU qa hqa).mono id fun _ => trivial) (hq _ hv) (hq _ hw) h
+  · exact same_results hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
+      (sameUpto_sameR hS) hf (hTs qa hqa) ((hU qa hqa).mono id hfo) (hq _ hv) (hq _ hw) h
 
 /-- Types of `congTy` are of `SameTy` with any answers that agree with determination, whether or not
 functions are total. -/
@@ -387,8 +391,9 @@ theorem congruent_of_congTy {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.
     (hT : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) Ts = true) (hE : erase_all Ts = Ts)
     (hTs : congTys (pCs P) (pSs P) Ts = true) (hU : congTy (pCs P) (pSs P) U = true) :
     O.congruent P f = true :=
-  congruent_of_tcv hO hTW hf (fun _ hqa T hm => sameTy_of_congTy hO hTW hqa T (congTys_iff.1 hTs T hm))
-    (fun _ hqa => sameTy_of_congTy hO hTW hqa U hU)
+  congruent_of_tcv hO hTW hf
+    (fun _ hqa T hm => (sameTy_of_congTy hO hTW hqa T (congTys_iff.1 hTs T hm)).mono id False.elim)
+    (fun _ hqa => (sameTy_of_congTy hO hTW hqa U hU).mono False.elim False.elim)
     fun _ h => tcvl_of_openTcv hTW (fun T hm => openTcv_tcvTy hO hTW (tcvTys_all.mp hT T hm)
       (he hE hm)) (fun _ h => h) h
 where
@@ -406,7 +411,8 @@ theorem has_type_fn_of_tcv (hP : Inox.Typing.PartialFns P) {Ts : List Ty} {U : T
     (hr : ∀ r, TCV O P U r → O.has_type P (.Env [] E) r U = true)
     (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U) :
     O.has_type P (.Env [] E) f (.FunctionType Ts U) = true := by
-  have hc := congruent_of_tcv hO hTW hf hTs hU (hA [])
+  have hc := congruent_of_tcv hO hTW hf (fun qa hqa T hT => (hTs qa hqa T hT).mono id False.elim)
+    (fun qa hqa => (hU qa hqa).mono False.elim False.elim) (hA [])
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure hf
   have hE := hEr
   simp only [erase, Ty.FunctionType.injEq] at hE
