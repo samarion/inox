@@ -27,6 +27,7 @@ import Inox.Lowered.TypingOf
 import Inox.Lowered.PropAssumes
 import Inox.Joined.SetGuard
 import Inox.Joined.StepCtx
+import Inox.Joined.InlineCalls
 
 namespace Inox.Joined
 
@@ -4432,8 +4433,9 @@ def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
       (stepsApplyXC R.ctors R.sorts R.funs R.extEq R.total R.ctx R.facts ss q).getD q
     | none => q)
 
-/-- The constraints after their simplifications. -/
-def InputRead.final (R : InputRead) : List Expr := R.query.map R.finalOf
+/-- The constraints after their simplifications, with the bodies of the calls of propositions at type
+parameters in their places (`inlineCalls`). -/
+def InputRead.final (R : InputRead) : List Expr := R.query.map fun q => inlineCalls R.funs (R.finalOf q)
 
 /-- The constraints with the propositions that their lets name in the places of the names, before
 their simplifications and after them. -/
