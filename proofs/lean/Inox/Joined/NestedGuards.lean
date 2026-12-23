@@ -51,10 +51,11 @@ theorem collsOk_openO (hTW : O.TypingWF P) : CollsOk (.admitted O P) (openO O) P
   KeepsAdmitted.collsWith (openAns_consistent hTW)
 
 /-- Values of a first-order type of one class are of one class with every oracle. -/
-theorem sameO_fo_oracle {O' : Oracle} {T : Ty}
-    (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) {a b : Value} (h : SameO (.admitted O P) O P T a b) :
+theorem sameO_fo_oracle {O1 O' : Oracle} {T : Ty}
+    (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) {a b : Value}
+    (h : SameO (.admitted O P) O1 P T a b) :
     SameO (.admitted O P) O' P T a b := by
-  have hc := sameW_fo (Ws := (· = O)) rfl hT h
+  have hc := sameW_fo (Ws := (· = O1)) hT h
   have ha := tcv_valTy (sameO_self h).1
   have hb := tcv_valTy (sameO_self h).2
   exact sameO_tr (.perm hT ha hb hc) (.perm hT hb ha hc.symm)
@@ -105,7 +106,7 @@ theorem tcv_of_open {T : Ty} {E : List Binding} {v : Value}
     (h : openAns O (.has_type P (.Env [] E) v T) = true) : TCV O P (erase T) v := by
   have h := open_type hTW h
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-  have := tcv_of_typed hO hTW v [] T E (by rw [QEquiv.resolveT_nil]; exact hT) h
+  have := tcv_of_typed (A := .admitted O (.Program fs cs ss is eqs ft)) hO hTW v [] T E (by rw [QEquiv.resolveT_nil]; exact hT) h
   rwa [QEquiv.resolveT_nil] at this
 
 theorem tcvl_of_open {Ts : List Ty} {E : List Binding} {vs : List Value}
@@ -113,7 +114,7 @@ theorem tcvl_of_open {Ts : List Ty} {E : List Binding} {vs : List Value}
     (h : openAns O (.have_types P (.Env [] E) vs Ts) = true) : TCVL O P (erase_all Ts) vs := by
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
   have := tcvl_of_types hTW (tenv := []) (fun x _ T hm hs =>
-    tcv_of_typed hO hTW x [] T E (by
+    tcv_of_typed (A := .admitted O (.Program fs cs ss is eqs ft)) hO hTW x [] T E (by
       rw [QEquiv.resolveT_nil]; exact tcvTys_all.mp hT _ (mem_erase_all_of hm)) (open_type hTW hs)) h
   rwa [QEquiv.resolveA_nil] at this
 
@@ -196,7 +197,7 @@ theorem open_env : ∀ (T : Ty) {Γ : List (Id × Ty)}, PredEnvOk P GT Γ T → 
     have hv := (tcv_of_open hO hTW hT.2.2 h.1)
     have hE' := cenv_cons hE x (sameO_refl hv)
     exact ⟨open_env B hT.1 hE h.1, open_of_evals hO hTW
-      ((have := collsOk_openO (O := O) (P := P) hTW
+      ((have : CollsOk (.admitted O P) (O.withAnswers (openAns O)) P := collsOk_openO hTW
        evals_cenv (runs_withAnswers hO (openAns_consistent hTW)) hGT hT.2.1.1
          (KeepsAdmitted.lamsOk hO hGT hT.2.1.2) hE').1
         (evals_of_open hO hTW hGT hT.2.1.1 (cenv_self hE').1.tenvq h.2))⟩
@@ -356,10 +357,12 @@ end
 
 /-- Arguments of type-checked closures, bound to the parameters of their types, keep the class of
 environments. -/
-theorem cenv_bind {Γ : List (Id × Ty)} {E1 E2 : List Binding} (h : CEnv (.admitted O P) O P Γ E1 E2) :
+theorem cenv_bind {O1 : Oracle} {Γ : List (Id × Ty)} {E1 E2 : List Binding}
+    (h : CEnv (.admitted O P) O1 P Γ E1 E2) :
     ∀ {ps : List Param} {vs : List Value} {bs : List Binding},
       TCVL O P (erase_all (param_types ps)) vs → bind_all (param_ids ps) vs = .Ok bs →
-      CEnv (.admitted O P) O P ((param_ids ps).zip (param_types ps) ++ Γ) (append_env bs E1) (append_env bs E2)
+      CEnv (.admitted O P) O1 P ((param_ids ps).zip (param_types ps) ++ Γ) (append_env bs E1)
+        (append_env bs E2)
   | [], [], bs, _, hb => by
     simp only [param_ids, bind_all] at hb; cases hb
     simpa [param_ids, param_types, append_env] using h
@@ -376,9 +379,10 @@ theorem cenv_bind {Γ : List (Id × Ty)} {E1 E2 : List Binding} (h : CEnv (.admi
     all_goals cases hb
 
 /-- The components of tuples of one class are of one class. -/
-theorem relTs_of_tuple {Ts : List Ty} {xs ys : List Value}
-    (h : SameO (.admitted O P) O P (.TupleType Ts) (.TupleV xs) (.TupleV ys)) : RelTs (SameO (.admitted O P) O P) Ts xs ys := by
-  obtain ⟨_, _, e1, e2, h⟩ := sameW_tuple_inv (Ws := (· = O)) h
+theorem relTs_of_tuple {O1 : Oracle} {Ts : List Ty} {xs ys : List Value}
+    (h : SameO (.admitted O P) O1 P (.TupleType Ts) (.TupleV xs) (.TupleV ys)) :
+    RelTs (SameO (.admitted O P) O1 P) Ts xs ys := by
+  obtain ⟨_, _, e1, e2, h⟩ := sameW_tuple_inv (Ws := (· = O1)) h
   cases e1; cases e2; exact h
 
 section Main
@@ -417,7 +421,7 @@ theorem results_csame {opn : Bool} {As : List Ty} {U : Ty} {u v : Value}
     (ha : apply_with O qa P true n v vs = .Ok r) :
     ∃ qa' m r', O.ConsistentC qa' ∧ apply_with O qa' P true m u vs = .Ok r' ∧
       (opn = true → SameO (.admitted O P) (openO O) P U r' r) ∧ (totalFns P = true → SameO (.admitted O P) O P U r' r) := by
-  have := collsOk_openO (O := O) (P := P) hTW
+  have : CollsOk (.admitted O P) (O.withAnswers (openAns O)) P := collsOk_openO hTW
   have hR := runs_withAnswers (P := P) hO (openAns_consistent hTW)
   have haM := apply_openO hO hTW hqa ha
   cases hP : totalFns P with

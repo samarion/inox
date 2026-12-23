@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.LeafTcv
 import Inox.Joined.TypedEval
 
 /-!
@@ -107,9 +108,6 @@ theorem le_distinct_values (hO : O.Sound) {n m : Int}
           · exact ih
         · exact .inr rfl
         · exact .inr rfl
-
-/-- The values `xs` are distinct, with some fuel. -/
-def Dist (O : Oracle) (P : Program) (xs : List Value) : Prop := ∃ n, distinct_values O P n xs = .Ok true
 
 theorem dist_nil : Dist O P [] := ⟨0, by simp [distinct_values]⟩
 

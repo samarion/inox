@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Read
+import Inox.Joined.LamsPure
 import Inox.Joined.LamTR
 import Inox.Joined.KnownTy
 import Inox.Joined.TypedTy
@@ -97,11 +98,12 @@ end
 section
 variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
 
-/-- The predicate type checks at the Booleans in `Γ`. -/
+/-- The predicate type checks at the Booleans in `Γ`, and the semantics admits the closures that it
+makes (`lamsPure`). -/
 def predCheck (Γ : List (Id × Ty)) (p : Expr) : Bool :=
-  match tcE cs ss GT [] Γ p with
+  (match tcE cs ss GT [] Γ p with
   | some .BooleanType => true
-  | _ => false
+  | _ => false) && lamsPure cs ss GT [] Γ p
 
 mutual
 /-- The check of `PredEnvOk`. -/

@@ -191,7 +191,8 @@ theorem lookupK_eq_mget {xs : List MapEntry} {d a : Value} : lookupK (eqKey a) x
 include hD in
 /-- Values of a kind and a type of `ck` that are lowered to equal values are of one class, where
 function values are. -/
-theorem ck_csame (hr : C.Plain) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hKF : KindsFn K.kinds)
+theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hKF : KindsFn K.kinds)
     (hG : FoCtors G K.kinds)
     (hFn : ∀ {k Ts U x y a b}, Fn k (.FunctionType Ts U) = true → TCV O P (.FunctionType Ts U) x →
       TCV O P (.FunctionType Ts U) y → VK K C k x a CT → VK K C k y b CT' → canonD a = canonD b →
@@ -261,15 +262,15 @@ theorem ck_csame (hr : C.Plain) (hK : ∀ c tps d tps' c', K c tps = some c' →
     · next A e T =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
       rcases hk with hk | hk
-      · obtain ⟨t, xs, rfl, tx, ox⟩ := tcv_set tx
-        obtain ⟨u, ys, rfl, ty, oy⟩ := tcv_set ty
+      · obtain ⟨t, xs, rfl, tx, ox, dx⟩ := tcva_set tx
+        obtain ⟨u, ys, rfl, ty, oy, dy⟩ := tcva_set ty
         cases a <;> simp only [VK] at h1
         cases b <;> simp only [VK] at h2
         obtain ⟨c1, c2⟩ := canonD_set_eq.mp hc
         simp only [Value.SetV.sizeOf_spec] at hs
         have H := fun x hx y hy a b (r1 : VK K C e x a CT) (r2 : VK K C e y b CT') h =>
           ih (by have := List.sizeOf_lt_of_mem hx; omega) hk (tx x hx) (ty y hy) r1 r2 h
-        refine csame_set (cmpTy_of_ck hD hk) (fun x hx => ?_) (fun y hy => ?_) ox oy
+        refine csame_set hO (cmpTy_of_ck hD hk) (fun x hx => ?_) (fun y hy => ?_) ox oy dx dy
         · obtain ⟨a, ha, r1⟩ := h1.1 x hx
           obtain ⟨b, hb, he⟩ := c1 a ha
           obtain ⟨y, hy, r2⟩ := h2.2 b hb
@@ -313,11 +314,10 @@ theorem ck_csame (hr : C.Plain) (hK : ∀ c tps d tps' c', K c tps = some c' →
         have ho := fun {T t : Ty} {l : List Value} (h : storedOk T t l = true) =>
           show prims_distinct l = true by simp only [storedOk, Bool.and_eq_true] at h; exact h.2
         have rd : CSame O P V d d' := ih hs'.2 hk td td' ((vk_own hr).mpr h1.1) ((vk_own hr).mpr h2.1) hd
-        refine csame_map hKT (cmpTy_of_ck hD hk)
+        refine csame_map hO hKT (cmpTy_of_ck hD hk)
           (cls_of_prims (fun e he => keyTy_prim hkt (kf (δ := d) tx e he)) (ho ox.1))
           (cls_of_prims (fun e he => keyTy_prim hkt (kf (δ := d) ty e he)) (ho oy.1))
-          (fun e he => tcv_valTy (kf (δ := d) tx e he))
-          (fun e he => tcv_valTy (kf (δ := d) ty e he)) (fun κ => ?_) rd
+          (kf (δ := d) tx) (kf (δ := d) ty) (fun κ => ?_) rd
           ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
         by_cases h : ∃ k, TCV O P KT k ∧ eqKey k = κ ∧ (k ∈ entryKeys xs ∨ k ∈ entryKeys ys)
         · obtain ⟨k, tk, rfl, hm⟩ := h

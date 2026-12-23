@@ -669,7 +669,8 @@ def TypedAt (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
     ∃ w, O.has_type R.program (.Env [] w) v T = true
 
 /-- The values that Inox types, at types that mention no variable, are such as `FnStep` asks. -/
-theorem fnStep_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem fnStep_typed {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {L : Link} {Cd : Vals} {F : List Id} (hD : L.dataSortsOk R (L.dataSorts R) = true)
     (hdat : Cd.Typed O R.program)
     (hCd : ∀ g T w, L.appTy R g = some T → FunPlain O R T w →

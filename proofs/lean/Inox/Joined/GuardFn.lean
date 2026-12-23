@@ -149,7 +149,8 @@ theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW 
   obtain ⟨x, -, hx, hv⟩ := kA_onto (E := (L.sig R).eqSorts) hO hTP hrp (hU _) hfn hK
     (ElCtors.fo (link_elKinds L R)) foA_spec hkA hon (Nat.lt_succ_self _) hwt
   have ho := kA_ofTy hA (fun _ g v _ => hCl g v) _ x T (Nat.lt_succ_self _) hkA hx
-  have ht := kA_tcv (P := R.program) hA hCd _ x T (Nat.lt_succ_self _) hkA hx ho
+  have ht := kA_tcv (P := R.program) hA (fun s tps hd h => by
+      rw [show sortEq _ s = false from kfdom_noEq hkf hd] at h; cases h) hCd _ x T (Nat.lt_succ_self _) hkA hx ho
   obtain ⟨tys0, vars⟩ := E0
   cases hE0
   exact ⟨x, hTW.not_false (q := .has_type R.program (.Env [] vars) x T) (hht vars x (hE ▸ ht)), hx, hv⟩
