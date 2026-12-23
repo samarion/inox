@@ -53,13 +53,13 @@ theorem pathsTo_inBs (S : LSig) (Γ : Id → Option (Expr × LK)) :
     simp only [pathsTo_inBs S Γ n]
     rfl
 
-theorem unfTypingOk_inBs (Γ : Id → Option (Expr × LK)) :
+theorem unfTypingOk_inBs (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),
-      unfTypingOk R (L.withInBs bs) Γ n es T κ a = unfTypingOk R L Γ n es T κ a
+      unfTypingOk R (L.withInBs bs) Γ ps n es T κ a = unfTypingOk R L Γ ps n es T κ a
   | 0, _, _, _, _ => rfl
   | n + 1, es, T, κ, a => by
-    have ih : unfTypingOk R (L.withInBs bs) Γ n = unfTypingOk R L Γ n := by
-      funext es T κ a; exact unfTypingOk_inBs Γ n es T κ a
+    have ih : unfTypingOk R (L.withInBs bs) Γ ps n = unfTypingOk R L Γ ps n := by
+      funext es T κ a; exact unfTypingOk_inBs Γ ps n es T κ a
     unfold unfTypingOk
     simp only [ih]
     rfl

@@ -63,9 +63,9 @@ def linkKindTo (R : InputRead) (r : TermSteps) (L : Link) : KindTo := fun tenv T
 arguments calls. -/
 def appHead (D : List Data) (s : Sig) (n : Nat) : LK → Option Id
   | .code g => if !s.app && decide (s.name = g) &&
-      (plainDatas D).all (plainData D (plainDatas D)) &&
+      (foDatas D).all (foData D (foDatas D)) &&
       (match s.params.map Prod.snd with
-        | .IntegerType :: As => As.all (qArg (plainDatas D))
+        | .IntegerType :: As => As.all (qArg (foDatas D))
         | _ => false) then some g else none
   | .fn g m => if s.app && decide (m = n) then some g else none
   | _ => none
@@ -180,8 +180,8 @@ query say. -/
 theorem appHead_spec {D : List Data} {s : Sig} {n : Nat} {k : LK} {g : Id}
     (h : appHead D s n k = some g) :
     (k = .code g ∧ s.app = false ∧ s.name = g ∧
-      (plainDatas D).all (plainData D (plainDatas D)) = true ∧
-      ∃ As, s.params.map Prod.snd = .IntegerType :: As ∧ ∀ A ∈ As, qArg (plainDatas D) A = true) ∨
+      (foDatas D).all (foData D (foDatas D)) = true ∧
+      ∃ As, s.params.map Prod.snd = .IntegerType :: As ∧ ∀ A ∈ As, qArg (foDatas D) A = true) ∨
     k = .fn g n ∧ s.app = true := by
   unfold appHead at h
   split at h

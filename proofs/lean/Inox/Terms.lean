@@ -2656,6 +2656,14 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         !((asConst (__eo_to_smt v)).map (fun (n, _) => defined.contains n || markedNames.contains n)
           |>.getD false)
       | _ => true
+    -- nor is one that the certificate gives for the element or the rest of a set
+    -- (`Meanings.setTyping`), of a symbol that the marked readings mention
+    let defs := defs.filter fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) (.Apply (.UOp .set_choose) _)
+      | .Apply (.Apply (.UOp .eq) v) (.Apply (.Apply (.UOp .set_minus) _)
+          (.Apply (.UOp .set_singleton) (.Apply (.UOp .set_choose) _))) =>
+        !((asConst (__eo_to_smt v)).map (markedNames.contains ·.1) |>.getD false)
+      | _ => true
     -- a typing whose result a fact defines, such as that of the rest of a set, is that
     -- definition rather than true, which Logos reads its source expression as, unless the
     -- clauses of the typing of a set mention it: they hold with the definitions of their symbols
