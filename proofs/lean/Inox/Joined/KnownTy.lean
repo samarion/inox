@@ -51,11 +51,68 @@ def knTys (ss : List ADTSort) (S E : List Id) : List Ty → Bool
 end
 
 mutual
+/-- Types of the fields of the sorts of `K` whose type parameters are `X`. -/
+def knF (ss : List ADTSort) (S E K X : List Id) : Ty → Bool
+  | .TypeParameter x => decide (x ∈ X)
+  | .ADTType s tps => decide (s ∈ K) && sortAr ss s tps.length && knFs ss S E K X tps
+  | .TupleType Ts => knFs ss S E K X Ts
+  | T => Inox.Local.tpFree T && erasedB T && knTy ss S E T
+/-- `knF` of each type. -/
+def knFs (ss : List ADTSort) (S E K X : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => knF ss S E K X T && knFs ss S E K X Ts
+end
+
+theorem knFs_iff {ss : List ADTSort} {S E K X : List Id} : ∀ {Ts : List Ty},
+    knFs ss S E K X Ts = true ↔ ∀ T ∈ Ts, knF ss S E K X T = true
+  | [] => by simp [knFs]
+  | T :: Ts => by simp [knFs, knFs_iff (Ts := Ts)]
+
+/-- The sort `s` is one of `perSorts` without an invariant, and the fields of its constructors are of
+`knF` given the sorts `K`. -/
+def knSortOk (cs : List Constructor) (ss : List ADTSort) (K : List Id) (s : Id) : Bool :=
+  decide (s ∈ perSorts cs ss) && match lookup_sort ss s with
+  | .Ok (.Sort _ tparams inv _) => inv.isNone && cs.all fun
+    | .Constructor _ s' fs => s' != s ||
+        (param_types fs).all (knF ss (shSorts cs ss) (tcvSorts cs ss) K tparams)
+  | _ => false
+
+/-- Removes, `k` times, the sorts of `K` that aren't `knSortOk` given `K`. -/
+def knSortsIter (cs : List Constructor) (ss : List ADTSort) : Nat → List Id → List Id
+  | 0, K => K
+  | k + 1, K => knSortsIter cs ss k (K.filter (knSortOk cs ss K))
+
+/-- The sorts that are `knSortOk` given these sorts: the greatest such set, computed from
+`perSorts`, and checked. -/
+def knSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
+  let K := knSortsIter cs ss (ss.length + 1) (perSorts cs ss)
+  if K.all (knSortOk cs ss K) then K else []
+
+theorem knSorts_ok {cs : List Constructor} {ss : List ADTSort} {s : Id} (h : s ∈ knSorts cs ss) :
+    knSortOk cs ss (knSorts cs ss) s = true := by
+  unfold knSorts at h ⊢
+  dsimp only at h ⊢
+  split at h
+  · rename_i hall
+    rw [ite_eq_left hall]
+    exact List.all_eq_true.mp hall s h
+  · simp at h
+
+theorem knSorts_per {cs : List Constructor} {ss : List ADTSort} {s : Id} (h : s ∈ knSorts cs ss) :
+    s ∈ perSorts cs ss := by
+  have h := knSorts_ok h
+  simp only [knSortOk, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h.1
+
+mutual
 /-- Types whose values are told apart by what evaluation finds of them (`SameTy`): first-order
-types, tuples, and functions of parameters of `knTy` to such results. -/
+types, tuples, datatypes of `knSorts` at such types, and functions of parameters of `knTy` to such
+results. -/
 def sameTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => knTys ss (shSorts cs ss) (tcvSorts cs ss) Ts && sameTy cs ss U
   | .TupleType Ts => sameTys cs ss Ts
+  | .ADTType s tps => foTy ss (foSorts cs ss) (.ADTType s tps) ||
+      (decide (s ∈ knSorts cs ss) && sortAr ss s tps.length && erasedBs tps && sameTys cs ss tps)
   | T => foTy ss (foSorts cs ss) T
 /-- `sameTy` of each type. -/
 def sameTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
@@ -81,16 +138,24 @@ mutual
 /-- A type without refinements whose values are those of type-checked closures, as Inox types them
 where functions are partial, or where the type has no function values (`typed_of_tcv`): of
 `argTyOk0` or `shTy`, tuples, sets and maps of such types, whose elements and keys equality compares as values
-(`elemTy`), and function values of such results. The parameters and the results of the function
-values are of types whose values evaluation tells apart (`sameTy`), and the values that Inox gives
-the types of the parameters are values of type-checked closures (`tcvTy`, `knTy`). -/
+(`elemTy`), and function values of such results, or of datatypes of `knSorts` at such types
+(`typedData`). The parameters and the results of the function values are of types whose values
+evaluation tells apart (`sameTy`), and the values that Inox gives the types of the parameters are
+values of type-checked closures (`tcvTy`, `knTy`). -/
 def typedTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => Ts.all (fun T => (tcvTy ss (tcvSorts cs ss) T ||
-      knTy ss (shSorts cs ss) (tcvSorts cs ss) T) && sameTy cs ss T) && typedTy cs ss U && sameTy cs ss U
+      knTy ss (shSorts cs ss) (tcvSorts cs ss) T) && sameTy cs ss T) &&
+      (typedTy cs ss U || typedData cs ss U) && sameTy cs ss U
   | .TupleType Ts => typedTys cs ss Ts
   | .SetType T => elemTy T && argTyOk0 cs ss T
   | .MapType K V => elemTy K && argTyOk0 cs ss K && typedTy cs ss V
   | T => argTyOk0 cs ss T || shTy ss (shSorts cs ss) true (fun _ => true) T
+/-- A datatype of `knSorts` at erased types of `typedTy`, which may hold function values whatever its
+type arguments are: only the results of function values are of these. -/
+def typedData (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .ADTType s tps => decide (s ∈ knSorts cs ss) && sortAr ss s tps.length && erasedBs tps &&
+      typedTys cs ss tps
+  | _ => false
 /-- `typedTy` of each type. -/
 def typedTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true
@@ -135,9 +200,11 @@ theorem knTy_same {cs : List Constructor} {ss : List ADTSort} : ∀ (T : Ty),
     exact fun T hT =>
       have := List.sizeOf_lt_of_mem hT
       knTy_same T (h T hT)
+  | .ADTType _ _, h => by
+    simp only [knTy, sameTy, Bool.and_eq_true] at h ⊢; simp only [sh_fo h.1, Bool.true_or]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [knTy, sameTy, Bool.and_eq_true] at h ⊢; exact sh_fo h.1
 
@@ -322,28 +389,30 @@ theorem argsTold_with {qa : Question → Bool} (hqa : O.ConsistentC qa) {Ts : Li
   exact hqa.2 _ _ (hTW.true_detC (.have_types P (.Env [] []) xs Ts) (by simp [Question.IsExt])
     ((argsTold_of hO hTW h xs).2 (tcvl_oracle hx)))
 
-/-- Types of `sameTy` are of `SameTy`, where Inox gives the parameters of their functions exactly to
+/-- Types of `knTy` are of `SameTy`, where Inox gives the parameters of their functions exactly to
 the values of type-checked closures, with any answers that agree with determination. -/
-theorem sameTy_of {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty), (∀ U, sizeOf U < sizeOf T → Kn P U →
+theorem sameTy_of_kn {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty), (∀ U, sizeOf U < sizeOf T → Kn P U →
       ∀ v, O.has_type P (.Env [] []) v U = true ↔ TCV O P U v) →
-    sameTy (pCs P) (pSs P) T = true → SameTy (O.withAnswers qa) P T
+    Kn P T → SameTy (O.withAnswers qa) P T
   | .FunctionType Ts U, hk, h => by
-    simp only [sameTy, Bool.and_eq_true, knTys_iff] at h
+    simp only [Kn, knTy, Bool.and_eq_true, knTys_iff] at h
     simp only [Ty.FunctionType.sizeOf_spec] at hk
     exact .of_step (.fn (argsTold_with hO hTW hqa h.1 fun T hT => hk T
       (by have := List.sizeOf_lt_of_mem hT; omega) (h.1 T hT))
-      (sameTy_of hqa U (fun V hV => hk V (by omega)) h.2))
+      (sameTy_of_kn hqa U (fun V hV => hk V (by omega)) h.2))
   | .TupleType Ts, hk, h => by
-    simp only [sameTy, sameTys_iff] at h
+    simp only [Kn, knTy, knTys_iff] at h
     simp only [Ty.TupleType.sizeOf_spec] at hk
     exact .of_step (.tuple fun T hT =>
       have := List.sizeOf_lt_of_mem hT
-      sameTy_of hqa T (fun V hV => hk V (by omega)) (h T hT))
+      sameTy_of_kn hqa T (fun V hV => hk V (by omega)) (h T hT))
   | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h | .RealType, _, h
   | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h
   | .TypeParameter _, _, h | .SetType _, _, h | .BagType _, _, h | .MapType _ _, _, h
   | .ADTType _ _, _, h | .PropType, _, h | .PiType _ _, _, h | .SigmaType _ _, _, h
-  | .RefinementType _ _ _, _, h => .of_step (.fo (by simpa only [sameTy] using h))
+  | .RefinementType _ _ _, _, h => by
+    simp only [Kn, knTy, Bool.and_eq_true] at h
+    exact .of_step (.fo (sh_fo h.1))
 
 include hTW in
 /-- A type-checked closure whose parameters and results are of `SameTy` is congruent, where the
@@ -455,10 +524,10 @@ theorem has_type_kn (hP : Inox.Typing.PartialFns P) : ∀ (T : Ty), Kn P T →
       rwa [hEr] at this
     · intro hv
       exact has_type_fn_of_tcv hO hTW hP hv
-        (fun qa hqa T hT => sameTy_of hO hTW hqa T (fun V hV hk v =>
+        (fun qa hqa T hT => sameTy_of_kn hO hTW hqa T (fun V hV hk v =>
           have := List.sizeOf_lt_of_mem hT
-          has_type_kn hP V hk [] v) (knTy_same T (h.1 T hT)))
-        (fun qa hqa => sameTy_of hO hTW hqa U (fun V hV hk v => has_type_kn hP V hk [] v) (knTy_same U h.2))
+          has_type_kn hP V hk [] v) (h.1 T hT))
+        (fun qa hqa => sameTy_of_kn hO hTW hqa U (fun V hV hk v => has_type_kn hP V hk [] v) h.2)
         (fun E xs hx => tcvl_of_openTcv hTW (fun T hT => kn_open hO hTW T (h.1 T hT))
           (fun _ h => h) hx)
         (fun r hr => (has_type_kn hP U h.2 E r).mpr hr) hEr
