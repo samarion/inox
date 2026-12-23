@@ -161,11 +161,11 @@ theorem side_total_with (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.progr
   have hV' : CtxV (O.withAnswers qa) R.program (sideCtx R (.Lambda ps b)) bs :=
     fun x T a h1 h2 => tcv_oracle (hV x T a h1 h2)
   obtain ⟨a, ⟨k, hk⟩, -⟩ := valued_sound hE (gtOk_of_instances_ok (lamGt_ok R (.Lambda ps b)))
-    _ tyAgree_nil _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
+    rich_none _ _ tyAgree_nil _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
     (ctxV_bind (ctxV_trim hV' _) (by rw [hTs]; exact tcvl_oracle hyt) hcs)
     (CtxBound.bind hl hcs fun x h1 h2 => hB.trim x (by simp [occurs_free, h1, h2]))
     (funsV_bind hF hcs (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
-      simp [Inox.Canon.mem_id_iff.mpr hm] at hf)
+      simp [Inox.Canon.mem_id_iff.mpr hm] at hf) (fun h => by cases h)
   refine ⟨a, max k 0 + 1, ?_⟩
   have hn : ¬ (max k 0 + 1 ≤ 0) := by omega
   simp only [apply, capture, hn, hcs, ↓reduceDIte, add_sub_cancel_right]
@@ -184,7 +184,12 @@ theorem named_need (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
   simp only [fevalA, Result.Ok.injEq] at hv
   subst hv
   refine .inr (.inr (lambda_noAsmV (noAsm_mono (le_safeAll (safeIn_safeNames _)) hb) _ fun x w hx hw => ?_))
-  obtain ⟨T, hT, hF⟩ := Option.any_eq_true.mp (hc x (fvE_sound _ hx))
+  obtain ⟨T, hT, hF⟩ : ∃ T, (inTys R).lookup x = some T ∧
+      tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T) = true := by
+    have := hc x (fvE_sound _ hx)
+    cases hl : (inTys R).lookup x with
+    | none => rw [hl] at this; cases this
+    | some T => rw [hl] at this; exact ⟨T, rfl, this⟩
   obtain ⟨w', hw', ht⟩ := inTys_typed h hbs hT
   rw [show lookup_var bs x = .Ok w from hw] at hw'; cases hw'
   exact admitNeed_or (admitNeed_of_typed hO hTW w [] T bs
@@ -200,9 +205,9 @@ theorem named_value (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
       ∀ E, O.has_type R.program (.Env [] E) v (.FunctionType d.Ts d.U) = true := by
   simp only [namedTyOk, Bool.and_eq_true] at hd
   obtain ⟨⟨hs, hE⟩, hd⟩ := hd
-  obtain ⟨v, hv, ht, -⟩ := by
-    letI : ByResults := ⟨false⟩
-    exact side_value hO hTW h hbs (fun on => by cases on) hs
+  let : ByResults := ⟨false⟩
+  obtain ⟨v, hv, ht⟩ := side_value hO hTW h hbs (fun on => by cases on) hs
+  have ht := ht.1
   have hE := Inox.Lowered.tyEq_eq _ _ _ hE
   refine ⟨v, hv, fun E => ?_⟩
   split at hd
@@ -233,7 +238,7 @@ theorem stepped_hold (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O
       (R.partialOf q) := by
     unfold InputRead.partialOf
     split
-    · exact stepsPartialXC_refines (P := R.program) hO hTW rfl
+    · exact stepsPartialXC_refines (P := R.program) hO hTW hRsp rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, h, partialFns])
@@ -271,7 +276,7 @@ theorem inputSolution_nameLam (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
         simp [zipBinds, lookup_var],
       fun n => by
         rw [← hv n]
-        exact (Inox.FLocal.feval_local (side_agree hbs (sideTy_vars (by
+        exact (Inox.FLocal.feval_local (side_agree hbs (@sideTy_vars ⟨false⟩ _ _ _ (by
           simp only [namedTyOk, Bool.and_eq_true] at hty; exact hty.1.1)) _) n).symm⟩
   refine ⟨n, ?_⟩
   show ftruth noGraph O R.program n _ _ = _
@@ -302,8 +307,7 @@ theorem nameLams_len : ∀ (ds : List NamedLam) (R : InputRead),
     R.vars.length ≤ (R.nameLams ds).vars.length
   | [], _ => le_rfl
   | d :: ds, R => (show R.vars.length ≤ (R.nameLam d).vars.length by
-      show _ ≤ (R.vars ++ [(d.x, .FunctionType d.Ts d.U)]).length
-      rw [List.length_append]; omega).trans (nameLams_len ds (R.nameLam d))
+      simp only [InputRead.nameLam, List.length_append]; omega).trans (nameLams_len ds (R.nameLam d))
 
 theorem nameLams_interps (is : List Interpretation) : ∀ (ds : List NamedLam) (R : InputRead),
     InputRead.nameLams { R with interps := is } ds = { R.nameLams ds with interps := is }
