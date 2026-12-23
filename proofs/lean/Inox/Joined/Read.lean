@@ -5002,16 +5002,34 @@ def unintApps (us : List String) : Nat → Sexp → Sexp
   | n + 1, .expr items => .expr (items.map (unintApps us n))
   | _, s => s
 
-/-- Every mention of `f` in `s`, `n` deep, is `(as f tps)`, at its type parameters `tps` themselves. -/
-def parUsesOk (f : String) (tps : List Sexp) : Nat → Sexp → Bool
+/-- The sort of the term `s`, `n` deep, where it can be told without typing it: that of a
+variable of `vars`, of an error, or of the branches of a conditional. -/
+def sortOfTerm (vars : List (String × Sexp)) : Nat → Sexp → Option Sexp
+  | 0, _ => none
+  | _ + 1, .atom x => vars.lookup x
+  | _ + 1, .expr [.atom "error", s, _] => some s
+  | n + 1, .expr [.atom "ite", _, a, _] => sortOfTerm vars n a
+  | _ + 1, _ => none
+
+/-- Every mention of `f` in `s`, `n` deep, is at its type parameters `tps` themselves: it is
+`(as f tps)`, or, where the sorts `ps` of its parameters are known, a call `((as f R) args)` under
+its result sort whose arguments are of these sorts, which `vars` gives for the variables. -/
+def parUsesOk (f : String) (tps : List Sexp) (ps : List Sexp) (vars : List (String × Sexp)) :
+    Nat → Sexp → Bool
   | 0, _ => false
   | _, .atom a => a != f
   | n + 1, .expr [.atom "as", .atom g, .expr S] =>
     if g == f then S.length == tps.length && (S.zip tps).all fun
         | (.atom a, .atom b) => a == b
         | _ => false
-      else S.all (parUsesOk f tps n)
-  | n + 1, .expr items => items.all (parUsesOk f tps n)
+      else S.all (parUsesOk f tps ps vars n)
+  | n + 1, .expr (.expr [.atom "as", .atom g, R] :: args) =>
+    let atParams := args.length == ps.length && (args.zip ps).all fun (a, s) =>
+      (sortOfTerm vars 100 a).any (· == s)
+    if g == f && atParams then args.all (parUsesOk f tps ps vars n)
+    else parUsesOk f tps ps vars n (.expr [.atom "as", .atom g, R]) &&
+      args.all (parUsesOk f tps ps vars n)
+  | n + 1, .expr items => items.all (parUsesOk f tps ps vars n)
 
 /-- The declarations of the datatypes of a declaration of mutually recursive ones, one by one,
 which are the same sorts of the program. -/
@@ -5339,9 +5357,15 @@ def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sex
   -- a function that a refinement calls is called in the program too
   let called := calledIn (definitions ++ input.flatMap (restrictions 1000))
   let constraints := input.filter fun | .expr (.atom "constraint" :: _) => true | _ => false
+  -- the variables of the input, with their sorts
+  let vars := input.flatMap fun
+    | .expr (.atom "symbols" :: rows) => rows.filterMap fun
+      | .expr [.atom x, .atom "variable", _, _, sort] => some (x, sort)
+      | _ => none
+    | _ => []
   (unintsOf definitions).filter (fun (f, _, _) => !called f) ++ definitions.filterMap fun
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
-      if !called f && constraints.all (parUsesOk f tps 1000) then some (f, ps, ret) else none
+      if !called f && constraints.all (parUsesOk f tps ps vars 1000) then some (f, ps, ret) else none
     | _ => none
 
 /-- The body that `n` checks of refinements of its value wrap, with their variables and predicates,
@@ -5928,7 +5952,15 @@ def readInputKinds (certificate : Sexp) :
             | some (.ADTType a []) => some (.ADTType a [])
             | some (.FunctionType Ts U) => some (plainTy (.FunctionType Ts U))
             | some (.PiType ps U) => some (plainTy (.PiType ps U))
-            | _ => none
+            -- the other sorts that the variables below read
+            | some .CharType => some .CharType
+            | some .UnitType => some .UnitType
+            | some .StringType => some .StringType
+            | some .RoundingModeType => some .RoundingModeType
+            | some (.FPType e w) => some (.FPType e w)
+            | some (.TypeParameter a) => some (.TypeParameter a)
+            | some (.SetType A) => some (varTy (.SetType A))
+            | _ => uninterpTy t b
         match T?, rs.mapM fun (y, p) => do
             let e ← (readExpr c 1000 p).toOption
             if ownOnly [y] e then some (Expr.Let y (.Variable x) e) else none with
