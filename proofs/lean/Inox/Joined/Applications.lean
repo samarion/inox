@@ -5192,12 +5192,10 @@ theorem ctxBound_captured {ps : List Param} {b : Expr} {Γ : List (Id × Ty)}
       · exact absurd rfl hne
       · exact ih hp
 
-/-- The first of environments whose values have the same codes, on both sides. -/
-theorem envRel_self {Q : Ty → Value → Prop} {O : Oracle} {P : Program} {Γ : List (Id × Ty)}
-    {vs1 vs2 : List Binding}
-    (h : EnvRel (fun T a b => Q T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
-    EnvRel (fun T a b => Q T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs1 :=
-  fun x T hx => (h x T hx).imp (fun ⟨a, _, h1, _, h2, _⟩ => ⟨a, a, h1, h1, h2, rfl⟩)
+/-- The first of environments of values of the same classes, on both sides. -/
+theorem envSame_self {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
+    (h : EnvSame O P Γ vs1 vs2) : EnvSame O P Γ vs1 vs1 :=
+  fun x T hx => (h x T hx).imp (fun ⟨a, _, h1, _, h2⟩ => ⟨a, a, h1, h1, .trans h2 (.symm h2)⟩)
     fun h => ⟨h.1, h.1⟩
 
 /-- The second of related environments has values of the variables of which the first has. -/
@@ -14989,7 +14987,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         · have hq : Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) e =
               letsE ((L.sig R).lamDefs c) (.Lambda ps1 b1) := hq
           obtain ⟨hf, m, v', hv', hc⟩ := lamWf_val_inst hO hTW (PerLink.res (L := L)) he hX (hq ▸ hwfE) hb
-            hrel hTy hvE
+            (envSame_self hrel) hTy hvE
           exact h _ hf (hc.trans (H _ (.inl rfl) _ _ (hq ▸ hv')))
       clear hvE hq hTy v
       rcases hren with hren | hren

@@ -144,12 +144,19 @@ def lamBodySteps (R : InputRead) (step : Expr → Step → Expr) (ks ps : List I
         | some p => step b { s with pos := p }
         | none => b)
 
-/-- The types whose values, where they are the same up to the bodies of function values, are the
-same. -/
+mutual
+/-- The types whose values, where they are the same up to the bodies or the names of function
+values, are the same: scalars and tuples of them. -/
 def stepResTy : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TupleType _ => true
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
+  | .TupleType Ts => stepResTys Ts
   | _ => false
+
+def stepResTys : List Ty → Bool
+  | [] => true
+  | T :: Ts => stepResTy T && stepResTys Ts
+end
 
 /-- The bodies that the steps of the simplifications of the input, each of which `step` takes, make
 of the body `b`, under the lets of the variables `ks`, of a lambda of the parameters `ps`. -/
@@ -275,13 +282,13 @@ theorem lamStepAt_runTo (hO : O.Sound) {R : InputRead} {Γ : List (Id × Ty)} {x
   obtain ⟨k, w, hw, hr, ht⟩ := (stepAt_runs hO (P := R.program) h hH (fuel := 0) (by simp)).1 n v hv
   refine ⟨k, w, hw, .inl (sameValTy_same (P := R.program) hT hr ht).symm⟩
 
-theorem lamBodyStep?_runTo (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem lamBodyStep?_runTo (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program)
     {x : Bool} {e e1 : Expr} {s : Step} (h : lamBodyStep? R x e s = some e1) :
     RunTo O R.program E x e e1 := by
   unfold lamBodyStep? at h
   split at h
   · intro fuel env v _ hv
-    obtain ⟨v', hv', hx⟩ := stepV_refines (P := R.program) hO hTW rfl
+    obtain ⟨v', hv', hx⟩ := stepV_refines (P := R.program) hO hRsp hTW rfl
       (by intro h; simp [funEq, InputRead.program, h]) s [] s.pos e e1 h fuel env v (by simp) hv
     exact ⟨fuel, v', hv', .inr ⟨by assumption, hx⟩⟩
   · intro fuel env v _ hv
@@ -305,7 +312,7 @@ theorem lamBodyStep?_runTo (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.pr
         · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
       · cases ht
 
-theorem lamBodyStep_runTo (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem lamBodyStep_runTo (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program)
     (Γ : List (Id × Ty)) (x : Bool) (e : Expr) (s : Step) :
     RunTo O R.program (CtxH O R.program Γ) x e (lamBodyStep R Γ x e s) := by
   unfold lamBodyStep
@@ -315,9 +322,9 @@ theorem lamBodyStep_runTo (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.pro
   | some e1 =>
     rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
     · rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
-      · exact lamBodyStep?_runTo hO hTW h
+      · exact lamBodyStep?_runTo hO hRsp hTW h
       · split at h
-        · exact lamBodyStep?_runTo hO hTW h
+        · exact lamBodyStep?_runTo hO hRsp hTW h
         · cases h
     · exact lamStepAt_runTo hO h
 
@@ -451,13 +458,13 @@ def BodyH (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (c : List Expr) (env
 
 /-- **The steps of the simplification keep the values of the body of a lambda** where its condition
 holds. -/
-theorem runTo_of_simpBodies (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem runTo_of_simpBodies (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program)
     {Γ : List (Id × Ty)} {c : List Expr} {x : Bool} {ks : List Id} {ps : List Param} {b b' : Expr}
     (h : b' ∈ simpBodies R (condStep c (lamBodyStep R Γ x)) ks ps b) :
     RunTo O R.program (BodyH O R.program Γ c) x b b' := by
   obtain ⟨⟨e, ss⟩, -, rfl⟩ := List.mem_map.mp h
   exact lamBodySteps_ind (fun _ => runTo_refl) runTo_trans
-    (condStep_runTo hO (lamBodyStep_runTo hO hTW Γ x) c) ss e b
+    (condStep_runTo hO (lamBodyStep_runTo hO hRsp hTW Γ x) c) ss e b
 
 /-- Where its condition holds, the body has the values of what the steps that also fail where it does
 make of it. -/
@@ -536,12 +543,44 @@ theorem appsTo_of_body (hO : O.Sound) {Γ : List (Id × Ty)} {c : List Expr} {x 
     AppsTo O P (ArgsIn (CtxH O P Γ) ps (.Env tys vs)) x w (.ClosureV ps b' (.Env tys vs)) :=
   fun hA hr => appsTo_of_runTo hO h hw (fun bs hb => ⟨hA bs hb, hc _ bs hb⟩) hr
 
+mutual
+/-- Values of one class of a type of `stepResTy` are the same. -/
+theorem same_stepResTy {cs : List Constructor} {ss : List ADTSort} :
+    ∀ (U : Ty) {r r' : Value}, stepResTy U = true → valTy cs ss U r = true →
+      Inox.Classes.Same r r' → r' = r
+  | U, r, r', hU, hb, hs => by
+    cases U
+    case TupleType Ts =>
+      cases r with
+      | TupleV xs =>
+        obtain ⟨ws, rfl, hw⟩ := Inox.SameValues.same_tuple hs
+        simp only [stepResTy, valTy] at hU hb
+        rw [same_stepResTys Ts hU hb hw]
+      | _ => simp [valTy, baseV] at hb
+    all_goals
+      rcases hs.scalar_or with h | ⟨h1, _⟩
+      · exact h.symm
+      · cases r <;> simp only [Inox.Equivalent.scalar, Bool.true_eq_false] at h1 <;>
+          simp_all [stepResTy, valTy, baseV]
+
+theorem same_stepResTys {cs : List Constructor} {ss : List ADTSort} :
+    ∀ (Ts : List Ty) {xs ws : List Value}, stepResTys Ts = true → valTys cs ss Ts xs = true →
+      List.Forall₂ Inox.Classes.Same xs ws → ws = xs
+  | [], _, _, _, _, .nil => rfl
+  | T :: Ts, x :: xs, w :: ws, hT, hb, .cons h hs => by
+    simp only [stepResTys, valTys, Bool.and_eq_true] at hT hb
+    rw [same_stepResTy T hT.1 hb.1 h, same_stepResTys Ts hT.2 hb.2 hs]
+  | [], _ :: _, _, _, hb, _ => by simp [valTys] at hb
+  | _ :: _, [], _, _, hb, _ => by simp [valTys] at hb
+end
+
 /-- A value of a type of `stepResTy` holds no function values that a step may have changed. -/
 theorem ext_stepResTy {U : Ty} (hU : stepResTy U = true) {r r' : Value} (hr : TR Ws P U r r)
     (h : Ext O P false r r') : r' = r := by
   have hb := tr_valTy_r hr
   cases h with
   | refl => rfl
+  | ev _ _ hs => exact same_stepResTy U hU hb hs
   | _ => cases U <;> simp_all [stepResTy, valTy, baseV]
 
 end

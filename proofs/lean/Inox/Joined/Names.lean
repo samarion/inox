@@ -883,6 +883,52 @@ def dataGuesses (cs : List Constructor) (ss : List ADTSort) (D : List Data) (M :
     | some d => acc ++ [(T, d.name)]
     | none => acc) []
 
+/-- The type parameters in the type `T` of the input, at the same places as datatypes of `D` of one
+constructor with one integer field in the type `T'` of the query: the wrappers of their values, with
+their constructors and datatypes. -/
+def wrapsIn (D : List Data) : Nat → Ty → Ty → List (Id × Id × Id)
+  | 0, _, _ => []
+  | n + 1, T, T' => match T, T' with
+    | .TypeParameter a, .ADTType s [] => match findData D s with
+      | some d => match d.ctors with
+        | [(c, [(_, .IntegerType)])] => [(a, c, s)]
+        | _ => []
+      | none => []
+    | .RefinementType _ T _, T' => wrapsIn D n T T'
+    | .TupleType Ts, .TupleType Ts' => (Ts.zip Ts').flatMap fun (T, T') => wrapsIn D n T T'
+    | .SetType A, .SetType A' => wrapsIn D n A A'
+    | .MapType A B, .MapType A' B' => wrapsIn D n A A' ++ wrapsIn D n B B'
+    | _, _ => []
+
+/-- The types of the fields of the datatype `T` of the input, at its type arguments, with those of the
+datatype `s'` of `D` at the same positions. -/
+def dataFieldTys (cs : List Constructor) (ss : List ADTSort) (D : List Data) (T : Ty) (s' : Id) :
+    List (Ty × Ty) := match T with
+  | .ADTType s tps => match lookup_sort ss s with
+    | .Ok (.Sort _ tparams _ _) => cs.flatMap fun
+      | .Constructor c s0 fs => if s0 != s then [] else
+        match ((sortPairs cs D s s').lookup c).bind (findCtor D) with
+        | some (_, _, fs') => (param_types (Inox.Simplified.substParams (tparams.zip tps) fs)).zip
+            (fs'.map Prod.snd)
+        | none => []
+    | _ => []
+  | _ => []
+
+mutual
+/-- The type parameters in the type `T`. -/
+def tyParsIn : Ty → List Id
+  | .FunctionType Ts U => tyParsInL Ts ++ tyParsIn U
+  | .TupleType Ts | .ADTType _ Ts => tyParsInL Ts
+  | .SetType A | .BagType A | .RefinementType _ A _ => tyParsIn A
+  | .MapType A B => tyParsIn A ++ tyParsIn B
+  | .TypeParameter a => [a]
+  | _ => []
+/-- `tyParsIn` of each type. -/
+def tyParsInL : List Ty → List Id
+  | [] => []
+  | T :: Ts => tyParsIn T ++ tyParsInL Ts
+end
+
 /-- The link of the names `N` of the input with those of the query: the names themselves, and
 what follows from them, the constructors of the sorts of the variables and of their fields, the
 fields of the constructors, the datatypes of the types of the variables and the wrappers of the
@@ -983,27 +1029,34 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     | _, _ => []) R.ctors R.sorts D (R.ctors.length + 1) μ0
   -- the wrappers of the type parameters: of the variables of the query, and of the parameters
   -- and the results of the functions that applications of function values call
-  let wrapOf (T T' : Ty) : Option (Id × Id × Id) := match T, T' with
-    | .TypeParameter a, .ADTType s [] => (findData D s).bind fun d => match d.ctors with
-      | [(c, [(_, .IntegerType)])] => some (a, c, s)
-      | _ => none
-    | _, _ => none
-  -- (and of the elements of sets and the keys and values of maps)
-  let wrapsOf (T T' : Ty) : List (Id × Id × Id) := match T, T' with
-    | .SetType A, .SetType A' => (wrapOf A A').toList
-    | .MapType A B, .MapType A' B' => (wrapOf A A').toList ++ (wrapOf B B').toList
-    | T, T' => (wrapOf T T').toList
+  -- (and of the components of tuples, sets and maps, and of the fields of datatypes)
+  let wrapsOf (T T' : Ty) : List (Id × Id × Id) := wrapsIn D 100 T T'
   let τv := Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
     | some x => ((R.vars.lookup x).map (wrapsOf · T')).getD []
     | none => []
   let τf := N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
     | some (.FunctionType Ts U) => match (freeSigs r).find? (·.name == g) with
-      | some s => ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).filterMap
-          fun (T, T') => wrapOf T T'
+      | some s => ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).flatMap
+          fun (T, T') => wrapsOf T T'
       | none => []
     | _ => []
-  let τ := ((τv ++ τf).eraseDups).map fun (a, c, _) => (a, c)
-  let τs := ((τv ++ τf).eraseDups).map fun (a, _, s) => (a, s)
+  let τd := μ1.flatMap fun (T, s') => (dataFieldTys R.ctors R.sorts D T s').flatMap
+    fun (T, T') => wrapsOf T T'
+  let τq := (τv ++ τf).eraseDups
+  let τq := τq ++ (τd.eraseDups.filter fun (a, _) => τq.all (·.1 != a))
+  -- the other type parameters inside of the types of the variables, whose values the query never has
+  -- by themselves, such as those of the function values that a tuple holds: a wrapper of the query that is of
+  -- none of the above, or one of its own
+  let τfree := ((R.vars.flatMap fun (_, T) => tyParsIn T).eraseDups).filter fun a =>
+    τq.all (·.1 != a)
+  let wfree := D.filterMap fun d => match d.ctors with
+    | [(c, [(_, .IntegerType)])] =>
+      if τq.all (·.2.1 != c) && μ1.all (·.2 != d.name) then some (c, d.name) else none
+    | _ => none
+  let τ := τq.map (fun (a, c, _) => (a, c)) ++ τfree.zipIdx.map fun (a, i) =>
+    (a, ((wfree[i]?).map (·.1)).getD ("wrap$" ++ a))
+  let τs := τq.map (fun (a, _, s) => (a, s)) ++ τfree.zipIdx.filterMap fun (a, i) =>
+    (wfree[i]?).map fun w => (a, w.2)
   -- the types of datatypes that also sets, maps and tuples of the types of variables and of fields are
   -- of: those whose values are lowered by the names of their constructors (`plain`), and those whose
   -- values have the kinds of the types of their fields (`kds`); of one instance, there may be several
