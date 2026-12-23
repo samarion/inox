@@ -49,7 +49,7 @@ theorem plainFuns_sound {C : Coverage} (h : plainFuns C = true) {f : Id} {ks : L
     | some d => simp [hd d hl]
   have hpa : ∀ tps, polyAt C f tps = none := fun tps => by
     unfold polyAt; split
-    · exact polyEntry_none hpo tps
+    · exact polyEntry_none hpo _
     · rfl
   refine ⟨hd, fun tps => ?_⟩
   rcases hf.2 with ht | ht

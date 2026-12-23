@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.Fit
 import Inox.BagInput.FitBase
+import Inox.BagInput.FitPoly
 import Inox.AnnChecks
 
 /-!
@@ -100,6 +101,11 @@ theorem elemsAt_erase (hel : elemsOk C.plain = true) (i : Nat) : erase (elemsAt 
   · exact (elemsAt_ge h).1
 
 /-- The sorts of the input satisfy `EqSorts`, from `fitCheck`. -/
+theorem fitBase_eqSorts {R0 : InputRead} (hf : fitBase C R0 = true) :
+    EqSorts C R0.sorts (eq_sorts R0.ctors R0.sorts true) := by
+  simp only [fitBase, Bool.and_eq_true] at hf
+  exact eqSortsCheck_sound hf.2
+
 theorem fitCheck_eqSorts {R0 : InputRead} (hf : fitCheck C R0 = true) :
     EqSorts C R0.sorts (eq_sorts R0.ctors R0.sorts true) := by
   simp only [fitCheck, Bool.and_eq_true] at hf
@@ -108,6 +114,19 @@ theorem fitCheck_eqSorts {R0 : InputRead} (hf : fitCheck C R0 = true) :
 /-- The part of the hook of a closure without type bindings on the signature, as for pure
 closures: the types of elements of `sigOf C` relate the empty bindings to themselves, the
 configuration fits the program, and the arguments of compared functions are of `ArgTy`. -/
+theorem closureFit_nil_of {R0 : InputRead} (hel : elemsOk C.plain = true)
+    {gt : List Instance} (hF : Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [])
+    {O : Oracle} (hO : O.Sound) :
+    ∃ Te : Nat → Ty → Prop, TysAt O C.names Te (elemsAt C) [] (encTBs C.names []) ∧
+      Fit C.names (sigOf C) Te (K_of C) R0.ctors R0.sorts gt (env_subst O []) ∧
+      ∀ ps : List Param, (param_types ps).all (paramTyOk C.sig) = true →
+        (sigOf C).cmpArgs (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps)))) = true →
+        ArgTy (sigOf C) C.names (fun i T => T = elemsAt C i) (erase (O.resolve [] (.TupleType (param_types ps))))
+          (.tuple (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps))))) :=
+  have hT := tysAt_nil (C := C) hO C.names
+  ⟨teOf C, hT, hF, fun ps hp h => hF.cmp ps hp h O hO _ (elemsAt_erase hel) _ _ hT⟩
+
+/-- `closureFit_nil_of` at the `Fit` of `fit_of`. -/
 theorem closureFit_nil {R0 : InputRead} (hel : elemsOk C.plain = true)
     (hf : fitCheck C R0 = true) {gt : List Instance} (hgt : instances_ok R0.program gt gt = true)
     {O : Oracle} (hO : O.Sound) :
@@ -117,9 +136,7 @@ theorem closureFit_nil {R0 : InputRead} (hel : elemsOk C.plain = true)
         (sigOf C).cmpArgs (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps)))) = true →
         ArgTy (sigOf C) C.names (fun i T => T = elemsAt C i) (erase (O.resolve [] (.TupleType (param_types ps))))
           (.tuple (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps))))) :=
-  have hT := tysAt_nil (C := C) hO C.names
-  have hF := fit_of hel hf hgt
-  ⟨teOf C, hT, hF, fun ps hp h => hF.cmp ps hp h O hO _ (elemsAt_erase hel) _ _ hT⟩
+  closureFit_nil_of hel (fit_of hel hf hgt) hO
 
 end
 

@@ -1074,8 +1074,8 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
   | div {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {c : Inox.Prim.PrimC}
       (ha : Encodes N S Te cl Γ a a' (.prim c) u) (hb : Encodes N S Te cl Γ b b' (.prim c) u) :
       Encodes N S Te cl Γ (.Division a b) (.Division a' b') (.prim c) u
-  | toSigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {w : Int}
-      (ha : Encodes N S Te cl Γ a a' (.prim (.bv false w)) u) :
+  | toSigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {sg : Bool} {w : Int}
+      (ha : Encodes N S Te cl Γ a a' (.prim (.bv sg w)) u) :
       Encodes N S Te cl Γ (.BVUnsignedToSigned a) (.BVUnsignedToSigned a') (.prim (.bv true w)) u
   | strLit {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (cs : List Int)
       (h : valid_chars cs = true) :
@@ -1090,8 +1090,8 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (ha : Encodes N S Te cl Γ a a' (.prim .string) u) (hb : Encodes N S Te cl Γ b b' .int u)
       (hc : Encodes N S Te cl Γ c c' .int u) :
       Encodes N S Te cl Γ (.SubString a b c) (.SubString a' b' c') (.prim .string) u
-  | toUnsigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {w : Int}
-      (ha : Encodes N S Te cl Γ a a' (.prim (.bv true w)) u) :
+  | toUnsigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {sg : Bool} {w : Int}
+      (ha : Encodes N S Te cl Γ a a' (.prim (.bv sg w)) u) :
       Encodes N S Te cl Γ (.BVSignedToUnsigned a) (.BVSignedToUnsigned a') (.prim (.bv false w)) u
   /-- The operators on primitive values, which the encoders keep: their operands are encoded at
   their kinds. -/
@@ -6016,7 +6016,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       cases hR1 with | prim _ _ hc1 =>
       split at hv
       · cases hv
-        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ hc1, fun f hf => by
+        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ (by
+          simp only [Inox.Prim.PrimC.has, decide_eq_true_eq] at hc1 ⊢; exact ⟨trivial, hc1.2⟩), fun f hf => by
           simp only [fevalA, e1 f hf]⟩
       · cases hv
     · cases hv
@@ -6033,7 +6034,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       cases hR1 with | prim _ _ hc1 =>
       split at hv
       · cases hv
-        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ hc1, fun f hf => by
+        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ (by
+          simp only [Inox.Prim.PrimC.has, decide_eq_true_eq] at hc1 ⊢; exact ⟨trivial, hc1.2⟩), fun f hf => by
           simp only [fevalA, e1 f hf]⟩
       · cases hv
     · cases hv

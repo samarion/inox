@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 -- SPDX-License-Identifier: Apache-2.0
 import Inox.BagInput.SolutionAt
+import Inox.BagInput.FitPoly
 import Inox.EncodesCl
 import Inox.TypedEncodes
 
@@ -114,7 +115,7 @@ variable {O : Oracle} {C : Coverage} {R0 : InputRead}
 /-- **What `Funs` assumes of the uninterpreted functions at `sigOf C`**, where the checks hold, the
 interpretations of the input are pure and typed (`InterpsEncodable`), and the encoded program `P`
 interprets the functions as `encInterp`. -/
-theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
+theorem unints_sigOf_fit (hFA : FitAll C R0)
     (hc : unintsAtCheck C R0 = true)
     (hE : InterpsEncodable C R0) {P : Program}
     (hP : ∀ f ps b', (∃ u ∈ C.sig.unint, u.1 = f) → encInterp C R0 f = some (.Interpretation f [] ps b') → InterpIn f [] ps b' P) :
@@ -134,7 +135,7 @@ theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true
       cases kindEq_eq hk'
       obtain ⟨ps, b, gt, hl, hE⟩ := hE f [] ks k hm T hT
       obtain ⟨hgt, -, hty, hg, hbo⟩ := interpInsts_spec hE
-      have hF := fit_of hel hfit hgt
+      have hF := hFA _ hgt
       have he := enc_encodes_ctx hF hty hg hbo
       rw [pkind_kind C _ _ hk] at he
       have hΓ : ctxKinds (K_of C) (interpCtx T ps) = fun x => (ps.zip ks).lookup x := by
@@ -155,6 +156,14 @@ theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true
     · cases hck
   · cases hck
 
+
+/-- `unints_sigOf_fit` at the `Fit` of `fit_of`. -/
+theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
+    (hc : unintsAtCheck C R0 = true)
+    (hE : InterpsEncodable C R0) {P : Program}
+    (hP : ∀ f ps b', (∃ u ∈ C.sig.unint, u.1 = f) → encInterp C R0 f = some (.Interpretation f [] ps b') → InterpIn f [] ps b' P) :
+    UnintsAt C R0.program P (elemsAt C) :=
+  unints_sigOf_fit (fitAll_of hel hfit) hc hE hP
 end
 
 end Inox.BagInput

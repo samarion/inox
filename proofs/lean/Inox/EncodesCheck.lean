@@ -1599,7 +1599,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
   | cl, Γ, .Division a b, .Division a' b', .prim c, u =>
     encodesCheck N S Te g cl Γ a a' (.prim c) u && encodesCheck N S Te g cl Γ b b' (.prim c) u
   | cl, Γ, .BVUnsignedToSigned a, .BVUnsignedToSigned a', .prim (.bv true w), u =>
-    encodesCheck N S Te g cl Γ a a' (.prim (.bv false w)) u
+    encodesCheck N S Te g cl Γ a a' (.prim (.bv (bvSign (g Γ a)) w)) u
   | _, _, .StringLiteral cs, .StringLiteral cs', .prim .string, _ => cs == cs' && valid_chars cs
   | cl, Γ, .StringConcat a b, .StringConcat a' b', .prim .string, u =>
     encodesCheck N S Te g cl Γ a a' (.prim .string) u && encodesCheck N S Te g cl Γ b b' (.prim .string) u
@@ -1608,7 +1608,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
     encodesCheck N S Te g cl Γ a a' (.prim .string) u && encodesCheck N S Te g cl Γ b b' .int u &&
       encodesCheck N S Te g cl Γ c c' .int u
   | cl, Γ, .BVSignedToUnsigned a, .BVSignedToUnsigned a', .prim (.bv false w), u =>
-    encodesCheck N S Te g cl Γ a a' (.prim (.bv true w)) u
+    encodesCheck N S Te g cl Γ a a' (.prim (.bv (bvSign (g Γ a)) w)) u
   | _, _, .CharLiteral c, .CharLiteral c', .prim .char, _ => c == c' && decide (0 ≤ c ∧ c < 65536)
   | _, _, .UnitLiteral, .UnitLiteral, .prim .unit, _ => true
   | _, _, .FPLiteral e sg b, .FPLiteral e' sg' b', .prim (.fp e2 sg2), _ =>
