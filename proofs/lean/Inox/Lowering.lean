@@ -399,11 +399,17 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
 
 /-- The calls of the typing symbols (`typingFnName`) of the variables `bs` of a quantifier whose
 sorts are refined somewhere, such as `(! Int :var y :restrict (> y 0))` or
-`(List (! Int :var y :restrict (> y 0)))`: the quantifier is over the values of these types only,
-as Inox means it, and its body is guarded by them. -/
+`(List (! Int :var y :restrict (> y 0)))`, or have tuples, sets or maps in them but no function
+values, such as `(Set Int)`: the quantifier is over the values of these types only, as Inox means
+it, and its body is guarded by them. Not every value of the sort of such a type is the lowering of
+one of the type, such as a set of elements of a refined type, so that the link reads the guard as
+the typing of the type (`Inox.Joined.Link.tys`). The parameters of function types are left
+unguarded: the link reads them by the codes that the dispatcher of their type applies. -/
 def typingGuard (bs : List (String × Sexp)) : Option Sexp :=
+  let guarded (s : Sexp) : Bool := (atomsS s).any (· == ":restrict") ||
+    (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
   match bs.filterMap fun (x, s) =>
-      if (atomsS s).contains ":restrict" then some (app (typingFnName s) [.atom x]) else none with
+      if guarded s then some (app (typingFnName s) [.atom x]) else none with
   | [] => none
   | [g] => some g
   | gs => some (app "and" gs)
