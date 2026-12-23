@@ -429,16 +429,23 @@ variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value 
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
 
 variable (O Ps P N R E T0 Ko S) in
-/-- What the proof reads of the answers `qa` of the input at a step and of the answers `qa'` of the
-encoded program: `qa'` agrees with determination, `qa` answers equivalent questions alike, a truth
-that `qa` doesn't give its default has encoded truths that `qa'` answers alike, and `qa` answers
-the typings and the equalities as determination does, and `false` where it doesn't. -/
+/-- What the proof reads of the answers `qa` of the input and `qa'` of the encoded program: both
+answer equivalent questions alike and the typings and the equalities as determination does, a
+truth that `qa` doesn't give its default has encoded truths that `qa'` answers alike, and `qa`
+types parameters only where determination does. -/
 structure StepProps (qa qa' : Question → Bool) (β fa : Bool) : Prop where
-  cons : O.ConsistentC qa'
+  cons : Respecting SQ qa' ∧ ∀ r γ, qaux r = true → O.DetC SQ r γ → qa' r = γ
   resp : Respecting SQ qa
   truth : ∀ {r r'}, QRel O Ps P N R E T0 Ko S r r' → qa r = dflt β fa r ∨ qa' r' = qa r
   aux : ∀ {r γ}, qaux r = true → O.DetC SQ r γ → qa r = γ
-  auxNone : ∀ {r}, qaux r = true → (¬∃ γ, O.DetC SQ r γ) → qa r = false
+  paramsT : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}
+    {ks : List Kind}, TysAt O N Te T0 tys tys' → ParamsOk S N Te true ps ps' ks →
+    ∀ {vars : List Binding} {vs : List Value}, qa (.params_have_types Ps (.Env tys vars) vs ps) = true →
+      O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) true
+  paramsU : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps : List Param},
+    TysAt O N Te T0 tys tys' → (∀ p ∈ ps, Inhab S Te (Inox.Typing.paramTy p)) →
+    ∀ {vars : List Binding} {vs : List Value}, qa (.params_have_types Ps (.Env tys vars) vs ps) = true →
+      O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) true
 
 theorem stepProps (hrhs : ∀ q q' qa, SQ q q' → Respecting SQ qa → O.rhsWith qa q = O.rhsWith qa q')
     {Ec : Question → Bool → Prop} (hE : ClassFun SQ Ec)
@@ -446,18 +453,30 @@ theorem stepProps (hrhs : ∀ q q' qa, SQ q q' → Respecting SQ qa → O.rhsWit
     (hqa' : O.ConsistentC qa') :
     StepProps O Ps P N R E T0 Ko S (stepAnswers O Ec β fa) qa' β fa := by
   have hs := stepAnswers_spec hrhs hE β fa
-  refine ⟨hqa', hs.1, fun hq => sim hrhs hE hM β fa hqa' hq, fun {r γ} hx hd => ?_,
-    fun {r} hx hd => ?_⟩
+  have hT : ∀ {env vs ps}, stepAnswers O Ec β fa (.params_have_types Ps env vs ps) = true →
+      O.DetC SQ (.params_have_types Ps env vs ps) true := by
+    intro env vs ps h
+    by_cases hd : ∃ γ, O.DetC SQ (.params_have_types Ps env vs ps) γ
+    · obtain ⟨γ, hγ⟩ := hd
+      by_cases hn : ∃ r0 γ0, SQ r0 (.params_have_types Ps env vs ps) ∧ Ec r0 γ0
+      · obtain ⟨r0, γ0, h0, he⟩ := hn
+        rw [← hs.1 _ _ h0, hs.2.1 _ _ he] at h
+        subst h
+        exact (hM r0 _ he).1.inv hrhs h0
+      · rw [stepAnswers_aux hrhs hE β fa hn rfl hγ] at h
+        subst h; exact hγ
+    · by_cases hn : ∃ r0 γ0, SQ r0 (.params_have_types Ps env vs ps) ∧ Ec r0 γ0
+      · obtain ⟨r0, γ0, h0, he⟩ := hn
+        exact (hd ⟨γ0, (hM r0 γ0 he).1.inv hrhs h0⟩).elim
+      · rw [stepAnswers_aux_none hrhs hE β fa hn hd] at h
+        simp [dflt] at h
+  refine ⟨⟨hqa'.1, fun r γ _ h => hqa'.2 r γ h⟩, hs.1, fun hq => sim hrhs hE hM β fa hqa' hq,
+    fun {r γ} hx hd => ?_, fun _ _ _ _ h => hT h, fun _ _ _ _ h => hT h⟩
   · by_cases hn : ∃ r0 γ0, SQ r0 r ∧ Ec r0 γ0
     · obtain ⟨r0, γ0, h0, he⟩ := hn
       rw [← hs.1 _ _ h0, hs.2.1 _ _ he]
       exact Oracle.DetC.classFun sq_equivalence hrhs (hM r0 γ0 he).1 h0 hd
     · exact stepAnswers_aux hrhs hE β fa hn hx hd
-  · by_cases hn : ∃ r0 γ0, SQ r0 r ∧ Ec r0 γ0
-    · obtain ⟨r0, γ0, h0, he⟩ := hn
-      exact (hd ⟨γ0, (hM r0 γ0 he).1.inv hrhs h0⟩).elim
-    · rw [stepAnswers_aux_none hrhs hE β fa hn hd]
-      cases r <;> simp_all [qaux, dflt]
 
 end Props
 
@@ -863,7 +882,7 @@ theorem ext_eq (hH : Hyps O Ps P N R E T0 Ko S) (hP : StepProps O Ps P N R E T0 
     (hb : Rel O P N R E T0 Ko S k b b') :
     qa (.ext_equal Ps a b) = qa' (.ext_equal P a' b') := by
   obtain ⟨γ, d1, d2⟩ := hH.ext hc ha hb
-  rw [hP.aux rfl d1, hP.cons.2 _ _ d2]
+  rw [hP.aux rfl d1, hP.cons.2 _ _ rfl d2]
 
 omit hB hSo hF hasms in
 theorem member_eq (hH : Hyps O Ps P N R E T0 Ko S) (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
@@ -1055,22 +1074,10 @@ theorem prop_sim (hH : Hyps O Ps P N R E T0 Ko S) (hP : StepProps O Ps P N R E T
     exact Sim.refl _ _)
 
 omit hB hSo hF hasms in
-theorem detC_of_aux (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa) {r : Question}
-    (hx : qaux r = true) (h : qa r = true) : O.DetC SQ r true := by
-  by_cases hd : ∃ γ, O.DetC SQ r γ
-  · obtain ⟨γ, hγ⟩ := hd
-    have := hP.aux hx hγ
-    rw [h] at this
-    subst this
-    exact hγ
-  · rw [hP.auxNone hx hd] at h
-    cases h
-
-omit hB hSo hF hasms in
 theorem detC_of_cons (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa) {r : Question}
-    (hd : ∃ γ, O.DetC SQ r γ) (h : qa' r = true) : O.DetC SQ r true := by
+    (hx : qaux r = true) (hd : ∃ γ, O.DetC SQ r γ) (h : qa' r = true) : O.DetC SQ r true := by
   obtain ⟨γ, hγ⟩ := hd
-  have := hP.cons.2 _ _ hγ
+  have := hP.cons.2 _ _ hx hγ
   rw [h] at this
   subst this
   exact hγ
@@ -1144,8 +1151,8 @@ theorem forall_holds_sim (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .Tot
       rw [rhs_forall_holds hFt'] at h
       rw [rhs_forall_holds hFt]
       intro vs hvs
-      obtain ⟨vs', hd', hRv⟩ := P3.2.1 vs (detC_of_aux hP rfl hvs)
-      obtain ⟨bs', hbs', hh', hv'⟩ := h vs' (hP.cons.2 _ _ hd')
+      obtain ⟨vs', hd', hRv⟩ := P3.2.1 vs (hP.paramsT hE.1 hk hvs)
+      obtain ⟨bs', hbs', hh', hv'⟩ := h vs' (hP.cons.2 _ _ rfl hd')
       obtain ⟨bs, hbs⟩ := bind_len (param_ids ps) vs (by
         rw [← (paramsOk_ids hk).1, bind_all_len hbs', rel_tuple_len hRv])
       have hE' := used_alike hk hE hRv hbs hbs'
@@ -1164,7 +1171,7 @@ theorem forall_holds_sim (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .Tot
       rw [rhs_forall_holds hFt] at h
       rw [rhs_forall_holds hFt']
       intro vs' hvs'
-      obtain ⟨vs, hd, hRv⟩ := P3.2.2 vs' (detC_of_cons hP (P3.1 vs') hvs')
+      obtain ⟨vs, hd, hRv⟩ := P3.2.2 vs' (detC_of_cons hP rfl (P3.1 vs') hvs')
       obtain ⟨bs, hbs, hh, hv⟩ := h vs (hP.aux rfl hd)
       obtain ⟨bs', hbs', -, -⟩ := rel_bind_app vars vars' hRv hbs
       rw [← (paramsOk_ids hk).1] at hbs'
@@ -1191,9 +1198,9 @@ theorem forall_holds_sim (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .Tot
       rw [rhs_forall_holds hFt'] at h
       rw [rhs_forall_holds hFt]
       intro vs hvs
-      have hd := detC_of_aux hP rfl hvs
+      have hd := hP.paramsU hE.1 hps hvs
       obtain ⟨vs', hd'⟩ := U.2.2.1
-      obtain ⟨bs', hbs', hh', hv'⟩ := h vs' (hP.cons.2 _ _ hd')
+      obtain ⟨bs', hbs', hh', hv'⟩ := h vs' (hP.cons.2 _ _ rfl hd')
       obtain ⟨bs, hbs⟩ := bind_len (param_ids ps) vs (by rw [param_ids_len, U.2.2.2.1 vs hd])
       have hE' := unused_alike hE hbs hbs'
       have g1 := agree_inst (tys := tys) hbs h1
@@ -1211,7 +1218,7 @@ theorem forall_holds_sim (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .Tot
       rw [rhs_forall_holds hFt] at h
       rw [rhs_forall_holds hFt']
       intro vs' hvs'
-      have hd' := detC_of_cons hP (U.1 vs') hvs'
+      have hd' := detC_of_cons hP rfl (U.1 vs') hvs'
       obtain ⟨vs, hd⟩ := U.2.1
       obtain ⟨bs, hbs, hh, hv⟩ := h vs (hP.aux rfl hd)
       obtain ⟨bs', hbs'⟩ := bind_len (param_ids ps) vs' (by rw [param_ids_len, U.2.2.2.2 vs' hd'])
@@ -1252,7 +1259,7 @@ theorem forall_fails_sim (hH : Hyps O Ps P N R E T0 Ko S)
     · apply Sim.of_up
       rw [rhs_forall_fails, rhs_forall_fails]
       rintro ⟨vs', bs', hvs', hbs', hf'⟩
-      obtain ⟨vs, hd, hRv⟩ := P3.2.2 vs' (detC_of_cons hP (P3.1 vs') hvs')
+      obtain ⟨vs, hd, hRv⟩ := P3.2.2 vs' (detC_of_cons hP rfl (P3.1 vs') hvs')
       obtain ⟨bs, hbs⟩ := bind_len (param_ids ps) vs (by
         rw [← (paramsOk_ids hk).1, bind_all_len hbs', rel_tuple_len hRv])
       have hE' := used_alike hk hE hRv hbs hbs'
@@ -1264,11 +1271,11 @@ theorem forall_fails_sim (hH : Hyps O Ps P N R E T0 Ko S)
     · apply Sim.of_down
       rw [rhs_forall_fails, rhs_forall_fails]
       rintro ⟨vs, bs, hvs, hbs, hf⟩
-      obtain ⟨vs', hd', hRv⟩ := P3.2.1 vs (detC_of_aux hP rfl hvs)
+      obtain ⟨vs', hd', hRv⟩ := P3.2.1 vs (hP.paramsT hE.1 hk hvs)
       obtain ⟨bs', hbs', -, -⟩ := rel_bind_app vars vars' hRv hbs
       rw [← (paramsOk_ids hk).1] at hbs'
       have hE' := used_alike hk hE hRv hbs hbs'
-      refine ⟨vs', bs', hP.cons.2 _ _ hd', hbs', ?_⟩
+      refine ⟨vs', bs', hP.cons.2 _ _ rfl hd', hbs', ?_⟩
       rcases hP.truth (.fails ⟨Te, _, kb, _, _, _, hb, by simpa using hkb.strict (.inr rfl), hE',
         agree_inst (tys := tys) hbs h1, agree_inst (tys := tys') hbs' h2⟩) with e | e
       · rw [e] at hf; cases hf
@@ -1297,7 +1304,7 @@ theorem forall_fails_sim (hH : Hyps O Ps P N R E T0 Ko S)
       obtain ⟨vs', hd'⟩ := U.2.2.1
       obtain ⟨bs', hbs'⟩ := bind_len (param_ids ps) vs' (by rw [param_ids_len, U.2.2.2.2 vs' hd'])
       have hE' := unused_alike hE hbs hbs'
-      refine ⟨vs', bs', hP.cons.2 _ _ hd', hbs', ?_⟩
+      refine ⟨vs', bs', hP.cons.2 _ _ rfl hd', hbs', ?_⟩
       rcases hP.truth (.fails ⟨Te, _, kb, _, _, _, hb, by simpa using hkb.strict (.inr rfl), hE',
         agree_inst (tys := tys) hbs h1, agree_inst (tys := tys') hbs' h2⟩) with e | e
       · rw [e] at hf; cases hf
