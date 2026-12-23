@@ -20,6 +20,8 @@ namespace Inox.Lowered
 
 open Inox.Semantics
 
+variable {Gs : Graph}
+
 section
 variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
   {lc : List Param → Expr → Option Id} {M : List (Id × List Ty × Id)}
@@ -64,8 +66,8 @@ any of them. -/
 theorem forall_guarded_true (hO : O.Sound) (hpf : partialFns Ps = false) {fuel fuel' : Int} {env : Env} {ps : List Param}
     {es : List Expr} {k : Nat} {bs : List Expr} {c : Expr}
     (hbs : ∀ b ∈ bs, b ∈ topAnds k (.And es)) (hc : c ∈ topAnds k (.And es))
-    (h : ftruth noGraph O Ps fuel env (.Forall ps (.And es)) = .Ok true) :
-    ftruth noGraph O Ps fuel' env (.Forall ps (guarded bs c)) = .Ok true := by
+    (h : ftruth Gs O Ps fuel env (.Forall ps (.And es)) = .Ok true) :
+    ftruth Gs O Ps fuel' env (.Forall ps (guarded bs c)) = .Ok true := by
   rw [ftruthA] at h ⊢
   split at h
   · next r hr =>
@@ -79,10 +81,10 @@ theorem forall_guarded_true (hO : O.Sound) (hpf : partialFns Ps = false) {fuel f
       simp only [ftinstanceA] at hm ⊢
       split at hm
       · next bs' hbs' =>
-        have hb : fevalA (asmC noGraph O Ps) noGraph O Ps m (.Env tys (append_env bs' vars))
+        have hb : fevalA (asmC Gs O Ps) Gs O Ps m (.Env tys (append_env bs' vars))
             (.And es) = .Ok (.BoolV true) := by
           rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm])] at hm
-          cases hv : fevalA (asmC noGraph O Ps) noGraph O Ps m (.Env tys (append_env bs' vars))
+          cases hv : fevalA (asmC Gs O Ps) Gs O Ps m (.Env tys (append_env bs' vars))
             (.And es) with
           | Ok v =>
             obtain ⟨b, rfl⟩ := feval_andA_bool (by rw [fevalA] at hv; exact hv)
@@ -111,10 +113,10 @@ theorem feval_boolA_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel 
 
 /-- A conjunction that holds evaluates to `true`. -/
 theorem and_holds_true {m : Int} {E : Env} {es : List Expr}
-    (hm : ftruth noGraph O Ps m E (.And es) = .Ok true) :
-    feval noGraph O Ps m E (.And es) = .Ok (.BoolV true) := by
+    (hm : ftruth Gs O Ps m E (.And es) = .Ok true) :
+    feval Gs O Ps m E (.And es) = .Ok (.BoolV true) := by
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm])] at hm
-  cases hv : feval noGraph O Ps m E (.And es) with
+  cases hv : feval Gs O Ps m E (.And es) with
   | Ok v =>
     obtain ⟨b, rfl⟩ := feval_andA_bool (by rw [fevalA] at hv; exact hv)
     rw [hv] at hm
@@ -258,30 +260,30 @@ values of the first conjunct are Booleans. -/
 theorem forall_prefix_true (hO : O.Sound) {fuel fuel' : Int} {env : Env} {ps : List Param}
     {es : List Expr} {k : Nat} {pre post : List Expr} {c : Expr}
     (hs : topAnds k (.And es) = pre ++ c :: post)
-    (hb : pre = [] → ∀ (m : Int) (E : Env) v, feval noGraph O Ps m E c = .Ok v → ∃ b, v = .BoolV b)
-    (h : ftruth noGraph O Ps fuel env (.Forall ps (.And es)) = .Ok true) :
-    ftruth noGraph O Ps fuel' env (.Forall ps (guarded pre c)) = .Ok true := by
+    (hb : pre = [] → ∀ (m : Int) (E : Env) v, feval Gs O Ps m E c = .Ok v → ∃ b, v = .BoolV b)
+    (h : ftruth Gs O Ps fuel env (.Forall ps (.And es)) = .Ok true) :
+    ftruth Gs O Ps fuel' env (.Forall ps (guarded pre c)) = .Ok true := by
   rw [Inox.FMono.ftruth_forall] at h ⊢
   rw [Inox.FLocal.asmC_true_iff hO] at h ⊢
   intro vs hvs hns
   cases env with
   | Env tys vars =>
-  by_cases hst : ∃ m, finstance noGraph O Ps m (.Env tys vars) ps vs (.And es) = .Stuck
+  by_cases hst : ∃ m, finstance Gs O Ps m (.Env tys vars) ps vs (.And es) = .Stuck
   · obtain ⟨m, hm⟩ := hst
     simp only [finstanceA] at hm
     split at hm
     · next bs' hbs' =>
-      have hbo : feval_boolA (asmC noGraph O Ps) noGraph O Ps m
+      have hbo : feval_boolA (asmC Gs O Ps) Gs O Ps m
           (.Env tys (append_env bs' vars)) (.And es) = .Stuck := by
         unfold feval_boolA; rw [hm]
       obtain ⟨pre1, d, post1, he, hp, hd⟩ := topAnds_stuck k hbo
-      have stuckAt : fevalA (asmC noGraph O Ps) noGraph O Ps m (.Env tys (append_env bs' vars))
+      have stuckAt : fevalA (asmC Gs O Ps) Gs O Ps m (.Env tys (append_env bs' vars))
           (guarded pre c) = .Stuck → partialFns Ps = false := fun hgs => by
         rcases Bool.eq_false_or_eq_true (partialFns Ps) with hpp | hpp
         · exact absurd ⟨m, by simp only [finstanceA, hbs']; exact hgs⟩ (hns hpp ⟨bs', hbs'⟩)
         · exact hpp
       have total : partialFns Ps = false →
-          ∃ m, ftinstance noGraph O Ps m (.Env tys vars) ps vs (guarded pre c) = .Ok true := by
+          ∃ m, ftinstance Gs O Ps m (.Env tys vars) ps vs (guarded pre c) = .Ok true := by
         intro hpf
         have h1 := forall_guarded_true (fuel := fuel) (fuel' := fuel) (env := .Env tys vars) hO hpf
           (bs := pre) (c := c) (k := k) (es := es) (ps := ps)
@@ -325,10 +327,10 @@ theorem passume_true (hO : O.Sound) {env' : Env} {q : Expr}
 
 /-- What `lowerQuant` lowers a quantifier to holds where the quantifier does. -/
 theorem lowerQuant_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hCS : TruthSound S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound S M Γ O Ps env G P env')
-    (hRS : RefTruthSound rf Γ O Ps env G P env') {ps : List Param} {g : Expr} {xs : List Id}
+    (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound Gs S M Γ O Ps env G P env')
+    (hRS : RefTruthSound Gs rf Γ O Ps env G P env') {ps : List Param} {g : Expr} {xs : List Id}
     {q : Expr} (h : lowerQuant S lc M rf n Γ ps g xs = some q) {fuel : Int}
-    (hg : ftruth noGraph O Ps fuel env (.Forall ps g) = .Ok true) :
+    (hg : ftruth Gs O Ps fuel env (.Forall ps g) = .Ok true) :
     ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' q = .Ok true := by
   unfold lowerQuant at h
   rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
@@ -437,8 +439,8 @@ theorem from_some_fuel {Q : Int → Expr → Prop} :
 
 /-- Where a quantifier without parameters holds, so does its body. -/
 theorem forall_nil_true (hO : O.Sound) (hpf : partialFns Ps = false) {fuel : Int} {env : Env} {g : Expr}
-    (h : ftruth noGraph O Ps fuel env (.Forall [] g) = .Ok true) :
-    ∃ m : Int, ftruth noGraph O Ps m env g = .Ok true := by
+    (h : ftruth Gs O Ps fuel env (.Forall [] g) = .Ok true) :
+    ∃ m : Int, ftruth Gs O Ps m env g = .Ok true := by
   rw [ftruthA] at h
   split at h
   · next r hr =>
@@ -454,17 +456,17 @@ theorem forall_nil_true (hO : O.Sound) (hpf : partialFns Ps = false) {fuel : Int
 holds at each instance of the quantifier. -/
 theorem lowerConj_true (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
     {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hCS : TruthSound S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound S M Γ O Ps env G P env')
-    (hRS : RefTruthSound rf Γ O Ps env G P env') (hL : LowSound S Γ O Ps env G P env')
+    (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound Gs S M Γ O Ps env G P env')
+    (hRS : RefTruthSound Gs rf Γ O Ps env G P env') (hL : LowSound Gs S Γ O Ps env G P env')
     {bl : Expr → Bool} (hbl : ∀ e, bl e = true → ∀ (fuel : Int) (E : Env) v,
-      feval noGraph O Ps fuel E e = .Ok v → ∃ b, v = .BoolV b)
+      feval Gs O Ps fuel E e = .Ok v → ∃ b, v = .BoolV b)
     {ps : List Param} {g q r : Expr} (h : lowerConj S lc M rf bl n Γ ps g q = some r) {fuel : Int}
-    (hg : ftruth noGraph O Ps fuel env (.Forall ps g) = .Ok true) :
+    (hg : ftruth Gs O Ps fuel env (.Forall ps g) = .Ok true) :
     ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' r = .Ok (.BoolV true) := by
   unfold lowerConj at h
   split at h
   · next qs _ _ =>
-    have key : ∀ ks : List Param, (∃ m : Int, ftruth noGraph O Ps m env (.Forall ks g) = .Ok true) →
+    have key : ∀ ks : List Param, (∃ m : Int, ftruth Gs O Ps m env (.Forall ks g) = .Ok true) →
         ((lowerQuant S lc M rf n Γ ks g (param_ids qs)).bind
           fun r => some (Expr.PropAssume r (.BooleanLiteral true))) = some r →
         ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' r = .Ok (.BoolV true) := by
@@ -497,12 +499,12 @@ theorem lowerConj_true (hO : O.Sound) (hpf : S.isPartial = false → partialFns 
 given that of the quantifiers that `lowerHolds` lowers. -/
 theorem splitRf_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
     {hint : Expr → Option Expr} {mt : Expr → Expr → Bool}
-    (hCS : TruthSound S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound S M Γ O Ps env G P env')
-    (hRS : RefTruthSound rf Γ O Ps env G P env') (hL : LowSound S Γ O Ps env G P env')
+    (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound Gs S M Γ O Ps env G P env')
+    (hRS : RefTruthSound Gs rf Γ O Ps env G P env') (hL : LowSound Gs S Γ O Ps env G P env')
     {PW : Program} (hTW : O.TypingWF PW) {bl : Expr → Bool}
     (hbl : ∀ e, bl e = true → ∀ (fuel : Int) (E : Env) v,
-      feval noGraph O Ps fuel E e = .Ok v → ∃ b, v = .BoolV b) :
-    RefTruthSound (splitRf S lc M rf bl n hint mt) Γ O Ps env G P env' := by
+      feval Gs O Ps fuel E e = .Ok v → ∃ b, v = .BoolV b) :
+    RefTruthSound Gs (splitRf S lc M rf bl n hint mt) Γ O Ps env G P env' := by
   intro ps b xs q h fuel hb
   unfold splitRf at h
   split at h
@@ -511,7 +513,7 @@ theorem splitRf_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns P
     · next hc =>
       obtain ⟨rs, hrs, rfl⟩ := Option.map_eq_some_iff.mp h
       have hall : ∀ r ∈ rs, ∃ g q0, lowerConj S lc M rf bl n Γ ps g q0 = some r ∧
-          ftruth noGraph O Ps fuel env (.Forall ps g) = .Ok true := by
+          ftruth Gs O Ps fuel env (.Forall ps g) = .Ok true := by
         intro r hr
         cases hp : S.isPartial with
         | false =>
@@ -541,8 +543,8 @@ theorem splitRf_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns P
 /-- `RefTruthSound` of `rf` where no type parameter is in scope, and of nothing elsewhere. -/
 theorem tenvRf_sound {rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr}
     {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (h : S.tenv = [] → RefTruthSound (rfm S) Γ O Ps env G P env') :
-    RefTruthSound (fun Γ ps b xs => if S.tenv.isEmpty then rfm S Γ ps b xs else none)
+    (h : S.tenv = [] → RefTruthSound Gs (rfm S) Γ O Ps env G P env') :
+    RefTruthSound Gs (fun Γ ps b xs => if S.tenv.isEmpty then rfm S Γ ps b xs else none)
       Γ O Ps env G P env' := by
   intro qs b xs q hq
   split at hq
@@ -558,16 +560,16 @@ theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps
     {rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr}
     (hIn : ∀ f tps es ps qs b tparams fuel, S.inl f = some (ps, .Forall qs b) →
       S.inlT f = some tparams → TysAt S.tenv tps tps →
-      ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
-      ∃ E m, ftruth noGraph O Ps m E (.Forall qs b) = .Ok true ∧
-        TruthSound (S.at (tparams.zip tps)) (inlineCtx Γ ps es) O Ps E G P env' ∧
+      ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
+      ∃ E m, ftruth Gs O Ps m E (.Forall qs b) = .Ok true ∧
+        TruthSound Gs (S.at (tparams.zip tps)) (inlineCtx Γ ps es) O Ps E G P env' ∧
         ((S.at (tparams.zip tps)).tenv = [] →
-          DataTruthSound (S.at (tparams.zip tps)) M (inlineCtx Γ ps es) O Ps E G P env' ∧
-          RefTruthSound (rfm (S.at (tparams.zip tps))) (inlineCtx Γ ps es) O Ps E G P env') ∧
-        LowSound (S.at (tparams.zip tps)) (inlineCtx Γ ps es) O Ps E G P env')
+          DataTruthSound Gs (S.at (tparams.zip tps)) M (inlineCtx Γ ps es) O Ps E G P env' ∧
+          RefTruthSound Gs (rfm (S.at (tparams.zip tps))) (inlineCtx Γ ps es) O Ps E G P env') ∧
+        LowSound Gs (S.at (tparams.zip tps)) (inlineCtx Γ ps es) O Ps E G P env')
     (hbl : ∀ e, bl e = true → ∀ (fuel : Int) (E : Env) v,
-      feval noGraph O Ps fuel E e = .Ok v → ∃ b, v = .BoolV b) :
-    CallRefSound (callRc lc M rfm bl n hint mt) S Γ O Ps env G P env' := by
+      feval Gs O Ps fuel E e = .Ok v → ∃ b, v = .BoolV b) :
+    CallRefSound Gs (callRc lc M rfm bl n hint mt) S Γ O Ps env G P env' := by
   intro f tps es ps qs b tparams xs q hf ht hθ h fuel he
   obtain ⟨E, m, hb, hCS', hDR, hL'⟩ := hIn f tps es ps qs b tparams fuel hf ht hθ he
   unfold callRc at h

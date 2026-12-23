@@ -44,19 +44,37 @@ def lamRef (R : InputRead) (L : Link) (D : List Data) (c : Id) (C : Ty) : Option
     ⟨[], [], .UConst (nm c) (trT D C), if clo then .fn h ps.length else .code h,
       erase (L.dTy R h), C⟩
 
+/-- The applications of the lambda that the variable `c` of the query names have values, at arguments of
+the erasures of the types of the parameters of `T`: these are integers and Booleans, and the body of
+the lambda is of a kind (`kindE`). -/
+def lamDetB (R : InputRead) (L : Link) (c : Id) (T : Ty) : Bool :=
+  match lamInfo L c, fnParts T with
+  | some (_, qs, b, _), some (ps, _, _) => match kindsOf (erase_params ps) with
+    | some ks => decide ((param_ids qs).length = ks.length) &&
+        (kindE (fkOf false R.program) ((param_ids qs).zip ks ++
+          capKinds ((L.sig R).lamKind c) (lamCaps L c)) b).isSome
+    | none => false
+  | _, _ => false
+
 /-- The variables of the query that name lambdas of the input whose closures Inox types whatever their
-bodies are, at the types of the closures. -/
-def clLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List TRef :=
+bodies are, at the types of the closures, with the types of parameters at which the applications of these
+have values (`lamDetB`). -/
+def clLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
   (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).filterMap fun (c, _) =>
     match (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup c with
     | some C => if lamRefB R { L0 with ur := [] } c && lamRefB R (L0.withRefs R r) c then
-        lamRef R L0 (dataOf r) c C else none
+        (lamRef R L0 (dataOf r) c C).map (·, lamDetB R L0 c) else none
     | none => none
 
-/-- The variables of the query that name lambdas of the input, at the types of their closures. Under
-total functions Inox types a closure where its applications have values (`valLamRefs`). -/
+/-- The variables of the query that name lambdas of the input, at the types of their closures, with
+the types of parameters at which the applications of these have values. Under total functions Inox types a
+closure where its applications have values (`valLamRefs`). -/
+def lamRefsD (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
+  clLamRefs R r L0 ++ if R.total then (valLamRefs R r L0).map (·, fun _ => false) else []
+
+/-- The variables of the query that name lambdas of the input, at the types of their closures. -/
 def lamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List TRef :=
-  clLamRefs R r L0 ++ if R.total then valLamRefs R r L0 else []
+  (lamRefsD R r L0).map Prod.fst
 
 theorem lamRefB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamRefB R (L.withInBs bs) = lamRefB R L := by
@@ -67,8 +85,67 @@ theorem lamRefB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
   simp only [lamRefB, Link.capOk, h]
   rfl
 
-/-- The variables of the query that name lambdas hold function values of the types of `clLamRefs`. -/
-theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps}
+/-- The terms of `ps` hold function values of their types, whose applications have values at arguments of
+the erasures of the types of the parameters that `ps` says. -/
+def FnRefsOk (D : List Data) (O : Oracle) [Inox.Bridge.FunTyping] (Ps : Program) (K : CMap)
+    (C : Inox.Lowered.Codes) (CT : DCodes) (M : SmtModel) (ps : List (TRef × (Ty → Bool))) : Prop :=
+  ∀ p ∈ ps, p.1.tenv = [] ∧ p.1.ctx = [] ∧ ∃ f f',
+    HoldsAt D O Ps K C CT M (.Env [] []) p.1.z p.1.k p.1.T p.1.A f f' ∧
+      ∀ T, p.2 T = true → AppsDet O Ps f (erase_params (((fnParts T).map (·.1)).getD []))
+
+theorem FnRefsOk.refs [Inox.Bridge.FunTyping] {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
+    {C : Inox.Lowered.Codes} {CT : DCodes} {M : SmtModel} {ps : List (TRef × (Ty → Bool))}
+    (h : FnRefsOk D O Ps K C CT M ps) : RefsHold D O Ps K C CT M (ps.map Prod.fst) := by
+  intro t ht
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ht
+  obtain ⟨h1, h2, f, f', hf, -⟩ := h p hp
+  exact ⟨[], by rw [h2]; trivial, f, f', by rw [h1]; exact hf⟩
+
+/-- The arguments `w` of one of these terms. -/
+theorem FnRefsOk.wit [Inox.Bridge.FunTyping] {D : List Data} {O : Oracle} {PW : Program}
+    (hTW : O.TypingWF PW) {Ps : Program} {K : CMap}
+    {C : Inox.Lowered.Codes} {CT : DCodes} {M : SmtModel} {ps : List (TRef × (Ty → Bool))}
+    (h : FnRefsOk D O Ps K C CT M ps) {low : Ty → LK → Ty → Bool} {w : ArgWit}
+    (hok : w.ok D low = true) {p : TRef × (Ty → Bool)} (hp : p ∈ ps) (ht : w.t = p.1)
+    (hd : w.det = p.2 w.T) (hy : w.typ = false)
+    (hE : ∃ E, CtxOk D O Ps K C CT M [] w.ctx E) : WitRef D O Ps K C CT M w := by
+  simp only [ArgWit.ok, Bool.and_eq_true] at hok
+  have hs := hok.1.1.1.1.1.2
+  obtain ⟨h1, -, f, f', ⟨hz, hA, ⟨hfT, hall⟩, hk⟩, hf⟩ := h p hp
+  rw [ht, h1] at hs
+  obtain ⟨E, hE⟩ := hE
+  rw [has_type_sameClosed hTW hs [] E] at hfT
+  exact ⟨E, f, f', hE, by rw [ht]; exact ⟨hz, hA, ⟨hfT, hall⟩, hk⟩, fun h => hf _ (hd ▸ h),
+    fun h => by rw [hy] at h; cases h⟩
+
+theorem capKinds_ok {S : LSig} {C : Inox.Lowered.Codes} {Cd : Id → Value → Prop} {CT : DCodes}
+    {kd : Id → LK} {bs vs : List Binding} : ∀ {as : List (Id × Id)} {ws : List Value},
+      List.Forall₂ (fun p v => ∃ w, lookup_var vs p.1 = .Ok w ∧ lookup_var bs p.2 = .Ok v ∧
+        CapVal S C Cd CT kd p.1 w v) as ws → EnvK (capKinds kd as) (.Env [] vs)
+  | [], _, _ => fun _ _ h => by simp [capKinds] at h
+  | p :: as, _, .cons ⟨w, h1, _, h3⟩ h => by
+    have ih := capKinds_ok h
+    have key : ∀ k : SK, k.has w → EnvK ((p.1, k) :: capKinds kd as) (.Env [] vs) := by
+      intro k hk x k' hx
+      by_cases hxp : x = p.1
+      · subst hxp
+        simp only [List.lookup_cons, beq_self_eq_true, Option.some.injEq] at hx
+        subst hx
+        exact ⟨w, h1, hk⟩
+      · have : (x == p.1) = false := by simpa using hxp
+        simp only [List.lookup_cons, this] at hx
+        exact ih x k' hx
+    unfold capKinds at ih key ⊢
+    rw [List.filterMap_cons]
+    have hh := h3.1
+    cases hk : kd p.1 <;> simp only <;> first
+      | exact ih
+      | (rw [hk] at hh; cases hh; exact key _ ⟨_, rfl⟩)
+
+/-- The variables of the query that name lambdas hold function values of the types of `clLamRefs`, whose
+applications have values where it says so. -/
+theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hTW : O.TypingWF R.program) {r : TermSteps}
     {L0 L : Link} {G : Graph} {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
@@ -77,28 +154,30 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r :
       (.Env [] bs)) {M : SmtModel}
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (.Env [] bs) M) :
-    RefsHold (dataOf r) O R.program (L0.sig R).cmap (codesT O R.program (linkCd O R.program))
+    FnRefsOk (dataOf r) O R.program (L0.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L0) M (clLamRefs R r L0) := by
-  intro t ht
-  obtain ⟨⟨c, C0⟩, -, ht⟩ := List.mem_filterMap.mp ht
-  simp only at ht
-  split at ht
+  intro p hp
+  obtain ⟨⟨c, C0⟩, -, hp⟩ := List.mem_filterMap.mp hp
+  simp only at hp
+  split at hp
   swap
-  · cases ht
+  · cases hp
   next C hc =>
-  split at ht
+  split at hp
   swap
-  · cases ht
+  · cases hp
   next hok =>
+  obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.mp hp
   simp only [Bool.and_eq_true] at hok
   -- the link of the graph reads the lambda as `L0` does
-  obtain ⟨hB, hct, hcs, ht⟩ : lamRefB R L c = true ∧
+  obtain ⟨hB, hct, hcs, ht, hdet⟩ : lamRefB R L c = true ∧
       linkCT O (linkCd O R.program) R L0 = linkCT O (linkCd O R.program) R L ∧
-      (L0.sig R).cmap = (L.sig R).cmap ∧ lamRef R L (dataOf r) c C = some t := by
+      (L0.sig R).cmap = (L.sig R).cmap ∧ lamRef R L (dataOf r) c C = some t ∧
+      lamDetB R L0 c = lamDetB R L c := by
     obtain ⟨_, rfl | rfl⟩ := hL.link
-    · exact ⟨(congrFun (lamRefB_inBs R _ _) c).trans hok.1, rfl, rfl, ht⟩
-    · exact ⟨(congrFun (lamRefB_inBs R _ _) c).trans hok.2, rfl, rfl, ht⟩
-  rw [hct, hcs]
+    · exact ⟨(congrFun (lamRefB_inBs R _ _) c).trans hok.1, rfl, rfl, ht, rfl⟩
+    · exact ⟨(congrFun (lamRefB_inBs R _ _) c).trans hok.2, rfl, rfl, ht, rfl⟩
+  rw [hct, hcs, hdet]
   unfold lamRefB at hB
   unfold lamRef at ht
   split at hB
@@ -108,24 +187,41 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r :
   simp only [Bool.and_eq_true] at hB
   rw [hi] at ht
   cases ht
-  obtain ⟨ws0, ws, B, hcv, hj, hB', ⟨T, hT, -, hty⟩, -⟩ := lamVar_of_info hL hbs hi hB.2
+  obtain ⟨ws0, ws, B, hcv, hj, hB', ⟨T, hT, -, hty⟩, hcap⟩ := lamVar_of_info hL hbs hi hB.2
   obtain ⟨⟨B1, hB1, hb1⟩, -⟩ := codesAt_inv hj hB'
   have hA := hEnv c C hc _ hcv
   have hval := hV c C hc _ hcv
   have htyE : O.has_type R.program (.Env [] []) (.ClosureV ps b (.Env [] ws0))
       (erase (L.dTy R h)) = true := by
     rw [Link.dTy, hT]; exact hty.1 hB.1 []
-  refine ⟨[], trivial, .ClosureV ps b (.Env [] ws0), _, hval, hA, ⟨htyE, ?_⟩, ?_⟩ <;>
-    cases clo <;> simp only [Bool.false_eq_true, ↓reduceIte]
-  · exact vk_code_of (codesAt_some hB1) ⟨hb1, rfl⟩
-  · exact ⟨_, _, .mk (codesAt_some hB1) ⟨hb1, rfl⟩, rfl,
-      Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _⟩
-  · exact vk_code_of hj hB'
-  · exact ⟨_, _, .mk hj hB', rfl, Inox.Lowered.fnParams_nodup _,
-      Inox.Lowered.fnParams_length _⟩
+  refine ⟨rfl, rfl, .ClosureV ps b (.Env [] ws0), _, ⟨hval, hA, ⟨htyE, ?_⟩, ?_⟩, fun T hd => ?_⟩
+  · cases clo <;> simp only [Bool.false_eq_true, ↓reduceIte]
+    · exact vk_code_of (codesAt_some hB1) ⟨hb1, rfl⟩
+    · exact ⟨_, _, .mk (codesAt_some hB1) ⟨hb1, rfl⟩, rfl,
+        Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _⟩
+  · cases clo <;> simp only [Bool.false_eq_true, ↓reduceIte]
+    · exact vk_code_of hj hB'
+    · exact ⟨_, _, .mk hj hB', rfl, Inox.Lowered.fnParams_nodup _,
+        Inox.Lowered.fnParams_length _⟩
+  · unfold lamDetB at hd
+    rw [hi] at hd
+    simp only at hd
+    split at hd
+    swap
+    · cases hd
+    next he hT =>
+    cases he
+    split at hd
+    swap
+    · cases hd
+    next ks hks =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hd
+    rw [hT]
+    exact appsDet_closure hO hTW (kindE_ok hO (fkOf_ok false _)) (capKinds_ok hcap) hks hd.1 hd.2
 
-/-- The variables of the query that name lambdas hold function values of the types of `lamRefs`. -/
-theorem lamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
+/-- The variables of the query that name lambdas hold function values of the types of `lamRefs`,
+whose applications have values where `lamRefsD` says so. -/
+theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
     {r : TermSteps} (hTW : O.TypingWF R.program) {L0 L : Link} {G : Graph} {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
@@ -134,14 +230,21 @@ theorem lamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : In
       (.Env [] bs)) {M : SmtModel}
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (.Env [] bs) M) :
-    RefsHold (dataOf r) O R.program (L0.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L0) M (lamRefs R r L0) := by
-  intro t ht
-  rcases List.mem_append.mp ht with ht | ht
-  · exact clLamRefs_hold hL hbs hEnv hV t ht
-  · split at ht
-    · exact valLamRefs_hold hO hTW (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
-    · cases ht
+    FnRefsOk (dataOf r) O R.program (L0.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L0) M (lamRefsD R r L0) := by
+  intro p hp
+  rcases List.mem_append.mp hp with hp | hp
+  · exact clLamRefs_hold hO hTW hL hbs hEnv hV p hp
+  · split at hp
+    · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hp
+      obtain ⟨h1, h2⟩ := valLamRefs_closed t ht
+      obtain ⟨bs', hc, f, f', hf⟩ :=
+        valLamRefs_hold hO hTW (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
+      rw [h2] at hc
+      cases bs' with
+      | nil => exact ⟨h1, h2, f, f', h1 ▸ hf, fun _ h => by cases h⟩
+      | cons _ _ => exact hc.elim
+    · cases hp
 
 /-! ## The arguments where function values aren't of their types -/
 
@@ -208,13 +311,15 @@ def argConsts : List SmtTerm → List LK → List Ty → Option (List ArgConst)
   | _, _, _ => none
 
 /-- The types of function values in the type `T`, `n` deep: `T`, and those of the parameters and of the
-results of a type of function values. -/
+results of a type of function values, and those of the components of tuples. -/
 def fnTysIn : Nat → Ty → List Ty
   | 0, _ => []
   | n + 1, T => match T with
     | .RefinementType _ U _ => fnTysIn n U
     | .FunctionType Ts U => T :: ((Ts ++ [U]).flatMap (fnTysIn n))
     | .PiType ps U => T :: ((param_types ps ++ [U]).flatMap (fnTysIn n))
+    | .TupleType Ts => Ts.flatMap (fnTysIn n)
+    | .SigmaType ps U => (param_types ps ++ [U]).flatMap (fnTysIn n)
     | _ => []
 
 /-- The types that the steps of `r` may say that a function value isn't of: those of the typing symbols,
@@ -266,52 +371,142 @@ theorem witTys_ctx {L : Link} {ts : List TRef} : ∀ p ∈ witTys L ts,
     obtain ⟨ht, hte⟩ := List.mem_filter.mp ht
     exact .inr ⟨t, ht, List.isEmpty_iff.mp hte, rfl⟩
 
+/-- The terms that `f` leads to from `zs` in `n` steps. -/
+def reachTerms (f : SmtTerm → List SmtTerm) : Nat → List SmtTerm → List SmtTerm
+  | 0, zs => zs
+  | n + 1, zs =>
+    let ws := ((zs.flatMap f).filter fun w => !zs.contains w).eraseDups
+    if ws.isEmpty then zs else reachTerms f n (zs ++ ws)
+
+/-- The terms that the equations `es` say equal to `z`, through the fields of the constructor
+applications among them. -/
+def equalTerms (es : List (SmtTerm × SmtTerm)) : Nat → SmtTerm → List SmtTerm
+  | 0, z => [z]
+  | n + 1, z => reachTerms (fun z =>
+      (es.filterMap fun (a, b) => if a = z then some b else if b = z then some a else none) ++
+        match z with
+        | .Apply (.DtSel _ _ _ j) x => (equalTerms es n x).filterMap fun y =>
+            (spineC y).bind fun (_, as) => as[j]?
+        | _ => []) 8 [z]
+
+/-- The equations with constants among the terms of the script. -/
+def scriptEqs (r : TermSteps) : List (SmtTerm × SmtTerm) :=
+  (scriptTerms r).filterMap fun
+    | .eq (.UConst n T) b => some (.UConst n T, b)
+    | .eq a (.UConst n T) => some (a, .UConst n T)
+    | _ => none
+
+/-- The fields that the script selects of the terms that it says equal to applications of
+constructors: the arguments of these. -/
+def selClauses (r : TermSteps) : List SmtTerm :=
+  let es := scriptEqs r
+  ((scriptTerms r).flatMap fun
+    | .Apply (.DtSel s d i j) x => es.filterMap fun (a, b) =>
+        let b := if a = x then b else a
+        match notSame x b, selArg s d i j b with
+        | some G, some t => some (Inox.TypedTerms.orAll G (.eq (.Apply (.DtSel s d i j) x) t))
+        | _, _ => none
+    | _ => []).filter fun c => decide (__smtx_typeof c = .Bool)
+
+/-- They hold in every model. -/
+theorem selClauses_hold (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hw : model_wf M) :
+    ∀ c ∈ selClauses r, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  obtain ⟨hc, hb⟩ := List.mem_filter.mp hc
+  rw [decide_eq_true_eq] at hb
+  obtain ⟨t, -, hc⟩ := List.mem_flatMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next s d i j x =>
+  obtain ⟨⟨a, b⟩, -, hc⟩ := List.mem_filterMap.mp hc
+  simp only at hc
+  split at hc
+  swap
+  · cases hc
+  next G u hG hu =>
+  cases hc
+  refine Inox.TypedTerms.orAll_true hty hw hb ((notSame_ok hty hw hG).imp_right fun he => ?_)
+  have h1 := Inox.eval_selArg hty hw hu
+  simp only [__smtx_model_eval] at h1 ⊢
+  rw [he, h1]
+  exact Inox.Fresh.eval_eq_self _
+
 /-- The arguments that the steps of `r` name where a function value of one of the terms `ts` isn't of
 a type of `witTys`: those of the applications of the term, with the constants that may say
-that it isn't of the type. -/
+that it isn't of the type. A term of the type itself has no such arguments (`ArgWit.typ`). -/
 def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet native_String)
-    (ts : List TRef) : List ArgWit :=
+    (ts : List (TRef × (Ty → Bool))) : List ArgWit :=
   let D := dataOf r
-  let tys := witTys L ts
+  let tys := witTys L (ts.map Prod.fst)
   if tys.isEmpty then [] else
-  let A := appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (linkVals R r L (callsI r)) []
-  ts.flatMap fun t => tys.flatMap fun (ctx, T) =>
-    if t.tenv.isEmpty && sameClosed t.tenv t.T (erase T) then A.flatMap fun a =>
-      if a.z = t.z then
+  let es := scriptEqs r
+  let A := (appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (linkVals R r L (callsI r)) []).map fun a =>
+    (a, equalTerms es 3 a.z)
+  ts.flatMap fun (t, det) => tys.flatMap fun (ctx, T) =>
+    let cands (t : TRef) (det typ : Bool) : List ArgWit := A.flatMap fun (a, zs) =>
+      if zs.contains t.z then
         match (appHead D a.s a.us.length t.k).bind (L.sig R).apps with
         | some (ks, _) => match argConsts a.us ks ((a.s.params.map Prod.snd).drop 1) with
-          | some xs => (choiceConsts r names a.c).map fun c => ⟨c, t, ctx, T, xs⟩
+          | some xs => (choiceConsts r names a.c).map fun c => ⟨c, t, ctx, T, xs, det, typ⟩
           | none => []
         | none => []
       else []
+    if t.tenv.isEmpty && sameClosed t.tenv t.T (erase T) then cands t (det T) false
+    else if t.tenv.isEmpty && sameClosed [] t.T T then
+      ((eraseRef R t).map fun t' => cands t' false true).getD []
     else []
 
 theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.HashSet native_String}
-    {ts : List TRef} : ∀ w ∈ witCands R r L names ts, w.t ∈ ts ∧
-      (w.ctx = [] ∨ ∃ t ∈ ts, t.tenv = [] ∧ w.ctx = t.ctx) := by
+    {ts : List (TRef × (Ty → Bool))} :
+    ∀ w ∈ witCands R r L names ts, ∃ p ∈ ts, ((w.t = p.1 ∧ w.det = p.2 w.T ∧ w.typ = false) ∨
+        (eraseRef R p.1 = some w.t ∧ w.det = false ∧ p.1.tenv = [] ∧ sameClosed [] p.1.T w.T = true)) ∧
+      (w.ctx = [] ∨ ∃ t ∈ ts.map Prod.fst, t.tenv = [] ∧ w.ctx = t.ctx) := by
   intro w hw
   unfold witCands at hw
   simp only at hw
   split at hw
   · cases hw
-  obtain ⟨t, ht, hw⟩ := List.mem_flatMap.mp hw
+  obtain ⟨⟨t, det⟩, ht, hw⟩ := List.mem_flatMap.mp hw
   obtain ⟨⟨ctx, T⟩, hT, hw⟩ := List.mem_flatMap.mp hw
   simp only at hw
+  have key : ∀ {A : List (AppTerm × List SmtTerm)} {t : TRef} {det typ : Bool},
+      w ∈ (A.flatMap fun (a, zs) =>
+        if zs.contains t.z then
+          match (appHead (dataOf r) a.s a.us.length t.k).bind (L.sig R).apps with
+          | some (ks, _) => match argConsts a.us ks ((a.s.params.map Prod.snd).drop 1) with
+            | some xs => (choiceConsts r names a.c).map fun c => (⟨c, t, ctx, T, xs, det, typ⟩ : ArgWit)
+            | none => []
+          | none => []
+        else []) → w.t = t ∧ w.ctx = ctx ∧ w.T = T ∧ w.det = det ∧ w.typ = typ := by
+    intro A t det typ hw
+    obtain ⟨⟨a, zs⟩, -, hw⟩ := List.mem_flatMap.mp hw
+    split at hw
+    split at hw
+    swap
+    · cases hw
+    split at hw
+    swap
+    · cases hw
+    split at hw
+    swap
+    · cases hw
+    obtain ⟨c, -, rfl⟩ := List.mem_map.mp hw
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  split at hw
+  · obtain ⟨h1, h2, h3, h4, h5⟩ := key hw
+    exact ⟨_, ht, .inl ⟨h1, by rw [h4, h3], h5⟩, h2 ▸ witTys_ctx _ hT⟩
   split at hw
   swap
   · cases hw
-  obtain ⟨a, -, hw⟩ := List.mem_flatMap.mp hw
-  split at hw
-  swap
-  · cases hw
-  split at hw
-  swap
-  · cases hw
-  split at hw
-  swap
-  · cases hw
-  obtain ⟨c, -, rfl⟩ := List.mem_map.mp hw
-  exact ⟨ht, witTys_ctx _ hT⟩
+  next hc =>
+  rw [Bool.and_eq_true, List.isEmpty_iff] at hc
+  cases he : eraseRef R t with
+  | none => simp [he] at hw
+  | some t' =>
+    simp only [he, Option.map_some, Option.getD_some] at hw
+    obtain ⟨h1, h2, h3, h4, -⟩ := key hw
+    exact ⟨_, ht, .inr ⟨by rw [h1]; exact he, h4, hc.1, by rw [h3]; exact hc.2⟩, h2 ▸ witTys_ctx _ hT⟩
 
 /-- The names that the constants of the arguments of `witsOf` don't have: those of the query, and those
 of the symbols that its model reads as false (`silents`). -/
@@ -333,11 +528,20 @@ theorem mem_witNames {r : TermSteps} {n : native_String} :
     simp only [Bool.or_eq_true, beq_iff_eq, List.mem_cons, exists_eq_or_imp]
     tauto
 
+/-- The typed terms of the query whose arguments `witsOf` names: the variables of the input and the
+lambdas, with the types of parameters at which the applications of these have values. -/
+def witTerms (R : InputRead) (r : TermSteps) (L : Link) : List (TRef × (Ty → Bool)) :=
+  (typedRefs R r L).map (·, fun _ => false) ++ lamRefsD R r L
+
+theorem witTerms_refs {R : InputRead} {r : TermSteps} {L : Link} :
+    (witTerms R r L).map Prod.fst = typedRefs R r L ++ lamRefs R r L := by
+  simp only [witTerms, lamRefs, List.map_append, List.map_map, Function.comp_def, List.map_id']
+
 /-- The arguments that the model of the query takes, where function values of its typed terms aren't
 of their types. -/
 def witsOf (R : InputRead) (r : TermSteps) (L : Link) : List ArgWit :=
   let names := witNames r
-  takeWits R r L names (witCands R r L names (typedRefs R r L ++ lamRefs R r L))
+  takeWits R r L names (witCands R r L names (witTerms R r L))
 
 /-- What a model that takes the arguments of `ws` says of them. -/
 def WitsOk [Inox.Bridge.FunTyping] (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
@@ -364,10 +568,9 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
     (hT : LinkTyped O R r L) {env : Env} {P : Program} {ws : List ArgWit}
     (hts : ∀ w ∈ ws, ∀ M, Agrees G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M → model_wf M →
-      RefHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-        (linkCT O (linkCd O R.program) R L) M w.t ∧
-      ∃ E, CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-        (linkCT O (linkCd O R.program) R L) M [] w.ctx E)
+      w.ok (dataOf r) (L.lowTy R (dataOf r)) = true →
+      WitRef (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+        (linkCT O (linkCd O R.program) R L) M w)
     {M : SmtModel} (hM : Agrees G O P (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Satisfies M r.base)
@@ -410,11 +613,11 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
           have := namesCover_base r.base a haB _ _ hm
           exact absurd this hno.1)]
       exact hb a haB)
-    (fun w hw M hg hwf => hts w (h1 w hw).1 M hg.1 hwf) hsat.1 ⟨hM, hsat.2, hQ⟩
+    (fun w hw M hg hwf => hts w (h1 w hw).1 M hg.1 hwf (h1 w hw).2.1) hsat.1 ⟨hM, hsat.2, hQ⟩
   exact ⟨M', h3, h6, ⟨h5, h4⟩, h7⟩
 
-theorem lamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    lamRefs { R with interps := is } r L = lamRefs R r L := by
+theorem lamRefsD_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    lamRefsD { R with interps := is } r L = lamRefsD R r L := by
   have h1 : ∀ L', lamRefB { R with interps := is } L' = lamRefB R L' := fun L' => by
     funext c
     have h : L'.capData { R with interps := is } = L'.capData R := funext fun T =>
@@ -422,8 +625,12 @@ theorem lamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermStep
         (fun _ _ => rfl) (fun _ _ _ => rfl) T
     simp only [lamRefB, Link.capOk, h]
     rfl
-  simp only [lamRefs, clLamRefs, h1, withRefs_interps, valLamRefs_interps]
+  simp only [lamRefsD, clLamRefs, h1, withRefs_interps, valLamRefs_interps]
   rfl
+
+theorem lamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    lamRefs { R with interps := is } r L = lamRefs R r L := by
+  simp only [lamRefs, lamRefsD_interps]
 
 theorem witsOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     witsOf { R with interps := is } r L = witsOf R r L := by
@@ -432,7 +639,7 @@ theorem witsOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
     induction ws with
     | nil => rfl
     | cons w ws ih => simp only [takeWits, ih]; rfl
-  simp only [witsOf, lamRefs_interps, h]
+  simp only [witsOf, witTerms, lamRefsD_interps, h]
   rfl
 
 end Inox.Certify

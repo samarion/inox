@@ -21,10 +21,26 @@ set_option linter.unusedSectionVars false
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Lowered.Evaluated (noFail)
 
-/-- What the base check of `falseQ` lowers: a Boolean expression, or the negation of one, to
-the expression of the query with the constants of lambdas read as calls. -/
+/-- The Boolean expression `e` with its disjunction or its conjunction of more than two operands
+nested to the right, under negations, `n` deep. -/
+def nestB : Nat → Expr → Expr
+  | n + 1, .Or (a :: b :: c :: es) => .Or [a, nestB n (.Or (b :: c :: es))]
+  | n + 1, .And (a :: b :: c :: es) => .And [a, nestB n (.And (b :: c :: es))]
+  | n + 1, .Not a => .Not (nestB n a)
+  | _, e => e
+
+/-- Whether `e` has a disjunction or a conjunction that `nestB` nests, under negations. -/
+def nestsB : Expr → Bool
+  | .Or (_ :: _ :: _ :: _) | .And (_ :: _ :: _ :: _) => true
+  | .Not a => nestsB a
+  | _ => false
+
+/-- What the base check of `falseQ` lowers: a Boolean expression, with its operands as they are or
+nested (`nestB`), or the negation of one, to the expression of the query with the constants of
+lambdas read as calls. -/
 def falseB (S : LSig) (L : Link) (Γ : Id → Option (Expr × LK)) (e b' : Expr) : Bool :=
   lowersCheck S 1000 Γ e (lamSubW L true b') .prim ||
+  nestsB e && lowersCheck S 1000 Γ (nestB 100 e) (lamSubW L true b') .prim ||
   match e with
   | .PropNot p =>
     Inox.Simplified.boolShaped 1000 p && lowersCheck S 1000 Γ (.Not p) (lamSubW L true b') .prim

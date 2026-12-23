@@ -35,8 +35,9 @@ theorem ext_subset_iff {O : Oracle} {P : Program} {xs ys : List Value} :
 section
 variable {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {P Q : Program} {E : Id → Bool}
   {br : ByResults} {Fn : Id → Ty → Bool} {D : Id → Id → List Ty → Bool}
-  {Cd : Id → Value → Prop} {K : CMap} {C : Codes} {CT : DCodes} (hKF : KindsFn K.kinds)
+  {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes} (hKF : KindsFn K.kinds)
   (hD : ∀ i s tps, D i s tps = true → xSort P E Fn D K.kinds s tps = true)
+  (hrep : ∀ c, sort_equality P c = none → ∀ tps vs, C.rep c tps vs = vs)
   (hInj : ∀ c d tps tps' c', K c tps = some c' → K d tps' = some c' → c = d)
   (hQe : ∀ c, sort_equality Q c = none)
   (hEq : ∀ k, eqLK E E k = true → ∀ {m : Int} {a a' b b' : Value} {r : Bool},
@@ -136,7 +137,7 @@ theorem fo_ext_both {k : LK} {U : Ty} {v w v' w' : Value} {m : Int} (hk : eqLK E
     exact decide_eq_decide.mpr eq_comm
   exact ⟨hEq k hk ⟨hv, rv⟩ ⟨hw, rw'⟩ h1, hEq k hk ⟨hw, rw'⟩ ⟨hv, rv⟩ (hs ▸ h2), hs⟩
 
-include hKF hD hInj hQe hEq hFn
+include hKF hD hrep hInj hQe hEq hFn
 
 /-- Two values of kinds and types of `xk` are extensionally equal, in either order, exactly when
 the values that they are lowered to are equal in the query, in either order. -/
@@ -229,8 +230,8 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
           intro x x' tx hx' rx
           obtain ⟨c, xs, Fs, rfl, hF, tx, -⟩ := val_adt tx
           cases hx' with
-          | data hc hh =>
-          rename_i ks
+          | data hc hh _ =>
+          rename_i ks _
           obtain ⟨c', tps', _, _, xs', rfl, hK, hc', hvs⟩ := vk_adt_iff.mp rx
           obtain rfl := hKF hc hc'
           rw [hc] at hc'
@@ -251,6 +252,7 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
           simp only [bne_self_eq_false, Bool.false_or, hc, hF, Bool.and_eq_true,
             Option.isNone_iff_eq_none] at hsc
           obtain ⟨hq, hxs⟩ := hsc
+          rw [hrep c hq] at hvs
           exact ⟨_, _, _, _, _, _, _, rfl, rfl, hK, hq, hc, hF, hxs, tx, hh, hvs⟩
         obtain ⟨c, c', tps1, vs, vs', ks, Fs, rfl, rfl, hK, hq, hc, hF, hxs, tv, hv, rv⟩ := hf tv hv rv
         obtain ⟨d, d', tps2, ws, ws', ks2, Fs2, rfl, rfl, hK2, hq2, hc2, hF2, hxs2, tw, hw, rw'⟩ :=
@@ -302,7 +304,7 @@ theorem xk_ext (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int) (hs : s
     (hx : xk (pCs P) (pSs P) E Fn D k U = true) (tv : CVal O P U v) (tw : CVal O P U w)
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (rv : VK K C k v v' CT)
     (rw' : VK K C k w w' CT) : O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) :=
-  (xk_ext_both hO hEC hKF hD hInj hQe hEq hFn n k U v w v' w' m hs hx tv tw hv hw rv rw').1
+  (xk_ext_both hO hEC hKF hD hrep hInj hQe hEq hFn n k U v w v' w' m hs hx tv tw hv hw rv rw').1
 
 /-- `xk_ext_both` for the elements of sets of a kind and a type of `xk`. -/
 theorem xk_ext_elem {A : Option Ty} {k : LK} {T : Ty} {v w v' w' : Value} {m : Int}
@@ -313,7 +315,7 @@ theorem xk_ext_elem {A : Option Ty} {k : LK} {T : Ty} {v w v' w' : Value} {m : I
   unfold xk at hx
   simp only [Bool.or_eq_true, Bool.and_eq_true] at hx
   rcases hx with hx | ⟨hk, hT⟩
-  · exact xk_ext_both hO hEC hKF hD hInj hQe hEq hFn _ k T v w v' w' m (Nat.lt_succ_self _) hx tv tw hv
+  · exact xk_ext_both hO hEC hKF hD hrep hInj hQe hEq hFn _ k T v w v' w' m (Nat.lt_succ_self _) hx tv tw hv
       hw rv rw'
   · exact fo_ext_both hO hEC hEq (clK_eqLK hk)
       (by simpa only [FoTy, foTy] using hT) tv.1 tw.1 hv hw rv rw'

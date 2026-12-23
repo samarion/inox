@@ -655,7 +655,7 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
         (linkCT O (linkCd O R.program) R L) := by
     rcases hQ with rfl | ⟨ks', k', us, hk', hH, hVk⟩
     · exact lamArgs_back (K := (L.sig R).cmap) (by simpa only [Bool.not_true, Bool.false_or] using hargs)
-        (List.forall₂_map_right_iff.mpr hvs)
+        (fun _ _ _ _ _ _ _ => ⟨rfl, trivial⟩) (List.forall₂_map_right_iff.mpr hvs)
     · rw [hsn, hl.kinds] at hk'
       cases hk'
       exact ⟨us, hH, hVk⟩

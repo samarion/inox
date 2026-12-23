@@ -110,7 +110,7 @@ theorem mapM_skOf : ∀ {Ts : List Ty} {ks : List SK}, Ts.mapM skOf = some ks �
 
 omit [ByResults] in
 /-- The captured integers and Booleans have values of their kinds. -/
-theorem envK_capKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem envK_capKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has T Cd (kd p.1) w) :
     EnvK (capKinds kd as) (.Env [] vs) := by
@@ -121,6 +121,17 @@ theorem envK_capKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Id �
   · next hk => cases he; rw [hk] at hhas; cases hhas; exact ⟨_, hw, _, rfl⟩
   · next hk => cases he; rw [hk] at hhas; cases hhas; exact ⟨_, hw, _, rfl⟩
   · cases he
+
+/-- The terms of `valLamRefs` are at types without variables. -/
+theorem valLamRefs_closed {R : InputRead} {r : TermSteps} {L : Link} :
+    ∀ t ∈ valLamRefs R r L, t.tenv = [] ∧ t.ctx = [] := by
+  intro t ht
+  obtain ⟨⟨c, x⟩, -, ht⟩ := List.mem_filterMap.mp ht
+  simp only at ht
+  repeat' split at ht
+  all_goals first
+    | (cases ht; done)
+    | (cases ht; exact ⟨rfl, rfl⟩)
 
 /-- The typings of `valLamRefs` hold. -/
 theorem valLamRefs_hold [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}

@@ -75,7 +75,14 @@ theorem typingGB_alpha [Inox.Bridge.FunTyping] [Inox.Bridge.FunCodes] {O : Oracl
       (decide_eq_decide.mpr (by
         have e : s.Holds O P K C (.Env [] E) k T = s.Holds O P K C (.Env [] E) k U := funext fun w' =>
           propext (by rw [Mng.Holds, Mng.Holds, or_iff_left (hn hs), or_iff_left (hn hU)]; exact ht w')
-        rw [e]))
+        have eC : s.HoldsC O P K C (.Env [] E) k T = s.HoldsC O P K C (.Env [] E) k U :=
+          funext fun w' => by
+            have hF : isFnTy T = isFnTy U := by
+              rw [← isFnTy_erase_eq, tyAlpha_erase h, isFnTy_erase_eq]
+            show (s.Holds O P K C (.Env [] E) k T w' ∧ _) = (_ ∧ _)
+            rw [e, hF]
+            simp only [TypingAtC, tyAlpha_has_type hT h]
+        rw [e, eC]))
   · rfl
 
 end Inox.Joined

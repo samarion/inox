@@ -168,6 +168,7 @@ theorem cgFn_code {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program) {T : 
 theorem fnK_kfdom (h : L.kfOk R = true) {s : Id} {Us : List Ty} (hd : L.kfdom s Us = true) :
     L.fnK R (.ADTType s Us) = some (.data (L.nmE s Us)) := by
   obtain ⟨_, _, _, _, _, _, hE, -⟩ := kfOk_spec h hd
+  have hE : L.clS R (L.nmE s Us) = true := hE
   simp only [Link.fnK, h, ite_true, kA, hd, Option.filter, keysFo, hE]
 
 /-- The values that Inox gives a type of `InputRead.clTy` are of type-checked closures. -/
@@ -187,14 +188,14 @@ theorem cgFn_dTy {T : Ty} {g : Id} (h : L.cgFn R (erase T) = some g) :
 /-- The function values of the types that the values of a type `T` with a kind have inside are of the
 code kinds, where these hold of the values of the types of their graphs. -/
 theorem fnK_has {O : Oracle} {T : Ty} {k : LK} (h : L.fnK R T = some k)
-    {Cd : Id → Value → Prop}
-    (hC : ∀ As B g ps b e, L.cgFn R (erase (.FunctionType As B)) = some g →
-      TCV O R.program (erase (.FunctionType As B)) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
-    {x : Value} (hx : OfTy R.ctors R.sorts T x) (ht : TCV O R.program (erase T) x) :
+    {Cd : Vals}
+    (hC : ∀ F g ps b e, L.cgFn R (erase F) = some g →
+      TCV O R.program (erase F) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
+    (hCd : HasData R.ctors R.sorts Cd) {x : Value} (hx : OfTy R.ctors R.sorts T x) (ht : TCV O R.program (erase T) x) :
     Has (L.sig R).kinds Cd k x := by
   obtain ⟨hk, h1, -⟩ := fnK_spec h
   have hA := kindsF_link hk
-  exact kA_hasH (H := fun A v => TCV O R.program (erase A) v) (partsH_tcv (P := R.program) hA) hA hC _ x _
+  exact kA_hasH (H := fun A v => TCV O R.program (erase A) v) (partsH_tcv (P := R.program) hA) hA hC hCd _ x _
     (Nat.lt_succ_self _) hx ht h1
 
 theorem clKs_eq_all (E F : Id → Bool) : ∀ ks : List LK, clKs E F ks = ks.all (clK E F)
@@ -222,9 +223,9 @@ are lowered to along the type. -/
 theorem fnK_vk [ByResults] (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {O : Oracle} {CT : DCodes}
     {cd : Ty → Value → Int} {τs : List (Id × Id)} {T : Ty} {k : LK} (h : L.fnK R T = some k)
-    (hC : ∀ As B h ps b e, L.cgFn R (erase (.FunctionType As B)) = some h →
+    (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →
       VK (L.sig R).cmap (codesT O R.program cd) (.code h) (.ClosureV ps b e)
-        (.IntV (cd (.FunctionType As B) (.ClosureV ps b e))) CT)
+        (.IntV (cd F (.ClosureV ps b e))) CT)
     {y : Value} (hy : Rep R.ctors R.sorts T y) :
     VK (L.sig R).cmap (codesT O R.program cd) k y
       (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T y) CT := by
@@ -233,11 +234,11 @@ theorem fnK_vk [ByResults] (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = som
   have hEl := link_elKinds L R
   have hCl := link_clKinds L R
   have hle : ∀ i, (L.sig R).eqSorts i = true → (L.sig R).clSorts i = true := hCl.2.1
-  refine lowA_vk (K := (L.sig R).cmap) (E := (L.sig R).eqSorts) (P := (L.sig R).clSorts)
+  refine lowA_vk codesT_plain (K := (L.sig R).cmap) (E := (L.sig R).eqSorts) (P := (L.sig R).clSorts)
     (dom := L.kfdom) (nm := L.nmE) (cg := L.cgFn R) (fun s tps hd he c fs hc => ?_)
-    (fun k hf => vk_keepsD hK (ElCtors.fo hEl) hf) (fun s tps hd c fs hc ks hks => ?_)
+    (fun k hf => vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf) (fun s tps hd c fs hc ks hks => ?_)
     hK hEl.1 (fun c s tps ks hks hE => keysFos_of_cl hle (hCl.2.2 _ _ _ _ hks hE))
-    (dataVK_of (K := (L.sig R).cmap) hA fun s tps hd c fs hc => ?_)
+    (dataVK_of codesT_plain (K := (L.sig R).cmap) hA fun s tps hd c fs hc => ?_)
     hC _ y _ (Nat.lt_succ_self _) hy h1 h2
   · obtain ⟨_, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
     obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
@@ -313,13 +314,11 @@ theorem kA_typedNA [FunTyping] [FunCodes] {O : Oracle} (hO : O.Sound) {P P' : Pr
     simp only [HasNA] at hn
     simp only [lowA, lowTy]
     exact (has_type_tuple hO hTQ).mpr ⟨_, rfl, kAs_typedNA hO hTQ hT hH E' hks hok.1 hvs (hH.tuple hh) hn⟩
-  | .FunctionType As B, v, k, _, _, hv, _, _ => by
-    cases hv with
-    | fn =>
+  | .FunctionType _ _, v, k, _, _, hv, _, _ | .PiType _ _, v, k, _, _, hv, _, _ => by
+    cases hv
     simp only [lowA, lowTy]
     rw [hO.has_type _ _ _ _ (by wf_leaf)]
     rfl
-  | .PiType _ _, _, _, hk, _, _, _, _ => by simp [kA] at hk
   | .RefinementType x B p, v, k, hk, hok, hv, hh, hn =>
     hT _ v k hk hok hv hh (hasNA_has (by simp) rfl hn) E'
   | .SetType _, v, k, hk, hok, hv, hh, hn | .MapType _ _, v, k, hk, hok, hv, hh, hn
@@ -457,5 +456,35 @@ theorem typed_of_fk {T : Ty} {v : Value} {A B : Prop} {k : LK} {O : Oracle}
   · exact h.1
   · have := (alongTy_cases (fk_spec hk).1).1
     simp [FunPlain, this] at h
+
+/-! ## Tuples that the query names by a datatype -/
+
+/-- The kind of the type of tuples `Ts` is that of its components. -/
+theorem fk_tuple {Ts : List Ty} {k : LK} (h : L.fk R (.TupleType Ts) = some k) :
+    L.kfOk R = true ∧ ∃ ks, k = .tuple ks ∧ kAs L.τ L.kfdom L.nmE (L.cgFn R) Ts = some ks := by
+  obtain ⟨hk, h1, -⟩ := fnK_spec (fk_spec h).2.2.2
+  simp only [kA] at h1
+  obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp h1
+  exact ⟨hk, ks, rfl, hks⟩
+
+/-- The components of a tuple are lowered to values of the types that theirs are lowered to. -/
+theorem fk_tuple_hasVs [FunTyping] {D : List Data} (hF : FoData D)
+    (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors D L.τ L.τs L.μ L.kf = true) (hk : L.kfOk R = true)
+    {cd : Ty → Value → Int} {Ts : List Ty} {vs : List Value}
+    (hv : List.Forall₂ (OfTy R.ctors R.sorts) Ts vs) : ∀ {ks : List LK},
+      kAs L.τ L.kfdom L.nmE (L.cgFn R) Ts = some ks → ekTysOk D L.τ L.τs L.μ Ts = true →
+      List.Forall₂ (HasV D) (lowAs R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ Ts vs)
+        (lowTys L.τs L.μ Ts) := by
+  induction hv with
+  | nil => intro _ _ _; simp only [lowAs, lowTys]; exact .nil
+  | cons h _ ih =>
+    intro ks h1 h2
+    simp only [kAs] at h1
+    split at h1 <;> cases h1
+    next hk1 hks =>
+    simp only [ekTysOk, Bool.and_eq_true] at h2
+    simp only [lowAs, lowTys]
+    exact .cons (lowA_hasV hF (dataTyF_link hrm) (kFs_link hk) _ _ _ (Nat.lt_succ_self _)
+      (rep_self h) hk1 h2.1) (ih hks h2.2)
 
 end Inox.Joined

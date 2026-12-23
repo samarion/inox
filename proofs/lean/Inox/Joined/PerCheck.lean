@@ -12,7 +12,8 @@ relation of functions by their results (`per_eval`), given what `Levels` asks of
 the functions that the evaluation comes to. The check finds both: the functions of a level are the
 largest set whose bodies call only functions of the set, and have only lambdas of the level
 (`callsFix`), and a lambda is of a level if its body is of the level below, and has a value wherever
-its variables do (`valued`).
+its variables do (`valued`), which applies function values to functions where the evaluation of both,
+by the level below, keeps the relation (`keepsIn`).
 -/
 
 namespace Inox.Joined
@@ -24,13 +25,12 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 section
 variable (P : Program) (GT : List (Id × List Ty × List Ty × Ty))
 
-/-- The variables of `Γ` of function values that take first-order values, with the types of their
-parameters. -/
-def foFuns (Γ : List (Id × Ty)) : List (Id × List Ty) :=
-  Γ.filterMap fun p => match (ibVarTy Γ p.1).map erase with
-    | some (.FunctionType Ts _) =>
-      if Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P))) then some (p.1, Ts) else none
-    | _ => none
+/-- The evaluation of `e` by the parts `Q` keeps the relation of functions by their results, at a type
+that it speaks of. -/
+def keepsIn (Q : List (Id × Ty) → Parts) (σ Γ : List (Id × Ty)) (e : Expr) : Bool :=
+  partsOk (Q σ) (tcE (pCs P) (pSs P) GT σ) Γ e && match tcE (pCs P) (pSs P) GT σ Γ e with
+    | some T => perTy P T
+    | none => false
 
 /-- The parts of a level whose functions are `S`, and whose lambdas have bodies of the parts
 `below`. -/
@@ -46,7 +46,7 @@ def mkParts (S : List Id) (below : Option (List (Id × Ty) → Parts)) (σ : Lis
       match tcE (pCs P) (pSs P) GT σ Γ' b with
       | some U => perTys P (lamTys σ ps) && perTy P (erase U) &&
           partsOk (Q σ) (tcE (pCs P) (pSs P) GT σ) Γ' b &&
-          valued (pFs P) (pCs P) (pSs P) GT 1000 σ (foFuns P Γ') Γ' b
+          valued (pFs P) (pCs P) (pSs P) GT (keepsIn P GT Q) 1000 true σ [] Γ' b
       | none => false
   prop := false
 
@@ -125,8 +125,10 @@ theorem mkParts_defs (S : List Id) (below : Option (List (Id × Ty) → Parts)) 
   funext σ
   have h1 : perTy (.Program fs cs ss is fe ft) = perTy (defsProg fs cs ss) := funext perTy_defs
   have h2 : perTys (.Program fs cs ss is fe ft) = perTys (defsProg fs cs ss) := funext perTys_defs
+  have h3 : keepsIn (.Program fs cs ss is fe ft) GT = keepsIn (defsProg fs cs ss) GT := by
+    unfold keepsIn; rw [h1]; rfl
   unfold mkParts
-  rw [h1, h2]
+  rw [h1, h2, h3]
   rfl
 
 theorem callsFix_defs (below : Option (List (Id × Ty) → Parts)) : ∀ (n : Nat) (S : List Id),
@@ -178,21 +180,6 @@ theorem levelParts_succ (k : Nat) : levelParts P GT (k + 1) =
   obtain ⟨S, L, h⟩ := this
   simp only [levelParts, levelFns, h, levelFns.partsAt]
 
-theorem foFuns_spec {Γ : List (Id × Ty)} {f : Id} {Ts : List Ty} (h : (foFuns P Γ).lookup f = some Ts) :
-    ∃ T U, ibVarTy Γ f = some T ∧ erase T = .FunctionType Ts U ∧ ∀ T ∈ Ts, FoTy P T := by
-  obtain ⟨p, -, hp⟩ := List.mem_filterMap.mp (Inox.Lowered.mem_of_lookup h)
-  split at hp
-  rotate_left
-  · cases hp
-  next As U hT =>
-  split at hp
-  rotate_left
-  · cases hp
-  next hfo =>
-  cases hp
-  obtain ⟨T, h1, h2⟩ := Option.map_eq_some_iff.mp hT
-  exact ⟨T, U, h1, h2, List.all_eq_true.mp hfo⟩
-
 /-! ## What the lambdas of a level give -/
 
 /-- The oracle admits the closures of the lambdas of the levels, in environments of values of the
@@ -224,34 +211,84 @@ theorem ctxV_of_tenvp {S : FnSpec O P} {Γ : List (Id × Ty)} {vs vs' : List Bin
   · exact (trp_tcv (h.2.1 x T a a' hx ha h1)).1
   · exact absurd h1 (h.1 x T a hx ha)
 
-/-- The function values that a related environment has for the variables of `foFuns` have values at
-every argument, where functions are total. -/
-theorem funsV_of_tenvp {S : FnSpec O P} (htot : S.tot) {Γ : List (Id × Ty)} {vs vs' : List Binding}
-    (h : TEnvp S Γ vs vs') : FunsV O P (foFuns P Γ) vs := by
-  intro f Ts w hf hw xs hx
-  obtain ⟨T, U, h1, h2, hfo⟩ := foFuns_spec hf
-  rcases Inox.Canon.lookup_cases vs' f with ⟨a', h3⟩ | h3
-  rotate_left
-  · exact absurd h3 (h.1 f T w h1 hw)
-  have hr := h.2.1 f T w a' h1 hw h3
-  rw [h2] at hr
-  cases hr with
-  | base h => simp [baseV] at h
-  | comp _ _ _ _ => exact (show False from ‹(perLeaf S).syn›).elim
-  | perm hF => simp [foTy] at hF
-  | clo => exact ((‹SideC (some (perLeaf S)) _›.out _ rfl).1).elim
-  | sem h _ _ =>
-    obtain ⟨-, h⟩ := h
-    simp only [PerT] at h
-    have hself : PerL S Ts xs xs := by
-      clear h hf hw h1 h2 h3
-      induction Ts generalizing xs with
-      | nil => cases hx; trivial
-      | cons T Ts ih =>
-        cases hx with
-        | cons hx ht =>
-          exact ⟨perT_self_fo (hfo _ (.head _)) hx, ih _ ht fun T hT => hfo T (.tail _ hT)⟩
-    obtain ⟨n, r, hr⟩ := (h.2.2 xs xs hself).1 htot
+/-- Environments related to one that binds the variables of an expression as `Γ` types them have such
+environments among them. -/
+theorem tenvp_bound {S : FnSpec O P} {Γ : List (Id × Ty)} {vs vs' : List Binding} {e : Expr}
+    (h : TEnvp S Γ vs vs') (hB : CtxBound Γ vs e) :
+    ∃ vs'', TEnvp S Γ vs vs'' ∧ CtxBound Γ vs'' e := by
+  have key : ∀ (bs : List Binding) (x : Id),
+      lookup_var (bs.filter fun | .Binding y _ => (ibVarTy Γ y).isSome) x =
+        if (ibVarTy Γ x).isSome then lookup_var bs x else .Stuck := by
+    intro bs x
+    induction bs with
+    | nil => simp [lookup_var]
+    | cons b bs ih =>
+      obtain ⟨y, a⟩ := b
+      by_cases hy : (ibVarTy Γ y).isSome = true
+      · simp only [List.filter_cons, hy, ite_true, lookup_var, ih]
+        by_cases hxy : x = y
+        · subst hxy; simp [hy]
+        · simp [hxy]
+      · simp only [List.filter_cons, hy, Bool.false_eq_true, ite_false, lookup_var, ih]
+        by_cases hxy : x = y
+        · subst hxy; simp [hy]
+        · simp [hxy]
+  have some : ∀ {x T}, ibVarTy Γ x = some T →
+      lookup_var (vs'.filter fun | .Binding y _ => (ibVarTy Γ y).isSome) x = lookup_var vs' x :=
+    fun hx => by rw [key, hx]; rfl
+  refine ⟨vs'.filter fun | .Binding y _ => (ibVarTy Γ y).isSome,
+    ⟨fun x T a hx ha => by rw [some hx]; exact h.1 x T a hx ha,
+    fun x T a a' hx ha ha' => h.2.1 x T a a' hx ha (by rwa [some hx] at ha'),
+    fun x T hx hs => by rw [some hx]; exact h.2.2 x T hx hs⟩, fun x hx => ⟨fun hs => ?_, fun ha => ?_⟩⟩
+  · obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp hs
+    obtain ⟨a, ha⟩ := (hB x hx).1 hs
+    rw [some hT]
+    rcases Inox.Canon.lookup_cases vs' x with h1 | h1
+    · exact h1
+    · exact absurd h1 (h.1 x T a hT ha)
+  · obtain ⟨a, ha⟩ := ha
+    rw [key] at ha
+    split at ha
+    · assumption
+    · cases ha
+
+theorem perL_self_of {S : FnSpec O P} : ∀ {Ts : List Ty} {xs : List Value},
+    List.Forall₂ (fun T v => PerT S T v v) Ts xs → PerL S Ts xs xs
+  | _, _, .nil => by simp only [PerL]
+  | _, _, .cons h t => by simp only [PerL]; exact ⟨h, perL_self_of t⟩
+
+/-- Where functions are total and the evaluation by the parts `Q` keeps the relation, the values that
+are related to themselves are rich. -/
+theorem rich_per {Q : List (Id × Ty) → Parts} (htot : (fnSpec O P).tot)
+    (hQ : ∀ n, PerEval (fnSpec O P) GT Q n) :
+    Rich O P GT (keepsIn P GT Q) (fun T v => PerS O P T v v)
+      fun Γ vs => ∃ vs', TEnvp (fnSpec O P) Γ vs vs' where
+  fo _ _ hT hv := perT_self_fo hT hv
+  nil := ⟨[], tenv_nil _ _⟩
+  bind Γ vs ids Ts xs bs hE hx hb := by
+    obtain ⟨vs', hE⟩ := hE
+    have hT : perTys P (erase_all Ts) = true := perTys_iff.2 fun T hT => by
+      clear hb
+      generalize erase_all Ts = Us at hx hT
+      induction hx with
+      | nil => cases hT
+      | cons h _ ih =>
+        rcases List.mem_cons.mp hT with rfl | hT
+        · exact perS_perTy _ _ _ h
+        · exact ih hT
+    obtain ⟨bs', -, h⟩ := tenv_bind hE ((trlq_iff_per hT _ _).2 (perL_self_of hx)) hb
+    exact ⟨_, h⟩
+  trim Γ vs e hE := let ⟨_, h⟩ := hE; ⟨_, tenv_trim h e⟩
+  eval σ Γ e T tys vs m v hA hT hag hV hB hE hv := by
+    obtain ⟨vs', hE⟩ := hE
+    obtain ⟨vs'', hE, hB'⟩ := tenvp_bound hE hB
+    simp only [keepsIn, hT, Bool.and_eq_true] at hA
+    obtain ⟨_, w, h, -⟩ := hQ m σ Γ e T tys vs vs'' hT hE hag ⟨hB, hB'⟩ hA.1 v hv
+    rw [tcE_erased' hT] at h
+    exact perT_left ((trq_iff_per T hA.2 _ _).1 h)
+  app Ts U w xs hw hx := by
+    simp only [PerT] at hw
+    obtain ⟨n, r, hr⟩ := (hw.2.2 xs xs (perL_self_of hx)).1 htot
     exact ⟨r, n, hr⟩
 
 section
@@ -259,33 +296,44 @@ variable (hO : O.Sound) (hGT : GTOk P GT)
 include hO hGT
 
 /-- The closures of a lambda whose body always has a value have values at arguments that are related. -/
-theorem clo_valued {S : FnSpec O P} (htot : S.tot) {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr}
+theorem clo_valued {Q : List (Id × Ty) → Parts} (htot : (fnSpec O P).tot)
+    (hQ : ∀ n, PerEval (fnSpec O P) GT Q n) {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr}
     (hTs : perTys P (lamTys σ ps) = true)
-    (hv : valued (pFs P) (pCs P) (pSs P) GT 1000 σ
-      (foFuns P ((param_ids ps).zip (lamTys σ ps) ++ Γ)) ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = true)
-    {tys : List TypeBinding} (hag : TyAgree σ tys) {vs vs' : List Binding} (hE : TEnvp S Γ vs vs')
-    (hB : CtxBound Γ vs (.Lambda ps b)) {xs ys : List Value} (hxy : PerL S (lamTys σ ps) xs ys) :
+    (hv : valued (pFs P) (pCs P) (pSs P) GT (keepsIn P GT Q) 1000 true σ []
+      ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = true)
+    {tys : List TypeBinding} (hag : TyAgree σ tys) {vs vs' : List Binding}
+    (hE : TEnvp (fnSpec O P) Γ vs vs') (hB : CtxBound Γ vs (.Lambda ps b)) {xs ys : List Value}
+    (hxy : PerL (fnSpec O P) (lamTys σ ps) xs ys) :
     ∃ n r, apply O P true n (.ClosureV ps b (.Env tys vs)) xs = .Ok r := by
   have hlen : (param_ids ps).length = (lamTys σ ps).length := by
     simp [erase_all_len, Inox.Typing.param_ids_length', Inox.QEquiv.param_types_length]
-  have hR : TRLp S (erase_all (lamTys σ ps)) xs ys := by
+  have hR : TRLp (fnSpec O P) (erase_all (lamTys σ ps)) xs ys := by
     rw [erase_all_erase_all]; exact (trlq_iff_per hTs _ _).2 hxy
   obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hlen.trans (tcvl_length (perL_tcvl hxy)))
   obtain ⟨bs', -, hE'⟩ := tenv_bind (Ts := lamTys σ ps) hE hR hbs
-  obtain ⟨v, ⟨m, hm⟩, -⟩ := valued_sound hO hGT _ hag _ _ b _ hv (ctxV_of_tenvp hE')
-    (.bind hlen hbs fun x hx hxb => hB x (by simp [occurs_free, hx, hxb])) (funsV_of_tenvp htot hE')
+  obtain ⟨v, ⟨m, hm⟩, -⟩ := valued_sound hO hGT (rich_per htot hQ) _ _ hag _ _ b _ hv
+    (ctxV_of_tenvp hE')
+    (.bind hlen hbs fun x hx hxb => hB x (by simp [occurs_free, hx, hxb]))
+    (fun _ _ _ hf => by simp at hf) fun _ => ⟨_, hE'⟩
   refine ⟨max m 0 + 1, v, ?_⟩
   rw [apply, dite_eq_right (by omega), hbs]
   exact eval_up hO (by omega) hm
 
-/-- The levels that the check finds are levels. -/
-theorem levels_ok (hA : AdmitsSame O P GT) : Levels (fnSpec O P) GT (levelParts P GT) := by
+/-- The parts of the levels up to `N`, and none above. -/
+def cutParts (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (N k : Nat) :
+    List (Id × Ty) → Parts :=
+  if k ≤ N then levelParts P GT k else fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false⟩
+
+/-- The levels up to `N` are levels, if evaluation by those below keeps the relation. -/
+theorem levels_cut (hA : AdmitsSame O P GT) {N : Nat}
+    (hN : ∀ k < N, ∀ n, PerEval (fnSpec O P) GT (levelParts P GT k) n) :
+    Levels (fnSpec O P) GT (cutParts P GT N) := by
   have hlam : ∀ {k σ Γ ps b U}, (levelParts P GT (k + 1) σ).lam Γ ps b = true →
       tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = some U →
       ((perTys P (lamTys σ ps) = true ∧ perTy P (erase U) = true) ∧
         partsOk (levelParts P GT k σ) (tcE (pCs P) (pSs P) GT σ)
           ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = true) ∧
-        valued (pFs P) (pCs P) (pSs P) GT 1000 σ (foFuns P ((param_ids ps).zip (lamTys σ ps) ++ Γ))
+        valued (pFs P) (pCs P) (pSs P) GT (keepsIn P GT (levelParts P GT k)) 1000 true σ []
           ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = true := by
     intro k σ Γ ps b U h hU
     rw [levelParts_succ] at h
@@ -296,22 +344,47 @@ theorem levels_ok (hA : AdmitsSame O P GT) : Levels (fnSpec O P) GT (levelParts 
     cases k with
     | zero => exact ⟨_, _, _, levelParts_zero⟩
     | succ k => exact ⟨_, _, _, levelParts_succ k⟩
-  refine ⟨fun k σ => ?_, fun k σ c g hc hg => ?_, fun k σ g hg q hq he nm tps ids pts r body hl => ?_,
-    fun σ Γ ps b => by rw [levelParts_zero]; rfl, fun k σ Γ ps b U h hU => ?_,
+  have hc : ∀ k, (k ≤ N ∧ cutParts P GT N k = levelParts P GT k) ∨
+      cutParts P GT N k = fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false⟩ := by
+    intro k
+    by_cases h : k ≤ N
+    · exact .inl ⟨h, by simp only [cutParts, h, ite_true]⟩
+    · exact .inr (by simp only [cutParts, h, ite_false])
+  -- a lambda of a level is one of `levelParts`, whose level below is not cut
+  have hl : ∀ {k σ Γ ps b}, (cutParts P GT N (k + 1) σ).lam Γ ps b = true →
+      k < N ∧ (levelParts P GT (k + 1) σ).lam Γ ps b = true := by
+    intro k σ Γ ps b h
+    rcases hc (k + 1) with ⟨hk, e⟩ | e
+    · exact ⟨hk, by rwa [e] at h⟩
+    · rw [e] at h; cases h
+  refine ⟨fun k σ => ?_, fun k σ c g h hg => ?_, fun k σ g hg q hq he nm tps ids pts r body hl => ?_,
+    fun σ Γ ps b => ?_, fun k σ Γ ps b U h hU => ?_,
     fun k σ Γ ps b U h hU tys vs vs' hag hE hB => ?_,
     fun ht k σ Γ ps b U h hU tys vs vs' hag hE hB xs ys hxy => ?_⟩
-  · obtain ⟨_, _, _, h⟩ := hform k; rw [h]; rfl
-  · obtain ⟨_, _, _, h⟩ := hform k
-    rw [h] at hc ⊢
-    simpa only [mkParts, hg] using hc
-  · obtain ⟨_, _, _, h⟩ := hform k
-    rw [h] at hg ⊢
-    have := List.all_eq_true.mp (callsFix_ok _ _) g (List.contains_iff_mem.mp hg)
-    have := List.all_eq_true.mp this q hq
-    simpa [he, hl] using this
-  · obtain ⟨⟨⟨h1, h2⟩, h3⟩, -⟩ := hlam h hU
-    exact ⟨h1, h2, h3⟩
-  · obtain ⟨⟨⟨h1, h2⟩, -⟩, -⟩ := hlam h hU
+  · rcases hc k with ⟨-, e⟩ | e <;> rw [e]
+    obtain ⟨_, _, _, h⟩ := hform k; rw [h]; rfl
+  · rcases hc k with ⟨-, e⟩ | e <;> rw [e] at h ⊢
+    · obtain ⟨_, _, _, h'⟩ := hform k
+      rw [h'] at h ⊢
+      simpa only [mkParts, hg] using h
+    · cases h
+  · rcases hc k with ⟨-, e⟩ | e <;> rw [e] at hg ⊢
+    · obtain ⟨_, _, _, h⟩ := hform k
+      rw [h] at hg ⊢
+      have := List.all_eq_true.mp (callsFix_ok _ _) g (List.contains_iff_mem.mp hg)
+      have := List.all_eq_true.mp this q hq
+      simpa [he, hl] using this
+    · cases hg
+  · rcases hc 0 with ⟨-, e⟩ | e <;> rw [e]
+    rw [levelParts_zero]; rfl
+  · obtain ⟨hk, h⟩ := hl h
+    obtain ⟨⟨⟨h1, h2⟩, h3⟩, -⟩ := hlam h hU
+    refine ⟨h1, h2, ?_⟩
+    rcases hc k with ⟨-, e⟩ | e
+    · rw [e]; exact h3
+    · simp only [cutParts, Nat.le_of_lt hk, ite_true]; exact h3
+  · obtain ⟨-, h⟩ := hl h
+    obtain ⟨⟨⟨h1, h2⟩, -⟩, -⟩ := hlam h hU
     have he : erase (.FunctionType (lamTys σ ps) (erase U)) = .FunctionType (lamTys σ ps) (erase U) := by
       simp only [erase, erase_all_erase_all, erase_erase]
     have ht : TCV O P (.FunctionType (lamTys σ ps) (erase U)) (.ClosureV ps b (.Env tys vs)) :=
@@ -320,8 +393,23 @@ theorem levels_ok (hA : AdmitsSame O P GT) : Levels (fnSpec O P) GT (levelParts 
     have := (admissible_iff_tcv hO.toSoundRest (T := .FunctionType (lamTys σ ps) (erase U))).2
       (by rw [he]; exact ht)
     simp [admitted, this, he, hA.lam (k + 1) σ Γ ps b U h hU tys vs vs' hag hE hB]
-  · obtain ⟨⟨⟨h1, -⟩, -⟩, h4⟩ := hlam h hU
-    exact clo_valued hO hGT ht h1 h4 hag hE hB hxy
+  · obtain ⟨hk, h⟩ := hl h
+    obtain ⟨⟨⟨h1, -⟩, -⟩, h4⟩ := hlam h hU
+    exact clo_valued hO hGT ht (hN k hk) h1 h4 hag hE hB hxy
+
+/-- Evaluation by a level keeps the relation. -/
+theorem per_levels (hM : CallMono O P) (hA : AdmitsSame O P GT) : ∀ (N k : Nat), k ≤ N → ∀ n,
+    PerEval (fnSpec O P) GT (levelParts P GT k) n := by
+  have step : ∀ N, (∀ k < N, ∀ n, PerEval (fnSpec O P) GT (levelParts P GT k) n) → ∀ k ≤ N, ∀ n,
+      PerEval (fnSpec O P) GT (levelParts P GT k) n := by
+    intro N hN k hk n
+    have := per_eval hO.toSoundRest hM (applyMono_withAnswers (P := P) hO O.answer) hGT
+      (levels_cut hO hGT hA hN) k n
+    rwa [show cutParts P GT N k = levelParts P GT k by simp only [cutParts, hk, ite_true]] at this
+  intro N
+  induction N with
+  | zero => exact step 0 fun k hk => by omega
+  | succ N ih => exact step (N + 1) fun k hk => ih k (by omega)
 
 end
 
@@ -439,8 +527,7 @@ theorem evalSame_of_check [ByResults] (on : ByResults.on) (hO : O.Sound) (hTW : 
   have hP : EnvRel (PerS O P) Γ vs1 vs2 := hE.mono fun T a b h => (csame_iff_per on hO hTW).1 h
   have hTE : TEnvp (fnSpec O P) Γ vs1 vs2 := tenv_of_vals (hP.mono fun T a b h => trq_of_perS h)
   obtain ⟨n0, v0, h0, e0⟩ := hev tys [] vs1 n v hv
-  obtain ⟨N, v1, hr, hN⟩ := per_eval hO.toSoundRest hRuns.mono (applyMono_withAnswers (P := P) hO O.answer) hGT
-    (levels_ok hO hGT hA) sameLevels n0 [] Γ e U [] vs1 vs2 hT hTE tyAgree_nil ⟨hB' b1, hB' b2⟩ h v0 h0
+  obtain ⟨N, v1, hr, hN⟩ := per_levels hO hGT hRuns.mono hA sameLevels sameLevels (Nat.le_refl _) n0 [] Γ e U [] vs1 vs2 hT hTE tyAgree_nil ⟨hB' b1, hB' b2⟩ h v0 h0
   obtain ⟨m, v', hv', e1⟩ := hev [] tys' vs2 N v1 (hN N (Int.le_refl _))
   have hty : ∀ {tys vs vs' n v}, TEnvp (fnSpec O P) Γ vs vs' → CtxBound Γ vs (.Lambda [] e) →
       eval O P true n (.Env tys vs) e = .Ok v → TCV O P (erase U) v := fun {tys} _ _ _ _ hE hb hv =>

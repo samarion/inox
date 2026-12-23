@@ -214,6 +214,8 @@ theorem map_rightN {Rk Rw : Value → Value → Prop} (hk : RightN Rk) (hw : Rig
 
 variable {K : CMap} {C : Codes} {CT : DCodes}
 
+namespace Own
+
 theorem rels_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (R k)) :
     ∀ {ks : List LK} {xs as bs : List Value}, Rels R ks xs as → canonDs as = canonDs bs →
       Rels R ks xs (nrms bs)
@@ -227,8 +229,12 @@ theorem rels_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (R
   | [], _ :: _, _, _, hs, _ | [], [], _ :: _, _, hs, _ | _ :: _, [], _, _, hs, _
   | _ :: _, _ :: _, [], _, hs, _ => hs.elim
 
+end Own
+
 theorem nrm_prim {v : Value} (h : IsPrim v = true) : nrm v = v := by
   cases v <;> simp_all [IsPrim, nrm]
+
+namespace Own
 
 mutual
 theorem anyR_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (R k)) :
@@ -337,5 +343,7 @@ theorem vks_nrms {ks : List LK} {xs as bs : List Value} (h : VKs K C ks xs as CT
     (he : canonDs as = canonDs bs) : VKs K C ks xs (nrms bs) CT :=
   vks_rels.mpr (rels_rightN (R := fun k v v' => VK K C k v v' CT)
     (fun _ _ _ _ h he => vk_nrm h he) (vks_rels.mp h) he)
+
+end Own
 
 end Inox.Lowered

@@ -269,7 +269,7 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
 
 /-- The calls of `modelCalls` have values. -/
 theorem inv_modelCalls [ByResults] {M : SmtModel} {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G) (C : List SmtTerm) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (modelCalls R r L V C) := by
@@ -289,7 +289,7 @@ theorem inv_modelCalls [ByResults] {M : SmtModel} {V : ValSig} (hvals : ValsOk (
     have hsc := List.find?_some hs
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, Bool.not_eq_true'] at hsc
     obtain ⟨⟨rfl, hsp⟩, hpr⟩ := hsc
-    obtain ⟨gc, j, hgc, hj, -⟩ := hL.codes f _ g hm hg f' tps T hfd
+    obtain ⟨gc, j, hgc, hj, -⟩ := (hL.codes f _ g hm hg).2 f' tps T hfd
     exact ⟨s, hsm, [], [], rfl, rfl, by rw [hsp]; exact .nil, 1, .IntV j,
       .inl ⟨hpr, by rw [fcall_graph hgc (by decide)]; exact hj⟩⟩
   · obtain ⟨c', -, h⟩ := List.mem_filterMap.mp hc
@@ -333,7 +333,7 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hE : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
@@ -344,7 +344,7 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
-    (hVals : ValsHold G O R r L M)
+    (hit : R.InterpsTyped O) (hVals : ValsHold G O R r L M)
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalK R r L J) := by
@@ -367,7 +367,7 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
       simp only [totalIter]
       have hA := inv_append hK
         (hf (fun q => !(J ++ K).contains q)
-          (inv_totalApps hO hRsp hTW hty hsrc hKi hP hG hL hV hM hsat hVals hK Ca))
+          (inv_totalApps hO hRsp hTW hty hsrc hKi hP hG hL hV hM hsat hit hVals hK Ca))
       rw [List.append_assoc] at hA
       split
       · exact hA

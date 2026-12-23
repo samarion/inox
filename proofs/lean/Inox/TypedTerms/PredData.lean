@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Clauses
 import Inox.TypedTerms.PredKinds
+import Inox.Lowered.Typed
 
 /-!
 # The kinds of datatypes
@@ -172,7 +173,7 @@ def OneCtor (K : CMap) (S : List Id) : Prop :=
 section Sound
 variable {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
-  {N : Id → List Ty → Option (Id × List LK)} {I : Id → List Ty → Id} {Cd : Id → Value → Prop}
+  {N : Id → List Ty → Option (Id × List LK)} {I : Id → List Ty → Id} {Cd : Vals}
   {atomH : List TypeBinding → Ty → LK → Bool}
 
 theorem paramsTyped_forall {P : Program} {tenv : List TypeBinding} : ∀ {bs : List Binding}
@@ -187,6 +188,7 @@ theorem paramsTyped_forall {P : Program} {tenv : List TypeBinding} : ∀ {bs : L
 include hO in
 /-- The values of the types that `dataOk` accepts are of the kinds of their instances. -/
 theorem dataOk_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
+    (hCd : Cd.Typed O (.Program fns cs ss is fe ft))
     (hA : ∀ tenv T k, atomH tenv T k = true → ∀ bs v,
       O.has_type (.Program fns cs ss is fe ft) (.Env tenv bs) v T = true → Has N Cd k v)
     {n : Nat} {A : List (Id × List Ty)} (h : dataOk cs ss N I atomH n A = true) :
@@ -209,7 +211,7 @@ theorem dataOk_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
       simp only [env_types] at htps hps
       rw [Intended.soundRest_resolve_all_eq hO.toSoundRest] at htps
       subst htps
-      refine .data hN ?_
+      refine .data hN ?_ (hCd _ _ _ _ _ _ hv)
       have hlt : ∀ w ∈ vs, sizeOf w < m := fun w hw => by
         have := List.sizeOf_lt_of_mem hw
         simp only [Value.ADTV.sizeOf_spec] at hm
@@ -225,7 +227,7 @@ theorem dataOk_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
         · next s2 =>
           simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at ha
           obtain ⟨q, hq, rfl, hq2⟩ := ha
-          exact dataOk_sound hTW hA (by simpa only [dataOk, List.all_eq_true] using h) m w hl q hq
+          exact dataOk_sound hTW hCd hA (by simpa only [dataOk, List.all_eq_true] using h) m w hl q hq
             ((has_type_sameClosed hTW hq2 bs [] w).symm.trans hw)
         · cases ha
     · cases h0
@@ -233,6 +235,7 @@ theorem dataOk_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
 include hO in
 /-- The values of a type are of the kinds that `dataH` accepts for it. -/
 theorem dataH_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
+    (hCd : Cd.Typed O (.Program fns cs ss is fe ft))
     (hA : ∀ tenv T k, atomH tenv T k = true → ∀ bs v,
       O.has_type (.Program fns cs ss is fe ft) (.Env tenv bs) v T = true → Has N Cd k v)
     {n : Nat} {tenv : List TypeBinding} {T : Ty} {k : LK}
@@ -247,7 +250,7 @@ theorem dataH_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
       dsimp only at he ha
       subst he
       cases tysEqB_eq ha
-      exact dataOk_sound hO hTW hA hok _ v (Nat.lt_succ_self _) _ hq
+      exact dataOk_sound hO hTW hCd hA hok _ v (Nat.lt_succ_self _) _ hq
         ((has_type_sameClosed hTW hs bs [] v).symm.trans hv)
     · cases h
 
@@ -256,7 +259,8 @@ these kinds. -/
 theorem relAny_sound {K : CMap} {C : Codes} {CT : DCodes} {S : List Id} {A : Id → List Ty}
     (hS : relOk cs K.kinds A S = true) (hOne : OneCtor K S)
     (hN : ∀ c θ i ks, K.kinds c θ = some (i, ks) →
-      θ = A i ∧ ∃ s fs, Constructor.Constructor c s fs ∈ cs) {k : LK}
+      θ = A i ∧ ∃ s fs, Constructor.Constructor c s fs ∈ cs)
+    (hrep : ∀ c θ i ks, K.kinds c θ = some (i, ks) → i ∈ S → ∀ vs, C.rep c θ vs = vs) {k : LK}
     {v : Value} (h : Has K.kinds Cd k v) : relAny S k = true → ∀ {w : Value},
       VK K C .any v w CT → VK K C k v w CT := by
   have prim : ∀ {k : LK} {v w : Value}, k.primLike = true → Has K.kinds Cd k v →
@@ -278,7 +282,7 @@ theorem relAny_sound {K : CMap} {C : Codes} {CT : DCodes} {S : List Id} {A : Id 
       have hr := ihr (by simpa only [relAny] using hk.2) (vk_any.mpr (.tuple h2))
       simp only [VK] at hr ⊢
       exact ⟨ih hk.1 (vk_any.mpr h1), hr⟩
-  | @data s c tps ks vs hc _ ih =>
+  | @data s c tps ks vs hc _ _ ih =>
     intro hk w hw
     obtain ⟨rfl, s', fs, hm⟩ := hN _ _ _ _ hc
     simp only [relAny, List.contains_iff_mem] at hk
@@ -287,9 +291,11 @@ theorem relAny_sound {K : CMap} {C : Codes} {CT : DCodes} {S : List Id} {A : Id 
     cases vk_any.mp hw with
     | prim hp => simp [Inox.Encoded.IsPrim] at hp
     | adt hc' hvs =>
+      have hr := hrep _ _ _ _ hc hk vs
+      rw [hr] at hvs
       have := ih (by simpa only [relAny] using hs) (vk_any.mpr (.tuple hvs))
       simp only [VK] at this
-      exact vk_data.mpr (.mk ((hOne _ hk _ _ _ hc _).1 _ hc') hc (vks_rels.mp this))
+      exact vk_data.mpr (.mk ((hOne _ hk _ _ _ hc _).1 _ hc') hc (by rw [hr]; exact vks_rels.mp this))
     | @kind k _ _ hkc h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hkc
       · have h' := h

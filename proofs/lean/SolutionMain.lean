@@ -168,7 +168,7 @@ def diagnoseTerms [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : 
         | .error _ => []
       let trusts := if r.trusted.isEmpty then "" else
         s!", trusting {r.trusted.length} steps of the proof"
-      match Report.best ((inputReadings R0 sigsAt plain).filterMap
+      match Report.best ((opReadings certificate (inputReadings R0 sigsAt plain)).filterMap
           (diagnoseLinked certificate checked r remaining) ++ bags) with
       | some d => { d with why := d.why ++ trusts }
       | none => { stage := 2, why := "the input isn't read" }

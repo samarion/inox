@@ -43,7 +43,7 @@ a value only where the lambda of the body `b` has one, and has one where that of
 that the steps of the simplification of its own give. -/
 theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) {D : List Data} {G : Graph} {P : Program}
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
+    (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hAB : ∀ h ks k, (L.sig R).apps h = some (ks, k) → AppsBoth G O R.program (L.sig R).cmap
       (L.sig R).kinds (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) h ks k)
     {F' : Id → Option (List Id × Expr)} (hF' : Defines G P F') {q : LamCode} {h : Id}
@@ -106,7 +106,7 @@ body does.** -/
 theorem failsAs_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) {D : List Data} {S : List Sig} {G : Graph} {P : Program}
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
+    (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hAB : ∀ h ks k, (L.sig R).apps h = some (ks, k) → AppsBoth G O R.program (L.sig R).cmap
       (L.sig R).kinds (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) h ks k)
     {F' : Id → Option (List Id × Expr)} (hF' : Defines G P F') {q : LamCode} {h : Id}
@@ -142,6 +142,7 @@ theorem failsAs_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst :
   refine ⟨ws, bs, ⟨hws, rfl, hbs⟩, ?_⟩
   obtain ⟨us, hH, hV⟩ := lamArgs_back (K := (L.sig R).cmap) (Cd := CodeTy O R L) (C := codesT O R.program cd)
     (CT := linkCT O cd R L) hargs
+    (fun _ _ _ _ _ _ _ => ⟨rfl, trivial⟩)
     (List.forall₂_map_right_iff.mpr hws)
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hsim hAB hF' hl hr hlen hj hB hcd
     (appsTo_of_runTo hO hb1 fun h => ⟨_, h⟩) (appsTo_of_runTo hO hb2 fun h => ⟨_, h⟩) hE hH hV hbs

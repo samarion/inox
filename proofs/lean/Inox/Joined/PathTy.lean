@@ -416,7 +416,7 @@ theorem pathTypings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
       obtain ⟨r, hr, hs⟩ := List.mem_filterMap.mp he
       simp only [List.all_eq_true, Bool.and_eq_true] at hall
       obtain ⟨hc, v, hv, hvT⟩ := pathTy_eval hO hTW hV 1000 p T hT
-      obtain ⟨-, f0, w, hf0, hw⟩ := refs_spec hO hTW hRH 100 T (has_type_open (E := bs) hTW hc hvT)
+      obtain ⟨-, f0, w, hf0, hw⟩ := refs_spec hO hTW (refsOn_noGraph (fn := false) hO hTW hRH) 100 T (has_type_open (E := bs) hTW hc hvT)
         (fun r hr => (hall r hr).1) r hr
       obtain rfl := holds_bool
         (boolExpr_eval hO (hall r hr).2 (Inox.Truth.feval_sound_guarded hO hTW hf0)) hw
@@ -439,8 +439,8 @@ theorem pathLowers_spec {L : Link} {S : LSig} {Γ : Id → Option (Expr × LK)} 
   · cases h
 
 /-- The values that the kind of a typing symbol relates (`symKind`), at one of the kinds like it. -/
-theorem vk_of_symKind {K : CMap} {C : Codes} {a b : LK} (h : symKind a b = true)
-    {v v' : Value} (hv : VK K C b v v') : ∃ a', a.like a' = true ∧ VK K C a' v v' := by
+theorem vk_of_symKind {K : CMap} {C : Codes} {CT : DCodes} {a b : LK} (h : symKind a b = true)
+    {v v' : Value} (hv : VK K C b v v' CT) : ∃ a', a.like a' = true ∧ VK K C a' v v' CT := by
   unfold symKind at h
   rw [Bool.or_eq_true] at h
   rcases h with h | h

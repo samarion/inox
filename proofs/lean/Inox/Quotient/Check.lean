@@ -239,6 +239,11 @@ theorem freeInP_ok {ok : Id → Bool} {x : Id} : ∀ {ps : List Param}, freeInP 
     · simpa [hn] using freeInP_ok h.2 hx
 end
 
+/-- The type is one of representations. -/
+def ST.isRep : ST → Bool
+  | .rep _ _ => true
+  | _ => false
+
 /-! ## The table -/
 
 /-- What the check reads of the program and of the rules, in one type environment: the resolved
@@ -249,7 +254,8 @@ representations of quotients (`rep`) and the functions that read them (`read`), 
 functions (`sig`) and of uninterpreted functions (`int`), the constructors that satisfy a law
 (`claw`), those that values are built with (`con`), the plain types of representations (`rept`), the invariants that take values of a type
 (`inv`), and the types of quantified variables, of extensional equality and of captured variables
-(`bnd`, `ext`, `cap`). -/
+(`bnd`, `ext`, `cap`), and a type of the expressions that match a template that satisfies a law
+(`exp`), and whether nothing applies a function value (`opq`). -/
 structure Table where
   tg : List Ty → List Ty
   ty : Ty → ST
@@ -269,6 +275,8 @@ structure Table where
   bnd : List (Id × ST) → List Param → Option (List ST)
   ext : ST → Bool
   cap : ST → Bool
+  exp : List (Id × ST) → Expr → Option ST := fun _ _ => none
+  opq : Bool := false
 
 /-- The entries of the table hold of the program and of the rules. -/
 structure Table.Sound (K : Table) (D : Rules) (O : Oracle) (P : Program)
@@ -292,6 +300,8 @@ structure Table.Sound (K : Table) (D : Rules) (O : Oracle) (P : Program)
   bnd : ∀ {Γ ps Ts}, K.bnd Γ ps = some Ts → D.Bnd tys Γ ps Ts
   ext : ∀ {T}, K.ext T = true → D.Ext T
   cap : ∀ {T}, K.cap T = true → D.Cap T
+  exp : ∀ {Γ e T}, K.exp Γ e = some T → J D O P tys Γ e T
+  opq : K.opq = false → ¬ D.Opaque
 
 /-! ## The types of results -/
 
@@ -456,14 +466,17 @@ def adtT (c : Id) (tps : List Ty) (s : Id) : Option (List ST) → Option ST
   | some Ts =>
     match K.ft c (K.tg tps) with
     | some Us =>
-      if coeL K Ts Us && K.con c (K.tg tps) && K.inv c tps (.raw s (K.tg tps)) then
+      if coeL K Ts Us && K.inv c tps (.raw s (K.tg tps)) then
         some (mkAdt K s (K.tg tps)) else none
     | none => none
   | none => none
 
 mutual
 /-- A type of an expression, which is of a representation where `w` asks for one and it can be. -/
-def infer (Γ : List (Id × ST)) (w : Bool) : Expr → Option ST
+def infer (Γ : List (Id × ST)) (w : Bool) (e : Expr) : Option ST :=
+  match K.exp Γ e with
+  | some T => some T
+  | none => match e with
   | .Variable x => look Γ x
   | .Error => none
   | .IntegerLiteral _ => some (.sh (.base .int))
@@ -554,6 +567,7 @@ def infer (Γ : List (Id × ST)) (w : Bool) : Expr → Option ST
         (.fn ((param_types ps).map K.ty))
     else none
   | .Application f es =>
+    if K.opq then none else
     match infer Γ false f with
     | some (.fn Ts U) => callT K [(Ts, U)] (inferL Γ true es)
     | _ => none
@@ -887,116 +901,123 @@ theorem adtT_sound {c s : Id} {tps : List Ty} {es : List Expr} {r : Option (List
   split at h <;> cases h
   next hi =>
   simp only [Bool.and_eq_true] at hi
-  obtain ⟨hl, hj⟩ := coeL_sound hK hi.1.1 (he rfl)
+  obtain ⟨hl, hj⟩ := coeL_sound hK hi.1 (he rfl)
   have h1 := hK.ft hf
   have h2 := hK.inv hi.2
-  have h3 := hK.con hi.1.2
   refine mkAdt_sound hK ?_
-  rw [← hK.tg] at h1 h2 h3 ⊢
-  exact .ctor (hK.csort hc) ((hK.ceq hc).trans hg) h1 hl hj h3 h2
+  rw [← hK.tg] at h1 h2 ⊢
+  exact .ctor (hK.csort hc) ((hK.ceq hc).trans hg) h1 hl hj h2
 
 end
 
 mutual
 /-- The type that `infer` finds is one that `J` gives. -/
-theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {T : ST} :
-    ∀ e : Expr, infer K Γ w e = some T → J D O P tys Γ e T
-  | .Variable x, h => .var (by simpa only [infer] using h) .refl
-  | .Error, h => by simp [infer] at h
-  | .IntegerLiteral _, h | .BooleanLiteral _, h | .UnitLiteral, h | .CharLiteral _, h
-  | .FractionLiteral _ _, h | .StringLiteral _, h | .BVLiteral _ _ _, h | .FPLiteral _ _ _, h
-  | .RoundNearestTiesToEven, h | .RoundNearestTiesToAway, h | .RoundTowardPositive, h
-  | .RoundTowardNegative, h | .RoundTowardZero, h => by
-    simp only [infer, Option.some.injEq] at h; subst h; exact .lit rfl
-  | .Not a, h => op1_sound .not (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .StringLength a, h => op1_sound .len (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .BVNot a, h => op1_sound .bvNot (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .BVUnsignedToSigned a, h => op1_sound .toSigned (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .BVSignedToUnsigned a, h => op1_sound .toUnsigned (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .BVToInt a, h => op1_sound .bvToInt (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .FPUMinus a, h => op1_sound .fpNeg (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .FPAbs a, h => op1_sound .fpAbs (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .FPToReal a, h => op1_sound .fpToReal (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .FPIsZero a, h => op1_sound .isZero (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .FPIsInfinite a, h => op1_sound .isInfinite (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .FPIsNaN a, h => op1_sound .isNaN (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .FPIsNegative a, h => op1_sound .isNegative (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .FPIsPositive a, h => op1_sound .isPositive (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .FPIsNormal a, h => op1_sound .isNormal (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .FPIsSubnormal a, h => op1_sound .isSubnormal (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .UMinus a, h => op1_sound .neg (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .BVNarrowingCast a w, h => op1_sound (.narrow w) (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .BVWideningCast a w, h => op1_sound (.widen w) (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .IntToBV w s a, h => op1_sound (.intToBV w s) (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .FPFromBinary e s a, h => op1_sound (.fromBinary e s) (infer_sound hK Γ false a) (by simpa only [infer] using h)
-  | .LessThan a b, h =>
-    op2_sound .lt (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .GreaterThan a b, h =>
-    op2_sound .gt (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .LessEquals a b, h =>
-    op2_sound .le (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .GreaterEquals a b, h =>
-    op2_sound .ge (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .StringConcat a b, h =>
-    op2_sound .concat (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .BVAnd a b, h =>
-    op2_sound .bvAnd (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .BVOr a b, h =>
-    op2_sound .bvOr (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .BVXor a b, h =>
-    op2_sound .bvXor (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .BVShiftLeft a b, h =>
-    op2_sound .shl (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .BVAShiftRight a b, h =>
-    op2_sound .ashr (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .BVLShiftRight a b, h =>
-    op2_sound .lshr (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .FPEquals a b, h =>
-    op2_sound .fpEq (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .FPLessThan a b, h =>
-    op2_sound .fpLt (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .FPGreaterThan a b, h =>
-    op2_sound .fpGt (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .FPLessEquals a b, h =>
-    op2_sound .fpLe (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .FPGreaterEquals a b, h =>
-    op2_sound .fpGe (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .FPMax a b, h =>
-    op2_sound .fpMax (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .FPMin a b, h =>
-    op2_sound .fpMin (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .FPRound a b, h =>
-    op2_sound .fpRound (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .Sqrt a b, h =>
-    op2_sound .sqrt (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .Plus a b, h =>
-    op2_sound .plus (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .Minus a b, h =>
-    op2_sound .minus (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .Times a b, h =>
-    op2_sound .times (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .Division a b, h =>
-    op2_sound .div (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .Remainder a b, h =>
-    op2_sound .rem (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .Modulo a b, h =>
-    op2_sound .mod (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .FPCast e s a b, h =>
-    op2_sound (.fpCast e s) (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .FPToBV w s a b, h =>
-    op2_sound (.fpToBV w s) (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer] using h)
-  | .SubString a b c, h => op3_sound .sub (infer_sound hK Γ false a) (infer_sound hK Γ false b) (infer_sound hK Γ false c)
-      (by simpa only [infer] using h)
-  | .FPAdd a b c, h => op3_sound .fpAdd (infer_sound hK Γ false a) (infer_sound hK Γ false b) (infer_sound hK Γ false c)
-      (by simpa only [infer] using h)
-  | .FPSub a b c, h => op3_sound .fpSub (infer_sound hK Γ false a) (infer_sound hK Γ false b) (infer_sound hK Γ false c)
-      (by simpa only [infer] using h)
-  | .FPMul a b c, h => op3_sound .fpMul (infer_sound hK Γ false a) (infer_sound hK Γ false b) (infer_sound hK Γ false c)
-      (by simpa only [infer] using h)
-  | .FPDiv a b c, h => op3_sound .fpDiv (infer_sound hK Γ false a) (infer_sound hK Γ false b) (infer_sound hK Γ false c)
-      (by simpa only [infer] using h)
-  | .FPFMA r a b c, h => by
-    rw [infer] at h
+theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {T : ST} (e : Expr) :
+    infer K Γ w e = some T → J D O P tys Γ e T := fun h =>
+  match hx : K.exp Γ e with
+  | some U => by
+    have : U = T := by unfold infer at h; simpa only [hx, Option.some.injEq] using h
+    exact hK.exp (this ▸ hx)
+  | none => infer_step hK Γ w e hx h
+termination_by (sizeOf e, 1)
+theorem infer_step (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {T : ST} :
+    ∀ e : Expr, K.exp Γ e = none → infer K Γ w e = some T → J D O P tys Γ e T
+  | .Variable x, hx, h => .var (by simpa only [infer, hx] using h) .refl
+  | .Error, hx, h => by simp [infer, hx] at h
+  | .IntegerLiteral _, hx, h | .BooleanLiteral _, hx, h | .UnitLiteral, hx, h | .CharLiteral _, hx, h
+  | .FractionLiteral _ _, hx, h | .StringLiteral _, hx, h | .BVLiteral _ _ _, hx, h | .FPLiteral _ _ _, hx, h
+  | .RoundNearestTiesToEven, hx, h | .RoundNearestTiesToAway, hx, h | .RoundTowardPositive, hx, h
+  | .RoundTowardNegative, hx, h | .RoundTowardZero, hx, h => by
+    simp only [infer, hx, Option.some.injEq] at h; subst h; exact .lit rfl
+  | .Not a, hx, h => op1_sound .not (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .StringLength a, hx, h => op1_sound .len (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .BVNot a, hx, h => op1_sound .bvNot (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .BVUnsignedToSigned a, hx, h => op1_sound .toSigned (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .BVSignedToUnsigned a, hx, h => op1_sound .toUnsigned (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .BVToInt a, hx, h => op1_sound .bvToInt (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .FPUMinus a, hx, h => op1_sound .fpNeg (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .FPAbs a, hx, h => op1_sound .fpAbs (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .FPToReal a, hx, h => op1_sound .fpToReal (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .FPIsZero a, hx, h => op1_sound .isZero (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .FPIsInfinite a, hx, h => op1_sound .isInfinite (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .FPIsNaN a, hx, h => op1_sound .isNaN (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .FPIsNegative a, hx, h => op1_sound .isNegative (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .FPIsPositive a, hx, h => op1_sound .isPositive (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .FPIsNormal a, hx, h => op1_sound .isNormal (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .FPIsSubnormal a, hx, h => op1_sound .isSubnormal (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .UMinus a, hx, h => op1_sound .neg (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .BVNarrowingCast a w, hx, h => op1_sound (.narrow w) (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .BVWideningCast a w, hx, h => op1_sound (.widen w) (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .IntToBV w s a, hx, h => op1_sound (.intToBV w s) (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .FPFromBinary e s a, hx, h => op1_sound (.fromBinary e s) (infer_sound hK Γ false a) (by simpa only [infer, hx] using h)
+  | .LessThan a b, hx, h =>
+    op2_sound .lt (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .GreaterThan a b, hx, h =>
+    op2_sound .gt (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .LessEquals a b, hx, h =>
+    op2_sound .le (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .GreaterEquals a b, hx, h =>
+    op2_sound .ge (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .StringConcat a b, hx, h =>
+    op2_sound .concat (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .BVAnd a b, hx, h =>
+    op2_sound .bvAnd (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .BVOr a b, hx, h =>
+    op2_sound .bvOr (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .BVXor a b, hx, h =>
+    op2_sound .bvXor (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .BVShiftLeft a b, hx, h =>
+    op2_sound .shl (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .BVAShiftRight a b, hx, h =>
+    op2_sound .ashr (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .BVLShiftRight a b, hx, h =>
+    op2_sound .lshr (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .FPEquals a b, hx, h =>
+    op2_sound .fpEq (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .FPLessThan a b, hx, h =>
+    op2_sound .fpLt (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .FPGreaterThan a b, hx, h =>
+    op2_sound .fpGt (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .FPLessEquals a b, hx, h =>
+    op2_sound .fpLe (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .FPGreaterEquals a b, hx, h =>
+    op2_sound .fpGe (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .FPMax a b, hx, h =>
+    op2_sound .fpMax (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .FPMin a b, hx, h =>
+    op2_sound .fpMin (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .FPRound a b, hx, h =>
+    op2_sound .fpRound (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .Sqrt a b, hx, h =>
+    op2_sound .sqrt (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .Plus a b, hx, h =>
+    op2_sound .plus (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .Minus a b, hx, h =>
+    op2_sound .minus (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .Times a b, hx, h =>
+    op2_sound .times (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .Division a b, hx, h =>
+    op2_sound .div (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .Remainder a b, hx, h =>
+    op2_sound .rem (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .Modulo a b, hx, h =>
+    op2_sound .mod (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .FPCast e s a b, hx, h =>
+    op2_sound (.fpCast e s) (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .FPToBV w s a b, hx, h =>
+    op2_sound (.fpToBV w s) (infer_sound hK Γ false a) (infer_sound hK Γ false b) (by simpa only [infer, hx] using h)
+  | .SubString a b c, hx, h => op3_sound .sub (infer_sound hK Γ false a) (infer_sound hK Γ false b) (infer_sound hK Γ false c)
+      (by simpa only [infer, hx] using h)
+  | .FPAdd a b c, hx, h => op3_sound .fpAdd (infer_sound hK Γ false a) (infer_sound hK Γ false b) (infer_sound hK Γ false c)
+      (by simpa only [infer, hx] using h)
+  | .FPSub a b c, hx, h => op3_sound .fpSub (infer_sound hK Γ false a) (infer_sound hK Γ false b) (infer_sound hK Γ false c)
+      (by simpa only [infer, hx] using h)
+  | .FPMul a b c, hx, h => op3_sound .fpMul (infer_sound hK Γ false a) (infer_sound hK Γ false b) (infer_sound hK Γ false c)
+      (by simpa only [infer, hx] using h)
+  | .FPDiv a b c, hx, h => op3_sound .fpDiv (infer_sound hK Γ false a) (infer_sound hK Γ false b) (infer_sound hK Γ false c)
+      (by simpa only [infer, hx] using h)
+  | .FPFMA r a b c, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next h0 =>
@@ -1004,13 +1025,13 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
     next h1 h2 h3 =>
     exact .fma (infer_sound hK Γ false r (baseOf_eq h0)) (infer_sound hK Γ false a (baseOf_eq h1))
       (infer_sound hK Γ false b (baseOf_eq h2)) (infer_sound hK Γ false c (baseOf_eq h3))
-  | .Let x a b, h => by
-    rw [infer] at h
+  | .Let x a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next ha => exact .let_ (infer_sound hK Γ true a ha) (infer_sound hK _ w b h)
-  | .IfExpr c a b, h => by
-    rw [infer] at h
+  | .IfExpr c a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case isFalse => cases h
     next hc =>
@@ -1028,47 +1049,47 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
     next ha =>
     split at h <;> cases h
     next hb => exact .ite hc (infer_sound hK Γ w a ha) (infer_sound hK Γ w b (isT_eq hb))
-  | .Assume p b, h => by
-    rw [infer] at h
+  | .Assume p b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case isFalse => cases h
     next hp => exact .assume (infer_sound hK Γ false p (isT_eq hp)) (infer_sound hK Γ w b h)
-  | .And es, h => by
-    rw [infer] at h
+  | .And es, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h <;> cases h
     next hs => exact .and fun e he =>
       (allT_sound hK Γ es hs e he).2 _ (isT_eq (allT_sound hK Γ es hs e he).1)
-  | .Or es, h => by
-    rw [infer] at h
+  | .Or es, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h <;> cases h
     next hs => exact .or fun e he =>
       (allT_sound hK Γ es hs e he).2 _ (isT_eq (allT_sound hK Γ es hs e he).1)
-  | .Implies a b, h => by
-    rw [infer] at h
+  | .Implies a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h <;> cases h
     next hs =>
     simp only [Bool.and_eq_true] at hs
     exact .implies (infer_sound hK Γ false a (isT_eq hs.1)) (infer_sound hK Γ false b (isT_eq hs.2))
-  | .Equals a b, h => by
-    rw [infer] at h
+  | .Equals a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨S, rfl, h1, h2⟩ := both_sound (g := id) shOf_eq (infer_sound hK Γ false a)
       (infer_sound hK Γ false b) h
     exact .eq h1 h2
-  | .Tuple es, h => by
-    simp only [infer, Option.map_eq_some_iff] at h
+  | .Tuple es, hx, h => by
+    simp only [infer, hx, Option.map_eq_some_iff] at h
     obtain ⟨Ts, h, rfl⟩ := h
     obtain ⟨h1, h2⟩ := inferL_sound hK Γ false es h
     exact mkTup_sound (.tuple h1 h2)
-  | .TupleSelect t i, h => by
-    rw [infer] at h
+  | .TupleSelect t i, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next ht =>
     split at h
     case isFalse => cases h
     next hi => exact .proj (tupOf_sound (infer_sound hK Γ false t) ht) hi h
-  | .ADT c tps es, h => by
-    rw [infer] at h
+  | .ADT c tps es, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_1 => cases h
     next hc =>
@@ -1078,12 +1099,12 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
     split at h
     · next hl => cases h; exact lawT_sound hK (inferL_sound hK Γ true es) hl
     · exact adtT_sound hK hc hg (inferL_sound hK Γ false es) h
-  | .IsConstructor e c, h => by
-    simp only [infer, Option.map_eq_some_iff] at h
+  | .IsConstructor e c, hx, h => by
+    simp only [infer, hx, Option.map_eq_some_iff] at h
     obtain ⟨⟨s, θ⟩, h, rfl⟩ := h
     exact .isCtor (adtOf_sound hK (infer_sound hK Γ false e) h)
-  | .ADTSelector e sel, h => by
-    rw [infer] at h
+  | .ADTSelector e sel, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     · next hr =>
       cases h
@@ -1092,8 +1113,8 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
     split at h
     · next ha => exact .field (adtOf_sound hK (infer_sound hK Γ false e) ha) (hK.field h)
     · cases h
-  | .Lambda ps b, h => by
-    rw [infer] at h
+  | .Lambda ps b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case isFalse => cases h
     next hc =>
@@ -1101,16 +1122,19 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
     obtain ⟨U, h, rfl⟩ := h
     exact .lam (caps_sound hK hc) (by rw [List.length_map]; exact param_types_len ps)
       (infer_sound hK _ false b h)
-  | .Application f es, h => by
-    rw [infer] at h
+  | .Application f es, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
+    split at h
+    case isTrue => cases h
+    next hn =>
     split at h
     case h_2 => cases h
     next hf =>
     obtain ⟨Ts, hm, h1, h2⟩ := callT_sound hK (inferL_sound hK Γ true es) h
     cases List.mem_singleton.1 hm
-    exact .app (infer_sound hK Γ false f hf) h1 h2
-  | .FunctionInvocation f tps es, h => by
-    rw [infer] at h
+    exact .app (hK.opq (by simpa using hn)) (infer_sound hK Γ false f hf) h1 h2
+  | .FunctionInvocation f tps es, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     · next hr =>
       split at h
@@ -1129,8 +1153,8 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
       exact .call (hK.sig hm) h1 h2
     · obtain ⟨Ts, hm, h1, h2⟩ := callT_sound hK (inferL_sound hK Γ false es) h
       exact .call (hK.sig hm) h1 h2
-  | .UninterpretedCall f tps es, h => by
-    rw [infer] at h
+  | .UninterpretedCall f tps es, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next s hi =>
@@ -1138,90 +1162,90 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
     cases List.mem_singleton.1 hm
     rw [← hK.tg] at hi
     exact .uninterp (hK.int hi) h1 h2
-  | .FiniteSet es t, h => by
-    rw [infer] at h
+  | .FiniteSet es t, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     split at h <;> cases h
     next hs => exact .setLit fun e he =>
       (allT_sound hK Γ es hs e he).2 _ (isT_eq (allT_sound hK Γ es hs e he).1)
-  | .SetAdd a b, h => by
-    rw [infer] at h
+  | .SetAdd a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next ha =>
     split at h <;> cases h
     next hb =>
     exact .setAdd (infer_sound hK Γ false a (setOf_eq ha)) (infer_sound hK Γ false b (isT_eq hb))
-  | .ElementOfSet a b, h => by
-    rw [infer] at h
+  | .ElementOfSet a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next hb =>
     split at h <;> cases h
     next ha =>
     exact .setMem (infer_sound hK Γ false a (isT_eq ha)) (infer_sound hK Γ false b (setOf_eq hb))
-  | .SubsetOf a b, h => by
-    rw [infer] at h
+  | .SubsetOf a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨S, rfl, h1, h2⟩ := both_sound setOf_eq (infer_sound hK Γ false a)
       (infer_sound hK Γ false b) h
     exact .setSub h1 h2
-  | .SetIntersection a b, h => by
-    rw [infer] at h
+  | .SetIntersection a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨S, rfl, h1, h2⟩ := both_sound setOf_eq (infer_sound hK Γ false a)
       (infer_sound hK Γ false b) h
     exact .setInter h1 h2
-  | .SetUnion a b, h => by
-    rw [infer] at h
+  | .SetUnion a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨S, rfl, h1, h2⟩ := both_sound setOf_eq (infer_sound hK Γ false a)
       (infer_sound hK Γ false b) h
     exact .setUnion h1 h2
-  | .SetDifference a b, h => by
-    rw [infer] at h
+  | .SetDifference a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨S, rfl, h1, h2⟩ := both_sound setOf_eq (infer_sound hK Γ false a)
       (infer_sound hK Γ false b) h
     exact .setDiff h1 h2
-  | .FiniteBag es t, h => by
-    rw [infer] at h
+  | .FiniteBag es t, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     split at h <;> cases h
     next hs =>
     exact .bagLit (fun k v m => (allP_sound hK Γ es hs k v m).1)
       fun k v m => (allP_sound hK Γ es hs k v m).2
-  | .BagAdd a b, h => by
-    rw [infer] at h
+  | .BagAdd a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next ha =>
     split at h <;> cases h
     next hb =>
     exact .bagAdd (infer_sound hK Γ false a (bagOf_eq ha)) (infer_sound hK Γ false b (isT_eq hb))
-  | .MultiplicityInBag a b, h => by
-    rw [infer] at h
+  | .MultiplicityInBag a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next hb =>
     split at h <;> cases h
     next ha =>
     exact .bagMul (infer_sound hK Γ false a (isT_eq ha)) (infer_sound hK Γ false b (bagOf_eq hb))
-  | .BagIntersection a b, h => by
-    rw [infer] at h
+  | .BagIntersection a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨S, rfl, h1, h2⟩ := both_sound bagOf_eq (infer_sound hK Γ false a)
       (infer_sound hK Γ false b) h
     exact .bagInter h1 h2
-  | .BagUnion a b, h => by
-    rw [infer] at h
+  | .BagUnion a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨S, rfl, h1, h2⟩ := both_sound bagOf_eq (infer_sound hK Γ false a)
       (infer_sound hK Γ false b) h
     exact .bagUnion h1 h2
-  | .BagDifference a b, h => by
-    rw [infer] at h
+  | .BagDifference a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨S, rfl, h1, h2⟩ := both_sound bagOf_eq (infer_sound hK Γ false a)
       (infer_sound hK Γ false b) h
     exact .bagDiff h1 h2
-  | .FiniteMap es d t u, h => by
-    rw [infer] at h
+  | .FiniteMap es d t u, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next hd =>
@@ -1229,16 +1253,16 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
     next hs =>
     exact mkMap_sound (.mapLit (fun k v m => (allP_sound hK Γ es hs k v m).1)
       (fun k v m => (allP_sound hK Γ es hs k v m).2) (infer_sound hK Γ false d hd))
-  | .MapApply a b, h => by
-    rw [infer] at h
+  | .MapApply a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next ha =>
     split at h <;> cases h
     next hb =>
     exact .mapGet (mapOf_sound (infer_sound hK Γ false a) ha) (infer_sound hK Γ false b (isT_eq hb))
-  | .MapUpdated a b c, h => by
-    rw [infer] at h
+  | .MapUpdated a b c, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next ha =>
@@ -1247,8 +1271,8 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
     simp only [Bool.and_eq_true] at hs
     exact mkMap_sound (.mapPut (mapOf_sound (infer_sound hK Γ false a) ha)
       (infer_sound hK Γ false b (isT_eq hs.1)) (infer_sound hK Γ false c (isT_eq hs.2)))
-  | .MapMerge a b c, h => by
-    rw [infer] at h
+  | .MapMerge a b c, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next hb hc =>
@@ -1259,8 +1283,8 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
     cases ST.same_eq hs.2
     exact mkMap_sound (.mapMerge (infer_sound hK Γ false a (isT_eq hs.1.1))
       (mapOf_sound (infer_sound hK Γ false b) hb) (mapOf_sound (infer_sound hK Γ false c) hc))
-  | .PropAnd es, h => by
-    rw [infer] at h
+  | .PropAnd es, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨h1, h2, rfl⟩ := propT_sound h
     have hs := allT_sound hK Γ es h1
     refine .all (fun e => (infer K Γ false e).getD .prop) (caps_sound hK h2) (fun e he => ?_)
@@ -1268,8 +1292,8 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
       obtain ⟨U, e', hU⟩ := truthy_of ht <;> simp only [e', Option.getD_some]
     · exact hU
     · exact hj _ e'
-  | .PropOr es, h => by
-    rw [infer] at h
+  | .PropOr es, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨h1, h2, rfl⟩ := propT_sound h
     have hs := allT_sound hK Γ es h1
     refine .any (fun e => (infer K Γ false e).getD .prop) (caps_sound hK h2) (fun e he => ?_)
@@ -1277,27 +1301,27 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
       obtain ⟨U, e', hU⟩ := truthy_of ht <;> simp only [e', Option.getD_some]
     · exact hU
     · exact hj _ e'
-  | .PropImplies a b, h => by
-    rw [infer] at h
+  | .PropImplies a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨h1, h2, rfl⟩ := propT_sound h
     simp only [Bool.and_eq_true] at h1
     obtain ⟨T, ha, hT⟩ := truthy_of h1.1
     obtain ⟨U, hb, hU⟩ := truthy_of h1.2
     exact .pimp (caps_sound hK h2) hT hU (infer_sound hK Γ false a ha) (infer_sound hK Γ false b hb)
-  | .PropNot a, h => by
-    rw [infer] at h
+  | .PropNot a, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨h1, h2, rfl⟩ := propT_sound h
     obtain ⟨T, ha, hT⟩ := truthy_of h1
     exact .pnot (caps_sound hK h2) hT (infer_sound hK Γ false a ha)
-  | .PropEquals a b, h => by
-    rw [infer] at h
+  | .PropEquals a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨h1, h2, rfl⟩ := propT_sound h
     simp only [Bool.and_eq_true] at h1
     obtain ⟨T, ha, hT⟩ := truthy_of h1.1
     obtain ⟨U, hb, hU⟩ := truthy_of h1.2
     exact .peq (caps_sound hK h2) hT hU (infer_sound hK Γ false a ha) (infer_sound hK Γ false b hb)
-  | .PropIf c a b, h => by
-    rw [infer] at h
+  | .PropIf c a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     obtain ⟨h1, h2, rfl⟩ := propT_sound h
     simp only [Bool.and_eq_true] at h1
     obtain ⟨V, hc, hV⟩ := truthy_of h1.1.1
@@ -1305,8 +1329,8 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
     obtain ⟨U, hb, hU⟩ := truthy_of h1.2
     exact .pif (caps_sound hK h2) hV hT hU (infer_sound hK Γ false c hc)
       (infer_sound hK Γ false a ha) (infer_sound hK Γ false b hb)
-  | .ExtEquals a b, h => by
-    rw [infer] at h
+  | .ExtEquals a b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next ha =>
@@ -1314,8 +1338,8 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
     simp only [Bool.and_eq_true] at h1
     exact .ext (caps_sound hK h2) (hK.ext h1.1) (infer_sound hK Γ false a ha)
       (infer_sound hK Γ false b (isT_eq h1.2))
-  | .Forall ps b, h => by
-    rw [infer] at h
+  | .Forall ps b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case h_2 => cases h
     next hB =>
@@ -1323,14 +1347,16 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
     simp only [Bool.and_eq_true, beq_iff_eq] at h1
     obtain ⟨U, hb, hU⟩ := truthy_of h1.2
     exact .forall_ (caps_sound hK h2) (hK.bnd hB) h1.1 hU (infer_sound hK _ false b hb)
-  | .PropAssume p b, h => by
-    rw [infer] at h
+  | .PropAssume p b, hx, h => by
+    rw [infer, hx] at h; dsimp only at h
     split at h
     case isFalse => cases h
     next hp =>
     obtain ⟨T, hp, hT⟩ := truthy_of hp
     exact .passume hT (infer_sound hK Γ false p hp) (infer_sound hK Γ w b h)
-  | .ExtElementOfSet _ _, h | .ExtSubsetOf _ _, h => by simp [infer] at h
+  | .ExtElementOfSet _ _, hx, h | .ExtSubsetOf _ _, hx, h => by simp [infer, hx] at h
+termination_by e => (sizeOf e, 0)
+decreasing_by all_goals exact .left _ _ (by first | (simp; done) | (simp; omega))
 theorem inferL_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {Ts : List ST} :
     ∀ es : List Expr, inferL K Γ w es = some Ts → JL D O P tys Γ es Ts
   | [], h => by simp only [inferL, Option.some.injEq] at h; subst h; exact ⟨rfl, nofun⟩
@@ -1338,6 +1364,7 @@ theorem inferL_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) 
     rw [inferL] at h
     split at h <;> cases h
     next h1 h2 => exact .cons (infer_sound hK Γ w e h1) (inferL_sound hK Γ w es h2)
+termination_by es => (sizeOf es, 0)
 theorem allT_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) {p : Option ST → Bool} :
     ∀ es : List Expr, allT K Γ p es = true → ∀ e ∈ es, p (infer K Γ false e) = true ∧
       ∀ T, infer K Γ false e = some T → J D O P tys Γ e T
@@ -1348,6 +1375,7 @@ theorem allT_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) {p : Option S
     rcases List.mem_cons.1 he with rfl | he
     · exact ⟨h.1, ih⟩
     · exact allT_sound hK Γ es h.2 e' he
+termination_by es => (sizeOf es, 0)
 theorem allP_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) {T U : ST} :
     ∀ es : List ExprPair, allP K Γ T U es = true → ∀ k v, ExprPair.ExprPair k v ∈ es →
       J D O P tys Γ k T ∧ J D O P tys Γ v U
@@ -1360,6 +1388,7 @@ theorem allP_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) {T U : ST} :
     · cases e
       exact ⟨h1, h2⟩
     · exact allP_sound hK Γ es h.2 k v he
+termination_by es => (sizeOf es, 0)
 end
 
 end

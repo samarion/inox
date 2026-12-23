@@ -381,7 +381,7 @@ def tyAll (f : Expr → Option Ty) : List Expr → Option (List Ty)
 value. -/
 def typeV (R : InputRead) (σ Γ : List (Id × Ty)) (e : Expr) : Option Ty :=
   let GT := gtOf R.funs R.ctors R.sorts e
-  if (fvE e).all (fun x => (ibVarTy Γ x).isSome) && valued R.funs R.ctors R.sorts GT 200 σ [] Γ e then
+  if (fvE e).all (fun x => (ibVarTy Γ x).isSome) && valued R.funs R.ctors R.sorts GT noRich 200 false σ [] Γ e then
     tcE R.ctors R.sorts GT σ Γ e
   else none
 
@@ -483,7 +483,7 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} {σ Γ : List (Id × Ty)} {e : E
   · cases h
   next hc =>
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
-  obtain ⟨v, hv, hT⟩ := valued_sound hO (gtOf_ok R e) 200 hag [] Γ e vs hc.2
+  obtain ⟨v, hv, hT⟩ := valued_sound (evalOk_of_sound hO) (gtOf_ok R.program e) rich_none 200 _ hag [] Γ e vs hc.2
     (fun x U a hx ha => by
       obtain ⟨b, hb, ht⟩ := hE x U hx
       rw [ha] at hb; cases hb; exact ht)
@@ -492,7 +492,7 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} {σ Γ : List (Id × Ty)} {e : E
       obtain ⟨U, hU⟩ := Option.isSome_iff_exists.mp hs
       obtain ⟨b, hb, -⟩ := hE x U hU
       exact ⟨fun _ => ⟨b, hb⟩, fun _ => hs⟩)
-    (fun _ _ _ hf => by simp at hf)
+    (fun _ _ _ hf => by simp at hf) (fun h => by cases h)
   exact ⟨v, hv, hT T h, tcE_erased' h⟩
 
 theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
@@ -580,7 +580,7 @@ theorem unintSem_mono (hO : O.Sound) {P : Program} {n m : Int} (hnm : n ≤ m) {
     simp only at h ⊢
     split at h
     · split at h
-      · exact eval_up hO (by omega) h
+      · exact eval_up (evalOk_of_sound hO) (by omega) h
       all_goals cases h
     all_goals cases h
 
@@ -599,8 +599,8 @@ theorem tyAll_ok (hO : O.Sound) {P : Program} {env : Env} {g : Expr → Option T
       obtain ⟨v, ⟨m, hm⟩, hv, he⟩ := hg a T h1
       obtain ⟨vs, ⟨k, hk⟩, hvs, hes⟩ := tyAll_ok hO hg h2
       refine ⟨v :: vs, ⟨max m k, ?_⟩, .cons hv hvs, fun U hU => ?_⟩
-      · rw [eval_list, eval_up hO (le_max_left m k) hm]
-        simp only [up_list hO (le_max_right m k) es hk]
+      · rw [eval_list, eval_up (evalOk_of_sound hO) (le_max_left m k) hm]
+        simp only [up_list (evalOk_of_sound hO) (le_max_right m k) es hk]
       · rcases List.mem_cons.mp hU with rfl | hU
         · exact he
         · exact hes _ hU
@@ -625,15 +625,15 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
         obtain ⟨v, ⟨m, hm⟩, hv, he⟩ := ih hag hU hE
         obtain ⟨w, ⟨k, hk⟩, hw⟩ := ih hag h (envT_cons hE _ (he.symm ▸ hv))
         refine ⟨w, ⟨max m k, ?_⟩, hw⟩
-        rw [eval, eval_up hO (le_max_left m k) hm]
-        exact eval_up hO (le_max_right m k) hk
+        rw [eval, eval_up (evalOk_of_sound hO) (le_max_left m k) hm]
+        exact eval_up (evalOk_of_sound hO) (le_max_right m k) hk
       · cases h
     · split at h
       · next As hAs =>
         obtain ⟨xs, ⟨m, hm⟩, hx, -⟩ := ihl hAs
         obtain ⟨k, v, hv, ht⟩ := unint_tcv hO hTW hit h hx
         refine ⟨v, ⟨max m k, ?_⟩, ht⟩
-        rw [eval_unint_sem hO (up_list hO (le_max_left m k) _ hm)]
+        rw [eval_unint_sem hO (up_list (evalOk_of_sound hO) (le_max_left m k) _ hm)]
         exact unintSem_mono hO (le_max_right m k) hv
       · cases h
     · split at h
@@ -644,10 +644,10 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
           obtain ⟨bs, hbs⟩ := bind_all_ok' (hlen.trans (tcvl_length hx))
           obtain ⟨w, ⟨k, hk⟩, hw⟩ := ih tyAgree_nil h (envT_bind (tcvl_erased hx he) hbs)
           refine ⟨w, ⟨max m (max k 0 + 1), ?_⟩, hw⟩
-          rw [eval, up_list hO (le_max_left _ _) _ hm]
+          rw [eval, up_list (evalOk_of_sound hO) (le_max_left _ _) _ hm]
           have hn : ¬ (max m (max k 0 + 1) ≤ 0) := by omega
           simp only [call, InputRead.program, hn, hf, hbs, bind_types, dite_false]
-          exact eval_up hO (by omega) hk
+          exact eval_up (evalOk_of_sound hO) (by omega) hk
         · cases h
       · cases h
     · split at h
@@ -664,9 +664,9 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
             have hl := lookup_bind_all [] hn.2 hbs
             rw [append_env_nil] at hl
             let _ : ByResults := ⟨false⟩
-            rw [parts_eval hp (up_list hO (le_max_left m k) _ hm) (eval_vars_sem hl)
+            rw [parts_eval hp (up_list (evalOk_of_sound hO) (le_max_left m k) _ hm) (eval_vars_sem hl)
               (env' := .Env tys bs) rfl]
-            exact eval_up hO (le_max_right m k) hk
+            exact eval_up (evalOk_of_sound hO) (le_max_right m k) hk
           · cases h
         · cases h
       · cases h

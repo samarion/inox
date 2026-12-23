@@ -264,7 +264,7 @@ include hO hTW in
 /-- The application of the function value of `y` to the variables of parameters has a value of the
 kind of the result, that of the application of the function value to their values. -/
 theorem app_params (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFunctions)
-    (hHE : HoldsEval O P) {fk : GFK} (hfk : fkOk false P fk = true) {tenv : List TypeBinding}
+    (hHE : HoldsEval noGraph O P) {fk : GFK} (hfk : fkOk false P fk = true) {tenv : List TypeBinding}
     {T : Ty} {xs : List Id} {ks : List SK} {k : SK} {vs : List Value} {bs bs' E : List Binding}
     {f : Value} {y : Id} (hf : O.has_type P (.Env tenv bs) f T = true) (hn : xs.Nodup)
     (hb : bind_all xs vs = .Ok bs') (hE : EnvK (xs.zip ks) (.Env tenv (append_env bs' E)))
@@ -480,7 +480,7 @@ theorem skParams_ids : ∀ {xs : List Id} {ks : List SK}, xs.length = ks.length 
 of the types of the parameters are of the type of the result. -/
 theorem refinedNegs_ok (hO : O.Sound) (hTW : O.TypingWF P)
     (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFunctions)
-    (hHE : HoldsEval O P) {fk : GFK} (hfk : fkOk false P fk = true) {tenv : List TypeBinding}
+    (hHE : HoldsEval noGraph O P) {fk : GFK} (hfk : fkOk false P fk = true) {tenv : List TypeBinding}
     {bs : List Binding} {Γ : List (Id × SK)} {y : Id} {ps : List Param} {U : Ty} {ks : List SK}
     {k : SK} (hks : (param_types ps).map skB = ks.map some) (hU : skB U = some k) {f : Value}
     (hE : EnvK Γ (.Env tenv (.Binding y f :: bs)))
@@ -682,7 +682,7 @@ theorem argParams_false {O : Oracle} {P : Program} (hTW : O.TypingWF P)
 /-- One of the propositions of `refinedNegs` holds, or the function value is of the type. -/
 theorem refined_ok {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFunctions)
-    (hHE : HoldsEval O P) {fk : GFK} (hfk : fkOk false P fk = true) {tenv : List TypeBinding}
+    (hHE : HoldsEval noGraph O P) {fk : GFK} (hfk : fkOk false P fk = true) {tenv : List TypeBinding}
     {bs : List Binding} {Γ : List (Id × SK)} {y : Id} {T : Ty} {ps : List Param} {U : Ty}
     (hT : namedParts T = some (ps, U)) {ks : List SK} {k : SK}
     (hks : refinedKinds ps U = some (ks, k)) {f : Value}

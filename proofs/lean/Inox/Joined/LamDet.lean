@@ -44,7 +44,7 @@ end
 /-- The values of a kind of `detP` are lowered to one value of Logos, where the fields of the datatypes
 of `S` are of such kinds, and each integer that a function of `q` takes for a function value is
 its code. -/
-theorem vk_detP {S : LSig} {C : Codes} {CT : DCodes} {Cd : Id → Value → Prop} {q E : Id → Bool}
+theorem vk_detP {S : LSig} {C : Codes} (hrp : C.Plain) {CT : DCodes} {Cd : Vals} {q E : Id → Bool}
     (hT : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps)
     (hE : ∀ c s tps ks, S.kinds c tps = some (s, ks) → E s = true → detPs q E ks = true)
     (hq : ∀ h, q h = true → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j')
@@ -84,7 +84,7 @@ theorem vk_detP {S : LSig} {C : Codes} {CT : DCodes} {Cd : Id → Value → Prop
     obtain ⟨as, rfl, ha⟩ := vk_tuple_inv ha
     obtain ⟨bs, rfl, hb⟩ := vk_tuple_inv hb
     exact trV_tuple_congr (key _ _ _ _ rfl rfl (by simpa only [detP] using hd) ha hb)
-  | data hc _ ih =>
+  | data hc _ _ ih =>
     refine ⟨fun a b hd ha hb => ?_, by simp⟩
     simp only [detP] at hd
     obtain ⟨c1, t1, tp1, ks1, as, rfl, h1, hk1, ha'⟩ := vk_adt_iff.mp ha
@@ -96,6 +96,7 @@ theorem vk_detP {S : LSig} {C : Codes} {CT : DCodes} {Cd : Id → Value → Prop
     cases hk1; cases hk2
     rw [h1] at h2
     cases h2
+    rw [hrp] at ha' hb'
     exact trV_adt_congr (ih.2 _ _ _ _ rfl rfl (hE _ _ _ _ hc hd) ha' hb')
   | code _ =>
     refine ⟨fun a b hd ha hb => ?_, by simp⟩
@@ -143,8 +144,8 @@ each integer that the dispatcher takes for one has to be its code (`hq`). This f
 quantifies over function values of the type: with `g` an integer that codes nothing, which stands for
 the default function value, the lambda `x => g` evaluates to `g`, while the graph answers the code of
 the default one. -/
-theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {PI P : Program} {S : LSig} {C : Codes}
-    {Cd : Id → Value → Prop} {CT : DCodes} (hsim : LinkSim G O P PI S C Cd CT) (hD : DataOk D)
+theorem vk_det {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sound) {PI P : Program} {S : LSig}
+    {Cd : Vals} {CT : DCodes} (hsim : LinkSim noGraph G O P PI S C Cd CT) (hD : DataOk D)
     (hPD : ProgData D P) {q E : Id → Bool}
     (hT : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps)
     (hE : ∀ c s tps ks, S.kinds c tps = some (s, ks) → E s = true → detPs q E ks = true)
@@ -157,7 +158,7 @@ theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {PI P : Program} {S : LSi
     unfold detRes at h
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with (h | ⟨⟨hk, hfo⟩, hTe⟩) | h
-    · exact (vk_detP hT hE hq hH).1 a b h ha hb
+    · exact (vk_detP hrp hT hE hq hH).1 a b h ha hb
     · have hv := tr_valTy_r hr
       have h2 := hsim.eqk k hk hH hH ha hb (value_eq_canonD (n := 0) hO.toSoundRest hfo hv hv)
       rw [value_eq_hasV hD hO P hPD (eqTy_of_check hD hTe) haT hbT] at h2
@@ -171,12 +172,12 @@ theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {PI P : Program} {S : LSi
         cases h1
         obtain ⟨bs, rfl, hb⟩ := vk_tuple_inv hb
         simp only [HasV] at haT hbT
-        exact trV_tuple_congr (vks_det hO hsim hD hPD hT hE hq ks Us Ts h (tr_tuple_inv hr) hH ha hb
+        exact trV_tuple_congr (vks_det hrp hO hsim hD hPD hT hE hq ks Us Ts h (tr_tuple_inv hr) hH ha hb
           haT.2 hbT.2)
       · cases h
 /-- `vk_det` position by position. -/
-theorem vks_det {G : Graph} {O : Oracle} (hO : O.Sound) {PI P : Program} {S : LSig} {C : Codes}
-    {Cd : Id → Value → Prop} {CT : DCodes} (hsim : LinkSim G O P PI S C Cd CT) (hD : DataOk D)
+theorem vks_det {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sound) {PI P : Program} {S : LSig}
+    {Cd : Vals} {CT : DCodes} (hsim : LinkSim noGraph G O P PI S C Cd CT) (hD : DataOk D)
     (hPD : ProgData D P) {q E : Id → Bool}
     (hT : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps)
     (hE : ∀ c s tps ks, S.kinds c tps = some (s, ks) → E s = true → detPs q E ks = true)
@@ -204,8 +205,8 @@ theorem vks_det {G : Graph} {O : Oracle} (hO : O.Sound) {PI P : Program} {S : LS
     simp only [VKs] at ha hb
     simp only [HasVs] at haT hbT
     simp only [List.map_cons, List.cons.injEq]
-    exact ⟨vk_det hO hsim hD hPD hT hE hq k U T h.1 hr hH ha.1 hb.1 haT.1 hbT.1,
-      vks_det hO hsim hD hPD hT hE hq ks Us Ts h.2 hrs hHs ha.2 hb.2 haT.2 hbT.2⟩
+    exact ⟨vk_det hrp hO hsim hD hPD hT hE hq k U T h.1 hr hH ha.1 hb.1 haT.1 hbT.1,
+      vks_det hrp hO hsim hD hPD hT hE hq ks Us Ts h.2 hrs hHs ha.2 hb.2 haT.2 hbT.2⟩
 end
 
 end

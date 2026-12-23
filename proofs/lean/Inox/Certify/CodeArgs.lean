@@ -35,7 +35,7 @@ def codeArgsAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSi
       fun G => Gs.map (G ++ ·)).take altCap) [[]]
     Gs.flatMap fun G =>
       let known := on.filterMap fun g => if g.1.all (G.contains ·) then some g.2 else none
-      (argAlts (linkBuild R r L V) R.total (linkKindTo R r L) (known ++ known.filterMap (eraseRef R)) [] []
+      (argAlts (appBuild R r L V gs []) R.total (linkKindTo R r L) (known ++ known.filterMap (eraseRef R)) [] []
         (Ts.map (.Param "")) As ks us).map fun a => G ++ a.1
   | _, _ => []
 
@@ -72,7 +72,7 @@ theorem codeArgClauses_interps [ByResults] (R : InputRead) (is : List Interpreta
   have h1 : ∀ V, codeArgsAt { R with interps := is } r L V gs = codeArgsAt R r L V gs := fun V => by
     funext h As us
     unfold codeArgsAt
-    rw [linkBuild_interps, linkKindTo_interps]
+    rw [appBuild_interps, linkKindTo_interps]
     rfl
   have h2 : ∀ ps, witValues { R with interps := is } r L ps ws = witValues R r L ps ws := fun ps => by
     unfold witValues
@@ -88,7 +88,7 @@ variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
 theorem codeArgsAt_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -103,12 +103,15 @@ theorem codeArgsAt_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respe
       ∃ ws', List.Forall₂ (HasV (dataOf r)) ws' As ∧
         us.map (__smtx_model_eval M) = ws'.map (trV (dataOf r)) ∧ CodeArgs O R L false h ws' := by
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
+  have happs := linkApps_ok hO hRsp hTW hty hsrc hP hL hM (A := [])
+    fun _ h => absurd h List.not_mem_nil
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hD := dataOk_of_check hsrc.1.1.1.1
-  have hb : BuildXOk (linkBuild R r L V) O R.program (codesT O R.program (linkCd O R.program))
+  have hb : BuildXOk (appBuild R r L V gs []) O R.program (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M :=
-    buildX_ok (c := linkBuild R r L V) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
+    buildX_ok (c := appBuild R r L V gs []) hO hTW hty hw hD codesT_plain (fkOf_ok false _) hpr
+      (fun _ _ _ _ => boolT_ok hO hRsp hTW hL.interps) (cmpTy_ok hO hTW)
+      (linkBuild_key (r := r) (V := V) hO hTW codesT_plain hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hgs
   unfold codeArgsAt at hB
   split at hB
   swap
@@ -129,9 +132,10 @@ theorem codeArgsAt_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respe
       Option.some.injEq] at he
     obtain ⟨he, rfl⟩ := he
     exact (hgs _ _ (List.mem_filter.mp h0).1).resolve_left fun ⟨g, hg, h⟩ => hG0 ⟨g, he g hg, h⟩
-  rcases argAlts_ok (c := linkBuild R r L V) hO hTW (fkOf_ok false _) hpr appsOk_nil
+  rcases argAlts_ok (c := appBuild R r L V gs []) hO hTW (fkOf_ok false _) hpr
+    (fun _ _ _ _ => boolT_ok hO hRsp hTW hL.interps) happs
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-    (linkKindTo_ok (r := r) hO hTW) (fun t ht => (List.mem_append.mp ht).elim (hkn t) fun ht => by
+    (linkKindTo_ok (r := r) codesT_plain hO hTW) (fun t ht => (List.mem_append.mp ht).elim (hkn t) fun ht => by
       obtain ⟨t0, h0, he⟩ := List.mem_filterMap.mp ht
       exact eraseRef_hold hO hTW (hkn t0 h0) he) (show CtxOk _ _ _ _ _ _ _ [] [] [] from trivial) hws hus
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws', -, hws', hus', hvh, hvks, -⟩
@@ -166,14 +170,14 @@ theorem witValues_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respec
   obtain ⟨hA0, hkt, hfit⟩ := hcs
   obtain ⟨g, hg, hgk⟩ := Option.bind_eq_some_iff.mp hhd
   refine condClause_ok hty hw ?_ c hc
-  obtain ⟨E, f, f', -, ⟨hzv, hwA, ⟨hfT, -⟩, hfk⟩, ⟨h0, -⟩ | ⟨-, vs, hlen, hctx, hfail⟩⟩ := hws w hwm
+  obtain ⟨E, f, f', -, ⟨hzv, hwA, ⟨hfT, -⟩, hfk⟩, -, ⟨h0, -⟩ | ⟨-, vs, hlen, hctx, hfail⟩⟩ := hws w hwm
   · refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
     simp only [__smtx_model_eval, ArgWit.con] at h0 ⊢
     rw [h0]; rfl
   right
-  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) hO hTW _ _ _ _ hkt E f f' hfT hfk
+  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) codesT_plain hO hTW _ _ _ _ hkt E f f' hfT hfk
   obtain ⟨-, -, ws', hws', hev, hvh', hvks⟩ :=
-    argsFit_sound hO hTW (linkKindTo_ok (r := r) hO hTW) hfit hlen hctx
+    argsFit_sound hO hTW (linkKindTo_ok (r := r) codesT_plain hO hTW) hfit hlen hctx
   obtain ⟨n, a, ha⟩ := hfail.1 (by simp [partialFns, InputRead.program, htot])
   have hcl := called_of_app hO hRsp hTW hL (hps p hp).memH (.inr (hps p hp).propH) hpp hg hgk hzv
     (tyBeq_eq _ _ hA0 ▸ hwA) hvh hvk hev hws' hvh' hvks ha
@@ -183,7 +187,7 @@ theorem witValues_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respec
 theorem codeArgClauses_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G) {env : Env} {M : SmtModel} (hw : model_wf M)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)

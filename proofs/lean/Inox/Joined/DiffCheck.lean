@@ -144,7 +144,7 @@ function value: a variable or a lambda. -/
 def Link.sideOf (L : Link) (y : Id) : Option Expr :=
   match L.pre y with
   | some x => some (.Variable x)
-  | none => (L.lm.lookup y).map fun (ps, b, _) => .Lambda ps b
+  | none => ((L.lm ++ L.lc).lookup y).map fun (ps, b, _) => .Lambda ps b
 
 /-- `sideOf`, where the variables `ws` are arguments of the witnesses that are defined already. -/
 def Link.sideIn (L : Link) (ws : List Id) (y : Id) : Option Expr :=
@@ -194,7 +194,7 @@ link `L`: of each witness whose function values are those of expressions of the 
 def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
   if !R.extEq then [] else
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  let ps := ((witFsOf r (dataOf r) (sigsR r) Γ).filter (·.1.fail) ++
+  let ps := (witFsC r (dataOf r) (sigsR r) Γ ++
       witTsOf r (dataOf r) (sigsR r) Γ).map fun w =>
     (w.2.2.1.1, w.2.2.2.1.1, w.2.2.2.2.map Prod.fst)
   diffPasses L ps.length R [] ps

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Quotient.Classes
 import Inox.Quotient.Lowering
+import Inox.Quotient.RespRep
 import Inox.Quotient.Typed
 
 /-!
@@ -46,6 +47,8 @@ structure Choice (O : Oracle) (P : Program) (F : Id → List Ty → Option (List
     HasS O P F Rep (.adt s tps) (ch a) ∧ Veq O P a (ch a) true
   eq : ∀ s tps a b, HasS O P F Rep (.adt s tps) a → HasS O P F Rep (.adt s tps) b →
     Veq O P a b true → ch a = ch b
+  /-- Equivalent values have the same chosen member, where they are representations alike. -/
+  code : O.Respects → RespRep P Rep → ∀ {a b}, equiv_value a b = true → ch a = ch b
 
 section
 variable {O : Oracle} {Ps P : Program} {F : Id → List Ty → Option (List Shape)}
@@ -227,6 +230,17 @@ theorem choice_least (hO : O.Sound) (hL : Laws O Ps Rep) :
       exact ⟨s, tps, hb, h2, veq_eucl hO hL ha hb h2 h h3,
         fun y hy hby => h4 y hy (veq_trans hO hL ha hb hy h hby)⟩
     exact propext ⟨go ha hb h, go hb ha (veq_symm hO hL ha hb h)⟩
+  code hR hs := by
+    intro a b hab
+    unfold least
+    congr 1
+    funext x
+    have go : ∀ {a b : Value}, equiv_value a b = true → Least O Ps F Rep a x →
+        Least O Ps F Rep b x := by
+      rintro a b hab ⟨s, tps, h1, h2, h3, h4⟩
+      exact ⟨s, tps, hasS_ev hR hs h1 hab, h2, (veq_ev hR hab).1 h3,
+        fun y hy hby => h4 y hy ((veq_ev hR hab).2 hby)⟩
+    exact propext ⟨go hab, go (Equivalent.eqv_symm hab)⟩
 
 /-- The lists of values that are each related to some value are the first components of a list of
 related pairs. -/
@@ -345,9 +359,17 @@ theorem lowQ_exists (hO : O.Sound) (hL : Laws O Ps Rep)
 /-- A value that can't be told apart from a Boolean is that Boolean. -/
 theorem sameV_bool (hO : O.Sound) {b : Bool} {w : Value} (h : SameV O Ps (.BoolV b) w) :
     w = .BoolV b := by
-  cases h with
-  | refl => rfl
-  | eq h =>
+  suffices H : ∀ {v w}, SameV O Ps v w → v = .BoolV b → w = .BoolV b from H h rfl
+  intro v w h hv
+  induction h with
+  | refl => exact hv
+  | code h1 _ h2 ih =>
+    subst hv
+    cases ih (h1.scalar rfl)
+    exact h2.scalar rfl
+  | tuple | adt | set | bag | map | lookups | closure | prop => cases hv
+  | @eq v w h =>
+    subst hv
     obtain ⟨n, hn⟩ := h.at
     rw [hO.value_eq] at hn
     cases w <;> simp at hn
