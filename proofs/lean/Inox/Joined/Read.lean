@@ -26,6 +26,7 @@ import Inox.Extensional
 import Inox.BoundTyping
 import Inox.Lowered.TypingOf
 import Inox.Lowered.PropAssumes
+import Inox.Joined.AdmitsLams
 import Inox.Joined.SetGuard
 import Inox.Joined.StepCtx
 import Inox.Joined.InlineCalls
@@ -2135,37 +2136,6 @@ def CapsTypedAt (O : Oracle) (P : Program) (ctx : List Param) (ps : List Param) 
     lookup_var vs x = .Ok w ∧
     ((erase T = .IntegerType ∧ ∃ i, w = .IntV i) ∨
       ((∃ As B, erase T = .FunctionType As B) ∧ ∀ E, O.has_type P (.Env [] E) w (erase T) = true))
-
-/-- The oracle admits in `P` the closures of the lambdas `lams`, entries `(ps, b, ctx)` of a
-lambda `Lambda ps b` with the types of the variables of its scope (`Inox.Lams.Entry`), that the
-proofs build: those of parameters and a result of integers and Booleans whose captured values
-have the types that `ctx` gives their variables (`CapsTypedAt`), wherever such a closure is
-admissible at a type of function values `Ts → U` with the types of its parameters, and Inox types
-its applications (`function_has_type`, `function_terminates`) in every environment without types.
-An oracle that admits every closure does (`Oracle.TypingWF.admitsLams`); an oracle that admits
-fewer closures, as that of an encoded program, needs it of the lambdas of the input
-(`InputRead.lams`). -/
-def _root_.Inox.Semantics.Oracle.AdmitsLams (O : Oracle) (P : Program)
-    (lams : List (List Param × Expr × List Param)) : Prop :=
-  ∀ ps b ctx, (ps, b, ctx) ∈ lams → ∀ (vs : List Binding) (Ts : List Ty) (U : Ty),
-    (∀ T ∈ param_types ps, intOrBool T = true) → intOrBool (baseTy U) = true →
-    CapsTypedAt O P ctx ps b vs →
-    erase_all (param_types ps) = erase_all Ts →
-    admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true →
-    (∀ E, O.function_has_type P (.Env [] E) (.ClosureV ps b (.Env [] vs)) (erase_all Ts)
-      (erase U) = true) →
-    (∀ E, O.function_terminates P (.Env [] E) (.ClosureV ps b (.Env [] vs)) (erase_all Ts) = true) →
-    admitted O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true
-
-/-- An oracle that admits every closure admits those of any lambdas. -/
-theorem _root_.Inox.Semantics.Oracle.TypingWF.admitsLams {O : Oracle} {P : Program} (hT : O.TypingWF P)
-    (lams : List (List Param × Expr × List Param)) : O.AdmitsLams P lams :=
-  fun _ _ _ _ _ _ _ _ _ _ _ hA _ _ => by rw [hT.admitted]; exact hA
-
-theorem _root_.Inox.Semantics.Oracle.AdmitsLams.mono {O : Oracle} {P : Program}
-    {lams lams' : List (List Param × Expr × List Param)} (h : O.AdmitsLams P lams')
-    (hs : ∀ l ∈ lams, l ∈ lams') : O.AdmitsLams P lams :=
-  fun ps b ctx hm => h ps b ctx (hs _ hm)
 
 /-- The captured values of a lambda that `CapsTyped` types in `Γ` have the types of `ctx` where
 `ctx` gives each variable of `Γ` that the lambda captures a type of the same erasure. -/
@@ -5117,9 +5087,9 @@ def peelPost : Nat → Expr → Option (Expr × List (Id × Expr))
     if y = z then (peelPost n b).map fun (b, qs) => (b, qs ++ [(y, q)]) else none
   | _, _ => none
 
-/-- The refinements of the type mention no variable other than their own: a sort of function
-values whose refinements mention the variable of a parameter is a dependent type, which this
-type doesn't say. -/
+/-- The refinements of the type mention no variable other than their own, or, in a dependent tuple, also
+those of the components before them: a sort of function values whose refinements mention the variable of
+a parameter is a dependent type, which this type doesn't say. -/
 def closedRefs : Nat → Ty → Bool
   | 0, _ => false
   | n + 1, T => match T with
@@ -5129,7 +5099,14 @@ def closedRefs : Nat → Ty → Bool
     | .SetType A | .BagType A => closedRefs n A
     | .MapType K V => closedRefs n K && closedRefs n V
     | .ADTType _ Ts => Ts.all (closedRefs n)
-    | .PiType _ _ | .SigmaType _ _ => false
+    -- a dependent tuple whose refinements of components mention those before them only
+    | .SigmaType ps U =>
+      let top (xs : List Id) (A : Ty) : Bool := match A with
+        | .RefinementType y B p => ownOnly (y :: xs) p && closedRefs n B
+        | A => closedRefs n A
+      let (ok, xs) := ps.foldl (fun (ok, xs) (.Param x A) => (ok && top xs A, x :: xs)) (true, [])
+      ok && top xs U
+    | .PiType _ _ => false
     | _ => true
 
 /-- The predicate of a refinement mentions the variables `xs` only: as `ownOnly`, with selections, and
@@ -5142,7 +5119,9 @@ def predIn (eqs : Bool) (xs : List Id) : Nat → Expr → Bool
     | .Not a | .UMinus a | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ =>
       predIn eqs xs n a
     | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-    | .GreaterEquals a b | .Implies a b | .Assume a b => predIn eqs xs n a && predIn eqs xs n b
+    | .GreaterEquals a b | .Implies a b | .Assume a b
+    | .MultiplicityInBag a b | .BagAdd a b | .BagUnion a b | .BagIntersection a b | .BagDifference a b =>
+      predIn eqs xs n a && predIn eqs xs n b
     | .Equals a b => eqs && predIn eqs xs n a && predIn eqs xs n b
     | .IfExpr a b c => predIn eqs xs n a && predIn eqs xs n b && predIn eqs xs n c
     | .And es | .Or es | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es =>
@@ -5696,8 +5675,9 @@ def readInputKinds (certificate : Sexp) :
     | none, some (.PiType ps U) =>
       ((readPiSort c intVars s).map fun T => (x, T)).orElse fun _ => written (.PiType ps U)
     | _, _ => none
-  -- a variable of a refined sort whose predicates mention their own variables only is read as a
-  -- variable of the sort, and its refinements as a constraint of the input (`varRefs`)
+  -- a variable of a refined sort whose predicates mention their own variables only, or also those of
+  -- the components before them in a tuple, is read as a variable of the sort, and its refinements as
+  -- a constraint of the input (`varRefs`)
   let refinedVars : List (String × Ty × Expr) := declared.filterMap fun (x, s) => do
     let baseTy (b : Sexp) : Option Ty := match Inox.Input.readSortTy c [] 100 b with
       | some (.ADTType a tps) => some (.ADTType a tps)
@@ -5709,9 +5689,13 @@ def readInputKinds (certificate : Sexp) :
       | some (.PiType ps U) => some (plainTy (.PiType ps U))
       | _ => none
     let (T, rs, mk) ← varRefs baseTy x s
-    let es : List Expr ← rs.mapM fun (y, p) => do
+    -- the predicate of a component of a tuple may mention the components before it
+    let scope (i : Nat) (y : String) : List Id := match s with
+      | .expr (.atom "Tuple" :: _) => (rs.take (i + 1)).map (·.1)
+      | _ => [y]
+    let es : List Expr ← rs.zipIdx.mapM fun ((y, p), i) => do
       let e ← (readExpr c 1000 p).toOption
-      if ownOnly [y] e then some e else none
+      if ownOnly (scope i y) e then some e else none
     -- but a set of no elements, whose predicate is `false`, which `neEmpty` reads as the empty set
     match s, es with
     | .expr [.atom "Set", .expr (.atom "!" :: _)], [.BooleanLiteral false] => none

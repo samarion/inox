@@ -69,9 +69,9 @@ theorem lamCmpCheck_interps_enc {N : Bags.Names} {Gi Ge : List Inst} {Pi : Progr
 end
 
 /-- `checkVars` doesn't read the interpretations of the input. -/
-theorem checkVars_interps (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry) (G0 : List Inst) (LC : LamsCert)
+theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 : List Inst) (LC : LamsCert)
     (R0 Re : InputRead) (is : List Interpretation) :
-    checkVars L C lams es G0 LC { R0 with interps := is } Re = checkVars L C lams es G0 LC R0 Re := by
+    checkVars L C es G0 LC { R0 with interps := is } Re = checkVars L C es G0 LC R0 Re := by
   have h : ∀ {N S refs T0 F P}, rangesCheck N S refs T0 F ({ R0 with interps := is } : InputRead).program P =
       rangesCheck N S refs T0 F R0.program P := rangesCheck_same
   have h' : ∀ C T0, programsCheck C T0 { R0 with interps := is } Re = programsCheck C T0 R0 Re :=
@@ -92,8 +92,8 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (lams : List (List Param 
     simp only [lamsSubstCheck, InputRead.program, lamCmpCheck_interps (is := is) (js := R0.interps)]
     rfl
   have hw : fnsWayCheck C { R0 with interps := is } Re = fnsWayCheck C R0 Re := rfl
-  have hx : ∀ g, exactLamsCheck ({ R0 with interps := is } : InputRead).program C g lams es =
-      exactLamsCheck R0.program C g lams es := fun _ => rfl
+  have hx : ∀ g Gi Ge Cc, exactLamsCheck C g { R0 with interps := is } Re Gi Ge Cc es =
+      exactLamsCheck C g R0 Re Gi Ge Cc es := fun _ _ _ _ => rfl
   have hv : varSortsCheck C ({ R0 with interps := is } : InputRead).program Re.program =
       varSortsCheck C R0.program Re.program := by unfold varSortsCheck; rfl
   have h1 : fitCheckQ C { R0 with interps := is } = fitCheckQ C R0 := rfl
@@ -151,9 +151,9 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (lams : List (List Param 
   rw [hc, u5, u6, hl, hp, hs, hw, hx, hv, h11, h1, h2, h3, h4, h5, h6, u1, u2, i, u3, u4, h7, h8, h9, h10]
 
 /-- `checkVars` doesn't read the interpretations of the encoded input. -/
-theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry) (G0 : List Inst) (LC : LamsCert)
+theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 : List Inst) (LC : LamsCert)
     (R0 Re : InputRead) (js : List Interpretation) :
-    checkVars L C lams es G0 LC R0 { Re with interps := js } = checkVars L C lams es G0 LC R0 Re := by
+    checkVars L C es G0 LC R0 { Re with interps := js } = checkVars L C es G0 LC R0 Re := by
   have h : ∀ {N S refs T0 F P}, rangesCheck N S refs T0 F P ({ Re with interps := js } : InputRead).program =
       rangesCheck N S refs T0 F P Re.program := rangesCheck_same'
   have h' : ∀ C T0, programsCheck C T0 R0 { Re with interps := js } = programsCheck C T0 R0 Re :=
@@ -178,6 +178,8 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (lams : List (List Pa
     simp only [lamsSubstCheck, InputRead.program, lamCmpCheck_interps_enc (is := js) (js := Re.interps)]
     rfl
   have hw : fnsWayCheck C R0 { Re with interps := js } = fnsWayCheck C R0 Re := rfl
+  have hx : ∀ g Gi Ge Cc, exactLamsCheck C g R0 { Re with interps := js } Gi Ge Cc es =
+      exactLamsCheck C g R0 Re Gi Ge Cc es := fun _ _ _ _ => rfl
   have hv : varSortsCheck C R0.program ({ Re with interps := js } : InputRead).program =
       varSortsCheck C R0.program Re.program := by unfold varSortsCheck; rfl
   have h6 : progFitCheck C.names L.inv L.bi R0.program ({ Re with interps := js } : InputRead).program =
@@ -227,7 +229,7 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (lams : List (List Pa
     fun F => by
       simp only [unintInterpsCheck, funext (keepContract_interps C R0 Re js (some (resultBaseCheck C F)))]; rfl
   unfold checkVars varsChecks
-  rw [hc, u6, hl, hp, hs, hw, hv, h11, h6, u2, i, u4, h7, h8, h9, hb]
+  rw [hc, u6, hl, hp, hs, hw, hx, hv, h11, h6, u2, i, u4, h7, h8, h9, hb]
 
 /-! ## Inputs without functions -/
 
@@ -310,9 +312,6 @@ theorem varsCover_ok (C : Coverage) (R0 : InputRead) (quants : Bool) : (varsCove
 def withMerges (C : Coverage) (Re : InputRead) : InputRead :=
   { Re with interps := mergeInterps C.plain.sig Re }
 
-/-- The parameters and bodies of the lambdas of the input `R`. -/
-def lamBodies (R : InputRead) : List (List Param × Expr) := (inputLams R).map fun | .LambdaEntry ps b _ => (ps, b)
-
 /-- The lambdas of the input `R`, with the variables that they may capture. -/
 def lamEntries (R : InputRead) : List LamEntry := (inputLams R).map fun | .LambdaEntry ps b ctx => (ps, b, ctx)
 
@@ -326,13 +325,13 @@ def varsOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × C
     [false, true].findSome? fun quants =>
       let C := varsCover C0 R0 quants
       let Re := withMerges C Re
-      if checkVars L C (lamBodies R0) (lamEntries Re) (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re then some (L, C)
+      if checkVars L C (lamEntries Re) (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re then some (L, C)
       else none
   | none => none
 
 theorem varsOf_sound {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) : C.Ok ∧
-      checkVars L C (lamBodies R0) (lamEntries (withMerges C Re)) (funInsts R0 (withMerges C Re)) (lamsCertOf C R0 (withMerges C Re)) R0
+      checkVars L C (lamEntries (withMerges C Re)) (funInsts R0 (withMerges C Re)) (lamsCertOf C R0 (withMerges C Re)) R0
         (withMerges C Re) = true := by
   unfold varsOf at h
   split at h
@@ -375,20 +374,14 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (h : varsOf certificate R0 Re = some (L, C)) (is : List Interpretation)
     (hid : InterpsDeclared { R0 with interps := is })
     (hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (inputLams R0))
-    (hit : InputRead.InterpsTyped O { R0 with interps := is }) {plain : Ty → Prop}
+    (hit : InputRead.InterpsTyped O { R0 with interps := is }) {plain plainS : Ty → Prop}
     (hk : ∀ js, VarKeeps (varOracle O C { R0 with interps := is } { Re with interps := js }
       (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is } { Re with interps := js } plain)
+    (hkS : ∀ js, InKeeps (varOracle O C { R0 with interps := is } { Re with interps := js }
+      (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is } { Re with interps := js } plainS)
     (hKA : ∀ js, KeepsAdmitted (varOracle O C { R0 with interps := is } { Re with interps := js }
       (lamsCertOf C R0 (withMerges C Re)).entries) ({ Re with interps := js } : InputRead).program)
-    (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ lamEntries Re → (ps, b) ∈ lamBodies R0 → ∀ u, intOrBool u = true →
-      (.FunctionType (param_types ps) u, .fn ((param_types ps).map ibKind) (ibKind u)) ∈ exactFns C →
-      lamBodyTy R0.program ps b (capCtx C.names (exactFns C) (.Lambda ps b) ctx) = some (erase u) →
-      capsWf ps b (capCtx C.names (exactFns C) (.Lambda ps b) ctx) = true → ∀ vars,
-      (∀ x kx, (capKinds C.names (exactFns C) ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
-        ∃ v, lookup_var vars x = .Ok v ∧
-          CapQ O ({ R0 with interps := is } : InputRead).program C.names (exactFns C) ctx x v) →
-      admitted O ({ R0 with interps := is } : InputRead).program (.FunctionType (param_types ps) u)
-        (.ClosureV ps b (.Env [] vars)) = true)
+    (hin : O.AdmitsTyped ({ R0 with interps := is } : InputRead).program (lamEntries R0))
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (exactFns C = [] → ∀ Q, O1.TypingWF Q) →
       O1.Respects → O1.ExtCoherent → ∀ js,
       (exactFns C ≠ [] → O1.AdmitsLams ({ Re with interps := js } : InputRead).program (lamEntries Re)) →
@@ -396,15 +389,19 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
         ∀ vs, ¬ InputSolution O1 { Re with interps := js } vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   obtain ⟨hok, h⟩ := varsOf_sound h
-  rw [← checkVars_interps _ _ _ _ _ _ _ _ is, withMerges, checkVars_interps_enc,
-    ← checkVars_interps_enc _ _ _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
+  rw [← checkVars_interps _ _ _ _ _ _ _ is, withMerges, checkVars_interps_enc,
+    ← checkVars_interps_enc _ _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
   have := hKA (allInterps C { R0 with interps := is } Re)
   simp only [withMerges] at this
-  refine no_solution_of_checkVars hO hR hE hTW hok rfl h hid ?_ hit (hk _)
-    (fun ps b ctx ps' b' hm hl u hu hg ht => hin ps b ctx ps' b' hm hl u hu hg (by
-      rwa [show lamBodyTy ({ R0 with interps := is } : InputRead).program = lamBodyTy R0.program from by
-        rfl] at ht))
+  refine no_solution_of_checkVars hO hR hE hTW hok rfl h hid ?_ hit (hk _) (hkS _)
+    (fun ps b ctx hl => hin ps b ctx ?_)
     fun O1 h1 h2 h3 h4 h5 h6 => hno O1 h1 h2 h3 h5 h6 _ h4
-  exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)
+  · exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)
+  · obtain ⟨⟨⟨_, _, _⟩, c⟩, hm, e⟩ := List.mem_map.1 hl
+    cases e
+    simp only [lamsCertOf, List.mem_map, List.mem_filter] at hm
+    obtain ⟨⟨ps', b', ctx'⟩, ⟨hm, -⟩, e⟩ := hm
+    cases e
+    exact List.mem_map.2 ⟨_, hm, rfl⟩
 
 end Inox.BagInput

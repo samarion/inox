@@ -198,7 +198,7 @@ structure FitsQ (N : Names) (S : Sig) (Te Te' : Nat → Ty → Prop) (σ : KSub)
     inhKind (S.elemKind (σ.bag i)) = true
   fo : ∀ k, Fo S k → Fo S (σ.kind k)
   cmpExt : ∀ k, CmpExt S k → CmpExt S (σ.kind k)
-  refine : ∀ k x p p', S.refine Te k x p p' → S.refine Te' (σ.kind k) x p p'
+  refine : ∀ k x p p', S.refine Te [] k x p p' → S.refine Te' [] (σ.kind k) x p p'
   oneWay : ∀ k t t', S.oneWay Te k t t' → S.oneWay Te' (σ.kind k) t t'
 
 /-- What a substitution has to keep of a signature for flat encodings to be flat: the kinds whose

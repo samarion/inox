@@ -151,14 +151,20 @@ def EncAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Va
   ∀ vars vars', FnTyping.Alike O Ps P (RelA O P N R E T0 S t k) (.Env [] vars) (.Env [] vars') t
     (encTy N t)
 
-/-- What the correspondence takes of a type of functions of the input: of the functions that type
-check, the encoded program admits those that relate to one of the type, up to equivalence, and no
-others, and each function of the type has one that it relates to. -/
+/-- What the correspondence takes of a type of functions of the input: the encoded program admits the functions
+that check and relate to one of the type, up to equivalence, those of what the encoder makes of the type relate
+to one, whether the others that it admits are of it is determined, and each function of the type has one that it
+relates to. -/
 structure Admits (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty)
     (k : Kind) : Prop where
-  iff : ∀ f', admissible O P (O.lambdas P) (encTy N t) f' = true → (admitted O P (encTy N t) f' = true ↔
-    ∃ f, O.has_type Ps (.Env [] []) f t = true ∧ RelE O P N R E T0 S k f f')
+  adm : ∀ f f', O.has_type Ps (.Env [] []) f t = true → RelE O P N R E T0 S k f f' →
+    admissible O P (O.lambdas P) (encTy N t) f' = true → admitted O P (encTy N t) f' = true
+  wf : ∀ f', admitted O P (encTy N t) f' = true →
+    (∃ f, O.has_type Ps (.Env [] []) f t = true ∧ RelE O P N R E T0 S k f f') ∨
+      O.WFC (.has_type P (.Env [] []) f' (encTy N t))
+  back : ∀ f', O.has_type P (.Env [] []) f' (encTy N t) = true →
+    ∃ f, O.has_type Ps (.Env [] []) f t = true ∧ RelE O P N R E T0 S k f f'
   fwd : ∀ f, O.has_type Ps (.Env [] []) f t = true → ∃ w f', equiv_value f w = true ∧
     Rel O P N R E T0 S k w f' ∧ admissible O P (O.lambdas P) (encTy N t) f' = true
 
@@ -251,7 +257,8 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.R
       exact res
   rw [encTy]
   refine FnTyping.fn_alike hO hT hs hF (fun f f' hr hf => ⟨apply_alike_ad hR hK ha hr, ?_,
-      hcg f f' hr (by rwa [has_type_vars hO hT hef Ps vars []] at hf)⟩) (fun f' => ?_)
+      hcg f f' hr (by rwa [has_type_vars hO hT hef Ps vars []] at hf)⟩)
+    (fun f f' hf hr => ?_) (fun f' h => ?_) (fun f' h => ?_)
     (fun f hf => let ⟨w, f', e, h1, h2⟩ := hadm.fwd f (by rwa [has_type_vars hO hT hef Ps vars []] at hf)
       ⟨w, f', e, h1.toE, h2⟩)
   · rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) hf)] at hf
@@ -265,15 +272,20 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.R
     rw [het, e, e2]
   · simp only [env_types, Inox.Bridge.resolve_empty hO]
     rw [← encTy]
-    constructor
-    · intro h
-      have hc : admissible O P (O.lambdas P) (encTy N (.FunctionType ts u)) f' = true := by
-        unfold admitted at h
-        exact ((Bool.and_eq_true _ _).mp h).1
-      obtain ⟨f, h1, h2⟩ := (hadm.iff f' hc).1 h
-      exact ⟨f, by rwa [has_type_vars hO hT hef Ps vars []], h2, hc⟩
-    · rintro ⟨f, h1, h2, hc⟩
-      exact (hadm.iff f' hc).2 ⟨f, by rwa [has_type_vars hO hT hef Ps vars []] at h1, h2⟩
+    exact hadm.adm f f' (by rwa [has_type_vars hO hT hef Ps vars []] at hf) hr.1 hr.2
+  · simp only [env_types, Inox.Bridge.resolve_empty hO] at h
+    rw [← encTy] at h ⊢
+    have hc : admissible O P (O.lambdas P) (encTy N (.FunctionType ts u)) f' = true := by
+      unfold admitted at h
+      exact ((Bool.and_eq_true _ _).mp h).1
+    refine (hadm.wf f' h).imp (fun ⟨f, h1, h2⟩ => ⟨f, by rwa [has_type_vars hO hT hef Ps vars []], h2, hc⟩)
+      (wfc_vars hO hT (by rw [erase_enc, hef]) P [] vars' f')
+  · rw [← encTy] at h
+    rw [has_type_vars hO hT (by rw [erase_enc, hef]) P vars' []] at h
+    obtain ⟨f, h1, h2⟩ := hadm.back f' h
+    exact ⟨f, by rwa [has_type_vars hO hT hef Ps vars []], h2, admissible_of_admitted (by
+      have := FnTyping.typed_admitted hO hT h
+      rwa [env_types, Inox.Bridge.resolve_empty hO] at this)⟩
 
 /-- What an environment makes of a type of `ArgTy` without refinements has none. -/
 theorem argTy_resolve (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat → Ty → Prop}

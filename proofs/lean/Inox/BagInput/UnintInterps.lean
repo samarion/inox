@@ -341,7 +341,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
     (hfc : fnsForwardCheck C = true) {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
-    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
+    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) (hEx : ExactAdmits O C R0 Re Ls) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain)
     (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F)
     [KeepsAdmitted (varOracle O C R0 Re Ls) Re.program]
@@ -374,7 +374,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         rcases hr with hr | ⟨⟨h1, h2⟩, h3⟩
         · exact bagBaseCheck_sound (sigOf_extends hfa) hown T T' k hr
         · have he := tyEq_eq h1
-          obtain ⟨-, hp, -⟩ := foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hk
+          obtain ⟨-, hp, -⟩ := foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hEx hk
             htb hcov hD h3 he
           rw [r0] at hp
           exact .inr (.inr ⟨he, tyEq_eq h2, hp⟩))
@@ -417,7 +417,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         ((varOracle O C R0 Re Ls).lambdas Re.program) hgt hd hts hw hq hp
         (by rw [param_ids_interpParams]; exact hty)
       rw [param_ids_interpParams, encParams_interpParams] at hr ha
-      have hpos := (foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hk htb hcov
+      have hpos := (foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hEx hk htb hcov
         hD hfo (by simp only [erase, hts, hw])).2.1
       rw [Inox.Bridge.resolve_empty hO1] at hpos
       have hht' := hpos.pair [] [] _ _ ⟨hr.toE, ha⟩ (by rw [hty1]; exact hht)

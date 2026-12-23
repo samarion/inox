@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.Assembled
+import Inox.BagInput.EncodedAdmits
+import Inox.BagInput.FnsForward
 import Inox.BagInput.MergeFn
 import Inox.BagInput.Owned
 
@@ -84,8 +85,12 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
     subst hT
     obtain ⟨_, _, _, hK'⟩ := hK.key
     obtain ⟨_, hV'⟩ := hV.val
-    refine decide_eq_true ⟨_, k, _, hm0, e, hO.det (det_has_type_mergeFn hO hK' hV' hma hmb hab
-      fun _ _ _ _ _ _ => hTW0.admits _ _), ?_⟩
+    have hty : O.has_type R0.program (.Env [] []) (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] []))
+        (mergeFnTy K V) = true :=
+      hO.det (det_has_type_mergeFn hO hK' hV' hma hmb hab fun _ _ _ _ _ _ => hTW0.admits _ _)
+    have had := FnTyping.typed_admitted hO hTW0.toAnswered hty
+    rw [env_types, Inox.Bridge.resolve_empty hO] at had
+    refine decide_eq_true ⟨_, k, _, hm0, e, had, fun _ => hty, ?_⟩
     have hk : kindOf (K_of C) (mergeFnTy K V) = k := by
       have hki := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
       simp only [Bool.and_eq_true, fnKindIn] at hki

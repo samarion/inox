@@ -1,298 +1,125 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodedLams
 import Inox.EncodesCheck
 import Inox.EncodesMove
-import Inox.Lowered.TypingOf
-import Inox.Joined.LamTR
-import Inox.Joined.FreeVars
-import Inox.AnnChecks
+import Inox.LamCheck
+import Inox.Joined.InstComplete
+import Inox.Joined.AdmitsLams
 
 /-!
-# The values that the lambdas of the encoded program capture: the check
+# The lambdas of the encoded program encode those of the input: the check
 
-`encOracle_closure` (EncodedLams.lean) shows that the oracle of an encoded program admits the closures
-of an encoded lambda of integer and Boolean parameters and result, where the values that it captures
-relate to values of the input (`hcap`). `capLamsCheck` decides what that needs of the lambdas of the
-encoded program, given by their parameters, bodies and the types of the variables that they capture,
-innermost first (`LamEntry`): each captured variable is an integer, a Boolean, or a function of a type
-that quantifiers range over (`G`), and at each type of `G` of integer and Boolean parameters and result
-with the parameters of the lambda, a lambda of the input encodes to it (`encodesCheck`). Its soundness
-(`capLamsCheck_sound`) gives that lambda, its encoding at the kinds of the captured variables
-(`capKinds`), and turns captured values that are typed at their types (`CtxTyped`) into values of the
-input that they relate to, typed at the types of the input (`CapQ`): integers and Booleans relate to
-themselves, and functions go back to the input through `Admits.iff`, since a typed function is
-admitted. It holds for any oracle and any list of entries.
+`encOracle_closure` (EncodedLams.lean) shows that the oracle of an encoded program admits the closures of an
+encoded lambda at the types `G` of functions of the input, where the values that it captures relate to values of
+the input. `encLamsCheck` decides what that needs of the lambdas of the encoded program, given by their
+parameters, bodies and the types of the variables that they capture, innermost first (`LamEntry`): at each
+type of `G` whose encoding is the type of the lambda, a lambda of the input encodes to it, at kinds of the
+variables that it captures that `base` accepts at their types in the input, which the encoder makes their types
+in the encoded program of (`encLamsCheck_sound`).
 -/
 
 namespace Inox.BagInput
 open Inox.Semantics Inox.Encoded Inox.Input Inox.Joined
 
-/-- A lambda of the encoded program: its parameters, its body, and the variables that it captures
-with their types, innermost first. -/
+/-- A lambda of a program: its parameters, its body, and the variables that it may capture with their types,
+innermost first. -/
 abbrev LamEntry := List Param × Expr × List Param
 
-/-- The type of the input and the kind of a captured variable of the type `T` of the encoded program:
-integers, Booleans, and the types of `G` of functions that encode to `T`. -/
-def capTy (N : Inox.Bags.Names) (G : List (Ty × Kind)) : Ty → Option (Ty × Kind)
-  | .IntegerType => some (.IntegerType, .int)
-  | .BooleanType => some (.BooleanType, .bool)
-  | T@(.FunctionType _ _) => G.find? fun p => Inox.Input.tyEq (encTy N p.1) T
-  | _ => none
+/-- The type of the body of the lambda `e` of the program `P`, where functions are called at the instances
+`Gi`. -/
+def lamBodyTy (P : Program) (Gi : List Inst) (e : LamEntry) : Option Ty :=
+  tcE (pCs P) (pSs P) (instL Gi) [] (lamCtx e.1 (ctxL e.2.2)) e.2.1
 
-/-- The equality of types of integers and Booleans. -/
-def ibEq : Ty → Ty → Bool
-  | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
-  | _, _ => false
+theorem lamBodyTy_sound {P : Program} {Gi : List Inst} (hG : InstsHold P Gi) {ps : List Param} {b : Expr}
+    {ctx : List Param} {U : Ty} (h : lamBodyTy P Gi (ps, b, ctx) = some U) :
+    ∃ GT, GTOk P GT ∧ tcE (pCs P) (pSs P) GT [] (lamCtx ps (ctxL ctx)) b = some U :=
+  let ⟨_, h1, hA⟩ := hG
+  ⟨_, gtOk_of_instances_ok h1, tcE_mono hA _ _ _ h⟩
 
-/-- The equality of lists of types of integers and Booleans. -/
-def ibsEq : List Ty → List Ty → Bool
-  | [], [] => true
-  | a :: as, b :: bs => ibEq a b && ibsEq as bs
-  | _, _ => false
+/-- Whether the variable `x` that the lambda `l` of the input captures has a type in its context `ctx` that
+`base` accepts at its kind in `Γ`, and the encoded lambda `l'` captures `x` at the encoding of this type. -/
+def capCheck (N : Inox.Bags.Names) (base : Ty → Kind → Bool) (Γ : List (Id × Kind)) (ctx ctx' : List Param)
+    (l' : Expr) (x : Id) : Bool :=
+  match Γ.lookup x, ctx_type ctx x, ctx_type ctx' x with
+  | some k, some T, some T' => tyEq (encTy N (erase T)) (erase T') && base (erase T) k && occurs_free x l'
+  | _, _, _ => false
 
-theorem ibEq_eq : ∀ {a b : Ty}, ibEq a b = true → a = b
-  | .IntegerType, .IntegerType, _ | .BooleanType, .BooleanType, _ => rfl
+/-- Whether the lambda `p` of the input `P0`, with the kinds of the variables that it captures, encodes to the
+lambda `e'` at the type `ts → u` of functions of the kinds `ks` and `k`. -/
+def encLamCheck (P0 : Program) (Gi : List Inst) (N : Inox.Bags.Names) (S : CSig) (Te : Types)
+    (g : List (Id × Kind) → Expr → Kind) (base : Ty → Kind → Bool) (ts : List Ty) (u : Ty) (ks : List Kind)
+    (k : Kind) (e' : LamEntry) (p : LambdaEntry × LamCert) : Bool :=
+  match p.1 with
+  | .LambdaEntry ps b ctx =>
+    tysEq (erase_all (param_types ps)) ts && (lamBodyTy P0 Gi (ps, b, ctx)).any (tyEq · u) &&
+      encodesCheck N S Te g p.2.cl p.2.ctx (.Lambda ps b) (.Lambda e'.1 e'.2.1) (.fn ks k) p.2.u &&
+      (fvE (.Lambda ps b)).all (capCheck N base p.2.ctx ctx e'.2.2 (.Lambda e'.1 e'.2.1)) &&
+      (!S.sig.cmpArgs ks || argTyCheck N S Te (.TupleType (param_types ps)) (.tuple ks))
 
-theorem ibsEq_eq : ∀ {as bs : List Ty}, ibsEq as bs = true → as = bs
-  | [], [], _ => rfl
-  | a :: as, b :: bs, h => by
-    simp only [ibsEq, Bool.and_eq_true] at h
-    rw [ibEq_eq h.1, ibsEq_eq h.2]
+/-- Whether, at each type of functions of `G` that the encoder makes the type of a lambda of `es` of the
+encoded program `P` of, a lambda of `Cc` of the input `P0` encodes to it. -/
+def encLamsCheck (P0 P : Program) (Gi Ge : List Inst) (N : Inox.Bags.Names) (S : CSig) (Te : Types)
+    (g : List (Id × Kind) → Expr → Kind) (base : Ty → Kind → Bool) (Cc : List (LambdaEntry × LamCert))
+    (G : List (Ty × Kind)) (es : List LamEntry) : Bool :=
+  G.all fun p => match p with
+    | (.FunctionType ts u, .fn ks k) =>
+      tysEq (encTys N ts) (encTys N ts) && tyEq (encTy N u) (encTy N u) && es.all fun e =>
+        !(tysEq (erase_all (param_types e.1)) (encTys N ts) &&
+          match lamBodyTy P Ge e with | some U => tyEq U (encTy N u) | none => true) ||
+        Cc.any (encLamCheck P0 Gi N S Te g base ts u ks k e)
+    | _ => false
 
-theorem ibsEq_refl : ∀ {as : List Ty}, (∀ T ∈ as, intOrBool T = true) → ibsEq as as = true
-  | [], _ => rfl
-  | a :: as, h => by
-    have ha := h a List.mem_cons_self
-    simp only [ibsEq, ibsEq_refl fun T hT => h T (List.mem_cons_of_mem _ hT), Bool.and_true]
-    cases a <;> simp_all [intOrBool, ibEq]
-
-/-- The kind of a captured variable of the type `T`, by `capTy` at its erasure. -/
-def capKind (N : Inox.Bags.Names) (G : List (Ty × Kind)) (T : Ty) : Kind :=
-  ((capTy N G (erase T)).map Prod.snd).getD .int
-
-/-- The kinds of the captured variables. -/
-def capKinds (N : Inox.Bags.Names) (G : List (Ty × Kind)) : List Param → List (Id × Kind)
-  | [] => []
-  | .Param x T :: ctx => (x, capKind N G T) :: capKinds N G ctx
-
-/-- Whether the variables of `ctx` are of `capTy` at their erasures. -/
-def capsOk (N : Inox.Bags.Names) (G : List (Ty × Kind)) : List Param → Bool
-  | [] => true
-  | .Param _ T :: ctx => (capTy N G (erase T)).isSome && capsOk N G ctx
-
-/-- Whether the variables of `ctx` that the lambda `l` captures are captured by `l'`. -/
-def capsIn (ctx : List Param) (l l' : Expr) : Bool :=
-  ctx.all fun | .Param x _ => !occurs_free x l || occurs_free x l'
-
-/-- The captured variables of `ctx` that the lambda `l` captures, at the types of the input that `capTy`
-gives them. -/
-def capCtx (N : Inox.Bags.Names) (G : List (Ty × Kind)) (l : Expr) : List Param → List Param
-  | [] => []
-  | .Param x T :: ctx =>
-    if occurs_free x l then
-      .Param x (((capTy N G (erase T)).map Prod.fst).getD (erase T)) :: capCtx N G l ctx
-    else capCtx N G l ctx
-
-/-- The type that the type check `tcE` (`type_of`, by `type_of_eq`) gives the body `b` of the lambda of
-the parameters `ps` of the program `P0`, at its parameters followed by its captured variables `ctx`,
-without instances. -/
-def lamBodyTy (P0 : Program) (ps : List Param) (b : Expr) (ctx : List Param) : Option Ty :=
-  match P0 with
-  | .Program _ cs ss _ _ _ => Inox.Joined.tcE cs ss [] []
-    ((append_params (zip_params (param_ids ps) (erase_all (subst_types [] (param_types ps)))) ctx).map
-      fun | .Param x t => (x, t)) b
-
-/-- Whether the captured variables `cs` of the lambda of the parameters `ps` and the body `b` have
-distinct names and hold the free variables of the body other than the parameters. -/
-def capsWf (ps : List Param) (b : Expr) (cs : List Param) : Bool :=
-  decide (cs.map paramId).Nodup && (Inox.Joined.fvE b).all fun x => decide (x ∈ param_ids ps ∨ x ∈ cs.map paramId)
-
-theorem capsWf_sound {ps : List Param} {b : Expr} {cs : List Param} (h : capsWf ps b cs = true) :
-    (cs.map paramId).Nodup ∧
-      ∀ x, x ∉ param_ids ps → occurs_free x b = true → x ∈ cs.map paramId := by
-  simp only [capsWf, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
-  exact ⟨h.1, fun x hx hf => (h.2 x (Inox.Joined.fvE_sound b hf)).resolve_left hx⟩
-
-/-- The variables of `ctx` that the lambda `l` captures have types without propositions: a
-proposition that a lambda of the input captures is an arbitrary formula, which the encoding doesn't
-cover. -/
-def capsNoProp (l : Expr) (ctx : List Param) : Bool :=
-  ctx.all fun | .Param x T => !occurs_free x l || noProp (erase T)
-
-theorem capsNoProp_sound {l : Expr} {ctx : List Param} (h : capsNoProp l ctx = true) {x : Id} {T : Ty}
-    (hm : Param.Param x T ∈ ctx) (hx : occurs_free x l = true) : noProp (erase T) = true := by
-  have := List.all_eq_true.1 h _ hm
-  simpa [hx] using this
-
-/-- Whether the captured variables of the encoded lambda `e` are of `capTy`, and, at each type of `G`
-of integer and Boolean parameters and result with its parameters, a lambda of `lams` of the program
-`P0` with the same parameters, whose captured variables of `ctx` it captures, whose body is of the
-result type, encodes to it. -/
-def capLamCheck (P0 : Program) (N : Inox.Bags.Names) (S : CSig) (Te : Types)
-    (g : List (Id × Kind) → Expr → Kind) (lams : List (List Param × Expr)) (G : List (Ty × Kind))
-    (e : LamEntry) : Bool :=
-  capsOk N G e.2.2 && capsNoProp (.Lambda e.1 e.2.1) e.2.2 &&
-  G.all fun p => match p.1 with
-    | .FunctionType ts u =>
-      !(ibsEq ts (param_types e.1) && intOrBool u) ||
-        lams.any fun l => ibsEq (param_types l.1) (param_types e.1) &&
-          capsIn e.2.2 (.Lambda l.1 l.2) (.Lambda e.1 e.2.1) &&
-          encodesCheck N S Te g false (capKinds N G e.2.2) (.Lambda l.1 l.2) (.Lambda e.1 e.2.1) p.2 false &&
-          ((lamBodyTy P0 l.1 l.2 (capCtx N G (.Lambda l.1 l.2) e.2.2)).map (tyEq · (erase u))).getD false &&
-          capsWf l.1 l.2 (capCtx N G (.Lambda l.1 l.2) e.2.2)
-    | _ => true
-
-/-- Whether `capLamCheck` holds of every entry. -/
-def capLamsCheck (P0 : Program) (N : Inox.Bags.Names) (S : CSig) (Te : Types)
-    (g : List (Id × Kind) → Expr → Kind) (lams : List (List Param × Expr)) (G : List (Ty × Kind))
-    (es : List LamEntry) : Bool :=
-  es.all (capLamCheck P0 N S Te g lams G)
-
-/-- The variables that the lambda `Lambda ps b` captures have values in `vs` of the erasures of their
-types in `ctx`, in the program `P`. -/
-def CtxTyped (O : Oracle) (P : Program) (ctx : List Param) (ps : List Param) (b : Expr)
-    (vs : List Binding) : Prop :=
-  ∀ x, occurs_free x (.Lambda ps b) = true → ∃ T w, ctx_type ctx x = some T ∧
-    lookup_var vs x = .Ok w ∧ O.has_type P (.Env [] []) w (erase T) = true
-
-/-- The value `v` of the input is of the type of the input of the captured variable `x`. -/
-def CapQ (O : Oracle) (Ps : Program) (N : Inox.Bags.Names) (G : List (Ty × Kind)) (ctx : List Param)
-    (x : Id) (v : Value) : Prop :=
-  ∃ T t k, ctx_type ctx x = some T ∧ capTy N G (erase T) = some (t, k) ∧
-    O.has_type Ps (.Env [] []) v t = true
-
-theorem capKinds_lookup (N : Inox.Bags.Names) (G : List (Ty × Kind)) : ∀ (ctx : List Param) (x : Id),
-    (capKinds N G ctx).lookup x = (ctx_type ctx x).map (capKind N G)
-  | [], _ => rfl
-  | .Param y T :: ctx, x => by
-    simp only [capKinds, List.lookup_cons, ctx_type]
-    by_cases h : x = y
-    · subst h; simp
-    · have hb : (x == y) = false := by simpa using h
-      simp [h, hb, capKinds_lookup N G ctx x]
-
-theorem ctx_type_mem : ∀ {ctx : List Param} {x : Id} {T : Ty}, ctx_type ctx x = some T → Param.Param x T ∈ ctx
-  | [], _, _, h => by simp [ctx_type] at h
-  | .Param y U :: ctx, x, T, h => by
-    simp only [ctx_type] at h
-    split at h
-    · next he => cases h; subst he; exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ctx_type_mem h)
-
-theorem capsOk_mem {N : Inox.Bags.Names} {G : List (Ty × Kind)} :
-    ∀ {ctx : List Param}, capsOk N G ctx = true → ∀ {x T}, Param.Param x T ∈ ctx →
-      (capTy N G (erase T)).isSome = true
-  | [], _, _, _, hm => by cases hm
-  | .Param y U :: ctx, h, x, T, hm => by
-    simp only [capsOk, Bool.and_eq_true] at h
-    rcases List.mem_cons.1 hm with he | hm
-    · cases he; exact h.1
-    · exact capsOk_mem h.2 hm
-
-section
-variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S0 : Sig}
-
-/-- A value of a type of integers or Booleans in a program is of it in any program. -/
-theorem ib_typed (hO : O.Sound) {Q Q' : Program} {env env' : Env} {T : Ty} {v : Value}
-    (h : intOrBool T = true) (hv : O.has_type Q env v T = true) : O.has_type Q' env' v T = true := by
-  obtain ⟨β, d1, d2⟩ := det_has_type_ib_two (O := O) (P := Q) (Q := Q') (env := env) (env' := env') h v
-  exact (hO.det d2).trans ((hO.det d1).symm.trans hv)
-
-/-- Typed captured values relate to typed values of the input. -/
-theorem caps_back (hO : O.Sound) (hT : O.Answered) {G : List (Ty × Kind)}
-    (hA : ∀ t k, (t, k) ∈ G → Admits O Ps P N R E T0 S0 t k) {ctx : List Param}
-    (hs : capsOk N G ctx = true) {l l' : Expr} (hin : capsIn ctx l l' = true) {ps' : List Param} {b' : Expr}
-    (hl' : l' = .Lambda ps' b') {vars' : List Binding} (hc : CtxTyped O P ctx ps' b' vars') :
-    ∀ x kx, (capKinds N G ctx).lookup x = some kx → occurs_free x l = true →
-      ∃ v v', lookup_var vars' x = .Ok v' ∧ CapQ O Ps N G ctx x v ∧ RelE O P N R E T0 S0 kx v v' := by
-  intro x kx hx hf
-  rw [capKinds_lookup] at hx
-  cases hl : ctx_type ctx x with
-  | none => rw [hl] at hx; cases hx
-  | some T =>
-  rw [hl] at hx
-  cases hx
-  have hmem := ctx_type_mem hl
-  have hm := capsOk_mem hs hmem
-  have hf' : occurs_free x l' = true := by
-    have := List.all_eq_true.1 hin _ hmem
-    simp only [hf, Bool.not_true, Bool.false_or] at this
-    exact this
-  subst hl'
-  obtain ⟨T', v', e, hv', ht⟩ := hc x hf'
-  rw [hl] at e
-  cases e
-  obtain ⟨⟨t, k⟩, hct⟩ := Option.isSome_iff_exists.1 hm
-  simp only [capKind, hct, Option.map_some, Option.getD_some]
-  generalize hE : erase T = T1 at hct ht
-  cases T1
-  case IntegerType =>
-    simp only [capTy, Option.some.injEq, Prod.mk.injEq] at hct
-    obtain ⟨rfl, rfl⟩ := hct
-    exact ⟨v', v', hv', ⟨_, _, _, hl, by rw [hE]; rfl, ib_typed hO rfl ht⟩,
-      (rel_ib (T := .IntegerType) hO hT rfl ht).toE⟩
-  case BooleanType =>
-    simp only [capTy, Option.some.injEq, Prod.mk.injEq] at hct
-    obtain ⟨rfl, rfl⟩ := hct
-    exact ⟨v', v', hv', ⟨_, _, _, hl, by rw [hE]; rfl, ib_typed hO rfl ht⟩,
-      (rel_ib (T := .BooleanType) hO hT rfl ht).toE⟩
-  case FunctionType as b =>
-    have hct' := hct
-    simp only [capTy] at hct
-    have hmem := List.mem_of_find?_eq_some hct
-    have he : encTy N t = .FunctionType as b := Inox.Input.tyEq_eq (by simpa using List.find?_some hct)
-    obtain ⟨-, -, -, -, -, -, -, -, hadm⟩ := (Inox.Lowered.has_type_fn hO hT).1 ht
-    rw [env_types, Inox.Bridge.resolve_empty hO, ← he] at hadm
-    obtain ⟨f, hf, hr⟩ := ((hA t k hmem).iff v' (admissible_of_admitted hadm)).1 hadm
-    exact ⟨f, v', hv', ⟨_, _, _, hl, by rw [hE]; exact hct', hf⟩, hr⟩
-  all_goals simp [capTy] at hct
-
-/-- **The soundness of `capLamsCheck`**: an entry of integer and Boolean parameters at a type of `G` with a
-result of integers or Booleans is the encoding of a lambda of `lams` with the same parameters, at the kinds
-of its captured variables, and its captured values, typed at their types, relate to values of the input
-of `CapQ`. -/
-theorem capLamsCheck_sound (hO : O.Sound) (hT : O.Answered) {S : CSig} (hS : S.sig.Grows S0) {Te : Types}
-    {g : List (Id × Kind) → Expr → Kind} {lams : List (List Param × Expr)} {G : List (Ty × Kind)}
-    {es : List LamEntry} (h : capLamsCheck Ps N S Te g lams G es = true)
-    {ps' : List Param} {b' : Expr} {ctx : List Param} (he : (ps', b', ctx) ∈ es) {u : Ty}
-    (hts : ∀ T ∈ param_types ps', intOrBool T = true) (hu : intOrBool u = true)
-    (hm : (.FunctionType (param_types ps') u, .fn ((param_types ps').map ibKind) (ibKind u)) ∈ G) :
-    ∃ ps b, (ps, b) ∈ lams ∧ param_types ps = param_types ps' ∧
-      lamBodyTy Ps ps b (capCtx N G (.Lambda ps b) ctx) = some (erase u) ∧
-      capsWf ps b (capCtx N G (.Lambda ps b) ctx) = true ∧
-      Encodes N S0 (TeOf Te) false (fun x => (capKinds N G ctx).lookup x) (.Lambda ps b)
-        (.Lambda ps' b') (.fn ((param_types ps').map ibKind) (ibKind u)) false ∧
-      ((∀ t k, (t, k) ∈ G → Admits O Ps P N R E T0 S0 t k) → ∀ vars', CtxTyped O P ctx ps' b' vars' →
-        ∀ x kx, (capKinds N G ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
-          ∃ v v', lookup_var vars' x = .Ok v' ∧ CapQ O Ps N G ctx x v ∧
-            RelE O P N R E T0 S0 kx v v') := by
-  have h := List.all_eq_true.1 h _ he
-  simp only [capLamCheck, Bool.and_eq_true] at h
-  obtain ⟨⟨hs, -⟩, hG⟩ := h
-  have hp := List.all_eq_true.1 hG _ hm
-  simp only [ibsEq_refl hts, hu, Bool.and_true, Bool.not_true, Bool.false_or] at hp
-  obtain ⟨⟨ps, b⟩, hl, hc⟩ := List.any_eq_true.1 hp
-  simp only [Bool.and_eq_true] at hc
+/-- **The soundness of `encLamsCheck`**: an entry of the encoded program whose type is the encoding of a type
+of functions of `G` is the encoding of a lambda of the input of this type, and captures variables whose types are
+the encodings of those of the variables that this lambda captures. -/
+theorem encLamsCheck_sound {P0 P : Program} {Gi Ge : List Inst} (hGi : InstsHold P0 Gi) (hGe : InstsHold P Ge)
+    {N : Inox.Bags.Names} {S : CSig} {S0 : Sig} (hS : S.sig.Grows S0) {Te : Types}
+    {g : List (Id × Kind) → Expr → Kind} {base : Ty → Kind → Bool} {Cc : List (LambdaEntry × LamCert)}
+    {G : List (Ty × Kind)} {es : List LamEntry} (h : encLamsCheck P0 P Gi Ge N S Te g base Cc G es = true)
+    {ps' : List Param} {b' : Expr} {ctx' : List Param} (he : (ps', b', ctx') ∈ es) {ts : List Ty} {u : Ty}
+    {ks : List Kind} {k : Kind} (hm : (.FunctionType ts u, .fn ks k) ∈ G) (hu : erase u = u)
+    (hps : erase_all (param_types ps') = encTys N ts) (hb : BodyTyped P ctx' ps' b' (encTy N u)) :
+    ∃ ps b ctx c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ Cc ∧ erase_all (param_types ps) = ts ∧
+      BodyTyped P0 ctx ps b u ∧
+      Encodes N S0 (TeOf Te) c.cl (fun x => c.ctx.lookup x) (.Lambda ps b) (.Lambda ps' b') (.fn ks k) c.u ∧
+      (S0.cmpArgs ks = true → ArgTy S0 N (TeOf Te) (.TupleType (param_types ps)) (.tuple ks)) ∧
+      ∀ x, occurs_free x (.Lambda ps b) = true → ∃ kx T T', c.ctx.lookup x = some kx ∧ ctx_type ctx x = some T ∧
+        ctx_type ctx' x = some T' ∧ encTy N (erase T) = erase T' ∧ base (erase T) kx = true ∧
+        occurs_free x (.Lambda ps' b') = true := by
+  have h := List.all_eq_true.1 h _ hm
+  simp only [Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨r1, r2⟩, h⟩ := h
+  have h := h _ he
+  have hbt : (match lamBodyTy P Ge (ps', b', ctx') with | some U => tyEq U (encTy N u) | none => true) = true := by
+    cases hl : lamBodyTy P Ge (ps', b', ctx') with
+    | none => rfl
+    | some U =>
+      obtain ⟨_, g1, h1⟩ := lamBodyTy_sound hGe hl
+      obtain ⟨_, g2, h2⟩ := hb
+      have := tcE_unique g1 g2 h1 h2
+      rw [erase_enc, hu] at this
+      rw [this]; exact r2
+  rw [hps, r1, hbt] at h
+  simp only [Bool.and_self, Bool.not_true, Bool.false_or, List.any_eq_true] at h
+  obtain ⟨⟨⟨ps, b, ctx⟩, c⟩, hl, hc⟩ := h
+  simp only [encLamCheck, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
   obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := hc
-  have hty : lamBodyTy Ps ps b (capCtx N G (.Lambda ps b) ctx) = some (erase u) := by
-    revert h4; cases lamBodyTy Ps ps b (capCtx N G (.Lambda ps b) ctx) <;> simp
-    exact tyEq_eq
-  exact ⟨ps, b, hl, ibsEq_eq h1, hty, h5, (encodesCheck_sound h3).grow hS,
-    fun hA vars' hct => caps_back hO hT hA hs h2 rfl hct⟩
-
-/-- The variables of the context of an entry that its lambda captures have types without
-propositions. -/
-theorem capLamsCheck_noProp {P0 : Program} {S : CSig} {Te : Types}
-    {g : List (Id × Kind) → Expr → Kind} {lams : List (List Param × Expr)} {G : List (Ty × Kind)}
-    {es : List LamEntry} (h : capLamsCheck P0 N S Te g lams G es = true)
-    {ps' : List Param} {b' : Expr} {ctx : List Param} (he : (ps', b', ctx) ∈ es) {x : Id} {T : Ty}
-    (hm : Param.Param x T ∈ ctx) (hx : occurs_free x (.Lambda ps' b') = true) :
-    noProp (erase T) = true := by
-  have h := List.all_eq_true.1 h _ he
-  simp only [capLamCheck, Bool.and_eq_true] at h
-  exact capsNoProp_sound h.1.2 hm hx
-
-end
+  refine ⟨ps, b, ctx, c, hl, tysEq_eq h1, ?_, (encodesCheck_sound h3).grow hS, fun hcmp => ?_, fun x hx => ?_⟩
+  · cases hl : lamBodyTy P0 Gi (ps, b, ctx) with
+    | none => rw [hl] at h2; cases h2
+    | some U =>
+      rw [hl] at h2
+      cases tyEq_eq (by simpa using h2)
+      unfold BodyTyped
+      rw [hu]
+      exact lamBodyTy_sound hGi hl
+  · rw [hS.cmpArgs] at hcmp
+    exact (argTyCheck_sound _ (Nat.lt_succ_self _) (h5.resolve_left (by simp [hcmp]))).grow hS
+  · have h := h4 x (fvE_sound _ hx)
+    unfold capCheck at h
+    split at h
+    · next kx T T' e1 e2 e3 =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨kx, T, T', e1, e2, e3, tyEq_eq h.1.1, h.1.2, h.2⟩
+    · cases h
 
 end Inox.BagInput
