@@ -197,7 +197,7 @@ theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : Inp
     rkFix_ok (P := R.program) (fun h => by
       obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
       exact ⟨hθ, _, _, (Inox.Simplified.lookup_ctor_mem hl).1⟩) _ _
-  have hT := param_typed_deep hS.data (foData_of_plain hSD) hO hTW (opn := !R.extEq) (fun h => by
+  have hT := param_typed_deep (s := L.mngC O (linkCd O R.program) R s.name) hS.data (foData_of_plain hSD) hO hTW (opn := !R.extEq) (fun h => by
       intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
     classCodes_chain hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
     (hasTyFieldsB_ok hTf) hTo hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
