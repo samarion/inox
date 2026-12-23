@@ -75,6 +75,99 @@ theorem mem_erase_all_inv : ∀ {Ts : List Ty} {E : Ty}, E ∈ erase_all Ts → 
     · obtain ⟨U, hU, he⟩ := mem_erase_all_inv h
       exact ⟨U, List.mem_cons_of_mem _ hU, he⟩
 
+omit [Bridge.FunTyping] in
+/-- The values that Inox gives types of integers and Booleans are integers and Booleans. -/
+theorem ib_of_have_types {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env} :
+    ∀ {vs : List Value} {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) →
+      O.have_types P env vs Ts = true → ∀ v ∈ vs, (∃ i, v = .IntV i) ∨ (∃ c, v = .BoolV c)
+  | [], _, _, _ => by simp
+  | _ :: _, [], _, h => by (rw [(hTW.so hO).have_types] at h <;> try twf); cases h
+  | x :: xs, T :: Ts, hT, h => by
+    (rw [(hTW.so hO).have_types] at h <;> try twf)
+    simp only [Bool.and_eq_true] at h
+    intro v hv
+    rcases List.mem_cons.mp hv with rfl | hv
+    · have hb := hT T List.mem_cons_self
+      have h1 : OfTy [] [] (baseTy T) v :=
+        ofTy_intOrBool hO hTW T (by cases T <;> simp_all [intOrBool, baseTy]) h.1
+      revert h1 hb
+      cases T <;> simp only [intOrBool, baseTy, Bool.false_eq_true, IsEmpty.forall_iff,
+        forall_const] <;> intro h1 <;> cases h1
+      · exact .inl ⟨_, rfl⟩
+      · exact .inr ⟨_, rfl⟩
+    · exact ib_of_have_types hO hTW (fun U hU => hT U (List.mem_cons_of_mem _ hU)) h.2 v hv
+
+open Classical in
+omit [Bridge.FunTyping] in
+/-- Integers and Booleans that answers consistent with determination find equal, one by one,
+are the same. -/
+theorem eq_of_all_ext_ib {O : Oracle} (hO : O.Sound) {P : Program} {qa : Question → Bool}
+    (hqa : ∀ r γ, O.Det r γ → qa r = γ) :
+    ∀ (vs ws : List Value), (∀ v ∈ vs, (∃ i, v = .IntV i) ∨ (∃ c, v = .BoolV c)) →
+      all_same_values_with O qa P vs ws = true → vs = ws
+  | [], [], _, _ => rfl
+  | [], _ :: _, _, h => by simp [all_same_values_with] at h
+  | _ :: _, [], _, h => by simp [all_same_values_with] at h
+  | x :: xs, y :: ys, hv, h => by
+    simp only [all_same_values_with, Bool.and_eq_true] at h
+    have hx := hv x List.mem_cons_self
+    have e : x = y := by
+      have h1 := h.1
+      rcases hx with ⟨i, rfl⟩ | ⟨c, rfl⟩
+      · have hd : O.Det (.same_value P (.IntV i) y)
+            (decide (∃ n, O.value_eq P n (.IntV i) y = .Ok true)) := Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith]
+        rw [hqa _ _ hd, decide_eq_true_eq] at h1
+        obtain ⟨n, hn⟩ := h1
+        rw [hO.value_eq] at hn
+        cases y <;> simp_all
+      · have hd : O.Det (.same_value P (.BoolV c) y)
+            (decide (∃ n, O.value_eq P n (.BoolV c) y = .Ok true)) := Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith]
+        rw [hqa _ _ hd, decide_eq_true_eq] at h1
+        obtain ⟨n, hn⟩ := h1
+        rw [hO.value_eq] at hn
+        cases y <;> simp_all
+    rw [e, eq_of_all_ext_ib hO hqa xs ys (fun v hv' => hv v (List.mem_cons_of_mem _ hv')) h.2]
+
+omit [Bridge.FunTyping] in
+/-- A closure of integer and Boolean parameters whose results on such arguments are integers or
+Booleans is congruent: equal integers and Booleans are the same. -/
+theorem congruent_ib {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    {ps : List Param} {b : Expr} {e : Env} {Ts : List Ty} (hTs : ∀ T ∈ Ts, intOrBool T = true)
+    (hpe : erase_all (O.resolve_all (env_types e) (param_types ps)) = Ts)
+    (hres : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,
+      apply_with O qa P true fuel (.ClosureV ps b e) vs = .Ok r →
+      O.have_types P (.Env [] []) vs Ts = true → (∃ i, r = .IntV i) ∨ (∃ c, r = .BoolV c)) :
+    O.DetC QEquiv.SQ (.congruent P (.ClosureV ps b e)) true := by
+  refine hTW.step fun qa hqa => ?_
+  have hqa' : ∀ r γ, O.Det r γ → qa r = γ := fun r γ h => hqa.2 _ _ (hTW.detC_of_det h)
+  simp only [Oracle.rhsWith, decide_eq_true_eq, hpe]
+  intro vs ws
+  simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_true_eq]
+  by_cases hv : qa (.have_types P (.Env [] []) vs Ts) = true
+  · by_cases hl : all_same_values_with O qa P vs ws = true
+    · obtain ⟨β, hβ⟩ := det_have_types_ib_any (O := O) (P := P) (env := .Env [] []) vs hTs
+      have hb : β = true := by rw [← hqa' _ _ hβ]; exact hv
+      subst hb
+      have hvO : O.have_types P (.Env [] []) vs Ts = true := hO.det hβ
+      have heq := eq_of_all_ext_ib hO hqa' vs ws (ib_of_have_types hO hTW hTs hvO) hl
+      subst heq
+      right
+      by_cases hex : ∃ n x, apply_with O qa P true n (.ClosureV ps b e) vs = .Ok x
+      · obtain ⟨n, x, hx⟩ := hex
+        right
+        refine ⟨n, x, x, ?_⟩
+        have hq : qa (.same_value P x x) = true := by
+          rcases hres qa hqa vs n x hx hvO with ⟨i, rfl⟩ | ⟨c, rfl⟩ <;>
+          · exact hqa' _ _ (Oracle.Det.leaf fun _ _ => by
+              simp only [Oracle.rhsWith, decide_eq_true_eq]; exact ⟨0, by rw [hO.value_eq]; simp⟩)
+        simp [hx, hq]
+      · left
+        intro n x
+        have h1 : ¬ apply_with O qa P true n (.ClosureV ps b e) vs = .Ok x := fun h => hex ⟨n, x, h⟩
+        simp [h1]
+    · left; simp [hl]
+  · left; simp [hv]
+
 /-- A function value of a type of function values of integer and Boolean parameters and result,
 as `FunPlain` reads it, is of the type without refinements as Inox types it, in any environment:
 the functions of the input are partial. -/
@@ -105,6 +198,23 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     obtain ⟨T0, hT0, rfl⟩ := mem_erase_all_inv hT
     rw [erase_of_intOrBool T0 (hTs T0 hT0)]
     exact hTs T0 hT0
+  have hres : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,
+      apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
+      O.have_types R.program (.Env [] []) vs (erase_all Ts) = true →
+      (∃ i, r = .IntV i) ∨ (∃ c, r = .BoolV c) := by
+    intro qa hqa vs fuel r ha hv'
+    have hxs := ofTys_of_have_types (cs := R.ctors) (ss := R.sorts) hO hTW hTs hv'
+    have hargs : List.Forall₂ (ArgOf O R) vs Ts :=
+      args_of_ofTy hxs fun T hT => by
+        have := hTs T hT
+        rw [← isFnTy_baseTy]
+        revert this
+        cases baseTy T <;> simp [intOrBool, isFnTy]
+    have h1 : OfTy R.ctors R.sorts (baseTy U) r := (happ vs hargs qa hqa fuel r ha).1
+    have hU' := hU
+    generalize baseTy U = B at h1 hU'
+    cases h1 <;> simp_all [intOrBool]
+  have hcg := congruent_ib hO hTW hib hpe hres
   have hq : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,
       apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
       (!qa (.have_types R.program (.Env [] E) vs (erase_all Ts)) ||
@@ -131,8 +241,8 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     exact ⟨⟨by
       rw [hpe]; simp only [env_types]
       rw [Inox.Bridge.resolve_all_empty hO, erase_all_erase_all], hqa _ (hTW.detC _ _ hf)⟩,
-      hqa _ (Inox.Typing.function_terminates_of_partial hO
-        (by simp [InputRead.program, Inox.Typing.PartialFns, hP])), by
+      ⟨hqa _ (Inox.Typing.function_terminates_of_partial hO
+        (by simp [InputRead.program, Inox.Typing.PartialFns, hP])), hqa _ (hTW.detC _ _ hcg)⟩, by
       rw [hTW.admitted]; simpa only [env_types] using hadm'⟩
 
 omit [Bridge.FunTyping] in
