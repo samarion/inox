@@ -427,7 +427,7 @@ def tupleEtaT (Γ : List (Id × Ty)) (t t' : Expr) : Bool :=
   | _ => false
 
 /-- Every constructor of the sort `s` is `c`. -/
-def onlyCtor (s c : Id) : Bool :=
+def soleCtor (s c : Id) : Bool :=
   cs.all fun | .Constructor d s' _ => s' != s || d == c
 
 /-- `eta`: the construction `t` of the fields of `t'`, of a sort without invariant, of the type of
@@ -436,7 +436,7 @@ the constructor. -/
 def adtEtaT (keep : Bool) (Γ : List (Id × Ty)) (t t' : Expr) : Bool :=
   match t, tcE cs ss GT [] Γ t, tcE cs ss GT [] Γ t' with
   | .ADT c _ _, some (.ADTType s A), some U =>
-    tyBeq (.ADTType s A) U && noInvCtor cs ss c && adtOfSels cs t t' && (!keep || onlyCtor cs s c)
+    tyBeq (.ADTType s A) U && noInvCtor cs ss c && adtOfSels cs t t' && (!keep || soleCtor cs s c)
   | _, _, _ => false
 
 /-- The result of the step `s` of the term `t`, for variables of the types `Γ` and under the facts
@@ -763,7 +763,7 @@ theorem adtEtaT_spec {cs : List Constructor} {ss : List ADTSort} {keep : Bool} {
     {t t' : Expr} (h : adtEtaT cs ss GT keep Γ t t' = true) :
     ∃ c tps es s A, t = .ADT c tps es ∧ tcE cs ss GT [] Γ t = some (.ADTType s A) ∧
       tcE cs ss GT [] Γ t' = some (.ADTType s A) ∧ noInvCtor cs ss c = true ∧
-      adtOfSels cs t t' = true ∧ (keep = true → onlyCtor cs s c = true) := by
+      adtOfSels cs t t' = true ∧ (keep = true → soleCtor cs s c = true) := by
   unfold adtEtaT at h
   split at h
   · rename_i hTt hTe
@@ -851,7 +851,7 @@ theorem stepRoot_part {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P
       obtain ⟨hmem, _, _, hkc⟩ := Inox.Simplified.lookup_ctor_mem hc'
       cases hkc
       have hcc : c' = c := by
-        simp only [onlyCtor, List.all_eq_true] at hk
+        simp only [soleCtor, List.all_eq_true] at hk
         have := hk _ hmem
         simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, beq_iff_eq, not_true_eq_false,
           false_or] at this

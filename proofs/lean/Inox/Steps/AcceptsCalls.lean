@@ -37,8 +37,9 @@ The checks of these steps are of three places:
   condition (`beta_one`).
 - A4 with one parameter is accepted where the body has no binder (`subst`, `unlet`): a variable
   argument (`logic_app_var`), or another argument that the step binds to a fresh variable
-  (`logic_app_fresh`) or drops (`logic_app_drop`). Several parameters, or a body with lets,
-  lambdas or quantifiers, are only accepted by `letSimCheck`, whose `simC` doesn't take
+  (`logic_app_fresh`) or drops (`logic_app_drop`). Several parameters with arguments that
+  aren't variables are accepted by `LetsSame.letsSame` (`logic_app_lets`) where the body has no
+  binder; bodies with lets, lambdas or quantifiers only by `letSimCheck`, whose `simC` doesn't take
   equalities, connectives, constructions or selections, and only outside of bodies of quantifiers
   that are not propositions and where functions aren't compared (`fe = false`).
 - A2 and A6: the lambdas of the path are expanded through the facts of `rootCheck`
@@ -299,6 +300,17 @@ theorem logic_app_fresh (cs : List Constructor) (ss : List ADTSort) (Fs : List F
     (c := ⟨Logic.letSubst, fun _ _ h => Logic.letSubst_refines h⟩)
     (by simp [table])
     (by simp [Logic.letSubst, hb, hb', exprEq_self]))
+
+/-- A4: the lets of several parameters, to any arguments, become the body where the parameters of
+variables are those variables and the others are fresh variables bound to their arguments, some of
+which `let` drops: both stacks of lets have the same substituted bodies (`Lets.unletIn`, bodies
+without binders), no argument mentions a parameter and no argument a fresh variable
+(`LetsSame.letsSame`). -/
+theorem logic_app_lets (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {t t' : Expr}
+    (h : LetsSame.letsSame Fs t t' = true) : rootCheck cs ss "logic" Fs t t' = true :=
+  rootCheck_of_stepCheck (stepCheck_of
+    (c := ⟨LetsSame.letsSame, fun _ hA h => LetsSame.letsSame_refines hA h⟩)
+    (by simp [table]) h)
 
 /-! ## F1, F2: `unfold`
 

@@ -42,12 +42,12 @@ theorem selsE_length (e : Expr) : ∀ (k n : Nat), (selsE e k n).length = n
   | _, 0 => rfl
   | k, n + 1 => by simp [selsE, selsE_length e (k + 1) n]
 
-theorem selsOf_selsE (e : Expr) : ∀ (k n : Nat), selsOf e ((k : Int) + 1) (selsE e k n) = true
+theorem selsAt_selsE (e : Expr) : ∀ (k n : Nat), selsAt e ((k : Int) + 1) (selsE e k n) = true
   | _, 0 => rfl
   | k, n + 1 => by
-    simp only [selsE, selsOf, exprEq_self, Bool.true_and]
+    simp only [selsE, selsAt, exprEq_self, Bool.true_and]
     rw [show (k : Int) + 1 + 1 = ((k + 1 : Nat) : Int) + 1 by omega]
-    exact selsOf_selsE e (k + 1) n
+    exact selsAt_selsE e (k + 1) n
 
 section
 variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
@@ -76,7 +76,7 @@ theorem tuple_typed (fns : List FunDef) (pos : List Nat) (keep : Bool) (Gs : Lis
     simp [tcE, hUs]
   have hc : tupleEtaT cs ss GT Γ (.Tuple (selsE e 0 Ts.length)) e = true := by
     simp only [tupleEtaT, hT, tupleOfSels, selsE_length, beq_self_eq_true, Bool.and_true]
-    have hs := selsOf_selsE e 0 Ts.length
+    have hs := selsAt_selsE e 0 Ts.length
     simp only [Nat.cast_zero, Int.zero_add] at hs
     simp only [hs, Bool.and_true, Bool.not_eq_eq_eq_not, Bool.not_true, List.isEmpty_eq_false_iff]
     intro h
@@ -102,11 +102,11 @@ theorem eta_typed (fns : List FunDef) (pos : List Nat) (keep : Bool) (Gs : List 
     (hTt : tcE cs ss GT [] Γ (.ADT c tps (selsA e fs)) = some (.ADTType s A))
     (hTe : tcE cs ss GT [] Γ e = some (.ADTType s A)) (hi : Inox.Closures.noInvCtor cs ss c = true)
     (hd : (fs.map fieldName).Nodup) (hf : firstOnly cs c fs = true)
-    (hk : keep = true → onlyCtor cs s c = true) :
+    (hk : keep = true → soleCtor cs s c = true) :
     stepRoot cs ss GT fns ⟨"eta", pos, e⟩ keep Γ Gs (.ADT c tps (selsA e fs)) = some e := by
   have ha : adtOfSels cs (.ADT c tps (selsA e fs)) e = true := by
     simp [adtOfSels, hc, hd, selsAdt_selsA, hf]
-  have hk' : (!keep || onlyCtor cs s c) = true := by
+  have hk' : (!keep || soleCtor cs s c) = true := by
     cases keep
     · rfl
     · simp [hk rfl]
