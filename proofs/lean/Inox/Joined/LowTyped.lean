@@ -128,13 +128,14 @@ theorem refCtorsA_of {es : List (Id × List Ty)} (h : refCtorsACheck fns cs ss D
   simpa only [hf, bne_self_eq_false, Bool.false_or, Bool.and_eq_true] using h2
 
 /-- The functions that `I` gives the sorts of the input, such as the functions that their
-invariants are lowered to, hold of what the values of those sorts are lowered to. -/
+invariants are lowered to, hold of what the values of those sorts that `H` holds of are lowered
+to. -/
 def InvLowA (O : Oracle) (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
     (Kc : Id → List Ty → Option Id) (τ τs : List (Id × Id)) (M : List (Ty × Id)) (dom : Id → List Ty → Bool)
-    (Pin Pout : Program) (I : Id → Option Id) : Prop :=
+    (H : Ty → Value → Prop) (Pin Pout : Program) (I : Id → Option Id) : Prop :=
   ∀ s g, I s = some g → dom s [] = true → ∀ (T : Ty) (E : Env) (w : Value), O.has_type Pin E w T = true →
     O.resolve (env_types E) T = .ADTType s [] → OfTy cs ss (.ADTType s []) w →
-    ∀ E1 y, ∃ fuel, ∀ qa, O.ConsistentC qa →
+    H (.ADTType s []) w → ∀ E1 y, ∃ fuel, ∀ qa, O.ConsistentC qa →
       eval_with O qa Pout true fuel (env_bind E1 y (lowA cs ss cd Kc τ τs M (.ADTType s []) w))
         (.FunctionInvocation g [] [.Variable y]) = .Ok (.BoolV true)
 
@@ -142,10 +143,10 @@ def InvLowA (O : Oracle) (cs : List Constructor) (ss : List ADTSort) (cd : Ty �
 def TypedIH (O : Oracle) (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
     (Kc : Id → List Ty → Option Id) (τ τs : List (Id × Id)) (M : List (Ty × Id))
     (dom : Id → List Ty → Bool) (nm : Id → List Ty → Id) (cg : Ty → Option Id) (D : List Data)
-    (Pin Pout : Program) (n : Nat) : Prop :=
+    (H : Ty → Value → Prop) (Pin Pout : Program) (n : Nat) : Prop :=
   ∀ v, sizeOf v < n → ∀ (T : Ty) (E E' : Env), O.has_type Pin E v T = true →
-    ∀ T0, O.resolve (env_types E) T = T0 → OfTy cs ss T0 v → (∃ k, kA τ dom nm cg T0 = some k) →
-      ekTyOk D τ τs M T0 = true →
+    ∀ T0, O.resolve (env_types E) T = T0 → OfTy cs ss T0 v → H T0 v →
+      (∃ k, kA τ dom nm cg T0 = some k) → ekTyOk D τ τs M T0 = true →
         O.has_type Pout E' (lowA cs ss cd Kc τ τs M T0 v) (lowTy τs M T0) = true
 
 theorem np_of_hasV [FunTyping] {w : Value} {T : Ty} (h : HasV D w T) : ∀ a e, w ≠ .PropV a e := by
@@ -156,9 +157,9 @@ theorem lowA_fields [FunTyping] (hO : O.Sound) (hTW : O.TypingWF (.Program fns c
     (hD : DataTyA cs ss D Kc τ τs M dom)
     (hk : ∀ s tps, dom s tps = true → ∀ c fs, lookup_ctor cs c = .Ok (.Constructor c s fs) →
       ∃ ks, kAs τ dom nm cg (fieldsAt cs ss s tps c) = some ks)
-    (hI : InvLowA O cs ss cd Kc τ τs M dom (.Program fns cs ss is eqm ft)
+    (hI : InvLowA O cs ss cd Kc τ τs M dom H (.Program fns cs ss is eqm ft)
       (programWithR D Rf eqs extra fe) I) {n : Nat}
-    (ih : TypedIH O cs ss cd Kc τ τs M dom nm cg D (.Program fns cs ss is eqm ft)
+    (ih : TypedIH O cs ss cd Kc τ τs M dom nm cg D H (.Program fns cs ss is eqm ft)
       (programWithR D Rf eqs extra fe) n) {c' : Id} {tps : List Id} {args : List Ty}
     {tenv : List TypeBinding} :
     ∀ (fs : List Param) (fs' : List (Id × Ty)) (vs : List Value) (E E' : Env) (ks : List LK),
@@ -166,6 +167,7 @@ theorem lowA_fields [FunTyping] (hO : O.Sound) (hTW : O.TypingWF (.Program fns c
       refPos fns Rf I c' (tps.zip (O.resolve_all tenv args)) fs fs' = true →
       refSelf Rf c' (tps.zip (O.resolve_all tenv args)) fs fs' = true →
       List.Forall₂ (OfTy cs ss) ((substParams (tps.zip (O.resolve_all tenv args)) fs).map paramTy) vs →
+      List.Forall₂ H ((substParams (tps.zip (O.resolve_all tenv args)) fs).map paramTy) vs →
       kAs τ dom nm cg ((substParams (tps.zip (O.resolve_all tenv args)) fs).map paramTy) = some ks →
       ekTysOk D τ τs M ((substParams (tps.zip (O.resolve_all tenv args)) fs).map paramTy) = true →
       fs'.map Prod.snd =
@@ -175,19 +177,19 @@ theorem lowA_fields [FunTyping] (hO : O.Sound) (hTW : O.TypingWF (.Program fns c
         (lowAs cs ss cd Kc τ τs M
           ((substParams (tps.zip (O.resolve_all tenv args)) fs).map paramTy) vs)
         (refineParams Rf c' fs')
-  | [], [], [], _, _, _, _, _, _, _, _, _, _, _, _ => by
+  | [], [], [], _, _, _, _, _, _, _, _, _, _, _, _, _ => by
     simp [substParams, lowAs, refineParams, ParamsTyped]
-  | [], [], _ :: _, _, _, _, _, _, _, _, _, _, _, _, h => h.elim
-  | .Param _ _ :: _, _, [], _, _, _, _, _, _, _, _, _, _, _, h => h.elim
-  | [], _ :: _, _, _, _, _, _, _, h, _, _, _, _, _, _ => by simp [refPos] at h
-  | .Param _ _ :: _, [], _, _, _, _, _, _, h, _, _, _, _, _, _ => by simp [refPos] at h
-  | .Param f T :: fs, (f', T') :: fs', v :: vs, E, E', ks, henv, hsz, hr, hs, hrep, hks, hok, hfs,
+  | [], [], _ :: _, _, _, _, _, _, _, _, _, _, _, _, _, h => h.elim
+  | .Param _ _ :: _, _, [], _, _, _, _, _, _, _, _, _, _, _, _, h => h.elim
+  | [], _ :: _, _, _, _, _, _, _, h, _, _, _, _, _, _, _ => by simp [refPos] at h
+  | .Param _ _ :: _, [], _, _, _, _, _, _, h, _, _, _, _, _, _, _ => by simp [refPos] at h
+  | .Param f T :: fs, (f', T') :: fs', v :: vs, E, E', ks, henv, hsz, hr, hs, hrep, hh, hks, hok, hfs,
       ⟨hv, hvs⟩ => by
     simp only [refPos, Bool.and_eq_true] at hr
     obtain ⟨href, hr⟩ := hr
     simp only [refSelf, Bool.and_eq_true] at hs
     obtain ⟨hself, hs⟩ := hs
-    simp only [substParams, List.map_cons, paramTy] at hrep hks hok hfs ⊢
+    simp only [substParams, List.map_cons, paramTy] at hrep hh hks hok hfs ⊢
     simp only [kAs] at hks
     split at hks <;> cases hks
     next k1 ks1 hk1 hks1 =>
@@ -196,17 +198,19 @@ theorem lowA_fields [FunTyping] (hO : O.Sound) (hTW : O.TypingWF (.Program fns c
     obtain ⟨rfl, hfs⟩ := hfs
     cases hrep with
     | cons hrv hrep =>
+    cases hh with
+    | cons hhv hh =>
     have hres : O.resolve (env_types E) T =
         Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T := by
       rw [henv]; exact resolve_inst hO tps args tenv T
     generalize hsT : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T = T0
-      at hres href hself hk1 hok hrv ⊢
-    have hv' := ih v (hsz v (.head _)) T E E' hv T0 hres hrv ⟨_, hk1⟩ hok.1
+      at hres href hself hk1 hok hrv hhv ⊢
+    have hv' := ih v (hsz v (.head _)) T E E' hv T0 hres hrv hhv ⟨_, hk1⟩ hok.1
     have hnw := np_of_hasV (lowA_hasV (cd := cd) hF hD hk _ v T0 (Nat.lt_succ_self _) (rep_self hrv) hk1 hok.1)
     have hrest := lowA_fields hO hTW hTQ hF hD hk hI ih fs fs' vs (env_bind E f v)
       (env_bind E' f' (lowA cs ss cd Kc τ τs M T0 v)) ks1
       (by rw [Inox.Simplified.env_types_bind]; exact henv)
-      (fun u hu => hsz u (.tail _ hu)) hr hs hrep hks1 hok.2 hfs hvs
+      (fun u hu => hsz u (.tail _ hu)) hr hs hrep hh hks1 hok.2 hfs hvs
     simp only [lowAs, refineParams, List.map_cons, ParamsTyped]
     refine ⟨?_, hrest⟩
     unfold refineTy
@@ -276,7 +280,7 @@ theorem lowA_fields [FunTyping] (hO : O.Sound) (hTW : O.TypingWF (.Program fns c
           simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
           obtain ⟨fuel, hfu⟩ := hI s' g (by simpa using hIg) (by
             simp only [kA] at hk1
-            split at hk1 <;> [assumption; cases hk1]) T E v hv hres hrv E' y''
+            split at hk1 <;> [assumption; cases hk1]) T E v hv hres hrv hhv E' y''
           rw [hw] at hfu
           exact ⟨fuel, .BoolV true, hfu qa' hqa', rfl⟩
         · cases href
@@ -305,28 +309,28 @@ theorem lowA_typed [FunTyping] [FunCodes] (hO : O.Sound)
     (hRC : RefCtorsA fns cs ss D Kc Rf I dom)
     (hW : ∀ c s, (∃ a, τ.lookup a = some c) → wrapOk D c s = true → ∀ i env',
       O.has_type (programWithR D Rf eqs extra fe) env' (.ADTV c [] [.IntV i]) (.ADTType s []) = true)
-    (hI : InvLowA O cs ss cd Kc τ τs M dom (.Program fns cs ss is eqm ft)
-      (programWithR D Rf eqs extra fe) I) :
-    ∀ n, TypedIH O cs ss cd Kc τ τs M dom nm cg D (.Program fns cs ss is eqm ft)
+    (hI : InvLowA O cs ss cd Kc τ τs M dom H (.Program fns cs ss is eqm ft)
+      (programWithR D Rf eqs extra fe) I) (hH : PartsH cs ss dom H) :
+    ∀ n, TypedIH O cs ss cd Kc τ τs M dom nm cg D H (.Program fns cs ss is eqm ft)
       (programWithR D Rf eqs extra fe) n
-  | 0, _, h, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
-  | n + 1, v, hsz, T, E, E', h, T0, hres, hrep, hkT, hok => by
+  | 0, _, h, _, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
+  | n + 1, v, hsz, T, E, E', h, T0, hres, hrep, hh, hkT, hok => by
     have hPD := progData_programWithR D Rf eqs extra fe
     have hV := lowA_hasV (cd := cd) hF hD hk _ v T0 (Nat.lt_succ_self _) (rep_self hrep) hkT.choose_spec hok
     suffices key : ∀ (m : Nat) (T : Ty) (E : Env), sizeOf (env_types E) + sizeOf T < m →
         O.has_type (.Program fns cs ss is eqm ft) E v T = true → ∀ T0,
-        O.resolve (env_types E) T = T0 → OfTy cs ss T0 v → (∃ k, kA τ dom nm cg T0 = some k) →
+        O.resolve (env_types E) T = T0 → OfTy cs ss T0 v → H T0 v → (∃ k, kA τ dom nm cg T0 = some k) →
         ekTyOk D τ τs M T0 = true →
         HasV D (lowA cs ss cd Kc τ τs M T0 v) (lowTy τs M T0) →
         O.has_type (programWithR D Rf eqs extra fe) E' (lowA cs ss cd Kc τ τs M T0 v)
           (lowTy τs M T0) = true from
-      key _ T E (Nat.lt_succ_self _) h T0 hres hrep hkT hok hV
-    clear h hres hrep hkT hok hV T E T0
+      key _ T E (Nat.lt_succ_self _) h T0 hres hrep hh hkT hok hV
+    clear h hres hrep hh hkT hok hV T E T0
     intro m
     induction m with
     | zero => intro _ _ h; exact absurd h (Nat.not_lt_zero _)
     | succ m ihm =>
-    intro T E hm h T0 hres hrep hkT hok hV
+    intro T E hm h T0 hres hrep hh hkT hok hV
     rw [hO.resolve] at hres
     cases T with
     | IntegerType =>
@@ -354,7 +358,7 @@ theorem lowA_typed [FunTyping] [FunCodes] (hO : O.Sound)
       simp only [lowA, lowTy] at hV ⊢
       obtain ⟨k, hk'⟩ := hkT
       exact ihm U E (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h.1 _ rfl
-        (by cases hrep with | refine h => exact h) ⟨k, by simpa only [kA] using hk'⟩ (by simpa only [ekTyOk] using hok) hV
+        (by cases hrep with | refine h => exact h) (hH.refine hh) ⟨k, by simpa only [kA] using hk'⟩ (by simpa only [ekTyOk] using hok) hV
     | TypeParameter a =>
       simp only at hres
       split at hres
@@ -365,7 +369,7 @@ theorem lowA_typed [FunTyping] [FunCodes] (hO : O.Sound)
         exact ihm u (.Env uenv []) (by
             have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
             show sizeOf uenv + sizeOf u < m
-            omega) h T0 hres hrep hkT hok hV
+            omega) h T0 hres hrep hh hkT hok hV
       · subst hres
         simp only [ekTyOk] at hok
         split at hok
@@ -389,20 +393,23 @@ theorem lowA_typed [FunTyping] [FunCodes] (hO : O.Sound)
         simp only [Value.TupleV.sizeOf_spec] at hsz
         omega
       replace hok := hok.1
+      replace hh := hH.tuple hh
       clear h hrep hkT hV hm hsz ihm
       induction hvs generalizing ks with
       | nil => rw [hO.resolve_all]; simp only [lowAs, lowTys]; exact .nil
       | @cons v t vs Ts hv _ ihs =>
-        rw [hO.resolve_all] at hks hys hok ⊢
+        rw [hO.resolve_all] at hks hys hok hh ⊢
         cases hys with
         | cons hy hys =>
+        cases hh with
+        | cons hhv hh =>
         simp only [kAs] at hks
         split at hks <;> cases hks
         next hk1 hks1 =>
         simp only [ekTysOk, Bool.and_eq_true] at hok
         simp only [lowAs, lowTys]
-        exact .cons (lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI n v (hszs v (.head _)) t E E' hv _
-          rfl hy ⟨_, hk1⟩ hok.1) (ihs _ hks1 hys (fun x hx => hszs x (.tail _ hx)) hok.2)
+        exact .cons (lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI hH n v (hszs v (.head _)) t E E' hv _
+          rfl hy hhv ⟨_, hk1⟩ hok.1) (ihs _ hks1 hys (fun x hx => hszs x (.tail _ hx)) hok.2 hh)
     | SetType A =>
       subst hres
       obtain ⟨B, xs, rfl, -, hxs, -⟩ := (has_type_set hO hTW).mp h
@@ -416,8 +423,8 @@ theorem lowA_typed [FunTyping] [FunCodes] (hO : O.Sound)
       refine (has_type_set hO hTQ).mpr ⟨_, _, rfl, ?_, fun z hz => ?_, 0, ?_⟩
       · rw [Inox.Local.resolve_closed hO _ (closed_frag (ek_frag hF hok))]
       · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (dedupTr_sub _ hz)
-        refine lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI n x ?_ A E E' (hxs x hx) _ rfl
-          (hys x hx) ⟨_, hkk⟩ hok
+        refine lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI hH n x ?_ A E E' (hxs x hx) _ rfl
+          (hys x hx) (hH.set hh x hx) ⟨_, hkk⟩ hok
         have := List.sizeOf_lt_of_mem hx
         simp only [Value.SetV.sizeOf_spec] at hsz
         omega
@@ -437,17 +444,18 @@ theorem lowA_typed [FunTyping] [FunCodes] (hO : O.Sound)
       simp only [lowA, lowTy, lowAe_eq] at he ⊢
       cases he
       simp only [Value.MapV.sizeOf_spec] at hsz
-      have hIH := lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI n
+      have hIH := lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI hH n
+      obtain ⟨hhe, hhd⟩ := hH.map hh
       refine (has_type_map hO hTQ).mpr ⟨_, _, _, _, rfl, ?_, ?_, ?_, fun a b hab => ?_, 0, ?_⟩
       · rw [Inox.Local.resolve_closed hO _ (closed_frag (ek_frag hF hA))]
       · rw [Inox.Local.resolve_closed hO _ (closed_frag (ek_frag hF hB))]
-      · exact hIH d (by omega) B E E' hd _ rfl hyd ⟨_, h2⟩ hB
+      · exact hIH d (by omega) B E E' hd _ rfl hyd hhd ⟨_, h2⟩ hB
       · obtain ⟨⟨a, b⟩, hx, he⟩ := List.mem_map.mp (dedupTr_sub _ hab)
         cases he
         have := List.sizeOf_lt_of_mem hx
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
-        exact ⟨hIH a (by omega) A E E' (hes a b hx).1 _ rfl (hys a b hx).1 ⟨_, h1⟩ hA,
-          hIH b (by omega) B E E' (hes a b hx).2 _ rfl (hys a b hx).2 ⟨_, h2⟩ hB⟩
+        exact ⟨hIH a (by omega) A E E' (hes a b hx).1 _ rfl (hys a b hx).1 (hhe a b hx).1 ⟨_, h1⟩ hA,
+          hIH b (by omega) B E E' (hes a b hx).2 _ rfl (hys a b hx).2 (hhe a b hx).2 ⟨_, h2⟩ hB⟩
       · refine distinct_dedup hO hDO hPD (ek_eq hF hA) (keys_hasV hVs) ?_
         rw [Inox.Bridge.map_keys_eq, List.map_map]
         exact dedupTr_nodup (fun e => canonD (entryKey e)) _
@@ -469,14 +477,15 @@ theorem lowA_typed [FunTyping] [FunCodes] (hO : O.Sound)
       have hfa : fieldsAt cs ss s (O.resolve_all (env_types E) args) c =
           (substParams (tparams.zip (O.resolve_all (env_types E) args)) fields).map paramTy := by
         simp only [fieldsAt, hlc, hls]
-      rw [hfa] at hys hks hfs hfo
+      have hh := hH.adt hdom hh
+      rw [hfa] at hys hks hfs hfo hh
       simp only [lowA, lowTy, hfa]
       have hfl := lowA_fields (E := .Env (bind_types tparams args (env_types E)) [])
         (E' := .Env [] []) hO hTW hTQ hF hD hk hI
-        (lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI n) fields fs' vs ks rfl (fun w hw => by
+        (lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI hH n) fields fs' vs ks rfl (fun w hw => by
           have := List.sizeOf_lt_of_mem hw
           simp only [Value.ADTV.sizeOf_spec] at hsz
-          omega) hr1 hr2 hys hks hfo hfs hpv
+          omega) hr1 hr2 hys hh hks hfo hfs hpv
       refine (Inox.Lowered.has_type_adt hO hTQ).mpr ⟨_, [], _, _, _, _, [], none, none, rfl,
         hn ▸ lookup_ctor_ofR Rf hfc, hn ▸ lookup_sort_of (findCtor_spec hfc).1,
         by simp [hO.resolve_all], ?_, by simp⟩

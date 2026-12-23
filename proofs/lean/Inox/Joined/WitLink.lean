@@ -131,11 +131,9 @@ def PartBinds (bs : List Binding) (v : Value) : PartDef → Prop
         lookup_var bs k = .Ok a ∧ lookup_var bs w = .Ok b
 
 /-- Where the path of the definition `d` has a value at the values `bs` of the variables of the
-input, it is of the type of the definition, whose values can be compared, and `bs` gives the
-variables of the definition its parts. -/
+input, it is of the type of the definition, and `bs` gives the variables of the definition its parts. -/
 def PartAt (O : Oracle) (R : InputRead) (bs : List Binding) (d : PartDef) : Prop :=
   ∀ v, (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v) →
-    foTy R.sorts (foSorts R.ctors R.sorts) (erase d.ty) = true ∧
     Inox.Simplified.OfTy R.ctors R.sorts d.ty v ∧ PartBinds bs v d
 
 /-- `PartAt` of an input is that of the input with other variables. -/
