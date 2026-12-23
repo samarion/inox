@@ -94,7 +94,8 @@ theorem encOracle_admitsCtx (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (
       ArgTy S0 N (fun i T => T = T0 i) (.TupleType ts) (.tuple (ts.map ibKind)))
     (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u, intOrBool u = true →
       (.FunctionType (param_types ps) u, .fn ((param_types ps).map ibKind) (ibKind u)) ∈ G →
-      lamBodyTy Ps ps b (capCtx N G (.Lambda ps b) ctx) = some (erase u) → ∀ vars,
+      lamBodyTy Ps ps b (capCtx N G (.Lambda ps b) ctx) = some (erase u) →
+      capsWf ps b (capCtx N G (.Lambda ps b) ctx) = true → ∀ vars,
       (∀ x kx, (capKinds N G ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
         ∃ v, lookup_var vars x = .Ok v ∧ CapQ O Ps N G ctx x v) →
       admitted O Ps (.FunctionType (param_types ps) u) (.ClosureV ps b (.Env [] vars)) = true)
@@ -118,7 +119,7 @@ theorem encOracle_admitsCtx (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (
   by_cases hGt : ∃ T k, (T, k) ∈ G ∧ erase (.FunctionType Ts U) = encTy N T
   · obtain ⟨T, k, hTk, heT⟩ := hGt
     obtain ⟨rfl, rfl⟩ := hG T k hTk _ _ (heT.symm.trans hfe) hps hU
-    obtain ⟨ps, b, hl, hpt, hty, henc, hcap⟩ :=
+    obtain ⟨ps, b, hl, hpt, hty, hwf, henc, hcap⟩ :=
       capLamsCheck_sound (O := encOracle O Ps P N R E T0 Ko S.sig G L) (Ps := Ps) (P := P) (R := R) (E := E)
         (T0 := T0) (Ko := Ko) hO1 hT1 hc hmem hps hU hTk
     have hcap := hcap hA vs hct
@@ -131,7 +132,7 @@ theorem encOracle_admitsCtx (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (
       refine ⟨v, v', h1, ⟨T, t, k, e1, e2, ?_⟩, w, hrel ▸ hw, e⟩
       rwa [encOracle_has_type] at e3
     · rw [encOracle_admitted_Ps hO hT hR hne, ← hpt]
-      exact hin ps b ctx ps' b' hmem hl _ hU (by rw [hpt]; exact hTk) hty vars hq
+      exact hin ps b ctx ps' b' hmem hl _ hU (by rw [hpt]; exact hTk) hty hwf vars hq
     · simpa only [hTs, heU] using h1 []
     · simpa only [hTs] using h2 []
     · rw [← admissible_erase hef]
@@ -169,7 +170,8 @@ theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) 
       ArgTy S0 N (fun i T => T = T0 i) (.TupleType ts) (.tuple (ts.map ibKind)))
     (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u, intOrBool u = true →
       (.FunctionType (param_types ps) u, .fn ((param_types ps).map ibKind) (ibKind u)) ∈ G →
-      lamBodyTy Ps ps b (capCtx N G (.Lambda ps b) ctx) = some (erase u) → ∀ vars,
+      lamBodyTy Ps ps b (capCtx N G (.Lambda ps b) ctx) = some (erase u) →
+      capsWf ps b (capCtx N G (.Lambda ps b) ctx) = true → ∀ vars,
       (∀ x kx, (capKinds N G ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
         ∃ v, lookup_var vars x = .Ok v ∧ CapQ O Ps N G ctx x v) →
       admitted O Ps (.FunctionType (param_types ps) u) (.ClosureV ps b (.Env [] vars)) = true)

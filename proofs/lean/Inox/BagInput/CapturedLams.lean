@@ -3,6 +3,7 @@ import Inox.EncodedLams
 import Inox.EncodesCheck
 import Inox.Lowered.TypingOf
 import Inox.Joined.LamTR
+import Inox.Joined.FreeVars
 
 /-!
 # The values that the lambdas of the encoded program capture: the check
@@ -99,6 +100,17 @@ def lamBodyTy (P0 : Program) (ps : List Param) (b : Expr) (ctx : List Param) : O
     ((append_params (zip_params (param_ids ps) (erase_all (subst_types [] (param_types ps)))) ctx).map
       fun | .Param x t => (x, t)) b
 
+/-- Whether the captured variables `cs` of the lambda of the parameters `ps` and the body `b` have
+distinct names and hold the free variables of the body other than the parameters. -/
+def capsWf (ps : List Param) (b : Expr) (cs : List Param) : Bool :=
+  decide (cs.map paramId).Nodup && (Inox.Joined.fvE b).all fun x => decide (x ∈ param_ids ps ∨ x ∈ cs.map paramId)
+
+theorem capsWf_sound {ps : List Param} {b : Expr} {cs : List Param} (h : capsWf ps b cs = true) :
+    (cs.map paramId).Nodup ∧
+      ∀ x, x ∉ param_ids ps → occurs_free x b = true → x ∈ cs.map paramId := by
+  simp only [capsWf, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+  exact ⟨h.1, fun x hx hf => (h.2 x (Inox.Joined.fvE_sound b hf)).resolve_left hx⟩
+
 /-- Whether the captured variables of the encoded lambda `e` are of `capTy`, and, at each type of `G`
 of integer and Boolean parameters and result with its parameters, a lambda of `lams` of the program
 `P0` with the same parameters, whose captured variables of `ctx` it captures, whose body is of the
@@ -113,7 +125,8 @@ def capLamCheck (P0 : Program) (N : Inox.Bags.Names) (S : CSig) (Te : Types)
         lams.any fun l => ibsEq (param_types l.1) (param_types e.1) &&
           capsIn e.2.2 (.Lambda l.1 l.2) (.Lambda e.1 e.2.1) &&
           encodesCheck N S Te g false (capKinds N G e.2.2) (.Lambda l.1 l.2) (.Lambda e.1 e.2.1) p.2 false &&
-          ((lamBodyTy P0 l.1 l.2 (capCtx N G (.Lambda l.1 l.2) e.2.2)).map (tyEq · (erase u))).getD false
+          ((lamBodyTy P0 l.1 l.2 (capCtx N G (.Lambda l.1 l.2) e.2.2)).map (tyEq · (erase u))).getD false &&
+          capsWf l.1 l.2 (capCtx N G (.Lambda l.1 l.2) e.2.2)
     | _ => true
 
 /-- Whether `capLamCheck` holds of every entry. -/
@@ -234,6 +247,7 @@ theorem capLamsCheck_sound (hO : O.Sound) (hT : O.Answered) {S : CSig} {Te : Typ
     (hm : (.FunctionType (param_types ps') u, .fn ((param_types ps').map ibKind) (ibKind u)) ∈ G) :
     ∃ ps b, (ps, b) ∈ lams ∧ param_types ps = param_types ps' ∧
       lamBodyTy Ps ps b (capCtx N G (.Lambda ps b) ctx) = some (erase u) ∧
+      capsWf ps b (capCtx N G (.Lambda ps b) ctx) = true ∧
       Encodes N S.sig (TeOf Te) false (fun x => (capKinds N G ctx).lookup x) (.Lambda ps b)
         (.Lambda ps' b') (.fn ((param_types ps').map ibKind) (ibKind u)) false ∧
       ((∀ t k, (t, k) ∈ G → Admits O Ps P N R E T0 Ko S.sig t k) → ∀ vars', CtxTyped O P ctx ps' b' vars' →
@@ -247,11 +261,12 @@ theorem capLamsCheck_sound (hO : O.Sound) (hT : O.Answered) {S : CSig} {Te : Typ
   simp only [ibsEq_refl hts, hu, Bool.and_true, Bool.not_true, Bool.false_or] at hp
   obtain ⟨⟨ps, b⟩, hl, hc⟩ := List.any_eq_true.1 hp
   simp only [Bool.and_eq_true] at hc
+  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := hc
   have hty : lamBodyTy Ps ps b (capCtx N G (.Lambda ps b) ctx) = some (erase u) := by
-    revert hc; cases lamBodyTy Ps ps b (capCtx N G (.Lambda ps b) ctx) <;> simp
-    intro _ _ _ h; exact tyEq_eq h
-  exact ⟨ps, b, hl, ibsEq_eq hc.1.1.1, hty, encodesCheck_sound hc.1.2,
-    fun hA vars' hct => caps_back hO hT hA hs hc.1.1.2 rfl hct⟩
+    revert h4; cases lamBodyTy Ps ps b (capCtx N G (.Lambda ps b) ctx) <;> simp
+    exact tyEq_eq
+  exact ⟨ps, b, hl, ibsEq_eq h1, hty, h5, encodesCheck_sound h3,
+    fun hA vars' hct => caps_back hO hT hA hs h2 rfl hct⟩
 
 end
 
