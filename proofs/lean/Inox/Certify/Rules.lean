@@ -1061,7 +1061,8 @@ def witInsts (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
 
 /-- The clauses that hold in the intended models of the query, whatever the facts: the typings of its
 variables, of its lambdas and of the applications of function values that have values
-(`typedAppsX`), with the arguments where function values aren't of their types, the equations of the
+(`typedAppsX`), also through the equations of the calls that have values, with the arguments where
+function values aren't of their types, the equations of the
 calls that have values under total functions (`totalK`, `defClauses`), also for the names that the
 steps give to their bodies (`viaClauses`), the converses of those of the terms of the typing symbols
 (`typsX`), what the failures of the applications of codes are (`codeFailClauses`), and what makes the
@@ -1073,7 +1074,8 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let (J, K) := valuesOf R r L
   let V := linkVals R r L J
   let E := defClauses r J K
-  typedAppsX R r L J (codeFailTerms r L V ((lamTab R r L).run.map (·.code))) (lamRefs R r L) (witsOf R r L) ++
+  typedAppsX R r L J (codeFailTerms r L V ((lamTab R r L).run.map (·.code))) (lamRefs R r L) (witsOf R r L)
+      (defClauses r J J) ++
     ((E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
       (typsX R r L V ((symCalls r).flatMap smtArgs).eraseDups ++
         (codeFailClauses R r L V J (lamTab R r L).run ++ witClausesV r (dataOf r) (sigsR r)
@@ -1944,7 +1946,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     · exact typedAppsX_hold hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat
         (hVls M hM hsat.1) hJ
         (codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ hJ))
-        (hLr M hM.1.2.1) hK c hc
+        (hLr M hM.1.2.1) hK (defClauses_hold hO hty hS_sig hP hctx hJ _) c hc
     rcases List.mem_append.mp hc with hc | hc
     · have hE := defClauses_hold hO hty hS_sig hP hctx hJ (valuesOf R r L).2
       rcases List.mem_append.mp hc with hc | hc
