@@ -119,20 +119,21 @@ include sound hty hO hEC hRsp hTW
 /-- The arm of an input linked with the query, which the link of any certificate `input` may give:
 the one that Logos accepts, or the one of its input with the bags encoded. -/
 theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {own : Bool}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {n : Nat}
     (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold) {R : InputRead}
     (hRes : ByResults.on → R.total = true →
       ∀ is : List Interpretation, ResultsOk O { R with interps := is }.program)
-    (h : (linkedWhy own input checked r R).isSome = true) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      ∀ vs, (own = true → InputRead.CallsChecked O { R with interps := is } vs) →
-        (own = false → R.unintTys = []) → ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit vs hcalls hun
+    (h : (linkedWhy n input checked r R).isSome = true) :
+    n ≤ R.vars.length → ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+      ∀ vs, InputRead.CallsTyped O { R with interps := is } n
+          (InputRead.bindsOf { R with interps := is } vs) →
+        ¬ InputSolution O { R with interps := is } vs := by
+  intro hn is hit vs hcalls
   unfold linkedWhy at h
   simp only at h
   obtain ⟨hws, hEw⟩ := witDiffs_ok (R.addParts (chooseParts R r (Link.choose input checked R r))) r
     { (Link.choose input checked R r).addParts (chooseParts R r (Link.choose input checked R r)) with
-      outer := ownVars own R }
+      outer := n }
   -- the check of the link refuses inputs of partial functions
   have htot : ByResults.on → R.total = true := fun on => by
     split at h
@@ -152,11 +153,8 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
       ResultsOk O { (R.addParts ps).addVarsL ds with interps := is }.program := fun ps ds on is => by
     rw [← addVarsL_interps, addVarsL_program]; exact hRes1 ps on is
   refine no_solution_withParts hO hEC (L := { (Link.choose input checked R r).addParts _ with
-      outer := ownVars own R })
-    (chooseParts_ok R r _) hws hEw rfl (by cases own <;> simp [ownVars]) ?_ (fun on is _ _ => hRes1 _ on is) is hit (hTW _) vs (by
-      cases own with
-      | true => exact hcalls rfl
-      | false => exact callsTyped_zero (R := { R with interps := is }) (hun rfl) _)
+      outer := n })
+    (chooseParts_ok R r _) hws hEw rfl hn ?_ (fun on is _ _ => hRes1 _ on is) is hit (hTW _) vs hcalls
   intro is hit _
   split at h
   · simp at h
@@ -177,6 +175,29 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
       hplain hrules hlink htyped hc.1 hfnT (hTW _)
       (fun g hg => List.contains_iff_mem.mp (List.all_eq_true.mp hguards g hg)) (hRes2 _ _)
       hPL is hit (hTW _)
+
+/-- The arm of an input whose lambdas are named by variables. -/
+theorem namedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold) {R : InputRead}
+    (hRes : ByResults.on → R.total = true →
+      ∀ is : List Interpretation, ResultsOk O { R with interps := is }.program)
+    (h : (namedWhy input checked r R).isSome = true) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+      ∀ vs, InputRead.CallsChecked O { R with interps := is } vs →
+        ¬ InputSolution O { R with interps := is } vs := by
+  unfold namedWhy at h
+  split at h
+  · simp at h
+  · next ds _ =>
+    split at h
+    · next hd =>
+      refine no_solution_nameLams hO hRsp hTW ds hd le_rfl
+        (linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust (fun on ht is => ?_) h
+          (nameLams_len ds R))
+      rw [← nameLams_interps, (nameLams_program ds _).1]
+      exact hRes on ((nameLams_program ds R).2 ▸ ht) is
+    · simp at h
 
 /-- The arms of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -203,9 +224,9 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
       obtain ⟨vs', hs'⟩ := Inox.BagInput.solution_encoded hO (R0 := { R0 with interps := is })
         (hTW _) (hTW _) hbags hs
       exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hRes'
-        (by simpa using h) Re.interps
+        (by simpa using h) (Nat.zero_le _) Re.interps
         ⟨fun c h => by simp [hc] at h, fun f T h => by simp [hu] at h,
-          fun f tparams T h => by simp [hu] at h⟩ vs' (fun h => by cases h) (fun _ => hu) hs'
+          fun f tparams T h => by simp [hu] at h⟩ vs' (callsTyped_zero (R := { Re with interps := Re.interps }) hu _) hs'
     · simp at h
   · simp at h
 
@@ -236,23 +257,35 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         cases this
         rfl
       subst e0
-      rcases isSome_orElse h with h | h
-      · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
+      -- a reading with no solution is one of the input with other simplifications and kinds
+      have key : ∀ R ∈ opReadings certificate (inputReadings R1 sigsAt plain),
+          ((ByResults.on → R.total = true →
+              ∀ is : List Interpretation, ResultsOk O { R with interps := is }.program) →
+            ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+              ∀ vs, InputRead.CallsChecked O { R with interps := is } vs →
+                ¬ InputSolution O { R with interps := is } vs) →
+          ∀ vs, InputRead.CallsChecked O { R1 with interps := is } vs →
+            ¬ InputSolution O { R1 with interps := is } vs := by
+        intro R hmem hR vs hcalls hs
         obtain ⟨R2, hmem, hsimps⟩ := opReadings_read hmem
         obtain ⟨-, -, -, -, hsigs⟩ := inputReadings_read hk hmem
         have e : ({ R with interps := is } : InputRead) =
             { { R1 with interps := is } with
                 sigs := R.sigs, simps := R.simps, reading := R.reading } := by
           rw [hsimps, hsigs]
-        intro vs hcalls hs
-        refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust
-          (fun on ht is => hRes on _ ⟨R1, is, .inl hR0, by rw [hsimps, hsigs]; rfl⟩
-            ((totalFns_program _).trans ht)) hR is ?_ vs (fun _ => ?_)
-          (fun h => by cases h) ?_
+        refine hR (fun on ht is => hRes on _ ⟨R1, is, .inl hR0, by rw [hsimps, hsigs]; rfl⟩
+          ((totalFns_program _).trans ht)) is ?_ vs ?_ ?_
         · rw [e]; exact hit
         · rw [e]
           exact callsTyped_congr (R := { R1 with interps := is }) rfl rfl rfl rfl rfl rfl hcalls
         · rw [e]; exact hs
+      rcases isSome_orElse h with h | h
+      · rcases isSome_orElse h with h | h
+        · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
+          exact key R hmem fun hRes =>
+            linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hRes hR le_rfl
+        · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
+          exact key R hmem fun hRes => namedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hRes hR
       · exact fun vs _ => bagsWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hRes h is vs
     · simp at h
 

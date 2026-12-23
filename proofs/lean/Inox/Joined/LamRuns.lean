@@ -390,6 +390,50 @@ theorem envOk_lamBody {G : Graph} {O : Oracle} {P : Program} {K : CMap} {C : Cod
       simp only [env_vars] at this ⊢
       rw [lookup_bind_not vars2 h2 hy, this]
 
+/-- What an entry of a context says of a signed bit-vector, which is lowered to its unsigned bits: the
+signed view of these bits is a bit-vector itself. -/
+def sbvEntry : Expr × LK → Expr × LK
+  | (e, .sbv w) => (.BVUnsignedToSigned e, .bv true w)
+  | p => p
+
+/-- The context `Γ` with the signed views of its signed bit-vectors, as `paramsCtx` has them. -/
+def sbvView (Γ : Id → Option (Expr × LK)) : Id → Option (Expr × LK) := fun z => (Γ z).map sbvEntry
+
+theorem envOk_sbvView {G : Graph} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {CT : DCodes} {B : Int}
+    {Γ : Id → Option (Expr × LK)} {env env' : Env} (hE : EnvOk G O P K C T Cd B Γ env env' CT) :
+    EnvOk G O P K C T Cd B (sbvView Γ) env env' CT := by
+  intro z e k hz
+  obtain ⟨⟨e0, k0⟩, h0, he⟩ := Option.map_eq_some_iff.mp hz
+  obtain ⟨v, h1, h2, v', h3, h4⟩ := hE z e0 k0 h0
+  cases k0
+  case sbv w =>
+    simp only [sbvEntry, Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    obtain ⟨x, rfl, rfl, -⟩ := h3
+    cases h2 with
+    | sbv hb =>
+      exact ⟨_, h1, .bv hb, _, ⟨⟨_, rfl, hb⟩, rfl⟩, fun f hf => by simp only [fevalA, h4 f hf]⟩
+  all_goals
+    simp only [sbvEntry, Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    exact ⟨v, h1, h2, v', h3, h4⟩
+
+/-- Whether `b` is lowered to `b'` of the kind `k` in the context `Γ`, or, as the bodies of functions
+are (`funBodyCheck`), where the signed bit-vectors are the signed views of their bits. -/
+def lamLowersB (S : LSig) (Γ : Id → Option (Expr × LK)) (b b' : Expr) (k : LK) : Bool :=
+  lowersCheck S 1000 Γ b b' k || match k with
+    | .sbv w => lowersCheck S 1000 (sbvView Γ) b (.BVUnsignedToSigned b') (.bv true w)
+    | k => lowersCheck S 1000 (sbvView Γ) b b' k
+
+theorem lamLowersB_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {b b' : Expr} {k : LK}
+    (h : lamLowersB S Γ b b' k = true) : Lowers S Γ b b' k ∨ Lowers S (sbvView Γ) b b' k := by
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact .inl ((lowers_sound _ 1000).1 _ _ _ _ h)
+  · cases k
+    case sbv w => exact .inr (.sbvOf ((lowers_sound _ 1000).1 _ _ _ _ h))
+    all_goals exact .inr ((lowers_sound _ 1000).1 _ _ _ _ h)
+
 /-! ## The applications of the lambda run its body -/
 
 section Runs
@@ -442,8 +486,10 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
   plain : (foDatas D).all (foData D (foDatas D)) = true
   nodup : (xs.map Prod.fst).Nodup
   ctx : ∀ z e k, z ∉ param_ids ps → Γ z = some (e, k) → ∃ y, e = .Variable y ∧ y ∉ xs.map Prod.fst
-  low : ∃ k0, Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b
-    (Inox.Bridge.bodyOf q.eq) k0 ∧ (k0 = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
+  low : ∃ k0, (Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b
+      (Inox.Bridge.bodyOf q.eq) k0 ∨
+    Lowers (L.sig R) (sbvView (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks)) b
+      (Inox.Bridge.bodyOf q.eq) k0) ∧ (k0 = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
   det : detRes D (L.sig R).eqSorts (L.sig R).clSorts (fun h' => !L.qfTy (erase (L.dTy R h')))
     (L.detSorts R).contains (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)))
     k (erase U) (sigOf q.eq).ret = true
@@ -557,8 +603,9 @@ theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
   · cases hrb
   next bs1 hbs1 =>
   obtain ⟨k0, hlow, hk0⟩ := hl.low
-  obtain ⟨hHr, r1, hr1, N, hN⟩ := hsim.low hlow (envOk_lamBody hE hl.ctx hl.nodup hH hvk'
-    hbs1 hbs2) rfl _ _ hrb
+  have hE' := envOk_lamBody hE hl.ctx hl.nodup hH hvk' hbs1 hbs2
+  obtain ⟨hHr, r1, hr1, N, hN⟩ := hlow.elim (fun h => hsim.low h hE' rfl _ _ hrb)
+    (fun h => hsim.low h (envOk_sbvView hE') rfl _ _ hrb)
   obtain ⟨hHr, hr1⟩ : Has (L.sig R).kinds (CodeTy O R L) k r ∧
       VK (L.sig R).cmap (codesT O R.program cd) k r r1 (linkCT O cd R L) := by
     rcases hk0 with rfl | ⟨rfl, hU⟩
@@ -650,7 +697,8 @@ variable {cd : Ty → Value → Int}
 
 /-- **The applications of a closure that applies a code run the lambda.** Where the function values
 of the query are closures `mkClo` (`mkTyping`), a dispatcher applies them, and the code of `q` is
-that of `mkClo h` at `j`. The body `b` has the values of that of the closure, `b0`. -/
+that of `mkClo h` at `j`. The
+applications of the closure of the body `b` have the values of those of the closure, whose body is `b0`. -/
 theorem runsIn_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
@@ -665,8 +713,9 @@ theorem runsIn_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : 
     {vs : List Binding} {j : Int} {B : Value → Prop}
     (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
     (hB : B (.ClosureV ps b0 (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b0 (.Env [] vs)))
-    {e0 : Expr} (hbb : RunTo O R.program (CtxH O R.program
-      (bodyTys R L Γ (param_ids ps) (xs.map Prod.fst) ks e0)) (stepResTy (erase U)) b0 b)
+    {e0 : Expr} (hbb : AppsTo O R.program (ArgsIn (CtxH O R.program
+      (bodyTys R L Γ (param_ids ps) (xs.map Prod.fst) ks e0)) ps (.Env [] vs)) (stepResTy (erase U)) (.ClosureV ps b0 (.Env [] vs))
+      (.ClosureV ps b (.Env [] vs)))
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) {M : SmtModel}
@@ -701,7 +750,7 @@ theorem runsIn_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : 
       rw [Inox.Lowered.fapply_mkClo hgg hnd i (hlen.trans (by
         rw [← hAs, List.length_map, hws.length_eq])) (Inox.Lowered.fapply_mkClo_fuel hres)] at hres
       exact hres
-  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd (appsTo_of_runTo hO hbb fun h => ⟨_, h⟩) hE hEt hh.body hws hgg hans haT
+  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hbb hE hEt hh.body hws hgg hans haT
 
 end Closures
 

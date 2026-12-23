@@ -74,7 +74,7 @@ def lamIsB (p : Paths) (D : List Data) (S : List Sig) (prem u : SmtTerm) (q : La
 /-- The unfolding `(= lhs rhs)` under `prem` of an application `lhs` of the lambda of `q`: `rhs`
 is the body with the terms of its constants in place, or a constant that a definition makes it, or the
 same as the body once the definitions of constants, such as those of the lets around the lambda, are in
-place in both. -/
+place in both and what `prem` decides is left out (`Paths.same`). -/
 def lamUnfoldAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
     (prem lhs rhs : SmtTerm) (q : LamCode) : Bool :=
   match smtArgs lhs with
@@ -83,7 +83,7 @@ def lamUnfoldAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S 
       paramsB q.eq.params (q.code :: us) && noBinder (q.bodyT D S) &&
       (decide (rhs = substSmt (q.subst D us) (q.bodyT D S)) ||
         p.defs.contains (rhs, substSmt (q.subst D us) (q.bodyT D S)) ||
-        decide (p.norm rhs = p.norm (substSmt (q.subst D us) (q.bodyT D S)))) &&
+        p.same (p.under prem) rhs (substSmt (q.subst D us) (q.bodyT D S))) &&
       (reachedIn p J prem (q.call D (q.code :: us)) || reachedIn p J prem lhs)
   | [] => false
 
@@ -130,7 +130,7 @@ def lamFailAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps) (D : 
       match failT D S (failCall r D S) (failApp D S (q.lamPars ++ q.ctx)) (q.lamPars ++ q.ctx)
           (bodyOf q.eq) with
       | some ft => noBinder ft && (decide (rhs = substSmt (q.subst D us) ft) ||
-          decide (p.norm rhs = p.norm (substSmt (q.subst D us) ft)))
+          p.same (p.under prem) rhs (substSmt (q.subst D us) ft))
       | none => false
   | [] => false
 
@@ -412,8 +412,7 @@ theorem lamUnfoldAt_sound (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D
   rcases hrhs with (rfl | hdef) | hn
   · exact eval_eq_of_eq (hl.trans h2.symm)
   rotate_left
-  · have := congrArg (__smtx_model_eval M) hn
-    rw [eval_norm hctx C.hty, eval_norm hctx C.hty] at this
+  · have := eval_same hctx C.hty (kSound_under_prem C.hty hctx hp) hn
     exact eval_eq_of_eq (hl.trans (this.trans h2).symm)
   · have hd := hctx.defs _ (List.contains_iff_mem.mp hdef)
     have := eval_eq_true_eq hd (by rw [LamCode.bodyT, h2]; exact trV_ne_regLanV D a)
@@ -514,8 +513,7 @@ theorem lamFailAt_sound (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D =
   have hrhs : __smtx_model_eval M rhs = __smtx_model_eval M (substSmt (q.subst D us) ft) := by
     rcases hrhs with rfl | hn
     · rfl
-    · have := congrArg (__smtx_model_eval M) hn
-      rwa [eval_norm hctx C.hty, eval_norm hctx C.hty] at this
+    · exact eval_same hctx C.hty (kSound_under_prem C.hty hctx hp) hn
   obtain ⟨hg, ⟨c, C', xs, s, hh, hxs⟩, -, hu⟩ := lamIs_spec C.hty hD hctx hp his
   subst hxs
   obtain ⟨vars, hE, -⟩ := hq hg

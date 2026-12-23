@@ -77,8 +77,8 @@ def codeArgClauses [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : L
   witValues R r L ps ws ++
     lamClauses (dataOf r) (sigsR r) V ps
       (codeFailCall r L) (codeArgsAt R r L V gs) [] ((lamCodeFailsOf false R r L).filter fun q =>
-        !(lamCodeFailOkB true R r { L with ur := [] } q.eq &&
-          lamCodeFailOkB true R r (L.withRefs R r) q.eq)) (scriptTerms r)
+        !(lamCodeFailOkB true R r { L with ur := [] } q.guard q.eq &&
+          lamCodeFailOkB true R r (L.withRefs R r) q.guard q.eq)) (scriptTerms r)
 
 theorem codeArgClauses_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) (gs : List (List SmtTerm × TRef)) (ws : List ArgWit) :

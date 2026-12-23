@@ -45,23 +45,24 @@ these (`Inox.Lowered.LamVar`). -/
 def LamVars (O : Oracle) (R : InputRead) (L : Link) (bs : List Binding) : Prop :=
   ∀ c ps b h, L.lc.lookup c = some (ps, b, h) →
     (∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
-      L.ωg.any (·.2 == p.2) = false ∧ L.capOk R p = true) →
+      L.ωg.any (·.2 == p.2) = false ∧ L.capOk R c p = true) →
     LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind c) .IntV
-      (L.lcCode O (linkCd O R.program) R ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs c ps b h
+      (L.lcCode O (linkCd O R.program) R c ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs c ps b h
       ((L.la.lookup c).getD [])
 
-theorem capOk_congr {L L' : Link} {R R' : InputRead} (hψ : L.ψ = L'.ψ)
-    (hk : ∀ x, eqKind (L.sig R).injSorts (valK L.τ (L.ds R) (L.ltTy x)) =
-      eqKind (L'.sig R').injSorts (valK L'.τ (L'.ds R') (L'.ltTy x)))
-    (hl : ∀ x, L.ltTy x = L'.ltTy x) (hd : ∀ s, L.dataKind R s = L'.dataKind R' s)
+theorem capOk_congr {L L' : Link} {R R' : InputRead} {c : Id} (hψ : L.ψ = L'.ψ)
+    (hk : ∀ x, eqKind (L.sig R).injSorts (valK L.τ (L.ds R) (L.ltTy c x)) =
+      eqKind (L'.sig R').injSorts (valK L'.τ (L'.ds R') (L'.ltTy c x)))
+    (hl : ∀ x, L.ltTy c x = L'.ltTy c x) (hd : ∀ s, L.dataKind R s = L'.dataKind R' s)
     (hn : ∀ s θ, L.nm s θ = L'.nm s θ)
     (ht : ∀ i s Us, L.instIs R i s Us = L'.instIs R' i s Us) (hp : ∀ x, L.pre x = L'.pre x)
     (hc : ∀ x, L.ctx R x = L'.ctx R' x)
     (ha : ∀ T, argK L.τ (L.ds R) (L.cg R) T = argK L'.τ (L'.ds R') (L'.cg R') T)
-    (q : Id × Id) : L.capOk R q = L'.capOk R' q := by
+    (hg : ∀ x, L.capG R c x = L'.capG R' c x)
+    (q : Id × Id) : L.capOk R c q = L'.capOk R' c q := by
   unfold Link.capOk
-  rw [hψ, hk, hl, hp, hc, ha, capData_congr (L := L') (L' := L) (R := R') (R' := R) hd hn ht]
+  rw [hψ, hg, hk, hl, hp, hc, ha, capData_congr (L := L') (L' := L) (R := R') (R' := R) hd hn ht]
 
 /-- What the link gives of the lambdas of the query. -/
 theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
@@ -75,7 +76,7 @@ theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : L
     obtain ⟨vs, ws, B, h1, h2, h3, h4, h5⟩ := hv hlc fun p hp =>
       have h := hf p hp
       ⟨h.1, h.2.1, Eq.trans (by
-        refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl) h.2.2⟩
+        refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl) h.2.2⟩
     exact ⟨vs, ws, B, h1, h2, h3, h4, h5.imp fun _ _ ⟨w, hw, hv, hc⟩ => ⟨w, hw, hv, hc.1, hc.2⟩⟩
 
 /-- The captured variables of a lambda that are integers and Booleans, with these kinds. -/
@@ -182,7 +183,7 @@ def valLamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
         let as := (L.la.lookup c).getD []
         let kd := (L.sig R).lamKind c
         if as.all (fun p =>
-            occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R p) &&
+            occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R c p) &&
             (lamTk R kd as ps b Ts U || lamValued R L W V kd as ps b Ts U) then
           some ⟨[], [], .UConst (nm c) (trT (dataOf r) .IntegerType), .code h, .FunctionType Ts U,
             .IntegerType⟩
@@ -289,8 +290,8 @@ theorem valLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermS
   have h1 : ∀ kd as ps b Ts U, lamTk { R with interps := is } kd as ps b Ts U =
       lamTk R kd as ps b Ts U := fun _ _ _ _ _ _ => rfl
   have h2 : ∀ g, L.appTy { R with interps := is } g = L.appTy R g := fun _ => rfl
-  have h3 : ∀ x, L.capOk { R with interps := is } x = L.capOk R x := fun x => by
-    refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
+  have h3 : ∀ c x, L.capOk { R with interps := is } c x = L.capOk R c x := fun c x => by
+    refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
   have h4 : ∀ c, (L.sig { R with interps := is }).lamKind c = (L.sig R).lamKind c := fun _ => rfl
   have h5 := lamValued_interps (R := R) (is := is) (L := L)
   simp only [h1, h2, h3, h4, h5, contractVals_interps, contractTys_interps]
