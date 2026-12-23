@@ -135,7 +135,7 @@ theorem sameTy_fields {s c : Id} {tps Fs : List Ty} (hs : s ∈ knSorts (pCs P) 
 
 /-- Inox gives the type exactly to the values of type-checked closures, and the values that any
 answers that agree with determination give it are values of type-checked closures. -/
-def Told (O : Oracle) (P : Program) (T : Ty) : Prop :=
+def ToldTcv (O : Oracle) (P : Program) (T : Ty) : Prop :=
   (∀ v, O.has_type P (.Env [] []) v T = true ↔ TCV O P T v) ∧ OpenTcv O P T
 
 /-- Types whose values evaluation tells apart, where the parameters of their functions are of `G`. -/
@@ -244,7 +244,7 @@ variable (hO : O.Sound) (hTW : O.TypingWF P)
 include hO hTW
 
 theorem argsTold_open {qa : Question → Bool} (hqa : O.ConsistentC qa) {Ts : List Ty}
-    (h : ∀ T ∈ Ts, Told O P T) : ArgsTold (O.withAnswers qa) P Ts := fun xs => by
+    (h : ∀ T ∈ Ts, ToldTcv O P T) : ArgsTold (O.withAnswers qa) P Ts := fun xs => by
   have hq : (O.withAnswers qa).have_types P (.Env [] []) xs Ts =
       qa (.have_types P (.Env [] []) xs Ts) :=
     congrFun (Oracle.answer_withAnswers (O := O) qa) (.have_types P (.Env [] []) xs Ts)
@@ -255,11 +255,11 @@ theorem argsTold_open {qa : Question → Bool} (hqa : O.ConsistentC qa) {Ts : Li
     ((argsTold_of hO hTW (fun T hT => (h T hT).1) xs).2 (tcvl_oracle hx)))
 
 /-- The types of `SameG` are of `SameTy` with any answers that agree with determination, where
-their parameters are of `Told`, and so are the types of `knTy`. -/
+their parameters are of `ToldTcv`, and so are the types of `knTy`. -/
 theorem sameTy_of_sameG {qa : Question → Bool} (hqa : O.ConsistentC qa)
     (hkn : ∀ U, Kn P U → ∀ v, O.has_type P (.Env [] []) v U = true ↔ TCV O P U v) {T : Ty}
-    (h : SameG P (Told O P) T) : SameTy (O.withAnswers qa) P T := by
-  refine ⟨fun T => SameG P (Told O P) T ∨ SameTy (O.withAnswers qa) P T, .inl h, fun T h => ?_⟩
+    (h : SameG P (ToldTcv O P) T) : SameTy (O.withAnswers qa) P T := by
+  refine ⟨fun T => SameG P (ToldTcv O P) T ∨ SameTy (O.withAnswers qa) P T, .inl h, fun T h => ?_⟩
   rcases h with h | h
   · cases h with
     | fo h => exact .fo h
@@ -280,9 +280,9 @@ theorem sameTy_of_sameG {qa : Question → Bool} (hqa : O.ConsistentC qa)
   · exact sameStep_mono (fun _ h => Or.inr h) h.step
 
 /-- Types of `sameTy` are of `SameTy` with any answers that agree with determination, where the
-types of `knD` are of `Told`. -/
+types of `knD` are of `ToldTcv`. -/
 theorem sameTy_of {qa : Question → Bool} (hqa : O.ConsistentC qa)
-    (hk : ∀ U, knD (pCs P) (pSs P) U = true → Told O P U) {T : Ty}
+    (hk : ∀ U, knD (pCs P) (pSs P) U = true → ToldTcv O P U) {T : Ty}
     (h : sameTy (pCs P) (pSs P) T = true) : SameTy (O.withAnswers qa) P T :=
   sameTy_of_sameG hO hTW hqa (fun U hU => (hk U (knD_of_kn U hU)).1) (sameG_of_sameTy hk T h)
 
@@ -440,7 +440,7 @@ theorem has_type_knD (hP : Inox.Typing.PartialFns P) : ∀ (T : Ty), knD (pCs P)
     have hk := h
     simp only [knD, Bool.and_eq_true, knDs_iff] at h
     have hG : ∀ V, sizeOf V < 1 + sizeOf Ts + sizeOf U → knD (pCs P) (pSs P) V = true →
-        Told O P V := fun V hV hk =>
+        ToldTcv O P V := fun V hV hk =>
       ⟨fun v => has_type_knD hP V hk [] v, open_knD hO hTW V hk⟩
     constructor
     · intro hv

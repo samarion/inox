@@ -198,7 +198,7 @@ theorem typed_of_tcv (hO : O.Sound) (hTW : O.TypingWF P) (T : Ty)
     obtain ⟨⟨hTs, hU⟩, hUs⟩ := hT
     have hEr := hE
     simp only [erase, Ty.FunctionType.injEq] at hE
-    have hkn : ∀ V, knD (pCs P) (pSs P) V = true → Told O P V := fun V hV =>
+    have hkn : ∀ V, knD (pCs P) (pSs P) V = true → ToldTcv O P V := fun V hV =>
       ⟨has_type_knD hO hTW hP V hV [], open_knD hO hTW V hV⟩
     have hres : ∀ r, TCV O P U r → O.has_type P (.Env [] E) r U = true := by
       intro r hr
