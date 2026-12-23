@@ -190,10 +190,6 @@ def ofApp : List Expr → Expr
 section
 variable {O : Oracle} {P : Program}
 
-theorem list_nil {n : Int} {E : Env} {vs : List Value} :
-    eval_list O P true n E [] = .Ok vs ↔ vs = [] := by
-  rw [eval_list]; simp [eq_comm]
-
 theorem evals_cons {n : Int} {E : Env} {e : Expr} {es : List Expr} {vs : List Value} :
     eval_list O P true n E (e :: es) = .Ok vs ↔
       ∃ x xs, eval O P true n E e = .Ok x ∧ eval_list O P true n E es = .Ok xs ∧ vs = x :: xs := by

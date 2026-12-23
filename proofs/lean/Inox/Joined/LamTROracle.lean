@@ -201,14 +201,6 @@ theorem tr_adtS : ∀ {l : Leaf} {i : Ty} {c : Id} {tps : List Ty} {xs : List Va
   | _, _, _, _, _, _, hn, .refine h => by simp only [adtI]; exact tr_adtS (by simpa only [foI, foTy] using hn) h
   | _, _, _, _, _, _, hn, .perm hT _ _ _ => absurd hT hn
 
-theorem structural_tr : Structural (TRq Ws P l) (foI P) (mcI P) tupI elI keyI valI (adtI P) where
-  leaf := tr_leaf
-  tuple := tr_tupleS
-  set := tr_setS
-  bag := tr_bagS
-  map := tr_mapS
-  adt := tr_adtS
-
 theorem rl_sr {T : Ty} : ∀ {xs ys : List Value}, RL (TRq Ws P l T) xs ys →
     any_contains_function xs = false → RL (SR Ws P l T) xs ys
   | _, _, .nil, _ => .nil
@@ -760,15 +752,6 @@ theorem tr_set_with {T : Ty} {s s' : Value} {xs ys : List Value} (hn : ¬ CmpP P
   | perm hT => exact absurd (cmpTy_of_fo (by simpa only [foTy] using hT)) hn
   | setS hT => exact absurd hT hn
   | set _ hok => exact .set (rl_tre hx) ⟨storedOk_of hok.1 hpx, storedOk_of hok.2 hpy⟩
-
-/-- Sets related at a set type are of the stored type and the distinct elements of `storedOk`. -/
-theorem tr_set_stored {T t t' : Ty} {xs ys : List Value}
-    (h : TRq Ws P l (.SetType T) (.SetV t xs) (.SetV t' ys)) :
-    storedOk T t xs = true ∧ storedOk T t' ys = true := by
-  have ha := tr_valTy h
-  have hb := tr_valTy_r h
-  simp only [valTy, Bool.and_eq_true] at ha hb
-  exact ⟨ha.2, hb.2⟩
 
 /-- Maps related at a map type are of stored types of the erasures of its types and of the distinct
 keys of `storedOk`. -/

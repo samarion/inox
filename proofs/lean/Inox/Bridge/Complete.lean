@@ -75,13 +75,6 @@ def OnP (P : Program) : Question → Prop
   | .assumption_holds Q _ _ | .assumption_fails Q _ _ => Q = P
   | _ => True
 
-/-- The answers `cons E` say `true` only of what the evaluator of the proofs says, where `E` does. -/
-theorem cons_good {O : Oracle} {E : Question → Bool → Prop}
-    (hM : ∀ r0 r, E r0 true → SQ r0 r → Good O r) (r : Question) (h : cons E r = true) :
-    Good O r :=
-  let ⟨r0, hs, he⟩ := cons_true h
-  hM r0 r he hs
-
 section
 variable {O : Oracle} {P : Program} {qa : Question → Bool}
   (hO : O.Sound) (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r)
@@ -881,12 +874,6 @@ def HoldsComplete (O : Oracle) (P : Program) : Prop :=
 /-- The evaluator of the proofs is complete, for programs of total and of partial functions. -/
 theorem holdsComplete {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects)
     (hT : O.TypingWF PW) (P : Program) : HoldsComplete O P :=
-  fun _ _ hd => ftruth_of_detC_holds hO hR hT hd
-
-/-- The evaluator of the proofs is complete for programs whose functions are total. -/
-theorem holdsComplete_total {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects)
-    (hT : O.TypingWF PW) {c d f g h} :
-    HoldsComplete O (.Program c d f g h .TotalFunctions) :=
   fun _ _ hd => ftruth_of_detC_holds hO hR hT hd
 
 end Inox.Complete

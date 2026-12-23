@@ -45,12 +45,6 @@ def andJoin : List Expr → Expr
 def guarded (bs : List Expr) (c : Expr) : Expr :=
   if bs.isEmpty then c else .Implies (andJoin bs) c
 
-/-- The names of the parameters of the quantifier that an expression of the query assumes,
-`(passume (forall …) true)`. -/
-def assumedNames : Expr → Option (List Id)
-  | .PropAssume (.Forall ps _) _ => some (param_ids ps)
-  | _ => none
-
 /-- The conjuncts `cs` of a quantifier, guarded and lowered by `low`, matched by `mt` with the
 quantifiers `qs` of the query that Inox splits it into: each conjunct is guarded by the conjuncts
 `bs`, and also by the one before it, `last`, where that matches, or in any case where `all`. -/

@@ -44,14 +44,14 @@ end
 
 mutual
 /-- A type without refinements whose values are those of type-checked closures, as Inox types them where
-functions are partial (`typedTy`), with the instances of datatypes of `dt`. The elements of a set are
+functions are partial (`typedPart`), with the instances of datatypes of `dt`. The elements of a set are
 compared as values (`elemTy`), or not at all (`cloTy`). -/
 def typedIn (cs : List Constructor) (ss : List ADTSort) (dt : Id → List Ty → Bool) : Ty → Bool
   | .TupleType Ts => typedIns cs ss dt Ts
   | .SetType T => elemTy T && argTyOk0 cs ss T || cloTy T && typedIn cs ss dt T
   | .MapType K V => elemTy K && argTyOk0 cs ss K && typedIn cs ss dt V
-  | .ADTType s Us => typedTy cs ss (.ADTType s Us) || dt s Us
-  | T => typedTy cs ss T
+  | .ADTType s Us => typedPart cs ss (.ADTType s Us) || dt s Us
+  | T => typedPart cs ss T
 /-- `typedIn` of each type. -/
 def typedIns (cs : List Constructor) (ss : List ADTSort) (dt : Id → List Ty → Bool) : List Ty → Bool
   | [] => true
@@ -160,8 +160,8 @@ theorem typed_of_tcvIn (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Par
         simp only [erase_all, List.cons.injEq] at hE
         exact .cons (typed_of_tcvIn hO hTW hP hdt n x _ (hs _ (.head _)) hT.1 hE.1 h E)
           (ih _ (fun y hy => hs y (.tail _ hy)) hT.2 hE.2 hr)
-    have hold : typedTy (pCs P) (pSs P) T = true → O.has_type P (.Env [] E) v T = true := fun h1 =>
-      hTW.detC _ _ (typed_of_tcv hO hTW T (.inl hP) h1 hE E h)
+    have hold : typedPart (pCs P) (pSs P) T = true → O.has_type P (.Env [] E) v T = true := fun h1 =>
+      typed_of_typedPart hO hTW hP h1 hE E h
     cases T with
     | TupleType Ts =>
       simp only [typedIn] at hT
@@ -176,7 +176,7 @@ theorem typed_of_tcvIn (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Par
     | SetType T =>
       simp only [typedIn, Bool.or_eq_true] at hT
       rcases hT with hT | hT
-      · exact hold (by simpa only [typedTy] using hT)
+      · exact hold (by simpa only [typedPart, typedTy, Bool.or_eq_true] using Or.inl hT)
       simp only [Bool.and_eq_true] at hT
       simp only [erase, Ty.SetType.injEq] at hE
       cases h with

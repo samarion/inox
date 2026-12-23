@@ -682,29 +682,6 @@ theorem tss_args {ok : Id → Bool} {tparams : List Id} {tps : List Ty} {t2 : Li
     exact .cons (ts_args w h.1) (tss_args w h.2)
 end
 
-/-- A value of a plain type `F` whose type parameters have type arguments `tps`, in the
-environment that binds them, is of the type `F` at these type arguments, in the environment of the
-type arguments without values. -/
-theorem det_has_type_args {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Program}
-    (hP : PlainSorts P ok) {tparams : List Id} {tps : List Ty} {t2 : List TypeBinding}
-    {w : List Binding} {v : Value} {F : Ty} {β : Bool}
-    (hF : plainTy ok (fun a => ((tparams.zip tps).lookup a).isSome) F = true)
-    (h : O.Det (.has_type P (.Env (bind_types tparams tps t2) w) v F) β) :
-    O.Det (.has_type P (.Env t2 []) v (tsubst (argS tparams tps) F)) β :=
-  det_has_type_ts hO hP (ts_args w hF) h
-
-/-- `det_has_type_args`, of the typings that the oracle gives. -/
-theorem has_type_args {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Program}
-    (hP : PlainSorts P ok) {tparams : List Id} {tps : List Ty} {t2 : List TypeBinding}
-    {w : List Binding} {v : Value} {F : Ty}
-    (hF : plainTy ok (fun a => ((tparams.zip tps).lookup a).isSome) F = true)
-    (hw : O.WF (.has_type P (.Env (bind_types tparams tps t2) w) v F))
-    (h : O.has_type P (.Env (bind_types tparams tps t2) w) v F = true) :
-    O.WF (.has_type P (.Env t2 []) v (tsubst (argS tparams tps) F)) ∧
-      O.has_type P (.Env t2 []) v (tsubst (argS tparams tps) F) = true :=
-  have hd := det_has_type_args hO hP hF (hO.det_true hw h)
-  ⟨hd.wf, hO.det hd⟩
-
 /-- `has_type_args` for an oracle that answers equivalent questions alike, without the
 well-foundedness of the typing. -/
 theorem has_type_argsC {O : Oracle} (hO : O.Sound) {P' : Program} (hT : O.TypingWF P')

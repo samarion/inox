@@ -39,17 +39,6 @@ theorem tr_tuple_inv {Ts : List Ty} {xs ys : List Value}
   obtain ⟨_, _, h1, h2, h⟩ := tr_tuple_cases h
   cases h1; cases h2; exact h
 
-theorem tr_adt_inv {s : Id} {tps : List Ty} {c c' : Id} {t t' : List Ty} {xs ys : List Value}
-    (h : TR Ws P (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)) :
-    c = c' ∧ t = t' ∧ ∃ Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs ∧ TRL Ws P (erase_all Fs) xs ys := by
-  obtain ⟨_, _, _, _, Fs, h1, h2, hF, h, -⟩ := tr_adt_cases h
-  cases h1; cases h2; exact ⟨rfl, rfl, Fs, hF, h⟩
-
-theorem trl_inv {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
-    (h : TRL Ws P (T :: Ts) (x :: xs) (y :: ys)) : TR Ws P T x y ∧ TRL Ws P Ts xs ys := by
-  cases h with
-  | cons h t => exact ⟨h, t⟩
-
 theorem selfT_tuple {Ts : List Ty} {xs : List Value} (h : SelfT O P (.TupleType Ts) (.TupleV xs)) :
     SelfTs O P Ts xs := fun W hW => by
   refine ⟨?_, fun on => ?_⟩

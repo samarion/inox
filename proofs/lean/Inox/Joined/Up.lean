@@ -464,16 +464,6 @@ theorem erase_all_mem : ∀ {Vs : List Ty} {U : Ty}, U ∈ erase_all Vs → ∃ 
     · obtain ⟨W, hW, rfl⟩ := erase_all_mem h
       exact ⟨W, by simp [hW], rfl⟩
 
-theorem lookup_zip_mem' : ∀ {tps : List Id} {Us : List Ty} {a : Id} {U : Ty},
-    (tps.zip Us).lookup a = some U → U ∈ Us
-  | [], _, _, _, h => by simp at h
-  | _ :: _, [], _, _, h => by simp at h
-  | b :: tps, V :: Us, a, U, h => by
-    simp only [List.zip_cons_cons, List.lookup_cons] at h
-    split at h
-    · cases h; simp
-    · exact List.mem_cons_of_mem _ (lookup_zip_mem' h)
-
 theorem fieldPair_nfn {F : List FunDef} {M : List (Id × List Ty × Id)} : ∀ {T T' : Ty},
     fieldPair F M T T' = true → isFnTy T = false
   | .RefinementType _ T _, T', h => by

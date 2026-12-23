@@ -174,21 +174,11 @@ private theorem ev_tuple_inv {xs : List Value} {w : Value} (h : EV (.TupleV xs) 
   rw [EV, eqv_iff] at h
   exact h
 
-private theorem ev_not_tuple {v w : Value} (h : EV v w) :
-    (∃ xs, v = .TupleV xs) ↔ (∃ ys, w = .TupleV ys) :=
-  ⟨fun ⟨_, hv⟩ => let ⟨ys, hw, _⟩ := ev_tuple_inv (hv ▸ h); ⟨ys, hw⟩,
-   fun ⟨_, hw⟩ => let ⟨xs, hv, _⟩ := ev_tuple_inv (hw ▸ eqv_symm h); ⟨xs, hv⟩⟩
-
 private theorem ev_adt_inv {c : Id} {tps : List Ty} {xs : List Value} {w : Value}
     (h : EV (.ADTV c tps xs) w) :
     ∃ ys, w = .ADTV c tps ys ∧ EVs xs ys := by
   rw [EV, eqv_iff] at h
   exact h
-
-private theorem ev_not_adt {v w : Value} (h : EV v w) :
-    (∃ c tps xs, v = .ADTV c tps xs) ↔ (∃ c tps ys, w = .ADTV c tps ys) :=
-  ⟨fun ⟨c, tps, _, hv⟩ => let ⟨ys, hw, _⟩ := ev_adt_inv (hv ▸ h); ⟨c, tps, ys, hw⟩,
-   fun ⟨c, tps, _, hw⟩ => let ⟨xs, hv, _⟩ := ev_adt_inv (hw ▸ eqv_symm h); ⟨c, tps, xs, hv⟩⟩
 
 private theorem ev_scalar_eq' {v w : Value} (hs : scalar v = true) (h : EV v w) : w = v := by
   rcases eqv_scalar_or h with rfl | ⟨h1, _⟩
@@ -526,27 +516,6 @@ theorem graphRespects_noGraph : GraphRespects noGraph := by
   intro f g h
   simp [noGraph] at h
 
-/-- Any graph whose functions preserve `RL EV` respects equivalent values. -/
-theorem graphRespects_of_equiv {Gr : Graph}
-    (hGr : ∀ f g, Gr f = some g → ∀ vs ws, EVs vs ws →
-      g vs = .OutOfFuel ∨ (g vs = .Stuck ∧ g ws = .Stuck) ∨
-        ∃ v w, g vs = .Ok v ∧ g ws = .Ok w ∧ EV v w) :
-    GraphRespects Gr := by
-  intro f g hg vs ws hvs
-  rcases hGr f g hg vs ws hvs with h | ⟨h1, h2⟩ | ⟨v, w, h1, h2, hvw⟩
-  · exact .inl h
-  · exact .inr (by simp [h1, h2, RR])
-  · exact .inr (by simp [h1, h2, RR]; exact hvw)
-
-/-- Any graph whose functions return equal results on `EVs`-equivalent inputs respects
-equivalent values. -/
-theorem graphRespects_of_eq {Gr : Graph}
-    (hGr : ∀ f g, Gr f = some g → ∀ vs ws, EVs vs ws → g vs = g ws) :
-    GraphRespects Gr := by
-  intro f g hg vs ws hvs
-  rw [hGr f g hg vs ws hvs]
-  exact RL.refl_ev _
-
 /-- Packages `GraphRespects Gr` with oracle laws into `FRespects Gr O P`. -/
 theorem fRespects_of_graph {Gr : Graph} {O : Oracle} {P : Program}
     (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
@@ -573,12 +542,6 @@ theorem fRespects_of_graph_sq {Gr : Graph} {O : Oracle} {PW P : Program}
     (hSQ : ∀ q q', SQ q q' → O.WF q → O.WF q') (hG : GraphRespects Gr) :
     FRespects Gr O P :=
   fRespects_of_graph hO hR hG (extRespects_of_sq hO hTW hSQ) (typesRespect_of_sq hTW hSQ)
-
-/-- `FRespects noGraph O P` from `ExtRespects` and `TypesRespect`. -/
-theorem fRespects_noGraph {O : Oracle} {P : Program}
-    (hO : O.Sound) (hR : O.Respects) (hExt : ExtRespects O P) (hTy : TypesRespect O P) :
-    FRespects noGraph O P :=
-  fRespects_of_graph hO hR graphRespects_noGraph hExt hTy
 
 /-- `FRespects noGraph O P` from `NoExt P`, `O.TypingWF PW`, and parameter `WF` transfer. -/
 theorem fRespects_noGraph_noExt {O : Oracle} {PW P : Program}

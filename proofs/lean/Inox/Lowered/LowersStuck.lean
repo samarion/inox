@@ -18,33 +18,6 @@ variable {Gs : Graph}
 section Evaluation
 variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
 
-/-- The conclusion of `lowers_stuck` is false of the relation without its restrictions to partial
-functions (`LSig.isPartial`), whatever the programs, the graph, the assignment and the signature: a
-let whose variable the lowering drops (`Lowers.letDrop`) gets stuck on its value, which the
-expression that it is lowered to never evaluates. The same goes for every rule that drops or
-replaces an operand that can get stuck: an error lowered to a value (`Lowers.error`), a component of
-a constructed tuple selected while another one gets stuck (`Lowers.tupleSel`), the arguments of an
-inlined call or a beta-reduced application that its body doesn't read (`Lowers.inline`,
-`Lowers.beta`, `Lowers.betaInl`), arithmetic on a function value, which is lowered to its code, a
-number (`Lowers.plus`), and the sum `a + 0` of a value `a` that isn't a number
-(`Lowers.plusZeroId`). -/
-theorem not_lowers_stuck {A : Asm} {C : Codes} {Cd : Vals} (x : Id)
-    (hS : S.isPartial = false) :
-    ¬ ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
-      Lowers (S.at Θ) Γ e e' k →
-      ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
-        TyOk O Θ env → ∀ (fuel : Int), fuel ≤ n →
-          fevalA A Gs O Ps fuel env e = .Stuck →
-            ∃ m : Int, feval G O P m env' e' = .Stuck := by
-  intro h
-  obtain ⟨m, hm⟩ := h 0 (Θ := []) (Γ := fun _ => none)
-    (Lowers.letDrop (x := x) (a := .Error) (Lowers.int 0) fun h => by
-      simp [LSig.at, hS] at h) 0 (.Env [] []) (.Env [] [])
-    (fun _ _ _ hx => by simp at hx) (tyOk_nil _ _) 0 (Int.le_refl _)
-    (by rw [fevalA]; simp only [fevalA])
-  rw [fevalA] at hm
-  cases hm
-
 /-- What `lowers_stuck` says gets stuck: the lowered expression without the signed views of
 bit-vectors at its head and at the head of its branches, since the rules that strip those views
 (`Lowers.toUnsigned`, `Lowers.eqSigned`, `Lowers.sbvOf`) need the bits to get stuck. -/
@@ -90,18 +63,6 @@ theorem has_isPrim_opK {S : LSig} {Θ : List (Id × Ty)} (hSP : S.isPartial = tr
     (h : Has T Cd (opK (S.at Θ)) v) : IsPrim v = true := by
   have he : opK (S.at Θ) = .prim := by simp [opK, LSig.at, hSP]
   rw [he] at h; cases h; assumption
-
-theorem has_isPrim_int {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
-    {v : Value} (h : Has T Cd .int v) : IsPrim v = true := by cases h; rfl
-
-theorem has_isPrim_prim {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
-    {v : Value} (h : Has T Cd .prim v) : IsPrim v = true := by cases h; assumption
-
-theorem has_isPrim_real {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
-    {v : Value} (h : Has T Cd .real v) : IsPrim v = true := by cases h; rfl
-
-theorem has_isPrim_bool {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
-    {v : Value} (h : Has T Cd .bool v) : IsPrim v = true := by cases h; rfl
 
 theorem peel_bin (o : BvBin) (a b : Expr) : peel (o.e a b) = o.e a b := by cases o <;> rfl
 
@@ -206,17 +167,8 @@ theorem bin_signed_stuck {o : BvBin} {w x w' y : Int}
 theorem un_bvv (o : BvUn) (s : Bool) (w x : Int) : o.f (.BVV s w x) ≠ .Stuck := by
   cases o <;> simp [BvUn.f, bvNotV, arith_neg, bv_cast]
 
-theorem has_isPrim_bv {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
-    {s : Bool} {w : Int} {v : Value} (h : Has T Cd (.bv s w) v) : IsPrim v = true := by
-  cases h; rfl
-
 theorem int_of_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {e : Expr} (h : fevalA A G O P fuel env e = .Stuck) : feval_intA A G O P fuel env e = .Stuck := by
-  rw [feval_intA, h]
-
-theorem int_of_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {e : Expr} {i : Int} (h : fevalA A G O P fuel env e = .Ok (.IntV i)) :
-    feval_intA A G O P fuel env e = .Ok i := by
   rw [feval_intA, h]
 
 theorem list_oof {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
@@ -315,10 +267,6 @@ theorem kprim {K : CMap} {C : Codes} {CT : DCodes} {T : Id → List Ty → Optio
 
 theorem kint {K : CMap} {C : Codes} {CT : DCodes} {T : Id → List Ty → Option (Id × List LK)}
     {Cd : Vals} (v v' : Value) (_ : Has T Cd .int v) (r : VK K C .int v v' CT) :
-    v' = v := r.2
-
-theorem kreal {K : CMap} {C : Codes} {CT : DCodes} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Vals} (v v' : Value) (_ : Has T Cd .real v) (r : VK K C .real v v' CT) :
     v' = v := r.2
 
 theorem signed_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
@@ -973,12 +921,6 @@ def PartialOk (Gs G : Graph) (O : Oracle) (Ps _P : Program) (S : LSig) (C : Code
     (∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) → fcall Gs O Ps fuel f tps tenv vs = .Stuck →
         ∃ gg, G g = some gg ∧ gg vs = .Stuck)
-
-/-- Where the input has no partial functions, nothing is needed. -/
-theorem partialOk_total {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
-    {Cd : Vals} {CT : DCodes} (h : partialFns Ps = false) :
-    PartialOk Gs G O Ps P S C Cd CT :=
-  fun hp => by rw [h] at hp; cases hp
 
 /-- A comparison that doesn't get stuck has a result, or runs out of fuel. -/
 theorem ran_of_ne {α : Type} {r : Result α} (h : r ≠ .Stuck) : Ran r fun _ => True := by

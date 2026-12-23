@@ -273,24 +273,6 @@ theorem vrs_of_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id} {
       (vrs_of_plain hS hrp hP hr (fun g U hm => h g U (by simp [hm])) hk.2)
 end
 
-theorem valK_baseTy {τ : List (Id × Id)} {ds : Insts} : ∀ T : Ty,
-    valK τ ds (baseTy T) = valK τ ds T
-  | .RefinementType _ T _ => by simp only [baseTy, valK]; exact valK_baseTy T
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _ | .SetType _ | .BagType _
-  | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _
-  | .SigmaType _ _ => rfl
-
-theorem argL_baseTy {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
-    {fo : Ty → Bool} : ∀ {T : Ty},
-    argL S A τ ds fo T = true → argL S A τ ds fo (baseTy T) = true
-  | .RefinementType _ T _, h => by
-    simp only [argL] at h; simp only [baseTy]; exact argL_baseTy h
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
-  | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
-  | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => h
-
 /-- The constructors of the plain sorts of the link have the kinds of their fields. -/
 theorem plCtors_plain {S : List Id} {L : Link} {R : InputRead}
     (hS : S.all (plainSort R.ctors R.sorts S (L.ins R)) = true) :

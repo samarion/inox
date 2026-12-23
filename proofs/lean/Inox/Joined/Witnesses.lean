@@ -62,12 +62,6 @@ def ewitKind : Ty → Option LK
   | .ADTType _ tps => if closedTys tps then some .any else none
   | T => witKind T
 
-theorem ewitKind_of {T : Ty} {k : LK} (h : witKind T = some k) : ewitKind T = some k := by
-  unfold ewitKind
-  split
-  · simp [witKind, keptTy] at h
-  · exact h
-
 /-- The kinds of the components of a tuple that a variable of the query may witness. -/
 def witKinds : List Ty → Option (List LK)
   | [] => some []
@@ -112,6 +106,16 @@ structure Wits where
   ek_pi : ∀ ps B, ek (.PiType ps B) = none := by simp
   /-- The instances of the sorts, at type arguments, whose values are lowered by their types. -/
   dk : Id → List Ty → Option Id := fun _ _ => none
+  /-- Whether the variables of the query witness the parameters of datatypes at type arguments
+  with type parameters, at any values (`freeAdt`): where the type environment is empty, as at the
+  top of the input, where these type parameters are the input's own (`InputRead.freeTenv`). -/
+  free : Bool := false
+
+/-- A datatype at type arguments that the empty type environment resolves to themselves, with
+type parameters, which `ewitKind` gives no kind. -/
+def freeAdt : Ty → Bool
+  | .ADTType _ tps => unboundTys tps
+  | _ => false
 
 /-- The type of the variable of the query that witnesses a parameter of the type `U` without its
 refinements: that of `witTy`, or `U`, where `witKindT` gives it no kind. -/
@@ -129,7 +133,8 @@ may witness it, with its kind: that of the type that `T` refines, if it is a ref
 def witVar (cg : Wits) (ω : List (Id × Id)) (x : Id) (T : Ty) : Option (Id × LK) :=
   match ω.lookup x, witKindT (baseTy T) with
   | some y, some k => some (y, k)
-  | some y, none => ((witFnKind cg (baseTy T)).or (cg.ek (baseTy T))).map (y, ·)
+  | some y, none => (((witFnKind cg (baseTy T)).or (cg.ek (baseTy T))).or
+      (if cg.free && freeAdt (baseTy T) then some .any else none)).map (y, ·)
   | _, _ => none
 
 /-- The variable of a witness is that of `ω`, of the kind of `witKindT`, of the function values of
@@ -137,7 +142,8 @@ the type, or of the elements of the type. -/
 theorem witVar_cases {cg : Wits} {ω : List (Id × Id)} {x y : Id} {T : Ty} {k : LK}
     (h : witVar cg ω x T = some (y, k)) : ω.lookup x = some y ∧ (witKindT (baseTy T) = some k ∨
       witKindT (baseTy T) = none ∧ (witFnKind cg (baseTy T) = some k ∨
-        witFnKind cg (baseTy T) = none ∧ cg.ek (baseTy T) = some k)) := by
+        witFnKind cg (baseTy T) = none ∧ (cg.ek (baseTy T) = some k ∨
+          cg.ek (baseTy T) = none ∧ cg.free = true ∧ freeAdt (baseTy T) = true ∧ k = .any))) := by
   unfold witVar at h
   split at h
   · next hy hk => cases h; exact ⟨hy, .inl hk⟩
@@ -146,8 +152,19 @@ theorem witVar_cases {cg : Wits} {ω : List (Id × Id)} {x y : Id} {T : Ty} {k :
     cases he
     refine ⟨hy, .inr ⟨hk, ?_⟩⟩
     cases hf : witFnKind cg (baseTy T) with
-    | some _ => rw [hf] at hk'; exact .inl hk'
-    | none => rw [hf] at hk'; exact .inr ⟨rfl, hk'⟩
+    | some _ => rw [hf] at hk'; exact .inl (by simpa using hk')
+    | none =>
+      rw [hf] at hk'
+      cases he : cg.ek (baseTy T) with
+      | some _ => rw [he] at hk'; exact .inr ⟨rfl, .inl (by simpa using hk')⟩
+      | none =>
+        rw [he] at hk'
+        simp only [Option.none_or] at hk'
+        split at hk'
+        · next hc =>
+          simp only [Bool.and_eq_true] at hc
+          cases hk'; exact .inr ⟨rfl, .inr ⟨rfl, hc.1, hc.2, rfl⟩⟩
+        · cases hk'
   · cases h
 
 /-- `Γ` under the parameters `ps` of a quantifier: each is the variable of the query that
@@ -833,10 +850,20 @@ variables of types, of sets or maps of primitive values, or of a type of element
 kind, in an environment without variables of types; where `ty0` holds, that of the sort has no variables of types either. -/
 def AWitV (O : Oracle) (Q : Program) (ek : Ty → Option LK) (v : Value) (T : Ty)
     (ty0 : Prop := False) : Prop :=
-  WitV v T ∨ (∃ s tps E, T = .ADTType s tps ∧ closedTys tps = true ∧ O.has_type Q E v T = true ∧
+  WitV v T ∨ (∃ s tps E, T = .ADTType s tps ∧
+      (closedTys tps = true ∨ unboundTys tps = true ∧ env_types E = []) ∧ O.has_type Q E v T = true ∧
       (ty0 → env_types E = [])) ∨
     (FnShape T ∧ ∃ vars, O.has_type Q (.Env [] vars) v T = true) ∨ (∃ k, CollV v T k) ∨
     (ek T).isSome = true ∧ ∃ vars, O.has_type Q (.Env [] vars) v T = true
+
+/-- A witness of a datatype of `AWitV` is of its type in its environment: its type arguments are
+closed, or of `unboundTy` and the environment has no types. -/
+theorem adtRes {O : Oracle} (hO : O.Sound) {E : Env} {s : Id} {tps : List Ty}
+    (h : closedTys tps = true ∨ unboundTys tps = true ∧ env_types E = []) :
+    O.resolve (env_types E) (.ADTType s tps) = .ADTType s tps := by
+  rcases h with hcl | ⟨hu, hE⟩
+  · exact Inox.Lowered.resolve_closed hO _ (t := .ADTType s tps) (by simpa [closedTy] using hcl)
+  · rw [hE]; exact Inox.Lowered.resolve_unbound_nil hO (t := .ADTType s tps) (by simpa [unboundTy] using hu)
 
 theorem AWitV.toFalse {O : Oracle} {Q : Program} {ek : Ty → Option LK} {v : Value} {T : Ty} {ty0 : Prop}
     (h : AWitV O Q ek v T ty0) : AWitV O Q ek v T :=
@@ -861,21 +888,10 @@ theorem ewitKind_awit {ek : Ty → Option LK} {O : Oracle} (hO : O.Sound) {Q : P
   unfold ewitKind at hk
   split at hk
   · split at hk
-    · exact .inr (.inl ⟨_, _, E, rfl, ‹_›, ht, h0⟩)
+    · exact .inr (.inl ⟨_, _, E, rfl, .inl ‹_›, ht, h0⟩)
     · cases hk
   · have hk := (witKind_spec hk).1
     exact .inl ((witV_kept hk).mpr (witV0_of_has hO hk ht))
-
-/-- The kinds of witnesses are of no dispatcher and no data. -/
-theorem ewitKind_nc {T : Ty} {k : LK} (hk : ewitKind T = some k) :
-    (∀ h, k ≠ .code h) ∧ ∀ s, k ≠ .data s := by
-  unfold ewitKind at hk
-  split at hk
-  · split at hk
-    · cases hk; simp
-    · cases hk
-  · obtain rfl := (witKind_spec hk).2
-    cases T <;> simp [primK]
 
 /-- What a witness is lowered to at the kind of any values, it is lowered to at its own. -/
 theorem ewitKind_has {O : Oracle} (hO : O.Sound) {Q : Program} {E : Env} {T : Ty} {k : LK}
@@ -1119,18 +1135,6 @@ theorem witV_vr {K : CMap} {C : Codes} {v : Value} {T : Ty} (hw : WitV v T) :
     | cons hv _ ih => exact .cons (.prim (witV0_prim hv)) ih
   · exact .prim (witV0_prim hw)
 
-theorem witV_noClo {v : Value} {T : Ty} (hw : WitV v T) : contains_function v = false := by
-  have h0 : ∀ {v : Value} {T : Ty}, WitV.WitV0 v T → contains_function v = false := fun {v} _ h => by
-    have hp := witV0_prim h
-    cases v <;> simp_all [IsPrim, contains_function]
-  unfold WitV at hw
-  split at hw
-  · simp only [contains_function]
-    induction hw with
-    | nil => rfl
-    | cons hv _ ih => simp [any_contains_function, h0 hv, ih]
-  · exact h0 hw
-
 theorem witV_not_collV {v : Value} {T U : Ty} {k : LK} (h : WitV v T) : ¬CollV v U k := fun hc => by
   rcases collV_cases hc with ⟨_, _, _, _, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, rfl, -⟩ <;>
     (unfold WitV at h; split at h <;>
@@ -1172,12 +1176,6 @@ theorem moreKind_witV {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingW
     split at h <;> cases h
     simp [moreKind, witKindT, ewitKind, witKind, keptTy] at hk
 
-/-- A witness of a parameter of a type of `witKind` is a primitive value. -/
-theorem witKind_prim {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {E : Env} {T : Ty} {k : LK}
-    {v : Value} (hk : witKind (baseTy T) = some k) (ht : O.has_type Q E v T = true) :
-    IsPrim v = true :=
-  witV0_prim (witV0_of_has hO (witKind_spec hk).1 (has_type_base hO hTW _ ht))
-
 theorem named_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (cg : Wits) (ω : List (Id × Id))
     {ty0 : Prop} :
     ∀ {ps : List Param} {vs : List Value} {E : Env}, cg = {} ∨ env_types E = [] →
@@ -1197,7 +1195,7 @@ theorem named_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) 
         simp only [hv, Option.map_some, Option.toList_some, List.mem_singleton] at hp
         subst hp
         refine ⟨witKeyTy (baseTy T), by simp [keysOf, hv], ?_⟩
-        rcases (witVar_cases hv).2 with hk | ⟨hn, hk | ⟨-, hk⟩⟩
+        rcases (witVar_cases hv).2 with hk | ⟨hn, hk | ⟨-, hk | ⟨-, hk, hfa, -⟩⟩⟩
         · simp only [witKeyTy, hk, Option.isSome_some, ite_true]
           exact (witT_spec (T := fun _ _ => none) (Cd := { code := fun _ _ => True })
             (K := ⟨fun _ _ => none, fun _ _ => none, fun _ => true⟩) (C := { code := fun _ => none }) (CT := DCodes.all) hO hTW hk
@@ -1211,33 +1209,14 @@ theorem named_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) 
           subst hE
         · exact .inr (.inr (.inl ⟨(witFnKind_shape hk).1, vars, has_type_base hO hTW _ h.1⟩))
         · exact .inr (.inr (.inr (.inr ⟨by simp [hk], vars, has_type_base hO hTW _ h.1⟩)))
+        · have ht := has_type_base hO hTW _ h.1
+          revert hfa ht
+          cases baseTy T <;> simp only [freeAdt, Bool.false_eq_true, false_implies]
+          intro hu ht
+          exact .inr (.inl ⟨_, _, _, rfl, .inr ⟨hu, rfl⟩, ht, fun _ => rfl⟩)
     · obtain ⟨U, hU, hw⟩ := named_ty hO hTW cg ω (hE.imp id fun hE => by cases E; simpa [env_bind, env_types] using hE)
         (fun ht => by have := h0 ht; cases E; simpa [env_bind, env_types] using this) h.2 p hp
       exact ⟨U, by simp [keysOf, hU], hw⟩
-
-theorem witKindT_nc {T : Ty} {k : LK} (hk : witKindT T = some k) : ∀ g, k ≠ .code g := by
-  intro g hg
-  subst hg
-  unfold witKindT at hk
-  split at hk
-  · obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp hk; cases h
-  · obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp hk; cases h
-  · obtain ⟨⟨_, _⟩, h, h'⟩ := Option.map_eq_some_iff.mp hk
-    simp only [collWit, Option.map_eq_some_iff] at h
-    obtain ⟨_, -, he⟩ := h; cases he; cases h'
-  · obtain ⟨⟨_, _⟩, h, h'⟩ := Option.map_eq_some_iff.mp hk
-    simp only [collWit] at h
-    split at h <;> cases h
-    cases h'
-  · exact (ewitKind_nc hk).1 g rfl
-
-theorem witVar_nil_code {ω : List (Id × Id)} {x : Id} {U : Ty} {y g : Id} :
-    witVar {} ω x U ≠ some (y, .code g) := by
-  intro h
-  rcases (witVar_cases h).2 with hk | ⟨-, hk | ⟨-, hk⟩⟩
-  · exact witKindT_nc hk g rfl
-  · simp at hk
-  · cases hk
 
 /-- The variables that witness the parameters `ps` of function types, of the datatypes that `dk`
 holds of, and of the types that `cg` gives a kind of elements, are of these types in `CT.wk`, and
@@ -1443,7 +1422,7 @@ theorem envOk_wctxK {G : Graph} {O : Oracle} {P : Program} {K : CMap}
               hvk, fun _ _ => by simp only [fevalA]; exact hl⟩
         have hl := hn (y0, v) (by simp [named, hw])
         obtain ⟨hKy, hKn⟩ := hK _ _ _ _ List.mem_cons_self hw
-        rcases (witVar_cases hw).2 with hk | ⟨-, hf | ⟨-, hk⟩⟩
+        rcases (witVar_cases hw).2 with hk | ⟨hkT, hf | ⟨-, hk | ⟨hek, -, -, rfl⟩⟩⟩
         · obtain ⟨-, hk', hvk⟩ := witT_spec (ek := fun _ => none) (T := T) (Cd := Cd) (K := K)
             (C := C) (CT := CT) hO hTW hk ht (ty0 := False) False.elim
           obtain ⟨v', hl, hr, hc⟩ := hl.old (hKn (cg.ek_wit _ (by simp [hk])).1)
@@ -1470,6 +1449,9 @@ theorem envOk_wctxK {G : Graph} {O : Oracle} {P : Program} {K : CMap}
             subst hE
             exact ⟨v, by simp [env_vars, append_env, lookup_var], hCg.ek _ _ hk vars' v ht, v',
               hr _ _ (hKy (.inr (by simp [hk]))) hk, fun _ _ => by simp only [fevalA]; exact hl⟩
+        · obtain ⟨v', hl, hr, -⟩ := hl.old (hKn hek)
+          exact ⟨v, by simp [env_vars, append_env, lookup_var], .any v, v', hr,
+            fun _ _ => by simp only [fevalA]; exact hl⟩
       · simp only [hzx, ite_false] at hz
         obtain ⟨w, h1, h2, w', h3, h4⟩ := ih z y k hz
         refine ⟨w, ?_, h2, w', h3, h4⟩
@@ -2080,11 +2062,6 @@ theorem mapM_some {α β : Type} {f : α → Option β} :
 
 theorem bind_types_nil (ids : List Id) (tenv : List TypeBinding) : bind_types ids [] tenv = [] := by
   cases ids <;> rfl
-
-theorem call_nil_tenv {O : Oracle} {P : Program} (n : Int) (f : Id) (t1 t2 : List TypeBinding)
-    (vs : List Value) : call O P true n f [] t1 vs = call O P true n f [] t2 vs := by
-  unfold call
-  simp only [bind_types_nil]
 
 theorem fcall_nil_tenv {O : Oracle} {P : Program} (n : Int) (f : Id) (t1 t2 : List TypeBinding)
     (vs : List Value) : fcall Gs O P n f [] t1 vs = fcall Gs O P n f [] t2 vs := by

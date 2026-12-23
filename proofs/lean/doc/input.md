@@ -36,7 +36,7 @@ and the final theorem trusts none of them:
   the input gives one of the encoded input (`BagInput.solution_encoded`), so
   that the input has no solution where the encoded one has none. Other
   inputs with bags are not lowered (the bag operations are `none` in the
-  [coverage](coverage.md)) and get no theorem without trusting their lowering.
+  [coverage](coverage.md)) and get no theorem.
 
 What is left of the encoders is that fragment of bags. The sources of the
 templates are another matter: nothing relates the encoded constraints to them
@@ -319,8 +319,8 @@ How the input is read:
 - **Bags.** A variable of a bag is read at its sort (`Bag A`), and
   `(bag.singleton e n)` is the bag literal of the one element `e` with the
   multiplicity `n`, of the elements of the input: the links don't relate bags
-  to the encoder's trees in the query yet, so that the lowering of a constraint
-  with bags is trusted.
+  to the encoder's trees in the query, so that a constraint with bags gets a theorem
+  only through the encoding of the bags.
 
 On the corpus it covers 48 of the 72 constraints, among which that of
 `bags/split-preserves-content`, with its two recursive functions, and those
@@ -675,7 +675,7 @@ function value (`Sig.app`, `HasTy.app`). The typing of the program asks
 value of Logos for functions and arguments that are the same values of Logos,
 which have a result wherever the others do, with some fuel. The signatures read
 from a certificate have the dispatchers that its hints name (see
-`Inox/Source.lean` in [What is proved of it so far](bridge-proved.md)).
+`Inox/Source.lean` in [The theorems of the bridge](bridge-proved.md)).
 
 **Equalities of function values.** An equality of two expressions of a function
 type that has a dispatcher is an expression of the fragment (`FunEq`,
@@ -771,148 +771,34 @@ that is true exactly where the expression has no value, whatever the fuel
   (`failK`, to a depth), which `CallSpec` asks of what gives the terms of the
   calls.
 
-### The clauses about lambdas that the check takes
+### Witnesses of function values that differ
 
-Each of these is a clause that the check gives to what it decides by
-entailment, with the lemma that says it holds.
+The clauses that the rules give to the facts about lambdas are those of
+[rules.md](rules.md#the-rules-about-lambdas-inoxruleslamrulelean-inoxcertifylambdaslean). A fact
+that two function values differ has, besides, variables of the query for the arguments where they
+do, and a constant that a step defines as whether their values there differ. It says that where the
+two differ, their applications at these arguments fail differently, or neither fails and the values
+differ.
 
-**The failures of a lambda.** Where a lambda of the query is the closure of its
-body, the function of failures at the lambda and arguments is the failure term
-of the body at the arguments (`closFailClause`, `closFailClause_sound`). This
-is how the facts that say that an application fails where the body of its
-lambda does follow. Where the application is of another function value, the
-equation is given under the condition that this value is the lambda
-(`guardedAt`).
-
-**Two function values that differ.** A fact that two function values differ has
-variables of the query for the arguments where they do, and a constant that a
-step defines as whether their values there differ. It says that where the two
-differ, their applications at these arguments fail differently, or neither
-fails and the values differ.
-
-- It holds where the values of these variables are such a witness (`WitVF`): one
-  function value has a value at the arguments and the other has none, or both
-  have values that differ. Where functions are total, only the latter is a
-  witness (`WitVT`). The theorem asks this of the solution, and the check then
-  takes the clause of the fact (`witClausesV`, `witClausesV_sound`).
-- The input is extended by such arguments, which are variables of its own
-  (`addVarsL` of [`DiffInput.lean`](../Inox/Joined/DiffInput.lean)): they exist
-  where the two differ, and are any values of their types elsewhere. So the
-  input doesn't have to say that the two differ: it may say so in a disjunction
-  or under an assumption.
-- The two function values are those of variables or lambdas of the input
-  (`side_value` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)), which
-  the link lowers to the variables of the fact (`witFOk`). Where functions are
-  total, a lambda has a value at every argument where its body assumes nothing,
-  divides only integers by literals, selects only fields that every
-  constructor has, and calls only functions whose bodies do so and aren't
-  recursive (`valued` of [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)).
-- Function values of different integers have such arguments where the integers
-  are those of the closures with the same values (`witness_differ` of
+- It holds where the values of these variables are such a witness (`WitVF`): one function value has
+  a value at the arguments and the other has none, or both have values that differ. Where functions
+  are total, only the latter is a witness (`WitVT`). The check takes the clause of the fact
+  (`witClausesV`, `witClausesV_sound`).
+- The input is extended by such arguments, which are variables of its own (`addVarsL` of
+  [`DiffInput.lean`](../Inox/Joined/DiffInput.lean)): they exist where the two differ, and are any
+  values of their types elsewhere. So the input doesn't have to say that the two differ: it may say
+  so in a disjunction or under an assumption.
+- The two function values are those of variables or lambdas of the input (`side_value` of
+  [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)), which the link lowers to the variables of
+  the fact (`witFOk`).
+- Function values of different integers have such arguments where the integers are those of the
+  closures with the same values (`witness_differ` of
   [`Extensional.lean`](../Inox/Extensional.lean)).
 
-**The values of a lambda.** The application of the dispatcher to a lambda that
-is the closure of its body is the body at the arguments, or the body fails
-there, at any arguments and not only at those where evaluation applies the
-closure (`closValClauses`, `closValClause_sound`): the facts that compare two
-function values state the bodies at the variables of a witness.
-
-- They state them of fresh copies of the lambdas, which the certificate
-  declares without a definition. A copy is defined as the lambda of the query
-  of the same equation where it is fresh (`lambdaCopies` of
-  [`Terms.lean`](../Inox/Terms.lean)).
-- Where the body may fail, the clause of a copy holds unless the body fails at
-  the arguments, as that of the lambda does (`guardedAt`).
-- The arguments are terms of integers or Booleans, or the constants of
-  variables of the query, which may be function values (`argOkV`,
-  `args_valsV`): another term of the sort of a function value may be the code
-  of none.
-
-**Applications that evaluation goes through.** Where evaluation goes through an
-application of the dispatcher under the guard of a fact, and the literals that
-the guard makes known make the function value the lambda, the body of the
-lambda has a value at the arguments, so its failure term is false there
-(`closHoldClauses`, `closHoldClause_sound`): the application has a value, and
-so has that of the closure, which is the same value of Logos (`AppSig`). The
-facts that a divisor of the body is not zero, or that an assumption of the body
-holds, at an application of the query follow from this clause. The clause has
-the failure term reduced, so that it makes the literals of the term known, and
-it is stated without a guard where evaluation goes through the application
-whatever the guard.
-
-**The order of captures.** Under intensional equality, Inox orders each
-function value that a lambda captures before the lambda, so that a lambda is
-not equal to a function it captures: `(=> g (< (o y) (o' l)))`, where `o` and
-`o'` are the orders of the function values of the types of `y` and of the
-lambda `l`, functions of the script from codes to integers that no value of the
-program is.
-
-- They are functions of the signatures (`Sig.ord`, read from the hints: those
-  that the meanings of the capture markers compare).
-- The typing of the program asks that the graph answers them by a rank of the
-  codes that decreases from a closure to the function values held by the values
-  it captures (`OrdOk`, `CapRanked`, `Captures`, `Within`): a condition on the
-  coding of function values.
-- The coding by classes satisfies it, which Inox relies on:
-  [`CapRank.lean`](../Inox/CapRank.lean) ranks a class by the least size of its
-  values (`classRank`, `capRanked_classes`). Two equivalent closures capture
-  equivalent values, as the match of their lambdas pairs a variable that occurs
-  free in one body and is none of its parameters with one that occurs free in
-  the other and is none of its parameters (`reach_fwd_all`, `reach_bwd_all`,
-  `captures_fwd`, `captures_bwd`), and equivalent values hold equivalent values
-  (`within_fwd`, `within_bwd`). So a closure of the least size in the class of
-  a closure `c` holds, in what it captures, a value of the class of each
-  function value held by what `c` captures, and that value is smaller.
-- The extensional coding doesn't satisfy it, as `() => f()` and `f` have the
-  same code there, and Inox only orders captures under intensional equality.
-- Where `l` is the closure of its body and `y` is a variable of the query that
-  occurs free in the body (`occursFree`) and is none of its parameters, the
-  check takes the clause `(< (o y) (o' l))` (`ordClauses`, `ordClause_sound`).
-- The captures that are fields of a datatype or elements of a list,
-  `(o (fn (head l)))`, are not taken: the certificates with function values in
-  datatypes are outside the fragment where the hints read them as function
-  values.
-
-**Calls in the body of a lambda.**
-
-- The body of such a lambda may call a function whose body is an assumption of
-  a pure body: the check takes the clause of each such call in the facts, that
-  the call is the body where the assumption holds (`closCallClauses`, as
-  `callClauses` where the lambdas are those of `LamBody`).
-- The body may also call a function of the program at an application that
-  evaluation goes through. An activation literal then guards the call where
-  under each of its blockers the body of the lambda, with the arguments of the
-  application for its parameters, reaches the call (`reachesLam`,
-  `Paths.guardsL`). `guardedCallsL` adds these pairs to those of
-  `guardedCalls`, and the instances of the defining equations, the assumptions
-  and the refinements of these calls are covered as those of the other guarded
-  calls are. The application gives a value, the function value is the closure,
-  so its body has a value (`AppSig`) and so have the calls that it reaches
-  (`called_of_reachesLam`).
-
-**Two lambdas with the same structure.** Two such lambdas of one dispatcher
-whose bodies are the same up to the names of their parameters, at the same
-positions, and to atoms where they part, literals of the integers or the
-Booleans or variables of the query of these types (`pairsE` of
-[`SameUpTo.lean`](../Inox/SameUpTo.lean), `lamPair`), have the same results at
-every argument and every fuel where the atoms at which they part have the same
-values (`pairsE_feval`): no step of evaluation tells them apart, whether it
-terminates or not.
-
-- Where the coding gives one integer to the closures of a dispatcher's type
-  that have the same results (`AppExt`), the two lambdas are then equal where
-  these atoms are, which is the clause that the check takes (`lamEqClause`,
-  `lamEqClause_sound`). The facts `LambdaEquality`, which Inox states of two
-  lambdas that it takes to the same normal structure, under the equalities of
-  the subterms that this takes out, follow from it.
-- The coding by the closures with the same values gives them one integer
-  (`trV_eq_of_fapply_eq` of [`Extensional.lean`](../Inox/Extensional.lean)),
-  and the coding by the classes of equivalent closures doesn't. So
-  the theorem asks for `AppExts` only where the check takes such
-  a clause, which it does for the lambdas that a fact concludes equal
-  (`lamEqClauses`).
-- A `LambdaEquality` whose subterms are function values,
-  `(= lambda!2 lambda!0)`, or calls, `(= (_2!0 lt!7) l!0)`, is not covered.
+The script also orders the function values that a lambda captures before the lambda, under
+intensional equality, by functions of the signatures (`Sig.ord`). The typing of the program asks
+that the graph answers them by a rank of the codes (`OrdOk`, `CapRanked`), which the coding by
+classes satisfies ([`CapRank.lean`](../Inox/CapRank.lean), `capRanked_classes`).
 
 ### What the entailment is given besides
 
@@ -962,17 +848,11 @@ input.
 
 ### The relation and the theorem
 
-**The relation.** What Logos reads of the lowering of an expression differs
-from the expression: its symbols have other names, its errors are assumptions
-that fail, and its sums and products of two integers end in `+ 0` and `* 1`.
-`lowers_eval` proves that where the expression evaluates to a value, so does
-what it is lowered to, with as much fuel or more.
-
-**The theorem.** `no_input_solution_rules` says that where the check of the query (`rulesCheck`)
-holds and the constraints after their steps and the functions of the input are
-lowered to the query and the program that Logos reads (`linkCheck`), no values
-of the variables of the input, of their types, make all its constraints
-evaluate to `true` in its program.
+What an expression is lowered to, the relation `Lowers` and its theorems are described in
+[lowering.md](lowering.md). `no_input_solution_rules` says that where the check of the query
+(`rulesCheck`) holds and the constraints after their steps and the functions of the input are
+lowered to the query and the program that Logos reads (`linkCheck`), no values of the variables of
+the input, of their types, make all its constraints evaluate to `true` in its program.
 
 **In the semantics.** A constraint holds in a solution as the evaluator of the
 proofs reads it (`ftruth`). Where `ftruth` decides an expression, with some
@@ -980,8 +860,7 @@ fuel, the definitions of the semantics determine the same answer
 ([`Truth.lean`](../Inox/Truth.lean), `ftruth_det`): the questions whether it
 holds and whether it fails are well-founded, and a sound oracle answers them as
 `ftruth` does (`ftruth_holds`, `ftruth_fails`, and `ftruth_prop` for the
-oracle's `prop-holds` and `prop-fails` of a proposition). The proof is by
-induction on the depth of the truth of quantifiers (`asmD_pd`): a quantifier
+oracle's `prop-holds` and `prop-fails` of a proposition). A quantifier
 holds where its instances at the values of the types of its parameters do,
 which at a lower depth are determined to. So the solutions of the input are
 the solutions of the semantics whose constraints `ftruth` decides
@@ -1001,7 +880,7 @@ refinements of the types may mention.
 
 - The types of the values other than function values mention no variable
   (`funTysOk`), so that those values are of them in any environment
-  (`closed_indep`, `closed_vars`).
+  (`has_type_closed`, `closed_vars`).
 - The values of datatypes then satisfy their invariants.
 - The applications of a function value to arguments of the types of its
   parameters, where they have values, have values of the type of its result,
@@ -1016,33 +895,9 @@ refinements of the types may mention.
   `has_type_gr_all`), and of integer, Boolean, type parameter or function
   results (`fnTyOk`, which `funTysOk` checks). Of these the typing of Inox gives
   the one that the proof uses (`FunTyped`, `funTyped_of_has_type`).
-- The theorem holds whatever the interpretations of the uninterpreted functions
-  in the program, which the proof doesn't depend on (`no_input_solution_rules_at`),
-  where the interpretations are function values of the types of the functions,
-  at their type arguments, as the variables of function values are
-  (`InterpsOfTypes`).
-- Under `--assume-checked`, it assumes of the solution that the results of its
-  function values are of the types of their results, refinements included, also
-  at arguments that the contracts of their parameters exclude, where they have
-  results there (`CallsTyped`): those of the uninterpreted functions, of the
-  variables, and of the function values that these hold or give. Logos assumes
-  this of every application, as the front-end has then checked every call. The
-  checker doesn't check that it did. Nothing is assumed of partial functions.
-- It assumes that the contracts of the functions of the input hold
-  (`ContractsHold`), which the front-end checks on its own: for the functions
-  whose result type is refined, at arguments of the types of the parameters, a
-  value of the body is of the type of the result, refinements included. Such a
-  function may diverge or get stuck, but under `--assume-checked`, where
-  functions are total: there its body has a value at these arguments.
-
-**What it covers, in short.** Inputs, with type parameters, over integers,
-booleans, reals and datatypes, whose constructors, testers and selectors have
-other names in the reading of Logos, and whose fields of integers are known to
-be integers; lets, which the lowering inlines or drops; universal quantifiers
-over integers, booleans and datatypes, and the connectives, conditionals and
-equalities of propositions, where each step of a constraint is of the rules
-above; and variables of datatypes, which the steps remove or which
-are of datatypes of Logos. The sections below give the rest by construct.
+- What the theorem assumes of the interpretations of the uninterpreted functions, of the function
+  values of the solution under `--assume-checked` and of the contracts of the functions of the
+  input is listed in [not-proved.md](not-proved.md#what-the-theorems-assume).
 
 **The fuel.** The fuel that what an expression is lowered to needs is bounded
 per expression, uniformly in the values where no refinement is assumed, which
@@ -1102,13 +957,12 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   whose fields are integers and values of such sorts, is of the kind of the
   values of the sort (`Link.dataSorts`, `has_data_of_ofTy`), so that its
   selections are lowered.
-- **Equality.** The equality of two values of a datatype is lowered to the
-  equality of what they are lowered to (`Lowers.eqData`), for the datatypes of
-  `Link.eqList`: those whose fields are integers, booleans, other primitive
-  values or values of these datatypes, where no sort has an equality of its
-  own. The semantics compares such values constructor by constructor and field
-  by field, as it compares what they are lowered to, whose constructors are
-  theirs up to an injective renaming (`vr_eq`).
+- **Equality.** The equality of two values is lowered to the equality of what
+  they are lowered to where their kind keeps equality (`Lowers.eqKept`,
+  `eqLK`): primitive values, function values, the values of the datatypes of
+  `Link.eqList`, whose fields are integers, booleans, other primitive values or
+  values of these datatypes and whose sorts have no equality of their own, and
+  sets, maps and tuples of such kinds.
 - **Parameters of quantifiers.** A parameter of a datatype of the input is the
   value that the value of the query is lowered from (`upV`), which Inox gives
   the type of the parameter where Logos gives the value its type, as the fields
@@ -1244,7 +1098,7 @@ and one of the unit type to a variable of the empty tuple (`LK.char`,
 `LK.unit`, `convEq`, `lowerV`). A literal of a character is lowered to the
 literal of its code (`Lowers.charLit`), and an equality of characters or of
 values of the unit type to the equality of what they are lowered to
-(`Lowers.eqConv`, `convKindOf`), which holds as the lowering of these values is
+(`Lowers.eqKept`), which holds as the lowering of these values is
 injective. Their values are those that Inox types (`OfTy.char`, `OfTy.unit`).
 The functions of characters and of the unit type have parameters and results
 of these kinds, and the uninterpreted ones stay out of reach.
@@ -1256,8 +1110,10 @@ unsigned bit-vectors of its `e + s` bits, and one of rounding modes to a
 variable of bit-vectors of 3 bits, the code of its mode (`LK.fp`, `LK.rm`,
 `rmCode`, `convEq`, `lowerV`), as the abstraction of what Logos doesn't read
 makes their sorts (`Inox/Opaque.lean`). Their values are those that Inox types
-(`OfTy.fp`, `OfTy.rm`). The operations on them are not lowered yet: a
-constraint with one is linked with its lowering trusted.
+(`OfTy.fp`, `OfTy.rm`). The literals and operations on them are lowered to
+calls of free functions of the query that stand for the operations of
+SMT-LIB (`Lowers.fpLit`, `Lowers.fpBin`, `Lowers.fpCast` and the like, see
+[coverage.md](coverage.md)).
 
 ### Strings
 
@@ -1288,15 +1144,14 @@ encoders leave them as they are (`Encodes.strLit` and the like).
 - **Tuples of any values.** A tuple of components of kinds that relate them as
   any values is lowered to the tuple of what they are lowered to, as any value,
   and the selection of a component of such a tuple to the selection of the
-  component (`Lowers.tupAny`, `Lowers.tupSel`, `nth_vrs`): these are the tuples
+  component (`Lowers.tupAny`, `Lowers.tupSel`): these are the tuples
   of the reading of the script with tuples.
 - **Tuples of kinds.** A tuple is lowered to a tuple of the kinds of its
   components where what its components are lowered to are of these kinds
   (`Lowers.tupleCons`), a tuple of kinds that relate their values as any values
   is of any value (`Sub`), and the selection of a component of a tuple of the
   kinds `ks` is the selection of that component of what the tuple is lowered
-  to, of the kind of the component (`Lowers.tupSelK`, `nth_vks`), whose kinds
-  `tupKindOf` gives the check.
+  to, of the kind of the component (`Lowers.tupSelK`, `nth_vks`).
 
 ### Collections and datatypes that hold function values
 
@@ -1344,7 +1199,7 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   theorem on the query is that of the graph whose function of
   the code of a variable is the application of its value to the values of the
   input that are lowered to the arguments (`appGraph`), which are unique where
-  distinct constructors are lowered to distinct ones (`vr_unique`), as values
+  distinct constructors are lowered to distinct ones, as values
   of the datatypes of Logos that are the same SMT values are
   (`trV_inj_plain`).
 - **The codes are those of classes.** The code of a function value at a type is
@@ -1378,8 +1233,7 @@ encoders leave them as they are (`Encodes.strLit` and the like).
 - **Where applications have no value.** The function of Logos of the
   applications of function values has no value where the application has none
   (`appFun`), as a function value is typed only where it has a value, so that
-  where its calls have values, they are applications of the function value
-  (`appFun_ok`).
+  where its calls have values, they are applications of the function value.
 - **Refined results.** The results of function values may be refined, by their
   parameters where those are named, as Inox's dependent types of function
   values do: the solutions are of these types (`funTys`), which are lowered
@@ -1394,7 +1248,7 @@ applications are the codes of the function values that they are
 matches with the variable (`rappCheck`). Where the calls of the function of
 Logos of the applications of the variable have values, they are applications of
 the variable, whose results are function values whose applications, where they
-have values, have values of the type of their results (`FunInner`), as Inox
+have values, have values of the type of their results, as Inox
 types them.
 
 In the reading with the hints for function values, a typed function variable is
@@ -1439,8 +1293,7 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   of these sorts, without type parameters, of any parameters or none
   (`varUnints`). The sorts of these functions may be sorts that no definition
   declares, read as type parameters (`undeclaredSorts`, `uninterpTy`), and the
-  unit type: the link doesn't relate a function of `Unit` to the query, whose
-  lowering is then trusted.
+  unit type: the link doesn't relate a function of `Unit` to the query.
 - **Calls without type parameters.** A call of one without type parameters is
   lowered to the application of the code of its interpretation, which a
   function of Logos of no parameters gives (`Lowers.unint`, `unintsCheck`), so
@@ -1469,96 +1322,53 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
 
 ### Sets and maps
 
-**Position by position.** The operations that build a set of elements of a kind
-of `EK` (integers, booleans and other primitive values, the wrapped values of
-an uninterpreted sort, or the values of a datatype of `Link.eqList`) are
-lowered to the same operations on what their operands are lowered to: the
-finite set, the addition of an element, the union, the intersection and the
-difference (`Lowers.finiteSet`, `Lowers.setAdd`, `Lowers.setUnion`,
-`Lowers.setInter`, `Lowers.setDiff`), as the elements of the results are
-lowered position by position (`set_insert_pw`, `set_insert_all_pw`,
-`set_filter_pw`). The semantics compares the elements of a kind as it compares
-what they are lowered to (`vh_eq`), which is what these operations need of the
-relation between them (`EqOn`).
-
-- The value of a key in a map, and the map with the value of a key updated, of
-  keys and values of kinds of `EK`, are lowered to the same operations on what
-  their operands are lowered to (`Lowers.mapApply`, `Lowers.mapUpdated`,
-  `map_get_pw`, `map_put_pw`), as the entries of the maps are lowered position
-  by position.
-- The empty set with one more element is lowered to the set of that element
-  (`Lowers.addEmpty`), which is how the script writes it.
-
-**Member by member.** Inox may also write the elements of a set in another
-order than the input does, and once where the input repeats them, which the
-positions do not follow. A set is then related to a set of Logos member by
-member (the kind `LK.mset`, `MS`, `Pm`): each of its elements is lowered to one
-of those of the set of Logos, and each of these is what one of its elements is
-lowered to.
+A set of the input is related to a set of Logos member by member (the kind
+`LK.mset`, `Pm`): each of its elements is lowered to one of those of the set of
+Logos, and each of these is what one of its elements is lowered to. A map is
+related by its lookups (`LK.mmap`). Neither depends on the order of the
+entries, so Inox may write the elements of a set in another order than the
+input does, and once where the input repeats them. An operation on sets or
+maps is then lowered to the same operation on what its operands are lowered to.
 
 - A set that is built of elements, a finite set with more elements added
-  (`flat`), is lowered at that kind to a set that is built of what each of them
-  is lowered to, each of which is what one of them is lowered to
-  (`Lowers.foldSet`, `flat_eval`, `flat_low`), and the membership in a set of
-  that kind is lowered to the membership (`Lowers.memberM`, `set_contains_pm`).
-- This holds for the elements of each kind of `EK` whose equality is kept: the
-  semantics builds a set of values keeping one of those that it finds equal,
-  which may differ in their type arguments (`SetOf`, `insert_all_setOf`,
-  `insert_all_ok`), and a value of such a kind is lowered to what a value that
-  it is equal to is lowered to (`vh_close`, `vr_close`), so that the sets are
-  related member by member (`pm_setOf`).
-- The check picks, for each element, the first that it is lowered to
-  (`foldArm`, `foldOk`, `foldOk_spec`), and finds the kind of the elements of a
-  set from the type of its elements or from an element of a datatype whose
-  equality is kept, since the input names the type of the empty set of values
-  of a datatype by its sort (`elemKindOf`, `dataElemOf`).
-- The operations on sets keep that relation: the addition of an element, the
-  union, the intersection and the difference of sets related member by member
-  are lowered at that kind to the same operations on what their operands are
-  lowered to (`Lowers.setAddM`, `Lowers.setUnionM`, `Lowers.setInterM`,
-  `Lowers.setDiffM`, `set_insert_pm`, `set_insert_all_pm`, `set_filter_pm`), so
-  that a set of elements in another order may be an operand of them, and a set
-  of the input, whose elements are related position by position, may be one
-  too.
-- The inclusion of a set in another and the equality of sets are lowered at
-  that kind to the inclusion and the equality of what they are lowered to
-  (`Lowers.subsetM`, `Lowers.eqSetM`, `subset_pm`, `seteq_pm`): the semantics
-  compares sets by their members.
+  (`flat`), is lowered to a set that is built of what each of them is lowered
+  to (`Lowers.foldSet`, `flat_eval`, `flat_low`). The semantics builds a set of
+  values keeping one of those that it finds equal, which may differ in their
+  type arguments (`SetOf`, `insert_all_setOf`, `insert_all_ok`), and such a
+  value is lowered to what a value that it is equal to is lowered to
+  (`vh_close`), so that the sets are related member by member (`pm_setOf`).
+  The check picks, for each element, the first that it is lowered to
+  (`foldArm`, `foldOk`, `foldOk_spec`).
+- The addition of an element, the union, the intersection, the difference, the
+  membership and the inclusion are lowered to the same operations
+  (`Lowers.setAdd`, `Lowers.setUnion`, `Lowers.setInter`, `Lowers.setDiff`,
+  `Lowers.member`, `Lowers.subset`, `set_insert_pm`, `set_insert_all_pm`,
+  `set_filter_pm`, `set_contains_pm`, `subset_pm`).
+- The value of a key in a map and the map with the value of a key updated are
+  lowered alike (`Lowers.mapApply`, `Lowers.mapUpdated`, `map_get_m`), where the
+  lowering keeps the comparison of the keys (`elK`). The merges of maps
+  (`Lowers.mapMerge`) are lowered to a function that evaluates to the merge
+  (`MergeOk`).
+- The kinds of the elements are those whose comparison the lowering keeps
+  (`elK`, `clK`): see [lowering.md](lowering.md#kinds-and-values).
 
-**Sets and maps of values of datatypes.** The values of a datatype of
-`Link.eqList` are elements of sets, and keys and values of maps that are read,
-as the primitive values are (`EK.data`, `EK.ok`). The merges of maps keep to
-keys and values that are primitive or wrapped (`EK.key`), which the function
-that they are lowered to compares.
+**Sets and maps of values of datatypes.**
 
-- A variable of the input of a set or a map of values of such a datatype
-  without type parameters, of the sort of a variable of the query
-  (`Link.elemData`), is of the kind of such sets or maps (`smKind`, `ekOf`).
-  Its value of the query is the set or the map of what its elements are lowered
-  to (`lowerQ`, `lowE`), whose type is that of the datatype of Logos that the
-  link matches with the datatype (`lowTy`, `lowData`, `sm_hasV`), and whose
-  elements are distinct, as those of the input are, since the semantics
-  compares them as it compares what they are lowered to (`distinct_pw`,
-  `sm_has_type`).
+- A variable of the input of a set or a map of values of a datatype without
+  type parameters, of the sort of a variable of the query (`Link.elemData`), is
+  of the kind of such sets or maps (`smKind`). Its value of the query is the set
+  or the map of what its elements are lowered to (`lowerQ`), whose type is that
+  of the datatype of Logos that the link matches with the datatype (`lowTy`,
+  `lowData`).
 - The values of a datatype at type arguments in such a set or map, such as those
   of a set of `Option[Int]`, are lowered along the types of their fields
-  (`richTy`, `Link.kd`), as the values of datatypes with fields of any kind are,
-  also where the type arguments are refined.
-- The functions of the input whose parameters or results are such sets or maps
-  are read (`elemKind`), and the empty set and the constant map of the input
-  are of the type of the sort that they are written with (`tyOf`), so that an
-  empty set of values of a datatype is of the kind of its elements
-  (`elemKindOf`).
-- The value of a key of a map of values of a datatype is of that datatype
-  (`dataKindOf`), so that its equality is lowered.
+  (`richTy`, `Link.kd`), also where the type arguments are refined.
 
 **The readings of parameters and results.** The parameters and the results of
 the functions of the input of sets and maps of integers, booleans and values of
 datatypes may have the kinds of sets and maps, in place of the kind of any
 value, so that the bodies read their members. `readInput` takes whether they
-do, and whether their sets are related member by member (`LK.mset`), which a
-set that is an argument needs where the script writes its elements in another
-order. The theorems are stated for all the readings, and `certify` tries them all
+do (`setKinds`, `genData`). The theorems are stated for all the readings, and `certify` tries them all
 (`inputReadings`).
 
 A parameter or a result of a function of the input of a refinement has the
@@ -1617,13 +1427,13 @@ base types, as one of a function sort with such refinements is, and a variable
 of a dependent tuple as one of the tuples of the base types of its components:
 the input is then one of more values, of which a theorem that it has no
 solution is the stronger one, and the links don't relate their refinements to
-the query, whose lowering is then trusted.
+the query.
 
 **The typings of the terms of the query** ([`TypedTerms`](../Inox/TypedTerms)).
 A variable of the query that a variable of the input is lowered to holds, in a
 solution of the input, the lowering of a value of the type of that variable
-(`queryTyped_of_env`). So the facts that follow from what this typing says are
-not trusted either. One generator, `typingClauses`, gives the clauses of any list
+(`lower_typed`), so the facts that follow from what this typing says hold.
+One generator, `typingClauses`, gives the clauses of any list
 of such typed terms (`TRef`), by recursion on their types:
 
 - **The parts of a value** (`partSteps`). The members of a set are of its element
@@ -1653,8 +1463,7 @@ of values (`refOf`, `refOf_sound`). Where the functions are partial, the quantif
 says nothing of the instances that get stuck, so `p` has to have a value whatever the
 values of its variables (`elemTotal`, by `TotalK`). `typingClauses_sound` is the one theorem: every
 clause holds in each model of the definitions of the script where the terms hold
-values of their types. The theorems on the terms take these clauses as extra ones
-(`typedVarsX`).
+values of their types.
 
 The typings go through the applications of function values too (`appStep`,
 [`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)): where a typed term holds a function

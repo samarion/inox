@@ -57,11 +57,6 @@ theorem pw_of_repVs : ∀ {vs ws : List Value}, RepVs rep vs ws → (∀ v ∈ v
   | _, _, .cons h hs, hd =>
     ⟨⟨hd _ (.head _), h⟩, pw_of_repVs hs fun v hv => hd v (.tail _ hv)⟩
 
-theorem repVs_of_pw : ∀ {vs ws : List Value}, Pw (fun v w => D v ∧ RepV rep v w) vs ws →
-    RepVs rep vs ws
-  | [], [], _ => .nil
-  | _ :: _, _ :: _, ⟨h, hs⟩ => .cons h.2 (repVs_of_pw hs)
-
 theorem pwe_of_repVE : ∀ {xs ys : List MapEntry}, RepVE rep xs ys →
     (∀ a b, MapEntry.MapEntry a b ∈ xs → Dk a ∧ Dw b) →
       PwE (fun v w => Dk v ∧ RepV rep v w) (fun v w => Dw v ∧ RepV rep v w) xs ys

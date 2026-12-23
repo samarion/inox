@@ -151,11 +151,6 @@ def certifyWhyTotalP (certificate : Logos.Sexp) : Option String :=
   let certificate := shareTuples certificate
   solutionWhyWithW true certificate (acceptTable certificate)
 
-/-- The first of the readings of the script is the plain one (`plainHints`). -/
-theorem tableOf_cons (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) :
-    ∃ l, tableOf certificate checked p = stepsOf p [] (plainHints certificate checked) :: l :=
-  ⟨_, rfl⟩
-
 theorem inputSolutionWhyW_eq [ByResults] (certificate : Logos.Sexp) :
     inputSolutionWhyW certificate (acceptTable certificate) = inputSolutionWhy certificate := by
   unfold inputSolutionWhyW acceptTable inputSolutionWhy

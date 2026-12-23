@@ -62,21 +62,6 @@ def GuardVal (G : Graph) (g : Option Id) (w : Value) (bb : Bool) : Prop :=
   | none => bb = true
   | some g => ∃ gg, G g = some gg ∧ gg [w] = .Ok (.BoolV bb)
 
-/-- The implication from the call of a symbol of the graph at a variable, which is `true`, gets
-stuck where its conclusion does. -/
-theorem implies_guard_stuck {A : Asm} {m : Int} {env : Env}
-    {sym w : Id} {gs : List Value → Result Value} {v : Value} {b : Expr}
-    (hG : G sym = some gs) (hgs : gs [v] = .Ok (.BoolV true)) (hm : 0 < m)
-    (hw : lookup_var (env_vars env) w = .Ok v) (hb : fevalA A G O P m env b = .Stuck) :
-    fevalA A G O P m env (.Implies (.FunctionInvocation sym [] [.Variable w]) b) = .Stuck := by
-  have hc : fevalA A G O P m env (.FunctionInvocation sym [] [.Variable w]) = .Ok (.BoolV true) := by
-    rw [fevalA]
-    simp only [feval_listA, fevalA, hw]
-    rw [fcallA]
-    simp only [show ¬ m ≤ 0 by omega, dite_false, hG, hgs]
-  rw [fevalA]
-  simp [feval_boolA, hc, hb]
-
 /-- A value `w` of the type `T'` of a parameter of the query, whose typing has an answer, gives its
 guard `g` a Boolean value, and where that is `true`, `w` is lowered from a value of the kind `k`
 that isn't determined not to be of the type `T` of the parameter of the input, and that is of `T`

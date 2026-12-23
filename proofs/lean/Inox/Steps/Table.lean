@@ -4,6 +4,7 @@ module
 public import Inox.Steps.Arith
 public import Inox.Steps.Assoc
 public import Inox.Steps.Beta
+public import Inox.Steps.Data
 public import Inox.Steps.Drop
 public import Inox.Steps.DropPart
 public import Inox.Steps.Exact
@@ -63,12 +64,15 @@ def table : List (String × List StepCheck) :=
      ⟨Assoc.sameSums, fun _ _ h => Assoc.sameSums_refines h⟩]),
    ("arith", [⟨Arith.primRefl, fun hO _ h => Arith.primRefl_refines hO h⟩,
      ⟨Arith.intFold, fun hO _ h => Arith.intFold_refines hO h⟩,
-     ⟨Arith.intArith, fun hO _ h => Arith.intArith_refines hO h⟩]),
+     ⟨Arith.intArith, fun hO _ h => Arith.intArith_refines hO h⟩,
+     ⟨Fold.foldEq, fun hO _ h => Fold.foldEq_refines hO h⟩]),
    ("beta", [⟨Beta.betaLet, fun hO hA h => Beta.betaLet_refines hO hA h⟩]),
    ("lift", [⟨Lift.lift, fun _ _ h => Lift.lift_refines h⟩]),
    ("fold", [⟨Fold.foldEq, fun hO _ h => Fold.foldEq_refines hO h⟩,
      ⟨Fold.foldConst, fun hO _ h => Fold.foldConst_refines hO h⟩,
      ⟨FoldId.foldId, fun _ _ h => FoldId.foldId_refines h⟩]),
+   ("bind", [⟨Data.bindFree, fun _ hA h => Data.bindFree_refines hA h⟩]),
+   ("expand", [⟨Data.expandChain, fun _ _ h => Data.expandChain_refines h⟩]),
    ("matchers", [⟨Matchers.matchSet, fun _ _ h => Matchers.matchSet_refines h⟩,
      ⟨Matchers.matchSame, fun _ _ h => Matchers.matchSame_refines h⟩])]
 

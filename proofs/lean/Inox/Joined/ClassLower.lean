@@ -43,10 +43,6 @@ def Plains : List Value → Prop
   | v :: vs => Plain v ∧ Plains vs
 end
 
-theorem plains_iff : ∀ {xs : List Value}, Plains xs ↔ ∀ x ∈ xs, Plain x
-  | [] => by simp [Plains]
-  | _ :: _ => by simp only [Plains, List.mem_cons, forall_eq_or_imp]; rw [plains_iff]
-
 /-- Erasing gives no refinement type. -/
 theorem erase_ne_refine (x : Id) (U : Ty) (p : Expr) : ∀ T : Ty, erase T ≠ .RefinementType x U p
   | .RefinementType _ T _ => by rw [erase_refinement]; exact erase_ne_refine x U p T
@@ -202,26 +198,6 @@ theorem evs_plain : ∀ {xs ys : List Value}, Inox.Equivalent.EVs xs ys → Plai
     replace h : equiv_values _ _ = true := h
     simp at h
 end
-
-/-- Values of one step, one of them plain, are the same value. -/
-theorem cstep_plain {T : Ty} {a b : Value} (h : CStep O P T a b) (hp : Plain a ∨ Plain b) :
-    a = b := by
-  obtain ⟨-, -, h | h⟩ := h
-  · obtain ⟨l, h, -⟩ := h.trq world_self
-    exact tr_plain h hp
-  · rcases hp with hp | hp
-    · exact ev_plain h hp
-    · exact (ev_plain (Inox.Equivalent.eqv_symm h) hp).symm
-
-/-- Values of one class, one of them plain, are the same value. -/
-theorem csame_plain {T : Ty} {a b : Value} (h : CSame O P T a b) : Plain a ∨ Plain b → a = b := by
-  induction h with
-  | step h => exact cstep_plain h
-  | symm _ ih => exact fun hp => (ih hp.symm).symm
-  | trans _ _ ih1 ih2 =>
-    rintro (hp | hp)
-    · have e1 := ih1 (.inl hp); subst e1; exact ih2 (.inl hp)
-    · have e2 := ih2 (.inr hp); subst e2; exact ih1 (.inr hp)
 
 mutual
 /-- Values related by `TR` hold collections outside closures alike. -/
@@ -531,17 +507,5 @@ theorem lowerIn_csame_cd {cd : Ty → Value → Int} (hC : ClassCd O P cd) {K : 
     lowerIn (pCs P) (pSs P) cd K τ U a = lowerIn (pCs P) (pSs P) cd K τ U b := by
   obtain ⟨-, c, rfl, hF⟩ := hC
   exact lowerIn_csame hF h hN
-
-/-- With `ClassCd`, values of one class at an erased function type have one code there. -/
-theorem cd_cstep {cd : Ty → Value → Int} (hC : ClassCd O P cd) {Ts : List Ty} {U : Ty}
-    {a b : Value} (h : CSame O P (erase (.FunctionType Ts U)) a b) :
-    cd (.FunctionType Ts U) a = cd (.FunctionType Ts U) b := by
-  obtain ⟨-, c, rfl, hF⟩ := hC
-  have hE : erase (erase (.FunctionType Ts U)) = erase (.FunctionType Ts U) := erase_erase _
-  simp only [erase] at hE h ⊢
-  induction h with
-  | step h => exact hF _ _ _ _ hE h
-  | symm _ ih => exact ih.symm
-  | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
 end Inox.Joined

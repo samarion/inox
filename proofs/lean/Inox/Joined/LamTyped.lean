@@ -36,9 +36,6 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Simplified (OfTy)
 open Inox.TypedTerms (lookup_append_ok)
 
-/-- The kinds of the types of integers and Booleans, position by position. -/
-def skTys (Ts : List Ty) : Option (List SK) := Ts.mapM skOf
-
 theorem skOf_spec {T : Ty} {k : SK} (h : skOf T = some k) :
     T = .IntegerType ∧ k = .int ∨ T = .BooleanType ∧ k = .bool := by
   unfold skOf at h
