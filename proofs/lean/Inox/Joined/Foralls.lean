@@ -2824,6 +2824,21 @@ def pullQ (bx : Expr → Bool) : Expr → Option Expr
     if boolHead b || bx b then some (.Forall ps (.Implies p' b)) else none
   | _ => none
 
+/-- The parameters `ps` have values of their types (`inhabited`), at some depth up to 20. -/
+def paramsInhabited (Pi : Program) (ps : List Param) : Bool :=
+  (List.range 20).any fun n => ps.all fun | .Param _ T => inhabited (pCs Pi) (pSs Pi) n T
+
+/-- The parts of the body of the quantifier `q` (`conjs`) that mention none of its parameters,
+which hold where `q` does: its parameters have values (`paramsInhabited`), and, where functions
+are total, no instance of the quantifier is skipped (`closedQ_holds`). The quantifier is then
+miniscoped, as Inox does it, which moves the conjuncts that don't read the parameters out of it. -/
+def closedQ (total : Bool) (Pi : Program) : Expr → List Expr
+  | .Forall ps b =>
+    if total && paramsInhabited Pi ps then
+      (conjs 1000 b).filter fun a => (param_ids ps).all fun x => !occurs_free x a
+    else []
+  | _ => []
+
 /-- Whether the constraint `q` of the input is lowered to the expression `q'` of the query where
 it holds: as an expression (`lowersCheck`), as the assumption that it holds, `(assume q' true)`,
 conjunct by conjunct, or, the negation of an implication, as the conjunction of its premise and
@@ -2844,6 +2859,7 @@ def holdsCheck (S : LSig) (bx : Expr → Bool) (Pi : Program) (qd : Id → Bool)
     ((conjs 1000 q).length != 1 || nestedQ q) &&
       (conjs 1000 q).any (fun a => holdsCheck S bx Pi qd τok M Γ T cg ω X n a q') ||
     (pullQ bx q).any (fun q1 => holdsCheck S bx Pi qd τok M Γ T cg ω X n q1 q') ||
+    (closedQ S.total Pi q).any (fun a => holdsCheck S bx Pi qd τok M Γ T cg ω X n a q') ||
     match q, q' with
     | q, .Assume p (.BooleanLiteral true) => holdsCheck S bx Pi qd τok M Γ T cg ω X n q p
     | q, .Assume p b' =>
