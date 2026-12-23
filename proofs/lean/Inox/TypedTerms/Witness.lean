@@ -439,7 +439,7 @@ theorem witTyping_hold (hty : LogosTyping) (hw : model_wf M) {G : Graph} {P : Pr
   have hcall : fcall G O P 1 s.name [] [] [f'] = .Ok (.BoolV true) := by
     rw [fcall_graph hGg (by decide)]
     obtain ⟨k'', hl, hv⟩ := symLe_sound hk (hCF.vk hokT hT.1 hvc)
-    exact hgg f' ⟨k'', hl, f, ⟨hfn, hT.1, hdet⟩, hCe _ ▸ hv⟩
+    exact hgg f' ⟨k'', hl, f, ⟨hfn, hT.1, hdet⟩, vk_all (hCe _ ▸ hv)⟩
   have hF : List.Forall₂ (HasV D) [f'] (s.params.map Prod.snd) := by
     rw [hB]; exact .cons hA .nil
   have happ := hcalls.1 s hsS hprop [] [f'] _ hF hcall

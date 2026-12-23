@@ -188,8 +188,8 @@ theorem cgFn_dTy {T : Ty} {g : Id} (h : L.cgFn R (erase T) = some g) :
 code kinds, where these hold of the values of the types of their graphs. -/
 theorem fnK_has {O : Oracle} {T : Ty} {k : LK} (h : L.fnK R T = some k)
     {Cd : Vals}
-    (hC : ∀ As B g ps b e, L.cgFn R (erase (.FunctionType As B)) = some g →
-      TCV O R.program (erase (.FunctionType As B)) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
+    (hC : ∀ F g ps b e, L.cgFn R (erase F) = some g →
+      TCV O R.program (erase F) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
     (hCd : HasData R.ctors R.sorts Cd) {x : Value} (hx : OfTy R.ctors R.sorts T x) (ht : TCV O R.program (erase T) x) :
     Has (L.sig R).kinds Cd k x := by
   obtain ⟨hk, h1, -⟩ := fnK_spec h
@@ -222,9 +222,9 @@ are lowered to along the type. -/
 theorem fnK_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {O : Oracle} {CT : DCodes}
     {cd : Ty → Value → Int} {τs : List (Id × Id)} {T : Ty} {k : LK} (h : L.fnK R T = some k)
-    (hC : ∀ As B h ps b e, L.cgFn R (erase (.FunctionType As B)) = some h →
+    (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →
       VK (L.sig R).cmap (codesT O R.program cd) (.code h) (.ClosureV ps b e)
-        (.IntV (cd (.FunctionType As B) (.ClosureV ps b e))) CT)
+        (.IntV (cd F (.ClosureV ps b e))) CT)
     {y : Value} (hy : Rep R.ctors R.sorts T y) :
     VK (L.sig R).cmap (codesT O R.program cd) k y
       (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T y) CT := by
@@ -313,13 +313,11 @@ theorem kA_typedNA [FunTyping] [FunCodes] {O : Oracle} (hO : O.Sound) {P P' : Pr
     simp only [HasNA] at hn
     simp only [lowA, lowTy]
     exact (has_type_tuple hO hTQ).mpr ⟨_, rfl, kAs_typedNA hO hTQ hT hH E' hks hok.1 hvs (hH.tuple hh) hn⟩
-  | .FunctionType As B, v, k, _, _, hv, _, _ => by
-    cases hv with
-    | fn =>
+  | .FunctionType _ _, v, k, _, _, hv, _, _ | .PiType _ _, v, k, _, _, hv, _, _ => by
+    cases hv
     simp only [lowA, lowTy]
     rw [hO.has_type _ _ _ _ (by wf_leaf)]
     rfl
-  | .PiType _ _, _, _, hk, _, _, _, _ => by simp [kA] at hk
   | .RefinementType x B p, v, k, hk, hok, hv, hh, hn =>
     hT _ v k hk hok hv hh (hasNA_has (by simp) rfl hn) E'
   | .SetType _, v, k, hk, hok, hv, hh, hn | .MapType _ _, v, k, hk, hok, hv, hh, hn

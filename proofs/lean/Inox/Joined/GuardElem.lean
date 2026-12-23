@@ -40,9 +40,9 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     {S : LSig} {C C' : Codes} (hrep : C'.rep = C.rep) {Cd : Vals} {CT : DCodes} {cd : Ty → Value → Int}
     {τ τs : List (Id × Id)} {ds : Insts} {dk : Id → List Ty → Bool} {ky : Ty → Bool} {E : Id → Bool}
     {M : List (Ty × Id)} {ns : List Id}
-    (hd : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → ∀ v,
-      O.has_type Ps (.Env [] []) v (.ADTType s Us) = true → OfTy (pCs Ps) (pSs Ps) (.ADTType s Us) v)
-    (hU : ∀ n, DataOnto O P S.cmap C CT τ τs ds.dom ds.nm E dk M n)
+    (hd : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → ∀ vars v,
+      O.has_type Ps (.Env [] vars) v (.ADTType s Us) = true → OfTy (pCs Ps) (pSs Ps) (.ADTType s Us) v)
+    (hU : ∀ n, DataOnto O P S.cmap C Cd CT τ τs ds.dom ds.nm E dk M n)
     (hnm : ∀ s, ds s = true → ds.name s [] = s)
     (hky : ∀ A k, kA τ ds.dom ds.nm (fun _ => none) A = some k → ky A = true → foK E k = true)
     (hE : ElCtors E S.kinds)
@@ -66,7 +66,7 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
   obtain ⟨v', htr, hv', k2, hlk, v, ht, hvk⟩ :=
     typingGB_typed (ekOf_isFnTy hk) hty hw (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
   cases like_eq (noFn_foK (elK_foK hel)) hlk
-  have hof := ek_ofTy hO hTW hd hk ht
+  have hof := ek_ofTy hO hTW hnm hd hk ht
   have hvk := vk_elK_codes (C' := C) (CT' := CT) hE hrep hel hvk
   have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw).mp htr
   have hvw : VK S.cmap C k v w CT := kA_right (E := E) (Q := E) (cg := fun _ => none) hO hTP (hU _)
