@@ -174,10 +174,26 @@ section
 variable (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
   (es : List Semantics.Id)
 
+theorem flatSub_interps : ∀ n W, flatSub ({ R with interps := is } : InputRead).program n W =
+    flatSub R.program n W
+  | 0, _ => rfl
+  | n + 1, W => by
+    have h1 : allCtors ({ R with interps := is } : InputRead).program = allCtors R.program := rfl
+    have h2 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
+    have h4 : pSs ({ R with interps := is } : InputRead).program = pSs R.program := rfl
+    simp only [flatSub, h1, h2, h4, flatSub_interps n]
+
+theorem quotInsts_interps : quotInsts { R with interps := is } L = quotInsts R L :=
+  flatSub_interps R is _ _
+
+theorem typedInsts_interps : typedInsts { R with interps := is } L es = typedInsts R L es := by
+  have h : L.instTargs { R with interps := is } = L.instTargs R := rfl
+  simp only [typedInsts, quotInsts_interps, h]
+
 theorem quotLinkCheck_interps :
     quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
-  unfold quotLinkCheck ansOk ansEqOk
-  rw [lp_interps, sig_interps]
+  unfold quotLinkCheck ansOk ansEqOk dispatchOk
+  simp only [lp_interps, sig_interps, typedInsts_interps]
   rfl
 
 theorem firstOrderCheck_interps :
@@ -215,13 +231,14 @@ theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead
   funext W p
   simp only [Joined.flatInst, Decls.detOk, h1, h2, h3, h4, h6]
 
-theorem collTyB_interps : collTyB ({ R with interps := is } : InputRead).program =
-    collTyB R.program := by
-  funext W T
-  induction T using collTyB.induct with
-  | case1 A ih => simp only [collTyB, ih]
-  | case2 A B iha ihb => simp only [collTyB, iha, ihb]
-  | case3 T h1 h2 => simp only [collTyB]; rfl
+theorem varInst_interps : Joined.varInst ({ R with interps := is } : InputRead).program =
+    Joined.varInst R.program := by
+  have h1 : allCtors ({ R with interps := is } : InputRead).program = allCtors R.program := rfl
+  have h2 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
+  have h3 : sort_equality ({ R with interps := is } : InputRead).program = sort_equality R.program := rfl
+  have h4 : pSs ({ R with interps := is } : InputRead).program = pSs R.program := rfl
+  funext V W p
+  simp only [Joined.varInst, h1, h2, h3, h4]
 
 theorem plainInst_interps : Joined.plainInst ({ R with interps := is } : InputRead).program =
     Joined.plainInst R.program := by
@@ -238,7 +255,8 @@ theorem plainInsts_interps : ∀ n W, plainInsts ({ R with interps := is } : Inp
 theorem quotTypesCheck_interps :
     quotTypesCheck { R with interps := is } L es = quotTypesCheck R L es := by
   unfold quotTypesCheck cmpSortsB cmpSorts dispatchTys
-  simp only [flatInst_interps, cmpDecls_interps, collTyB_interps, plainInst_interps, plainInsts_interps]
+  simp only [flatInst_interps, cmpDecls_interps, varInst_interps, plainInst_interps, plainInsts_interps,
+    quotInsts_interps, typedInsts_interps]
   rfl
 
 theorem flatInsts_interps : ∀ n es, flatInsts { R with interps := is } r L n es = flatInsts R r L n es
@@ -269,7 +287,7 @@ theorem classAt_interps (W : List Id) :
 theorem quotClasses_interps :
     quotClasses { R with interps := is } r L Q es = quotClasses R r L Q es := by
   have h1 : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
-  simp only [quotClasses, h1, classAt_interps, flatInsts_interps]
+  simp only [quotClasses, h1, typedInsts_interps, classAt_interps, flatInsts_interps]
 
 theorem linkX_interps (qs : List ClassSig) (Bs : List BuiltSig) (ps : List Id) :
     linkX { R with interps := is } r L qs Bs ps = linkX R r L qs Bs ps := by
@@ -292,9 +310,9 @@ theorem quotBuilts_interps :
   have h5 : ∀ W, builtAt { R with interps := is } r L Q es W = builtAt R r L Q es W := fun W => by
     funext g
     unfold builtAt cmpSorts
-    simp only [sig_interps, h3, h4, cmpDecls_interps]
+    simp only [sig_interps, h3, h4, cmpDecls_interps, quotInsts_interps, typedInsts_interps]
     rfl
-  simp only [quotBuilts, h1, h5, classAt_interps, flatInsts_interps]
+  simp only [quotBuilts, h1, h5, typedInsts_interps, classAt_interps, flatInsts_interps]
 
 end
 
