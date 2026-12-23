@@ -36,6 +36,7 @@ def primEq : Value → Value → Option Bool
 def litVal (e : Expr) : Option Value :=
   match e with
   | .CharLiteral c => some (.CharV c)
+  | .FractionLiteral n d => okOf (real n d)
   | e => geval 100 e
 
 /-- `fold` of an equality of literals: its value. -/
@@ -68,6 +69,9 @@ theorem litVal_eval {As : Asm} {O : Oracle} {P : Program} (hO : O.Sound) {fuel :
   unfold litVal at h
   split at h
   · cases h; simp only [fevalA]
+  · next n d =>
+    simp only [fevalA]
+    cases hr : real n d <;> simp_all [okOf]
   · exact geval_eval hO 100 _ h
 
 theorem foldEq_refines {As : Asm} {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact} {t t' : Expr}

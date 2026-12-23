@@ -379,6 +379,56 @@ theorem fold_eq_lits (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact
     fun s t w v x y => fold_of_foldEq (foldEq_lits (litVal_bv s w x) (litVal_bv t v y)
       (by simp [Fold.primEq]))⟩
 
+theorem litVal_real {n d : Int} {v : Value} (h : real n d = .Ok v) :
+    Fold.litVal (.FractionLiteral n d) = some v := by
+  simp [Fold.litVal, h, okOf]
+
+/-- R2: an equality of literals of reals is whether their fractions in lowest terms are the same
+(`fold`). -/
+theorem fold_eq_real (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {n d n' d' a b a' b' : Int}
+    (h : real n d = .Ok (.RealV a b)) (h' : real n' d' = .Ok (.RealV a' b')) :
+    rootCheck cs ss "fold" Fs (.Equals (.FractionLiteral n d) (.FractionLiteral n' d'))
+      (.BooleanLiteral (a == a' && b == b')) = true :=
+  fold_of_foldEq (foldEq_lits (litVal_real h) (litVal_real h') (by simp [Fold.primEq]))
+
+/-- R2: `Constructors.equality` compares literals of reals as they are written, which is their
+equality for fractions in lowest terms with a positive denominator. -/
+theorem fold_eq_real_lowest (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
+    {n d n' d' : Int} (h : real n d = .Ok (.RealV n d)) (h' : real n' d' = .Ok (.RealV n' d')) :
+    rootCheck cs ss "fold" Fs (.Equals (.FractionLiteral n d) (.FractionLiteral n' d'))
+      (.BooleanLiteral (n == n' && d == d')) = true :=
+  fold_eq_real cs ss Fs h h'
+
+theorem fold_of_foldId {cs : List Constructor} {ss : List ADTSort} {Fs : List Fact} {t t' : Expr}
+    (h : FoldId.foldId Fs t t' = true) : rootCheck cs ss "fold" Fs t t' = true :=
+  rootCheck_of_stepCheck (stepCheck_of
+    (c := ⟨FoldId.foldId, fun _ _ h => FoldId.foldId_refines h⟩) (by simp [table, List.lookup]) h)
+
+/-- R3, R6, R5: the identities of `plus`, `minus`, `times` and `uminus` on bit vectors, for an
+operand whose values are in range (`FoldId.cbv`: a variable that the facts say is a bit vector,
+a literal in range, arithmetic). -/
+theorem fold_bv_ids (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (s : Bool) (w : Int)
+    {x : Expr} (hx : FoldId.cbv Fs x = true) :
+    rootCheck cs ss "fold" Fs (.Plus (.BVLiteral s w 0) x) x = true ∧
+    rootCheck cs ss "fold" Fs (.Plus x (.BVLiteral s w 0)) x = true ∧
+    rootCheck cs ss "fold" Fs (.Minus x (.BVLiteral s w 0)) x = true ∧
+    rootCheck cs ss "fold" Fs (.Times (.BVLiteral s w 1) x) x = true ∧
+    rootCheck cs ss "fold" Fs (.Times x (.BVLiteral s w 1)) x = true ∧
+    rootCheck cs ss "fold" Fs (.Times (.BVLiteral s w 0) x) (.BVLiteral s w 0) = true ∧
+    rootCheck cs ss "fold" Fs (.Times x (.BVLiteral s w 0)) (.BVLiteral s w 0) = true ∧
+    rootCheck cs ss "fold" Fs (.UMinus (.BVLiteral s w 0)) (.BVLiteral s w 0) = true := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> apply fold_of_foldId <;>
+    simp [FoldId.foldId, FoldId.foldIdCore, FoldId.isBV, exprEq_self, hx]
+
+/-- R3: `0 + x` and `x + 0` of reals become `x`, for an operand whose values are in lowest terms
+(`FoldId.cr`). -/
+theorem fold_real_plus_zero (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {x : Expr}
+    (hx : FoldId.cr Fs x = true) :
+    rootCheck cs ss "fold" Fs (.Plus (.FractionLiteral 0 1) x) x = true ∧
+    rootCheck cs ss "fold" Fs (.Plus x (.FractionLiteral 0 1)) x = true := by
+  refine ⟨?_, ?_⟩ <;> apply fold_of_foldId <;>
+    simp [FoldId.foldId, FoldId.foldIdCore, FoldId.isRealZero, exprEq_self, hx]
+
 /-- R1: `a == a` becomes `true` for a literal, and for a variable that the facts say has a value of
 a primitive type. -/
 theorem arith_refl (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {a : Expr}
