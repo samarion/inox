@@ -297,3 +297,61 @@ theorem sumTree_mult_pos {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d
 
 end
 end Inox.Bags
+
+/-! ## Tidy trees along equivalences, and keys compared as they are -/
+
+namespace Inox.Encoded
+open Inox.Semantics Inox.Bags
+open Inox.Equivalent in
+/-- The values equivalent to tidy trees are tidy trees. -/
+theorem SumTree.ev {N : Names} {t t' : Value} (h : SumTree N t) (e : equiv_value t t' = true) : SumTree N t' := by
+  induction h generalizing t' with
+  | leaf tps =>
+    obtain ⟨ws, rfl, q⟩ := (eqv_iff _ _).1 e
+    cases ws with
+    | nil => exact .leaf tps
+    | cons => simp at q
+  | elem tps k n hn =>
+    obtain ⟨ws, rfl, q⟩ := (eqv_iff _ _).1 e
+    match ws, q with
+    | [k', m], q =>
+      simp only [equiv_values, Bool.and_eq_true] at q
+      have := (eqv_iff _ _).1 q.2.1
+      simp only [Inox.Equivalent.Inv] at this
+      subst this; exact .elem tps k' n hn
+    | [], q | [_], q | _ :: _ :: _ :: _, q => simp at q
+  | node tps _ _ iha ihb =>
+    obtain ⟨ws, rfl, q⟩ := (eqv_iff _ _).1 e
+    match ws, q with
+    | [z, a', b'], q =>
+      simp only [equiv_values, Bool.and_eq_true] at q
+      have := (eqv_iff _ _).1 q.1
+      simp only [Inox.Equivalent.Inv] at this
+      subst this; exact .node tps (iha q.2.1) (ihb q.2.2.1)
+    | [], q | [_], q | [_, _], q | _ :: _ :: _ :: _ :: _, q => simp at q
+
+/-- Types of integers, Booleans or bit-vectors, under refinements: the equality of the semantics at their values is
+that of the values. -/
+def baseRef : Ty → Bool
+  | .RefinementType _ t _ => baseRef t
+  | .IntegerType | .BooleanType | .BVType _ _ => true
+  | _ => false
+
+/-- The values of the types of `baseRef` are integers, Booleans or bit-vectors. -/
+theorem baseRef_typed {O : Oracle} (hO : O.Sound) (hT : O.Answered) {Q : Program} {tys : List TypeBinding}
+    {vars : List Binding} {v : Value} : ∀ {t : Ty}, baseRef t = true →
+    O.has_type Q (.Env tys vars) v t = true → Inox.Bridge.BaseV v
+  | .RefinementType _ t _, h, hv => baseRef_typed (t := t) hO hT h ((refine_iff hO hT _ _ _ _ _ _ _).1 hv).1
+  | .IntegerType, _, hv => (Inox.Bridge.has_type_base (T := .IntegerType) hO trivial _ (.Env [] []) v).2 hv
+  | .BooleanType, _, hv => (Inox.Bridge.has_type_base (T := .BooleanType) hO trivial _ (.Env [] []) v).2 hv
+  | .BVType s n, _, hv => (Inox.Bridge.has_type_base (T := .BVType s n) hO trivial _ (.Env [] []) v).2 hv
+
+/-- The keys that the equality of the semantics compares equal to a value of a type of `baseRef` are of the
+type. -/
+theorem baseRef_eq {O : Oracle} (hO : O.Sound) (hT : O.Answered) {Q P : Program} {tys : List TypeBinding}
+    {vars : List Binding} {t : Ty} (ht : baseRef t = true) (fuel : Int) (x y : Value)
+    (hx : O.has_type Q (.Env tys vars) x t = true) (he : O.value_eq P fuel x y = .Ok true) :
+    O.has_type Q (.Env tys vars) y t = true := by
+  rw [← (Inox.Bridge.value_eq_base hO (baseRef_typed hO hT ht hx) y).1 he]; exact hx
+
+end Inox.Encoded

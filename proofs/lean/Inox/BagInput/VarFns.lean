@@ -354,7 +354,8 @@ def exactFnsCheck (C : Coverage) : Bool :=
       | _ => false
 
 /-- Whether the type `t` of the kind `k` is encoded as `t'` and is a type of `RefTy`, where `pos`, `pred`, `fn` and
-`pi` check its parts and the variables `Γ` are in scope, and, where `a`, `bag` does for the elements of bags. -/
+`pi` check its parts and the variables `Γ` are in scope, and `bag` does for the elements of bags, which, but where
+`a`, are refined types whose values are compared as they are (`baseRef`). -/
 def refTyOf (N : Names) (pos : Ty → Kind → Bool) (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool)
     (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool)
     (pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool) (bag : Ty → Ty → Nat → Bool) :
@@ -371,7 +372,7 @@ def refTyOf (N : Names) (pos : Ty → Kind → Bool) (pred : List (Id × Kind) �
     | .TupleType (t :: ts), .TupleType (t' :: ts'), .tuple (k :: ks) =>
       refTyOf N pos pred fn pi bag a Γ t t' k &&
         refTyOf N pos pred fn pi bag a Γ (.TupleType ts) (.TupleType ts') (.tuple ks)
-    | .BagType A, .ADTType s [A'], .bag i => a && s == N.wbag && bag A A' i
+    | .BagType A, .ADTType s [A'], .bag i => s == N.wbag && bag A A' i && (a || !tyEq (erase A) A && baseRef A')
     | .SetType A, .SetType A', .set k => refTyOf N pos pred fn pi bag a Γ A A' k && noBag N (erase A)
     | .MapType A B, .MapType A' B', .map kk kv =>
       refTyOf N pos pred fn pi bag a Γ A A' kk && refTyOf N pos pred fn pi bag a Γ B B' kv &&
@@ -410,9 +411,12 @@ theorem refTyOf_sound {N : Names} {pos : Ty → Kind → Bool} {pred : List (Id 
       · simp only [Bool.and_eq_true] at hc
         exact .tupleCons (refTyOf_sound n (by simp at hn; omega) hc.1)
           (refTyOf_sound n (by simp at hn ⊢; omega) hc.2)
-      · simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        obtain ⟨⟨rfl, rfl⟩, h⟩ := hc
-        exact .bag h
+      · simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true'] at hc
+        obtain ⟨⟨rfl, h⟩, rfl | ⟨h1, h2⟩⟩ := hc
+        · exact .bag h
+        · cases a
+          · exact .resBag h h1 h2
+          · exact .bag h
       · simp only [Bool.and_eq_true] at hc
         exact .set (refTyOf_sound n (by simp at hn; omega) hc.1) hc.2
       · simp only [Bool.and_eq_true] at hc

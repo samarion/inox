@@ -142,8 +142,8 @@ theorem pi_terminates_at (hO : O.Sound) (hT : O.Answered)
 `Γ` are in scope: a type of `pos`, or one that refines such types by predicates of `pred`, which may mention
 the variables of `Γ`, also in the results of functions, and in their arguments as `fn` says, and dependent types
 of functions as `pi` says, whose results may mention their parameters; tuples, sets and maps of these, and dependent
-tuples, whose components may mention those before them; and, but for the results of functions, for which `a` is
-`false`, the bags of `bag`, whose elements may be refined. -/
+tuples, whose components may mention those before them; and the bags of `bag`, whose elements may be refined, and,
+in the results of functions, for which `a` is `false`, are of types whose values are compared as they are. -/
 inductive RefTy (N : Names) (pos : Ty → Kind → Prop)
     (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop)
     (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop)
@@ -153,6 +153,11 @@ inductive RefTy (N : Names) (pos : Ty → Kind → Prop)
       RefTy N pos pred fn pi bag a Γ t (encTy N t) k
   | bag {Γ : List (Id × Kind)} {A A' : Ty} {i : Nat} (h : bag A A' i) :
       RefTy N pos pred fn pi bag true Γ (.BagType A) (.ADTType N.wbag [A']) (.bag i)
+  /-- A bag of refined elements that isn't an argument, such as the result of a function: its encodings are of the
+  encoded type where they are tidy, and its elements are compared as they are (`baseRef`). -/
+  | resBag {Γ : List (Id × Kind)} {A A' : Ty} {i : Nat} (h : bag A A' i) (hr : Inox.Input.tyEq (erase A) A = false)
+      (hb : baseRef A' = true) :
+      RefTy N pos pred fn pi bag false Γ (.BagType A) (.ADTType N.wbag [A']) (.bag i)
   | refine {a : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind} {x : Id} {p p' : Expr}
       (h : RefTy N pos pred fn pi bag a Γ t t' k) (hp : pred Γ k x p p') :
       RefTy N pos pred fn pi bag a Γ (.RefinementType x t p) (.RefinementType x t' p') k

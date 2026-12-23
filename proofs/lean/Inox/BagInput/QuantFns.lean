@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.ExactLams
 import Inox.RefTyDet
+import Inox.ResBag
 import Inox.TypeSubst
 
 /-!
@@ -379,7 +380,19 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         exact hkS.keeps.typed _ (by simp only [erase, erase_erase]) h4 _ _ this
       · have := (refArg_alike hB hSo hFn.2.2.2 hT1 hcov hra).2.2 vars v' hv
         simp only [erase] at this
-        exact hk'.typed _ (by rw [erase_enc]; simp only [erase, erase_erase]) h5 _ _ this) hrt⟩
+        exact hk'.typed _ (by rw [erase_enc]; simp only [erase, erase_erase]) h5 _ _ this)
+    (fun A A' i h _ hb vars vars' v v' hr hc hv' => by
+      obtain ⟨k, h1, h2, h3, -, -⟩ := bags A A' i h
+      have hra : RefArg (sigOf C) C.names (TeOf C.elems) [] (.BagType A) (.ADTType C.names.wbag [A']) (.bag i) :=
+        .bag h1 h2 h3
+      have e : erase (Ty.BagType (erase A)) = .BagType (erase A) := by simp only [erase, erase_erase]
+      simp only [quantBagCheck, Bool.and_eq_true] at h
+      have t1 := (refArg_alike hB hSo hFn.2.2.2 hT1 hcov hra).2.2 vars' v' hv'
+      simp only [erase] at t1
+      rw [has_type_vars hO1 hT1 (by rw [erase_enc]; simp only [erase, erase_erase]) _ vars' []] at t1
+      have t2 := (pos _ _ ⟨e, h.2⟩).2.2 v v' hr hc t1
+      rw [has_type_vars hO1 hT1 e _ [] vars] at t2
+      exact resBag_back hB hT1 hcov h1 h2 hb hr t2 hv') hrt⟩
 
 /-- **The functions of a type with refinements that a quantifier ranges over correspond** under `varOracle`. -/
 theorem TypedFwd.of_refDet {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}

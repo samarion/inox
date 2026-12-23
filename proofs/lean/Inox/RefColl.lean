@@ -390,12 +390,13 @@ theorem sumTree_typed {A A' : Ty} {i : Nat}
     (hw : ∀ x, O.WF (.has_type P (.Env [] []) x A'))
     (heq : ∀ fuel x y, O.has_type P (.Env [] []) x A' = true → O.value_eq P fuel x y = .Ok true →
       O.has_type P (.Env [] []) y A' = true)
-    {v v' : Value} (hr : Rel O P N R E T0 S (.bag i) v v') (hv : O.has_type Ps (.Env [] []) v (.BagType A) = true)
+    {vars : List Binding} {v v' : Value} (hr : Rel O P N R E T0 S (.bag i) v v')
+    (hv : O.has_type Ps (.Env [] vars) v (.BagType A) = true)
     {tps : List Ty} {t : Value} (he : v' = .ADTV N.wrap tps [t]) (ht : SumTree N t) (vars' : List Binding) :
     O.has_type P (.Env [] vars') v' (.ADTType N.wbag [A']) = true := by
   have hO := hB.sound
   have hT := hB.typing
-  obtain ⟨v'', t1, hr''⟩ := hA.fwd [] [] v hv
+  obtain ⟨v'', t1, hr''⟩ := hA.fwd vars [] v hv
   cases hr with
   | bag _ b xs c args _ henc _ _ hto =>
   simp only [Value.ADTV.injEq, List.cons.injEq] at he
@@ -613,6 +614,24 @@ theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kin
     refine ⟨by simp only [erase, erase_all, encTy, e], fun h => (by cases h), fun vars vars0 v _ hv => ?_⟩
     obtain ⟨v', t1, hr⟩ := h.fwd vars vars0 v hv
     exact ⟨v, v', Inox.Equivalent.eqv_refl v, hr, fun vars' _ => wrap_typed_vars hB.toBaseCore hw t1 vars'⟩
+  | @resBag Γ A A' i h hrf hb =>
+    obtain ⟨e, hw, h⟩ := hbag A A' i h
+    refine ⟨by simp only [erase, erase_all, encTy, e], fun _ vars vars' v v' _ hr htv hv => ?_,
+      fun vars vars0 v _ hv => ?_⟩
+    · obtain ⟨⟨w', hw', hE⟩, -⟩ := hr
+      cases htv with
+      | free hf => simp only [tidyFree, hrf] at hf; cases hf
+      | @bag _ tps t ht =>
+        obtain ⟨ws, rfl, q⟩ := (Inox.Equivalent.eqv_iff _ _).1 (Inox.Equivalent.eqv_symm hE)
+        match ws, q with
+        | [t2], q =>
+          simp only [equiv_values, Bool.and_eq_true] at q
+          rw [← has_type_ev hT hE]
+          exact sumTree_typed hB.toBaseCore h hw (fun fuel x y hx he => baseRef_eq hO hT hb fuel x y hx he) hw' hv rfl
+            (ht.ev q.1) vars'
+        | [], q | _ :: _ :: _, q => simp at q
+    · obtain ⟨v', t1, hr⟩ := h.fwd vars vars0 v hv
+      exact ⟨v, v', Inox.Equivalent.eqv_refl v, hr, fun vars' _ => wrap_typed_vars hB.toBaseCore hw t1 vars'⟩
   | @refine a Γ t t' k x p p' _ hp ih =>
     refine ⟨by simpa only [erase] using ih.erased, fun ha0 vars vars' v v' hΓ hr htv hv => ?_,
       fun vars vars0 v hΓ0 hv => ?_⟩
