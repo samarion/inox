@@ -1060,4 +1060,40 @@ theorem mergeInterp_typed (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.pro
     hO.det (det_has_type_merge hO hTW.admits hK hV hs hma hmb hab hxy hxm hxa hxb hym hya hyb
       hma0 hmb0 hab0)⟩
 
+/-! ## Inputs whose uninterpreted functions are those of merges -/
+
+/-- An interpretation that is the merge of its three distinct parameters. -/
+def mergeInterpOk : Interpretation → Bool
+  | .Interpretation _ _ ps (.MapMerge (.Variable m) (.Variable a) (.Variable b)) =>
+    decide (ps = [m, a, b]) && decide [m, a, b].Nodup
+  | _ => false
+
+theorem mergeInterpOk_spec {f : Id} {tps : List Ty} {ps : List Id} {b : Expr}
+    (h : mergeInterpOk (.Interpretation f tps ps b) = true) :
+    ∃ m a c, ps = [m, a, c] ∧ b = mergeBody m a c ∧ [m, a, c].Nodup := by
+  unfold mergeInterpOk at h
+  split at h
+  · next m a c heq =>
+    cases heq
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨m, a, c, h.1, rfl, h.2⟩
+  · simp at h
+
+/-- The uninterpreted functions of `R` are of the type of a function of merges, with type parameters,
+and the interpretations `is` are merges: then `is` is typed as `InputRead.InterpsTyped` asks. -/
+def interpsTypedCheck (R : InputRead) (is : List Interpretation) : Bool :=
+  R.unintTys.all (fun u => !u.2.1.isEmpty && mergeTyOk u.2.2) && is.all mergeInterpOk
+
+theorem interpsTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation}
+    (hTW : O.TypingWF { R with interps := is }.program) (h : interpsTypedCheck R is = true) :
+    InputRead.InterpsTyped O { R with interps := is } := by
+  simp only [interpsTypedCheck, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨hu, hi⟩ := h
+  refine ⟨fun f T hf => ?_, fun f tparams T hf tps ps b hb _ => ?_⟩
+  · have := hu _ hf
+    simp at this
+  · have hT := (hu _ hf).2
+    obtain ⟨m, a, c, rfl, rfl, hn⟩ := mergeInterpOk_spec (hi _ hb)
+    exact mergeInterp_typed hO hTW hT (tparams.zip tps) hn
+
 end Inox.BagInput.MergeTyped
