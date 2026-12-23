@@ -6103,6 +6103,29 @@ def weakOk (L : Link) : Nat → Expr → Expr → Bool
         symGuards L (param_ids ps) g
     | _, _ => false
 
+/-- The values of `f` at `keys`. -/
+def tabOf {α : Type} (keys : List Id) (f : Id → α) : List (Id × α) := keys.map fun x => (x, f x)
+
+/-- `f`, with its values in the table `tab` read there. -/
+def tabAt {α : Type} (tab : List (Id × α)) (f : Id → α) (x : Id) : α :=
+  match tab.lookup x with
+  | some a => a
+  | none => f x
+
+theorem tabAt_eq {α : Type} (keys : List Id) (f : Id → α) : tabAt (tabOf keys f) f = f := by
+  funext x
+  unfold tabAt
+  split
+  · next a h =>
+    obtain ⟨y, -, he⟩ := List.mem_map.mp (Inox.Lowered.mem_of_lookup h)
+    cases he
+    rfl
+  · rfl
+
+/-- `Link.ctx`, computed once for each variable of the input. -/
+def Link.ctxTab (L : Link) (R : InputRead) : List (Id × Option (Expr × LK)) :=
+  tabOf (R.vars.map Prod.fst) (L.ctx R)
+
 /-- The conjunct `q'` of the query is what the constraints `cs` of the input are lowered to under
 the typings `gs` (`lowerC`), up to the guards of its quantifiers (`weakOk`), with the quantifiers
 that `rfm` lowers. -/
@@ -6119,6 +6142,27 @@ def lowerConsWBy (rfm : LSig → (Id → Option (Expr × LK)) → List Param →
       (fun qs Γ => wctxK (L.witDK R) Γ (L.wits R) L.ω qs) 1000 (L.ctx R) gs cs with
   | some c' => weakOk L 4 c' (lamSub L q')
   | none => false
+
+/-- `lowerConsWBy`, which computes the context of the variables of the input once. -/
+def lowerConsWOnce (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
+    (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (gs cs : List Expr) (q' : Expr) :
+    Bool :=
+  let c := cs.headD (.BooleanLiteral true)
+  let tab := L.ctxTab R
+  match Inox.Lowered.lowerC (L.sig R) L.lamCode M
+      (splitRf (L.sig R) L.lamCode M (rfm (L.sig R)) (boolExpr R.funs) 1000
+        (Link.operand c q') (fun e q => weakOk L 4 e (lamSub L q)))
+      (callRc L.lamCode M rfm (boolExpr R.funs) 1000
+        (Link.operand c q') (fun e q => weakOk L 4 e (lamSub L q)))
+      (Link.binders c q') (boolExpr R.funs)
+      (fun qs Γ => wctxK (L.witDK R) Γ (L.wits R) L.ω qs) 1000 (tabAt tab (L.ctx R)) gs cs with
+  | some c' => weakOk L 4 c' (lamSub L q')
+  | none => false
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem lowerConsWBy_eq_once : @lowerConsWBy = @lowerConsWOnce := by
+  funext rfm R L M gs cs q'
+  simp only [lowerConsWBy, lowerConsWOnce, Link.ctxTab, tabAt_eq]
 
 /-- The instances of the list `l` of datatypes at type arguments that `chk` accepts, given the others that
 it does: the largest set of them that it accepts with itself. -/
@@ -7123,6 +7167,21 @@ def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : B
         (lamSub L b)) || plowOk R r L b
     (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')
 
+/-- `qArms`, given what it reads of the certificate and of the link whatever the expression `q'` is. -/
+def qArmsGiven [ByResults] (Γ : Id → Option (Expr × LK)) (Γt : List (Id × Ty)) (Qt : List Expr)
+    (W : List (Id × Ty)) (M N : List (Id × List Ty × Id)) (Hs Xs : List Expr)
+    (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+  let S := L.sig R
+  truthDefOk R r L q' || lowerOk R L N q' || litOk L W Γt Qt q' ||
+    (R.finals.any fun q =>
+      holdsCheck S (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs (L.wits R) L.ω Xs 1000 q (lamSub L q') ||
+      letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
+    plowOk R r L q' ||
+    let ok := fun b => trueLit b || lowerOkW R r L N b || (R.finals.any fun q =>
+      holdsCheck S (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs (L.wits R) L.ω Xs 1000 q
+        (lamSub L b)) || plowOk R r L b
+    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')
+
 /-- Whether a table of the link `L` names the function `g`: the graph of the link model
 (`appGraph`) answers the calls of no other function. -/
 def Link.answers (L : Link) (g : Id) : Bool :=
@@ -7248,6 +7307,25 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
 of `qArms`. -/
 def linkCheckAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   linkCheckWith (qArms R r L) R r L
+
+/-- `linkCheckAt`, which reads the certificate and the link once for all the expressions of the query. -/
+def linkCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  let tab := L.ctxTab R
+  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let Qt := queryOf r.tuples (appIds r) r.query
+  let W := L.wkeys R
+  let M := keptPairs R L (linkProgram R r L) L.sortPairs
+  let N := lowM R r L
+  let Hs := R.heldFacts
+  let Xs := Link.exs R
+  linkCheckWith (qArmsGiven (tabAt tab (L.ctx R)) Γt Qt W M N Hs Xs R r L) R r L
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem linkCheckAt_eq_once : @linkCheckAt = @linkCheckOnce := by
+  funext _ R r L
+  unfold linkCheckAt linkCheckOnce
+  simp only [Link.ctxTab, tabAt_eq]
+  rfl
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/
