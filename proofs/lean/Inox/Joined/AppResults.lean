@@ -1440,10 +1440,14 @@ theorem contractResults_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF 
 
 end Sound
 
-/-- The calls of typing symbols that the definitions of the script name. -/
+/-- The calls of typing symbols that the definitions of the script name, and those on the sets whose
+elements but one are the term of such a call. -/
 def symCalls (r : TermSteps) : List SmtTerm :=
-  ((r.typingCalls.map __eo_to_smt).filterMap fun
+  let cs : List SmtTerm := (r.typingCalls.map __eo_to_smt).filterMap fun
     | .eq _ (.Apply h z) => some (.Apply h z)
+    | _ => none
+  (cs ++ cs.filterMap fun
+    | .Apply h (.set_minus z _) => some (SmtTerm.Apply h z)
     | _ => none).eraseDups
 
 /-- The call `c` is one of a function of the query that applies function values, to all its
