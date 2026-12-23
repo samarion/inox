@@ -277,7 +277,7 @@ theorem inv_totalApps [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respe
   have hall := typedAll_ok hO hRsp hTW hty hsrc hK hP hG hL hV hM hsat hit hVals hJ (B := []) (ls := []) (ws := [])
     (fun _ h => absurd h List.not_mem_nil) (fun _ h => absurd h List.not_mem_nil)
     (fun _ h => absurd h List.not_mem_nil) (es := []) (fun _ h => absurd h List.not_mem_nil)
-    (E := []) (fun _ h => absurd h List.not_mem_nil)
+    (E := []) (fun _ h => absurd h List.not_mem_nil) (F := []) (fun _ h => absurd h List.not_mem_nil)
   have hk : RefsHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M ((typedAll R r L J [] [] []).filterMap fun (G, t) =>
         if G.isEmpty then some t else none) := by
