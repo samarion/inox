@@ -371,7 +371,7 @@ theorem eval_back {qa qa' : Question → Bool}
     rw [Inox.FMono.feval_with]
     exact eval_more (qa := qa') (qa' := holdsOnly qa') (fun _ _ h => h) h
   have hA : AsmFwd true (Inox.FMono.asmW (holdsOnly qa) Ps) allHold O Ps P N R E T0 Ko S :=
-    ⟨fun _ _ _ _ _ _ hr => by simp [Inox.FMono.asmW] at hr,
+    ⟨fun _ _ _ _ _ _ _ hr => by simp [Inox.FMono.asmW] at hr,
       fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ r hr => by
         obtain ⟨rfl, -⟩ := asmW_holdsOnly hr; rfl,
       nofun, nofun⟩
@@ -412,7 +412,7 @@ theorem eval_fwd {qa qa' : Question → Bool}
     exact eval_more (qa := qa) (qa' := holdsOnly qa) (fun _ _ h => h) h
   obtain ⟨v', m, _, hR, ev⟩ := (encodes_both (w := true) (A := Inox.FMono.asmW (holdsOnly qa) Ps)
     (A' := Inox.FMono.asmW qa' P) hB hSo hF
-    (fun _ _ _ _ _ _ hr => by simp [Inox.FMono.asmW] at hr) nofun nofun
+    (fun _ _ _ _ _ _ _ hr => by simp [Inox.FMono.asmW] at hr) nofun nofun
     (fun _ _ _ _ _ _ _ _ hp hcl hkp env env' hT hΓ r hr => by
       obtain ⟨rfl, hh⟩ := asmW_holdsOnly hr
       obtain rfl := hcl hasms

@@ -67,7 +67,7 @@ theorem apply_fwd_asm (hsim : S.asms = true → ∀ {Te : Nat → Ty → Prop} {
   rw [← fapply_with] at h
   obtain ⟨v', m, hr, e⟩ := rel_apply (A := Inox.FMono.asmW (holdsOnly qa) Ps)
     (A2 := Inox.FMono.asmW qa' P) hB hSo hF
-    ⟨fun _ _ _ _ _ _ hr => by simp [Inox.FMono.asmW] at hr, fun ha _ _ _ _ _ _ _ hp hcl hkp env env' hT hΓ r hr => by
+    ⟨fun _ _ _ _ _ _ _ hr => by simp [Inox.FMono.asmW] at hr, fun ha _ _ _ _ _ _ _ hp hcl hkp env env' hT hΓ r hr => by
       have ha : S.asms = true := by simpa using ha
       obtain ⟨rfl, hh⟩ := asmW_holdsOnly hr
       obtain rfl := hcl ha
@@ -88,7 +88,7 @@ theorem apply_back_asm (hsim : S.asms = true → ∀ {Te : Nat → Ty → Prop} 
   rw [← fapply_with] at h
   obtain ⟨v, e, hr⟩ := rel_apply_back (A := Inox.FMono.asmW (holdsOnly qa) Ps)
     (A' := Inox.FMono.asmW (holdsOnly qa') P) (A2 := allHold) hB hSo hF
-    ⟨fun _ _ _ _ _ _ hr => by simp [Inox.FMono.asmW] at hr,
+    ⟨fun _ _ _ _ _ _ _ hr => by simp [Inox.FMono.asmW] at hr,
       fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ r hr => by
         obtain ⟨rfl, -⟩ := asmW_holdsOnly hr; rfl, nofun, nofun⟩
     ⟨fun _ _ _ _ hr => by simp [Inox.FMono.asmW] at hr,

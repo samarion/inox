@@ -44,6 +44,10 @@ structure FnsEncoded (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty
   congr : ∀ t k, (t, k) ∈ C.fnKinds → CongrFwd O R0.program Re.program C.names (relAt O C R0 Re)
     (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) t k
   own : ∀ i ∈ C.own, OwnedC O Re.program C.names (relAt O C R0 Re) (elemsAt C) i
+  /-- Where bodies may assume propositions, the typings of quantified parameters and the extensional
+  equalities that the encoded program reads are determined as in the input. -/
+  hyps : C.sig.asms = true → Inox.AsmConverse.Hyps O R0.program Re.program C.names (relAt O C R0 Re)
+    (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C)
 
 /-- Each function of the input of the types that quantifiers range over is equivalent to one that has
 an encoding that type checks, at `sigOf C`: the encoding is that of the value that `admissible`
@@ -81,7 +85,7 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   refine C.oneWay hok (sigOf_extends hfa) (fun L k t t' hm p hp => elemsAt_lt (hTe L k t t' hm p hp))
     hB hFn (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1)
     (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems
-    he.own fun t k hm => ?_
+    he.own (fun t k hm => ?_) he.hyps
   · simp only [FnTyping.SameFns, InputRead.program, htot]
   · have := C.admits hok hO hTW hR hne hB.erased hf
       (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by
