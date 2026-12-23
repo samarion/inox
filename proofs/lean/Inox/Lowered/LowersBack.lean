@@ -345,20 +345,16 @@ theorem cmpE_halts {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int
     fevalA Am G O Q fuel env (o a b) ≠ .OutOfFuel := by
   have hlt : fevalA Am G O Q fuel env (.LessThan a b) ≠ .OutOfFuel := by
     simp only [fevalA, hR0, hR1]
-    repeat' first | (simp; done) | contradiction | split |
-      exact absurd ‹_› (arith_lt_ne _ _) | exact absurd ‹_› (arith_le_ne _ _)
+    repeat' first | (simp; done) | contradiction | split | exact absurd ‹_› (arith_lt_ne _ _)
   have hgt : fevalA Am G O Q fuel env (.GreaterThan a b) ≠ .OutOfFuel := by
     simp only [fevalA, hR0, hR1]
-    repeat' first | (simp; done) | contradiction | split |
-      exact absurd ‹_› (arith_lt_ne _ _) | exact absurd ‹_› (arith_le_ne _ _)
+    repeat' first | (simp; done) | contradiction | split | exact absurd ‹_› (arith_lt_ne _ _)
   have hle : fevalA Am G O Q fuel env (.LessEquals a b) ≠ .OutOfFuel := by
     simp only [fevalA, hR0, hR1]
-    repeat' first | (simp; done) | contradiction | split |
-      exact absurd ‹_› (arith_lt_ne _ _) | exact absurd ‹_› (arith_le_ne _ _)
+    repeat' first | (simp; done) | contradiction | split | exact absurd ‹_› (arith_le_ne _ _)
   have hge : fevalA Am G O Q fuel env (.GreaterEquals a b) ≠ .OutOfFuel := by
     simp only [fevalA, hR0, hR1]
-    repeat' first | (simp; done) | contradiction | split |
-      exact absurd ‹_› (arith_lt_ne _ _) | exact absurd ‹_› (arith_le_ne _ _)
+    repeat' first | (simp; done) | contradiction | split | exact absurd ‹_› (arith_le_ne _ _)
   have hnot : ∀ x, fevalA Am G O Q fuel env x ≠ .OutOfFuel →
       fevalA Am G O Q fuel env (.Not x) ≠ .OutOfFuel := by
     intro x hx
