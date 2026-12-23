@@ -31,20 +31,17 @@ def inputLams (R : InputRead) : List LambdaEntry :=
     Inox.Lams.exprsLams (boundTy R) vars R.query ++ Inox.Lams.exprsLams (boundTy R) vars R.final).map
       fun (ps, b, ctx) => .LambdaEntry ps b ctx
 
-/-- The instances of the functions `calls` and of those that their bodies call. -/
-def instsOf (R : InputRead) (calls : List (Id × List Ty)) : List Inst :=
-  (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] calls).map fun
-    | (.DefinedFun g, tps, ts, u) => .Instance g tps ts u
-    | (.UninterpretedFun f, tps, ts, u) => .Interp f tps ts u
+/-- The calls in the bodies of the lambdas `Ls`. -/
+def lamCalls (R : InputRead) (Ls : List LambdaEntry) : List (Id × List Ty) :=
+  Ls.flatMap fun | .LambdaEntry _ b _ => tcCallsE R.ctors R.sorts [] b
 
-/-- The instances that the bodies of the lambdas `Ls` call. -/
-def lamInsts (R : InputRead) (Ls : List LambdaEntry) : List Inst :=
-  instsOf R (Ls.flatMap fun | .LambdaEntry _ b _ => tcCallsE R.ctors R.sorts [] b)
+/-- The functions of the input at their own type parameters. -/
+def funCalls (R0 : InputRead) : List (Id × List Ty) :=
+  R0.funs.map fun | .FunDef g tparams _ _ _ _ => (g, tparams.map .TypeParameter)
 
-/-- An instance of each function of `R0` in `Re`, at integers for the type parameters, and those that
-the bodies of these call. -/
-def funInsts (R0 Re : InputRead) : List Inst :=
-  instsOf Re (R0.funs.map fun | .FunDef g tparams _ _ _ _ => (g, tparams.map fun _ => .IntegerType))
+/-- An instance of each function of `R0` without type parameters in `Re`, and those that the bodies of
+these call. -/
+def funInsts (R0 Re : InputRead) : List Inst := instsOf Re ((funCalls R0).filter (·.2.isEmpty))
 
 /-- The kinds of the variables of `ctx` that the lambda of `ps` and `b` reads. -/
 def capturedKinds (C : Coverage) (ps : List Param) (b : Expr) (ctx : List Param) : List (Id × Kind) :=
@@ -92,7 +89,8 @@ accepts. -/
 def lamsCertOf (C : Coverage) (R0 Re : InputRead) : LamsCert :=
   let L0 := inputLams R0
   let Le := inputLams Re
-  let Gi := lamInsts R0 L0
+  -- with the functions with type parameters, whose instances `instsFitCheck` types (`genCopyCheck`)
+  let Gi := instsOf R0 (lamCalls R0 L0 ++ (funCalls R0).filter (!·.2.isEmpty))
   let Gs := Gi ++ sigInsts (inSigs C R0)
   let cert ps b ctx := (lamCertOf C R0 Gs Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩
   { entries := Le
@@ -101,6 +99,6 @@ def lamsCertOf (C : Coverage) (R0 Re : InputRead) : LamsCert :=
     poly := (L0.filter fun | .LambdaEntry ps b ctx => !entryClosed ps b ctx).map fun
       | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, entryTps R0 Gs ps b ctx, cert ps b ctx)
     inst := Gi
-    instE := lamInsts Re Le }
+    instE := instsOf Re (lamCalls Re Le) }
 
 end Inox.BagInput

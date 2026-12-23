@@ -165,8 +165,8 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Inst) (LC 
       simp only [t]
       rfl
     unfold instsFitCheck
-    rw [hm, i, u4]
-    simp only [InputRead.program, genCopyCheck_interps_enc (is := js) (js := Re.interps)]
+    simp only [hm, i, u4]
+    simp only [InputRead.program, ownInsts_interps, genCopyCheck_interps_enc (is := js) (js := Re.interps)]
     rfl
   have u6 : LC.instsE C R0 { Re with interps := js } = LC.instsE C R0 Re := rfl
   have h0 : ∀ n, checkedRanges C R0 { Re with interps := js } n = checkedRanges C R0 Re n := fun n => by
