@@ -44,7 +44,7 @@ structure Built where
 def ReadAs (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop) (ch : Value → Value)
     (bs : List Binding) (r : Id × Id × Id) (l m : Value) : Prop :=
   ∃ c θ x g sel, lookup_var bs r.2.1 = .Ok (.ADTV c θ [x]) ∧ sort_equality P c = some g ∧
-    readFn P r.2.2 = some sel ∧ readRep P sel (ch (.ADTV c θ [x])) = .Ok l ∧ RepR O P Rep g θ x m
+    ReadSel P r.2.2 sel ∧ readRep P sel (ch (.ADTV c θ [x])) = .Ok l ∧ RepR O P Rep g θ x m
 
 /-- The bodies of `Bs` have the same results, up to `E`, with the
 representations of the chosen members for the variables of their reads and with any others of the
@@ -231,7 +231,7 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
       lookup_fun (funs P) B.fn = .Ok (.FunDef g tparams params ptypes r body) ∧
         tparams.length = B.targs.length ∧
         List.Forall₂ (fun r R => ∃ s θ sel g, R = ST.rep g θ ∧
-          look (params.zip Ts) r.2.1 = some (.sh (.adt s θ)) ∧ readFn P r.2.2 = some sel ∧
+          look (params.zip Ts) r.2.1 = some (.sh (.adt s θ)) ∧ ReadSel P r.2.2 sel ∧
             RepSel P s sel g) B.reads Rs ∧
         J D O P (bind_types tparams B.targs B.tenv) ((B.reads.map (·.1) ++ params).zip (Rs ++ Ts))
           B.body U ∧ U.Plain ∧
@@ -258,7 +258,7 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
       obtain ⟨r1, r2⟩ := ih _ h3
       obtain ⟨s, θ, sel, g, rfl, e1, e2, e3⟩ := h1
       obtain ⟨c, θ', x, g', sel', e4, e5, e6, e7, e8⟩ := h2
-      rw [e2] at e6; cases e6
+      cases readSel_unique e2 e6
       obtain ⟨i, e9, e10⟩ := look_bind hlen e1 hbs e4
       have ha := alike_chosen hch e3 (hgood i s θ _ e9 e10)
       obtain ⟨c', d', x', y, e11, e12, e13, e14, r⟩ := r_rep_of hO e3
@@ -325,7 +325,7 @@ variable (P : Program) (dc : Decls)
 
 /-- The type of the variable that stands for a read of a parameter, by the types `Γ` of these. -/
 def readType (Γ : List (Id × ST)) (r : Id × Id × Id) : Option ST :=
-  match look Γ r.2.1, readB P r.2.2 with
+  match look Γ r.2.1, readSelB P r.2.2 with
   | some (.sh (.adt s θ)), some sel => match Decls.rep P s with
     | some (sel', g) => if sel' = sel then some (.rep g θ) else none
     | none => none
@@ -358,7 +358,7 @@ variable {P} {dc}
 
 theorem readTs_ok {Γ : List (Id × ST)} : ∀ {rs : List (Id × Id × Id)} {Rs : List ST},
     readTypes P Γ rs = some Rs → List.Forall₂ (fun r R => ∃ s θ sel g, R = ST.rep g θ ∧
-      look Γ r.2.1 = some (.sh (.adt s θ)) ∧ readFn P r.2.2 = some sel ∧ RepSel P s sel g) rs Rs
+      look Γ r.2.1 = some (.sh (.adt s θ)) ∧ ReadSel P r.2.2 sel ∧ RepSel P s sel g) rs Rs
   | [], _, h => by cases h; exact .nil
   | r :: rs, _, h => by
     simp only [readTypes] at h
@@ -372,7 +372,7 @@ theorem readTs_ok {Γ : List (Id × ST)} : ∀ {rs : List (Id × Id × Id)} {Rs 
     next sel' g e3 =>
     split at h1 <;> cases h1
     next e =>
-    exact ⟨s, θ, sel, g, rfl, e1, (readB_eq _).symm.trans e2, e ▸ rep_ok e3⟩
+    exact ⟨s, θ, sel, g, rfl, e1, readSelB_iff.mp e2, e ▸ rep_ok e3⟩
 
 end
 

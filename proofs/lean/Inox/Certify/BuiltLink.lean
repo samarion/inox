@@ -35,15 +35,18 @@ open Inox.Quotient (HasE Built BuiltWith ReadAs TypedArgs Within Veq cmpT readB 
 
 /-! ## The bodies with variables for their reads -/
 
-/-- The calls of the functions `gs` on variables of `xs` that are no part of a function value: the
-function, its type arguments and the variable of each. -/
-def paramReads (gs xs : List Id) : Nat → Expr → List (Id × List Ty × Id)
+/-- The calls of the functions `gs` on variables of `xs`, and the selections of the fields `ss` of these,
+that are no part of a function value: the function or the field, its type arguments and the variable of
+each. -/
+def paramReads (gs ss xs : List Id) : Nat → Expr → List (Id × List Ty × Id)
   | 0, _ => []
   | n + 1, e =>
-    let go (es : List Expr) := es.flatMap (paramReads gs xs n)
+    let go (es : List Expr) := es.flatMap (paramReads gs ss xs n)
     match e with
     | .FunctionInvocation g tps [.Variable x] =>
       if gs.contains g && xs.contains x then [(g, tps, x)] else []
+    | .ADTSelector (.Variable x) f =>
+      if ss.contains f && xs.contains x then [(f, [], x)] else []
     | .FunctionInvocation _ _ es | .ADT _ _ es | .UninterpretedCall _ _ es => go es
     | .Let _ v b => go [v, b]
     | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => go [a]
@@ -60,6 +63,10 @@ def nameReads (rs : NamedReads) : Nat → Expr → Expr
     match e with
     | .FunctionInvocation g tps [.Variable x] =>
       match rs.find? fun r => r.1.2 == (x, g) && tysEqB r.2 tps with
+      | some r => .Variable r.1.1
+      | none => e
+    | .ADTSelector (.Variable x) f =>
+      match rs.find? fun r => r.1.2 == (x, f) && r.2.isEmpty with
       | some r => .Variable r.1.1
       | none => e
     | .FunctionInvocation g tps es => .FunctionInvocation g tps (es.map go)
@@ -98,7 +105,7 @@ variable (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List Id)
 /-- The quotient that a function `g` reads the representation of, of the kind `k`, on a value of the
 datatype `sd` of the link. -/
 def readClass (g sd : Id) : Option (ClassSig × LK) :=
-  match readB R.program g with
+  match Inox.Quotient.readSelB R.program g with
   | some sel => Q.abs.findSome? fun e =>
     match classAt R r L Q es W e, L.ctorKinds R e.1 e.2.1, lookup_ctor R.ctors e.1 with
     | some q, some (s, [k]), .Ok (.Constructor _ _ [.Param sel' _]) =>
@@ -140,7 +147,7 @@ def builtAt (g : Id) : Option BuiltSig :=
     | .Ok (.FunDef f' tparams xs pts ret body), some (_, ks, k) =>
       let θ := o.getD []
       let Θ := tparams.zip θ
-      let calls := (paramReads Q.readFns xs 1000 body).foldl (fun acc c =>
+      let calls := (paramReads Q.readFns Q.sels xs 1000 body).foldl (fun acc c =>
         if acc.any fun d => d.1 == c.1 && d.2.2 == c.2.2 && tysEqB d.2.1 c.2.1 then acc else acc ++ [c]) []
       let rds := builtReads R r L Q es W xs ks calls
       let rs : NamedReads := rds.map fun rd => ((rd.z, rd.x, rd.g), rd.tps)
@@ -160,7 +167,7 @@ def builtAt (g : Id) : Option BuiltSig :=
             tysEqB (pts.map (Inox.Lowered.tyAt Θ)) Ts && closedTys Ts && simpleA Ts &&
             Ts.all (fun U => detB (inList (quotInsts R L)) U && flatTyB (pSs P) U) &&
             closedTy (Inox.Lowered.tyAt Θ ret) && cmpT (cmpSorts P) false (Inox.Lowered.tyAt Θ ret) &&
-            (readNamed rs named).any (Inox.Lowered.exprEq 1000 · body) && readsApart rs &&
+            (readNamed P rs named).any (Inox.Lowered.exprEq 1000 · body) && readsApart rs &&
             decide (rds.map (·.x)).Nodup &&
             (callIds named).all (fun g' => (readB P g').isNone && !isRepB P g') &&
             lowersCheck ((L.sig R).at Θ) 1000 Γ named e' k &&
@@ -198,13 +205,13 @@ theorem readRep_ctor {P : Program} {sel k s c f : Id} {T : Ty} {θ : List Ty} {x
 /-- What `readClass` gives. -/
 theorem readClass_spec {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es W : List Id} {g sd : Id}
     {q : ClassSig} {k : LK} (h : readClass R r L Q es W g sd = some (q, k)) :
-    ∃ sel e, readFn R.program g = some sel ∧ e ∈ Q.abs ∧ classAt R r L Q es W e = some q ∧
+    ∃ sel e, Inox.Quotient.ReadSel R.program g sel ∧ e ∈ Q.abs ∧ classAt R r L Q es W e = some q ∧
       L.ctorKinds R e.1 e.2.1 = some (sd, [k]) ∧
       ∃ k' s' T, lookup_ctor R.ctors e.1 = .Ok (.Constructor k' s' [.Param sel T]) := by
   unfold readClass at h
   split at h
   · next sel hs =>
-    rw [Inox.Quotient.readB_eq] at hs
+    rw [Inox.Quotient.readSelB_iff] at hs
     obtain ⟨e, he, h⟩ := List.exists_of_findSome?_eq_some h
     split at h
     · next q' s k' _ _ sel' _ h1 h2 h3 =>
@@ -521,7 +528,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
       (by simpa using hlv.2.symm) hvE
   -- the body with variables for the reads
   let B : Built := { fn := L.fn h0, targs := tps1, tenv, reads := rds.map fun rd => (rd.z, rd.x, rd.g), body := named }
-  have hnamed : readNamed (rds.map fun rd => ((rd.z, rd.x, rd.g), rd.tps)) named = some body := by
+  have hnamed : readNamed R.program (rds.map fun rd => ((rd.z, rd.x, rd.g), rd.tps)) named = some body := by
     obtain ⟨b1, h1, h2⟩ := (by simpa only [Option.any_eq_true] using c19)
     rw [h1, Inox.Lowered.exprEq_eq _ _ _ h2]
   have hap : ∀ r1 ∈ rds.map (fun rd => ((rd.z, rd.x, rd.g), rd.tps)),
@@ -562,7 +569,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
       obtain ⟨x, rfl⟩ := class_value H b2 b3 d3
       rw [lookup_bind_get c9 hbs _ _ _ hx d1] at hu
       cases hu
-      cases b1.symm.trans hsel
+      cases Inox.Quotient.readSel_unique b1 hsel
       obtain ⟨_, _, _, _, f, _, he, -, -, h3, -⟩ := classAt_spec b2
       exact ⟨x, readRep_ctor (by rw [he]; exact h3) b4⟩)
     (List.forall₂_map_left_iff.mpr m1) hbl hbm ((lowers_sound _ _).1 _ _ _ _ c23) hE (hTy bm) hc1
