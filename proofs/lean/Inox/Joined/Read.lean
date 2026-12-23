@@ -1039,6 +1039,9 @@ def argK (τ : List (Id × Id)) (ds : Insts) (cg : List (Ty × Id)) : Ty → LK
   | .FunctionType As B => match fnTyGraph cg (.FunctionType As B) with
     | some h => .code h
     | none => .any
+  | .PiType ps B => match fnTyGraph cg (.PiType ps B) with
+    | some h => .code h
+    | none => .any
   | .RefinementType _ T _ => argK τ ds cg T
   | .TupleType Ts => .tuple (argKs τ ds cg Ts)
   | .SetType E => (ekOf τ ds (.SetType E)).getD (.mset (some (erase E)) (argK τ ds cg E))
@@ -1061,7 +1064,25 @@ def paramKind (τ : List (Id × Id)) (ds : Insts) (fg cg : List (Ty × Id)) (T :
     | none => match fnTyGraph cg T with
       | some h => .code h
       | none => .any
+  | .PiType ps _ => match fnTyGraph fg T with
+    | some h => .fn h ps.length
+    | none => match fnTyGraph cg T with
+      | some h => .code h
+      | none => .any
   | T => argK τ ds cg T
+
+/-- `paramKind` of a type of function values, dependent or not. -/
+theorem paramKind_arrow {τ : List (Id × Id)} {ds : Insts} {fg cg : List (Ty × Id)} {T : Ty}
+    (h : isArrow T = true) : ∃ n, paramKind τ ds fg cg T = match fnTyGraph fg T with
+      | some h => .fn h n
+      | none => match fnTyGraph cg T with
+        | some h => .code h
+        | none => .any := by
+  unfold isArrow at h
+  split at h
+  · exact ⟨_, rfl⟩
+  · exact ⟨_, rfl⟩
+  · cases h
 
 mutual
 /-- The kind of the result of the type `U` of a function value: that of its values (`valK`),

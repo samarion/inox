@@ -365,22 +365,39 @@ theorem resTy_vk (hM : dataMapOk cs ss K D M = true)
       (ps := ps) (b := b) (e := e) rfl
     simp only [resKind, valK, lowC, canonD, h1]
     exact vk_any_of_vr h2
-  | .IntegerType, T', r, h, hr | .BooleanType, T', r, h, hr | .StringType, T', r, h, hr => by
+  | .IntegerType, T', r, h, hr | .BooleanType, T', r, h, hr => by
     cases hr
     simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]
     exact ⟨⟨_, rfl⟩, rfl⟩
+  | .StringType, T', r, h, hr => by
+    cases hr with
+    | str hr =>
+      simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]
+      exact ⟨⟨_, rfl, hr⟩, rfl⟩
   | .RealType, T', r, h, hr => by
-    cases hr
-    simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]
-    exact ⟨⟨_, _, rfl⟩, rfl⟩
+    cases hr with
+    | real hr =>
+      obtain ⟨q, rfl, rfl⟩ := hr
+      simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]
+      exact ⟨⟨_, _, rfl, rat_canon q⟩, rfl⟩
   | .BVType sg w, T', r, h, hr => by
-    cases sg <;> cases hr <;>
+    cases hr with | bv hr =>
+    cases sg <;>
       simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV, VK, ↓reduceIte,
         Bool.false_eq_true]
-    · exact ⟨⟨_, rfl⟩, trivial⟩
-    · exact ⟨_, rfl, rfl⟩
-  | .CharType, T', r, h, hr | .UnitType, T', r, h, hr | .FPType _ _, T', r, h, hr
-  | .RoundingModeType, T', r, h, hr => by
+    · exact ⟨⟨_, rfl, hr⟩, trivial⟩
+    · exact ⟨_, rfl, rfl, hr⟩
+  | .CharType, T', r, h, hr => by
+    cases hr with
+    | char hr =>
+      simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]
+      exact ⟨_, rfl, rfl, by decide, hr.1, hr.2⟩
+  | .FPType _ _, T', r, h, hr => by
+    cases hr with
+    | fp hr hc =>
+      simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]
+      exact ⟨_, rfl, rfl, hr, hc⟩
+  | .UnitType, T', r, h, hr | .RoundingModeType, T', r, h, hr => by
     cases hr
     simp [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV, VK]
   | .BagType _, T', r, h, _ | .PropType, T', r, h, _ | .SigmaType _ _, T', r, h, _ => by

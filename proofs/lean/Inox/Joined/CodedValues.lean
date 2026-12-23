@@ -482,6 +482,17 @@ theorem coded_of_argN
     refine .fn (h.imp And.left fun ⟨qs, h⟩ => ⟨_, qs, h⟩) (codeOf_erase ?_ hj)
     simp only [Link.dTy, hT', Option.getD_some, he]
     simp only [erase, erase_all_erase_all, erase_erase]
+  | .PiType qs B, hT, x, a, tx, h1 => by
+    simp only [Link.argN, Option.isSome_iff_exists] at hT
+    obtain ⟨g, hg⟩ := hT
+    simp only [argK, hg] at h1
+    obtain ⟨Ts', U', hT', he, -⟩ := fnTyGraph_cg hg
+    simp only [erase, Inox.QEquiv.erase_params_eq_all] at tx ⊢
+    obtain ⟨ps, b, e, rfl⟩ := tcv_closure tx
+    obtain ⟨j, hj, h⟩ := vk_codeOf (.inl rfl) h1
+    refine .fn (h.imp And.left fun ⟨qs, h⟩ => ⟨_, qs, h⟩) (codeOf_erase ?_ hj)
+    simp only [Link.dTy, hT', Option.getD_some, he]
+    simp only [erase, Inox.QEquiv.erase_params_eq_all, erase_all_erase_all, erase_erase]
   | .RefinementType _ T _, hT, x, a, tx, h1 => by
     simp only [Link.argN] at hT
     simp only [argK] at h1
@@ -521,7 +532,7 @@ theorem coded_of_argN
   | .CharType, hT, x, a, tx, h1 | .RealType, hT, x, a, tx, h1 | .StringType, hT, x, a, tx, h1
   | .FPType _ _, hT, x, a, tx, h1 | .RoundingModeType, hT, x, a, tx, h1
   | .BVType _ _, hT, x, a, tx, h1 | .TypeParameter _, hT, x, a, tx, h1
-  | .BagType _, hT, x, a, tx, h1 | .PropType, hT, x, a, tx, h1 | .PiType _ _, hT, x, a, tx, h1
+  | .BagType _, hT, x, a, tx, h1 | .PropType, hT, x, a, tx, h1
   | .SigmaType _ _, hT, x, a, tx, h1 => by
     simp only [Link.argN] at hT
     exact coded_of_argL (P := R.program) hS (fun _ h => h) _ hT tx h1
@@ -589,7 +600,7 @@ theorem lowDecides_coded {D : List Data} (hD : DataOk D) {S : List Id}
 that no dispatcher of the link applies the values of, such as one of tuples or of data with function
 values in it, at whose lowering the typing symbol of the type is `true`, is of the type, or one of
 the function values in it is lowered to an integer that is the code of none. -/
-theorem param_typed_coded {s : Bool} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
+theorem param_typed_coded {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT : DCodes}
@@ -601,7 +612,7 @@ theorem param_typed_coded {s : Bool} {R : InputRead} {L : Link} {D : List Data} 
       VK K (codesT O R.program cd) k' u u' → HasV D u' A)
     {v v' : Value} (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
     (hv' : HasV D v' A) (hd : Coded O R.program cd K CT (erase T) v v')
-    (ho : s = true → ¬ OpenNear D O R.program K (codesT O R.program cd) (.Env [] vars) k T v')
+    (ho : s.opn = true → ¬ OpenNear D O R.program K (codesT O R.program cd) (.Env [] vars) k T v')
     (h : typingGB s D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T
       [v'] = .Ok (.BoolV true)) :
     O.has_type R.program (.Env [] vars) v T = true ∨ DfltIn O R.program cd (erase T) v v' := by
@@ -612,7 +623,7 @@ theorem param_typed_coded {s : Bool} {R : InputRead} {L : Link} {D : List Data} 
 
 /-- `param_typed_coded` for data of the sorts of the link whose fields of function values each have a
 dispatcher (`Link.cloArg`), at the codes of the link: they are those of the types of the fields. -/
-theorem param_typed_data {s : Bool} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
+theorem param_typed_data {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
@@ -646,7 +657,7 @@ theorem param_typed_data {s : Bool} {R : InputRead} {L : Link} {D : List Data} (
 
 /-- `param_typed_coded` for the types that the link applies function values to (`Link.argN`), at the
 codes of the link: tuples, data, sets and maps of function values that have a dispatcher each. -/
-theorem param_typed_arg {s : Bool} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
+theorem param_typed_arg {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
@@ -662,7 +673,7 @@ theorem param_typed_arg {s : Bool} {R : InputRead} {L : Link} {D : List Data} (h
     (hv' : HasV D v' A)
     (hvk : VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.ds R) (L.cg R) T) v v'
       (linkCT O cd R L))
-    (ho : s = true → ¬ OpenNear D O R.program (L.sig R).cmap (codesT O R.program cd) (.Env [] vars)
+    (ho : s.opn = true → ¬ OpenNear D O R.program (L.sig R).cmap (codesT O R.program cd) (.Env [] vars)
       (argK L.τ (L.ds R) (L.cg R) T) T v')
     (h : typingGB s D O R.program (L.sig R).cmap (L.fnCodes O cd R (codesT O R.program cd) T)
       (.Env [] vars) (argK L.τ (L.ds R) (L.cg R) T) T [v'] = .Ok (.BoolV true)) :

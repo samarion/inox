@@ -52,9 +52,11 @@ theorem totalFns_program (R : InputRead) : totalFns R.program = R.total := by
 theorem fnPar_isFnTy {L : Link} {R : InputRead} {T : Ty} (h : L.fnPar R T = true) :
     isFnTy T = true := by
   simp only [Link.fnPar, Bool.or_eq_true] at h
-  obtain ⟨_, _, h⟩ : ∃ As B, baseTy T = .FunctionType As B :=
+  have h : isArrow (baseTy T) = true :=
     h.elim (fun h => (fnArg_spec h).2) fun h => (fnArg_spec h).2
-  rw [← isFnTy_baseTy, h]; rfl
+  rw [← isFnTy_baseTy]
+  generalize baseTy T = U at h
+  cases U <;> simp_all [isArrow, isFnTy]
 
 /-- The strict symbols: those of function types that guard the results of an uninterpreted
 function. -/
@@ -126,8 +128,7 @@ theorem parKind_eq {L : Link} {R : InputRead} {b : Bool} {T : Ty} (h : L.refPar 
     · simp only [Link.argC, Bool.and_eq_true, Bool.not_eq_true'] at h
       rw [Link.parKind, paramKind_argK h.1, paramKind_argK (by rw [isFnTy_baseTy]; exact h.1),
         argK_baseTy]
-    · cases T <;> simp at h
-      rfl
+    · cases T <;> simp [isArrow] at h <;> rfl
 
 /-- A parameter of `Link.refPar` is of a type of arguments of function values, without its
 refinements. -/
@@ -193,7 +194,7 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
         (linkCT O cd R L) →
       (∀ t, some t ∈ ts → ∀ g k T, L.tys.find? (·.1 == t) = some (g, k, T) →
         (isFnTy T = true → L.opn R t = false) ∧
-        G t = some (typingGB (L.opn R t) D O R.program (L.sig R).cmap
+        G t = some (typingGB (L.mng R t) D O R.program (L.sig R).cmap
           (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T)) →
       ∃ gs, Inox.Lowered.GuardVals G ts vs' gs ∧ (gs.all id = true → ∀ E,
         O.params_have_types R.program (.Env [] E) vs ps = true)
@@ -241,9 +242,9 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
         rw [hCU, typingGB_alpha hTW hal fun hs => by
           cases hU : isFnTy U with
           | false => rfl
-          | true => rw [hop hU] at hs; cases hs] at hgt
+          | true => rw [show (L.mng R t).opn = L.opn R t from rfl, hop hU] at hs; cases hs] at hgt
         classical
-        obtain ⟨b, hbv⟩ : ∃ b, typingGB (L.opn R t) D O R.program (L.sig R).cmap
+        obtain ⟨b, hbv⟩ : ∃ b, typingGB (L.mng R t) D O R.program (L.sig R).cmap
           (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T [v'] = .Ok (.BoolV b) :=
           ⟨_, rfl⟩
         refine ⟨b :: gs, ⟨⟨_, hgt, hbv⟩, hgs⟩, fun h E => ?_⟩
@@ -259,16 +260,17 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
           have hop := hop (by
             obtain ⟨g1, hg1⟩ := Option.isSome_iff_exists.mp hg0
             rw [hfU]; exact isFnTy_of_graph hg1)
-          rw [hop] at hbv
           exact param_typed_fn hO hTW (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
-            hC (lamGt_ok R _) hks (totalFns_program R ▸ hct) hg0 hkT (hfv hfp hat []) hk (fun h => by cases h) hbv
+            hC (lamGt_ok R _) hks (totalFns_program R ▸ hct) hg0 hkT (hfv hfp hat []) hk
+            (fun h => by rw [show (L.mng R t).opn = L.opn R t from rfl, hop] at h; cases h) hbv
         · have hcs := hA T List.mem_cons_self hdt hn
           simp only [Link.decTy, Bool.and_eq_true] at hdt
           have hkd : L.parKind R T = valK L.τ (L.ds R) T := by
             rw [Link.parKind, argL_paramKind (argL_baseTy hdt.1), valK_baseTy]
           rw [hkd] at hk hbv
-          rw [fnCodes_none (fnTyGraph_noFn (argL_isFnTy hdt.1)), typingGB_eq (argL_isFnTy hdt.1)] at hbv
+          rw [fnCodes_none (fnTyGraph_noFn (argL_isFnTy hdt.1))] at hbv
+          have hbv := typingGS_of_typingGB hbv
           by_cases hcl : collTy R.funs R.ctors R.sorts T = true
           · exact coll_param_typed hO hTW (dsIn_link L R) (richIn_link L R fun _ h => h)
               (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) (fun _ h => h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv

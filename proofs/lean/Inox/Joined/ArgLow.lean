@@ -1188,9 +1188,9 @@ theorem argL_argK {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     simp only [argK, valK, ekOf, hk, hw, Option.getD_some]
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _
-  | .ADTType _ _, _ | .BagType _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ => by
+  | .ADTType _ _, _ | .BagType _, _ | .PropType, _ | .SigmaType _ _, _ => by
     simp only [argK]
-  | .FunctionType _ _, h => by simp [argL] at h
+  | .FunctionType _ _, h | .PiType _ _, h => by simp [argL] at h
 /-- `argL_argK` of each type. -/
 theorem argLs_argKs {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     {fo : Ty → Bool} {cg : List (Ty × Id)} : ∀ {Ts : List Ty}, argLs S A τ ds fo Ts = true →

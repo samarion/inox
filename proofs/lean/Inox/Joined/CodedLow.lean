@@ -166,10 +166,10 @@ theorem low_scalar {v a : Value} (hp : IsPrim v = true) (h : VK K C k v a CT) : 
   | fn => simp only [VK] at h; obtain ⟨_, _, h, -⟩ := h; cases h; simp [IsPrim] at hp
   | prim | int | bool | bv | real | str => simp only [VK] at h; exact .inl h.2
   | wrap => simp only [VK] at h; obtain ⟨i, t, rfl, rfl⟩ := h; exact .inr ⟨_, _, rfl⟩
-  | char => simp only [VK] at h; obtain ⟨i, rfl, rfl⟩ := h; exact .inr rfl
+  | char => simp only [VK] at h; obtain ⟨i, rfl, rfl, -⟩ := h; exact .inr rfl
   | unit => simp only [VK] at h; obtain ⟨rfl, rfl⟩ := h; exact .inr rfl
-  | sbv => simp only [VK] at h; obtain ⟨i, rfl, rfl⟩ := h; exact .inr ⟨rfl, rfl⟩
-  | fp => simp only [VK] at h; obtain ⟨i, rfl, rfl⟩ := h; exact .inr rfl
+  | sbv => simp only [VK] at h; obtain ⟨i, rfl, rfl, -⟩ := h; exact .inr ⟨rfl, rfl⟩
+  | fp => simp only [VK] at h; obtain ⟨i, rfl, rfl, -⟩ := h; exact .inr rfl
   | rm => simp only [VK] at h; obtain ⟨i, rfl, rfl⟩ := h; exact .inr rfl
   | tuple | tupd | mset | mmap => cases v <;> simp [IsPrim] at hp <;> simp [VK] at h
 

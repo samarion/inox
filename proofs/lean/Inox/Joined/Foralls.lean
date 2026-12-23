@@ -3785,7 +3785,10 @@ def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Boo
   L.mg.all (fun m => m.h != g && m.c != g) && L.cs.all (·.1 != g) && L.fps.all (·.1 != g) &&
   (L.lm.lookup g).isNone && (L.lc.lookup g).isNone && (L.lf.lookup g).isNone &&
   L.φ.all (·.2 != g) &&
-  r.equations.all (fun e => (sigOf e).name != g)
+  r.equations.all (fun e => (sigOf e).name != g) &&
+  (match L.symTy R T with
+    | some A => (freeSigs r).all fun s => s.name != g || tysEqB (s.params.map Prod.snd) [A]
+    | none => true)
 
 /-- The typing symbols of the link that guard the quantifiers of the query (`GuardsOk`): the values
 that such a symbol holds of are typed in the program of the query. This leaves out the symbols at

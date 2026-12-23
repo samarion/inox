@@ -2053,6 +2053,7 @@ such types, sets of them, and maps of primitive keys to them, where the kinds of
 their classes (`classOk`). -/
 def Link.argN (L : Link) (R : InputRead) : Ty → Bool
   | .FunctionType As B => (fnTyGraph (L.cg R) (.FunctionType As B)).isSome
+  | .PiType ps B => (fnTyGraph (L.cg R) (.PiType ps B)).isSome
   | .RefinementType _ T _ => L.argN R T
   | .TupleType Ts => L.argNs R Ts
   | .SetType E => L.argP R (.SetType E) || (ekOf L.τ (L.ds R) (.SetType E)).isNone &&
@@ -2099,27 +2100,16 @@ theorem primKeyTy_spec {T : Ty} (h : primKeyTy T = true) :
     primElTy T = true ∧ ∀ cs ss, argTyOk cs ss T = true := by
   cases T <;> simp_all [primKeyTy, primElTy, argTyOk, argTyOk0]
 
-/-- A type of keys of maps whose values of its kind are the same where they are the same SMT value:
-a real or a string of the kind may be no value of the type, and share the SMT value of one. -/
-def injKeyTy : Ty → Bool
-  | .IntegerType | .BooleanType => true
-  | .BVType s w => !s && decide (0 < w)
-  | _ => false
-
-theorem injKeyTy_prim {T : Ty} (h : injKeyTy T = true) : primKeyTy T = true := by
-  cases T <;> simp_all [injKeyTy, primKeyTy, primElTy]
-
 /-- The types of sets and maps that the typing symbols of the query decide at their lowerings: of
-primitive elements, maybe refined, keys of `injKeyTy`, without refinements, as the SMT value of a
-map says nothing of a key of the default, and refinements of such types by predicates that type
-check. -/
+primitive elements, maybe refined, primitive keys without refinements, as the SMT value of a map says
+nothing of a key of the default, and refinements of such types by predicates that type check. -/
 def collTy (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .RefinementType x B p => collTy fs cs ss B &&
     match tcE cs ss (gtOf fs cs ss p) [] [(x, B)] p with
     | some .BooleanType => true
     | _ => false
   | .SetType E => primElTy E
-  | .MapType K V => injKeyTy K && primElTy V
+  | .MapType K V => primKeyTy K && primElTy V
   | _ => false
 
 /-- The types of sets and maps without refinements. -/
@@ -2144,17 +2134,11 @@ def Link.decTy (L : Link) (R : InputRead) (T : Ty) : Bool :=
 /-- A type of a parameter of function values whose arguments are function values that a graph
 of `fg` applies: a type of function values, of any parameters and result. -/
 def fnArg (fg : List (Ty × Id)) (T : Ty) : Bool :=
-  (fnTyGraph fg T).isSome && T matches .FunctionType _ _
+  (fnTyGraph fg T).isSome && isArrow T
 
 theorem fnArg_spec {fg : List (Ty × Id)} {T : Ty} (h : fnArg fg T = true) :
-    (∃ g, fnTyGraph fg T = some g) ∧ ∃ As B, T = .FunctionType As B := by
-  unfold fnArg at h
-  simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
-  refine ⟨h.1, ?_⟩
-  have h2 := h.2
-  split at h2
-  · next As B => exact ⟨As, B, rfl⟩
-  · cases h2
+    (∃ g, fnTyGraph fg T = some g) ∧ isArrow T = true := by
+  simpa only [fnArg, Bool.and_eq_true, Option.isSome_iff_exists] using h
 
 /-- The function values of the type `T`, up to its refinements, are applied by a function of the
 link: a graph of `fg`, or a dispatcher of their codes (`cg`). -/
@@ -2261,6 +2245,36 @@ these refinements hold only of arguments that are of the types of the parameters
 def Link.opn (L : Link) (R : InputRead) (t : Id) : Bool :=
   !((L.tys.find? (·.1 == t)).any fun (_, _, T) => isFnTy T) ||
     !R.unintTys.any fun (f, _) => (L.uguardOf R f).any (·.contains (some t))
+
+mutual
+/-- The type `T` is one of maps of keys that are or hold sets or maps, or of sets, tuples and maps of
+such values: two such keys are of one SMT value where they have the same members, if they store the
+same types too. -/
+def collKeys (ss : List ADTSort) (tc : List Id) : Ty → Bool
+  | .MapType A B => !tcvTy ss tc (erase A) || collKeys ss tc B
+  | .SetType A => collKeys ss tc A
+  | .TupleType Ts => collKeyss ss tc Ts
+  | .RefinementType _ T _ => collKeys ss tc T
+  | _ => false
+/-- `collKeys` of one of the types. -/
+def collKeyss (ss : List ADTSort) (tc : List Id) : List Ty → Bool
+  | [] => false
+  | T :: Ts => collKeys ss tc T || collKeyss ss tc Ts
+end
+
+/-- The type of the parameter of the typing symbol of the type `T`, where the symbol says that the
+lowerings that it holds of are of this type (`Mng.ty`): for the types of `collKeys`. -/
+def Link.symTy (L : Link) (R : InputRead) (T : Ty) : Option Ty :=
+  if collKeys R.sorts (tcvSorts R.ctors R.sorts) T then some (lowTy L.τs L.μ T) else none
+
+/-- What the typing symbol `t` of the query means (`typingGB`). -/
+def Link.mng (L : Link) (R : InputRead) (t : Id) : Mng :=
+  ⟨L.opn R t, (L.tys.find? (·.1 == t)).bind fun (_, _, T) => L.symTy R T⟩
+
+theorem mng_ty {L : Link} {R : InputRead} {t t' : Id} {k : LK} {T A : Ty}
+    (hf : L.tys.find? (·.1 == t) = some (t', k, T)) (h : (L.mng R t).ty = some A) :
+    L.symTy R T = some A := by
+  simpa only [Link.mng, hf, Option.bind_some] using h
 
 /-- The typing symbols of the link that are also `true` of the function values whose typing isn't
 determined to fail (`Link.opn`). -/
@@ -2637,7 +2651,7 @@ the link applies (`Link.fnPar`). Where the function gives function values, as `a
 applications take its parameters with their refinements (`plainTy`), so that a type of function values
 has none. -/
 def Link.refPar (L : Link) (R : InputRead) (arrow : Bool) (T : Ty) : Bool :=
-  L.argC R T || L.fnPar R T && (!arrow || (T matches .FunctionType _ _))
+  L.argC R T || L.fnPar R T && (!arrow || isArrow T)
 
 /-- The uninterpreted functions of the input without type parameters whose results are refined,
 of parameters of types of `Link.refPar`, whose refinements, if any, have

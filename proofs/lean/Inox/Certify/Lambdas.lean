@@ -165,13 +165,14 @@ def srcFun (R : InputRead) (f : Id) : Option (List Id × Expr) :=
 
 /-- The expression of the input that the expression `e` of the query may be the lowering of: its
 variables are those that the link matches with those of `e`, and the functions that it calls are
-those that the link lowers to the functions that `e` calls, where `pre`, `ctx` and `S` are those of
-the link and `fs` the functions of the input. It is only a candidate, which `capExprB` checks. -/
-def unlink (pre : Id → Option Id) (ctx : Id → Option (Expr × LK)) (S : LSig) (fs : List FunDef) :
-    Nat → Expr → Expr
+those that the link lowers to the functions that `e` calls, where `pre` and `ctx` are those of the
+link and `fn` gives the function of the input and its type arguments for each function of the
+query. It is only a candidate, which `capExprB` checks. -/
+def unlink (pre : Id → Option Id) (ctx : Id → Option (Expr × LK))
+    (fn : Id → Option (Id × List Ty)) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, e =>
-    let re := unlink pre ctx S fs n
+    let re := unlink pre ctx fn n
     let var (y : Id) : Expr := .Variable ((pre y).getD y)
     match e with
     | .Variable y => var y
@@ -194,8 +195,8 @@ def unlink (pre : Id → Option Id) (ctx : Id → Option (Expr × LK)) (S : LSig
     | .Or es => .Or (es.map re)
     | .IfExpr c a b => .IfExpr (re c) (re a) (re b)
     | .FunctionInvocation g _ es =>
-      match fs.find? fun | .FunDef f _ _ _ _ _ => (S.funs f).any (·.1 == g) with
-      | some (.FunDef f _ _ _ _ _) => .FunctionInvocation f [] (es.map re)
+      match fn g with
+      | some (f, tps) => .FunctionInvocation f tps (es.map re)
       | none => e
     | e => e
 
@@ -205,7 +206,8 @@ matches with one of the input, or a tuple of such variables. -/
 def capExprB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (k : LK) (T : Ty) (u : SmtTerm) : Bool :=
   let e' := Inox.Bridge.backG ((D.filter (·.tuple)).map fun d => nm d.name) {} [] u
-  let e := unlink L.pre (L.ctx R) (L.sig R) R.funs 1000 e'
+  let e := unlink L.pre (L.ctx R) (fun g => (L.φ.find? (·.2 == g)).map fun (h, _) =>
+    (L.fn h, (L.θs.lookup h).getD [])) 1000 e'
   decide (tr D S Γ e' = u) &&
     (match infer D S Γ e' with
       | some k' => tyBeq k'.ty T

@@ -208,8 +208,7 @@ theorem tup_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
   | .SigmaType _ _, _, v, h, hv => by
     obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.mp (by simpa only [tupPrim] using h)
     obtain ⟨h1, h2⟩ := collPrim_has (T := F) (Cd := Cd) hp hv
-    have hP : IsPrim v = true := by
-      cases p <;> simp only [PK.ofV] at h2 <;> obtain ⟨_, _, rfl⟩ := h2 <;> rfl
+    have hP : IsPrim v = true := isPrim_ofV h2
     refine ⟨h1, ?_, fun v' hr => any_prim hr hP, has_type_of_hasV_prim hO (collPrim_spec hp).1 hv⟩
     exact vk_primLike (PK.lk_primLike p) h1
 /-- `tup_self` of each value. -/
@@ -268,7 +267,7 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (hTW : O.TypingWF Ps) {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
     {S : LSig} {C : Codes} {C' : Ty → Codes} {Cd : Id → Value → Prop} {CT : DCodes}
     {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
-    {opn : Id → Bool}
+    {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) →
       G g = some (typingGB (opn g) D O Ps S.cmap (C' T1) (.Env [] []) k1 T1))
     (hg : tyGuard tys T g = true) (hcl : closedIn 100 [] T = true)
