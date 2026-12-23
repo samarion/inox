@@ -125,7 +125,7 @@ theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
     (hFo : FoData (dataOf r))
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     {Pq : Program} (hcalls : CallsOk G O Pq (dataOf r) (sigsR r) 1 M)
     {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
@@ -186,10 +186,10 @@ theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
   rcases symCall_ok (c := linkBuild R r L V) (P := R.program) hGg hcalls
     (List.mem_of_find?_eq_some hs) hprop hA hwA he with hn | hb
   · exact .inl ⟨_, List.mem_append_right _ List.mem_cons_self, hn⟩
-  have hty : (L.mng R s.name).ty = some A := by
+  have hty : (L.mngC O (linkCd O R.program) R s.name).ty = some A := by
     obtain ⟨A', hA', hAA⟩ := (Option.any_eq_true ..).mp hsy
     rw [hname]
-    simp only [Link.mng, hf, Option.bind_some, hA', tyBeq_eq _ _ hAA]
+    simp only [Link.mngC, Link.mng, hf, Option.bind_some, hA', tyBeq_eq _ _ hAA]
   simp only [deepSort, Bool.and_eq_true] at hds
   obtain ⟨⟨⟨hNk, hqA⟩, hkd⟩, hrk⟩ := hds
   simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd

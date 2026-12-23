@@ -1948,7 +1948,8 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
           (hVls M hM hsat.1)
           (hVal M hM hsat)
           (codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ (hVal M hM hsat)))
-          (hLr M hM.1.2.1).refs (ws := []) (fun _ h => absurd h List.not_mem_nil)) ks,
+          (hLr M hM.1.2.1).refs (ws := []) (fun _ h => absurd h List.not_mem_nil)
+          (E := []) (fun _ h => absurd h List.not_mem_nil)) ks,
       fun _ _ _ hFT hwT hwn hz =>
         linkAlts_hold hO hTW hty hsrc hP hTysG hTr hM.1 hsat.1
           (hVls M hM hsat.1 _ (hVal M hM hsat)) hFT hwT hwn hz,
@@ -1968,7 +1969,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     have hBs := codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ hJ)
       (zs := (lamTab R r L).run.map (·.code))
     have hgs := typedAll_ok hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hit
-      (hVls M hM hsat.1) hJ hBs (hLr M hM.1.2.1).refs hK (defClauses_hold hO hty hS_sig hP hctx hJ _)
+      (hVls M hM hsat.1) hJ hBs (hLr M hM.1.2.1).refs hK (defClauses_hold hO hty hS_sig hP hctx hJ (valuesOf R r L).1)
     rcases List.mem_append.mp hc with hc | hc
     swap
     · rcases List.mem_append.mp hc with hc | hc
