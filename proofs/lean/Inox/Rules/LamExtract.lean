@@ -252,6 +252,15 @@ section ExtraRecognizers
 def nonRegTerm (t : SmtTerm) : Bool :=
   !decide (__smtx_typeof t = SmtType.None) && !decide (__smtx_typeof t = SmtType.RegLan)
 
+/-- Whether `a` is a side of an equality of `K` that holds, or of one of the clauses `r.base`. -/
+def inEqOf (r : TermSteps) (K : List (SmtTerm × Bool)) (a : SmtTerm) : Bool :=
+  (K.any fun p => match p with
+    | (.eq x y, true) => decide (x = a) || decide (y = a)
+    | _ => false) ||
+  r.base.any fun t => match __eo_to_smt t with
+    | .eq x y => decide (x = a) || decide (y = a)
+    | _ => false
+
 mutual
 /-- Propagates Boolean truth under `(r, K, prem)` across Boolean connectives, `r.base`,
 and step definitions/roots/guards (`Only` of `defineGuarded`), with fuel `n`. -/
@@ -324,7 +333,10 @@ def dispatchedFalseIn (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTe
 definitions (`define`, `defineGuarded`, `defineGuardedR`), with fuel `n`. The search rewrites `a`
 and `b` by the definitions, and never back to the terms it rewrote them from (`sa`, `sb`): without
 this, it goes back and forth along a definition until it runs out of fuel, and the searches that
-fail take time exponential in the fuel. The guard of a guarded definition is only checked where the
+fail take time exponential in the fuel. It rewrites `a` first, and then `b` alone, for the same reason: the
+order of the rewrites of one and of the other doesn't matter. `b` needs to be rewritten only where an
+equality of `K` or `r.base` tells something of `a`: what definitions alone show equal, the rewrites of `a`
+reach. The guard of a guarded definition is only checked where the
 definition rewrites `a` or `b`. -/
 def sameTermVia (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTerm)
     (sa sb : List SmtTerm) : Nat → SmtTerm → SmtTerm → Bool
@@ -341,30 +353,30 @@ def sameTermVia (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTerm)
           let c' := __eo_to_smt c
           let rhs' := __eo_to_smt rhs
           nonRegTerm c' && nonRegTerm rhs' &&
-          ((decide (c' = a) && !sa.contains rhs' && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameTermVia r K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameTermVia r K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameTermVia r K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameTermVia r K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains rhs') && sameTermVia r K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains c') && sameTermVia r K prem sa (b :: sb) n a c'))
         | .defineGuarded c g rhs =>
           let c' := __eo_to_smt c
           let rhs' := __eo_to_smt rhs
           nonRegTerm c' && nonRegTerm rhs' &&
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           dispatchedTrueIn r K prem n (__eo_to_smt g) &&
-          ((decide (c' = a) && !sa.contains rhs' && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameTermVia r K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameTermVia r K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameTermVia r K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameTermVia r K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains rhs') && sameTermVia r K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains c') && sameTermVia r K prem sa (b :: sb) n a c'))
         | .defineGuardedR c g rhs =>
           let c' := __eo_to_smt c
           let rhs' := __eo_to_smt rhs
           nonRegTerm c' && nonRegTerm rhs' &&
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           dispatchedTrueIn r K prem n (__eo_to_smt g) &&
-          ((decide (c' = a) && !sa.contains rhs' && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameTermVia r K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameTermVia r K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameTermVia r K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameTermVia r K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains rhs') && sameTermVia r K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains c') && sameTermVia r K prem sa (b :: sb) n a c'))
         | _ => false)
 end
 
