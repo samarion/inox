@@ -3,6 +3,8 @@ import Inox.Input
 import Inox.FnApply
 import Inox.FnAdmit
 import Inox.CoverageMove
+import Inox.FnApplyBack
+import Inox.AsmDet
 
 /-!
 # The types of functions that the quantifiers of an input range over
@@ -166,6 +168,11 @@ def Coverage.FnsAt (C : Coverage) (O : Oracle) (T0 : Nat → Ty) (S : Sig) (t : 
         t = O.resolve tys (.FunctionType ts u) ∧ (S.cmpArgs ks = true →
           ArgTy S C.names (TeOf Te) (.TupleType ts) (.tuple ks))
 
+/-- Programs with the same functions have the same function types. -/
+theorem ftOf_same {Ps P : Program} (h : FnTyping.SameFns Ps P) :
+    Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps := by
+  cases Ps; cases P; exact h.symm
+
 /-- The values of the types of quantified parameters whose typing need not be determined in the input
 relate to those of what the encoder makes of these types, where the values of the elements `C.own` of
 bags are of their types, the encoded program admits the encodings of functions of the input, and its
@@ -191,7 +198,8 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (how : ∀ i ∈ C.own, OwnedC O P C.names R T0 i)
     (ha : ∀ t k, C.FnsAt O T0 (C.sig.sig.withElems ek fa ta) t k →
       CongrFwd O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) t k ∧
-        Admits O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) t k) :
+        Admits O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) t k)
+    (hH : C.sig.asms = true → Inox.AsmConverse.Hyps O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta)) :
     OneWay O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) := by
   rintro Te k t t' ⟨L, hm, rfl⟩ tys tys' hT
   have h := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2.2).1 _ hm
@@ -203,7 +211,8 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   have hrf := List.all_eq_true.1 hrf
   have hSo : (C.sig.sig.withElems ek fa ta).Ok := sigOk_sound hC.1
   refine fnTy_fwd hB hR hT (fnTy_alike hB hR.oracle hK hSo hFn.2.2.2 hs hT he
-    (fun _ _ _ _ hr => apply_alike hB hSo hFn htot rfl hr)
+    (fun _ _ _ _ hr => apply_alike_det hB hSo hFn htot (fun h =>
+      Inox.AsmConverse.detEncoded hB hSo hFn h hR.oracle (hH h) (ftOf_same hs)) hr)
     hFT (hp L tys tys' hT) (fun ts u ks k hf hg hc he => ha _ _ ⟨?_, ?_, L, tys, tys', ts, u, ks, k,
       hT, rfl, rfl, hc⟩) (tyEq_eq he1))
   · have e := hT0 _ _ _ _ hm
