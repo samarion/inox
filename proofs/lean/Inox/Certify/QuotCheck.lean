@@ -2,6 +2,7 @@
 import Inox.Certify.PartLink
 import Inox.Certify.QuotientRules
 import Inox.Certify.ReadForm
+import Inox.Certify.SetClauses
 import Inox.Joined.QuotClasses
 import Inox.Joined.QuotChoose
 
@@ -30,12 +31,13 @@ def quotCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots
 /-- What the clauses `X` and the calls `V` of the quotients `qs` and of the functions `Bs` need of a
 query: they hold, and have values, in the intended models of the steps `r`, given calls that have
 values, where the quotients have `ClassOk`, the functions have `BuiltOk`, the values of the variables
-of the datatypes of quotients are their own classes, and so are those inside of the values of the
-variables `ps`. -/
+of the datatypes of quotients, those inside of the values of the variables `ps`, and the elements of the
+sets of these (`ownSetVars`) are their own classes, and nothing answers the typing symbols. -/
 def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
     (Bs : List BuiltSig) (ps : List Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Prop :=
   ∀ [FunTyping] {O : Oracle} {G : Graph} {vs' : List Value} {bs : List Binding},
-    O.Sound → O.TypingWF (linkProgram R r L) →
+    O.Sound → O.TypingWF (linkProgram R r L) → sourceCheck r = true →
+    (∀ g ∈ typingSyms r L, G g = none) →
     FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) →
     List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true) vs'
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) →
@@ -50,6 +52,10 @@ def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
         ClassOf G O (linkProgram R r L) q v v) →
     (∀ q ∈ qs, ∀ y ∈ ps, ∀ T v w, lookup_var bs y = .Ok v → HasV (dataOf r) v T →
       PartOf (dataOf r) v T w (.ADTType q.d []) → ClassOf G O (linkProgram R r L) q w w) →
+    (∀ q ∈ qs, ∀ y ∈ ownSetVars R r L, (y, Ty.SetType (.ADTType q.d [])) ∈ queryVars r → ∀ B xs,
+      lookup_var bs y = .Ok (.SetV B xs) →
+      HasV (dataOf r) (.SetV B xs) (.SetType (.ADTType q.d [])) →
+        ∀ x ∈ xs, ClassOf G O (linkProgram R r L) q x x) →
     SigOk (dataOf r) (sigsR r) → ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
     ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
@@ -70,7 +76,7 @@ have values, where the functions `Bs` read the quotients `qs`. -/
 theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs : List ClassSig} {Bs : List BuiltSig} {ps : List Id} (hB : ∀ b ∈ Bs, ∀ rd ∈ b.reads, rd.2 ∈ qs) :
     ClausesHold R r L qs Bs ps (quotXs r qs Bs ps) (fun _ => quotCalls r qs) := by
-  intro _ O G vs' bs hO _ _ _ hvs hok hBs hbs hvars hps hS hP M hM hsat J hJ
+  intro _ O G vs' bs hO _ _ _ _ _ hvs hok hBs hbs hvars hps _ hS hP M hM hsat J hJ
   have hvars' : ∀ q ∈ qs, ∀ x,
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
         some (.ADTType q.d []) →
@@ -96,6 +102,35 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
   · cases hc
   · exact builtClausesWith_hold hO hty hS hP (hBs hS hP) (fun b hb rd h => hok _ (hB b hb rd h))
       (fun b hb rd h => hvars' _ (hB b hb rd h)) hsat.1 hM.1.1 hM.1.2.1 hJ c hc
+
+/-- The clauses of the typings of sets of quotients (`setX`) hold. -/
+theorem setX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
+    {qs : List ClassSig} {Bs : List BuiltSig} {ps : List Id} :
+    ClausesHold R r L qs Bs ps (fun _ => setX r (typingSyms r L) (ownSetVars R r L) qs) (fun _ => []) := by
+  intro _ O G vs' bs _ _ hsrc hG _ _ hvs _ _ hbs _ _ hsets _ _
+  refine fun M hM hsat _ _ => ⟨setX_holds hty
+    (fun g hg v => ⟨1, typingSyms_true hsrc hg (hG g hg) (le_refl _) v⟩)
+    (fun q hq y hy hT => ?_) M hM hsat, fun _ h => by cases h⟩
+  obtain ⟨v, hv, hT'⟩ := bind_lookup_typed _ vs' bs hbs hvs y _ hT
+  obtain ⟨B, xs, rfl, -⟩ := hasV_set hT'
+  exact ⟨B, xs, hv, hT', hsets q hq y hy (Inox.Lowered.mem_of_lookup hT) B xs hv hT'⟩
+
+/-- The clauses that the steps of `r` may use of the quotients `qs` and of the functions `Bs`: those of
+`quotXs`, and those of the typings of sets of quotients. -/
+def linkX (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) (Bs : List BuiltSig)
+    (ps : List Id) : OfCalls SmtTerm :=
+  let X := quotXs r qs Bs ps
+  let Y := setX r (typingSyms r L) (ownSetVars R r L) qs
+  fun J => X J ++ Y
+
+/-- The clauses `linkX` hold, and the calls of the class functions and of the equivalences have values. -/
+theorem linkX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
+    {qs : List ClassSig} {Bs : List BuiltSig} {ps : List Id} (hB : ∀ b ∈ Bs, ∀ rd ∈ b.reads, rd.2 ∈ qs) :
+    ClausesHold R r L qs Bs ps (linkX R r L qs Bs ps) (fun _ => quotCalls r qs) := by
+  intro _ O G vs' bs a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat J hJ
+  obtain ⟨b1, b2⟩ := quotX_clausesHold hty hB a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat J hJ
+  have c1 := (setX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat J hJ).1
+  exact ⟨fun c hc => (List.mem_append.mp hc).elim (b1 c) (c1 c), b2⟩
 
 /-- **An input with quotients whose certificate the checks accept has no solution whose function values
 are congruent**, under what the solver assumes of the quotients. The oracle has to respect the
@@ -126,10 +161,11 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
     rfl hA hR hS hI (fun H x y k v v' A hx hc hy _ => ownClass_set H x y k v v' A hx hc hy)
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
   exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _) h1 h2 h3
-    (fun hbs => hX hO (hTW _) h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H.toQuotBase hh hq)
+    (fun hbs => hX hO (hTW _) hsrc H.typing h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H.toQuotBase hh hq)
       (quotBuilts_ok hO hty (hTW _) hqt (hA (hasQuotients_of_check hqt)) H.toQuotBase) hbs
       (fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT)
-      fun q hq _ hy _ _ _ hv hT hw => quotClasses_parts H hq hbs hy hv hT hw) h4
+      (fun q hq _ hy _ _ _ hv hT hw => quotClasses_parts H hq hbs hy hv hT hw)
+      fun q hq _ hy hyT _ _ hv hT => quotClasses_sets H hq hbs hy hyT hv hT) h4
 
 /-! ## The interpretations of the uninterpreted functions -/
 
@@ -221,6 +257,11 @@ theorem quotClasses_interps :
     quotClasses { R with interps := is } r L Q es = quotClasses R r L Q es := by
   have h1 : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
   simp only [quotClasses, h1, classAt_interps, flatInsts_interps]
+
+theorem linkX_interps (qs : List ClassSig) (Bs : List BuiltSig) (ps : List Id) :
+    linkX { R with interps := is } r L qs Bs ps = linkX R r L qs Bs ps := by
+  unfold linkX ownSetVars setElTy
+  simp only [ctx_interps, refs_interps, lp_interps]
 
 theorem quotBuilts_interps :
     quotBuilts { R with interps := is } r L Q es = quotBuilts R r L Q es := by

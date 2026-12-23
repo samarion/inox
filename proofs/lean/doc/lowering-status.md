@@ -89,6 +89,8 @@ function that nothing defines. The link leaves these out of the constraint (`dro
 `Joined/SetUnfold.lean`): the element and the rest have the values that they have in what the set of the
 input is lowered to, and these functions hold of every value. An element of a type of a quotient is then
 its own class (`ownClass_set`, `Joined/QuotClasses.lean`).
+The solver unfolds these typings further, and `setX` (`Certify/SetClauses.lean`) gives the clauses that
+these steps follow from.
 
 The checks take quotients with type parameters, quotients inside datatypes, and variables of sets and
 maps of quotients. They reject representations that hold values of other quotients, and lambdas next to
