@@ -239,6 +239,82 @@ end
 
 end EqEnc
 
+/-! ## Comparable and first-order types -/
+
+section CmpEnc
+variable {N : Names} {es es' : List Id} {ss ss' : List ADTSort}
+
+mutual
+/-- The encoding of a comparable type is comparable in the encoded program, where the comparable
+sorts still are and the sort of the encoded bags is. -/
+theorem comparable_encTy (hW : mem_id N.wbag es' = true)
+    (hM : ∀ s, mem_id s es = true → mem_id s es' = true) :
+    ∀ t : Ty, comparable_type es t = true → comparable_type es' (encTy N t) = true
+  | .BagType t, h => by
+    simp only [comparable_type, encTy, comparable_types, Bool.and_true, Bool.and_eq_true] at h ⊢
+    exact ⟨hW, comparable_encTy hW hM t h⟩
+  | .SetType t, h => by
+    simp only [comparable_type, encTy] at h ⊢; exact comparable_encTy hW hM t h
+  | .MapType k w, h => by
+    simp only [comparable_type, encTy, Bool.and_eq_true] at h ⊢
+    exact ⟨comparable_encTy hW hM k h.1, comparable_encTy hW hM w h.2⟩
+  | .TupleType ts, h => by
+    simp only [comparable_type, encTy] at h ⊢; exact comparable_encTys hW hM ts h
+  | .ADTType srt ts, h => by
+    simp only [comparable_type, encTy, Bool.and_eq_true] at h ⊢
+    exact ⟨hM _ h.1, comparable_encTys hW hM ts h.2⟩
+  | .FunctionType _ _, h | .RefinementType _ _ _, h
+  | .PiType _ _, h | .SigmaType _ _, h => by simp [comparable_type] at h
+  | .PropType, _ | .TypeParameter _, _ | .IntegerType, _ | .BooleanType, _ | .UnitType, _
+  | .CharType, _ | .RealType, _ | .StringType, _ | .BVType _ _, _ | .FPType _ _, _
+  | .RoundingModeType, _ => by simp [encTy, comparable_type]
+theorem comparable_encTys (hW : mem_id N.wbag es' = true)
+    (hM : ∀ s, mem_id s es = true → mem_id s es' = true) :
+    ∀ ts : List Ty, comparable_types es ts = true → comparable_types es' (encTys N ts) = true
+  | [], _ => by simp [comparable_types, encTys]
+  | t :: ts, h => by
+    simp only [comparable_types, encTys, Bool.and_eq_true] at h ⊢
+    exact ⟨comparable_encTy hW hM t h.1, comparable_encTys hW hM ts h.2⟩
+end
+
+mutual
+/-- The encoding of a first-order type is first order in the encoded program, where the first-order
+sorts without equality still are. -/
+theorem fo_encTy
+    (hM : ∀ s, (!sort_has_equality ss s && mem_id s es) = true →
+      (!sort_has_equality ss' s && mem_id s es') = true) :
+    ∀ t : Ty, fo_type ss es t = true → fo_type ss' es' (encTy N t) = true
+  | .SetType t, h => by
+    simp only [fo_type, encTy] at h ⊢; exact fo_encTy hM t h
+  | .MapType k w, h => by
+    simp only [fo_type, encTy, Bool.and_eq_true] at h ⊢
+    exact ⟨fo_encTy hM k h.1, fo_encTy hM w h.2⟩
+  | .TupleType ts, h => by
+    simp only [fo_type, encTy] at h ⊢; exact fo_encTys hM ts h
+  | .ADTType srt ts, h => by
+    simp only [fo_type, encTy, Bool.and_eq_true] at h ⊢
+    have := hM srt (by simp only [Bool.and_eq_true]; exact h.1)
+    simp only [Bool.and_eq_true] at this
+    exact ⟨this, fo_encTys hM ts h.2⟩
+  | .RefinementType _ t _, h => by
+    simp only [fo_type, encTy] at h ⊢; exact fo_encTy hM t h
+  | .BagType _, h | .FunctionType _ _, h
+  | .PiType _ _, h | .SigmaType _ _, h | .PropType, h => by simp [fo_type] at h
+  | .TypeParameter _, _ | .IntegerType, _ | .BooleanType, _ | .UnitType, _
+  | .CharType, _ | .RealType, _ | .StringType, _ | .BVType _ _, _ | .FPType _ _, _
+  | .RoundingModeType, _ => by simp [encTy, fo_type]
+theorem fo_encTys
+    (hM : ∀ s, (!sort_has_equality ss s && mem_id s es) = true →
+      (!sort_has_equality ss' s && mem_id s es') = true) :
+    ∀ ts : List Ty, fo_types ss es ts = true → fo_types ss' es' (encTys N ts) = true
+  | [], _ => by simp [fo_types, encTys]
+  | t :: ts, h => by
+    simp only [fo_types, encTys, Bool.and_eq_true] at h ⊢
+    exact ⟨fo_encTy hM t h.1, fo_encTys hM ts h.2⟩
+end
+
+end CmpEnc
+
 /-! ## The types of the encoder's terms -/
 
 section Blocks

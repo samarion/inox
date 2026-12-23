@@ -485,6 +485,13 @@ structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List A
   get : ∀ t, erase t = t → eq_type ss (eq_sorts cs ss true) true t = true → U (encTy N t) →
     ∃ nm itps ts u, find_instance gt' N.get [encTy N t] = some (.Instance nm itps ts u) ∧
       erase_all ts = [.ADTType N.bag [encTy N t], encTy N t] ∧ erase u = .IntegerType
+  /-- The comparable sorts of the input are comparable in the encoded program, as is the sort of the
+  encoded bags. -/
+  cmpSorts : ∀ s, mem_id s (comparable_sorts cs ss) = true → mem_id s (comparable_sorts cs' ss') = true
+  cmpWrap : mem_id N.wbag (comparable_sorts cs' ss') = true
+  /-- The first-order sorts without equality of the input still are in the encoded program. -/
+  foSorts : ∀ s, (!sort_has_equality ss s && mem_id s (fo_sorts cs ss)) = true →
+    (!sort_has_equality ss' s && mem_id s (fo_sorts cs' ss')) = true
   /-- The encoded bags' equality has an instance at the types of elements. -/
   eqOk : ∀ t, erase t = t → eq_type ss (eq_sorts cs ss true) true t = true → U (encTy N t) →
     equality_ok ss' gt' N.wbag [encTy N t] [.ADTType N.bag [encTy N t]] = true
@@ -535,6 +542,30 @@ variable {N : Names} {K : EncCfg} {fs : List FunDef} {cs : List Constructor} {ss
   {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort}
   {is2 : List Interpretation} {eqv2 : FunctionEquality} {ft2 : FunctionTypes}
   {gt gt' : List Instance} {sub : List Param} {inv bi eq : Id} {U : Ty → Prop}
+
+theorem comparing_inv {cs : List Constructor} {ss : List ADTSort} {k t T : Ty}
+    (h : comparing cs ss k t = some T) : T = t ∧ comparable_type (comparable_sorts cs ss) k = true := by
+  unfold comparing at h; split at h
+  · cases h; exact ⟨rfl, by assumption⟩
+  · cases h
+
+theorem comparing_set_inv {cs : List Constructor} {ss : List ADTSort} {a : Option Ty} {T : Ty}
+    (h : comparing_set cs ss a = some T) :
+    ∃ t, a = some (.SetType t) ∧ T = .SetType t ∧ comparable_type (comparable_sorts cs ss) t = true := by
+  unfold comparing_set at h; split at h
+  · obtain ⟨rfl, hk⟩ := comparing_inv h; exact ⟨_, rfl, rfl, hk⟩
+  · cases h
+
+/-- The encoded comparisons are of comparable types. -/
+theorem TypesFit.comparing_k (hF : TypesFit N K cs ss cs' ss' gt gt' sub U) {k : Ty}
+    (hk : comparable_type (comparable_sorts cs ss) k = true) :
+    ∀ U', comparing cs' ss' (encTy N k) U' = some U' := by
+  intro U'; unfold comparing
+  simp [comparable_encTy hF.cmpWrap hF.cmpSorts k hk]
+
+theorem TypesFit.comparing (hF : TypesFit N K cs ss cs' ss' gt gt' sub U) {k t T : Ty}
+    (h : comparing cs ss k t = some T) : ∀ U', comparing cs' ss' (encTy N k) U' = some U' :=
+  hF.comparing_k (comparing_inv h).2
 
 /-- The trees of the elements of a type `t` with an equality, erased. -/
 theorem TypesFit.treeAt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
@@ -802,6 +833,23 @@ macro "bv1" a:ident : tactic => `(tactic| (
     simp only [encTy] at ea
     simp only [enc]; rw [type_of]; simp [ea, encTy]))
 
+set_option hygiene false in
+/-- The narrowing and widening casts of bit vectors, whose widths are checked. -/
+macro "bv1w" a:ident : tactic => `(tactic| (
+  simp only [type_of] at hT
+  cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx $a with
+  | none => simp [ha] at hT
+  | some t =>
+    cases t <;> simp only [ha, reduceCtorEq] at hT
+    split at hT
+    · rename_i hw
+      cases hT
+      obtain ⟨-, ea⟩ := iht $a ha
+      refine ⟨rfl, ?_⟩
+      simp only [encTy] at ea
+      simp only [enc]; rw [type_of]; simp [hw, ea, encTy]
+    · cases hT))
+
 set_option maxHeartbeats 8000000 in
 /-- The encodings of types that are all `t` are all the encoding of `t`. -/
 theorem all_same_encTys {N : Names} {t : Ty} : ∀ {ts : List Ty}, all_same_type t ts = true →
@@ -944,40 +992,40 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     split at hT
     · rename_i hr
       cases hT
-      obtain ⟨t, ht⟩ := is_some_type_inv hr.2
+      obtain ⟨t, ht⟩ := is_some_type_inv hr.2.2
       obtain ⟨ha, hsc⟩ := scalar_1_inv ht
-      obtain ⟨-, er⟩ := iht r (is_type_inv hr.1)
+      obtain ⟨-, er⟩ := iht r (is_type_inv hr.2.1)
       obtain ⟨-, ea⟩ := iht a ha
       refine ⟨rfl, ?_⟩
       rw [encTy_scalar N hsc] at ea
       simp only [encTy] at er
-      simp only [enc]; rw [type_of]; simp [er, ea, scalar_1, hsc, is_type, is_some_type, encTy]
+      simp only [enc]; rw [type_of]; simp [hr.1, er, ea, scalar_1, hsc, is_type, is_some_type, encTy]
     · cases hT
   | FPToBV w sg r a =>
     simp only [type_of] at hT
     split at hT
     · rename_i hr
       cases hT
-      obtain ⟨t, ht⟩ := is_some_type_inv hr.2
+      obtain ⟨t, ht⟩ := is_some_type_inv hr.2.2
       obtain ⟨ha, hsc⟩ := scalar_1_inv ht
-      obtain ⟨-, er⟩ := iht r (is_type_inv hr.1)
+      obtain ⟨-, er⟩ := iht r (is_type_inv hr.2.1)
       obtain ⟨-, ea⟩ := iht a ha
       refine ⟨rfl, ?_⟩
       rw [encTy_scalar N hsc] at ea
       simp only [encTy] at er
-      simp only [enc]; rw [type_of]; simp [er, ea, scalar_1, hsc, is_type, is_some_type, encTy]
+      simp only [enc]; rw [type_of]; simp [hr.1, er, ea, scalar_1, hsc, is_type, is_some_type, encTy]
     · cases hT
   | FPFromBinary ex m a =>
     simp only [type_of] at hT
     split at hT
     · rename_i hr
       cases hT
-      obtain ⟨t, ht⟩ := is_some_type_inv hr
+      obtain ⟨t, ht⟩ := is_some_type_inv hr.2
       obtain ⟨ha, hsc⟩ := scalar_1_inv ht
       obtain ⟨-, ea⟩ := iht a ha
       refine ⟨rfl, ?_⟩
       rw [encTy_scalar N hsc] at ea
-      simp only [enc]; rw [type_of]; simp [ea, scalar_1, hsc, is_some_type, encTy]
+      simp only [enc]; rw [type_of]; simp [hr.1, ea, scalar_1, hsc, is_some_type, encTy]
     · cases hT
   | FPToReal a =>
     simp only [type_of] at hT
@@ -1024,11 +1072,11 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
       | some u =>
         simp only [ha, hb] at hT
         split at hT
-        · cases hT; rename_i h; subst h
+        · rename_i h; have hcmp := hF.comparing hT; hcases hT; subst h
           obtain ⟨-, ea⟩ := iht a ha
           obtain ⟨-, eb⟩ := iht b hb
           refine ⟨rfl, ?_⟩
-          simp only [enc]; rw [type_of]; simp [ea, eb, encTy]
+          simp only [enc]; rw [type_of]; simp [hcmp, ea, eb, encTy]
         · cases hT
   | Not a =>
     simp only [type_of] at hT
@@ -1100,13 +1148,13 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     split at hT
     · rename_i h
       cases hT
-      obtain ⟨-, ea⟩ := iht a (is_type_inv h)
+      obtain ⟨-, ea⟩ := iht a (is_type_inv h.2)
       refine ⟨rfl, ?_⟩
       simp only [encTy] at ea
-      simp only [enc]; rw [type_of]; simp [ea, is_type, encTy]
+      simp only [enc]; rw [type_of]; simp [h.1, ea, is_type, encTy]
     · cases hT
-  | BVNarrowingCast a w => bv1 a
-  | BVWideningCast a w => bv1 a
+  | BVNarrowingCast a w => bv1w a
+  | BVWideningCast a w => bv1w a
   | BVUnsignedToSigned a => bv1 a
   | BVSignedToUnsigned a => bv1 a
   | BVToInt a => bv1 a
@@ -1282,7 +1330,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     | some v =>
       simp only [hd] at hT
       split at hT
-      · cases hT; rename_i h
+      · rename_i h; have hcmp := hF.comparing hT; hcases hT
         obtain ⟨hpr, rfl⟩ := h
         have hg0 := hg
         simp only [anyE, gapE, Bool.false_or, Bool.or_eq_false_iff] at hg0
@@ -1311,7 +1359,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
               (IH b (by omega) ctx _ ctx' (is_type_inv hb') gb
                 (fun z hz => hfa z (occurs_encPairs ctx hm (.inr hz)))
                 (fun A hA => hUa A (tys_encPairs ctx hm (.inr hA)))).2⟩)
-          simp [ed, hp', erase_subst_enc, encTy]
+          simp [hcmp, ed, hp', erase_subst_enc, encTy]
       · cases hT
   | SetAdd a b =>
     simp only [type_of] at hT
@@ -1344,12 +1392,12 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
         cases t <;> simp only [hb, reduceCtorEq] at hT
         rename_i t
         split at hT
-        · cases hT; rename_i h; subst h
+        · rename_i h; have hcmp := hF.comparing hT; hcases hT; subst h
           obtain ⟨-, ea⟩ := iht a ha
           obtain ⟨-, eb⟩ := iht b hb
           refine ⟨rfl, ?_⟩
           simp only [encTy] at eb
-          simp only [enc]; rw [type_of]; simp [ea, eb, encTy]
+          simp only [enc]; rw [type_of]; simp [hcmp, ea, eb, encTy]
         · cases hT
   | SubsetOf a b =>
     simp only [type_of] at hT
@@ -1364,21 +1412,24 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
         cases u <;> simp only [hb, reduceCtorEq] at hT
         rename_i u
         split at hT
-        · cases hT; rename_i h; subst h
+        · rename_i h; have hcmp := hF.comparing hT; hcases hT; subst h
           obtain ⟨-, ea⟩ := iht a ha
           obtain ⟨-, eb⟩ := iht b hb
           refine ⟨rfl, ?_⟩
           simp only [encTy] at ea eb
-          simp only [enc]; rw [type_of]; simp [ea, eb, encTy]
+          simp only [enc]; rw [type_of]; simp [hcmp, ea, eb, encTy]
         · cases hT
   | SetIntersection a b =>
     simp only [type_of] at hT
-    obtain ⟨t, ha, hb, rfl⟩ := set_op_type_inv hT
+    obtain ⟨t0, ha0, rfl, hk⟩ := comparing_set_inv hT
+    obtain ⟨t, ha, hb, e⟩ := set_op_type_inv ha0
+    cases e
+    have hcmp := hF.comparing_k hk
     obtain ⟨g1, ea⟩ := iht a ha
     obtain ⟨-, eb⟩ := iht b hb
     refine ⟨g1, ?_⟩
     simp only [encTy] at ea eb ⊢
-    simp only [enc]; rw [type_of]; simp [ea, eb, set_op_type]
+    simp only [enc]; rw [type_of]; simp [comparing_set, hcmp, ea, eb, set_op_type]
   | SetUnion a b =>
     simp only [type_of] at hT
     obtain ⟨t, ha, hb, rfl⟩ := set_op_type_inv hT
@@ -1389,12 +1440,15 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     simp only [enc]; rw [type_of]; simp [ea, eb, set_op_type]
   | SetDifference a b =>
     simp only [type_of] at hT
-    obtain ⟨t, ha, hb, rfl⟩ := set_op_type_inv hT
+    obtain ⟨t0, ha0, rfl, hk⟩ := comparing_set_inv hT
+    obtain ⟨t, ha, hb, e⟩ := set_op_type_inv ha0
+    cases e
+    have hcmp := hF.comparing_k hk
     obtain ⟨g1, ea⟩ := iht a ha
     obtain ⟨-, eb⟩ := iht b hb
     refine ⟨g1, ?_⟩
     simp only [encTy] at ea eb ⊢
-    simp only [enc]; rw [type_of]; simp [ea, eb, set_op_type]
+    simp only [enc]; rw [type_of]; simp [comparing_set, hcmp, ea, eb, set_op_type]
   | MapApply a b =>
     simp only [type_of] at hT
     cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
@@ -1407,13 +1461,13 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
       | some u =>
         simp only [hb] at hT
         split at hT
-        · cases hT; rename_i h; subst h
+        · rename_i h; have hcmp := hF.comparing hT; hcases hT; subst h
           obtain ⟨g1, ea⟩ := iht a ha
           obtain ⟨-, eb⟩ := iht b hb
           simp only [erase, Ty.MapType.injEq] at g1
           refine ⟨g1.2, ?_⟩
           simp only [encTy] at ea
-          simp only [enc]; rw [type_of]; simp [ea, eb]
+          simp only [enc]; rw [type_of]; simp [hcmp, ea, eb]
         · cases hT
   | MapUpdated a b d =>
     simp only [type_of] at hT
@@ -1430,13 +1484,13 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
         | some w =>
           simp only [hb, hd] at hT
           split at hT
-          · cases hT; rename_i h; obtain ⟨rfl, rfl⟩ := h
+          · rename_i h; have hcmp := hF.comparing hT; hcases hT; obtain ⟨rfl, rfl⟩ := h
             obtain ⟨g1, ea⟩ := iht a ha
             obtain ⟨-, eb⟩ := iht b hb
             obtain ⟨-, ed⟩ := iht d hd
             refine ⟨g1, ?_⟩
             simp only [encTy] at ea ⊢
-            simp only [enc]; rw [type_of]; simp [ea, eb, ed]
+            simp only [enc]; rw [type_of]; simp [hcmp, ea, eb, ed]
           · cases hT
   | ADT ctor tps args =>
     simp only [type_of] at hT
@@ -1501,9 +1555,36 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
   | ExtSubsetOf _ _ => simp [anyE, gapE] at hg
   | MapMerge m a b =>
     cases hK : K.merge with
-    | none => simp [anyE, gapE, hK] at hg
+    | none =>
+      simp only [enc, hK] at hag hU ⊢
+      simp only [type_of] at hT
+      cases hm : type_of (.Program fs cs ss is' eqv ft) gt sub ctx m with
+      | none => simp [hm] at hT
+      | some t0 =>
+        cases t0 <;> simp only [hm, reduceCtorEq] at hT
+        rename_i k0
+        cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+        | none => simp [ha] at hT
+        | some t1 =>
+          cases t1 <;> simp only [ha, reduceCtorEq] at hT
+          rename_i k v
+          cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+          | none => simp [hb] at hT
+          | some t2 =>
+            cases t2 <;> simp only [hb, reduceCtorEq] at hT
+            rename_i k2 v2
+            split at hT
+            · cases hT; rename_i h; obtain ⟨⟨⟨h1, h2⟩, h3⟩, hfo⟩ := h; subst k0 k2 v2
+              obtain ⟨-, em⟩ := iht m hm
+              obtain ⟨g1, ea⟩ := iht a ha
+              obtain ⟨-, eb⟩ := iht b hb
+              refine ⟨g1, ?_⟩
+              simp only [encTy] at em ea eb ⊢
+              rw [type_of]
+              simp [em, ea, eb, fo_encTy hF.foSorts k hfo]
+            · cases hT
     | some f =>
-    simp only [anyE, gapE, hK, Option.isNone_some, Bool.false_or] at hg
+    simp only [anyE, gapE, Bool.false_or] at hg
     simp only [enc, hK] at hag hU ⊢
     simp only [type_of] at hT
     cases hm : type_of (.Program fs cs ss is' eqv ft) gt sub ctx m with
@@ -1522,7 +1603,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
           cases t2 <;> simp only [hb, reduceCtorEq] at hT
           rename_i k2 v2
           split at hT
-          · cases hT; rename_i h; obtain ⟨⟨h1, h2⟩, h3⟩ := h; subst k0 k2 v2
+          · cases hT; rename_i h; obtain ⟨⟨⟨h1, h2⟩, h3⟩, -⟩ := h; subst k0 k2 v2
             obtain ⟨-, em⟩ := iht m hm
             obtain ⟨g1, ea⟩ := iht a ha
             obtain ⟨-, eb⟩ := iht b hb
@@ -1551,7 +1632,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
         rw [encTys_len]; exact hlen
       obtain ⟨g1, eb⟩ := IH b (by simp at hs; omega) _ u
         (append_params (zip_params (param_ids ps) (encTys N (erase_all (subst_types sub (param_types ps))))) ctx')
-        hb (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.2)
+        hb (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; exact hg.2.2)
         (fun x hx => by
           rw [ctx_type_zip x _ _ ctx' hlen', encParams_append, encParams_zip, ctx_type_zip x _ _ _ hlen']
           split

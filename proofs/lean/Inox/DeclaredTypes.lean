@@ -16,17 +16,24 @@ open Inox.Semantics Inox.Bags
 
 section Enc
 variable {N : Names} {ss ss' : List ADTSort}
-  (hS : ∀ s, (∃ d, lookup_sort ss s = .Ok d) → ∃ d, lookup_sort ss' s = .Ok d)
-  (hW : ∃ d, lookup_sort ss' N.wbag = .Ok d)
+  (hS : ∀ s d, lookup_sort ss s = .Ok d → lookup_sort ss' s = .Ok d)
+  (hW : ∃ id i e, lookup_sort ss' N.wbag = .Ok (.Sort id [N.T] i e))
 
 include hS in
-theorem declared_sort {s : Id} (h : (match lookup_sort ss s with | .Ok _ => true | _ => false) = true) :
-    (match lookup_sort ss' s with | .Ok _ => true | _ => false) = true := by
+theorem declared_sort {s : Id} {ts us : List Ty} (hl : us.length = ts.length)
+    (h : (match lookup_sort ss s with
+      | .Ok (.Sort _ tparams _ _) => same_arity tparams ts | _ => false) = true) :
+    (match lookup_sort ss' s with
+      | .Ok (.Sort _ tparams _ _) => same_arity tparams us | _ => false) = true := by
   split at h
-  · rename_i d hd
-    obtain ⟨d', hd'⟩ := hS s ⟨d, hd⟩
-    rw [hd']
+  · rename_i d tparams i e hd
+    rw [hS s _ hd]
+    rw [same_arity_len] at h ⊢; omega
   · cases h
+
+theorem encTys_length' : ∀ ts : List Ty, (encTys N ts).length = ts.length
+  | [] => rfl
+  | _ :: ts => by simp [encTys, encTys_length' ts]
 
 set_option linter.unusedSectionVars false
 
@@ -37,8 +44,8 @@ theorem declared_encTy : ∀ t : Ty, declared_type ss t = true →
     declared_type ss' (encTy N t) = true
   | .BagType t, h => by
     simp only [declared_type, encTy, Bool.and_eq_true] at h ⊢
-    obtain ⟨d, hd⟩ := hW
-    simp only [hd, declared_types, declared_encTy t h, Bool.and_self, and_self]
+    obtain ⟨id, i, e, hd⟩ := hW
+    simp [hd, declared_types, declared_encTy t h, same_arity]
   | .TupleType ts, h => by
     simp only [declared_type, encTy] at h ⊢; exact declared_encTys ts h
   | .SetType t, h | .RefinementType _ t _, h => by
@@ -51,7 +58,7 @@ theorem declared_encTy : ∀ t : Ty, declared_type ss t = true →
     exact ⟨declared_encTys ts h.1, declared_encTy u h.2⟩
   | .ADTType srt ts, h => by
     simp only [declared_type, encTy, Bool.and_eq_true] at h ⊢
-    exact ⟨declared_sort hS h.1, declared_encTys ts h.2⟩
+    exact ⟨declared_sort hS (encTys_length' ts) h.1, declared_encTys ts h.2⟩
   | .PiType ps u, h | .SigmaType ps u, h => by
     simp only [declared_type, encTy, Bool.and_eq_true] at h ⊢
     exact ⟨declared_encParams ps h.1, declared_encTy u h.2⟩

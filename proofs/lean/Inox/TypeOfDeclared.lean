@@ -29,6 +29,31 @@ open Inox.Encoded
 section
 variable (ss : List ADTSort)
 
+theorem same_arity_len : ∀ (xs : List Id) (ts : List Ty),
+    same_arity xs ts = true ↔ xs.length = ts.length
+  | [], [] => by simp [same_arity]
+  | [], _ :: _ => by simp [same_arity]
+  | _ :: _, [] => by simp [same_arity]
+  | _ :: xs, _ :: ts => by simp [same_arity, same_arity_len xs ts]
+
+/-- The arity check of a datatype holds of type arguments as many. -/
+theorem sort_arity_len {s : Id} {ts us : List Ty} (hl : us.length = ts.length)
+    (h : (match lookup_sort ss s with
+      | .Ok (.Sort _ tparams _ _) => same_arity tparams ts | _ => false) = true) :
+    (match lookup_sort ss s with
+      | .Ok (.Sort _ tparams _ _) => same_arity tparams us | _ => false) = true := by
+  split at h
+  · rw [same_arity_len] at h ⊢; omega
+  · cases h
+
+theorem erase_all_len' : ∀ ts : List Ty, (erase_all ts).length = ts.length
+  | [] => rfl
+  | _ :: ts => by simp [erase_all, erase_all_len' ts]
+
+theorem subst_types_len' (s : List Param) : ∀ ts : List Ty, (subst_types s ts).length = ts.length
+  | [] => rfl
+  | _ :: ts => by simp [subst_types, subst_types_len' s ts]
+
 theorem declared_types_append : ∀ {ts us : List Ty}, declared_types ss ts = true →
     declared_types ss us = true → declared_types ss (append_types ts us) = true
   | [], _, _, hu => hu
@@ -77,10 +102,11 @@ theorem declared_erase : ∀ (t : Ty), declared_type ss t = true → declared_ty
     simp [declared_erase_all ts h.1, declared_erase u h.2]
   | .ADTType s ts, h => by
     simp only [declared_type, Bool.and_eq_true] at h
-    show ((match lookup_sort ss s with | .Ok _ => true | _ => false) &&
+    show ((match lookup_sort ss s with
+      | .Ok (.Sort _ tparams _ _) => same_arity tparams (erase_all ts) | _ => false) &&
       declared_types ss (erase_all ts)) = true
     rw [Bool.and_eq_true]
-    exact ⟨h.1, declared_erase_all ts h.2⟩
+    exact ⟨sort_arity_len ss (erase_all_len' ts) h.1, declared_erase_all ts h.2⟩
   | .RefinementType _ u _, h => declared_erase u h
   | .PiType ps u, h => by
     simp only [declared_type, Bool.and_eq_true] at h
@@ -138,10 +164,11 @@ theorem declared_subst (hs : ∀ x u, ctx_type s x = some u → declared_type ss
     simp [declared_subst_types hs ts h.1, declared_subst hs u h.2]
   | .ADTType srt ts, h => by
     simp only [declared_type, Bool.and_eq_true] at h
-    show ((match lookup_sort ss srt with | .Ok _ => true | _ => false) &&
+    show ((match lookup_sort ss srt with
+      | .Ok (.Sort _ tparams _ _) => same_arity tparams (subst_types s ts) | _ => false) &&
       declared_types ss (subst_types s ts)) = true
     rw [Bool.and_eq_true]
-    exact ⟨h.1, declared_subst_types hs ts h.2⟩
+    exact ⟨sort_arity_len ss (subst_types_len' s ts) h.1, declared_subst_types hs ts h.2⟩
   | .RefinementType _ u _, h => declared_subst hs u h
   | .PiType ps u, h => by
     simp only [declared_type, Bool.and_eq_true] at h
@@ -371,6 +398,19 @@ theorem declared_type_at : ∀ {ts : List Ty} {i : Int} {T : Ty}, declared_types
     · cases h; exact hn.1
     · exact declared_type_at hn.2 h
 
+theorem sort_arity_of_field_types {cs : List Constructor} {s c : Id} {tps fts : List Ty}
+    (h : field_types cs ss s tps c = some fts) :
+    (match lookup_sort ss s with
+      | .Ok (.Sort _ tparams _ _) => same_arity tparams tps | _ => false) = true := by
+  unfold field_types at h
+  split at h
+  · split at h
+    · rename_i hl; rw [hl]; split at h
+      · rename_i hc; exact hc.2
+      · cases h
+    · cases h
+  · cases h
+
 theorem sort_declared_of_invariant_ok {gt : List Instance} {s : Id} {tps : List Ty}
     (h : invariant_ok ss gt s tps = true) :
     (match lookup_sort ss s with | .Ok _ => true | _ => false) = true := by
@@ -461,33 +501,33 @@ theorem declared_lt
     split at hT
     · obtain ⟨ha, -, -⟩ := scalar_2_inv hT
       exact ihc a ha
-    · cases hT
+    · hcases hT
   | FPRound r a | Sqrt r a =>
     simp only [type_of] at hT
     split at hT
     · obtain ⟨ha, -⟩ := scalar_1_inv hT
       exact ihc a ha
-    · cases hT
+    · hcases hT
   | FPCast _ _ _ _ | FPToBV _ _ _ _ | FPFromBinary _ _ _ | FPToReal _ | IntToBV _ _ _
   | StringLength _ | StringConcat _ _ | Implies _ _ | SubString _ _ _ =>
     simp only [type_of] at hT
     split at hT
-    · cases hT; rfl
-    · cases hT
+    · hcases hT; rfl
+    · hcases hT
   | BVNarrowingCast a w | BVWideningCast a w | BVUnsignedToSigned a | BVSignedToUnsigned a
   | BVToInt a | Not a | IsConstructor a _ =>
     simp only [type_of] at hT
     split at hT
-    · cases hT; rfl
-    · cases hT
+    · hcases hT; rfl
+    · hcases hT
   | IntegerLiteral _ | BooleanLiteral _ | UnitLiteral | FractionLiteral _ _ | RoundNearestTiesToEven
   | RoundNearestTiesToAway | RoundTowardPositive | RoundTowardNegative | RoundTowardZero =>
     simp only [type_of, Option.some.injEq] at hT; subst hT; rfl
   | CharLiteral _ | BVLiteral _ _ _ | FPLiteral _ _ _ | StringLiteral _ =>
     simp only [type_of] at hT
     split at hT
-    · cases hT; rfl
-    · cases hT
+    · hcases hT; rfl
+    · hcases hT
   | Error | UninterpretedCall _ _ _ => simp [type_of] at hT
   | Variable x =>
     simp only [type_of] at hT
@@ -523,7 +563,7 @@ theorem declared_lt
     simp only [type_of] at hT
     split at hT
     · exact ihc b hT
-    · cases hT
+    · hcases hT
   | PropAssume _ _ | Forall _ _ | PropAnd _ | PropOr _ | PropImplies _ _ | PropNot _
   | PropEquals _ _ | PropIf _ _ _ | ExtEquals _ _ | ExtElementOfSet _ _ | ExtSubsetOf _ _ =>
     simp [pure_expr] at hp
@@ -542,9 +582,9 @@ theorem declared_lt
             | some u =>
               simp only [ha, hb] at hT
               split at hT
-              · cases hT; exact ihc a ha
-              · cases hT
-    · cases hT
+              · hcases hT; exact ihc a ha
+              · hcases hT
+    · hcases hT
   | Equals a b =>
     simp only [type_of] at hT
     cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
@@ -555,30 +595,30 @@ theorem declared_lt
       | some u =>
         simp only [ha, hb] at hT
         split at hT
-        · cases hT; rfl
-        · cases hT
+        · hcases hT; rfl
+        · hcases hT
   | And es | Or es =>
     simp only [type_of] at hT
     split at hT
     · split at hT
-      · cases hT; rfl
-      · cases hT
-    · cases hT
+      · hcases hT; rfl
+      · hcases hT
+    · hcases hT
   | Tuple es =>
     simp only [type_of] at hT
     unfold map_tuple_type at hT
     split at hT
-    · rename_i ts hts; cases hT
+    · rename_i ts hts; hcases hT
       exact ihl es hts
-    · cases hT
+    · hcases hT
   | TupleSelect a i =>
     simp only [type_of] at hT
     split at hT
     · rename_i ts ha
       split at hT
       · exact declared_type_at (ihc a ha) hT
-      · cases hT
-    · cases hT
+      · hcases hT
+    · hcases hT
   | ADTSelector a sel =>
     simp only [type_of] at hT
     split at hT
@@ -587,7 +627,7 @@ theorem declared_lt
       have htps : declared_types ss tps = true := by
         simp only [declared_type, Bool.and_eq_true] at ea; exact ea.2
       exact declared_selector_type hcs htps hT
-    · cases hT
+    · hcases hT
   | ADT c tps args =>
     simp only [type_of] at hT
     cases hcs' : ctor_sort cs c with
@@ -601,14 +641,15 @@ theorem declared_lt
         | some ats =>
           simp only [hcs', hfs, hats] at hT
           split at hT
-          · rename_i hc; cases hT
+          · rename_i hc; hcases hT
             simp only [pure_expr, Bool.and_eq_true] at hp
-            show ((match lookup_sort ss s with | .Ok _ => true | _ => false) &&
-              declared_types ss (erase_all (subst_types sub tps))) = true
+            show ((match lookup_sort ss s with
+              | .Ok (.Sort _ tparams _ _) => same_arity tparams (erase_all (subst_types sub tps))
+              | _ => false) && declared_types ss (erase_all (subst_types sub tps))) = true
             rw [Bool.and_eq_true]
-            exact ⟨sort_declared_of_invariant_ok hc.1.1.1,
+            exact ⟨sort_arity_of_field_types hfs,
               declared_erase_all ss _ (declared_subst_types hsub _ hp.1)⟩
-          · cases hT
+          · hcases hT
   | FunctionInvocation g tps args =>
     simp only [type_of] at hT
     cases hfi : find_instance gt g (erase_all (subst_types sub tps)) with
@@ -620,79 +661,79 @@ theorem declared_lt
       | some ats =>
         simp only [hfi, hats] at hT
         split at hT
-        · cases hT
+        · hcases hT
           exact declared_erase ss u (hgt _ _ _ _ (mem_of_find_instance hfi))
-        · cases hT
+        · hcases hT
   | Application f args =>
     simp only [type_of] at hT
     split at hT
     · rename_i ts u hf
       split at hT
       · split at hT
-        · cases hT
+        · hcases hT
           have ef := ihc f hf
           simp only [declared_type, Bool.and_eq_true] at ef; exact ef.2
-        · cases hT
-      · cases hT
-    · cases hT
+        · hcases hT
+      · hcases hT
+    · hcases hT
   | FiniteSet es base =>
     simp only [type_of] at hT
     split at hT
     · split at hT
-      · cases hT
+      · hcases hT
         simp only [pure_expr, Bool.and_eq_true] at hp
         exact declared_erase ss _ (declared_subst hsub _ hp.2)
-      · cases hT
-    · cases hT
+      · hcases hT
+    · hcases hT
   | SetAdd a b =>
     simp only [type_of] at hT
     split at hT
     · rename_i t ha
       split at hT
       · split at hT
-        · cases hT; exact ihc a ha
-        · cases hT
-      · cases hT
-    · cases hT
+        · hcases hT; exact ihc a ha
+        · hcases hT
+      · hcases hT
+    · hcases hT
   | ElementOfSet a b | SubsetOf a b =>
     simp only [type_of] at hT
     split at hT
     · split at hT
       · split at hT
-        · cases hT; rfl
-        · cases hT
-      · cases hT
-    · cases hT
+        · hcases hT; rfl
+        · hcases hT
+      · hcases hT
+    · hcases hT
   | SetIntersection a b | SetUnion a b | SetDifference a b =>
     simp only [type_of] at hT
-    obtain ⟨t, ha, -, rfl⟩ := set_op_type_inv hT
+    obtain ⟨t, ha, -, rfl⟩ := set_op_type_inv (by first | exact comparing_set_some hT | exact hT)
     exact ihc a ha
   | FiniteBag es base =>
     simp only [type_of] at hT
     split at hT
-    · cases hT
+    · hcases hT
       simp only [pure_expr, Bool.and_eq_true] at hp
       exact declared_erase ss _ (declared_subst hsub _ hp.2)
-    · cases hT
+    · hcases hT
   | BagAdd a b =>
     simp only [type_of] at hT
     split at hT
     · rename_i t ha
       split at hT
       · split at hT
-        · cases hT; exact ihc a ha
-        · cases hT
-      · cases hT
-    · cases hT
+        · hcases hT; exact ihc a ha
+        · hcases hT
+      · hcases hT
+    · hcases hT
   | MultiplicityInBag a b =>
     simp only [type_of] at hT
     split at hT
     · split at hT
       · split at hT
-        · cases hT; rfl
-        · cases hT
-      · cases hT
-    · cases hT
+        · hcases hT; rfl
+        · hcases hT
+      · hcases hT
+    · hcases hT
   | BagIntersection a b | BagUnion a b | BagDifference a b =>
     simp only [type_of] at hT
     obtain ⟨t, ha, -, rfl⟩ := bag_op_type_inv hT
@@ -701,25 +742,25 @@ theorem declared_lt
     simp only [type_of] at hT
     split at hT
     · split at hT
-      · cases hT
+      · hcases hT
         simp only [pure_expr, Bool.and_eq_true] at hp
         show (declared_type ss _ && declared_type ss _) = true
         simp [declared_erase ss _ (declared_subst hsub _ hp.2.1),
           declared_erase ss _ (declared_subst hsub _ hp.2.2)]
-      · cases hT
-    · cases hT
+      · hcases hT
+    · hcases hT
   | MapApply a b =>
     simp only [type_of] at hT
     split at hT
     · rename_i k v ha
       split at hT
       · split at hT
-        · cases hT
+        · hcases hT
           have ea := ihc a ha
           simp only [declared_type, Bool.and_eq_true] at ea; exact ea.2
-        · cases hT
-      · cases hT
-    · cases hT
+        · hcases hT
+      · hcases hT
+    · hcases hT
   | MapUpdated a b c =>
     simp only [type_of] at hT
     split at hT
@@ -727,11 +768,11 @@ theorem declared_lt
       split at hT
       · split at hT
         · split at hT
-          · cases hT; exact ihc a ha
-          · cases hT
-        · cases hT
-      · cases hT
-    · cases hT
+          · hcases hT; exact ihc a ha
+          · hcases hT
+        · hcases hT
+      · hcases hT
+    · hcases hT
   | MapMerge a b c =>
     simp only [type_of] at hT
     split at hT
@@ -739,11 +780,11 @@ theorem declared_lt
       · rename_i k v hb
         split at hT
         · split at hT
-          · cases hT; exact ihc b hb
-          · cases hT
-        · cases hT
-      · cases hT
-    · cases hT
+          · hcases hT; exact ihc b hb
+          · hcases hT
+        · hcases hT
+      · hcases hT
+    · hcases hT
 
 end Main
 

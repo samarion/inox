@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedEncoder
+import Inox.Lowered.FpRange
 
 /-!
 # What the encoder of typed expressions makes of them is an encoding
@@ -50,6 +51,27 @@ theorem is_some_type_inv {a : Option Ty} (h : is_some_type a = true) : ∃ t, a 
   unfold is_some_type at h; split at h
   · exact ⟨_, rfl⟩
   · cases h
+
+theorem comparing_some {cs : List Constructor} {ss : List ADTSort} {k t T : Ty}
+    (h : comparing cs ss k t = some T) : T = t := by
+  unfold comparing at h; split at h
+  · cases h; rfl
+  · cases h
+
+theorem comparing_set_some {cs : List Constructor} {ss : List ADTSort} {a : Option Ty} {T : Ty}
+    (h : comparing_set cs ss a = some T) : a = some T := by
+  unfold comparing_set at h; split at h
+  · rw [comparing_some h]
+  · cases h
+
+/-- `cases` on an equation `e = some T`, also through the check of `comparing` or of a
+condition. -/
+syntax "hcases " ident : tactic
+macro_rules
+  | `(tactic| hcases $h:ident) => `(tactic| first
+      | cases $h:ident
+      | (have e := comparing_some $h:ident; subst e)
+      | (split at $h:ident <;> cases $h:ident))
 
 theorem set_op_type_inv {a b : Option Ty} {T : Ty} (h : set_op_type a b = some T) :
     ∃ t, a = some (.SetType t) ∧ b = some (.SetType t) ∧ T = .SetType t := by
@@ -693,27 +715,27 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     split at hT
     · rename_i hr
       cases hT
-      obtain ⟨t, ht⟩ := is_some_type_inv hr.2
+      obtain ⟨t, ht⟩ := is_some_type_inv hr.2.2
       obtain ⟨ha, hsc⟩ := scalar_1_inv ht
       simp only [enc, kindOf]
-      exact hM.fpCast ex m (sck hsc) (ihc r (is_type_inv hr.1)) (ihc a ha)
+      exact hM.fpCast ex m (sck hsc) (ihc r (is_type_inv hr.2.1)) (ihc a ha)
     · cases hT
   | FPToBV w sg r a =>
     simp only [type_of] at hT
     split at hT
     · rename_i hr
       cases hT
-      obtain ⟨t, ht⟩ := is_some_type_inv hr.2
+      obtain ⟨t, ht⟩ := is_some_type_inv hr.2.2
       obtain ⟨ha, hsc⟩ := scalar_1_inv ht
       simp only [enc, kindOf]
-      exact hM.fpToBV w sg (sck hsc) (ihc r (is_type_inv hr.1)) (ihc a ha)
+      exact hM.fpToBV w sg (sck hsc) (ihc r (is_type_inv hr.2.1)) (ihc a ha)
     · cases hT
   | FPFromBinary ex m a =>
     simp only [type_of] at hT
     split at hT
     · rename_i hr
       cases hT
-      obtain ⟨t, ht⟩ := is_some_type_inv hr
+      obtain ⟨t, ht⟩ := is_some_type_inv hr.2
       obtain ⟨ha, hsc⟩ := scalar_1_inv ht
       simp only [enc, kindOf]
       exact hM.fpFromBinary ex m (sck hsc) (ihc a ha)
@@ -747,7 +769,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     rename_i hc
     cases hT
     simp only [enc, kindOf]
-    simp only [prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
+    simp only [value_in_range, Bool.and_eq_true, decide_eq_true_eq] at hc
     exact .primOp (.char hc) .tupleNil rfl
   | FPLiteral a b d =>
     simp only [type_of] at hT
@@ -756,8 +778,9 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     rename_i hc
     cases hT
     simp only [enc, kindOf]
-    simp only [prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
-    exact .primOp (.fpLit (by omega)) .tupleNil rfl
+    simp only [fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hc
+    obtain ⟨⟨he, hs⟩, h0, h1⟩ := hc
+    exact .primOp (.fpLit (Inox.Lowered.FpRange.fp_canonical_range he hs ⟨h0, h1⟩)) .tupleNil rfl
   | BVLiteral a b d =>
     simp only [type_of] at hT
     split at hT
@@ -765,7 +788,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     rename_i hc
     cases hT
     simp only [enc, kindOf]
-    simp only [prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
+    simp only [value_in_range, Bool.and_eq_true, decide_eq_true_eq] at hc
     exact .bvLit a b d hc.2
   | FractionLiteral a b =>
     simp only [type_of, Option.some.injEq] at hT; subst hT
@@ -817,7 +840,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
       | some u =>
         simp only [ha, hb] at hT
         split at hT
-        · cases hT; rename_i h; subst h
+        · rename_i h; obtain rfl := comparing_some hT; subst h
           simp only [enc, kindOf]
           exact .eq (fun h => nomatch h) (ihc a ha) (ihc b hb)
         · cases hT
@@ -874,19 +897,23 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
     | none => simp [ha] at hT
     | some t =>
-      cases t <;> simp only [ha, reduceCtorEq, Option.some.injEq] at hT
-      subst hT
-      simp only [enc, kindOf]
-      exact .primOp (.narrow _ _ w) (.tupleCons (ihc a ha) .tupleNil) rfl
+      cases t <;> simp only [ha, reduceCtorEq] at hT
+      split at hT
+      · cases hT
+        simp only [enc, kindOf]
+        exact .primOp (.narrow _ _ w) (.tupleCons (ihc a ha) .tupleNil) rfl
+      · cases hT
   | BVWideningCast a w =>
     simp only [type_of] at hT
     cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
     | none => simp [ha] at hT
     | some t =>
-      cases t <;> simp only [ha, reduceCtorEq, Option.some.injEq] at hT
-      subst hT
-      simp only [enc, kindOf]
-      exact .primOp (.widen _ _ w) (.tupleCons (ihc a ha) .tupleNil) rfl
+      cases t <;> simp only [ha, reduceCtorEq] at hT
+      split at hT
+      · cases hT
+        simp only [enc, kindOf]
+        exact .primOp (.widen _ _ w) (.tupleCons (ihc a ha) .tupleNil) rfl
+      · cases hT
   | BVUnsignedToSigned a =>
     simp only [type_of] at hT
     cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
@@ -920,7 +947,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     · rename_i h
       cases hT
       simp only [enc, kindOf]
-      exact .primOp (.intToBV w sg _ _) (.tupleCons (ihc a (is_type_inv h)) .tupleNil) rfl
+      exact .primOp (.intToBV w sg _ _) (.tupleCons (ihc a (is_type_inv h.2)) .tupleNil) rfl
     · cases hT
   | IfExpr d a b =>
     simp only [type_of] at hT
@@ -1107,7 +1134,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     | some v =>
       simp only [hd] at hT
       split at hT
-      · cases hT; rename_i h
+      · rename_i h; obtain rfl := comparing_some hT
         obtain ⟨hps, rfl⟩ := h
         have ed := ihc d hd
         have hg' := hg
@@ -1169,7 +1196,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         cases t <;> simp only [hb, reduceCtorEq] at hT
         rename_i t
         split at hT
-        · cases hT; rename_i h; subst h
+        · rename_i h; obtain rfl := comparing_some hT; subst h
           have eb := ihc b hb
           simp only [enc, kindOf] at eb ⊢
           exact .member (fun h => nomatch h) (ihc a ha) eb
@@ -1187,7 +1214,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         cases u <;> simp only [hb, reduceCtorEq] at hT
         rename_i u
         split at hT
-        · cases hT; rename_i h; subst h
+        · rename_i h; obtain rfl := comparing_some hT; subst h
           have ea := ihc a ha
           have eb := ihc b hb
           simp only [enc, kindOf] at ea eb ⊢
@@ -1195,7 +1222,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         · cases hT
   | SetIntersection a b =>
     simp only [type_of] at hT
-    obtain ⟨t, ha, hb, rfl⟩ := set_op_type_inv hT
+    obtain ⟨t, ha, hb, rfl⟩ := set_op_type_inv (comparing_set_some hT)
     have ea := ihc a ha
     have eb := ihc b hb
     simp only [enc, kindOf] at ea eb ⊢
@@ -1209,7 +1236,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     exact .setUnion (fun h => nomatch h) ea eb
   | SetDifference a b =>
     simp only [type_of] at hT
-    obtain ⟨t, ha, hb, rfl⟩ := set_op_type_inv hT
+    obtain ⟨t, ha, hb, rfl⟩ := set_op_type_inv (comparing_set_some hT)
     have ea := ihc a ha
     have eb := ihc b hb
     simp only [enc, kindOf] at ea eb ⊢
@@ -1226,7 +1253,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
       | some u =>
         simp only [hb] at hT
         split at hT
-        · cases hT; rename_i h; subst h
+        · rename_i h; obtain rfl := comparing_some hT; subst h
           have ea := ihc a ha
           simp only [enc, kindOf] at ea ⊢
           exact .mapApply (fun h => nomatch h) ea (ihc b hb)
@@ -1246,7 +1273,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         | some w =>
           simp only [hb, hd] at hT
           split at hT
-          · cases hT; rename_i h; obtain ⟨rfl, rfl⟩ := h
+          · rename_i h; obtain rfl := comparing_some hT; obtain ⟨rfl, rfl⟩ := h
             have ea := ihc a ha
             simp only [enc, kindOf] at ea ⊢
             exact .mapUpdated (fun h => nomatch h) ea (ihc b hb) (ihc d hd)
@@ -1335,7 +1362,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
             cases t2 <;> simp only [hb, reduceCtorEq] at hT
             rename_i k2 v2
             split at hT
-            · cases hT; rename_i h; obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
+            · cases hT; rename_i h; obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, -⟩ := h
               have em := ihc m hm
               have ea := ihc a ha
               have eb := ihc b hb
@@ -1363,7 +1390,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
             cases t2 <;> simp only [hb, reduceCtorEq] at hT
             rename_i k2 v2
             split at hT
-            · cases hT; rename_i h; obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
+            · cases hT; rename_i h; obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, -⟩ := h
               have em := ihc m hm
               have ea := ihc a ha
               have eb := ihc b hb
