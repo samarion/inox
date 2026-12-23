@@ -900,4 +900,278 @@ theorem call_with_noAsmV (hO : O.SoundRest) (hP : noAsmProg P = true) (f : Id) (
 
 end
 
+/-! ## The result is the same with more fuel and any answers -/
+
+/-- Evaluation of expressions of `noAsm`, where their free variables have values of `noAsmV`, with
+the answers `qa` and the fuel `n`, then with `qa'` and `m`, has the same result unless the first is
+`OutOfFuel`. -/
+def LeH (O : Oracle) (qa qa' : Question → Bool) (P : Program) (g : Bool) (n m : Int) : Prop :=
+  ∀ e env, noAsm e = true → NAE e (env_vars env) →
+    Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e)
+
+section
+variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n m : Int}
+  (hP : noAsmProg P = true) (hnm : n ≤ m) (hpred : 0 < n → LeH O qa qa' P g (n - 1) (m - 1))
+include hP hnm hpred
+
+theorem le_call_na (f : Id) (tps : List Ty) (tenv : List TypeBinding) {vs : List Value}
+    (hx : ∀ x ∈ vs, noAsmV x = true) :
+    Le (call_with O qa P g n f tps tenv vs) (call_with O qa' P g m f tps tenv vs) := by
+  by_cases h0 : n ≤ 0
+  · rw [call_with, dite_eq_left_of_eq_true (eq_true h0)]; exact Or.inl rfl
+  have h1 : ¬m ≤ 0 := by omega
+  cases P with
+  | Program fs cs ss is eq _ =>
+    rw [call_with, call_with, dite_eq_right_of_eq_false (eq_false h0),
+      dite_eq_right_of_eq_false (eq_false h1)]
+    dsimp only
+    split
+    · rename_i fd hfd
+      obtain ⟨g', tparams, params, pts, r, body⟩ := fd
+      dsimp only
+      split
+      · rename_i bs hbs
+        exact hpred (by omega) body (.Env _ bs) (fun_noAsm hP hfd)
+          (nae_of_noAsmBs (bind_all_noAsmBs hbs hx))
+      · exact Le.refl _
+      · exact Le.refl _
+    · exact Le.refl _
+    · exact Le.refl _
+
+omit hP in
+theorem le_apply_na {f : Value} (hf : noAsmV f = true) {xs : List Value}
+    (hx : ∀ x ∈ xs, noAsmV x = true) :
+    Le (apply_with O qa P g n f xs) (apply_with O qa' P g m f xs) := by
+  unfold apply_with
+  split
+  · by_cases h0 : n ≤ 0
+    · rw [dite_eq_left_of_eq_true (eq_true h0)]; exact Or.inl rfl
+    · rw [dite_eq_right_of_eq_false (eq_false h0),
+        dite_eq_right_of_eq_false (eq_false (by omega))]
+      split
+      · rename_i bs hbs
+        have hb := clo_body hf hbs hx
+        exact hpred (by omega) _ (.Env _ _) hb.1 hb.2
+      · exact Le.refl _
+      · exact Le.refl _
+  · exact Le.refl _
+
+theorem le_construct_na (env : Env) (c : Id) (tps : List Ty) {vs : List Value}
+    (hx : ∀ x ∈ vs, noAsmV x = true) :
+    Le (construct_with O qa P g n env c tps vs) (construct_with O qa' P g m env c tps vs) := by
+  have hcall := le_call_na hP hnm hpred
+  cases P with
+  | Program fs cs ss is eq _ =>
+    rw [construct_with, construct_with]
+    dsimp only
+    split
+    · rename_i k _
+      obtain ⟨_, s, _⟩ := k
+      dsimp only
+      split
+      · rename_i srt hs
+        obtain ⟨s', tps', inv, eq'⟩ := srt
+        cases inv with
+        | none => exact Le.refl _
+        | some i =>
+          dsimp only
+          le_step (hcall i _ _ (List.forall_mem_cons.2 ⟨by simp only [noAsmV]; exact noAsmVs_iff.2 hx,
+            fun _ h => by cases h⟩))
+          exact Le.refl _
+      · exact Le.refl _
+      · exact Le.refl _
+    · exact Le.refl _
+    · exact Le.refl _
+
+end
+
+set_option hygiene false in
+/-- One step of the proof of `le_step_s`: the subexpressions are smaller than `s`, of `noAsm`, and
+their free variables are free in the expression. -/
+macro "na_le_auto" : tactic => `(tactic| repeat' (first
+  | exact Le.refl _
+  | exact Or.inl rfl
+  | le_step (ih _ (by omega) _ (by assumption) (hE.sub fun x hx => by simp [occurs_free, hx]))
+  | le_step (le_bool (ih _ (by omega) _ (by assumption)
+      (hE.sub fun x hx => by simp [occurs_free, hx])))
+  | le_step (le_int (ih _ (by omega) _ (by assumption)
+      (hE.sub fun x hx => by simp [occurs_free, hx])))
+  | le_step (le_set (ih _ (by omega) _ (by assumption)
+      (hE.sub fun x hx => by simp [occurs_free, hx])))
+  | le_step (le_bag (ih _ (by omega) _ (by assumption)
+      (hE.sub fun x hx => by simp [occurs_free, hx])))
+  | le_step (le_rm (ih _ (by omega) _ (by assumption)
+      (hE.sub fun x hx => by simp [occurs_free, hx])))
+  | le_step (le_string (ih _ (by omega) _ (by assumption)
+      (hE.sub fun x hx => by simp [occurs_free, hx])))
+  | le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
+      (noAsmL_mem (by assumption) ha)
+      (hE.sub fun x hx => by simp [occurs_free, Inox.Local.occurs_exprs_mem ha hx]))
+  | le_step (le_bag_entries hO hve _ fun k c hm => by
+      have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
+      have hkc := noAsmE_mem (by assumption) hm
+      exact ⟨ih k (by omega) _ hkc.1
+          (hE.sub fun x hx => by simp [occurs_free, (Inox.Local.occurs_entries_mem hm).1 hx]),
+        ih c (by omega) _ hkc.2
+          (hE.sub fun x hx => by simp [occurs_free, (Inox.Local.occurs_entries_mem hm).2 hx])⟩)
+  | le_step (le_map_entries hO hve _ fun k c hm => by
+      have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
+      have hkc := noAsmE_mem (by assumption) hm
+      exact ⟨ih k (by omega) _ hkc.1
+          (hE.sub fun x hx => by simp [occurs_free, (Inox.Local.occurs_entries_mem hm).1 hx]),
+        ih c (by omega) _ hkc.2
+          (hE.sub fun x hx => by simp [occurs_free, (Inox.Local.occurs_entries_mem hm).2 hx])⟩)
+  | le_step (hve _ _)
+  | le_step (le_set_insert hO hve)
+  | le_step (le_set_insert_all hO hve)
+  | le_step (le_set_contains' hO hve)
+  | le_step (le_subset' hO hve)
+  | le_step (le_set_filter hO hve)
+  | le_step (le_bag_get' hO hve)
+  | le_step (le_bag_set hve)
+  | le_step (le_bag_merge hO hve)
+  | le_step (le_bag_add_all hO hve)
+  | le_step (le_sub_bag' hO hve)
+  | le_step (le_map_get' hO hve)
+  | le_step (le_map_put hve)
+  | le_step (le_map_without hO hve)
+  | le_step (le_map_take hO hve)
+  | exact le_map_get' hO hve
+  | exact ih _ (by omega) _ (by assumption) (hE.sub fun x hx => by simp [occurs_free, hx])
+  | exact le_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
+      (noAsmL_mem (by assumption) ha)
+      (hE.sub fun x hx => by simp [occurs_free, Inox.Local.occurs_exprs_mem ha hx])
+  | exact le_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
+      (noAsmL_mem (by assumption) ha)
+      (hE.sub fun x hx => by simp [occurs_free, Inox.Local.occurs_exprs_mem ha hx])
+  | split
+  | (exfalso; omega)))
+
+section
+variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n m : Int}
+  (hO : O.Sound) (hP : noAsmProg P = true) (hnm : n ≤ m)
+  (hpred : 0 < n → LeH O qa qa' P g (n - 1) (m - 1))
+include hO hP hnm hpred
+
+set_option maxHeartbeats 4000000 in
+theorem le_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm e = true →
+    NAE e (env_vars env) → Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e) := by
+  have hcall := le_call_na hP hnm hpred
+  have hve : ∀ a b, VeLe O P n m a b := Inox.Bridge.value_eq_mono_all hO hnm
+  have hna : NaH O qa P g n := na_eval_k hO.toSoundRest hP _ n (Nat.le_refl _)
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s ih =>
+    intro e hs env hq hE
+    have hnl : ∀ es : List Expr, noAsmL es = true →
+        (∀ x, occurs_free_exprs x es = true → occurs_free x e = true) → ∀ {vs : List Value},
+        eval_list_with O qa P g n env es = .Ok vs → ∀ x ∈ vs, noAsmV x = true :=
+      fun es hqs hf _ hvs => na_list (fun a ha v hv => hna a env (noAsmL_mem hqs ha)
+        (hE.sub fun x hx => hf x (Inox.Local.occurs_exprs_mem ha hx)) v hv) hvs
+    cases e <;> (simp at hs) <;>
+      simp only [noAsm, Bool.and_eq_true, Bool.false_eq_true] at hq <;> rw [eval_with, eval_with]
+    case Let y a b =>
+      casesm* _ ∧ _
+      le_step (ih a (by omega) env ‹_› (hE.sub fun x hx => by simp [occurs_free, hx]))
+      rename_i w hw
+      refine ih b (by omega) _ ‹_› ?_
+      rw [env_vars_bind]
+      exact hE.bind y (hna a env ‹_› (hE.sub fun x hx => by simp [occurs_free, hx]) w hw)
+        fun x hx hne => by simp [occurs_free, hx, hne]
+    case Application f args =>
+      casesm* _ ∧ _
+      le_step (ih f (by omega) env ‹_› (hE.sub fun x hx => by simp [occurs_free, hx]))
+      rename_i fv hfv
+      le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
+        (noAsmL_mem ‹_› ha)
+        (hE.sub fun x hx => by simp [occurs_free, Inox.Local.occurs_exprs_mem ha hx]))
+      rename_i xs hxs
+      exact le_apply_na hP hnm hpred
+        (hna f env ‹_› (hE.sub fun x hx => by simp [occurs_free, hx]) fv hfv)
+        (hnl args ‹_› (fun x hx => by simp [occurs_free, hx]) hxs)
+    case UninterpretedCall f tps args =>
+      le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
+        (noAsmL_mem hq ha)
+        (hE.sub fun x hx => by simp [occurs_free, Inox.Local.occurs_exprs_mem ha hx]))
+      rename_i xs hxs
+      have hx := hnl args hq (fun x hx => by simp [occurs_free, hx]) hxs
+      by_cases h0 : n ≤ 0
+      · rw [dite_eq_left_of_eq_true (eq_true h0)]; exact Or.inl rfl
+      rw [dite_eq_right_of_eq_false (eq_false h0),
+        dite_eq_right_of_eq_false (eq_false (by omega : ¬m ≤ 0))]
+      cases P with
+      | Program fs cs ss is eqs ft =>
+        dsimp only
+        split
+        · rename_i i hi
+          obtain ⟨_, _, params, body⟩ := i
+          dsimp only
+          split
+          · rename_i bs hbs
+            exact hpred (by omega) body (.Env [] bs) (interp_noAsm hP hi)
+              (nae_of_noAsmBs (bind_all_noAsmBs hbs hx))
+          · exact Le.refl _
+          · exact Le.refl _
+        · exact Le.refl _
+        · exact Le.refl _
+    case FunctionInvocation f tps args =>
+      le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
+        (noAsmL_mem hq ha)
+        (hE.sub fun x hx => by simp [occurs_free, Inox.Local.occurs_exprs_mem ha hx]))
+      rename_i xs hxs
+      exact hcall _ _ _ (hnl args hq (fun x hx => by simp [occurs_free, hx]) hxs)
+    case ADT c tps args =>
+      le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
+        (noAsmL_mem hq ha)
+        (hE.sub fun x hx => by simp [occurs_free, Inox.Local.occurs_exprs_mem ha hx]))
+      rename_i xs hxs
+      exact le_construct_na hP hnm hpred _ _ _ (hnl args hq (fun x hx => by simp [occurs_free, hx]) hxs)
+    all_goals (try casesm* _ ∧ _); na_le_auto
+
+end
+
+theorem le_eval_k {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} (hO : O.Sound)
+    (hP : noAsmProg P = true) :
+    ∀ k : Nat, ∀ n m : Int, n.toNat ≤ k → n ≤ m → LeH O qa qa' P g n m
+  | 0 => fun _ _ _ hnm e env hq hE =>
+    le_step_s hO hP hnm (fun h => absurd h (by omega)) _ e (Nat.lt_succ_self _) env hq hE
+  | k + 1 => fun _ _ _ hnm e env hq hE =>
+    le_step_s hO hP hnm (fun _ => le_eval_k hO hP k _ _ (by omega) (by omega))
+      _ e (Nat.lt_succ_self _) env hq hE
+
+section
+variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n m : Int}
+
+/-- An expression of `noAsm`, whose free variables have values of `noAsmV`, has the same result
+with more fuel and any other answers, unless the first is `OutOfFuel`. -/
+theorem eval_with_noAsm_le (hO : O.Sound) (hP : noAsmProg P = true) (hnm : n ≤ m) {env : Env}
+    {e : Expr} (he : noAsm e = true) (hE : noAsmFree e [] (env_vars env) = true) :
+    Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e) :=
+  le_eval_k hO hP _ n m (Nat.le_refl _) hnm e env he ((nae_iff _ _).1 hE)
+
+/-- `eval_with_noAsm_le`, in an environment of `noAsmEnv`. -/
+theorem eval_with_noAsm_le' (hO : O.Sound) (hP : noAsmProg P = true) (hnm : n ≤ m) {env : Env}
+    {e : Expr} (he : noAsm e = true) (hE : noAsmEnv env = true) :
+    Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e) :=
+  le_eval_k hO hP _ n m (Nat.le_refl _) hnm e env he (nae_of_noAsmEnv hE)
+
+/-- A closure of `noAsmV`, applied to values of `noAsmV`, has the same result with more fuel and
+any other answers, unless the first is `OutOfFuel`. -/
+theorem apply_with_noAsm_le (hO : O.Sound) (hP : noAsmProg P = true) (hnm : n ≤ m) {f : Value}
+    (hf : noAsmV f = true) {xs : List Value} (hx : noAsmVs xs = true) :
+    Le (apply_with O qa P g n f xs) (apply_with O qa' P g m f xs) :=
+  le_apply_na hP hnm (fun _ => le_eval_k hO hP _ _ _ (Nat.le_refl _) (by omega)) hf
+    (noAsmVs_iff.1 hx)
+
+/-- A call of a function of the program on values of `noAsmV` has the same result with more fuel
+and any other answers, unless the first is `OutOfFuel`. -/
+theorem call_with_noAsm_le (hO : O.Sound) (hP : noAsmProg P = true) (hnm : n ≤ m) (f : Id)
+    (tps : List Ty) (tenv : List TypeBinding) {vs : List Value} (hx : noAsmVs vs = true) :
+    Le (call_with O qa P g n f tps tenv vs) (call_with O qa' P g m f tps tenv vs) :=
+  le_call_na hP hnm (fun _ => le_eval_k hO hP _ _ _ (Nat.le_refl _) (by omega)) f tps tenv
+    (noAsmVs_iff.1 hx)
+
+end
+
 end Inox.Joined
