@@ -322,6 +322,15 @@ def hasVar : Expr → Bool
   | .Lambda _ b | .Forall _ b => hasVar b
   | _ => false
 
+/-- What the lowering gives an operation of `bvOf` on the operand `ra`, with the width `o` of its
+result where it isn't that of the operand, at the kind of the bit-vectors of the signedness of `ra`. -/
+def opBvK (ra : Option (Expr × LK)) (o : Option Int) : Option (Expr × LK) → Option (Expr × LK)
+  | some (e', .prim) => match ra with
+    | some (_, .bv s w) => some (e', .bv s (o.getD w))
+    | some (_, .sbv w) => some (e', .bv true (o.getD w))
+    | _ => some (e', .prim)
+  | r => r
+
 /-- Lowers a binary operation on sets (`SetUnion`, `SetIntersection`, `SetDifference`): the first
 operand at its kind and the second as a set of the same elements, of any stored type, where `ok`
 holds of their kind. -/
@@ -562,10 +571,10 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     let ra := rec Γ a
     match ra with
     | some (a', .bv false _) => if 0 < v then some (.BVWideningCast a' v, .bv false v) else none
-    | _ => match signedPrim ra with
+    | _ => (if 0 < v then opBvK ra (some v) else id) (match signedPrim ra with
       | some a0 =>
         some (.BVUnsignedToSigned (.BVSignedToUnsigned (.BVWideningCast (.BVUnsignedToSigned a0) v)), .prim)
-      | none => un1 ra (opK S) (fun a' => .BVWideningCast a' v) .prim
+      | none => un1 ra (opK S) (fun a' => .BVWideningCast a' v) .prim)
   | .BVNarrowingCast a v =>
     let ra := rec Γ a
     match ra with
@@ -620,10 +629,10 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | some r => some r
       | none =>
         if notIntReal ra && notIntReal rb then
-          match signedPrim ra with
+          opBvK ra none (match signedPrim ra with
           | some a0 => (atK rb (opK S)).map fun b' =>
             (.BVUnsignedToSigned (.BVSignedToUnsigned (.Division (.BVUnsignedToSigned a0) b')), .prim)
-          | none => bin2 ra rb (opK S) (opK S) .Division .prim
+          | none => bin2 ra rb (opK S) (opK S) .Division .prim)
         else none
   | .Modulo a b =>
     let ra := rec Γ a
@@ -632,10 +641,10 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     | some r => some r
     | none =>
       if notIntReal ra && notIntReal rb then
-        match signedPrim ra with
+        opBvK ra none (match signedPrim ra with
         | some a0 => (atK rb (opK S)).map fun b' =>
           (.BVUnsignedToSigned (.BVSignedToUnsigned (.Modulo (.BVUnsignedToSigned a0) b')), .prim)
-        | none => bin2 ra rb (opK S) (opK S) .Modulo .prim
+        | none => bin2 ra rb (opK S) (opK S) .Modulo .prim)
       else none
   | .Remainder a b =>
     let ra := rec Γ a
@@ -644,10 +653,10 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     | some r => some r
     | none =>
       if notIntReal ra && notIntReal rb then
-        match signedPrim ra with
+        opBvK ra none (match signedPrim ra with
         | some a0 => (atK rb (opK S)).map fun b' =>
           (.BVUnsignedToSigned (.BVSignedToUnsigned (.Remainder (.BVUnsignedToSigned a0) b')), .prim)
-        | none => bin2 ra rb (opK S) (opK S) .Remainder .prim
+        | none => bin2 ra rb (opK S) (opK S) .Remainder .prim)
       else none
   | .UMinus a =>
     let ra := rec Γ a

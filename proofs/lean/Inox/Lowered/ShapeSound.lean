@@ -279,4 +279,34 @@ theorem shapeK_has {A : Asm} {G : Graph} {O : Oracle} {P : Program}
       | exact fevalOr_bool hv
       | repeat' (first | split at hv | (cases hv; exact ⟨_, rfl⟩) | cases hv)
 
+/-- The value of an operation of `bvOf`, where it has one, is a bit-vector of the signedness of its
+first operand, whose value `ha` says to be one. -/
+theorem bvOf_val {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {e a : Expr} {o : Option Int} {s : Bool} {w : Int} {v : Value} (h : bvOf e = some (a, o))
+    (ha : ∀ u, fevalA A G O P fuel env a = .Ok u → BvV s w u)
+    (hv : fevalA A G O P fuel env e = .Ok v) : BvV s (o.getD w) v := by
+  unfold bvOf at h
+  split at h
+  case h_1 | h_2 | h_3 =>
+    cases h
+    simp only [fevalA] at hv
+    split at hv
+    · next h1 =>
+      split at hv
+      · exact arith_bvV (ha _ h1) (by tauto)
+      all_goals cases hv
+    all_goals cases hv
+  case h_4 | h_5 =>
+    split at h
+    · next hw =>
+      cases h
+      simp only [fevalA] at hv
+      split at hv
+      · next h1 =>
+        obtain ⟨x, rfl, -⟩ := ha _ h1
+        cases hv; exact bv_bvV hw _
+      all_goals cases hv
+    · cases h
+  case h_6 => cases h
+
 end Inox.Lowered

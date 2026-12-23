@@ -1462,6 +1462,10 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A primitive value is of the kind of what `e` gives (`shapeK`). -/
   | shape {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK} (h : Lowers S Γ e e' .prim)
       (hs : shapeK Γ e = some k) : Lowers S Γ e e' k
+  /-- What an operation of `bvOf` gives is a bit-vector of the signedness of its first operand. -/
+  | opBv {Γ : Id → Option (Expr × LK)} {e e' a a' : Expr} {o : Option Int} {s : Bool} {w : Int}
+      (h : Lowers S Γ e e' .prim) (ho : bvOf e = some (a, o)) (ha : Lowers S Γ a a' (.bv s w)) :
+      Lowers S Γ e e' (.bv s (o.getD w))
   | plusInt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
       (hb : Lowers S Γ b b' .int) : Lowers S Γ (.Plus a b) (.Plus a' b') .int
   /-- A sum of two integers, as Logos reads it. -/
