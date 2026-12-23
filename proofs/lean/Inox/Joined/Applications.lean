@@ -9478,10 +9478,9 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L 
           simp only at hpT hk ⊢
           subst hpT
           rw [hinst]
-          exact ⟨fragTy_of_kind (foData_of_source hsrc) hk, h, _, _, rfl,
+          exact ⟨fragTy_of_kind (foData_of_source hsrc) hk, h, _, rfl,
             ⟨Ts, U, by rw [hLap]; exact hT, by
-              rw [fitsAt_congr hLμ hLτ hLτs hLed hLfg hLap hLna]; exact hres⟩,
-            Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _⟩
+              rw [fitsAt_congr hLμ hLτ hLτs hLed hLfg hLap hLna]; exact hres⟩⟩
       · split at hT
         · next c s hw hT2 =>
           cases T' <;> simp [wrapTy] at hw
@@ -9564,10 +9563,9 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L 
           rw [hn] at hlen'
           simp only [hΓ, hl]
           rw [hinst, ← Option.some.inj hlen']
-          exact ⟨fragTy_of_kind (foData_of_source hsrc) hk, h, _, _, rfl,
+          exact ⟨fragTy_of_kind (foData_of_source hsrc) hk, h, _, rfl,
             ⟨Ts, U, by rw [hLap]; exact hT, by
-              rw [fitsAt_congr hLμ hLτ hLτs hLed hLfg hLap hLna]; exact hres⟩,
-            Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _⟩
+              rw [fitsAt_congr hLμ hLτ hLτs hLed hLfg hLap hLna]; exact hres⟩⟩
         · next hls =>
           have hln : L.lm.lookup y = none := by revert hls; cases L.lm.lookup y <;> simp
           split at hc
@@ -12867,13 +12865,14 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
   simp only [Bool.or_eq_true, Bool.and_eq_true] at hE
   rcases hE with ⟨hE, hkT⟩ | ⟨⟨⟨hE, hfo⟩, hU⟩, hr⟩
   · -- function values of one code are of one class at the type of the kind
-    refine neK_of_fnKind hE fun {h n} hk {j B a c} hj ha hc ta tc => ?_
+    apply neK_of_fnKind hE
+    intro h n hk j B a c hj ha hc ta tc
     have hT : erase (L.dTy R h) = erase U := by
       have := Inox.Lowered.tyEq_eq _ _ _ hkT
       rcases hk with rfl | rfl <;> exact this
     rw [← hT] at ta tc ⊢
     exact codeOf_csame hCC.1 (codeOf_codesAt hj ha) (codeOf_codesAt hj hc) ta tc
-  · refine neK_of_eqTy hO hD hPD (eqK_link hO hKp _ hE) hfo (eqTy_of_check hD hU) ?_
+  · apply neK_of_eqTy hO hD hPD (eqK_link hO hKp _ hE) hfo (eqTy_of_check hD hU)
     rintro x ⟨h, gg, vs, rfl | rfl, hg, hx⟩ <;> exact hret hT hr gg vs x hg hx
 
 /-- The checks of the link on constructors and fields are sound for the program of the query. -/
@@ -14673,9 +14672,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             split at hv
             · next i hi =>
               cases hv
-              exact ⟨hfr, h1, _, _, rfl, ⟨Ts1, U1, by rw [hLap]; exact hT1, by
-                  rw [fitsAt_congr hLμ hLτ hLτs hLed hLfg hLap hLna]; exact hres1⟩,
-                Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _⟩
+              exact ⟨hfr, h1, _, rfl, ⟨Ts1, U1, by rw [hLap]; exact hT1, by
+                  rw [fitsAt_congr hLμ hLτ hLτs hLed hLfg hLap hLna]; exact hres1⟩⟩
             · next hni =>
               obtain ⟨i, rfl⟩ := appFun_fn _ _ hv
               exact absurd hv (hni i)

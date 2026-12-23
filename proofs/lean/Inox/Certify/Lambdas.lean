@@ -504,7 +504,7 @@ theorem lamCode_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
       simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at hC
       obtain ⟨hCi, hname⟩ := hC
       obtain rfl : C = .IntegerType := by cases C <;> simp_all
-      exact runsIn_of_code hO hD hTW classCd_link hG hL.sim hty hS hP hl hpar hname hj hB hcd
+      exact runsIn_of_code (hinst ▸ mkTyping_params Hs) hO hD hTW classCd_link hG hL.sim hty hS hP hl hpar hname hj hB hcd
         (appsTo_of_runTo hO hbb fun h => ⟨_, h⟩) (envOk_caps hcap) hEnv hcode
     | true =>
       simp only [↓reduceIte, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true,
@@ -1040,7 +1040,7 @@ theorem liftLam_at {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
 
 /-- **The applications of the lambdas of the bodies of functions run their bodies**, in the graph of
 the link. -/
-theorem liftLam_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
+theorem liftLam_runs (hFP : FnParamsTy) {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
     {G : Graph} {vs0 : List Value} (hDc : Decides O R.program) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs0)
@@ -1059,7 +1059,7 @@ theorem liftLam_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
   intro hg
   obtain ⟨ps, b, h, c, xs, Ts, U, ks, k, b', vsI, vars, w, j, B, -, hpar, hname, hbb, hl, hj, hB, hcd,
     hap, -, hE, hEv, hcode⟩ := liftLam_at hO hDc hTW hL hty hS hP hbs hEnv hw hcalls hV h hg
-  exact ⟨[], vars, hE, runsIn_of_code hO hDc hTW classCd_link hG hL.sim hty hS hP hl hpar hname hj hB hcd
+  exact ⟨[], vars, hE, runsIn_of_code hFP hO hDc hTW classCd_link hG hL.sim hty hS hP hl hpar hname hj hB hcd
     (appsTo_of_runTo hO hbb hap) hEv hE.ty hcode⟩
 
 /-- Lambdas that `liftPairB` pairs have one code where they capture the same values. -/
@@ -1417,7 +1417,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
     · obtain ⟨e, he, hqe⟩ := hok q hq
       exact lamCode_runs hO hD hTW hG hL hinst hty hS hP hbs hEnv hV he hqe
     · obtain ⟨l, hl, rfl⟩ := hlift q hq
-      exact liftLam_runs hO hD hTW hG hL hty hS hP hbs hEnv hw hcalls hV hl
+      exact liftLam_runs (hinst ▸ mkTyping_params Hs) hO hD hTW hG hL hty hS hP hbs hEnv hw hcalls hV hl
   · obtain ⟨hq, hf⟩ := List.mem_filter.mp hq
     obtain ⟨e, he, hqe⟩ := hok q hq
     have hqeq : q.eq = e := by

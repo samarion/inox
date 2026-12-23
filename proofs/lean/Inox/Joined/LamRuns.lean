@@ -472,7 +472,7 @@ theorem fcall_none {G : Graph} {O : Oracle} {P : Program} {n : Int} {f : Id} {tp
 function value `w` whose applications have values of the closure of the lambda of `ps` and `b` in the
 environment `vs` (`AppsTo`), the answers `a` of the graph of the
 link to `h` at `j` and the arguments `ws` are the values of the lowered body. -/
-theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
+theorem runs_of_answer (hFP : FnParamsTy) {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     [KeepsAdmitted O R.program] (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
@@ -555,7 +555,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   cases hans'
   have hbT := (ev hO hty hS hP.data (call_ty' hO hty hS hP N) hbody _ r1
     (envTy_bounds hEt hwsT hbs2) (hN N le_rfl)).1
-  exact vk_det codesT_plain hO hsim hS.data hP.data (fun _ _ _ _ h => (kinds_targs h).1)
+  exact vk_det hFP codesT_plain hO hsim hS.data hP.data (fun _ _ _ _ h => (kinds_targs h).1)
     (fun _ _ _ _ => detSorts_spec)
     (fun h' hk' v j j' h1 h2 => by
       have hn : L.qfTy (erase (L.dTy R h')) = false := by simpa using hk'
@@ -567,7 +567,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
 
 /-- **The applications of a code that is an integer run the lambda.** Where the functions `h` of the
 graph apply the codes, and the code of `q` is `j`. -/
-theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
+theorem runsIn_of_code (hFP : FnParamsTy) {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     [KeepsAdmitted O R.program] (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
@@ -613,7 +613,7 @@ theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
       rw [fapplyA] at hres
       · cases hres
       · intros; simp_all
-  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hwr hE hEt hh.body hws hgg hans haT
+  exact runs_of_answer hFP hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hwr hE hEt hh.body hws hgg hans haT
 
 end Runs
 
@@ -677,7 +677,7 @@ theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (
       rw [Inox.Lowered.fapply_mkClo hgg hnd i (hlen.trans (by
         rw [← hAs, List.length_map, hws.length_eq])) (Inox.Lowered.fapply_mkClo_fuel hres)] at hres
       exact hres
-  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd (appsTo_of_runTo hO hbb fun h => ⟨_, h⟩) hE hEt hh.body hws hgg hans haT
+  exact runs_of_answer (mkTyping_params Hs) hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd (appsTo_of_runTo hO hbb fun h => ⟨_, h⟩) hE hEt hh.body hws hgg hans haT
 
 end Closures
 

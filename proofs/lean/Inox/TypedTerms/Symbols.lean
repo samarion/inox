@@ -635,7 +635,7 @@ theorem sigmaTyped_length {O : Oracle} {P : Program} : ∀ {ps : List Param} {en
   | [], _, [], _, h | [], _, _ :: _ :: _, _, h | .Param _ _ :: _, _, [], _, h => by
     simp [Inox.Lowered.SigmaTyped] at h
 
-set_option maxHeartbeats 400000 in
+set_option maxHeartbeats 1600000 in
 mutual
 /-- A value of the type `T` of the input of a lowering `w'` has a lowering of the SMT value of `w'`
 that is a value of the type `B` that `collTy` relates to `T`, where a value of `B` has that SMT

@@ -2573,13 +2573,25 @@ def bodyOf (e : Equation) : Expr :=
       ((globalsOf e).map Prod.fst) rhs
   | _ => .Error
 
+/-- The type of the results of the function values of a type. -/
+def fnRet : Ty → Option Ty
+  | .FunctionType _ B => some B
+  | _ => none
+
+/-- The type of the results of the function that the equation `e` of the head `f` defines: that of the
+function values that `f` applies, where the hints name it as a dispatcher (the equation of a
+lambda), whose results may be function values too, and that of its sort elsewhere. -/
+def retOf (e : Equation) (lhs : SmtTerm) : Ty :=
+  (((fnApps e.tuples e.fns).find? fun p => idOf p.1 == backHead lhs).bind (fnRet ·.2)).getD
+    (tyOf e.tuples (resultTy e.params.length (headTy lhs)))
+
 /-- The signature of the function that the equation `e` defines. -/
 def sigOf (e : Equation) : Sig :=
   match __eo_to_smt e.term with
   | .eq lhs _ =>
     { name := backHead lhs
       params := e.params.map fun p => (idOf p.1, ((fnVars e.tuples e.fns).lookup p.1).getD (tyOf e.tuples p.2)),
-      ret := tyOf e.tuples (resultTy e.params.length (headTy lhs))
+      ret := retOf e lhs
       prop := ({} : BackHints).propE (bodyOf e)
       safe := e.safe }
   | _ => { name := "", params := [], ret := .UnitType }

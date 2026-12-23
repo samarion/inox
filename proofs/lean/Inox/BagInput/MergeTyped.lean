@@ -86,6 +86,7 @@ theorem ofTy_kind {cs : List Constructor} {ss : List ADTSort} {t : Ty} {v : Valu
     (ht : keyTy t = true) (h : OfTy cs ss t v) : kindOk t v = true := by
   cases h <;> simp_all [keyTy, kindOk]
 
+set_option maxHeartbeats 1000000 in
 theorem subKey_keyOk {s t : Ty} {v : Value} (h : subKey s t = true) (hv : keyOk s v = true) :
     kindOk t v = true := by
   cases s <;> cases t <;> cases v <;> simp_all [subKey, keyOk, kindOk, prim_has_type]

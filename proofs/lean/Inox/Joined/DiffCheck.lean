@@ -147,20 +147,6 @@ def diffsCheckP (R : InputRead) : List DiffDef → Bool
 def DiffDef.dw (d : DiffDef) : Expr × Expr × List Id × Ty :=
   (d.f, d.g, d.ws, .FunctionType d.Ts d.U)
 
-/-- The definitions of `ds` that `diffStepCheckP` takes, in the input extended by the arguments of
-those before them. -/
-def takeDiffs (R : InputRead) : List DiffDef → List DiffDef
-  | [] => []
-  | d :: ds => if diffStepCheckP R d then d :: takeDiffs (R.addVars d.ws d.Ts) ds else takeDiffs R ds
-
-theorem takeDiffs_ok : ∀ (ds : List DiffDef) (R : InputRead), diffsCheckP R (takeDiffs R ds) = true
-  | [], _ => rfl
-  | d :: ds, R => by
-    unfold takeDiffs
-    split
-    · next h => simp only [diffsCheckP, h, takeDiffs_ok ds, Bool.and_self]
-    · exact takeDiffs_ok ds R
-
 /-- The expression of the input that the link `L` lowers to the variable `y` of the query, of a
 function value: a variable or a lambda. -/
 def Link.sideOf (L : Link) (y : Id) : Option Expr :=
@@ -168,27 +154,52 @@ def Link.sideOf (L : Link) (y : Id) : Option Expr :=
   | some x => some (.Variable x)
   | none => (L.lm.lookup y).map fun (ps, b, _) => .Lambda ps b
 
+/-- The definition of the arguments of the witness `w`, at the link `L` of the input `R`: where its
+function values are those of expressions of the input (`Link.sideOf`), of a type of function values.
+The variables `ws` are arguments of witnesses before it, which name themselves. -/
+def witDiff (R : InputRead) (L : Link) (ws : List Id) (w : WitF) : Option DiffDef :=
+  let side y := if ws.contains y then some (.Variable y) else L.sideOf y
+  match side w.2.2.1.1, side w.2.2.2.1.1 with
+  | some f, some g =>
+    match (tcE R.ctors R.sorts (instL (lamGt R f)) [] (sideCtx R f) f).map erase with
+    | some (.FunctionType Ts U) => some ⟨f, g, w.2.2.2.2.map Prod.fst, Ts, U⟩
+    | _ => none
+  | _, _ => none
+
+/-- The definitions (`witDiff`) of the witnesses that `diffStepCheckP` takes, each in the input
+extended by the arguments of those before it, which its function values may be. -/
+def takeDiffs (L : Link) : InputRead → List Id → List WitF → List DiffDef
+  | _, _, [] => []
+  | R, ws, w :: Ws => match witDiff R L ws w with
+    | some d => if diffStepCheckP R d then d :: takeDiffs L (R.addVars d.ws d.Ts) (d.ws ++ ws) Ws
+      else takeDiffs L R ws Ws
+    | none => takeDiffs L R ws Ws
+
+theorem takeDiffs_ok (L : Link) : ∀ (Ws : List WitF) (R : InputRead) (ws : List Id),
+    diffsCheckP R (takeDiffs L R ws Ws) = true
+  | [], _, _ => rfl
+  | w :: Ws, R, ws => by
+    unfold takeDiffs
+    split
+    · split
+      · next h => simp only [diffsCheckP, h, takeDiffs_ok L Ws, Bool.and_self]
+      · exact takeDiffs_ok L Ws R ws
+    · exact takeDiffs_ok L Ws R ws
+
 /-- The definitions of the arguments of the witnesses of `r` whose definitions are steps, at the
-link `L`: of each witness whose function values are those of expressions of the input
-(`Link.sideOf`), of a type of function values. -/
+link `L`. -/
 def witDiffs (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
   if !R.extEq then [] else
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  takeDiffs R <| ((witFsOf r (dataOf r) (sigsR r) Γ).filter (·.1.fail) ++
-      witTsOf r (dataOf r) (sigsR r) Γ).filterMap fun w =>
-    match L.sideOf w.2.2.1.1, L.sideOf w.2.2.2.1.1 with
-    | some f, some g =>
-      match (tcE R.ctors R.sorts (instL (lamGt R f)) [] (sideCtx R f) f).map erase with
-      | some (.FunctionType Ts U) => some ⟨f, g, w.2.2.2.2.map Prod.fst, Ts, U⟩
-      | _ => none
-    | _, _ => none
+  takeDiffs L R [] ((witFsOf r (dataOf r) (sigsR r) Γ).filter (·.1.fail) ++
+    witTsOf r (dataOf r) (sigsR r) Γ)
 
 theorem witDiffs_ok (R : InputRead) (r : Inox.TermSteps) (L : Link) :
     diffsCheckP R (witDiffs R r L) = true ∧ (witDiffs R r L = [] ∨ R.extEq = true) := by
   unfold witDiffs
   split
   · exact ⟨rfl, .inl rfl⟩
-  · next h => exact ⟨takeDiffs_ok _ _, .inr (by simpa using h)⟩
+  · next h => exact ⟨takeDiffs_ok _ _ _ _, .inr (by simpa using h)⟩
 
 /-- `L` where the arguments of the definitions `ds` are the variables of the query of the same
 names, and are where the function values of the definitions differ if they do. Those that are
