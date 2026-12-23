@@ -508,8 +508,11 @@ the certificate check doesn't use `varsOf`.
 - lambdas with type parameters are taken from one entry of a certificate at the substitution `[]`
   (`lamsPolyCheck`, `lamPolyEnc`, `lamsEnc_of_checks` in
   [`LamsPoly.lean`](../Inox/BagInput/LamsPoly.lean)), where their bodies have no quantifiers, the kinds
-  of the signature don't mention their type parameters and it compares no arguments (`sigFixed`), and
-  the bags of their types whose elements mention them have elements of the coverage. What this takes of
+  of the signature don't mention their type parameters (`sigFixed`), and the bags of their types whose
+  elements mention them have elements of the coverage. Where the input compares functions (`cmpArgs`),
+  the types of their parameters don't mention their type parameters and their bodies have no lambdas: at
+  a substitution, a kind such as `.other A` can become one of the functions that are compared, whose
+  arguments `ArgTyAt` asks for at every type bindings (`KSub.FitsCmp`). What this takes of
   the typing of their bodies under substitutions, in the input and in the encoded program, is a
   hypothesis (`LamSubst`);
 - functions with type parameters whose bodies have elements whose types mention them (`polyPlain`
@@ -517,7 +520,9 @@ the certificate check doesn't use `varsOf`.
   elements exactly, so refined type arguments aren't covered. Functions with type parameters whose
   elements don't mention them are taken at any type arguments (`fitCheckP`, `fit_of_poly`), where the
   instances have as many type arguments as their functions have type parameters (`ArityOk`, which
-  `instances_ok` doesn't check yet);
+  `instances_ok` doesn't check yet). Where the input compares functions (`cmpArgs`, whose kinds are fixed
+  by `polyOk`), the bodies of functions with type parameters have no lambdas, for the same reason as for
+  lambdas with type parameters;
 - uninterpreted functions with type parameters are taken at the elements of their entries in the
   signature (`unintsAtCheckP`, `unints_sigOf_poly` in [`UnintsPoly.lean`](../Inox/BagInput/UnintsPoly.lean)),
   where the input interprets them at the types of these elements; functions with type parameters don't

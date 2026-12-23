@@ -867,8 +867,8 @@ section PolyOk
 variable (h : polyOk C = true)
 include h
 
-theorem polyOk_cmp : C.sig.cmpArgs = [] := by
-  simp only [polyOk, Bool.and_eq_true, List.isEmpty_iff] at h; exact h.1.1.1.1.1.1.1.1.1.1.1
+theorem polyOk_cmp : ∀ ks ∈ C.sig.cmpArgs, ∀ k ∈ ks, fixedAll C k = true := by
+  simp only [polyOk, Bool.and_eq_true, List.all_eq_true] at h; exact h.1.1.1.1.1.1.1.1.1.1.1
 
 theorem polyOk_fit : elemsFit C = true := by
   simp only [polyOk, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.1.1.2
@@ -955,6 +955,7 @@ structure PolyEntry (C : Coverage) (f : Id) (xs : List Id) (js : List Nat) (ks :
   funs : C.sig.sig.funs f js = some (ks, k)
   scope : entryAt C.scopes f js = some c
   noQ : anyE isQ (fun _ => false) body = false
+  noL : C.sig.cmpArgs = [] ∨ anyE isLam (fun _ => false) body = false
   types : ∀ p ∈ c.types, p.1 < top C ∧ p.2 = elemsAt C p.1 ∧ erase p.2 = p.2 ∧ okTy C p.2 = true ∧
     BagsAt C xs p.2 ∧ tpsIn xs p.2 = true
   gk : genK C xs k = true
@@ -989,8 +990,8 @@ theorem polyOk_gen (hel : elemsOk C.plain = true) (h : polyOk C = true) {f : Id}
         | some c =>
           simp only [hjs, hl, hfs, hc, beq_self_eq_true, Bool.true_and, Bool.and_eq_true, Bool.not_eq_true',
             List.all_eq_true, decide_eq_true_eq, Bool.or_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at hd
-          obtain ⟨⟨⟨⟨hq, ht⟩, hk⟩, hks⟩, ho⟩ := hd
-          refine ⟨js, ks, k, c, ps, body, body', ⟨hjs, hl, hfs, hc, hq, fun p hp => ?_, hk, hks, ?_⟩⟩
+          obtain ⟨⟨⟨⟨⟨hq, hL⟩, ht⟩, hk⟩, hks⟩, ho⟩ := hd
+          refine ⟨js, ks, k, c, ps, body, body', ⟨hjs, hl, hfs, hc, hq, by simpa using hL, fun p hp => ?_, hk, hks, ?_⟩⟩
           · obtain ⟨⟨⟨⟨⟨hlt, he1⟩, he2⟩, hok⟩, hb⟩, htp⟩ := ht p hp
             rw [okTyC_eq] at hok
             rw [← elemsAt_lt hlt] at he1
@@ -1299,7 +1300,7 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
     conv => rhs; rw [← List.map_id is]
     exact List.map_congr_left fun i hm => instBag_unmentioned us ((hi i hm).2 xs hxs)
   refine ⟨instSub_closed xs us, fun i T h => ⟨i, h, rfl⟩, ?bag, ?funs, ?total, ?unint, ?funsAt, ?ctors,
-    ?pctors, ?paramKind, ?cmp, fun _ _ h => h⟩
+    ?pctors, ?paramKind, fun _ _ h => h⟩
   case bag =>
     intro i T k' h hk
     rcases hk with rfl | hk
@@ -1404,9 +1405,6 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
   case ctors => exact fun c' s fs h p hp => fixedK_kind xs us p.2 (fixedAll_sound (polyOk_ctors hpo h p hp) hxs)
   case pctors => exact fun c' s fs h p hp => fixedK_kind xs us p.2 (fixedAll_sound (polyOk_pctors hpo h p hp) hxs)
   case paramKind => exact fixedK_kind xs us _ (fixedAll_sound (polyOk_paramKind hpo) hxs)
-  case cmp =>
-    intro ks' t h _
-    simp [CSig.sig, polyOk_cmp hpo] at h
 
 /-! ## `sigOf C` keeps the signature of the coverage -/
 
@@ -1513,7 +1511,7 @@ theorem polyInst_enc (hok : C.Ok) (hpo : polyOk C = true) (hfa : C.sig.funsAt = 
   simp only [hP.defs, hP.scope] at hall
   have he := Encodes.move (sigOfN_extends hfa) (encodesCheck_sound hall)
   have hs := Encodes.subst (instSub_fits hel hpo hfa hP hf hsub) false (fun h => by cases h) (fun _ => rfl) he
-    (.inr hP.noQ) (Γ' := fun x => (ps.zip (ks.map (instSub C xs us).kind)).lookup x)
+    ⟨.inr hP.noQ, hP.noL.imp (fun h ks t hc _ => by simp [sigOfN, CSig.sig, h] at hc) id⟩ (Γ' := fun x => (ps.zip (ks.map (instSub C xs us).kind)).lookup x)
     (fun x => lookup_zip_ksub _ ps ks x)
   rw [Bool.and_false] at hs
   exact Encodes.move sigOfN_up hs
