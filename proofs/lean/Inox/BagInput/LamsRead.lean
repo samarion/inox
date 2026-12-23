@@ -46,19 +46,21 @@ def funInsts (R0 Re : InputRead) : List Instance :=
 
 /-- The kinds of the variables of `ctx` that the lambda of `ps` and `b` reads. -/
 def capturedKinds (C : Coverage) (ps : List Param) (b : Expr) (ctx : List Param) : List (Id × Kind) :=
-  ctx.filterMap fun | .Param x t =>
-    if occurs_free x (.Lambda ps b) then (pkind C [] (erase t)).map (x, ·) else none
+  ctx.filterMap fun
+    | .Param x t =>
+      if occurs_free x (.Lambda ps b) then (pkind C [] (erase t)).map (x, ·) else none
 
 /-- The encoding of the lambda `ps`, `b` of the input among the lambdas `Le` of the encoded input. -/
 def lamCertOf (C : Coverage) (R0 : InputRead) (Gi : List Instance) (Le : List LambdaEntry) (ps : List Param)
     (b : Expr) (ctx : List Param) : Option LamCert :=
   let ks := capturedKinds C ps b ctx
-  Le.findSome? fun | .LambdaEntry ps' b' ctx' =>
-    if !(paramsEq ps' (encParams C.names ps) && paramsEq ctx' (encParams C.names ctx)) then none else
-    [(false, false), (true, false), (false, true), (true, true)].findSome? fun (cl, u) =>
-      let c : LamCert := ⟨[], ps', b', ks, cl, u⟩
-      if lamCheckC C C.sig (closedElems C) (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0.program Gi Le ps b
-        ctx c then some c else none
+  Le.findSome? fun
+    | .LambdaEntry ps' b' ctx' =>
+      if !(paramsEq ps' (encParams C.names ps) && paramsEq ctx' (encParams C.names ctx)) then none else
+      [(false, false), (true, false), (false, true), (true, true)].findSome? fun (cl, u) =>
+        let c : LamCert := ⟨[], ps', b', ks, cl, u⟩
+        if lamCheckC C C.sig (closedElems C) (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0.program Gi Le ps b
+          ctx c then some c else none
 
 /-- The certificate of the lambdas of the input. A lambda without an encoding gets one that no check
 accepts. -/
@@ -67,8 +69,9 @@ def lamsCertOf (C : Coverage) (R0 Re : InputRead) : LamsCert :=
   let Le := inputLams Re
   let Gi := lamInsts R0 L0
   { entries := Le
-    certs := L0.map fun | .LambdaEntry ps b ctx =>
-      (.LambdaEntry ps b ctx, (lamCertOf C R0 Gi Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩)
+    certs := L0.map fun
+      | .LambdaEntry ps b ctx =>
+        (.LambdaEntry ps b ctx, (lamCertOf C R0 Gi Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩)
     inst := Gi
     instE := lamInsts Re Le }
 
