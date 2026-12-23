@@ -4297,10 +4297,12 @@ where these are not variables of the query. -/
           (acc ++ [(y, ps, b, g)], wc ++ [(g, T)])) ([], [])
 
 /-- The types of function values among the parameters of the types `Ts`, and among theirs, `n` deep,
-those of the parameters of a type before it. -/
+those of the parameters of a type before it, and those of the components of tuples. -/
 def argFns : Nat → List Ty → List Ty
   | n + 1, Ts => Ts.flatMap fun
     | .FunctionType As B => argFns n As ++ [erase (.FunctionType As B)]
+    | .TupleType Us => argFns n Us
+    | .RefinementType _ T _ => argFns n [T]
     | _ => []
   | 0, _ => []
 
@@ -4326,6 +4328,22 @@ def resFns : Nat → Ty → List Ty
   | n + 1, .FunctionType _ U => if isFnTy U then U :: resFns n U else []
   | _, _ => []
 
+/-- The types of function values of the components of values of the type `T`, at any nesting of
+tuples. -/
+def compFns : Nat → Ty → List Ty
+  | n + 1, .TupleType Ts => Ts.flatMap fun
+    | .FunctionType As B => [.FunctionType As B]
+    | T => compFns n T
+  | n + 1, .RefinementType _ T _ => compFns n T
+  | _, _ => []
+
+/-- The types of function values of the components of the results of the function values of the type
+`T`, those of their results after them. -/
+def resCompFns : Nat → Ty → List Ty
+  | n + 1, .FunctionType _ U => (compFns 20 U).flatMap (fun T => erase T :: resCompFns n T) ++
+      if isFnTy U then resCompFns n U else []
+  | _, _ => []
+
 /-- The function that applies the codes of the function values of the type `T`: a function of `wa` or
 of `ψ` that applies no typed function variables. -/
 def Link.codeApp (L : Link) (R : InputRead) (T : Ty) : Option Id :=
@@ -4339,6 +4357,14 @@ def resCodeGraphs (R : InputRead) (L : Link) : List (Id × Ty) :=
       ((L.appTy R g).map (resFns 20)).getD []).foldl (fun acc T =>
     if (fnRes L.fg T).isSome || (L.codeApp R T).isSome || acc.any (tyEq 100 ·.2 T) then acc
     else acc ++ [("res$" ++ toString acc.length, T)]) []
+
+/-- The graphs of their own of the types of the components, in turn function values, of the results of
+function values, that no function of `cg` applies, one for each type without refinements. -/
+@[irreducible] def compCodeGraphs (R : InputRead) (L : Link) : List (Id × Ty) :=
+  ((L.ψ.map (·.2) ++ L.ψr.map (·.2) ++ L.gt.map (·.1) ++ L.wa.map (·.1)).flatMap fun g =>
+      ((L.appTy R g).map (resCompFns 20)).getD []).foldl (fun acc T =>
+    if (fnTyGraph (L.cg R) T).isSome || acc.any (tyEq 100 ·.2 T) then acc
+    else acc ++ [("comp$" ++ toString acc.length, T)]) []
 
 /-- The functions that apply the results of the function values of `ψr` and `wa` by their codes
 (`Link.wr`). -/
@@ -4415,7 +4441,7 @@ def waFree (R : InputRead) (r : TermSteps) (L : Link) (Ts : List Ty) (U : Ty) (g
     (match s.params.map Prod.snd with
       | .IntegerType :: Ts' => Ts'.all (qArg (plainDatas (dataOf r)))
       | _ => false) &&
-    (funKinds L.τ (L.ds R) L.fg (L.cg R) (.FunctionType Ts U)).isSome
+    (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R) (.FunctionType Ts U)).isSome
 
 /-- The function `p.1` that the certificate states applies the function values of the type `p.2`
 does as the functions of `ψ` do (`appCheck`), of parameters of `Link.graphTy` and of a result that is a
@@ -4625,7 +4651,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
     else acc ++ [(y, ps, b, (fnVarGraph y).getD
       (((lamTys.lookup y).bind (fnTyGraph fg)).getD (fnGraph y)))]) []
   -- the functions that the certificate states apply function values, which nothing else owns
-  let wa := (readApps certificate checked).filter fun (g, _) =>
+  let wa := (readApps certificate checked R).filter fun (g, _) =>
     L.ψ.all (·.2 != g) && L.ψr.all (·.2 != g) && gt.all (·.1 != g) &&
     (freeSigs r).all (fun s => s.name != g || !s.app && !s.fail)
   -- the fields of function values of types that nothing applies are applied through graphs of
@@ -4693,6 +4719,8 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- the results of the function values that these functions apply, where they are function values
   -- themselves, are codes that a function of their type applies
   let wa := wa ++ resCodeGraphs R { L with ω, ωg, fnT, gt, wa }
+  -- and so are the function values inside of these results
+  let wa := wa ++ compCodeGraphs R { L with ω, ωg, fnT, gt, wa }
   let L := { L with ψ := L.ψ ++ fieldCodeGraphs R r { L with ω, ωg, fnT, gt, wa } }
   let lf := (lfL ++ lfB).map fun (c, ps, b, g) =>
     (c, ps, ((lifted.lookup c).map fun (_, _, b, _) => b).getD b, g)
@@ -4965,7 +4993,7 @@ theorem waFree_spec {R : InputRead} {r : TermSteps} {L : Link} {Ts : List Ty} {U
       (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
       (∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
         ∀ T ∈ Ts', qArg (plainDatas (dataOf r)) T = true) ∧
-      (funKinds L.τ (L.ds R) L.fg (L.cg R) (.FunctionType Ts U)).isSome = true := by
+      (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R) (.FunctionType Ts U)).isSome = true := by
   unfold waFree at h
   simp only [hn, bne_self_eq_false, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true'] at h
   obtain ⟨⟨⟨⟨⟨ha, hf⟩, hr⟩, hSD⟩, hp⟩, hk⟩ := h

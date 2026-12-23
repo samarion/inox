@@ -112,10 +112,12 @@ theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := b
   unfold truthVarOf
   simp only [truth_inBs]
 
+set_option maxHeartbeats 1000000 in
 theorem plowR_inBs : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
-  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs]
+  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, sig_inBs, ctx_inBs,
+    linkProgram_inBs]
   rfl
 
 theorem plowTo_inBs : plowTo R r (L.withInBs bs) = plowTo R r L := by

@@ -205,7 +205,8 @@ theorem unCanon_self {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : V
 section Results
 variable {D : List Data} {M : List (Ty × Id)} {cs : List Constructor} {ss : List ADTSort}
   {K : CMap} {Cd : Id → Value → Prop} {C : Codes} {CT : DCodes} {τ τs : List (Id × Id)}
-  {ds : Insts} {fo : Ty → Bool}
+  {ds : Insts} {fo : Ty → Bool} {cg : List (Ty × Id)} {cl : Id → List Ty → Option Id}
+  {P : Ty → Value → Prop}
 
 /-- A type of a datatype that `M` matches by its fields' types is none that values are lowered along
 the types of the fields of. -/
@@ -298,8 +299,25 @@ theorem clo_vr (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (U : Ty) {ps :
     exact ⟨_, rfl, .code h1 h2⟩
   | other hc => exact absurd rfl (hc _ _ _)
 
+/-- What the results of function values satisfy (`P`), at the types of their components: those of
+tuples satisfy it, the function values of a type that `cg` gives a graph are of `Cd`, of codes that the
+graph takes, and the values of the datatypes of `cl` are of their kinds, and are related by them to what
+they are lowered to. -/
+structure ResTyped (cd : Ty → Value → Int) (Cd : Id → Value → Prop) (K : CMap) (C : Codes)
+    (CT : DCodes) (cs : List Constructor) (ss : List ADTSort) (cg : List (Ty × Id))
+    (cl : Id → List Ty → Option Id) (P : Ty → Value → Prop) : Prop where
+  tup : ∀ {Ts vs}, P (.TupleType Ts) (.TupleV vs) → List.Forall₂ (fun v T => P T v) vs Ts
+  ref : ∀ {x T p v}, P (.RefinementType x T p) v → P T v
+  fn : ∀ {T g ps b e}, isArrow T = true → fnTyGraph cg T = some g → P T (.ClosureV ps b e) →
+    Cd g (.ClosureV ps b e) ∧ ∃ B, codesAt CT g C (cd T (.ClosureV ps b e)) = some B ∧
+      B (.ClosureV ps b e)
+  dat : ∀ {s Us i v}, cl s Us = some i → OfTy cs ss (.ADTType s Us) v → P (.ADTType s Us) v →
+    Has K.kinds Cd (.data i) v ∧ (VR K C v (lowerT cs ss cd K (.ADTType s Us) v) →
+      VK K C (.data i) v (lowerT cs ss cd K (.ADTType s Us) v) CT)
+
 theorem resKind_adt (s : Id) (Us : List Ty) :
-    resKind τ ds (.ADTType s Us) = (ekOf τ ds (.ADTType s Us)).getD .any := by
+    resKind τ ds cg cl (.ADTType s Us) = (ekOf τ ds (.ADTType s Us)).getD
+      (match cl s Us with | some i => .data i | none => .any) := by
   simp only [resKind, ekOf]
   split
   · rfl
@@ -310,28 +328,29 @@ mutual
 type to what it is lowered to. -/
 theorem resTy_vk (hM : dataMapOk cs ss K D M = true)
     (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
+    (hP : ResTyped cd Cd K C CT cs ss cg cl P)
     (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) :
-    ∀ (U T' : Ty) {r : Value}, resTyOk D M τ τs ds fo U T' = true → OfTy cs ss U r →
-      VK K C (resKind τ ds U) r (lowC cs ss cd K τ τs M U (canonD r)) CT
-  | .SetType _, T', r, h, hr | .MapType _ _, T', r, h, hr => by
+    ∀ (U T' : Ty) {r : Value}, resTyOk D M τ τs ds fo U T' = true → OfTy cs ss U r → P U r →
+      VK K C (resKind τ ds cg cl U) r (lowC cs ss cd K τ τs M U (canonD r)) CT
+  | .SetType _, T', r, h, hr, hp | .MapType _ _, T', r, h, hr, hp => by
     simp only [resTyOk, Bool.and_eq_true] at h
     obtain ⟨k, hk, -, -⟩ := smTyOk_spec h.1
     simp only [resKind, valK, smKind_ek hk, Option.getD_some]
     exact ek_vk_canon hD hE hK (smKind_ek hk) hr
-  | .TupleType Ts, T', r, h, hr => by
+  | .TupleType Ts, T', r, h, hr, hp => by
     cases T' <;> simp only [resTyOk, Bool.false_eq_true, Bool.and_eq_true] at h
     cases hr with
     | tuple hv =>
     simp only [resKind, canonD, lowC, VK]
-    exact resTys_vks hM hC hD hE hK Ts _ h.1 (forall_of_ofTys hv)
-  | .RefinementType x T p, T', r, h, hr => by
+    exact resTys_vks hM hC hP hD hE hK Ts _ h.1 (forall_of_ofTys hv) (hP.tup hp)
+  | .RefinementType x T p, T', r, h, hr, hp => by
     simp only [resTyOk] at h
     cases hr with
     | refine hv =>
     simp only [resKind, lowC]
-    exact resTy_vk hM hC hD hE hK T T' h hv
-  | .ADTType s Us, T', r, h, hr => by
+    exact resTy_vk hM hC hP hD hE hK T T' h hv (hP.ref hp)
+  | .ADTType s Us, T', r, h, hr, hp => by
     simp only [resTyOk, Bool.or_eq_true, Bool.and_eq_true] at h
     rw [resKind_adt]
     cases he : ekOf τ ds (.ADTType s Us) with
@@ -341,11 +360,13 @@ theorem resTy_vk (hM : dataMapOk cs ss K D M = true)
     · simp only [lowC, richIn_field hM h, Bool.false_eq_true, ite_false, Option.getD_none]
       rw [unCanon_eq (noColl_fieldTy hM hr h) (valTy_fieldTy hM hr h),
         lowerIn_none (by simp [wrapTy])]
-      exact vk_any_of_vr (lower_tyL hM hC hr h (lowerT_low _ _ _ _ _ _)).1
+      split
+      · next hc => exact (hP.dat hc hr hp).2 (lower_tyL hM hC hr h (lowerT_low _ _ _ _ _ _)).1
+      · exact vk_any_of_vr (lower_tyL hM hC hr h (lowerT_low _ _ _ _ _ _)).1
     · obtain ⟨k, hk, -, -⟩ := smTyOk_spec h
       rw [smKind_ek hk] at he
       cases he
-  | .TypeParameter a, T', r, h, hr => by
+  | .TypeParameter a, T', r, h, hr, hp => by
     simp only [resTyOk] at h
     split at h
     · next c hc =>
@@ -353,127 +374,144 @@ theorem resTy_vk (hM : dataMapOk cs ss K D M = true)
       simp only [resKind, valK, hc, lowC, canonD, lowerIn, wrapTy, VK]
       exact ⟨_, [], rfl, rfl⟩
     · cases h
-  | .FunctionType As B, T', r, h, hr => by
+  | .FunctionType As B, T', r, h, hr, hp => by
     obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hr rfl
-    obtain ⟨i, h1, h2⟩ := clo_vr (cs := cs) (ss := ss) (K := K) (τ := τ) hC (.FunctionType As B)
-      (ps := ps) (b := b) (e := e) rfl
-    simp only [resKind, valK, lowC, canonD, h1]
-    exact vk_any_of_vr h2
-  | .PiType As B, T', r, h, hr => by
+    simp only [resKind, lowC, canonD, lowerIn, wrapTy, lowerT]
+    split
+    · next g hg =>
+      obtain ⟨-, B, hB, hb⟩ := hP.fn rfl hg hp
+      exact vk_code_of hB hb
+    · obtain ⟨B, h1, h2⟩ := hC (.FunctionType As B) (.ClosureV ps b e)
+      exact vk_any_of_vr (.code h1 h2)
+  | .PiType As B, T', r, h, hr, hp => by
     obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hr rfl
-    obtain ⟨i, h1, h2⟩ := clo_vr (cs := cs) (ss := ss) (K := K) (τ := τ) hC (.PiType As B)
-      (ps := ps) (b := b) (e := e) rfl
-    simp only [resKind, valK, lowC, canonD, h1]
-    exact vk_any_of_vr h2
-  | .IntegerType, T', r, h, hr | .BooleanType, T', r, h, hr => by
+    simp only [resKind, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]
+    split
+    · next g hg =>
+      obtain ⟨-, B, hB, hb⟩ := hP.fn rfl hg hp
+      exact vk_code_of hB hb
+    · obtain ⟨B, h1, h2⟩ := hC (.PiType As B) (.ClosureV ps b e)
+      exact vk_any_of_vr (.code h1 h2)
+  | .IntegerType, T', r, h, hr, hp | .BooleanType, T', r, h, hr, hp => by
     cases hr
     simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]
     exact ⟨⟨_, rfl⟩, rfl⟩
-  | .StringType, T', r, h, hr => by
+  | .StringType, T', r, h, hr, hp => by
     cases hr with
     | str hr =>
       simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]
       exact ⟨⟨_, rfl, hr⟩, rfl⟩
-  | .RealType, T', r, h, hr => by
+  | .RealType, T', r, h, hr, hp => by
     cases hr with
     | real hr =>
       obtain ⟨q, rfl, rfl⟩ := hr
       simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]
       exact ⟨⟨_, _, rfl, rat_canon q⟩, rfl⟩
-  | .BVType sg w, T', r, h, hr => by
+  | .BVType sg w, T', r, h, hr, hp => by
     cases hr with | bv hr =>
     cases sg <;>
       simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV, VK, ↓reduceIte,
         Bool.false_eq_true]
     · exact ⟨⟨_, rfl, hr⟩, trivial⟩
     · exact ⟨_, rfl, rfl, hr⟩
-  | .CharType, T', r, h, hr => by
+  | .CharType, T', r, h, hr, hp => by
     cases hr with
     | char hr =>
       simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]
       exact ⟨_, rfl, rfl, by decide, hr.1, hr.2⟩
-  | .FPType _ _, T', r, h, hr => by
+  | .FPType _ _, T', r, h, hr, hp => by
     cases hr with
     | fp hr hc =>
       simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]
       exact ⟨_, rfl, rfl, hr, hc⟩
-  | .UnitType, T', r, h, hr | .RoundingModeType, T', r, h, hr => by
+  | .UnitType, T', r, h, hr, hp | .RoundingModeType, T', r, h, hr, hp => by
     cases hr
     simp [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV, VK]
-  | .BagType _, T', r, h, _ | .PropType, T', r, h, _ | .SigmaType _ _, T', r, h, _ => by
+  | .BagType _, T', r, h, _, _ | .PropType, T', r, h, _, _ | .SigmaType _ _, T', r, h, _, _ => by
     simp [resTyOk, isConvTy] at h
 /-- `resTy_vk` position by position. -/
 theorem resTys_vks (hM : dataMapOk cs ss K D M = true)
     (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
+    (hP : ResTyped cd Cd K C CT cs ss cg cl P)
     (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) :
     ∀ (Us Ts' : List Ty) {rs : List Value}, resTysOk D M τ τs ds fo Us Ts' = true →
-      List.Forall₂ (fun v T => OfTy cs ss T v) rs Us →
-      VKs K C (resKinds τ ds Us) rs (lowCs cs ss cd K τ τs M Us (canonDs rs)) CT
-  | [], _, _, _, .nil => by simp [resKinds, canonDs, lowCs, lowerVs, VKs]
-  | _ :: _, [], _, h, _ => by simp [resTysOk] at h
-  | U :: Us, T' :: Ts', _, h, .cons h1 hr => by
+      List.Forall₂ (fun v T => OfTy cs ss T v) rs Us → List.Forall₂ (fun v T => P T v) rs Us →
+      VKs K C (resKinds τ ds cg cl Us) rs (lowCs cs ss cd K τ τs M Us (canonDs rs)) CT
+  | [], _, _, _, .nil, _ => by simp [resKinds, canonDs, lowCs, lowerVs, VKs]
+  | _ :: _, [], _, h, _, _ => by simp [resTysOk] at h
+  | U :: Us, T' :: Ts', _, h, .cons h1 hr, .cons p1 pr => by
     simp only [resTysOk, Bool.and_eq_true] at h
     simp only [resKinds, canonDs, lowCs, VKs]
-    exact ⟨resTy_vk hM hC hD hE hK U T' h.1 h1, resTys_vks hM hC hD hE hK Us Ts' h.2 hr⟩
+    exact ⟨resTy_vk hM hC hP hD hE hK U T' h.1 h1 p1, resTys_vks hM hC hP hD hE hK Us Ts' h.2 hr pr⟩
 end
 
 mutual
 /-- A result of a type that `resOk` accepts, or a component of one, is of the kind of its type. -/
-theorem resTy_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
-    ∀ (U T' : Ty) {r : Value}, resTyOk D M τ τs ds fo U T' = true → OfTy cs ss U r →
-      Has K.kinds Cd (resKind τ ds U) r
-  | .SetType _, T', r, h, hr | .MapType _ _, T', r, h, hr => by
+theorem resTy_has (hP : ResTyped cd Cd K C CT cs ss cg cl P)
+    (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
+    ∀ (U T' : Ty) {r : Value}, resTyOk D M τ τs ds fo U T' = true → OfTy cs ss U r → P U r →
+      Has K.kinds Cd (resKind τ ds cg cl U) r
+  | .SetType _, T', r, h, hr, hp | .MapType _ _, T', r, h, hr, hp => by
     simp only [resTyOk, Bool.and_eq_true] at h
     obtain ⟨k, hk, -, -⟩ := smTyOk_spec h.1
     simp only [resKind, valK, smKind_ek hk, Option.getD_some]
     exact ek_has hD (smKind_ek hk) hr
-  | .TupleType Ts, T', r, h, hr => by
+  | .TupleType Ts, T', r, h, hr, hp => by
     cases T' <;> simp only [resTyOk, Bool.false_eq_true, Bool.and_eq_true] at h
     cases hr with
     | tuple hv =>
     simp only [resKind]
-    exact resTys_has hD Ts _ h.1 (forall_of_ofTys hv)
-  | .RefinementType x U p, T', r, h, hr => by
+    exact resTys_has hP hD Ts _ h.1 (forall_of_ofTys hv) (hP.tup hp)
+  | .RefinementType x U p, T', r, h, hr, hp => by
     simp only [resTyOk] at h
     cases hr with
-    | refine hv => simp only [resKind]; exact resTy_has hD U T' h hv
-  | .ADTType s Us, T', r, h, hr => by
+    | refine hv => simp only [resKind]; exact resTy_has hP hD U T' h hv (hP.ref hp)
+  | .ADTType s Us, T', r, h, hr, hp => by
     rw [resKind_adt]
     cases he : ekOf τ ds (.ADTType s Us) with
     | some e => exact ek_has hD he hr
-    | none => exact .any _
-  | .TypeParameter a, T', r, h, hr => by
+    | none =>
+      simp only [Option.getD_none]
+      split
+      · next hc => exact (hP.dat hc hr hp).1
+      · exact .any _
+  | .TypeParameter a, T', r, h, hr, hp => by
     simp only [resTyOk] at h
     split at h
     · next c hc => cases hr; simp only [resKind, valK, hc]; exact .wrap _
     · cases h
-  | .FunctionType As B, T', r, h, hr | .PiType As B, T', r, h, hr => by
-    simp only [resKind, valK]; exact .any _
-  | .IntegerType, T', r, h, hr => by cases hr; exact .int _
-  | .BooleanType, T', r, h, hr => by cases hr; exact .bool _
-  | .RealType, T', r, h, hr => by
+  | .FunctionType As B, T', r, h, hr, hp | .PiType As B, T', r, h, hr, hp => by
+    obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hr rfl
+    simp only [resKind]
+    split
+    · next g hg => exact .code (hP.fn rfl hg hp).1
+    · exact .any _
+  | .IntegerType, T', r, h, hr, hp => by cases hr; exact .int _
+  | .BooleanType, T', r, h, hr, hp => by cases hr; exact .bool _
+  | .RealType, T', r, h, hr, hp => by
     cases hr with
     | real h => obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
-  | .StringType, T', r, h, hr => by cases hr with | str h => exact .str h
-  | .BVType sg w, T', r, h, hr => by
+  | .StringType, T', r, h, hr, hp => by cases hr with | str h => exact .str h
+  | .BVType sg w, T', r, h, hr, hp => by
     cases sg <;> cases hr with
     | bv h => first | exact .bv h | exact .sbv h
-  | .CharType, T', r, h, hr => by cases hr with | char h => exact .char h
-  | .UnitType, T', r, h, hr => by cases hr; exact .unit
-  | .FPType _ _, T', r, h, hr => by cases hr with | fp h h' => exact .fp h h'
-  | .RoundingModeType, T', r, h, hr => by cases hr; exact .rm _
-  | .BagType _, T', r, h, _ | .PropType, T', r, h, _ | .SigmaType _ _, T', r, h, _ => by
+  | .CharType, T', r, h, hr, hp => by cases hr with | char h => exact .char h
+  | .UnitType, T', r, h, hr, hp => by cases hr; exact .unit
+  | .FPType _ _, T', r, h, hr, hp => by cases hr with | fp h h' => exact .fp h h'
+  | .RoundingModeType, T', r, h, hr, hp => by cases hr; exact .rm _
+  | .BagType _, T', r, h, _, _ | .PropType, T', r, h, _, _ | .SigmaType _ _, T', r, h, _, _ => by
     simp [resTyOk, isConvTy] at h
 /-- `resTy_has` position by position. -/
-theorem resTys_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
+theorem resTys_has (hP : ResTyped cd Cd K C CT cs ss cg cl P)
+    (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
     ∀ (Us Ts' : List Ty) {rs : List Value}, resTysOk D M τ τs ds fo Us Ts' = true →
-      List.Forall₂ (fun v T => OfTy cs ss T v) rs Us → Has K.kinds Cd (.tuple (resKinds τ ds Us)) (.TupleV rs)
-  | [], _, _, _, .nil => .tupleNil
-  | _ :: _, [], _, h, _ => by simp [resTysOk] at h
-  | U :: Us, T' :: Ts', _, h, .cons h1 hr => by
+      List.Forall₂ (fun v T => OfTy cs ss T v) rs Us → List.Forall₂ (fun v T => P T v) rs Us → Has K.kinds Cd (.tuple (resKinds τ ds cg cl Us)) (.TupleV rs)
+  | [], _, _, _, .nil, _ => .tupleNil
+  | _ :: _, [], _, h, _, _ => by simp [resTysOk] at h
+  | U :: Us, T' :: Ts', _, h, .cons h1 hr, .cons p1 pr => by
     simp only [resTysOk, Bool.and_eq_true] at h
-    exact .tupleCons (resTy_has hD U T' h.1 h1) (resTys_has hD Us Ts' h.2 hr)
+    exact .tupleCons (resTy_has hP hD U T' h.1 h1 p1) (resTys_has hP hD Us Ts' h.2 hr pr)
 end
 
 mutual
@@ -606,13 +644,15 @@ theorem resOk_lower (hM : dataMapOk cs ss K D M = true) (hF : FoData D)
 /-- The result of an application of a function value is of the kind of the result of its type,
 and is related by it to its lowering. -/
 theorem resOk_vk (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hD : DataHas cd Cd K C CT cs ss τ τs M ds)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
+    (hP : ResTyped cd Cd K C CT cs ss cg cl P) (hD : DataHas cd Cd K C CT cs ss τ τs M ds)
     (hE : DataFo τ ds K.kinds) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    {U T' : Ty} (h : resOk D M τ τs ds fo U T' = true) {r : Value} (hr : OfTy cs ss U r) :
-    Has K.kinds Cd (resKind τ ds U) r ∧
-      VK K C (resKind τ ds U) r (lowerR cs ss cd K τ τs M U r) CT := by
+    {U T' : Ty} (h : resOk D M τ τs ds fo U T' = true) {r : Value} (hr : OfTy cs ss U r)
+    (hp : P U r) :
+    Has K.kinds Cd (resKind τ ds cg cl U) r ∧
+      VK K C (resKind τ ds cg cl U) r (lowerR cs ss cd K τ τs M U r) CT := by
   simp only [resOk, Bool.and_eq_true] at h
-  exact ⟨resTy_has hD U T' h.2 hr, resTy_vk hM hC hD hE hK U T' h.2 hr⟩
+  exact ⟨resTy_has hP hD U T' h.2 hr hp, resTy_vk hM hC hP hD hE hK U T' h.2 hr hp⟩
 
 end Results
 

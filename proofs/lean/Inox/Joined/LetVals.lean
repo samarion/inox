@@ -251,4 +251,64 @@ theorem lets_apply (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeB
       | OutOfFuel => rw [hbs] at hm; cases hm
     all_goals simp at hf
 
+/-- An application of the lambda whose body has the lets is one of the closure that the lambda gives
+with the lets around it, where the lets have values. -/
+theorem apply_lets (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeBinding} {n k : Int}
+    {f r : Value} {as : List Value} :
+    ∀ {ds : List (Id × Expr)} {vs : List Binding}, letsIn ps ds = true →
+    feval noGraph O P n (.Env tys vs) (Inox.Lowered.letsE ds (.Lambda ps b)) = .Ok f →
+    fapply noGraph O P k (.ClosureV ps (Inox.Lowered.letsE ds b) (.Env tys vs)) as = .Ok r →
+    fapply noGraph O P k f as = .Ok r
+  | [], vs, _, hf, hr => by
+    simp only [Inox.Lowered.letsE, List.foldr_nil, fevalA, Result.Ok.injEq] at hf
+    subst hf
+    rw [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local]
+    exact hr
+  | (x, a) :: ds, vs, hd, hf, hr => by
+    simp only [letsIn, List.all_cons, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hd
+    obtain ⟨⟨hx, ha⟩, hd⟩ := hd
+    simp only [Inox.Lowered.letsE, List.foldr_cons, fevalA] at hf
+    split at hf
+    · next w hw =>
+      refine apply_lets hO (ds := ds) (vs := .Binding x w :: vs)
+        (by simpa only [letsIn, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] using hd)
+        hf ?_
+      rw [fapplyA] at hr ⊢
+      split at hr
+      · cases hr
+      next hk0 =>
+      rw [dite_eq_right_of_eq_false (eq_false hk0)]
+      cases hbs : bind_all (param_ids ps) as with
+      | Ok bs =>
+        rw [hbs] at hr
+        simp only at hr ⊢
+        simp only [Inox.Lowered.letsE, List.foldr_cons, fevalA] at hr
+        split at hr
+        · next w' hw' =>
+          rw [Inox.FLocal.feval_local (v2 := vs)] at hw'
+          · obtain rfl : w' = w := by
+              have h1 := (feval_mono_all hO (Int.le_max_left n (k - 1)) a _).ok hw
+              have h2 := (feval_mono_all hO (Int.le_max_right n (k - 1)) a _).ok hw'
+              exact Result.Ok.inj (h2.symm.trans h1)
+            rw [← hr]
+            refine Inox.FLocal.feval_local (fun z _ => ?_) _
+            simp only [Inox.FLocal.append_env_eq]
+            by_cases hzx : z = x
+            · subst hzx
+              rw [lookup_append_not_mem fun v hv => by
+                rw [mem_id_iff.mpr (bind_all_names hbs hv)] at hx
+                cases hx]
+              simp [lookup_var]
+            · simp only [lookup_var, hzx]
+              exact lookup_append_congr bs (by simp [lookup_var, hzx])
+          · intro z hz
+            rw [Inox.FLocal.append_env_eq]
+            exact lookup_append_not_mem fun v hv => by
+              rw [ha z (bind_all_names hbs hv)] at hz
+              cases hz
+        all_goals simp at hr
+      | Stuck => rw [hbs] at hr; cases hr
+      | OutOfFuel => rw [hbs] at hr; cases hr
+    all_goals simp at hf
+
 end Inox.Joined

@@ -153,7 +153,7 @@ def SymAt (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT 
       HasV D u A ∧ VK K C k v1 u CT ∧ VK K C k v1 u
 
 /-- The values of the types and the kinds that `up` accepts are lowered to values of the type of the
-query of the SMT values of their lowerings. -/
+query of the SMT values of their lowerings, where these are SMT values of that type. -/
 def UpOk (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (up : Ty → LK → LK → Ty → Bool) : Prop :=
   ∀ T k' k A, up T k' k A = true → ∀ bs v v', O.has_type P (.Env [] bs) v T = true →

@@ -1087,18 +1087,29 @@ theorem paramKind_arrow {τ : List (Id × Id)} {ds : Insts} {fg cg : List (Ty ×
 mutual
 /-- The kind of the result of the type `U` of a function value: that of its values (`valK`),
 where values of datatypes, also in tuples, are of the kind of their sort for the sorts of `ds`, at
-no type arguments, and of any kind otherwise. -/
-def resKind (τ : List (Id × Id)) (ds : Insts) : Ty → LK
+no type arguments, and those that `cl` holds of at their type arguments, and of any kind otherwise,
+and function values, also in tuples, are of the codes that a graph of `cg` applies. -/
+def resKind (τ : List (Id × Id)) (ds : Insts) (cg : List (Ty × Id)) (cl : Id → List Ty → Option Id) :
+    Ty → LK
   | .ADTType s Us => if ds.rich s Us then .data (ds.name s (erase_all Us))
-    else if Us.isEmpty && ds s then .data s else .any
-  | .TupleType Ts => .tuple (resKinds τ ds Ts)
-  | .RefinementType _ T _ => resKind τ ds T
+    else if Us.isEmpty && ds s then .data s else match cl s Us with
+    | some i => .data i
+    | none => .any
+  | .TupleType Ts => .tuple (resKinds τ ds cg cl Ts)
+  | .RefinementType _ T _ => resKind τ ds cg cl T
   | .SigmaType _ _ => .any
+  | .FunctionType As B => match fnTyGraph cg (.FunctionType As B) with
+    | some h => .code h
+    | none => .any
+  | .PiType ps B => match fnTyGraph cg (.PiType ps B) with
+    | some h => .code h
+    | none => .any
   | T => valK τ ds T
 /-- `resKind` of each type. -/
-def resKinds (τ : List (Id × Id)) (ds : Insts) : List Ty → List LK
+def resKinds (τ : List (Id × Id)) (ds : Insts) (cg : List (Ty × Id)) (cl : Id → List Ty → Option Id) :
+    List Ty → List LK
   | [] => []
-  | T :: Ts => resKind τ ds T :: resKinds τ ds Ts
+  | T :: Ts => resKind τ ds cg cl T :: resKinds τ ds cg cl Ts
 end
 
 /-- The graph of `fg` that applies the function values that function values of the result type `U`
@@ -1122,19 +1133,21 @@ theorem fnRes_nil (U : Ty) : fnRes [] U = none := by
   cases U <;> simp [fnRes, fnTyGraph]
 
 /-- `resKind`, or, where a graph of `fg` applies the results, the closures that it applies. -/
-def resKindF (τ : List (Id × Id)) (ds : Insts) (fg : List (Ty × Id)) (U : Ty) : LK :=
+def resKindF (τ : List (Id × Id)) (ds : Insts) (fg cg : List (Ty × Id))
+    (cl : Id → List Ty → Option Id) (U : Ty) : LK :=
   match fnRes fg U with
   | some (h, n) => .fn h n
-  | none => resKind τ ds U
+  | none => resKind τ ds cg cl U
 
-theorem resKindF_none {τ : List (Id × Id)} {ds : Insts} {fg : List (Ty × Id)} {U : Ty}
-    (h : fnRes fg U = none) : resKindF τ ds fg U = resKind τ ds U := by
+theorem resKindF_none {τ : List (Id × Id)} {ds : Insts} {fg cg : List (Ty × Id)}
+    {cl : Id → List Ty → Option Id} {U : Ty}
+    (h : fnRes fg U = none) : resKindF τ ds fg cg cl U = resKind τ ds cg cl U := by
   simp only [resKindF, h]
 
 /-- The kinds of the parameters and of the result of a type of function values. -/
-def funKinds (τ : List (Id × Id)) (ds : Insts) (fg cg : List (Ty × Id)) :
-    Ty → Option (List LK × LK)
-  | .FunctionType Ts U => some (Ts.map (paramKind τ ds fg cg), resKindF τ ds fg U)
+def funKinds (τ : List (Id × Id)) (ds : Insts) (fg cg : List (Ty × Id))
+    (cl : Id → List Ty → Option Id) : Ty → Option (List LK × LK)
+  | .FunctionType Ts U => some (Ts.map (paramKind τ ds fg cg), resKindF τ ds fg cg cl U)
   | _ => none
 
 /-- A type of a field of a sort of `S`: the integers, a sort at type arguments whose
