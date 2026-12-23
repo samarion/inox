@@ -26,7 +26,11 @@ theorem gk_spec {T : Ty} {k : LK} (h : L.gk R T = some k) :
   obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
   obtain ⟨h1, h2⟩ := Option.filter_eq_some_iff.mp h
-  exact ⟨hc.1, hc.2, h1, h2⟩
+  exact ⟨hc.1.1, hc.1.2, h1, h2⟩
+
+theorem gk_inner {T : Ty} {k : LK} (h : L.gk R T = some k) : L.innerTy R T = true := by
+  unfold Link.gk at h
+  exact (Bool.and_eq_true_iff.mp (Option.ite_none_right_eq_some.mp h).1).2
 
 variable [FunTyping] [FunCodes]
 
@@ -55,13 +59,12 @@ of the type of the parameter, and that its codes are those of the dispatchers. -
 theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
     (hTP : O.TypingWF P) {D : List Data} (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {Cd : Vals} {cd : Ty → Value → Int} {dk : Id → List Ty → Bool} {ns : List Id}
-    (hdat : ∀ v, Cd.data v) (hfn : FnOnto (L.sig R).cmap (codesT O R.program cd) Cd (linkCT O cd R L) (L.cgFn R) (L.ontoFn R))
+    (hfn : FnOnto (L.sig R).cmap (codesT O R.program cd) Cd (linkCT O cd R L) (L.cgFn R) (L.ontoFn R))
     (hU : ∀ n, DataOnto O P (L.sig R).cmap (codesT O R.program cd) Cd (linkCT O cd R L) L.τ L.τs L.kfdom L.nmE
       (L.sig R).eqSorts dk L.μ n) (hdk : ∀ s Us, dk s Us = true → L.kfdom s Us = true)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
-    (hCd : ∀ F g ps b e, L.cgFn R (erase F) = some g →
-      TCV O R.program (erase F) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
     (hns : fieldDataN ns D = true) {g : Id} {T : Ty} {k : LK} (hk : L.gk R T = some k)
+    (hHas : ∀ {x E}, O.has_type R.program (.Env [] E) x T = true → Has (L.sig R).kinds Cd k x)
     (hok : ekTyOk D L.τ L.τs L.μ T = true)
     (hm : rightTy (ontoTy L.τs dk (L.ontoFn R)
       (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R))) T = true)
@@ -94,7 +97,7 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
       (fun c s tps ks hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs)) hkA hm
       (Nat.lt_succ_self _) hwt hvk hc
   refine ⟨v, hTW.not_false (q := .has_type R.program E0 v T) ?_,
-    fnK_has hfk hCd (fun _ _ _ _ _ _ => hdat _) (ofTy_of_tcv htc) htc, hvw⟩
+    hHas ht, hvw⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0
