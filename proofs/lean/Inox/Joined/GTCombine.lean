@@ -1,5 +1,5 @@
 import Inox.Joined.GTMonoSpec
-import Inox.Joined.Admissible
+import Inox.Joined.InstOk
 
 /-!
 # Combining lists of instances
@@ -150,39 +150,35 @@ theorem instances_ok_append {P : Program} {gt1 gt2 : List Instance}
   exact ⟨instances_ok_mono (by rw [instL_append]; exact instAgree_append _ _) gt1 h1,
     instances_ok_mono (instAgree_shadow h1 h2 f1) gt2 h2⟩
 
-/-- Values that are each checked under instances that `instances-ok` accepts, of functions of the
-program, are checked together under one such list. -/
-theorem combine_checks {O : Oracle} {P : Program} : ∀ ps : List (Ty × Value),
+/-- Values that are each checked at their types under instances that `instances-ok` accepts, of
+functions of the program, are checked together under one such list. -/
+theorem combine_checks_at {O : Oracle} {P : Program} {L : List LambdaEntry} :
+    ∀ ps : List (Ty × Value),
     (∀ p ∈ ps, ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
-      value_checks O P gt (erase p.1) p.2 = true) →
+      value_checks O P gt L p.1 p.2 = true) →
     ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
-      ∀ p ∈ ps, value_checks O P gt (erase p.1) p.2 = true
+      ∀ p ∈ ps, value_checks O P gt L p.1 p.2 = true
   | [], _ => ⟨[], by simp [instances_ok], fun _ _ _ _ h => by simp at h, fun _ h => by simp at h⟩
   | p :: ps, h => by
     obtain ⟨gt1, h1, f1, c1⟩ := h p (.head _)
-    obtain ⟨gt2, h2, f2, c2⟩ := combine_checks ps fun q hq => h q (.tail _ hq)
+    obtain ⟨gt2, h2, f2, c2⟩ := combine_checks_at ps fun q hq => h q (.tail _ hq)
     refine ⟨gt1 ++ gt2, instances_ok_append h1 h2 f1, funsOk_append f1 f2, fun q hq => ?_⟩
     rcases List.mem_cons.mp hq with rfl | hq
     · exact value_checks_mono (by rw [instL_append]; exact instAgree_append _ _) _ _
         (Nat.lt_succ_self _) _ c1
     · exact value_checks_mono (instAgree_shadow h1 h2 f1) _ _ (Nat.lt_succ_self _) _ (c2 q hq)
 
-/-- The type that `value-type` gives a closure has no refinements nor dependent types. -/
-theorem value_type_closure_erased {O : Oracle} {P : Program} {gt : List Instance}
-    {ps : List Param} {b : Expr} {env : Env} {t : Ty}
-    (h : value_type O P gt (.ClosureV ps b env) = some t) : erase t = t := by
-  obtain ⟨tys, vars⟩ := env
-  simp only [value_type] at h
-  split at h
-  · rename_i ctx hctx
-    split at h
-    · rename_i u hu
-      cases h
-      cases P with
-      | Program fs cs ss is eqs x =>
-      rw [type_of_eq fs cs ss is eqs x gt _ b (Nat.lt_succ_self _)] at hu
-      simp only [erase, erase_all_erase_all, tcE_erased' hu]
-    · cases h
-  · cases h
+/-- Values that are each checked under instances that `instances-ok` accepts, of functions of the
+program, are checked together under one such list. -/
+theorem combine_checks {O : Oracle} {P : Program} {L : List LambdaEntry} (ps : List (Ty × Value))
+    (h : ∀ p ∈ ps, ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
+      value_checks O P gt L (erase p.1) p.2 = true) :
+    ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
+      ∀ p ∈ ps, value_checks O P gt L (erase p.1) p.2 = true := by
+  obtain ⟨gt, h1, f1, c1⟩ := combine_checks_at (O := O) (L := L) (ps.map fun p => (erase p.1, p.2))
+    fun q hq => by
+      obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hq
+      exact h p hp
+  exact ⟨gt, h1, f1, fun p hp => c1 (erase p.1, p.2) (List.mem_map_of_mem hp)⟩
 
 end Inox.Joined
