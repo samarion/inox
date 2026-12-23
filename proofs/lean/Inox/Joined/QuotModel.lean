@@ -597,7 +597,7 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
       keeps := hIn.src.keeps, congr := hA.equal, data := kindData_of hTab q11
       dataOk := dataOk_of_check hsrc.1.1.1.1, plain := q12 }
     tys := hK
-    lowers := hL0.answered hO hTW hIn.src hAp hGn
+    lowers := hL0.answered hO hTW hIn.src hAp hGn hnone
     source := source_ansGraph hnone hIn.src
     applies := hAps
     apps := hAp.answered hnone
