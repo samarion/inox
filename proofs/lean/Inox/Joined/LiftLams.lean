@@ -64,12 +64,17 @@ def LiftLam.vars (l : LiftLam) : List (Id × Id) := l.caps.map fun p => (p.src, 
 sort `T`: the declared constants of a certificate have smaller numbers. -/
 def capConst (i : Nat) (T : Term) : Term := .UConst (1000000000 + i) T
 
-/-- The definitions of `ds` that the term `u` and its arguments use, to the depth `n`. -/
-def defsIn (ds : List (SmtTerm × SmtTerm)) : Nat → SmtTerm → List (SmtTerm × SmtTerm)
+/-- The definitions of `ds` of the constants of the term `u`, and of those of the definitions, to the
+depth `n`, where `tups` names the datatypes of the tuples. -/
+def defsIn (tups : List native_String) (ds : List (SmtTerm × SmtTerm)) :
+    Nat → SmtTerm → List (SmtTerm × SmtTerm)
   | 0, _ => []
-  | n + 1, u => match ds.find? fun d => decide (d.1 = u) with
-    | some d => d :: defsIn ds n d.2
-    | none => (smtArgs u).flatMap (defsIn ds n)
+  | n + 1, u => (fvE (Inox.Bridge.backG tups {} [] u)).eraseDups.flatMap fun z =>
+    match ds.find? fun d => match d.1 with
+      | .UConst k _ => k == nm z
+      | _ => false with
+    | some d => d :: defsIn tups ds n d.2
+    | none => []
 
 /-- The constants of what the lambda `c` captures and the equation of its applications that reads
 them, from the function that lifts it (`TermSteps.lifts`). -/
@@ -118,6 +123,7 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
   let ds := r.fresh.filterMap fun
     | .define k rhs => some (__eo_to_smt k, __eo_to_smt rhs)
     | _ => none
+  let tups := ((dataOf r).filter (·.tuple)).map fun d => nm d.name
   r.lambdas.flatMap fun e => Option.getD (dflt := []) do
     let c ← e.args.head?
     let rhs ← r.fresh.findSome? fun
@@ -136,7 +142,7 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
         term := replaceAll (ts.zip ks) e.term
         source := e.source.map (replaceAll (ts.zip ks))
         locals := ids }
-      defs := (us.flatMap fun u => defsIn ds 1000 (__eo_to_smt u)).dedup
+      defs := (us.flatMap fun u => defsIn tups ds 1000 (__eo_to_smt u)).dedup
       places := ((placeConds r c).map fun ts =>
         ts.map fun t => __eo_to_smt (replaceAll (us.zip ks) t)).filter (!·.isEmpty) }
     let l := lift e us

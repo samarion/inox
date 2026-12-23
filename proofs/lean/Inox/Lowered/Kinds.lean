@@ -3769,6 +3769,9 @@ def findVar (x : Id) : Nat → Expr → Expr → Option Expr
       if y = x then none
       else findVar x n b e' <|> (findVar y n b e').bind fun a' => findVar x n a a'
     | .FunctionInvocation _ _ es, .FunctionInvocation _ _ es' => all es es'
+    | .Application f es, .FunctionInvocation _ _ es' | .Application f es, .UninterpretedCall _ _ es' =>
+      all (f :: es) es'
+    | .UninterpretedCall _ _ es, .FunctionInvocation _ _ es' => all es es'
     | .ADT _ _ es, .ADT _ _ es' => all es es'
     | .IsConstructor a _, .IsConstructor a' _ => findVar x n a a'
     | .ADTSelector a _, .ADTSelector a' _ => findVar x n a a'
@@ -4318,6 +4321,7 @@ def strictB : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
       strictB n Γ a c || (totalB 1000 Γ c .bool && strictB n Γ a b && strictB n Γ a d)
     | .And (b :: _) | .Or (b :: _) => strictB n Γ a b
     | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es => strictL n Γ a es
+    | .Application f es => strictL n Γ a (f :: es)
     | _ => false
 
 /-- `strictB` of operands that are evaluated in turn. -/
