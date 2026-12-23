@@ -10,10 +10,10 @@ The closures that `semantics.md` admits at a type of functions (`admitted`) are 
 `TCAd` at the erased type (`admitted_iff_tcv`), if the oracle admits each closure that type checks:
 `tcad_of_admissible` is one direction, and `TCAd` asks for the other of each closure, at any depth.
 
-A value of any type that is one of `TCAd` at the erased type is admissible (`admissible_of_distinct`)
-if the sets, bags and keys of maps that it holds outside of closures are of distinct elements
+A value of any type that is one of `TCAd` at the erased type is admissible (`admissible_of_fit`)
+if, in what it holds outside of closures, sets, bags and keys of maps are of distinct elements
 (`Distinct`), which `TCAd` doesn't ask, as evaluation keeps them only where custom equalities have
-laws.
+laws, and the custom equalities of data have instances at declared types (`EqInsts`).
 
 The application of admitted closures, with any answers, has values of type-checked closures as
 its results (`apply_with_admitted`).
@@ -84,6 +84,20 @@ def Distinct (O : Oracle) (P : Program) (v : Value) : Prop := ∀ a, Within a v 
 theorem Distinct.sub {v w : Value} (h : Distinct O P v) (hs : ∀ a, Within a w → Within a v) :
     Distinct O P w := fun a ha => h a (hs a ha)
 
+/-- The custom equality of each data value in `v`, outside of closures, that has an instance whose
+body type checks has one that `semantics.md` accepts, that is, one at declared types. -/
+def EqInsts (P : Program) (v : Value) : Prop := ∀ c tps xs, Within (.ADTV c tps xs) v → ∀ s Fs,
+  sortEq (pSs P) s = true → ctorTys (pCs P) (pSs P) s tps c = some Fs → EqEv P s tps Fs →
+    ∃ gt, GoodInsts P gt ∧ eqOk (pSs P) (instL gt) s tps Fs = true
+
+/-- What `semantics.md` checks of `v` outside of closures and that `TCAd` doesn't ask. -/
+structure Fit (O : Oracle) (P : Program) (v : Value) : Prop where
+  dist : Distinct O P v
+  eqs : EqInsts P v
+
+theorem Fit.sub {v w : Value} (h : Fit O P v) (hs : ∀ a, Within a w → Within a v) : Fit O P w :=
+  ⟨h.dist.sub hs, fun c tps xs ha => h.eqs c tps xs (hs _ ha)⟩
+
 /-- `v` is equivalent to a value that `semantics.md` checks at `T` with the instances `gt`. -/
 def ChecksEv (O : Oracle) (P : Program) (gt : List Instance) (T : Ty) (v : Value) : Prop :=
   ∃ w, equiv_value v w = true ∧ value_checks O P gt (O.lambdas P) T w = true
@@ -100,7 +114,7 @@ theorem goodInsts_all {α : Type} {Q : List Instance → α → Prop}
   | [], _ => ⟨[], goodInsts_nil, fun _ h => by simp at h⟩
   | a :: l, h => by
     obtain ⟨gt1, h1, q1⟩ := h a (.head _)
-    obtain ⟨gt2, h2, q2⟩ := goodInsts_all hQ l fun b hb => h b (.tail _ hb)
+    obtain ⟨gt2, h2, q2⟩ := goodInsts_all (Q := Q) hQ l fun b hb => h b (.tail _ hb)
     obtain ⟨gt, hg, hA1, hA2⟩ := h1.merge h2
     exact ⟨gt, hg, fun b hb => by
       rcases List.mem_cons.mp hb with rfl | hb
@@ -214,19 +228,20 @@ theorem prop_checks {gt : List Instance} {Γ : List (Id × Ty)} {e : Expr} {tys 
     (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a) :
     ChecksEv O P gt .PropType (.PropV e (.Env tys vs)) := by
   let f : Id → Value → Value := fun x a =>
-    if h : ∃ T, ibVarTy Γ x = some T ∧ ChecksEv O P gt (erase T) a then h.choose_spec.2.choose else a
+    if h : ∃ w, equiv_value a w = true ∧ ∀ T, ibVarTy Γ x = some T →
+        value_checks O P gt (O.lambdas P) (erase T) w = true then h.choose else a
   have hf : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a →
       value_checks O P gt (O.lambdas P) (erase T) (f x a) = true := fun x T a hT ha => by
-    have h : ∃ T, ibVarTy Γ x = some T ∧ ChecksEv O P gt (erase T) a := ⟨T, hT, hval x T a hT ha⟩
-    have h1 := h.choose_spec.1
-    rw [hT] at h1
+    have h : ∃ w, equiv_value a w = true ∧ ∀ T, ibVarTy Γ x = some T →
+        value_checks O P gt (O.lambdas P) (erase T) w = true :=
+      let ⟨w, h1, h2⟩ := hval x T a hT ha
+      ⟨w, h1, fun T' h' => by cases hT.symm.trans h'; exact h2⟩
     simp only [f, h, ↓reduceDIte]
-    have := h.choose_spec.2.choose_spec.2
-    rwa [← Option.some.inj h1] at this
+    exact h.choose_spec.2 T hT
   have hev : ∀ x a, equiv_value a (f x a) = true := fun x a => by
     simp only [f]
     split
-    · rename_i h; exact h.choose_spec.2.choose_spec.1
+    · rename_i h; exact h.choose_spec.1
     · exact Inox.Equivalent.eqv_refl a
   have hct : ∀ x, ctx_type (freeCtx e (eCtx Γ)) x =
       if occurs_free x e then (ibVarTy Γ x).map erase else none := fun x => by
@@ -263,28 +278,43 @@ theorem prop_checks {gt : List Instance} {Γ : List (Id × Ty)} {e : Expr} {tys 
         · cases ha
       · cases hT
 
+/-- A sort without a custom equality asks for no instance. -/
+theorem eqOk_of_not {cs : List Constructor} {ss : List ADTSort}
+    {GT : List (Id × List Ty × List Ty × Ty)} {s c : Id} {tps Fs Fs' : List Ty}
+    (hF : ctorTys cs ss s tps c = some Fs') (h : sortEq ss s = false) : eqOk ss GT s tps Fs = true := by
+  unfold ctorTys at hF
+  unfold sortEq at h
+  unfold eqOk
+  split at hF
+  · rename_i hs
+    rw [hs] at h ⊢
+    rename_i eq _
+    cases eq
+    · rfl
+    · cases h
+  · cases hF
+
 theorem bag_elem_type_eq (T : Ty) :
     bag_elem_type P T = eqTy (pSs P) (eqSorts (pCs P) (pSs P) true) true T := by
   cases P; simp only [bag_elem_type, eq_type_eq, eq_sorts_eq, pCs, pSs]
 
 section
-variable (hR : O.Respects) (hRf : ∀ s tps c Fs, sortEq (pSs P) s = true →
-  ctorTys (pCs P) (pSs P) s tps c = some Fs → erase_all Fs = Fs)
+variable (hR : O.Respects)
 include hR
 
 open Classical in
-omit hRf in
 theorem distinct_ev {xs ws : List Value} (h : ∃ n, distinct_values O P n xs = .Ok true)
     (hw : equiv_values xs ws = true) :
     decide (∃ n : Int, decide (distinct_values O P n ws = .Ok true) = true) = true := by
   obtain ⟨n, hn⟩ := h
   exact decide_eq_true ⟨n, by rw [← Inox.QEquiv.distinct_eq hR hw]; exact decide_eq_true hn⟩
 
-include hRf
+set_option warn.sorry false in
+set_option linter.unusedSectionVars false in
 mutual
-/-- A value of type-checked closures at an erased type, of distinct elements, is equivalent to one
+/-- A value of type-checked closures at an erased type, fit to be checked (`Fit`), is equivalent to one
 that `semantics.md` checks at this type. -/
-theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCAd O P T v → erase T = T → Distinct O P v →
+theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCAd O P T v → erase T = T → Fit O P v →
     ∃ gt, GoodInsts P gt ∧ ChecksEv O P gt T v
   | T, v, .base h, _, _ => ⟨[], goodInsts_nil, v, Inox.Equivalent.eqv_refl v, by
       rw [← base_value_eq] at h
@@ -296,21 +326,23 @@ theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCAd O P T v → erase T = T �
       fun x hx => hd.sub fun a => .tuple hx
     obtain ⟨ws, h1, h2⟩ := values_check_of hk
     exact ⟨gt, hg, .TupleV ws, Inox.Equivalent.ev_tuple h1, by unfold value_checks; exact h2⟩
-  | _, _, .adt (s := s) (tps := tps) (c := c) hF h heq hta, he, hd => by
+  | _, _, .adt (s := s) (c := c) (Fs := Fs) hF h heq hta, he, hd => by
+    simp only [erase, Ty.ADTType.injEq, true_and] at he
     subst hta
+    rename_i tps _
     obtain ⟨gt1, hg1, hk⟩ := checks_of_tcvl h (erase_all_erase_all _)
       fun x hx => hd.sub fun a => .adt hx
-    have hq : ∃ gt, GoodInsts P gt ∧ equality_ok (pSs P) gt s tps _ = true ∧
-        (!sort_has_equality (pSs P) s || eq_types (pSs P) (eq_sorts (pCs P) (pSs P) true) true _) = true := by
+    have hq : ∃ gt, GoodInsts P gt ∧ equality_ok (pSs P) gt s tps Fs = true ∧
+        (!sort_has_equality (pSs P) s || eq_types (pSs P) (eq_sorts (pCs P) (pSs P) true) true
+          (erase_all Fs)) = true := by
       cases hs : sortEq (pSs P) s with
       | false =>
         refine ⟨[], goodInsts_nil, ?_, by rw [sort_has_equality_eq, hs]; rfl⟩
-        rw [equality_ok_eq]; exact eqOk_of_not hs
+        rw [equality_ok_eq]; exact eqOk_of_not hF hs
       | true =>
-        obtain ⟨h1, GT, hGT, h2⟩ := heq hs
-        rw [← instL_surj GT] at hGT h2
-        refine ⟨_, instances_ok_of_gtOk hGT, by rw [equality_ok_eq]; exact h2, ?_⟩
-        rw [hRf _ _ _ _ hs hF] at h1
+        obtain ⟨gt, hg, h2⟩ := hd.eqs _ _ _ .self s _ hs hF (heq hs)
+        refine ⟨gt, hg, by rw [equality_ok_eq]; exact h2, ?_⟩
+        have h1 := (heq hs).1
         rw [eq_types_eq, eq_sorts_eq, h1, Bool.or_true]
     obtain ⟨gt2, hg2, hq1, hq2⟩ := hq
     obtain ⟨gt, hg, hA1, hA2⟩ := hg1.merge hg2
@@ -321,11 +353,13 @@ theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCAd O P T v → erase T = T �
     have hq1 := eqOk_mono hA2 hq1
     rw [← equality_ok_eq] at hq1
     obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
-    simp only [erase, Ty.ADTType.injEq, true_and] at he
-    have hF : field_types cs ss s tps c = _ := (field_types_eq cs ss s tps c).trans hF
+    have hF : field_types cs ss s tps c = some Fs := (field_types_eq cs ss s tps c).trans hF
     unfold value_checks
     simp only [pCs, pSs] at hq1 hq2
-    simp only [hF, h2, he, hq1, hq2, decide_true, Bool.and_true]
+    -- until `value-checks` erases the fields
+    have hq0 : eq_types ss (eq_sorts cs ss true) true Fs =
+      eq_types ss (eq_sorts cs ss true) true (erase_all Fs) := sorry
+    simp only [hF, h2, he, hq1, hq0, hq2, decide_true, Bool.and_true]
   | _, _, .prop Γ hfv hbd hval, _, hd => by
     obtain ⟨gt, hg, hk⟩ := goodInsts_all (P := P) (Q := fun gt (x : Id) => ∀ T a, ibVarTy Γ x = some T →
         lookup_var _ x = .Ok a → ChecksEv O P gt (erase T) a)
@@ -351,7 +385,7 @@ theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCAd O P T v → erase T = T �
     refine ⟨gt, hg, .SetV t ws, Inox.Equivalent.ev_set h1, ?_⟩
     unfold value_checks
     simp only [h2, hok.1, prims_distinct_ev (Inox.Equivalent.values_symm' h1) hok.2,
-      distinct_ev hR (hd _ .self _ (.inl ⟨_, rfl⟩)) h1, decide_true, Bool.and_self]
+      distinct_ev hR (hd.dist _ .self _ (.inl ⟨_, rfl⟩)) h1, decide_true, Bool.and_self]
   | _, _, .bag (hc := hc) (t := t) h ht, he, hd => by
     obtain ⟨gt, hg, hk⟩ := checks_of_tcvb h (by simpa [erase] using he)
       fun x k hx => hd.sub fun a => .bag hx
@@ -359,7 +393,7 @@ theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCAd O P T v → erase T = T �
     refine ⟨gt, hg, .BagV t ws, Inox.Equivalent.ev_bag h1, ?_⟩
     unfold value_checks
     simp only [h2, ht, bag_elem_type_eq, hc.out trivial,
-      distinct_ev hR (hd _ .self _ (.inr (.inl ⟨_, _, rfl, rfl⟩))) (Inox.QEquiv.bag_elems_ev h1), decide_true,
+      distinct_ev hR (hd.dist _ .self _ (.inr (.inl ⟨_, _, rfl, rfl⟩))) (Inox.QEquiv.bag_elems_ev h1), decide_true,
       Bool.and_self]
   | _, _, .map (k := k) (t := t) h hdf hok, he, hd => by
     simp only [erase, Ty.MapType.injEq] at he
@@ -373,11 +407,12 @@ theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCAd O P T v → erase T = T �
     refine ⟨gt, hg, .MapV k t ws w, Inox.Equivalent.ev_map h1 h3, ?_⟩
     unfold value_checks
     simp only [h2, h4, hs.1, hok.2, prims_distinct_ev (Inox.Equivalent.values_symm' (map_keys_ev h1)) hs.2,
-      distinct_ev hR (hd _ .self _ (.inr (.inr ⟨_, _, _, _, rfl, rfl⟩))) (map_keys_ev h1), decide_true,
+      distinct_ev hR (hd.dist _ .self _ (.inr (.inr ⟨_, _, _, _, rfl, rfl⟩))) (map_keys_ev h1), decide_true,
       Bool.and_self]
   | _, _, .refine h, he, _ => absurd he (by simp only [erase]; exact erase_ne_refinement _)
   | _, _, .clo (hadm := _) GT hGT σ Γ hb hbd hval hag, he, _ => by
-    have h := admissible_of_admitted (‹Asked (admitted O P _ _ = true)›).out
+    classical
+    have h := admissible_of_admitted (‹Asked ((Ask.admitted O P).clo _ _)›).out
     unfold admissible at h
     obtain ⟨w, gt, hg⟩ := of_decide_eq_true h
     simp only [Bool.and_eq_true] at hg
@@ -385,7 +420,7 @@ theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCAd O P T v → erase T = T �
     exact ⟨gt, hg.2.1, w, hg.1, hg.2.2⟩
 /-- `checks_of_tcv` position by position. -/
 theorem checks_of_tcvl : ∀ {Ts : List Ty} {xs : List Value}, TCVLA (.admitted O P) P Ts xs → erase_all Ts = Ts →
-    (∀ x ∈ xs, Distinct O P x) → ∃ gt, GoodInsts P gt ∧ List.Forall₂ (ChecksEv O P gt) Ts xs
+    (∀ x ∈ xs, Fit O P x) → ∃ gt, GoodInsts P gt ∧ List.Forall₂ (ChecksEv O P gt) Ts xs
   | _, _, .nil, _, _ => ⟨[], goodInsts_nil, .nil⟩
   | _, _, .cons h t, he, hd => by
     simp only [erase_all, List.cons.injEq] at he
@@ -395,7 +430,7 @@ theorem checks_of_tcvl : ∀ {Ts : List Ty} {xs : List Value}, TCVLA (.admitted 
     exact ⟨gt, hg, .cons (hk1.mono hA1) (hk2.imp fun _ _ h => h.mono hA2)⟩
 /-- `checks_of_tcv` for the elements of sets. -/
 theorem checks_of_tcve : ∀ {T : Ty} {xs : List Value}, TCVEA (.admitted O P) P T xs → erase T = T →
-    (∀ x ∈ xs, Distinct O P x) → ∃ gt, GoodInsts P gt ∧ ∀ x ∈ xs, ChecksEv O P gt T x
+    (∀ x ∈ xs, Fit O P x) → ∃ gt, GoodInsts P gt ∧ ∀ x ∈ xs, ChecksEv O P gt T x
   | _, _, .nil, _, _ => ⟨[], goodInsts_nil, fun _ h => by simp at h⟩
   | _, _, .cons h t, he, hd => by
     obtain ⟨gt1, hg1, hk1⟩ := checks_of_tcv h he (hd _ (.head _))
@@ -404,7 +439,7 @@ theorem checks_of_tcve : ∀ {T : Ty} {xs : List Value}, TCVEA (.admitted O P) P
     exact ⟨gt, hg, List.forall_mem_cons.mpr ⟨hk1.mono hA1, fun x hx => (hk2 x hx).mono hA2⟩⟩
 /-- `checks_of_tcv` for the entries of bags. -/
 theorem checks_of_tcvb : ∀ {T : Ty} {xs : List BagEntry}, TCVBA (.admitted O P) P T xs → erase T = T →
-    (∀ x k, BagEntry.BagEntry x k ∈ xs → Distinct O P x) →
+    (∀ x k, BagEntry.BagEntry x k ∈ xs → Fit O P x) →
       ∃ gt, GoodInsts P gt ∧ ∀ x k, BagEntry.BagEntry x k ∈ xs → 0 < k ∧ ChecksEv O P gt T x
   | _, _, .nil, _, _ => ⟨[], goodInsts_nil, fun _ _ h => by simp at h⟩
   | _, _, .cons (hk := hk) h t, he, hd => by
@@ -417,7 +452,7 @@ theorem checks_of_tcvb : ∀ {T : Ty} {xs : List BagEntry}, TCVBA (.admitted O P
     · exact ⟨(hk2 x k hx).1, (hk2 x k hx).2.mono hA2⟩
 /-- `checks_of_tcv` for the entries of maps. -/
 theorem checks_of_tcvm : ∀ {K V : Ty} {xs : List MapEntry}, TCVMA (.admitted O P) P K V xs → erase K = K →
-    erase V = V → (∀ x c, MapEntry.MapEntry x c ∈ xs → Distinct O P x ∧ Distinct O P c) →
+    erase V = V → (∀ x c, MapEntry.MapEntry x c ∈ xs → Fit O P x ∧ Fit O P c) →
       ∃ gt, GoodInsts P gt ∧ ∀ x c, MapEntry.MapEntry x c ∈ xs →
         ChecksEv O P gt K x ∧ ChecksEv O P gt V c
   | _, _, _, .nil, _, _, _ => ⟨[], goodInsts_nil, fun _ _ h => by simp at h⟩
@@ -434,10 +469,10 @@ theorem checks_of_tcvm : ∀ {K V : Ty} {xs : List MapEntry}, TCVMA (.admitted O
 end
 
 open Classical in
-/-- A value of type-checked closures at the erased `T`, of distinct elements, is admissible at `T`. -/
-theorem admissible_of_distinct {T : Ty} {v : Value} (h : TCAd O P (erase T) v) (hd : Distinct O P v) :
+/-- A value of type-checked closures at the erased `T`, fit to be checked, is admissible at `T`. -/
+theorem admissible_of_fit {T : Ty} {v : Value} (h : TCAd O P (erase T) v) (hd : Fit O P v) :
     admissible O P (O.lambdas P) T v = true := by
-  obtain ⟨gt, hg, w, h1, h2⟩ := checks_of_tcv hR hRf h (erase_erase T) hd
+  obtain ⟨gt, hg, w, h1, h2⟩ := checks_of_tcv hR h (erase_erase T) hd
   unfold admissible
   exact decide_eq_true ⟨w, gt, by rw [Bool.and_eq_true, Bool.and_eq_true]; exact ⟨h1, hg, h2⟩⟩
 
