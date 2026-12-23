@@ -245,7 +245,7 @@ theorem call_of_app (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
 
 /-- `call_of_app` for the term of the query that applies the function value, by a function of the
 query or by a dispatcher: it has a value. -/
-theorem called_of_app (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem called_of_app [G.Unfolds] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) {M : SmtModel} {s : Sig} (hs : s ∈ sigsR r) (hpr : s.app = true ∨ s.prop = false)
     {z : SmtTerm} {us : List SmtTerm} {A0 : Ty} {As : List Ty}
     (hps : s.params.map Prod.snd = A0 :: As) {k0 : LK} {g : Id}
@@ -355,7 +355,7 @@ theorem argsTyped_ok (hty : LogosTyping) {D : List Data} (hD : DataOk D) (hrf : 
   exact h2
 
 /-- The calls of `totalApps` have values where their guards hold. -/
-theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem inv_totalApps [G.Unfolds] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)

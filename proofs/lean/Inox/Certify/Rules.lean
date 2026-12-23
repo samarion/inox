@@ -1225,7 +1225,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) {vs : List Value} (hWI : WitFIn O R L vs)
     (hsol : InputSolution O R vs)
-    (k : ∀ {G : Graph} {bs : List Binding},
+    (k : ∀ {G : Graph} [G.Unfolds] {bs : List Binding},
       SigOk (dataOf r) (sigsR r) →
       ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
       EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) →
@@ -1277,6 +1277,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     False := by
   obtain ⟨G, vs', ⟨hG, hU, hGd, hT, hWv, ⟨L', -, hGL, hTysG, hTr, hTVs, hLams⟩, hSS, hS⟩, hAns⟩ :=
     input_link_model_base_free hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hWI hsol
+  have : G.Unfolds := by rw [hGL]; infer_instance
   refine with_solutionQ_model hO hty hsrc L hplain hG hU
     (fun env => guardsOk_mono (hGd env) hgL) hS
     fun {bs} hbs hS_sig hP hEnv hbase hE hEB halls hsolP M hA hsat => ?_
@@ -1317,7 +1318,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) {vs : List Value} (hWI : WitFIn O R L vs)
     (hsol : InputSolution O R vs)
-    (k : ∀ {G : Graph} {bs : List Binding},
+    (k : ∀ {G : Graph} [G.Unfolds] {bs : List Binding},
       SigOk (dataOf r) (sigsR r) →
       ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
       EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) →
@@ -1372,7 +1373,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     simp only [Inox.Rules.intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
     exact hin.1
   exact with_rulesIT_model_base hO hEC hRsp hty hsrc L hgL hplain hsk hlink htyped hft hfnT
-    hinst hit hTW hTQ hWI hsol fun {G} {bs} hS_sig hP hEnv => k (G := G) (bs := bs) hS_sig hP hEnv hnd
+    hinst hit hTW hTQ hWI hsol fun {G} [_] {bs} hS_sig hP hEnv => k (G := G) (bs := bs) hS_sig hP hEnv hnd
 
 mutual
 private theorem hasV_toFunAny (inst : FunTyping) (D : List Data) :
@@ -1765,7 +1766,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
   simp only [rulesCheck, cxsOk, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hrules
   obtain ⟨⟨⟨⟨hcheck, hin⟩, hapart⟩, hsk⟩, hall⟩ := hrules
   refine with_rulesIT_model hO hEC hRsp hty hsrc L hgL hplain hin hsk hlink htyped hft hfnT hinst
-    hit hTW hTQ hWI hsol fun {G} {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs
+    hit hTW hTQ hWI hsol fun {G} [_] {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs
     htot hAdt hTysG hTr hTV hFC hLam hLr => ?_
   have hbound : L.fnT.isEmpty = true → ∀ x A, flatTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →

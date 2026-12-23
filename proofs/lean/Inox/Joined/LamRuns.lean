@@ -624,9 +624,9 @@ theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
       · rw [fcall_graph (hsn ▸ hgg) hn] at hres
         exact hres
     · cases he
-      rw [fapplyA_closure] at hres
-      · cases hres
-      · intros; simp_all
+      have : G.Unfolds := by rw [hG]; infer_instance
+      rw [fapplyA_other (by intros; simp)] at hres
+      cases hres
   exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hwr hE hEt hh.body hws hgg hans haT
 
 end Runs
@@ -672,6 +672,7 @@ theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (
     exact sres_hasV hO hty hS hP hh.mem
       (by rw [hh.tys]; exact .cons hf (List.forall₂_map_right_iff.mpr hws)) hres
   subst hinst
+  have : G.Unfolds := by rw [hG]; infer_instance
   let _ := mkTyping Hs
   -- the function value applies the code of the closure
   obtain ⟨h', qs, i, rfl, -, hnd, hlen⟩ := mkTyping_fun hf

@@ -524,7 +524,7 @@ variable (hF : Defines Gs Ps F) (hF' : Defines G P F') (hA : AppRefl K Gs G O Ps
 
 include hO hsim hF hF' hA in
 /-- **An expression that `reflB` accepts has a value wherever the one it is lowered to does.** -/
-theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr},
+theorem reflB_sound [G.Unfolds] : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr},
     reflB S K F F' n Γ e e' = true → ∀ {B : Int} {env env' : Env},
     EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT → env_types env = [] →
     HasVal G O P env' e' → HasVal Gs O Ps env e := by
