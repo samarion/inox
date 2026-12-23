@@ -181,6 +181,74 @@ theorem QuotBase.body_eq {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {
   cases lowered_unique H.hyps (hk _ _ _ _ h1) h4 h5 h6 hU hw (hb _ _ _ _ _ h2 h3 (h7 m (Int.le_refl _)))
   exact ⟨params, body, bs, m, h2, h3, h7⟩
 
+/-- **The equations of the functions hold with the answers of the graph** (`AnswerOk`): the equation of a
+function that the graph answers, which the check of the link accepts (`ansEqOk`), gives a call the value
+that the body has. -/
+theorem QuotBase.answerOk {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
+    (H : QuotBase E O R r L Q es F) (hO : O.Sound) (hL : Inox.Extend.LogosTyping)
+    (hTW : O.TypingWF R.program) (hsrc : sourceCheck r = true) (hq : quotLinkCheck R r L Q es = true)
+    (hU : FreeOk (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r))
+    (hE : ∀ e ∈ r.equations, AnswerTy (linkGraph E O R r L Q es F) (dataOf r) e ∧
+      (Q.ans.contains (sigOf e).name = false → linkGraph E O R r L Q es F (sigOf e).name = none)) :
+    ∀ e ∈ r.equations, AnswerOk (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) e := by
+  intro e he
+  refine (hE e he).1.ok fun hne => ?_
+  have hg : Q.ans.contains (sigOf e).name = true := by
+    cases h : Q.ans.contains (sigOf e).name with
+    | true => rfl
+    | false => exact absurd ((hE e he).2 h) hne
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc
+  have hDf := foData_of_check hsrc.1.1.1.1
+  have hDk := dataOk_of_check hsrc.1.1.1.1
+  have hS := sigOk_of_check hDk hDf hsrc.1.1.1.2
+  have hP : ProgTy (linkGraph E O R r L Q es F) O (dataOf r) (sigsR r) (linkProgram R r L) :=
+    progTy_of_checkR (O := O) (L.refinements R) hDk hDf hsrc.1.1.1.2 hsrc.1.1.2 (fun e he => (hE e he).1) hU
+      (freeSigs_prop r) (freeSigs_safe r)
+  simp only [quotLinkCheck, Bool.and_eq_true] at hq
+  have h0 := List.all_eq_true.mp hq.1.1.1.1.1.1.1.1.1.1.1.1.1 _ (List.contains_iff_mem.mp hg)
+  simp only [Bool.and_eq_true] at h0
+  have h0 : ansEqOk R r L es e = true := by simpa using List.all_eq_true.mp h0.1.2 e he
+  simp only [ansEqOk, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff, List.all_eq_true] at h0
+  obtain ⟨⟨⟨⟨⟨-, a2⟩, -⟩, a4⟩, a5⟩, a6⟩ := h0
+  have hrefs : Inox.Bridge.refsOf e = [] := by simp [Inox.Bridge.refsOf, a4]
+  have hsig : sigOf e ∈ sigsR r := List.mem_append_left _ (List.mem_map_of_mem he)
+  have hnd := hS.nodup
+  have hfun : Inox.Encoded.FunIn (sigOf e).name [] ((sigOf e).params.map Prod.fst) (bodyOf e)
+      (linkProgram R r L) := by
+    refine ⟨(sigOf e).params.map Prod.snd, (sigOf e).ret, ?_⟩
+    have hnd' : ((sigsOf r.equations).map Sig.name).Nodup := by
+      rw [show sigsR r = sigsOf r.equations ++ freeSigs r from rfl, List.map_append] at hnd
+      exact (List.nodup_append.mp hnd).1
+    have h := lookup_fun_append_left (freeDefs (freeSigs r) (freeBodies R r L))
+      (lookup_funOf hnd' e he)
+    simpa only [funOf, hrefs, wrapRefs] using h
+  have hty := eqCheck_of_P (List.all_eq_true.mp hsrc.1.1.2 e he) a2
+  simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at hty
+  obtain ⟨k0, hk0⟩ := Option.isSome_iff_exists.mp hty.1.2
+  have hbty : HasTy (dataOf r) (sigsR r) (sigOf e).params (bodyOf e) (sigOf e).ret := by
+    rw [kind_spec hk0]
+    exact infer_sound hDk hDf _ _ _ k0 (hty.2.trans hk0)
+  intro vs hvs n v hc bs hbs
+  have hv := (call_ty' hO hL hS hP n).1 (sigOf e) hsig a2 [] vs v hvs hc
+  obtain ⟨params, body, bs', m, hf, hb, hm⟩ := H.body_eq hO hTW hg hc (fun f o ks k h => by
+      obtain ⟨n, h1, h2⟩ := funs_name h
+      obtain ⟨h3, h4⟩ := nameAt_spec h1
+      have h6 := a6 _ h2
+      simpa [h3, h4, h] using h6) a5 hv
+    fun params body bs1 m v' hf hb hv' => by
+      obtain ⟨_, _, h1⟩ := hf
+      obtain ⟨_, _, h2⟩ := hfun
+      cases h1.symm.trans h2
+      refine (ev hO hL hS hP.2.1 (call_ty' hO hL hS hP m) hbty (.Env [] bs1) v' ?_ hv').1
+      intro x T hx u hu
+      obtain ⟨u1, hu1, huT⟩ := Inox.Bridge.bind_lookup _ _ bs1 hb hvs x T hx
+      rw [lookup_var_det hu hu1]; exact huT
+  obtain ⟨_, _, h1⟩ := hf
+  obtain ⟨_, _, h2⟩ := hfun
+  cases h1.symm.trans h2
+  cases hb.symm.trans hbs
+  exact ⟨m, v, by rw [hrefs]; exact hm m (Int.le_refl _), rfl⟩
+
 end
 
 end Inox.Joined

@@ -81,8 +81,11 @@ value of a quotient that the input constructs, with the representation that it c
 of the query answers the calls of such a function by their results in the input (`Quots.ans`,
 `Lowered/Answered.lean`), and `builtX` (`Certify/BuiltClauses.lean`) gives the equations of these calls, which
 hold where the solver assumes that the function gives one result on the members of a class
-(`InputRead.QuotientsOk.builts`). That is false of a function that returns a representation, and a certificate
-that needs it of one says nothing of the input.
+(`InputRead.QuotientsOk.builts`). Where the query defines such a function by an equation, the equation is
+marked `answered`: it holds from a call that has a value to the body, which has the same value
+(`QuotBase.answerOk`, `Joined/BuiltFacts.lean`), and the rules use it in no other way
+(`no_solutionQ_rules_answered`). The assumption of the solver is false of a function that returns a representation, and a certificate
+that needs this assumption of one says nothing of the input.
 
 The clauses that the solver states of the classes of the terms of a query hold in its intended models
 (`quotX_holds`, `Certify/QuotientClauses.lean`), and the calls of the class functions and of the
@@ -103,12 +106,12 @@ classes too (`quotClasses_parts`, `Certify/PartLink.lean`), and `partX` (`Certif
 clauses of the terms that select them, under the tests of the constructors that they are fields of.
 
 The checks take quotients with type parameters, quotients inside datatypes and representations, function
-variables, and variables of sets and maps of quotients. They reject lambdas next to quotients. The
+variables, and variables of sets, maps and tuples of quotients. They reject lambdas next to quotients. The
 certificates of these are refused too:
 
 - those whose query unfolds the typing of a map of quotients, whose keys and values the query names,
-- those that unfold a function that the query defines by an equation at a value of a quotient that the
-  input constructs, as the graph only answers functions without equations (`ansOk`).
+- those that unfold a function whose results are sets, maps or function values, and that the query defines
+  by an equation, at a value of a quotient that the input constructs (`ansEqOk`).
 
 The full build of `Lowered/` has no `sorry`.
 

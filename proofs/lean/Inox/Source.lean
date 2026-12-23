@@ -3255,13 +3255,28 @@ def AnswerOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (e : Equatio
   G (sigOf e).name = none ∨ (e.answered = true ∧ (sigOf e).prop = false ∧ (sigOf e).safe = false ∧
     GraphTy G D (sigOf e) ∧ BodyUnfold G O P D (sigOf e) (refsOf e) (bodyOf e))
 
+/-- What the typing of the program of the equations needs of `AnswerOk`: the values that the graph answers
+have the type of the function. -/
+def AnswerTy (G : Graph) (D : List Data) (e : Equation) : Prop :=
+  G (sigOf e).name = none ∨ (e.answered = true ∧ (sigOf e).prop = false ∧ (sigOf e).safe = false ∧
+    GraphTy G D (sigOf e))
+
+theorem AnswerOk.ty {P : Program} {e : Equation} (h : AnswerOk G O P D e) : AnswerTy G D e :=
+  h.imp id fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1⟩
+
+/-- `AnswerOk`, where the body of each function that the graph answers has the values of the answers. -/
+theorem AnswerTy.ok {P : Program} {e : Equation} (h : AnswerTy G D e)
+    (hb : G (sigOf e).name ≠ none → BodyUnfold G O P D (sigOf e) (refsOf e) (bodyOf e)) :
+    AnswerOk G O P D e :=
+  h.imp id fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2, hb (by obtain ⟨g, hg, -⟩ := h.2.2.2; simp [hg])⟩
+
 /-- The graph doesn't answer the calls of a predicate. -/
-theorem AnswerOk.none_of_prop {P : Program} {e : Equation} (h : AnswerOk G O P D e)
+theorem AnswerTy.none_of_prop {e : Equation} (h : AnswerTy G D e)
     (hp : (sigOf e).prop = true) : G (sigOf e).name = none :=
   h.elim id fun h => by rw [h.2.1] at hp; cases hp
 
 /-- Nor those of a function that is marked safe. -/
-theorem AnswerOk.none_of_safe {P : Program} {e : Equation} (h : AnswerOk G O P D e)
+theorem AnswerTy.none_of_safe {e : Equation} (h : AnswerTy G D e)
     (hs : (sigOf e).safe = true) : G (sigOf e).name = none :=
   h.elim id fun h => by rw [h.2.2.1] at hs; cases hs
 
@@ -3395,7 +3410,7 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (h : eqs.all (eqCheckP D (sigsOf eqs ++ U)) = true)
     {fe : FunctionEquality}
-    (hG : ∀ e ∈ eqs, AnswerOk G O (programWithR D R eqs extra fe) D e)
+    (hG : ∀ e ∈ eqs, AnswerTy G D e)
     (hU : FreeOk G O (programWithR D R eqs extra fe) D (sigsOf eqs ++ U) U)
     (hUp : ∀ s ∈ U, s.prop = false) (hUs : ∀ s ∈ U, s.safe = false) :
     ProgTy G O D (sigsOf eqs ++ U) (programWithR D R eqs extra fe) := by
@@ -3424,7 +3439,7 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
   · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
     have hc := List.all_eq_true.mp h e he
     cases hp : (sigOf e).prop
-    · rcases hG e he with hGn | ⟨-, -, -, hgt, -⟩
+    · rcases hG e he with hGn | ⟨-, -, -, hgt⟩
       · obtain ⟨-, ws, body, hb, hty, _⟩ :=
           eqCheck_specR (O := O) R hD hF hS he (eqCheck_of_P hc hp) (.inl hGn)
         exact ⟨fun _ => .inl ⟨sigOf_app e, .inl ⟨ws, body, hb.hasBodyW_of_none hGn, hty⟩⟩,
@@ -3710,7 +3725,7 @@ theorem predBodies_of_check (R : List Refinement) (hD : DataOk D) (hF : FoData D
   · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
     have hq := peqCheck_of_P (List.all_eq_true.mp h e he) hp
     simp only [peqCheck, Bool.and_eq_true] at hq
-    rw [hb.unique (hasBody_of_eqP R hD hF hS he ((hG e he).none_of_prop hp)
+    rw [hb.unique (hasBody_of_eqP R hD hF hS he ((hG e he).ty.none_of_prop hp)
       (List.all_eq_true.mp h e he) hp)]
     exact pinfer_sound hD hF _ false _ _ hq.2
   · rw [hUp s hs] at hp; cases hp

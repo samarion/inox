@@ -296,6 +296,48 @@ theorem fieldFns_none {O : Oracle} {R : InputRead} (h : noFnFields R.ctors = tru
   | _ => first | (simp [isFoTy, isPlainTup, isPrimTy, isDataTy, isCollTy] at hT; done) | simp only [FieldFns]
 
 section
+variable {R : InputRead} {L : Link}
+
+mutual
+/-- The values of the kinds of scalars and of datatypes without function values, and the tuples of such, hold no function values. -/
+theorem plainTup_noClo {Cd : Vals} : ∀ {T : Ty} {k : LK} {v : Value},
+    compKind (L.dataArg R) (L.compFn R) T = some k → plainTupTy T = true → Has (L.sig R).kinds Cd k v →
+      contains_function v = false
+  | .IntegerType, _, _, hk, _, h | .BooleanType, _, _, hk, _, h | .RealType, _, _, hk, _, h => by
+    cases hk; cases h; simp [contains_function]
+  | .ADTType s Us, _, _, hk, _, h => by
+    simp only [compKind, Option.map_eq_some_iff] at hk
+    obtain ⟨i, hi, rfl⟩ := hk
+    exact dataKind_noClo (dataArg_spec hi).1 h
+  | .TupleType Ts, _, _, hk, hT, h => by
+    simp only [compKind, Option.map_eq_some_iff] at hk
+    obtain ⟨ks, hks, rfl⟩ := hk
+    exact plainTups_noClo hks (by simpa only [plainTupTy] using hT) h
+  | .FunctionType _ _, _, _, _, hT, _ | .PiType _ _, _, _, _, hT, _ => by
+    simp [plainTupTy, isPrimTy, isDataTy] at hT
+theorem plainTups_noClo {Cd : Vals} : ∀ {Ts : List Ty} {ks : List LK} {v : Value},
+    compKinds (L.dataArg R) (L.compFn R) Ts = some ks → plainTupTys Ts = true →
+      Has (L.sig R).kinds Cd (.tuple ks) v → contains_function v = false
+  | [], _, _, hk, _, h => by
+    cases hk; cases h; simp [contains_function, any_contains_function]
+  | T :: Ts, _, _, hk, hT, h => by
+    simp only [compKinds] at hk
+    split at hk
+    · next k ks h1 h2 =>
+      cases hk
+      simp only [plainTupTys, Bool.and_eq_true] at hT
+      cases h with
+      | tupleCons hv hr =>
+        have a := plainTup_noClo h1 hT.1 hv
+        have b := plainTups_noClo h2 hT.2 hr
+        simp only [contains_function, any_contains_function, Bool.or_eq_false_iff] at b ⊢
+        exact ⟨a, b⟩
+    · cases hk
+end
+
+end
+
+section
 variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 omit [FunTyping] in
@@ -409,50 +451,13 @@ theorem values_of_firstOrder (hO : O.Sound) (hTW : O.TypingWF R.program) (hft : 
           cases p.2 <;> simp [isFunArrow, isFnTy]
   exact key (fun _ h => h) hvsI
 
-mutual
-/-- The values of the kinds of scalars and of datatypes without function values, and the tuples of such, hold no function values. -/
-theorem plainTup_noClo {Cd : Vals} : ∀ {T : Ty} {k : LK} {v : Value},
-    compKind (L.dataArg R) (L.compFn R) T = some k → plainTupTy T = true → Has (L.sig R).kinds Cd k v →
-      contains_function v = false
-  | .IntegerType, _, _, hk, _, h | .BooleanType, _, _, hk, _, h | .RealType, _, _, hk, _, h => by
-    cases hk; cases h; simp [contains_function]
-  | .ADTType s Us, _, _, hk, _, h => by
-    simp only [compKind, Option.map_eq_some_iff] at hk
-    obtain ⟨i, hi, rfl⟩ := hk
-    exact dataKind_noClo (dataArg_spec hi).1 h
-  | .TupleType Ts, _, _, hk, hT, h => by
-    simp only [compKind, Option.map_eq_some_iff] at hk
-    obtain ⟨ks, hks, rfl⟩ := hk
-    exact plainTups_noClo hks (by simpa only [plainTupTy] using hT) h
-  | .FunctionType _ _, _, _, _, hT, _ | .PiType _ _, _, _, _, hT, _ => by
-    simp [plainTupTy, isPrimTy, isDataTy] at hT
-theorem plainTups_noClo {Cd : Vals} : ∀ {Ts : List Ty} {ks : List LK} {v : Value},
-    compKinds (L.dataArg R) (L.compFn R) Ts = some ks → plainTupTys Ts = true →
-      Has (L.sig R).kinds Cd (.tuple ks) v → contains_function v = false
-  | [], _, _, hk, _, h => by
-    cases hk; cases h; simp [contains_function, any_contains_function]
-  | T :: Ts, _, _, hk, hT, h => by
-    simp only [compKinds] at hk
-    split at hk
-    · next k ks h1 h2 =>
-      cases hk
-      simp only [plainTupTys, Bool.and_eq_true] at hT
-      cases h with
-      | tupleCons hv hr =>
-        have a := plainTup_noClo h1 hT.1 hv
-        have b := plainTups_noClo h2 hT.2 hr
-        simp only [contains_function, any_contains_function, Bool.or_eq_false_iff] at b ⊢
-        exact ⟨a, b⟩
-    · cases hk
-end
-
 omit [FunTyping] in
 /-- A variable of a type of tuples whose components have kinds isn't read at the kind of any value. -/
 theorem ctxD_tup_ne {y : Id} {Ts : List Ty} {ks : List LK}
     (h : compKinds (L.dataArg R) (L.compFn R) Ts = some ks) :
     L.ctxD R y (.TupleType Ts) ≠ ctxOf y (.TupleType Ts) := by
   simp only [Link.ctxD, h]
-  split <;> simp [ctxOf]
+  split <;> simp [ctxOf, isSignedTy, varKindOfTy, kindOfTy]
 
 /-- What the lowering of a link of an input without lambdas says of the functions and the constructors of the
 input and the query, on the graphs `Gs` and `G`, with the codes `C` of the values. -/
@@ -798,8 +803,8 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
       · cases hx'
         cases hh with
         | wrap i => exact .wrap i
-      · rcases ctxD_cases L R y0 T with he | ⟨i, s, Us, rfl, hdk, hi, he⟩ | ⟨Ts, _, rfl, -⟩ |
-          ⟨_, _, _, _, _, _, rfl, -⟩ | ⟨_, _, _, _, rfl, -⟩
+      · rcases ctxD_cases L R y0 T with he | ⟨i, s, Us, rfl, hdk, hi, he⟩ | ⟨Ts, _, rfl, hks0, -, he⟩ |
+          ⟨_, _, _, _, _, _, rfl, -⟩ | ⟨_, _, _, _, rfl, hks0, -, he⟩
         · cases hpt : isPlainTup T with
           | true =>
             -- the components of a tuple have kinds
@@ -827,13 +832,11 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
           · rcases Bool.or_eq_true_iff.mp hdk with h | h
             · exact hN (dataKind_noClo h hh)
             · simp [hdn] at h
-        · next he0 hks0 _ he =>
-          rw [he] at hx'
+        · rw [he] at hx'
           cases hx'
           exact hN (plainTups_noClo hks0 (by simpa [isPlainTup, isPrimTy, isDataTy] using hpT) hh)
         · simp [isPlainTup, isPrimTy, isDataTy] at hpT
-        · next hks0 _ he =>
-          rw [he] at hx'
+        · rw [he] at hx'
           cases hx'
           cases hh with
           | tupd hh => exact hN (plainTups_noClo hks0 (by simpa [isPlainTup, isPrimTy, isDataTy] using hpT) hh)
