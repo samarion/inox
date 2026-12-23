@@ -353,7 +353,7 @@ theorem readChosen_low {a a' x : Value} {sel : Id} (h : readChosen Ps ch sel [a]
 
 /-- A read function reads its argument where no graph answers it: the assumption is about the
 graph alone. -/
-theorem call_readFn {f sel : Id} {g : Graph} (hg : g f = none) (h : readFn P f = some sel)
+theorem call_readFn {f sel : Id} {g : Graph} [g.Reads] (hg : g f = none) (h : readFn P f = some sel)
     {A : Asm} {n : Int} (hn : 1 < n) {tps : List Ty} {tenv : List TypeBinding} {v x : Value}
     (hx : readRep P sel v = .Ok x) : fcallA A g O P n f tps tenv [v] = .Ok x := by
   cases P with
@@ -369,7 +369,7 @@ theorem call_readFn {f sel : Id} {g : Graph} (hg : g f = none) (h : readFn P f =
       rw [fcallA]
       simp only [show ¬ n ≤ 0 by omega, hg, hf, bind_all, dite_false]
       rw [fevalA, fevalA]
-      simp only [env_vars, lookup_var, dite_true]
+      simp only [env_vars, lookup_var, dite_true, Graph.Reads.sel]
       split at hx
       · rename_i hc; simp only [hc]; exact hx
       · cases hx

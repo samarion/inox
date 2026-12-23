@@ -101,7 +101,7 @@ theorem BodyEq.run {s : Sig} {ws : List (Id × Expr)} {body : Expr} (h : BodyEq 
   rw [lookup_var_det hw hu]; exact huT
 
 /-- `call_eval`, of a function that satisfies the equation of its body. -/
-theorem call_eval_eq (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem call_eval_eq [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} (hs : s ∈ S) {ws : List (Id × Expr)} {body : Expr} (hbody : BodyEq G O P D s ws body)
     (hbty : HasTy D S s.params body s.ret) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O P D S m M) {vs : List Value} {n : Int} {v : Value}
@@ -136,7 +136,7 @@ def okCallE (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig
     ws = vs.map (trV D) ∧ ∃ n v, fcall G O P n s.name [] [] vs = .Ok v
 
 /-- `goodOn_callsV`, of functions that satisfy the equations of their bodies. -/
-theorem goodOn_callsV_eq (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem goodOn_callsV_eq [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqForE G O P D S s e)
     {M : SmtModel} (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P D S m M) :
     GoodOn (okCallE G O P D S) eqs M := by
@@ -163,7 +163,7 @@ theorem goodOn_callsV_eq (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   exact eval_eq_self hS.data hvT
 
 /-- `called_of_call`, of a function that satisfies the equation of its body. -/
-theorem called_of_call_eq (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem called_of_call_eq [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {s : Sig} {ws : List (Id × Expr)} {body : Expr}
     (hbody : BodyEq G O P D s ws body) (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
@@ -179,7 +179,7 @@ theorem called_of_call_eq (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hc m) (hV bs hbs) N w hN hT K hK c hr
 
 /-- `assumed_of_call`, of a function that satisfies the equation of its body. -/
-theorem assumed_of_call_eq (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem assumed_of_call_eq [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {s : Sig} {ws : List (Id × Expr)} {body : Expr}
     (hbody : BodyEq G O P D s ws body) (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}

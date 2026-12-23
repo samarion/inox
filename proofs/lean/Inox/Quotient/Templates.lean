@@ -210,14 +210,14 @@ theorem op2_iff {o : TOp2} {a b : Expr} {v : Value} : fevalA A G O P n env (o.ex
     | _ => cases o <;> simp [TOp2.expr, fevalA, hx, hy]
   | _ => cases o <;> simp [TOp2.expr, fevalA, hx]
 
-theorem sel_iff {a : Expr} {s : Id} {v : Value} :
+theorem sel_iff [G.Reads] {a : Expr} {s : Id} {v : Value} :
     fevalA A G O P n env (.ADTSelector a s) = .Ok v ↔
       ∃ x, fevalA A G O P n env a = .Ok x ∧ selV P s x = some v := by
   cases P with | Program fs cs ss is eqm ft =>
   rw [fevalA]
   cases fevalA A G O (.Program fs cs ss is eqm ft) n env a with
   | Ok x =>
-    simp only [Result.Ok.injEq, exists_eq_left']
+    simp only [Result.Ok.injEq, exists_eq_left', Graph.Reads.sel]
     cases x <;> simp only [selV, ctors, reduceCtorEq]
     split <;> simp_all [okOf_iff]
   | _ => simp
@@ -266,7 +266,7 @@ variable {O : Oracle} {P : Program} {C : Id → List Ty → Prop} {tys : List Ty
   {es : List Expr} {vs : List Binding} {S : Sem} {h : Nat → Option Value}
 
 /-- The value of an instance is that of the template for the values of its holes. -/
-theorem inst_up {A : Asm} (hA : FLocal.ALocal A) {G : Graph} {n : Int}
+theorem inst_up {A : Asm} (hA : FLocal.ALocal A) {G : Graph} [G.Reads] {n : Int}
     (hh : ∀ i e v, es[i]? = some e → fevalA A G O P n (.Env tys vs) e = .Ok v → h i = some v)
     (hq : ∀ x y b, O.value_eq P n x y = .Ok b → S.eq x y = some (.BoolV b))
     (hc : ∀ {c tps vars xs v}, C c (tag O tys tps) →
@@ -376,7 +376,7 @@ theorem inst_up {A : Asm} (hA : FLocal.ALocal A) {G : Graph} {n : Int}
     simp [h2]
 
 /-- An instance has the value of its template for values of its holes. -/
-theorem inst_down {G : Graph}
+theorem inst_down {G : Graph} [G.Reads]
     (hh : ∀ i v, h i = some v → ∃ e, es[i]? = some e ∧ Ev (fun m => feval G O P m (.Env tys vs) e) v)
     (hq : ∀ x y v, S.eq x y = some v → ∃ b, v = .BoolV b ∧ Veq O P x y b)
     (hc : ∀ {c tps vars xs}, C c (tag O tys tps) → S.inv c (tag O tys tps) xs →

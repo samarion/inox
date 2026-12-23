@@ -832,11 +832,27 @@ theorem ctorAt_val {O : Oracle} (hO : O.Sound) {Ps P : Program} {S : LSig} (hC :
   · exact hC.ctor1 c c' h _
   · rw [resolve_all_tyAt hO hTy hcl]; exact h
 
-/-- The value of a selection. -/
-theorem feval_select {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+/-- The value of a selection, which the graph may answer. -/
+theorem feval_select_graph {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {a : Expr} {f : Id} {v : Value} (h : fevalA A G O P fuel env a = .Ok v) :
+    fevalA A G O P fuel env (.ADTSelector a f) =
+      match G.sel f with
+      | some g => g v
+      | none => selectOf P v f := by
+  cases hg : G.sel f with
+  | some g => simp only [fevalA, h, hg]
+  | none =>
+  simp only [fevalA, h, hg]
+  cases v <;> try rfl
+  cases P
+  simp only [selectOf]
+  split <;> simp_all
+
+/-- The value of a selection, where the graph answers none. -/
+theorem feval_select {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {P : Program} {fuel : Int}
+    {env : Env} {a : Expr} {f : Id} {v : Value} (h : fevalA A G O P fuel env a = .Ok v) :
     fevalA A G O P fuel env (.ADTSelector a f) = selectOf P v f := by
-  simp only [fevalA, h]
+  simp only [fevalA, h, Graph.Reads.sel]
   cases v <;> try rfl
   cases P
   simp only [selectOf]
@@ -907,7 +923,7 @@ have their values with the fuel `B` or more, and the value is of the kind of the
 lowered proposition holds where the proposition does, and fails where it does. The quantifiers
 of the input are read with any assignment `A` below their truth that says no more of them than
 the truth of quantifiers says of the lowered ones (`hA`). -/
-theorem lowers_bothN [S.Applies Gs] [G.Unfolds] {A : Asm} {N : Nat}
+theorem lowers_bothN [Gs.Reads] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : Asm} {N : Nat}
     (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
@@ -4712,7 +4728,7 @@ theorem lowers_bothN [S.Applies Gs] [G.Unfolds] {A : Asm} {N : Nat}
         cases P with
         | Program fns' cs' ss' is' eqs' _ =>
         obtain ⟨s', tp0', eq0', hcs', _⟩ := hP
-        simp only [fevalA, e1 f (by omega), hcs', select_nth hnd hf hv']
+        simp only [fevalA, e1 f (by omega), hcs', select_nth hnd hf hv', Graph.Reads.sel]
       · cases hv
     · cases hv
     · cases hv
@@ -5033,7 +5049,7 @@ theorem lowers_bothN [S.Applies Gs] [G.Unfolds] {A : Asm} {N : Nat}
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := ihe.1
     intro Bf env env' hΓ hTy fuel hfn v hv
-    simp only [fevalA] at hv
+    simp only [fevalA, Graph.Reads.sel] at hv
     split at hv
     · next va ha =>
       obtain ⟨_, va', ra, Ne1, Ue1, e1⟩ := ihe Bf env env' hΓ hTy fuel hfn va ha
@@ -5059,7 +5075,7 @@ theorem lowers_bothN [S.Applies Gs] [G.Unfolds] {A : Asm} {N : Nat}
           cases hcs0
           exact hfk) hr hf hsk hv
         refine ⟨.any _, v', rv, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf' => ?_⟩
-        simp only [fevalA, e1 f (by omega), hcs', hv']
+        simp only [fevalA, e1 f (by omega), hcs', hv', Graph.Reads.sel]
       | _ => simp at hv
     · cases hv
     · cases hv
@@ -5089,7 +5105,7 @@ theorem lowers_bothN [S.Applies Gs] [G.Unfolds] {A : Asm} {N : Nat}
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := ihe.1
     intro Bf env env' hΓ hTy fuel hfn v hv
-    simp only [fevalA] at hv
+    simp only [fevalA, Graph.Reads.sel] at hv
     split at hv
     · next va ha =>
       obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := ihe Bf env env' hΓ hTy fuel hfn va ha
@@ -5117,7 +5133,7 @@ theorem lowers_bothN [S.Applies Gs] [G.Unfolds] {A : Asm} {N : Nat}
         obtain ⟨v', hv', rv⟩ := select_data (hC.fieldInj _) hfs hfk (vks_rels.mpr hws) hf hk hv
         refine ⟨select_has hfk hks hk hv, v', rv, (max Bf Ne1),
             fun hu => by have := Ue1 hu; omega, fun f hf' => ?_⟩
-        simp only [fevalA, e1 f (by omega), hcs', hv']
+        simp only [fevalA, e1 f (by omega), hcs', hv', Graph.Reads.sel]
     · cases hv
     · cases hv
   | @quot _ c c' g s k tps tps' tps0 a a' hq htp hc _ _ iha =>
@@ -5179,7 +5195,7 @@ theorem lowers_bothN [S.Applies Gs] [G.Unfolds] {A : Asm} {N : Nat}
 
 
 /-- `lowers_bothN` where the applications of the codes are known at all fuels. -/
-theorem lowers_both [G.Unfolds] [S.Applies Gs] {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+theorem lowers_both [G.Reads] [Gs.Reads] [G.Unfolds] [S.Applies Gs] {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)

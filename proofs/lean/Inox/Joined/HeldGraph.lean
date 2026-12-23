@@ -198,7 +198,7 @@ macro "graph_auto" : tactic => `(tactic| repeat' (first
   | (exfalso; omega)))
 
 set_option maxHeartbeats 1000000 in
-theorem held_graph_step (hB : heldFuns fs B = true) (hI : (invNames ss).all B.contains = true)
+theorem held_graph_step [G.Reads] [G'.Reads] (hB : heldFuns fs B = true) (hI : (invNames ss).all B.contains = true)
     (hG : ∀ f, B.contains f = true → G f = none) (hG' : ∀ f, B.contains f = true → G' f = none)
     (hpred : 0 < n → ∀ e env, heldE B e = true →
       Sub (fevalA A G O P (n - 1) env e) (fevalA A' G' O P (n - 1) env e)) :
@@ -213,11 +213,11 @@ theorem held_graph_step (hB : heldFuns fs B = true) (hI : (invNames ss).all B.co
   | succ s ih =>
     intro e hs he env
     cases e <;> (simp at hs) <;> simp only [heldE, Bool.and_eq_true] at he <;>
-      (try exact absurd he Bool.false_ne_true) <;> refine sub_of (by rw [fevalA]) (by rw [fevalA]) ?_ <;> graph_auto
+      (try exact absurd he Bool.false_ne_true) <;> refine sub_of (by rw [fevalA]) (by rw [fevalA]) ?_ <;> (try simp only [Graph.Reads.sel]) <;> graph_auto
 
 end
 
-theorem held_graph_k {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eqs ft} {B : List Id}
+theorem held_graph_k {A A' : Asm} {G G' : Graph} [G.Reads] [G'.Reads] {O : Oracle} {fs cs ss is eqs ft} {B : List Id}
     (hB : heldFuns fs B = true) (hI : (invNames ss).all B.contains = true)
     (hG : ∀ f, B.contains f = true → G f = none) (hG' : ∀ f, B.contains f = true → G' f = none) :
     ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ e env, heldE B e = true →
@@ -228,7 +228,7 @@ theorem held_graph_k {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eqs f
 
 /-- A held expression has the same value on any two graphs that answer none of the functions that it
 may call. -/
-theorem held_graph {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eqs ft} {B : List Id}
+theorem held_graph {A A' : Asm} {G G' : Graph} [G.Reads] [G'.Reads] {O : Oracle} {fs cs ss is eqs ft} {B : List Id}
     (hB : heldFuns fs B = true) (hI : (invNames ss).all B.contains = true)
     (hG : ∀ f, B.contains f = true → G f = none) (hG' : ∀ f, B.contains f = true → G' f = none)
     {n : Int} {env : Env} {e : Expr} (he : heldE B e = true) {v : Value}
@@ -247,7 +247,7 @@ variable {Gs : Graph} {O : Oracle} {fs : List FunDef} {cs : List Constructor} {s
 local notation "P" => Program.Program fs cs ss is eqs ft
 
 /-- The invariants have on the graph the values that they have in the semantics. -/
-theorem invsOn_of_heldOk (h : heldOk fs ss = true) (hG : HeldOn Gs fs ss) : InvsOn Gs O P := by
+theorem invsOn_of_heldOk [Gs.Reads] (h : heldOk fs ss = true) (hG : HeldOn Gs fs ss) : InvsOn Gs O P := by
   have h0 := invsHeld_of_heldOk (O := O) (cs := cs) (is := is) (eqs := eqs) (ft := ft) h
   simp only [heldOk, Bool.and_eq_true] at h
   intro s s0 tps f eq hs fuel targs tenv vs r hr
@@ -256,7 +256,7 @@ theorem invsOn_of_heldOk (h : heldOk fs ss = true) (hG : HeldOn Gs fs ss) : Invs
     (List.all_eq_true.mp h.2 f (lookup_sort_inv hs)) targs tenv vs r (h0 _ _ _ _ _ hs _ _ _ _ _ hr)⟩
 
 /-- So have the predicates of refinements that are held. -/
-theorem refsOn_value (h : heldOk fs ss = true) (hG : HeldOn Gs fs ss) {E : Env} {p : Expr}
+theorem refsOn_value [Gs.Reads] (h : heldOk fs ss = true) (hG : HeldOn Gs fs ss) {E : Env} {p : Expr}
     (hp : heldE (heldSet fs ss) p = true) {fuel : Int} {w : Value}
     (he : eval O P true fuel E p = .Ok w) : feval Gs O P fuel E p = .Ok w := by
   have h0 := refHeld_of_heldOk (cs := cs) (is := is) (eqs := eqs) (ft := ft) h hp he
@@ -264,7 +264,7 @@ theorem refsOn_value (h : heldOk fs ss = true) (hG : HeldOn Gs fs ss) {E : Env} 
   exact held_graph h.1 h.2 (fun _ _ => rfl) hG hp h0
 
 /-- The truth of a held Boolean on the graph is its truth in the semantics. -/
-theorem truth_held (hO : O.Sound) {Q : Program} (hT : O.TypingWF Q) (h : heldOk fs ss = true) (hG : HeldOn Gs fs ss)
+theorem truth_held [Gs.Reads] (hO : O.Sound) {Q : Program} (hT : O.TypingWF Q) (h : heldOk fs ss = true) (hG : HeldOn Gs fs ss)
     {E : Env} {p : Expr} (hp : heldE (heldSet fs ss) p = true) {fuel : Int} {b : Bool}
     (he : feval Gs O P fuel E p = .Ok (.BoolV b)) :
     O.WFC (.holds P E p) ∧ O.holds P E p = b := by

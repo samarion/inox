@@ -109,6 +109,7 @@ structure GraphRespects (Gr : Graph) : Prop where
   call : ∀ f g, Gr f = some g → ∀ vs ws, EVs vs ws → RL EV (g vs) (g ws)
   app : ∀ v w, EV v w → (Gr.app v = none ∧ Gr.app w = none) ∨
     ∃ g h, Gr.app v = some g ∧ Gr.app w = some h ∧ ∀ vs ws, EVs vs ws → RL EV (g vs) (h ws)
+  sel : ∀ s g, Gr.sel s = some g → ∀ v w, EV v w → RL EV (g v) (g w)
 
 /-- What the assignment `A1` says of a quantifier, or of an assumed proposition, `A2` says of one
 that matches it, in an environment that gives equivalent values to the variables that the match
@@ -779,7 +780,11 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         apply eqv_elim _ _ hw <;> intros <;> exact RL.refl_ev _
       case ADTSelector a sel =>
         feqv_pre
-        rl_step fih_sub with w hw
+        rl_step' fih_sub with v w hw
+        split
+        · next g hsg =>
+          exact hG.sel _ g hsg v w hw
+        next hsg =>
         apply eqv_elim _ _ hw
         case adt =>
           intro c tps vs ws hvs

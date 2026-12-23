@@ -240,7 +240,7 @@ theorem feval_or_false {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : In
   | Stuck => rfl
   | OutOfFuel => rfl
 
-theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : Int}
+theorem instInv_eval [G.Reads] {Am : Asm} {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : Int}
     {env1 env2 : Env} {c s : Id} {tps : List Ty} {vs : List Value}
     (hp : lookup_var (env_vars env1) p = .Ok (.ADTV c tps vs))
     (hc : ∃ fns cs ss is eqm ft c0, P = .Program fns cs ss is eqm ft ∧
@@ -317,7 +317,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       · subst hq
         simp only [ite_true] at h
         obtain ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ := hc
-        simp only [fevalA, hp, hcs]
+        simp only [fevalA, hp, hcs, Graph.Reads.sel]
         exact (fpick_eq fields args vs _ ha h).symm
       · simp [hq] at h
     · obtain ⟨a', h1, rfl⟩ := Option.map_eq_some_iff.mp h

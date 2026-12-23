@@ -978,7 +978,7 @@ set_option maxHeartbeats 1000000 in
 functions: the instances that the quantifiers of the input skip are skipped by the lowered ones
 too. The graphs of the lowered applications get stuck where the applications that they answer
 do. -/
-theorem lowers_stuck [S.Applies Gs] [G.Unfolds] {A : Asm}
+theorem lowers_stuck [Gs.Reads] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : Asm}
     (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
@@ -2956,12 +2956,12 @@ theorem lowers_stuck [S.Applies Gs] [G.Unfolds] {A : Asm}
     · cases hs
   case sel e e' f0 f0' hf hqf he ihe =>
     intro Bf env env' hΓ hTy fuel hfn hs
-    simp only [fevalA] at hs
+    simp only [fevalA, Graph.Reads.sel] at hs
     split at hs
     · next va hva =>
       obtain ⟨v', r, B1, e1⟩ := okAny he Bf env env' hΓ hTy fuel hfn va hva
       refine ⟨B1, fun f hf' => ?_⟩
-      simp only [peelK, peel, fevalA, e1 f hf']
+      simp only [peelK, peel, fevalA, e1 f hf', Graph.Reads.sel]
       have hA : ∀ {c c' : Id} {tps tps' : List Ty} {ws ws' : List Value} {θ : List Ty},
           S.ctors c θ = some c' →
           (C.rep c tps ws).length = ws'.length → va = .ADTV c tps ws → v' = .ADTV c' tps' ws' →
@@ -3007,12 +3007,12 @@ theorem lowers_stuck [S.Applies Gs] [G.Unfolds] {A : Asm}
     · cases hs
   case selData e e' f0 f0' s0 k0 hf hk hqf he ihe =>
     intro Bf env env' hΓ hTy fuel hfn hs
-    simp only [fevalA] at hs
+    simp only [fevalA, Graph.Reads.sel] at hs
     split at hs
     · next va hva =>
       obtain ⟨hka, v', r, Ne1, -, e1⟩ := (both n he).1 Bf env env' hΓ hTy fuel hfn va hva
       refine ⟨max fuel Ne1, fun f hf' => ?_⟩
-      simp only [peelK, peel, fevalA, e1 f (by omega)]
+      simp only [peelK, peel, fevalA, e1 f (by omega), Graph.Reads.sel]
       cases vk_data.mp r with
       | @mk c c' tps tps' _ _ ws ws' hc hck0 hws =>
         cases hka with

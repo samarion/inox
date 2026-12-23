@@ -360,7 +360,7 @@ theorem fconstruct_eq {G : Graph} {tys : List TypeBinding} {vars : List Binding}
 include hO hD hC hA in
 /-- An instance of a template that satisfies a law has related values in two evaluations where the
 expressions in its holes do. -/
-theorem exp_ok (hl : FLocal.ALocal A) {tys tys' : List TypeBinding} {vs vs' : List Binding} {t : Tm}
+theorem exp_ok [G'.Reads] [G.Reads] (hl : FLocal.ALocal A) {tys tys' : List TypeBinding} {vs vs' : List Binding} {t : Tm}
     {Ts : List ST} {U : ST} {es : List Expr} {e : Expr} (hE : D.Exp t Ts U) (ht : Te tys tys')
     (hi : Inst O D.Con tys es [] t e) (hn : es.length = Ts.length)
     (he : ∀ p ∈ es.zip Ts, Val D O P Rep Te A G G' n (.Env tys vs) (.Env tys' vs') p.1 p.2) :
@@ -561,7 +561,7 @@ end
 /-! ## The induction on expressions -/
 
 include hO hD hC hA ih in
-theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P Rep Te A G') :
+theorem fund_step [G'.Reads] [G.Reads] (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P Rep Te A G') :
     Fund D O P Rep Te A G G' n := by
   intro tys Γ e T tys' vs vs' hj ht he
   have lf : ∀ {vs vs' : List Binding} {e : Expr} {T : ST}, propForm e = false →
@@ -782,7 +782,7 @@ theorem j_forall {tys : List TypeBinding} {Γ : List (Id × ST)} {ps : List Para
     | (subst he; cases ‹Inst _ _ _ _ _ _ _›.propForm ‹_›)
 
 /-- Evaluations with the truth of `A` are related where this truth is. -/
-theorem fund_all (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
+theorem fund_all [G'.Reads] [G.Reads] (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
     (hC : Calls D O P Rep Te G G') (hA : A.Le (asmC G O P)) (hl : FLocal.ALocal A)
     (hT : Truths D O P Rep Te A G') :
     ∀ (k : Nat) (n : Int), n.toNat ≤ k → Fund D O P Rep Te A G G' n
@@ -796,7 +796,7 @@ include hO hL hD hC
 
 /-- A quantifier has the same truth in related environments, where its instances have the truth that
 it says they have, by quantifiers that have the same truth in related environments. -/
-theorem truths_forall {A : List Value → Asm} (hl : ∀ xs, FLocal.ALocal (A xs))
+theorem truths_forall [G'.Reads] [G.Reads] {A : List Value → Asm} (hl : ∀ xs, FLocal.ALocal (A xs))
     (hA : ∀ xs, (A xs).Le (asmC G O P)) (hT : ∀ xs, Truths D O P Rep Te (A xs) G')
     (hr : Coded O P Rep → ∀ xs, FEquivalent.AsmRespects (A xs) (A xs))
     {tys tys' : List TypeBinding} {Γ : List (Id × ST)} {ps : List Param} {b : Expr}
@@ -839,7 +839,7 @@ theorem truths_forall {A : List Value → Asm} (hl : ∀ xs, FLocal.ALocal (A xs
 
 /-- The classes of the quantifiers at each depth have the same truth in related environments, where
 equivalent code has equivalent results. -/
-theorem truths_class (hc : Coded O P Rep) :
+theorem truths_class [G'.Reads] [G.Reads] (hc : Coded O P Rep) :
     ∀ d : Depth, Truths D O P Rep Te (classA (asmD G O P d)) G'
   | .zero => ⟨fun _ _ _ h => (by rw [classA_zero] at h; cases h),
       fun _ _ _ _ h => (by rw [classA_zero_as] at h; cases h)⟩
@@ -857,7 +857,7 @@ theorem truths_class (hc : Coded O P Rep) :
       exact asmC_as_of_capture hO hN
 
 /-- The quantifiers at each depth have the same truth in related environments. -/
-theorem truths_depth : ∀ d : Depth, Truths D O P Rep Te (asmD G O P d) G'
+theorem truths_depth [G'.Reads] [G.Reads] : ∀ d : Depth, Truths D O P Rep Te (asmD G O P d) G'
   | .zero => ⟨fun _ _ _ h => by simp [asmD] at h, fun _ _ _ _ h => by simp [asmD] at h⟩
   | .node g => by
     by_cases hc : Coded O P Rep
@@ -880,14 +880,14 @@ end
 
 /-- Two evaluations of a checked expression in related environments, with graphs whose answers
 are related, have related results and the same truth. -/
-theorem fundamental (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
+theorem fundamental [G'.Reads] [G.Reads] (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
     (hC : Calls D O P Rep Te G G') (n : Int) : Fund D O P Rep Te (asmC G O P) G G' n :=
   fund_all hO hL hD hC (Asm.Le.refl _) FLocal.asmC_local (truths_depth hO hL hD hC (dstar G O P)) n.toNat n
     (Nat.le_refl _)
 
 /-- The calls of the functions whose bodies are checked or that satisfy a law, on related
 arguments, have related results. -/
-theorem calls_ok (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
+theorem calls_ok [G'.Reads] [G.Reads] (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
     (hC : Calls D O P Rep Te G G') (f : Id) :
     Dir D O P Rep Te (fun f tys Ts U => D.Body f tys Ts U ∨ D.Law f tys Ts U) G G' f :=
   fun hf hB ht hv h => call_def hO hD hC (Asm.Le.refl _) (fun _ => fundamental hO hL hD hC _)

@@ -361,7 +361,7 @@ theorem ctorSort_lookup {c k s s' : Id} {fs : List Param} (h : ctorSort P c = so
   simp only [ctors] at h'
   simpa [ctorSort, h'] using h
 
-theorem val_field {e : Expr} {s sel : Id} {θ : List Ty} {T : ST} (he : Vl e (.raw s θ))
+theorem val_field [G.Reads] [G'.Reads] {e : Expr} {s sel : Id} {θ : List Ty} {T : ST} (he : Vl e (.raw s θ))
     (hT : ∀ c k fs Ts U, ctorSort P c = some s →
       lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) → D.FT c θ = some Ts →
         fieldT fs Ts sel = some U → U = T) : Vl (.ADTSelector e sel) T := by
@@ -369,6 +369,7 @@ theorem val_field {e : Expr} {s sel : Id} {θ : List Ty} {T : ST} (he : Vl e (.r
   rw [fevalA] at hv
   split at hv <;> try cases hv
   next u hu =>
+  simp only [Graph.Reads.sel] at hv
   obtain ⟨u', h1, r⟩ := he u hu
   obtain ⟨d, Ts, xs, ys, rfl, rfl, hs, -, hF, r'⟩ := r_raw_inv r
   cases P with
@@ -381,15 +382,16 @@ theorem val_field {e : Expr} {s sel : Id} {θ : List Ty} {T : ST} (he : Vl e (.r
   obtain ⟨U, w, e1, e2, r⟩ := r'.field hv
   cases ctorSort_lookup hs hk
   cases hT _ _ _ _ _ hs hk hF e1
-  exact ⟨w, h1.step1 fun m e => by rw [fevalA, e]; dsimp only; rw [hk]; exact e2, r⟩
+  exact ⟨w, h1.step1 fun m e => by rw [fevalA, e]; simp only [Graph.Reads.sel]; rw [hk]; exact e2, r⟩
 
 /-- Reads of equal values of a quotient are of representations of the same class. -/
-theorem val_sel (hO : O.Sound) {e : Expr} {s sel g : Id} {θ : List Ty}
+theorem val_sel [G.Reads] [G'.Reads] (hO : O.Sound) {e : Expr} {s sel g : Id} {θ : List Ty}
     (he : Vl e (.sh (.adt s θ))) (hs : RepSel P s sel g) : Vl (.ADTSelector e sel) (.rep g θ) := by
   intro v hv
   rw [fevalA] at hv
   split at hv <;> try cases hv
   next u hu =>
+  simp only [Graph.Reads.sel] at hv
   obtain ⟨u', h1, r⟩ := he u hu
   obtain ⟨c, d, x, y, rfl, rfl, hc, hd, r⟩ := r_rep_of hO hs r
   obtain ⟨-, k, t, hk⟩ := hs c hc
@@ -400,7 +402,7 @@ theorem val_sel (hO : O.Sound) {e : Expr} {s sel g : Id} {θ : List Ty}
   rw [hk] at hv
   simp only [select_field, dite_true, Result.Ok.injEq] at hv
   subst hv
-  exact ⟨y, h1.step1 fun m e => by rw [fevalA, e]; dsimp only; rw [hk']; simp [select_field],
+  exact ⟨y, h1.step1 fun m e => by rw [fevalA, e]; simp only [Graph.Reads.sel]; rw [hk']; simp [select_field],
     r_rep.2 r⟩
 
 /-! ## Sets, bags and maps -/

@@ -596,7 +596,7 @@ theorem reach_list :
     · exact reach_list args Ts ws (fun p hp => ih p (.tail _ hp)) (by simpa using hl) hws
         ⟨u, hu, hr⟩
 
-theorem reach_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem reach_and [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
       (∀ e ∈ es, Reach G O P D S n Γ e) → feval_and G O P n env es = .Ok v →
@@ -617,7 +617,7 @@ theorem reach_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pro
       exact reach_and hO hty hS hPD hct es v (fun e' he' => hes e' (.tail _ he'))
         (fun e' he' => ih e' (.tail _ he')) h hr
 
-theorem reach_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem reach_or [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
       (∀ e ∈ es, Reach G O P D S n Γ e) → feval_or G O P n env es = .Ok v →
@@ -1332,7 +1332,7 @@ private theorem reach_rGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
   · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
 
 /-- The case of `if` of `called_of_reachesW`. -/
-private theorem reach_ite (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+private theorem reach_ite [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {ec et ee : Expr}
     (htc : HasTy D S Γ ec .BooleanType) (ihc : Reach G O P D S n Γ ec)
     (iha : Reach G O P D S n Γ et) (ihb : Reach G O P D S n Γ ee) :
@@ -1361,7 +1361,7 @@ private theorem reach_ite (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
       exact iha env v hE he M hw hc hV N w hN hT K hK c hra
 
 /-- The case of `And` of `called_of_reachesW`. -/
-private theorem reach_conj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem reach_conj [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
     (ih : ∀ e ∈ es, Reach G O P D S n Γ e) : Reach G O P D S n Γ (.And es) := by
@@ -1371,7 +1371,7 @@ private theorem reach_conj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   exact reach_and hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
 
 /-- The case of `Or` of `called_of_reachesW`. -/
-private theorem reach_disj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem reach_disj [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
     (ih : ∀ e ∈ es, Reach G O P D S n Γ e) : Reach G O P D S n Γ (.Or es) := by
@@ -1391,7 +1391,7 @@ private theorem reach_not {n : Int} {Γ : List (Id × Ty)} {a : Expr}
   exact ih env _ hE (eval_bool_ok hb) M hw hc hV N w hN hT K hK c hr
 
 /-- The case of `Implies` of `called_of_reachesW`. -/
-private theorem reach_implies (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem reach_implies [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {a b : Expr}
     (hta : HasTy D S Γ a .BooleanType)
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
@@ -1671,7 +1671,7 @@ private theorem reach_mapUpdated {n : Int} {Γ : List (Id × Ty)} {m k u : Expr}
   · exact ihw env _ hE hy M hw hc hV N w hN hT K hK c hr
 
 /-- The case of the call of a function of `called_of_reachesW`. -/
-private theorem reach_invoke (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem reach_invoke [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {s : Sig} {args : List Expr} (hs : findSig S s.name = some s)
     (hl : args.length = s.params.length)
@@ -1696,7 +1696,7 @@ private theorem reach_invoke (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · exact reach_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
 
 /-- The case of the application of a function value of `called_of_reachesW`. -/
-private theorem reach_app (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem reach_app [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {f : Expr} {args : List Expr} {As : List Ty} {B : Ty} {s : Sig}
     (hs : findApp S As B = some s) (hf : HasTy D S Γ f (.FunctionType As B))
@@ -1838,7 +1838,7 @@ private theorem reach_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {x : Id} {
 
 /-- The case of a `let` of `called_of_reachesW`: a call reached in the value is reached by it,
 and one reached in the body is reached by it through the substitution of the value. -/
-private theorem reach_let (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+private theorem reach_let [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {x : Id} {a b : Expr} {T U : Ty}
     (hx : ∀ s ∈ S, x ≠ s.name) (hu : Unreserved (nm x)) (ha : HasTy D S Γ a T)
     (_ : HasTy D S ((x, T) :: Γ) b U)
@@ -1876,7 +1876,7 @@ private theorem reach_let (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
 value in the models where the calls and the variables agree, each call that its term reaches,
 through `w` and under literals that have their values in a model where the terms have through `w`
 the values of the first, is a call of a function of the program that gives a value. -/
-theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem called_of_reachesW [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : Reach G O P D S n Γ e := by
   have hPD := hP.data
@@ -2010,7 +2010,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
 value, each call that its term reaches, under literals that have their values in a well-formed
 model where the calls and the variables agree, is a call of a function of the program that gives
 a value. -/
-theorem called_of_reaches (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem called_of_reaches [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) {env : Env} {v : Value} (hE : EnvTy D Γ env)
     (he : feval G O P n env e = .Ok v) {M : SmtModel} (hw : model_wf M) (hc : CallsOk G O P D S n M)
@@ -2024,7 +2024,7 @@ value, each call that the term of its body reaches, through `w`, is a call that 
 The body is evaluated in a model `M` where the calls agree and the constants of the parameters
 have the values of the arguments, and the literals have their values in a model where the terms
 have through `w` the values that they have in `M`. -/
-theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem called_of_call [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} {ws : List (Id × Expr)} {body : Expr} (hbody : HasBodyW G P s ws body)
     (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
@@ -2105,7 +2105,7 @@ theorem assumed_list :
     · exact ih (a, T) (.head _) env v hE hv M hw hc hV N w hN hT K hK φ hr
     · exact assumed_list args Ts ws (fun p hp => ih p (.tail _ hp)) (by simpa using hl) hws hr
 
-theorem assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem assumed_and [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
       (∀ e ∈ es, Assumed G O P D S n Γ e) → feval_and G O P n env es = .Ok v →
@@ -2125,7 +2125,7 @@ theorem assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : P
       exact assumed_and hO hty hS hPD hct es v (fun e' he' => hes e' (.tail _ he'))
         (fun e' he' => ih e' (.tail _ he')) h hr
 
-theorem assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem assumed_or [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
       (∀ e ∈ es, Assumed G O P D S n Γ e) → feval_or G O P n env es = .Ok v →
@@ -2474,7 +2474,7 @@ private theorem assumed_isCons {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : 
   exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of `ADTSelector` of `holds_of_assumesW`. -/
-private theorem assumed_sel (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem assumed_sel [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {a : Expr}
     {k : Id} {d : Data} {i j : Nat} {T : Ty} (hk : findSel D k = some (d, i, j, T))
     (hta : HasTy D S Γ a (.ADTType d.name []))
@@ -2495,7 +2495,7 @@ private theorem assumed_sel (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       cases P with
       | Program fns cs ss is eq _ =>
       obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c' d' i' fs' hc'
-      simp only [hlc] at he
+      simp only [hlc, Graph.Reads.sel] at he
       rw [← select_field_params hps]
       exact he
     obtain ⟨j', T', hj', _⟩ := select_field_spec fs' vs hsel
@@ -2579,7 +2579,7 @@ private theorem assumed_setDiff {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
   · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of `if` of `holds_of_assumesW`. -/
-private theorem assumed_ite (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem assumed_ite [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {ec et ee : Expr} (htc : HasTy D S Γ ec .BooleanType) (ihc : Assumed G O P D S n Γ ec)
     (iha : Assumed G O P D S n Γ et) (ihb : Assumed G O P D S n Γ ee) :
@@ -2608,7 +2608,7 @@ private theorem assumed_ite (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       exact iha env v hE he M hw hc hV N w hN hT K hK φ hra
 
 /-- The case of `And` of `holds_of_assumesW`. -/
-private theorem assumed_conj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem assumed_conj [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
     (ih : ∀ e ∈ es, Assumed G O P D S n Γ e) : Assumed G O P D S n Γ (.And es) := by
@@ -2618,7 +2618,7 @@ private theorem assumed_conj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   exact assumed_and hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
 
 /-- The case of `Or` of `holds_of_assumesW`. -/
-private theorem assumed_disj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem assumed_disj [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
     (ih : ∀ e ∈ es, Assumed G O P D S n Γ e) : Assumed G O P D S n Γ (.Or es) := by
@@ -2638,7 +2638,7 @@ private theorem assumed_not {n : Int} {Γ : List (Id × Ty)} {a : Expr}
   exact ih env _ hE (eval_bool_ok hb) M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of `Implies` of `holds_of_assumesW`. -/
-private theorem assumed_implies (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem assumed_implies [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {a b : Expr} (hta : HasTy D S Γ a .BooleanType)
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
@@ -2675,7 +2675,7 @@ private theorem assumed_equals {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
   · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of `Division` of integers of `holds_of_assumesW`. -/
-private theorem assumed_div (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem assumed_div [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {a b : Expr} (hta : HasTy D S Γ a .IntegerType) (htb : HasTy D S Γ b .IntegerType)
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
@@ -2702,7 +2702,7 @@ private theorem assumed_div (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of `Remainder` of integers of `holds_of_assumesW`. -/
-private theorem assumed_rem (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem assumed_rem [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {a b : Expr} (hta : HasTy D S Γ a .IntegerType) (htb : HasTy D S Γ b .IntegerType)
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
@@ -2729,7 +2729,7 @@ private theorem assumed_rem (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of `Modulo` of integers of `holds_of_assumesW`. -/
-private theorem assumed_mod (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem assumed_mod [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {a b : Expr} (hta : HasTy D S Γ a .IntegerType) (htb : HasTy D S Γ b .IntegerType)
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
@@ -2756,7 +2756,7 @@ private theorem assumed_mod (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of `Division` of reals of `holds_of_assumesW`. -/
-private theorem assumed_rDiv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem assumed_rDiv [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {a b : Expr} (hta : HasTy D S Γ a .RealType) (htb : HasTy D S Γ b .RealType)
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
@@ -2903,7 +2903,7 @@ private theorem assumed_app {n : Int} {Γ : List (Id × Ty)} {f : Expr} {args : 
   · exact assumed_list hE hw hc hV hN hT hK args _ vs ih hl hvs hr
 
 /-- The case of `Assume` of `holds_of_assumesW`. -/
-private theorem assumed_assume (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+private theorem assumed_assume [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {p b : Expr} (htp : HasTy D S Γ p .BooleanType)
     (ihp : Assumed G O P D S n Γ p) (ihb : Assumed G O P D S n Γ b) :
@@ -2980,7 +2980,7 @@ value in the models where the calls and the variables agree, the term of each as
 evaluation goes through, through `w` and under literals that have their values in a model where
 the terms have through `w` the values of the first, is true there. An assumption that fails makes
 the expression stuck. -/
-theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem holds_of_assumesW [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int}
     (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
     Assumed G O P D S n Γ e := by
@@ -3092,7 +3092,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 /-- The assumptions that a call goes through hold: where a call of a function of `S` gives a
 value, the term of each assumption that the evaluation of its body goes through, through `w`, is
 true, with the models of `called_of_call`. -/
-theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem assumed_of_call [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} {ws : List (Id × Expr)} {body : Expr} (hbody : HasBodyW G P s ws body)
     (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
