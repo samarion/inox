@@ -1894,7 +1894,7 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
         hL.typed.syms (hVals J hJ) hG fnCodes_le
         (linkBuild_fnSym (r := r) (V := linkVals R r L J) hO hTW) hL.consts
         (hM.1 1) (fun _ _ h => absurd h List.not_mem_nil) 12
-      exact collRefs_hold (c := linkBuild R r L (linkVals R r L J)) hO hTW hD (hVals J hJ)
+      exact collRefs_hold (c := linkBuild R r L (linkVals R r L J)) hO hTW codesT_plain hD (hVals J hJ)
         (cmpTy_ok hO hTW) (linkBuild_key (r := r) (V := linkVals R r L J) hO hTW hL.typed.inj.1) hb
         (hes w hw) G t h
   have hY := knownRefs_ok hO hRsp hTW hty hsrc' hK hP hG hL hM hsat.1 hit (hVals J hJ) hkn hrs hA

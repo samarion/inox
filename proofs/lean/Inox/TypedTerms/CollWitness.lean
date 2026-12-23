@@ -95,12 +95,12 @@ theorem choose_colls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : D
     exact ⟨M2, h4, h6, fun w' hw' => (List.mem_cons.mp hw').elim (fun h => h ▸ h7) (h5 w')⟩
 
 /-- The typings that the constants of `w` give hold in the models that take them. -/
-theorem collRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {c : BuildSig}
+theorem collRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain) {c : BuildSig}
     (hD : DataOk c.data) (hvals : ValsOk c.data M c.vals) (hcmp : CmpOk O Ps c.cmp)
     (hkey : KeyOk O Ps K C c.key) (hb : RecOk c.data O Ps K C CT M (build c 12)) {w : CollWit}
     (h : CollOk c.data O Ps K C CT M w) : GHold c.data O Ps K C CT M (collRefs c w) := by
   cases w with
-  | elem w => exact elemRefs_hold hO hTW hvals hcmp hb h
+  | elem w => exact elemRefs_hold hO hTW hrp hvals hcmp hb h
   | key w =>
     intro G r hr
     simp only [collRefs] at hr

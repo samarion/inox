@@ -51,3 +51,7 @@ moreLeanArgs = ["-DwarningAsError=true", "-Dweak.linter.concreteInstances=false"
 name = "inox-solution"
 root = "SolutionMain"
 moreLeanArgs = ["-DwarningAsError=true", "-Dweak.linter.concreteInstances=false"]
+
+[[lean_exe]]
+name = "dbglink"
+root = "DbgLink"
