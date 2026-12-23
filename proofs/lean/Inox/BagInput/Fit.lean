@@ -637,6 +637,48 @@ end
 /-! ## The arguments of compared functions -/
 
 mutual
+/-- The type whose values are of the kind `k`, erased, if there is only one: the kinds of bit vectors and
+of floating-point numbers don't give their widths. -/
+def tyOfKind (C : Coverage) : Kind → Option Ty
+  | .int => some .IntegerType
+  | .bool => some .BooleanType
+  | .prim .unit => some .UnitType
+  | .prim .char => some .CharType
+  | .prim .real => some .RealType
+  | .prim .string => some .StringType
+  | .prim .rm => some .RoundingModeType
+  | .other a => some (.TypeParameter a)
+  | .elem i => match elemTy C.elems i with
+    | .TypeParameter a => some (.TypeParameter a)
+    | _ => none
+  | .bag i => if i < top C then some (.BagType (elemTy C.elems i)) else none
+  | .set k => (tyOfKind C k).map .SetType
+  | .map k v => match tyOfKind C k, tyOfKind C v with
+    | some t, some u => some (.MapType t u)
+    | _, _ => none
+  | .tuple ks => (tysOfKind C ks).map .TupleType
+  | .fn ks k => match tysOfKind C ks, tyOfKind C k with
+    | some ts, some u => some (.FunctionType ts u)
+    | _, _ => none
+  | .adt s => match C.sig.sorts.lookup s with
+    | some ([], _) => some (.ADTType s [])
+    | _ => none
+  | .app s ks => (tysOfKind C ks).map (.ADTType s)
+  | _ => none
+def tysOfKind (C : Coverage) : List Kind → Option (List Ty)
+  | [] => some []
+  | k :: ks => match tyOfKind C k, tysOfKind C ks with
+    | some t, some ts => some (t :: ts)
+    | _, _ => none
+end
+
+/-- Whether the only type of the kind `k` is of `ArgTy`, such as that of a sort whose fields hold bags,
+where it is a type of elements that quantifiers may range over. -/
+def oneArgOk (C : Coverage) (k : Kind) : Bool := match tyOfKind C k with
+  | some u => noBag C.names u && argTyCheck C.names C.sig C.elems u k
+  | none => false
+
+mutual
 /-- Whether each type of this kind (`kindOf`) is of `ArgTy`: the check of the kinds of the arguments
 of the functions that the input compares, since the lambdas of a value may have any parameters of
 these kinds. -/
@@ -648,8 +690,9 @@ def argKindOk (C : Coverage) : Kind → Bool
   | .set k => argKindOk C k && foCheck C.sig k
   | .map k v => argKindOk C k && argKindOk C v && foCheck C.sig k
   | .tuple ks => argKindsOk C ks
-  | .adt s => noBag C.names (.ADTType s []) &&
-      match C.sig.sorts.lookup s with | some ([], _) => true | _ => false
+  | .adt s => (noBag C.names (.ADTType s []) &&
+      match C.sig.sorts.lookup s with | some ([], _) => true | _ => false) || oneArgOk C (.adt s)
+  | .app s ks => oneArgOk C (.app s ks)
   | _ => false
 def argKindsOk (C : Coverage) : List Kind → Bool
   | [] => true
@@ -975,6 +1018,125 @@ theorem argTy_sigOf (hel : elemsOk C.plain = true) {N : Names} {t : Ty} {k : Kin
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir => exact .tupleCons ih ir
 
+theorem tysOfKind_append : ∀ {ks ks' : List Kind} {us : List Ty}, tysOfKind C (ks ++ ks') = some us →
+    ∃ us1 us2, tysOfKind C ks = some us1 ∧ tysOfKind C ks' = some us2 ∧ us = append_types us1 us2
+  | [], _, us, h => ⟨[], us, rfl, h, rfl⟩
+  | k :: ks, ks', us, h => by
+    simp only [List.cons_append, tysOfKind] at h
+    split at h
+    · next t ts ht hts =>
+      obtain ⟨us1, us2, h1, h2, rfl⟩ := tysOfKind_append hts
+      cases h
+      exact ⟨t :: us1, us2, by simp only [tysOfKind, ht, h1], h2, rfl⟩
+    · cases h
+
+mutual
+/-- A type of a kind that only one type has (`tyOfKind`) is this one, once erased. -/
+theorem erase_of_kind (hel : elemsOk C.plain = true) : ∀ (t u : Ty), paramTyOk C.sig t = true →
+    tyOfKind C (kindOf (K_of C) t) = some u → erase t = u
+  | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .CharType, _, _, h
+  | .RealType, _, _, h | .StringType, _, _, h | .RoundingModeType, _, _, h => by
+    simp only [Encoded.kindOf, tyOfKind, Option.some.injEq] at h; simp only [erase, h]
+  | .BVType _ _, _, _, h | .FPType _ _, _, _, h | .PropType, _, _, h => by
+    simp [Encoded.kindOf, tyOfKind] at h
+  | .TypeParameter a, u, _, h => by
+    simp only [Encoded.kindOf, K_of, K0, tparamKind] at h
+    simp only [erase]
+    split at h
+    · next i hi =>
+      obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 hi
+      have hT := tyEq_eq (List.find?_some (p := fun p : Nat × Ty => tyEq p.2 (.TypeParameter a)) hp)
+      simp only [tyOfKind, (elems_plain hel _ (List.mem_of_find?_eq_some hp)).2, hT, Option.some.injEq] at h
+      exact h
+    · simpa only [tyOfKind, Option.some.injEq] using h
+  | .RefinementType _ t _, u, hp, h => by
+    simp only [Encoded.kindOf, paramTyOk, erase] at hp h ⊢; exact erase_of_kind hel t u hp h
+  | .BagType t, u, _, h => by
+    simp only [Encoded.kindOf, K_of, K0, tyOfKind] at h
+    split at h
+    · next hi => cases h; simp only [erase, (elems_plain hel _ (bagOf_lt hi)).2]
+    · cases h
+  | .SetType t, u, hp, h => by
+    simp only [Encoded.kindOf, paramTyOk, tyOfKind, Option.map_eq_some_iff] at hp h
+    obtain ⟨v, hv, rfl⟩ := h
+    simp only [erase, erase_of_kind hel t v hp hv]
+  | .MapType a b, u, hp, h => by
+    simp only [Encoded.kindOf, paramTyOk, tyOfKind, Bool.and_eq_true] at hp h
+    split at h
+    · next v w hv hw =>
+      cases h; simp only [erase, erase_of_kind hel a v hp.1 hv, erase_of_kind hel b w hp.2 hw]
+    · cases h
+  | .TupleType ts, u, hp, h => by
+    simp only [Encoded.kindOf, paramTyOk, tyOfKind, Option.map_eq_some_iff] at hp h
+    obtain ⟨vs, hv, rfl⟩ := h
+    simp only [erase, erase_of_kinds hel ts vs hp hv]
+  | .FunctionType ts t, u, hp, h => by
+    simp only [Encoded.kindOf, paramTyOk, tyOfKind, Bool.and_eq_true] at hp h
+    split at h
+    · next vs w hv hw =>
+      cases h; simp only [erase, erase_of_kinds hel ts vs hp.1 hv, erase_of_kind hel t w hp.2 hw]
+    · cases h
+  | .PiType ps t, u, hp, h => by
+    simp only [Encoded.kindOf, paramTyOk, tyOfKind, Bool.and_eq_true] at hp h
+    split at h
+    · next vs w hv hw =>
+      cases h; simp only [erase, erase_of_kindsP hel ps vs hp.1 hv, erase_of_kind hel t w hp.2 hw]
+    · cases h
+  | .SigmaType ps t, u, hp, h => by
+    simp only [Encoded.kindOf, paramTyOk, tyOfKind, Bool.and_eq_true, Option.map_eq_some_iff] at hp h
+    obtain ⟨vs, hv, rfl⟩ := h
+    obtain ⟨us1, us2, h1, h2, rfl⟩ := tysOfKind_append hv
+    simp only [tysOfKind] at h2
+    split at h2
+    · next w _ hw e =>
+      cases e; cases h2
+      simp only [erase, erase_of_kindsP hel ps us1 hp.1 h1, erase_of_kind hel t w hp.2 hw]
+    · cases h2
+  | .ADTType s ts, u, hp, h => by
+    simp only [Encoded.kindOf] at h
+    split at h
+    · simp only [paramTyOk, tyOfKind, Bool.and_eq_true, Option.map_eq_some_iff] at hp h
+      obtain ⟨vs, hv, rfl⟩ := h
+      simp only [erase, erase_of_kinds hel ts vs hp.2 hv]
+    · simp only [tyOfKind] at h
+      split at h
+      · next hs =>
+        cases h
+        simp only [paramTyOk, hs, Bool.and_eq_true, beq_iff_eq, List.length_nil, List.length_eq_zero_iff] at hp
+        rw [hp.1]; simp only [erase, erase_all]
+      · cases h
+theorem erase_of_kinds (hel : elemsOk C.plain = true) : ∀ (ts us : List Ty), paramTysOk C.sig ts = true →
+    tysOfKind C (kindsOf (K_of C) ts) = some us → erase_all ts = us
+  | [], us, _, h => by simp only [kindsOf, tysOfKind, Option.some.injEq] at h; simp only [erase_all, h]
+  | t :: ts, us, hp, h => by
+    simp only [paramTysOk, kindsOf, tysOfKind, Bool.and_eq_true] at hp h
+    split at h
+    · next v vs hv hvs =>
+      cases h; simp only [erase_all, erase_of_kind hel t v hp.1 hv, erase_of_kinds hel ts vs hp.2 hvs]
+    · cases h
+theorem erase_of_kindsP (hel : elemsOk C.plain = true) : ∀ (ps : List Param) (us : List Ty),
+    paramPsOk C.sig ps = true → tysOfKind C (kindsOfP (K_of C) ps) = some us → erase_params ps = us
+  | [], us, _, h => by simp only [kindsOfP, tysOfKind, Option.some.injEq] at h; simp only [erase_params, h]
+  | .Param _ t :: ps, us, hp, h => by
+    simp only [paramPsOk, kindsOfP, tysOfKind, Bool.and_eq_true] at hp h
+    split at h
+    · next v vs hv hvs =>
+      cases h; simp only [erase_params, erase_of_kind hel t v hp.1 hv, erase_of_kindsP hel ps vs hp.2 hvs]
+    · cases h
+end
+
+/-- A type of a kind of `oneArgOk` is of `ArgTy`, once erased. -/
+theorem argTy_of_one (hel : elemsOk C.plain = true) {t : Ty} (hp : paramTyOk C.sig t = true)
+    (h : oneArgOk C (kindOf (K_of C) t) = true) :
+    ArgTy (sigOf C) C.names (teOf C) (erase t) (kindOf (K_of C) t) ∧ noBag C.names (erase t) = true := by
+  unfold oneArgOk at h
+  split at h
+  · next u hu =>
+    simp only [Bool.and_eq_true] at h
+    rw [erase_of_kind hel t u hp hu]
+    exact ⟨argTy_sigOf hel (argTyCheck_sound _ (Nat.lt_succ_self _) h.2), h.1⟩
+  · cases h
+
 mutual
 /-- A type of a kind of `argKindOk` is of `ArgTy`, once erased, and doesn't mention the datatype of the
 encoder. -/
@@ -1032,12 +1194,16 @@ theorem argTy_of_kind (hel : elemsOk C.plain = true) : ∀ t : Ty, paramTyOk C.s
     simp only [Encoded.kindOf, erase, noBag]
     exact argTys_of_kind hel ts hp h
   | .ADTType s ts, hp, h => by
-    simp only [Encoded.kindOf] at h ⊢
+    have h1 := argTy_of_one hel hp
+    simp only [Encoded.kindOf] at h h1 ⊢
     split at h
-    · simp [argKindOk] at h
+    · next hg => simp only [hg, ↓reduceIte, argKindOk] at h h1 ⊢; exact h1 h
     · next hg =>
-      simp only [argKindOk, Bool.and_eq_true] at h
-      obtain ⟨hn, h⟩ := h
+      simp only [hg, Bool.false_eq_true, ↓reduceIte] at h1
+      simp only [argKindOk, Bool.or_eq_true, Bool.and_eq_true] at h
+      rcases h with ⟨hn, h⟩ | h
+      rotate_left
+      · simp only [hg, Bool.false_eq_true, ↓reduceIte]; exact h1 h
       split at h
       · next ctors hs =>
         simp only [paramTyOk, hs, Bool.and_eq_true, beq_iff_eq, List.length_nil,
