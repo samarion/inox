@@ -525,7 +525,9 @@ theorem declared : decls.Laws prog O (Rep O) where
     refine ⟨mk a1 b1, mk a2 b2, (eqv_iff hO (laws hO) a1 b1 a2 b2).2 ?_⟩
     rw [eqB_of_veq e1, eqB_of_veq e2]; simp
   ctorsDef _ _ _ := noHolds
+  exps h := nomatch h
   reps h := by cases h
+  sort h := by cases h; exact ⟨"abs", by simp [sort_equality, prog, lookup_ctor, lookup_sort]⟩
 
 /-- What the solver assumes holds of the program and the constraints, for an oracle that admits
 no closures in the program but those of literals. -/
@@ -548,7 +550,7 @@ theorem assumption : QuotientAssumption (Rep oracle) oracle prog (fieldShapes pr
     constraints := by
   have h0 : ∀ (t : Ty) (v : Value), (fun (P : Program) (_ : Ty) (_ : Value) => decide (P ≠ prog))
       (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) t v = true := by simp [prog]
-  exact assumption_of (admitting_sound (fun _ _ _ _ _ => rfl) h0)
+  exact assumption_of (admitting_sound fun _ _ _ _ _ => rfl)
     (admitting_typingWF (fun _ _ _ _ _ => rfl) h0) fun _ _ => by
       simp [oracle, admitting_admits]
 

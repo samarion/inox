@@ -106,7 +106,7 @@ theorem mapM_skOf : ∀ {Ts : List Ty} {ks : List SK}, Ts.mapM skOf = some ks �
     simp only [List.map_cons, hk, mapM_skOf hks]
 
 /-- The captured integers and Booleans have values of their kinds. -/
-theorem envK_capKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem envK_capKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has T Cd (kd p.1) w) :
     EnvK (capKinds kd as) (.Env [] vs) := by

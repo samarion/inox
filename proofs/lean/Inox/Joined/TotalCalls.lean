@@ -275,8 +275,8 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
   have hS := sigOk_of_check hD hFo hsrc.1.1.1.2
   have hb : BuildXOk (linkBuild R r L (linkVals R r L J)) O R.program (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M :=
-    buildX_ok (c := linkBuild R r L (linkVals R r L J)) hO hTW hty hsat.1 hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms (hVals J hJ) hG fnCodes_le hL.consts (hM.1 1)
+    buildX_ok (c := linkBuild R r L (linkVals R r L J)) hO hTW hty hsat.1 hD codesT_plain (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+      (linkBuild_key hO hTW codesT_plain hL.typed.inj.1) hL.typed.syms (hVals J hJ) hG fnCodes_le hL.consts (hM.1 1)
   rintro ⟨gd, c⟩ hq hgd
   unfold totalApps at hq
   split at hq
@@ -325,12 +325,12 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
   rcases hall G0 t ht with ⟨x, hx, h⟩ | ⟨bs, hctx, v, w, hzv, hwA, ⟨hvT, -⟩, hvk⟩
   · exact absurd h (hno x (List.mem_append_left _ hx))
   have hwA0 : HasV (dataOf r) w A0 := tyBeq_eq _ _ hA0 ▸ hwA
-  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) hO hTW _ _ _ _ hkt bs v w hvT hvk
+  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) codesT_plain hO hTW _ _ _ _ hkt bs v w hvT hvk
   rcases valArgs_ok (hVals J hJ) hN with ⟨x, hx, h⟩ | ⟨ws0, hws0, hus0⟩
   · exact absurd h (hno x (List.mem_append_right _ (List.mem_append_left _ hx)))
   rcases argAlts_ok (c := linkBuild R r L (linkVals R r L J)) hO hTW (fkOf_ok false _) hpr appsOk_nil
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-    (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
+    (linkKindTo_ok (r := r) codesT_plain hO hTW) hk hctx hws0 hus0
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩
   · exact absurd h (hno x (List.mem_append_right _ (List.mem_append_right _ hx)))
   obtain ⟨n, a, ha⟩ := has_of_parts hO hTW ⟨_, _, _, _, _, by

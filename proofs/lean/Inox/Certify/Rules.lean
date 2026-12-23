@@ -12,6 +12,9 @@ import Inox.Rules.StepCalls
 import Inox.Rules.Silent
 import Inox.Rules.EqLawsCheck
 import Inox.Rules.FactRules
+import Inox.ClassCodes
+import Inox.ExtCoherent
+import Inox.Rules.FRespectsGraph
 import Inox.Reached.BodyInstN
 import Inox.Reached.CondAlls
 import Inox.AdtTypings.Sound
@@ -2015,7 +2018,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (ws := witCands R r L (witNames r) (typedRefs R r L ++ lamRefs R r L)) (fun w hw M hM _ => by
       have hr := fun t (ht : t ∈ typedRefs R r L ++ lamRefs R r L) => (List.mem_append.mp ht).elim
         (Inox.TypedTerms.queryRefs_hold (tot := R.total) hO hTW
-          (fun h => by simp [Inox.Semantics.partialFns, h]) hTV hM.2.1 _ _)
+          (fun h => by simp [Inox.Semantics.partialFns, h]) hTV hM.2.1 (fun _ => rfl) _ _)
         (hLr M hM.2.1 _)
       obtain ⟨hw, hE⟩ := witCands_mem w hw
       refine ⟨hr _ hw, ?_⟩

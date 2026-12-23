@@ -389,7 +389,7 @@ theorem lamLow_of_B {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 
 /-- The variables that a closure of a lambda captures have their values in the query. -/
 theorem envOk_caps {G : Graph} {O : Oracle} {P : Program} {S : LSig} {C : Inox.Lowered.Codes}
-    {Cd : Id → Value → Prop} {CT : DCodes} {kd : Id → LK} {as : List (Id × Id)}
+    {Cd : Vals} {CT : DCodes} {kd : Id → LK} {as : List (Id × Id)}
     {vs bs : List Binding} {ws : List Value}
     (h : List.Forall₂ (fun p v => ∃ w, lookup_var vs p.1 = .Ok w ∧ lookup_var bs p.2 = .Ok v ∧
       CapVal S C Cd CT kd p.1 w v) as ws) :
@@ -761,7 +761,7 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
           bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hx))) h.1
         obtain ⟨ws, hws, hwv⟩ := lamArgs_back (K := (L.sig R).cmap) (Cd := CodeTy O R L)
           (C := codesT O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L) h.2
-          (.cons hv .nil)
+          (fun _ _ _ _ _ _ _ => ⟨rfl, trivial⟩) (.cons hv .nil)
         cases hws with
         | tupleCons hw1 hw2 =>
           simp only [VKs] at hwv

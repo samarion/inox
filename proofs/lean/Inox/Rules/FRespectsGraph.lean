@@ -1,8 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FEquivalent
 import Inox.Classes
-import Inox.ClassCodes
-import Inox.ExtCoherent
 import Inox.IntendedClass
 
 /-!
@@ -75,7 +73,7 @@ private theorem ext_subset_with_agree {O : Oracle} {P : Program} {qa : Question 
 private theorem noExt_ext_wf_aux (O : Oracle) {P : Program} (hNE : NoExt P) :
     ∀ (n : Nat) (a b : Value), sizeOf a + sizeOf b ≤ n → O.WF (.ext_equal P a b) := by
   intro n
-  induction n using Nat.strong_induction_on with
+  induction n using Nat.strongRecOn with
   | ind n ih =>
     intro a b hsz
     cases a with
@@ -255,7 +253,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
     ∀ (n : Nat) (a a' b b' : Value), sizeOf a + sizeOf b ≤ n → EV a a' → EV b b' →
       O.ext_equal P a' b' = O.ext_equal P a b := by
   intro n
-  induction n using Nat.strong_induction_on with
+  induction n using Nat.strongRecOn with
   | ind n ih =>
     intro a a' b b' hsz ha hb
     have hwa := hO.det_answer (noExt_ext_wf O hNE a b)
@@ -482,7 +480,7 @@ theorem extRespects_of_sq {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
   extRespects_of_oracle hO hTW fun a a' b b' ha hb hdet =>
     hSQ _ _ (.inr (.step (.ext_equal ha hb))) ⟨_, hdet⟩
 
-private theorem forall_true_env_raw {ps qs : List Param} {e1 e2 : Env}
+theorem forall_true_env_raw {ps qs : List Param} {e1 e2 : Env}
     (h : EV (.PropV (.Forall ps (.BooleanLiteral true)) e1)
             (.PropV (.Forall qs (.BooleanLiteral true)) e2)) :
     EnvM (fun ta tb rho => pair_params ta tb rho ps qs) e1 e2 := by

@@ -280,11 +280,13 @@ theorem fnKindOk_sound (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List 
     exact has_type_erase_isFn hO hTW hT (fnOk_spec htot ((loose_erase he).symm.trans hlo)) hv E
   · cases h
 
-theorem linkKindTo_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {C : Codes} {CT : DCodes} :
+theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) (hTW : O.TypingWF R.program)
+    {CT : DCodes} :
     KindToOk O R.program (L.sig R).cmap C CT (L.sig R).kinds (CodeTy O R L) (linkKindTo R r L) := by
   intro tenv T k0 k h bs v w hv hw
   have hA := atomsOk_link (r := r) (L := L) (C := C) (CT := CT) hO hTW
-    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
+    (Cd := CodeTy O R L) (fun _ _ _ _ _ _ _ => trivial)
+    (fun _ _ _ _ _ _ _ => by rw [hC]) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
   simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
   obtain ⟨h1, h2⟩ := h
   have hh := hasK_sound hO hTW (m := sizeOf v + 1) (fun tenv T k h bs v _ hv => by
@@ -471,7 +473,7 @@ theorem primTerms_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data}
 
 /-- Integers and Booleans that `argKindsOk` accepts are of the types and the kinds. -/
 theorem argKindsOk_ok {D : List Data} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} {K : CMap} {C : Codes} {CT : DCodes} :
+    {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes} :
     ∀ {As : List Ty} {ks : List LK} {ss : List SK} {vs : List Value},
       argKindsOk As ks ss = true → SK.hasL ss vs →
       List.Forall₂ (HasV D) vs As ∧ Has T Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs vs CT
@@ -546,7 +548,7 @@ theorem linkApps_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
   rw [hac] at hcall
   obtain ⟨g, hg, hgk⟩ := Option.bind_eq_some_iff.mp hhd
   obtain ⟨bs0, f, w, hl, hzv, hwA, ⟨hf, -⟩, hvk⟩ := ctx_find hc hu
-  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) hO hTW _ _ _ _ hkt bs0 f w hf hvk
+  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) codesT_plain hO hTW _ _ _ _ hkt bs0 f w hf hvk
   obtain ⟨vs, hvs, hevs, hkvs⟩ := primTerms_ok hO hTW hc hus
   obtain ⟨hws, hh, hvks⟩ := argKindsOk_ok (D := dataOf r) (T := (L.sig R).kinds) (Cd := CodeTy O R L)
     (K := (L.sig R).cmap) (C := codesT O R.program (linkCd O R.program))
@@ -639,7 +641,7 @@ theorem appStepWith_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosT
   rw [hac] at hcall
   obtain ⟨hzv, hwA, ⟨hvT, -⟩, hvk⟩ := ht
   have hwA0 : HasV (dataOf r) w A0 := tyBeq_eq _ _ hA0 ▸ hwA
-  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) hO hTW _ _ _ _ hkt bs v w hvT hvk
+  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) codesT_plain hO hTW _ _ _ _ hkt bs v w hvT hvk
   -- the arguments have values of the types of the parameters of the function of the query
   obtain ⟨ws0, hws0, hus0⟩ : ∃ ws0, List.Forall₂ (HasV (dataOf r)) ws0 As ∧
       a.us.map (__smtx_model_eval M) = ws0.map (trV (dataOf r)) := by
@@ -697,14 +699,14 @@ theorem appStepAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
   have hD := dataOk_of_check (by simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)
   have hb : BuildXOk (appBuild R r L V A) O R.program (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M :=
-    buildX_ok (c := appBuild R r L V A) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
+    buildX_ok (c := appBuild R r L V A) hO hTW hty hw hD codesT_plain (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+      (linkBuild_key (r := r) (V := V) hO hTW codesT_plain hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
   exact appStepWith_ok hO hTW hty hsrc hP hL hM hA hctx ht
     (Q := fun vs _ => ParamsTyped O R.program (.Env t.tenv bs) vs ps)
     (fun _ _ _ _ _ _ hws0 hus0 hm => argAlts_ok (c := appBuild R r L V A) hO hTW (fkOf_ok false _) hpr
       (linkApps_ok hO hRsp hTW hty hsrc hP hL hM hA)
       (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-      (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0 hm)
+      (linkKindTo_ok (r := r) codesT_plain hO hTW) hk hctx hws0 hus0 hm)
     fun s n g ks k hg hgk vs _ hvs => hres s n g ks k hg hgk vs hvs
 
 /-- The variables that `linkSame` accepts have the same value. -/
@@ -757,8 +759,8 @@ theorem appOpenAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
   have hD := dataOk_of_check (by simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)
   have hb : BuildXOk (appBuild R r L V A) O R.program (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M :=
-    buildX_ok (c := appBuild R r L V A) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
+    buildX_ok (c := appBuild R r L V A) hO hTW hty hw hD codesT_plain (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+      (linkBuild_key (r := r) (V := V) hO hTW codesT_plain hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
   unfold appOpenAt
   split
   · exact fun _ _ h => absurd h List.not_mem_nil
@@ -767,7 +769,7 @@ theorem appOpenAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
     (fun _ _ _ _ _ _ hws0 hus0 hm => openAlts_ok (c := appBuild R r L V A) hO hTW (fkOf_ok false _) hpr
       (linkApps_ok hO hRsp hTW hty hsrc hP hL hM hA)
       (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-      (linkKindTo_ok (r := r) hO hTW) hk (linkSame_ok hO hTW hD hL.typed) hws hctx hws0 hus0 hm)
+      (linkKindTo_ok (r := r) codesT_plain hO hTW) hk (linkSame_ok hO hTW hD hL.typed) hws hctx hws0 hus0 hm)
     fun _ _ _ _ _ _ _ _ _ hvs _ _ _ ha => has_type_result_open hO hTW hparts ht.2.2.1.1 hvs ha
 
 /-- The typings that `appStep` gives of a term hold where the term holds a value of its type. -/
@@ -1074,7 +1076,7 @@ def argTerms (D : List Data) (xs : List ArgConst) : List SmtTerm :=
 to. -/
 theorem argsFit_sound (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {D : List Data}
     {K : CMap} {C : Codes} {CT : DCodes} {N : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} {kt : KindTo} (hkt : KindToOk O R.program K C CT N Cd kt) {M : SmtModel} :
+    {Cd : Vals} {kt : KindTo} (hkt : KindToOk O R.program K C CT N Cd kt) {M : SmtModel} :
     ∀ {ps : List Param} {ks : List LK} {As : List Ty} {xs : List ArgConst} {ctx : List CVar}
       {vs : List Value} {E : List Binding}, argsFit R.total kt ps ks As xs = true →
       vs.length = ps.length → CtxOk D O R.program K C CT M [] (argCtx D ctx ps xs) (bindArgs ps vs E) →
@@ -1189,9 +1191,9 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
     simp only [__smtx_model_eval, ArgWit.con] at h0 ⊢
     rw [h0]; rfl
   have hwA0 : HasV (dataOf r) f' A0 := tyBeq_eq _ _ hA0 ▸ hwA
-  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) hO hTW _ _ _ _ hkt E f f' hfT hfk
+  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) codesT_plain hO hTW _ _ _ _ hkt E f f' hfT hfk
   obtain ⟨-, hvs, ws, hws, hev, hvh', hvks⟩ :=
-    argsFit_sound hO hTW (linkKindTo_ok (r := r) hO hTW) hfit hlen hctx
+    argsFit_sound hO hTW (linkKindTo_ok (r := r) codesT_plain hO hTW) hfit hlen hctx
   obtain ⟨n, v', w', hv', hev, hw', hvk'⟩ :=
     app_value hO hty hS hP hL hM.1 has hps hcall hg hgk (hz ▸ hzv) hwA0 hvh hvk (hus ▸ hev) hws
       hvh' hvks
@@ -1209,8 +1211,8 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   next hap =>
   simp only [resultApart, Bool.and_eq_true] at hap
   obtain ⟨⟨⟨⟨heq, hk1⟩, hk2⟩, hqf⟩, hpd⟩ := hap
-  have hb := build_ok (c := linkBuild R r L V) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-    (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts
+  have hb := build_ok (c := linkBuild R r L V) hO hTW hty hw hD codesT_plain (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+    (linkBuild_key (r := r) (V := V) hO hTW codesT_plain hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts
     (hM.1 1) 12
   have hctx' : CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M []
@@ -1227,14 +1229,15 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   subst hww
   have hAt := atomsOk_link (r := r) (L := L) (C := codesT O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) hO hTW
-    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
+    (Cd := CodeTy O R L) (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => rfl)
+    fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
   have hh : ∀ {T : Ty} {E : List Binding} {v : Value},
       hasK (linkPred R r L).atomH (linkPred R r L).depth [] T k = true →
       O.has_type R.program (.Env [] E) v T = true → Has (L.sig R).kinds (CodeTy O R L) k v :=
     fun h hv => hasK_sound (m := sizeOf _ + 1) hO hTW
       (fun tenv T k h bs v _ hv => hAt.has tenv T k h bs v hv) _ h (Nat.lt_succ_self _) hv
-  have := Inox.Lowered.vk_inj_eq hL.typed.inj.1 hL.typed.inj.2.1 hL.typed.inj.2.2 (hh hk2 (hre [])) heq (hh hk1 hv0)
-    hvk' hr0
+  have := Inox.Lowered.vk_inj_eq hL.typed.inj.1 hL.typed.inj.2.1 hL.typed.inj.2.2 codesT_plain
+    (hh hk2 (hre [])) heq (hh hk1 hv0) hvk' hr0
   exact this ▸ hv0
 
 /-- Where the call of a function of the input has a value, at values bound to the names `ids`, the call
@@ -1411,11 +1414,11 @@ theorem contractResults_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF 
   · exact .inl ⟨x, List.mem_append_left _ hx, h⟩
   have hb : BuildXOk (linkBuild R r L V) O R.program (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M :=
-    buildX_ok (c := linkBuild R r L V) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
+    buildX_ok (c := linkBuild R r L V) hO hTW hty hw hD codesT_plain (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+      (linkBuild_key (r := r) (V := V) hO hTW codesT_plain hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
   rcases argAlts_ok (c := linkBuild R r L V) hO hTW (fkOf_ok false _) hpr appsOk_nil
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-    (linkKindTo_ok (r := r) hO hTW) hk
+    (linkKindTo_ok (r := r) codesT_plain hO hTW) hk
     (bs := []) (ctx := []) trivial hws0 hus0 hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh, hvks, hctx'⟩
   · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
   refine .inr ?_
@@ -1655,7 +1658,7 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hD := dataOk_of_check hsrc.1.1.1.1
   have hrs := queryRefs_hold (tot := R.total) hO hTW
-    (fun h => by simp [partialFns, h]) hV hM.2.1
+    (fun h => by simp [partialFns, h]) hV hM.2.1 (fun _ => rfl)
     ((r.typingCalls.map __eo_to_smt).filterMap fun
       | .eq _ (.Apply _ t) => some t
       | _ => none).eraseDups
@@ -1690,7 +1693,7 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
       · exact contractResults_ok hO hRsp hTW hty hsrc' hP hG hL hM hsat.1 (hVals J hJ) hrs _ _ _ hm
       rcases List.mem_append.mp hm with hm | hm
       swap
-      · exact symRefs_ok (c := linkBuild R r L (linkVals R r L J)) hO hTW hS
+      · exact symRefs_ok (c := linkBuild R r L (linkVals R r L J)) codesT_plain hO hTW hS
           (hVals J hJ) (anyFields_link L R) hG fnCodes_le (hM.1 1) _ _ _ hm
       obtain ⟨hte, hct, h | ⟨v, w, hv, -⟩⟩ := codeRefs_ok hL hM.1 hS hA hm
       · exact .inl h
@@ -1698,7 +1701,7 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
     · exact codeResults_ok hO hRsp hTW hty hsrc' hP hG hL hM hsat.1 (hVals J hJ) hrs hA _ _ hm
   refine close_sound (fun t ht G' t' hm => ?_) _ _ _ h0 h0
   rcases List.mem_append.mp hm with hm | hm
-  · refine steps_sound hO hTW hD hK hty hsat.1 (constDefs_ok hty hsat.1 fun c hc => ?_)
+  · refine steps_sound hO hTW hD codesT_plain.repTyped hK hty hsat.1 (constDefs_ok hty hsat.1 fun c hc => ?_)
       (fun _ h => absurd h List.not_mem_nil) (foCtors_plain (plainSorts_ok L R)) (anyFields_link L R) ht G' t' hm
     obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hc
     exact hsat.2 t ht
@@ -1772,7 +1775,7 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
   have ht := typingLeaf_ok (S := sigsR r) (CT := linkCT O (linkCd O R.program) R L) hTW
     (codesAtTy_link hO hTW) (fun g g0 k T h => ⟨_, hG g g0 k T h, fun _ hv => typingGB_of hv⟩) (hM.1 1)
   have hl := TypedTerms.LeafOk.append ht (.append (erasedLeaf_ok hO hTW ht)
-    (.append (predLeaf_ok hO hTW hpr) (invLeaf_ok hO hTW hpr)))
+    (.append (predLeaf_ok hO hTW codesT_plain.repTyped hpr) (invLeaf_ok hO hTW codesT_plain.repTyped hpr)))
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
   swap

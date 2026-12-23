@@ -50,7 +50,7 @@ variable [FunTyping] [FunCodes]
 them to have the lowerings of these. -/
 theorem qVarsTyped_low {D : List Data} {G : Graph} {O : Oracle} {P Ps : Program}
     {K : CMap} {C : Codes} {CT : DCodes} {N : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} {n : Int} {Γ : List (Id × Ty)} {Γc : Id → Option (Expr × LK)}
+    {Cd : Vals} {n : Int} {Γ : List (Id × Ty)} {Γc : Id → Option (Expr × LK)}
     {E bs' : List Binding} {xs : List (Id × Ty)}
     (hEnv : EnvOk G O P K C N Cd n Γc (.Env [] E) (.Env [] bs') CT)
     (hxs : ∀ p ∈ xs, ∃ v, lookup_var E p.1 = .Ok v ∧ O.has_type Ps (.Env [] E) v p.2 = true)

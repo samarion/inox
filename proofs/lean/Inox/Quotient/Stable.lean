@@ -31,13 +31,14 @@ theorem sameTys_pair (hO : O.SoundRest) {ta tb tys : List TypeBinding} {rho ps :
   exact (resolve_congr (fun x => bind_resolve h fun _ => by rw [hT]; exact hs x) _).1 t
     (Nat.lt_succ_self _)
 
-/-- The declared types are at type arguments without refinements. -/
-def Decls.flat (dc : Decls) : Bool := dc.sigs.all fun s => simpleA s.θ
+/-- The declared types are at type arguments without refinements, and no template is declared. -/
+def Decls.flat (dc : Decls) : Bool := dc.exps.isEmpty && dc.sigs.all fun s => simpleA s.θ
 
 /-- The rules of declarations at type arguments without refinements give the functions the same
 types at type arguments that match. -/
 theorem Decls.stable {dc : Decls} (hO : O.SoundRest) (hf : dc.flat = true) :
     (dc.rules P O).Stable P := by
+  simp only [Decls.flat, Bool.and_eq_true] at hf
   have key : ∀ {law f g xs params ptypes r body tys tys' rho ps tps tps' Ts U},
       lookup_fun (funs P) f = .Ok (.FunDef g xs params ptypes r body) →
       pair_types tys tys' rho tps tps' = some ps → dc.Has P O law f (bind_types xs tps tys) Ts U →
@@ -45,8 +46,9 @@ theorem Decls.stable {dc : Decls} (hO : O.SoundRest) (hf : dc.flat = true) :
     intro law f g xs params ptypes r body tys tys' rho ps tps tps' Ts U _ hp ⟨s, hm, h1, h2, h3, h4, h5⟩
     refine ⟨s, hm, h1, h2, h3, h4, sameTys_pair hO hp h5 fun x => ?_⟩
     rw [soundRest_resolve_eq hO]
-    exact bind_simple (List.all_eq_true.1 hf s hm)
-  refine ⟨key, key, fun {tys tys' rho ps as bs Γ Γ' Ts} hp _ h => ?_⟩
+    exact bind_simple (List.all_eq_true.1 hf.2 s hm)
+  refine ⟨key, key, fun {tys tys' rho ps as bs Γ Γ' Ts} hp _ h => ?_,
+    fun h => by simp [Decls.rules, List.isEmpty_iff.1 hf.1] at h⟩
   simp only [Decls.rules, soundRest_resolve_all_eq hO] at h ⊢
   rw [pair_params_eq hp h.2.1]
   exact h
@@ -90,18 +92,18 @@ end
 whatever closures the oracle admits and the discipline doesn't hang on these, some oracle admits
 exactly the closures that obey its discipline. -/
 theorem exists_admits_iff {E : Bool → Id → Bool} {P : Program} {dc : Decls} (hf : dc.flat = true)
-    {C : Oracle → List Ty → Prop}
-    (hL : ∀ a, Admission P a →
-      Laws (admitting a) P (TypedRep (C (admitting a)) (admitting a) P))
+    {Rep : Oracle → Id → List Ty → Value → Prop}
+    (hL : ∀ a, Admission P a → Laws (admitting a) P (Rep (admitting a)))
+    (hs : ∀ a, Admission P a → RespRep P (Rep (admitting a)))
     (hi : ∀ a a', Admission P a → Admission P a' → ∀ T v,
-      DisciplinedWith E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys a T v →
-        DisciplinedWith E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys a' T v) :
+      DisciplinedWith E (dc.rules P) P Rep SameTys a T v →
+        DisciplinedWith E (dc.rules P) P Rep SameTys a' T v) :
     ∃ a, Admission P a ∧ ∀ T v, (admitting a).admits P T v = true ↔
-      DisciplinedWith E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys a T v := by
-  refine ⟨_, disciplinedAnswers_ok E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys, fun T v =>
+      DisciplinedWith E (dc.rules P) P Rep SameTys a T v := by
+  refine ⟨_, disciplinedAnswers_ok E (dc.rules P) P Rep SameTys, fun T v =>
     disciplinedAnswers_iff E (dc.rules P) P _ SameTys (fun a a' h h' v => hi a a' h h' T v)
       (fun a ha v w hw h => ?_) v⟩
-  exact disciplined_ev ha.sound ha.respects (hL a ha) (respRep_typed ha.typingWF)
+  exact disciplined_ev ha.sound ha.respects (hL a ha) (hs a ha)
     (fun _ _ => rfl) (Decls.stable ha.sound.toSoundRest hf) h hw
 
 end Inox.Quotient
