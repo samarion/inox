@@ -429,6 +429,7 @@ object Embedding {
     def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
     def congruent(P: S.Program, f: S.Value): Boolean = throw Unsupported()
+    def same_upto(P: S.Program, n: BigInt, a: S.Value, b: S.Value): Boolean = throw Unsupported()
     def admissible(P: S.Program, t: S.Type, v: S.Value): Boolean = throw Unsupported()
     // the variables of a term: those that occur free in it are among them
     private def variables(x: Any): Set[Identifier] = x match {

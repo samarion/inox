@@ -3479,6 +3479,13 @@ def prim_has_type (v : Value) (t : Ty) : Bool :=
   | _ =>
     false)
 
+def param_types (ps : List Param) : List Ty :=
+  (match ps with
+  | List.nil =>
+    List.nil
+  | (List.cons (Param.Param _ t) rest) =>
+    (List.cons t (param_types rest)))
+
 def value_holds (O : Oracle) (P : Program) (v : Value) : Bool :=
   (match v with
   | (Value.BoolV b) =>
@@ -3497,23 +3504,150 @@ def value_fails (O : Oracle) (P : Program) (v : Value) : Bool :=
   | _ =>
     false)
 
-def equal_results (O : Oracle) (P : Program) (x : Value) (y : Value) : Bool :=
-  (match x with
-  | (Value.PropV _ _) =>
-    (match y with
+mutual
+def same_upto (O : Oracle) (P : Program) (n : Int) (a : Value) (b : Value) : Bool :=
+  (if _h : n ≤ (0 : Int) then
+    true
+  else
+    (match a with
+    | (Value.ClosureV params _ cenv) =>
+      (match b with
+      | (Value.ClosureV _ _ _) =>
+        (decide (∀ (vs : List Value), ((!(O.have_types P (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params))))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply O P true fuel a vs) = (Result.Ok x)))) && (!(decide ((apply O P true fuel b vs) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply O P true fuel a vs) = (Result.Ok x))) && (decide ((apply O P true fuel b vs) = (Result.Ok y)))) && (same_upto O P (n - (1 : Int)) x y)) = true)))) = true))
+      | _ =>
+        false)
     | (Value.PropV _ _) =>
-      ((decide ((value_holds O P x) = (value_holds O P y))) && (decide ((value_fails O P x) = (value_fails O P y))))
+      (match b with
+      | (Value.PropV _ _) =>
+        ((decide ((value_holds O P a) = (value_holds O P b))) && (decide ((value_fails O P a) = (value_fails O P b))))
+      | _ =>
+        false)
+    | (Value.TupleV xs) =>
+      (match b with
+      | (Value.TupleV ys) =>
+        (all_same_upto O P n xs ys)
+      | _ =>
+        false)
+    | (Value.SetV _ xs) =>
+      (match b with
+      | (Value.SetV _ ys) =>
+        ((same_subset O P n xs ys) && (same_subset O P n ys xs))
+      | _ =>
+        false)
+    | (Value.BagV _ xs) =>
+      (match b with
+      | (Value.BagV _ ys) =>
+        ((same_counts O P n List.nil xs ys) && (same_counts O P n List.nil ys xs))
+      | _ =>
+        false)
+    | (Value.MapV _ _ xs d) =>
+      (match b with
+      | (Value.MapV _ _ ys e) =>
+        ((same_upto O P n d e) && ((same_entries_of O P n List.nil xs ys e) && (same_entries_of O P n List.nil ys xs d)))
+      | _ =>
+        false)
+    | (Value.ADTV c _ xs) =>
+      (match (sort_equality P c) with
+      | (Option.some _) =>
+        (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true))
+      | Option.none =>
+        (match b with
+        | (Value.ADTV d _ ys) =>
+          ((decide (c = d)) && (all_same_upto O P n xs ys))
+        | _ =>
+          false))
+    | _ =>
+      (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true))))
+termination_by (n.toNat, sizeOf a + sizeOf b, 0)
+
+def all_same_upto (O : Oracle) (P : Program) (n : Int) (xs : List Value) (ys : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    (match ys with
+    | List.nil =>
+      true
     | _ =>
       false)
-  | _ =>
-    (O.ext_equal P x y))
+  | (List.cons x rest) =>
+    (match ys with
+    | List.nil =>
+      false
+    | (List.cons y more) =>
+      ((same_upto O P n x y) && (all_same_upto O P n rest more))))
+termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
 
-def param_types (ps : List Param) : List Ty :=
-  (match ps with
+def same_member (O : Oracle) (P : Program) (n : Int) (xs : List Value) (v : Value) : Bool :=
+  (match xs with
   | List.nil =>
-    List.nil
-  | (List.cons (Param.Param _ t) rest) =>
-    (List.cons t (param_types rest)))
+    false
+  | (List.cons x rest) =>
+    ((same_upto O P n v x) || (same_member O P n rest v)))
+termination_by (n.toNat, sizeOf xs + sizeOf v, 0)
+
+def same_subset (O : Oracle) (P : Program) (n : Int) (xs : List Value) (ys : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    ((same_member O P n ys x) && (same_subset O P n rest ys)))
+termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
+
+def same_counts (O : Oracle) (P : Program) (n : Int) (seen : List BagEntry) (xs : List BagEntry) (ys : List BagEntry) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons (BagEntry.BagEntry x k) rest) =>
+    (((same_element O P n seen x) || (decide ((k + (same_count O P n rest x)) = (same_count O P n ys x)))) && (same_counts O P n (List.cons (BagEntry.BagEntry x k) seen) rest ys)))
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+
+def same_element (O : Oracle) (P : Program) (n : Int) (seen : List BagEntry) (x : Value) : Bool :=
+  (match seen with
+  | List.nil =>
+    false
+  | (List.cons (BagEntry.BagEntry y _) rest) =>
+    ((same_upto O P n x y) || (same_element O P n rest x)))
+termination_by (n.toNat, sizeOf seen + sizeOf x, 0)
+
+def same_count (O : Oracle) (P : Program) (n : Int) (ys : List BagEntry) (v : Value) : Int :=
+  (match ys with
+  | List.nil =>
+    (0 : Int)
+  | (List.cons (BagEntry.BagEntry y k) rest) =>
+    (if _h : (same_upto O P n v y) = true then
+      (k + (same_count O P n rest v))
+    else
+      (same_count O P n rest v)))
+termination_by (n.toNat, sizeOf ys + sizeOf v, 0)
+
+def same_entries_of (O : Oracle) (P : Program) (n : Int) (seen : List MapEntry) (xs : List MapEntry) (ys : List MapEntry) (e : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons (MapEntry.MapEntry k v) rest) =>
+    (((same_key O P n seen k) || (same_entry O P n ys e k v)) && (same_entries_of O P n (List.cons (MapEntry.MapEntry k v) seen) rest ys e)))
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys + sizeOf e, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+
+def same_key (O : Oracle) (P : Program) (n : Int) (seen : List MapEntry) (k : Value) : Bool :=
+  (match seen with
+  | List.nil =>
+    false
+  | (List.cons (MapEntry.MapEntry k2 _) rest) =>
+    ((same_upto O P n k k2) || (same_key O P n rest k)))
+termination_by (n.toNat, sizeOf seen + sizeOf k, 0)
+
+def same_entry (O : Oracle) (P : Program) (n : Int) (ys : List MapEntry) (e : Value) (k : Value) (v : Value) : Bool :=
+  (match ys with
+  | List.nil =>
+    (same_upto O P n v e)
+  | (List.cons (MapEntry.MapEntry k2 v2) rest) =>
+    (if _h : (same_upto O P n k k2) = true then
+      (same_upto O P n v v2)
+    else
+      (same_entry O P n rest e k v)))
+termination_by (n.toNat, sizeOf ys + sizeOf e + sizeOf k + sizeOf v, 0)
+end
 
 def fp_format (e : Int) (s : Int) : Bool :=
   ((decide ((1 : Int) ≤ e)) && (decide ((2 : Int) ≤ s)))
@@ -7802,16 +7936,150 @@ def value_fails_with (O : Oracle) (qa : Question → Bool) (P : Program) (v : Va
   | _ =>
     false)
 
-def equal_results_with (O : Oracle) (qa : Question → Bool) (P : Program) (x : Value) (y : Value) : Bool :=
-  (match x with
-  | (Value.PropV _ _) =>
-    (match y with
+mutual
+def same_upto_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (a : Value) (b : Value) : Bool :=
+  (if _h : n ≤ (0 : Int) then
+    true
+  else
+    (match a with
+    | (Value.ClosureV params _ cenv) =>
+      (match b with
+      | (Value.ClosureV _ _ _) =>
+        (decide (∀ (vs : List Value), ((!(qa (Question.have_types P (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params)))))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply_with O qa P true fuel a vs) = (Result.Ok x)))) && (!(decide ((apply_with O qa P true fuel b vs) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply_with O qa P true fuel a vs) = (Result.Ok x))) && (decide ((apply_with O qa P true fuel b vs) = (Result.Ok y)))) && (same_upto_with O qa P (n - (1 : Int)) x y)) = true)))) = true))
+      | _ =>
+        false)
     | (Value.PropV _ _) =>
-      ((decide ((value_holds_with O qa P x) = (value_holds_with O qa P y))) && (decide ((value_fails_with O qa P x) = (value_fails_with O qa P y))))
+      (match b with
+      | (Value.PropV _ _) =>
+        ((decide ((value_holds_with O qa P a) = (value_holds_with O qa P b))) && (decide ((value_fails_with O qa P a) = (value_fails_with O qa P b))))
+      | _ =>
+        false)
+    | (Value.TupleV xs) =>
+      (match b with
+      | (Value.TupleV ys) =>
+        (all_same_upto_with O qa P n xs ys)
+      | _ =>
+        false)
+    | (Value.SetV _ xs) =>
+      (match b with
+      | (Value.SetV _ ys) =>
+        ((same_subset_with O qa P n xs ys) && (same_subset_with O qa P n ys xs))
+      | _ =>
+        false)
+    | (Value.BagV _ xs) =>
+      (match b with
+      | (Value.BagV _ ys) =>
+        ((same_counts_with O qa P n List.nil xs ys) && (same_counts_with O qa P n List.nil ys xs))
+      | _ =>
+        false)
+    | (Value.MapV _ _ xs d) =>
+      (match b with
+      | (Value.MapV _ _ ys e) =>
+        ((same_upto_with O qa P n d e) && ((same_entries_of_with O qa P n List.nil xs ys e) && (same_entries_of_with O qa P n List.nil ys xs d)))
+      | _ =>
+        false)
+    | (Value.ADTV c _ xs) =>
+      (match (sort_equality P c) with
+      | (Option.some _) =>
+        (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true))
+      | Option.none =>
+        (match b with
+        | (Value.ADTV d _ ys) =>
+          ((decide (c = d)) && (all_same_upto_with O qa P n xs ys))
+        | _ =>
+          false))
+    | _ =>
+      (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true))))
+termination_by (n.toNat, sizeOf a + sizeOf b, 0)
+
+def all_same_upto_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (xs : List Value) (ys : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    (match ys with
+    | List.nil =>
+      true
     | _ =>
       false)
-  | _ =>
-    (qa (Question.ext_equal P x y)))
+  | (List.cons x rest) =>
+    (match ys with
+    | List.nil =>
+      false
+    | (List.cons y more) =>
+      ((same_upto_with O qa P n x y) && (all_same_upto_with O qa P n rest more))))
+termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
+
+def same_member_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (xs : List Value) (v : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    ((same_upto_with O qa P n v x) || (same_member_with O qa P n rest v)))
+termination_by (n.toNat, sizeOf xs + sizeOf v, 0)
+
+def same_subset_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (xs : List Value) (ys : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    ((same_member_with O qa P n ys x) && (same_subset_with O qa P n rest ys)))
+termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
+
+def same_counts_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (seen : List BagEntry) (xs : List BagEntry) (ys : List BagEntry) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons (BagEntry.BagEntry x k) rest) =>
+    (((same_element_with O qa P n seen x) || (decide ((k + (same_count_with O qa P n rest x)) = (same_count_with O qa P n ys x)))) && (same_counts_with O qa P n (List.cons (BagEntry.BagEntry x k) seen) rest ys)))
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+
+def same_element_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (seen : List BagEntry) (x : Value) : Bool :=
+  (match seen with
+  | List.nil =>
+    false
+  | (List.cons (BagEntry.BagEntry y _) rest) =>
+    ((same_upto_with O qa P n x y) || (same_element_with O qa P n rest x)))
+termination_by (n.toNat, sizeOf seen + sizeOf x, 0)
+
+def same_count_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (ys : List BagEntry) (v : Value) : Int :=
+  (match ys with
+  | List.nil =>
+    (0 : Int)
+  | (List.cons (BagEntry.BagEntry y k) rest) =>
+    (if _h : (same_upto_with O qa P n v y) = true then
+      (k + (same_count_with O qa P n rest v))
+    else
+      (same_count_with O qa P n rest v)))
+termination_by (n.toNat, sizeOf ys + sizeOf v, 0)
+
+def same_entries_of_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (seen : List MapEntry) (xs : List MapEntry) (ys : List MapEntry) (e : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons (MapEntry.MapEntry k v) rest) =>
+    (((same_key_with O qa P n seen k) || (same_entry_with O qa P n ys e k v)) && (same_entries_of_with O qa P n (List.cons (MapEntry.MapEntry k v) seen) rest ys e)))
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys + sizeOf e, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+
+def same_key_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (seen : List MapEntry) (k : Value) : Bool :=
+  (match seen with
+  | List.nil =>
+    false
+  | (List.cons (MapEntry.MapEntry k2 _) rest) =>
+    ((same_upto_with O qa P n k k2) || (same_key_with O qa P n rest k)))
+termination_by (n.toNat, sizeOf seen + sizeOf k, 0)
+
+def same_entry_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (ys : List MapEntry) (e : Value) (k : Value) (v : Value) : Bool :=
+  (match ys with
+  | List.nil =>
+    (same_upto_with O qa P n v e)
+  | (List.cons (MapEntry.MapEntry k2 v2) rest) =>
+    (if _h : (same_upto_with O qa P n k k2) = true then
+      (same_upto_with O qa P n v v2)
+    else
+      (same_entry_with O qa P n rest e k v)))
+termination_by (n.toNat, sizeOf ys + sizeOf e + sizeOf k + sizeOf v, 0)
+end
 
 def all_hold_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (es : List Expr) : Bool :=
   (match es with
@@ -8155,7 +8423,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
   | Question.congruent P f =>
     (match f with
     | (Value.ClosureV params _ cenv) =>
-      (decide (∀ (vs : List Value) (ws : List Value), ((!(((qa (Question.have_types P (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params))))) && (qa (Question.have_types P (Env.Env List.nil List.nil) ws (erase_all (O.resolve_all (env_types cenv) (param_types params)))))) && (all_ext_equal_with O qa P vs ws))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply_with O qa P true fuel f vs) = (Result.Ok x)))) && (!(decide ((apply_with O qa P true fuel f ws) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply_with O qa P true fuel f vs) = (Result.Ok x))) && (decide ((apply_with O qa P true fuel f ws) = (Result.Ok y)))) && (equal_results_with O qa P x y)) = true)))) = true))
+      (decide (∀ (vs : List Value) (ws : List Value), ((!(((qa (Question.have_types P (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params))))) && (qa (Question.have_types P (Env.Env List.nil List.nil) ws (erase_all (O.resolve_all (env_types cenv) (param_types params)))))) && (decide (∀ (n : Int), (all_same_upto_with O qa P n vs ws) = true)))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply_with O qa P true fuel f vs) = (Result.Ok x)))) && (!(decide ((apply_with O qa P true fuel f ws) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply_with O qa P true fuel f vs) = (Result.Ok x))) && (decide ((apply_with O qa P true fuel f ws) = (Result.Ok y)))) && (decide (∀ (n : Int), (same_upto_with O qa P n x y) = true))) = true)))) = true))
     | _ =>
       false)
   | Question.sigma_has_type P env vs ps to =>
@@ -8836,7 +9104,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
   congruent : ∀ (P : Program) (f : Value), W (Question.congruent P f) → O.congruent P f = (
     (match f with
     | (Value.ClosureV params _ cenv) =>
-      (decide (∀ (vs : List Value) (ws : List Value), ((!(((O.have_types P (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params)))) && (O.have_types P (Env.Env List.nil List.nil) ws (erase_all (O.resolve_all (env_types cenv) (param_types params))))) && (all_ext_equal O P vs ws))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok x)))) && (!(decide ((apply O P true fuel f ws) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply O P true fuel f vs) = (Result.Ok x))) && (decide ((apply O P true fuel f ws) = (Result.Ok y)))) && (equal_results O P x y)) = true)))) = true))
+      (decide (∀ (vs : List Value) (ws : List Value), ((!(((O.have_types P (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params)))) && (O.have_types P (Env.Env List.nil List.nil) ws (erase_all (O.resolve_all (env_types cenv) (param_types params))))) && (decide (∀ (n : Int), (all_same_upto O P n vs ws) = true)))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok x)))) && (!(decide ((apply O P true fuel f ws) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply O P true fuel f vs) = (Result.Ok x))) && (decide ((apply O P true fuel f ws) = (Result.Ok y)))) && (decide (∀ (n : Int), (same_upto O P n x y) = true))) = true)))) = true))
     | _ =>
       false)
     )
