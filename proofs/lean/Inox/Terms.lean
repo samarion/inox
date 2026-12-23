@@ -654,6 +654,37 @@ def plainHead : SmtTerm → Bool
   | .DtTester _ _ _ => false
   | _ => true
 
+/-- The arguments of an operator, other than those of a binder. -/
+def argsOf : SmtTerm → List SmtTerm
+  | .Apply a b | .or a b | .and a b | .imp a b | .xor a b | .eq a b | .plus a b | .neg a b
+  | .mult a b | .lt a b | .leq a b | .gt a b | .geq a b | .div a b | .mod a b | .divisible a b
+  | .div_total a b | .mod_total a b | .select a b | .map_diff a b | .concat a b | .repeat a b
+  | .bvand a b | .bvor a b | .bvnand a b | .bvnor a b | .bvxor a b | .bvxnor a b | .bvcomp a b
+  | .bvadd a b | .bvmul a b | .bvudiv a b | .bvurem a b | .bvsub a b | .bvsdiv a b | .bvsrem a b
+  | .bvsmod a b | .bvult a b | .bvule a b | .bvugt a b | .bvuge a b | .bvslt a b | .bvsle a b
+  | .bvsgt a b | .bvsge a b | .bvshl a b | .bvlshr a b | .bvashr a b | .zero_extend a b
+  | .sign_extend a b | .str_concat a b | .str_contains a b | .str_at a b | .str_prefixof a b
+  | .str_suffixof a b | .str_lt a b | .str_leq a b | .seq_nth a b | .set_union a b
+  | .set_inter a b | .set_minus a b | .set_member a b | .set_subset a b | .qdiv a b
+  | .qdiv_total a b | .int_to_bv a b => [a, b]
+  | .not a | ._at_purify a | .to_real a | .to_int a | .is_int a | .abs a | .uneg a | .int_pow2 a
+  | .int_log2 a | .bvnot a | .bvneg a | .str_len a | .str_rev a | .set_singleton a
+  | .ubv_to_int a | .sbv_to_int a => [a]
+  | .ite a b c | .store a b c | .extract a b c | .str_substr a b c | .str_replace a b c
+  | .str_indexof a b c | .str_update a b c => [a, b, c]
+  | _ => []
+
+theorem argsOf_lt {t a : SmtTerm} (h : a ∈ argsOf t) : sizeOf a < sizeOf t := by
+  unfold argsOf at h
+  split at h <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+  all_goals rcases h with rfl | rfl | rfl <;> simp <;> omega
+
+/-- The subterms of `t` that are not under a binder. -/
+def subterms (t : SmtTerm) : List SmtTerm :=
+  t :: (argsOf t).attach.flatMap fun ⟨a, _⟩ => subterms a
+termination_by sizeOf t
+decreasing_by exact argsOf_lt ‹_›
+
 end Inox.Fresh
 
 namespace Inox.Extend
@@ -1519,9 +1550,9 @@ structure TermSteps where
   completeBase : Nat := 0
   /-- the kind of each fact, with its clause as the certificate states it -/
   kinds : List (String × Sexp) := []
-  /-- the local symbols that the counterexamples of quantifiers define, with their definitions,
-  which the source expressions have in their place -/
-  cx : List (Term × Term) := []
+  /-- the local symbols that the counterexamples of quantifiers define, with their definitions, which
+  each source expression has in their place, where one of them has an assumption -/
+  cx : List (List (Term × Term)) := []
   /-- whether a source expression still has a local symbol with the definitions of the
   counterexamples and of the symbols that name values in place, where closing the typings
   through their unrolling (`FnHints.fold`) may change it -/
@@ -1552,6 +1583,9 @@ structure TermSteps where
   they are the typings of, which the check takes the bodies of (`allBodies`): the typing symbols
   that the link answers by the typings of their types -/
   guards : List String := []
+  /-- the functions that no equation defines whose calls never get stuck: those that have bodies in
+  the input that can't (`Inox.Bridge.safeB`), which the check of the link shows -/
+  safe : List String := []
 
 /-- The constant `d` of a clause of a `Witness` rule, `(=> s d)`, or with failures `(=> s (or (not
 (= e1 e2)) (or (and (not e1) (and (not e2) (and d true))) false)))`: whether the applications
@@ -1585,9 +1619,10 @@ def witFailDiffers (applied : List (String × Nat)) (terms : List Term) : Std.Ha
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
-blocker has a plain `Define` of which the target is a conjunct. -/
+blocker has a plain `Define` of which the target is a conjunct. The clauses that define the
+constants `free`, which the source expressions mention, are facts. -/
 def ruleSteps (applied : List (String × Nat)) (terms : List Term)
-    (made : List (Std.HashSet Nat)) :
+    (made : List (Std.HashSet Nat)) (free : List Nat := []) :
     Except String (List Step × List Term × List Derived × List Term) := do
   -- the plain definitions, by the number of their constant, and the constants that the `Define`,
   -- `Root` and `Enables` rules define
@@ -1662,7 +1697,8 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
             -- nor is one of a constant that a rule or an earlier clause defines: the equation of
             -- a path that is its blocker, `(= start b)`, or the second case of a definition by
             -- cases; nor one of a constant that the instance doesn't make
-            if defined.contains i || fresh.any (·.const == st.const) || !makes st.const then
+            if defined.contains i || free.contains i || fresh.any (·.const == st.const) ||
+                !makes st.const then
               facts := facts.push t
             else fresh := fresh.push st
           | none => facts := facts.push t
@@ -1793,13 +1829,19 @@ def liftedCall (lams : List (Sexp × List (String × Sexp))) (σ : String → Op
   pure (if as.isEmpty then f else .expr (f :: as))
 
 /-- The symbols of `e` in the places of the lambdas of `b`, with the calls that the lambdas are
-(`liftedCall`), to the depth `n`. The lets around `b` that `e` doesn't have are left out. -/
+(`liftedCall`), to the depth `n`: none where they are applications of other functions. The lets
+around `b` that `e` doesn't have are left out. -/
 def nestedCalls (lams : List (Sexp × List (String × Sexp))) (σ : String → Option Sexp) :
     Nat → Sexp → Sexp → List (String × Sexp)
   | 0, _, _ => []
   | _ + 1, l@(.expr (.atom "lambda" :: _)), .atom v => ((liftedCall lams σ l).map (v, ·)).toList
   | n + 1, a@(.expr as), b@(.expr bs) =>
-    let ds := if as.length != bs.length then [] else
+    -- the names of the operations, those with the indices or the sorts of an identifier too
+    let same : Bool := match as, bs with
+      | .expr (.atom i :: f :: _) :: _, .expr (.atom j :: g :: _) :: _ => i == j && f == g
+      | f :: _, g :: _ => f == g
+      | [], _ | _, [] => true
+    let ds := if as.length != bs.length || !same then [] else
       (as.zip bs).flatMap fun (a, b) => nestedCalls lams σ n a b
     match ds, a, b with
     | [], .expr [.atom "let", _, a], _ => nestedCalls lams σ n a b
@@ -1959,11 +2001,11 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
     | .expr (_ :: .atom v :: _) => mentionsAtomS v e
     | _ => false
   let inBodies : Sexp → Sexp := if apps.isEmpty then id else lambdasApplied applied sorts 100
-  -- the constants that a lambda of a constraint may capture, without the functions that apply lambdas
+  -- the constants that a lambda of a constraint may capture: values, which functions of the script are
+  -- not, as the script has the codes of function values
   let consts : List (String × Sexp) := if qls.isEmpty then [] else (declarations checked).filterMap fun
     | .expr [.atom "declare-fun", .atom x, .expr [], s] | .expr [.atom "declare-const", .atom x, s] =>
-      if applied.any fun (c, _) => match c with | .expr (d :: _) => d == .atom x | _ => false then none
-      else some (x, s)
+      if s matches .expr (.atom "->" :: _) then none else some (x, s)
     | _ => none
   let (out, decls, lams) := liftSourcesL (declarations checked) (checked.sources.map inBodies)
     (qls.map fun l => (inBodies l, consts.filter (mentionsAtomS ·.1 l)))
@@ -1979,17 +2021,17 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
   let calls : List (Sexp × Sexp) := defined.flatMap (·.filter fun (_, m) => match m with
       | .expr (.atom f :: _) | .atom f => "inox.lam.".isPrefixOf f
       | _ => false)
-  -- the lambdas of the query, which are constants of it, with the lambdas of the constraints
-  let ofQuery : List (Sexp × Sexp) := if qls.isEmpty then [] else applied.filterMap fun (c, e) =>
-    match c with
-    | .expr (_ :: v :: _) =>
-      if calls.any (·.1 == v) then none else (queryCall lams c e).map (v, ·)
-    | _ => none
   -- the lambdas that applications give, whose applications may give others: those that an instance
   -- makes, and those of the bodies of the lambdas, which don't mention their parameters
   let nested : List (Sexp × Sexp × Sexp) := defined.flatMap (·.filterMap fun (v, m) => match m with
     | .expr [.atom h, c, e] => if h == nestedIn then some (v, c, e) else none
     | _ => none)
+  -- the lambdas of the query, which are constants of it, with the lambdas of the constraints
+  let ofQuery : List (Sexp × Sexp) := if qls.isEmpty then [] else applied.filterMap fun (c, e) =>
+    match c with
+    | .expr (_ :: v :: _) =>
+      if calls.any (·.1 == v) || nested.any (·.1 == v) then none else (queryCall lams c e).map (v, ·)
+    | _ => none
   let known := definedCalls (fun known => (nested.flatMap fun (v, c, e) => match v with
       | .atom a => ((nestedDefs lams known c e).lookup a).toList.map (v, ·)
       | _ => []) ++
@@ -2197,6 +2239,32 @@ def namedVars (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
           | _ => false
       | none => false
     | _ => false
+
+/-- Whether the bridge compares the constant `w` with itself: it is no function value of `fns`, or
+one of a type whose function values a function of the script applies. -/
+def compared (fns : FnHints) (w : Term) : Bool :=
+  match (asConst (__eo_to_smt w)).bind fun (n, _) => fns.vars.lookup n with
+  | some A => fns.apps.any fun p => beqFnTy A p.2
+  | none => true
+
+/-- The clause `c`, or, where it is the call of a function of one parameter on a constant that isn't
+`compared`, such as the typing of an argument of a witness, `true` where `c` holds, marked as
+`markAssumes` marks assumptions. -/
+def assumeTyping (fns : FnHints) (c : Term) : Term :=
+  match c with
+  | .Apply (.UConst _ _) w@(.UConst _ _) =>
+    if compared fns w then c else
+    .Apply (.Apply (.Apply (.UOp .ite) (.Apply (.Apply (.UOp .xor) c) (.Boolean false)))
+      (.Boolean true)) (.Boolean true)
+  | _ => c
+
+/-- The call in the term of a function of one parameter on `w`, such as that of the typing symbol of
+the type of `w`. -/
+def typingOf (w : Term) : Term → Option Term
+  | .Apply f a =>
+    if a == w && (asConst (__eo_to_smt f)).isSome then some (.Apply f a)
+    else (typingOf w f).or (typingOf w a)
+  | _ => none
 
 /-- The source expressions among the clauses `terms` of the second parse, which come last. -/
 def expressionTerms (checked : Checked) (terms : List Term) : List Term :=
@@ -2500,7 +2568,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
   let ruleTerms := rest.take nrules
   let completeTerms := (rest.drop nrules).take nc
   let defs := (rest.drop (nrules + nc)).take ndefs.sum
-  let cxs := cxDefs counts ruleTerms
+  -- the literals of quantifiers that the source expressions state the truth of (`Checked.truths`)
+  -- are constants of the query, and so are the counterexamples of these quantifiers
+  let truthLits := (expressionTerms checked terms).zipIdx.filterMap fun (e, i) => match e with
+    | .Apply (.Apply (.UOp .imp) c) _ => if checked.truths.contains i then some c else none
+    | _ => none
+  let cxsAll := cxDefs counts ruleTerms
+  let cxs := cxsAll.filter fun e => !truthLits.contains e.1
   -- the constants that the instances make, by their number, which is their place among the
   -- declarations
   let numbers : Std.HashMap String Nat := Std.HashMap.ofList
@@ -2509,7 +2583,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | _ => none).zipIdx.map fun (n, i) => (n, i + 1))
   let made := checked.made.map fun ms =>
     Std.HashSet.ofList (ms.filterMap fun m => numbers.get? (text m))
-  match ruleSteps counts ruleTerms made with
+  match ruleSteps counts ruleTerms made (truthLits.filterMap constNumber) with
   | .error e => .error e
   | .ok (fresh0, facts, derived, cyclic) =>
     -- the failures that the facts say are false are false where their guards are
@@ -2527,10 +2601,10 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- the instance is read with the definitions of the local symbols of its body in place
     -- (`closeAll`, `closeDefs`), such as those of a short-circuit encoding of its body, whose
     -- symbols are only defined on their paths
-    let closed := closeAll cxs
+    let closed := closeAll cxsAll
     -- the counterexample of a rule is defined by its first clause, of the instance: the others
     -- define the local symbols of the paths of its body, which aren't counterexamples
-    let cxAt := cxDefsAt counts ruleTerms
+    let cxAt := (cxDefsAt counts ruleTerms).filter fun e => !truthLits.contains e.2.1
     let cxFirst := cxAt.filter fun e => (cxAt.find? (·.1 == e.1)).map (·.2.1) == some e.2.1
     let sks := cxFirst.filterMap fun (i, c, u, _) =>
       let tryAt (u : Term) := match statedSkolems[i]? with
@@ -2543,16 +2617,28 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- the instance at a counterexample where the evaluation of its body may fail holds unless it
     -- fails, `(=> tp (or body f))`, with a failure literal `f` that a definition `(=> g (= f m))`
     -- under the guard `g` of the instance defines: the source expressions have `m`, with `g` true,
-    -- in its place, as they have the instance in the place of the local symbol
-    let failLits : List (Term × Term) := cxs.filterMap fun (_, u, g) => match u with
+    -- in its place, as they have the instance in the place of the local symbol; the symbols that
+    -- `m` mentions, such as that of a failure that several paths share, have their definitions; the
+    -- failure literal is a symbol that an instance makes, and no counterexample, which tells it from
+    -- the second disjunct of a body that is a disjunction
+    let isFail (f : Term) : Bool := (constNumber f).any fun i =>
+      made.any (·.contains i) && !(statedSkolems.any (·.contains i))
+    let failLits : List (Term × Term) := cxsAll.filterMap fun (_, u, g) => match u with
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .or) _)
-          (.Apply (.Apply (.UOp .or) f) (.Boolean false))) => some (f, g)
+          (.Apply (.Apply (.UOp .or) f) (.Boolean false))) =>
+        if (f matches .UConst _ _) && !mentionsNone fresh f && isFail f then some (f, g) else none
+      | _ => none
+    let symDefs : List Term := fresh.filterMap fun st => match st with
+      | .define c rhs => some (Extend.mkEq c rhs)
       | _ => none
     let failDefs : List (Term × Term) := fresh.filterMap fun st => match st with
       | .defineGuarded f g m =>
-        if failLits.contains (f, g) then some (f, replaceAll [(g, .Boolean true)] m) else none
+        if failLits.contains (f, g) then
+          some (f, closeDefs symDefs 8 (replaceAll [(g, .Boolean true)] m))
+        else none
       | _ => none
-    let cx := (closeAll cxs).map fun (c, u) => (c, replaceAll failDefs u)
+    let cxOpen := closed.filter fun e => !truthLits.contains e.1
+    let cx := cxOpen.map fun (c, u) => (c, replaceAll failDefs u)
     -- a source expression that the definitions of the counterexamples leave with a local symbol
     -- of another guard, such as the typing of the counterexample, has the definitions of the
     -- symbols that name values in place too (`closeDefs`)
@@ -2572,15 +2658,40 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           (.Apply (.Apply (.UOp .or) f) (.Boolean false))) =>
         if failLits.any (·.1 == f) then .Apply (.Apply (.UOp .imp) tp) b else u
       | _ => u
-    let cxN := if failLits.isEmpty then [] else (closeAll cxs).map fun (c, u) => (c, noFail u)
+    let cxN := if failLits.isEmpty then [] else cxOpen.map fun (c, u) => (c, noFail u)
     let cxND := cxN.map fun (c, u) => (c, closeDefs defs 8 u)
     let cxNT := if !fns.fold then [] else cxND.map fun (c, u) => (c, TypingFold.closeTyping
       (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
         given0) 16 u)
+    -- where the guard of the instance stays a local symbol, such as the typing of a function value
+    -- in the counterexample, which the certificate unrolls: the instance as the certificate means it,
+    -- with the call of the typing symbol for this guard
+    let meant : List (Term × Term) := closed.filterMap fun (c, _) => defs.findSome? fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) m => if v == c then some (c, m) else none
+      | _ => none
+    let meantAs (m : Term) : List Term := (if failLits.isEmpty then [m] else [replaceAll failDefs m, noFail m]).map
+      (closeDefs defs 8)
+    let cxM := meant.filter fun e => !truthLits.contains e.1
     let readings := (if fns.fold then [cx, cxD, cxT] else [cx, cxD]) ++
-      (if cxN.isEmpty then [] else if fns.fold then [cxN, cxND, cxNT] else [cxN, cxND])
-    let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map fun e =>
+      (if cxN.isEmpty then [] else if fns.fold then [cxN, cxND, cxNT] else [cxN, cxND]) ++
+      (if cxM.isEmpty then [] else [cxM.map fun (c, m) => (c, (meantAs m).headD m),
+        cxM.map fun (c, m) => (c, (meantAs m).getLastD m)])
+    let read (e : Term) : Term :=
       (firstOrLast (mentionsNone fresh) (readings.map fun s _ => replaceAll s e)).getD e
+    let cxRead := if !checked.expressions.any hasAssume then [] else
+      (expressionTerms checked terms).map fun e =>
+        (readings.find? fun s => mentionsNone fresh (replaceAll s e)).getD (readings.getLastD [])
+    -- where the literal of a quantifier is false, so is the instance at its counterexample: a
+    -- source expression, with the instance read as those in the place of the other literals
+    let falseLits := truthLits.filterMap fun c => (closed.lookup c).map fun u =>
+      let v := replaceAll failDefs u
+      let us := [v, closeDefs defs 8 v] ++
+        (if fns.fold then [TypingFold.closeTyping (TypingFold.typingSubst defs (ruleTerms ++ facts)
+          (TypingFold.enablesClauses counts ruleTerms) given0) 16 (closeDefs defs 8 v)] else []) ++
+        [noFail u, closeDefs defs 8 (noFail u)] ++ ((meant.lookup c).map meantAs).getD []
+      Extend.mkImp (.Apply (.UOp .not) c)
+        (.Apply (.UOp .not) ((firstOrLast (mentionsNone fresh) (us.map fun u _ => read u)).getD u))
+    let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map read ++ falseLits
     -- a source expression that is the negation of an instance at a counterexample whose guard
     -- stays a local symbol, such as the typing of the function value that the counterexample
     -- codes, has its conclusion false where it holds: a source expression too
@@ -2608,7 +2719,17 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           | some (n, _) => !keptNames.contains n && mentionsNone fresh w
           | none => false
       | _ => []).eraseDups
-    let exprs := kept ++ witArgs.map fun w => Extend.mkEq w w
+    -- an argument that is a function value of a type that no function of the script applies, which
+    -- the bridge doesn't compare, stays one with its typing, which the source expression assumes and
+    -- which the query assumes of `true` (`assumeTyping`)
+    let witMarked : List Term := if witArgs.all (compared fns) then [] else
+      match marked0.get with
+      | .ok (ms, _) => ((exprTerms.zip (expressionTerms checked ms)).filter
+          fun (e, _) => witSrcs.contains e).map (·.2)
+      | .error _ => []
+    let witTypings := (witArgs.filter (!compared fns ·)).filterMap fun w =>
+      witMarked.findSome? (typingOf w)
+    let exprs := kept ++ (witArgs.filter (compared fns)).map (fun w => Extend.mkEq w w) ++ witTypings
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
     let base := terms.take nq ++ exprs ++ completeBase.map (·.1)
@@ -2740,6 +2861,8 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed given ++ fresh
     let falses := unreachedDefs fresh defs unreached
+    let tags := factTags checked counts ruleTerms (fresh ++ fresh0) ++
+      (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++ strict.map fun _ => none
     let facts := facts ++ cyclic ++ strict
     .ok { assums := [], base,
           fresh := withSkolems base (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ))
@@ -2756,10 +2879,9 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           kinds := factKinds checked counts ruleTerms (fresh ++ fresh0) ++
             (completeFacts.map fun (_, c) => ("complete", c)) ++
             (cyclic.map fun _ => ("Enables", .atom "cycle")) ++
-            strict.map fun _ => ("Define", .atom "guarded"), cx,
-          tags := factTags checked counts ruleTerms (fresh ++ fresh0) ++
-            (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++
-            strict.map fun _ => none,
+            strict.map fun _ => ("Define", .atom "guarded"),
+          cx := cxRead,
+          tags,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
           -- those of the instances read with their definitions in place are only steps: their
           -- counterexamples are fresh, and no source expression has their instances
@@ -2862,11 +2984,12 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
       let marked :=
         if checked.expressions.any hasAssume then
           match parseProof (clauseText checked (markAssumes ∘ typingsTrue)) with
-          | .ok (ms, _) => ((expressionTerms checked terms).map (replaceAll r.cx)).zip
-              ((expressionTerms checked ms).map (replaceAll r.cx))
+          | .ok (ms, _) => ((expressionTerms checked terms).zipWith (fun e s => replaceAll s e) r.cx).zip
+              ((expressionTerms checked ms).zipWith (fun e s => replaceAll s e) r.cx)
           | .error _ => []
         else []
-      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD t
+      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD
+        (assumeTyping fns t)
       -- the conditions of the assumptions that hold where the query does, which have no
       -- assumption or binder and mention no constant of the steps, are base clauses too
       let conds := ((query.flatMap condTerms).filter fun c =>
@@ -2892,7 +3015,7 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
                facts := r.facts ++ opq.map (·.1),
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
                tags := r.tags ++ opq.map fun _ => none,
-               starts := startTerms checked, guards := gs,
+               starts := startTerms checked, guards := gs, safe := [],
                lifts := (liftedEquations checked).map ({ · with tuples := tups, fns := fns }) }
 
 /-- What `termSteps` reads of a certificate whatever the hints: the parses of its proof and of its
@@ -2943,11 +3066,12 @@ def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
       let marked :=
         if checked.expressions.any hasAssume then
           match p.marked.get with
-          | .ok (ms, _) => ((expressionTerms checked terms).map (replaceAll r.cx)).zip
-              ((expressionTerms checked ms).map (replaceAll r.cx))
+          | .ok (ms, _) => ((expressionTerms checked terms).zipWith (fun e s => replaceAll s e) r.cx).zip
+              ((expressionTerms checked ms).zipWith (fun e s => replaceAll s e) r.cx)
           | .error _ => []
         else []
-      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD t
+      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD
+        (assumeTyping fns t)
       -- the conditions of the assumptions that hold where the query does, which have no
       -- assumption or binder and mention no constant of the steps, are base clauses too
       let conds := ((query.flatMap condTerms).filter fun c =>
@@ -2973,7 +3097,7 @@ def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
                facts := r.facts ++ opq.map (·.1),
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
                tags := r.tags ++ opq.map fun _ => none,
-               starts := p.starts.get, guards := gs,
+               starts := p.starts.get, guards := gs, safe := [],
                lifts := p.lifts.get.map ({ · with tuples := tups, fns := fns }) }
 
 /-- `termStepsP` with the parses of `checked` is `termSteps`. -/
@@ -3614,6 +3738,23 @@ def TermSteps.remaining (r : TermSteps) : List (String × Sexp) :=
 /-- The steps are read with the hints that they are asked with. -/
 theorem termSteps_fns {checked : Checked} {tups : List SmtEval.native_String} {fns : FnHints}
     {gs : List String} {r : TermSteps} (h : termSteps checked tups fns gs = .ok r) : r.fns = fns := by
+  unfold termSteps at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · cases hq : termStepsOf (usableDefinitions checked) ‹_› tups fns with
+      | error e => rw [hq] at h; cases h
+      | ok r0 =>
+        rw [hq] at h
+        simp only [Except.map, Except.ok.injEq] at h
+        rw [← h]
+
+/-- The steps name no function that never gets stuck. -/
+theorem termSteps_safe {checked : Checked} {tups : List SmtEval.native_String} {fns : FnHints}
+    {gs : List String} {r : TermSteps} (h : termSteps checked tups fns gs = .ok r) :
+    r.safe = [] := by
   unfold termSteps at h
   split at h
   · cases h

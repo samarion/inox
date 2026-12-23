@@ -59,15 +59,26 @@ def scalK (k : LK) : Bool := k.primLike || match k with
   | .any => true
   | _ => false
 
-/-- The keys of maps of the type `A` of the query, at the kind `k`: integers or Booleans, whose SMT
-values tell them apart. -/
+/-- The values of the scalar type `T` of the input are lowered at the kind `k` to their codes or their
+bits, which are of the type `B` of the query. -/
+def codeTy : LK → Ty → Ty → Bool
+  | k, .RefinementType _ T _, B => codeTy k T B
+  | .sbv w, .BVType true w1, .BVType false w2 => decide (w1 = w) && decide (w2 = w)
+  | .char, .CharType, .BVType false w => decide (w = 16)
+  | .unit, .UnitType, .TupleType [] => true
+  | .fp e s, .FPType e' s', .BVType false w => decide (e' = e) && decide (s' = s) && decide (w = e + s)
+  | .rm, .RoundingModeType, .BVType false w => decide (w = 3)
+  | _, _, _ => false
+
+/-- The keys of maps of the type `A` of the query, at the kind `k`: scalars, whose SMT values tell
+them apart. -/
 def symKey : LK → Ty → Bool
-  | .int, .IntegerType | .bool, .BooleanType => true
+  | .int, .IntegerType | .bool, .BooleanType | .real, .RealType | .str, .StringType => true
   | _, _ => false
 
 mutual
 /-- The type `T` of the input is `B` without its refinements, and one of scalars, of sets or maps of
-scalars, or of tuples of such types, at the kind `k`: a value of `T` of a lowering `w'` at the kind
+scalars, or of tuples or dependent pairs of such types, at the kind `k`: a value of `T` of a lowering `w'` at the kind
 `k` also has a lowering that is a value of `B` of the SMT value of `w'` (`hasV_of_vk`). -/
 def collTy : LK → Ty → Ty → Bool
   | k, .RefinementType _ T _, B => collTy k T B
@@ -75,26 +86,20 @@ def collTy : LK → Ty → Ty → Bool
   | .mmap _ _ a b, .MapType T U, .MapType A B => symKey a A && scalK b && scalTy T A && scalTy U B
   | .any, .TupleType Ts, .TupleType Bs => collTys (List.replicate Ts.length .any) Ts Bs
   | .tuple ks, .TupleType Ts, .TupleType Bs => collTys ks Ts Bs
-  | k, T, B => scalK k && scalTy T B
+  | .any, .SigmaType ps U, .TupleType Bs =>
+    collPs (fun k B => collTy k U B) (List.replicate (ps.length + 1) .any) ps Bs
+  | .tuple ks, .SigmaType ps U, .TupleType Bs => collPs (fun k B => collTy k U B) ks ps Bs
+  | k, T, B => scalK k && scalTy T B || codeTy k T B
 /-- `collTy`, position by position. -/
 def collTys : List LK → List Ty → List Ty → Bool
   | [], [], [] => true
   | k :: ks, T :: Ts, B :: Bs => collTy k T B && collTys ks Ts Bs
   | _, _, _ => false
-end
-
-mutual
-/-- The type has no real among its values, those of the fields of its datatypes left out. -/
-def noRealTy : Ty → Bool
-  | .RealType | .FunctionType _ _ => false
-  | .SetType A => noRealTy A
-  | .MapType A B => noRealTy A && noRealTy B
-  | .TupleType Ts => noRealTys Ts
-  | _ => true
-/-- `noRealTy` of each of the types. -/
-def noRealTys : List Ty → Bool
-  | [] => true
-  | T :: Ts => noRealTy T && noRealTys Ts
+/-- `collTy` of the components of a dependent pair, where `f` is that of the last one. -/
+def collPs (f : LK → Ty → Bool) : List LK → List Param → List Ty → Bool
+  | [k], [], [B] => f k B
+  | k :: ks, .Param _ T :: ps, B :: Bs => collTy k T B && collPs f ks ps Bs
+  | _, _, _ => false
 end
 
 /-- The kind at which the lowerings of values of the type `T` of the input, at the kind `k`, have the
@@ -106,22 +111,34 @@ def symKind (N : List Id) (k : LK) (T B : Ty) : Option LK :=
   else if symField N B && kindLe k .any then some .any
   else if collTy k T B && k.noFn then some k else none
 
-/-- The typings of the terms of the calls `cs` of typing symbols, each unless the call is false. -/
+/-- The typing of the term of the call `t` of the typing symbol `g` of the type `T` at the kind `k`, where
+the variables of `ctx` have the values of their terms: unless the call is false or the term has no value
+of the type of the parameter. -/
+def symRef (c : BuildSig) (N : List Id) (g : Id) (k : LK) (T : Ty) (ctx : List CVar) (t : SmtTerm) :
+    Option (List SmtTerm × TRef) :=
+  match t, c.sigs.find? (fun s => s.name == g) with
+  | .Apply h z, some s => match s.params.map Prod.snd with
+    | [B] =>
+      if decide (h = .UConst (nm s.name) (s.toDef c.data).ty) && !s.prop then
+        (c.vals B z).bind fun V => (symKind N k T B).map fun k' =>
+          (V ++ [.not (.Apply h z)], ⟨[], ctx, z, k', T, B⟩)
+      else none
+    | _ => none
+  | _, _ => none
+
+/-- The typings of the terms of the calls `cs` of the typing symbol `g` of the type `T` at the kind `k`
+(`symRef`), whose variables are those of `ctx`. -/
+def symRefsIn (c : BuildSig) (cs : List SmtTerm) (g : Id) (k : LK) (T : Ty) (ctx : List CVar) :
+    List (List SmtTerm × TRef) :=
+  let N := symDatas c.names.anyF c.data
+  if N.all (symData c.names.anyF c.data N) then cs.filterMap (symRef c N g k T ctx) else []
+
+/-- The typings of the terms of the calls `cs` of typing symbols of closed types (`symRef`). -/
 def symRefs (c : BuildSig) (cs : List SmtTerm) : List (List SmtTerm × TRef) :=
   let N := symDatas c.names.anyF c.data
-  if N.all (symData c.names.anyF c.data N) && realFreeB c.data then
-    cs.filterMap fun
-      | .Apply h z => (c.tys.map (·.1)).findSome? fun g =>
-        match c.tys.find? (·.1 == g), c.sigs.find? (fun s => s.name == g) with
-        | some (_, k, T), some s => match s.params.map Prod.snd with
-          | [B] =>
-            if (decide (h = .UConst (nm s.name) (s.toDef c.data).ty) && !s.prop && noRealTy B) &&
-                (decide (__smtx_typeof z = trT c.data B) && decide (__smtx_typeof z ≠ .None)) then
-              (symKind N k T B).map fun k' => ([.not (.Apply h z)], ⟨[], [], z, k', T, B⟩)
-            else none
-          | _ => none
-        | _, _ => none
-      | _ => none
+  if N.all (symData c.names.anyF c.data N) then
+    cs.filterMap fun t => (c.tys.map (·.1)).findSome? fun g =>
+      (c.tys.find? (·.1 == g)).bind fun (_, k, T) => symRef c N g k T [] t
   else []
 
 /-- The arguments of a constructor of SMT-LIB are those of its value. -/
@@ -360,28 +377,6 @@ theorem vks_of_trV (hD : DataOk D) (hKs : AnyFields K) {N : List Id}
 end
 
 omit [FunTyping] in
-mutual
-/-- `noRealTy` decides `NoReal`. -/
-theorem noRealTy_sound : ∀ {T : Ty}, noRealTy T = true → NoReal T
-  | .RealType, h | .FunctionType _ _, h => by simp [noRealTy] at h
-  | .SetType A, h => by simp only [noRealTy] at h; simp only [NoReal]; exact noRealTy_sound h
-  | .MapType A B, h => by
-    simp only [noRealTy, Bool.and_eq_true] at h
-    simp only [NoReal]
-    exact ⟨noRealTy_sound h.1, noRealTy_sound h.2⟩
-  | .TupleType Ts, h => by simp only [noRealTy] at h; simp only [NoReal]; exact noRealTys_sound h
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .StringType, _ | .BVType _ _, _
-  | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .BagType _, _ | .ADTType _ _, _
-  | .RefinementType _ _ _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ => by simp [NoReal]
-/-- `noRealTys` decides `NoReals`. -/
-theorem noRealTys_sound : ∀ {Ts : List Ty}, noRealTys Ts = true → NoReals Ts
-  | [], _ => by simp [NoReals]
-  | T :: Ts, h => by
-    simp only [noRealTys, Bool.and_eq_true] at h
-    simp only [NoReals]
-    exact ⟨noRealTy_sound h.1, noRealTys_sound h.2⟩
-end
-
 omit [FunTyping] in
 theorem scalK_eq {k : LK} (hk : scalK k = true) {v w : Value} (hp : IsPrim v = true)
     (h : Own.VK K C k v w CT) : w = v := by
@@ -408,18 +403,34 @@ theorem scalK_type {k : LK} (hk : scalK k = true) {B : Ty} {x y : Value} (hx : I
   cases k <;> simp only [scalK, LK.primLike, Bool.or_false, Bool.false_or, Bool.false_eq_true] at hk
   case any => exact Own.vk_any.mpr (.prim hy)
   case prim => exact ⟨hy, rfl⟩
-  all_goals
-    simp only [Own.VK] at h
-    first
-      | obtain ⟨⟨_, rfl⟩, -⟩ := h
-      | obtain ⟨⟨_, _, rfl⟩, -⟩ := h
+  all_goals simp only [Own.VK] at h
+  case int | bool =>
+    obtain ⟨⟨_, rfl⟩, -⟩ := h
     cases B <;> simp only [HasV] at hxB
     cases y <;> simp_all [HasV, Own.VK]
+  case real =>
+    obtain ⟨⟨_, _, rfl, -⟩, -⟩ := h
+    cases B <;> simp only [HasV] at hxB
+    cases y <;> simp only [HasV] at hyB
+    obtain ⟨q, rfl, rfl⟩ := hyB
+    exact ⟨⟨_, _, rfl, rat_canon q⟩, rfl⟩
+  case bv =>
+    obtain ⟨⟨_, rfl, -⟩, -⟩ := h
+    cases B <;> simp only [HasV] at hxB
+    cases y <;> simp only [HasV] at hyB
+    obtain ⟨rfl, rfl, -⟩ := hxB
+    obtain ⟨rfl, rfl, hb⟩ := hyB
+    exact ⟨⟨_, rfl, hb⟩, rfl⟩
+  case str =>
+    obtain ⟨⟨_, rfl, -⟩, -⟩ := h
+    cases B <;> simp only [HasV] at hxB
+    cases y <;> simp only [HasV] at hyB
+    exact ⟨⟨_, rfl, hyB⟩, rfl⟩
 
 /-- A value of a scalar type of the input is one of that of the query. -/
-theorem hasV_of_scal {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
-    ∀ {T B : Ty} {v : Value}, scalTy T B = true → FragTy D B →
-      O.has_type P (.Env [] []) v T = true → HasV D v B ∧ IsPrim v = true
+theorem hasV_of_scal {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    {bs : List Binding} : ∀ {T B : Ty} {v : Value}, scalTy T B = true → FragTy D B →
+      O.has_type P (.Env [] bs) v T = true → HasV D v B ∧ IsPrim v = true
   | .RefinementType _ T _, B, v, hc, hB, h => by
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
@@ -456,17 +467,88 @@ theorem hasV_of_scal {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
   | .PiType _ _, _, _, hc, _, _ | .SigmaType _ _, _, _, hc, _, _ => by
     simp [scalTy] at hc
 
-/-- Integers and Booleans of the same SMT value are the same, and so are their keys. -/
-theorem symKey_inj {a : LK} {A : Ty} (h : symKey a A = true) {x y : Value} (hx : HasV D x A)
-    (hy : ∃ x0, Own.VK K C a x0 y CT) (e : trV D x = trV D y) : x = y := by
-  obtain ⟨x0, hy⟩ := hy
+/-- The code or the bits of a value of a scalar type of the input are a value of that of the query. -/
+theorem hasV_of_code {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (k : LK) (T B : Ty)
+    {v w : Value} {bs : List Binding} (hc : codeTy k T B = true) (hB : FragTy D B)
+    (h : O.has_type P (.Env [] bs) v T = true) (hv : Own.VK K C k v w CT) :
+    Own.VK K C k v w CT' ∧ HasV D w B := by
+  unfold codeTy at hc
+  split at hc
+  · exact hasV_of_code hO hTW k _ B hc hB ((has_type_ref hO hTW).mp h).1 hv
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    obtain ⟨rfl, rfl⟩ := hc
+    refine ⟨hv, ?_⟩
+    obtain ⟨x, rfl, rfl, -⟩ := hv
+    simp only [FragTy] at hB
+    have h := (has_type_prim hO hTW (by simp)).mp h
+    simp only [Inox.Semantics.prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [HasV]
+    refine ⟨trivial, trivial, hB, ?_⟩
+    rw [← pow2_eq (Int.le_of_lt hB)]
+    exact h.2
+  · simp only [decide_eq_true_eq] at hc
+    subst hc
+    refine ⟨hv, ?_⟩
+    obtain ⟨x, rfl, rfl, -⟩ := hv
+    have h := (has_type_prim hO hTW (by simp)).mp h
+    simp only [Inox.Semantics.prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [HasV]
+    exact ⟨trivial, trivial, by decide, h.1, by simpa using h.2⟩
+  · refine ⟨hv, ?_⟩
+    obtain ⟨rfl, rfl⟩ := hv
+    exact hasV_tuple_of hB .nil
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hc
+    refine ⟨hv, ?_⟩
+    obtain ⟨x, rfl, rfl, -⟩ := hv
+    simp only [FragTy] at hB
+    have h := (has_type_prim hO hTW (by simp)).mp h
+    simp only [Inox.Semantics.prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [HasV]
+    refine ⟨trivial, trivial, hB, ?_⟩
+    rw [← pow2_eq (Int.le_of_lt hB)]
+    exact h.2.1
+  · simp only [decide_eq_true_eq] at hc
+    subst hc
+    refine ⟨hv, ?_⟩
+    obtain ⟨m, rfl, rfl⟩ := hv
+    simp only [HasV]
+    cases m <;> simp [rmCode]
+  · cases hc
+
+/-- Keys of the kind of `symKey` are what they are lowered to, and those of the type, which are of the
+kind. -/
+theorem symKey_spec {a : LK} {A : Ty} (h : symKey a A = true) :
+    (scalK a = true ∧ plainQField [] A = true) ∧
+      (∀ {CT : DCodes} {x y : Value}, Own.VK K C a x y CT → x = y ∧ IsPrim y = true ∧ HasV D y A) ∧
+      ∀ {x : Value}, HasV D x A → IsPrim x = true ∧ ∀ CT : DCodes, Own.VK K C a x x CT := by
   unfold symKey at h
   split at h
-  · obtain ⟨⟨i, rfl⟩, rfl⟩ := hy
-    cases x <;> simp_all [HasV, trV]
-  · obtain ⟨⟨i, rfl⟩, rfl⟩ := hy
-    cases x <;> simp_all [HasV, trV]
+  · refine ⟨⟨rfl, rfl⟩, fun hr => ?_, fun {x} hx => ?_⟩
+    · obtain ⟨⟨i, rfl⟩, rfl⟩ := hr; exact ⟨rfl, rfl, by simp [HasV]⟩
+    · cases x <;> simp [HasV] at hx; exact ⟨rfl, fun _ => ⟨⟨_, rfl⟩, rfl⟩⟩
+  · refine ⟨⟨rfl, rfl⟩, fun hr => ?_, fun {x} hx => ?_⟩
+    · obtain ⟨⟨i, rfl⟩, rfl⟩ := hr; exact ⟨rfl, rfl, by simp [HasV]⟩
+    · cases x <;> simp [HasV] at hx; exact ⟨rfl, fun _ => ⟨⟨_, rfl⟩, rfl⟩⟩
+  · refine ⟨⟨rfl, rfl⟩, fun hr => ?_, fun {x} hx => ?_⟩
+    · obtain ⟨⟨n, d, rfl, hc⟩, rfl⟩ := hr
+      exact ⟨rfl, rfl, by simp only [HasV]; exact rat_of_canon hc.1 hc.2⟩
+    · cases x <;> simp only [HasV] at hx
+      obtain ⟨q, rfl, rfl⟩ := hx
+      exact ⟨rfl, fun _ => ⟨⟨_, _, rfl, rat_canon q⟩, rfl⟩⟩
+  · refine ⟨⟨rfl, rfl⟩, fun hr => ?_, fun {x} hx => ?_⟩
+    · obtain ⟨⟨cs, rfl, hc⟩, rfl⟩ := hr
+      exact ⟨rfl, rfl, by simp only [HasV]; exact hc⟩
+    · cases x <;> simp only [HasV] at hx
+      exact ⟨rfl, fun _ => ⟨⟨_, rfl, hx⟩, rfl⟩⟩
   · cases h
+
+/-- Keys of the same SMT value are the same. -/
+theorem symKey_inj (hD : DataOk D) {a : LK} {A : Ty} (h : symKey a A = true) {x y : Value} (hx : HasV D x A)
+    (hy : ∃ x0, Own.VK K C a x0 y CT) (e : trV D x = trV D y) : x = y := by
+  obtain ⟨x0, hy⟩ := hy
+  have hs := symKey_spec (D := D) (K := K) (C := C) h
+  exact trV_inj_plain hD (S := []) rfl _ _ A hs.1.2 hx (hs.2.1 hy).2.2 e
 
 omit [FunTyping] in
 /-- The lookups by SMT values of a key find what those by values find, where the SMT values tell the
@@ -559,23 +641,34 @@ theorem anyRs_of_vks : ∀ {vs ws : List Value} {n : Nat},
   | _ :: _, _ :: _, _ + 1, h => .cons (Own.vk_any.mp h.1) (anyRs_of_vks h.2)
   | [], _, _ + 1, h | _ :: _, [], _ + 1, h | _ :: _, _, 0, h | [], _ :: _, 0, h => by simp [Own.VKs, List.replicate] at h
 
+omit [FunTyping] in
+theorem sigmaTyped_length {O : Oracle} {P : Program} : ∀ {ps : List Param} {env : Env}
+    {vs : List Value} {U : Ty}, Inox.Lowered.SigmaTyped O P env vs ps U → vs.length = ps.length + 1
+  | [], _, [_], _, _ => rfl
+  | .Param _ _ :: _, _, _ :: _, _, h => by
+    simp only [Inox.Lowered.SigmaTyped] at h
+    simp only [List.length_cons, sigmaTyped_length h.2]
+  | [], _, [], _, h | [], _, _ :: _ :: _, _, h | .Param _ _ :: _, _, [], _, h => by
+    simp [Inox.Lowered.SigmaTyped] at h
+
+set_option maxHeartbeats 400000 in
 mutual
 /-- A value of the type `T` of the input of a lowering `w'` has a lowering of the SMT value of `w'`
 that is a value of the type `B` that `collTy` relates to `T`, where a value of `B` has that SMT
 value. -/
 theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (hD : DataOk D) :
-    ∀ {T B : Ty} {k : LK} {v w' w : Value}, collTy k T B = true → HasV D w B → FragTy D B →
-      O.has_type P (.Env [] []) v T = true → Own.VK K C k v w' CT → trV D w' = trV D w →
+    ∀ {T B : Ty} {k : LK} {v w' w : Value} {bs : List Binding}, collTy k T B = true → HasV D w B → FragTy D B →
+      O.has_type P (.Env [] bs) v T = true → Own.VK K C k v w' CT → trV D w' = trV D w →
       ∃ w'', Own.VK K C k v w'' CT' ∧ HasV D w'' B ∧ trV D w'' = trV D w
-  | .RefinementType _ T _, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+  | .RefinementType _ T _, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
     exact hasV_of_vk hO hTW hD (by simpa only [collTy] using hc) hw hB h.1 hr he
-  | .SetType T, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+  | .SetType T, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
     unfold collTy at hc
     split at hc <;> try first
       | contradiction
-      | (simp [scalTy] at hc; done)
+      | (simp [scalTy, codeTy] at hc; done)
     next heq =>
     cases heq
     rename_i A0 e B
@@ -608,11 +701,11 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
         fun x h => (hx x ((hm x).mp h)).1).mpr fun u => ?_).trans ?_
       · simp only [List.mem_map, hm]
       · simp only [trV, ht]
-  | .MapType T U, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+  | .MapType T U, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
     unfold collTy at hc
     split at hc <;> try first
       | contradiction
-      | (simp [scalTy] at hc; done)
+      | (simp [scalTy, codeTy] at hc; done)
     next heq =>
     cases heq
     rename_i A0 B0 a b A B
@@ -623,8 +716,7 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
     obtain ⟨A1, B1, es, dw, rfl, hA1, hB1, -, -, -, hdw, hes⟩ := hasV_map hw
     cases w' <;> simp only [Own.VK] at hr
     rename_i a2 b2 ys d'
-    have hsa : scalK a = true := by
-      unfold symKey at ha; split at ha <;> first | rfl | cases ha
+    have hsa : scalK a = true := (symKey_spec (D := D) (K := K) (C := C) ha).1.1
     have hdv := hasV_of_scal (D := D) hO hTW hU hB.2.1 hd
     have hkv : ∀ x y, MapEntry.MapEntry x y ∈ xs → (HasV D x A ∧ IsPrim x = true) ∧
         (HasV D y B ∧ IsPrim y = true) := fun x y hm =>
@@ -637,27 +729,20 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
     -- keys of the kind of the map are what they are lowered to
     have hself : ∀ x x', Own.VK K C a x x' CT → x = x' ∧ IsPrim x' = true ∧ Own.VK K C a x' x' CT :=
       fun x x' hr => by
-        unfold symKey at ha
-        split at ha
-        · obtain ⟨⟨i, rfl⟩, rfl⟩ := hr; exact ⟨rfl, rfl, ⟨_, rfl⟩, rfl⟩
-        · obtain ⟨⟨i, rfl⟩, rfl⟩ := hr; exact ⟨rfl, rfl, ⟨_, rfl⟩, rfl⟩
-        · cases ha
-    have hkA : ∀ x, HasV D x A → IsPrim x = true ∧ ∀ CT, Own.VK K C a x x CT := fun x hx => by
-      unfold symKey at ha
-      split at ha
-      · cases x <;> simp [HasV] at hx; exact ⟨rfl, fun _ => ⟨⟨_, rfl⟩, rfl⟩⟩
-      · cases x <;> simp [HasV] at hx; exact ⟨rfl, fun _ => ⟨⟨_, rfl⟩, rfl⟩⟩
-      · cases ha
+        obtain ⟨rfl, hp, -⟩ := (symKey_spec (D := D) ha).2.1 hr
+        exact ⟨rfl, hp, hr⟩
+    have hkA : ∀ x, HasV D x A → IsPrim x = true ∧ ∀ CT, Own.VK K C a x x CT := fun x hx =>
+      (symKey_spec ha).2.2 hx
     have hbb : ∀ y, IsPrim y = true → HasV D y B → Own.VK K C b y y CT' := fun y hp hy => by
       exact scalK_type hb hdv.2 hp hdv.1 hy (scalK_refl hb hdv.2 hr.1)
     have hys : ∀ x ∈ entryKeys ys, ∃ x0, Own.VK K C a x0 x CT := fun x hx => by
       obtain ⟨x0, -, h, -⟩ := hr.2.2.1 x hx; exact ⟨x0, h⟩
     have hlk : ∀ x, HasV D x A → getE D d' x ys = getE D d x xs := fun x hx => by
-      rw [getE_mget (fun y hy e => symKey_inj (K := K) (C := C) (CT := CT) ha hx (hys y hy) e)
+      rw [getE_mget (fun y hy e => symKey_inj (K := K) (C := C) (CT := CT) hD ha hx (hys y hy) e)
           fun y hy => let ⟨_, h⟩ := hys y hy; (hself _ _ h).2.1,
         getE_mget (fun y hy e => by
           obtain ⟨z, hz⟩ := entryKeys_mem hy
-          exact symKey_inj (K := K) (C := C) (CT := CT) ha hx ⟨y, (hkA y (hkv _ _ hz).1.1).2 _⟩ e)
+          exact symKey_inj (K := K) (C := C) (CT := CT) hD ha hx ⟨y, (hkA y (hkv _ _ hz).1.1).2 _⟩ e)
           fun y hy => by obtain ⟨z, hz⟩ := entryKeys_mem hy; exact (hkv _ _ hz).1.2]
       exact lookRel_mget hsa hb hpx hdv.2 hr (fun y _ y0 h => (hself _ _ h).1) (hkA x hx).1
     have hE : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B := fun e hm => by
@@ -690,12 +775,12 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
         · exact (hE e h).1
         · exact (hes e h).1
       rw [← hlk _ hk]; exact hget _
-  | .TupleType Ts, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+  | .TupleType Ts, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
     obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_tuple hO hTW).mp h
     unfold collTy at hc
     split at hc <;> try first
       | contradiction
-      | (simp [scalTy] at hc)
+      | (simp [scalTy, codeTy] at hc)
     · next heq =>
       cases heq
       rename_i Bs
@@ -714,26 +799,58 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
       obtain ⟨us, h1, h2, h3⟩ := hasVs_of_vks hO hTW hD hc hws (by simp only [FragTy] at hB; exact hB.1)
         hvs hrs (trVl_of_tuple (trV_ne hD hw) he rfl)
       exact ⟨.TupleV us, h1, hasV_tuple_of hB h2, trV_tuple_congr h3⟩
-  | .IntegerType, B, k, v, w', w, hc, hw, hB, h, hr, he | .BooleanType, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .StringType, B, k, v, w', w, hc, hw, hB, h, hr, he | .RealType, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .BVType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .UnitType, B, k, v, w', w, hc, hw, hB, h, hr, he | .CharType, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .FPType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .RoundingModeType, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .TypeParameter _, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .BagType _, B, k, v, w', w, hc, hw, hB, h, hr, he | .ADTType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .FunctionType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .PropType, B, k, v, w', w, hc, hw, hB, h, hr, he | .PiType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .SigmaType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he => by
-    simp only [collTy, Bool.and_eq_true] at hc
+  | .SigmaType ps U, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
+    obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_sigma hO hTW).mp h
+    unfold collTy at hc
+    split at hc <;> try first
+      | contradiction
+      | (simp [scalTy, codeTy] at hc)
+    · next heq =>
+      cases heq
+      rename_i Bs
+      obtain ⟨ws', rfl, hrs⟩ := own_any_tuple_inv hr
+      obtain ⟨ws, rfl, hws⟩ := hasV_tuple hw
+      rw [← sigmaTyped_length hvs] at hc
+      obtain ⟨us, h1, h2, h3⟩ := hasPs_of_vks hO hTW hD
+        (fun hc hw hB h hr he => hasV_of_vk hO hTW hD hc hw hB h hr he) hc hws
+        (by simp only [FragTy] at hB; exact hB.1)
+        hvs (vks_replicate_any hrs) (trVl_of_tuple (trV_ne hD hw) he rfl)
+      exact ⟨.TupleV us, Own.vk_any.mpr (.tuple (anyRs_of_vks h1)), hasV_tuple_of hB h2, trV_tuple_congr h3⟩
+    · next heq =>
+      cases heq
+      rename_i Bs
+      obtain ⟨ws', rfl, hrs⟩ := Own.vk_tuple_inv hr
+      obtain ⟨ws, rfl, hws⟩ := hasV_tuple hw
+      obtain ⟨us, h1, h2, h3⟩ := hasPs_of_vks hO hTW hD
+        (fun hc hw hB h hr he => hasV_of_vk hO hTW hD hc hw hB h hr he) hc hws
+        (by simp only [FragTy] at hB; exact hB.1)
+        hvs hrs (trVl_of_tuple (trV_ne hD hw) he rfl)
+      exact ⟨.TupleV us, h1, hasV_tuple_of hB h2, trV_tuple_congr h3⟩
+  | .IntegerType, B, k, v, w', w, _, hc, hw, hB, h, hr, he | .BooleanType, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .StringType, B, k, v, w', w, _, hc, hw, hB, h, hr, he | .RealType, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .BVType _ _, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .UnitType, B, k, v, w', w, _, hc, hw, hB, h, hr, he | .CharType, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .FPType _ _, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .RoundingModeType, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .TypeParameter _, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .BagType _, B, k, v, w', w, _, hc, hw, hB, h, hr, he | .ADTType _ _, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .FunctionType _ _, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .PropType, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .PiType _ _, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
+    simp only [collTy, Bool.or_eq_true, Bool.and_eq_true] at hc
+    rcases hc with hc | hc
+    swap
+    · obtain ⟨h1, h2⟩ := hasV_of_code (CT' := CT') hO hTW _ _ _ hc hB h hr
+      exact ⟨_, h1, h2, he⟩
     obtain ⟨hv, hp⟩ := hasV_of_scal hO hTW hc.2 hB h
     cases scalK_eq hc.1 hp hr
     exact ⟨_, scalK_refl hc.1 hp hr, hv, he⟩
 /-- `hasV_of_vk` of lists. -/
 theorem hasVs_of_vks {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    (hD : DataOk D) : ∀ {Ts Bs : List Ty} {ks : List LK} {vs ws' ws : List Value},
+    (hD : DataOk D) {bs : List Binding} :
+    ∀ {Ts Bs : List Ty} {ks : List LK} {vs ws' ws : List Value},
       collTys ks Ts Bs = true → List.Forall₂ (HasV D) ws Bs → FragTys D Bs →
-      List.Forall₂ (fun v T => O.has_type P (.Env [] []) v T = true) vs Ts → Own.VKs K C ks vs ws' CT →
+      List.Forall₂ (fun v T => O.has_type P (.Env [] bs) v T = true) vs Ts → Own.VKs K C ks vs ws' CT →
       ws'.map (trV D) = ws.map (trV D) →
       ∃ us, Own.VKs K C ks vs us CT' ∧ List.Forall₂ (HasV D) us Bs ∧ us.map (trV D) = ws.map (trV D)
   | [], [], [], _, _, _, _, .nil, _, .nil, _, _ => ⟨[], trivial, .nil, rfl⟩
@@ -749,39 +866,63 @@ theorem hasVs_of_vks {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
   | [], _ :: _, _, _, _, _, hc, _, _, _, _, _ | _ :: _, [], _, _, _, _, hc, _, _, _, _, _
   | [], [], _ :: _, _, _, _, hc, _, _, _, _, _ | _ :: _, _ :: _, [], _, _, _, hc, _, _, _, _, _ => by
     simp [collTys] at hc
+/-- `hasV_of_vk` of the components of a dependent pair, where it holds of the last one. -/
+theorem hasPs_of_vks {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    (hD : DataOk D) {U : Ty}
+    (hU : ∀ {B : Ty} {k : LK} {v w' w : Value} {bs : List Binding}, collTy k U B = true → HasV D w B →
+      FragTy D B → O.has_type P (.Env [] bs) v U = true → Own.VK K C k v w' CT → trV D w' = trV D w →
+      ∃ w'', Own.VK K C k v w'' CT' ∧ HasV D w'' B ∧ trV D w'' = trV D w) :
+    ∀ {ps : List Param} {Bs : List Ty} {ks : List LK} {vs ws' ws : List Value} {bs : List Binding},
+      collPs (fun k B => collTy k U B) ks ps Bs = true → List.Forall₂ (HasV D) ws Bs → FragTys D Bs →
+      Inox.Lowered.SigmaTyped O P (.Env [] bs) vs ps U → Own.VKs K C ks vs ws' CT →
+      ws'.map (trV D) = ws.map (trV D) →
+      ∃ us, Own.VKs K C ks vs us CT' ∧ List.Forall₂ (HasV D) us Bs ∧ us.map (trV D) = ws.map (trV D)
+  | [], [B], [k], [v], [w'], _, _, hc, .cons hw .nil, hB, h, hr, he => by
+    simp only [collPs] at hc
+    simp only [FragTys] at hB
+    simp only [Own.VKs] at hr
+    simp only [List.map_cons, List.cons.injEq] at he
+    obtain ⟨u, h1, h2, h3⟩ := hU hc hw hB.1 (by simpa only [Inox.Lowered.SigmaTyped] using h) hr.1 he.1
+    exact ⟨[u], ⟨h1, trivial⟩, .cons h2 .nil, by simp [h3]⟩
+  | .Param x T :: ps, B :: Bs, k :: ks, v :: vs, _ :: _, _, _, hc, .cons hw hws, hB, h, hr, he => by
+    simp only [collPs, Bool.and_eq_true] at hc
+    simp only [FragTys] at hB
+    simp only [Own.VKs] at hr
+    simp only [Inox.Lowered.SigmaTyped] at h
+    simp only [List.map_cons, List.cons.injEq] at he
+    obtain ⟨u, h1, h2, h3⟩ := hasV_of_vk hO hTW hD hc.1 hw hB.1 h.1 hr.1 he.1
+    obtain ⟨us, g1, g2, g3⟩ := hasPs_of_vks hO hTW hD hU hc.2 hws hB.2 (by simpa only [env_bind] using h.2)
+      hr.2 he.2
+    exact ⟨u :: us, ⟨h1, g1⟩, .cons h2 g2, by simp [h3, g3]⟩
+  | [], _, _, [], _, _, _, _, _, _, h, _, _ | [], _, _, _ :: _ :: _, _, _, _, _, _, _, h, _, _
+  | .Param _ _ :: _, _, _, [], _, _, _, _, _, _, h, _, _ => by simp [Inox.Lowered.SigmaTyped] at h
+  | _, _, _ :: _, _ :: _, [], _, _, _, _, _, _, hr, _ => by simp [Own.VKs] at hr
+  | [], [], _, _, _, _, _, hc, _, _, _, _, _ | [], _ :: _ :: _, _, _, _, _, _, hc, _, _, _, _, _
+  | [], _, [], _, _, _, _, hc, _, _, _, _, _ | [], _, _ :: _ :: _, _, _, _, _, hc, _, _, _, _, _
+  | .Param _ _ :: _, [], _, _, _, _, _, hc, _, _, _, _, _
+  | .Param _ _ :: _, _, [], _, _, _, _, hc, _, _, _, _, _ => by simp [collPs] at hc
 end
 
 
 variable {c : BuildSig} {O : Oracle} {M : SmtModel}
 
-/-- The typings of `symRefs` hold, where the graph interprets the typing symbols by `typingGS`, that
-of each type `T` at the codes `CF T`. -/
-theorem symRefs_ok (hp : C.Plain) (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
-    (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.data c.sigs) {CF : Ty → Codes}
-    (hKs : AnyFields c.names)
-    (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O P c.names (CF T) (.Env [] []) k T))
-    (hle : ∀ T, CodesLe (CF T) C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (cs : List SmtTerm) :
-    GHold c.data O P c.names C CT M (symRefs c cs) := by
-  intro Gs t ht
-  unfold symRefs at ht
-  simp only at ht
+/-- The typing of `symRef` holds, where the graph interprets the typing symbol by `typingGS` where the
+variables have the values `E`, and the terms of `ctx` have those of the variables of the type. -/
+theorem symRef_ok (hp : C.Plain) (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
+    (hS : SigOk c.data c.sigs) {CF : Codes} (hvals : ValsOk c.data M c.vals) (hKs : AnyFields c.names)
+    {N : List Id} (hN : N.all (symData c.names.anyF c.data N) = true)
+    {opn : Inox.Joined.Mng} {g : Id} {k : LK} {T : Ty} {ctx : List CVar} {bs E : List Binding}
+    (hG : G g = some (typingGB opn c.data O P c.names CF (.Env [] E) k T))
+    (hctx : CtxOk c.data O P c.names C CT M [] ctx bs)
+    (hE : ∀ v, O.has_type P (.Env [] bs) v T = O.has_type P (.Env [] E) v T)
+    (hle : CodesLe CF C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) {cl : SmtTerm}
+    {Gs : List SmtTerm} {t : TRef} (ht : symRef c N g k T ctx cl = some (Gs, t)) :
+    (∃ g ∈ Gs, __smtx_model_eval M g = .Boolean true) ∨ RefHold c.data O P c.names C CT M t := by
+  unfold symRef at ht
   split at ht
   swap
   · cases ht
-  next hN =>
-  rw [Bool.and_eq_true] at hN
-  obtain ⟨hN, hR⟩ := hN
-  obtain ⟨cl, -, ht⟩ := List.mem_filterMap.mp ht
-  split at ht
-  swap
-  · cases ht
-  next h z =>
-  obtain ⟨g, -, ht⟩ := List.exists_of_findSome?_eq_some ht
-  split at ht
-  swap
-  · cases ht
-  next g1 k T s hf hs =>
+  next h z s hs =>
   split at ht
   swap
   · cases ht
@@ -790,22 +931,22 @@ theorem symRefs_ok (hp : C.Plain) (hO : O.Sound) {P Pq : Program} (hTW : O.Typin
   swap
   · cases ht
   next hok =>
+  obtain ⟨V, hV, ht⟩ := Option.bind_eq_some_iff.mp ht
   obtain ⟨k1, hsym, ht⟩ := Option.map_eq_some_iff.mp ht
   cases ht
   simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hok
-  obtain ⟨⟨⟨rfl, hprop⟩, hflat⟩, hzt⟩ := hok
+  obtain ⟨rfl, hprop⟩ := hok
   have hsS := List.mem_of_find?_eq_some hs
   have hname : s.name = g := by simpa using List.find?_some hs
-  have hBf : FragTy c.data B := by
-    have : B ∈ s.params.map Prod.snd := by rw [hB]; exact List.mem_cons_self
-    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp this
-    exact hS.params s hsS p hp
-  have hT := hty.1 M z hwf hzt.2
-  rw [hzt.1] at hT
-  obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFree_of hR) hBf (noRealTy_sound hflat) hT.1 hT.2
-  have hGg := hG _ _ _ _ hf
-  rw [← hname] at hGg
-  obtain ⟨b, hb⟩ : ∃ b, typingGS c.data O P c.names (CF T) (.Env [] []) k T [w] = .Ok (.BoolV b) :=
+  rcases hvals _ _ _ hV with ⟨g, hg, hgt⟩ | ⟨w, hw, he⟩
+  · exact .inl ⟨g, List.mem_append_left _ hg, hgt⟩
+  have hBf := hasV_fragTy hw
+  suffices h : (∃ g ∈ [SmtTerm.not (.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)],
+      __smtx_model_eval M g = .Boolean true) ∨ _ from
+    h.imp_left fun ⟨g, hg, hgt⟩ => ⟨g, List.mem_append_right _ hg, hgt⟩
+  have hGg := hG
+  subst hname
+  obtain ⟨b, hb⟩ : ∃ b, typingGB opn c.data O P c.names CF (.Env [] E) k T [w] = .Ok (.BoolV b) :=
     ⟨_, rfl⟩
   have hcall : fcall G O Pq 1 s.name [] [] [w] = .Ok (.BoolV b) := by
     rw [fcall_graph hGg (by decide)]; exact hb
@@ -829,15 +970,15 @@ theorem symRefs_ok (hp : C.Plain) (hO : O.Sound) {P Pq : Program} (hTW : O.Typin
     split at hsym
     · cases hsym
     next hfn =>
-    obtain ⟨w', hv', k', hkk, v, hT⟩ := typingGS_true (Bool.not_eq_true _ ▸ hfn) hb
+    obtain ⟨w', hv', k', hkk, v, hT⟩ := typingGB_noFn (Bool.not_eq_true _ ▸ hfn) hb
     replace hT := And.intro hT.1 ((vk_own ((hle T).2.symm.trans hp)).mp hT.2)
     split at hsym
     · next hk =>
       rw [Bool.and_eq_true] at hk
       cases hsym
       have hr : Own.VK c.names C .any v w' := Own.vk_sub (like_any hkk hk.2)
-        (Own.vk_mono (hle T) (fun _ => by simpa only [codesAt_all] using hle T) hT.2)
-      exact .inr ⟨[], trivial, v, w, he, hw, ⟨hT.1,
+        (Own.vk_mono hle (fun _ => by simpa only [codesAt_all] using hle) hT.2)
+      exact .inr ⟨bs, hctx, v, w, he, hw, ⟨(hE v).trans hT.1,
         (vk_own hp).mpr (vk_of_trV hS.data hKs hN w v w' B hk.1 hw hr hv')⟩,
         (vk_own hp).mpr (vk_of_trV hS.data hKs hN w v w' B hk.1 hw hr hv')⟩
     · split at hsym
@@ -845,12 +986,54 @@ theorem symRefs_ok (hp : C.Plain) (hO : O.Sound) {P Pq : Program} (hTW : O.Typin
         rw [Bool.and_eq_true] at hk
         cases hsym
         cases like_eq hk.2 hkk
-        obtain ⟨w1, h1, h2, h3⟩ := hasV_of_vk (CT' := CT) hO hTW hS.data hk.1 hw hBf hT.1
-          (Own.vk_mono (CT' := DCodes.all) (hle T)
-            (fun _ => by simpa only [codesAt_all] using hle T) hT.2) hv'
-        exact .inr ⟨[], trivial, v, w1, he.trans h3.symm, h2, ⟨hT.1, (vk_own hp).mpr (vk_allCodes h1)⟩,
+        obtain ⟨w1, h1, h2, h3⟩ := hasV_of_vk (CT' := CT) hO hTW hS.data hk.1 hw hBf ((hE v).trans hT.1)
+          (Own.vk_mono (CT' := DCodes.all) hle
+            (fun _ => by simpa only [codesAt_all] using hle) hT.2) hv'
+        exact .inr ⟨bs, hctx, v, w1, he.trans h3.symm, h2, ⟨(hE v).trans hT.1, (vk_own hp).mpr (vk_allCodes h1)⟩,
           (vk_own hp).mpr h1⟩
       · cases hsym
+
+/-- The typings of `symRefsIn` hold (`symRef_ok`). -/
+theorem symRefsIn_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
+    (hS : SigOk c.data c.sigs) {CF : Codes} (hvals : ValsOk c.data M c.vals) (hKs : AnyFields c.names)
+    {opn : Inox.Joined.Mng} {g : Id} {k : LK} {T : Ty} {ctx : List CVar} {bs E : List Binding}
+    (hG : G g = some (typingGB opn c.data O P c.names CF (.Env [] E) k T))
+    (hctx : CtxOk c.data O P c.names C CT M [] ctx bs)
+    (hE : ∀ v, O.has_type P (.Env [] bs) v T = O.has_type P (.Env [] E) v T)
+    (hle : CodesLe CF C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (cs : List SmtTerm) :
+    GHold c.data O P c.names C CT M (symRefsIn c cs g k T ctx) := by
+  intro Gs t ht
+  unfold symRefsIn at ht
+  simp only at ht
+  split at ht
+  swap
+  · cases ht
+  next hN =>
+  obtain ⟨cl, -, ht⟩ := List.mem_filterMap.mp ht
+  exact symRef_ok hO hTW hS hvals hKs hN hG hctx hE hle hcalls ht
+
+/-- The typings of `symRefs` hold, where the graph interprets the typing symbols by `typingGS`, that
+of each type `T` at the codes `CF T`. -/
+theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
+    (hS : SigOk c.data c.sigs) {CF : Ty → Codes}
+    (hvals : ValsOk c.data M c.vals) (hKs : AnyFields c.names)
+    {opn : Id → Inox.Joined.Mng}
+    (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
+      G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
+    (hle : ∀ T, CodesLe (CF T) C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (cs : List SmtTerm) :
+    GHold c.data O P c.names C CT M (symRefs c cs) := by
+  intro Gs t ht
+  unfold symRefs at ht
+  simp only at ht
+  split at ht
+  swap
+  · cases ht
+  next hN =>
+  obtain ⟨cl, -, ht⟩ := List.mem_filterMap.mp ht
+  obtain ⟨g, -, ht⟩ := List.exists_of_findSome?_eq_some ht
+  obtain ⟨⟨g1, k, T⟩, hf, ht⟩ := Option.bind_eq_some_iff.mp ht
+  exact symRef_ok hO hTW hS hvals hKs hN (hG _ _ _ _ hf) (ctx := []) (bs := []) trivial (fun _ => rfl) (hle T)
+    hcalls ht
 
 end Sound
 

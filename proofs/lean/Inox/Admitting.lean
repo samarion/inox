@@ -13,13 +13,13 @@ admits, and otherwise answers as the semantics defines. Where `a` admits equival
 (`EquivClosed`), it has the properties that the theorems take of their oracles: it is sound
 (`admitting_sound`), answers alike on equivalent values (`admitting_respects`), answers the
 extensional equalities as their definitions do (`admitting_extCoherent`), and answers the other
-questions as determined (`admitting_answered`), which with the closures admitted in a program is
+questions as determined (`admitting_typingDet`), which with the closures admitted in a program is
 `Oracle.TypingWF` there (`admitting_typingWF`).
 
 A definition of a question about a program consults the answers to questions about that program
 only (`Oracle.rhsWith_congr_at`). So the closures admitted in other programs don't change the
 answers about it: sound oracles that admit the same closures in a program determine the same
-answers about it (`detC_congr_at`), and give them (`Oracle.Answered.answer_congr`).
+answers about it (`detC_congr_at`), and give them (`Oracle.TypingDet.answer_congr`).
 -/
 
 namespace Inox.Semantics
@@ -34,7 +34,7 @@ def Question.program : Question → Program
   | .sigma_has_type P _ _ _ _ | .have_types P _ _ _ | .params_have_types P _ _ _
   | .all_have_type P _ _ _ | .bag_has_type P _ _ _ | .map_has_type P _ _ _ _
   | .assumption_holds P _ _ | .assumption_fails P _ _ | .prop_holds P _ _ | .prop_fails P _ _
-  | .fails P _ _ | .ext_equal P _ _ => P
+  | .fails P _ _ | .ext_equal P _ _ | .congruent P _ => P
 
 /-- Equivalent questions are about the same program. -/
 theorem sq_program {r r' : Question} (h : SQ r r') : r.program = r'.program := by
@@ -104,6 +104,128 @@ theorem value_fails_congr (h : AgreeAt P qa qa') (v : Value) :
   cases v <;> simp only [value_fails_with]
   exact h _ rfl
 
+section
+open Classical
+
+mutual
+theorem same_upto_with_congr (h : AgreeAt P qa qa') (n : Int) (a b : Value) :
+    same_upto_with O qa P n a b = same_upto_with O qa' P n a b := by
+  rw [same_upto_with.eq_def, same_upto_with.eq_def (qa := qa')]
+  by_cases hn : n ≤ 0
+  · simp only [hn, dite_true]
+  · simp only [hn, dite_false]
+    cases a <;> cases b <;> simp only
+    case neg.ClosureV.ClosureV ps bd cenv _ _ _ =>
+      have ih : ∀ x y, same_upto_with O qa P (n - 1) x y = same_upto_with O qa' P (n - 1) x y :=
+        fun x y => same_upto_with_congr h (n - 1) x y
+      have hp : ∀ n f vs, apply_with O qa P true n f vs = apply_with O qa' P true n f vs :=
+        fun n => apply_with_congr fun _ => eval_with_congr_at (fun _ => h.guard) _
+      have ht := fun env a b => h (.have_types P env a b) rfl
+      simp only [hp, ht, ih]
+    case neg.PropV.PropV =>
+      simp only [value_holds_congr h, value_fails_congr h]
+    case neg.TupleV.TupleV xs ys => simp only [all_same_upto_with_congr h n xs ys]
+    case neg.SetV.SetV xs _ ys =>
+      simp only [same_subset_with_congr h n xs ys, same_subset_with_congr h n ys xs]
+    case neg.BagV.BagV xs _ ys =>
+      simp only [same_counts_with_congr h n [] xs ys, same_counts_with_congr h n [] ys xs]
+    case neg.MapV.MapV xs d _ _ ys e =>
+      simp only [same_upto_with_congr h n d e, same_entries_of_with_congr h n [] xs ys e,
+        same_entries_of_with_congr h n [] ys xs d]
+    case neg.ADTV.ADTV c _ xs _ _ ys =>
+      simp only [all_same_upto_with_congr h n xs ys]
+termination_by (n.toNat, sizeOf a + sizeOf b, 0)
+
+theorem all_same_upto_with_congr (h : AgreeAt P qa qa') (n : Int) (xs ys : List Value) :
+    all_same_upto_with O qa P n xs ys = all_same_upto_with O qa' P n xs ys := by
+  match xs, ys with
+  | [], ys => cases ys <;> simp only [all_same_upto_with]
+  | _ :: _, [] => simp only [all_same_upto_with]
+  | x :: rest, y :: more =>
+    simp only [all_same_upto_with, same_upto_with_congr h n x y,
+      all_same_upto_with_congr h n rest more]
+termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
+
+theorem same_member_with_congr (h : AgreeAt P qa qa') (n : Int) (xs : List Value) (v : Value) :
+    same_member_with O qa P n xs v = same_member_with O qa' P n xs v := by
+  match xs with
+  | [] => simp only [same_member_with]
+  | x :: rest =>
+    simp only [same_member_with, same_upto_with_congr h n v x,
+      same_member_with_congr h n rest v]
+termination_by (n.toNat, sizeOf xs + sizeOf v, 0)
+
+theorem same_subset_with_congr (h : AgreeAt P qa qa') (n : Int) (xs ys : List Value) :
+    same_subset_with O qa P n xs ys = same_subset_with O qa' P n xs ys := by
+  match xs with
+  | [] => simp only [same_subset_with]
+  | x :: rest =>
+    simp only [same_subset_with, same_member_with_congr h n ys x,
+      same_subset_with_congr h n rest ys]
+termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
+
+theorem same_count_with_congr (h : AgreeAt P qa qa') (n : Int) (ys : List BagEntry) (v : Value) :
+    same_count_with O qa P n ys v = same_count_with O qa' P n ys v := by
+  match ys with
+  | [] => simp only [same_count_with]
+  | .BagEntry y k :: rest =>
+    simp only [same_count_with, same_upto_with_congr h n v y,
+      same_count_with_congr h n rest v]
+termination_by (n.toNat, sizeOf ys + sizeOf v, 0)
+
+theorem same_element_with_congr (h : AgreeAt P qa qa') (n : Int) (seen : List BagEntry) (x : Value) :
+    same_element_with O qa P n seen x = same_element_with O qa' P n seen x := by
+  match seen with
+  | [] => simp only [same_element_with]
+  | .BagEntry y k :: rest =>
+    simp only [same_element_with, same_upto_with_congr h n x y,
+      same_element_with_congr h n rest x]
+termination_by (n.toNat, sizeOf seen + sizeOf x, 0)
+
+theorem same_counts_with_congr (h : AgreeAt P qa qa') (n : Int) (seen xs ys : List BagEntry) :
+    same_counts_with O qa P n seen xs ys = same_counts_with O qa' P n seen xs ys := by
+  match xs with
+  | [] => simp only [same_counts_with]
+  | .BagEntry x k :: rest =>
+    simp only [same_counts_with, same_element_with_congr h n seen x,
+      same_count_with_congr h n rest x, same_count_with_congr h n ys x,
+      same_counts_with_congr h n (.BagEntry x k :: seen) rest ys]
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+
+theorem same_entry_with_congr (h : AgreeAt P qa qa') (n : Int) (ys : List MapEntry) (e k v : Value) :
+    same_entry_with O qa P n ys e k v = same_entry_with O qa' P n ys e k v := by
+  match ys with
+  | [] => simp only [same_entry_with, same_upto_with_congr h n v e]
+  | .MapEntry k2 v2 :: rest =>
+    simp only [same_entry_with, same_upto_with_congr h n k k2,
+      same_upto_with_congr h n v v2, same_entry_with_congr h n rest e k v]
+termination_by (n.toNat, sizeOf ys + sizeOf e + sizeOf k + sizeOf v, 0)
+
+theorem same_key_with_congr (h : AgreeAt P qa qa') (n : Int) (seen : List MapEntry) (k : Value) :
+    same_key_with O qa P n seen k = same_key_with O qa' P n seen k := by
+  match seen with
+  | [] => simp only [same_key_with]
+  | .MapEntry k2 v2 :: rest =>
+    simp only [same_key_with, same_upto_with_congr h n k k2,
+      same_key_with_congr h n rest k]
+termination_by (n.toNat, sizeOf seen + sizeOf k, 0)
+
+theorem same_entries_of_with_congr (h : AgreeAt P qa qa') (n : Int) (seen xs ys : List MapEntry)
+    (e : Value) :
+    same_entries_of_with O qa P n seen xs ys e = same_entries_of_with O qa' P n seen xs ys e := by
+  match xs with
+  | [] => simp only [same_entries_of_with]
+  | .MapEntry k v :: rest =>
+    simp only [same_entries_of_with, same_key_with_congr h n seen k,
+      same_entry_with_congr h n ys e k v,
+      same_entries_of_with_congr h n (.MapEntry k v :: seen) rest ys e]
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys + sizeOf e, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+end
+
+end
+
 theorem rhs_has_type_congr (h : AgreeAt P qa qa') (n : Nat) :
     ∀ (env : Env) (v : Value) (t : Ty), sizeOf env + sizeOf t < n →
       O.rhsWith qa (.has_type P env v t) = O.rhsWith qa' (.has_type P env v t) := by
@@ -133,8 +255,9 @@ theorem rhs_has_type_congr (h : AgreeAt P qa qa') (n : Nat) :
       have h10 := fun env a b => h (.all_have_type P env a b) rfl
       have h11 := fun env a b => h (.bag_has_type P env a b) rfl
       have h12 := fun env a b c => h (.map_has_type P env a b c) rfl
+      have h13 := fun f => h (.congruent P f) rfl
       obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
-      simp only [Oracle.rhsWith, hq, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12]
+      simp only [Oracle.rhsWith, hq, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13]
 
 /-- `simp` rewrites the propositions that the definitions decide with this. -/
 theorem decide_classical_congr {p q : Prop} (h : p = q) :
@@ -173,7 +296,8 @@ theorem Oracle.rhsWith_congr_at (h : AgreeAt P qa qa') {q : Question} (hq : q.pr
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
     simp only [Oracle.rhsWith, he, hc, hp, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9,
       value_holds_congr ha, value_fails_congr ha, all_hold_congr ha, some_holds_congr ha,
-      some_fails_congr ha, all_fail_congr ha, ext_member_congr ha, ext_subset_congr ha]
+      some_fails_congr ha, all_fail_congr ha, ext_member_congr ha, ext_subset_congr ha,
+      same_upto_with_congr ha, all_same_upto_with_congr ha]
 
 end
 
@@ -317,7 +441,7 @@ theorem wfc_congr_at (hO : O.SoundRest) (hO' : O'.SoundRest) (ha : O.admits P = 
 
 /-- Such oracles, whose answers are determined, answer the questions about `P` alike, but possibly
 the extensional equalities that aren't determined. -/
-theorem Oracle.Answered.answer_congr (hT : O.Answered) (hT' : O'.Answered) (hO : O.SoundRest)
+theorem Oracle.TypingDet.answer_congr (hT : O.TypingDet) (hT' : O'.TypingDet) (hO : O.SoundRest)
     (hO' : O'.SoundRest) (ha : O.admits P = O'.admits P) {q : Question} (hq : q.program = P)
     (hx : q.IsExt → O.WFC q) : O.answer q = O'.answer q := by
   by_cases hw : O.WFC q
@@ -330,7 +454,7 @@ theorem Oracle.Answered.answer_congr (hT : O.Answered) (hT' : O'.Answered) (hO :
     rw [Bool.not_eq_true] at h1 h2
     rw [h1, h2]
 
-theorem extGfp_congr_mp (hT : O.Answered) (hT' : O'.Answered) (hO : O.SoundRest)
+theorem extGfp_congr_mp (hT : O.TypingDet) (hT' : O'.TypingDet) (hO : O.SoundRest)
     (hO' : O'.SoundRest) (ha : O.admits P = O'.admits P) {q : Question} (hq : q.program = P)
     (h : extGfp O q) : extGfp O' q := by
   obtain ⟨S, hS, hq'⟩ := h
@@ -352,7 +476,7 @@ theorem extGfp_congr_mp (hT : O.Answered) (hT' : O'.Answered) (hO : O.SoundRest)
 
 /-- The variants of such oracles that answer the extensional equalities as their definitions do
 answer all the questions about `P` alike. -/
-theorem Oracle.Answered.extVariant_congr (hT : O.Answered) (hT' : O'.Answered) (hO : O.SoundRest)
+theorem Oracle.TypingDet.extVariant_congr (hT : O.TypingDet) (hT' : O'.TypingDet) (hO : O.SoundRest)
     (hO' : O'.SoundRest) (ha : O.admits P = O'.admits P) {q : Question} (hq : q.program = P) :
     O.extVariant.answer q = O'.extVariant.answer q := by
   have hopen : ExtOpen O q ↔ ExtOpen O' q :=
@@ -402,8 +526,8 @@ theorem base_withAdmits_respects : (Oracle.base.withAdmits a).Respects :=
 
 /-- The oracle with the answers that determination gives, before those to the extensional
 equalities that aren't determined. -/
-theorem detC_withAdmits_answered : ((Oracle.base.withAdmits a).withAnswers
-    ((Oracle.base.withAdmits a).detCAnswer SQ)).Answered := by
+theorem detC_withAdmits_typingDet : ((Oracle.base.withAdmits a).withAnswers
+    ((Oracle.base.withAdmits a).detCAnswer SQ)).TypingDet := by
   have hrhs := rhs_sq (Oracle.withAdmits_soundRest (a := a) Oracle.base_soundRest)
     (base_withAdmits_respects ha)
   constructor
@@ -424,24 +548,24 @@ theorem detC_withAdmits_answered : ((Oracle.base.withAdmits a).withAnswers
 
 /-- The oracle answers equivalent questions alike, and the questions but extensional equalities as
 determined. -/
-theorem admitting_answered : (admitting a).Answered := (detC_withAdmits_answered ha).extVariant
+theorem admitting_typingDet : (admitting a).TypingDet := (detC_withAdmits_typingDet ha).extVariant
 
 theorem admitting_sound : (admitting a).Sound :=
-  (admitting_answered ha).toSound admitting_soundRest
+  (admitting_typingDet ha).toSound admitting_soundRest
 
 /-- The oracle answers the extensional equalities as their definitions do. -/
 theorem admitting_extCoherent : (admitting a).ExtCoherent :=
-  (detC_withAdmits_answered ha).extVariant_extCoherent
+  (detC_withAdmits_typingDet ha).extVariant_extCoherent
 
 theorem admitting_typingWF {P : Program} (hP : ∀ t v, a P t v = true) :
     (admitting a).TypingWF P where
-  toAnswered := admitting_answered ha
-  admits := hP
+  toTypingDet := admitting_typingDet ha
+  admits_iff := Oracle.admits_iff_of_all (O := admitting a) hP
 
 /-- The oracle answers alike on equivalent values. -/
 theorem admitting_respects : (admitting a).Respects := by
   have h := base_withAdmits_respects ha
-  have hr := (admitting_answered ha).respecting
+  have hr := (admitting_typingDet ha).respecting
   refine ⟨h.value_eq, h.set_contains, h.subset, h.bag_get, h.map_get, h.resolve, h.resolve_all,
     fun P env p env2 q => ?_, h.admits⟩
   simp only [respects_assumption, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
@@ -457,19 +581,19 @@ theorem admitting_respects : (admitting a).Respects := by
 oracle that the theorems about certificates are stated with. -/
 theorem admitting_answer_intended {P : Program} (hP : ∀ t v, a P t v = true) {q : Question}
     (hq : q.program = P) : (admitting a).answer q = Oracle.intended.extVariant.answer q :=
-  (detC_withAdmits_answered ha).extVariant_congr (Oracle.intended_typingWF P).toAnswered
+  (detC_withAdmits_typingDet ha).extVariant_congr (Oracle.intended_typingWF P).toTypingDet
     (Oracle.soundRest_withAnswers (Oracle.withAdmits_soundRest Oracle.base_soundRest) _)
     Oracle.intended_sound.toSoundRest
-    (funext fun t => funext fun v => (hP t v).trans ((Oracle.intended_typingWF P).admits t v).symm)
+    (funext fun t => funext fun v => (hP t v).trans (Oracle.intended_admits P t v).symm)
     hq
 
 /-- The oracle answers the questions about a program as any other that admits the same closures
 there and has the same properties, but possibly the extensional equalities that aren't
 determined. -/
-theorem admitting_answer {O : Oracle} (hO : O.Sound) (hT : O.Answered) {P : Program}
+theorem admitting_answer {O : Oracle} (hO : O.Sound) (hT : O.TypingDet) {P : Program}
     (hP : a P = O.admits P) {q : Question} (hq : q.program = P) (hx : q.IsExt → O.WFC q) :
     (admitting a).answer q = O.answer q :=
-  (hT.answer_congr (admitting_answered ha) hO.toSoundRest admitting_soundRest hP.symm hq hx).symm
+  (hT.answer_congr (admitting_typingDet ha) hO.toSoundRest admitting_soundRest hP.symm hq hx).symm
 
 end
 

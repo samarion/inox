@@ -102,24 +102,28 @@ def extSubLow (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr �
 
 /-- The expressions of the query that a proposition is lowered to whose values follow from the
 reading `QH` where they have no equality of function values: negations, conjunctions where they
-are positive, and the other expressions. -/
+are positive, implications where they are negative, whose premises hold, and the other
+expressions. -/
 def evalShape : Bool → Expr → Bool
   | pos, .Not a => evalShape (!pos) a
   | false, .And es => es.attach.all fun ⟨e, _⟩ => evalShape false e && evalShape true e
   | pos, .And es => pos && es.attach.all fun ⟨e, _⟩ => evalShape pos e
   | false, .Or es => es.attach.all fun ⟨e, _⟩ => evalShape false e
   | pos, .Implies (.BooleanLiteral true) b => evalShape pos b
-  | _, .Implies _ _ => false
+  | false, .Implies _ b => evalShape false b
+  | true, .Implies _ _ => false
   | _, _ => true
 
 /-- The contexts in which `plowP` reads propositions: the lowering of the variables in scope (`Γ`),
-and the context under a binding of a variable to a value (`ext`), if there is one. -/
+the context under a binding of a variable to a value (`ext`), if there is one, and the expressions
+of the query that are of the type of the Booleans (`bq`). -/
 structure PCtx (C : Type) where
   Γ : C → Id → Option (Expr × LK)
   ext : C → Id → Expr → Option C
+  bq : Expr → Bool := Inox.Bridge.boolQ
 
 /-- The contexts that are the lowerings of the variables, with no binding. -/
-def PCtx.plain : PCtx (Id → Option (Expr × LK)) := ⟨id, fun _ _ _ => none⟩
+def PCtx.plain : PCtx (Id → Option (Expr × LK)) := { Γ := id, ext := fun _ _ _ => none }
 
 /-- A condition of the query that holds: `true`, or one that `Gd` says holds. -/
 def gdT (Gd : Expr → Bool) : Expr → Bool
@@ -145,7 +149,7 @@ fuel):
 
 Where the query evaluates these forms, `evalShape` of their parts says that their values follow
 from what they are lowered from. -/
-def wrapLow {C : Type} (H : Expr → Expr → Bool) (Gd : Expr → Bool)
+def wrapLow {C : Type} (bq : Expr → Bool) (H : Expr → Expr → Bool) (Gd : Expr → Bool)
     (recP recN : C → Expr → Expr → Bool) (ext : Id → Expr → Option C) (γ : C)
     (pos : Bool) (e e' : Expr) : Bool :=
   let rec' := if pos then recP else recN
@@ -171,7 +175,7 @@ def wrapLow {C : Type} (H : Expr → Expr → Bool) (Gd : Expr → Bool)
         evalShape true c' && evalShape false c' && evalShape pos a' && evalShape pos b'
     | _ => false
   | .PropEquals a b => match e' with
-    | .Equals a' b' => Inox.Bridge.boolQ a' && recP γ a a' && recN γ a a' && recP γ b b' && recN γ b b' &&
+    | .Equals a' b' => bq a' && recP γ a a' && recN γ a a' && recP γ b b' && recN γ b b' &&
         evalShape true a' && evalShape false a' && evalShape true b' && evalShape false b'
     | _ => false
   | _ => false
@@ -217,8 +221,10 @@ def plowP {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Boo
       H γ (.PropOr ps) (.Implies (.BooleanLiteral true) (.Or ps'))
   | _ + 1, γ, .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (FkP γ) a s a' s'
   | _ + 1, γ, .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (FkP γ) s1 s2 s1' s2'
-  | n + 1, γ, e, e' => H γ e e' ||
-    wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ true e e' ||
+  -- `true`, which holds whatever the proposition: the query weakens it, such as a quantifier
+  -- that the solver drops
+  | n + 1, γ, e, e' => (e' matches .BooleanLiteral true) || H γ e e' ||
+    wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ true e e' ||
     -- the negation of an expression whose values are Booleans (`Bl`), as what its Boolean
     -- negation is lowered to
     match e with
@@ -253,7 +259,7 @@ def plowN {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Boo
   | _ + 1, γ, .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (FkN γ) a s a' s'
   | _ + 1, γ, .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (FkN γ) s1 s2 s1' s2'
   | n + 1, γ, e, e' => HF γ e e' ||
-    wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ false e e' ||
+    wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ false e e' ||
     match e with
     | .PropNot p => Bl p && HF γ (.Not p) e'
     | _ => false
@@ -287,8 +293,8 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
       ∀ e ∈ ps', evalShape true e = true ∧ evalShape false e = true) ∨
     (∃ a s a' s', p = .ExtElementOfSet a s ∧ p' = .ElementOfSet a' s' ∧ extMemLow S (X.Γ γ) (FkP γ) a s a' s' = true) ∨
     (∃ s1 s2 s1' s2', p = .ExtSubsetOf s1 s2 ∧ p' = .SubsetOf s1' s2' ∧ extSubLow S (X.Γ γ) (FkP γ) s1 s2 s1' s2' = true) ∨
-    H γ p p' = true ∨
-    wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ
+    p' = .BooleanLiteral true ∨ H γ p p' = true ∨
+    wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ
       true p p' = true := by
   unfold plowP at h
   split at h
@@ -299,7 +305,7 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with (h | h) | ⟨hb, h⟩
     · exact .inr (.inl ⟨_, _, rfl, rfl, h⟩)
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))))
     · exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, rfl, hb, h⟩)))))
   · exact .inr (.inr (.inl ⟨_, _, rfl, rfl, h⟩))
   · rcases Bool.or_eq_true_iff.mp h with h | h
@@ -315,7 +321,7 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
     rcases h with ⟨⟨h1, h2⟩, h3⟩ | h
     · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl
         ⟨_, _, .inr ⟨_, _, rfl, rfl⟩, .inl rfl, h1, h2, h3⟩))))))
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))))
   · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
     obtain ⟨hl, hr⟩ := h
     refine .inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, hl, ?_⟩))))
@@ -326,17 +332,20 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
   · simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
     rcases h with ⟨⟨h1, h2⟩, h3⟩ | h
     · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, .inl rfl, .inl rfl, h1, h2, h3⟩))))))
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))))
   · simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
     rcases h with ⟨⟨h1, h2⟩, h3⟩ | h
     · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, .inl rfl, .inr rfl, h1, h2, h3⟩))))))
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))))
   · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h⟩)))))))
   · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h⟩))))))))
   · simp only [Bool.or_eq_true] at h
-    rcases h with (h | h) | h
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr h)))))))))
+    rcases h with ((hl | h) | h) | h
+    · split at hl
+      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl rfl)))))))))
+      · cases hl
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr h))))))))))
     · split at h
       · simp only [Bool.and_eq_true] at h
         exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, rfl, h.1, h.2⟩)))))
@@ -362,7 +371,7 @@ theorem plowN_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
     (∃ s1 s2 s1' s2', p = .ExtSubsetOf s1 s2 ∧ p' = .SubsetOf s1' s2' ∧ extSubLow S (X.Γ γ) (FkN γ) s1 s2 s1' s2' = true) ∨
     HF γ p p' = true ∨
     (∃ a, p = .PropNot a ∧ Bl a = true ∧ HF γ (.Not a) p' = true) ∨
-    wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ
+    wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ
       false p p' = true := by
   unfold plowN at h
   split at h
@@ -401,10 +410,15 @@ theorem evalShape_or {es : List Expr} (h : evalShape false (.Or es) = true) :
   simp only [evalShape, List.all_eq_true] at h
   exact h ⟨e, he⟩ (List.mem_attach _ _)
 
-theorem evalShape_implies {pos : Bool} {l r : Expr} (h : evalShape pos (.Implies l r) = true) :
-    l = .BooleanLiteral true ∧ evalShape pos r = true := by
+theorem evalShape_implies {l r : Expr} (h : evalShape true (.Implies l r) = true) :
+    l = .BooleanLiteral true ∧ evalShape true r = true := by
   cases l <;> try simp [evalShape] at h
   case BooleanLiteral b => cases b <;> simp_all [evalShape]
+
+theorem evalShape_impliesN {l r : Expr} (h : evalShape false (.Implies l r) = true) :
+    evalShape false r = true := by
+  unfold evalShape at h
+  split at h <;> simp_all
 
 theorem evalShape_and {es : List Expr} (h : evalShape true (.And es) = true) :
     ∀ e ∈ es, evalShape true e = true := by
@@ -493,6 +507,15 @@ theorem feval_implies_true {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {
   rw [fevalA]
   simp only [feval_boolA, h]
   rw [fevalA]
+  simp
+
+/-- An implication whose premise holds evaluates as its conclusion. -/
+theorem feval_implies_ok {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {g b : Expr} {c : Bool} (hg : feval G O P fuel env g = .Ok (.BoolV true))
+    (h : feval G O P fuel env b = .Ok (.BoolV c)) :
+    feval G O P fuel env (.Implies g b) = .Ok (.BoolV c) := by
+  rw [fevalA]
+  simp only [feval_boolA, h, hg]
   simp
 
 /-- An implication that doesn't hold has a premise that holds and a conclusion that doesn't. -/
@@ -824,9 +847,8 @@ theorem ph_implies {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.Bo
 theorem nf_implies {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.BoolV true))
     (h : NF O G Pq D Sq Γq env' m b) : NF O G Pq D Sq Γq env' m (.Implies g b) :=
   ⟨.imp (.bool hg) h.1, fun hf hs => by
-    obtain ⟨rfl, hs'⟩ := evalShape_implies hs
     simp only [hasFnEq, Bool.or_eq_false_iff] at hf
-    exact feval_implies_true (h.2 hf.2 hs')⟩
+    exact feval_implies_ok hg (h.2 hf.2 (evalShape_impliesN hs))⟩
 
 theorem ph_iteT {m : Int} {c a b : Expr} (hc : PH O G Pq D Sq Γq env' m c)
     (hsc : evalShape true c = true) (ha : PH O G Pq D Sq Γq env' m a)
@@ -856,43 +878,43 @@ theorem nf_iteF {m : Int} {c a b : Expr} (hc : NF O G Pq D Sq Γq env' m c)
     simp only [hasFnEq, Bool.or_eq_false_iff] at hf
     exact feval_ite_ok (t := false) (hc.2 hf.1.1 hsc) (hb.2 hf.2 hsb)⟩
 
-theorem ph_eqT (hO : O.Sound) {m : Int} {a b : Expr} (hq : Inox.Bridge.boolQ a = true)
+theorem ph_eqT (hO : O.Sound) {m : Int} {a b : Expr} (hq : tyE D Sq Γq a = .BooleanType)
     (ha : PH O G Pq D Sq Γq env' m a) (hsa : evalShape true a = true)
     (hb : PH O G Pq D Sq Γq env' m b) (hsb : evalShape true b = true) :
     PH O G Pq D Sq Γq env' m (.Equals a b) :=
-  ⟨.eqT (boolQ_tyE hq) ha.1 hb.1, fun hf _ => by
-    simp only [hasFnEq, hq, Bool.true_and, Bool.or_eq_false_iff] at hf
+  ⟨.eqT hq ha.1 hb.1, fun hf _ => by
+    simp only [hasFnEq, hq, boolTyE, Bool.true_and, Bool.or_eq_false_iff] at hf
     simpa using feval_eq_bools hO (ha.2 hf.2.1 hsa) (hb.2 hf.2.2 hsb)⟩
 
-theorem ph_eqF (hO : O.Sound) {m : Int} {a b : Expr} (hq : Inox.Bridge.boolQ a = true)
+theorem ph_eqF (hO : O.Sound) {m : Int} {a b : Expr} (hq : tyE D Sq Γq a = .BooleanType)
     (ha : NF O G Pq D Sq Γq env' m a) (hsa : evalShape false a = true)
     (hb : NF O G Pq D Sq Γq env' m b) (hsb : evalShape false b = true) :
     PH O G Pq D Sq Γq env' m (.Equals a b) :=
-  ⟨.eqF (boolQ_tyE hq) ha.1 hb.1, fun hf _ => by
-    simp only [hasFnEq, hq, Bool.true_and, Bool.or_eq_false_iff] at hf
+  ⟨.eqF hq ha.1 hb.1, fun hf _ => by
+    simp only [hasFnEq, hq, boolTyE, Bool.true_and, Bool.or_eq_false_iff] at hf
     simpa using feval_eq_bools hO (ha.2 hf.2.1 hsa) (hb.2 hf.2.2 hsb)⟩
 
-theorem nf_neTF (hO : O.Sound) {m : Int} {a b : Expr} (hq : Inox.Bridge.boolQ a = true)
+theorem nf_neTF (hO : O.Sound) {m : Int} {a b : Expr} (hq : tyE D Sq Γq a = .BooleanType)
     (ha : PH O G Pq D Sq Γq env' m a) (hsa : evalShape true a = true)
     (hb : NF O G Pq D Sq Γq env' m b) (hsb : evalShape false b = true) :
     NF O G Pq D Sq Γq env' m (.Equals a b) :=
-  ⟨.neTF (boolQ_tyE hq) ha.1 hb.1, fun hf _ => by
-    simp only [hasFnEq, hq, Bool.true_and, Bool.or_eq_false_iff] at hf
+  ⟨.neTF hq ha.1 hb.1, fun hf _ => by
+    simp only [hasFnEq, hq, boolTyE, Bool.true_and, Bool.or_eq_false_iff] at hf
     simpa using feval_eq_bools hO (ha.2 hf.2.1 hsa) (hb.2 hf.2.2 hsb)⟩
 
-theorem nf_neFT (hO : O.Sound) {m : Int} {a b : Expr} (hq : Inox.Bridge.boolQ a = true)
+theorem nf_neFT (hO : O.Sound) {m : Int} {a b : Expr} (hq : tyE D Sq Γq a = .BooleanType)
     (ha : NF O G Pq D Sq Γq env' m a) (hsa : evalShape false a = true)
     (hb : PH O G Pq D Sq Γq env' m b) (hsb : evalShape true b = true) :
     NF O G Pq D Sq Γq env' m (.Equals a b) :=
-  ⟨.neFT (boolQ_tyE hq) ha.1 hb.1, fun hf _ => by
-    simp only [hasFnEq, hq, Bool.true_and, Bool.or_eq_false_iff] at hf
+  ⟨.neFT hq ha.1 hb.1, fun hf _ => by
+    simp only [hasFnEq, hq, boolTyE, Bool.true_and, Bool.or_eq_false_iff] at hf
     simpa using feval_eq_bools hO (ha.2 hf.2.1 hsa) (hb.2 hf.2.2 hsb)⟩
 
 theorem max_le_l {N1 N2 m : Int} (h : max N1 N2 ≤ m) : N1 ≤ m := le_trans (le_max_left _ _) h
 theorem max_le_r {N1 N2 m : Int} (h : max N1 N2 ≤ m) : N2 ≤ m := le_trans (le_max_right _ _) h
 
 section WrapSound
-variable {A : Asm} {f : Int} {H : Expr → Expr → Bool} {C : Type} {Inv : C → Env → Prop}
+variable {A : Asm} {f : Int} {H : Expr → Expr → Bool} {C : Type} {Inv : C → Env → Prop} {bq : Expr → Bool}
   {recP recN : C → Expr → Expr → Bool} {ext : Id → Expr → Option C} {γ : C}
   (hO : O.Sound) (hAL : Inox.FLocal.ALocal A)
   (hB : ∀ e e', H e e' = true →
@@ -938,7 +960,8 @@ theorem wrapLow_ite {c a b c' a' b' : Expr} {t r : Bool}
 
 /-- `wrapLow` is sound: where `ftruth` says that `e` holds (`r`) or fails (`!r`), the expression
 `e'` that it lowers `e` to holds in the reading `QH`, or doesn't in the reading `QF`. -/
-theorem wrapLow_sound (r : Bool) {e e' : Expr} (h : wrapLow H Gd recP recN ext γ r e e' = true)
+theorem wrapLow_sound (r : Bool) {e e' : Expr} (hbq : ∀ e, bq e = true → tyE D Sq Γq e = .BooleanType)
+    (h : wrapLow bq H Gd recP recN ext γ r e e' = true)
     (hh : ftruthA A Gs O P f env e = .Ok r) :
     ∃ N, ∀ m, N ≤ m → (if r then PH O G Pq D Sq Γq env' m e' else NF O G Pq D Sq Γq env' m e') := by
   have ihR' : ∀ δ E, Inv δ E → ∀ p p', (if r then recP else recN) δ p p' = true →
@@ -1061,16 +1084,16 @@ theorem wrapLow_sound (r : Bool) {e e' : Expr} (h : wrapLow H Gd recP recN ext �
         cases s <;> cases t <;> cases r <;> simp at hst <;> simp only [ite_true, ite_false, Bool.false_eq_true]
         · obtain ⟨N1, h1⟩ := ihN γ env hInv a a' haN hs
           obtain ⟨N2, h2⟩ := ihN γ env hInv b b' hbN ht
-          exact ⟨max N1 N2, fun m hm => ph_eqF hO hq (h1 m (max_le_l hm)) hsa' (h2 m (max_le_r hm)) hsb'⟩
+          exact ⟨max N1 N2, fun m hm => ph_eqF hO (hbq _ hq) (h1 m (max_le_l hm)) hsa' (h2 m (max_le_r hm)) hsb'⟩
         · obtain ⟨N1, h1⟩ := ihN γ env hInv a a' haN hs
           obtain ⟨N2, h2⟩ := ihP γ env hInv b b' hbP ht
-          exact ⟨max N1 N2, fun m hm => nf_neFT hO hq (h1 m (max_le_l hm)) hsa' (h2 m (max_le_r hm)) hsb⟩
+          exact ⟨max N1 N2, fun m hm => nf_neFT hO (hbq _ hq) (h1 m (max_le_l hm)) hsa' (h2 m (max_le_r hm)) hsb⟩
         · obtain ⟨N1, h1⟩ := ihP γ env hInv a a' haP hs
           obtain ⟨N2, h2⟩ := ihN γ env hInv b b' hbN ht
-          exact ⟨max N1 N2, fun m hm => nf_neTF hO hq (h1 m (max_le_l hm)) hsa (h2 m (max_le_r hm)) hsb'⟩
+          exact ⟨max N1 N2, fun m hm => nf_neTF hO (hbq _ hq) (h1 m (max_le_l hm)) hsa (h2 m (max_le_r hm)) hsb'⟩
         · obtain ⟨N1, h1⟩ := ihP γ env hInv a a' haP hs
           obtain ⟨N2, h2⟩ := ihP γ env hInv b b' hbP ht
-          exact ⟨max N1 N2, fun m hm => ph_eqT hO hq (h1 m (max_le_l hm)) hsa (h2 m (max_le_r hm)) hsb⟩
+          exact ⟨max N1 N2, fun m hm => ph_eqT hO (hbq _ hq) (h1 m (max_le_l hm)) hsa (h2 m (max_le_r hm)) hsb⟩
       · cases h
     · cases h
 
@@ -1121,7 +1144,9 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
   -- the context of a binding is that of the environment that binds the variable to its value
   (hExt : ∀ γ env x v γ' w, Inv γ env → X.ext γ x v = some γ' →
     fevalA A Gs O P f env v = .Ok w → Inv γ' (env_bind env x w))
-include hL hB hBA hEqP hEqN hBl hHF hO hMem hSub hAL hGd hExt
+  -- the expressions of `bq` are of the type of the Booleans
+  (hX : ∀ e, X.bq e = true → tyE D Sq Γq e = .BooleanType)
+include hL hB hBA hEqP hEqN hBl hHF hO hMem hSub hAL hGd hExt hX
 
 /-- The lowering of propositions is sound: where `ftruth` says that a proposition holds, the
 expression of the query that `plowP` lowers it to holds in the reading `QH`, and where it says
@@ -1318,7 +1343,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ |
         ⟨l, r, l', r', rfl, rfl, hl, hr⟩ | ⟨a, rfl, hbl, hq⟩ |
         ⟨ps, ps', hp, hp', hP0, hN0, hsh⟩ | ⟨a, s, a', s', rfl, rfl, hq⟩ |
-        ⟨s1, s2, s1', s2', rfl, rfl, hq⟩ | hq | hq
+        ⟨s1, s2, s1', s2', rfl, rfl, hq⟩ | rfl | hq | hq
       · -- an extensional equality that holds
         unfold extLow at hq
         split at hq
@@ -1441,11 +1466,15 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         obtain ⟨N, hN⟩ := extSubLow_eval (fun e e' k h => hL e e' k (.inl h))
           (fun k a a' A xs s' B ys t' m h => hSub γ k a a' A xs s' B ys t' m (.inl h)) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
+      · -- `true`
+        have ht : ∀ m, feval G O Pq m env' (.BooleanLiteral true) = .Ok (.BoolV true) := fun m => by
+          rw [fevalA]
+        exact ⟨0, fun m _ => ⟨.bool (ht m), fun _ _ => ht m⟩⟩
       · -- a Boolean expression
         obtain ⟨N, hN⟩ := hB' _ _ hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- under an assumption, a binding or a conditional, or an equivalence
-        simpa using wrapLow_sound hO hAL hB' (hBA γ env hInv) hGd hInv (fun x v γ' w => hExt γ env x v γ' w hInv) ihP' ihN' true hq hh
+        simpa using wrapLow_sound hO hAL hB' (hBA γ env hInv) hGd hInv (fun x v γ' w => hExt γ env x v γ' w hInv) ihP' ihN' true hX hq hh
     have hN : ∀ p p', plowN S X H HF Bl Gd FkP FkN (n + 1) γ p p' = true →
         ftruthA A Gs O P f env p = .Ok false →
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p' := by
@@ -1465,7 +1494,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           rcases he with rfl | rfl
           · exact (h1 m (le_trans (le_max_left _ _) hm)).1
           · exact (h2 m (le_trans (le_max_right _ _) hm)).1
-        · obtain ⟨-, hs⟩ := evalShape_implies hs
+        · have hs := evalShape_impliesN hs
           simp only [evalShape, List.all_eq_true] at hs
           have hf' := hasFnEq_and (es := [l', r']) (by simpa [hasFnEq] using hf)
           exact feval_implies_true (feval_or2_false
@@ -1513,7 +1542,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         · exact ⟨N, hor⟩
         · refine ⟨N, fun m hm => ⟨.imp (.bool (by rw [fevalA])) (hor m hm).1, fun hf hs => ?_⟩⟩
           exact feval_implies_true ((hor m hm).2 (by simpa [hasFnEq] using hf)
-            (evalShape_implies hs).2)
+            (evalShape_impliesN hs))
       · -- an extensional membership that doesn't hold
         obtain ⟨N, hN⟩ := extMemLow_eval (fun e e' k h => hL e e' k (.inr h))
           (fun k a a' v v' A xs s' m h => hMem γ k a a' v v' A xs s' m (.inr h)) hq hh
@@ -1536,7 +1565,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         · cases hh
         · cases hh
       · -- under an assumption, a binding or a conditional, or an equivalence
-        simpa using wrapLow_sound hO hAL hB' (hBA γ env hInv) hGd hInv (fun x v γ' w => hExt γ env x v γ' w hInv) ihP' ihN' false hq hh
+        simpa using wrapLow_sound hO hAL hB' (hBA γ env hInv) hGd hInv (fun x v γ' w => hExt γ env x v γ' w hInv) ihP' ihN' false hX hq hh
       · -- an extensional equality that doesn't hold
         unfold extLowN at hq
         split at hq

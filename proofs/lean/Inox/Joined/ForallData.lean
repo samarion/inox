@@ -125,7 +125,7 @@ theorem leafTy_up (hO : O.Sound) {T T' : Ty} {k : LK} (hk : leafTy T = some (T',
     cases w <;> simp [primOf, keptTy, prim_has_type] at h
     obtain ⟨⟨rfl, rfl⟩, h⟩ := h
     rw [show pow2 16 = 65536 by simp [pow2_eq_pow]] at h
-    refine ⟨.CharV _, ?_, .char h, _, rfl, rfl⟩
+    refine ⟨.CharV _, ?_, .char h, _, rfl, rfl, by decide, h.1, h.2⟩
     rw [hO.has_type _ _ _ _ (by wf_leaf)]
     simpa [prim_has_type] using h
   · cases hk
@@ -155,7 +155,8 @@ theorem leafTy_up (hO : O.Sound) {T T' : Ty} {k : LK} (hk : leafTy T = some (T',
       rw [has_type_kept hO (by simpa [keptTy] using hw)] at h
       cases w <;> simp [primOf, keptTy, prim_has_type] at h
       obtain ⟨-, ⟨rfl, rfl⟩, h0, h1⟩ := h
-      refine ⟨.BVV true _ _, ?_, .sbv ⟨hw, h0, by rwa [pow2_eq_pow] at h1⟩, _, rfl, rfl⟩
+      have hb : BvOk _ _ := ⟨hw, h0, by rwa [pow2_eq_pow] at h1⟩
+      refine ⟨.BVV true _ _, ?_, .sbv hb, _, rfl, rfl, hb⟩
       rw [hO.has_type _ _ _ _ (by wf_leaf)]
       simp [prim_has_type, h0, h1]
     · cases hk

@@ -114,20 +114,44 @@ theorem clsVal_of_nodup {d k w : Value} : ∀ {es : List MapEntry}, (map_keys es
       have : ¬ canonD a = canonD k := by rwa [ha, hk]
       simpa [keyCls, entryKey, this] using ih
 
-/-- Values of the kind of a type of `injKeyTy` that are one SMT value are the same. -/
-theorem injKey_trV {D : List Data} {A : Ty} (hA : injKeyTy A = true) {p : PK} (hp : p.ty = erase A)
-    {a b : Value} (ha : p.ofV a) (hb : p.ofV b) (h : trV D a = trV D b) : a = b := by
-  cases A <;> simp only [injKeyTy, Bool.false_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hA <;>
-    simp only [erase] at hp <;> cases p <;> simp only [PK.ty, reduceCtorEq] at hp
-  all_goals
-    obtain ⟨_, rfl⟩ := ha
-    obtain ⟨_, rfl⟩ := hb
+/-- A reduced fraction is that of a rational number. -/
+theorem rat_of_ok {n d : Int} (h : RealOk n d) : ∃ q : ℚ, n = q.num ∧ d = q.den := by
+  obtain ⟨h0, hg⟩ := h
+  have ha : Inox.Semantics.abs n = (n.natAbs : Int) := by
+    unfold Inox.Semantics.abs; split <;> omega
+  have hd : d = (d.toNat : Int) := by omega
+  rw [ha, hd, Inox.Bridge.gcd_nat] at hg
+  exact ⟨⟨n, d.toNat, by omega, by exact_mod_cast hg⟩, rfl, hd⟩
+
+/-- Primitive values of a kind that are one SMT value are the same. -/
+theorem ofV_trV_inj {D : List Data} {p : PK} {a b : Value} (ha : p.ofV a) (hb : p.ofV b)
+    (h : trV D a = trV D b) : a = b := by
+  cases p with
+  | real =>
+    obtain ⟨n, d, rfl, hn⟩ := ha
+    obtain ⟨n', d', rfl, hn'⟩ := hb
+    obtain ⟨q, rfl, rfl⟩ := rat_of_ok hn
+    obtain ⟨q', rfl, rfl⟩ := rat_of_ok hn'
+    simp only [trV, ratOf_num_den, SmtValue.Real.injEq] at h
+    rw [show q = q' by simpa [SmtEval.native_rat_to_real] using h]
+  | str =>
+    obtain ⟨xs, rfl, hx⟩ := ha
+    obtain ⟨ys, rfl, hy⟩ := hb
+    simp only [trV, SmtValue.Seq.injEq] at h
+    rw [str_inj xs ys hx hy h]
+  | bv s w =>
+    obtain ⟨x, rfl, -⟩ := ha
+    obtain ⟨y, rfl, -⟩ := hb
+    simp_all [trV]
+  | _ =>
+    obtain ⟨x, rfl⟩ := ha
+    obtain ⟨y, rfl⟩ := hb
     simp_all [trV]
 
 /-- Maps of primitive keys and values that are lowered to maps of one SMT value have one normal
 form. -/
 theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {ss : List ADTSort}
-    {K : CMap} {C : Codes} {CT CT' : DCodes} {E F : Ty} (hE : injKeyTy E = true)
+    {K : CMap} {C : Codes} {CT CT' : DCodes} {E F : Ty} (hE : primKeyTy E = true)
     (hF : primElTy F = true) {p q : PK} (hp : p.ty = erase E) {A0 B0 : Option Ty}
     {A B A' B' : Ty} {xs ys : List MapEntry} {d e u' v' : Value}
     (hx : ∀ a b, MapEntry.MapEntry a b ∈ xs → OfTy cs ss E a ∧ OfTy cs ss F b)
@@ -141,18 +165,21 @@ theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {
   obtain ⟨a2, b2, vs, d2, rfl⟩ : ∃ a b es d, v' = .MapV a b es d := by
     cases v' <;> simp only [VK] at h2; exact ⟨_, _, _, _, rfl⟩
   replace h1 := lookRel_of_prims (PK.lk_primLike p) (PK.lk_primLike q)
-    (fun a b hm => ⟨(primEl_val (primKeyTy_spec (injKeyTy_prim hE)).1 (hx a b hm).1).2.1,
+    (fun a b hm => ⟨(primEl_val (primKeyTy_spec hE).1 (hx a b hm).1).2.1,
       (primEl_val hF (hx a b hm).2).2.1⟩) (primEl_val hF hd).2.1 h1
   replace h2 := lookRel_of_prims (PK.lk_primLike p) (PK.lk_primLike q)
-    (fun a b hm => ⟨(primEl_val (primKeyTy_spec (injKeyTy_prim hE)).1 (hy a b hm).1).2.1,
+    (fun a b hm => ⟨(primEl_val (primKeyTy_spec hE).1 (hy a b hm).1).2.1,
       (primEl_val hF (hy a b hm).2).2.1⟩) (primEl_val hF he).2.1 h2
   simp only [trV, SmtValue.Map.injEq] at h
-  have hE' := (primKeyTy_spec (injKeyTy_prim hE)).1
+  have hE' := (primKeyTy_spec hE).1
   have hpE : ∀ {a : Value}, OfTy cs ss E a → p.ofV a := by
     intro a ha
-    cases E <;> simp only [injKeyTy, Bool.false_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hE <;>
-      simp only [erase] at hp <;> cases p <;> simp only [PK.ty, reduceCtorEq] at hp <;>
-      cases ha <;> simp_all [PK.ofV]
+    cases ha <;> simp only [primKeyTy, primElTy, Bool.false_eq_true] at hE <;>
+      simp only [erase] at hp <;> cases p <;> simp only [PK.ty, reduceCtorEq] at hp
+    case real h => obtain ⟨q, rfl, rfl⟩ := h; exact ⟨_, _, rfl, rat_canon q⟩
+    case str h => exact ⟨_, rfl, h⟩
+    case bv h _ _ => cases hp; exact ⟨_, rfl, h⟩
+    all_goals exact ⟨_, rfl⟩
   have ke : ∀ {CT : DCodes}, KeepsD (fun x x' => VK K C p.lk x x' CT) := by
     intro CT a a' b b' _ _ ha hb
     rw [(vk_pk.mp ha).2, (vk_pk.mp hb).2]
@@ -175,7 +202,7 @@ theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {
       obtain ⟨c, -, hc, -⟩ := hr.2.2.1 b (mem_entryKeys hzm)
       obtain ⟨hc, rfl⟩ := vk_pk.mp hc
       simp only [entKey]
-      exact ⟨fun h => by rw [injKey_trV hE hp hc (hpE ha) h],
+      exact ⟨fun h => by rw [ofV_trV_inj hc (hpE ha) h],
         fun h => by rw [canonD_prim_eq (isPrim_ofV hc) h]⟩
     · rcases mget_mem zs f a with h | ⟨b, hm, -⟩
       · rw [h]; exact hf
@@ -204,15 +231,15 @@ relation relates it to. -/
 theorem holds_tr (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)}
     {tys : List TypeBinding} (hσ : TyAgree σ tys) {vars : List Binding}
-    (hE : TEnv O P Γ vars vars) {x : Id} {B : Ty} {p : Expr}
+    (hE : TEnv (· = O) P Γ vars vars) {x : Id} {B : Ty} {p : Expr}
     (hp : tcE (pCs P) (pSs P) GT σ ((x, B) :: Γ) p = some .BooleanType) {a b : Value}
-    (hab : TR O P (erase B) a b)
+    (hab : TR (· = O) P (erase B) a b)
     (h : O.holds P (env_bind (.Env tys vars) x a) p = true) :
     O.holds P (env_bind (.Env tys vars) x b) p = true := by
   rw [(hTW.so hO).holds _ _ _ (hTW.wf (q := .holds _ _ _) h)] at h
   simp only [decide_eq_true_eq, Bool.and_eq_true] at h
   obtain ⟨n, v, hv, hvh⟩ := h
-  obtain ⟨N, w, hw, hN⟩ := tr_congr hO.toSoundRest (callMono_of_sound hO) n GT hGT σ _ p _ tys
+  obtain ⟨N, w, hw, hN⟩ := tr_congr (Ws := (· = O)) rfl hO.toSoundRest (callMono_of_sound hO) n GT hGT σ _ p _ tys
     _ _ hp (tenv_cons hE x hab) hσ v hv
   obtain ⟨hvw, hb⟩ := tr_scalar hw (.inr (.inl rfl))
   subst hvw
@@ -329,8 +356,8 @@ theorem coll_typed {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
       have hp := hT.2
       split at hp
       · next hp' =>
-        exact holds_tr hO hTW (gtOf_ok R p) tyAgree_nil (tenv_nil _ _) hp'
-          (argL_tr (P := R.program) hR hS hfo B hA hu hv hc) h.2
+        exact holds_tr hO hTW (gtOf_ok R.program p) tyAgree_nil (tenv_nil _ _) hp'
+          (argL_tr (O := O) (P := R.program) hR hS hfo B hA hu hv hc) h.2
       · cases hp
   | .SetType E, _, hT, u, v, hu, hv, hc, h => by
     have hE : primElTy E = true := by simpa only [collTy] using hT
@@ -345,7 +372,7 @@ theorem coll_typed {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
       exact e ▸ hxs x hxm
   | .MapType K V, _, hT, u, v, hu, hv, hc, h => by
     simp only [collTy, Bool.and_eq_true] at hT
-    obtain ⟨hK, ha⟩ := primKeyTy_spec (injKeyTy_prim hT.1)
+    obtain ⟨hK, ha⟩ := primKeyTy_spec hT.1
     cases hu with
     | map hk hw hd hek hew hn => cases hv with
       | map hk' hw' hd' hek' hew' hn' =>
@@ -409,7 +436,7 @@ theorem coll_typed_ofTy : ∀ {T : Ty}, collTy R.funs R.ctors R.sorts T = true �
       fun hp => nodup_of_distinct_values hO hd hp
   | .MapType K V, hT, v, h => by
     simp only [collTy, Bool.and_eq_true] at hT
-    have hK := (primKeyTy_spec (injKeyTy_prim hT.1)).1
+    have hK := (primKeyTy_spec hT.1).1
     obtain ⟨a, b, xs, d, rfl, ha, hb, hdt, hx, f, hd⟩ := (has_type_map hO hTW).mp h
     rw [env_types, resolve_empty hO] at ha hb
     exact .map (fun k w hm => primEl_typed_ofTy hTW hO hK (hx k w hm).1)
@@ -463,7 +490,7 @@ theorem coll_canonD {D : List Data} (hD : DataOk D) {fs : List FunDef} {cs : Lis
         (set_trV_mem hD hE hy' hx' h.symm x ((low h2 x).mp hm)), rfl⟩⟩
   | .MapType A B, hT, u, v, u', v', hu, hv, h1, h2, h => by
     simp only [collTy, Bool.and_eq_true] at hT
-    obtain ⟨p, hp, hpt⟩ := primEl_ek (τ := τ) (ds := ds) (primKeyTy_spec (injKeyTy_prim hT.1)).1
+    obtain ⟨p, hp, hpt⟩ := primEl_ek (τ := τ) (ds := ds) (primKeyTy_spec hT.1).1
     obtain ⟨q, hq, -⟩ := primEl_ek (τ := τ) (ds := ds) hT.2
     simp only [valK, ekOf, hp, hq, Option.getD_some] at h1 h2
     cases hu with

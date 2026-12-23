@@ -362,7 +362,8 @@ theorem vkF_leftD {R : LK → Value → Value → Prop} (hR : ∀ k, LeftD (R k)
       first
         | exact h.1
         | (obtain ⟨⟨_, rfl⟩, -⟩ := h; rfl)
-        | (obtain ⟨⟨_, _, rfl⟩, -⟩ := h; rfl)
+        | (obtain ⟨⟨_, rfl, -⟩, -⟩ := h; rfl)
+        | (obtain ⟨⟨_, _, rfl, -⟩, -⟩ := h; rfl)
         | (obtain ⟨_, rfl, -⟩ := h; rfl)
         | (obtain ⟨_, _, rfl, -⟩ := h; rfl)
     rw [canonD_prim_eq hp he]; exact h
@@ -429,8 +430,8 @@ theorem vkF_keepsD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
     obtain ⟨j, _, rfl, rfl⟩ := h2
     simp [canonD, canonDs]
   case char | sbv | fp =>
-    obtain ⟨i, rfl, rfl⟩ := h1
-    obtain ⟨j, rfl, rfl⟩ := h2
+    obtain ⟨i, rfl, rfl, -⟩ := h1
+    obtain ⟨j, rfl, rfl, -⟩ := h2
     simp [canonD]
   case unit =>
     obtain ⟨rfl, rfl⟩ := h1
@@ -726,13 +727,17 @@ theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' →
     (hk : clK E F k = true) {a a' b b' : Value} (h1 : VKF K C CT R k a a')
     (h2 : VKF K C CT R k b b') : EqC2 O P a' b' := by
   cases k <;> simp only [clK, Bool.false_eq_true, Bool.and_eq_true] at hk
-  case int | bool | bv | str =>
+  case int | bool =>
     obtain ⟨⟨i, rfl⟩, rfl⟩ := h1
     obtain ⟨⟨j, rfl⟩, rfl⟩ := h2
     constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
+  case bv | str =>
+    obtain ⟨⟨i, rfl, -⟩, rfl⟩ := h1
+    obtain ⟨⟨j, rfl, -⟩, rfl⟩ := h2
+    constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
   case real =>
-    obtain ⟨⟨i, _, rfl⟩, rfl⟩ := h1
-    obtain ⟨⟨j, _, rfl⟩, rfl⟩ := h2
+    obtain ⟨⟨i, _, rfl, -⟩, rfl⟩ := h1
+    obtain ⟨⟨j, _, rfl, -⟩, rfl⟩ := h2
     constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
   case data s =>
     cases h1 with
@@ -750,7 +755,11 @@ theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' →
     obtain ⟨j, _, rfl, rfl⟩ := h2
     refine eqC2_adt hO (hne _) (hne _) fun _ => eqC2_tuple_cons hO ?_ (eqC2_tuple_nil hO)
     constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
-  case char | sbv | fp | rm =>
+  case char | sbv | fp =>
+    obtain ⟨i, rfl, rfl, -⟩ := h1
+    obtain ⟨j, rfl, rfl, -⟩ := h2
+    constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
+  case rm =>
     obtain ⟨i, rfl, rfl⟩ := h1
     obtain ⟨j, rfl, rfl⟩ := h2
     constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
@@ -837,13 +846,15 @@ theorem vkn_foV (hE : ClCtors E F K.kinds) : ∀ (n : Nat) (k : LK), clK E F k =
     have hR := vkn_foV hE n
     simp only [VKn] at h
     cases k <;> simp only [clK, Bool.false_eq_true, Bool.and_eq_true] at hk
-    case int | bool | bv | str => obtain ⟨⟨i, rfl⟩, rfl⟩ := h; exact .prim rfl
-    case real => obtain ⟨⟨i, _, rfl⟩, rfl⟩ := h; exact .prim rfl
+    case int | bool => obtain ⟨⟨i, rfl⟩, rfl⟩ := h; exact .prim rfl
+    case bv | str => obtain ⟨⟨i, rfl, -⟩, rfl⟩ := h; exact .prim rfl
+    case real => obtain ⟨⟨i, _, rfl, -⟩, rfl⟩ := h; exact .prim rfl
     case data s => cases h with | mk hc hks hr => exact .adt (rels_foV hR (hE.2.2 _ _ _ _ hks hk) hr)
     case wrap c =>
       obtain ⟨i, _, rfl, rfl⟩ := h
       exact .adt fun x hx => by rcases List.mem_singleton.mp hx with rfl; exact .prim rfl
-    case char | sbv | fp | rm => obtain ⟨i, rfl, rfl⟩ := h; exact .prim rfl
+    case char | sbv | fp => obtain ⟨i, rfl, rfl, -⟩ := h; exact .prim rfl
+    case rm => obtain ⟨i, rfl, rfl⟩ := h; exact .prim rfl
     case code g => cases (h : CodeR _ _ _) with | mk _ _ => exact .prim rfl
     case unit => obtain ⟨rfl, rfl⟩ := h; exact .tuple (by simp)
     case tuple ks =>

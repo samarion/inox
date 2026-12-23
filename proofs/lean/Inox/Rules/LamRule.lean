@@ -86,12 +86,12 @@ def lamAssumesAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S
     | [] => false
 
 /-- Under `prem`, the term `u` has the value of a value of the type `T`: any term of the sort of a
-type without reals and functions, a variable that the lambda of `q` captures, and a call that
+type that reaches no real nor function, a variable that the lambda of `q` captures, and a call that
 evaluation goes through. A real of the models needn't be a fraction, nor an integer the code of a
 function value. -/
 def argValB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
     (prem : SmtTerm) (q : LamCode) (T : Ty) (u : SmtTerm) : Bool :=
-  ((kind D T).isSome && noRealB T && realFreeB D && valueSortB u &&
+  ((kind D T).isSome && invTyB D T && valueSortB u &&
       decide (__smtx_typeof u = trT D T)) ||
     (q.ctx.any fun z => decide (u = q.term D z.1 T) &&
       match q.ctx.lookup z.1 with
@@ -102,7 +102,7 @@ def argValB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : Lis
 
 /-- The failure `(= lhs rhs)` under `prem` of an application of the lambda of `q`: `lhs` is the
 function of the failures of the applications of its type, at the code, and `rhs` the term of the
-failure of the body. -/
+failure of the body, or the same as it once the definitions of constants are in place in both. -/
 def lamFailAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps) (D : List Data)
     (S : List Sig) (prem lhs rhs : SmtTerm) (q : LamCode) : Bool :=
   match smtArgs lhs with
@@ -115,7 +115,8 @@ def lamFailAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps) (D : 
       ((q.lamPars.zip us).all fun a => argValB p J D S prem q a.1.2 a.2) &&
       match failT D S (failCall r D S) (failApp D S (q.lamPars ++ q.ctx)) (q.lamPars ++ q.ctx)
           (bodyOf q.eq) with
-      | some ft => noBinder ft && decide (rhs = substSmt (q.subst D us) ft)
+      | some ft => noBinder ft && (decide (rhs = substSmt (q.subst D us) ft) ||
+          decide (p.norm rhs = p.norm (substSmt (q.subst D us) ft)))
       | none => false
   | [] => false
 
@@ -433,11 +434,10 @@ theorem argVal_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCh
     (h : argValB p J D S prem q T u = true) :
     ∃ v, HasV D v T ∧ __smtx_model_eval M u = trV D v := by
   simp only [argValB, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
-  rcases h with (⟨⟨⟨⟨hk, hnr⟩, hrf⟩, hv⟩, ht⟩ | ⟨z, -, hu, hz⟩) | ⟨⟨s, hs, hsT, hsu⟩, hre⟩
+  rcases h with (⟨⟨⟨hk, hnr⟩, hv⟩, ht⟩ | ⟨z, -, hu, hz⟩) | ⟨⟨s, hs, hsT, hsu⟩, hre⟩
   · simp only [valueSortB, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hv
     obtain ⟨h1, h2⟩ := C.hty.1 M u hctx.wf hv.1
-    exact typed_inv1 (dataOk_of_check hD) (realFree_of hrf) (fragTy_of_kind (foData_of_check hD) hk)
-      (noRealB_sound hnr) (h1.trans ht) h2
+    exact typed_invB (dataOk_of_check hD) (fragTy_of_kind (foData_of_check hD) hk) hnr (h1.trans ht) h2
   · split at hz
     · next T' hT' =>
       cases tyEqB_eq hz
@@ -495,8 +495,13 @@ theorem lamFailAt_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : dat
   swap
   · cases hft
   next ft hftm =>
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hft
-  obtain ⟨hnb, rfl⟩ := hft
+  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hft
+  obtain ⟨hnb, hrhs⟩ := hft
+  have hrhs : __smtx_model_eval M rhs = __smtx_model_eval M (substSmt (q.subst D us) ft) := by
+    rcases hrhs with rfl | hn
+    · rfl
+    · have := congrArg (__smtx_model_eval M) hn
+      rwa [eval_norm hctx C.hty, eval_norm hctx C.hty] at this
   obtain ⟨hg, ⟨c, C', xs, s, hh, hxs⟩, -, hu⟩ := lamIs_spec C.hty hD hctx hp his
   subst hxs
   obtain ⟨vars, hE, -⟩ := hq hg
@@ -504,7 +509,7 @@ theorem lamFailAt_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : dat
   obtain ⟨b, h1, h2⟩ := lamCode_fails C.hO C.hty C.hS C.hP hctx.wf hctx.calls hh hq hg hpar hsF
     hfail (by rw [tysEqB_eq htys, hh.params]; rfl) hws hus (failCall_spec C) hftm hnb
   refine eval_eq_of_eq ?_
-  rw [h2, ← h1, hlhs, eval_spine _ _ _ rfl, eval_spine _ _ _ rfl]
+  rw [hrhs, h2, ← h1, hlhs, eval_spine _ _ _ rfl, eval_spine _ _ _ rfl]
   simp only [List.map_cons, hu]
 
 theorem lamTwin_spec (hS : SigOk D S) {q1 q2 : LamCode} (h : lamTwinB q1 q2 = true)

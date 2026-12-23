@@ -562,7 +562,7 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
     intro tps h
     rcases hu : S.unintAt f tps with _ | ⟨c, g⟩ <;> rw [hu] at h
     · cases h
-    · obtain ⟨θ, hu, ht⟩ := unintAt_spec hu
+    · obtain ⟨θ, hu, ht, hte⟩ := unintAt_spec hu
       simp only at h
       rcases hg : S.apps g with _ | ⟨ks, k0⟩ <;> rw [hg] at h
       · cases h
@@ -570,7 +570,7 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
         obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
         simp only [Prod.mk.injEq] at he
         obtain ⟨rfl, rfl⟩ := he
-        exact .unintT hu ht hg (argsAt_lowers hrec hes)
+        exact .unintT hu ht hte hg (argsAt_lowers hrec hes)
   cases tps with
   | nil =>
     simp only [lowerUnint] at h
@@ -646,8 +646,13 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · split at h
           · cases h
           obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
-          exact .letSubst hs (ih hb) fun _ => .lambda _ _
-        · cases h
+          exact .letSubst hs (ih hb) fun _ => .inl (.lambda _ _)
+        · split at h
+          · obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
+            split at hb
+            · next hst => exact .letSubst hs (ih hb) fun _ => .inr ⟨_, hst⟩
+            · cases hb
+          · cases h
     case IntegerLiteral => obtain ⟨rfl, rfl⟩ := h; exact .int _
     case BooleanLiteral => obtain ⟨rfl, rfl⟩ := h; exact .bool _
     case FractionLiteral => obtain ⟨rfl, rfl⟩ := h; exact .frac _ _
@@ -721,7 +726,12 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         cases h
         exact .toSigned w (.weaken (ih ha) (by unfold sK; split <;> simp [Sub]))
       · split at h
-        · cases h
+        · next hp =>
+          split at h
+          · next w hw =>
+            obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
+            exact .toSigned w (by unfold sK; rw [ite_eq_left hp]; exact .bvTyped (ihk ha) hw)
+          · cases h
         · next hp =>
           obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
           exact .toSigned 0 (by unfold sK; simp only [Bool.not_eq_true] at hp; simp only [hp]; exact ihk ha)
@@ -1594,7 +1604,12 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · cases h
       · cases h
     case PropAssume =>
-      obtain ⟨_, hp, _, _, ha, rfl, rfl⟩ := h; exact .propAssume (ihk hp) (ih ha)
+      by_cases hpa : S.propAsm = true
+      · simp only [hpa, ite_true, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq,
+          Prod.exists] at h
+        obtain ⟨_, hp, _, _, ha, rfl, rfl⟩ := h
+        exact .propAssume hpa (ihk hp) (ih ha)
+      · simp [hpa] at h
     case PropNot => obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .propNot (ihk ha)
     case PropImplies =>
       obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .propImplies (ihk ha) (ihk hb)

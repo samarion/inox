@@ -8,7 +8,7 @@ import Inox.Quotient.Reflexive
 # Oracles that admit fewer closures
 
 The oracle of the semantics admits every closure, so its function values don't obey the discipline
-of a program with quotients (`Inox/Quotient/Undisciplined.lean`). That of `Inox/Admitting.lean`
+of a program with quotients. That of `Inox/Admitting.lean`
 admits the closures that it is given.
 
 The semantics admits the closures whose body is a literal, whatever the oracle. These obey the

@@ -9,8 +9,8 @@ value without functions is one, whatever the program (`r_refl`): its equality is
 function value is one when it is a closure that `J` checks, that captures values related to
 themselves. The semantics leaves to its users which closures are values of a function type
 (`admits`), so this is asked of them: `ReadDiscipline` says it of a program with quotients, and
-nothing of one without. It can't be dropped: `Inox/Quotient/Undisciplined.lean` has a program and
-a closure that reads a representation, for which `ReadsChosen` fails.
+nothing of one without. It can't be dropped: `ReadsChosen` fails for a closure that reads a
+representation and tells representations of one value apart.
 
 A closure that captures values of quotients, reads their representations and passes them to the
 functions with a law obeys it, as any closure of checked code does (`discipline_closure`).

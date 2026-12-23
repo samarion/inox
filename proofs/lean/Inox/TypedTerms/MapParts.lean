@@ -235,5 +235,22 @@ theorem mapIs_typed (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding
     let ⟨_, h⟩ := entryKeys_mem hc; (hx _ _ h).1
   exact distinct_of_canonD hO hn fun p hp q hq _ _ => (hkey _ _ _ hU).2.1 bs p q (hT p hp) (hT q hq)
 
+/-- A constant map of a typed value is of a type of maps, of any keys: it has none. -/
+theorem constMap_typed (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding} {U W A B : Ty} {z : SmtTerm}
+    {k a b : LK} (hk : mapKinds k = some (a, b)) (hT : FragTy D (.MapType A B)) {s : SmtValue}
+    (hz : ∀ v, HasV D v B → s = trV D v → __smtx_model_eval M z = trV D (.MapV A B [] v))
+    (h : ElemTyped D O P K C CT full (.Env tenv bs) b W B s) :
+    ∃ v w, __smtx_model_eval M z = trV D w ∧
+      (full = true → HasV D w (.MapType A B) ∧ VK K C k v w CT) ∧
+      O.has_type P (.Env tenv bs) v (.MapType U W) = true ∧ VK K C k v w := by
+  obtain ⟨⟨u, hu, rfl⟩, v, w, hw, hf, hty, hr⟩ := h
+  simp only [FragTy] at hT
+  exact ⟨.MapV (O.resolve tenv U) (O.resolve tenv W) [] v, .MapV A B [] w,
+    by rw [hz u hu rfl, trV, trV, hw],
+    fun h => ⟨hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 (hf h).1 (by simp),
+      vk_mapKinds hrp hk (lookRel_nil (hf h).2)⟩,
+    (has_type_map hO hTW).mpr ⟨_, _, [], v, rfl, rfl, rfl, hty, by simp, 0,
+      by simp [map_keys, distinct_values]⟩, vk_mapKinds hrp hk (lookRel_nil hr)⟩
+
 end
 end Inox.TypedTerms

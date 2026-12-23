@@ -1,6 +1,9 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.ClosedEval
 import Inox.Closures
 import Inox.Extensional
+import Inox.PropContext
+import Inox.Steps.OpLams
 import Inox.Steps.RenameLam
 
 /-!
@@ -19,7 +22,7 @@ Booleans, whose bodies have integers or Booleans as values, holds (`lamEq_truth`
 determines it (`Bridge.wf_ext_equal_closure`), and the closures have the same results.
 
 `stepXL` takes such steps (`stepL`) where `Closures.stepX` doesn't, through the connectives of
-propositions, and keeps the truth of the constraint (`stepXL_refines`).
+propositions, or `PropContext.stepC`, and keeps the truth of the constraint (`stepXL_refines`).
 -/
 
 namespace Inox.LamBodies
@@ -441,7 +444,7 @@ theorem ftruth_all_at {A : Asm} {G : Graph} {m : Int} {env : Env} {t t' : Expr}
   exact h
 
 /-- A step of `stepL` keeps whether the proposition holds or fails, with each fuel. -/
-theorem stepL_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef} {cs : List Constructor}
+theorem stepL_truth (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = true → IsExt P) (s : Step) :
     ∀ (p : List Nat) (e e' : Expr), stepL cs ss fe s p e = some e' →
@@ -498,11 +501,32 @@ theorem refinesT_of_truth {Fs : List Fact} {e e' : Expr}
 
 end
 
+/-- `evaluate`: a term without free variables, which may call the functions `fns`, is the literal
+`t'` wherever it has a value (`ClosedEval.ceval`). -/
+def closedCheck (cs : List Constructor) (fns : List FunDef) (t t' : Expr) : Bool :=
+  match Inox.ClosedEval.ceval fns cs 300 .nil t with
+  | .lit v => (Inox.ClosedEval.litE v).any (Inox.Lowered.exprEq 1000 · t')
+  | _ => false
+
+/-- `e` after the step `s`, where it evaluates a call of functions of the program
+(`closedCheck`). -/
+def stepE (cs : List Constructor) (fns : List FunDef) (Fs : List Fact) (s : Step) (e : Expr) :
+    Option Expr :=
+  if s.rule == "evaluate" then
+    rewriteAt (fun _ t => if closedCheck cs fns t s.result then some s.result else none)
+      (fun _ _ _ => false) Fs s.pos e
+  else none
+
 /-- `e` after the step `s0`, if it holds: by `Closures.stepX`, or in the bodies of the lambdas of
-extensional equalities and between equal lambdas (`stepL`). -/
+extensional equalities and between equal lambdas (`stepL`), or where what the proposition says
+around its position holds (`PropContext.stepC`), or as an operation of a quantifier that becomes the
+application of a lambda (`OpLams.stepO`), or by the evaluation of the functions of the program
+(`stepE`). -/
 def stepXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
     (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
-  (stepX cs ss fns fe Fs e s0).or (stepL cs ss fe s0 s0.pos e)
+  ((((stepX cs ss fns fe Fs e s0).or (stepL cs ss fe s0 s0.pos e)).or
+    (Inox.PropContext.stepC cs ss fns fe Fs e s0)).or (Inox.Steps.OpLams.stepO cs ss fe s0 s0.pos e)).or
+      (stepE cs fns Fs s0 e)
 
 /-- `e` after the steps `ss`, if each of them holds (`stepXL`). -/
 def stepsApplyXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
@@ -520,16 +544,54 @@ def stepsPartialXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDe
 section
 variable {O : Oracle} {P : Program}
 
-theorem stepXL_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef} {cs : List Constructor}
+theorem stepE_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    (hP : P = .Program fns cs ss is eqm ft) (Fs : List Fact) (s : Step) (e e1 : Expr)
+    (h : stepE cs fns Fs s e = some e1) : RefinesT O P Fs e e1 := by
+  unfold stepE at h
+  split at h
+  swap
+  · cases h
+  refine refinesT_of (S := false) hO (refinesX_of (rewriteAt_refines hO Inox.FLocal.asmC_local
+    (fun Fs t t' ht => ?_) (fun _ _ _ _ hq => by cases hq) Fs s.pos e e1 h))
+  split at ht
+  swap
+  · cases ht
+  next hc =>
+  cases ht
+  unfold closedCheck at hc
+  split at hc
+  swap
+  · cases hc
+  next v hv =>
+  obtain ⟨l, hl, hle⟩ := (Option.any_eq_true _ _).mp hc
+  cases Inox.Lowered.exprEq_eq _ _ _ hle
+  intro fuel env w _ hw
+  obtain ⟨tys, vars⟩ := env
+  have := Inox.ClosedEval.ceval_sound hO hP 300 .nil _ fuel tys vars w
+    (by simp [Inox.ClosedEval.RepE]) hw
+  rw [hv] at this
+  cases (by simpa [Inox.ClosedEval.Rep] using this : w = v)
+  exact Inox.ClosedEval.litE_eval hl fuel _
+
+theorem stepXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
     (h : stepXL cs ss fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
-  · exact stepX_refines hO hTW hP hfe Fs s0 e e1 h
-  · exact refinesT_of_truth (stepL_truth hO hTW hP (fun h => isExt_of_funEq (hfe' h)) s0 _ e e1 h)
+  swap
+  · exact stepE_refines hO hP Fs s0 e e1 h
+  rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+  swap
+  · exact Inox.Steps.OpLams.stepO_refines hO hP hfe h
+  rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+  · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+    · exact stepX_refines hO hTW hP hfe Fs s0 e e1 h
+    · exact refinesT_of_truth (stepL_truth hO hTW hP (fun h => isExt_of_funEq (hfe' h)) s0 _ e e1 h)
+  · exact Inox.PropContext.stepC_refines hO hTW hP hfe Fs s0 e e1 h
 
-theorem stepsApplyXL_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef} {cs : List Constructor}
+theorem stepsApplyXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) :
@@ -543,7 +605,7 @@ theorem stepsApplyXL_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     exact refinesT_trans hO (stepXL_refines hO hTW hP hfe hfe' Fs s0 e e1 h1)
       (stepsApplyXL_refines hO hTW hP hfe hfe' Fs steps e1 e' h2)
 
-theorem stepsPartialXL_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef} {cs : List Constructor}
+theorem stepsPartialXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) :

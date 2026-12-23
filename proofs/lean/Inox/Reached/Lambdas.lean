@@ -184,7 +184,7 @@ def gdefOf (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
 
 /-- The witness of the applications `FA` and `FB` of a function of failures of `S` to two variables
 of the query and to the same variables of the query, compared by the applications `A` and `B` of a
-function of `S` that applies function values. -/
+function of `S` that applies function values or that is called with their codes. -/
 def witFOfDefs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (FA FB A : SmtTerm) :
     Option WitF :=
   match smtArgs FA, smtArgs FB with
@@ -194,7 +194,7 @@ def witFOfDefs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (FA FB A : 
     let av ← gvar D Γ a
     let bv ← gvar D Γ b
     let ws ← as.mapM (gvar D Γ)
-    if as = bs ∧ smtHead FA = smtHead FB ∧ (!s.prop && t.app && !t.prop &&
+    if as = bs ∧ smtHead FA = smtHead FB ∧ (!s.prop && !t.prop &&
         tysEqB D (s.params.map Prod.snd) (av.2 :: ws.map Prod.snd) &&
         tysEqB D (t.params.map Prod.snd) (av.2 :: ws.map Prod.snd) && tyEqB D bv.2 av.2) = true then
       some (s, t, av, bv, ws)
@@ -221,6 +221,11 @@ def witFOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
 def witFsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List WitF :=
   (r.facts.map __eo_to_smt).filterMap (witFOf r D S Γ)
 
+/-- Those of `witFsOf` whose function of failures is one of the failures of applications of function
+values, or whose function of applications is called with codes. -/
+def witFsC (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List WitF :=
+  (witFsOf r D S Γ).filter fun w => w.1.fail || !w.2.1.app
+
 /-- The clause of such a witness: where the two lambdas differ, their applications at the
 arguments fail differently, or neither fails and their values differ. -/
 def witClauseF (D : List Data) (w : WitF) : SmtTerm :=
@@ -241,9 +246,9 @@ def conjs : SmtTerm → List SmtTerm
   | .and a b => a :: conjs b
   | t => [t]
 
-/-- The witness of the applications `A` and `B` of a function of `S` that applies function values to
-two variables of the query and to the same variables of the query, which stands for the function of
-failures too. -/
+/-- The witness of the applications `A` and `B` of a function of `S`, that applies function values or
+that is called with their codes, to two variables of the query and to the same variables of the
+query, which stands for the function of failures too. -/
 def witTOfDefs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (A B : SmtTerm) :
     Option WitF :=
   match smtArgs A, smtArgs B with
@@ -252,7 +257,7 @@ def witTOfDefs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (A B : SmtT
     let av ← gvar D Γ a
     let bv ← gvar D Γ b
     let ws ← as.mapM (gvar D Γ)
-    if as = bs ∧ smtHead A = smtHead B ∧ (t.app && !t.prop &&
+    if as = bs ∧ smtHead A = smtHead B ∧ (!t.prop &&
         tysEqB D (t.params.map Prod.snd) (av.2 :: ws.map Prod.snd) && tyEqB D bv.2 av.2) = true then
       some (t, t, av, bv, ws)
     else none
@@ -352,7 +357,7 @@ def witClausesV (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id ×
     (wit : Bool) : List SmtTerm :=
   if wit then
     (appOksOf r D S Γ).map (appOkClause D) ++
-    ((witFsOf r D S Γ).filter fun w => w.1.fail).map (witClauseF D) ++
+    (witFsC r D S Γ).map (witClauseF D) ++
     (witTsOf r D S Γ).map (witClauseT D)
   else []
 
@@ -888,7 +893,7 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     R.isEmpty && p.bodyInst2 D S J φ
   let sub := (substituted r).filter fun q => ok q.2
   let inst := Std.HashSet.ofList (sub.map Prod.fst)
-  let Qs := r.query.flatMap Inox.Instantiate.foralls
+  let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs R typed t ||
     typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t

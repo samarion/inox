@@ -208,21 +208,33 @@ theorem eval_lists_eq {Am : Asm} {f1 f2 : Int} {env1 env2 : Env} {r : Expr → O
     (ih : ∀ e e', r e = some e' → fevalA Am G O P f1 env1 e = fevalA Am G O P f2 env2 e') :
     ∀ (es es' : List Expr), es.mapM r = some es' →
       feval_andA Am G O P f1 env1 es = feval_andA Am G O P f2 env2 es' ∧
-      feval_orA Am G O P f1 env1 es = feval_orA Am G O P f2 env2 es'
+      feval_orA Am G O P f1 env1 es = feval_orA Am G O P f2 env2 es' ∧
+      feval_listA Am G O P f1 env1 es = feval_listA Am G O P f2 env2 es'
   | [], es', h => by
     simp at h; subst h
-    exact ⟨by rw [feval_andA, feval_andA], by rw [feval_orA, feval_orA]⟩
+    exact ⟨by rw [feval_andA, feval_andA], by rw [feval_orA, feval_orA], by rw [feval_listA, feval_listA]⟩
   | a :: as, es', h => by
     simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
       Option.pure_def, Option.some.injEq] at h
     obtain ⟨a', ha, as', has, rfl⟩ := h
-    obtain ⟨h2, h3⟩ := eval_lists_eq ih as as' has
+    obtain ⟨h2, h3, h4⟩ := eval_lists_eq ih as as' has
     have hae := ih a a' ha
     exact ⟨by rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hae, h2],
-      by rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3]⟩
+      by rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3],
+      by rw [feval_listA, feval_listA, hae, h4]⟩
+
+/-- A call without type arguments doesn't depend on the types of its environment. -/
+theorem call_tenv {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} (f : Id)
+    (t1 t2 : List TypeBinding) (vs : List Value) :
+    fcallA Am G O P n f [] t1 vs = fcallA Am G O P n f [] t2 vs := by
+  cases P with
+  | Program fs cs ss is eq ft =>
+    have hb : ∀ xs t, bind_types xs [] t = [] := fun xs t => by cases xs <;> rfl
+    unfold fcallA
+    simp only [hb]
 
 /-- Where `p` is a construction of `c` of the values `vs` of the arguments `args`, the body of
-an invariant has the value of what `instInv` makes of it, whatever the fuel and the types. -/
+an invariant has the value of what `instInv` makes of it, whatever the types. -/
 theorem feval_cmpShaped {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
     {v : Value} (hx : cmpShaped x = true) (h : fevalA Am G O P f env x = .Ok v) : ∃ b, v = .BoolV b := by
   cases x <;> simp only [cmpShaped, Bool.false_eq_true] at hx <;> simp only [fevalA] at h <;>
@@ -277,7 +289,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       simp only [instInv] at h
       split at h
       · next x hes =>
-        have heq := (eval_lists_eq ih _ _ hes).2
+        have heq := (eval_lists_eq ih _ _ hes).2.1
         split at h
         · next hx =>
           cases h
@@ -288,7 +300,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
           simp only [fevalA]; exact heq
       · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
         simp only [fevalA]
-        exact (eval_lists_eq ih _ _ hes).2
+        exact (eval_lists_eq ih _ _ hes).2.1
     case IfExpr d a b =>
       simp only [instInv] at h
       split at h
@@ -303,6 +315,13 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
         obtain ⟨d', h1, a', h2, b', h3, rfl⟩ := h
         simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2, ih _ _ h3]
+    case FunctionInvocation f tps es =>
+      cases tps with
+      | cons => simp [instInv] at h
+      | nil =>
+        simp only [instInv, Option.map_eq_some_iff] at h
+        obtain ⟨es', hes, rfl⟩ := h
+        simp only [fevalA, (eval_lists_eq ih _ _ hes).2.2, call_tenv f (env_types env1) (env_types env2)]
     all_goals simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
     all_goals try first
       | (obtain ⟨a', h1, b', h2, rfl⟩ := h; simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2])
@@ -397,10 +416,10 @@ theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : CMap}
   case sbv w =>
     simp only [paramEntry, Prod.mk.injEq] at he
     obtain ⟨rfl, rfl⟩ := he
-    obtain ⟨x', rfl, rfl⟩ := h3
+    obtain ⟨x', rfl, rfl, -⟩ := h3
     cases h4 with
     | sbv hb =>
-      exact ⟨_, h1, .bv hb, _, ⟨⟨_, rfl⟩, rfl⟩, fun _ _ => by simp only [fevalA, env_vars, h2]⟩
+      exact ⟨_, h1, .bv hb, _, ⟨⟨_, rfl, hb⟩, rfl⟩, fun _ _ => by simp only [fevalA, env_vars, h2]⟩
   all_goals
     simp only [paramEntry, Prod.mk.injEq] at he
     obtain ⟨rfl, rfl⟩ := he
@@ -817,6 +836,218 @@ theorem eval_bin_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a b : Ex
   · cases h
   · cases h
 
+/-- A value is a bit-vector of the signedness and the width `t`. -/
+def BvIs (t : Bool × Int) (v : Value) : Prop :=
+  ∃ x, v = .BVV t.1 t.2 x ∧ 0 < t.2 ∧ 0 ≤ x ∧ x < 2 ^ t.2.toNat
+
+theorem bvIs_bv (s : Bool) {w : Int} (hw : 0 < w) (z : Int) : BvIs (s, w) (bv s w z) := by
+  obtain ⟨r, h, h'⟩ := bv_bits s hw z
+  exact ⟨r, h, hw, h'⟩
+
+theorem bvIs_div {t : Bool × Int} {a b v : Value} (ha : BvIs t a)
+    (h : arith_div a b = .Ok v ∨ arith_rem a b = .Ok v ∨ arith_mod a b = .Ok v) : BvIs t v := by
+  have ha0 := ha
+  obtain ⟨x, rfl, hw, hx⟩ := ha
+  rcases h with h | h | h
+  · simp only [arith_div] at h
+    repeat' split at h
+    all_goals first | cases h; done | (cases h; exact bvIs_bv _ hw _)
+  · simp only [arith_rem] at h
+    repeat' split at h
+    all_goals first | cases h; done | (cases h; first | exact bvIs_bv _ hw _ | exact ha0)
+  · simp only [arith_mod] at h
+    repeat' split at h
+    all_goals first | cases h; done | (cases h; first | exact bvIs_bv _ hw _ | exact ha0)
+
+section
+variable {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
+  {Γ : Id → Option (Expr × LK)}
+
+/-- `bvTy` tells what the values of `e` are. -/
+def BvSound (Am : Asm) (G : Graph) (O : Oracle) (Q : Program) (fuel : Int) (env : Env)
+    (Γ : Id → Option (Expr × LK)) (e : Expr) : Prop :=
+  ∀ t, bvTy Γ e = some t → ∀ v, fevalA Am G O Q fuel env e = .Ok v → BvIs t v
+
+theorem bvSound_bin (o : BvBin) {a b : Expr} (iha : BvSound Am G O Q fuel env Γ a)
+    (ihb : BvSound Am G O Q fuel env Γ b)
+    (h : bvTy Γ (o.e a b) = if bvTy Γ a = bvTy Γ b then bvTy Γ a else none) :
+    BvSound Am G O Q fuel env Γ (o.e a b) := by
+  intro t ht v hv
+  rw [h] at ht
+  split at ht
+  · next he =>
+    obtain ⟨va, vb, ha, hb, hv⟩ := eval_bin_inv (feval_bin o) hv
+    obtain ⟨x, rfl, hx⟩ := iha t ht va ha
+    obtain ⟨y, rfl, hy⟩ := ihb t (he ▸ ht) vb hb
+    obtain ⟨r, rfl, hr⟩ := bin_bits hx hy.2 hv
+    exact ⟨r, rfl, hr⟩
+  · cases ht
+
+theorem bvSound_un (o : BvUn) {a : Expr} (iha : BvSound Am G O Q fuel env Γ a)
+    (h : bvTy Γ (o.e a) = (bvTy Γ a).bind fun (s, u) => (o.width u).map fun w => (s, w)) :
+    BvSound Am G O Q fuel env Γ (o.e a) := by
+  intro t ht v hv
+  rw [h] at ht
+  cases hu : bvTy Γ a with
+  | none => rw [hu] at ht; cases ht
+  | some u =>
+    rw [hu] at ht
+    simp only [Option.bind_some, Option.map_eq_some_iff] at ht
+    obtain ⟨w, hw, rfl⟩ := ht
+    rw [feval_un] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨x, rfl, hx⟩ := iha u hu va ha
+      obtain ⟨r, rfl, hr⟩ := un_bits hw hx hv
+      exact ⟨r, rfl, hr⟩
+    · cases hv
+    · cases hv
+
+/-- What `bvTy` tells of an expression is so of its values. -/
+theorem bvTy_sound {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+    (hΓ : ∀ x y k, Γ x = some (y, k) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ Has T Cd k v)
+    (e : Expr) : BvSound Am G O Q fuel env Γ e := by
+  cases e with
+  | Variable x =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    split at ht
+    · next y s w hx =>
+      cases ht
+      obtain ⟨v', h1, hk⟩ := hΓ _ _ _ hx
+      simp only [fevalA, h1] at hv
+      cases hv
+      cases hk with
+      | bv h => exact ⟨_, rfl, h⟩
+    · next y w hx =>
+      cases ht
+      obtain ⟨v', h1, hk⟩ := hΓ _ _ _ hx
+      simp only [fevalA, h1] at hv
+      cases hv
+      cases hk with
+      | sbv h => exact ⟨_, rfl, h⟩
+    · cases ht
+  | BVLiteral s w x =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    split at ht
+    · next h =>
+      cases ht
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨x, rfl, bitsOk_spec h⟩
+    · cases ht
+  | IntToBV w s a =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    split at ht
+    · next h =>
+      cases ht
+      simp only [fevalA] at hv
+      split at hv
+      · cases hv; exact bvIs_bv _ h _
+      · cases hv
+      · cases hv
+    · cases ht
+  | BVNarrowingCast a w => exact bvSound_un (.narrow w) (bvTy_sound hΓ a) (by
+      simp only [BvUn.e, bvTy, BvUn.width]; cases bvTy Γ a <;> split <;> rfl)
+  | BVWideningCast a w => exact bvSound_un (.wide w) (bvTy_sound hΓ a) (by
+      simp only [BvUn.e, bvTy, BvUn.width]; cases bvTy Γ a <;> split <;> rfl)
+  | BVNot a => exact bvSound_un .not (bvTy_sound hΓ a) (by
+      simp only [BvUn.e, bvTy, BvUn.width]; cases bvTy Γ a <;> rfl)
+  | UMinus a => exact bvSound_un .neg (bvTy_sound hΓ a) (by
+      simp only [BvUn.e, bvTy, BvUn.width]; cases bvTy Γ a <;> rfl)
+  | BVAnd a b => exact bvSound_bin .and (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | BVOr a b => exact bvSound_bin .or (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | BVXor a b => exact bvSound_bin .xor (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | BVShiftLeft a b =>
+    exact bvSound_bin .shl (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | BVAShiftRight a b =>
+    exact bvSound_bin .ashr (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | BVLShiftRight a b =>
+    exact bvSound_bin .lshr (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | Plus a b => exact bvSound_bin .plus (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | Minus a b =>
+    exact bvSound_bin .minus (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | Times a b =>
+    exact bvSound_bin .times (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | Division a b =>
+    intro t ht v hv
+    obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Division) (g := arith_div) (fun a b => by
+      simp only [fevalA]
+      generalize fevalA Am G O Q fuel env a = ra
+      generalize fevalA Am G O Q fuel env b = rb
+      cases ra <;> cases rb <;> rfl) hv
+    exact bvIs_div (bvTy_sound hΓ a t (by simpa only [bvTy] using ht) va ha) (.inl hv)
+  | Remainder a b =>
+    intro t ht v hv
+    obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Remainder) (g := arith_rem) (fun a b => by
+      simp only [fevalA]
+      generalize fevalA Am G O Q fuel env a = ra
+      generalize fevalA Am G O Q fuel env b = rb
+      cases ra <;> cases rb <;> rfl) hv
+    exact bvIs_div (bvTy_sound hΓ a t (by simpa only [bvTy] using ht) va ha) (.inr (.inl hv))
+  | Modulo a b =>
+    intro t ht v hv
+    obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Modulo) (g := arith_mod) (fun a b => by
+      simp only [fevalA]
+      generalize fevalA Am G O Q fuel env a = ra
+      generalize fevalA Am G O Q fuel env b = rb
+      cases ra <;> cases rb <;> rfl) hv
+    exact bvIs_div (bvTy_sound hΓ a t (by simpa only [bvTy] using ht) va ha) (.inr (.inr hv))
+  | BVSignedToUnsigned a =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    split at ht
+    · next w hw =>
+      cases ht
+      simp only [fevalA] at hv
+      split at hv
+      · next va ha =>
+        obtain ⟨x, rfl, hx⟩ := bvTy_sound hΓ a _ hw va ha
+        cases hv
+        exact ⟨x, rfl, hx⟩
+      · cases hv
+      · cases hv
+    · cases ht
+  | BVUnsignedToSigned a =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    split at ht
+    · next w hw =>
+      cases ht
+      simp only [fevalA] at hv
+      split at hv
+      · next va ha =>
+        obtain ⟨x, rfl, hx⟩ := bvTy_sound hΓ a _ hw va ha
+        cases hv
+        exact ⟨x, rfl, hx⟩
+      · cases hv
+      · cases hv
+    · cases ht
+  | IfExpr c a b =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    split at ht
+    · next he =>
+      simp only [fevalA] at hv
+      repeat' split at hv
+      all_goals first
+        | cases hv
+        | exact bvTy_sound hΓ a t ht v hv
+        | exact bvTy_sound hΓ b t (he ▸ ht) v hv
+    · cases ht
+  | Assume c a =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    simp only [fevalA] at hv
+    repeat' split at hv
+    all_goals first
+      | cases hv
+      | exact bvTy_sound hΓ a t ht v hv
+  | _ => intro t ht; cases ht
+end
+
 local macro "signed_res" h:ident : tactic => `(tactic| (
   repeat' (first | split at $h:ident | (dsimp only at $h:ident))
   all_goals first
@@ -945,7 +1176,8 @@ theorem vk_self {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {k : 
     (hk : Sub k .prim = true) (h : Has T Cd k w) : VK K C k w w CT := by
   cases h <;> simp only [Sub, Bool.false_eq_true] at hk
   case prim h => exact ⟨h, rfl⟩
-  case real => exact ⟨⟨_, _, rfl⟩, rfl⟩
+  case real h => exact ⟨⟨_, _, rfl, h⟩, rfl⟩
+  case bv h | str h => exact ⟨⟨_, rfl, h⟩, rfl⟩
   all_goals exact ⟨⟨_, rfl⟩, rfl⟩
 
 /-- The variables of `Γ` in the body of a quantifier, where its parameter is the value `w` of

@@ -34,7 +34,7 @@ theorem ext_subset_iff {O : Oracle} {P : Program} {xs ys : List Value} :
 
 section
 variable {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {P Q : Program} {E : Id → Bool}
-  {Fn : Id → Ty → Bool} {D : Id → Id → List Ty → Bool}
+  {br : ByResults} {Fn : Id → Ty → Bool} {D : Id → Id → List Ty → Bool}
   {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes} (hKF : KindsFn K.kinds)
   (hD : ∀ i s tps, D i s tps = true → xSort P E Fn D K.kinds s tps = true)
   (hrep : ∀ c, sort_equality P c = none → ∀ tps vs, C.rep c tps vs = vs)
@@ -43,7 +43,7 @@ variable {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {P Q : Program} {E : 
   (hEq : ∀ k, eqLK E E k = true → ∀ {m : Int} {a a' b b' : Value} {r : Bool},
     VH K.kinds Cd K C k a a' CT → VH K.kinds Cd K C k b b' CT → O.value_eq P m a b = .Ok r →
       O.value_eq Q m a' b' = .Ok r)
-  (hFn : ∀ g U v w v' w', Fn g U = true → TCV O P U v → TCV O P U w →
+  (hFn : ∀ g U v w v' w', Fn g U = true → CVal O P U v → CVal O P U w →
     VK K C (.code g) v v' CT → VK K C (.code g) w w' CT →
     ∃ i j : Int, v' = .IntV i ∧ w' = .IntV j ∧ (O.ext_equal P v w = true ↔ i = j))
 include hO hEC
@@ -51,8 +51,8 @@ include hO hEC
 /-- At first-order types, the equality of the semantics is the extensional one. -/
 theorem ext_value_eq {U : Ty} {v w : Value} {m : Int} (hT : FoTy P U) (hv : TCV O P U v)
     (hw : TCV O P U w) : O.value_eq P m v w = .Ok (O.ext_equal P v w) := by
-  have h1 := tr_valTy (tcv_tr hv)
-  have h2 := tr_valTy (tcv_tr hw)
+  have h1 := tcv_valTy hv
+  have h2 := tcv_valTy hw
   rw [value_eq_canonD hO.toSoundRest hT h1 h2]
   have := ext_canonD hO hEC (max (sizeOf v) (sizeOf w) + 1) U v w (by omega) (by omega) hT h1 h2
   cases h : O.ext_equal P v w <;> simp_all
@@ -131,8 +131,8 @@ theorem fo_ext_both {k : LK} {U : Ty} {v w v' w' : Value} {m : Int} (hk : eqLK E
   have h1 := ext_value_eq hO hEC (m := m) hT tv tw
   have h2 := ext_value_eq hO hEC (m := m) hT tw tv
   have hs : O.ext_equal P w v = O.ext_equal P v w := by
-    rw [value_eq_canonD hO.toSoundRest hT (tr_valTy (tcv_tr tv)) (tr_valTy (tcv_tr tw))] at h1
-    rw [value_eq_canonD hO.toSoundRest hT (tr_valTy (tcv_tr tw)) (tr_valTy (tcv_tr tv))] at h2
+    rw [value_eq_canonD hO.toSoundRest hT (tcv_valTy tv) (tcv_valTy tw)] at h1
+    rw [value_eq_canonD hO.toSoundRest hT (tcv_valTy tw) (tcv_valTy tv)] at h2
     rw [← Result.Ok.inj h1, ← Result.Ok.inj h2]
     exact decide_eq_decide.mpr eq_comm
   exact ⟨hEq k hk ⟨hv, rv⟩ ⟨hw, rw'⟩ h1, hEq k hk ⟨hw, rw'⟩ ⟨hv, rv⟩ (hs ▸ h2), hs⟩
@@ -142,7 +142,7 @@ include hKF hD hrep hInj hQe hEq hFn
 /-- Two values of kinds and types of `xk` are extensionally equal, in either order, exactly when
 the values that they are lowered to are equal in the query, in either order. -/
 theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int), sizeOf v < n →
-    xk (pCs P) (pSs P) E Fn D k U = true → TCV O P U v → TCV O P U w → Has K.kinds Cd k v →
+    xk (pCs P) (pSs P) E Fn D k U = true → CVal O P U v → CVal O P U w → Has K.kinds Cd k v →
     Has K.kinds Cd k w → VK K C k v v' CT → VK K C k w w' CT →
     O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) ∧
       O.value_eq Q m w' v' = .Ok (O.ext_equal P v w) ∧ O.ext_equal P w v = O.ext_equal P v w := by
@@ -152,7 +152,7 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
   | succ n ih =>
     have hl : ∀ (m : Int) (ks : List LK) (Us : List Ty) (vs ws vs' ws' : List Value),
         (∀ v ∈ vs, sizeOf v < n) → xks (pCs P) (pSs P) E Fn D ks Us = true →
-        TCVL O P Us vs → TCVL O P Us ws → Has K.kinds Cd (.tuple ks) (.TupleV vs) →
+        CVals O P Us vs → CVals O P Us ws → Has K.kinds Cd (.tuple ks) (.TupleV vs) →
         Has K.kinds Cd (.tuple ks) (.TupleV ws) → VKs K C ks vs vs' CT → VKs K C ks ws ws' CT →
         O.values_eq Q m vs' ws' = .Ok (all_ext_equal O P vs ws) ∧
           O.values_eq Q m ws' vs' = .Ok (all_ext_equal O P vs ws) ∧
@@ -166,14 +166,15 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
         rw [hO.values_eq]; exact ⟨rfl, rfl, rfl⟩
       | cons k ks ihs =>
         intro Us vs ws vs' ws' hs hx t1 t2 h1 h2 r1 r2
+        cases Us with
+        | nil => simp [xks] at hx
+        | cons U Us =>
         cases h1 with
         | tupleCons h1 h1' =>
         cases h2 with
         | tupleCons h2 h2' =>
-        cases t1 with
-        | cons t1 t1' =>
-        cases t2 with
-        | cons t2 t2' =>
+        obtain ⟨t1, t1'⟩ := vals_cons t1
+        obtain ⟨t2, t2'⟩ := vals_cons t2
         cases vs' <;> simp only [VKs] at r1
         cases ws' <;> simp only [VKs] at r2
         simp only [xks, Bool.and_eq_true] at hx
@@ -185,12 +186,12 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
         cases O.ext_equal P _ _ <;> simp
     intro k U v w v' w' m hs hx tv tw hv hw rv rw'
     have hfo : ∀ {k U}, (eqLK E E k && foTy (pSs P) (foSorts (pCs P) (pSs P)) U) = true →
-        TCV O P U v → TCV O P U w → Has K.kinds Cd k v → Has K.kinds Cd k w → VK K C k v v' CT →
+        CVal O P U v → CVal O P U w → Has K.kinds Cd k v → Has K.kinds Cd k w → VK K C k v v' CT →
         VK K C k w w' CT → O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) ∧
           O.value_eq Q m w' v' = .Ok (O.ext_equal P v w) ∧ O.ext_equal P w v = O.ext_equal P v w :=
       fun hx => by
         simp only [Bool.and_eq_true] at hx
-        exact fo_ext_both hO hEC hEq hx.1 hx.2
+        exact fun tv tw => fo_ext_both hO hEC hEq hx.1 hx.2 tv.1 tw.1
     unfold xk at hx
     split at hx
     · obtain ⟨i, j, rfl, rfl, h⟩ := hFn _ _ _ _ _ _ hx tv tw rv rw'
@@ -207,8 +208,8 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
         rw [Bool.eq_iff_iff, decide_eq_true_eq]
         exact eq_comm.trans h.symm
     · next ks Ts =>
-      obtain ⟨vs, rfl, tv'⟩ := tcv_tuple tv
-      obtain ⟨ws, rfl, tw'⟩ := tcv_tuple tw
+      obtain ⟨vs, rfl, tv'⟩ := val_tuple tv
+      obtain ⟨ws, rfl, tw'⟩ := val_tuple tw
       cases v' <;> simp only [VK] at rv
       cases w' <;> simp only [VK] at rw'
       rw [hO.value_eq, hO.value_eq Q m (.TupleV _) (.TupleV _), ext_rhs hEC, ext_rhs hEC]
@@ -220,14 +221,14 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
       simp only [Bool.or_eq_true] at hx
       rcases hx with hx | hx
       · -- the constructions of a datatype
-        have hf : ∀ {x x' : Value}, TCV O P (.ADTType s tps) x → Has K.kinds Cd (.data i) x →
+        have hf : ∀ {x x' : Value}, CVal O P (.ADTType s tps) x → Has K.kinds Cd (.data i) x →
             VK K C (.data i) x x' CT → ∃ c c' tps' xs xs' ks Fs, x = .ADTV c tps xs ∧
               x' = .ADTV c' tps' xs' ∧ K c tps = some c' ∧ sort_equality P c = none ∧
               K.kinds c tps = some (i, ks) ∧ ctorTys (pCs P) (pSs P) s tps c = some Fs ∧
-              xks (pCs P) (pSs P) E Fn D ks (erase_all Fs) = true ∧ TCVL O P (erase_all Fs) xs ∧
+              xks (pCs P) (pSs P) E Fn D ks (erase_all Fs) = true ∧ CVals O P (erase_all Fs) xs ∧
               Has K.kinds Cd (.tuple ks) (.TupleV xs) ∧ VKs K C ks xs xs' CT := by
           intro x x' tx hx' rx
-          obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt tx
+          obtain ⟨c, xs, Fs, rfl, hF, tx, -⟩ := val_adt tx
           cases hx' with
           | data hc hh _ =>
           rename_i ks _
@@ -274,8 +275,8 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
       simp only [Bool.or_eq_true] at hx
       rcases hx with hx | hx
       · -- the sets, each with the elements of the other
-        obtain ⟨t, xs, rfl, tx, -⟩ := tcv_set tv
-        obtain ⟨u, ys, rfl, ty, -⟩ := tcv_set tw
+        obtain ⟨t, xs, rfl, tx, -, -⟩ := val_set tv
+        obtain ⟨u, ys, rfl, ty, -, -⟩ := val_set tw
         cases v' <;> simp only [VK] at rv
         cases w' <;> simp only [VK] at rw'
         cases hv with
@@ -300,15 +301,15 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
 /-- Two values of kinds and types of `xk` are extensionally equal exactly when the values that they
 are lowered to are equal in the query. -/
 theorem xk_ext (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int) (hs : sizeOf v < n)
-    (hx : xk (pCs P) (pSs P) E Fn D k U = true) (tv : TCV O P U v) (tw : TCV O P U w)
+    (hx : xk (pCs P) (pSs P) E Fn D k U = true) (tv : CVal O P U v) (tw : CVal O P U w)
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (rv : VK K C k v v' CT)
     (rw' : VK K C k w w' CT) : O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) :=
   (xk_ext_both hO hEC hKF hD hrep hInj hQe hEq hFn n k U v w v' w' m hs hx tv tw hv hw rv rw').1
 
 /-- `xk_ext_both` for the elements of sets of a kind and a type of `xk`. -/
 theorem xk_ext_elem {A : Option Ty} {k : LK} {T : Ty} {v w v' w' : Value} {m : Int}
-    (hx : xk (pCs P) (pSs P) E Fn D (.mset A k) (.SetType T) = true) (tv : TCV O P T v)
-    (tw : TCV O P T w) (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (rv : VK K C k v v' CT)
+    (hx : xk (pCs P) (pSs P) E Fn D (.mset A k) (.SetType T) = true) (tv : CVal O P T v)
+    (tw : CVal O P T w) (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (rv : VK K C k v v' CT)
     (rw' : VK K C k w w' CT) : O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) ∧
       O.value_eq Q m w' v' = .Ok (O.ext_equal P v w) ∧ O.ext_equal P w v = O.ext_equal P v w := by
   unfold xk at hx
@@ -317,7 +318,7 @@ theorem xk_ext_elem {A : Option Ty} {k : LK} {T : Ty} {v w v' w' : Value} {m : I
   · exact xk_ext_both hO hEC hKF hD hrep hInj hQe hEq hFn _ k T v w v' w' m (Nat.lt_succ_self _) hx tv tw hv
       hw rv rw'
   · exact fo_ext_both hO hEC hEq (clK_eqLK hk)
-      (by simpa only [FoTy, foTy] using hT) tv tw hv hw rv rw'
+      (by simpa only [FoTy, foTy] using hT) tv.1 tw.1 hv hw rv rw'
 
 end
 

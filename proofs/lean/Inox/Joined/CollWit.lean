@@ -69,11 +69,11 @@ theorem collPrim_has {D : List Data} {T : Id → List Ty → Option (Id × List 
   · cases h; cases v <;> simp only [HasV] at hv
     exact ⟨.bool _, _, rfl⟩
   · cases h; cases v <;> simp only [HasV] at hv
-    exact ⟨.str hv, _, rfl⟩
+    exact ⟨.str hv, _, rfl, hv⟩
   · split at h <;> cases h
     cases v <;> simp only [HasV] at hv
     obtain ⟨rfl, rfl, h1⟩ := hv
-    exact ⟨.bv h1, _, rfl⟩
+    exact ⟨.bv h1, _, rfl, h1⟩
   · cases h
 
 /-- Values of a type of `collPrim` are those of the bridge, in any program. -/
@@ -101,7 +101,8 @@ theorem vk_pk {K : CMap} {C : Codes} {CT : DCodes} {p : PK} {v v' : Value} :
 
 theorem isPrim_ofV {p : PK} {v : Value} (h : p.ofV v) : IsPrim v = true := by
   cases p with
-  | real => obtain ⟨_, _, rfl⟩ := h; rfl
+  | real => obtain ⟨_, _, rfl, -⟩ := h; rfl
+  | bv | str => obtain ⟨_, rfl, -⟩ := h; rfl
   | _ => obtain ⟨_, rfl⟩ := h; rfl
 
 /-- The values of kinds of `LK.primLike` are primitive. -/
@@ -109,7 +110,8 @@ theorem isPrim_primLike {K : CMap} {C : Codes} {CT : DCodes} {k : LK} (hk : k.pr
     {v v' : Value} (h : VK K C k v v' CT) : IsPrim v = true := by
   cases k <;> simp only [LK.primLike, Bool.false_eq_true] at hk
   case prim => exact h.1
-  case real => obtain ⟨⟨_, _, rfl⟩, -⟩ := h; rfl
+  case real => obtain ⟨⟨_, _, rfl, -⟩, -⟩ := h; rfl
+  case bv | str => obtain ⟨⟨_, rfl, -⟩, -⟩ := h; rfl
   all_goals obtain ⟨⟨_, rfl⟩, -⟩ := h; rfl
 
 /-- The kinds of `LK.primLike` have no function values. -/
@@ -148,12 +150,14 @@ theorem value_eq_pk (hO : O.Sound) {p : PK} {a b : Value} (ha : p.ofV a) (hb : p
     O.value_eq P fuel a b = .Ok (decide (a = b)) := by
   rw [hO.value_eq]
   cases p with
-  | real => obtain ⟨_, _, rfl⟩ := ha; obtain ⟨_, _, rfl⟩ := hb; rfl
+  | real => obtain ⟨_, _, rfl, -⟩ := ha; obtain ⟨_, _, rfl, -⟩ := hb; rfl
+  | bv | str => obtain ⟨_, rfl, -⟩ := ha; obtain ⟨_, rfl, -⟩ := hb; rfl
   | _ => obtain ⟨_, rfl⟩ := ha; obtain ⟨_, rfl⟩ := hb; rfl
 
 theorem pk_noClo {p : PK} {v : Value} (h : p.ofV v) : contains_function v = false := by
   cases p with
-  | real => obtain ⟨_, _, rfl⟩ := h; rfl
+  | real => obtain ⟨_, _, rfl, -⟩ := h; rfl
+  | bv | str => obtain ⟨_, rfl, -⟩ := h; rfl
   | _ => obtain ⟨_, rfl⟩ := h; rfl
 
 /-- The semantics finds primitive values of one kind distinct exactly where they are. -/

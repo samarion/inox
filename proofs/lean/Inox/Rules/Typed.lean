@@ -81,7 +81,7 @@ def queryIT (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) : B
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let qs := queryEv r
-  let Qs := r.query.flatMap Inox.Instantiate.foralls
+  let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
     typed && p.orFailQuery D S Γ qs Qs
       (((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e))
@@ -174,10 +174,7 @@ private theorem eval_of_foldedE_intended [G.Reads] {r : TermSteps} (hO : O.Sound
   dsimp only at hq
   split at hq
   · cases hq
-  · next hc =>
-    have hR : realFreeB (dataOf r) = true := by
-      cases h : realFreeB (dataOf r) <;> simp_all
-    simp only [List.mem_flatMap] at hq
+  · simp only [List.mem_flatMap] at hq
     obtain ⟨⟨defs, cs⟩, _, hq⟩ := hq
     dsimp only at hq
     split at hq
@@ -190,7 +187,7 @@ private theorem eval_of_foldedE_intended [G.Reads] {r : TermSteps} (hO : O.Sound
       · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hb
         obtain ⟨d, hd, hf⟩ := List.mem_filterMap.mp hf
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
-        exact foldOf_sound hO hty hS hP hE hR hM (foldOf_of_foldLook hf) (hsat.2 d (hsub hd.2))
+        exact foldOf_sound hO hty hS hP hE hM (foldOf_of_foldLook hf) (hsat.2 d (hsub hd.2))
       · obtain ⟨d, hd, hb⟩ := List.mem_filterMap.mp hb
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
         exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))

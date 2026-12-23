@@ -322,8 +322,9 @@ theorem vkF_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (R 
       first
         | (obtain ⟨hx, rfl⟩ := h; exact hx)
         | (obtain ⟨⟨_, rfl⟩, rfl⟩ := h; rfl)
-        | (obtain ⟨⟨_, _, rfl⟩, rfl⟩ := h; rfl)
-        | (obtain ⟨_, _, rfl⟩ := h; rfl)
+        | (obtain ⟨⟨_, rfl, -⟩, rfl⟩ := h; rfl)
+        | (obtain ⟨⟨_, _, rfl, -⟩, rfl⟩ := h; rfl)
+        | (obtain ⟨_, _, rfl, -⟩ := h; rfl)
     rw [canonD_prim_eq hp he, nrm_prim hp]; exact h0
 
 theorem vkn_rightN : ∀ (n : Nat) (k : LK), RightN (VKn K C CT n k)

@@ -45,6 +45,7 @@ section EqLawsCombinators
 theorem eqLaws_nil {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} :
     EqLaws G O P D S [] where
   params _ _ h := by cases h
+  total _ _ h := by cases h
   refl _ _ h := by cases h
   symm _ _ h := by cases h
   trans _ _ h := by cases h
@@ -57,6 +58,10 @@ theorem eqLaws_append {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S 
     rcases List.mem_append.mp h with hm | hm
     · exact h1.params s hs hm
     · exact h2.params s hs hm
+  total s hs h T a b hT ha hb := by
+    rcases List.mem_append.mp h with hm | hm
+    · exact h1.total s hs hm T a b hT ha hb
+    · exact h2.total s hs hm T a b hT ha hb
   refl s hs h T a b hT ha hb hab := by
     rcases List.mem_append.mp h with hm | hm
     · exact h1.refl s hs hm T a b hT ha hb hab
@@ -1565,6 +1570,11 @@ theorem eqLaws_of_check_body (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D 
     exact hfg' a b (Nat.le_refl _) ha hb
   refine
     { params := fun s hs hm => let ⟨T, hT, _⟩ := hspec s hs hm; ⟨T, hT⟩
+      total := fun s hs hm T a b hT ha hb => by
+        obtain ⟨T', hT', hfg⟩ := hspec s hs hm
+        rw [hT] at hT'; cases hT'
+        obtain ⟨_, m, hm'⟩ := hfg a b ha hb
+        exact ⟨m, _, hm'⟩
       refl := fun s hs hm T a b hT ha hb hab => by
         obtain ⟨T', hT', hfg⟩ := hspec s hs hm
         rw [hT] at hT'; cases hT'

@@ -65,15 +65,23 @@ theorem vkF_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
     RightD K.kinds Cd k (VKF K C CT R k) := by
   intro x x' y y' tx ty hx hy he
   cases k <;> simp only [clK, Bool.false_eq_true, Bool.and_eq_true] at hk
-  case int | bool | bv | str =>
+  case int | bool =>
     obtain ⟨⟨i, rfl⟩, rfl⟩ := hx
     obtain ⟨⟨j, rfl⟩, rfl⟩ := hy
     rw [← canonD_inj_prim rfl rfl he]; exact ⟨⟨_, rfl⟩, rfl⟩
+  case bv | str =>
+    obtain ⟨⟨i, rfl, h⟩, rfl⟩ := hx
+    obtain ⟨⟨j, rfl, -⟩, rfl⟩ := hy
+    rw [← canonD_inj_prim rfl rfl he]; exact ⟨⟨_, rfl, h⟩, rfl⟩
   case real =>
-    obtain ⟨⟨i, _, rfl⟩, rfl⟩ := hx
-    obtain ⟨⟨j, _, rfl⟩, rfl⟩ := hy
-    rw [← canonD_inj_prim rfl rfl he]; exact ⟨⟨_, _, rfl⟩, rfl⟩
-  case char | sbv | fp | rm =>
+    obtain ⟨⟨i, _, rfl, h⟩, rfl⟩ := hx
+    obtain ⟨⟨j, _, rfl, -⟩, rfl⟩ := hy
+    rw [← canonD_inj_prim rfl rfl he]; exact ⟨⟨_, _, rfl, h⟩, rfl⟩
+  case char | sbv | fp =>
+    obtain ⟨i, rfl, rfl, h⟩ := hx
+    obtain ⟨j, rfl, rfl, -⟩ := hy
+    rw [← canonD_inj_prim rfl rfl he]; exact ⟨_, rfl, rfl, h⟩
+  case rm =>
     obtain ⟨i, rfl, rfl⟩ := hx
     obtain ⟨j, rfl, rfl⟩ := hy
     rw [← canonD_inj_prim rfl rfl he]; exact ⟨_, rfl, rfl⟩

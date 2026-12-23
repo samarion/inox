@@ -834,6 +834,7 @@ def qForalls : Expr → List Expr
   | .Assume _ b => qForalls b
   | .IfExpr _ a b => qForalls a ++ qForalls b
   | .Not a => qForalls a
+  | .Implies a b => qForalls a ++ qForalls b
   | .And es => qForallsL es
   | .Or es => qForallsL es
   | _ => []
@@ -878,8 +879,8 @@ theorem qSafeB_spec {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {q : E
   exact fsafeB_spec this
 
 /-- The expressions of the query: `QTy e e'` where `e` is the Boolean `e'` of the fragment with
-assumptions (`Formula`) around Booleans, under conjunctions, disjunctions, negations and the
-branches of conditionals. The term of `e` is that of `e'`, and so is its value where it has one. -/
+assumptions (`Formula`) around Booleans, under conjunctions, disjunctions, negations, implications
+and the branches of conditionals. The term of `e` is that of `e'`, and so is its value where it has one. -/
 inductive QTy (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Expr → Prop where
   | leaf {e : Expr} : HasTy D S Γ e .BooleanType → QTy D S Γ e e
   | assume {p b b' : Expr} : HasTy D S Γ p .BooleanType → QTy D S Γ b b' →
@@ -893,6 +894,8 @@ inductive QTy (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → E
   | or {es es' : List Expr} : es.length = es'.length → (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) →
       QTy D S Γ (.Or es) (.Or es')
   | not {a a' : Expr} : QTy D S Γ a a' → QTy D S Γ (.Not a) (.Not a')
+  | implies {a a' b b' : Expr} : QTy D S Γ a a' → QTy D S Γ b b' →
+      QTy D S Γ (.Implies a b) (.Implies a' b')
 
 theorem exists_zip_right {α β : Type} :
     ∀ {l : List α} {m : List β}, l.length = m.length → ∀ {b : β}, b ∈ m → ∃ a, (a, b) ∈ l.zip m
@@ -941,6 +944,7 @@ theorem hasTy_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
       obtain ⟨a, ha⟩ := exists_zip_right hl he
       exact ih _ ha
   | not _ ih => exact .not ih
+  | implies _ _ iha ihb => exact .implies iha ihb
 
 theorem tr_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
     tr D S Γ e = tr D S Γ e' := by
@@ -952,6 +956,7 @@ theorem tr_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
   | and hl _ ih => simp only [tr, trs_eq]; rw [map_zip_eq _ hl ih]
   | or hl _ ih => simp only [tr, trs_eq]; rw [map_zip_eq _ hl ih]
   | not _ ih => simp only [tr, ih]
+  | implies _ _ iha ihb => simp only [tr, iha, ihb]
 
 /-- The conditions of the assumptions of `q` that hold where `q` is true: those of the
 assumptions around it, and of those of its conjuncts. -/
@@ -1127,6 +1132,20 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
     rename_i b hb
     rw [eval_bool_of (ih env) hb]
     exact he
+  | implies _ _ iha ihb =>
+    intro env v he
+    rw [fevalA] at he ⊢
+    ok_split he
+    rename_i x hx
+    rw [eval_bool_of (iha env) hx]
+    cases x
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+      simpa using he
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+      ok_split he
+      rename_i y hy
+      simp only [eval_bool_of (ihb env) hy]
+      simpa using he
 
 end Eval
 
@@ -1415,6 +1434,22 @@ theorem q_assumes [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp only [assumesW] at hr
     exact ih (fun p hp => hQF p (by simpa [qForalls] using hp)) env _ hE (eval_bool_ok hb) M hw hc hV
       K hK φ hr
+  | @implies a a' b b' hqa _ iha ihb =>
+    have hA : ∀ p ∈ qForalls a, p ∈ QF := fun p hp => hQF p (by simp [qForalls, hp])
+    have hB : ∀ p ∈ qForalls b, p ∈ QF := fun p hp => hQF p (by simp [qForalls, hp])
+    intro env v hE he M hw hc hV K hK φ hr
+    rw [fevalA] at he
+    ok_split he
+    rename_i x hx
+    simp only [assumesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+    rcases hr with hr | ⟨hred, hr⟩
+    · exact iha hA env _ hE (eval_bool_ok hx) M hw hc hV K hK φ hr
+    · have hx' := red_agrees hty hw hK (q_agrees hO hty hS hPD hct hqa hE hx hw hc hV) hred
+      subst hx'
+      rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+      ok_split he
+      rename_i y hy
+      exact ihb hB env _ hE (eval_bool_ok hy) M hw hc hV K hK φ hr
 
 /-- The assumptions that the evaluation of an expression of the query goes through hold, where it
 has a value, in the models where the calls and the variables agree, in a program without

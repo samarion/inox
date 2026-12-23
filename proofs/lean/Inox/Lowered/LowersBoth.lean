@@ -914,7 +914,7 @@ theorem lam_eval {CT : DCodes} {Θ : List (Id × Ty)} (hLamC : ValuesOk CT S C C
           refine ⟨.BVV false n x :: vs, .cons ⟨_, hw, ?_⟩ h1, fun f hfB => by
             simp only [feval_listA, unsigned_of he f hfB, h2 f hfB]⟩
           rw [LamArgV, show S.lamKind c _ = _ from hK]
-          exact ⟨.sbv hb, _, rfl, rfl⟩
+          exact ⟨.sbv hb, _, rfl, rfl, hb⟩
   obtain ⟨hHas, v', hvk, gc, hgc, hgcv⟩ := hLamC.lam c ps b k hl env vs hvs fuel v (hd ▸ hv)
   refine ⟨hHas, v', hvk, max B 1, fun _ => by omega, fun f' hf' => ?_⟩
   simp only [fevalA, hvsE f' (by omega)]
@@ -1116,7 +1116,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     cases hk with
     | bv hb =>
       rw [vk_prim_eq r1 rfl] at e1
-      exact ⟨.sbv hb, _, ⟨_, rfl, rfl⟩, Ne1, Ue1, unsigned_of e1⟩
+      exact ⟨.sbv hb, _, ⟨_, rfl, rfl, hb⟩, Ne1, Ue1, unsigned_of e1⟩
   | shape _ hs iha =>
     refine (fun h1 => ⟨h1, fun hp B env env' hΓ hTy fuel hfn r _ => ?_⟩) ?_
     rotate_left
@@ -1140,9 +1140,22 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     obtain ⟨hk, v', r1, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn v hv
     cases hk with
     | sbv hb =>
-      obtain ⟨x', h1, rfl⟩ := r1
+      obtain ⟨x', h1, rfl, -⟩ := r1
       cases h1
-      exact ⟨.bv hb, _, ⟨⟨_, rfl⟩, rfl⟩, Ne1, Ue1, fun f hf => toSigned_ok (e1 f hf)⟩
+      exact ⟨.bv hb, _, ⟨⟨_, rfl, hb⟩, rfl⟩, Ne1, Ue1, fun f hf => toSigned_ok (e1 f hf)⟩
+  | bvTyped _ ht ih =>
+    refine (fun h1 => ⟨h1, fun hp B env env' hΓ hTy fuel hfn r _ => ?_⟩) ?_
+    rotate_left
+    · obtain ⟨hk, v', hR, B', _, e⟩ :=
+        h1 B env env' hΓ hTy fuel hfn _ (Inox.FMono.feval_propForm hp)
+      cases hk
+    replace ih := ih.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨_, v', r1, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨x, rfl, hx⟩ := bvTy_sound
+      (fun x y k h => (hΓ x y k h).imp fun _ h => ⟨h.1, h.2.1⟩) _ _ ht v hv
+    rw [vk_primLike_eq rfl r1] at e1
+    exact ⟨.bv hx, _, vk_primLike rfl (T := S.kinds) (Cd := Cd) (.bv hx), Ne1, Ue1, e1⟩
   | eqSigned _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
@@ -1283,7 +1296,10 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
     cases hv
-    exact ⟨.char hc, _, ⟨_, rfl, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
+    have hb : BvOk 16 _ := ⟨by decide, hc.1, by
+      have : (2 : Int) ^ (16 : Int).toNat = 65536 := by decide
+      omega⟩
+    exact ⟨.char hc, _, ⟨_, rfl, rfl, hb⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
   | unitLit =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -1296,13 +1312,13 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
     cases hv
-    exact ⟨.bv hb, _, ⟨⟨_, rfl⟩, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
+    exact ⟨.bv hb, _, ⟨⟨_, rfl, hb⟩, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
   | bvSignedLitW hb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
     cases hv
-    exact ⟨.bv hb, _, ⟨⟨_, rfl⟩, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
+    exact ⟨.bv hb, _, ⟨⟨_, rfl, hb⟩, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
   | binW o _ _ iha ihb =>
     refine ⟨?_, fun hp => by cases o <;> simp [Inox.FMono.propForm, BvBin.e] at hp⟩
     replace iha := iha.1
@@ -1317,7 +1333,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     | bv hxb =>
     rw [vk_prim_eq ra rfl] at e1; rw [vk_prim_eq rb rfl] at e2
     obtain ⟨r, rfl, hr⟩ := bin_bits hxa hxb.2 hv
-    refine ⟨.bv hr, _, ⟨⟨_, rfl⟩, rfl⟩, (max Bf (max Ne1 Ne2)),
+    refine ⟨.bv hr, _, ⟨⟨_, rfl, hr⟩, rfl⟩, (max Bf (max Ne1 Ne2)),
         fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
     rw [feval_bin, e1 f (by omega), e2 f (by omega)]
     exact hv
@@ -1339,7 +1355,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     obtain ⟨r, rfl, hr⟩ := bin_signed hv
     obtain ⟨r', hre, hr'⟩ := bin_bits hxa hxb.2 hr
     cases hre
-    refine ⟨.bv hr', _, ⟨⟨_, rfl⟩, rfl⟩, (max Bf (max Ne1 Ne2)),
+    refine ⟨.bv hr', _, ⟨⟨_, rfl, hr'⟩, rfl⟩, (max Bf (max Ne1 Ne2)),
         fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => toSigned_ok ?_⟩
     rw [feval_bin, ea f (by omega), eb f (by omega)]
     exact hr
@@ -1355,7 +1371,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     cases hk with
     | bv hx =>
     rw [vk_prim_eq r1 rfl] at e1
-    refine ⟨.bv hx, _, ⟨⟨_, rfl⟩, rfl⟩, Ne1, Ue1, fun f hf => ?_⟩
+    refine ⟨.bv hx, _, ⟨⟨_, rfl, hx⟩, rfl⟩, Ne1, Ue1, fun f hf => ?_⟩
     rw [feval_bin, e1 f hf]
     simp only [fevalA]
     exact unit_bits hn hx
@@ -1372,7 +1388,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     | bv hx =>
     rw [vk_prim_eq r1 rfl] at e1
     have ea := unsigned_of e1
-    refine ⟨.bv hx, _, ⟨⟨_, rfl⟩, rfl⟩, Ne1, Ue1, fun f hf => toSigned_ok ?_⟩
+    refine ⟨.bv hx, _, ⟨⟨_, rfl, hx⟩, rfl⟩, Ne1, Ue1, fun f hf => toSigned_ok ?_⟩
     rw [feval_bin, ea f hf]
     simp only [fevalA]
     exact unit_bits hn hx
@@ -1388,7 +1404,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       | bv hxa =>
       rw [vk_prim_eq ra rfl] at e1
       obtain ⟨r, rfl, hr⟩ := un_bits hw hxa hv
-      refine ⟨.bv hr, _, ⟨⟨_, rfl⟩, rfl⟩, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
+      refine ⟨.bv hr, _, ⟨⟨_, rfl, hr⟩, rfl⟩, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
         fun f hf => ?_⟩
       rw [feval_un, e1 f (by omega)]
       exact hv
@@ -1409,7 +1425,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       obtain ⟨r, rfl, hr⟩ := un_signed ho hv
       obtain ⟨r', hre, hr'⟩ := un_bits (BvUn.width_flips ho _) hxa hr
       cases hre
-      refine ⟨.bv hr', _, ⟨⟨_, rfl⟩, rfl⟩, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
+      refine ⟨.bv hr', _, ⟨⟨_, rfl, hr'⟩, rfl⟩, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
         fun f hf => toSigned_ok ?_⟩
       rw [feval_un, ea f (by omega)]
       exact hr
@@ -1429,7 +1445,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       have ea := unsigned_of e1
       simp only [BvUn.f, bv_cast, bv, bv_int, dite_true] at hv
       cases hv
-      refine ⟨.bv ⟨hv0, bits_emod hv0 _⟩, _, ⟨⟨_, rfl⟩, rfl⟩, (max Bf Ne1),
+      refine ⟨.bv ⟨hv0, bits_emod hv0 _⟩, _, ⟨⟨_, rfl, ⟨hv0, bits_emod hv0 _⟩⟩, rfl⟩, (max Bf Ne1),
         fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
       rw [twos_low hvu]
       apply toSigned_ok
@@ -1750,7 +1766,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
     cases hv
-    exact ⟨.str hb, _, ⟨⟨_, rfl⟩, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
+    exact ⟨.str hb, _, ⟨⟨_, rfl, hb⟩, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
   | strConcatS _ _ _ ih iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -1763,8 +1779,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         have ha := (iha.1 Bf env env' hΓ hTy fuel hfn _ (fstr_of hx)).1
         have hb := (ihb.1 Bf env env' hΓ hTy fuel hfn _ (fstr_of hy)).1
         cases hv
-        exact ⟨.str (fun c hc => (mem_append_chars hc).elim (str_bounded ha c) (str_bounded hb c)),
-          v', ⟨⟨_, rfl⟩, rv.2⟩, rest⟩
+        have h : StrOk _ := fun c hc => (mem_append_chars hc).elim (str_bounded ha c) (str_bounded hb c)
+        exact ⟨.str h, v', ⟨⟨_, rfl, h⟩, rv.2⟩, rest⟩
       · cases hv
       · cases hv
     · cases hv
@@ -1781,10 +1797,10 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       · split at hv
         · split at hv
           · cases hv
-            exact ⟨.str (fun _ hc => nomatch hc), v', ⟨⟨_, rfl⟩, rv.2⟩, rest⟩
+            exact ⟨.str (fun _ hc => nomatch hc), v', ⟨⟨_, rfl, fun _ hc => nomatch hc⟩, rv.2⟩, rest⟩
           · cases hv
             exact ⟨.str (fun c hc => str_bounded ha c (mem_drop_chars (mem_take_chars hc))), v',
-              ⟨⟨_, rfl⟩, rv.2⟩, rest⟩
+              ⟨⟨_, rfl, fun c hc => str_bounded ha c (mem_drop_chars (mem_take_chars hc))⟩, rv.2⟩, rest⟩
         · cases hv
         · cases hv
       · cases hv
@@ -2746,7 +2762,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
     cases hv
-    exact ⟨.fp hb.2 FpCanon.canon_canonical, _, ⟨_, rfl, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
+    have hbt : FpBits _ _ _ := ⟨hb.2, FpCanon.canon_canonical⟩
+    exact ⟨.fp hbt.1 hbt.2, _, ⟨_, rfl, rfl, hbt⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
   | rmLit m =>
     refine ⟨?_, fun hp => by cases m <;> simp [Inox.FMono.propForm, rmExpr] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -2766,8 +2783,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       · next vb hb =>
         obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
         obtain ⟨-, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
-        obtain ⟨x, rfl, rfl⟩ := ra
-        obtain ⟨y, rfl, rfl⟩ := rb
+        obtain ⟨x, rfl, rfl, -⟩ := ra
+        obtain ⟨y, rfl, rfl, -⟩ := rb
         obtain ⟨r, rfl⟩ := fpCmp_bool hv
         refine ⟨.bool r, _, ⟨⟨_, rfl⟩, rfl⟩, max Bf (max (max Ne1 Ne2) 2),
           fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -2786,7 +2803,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     split at hv
     · next va ha =>
       obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
-      obtain ⟨x, rfl, rfl⟩ := ra
+      obtain ⟨x, rfl, rfl, -⟩ := ra
       obtain ⟨r, rfl⟩ := fp_class_bool hv
       refine ⟨.bool r, _, ⟨⟨_, rfl⟩, rfl⟩, max Bf (max Ne1 2),
         fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
@@ -2801,10 +2818,11 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨e0, s0, x, ha, rfl⟩ := fevalA_un_ok hv
     obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
-    obtain ⟨x', hx', rfl⟩ := ra
+    obtain ⟨x', hx', rfl, -⟩ := ra
     cases hx'
     have hr := fp_res hes (fpU_range (u := u) hes (fp_arg hes (fp_has hka)))
-    refine ⟨.fp hr (fpU_canon hes), _, ⟨_, rfl, rfl⟩, max Bf (max Ne1 2),
+    have hbt : FpBits _ _ _ := ⟨hr, fpU_canon hes⟩
+    refine ⟨.fp hbt.1 hbt.2, _, ⟨_, rfl, rfl, hbt⟩, max Bf (max Ne1 2),
       fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2817,14 +2835,15 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     obtain ⟨va, vb, ha, hb, hv⟩ := fevalA_bin_ok hv
     obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
     obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hb
-    obtain ⟨x, rfl, rfl⟩ := ra
-    obtain ⟨y, rfl, rfl⟩ := rb
+    obtain ⟨x, rfl, rfl, -⟩ := ra
+    obtain ⟨y, rfl, rfl, -⟩ := rb
     obtain ⟨e0, s0, x0, y0, hx0, hy0, rfl⟩ := fp_binary_ok hv
     cases hx0
     cases hy0
     have hr := fp_res hes (FpRange.fp_op_range (op := o.op) (rm := .RNE) hes.1 hes.2
       (fp_arg hes (fp_has hka)) (fp_arg hes (fp_has hkb)))
-    refine ⟨.fp hr (FpCanon.fp_op_canon hes.1 hes.2), _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne1 Ne2) 2),
+    have hbt : FpBits _ _ _ := ⟨hr, FpCanon.fp_op_canon hes.1 hes.2⟩
+    refine ⟨.fp hbt.1 hbt.2, _, ⟨_, rfl, rfl, hbt⟩, max Bf (max (max Ne1 Ne2) 2),
       fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2839,10 +2858,11 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
     obtain ⟨m', hm', rfl⟩ := rr
     cases hm'
-    obtain ⟨x', hx', rfl⟩ := ra
+    obtain ⟨x', hx', rfl, -⟩ := ra
     cases hx'
     have hr := fp_res hes (fpRU_range (u := u) (m := m) hes (fp_arg hes (fp_has hka)))
-    refine ⟨.fp hr (fpRU_canon hes), _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
+    have hbt : FpBits _ _ _ := ⟨hr, fpRU_canon hes⟩
+    refine ⟨.fp hbt.1 hbt.2, _, ⟨_, rfl, rfl, hbt⟩, max Bf (max (max Ne0 Ne1) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2860,14 +2880,15 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hb
     obtain ⟨m', hm', rfl⟩ := rr
     cases hm'
-    obtain ⟨x, rfl, rfl⟩ := ra
-    obtain ⟨y, rfl, rfl⟩ := rb
+    obtain ⟨x, rfl, rfl, -⟩ := ra
+    obtain ⟨y, rfl, rfl, -⟩ := rb
     obtain ⟨e0, s0, x0, y0, hx0, hy0, rfl⟩ := fp_binary_ok hv
     cases hx0
     cases hy0
     have hr := fp_res hes (FpRange.fp_op_range (op := o.op) (rm := m) hes.1 hes.2
       (fp_arg hes (fp_has hka)) (fp_arg hes (fp_has hkb)))
-    refine ⟨.fp hr (FpCanon.fp_op_canon hes.1 hes.2), _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 (max Ne1 Ne2)) 2),
+    have hbt : FpBits _ _ _ := ⟨hr, FpCanon.fp_op_canon hes.1 hes.2⟩
+    refine ⟨.fp hbt.1 hbt.2, _, ⟨_, rfl, rfl, hbt⟩, max Bf (max (max Ne0 (max Ne1 Ne2)) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega), e2 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2887,15 +2908,16 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     obtain ⟨hkc, vc', rc, Ne3, Ue3, e3⟩ := ihc Bf env env' hΓ hTy fuel hfn _ hc
     obtain ⟨m', hm', rfl⟩ := rr
     cases hm'
-    obtain ⟨x', hx', rfl⟩ := ra
+    obtain ⟨x', hx', rfl, -⟩ := ra
     cases hx'
-    obtain ⟨y', hy', rfl⟩ := rb
+    obtain ⟨y', hy', rfl, -⟩ := rb
     cases hy'
-    obtain ⟨z', hz', rfl⟩ := rc
+    obtain ⟨z', hz', rfl, -⟩ := rc
     cases hz'
     have hr := fp_res hes (FpRange.fp_fma_range (rm := m) (x := x) (y := y) hes.1 hes.2
       (fp_arg hes (fp_has hkc)))
-    refine ⟨.fp hr (FpCanon.fp_fma_canon hes.1 hes.2), _, ⟨_, rfl, rfl⟩, max Bf (max (max (max Ne0 Ne1) (max Ne2 Ne3)) 2),
+    have hbt : FpBits _ _ _ := ⟨hr, FpCanon.fp_fma_canon hes.1 hes.2⟩
+    refine ⟨.fp hbt.1 hbt.2, _, ⟨_, rfl, rfl, hbt⟩, max Bf (max (max (max Ne0 Ne1) (max Ne2 Ne3)) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega,
       fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega), e2 f (by omega),
@@ -2913,9 +2935,10 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
     obtain ⟨m', hm', rfl⟩ := rr
     cases hm'
-    obtain ⟨y, rfl, rfl⟩ := ra
+    obtain ⟨y, rfl, rfl, -⟩ := ra
     have hr := fp_res hes (FpRange.fp_cast_range hes.1 hes.2 (fun _ _ h => by cases h) hc)
-    refine ⟨.fp hr (FpCanon.fp_cast_canon hes.1 hes.2 (fun _ _ h => by cases h) hc), _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
+    have hbt : FpBits _ _ _ := ⟨hr, FpCanon.fp_cast_canon hes.1 hes.2 (fun _ _ h => by cases h) hc⟩
+    refine ⟨.fp hbt.1 hbt.2, _, ⟨_, rfl, rfl, hbt⟩, max Bf (max (max Ne0 Ne1) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2935,7 +2958,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     have hva : va' = .BVV sg w y := vk_prim_eq ra rfl
     subst hva
     have hr := fp_res hes (FpRange.fp_cast_range hes.1 hes.2 (fun _ _ h => by cases h) hc)
-    refine ⟨.fp hr (FpCanon.fp_cast_canon hes.1 hes.2 (fun _ _ h => by cases h) hc), _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
+    have hbt : FpBits _ _ _ := ⟨hr, FpCanon.fp_cast_canon hes.1 hes.2 (fun _ _ h => by cases h) hc⟩
+    refine ⟨.fp hbt.1 hbt.2, _, ⟨_, rfl, rfl, hbt⟩, max Bf (max (max Ne0 Ne1) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2957,7 +2981,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     subst hva
     have hr := fp_res hes (FpRange.fp_cast_range hes.1 hes.2
       (fun _ _ h => by cases h; omega) hc)
-    refine ⟨.fp hr (FpCanon.fp_cast_canon hes.1 hes.2 (fun _ _ h => by cases h; omega) hc), _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
+    have hbt : FpBits _ _ _ := ⟨hr, FpCanon.fp_cast_canon hes.1 hes.2 (fun _ _ h => by cases h; omega) hc⟩
+    refine ⟨.fp hbt.1 hbt.2, _, ⟨_, rfl, rfl, hbt⟩, max Bf (max (max Ne0 Ne1) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2974,7 +2999,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     have hva : va' = .BVV sg (es + ss) x := vk_prim_eq ra rfl
     subst hva
     have hr := fp_res hes (FpRange.fp_canonical_range hes.1 hes.2 (fp_arg hes hb.2))
-    refine ⟨.fp hr FpCanon.canon_canonical, _, ⟨_, rfl, rfl⟩, max Bf (max Ne1 2),
+    have hbt : FpBits _ _ _ := ⟨hr, FpCanon.canon_canonical⟩
+    refine ⟨.fp hbt.1 hbt.2, _, ⟨_, rfl, rfl, hbt⟩, max Bf (max Ne1 2),
       fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2985,7 +3011,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨e0, s0, x, ha, hfx⟩ := fevalA_toReal_ok hv
     obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
-    obtain ⟨x', hx', rfl⟩ := ra
+    obtain ⟨x', hx', rfl, -⟩ := ra
     cases hx'
     have hp := fpToReal_prim hfx
     refine ⟨fpToReal_rat hfx, v, vk_self (T := S.kinds) (Cd := Cd) rfl (fpToReal_rat hfx), max Bf (max Ne1 2),
@@ -3003,12 +3029,12 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
     obtain ⟨m', hm', rfl⟩ := rr
     cases hm'
-    obtain ⟨x', hx', rfl⟩ := ra
+    obtain ⟨x', hx', rfl, -⟩ := ra
     cases hx'
     have hb := bv_mod_range (x := fpToInt m false w es ss x) hes.2.2
     rw [show bv false w (fp_to_int m es ss x (fpToBvLo false w) (fpToBvHi false w - 1)) =
       .BVV false w (fpToInt m false w es ss x % pow2 w) from rfl]
-    refine ⟨.bv ⟨hes.2.2, hb⟩, _, ⟨⟨_, rfl⟩, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
+    refine ⟨.bv ⟨hes.2.2, hb⟩, _, ⟨⟨_, rfl, hes.2.2, hb⟩, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -3024,12 +3050,12 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
     obtain ⟨m', hm', rfl⟩ := rr
     cases hm'
-    obtain ⟨x', hx', rfl⟩ := ra
+    obtain ⟨x', hx', rfl, -⟩ := ra
     cases hx'
     have hb := bv_mod_range (x := fpToInt m true w es ss x) hes.2.2
     rw [show bv true w (fp_to_int m es ss x (fpToBvLo true w) (fpToBvHi true w - 1)) =
       .BVV true w (fpToInt m true w es ss x % pow2 w) from rfl]
-    refine ⟨.bv ⟨hes.2.2, hb⟩, _, ⟨⟨_, rfl⟩, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
+    refine ⟨.bv ⟨hes.2.2, hb⟩, _, ⟨⟨_, rfl, hes.2.2, hb⟩, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -3638,7 +3664,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         exact ⟨B', bd, fun f hf => by rw [ftruthA, em f hf]⟩
       · cases hr
       · cases hr
-  | @propAssume Γ p p' a a' k hpL _ _ iha =>
+  | @propAssume Γ p p' a a' k _ hpL _ _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
@@ -4031,7 +4057,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       exact hggv
     · cases hv
     · cases hv
-  | @unintT _ f c g ks k tps θ tps' tpc es es' hu ht hg _ iha =>
+  | @unintT _ f c g ks k tps θ tps' tpc es es' hu ht hte hg _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4042,7 +4068,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       have hvsC := (Inox.FMono.le_eval_list (A' := asmC Gs O Ps) (fun a _ =>
         Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
       have hu' : unintEvalAt Gs O Ps fuel f θ vs = .Ok v := by
-        rw [← feval_unintAt (by rw [tysAt_resolve hO hTy ht, tysAt_erase ht]) hvsC]; exact hvC
+        rw [← feval_unintAt (by rw [tysAt_resolve hO hTy ht, hte]) hvsC]; exact hvC
       have hpos : ¬ fuel ≤ 0 := by
         intro h0; simp [unintEvalAt, h0] at hu'
       obtain ⟨w, j, B, hcd, hc, hb, hfa, gc, hgc, hgcv⟩ := hUnT f θ c g hu fuel vs v hu'
@@ -4443,6 +4469,20 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
       exact hgtv v w' hk2 rw'
     simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
+  | @varTyp _ t y kk k tpt e x' e' hp hy ht _ ih =>
+    refine ⟨?_, fun h => by rw [hp] at h; cases h⟩
+    replace ih := ih.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', rv, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨w, -, hk2, w', rw', e2⟩ := hΓ y x' kk hy
+    obtain ⟨gt, hgt, hgtv⟩ := hLamC.typ t kk ht
+    refine ⟨hk, v', rv, max 1 (max Ne1 Bf), fun hu => by
+      have := Ue1 hu; omega, fun f' hf' => ?_⟩
+    have ecnd : feval G O P f' env' (.FunctionInvocation t tpt [x']) = .Ok (.BoolV true) := by
+      simp only [fevalA, feval_listA, e2 f' (by omega)]
+      rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
+      exact hgtv w w' hk2 rw'
+    simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
   | @appTyp _ t kk k tpt g x' e' es ht _ _ ihx ih =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihx := ihx.1
@@ -4522,31 +4562,6 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         have h0' : Θ = [] := h0
         subst h0'; exact tyOk_nil _ _
       obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) v hbody
-      exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega, fun f' hf' => e2 f'
-          (by omega)⟩
-    · cases hv
-    · cases hv
-  | @inlineAt Γ f tps θ es e' k ps tparams body m hf ht hθ hl hb =>
-    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
-    intro Bf env env' hΓ hTy fuel hfn v hv
-    obtain ⟨tparams', hFS, htp⟩ := hInl f ps body hf
-    have htp' : tparams = tparams' := htp tparams ht
-    subst htp'
-    simp only [fevalA] at hv
-    split at hv
-    · next vs hvs =>
-      obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv (hSrc.inl _ _ _ hf) hFS hv
-      have hE : EnvOk G O P S.cmap C S.kinds Cd Bf (inlineCtx Γ ps es)
-          (Env.Env (bind_types tparams tps (env_types env)) bs) env' CT := envOk_inline hΓ hvs hbs
-      have hTy0 : TyOk O (tparams.zip θ) (Env.Env (bind_types tparams tps (env_types env)) bs) :=
-        tyOk_bind hO (tysAt_resolve hO hTy hθ)
-      have hlow : Lowers (S.at (tparams.zip θ)) (inlineCtx Γ ps es) body e' k :=
-        (lowers_sound _ m).1 _ _ _ _ hb
-      cases n with
-      | zero => omega
-      | succ n0 =>
-      obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := (ihn n0 (Nat.lt_succ_self n0) hlow).1 Bf _ env' hE
-        hTy0 (fuel - 1) (by omega) v hbody
       exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega, fun f' hf' => e2 f'
           (by omega)⟩
     · cases hv

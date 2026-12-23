@@ -1,7 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Read
 import Inox.Joined.LamTR
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.KnownTy
+import Inox.Joined.TypedTy
 
 /-!
 # The checks of the contracts inside a type
@@ -79,9 +80,12 @@ end
 
 mutual
 /-- `rawTy`, or the type of functions whose results are of such types: where functions are total, a
-function value of the type is known by one of its class that is of it (`raw_csame`). -/
+function value of the type is known by one of its class that is of it (`raw_csame`). The parameters
+and the results of the functions are of types whose values evaluation tells apart (`congTy`), so that
+all type-checked closures of the type are congruent. -/
 def rawFn (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType As U => tcvTys ss (tcvSorts cs ss) As && rawFn cs ss U
+  | .FunctionType As U => tcvTys ss (tcvSorts cs ss) As && congTys cs ss As && congTy cs ss U &&
+    rawFn cs ss U
   | .TupleType Ts => rawFns cs ss Ts
   | T => argTyOk0 cs ss T
 /-- `rawFn` of each type. -/
@@ -100,7 +104,7 @@ def predCheck (Γ : List (Id × Ty)) (p : Expr) : Bool :=
   | _ => false
 
 mutual
-/-- The check of `EnvOk`. -/
+/-- The check of `PredEnvOk`. -/
 def envCheck (Γ : List (Id × Ty)) : Ty → Bool
   | .RefinementType x B p => envCheck Γ B && predCheck cs ss GT ((x, B) :: Γ) p &&
     tcvTy ss (tcvSorts cs ss) (erase B)
@@ -120,7 +124,8 @@ end
 
 /-- The check of `RawRes`. -/
 def rawResCheck (As : List Ty) (U : Ty) : Bool :=
-  As.all isErased && rawFn cs ss (erase U) || rawTy cs ss (erase U)
+  congTys cs ss (erase_all As) && congTy cs ss (erase U) &&
+    (As.all isErased && rawFn cs ss (erase U) || rawTy cs ss (erase U))
 
 mutual
 /-- The check of `CtOk`, with functions that are `total` or partial. -/
@@ -158,6 +163,26 @@ its function types are of types whose values their typings tell. With `opn`, the
 compare functions, so that values of one class are of one class with the answers of `openAns`
 too. -/
 def ctOk (total opn : Bool) (T : Ty) : Bool := ctCheck cs ss GT total true opn true true [] T
+end
+
+mutual
+/-- The predicates of the refinements anywhere in a type. -/
+def tyPreds : Ty → List Expr
+  | .RefinementType _ B p => p :: tyPreds B
+  | .TupleType Ts | .ADTType _ Ts => tysPreds Ts
+  | .FunctionType As U => tysPreds As ++ tyPreds U
+  | .PiType ps U | .SigmaType ps U => paramsPreds ps ++ tyPreds U
+  | .SetType T | .BagType T => tyPreds T
+  | .MapType K V => tyPreds K ++ tyPreds V
+  | _ => []
+/-- `tyPreds` of each type. -/
+def tysPreds : List Ty → List Expr
+  | [] => []
+  | T :: Ts => tyPreds T ++ tysPreds Ts
+/-- `tyPreds` of the type of each parameter. -/
+def paramsPreds : List Param → List Expr
+  | [] => []
+  | .Param _ T :: ps => tyPreds T ++ paramsPreds ps
 end
 
 end Inox.Joined

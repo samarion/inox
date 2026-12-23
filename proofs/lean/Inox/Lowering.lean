@@ -29,8 +29,14 @@ A lambda, which a source has under a quantifier whose instances name it by a sym
 is lowered to the lambda of its parameters, of the lowered sorts, and of its lowered body. Only the
 meaning of the literal of the quantifier mentions it, which the checker doesn't read.
 
-It refuses a symbol of which the session has no symbol or several, and bags and string
-operations, which it doesn't lower.
+A sort of which the session has no sort, as the script mentions no value of it (such as the type
+of the variables of a quantifier that the query assumes and that the solver doesn't need), is left
+as the sources write it when it is an instance of a datatype of the sources or a tuple, and so are
+its constructors, testers and selectors (`written`): no clause of the session can mention them.
+The checker declares these datatypes for Logos (`absentDecls`).
+
+It refuses another symbol of which the session has no symbol, a symbol of which it has several,
+and bags and string operations, which it doesn't lower.
 -/
 
 namespace Inox.Lowering
@@ -156,6 +162,14 @@ def Source.meanings : Source → List (Sexp × Sexp)
   | .definition _ _ ms => ms
   | .expression _ ms => ms
 
+/-- The atoms of the terms of the source and of its meanings. -/
+def Source.atoms (s : Source) : List String :=
+  let terms := match s with
+    | .function call body _ => [call, body]
+    | .definition call names _ => call :: names.map (·.2)
+    | .expression e _ => [e]
+  (terms ++ s.meanings.flatMap fun (l, r) => [l, r]).flatMap atomsS
+
 /-- The tables of a certificate. -/
 structure Tables where
   session : Array Entry
@@ -172,6 +186,10 @@ structure Tables where
   /-- the typing functions of the datatype types with refined type arguments whose datatype has
   several such instances (`typingFnName`), whose typings are read as calls of them -/
   typingFns : Std.HashSet String := {}
+  /-- the datatypes of the sources, and the invariants of these that typing functions can state
+  (`invariantForm`) -/
+  datatypes : List (String × List String × List (String × List (String × Sexp))) := []
+  invariants : List (String × List String × String × Sexp) := []
 
 def atomOf (what : String) : Sexp → Lower String
   | .atom a => pure a
@@ -236,7 +254,14 @@ def Tables.make (script solverSymbols declarations sourceSymbols : List Sexp) : 
     predicates := Std.HashSet.ofList predicates,
     equalities := Std.HashSet.ofList (declarations.filterMap fun d => match d with
       | .expr [.atom "datatype-equality", _, .atom f] => some f
-      | _ => none) }
+      | _ => none),
+    datatypes := datatypeDecls declarations,
+    -- those that are expressions of the fields of a value
+    invariants := (datatypeInvariants declarations).filterMap fun (S, ps, x, body) =>
+      (invariantForm (fun f => (definitions.get? f).bind fun d =>
+        if d.params.isEmpty then some (d.arguments, d.body) else none)
+        ((datatypeDecls declarations).flatMap fun (_, _, cs) => cs.flatMap fun (_, fs) => fs.map (·.1))
+        8 x body).map (S, ps, x, ·) }
 
 namespace Tables
 
@@ -262,20 +287,89 @@ def unique (what : String) (p : Entry → Bool) : Lower Sexp :=
   | [] => refuse s!"the session has no {what}"
   | es => refuse s!"the session has several {what}s: {", ".intercalate (es.map (·.name))}"
 
-/-- The session's sort of the sort `s`. -/
-partial def lowerSort (s : Sexp) : Lower Sexp :=
+/-- The source sort `s` (or a source symbol of a datatype, under the key `s`), of which the session
+has no sort, can be left as the sources write it, as `absentDecls` declares its datatype: it is
+an instance of a datatype of the sources or a tuple, and no name of a datatype of the sources in
+it is one of the session, which could mean another symbol there. -/
+partial def written (s : Sexp) : Bool :=
+  match s with
+  | .atom a => (t.source a "sort").isSome && !t.sessionNames.contains a
+  | .expr (.atom "Tuple" :: _ :: _) => true
+  | .expr (.atom a :: args) =>
+    (t.source a "sort").isSome && !t.sessionNames.contains a && args.all fun
+      | .expr (.atom b :: _) | .atom b => (t.source b "sort").isNone || !t.sessionNames.contains b
+      | _ => true
+  | _ => false
+
+/-- The session's sort of the sort `s`, whose sort parameters are `ps`. An instance of a datatype of
+the sources or a tuple that the session has no sort of, as it mentions no value of it (such as the
+type of the variables of a quantifier that the query assumes and that the solver needs not), is
+left as the sources write it, with its sort arguments lowered (`written`): no clause of the session
+can mention it. -/
+partial def lowerSortIn (ps : List String) (s : Sexp) : Lower Sexp :=
   match erase s with
   | .atom "Bool" => pure (.atom "Bool")
   | .atom "Int" => pure intSort
   | .atom "Real" => pure (.atom "Real")
   | .atom "String" => pure (.atom "String")
   | .atom "Char" => pure (bitVector 16)
+  | .atom p => if ps.contains p then pure (.atom p) else fallback (.atom p)
   | .expr (.atom "->" :: _) => pure intSort
-  | .expr [.atom "Array", k, v] => do pure (app "Array" [← lowerSort k, ← lowerSort v])
-  | .expr [.atom "Set", e] => do pure (app "Set" [← lowerSort e])
-  | other => match bitVectorOf other with
+  | .expr [.atom "Array", k, v] => do pure (app "Array" [← lowerSortIn ps k, ← lowerSortIn ps v])
+  | .expr [.atom "Set", e] => do pure (app "Set" [← lowerSortIn ps e])
+  | other => fallback other
+where
+  fallback (other : Sexp) : Lower Sexp :=
+    match bitVectorOf other with
     | some n => pure (bitVector n)
-    | none => t.unique s!"sort {text other}" fun e => e.kind == "sort" && e.sort == some other
+    | none =>
+      let isSort (e : Entry) := e.kind == "sort" && e.sort == some other
+      if t.session.all (!isSort ·) && t.written other then
+        match other with
+        | .expr (h :: args) => do pure (.expr (h :: (← args.mapM (lowerSortIn ps))))
+        | a => pure a
+      else t.unique s!"sort {text other}" isSort
+
+/-- The session's sort of the sort `s` (`lowerSortIn`). -/
+partial def lowerSort (s : Sexp) : Lower Sexp := t.lowerSortIn [] s
+
+/-- The declarations of the datatypes of the source `declarations` that the lowered terms leave as
+the sources write them (`written`), where they mention their names (`mentioned`), with the sorts of
+their fields lowered: Logos then reads these terms. A group of datatypes that has a name of the
+session, of which the session has the sort of an instance, or with a field whose sort doesn't
+lower, has none: an instance of a datatype of which the session has another instance is left as
+the sources write it, but Logos doesn't read it. -/
+def absentDecls (declarations : List Sexp) (mentioned : Std.HashSet String) : List Sexp :=
+  declarations.filterMap fun d => match d with
+    | .expr [.atom "declare-datatypes", .expr heads, .expr bodies] =>
+      let names := heads.filterMap fun
+        | .expr (.atom n :: _) => some n
+        | _ => none
+      let fresh := (atomsS (.expr bodies)).all fun a =>
+        (t.source a "constructor").isNone && (t.source a "selector").isNone || !t.sessionNames.contains a
+      -- the session has no sort of any instance of them, which a source then only writes in
+      -- the keys of its markers
+      let sessionOf (n : String) := t.session.any fun e => e.kind == "sort" && match e.sort with
+        | some (.atom a) | some (.expr (.atom a :: _)) => a == n
+        | _ => false
+      if !names.any mentioned.contains || !names.all (t.written <| .atom ·) || !fresh ||
+        names.any sessionOf then none
+      else
+        let lowerCtors (ps : List String) (cs : List Sexp) : Option (List Sexp) := cs.mapM fun
+          | .expr (c :: fs) => do
+            let fs ← fs.mapM fun
+              | .expr [f, S] => (t.lowerSortIn ps S).toOption.map fun S => .expr [f, S]
+              | _ => none
+            pure (.expr (c :: fs))
+          | _ => none
+        let body : Option (List Sexp) := bodies.mapM fun
+          | .expr [.atom "par", .expr ps, .expr cs] =>
+            (lowerCtors (ps.filterMap fun | .atom p => some p | _ => none) cs).map fun cs =>
+              .expr [.atom "par", .expr ps, .expr cs]
+          | .expr cs => (lowerCtors [] cs).map .expr
+          | _ => none
+        body.map fun bs => .expr [.atom "declare-datatypes", .expr heads, .expr bs]
+    | _ => none
 
 partial def instantiate (subst : Std.HashMap String Sexp) : Sexp → Sexp
   | .atom a => (subst.get? a).getD (.atom a)
@@ -316,20 +410,52 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
 
 /-- The calls of the typing symbols (`typingFnName`) of the variables `bs` of a quantifier whose
 sorts are refined somewhere, such as `(! Int :var y :restrict (> y 0))` or
-`(List (! Int :var y :restrict (> y 0)))`: the quantifier is over the values of these types only,
-as Inox means it, and its body is guarded by them. -/
+`(List (! Int :var y :restrict (> y 0)))`, or have tuples, sets or maps in them but no function
+values, such as `(Set Int)`, or of which the certificate has the typing function, as that of a
+datatype with an invariant: the quantifier is over the values of these types only, as Inox means
+it, and its body is guarded by them. Not every value of the sort of such a type is the lowering of
+one of the type, such as a set of elements of a refined type, so that the link reads the guard as
+the typing of the type (`Inox.Joined.Link.tys`). The parameters of function types are left
+unguarded: the link reads them by the codes that the dispatcher of their type applies. -/
 def typingGuard (bs : List (String × Sexp)) : Option Sexp :=
+  let guarded (s : Sexp) : Bool := (atomsS s).any (· == ":restrict") ||
+    (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
   match bs.filterMap fun (x, s) =>
-      if (atomsS s).contains ":restrict" then some (app (typingFnName s) [.atom x]) else none with
+      if guarded s || t.typingFns.contains (typingFnName s) then some (app (typingFnName s) [.atom x]) else none with
   | [] => none
   | [g] => some g
   | gs => some (app "and" gs)
 
+/-- The constructor or selector `c` of the sources, under the key `k` if any, can be left as the
+sources write it (`written`): its name is no name of the session, and the sort of the key, or the
+datatype of `c` without one, can be. -/
+def writtenSymbol (c : String) (k : Option Sexp) : Bool :=
+  !t.sessionNames.contains c && match t.sources.get? c with
+    | some ⟨_, "constructor", [_, d], _⟩ | some ⟨_, "selector", [_, d, _], _⟩ => match k with
+      | some k => t.written k
+      | none => t.sources.toList.any fun (a, e) =>
+        e.kind == "sort" && e.descriptions == [d] && t.written (.atom a)
+    | _ => false
+
 /-- The session's symbol of the symbol `head` of the sources: the one of the same Inox
 definition, and of the sort `key` when the source gives one. -/
 def symbol (head : Sexp) (key : Option Sexp) : Lower Sexp :=
+  -- a constructor, tester or selector of a sort that the session has no sort of (`written`),
+  -- of which it then has no symbol, is left as the sources write it, a constructor under its
+  -- key, which gives the sort of a constructor without fields
+  let p' (p : Entry → Bool) (e : Entry) := p e && key.all (e.sort == some ·)
+  let keep : Option Sexp := match head, key with
+    | .atom a, some k => if t.writtenSymbol a k then some (if (t.source a "constructor").isSome
+        then app "as" [head, (t.lowerSort k).toOption.getD k] else head) else none
+    | .atom a, none => if t.writtenSymbol a none then some head else none
+    | .expr [.atom "_", .atom "is", .atom c], k => if t.writtenSymbol c k then some head else none
+    | .expr [.atom "_", .atom "tuple.select", _], some k => if t.written k then some head else none
+    | _, _ => none
   let pick (what : String) (p : Entry → Bool) : Lower Sexp :=
-    t.unique (what ++ (key.map fun k => s!" at {text k}").getD "") fun e => p e && key.all (e.sort == some ·)
+    match keep with
+    | some h => if t.session.all (!p' p ·) then pure h
+      else t.unique (what ++ (key.map fun k => s!" at {text k}").getD "") (p' p)
+    | none => t.unique (what ++ (key.map fun k => s!" at {text k}").getD "") (p' p)
   let index (i : String) := s!"\"{i}\""
   match head with
   | .atom "tuple" => pick "tuple constructor" fun e =>
@@ -340,8 +466,16 @@ def symbol (head : Sexp) (key : Option Sexp) : Lower Sexp :=
       e.kind == "selector" && e.descriptions.length == 2 && e.descriptions[1]? == some (index i)
   | .expr [.atom "_", .atom "is", .atom c] =>
     match (t.source c "constructor").bind (·.descriptions.head?) with
-    | some id => pick s!"tester of {id}" fun e =>
-        e.kind == "tester" && e.descriptions.length == 2 && e.descriptions.head? == some id
+    | some id =>
+      let isTester (e : Entry) := e.kind == "tester" && e.descriptions.length == 2 &&
+        e.descriptions.head? == some id
+      -- the session only has the testers that its clauses mention, but a typing function tests
+      -- values for constructors of which the session may only have the symbol
+      let ctors := t.session.toList.filter fun e => e.kind == "constructor" &&
+        e.descriptions.length == 2 && e.descriptions.head? == some id && key.all (e.sort == some ·)
+      match t.session.any (p' isTester), ctors with
+      | false, [e] => pure (.atom ("is-" ++ e.name))
+      | _, _ => pick s!"tester of {id}" isTester
     | none => refuse s!"{c} is not a constructor of the sources"
   | .atom a => match t.sources.get? a with
     | some ⟨_, "constructor", id :: _, _⟩ =>
@@ -434,7 +568,7 @@ where
       -- the variables whose typings already guard the body are guarded by them, which are
       -- read as their predicates (`Terms.typingsTrue`)
       let unguarded := bs.filter fun (x, _) => !(guardedVars body).contains x
-      let body := match typingGuard unguarded with
+      let body := match t.typingGuard unguarded with
         | some g => mkImplies g body
         | none => body
       let body ← lower (bound.insertMany (bs.map (·.1))) body
@@ -449,7 +583,7 @@ where
       let negated := match body with
         | .expr [.atom "not", b] => b
         | b => mkNot b
-      let negated := match typingGuard bs with
+      let negated := match t.typingGuard bs with
         | some g => mkImplies g negated
         | none => negated
       let negated ← lower (bound.insertMany (bs.map (·.1))) negated
@@ -699,9 +833,18 @@ partial def binds : Sexp → Bool
   | .expr items => items.any binds
   | .atom _ => false
 
+/-- The meaning `r` of a marker of the expression `e` mentions a variable that is neither one of `e` nor
+of those that `meanings` defines: one that the template picks, such as the element and the rest that
+the typing of the values of a set without refinements takes the set apart into. -/
+partial def picks (e : Sexp) (meanings : List (Sexp × Sexp)) (r : Sexp) : Bool :=
+  match r with
+  | .atom a => (t.source a "variable").isSome && (meanings.lookup r).isNone && !mentionsAtom a e
+  | .expr items => items.any (picks e meanings)
+
 /-- What the checker in Lean states of the expression of a lowered source of kind `expression`,
 which an instance of `expression` kind asserts: the expression, with the meanings that the source
-gives to its markers in place of the markers, and those of its local symbols that have no marker
+gives to its markers in place of the markers, but for the typings whose meanings pick variables
+(`picks`), which are the calls of their typing symbols, and those of its local symbols that have no marker
 left and bind no variable in place of these symbols, the typings of the elements of domains of
 refinements of the integers and the Booleans as their predicates (`domainTypings`), its unused
 bindings evaluated (`unusedLets`),
@@ -712,7 +855,9 @@ meanings of the markers, which only the Scala checker checks against the clauses
 template. -/
 def statement : Source → Option Sexp
   | .expression e meanings =>
-    let terms := meanings.filter fun (l, _) => match l with | .expr _ => true | _ => false
+    let terms := meanings.filter fun (l, r) => match l with
+      | .expr _ => !(t.hasMarker l && t.picks e meanings r)
+      | _ => false
     -- the local symbols whose meanings have no marker left and bind no variable, such as the
     -- components of a value that the meaning of its typing names, stand for their meanings: the
     -- statement is about the parameters of the source only

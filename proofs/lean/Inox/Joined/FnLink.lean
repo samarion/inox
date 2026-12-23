@@ -154,20 +154,21 @@ theorem fnK_spec {T : Ty} {k : LK} (h : L.fnK R T = some k) :
 /-- The function values of a type with a graph are those of the type of the graph, where they and what
 they capture type check, and Inox types them where it types those of the graph. -/
 theorem cgFn_code {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty} {g : Id}
-    (h : L.cgFn R T = some g) {v : Value} (hv : TCV O R.program (erase T) v) :
+    (hk : L.kfIn R = false) (h : L.cgFn R T = some g) {v : Value} (hv : TCV O R.program (erase T) v) :
     ∃ T', L.appTy R g = some T' ∧ FunPlain O R T' v ∧
       (L.clTyped R g = true → ∀ E, O.has_type R.program (.Env [] E) v (erase T') = true) := by
   obtain ⟨hg, hc⟩ := Option.filter_eq_some_iff.mp h
   obtain ⟨Ts, U, hT, he, -⟩ := fnTyGraph_cg hg
   have hp : FunPlain O R (.FunctionType Ts U) v := ⟨rfl, he ▸ hv⟩
   refine ⟨_, hT, hp, fun ht E => ?_⟩
-  simp only [ht, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true'] at hc
+  simp only [ht, hk, Bool.not_true, Bool.false_or, Bool.or_false, Bool.and_eq_true, Bool.not_eq_true'] at hc
   exact has_type_of_funPlain hO hTW hc.1 (he ▸ hc.2) hp E
 
 /-- The kind of the values of the datatypes of `kf`. -/
 theorem fnK_kfdom (h : L.kfOk R = true) {s : Id} {Us : List Ty} (hd : L.kfdom s Us = true) :
     L.fnK R (.ADTType s Us) = some (.data (L.nmE s Us)) := by
   obtain ⟨_, _, _, _, _, _, _, hE, -⟩ := kfOk_spec h hd
+  have hE : L.clS R (L.nmE s Us) = true := hE
   simp only [Link.fnK, h, ite_true, kA, hd, Option.filter, keysFo, hE]
 
 /-- The values that Inox gives a type of `InputRead.clTy` are of type-checked closures. -/
@@ -188,8 +189,8 @@ theorem cgFn_dTy {T : Ty} {g : Id} (h : L.cgFn R (erase T) = some g) :
 code kinds, where these hold of the values of the types of their graphs. -/
 theorem fnK_has {O : Oracle} {T : Ty} {k : LK} (h : L.fnK R T = some k)
     {Cd : Vals}
-    (hC : ∀ As B g ps b e, L.cgFn R (erase (.FunctionType As B)) = some g →
-      TCV O R.program (erase (.FunctionType As B)) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
+    (hC : ∀ F g ps b e, L.cgFn R (erase F) = some g →
+      TCV O R.program (erase F) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
     (hCd : HasData R.ctors R.sorts Cd) {x : Value} (hx : OfTy R.ctors R.sorts T x) (ht : TCV O R.program (erase T) x) :
     Has (L.sig R).kinds Cd k x := by
   obtain ⟨hk, h1, -⟩ := fnK_spec h
@@ -219,12 +220,12 @@ theorem link_clKinds (L : Link) (R : InputRead) :
 
 /-- The values of a type with a kind, and their normal forms, are related by the kind to what they
 are lowered to along the type. -/
-theorem fnK_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+theorem fnK_vk [ByResults] (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {O : Oracle} {CT : DCodes}
     {cd : Ty → Value → Int} {τs : List (Id × Id)} {T : Ty} {k : LK} (h : L.fnK R T = some k)
-    (hC : ∀ As B h ps b e, L.cgFn R (erase (.FunctionType As B)) = some h →
+    (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →
       VK (L.sig R).cmap (codesT O R.program cd) (.code h) (.ClosureV ps b e)
-        (.IntV (cd (.FunctionType As B) (.ClosureV ps b e))) CT)
+        (.IntV (cd F (.ClosureV ps b e))) CT)
     {y : Value} (hy : Rep R.ctors R.sorts T y) :
     VK (L.sig R).cmap (codesT O R.program cd) k y
       (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T y) CT := by
@@ -313,13 +314,11 @@ theorem kA_typedNA [FunTyping] [FunCodes] {O : Oracle} (hO : O.Sound) {P P' : Pr
     simp only [HasNA] at hn
     simp only [lowA, lowTy]
     exact (has_type_tuple hO hTQ).mpr ⟨_, rfl, kAs_typedNA hO hTQ hT hH E' hks hok.1 hvs (hH.tuple hh) hn⟩
-  | .FunctionType As B, v, k, _, _, hv, _, _ => by
-    cases hv with
-    | fn =>
+  | .FunctionType _ _, v, k, _, _, hv, _, _ | .PiType _ _, v, k, _, _, hv, _, _ => by
+    cases hv
     simp only [lowA, lowTy]
     rw [hO.has_type _ _ _ _ (by wf_leaf)]
     rfl
-  | .PiType _ _, _, _, hk, _, _, _, _ => by simp [kA] at hk
   | .RefinementType x B p, v, k, hk, hok, hv, hh, hn =>
     hT _ v k hk hok hv hh (hasNA_has (by simp) rfl hn) E'
   | .SetType _, v, k, hk, hok, hv, hh, hn | .MapType _ _, v, k, hk, hok, hv, hh, hn

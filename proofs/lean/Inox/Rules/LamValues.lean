@@ -66,7 +66,8 @@ theorem called_of_lamConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : Si
     lam_model (G := G) (O := O) (P := P) hty hS hh hw hE hf hfc hw'.ty (hus.trans hw'.same.symm) hpar
   have hA : At G O P D S M (q.lamPars ++ q.ctx) (substSmt (q.subst D us)) N
       (.Env [] (append_env bs vars)) := by
-    refine ⟨fun e T h => hsub _ (noBinder_tr h), hwf, fun n => hCN n (hC n), hVN bs hw'.bind,
+    refine ⟨fun e T h => hsub _ (noBinder_tr h), fun t h _ => hsub t h, hwf,
+      fun n => hCN n (hC n), hVN bs hw'.bind,
       envTy_bounds hE.ty hw'.ty hw'.bind, fun x T hx => ?_, rfl⟩
     simp only [env_vars]
     rcases bound_cases hw'.ty x with ⟨_, u, h1, _, h3⟩ | ⟨h1, h2⟩

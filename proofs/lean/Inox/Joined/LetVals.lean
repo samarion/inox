@@ -24,7 +24,15 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.FMono
 
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {br : ByResults}
+
+/-- An expression has values of one class in environments of one class, whatever types they bind.
+Where the classes don't go by results, this holds for every expression that type checks
+(`let_val`). -/
+def EvalSame [ByResults] (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (e : Expr) (U : Ty) : Prop :=
+  ∀ tys tys' vs1 vs2, CtxBound Γ vs1 (.Lambda [] e) → CtxBound Γ vs2 (.Lambda [] e) →
+    EnvSame O P Γ vs1 vs2 → ∀ n v, eval O P true n (.Env tys vs1) e = .Ok v →
+      ∃ m v', eval O P true m (.Env tys' vs2) e = .Ok v' ∧ CSame O P (erase U) v v'
 
 /-- A type-checked expression that has a value in an environment has one of the same code in any
 environment of values of the same codes, whatever types the environments bind, and has none in both
@@ -32,21 +40,33 @@ or in neither: the expression is the body of a closure without parameters. -/
 theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {Γ : List (Id × Ty)} {X : List Id} {e : Expr} {U : Ty}
     (hcl : lamClosedIn X [] e = true) (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U)
+    (hl : ByResults.on → EvalSame O P Γ e U)
     {tys : List TypeBinding} {vs1 vs2 : List Binding} (hbd : CtxBound Γ vs1 (.Lambda [] e))
-    (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
+    (hbd2 : CtxBound Γ vs2 (.Lambda [] e))
+    (h : EnvRel (fun T a b => SelfT O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
     (∀ {n : Int} {v : Value}, eval O P true n (.Env tys vs1) e = .Ok v →
-      TCV O P (erase U) v ∧ ∃ m v', eval O P true m (.Env [] vs2) e = .Ok v' ∧
+      SelfT O P (erase U) v ∧ ∃ m v', eval O P true m (.Env [] vs2) e = .Ok v' ∧
         chainCodeT O P (erase U) v = chainCodeT O P (erase U) v') ∧
     ∀ {n : Int} {v : Value}, eval O P true n (.Env [] vs2) e = .Ok v →
       ∃ m v', eval O P true m (.Env tys vs1) e = .Ok v' := by
+  by_cases on : ByResults.on
+  · have hs := envSame_of_codes h
+    refine ⟨fun {n v} hv => ?_, fun {n v} hv => ?_⟩
+    · obtain ⟨m, v', hv', hc⟩ := hl on tys [] vs1 vs2 hbd hbd2 hs n v hv
+      exact ⟨(csame_self hc).1, m, v', hv', chainCodeT_eq hc⟩
+    · obtain ⟨m, v', hv', -⟩ := hl on [] tys vs2 vs1 hbd2 hbd (fun x T hx =>
+        (hs x T hx).imp (fun ⟨a, a', h1, h2, h3⟩ => ⟨a', a, h2, h1, .symm h3⟩) And.symm) n v hv
+      exact ⟨m, v', hv'⟩
   have hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → TCV O P (erase T) a := by
     intro x T a hx ha
     rcases h x T hx with ⟨a', _, h1, _, h2, _⟩ | ⟨h1, _⟩ <;> rw [h1] at ha <;> cases ha
-    exact h2
+    exact h2.tcv
   have hc := tcv_lam hGT hcl (ps := []) (b := e) (Γ := Γ) (by simpa [param_ids, param_types] using hT)
     (vs := vs1) hbd hval tys
   have hcode := lam_code hGT (ps := []) (b := e) (Γ := Γ) (U := U)
-    (by simpa [param_ids, param_types] using hT) h rfl (selfT_of_tcv hc) (ev_lam_tys hcl tys [] vs1)
+    (by simpa [param_ids, param_types] using hT)
+    (clo_csame GT hGT [] Γ [] (by simpa [param_ids, param_types] using hT) tyAgree_nil on)
+    hbd hbd2 h rfl (selfT_of_tcv hc fun on' => (on on').elim) (ev_lam_tys hcl tys [] vs1)
   -- the bodies of the closures are the expression
   have happ : ∀ {n : Int} {tys : List TypeBinding} {vs : List Binding} {v : Value},
       eval O P true n (.Env tys vs) e = .Ok v →
@@ -67,13 +87,14 @@ theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty ×
     split at h
     · cases h
     · exact h
-  have hcs := csame_apply_fun hO hTW (xs := []) (Ts := []) (fun _ _ => .nil)
-    (csame_of_code (selfT_of_tcv hc) hcode)
+  have hcs := csame_apply_fun hO hTW (xs := []) (Ts := []) selfsW_nil
+    (csame_of_code (selfT_of_tcv hc fun on' => (on on').elim) hcode)
   refine ⟨fun hv => ?_, fun hv => ?_⟩
   · obtain ⟨m, v', hv', hs⟩ := hcs.1 _ _ (happ hv).choose_spec
-    exact ⟨eval_with_tcv hO O.answer hGT ((tcE_noTyParams _ (lamClosedIn_noTy hcl).2 _).trans hT)
+    exact ⟨selfT_of_tcv (eval_with_tcv hO O.answer hGT ((tcE_noTyParams _ (lamClosedIn_noTy hcl).2 _).trans hT)
         hval (fun x hx => hbd x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx))
-        (tyAgree_tysOf tys) (by rw [eval_with_answer]; exact hv),
+        (tyAgree_tysOf tys) (by rw [eval_with_answer]; exact hv))
+        fun on' => (on on').elim,
       _, v', hbody hv', chainCodeT_eq hs⟩
   · obtain ⟨m, v', hv', -⟩ := hcs.2 _ _ (happ hv).choose_spec
     exact ⟨_, v', hbody hv'⟩
@@ -122,14 +143,18 @@ theorem letsFn_code (hO : O.Sound) (hTW : O.TypingWF P)
     (hT : tcE (pCs P) (pSs P) GT [] Γ (Inox.Lowered.letsE ds (.Lambda ps b)) = some U)
     (hcl' : lamClosedIn X [] (.Lambda ps (Inox.Lowered.letsE ds b)) = true)
     (hT' : tcE (pCs P) (pSs P) GT' [] Γ (.Lambda ps (Inox.Lowered.letsE ds b)) = some U)
+    (hl : ByResults.on → EvalSame O P Γ (Inox.Lowered.letsE ds (.Lambda ps b)) U)
+    (hl' : ByResults.on → EvalSame O P Γ (.Lambda ps (Inox.Lowered.letsE ds b)) U)
     {vs1 vs2 : List Binding}
     (hbd : CtxBound Γ vs1 (.Lambda [] (Inox.Lowered.letsE ds (.Lambda ps b))))
     (hbd' : CtxBound Γ vs1 (.Lambda [] (.Lambda ps (Inox.Lowered.letsE ds b))))
-    (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
-    TCV O P (erase U) (letsFn O P ds ps b vs1) ∧
+    (hbd2 : CtxBound Γ vs2 (.Lambda [] (Inox.Lowered.letsE ds (.Lambda ps b))))
+    (hbd2' : CtxBound Γ vs2 (.Lambda [] (.Lambda ps (Inox.Lowered.letsE ds b))))
+    (h : EnvRel (fun T a b => SelfT O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
+    SelfT O P (erase U) (letsFn O P ds ps b vs1) ∧
       chainCodeT O P (erase U) (letsFn O P ds ps b vs1) =
         chainCodeT O P (erase U) (letsFn O P ds ps b vs2) := by
-  have h1 := let_val hO hTW hGT hcl hT hbd h (tys := [])
+  have h1 := let_val hO hTW hGT hcl hT hl hbd hbd2 h (tys := [])
   by_cases hx : ∃ v n, eval O P true n (.Env [] vs1) (Inox.Lowered.letsE ds (.Lambda ps b)) = .Ok v
   · obtain ⟨v, n, hv⟩ := hx
     obtain ⟨ht, m, v', hv', hc⟩ := h1.1 hv
@@ -137,7 +162,7 @@ theorem letsFn_code (hO : O.Sound) (hTW : O.TypingWF P)
     exact ⟨ht, hc⟩
   · have hx' : ¬ ∃ v n, eval O P true n (.Env [] vs2) (Inox.Lowered.letsE ds (.Lambda ps b)) =
         .Ok v := fun ⟨v, n, hv⟩ => let ⟨m, v', hv'⟩ := h1.2 hv; hx ⟨v', m, hv'⟩
-    obtain ⟨ht, m, v', hv', hc⟩ := (let_val hO hTW hGT' hcl' hT' hbd' h (tys := [])).1 (n := 0)
+    obtain ⟨ht, m, v', hv', hc⟩ := (let_val hO hTW hGT' hcl' hT' hl' hbd' hbd2' h (tys := [])).1 (n := 0)
       (v := .ClosureV ps (Inox.Lowered.letsE ds b)
         (capture (.Env [] vs1) (.Lambda ps (Inox.Lowered.letsE ds b)))) (by simp [eval])
     simp only [eval, Result.Ok.injEq] at hv'
@@ -249,6 +274,66 @@ theorem lets_apply (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeB
         exact (feval_mono_all hO (by omega) _ _).ok hl
       | Stuck => rw [hbs] at hm; cases hm
       | OutOfFuel => rw [hbs] at hm; cases hm
+    all_goals simp at hf
+
+/-- An application of the lambda whose body has the lets is one of the closure that the lambda gives
+with the lets around it, where the lets have values. -/
+theorem apply_lets (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeBinding} {n k : Int}
+    {f r : Value} {as : List Value} :
+    ∀ {ds : List (Id × Expr)} {vs : List Binding}, letsIn ps ds = true →
+    feval noGraph O P n (.Env tys vs) (Inox.Lowered.letsE ds (.Lambda ps b)) = .Ok f →
+    fapply noGraph O P k (.ClosureV ps (Inox.Lowered.letsE ds b) (.Env tys vs)) as = .Ok r →
+    fapply noGraph O P k f as = .Ok r
+  | [], vs, _, hf, hr => by
+    simp only [Inox.Lowered.letsE, List.foldr_nil, fevalA, Result.Ok.injEq] at hf
+    subst hf
+    rw [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local]
+    exact hr
+  | (x, a) :: ds, vs, hd, hf, hr => by
+    simp only [letsIn, List.all_cons, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hd
+    obtain ⟨⟨hx, ha⟩, hd⟩ := hd
+    simp only [Inox.Lowered.letsE, List.foldr_cons, fevalA] at hf
+    split at hf
+    · next w hw =>
+      refine apply_lets hO (ds := ds) (vs := .Binding x w :: vs)
+        (by simpa only [letsIn, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] using hd)
+        hf ?_
+      rw [fapplyA] at hr ⊢
+      split at hr
+      · cases hr
+      next hk0 =>
+      rw [dite_eq_right_of_eq_false (eq_false hk0)]
+      cases hbs : bind_all (param_ids ps) as with
+      | Ok bs =>
+        rw [hbs] at hr
+        simp only at hr ⊢
+        simp only [Inox.Lowered.letsE, List.foldr_cons, fevalA] at hr
+        split at hr
+        · next w' hw' =>
+          rw [Inox.FLocal.feval_local (v2 := vs)] at hw'
+          · obtain rfl : w' = w := by
+              have h1 := (feval_mono_all hO (Int.le_max_left n (k - 1)) a _).ok hw
+              have h2 := (feval_mono_all hO (Int.le_max_right n (k - 1)) a _).ok hw'
+              exact Result.Ok.inj (h2.symm.trans h1)
+            rw [← hr]
+            refine Inox.FLocal.feval_local (fun z _ => ?_) _
+            simp only [Inox.FLocal.append_env_eq]
+            by_cases hzx : z = x
+            · subst hzx
+              rw [lookup_append_not_mem fun v hv => by
+                rw [mem_id_iff.mpr (bind_all_names hbs hv)] at hx
+                cases hx]
+              simp [lookup_var]
+            · simp only [lookup_var, hzx]
+              exact lookup_append_congr bs (by simp [lookup_var, hzx])
+          · intro z hz
+            rw [Inox.FLocal.append_env_eq]
+            exact lookup_append_not_mem fun v hv => by
+              rw [ha z (bind_all_names hbs hv)] at hz
+              cases hz
+        all_goals simp at hr
+      | Stuck => rw [hbs] at hr; cases hr
+      | OutOfFuel => rw [hbs] at hr; cases hr
     all_goals simp at hf
 
 end Inox.Joined

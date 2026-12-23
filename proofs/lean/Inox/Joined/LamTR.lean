@@ -3,6 +3,8 @@ import Inox.NormalForm
 import Inox.BoundTyping
 import Inox.Joined.FreeVars
 import Inox.Intended
+import Inox.Canon
+import Inox.QEquiv
 
 /-!
 # A type check of bodies and a typed relation of values
@@ -136,6 +138,9 @@ all sorts, and checked. -/
 def foSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
     let E := foSortsIter cs ss (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
     if E.all (sortFieldsFo cs ss E) then E else []
+
+/-- The first-order types of the program. -/
+abbrev FoTy (P : Program) (T : Ty) : Prop := foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true
 
 theorem foSorts_fields (cs : List Constructor) (ss : List ADTSort) :
     ∀ s ∈ foSorts cs ss, sortFieldsFo cs ss (foSorts cs ss) s = true := by
@@ -873,64 +878,71 @@ def RelL (R : Ty → Value → Value → Prop) : List Ty → List Value → List
   | T :: Ts, x :: xs, y :: ys => R T x y ∧ RelL R Ts xs ys
   | _, _, _ => False
 
-/-- Functions related at the level `d`, given the relations `R j` of the levels below: at every
-level `j < d`, arguments related by `R j` give results related by `R j`, the second eventually. -/
-def FOg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) (Ts : List Ty)
-    (U : Ty) (f g : Value) : Prop :=
-  ∀ j, j < d → ∀ xs ys, RelL (R j) Ts xs ys → ∀ n r, apply O P true n f xs = .Ok r →
-    ∃ N r', R j U r r' ∧ ∀ m, N ≤ m → apply O P true m g ys = .Ok r'
+/-- Functions related at the level `d` with the oracles of `Ws`, given the relations `R V j` of the
+levels below with the oracles of `V`: with any oracles `V` of `Ws`, at every level `j < d`, arguments
+related by `R V j` give results related by `R V j`, where one of the functions has a result, the
+other eventually, with each oracle of `V`. -/
+def FOg (Ws : Oracle → Prop) (P : Program)
+    (R : (Oracle → Prop) → Nat → Ty → Value → Value → Prop) (d : Nat) (Ts : List Ty) (U : Ty)
+    (f g : Value) : Prop :=
+  ∀ V : Oracle → Prop, (∀ W, V W → Ws W) → ∀ j, j < d → ∀ xs ys, RelL (R V j) Ts xs ys →
+    ∀ W, V W → ∀ n r,
+      (apply W P true n f xs = .Ok r →
+        ∃ N r', R V j U r r' ∧ ∀ m, N ≤ m → apply W P true m g ys = .Ok r') ∧
+      (apply W P true n g ys = .Ok r →
+        ∃ N r', R V j U r' r ∧ ∀ m, N ≤ m → apply W P true m f xs = .Ok r')
 
 mutual
 /-- Values related at the level `d`, given the relations `R j` of the levels below. As `TR`, but
 functions related by their values (`fo`) relate at arguments of the levels below, of any types. -/
-inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+inductive TRg (Ws : Oracle → Prop) (P : Program) (R : (Oracle → Prop) → Nat → Ty → Value → Value → Prop) (d : Nat) :
     Ty → Value → Value → Prop where
-  | base {T : Ty} {v : Value} (h : baseV T v = true) : TRg O P R d T v v
-  | tuple {Ts : List Ty} {xs ys : List Value} (h : TRLg O P R d Ts xs ys) :
-      TRg O P R d (.TupleType Ts) (.TupleV xs) (.TupleV ys)
+  | base {T : Ty} {v : Value} (h : baseV T v = true) : TRg Ws P R d T v v
+  | tuple {Ts : List Ty} {xs ys : List Value} (h : TRLg Ws P R d Ts xs ys) :
+      TRg Ws P R d (.TupleType Ts) (.TupleV xs) (.TupleV ys)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
-      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRLg O P R d (erase_all Fs) xs ys)
+      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRLg Ws P R d (erase_all Fs) xs ys)
       (heq : sortEq (pSs P) s = true → ys = xs) (hta : t = tps) :
-      TRg O P R d (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
-  | fo {Ts : List Ty} {U : Ty} {f g : Value} (h : FOg O P R d Ts U f g)
+      TRg Ws P R d (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
+  | fo {Ts : List Ty} {U : Ty} {f g : Value} (h : FOg Ws P R d Ts U f g)
       (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
-      TRg O P R d (.FunctionType Ts U) f g
+      TRg Ws P R d (.FunctionType Ts U) f g
   | prop {e : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding} (Γ : List (Id × Ty))
       (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true)
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
-        lookup_var vs2 x = .Ok a' → TRg O P R d (erase T) a a')
+        lookup_var vs2 x = .Ok a' → TRg Ws P R d (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) :
-      TRg O P R d .PropType (.PropV e (.Env tys vs1)) (.PropV e (.Env tys vs2))
-  | set {T t : Ty} {xs ys : List Value} (h : TREg O P R d T xs ys)
+      TRg Ws P R d .PropType (.PropV e (.Env tys vs1)) (.PropV e (.Env tys vs2))
+  | set {T t : Ty} {xs ys : List Value} (h : TREg Ws P R d T xs ys)
       (hok : storedOk T t xs = true ∧ storedOk T t ys = true) :
-      TRg O P R d (.SetType T) (.SetV t xs) (.SetV t ys)
-  | bag {T t : Ty} {xs ys : List BagEntry} (h : TRBg O P R d T xs ys) :
-      TRg O P R d (.BagType T) (.BagV t xs) (.BagV t ys)
-  | map {K V k t : Ty} {xs ys : List MapEntry} {a b : Value} (h : TRMg O P R d K V xs ys)
-      (hd : TRg O P R d V a b) (hok : MapOk K V k t xs ys) :
-      TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k t ys b)
+      TRg Ws P R d (.SetType T) (.SetV t xs) (.SetV t ys)
+  | bag {T t : Ty} {xs ys : List BagEntry} (h : TRBg Ws P R d T xs ys) :
+      TRg Ws P R d (.BagType T) (.BagV t xs) (.BagV t ys)
+  | map {K V k t : Ty} {xs ys : List MapEntry} {a b : Value} (h : TRMg Ws P R d K V xs ys)
+      (hd : TRg Ws P R d V a b) (hok : MapOk K V k t xs ys) :
+      TRg Ws P R d (.MapType K V) (.MapV k t xs a) (.MapV k t ys b)
   /-- values of a refinement type: related at the type it refines -/
-  | refine {x : Id} {T : Ty} {p : Expr} {a b : Value} (h : TRg O P R d T a b) :
-      TRg O P R d (.RefinementType x T p) a b
+  | refine {x : Id} {T : Ty} {p : Expr} {a b : Value} (h : TRg Ws P R d T a b) :
+      TRg Ws P R d (.RefinementType x T p) a b
   /-- values of a first-order type that the equality finds the same (`canonD`) -/
   | perm {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
       (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
-      (h : canonD a = canonD b) : TRg O P R d T a b
+      (h : canonD a = canonD b) : TRg Ws P R d T a b
   /-- maps of first-order keys whose entries of each class of keys are related, given defaults -/
   | mapS {K V k t k' t' : Ty} {xs ys : List MapEntry} {a b : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-      (h : ∀ κ, TRCg O P R d K V a b (clsE κ xs) (clsE κ ys)) (hd : TRg O P R d V a b)
+      (h : ∀ κ, TRCg Ws P R d K V a b (clsE κ xs) (clsE κ ys)) (hd : TRg Ws P R d V a b)
       (hok : MapsOk K V k t k' t' xs ys) :
-      TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k' t' ys b)
+      TRg Ws P R d (.MapType K V) (.MapV k t xs a) (.MapV k' t' ys b)
   /-- sets that match each element of one with one of the other -/
   | setS {T t t' : Ty} {as bs xs ys : List Value} (hT : CmpTy (pCs P) (pSs P) T)
       (hx : valAll (pCs P) (pSs P) T xs = true) (hy : valAll (pCs P) (pSs P) T ys = true)
-      (h : TREg O P R d T as bs) (hm : Mem2 as bs xs ys)
+      (h : TREg Ws P R d T as bs) (hm : Mem2 as bs xs ys)
       (hok : storedOk T t xs = true ∧ storedOk T t' ys = true) :
-      TRg O P R d (.SetType T) (.SetV t xs) (.SetV t' ys)
+      TRg Ws P R d (.SetType T) (.SetV t xs) (.SetV t' ys)
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
@@ -939,133 +951,189 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
-        lookup_var vs2 x = .Ok a' → TRg O P R d (erase T) a a')
+        lookup_var vs2 x = .Ok a' → TRg Ws P R d (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) (hag : TyAgree σ tys) :
-      TRg O P R d (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      TRg Ws P R d (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
 
 /-- `TRg` position by position. -/
-inductive TRLg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+inductive TRLg (Ws : Oracle → Prop) (P : Program) (R : (Oracle → Prop) → Nat → Ty → Value → Value → Prop) (d : Nat) :
     List Ty → List Value → List Value → Prop where
-  | nil : TRLg O P R d [] [] []
-  | cons {T : Ty} {Ts : List Ty} {a b : Value} {as bs : List Value} (h : TRg O P R d T a b)
-      (t : TRLg O P R d Ts as bs) : TRLg O P R d (T :: Ts) (a :: as) (b :: bs)
+  | nil : TRLg Ws P R d [] [] []
+  | cons {T : Ty} {Ts : List Ty} {a b : Value} {as bs : List Value} (h : TRg Ws P R d T a b)
+      (t : TRLg Ws P R d Ts as bs) : TRLg Ws P R d (T :: Ts) (a :: as) (b :: bs)
 
 /-- `TRg` of the elements of sets. -/
-inductive TREg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+inductive TREg (Ws : Oracle → Prop) (P : Program) (R : (Oracle → Prop) → Nat → Ty → Value → Value → Prop) (d : Nat) :
     Ty → List Value → List Value → Prop where
-  | nil {T : Ty} : TREg O P R d T [] []
-  | cons {T : Ty} {a b : Value} {as bs : List Value} (h : TRg O P R d T a b)
-      (t : TREg O P R d T as bs) : TREg O P R d T (a :: as) (b :: bs)
+  | nil {T : Ty} : TREg Ws P R d T [] []
+  | cons {T : Ty} {a b : Value} {as bs : List Value} (h : TRg Ws P R d T a b)
+      (t : TREg Ws P R d T as bs) : TREg Ws P R d T (a :: as) (b :: bs)
 
 /-- `TRg` of the entries of bags, with the same multiplicities. -/
-inductive TRBg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+inductive TRBg (Ws : Oracle → Prop) (P : Program) (R : (Oracle → Prop) → Nat → Ty → Value → Value → Prop) (d : Nat) :
     Ty → List BagEntry → List BagEntry → Prop where
-  | nil {T : Ty} : TRBg O P R d T [] []
-  | cons {T : Ty} {a b : Value} {k : Int} {as bs : List BagEntry} (h : TRg O P R d T a b)
-      (t : TRBg O P R d T as bs) : TRBg O P R d T (.BagEntry a k :: as) (.BagEntry b k :: bs)
+  | nil {T : Ty} : TRBg Ws P R d T [] []
+  | cons {T : Ty} {a b : Value} {k : Int} {as bs : List BagEntry} (h : TRg Ws P R d T a b)
+      (t : TRBg Ws P R d T as bs) : TRBg Ws P R d T (.BagEntry a k :: as) (.BagEntry b k :: bs)
 
 /-- `TRg` of the keys and values of maps. -/
-inductive TRMg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+inductive TRMg (Ws : Oracle → Prop) (P : Program) (R : (Oracle → Prop) → Nat → Ty → Value → Value → Prop) (d : Nat) :
     Ty → Ty → List MapEntry → List MapEntry → Prop where
-  | nil {K V : Ty} : TRMg O P R d K V [] []
-  | cons {K V : Ty} {a b c e : Value} {as bs : List MapEntry} (h : TRg O P R d K a b)
-      (hv : TRg O P R d V c e) (t : TRMg O P R d K V as bs) :
-      TRMg O P R d K V (.MapEntry a c :: as) (.MapEntry b e :: bs)
+  | nil {K V : Ty} : TRMg Ws P R d K V [] []
+  | cons {K V : Ty} {a b c e : Value} {as bs : List MapEntry} (h : TRg Ws P R d K a b)
+      (hv : TRg Ws P R d V c e) (t : TRMg Ws P R d K V as bs) :
+      TRMg Ws P R d K V (.MapEntry a c :: as) (.MapEntry b e :: bs)
 
 /-- The entries of one class of keys of maps of the defaults `a` and `b`: related, or an entry of
 one map whose value is related to the default of the other. -/
-inductive TRCg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+inductive TRCg (Ws : Oracle → Prop) (P : Program) (R : (Oracle → Prop) → Nat → Ty → Value → Value → Prop) (d : Nat) :
     Ty → Ty → Value → Value → List MapEntry → List MapEntry → Prop where
-  | same {K V : Ty} {a b : Value} {xs ys : List MapEntry} (h : TRMg O P R d K V xs ys) :
-      TRCg O P R d K V a b xs ys
+  | same {K V : Ty} {a b : Value} {xs ys : List MapEntry} (h : TRMg Ws P R d K V xs ys) :
+      TRCg Ws P R d K V a b xs ys
   | left {K V : Ty} {a b k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
-      (hk : valTy (pCs P) (pSs P) K k = true) (h : TRg O P R d V v b) :
-      TRCg O P R d K V a b [.MapEntry k v] []
+      (hk : valTy (pCs P) (pSs P) K k = true) (h : TRg Ws P R d V v b) :
+      TRCg Ws P R d K V a b [.MapEntry k v] []
   | right {K V : Ty} {a b k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
-      (hk : valTy (pCs P) (pSs P) K k = true) (h : TRg O P R d V a v) :
-      TRCg O P R d K V a b [] [.MapEntry k v]
+      (hk : valTy (pCs P) (pSs P) K k = true) (h : TRg Ws P R d V a v) :
+      TRCg Ws P R d K V a b [] [.MapEntry k v]
 end
 
 /-- The logical relation at the level `d`: `TRg` over the levels below. Functions of any types
 relate at the level `d` when arguments related at a lower level give results related at that
 level, so the relation is defined by recursion on the level, not by induction. -/
-def TRk (O : Oracle) (P : Program) (d : Nat) : Ty → Value → Value → Prop :=
-  TRg O P (fun j T a b => if _ : j < d then TRk O P j T a b else False) d
+def TRk (Ws : Oracle → Prop) (P : Program) (d : Nat) : Ty → Value → Value → Prop :=
+  TRg Ws P (fun V j T a b => if _ : j < d then TRk V P j T a b else False) d
 termination_by d
 
 /-- The levels below `d`. -/
-def Rk (O : Oracle) (P : Program) (d : Nat) : Nat → Ty → Value → Value → Prop :=
-  fun j T a b => if _ : j < d then TRk O P j T a b else False
+def Rk (P : Program) (d : Nat) : (Oracle → Prop) → Nat → Ty → Value → Value → Prop :=
+  fun V j T a b => if _ : j < d then TRk V P j T a b else False
 
-theorem trk_def {O : Oracle} {P : Program} {d : Nat} : TRk O P d = TRg O P (Rk O P d) d := by
+theorem trk_def {Ws : Oracle → Prop} {P : Program} {d : Nat} : TRk Ws P d = TRg Ws P (Rk P d) d := by
   rw [TRk]; rfl
 
-theorem rk_lt {O : Oracle} {P : Program} {d j : Nat} (h : j < d) : Rk O P d j = TRk O P j := by
+theorem rk_lt {Ws : Oracle → Prop} {P : Program} {d j : Nat} (h : j < d) : Rk P d Ws j = TRk Ws P j := by
   funext T a b; simp [Rk, h]
 
+/-- A relation of closures for the typed relation to take. -/
+structure LeafRel where
+  /-- the relation of two closures at the types of their parameters and results -/
+  rel : List Ty → Ty → Value → Value → Prop
+  /-- Closures of one body in related environments are related too, and the relation says which
+  closures may replace each other. Where this doesn't hold, two closures are related at their type
+  exactly where `rel` relates them. -/
+  syn : Prop
+
+instance : CoeFun LeafRel fun _ => List Ty → Ty → Value → Value → Prop := ⟨LeafRel.rel⟩
+
+/-- What the typed relation takes for related closures of a function type besides those of its own
+cases, if anything. -/
+abbrev Leaf := Option LeafRel
+
+/-- `Γ` has the types of the free variables of `e` that the environment `vs` binds, and of no other
+free variable. The variables that `e` reads have types in `Γ`, so they are bound; those that only
+the types in `e` mention needn't be. -/
+def CtxBound (Γ : List (Id × Ty)) (vs : List Binding) (e : Expr) : Prop :=
+  ∀ x, occurs_free x e = true → ((ibVarTy Γ x).isSome = true ↔ ∃ a, lookup_var vs x = .Ok a)
+
+/-- `p` holds where the typed relation takes a leaf relation: related values are then those of
+type-checked closures. -/
+class Side (l : Leaf) (p : Prop) : Prop where
+  out : ∀ L, l = some L → p
+
+instance {p : Prop} : Side none p := ⟨fun _ h => by cases h⟩
+
+/-- `p` holds where the typed relation takes a leaf relation, and this lets closures be related by
+their bodies and environments. -/
+class SideC (l : Leaf) (p : Prop) : Prop where
+  out : ∀ L, l = some L → L.syn ∧ p
+
+instance {p : Prop} : SideC none p := ⟨fun _ h => by cases h⟩
+
+theorem SideC.side {l : Leaf} {p : Prop} (h : SideC l p) : Side l p := ⟨fun L hL => (h.out L hL).2⟩
+
 mutual
-/-- Values related at a type. -/
-inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
-  | base {T : Ty} {v : Value} (h : baseV T v = true) : TR O P T v v
-  | tuple {Ts : List Ty} {xs ys : List Value} (h : TRL O P Ts xs ys) :
-      TR O P (.TupleType Ts) (.TupleV xs) (.TupleV ys)
-  | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
-      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRL O P (erase_all Fs) xs ys)
+/-- Values related at a type, given a leaf relation: closures that it relates may replace each
+other. Without one, closures may also be related by their values (`fo`). -/
+inductive TRi (P : Program) :
+    (Oracle → Prop) → Leaf → Ty → Value → Value → Prop where
+  | base {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {v : Value} (h : baseV T v = true) : TRi P Ws l T v v
+  | tuple {Ws : Oracle → Prop} {l : Leaf} {Ts : List Ty} {xs ys : List Value} (h : TRLi P Ws l Ts xs ys) :
+      TRi P Ws l (.TupleType Ts) (.TupleV xs) (.TupleV ys)
+  | adt {Ws : Oracle → Prop} {l : Leaf} {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
+      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRLi P Ws l (erase_all Fs) xs ys)
       (heq : sortEq (pSs P) s = true → ys = xs) (hta : t = tps) :
-      TR O P (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
-  | fo {Ts : List Ty} {U : Ty} {f g : Value} (hlev : ∀ d, FOg O P (Rk O P d) d Ts U f g)
-      (res : Int → List Value → List Value → Value → Value)
-      (bnd : Int → List Value → List Value → Value → Int)
-      (hrel : ∀ n xs ys r, (∀ j, RelL (TRk O P j) Ts xs ys) → apply O P true n f xs = .Ok r →
-        TR O P U r (res n xs ys r))
-      (hev : ∀ n xs ys r, (∀ j, RelL (TRk O P j) Ts xs ys) → apply O P true n f xs = .Ok r →
-        ∀ m, bnd n xs ys r ≤ m → apply O P true m g ys = .Ok (res n xs ys r))
+      TRi P Ws l (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
+  /-- closures related by their values: only without a leaf relation -/
+  | fo {Ws : Oracle → Prop} {Ts : List Ty} {U : Ty} {f g : Value} (hlev : ∀ d, FOg Ws P (Rk P d) d Ts U f g)
+      (res : (Oracle → Prop) → Oracle → Int → List Value → List Value → Value → Value)
+      (bnd : (Oracle → Prop) → Oracle → Int → List Value → List Value → Value → Int)
+      (hrel : ∀ V W n xs ys r, (∀ W, V W → Ws W) → V W → (∀ j, RelL (TRk V P j) Ts xs ys) → apply W P true n f xs = .Ok r →
+        TRi P V none U r (res V W n xs ys r))
+      (hev : ∀ V W n xs ys r, (∀ W, V W → Ws W) → V W → (∀ j, RelL (TRk V P j) Ts xs ys) → apply W P true n f xs = .Ok r →
+        ∀ m, bnd V W n xs ys r ≤ m → apply W P true m g ys = .Ok (res V W n xs ys r))
+      (res' : (Oracle → Prop) → Oracle → Int → List Value → List Value → Value → Value)
+      (bnd' : (Oracle → Prop) → Oracle → Int → List Value → List Value → Value → Int)
+      (hrel' : ∀ V W n xs ys r, (∀ W, V W → Ws W) → V W → (∀ j, RelL (TRk V P j) Ts xs ys) → apply W P true n g ys = .Ok r →
+        TRi P V none U (res' V W n xs ys r) r)
+      (hev' : ∀ V W n xs ys r, (∀ W, V W → Ws W) → V W → (∀ j, RelL (TRk V P j) Ts xs ys) → apply W P true n g ys = .Ok r →
+        ∀ m, bnd' V W n xs ys r ≤ m → apply W P true m f xs = .Ok (res' V W n xs ys r))
       (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
-      TR O P (.FunctionType Ts U) f g
-  | prop {e : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding} (Γ : List (Id × Ty))
+      TRi P Ws none (.FunctionType Ts U) f g
+  /-- a closure in place of another that the leaf relation relates it to -/
+  | comp {Ws : Oracle → Prop} {L : LeafRel} {Ts : List Ty} {U : Ty} {a b c : Value} {hs : L.syn}
+      (h : TRi P Ws (some L) (.FunctionType Ts U) a b) (hL : L Ts U b c)
+      (ha : ∃ ps b env, a = .ClosureV ps b env) (hc : ∃ ps b env, c = .ClosureV ps b env) :
+      TRi P Ws (some L) (.FunctionType Ts U) a c
+  /-- closures that the leaf relation relates, where it alone relates closures -/
+  | sem {Ws : Oracle → Prop} {L : LeafRel} {Ts : List Ty} {U : Ty} {a c : Value} {hs : ¬L.syn}
+      (h : L Ts U a c) (ha : ∃ ps b env, a = .ClosureV ps b env)
+      (hc : ∃ ps b env, c = .ClosureV ps b env) : TRi P Ws (some L) (.FunctionType Ts U) a c
+  | prop {Ws : Oracle → Prop} {l : Leaf} {e : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding} (Γ : List (Id × Ty))
       (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true)
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
-        lookup_var vs2 x = .Ok a' → TR O P (erase T) a a')
+        lookup_var vs2 x = .Ok a' → TRi P Ws l (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
-        lookup_var vs2 x = .Stuck) :
-      TR O P .PropType (.PropV e (.Env tys vs1)) (.PropV e (.Env tys vs2))
-  | set {T t : Ty} {xs ys : List Value} (h : TRE O P T xs ys)
+        lookup_var vs2 x = .Stuck) [hsd : SideC l (CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e)] :
+      TRi P Ws l .PropType (.PropV e (.Env tys vs1)) (.PropV e (.Env tys vs2))
+  | set {Ws : Oracle → Prop} {l : Leaf} {T t : Ty} {xs ys : List Value} (h : TREi P Ws l T xs ys)
       (hok : storedOk T t xs = true ∧ storedOk T t ys = true) :
-      TR O P (.SetType T) (.SetV t xs) (.SetV t ys)
-  | bag {T t : Ty} {xs ys : List BagEntry} (h : TRB O P T xs ys) :
-      TR O P (.BagType T) (.BagV t xs) (.BagV t ys)
-  | map {K V k t : Ty} {xs ys : List MapEntry} {d d' : Value} (h : TRM O P K V xs ys)
-      (hd : TR O P V d d') (hok : MapOk K V k t xs ys) :
-      TR O P (.MapType K V) (.MapV k t xs d) (.MapV k t ys d')
+      TRi P Ws l (.SetType T) (.SetV t xs) (.SetV t ys)
+  | bag {Ws : Oracle → Prop} {l : Leaf} {T t : Ty} {xs ys : List BagEntry} (h : TRBi P Ws l T xs ys)
+      [hsd : Side l (erase t = erase T)] :
+      TRi P Ws l (.BagType T) (.BagV t xs) (.BagV t ys)
+  | map {Ws : Oracle → Prop} {l : Leaf} {K V k t : Ty} {xs ys : List MapEntry} {d d' : Value} (h : TRMi P Ws l K V xs ys)
+      (hd : TRi P Ws l V d d') (hok : MapOk K V k t xs ys) :
+      TRi P Ws l (.MapType K V) (.MapV k t xs d) (.MapV k t ys d')
   /-- values of a refinement type: related at the type it refines -/
-  | refine {x : Id} {T : Ty} {p : Expr} {a b : Value} (h : TR O P T a b) :
-      TR O P (.RefinementType x T p) a b
+  | refine {Ws : Oracle → Prop} {l : Leaf} {x : Id} {T : Ty} {p : Expr} {a b : Value} (h : TRi P Ws l T a b) :
+      TRi P Ws l (.RefinementType x T p) a b
   /-- values of a first-order type with the same normal form up to order: sets and maps that list
   their elements in another order -/
-  | perm {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
+  | perm {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
       (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
-      (h : canonD a = canonD b) : TR O P T a b
+      (h : canonD a = canonD b) : TRi P Ws l T a b
   /-- maps of first-order keys whose entries of each class of keys are related, given their
   defaults: maps that list the entries of different classes in another order, or leave out entries
   of the value of the default -/
-  | mapS {K V k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
+  | mapS {Ws : Oracle → Prop} {l : Leaf} {K V k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-      (h : ∀ κ, TRC O P K V d d' (clsE κ xs) (clsE κ ys)) (hd : TR O P V d d')
+      (h : ∀ κ, TRCi P Ws l K V d d' (clsE κ xs) (clsE κ ys)) (hd : TRi P Ws l V d d')
       (hok : MapsOk K V k t k' t' xs ys) :
-      TR O P (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d')
+      TRi P Ws l (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d')
   /-- sets that match each element of one with one of the other, related to it or, without
   closures, the same up to the equality: sets that list their elements in another order, or keep
   other elements among those that the equality finds the same -/
-  | setS {T t t' : Ty} {as bs xs ys : List Value} (hT : CmpTy (pCs P) (pSs P) T)
+  | setS {Ws : Oracle → Prop} {l : Leaf} {T t t' : Ty} {as bs xs ys : List Value} (hT : CmpTy (pCs P) (pSs P) T)
       (hx : valAll (pCs P) (pSs P) T xs = true) (hy : valAll (pCs P) (pSs P) T ys = true)
-      (h : TRE O P T as bs) (hm : Mem2 as bs xs ys)
+      (h : TREi P Ws l T as bs) (hm : Mem2 as bs xs ys)
       (hok : storedOk T t xs = true ∧ storedOk T t' ys = true) :
-      TR O P (.SetType T) (.SetV t xs) (.SetV t' ys)
-  | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
+      TRi P Ws l (.SetType T) (.SetV t xs) (.SetV t' ys)
+  | clo {Ws : Oracle → Prop} {l : Leaf} {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
@@ -1073,74 +1141,390 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
-        lookup_var vs2 x = .Ok a' → TR O P (erase T) a a')
+        lookup_var vs2 x = .Ok a' → TRi P Ws l (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
-        lookup_var vs2 x = .Stuck) (hag : TyAgree σ tys) :
-      TR O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+        lookup_var vs2 x = .Stuck) (hag : TyAgree σ tys)
+      [hsd : SideC l (CtxBound Γ vs1 (.Lambda ps b) ∧ CtxBound Γ vs2 (.Lambda ps b))] :
+      TRi P Ws l (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
 
 /-- Lists of values related at their types, position by position. -/
-inductive TRL (O : Oracle) (P : Program) : List Ty → List Value → List Value → Prop where
-  | nil : TRL O P [] [] []
-  | cons {T : Ty} {Ts : List Ty} {a b : Value} {as bs : List Value} (h : TR O P T a b)
-      (t : TRL O P Ts as bs) : TRL O P (T :: Ts) (a :: as) (b :: bs)
+inductive TRLi (P : Program) :
+    (Oracle → Prop) → Leaf → List Ty → List Value → List Value → Prop where
+  | nil {Ws : Oracle → Prop} {l : Leaf} : TRLi P Ws l [] [] []
+  | cons {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {Ts : List Ty} {a b : Value} {as bs : List Value} (h : TRi P Ws l T a b)
+      (t : TRLi P Ws l Ts as bs) : TRLi P Ws l (T :: Ts) (a :: as) (b :: bs)
 
 /-- Elements of sets related at the type `T`, position by position. -/
-inductive TRE (O : Oracle) (P : Program) : Ty → List Value → List Value → Prop where
-  | nil {T : Ty} : TRE O P T [] []
-  | cons {T : Ty} {a b : Value} {as bs : List Value} (h : TR O P T a b) (t : TRE O P T as bs) :
-      TRE O P T (a :: as) (b :: bs)
+inductive TREi (P : Program) :
+    (Oracle → Prop) → Leaf → Ty → List Value → List Value → Prop where
+  | nil {Ws : Oracle → Prop} {l : Leaf} {T : Ty} : TREi P Ws l T [] []
+  | cons {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value} {as bs : List Value} (h : TRi P Ws l T a b) (t : TREi P Ws l T as bs) :
+      TREi P Ws l T (a :: as) (b :: bs)
 
 /-- Entries of bags related at the type `T`, with the same multiplicities. -/
-inductive TRB (O : Oracle) (P : Program) : Ty → List BagEntry → List BagEntry → Prop where
-  | nil {T : Ty} : TRB O P T [] []
-  | cons {T : Ty} {a b : Value} {k : Int} {as bs : List BagEntry} (h : TR O P T a b)
-      (t : TRB O P T as bs) : TRB O P T (.BagEntry a k :: as) (.BagEntry b k :: bs)
+inductive TRBi (P : Program) :
+    (Oracle → Prop) → Leaf → Ty → List BagEntry → List BagEntry → Prop where
+  | nil {Ws : Oracle → Prop} {l : Leaf} {T : Ty} : TRBi P Ws l T [] []
+  | cons {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value} {k : Int} {as bs : List BagEntry} (h : TRi P Ws l T a b)
+      (t : TRBi P Ws l T as bs) : TRBi P Ws l T (.BagEntry a k :: as) (.BagEntry b k :: bs)
 
 /-- Entries of maps whose keys are related at `K` and values at `V`. -/
-inductive TRM (O : Oracle) (P : Program) : Ty → Ty → List MapEntry → List MapEntry → Prop where
-  | nil {K V : Ty} : TRM O P K V [] []
-  | cons {K V : Ty} {a b c d : Value} {as bs : List MapEntry} (h : TR O P K a b)
-      (hv : TR O P V c d) (t : TRM O P K V as bs) :
-      TRM O P K V (.MapEntry a c :: as) (.MapEntry b d :: bs)
+inductive TRMi (P : Program) :
+    (Oracle → Prop) → Leaf → Ty → Ty → List MapEntry → List MapEntry → Prop where
+  | nil {Ws : Oracle → Prop} {l : Leaf} {K V : Ty} : TRMi P Ws l K V [] []
+  | cons {Ws : Oracle → Prop} {l : Leaf} {K V : Ty} {a b c d : Value} {as bs : List MapEntry} (h : TRi P Ws l K a b)
+      (hv : TRi P Ws l V c d) (t : TRMi P Ws l K V as bs) :
+      TRMi P Ws l K V (.MapEntry a c :: as) (.MapEntry b d :: bs)
 
 /-- The entries of one class of keys of maps of the defaults `d` and `d'`: related, or an entry of
 one map whose value is related to the default of the other. -/
-inductive TRC (O : Oracle) (P : Program) :
-    Ty → Ty → Value → Value → List MapEntry → List MapEntry → Prop where
-  | same {K V : Ty} {d d' : Value} {xs ys : List MapEntry} (h : TRM O P K V xs ys) :
-      TRC O P K V d d' xs ys
-  | left {K V : Ty} {d d' k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
-      (hk : valTy (pCs P) (pSs P) K k = true) (h : TR O P V v d') :
-      TRC O P K V d d' [.MapEntry k v] []
-  | right {K V : Ty} {d d' k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
-      (hk : valTy (pCs P) (pSs P) K k = true) (h : TR O P V d v) :
-      TRC O P K V d d' [] [.MapEntry k v]
+inductive TRCi (P : Program) :
+    (Oracle → Prop) → Leaf → Ty → Ty → Value → Value → List MapEntry → List MapEntry → Prop where
+  | same {Ws : Oracle → Prop} {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry} (h : TRMi P Ws l K V xs ys) :
+      TRCi P Ws l K V d d' xs ys
+  | left {Ws : Oracle → Prop} {l : Leaf} {K V : Ty} {d d' k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
+      (hk : valTy (pCs P) (pSs P) K k = true) (h : TRi P Ws l V v d') :
+      TRCi P Ws l K V d d' [.MapEntry k v] []
+  | right {Ws : Oracle → Prop} {l : Leaf} {K V : Ty} {d d' k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
+      (hk : valTy (pCs P) (pSs P) K k = true) (h : TRi P Ws l V d v) :
+      TRCi P Ws l K V d d' [] [.MapEntry k v]
+end
+
+/-- `TRi`, by the oracles first. -/
+abbrev TRq (Ws : Oracle → Prop) (P : Program) := TRi P Ws
+/-- `TRLi`, by the oracles first. -/
+abbrev TRLq (Ws : Oracle → Prop) (P : Program) := TRLi P Ws
+/-- `TREi`, by the oracles first. -/
+abbrev TREq (Ws : Oracle → Prop) (P : Program) := TREi P Ws
+/-- `TRBi`, by the oracles first. -/
+abbrev TRBq (Ws : Oracle → Prop) (P : Program) := TRBi P Ws
+/-- `TRMi`, by the oracles first. -/
+abbrev TRMq (Ws : Oracle → Prop) (P : Program) := TRMi P Ws
+/-- `TRCi`, by the oracles first. -/
+abbrev TRCq (Ws : Oracle → Prop) (P : Program) := TRCi P Ws
+
+/-- Values related at a type, without a leaf relation. -/
+abbrev TR (Ws : Oracle → Prop) (P : Program) := TRq Ws P none
+/-- `TR` position by position. -/
+abbrev TRL (Ws : Oracle → Prop) (P : Program) := TRLq Ws P none
+/-- `TR` of the elements of sets. -/
+abbrev TRE (Ws : Oracle → Prop) (P : Program) := TREq Ws P none
+/-- `TR` of the entries of bags. -/
+abbrev TRB (Ws : Oracle → Prop) (P : Program) := TRBq Ws P none
+/-- `TR` of the entries of maps. -/
+abbrev TRM (Ws : Oracle → Prop) (P : Program) := TRMq Ws P none
+/-- `TRC` with no leaf relation. -/
+abbrev TRC (Ws : Oracle → Prop) (P : Program) := TRCq Ws P none
+
+/-! ## The relation is symmetric -/
+
+theorem Mem2.symm {as bs xs ys : List Value} (h : Mem2 as bs xs ys) : Mem2 bs as ys xs := by
+  have hz : ∀ {x y : Value}, (x, y) ∈ as.zip bs → (y, x) ∈ bs.zip as := fun {x y} h => by
+    obtain ⟨i, hi, h⟩ := List.mem_iff_getElem.1 h
+    simp only [List.getElem_zip, Prod.mk.injEq] at h
+    simp only [List.length_zip] at hi
+    exact List.mem_iff_getElem.2 ⟨i, by simp only [List.length_zip]; omega, by simp [h.1, h.2]⟩
+  exact ⟨fun y hy => let ⟨x, hx, h⟩ := h.2 y hy; ⟨x, hx, h.imp hz fun h => ⟨h.1.symm, h.2.2, h.2.1⟩⟩,
+    fun x hx => let ⟨y, hy, h⟩ := h.1 x hx; ⟨y, hy, h.imp hz fun h => ⟨h.1.symm, h.2.2, h.2.1⟩⟩⟩
+
+theorem MapOk.symm {K V k t : Ty} {xs ys : List MapEntry} (h : MapOk K V k t xs ys) :
+    MapOk K V k t ys xs := ⟨h.2.1, h.1, h.2.2⟩
+
+theorem MapsOk.symm {K V k t k' t' : Ty} {xs ys : List MapEntry} (h : MapsOk K V k t k' t' xs ys) :
+    MapsOk K V k' t' k t ys xs := ⟨⟨h.1.2, h.1.1⟩, h.2.2, h.2.1⟩
+
+/-- Environments that bind the variables of a context alike, one way and the other. -/
+theorem env_symm {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} {R : Ty → Value → Value → Prop}
+    (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → lookup_var vs2 x ≠ .Stuck)
+    (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
+      lookup_var vs2 x = .Ok a' → R T a a')
+    (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck → lookup_var vs2 x = .Stuck) :
+    (∀ x T a, ibVarTy Γ x = some T → lookup_var vs2 x = .Ok a → lookup_var vs1 x ≠ .Stuck) ∧
+      (∀ x T a a', ibVarTy Γ x = some T → lookup_var vs2 x = .Ok a →
+        lookup_var vs1 x = .Ok a' → R T a' a) ∧
+      ∀ x T, ibVarTy Γ x = some T → lookup_var vs2 x = .Stuck → lookup_var vs1 x = .Stuck := by
+  refine ⟨fun x T a hx h h' => ?_, fun x T a a' hx h h' => hval x T a' a hx h' h, fun x T hx h => ?_⟩
+  · rw [hstk x T hx h'] at h; cases h
+  · rcases Inox.Canon.lookup_cases vs1 x with ⟨a, h1⟩ | h1
+    · exact absurd h (hdom x T a hx h1)
+    · exact h1
+
+theorem relL_symm {R : Ty → Value → Value → Prop} (hR : ∀ T a b, R T a b → R T b a) :
+    ∀ {Ts : List Ty} {xs ys : List Value}, RelL R Ts xs ys → RelL R Ts ys xs
+  | [], [], [], _ => trivial
+  | [], _ :: _, _, h | [], [], _ :: _, h => by simp [RelL] at h
+  | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by simp [RelL] at h
+  | _ :: _, _ :: _, _ :: _, h => ⟨hR _ _ _ h.1, relL_symm hR h.2⟩
+
+section
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
+
+theorem FOg.symm {R : (Oracle → Prop) → Nat → Ty → Value → Value → Prop}
+    (hR : ∀ V j T a b, R V j T a b → R V j T b a) {d : Nat} {Ts : List Ty} {U : Ty} {f g : Value}
+    (h : FOg Ws P R d Ts U f g) : FOg Ws P R d Ts U g f := fun V hV j hj xs ys hxy W hW n r =>
+  have h := h V hV j hj ys xs (relL_symm (hR V j) hxy) W hW n r
+  ⟨fun hr => let ⟨N, r', h1, h2⟩ := h.2 hr; ⟨N, r', hR _ _ _ _ _ h1, h2⟩,
+    fun hr => let ⟨N, r', h1, h2⟩ := h.1 hr; ⟨N, r', hR _ _ _ _ _ h1, h2⟩⟩
+
+section
+variable {R : (Oracle → Prop) → Nat → Ty → Value → Value → Prop} {d : Nat}
+
+mutual
+theorem trg_symm (hR : ∀ V j T a b, R V j T a b → R V j T b a) : ∀ {T : Ty} {a b : Value}, TRg Ws P R d T a b → TRg Ws P R d T b a
+  | _, _, _, .base h => .base h
+  | _, _, _, .tuple h => .tuple (trlg_symm hR h)
+  | _, _, _, .adt hF h heq hta => .adt hF (trlg_symm hR h) (fun hs => (heq hs).symm) hta
+  | _, _, _, .fo h hf hg => .fo (h.symm hR) hg hf
+  | _, _, _, .prop Γ hfv hdom hval hstk =>
+    have h := env_symm (R := fun T a b => TRg Ws P R d (erase T) b a) hdom
+      (fun x T a a' h1 h2 h3 => trg_symm hR (hval x T a a' h1 h2 h3)) hstk
+    .prop Γ hfv h.1 h.2.1 h.2.2
+  | _, _, _, .set h hok => .set (treg_symm hR h) hok.symm
+  | _, _, _, .bag h => .bag (trbg_symm hR h)
+  | _, _, _, .map h hd hok => .map (trmg_symm hR h) (trg_symm hR hd) hok.symm
+  | _, _, _, .refine h => .refine (trg_symm hR h)
+  | _, _, _, .perm hT ha hb h => .perm hT hb ha h.symm
+  | _, _, _, .mapS hK h hd hok => .mapS hK (fun κ => trcg_symm hR (h κ)) (trg_symm hR hd) hok.symm
+  | _, _, _, .setS hT hx hy h hm hok => .setS hT hy hx (treg_symm hR h) hm.symm hok.symm
+  | _, _, _, .clo GT hGT σ Γ hb hdom hval hstk hag =>
+    have h := env_symm (R := fun T a b => TRg Ws P R d (erase T) b a) hdom
+      (fun x T a a' h1 h2 h3 => trg_symm hR (hval x T a a' h1 h2 h3)) hstk
+    .clo GT hGT σ Γ hb h.1 h.2.1 h.2.2 hag
+
+theorem trlg_symm (hR : ∀ V j T a b, R V j T a b → R V j T b a) : ∀ {Ts : List Ty} {xs ys : List Value}, TRLg Ws P R d Ts xs ys →
+    TRLg Ws P R d Ts ys xs
+  | _, _, _, .nil => .nil
+  | _, _, _, .cons h t => .cons (trg_symm hR h) (trlg_symm hR t)
+
+theorem treg_symm (hR : ∀ V j T a b, R V j T a b → R V j T b a) : ∀ {T : Ty} {xs ys : List Value}, TREg Ws P R d T xs ys → TREg Ws P R d T ys xs
+  | _, _, _, .nil => .nil
+  | _, _, _, .cons h t => .cons (trg_symm hR h) (treg_symm hR t)
+
+theorem trbg_symm (hR : ∀ V j T a b, R V j T a b → R V j T b a) : ∀ {T : Ty} {xs ys : List BagEntry}, TRBg Ws P R d T xs ys →
+    TRBg Ws P R d T ys xs
+  | _, _, _, .nil => .nil
+  | _, _, _, .cons h t => .cons (trg_symm hR h) (trbg_symm hR t)
+
+theorem trmg_symm (hR : ∀ V j T a b, R V j T a b → R V j T b a) : ∀ {K V : Ty} {xs ys : List MapEntry}, TRMg Ws P R d K V xs ys →
+    TRMg Ws P R d K V ys xs
+  | _, _, _, _, .nil => .nil
+  | _, _, _, _, .cons h hv t => .cons (trg_symm hR h) (trg_symm hR hv) (trmg_symm hR t)
+
+theorem trcg_symm (hR : ∀ V j T a b, R V j T a b → R V j T b a) : ∀ {K V : Ty} {a b : Value} {xs ys : List MapEntry},
+    TRCg Ws P R d K V a b xs ys → TRCg Ws P R d K V b a ys xs
+  | _, _, _, _, _, _, .same h => .same (trmg_symm hR h)
+  | _, _, _, _, _, _, .left hV hk h => .right hV hk (trg_symm hR h)
+  | _, _, _, _, _, _, .right hV hk h => .left hV hk (trg_symm hR h)
+end
+end
+
+/-- The logical relation is symmetric at every level. -/
+theorem trk_symm {d : Nat} : ∀ {Ws : Oracle → Prop} {T : Ty} {a b : Value}, TRk Ws P d T a b → TRk Ws P d T b a := by
+  induction d using Nat.strong_induction_on with
+  | _ d ih =>
+    intro Ws T a b h
+    rw [trk_def] at h ⊢
+    refine trg_symm (fun V j T a b h => ?_) h
+    by_cases hj : j < d
+    · rw [rk_lt hj] at h ⊢; exact ih j hj h
+    · simp [Rk, hj] at h
+
+theorem rk_symm {d j : Nat} {T : Ty} {a b : Value} (h : Rk P d Ws j T a b) : Rk P d Ws j T b a := by
+  by_cases hj : j < d
+  · rw [rk_lt hj] at h ⊢; exact trk_symm h
+  · simp [Rk, hj] at h
+
+theorem relLs_symm {Ws : Oracle → Prop} {Ts : List Ty} {xs ys : List Value}
+    (h : ∀ j, RelL (TRk Ws P j) Ts xs ys) : ∀ j, RelL (TRk Ws P j) Ts ys xs := fun j =>
+  relL_symm (R := TRk Ws P j) (fun _ _ _ => trk_symm) (h j)
+
+/-- Closures of the leaf relation in place of others in related values are related the other way
+around, given that the values are, and the leaf relation is symmetric where it alone relates closures. -/
+def SymmAt (Ws : Oracle → Prop) (P : Program) (l : Leaf) : Prop :=
+  ∀ L, l = some L → (∀ Ts U a b c, TRq Ws P l (.FunctionType Ts U) a b →
+    TRq Ws P l (.FunctionType Ts U) b a → L Ts U b c → TRq Ws P l (.FunctionType Ts U) c a) ∧
+      (¬L.syn → ∀ Ts U a c, L Ts U a c → L Ts U c a)
+
+theorem symmAt_none {Ws : Oracle → Prop} {P : Program} : SymmAt Ws P none := fun _ h => by cases h
+
+theorem SideC.symm {l : Leaf} {p q : Prop} (h : SideC l (p ∧ q)) : SideC l (q ∧ p) :=
+  ⟨fun L hL => ⟨(h.out L hL).1, (h.out L hL).2.symm⟩⟩
+
+mutual
+/-- The typed relation is symmetric where closures of the leaf relation are related the other way
+around (`SymmAt`). -/
+theorem trq_symm_of : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
+    SymmAt Ws P l → TRq Ws P l T b a
+  | _, _, _, _, _, .base h, _ => .base h
+  | _, _, _, _, _, .tuple h, hl => .tuple (trlq_symm h hl)
+  | _, _, _, _, _, .adt hF h heq hta, hl => .adt hF (trlq_symm h hl) (fun hs => (heq hs).symm) hta
+  | _, _, _, _, _, .fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg, _ =>
+    .fo (fun d => (hlev d).symm (R := Rk P d) fun _ _ _ _ _ => rk_symm)
+      (fun V W n xs ys r => res' V W n ys xs r) (fun V W n xs ys r => bnd' V W n ys xs r)
+      (fun V W n xs ys r hV hW hxy hr => trq_symm_of (hrel' V W n ys xs r hV hW (relLs_symm hxy) hr) symmAt_none)
+      (fun V W n xs ys r hV hW hxy hr => hev' V W n ys xs r hV hW (relLs_symm hxy) hr)
+      (fun V W n xs ys r => res V W n ys xs r) (fun V W n xs ys r => bnd V W n ys xs r)
+      (fun V W n xs ys r hV hW hxy hr => trq_symm_of (hrel V W n ys xs r hV hW (relLs_symm hxy) hr) symmAt_none)
+      (fun V W n xs ys r hV hW hxy hr => hev V W n ys xs r hV hW (relLs_symm hxy) hr) hg hf
+  | _, _, _, _, _, .comp h hL _ _, hl => (hl _ rfl).1 _ _ _ _ _ h (trq_symm_of h hl) hL
+  | _, _, _, _, _, .sem (hs := hs) h ha hc, hl => .sem (hs := hs) ((hl _ rfl).2 hs _ _ _ _ h) hc ha
+  | Ws, _, _, _, _, .prop (hsd := _) Γ hfv hdom hval hstk, hl => by
+    have hv := fun x T a a' h1 h2 h3 => trq_symm_of (hval x T a a' h1 h2 h3) hl
+    have h := env_symm (R := fun T a b => TRq Ws P _ (erase T) b a) hdom hv hstk
+    have := (‹SideC _ (CtxBound Γ _ _ ∧ CtxBound Γ _ _)›).symm
+    exact .prop Γ hfv h.1 h.2.1 h.2.2
+  | _, _, _, _, _, .set h hok, hl => .set (treq_symm h hl) hok.symm
+  | _, _, _, _, _, .bag (hsd := _) h, hl => .bag (trbq_symm h hl)
+  | _, _, _, _, _, .map h hd hok, hl => .map (trmq_symm h hl) (trq_symm_of hd hl) hok.symm
+  | _, _, _, _, _, .refine h, hl => .refine (trq_symm_of h hl)
+  | _, _, _, _, _, .perm hT ha hb h, _ => .perm hT hb ha h.symm
+  | _, _, _, _, _, .mapS hK h hd hok, hl => .mapS hK (fun κ => trcq_symm (h κ) hl) (trq_symm_of hd hl) hok.symm
+  | _, _, _, _, _, .setS hT hx hy h hm hok, hl => .setS hT hy hx (treq_symm h hl) hm.symm hok.symm
+  | Ws, _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl => by
+    have hv := fun x T a a' h1 h2 h3 => trq_symm_of (hval x T a a' h1 h2 h3) hl
+    have h := env_symm (R := fun T a b => TRq Ws P _ (erase T) b a) hdom hv hstk
+    have := (‹SideC _ (CtxBound Γ _ (.Lambda _ _) ∧ CtxBound Γ _ (.Lambda _ _))›).symm
+    exact .clo GT hGT σ Γ hb h.1 h.2.1 h.2.2 hag
+
+theorem trlq_symm : ∀ {Ws : Oracle → Prop} {l : Leaf}
+    {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
+    SymmAt Ws P l → TRLq Ws P l Ts ys xs
+  | _, _, _, _, _, .nil, _ => .nil
+  | _, _, _, _, _, .cons h t, hl => .cons (trq_symm_of h hl) (trlq_symm t hl)
+
+theorem treq_symm : ∀ {Ws : Oracle → Prop} {l : Leaf}
+    {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys →
+    SymmAt Ws P l → TREq Ws P l T ys xs
+  | _, _, _, _, _, .nil, _ => .nil
+  | _, _, _, _, _, .cons h t, hl => .cons (trq_symm_of h hl) (treq_symm t hl)
+
+theorem trbq_symm : ∀ {Ws : Oracle → Prop} {l : Leaf}
+    {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys →
+    SymmAt Ws P l → TRBq Ws P l T ys xs
+  | _, _, _, _, _, .nil, _ => .nil
+  | _, _, _, _, _, .cons h t, hl => .cons (trq_symm_of h hl) (trbq_symm t hl)
+
+theorem trmq_symm : ∀ {Ws : Oracle → Prop} {l : Leaf}
+    {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys →
+    SymmAt Ws P l → TRMq Ws P l K V ys xs
+  | _, _, _, _, _, _, .nil, _ => .nil
+  | _, _, _, _, _, _, .cons h hv t, hl => .cons (trq_symm_of h hl) (trq_symm_of hv hl) (trmq_symm t hl)
+
+theorem trcq_symm : ∀ {Ws : Oracle → Prop} {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
+    TRCq Ws P l K V d d' xs ys → SymmAt Ws P l → TRCq Ws P l K V d' d ys xs
+  | _, _, _, _, _, _, _, _, .same h, hl => .same (trmq_symm h hl)
+  | _, _, _, _, _, _, _, _, .left hV hk h, hl => .right hV hk (trq_symm_of h hl)
+  | _, _, _, _, _, _, _, _, .right hV hk h, hl => .left hV hk (trq_symm_of h hl)
+end
+
+mutual
+/-- Values related with some oracles are related with fewer. -/
+theorem trq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l : Leaf} {T : Ty} {a b : Value},
+    TRq Ws P l T a b → TRq Vs P l T a b
+  | _, _, _, _, .base h => .base h
+  | _, _, _, _, .tuple h => .tuple (trlq_mono hs h)
+  | _, _, _, _, .adt hF h heq hta => .adt hF (trlq_mono hs h) heq hta
+  | _, _, _, _, .fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg =>
+    .fo (fun d V hV => hlev d V fun W h => hs W (hV W h)) res bnd
+      (fun V W n xs ys r hV => hrel V W n xs ys r fun W h => hs W (hV W h))
+      (fun V W n xs ys r hV => hev V W n xs ys r fun W h => hs W (hV W h)) res' bnd'
+      (fun V W n xs ys r hV => hrel' V W n xs ys r fun W h => hs W (hV W h))
+      (fun V W n xs ys r hV => hev' V W n xs ys r fun W h => hs W (hV W h)) hf hg
+  | _, _, _, _, .comp (hs := hy) h hL ha hc => .comp (hs := hy) (trq_mono hs h) hL ha hc
+  | _, _, _, _, .sem (hs := hy) h ha hc => .sem (hs := hy) h ha hc
+  | _, _, _, _, .prop (hsd := _) Γ hfv hdom hval hstk =>
+    .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => trq_mono hs (hval x T a a' h1 h2 h3)) hstk
+  | _, _, _, _, .set h hok => .set (treq_mono hs h) hok
+  | _, _, _, _, .bag (hsd := _) h => .bag (trbq_mono hs h)
+  | _, _, _, _, .map h hd hok => .map (trmq_mono hs h) (trq_mono hs hd) hok
+  | _, _, _, _, .refine h => .refine (trq_mono hs h)
+  | _, _, _, _, .perm hT ha hb h => .perm hT ha hb h
+  | _, _, _, _, .mapS hK h hd hok => .mapS hK (fun κ => trcq_mono hs (h κ)) (trq_mono hs hd) hok
+  | _, _, _, _, .setS hT hx hy h hm hok => .setS hT hx hy (treq_mono hs h) hm hok
+  | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag =>
+    .clo GT hGT σ Γ hb hdom (fun x T a a' h1 h2 h3 => trq_mono hs (hval x T a a' h1 h2 h3)) hstk hag
+
+theorem trlq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l : Leaf} {Ts : List Ty}
+    {xs ys : List Value}, TRLq Ws P l Ts xs ys → TRLq Vs P l Ts xs ys
+  | _, _, _, _, .nil => .nil
+  | _, _, _, _, .cons h t => .cons (trq_mono hs h) (trlq_mono hs t)
+
+theorem treq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l : Leaf} {T : Ty}
+    {xs ys : List Value}, TREq Ws P l T xs ys → TREq Vs P l T xs ys
+  | _, _, _, _, .nil => .nil
+  | _, _, _, _, .cons h t => .cons (trq_mono hs h) (treq_mono hs t)
+
+theorem trbq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l : Leaf} {T : Ty}
+    {xs ys : List BagEntry}, TRBq Ws P l T xs ys → TRBq Vs P l T xs ys
+  | _, _, _, _, .nil => .nil
+  | _, _, _, _, .cons h t => .cons (trq_mono hs h) (trbq_mono hs t)
+
+theorem trmq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l : Leaf} {K V : Ty}
+    {xs ys : List MapEntry}, TRMq Ws P l K V xs ys → TRMq Vs P l K V xs ys
+  | _, _, _, _, _, .nil => .nil
+  | _, _, _, _, _, .cons h hv t => .cons (trq_mono hs h) (trq_mono hs hv) (trmq_mono hs t)
+
+theorem trcq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l : Leaf} {K V : Ty}
+    {d d' : Value} {xs ys : List MapEntry}, TRCq Ws P l K V d d' xs ys → TRCq Vs P l K V d d' xs ys
+  | _, _, _, _, _, _, _, .same h => .same (trmq_mono hs h)
+  | _, _, _, _, _, _, _, .left hV hk h => .left hV hk (trq_mono hs h)
+  | _, _, _, _, _, _, _, .right hV hk h => .right hV hk (trq_mono hs h)
+end
+
+/-- The typed relation is symmetric. -/
+theorem tr_symm {T : Ty} {a b : Value} (h : TR Ws P T a b) : TR Ws P T b a :=
+  trq_symm_of h symmAt_none
 end
 
 /-- Environments whose variables of `Γ` have related values. -/
-def TEnv (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (vs1 vs2 : List Binding) : Prop :=
+def TEnvq (Ws : Oracle → Prop) (P : Program) (l : Leaf) (Γ : List (Id × Ty)) (vs1 vs2 : List Binding) : Prop :=
   (∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → lookup_var vs2 x ≠ .Stuck) ∧
   (∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → lookup_var vs2 x = .Ok a' →
-    TR O P (erase T) a a') ∧
+    TRq Ws P l (erase T) a a') ∧
   (∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck → lookup_var vs2 x = .Stuck)
 
 /-- Type-checked bodies in environments of `TEnv` have related values with the fuel `n`. -/
-def TvH (O : Oracle) (P : Program) (n : Int) : Prop :=
-  ∀ GT, GTOk P GT → ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnv O P Γ vs1 vs2 →
+def TvHq (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n : Int) : Prop :=
+  ∀ GT, GTOk P GT → ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnvq Ws P l Γ vs1 vs2 →
     TyAgree σ tys →
-    ER (TR O P (erase T)) (eval O P true n (.Env tys vs1) e) (fun m => eval O P true m (.Env tys vs2) e)
+    Side l (CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e) →
+    ER (TRq Ws P l (erase T)) (eval O P true n (.Env tys vs1) e) (fun m => eval O P true m (.Env tys vs2) e)
+
+/-- `TEnvq` without a leaf relation. -/
+abbrev TEnv (Ws : Oracle → Prop) (P : Program) := TEnvq Ws P none
+
+/-- `TvHq` without a leaf relation. -/
+def TvH (Ws : Oracle → Prop) (O : Oracle) (P : Program) (n : Int) : Prop :=
+  ∀ GT, GTOk P GT → ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T →
+    TEnv Ws P Γ vs1 vs2 → TyAgree σ tys →
+    ER (TR Ws P (erase T)) (eval O P true n (.Env tys vs1) e)
+      (fun m => eval O P true m (.Env tys vs2) e)
+
+theorem tvh_iff {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int} : TvH Ws O P n ↔ TvHq Ws O P none n :=
+  ⟨fun h GT hGT σ Γ e T tys vs1 vs2 hok hE hag _ => h GT hGT σ Γ e T tys vs1 vs2 hok hE hag,
+    fun h GT hGT σ Γ e T tys vs1 vs2 hok hE hag =>
+      h GT hGT σ Γ e T tys vs1 vs2 hok hE hag inferInstance⟩
+
+/-- The leaf relation keeps the typed relation under applications: closures that it relates, applied
+to the same related arguments, have values that may replace each other. -/
+def LeafOk (Ws : Oracle → Prop) (P : Program) (l : Leaf) : Prop :=
+  ∀ L, l = some L → L.syn ∧ ∀ Ts U b c, L Ts U b c → ∀ xs ys, TRLq Ws P l Ts xs ys →
+    ∀ W, Ws W → ∀ n r, apply W P true n b ys = .Ok r → ∃ N r', (∀ m, N ≤ m → apply W P true m c ys = .Ok r') ∧
+      ∀ a, TRq Ws P l U a r → TRq Ws P l U a r'
+
+theorem leafOk_none {Ws : Oracle → Prop} {P : Program} : LeafOk Ws P none := fun _ h => by cases h
 
 section
-variable {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf}
 
-theorem tenv_nil (vs1 vs2 : List Binding) : TEnv O P [] vs1 vs2 :=
+theorem tenv_nil (vs1 vs2 : List Binding) : TEnvq Ws P l [] vs1 vs2 :=
   ⟨fun x T a h => by simp [ibVarTy] at h, fun x T a a' h => by simp [ibVarTy] at h,
     fun x T h => by simp [ibVarTy] at h⟩
 
-theorem tenv_cons {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P Γ vs1 vs2)
-    (y : Id) {T : Ty} {a b : Value} (hab : TR O P (erase T) a b) :
-    TEnv O P ((y, T) :: Γ) (.Binding y a :: vs1) (.Binding y b :: vs2) := by
+theorem tenv_cons {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnvq Ws P l Γ vs1 vs2)
+    (y : Id) {T : Ty} {a b : Value} (hab : TRq Ws P l (erase T) a b) :
+    TEnvq Ws P l ((y, T) :: Γ) (.Binding y a :: vs1) (.Binding y b :: vs2) := by
   refine ⟨fun x U w hx hw => ?_, fun x U w w' hx hw hw' => ?_, fun x U hx hw => ?_⟩
   · by_cases hxy : x = y
     · subst hxy; simp [lookup_var]
@@ -1161,17 +1545,17 @@ theorem tenv_cons {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P 
       simp only [lookup_var, hxy, dite_false] at hw ⊢
       exact h.2.2 x U hx hw
 
-theorem TRL.length : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
+theorem TRLq.length : ∀ {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     xs.length = Ts.length ∧ ys.length = Ts.length
   | _, _, _, .nil => ⟨rfl, rfl⟩
-  | _, _, _, .cons _ t => by simp [(TRL.length t).1, (TRL.length t).2]
+  | _, _, _, .cons _ t => by simp [(TRLq.length t).1, (TRLq.length t).2]
 
 /-- Related arguments bound to parameters of their types keep `TEnv`. -/
-theorem tenv_bind {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P Γ vs1 vs2) :
+theorem tenv_bind {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnvq Ws P l Γ vs1 vs2) :
     ∀ {ids : List Id} {Ts : List Ty} {xs ys : List Value} {bs : List Binding},
-      TRL O P (erase_all Ts) xs ys → bind_all ids xs = .Ok bs →
+      TRLq Ws P l (erase_all Ts) xs ys → bind_all ids xs = .Ok bs →
       ∃ bs', bind_all ids ys = .Ok bs' ∧
-        TEnv O P (ids.zip Ts ++ Γ) (append_env bs vs1) (append_env bs' vs2)
+        TEnvq Ws P l (ids.zip Ts ++ Γ) (append_env bs vs1) (append_env bs' vs2)
   | [], Ts, xs, ys, bs, h2, hb => by
     cases xs with
     | nil =>
@@ -1197,69 +1581,149 @@ theorem tenv_bind {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P 
     · cases hb
     · cases hb
 
+/-! ## Environments that bind the free variables of the context -/
+
+theorem CtxBound.cons {Γ : List (Id × Ty)} {vs : List Binding} {y : Id} {b : Expr}
+    (h : ∀ x, x ≠ y → occurs_free x b = true →
+      ((ibVarTy Γ x).isSome = true ↔ ∃ a, lookup_var vs x = .Ok a)) (T : Ty) (w : Value) :
+    CtxBound ((y, T) :: Γ) (.Binding y w :: vs) b := by
+  intro x hx
+  by_cases hxy : x = y
+  · simp [ibVarTy, lookup_var, hxy]
+  · simpa [ibVarTy, lookup_var, hxy] using h x hxy hx
+
+/-- Parameters are bound to the arguments, so an environment that binds the free variables of the
+context but the parameters binds them all with the arguments. -/
+theorem CtxBound.bind {Γ : List (Id × Ty)} {vs : List Binding} {b : Expr} :
+    ∀ {ids : List Id} {Ts : List Ty} {xs : List Value} {bs : List Binding},
+      ids.length = Ts.length → bind_all ids xs = .Ok bs →
+      (∀ x, mem_id x ids = false → occurs_free x b = true →
+        ((ibVarTy Γ x).isSome = true ↔ ∃ a, lookup_var vs x = .Ok a)) →
+      CtxBound (ids.zip Ts ++ Γ) (append_env bs vs) b
+  | [], Ts, xs, bs, _, hb, h => by
+    cases xs with
+    | nil =>
+      rw [bind_all] at hb; cases hb
+      intro x hx
+      simpa [append_env] using h x (by simp [mem_id]) hx
+    | cons => simp [bind_all] at hb
+  | y :: ids, [], xs, bs, hl, _, _ => by simp at hl
+  | y :: ids, T :: Ts, xs, bs, hl, hb, h => by
+    cases xs with
+    | nil => simp [bind_all] at hb
+    | cons a xs =>
+      rw [bind_all] at hb
+      split at hb
+      · rename_i cs hc
+        cases hb
+        intro x hx
+        by_cases hxy : x = y
+        · simp [ibVarTy, append_env, lookup_var, hxy]
+        · have := CtxBound.bind (Γ := Γ) (vs := vs) (b := .Assume (.Variable x) .UnitLiteral)
+            (ids := ids) (Ts := Ts) (by simpa using hl) hc (fun z hz hzb => by
+              have hzx : z = x := by simpa [occurs_free] using hzb
+              subst hzx
+              exact h z (by simp [mem_id, hz, hxy]) hx) x (by simp [occurs_free])
+          simpa [ibVarTy, append_env, lookup_var, hxy] using this
+      all_goals cases hb
+
+/-- The captured environment binds the free variables as the environment that it is of. -/
+theorem CtxBound.trim {Γ : List (Id × Ty)} {vs : List Binding} {e : Expr} (h : CtxBound Γ vs e) :
+    CtxBound Γ (sort_bindings (trim_vars e [] vs)) e := fun x hx => by
+  rw [Inox.Canon.lookup_sort_trim hx vs]; exact h x hx
+
+theorem occurs_free_exprs_of_mem {x : Id} {a : Expr} (hx : occurs_free x a = true) :
+    ∀ {es : List Expr}, a ∈ es → occurs_free_exprs x es = true
+  | _ :: _, h => by
+    simp only [occurs_free_exprs, Bool.or_eq_true]
+    rcases List.mem_cons.1 h with rfl | h
+    · exact .inl hx
+    · exact .inr (occurs_free_exprs_of_mem hx h)
+
+theorem occurs_free_entries_of_mem {x : Id} {k c : Expr}
+    (hx : occurs_free x k = true ∨ occurs_free x c = true) :
+    ∀ {es : List ExprPair}, ExprPair.ExprPair k c ∈ es → occurs_free_entries x es = true
+  | .ExprPair _ _ :: _, h => by
+    simp only [occurs_free_entries, Bool.or_eq_true]
+    rcases List.mem_cons.1 h with h | h
+    · cases h; exact .inl hx
+    · exact .inr (occurs_free_entries_of_mem hx h)
+
 mutual
 /-- The typed relation is in the logical relation at every level. -/
-theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T a b
-  | _, _, _, .base h, d => by rw [trk_def]; exact .base h
-  | _, _, _, .tuple h, d => by rw [trk_def]; exact .tuple (trl_trk h d)
-  | _, _, _, .adt hF h heq hta, d => by rw [trk_def]; exact .adt hF (trl_trk h d) heq hta
-  | _, _, _, .fo hlev _ _ _ _ hf hg, d => by rw [trk_def]; exact .fo (hlev d) hf hg
-  | _, _, _, .perm hT ha hb h, d => by rw [trk_def]; exact .perm hT ha hb h
-  | _, _, _, .prop Γ hfv hdom hval hstk, d => by
+theorem tr_trk_aux : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → l = none → ∀ d, TRk Ws P d T a b
+  | _, _, _, _, .base h, _, d => by rw [trk_def]; exact .base h
+  | _, _, _, _, .tuple h, hl, d => by rw [trk_def]; exact .tuple (trl_trk_aux h hl d)
+  | _, _, _, _, .adt hF h heq hta, hl, d => by rw [trk_def]; exact .adt hF (trl_trk_aux h hl d) heq hta
+  | _, _, _, _, .fo hlev _ _ _ _ _ _ _ _ hf hg, _, d => by rw [trk_def]; exact .fo (hlev d) hf hg
+  | _, _, _, _, .perm hT ha hb h, _, d => by rw [trk_def]; exact .perm hT ha hb h
+  | _, _, _, _, .prop (hsd := _) Γ hfv hdom hval hstk, hl, d => by
     rw [trk_def]
     exact .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => by
-      have := tr_trk (hval x T a a' h1 h2 h3) d; rwa [trk_def] at this) hstk
-  | _, _, _, .set h hok, d => by rw [trk_def]; exact .set (tre_trk h d) hok
-  | _, _, _, .setS hT hx hy h hm hok, d => by
-    rw [trk_def]; exact .setS hT hx hy (tre_trk h d) hm hok
-  | _, _, _, .bag h, d => by rw [trk_def]; exact .bag (trb_trk h d)
-  | _, _, _, .refine h, d => by
+      have := tr_trk_aux (hval x T a a' h1 h2 h3) hl d; rwa [trk_def] at this) hstk
+  | _, _, _, _, .set h hok, hl, d => by rw [trk_def]; exact .set (tre_trk_aux h hl d) hok
+  | _, _, _, _, .setS hT hx hy h hm hok, hl, d => by
+    rw [trk_def]; exact .setS hT hx hy (tre_trk_aux h hl d) hm hok
+  | _, _, _, _, .bag (hsd := _) h, hl, d => by rw [trk_def]; exact .bag (trb_trk_aux h hl d)
+  | _, _, _, _, .refine h, hl, d => by
     rw [trk_def]
-    have := tr_trk h d; rw [trk_def] at this; exact .refine this
-  | _, _, _, .map h hd hok, d => by
-    rw [trk_def]; exact .map (trm_trk h d) (by have := tr_trk hd d; rwa [trk_def] at this) hok
-  | _, _, _, .mapS hK h hd hok, d => by
+    have := tr_trk_aux h hl d; rw [trk_def] at this; exact .refine this
+  | _, _, _, _, .map h hd hok, hl, d => by
+    rw [trk_def]; exact .map (trm_trk_aux h hl d) (by have := tr_trk_aux hd hl d; rwa [trk_def] at this) hok
+  | _, _, _, _, .mapS hK h hd hok, hl, d => by
     rw [trk_def]
-    exact .mapS hK (fun κ => trc_trk (h κ) d) (by have := tr_trk hd d; rwa [trk_def] at this) hok
-  | _, _, _, .clo GT hGT σ Γ hb hdom hval hstk hag, d => by
+    exact .mapS hK (fun κ => trc_trk_aux (h κ) hl d) (by have := tr_trk_aux hd hl d; rwa [trk_def] at this) hok
+  | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl, d => by
     rw [trk_def]
     exact .clo GT hGT σ Γ hb hdom (fun x T a a' h1 h2 h3 => by
-      have := tr_trk (hval x T a a' h1 h2 h3) d; rwa [trk_def] at this) hstk hag
+      have := tr_trk_aux (hval x T a a' h1 h2 h3) hl d; rwa [trk_def] at this) hstk hag
+  | _, _, _, _, .comp .., hl, _ | _, _, _, _, .sem .., hl, _ => by cases hl
 
-theorem trl_trk : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys → ∀ d,
-    TRLg O P (Rk O P d) d Ts xs ys
-  | _, _, _, .nil, _ => .nil
-  | _, _, _, .cons h t, d => .cons (by have := tr_trk h d; rwa [trk_def] at this) (trl_trk t d)
+theorem trl_trk_aux : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys → l = none → ∀ d,
+    TRLg Ws P (Rk P d) d Ts xs ys
+  | _, _, _, _, .nil, _, _ => .nil
+  | _, _, _, _, .cons h t, hl, d => .cons (by have := tr_trk_aux h hl d; rwa [trk_def] at this) (trl_trk_aux t hl d)
 
-theorem tre_trk : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys → ∀ d,
-    TREg O P (Rk O P d) d T xs ys
-  | _, _, _, .nil, _ => .nil
-  | _, _, _, .cons h t, d => .cons (by have := tr_trk h d; rwa [trk_def] at this) (tre_trk t d)
+theorem tre_trk_aux : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys → l = none → ∀ d,
+    TREg Ws P (Rk P d) d T xs ys
+  | _, _, _, _, .nil, _, _ => .nil
+  | _, _, _, _, .cons h t, hl, d => .cons (by have := tr_trk_aux h hl d; rwa [trk_def] at this) (tre_trk_aux t hl d)
 
-theorem trb_trk : ∀ {T : Ty} {xs ys : List BagEntry}, TRB O P T xs ys → ∀ d,
-    TRBg O P (Rk O P d) d T xs ys
-  | _, _, _, .nil, _ => .nil
-  | _, _, _, .cons h t, d => .cons (by have := tr_trk h d; rwa [trk_def] at this) (trb_trk t d)
+theorem trb_trk_aux : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys → l = none → ∀ d,
+    TRBg Ws P (Rk P d) d T xs ys
+  | _, _, _, _, .nil, _, _ => .nil
+  | _, _, _, _, .cons h t, hl, d => .cons (by have := tr_trk_aux h hl d; rwa [trk_def] at this) (trb_trk_aux t hl d)
 
-theorem trm_trk : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys → ∀ d,
-    TRMg O P (Rk O P d) d K V xs ys
-  | _, _, _, _, .nil, _ => .nil
-  | _, _, _, _, .cons h hv t, d =>
-    .cons (by have := tr_trk h d; rwa [trk_def] at this)
-      (by have := tr_trk hv d; rwa [trk_def] at this) (trm_trk t d)
+theorem trm_trk_aux : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys → l = none → ∀ d,
+    TRMg Ws P (Rk P d) d K V xs ys
+  | _, _, _, _, _, .nil, _, _ => .nil
+  | _, _, _, _, _, .cons h hv t, hl, d =>
+    .cons (by have := tr_trk_aux h hl d; rwa [trk_def] at this)
+      (by have := tr_trk_aux hv hl d; rwa [trk_def] at this) (trm_trk_aux t hl d)
 
-theorem trc_trk : ∀ {K V : Ty} {a b : Value} {xs ys : List MapEntry}, TRC O P K V a b xs ys → ∀ d,
-    TRCg O P (Rk O P d) d K V a b xs ys
-  | _, _, _, _, _, _, .same h, d => .same (trm_trk h d)
-  | _, _, _, _, _, _, .left hV hk h, d => .left hV hk (by have := tr_trk h d; rwa [trk_def] at this)
-  | _, _, _, _, _, _, .right hV hk h, d => .right hV hk (by have := tr_trk h d; rwa [trk_def] at this)
+theorem trc_trk_aux : ∀ {l : Leaf} {K V : Ty} {a b : Value} {xs ys : List MapEntry},
+    TRCq Ws P l K V a b xs ys → l = none → ∀ d, TRCg Ws P (Rk P d) d K V a b xs ys
+  | _, _, _, _, _, _, _, .same h, hl, d => .same (trm_trk_aux h hl d)
+  | _, _, _, _, _, _, _, .left hV hk h, hl, d =>
+    .left hV hk (by have := tr_trk_aux h hl d; rwa [trk_def] at this)
+  | _, _, _, _, _, _, _, .right hV hk h, hl, d =>
+    .right hV hk (by have := tr_trk_aux h hl d; rwa [trk_def] at this)
 end
 
+/-- The typed relation is in the logical relation at every level. -/
+theorem tr_trk {T : Ty} {a b : Value} (h : TR Ws P T a b) (d : Nat) : TRk Ws P d T a b :=
+  tr_trk_aux h rfl d
+
 /-- Related lists of values are related at every level. -/
-theorem trl_relL : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys → ∀ j,
-    RelL (TRk O P j) Ts xs ys
-  | _, _, _, .nil, _ => trivial
-  | _, _, _, .cons h t, j => ⟨tr_trk h j, trl_relL t j⟩
+theorem trl_relL_aux : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys → l = none → ∀ j,
+    RelL (TRk Ws P j) Ts xs ys
+  | _, _, _, _, .nil, _, _ => trivial
+  | _, _, _, _, .cons h t, hl, j => ⟨tr_trk_aux h hl j, trl_relL_aux t hl j⟩
+
+/-- Related lists of values are related at every level. -/
+theorem trl_relL {Ts : List Ty} {xs ys : List Value} (h : TRL Ws P Ts xs ys) (j : Nat) :
+    RelL (TRk Ws P j) Ts xs ys :=
+  trl_relL_aux h rfl j
 
 /-! ## Types whose related values are the same -/
 
@@ -1571,38 +2035,39 @@ theorem eq_of_canonD {cs : List Constructor} {ss : List ADTSort} : ∀ (s : Nat)
 
 mutual
 /-- At the types of `eqTy`, related values are the same. -/
-theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → eqTy (pSs P) (eqSorts (pCs P) (pSs P)) [] T = true → b = a
-  | _, _, _, .base _, _ => rfl
-  | _, _, _, .tuple h, hT => by
+theorem tr_eq : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → eqTy (pSs P) (eqSorts (pCs P) (pSs P)) [] T = true → b = a
+  | _, _, _, _, .base _, _ => rfl
+  | _, _, _, _, .tuple h, hT => by
     simp only [eqTy] at hT
     rw [trl_eq h hT]
-  | _, _, _, .adt hF h heq _, hT => by
+  | _, _, _, _, .adt hF h heq _, hT => by
     simp only [eqTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hT
     rcases hT with hT | ⟨⟨hE, ha⟩, ht⟩
     · rw [heq hT]
     · rw [trl_eq h (eqTys_erase (ctorTys_eqTys hF hE ha ht))]
-  | _, _, _, .bag h, hT => by
+  | _, _, _, _, .bag (hsd := _) h, hT => by
     simp only [eqTy] at hT
     rw [trb_eq h hT]
-  | _, _, _, .set _ _, hT | _, _, _, .setS .., hT | _, _, _, .map _ _ _, hT => by
+  | _, _, _, _, .set _ _, hT | _, _, _, _, .setS .., hT | _, _, _, _, .map _ _ _, hT => by
     simp [eqTy] at hT
-  | _, _, _, .fo .., hT | _, _, _, .clo .., hT => by simp [eqTy] at hT
-  | _, _, _, .prop .., hT => by simp [eqTy] at hT
-  | _, _, _, .refine _, hT => by simp [eqTy] at hT
-  | _, _, _, .perm hF ha hb h, hT => by
+  | _, _, _, _, .fo .., hT | _, _, _, _, .clo (hsd := _) .., hT => by simp [eqTy] at hT
+  | _, _, _, _, .prop (hsd := _) .., hT => by simp [eqTy] at hT
+  | _, _, _, _, .refine _, hT => by simp [eqTy] at hT
+  | _, _, _, _, .comp .., hT | _, _, _, _, .sem .., hT => by simp [eqTy] at hT
+  | _, _, _, _, .perm hF ha hb h, hT => by
     exact (eq_of_canonD _ _ _ _ (Nat.lt_succ_self _) hT hF ha hb h).symm
 
-theorem trl_eq : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
+theorem trl_eq : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     eqTys (pSs P) (eqSorts (pCs P) (pSs P)) [] Ts = true → ys = xs
-  | _, _, _, .nil, _ => rfl
-  | _, _, _, .cons h t, hT => by
+  | _, _, _, _, .nil, _ => rfl
+  | _, _, _, _, .cons h t, hT => by
     simp only [eqTys, Bool.and_eq_true] at hT
     rw [tr_eq h hT.1, trl_eq t hT.2]
 
-theorem trb_eq : ∀ {T : Ty} {xs ys : List BagEntry}, TRB O P T xs ys →
+theorem trb_eq : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys →
     eqTy (pSs P) (eqSorts (pCs P) (pSs P)) [] T = true → ys = xs
-  | _, _, _, .nil, _ => rfl
-  | _, _, _, .cons h t, hT => by rw [tr_eq h hT, trb_eq t hT]
+  | _, _, _, _, .nil, _ => rfl
+  | _, _, _, _, .cons h t, hT => by rw [tr_eq h hT, trb_eq t hT]
 end
 
 /-- Entries whose classes are all of their types are of their types. -/
@@ -1622,109 +2087,113 @@ theorem valMap_cls {cs : List Constructor} {ss : List ADTSort} {K V : Ty} : ∀ 
 
 mutual
 /-- Related values are values of their type. -/
-theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (pSs P) T a = true
-  | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV]
-  | _, _, _, .tuple h => by simp only [valTy]; exact trl_valTys h
-  | _, _, _, @TR.adt _ _ s tps c t _ _ _ hF h _ hta => by
+theorem tr_valTy : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → valTy (pCs P) (pSs P) T a = true
+  | _, T, _, _, .base h => by cases T <;> simp_all [valTy, baseV]
+  | _, _, _, _, .tuple h => by simp only [valTy]; exact trl_valTys h
+  | _, _, _, _, @TRi.adt _ _ _ s tps c t _ _ _ hF h _ hta => by
     simp only [valTy, hF, Bool.and_eq_true]
     exact ⟨by simp [hta], trl_valTys h⟩
-  | _, _, _, .set h hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨tre_valAll h, hok.1⟩
-  | _, _, _, .setS _ hx _ _ _ hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨hx, hok.1⟩
-  | _, _, _, .bag h => by simp only [valTy]; exact trb_valBag h
-  | _, _, _, .map h hd hok => by
+  | _, _, _, _, .set h hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨tre_valAll h, hok.1⟩
+  | _, _, _, _, .setS _ hx _ _ _ hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨hx, hok.1⟩
+  | _, _, _, _, .bag (hsd := _) h => by simp only [valTy]; exact trb_valBag h
+  | _, _, _, _, .map h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨trm_valMap h, tr_valTy hd⟩, hok.1⟩, hok.2.2⟩
-  | _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, rfl⟩ := hf; simp [valTy]
-  | _, _, _, .clo .. => by simp [valTy]
-  | _, _, _, .prop .. => by simp [valTy]
-  | _, _, _, .refine h => by simp only [valTy]; exact tr_valTy h
-  | _, _, _, .perm _ ha _ _ => ha
-  | _, _, _, .mapS _ h hd hok => by
+  | _, _, _, _, .fo (hf := hf) .. => by obtain ⟨_, _, _, rfl⟩ := hf; simp [valTy]
+  | _, _, _, _, .clo (hsd := _) .. => by simp [valTy]
+  | _, _, _, _, .prop (hsd := _) .. => by simp [valTy]
+  | _, _, _, _, .comp h _ _ _ => tr_valTy h
+  | _, _, _, _, .sem _ ha _ => by obtain ⟨_, _, _, rfl⟩ := ha; simp [valTy]
+  | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy h
+  | _, _, _, _, .perm _ ha _ _ => ha
+  | _, _, _, _, .mapS _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨valMap_cls fun κ => trc_valMap (h κ), tr_valTy hd⟩, hok.1.1⟩, hok.2.1⟩
 
-theorem trl_valTys : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
+theorem trl_valTys : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     valTys (pCs P) (pSs P) Ts xs = true
-  | _, _, _, .nil => by simp [valTys]
-  | _, _, _, .cons h t => by simp only [valTys, Bool.and_eq_true]; exact ⟨tr_valTy h, trl_valTys t⟩
+  | _, _, _, _, .nil => by simp [valTys]
+  | _, _, _, _, .cons h t => by simp only [valTys, Bool.and_eq_true]; exact ⟨tr_valTy h, trl_valTys t⟩
 
-theorem tre_valAll : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
+theorem tre_valAll : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys →
     valAll (pCs P) (pSs P) T xs = true
-  | _, _, _, .nil => by simp [valAll]
-  | _, _, _, .cons h t => by simp only [valAll, Bool.and_eq_true]; exact ⟨tr_valTy h, tre_valAll t⟩
+  | _, _, _, _, .nil => by simp [valAll]
+  | _, _, _, _, .cons h t => by simp only [valAll, Bool.and_eq_true]; exact ⟨tr_valTy h, tre_valAll t⟩
 
-theorem trb_valBag : ∀ {T : Ty} {xs ys : List BagEntry}, TRB O P T xs ys →
+theorem trb_valBag : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys →
     valBag (pCs P) (pSs P) T xs = true
-  | _, _, _, .nil => by simp [valBag]
-  | _, _, _, .cons h t => by simp only [valBag, Bool.and_eq_true]; exact ⟨tr_valTy h, trb_valBag t⟩
+  | _, _, _, _, .nil => by simp [valBag]
+  | _, _, _, _, .cons h t => by simp only [valBag, Bool.and_eq_true]; exact ⟨tr_valTy h, trb_valBag t⟩
 
-theorem trm_valMap : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
+theorem trm_valMap : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys →
     valMap (pCs P) (pSs P) K V xs = true
-  | _, _, _, _, .nil => by simp [valMap]
-  | _, _, _, _, .cons h hv t => by
+  | _, _, _, _, _, .nil => by simp [valMap]
+  | _, _, _, _, _, .cons h hv t => by
     simp only [valMap, Bool.and_eq_true]; exact ⟨⟨tr_valTy h, tr_valTy hv⟩, trm_valMap t⟩
 
-theorem trc_valMap : ∀ {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRC O P K V d d' xs ys →
+theorem trc_valMap : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRCq Ws P l K V d d' xs ys →
     valMap (pCs P) (pSs P) K V xs = true
-  | _, _, _, _, _, _, .same h => trm_valMap h
-  | _, _, _, _, _, _, .left _ hk h => by simp [valMap, hk, tr_valTy h]
-  | _, _, _, _, _, _, .right .. => by simp [valMap]
+  | _, _, _, _, _, _, _, .same h => trm_valMap h
+  | _, _, _, _, _, _, _, .left _ hk h => by simp [valMap, hk, tr_valTy h]
+  | _, _, _, _, _, _, _, .right .. => by simp [valMap]
 end
 
 mutual
 /-- Related values are values of their type, on the right too. -/
-theorem tr_valTy_r : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (pSs P) T b = true
-  | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV]
-  | _, _, _, .tuple h => by simp only [valTy]; exact trl_valTys_r h
-  | _, _, _, .adt hF h _ hta => by
+theorem tr_valTy_r : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → valTy (pCs P) (pSs P) T b = true
+  | _, T, _, _, .base h => by cases T <;> simp_all [valTy, baseV]
+  | _, _, _, _, .tuple h => by simp only [valTy]; exact trl_valTys_r h
+  | _, _, _, _, .adt hF h _ hta => by
     simp only [valTy, hF, Bool.and_eq_true]
     exact ⟨by simp [hta], trl_valTys_r h⟩
-  | _, _, _, .set h hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨tre_valAll_r h, hok.2⟩
-  | _, _, _, .setS _ _ hy _ _ hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨hy, hok.2⟩
-  | _, _, _, .bag h => by simp only [valTy]; exact trb_valBag_r h
-  | _, _, _, .map h hd hok => by
+  | _, _, _, _, .set h hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨tre_valAll_r h, hok.2⟩
+  | _, _, _, _, .setS _ _ hy _ _ hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨hy, hok.2⟩
+  | _, _, _, _, .bag (hsd := _) h => by simp only [valTy]; exact trb_valBag_r h
+  | _, _, _, _, .map h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨trm_valMap_r h, tr_valTy_r hd⟩, hok.2.1⟩, hok.2.2⟩
-  | _, _, _, .fo _ _ _ _ _ _ hg => by obtain ⟨_, _, _, rfl⟩ := hg; simp [valTy]
-  | _, _, _, .clo .. => by simp [valTy]
-  | _, _, _, .prop .. => by simp [valTy]
-  | _, _, _, .refine h => by simp only [valTy]; exact tr_valTy_r h
-  | _, _, _, .perm _ _ hb _ => hb
-  | _, _, _, .mapS _ h hd hok => by
+  | _, _, _, _, .fo (hg := hg) .. => by obtain ⟨_, _, _, rfl⟩ := hg; simp [valTy]
+  | _, _, _, _, .clo (hsd := _) .. => by simp [valTy]
+  | _, _, _, _, .prop (hsd := _) .. => by simp [valTy]
+  | _, _, _, _, .comp _ _ _ hc | _, _, _, _, .sem _ _ hc => by
+    obtain ⟨_, _, _, rfl⟩ := hc; simp [valTy]
+  | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy_r h
+  | _, _, _, _, .perm _ _ hb _ => hb
+  | _, _, _, _, .mapS _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨valMap_cls fun κ => trc_valMap_r (h κ), tr_valTy_r hd⟩, hok.1.2⟩, hok.2.2⟩
 
-theorem trl_valTys_r : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
+theorem trl_valTys_r : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     valTys (pCs P) (pSs P) Ts ys = true
-  | _, _, _, .nil => by simp [valTys]
-  | _, _, _, .cons h t => by simp only [valTys, Bool.and_eq_true]; exact ⟨tr_valTy_r h, trl_valTys_r t⟩
+  | _, _, _, _, .nil => by simp [valTys]
+  | _, _, _, _, .cons h t => by simp only [valTys, Bool.and_eq_true]; exact ⟨tr_valTy_r h, trl_valTys_r t⟩
 
-theorem tre_valAll_r : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
+theorem tre_valAll_r : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys →
     valAll (pCs P) (pSs P) T ys = true
-  | _, _, _, .nil => by simp [valAll]
-  | _, _, _, .cons h t => by simp only [valAll, Bool.and_eq_true]; exact ⟨tr_valTy_r h, tre_valAll_r t⟩
+  | _, _, _, _, .nil => by simp [valAll]
+  | _, _, _, _, .cons h t => by simp only [valAll, Bool.and_eq_true]; exact ⟨tr_valTy_r h, tre_valAll_r t⟩
 
-theorem trb_valBag_r : ∀ {T : Ty} {xs ys : List BagEntry}, TRB O P T xs ys →
+theorem trb_valBag_r : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys →
     valBag (pCs P) (pSs P) T ys = true
-  | _, _, _, .nil => by simp [valBag]
-  | _, _, _, .cons h t => by simp only [valBag, Bool.and_eq_true]; exact ⟨tr_valTy_r h, trb_valBag_r t⟩
+  | _, _, _, _, .nil => by simp [valBag]
+  | _, _, _, _, .cons h t => by simp only [valBag, Bool.and_eq_true]; exact ⟨tr_valTy_r h, trb_valBag_r t⟩
 
-theorem trm_valMap_r : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
+theorem trm_valMap_r : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys →
     valMap (pCs P) (pSs P) K V ys = true
-  | _, _, _, _, .nil => by simp [valMap]
-  | _, _, _, _, .cons h hv t => by
+  | _, _, _, _, _, .nil => by simp [valMap]
+  | _, _, _, _, _, .cons h hv t => by
     simp only [valMap, Bool.and_eq_true]; exact ⟨⟨tr_valTy_r h, tr_valTy_r hv⟩, trm_valMap_r t⟩
 
-theorem trc_valMap_r : ∀ {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRC O P K V d d' xs ys →
+theorem trc_valMap_r : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRCq Ws P l K V d d' xs ys →
     valMap (pCs P) (pSs P) K V ys = true
-  | _, _, _, _, _, _, .same h => trm_valMap_r h
-  | _, _, _, _, _, _, .left .. => by simp [valMap]
-  | _, _, _, _, _, _, .right _ hk h => by simp [valMap, hk, tr_valTy_r h]
+  | _, _, _, _, _, _, _, .same h => trm_valMap_r h
+  | _, _, _, _, _, _, _, .left .. => by simp [valMap]
+  | _, _, _, _, _, _, _, .right _ hk h => by simp [valMap, hk, tr_valTy_r h]
 end
 
 
 /-- At the scalar types, related values are the same. -/
-theorem tr_base_eq {T : Ty} {a b : Value} (h : TR O P T a b)
+theorem tr_base_eq {T : Ty} {a b : Value} (h : TRq Ws P l T a b)
     (hT : T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType) : b = a :=
   tr_eq h (by rcases hT with rfl | rfl | rfl <;> rfl)
 
@@ -1733,11 +2202,11 @@ theorem ibv_baseV {T : Ty} {v : Value} (h : IBV T v) : baseV T v = true := by
 
 end
 
-theorem trl_nth : ∀ {Ts : List Ty} {xs ys : List Value} {i : Int} {T : Ty} {v : Value},
-    TRL O P Ts xs ys → 1 ≤ i → Ts[(i - 1).toNat]? = some T → nth xs i = .Ok v →
-    ∃ w, nth ys i = .Ok w ∧ TR O P T v w
-  | _, _, _, _, _, _, .nil, _, _, h => by simp [nth] at h
-  | U :: Us, a :: as, b :: bs, i, T, v, .cons hab t, hi, hT, h => by
+theorem trl_nth : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value} {i : Int} {T : Ty} {v : Value},
+    TRLq Ws P l Ts xs ys → 1 ≤ i → Ts[(i - 1).toNat]? = some T → nth xs i = .Ok v →
+    ∃ w, nth ys i = .Ok w ∧ TRq Ws P l T v w
+  | _, _, _, _, _, _, _, .nil, _, _, h => by simp [nth] at h
+  | _, U :: Us, a :: as, b :: bs, i, T, v, .cons hab t, hi, hT, h => by
     simp only [nth] at h ⊢
     by_cases h1 : i = 1
     · subst h1
@@ -1755,20 +2224,29 @@ theorem trl_nth : ∀ {Ts : List Ty} {xs ys : List Value} {i : Int} {T : Ty} {v 
 /-! ## Applications and calls, given evaluation with less fuel -/
 
 section
-variable {O : Oracle} {P : Program} {n : Int} (hpred : 0 < n → TvH O P (n - 1))
-include hpred
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} {n : Int} (hW : Ws O)
+  (hpred : 0 < n → TvHq Ws O P l (n - 1))
+include hW hpred
 
-/-- Related function values applied to related arguments. -/
-theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionType Ts U) f g)
-    {xs ys : List Value} (hxy : TRL O P Ts xs ys) :
-    ER (TR O P U) (apply O P true n f xs) (fun m => apply O P true m g ys) := by
-  intro r hr
-  cases hfg with
-  | base h => simp [baseV] at h
-  | fo _ res bnd hrel hev _ _ =>
-    exact ⟨_, _, hrel n xs ys r (trl_relL hxy) hr, hev n xs ys r (trl_relL hxy) hr⟩
-  | perm hT _ _ _ => simp [foTy] at hT
-  | clo GT hGT σ Γ hb hdom hval hstk hag =>
+theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g : Value},
+    TRq Ws P l' T f g → l' = l → ∀ {Ts : List Ty} {U : Ty}, T = .FunctionType Ts U →
+    ∀ {xs ys : List Value}, TRLq Ws P l Ts xs ys →
+      ER (TRq Ws P l U) (apply O P true n f xs) (fun m => apply O P true m g ys)
+  | _, _, _, _, .comp h hL _ _, hl', _, _, hT, _, _, hxy => fun r hr => by
+    obtain ⟨N, r1, hrr, hN⟩ := tr_apply_leaf_aux hl h hl' hT hxy r hr
+    subst hl'
+    cases hT
+    obtain ⟨N2, r2, h2, hk⟩ := (hl _ rfl).2 _ _ _ _ hL _ _ hxy O hW N r1 (hN N (Int.le_refl _))
+    exact ⟨N2, r2, hk _ hrr, h2⟩
+  | _, _, _, _, .sem (hs := hs) _ _ _, hl', _, _, _, _, _, _ => by subst hl'; exact absurd (hl _ rfl).1 hs
+  | _, _, _, _, .fo _ res bnd hrel hev _ _ _ _ _ _, hl', _, _, hT, xs, ys, hxy => fun r hr => by
+    subst hl'
+    cases hT
+    exact ⟨_, _, hrel Ws O n xs ys r (fun _ h => h) hW (trl_relL hxy) hr, hev Ws O n xs ys r (fun _ h => h) hW (trl_relL hxy) hr⟩
+  | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl', _, _, hT, xs, ys, hxy =>
+    fun r hr => by
+    subst hl'
+    cases hT
     rw [apply] at hr
     split at hr
     · cases hr
@@ -1777,21 +2255,51 @@ theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionT
       · rename_i bs hbs
         obtain ⟨bs', hbs', hE⟩ := tenv_bind (Ts := erase_all _) ⟨hdom, hval, hstk⟩
           (by rwa [erase_all_erase_all]) hbs
-        obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ _ _ _ _ hb hE hag r hr
+        obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ _ _ _ _ hb hE hag
+          ⟨fun L h => by
+            have hs := ((‹SideC _ (CtxBound Γ _ (.Lambda _ _) ∧ CtxBound Γ _ (.Lambda _ _))›).out L h).2
+            have hlen : ∀ ps : List Param, (param_ids ps).length = (erase_all ((param_types ps).map
+                (esubst fun x => σ.lookup x))).length := fun ps => by
+              simp [erase_all_len, Inox.Typing.param_ids_length', Inox.QEquiv.param_types_length]
+            exact ⟨.bind (hlen _) hbs fun x hx hxb => hs.1 x (by simp [occurs_free, hx, hxb]),
+              .bind (hlen _) hbs' fun x hx hxb => hs.2 x (by simp [occurs_free, hx, hxb])⟩⟩ r hr
         refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
         dsimp only
         rw [apply, dite_eq_right (by omega), hbs']
         exact hN (m - 1) (by omega)
       · cases hr
       · cases hr
+  | _, _, _, _, .base h, _, _, _, hT, _, _, _ => by subst hT; simp [baseV] at h
+  | _, _, _, _, .perm hF _ _ _, _, _, _, hT, _, _, _ => by subst hT; simp [foTy] at hF
+  | _, _, _, _, .tuple _, _, _, _, hT, _, _, _ | _, _, _, _, .adt _ _ _ _, _, _, _, hT, _, _, _
+  | _, _, _, _, .prop (hsd := _) .., _, _, _, hT, _, _, _ | _, _, _, _, .set _ _, _, _, _, hT, _, _, _
+  | _, _, _, _, .bag (hsd := _) _, _, _, _, hT, _, _, _ | _, _, _, _, .map _ _ _, _, _, _, hT, _, _, _
+  | _, _, _, _, .refine _, _, _, _, hT, _, _, _
+  | _, _, _, _, .mapS _ _ _ _, _, _, _, hT, _, _, _ => by cases hT
 
-/-- A call of an instance of `GT` on related arguments. -/
-theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+/-- Related function values applied to related arguments. -/
+theorem tr_apply_leaf (hl : LeafOk Ws P l) {Ts : List Ty} {U : Ty} {f g : Value}
+    (hfg : TRq Ws P l (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRLq Ws P l Ts xs ys) :
+    ER (TRq Ws P l U) (apply O P true n f xs) (fun m => apply O P true m g ys) :=
+  tr_apply_leaf_aux hW hpred hl hfg rfl rfl hxy
+
+omit hW hpred in
+/-- A call of an instance of `GT` on related arguments, given that the evaluation of its body with
+less fuel keeps the relation. -/
+theorem tr_call_body {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+    (hbody : 0 < n → ∀ q ∈ GT, q.1 = g → ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty}
+      {r : Ty} {body : Expr}, lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
+      ∀ {tys : List TypeBinding} {vs1 vs2 : List Binding},
+        tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2) →
+        TEnvq Ws P l (ids.zip q.2.2.1) vs1 vs2 → TyAgree (tparams.zip q.2.1) tys →
+        Side l (CtxBound (ids.zip q.2.2.1) vs1 body ∧ CtxBound (ids.zip q.2.2.1) vs2 body) →
+        ER (TRq Ws P l (erase (erase q.2.2.2))) (eval O P true (n - 1) (.Env tys vs1) body)
+          (fun m => eval O P true m (.Env tys vs2) body))
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
-    (hxy : TRL O P (erase_all Ts) xs ys)
+    (hxy : TRLq Ws P l (erase_all Ts) xs ys)
     (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) :
-    ER (TR O P (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) := by
+    ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) := by
   intro r hr
   unfold findInst at hg
   obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
@@ -1814,16 +2322,25 @@ theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {
           dsimp only at hr
           split at hr
           · rename_i bs hbs
-            obtain ⟨_, _, _, _, _, _, hl, -, -, hok⟩ := hGT q hmem
+            obtain ⟨_, _, _, _, _, _, hl, hlen, -, hok⟩ := hGT q hmem
             rw [hq1] at hl
             cases hfd.symm.trans hl
-            rw [hqe] at hok
-            obtain ⟨bs', hbs', hE⟩ := tenv_bind (tenv_nil (O := O) (P := .Program fs cs ss is eq x)
+            rw [hqe] at hok hlen
+            obtain ⟨bs', hbs', hE⟩ := tenv_bind (tenv_nil (Ws := Ws) (P := .Program fs cs ss is eq x)
               [] []) hxy hbs
             simp only [append_env_nil, List.append_nil] at hE
-            obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT _ _ _ (erase U) _ _ _ hok hE
-              (tyAgree_zip_erase (by rw [hq2]; exact hag tparams)) r hr
-            rw [erase_erase] at hrr
+            obtain ⟨N, r', hrr, hN⟩ := hbody (by omega) q hmem hq1 hl (by rw [hqe]; exact hok)
+              (by rw [hqe]; exact hE)
+              (tyAgree_zip_erase (by rw [hq2]; exact hag tparams))
+              ⟨fun _ _ => by
+                rw [hqe]
+                have h1 := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs
+                  fun x _ _ => by simp [ibVarTy, lookup_var]
+                have h2 := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs'
+                  fun x _ _ => by simp [ibVarTy, lookup_var]
+                simp only [append_env_nil, List.append_nil] at h1 h2
+                exact ⟨h1, h2⟩⟩ r hr
+            rw [hqe, erase_erase] at hrr
             refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
             dsimp only
             rw [call, dite_eq_right (by omega)]
@@ -1834,6 +2351,24 @@ theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {
       · cases hr
       · cases hr
 
+omit hW in
+/-- A call of an instance of `GT` on related arguments. -/
+theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
+    (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
+    (hxy : TRLq Ws P l (erase_all Ts) xs ys)
+    (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) :
+    ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) :=
+  tr_call_body hGT (fun hn _ _ _ _ _ _ _ _ _ _ _ _ _ hok hE hag hB =>
+    hpred hn GT hGT _ _ _ _ _ _ _ hok hE hag hB) hg tps0 tenv hxy hag
+
 end
+
+/-- Related function values applied to related arguments, without a leaf relation. -/
+theorem tr_apply {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int} (hW : Ws O) (hpred : 0 < n → TvH Ws O P (n - 1))
+    {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR Ws P (.FunctionType Ts U) f g)
+    {xs ys : List Value} (hxy : TRL Ws P Ts xs ys) :
+    ER (TR Ws P U) (apply O P true n f xs) (fun m => apply O P true m g ys) :=
+  tr_apply_leaf hW (fun h => tvh_iff.mp (hpred h)) leafOk_none hfg hxy
 
 end Inox.Joined

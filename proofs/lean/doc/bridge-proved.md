@@ -516,7 +516,9 @@ only. It does, and `reachedCheckU` decides it:
   without a guard of the symbols that are not Booleans in place
   (`plainSubst`, `plainSubst_sound`): a fact states the value of the
   application of a lambda as the local symbol of its body, where the clause
-  of the closure states it as the body.
+  of the closure states it as the body. In both, the fields are also put in place of
+  their selections from the constructions that the definitions put under them (`selAll`,
+  `Inox/SelFold.lean`).
   The counterexample `(=> g (= c u))` of a quantifier
   that the query negates defines its symbol `c`, a fresh-symbol step, and the
   source expressions have `u` in its place (`cxDefs`), so that the constants of
@@ -644,7 +646,7 @@ the truth of the proofs guards `PropAssume` as the semantics does.
 An input with quotients has an arm of its own, `quotientWhy` (`no_input_solution_quotients`, in
 [`Inox/Certify/QuotCheck.lean`](../Inox/Certify/QuotCheck.lean)). The solver gives each value of a
 quotient a representation, so the query has a function that gives the class of one, and the link
-relates the constructions of the input to its calls ([Quotients](lowering-status.md#quotients)). Its
+relates the constructions of the input to its calls ([Quotients](lowering.md#quotients)). Its
 hypothesis, `QuotientAssumption` ([`Inox/Quotient/Contract.lean`](../Inox/Quotient/Contract.lean)),
 says that the equivalences are equivalences and that the functions and the constraints can't tell
 the members of a class apart. It is about the input with the reads of representations by functions that

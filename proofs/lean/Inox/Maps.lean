@@ -215,14 +215,15 @@ theorem map_inv (uc : SmtUSortDom) {A B : SmtType} {m : SmtMap}
 
 A map of keys of a finite sort has, in a canonical map, the default of the sort of its values
 (`__smtx_map_default_canonical`). `infSort` recognizes sorts that are infinite in every model:
-the integers, the reals, the sets of these, and the datatypes each of whose declarations has a
-constructor with a field of integers, of reals or of such a datatype. -/
+the integers, the reals, the sequences (so the strings), the sets of these, and the datatypes each
+of whose declarations has a constructor with a field of integers, of reals, of sequences or of such a
+datatype. -/
 
 mutual
 /-- A field of a sort that is infinite in every model: the integers, the reals, or a datatype each of
 whose declarations has a constructor with such a field. -/
 def infField : SmtType → Bool
-  | .Int | .Real => true
+  | .Int | .Real | .Seq _ => true
   | .Datatype s dd => infEntries s dd
   | _ => false
 
@@ -244,7 +245,7 @@ end
 
 /-- A sort that is infinite in every model. -/
 def infSort : SmtType → Bool
-  | .Int | .Real => true
+  | .Int | .Real | .Seq _ => true
   | .Set T => infSort T
   | .Datatype s dd => infEntries s dd
   | _ => false
@@ -325,7 +326,7 @@ end
 theorem infSort_finite : ∀ {T : SmtType}, infSort T = true →
     ∀ uc, __smtx_is_finite_type uc T = false
   | .Int, _, uc => by simp [__smtx_is_finite_type, __smtx_type_bounded]
-  | .Real, _, uc => by simp [__smtx_is_finite_type, __smtx_type_bounded]
+  | .Real, _, uc | .Seq _, _, uc => by simp [__smtx_is_finite_type, __smtx_type_bounded]
   | .Set T, h, uc => by
     have := infSort_finite (T := T) (by simpa [infSort] using h) uc
     simp only [__smtx_is_finite_type] at this
@@ -335,7 +336,7 @@ theorem infSort_finite : ∀ {T : SmtType}, infSort T = true →
     simp only [__smtx_is_finite_type, __smtx_type_bounded]
     exact infEntries_decl h dd .nil (by simp [__smtx_dd_has_dt])
   | .None, h, _ | .Bool, h, _ | .RegLan, h, _ | .BitVec _, h, _ | .Map _ _, h, _
-  | .Seq _, h, _ | .Char, h, _ | .TypeRef _, h, _ | .USort _, h, _ | .FunType _ _, h, _
+  | .Char, h, _ | .TypeRef _, h, _ | .USort _, h, _ | .FunType _ _, h, _
   | .DtcAppType _ _, h, _ => by simp [infSort] at h
 
 end Inox.Bridge

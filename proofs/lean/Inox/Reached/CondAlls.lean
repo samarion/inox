@@ -210,6 +210,7 @@ theorem condAlls_sound (hO : O.Sound) : ∀ (e : Expr), (∃ e', QTy D S Γ e e'
     obtain ⟨_, hq⟩ := hq
     obtain ⟨ha, hb⟩ : (∃ p', QTy D S Γ a p') ∧ ∃ b', QTy D S Γ b b' := by
       cases hq with
+      | implies ha hb => exact ⟨⟨_, ha⟩, _, hb⟩
       | leaf h => cases h with | implies hp hb => exact ⟨⟨_, .leaf hp⟩, _, .leaf hb⟩
     unfold condAlls at hc
     rw [fevalA] at he

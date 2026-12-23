@@ -375,9 +375,9 @@ parameters, and each constructor of a sort of `P` is matched by `κ` with a cons
 sort of the input, of these type arguments (`targs`), with fields of the types that `fieldPair`
 matches with theirs once the type parameters are the type arguments, and of the kinds of the names of
 these types. -/
-def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
-    Bool :=
-  M.all fun (s, Ts, s') =>
+def dataPairOk (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    Id × List Ty × Id → Bool :=
+  fun (s, Ts, s') =>
     argTys Ts &&
     (match lookup_sort (Inox.Simplified.sortsOf P) s' with
       | .Ok (.Sort s0 tps _ _) => s0 == s' && tps.isEmpty
@@ -399,6 +399,30 @@ def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List
           | none => false
     | _ => false
 
+/-- `dataPairOk` of each sort of `M`. -/
+def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    Bool :=
+  M.all (dataPairOk R L P M)
+
+/-- The sorts of the input among `M` whose values are those of their datatypes of Logos: all of them, or
+else those that remain once those that `dataPairOk` refuses are dropped, and in turn those whose fields are
+of these, such as a datatype with an invariant and the lists of its values. -/
+def keptPairs (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    List (Id × List Ty × Id) :=
+  if dataLinkCheck R L P M then M else
+  let M' := (List.range 8).foldl (fun M _ => M.filter (dataPairOk R L P M)) M
+  if dataLinkCheck R L P M' then M' else []
+
+theorem keptPairs_ok (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    dataLinkCheck R L P (keptPairs R L P M) = true := by
+  unfold keptPairs
+  split
+  · assumption
+  · simp only []
+    split
+    · assumption
+    · rfl
+
 theorem erase_all_mem : ∀ {Vs : List Ty} {U : Ty}, U ∈ erase_all Vs → ∃ V ∈ Vs, U = erase V
   | [], _, h => by simp [erase_all] at h
   | V :: Vs, U, h => by
@@ -413,7 +437,9 @@ theorem sortTargs_argTys (L : Link) (i : Id) : argTys (L.sortTargs i) = true := 
   split
   · split
     · assumption
-    · rfl
+    · split
+      · assumption
+      · rfl
   · rfl
 
 theorem lookup_zip_mem' : ∀ {tps : List Id} {Us : List Ty} {a : Id} {U : Ty},
@@ -426,9 +452,27 @@ theorem lookup_zip_mem' : ∀ {tps : List Id} {Us : List Ty} {a : Id} {U : Ty},
     · cases h; simp
     · exact List.mem_cons_of_mem _ (lookup_zip_mem' h)
 
-theorem fieldPair_nfn {F : List FunDef} {M : List (Id × List Ty × Id)} {T T' : Ty}
-    (h : fieldPair F M T T' = true) : isArrow T = false := by
-  cases T <;> first | rfl | (cases T' <;> simp [fieldPair] at h)
+theorem fieldPair_nfn {F : List FunDef} {M : List (Id × List Ty × Id)} : ∀ {T T' : Ty},
+    fieldPair F M T T' = true → isFnTy T = false
+  | .RefinementType _ T _, T', h => by
+    cases T' with
+    | RefinementType _ T' _ =>
+      simp only [isFnTy]
+      simp only [fieldPair, Bool.or_eq_true, Bool.and_eq_true] at h
+      rcases h with h | h
+      · exact fieldPair_nfn h.2
+      · have h := h.2
+        split at h
+        · rw [Bool.and_eq_true] at h
+          exact fieldPair_nfn h.2
+        · exact fieldPair_nfn h
+    | _ => simp [fieldPair] at h
+  | .FunctionType _ _, T', h | .PiType _ _, T', h => by cases T' <;> simp [fieldPair] at h
+  | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _ | .CharType, _, _
+  | .RealType, _, _ | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _
+  | .RoundingModeType, _, _ | .TypeParameter _, _, _ | .TupleType _, _, _ | .SetType _, _, _
+  | .BagType _, _, _ | .MapType _ _, _, _ | .ADTType _ _, _, _ | .PropType, _, _
+  | .SigmaType _ _, _, _ => rfl
 
 /-- Fields that `fieldPair` matches with those of Logos have no function types. -/
 theorem noFnParams_of_zip {F : List FunDef} {M : List (Id × List Ty × Id)} {σ : List (Id × Ty)} :
@@ -445,19 +489,18 @@ theorem noFnParams_of_zip {F : List FunDef} {M : List (Id × List Ty × Id)} {σ
     · exact noFnParams_of_zip (by simpa using hl) h.2 f T hm
   | _ :: _, [], hl, _, _, _, _ => by simp at hl
 
-theorem isArrow_subst {σ : List (Id × Ty)} {T : Ty}
-    (h : isArrow (Inox.Simplified.substTy σ T) = false) : isArrow T = false := by
-  cases T <;> first | rfl | simp [Inox.Simplified.substTy, isArrow] at h
-
-theorem noFnParams_of_subst {σ : List (Id × Ty)} : ∀ {fs : List Param},
-    noFnParams (Inox.Simplified.substParams σ fs) → noFnParams fs
-  | [], _, _, _, hm => by simp at hm
+/-- The refinements of the type arguments don't change which fields are of function types. -/
+theorem noFnParams_erase {tps : List Id} {Us : List Ty} : ∀ {fs : List Param},
+    noFnParams (Inox.Simplified.substParams (tps.zip Us) fs) →
+      noFnParams (Inox.Simplified.substParams (tps.zip (erase_all Us)) fs)
+  | [], _, _, _, hm => by simp [Inox.Simplified.substParams] at hm
   | .Param g U :: fs, h, f, T, hm => by
+    simp only [Inox.Simplified.substParams] at h hm
     rcases List.mem_cons.mp hm with he | hm
     · cases he
-      exact isArrow_subst (h g _ (by simp only [Inox.Simplified.substParams]; exact .head _))
-    · exact noFnParams_of_subst
-        (fun f T hm => h f T (by simp only [Inox.Simplified.substParams]; exact .tail _ hm)) f T hm
+      rw [isFnTy_substTy_erase]
+      exact h g _ (.head _)
+    · exact noFnParams_erase (fun f T hm => h f T (.tail _ hm)) f T hm
 
 theorem isArrow_erase : ∀ {T : Ty}, isFnTy T = false → isArrow (erase T) = false
   | .RefinementType _ T _, h => by
@@ -467,33 +510,6 @@ theorem isArrow_erase : ∀ {T : Ty}, isFnTy T = false → isArrow (erase T) = f
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _
   | .TypeParameter _, _ | .ADTType _ _, _ | .TupleType _, _ | .SetType _, _ | .BagType _, _
   | .MapType _ _, _ | .SigmaType _ _, _ => by simp [erase, isArrow]
-
-/-- Types that are not of function values have, where the type parameters are types other than of
-function values, no function types. -/
-theorem subst_nfn {tps : List Id} {Us : List Ty} (hU : ∀ U ∈ Us, isArrow U = false) :
-    ∀ {fs : List Param}, noFnParams fs → noFnParams (Inox.Simplified.substParams (tps.zip Us) fs)
-  | [], _ => by intro f T hm; simp [Inox.Simplified.substParams] at hm
-  | .Param g T0 :: fs, hfs => by
-    intro f T hm
-    simp only [Inox.Simplified.substParams, List.mem_cons, Param.Param.injEq] at hm
-    rcases hm with ⟨rfl, rfl⟩ | hm
-    · have hi := hfs f T0 (by simp)
-      cases T0 with
-      | TypeParameter a =>
-        simp only [Inox.Simplified.substTy]
-        cases hl : (tps.zip Us).lookup a with
-        | none => rfl
-        | some U => exact hU U (lookup_zip_mem' hl)
-      | _ => first | rfl | simp [isArrow] at hi
-    · exact subst_nfn hU (fun f T h => hfs f T (by simp [h])) f T hm
-
-theorem instTargs_nfn (L : Link) (s : Id) :
-    ∀ U ∈ erase_all (L.sortTargs s), isArrow U = false := by
-  intro U hU
-  obtain ⟨V, hV, rfl⟩ := erase_all_mem hU
-  have h := List.all_eq_true.mp (sortTargs_argTys L s) V hV
-  simp only [argTy, Bool.and_eq_true, Bool.not_eq_true'] at h
-  exact h.2
 
 section Up
 variable {O : Oracle} {R : InputRead} {L : Link} {M : List (Id × List Ty × Id)}
@@ -805,7 +821,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
       cases T' <;> simp [fieldPair] at hp
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       cases v <;> simp at h
-      refine ⟨?_, (by rw [hO.resolve]; exact ⟨⟨_, _, rfl⟩, rfl⟩), ?_, by simp [upV, contains_function]⟩
+      refine ⟨?_, (by rw [hO.resolve]; exact ⟨⟨_, _, rfl, by simpa [RealOk] using h⟩, rfl⟩), ?_, by simp [upV, contains_function]⟩
       · (rw [(hTW.so hO).has_type] <;> try twf)
         simpa [upV] using h
       · rw [hO.resolve]
@@ -1164,6 +1180,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
   | 0, _, h, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, hsz, s, Ts, s', E, E', args, hm, hres, h => by
     have hc := List.all_eq_true.mp hM _ hm
+    unfold dataPairOk at hc
     simp only [Bool.and_eq_true] at hc
     obtain ⟨⟨-, hsQ⟩, hsI⟩ := hc
     cases Q with
@@ -1234,8 +1251,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                         (fieldKindOf L.nm)) := by
                     have hn : noFnParams
                         (Inox.Simplified.substParams (tps4.zip (erase_all Ts)) fs) :=
-                      subst_nfn (by rw [← hT]; exact instTargs_nfn L i)
-                        (noFnParams_of_subst (noFnParams_of_zip (by simpa using hl) hfs))
+                      noFnParams_erase (noFnParams_of_zip (by simpa using hl) hfs)
                     have hIT : L.instTargs R i = erase_all Ts := by
                       simp only [Link.instTargs, hsrt, hls4, hT]
                       cases tps4 with

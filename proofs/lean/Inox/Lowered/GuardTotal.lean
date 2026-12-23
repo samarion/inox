@@ -2,6 +2,7 @@
 import Inox.FEval
 import Inox.FMono
 import Inox.Truth
+import Inox.ClosedTyping
 
 /-!
 # Predicates whose evaluation never runs out of fuel
@@ -25,22 +26,65 @@ namespace Inox.Lowered
 
 open Inox.Semantics
 
-/-- The kinds of the fragment. -/
+/-- The kinds of the fragment: the integers, the Booleans, and the tuples of values of kinds, of no
+component or of one before those of the kind of a tuple. -/
 inductive SK where
   | int
   | bool
+  | nil
+  | cons (k ks : SK)
   deriving DecidableEq, Repr
+
+/-- The kinds of the integers and the Booleans. -/
+def SK.prim : SK → Bool
+  | .int | .bool => true
+  | _ => false
+
+/-- The kind of the tuples of values of the kinds. -/
+def SK.ofL : List SK → SK
+  | [] => .nil
+  | k :: ks => .cons k (SK.ofL ks)
+
+/-- The kind of the component of the tuples of a kind that has `i` before it. -/
+def SK.sel : SK → Nat → Option SK
+  | .cons k _, 0 => some k
+  | .cons _ ks, i + 1 => ks.sel i
+  | _, _ => none
 
 /-- The values of a kind. -/
 def SK.has : SK → Value → Prop
   | .int, v => ∃ i, v = .IntV i
   | .bool, v => ∃ b, v = .BoolV b
+  | .nil, v => v = .TupleV []
+  | .cons k ks, v => ∃ a as, v = .TupleV (a :: as) ∧ k.has a ∧ ks.has (.TupleV as)
 
 /-- Values of their kinds. -/
 def SK.hasL : List SK → List Value → Prop
   | [], [] => True
   | k :: ks, v :: vs => k.has v ∧ SK.hasL ks vs
   | _, _ => False
+
+theorem SK.has_ofL : ∀ {ks : List SK} {vs : List Value}, SK.hasL ks vs → (SK.ofL ks).has (.TupleV vs)
+  | [], [], _ => rfl
+  | _ :: _, v :: vs, ⟨h, hs⟩ => ⟨v, vs, rfl, h, SK.has_ofL hs⟩
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+
+/-- The component of a tuple is of the kind that the kind of the tuple says. -/
+theorem SK.sel_has : ∀ {k k' : SK} {i : Nat} {v : Value}, k.has v → k.sel i = some k' →
+    ∃ vs a, v = .TupleV vs ∧ nth vs (i + 1) = .Ok a ∧ k'.has a
+  | .cons _ _, _, 0, _, ⟨a, as, hv, ha, _⟩, h => by
+    cases h; exact ⟨_, a, hv, by simp [nth], ha⟩
+  | .cons _ ks, _, i + 1, _, ⟨a, as, hv, _, has⟩, h => by
+    obtain ⟨vs, b, hvs, hb, hkb⟩ := SK.sel_has has h
+    cases hvs
+    refine ⟨_, b, hv, ?_, hkb⟩
+    rw [nth]
+    rw [dite_eq_right (by omega), show ((i + 1 : Nat) : Int) + 1 - 1 = i + 1 by omega]
+    exact hb
+  | .int, _, _, _, _, h | .bool, _, _, _, _, h | .nil, _, _, _, _, h => by simp [SK.sel] at h
+
+theorem SK.prim_cases {k : SK} (h : k.prim = true) : k = .int ∨ k = .bool := by
+  cases k <;> simp_all [SK.prim]
 
 /-- A result that is no lack of fuel: a value of the kind `k`, or stuck, which only assumptions
 are, where the fragment has them (`asm`). -/
@@ -65,8 +109,13 @@ def tk (asm : Bool) (fk : GFK) (Γ : List (Id × SK)) : Expr → Option (SK × N
   | .Variable x => (Γ.lookup x).map (·, 0)
   | .Equals a b =>
     match tk asm fk Γ a, tk asm fk Γ b with
-    | some (ka, na), some (kb, nb) => if ka = kb then some (.bool, max na nb) else none
+    | some (ka, na), some (kb, nb) => if ka = kb ∧ ka.prim = true then some (.bool, max na nb) else none
     | _, _ => none
+  | .Tuple es => (tkL asm fk Γ es).map fun (ks, n) => (SK.ofL ks, n)
+  | .TupleSelect a i =>
+    match tk asm fk Γ a with
+    | some (k, n) => if 1 ≤ i then (k.sel (i - 1).toNat).map (·, n) else none
+    | none => none
   | .Not a =>
     match tk asm fk Γ a with
     | some (.bool, n) => some (.bool, n)
@@ -100,9 +149,9 @@ def tk (asm : Bool) (fk : GFK) (Γ : List (Id × SK)) : Expr → Option (SK × N
   | .Plus a b => tkII (tk asm fk Γ a) (tk asm fk Γ b) .int
   | .Minus a b => tkII (tk asm fk Γ a) (tk asm fk Γ b) .int
   | .Times a b => tkII (tk asm fk Γ a) (tk asm fk Γ b) .int
-  | .FunctionInvocation f _ args =>
+  | .FunctionInvocation f tps args =>
     match fk.lookup f, tkL asm fk Γ args with
-    | some (ks, k, d), some (ks', na) => if ks = ks' then some (k, max d na) else none
+    | some (ks, k, d), some (ks', na) => if ks = ks' ∧ Inox.Local.tysClosed tps = true then some (k, max d na) else none
     | _, _ => none
   | _ => none
 
@@ -348,9 +397,10 @@ theorem tk_go (hO : O.Sound) (hG : ∀ f x, fk.lookup f = some x → G f = none)
   case Equals a b =>
     rcases hx : tk asm fk Γ a with _ | ⟨ka, na⟩ <;> rcases hy : tk asm fk Γ b with _ | ⟨kb, nb⟩ <;>
       simp only [tk, hx, hy] at h <;> try contradiction
-    have hk : ka = kb := Classical.byContradiction fun hk => by rw [ite_eq_right hk] at h; cases h
+    have hk : ka = kb ∧ ka.prim = true :=
+      Classical.byContradiction fun hk => by rw [ite_eq_right hk] at h; cases h
     rw [ite_eq_left hk] at h
-    subst hk
+    obtain ⟨rfl, hpr⟩ := hk
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
@@ -358,7 +408,7 @@ theorem tk_go (hO : O.Sound) (hG : ∀ f x, fk.lookup f = some x → G f = none)
     · exact .inl ⟨hs, rfl⟩
     rcases tk_go hO hG hP N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with ⟨hs, h2⟩ | ⟨vb, h2, hb⟩ <;> rw [h2]
     · exact .inl ⟨hs, rfl⟩
-    cases ka
+    rcases SK.prim_cases hpr with rfl | rfl
     · obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb
       have : O.value_eq P fuel (.IntV i) (.IntV j) = .Ok (decide (i = j)) := by
         rw [hO.value_eq]; simp
@@ -367,6 +417,26 @@ theorem tk_go (hO : O.Sound) (hG : ∀ f x, fk.lookup f = some x → G f = none)
       have : O.value_eq P fuel (.BoolV i) (.BoolV j) = .Ok (decide (i = j)) := by
         rw [hO.value_eq]; simp
       dsimp only; rw [this]; exact .inr ⟨_, rfl, _, rfl⟩
+  case Tuple es =>
+    rcases hx : tkL asm fk Γ es with _ | ⟨ks, m⟩ <;> simp only [tk, hx, Option.map] at h <;> try contradiction
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    rw [fevalA]
+    rcases tk_goL hO hG hP N ih es Γ _ _ hx hN env hE fuel hf with ⟨hs, h1⟩ | ⟨vs, h1, hvs⟩ <;> rw [h1]
+    · exact .inl ⟨hs, rfl⟩
+    · exact .inr ⟨_, rfl, SK.has_ofL hvs⟩
+  case TupleSelect a i =>
+    rcases hx : tk asm fk Γ a with _ | ⟨ka, na⟩ <;> simp only [tk, hx] at h <;> try contradiction
+    have hi : 1 ≤ i := Classical.byContradiction fun hi => by rw [ite_eq_right hi] at h; cases h
+    rw [ite_eq_left hi] at h
+    obtain ⟨k', hk, h⟩ := Option.map_eq_some_iff.mp h
+    cases h
+    rw [fevalA]
+    rcases tk_go hO hG hP N ih a Γ _ _ hx hN env hE fuel hf with ⟨hs, h1⟩ | ⟨va, h1, ha⟩ <;> rw [h1]
+    · exact .inl ⟨hs, rfl⟩
+    obtain ⟨vs, b, rfl, hb, hkb⟩ := SK.sel_has ha hk
+    rw [show ((i - 1).toNat : Int) + 1 = i by omega] at hb
+    exact .inr ⟨b, hb, hkb⟩
   case Not a =>
     rcases hx : tk asm fk Γ a with _ | ⟨ka, na⟩ <;> simp only [tk, hx] at h <;> try contradiction
     cases ka <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
@@ -446,8 +516,10 @@ theorem tk_go (hO : O.Sound) (hG : ∀ f x, fk.lookup f = some x → G f = none)
   case FunctionInvocation f tps args =>
     rcases hl : fk.lookup f with _ | ⟨ks, k0, d⟩ <;> rcases hx : tkL asm fk Γ args with _ | ⟨ks', na⟩ <;>
       simp only [tk, hl, hx] at h <;> try contradiction
-    have hk : ks = ks' := Classical.byContradiction fun hk => by rw [ite_eq_right hk] at h; cases h
+    have hk : ks = ks' ∧ Inox.Local.tysClosed tps = true :=
+      Classical.byContradiction fun hk => by rw [ite_eq_right hk] at h; cases h
     rw [ite_eq_left hk] at h
+    obtain ⟨hk, -⟩ := hk
     subst hk
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h

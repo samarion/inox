@@ -335,14 +335,6 @@ theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 section
 variable {cs : List Constructor} {ss : List ADTSort}
 
-omit cs ss in
-theorem paramTys_append (U : Ty) : ∀ ps : List Param,
-    (ps ++ [Param.Param "" U]).map paramTy = param_types ps ++ [U]
-  | [] => rfl
-  | .Param f T :: ps => by
-    have := paramTys_append U ps
-    simp only [List.cons_append, List.map_cons, param_types, paramTy, this]
-
 /-- A value of a type whose values can be compared is a value of the type without its
 refinements. -/
 theorem valTy_of_ofTy : ∀ (n : Nat) (x : Value) (A : Ty), sizeOf x < n → OfTy cs ss A x →
@@ -360,28 +352,17 @@ theorem valTy_of_ofTy : ∀ (n : Nat) (x : Value) (A : Ty), sizeOf x < n → OfT
         simp only [erase_all, foTys, Bool.and_eq_true] at h1
         simp only [erase_all, valTys, Bool.and_eq_true]
         exact ⟨valTy_of_ofTy n y A (hs _ (.head _)) h h1.1, ih (fun z hz => hs z (.tail _ hz)) h1.2⟩
-    induction A using bareTy.induct with
-    | case1 y A p ih =>
-      cases hx with
-      | refine hx => rw [erase_refinement] at hk ⊢; exact ih hx hk
-    | case2 A hne =>
+    rw [← erase_bareTy] at hk ⊢
+    replace hx := ofTy_bareTy.mpr hx
+    have hne := fun x U p => bareTy_ne x U p A
+    have hns := fun ps U => bareTy_ne_sigma ps U A
+    generalize bareTy A = A at hx hk hne hns ⊢
     have hvr := vr_of_ofTy hx
     cases hx with
     | int | bool | real | str | char | unit | rm | bv | fp | tparam => simp_all [erase, valTy, baseV]
     | refine => exact absurd rfl (hne _ _ _)
     | fn | pi | bag | prop => simp [erase, foTy] at hk
-    | @sigma ps U vs h =>
-      have h := forall_ofTys h
-      rw [paramTys_append] at h
-      have he : erase (.SigmaType ps U) = .TupleType (erase_all (param_types ps ++ [U])) := by
-        rw [erase_params_append]; simp only [erase, erase_all]
-      rw [he] at hk ⊢
-      simp only [foTy] at hk
-      simp only [valTy]
-      refine hl _ _ (fun y hy => ?_) h hk
-      have := List.sizeOf_lt_of_mem hy
-      simp only [Value.TupleV.sizeOf_spec] at hsz
-      omega
+    | sigma => exact absurd rfl (hns _ _)
     | tuple h =>
       have h := forall_ofTys h
       rw [map_paramTy] at h

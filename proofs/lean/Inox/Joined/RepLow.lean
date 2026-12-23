@@ -433,7 +433,7 @@ def QuotTys (P : Program) (G N : Ty → Prop) : Prop :=
     G (.ADTType s tps) → N (.ADTType s tps)
 
 /-- The chosen members of the classes of the values of quotients are of the types of these. -/
-theorem repsOfTy_chosen (hO : O.Sound) (hT : O.TypingWF P)
+theorem repsOfTy_chosen [ByResults] (hO : O.Sound) (hT : O.TypingWF P)
     (hL : Inox.Quotient.Laws O P (LinkRep E O P))
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     (hN : FlatTys P N) (hq : QuotTys P G N) :
@@ -486,7 +486,7 @@ def QuotTysClosed (P : Program) (W : Id → List Ty → Bool) (M : List (Ty × I
       Inox.Quotient.simpleA tps = true ∧ W s tps = true
 
 /-- The chosen members of the classes of the values of quotients have the types of these. -/
-theorem repsTyped_chosen (hO : O.Sound) (hT : O.TypingWF P)
+theorem repsTyped_chosen [ByResults] (hO : O.Sound) (hT : O.TypingWF P)
     (hL : Inox.Quotient.Laws O P (LinkRep E O P))
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     {W : Id → List Ty → Bool} (hW : Inox.Quotient.DetFields O P W) (hI : Inox.Quotient.InvDet O P W)
@@ -593,7 +593,7 @@ theorem repsOk_own {Rf : List Refinement} {I : Id → Option Id} (hO : O.Sound)
 
 /-- Values are lowered as the values with the chosen members of the classes of the quotients in
 them. -/
-theorem repsOk_chosen {E : Bool → Id → Bool} {N : Ty → Prop} {W : Id → List Ty → Bool} (hO : O.Sound)
+theorem repsOk_chosen [ByResults] {E : Bool → Id → Bool} {N : Ty → Prop} {W : Id → List Ty → Bool} (hO : O.Sound)
     (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hM : dataMapOk cs ss K D M = true)
     (hA : AritiesOk ss M) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hG : ClosedTys cs ss G)
     (hrep : C.rep = chosenRep O (.Program fns cs ss is eqm ft)

@@ -440,7 +440,7 @@ theorem lowerPropPos_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × 
     simp only [lowerPropPos, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨xs, -, q, hq, rfl⟩ := h
-    rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
+    rcases or_some_cases hq with hq | hq
     · rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
       · exact assumeQ_true hO
           (hCS.1 _ _ (lowerForall_lowers hq) (by simp [Inox.FMono.propForm]) fuel he)
@@ -466,7 +466,7 @@ theorem lowerPropPos_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × 
         simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
           Option.some.injEq] at h
         obtain ⟨xs, -, q, hq, rfl⟩ := h
-        rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
+        rcases or_some_cases hq with hq | hq
         · exact assumeQ_true hO (hCS.2 f tps es ps (.Forall qs b) (.Forall qs b) q tparams hf ht
             (tysAt_of hc.1) (by simp [Inox.FMono.propForm]) (by simp [Inox.FMono.propForm])
             (fun fuel _ h => ⟨fuel, h⟩) (lowerForall_lowers hq) fuel he)
@@ -555,7 +555,7 @@ theorem lowerHolds_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK
     simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨xs, -, q, hq, rfl⟩ := h
-    rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
+    rcases or_some_cases hq with hq | hq
     · rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
       · exact assumeQ_true hO
           (hCS.1 _ _ (lowerForall_lowers hq) (by simp [Inox.FMono.propForm]) fuel he)
@@ -580,7 +580,7 @@ theorem lowerHolds_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK
         simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
           Option.some.injEq] at h
         obtain ⟨xs, -, q, hq, rfl⟩ := h
-        rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
+        rcases or_some_cases hq with hq | hq
         · exact assumeQ_true hO (hCS.2 f tps es ps (.Forall qs b) (.Forall qs b) q tparams hf ht
             (tysAt_of hc.1) (by simp [Inox.FMono.propForm]) (by simp [Inox.FMono.propForm])
             (fun fuel _ h => ⟨fuel, h⟩) (lowerForall_lowers hq) fuel he)
@@ -782,7 +782,7 @@ theorem lowerHoldsEx_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × 
     simp only [lowerHoldsEx, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨xs, -, q, hq, rfl⟩ := h
-    rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
+    rcases or_some_cases hq with hq | hq
     · rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
       · exact assumeQ_true hO
           (hCS.1 _ _ (lowerForall_lowers hq) (by simp [Inox.FMono.propForm]) fuel he)
@@ -808,7 +808,7 @@ theorem lowerHoldsEx_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × 
         simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
           Option.some.injEq] at h
         obtain ⟨xs, -, q, hq, rfl⟩ := h
-        rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
+        rcases or_some_cases hq with hq | hq
         · exact assumeQ_true hO (hCS.2 f tps es ps (.Forall qs b) (.Forall qs b) q tparams hf ht
             (tysAt_of hc.1) (by simp [Inox.FMono.propForm]) (by simp [Inox.FMono.propForm])
             (fun fuel _ h => ⟨fuel, h⟩) (lowerForall_lowers hq) fuel he)

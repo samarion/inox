@@ -56,8 +56,9 @@ theorem vk_of_vr_df (hr : C.Plain)
     | code hc => obtain ⟨_, _, _, rfl⟩ := hCd _ _ hc; simp [IsPrim] at hp
     | any => exact vk_any.mpr (.prim hp)
     | prim => exact ⟨hp, rfl⟩
-    | int | bool | bv | str => exact ⟨⟨_, rfl⟩, rfl⟩
-    | real => exact ⟨⟨_, _, rfl⟩, rfl⟩
+    | int | bool => exact ⟨⟨_, rfl⟩, rfl⟩
+    | bv h | str h => exact ⟨⟨_, rfl, h⟩, rfl⟩
+    | real h => exact ⟨⟨_, _, rfl, h⟩, rfl⟩
     | fn => simp [LK.plainIn, LK.plain] at hk
     | _ => simp [LK.plainIn, LK.plain] at hk
   | _, _, k, hk, .adt hc hs, hh, hd => by

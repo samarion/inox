@@ -46,7 +46,10 @@ theorem call_ty [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
       (hP.app hs happ).2.2.2.2.2 T f g c hT hf hg he, fun s hs hsafe tenv vs hvs hst => ?_⟩
     rotate_left
     · exact (hP.app hs happ).2.2.2.1 n f vs v hvs hc
-    · obtain ⟨body, hb, hbty, hsb⟩ := hP.safes s hs hsafe
+    · rcases hP.safes s hs hsafe with ⟨body, hb, hbty, hsb⟩ | ⟨g, hg, hns⟩
+      swap
+      · rw [fcall_graph hg (by omega)] at hst
+        exact hns vs hvs hst
       rw [fcall_body hb (by omega)] at hst
       split at hst
       · rename_i bs hbs
