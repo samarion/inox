@@ -73,7 +73,7 @@ def namedNeed (R : InputRead) (d : NamedLam) : Bool :=
 parameters and its results are of types without refinements whose values evaluation tells apart, and
 where functions are total, its body always has a value and `namedNeed` holds. -/
 def namedTyOk (R : InputRead) (d : NamedLam) : Bool :=
-  @sideTy ⟨false⟩ R (.Lambda d.ps d.b) (.FunctionType d.Ts d.U) &&
+  @sideTy ⟨false, []⟩ R (.Lambda d.ps d.b) (.FunctionType d.Ts d.U) &&
   Inox.Lowered.tyEq 1000 (erase (.FunctionType d.Ts d.U)) (.FunctionType d.Ts d.U) &&
   if R.total then
     tcvTys R.sorts (tcvSorts R.ctors R.sorts) d.Ts && congTys R.ctors R.sorts d.Ts &&
@@ -205,7 +205,7 @@ theorem named_value (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
       ∀ E, O.has_type R.program (.Env [] E) v (.FunctionType d.Ts d.U) = true := by
   simp only [namedTyOk, Bool.and_eq_true] at hd
   obtain ⟨⟨hs, hE⟩, hd⟩ := hd
-  let : ByResults := ⟨false⟩
+  let : ByResults := ⟨false, []⟩
   obtain ⟨v, hv, ht⟩ := side_value hO hTW h hbs (fun on => by cases on) hs
   have ht := ht.1
   have hE := Inox.Lowered.tyEq_eq _ _ _ hE
@@ -276,7 +276,7 @@ theorem inputSolution_nameLam (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
         simp [zipBinds, lookup_var],
       fun n => by
         rw [← hv n]
-        exact (Inox.FLocal.feval_local (side_agree hbs (@sideTy_vars ⟨false⟩ _ _ _ (by
+        exact (Inox.FLocal.feval_local (side_agree hbs (@sideTy_vars ⟨false, []⟩ _ _ _ (by
           simp only [namedTyOk, Bool.and_eq_true] at hty; exact hty.1.1)) _) n).symm⟩
   refine ⟨n, ?_⟩
   show ftruth noGraph O R.program n _ _ = _
