@@ -54,7 +54,8 @@ mutual
 is already taken of (`inClass`). -/
 def QuotientSyms.wrap (Q : QuotientSyms) (inClass : Bool) : Sexp → Sexp
   | .expr (h :: as) =>
-    let e := .expr (h :: Q.wrapAll (match h with
+    -- the head of the bindings of a `let` is the first of them
+    let e := .expr (Q.wrap false h :: Q.wrapAll (match h with
       | .atom g => Q.ctors.any (·.2 == g)
       | _ => false) as)
     match Q.classOf h with
