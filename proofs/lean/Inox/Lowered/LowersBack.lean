@@ -1587,6 +1587,14 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     (
     obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' e' = .Ok w := by lowok
     exact ih Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+  case guardTyp k ts ks as as' p e e' hpf hts ha hat h hp iha ih ihp =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)] at hv
+    simp only [fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' e' = .Ok w := by lowok
+    exact ih Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
   case shape e e' k ha hs iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     exact iha Bf env env' hΓ hTy fuel hfn _ hv

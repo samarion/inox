@@ -746,6 +746,43 @@ def mayStr (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Bool
   | _ => false
 
 mutual
+/-- The arguments of the application `e`, or of the call of a function. -/
+def argsOf : Expr → List Expr
+  | .Application _ es | .UninterpretedCall _ _ es | .FunctionInvocation _ _ es => es
+  | _ => []
+
+/-- The conjuncts of a guard (`andE`). -/
+def guardConjs : Expr → List Expr
+  | .And es => es
+  | e => [e]
+
+/-- The argument `a` among `as` at the kind of `ks` that the call of a typing symbol `g` is of, as what
+it is lowered to (`chk`): the symbol, `a`, its lowering and its kind. -/
+def guardArg (S : LSig) (chk : Expr → Expr → LK → Bool) (as : List Expr) (ks : List LK) :
+    Expr → Option (Option Id × Expr × Expr × LK)
+  | .FunctionInvocation t _ [x'] => if S.typs t then
+      as.findSome? fun a => (ks.find? (chk a x' ·)).map fun k => (some t, a, x', k)
+    else none
+  | _ => none
+
+/-- Whether `g` is the conjunction of calls of typing symbols at what arguments of `e` are lowered to
+(`Lowers.guardTyp`), where `e'` is what `e` is lowered to: under partial functions, or where `e` isn't
+an application of a function value, at arguments that always have values. -/
+def guardArm (S : LSig) (chk : Expr → Expr → LK → Bool) (Γ : Id → Option (Expr × LK))
+    (e g e' : Expr) : Bool :=
+  let ks := LK.any :: match e' with
+    | .FunctionInvocation g0 _ _ => ((S.apps g0).map Prod.fst).getD []
+    | _ => []
+  match (guardConjs g).mapM (guardArg S chk (argsOf e) ks) with
+  | some gs =>
+    exprEq 1000 g (andE (guardCalls (gs.map (·.1)) (gs.map (·.2.2.1)))) &&
+      gs.all (fun q => (match q.1 with | some t => S.typs t | none => true) &&
+        chk q.2.1 q.2.2.1 q.2.2.2) &&
+      (gs.all (fun q => totalB 1000 Γ q.2.1 q.2.2.2) || !S.isPartial && match e with
+        | .Application _ es => gs.all fun q => es.any (exprEq 1000 q.2.1)
+        | _ => false)
+  | none => false
+
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
 check. -/
 def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool
@@ -762,6 +799,9 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         (Inox.Joined.fvE e).any fun y => match Γ y with
           | some (y', ky) => exprEq 1000 y' x' && (S.valKinds t).any (·.eqB ky)
           | none => false) && lowersCheck S n Γ e e0 k
+    -- under an assumption that holds, or only where typing symbols of arguments do
+    | .Assume (.Implies g p) e0 => !Inox.FMono.propForm e && guardArm S (lowersCheck S n Γ) Γ e g e0 &&
+      lowersCheck S n Γ e e0 k && lowersCheck S n Γ e (.Assume p e0) k
     | _ => false) || quotArm S (lowersCheck S n) Γ e e' k ||
       (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     match e, e' with
@@ -1805,6 +1845,18 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hp : Inox.FMono.propForm e = false) (ht : kk ∈ S.valKinds t) (hx : Lowers S Γ e x' kk)
       (h : Lowers S Γ e e' k) :
       Lowers S Γ e (.Assume (.FunctionInvocation t tpt [x']) e') k
+  /-- An expression under an assumption `p` that it may be lowered under (`hp`), only where the typing
+  symbols `ts` hold of the lowered arguments `as'`. The arguments always have values (`TotalK`), or are
+  those of the application where the functions of the input are total.
+  Inox assumes so the typing of the result of a function value whose parameters have refinements. -/
+  | guardTyp {Γ : Id → Option (Expr × LK)} {k : LK} {ts : List (Option Id)} {ks : List LK}
+      {as as' : List Expr} {p e e' : Expr} (hpf : Inox.FMono.propForm e = false)
+      (hts : ∀ t, some t ∈ ts → S.typs t = true)
+      (ha : Lowers S Γ (.Tuple as) (.Tuple as') (.tuple ks))
+      (hat : List.Forall₂ (TotalK Γ) as ks ∨
+        S.isPartial = false ∧ ∃ f es, e = .Application f es ∧ ∀ a ∈ as, a ∈ es)
+      (h : Lowers S Γ e e' k) (hp : Lowers S Γ e (.Assume p e') k) :
+      Lowers S Γ e (.Assume (.Implies (andE (guardCalls ts as')) p) e') k
   /-- An expression under the assumption that what a variable `y` of the input is lowered to, `x'`,
   has the typing `t`, which holds of every value of the kind of `y` (`ValTypOk`): the expression
   lowered as without it. Inox assumes so the typings of the variables of a constraint, such as those

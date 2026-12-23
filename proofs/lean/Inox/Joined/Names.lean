@@ -3048,6 +3048,9 @@ def Link.fieldKindAt (L : Link) (R : InputRead) (i f : Id) : Option LK := R.ctor
   | .Constructor _ s fs => if s != L.srt i then none else
     ((L.instFields R i fs).find? (paramName · == f)).map (L.fieldKind R i)
 
+/-- The typing symbols of the link, with their kinds and types. -/
+def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   total := R.total
@@ -3118,6 +3121,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   rtyp f := L.rtypOf R f
   restyp f t := L.restypOf R f t
   valKinds t := L.valKindsOf R t
+  typs t := L.tysAll.any (·.1 == t)
   gfuns f := match L.gf.lookup f, gfInfo R f with
     | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))
     | _, _ => none

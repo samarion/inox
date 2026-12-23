@@ -1212,6 +1212,42 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
     exact ⟨m, fun f hf => by
       rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
       simp [fevalA, feval_boolA, feval_listA, hm f hf]⟩
+  case guardTyp k ts ks as as' p e e' hpf hts ha hat h hp iha ih ihp =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
+    have hpt : (S.at Θ).isPartial = true := by simp [LSig.at, hSP]
+    rcases hat with hat | ⟨hnp, -⟩
+    swap
+    · rw [hpt] at hnp; cases hnp
+    obtain ⟨vs, hvs⟩ := total_tuple (A := A) (G := noGraph) (O := O) (P := Ps) (envOk_all hΓ).has hat fuel
+    obtain ⟨-, t', rt, Ne, -, e3⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hvs
+    obtain ⟨vs', rfl, -⟩ := vk_tuple_inv rt
+    obtain ⟨m1, h1⟩ := st_of (ih Bf env env' hΓ hTy fuel hfn hs)
+    obtain ⟨m2, h2⟩ := st_of (ihp Bf env env' hΓ hTy fuel hfn hs)
+    refine ⟨max 1 (max (max fuel Ne) (max m1 m2)), fun f' hf' => ?_⟩
+    obtain ⟨b, hb⟩ := guard_ok (P := P) (O := O) (fuel := f') (by omega)
+      (fun t ht => hLamC.bool t (hts t ht)) (eval_tuple_inv (e3 f' (by omega)))
+    have hg : feval_bool G O P f' env' (andE (guardCalls ts as')) = .Ok b := by
+      rw [feval_boolA, hb]
+    cases b with
+    | false =>
+      have hi : feval_bool G O P f' env' (.Implies (andE (guardCalls ts as')) p) = .Ok true := by
+        rw [feval_boolA]; simp [fevalA, hg]
+      rw [fevalA, hi]
+      exact h1 f' (by omega)
+    | true =>
+      have h2' := h2 f' (by omega)
+      simp only [fevalA] at h2'
+      rw [fevalA, feval_boolA]
+      simp only [fevalA, hg]
+      cases hp' : feval_bool G O P f' env' p with
+      | Ok c =>
+        rw [hp'] at h2'
+        cases c with
+        | false => simp
+        | true => simpa using h2'
+      | Stuck => simp
+      | OutOfFuel => rw [hp'] at h2'; simp at h2'
   case varTyp t y kk k tpt e x' e' hp hy ht h ih =>
     intro Bf env env' hΓ hTy fuel hfn hs
     rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
