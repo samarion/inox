@@ -194,6 +194,22 @@ theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) {certificate : Logos.
 
 /-! ## The check of a certificate -/
 
+/-- The types of functions in those of the uninterpreted functions of the coverage. -/
+def unintKinds (C : Coverage) (R0 : InputRead) : List (Ty × Kind) :=
+  C.sig.unint.flatMap fun u => match unintTyOf R0 u.1 with
+    | some t => match pkind C [] t with
+      | some k => fnKindsIn (elemTy C.elems) C.elems t k
+      | none => []
+    | none => []
+
+/-- The coverage `C` of the input `R0` without quantifiers over the types of `CSig.fns`, which are those of
+its variables, and with the types of its uninterpreted functions, where its checks hold. -/
+def varsCover (C : Coverage) (R0 : InputRead) : Coverage :=
+  let C := { C with sig := { C.sig with fns := [] }, varFns := C.sig.fns }
+  gate { C with fnKinds := C.fnKinds ++ unintKinds C R0 }
+
+theorem varsCover_ok (C : Coverage) (R0 : InputRead) : (varsCover C R0).Ok := gate_ok _
+
 /-- The encoded input `Re` with the interpretations of merges of maps of the coverage `C`. -/
 def withMerges (C : Coverage) (Re : InputRead) : InputRead :=
   { Re with interps := mergeInterps C.plain.sig Re }
@@ -203,7 +219,7 @@ quantifiers don't, where `checkVars` accepts it with the encoded input `Re`. -/
 def varsOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × Coverage) :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
-    let C := varsCover (coversTotal (Inox.Input.readInput (unintsAsVars certificate) (some L.N)))
+    let C := varsCover (coversTotal (Inox.Input.readInput (unintsAsVars certificate) (some L.N))) R0
     let Re := withMerges C Re
     if checkVars L C (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re then some (L, C) else none
   | none => none
@@ -218,7 +234,7 @@ theorem varsOf_sound {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink
     split at h
     · next h1 =>
       cases h
-      exact ⟨varsCover_ok _, h1⟩
+      exact ⟨varsCover_ok _ _, h1⟩
     · cases h
   · cases h
 

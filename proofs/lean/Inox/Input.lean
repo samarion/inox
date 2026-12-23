@@ -1021,7 +1021,12 @@ def instsOf (R : Read) (ok : Ty → Bool) : List Inst × List Ty × List (Id × 
   let closed := R.datas.foldl (fun l d => d.ctors.foldl (fun l (_, fs) => fs.foldl (fun l (_, T) =>
     addTys l ((elemsOf R.inner [T]).filter (!mentions d.tparams ·))) l) l) R.elems
   let closed := addTys closed (usesAt closed).1
-  go 400 (start ++ (R.calls ++ (usesAt closed).2).flatMap at_) [] (closed.filter ok) (R.calls.filter uninterpreted)
+  let (insts, elems, calls) :=
+    go 400 (start ++ (R.calls ++ (usesAt closed).2).flatMap at_) [] (closed.filter ok) (R.calls.filter uninterpreted)
+  -- the uninterpreted functions that are called take and return bags of their types
+  let own := calls.flatMap fun ((f, args) : Id × List Ty) => (R.unints.filter (·.1 == f)).flatMap fun (_, tps, ts, t) =>
+    (t :: ts).map fun T => erase (substTy (tps.zip args) T)
+  (insts, addTys elems ((elemsOf R.inner own).filter ok), calls)
 where
   uninterpreted (c : Id × List Ty) : Bool := R.unints.any (·.1 == c.1)
   at_ (c : Id × List Ty) : List (ReadFun × List Ty) :=

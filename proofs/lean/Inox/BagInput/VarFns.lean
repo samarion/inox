@@ -14,20 +14,13 @@ the oracle of the input does. `solution_vars` gives a solution of the encoded in
 that admits what the given oracle does (`varOracle_typingWF`), so that the refutation of the encoded
 input under the oracles that admit every function applies (`Inox.Certify.linkedWhy_sound`).
 
-`varsCover` is the coverage that reads the types of the variables this way (`Coverage.varFns`), where
+The coverage reads the types of the variables this way in `Coverage.varFns` (`varsCover`), where
 its check accepts the constraints and the functions of the input without quantifiers over functions.
 -/
 
 namespace Inox.BagInput
 
 open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined Inox.BagInput.MergeTyped
-
-/-- The coverage `C` without quantifiers over the types of `CSig.fns`, which are those of its variables,
-where its checks hold. -/
-def varsCover (C : Coverage) : Coverage :=
-  gate { C with sig := { C.sig with fns := [] }, varFns := C.sig.fns }
-
-theorem varsCover_ok (C : Coverage) : (varsCover C).Ok := gate_ok _
 
 /-- Whether the type `t` of the kind `k` is of `PosTy`, with the types of functions of `G`. -/
 def posTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
