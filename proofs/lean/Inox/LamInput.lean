@@ -767,9 +767,12 @@ def gfail (D1 D2 : Out) : List Value → Result Value
   | _ => .Stuck
 
 /-- The graph of the dispatch function `f`, and of the functions `fails` of failures. -/
-def graph (f : Id) (fails : List Id) (D1 D2 : Out) : Graph := fun n =>
-  if n = f then some (gdyn D1 D2)
-  else if n ∈ fails then some (gfail D1 D2) else none
+def graph (f : Id) (fails : List Id) (D1 D2 : Out) : Graph where
+  call n := if n = f then some (gdyn D1 D2)
+    else if n ∈ fails then some (gfail D1 D2) else none
+
+instance {f : Id} {fails : List Id} {D1 D2 : Out} : (graph f fails D1 D2).Unfolds :=
+  ⟨fun _ => rfl⟩
 
 /-- The code of the constant `y` of a lambda. -/
 def code (s : Shape) (y : Id) : Int := if y = s.y1 then 0 else 1

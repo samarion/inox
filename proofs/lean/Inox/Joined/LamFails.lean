@@ -77,7 +77,7 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   have hE' := envOk_lamBody hE hl.ctx hl.nodup hH hV hbs1 hbs
   refine ⟨gg, hgg, ⟨fun ⟨a, ha⟩ => ?_, fun hv => ?_⟩⟩
   · obtain ⟨n, v, hv⟩ := hback _ hcd _ (fun _ _ _ _ => ⟨_, _, rfl, hj, hB⟩) xs ws hH hV a ha
-    rw [fapplyA] at hv
+    rw [fapplyA_closure] at hv
     split at hv
     · cases hv
     rw [hbs1] at hv
@@ -88,7 +88,7 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim hF hF' hrefl 1000 hr hE' rfl hv
     obtain ⟨n, v, hv, -⟩ := hb2 _ _ _ hv
     have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b0 (.Env [] vs)) xs = .Ok v := by
-      rw [fapplyA, dite_eq_right (by omega), hbs1]
+      rw [fapplyA_closure, dite_eq_right (by omega), hbs1]
       exact (feval_mono_all hO (by omega) b0 _).ok hv
     obtain ⟨-, r2, -, gg', hgg', hans⟩ := hsim.app h ks k hl.kinds _ hcd i B hj hB xs ws hH hV _ _ hf
     rw [hgg] at hgg'

@@ -52,9 +52,18 @@ noncomputable section
 
 open Classical
 
-/-- A graph answers the calls of some functions: `G f = some g` gives the result `g vs` to the
-calls of `f` to the values `vs`. -/
-abbrev Graph := Id → Option (List Value → Result Value)
+/-- A graph answers the calls of some functions and the applications of some function values:
+`G f = some g` gives the result `g vs` to the calls of `f` to the values `vs`, and `G.app v = some g`
+to the applications of `v` to them. -/
+structure Graph where
+  call : Id → Option (List Value → Result Value)
+  app : Value → Option (List Value → Result Value) := fun _ => none
+
+instance : CoeFun Graph (fun _ => Id → Option (List Value → Result Value)) := ⟨Graph.call⟩
+
+/-- The graph answers no application: those of closures evaluate their bodies. -/
+class Graph.Unfolds (G : Graph) : Prop where
+  app : ∀ v, G.app v = none
 
 /-- A truth assignment says of some quantifiers, of an environment, parameters and a body, whether
 they hold (`fa`), and of some propositions assumed in an environment whether they hold (`as`). -/
@@ -1267,6 +1276,9 @@ def feval_orA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env
 termination_by (fuel.toNat, sizeOf es, 0)
 
 def fapplyA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (f : Value) (vs : List Value) : Result Value :=
+  (match G.app f with
+  | (Option.some g) => (if fuel ≤ (0 : Int) then Result.OutOfFuel else g vs)
+  | Option.none =>
   (match f with
   | (Value.ClosureV params body (Env.Env tys vars)) =>
     (if _h : fuel ≤ (0 : Int) then
@@ -1278,7 +1290,7 @@ def fapplyA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (f : V
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
   | _ =>
-    Result.Stuck)
+    Result.Stuck))
 termination_by (fuel.toNat, 0, 0)
 
 def feval_rmA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result RoundingMode :=

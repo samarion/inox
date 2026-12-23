@@ -49,7 +49,7 @@ def AppsBoth (G : Graph) (O : Oracle) (Ps : Program) (K : CMap)
 variable [FunTyping] in
 /-- Function values that differ at arguments (`PDiff`) are lowered to closures that differ at the
 lowerings of the arguments, where both have values if both function values do. -/
-theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
+theorem witF_apps {G : Graph} [G.Unfolds] {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
     {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
     {D : List Data} (hD : DataOk D) (hPD : ProgData D P) {ks : List LK} {k : LK} {h1 h2 : Id}
     (hA1 : AppsBoth G O Ps K T C Cd CT h1 ks k) (hA2 : AppsBoth G O Ps K T C Cd CT h2 ks k)

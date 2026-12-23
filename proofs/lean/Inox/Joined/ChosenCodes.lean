@@ -28,6 +28,9 @@ noncomputable def leastRep : Value → Value := least O P (fieldShapes P) (LinkR
 answers the functions `A` with their results. -/
 noncomputable def srcGraph (A : Id → Option (List Ty)) : Graph := classGraph O P (leastRep E O P) A
 
+instance {A : Id → Option (List Ty)} : (srcGraph E O P A).Unfolds :=
+  inferInstanceAs (classGraph O P (leastRep E O P) A).Unfolds
+
 /-- A program without quotients is read with no graph. -/
 theorem srcGraph_of_noEq (h : ¬ HasQuotients P) : srcGraph E O P (fun _ => none) = noGraph :=
   classGraph_of_noEq h _

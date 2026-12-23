@@ -112,7 +112,7 @@ where
     · cases h
     · cases h
 
-theorem fapply_closure {Am : Asm} {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
+theorem fapply_closure [G.Unfolds] {Am : Asm} {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
     (h : fapplyA Am G O Q fuel w vs = .Ok v) :
     0 < fuel ∧ ∃ ps b e, w = .ClosureV ps b e := by
   cases w with
@@ -120,11 +120,11 @@ theorem fapply_closure {Am : Asm} {Q : Program} {fuel : Int} {w : Value} {vs : L
     cases e with
     | Env tys vars =>
     refine ⟨?_, ps, b, _, rfl⟩
-    rw [fapplyA] at h
+    rw [fapplyA_closure] at h
     split at h
     · cases h
     · omega
-  | _ => simp [fapplyA] at h
+  | _ => simp [fapplyA, Graph.Unfolds.app] at h
 
 theorem zip_lookup_eval {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
     ∀ (ps : List Id) (es : List Expr) {vs : List Value} {bs : List Binding},

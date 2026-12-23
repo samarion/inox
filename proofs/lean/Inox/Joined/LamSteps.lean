@@ -295,7 +295,7 @@ theorem appsTo_of_runTo (hO : O.Sound) {x : Bool} {b b' : Expr} (h : RunTo O P x
   intro n as r hr
   obtain ⟨m, hr⟩ := hw hr
   obtain ⟨tys, vs⟩ := env
-  rw [fapplyA] at hr
+  rw [fapplyA_closure] at hr
   split at hr
   · cases hr
   cases hb : bind_all (param_ids ps) as with
@@ -303,7 +303,7 @@ theorem appsTo_of_runTo (hO : O.Sound) {x : Bool} {b b' : Expr} (h : RunTo O P x
     rw [hb] at hr
     obtain ⟨k, r', hr', he⟩ := h _ _ _ hr
     refine ⟨max k 0 + 1, r', ?_, he⟩
-    rw [fapplyA, dite_eq_right (by omega)]
+    rw [fapplyA_closure, dite_eq_right (by omega)]
     simp only [hb, Int.add_sub_cancel]
     exact (Inox.FMono.feval_mono_all hO (show k ≤ max k 0 by omega) _ _).ok hr'
   | _ => rw [hb] at hr; cases hr

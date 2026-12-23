@@ -1736,7 +1736,7 @@ theorem append_nil : ∀ xs : List Int, append_chars xs [] = xs
   | [] => by unfold append_chars; rfl
   | x :: xs => by unfold append_chars; simp [append_nil xs]
 
-theorem fstr_of {Am : Asm} {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
+theorem fstr_of {Am : Asm} {G : Graph} {O : Oracle} {P : Program}
     {fuel : Int} {env : Env} {a : Expr} {cs : List Int}
     (h : feval_stringA Am G O P fuel env a = .Ok cs) : fevalA Am G O P fuel env a = .Ok (.StringV cs) := by
   rw [feval_stringA] at h
@@ -1748,7 +1748,7 @@ theorem fstr_of {Am : Asm} {G : Id → Option (List Value → Result Value)} {O 
   · cases h
   · cases h
 
-theorem fint_of {Am : Asm} {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
+theorem fint_of {Am : Asm} {G : Graph} {O : Oracle} {P : Program}
     {fuel : Int} {env : Env} {a : Expr} {i : Int}
     (h : feval_intA Am G O P fuel env a = .Ok i) : fevalA Am G O P fuel env a = .Ok (.IntV i) := by
   rw [feval_intA] at h

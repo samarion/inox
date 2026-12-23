@@ -466,7 +466,8 @@ theorem invAlike_of_none (h : NoInvariants P) {D : Rules} {O : Oracle}
 exactly the closures that obey its discipline, if for one oracle the laws of the equivalences hold,
 and the invariants of the sorts have the same results whatever is assumed of propositions, on the
 values that programs compute or compare (`InvAlike`). -/
-theorem exists_exact_rep {dc : Decls} (hf : dc.flat = true) {Rep : Id → List Ty → Value → Prop}
+theorem exists_exact_rep {dc : Decls} (hf : dc.flat = true)
+    (hn : ∀ {Ts U v w}, dc.fn Ts U v → equiv_value v w = true → dc.fn Ts U w) {Rep : Id → List Ty → Value → Prop}
     (hs : RespRep P Rep) {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀)
     (hL : Laws (admitting a₀) P Rep)
     (hI : InvAlike (dc.rules P (admitting a₀)) (admitting a₀) P Rep (SameTys (admitting a₀))) :
@@ -478,8 +479,8 @@ theorem exists_exact_rep {dc : Decls} (hf : dc.flat = true) {Rep : Id → List T
     have hs' := admitting_same a₀ a
     rw [← rules_same hs'.toSameRest, ← sameTys_same hs'.toSameRest]
     exact related_same h₀.typingWF h₀.sound h₀.respects h.typingWF h.sound hs' hL hs
-      (Decls.stable h₀.sound.toSoundRest hf) hI
-  obtain ⟨a, ha, h⟩ := exists_admits_iff (E := E) hf (Rep := fun _ => Rep)
+      (Decls.stable h₀.sound.toSoundRest hf hn) hI
+  obtain ⟨a, ha, h⟩ := exists_admits_iff (E := E) hf hn (Rep := fun _ => Rep)
     (fun a _ => laws_same (admitting_same a₀ a) hL) (fun _ _ => hs)
     (fun a a' ha ha' T v hd => by
       unfold DisciplinedWith Disciplined at hd ⊢
@@ -491,7 +492,8 @@ theorem exists_exact_rep {dc : Decls} (hf : dc.flat = true) {Rep : Id → List T
 discipline, if for one oracle the laws of the equivalences hold, and the invariants of the sorts hold
 alike for all oracles of typed data (`InvDet`), and accept the same values whatever is assumed of
 propositions, among those that programs compute or compare (`InvAlike`). -/
-theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hC : SortsCmp E P)
+theorem exists_exact {dc : Decls} (hf : dc.flat = true)
+    (hn : ∀ {Ts U v w}, dc.fn Ts U v → equiv_value v w = true → dc.fn Ts U w) (hC : SortsCmp E P)
     {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀) (hP : DataProgram E (admitting a₀) P)
     (hL : Laws (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P))
     (hD : InvDet (admitting a₀) P (dataSort E))
@@ -512,7 +514,7 @@ theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hC : SortsCmp E P)
       exact propext ⟨typedRep_same h₀.typingWF h₀.sound h.typingWF hs hP hC hD,
         typedRep_same h.typingWF h.sound h₀.typingWF (admitting_same a a₀).toSameRest hP'
           hC hD'⟩
-  obtain ⟨a, ha, hL, h⟩ := exists_exact_rep (E := E) hf (respRep_typed h₀.typingWF) h₀ hL hI
+  obtain ⟨a, ha, hL, h⟩ := exists_exact_rep (E := E) hf hn (respRep_typed h₀.typingWF) h₀ hL hI
   rw [rep ha] at hL
   simp only [rep ha] at h
   exact ⟨_, ha.sound, ⟨_, ha.typingWF⟩, ha.respects, hL, h⟩

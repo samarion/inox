@@ -57,16 +57,20 @@ def quotsCheck (Ps P : Program) (K : Id → List Ty → Option Id) (Q : Quots)
 
 /-- The graph that answers the class functions of `Q`, and the others as `G`. -/
 noncomputable def quotGraph (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes) (Q : Quots)
-    (G : Graph) : Graph := fun g =>
-  match Q.abs.find? (·.2.2 == g) with
+    (G : Graph) : Graph where
+  call g := match Q.abs.find? (·.2.2 == g) with
   | some (c, tps, _) => match S.kinds c tps with
     | some (s, [k]) => some (absBy S.cmap Cd C CT c tps s k)
     | _ => G g
   | none => G g
+  app := G.app
+
+instance {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {Q : Quots} {G : Graph} [h : G.Unfolds] :
+    (quotGraph S C Cd CT Q G).Unfolds := ⟨h.app⟩
 
 theorem quotGraph_none {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {Q : Quots} {G : Graph}
     {g : Id} (h : ∀ e ∈ Q.abs, e.2.2 ≠ g) : quotGraph S C Cd CT Q G g = G g := by
-  unfold quotGraph
+  simp only [quotGraph]
   rw [List.find?_eq_none.mpr fun e he => by simpa using h e he]
 
 /-- The signature and the graph of the quotients of the input are what the lowering needs of them,

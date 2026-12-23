@@ -217,7 +217,7 @@ theorem guardsE_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} 
 /-- `RefTruthSound` of `lowerForallG`: where a quantifier of the input holds, the one of the query
 over the sorts that the types of its parameters are lowered to, guarded by the calls of the typing
 symbols of these types, holds. -/
-theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+theorem refTruthSoundG_of [Gs.Unfolds] [G.Unfolds] (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →

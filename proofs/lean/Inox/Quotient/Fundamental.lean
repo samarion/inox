@@ -112,6 +112,12 @@ structure Calls (G G' : Graph) : Prop where
       R D O P Rep Te (.raw s (tag O tys tps)) (.ADTV c (tag O tys tps) xs)
         (.ADTV c (tag O tys tps) ys) → fconstruct G O P n (.Env tys vars) c tps xs = .Ok v →
           InvHolds O P c (tag O tys tps) xs ∧ InvHolds O P c (tag O tys tps) ys
+  /-- The function values that are related to themselves whatever their code, and those that a graph
+  answers, have related results on related arguments. -/
+  app : ¬ D.Opaque → ∀ {Ts U f f' vs vs' n v},
+    (D.Fn Ts U f ∧ f' = f) ∨ G.app f ≠ none ∨ G'.app f' ≠ none →
+    R D O P Rep Te (.fn Ts U) f f' → RL D O P Rep Te Ts vs vs' → fapply G O P n f vs = .Ok v →
+      ∃ w, Ev (fun m => fapply G' O P m f' vs') w ∧ R D O P Rep Te U v w
   read : ∀ {f sel s g θ a b n tps tys tps' tys' x}, readFn P f = some sel → RepSel P s sel g →
     R D O P Rep Te (.sh (.adt s θ)) a b → fcall G O P n f tps tys [a] = .Ok x →
       ∃ y, Ev (fun m => fcall G' O P m f tps' tys' [b]) y ∧ RepR O P Rep g θ x y
@@ -236,14 +242,21 @@ theorem interp_ok {tys tys' : List TypeBinding} {vars vars' : List Binding} {f :
   simp only [show ¬ m ≤ 0 by omega, dite_false, env_types, ← hg, hi, hbs']
   exact hN (m - 1) (by omega)
 
-include ih in
+include hO hC hA ih in
 theorem apply_ok {f f' : Value} {Ts : List ST} {U : ST} {vs vs' : List Value} {v : Value}
     (hn : ¬ D.Opaque)
     (hf : R D O P Rep Te (.fn Ts U) f f') (hv : RL D O P Rep Te Ts vs vs')
     (h : fapplyA A G O P n f vs = .Ok v) :
     ∃ w, Ev (fun m => fapply G' O P m f' vs') w ∧ R D O P Rep Te U v w := by
-  obtain ⟨ps, b, tys, tys', us, us', Γ, rfl, rfl, hl, hj, ht, he⟩ := r_clo_inv hn hf
-  rw [fapplyA] at h
+  have h' := (fapply_mono_allA hO hA (Int.le_refl n) _ _).ok h
+  by_cases ha : G.app f ≠ none ∨ G'.app f' ≠ none
+  · exact hC.app hn (.inr ha) hf hv h'
+  simp only [not_or, ne_eq, not_not] at ha
+  obtain ⟨g1, g2⟩ := ha
+  rcases r_clo_inv hn hf with hD | ⟨ps, b, tys, tys', us, us', Γ, rfl, rfl, hl, hj, ht, he⟩
+  · exact hC.app hn (.inl hD) hf hv h'
+  rw [fapplyA, g1] at h
+  dsimp only at h
   split at h
   · cases h
   · next hn =>
@@ -253,7 +266,7 @@ theorem apply_ok {f f' : Value} {Ts : List ST} {U : ST} {vs vs' : List Value} {v
     obtain ⟨w, ⟨N, hN⟩, hw⟩ := (ih (by omega) hj ht he).1 v h
     refine ⟨w, ⟨max 1 (N + 1), fun m hm => ?_⟩, hw⟩
     dsimp only
-    rw [fapplyA]
+    rw [fapplyA, g2]
     simp only [show ¬ m ≤ 0 by omega, dite_false, hbs']
     exact hN (m - 1) (by omega)
 
@@ -679,7 +692,7 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     next xs hxs =>
     obtain ⟨f', h1, r1⟩ := (ihf he).1 f hf
     obtain ⟨ys, h2, r2⟩ := valsL hl (fun p m => (ihe p m he).1) hxs
-    obtain ⟨w, h3, r⟩ := apply_ok ih hn r1 r2 hv
+    obtain ⟨w, h3, r⟩ := apply_ok hO hC hA ih hn r1 r2 hv
     exact ⟨w, h1.step3 h2 h3 fun m e1 e2 e3 => by
       rw [fevalA, e1]; dsimp only; rw [e2]; exact e3, r⟩
   | call hs hl _ ihe =>

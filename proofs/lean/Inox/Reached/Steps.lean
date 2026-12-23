@@ -711,12 +711,12 @@ theorem args_valsV (hty : LogosTyping) {D : List Data} {M : SmtModel} (hw : mode
 
 /-- The application of the closure of a lambda with fuel is the evaluation of its body where its
 parameters are the arguments. -/
-theorem fapply_closure {xs : List (Id × Ty)} {body : Expr} {tys : List TypeBinding}
+theorem fapply_closure [G.Unfolds] {xs : List (Id × Ty)} {body : Expr} {tys : List TypeBinding}
     {vars bs : List Binding} {ws : List Value} (hbs : bind_all (xs.map Prod.fst) ws = .Ok bs)
     {n : Int} (hn : ¬n ≤ 0) :
     fapply G O P n (.ClosureV (lamParams xs) body (.Env tys vars)) ws =
       feval G O P (n - 1) (.Env tys (append_env bs vars)) body := by
-  rw [fapplyA, dite_eq_right_of_eq_false (eq_false hn), param_ids_lamParams, hbs]
+  rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false hn), param_ids_lamParams, hbs]
 
 /-- What the failure terms `app xs` of the applications of codes in the body of the lambda of `e`,
 of the parameters `xs`, are in its context `Γe` and its environment `enve`, with the parameters bound
@@ -840,7 +840,7 @@ theorem codes_after {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} {Γe
 are not parameters are bound to values that apply as the closures of their bodies: the closures
 themselves for the codes that are not variables of the query (`codes_after`), and the values of
 their lambdas for those that are (`LamCap`). -/
-theorem codes_after' {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} {Γe : List (Id × Ty)}
+theorem codes_after' [G.Unfolds] {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} {Γe : List (Id × Ty)}
     {tys : List TypeBinding} {vars : List Binding} {e : Equation}
     (hOk : LamEnvOk D S Γ env Lc Γe (.Env tys vars) e)
     (hvals : ∀ x T, Γe.lookup x = some T → ∃ v, lookup_var (env_vars (.Env tys vars)) x = .Ok v)
@@ -890,7 +890,7 @@ set_option maxHeartbeats 1000000 in
 /-- The failure terms of `lamApp` are those of the applications of the codes of the lambdas of
 `Lq` (`AppSpec`), where these codes, other than those of `X`, are bound to the closures of their
 bodies, in a model where the variables of the query and the codes agree. -/
-theorem lamApp_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem lamApp_spec [G.Unfolds] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
     {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} :
     ∀ (Lq : List (Equation × List (Id × Ty) × Env)),
@@ -1023,7 +1023,7 @@ theorem lamApp_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
       cases hw'
       rw [hfa] at ha
       by_cases hn : n ≤ 0
-      · rw [fapplyA, dite_eq_left hn] at ha
+      · rw [fapplyA_closure, dite_eq_left hn] at ha
         cases ha
       · rw [fapply_closure hbs hn] at ha
         exact ⟨_, _, ha⟩
@@ -1031,7 +1031,7 @@ theorem lamApp_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
 /-- The failure terms of `lamAppOf` in the body of a lambda of `lamEnvs` are those of the
 applications of the codes (`LamApps`), in a model where the variables of the query and the codes
 agree. -/
-theorem lamApps_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem lamApps_of [G.Unfolds] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
     {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} {M : SmtModel} (hw : model_wf M)
     (hC : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) (hk : LamCodes D Γ env Lc M)
@@ -1075,7 +1075,7 @@ theorem lamApps_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
 
 /-- A clause of `closFailClause` holds: the function of failures says whether the application of
 the closure of the lambda has no value, which is whether its body has none. -/
-theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem closFailClause_sound [G.Unfolds] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
@@ -1167,7 +1167,7 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       exact this
     · intro h n a hna
       by_cases hn : n ≤ 0
-      · rw [fapplyA, dite_eq_left hn] at hna
+      · rw [fapplyA_closure, dite_eq_left hn] at hna
         cases hna
       · rw [fapply_closure hbs hn] at hna
         exact h ⟨_, _, hna⟩
@@ -1309,7 +1309,7 @@ theorem guardedAt_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t 
   | _ => rw [hF] at h'; simp [__smtx_model_eval_or] at h'
 
 /-- The clauses of `closFailClauses` hold. -/
-theorem closFailClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem closFailClauses_sound [G.Unfolds] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M) {r : TermSteps}
     (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
@@ -1345,7 +1345,7 @@ theorem trivF_eval {M : SmtModel} : ∀ {t : SmtTerm}, trivF t = true →
 
 /-- A clause of `closValClause` holds: where the body of the lambda has a value at the arguments,
 it is the value of the application of its closure, which the dispatcher has in the model. -/
-theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem closValClause_sound [G.Unfolds] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
@@ -1551,7 +1551,7 @@ theorem ordClauses_sound (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : E
   · cases hc
 
 /-- The clauses of `closValClauses` hold. -/
-theorem closValClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem closValClauses_sound [G.Unfolds] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M) {r : TermSteps}
     (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)

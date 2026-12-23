@@ -151,7 +151,7 @@ theorem inVal_eq {O : Oracle} {R : InputRead} {bs : List Binding} {e : Expr} {v 
   have hx : ∃ v, ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v := ⟨v, h⟩
   unfold inVal
   rw [dite_eq_left hx]
-  have h1 := Classical.choose_spec hx ⟨fun _ _ _ => none, fun _ _ => none⟩ (fun _ => none) 0
+  have h1 := Classical.choose_spec hx ⟨fun _ _ _ => none, fun _ _ => none⟩ noGraph 0
   rw [h] at h1
   exact (Result.Ok.inj h1).symm
 
@@ -964,7 +964,7 @@ theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
         obtain ⟨v, hv, -⟩ := hV y T0 hx
         refine ⟨v, T0, hv, rfl, fun u hu w1 hw1 => ?_⟩
         have h0 : lookup_var bs y = .Ok u := by
-          simpa [fevalA, env_vars] using hu ⟨fun _ _ _ => none, fun _ _ => none⟩ (fun _ => none) 0
+          simpa [fevalA, env_vars] using hu ⟨fun _ _ _ => none, fun _ _ => none⟩ noGraph 0
         rw [hv] at h0
         cases h0
         exact hw1
@@ -995,7 +995,7 @@ theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
         subst hws
         have hr' : w1 = w2 := hr
         subst hr'
-        have h0 := hu ⟨fun _ _ _ => none, fun _ _ => none⟩ (fun _ => none) 0
+        have h0 := hu ⟨fun _ _ _ => none, fun _ _ => none⟩ noGraph 0
         simp only [fevalA, hva] at h0
         obtain ⟨-, hu'⟩ := nth_spec vs i u h0
         rw [lowerTs_getElem? ts vs _ hti hu', Option.some.injEq] at hj
@@ -1072,7 +1072,7 @@ theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       simp only [Result.Ok.injEq, Constructor.Constructor.injEq] at hlc0
       obtain ⟨-, -, hfs⟩ := hlc0
       subst hfs
-      have h0 := hu ⟨fun _ _ _ => none, fun _ _ => none⟩ (fun _ => none) 0
+      have h0 := hu ⟨fun _ _ _ => none, fun _ _ => none⟩ noGraph 0
       simp only [fevalA, hva] at h0
       simp only [InputRead.program, hlc] at h0
       cases hU : fieldTy fields f with
