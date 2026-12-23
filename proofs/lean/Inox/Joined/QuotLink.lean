@@ -140,7 +140,7 @@ def solverLit (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
 /-- Whether the constraint `q'` of the query is one that a constraint of the input is lowered to, but
 for the typings that it assumes, or an assumption of a Boolean variable of the solver. -/
 def firstOrderArm (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
-  solverLit r L q' || R.final.any fun q => holdsCheck (L.sig R) R.sorted (fun _ => false) (fun _ _ _ _ => false) []
+  solverLit r L q' || R.final.any fun q => holdsCheck (L.sig R) noNx R.sorted (fun _ => false) (fun _ _ _ _ => false) []
     (L.ctx R) [] [] [] [] 1000 q
     (lamSub L (dropQ r L q'))
 

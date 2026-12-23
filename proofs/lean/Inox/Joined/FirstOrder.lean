@@ -84,7 +84,7 @@ theorem holds_applyOnly [G.Unfolds] [S.Applies Gs] {Pc : Program} (hO : O.Sound)
     (hBI : InvsBool O Ps) {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     {n : Nat} {q q' : Expr} {fuel : Int}
-    (h : holdsCheck S Pc (fun _ => false) (fun _ _ _ _ => false) [] Γ [] [] [] [] n q q' = true)
+    (h : holdsCheck S noNx Pc (fun _ => false) (fun _ _ _ _ => false) [] Γ [] [] [] [] n q q' = true)
     (hq : ftruth Gs O Ps fuel env q = .Ok true) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true) :=
   holds_sound hO hTW hTP hF hC hG hIn.src
@@ -115,7 +115,7 @@ theorem holds_applyOnly [G.Unfolds] [S.Applies Gs] {Pc : Program} (hO : O.Sound)
       total := fun _ _ _ _ _ _ h => by rw [hS.typFns] at h; cases h
       guarded := fun _ _ _ _ _ _ h => by rw [hS.typFns] at h; cases h
       code := fun T _ h => by rw [hS.qfn] at h; cases h }
-    hty (fun U g h => by revert h; cases U <;> simp [witFnKind, fnTyGraph])
+    hty noStuckAt_none (fun U g h => by revert h; cases U <;> simp [witFnKind, fnTyGraph])
     hE (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
     (fun _ _ _ _ h => by cases h) n q q' (max fuel 0) (le_max_right _ _)
     (fun _ h => by cases h) h
@@ -140,7 +140,7 @@ theorem holds_firstOrder [G.Unfolds] [S.Applies Gs] {Pc : Program} (hO : O.Sound
     (hBI : InvsBool O Ps) {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     {n : Nat} {q q' : Expr} {fuel : Int}
-    (h : holdsCheck S Pc (fun _ => false) (fun _ _ _ _ => false) [] Γ [] [] [] [] n q q' = true)
+    (h : holdsCheck S noNx Pc (fun _ => false) (fun _ _ _ _ => false) [] Γ [] [] [] [] n q q' = true)
     (hq : ftruth Gs O Ps fuel env q = .Ok true) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true) :=
   holds_applyOnly hO hTW hTP hS.toApplyOnly hS.appsOk hF hC hG hIn hInl hpt hPc hDK hW hBI hty hE h hq
