@@ -3118,6 +3118,7 @@ def pinferF (D : List Data) (S : List Sig) (pc : Bool) (Φ : List (Expr × Bool)
       tps.isEmpty && pc && match findSig S f with
         | some s => s.prop && isBoolTy s.ret && inferArgs D S Γ args (s.params.map Prod.snd)
         | none => false
+  | .PropAssume p b => decide (infer D S Γ (.PropAssume p b) = some .bool) || pinferF D S pc Φ Γ b
   | e => decide (infer D S Γ e = some .bool)
 
 /-- The expressions `es` are propositions of the fragment, each where those before it have the truth
@@ -3181,11 +3182,14 @@ def plainBaseB (tl : List native_String) (al : BackHints) (D : List Data) (S : L
         decide (infer D S Γ p = some .bool) && decide (__eo_to_smt t = tr D S Γ p))
 
 /-- The base clause `t` is the translation of an expression of the query that is a proposition
-of the fragment (`PTy`). -/
+of the fragment (`PTy`), or of a proposition of the fragment that one assumes around it
+(`pcondsE`), which holds where it does. -/
 def propBaseB (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (query : List Term) (t : Term) : Bool :=
   query.any fun s => pinfer D S true Γ (back tl al (__eo_to_smt s)) &&
-    decide (__eo_to_smt t = tr D S Γ (back tl al (__eo_to_smt s)))
+    (decide (__eo_to_smt t = tr D S Γ (back tl al (__eo_to_smt s))) ||
+      (pcondsE (back tl al (__eo_to_smt s))).any fun p =>
+        pinfer D S true Γ p && decide (__eo_to_smt t = tr D S Γ p))
 
 /-- Each expression of the query is of `QTy` or a proposition of the fragment, and each base
 clause is a translation of one (`plainBaseB`, `propBaseB`). -/
@@ -3774,6 +3778,11 @@ theorem pinferF_sound_lt (hD : DataOk D) (hF : FoData D) (S : List Sig) (pc : Bo
         obtain ⟨hlen, hall⟩ := inferArgs_sound hD hF S Γ _ _ ha
         exact .call hpc hs hp (isBoolTy_eq hr) (by simpa using hlen) hall
       · cases h
+    case PropAssume p b =>
+      simp only [pinferF, Bool.or_eq_true, decide_eq_true_eq] at h
+      rcases h with h | h
+      · exact .bool (infer_sound hD hF S Γ _ .bool h)
+      · exact .assume (ih b (by simp at hk; omega) h)
     all_goals exact .bool (infer_sound hD hF S Γ _ .bool (by simpa [pinferF] using h))
 
 theorem pinfer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (pc : Bool)
@@ -3804,14 +3813,19 @@ theorem base_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : List 
     {tl : List native_String} {al : BackHints} {base query : List Term}
     (h : baseCheck tl al D S Γ base query = true) :
     ∀ t ∈ base, plainBaseB tl al D S Γ query t = true ∨
-      ∃ q ∈ queryOf tl al query, PTy D S true Γ q ∧ __eo_to_smt t = tr D S Γ q := by
+      ∃ q ∈ queryOf tl al query, PTy D S true Γ q ∧ ∃ p, (p = q ∨ p ∈ pcondsE q) ∧
+        PTy D S true Γ p ∧ __eo_to_smt t = tr D S Γ p := by
   simp only [baseCheck, Bool.and_eq_true, List.all_eq_true] at h
   intro t ht
   rcases Bool.or_eq_true_iff.mp (h.2 t ht) with h' | h'
   · exact .inl h'
-  · simp only [propBaseB, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h'
-    obtain ⟨s, hs, hp, ht⟩ := h'
-    exact .inr ⟨_, List.mem_map_of_mem hs, pinfer_sound hD hF S true Γ _ hp, ht⟩
+  · simp only [propBaseB, List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true,
+      decide_eq_true_eq] at h'
+    obtain ⟨s, hs, hq, ht | ⟨p, hp, hpi, ht⟩⟩ := h'
+    · have hq' := pinfer_sound hD hF S true Γ _ hq
+      exact .inr ⟨_, List.mem_map_of_mem hs, hq', _, .inl rfl, hq', ht⟩
+    · exact .inr ⟨_, List.mem_map_of_mem hs, pinfer_sound hD hF S true Γ _ hq, p, .inr hp,
+        pinfer_sound hD hF S true Γ _ hpi, ht⟩
 
 /-- The expressions of the query of `QTy` that the check keeps. -/
 theorem query_ty_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}

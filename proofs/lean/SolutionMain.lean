@@ -77,7 +77,7 @@ def whySource (r : TermSteps) : String :=
   else
     let al := appIds r
     let qs := r.query.map fun s => back r.tuples al (__eo_to_smt s)
-    match qs.find? fun q => (inferQ D S Γ q).isNone with
+    match qs.find? fun q => (inferQ D S Γ q).isNone && !pinfer D S true Γ q with
     | some q => s!"an expression of its query is not typed: {ppE 12 q}"
     | none => "its base clauses are not the translations of expressions of the fragment"
 
