@@ -395,7 +395,7 @@ def unintTy (R : InputRead) (f : Id) (As : List Ty) : Option Ty :=
     | some (_, _, T) => match fnParts T with
       | some (ps, U, _) =>
         if ebeqs (param_types ps) As && ebeqs (erase_all As) As &&
-            As.all (fun T => typedTy R.ctors R.sorts T && noFun T) && HasTyOk R.sorts U then some (erase U) else none
+            As.all (fun T => totalTy R.ctors R.sorts T) && HasTyOk R.sorts U then some (erase U) else none
       | none => none
     | none => none
   else none
@@ -498,10 +498,10 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] {σ 
     (fun _ _ _ hf => by simp at hf)
   exact ⟨v, hv, hT T h, tcE_erased' h⟩
 
-theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
+theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) :
     ∀ {ps : List Param} {vs : List Value} {env : Env}, (∃ bs, env = .Env [] bs) →
       TCVL O P (param_types ps) vs → (∀ T ∈ param_types ps, erase T = T) →
-      (param_types ps).all (fun T => typedTy (pCs P) (pSs P) T && noFun T) = true → ParamsTyped O P env vs ps
+      (param_types ps).all (fun T => totalTy (pCs P) (pSs P) T) = true → ParamsTyped O P env vs ps
   | [], _, _, _, h, _, _ => by rw [param_types] at h; cases h; trivial
   | .Param x T :: ps, _, env, he, h, hr, ha => by
     simp only [param_types] at h hr ha
@@ -510,7 +510,7 @@ theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
     | cons h hs =>
       obtain ⟨bs, rfl⟩ := he
       refine ⟨?_, paramsTyped_of_tcv hO hTW ⟨_, rfl⟩ hs (fun U hU => hr U (.tail _ hU)) ha.2⟩
-      exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inr ha.1.2) ha.1.1 (hr T (.head _)) bs h)
+      exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inr ha.1) (hr T (.head _)) bs h)
 
 /-- The calls of an uninterpreted function have values, of the type of `unintTy`. -/
 theorem unint_tcv (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
@@ -772,7 +772,7 @@ def boolT (R : InputRead) (tenv : List TypeBinding) (ctx : List CVar) (p : Expr)
     | _ => false
 
 theorem boolT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.Sound)
-    (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
     {D : List Data} {K : CMap} {tenv : List TypeBinding} {ctx : List CVar}
     {bs : List Binding} {p : Expr} (h : boolT R tenv ctx p = true)
     (hc : CtxOk D O R.program K C CT M tenv ctx bs) :

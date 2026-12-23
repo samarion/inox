@@ -571,7 +571,7 @@ fields of its data: the integers that `v` is lowered to stand for its function v
 of their places. The alternative is that one of them stands for the default function value of its
 type, as the code of none. The lowerings of the values of the type are of a type `A` of the
 query. -/
-theorem lowDecides_coded {D : List Data} (hD : DataOk D) {S : List Id}
+theorem lowDecides_coded [KeepsAdmitted O P] {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF P) {opn : Bool}
     (hX : opn = true → ¬IsExt P) (hC : ClassCodes O P cd) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT : DCodes}
@@ -599,7 +599,8 @@ theorem lowDecides_coded {D : List Data} (hD : DataOk D) {S : List Id}
 that no dispatcher of the link applies the values of, such as one of tuples or of data with function
 values in it, at whose lowering the typing symbol of the type is `true`, is of the type, or one of
 the function values in it is lowered to an integer that is the code of none. -/
-theorem param_typed_coded {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
+theorem param_typed_coded {s : Mng} {R : InputRead}
+    [KeepsAdmitted O R.program] {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT : DCodes}
@@ -622,7 +623,8 @@ theorem param_typed_coded {s : Mng} {R : InputRead} {L : Link} {D : List Data} (
 
 /-- `param_typed_coded` for data of the sorts of the link whose fields of function values each have a
 dispatcher (`Link.cloArg`), at the codes of the link: they are those of the types of the fields. -/
-theorem param_typed_data {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
+theorem param_typed_data {s : Mng} {R : InputRead}
+    [KeepsAdmitted O R.program] {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
@@ -657,7 +659,8 @@ theorem param_typed_data {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
 
 /-- `param_typed_coded` for the types that the link applies function values to (`Link.argN`), at the
 codes of the link: tuples, data, sets and maps of function values that have a dispatcher each. -/
-theorem param_typed_arg {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
+theorem param_typed_arg {s : Mng} {R : InputRead}
+    [KeepsAdmitted O R.program] {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)

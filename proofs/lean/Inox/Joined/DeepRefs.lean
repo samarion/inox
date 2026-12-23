@@ -121,7 +121,7 @@ theorem builtRefs_ok [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L
 
 /-- The typings of `deepRefs` hold. -/
 theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
-    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hS : SigOk (dataOf r) (sigsR r))
+    {r : TermSteps} {L : Link} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hS : SigOk (dataOf r) (sigsR r))
     (hFo : FoData (dataOf r))
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {M : SmtModel}

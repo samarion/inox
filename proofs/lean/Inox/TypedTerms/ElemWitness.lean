@@ -136,8 +136,8 @@ theorem choose_elems (hD : DataOk D) {Good : SmtModel → Prop} :
     exact ⟨M2, h4, h6, fun w' hw' => (List.mem_cons.mp hw').elim (fun h => h ▸ h7) (h5 w')⟩
 
 /-- The typings that the constant of `w` gives of its set hold in the models that take it. -/
-theorem elemRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {c : BuildSig}
-    (hvals : ValsOk c.data M c.vals) (hcmp : CmpOk O Ps c.cmp)
+theorem elemRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain)
+    {c : BuildSig} (hvals : ValsOk c.data M c.vals) (hcmp : CmpOk O Ps c.cmp)
     (hb : RecOk c.data O Ps K C CT M (build c 12)) {w : ElemWit}
     (h : ElemOk c.data O Ps K C CT M w) : GHold c.data O Ps K C CT M (elemRefs c w) := by
   intro G r hr
@@ -164,7 +164,7 @@ theorem elemRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {c : B
     obtain ⟨-, -, -, -, hF, -⟩ := hasV_set hwv
     have hFS : FragTy c.data (.SetType w.A) := hasV_fragTy hwv
     simp only [FragTy] at hFS
-    obtain ⟨v, u, h1, h2, h3, h4⟩ := setElems_typed hO hTW hk (hcmp _ _ hcm []) hF hFS.2
+    obtain ⟨v, u, h1, h2, h3, h4⟩ := setElems_typed hO hTW hrp hk (hcmp _ _ hcm []) hF hFS.2
       ⟨ws, hws, fun s hs =>
         let ⟨h1, v, w', h2, h3, h4, h5⟩ := hel s hs
         have he : w.e = elemKind w.A e0 := by simp [ElemWit.e, hk]

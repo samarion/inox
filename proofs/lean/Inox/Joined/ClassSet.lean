@@ -1,5 +1,6 @@
 import Inox.Joined.CollDistinct
 import Inox.Joined.CollLow
+import Inox.Joined.MapRel
 import Inox.PrimsDistinct
 
 /-!
@@ -292,38 +293,6 @@ theorem csame_set [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P)
 /-! ## Maps -/
 
 variable {K V : Ty}
-
-/-- Maps that have each class of first-order keys at most once, and map the classes to related
-values, are related. -/
-theorem tr_map_lookup (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hV : CmpP P V)
-    {k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
-    (ux : ∀ κ, (clsE κ xs).length ≤ 1) (uy : ∀ κ, (clsE κ ys).length ≤ 1)
-    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
-    (ky : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
-    (h : ∀ κ, TRq Ws P l V (lookupK κ xs d) (lookupK κ ys d')) (hd : TRq Ws P l V d d')
-    (hok : MapsOk K V k t k' t' xs ys) :
-    TRq Ws P l (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d') := by
-  refine .mapS hK (fun κ => ?_) hd hok
-  have h := h κ
-  have ux := ux κ
-  have uy := uy κ
-  have mx : ∀ e ∈ clsE κ xs, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
-    fun e he => ⟨kx e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
-  have my : ∀ e ∈ clsE κ ys, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
-    fun e he => ⟨ky e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
-  unfold lookupK at h
-  generalize clsE κ xs = l1 at h ux mx ⊢
-  generalize clsE κ ys = l2 at h uy my ⊢
-  match l1, l2, ux, uy with
-  | [], [], _, _ => exact .same .nil
-  | [.MapEntry a v], [], _, _ => exact .left hV (mx _ (.head _)).1 h
-  | [], [.MapEntry b w], _, _ => exact .right hV (my _ (.head _)).1 h
-  | [.MapEntry a v], [.MapEntry b w], _, _ =>
-    have ha := mx _ (.head _)
-    have hb := my _ (.head _)
-    exact .same (.cons (.perm hK ha.1 hb.1 (eqKey_eq_iff.mp (ha.2.trans hb.2.symm))) h .nil)
-  | _ :: _ :: _, _, h, _ => simp at h
-  | _, _ :: _ :: _, _, h => simp at h
 
 /-- First-order values of different classes of the equality are distinct. -/
 theorem dist_of_eqKey (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) :

@@ -2,6 +2,7 @@
 import Inox.Joined.Names
 import Inox.Lowered.RepK
 import Inox.PrimsDistinct
+import Inox.Joined.HasColls
 
 /-!
 # Lowering the values of first-order types
@@ -349,7 +350,7 @@ def DataHas (cd : Ty → Value → Int) (Cd : Vals) (K : CMap) (C : Codes) (CT :
     (cs : List Constructor) (ss : List ADTSort) (τ τs : List (Id × Id)) (M : List (Ty × Id))
     (ds : Insts) : Prop :=
   ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e →
-    (∀ x, OfTy cs ss (.ADTType s Us) x → Has K.kinds Cd e x) ∧
+    (∀ x, OfTy cs ss (.ADTType s Us) x → Has K.kinds { Cd with coll := fun _ => True } e x) ∧
     ∀ y, Rep cs ss (.ADTType s Us) y → VK K C e y (lowC cs ss cd K τ τs M (.ADTType s Us) y) CT
 
 /-- The datatypes that have a kind are of some datatypes whose fields are of first-order kinds. -/
@@ -400,22 +401,11 @@ theorem ekOfs_foK {E : Id → Bool} (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us
     next hk hks => simp only [foKs, ekOf_foK hdE hk, ekOfs_foK hdE hks, Bool.and_self]
 end
 
-/-- What `Cd.coll` holds of: the lists of values of a type, as the elements of a set or the keys of a
-map, that are distinct where they are primitive. -/
-def CollOfTy (cs : List Constructor) (ss : List ADTSort) (Cd : Vals) : Prop :=
-  ∀ {T : Ty} {xs : List Value}, (∀ x ∈ xs, OfTy cs ss T x) →
-    ((∀ x ∈ xs, Inox.Simplified.eqPrim x = true) → xs.Nodup) → Cd.coll xs
-
-/-- `DataHas`, whatever `Cd.coll` asks. -/
-theorem DataHas.collTrue (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
-    DataHas cd { Cd with coll := fun _ => True } K C CT cs ss τ τs M ds := fun s Us e he =>
-  ⟨fun x hx => has_coll_true ((hD s Us e he).1 x hx), (hD s Us e he).2⟩
-
 mutual
-/-- The values of a type are of the kind of the type. -/
-theorem ek_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hc : CollOfTy cs ss Cd) :
+/-- The values of a type are of the kind of the type, whatever `Cd.coll` asks. -/
+theorem ek_hasT (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
     ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e →
-    ∀ {x : Value}, OfTy cs ss A x → Has K.kinds Cd e x
+    ∀ {x : Value}, OfTy cs ss A x → Has K.kinds { Cd with coll := fun _ => True } e x
   | .IntegerType, _, h, _, hx => by cases h; cases hx; exact .int _
   | .BooleanType, _, h, _, hx => by cases h; cases hx; exact .bool _
   | .RealType, _, h, _, hx => by
@@ -438,48 +428,55 @@ theorem ek_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hc : CollOfTy cs s
     cases hx; exact .wrap _
   | .ADTType s Us, _, h, _, hx => (hD s Us _ h).1 _ hx
   | .RefinementType _ T _, _, h, _, hx => by
-    cases hx with | refine hx => exact ek_has hD hc (A := T) h hx
+    cases hx with | refine hx => exact ek_hasT hD (A := T) h hx
   | .TupleType Ts, _, h, _, hx => by
     obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
-    cases hx with | tuple hx => exact eks_has hD hc hk hx
+    cases hx with | tuple hx => exact eks_hasT hD hk hx
   | .SetType A, _, h, _, hx => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     cases hx with
     | set hx hA hn =>
-      exact .mset (fun x hm => ek_has hD hc hk (hx x hm)) (fun T hT => by cases hT; exact hA)
-        (prims_distinct_ofTy hx hn) (hc hx hn)
+      exact .mset (fun x hm => ek_hasT hD hk (hx x hm)) (fun T hT => by cases hT; exact hA)
+        (prims_distinct_ofTy hx hn) trivial
   | .MapType A B, _, h, _, hx => by
     simp only [ekOf] at h
     split at h <;> cases h
     next hk hw =>
     cases hx with
     | map h1 h2 hd hA hB hn =>
-      exact .mmap (fun a b hm => ek_has hD hc hk (h1 a b hm)) (fun a b hm => ek_has hD hc hw (h2 a b hm))
-        (ek_has hD hc hw hd) (fun T hT => by cases hT; exact hA) (fun T hT => by cases hT; exact hB)
+      exact .mmap (fun a b hm => ek_hasT hD hk (h1 a b hm)) (fun a b hm => ek_hasT hD hw (h2 a b hm))
+        (ek_hasT hD hw hd) (fun T hT => by cases hT; exact hA) (fun T hT => by cases hT; exact hB)
         (prims_distinct_ofTy (fun x hm => by
           obtain ⟨w, hw⟩ := entryKeys_mem hm; exact h1 x w hw) hn)
-        (hc (fun x hm => by obtain ⟨w, hw⟩ := entryKeys_mem hm; exact h1 x w hw) hn)
+        trivial
   | .BagType _, _, h, _, _ | .FunctionType _ _, _, h, _, _
   | .PropType, _, h, _, _ | .PiType _ _, _, h, _, _ | .SigmaType _ _, _, h, _, _ => by
     simp [ekOf] at h
-theorem eks_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hc : CollOfTy cs ss Cd) :
+theorem eks_hasT (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
     ∀ {As : List Ty} {es : List LK},
     ekOfs τ ds As = some es → ∀ {xs : List Value}, OfTys cs ss (As.map (Param.Param "")) xs →
-      Has K.kinds Cd (.tuple es) (.TupleV xs)
+      Has K.kinds { Cd with coll := fun _ => True } (.tuple es) (.TupleV xs)
   | [], _, h, _, hx => by cases h; cases hx; exact .tupleNil
   | A :: As, _, h, _, hx => by
     simp only [ekOfs] at h
     split at h <;> cases h
     next hk hks =>
-    cases hx with | cons hx hxs => exact .tupleCons (ek_has hD hc hk hx) (eks_has hD hc hks hxs)
+    cases hx with | cons hx hxs => exact .tupleCons (ek_hasT hD hk hx) (eks_hasT hD hks hxs)
 end
+
+/-- The values of a type are of the kind of the type, where `Cd.coll` holds of their sets and
+maps. -/
+theorem ek_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) {A : Ty} {e : LK} (he : ekOf τ ds A = some e)
+    {x : Value} (hx : OfTy cs ss A x) (hc : HasColls Cd.coll x) : Has K.kinds Cd e x :=
+  has_of_colls (Cd := { Cd with coll := fun _ => True }) (Cd' := Cd) (fun _ _ h => h) (fun _ h => h)
+    (ek_hasT hD he hx) hc
 
 /-- The values of a type that has a kind, and their normal forms, are first-order. -/
 theorem ek_foV (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds) {A : Ty} {e : LK}
     (he : ekOf τ ds A = some e) {y : Value} (hy : Rep cs ss A y) : FoV y := by
   obtain ⟨x, hx, hy⟩ := hy
   obtain ⟨E, hdE, hE⟩ := hE
-  have := has_foV hE (ek_has hD.collTrue (fun _ _ => trivial) he hx) (ekOf_foK hdE he)
+  have := has_foV hE (ek_hasT hD he hx) (ekOf_foK hdE he)
   rcases hy with rfl | rfl
   · exact this
   · exact foV_canonD this
@@ -798,11 +795,11 @@ theorem smKind_ek {T : Ty} {k : LK} (h : smKind τ ds T = some k) : ekOf τ ds T
 /-- A variable of the input of a set or a map of elements of `ekOf` has the kind of its type,
 and is related by it to its value of the query (`lowerQ`). -/
 theorem sm_env {fk : Ty → Option LK} (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds)
-    (hc : CollOfTy cs ss Cd) (hE : DataFo τ ds K.kinds)
+    (hE : DataFo τ ds K.kinds)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {T : Ty} {k : LK}
-    (hs : smKind τ ds T = some k) {v : Value} (hv : OfTy cs ss T v) :
+    (hs : smKind τ ds T = some k) {v : Value} (hv : OfTy cs ss T v) (hc : HasColls Cd.coll v) :
     Has K.kinds Cd k v ∧ VK K C k v (lowerQ cs ss cd K τ τs M ds fk T v) CT := by
-  refine ⟨ek_has hD hc (smKind_ek hs) hv, ?_⟩
+  refine ⟨ek_has hD (smKind_ek hs) hv hc, ?_⟩
   simp only [lowerQ, hs, Option.isSome_some, ite_true]
   exact ek_vk hr hD hE hK (smKind_ek hs) (rep_self hv)
 
