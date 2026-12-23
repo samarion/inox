@@ -640,6 +640,20 @@ theorem setLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)}
       (by simp [hle]) hf (hargs _ _ _ ha) (hchk _ _ _ _ hb)
   · cases h
 
+theorem bvIntArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
+    (ih : ∀ Γ e e' k, rec Γ e e' k = true → Lowers S Γ e e' k) {Γ : Id → Option (Expr × LK)}
+    {e e' : Expr} {k : LK} (h : bvIntArm rec Γ e e' k = true) : Lowers S Γ e e' k := by
+  unfold bvIntArm at h
+  split at h
+  · simp only [Bool.and_eq_true] at h
+    obtain ⟨hs, ha⟩ := h
+    split at ha
+    · next a' w hw =>
+      rw [signedIntOf_spec hw]
+      exact .weaken (.bv2intSigned (ih _ _ _ _ ha)) hs
+    · cases ha
+  · cases h
+
 theorem quotArm_sound {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
     {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (hchk : ∀ Γ e e' k, chk Γ e e' k = true → Lowers S Γ e e' k)
@@ -717,10 +731,11 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
     obtain ⟨ih, iha, ihs⟩ := lowers_sound S n
     refine ⟨fun Γ e e' k h => ?_, fun Γ es es' h => ?_, fun Γ es es' ks h => ?_⟩
     · unfold lowersCheck at h
-      rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
-      rcases h with ((h | h) | h) | h
+      rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
+      rcases h with (((h | h) | h) | h) | h
       rotate_left
       · exact quotArm_sound ih h
+      · exact bvIntArm_sound ih h
       rotate_right
       · split at h
         · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, Bool.or_eq_true] at h
