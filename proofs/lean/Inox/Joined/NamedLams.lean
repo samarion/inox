@@ -73,13 +73,13 @@ def namedNeed (R : InputRead) (d : NamedLam) : Bool :=
 parameters and its results are of types without refinements whose values evaluation tells apart, and
 where functions are total, its body always has a value and `namedNeed` holds. -/
 def namedTyOk (R : InputRead) (d : NamedLam) : Bool :=
-  @sideTy ⟨false⟩ R (.Lambda d.ps d.b) (.FunctionType d.Ts d.U) &&
+  @sideTy ⟨false, []⟩ R (.Lambda d.ps d.b) (.FunctionType d.Ts d.U) &&
   Inox.Lowered.tyEq 1000 (erase (.FunctionType d.Ts d.U)) (.FunctionType d.Ts d.U) &&
   if R.total then
     tcvTys R.sorts (tcvSorts R.ctors R.sorts) d.Ts && congTys R.ctors R.sorts d.Ts &&
       congTy R.ctors R.sorts d.U && typedTy R.ctors R.sorts d.U && noFun d.U &&
       sideTotal R (.Lambda d.ps d.b) d.Ts d.U && namedNeed R d
-  else typedTy R.ctors R.sorts (.FunctionType d.Ts d.U)
+  else typedPart R.ctors R.sorts (.FunctionType d.Ts d.U)
 
 /-- The variable of `d` is fresh for `R`, and names a lambda of the type of `d`. -/
 def namedCheck (R : InputRead) (d : NamedLam) : Bool :=
@@ -205,7 +205,7 @@ theorem named_value (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
       ∀ E, O.has_type R.program (.Env [] E) v (.FunctionType d.Ts d.U) = true := by
   simp only [namedTyOk, Bool.and_eq_true] at hd
   obtain ⟨⟨hs, hE⟩, hd⟩ := hd
-  let : ByResults := ⟨false⟩
+  let : ByResults := ⟨false, []⟩
   obtain ⟨v, hv, ht⟩ := side_value hO hTW h hbs (fun on => by cases on) hs
   have ht := ht.1
   have hE := Inox.Lowered.tyEq_eq _ _ _ hE
@@ -222,8 +222,7 @@ theorem named_value (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     obtain ⟨a, n, ha⟩ := side_total_with hO hTW htot h hbs (sideTy_vars hs) h6 (hv 0) hE'.1 hyt hqa
     exact ⟨n, a, by rw [Inox.QEquiv.apply_with_eq]; exact ha⟩
   · next hpart =>
-    exact hTW.detC _ _ (typed_of_tcv hO hTW _ (.inl (by
-      simp [InputRead.program, Inox.Typing.PartialFns, hpart])) hd hE E ht)
+    exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hpart]) hd hE E ht
 
 /-- The constraints of `R` hold after the steps of `steppedOf` too, in a solution. -/
 theorem stepped_hold (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program)
@@ -276,7 +275,7 @@ theorem inputSolution_nameLam (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
         simp [zipBinds, lookup_var],
       fun n => by
         rw [← hv n]
-        exact (Inox.FLocal.feval_local (side_agree hbs (@sideTy_vars ⟨false⟩ _ _ _ (by
+        exact (Inox.FLocal.feval_local (side_agree hbs (@sideTy_vars ⟨false, []⟩ _ _ _ (by
           simp only [namedTyOk, Bool.and_eq_true] at hty; exact hty.1.1)) _) n).symm⟩
   refine ⟨n, ?_⟩
   show ftruth noGraph O R.program n _ _ = _

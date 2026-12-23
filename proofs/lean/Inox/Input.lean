@@ -1803,10 +1803,10 @@ structure Ctx where
   params : List String
 
 /-- The kinds of the elements of the sets and of the keys and the values of the maps that are
-read: those of `setKind`, and values of datatypes, which the checks of the encoding don't take
-(`setKind`) but the link does. -/
+read: those of `setKind`, and values of datatypes and of the type parameters of a function with
+several of them, which the checks of the encoding don't take (`setKind`) but the link does. -/
 def elemKind : Kind → Bool
-  | .adt _ => true
+  | .adt _ | .param _ => true
   | k => setKind k
 
 /-- The type of a floating-point sort, `(_ FloatingPoint e s)` or one of its abbreviations, or of
@@ -2054,6 +2054,53 @@ def readScalar (rd : Sexp → Option Expr) (s : Sexp) : Option Expr :=
     | .expr [.atom op, a, b, d] => do pure ((← scalarOp3 op) (← rd a) (← rd b) (← rd d))
     | _ => none
 
+/-- The bits of `v` at the width `w`, as a binary literal. -/
+def binOf (w : Nat) (v : Int) : String :=
+  "#b" ++ String.ofList ((List.range w).reverse.map fun i =>
+    if (v % (2 ^ w : Int)).toNat.testBit i then '1' else '0')
+
+/-- The operations on bit-vectors whose result has the width of their first operand. -/
+def bvSameWidth : List String :=
+  ["bvadd", "bvsub", "bvmul", "bvneg", "bvnot", "bvand", "bvor", "bvxor", "bvshl", "bvashr",
+    "bvlshr", "bvudiv", "bvsdiv", "bvurem", "bvsrem", "bvsmod"]
+
+/-- Whether the bit-vectors of a sort are signed: `(_ BitVec w)` or `(! (_ BitVec w) :unsigned)`, or
+a refinement of either. -/
+def sortSigned : Sexp → Option Bool
+  | .expr [.atom "_", .atom "BitVec", _] => some true
+  | .expr [.atom "!", .expr [.atom "_", .atom "BitVec", _], .atom ":unsigned"] => some false
+  | .expr (.atom "!" :: s :: _) => sortSigned s
+  | _ => none
+
+/-- Whether a term of the input is a signed bit-vector (`some true`) or an unsigned one (`some
+false`), where the term tells it: the sort of a variable, a literal, a conversion between the two,
+and the operations on bit-vectors that keep the signedness of their first operand. -/
+def signedOf (c : Ctx) : Nat → Sexp → Option Bool
+  | 0, _ => none
+  | n + 1, s =>
+    match s with
+    | .atom a =>
+      if a.startsWith "#b" || a.startsWith "#x" then some true
+      else (c.table.sorts.lookup a).bind sortSigned
+    | .expr [.atom "!", _, .atom ":unsigned"] => some false
+    | .expr [.atom "!", _, .atom ":signed"] => some true
+    | .expr [.expr [.atom "_", .atom "int2bv", _], _] => some true
+    | .expr [.expr [.atom "_", .atom "extract", _, _], e] => signedOf c n e
+    | .expr [.expr [.atom "_", .atom "zero_extend", _], _] => some false
+    | .expr [.expr [.atom "_", .atom "sign_extend", _], _] => some true
+    | .expr [.atom "ite", _, a, _] => signedOf c n a
+    | .expr (.atom op :: a :: _) => if bvSameWidth.contains op then signedOf c n a else none
+    | _ => none
+
+/-- Whether `(ite (bvslt x z) a b)` is the integer of the signed bit-vector `x`, as Inox prints it:
+SMT-LIB's `bv2nat` is the integer of the unsigned bits, so the integer of a signed bit-vector `x` of
+`w` bits is `(ite (bvslt x #b0…0) (- (bv2nat x) 2^w) (bv2nat x))`, with `z` the zero of `w` bits. -/
+def signedToIntOf (x : Sexp) (z : String) : Sexp → Sexp → Bool
+  | .expr [.atom "-", .expr [.atom "bv2nat", x1], .atom p], .expr [.atom "bv2nat", x2] =>
+    let w := z.length - 2
+    0 < w && z == binOf w 0 && x1 == x && x2 == x && numeral p == some (2 ^ w)
+  | _, _ => false
+
 /-- Whether the atom `a` occurs in `s`. -/
 partial def sexpMentions (a : String) : Sexp → Bool
   | .atom b => b == a
@@ -2081,8 +2128,15 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
     | .expr [.atom "-", a, b] => do pure (.Minus (← readPure c ty n a) (← readPure c ty n b))
     | .expr [.atom "-", a] => do pure (.UMinus (← readPure c ty n a))
     | .expr [.atom "*", a, b] => do pure (.Times (← readPure c ty n a) (← readPure c ty n b))
+    | .expr [.atom "ite", .expr [.atom "bvslt", x, .atom z], b, d] =>
+      if signedToIntOf x z b d then do pure (.BVToInt (← readPure c ty n x))
+      else do
+        pure (.IfExpr (← readPure c ty n (.expr [.atom "bvslt", x, .atom z]))
+          (← readPure c ty n b) (← readPure c ty n d))
     | .expr [.atom "ite", a, b, d] => do
       pure (.IfExpr (← readPure c ty n a) (← readPure c ty n b) (← readPure c ty n d))
+    | .expr [.atom "bv2nat", a] =>
+      if signedOf c 100 a == some true then none else do pure (.BVToInt (← readPure c ty n a))
     | .expr [.atom "<", a, b] => do pure (.LessThan (← readPure c ty n a) (← readPure c ty n b))
     | .expr [.atom ">", a, b] => do pure (.GreaterThan (← readPure c ty n a) (← readPure c ty n b))
     | .expr [.atom "<=", a, b] => do pure (.LessEquals (← readPure c ty n a) (← readPure c ty n b))
@@ -2270,11 +2324,6 @@ def sortWidth : Sexp → Option Int
   | .expr (.atom "!" :: s :: _) => sortWidth s
   | _ => none
 
-/-- The bits of `v` at the width `w`, as a binary literal. -/
-def binOf (w : Nat) (v : Int) : String :=
-  "#b" ++ String.ofList ((List.range w).reverse.map fun i =>
-    if (v % (2 ^ w : Int)).toNat.testBit i then '1' else '0')
-
 /-- Whether `l` is the literal of `v` at the width `w`, signed where `sg`, as Inox prints it. -/
 def bvLitOf (sg : Bool) (w : Nat) (v : Int) : Sexp → Bool
   | .atom a => sg && a == binOf w v
@@ -2309,11 +2358,6 @@ def fpToBVOf (x : Sexp) : Sexp → Option (Int × Bool × Sexp)
       else none
     | none => none
   | _ => none
-/-- The operations on bit-vectors whose result has the width of their first operand. -/
-def bvSameWidth : List String :=
-  ["bvadd", "bvsub", "bvmul", "bvneg", "bvnot", "bvand", "bvor", "bvxor", "bvshl", "bvashr",
-    "bvlshr", "bvudiv", "bvsdiv", "bvurem", "bvsrem", "bvsmod"]
-
 /-- The width of the bit-vectors that a term of the input is, where the term tells it: the
 sort of a variable, the digits of a literal, and the operations on bit-vectors. -/
 def widthOf (c : Ctx) : Nat → Sexp → Option Int
@@ -2395,6 +2439,10 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
         match fpToBVOf x e with
         | some (w, sg, m) => do pure (.FPToBV w sg (← readExpr c n m) (← readExpr c n x))
         | none => do pure (mkIte (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
+      -- the integer of a signed bit-vector, which SMT-LIB's `bv2nat` reads as unsigned
+      | .expr [.atom "bvslt", x, .atom z] =>
+        if signedToIntOf x z a b then do pure (.BVToInt (← readExpr c n x))
+        else do pure (mkIte (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
       | _ => do pure (mkIte (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "let", .expr [.expr [.atom x, a]], b] =>
       -- as Inox printed the conversion before it repeated the number
@@ -2511,7 +2559,12 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr [.atom "bvlshr", a, b] => do
       pure (.BVLShiftRight (← readExpr c n a) (← readExpr c n b))
     -- the conversions between bit-vectors and integers
-    | .expr [.atom "bv2nat", a] => do pure (.BVToInt (← readExpr c n a))
+    -- the integer of an unsigned bit-vector: that of a signed one is printed as the conditional
+    -- above (`signedToIntOf`), and `bv2nat` of a signed one is the integer of its unsigned bits,
+    -- which `BVToInt` isn't
+    | .expr [.atom "bv2nat", a] =>
+      if signedOf c 100 a == some true then .error "bv2nat of a signed bit-vector"
+      else do pure (.BVToInt (← readExpr c n a))
     | .expr [.expr [.atom "_", .atom "int2bv", .atom w], a] =>
       match numeral w with
       | some w => do pure (.IntToBV w true (← readExpr c n a))

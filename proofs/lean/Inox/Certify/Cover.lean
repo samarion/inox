@@ -6,6 +6,7 @@ public import Inox.Justified
 public import Inox.Incremental
 public import Inox.Rules.CxVacuous
 public import Inox.Rules.Typed
+public import Inox.Certify.Comparisons
 public import Inox.TypedTerms.Closed
 import all Inox.Semantics
 import all Cpc.Logos
@@ -91,10 +92,12 @@ def coverFrom (r : TermSteps) (cx : Bool) (cov : Term → Bool) :
     (cov t || follows r cx c t) && coverFrom r cx cov (Thunk.mk fun _ => addFact c.get t) ts
 
 /-- The cache of the clauses of the steps of `r` and of the clauses `X`, as they are and with the
-literals of the values of their closed terms (`Inox.TypedTerms.closedClauses`), without binders. -/
+literals of the values of their closed terms (`Inox.TypedTerms.closedClauses`), without binders, and of what
+linear arithmetic says of the comparisons of these and of the facts (`linearClauses`). -/
 def clauseCache (r : TermSteps) (X : List SmtTerm) : Refute.RCache :=
-  Refute.refuteCache (((extend r.base r.fresh).map __eo_to_smt ++
-    (X ++ Inox.TypedTerms.closedClauses X)).filter noBinder) []
+  let C := (extend r.base r.fresh).map __eo_to_smt ++
+    (X ++ Inox.TypedTerms.closedClauses X)
+  Refute.refuteCache ((C ++ linearClauses (C ++ r.facts.map __eo_to_smt)).filter noBinder) []
 
 /-- Whether `cov` covers each fact of `r`, or it follows from the clauses of the steps, the clauses
 `X` and the facts before it (`follows`). -/
@@ -139,6 +142,9 @@ theorem coverAll_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermS
     rw [List.append_nil] at hsat
     refine Refute.refuteCache_sound hty hsat.1 (fun c hc => ?_) (fun _ hp => absurd hp List.not_mem_nil)
     rcases List.mem_append.mp (List.mem_of_mem_filter hc) with hc | hc
+    swap
+    · exact linearClauses_hold hty hsat.1 _ c hc
+    rcases List.mem_append.mp hc with hc | hc
     · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hc
       exact hsat.2 a ha
     · rcases List.mem_append.mp hc with hc | hc

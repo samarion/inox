@@ -177,62 +177,10 @@ end
 
 /-! ## Every value has representatives -/
 
-theorem repVs_exists {n : Nat} (ih : ∀ v : Value, sizeOf v < n → ∃ w, RepV rep v w) :
-    ∀ vs : List Value, (∀ v ∈ vs, sizeOf v < n) → ∃ ws, RepVs rep vs ws
-  | [], _ => ⟨[], .nil⟩
-  | v :: vs, h =>
-    let ⟨w, hw⟩ := ih v (h v List.mem_cons_self)
-    let ⟨ws, hws⟩ := repVs_exists ih vs fun u hu => h u (List.mem_cons_of_mem _ hu)
-    ⟨w :: ws, .cons hw hws⟩
-
-theorem repVE_exists {n : Nat} (ih : ∀ v : Value, sizeOf v < n → ∃ w, RepV rep v w) :
-    ∀ xs : List MapEntry, sizeOf xs < n → ∃ ys, RepVE rep xs ys
-  | [], _ => ⟨[], .nil⟩
-  | .MapEntry a b :: xs, h => by
-    simp only [List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at h
-    obtain ⟨a', ha⟩ := ih a (by omega)
-    obtain ⟨b', hb⟩ := ih b (by omega)
-    obtain ⟨ys, hys⟩ := repVE_exists ih xs (by omega)
-    exact ⟨_, .cons ha hb hys⟩
-
-theorem repV_exists (hS : RepsSmaller rep) (v : Value) : ∃ w, RepV rep v w := by
-  suffices h : ∀ n, ∀ v : Value, sizeOf v < n → ∃ w, RepV rep v w from h _ v (Nat.lt_succ_self _)
-  intro n
-  induction n with
-  | zero => exact fun _ h => absurd h (Nat.not_lt_zero _)
-  | succ n ih =>
-    intro v hv
-    cases v with
-    | ADTV c tps vs =>
-      obtain ⟨ws, hws⟩ := repVs_exists ih (rep c tps vs) fun w hw => by
-        have := hS c tps vs w hw; omega
-      exact ⟨_, .adt hws⟩
-    | TupleV vs =>
-      obtain ⟨ws, hws⟩ := repVs_exists ih vs fun w hw => by
-        have := List.sizeOf_lt_of_mem hw
-        simp only [Value.TupleV.sizeOf_spec] at hv; omega
-      exact ⟨_, .tuple hws⟩
-    | SetV A vs =>
-      obtain ⟨ws, hws⟩ := repVs_exists ih vs fun w hw => by
-        have := List.sizeOf_lt_of_mem hw
-        simp only [Value.SetV.sizeOf_spec] at hv; omega
-      exact ⟨_, .set hws⟩
-    | MapV A B xs d =>
-      simp only [Value.MapV.sizeOf_spec] at hv
-      obtain ⟨ys, hys⟩ := repVE_exists ih xs (by omega)
-      obtain ⟨e, he⟩ := ih d (by omega)
-      exact ⟨_, .map hys he⟩
-    | _ => exact ⟨_, .leaf rfl⟩
-
 open Classical in
 /-- The value `v` with the representatives of the quotients in it. -/
 noncomputable def repOf (rep : Id → List Ty → List Value → List Value) (v : Value) : Value :=
   if h : ∃ w, RepV rep v w then h.choose else v
-
-theorem repOf_spec (hS : RepsSmaller rep) (v : Value) : RepV rep v (repOf rep v) := by
-  unfold repOf
-  rw [dite_eq_left (repV_exists hS v)]
-  exact (repV_exists hS v).choose_spec
 
 /-! ## The lowering -/
 
@@ -580,30 +528,6 @@ variable {O : Oracle} {fns : List FunDef} {is : List Interpretation} {eqm : Func
   {ft : FunctionTypes} {K : CMap} {D : List Data} {M : List (Ty × Id)}
   {C : Codes} {cd : Ty → Value → Int}
 
-/-- Values that represent themselves are lowered as they are, whatever their types. -/
-theorem repsOk_own {Rf : List Refinement} {I : Id → Option Id} (hO : O.Sound)
-    (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hM : dataMapOk cs ss K D M = true)
-    (hRC : RefCtors fns cs ss K D Rf I M) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
-    (h : ∀ c tps vs, C.rep c tps vs = vs) :
-    RepsOk O (.Program fns cs ss is eqm ft) K D M C cd fun _ => True := by
-  have e : C.rep = fun _ _ vs => vs := by funext c tps vs; exact h c tps vs
-  have hown : OwnReps cs M C := fun _ _ _ _ _ _ tps vs _ _ => h _ tps vs
-  have eq : ∀ {v u : Value}, RepV C.rep v u → u = v := fun hu => by
-    rw [e] at hu; exact repV_det hu (repV_own _)
-  exact {
-    small := fun c tps vs w hw => by
-      rw [h] at hw
-      have := List.sizeOf_lt_of_mem hw
-      simp only [Value.ADTV.sizeOf_spec]
-      omega
-    typed := fun c tps vs s args E s' _ ht => by rwa [h]
-    low := fun {T T' E v u w} ht hT _ hu hw => by
-      cases eq hu
-      exact lower_vhL hO hTW hM hRC hC hown _ v (Nat.lt_succ_self _) _ T T' E (Nat.lt_succ_self _)
-        ht hT w hw
-    lowTy := fun hv hT _ hu hw => by cases eq hu; exact lower_tyL hM hC hown hv hT hw
-    lowTup := fun hv hT _ hu hw => by cases eq hu; exact lower_tupL hM hC hown hv hT hw }
-
 /-- Values are lowered as the values with the chosen members of the classes of the quotients in
 them. -/
 theorem repsOk_chosen [ByResults] {E : Bool → Id → Bool} {N : Ty → Prop} {W : Id → List Ty → Bool} (hO : O.Sound)
@@ -628,15 +552,6 @@ theorem repsOk_chosen [ByResults] {E : Bool → Id → Bool} {N : Ty → Prop} {
     low := fun ht hT hGT hu hw => lower_vhR hO hTW hM hA hC hG hR ht hT hGT hu hw
     lowTy := fun hv hT hGT hu hw => lower_tyR hM hC hG hR hGT hv hT hu hw
     lowTup := fun hv hT hGT hu hw => lower_tupR hM hC hG hR hGT hv hT hu hw }
-
-/-- Where values represent themselves, a value is the one with its representatives. -/
-theorem repOf_own (h : ∀ c tps vs, C.rep c tps vs = vs) (v : Value) : repOf C.rep v = v := by
-  have e : C.rep = fun _ _ vs => vs := by funext c tps vs; exact h c tps vs
-  rw [e]
-  refine repV_det (repOf_spec (fun c tps vs w hw => ?_) v) (repV_own v)
-  have := List.sizeOf_lt_of_mem (show w ∈ vs from hw)
-  simp only [Value.ADTV.sizeOf_spec]
-  omega
 
 end
 

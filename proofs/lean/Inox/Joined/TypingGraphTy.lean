@@ -78,12 +78,6 @@ theorem isFnTy_erase_eq : ∀ T : Ty, isFnTy (erase T) = isFnTy T
   | .SetType _ | .BagType _ | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType
   | .PiType _ _ | .SigmaType _ _ => by simp [erase, isFnTy]
 
-/-- The erasure of a type of function values has parameters and a result. -/
-theorem erase_of_isFnTy : ∀ {T : Ty}, isFnTy T = true → ∃ Ts U, erase T = .FunctionType Ts U
-  | .FunctionType _ _, _ | .PiType _ _, _ => by simp only [erase]; exact ⟨_, _, rfl⟩
-  | .RefinementType _ B _, h => by
-    rw [erase_refinement]; exact erase_of_isFnTy (T := B) h
-
 /-- A function value `v` of the erasure of the type `T` of function values whose typing at `T` isn't
 determined to fail. -/
 def OpenFn (O : Oracle) (Ps : Program) (env : Env) (T : Ty) (v : Value) : Prop :=
@@ -201,21 +195,6 @@ theorem typingGB_open {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C 
       simp only [Mng.Holds, true_and, TyKept, reduceCtorEq, false_implies, implies_true, and_true]))
   | [] | _ :: _ :: _ => rfl
 
-/-- The two meanings of a typing symbol are the same at types of values other than function
-values. -/
-theorem typingGB_eq {opn : Mng} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes}
-    {env : Env} {k : LK} {T : Ty} (hT : isFnTy T = false) (hty : opn.ty = none) :
-    typingGB opn D O Ps K C env k T = typingGS D O Ps K C env k T := by
-  have hn : ∀ v', ¬ OpenAt O Ps K C env k T v' := fun _ ⟨_, _, _, h, _⟩ => by
-    rw [h.1] at hT; cases hT
-  funext vs
-  match vs with
-  | [_] =>
-    unfold typingGB typingGS
-    exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_decide.mpr (by
-      simp only [Mng.Holds, hn, and_false, TyKept, hty, reduceCtorEq, false_implies, implies_true, and_true]))
-  | [] | _ :: _ :: _ => rfl
-
 /-- A graph that answers a typing symbol by `typingGB` answers it as `GraphTy` asks. -/
 theorem graphTy_typingGB {opn : Mng} {G : Graph} {D : List Data} {O : Oracle} {Ps : Program}
     {K : CMap} {C : Codes} {env : Env} {k : LK} {T : Ty} {s : Sig} {A : Ty}
@@ -242,13 +221,6 @@ theorem graphTy_typingGB {opn : Mng} {G : Graph} {D : List Data} {O : Oracle} {P
   rw [e]
   refine and_congr_right fun _ => and_congr_right fun _ => ⟨.congr e ?_ ?_, .congr e.symm ?_ ?_⟩ <;>
     intro B hB <;> cases hA B hB <;> assumption
-
-/-- A graph that answers a typing symbol by `typingGS` answers it as `GraphTy` asks. -/
-theorem graphTy_typingGS {G : Graph} {D : List Data} {O : Oracle} {Ps : Program}
-    {K : CMap} {C : Codes} {env : Env} {k : LK} {T : Ty} {s : Sig} {A : Ty}
-    (hG : G s.name = some (typingGS D O Ps K C env k T)) (hp : s.params.map Prod.snd = [A])
-    (hr : s.ret = .BooleanType) : GraphTy G D s :=
-  graphTy_typingGB (hG.trans (congrArg some typingGB_open.symm)) hp hr fun _ h => by cases h
 
 open Classical in
 /-- Where the call of a typing symbol with either meaning is `true`, a value of the same SMT value is
@@ -301,30 +273,6 @@ theorem typingGS_true {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
   obtain ⟨v', he, k', hk, v, ht | ht, hv⟩ := typingGS_true_or h
   · exact ⟨v', he, k', hk, v, ht, hv⟩
   · rw [ht.1] at hT; cases hT
-
-open Classical in
-/-- The call of a typing symbol is `true` at the lowering of a value of the type, at a kind like
-that of the symbol. -/
-theorem typingGS_of {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
-    {C : Codes} {env : Env} {k : LK} {T : Ty} {v' : Value}
-    (h : TypingAt O Ps K C env k T v') :
-    typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true) := by
-  unfold typingGS
-  exact congrArg (fun b => Result.Ok (Value.BoolV b))
-    (decide_eq_true (show ∃ u', trV D u' = trV D v' ∧
-      (TypingAt O Ps K C env k T u' ∨ OpenAt O Ps K C env k T u') from ⟨v', rfl, .inl h⟩))
-
-open Classical in
-/-- The call of a typing symbol is `true` at the lowering of a function value whose typing isn't
-determined to fail. -/
-theorem typingGS_of_open {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
-    {C : Codes} {env : Env} {k : LK} {T : Ty} {v' : Value}
-    (h : OpenAt O Ps K C env k T v') :
-    typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true) := by
-  unfold typingGS
-  exact congrArg (fun b => Result.Ok (Value.BoolV b))
-    (decide_eq_true (show ∃ u', trV D u' = trV D v' ∧
-      (TypingAt O Ps K C env k T u' ∨ OpenAt O Ps K C env k T u') from ⟨v', rfl, .inr h⟩))
 
 open Classical in
 /-- With `opn`, the call of a typing symbol is `true` at the lowering of a function value whose typing
@@ -395,21 +343,5 @@ theorem typingGB_typed {opn : Mng} {D : List Data} {O : Oracle} {Ps : Program} {
       TypingAtC O Ps K C opn.ct env k T v' := by
   obtain ⟨v', he, hv, ht⟩ := typingGB_retype hT hA h
   exact ⟨v', he.trans (trV_retype hw), hv (hasV_retype_self hw), ht⟩
-
-/-- Where the SMT values of a type of values other than function values are those of one value each
-(`trV` is injective on them), `typingGS` is `typingG`. -/
-theorem typingGS_eq {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
-    {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value} (hT : isFnTy T = false)
-    (hk : k.noFn = true)
-    (hinj : ∀ v', trV D v' = trV D w → TypingOf O Ps K C env k T v' → v' = w) :
-    typingGS D O Ps K C env k T [w] = typingG O Ps K C env k T [w] := by
-  unfold typingGS typingG
-  refine congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_decide.mpr ⟨?_, ?_⟩)
-  · rintro ⟨v', he, ht | ⟨_, _, _, ho, _⟩⟩
-    swap
-    · rw [ho.1] at hT; cases hT
-    exact hinj v' he ((typingAt_iff hk).mp ht) ▸ (typingAt_iff hk).mp ht
-  · intro ht
-    exact ⟨w, rfl, .inl (typingAt_of ht)⟩
 
 end Inox.Joined

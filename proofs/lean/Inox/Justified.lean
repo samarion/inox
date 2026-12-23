@@ -396,18 +396,9 @@ theorem cxCongBE_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf :
 
 /-! ## The check from caches that grow with the facts -/
 
-/-- The cache of the clauses `extend r.base r.fresh` without binders. -/
-def baseCache (r : TermSteps) : Refute.RCache :=
-  Refute.refuteCache (((extend r.base r.fresh).map __eo_to_smt).filter noBinder) []
-
 /-- The cache `c` with the fact `t`, where it has no binder. -/
 def addFact (c : Refute.RCache) (t : Term) : Refute.RCache :=
   if noBinder (__eo_to_smt t) then c.extend [(__eo_to_smt t, true)] else c
-
-/-- The cache of the clauses `extend r.base r.fresh` and of the facts `pre`, without binders,
-grown fact by fact. -/
-def accOf (r : TermSteps) (pre : List Term) : Refute.RCache :=
-  pre.foldl addFact (baseCache r)
 
 theorem addFacts_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) :
     ∀ (pre : List Term) {c : Refute.RCache}, c.Sound M →
@@ -423,17 +414,6 @@ theorem addFacts_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) :
         subst hq
         exact hp t List.mem_cons_self)
     · exact hc
-
-theorem accOf_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {r : TermSteps}
-    {pre : List Term}
-    (hA : ∀ a ∈ extend r.base r.fresh ++ pre,
-      __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) :
-    (accOf r pre).Sound M :=
-  addFacts_sound hty hwf pre
-    (Refute.refuteCache_sound hty hwf (fun c hc => by
-      obtain ⟨a, ha, rfl⟩ := List.mem_map.mp (List.mem_of_mem_filter hc)
-      exact hA a (List.mem_append_left _ ha)) (fun _ hp => absurd hp List.not_mem_nil))
-    (fun a ha => hA a (List.mem_append_right _ ha))
 
 /-- The guard of an implication, and `true` of other terms. -/
 def guardOf : Term → Term

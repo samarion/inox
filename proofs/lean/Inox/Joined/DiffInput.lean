@@ -152,10 +152,6 @@ theorem eval_list_vars {O : Oracle} {P : Program} {g : Bool} {n : Int} {tys : Li
   | w :: ws, x :: xs, .cons h t => by
     simp only [List.map_cons, eval_list, eval, env_vars, h, eval_list_vars t]
 
-theorem forall₂_zip {ws : List Id} {xs : List Value} (hl : ws.length = xs.length)
-    {R : Id → Value → Prop} (h : ∀ w x, (w, x) ∈ ws.zip xs → R w x) : List.Forall₂ R ws xs :=
-  List.forall₂_iff_zip.mpr ⟨hl, fun hm => h _ _ hm⟩
-
 section
 variable {O : Oracle}
 

@@ -45,12 +45,6 @@ def andJoin : List Expr → Expr
 def guarded (bs : List Expr) (c : Expr) : Expr :=
   if bs.isEmpty then c else .Implies (andJoin bs) c
 
-/-- The names of the parameters of the quantifier that an expression of the query assumes,
-`(passume (forall …) true)`. -/
-def assumedNames : Expr → Option (List Id)
-  | .PropAssume (.Forall ps _) _ => some (param_ids ps)
-  | _ => none
-
 /-- The conjuncts `cs` of a quantifier, guarded and lowered by `low`, matched by `mt` with the
 quantifiers `qs` of the query that Inox splits it into: each conjunct is guarded by the conjuncts
 `bs`, and also by the one before it, `last`, where that matches, or in any case where `all`. -/
@@ -130,7 +124,7 @@ def callRc (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × 
     (bl : Expr → Bool) (n : Nat) (hint : Expr → Option Expr) (mt : Expr → Expr → Bool)
     (S : LSig) (Γ : Id → Option (Expr × LK)) (e : Expr) (ps : List Param) (b : Expr)
     (xs : List Id) : Option Expr :=
-  (splitRf S lc M (fun Γ ps b xs => if S.tenv.isEmpty then rfm S Γ ps b xs else none) bl n
+  (splitRf S lc M (fun Γ ps b xs => if S.baseTy then rfm S Γ ps b xs else none) bl n
     (fun _ => hint e) mt Γ ps b xs).or (lowerForallD S lc M n Γ ps b xs)
 
 end Inox.Lowered

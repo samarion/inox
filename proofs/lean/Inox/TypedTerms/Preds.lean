@@ -140,7 +140,7 @@ def lowPreds (c : PredSig) (Θ : List (Id × Ty)) (Γ : Id → Option (Expr × L
         | some (ps, b), some tparams =>
           if Inox.FMono.propForm b && tysAtB Θ tps (instTys Θ tps) then
             (conjs c.depth b).filterMap fun b' =>
-              atK (lower (c.low.at (tparams.zip (instTys Θ tps))) c.lams c.fuel
+              atK (lower (c.low.scope (some (instTys Θ tps)) tparams) c.lams c.fuel
                 (inlineCtx Γ ps es) (asProp b')) .any
           else []
         | _, _ => []
@@ -181,7 +181,7 @@ structure LowerTruth (Gs G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
       Inox.FMono.propForm body' = true →
       (∀ fuel E, ftruth Gs O Ps fuel E body = .Ok true →
         ∃ m, ftruth Gs O Ps m E body' = .Ok true) →
-      Lowers (S.at (tparams.zip θ)) (inlineCtx Γ ps es) body' p' .any →
+      Lowers (S.scope (some θ) tparams) (inlineCtx Γ ps es) body' p' .any →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env →
         ∀ (fuel : Int), ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
@@ -425,9 +425,9 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))

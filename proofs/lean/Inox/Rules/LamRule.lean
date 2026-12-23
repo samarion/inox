@@ -795,12 +795,36 @@ def lamFailRule (qs qf : List LamCode) (J : List (SmtTerm × SmtTerm)) (Good : S
       exact lamFailAt_sound C h.1 hctx (inv_lamCalls C hctx (vals M hI (lamSat hsub hsat)) hR) (hF q hq) hp hat
     · cases hat
 
+/-- The equation that `φ` guards with the definitions of the constants of the steps in its sides, such
+as of those that name the lambdas of the body of a function. -/
+def _root_.Inox.Bridge.Paths.normEq (p : Paths) : SmtTerm → SmtTerm
+  | .imp g (.eq a b) => .imp g (.eq (p.norm a) (p.norm b))
+  | .imp g (.imp h (.eq a b)) => .imp g (.imp h (.eq (p.norm a) (p.norm b)))
+  | φ => φ
+
+theorem eval_normEq {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) (hty : LogosTyping)
+    (φ : SmtTerm) : __smtx_model_eval M (p.normEq φ) = __smtx_model_eval M φ := by
+  unfold Inox.Bridge.Paths.normEq
+  split
+  · next g a b =>
+    show __smtx_model_eval_imp _ (__smtx_model_eval_eq (__smtx_model_eval M (p.norm a))
+      (__smtx_model_eval M (p.norm b))) = _
+    rw [eval_norm hctx hty, eval_norm hctx hty]
+    rfl
+  · next g h a b =>
+    show __smtx_model_eval_imp _ (__smtx_model_eval_imp _ (__smtx_model_eval_eq
+      (__smtx_model_eval M (p.norm a)) (__smtx_model_eval M (p.norm b)))) = _
+    rw [eval_norm hctx hty, eval_norm hctx hty]
+    rfl
+  · rfl
+
 /-- What the certificate says of the calls `J` that evaluation goes through: that a function's call
 is the value of its body, the assumptions of the body, and that evaluation doesn't get where these
 fail. -/
 def callFactsB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
     (φ : SmtTerm) : Bool :=
-  guardedEq p.eqs J φ || p.unreach D S J φ || p.assumed D S J φ
+  guardedEq p.eqs J φ || p.unreach D S J φ || p.assumed D S J φ ||
+    guardedEq p.eqs J (p.normEq φ)
 
 /-- **The unfolding of the functions that the bodies of the lambdas `qs` call**: in the models where
 the applications of the codes run the bodies, evaluation goes through these calls. -/
@@ -820,10 +844,12 @@ def lamCallRule (qs : List LamCode) (J : List (SmtTerm × SmtTerm)) (Good : SmtM
     have hJ := inv_lamCalls C hctx (vals M hI (lamSat hsub hsat)) (runs C M hI hG hctx.wf)
     obtain ⟨_, hTW⟩ := C.hTW
     simp only [callFactsB, Bool.or_eq_true] at h
-    rcases h with (h | h) | h
+    rcases h with ((h | h) | h) | h
     · exact guardedEq_sound C.hO C.hty C.hS C.hP hctx hJ h
     · exact unreach_sound C.hO hTW C.hty C.hS C.hP C.hEnv hctx hJ h
     · exact assumed_sound C.hO C.hty C.hS C.hP hctx C.hEB hJ h
+    · exact (eval_normEq hctx C.hty _).symm.trans
+        (guardedEq_sound C.hO C.hty C.hS C.hP hctx hJ h)
 
 /-- **The equality of the lambdas `qs` that `E` pairs, with equal captured variables**, in the models
 where these have one code. -/

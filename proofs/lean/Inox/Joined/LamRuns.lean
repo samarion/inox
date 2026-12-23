@@ -459,7 +459,7 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
       (Inox.Bridge.bodyOf q.eq) k0 ∨
     Lowers (L.sig R) (sbvView (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks)) b
       (Inox.Bridge.bodyOf q.eq) k0) ∧ (k0 = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
-  det : detRes D (L.sig R).eqSorts (L.sig R).clSorts (fun h' => !L.qfTy (erase (L.dTy R h')))
+  det : detRes D (L.sig R).eqSorts (L.sig R).clSorts (fun h' => !L.jfTy (erase (L.dTy R h')))
     (L.detSorts R).contains (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)))
     k (erase U) (sigOf q.eq).ret = true
 
@@ -595,7 +595,7 @@ theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
   exact vk_det codesT_plain hO hsim hS.data hP.data (fun _ _ _ _ h => (kinds_targs h).1)
     (fun _ _ _ _ => detSorts_spec)
     (fun h' hk' v j j' h1 h2 => by
-      have hn : L.qfTy (erase (L.dTy R h')) = false := by simpa using hk'
+      have hn : L.jfTy (erase (L.dTy R h')) = false := by simpa using hk'
       obtain ⟨T1, hT1, rfl⟩ := linkCT_ct_cd h1 hn
       obtain ⟨T2, hT2, rfl⟩ := linkCT_ct_cd h2 hn
       rw [hc1]

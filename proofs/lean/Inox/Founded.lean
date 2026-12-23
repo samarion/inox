@@ -537,11 +537,6 @@ theorem Oracle.rhsWith_withAnswers (qa : Question → Bool) :
   funext q
   cases q <;> rfl
 
-theorem Oracle.det_withAnswers (qa : Question → Bool) :
-    (O.withAnswers qa).Det = O.Det := by
-  unfold Oracle.Det Oracle.detStep
-  rw [Oracle.rhsWith_withAnswers]
-
 set_option smartUnfolding false in
 theorem Oracle.soundRest_withAnswers (hO : O.SoundRest) (qa : Question → Bool) :
     (O.withAnswers qa).SoundRest := by
@@ -557,24 +552,6 @@ theorem Oracle.detAnswer_eq {q : Question} {β : Bool} (h : O.Det q β) : O.detA
   have he : ∃ β, O.Det q β := ⟨β, h⟩
   unfold Oracle.detAnswer; rw [dite_eq_left_of_eq_true (eq_true he)]
   exact Oracle.Det.functional _ _ _ he.choose_spec h
-
-/-- Every oracle that is sound on the functions that aren't questions, with the answers that
-determination gives, is sound. -/
-theorem Oracle.sound_detAnswer (hO : O.SoundRest) : (O.withAnswers O.detAnswer).Sound := by
-  refine Oracle.Sound.of_answer (Oracle.soundRest_withAnswers hO _) ?_
-  intro q hq
-  rw [Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
-  obtain ⟨β, h⟩ := hq
-  rw [Oracle.det_withAnswers] at h
-  obtain ⟨E, hE, _, hs⟩ := h.unfold
-  rw [Oracle.detAnswer_eq h]
-  exact (hs _ fun r γ e => Oracle.detAnswer_eq (hE r γ e)).symm
-
-/-- An oracle that is sound on the functions that aren't questions has answers to the questions
-that make it sound. -/
-theorem Oracle.exists_sound (hO : O.SoundRest) :
-    ∃ qa : Question → Bool, (O.withAnswers qa).Sound :=
-  ⟨_, Oracle.sound_detAnswer hO⟩
 
 /-! ## Well-foundedness of particular questions -/
 
@@ -979,12 +956,6 @@ theorem Oracle.Sound.wf_adt_inv {fs : List FunDef} {cs : List Constructor}
     simp only [Oracle.rhsWith, hc, hs, flipAt, ite_eq_left, Oracle.answer] at h ⊢
     simp_all)
 
-theorem Oracle.Sound.wf_refinement_holds' {P : Program} {env : Env} {v : Value} {x : Id}
-    {u : Ty} {p : Expr} (hw : O.WF (.has_type P env v (.RefinementType x u p)))
-    (h : O.has_type P env v u = true) : O.WF (.holds P (env_bind env x v) p) := by
-  have e := hO.has_type _ _ _ _ hw
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h, e])
-
 theorem Oracle.Sound.wf_have_types_tail' {P : Program} {env : Env} {v : Value}
     {rest : List Value} {t : Ty} {ts : List Ty}
     (hw : O.WF (.have_types P env (v :: rest) (t :: ts)))
@@ -997,17 +968,6 @@ theorem Oracle.Sound.wf_function_has_type {P : Program} {env : Env} {ps : List P
     (hw : O.WF (.has_type P env (.ClosureV ps body cenv) (.FunctionType As B)))
     (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
     O.WF (.function_has_type P env (.ClosureV ps body cenv) As B) := by
-  have h' := h
-  rw [hO.has_type _ _ _ _ hw] at h'
-  simp only [Bool.and_eq_true] at h'
-  exact hO.wf_sub' hw _ (by
-    simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1.1, h'.2.1.2, h'.2.2, h])
-
-theorem Oracle.Sound.wf_congruent {P : Program} {env : Env} {ps : List Param}
-    {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
-    (hw : O.WF (.has_type P env (.ClosureV ps body cenv) (.FunctionType As B)))
-    (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
-    O.WF (.congruent P (.ClosureV ps body cenv)) := by
   have h' := h
   rw [hO.has_type _ _ _ _ hw] at h'
   simp only [Bool.and_eq_true] at h'
@@ -1036,15 +996,6 @@ theorem Oracle.Sound.wf_apply_result {P : Program} {env : Env} {f : Value} {As :
   rw [apply_with_congr' (fun _ => agreeGuard_flipAt (by simp) (by simp)), apply_with_answer'] at this
   simp [flipAt, ha, hvs, hr, Oracle.answer] at this
 
-theorem Oracle.Sound.wf_map_head {P : Program} {env : Env} {k w : Value} {xs : List MapEntry}
-    {u t : Ty} (hw : O.WF (.map_has_type P env (.MapEntry k w :: xs) u t))
-    (h : O.map_has_type P env (.MapEntry k w :: xs) u t = true) :
-    O.WF (.has_type P env k u) ∧ O.WF (.has_type P env w t) := by
-  have h' := h
-  rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
-  exact ⟨hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h]),
-    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])⟩
-
 theorem Oracle.Sound.wf_map_tail {P : Program} {env : Env} {k w : Value} {xs : List MapEntry}
     {u t : Ty} (hw : O.WF (.map_has_type P env (.MapEntry k w :: xs) u t))
     (h : O.map_has_type P env (.MapEntry k w :: xs) u t = true) :
@@ -1072,11 +1023,6 @@ theorem Oracle.Det.detC {q : Question} {β : Bool} (h : O.Det q β) : O.DetC S q
     Oracle.DetC.closed ⟨E, hE,
       fun r r' γ γ' hr e e' => Oracle.DetC.classFun hS hrhs (hE r γ e) hr (hE r' γ' e'),
       fun qa _ he => hs qa he⟩) h
-
-/-- Determination never answers two equivalent questions differently. -/
-theorem Oracle.Det.agree_equiv {q q' : Question} {β γ : Bool} (h : O.Det q β) (hq : S q q')
-    (h' : O.Det q' γ) : β = γ :=
-  Oracle.DetC.classFun hS hrhs (h.detC hS hrhs) hq (h'.detC hS hrhs)
 
 end
 

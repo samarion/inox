@@ -507,12 +507,6 @@ set_option linter.unusedVariables false
 variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
-private theorem eval_ne_regLan' (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
-    {t : SmtTerm} (h : nonRegTerm t = true) :
-    ∀ r, __smtx_model_eval M t ≠ .RegLan r := by
-  simp only [nonRegTerm, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h
-  exact eval_ne_regLan hty hwf h.1 h.2
-
 private theorem eval_ne_regLan'' (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     {t : SmtTerm}
     (h : (!decide (__smtx_typeof t = SmtType.None)) = true ∧
@@ -1214,29 +1208,6 @@ set_option linter.style.haveILetI false
 
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-theorem lamClausesI_sound_classes (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (hLc : (letI := FunCodes.classes;
-      ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1)) :
-    (letI := FunCodes.classes;
-     ∀ M, Intended G O P D S Γ env r M → LamCodes D Γ env (lamsOf r) M →
-       Satisfies M (extend r.base r.fresh) →
-       ∀ c ∈ lamClausesI r, __smtx_model_eval M c = SmtValue.Boolean true) := by
-  letI := FunCodes.classes
-  intro M hM hk hsat c hc
-  have hL : ∀ q ∈ lamEnvs Γ env (lamsOf r), LamClos D S Γ env M q.2.1 q.2.2 q.1 :=
-    fun q hq => lamClos_of hq (hLc q hq) hM.1.2.1 hk
-  simp only [lamClausesI, List.mem_append] at hc
-  subst hDr hSr hΓr
-  rcases hc with (hc | hc) | hc
-  · exact closValClauses_sound hO hty hS hP hEnv hM.1 hsat.1 hEB hL hLc hk c hc
-  · exact closFailClauses_sound hO hty hS hP hEnv hM.1 hsat.1 hEB hL hLc hk c hc
-  · exact ordClauses_sound hP hEnv hM.1 hL c hc
 
 end TopRulesClasses
 

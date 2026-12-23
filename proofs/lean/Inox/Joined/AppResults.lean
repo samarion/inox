@@ -1766,15 +1766,17 @@ typing symbols, the predicates of the refinements and the invariants of the data
 the arguments `ws` where function values aren't of their types give. -/
 def typedAppsX [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
     (B : List AppTerm) (ws : List ArgWit) (gs : List (List SmtTerm × TRef)) : List SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
   let E := linkPredEval R r L
   leafClauses
-    (fun t => typingLeaf (dataOf r) (sigsR r) L.tys (L.fnKindOk R) t ++
+    (fun t => typingLeaf D S L.tys (L.fnKindOk R) t ++
       (erasedLeaf R r L.tys (L.fnKindOk R) t ++
         (predLeaf E t ++ invLeaf R.sorts E t)))
     (dropRefuted gs) ++ chosenClauses (typedScan R r L) ++
     let V := linkVals R r L J
-    ws.flatMap fun w => witTyping (dataOf r) (sigsR r) (L.openTys R) (L.fnKindOk R) w ++
-      ((if w.typ then [.not w.con] else []) ++ appFails R r L V (appTermsOf (dataOf r) (sigsR r) J ++ B) w)
+    ws.flatMap fun w => witTyping D S (L.openTys R) (L.fnKindOk R) w ++
+      ((if w.typ then [.not w.con] else []) ++ appFails R r L V (appTermsOf D S J ++ B) w)
 
 theorem contractOk_interps (R : InputRead) (is : List Interpretation) (d : Contract) (θ : List Ty) :
     contractOk { R with interps := is } d θ = contractOk R d θ := by
@@ -1787,7 +1789,7 @@ variable (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (
   (Y : List (List SmtTerm × TRef))
 
 theorem linkPred_interps : linkPred { R with interps := is } r L = linkPred R r L := by
-  let _ : ByResults := ⟨false⟩
+  let _ : ByResults := ⟨false, []⟩
   unfold linkPred
   rw [refs_interps]
   rfl
@@ -1867,9 +1869,6 @@ theorem typedAppsX_interps [ByResults] (R : InputRead) (is : List Interpretation
   unfold typedAppsX
   simp only [linkPredEval_interps, appFails_interps]
   rfl
-
-theorem appCall_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    appCall { R with interps := is } r L = appCall R r L := rfl
 
 /-- The calls of `J` that `appTermsOf` reads have values where the guards of `J` hold. -/
 theorem appTermsOf_ok [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}

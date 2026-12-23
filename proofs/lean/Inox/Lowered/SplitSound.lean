@@ -333,7 +333,7 @@ theorem passume_true (hO : O.Sound) {env' : Env} {q : Expr}
 
 /-- What `lowerQuant` lowers a quantifier to holds where the quantifier does. -/
 theorem lowerQuant_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound Gs S M Γ O Ps env G P env')
+    (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.baseTy = true → DataTruthSound Gs S M Γ O Ps env G P env')
     (hRS : RefTruthSound Gs rf Γ O Ps env G P env') {ps : List Param} {g : Expr} {xs : List Id}
     {q : Expr} (h : lowerQuant S lc M rf n Γ ps g xs = some q) {fuel : Int}
     (hg : ftruth Gs O Ps fuel env (.Forall ps g) = .Ok true) :
@@ -345,7 +345,6 @@ theorem lowerQuant_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
     · unfold lowerForallD at h
       split at h
       · next hnr =>
-        simp only [List.isEmpty_iff] at hnr
         split at h
         · next ps' ks hdp =>
           obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
@@ -462,7 +461,7 @@ theorem forall_nil_true (hO : O.Sound) (hpf : partialFns Ps = false) {fuel : Int
 holds at each instance of the quantifier. -/
 theorem lowerConj_true (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
     {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound Gs S M Γ O Ps env G P env')
+    (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.baseTy = true → DataTruthSound Gs S M Γ O Ps env G P env')
     (hRS : RefTruthSound Gs rf Γ O Ps env G P env') (hL : LowSound Gs S Γ O Ps env G P env')
     {bl : Expr → Bool} (hbl : ∀ e, bl e = true → ∀ (fuel : Int) (E : Env) v,
       feval Gs O Ps fuel E e = .Ok v → ∃ b, v = .BoolV b)
@@ -505,7 +504,7 @@ theorem lowerConj_true (hO : O.Sound) (hpf : S.isPartial = false → partialFns 
 given that of the quantifiers that `lowerHolds` lowers. -/
 theorem splitRf_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
     {hint : Expr → Option Expr} {mt : Expr → Expr → Bool}
-    (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound Gs S M Γ O Ps env G P env')
+    (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.baseTy = true → DataTruthSound Gs S M Γ O Ps env G P env')
     (hRS : RefTruthSound Gs rf Γ O Ps env G P env') (hL : LowSound Gs S Γ O Ps env G P env')
     {PW : Program} (hTW : O.TypingWF PW) {bl : Expr → Bool}
     (hbl : ∀ e, bl e = true → ∀ (fuel : Int) (E : Env) v,
@@ -549,12 +548,12 @@ theorem splitRf_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns P
 /-- `RefTruthSound` of `rf` where no type parameter is in scope, and of nothing elsewhere. -/
 theorem tenvRf_sound {rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr}
     {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (h : S.tenv = [] → RefTruthSound Gs (rfm S) Γ O Ps env G P env') :
-    RefTruthSound Gs (fun Γ ps b xs => if S.tenv.isEmpty then rfm S Γ ps b xs else none)
+    (h : S.baseTy = true → RefTruthSound Gs (rfm S) Γ O Ps env G P env') :
+    RefTruthSound Gs (fun Γ ps b xs => if S.baseTy then rfm S Γ ps b xs else none)
       Γ O Ps env G P env' := by
   intro qs b xs q hq
   split at hq
-  · next he => exact h (List.isEmpty_iff.mp he) qs b xs q hq
+  · next he => exact h he qs b xs q hq
   · cases hq
 
 /-- `CallRefSound` of `callRc`, given that, where such a call holds, its body holds in an
@@ -568,11 +567,11 @@ theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps
       S.inlT f = some tparams → TysAt S.tenv tps tps →
       ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
       ∃ E m, ftruth Gs O Ps m E (.Forall qs b) = .Ok true ∧
-        TruthSound Gs (S.at (tparams.zip tps)) (inlineCtx Γ ps es) O Ps E G P env' ∧
-        ((S.at (tparams.zip tps)).tenv = [] →
-          DataTruthSound Gs (S.at (tparams.zip tps)) M (inlineCtx Γ ps es) O Ps E G P env' ∧
-          RefTruthSound Gs (rfm (S.at (tparams.zip tps))) (inlineCtx Γ ps es) O Ps E G P env') ∧
-        LowSound Gs (S.at (tparams.zip tps)) (inlineCtx Γ ps es) O Ps E G P env')
+        TruthSound Gs (S.scope (some tps) tparams) (inlineCtx Γ ps es) O Ps E G P env' ∧
+        ((S.scope (some tps) tparams).baseTy = true →
+          DataTruthSound Gs (S.scope (some tps) tparams) M (inlineCtx Γ ps es) O Ps E G P env' ∧
+          RefTruthSound Gs (rfm (S.scope (some tps) tparams)) (inlineCtx Γ ps es) O Ps E G P env') ∧
+        LowSound Gs (S.scope (some tps) tparams) (inlineCtx Γ ps es) O Ps E G P env')
     (hbl : ∀ e, bl e = true → ∀ (fuel : Int) (E : Env) v,
       feval Gs O Ps fuel E e = .Ok v → ∃ b, v = .BoolV b) :
     CallRefSound Gs (callRc lc M rfm bl n hint mt) S Γ O Ps env G P env' := by
@@ -583,7 +582,6 @@ theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps
   · unfold lowerForallD at h
     split at h
     · next hnr =>
-      simp only [List.isEmpty_iff] at hnr
       split at h
       · next ps' ks hdp =>
         obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
@@ -591,7 +589,7 @@ theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps
           (atK_lowers (fun _ _ h => lower_lowers n h) hb') m hb
       · cases h
     · cases h
-  · exact splitRf_sound (S := S.at (tparams.zip tps)) hO hpf hCS' (fun h0 => (hDR h0).1) (tenvRf_sound fun h0 => (hDR h0).2) hL' hTW
+  · exact splitRf_sound (S := S.scope (some tps) tparams) hO hpf hCS' (fun h0 => (hDR h0).1) (tenvRf_sound fun h0 => (hDR h0).2) hL' hTW
       hbl qs b xs q h m hb
 
 end

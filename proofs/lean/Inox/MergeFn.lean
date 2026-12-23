@@ -70,12 +70,6 @@ def κ : Value → Value
   | .ADTV c _ [.IntV i] => .ADTV c [] [.IntV i]
   | v => v
 
-theorem κ_prim {v : Value} (h : IsPrim v = true) : κ v = v := by
-  cases v <;> simp_all [IsPrim, κ]
-
-theorem κ_adt {c : Id} {tps : List Ty} {i : Int} : κ (.ADTV c tps [.IntV i]) = .ADTV c [] [.IntV i] :=
-  rfl
-
 theorem keyV_adt {c : Id} {d : Id × Id} {tps : List Ty} {i : Int} : KeyV (.wrap d) (.ADTV c tps [.IntV i]) :=
   ⟨c, tps, i, rfl⟩
 
@@ -751,11 +745,6 @@ theorem hasV_key (hw : WrapData D k) {v : Value} (h : HasV D v (.ADTType k [])) 
   | [.BVV _ _ _], h | [.FPV _ _ _], h | [.RoundingModeV _], h | [.GenericV _ _], h | [.TupleV _], h
   | [.ClosureV _ _ _], h | [.SetV _ _], h | [.BagV _ _], h | [.MapV _ _ _ _], h
   | [.ADTV _ _ _], h => simp [HasVs, HasV] at h
-
-theorem keyV_of_hasV {c0 : Id × Id} (hw : WrapData D k) {v : Value} (h : HasV D v (.ADTType k [])) :
-    KeyV (.wrap c0) v ∧ κ v = v := by
-  obtain ⟨c, i, rfl, -⟩ := hasV_key hw h
-  exact ⟨keyV_adt, rfl⟩
 
 theorem trV_key_iff (hD : DataOk D) {K : Ty} (hk : MergeKeyD D K) {a b : Value}
     (ha : HasV D a K) (hb : HasV D b K) :

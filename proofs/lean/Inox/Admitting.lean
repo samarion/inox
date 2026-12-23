@@ -582,24 +582,6 @@ theorem admitting_respects : (admitting a).Respects := by
         (.inr (.step (.assumption_fails hpq)))⟩
   · left; simpa using hpq
 
-/-- The oracle answers the questions about a program in which it admits every closure as the
-oracle that the theorems about certificates are stated with. -/
-theorem admitting_answer_intended {P : Program} (hP : ∀ t v, a P t v = true) {q : Question}
-    (hq : q.program = P) : (admitting a).answer q = Oracle.intended.extVariant.answer q :=
-  (detC_withAdmits_typingDet ha).extVariant_congr (Oracle.intended_typingWF P).toTypingDet
-    (Oracle.soundRest_withAnswers (Oracle.withAdmits_soundRest Oracle.base_soundRest) _)
-    Oracle.intended_sound.toSoundRest
-    (funext fun t => funext fun v => (hP t v).trans (Oracle.intended_admits P t v).symm)
-    hq
-
-/-- The oracle answers the questions about a program as any other that admits the same closures
-there and has the same properties, but possibly the extensional equalities that aren't
-determined. -/
-theorem admitting_answer {O : Oracle} (hO : O.Sound) (hT : O.TypingDet) {P : Program}
-    (hP : a P = O.admits P) {q : Question} (hq : q.program = P) (hx : q.IsExt → O.WFC q) :
-    (admitting a).answer q = O.answer q :=
-  (hT.answer_congr (admitting_typingDet ha) hO.toSoundRest admitting_soundRest hP.symm hq hx).symm
-
 end
 
 end Inox.Semantics

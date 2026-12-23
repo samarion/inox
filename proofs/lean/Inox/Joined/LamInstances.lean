@@ -80,8 +80,8 @@ theorem lamGt_ok (R : InputRead) (b : Expr) : instances_ok R.program (lamGt R b)
   · exact instances_ok_of_gtOkB (by assumption)
   · simp [instances_ok]
 
-/-- The expression `e`, a lambda or lets around one, names no type parameter and only variables of
-`Γ`, and it type checks at `T` without refinements, with the instances of the functions that it
+/-- The expression `e`, a lambda or lets around one, names only variables of `Γ`, and it type
+checks at `T` without refinements, with the instances of the functions that it
 calls (`lamGt`), where the variables of `Γ` have their types, erased: its values in environments
 of values of the same codes are then function values of `T` of the same code (`let_val`). Where the
 classes go by results, it has the same results in environments of values of one class (`sameB`). -/

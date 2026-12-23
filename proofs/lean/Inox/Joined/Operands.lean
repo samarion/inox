@@ -141,7 +141,7 @@ def xTy (R : InputRead) (L : Link) : LK → Option Ty :=
 `extTy` over which no quantifier of the query quantifies. -/
 def xFn [ByResults] (R : InputRead) (L : Link) (g : Id) (U : Ty) : Bool :=
   isArrow (kindTy R L (.code g)) && extTy R.program (erase (kindTy R L (.code g))) &&
-    !L.qfTy (erase (kindTy R L (.code g))) &&
+    !L.jfTy (erase (kindTy R L (.code g))) &&
     tyEq 100 U (erase (kindTy R L (.code g)))
 
 /-- The instance `i` is one of `S`, of the sort `s` at the type arguments `tps`. -/
@@ -197,7 +197,7 @@ where
   /-- The operand is of the type `T` of function values of `extTy`, over which no quantifier of the
   query quantifies: the codes of these are those of one class each. -/
   fnTyOk (T : Ty) : Bool :=
-    isArrow T && extTy R.program (erase T) && !L.qfTy (erase T) && opTyped R L Γ Δ a T
+    isArrow T && extTy R.program (erase T) && !L.jfTy (erase T) && opTyped R L Γ Δ a T
 
 /-- `fkE`, or `fkE` of the renaming of the parameters of a lambda that the link names, where the
 lambda type checks at the type of the kind. -/

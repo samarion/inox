@@ -464,26 +464,6 @@ theorem erase_all_mem : ∀ {Vs : List Ty} {U : Ty}, U ∈ erase_all Vs → ∃ 
     · obtain ⟨W, hW, rfl⟩ := erase_all_mem h
       exact ⟨W, by simp [hW], rfl⟩
 
-theorem sortTargs_argTys (L : Link) (i : Id) : argTys (L.sortTargs i) = true := by
-  unfold Link.sortTargs
-  split
-  · split
-    · assumption
-    · split
-      · assumption
-      · rfl
-  · rfl
-
-theorem lookup_zip_mem' : ∀ {tps : List Id} {Us : List Ty} {a : Id} {U : Ty},
-    (tps.zip Us).lookup a = some U → U ∈ Us
-  | [], _, _, _, h => by simp at h
-  | _ :: _, [], _, _, h => by simp at h
-  | b :: tps, V :: Us, a, U, h => by
-    simp only [List.zip_cons_cons, List.lookup_cons] at h
-    split at h
-    · cases h; simp
-    · exact List.mem_cons_of_mem _ (lookup_zip_mem' h)
-
 theorem fieldPair_nfn {F : List FunDef} {M : List (Id × List Ty × Id)} : ∀ {T T' : Ty},
     fieldPair F M T T' = true → isFnTy T = false
   | .RefinementType _ T _, T', h => by
@@ -596,9 +576,11 @@ theorem fieldPair_adt {F : List FunDef} {s : Id} {Ts : List Ty} {T' : Ty}
     | cons _ _ => simp [fieldPair] at h
   | _ => simp [fieldPair] at h
 
-theorem resolve_argTys (hO : O.Sound) (tenv : List TypeBinding) {Ts : List Ty}
-    (h : argTys Ts = true) : O.resolve_all tenv Ts = Ts :=
-  Inox.Lowered.resolve_all_closed hO tenv (argTys_closed h)
+/-- Type arguments of `argTys` resolve to themselves at the top of the input, where no type
+binding binds their type parameters. -/
+theorem resolve_argTys (hO : O.Sound) {Ts : List Ty}
+    (h : argTys Ts = true) : O.resolve_all [] Ts = Ts :=
+  Inox.Lowered.resolve_all_unbound_nil hO (argTys_unbound h)
 
 theorem lookup_bind (hO : O.Sound) (tenv : List TypeBinding) (a : Id) :
     ∀ (tps : List Id) (args : List Ty),
@@ -1373,7 +1355,7 @@ theorem up_inv (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : 
   obtain ⟨a, b, c, -⟩ := up_entry (C := C) (Cd := Cd) (CT := CT) hO hTW hTQ
     (up_typed hO hTW hTQ hM (fun _ _ _ _ _ _ _ => hCd _) (fun _ _ _ _ _ _ _ => hrep _ _ _) (sizeOf v))
     (Nat.lt_succ_self _) (E := E) (args := Ts) hc (fun _ _ _ _ _ => hrep _ _ _)
-    (by rw [hE]; exact resolve_argTys hO [] ha) h
+    (by rw [hE]; exact resolve_argTys hO ha) h
   refine ⟨fun hi => a fun f hf => ?_, b, c (hCd _)⟩
   rw [hf0] at hf; cases hf
   rw [hE]; exact hi
