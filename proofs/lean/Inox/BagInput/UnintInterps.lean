@@ -125,10 +125,16 @@ def unintCallOk (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : Input
         (encTys C.names ts).all (argTyOk Re.ctors Re.sorts))
   | _ => false
 
+/-- The bases of the types of results of contracts next to uninterpreted functions: those of
+`bagBaseCheck`, and types without refinements of `foPosTyCheck`, with the sorts `F`, and their
+encodings. -/
+def resultBaseCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (T T' : Ty) (k : Kind) : Bool :=
+  bagBaseCheck C T T' k || tyEq (erase T) T && tyEq T' (encTy C.names T) && foPosTyCheck C F C.elems T k
+
 /-- Whether the uninterpreted functions of the encoded input are those of merges of maps, whose
 interpretations are typed, and the ones of the coverage, whose encodings are (`unintCallOk`). -/
 def unintInterpsCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : InputRead) : Bool :=
-  Re.contracts.all (keepContract C R0 Re true) && typesBelow C C.elems && unintsAtCheck C R0 &&
+  Re.contracts.all (keepContract C R0 Re (some (resultBaseCheck C F))) && typesBelow C C.elems && unintsAtCheck C R0 &&
     C.sig.unint.all (fun u => Re.unintTys.any fun p => p.1 == u.1 && p.2.1.isEmpty) &&
     Re.unintTys.all (fun p => !p.2.1.isEmpty ||
       C.sig.unint.any (fun u => u.1 == p.1) && unintCallOk C F R0 Re p.1 p.2.2) &&
@@ -377,10 +383,20 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     have r0 := Inox.Bridge.resolve_empty hO1
     exact contractsHold_of_keep (sigOf_extends hfa) hB (sigOk_sound hok.1)
       (funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) hF hU) (encOracle_respects hO hTW hR hne) hT1 hcov
-      (fun _ => ⟨plain, hk.keeps, fun t k ha hb he => by
-        have := hk.plain C.elems [] [] hcov t k (.base ha hb trivial) he
-        rwa [r0] at this, own_of_check (sigOfCheck_sound hc).1 hbl hB hfx how,
-        elems_of_check hO1 hT1 hok h hi' hc hbl hel⟩)
+      (fun b hb => by
+        cases hb
+        have hown := own_of_check (sigOfCheck_sound hc).1 hbl hB hfx how
+        refine ⟨plain, ⟨hk.keeps, fun t k ha hb he => by
+          have := hk.plain C.elems [] [] hcov t k (.base ha hb trivial) he
+          rwa [r0] at this, hown, elems_of_check hO1 hT1 hok h hi' hc hbl hel⟩, fun T T' k hr => ?_⟩
+        simp only [resultBaseCheck, Bool.or_eq_true, Bool.and_eq_true] at hr
+        rcases hr with hr | ⟨⟨h1, h2⟩, h3⟩
+        · exact bagBaseCheck_sound (sigOf_extends hfa) hown T T' k hr
+        · have he := tyEq_eq h1
+          obtain ⟨-, hp, -⟩ := foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hk
+            htb hcov hD h3 he
+          rw [r0] at hp
+          exact .inr (.inr ⟨he, tyEq_eq h2, hp⟩))
       (contractsHold_congr (encOracle_sameAt hO hTW hR hne) hty1 hit.1) hcon
   · have h1 := hun _ hm
     simp only [List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.any_eq_true,

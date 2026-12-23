@@ -122,38 +122,43 @@ theorem keeps_result {plain : Ty → Prop} (hO : O.Sound) (hTW : O.Answered)
 
 /-! ## The bases of the types of results -/
 
-/-- The bases of the types of results: those of `PureBase`, and those of `ArgBase` whose bags hold
-elements of `OwnedC`. -/
-def ResBase (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop) (T0 : Nat → Ty)
-    (S : Sig) (Te : Nat → Ty → Prop) (T T' : Ty) (k : Kind) : Prop :=
-  PureBase S T T' k ∨ (ArgBase S N Te T T' k ∧ BagsOf (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) T)
+/-- The bases of the types of results: those of `PureBase`, those of `ArgBase` whose bags hold
+elements of `OwnedC`, and types without refinements whose values have encodings (`EncPos`). -/
+def ResBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (Te : Nat → Ty → Prop) (T T' : Ty)
+    (k : Kind) : Prop :=
+  PureBase S T T' k ∨ (ArgBase S N Te T T' k ∧ BagsOf (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) T) ∨
+    (erase T = T ∧ T' = encTy N T ∧ EncPos O Ps P N R E T0 S T k)
+
+theorem plain_post {T : Ty} (he : erase T = T) (b : Expr) : postBody T b = b ∧ postBody (encTy N T) b = b := by
+  have he' : erase (encTy N T) = encTy N T := by rw [erase_enc, he]
+  generalize encTy N T = T' at he'
+  refine ⟨?_, ?_⟩
+  · cases T with
+    | RefinementType y t q => exact absurd he (erase_ne _ _ _ _)
+    | _ => rfl
+  · cases T' with
+    | RefinementType y t q => exact absurd he' (erase_ne _ _ _ _)
+    | _ => rfl
 
 theorem resBase_post {Te : Nat → Ty → Prop} :
-    ∀ T T' k, ResBase O P N R T0 S Te T T' k → ∀ b, postBody T b = b ∧ postBody T' b = b
+    ∀ T T' k, ResBase O Ps P N R E T0 S Te T T' k → ∀ b, postBody T b = b ∧ postBody T' b = b
   | T, T', k, .inl h, b => pureBase_post T T' k h b
-  | T, _, _, .inr ⟨⟨_, he, rfl⟩, _⟩, b => by
-    have he' : erase (encTy N T) = encTy N T := by rw [erase_enc, he]
-    generalize encTy N T = T' at he'
-    refine ⟨?_, ?_⟩
-    · cases T with
-      | RefinementType y t q => exact absurd he (erase_ne _ _ _ _)
-      | _ => rfl
-    · cases T' with
-      | RefinementType y t q => exact absurd he' (erase_ne _ _ _ _)
-      | _ => rfl
+  | _, _, _, .inr (.inl ⟨⟨_, he, rfl⟩, _⟩), b => plain_post he b
+  | _, _, _, .inr (.inr ⟨he, rfl, _⟩), b => plain_post he b
 
 /-- The values of the encoded program of the bases of `ResBase` that relate to values of the input of
 these types and are equivalent to admissible ones are of their types, where elements of the types
 of quantifiers are where they are admissible (`he`). -/
 theorem resBase_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
-    {Te : Nat → Ty → Prop} (hTe : TysAt O N Te T0 [] [])
+    (hTW : O.Answered) {Te : Nat → Ty → Prop} (hTe : TysAt O N Te T0 [] [])
     (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       ValChecks O P gt (encTy N (T0 i)) v' → O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true) :
-    ∀ T T' k vars vars' v v' w, ResBase O P N R T0 S Te T T' k → Rel O P N R E T0 S k v v' →
+    ∀ T T' k vars vars' v v' w, ResBase O Ps P N R E T0 S Te T T' k → Rel O P N R E T0 S k v v' →
       equiv_value v' w = true → admissible O P (O.lambdas P) T' w = true →
       O.has_type Ps (.Env [] vars) v T = true → O.has_type P (.Env [] vars') v' T' = true
   | T, T', k, vars, vars', v, v', _, .inl h, hr, _, _, hv => pureBase_pair hB hSo hF T T' k vars vars' v v' h hr hv
-  | T, _, k, vars, vars', v, v', w, .inr ⟨⟨h, he', rfl⟩, ho⟩, hr, hw, ha, hv => by
+  | T, _, k, vars, vars', v, v', w, .inr (.inl ⟨⟨h, he', rfl⟩, ho⟩), hr, hw, ha, hv => by
     have hO := hB.sound
     have a := arg_pairC hB hSo hF.2.2.2 hTe he h ho
     simp only [Inox.Bridge.resolve_empty hO, erase_enc, he'] at a
@@ -162,10 +167,13 @@ theorem resBase_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) 
     exact a gt vars vars' v v' hr hv (by
       rw [Inox.Bridge.resolve_empty hO, erase_enc, he']
       exact ⟨L, w', Inox.Equivalent.eqv_trans hw hw', hc⟩)
+  | T, _, k, vars, vars', v, v', w, .inr (.inr ⟨_, rfl, hp⟩), hr, hw, ha, hv => by
+    have := hp.pair vars vars' v w ⟨⟨v', hr, hw⟩, ha⟩ hv
+    rwa [← has_type_varsEV hTW (varsEV_refl vars') hw] at this
 
 /-! ## The contracts that the encoded input keeps -/
 
-/-- What the contracts whose results have bags take of the encoded program `P`: evaluation keeps
+/-- What the contracts whose results have bags or functions take of the encoded program `P`: evaluation keeps
 closures admissible there (`Keeps`), at the encodings of the types of compared arguments whose bags
 hold elements of `OwnedC`, the elements of `own` are of `OwnedC`, the elements of the types of
 quantifiers are of their types where they are admissible. -/
@@ -183,21 +191,21 @@ end
 section
 variable {O : Oracle}
 
-/-- The bases of `resBaseCheck` are of `ResBase`. -/
-theorem resBaseCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
+/-- The bases of `bagBaseCheck` are of `ResBase`. -/
+theorem bagBaseCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
     {ta : Id → List Ty → Bool} {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)}
-    {fl tot : Id → List Nat → Bool} (hX : C.sig.sig.Extends ek fa ta qt fu fl tot) {P : Program}
-    {R : Nat → Value → Value → Prop} {T0 : Nat → Ty} (hown : ∀ i ∈ C.own, OwnedC O P C.names R T0 i) :
-    ∀ T T' k, resBaseCheck C true T T' k = true →
-      ResBase O P C.names R T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf C.elems) T T' k := by
+    {fl tot : Id → List Nat → Bool} (hX : C.sig.sig.Extends ek fa ta qt fu fl tot) {Ps P : Program}
+    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
+    (hown : ∀ i ∈ C.own, OwnedC O P C.names R T0 i) :
+    ∀ T T' k, bagBaseCheck C T T' k = true →
+      ResBase O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf C.elems) T T' k := by
   intro T T' k h
-  simp only [resBaseCheck, Bool.or_eq_true, Bool.true_and, Bool.and_eq_true] at h
-  rcases h with h | ⟨h1, h2⟩
-  · exact .inl (pureBaseCheck_sound T T' k h)
-  · exact .inr ⟨argBaseCheck_sound hX T T' k h1, bagsOfCheck_sound hown _ (Nat.lt_succ_self _) h2⟩
+  simp only [bagBaseCheck, Bool.and_eq_true] at h
+  exact .inr (.inl ⟨argBaseCheck_sound hX T T' k h.1, bagsOfCheck_sound hown _ (Nat.lt_succ_self _) h.2⟩)
 
 /-- **The contracts that the encoded input keeps hold** where those of the input do: each is that of a
-contract of the input (`contract_enc_core`). Those whose results have bags (`adm`) take `ResKeeps`. -/
+contract of the input (`contract_enc_core`). Those of the bases of `rb` take `ResKeeps`, and that these
+are of `ResBase`. -/
 theorem keepContract_holds {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
     {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
@@ -206,11 +214,13 @@ theorem keepContract_holds {C : Coverage} {R0 Re : InputRead} {R : Nat → Value
     (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
     (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok)
     (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)) (hR : O.Respects) (hTW : O.Answered)
-    (hTe : TysAt O C.names (TeOf C.elems) T0 [] []) {adm : Bool}
-    (hK : adm = true → ∃ plain, ResKeeps O R0.program Re.program C.names R T0
-      (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf C.elems) C.own plain)
+    (hTe : TysAt O C.names (TeOf C.elems) T0 [] []) {rb : Option (Ty → Ty → Kind → Bool)}
+    (hK : ∀ b, rb = some b → ∃ plain, ResKeeps O R0.program Re.program C.names R T0
+      (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf C.elems) C.own plain ∧
+      ∀ T T' k, b T T' k = true → ResBase O R0.program Re.program C.names R E T0
+        (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf C.elems) T T' k)
     (hR0 : R0.ContractsHold O) {c' : Contract}
-    (hk : keepContract C R0 Re adm c' = true) : ContractAt O Re.program Re.total c' [] := by
+    (hk : keepContract C R0 Re rb c' = true) : ContractAt O Re.program Re.total c' [] := by
   simp only [keepContract, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff, List.any_eq_true,
     beq_iff_eq] at hk
   obtain ⟨⟨⟨⟨⟨htf, has⟩, htot⟩, hc0'⟩, harg⟩, c, hc, h⟩ := hk
@@ -227,15 +237,20 @@ theorem keepContract_holds {C : Coverage} {R0 Re : InputRead} {R : Nat → Value
     have hpo := paramsEncCheck_sound hX [] _ _ _ hpc
     have hn : (fun x => ([] : List (Id × Kind)).lookup x) = fun _ => none := rfl
     rw [hn] at hpo
-    rcases hrc with hrc | ⟨⟨hadm, hrc⟩, hkc⟩
+    rcases hrc with hrc | hrc
     · exact contract_enc_bags (c := ⟨f, [], ps, U, b⟩) (c' := ⟨f, [], ps', U', b'⟩) hB hSo hF ⟨htf, has⟩ hR hTW
         rfl rfl (hX.funs _ _ _ hfun) (hX.total _ _ htf1) rfl hcmp (funBodyIs_sound hlS) (funBodyIs_sound hlP)
         hids hnb hTe0 pureBase_post hpo
         (refsEncCheck_sound hX pureBaseCheck_sound _ _ _ (Nat.lt_succ_self _) hrc)
         (argBase_back hB hSo hF hTe) (pureBase_pair hB hSo hF) (fun h => by simpa [h] using htot)
         (hR0 _ hc [] rfl harg)
-    · subst hadm
-      obtain ⟨plain, hRK⟩ := hK rfl
+    · split at hrc
+      swap
+      · cases hrc
+      next bc =>
+      simp only [Bool.and_eq_true] at hrc
+      obtain ⟨hrc, hkc⟩ := hrc
+      obtain ⟨plain, hRK, hrb⟩ := hK _ rfl
       have hO := hB.sound
       simp only [keepsCheck, Bool.and_eq_true] at hkc
       obtain ⟨⟨⟨⟨⟨hq1, hq2⟩, hat⟩, hbo⟩, hpu⟩, hty⟩ := hkc
@@ -253,18 +268,21 @@ theorem keepContract_holds {C : Coverage} {R0 Re : InputRead} {R : Nat → Value
       exact contract_enc_core (c := ⟨f, [], ps, U, b⟩) (c' := ⟨f, [], ps', U', b'⟩) hB hSo hF ⟨htf, has⟩ hR hTW
         rfl rfl (hX.funs _ _ _ hfun) (hX.total _ _ htf1) rfl hcmp (funBodyIs_sound hlS) (funBodyIs_sound hlP)
         hids hnb hTe0 resBase_post hpo
-        (refsEncCheck_sound hX (resBaseCheck_sound hX hRK.own) _ _ _ (Nat.lt_succ_self _) hrc)
+        (refsEncCheck_sound hX (fun T T' k h => by
+          rcases Bool.or_eq_true _ _ ▸ h with h | h
+          · exact .inl (pureBaseCheck_sound T T' k h)
+          · exact hrb T T' k h) _ _ _ (Nat.lt_succ_self _) hrc)
         (argBase_back hB hSo hF hTe)
         (A := fun T w => admissible O Re.program (O.lambdas Re.program) T w = true)
         (fun y T q w h => by rwa [admissible_erase (u := T) (erase_refinement y T q)] at h)
         (keeps_result hO hTW hRK.keeps (c := ⟨f, [], ps, U, b⟩) (c' := ⟨f, [], ps', U', b'⟩)
           (fun T T' k ⟨_, he, e⟩ => by rw [e, erase_enc, he]) hpo hq hpl hpu hty')
-        (resBase_pair hB hSo hF hTe hRK.elems) (fun h => by simpa [h] using htot)
+        (resBase_pair hB hSo hF hTW hTe hRK.elems) (fun h => by simpa [h] using htot)
         (hR0 _ hc [] rfl harg)
   · cases hm
 
-theorem keepContract_tparams {C : Coverage} {R0 Re : InputRead} {adm : Bool} {c : Contract}
-    (h : keepContract C R0 Re adm c = true) : c.tparams = [] := by
+theorem keepContract_tparams {C : Coverage} {R0 Re : InputRead} {rb : Option (Ty → Ty → Kind → Bool)}
+    {c : Contract} (h : keepContract C R0 Re rb c = true) : c.tparams = [] := by
   simp only [keepContract, Bool.and_eq_true, List.isEmpty_iff] at h
   exact h.1.1.2
 
@@ -278,10 +296,12 @@ theorem contractsHold_of_keep {C : Coverage} {R0 Re : InputRead} {R : Nat → Va
     (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
     (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok)
     (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)) (hR : O.Respects) (hTW : O.Answered)
-    (hTe : TysAt O C.names (TeOf C.elems) T0 [] []) {adm : Bool}
-    (hK : adm = true → ∃ plain, ResKeeps O R0.program Re.program C.names R T0
-      (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf C.elems) C.own plain)
-    (hR0 : R0.ContractsHold O) (hall : Re.contracts.all (keepContract C R0 Re adm) = true) :
+    (hTe : TysAt O C.names (TeOf C.elems) T0 [] []) {rb : Option (Ty → Ty → Kind → Bool)}
+    (hK : ∀ b, rb = some b → ∃ plain, ResKeeps O R0.program Re.program C.names R T0
+      (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf C.elems) C.own plain ∧
+      ∀ T T' k, b T T' k = true → ResBase O R0.program Re.program C.names R E T0
+        (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf C.elems) T T' k)
+    (hR0 : R0.ContractsHold O) (hall : Re.contracts.all (keepContract C R0 Re rb) = true) :
     Re.ContractsHold O := by
   intro c hc θ hl _
   have hk := List.all_eq_true.1 hall c hc
