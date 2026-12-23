@@ -18,6 +18,8 @@ import Inox.Joined.LamInstances
 import Inox.Joined.ScopedTyping
 import Inox.Joined.BodySteps
 import Inox.Joined.PlainSorts
+import Inox.Joined.KeyTypes
+import Inox.Joined.TcvOfTyped
 
 namespace Inox.Joined
 
@@ -4924,13 +4926,23 @@ applies (`LSig.gfn`), or that nothing applies, where there is none. -/
 def guardedFn (S : LSig) (T : Ty) : Option (Ty × LK) :=
   if isFnTy T then some (.IntegerType, ((S.gfn T).map LK.code).getD .any) else none
 
+/-- The typing symbol `g` of `tys` is one of the type `T`, at the kind of its values that `ge`
+gives. -/
+def elemGuard (tys : List (Id × LK × Ty)) (T : Ty) (ge : Ty → Option (Ty × LK)) (g : Id) : Bool :=
+  match tys.find? (·.1 == g), ge T with
+  | some (_, k, T'), some (_, k') => k.eqB k' && Inox.Lowered.tyEq 100 T' T
+  | _, _ => false
+
 /-- The parameter of the type `T` of a quantifier of the input, under the name `x`, as the query
 has it, with its kind and the typing symbol that guards it: at the sort that `T` is lowered to
-(`guardedSort`, `guardedTup`, `guardedFn`, `guardedColl`), guarded, where `γ` has a typing symbol of `T` for `x`, or as
-`dataParam` has it, without a guard. -/
+(`ge`, for the types of elements, or `guardedSort`, `guardedTup`, `guardedFn`, `guardedColl`),
+guarded, where `γ` has a typing symbol of `T` for `x`, or as `dataParam` has it, without a guard. -/
 def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
-    (μ : List (Ty × Id)) (qd : Id → Bool) (γ : List (Id × Id)) (x : Id) (T : Ty) :
+    (μ : List (Ty × Id)) (qd : Id → Bool) (ge : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (x : Id) (T : Ty) :
     Option (Param × LK × Option Id) :=
+  match γ.find? fun e => e.1 == x && elemGuard tys T ge e.2, ge T with
+  | some (_, g), some (T', k) => if closedIn 100 [] T then some (.Param x T', k, some g) else none
+  | _, _ =>
   match γ.find? fun e => e.1 == x && tyGuard tys T e.2 with
   | some (_, g) =>
     if closedIn 100 [] T then
@@ -4944,11 +4956,11 @@ def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × 
 
 /-- `guardedParam` of each parameter. -/
 def guardedParams (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
-    (μ : List (Ty × Id)) (qd : Id → Bool) (γ : List (Id × Id)) :
+    (μ : List (Ty × Id)) (qd : Id → Bool) (ge : Ty → Option (Ty × LK)) (γ : List (Id × Id)) :
     List Param → List Id → Option (List Param × List LK × List (Option Id))
   | [], [] => some ([], [], [])
   | .Param _ T :: ps, x :: xs =>
-    match guardedParam S M tys μ qd γ x T, guardedParams S M tys μ qd γ ps xs with
+    match guardedParam S M tys μ qd ge γ x T, guardedParams S M tys μ qd ge γ ps xs with
     | some (p, k, g), some (ps', ks, gs) => some (p :: ps', k :: ks, g :: gs)
     | _, _ => none
   | _, _ => none
@@ -4965,11 +4977,11 @@ as Inox states a quantifier over refinements, or over datatypes with refined fie
 invariants (`lowerForallR` guards one over a refinement of the integers by its predicates instead).
 The parameters without a typing symbol in the query (`γ`) are those that `lowerForallD` allows. -/
 def lowerForallG (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
-    (tys : List (Id × LK × Ty)) (μ : List (Ty × Id)) (qd : Id → Bool) (γ : List (Id × Id))
-    (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) :
+    (tys : List (Id × LK × Ty)) (μ : List (Ty × Id)) (qd : Id → Bool)
+    (ge : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) :
     Option Expr :=
   if S.urefs.isEmpty && S.tenv.isEmpty then
-    match guardedParams S M tys μ qd γ ps xs with
+    match guardedParams S M tys μ qd ge γ ps xs with
     | some (ps', ks, gs) =>
       if (guardsE (param_ids ps') gs).isEmpty || !decide (param_ids ps').Nodup then none
       else (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b) .prim).map
@@ -5094,6 +5106,30 @@ def guardedSorts (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Bool :=
   let S := plainDatas (dataOf r)
   qdOf R r L s && S.contains s && S.all (plainData (dataOf r) S)
 
+/-- The datatypes of the elements of the parameters that typing symbols guard: those of `elemData`
+whose values Inox types as `OfTy` does, matched with a sort of `guardedSorts` that `lowM` pairs with
+them. -/
+def Link.guardData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) : Bool :=
+  L.elemData R s && tcvTy R.sorts (tcvSorts R.ctors R.sorts) (.ADTType s []) &&
+    guardedSorts R r L (lowData L.μ s) && (lowM R r L).any fun (s0, Ts, s') =>
+      s0 == s && Ts.isEmpty && s' == lowData L.μ s
+
+/-- The sort of a parameter of a type `T` of elements (`ekOf`) whose values a typing symbol guards,
+and the kind of these values: the type that `T` is lowered to (`lowTy`), whose values the program of
+the query types with an answer, as its datatypes have fields refined only by predicates of
+`PureExpr`. -/
+def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
+  let D := dataOf r
+  let A := lowTy L.τs L.μ T
+  match ekOf L.τ (L.guardData R r) T with
+  | some k =>
+    if ekTyOk D L.τ L.τs L.μ T && mapKeysOk L.τs (fun _ => false) T &&
+        Inox.Bridge.fieldTyN (Inox.Bridge.simpleNames D) A &&
+        (L.refinements R).all (fun r => Inox.Input.pureExprCheck r.2.2.1 r.2.2.2) &&
+        Inox.Bridge.simpleDataN (Inox.Bridge.simpleNames D) D && foDataCheck D
+    then some (A, k) else none
+  | none => none
+
 /-- `lowerOkWBy` with quantifiers over refinements guarded by their predicates (`lowerForallR`),
 or, where the query guards quantifiers by typing symbols, by those of the types of their
 parameters (`lowerForallG`). -/
@@ -5102,7 +5138,7 @@ def lowerOkW (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty
   lowerOkWBy (fun S => lowerForallR S L.lamCode 1000) R L M q' ||
     (let γ := guardCalls 100 q'
      !γ.isEmpty && lowerOkWBy (fun S => orRf
-      (lowerForallG S L.lamCode M L.tys L.μ (guardedSorts R r L) γ 1000)
+      (lowerForallG S L.lamCode M L.tys L.μ (guardedSorts R r L) (L.guardElem R r) γ 1000)
       (lowerForallR S L.lamCode 1000)) R L M q')
 
 /-- The conjunct `c` is the predicate of one of the refinements of the type `T` (`refsOf`), with
