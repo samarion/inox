@@ -1289,6 +1289,9 @@ where the input does (`lowers_stuck`) -/
   /-- The function that applies the codes of the function values of a type, for the parameters that a
   typing symbol guards. -/
   gfn : Ty → Option Id := fun _ => none
+  /-- the function that applies the codes of the function values of a type without refinements, which
+  the elements of sets and the keys and values of maps of the type are lowered to (`kindOfTy`) -/
+  cfn : Ty → Option Id := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
@@ -3679,6 +3682,7 @@ def kindOfTy (S : LSig) : Ty → Option LK
   | .MapType A B => (kindOfTy S A).bind fun k => (kindOfTy S B).map
       (.mmap (closedErase A) (closedErase B) k)
   | .RefinementType _ U _ => kindOfTy S U
+  | .FunctionType Ts U => (S.cfn (erase (.FunctionType Ts U))).map .code
   | _ => none
 /-- `kindOfTy` of each type. -/
 def kindsOfTys (S : LSig) : List Ty → Option (List LK)

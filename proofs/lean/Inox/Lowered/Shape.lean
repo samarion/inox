@@ -12,7 +12,7 @@ import all Inox.Semantics
 The lowering gives the operations on primitive values the kind of any primitive value. A lambda
 captures a parameter of a function at the kind of the type of the parameter, so that the arguments of
 the calls of the function are of that kind: `shapeK` gives the kind of the Booleans, of the strings and
-of the unsigned bit-vectors that operations give. `Lowered/ShapeSound.lean` proves that values are of
+of the bit-vectors that operations give. `Lowered/ShapeSound.lean` proves that values are of
 this kind.
 -/
 
@@ -20,30 +20,33 @@ namespace Inox.Lowered
 
 open Inox.Semantics
 
-/-- The width of the unsigned bit-vector that `e` gives, where it has a value, with the variables
-of the kinds of `Γ`. -/
-def bvShape (Γ : Id → Option (Expr × LK)) : Expr → Option Int
+/-- The signedness and the width of the bit-vector that `e` gives, where it has a value, with the
+variables of the kinds of `Γ`. -/
+def bvShape (Γ : Id → Option (Expr × LK)) : Expr → Option (Bool × Int)
   | .Variable x => match Γ x with
-    | some (_, .bv false w) => some w
+    | some (_, .bv s w) => some (s, w)
+    | some (_, .sbv w) => some (true, w)
     | _ => none
-  | .BVLiteral false w x => if 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat then some w else none
-  | .IntToBV w false _ => if 0 < w then some w else none
+  | .BVLiteral s w x => if 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat then some (s, w) else none
+  | .IntToBV w s _ => if 0 < w then some (s, w) else none
+  | .BVUnsignedToSigned a => (bvShape Γ a).map fun p => (true, p.2)
+  | .BVSignedToUnsigned a => (bvShape Γ a).map fun p => (false, p.2)
   | .BVNarrowingCast a w | .BVWideningCast a w =>
-    if 0 < w then (bvShape Γ a).map fun _ => w else none
+    if 0 < w then (bvShape Γ a).map fun p => (p.1, w) else none
   | .IfExpr _ a b | .BVAnd a b | .BVOr a b | .BVXor a b => match bvShape Γ a, bvShape Γ b with
-    | some w, some w' => if w = w' then some w else none
+    | some p, some p' => if p = p' then some p else none
     | _, _ => none
   | .Plus a _ | .Minus a _ | .Times a _ | .Division a _ | .Remainder a _ | .Modulo a _
   | .UMinus a | .BVNot a | .BVShiftLeft a _ | .BVAShiftRight a _ | .BVLShiftRight a _ => bvShape Γ a
   | _ => none
 
 /-- The kind of the value of `e`, where it has one, as its operation gives it: the Booleans, the
-strings for a string, or the unsigned bit-vectors of one width. -/
+strings for a string, or the bit-vectors of one signedness and width. -/
 def shapeK (Γ : Id → Option (Expr × LK)) : Expr → Option LK
   | .And _ | .Or _ | .Implies _ _ | .Not _ | .Equals _ _ | .IsConstructor _ _ | .LessThan _ _
   | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .ElementOfSet _ _ => some .bool
   | .StringLiteral cs => if cs.all fun c => decide (0 ≤ c ∧ c < 196608) then some .str else none
-  | e => (bvShape Γ e).map (.bv false)
+  | e => (bvShape Γ e).map fun p => .bv p.1 p.2
 
 /-- The lowering of kind `k'` of what is lowered to `a` of kind `k`: `a` itself, or its bits where
 `a` is the signed view of a bit-vector. -/

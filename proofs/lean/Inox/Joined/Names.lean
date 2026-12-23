@@ -3232,6 +3232,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   lamRens c := (L.lr.filter (·.1 == c)).map Prod.snd
   qfn T := L.qfn R T
   gfn T := if !R.fnOk T then none else fnTyGraph (L.cg R) T
+  cfn T := fnTyGraph (L.cg R) T
   lamArgs c := (L.la.lookup c).getD []
   lamDefs c := (L.ld.lookup c).getD []
   lamKind c x := match L.capG R c x with

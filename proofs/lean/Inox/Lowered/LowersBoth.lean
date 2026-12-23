@@ -1089,14 +1089,14 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
     refine (fun h1 => ⟨h1, fun hp B env env' hΓ hTy fuel hfn r _ => ?_⟩) ?_
     rotate_left
     · obtain ⟨hk, -⟩ := h1 B env env' hΓ hTy fuel hfn _ (Inox.FMono.feval_propForm hp)
-      rcases shapeK_cases hs with rfl | rfl | ⟨_, rfl⟩ <;> cases hk
+      rcases shapeK_cases hs with rfl | rfl | ⟨_, _, rfl⟩ <;> cases hk
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨-, v', r1, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn v hv
     have hb := shapeK_has (T := S.kinds) (Cd := Cd) (fun x a k hx => by
       obtain ⟨w, h1, h2, -⟩ := hΓ x a k hx; exact ⟨w, h1, h2⟩) hs hv
     rw [vk_primLike_eq rfl r1] at e1
-    exact ⟨hb, v, vk_primLike (by rcases shapeK_cases hs with rfl | rfl | ⟨_, rfl⟩ <;> rfl) hb, Ne1, Ue1, e1⟩
+    exact ⟨hb, v, vk_primLike (by rcases shapeK_cases hs with rfl | rfl | ⟨_, _, rfl⟩ <;> rfl) hb, Ne1, Ue1, e1⟩
   | ofSbv _ iha =>
     refine (fun h1 => ⟨h1, fun hp B env env' hΓ hTy fuel hfn r _ => ?_⟩) ?_
     rotate_left
