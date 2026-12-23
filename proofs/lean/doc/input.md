@@ -501,16 +501,25 @@ the certificate check doesn't use `varsOf`.
 
 - variables of functions that take functions, and of maps and sets of functions whose types mention bags;
 - sorts with an equality of their own that have type parameters or function fields;
-- lambdas with type parameters, and contracts of functions whose parameters or result are
-  of types with bags or functions, or whose refinements don't encode to themselves (the encoded input
-  drops these contracts; see below);
+- contracts of functions whose parameters or result are of types with bags or functions, or whose
+  refinements don't encode to themselves (the encoded input drops these contracts; see below);
+- lambdas with type parameters are taken from one entry of a certificate at the substitution `[]`
+  (`lamsPolyCheck`, `lamPolyEnc`, `lamsEnc_of_checks` in
+  [`LamsPoly.lean`](../Inox/BagInput/LamsPoly.lean)), where their bodies have no quantifiers, the kinds
+  of the signature don't mention their type parameters and it compares no arguments (`sigFixed`), and
+  the bags of their types whose elements mention them have elements of the coverage. What this takes of
+  the typing of their bodies under substitutions, in the input and in the encoded program, is a
+  hypothesis (`LamSubst`);
 - functions with type parameters whose bodies have elements whose types mention them (`polyPlain`
   fails), such as bags of a type parameter: the entries of their instances need the types of those
   elements exactly, so refined type arguments aren't covered. Functions with type parameters whose
   elements don't mention them are taken at any type arguments (`fitCheckP`, `fit_of_poly`), where the
   instances have as many type arguments as their functions have type parameters (`ArityOk`, which
   `instances_ok` doesn't check yet);
-- uninterpreted functions whose types have type parameters;
+- uninterpreted functions with type parameters are taken at the elements of their entries in the
+  signature (`unintsAtCheckP`, `unints_sigOf_poly` in [`UnintsPoly.lean`](../Inox/BagInput/UnintsPoly.lean)),
+  where the input interprets them at the types of these elements; functions with type parameters don't
+  call them at elements that mention their own type parameters (`polyOk_unint`);
 - partial functions together with assumptions of propositions: whether an assumption that recursion goes
   through holds may be undetermined, and answers may then differ on two trees of one bag. A function that
   assumes it has a value on one tree only, so it isn't congruent in the encoded program, while it is in the

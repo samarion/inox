@@ -93,13 +93,13 @@ def lamTypedCheck (N : Bags.Names) (Pi : Program) (Gi : List Instance) (Pe : Pro
 
 /-- What `lamsCheck` and `lamTypedCheck` give of the encoded entry of a closure of an entry of the
 input with the type bindings `tys`: those of `QLe`, the encoded parameters, the variables that the encoded lambda
-reads among those of the entry, and the type of the encoded body. -/
+reads among those of the entry, and the type of the encoded body, where the type bindings are declared. -/
 def QLt (O : Oracle) (N : Bags.Names) (Pi Pe : Program) (Le : List LambdaEntry) (ps : List Param) (b : Expr)
     (ctx : List Param) (tys : List TypeBinding) (ps' : List Param) (b' : Expr)
     (tys' : List TypeBinding) : Prop :=
   QLe N Le ps b ctx tys ps' b' tys' ∧ ps' = encParams N ps ∧
     (∀ x, occurs_free x (.Lambda ps' b') = true → x ∈ param_ids ctx) ∧
-    ∀ gt0 U, instances_ok Pi gt0 gt0 = true →
+    ∀ gt0 U, declared_params (program_sorts Pi) (env_subst O tys) = true → instances_ok Pi gt0 gt0 = true →
       type_of Pi gt0 (env_subst O tys) (lamBodyCtx (env_subst O tys) ps ctx) b = some U →
       ∃ ge, instances_ok Pe ge ge = true ∧
         type_of Pe ge (env_subst O tys') (lamBodyCtx (env_subst O tys') ps' (encParams N ctx)) b' =
@@ -153,7 +153,7 @@ theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig}
     split at hm'
     · rename_i t ht; exact ⟨t, ht, kindEq_eq hm'⟩
     · cases hm'
-  · intro gt0 U hok0 hU
+  · intro gt0 U _ hok0 hU
     rw [← hcs] at hU
     split at htc
     · rename_i Uc hUc
@@ -197,7 +197,7 @@ theorem qLt_qLD (hO : O.Sound)
     QLD O (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) Le ss N ps b ctx tys ps' b' tys' := by
   obtain ⟨⟨rfl, hmem⟩, rfl, hfv, htyp⟩ := h
   intro ts u vars vars' hpts ⟨gt0, hok0, hty0⟩ hcb hLd hds hQv hd
-  obtain ⟨ge, hge, htb⟩ := htyp gt0 (erase u) hok0 hty0
+  obtain ⟨ge, hge, htb⟩ := htyp gt0 (erase u) hds hok0 hty0
   -- the captured values
   obtain ⟨gc, hokc, hfoc, hallc⟩ := combine_gen (P := .Program fs' cs' ss' is2 eqv2 ft2)
     (fun x g => ∀ v t, lookup_var vars x = .Ok v → ctx_type (entryCtx O tys ctx) x = some t →
