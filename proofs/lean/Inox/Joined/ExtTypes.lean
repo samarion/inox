@@ -40,11 +40,11 @@ functions are partial (`part`), whether the classes go by results (`on`), the co
 the sorts `ss`: of `shTy`, where functions are partial, of `knTy`, and, where the classes go by
 results, of `knR`. -/
 def toldTy (part on : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  shTy ss (shSorts cs ss) (fun _ => true) T ||
+  shTy ss (shSorts cs ss) true (fun _ => true) T ||
     part && knTy ss (shSorts cs ss) (tcvSorts cs ss) T || on && knR cs ss T
 
 theorem toldTy_cases {part on : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
-    (h : toldTy part on cs ss T = true) : shTy ss (shSorts cs ss) (fun _ => true) T = true ∨
+    (h : toldTy part on cs ss T = true) : shTy ss (shSorts cs ss) true (fun _ => true) T = true ∨
       part = true ∧ knTy ss (shSorts cs ss) (tcvSorts cs ss) T = true ∨
         on = true ∧ knR cs ss T = true := by
   simpa only [toldTy, Bool.or_eq_true, Bool.and_eq_true, or_assoc] using h
