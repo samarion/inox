@@ -853,7 +853,8 @@ def GTOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) : Prop :=
     lookup_fun (progFuns P) q.1 = .Ok (.FunDef nm tparams ids pts r body) ∧
     ids.length = q.2.2.1.length ∧
     (erase_all q.2.2.1 = erase_all (pts.map (esubst fun x => (tparams.zip q.2.1).lookup x)) ∧
-      erase q.2.2.2 = erase (esubst (fun x => (tparams.zip q.2.1).lookup x) r)) ∧
+      erase q.2.2.2 = erase (esubst (fun x => (tparams.zip q.2.1).lookup x) r) ∧
+      declared_types (pSs P) q.2.1 = true) ∧
     tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2)
 
 theorem gtOk_nil {P : Program} : GTOk P [] := fun q hq => by cases hq
