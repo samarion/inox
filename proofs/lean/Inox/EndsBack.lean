@@ -1,7 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Ends
-import Inox.StuckEq
-import Inox.PrimStuck
+module
+
+public import Inox.Ends
+public import Inox.StuckEq
+public import Inox.PrimStuck
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Encodings that end come from expressions that end

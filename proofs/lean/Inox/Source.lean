@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.PropSolution
+module
+
+public import Inox.PropSolution
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The program and the query of a certificate, on a first-order fragment
@@ -1064,7 +1078,7 @@ theorem inferForall_spec {D : List Data} (hF : FoData D) {S : List Sig} {Γ : Li
   | _ => simp [inferForall] at h
 
 /-- The soundness of `infer`, `inferAll`, `inferList` and `inferArgs` below the size `n`. -/
-private structure SoundBelow (D : List Data) (S : List Sig) (n : Nat) : Prop where
+structure SoundBelow (D : List Data) (S : List Sig) (n : Nat) : Prop where
   sInfer : ∀ (Γ : List (Id × Ty)) (e : Expr), sizeOf e < n → ∀ k : K,
     infer D S Γ e = some k → HasTy D S Γ e (k.ty)
   sAll : ∀ (Γ : List (Id × Ty)) (es : List Expr), sizeOf es < n →

@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BehCases
+module
+
+public import Inox.Joined.BehCases
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Evaluation keeps Howe's closure, at every fuel

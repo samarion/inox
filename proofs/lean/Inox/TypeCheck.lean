@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ExprEq
-import Inox.Joined.FreeVarsComplete
+module
+
+public import Inox.ExprEq
+public import Inox.Joined.FreeVarsComplete
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The type checker of the semantics, computed

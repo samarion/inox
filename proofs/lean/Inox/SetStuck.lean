@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.SetOps
+module
+
+public import Inox.SetOps
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Sets and maps of values that relate, where an operation is stuck

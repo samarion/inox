@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.GtOf
-import Inox.Joined.ProgramLams
-import Inox.Joined.Read
+module
+
+public import Inox.Joined.GtOf
+public import Inox.Joined.ProgramLams
+public import Inox.Joined.Read
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The bodies of the functions of an input type check generically

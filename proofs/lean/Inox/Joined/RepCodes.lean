@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Codes
-import Inox.Lowered.Flat
-import Inox.Lowered.Representatives
+module
+
+public import Inox.Joined.Codes
+public import Inox.Lowered.Flat
+public import Inox.Lowered.Representatives
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The codes of the values of the input with their representatives

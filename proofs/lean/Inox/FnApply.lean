@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.PairTyping
-import Inox.Compare
-import Inox.ClosedTyping
+module
+
+public import Inox.PairTyping
+public import Inox.Compare
+public import Inox.ClosedTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The functions of a type of the input and of its encoding

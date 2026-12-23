@@ -1,8 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagOwned
-import Inox.BagBase
-import Inox.FnsData
-import Inox.Needs
+module
+
+public import Inox.BagOwned
+public import Inox.BagBase
+public import Inox.FnsData
+public import Inox.Needs
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Encodings of typed values that check are typed

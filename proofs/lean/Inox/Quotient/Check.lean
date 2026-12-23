@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ExprEq
-import Inox.Quotient.Judge
+module
+
+public import Inox.ExprEq
+public import Inox.Quotient.Judge
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # A check that decides the types of `J`

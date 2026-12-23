@@ -1,5 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.ConstructedTypes
+module
+
+public import Inox.Quotient.ConstructedTypes
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # A value that is constructed and has no type

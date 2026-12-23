@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.AsmBack
-import Inox.EndsFwdMain
-import Inox.EndsBack
+module
+
+public import Inox.AsmBack
+public import Inox.EndsFwdMain
+public import Inox.EndsBack
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Determination is the same in the input and in the encoded program

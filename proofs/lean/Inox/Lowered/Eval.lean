@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Values
-import Inox.Lowered.CollOps
+module
+
+public import Inox.Lowered.Values
+public import Inox.Lowered.CollOps
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 namespace Inox.Lowered
 

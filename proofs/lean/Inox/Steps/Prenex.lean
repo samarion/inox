@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Steps.Quant
-import Inox.Steps.RenameLam
+module
+
+public import Inox.Steps.Quant
+public import Inox.Steps.RenameLam
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Steps of the rule `prenex`

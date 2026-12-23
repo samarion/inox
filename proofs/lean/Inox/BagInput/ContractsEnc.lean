@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.VarFns
-import Inox.BagInput.Unints
-import Inox.BagInput.ClosedChecks
-import Inox.BagInput.ContractsCheck
+public import Inox.BagInput.VarFns
+public import Inox.BagInput.Unints
+public import Inox.BagInput.ClosedChecks
+public import Inox.BagInput.ContractsCheck
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The contracts of the encoded functions

@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.MonoAll
+module
+
+public import Inox.MonoAll
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The evaluator with a graph for the functions that no equation defines, and with a truth for

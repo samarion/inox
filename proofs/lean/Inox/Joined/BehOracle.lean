@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BehHowe
-import Inox.Joined.SoundBnd
+module
+
+public import Inox.Joined.BehHowe
+public import Inox.Joined.SoundBnd
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # A sound oracle compares related values alike

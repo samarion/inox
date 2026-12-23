@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.TypingOf
-import Inox.Joined.HasColls
-import Inox.Joined.Up
+module
+
+public import Inox.Lowered.TypingOf
+public import Inox.Joined.HasColls
+public import Inox.Joined.Up
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 /-!
 # The values that the semantics types have distinct sets and maps
 `has_type` asks of a set that the semantics finds its elements distinct, and of a map its keys

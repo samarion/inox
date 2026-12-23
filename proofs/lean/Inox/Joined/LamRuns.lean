@@ -1,11 +1,27 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Applications
-import Inox.Joined.LamSim
-import Inox.Joined.LamDet
-import Inox.Lowered.RightNorm
-import Inox.Joined.LamSteps
-import Inox.Bridge.Complete
-import Inox.Rules.LamMeaning
+module
+
+public import Inox.Joined.Applications
+public import Inox.Joined.LamSim
+public import Inox.Joined.LamDet
+public import Inox.Lowered.RightNorm
+public import Inox.Joined.LamSteps
+public import Inox.Bridge.Complete
+public import Inox.Rules.LamMeaning
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # What the graph of the applications answers is what the bodies of the lambdas give

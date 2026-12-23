@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reading
-import Inox.FEval
+module
+
+public import Inox.Reading
+public import Inox.FEval
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Inputs that the encoders keep

@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnTyping
+module
+
+public import Inox.FnTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Functions of the input are typed where their encodings are

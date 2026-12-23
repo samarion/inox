@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.CollOps
+module
+
+public import Inox.Lowered.CollOps
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The equality of values without functions

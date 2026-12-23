@@ -1,5 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Maps
+module
+
+public import Inox.Maps
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+
+@[expose] public section
+
 
 /-!
 # Lookups in the maps of lists

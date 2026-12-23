@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Compare
+module
+
+public import Inox.Compare
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The predicates of refined types on values that hold bags

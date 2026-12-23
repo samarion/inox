@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Stable
+module
+
+public import Inox.Quotient.Stable
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typing of data doesn't hang on the function values that the oracle admits

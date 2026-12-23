@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.QuotientCheck
-import Inox.Quotient.Table
+module
+
+public import Inox.Lowered.QuotientCheck
+public import Inox.Quotient.Table
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The signature of a program with quotients

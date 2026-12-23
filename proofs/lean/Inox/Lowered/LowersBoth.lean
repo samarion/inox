@@ -1,13 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Eval
-import Inox.Lowered.ShapeSound
-import Inox.Lowered.EqKinds
-import Inox.Lowered.FpRange
-import Inox.Lowered.FpToInt
-import Inox.Lowered.FpCanon
-import Inox.FLocal
-import Inox.Lowered.CheckSound
-import Inox.Lowered.Lets
+module
+
+public import Inox.Lowered.Eval
+public import Inox.Lowered.ShapeSound
+public import Inox.Lowered.EqKinds
+public import Inox.Lowered.FpRange
+public import Inox.Lowered.FpToInt
+public import Inox.Lowered.FpCanon
+public import Inox.FLocal
+public import Inox.Lowered.CheckSound
+public import Inox.Lowered.Lets
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 namespace Inox.Lowered
 

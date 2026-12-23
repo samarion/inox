@@ -1,5 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Relate
+module
+
+public import Inox.Quotient.Relate
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Two evaluations of an expression, step by step

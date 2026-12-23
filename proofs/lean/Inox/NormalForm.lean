@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ContainsFunction
-import Inox.Countable
+module
+
+public import Inox.ContainsFunction
+public import Inox.Countable
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The normal form of a value for the equality of the semantics

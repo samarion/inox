@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ExprEq
-import Inox.Joined.KnownTy
-import Inox.Quotient.Match
+module
+
+public import Inox.ExprEq
+public import Inox.Joined.KnownTy
+public import Inox.Quotient.Match
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The ranks of types

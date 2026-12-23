@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.OpenHasTy
-import Inox.Joined.RankTy
-import Inox.Joined.TypedOfRanked
+module
+
+public import Inox.Joined.OpenHasTy
+public import Inox.Joined.RankTy
+public import Inox.Joined.TypedOfRanked
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Inox types the values of type-checked closures of ranked types

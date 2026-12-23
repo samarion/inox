@@ -1,10 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Abstracted
-import Inox.Joined.LamRuns
-import Inox.Joined.BodySteps
-import Inox.Lowered.CheckSound
-import Inox.Lowered.Total
-import Inox.ExprEq
+module
+
+public import Inox.Abstracted
+public import Inox.Joined.LamRuns
+public import Inox.Joined.BodySteps
+public import Inox.Lowered.CheckSound
+public import Inox.Lowered.Total
+public import Inox.ExprEq
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Where a lowered expression has a value only if the input has one

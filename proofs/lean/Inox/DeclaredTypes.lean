@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypeOfDeclared
+module
+
+public import Inox.TypeOfDeclared
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Declared types

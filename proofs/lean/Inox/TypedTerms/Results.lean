@@ -1,7 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.AppNamed
-import Inox.TypedTerms.PredKinds
-import Inox.Joined.Read
+module
+
+public import Inox.TypedTerms.AppNamed
+public import Inox.TypedTerms.PredKinds
+public import Inox.Joined.Read
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The results of the applications of function values

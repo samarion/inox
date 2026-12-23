@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.PairTyping
-import Inox.FnApply
-import Inox.ElemCheck
+module
+
+public import Inox.PairTyping
+public import Inox.FnApply
+public import Inox.ElemCheck
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Every value that relates to an element of bags is typed

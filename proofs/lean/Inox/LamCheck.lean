@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ValueEncodes
-import Inox.EncodesCheck
-import Inox.EncodesMove
+module
+
+public import Inox.ValueEncodes
+public import Inox.EncodesCheck
+public import Inox.EncodesMove
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of the lambdas of the input, from a check

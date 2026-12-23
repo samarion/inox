@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.CanonK
+module
+
+public import Inox.Lowered.CanonK
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # What elements are lowered to reads no codes

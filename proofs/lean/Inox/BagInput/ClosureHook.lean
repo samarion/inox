@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.AnnBag
-import Inox.BagInput.LamEncOf
-import Inox.BagInput.GapFreePure
-import Inox.BagInput.BagsOkTyped
-import Inox.BagInput.ProgFitCheck
+module
+
+public import Inox.BagInput.AnnBag
+public import Inox.BagInput.LamEncOf
+public import Inox.BagInput.GapFreePure
+public import Inox.BagInput.BagsOkTyped
+public import Inox.BagInput.ProgFitCheck
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The hook of closures of `Ann` for a coverage

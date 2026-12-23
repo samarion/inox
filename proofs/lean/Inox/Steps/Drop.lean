@@ -1,7 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Simplified
-import Inox.Scoped
-import Inox.FLocal
+module
+
+public import Inox.Simplified
+public import Inox.Scoped
+public import Inox.FLocal
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Steps of the rule `drop-variables`

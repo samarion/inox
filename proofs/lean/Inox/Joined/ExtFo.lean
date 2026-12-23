@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ExtTy
-import Inox.Joined.ExtTypes
-import Inox.Joined.HasTypeTcv
-import Inox.Joined.OpenTyping
+module
+
+public import Inox.Joined.ExtTy
+public import Inox.Joined.ExtTypes
+public import Inox.Joined.HasTypeTcv
+public import Inox.Joined.OpenTyping
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Types at which extensional equality is the equality of classes

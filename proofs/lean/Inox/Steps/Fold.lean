@@ -1,5 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Simplified
+module
+
+public import Inox.Simplified
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Steps of the rule `fold`
@@ -80,7 +87,7 @@ theorem foldEq_refines {As : Asm} {O : Oracle} {P : Program} (hO : O.Sound) {Fs 
     · cases h
   · cases h
 
-private def okRes {α : Type} : Result α → Option α
+def okRes {α : Type} : Result α → Option α
   | .Ok x => some x
   | _ => none
 

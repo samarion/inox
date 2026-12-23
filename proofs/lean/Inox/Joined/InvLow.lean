@@ -1,8 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Truth
-import Inox.Joined.Down
-import Inox.Lowered.Check
-import Inox.Reached.Total
+module
+
+public import Inox.Truth
+public import Inox.Joined.Down
+public import Inox.Lowered.Check
+public import Inox.Reached.Total
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The invariants of the sorts of the input, lowered

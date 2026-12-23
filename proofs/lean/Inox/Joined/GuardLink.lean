@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Foralls
-import Inox.Joined.KindOnto
-import Inox.Joined.LinkRich
+module
+
+public import Inox.Joined.Foralls
+public import Inox.Joined.KindOnto
+public import Inox.Joined.LinkRich
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The datatypes of a link in the types of the parameters of quantifiers

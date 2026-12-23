@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EndsFwdBags
-import Inox.EndsFwdCalls
+module
+
+public import Inox.EndsFwdBags
+public import Inox.EndsFwdCalls
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Encodings end where the input ends: the induction

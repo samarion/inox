@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ContainsFunction
-import Inox.TypeSubst
-import Inox.TypedTerms.PredData
-import Inox.TypedTerms.SetParts
+module
+
+public import Inox.ContainsFunction
+public import Inox.TypeSubst
+public import Inox.TypedTerms.PredData
+public import Inox.TypedTerms.SetParts
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The types whose values without functions the semantics compares

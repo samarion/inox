@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ValueEncodes
-import Inox.Lowered.TypingOf
+module
+
+public import Inox.ValueEncodes
+public import Inox.Lowered.TypingOf
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Every function of a type has an encoding

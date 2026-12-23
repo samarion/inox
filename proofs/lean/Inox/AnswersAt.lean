@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Admitting
-import Inox.FEval
+module
+
+public import Inox.Admitting
+public import Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Truth depends on the answers about the program

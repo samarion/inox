@@ -1,9 +1,15 @@
-import Inox.ValueEncodes
-import Inox.EncPure
-import Inox.EncTypeLaws
-import Inox.CheckEquiv
-import Inox.PrimsDistinct
-import Inox.ReadsDeclared
+module
+
+public import Inox.ValueEncodes
+public import Inox.EncPure
+public import Inox.EncTypeLaws
+public import Inox.CheckEquiv
+public import Inox.PrimsDistinct
+public import Inox.ReadsDeclared
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of values that the input checks are checked in the encoded program

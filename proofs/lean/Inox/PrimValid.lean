@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
-import Inox.Lowered.FpCanon
+module
+
+public import Inox.Semantics
+public import Inox.Lowered.FpCanon
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The operations on primitive values keep them valid

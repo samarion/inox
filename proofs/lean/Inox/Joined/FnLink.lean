@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LinkRich
-import Inox.Joined.LowTyped
-import Inox.Joined.LinkCodes
-import Inox.Joined.FnFields
-import Inox.Joined.LamHasType
+module
+
+public import Inox.Joined.LinkRich
+public import Inox.Joined.LowTyped
+public import Inox.Joined.LinkCodes
+public import Inox.Joined.FnFields
+public import Inox.Joined.LamHasType
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The values with function values inside of a link, lowered along their types

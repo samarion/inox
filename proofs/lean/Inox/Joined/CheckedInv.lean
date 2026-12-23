@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BoolInv
-import Inox.Joined.LambdaTyping
-import Inox.Joined.RankedTypes
+module
+
+public import Inox.Joined.BoolInv
+public import Inox.Joined.LambdaTyping
+public import Inox.Joined.RankedTypes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Evaluation gives data that satisfies its invariants

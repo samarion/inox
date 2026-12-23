@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.StuckValues
+module
+
+public import Inox.Lowered.StuckValues
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The simulation of the link, as one property

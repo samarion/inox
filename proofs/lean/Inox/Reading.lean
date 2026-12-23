@@ -1,7 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Sexp
-import Inox.ExprEq
-import Inox.CallPred
+module
+
+public import Inox.Sexp
+public import Inox.ExprEq
+public import Inox.CallPred
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Reading the terms and the definitions of a certificate

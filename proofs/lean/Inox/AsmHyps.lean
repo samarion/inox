@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.AsmBack
-import Inox.Compare
+module
+
+public import Inox.AsmBack
+public import Inox.Compare
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typing hypotheses of the determination of encodings

@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.AdmissibleIff
-import Inox.Joined.KnownTy
-import Inox.Joined.RankedTypes
-import Inox.Joined.TypedTy
+module
+
+public import Inox.Joined.AdmissibleIff
+public import Inox.Joined.KnownTy
+public import Inox.Joined.RankedTypes
+public import Inox.Joined.TypedTy
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Inox types the values of type-checked closures

@@ -1,7 +1,21 @@
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.PolyFns
-import Inox.CoverageMove
-import Inox.EncodesCl
+public import Inox.BagInput.PolyFns
+public import Inox.CoverageMove
+public import Inox.EncodesCl
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Solutions at the signature with every element

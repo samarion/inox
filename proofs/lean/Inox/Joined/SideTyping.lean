@@ -1,10 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.DiffInput
-import Inox.Joined.FreeVarsComplete
-import Inox.Joined.HasTypeTcv
-import Inox.Joined.LamInstances
-import Inox.Joined.AlwaysValued
-import Inox.Joined.LamsPure
+module
+
+public import Inox.Joined.DiffInput
+public import Inox.Joined.FreeVarsComplete
+public import Inox.Joined.HasTypeTcv
+public import Inox.Joined.LamInstances
+public import Inox.Joined.AlwaysValued
+public import Inox.Joined.LamsPure
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Expressions of the input that have function values of a type

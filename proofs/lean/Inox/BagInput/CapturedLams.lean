@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodedLams
-import Inox.EncodesCheck
-import Inox.EncodesMove
-import Inox.Lowered.TypingOf
-import Inox.Joined.LamTR
-import Inox.Joined.FreeVars
-import Inox.AnnChecks
+module
+
+public import Inox.EncodedLams
+public import Inox.EncodesCheck
+public import Inox.EncodesMove
+public import Inox.Lowered.TypingOf
+public import Inox.Joined.LamTR
+public import Inox.Joined.FreeVars
+public import Inox.AnnChecks
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The values that the lambdas of the encoded program capture: the check
