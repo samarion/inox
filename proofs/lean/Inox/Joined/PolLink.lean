@@ -40,7 +40,7 @@ def aliasBody (x : Id) : Expr → Bool
   | _ => false
 
 /-- The literal `true`. -/
-def isTrueLit : Expr → Bool
+def trueLitP : Expr → Bool
   | .BooleanLiteral true => true
   | _ => false
 
@@ -191,7 +191,7 @@ def low (K : PolLow C) : Nat → C → Bool → Expr → Expr → Bool
       | _ => false) ||
     (match e' with
       | .PropAssume p' c' => (K.Gq γ p' && low K n γ b e c') ||
-          (b && isTrueLit c' && low K n γ true e p')
+          (b && trueLitP c' && low K n γ true e p')
       | .Let x' v' c' => match K.extQ γ x' v' with
         | some γ' => low K n γ' b e c'
         | none => false
@@ -488,9 +488,9 @@ theorem lowA_sound (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
           cases c' with
           | BooleanLiteral t =>
             cases t
-            · simp [isTrueLit] at htl
+            · simp [trueLitP] at htl
             · exact evAt_assume_true hO (ih γ env env' hI true e p' f hp hf hr)
-          | _ => simp [isTrueLit] at htl
+          | _ => simp [trueLitP] at htl
       · -- a binding of the query
         rename_i x' v' c'
         split at ha
@@ -531,8 +531,8 @@ theorem low_assume_inv {n : Nat} {γ : C} {b : Bool} {p c e' : Expr}
       · exact .inl ha
       · refine .inr ⟨hb, ?_, hp⟩
         cases c' with
-        | BooleanLiteral t => cases t <;> simp_all [isTrueLit]
-        | _ => simp [isTrueLit] at htl
+        | BooleanLiteral t => cases t <;> simp_all [trueLitP]
+        | _ => simp [trueLitP] at htl
     | Let x' v' c' =>
       simp only at ha
       split at ha
