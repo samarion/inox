@@ -7,6 +7,7 @@ import Inox.LamCloSound
 import Inox.BagInput.Sound
 import Inox.Intended
 import Inox.IntendedClass
+import Inox.Joined.NoAsmOracle
 
 /-!
 # The verdict is sound
@@ -151,7 +152,7 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
     obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
     simp only [linkedCheck, Bool.and_eq_true] at h
-    obtain ⟨hrules, ⟨⟨⟨⟨hsrc, hplain⟩, hlink⟩, htyped⟩, hfnT⟩, hPL⟩ := h
+    obtain ⟨⟨hrules, ⟨⟨⟨⟨hsrc, hplain⟩, hlink⟩, htyped⟩, hfnT⟩, hPL⟩, hguards⟩ := h
     have hassums := termSteps_parse hr
     exact no_input_solution_rules sound hO hEC hRsp hty hAccept
       (by
@@ -160,7 +161,8 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
       (fun t ht => htrust t (by
         rw [Inox.Rules.arranged_trusted] at ht
         simpa only [markSafe, markRound_fields] using ht)) hsrc _
-      hplain hrules hlink htyped hc.1 hfnT (hTW _) (fun _ h => h) (hRes2 _ _)
+      hplain hrules hlink htyped hc.1 hfnT (hTW _)
+      (fun g hg => List.contains_iff_mem.mp (List.all_eq_true.mp hguards g hg)) (hRes2 _ _)
       hPL is hit (hTW _)
 
 /-- The arms of the input with bags. -/
@@ -360,13 +362,13 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
     ((readInput_shareTuples certificate _ _ _).trans hR)
 
 /-- `certify_sound` for `certifyTotal`, where the questions about the types of the closures that the
-programs of the input, whose functions are total, may use are determined (`TypesDet`), as they are where the program is
+programs of the input, whose functions are total, may use are determined (`TypesDetR`), as they are where the program is
 admissible: no oracle determines them for every program (a lambda whose termination depends on the
 negation of itself has none). -/
 theorem certifyTotal_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
     {certificate : Logos.Sexp} (hD : ∀ P, InputProgram (shareTuples certificate) P →
-      Inox.Joined.totalFns P = true → TypesDet O P)
+      Inox.Joined.totalFns P = true → TypesDetR O P)
     (h : certifyTotal certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
@@ -376,6 +378,24 @@ theorem certifyTotal_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.
   exact inputSolutionWhy_sound sound hty hO hEC hRsp hTW
     (fun on P hP ht => resultsOk_of_det hO (hTW P) on (hD P hP ht)) h
     ((readInput_shareTuples certificate _ _ _).trans hR)
+
+/-- What the quantifiers of `certifyTotal_sound` range over: its hypotheses hold of the oracle
+`noAsmOracle`, which admits exactly the closures that assume nothing, those whose evaluation comes
+to no `PropAssume` and so reads no answers of the oracle, given the safe functions of the program
+(`noAsmV (safeAll P)`, in a program whose functions are total). Every oracle that the typings
+need admits these closures (`Oracle.TypingWF.admits`), and no oracle that admits all closures has
+determined types (`not_all_admits_typesDet`). So, where `certifyTotal` holds of a certificate,
+there are no interpretations of its uninterpreted functions and values of its variables, typed
+with the closures that assume nothing, that make its constraints hold. -/
+theorem certifyTotal_sound_noAsm (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
+    {certificate : Logos.Sexp} (h : certifyTotal certificate = true) {R : InputRead}
+    (hR : readInput certificate = .ok R) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped noAsmOracle { R with interps := is } →
+      ∀ vs, ¬ InputSolution noAsmOracle { R with interps := is } vs :=
+  certifyTotal_sound sound hty noAsmOracle_sound noAsmOracle_extCoherent noAsmOracle_respects
+    noAsmOracle_typingWF (fun P _ ht => noAsmOracle_typesDet (by
+      obtain ⟨_, _, _, _, _, ft⟩ := P
+      cases ft <;> simp_all [Joined.totalFns, progPartial])) h hR
 
 /-- Semantic version of `certify_sound`: where `certify` holds of a certificate, no values of
 its variables, of their types, make its decided constraints hold in its program (`DecidedSolution`,

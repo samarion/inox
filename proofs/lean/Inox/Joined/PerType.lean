@@ -36,9 +36,12 @@ theorem perTy_of_kn : ∀ (T : Ty), Kn P T → perTy P T = true
     simp only [Kn, knTy] at h
     simp only [perTy]
     exact perTys_of_kn Ts h
+  | .ADTType _ _, h | .MapType _ _, h => by
+    simp only [Kn, knTy, Bool.and_eq_true] at h
+    simp only [perTy, sh_fo h.1, Bool.true_or]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
     simp only [perTy]
@@ -147,10 +150,15 @@ theorem perL_same_iff {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk O P T) :
     · exact (hs n hn).1
     · exact same_zero (by omega) _ _
 
-include hTW hD hA in
-theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
+include hTW hA in
+/-- `PerOk` of a type of functions between types of `PerOk` without refinements, whose questions
+about the types of the admitted closures are determined. -/
+theorem perOk_fn {Ts : List Ty} {U : Ty} (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U)
+    (hTp : perTy P (.FunctionType Ts U) = true)
+    (hDf : ∀ {f : Value} {E : List Binding}, admitted O P (.FunctionType Ts U) f = true →
+      O.WF (.function_has_type P (.Env [] E) f Ts U) ∧
+        O.WF (.function_terminates P (.Env [] E) f Ts) ∧ O.WF (.congruent P f))
     (h : ∀ T ∈ Ts, PerOk O P T) (hU : PerOk O P U) : PerOk O P (.FunctionType Ts U) := by
-  have hEr := knTy_erase _ hT
   have hE := hEr
   simp only [erase, Ty.FunctionType.injEq] at hE
   -- what the type says of a function
@@ -165,15 +173,15 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
     constructor
     · rintro ⟨ps, b, e, rfl, h1, h2, h3, h4, h5⟩
       rw [env_types, resolve_empty hO] at h5
-      obtain ⟨w1, w2, -⟩ := hD.fn (E := E) hT h5
+      obtain ⟨w1, w2, -⟩ := hDf (E := E) h5
       rw [fnHasType_iff hO hE.1 hE.2 w1] at h2
       rw [fnTerm_iff hO w2] at h3
-      exact ⟨adm_of_admitted hO hEr (perTy_of_kn _ hT) h5, fun vs n r hv ha =>
+      exact ⟨adm_of_admitted hO hEr hTp h5, fun vs n r hv ha =>
           (hU.1 E r).1 (h2 vs n r ((perL_self_iff hO hTW h E vs).2 hv) ha),
         fun ht vs hv => h3 ht vs ((perL_self_iff hO hTW h E vs).2 hv), h4⟩
     · rintro ⟨⟨-, -, h5, ht⟩, h2, h3, h4⟩
       obtain ⟨ps, b, e, rfl⟩ := tcv_closure ht
-      obtain ⟨w1, w2, -⟩ := hD.fn (E := E) hT h5
+      obtain ⟨w1, w2, -⟩ := hDf (E := E) h5
       refine ⟨ps, b, e, rfl, ?_, ?_, ?_, h4, by rw [env_types, resolve_empty hO]; exact h5⟩
       · rw [tcv_params hO.toSoundRest ht, env_types, resolve_all_empty hO, hE.1]
       · rw [fnHasType_iff hO hE.1 hE.2 w1]
@@ -191,7 +199,7 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
     have ht := (fnSpec O P).tcv hv
     obtain ⟨ps, b, e, rfl⟩ := tcv_closure ht
     refine ⟨ps, b, e, rfl, ?_⟩
-    rw [congr_iff hO (hD.fn (E := []) hT hv.2.2.1).2.2, TakesSame, tcv_params hO.toSoundRest ht]
+    rw [congr_iff hO (hDf (E := []) hv.2.2.1).2.2, TakesSame, tcv_params hO.toSoundRest ht]
     refine forall_congr' fun vs => forall_congr' fun ws => ?_
     constructor
     · intro hc hp
@@ -204,8 +212,7 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
   have self : ∀ E v, O.has_type P (.Env [] E) v (.FunctionType Ts U) = true ↔
       PerT (fnSpec O P) (.FunctionType Ts U) v v := by
     intro E v
-    rw [typed]
-    simp only [PerT]
+    rw [typed, perT_fn_iff hTp]
     constructor
     · rintro ⟨ha, hr, ht, hc⟩
       obtain ⟨ps, b, e, rfl, hc'⟩ := cong v ha
@@ -249,9 +256,8 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
   refine ⟨self, fun f g hf hg => ?_⟩
   have pf := (self [] f).1 hf
   have pg := (self [] g).1 hg
-  have hf' := pf
-  have hg' := pg
-  simp only [PerT] at hf' hg'
+  have hf' := perT_fn pf
+  have hg' := perT_fn pg
   have tf := (fnSpec O P).tcv hf'.1
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure tf
   obtain ⟨qs, c, e', rfl⟩ := tcv_closure ((fnSpec O P).tcv hg'.1)
@@ -260,8 +266,7 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
     -- at one list of arguments
     have pt : PerT (fnSpec O P) (.FunctionType Ts U) (.ClosureV ps b e)
         (.ClosureV qs c e') := by
-      simp only [PerT]
-      refine ⟨hf'.1, hg'.1, fun xs ys hp => ?_⟩
+      refine perT_fn_intro hTp hf'.1 hg'.1 fun xs ys hp => ?_
       have hx := perL_trans hp (perL_symm hp)
       have h1 := fun n (hn : 0 < n) => ((same_clo hn).1 (hs n)).2 xs
         (by rw [tcv_params hO.toSoundRest tf]; exact (perL_self_iff hO hTW h [] xs).2 hx)
@@ -298,7 +303,7 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
           · exact same_zero (by omega) _ _
     exact pt
   · intro hp n
-    simp only [PerT] at hp
+    have hp := perT_fn hp
     by_cases hn : 0 < n
     · refine (same_clo hn).2 ⟨⟨_, _, _, rfl⟩, fun vs hv => ?_⟩
       rw [tcv_params hO.toSoundRest tf] at hv
@@ -320,8 +325,8 @@ theorem perOk_tuple {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk O P T) : PerOk O P (
   have self : ∀ E v, O.has_type P (.Env [] E) v (.TupleType Ts) = true ↔
       PerT (fnSpec O P) (.TupleType Ts) v v := by
     intro E v
-    rw [Inox.Lowered.has_type_tuple hO hTW]
-    simp only [PerT, ← Inox.Lowered.have_types_iff hO hTW, perL_self_iff hO hTW h]
+    rw [Inox.Lowered.has_type_tuple hO hTW, perT_tuple]
+    simp only [← Inox.Lowered.have_types_iff hO hTW, perL_self_iff hO hTW h]
     constructor
     · rintro ⟨vs, rfl, hv⟩; exact ⟨vs, vs, rfl, rfl, hv⟩
     · rintro ⟨vs, ws, rfl, e, hv⟩
@@ -329,7 +334,7 @@ theorem perOk_tuple {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk O P T) : PerOk O P (
       exact ⟨vs, rfl, hv⟩
   refine ⟨self, fun a b ha hb => ?_⟩
   rw [self] at ha hb
-  simp only [PerT] at ha hb ⊢
+  rw [perT_tuple] at ha hb ⊢
   obtain ⟨vs, _, rfl, e, ha⟩ := ha
   cases e
   obtain ⟨ws, _, rfl, e, hb⟩ := hb
@@ -358,7 +363,7 @@ theorem perOk : ∀ (T : Ty), Kn P T → PerOk O P T
   | .FunctionType Ts U, h => by
     have h' := h
     simp only [Kn, knTy, Bool.and_eq_true, knTys_iff] at h'
-    exact perOk_fn hO hTW hD hA h
+    exact perOk_fn hO hTW hA (knTy_erase _ h) (perTy_of_kn _ h) (fun h5 => hD.fn h h5)
       (fun T hT => have := List.sizeOf_lt_of_mem hT; perOk T (h'.1 T hT)) (perOk U h'.2)
   | .TupleType Ts, h => by
     simp only [Kn, knTy, knTys_iff] at h
@@ -368,8 +373,7 @@ theorem perOk : ∀ (T : Ty), Kn P T → PerOk O P T
   | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
-    exact perOk_sh hO hTW h.1 fun a b => by
-      simp only [PerT, show foTy (pSs P) (foSorts (pCs P) (pSs P)) _ = true from sh_fo h.1, true_and]
+    exact perOk_sh hO hTW h.1 fun a b => perT_fo_iff (sh_fo h.1) (fun _ h => by cases h)
 termination_by T => sizeOf T
 
 include hTW hD hA in

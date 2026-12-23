@@ -209,7 +209,8 @@ and in an order where each target comes with what it means (`arranged`). The cou
 constants. The failures that nothing defines have the definitions of `failDefs`. -/
 def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   let r : TermSteps := { r with fresh := r.fresh ++ failDefs r }
-  let rg : TermSteps := { markSafe R r L with guards := L.guardSyms }
+  let rm := markSafe R r L
+  let rg : TermSteps := { rm with guards := L.guardSyms R rm }
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
@@ -224,7 +225,8 @@ holds in the intended model of the steps, for one of the choices of the meanings
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
 input (`coverAll`). The function values of the variables of `R` are of `InputRead.CallsTyped` where
-`own` says so. -/
+`own` says so. The guards are typing symbols of the link also for the steps in their order, which
+add functions to the query. -/
 def linkedWhy [ByResults] (own : Bool) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L0 := Link.choose certificate checked R r
@@ -240,7 +242,8 @@ def linkedWhy [ByResults] (own : Bool) (certificate : Logos.Sexp) (checked : Che
   let L := L0.addWits ws
   -- the link of the steps as they are read, first, to give up early
   if !(R.funTysOk && linkedCheck R r L) then none else
-  arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L)
+  arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L &&
+      r'.guards.all (L.guardSyms R r').contains)
     "the input has no solution"
 
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution

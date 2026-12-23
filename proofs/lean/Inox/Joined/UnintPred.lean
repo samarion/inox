@@ -24,7 +24,14 @@ query, where the conditions of `Inox.TypedTerms.build` don't hold. -/
 def typsX [ByResults] (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
   altsClauses c (buildStep c (build c 12)) ks
 
-/-- The clauses of `typsX` hold in the models that agree with the evaluation, where the graph interprets
+/-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the query,
+of those that mention no variable (`typsX`) and of those that mention variables of the input
+(`depTys`). -/
+def typsXD (R : InputRead) (r : TermSteps) (L : Link) (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
+  typsX c ks ++ (depTys R r L).flatMap fun (g, k, T, ctx) =>
+    symClauses c (buildStep c (build c 12)) ks g k T ctx
+
+/-- The clauses of `typsXD` hold in the models that agree with the evaluation, where the graph interprets
 the typing symbols by `typingGS` and the terms `Y` hold values of their types. -/
 theorem typsX_hold [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L] (hTW : O.TypingWF R.program)
@@ -35,12 +42,17 @@ theorem typsX_hold [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
+    (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
+      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query
+        (R.CallsTyped O L.outer) (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+        (DepGraph O R r L G))
     {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
     {Y : List (List SmtTerm × TRef)} (hY : GHold (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M Y)
     (ks : List SmtTerm) :
-    ∀ c ∈ typsX (knownBuild R r L V Y) ks, __smtx_model_eval M c = SmtValue.Boolean true := by
-  unfold typsX
+    ∀ c ∈ typsXD R r L (knownBuild R r L V Y) ks, __smtx_model_eval M c = SmtValue.Boolean true := by
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
@@ -49,12 +61,24 @@ theorem typsX_hold [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M
       (knownBuild R r L V Y).bools := fun _ _ _ _ h hc => boolT_ok hO hRsp hTW hit h hc
   have hkey := linkBuild_key (r := r) (V := V) (C := codesT O R.program (linkCd O R.program)) hO hTW codesT_plain hL.typed.inj.1
-  exact altsClauses_sound (c := knownBuild R r L V Y) hty hw hvals
-    (buildStep_ok hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG
-      fnCodes_le hL.consts (hM.1 1)
-      (build_ok hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG
-        fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY 12)) hY hG (fun _ h => fnCodes_none h)
-    (fun _ _ _ _ _ hf h => ⟨mng_ty hf h, rfl⟩) (hM.1 1) ks
+  have halts := buildStep_ok (c := knownBuild R r L V Y) hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hbl
+    (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
+    (build_ok hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG
+      fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY 12)
+  intro t ht
+  rcases List.mem_append.mp ht with ht | ht
+  · exact altsClauses_sound (c := knownBuild R r L V Y) hty hw hvals halts hY hG
+      (fun _ h => fnCodes_none h) (fun _ _ _ _ _ hf h => ⟨mng_ty hf h, rfl⟩) (hM.1 1) ks t ht
+  -- the types that mention variables of the input, which the graph reads at their values
+  obtain ⟨⟨g, k, T, ctx⟩, hm, ht⟩ := List.mem_flatMap.mp ht
+  obtain ⟨bs, E, hb, hGg, hE⟩ := depTys_ok hTW hM.2.1 hV hm
+  exact symClauses_sound (c := knownBuild R r L V Y) hty hw hvals halts hY
+    (CF := L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) hGg hb hE
+    (fun _ h => fnCodes_none h) (fun _ h => by cases h) (hM.1 1) ks t ht
+
+theorem typsXD_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (c : BuildSig) (ks : List SmtTerm) :
+    typsXD { R with interps := is } r L c ks = typsXD R r L c ks := rfl
 
 theorem knownBuild_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) :

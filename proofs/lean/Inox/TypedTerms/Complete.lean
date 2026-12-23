@@ -6,10 +6,9 @@ import Inox.TypedTerms.Clauses
 
 `typingClauses_sound` says that the clauses of the typings of terms hold; this file, that none is
 missing. `Reach step n x y` says that `y` is reached from `x` in at most `n` steps, with the
-conditions of the steps. `close_complete` proves that `close` keeps every such term, under some of
-these conditions (`Below`), though it expands each only once and drops the typings that others of
-fewer conditions imply, and `clause_of_reach` that `typingClauses` then has the clauses of its type,
-under some of these conditions.
+conditions of the steps. `close_complete` proves that `close` keeps every such term, though it
+expands each only once and leaves out those that it has under fewer conditions, and `clause_of_reach`
+that `typingClauses` then has the clauses of its type, under no other conditions.
 
 For sets, `member_reach` is one step: the members of a set are the elements that Logos chooses
 down a chain from it and the terms of the memberships that the script tests, wherever they occur
@@ -50,26 +49,27 @@ theorem Reach.trans {step : TRef → List (List SmtTerm × TRef)} {m : Nat} :
     rw [Nat.succ_add]
     exact .step h1 (h2.trans h)
 
-/-- `x` is the typing of `y` under some of the conditions of `y`. -/
-def Below (x y : List SmtTerm × TRef) : Prop := x.2 = y.2 ∧ ∀ g ∈ x.1, g ∈ y.1
+/-- `y` is the typed term of `x` under no other conditions. -/
+def Under (y x : List SmtTerm × TRef) : Prop := y.2 = x.2 ∧ ∀ g ∈ y.1, g ∈ x.1
 
-theorem Below.rfl {x : List SmtTerm × TRef} : Below x x := ⟨Eq.refl _, fun _ h => h⟩
+theorem Under.rfl {x : List SmtTerm × TRef} : Under x x := ⟨Eq.refl _, fun _ h => h⟩
 
-theorem Below.trans {x y z : List SmtTerm × TRef} (h1 : Below x y) (h2 : Below y z) : Below x z :=
+theorem Under.trans {x y z : List SmtTerm × TRef} (h1 : Under x y) (h2 : Under y z) : Under x z :=
   ⟨h1.1.trans h2.1, fun g h => h2.2 g (h1.2 g h)⟩
 
-/-- The steps from a typing under fewer conditions give theirs under fewer conditions. -/
-theorem next_below {step : TRef → List (List SmtTerm × TRef)} {x x' w : List SmtTerm × TRef}
-    (h : Below x' x) (hw : w ∈ next step x) : ∃ w' ∈ next step x', Below w' w := by
+/-- Fewer conditions give the steps under fewer conditions. -/
+theorem Under.next {step : TRef → List (List SmtTerm × TRef)} {x' x w : List SmtTerm × TRef}
+    (h : Under x' x) (hw : w ∈ next step x) : ∃ w' ∈ next step x', Under w' w := by
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hw
-  refine ⟨_, List.mem_map.mpr ⟨y, h.1 ▸ hy, rfl⟩, rfl, fun g hg => ?_⟩
+  refine ⟨_, List.mem_map.mpr ⟨y, h.1 ▸ hy, Eq.refl _⟩, Eq.refl _, fun g hg => ?_⟩
   simp only [List.mem_eraseDups, List.mem_append] at hg ⊢
   exact hg.imp_right (h.2 g)
 
-/-- What `fresh` leaves out is, under fewer conditions, among the terms seen or those that it keeps. -/
+/-- What `fresh` leaves out is, under no other conditions, among the terms seen or those that it
+keeps. -/
 theorem mem_fresh {y : List SmtTerm × TRef} :
     ∀ (seen : List (List SmtTerm × TRef)) {gs : List (List SmtTerm × TRef)}, y ∈ gs →
-      ∃ y', Below y' y ∧ (y' ∈ seen ∨ y' ∈ fresh seen gs)
+      ∃ y' ∈ seen ++ fresh seen gs, Under y' y
   | seen, g :: gs, h => by
     unfold fresh
     rcases List.mem_cons.mp h with rfl | h
@@ -77,75 +77,73 @@ theorem mem_fresh {y : List SmtTerm × TRef} :
       · next hs =>
         obtain ⟨g', hg', hs⟩ := List.any_eq_true.mp hs
         simp only [Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at hs
-        exact ⟨g', ⟨TRef.same_eq hs.1, hs.2⟩, .inl hg'⟩
-      · exact ⟨y, .rfl, .inr (.head _)⟩
+        exact ⟨g', List.mem_append_left _ hg', TRef.same_eq hs.1, hs.2⟩
+      · exact ⟨y, List.mem_append_right _ (.head _), .rfl⟩
     · split
       · exact mem_fresh seen h
-      · obtain ⟨y', hb, h | h⟩ := mem_fresh (g :: seen) h
-        · rcases List.mem_cons.mp h with rfl | h
-          · exact ⟨_, hb, .inr (.head _)⟩
-          · exact ⟨_, hb, .inl h⟩
-        · exact ⟨_, hb, .inr (.tail _ h)⟩
+      · obtain ⟨y', hy, hu⟩ := mem_fresh (g :: seen) h
+        refine ⟨y', ?_, hu⟩
+        rcases List.mem_append.mp hy with hy | hy
+        · rcases List.mem_cons.mp hy with rfl | hy
+          · exact List.mem_append_right _ (.head _)
+          · exact List.mem_append_left _ hy
+        · exact List.mem_append_right _ (.tail _ hy)
 
-/-- `close` keeps what its steps reach, under fewer conditions where these are enough. -/
+/-- `close` keeps what its steps reach, under no other conditions. -/
 theorem close_complete {step : TRef → List (List SmtTerm × TRef)} :
-    ∀ {n : Nat} {seen front : List (List SmtTerm × TRef)} {x x' y : List SmtTerm × TRef},
-      (∀ z ∈ seen, z ∈ front ∨ ∀ w ∈ next step z, ∃ w' ∈ seen, Below w' w) →
-      (∀ z ∈ front, z ∈ seen) → x' ∈ seen → Below x' x → Reach step n x y →
-      ∃ y' ∈ close step n seen front, Below y' y
-  | 0, _, _, _, _, _, _, _, hx, hb, .refl => ⟨_, hx, hb⟩
-  | n + 1, seen, [], x, x', y, hI, _, hx, hb, h => by
-    show ∃ y' ∈ seen, _
-    have hI' : ∀ z ∈ seen, ∀ w ∈ next step z, ∃ w' ∈ seen, Below w' w := fun z hz =>
+    ∀ {n : Nat} {seen front : List (List SmtTerm × TRef)} {x' x y : List SmtTerm × TRef},
+      (∀ z ∈ seen, z ∈ front ∨ ∀ w ∈ next step z, ∃ w' ∈ seen, Under w' w) →
+      x' ∈ seen → Under x' x → Reach step n x y → ∃ y' ∈ close step n seen front, Under y' y
+  | 0, _, _, x', _, _, _, hx, hu, .refl => ⟨x', hx, hu⟩
+  | n + 1, seen, [], x', x, y, hI, hx, hu, h => by
+    show ∃ y' ∈ seen, Under y' y
+    have hI' : ∀ z ∈ seen, ∀ w ∈ next step z, ∃ w' ∈ seen, Under w' w := fun z hz =>
       (hI z hz).resolve_left List.not_mem_nil
     clear hI
     generalize n + 1 = k at h
     induction h generalizing x' with
-    | refl => exact ⟨_, hx, hb⟩
+    | refl => exact ⟨x', hx, hu⟩
     | step h _ ih =>
-      obtain ⟨w, hw, hbw⟩ := next_below hb h
-      obtain ⟨w', hw', hbw'⟩ := hI' _ hx _ hw
-      exact ih _ hw' (hbw'.trans hbw)
-  | n + 1, seen, g :: gs, x, x', y, hI, hf, hx, hb, h => by
+      obtain ⟨w, hw, hw'⟩ := hu.next h
+      obtain ⟨w', hs, hw2⟩ := hI' _ hx _ hw
+      exact ih hs (hw2.trans hw')
+  | n + 1, seen, g :: gs, x', x, y, hI, hx, hu, h => by
     simp only [close]
-    generalize hN : fresh seen ((g :: gs).flatMap fun (G, r) => (step r).map fun (G', r') =>
-      ((G' ++ G).eraseDups, r')) = N
-    have hnew : ∀ z ∈ g :: gs, ∀ w ∈ next step z, ∃ w' ∈ seen ++ N, Below w' w := fun z hz w hw => by
-      obtain ⟨w', hb, h⟩ := mem_fresh seen (List.mem_flatMap.mpr ⟨z, hz, hw⟩)
-      exact ⟨w', List.mem_append.mpr (hN ▸ h), hb⟩
-    have hI' : ∀ z ∈ seen ++ N, z ∈ N ∨ ∀ w ∈ next step z, ∃ w' ∈ seen ++ N, Below w' w := by
-      intro z hz
-      rcases List.mem_append.mp hz with hz | hz
-      · right
-        intro w hw
-        rcases hI z hz with hz' | hz'
-        · exact hnew z hz' w hw
-        · obtain ⟨w', hw', hb⟩ := hz' w hw
-          exact ⟨w', List.mem_append_left _ hw', hb⟩
-      · exact .inl hz
-    have hf' : ∀ z ∈ N, z ∈ seen ++ N := fun z hz => List.mem_append_right _ hz
+    have hnew : ∀ z ∈ g :: gs, ∀ w ∈ next step z, ∃ w' ∈ seen ++
+        fresh seen ((g :: gs).flatMap fun (G, r) => (step r).map fun (G', r') =>
+          ((G' ++ G).eraseDups, r')), Under w' w := fun z hz w hw =>
+      mem_fresh seen (List.mem_flatMap.mpr ⟨z, hz, hw⟩)
+    have hnext : ∀ z ∈ seen, ∀ w ∈ next step z, ∃ w' ∈ seen ++
+        fresh seen ((g :: gs).flatMap fun (G, r) => (step r).map fun (G', r') =>
+          ((G' ++ G).eraseDups, r')), Under w' w := fun z hz w hw => by
+      rcases hI z hz with hz' | hz'
+      · exact hnew z hz' w hw
+      · obtain ⟨w', hw', hu⟩ := hz' w hw
+        exact ⟨w', List.mem_append_left _ hw', hu⟩
+    have hI' : ∀ z ∈ seen ++ fresh seen ((g :: gs).flatMap fun (G, r) => (step r).map
+        fun (G', r') => ((G' ++ G).eraseDups, r')), z ∈ fresh seen ((g :: gs).flatMap
+          fun (G, r) => (step r).map fun (G', r') => ((G' ++ G).eraseDups, r')) ∨
+        ∀ w ∈ next step z, ∃ w' ∈ seen ++ fresh seen ((g :: gs).flatMap fun (G, r) =>
+          (step r).map fun (G', r') => ((G' ++ G).eraseDups, r')), Under w' w := fun z hz =>
+      (List.mem_append.mp hz).elim (fun hz => .inr (hnext z hz)) .inl
     cases h with
-    | refl => exact close_complete hI' hf' (List.mem_append_left _ hx) hb .refl
+    | refl => exact close_complete hI' (List.mem_append_left _ hx) hu .refl
     | step h1 h2 =>
-      obtain ⟨w, hw, hbw⟩ := next_below hb h1
-      obtain ⟨w', hw', hbw'⟩ : ∃ w' ∈ seen ++ N, Below w' w := by
-        rcases hI x' hx with hx' | hx'
-        · exact hnew x' hx' w hw
-        · obtain ⟨w', hw', hb⟩ := hx' w hw
-          exact ⟨w', List.mem_append_left _ hw', hb⟩
-      exact close_complete hI' hf' hw' (hbw'.trans hbw) h2
+      obtain ⟨w, hw, hw'⟩ := hu.next h1
+      obtain ⟨w', hs, hw2⟩ := hnext x' hx w hw
+      exact close_complete hI' hs (hw2.trans hw') h2
 
-/-- The clauses of the type of each term that the steps reach from the typed terms `rs`, under some
-of the conditions of the steps, are among the clauses of `rs`. -/
+/-- The clauses of the type of each term that the steps reach from the typed terms `rs` are among the
+clauses of `rs`, under no condition but those of the steps. -/
 theorem clause_of_reach {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     {K : CMap} {leaf : Leaf} {n : Nat} {sc : Scan} {rs : List TRef} {r0 r : TRef}
     {G : List SmtTerm} {c : SmtTerm} (h0 : r0 ∈ rs)
     (h : Reach (steps D cs ss K sc) n ([], r0) (G, r)) (hc : c ∈ leaf r) :
     ∃ G', (∀ g ∈ G', g ∈ G) ∧ (__smtx_typeof (orAll G' c) = .Bool →
       orAll G' c ∈ typingClauses D cs ss K leaf n sc rs) := by
-  obtain ⟨⟨G', r'⟩, hm, hr, hG⟩ := close_complete (fun z hz => .inl hz) (fun z hz => hz)
-      (List.mem_map.mpr ⟨r0, h0, rfl⟩) .rfl h
-  cases hr
+  obtain ⟨⟨G', r'⟩, hm, he, hG⟩ := close_complete (seen := rs.map fun r => ([], r))
+    (front := rs.map fun r => ([], r)) (fun z hz => .inl hz) (List.mem_map.mpr ⟨r0, h0, rfl⟩) .rfl h
+  cases he
   exact ⟨G', hG, fun hb => List.mem_append_left _ (List.mem_flatMap.mpr
     ⟨(G', _), hm, List.mem_filterMap.mpr ⟨c, hc, by simp [hb]⟩⟩)⟩
 
@@ -226,8 +224,8 @@ theorem refined_member_clause {D : List Data} {cs : List Constructor} {ss : List
     (U := .RefinementType y U p) (A := A) (tenv := tenv) (ctx := ctx) (B := B) (κ := κ) [] hm
   have hr' := hr.trans (.refl (n := n - k))
   rw [Nat.add_sub_cancel' hk] at hr'
-  obtain ⟨G2, h2, h3⟩ := clause_of_reach h0 hr' (hl _ _ hc)
-  exact ⟨G2, fun g h => (hG' g (h2 g h)).resolve_left List.not_mem_nil, h3⟩
+  obtain ⟨G2, h1, h2⟩ := clause_of_reach h0 hr' (hl _ _ hc)
+  exact ⟨G2, fun g h => (hG' g (h1 g h)).resolve_left List.not_mem_nil, h2⟩
 
 /-- The memberships anywhere in the terms `ts` are those of the script. -/
 theorem mem_members {Cs ts : List SmtTerm} {dflts : List (SmtTerm × SmtTerm)} {fo : Id → Bool} {t a S : SmtTerm}

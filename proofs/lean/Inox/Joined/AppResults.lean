@@ -996,7 +996,8 @@ theorem givenAll_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respect
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
       (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query
         (R.CallsTyped O L.outer)
-        (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)))
+        (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+        (DepGraph O R r L G))
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
@@ -1658,11 +1659,28 @@ def deepSymRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValS
   deepRefs R r L V ways (symCalls r) ++ builtRefs R r L V ways (symCalls r) ++
     symFnRefs R r L V ways (symCalls r)
 
+/-- The typing symbols of the types that mention variables of the input (`Link.tysD`), and none of the
+parameters of dependent tuples, with the variables and their terms. -/
+def depTys (R : InputRead) (r : TermSteps) (L : Link) : List (Id × LK × Ty × List CVar) :=
+  let vs := (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).map
+    (QVar.cvar (dataOf r))
+  (L.tysD.map (·.1)).eraseDups.filterMap fun g =>
+    if (L.tys.find? (·.1 == g)).isNone then
+      match L.tysD.find? (·.1 == g) with
+      | some (_, k, T, δ) =>
+        if (fvT T).all fun x => δ.all (·.1 != x) then
+          (ctxOver vs (fvT T)).map fun ctx => (g, k, T, ctx)
+        else none
+      | none => none
+    else none
+
 /-- The typings that the conditions of arguments read (`BuildSig.known`): those of the terms of the
-typing symbols (`symRefs`, `deepSymRefs`), and the typings `kn`. -/
+typing symbols (`symRefs`, `deepSymRefs`), also of those of the types that mention variables of the
+input (`depTys`), and the typings `kn`. -/
 def knownRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (kn : List (List SmtTerm × TRef))
     (known : List TRef) (A : List AppTerm) : List (List SmtTerm × TRef) :=
-  let S := symRefs (linkBuild R r L V) (symCalls r) ++ kn
+  let S := symRefs (linkBuild R r L V) (symCalls r) ++ ((depTys R r L).flatMap fun (g, k, T, ctx) =>
+    symRefsIn (linkBuild R r L V) (symCalls r) g k T ctx) ++ kn
   S ++ deepSymRefs R r L V S known A
 
 /-- The terms `rs`, and those that the definitions `defs` of the script say equal to them, such as the
@@ -1791,10 +1809,12 @@ theorem deepSymRefs_interps [ByResults] (known : List TRef) (A : List AppTerm) :
   simp only [linkKindTo_interps, appBuild_interps, deepRefs_interps, builtRefs_interps,
     symFnRefs_interps]
 
+theorem depTys_interps : depTys { R with interps := is } r L = depTys R r L := rfl
+
 theorem knownRefs_interps [ByResults] (kn : List (List SmtTerm × TRef)) (known : List TRef) (A : List AppTerm) :
     knownRefs { R with interps := is } r L V kn known A = knownRefs R r L V kn known A := by
   unfold knownRefs
-  simp only [linkBuild_interps, deepSymRefs_interps]
+  simp only [linkBuild_interps, deepSymRefs_interps, depTys_interps]
 
 theorem givenAll_interps [ByResults] (known : List TRef) (A : List AppTerm) (sc : Scan) (n : Nat) :
     givenAll { R with interps := is } r L V Y known A sc n = givenAll R r L V Y known A sc n := by
@@ -1960,6 +1980,45 @@ theorem deepSymRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Resp
   · exact deepRefs_ok hO hTW (sigOk_of_check hD hFo hsrc'.1.1.1.2) hFo hK hG (hM.1 1) hvals hw' _ _ _ ht
   · exact builtRefs_ok (L := L) hvals hw' _ _ _ ht
 
+/-- The graph interprets each typing symbol of `depTys` by the typing of its type where the variables of
+the input have values `E`, and the terms of its context hold those of the variables of the type. -/
+theorem depTys_ok (hTW : O.TypingWF R.program) {env : Env} {M : SmtModel}
+    (hvars : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
+    (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
+      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query
+        (R.CallsTyped O L.outer) (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+        (DepGraph O R r L G))
+    {g : Id} {k : LK} {T : Ty} {ctx : List CVar} (hm : (g, k, T, ctx) ∈ depTys R r L) :
+    ∃ bs E, CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+        (linkCT O (linkCd O R.program) R L) M [] ctx bs ∧
+      G g = some (typingGB ⟨true, none⟩ (dataOf r) O R.program (L.sig R).cmap
+        (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program)) T)
+        (.Env [] E) k T) ∧
+      ∀ v, O.has_type R.program (.Env [] bs) v T = O.has_type R.program (.Env [] E) v T := by
+  obtain ⟨g', -, hm⟩ := List.mem_filterMap.mp hm
+  split at hm
+  swap
+  · cases hm
+  next h0 =>
+  split at hm
+  swap
+  · cases hm
+  next g0 k0 T0 δ hf =>
+  split at hm
+  swap
+  · cases hm
+  next hδ =>
+  obtain ⟨ctx0, hctx, he⟩ := Option.map_eq_some_iff.mp hm
+  cases he
+  obtain ⟨⟨E, hE, -, -, hDG⟩, -⟩ := hV
+  obtain ⟨bs, hb, hl⟩ := ctxOver_ok hTW (varsHold_of hE hvars) hctx
+  refine ⟨bs, _, hb, (hDG g g0 k T δ (by simpa using h0) hf).trans (congrArg some typingGB_open.symm),
+    fun v => has_type_agree hTW fun z hz => ?_⟩
+  rw [hl z hz, lookup_depEnv fun d hd => ?_]
+  simpa using List.all_eq_true.mp (List.all_eq_true.mp hδ z hz) d hd
+
 /-- The typings of `knownRefs` hold. -/
 theorem knownRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true)
@@ -1970,6 +2029,12 @@ theorem knownRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respec
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
+    (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
+      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query
+        (R.CallsTyped O L.outer) (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+        (DepGraph O R r L G))
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
     (hit : R.InterpsTyped O) {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
@@ -1985,9 +2050,16 @@ theorem knownRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respec
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
   have hS := sigOk_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_source hsrc) hsrc'.1.1.1.2
   have hY : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-        (linkCT O (linkCd O R.program) R L) M (symRefs (linkBuild R r L V) (symCalls r) ++ kn) :=
-    fun G t hm => (List.mem_append.mp hm).elim
+        (linkCT O (linkCd O R.program) R L) M (symRefs (linkBuild R r L V) (symCalls r) ++
+          ((depTys R r L).flatMap fun (g, k, T, ctx) =>
+            symRefsIn (linkBuild R r L V) (symCalls r) g k T ctx) ++ kn) :=
+    fun G t hm => (List.mem_append.mp hm).elim (fun hm => (List.mem_append.mp hm).elim
       (symRefs_ok (c := linkBuild R r L V) codesT_plain hO hTW hS hvals (anyFields_link L R) hG fnCodes_le (hM.1 1) _ G t)
+      fun hm => by
+        obtain ⟨⟨g, k, T, ctx⟩, hd, hm⟩ := List.mem_flatMap.mp hm
+        obtain ⟨bs, E, hb, hGg, hE⟩ := depTys_ok hTW hM.2.1 hV hd
+        exact symRefsIn_ok (c := linkBuild R r L V) hO hTW hS hvals (anyFields_link L R) hGg hb hE
+          (fnCodes_le T) (hM.1 1) _ G t hm)
       (hkn G t)
   exact fun G t hm => (List.mem_append.mp hm).elim (hY G t)
     (deepSymRefs_ok hO hRsp hTW hty hsrc hK hP hG hL hM hw hit hvals hY hk hA G t)
@@ -2008,7 +2080,8 @@ theorem typedAll_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respect
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
       (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query (R.CallsTyped O L.outer)
-        (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)))
+        (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+        (DepGraph O R r L G))
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
@@ -2061,7 +2134,7 @@ theorem typedAll_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respect
       exact collRefs_hold (c := linkBuild R r L (linkVals R r L J)) hO hTW codesT_plain hD (hVals J hJ)
         (cmpTy_ok hO hTW) (linkBuild_key (r := r) (V := linkVals R r L J) hO hTW codesT_plain hL.typed.inj.1) hb
         (hes w hw) G t h
-  have hY := knownRefs_ok hO hRsp hTW hty hsrc' hK hP hG hL hM hsat.1 hit (hVals J hJ) hkn hrs hA
+  have hY := knownRefs_ok hO hRsp hTW hty hsrc' hK hP hG hL hV hM hsat.1 hit (hVals J hJ) hkn hrs hA
   have h0 : ∀ n, GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M ((aliasRefs (typedScan R r L).defs (typedRefs R r L ++ ls)).map (fun t => ([], t)) ++
         ((codeRefs R r L (appTermsOf (dataOf r) (sigsR r) J ++ B) ++

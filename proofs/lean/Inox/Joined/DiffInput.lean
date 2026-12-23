@@ -158,7 +158,7 @@ theorem forall₂_imp_mem {α β : Type} {r s : α → β → Prop} : ∀ {a : L
       (forall₂_imp_mem t fun x y hy => H x y (List.mem_cons_of_mem _ hy))
 
 theorem sigPlain_told [ByResults] {P : Program} {T : Ty} (hT : ToldR P T) : sigPlain T = T := by
-  cases T <;> first | rfl | simp [ToldR, toldTy, knTy, shTy, shPrim] at hT
+  cases T <;> first | rfl | simp [ToldR, toldTy, knR, knTy, shTy, shPrim] at hT
 
 /-- An expression in which no variable of `ws` occurs free has the same bindings in bindings that
 extend those of `ids` by bindings of `ws`, where `ws` aren't among `ids`. -/
@@ -327,7 +327,7 @@ theorem inputSolution_addVars (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
 and `g` are function values of its types, which may be equal if the types of their parameters have
 values. -/
 def DiffStepP (O : Oracle) (R : InputRead) (d : DiffDef) : Prop :=
-  (∀ T ∈ d.Ts, ToldR R.program T) ∧ FoTy R.program d.U ∧ d.ws.length = d.Ts.length ∧
+  (∀ T ∈ d.Ts, ToldR R.program T) ∧ ExtT O R.program d.U ∧ d.ws.length = d.Ts.length ∧
   FreshFor R d.ws ∧
   ∀ vs, InputSolution O R vs → ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∃ n fv gv,
     feval noGraph O R.program n (.Env [] bs) d.f = .Ok fv ∧
@@ -355,7 +355,7 @@ def DiffsHold (O : Oracle) (R : InputRead) : List DiffDef → List Binding → L
   | d :: ds, bs, xs => ∃ ys zs, xs = ys ++ zs ∧ ys.length = d.ws.length ∧
       (∃ n fv gv, feval noGraph O R.program n (.Env [] bs) d.f = .Ok fv ∧
         feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
-        (WDiff O R.program R.total fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv)) ∧
+        (WDiff O R.program d.U R.total fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv)) ∧
       DiffsHold O (R.addVars d.ws d.Ts) ds (bs ++ zipBinds d.ws ys) zs
 
 /-- Every solution of `R` extends to a solution of `R` extended by the arguments of definitions
@@ -372,12 +372,12 @@ theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
     obtain ⟨n, fv, gv, hf, hg, hfE, hgE, hne, hT⟩ := hfg vs hsol bs hbs
     have hA := argsVal_toldR hO hTW hR hTs
     obtain ⟨ys, hys, hd⟩ : ∃ ys, CVals O R.program d.Ts ys ∧
-        (WDiff O R.program R.total fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv) := by
+        (WDiff O R.program d.U R.total fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv) := by
       cases he : O.ext_equal R.program fv gv
       · obtain ⟨ys, hys, hd⟩ := differ_args_partial hO hTW hEC hE hA hU hfE hgE he
         exact ⟨ys, hys, .inl (hd.wdiff fun htot => hT htot ys hys)⟩
       · obtain ⟨ys, hys⟩ := hne.resolve_left (by simp [he])
-        exact ⟨ys, hys, .inr ((ext_iff_csame hO hTW hEC hE (.fn hA (.fo hU)) hfE hgE).1 he)⟩
+        exact ⟨ys, hys, .inr ((ext_iff_csame hO hTW hEC hE (.fn hA hU) hfE hgE).1 he)⟩
     obtain ⟨hsol', hbs'⟩ := inputSolution_addVars hO hTW hR hsol hTs hlen hys hfr hbs
     obtain ⟨zs, hzs, hh⟩ := inputSolution_addVarsL hO hEC ds (R := R.addVars d.ws d.Ts) hTW hE hR hok
       hsol' hbs'

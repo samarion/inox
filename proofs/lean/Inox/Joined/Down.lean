@@ -2198,16 +2198,33 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         have := h1 f hf
         simp only [fevalA, feval_boolA, this, dite_true]
       · next p b' _ =>
-        simp only [Bool.and_eq_true, List.any_eq_true] at h
-        obtain ⟨hb, e, he, hep⟩ := h
-        obtain ⟨m, hm0, hTe⟩ : ∃ m : Int, 0 ≤ m ∧ ftruth Gs O Ps m env e = .Ok true := by
-          rcases List.mem_append.mp he with he | he
-          · obtain ⟨m, hm⟩ := hT e he
-            exact ⟨max m 0, by omega,
-              (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) _ _).ok hm⟩
-          · exact conjs_holds hO hTW 1000 q hq e he
-        obtain ⟨B1, hm⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx
-          n e p m hm0 hT hep hTe
+        rw [Bool.and_eq_true] at h
+        obtain ⟨hb, hp⟩ := h
+        have hone : ∀ (c : Expr), (∃ e ∈ T ++ conjs 1000 q,
+            holdsCheck S bx Pc qd τok M Γ T cg ω X n e c = true) →
+            ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' c = .Ok (.BoolV true) := by
+          rintro c ⟨e, he, hep⟩
+          obtain ⟨m, hm0, hTe⟩ : ∃ m : Int, 0 ≤ m ∧ ftruth Gs O Ps m env e = .Ok true := by
+            rcases List.mem_append.mp he with he | he
+            · obtain ⟨m, hm⟩ := hT e he
+              exact ⟨max m 0, by omega,
+                (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) _ _).ok hm⟩
+            · exact conjs_holds hO hTW 1000 q hq e he
+          exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx
+            n e c m hm0 hT hep hTe
+        obtain ⟨B1, hm⟩ : ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' p = .Ok (.BoolV true) := by
+          rw [Bool.or_eq_true, List.any_eq_true, Option.any_eq_true] at hp
+          rcases hp with hp | ⟨ps, hps, hp⟩
+          · exact hone p hp
+          · cases p <;> simp only [andArgs, reduceCtorEq, Option.some.injEq] at hps
+            subst hps
+            obtain ⟨Bq, hBq⟩ := bound_all
+              (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) fun c hc =>
+                hone c (List.any_eq_true.mp (List.all_eq_true.mp hp c hc))
+            refine ⟨Bq, fun f hf => ?_⟩
+            simp only [fevalA]
+            rw [eval_and_true]
+            exact hBq f hf
         obtain ⟨B2, h2⟩ :=
           holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx n q b' fuel h0 hT
               hb hq

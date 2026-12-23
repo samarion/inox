@@ -108,9 +108,11 @@ theorem perTy_defs {fs' : List FunDef} :
     ∀ T, perTy (.Program fs' cs ss is fe ft) T = perTy (defsProg fs cs ss) T
   | .FunctionType Ts U => by simp only [perTy, perTys_defs (fs' := fs') Ts, perTy_defs (fs' := fs') U]
   | .TupleType Ts => by simp only [perTy, perTys_defs (fs' := fs') Ts]
+  | .ADTType _ tps => by simp only [perTy, pCs, pSs, perTys_defs (fs' := fs') tps]; rfl
+  | .MapType _ V => by simp only [perTy, pCs, pSs, perTy_defs (fs' := fs') V]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _
-  | .ADTType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ | .RefinementType _ _ _ => by
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _
+  | .PropType | .PiType _ _ | .SigmaType _ _ | .RefinementType _ _ _ => by
     simp only [perTy, pCs, pSs]
 theorem perTys_defs {fs' : List FunDef} :
     ∀ Ts, perTys (.Program fs' cs ss is fe ft) Ts = perTys (defsProg fs cs ss) Ts
@@ -287,7 +289,7 @@ theorem rich_per {Q : List (Id × Ty) → Parts} (htot : (fnSpec O P).tot)
     rw [tcE_erased' hT] at h
     exact perT_left ((trq_iff_per T hA.2 _ _).1 h)
   app Ts U w xs hw hx := by
-    simp only [PerT] at hw
+    have hw := perT_fn hw
     obtain ⟨n, r, hr⟩ := (hw.2.2 xs xs (perL_self_of hx)).1 htot
     exact ⟨r, n, hr⟩
 
@@ -322,7 +324,7 @@ theorem clo_valued {Q : List (Id × Ty) → Parts} (htot : (fnSpec O P).tot)
 /-- The parts of the levels up to `N`, and none above. -/
 def cutParts (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (N k : Nat) :
     List (Id × Ty) → Parts :=
-  if k ≤ N then levelParts P GT k else fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false⟩
+  if k ≤ N then levelParts P GT k else fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false, false⟩
 
 /-- The levels up to `N` are levels, if evaluation by those below keeps the relation. -/
 theorem levels_cut (hA : AdmitsSame O P GT) {N : Nat}
@@ -345,7 +347,7 @@ theorem levels_cut (hA : AdmitsSame O P GT) {N : Nat}
     | zero => exact ⟨_, _, _, levelParts_zero⟩
     | succ k => exact ⟨_, _, _, levelParts_succ k⟩
   have hc : ∀ k, (k ≤ N ∧ cutParts P GT N k = levelParts P GT k) ∨
-      cutParts P GT N k = fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false⟩ := by
+      cutParts P GT N k = fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false, false⟩ := by
     intro k
     by_cases h : k ≤ N
     · exact .inl ⟨h, by simp only [cutParts, h, ite_true]⟩
@@ -416,11 +418,33 @@ end
 /-! ## Values equivalent to related ones -/
 
 /-- Values of a type that are equivalent to related ones are related. -/
-theorem per_ev_ends (hO : Runs O P) (hR : AdmitsSame O P GT) : ∀ (T : Ty) {a a' b b' : Value},
-    PerS O P T b b' → Inox.Equivalent.EV a b → Inox.Equivalent.EV a' b' → TCV O P T a →
-    TCV O P T a' → PerS O P T a a'
-  | .FunctionType Ts U, f, f', g, g', h, e, e', hf, hf' => by
-    simp only [PerT] at h ⊢
+theorem per_ev_ends (hO : Runs O P) (hR : AdmitsSame O P GT) (T : Ty) {a a' b b' : Value}
+    (h : PerS O P T b b') (e : Inox.Equivalent.EV a b) (e' : Inox.Equivalent.EV a' b')
+    (ha : TCV O P T a) (ha' : TCV O P T a') : PerS O P T a a' := by
+  refine perT_coind (fun T a a' => ∃ b b', PerS O P T b b' ∧ Inox.Equivalent.EV a b ∧
+    Inox.Equivalent.EV a' b' ∧ TCV O P T a ∧ TCV O P T a') (fun T a a' hc => ?_)
+    ⟨b, b', h, e, e', ha, ha'⟩
+  obtain ⟨b, b', h, e, e', ha, ha'⟩ := hc
+  refine ⟨h.1, ?_⟩
+  have key : ∀ {Us : List Ty} {as as' bs bs' : List Value},
+      PerL (fnSpec O P) Us bs bs' → equiv_values as bs = true → equiv_values as' bs' = true →
+      TCVL O P Us as → TCVL O P Us as' →
+      RelL (fun T a a' => ∃ b b', PerS O P T b b' ∧ Inox.Equivalent.EV a b ∧
+        Inox.Equivalent.EV a' b' ∧ TCV O P T a ∧ TCV O P T a') Us as as' := by
+    intro Us
+    induction Us with
+    | nil => intro as as' bs bs' _ _ _ ha ha'; cases ha; cases ha'; trivial
+    | cons U Us ih =>
+      intro as as' bs bs' h e e' ha ha'
+      cases ha with | cons ha ta =>
+      cases ha' with | cons ha' ta' =>
+      cases bs <;> cases bs' <;> simp only [PerL] at h
+      unfold equiv_values at e e'
+      simp only [Bool.and_eq_true] at e e'
+      exact ⟨⟨_, _, h.1, e.1, e'.1, ha, ha'⟩, ih h.2 e.2 e'.2 ta ta'⟩
+  cases T
+  case FunctionType Ts U =>
+    have h' := perT_fn h
     have adm : ∀ {f g : Value}, (fnSpec O P).adm (.FunctionType Ts U) g → Inox.Equivalent.EV f g →
         TCV O P (.FunctionType Ts U) f → (fnSpec O P).adm (.FunctionType Ts U) f := by
       intro f g hg e hf
@@ -428,8 +452,10 @@ theorem per_ev_ends (hO : Runs O P) (hR : AdmitsSame O P GT) : ∀ (T : Ty) {a a
       obtain ⟨ps, b, E, rfl⟩ := tcv_closure hf
       exact hR.ev _ _ _ _ _ (Inox.Equivalent.eqv_symm e)
         ((admissible_iff_tcv hO.rest).2 (by rw [hg.1]; exact hf)) hg.2.2.1
-    refine ⟨adm h.1 e hf, adm h.2.1 e' hf', fun xs ys hxy => ?_⟩
-    have h1 := h.2.2 xs ys hxy
+    simp only [PerF]
+    refine ⟨adm h'.1 e ha, adm h'.2.1 e' ha', fun xs ys hxy => ?_⟩
+    have hxy := perL_iff_relL.2 hxy
+    have h1 := h'.2.2 xs ys hxy
     have up : ∀ {f g : Value} {xs : List Value} {n : Int} {r : Value}, Inox.Equivalent.EV f g →
         apply O P true n f xs = .Ok r → ∃ s, apply O P true n g xs = .Ok s ∧ Inox.Equivalent.EV r s :=
       fun e hr => (hO.ev e (Inox.Equivalent.values_refl' _)).ok hr
@@ -445,54 +471,75 @@ theorem per_ev_ends (hO : Runs O P) (hR : AdmitsSame O P GT) : ∀ (T : Ty) {a a
     · obtain ⟨r1, hr1, e1⟩ := up e hr
       obtain ⟨m, s1, hs1, hrs⟩ := h1.2.1 n r1 hr1
       obtain ⟨s, hs, e2⟩ := up (Inox.Equivalent.eqv_symm e') hs1
-      exact ⟨m, s, hs, per_ev_ends hO hR U hrs e1 (Inox.Equivalent.eqv_symm e2) (ty hf hx hr)
-        (ty hf' hy hs)⟩
+      exact ⟨m, s, hs, _, _, hrs, e1, Inox.Equivalent.eqv_symm e2, ty ha hx hr, ty ha' hy hs⟩
     · obtain ⟨s1, hs1, e1⟩ := up e' hs
       obtain ⟨n, r1, hr1, hrs⟩ := h1.2.2 m s1 hs1
       obtain ⟨r, hr, e2⟩ := up (Inox.Equivalent.eqv_symm e) hr1
-      exact ⟨n, r, hr, per_ev_ends hO hR U hrs (Inox.Equivalent.eqv_symm e2) e1 (ty hf hx hr)
-        (ty hf' hy hs)⟩
-  | .TupleType Ts, a, a', b, b', h, e, e', ha, ha' => by
-    simp only [PerT] at h ⊢
-    obtain ⟨bs, bs', rfl, rfl, h⟩ := h
+      exact ⟨n, r, hr, _, _, hrs, Inox.Equivalent.eqv_symm e2, e1, ty ha hx hr, ty ha' hy hs⟩
+  case TupleType Ts =>
+    obtain ⟨bs, bs', rfl, rfl, hl⟩ := perT_tuple.1 h
     obtain ⟨as, rfl, ta⟩ := tcv_tuple ha
     obtain ⟨as', rfl, ta'⟩ := tcv_tuple ha'
-    refine ⟨as, as', rfl, rfl, ?_⟩
     obtain ⟨_, h1, e⟩ := (Inox.Equivalent.eqv_iff _ _).1 e
     cases h1
     obtain ⟨_, h1, e'⟩ := (Inox.Equivalent.eqv_iff _ _).1 e'
     cases h1
-    have key : ∀ (Us : List Ty), (∀ T ∈ Us, T ∈ Ts) → ∀ {as as' bs bs' : List Value},
-        PerL (fnSpec O P) Us bs bs' → equiv_values as bs = true → equiv_values as' bs' = true →
-        TCVL O P Us as → TCVL O P Us as' → PerL (fnSpec O P) Us as as' := by
-      intro Us
-      induction Us with
-      | nil => intro _ as as' bs bs' _ _ _ ha ha'; cases ha; cases ha'; trivial
-      | cons U Us ih =>
-        intro hm as as' bs bs' h e e' ha ha'
-        cases ha with | cons ha ta =>
-        cases ha' with | cons ha' ta' =>
-        cases bs <;> cases bs' <;> simp only [PerL] at h
-        unfold equiv_values at e e'
-        simp only [Bool.and_eq_true] at e e'
-        have := List.sizeOf_lt_of_mem (hm U (.head _))
-        exact ⟨per_ev_ends hO hR U h.1 e.1 e'.1 ha ha',
-          ih (fun T hT => hm T (.tail _ hT)) h.2 e.2 e'.2 ta ta'⟩
-    exact key Ts (fun _ h => h) h e e' ta ta'
-  | .IntegerType, _, _, _, _, h, e, e', ha, ha' | .BooleanType, _, _, _, _, h, e, e', ha, ha'
-  | .UnitType, _, _, _, _, h, e, e', ha, ha' | .CharType, _, _, _, _, h, e, e', ha, ha'
-  | .RealType, _, _, _, _, h, e, e', ha, ha' | .StringType, _, _, _, _, h, e, e', ha, ha'
-  | .BVType _ _, _, _, _, _, h, e, e', ha, ha' | .FPType _ _, _, _, _, _, h, e, e', ha, ha'
-  | .RoundingModeType, _, _, _, _, h, e, e', ha, ha' | .TypeParameter _, _, _, _, _, h, e, e', ha, ha'
-  | .SetType _, _, _, _, _, h, e, e', ha, ha' | .BagType _, _, _, _, _, h, e, e', ha, ha'
-  | .MapType _ _, _, _, _, _, h, e, e', ha, ha' | .ADTType _ _, _, _, _, _, h, e, e', ha, ha'
-  | .PropType, _, _, _, _, h, e, e', ha, ha' | .PiType _ _, _, _, _, _, h, e, e', ha, ha'
-  | .SigmaType _ _, _, _, _, _, h, e, e', ha, ha'
-  | .RefinementType _ _ _, _, _, _, _, h, e, e', ha, ha' => by
-    simp only [PerT] at h ⊢
+    simp only [PerF]
+    exact ⟨as, as', rfl, rfl, key hl e e' ta ta'⟩
+  case ADTType s tps =>
+    simp only [PerF]
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+    · obtain ⟨-, c, bs, bs', Fs, rfl, rfl, hF, hl⟩ := (perT_adt hf).1 h
+      obtain ⟨c1, as, Fs1, rfl, hF1, ta⟩ := tcv_adt ha
+      obtain ⟨c2, as', Fs2, rfl, hF2, ta'⟩ := tcv_adt ha'
+      obtain ⟨_, h1, e⟩ := (Inox.Equivalent.eqv_iff _ _).1 e
+      simp only [Value.ADTV.injEq, true_and] at h1
+      obtain ⟨rfl, rfl⟩ := h1
+      obtain ⟨_, h2, e'⟩ := (Inox.Equivalent.eqv_iff _ _).1 e'
+      simp only [Value.ADTV.injEq, true_and] at h2
+      obtain ⟨rfl, rfl⟩ := h2
+      rw [hF] at hF1 hF2
+      cases hF1; cases hF2
+      exact .inr ⟨rfl, _, _, _, _, rfl, rfl, hF, key hl e e' ta ta'⟩
+    · have h := (perT_fo_iff hf (fun _ h => by cases h)).1 h
+      exact .inl ⟨hf, tcv_valTy ha, tcv_valTy ha', ((canonD_ev (foVal_of_tcv ha hf) e).trans
+        h.2.2).trans (canonD_ev (foVal_of_tcv ha' hf) e').symm⟩
+  case MapType K V =>
+    simp only [PerF]
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
+    · obtain ⟨-, hK, kb, tb, bs, db, kb', tb', bs', db', rfl, rfl, hd, -, hc⟩ := (perT_map hf).1 h
+      obtain ⟨ka, ta, as, da, rfl, hxa, hda, hoa⟩ := tcv_map ha
+      obtain ⟨ka', ta', as', da', rfl, hxa', hda', hoa'⟩ := tcv_map ha'
+      obtain ⟨_, _, _, _, e1, hxb, hdb, -⟩ := tcv_map (perT_tcv _ _ _ h)
+      cases e1
+      obtain ⟨_, _, _, _, e1, hxb', hdb', -⟩ := tcv_map (perT_tcv _ _ _ (perT_symm _ _ _ h))
+      cases e1
+      obtain ⟨_, _, _, _, e1, -, -, hm, hed⟩ := (Inox.Equivalent.eqv_iff _ _).1 e
+      cases e1
+      obtain ⟨_, _, _, _, e1, -, -, hm', hed'⟩ := (Inox.Equivalent.eqv_iff _ _).1 e'
+      cases e1
+      exact .inr ⟨rfl, hK, ka, ta, as, da, ka', ta', as', da', rfl, rfl,
+        ⟨db, db', hd, hed, hed', hda, hda'⟩, ⟨⟨hoa.1, hoa'.1⟩, hoa.2, hoa'.2⟩, fun κ =>
+        relC_comp (R1 := fun T x y => ∃ b, (TCV O P T x ∧ TCV O P T b ∧ Inox.Equivalent.EV x b) ∧
+            PerS O P T b y)
+          (R2 := fun T y z => TCV O P T z ∧ TCV O P T y ∧ Inox.Equivalent.EV z y)
+          (fun _ y _ ⟨b, e1, p⟩ e2 => ⟨b, y, p, e1.2.2, e2.2.2, e1.1, e2.1⟩)
+          ⟨db, ⟨hda, hdb, hed⟩, hd⟩ ⟨hda', hdb', hed'⟩
+          (fun _ he => mem_clsE_key he) (fun _ he => mem_clsE_key he) hK
+          (relC_comp (R1 := fun T x y => TCV O P T x ∧ TCV O P T y ∧ Inox.Equivalent.EV x y)
+            (R2 := PerS O P) (fun _ b _ e1 p => ⟨b, e1, p⟩) ⟨hda, hdb, hed⟩ hd
+            (fun _ he => mem_clsE_key he) (fun _ he => mem_clsE_key he) hK
+            (.inl (relM_cls κ (em_rel hK hxa hxb hm))) (hc κ))
+          (relC_symm (fun _ _ h => h) (.inl (relM_cls κ (em_rel hK hxa' hxb' hm'))))⟩
+    · have h := (perT_fo_iff hf (fun _ h => by cases h)).1 h
+      exact .inl ⟨hf, tcv_valTy ha, tcv_valTy ha', ((canonD_ev (foVal_of_tcv ha hf) e).trans
+        h.2.2).trans (canonD_ev (foVal_of_tcv ha' hf) e').symm⟩
+  all_goals
+    have h := (perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
+      (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 h
+    simp only [PerF]
     exact ⟨h.1, tcv_valTy ha, tcv_valTy ha', ((canonD_ev (foVal_of_tcv ha h.1) e).trans h.2.2.2).trans
       (canonD_ev (foVal_of_tcv ha' h.1) e').symm⟩
-termination_by T => sizeOf T
 
 /-! ## The check -/
 
