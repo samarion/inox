@@ -369,6 +369,9 @@ them with, a function of `ψ` that is no function of `fnT`: the graph answers th
 variable with the code of the closure in the environment of the values of the variables of `la`
 -/
   lc : List (Id × List Param × Expr × Id) := []
+  /-- the Boolean variables of the query that stand for the truth of quantifiers of the input that
+  its constraints don't say the truth of (`Inox.Joined.Link.truth`) -/
+  tv : List (Id × Expr) := []
   /-- the functions of the query that the certificate lifts lambdas to, with the parameters and
 the body of the lambda and the dispatcher of codes that the lowering compares them with: the
 graph answers the call of the function, at the values of the variables of `la` that the lambda
@@ -1186,8 +1189,57 @@ def topEx : Nat → Expr → List Expr
   | _ + 1, .PropNot (.FunctionInvocation f tps es) => [.FunctionInvocation f tps es]
   | _ + 1, _ => []
 
-/-- The quantifiers of the constraints of the input whose negations may hold. -/
-def Link.exs (R : InputRead) : List Expr := R.final.flatMap (topEx 1000)
+/-- The quantifiers of the proposition, and the calls of functions, `n` deep, through its
+connectives. -/
+def propQs : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Forall _ _ | .FunctionInvocation _ _ _ => [e]
+    | .PropAnd es | .PropOr es => es.flatMap (propQs n)
+    | .PropNot a | .Not a | .PropAssume _ a => propQs n a
+    | .PropImplies a b | .PropEquals a b => propQs n a ++ propQs n b
+    | .PropIf c a b => propQs n c ++ propQs n a ++ propQs n b
+    | _ => []
+
+/-- The quantifiers of a proposition, and the calls of functions, that may fail where it holds
+(`some true`), fails (`some false`), or has either truth value (`none`): `propQs` without those that
+hold there, whose parameters have no witnesses. -/
+def failQs : Nat → Option Bool → Expr → List Expr
+  | 0, _, _ => []
+  | n + 1, p, e => match e with
+    | .Forall _ _ | .FunctionInvocation _ _ _ => if p = some true then [] else [e]
+    | .PropNot a | .Not a => failQs n (p.map (!·)) a
+    | .PropAnd es => es.flatMap (failQs n (if p = some true then p else none))
+    | .PropOr es => es.flatMap (failQs n (if p = some false then p else none))
+    | .PropImplies a b => if p = some false then failQs n (some true) a ++ failQs n p b
+      else failQs n none a ++ failQs n none b
+    | .PropEquals a b => failQs n none a ++ failQs n none b
+    | .PropIf c a b => failQs n none c ++ failQs n p a ++ failQs n p b
+    | .PropAssume _ a => failQs n p a
+    | _ => []
+
+/-- The quantifiers `e` and `f` have a parameter in common, or are calls of one function, so that
+the variables of the query that witness the parameters of one witness those of the other. -/
+def sharesWits : Expr → Expr → Bool
+  | .Forall ps _, .Forall qs _ => (param_ids ps).any (param_ids qs).contains
+  | .FunctionInvocation f _ _, .FunctionInvocation g _ _ => f == g
+  | _, _ => false
+
+/-- The quantifiers of `X`, and those of `es` whose witnesses are of no quantifier before them. -/
+def addQuants (X es : List Expr) : List Expr :=
+  X ++ es.foldl (fun acc e => if (X ++ acc).any (sharesWits e) then acc else acc ++ [e]) []
+
+/-- The quantifiers of the constraints of the input that may fail: those whose negations
+`holdsCheck` may find, and the others of its propositions that may fail (`failQs`), which the query
+may have a variable for the truth of. -/
+def Link.exs (R : InputRead) : List Expr :=
+  addQuants (R.final.flatMap (topEx 1000))
+    ((R.final.filter Inox.PropRead.isPropE).flatMap (failQs 1000 (some true)))
+
+/-- The quantifiers that `topEx` finds in a constraint are among those of the constraints. -/
+theorem mem_exs {R : InputRead} {q e : Expr} (hq : q ∈ R.final) (he : e ∈ topEx 1000 q) :
+    e ∈ Link.exs R :=
+  List.mem_append_left _ (List.mem_flatMap.mpr ⟨q, hq, he⟩)
 
 /-- The type, without its refinements, of the parameter `x` of a function type of a quantifier of
 one parameter whose negation may hold: its witness is a function value that the input applies. -/
@@ -1567,6 +1619,11 @@ def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
       match k, baseTy (tyAt (tps.zip ((L.θs.lookup f).getD [])) (baseTy T)) with
       | .data _, .ADTType s Us => .data (L.nm s (erase_all Us))
       | .any, .ADTType s Us => if L.oneInst s then k else .data (L.nm s (erase_all Us))
+      -- a value of a type parameter, such as an uninterpreted sort, that the link wraps (`τ`):
+      -- of the kind of its wrapper
+      | .any, .TypeParameter a => match L.τ.lookup a, L.τs.lookup a with
+        | some c, some _ => .wrap (a, c)
+        | _, _ => k
       | k, _ => k
     ((ks.zip pts).map (fun (k, T) => atData (atFn k T) T), atData (atFn k (baseTy ret)) ret)
   | _ => (ks, k)

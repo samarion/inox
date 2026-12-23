@@ -85,38 +85,6 @@ end Defs
 
 /-! ## What the steps read of the script -/
 
-/-- The arguments of an operator of the script. -/
-def argsOf : SmtTerm → List SmtTerm
-  | .Apply a b | .or a b | .and a b | .imp a b | .xor a b | .eq a b | .plus a b | .neg a b
-  | .mult a b | .lt a b | .leq a b | .gt a b | .geq a b | .div a b | .mod a b | .divisible a b
-  | .div_total a b | .mod_total a b | .select a b | .map_diff a b | .concat a b | .repeat a b
-  | .bvand a b | .bvor a b | .bvnand a b | .bvnor a b | .bvxor a b | .bvxnor a b | .bvcomp a b
-  | .bvadd a b | .bvmul a b | .bvudiv a b | .bvurem a b | .bvsub a b | .bvsdiv a b | .bvsrem a b
-  | .bvsmod a b | .bvult a b | .bvule a b | .bvugt a b | .bvuge a b | .bvslt a b | .bvsle a b
-  | .bvsgt a b | .bvsge a b | .bvshl a b | .bvlshr a b | .bvashr a b | .zero_extend a b
-  | .sign_extend a b | .str_concat a b | .str_contains a b | .str_at a b | .str_prefixof a b
-  | .str_suffixof a b | .str_lt a b | .str_leq a b | .seq_nth a b | .set_union a b
-  | .set_inter a b | .set_minus a b | .set_member a b | .set_subset a b | .qdiv a b
-  | .qdiv_total a b | .int_to_bv a b => [a, b]
-  | .not a | ._at_purify a | .to_real a | .to_int a | .is_int a | .abs a | .uneg a | .int_pow2 a
-  | .int_log2 a | .bvnot a | .bvneg a | .str_len a | .str_rev a | .set_singleton a
-  | .ubv_to_int a | .sbv_to_int a => [a]
-  | .ite a b c | .store a b c | .extract a b c | .str_substr a b c | .str_replace a b c
-  | .str_indexof a b c | .str_update a b c => [a, b, c]
-  | _ => []
-
-theorem argsOf_lt {t a : SmtTerm} (h : a ∈ argsOf t) : sizeOf a < sizeOf t := by
-  unfold argsOf at h
-  split at h <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-  all_goals rcases h with rfl | rfl | rfl <;> simp <;> omega
-
-/-- The subterms of `t` that are not under a binder, of which the steps read the selections, the
-memberships and the elements that Logos chooses. -/
-def subterms (t : SmtTerm) : List SmtTerm :=
-  t :: (argsOf t).attach.flatMap fun ⟨a, _⟩ => subterms a
-termination_by sizeOf t
-decreasing_by exact argsOf_lt ‹_›
-
 /-- The conjuncts of the clause `t`. -/
 def andParts : SmtTerm → List SmtTerm
   | .and a b => andParts a ++ andParts b

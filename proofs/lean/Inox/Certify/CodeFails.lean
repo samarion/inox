@@ -175,11 +175,16 @@ def calledClauses (D : List Data) (ps : List (Sig × Sig)) (J : List (SmtTerm ×
 def failArgsIn (D : List Data) (ts : List SmtTerm) (sf : Sig) : List (List SmtTerm) :=
   (ts.filterMap fun t => if t = callT D sf (smtArgs t) then some (smtArgs t) else none).eraseDups
 
-/-- The applications of codes that the terms `ts` say the failures of, which have values unless they
-fail. -/
-def failTerms (D : List Data) (V : ValSig) (ps : List (Sig × Sig))
-    (ts : List SmtTerm) : List AppTerm :=
-  ps.flatMap fun p => (failArgsIn D ts p.1).filterMap fun us =>
+/-- The arguments `as`, and each where one of the terms `zs` is the function value: a script may say
+what the application of a lambda is only where another term is known to be the lambda. -/
+def withCodes (zs : List SmtTerm) (as : List (List SmtTerm)) : List (List SmtTerm) :=
+  (as ++ as.flatMap fun us => zs.map fun z => z :: us.tail).eraseDups
+
+/-- The applications of codes that the terms `ts` say the failures of, and those of the codes `zs` to
+the same arguments, which have values unless they fail. -/
+def failTerms (D : List Data) (V : ValSig) (ps : List (Sig × Sig)) (zs ts : List SmtTerm) :
+    List AppTerm :=
+  ps.flatMap fun p => (withCodes zs (failArgsIn D ts p.1)).filterMap fun us =>
     match us, valArgs V.vals (p.2.params.map Prod.snd) us with
     | z :: us, some A => some ⟨callT D p.2 (z :: us), p.2, z, us, callT D p.1 (z :: us) :: A⟩
     | _, _ => none
@@ -219,12 +224,12 @@ def lamAtB (D : List Data) (S : List Sig) (s : Sig) (q : LamCode) (u : SmtTerm) 
     paramsB q.eq.params (q.code :: us)
 
 /-- What the applications of the codes of the lambdas `run` and `fail` are, at the arguments that the
-terms `ts` have the functions `ps` of: those of `run` have the value of the body unless they fail,
+terms `ts` have the functions `ps` of (`withCodes`): those of `run` have the value of the body unless they fail,
 and those of `fail` fail exactly where the body does. -/
 def lamClauses (D : List Data) (S : List Sig) (V : ValSig) (ps : List (Sig × Sig))
     (call : Id → List SmtTerm → Option SmtTerm)
     (run fail : List LamCode) (ts : List SmtTerm) : List SmtTerm :=
-  ps.flatMap fun p => (failArgsIn D ts p.1).flatMap fun us =>
+  ps.flatMap fun p => (withCodes ((run ++ fail).map (·.code)) (failArgsIn D ts p.1)).flatMap fun us =>
     match us, valArgs V.vals (p.2.params.map Prod.snd) us with
     | u :: us, some A =>
       ((run.filter fun q => lamAtB D S p.2 q u us && noBinder (q.bodyT D S)).flatMap fun q =>
@@ -267,8 +272,8 @@ theorem calledClauses_ok (hty : LogosTyping) (hS : SigOk D S) {M : SmtModel} (hw
 
 theorem failTerms_ok {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M) {V : ValSig}
     (hvals : ValsOk D M V.vals) {ps : List (Sig × Sig)} (hps : ∀ p ∈ ps, FailPair G S p)
-    {ts : List SmtTerm} :
-    AppTermsOk G O P D S M (failTerms D V ps ts) := by
+    {zs ts : List SmtTerm} :
+    AppTermsOk G O P D S M (failTerms D V ps zs ts) := by
   intro a ha
   obtain ⟨p, hp, ha⟩ := List.mem_flatMap.mp ha
   obtain ⟨us, -, ha⟩ := List.mem_filterMap.mp ha
@@ -825,12 +830,12 @@ failures for the applications of codes (`failPairsOf`), none for the functions t
   failKW D S (codeCall D (failPairsOf S L.nf) (totalCall (totalFns S L) fun _ _ => none))
     (failBodies r) ((funEqs r).length + 1)
 
-/-- The applications of codes that the script `r` says the failures of, given what `V` knows of the
-values of the terms (`failTerms`). -/
-def codeFailTerms (r : TermSteps) (L : Link) (V : ValSig) : List AppTerm :=
+/-- The applications of codes that the script `r` says the failures of, and those of the codes `zs`
+to the same arguments, given what `V` knows of the values of the terms (`failTerms`). -/
+def codeFailTerms (r : TermSteps) (L : Link) (V : ValSig) (zs : List SmtTerm) : List AppTerm :=
   let ps := failPairsOf (sigsR r) L.nf
   if ps.isEmpty then [] else
-    failTerms (dataOf r) V ps (scriptTerms r)
+    failTerms (dataOf r) V ps zs (scriptTerms r)
 
 /-- The clauses of the failures of the applications of codes that the script `r` says, where `J` are
 calls that have values where their guards hold, and the applications of the lambdas `run` run their
@@ -853,8 +858,8 @@ variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
 
 theorem codeFailTerms_ok (hL : LinkTruth O R r L G) {M : SmtModel}
     (hC : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M) {V : ValSig}
-    (hvals : ValsOk (dataOf r) M V.vals) :
-    AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M (codeFailTerms r L V) := by
+    (hvals : ValsOk (dataOf r) M V.vals) {zs : List SmtTerm} :
+    AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M (codeFailTerms r L V zs) := by
   unfold codeFailTerms
   simp only
   split

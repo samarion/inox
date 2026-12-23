@@ -52,17 +52,8 @@ open Inox.Semantics
 
 section Helpers
 
-/-- Collects all syntactic subterms of `t` (deduplicated). -/
-def subtermsSmt : SmtTerm → List SmtTerm
-  | .Apply f a => (SmtTerm.Apply f a :: (subtermsSmt f ++ subtermsSmt a)).eraseDups
-  | .not u => (SmtTerm.not u :: subtermsSmt u).eraseDups
-  | .and a b => (SmtTerm.and a b :: (subtermsSmt a ++ subtermsSmt b)).eraseDups
-  | .or a b => (SmtTerm.or a b :: (subtermsSmt a ++ subtermsSmt b)).eraseDups
-  | .imp a b => (SmtTerm.imp a b :: (subtermsSmt a ++ subtermsSmt b)).eraseDups
-  | .eq a b => (SmtTerm.eq a b :: (subtermsSmt a ++ subtermsSmt b)).eraseDups
-  | .ite c a b =>
-    (SmtTerm.ite c a b :: (subtermsSmt c ++ subtermsSmt a ++ subtermsSmt b)).eraseDups
-  | t => [t]
+/-- The subterms of `t` that are not under a binder (deduplicated). -/
+def subtermsSmt (t : SmtTerm) : List SmtTerm := (subterms t).eraseDups
 
 /-- Whether an `SmtTerm` is an application spine headed by a `UConst`. -/
 def isConstSpine (t : SmtTerm) : Bool :=
