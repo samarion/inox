@@ -3021,6 +3021,9 @@ def inferQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Expr) : Op
   | .And es => (inferQs D S Γ es).map .And
   | .Or es => (inferQs D S Γ es).map .Or
   | .Not a => (inferQ D S Γ a).map .Not
+  | .Implies a b => match inferQ D S Γ a, inferQ D S Γ b with
+    | some a', some b' => some (.Implies a' b')
+    | _, _ => none
   | _ => none
 
 /-- The expressions of the fragment of the expressions `es` of the query, if they are some. -/
@@ -3605,6 +3608,12 @@ theorem inferQ_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (
     · rename_i a _
       obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
       exact .not (inferQ_sound hD hF S Γ a a' ha)
+    · rename_i a b _
+      split at h
+      · rename_i a' b' ha hb
+        cases h
+        exact .implies (inferQ_sound hD hF S Γ a a' ha) (inferQ_sound hD hF S Γ b b' hb)
+      · cases h
     · cases h
 termination_by sizeOf e
 
