@@ -107,6 +107,7 @@ theorem Encodes.to_false {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
     | (apply Encodes.callPoly <;> cl_close)
     | (apply Encodes.callAt <;> cl_close)
     | (apply Encodes.mapMerge <;> cl_close)
+    | (apply Encodes.mapMergeOp <;> cl_close)
     | (apply Encodes.app <;> cl_close)
     | (apply Encodes.forallUnused <;> cl_close)
     | (apply Encodes.propNot <;> cl_close)

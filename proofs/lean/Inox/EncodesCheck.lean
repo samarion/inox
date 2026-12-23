@@ -1682,6 +1682,10 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
       mergeTysCheck S tps && encodesCheck N S Te g cl Γ m m' (.set kk) false &&
       encodesCheck N S Te g cl Γ a a' (.map kk kv) false &&
       encodesCheck N S Te g cl Γ b b' (.map kk kv) false
+  | cl, Γ, .MapMerge m a b, .MapMerge m' a' b', .map kk kv, u =>
+    !u && encodesCheck N S Te g cl Γ m m' (.set kk) false &&
+      encodesCheck N S Te g cl Γ a a' (.map kk kv) false &&
+      encodesCheck N S Te g cl Γ b b' (.map kk kv) false
   | cl, Γ, .FiniteMap [] d kt vt, .FiniteMap [] d' kt' vt', .map _kk kv, u =>
     tyEq kt' (encTy N kt) && noBag N kt && tyEq vt' (encTy N vt) && noBag N vt &&
       encodesCheck N S Te g cl Γ d d' kv u
@@ -2182,6 +2186,12 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
       subst h0
       exact .mapMerge hS hl (fun O hO _ _ tys' _ => ht O hO tys') (ihm hm) (iha ha) (ihb hb)
     · cases h0
+  · next ihm iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨⟨hu, hm⟩, ha⟩, hb⟩ := h
+    simp only [Bool.not_eq_true'] at hu
+    subst hu
+    exact .mapMergeOp (ihm hm) (iha ha) (ihb hb)
   · next ihd =>
     simp only [Bool.and_eq_true] at h
     obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h

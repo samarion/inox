@@ -228,12 +228,10 @@ def anyPairs (p : Expr → Bool) (q : Ty → Bool) : List ExprPair → Bool
   | .ExprPair a b :: es => anyE p q a || anyE p q b || anyPairs p q es
 end
 
-/-- The expressions that `enc_encodes` doesn't cover: the propositions, and the merges of maps
-where the encoder has no function for them. -/
-def gapE (K : EncCfg) : Expr → Bool
+/-- The expressions that `enc_encodes` doesn't cover: the propositions. -/
+def gapE (_K : EncCfg) : Expr → Bool
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
-  | .MapMerge _ _ _ => K.merge.isNone
   | _ => false
 
 /-- The expression has none of the constructs that `enc_encodes` doesn't cover, and its types

@@ -122,6 +122,7 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | let_ x ha hb iha ihb => intro hcl; subst hcl; exact ⟨C.let_ x ha hb (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
   | assume hp hb ihp ihb => intro hcl; subst hcl; exact ⟨C.assume hp hb (ihp rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
   | mapMerge hS hl ht hm ha hb ihm iha ihb => intro hcl; subst hcl; exact ⟨C.mapMerge hS hl ht hm ha hb (ihm rfl).1 (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
+  | mapMergeOp hm ha hb ihm iha ihb => intro hcl; subst hcl; exact ⟨C.mapMergeOp hm ha hb (ihm rfl).1 (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
   | andNil =>
     intro hcl; subst hcl; refine ⟨fun env env' hE fuel hfn hst => ?_, by intro _ _ h; cases h⟩
     simp only [fevalA, feval_andA, feval_orA] at hst; cases hst

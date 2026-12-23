@@ -1535,42 +1535,70 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
   | ExtSubsetOf _ _ => simp [anyE, gapE] at hg
   | MapMerge m a b =>
     cases hK : K.merge with
-    | none => simp [anyE, gapE, hK] at hg
+    | none =>
+      simp only [anyE, gapE, Bool.false_or] at hg
+      simp only [enc, hK] at hag hU ⊢
+      simp only [type_of] at hT
+      cases hm : type_of (.Program fs cs ss is' eqv ft) gt sub ctx m with
+      | none => simp [hm] at hT
+      | some t0 =>
+        cases t0 <;> simp only [hm, reduceCtorEq] at hT
+        rename_i k0
+        cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+        | none => simp [ha] at hT
+        | some t1 =>
+          cases t1 <;> simp only [ha, reduceCtorEq] at hT
+          rename_i k v
+          cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+          | none => simp [hb] at hT
+          | some t2 =>
+            cases t2 <;> simp only [hb, reduceCtorEq] at hT
+            rename_i k2 v2
+            split at hT
+            · cases hT; rename_i h; obtain ⟨⟨h1, h2⟩, h3⟩ := h; subst k0 k2 v2
+              obtain ⟨-, -, em⟩ := iht m hm
+              obtain ⟨g1, g2, ea⟩ := iht a ha
+              obtain ⟨-, -, eb⟩ := iht b hb
+              refine ⟨g1, g2, ?_⟩
+              simp only [encTy] at em ea eb ⊢
+              rw [type_of]
+              simp [em, ea, eb]
+            · cases hT
     | some f =>
-    simp only [anyE, gapE, hK, Option.isNone_some, Bool.false_or] at hg
-    simp only [enc, hK] at hag hU ⊢
-    simp only [type_of] at hT
-    cases hm : type_of (.Program fs cs ss is' eqv ft) gt sub ctx m with
-    | none => simp [hm] at hT
-    | some t0 =>
-      cases t0 <;> simp only [hm, reduceCtorEq] at hT
-      rename_i k0
-      cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
-      | none => simp [ha] at hT
-      | some t1 =>
-        cases t1 <;> simp only [ha, reduceCtorEq] at hT
-        rename_i k v
-        cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
-        | none => simp [hb] at hT
-        | some t2 =>
-          cases t2 <;> simp only [hb, reduceCtorEq] at hT
-          rename_i k2 v2
-          split at hT
-          · cases hT; rename_i h; obtain ⟨⟨h1, h2⟩, h3⟩ := h; subst k0 k2 v2
-            obtain ⟨-, -, em⟩ := iht m hm
-            obtain ⟨g1, g2, ea⟩ := iht a ha
-            obtain ⟨-, -, eb⟩ := iht b hb
-            refine ⟨g1, g2, ?_⟩
-            simp only [erase, Ty.MapType.injEq] at g1
-            obtain ⟨nm, itps, ts, u, hfi, hts, hu⟩ := hF.merge f hK k v g1.1 g1.2
-            simp only [encTy] at em ea eb ⊢
-            have htps : erase_all (subst_types (encParams N sub) (mergeTys N
-                (.Program fs cs ss is' eqv ft) gt sub ctx a)) =
-                encTys N (erase_all (subst_types sub [k, v])) := by
-              rw [← eraseAll_subst_enc]; simp [mergeTys, ha, g1.1, g1.2, encTys]
-            rw [type_of]
-            simp [htps, hfi, type_of_list, em, ea, eb, hts, hu]
-          · cases hT
+      simp only [anyE, gapE, Bool.false_or] at hg
+      simp only [enc, hK] at hag hU ⊢
+      simp only [type_of] at hT
+      cases hm : type_of (.Program fs cs ss is' eqv ft) gt sub ctx m with
+      | none => simp [hm] at hT
+      | some t0 =>
+        cases t0 <;> simp only [hm, reduceCtorEq] at hT
+        rename_i k0
+        cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+        | none => simp [ha] at hT
+        | some t1 =>
+          cases t1 <;> simp only [ha, reduceCtorEq] at hT
+          rename_i k v
+          cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+          | none => simp [hb] at hT
+          | some t2 =>
+            cases t2 <;> simp only [hb, reduceCtorEq] at hT
+            rename_i k2 v2
+            split at hT
+            · cases hT; rename_i h; obtain ⟨⟨h1, h2⟩, h3⟩ := h; subst k0 k2 v2
+              obtain ⟨-, -, em⟩ := iht m hm
+              obtain ⟨g1, g2, ea⟩ := iht a ha
+              obtain ⟨-, -, eb⟩ := iht b hb
+              refine ⟨g1, g2, ?_⟩
+              simp only [erase, Ty.MapType.injEq] at g1
+              obtain ⟨nm, itps, ts, u, hfi, hts, hu⟩ := hF.merge f hK k v g1.1 g1.2
+              simp only [encTy] at em ea eb ⊢
+              have htps : erase_all (subst_types (encParams N sub) (mergeTys N
+                  (.Program fs cs ss is' eqv ft) gt sub ctx a)) =
+                  encTys N (erase_all (subst_types sub [k, v])) := by
+                rw [← eraseAll_subst_enc]; simp [mergeTys, ha, g1.1, g1.2, encTys]
+              rw [type_of]
+              simp [htps, hfi, type_of_list, em, ea, eb, hts, hu]
+            · cases hT
   | UninterpretedCall _ _ _ => simp [type_of] at hT
   | Error => simp [type_of] at hT
   | Lambda ps b =>

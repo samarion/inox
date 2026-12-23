@@ -159,6 +159,7 @@ theorem Encodes.move (hX : S.Extends ek fa ta) {cl : Bool} {Γ : Id → Option K
   case callPoly => apply Encodes.callPoly <;> mv
   case callAt => apply Encodes.callAt <;> mv
   case mapMerge => apply Encodes.mapMerge <;> mv
+  case mapMergeOp => apply Encodes.mapMergeOp <;> mv
   case lambda => apply Encodes.lambda <;> mv
   case app => apply Encodes.app <;> mv
   case forall_ => apply Encodes.forall_ <;> mv

@@ -984,6 +984,13 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (hb : Encodes N S Te cl Γ b b' (.map kk kv) false) :
       Encodes N S Te cl Γ (.MapMerge m a b) (.FunctionInvocation f tps [m', a', b']) (.map kk kv)
         false
+  /-- A merge of maps that the encoded program makes as the same merge of the encodings: the merge
+  of related maps by related masks relates. -/
+  | mapMergeOp {cl : Bool} {Γ : Id → Option Kind} {kk kv : Kind} {m m' a a' b b' : Expr}
+      (hm : Encodes N S Te cl Γ m m' (.set kk) false)
+      (ha : Encodes N S Te cl Γ a a' (.map kk kv) false)
+      (hb : Encodes N S Te cl Γ b b' (.map kk kv) false) :
+      Encodes N S Te cl Γ (.MapMerge m a b) (.MapMerge m' a' b') (.map kk kv) false
   | lambda {cl : Bool} {Γ : Id → Option Kind} {u cb ub : Bool}
       (hub : S.flatFns = true ∨ u = true → ub = true)
       (hcb : S.totalFns = true ∨ cl = true → cb = true) (Γ0 : List (Id × Kind)) {ps ps' : List Param}
@@ -5527,6 +5534,71 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
                       simp only [fevalA, feval_setA, env_vars, lookup_var, h01, h02, h12, dite_true,
                         dite_false, Ne.symm h01, Ne.symm h02, Ne.symm h12, set_elems,
                         e4 (f' - 1 - 1) (by omega), e5 (f' - 1 - 1) (by omega)]
+                    · cases hv'
+                    · cases hv'
+                  · cases hv'
+                  · cases hv'
+                · cases hv'
+              · cases hv'
+            · cases hv'
+            · cases hv'
+          · cases hv'
+          · cases hv'
+        · cases hsv
+      · cases hsv
+      · cases hsv
+    · cases hv'
+    · cases hv'
+  | mapMergeOp _ _ _ ihm iha ihb =>
+    intro hw
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihm := (ihm hw).1
+    replace iha := (iha hw).1
+    replace ihb := (ihb hw).1
+    intro env env' hT hΓ fuel hfn v hv'
+    simp only [fevalA] at hv'
+    split at hv'
+    · next sv hsv =>
+      simp only [feval_setA] at hsv
+      split at hsv
+      · next sv0 hsv0 =>
+        split at hsv
+        · next t0 ks =>
+          cases hsv
+          split at hv'
+          · next mv1 hm1 =>
+            split at hv'
+            · next mv2 hm2 =>
+              obtain ⟨sv', n1, _, hR1, e1⟩ := ihm env env' hT hΓ fuel hfn _ hsv0
+              obtain ⟨mv1', n2, _, hR2, e2⟩ := iha env env' hT hΓ fuel hfn _ hm1
+              obtain ⟨mv2', n3, _, hR3, e3⟩ := ihb env env' hT hΓ fuel hfn _ hm2
+              obtain ⟨t1, t1', ks, ks', hs1, rfl, hks, _⟩ := rel_set_inv hR1
+              cases hs1
+              split at hv'
+              · next kt1 vt1 xs d1 =>
+                obtain ⟨kt1, kt1', vt1, vt1', xs, xs', d1, d1', hs2, rfl, hxs, hd1, _⟩ :=
+                  rel_map_inv hR2
+                cases hs2
+                split at hv'
+                · next kt vt ys d2 =>
+                  obtain ⟨kt, kt', vt, vt', ys, ys', d2, d2', hs3, rfl, hys, hd2, hkt, hvt⟩ :=
+                    rel_map_inv hR3
+                  cases hs3
+                  split at hv'
+                  · next rest hrest =>
+                    split at hv'
+                    · next zs hzs =>
+                      cases hv'
+                      simp only [set_elems] at hrest hzs
+                      obtain ⟨rest', hr, n4, _, e4⟩ :=
+                        map_without_up hO (rel_value_eq hB.toBaseCore) hks hys hrest
+                      obtain ⟨zs', hz, n5, _, e5⟩ :=
+                        map_take_up hO (rel_value_eq hB.toBaseCore) hd1 hxs hks hr hzs
+                      refine ⟨_, max (max (max n1 n2) n3) (max (max n4 n5) 0),
+                        fun (hu : false = true) => absurd hu Bool.false_ne_true,
+                        rel_map hz hd2 hkt hvt, fun f' hf' => ?_⟩
+                      simp only [fevalA, feval_setA, e1 f' (by omega), e2 f' (by omega),
+                        e3 f' (by omega), set_elems, e4 f' (by omega), e5 f' (by omega)]
                     · cases hv'
                     · cases hv'
                   · cases hv'
