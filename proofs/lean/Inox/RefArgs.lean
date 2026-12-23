@@ -43,9 +43,9 @@ inductive RefArg (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : List (Id × 
       {ks : List Kind} (h : RefArg S N Te Γ A A' k)
       (hr : RefArg S N Te ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)) :
       RefArg S N Te Γ (.SigmaType (.Param x A :: ps) U) (.SigmaType (.Param x A' :: ps') U') (.tuple (k :: ks))
-  /-- A sort whose fields are of its type parameters (`ParamSort`), at type arguments of these types. -/
+  /-- A sort of `ArgSort`, such as `List[T]`, at type arguments of these types. -/
   | sort {Γ : List (Id × Kind)} {s : Id} {tps : List Id} {args args' : List Ty} {ks : List Kind}
-      (hs : ParamSort S s tps) (hl : args.length = tps.length) (hl' : args'.length = tps.length)
+      (hs : ArgSort S N s tps) (hl : args.length = tps.length) (hl' : args'.length = tps.length)
       (hk : ks.length = tps.length) (hn : noBags N (erase_all args) = true)
       (ha : ∀ (j : Nat) A A' k, args[j]? = some A → args'[j]? = some A' → ks[j]? = some k →
         RefArg S N Te [] A A' k) :
@@ -483,8 +483,6 @@ theorem refArg_alikeAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok
     exact (tuple_iff hO (fun x _ => h2.wfP vars' x) fun x _ => g2.wfP vars' x).2
       ⟨w', ws', rfl, h3 vars vars' hΓ w' hw', g3 vars vars' hΓ w w' hr _ hws'⟩
   | @sort Γ s tps args args' ks hs hl hl' hk hn ha ih =>
-    have he := (RefArg.sort (Γ := Γ) hs hl hl' hk hn ha).erased
-    simp only [erase, encTy, Ty.ADTType.injEq, true_and] at he
     have el := length_erase_all args
     have en := fun ts => encTys_length N ts
     simp only [erase, encTy]
@@ -492,7 +490,7 @@ theorem refArg_alikeAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok
       ⟨_, List.getElem?_eq_getElem (by rw [hl', ← hl]; exact (List.getElem?_eq_some_iff.1 h).1)⟩
     -- the type arguments, and those without their refinements
     have hal : ArgsAlike O Ps P N R E T0 S args args' ks := fun j A A' k h1 h2 h3 =>
-      of (ih j A A' k h1 h2 h3).1
+      ⟨of (ih j A A' k h1 h2 h3).1, (ha j A A' k h1 h2 h3).erased⟩
     have hal0 : ArgsAlike O Ps P N R E T0 S (erase_all args) (encTys N (erase_all args)) ks :=
       fun j A A' k h1 h2 h3 => by
         rw [erase_all_getElem?] at h1
@@ -501,29 +499,19 @@ theorem refArg_alikeAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok
         rw [hB] at h2
         cases h2
         obtain ⟨B', hB'⟩ := arg' j B hB
-        exact (ih j B B' k hB hB' h3).2.1
-    have hA0 := sortArgs_alike hO hB.sortsS hB.sortsP hs (by rw [el, hl]) (by rw [en, el, hl]) hk
-      (by rw [erase_all_enc, erase_all_erase_all]) (by rw [erase_all_erase_all]; exact hn) hal0
-    refine ⟨all (sortArgs_alike hO hB.sortsS hB.sortsP hs hl hl' hk he hn hal), hA0,
-      fun vars vars' _ v' hv => ?_⟩
-    refine sortArgs_mono hO hB.sortsP hs hl' (by rw [en, el, hl]) (by rw [erase_all_enc, erase_all_erase_all, he])
-      (fun j A' h1 v => ?_) (fun j A h1 v => ?_) (fun j A' A h1 h2 v hv => ?_) vars' v' hv
-    · have hj : j < ks.length := by rw [hk, ← hl']; exact (List.getElem?_eq_some_iff.1 h1).1
-      obtain ⟨A, hA⟩ : ∃ A, args[j]? = some A :=
-        ⟨_, List.getElem?_eq_getElem (by rw [hl, ← hk]; exact hj)⟩
-      exact ((ih j A A' _ hA h1 (List.getElem?_eq_getElem hj)).1 [] [] (.nil _ _)).wfP v
-    · have hj : j < ks.length := by
-        rw [hk, ← hl, ← el, ← en]; exact (List.getElem?_eq_some_iff.1 h1).1
-      rw [encTys_getElem?, erase_all_getElem?] at h1
-      obtain ⟨B, hB0, rfl⟩ := Option.map_eq_some_iff.1 h1
-      obtain ⟨B, hB, rfl⟩ := Option.map_eq_some_iff.1 hB0
-      obtain ⟨B', hB'⟩ := arg' j B hB
-      exact (ih j B B' _ hB hB' (List.getElem?_eq_getElem hj)).2.1.wfP [] v
-    · rw [encTys_getElem?, erase_all_getElem?] at h2
-      obtain ⟨B0, hB0, rfl⟩ := Option.map_eq_some_iff.1 h2
-      obtain ⟨B, hB, rfl⟩ := Option.map_eq_some_iff.1 hB0
-      have hj : j < ks.length := by rw [hk, ← hl]; exact (List.getElem?_eq_some_iff.1 hB).1
-      exact (ih j B A' _ hB h1 (List.getElem?_eq_getElem hj)).2.2 [] [] (.nil _ _) v hv
+        exact ⟨(ih j B B' k hB hB' h3).2.1, by rw [erase_enc]⟩
+    refine ⟨all (sortArgs_alike hB hSo hC hTW hs hl hl' hk hn hal),
+      sortArgs_alike hB hSo hC hTW hs (by rw [el, hl]) (by rw [en, el, hl]) hk
+        (by rw [erase_all_erase_all]; exact hn) hal0, fun vars vars' _ v' hv => ?_⟩
+    refine sortArgs_mono hO hTW hB.sortsP hs hl' (by rw [en, el, hl]) (fun j A' A h1 h2 => ?_) vars' v' hv
+    rw [encTys_getElem?, erase_all_getElem?] at h2
+    obtain ⟨B0, hB0, rfl⟩ := Option.map_eq_some_iff.1 h2
+    obtain ⟨B, hB, rfl⟩ := Option.map_eq_some_iff.1 hB0
+    have hj : j < ks.length := by rw [hk, ← hl]; exact (List.getElem?_eq_some_iff.1 hB).1
+    have hj := List.getElem?_eq_getElem hj
+    have e : erase (encTy N (erase B)) = encTy N (erase B) := by rw [erase_enc, erase_erase]
+    exact ⟨by rw [e, (ha j B A' _ hB h1 hj).erased], fun vars vars' v hv =>
+      (has_type_vars hO hTW e P vars' vars v).trans ((ih j B A' _ hB h1 hj).2.2 [] vars (.nil _ _) v hv)⟩
 
 /-- The values of a type of `RefArg` and those of its encoding are typed alike, and so are those of the type
 without its refinements, of which those of the encoding are. -/

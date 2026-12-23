@@ -105,10 +105,8 @@ theorem admissible_tuple {L : List LambdaEntry} {t : Ty} {ts : List Ty} {v : Val
     simp only [erase, erase_all, value_checks, values_check, c1, c2, Bool.and_self]⟩
 
 /-- An argument of a parameter with refinements is of the type without these. -/
-theorem RefArg.typed_erase (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) (hT : O.Answered) {Te : Nat → Ty → Prop}
-    (hTe : TysAt O N S.quant Te T0 [] []) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
-    (h : RefArg S N Te Γ t t' k) :
+theorem RefArg.typed_erase (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hT : O.Answered)
+    {Te : Nat → Ty → Prop} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind} (h : RefArg S N Te Γ t t' k) :
     ∀ vars v, O.has_type Ps (.Env [] vars) v t = true → O.has_type Ps (.Env [] vars) v (erase t) = true := by
   have hO := hB.sound
   have r0 := Inox.Bridge.resolve_empty hO
@@ -153,23 +151,14 @@ theorem RefArg.typed_erase (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : 
     simp only [erase, erase_params, append_types] at h2 ⊢
     exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih vars w h1, h2⟩
   | @sort Γ s tps args args' ks hs hl hl' hk _ ha ih =>
-    have arg : ∀ (j : Nat) A, args[j]? = some A → ∃ A' k, RefArg S N Te [] A A' k := fun j A h1 => by
-      have hj := (List.getElem?_eq_some_iff.1 h1).1
-      exact ⟨_, _, ha j A _ _ h1 (List.getElem?_eq_getElem (by omega)) (List.getElem?_eq_getElem (by omega))⟩
     intro vars v hv
     simp only [erase]
-    refine sortArgs_mono hO hB.sortsS hs hl (by rw [length_erase_all, hl]) (erase_all_erase_all _)
-      (fun j A h1 v => ?_) (fun j A h1 v => ?_) (fun j A B h1 h2 v hv => ?_) vars v hv
-    · obtain ⟨_, _, h⟩ := arg j A h1
-      exact (refArg_alike hB hSo hC hT hTe h).1.wfS [] v
-    · rw [erase_all_getElem?] at h1
-      obtain ⟨B, hB1, rfl⟩ := Option.map_eq_some_iff.1 h1
-      obtain ⟨_, _, h⟩ := arg j B hB1
-      exact (refArg_alike hB hSo hC hT hTe h).2.1.wfS [] v
-    · rw [erase_all_getElem?, h1] at h2
-      cases h2
-      have hj := (List.getElem?_eq_some_iff.1 h1).1
-      exact ih j A _ _ h1 (List.getElem?_eq_getElem (by omega)) (List.getElem?_eq_getElem (by omega)) [] v hv
+    refine sortArgs_mono hO hT hB.sortsS hs hl (by rw [length_erase_all, hl]) (fun j A B h1 h2 => ?_) vars v hv
+    rw [erase_all_getElem?, h1] at h2
+    cases h2
+    have hj := (List.getElem?_eq_some_iff.1 h1).1
+    exact ⟨erase_erase _, fun vars vars' v hv => (has_type_vars hO hT (erase_erase _) Ps vars' vars v).trans
+      (ih j A _ _ h1 (List.getElem?_eq_getElem (by omega)) (List.getElem?_eq_getElem (by omega)) vars v hv)⟩
 
 /-- Whether a value is of a type of tuples is determined where it is for the components. -/
 theorem wfc_tupleType (hT : O.Answered) {Q : Program} {env : Env} {t : Ty} {ts : List Ty}
@@ -276,7 +265,7 @@ theorem argsDet_refArg (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok
     (Γ : List (Id × Kind)) : ArgsDet O Ps P N R E T0 S Γ As qS qP ks := by
   obtain ⟨a1, -, -⟩ := refArg_alike hB hSo hC hT hTe h
   refine ⟨fun vars vars' vs _ => hS.wfc _ _ (hT.wfc (a1.wfS _ _)), fun vars vs hv => ?_, fun vars vars' vs _ hv => ?_⟩
-  · have := h.typed_erase hB hSo hC hT hTe vars _ ((hS.iff _ _).2 hv)
+  · have := h.typed_erase hB hT vars _ ((hS.iff _ _).2 hv)
     rw [eA] at this
     exact hKS.typed _ (by rw [← eA, erase_erase]) hpl _ _ this
   · obtain ⟨v', tv, hr⟩ := a1.fwd vars vars' _ ((hS.iff _ _).2 hv)

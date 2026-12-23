@@ -363,7 +363,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       have hra : RefArg (sigOf C) C.names (TeOf C.elems) [] (.BagType A) (.ADTType C.names.wbag [A']) (.bag i) :=
         .bag h1 h2 h3
       refine ⟨(refArg_bag hB hSo hFn.2.2.2 hT1 hcov h1 h2 h3).2.2, fun vars v hv => ?_, fun vars v' hv => ?_⟩
-      · have := hra.typed_erase hB hSo hFn.2.2.2 hT1 hcov vars v hv
+      · have := hra.typed_erase hB hT1 vars v hv
         simp only [erase] at this
         exact hkS.keeps.typed _ (by simp only [erase, erase_erase]) h4 _ _ this
       · have := (refArg_alike hB hSo hFn.2.2.2 hT1 hcov hra).2.2 vars v' hv

@@ -176,61 +176,21 @@ themselves. -/
 def typesBelow (C : Coverage) (Te : Types) : Bool :=
   Te.all fun p => tyEq p.2 p.2 && decide (p.1 < top C)
 
-/-- Whether the field `p` of a constructor, of the kind `f`, is of a type parameter of `tps` (`ParamField`). -/
-def paramFieldCheck (tps : List Id) (p : Param) (f : Id × Kind) : Bool :=
-  match Typing.paramTy p with
-  | .TypeParameter a => tps.contains a && kindEq f.2 (.param (tps.idxOf a))
-  | _ => false
-
-theorem paramFieldCheck_sound {tps : List Id} {p : Param} {f : Id × Kind} (h : paramFieldCheck tps p f = true) :
-    ParamField tps p f := by
-  unfold paramFieldCheck at h
-  split at h
-  · next a ha =>
-    simp only [Bool.and_eq_true, List.contains_iff_mem] at h
-    exact ⟨a, ha, h.1, kindEq_eq h.2⟩
-  · cases h
-
-/-- Whether the fields `ps` of a constructor, of the kinds `fs`, are of type parameters of `tps`. -/
-def paramFieldsCheck (tps : List Id) : List Param → List (Id × Kind) → Bool
-  | [], [] => true
-  | p :: ps, f :: fs => paramFieldCheck tps p f && paramFieldsCheck tps ps fs
-  | _, _ => false
-
-theorem paramFieldsCheck_sound {tps : List Id} : ∀ {ps : List Param} {fs : List (Id × Kind)},
-    paramFieldsCheck tps ps fs = true → List.Forall₂ (ParamField tps) ps fs
-  | [], [], _ => .nil
-  | p :: ps, f :: fs, h => by
-    simp only [paramFieldsCheck, Bool.and_eq_true] at h
-    exact .cons (paramFieldCheck_sound h.1) (paramFieldsCheck_sound h.2)
-  | [], _ :: _, h | _ :: _, [], h => by simp [paramFieldsCheck] at h
-
-/-- Whether the sort `s` of the signature has `n` type parameters, no invariant, and fields of its type
-parameters (`ParamSort`). -/
-def paramSortCheck (S : CSig) (s : Id) (n : Nat) : Bool :=
-  match S.sorts.lookup s with
-  | some (tps, ctors) => tps.length == n && (S.invs.lookup s).isNone && ctors.all fun (c, ps) =>
-      match S.pctors.lookup c with
-      | some (s', fs) => s' == s && paramFieldsCheck tps ps fs
-      | none => false
+/-- Whether the sort `s` of the signature has `n` type parameters and may be used at type arguments with refinements
+(`ArgSort`). -/
+def argSortCheck (N : Names) (S : CSig) (s : Id) (n : Nat) : Bool :=
+  match fieldSort S N (fun t k => pureCheck S [] t && kindEq k (pureKind S.paramKind t)) s with
+  | some tps => tps.length == n
   | none => false
 
-theorem paramSortCheck_sound {S : CSig} {s : Id} {n : Nat} (h : paramSortCheck S s n = true) :
-    ∃ tps, ParamSort S.sig s tps ∧ tps.length = n := by
-  unfold paramSortCheck at h
+theorem argSortCheck_sound {N : Names} {S : CSig} {s : Id} {n : Nat} (h : argSortCheck N S s n = true) :
+    ∃ tps, ArgSort S.sig N s tps ∧ tps.length = n := by
+  unfold argSortCheck at h
   split at h
-  · next tps ctors hs =>
-    simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none, List.all_eq_true] at h
-    obtain ⟨⟨hn, hi⟩, hc⟩ := h
-    refine ⟨tps, ⟨ctors, hs, hi, fun c ps hm => ?_⟩, hn⟩
-    have h := hc (c, ps) hm
-    simp only at h
-    split at h
-    · next s' fs hf =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨rfl, h⟩ := h
-      exact ⟨fs, hf, paramFieldsCheck_sound h⟩
-    · cases h
+  · next tps hs =>
+    refine ⟨tps, ⟨_, fieldSort_sound.mono fun t k h => ?_, hs⟩, by simpa using h⟩
+    simp only [Bool.and_eq_true] at h
+    exact ⟨h.1, pureCheck_sound h.2.1, kindEq_eq h.2.2⟩
   · cases h
 
 mutual
@@ -259,7 +219,7 @@ def refArgCheck (N : Names) (S : CSig) (Te : Types) (Γ : List (Id × Kind)) : T
       x == x' && refArgCheck N S Te Γ A A' k &&
         refArgCheck N S Te ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)
     | .ADTType s args, .ADTType s' args', .app s'' ks =>
-      s == s' && s == s'' && paramSortCheck S s args.length && args'.length == args.length &&
+      s == s' && s == s'' && argSortCheck N S s args.length && args'.length == args.length &&
         ks.length == args.length && noBags N (erase_all args) && refArgsCheck N S Te args args' ks
     | _, _, _ => false
 termination_by t => sizeOf t
@@ -311,7 +271,7 @@ theorem refArgCheck_sound {N : Names} {S : CSig} {Te : Types} : ∀ (n : Nat) {�
     · rename_i s args s' args' s'' ks _
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, hs⟩, hl'⟩, hk⟩, hnb⟩, ha⟩ := h
-      obtain ⟨tps, hs, hl⟩ := paramSortCheck_sound hs
+      obtain ⟨tps, hs, hl⟩ := argSortCheck_sound hs
       have hsz : ∀ A ∈ args, sizeOf A < n := fun A hA => by
         have := List.sizeOf_lt_of_mem hA
         simp at hn

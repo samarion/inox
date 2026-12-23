@@ -36,6 +36,20 @@ def FieldSorts (S : Sig) (N : Names) (B : Ty → Kind → Prop) (D : Id → List
     ∀ c ps, (c, ps) ∈ ctors → ∃ fs, S.pctors c = some (s, fs) ∧
       List.Forall₂ (fun p (f : Id × Kind) => FieldTy B D tps (paramTy p) f.2) ps fs
 
+theorem FieldTy.mono {B B' : Ty → Kind → Prop} {D : Id → List Id → Prop} {tps : List Id} (hB : ∀ t k, B t k → B' t k)
+    {t : Ty} {k : Kind} (h : FieldTy B D tps t k) : FieldTy B' D tps t k := by
+  induction h with
+  | param h => exact .param h
+  | base h => exact .base (hB _ _ h)
+  | tupleNil => exact .tupleNil
+  | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
+  | sort hs hl _ ih => exact .sort hs hl ih
+
+theorem FieldSorts.mono {S : Sig} {N : Names} {B B' : Ty → Kind → Prop} {D : Id → List Id → Prop}
+    (h : FieldSorts S N B D) (hB : ∀ t k, B t k → B' t k) : FieldSorts S N B' D := fun s tps hs =>
+  let ⟨ctors, h1, h2, h3, h4⟩ := h s tps hs
+  ⟨ctors, h1, h2, h3, fun c ps hc => let ⟨fs, h5, h6⟩ := h4 c ps hc; ⟨fs, h5, h6.imp fun _ _ h => h.mono hB⟩⟩
+
 /-- The types of `B` have no refinements and no type parameters, and aren't types of tuples. -/
 def FieldBase (N : Names) (B : Ty → Kind → Prop) : Prop :=
   ∀ t k, B t k → erase t = t ∧ (∀ σ, tsubst σ t = t) ∧ (∀ ks, substKind ks k = k) ∧ (∀ ts, t ≠ .TupleType ts) ∧
