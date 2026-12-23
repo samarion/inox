@@ -612,6 +612,99 @@ theorem sameOk_kb {T : Ty} (hB : KB O P T) : SameOk O P T :=
 
 end Built
 
+/-! ## Maps of keys of `keyTy` -/
+
+theorem lookupK_mem_na (κ : Int) (xs : List MapEntry) (d : Value) :
+    lookupK κ xs d = d ∨ ∃ x ∈ xs, lookupK κ xs d = entryVal x := by
+  unfold lookupK
+  cases h : (clsE κ xs).head? with
+  | none => exact .inl rfl
+  | some x => exact .inr ⟨x, (List.mem_filter.mp (List.mem_of_mem_head? h)).1, rfl⟩
+
+section Maps
+variable (hO : O.Sound)
+include hO
+
+/-- The typing at a map of keys of `keyTy` is determined where that of its values is. -/
+theorem knOk_map {K V : Ty} (hK : keyTy K = true) (hV : KnOk O P V) :
+    KnOk O P (.MapType K V) := by
+  have hKs : ShB P (fun _ => true) K := by
+    cases K <;> simp only [keyTy, Bool.false_eq_true] at hK <;> simp_all [ShB, shTy, shPrim]
+  have hKo := knOk_fo hO hKs
+  intro E v
+  cases v
+  case MapV kt vt xs d =>
+    obtain ⟨wd, id⟩ := hV E d
+    obtain ⟨wm, im⟩ := map_ok (O := O) (P := P)
+      (Q := fun T x => TCV O P T x ∧ noAsmV (Sf P) x = true) (.Env [] E) K V xs
+      fun a b _ => ⟨hKo E a, hV E b⟩
+    refine ⟨Oracle.WF.intro fun qa hqa => by
+      simp only [Oracle.rhsWith]
+      rw [wd.agree hqa Oracle.consistent_detAnswer, wm.agree hqa Oracle.consistent_detAnswer],
+      fun h => ?_⟩
+    have := rhs_of_det h
+    simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at this
+    obtain ⟨⟨hk, ht⟩, hd, hm, m, hn⟩ := this
+    have hdd := id (det_of_wf wd hd)
+    have hx := im (det_of_wf wm hm)
+    rw [env_types, resolve_empty hO] at hk ht
+    refine ⟨.map (tcvm_iff.2 fun a b h => ⟨(hx a b h).1.1, (hx a b h).2.1⟩) hdd.1 ⟨?_, ht⟩, ?_⟩
+    · simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
+      refine ⟨hk, keyTy_distinct hO hK (fun x hm => ?_) hn⟩
+      rw [map_keys_eq] at hm
+      obtain ⟨⟨a, b⟩, he, rfl⟩ := List.mem_map.mp hm
+      exact (hx a b he).1.1
+    · simp only [noAsmV, Bool.and_eq_true]
+      exact ⟨noAsmMap_iff.2 fun a b h => ⟨(hx a b h).1.2, (hx a b h).2.2⟩, hdd.2⟩
+  all_goals exact ok_false fun _ => rfl
+
+/-- Maps of keys of `keyTy` are the same alike with any answers that agree with determination where
+their values are. -/
+theorem sameOk_map {K V : Ty} (hK : keyTy K = true) (hV : SameOk O P V) :
+    SameOk O P (.MapType K V) := by
+  intro qa qa' hqa hqa' n a b ha hb na nb h
+  by_cases hn : 0 < n
+  · cases ha with
+    | base h0 => simp [baseV] at h0
+    | @map _ _ k t xs d hl hd hok =>
+      cases hb with
+      | base h0 => simp [baseV] at h0
+      | @map _ _ k' t' ys e hl' hd' hok' =>
+        have hF : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
+        rw [tcvm_iff] at hl hl'
+        have hk : ∀ x ∈ xs ++ ys, valTy (pCs P) (pSs P) K (entryKey x) = true := by
+          intro x hx
+          obtain ⟨k0, w0⟩ := x
+          rcases List.mem_append.mp hx with hx | hx
+          · exact tcv_valTy (hl k0 w0 hx).1
+          · exact tcv_valTy (hl' k0 w0 hx).1
+        rw [same_map_cls (Oracle.soundRest_withAnswers hO.toSoundRest qa) hn hF hk] at h
+        rw [same_map_cls (Oracle.soundRest_withAnswers hO.toSoundRest qa') hn hF hk]
+        simp only [noAsmV, Bool.and_eq_true, noAsmMap_iff] at na nb
+        have look : ∀ {zs : List MapEntry} {z : Value} (c : Int),
+            (∀ k w, MapEntry.MapEntry k w ∈ zs → TCV O P V w ∧ noAsmV (Sf P) w = true) →
+            TCV O P V z → noAsmV (Sf P) z = true →
+            TCV O P V (lookupK c zs z) ∧ noAsmV (Sf P) (lookupK c zs z) = true := by
+          intro zs z c hz tz nz
+          rcases lookupK_mem_na c zs z with e | ⟨⟨k0, w0⟩, hm, e⟩ <;> rw [e]
+          · exact ⟨tz, nz⟩
+          · exact hz k0 w0 hm
+        have hX : ∀ k w, MapEntry.MapEntry k w ∈ xs → TCV O P V w ∧ noAsmV (Sf P) w = true :=
+          fun k w hm => ⟨(hl k w hm).2, (na.1 k w hm).2⟩
+        have hY : ∀ k w, MapEntry.MapEntry k w ∈ ys → TCV O P V w ∧ noAsmV (Sf P) w = true :=
+          fun k w hm => ⟨(hl' k w hm).2, (nb.1 k w hm).2⟩
+        obtain ⟨h1, h2, h3⟩ := h
+        refine ⟨hV qa qa' hqa hqa' n d e hd hd' na.2 nb.2 h1, fun x hx => ?_, fun y hy => ?_⟩
+        · have l1 := look (eqKey (entryKey x)) hX hd na.2
+          have l2 := look (eqKey (entryKey x)) hY hd' nb.2
+          exact hV qa qa' hqa hqa' n _ _ l1.1 l2.1 l1.2 l2.2 (h2 x hx)
+        · have l1 := look (eqKey (entryKey y)) hY hd' nb.2
+          have l2 := look (eqKey (entryKey y)) hX hd na.2
+          exact hV qa qa' hqa hqa' n _ _ l1.1 l2.1 l1.2 l2.2 (h3 y hy)
+  · exact same_zero (by omega) _ _
+
+end Maps
+
 /-! ## The types of `knR` -/
 
 /-- The typing of values at a type of `knR` is determined, and values of type-checked closures
@@ -648,9 +741,15 @@ theorem knR_ok (hO : O.Sound) (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) :
             kfOk hO hA (sizeOf x + 1) x (Nat.lt_succ_self _) 1 _ _ w' tparams F
               (ken_base hl he fun t ht v => (hTs t ht).1 [] v) hKF
       all_goals exact ok_false fun _ => rfl
+  | .MapType K V, hk => by
+    simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at hk
+    rcases hk with hk | ⟨⟨⟨hK, -⟩, -⟩, hV⟩
+    · exact knOk_sameOk hO hA _ hk
+    · have hVo := knR_ok hO hA V hV
+      exact ⟨knOk_map hO hK hVo.1, sameOk_map hO hK hVo.2⟩
   | .IntegerType, hk | .BooleanType, hk | .UnitType, hk | .CharType, hk | .RealType, hk
   | .StringType, hk | .BVType _ _, hk | .FPType _ _, hk | .RoundingModeType, hk
-  | .TypeParameter _, hk | .SetType _, hk | .BagType _, hk | .MapType _ _, hk
+  | .TypeParameter _, hk | .SetType _, hk | .BagType _, hk
   | .PropType, hk | .PiType _ _, hk | .SigmaType _ _, hk | .RefinementType _ _ _, hk =>
     knOk_sameOk hO hA _ hk
 termination_by T => sizeOf T
