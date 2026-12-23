@@ -310,7 +310,7 @@ def renameTy (y v : Id) : Nat → Ty → Option Ty
     match T with
     | .RefinementType x B p => do
       if x == y then none
-      pure (.RefinementType x (← renameTy y v n B) (← Inox.Simplified.subst y (.Variable v) 100 p))
+      pure (.RefinementType x (← renameTy y v n B) (renVars 100 (fun z => if z = y then v else z) p))
     | .TupleType Ts => do pure (.TupleType (← rn Ts))
     | .FunctionType Ts U => do pure (.FunctionType (← rn Ts) (← renameTy y v n U))
     | .ADTType s Ts => do pure (.ADTType s (← rn Ts))
@@ -334,7 +334,7 @@ def alphaTy : Nat → Nat → Ty → Option Ty
   | f + 1, n, T => match T with
     | .RefinementType y B p => do
       let v := s!"_r{n}"
-      pure (.RefinementType v (← alphaTy f (n + 1) B) (← Inox.Simplified.subst y (.Variable v) 100 p))
+      pure (.RefinementType v (← alphaTy f (n + 1) B) (renVars 100 (fun z => if z = y then v else z) p))
     | .TupleType Ts => do pure (.TupleType ((← alphaSeq f n (Ts.map (none, ·))).map Prod.snd))
     | .FunctionType Ts U => do
       match (← alphaSeq f n ((Ts ++ [U]).map (none, ·))).map Prod.snd |>.reverse with
@@ -3661,9 +3661,10 @@ theorem has_type_setPlain {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
   | .SigmaType _ _, _, h => by simpa only [setPlain] using h
 
 /-- The type of a variable of the input of the type `T` as the checker reads it: `sigComp` of
-a dependent tuple, the type of a set without the refinements of its elements, and `plainTy`
-otherwise. -/
+a dependent tuple, the type of a set without the refinements of its elements, that of the values
+that a refinement refines, and `plainTy` otherwise. -/
 def varTy : Ty → Ty
+  | .RefinementType _ B _ => varTy B
   | .SigmaType ps U => sigComp (.SigmaType ps U)
   | .SetType A => .SetType (setPlain A)
   | T => plainTy T
@@ -3861,11 +3862,56 @@ theorem erase_sigCompAll : ∀ Ts : List Ty, erase_all (sigCompAll Ts) = erase_a
 end
 
 /-- `varTy` has the erasure of the type. -/
-theorem erase_varTy (T : Ty) : erase (varTy T) = erase T := by
-  cases T <;> first
-    | exact erase_sigComp (.SigmaType _ _)
-    | exact erase_setPlain (.SetType _)
-    | (simp only [varTy]; exact erase_plainTy _)
+theorem erase_varTy : ∀ T : Ty, erase (varTy T) = erase T
+  | .RefinementType _ B _ => by simpa only [varTy, erase] using erase_varTy B
+  | .SigmaType _ _ => erase_sigComp (.SigmaType _ _)
+  | .SetType _ => erase_setPlain (.SetType _)
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _
+  | .BagType _ | .MapType _ _ | .ADTType _ _ | .PropType | .FunctionType _ _ | .PiType _ _ =>
+    erase_plainTy _
+
+/-- The type that the refinements of a type refine. -/
+def peelRefTy : Ty → Ty
+  | .RefinementType _ B _ => peelRefTy B
+  | T => T
+
+theorem peel_self {T : Ty} (h : ∀ y B p, T = .RefinementType y B p → False) : peelRefTy T = T := by
+  cases T <;> first | rfl | exact (h _ _ _ rfl).elim
+
+theorem varTy_peel (T : Ty) : varTy (peelRefTy T) = varTy T := by
+  induction T using peelRefTy.induct with
+  | case1 _ B _ ih => simpa only [varTy, peelRefTy] using ih
+  | case2 T h => rw [peel_self h]
+
+theorem peel_not_ref (T : Ty) {y : Id} {B : Ty} {p : Expr} : peelRefTy T ≠ .RefinementType y B p := by
+  induction T using peelRefTy.induct with
+  | case1 _ B _ ih => simpa only [peelRefTy] using ih
+  | case2 T h => rw [peel_self h]; exact fun e => h _ _ _ e
+
+theorem isFnTy_peel (T : Ty) : isFnTy (peelRefTy T) = isFnTy T := by
+  induction T using peelRefTy.induct with
+  | case1 _ B _ ih => simpa only [isFnTy, peelRefTy] using ih
+  | case2 T h => rw [peel_self h]
+
+theorem compOk_peel (R : InputRead) (T : Ty) : R.compOk (peelRefTy T) = R.compOk T := by
+  induction T using peelRefTy.induct with
+  | case1 _ B _ ih => simpa only [InputRead.compOk, peelRefTy] using ih
+  | case2 T h => rw [peel_self h]
+
+theorem ofTy_peel {cs : List Constructor} {ss : List ADTSort} (T : Ty) {v : Value}
+    (h : OfTy cs ss T v) : OfTy cs ss (peelRefTy T) v := by
+  induction T using peelRefTy.induct with
+  | case1 _ B _ ih => cases h with | refine h => simpa only [peelRefTy] using ih h
+  | case2 T hT => rw [peel_self hT]; exact h
+
+/-- A value of a refined type is of the type that it refines. -/
+theorem has_type_peel {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+    {E : List Binding} {v : Value} (T : Ty) (h : O.has_type P (Env.Env [] E) v T = true) :
+    O.has_type P (Env.Env [] E) v (peelRefTy T) = true := by
+  induction T using peelRefTy.induct with
+  | case1 _ B _ ih => simpa only [peelRefTy] using ih ((has_type_ref hO hTW).1 h).1
+  | case2 T hT => rw [peel_self hT]; exact h
 
 /-- A value of a type whose refinements mention no variable of the input in the environment
 of the variables is of it in the one without variables. -/
@@ -3908,12 +3954,12 @@ theorem totalFnTy_spec : ∀ {T : Ty}, totalFnTy T = true →
     simp [totalFnTy] at h
 
 /-- The types of `vars` are those of `funTys` as the checker reads them (`varTy`): without their
-refinements (`plainTy`, `setPlain`), and a dependent tuple as a tuple of its components
-(`sigComp`); those of function values are types of functions, and the others mention no variable. The function values of the
+refinements (`plainTy`, `setPlain`), also where the type is a refinement, and a dependent tuple as a
+tuple of its components (`sigComp`); those of function values are types of functions, and the others mention no variable. The function values of the
 variables and of the components of tuples are of types of `InputRead.fnOk`. -/
 def InputRead.funTysOk (R : InputRead) : Bool :=
   (R.vars.all fun (x, T) => match R.funTys.lookup x with
-    | some T' => tyEq 100 (varTy T') T && (!(T' matches .SetType _) || closedIn 100 [] T')
+    | some T' => tyEq 100 (varTy T') T && (!(T' matches .SetType _ | .RefinementType _ _ _) || closedIn 100 [] T')
     | none => true) &&
   (R.vars.all fun (x, T) => (!isFnTy (R.tyOf x T) || isArrow (R.tyOf x T)) &&
     R.compOk (R.tyOf x T)) &&
@@ -3965,13 +4011,40 @@ theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     · exact .inl h
     · exact .inr (funTyped_of_has_type hO hTW (hx.resolve_left (by simp [hf])) ht)
 
-theorem varTy_of_not_sigma {T : Ty} (h : ∀ qs W, T ≠ .SigmaType qs W) (hs : ∀ A, T ≠ .SetType A) :
+theorem varTy_of_not_sigma {T : Ty} (h : ∀ qs W, T ≠ .SigmaType qs W) (hs : ∀ A, T ≠ .SetType A)
+    (hr : ∀ y B p, T ≠ .RefinementType y B p) :
     varTy T = plainTy T ∧ sigPlain T = T := by
-  cases T <;> first | exact absurd rfl (h _ _) | exact absurd rfl (hs _) | exact ⟨rfl, rfl⟩
+  cases T <;> first | exact absurd rfl (h _ _) | exact absurd rfl (hs _) | exact absurd rfl (hr _ _ _) | exact ⟨rfl, rfl⟩
 
 theorem not_ofTy_fun {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
     (h : OfTy cs ss T v) (hT : plainTy T ≠ T) (hf : isFnTy T = false) : False := by
   cases h <;> simp_all [plainTy, isFnTy]
+
+/-- A value of a type, in the environment without variables where it is a type of sets, is of the
+type as the checker reads it, whose refinements mention no variable. -/
+theorem typed_varTy {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {E : List Binding} {v : Value} {T : Ty} (hr : ∀ y B p, T ≠ .RefinementType y B p)
+    (hE : (∀ A, T = .SetType A → E = []) ∧ (closedIn 100 [] T = true → E = []))
+    (hc : closedIn 100 [] (varTy T) = true) (ho : OfTy R.ctors R.sorts (sigPlain T) v)
+    (ht : O.has_type R.program (Env.Env [] E) v T = true) (hf : isFnTy T = false) :
+    OfTy R.ctors R.sorts (varTy T) v ∧ HasNA O R.program (varTy T) v ∧ isFnTy (varTy T) = false := by
+  by_cases hσ : ∃ qs W, T = .SigmaType qs W
+  · obtain ⟨qs, W, rfl⟩ := hσ
+    refine ⟨ho, hasNA_sigComp hO hTW _ ht hc, ?_⟩
+    simp [varTy, sigComp, isFnTy]
+  by_cases hS : ∃ A, T = .SetType A
+  · obtain ⟨A, rfl⟩ := hS
+    rw [hE.1 A rfl] at ht
+    exact ⟨ofTy_setPlain (.SetType A) ho,
+      hasNA_of_has_type hO hTW _ (has_type_setPlain hO hTW (.SetType A) ht), rfl⟩
+  obtain ⟨h1, h2⟩ := varTy_of_not_sigma (fun qs W h => hσ ⟨qs, W, h⟩) (fun A h => hS ⟨A, h⟩) hr
+  rw [h1] at hc ⊢
+  rw [h2] at ho
+  by_cases hp : plainTy T = T
+  · rw [hp] at hc ⊢
+    rw [hE.2 hc] at ht
+    exact ⟨ho, hasNA_of_has_type hO hTW _ ht, hf⟩
+  · exact absurd ho (fun h1 => not_ofTy_fun h1 hp hf)
 
 /-- Values of the types of the variables of the input are values of the types of `vars`: those
 other than function values as `HasNA` types them, where the environment of the types that
@@ -4017,27 +4090,19 @@ theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
       subst he
       rcases h with ⟨ho, ht, hf⟩ | h
       · have hc := (varClosed_spec (h3.resolve_left (by simp [hf]))).1
-        by_cases hσ : ∃ qs W, T' = .SigmaType qs W
-        · obtain ⟨qs, W, rfl⟩ := hσ
-          refine .inl ⟨ho, hasNA_sigComp hO hTW _ ht hc, ?_⟩
-          simp [varTy, sigComp, isFnTy]
-        by_cases hS : ∃ A, T' = .SetType A
-        · obtain ⟨A, rfl⟩ := hS
-          have hcl : closedIn 100 [] (.SetType A) = true := by simpa using hx.2
+        by_cases hr : ∃ y B p, T' = .RefinementType y B p
+        · obtain ⟨y, B, p, rfl⟩ := hr
+          have hcl : closedIn 100 [] (.RefinementType y B p) = true := by simpa using hx.2
           rw [hE _ hcl] at ht
-          exact .inl ⟨ofTy_setPlain (.SetType A) ho,
-            hasNA_of_has_type hO hTW _ (has_type_setPlain hO hTW (.SetType A) ht), rfl⟩
-        · obtain ⟨h1, h2⟩ := varTy_of_not_sigma (fun qs W h => hσ ⟨qs, W, h⟩) fun A h => hS ⟨A, h⟩
-          rw [h1] at hc ⊢
-          rw [h2] at ho
-          by_cases hp : plainTy T' = T'
-          · rw [hp] at hc ⊢
-            rw [hE _ hc] at ht
-            exact .inl ⟨ho, hasNA_of_has_type hO hTW _ ht, hf⟩
-          · exact absurd ho (fun h1 => not_ofTy_fun h1 hp hf)
+          rw [← varTy_peel] at hc ⊢
+          exact .inl (typed_varTy hO hTW (fun _ _ _ => peel_not_ref _) ⟨fun _ _ => rfl, fun _ => rfl⟩ hc
+            (ofTy_sigPlain (ofTy_peel _ ho)) (has_type_peel hO hTW _ ht) (by rw [isFnTy_peel]; exact hf))
+        · exact .inl (typed_varTy hO hTW (fun y B p h => hr ⟨y, B, p, h⟩)
+            ⟨fun A h => by subst h; exact hE _ (by simpa using hx.2), hE _⟩ hc ho ht hf)
       · cases T' with
         | SigmaType _ _ => simp [FunTypedE] at h
         | SetType _ => simp [FunTypedE] at h
+        | RefinementType _ _ _ => simp [FunTypedE] at h
         | _ => exact .inr (funTyped_plain hO h)
 
 /-- Whether `v` is of a proposition: one itself, or a call of a function whose body is one. -/
@@ -5309,13 +5374,18 @@ def readInputKinds (certificate : Sexp) :
   -- doesn't type its functions. The refinements of a result are checked by the calls (the body
   -- assumes them of its result, above), and those of a parameter are facts about the calls that
   -- the encoders state (the typing of a call), which the link doesn't derive from the program
+  let preds := read.filterMap fun
+    | .FunDef f _ _ _ _ b => if Inox.FMono.propForm b then some f else none
   let sigsAt : SigsAt := fun setKinds genData => do
     let sigs ← fs.mapM fun f => do
       let ks ← f.sorts.mapM fun s =>
         orThrow (kindOf setKinds genData f.tparams (peelRefs 100 s).1)
           s!"a parameter of {f.name} is of a sort that isn't read"
-      let k ← orThrow (kindOf setKinds genData f.tparams (peelRefs 100 f.ret).1)
-        s!"{f.name} is of a sort that isn't read"
+      -- a predicate, whose body is a proposition, gives propositions, which are of the kind of
+      -- any value
+      let k ← if preds.contains f.name then pure .any else
+        orThrow (kindOf setKinds genData f.tparams (peelRefs 100 f.ret).1)
+          s!"{f.name} is of a sort that isn't read"
       pure (f.name, ks, k)
     pure (sigs ++ invs.map fun (s, _, _, _) => (s ++ "$inv", [.data s], kindOfTy .BooleanType))
   let sigs ← sigsAt false false
@@ -5452,6 +5522,13 @@ def readInputKinds (certificate : Sexp) :
       if tyEq 100 (varTy (.SetType A)) T && closedIn 100 [] (.SetType A) then some (x, .SetType A)
       else none
     | _, _ => none
+  -- the variables of refinements, of their types, which `vars` reads as variables of what these refine
+  let refVarTys : List (Id × Ty) := declared.filterMap fun (x, s) =>
+    match refinedVars.lookup x, Inox.Input.readSortTy c [] 100 s with
+    | some (T, _), some (.RefinementType y B p) =>
+      let T' := Ty.RefinementType y B p
+      if tyEq 100 (varTy T') T && !isFnTy T && closedIn 100 [] T' then some (x, T') else none
+    | _, _ => none
   -- the types of the uninterpreted functions that definitions call, where they are read
   let unintTys : List (Id × List Id × Ty) := definitions0.filterMap fun d => do
     let (f, tps, ps, ret) ← match d with
@@ -5534,7 +5611,7 @@ def readInputKinds (certificate : Sexp) :
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
       simps := (readSimps certificate us c encs).map propSimp
-      funTys := (funTys ++ varFunTys ++ sigVarTys ++ setVarTys).filter fun (_, T) => !tyEq 100 (varTy T) T
+      funTys := (funTys ++ varFunTys ++ sigVarTys ++ setVarTys ++ refVarTys).filter fun (_, T) => !tyEq 100 (varTy T) T
       -- the types of the typing symbols of the query are those of the sources, whose sorts
       -- are named as the source symbols name them, with their calls of the uninterpreted functions
       -- read as those of the input

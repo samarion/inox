@@ -1729,8 +1729,11 @@ theorem closed_tyOf {R : InputRead} (hR : R.funTysOk = true) {x : Id} {T : Ty}
     by_cases hS : ∃ A, T' = .SetType A
     · obtain ⟨A, rfl⟩ := hS
       simpa using h1.2
+    by_cases hr : ∃ y B p, T' = .RefinementType y B p
+    · obtain ⟨y, B, p, rfl⟩ := hr
+      simpa using h1.2
     have he := Inox.Lowered.tyEq_eq 100 _ _ h1.1
-    rw [(varTy_of_not_sigma hs fun A h => hS ⟨A, h⟩).1] at he
+    rw [(varTy_of_not_sigma hs (fun A h => hS ⟨A, h⟩) fun y B p h => hr ⟨y, B, p, h⟩).1] at he
     have hp : plainTy T' = T' := by cases T' <;> first | rfl | cases hf
     rw [← hp, he]
     exact (varClosed_spec h3).1

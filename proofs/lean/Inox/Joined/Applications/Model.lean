@@ -6,6 +6,7 @@ public import Inox.Truth
 public import Inox.ExprEqRefl
 public import Inox.Joined.DfltPer
 public import Inox.Joined.LinkRich
+public import Inox.Joined.LinkPreds
 public import Inox.Joined.FnLink
 public import Inox.Joined.KindTyped
 public import Inox.Joined.FnResults
@@ -112,7 +113,7 @@ the full `(L0.fnT = [] ∨ ∀ As B, T ≠ .FunctionType As B)` typing conclusio
 private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {r : TermSteps} (hsrc : sourceCheck r = true)
     {R : InputRead} {L0 : Link} [PerLink O R L0]
-    (hplain : plainCheck r = true)
+    {ok : List Param → Bool} (hplain : predsCheck ok r = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
@@ -3561,8 +3562,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         (foData_of_check hsrc'.1.1.1.1) (progData_programWithR _ _ _ _ _) ?_ hm
         (fun As B h => hns As B (h ▸ rfl)) (hl' y (List.mem_map.mpr ⟨_, hmm, rfl⟩))
         (forall₂_mapP_mem g hvs' _ hmm)⟩
-      simp only [plainCheck, Bool.and_eq_true, List.all_eq_true] at hplain
-      exact hplain.1.2 _ hq'
+      exact queryQ_of_predsCheck hplain _ hq'
     replace hnr : ∀ y y', q' ≠ .Equals (.Variable y) (.Variable y') :=
       fun y y' h => hnr ⟨y, y', h⟩
     all_goals refine Exists.imp (fun _ h => Or.inl h) ?_
@@ -3683,9 +3683,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       ⟨_, hLL⟩, hSim0, hAB, hLift0, fun bs hb => by rw [hbs0] at hb; cases hb; exact hEnv0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLV0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLVF0⟩, fun bs hb => ?_, ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>
-      h.imp Inox.FMono.ftruth_of_bool fun h => ⟨h.1, by
-        simp only [plainCheck, Bool.and_eq_true, List.all_eq_true] at hplain
-        exact hplain.1.2 q hq, h.2⟩⟩, hAnsN⟩
+      h.imp Inox.FMono.ftruth_of_bool fun h => ⟨h.1,
+        queryQ_of_predsCheck hplain q hq, h.2⟩⟩, hAnsN⟩
   · -- the variables of the witnesses that two function values differ are those of definitions that
     -- the check takes, whose arguments are where the functions differ, and whose variable is true
     rw [hbs0] at hb
@@ -3807,7 +3806,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   have hsrc2 := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc2
   have hΓv := varsFresh_of_check (foData_of_source hsrc) hsrc2.1.2
-  refine base_true_of_solutionQR hO hty hsrc hplain hGe hFree hvs1 hbs1 hsol1
+  refine base_true_of_plainBase hO hty hsrc (plainBase_of_predsCheck hplain) hGe hFree hvs1 hbs1 hsol1
     (Inox.Fresh.wf_setConst hwf (v := .Numeral i) rfl rfl)
     ⟨fun m => (hA.1 m).of_same fun s' hs' ws => ?_, fun x T hx w hw => ?_⟩ t ht
   · rw [applyAll_setConst, eval_uconst_setConst M _ (fun ⟨h1, _⟩ =>
@@ -3839,7 +3838,7 @@ defines and whose body is that of the function of the input matched with it. -/
 theorem input_link_model_base_free {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {r : TermSteps} (hsrc : sourceCheck r = true)
     {R : InputRead} {L0 : Link} [PerLink O R L0]
-    (hplain : plainCheck r = true)
+    {ok : List Param → Bool} (hplain : predsCheck ok r = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)

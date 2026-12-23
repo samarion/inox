@@ -152,7 +152,7 @@ def startChoices (r : TermSteps) : List (List (Term × Term)) :=
 `R`: what the rules theorem has of the input. Where the classes of function values go by results, the
 link reads types of function values that these speak of (`perLinkOk`). -/
 def linkedCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  sourceCheck r && plainCheck r && linkCheck R r L && typedCheck R r L && fnTCheck R r L &&
+  sourceCheck r && predsCheck (linkQuants R r L) r && linkCheck R r L && typedCheck R r L && fnTCheck R r L &&
     perLinkOk R L
 
 /-- `r` with the marks that its functions never get stuck of those that don't, given that the calls
@@ -181,9 +181,11 @@ theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSte
     · exact markRound_fields R L n _
 
 /-- `r` with its functions that never get stuck marked: those that its equations define, and those
-that the link lowers from the input. -/
+that the link lowers from the input. The bodies of the functions read the calls of its predicates as
+propositions. -/
 def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
-  let equations := r.equations.map fun e => { e with safe := true }
+  let props := ((sigsOf r.equations).filter (·.prop)).map (·.name)
+  let equations := r.equations.map fun e => { e with safe := true, props }
   let safe := (freeSigs r).map (·.name)
   markRound R L (equations.length + safe.length + 1) { r with equations, safe }
 
@@ -263,8 +265,8 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   let ws := witDiffs R r L0
   let R := R.addVarsL ws
   let L := L0.addWits ws
-  -- the link of the steps as they are read, first, to give up early
-  if !(R.funTysOk && linkedCheck R r L) then none else
+  -- the link of the steps with their functions that never get stuck marked, first, to give up early
+  if !(R.funTysOk && linkedCheck R (markSafe R r L) L) then none else
   arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L &&
       r'.guards.all (L.guardSyms R r').contains)
     "the input has no solution"
@@ -301,7 +303,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
 /-- The arms of the terms `r` that Logos reads from the certificate: those of each reading of the
 input linked with the query, and that of its bags. -/
 def termsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Option String :=
-  if !(r.trusted.isEmpty && sourceCheck r) then none else
+  if !r.trusted.isEmpty then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
     readingsWhy certificate checked r (opReadings certificate (inputReadings R0 sigsAt plain)) <|>

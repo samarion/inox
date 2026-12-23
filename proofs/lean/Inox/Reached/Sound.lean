@@ -881,6 +881,7 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | assume _ _ _ ihb => simpa [tr] using ihb
   | assumeAll _ _ _ _ _ ihb => simpa [tr] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa [tr] using ihb
+  | assumeP _ _ ihb => simpa [tr] using ihb
   | letIn _ _ ha _ iha ihb =>
     simp only [tr, tyE_eq ha]
     refine noVarB_substSmt' (fun e he => ?_) _ ihb

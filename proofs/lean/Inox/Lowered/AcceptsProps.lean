@@ -118,7 +118,7 @@ theorem LwP.step {e : Expr} (hp : Inox.FMono.propForm e = true) (N : Nat)
     obtain ⟨e', h⟩ := h Γ hΓ hf m (by omega)
     refine ⟨e', ?_⟩
     have : lower S lc (m + 1) Γ e = some (e', .any) := by
-      rw [lower, h]; exact out_self _ _ (by simp) (by simp)
+      exact lower_step (by rw [h]; exact out_self _ _ (by simp) (by simp))
     rw [this, propK, hp]; exact atK_self _ _⟩
 
 theorem lowers_props {es : List Expr} (h : ∀ e ∈ es, LwP S lc Q Δ B e) :
@@ -152,7 +152,7 @@ theorem lower_accepts_prop {S : LSig} {lc : List Param → Expr → Option Id} {
     {Δ : Id → Option Ty} {B : List Id} {e : Expr} (h : WP S lc Q Δ B e) : LwP S lc Q Δ B e := by
   induction h with
   | bool h =>
-    obtain ⟨N, h⟩ := (lower_accepts (lc := lc) h _ rfl).1
+    obtain ⟨N, h⟩ := (lower_accepts (L := lower S lc) h _ rfl).1
     refine ⟨N, fun Γ hΓ _ n hn => ?_⟩
     obtain ⟨e', h⟩ := h Γ hΓ n hn
     refine ⟨e', ?_⟩

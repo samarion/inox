@@ -1371,6 +1371,8 @@ def absTys (as : List Id) : List (Id × Ty) := as.map fun a => (a, .TypeParamete
 /-- `S` where the types of the type parameters in scope are `Θ`. -/
 def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }
 
+theorem LSig.at_at (S : LSig) (Θ Θ' : List (Id × Ty)) : (S.at Θ).at Θ' = S.at Θ' := rfl
+
 /-- `S` in the body of a function of the type parameters `tparams`: where these have the types of
 the instance `o` of the function that the lowering lowers, if it is one, and those of the input
 (`LSig.abs`) are types of their own. -/
@@ -1384,13 +1386,6 @@ own. -/
 def LSig.baseTy (S : LSig) : Bool :=
   S.tenv.length == S.abs.length &&
     S.tenv.all fun p => match p.2 with | .TypeParameter a => a == p.1 | _ => false
-
-/-- The function `f` can be inlined where the type parameters have the types of `S.tenv`: these are
-type parameters of the input, which the body of `f` has too as it has none of its own of their
-names. -/
-def LSig.inlTy (S : LSig) (f : Id) : Bool :=
-  S.tenv.isEmpty || (S.inlT f).any fun ts => S.tenv.all fun p =>
-    (match p.2 with | .TypeParameter a => a == p.1 | _ => false) && !ts.contains p.1
 
 /-- `S` where the refinements of results of calls are lowered: with the functions of `rfuns`,
 no refinements of results of calls assumed, and no type parameters in scope. -/
@@ -1721,25 +1716,6 @@ theorem tyOk_abs {O : Oracle} (hO : O.Sound) (as : List Id) {env : Env} (he : en
     TyOk O (absTys as) env := fun a u h => by
   obtain ⟨rfl, -⟩ := lookup_absTys h
   exact resolve_unbound hO (by rw [he]; simp [lookup_type])
-
-/-- The type parameters of the body of an inlined function (`LSig.inlTy`). -/
-theorem tyOk_inl {O : Oracle} (hO : O.Sound) {S : LSig} {f : Id} (h : S.inlTy f = true)
-    {tparams : List Id} (hT : ∀ ts, S.inlT f = some ts → ts = tparams) {tps : List Ty}
-    {tenv : List TypeBinding} {bs : List Binding} :
-    TyOk O S.tenv (.Env (bind_types tparams tps tenv) bs) := fun a u hu => by
-  simp only [LSig.inlTy, Bool.or_eq_true, List.isEmpty_iff] at h
-  rcases h with h | h
-  · rw [h] at hu; simp at hu
-  · obtain ⟨ts, hts, h⟩ := (Option.any_eq_true _ _).mp h
-    obtain rfl := hT ts hts
-    have := List.all_eq_true.mp h _ (lookup_tenv_mem hu)
-    simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at this
-    obtain ⟨h1, h2⟩ := this
-    split at h1
-    · next b _ =>
-      rw [beq_iff_eq.mp h1]
-      exact resolve_unbound hO (lookup_bind_types h2 _ _)
-    · cases h1
 
 /-- Type arguments at the instance `Θ` of the type parameters, which resolve to it where their
 type parameters have types in `Θ`. -/
@@ -3593,6 +3569,16 @@ theorem kindsAt_spec {S : LSig} {c : Id} {tps : List Ty} {r : Id × List LK}
   split at h
   · next hc => exact ⟨hc, h⟩
   · cases h
+
+/-- The types of the type parameters in the body of the function `f` that the lowering inlines,
+where it is called with the type arguments `tps` and the type parameters in scope have the types
+`Θ`: of its own, unless `Θ` doesn't tell the type arguments, and those of the input
+(`LSig.scope`). -/
+def LSig.inlEnv (S : LSig) (Θ : List (Id × Ty)) (f : Id) (tps : List Ty) : List (Id × Ty) :=
+  match S.inlT f with
+  | some tparams =>
+    (S.scope (if tysAtB Θ tps (tps.map (tyAt Θ)) then some (tps.map (tyAt Θ)) else none) tparams).tenv
+  | none => []
 
 /-- The function that the calls of `f` with the type arguments `tps` are lowered to calls of, with
 the kinds of its parameters and of its result: whatever the type arguments, or at the instance
