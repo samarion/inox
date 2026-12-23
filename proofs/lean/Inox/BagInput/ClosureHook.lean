@@ -229,4 +229,67 @@ theorem pureEnc_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true) (h
 
 end Pure
 
+/-- The types of the context of an entry, in a substitution, are those of the entry's own
+context, substituted. -/
+theorem ctx_type_entry (s : List Param) : ∀ {ctx : List Param} {x : Id} {t : Ty},
+    ctx_type (zip_params (param_ids ctx) (subst_params s ctx)) x = some t →
+      ∃ T, Param.Param x T ∈ ctx ∧ t = subst_type s T
+  | [], _, _, h => by simp [param_ids, zip_params, ctx_type] at h
+  | .Param y T :: ctx, x, t, h => by
+    simp only [param_ids, subst_params, zip_params, ctx_type] at h
+    split at h
+    · rename_i hxy
+      cases h; subst hxy; exact ⟨T, List.mem_cons_self, rfl⟩
+    · obtain ⟨T', hm, rfl⟩ := ctx_type_entry s h
+      exact ⟨T', List.mem_cons_of_mem _ hm, rfl⟩
+
+section Hook
+variable {C : Coverage} {R0 : InputRead} {O : Oracle} {fs : List FunDef} {is' : List Interpretation}
+  {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
+  {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
+
+/-- The hook of closures of `annHooks_of` for a coverage. Pure closures take theirs from
+`pureEnc_of`; the closures of the lambdas `L` take `LamEnc` as given (`lamEnc_of` gives it from a
+certificate); the captured values of a pure closure have declared types, and those of an entry of
+`L` have the types of its context, without the datatype of the encoder or propositions (`hL`), in a
+declared substitution. -/
+theorem closureHook_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true) (hO : O.Sound)
+    (hgt : instances_ok R0.program gt gt = true)
+    (hgen : EqSorts C R0.sorts (eq_sorts R0.ctors R0.sorts true))
+    (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
+    (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
+      (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
+    (hgtB : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag C.names u = true)
+    (hL : ∀ ps b ctx, mem_lambda ps b ctx L = true → ∀ x T, Param.Param x T ∈ ctx →
+      occurs_free x (.Lambda ps b) = true → NoBagProp C.names (erase T))
+    (hlam : ∀ ts u ps b tys vars, NoBagProp C.names (.FunctionType ts u) →
+      value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
+        (.ClosureV ps b (.Env tys vars)) = true →
+      LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) (Pin fs R0.ctors R0.sorts is' eqv ft) gt L QL ps b tys) :
+    ∀ ts u ps b tys vars, NoBagProp C.names (.FunctionType ts u) →
+      value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
+        (.ClosureV ps b (.Env tys vars)) = true →
+      PureEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.ctors R0.sorts
+          (Pin fs R0.ctors R0.sorts is' eqv ft) gt L u ps b tys vars ∧
+        LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) (Pin fs R0.ctors R0.sorts is' eqv ft) gt L QL ps b tys ∧
+        ∀ c x t, PureCtx O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L u ps b tys vars c ∨
+              LamCtx O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L u ps b tys vars c →
+          occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → NoBagProp C.names (erase t) := by
+  intro ts u ps b tys vars hD hc
+  refine ⟨pureEnc_of hel hf hO hgt hgen hW hcs hgtB hD hc, hlam ts u ps b tys vars hD hc, ?_⟩
+  intro c x t hcc hx ht
+  rcases hcc with ⟨-, -, hd, -⟩ | ⟨⟨ctx, hm, rfl⟩, hd, -⟩
+  · simp only [program_sorts] at hd
+    exact declared_noBagProp hW (declared_ctx_type hd ht)
+  · simp only [program_sorts] at hd
+    obtain ⟨T, hT, rfl⟩ := ctx_type_entry _ ht
+    obtain ⟨hb, hp⟩ := hL ps b ctx hm x T hT hx
+    have hs : ∀ y w, ctx_type (env_subst O tys) y = some w → declared_type R0.sorts w = true :=
+      fun _ _ h => declared_ctx_type hd h
+    rw [← Inox.QEquiv.subst_erase]
+    exact ⟨noBag_erase _ _ (noBag_subst (fun y w h => declared_noBag hW w (hs y w h)) _ hb),
+      noProp_erase _ (noProp_subst (fun y w h => declared_noProp w (hs y w h)) _ hp)⟩
+
+end Hook
+
 end Inox.BagInput
