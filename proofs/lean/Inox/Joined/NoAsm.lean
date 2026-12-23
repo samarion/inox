@@ -145,12 +145,14 @@ def noAsmE : List ExprPair → Bool
 end
 
 mutual
-/-- The closures that `v` holds outside of propositions have bodies of `noAsm`, and capture values
-of `noAsmV`, or have bodies that are literals or errors (`inert_expr`), which read nothing: the
-semantics admits these whatever they capture. -/
+/-- The closures that `v` holds outside of propositions have bodies of `noAsm`, and bind the
+variables that they capture (those that `capture` keeps, `noAsmFree`) to values of `noAsmV`, or
+have bodies that are literals or errors (`inert_expr`), which read nothing: the semantics admits
+these whatever they capture. Only the captured variables count, so that equivalent closures are
+alike. -/
 def noAsmV : Value → Bool
   | .TupleV xs => noAsmVs xs
-  | .ClosureV _ b (.Env _ bs) => inert_expr b || (noAsm b && noAsmBs bs)
+  | .ClosureV ps b (.Env _ bs) => inert_expr b || (noAsm b && noAsmFree (.Lambda ps b) [] bs)
   | .SetV _ xs => noAsmVs xs
   | .BagV _ xs => noAsmBag xs
   | .MapV _ _ xs d => noAsmMap xs && noAsmV d
@@ -166,6 +168,14 @@ def noAsmVs : List Value → Bool
 def noAsmBs : List Binding → Bool
   | [] => true
   | .Binding _ v :: bs => noAsmV v && noAsmBs bs
+
+/-- `noAsmV` of the values of the bindings that `trim_vars e seen` keeps: of the variables free in
+`e`, the first binding of each that isn't of `seen`. -/
+def noAsmFree (e : Expr) (seen : List Id) : List Binding → Bool
+  | [] => true
+  | .Binding y v :: bs =>
+    (if occurs_free y e = true ∧ ¬mem_id y seen = true then noAsmV v else true) &&
+      noAsmFree e (y :: seen) bs
 
 /-- `noAsmV` of the elements of the entries. -/
 def noAsmBag : List BagEntry → Bool
@@ -186,5 +196,13 @@ def noAsmEnv : Env → Bool
 def noAsmProg : Program → Bool
   | .Program fs _ _ is _ _ =>
     fs.all (fun | .FunDef _ _ _ _ _ b => noAsm b) && is.all (fun | .Interpretation _ _ _ b => noAsm b)
+
+/-- `noAsmFree` is `noAsmBs` of what `trim_vars` keeps. -/
+theorem noAsmFree_eq (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
+    noAsmFree e seen bs = noAsmBs (trim_vars e seen bs)
+  | _, [] => by simp [noAsmFree, trim_vars, noAsmBs]
+  | seen, .Binding y v :: bs => by
+    rw [noAsmFree, trim_vars, noAsmFree_eq e (y :: seen) bs]
+    split <;> simp [noAsmBs, *]
 
 end Inox.Semantics
