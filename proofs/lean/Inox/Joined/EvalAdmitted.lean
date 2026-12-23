@@ -88,7 +88,7 @@ theorem lamIn_call {P : Program} (hG : GenericBodies P) (hcl : closedTC P = true
     (h : LamIn P GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body Δ ps b) :
     ∃ Δ0, (Δ0, ps, b) ∈ progLams P ∧ CtxSubst (tparams.zip q.2.1) Δ0 Δ := by
   have hS := genSig_spec hG
-  obtain ⟨GT0, T0, h0, hT0⟩ := hS.2 _ _ _ _ _ _ _ hl ⟨_, _, _, _, _, _, h⟩
+  obtain ⟨GT0, T0, h0, hT0⟩ := hS.2.1 _ _ _ _ _ _ _ hl ⟨_, _, _, _, _, _, h⟩
   obtain ⟨nm', tparams', ids', pts', r', body', hl', -, ⟨hTs, -⟩, -⟩ := hGT.fn hq hg
   rw [hl] at hl'
   cases hl'
@@ -157,12 +157,12 @@ closure say, gives its free variables the types of the context of the instance. 
 theorem ctx_subst_free {O : Oracle} (hO : O.SoundRest) {σ : List (Id × Ty)} {tys : List TypeBinding}
     (hag : TyAgree σ tys) {Δ0 Δ : List (Id × Ty)} (hr : CtxSubst σ Δ0 Δ) (ps : List Param)
     (b : Expr) (x : Id) :
-    ctx_type (zip_params (param_ids (lamFree Δ0 ps b))
-      (erase_all (subst_params (env_subst O tys) (lamFree Δ0 ps b)))) x =
+    ctx_type (zip_params (param_ids (lamFrees Δ0 ps b))
+      (erase_all (subst_params (env_subst O tys) (lamFrees Δ0 ps b)))) x =
       if occurs_free x (.Lambda ps b) then (ibVarTy Δ x).map erase else none := by
   have hσ : SubstAgree σ (ctxL (env_subst O tys)) := fun T =>
     (tyAgree_erase (tyAgree_env_subst hO tys) T).symm.trans (tyAgree_erase hag T)
-  rw [ctx_type_subst_ctx, lamFree, freeCtx_type, ctx_type_eCtx]
+  rw [ctx_type_subst_ctx, lamFrees, freeCtx_type, ctx_type_eCtx]
   split
   · rw [hr x, Option.map_map]
     congr 1
@@ -226,7 +226,7 @@ theorem body_lamCtx {O : Oracle} (hO : O.SoundRest) {P : Program}
     {GT : List (Callee × List Ty × List Ty × Ty)} {Γ : List (Id × Ty)}
     (hΓ : ∀ x U, ibVarTy Γ x = some U → erase U = U) {ps : List Param} {b : Expr} {T : Ty}
     (h : tcE (pCs P) (pSs P) GT [] Γ (.Lambda ps b) = some T) :
-    ∃ U, tcE (pCs P) (pSs P) GT [] (lamCtx ps (ctxL (lamFree Γ ps b))) b = some U := by
+    ∃ U, tcE (pCs P) (pSs P) GT [] (lamCtx ps (ctxL (lamFrees Γ ps b))) b = some U := by
   simp only [tcE] at h
   obtain ⟨U, hU, -⟩ := Option.map_eq_some_iff.mp h
   refine ⟨U, ?_⟩
@@ -244,7 +244,7 @@ theorem body_lamCtx {O : Oracle} (hO : O.SoundRest) {P : Program}
   | none =>
     have hm := mem_id_of_zip_none hl hz
     simp only [Option.none_or]
-    rw [← ctx_type_eq, lamFree, freeCtx_type, ctx_type_eCtx,
+    rw [← ctx_type_eq, lamFrees, freeCtx_type, ctx_type_eCtx,
       ite_eq_left (by simp [occurs_free, hm, hx])]
     cases hv : ibVarTy Γ x with
     | none => rfl
@@ -270,19 +270,19 @@ theorem erased_of_mem_erase_all {U : Ty} : ∀ {Ts : List Ty}, U ∈ erase_all T
 
 /-- The context of the body of a listed lambda has erased types. -/
 theorem lamCtx_erased {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} :
-    ∀ x U, ibVarTy (lamCtx ps (ctxL (lamFree Γ ps b))) x = some U → erase U = U := by
+    ∀ x U, ibVarTy (lamCtx ps (ctxL (lamFrees Γ ps b))) x = some U → erase U = U := by
   intro x U h
   rw [lamCtx, ibVarTy_append] at h
   cases hz : ibVarTy ((param_ids ps).zip (erase_all (param_types ps))) x with
   | some V =>
     rw [hz] at h; cases h; exact erased_of_mem_erase_all (mem_of_zip_some hz)
   | none =>
-    rw [hz, Option.none_or, ← ctx_type_eq, lamFree, freeCtx_type, ctx_type_eCtx] at h
+    rw [hz, Option.none_or, ← ctx_type_eq, lamFrees, freeCtx_type, ctx_type_eCtx] at h
     split at h
     · obtain ⟨V, -, rfl⟩ := Option.map_eq_some_iff.mp h; exact erase_erase V
     · cases h
 
-theorem lamsOf_error {P : Program} {Γ : List (Id × Ty)} : ∀ n, lamsOf P n Γ .Error = []
+theorem lamsOf_error {P : Program} {Γ : List (Id × Ty)} : ∀ n, lamsOf P (genSig P) n Γ .Error = []
   | 0 => rfl
   | _ + 1 => rfl
 
@@ -294,8 +294,8 @@ theorem lamsOf_typed {O : Oracle} (hO : O.SoundRest) {P : Program}
     ∀ (n : Nat) {Γ : List (Id × Ty)} {e : Expr} {T : Ty},
       (∀ x U, ibVarTy Γ x = some U → erase U = U) →
       tcE (pCs P) (pSs P) GT0 [] Γ e = some T → ∀ {Δ : List (Id × Ty)} {ps : List Param} {b : Expr},
-        (Δ, ps, b) ∈ lamsOf P n Γ e →
-          ∃ U, tcE (pCs P) (pSs P) GT0 [] (lamCtx ps (ctxL (lamFree Δ ps b))) b = some U
+        (Δ, ps, b) ∈ lamsOf P (genSig P) n Γ e →
+          ∃ U, tcE (pCs P) (pSs P) GT0 [] (lamCtx ps (ctxL (lamFrees Δ ps b))) b = some U
   | 0, _, _, _, _, _, _, _, _, h => by simp [lamsOf] at h
   | n + 1, Γ, e, T, hΓ, hT, Δ, ps, b, h => by
     cases e
@@ -333,7 +333,7 @@ parameters and free variables. -/
 theorem progLams_typed {O : Oracle} (hO : O.SoundRest) {P : Program} {Δ : List (Id × Ty)}
     {ps : List Param} {b : Expr} (h : (Δ, ps, b) ∈ progLams P) :
     ∃ GT0 U, GTSig P (genSig P) GT0 ∧
-      tcE (pCs P) (pSs P) GT0 [] (lamCtx ps (ctxL (lamFree Δ ps b))) b = some U := by
+      tcE (pCs P) (pSs P) GT0 [] (lamCtx ps (ctxL (lamFrees Δ ps b))) b = some U := by
   rcases List.mem_append.1 h with h | h <;> obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 h
   · obtain ⟨nm, tparams, ids, pts, r, body⟩ := d
     obtain ⟨⟨GT0, T0, h0, hT0⟩, hm⟩ := mem_genLams.1 hm
@@ -351,7 +351,7 @@ theorem lamIn_listed {O : Oracle} (hO : O.SoundRest) {P : Program} (hcl : closed
     (hS : SigsOk P (genSig P)) {σ : List (Id × Ty)}
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Δ0 : List (Id × Ty)} {ps : List Param} {b : Expr} (hl : (Δ0, ps, b) ∈ progLams P)
-    {Γ Δ : List (Id × Ty)} (hC : CtxSubst σ (lamCtx ps (ctxL (lamFree Δ0 ps b))) Γ)
+    {Γ Δ : List (Id × Ty)} (hC : CtxSubst σ (lamCtx ps (ctxL (lamFrees Δ0 ps b))) Γ)
     {qs : List Param} {c : Expr} (h : LamIn P GT σ Γ b Δ qs c) :
     ∃ Δ1, (Δ1, qs, c) ∈ progLams P ∧ CtxSubst σ Δ1 Δ := by
   obtain ⟨GT0, U0, h0, hU0⟩ := progLams_typed hO hl
