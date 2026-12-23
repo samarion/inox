@@ -439,7 +439,7 @@ itself but where the printer prints two expressions the same, and the reader rea
 of them:
 
 - a negative integer literal is the negation of a positive one, `(- k)`;
-- a sum or a product of integers or reals is nested to the right, as the printer flattens them;
+- a sum or a product is nested to the right, as the printer flattens them;
 - the remainder of integers is their modulo, as both are `mod`, and the modulo of unsigned
   bit-vectors their remainder, as both are `bvurem`;
 - an unsigned bit-vector literal, and the conversion of an integer to an unsigned bit-vector, are
@@ -533,17 +533,19 @@ def readBack (N : Names) (c : Ctx) : Expr → Expr
   | .SubString a b d => .SubString (readBack N c a) (readBack N c b) (readBack N c d)
   | .StringLength a => .StringLength (readBack N c a)
   | .Plus a b =>
-    if plusHead N a == some "+" then
-      plusNest ((if isSum N "+" a then plusSpine (readBack N c a) else [readBack N c a]) ++
-        (if isSum N "+" b then plusSpine (readBack N c b) else [readBack N c b]))
-    else .Plus (readBack N c a) (readBack N c b)
+    match plusHead N a with
+    | some h =>
+      plusNest ((if isSum N h a then plusSpine (readBack N c a) else [readBack N c a]) ++
+        (if isSum N h b then plusSpine (readBack N c b) else [readBack N c b]))
+    | none => .Plus (readBack N c a) (readBack N c b)
   | .Minus a b => .Minus (readBack N c a) (readBack N c b)
   | .UMinus a => .UMinus (readBack N c a)
   | .Times a b =>
-    if timesHead N a == some "*" then
-      timesNest ((if isProduct N "*" a then timesSpine (readBack N c a) else [readBack N c a]) ++
-        (if isProduct N "*" b then timesSpine (readBack N c b) else [readBack N c b]))
-    else .Times (readBack N c a) (readBack N c b)
+    match timesHead N a with
+    | some h =>
+      timesNest ((if isProduct N h a then timesSpine (readBack N c a) else [readBack N c a]) ++
+        (if isProduct N h b then timesSpine (readBack N c b) else [readBack N c b]))
+    | none => .Times (readBack N c a) (readBack N c b)
   | .Division a b => .Division (readBack N c a) (readBack N c b)
   | .Remainder a b =>
     match N.ty a with
@@ -710,13 +712,13 @@ def ExprOk (N : Names) (c : Ctx) : Expr → Prop
   | .StringConcat a b => ExprOk N c a ∧ ExprOk N c b
   | .SubString a b d => ExprOk N c a ∧ ExprOk N c b ∧ ExprOk N c d
   | .StringLength a => ExprOk N c a
-  -- the operands of a sum of bit-vectors, which the reader reads of two operands, aren't sums of
-  -- bit-vectors, and those of a sum of integers or reals aren't sums of bit-vectors
+  -- the operands of a sum of bit-vectors aren't sums of integers or reals, and those of a sum of
+  -- integers or reals aren't sums of bit-vectors, which a typed sum has of its type
   | .Plus a b => ExprOk N c a ∧ ExprOk N c b ∧
-    (plusHead N a = some "bvadd" → isSum N "bvadd" a = false ∧ isSum N "bvadd" b = false) ∧
+    (plusHead N a = some "bvadd" → isSum N "+" a = false ∧ isSum N "+" b = false) ∧
     (plusHead N a = some "+" → isSum N "bvadd" a = false ∧ isSum N "bvadd" b = false)
   | .Times a b => ExprOk N c a ∧ ExprOk N c b ∧
-    (timesHead N a = some "bvmul" → isProduct N "bvmul" a = false ∧ isProduct N "bvmul" b = false) ∧
+    (timesHead N a = some "bvmul" → isProduct N "*" a = false ∧ isProduct N "*" b = false) ∧
     (timesHead N a = some "*" → isProduct N "bvmul" a = false ∧ isProduct N "bvmul" b = false)
   -- a division whose operands don't print as numerals, which the reader reads as a fraction
   | .Division a b => ExprOk N c a ∧ ExprOk N c b ∧

@@ -2547,6 +2547,12 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       pure (.Plus (← readExpr c n a) (← readExpr c n (.expr (.atom "+" :: b :: d :: es))))
     | .expr (.atom "*" :: a :: b :: d :: es) => do
       pure (.Times (← readExpr c n a) (← readExpr c n (.expr (.atom "*" :: b :: d :: es))))
+    -- a sum or a product of bit-vectors of more than two operands, which the printer makes of
+    -- nested ones, read nested to the right, which is the same as SMT-LIB's to the left
+    | .expr (.atom "bvadd" :: a :: b :: d :: es) => do
+      pure (.Plus (← readExpr c n a) (← readExpr c n (.expr (.atom "bvadd" :: b :: d :: es))))
+    | .expr (.atom "bvmul" :: a :: b :: d :: es) => do
+      pure (.Times (← readExpr c n a) (← readExpr c n (.expr (.atom "bvmul" :: b :: d :: es))))
     | .expr [.atom "div", a, b] => do pure (.Division (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "mod", a, b] => do pure (.Modulo (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "<", a, b] => do pure (.LessThan (← readExpr c n a) (← readExpr c n b))

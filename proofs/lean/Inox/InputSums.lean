@@ -285,21 +285,50 @@ theorem plusHead_cases {N : Names} {a : Expr} {h : String} (e : plusHead N a = s
   unfold plusHead arith at e
   split at e <;> cases e <;> simp
 
+theorem timesHead_cases {N : Names} {a : Expr} {h : String} (e : timesHead N a = some h) :
+    h = "*" ∨ h = "bvmul" := by
+  unfold timesHead arith at e
+  split at e <;> cases e <;> simp
+
 theorem one_plus (x : Expr) : plusNest [x] = x := rfl
 theorem more_plus (x y : Expr) (l : List Expr) :
     plusNest (x :: y :: l) = .Plus x (plusNest (y :: l)) := rfl
 theorem plus_inj {x y x' y' : Expr} (e : Expr.Plus x y = .Plus x' y') : x = x' ∧ y = y' := by
   injection e with e1 e2; exact ⟨e1, e2⟩
-theorem read_plus2 (c : Ctx) (m : Nat) (sa sb : Sexp) :
-    readExpr c (m + 1) (.expr [.atom "+", sa, sb]) =
-      (do pure (.Plus (← readExpr c m sa) (← readExpr c m sb))) := rfl
-theorem read_plus3 (c : Ctx) (m : Nat) (sa sb sd : Sexp) (es : List Sexp) :
-    readExpr c (m + 1) (.expr (.atom "+" :: sa :: sb :: sd :: es)) =
-      (do pure (.Plus (← readExpr c m sa) (← readExpr c m (.expr (.atom "+" :: sb :: sd :: es))))) :=
-  rfl
-theorem read_bvadd2 (c : Ctx) (m : Nat) (sa sb : Sexp) :
-    readExpr c (m + 1) (.expr [.atom "bvadd", sa, sb]) =
-      (do pure (.Plus (← readExpr c m sa) (← readExpr c m sb))) := rfl
+/-- The two operations that a sum is printed with, `h` and the other one `o`. -/
+def SumPair (h o : String) : Prop := h = "+" ∧ o = "bvadd" ∨ h = "bvadd" ∧ o = "+"
+
+theorem SumPair.of_head {N : Names} {a : Expr} {h : String} (e : plusHead N a = some h) :
+    ∃ o, SumPair h o := by
+  rcases plusHead_cases e with rfl | rfl
+  · exact ⟨_, .inl ⟨rfl, rfl⟩⟩
+  · exact ⟨_, .inr ⟨rfl, rfl⟩⟩
+
+theorem SumPair.flat {h o : String} (ho : SumPair h o) : Flat h := by
+  rcases ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> simp [Flat]
+
+theorem SumPair.ok {N : Names} {c : Ctx} {a b : Expr} {h o : String} (ho : SumPair h o)
+    (hok : ExprOk N c (.Plus a b)) (hh : plusHead N a = some h) :
+    ExprOk N c a ∧ ExprOk N c b ∧ isSum N o a = false ∧ isSum N o b = false := by
+  simp only [ExprOk] at hok
+  obtain ⟨ok1, ok2, hb, hi⟩ := hok
+  rcases ho with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · exact ⟨ok1, ok2, hi hh⟩
+  · exact ⟨ok1, ok2, hb hh⟩
+
+theorem times_head_ne {N : Names} {a : Expr} {h o : String} (ho : SumPair h o)
+    (e : timesHead N a = some h) : False := by
+  rcases timesHead_cases e with e | e <;> rcases ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> simp at e
+
+theorem read_plus2 (c : Ctx) {h o : String} (ho : SumPair h o) (m : Nat) (sa sb : Sexp) :
+    readExpr c (m + 1) (.expr [.atom h, sa, sb]) =
+      (do pure (.Plus (← readExpr c m sa) (← readExpr c m sb))) := by
+  rcases ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
+theorem read_plus3 (c : Ctx) {h o : String} (ho : SumPair h o) (m : Nat) (sa sb sd : Sexp)
+    (es : List Sexp) :
+    readExpr c (m + 1) (.expr (.atom h :: sa :: sb :: sd :: es)) =
+      (do pure (.Plus (← readExpr c m sa) (← readExpr c m (.expr (.atom h :: sb :: sd :: es))))) := by
+  rcases ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
 
 theorem plusSpine_ne_nil (e : Expr) : plusSpine e ≠ [] := by
   unfold plusSpine; split <;> simp
@@ -373,32 +402,30 @@ theorem plusSpine_of_not {e : Expr} (h : ∀ a b, e ≠ .Plus a b) : plusSpine e
   · exact absurd rfl (h _ _)
   · rfl
 
-/-- A term that isn't a sum of bit-vectors gives the operands of its print to a sum: as many as
-the sum that it reads back as has, which are its own where it is a sum of `+`. -/
-theorem sum_shape (N : Names) (c : Ctx) (a : Expr) (pa : Sexp) (hok : ExprOk N c a)
-    (hp : printExpr N a = some pa) (hbv : isSum N "bvadd" a = false) :
-    (spread "+" pa).length = (plusSpine (readBack N c a)).length ∧
-      (spread "+" pa).length ≤ sizeOf a ∧
-      (spread "+" pa = [pa] ∨ pa = .expr (.atom "+" :: spread "+" pa) ∧
-        2 ≤ (spread "+" pa).length) ∧
-      (isSum N "+" a = false → plusSpine (readBack N c a) = [readBack N c a]) := by
-  by_cases hs : isSum N "+" a = true
+/-- A term that isn't a sum of `o` gives the operands of its print to a sum of `h`: as many as
+the sum that it reads back as has, which are its own where it is a sum of `h`. -/
+theorem sum_shape (N : Names) (c : Ctx) (h o : String) (ho : SumPair h o) (a : Expr) (pa : Sexp)
+    (hok : ExprOk N c a) (hp : printExpr N a = some pa) (hbv : isSum N o a = false) :
+    (spread h pa).length = (plusSpine (readBack N c a)).length ∧
+      (spread h pa).length ≤ sizeOf a ∧
+      (spread h pa = [pa] ∨ pa = .expr (.atom h :: spread h pa) ∧
+        2 ≤ (spread h pa).length) ∧
+      (isSum N h a = false → plusSpine (readBack N c a) = [readBack N c a]) := by
+  by_cases hs : isSum N h a = true
   · match a, hs with
     | .Plus a1 a2, hs =>
-      have hh : plusHead N a1 = some "+" := by simpa [isSum] using hs
-      simp only [ExprOk] at hok
-      obtain ⟨ok1, ok2, _, hb⟩ := hok
-      obtain ⟨b1, b2⟩ := hb hh
+      have hh : plusHead N a1 = some h := by simpa [isSum] using hs
+      obtain ⟨ok1, ok2, b1, b2⟩ := ho.ok hok hh
       have hh' : arith (N.ty a1) (some "+") (some "+") (some "bvadd") (some "bvadd") none =
-          some "+" := hh
+          some h := hh
       rcases h1 : printExpr N a1 with _ | p1 <;> rcases h2 : printExpr N a2 with _ | p2 <;>
         simp [printExpr, h1, h2, hh'] at hp
       subst hp
-      obtain ⟨l1, s1, _, n1⟩ := sum_shape N c a1 p1 ok1 h1 b1
-      obtain ⟨l2, s2, _, n2⟩ := sum_shape N c a2 p2 ok2 h2 b2
+      obtain ⟨l1, s1, _, n1⟩ := sum_shape N c h o ho a1 p1 ok1 h1 b1
+      obtain ⟨l2, s2, _, n2⟩ := sum_shape N c h o ho a2 p2 ok2 h2 b2
       have r : readBack N c (.Plus a1 a2) =
           plusNest (plusSpine (readBack N c a1) ++ plusSpine (readBack N c a2)) := by
-        simp only [readBack, hh, beq_self_eq_true, ite_true]
+        simp only [readBack, hh]
         congr 2
         · split
           · rfl
@@ -406,8 +433,8 @@ theorem sum_shape (N : Names) (c : Ctx) (a : Expr) (pa : Sexp) (hok : ExprOk N c
         · split
           · rfl
           · next h => rw [n2 (by simpa using h)]
-      have e : spread "+" (.expr (.atom "+" :: (spread "+" p1 ++ spread "+" p2))) =
-          spread "+" p1 ++ spread "+" p2 := by simp [spread]
+      have e : spread h (.expr (.atom h :: (spread h p1 ++ spread h p2))) =
+          spread h p1 ++ spread h p2 := by simp [spread]
       have pos : ∀ (e : Expr), 1 ≤ (plusSpine e).length := fun e =>
         List.length_pos_iff.2 (plusSpine_ne_nil e)
       have q1 := pos (readBack N c a1)
@@ -424,12 +451,11 @@ theorem sum_shape (N : Names) (c : Ctx) (a : Expr) (pa : Sexp) (hok : ExprOk N c
       rcases h1 : printExpr N x with _ | p1 <;> rcases h2 : printExpr N y with _ | p2 <;>
         simp [printExpr, h1, h2] at hp
       rw [Option.bind_eq_some_iff] at hp
-      obtain ⟨h, hh, _⟩ := hp
-      have hh' : plusHead N x = some h := hh
-      rcases plusHead_cases hh' with rfl | rfl
-      · exact hs (by simp [isSum, hh'])
-      · simp [isSum, hh'] at hbv
-    have sp : spread "+" pa = [pa] := by
+      obtain ⟨k, hk, _⟩ := hp
+      have hk' : plusHead N x = some k := hk
+      rcases plusHead_cases hk' with rfl | rfl <;> rcases ho with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      all_goals simp [isSum, hk'] at hs hbv
+    have sp : spread h pa = [pa] := by
       unfold spread
       split
       · next k xs =>
@@ -437,11 +463,10 @@ theorem sum_shape (N : Names) (c : Ctx) (a : Expr) (pa : Sexp) (hok : ExprOk N c
         · next e =>
           rw [beq_iff_eq] at e
           subst e
-          rcases printed_head N c a "+" xs (.inl rfl) hok hp with h | h
-          · exact absurd h hs
-          · cases a <;> simp [isProduct] at h
-            unfold timesHead arith at h
-            split at h <;> simp at h
+          rcases printed_head N c a k xs ho.flat hok hp with e | e
+          · exact absurd e hs
+          · cases a <;> simp [isProduct] at e
+            exact (times_head_ne ho e).elim
         · rfl
       · rfl
     have nb := plusSpine_of_not (readBack_not_plus N c a hn)
@@ -459,75 +484,68 @@ theorem read_plus (N : Names) (c : Ctx) (a b : Expr) (pa pb : Sexp) (h : String)
       readExpr c n (.expr (.atom h :: (spread h pa ++ spread h pb))) =
         .ok (readBack N c (.Plus a b)) := by
   intro n hn
-  simp only [ExprOk] at hok
-  obtain ⟨oka, okb, hbv, hint⟩ := hok
-  rcases plusHead_cases hh with rfl | rfl
-  · obtain ⟨b1, b2⟩ := hint hh
-    obtain ⟨l1, s1, x1, n1⟩ := sum_shape N c a pa oka hpa b1
-    obtain ⟨l2, s2, x2, n2⟩ := sum_shape N c b pb okb hpb b2
-    have r : readBack N c (.Plus a b) =
-        plusNest (plusSpine (readBack N c a) ++ plusSpine (readBack N c b)) := by
-      simp only [readBack, hh, beq_self_eq_true, ite_true]
-      congr 2
-      · split
-        · rfl
-        · next h => rw [n1 (by simpa using h)]
-      · split
-        · rfl
-        · next h => rw [n2 (by simpa using h)]
-    rw [r]
-    exact read_operands one_plus more_plus (read_plus2 c) (read_plus3 c)
-      (operands one_plus more_plus plus_inj (read_plus2 c) (read_plus3 c) ia
-        (plusNest_spine _) l1 s1 x1)
-      (operands one_plus more_plus plus_inj (read_plus2 c) (read_plus3 c) ib
-        (plusNest_spine _) l2 s2 x2) hn
-  · obtain ⟨b1, b2⟩ := hbv hh
-    have sp : ∀ (e : Expr) (p : Sexp), ExprOk N c e → printExpr N e = some p →
-        isSum N "bvadd" e = false → spread "bvadd" p = [p] := by
-      intro e p ok hp hs
-      unfold spread
-      split
-      · next k xs =>
-        split
-        · next eq =>
-          rw [beq_iff_eq] at eq
-          subst eq
-          rcases printed_head N c e "bvadd" xs (.inr (.inl rfl)) ok hp with h | h
-          · simp [hs] at h
-          · cases e <;> simp [isProduct] at h
-            unfold timesHead arith at h
-            split at h <;> simp at h
-        · rfl
+  obtain ⟨o, ho⟩ := SumPair.of_head hh
+  obtain ⟨oka, okb, b1, b2⟩ := ho.ok hok hh
+  obtain ⟨l1, s1, x1, n1⟩ := sum_shape N c h o ho a pa oka hpa b1
+  obtain ⟨l2, s2, x2, n2⟩ := sum_shape N c h o ho b pb okb hpb b2
+  have r : readBack N c (.Plus a b) =
+      plusNest (plusSpine (readBack N c a) ++ plusSpine (readBack N c b)) := by
+    simp only [readBack, hh]
+    congr 2
+    · split
       · rfl
-    have r : readBack N c (.Plus a b) = .Plus (readBack N c a) (readBack N c b) := by
-      simp [readBack, hh]
-    obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-    rw [sp a pa oka hpa b1, sp b pb okb hpb b2, r, List.singleton_append, read_bvadd2,
-      ia m (by omega), ib m (by omega)]
-    rfl
+      · next h => rw [n1 (by simpa using h)]
+    · split
+      · rfl
+      · next h => rw [n2 (by simpa using h)]
+  rw [r]
+  exact read_operands one_plus more_plus (read_plus2 c ho) (read_plus3 c ho)
+    (operands one_plus more_plus plus_inj (read_plus2 c ho) (read_plus3 c ho) ia
+      (plusNest_spine _) l1 s1 x1)
+    (operands one_plus more_plus plus_inj (read_plus2 c ho) (read_plus3 c ho) ib
+      (plusNest_spine _) l2 s2 x2) hn
 
 /-! ## Products -/
-
-theorem timesHead_cases {N : Names} {a : Expr} {h : String} (e : timesHead N a = some h) :
-    h = "*" ∨ h = "bvmul" := by
-  unfold timesHead arith at e
-  split at e <;> cases e <;> simp
 
 theorem one_times (x : Expr) : timesNest [x] = x := rfl
 theorem more_times (x y : Expr) (l : List Expr) :
     timesNest (x :: y :: l) = .Times x (timesNest (y :: l)) := rfl
 theorem times_inj {x y x' y' : Expr} (e : Expr.Times x y = .Times x' y') : x = x' ∧ y = y' := by
   injection e with e1 e2; exact ⟨e1, e2⟩
-theorem read_times2 (c : Ctx) (m : Nat) (sa sb : Sexp) :
-    readExpr c (m + 1) (.expr [.atom "*", sa, sb]) =
-      (do pure (.Times (← readExpr c m sa) (← readExpr c m sb))) := rfl
-theorem read_times3 (c : Ctx) (m : Nat) (sa sb sd : Sexp) (es : List Sexp) :
-    readExpr c (m + 1) (.expr (.atom "*" :: sa :: sb :: sd :: es)) =
-      (do pure (.Times (← readExpr c m sa) (← readExpr c m (.expr (.atom "*" :: sb :: sd :: es))))) :=
-  rfl
-theorem read_bvmul2 (c : Ctx) (m : Nat) (sa sb : Sexp) :
-    readExpr c (m + 1) (.expr [.atom "bvmul", sa, sb]) =
-      (do pure (.Times (← readExpr c m sa) (← readExpr c m sb))) := rfl
+/-- The two operations that a product is printed with, `h` and the other one `o`. -/
+def ProductPair (h o : String) : Prop := h = "*" ∧ o = "bvmul" ∨ h = "bvmul" ∧ o = "*"
+
+theorem ProductPair.of_head {N : Names} {a : Expr} {h : String} (e : timesHead N a = some h) :
+    ∃ o, ProductPair h o := by
+  rcases timesHead_cases e with rfl | rfl
+  · exact ⟨_, .inl ⟨rfl, rfl⟩⟩
+  · exact ⟨_, .inr ⟨rfl, rfl⟩⟩
+
+theorem ProductPair.flat {h o : String} (ho : ProductPair h o) : Flat h := by
+  rcases ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> simp [Flat]
+
+theorem ProductPair.ok {N : Names} {c : Ctx} {a b : Expr} {h o : String} (ho : ProductPair h o)
+    (hok : ExprOk N c (.Times a b)) (hh : timesHead N a = some h) :
+    ExprOk N c a ∧ ExprOk N c b ∧ isProduct N o a = false ∧ isProduct N o b = false := by
+  simp only [ExprOk] at hok
+  obtain ⟨ok1, ok2, hb, hi⟩ := hok
+  rcases ho with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · exact ⟨ok1, ok2, hi hh⟩
+  · exact ⟨ok1, ok2, hb hh⟩
+
+theorem plus_head_ne {N : Names} {a : Expr} {h o : String} (ho : ProductPair h o)
+    (e : plusHead N a = some h) : False := by
+  rcases plusHead_cases e with e | e <;> rcases ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> simp at e
+
+theorem read_times2 (c : Ctx) {h o : String} (ho : ProductPair h o) (m : Nat) (sa sb : Sexp) :
+    readExpr c (m + 1) (.expr [.atom h, sa, sb]) =
+      (do pure (.Times (← readExpr c m sa) (← readExpr c m sb))) := by
+  rcases ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
+theorem read_times3 (c : Ctx) {h o : String} (ho : ProductPair h o) (m : Nat) (sa sb sd : Sexp)
+    (es : List Sexp) :
+    readExpr c (m + 1) (.expr (.atom h :: sa :: sb :: sd :: es)) =
+      (do pure (.Times (← readExpr c m sa) (← readExpr c m (.expr (.atom h :: sb :: sd :: es))))) := by
+  rcases ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
 
 theorem timesNest_spine : ∀ e : Expr, timesNest (timesSpine e) = e
   | .Times a b => by
@@ -590,32 +608,30 @@ theorem timesSpine_of_not {e : Expr} (h : ∀ a b, e ≠ .Times a b) : timesSpin
   · exact absurd rfl (h _ _)
   · rfl
 
-/-- A term that isn't a product of bit-vectors gives the operands of its print to a product: as many as
-the product that it reads back as has, which are its own where it is a product of `*`. -/
-theorem product_shape (N : Names) (c : Ctx) (a : Expr) (pa : Sexp) (hok : ExprOk N c a)
-    (hp : printExpr N a = some pa) (hbv : isProduct N "bvmul" a = false) :
-    (spread "*" pa).length = (timesSpine (readBack N c a)).length ∧
-      (spread "*" pa).length ≤ sizeOf a ∧
-      (spread "*" pa = [pa] ∨ pa = .expr (.atom "*" :: spread "*" pa) ∧
-        2 ≤ (spread "*" pa).length) ∧
-      (isProduct N "*" a = false → timesSpine (readBack N c a) = [readBack N c a]) := by
-  by_cases hs : isProduct N "*" a = true
+/-- A term that isn't a product of `o` gives the operands of its print to a product of `h`: as many as
+the product that it reads back as has, which are its own where it is a product of `h`. -/
+theorem product_shape (N : Names) (c : Ctx) (h o : String) (ho : ProductPair h o) (a : Expr) (pa : Sexp)
+    (hok : ExprOk N c a) (hp : printExpr N a = some pa) (hbv : isProduct N o a = false) :
+    (spread h pa).length = (timesSpine (readBack N c a)).length ∧
+      (spread h pa).length ≤ sizeOf a ∧
+      (spread h pa = [pa] ∨ pa = .expr (.atom h :: spread h pa) ∧
+        2 ≤ (spread h pa).length) ∧
+      (isProduct N h a = false → timesSpine (readBack N c a) = [readBack N c a]) := by
+  by_cases hs : isProduct N h a = true
   · match a, hs with
     | .Times a1 a2, hs =>
-      have hh : timesHead N a1 = some "*" := by simpa [isProduct] using hs
-      simp only [ExprOk] at hok
-      obtain ⟨ok1, ok2, _, hb⟩ := hok
-      obtain ⟨b1, b2⟩ := hb hh
+      have hh : timesHead N a1 = some h := by simpa [isProduct] using hs
+      obtain ⟨ok1, ok2, b1, b2⟩ := ho.ok hok hh
       have hh' : arith (N.ty a1) (some "*") (some "*") (some "bvmul") (some "bvmul") none =
-          some "*" := hh
+          some h := hh
       rcases h1 : printExpr N a1 with _ | p1 <;> rcases h2 : printExpr N a2 with _ | p2 <;>
         simp [printExpr, h1, h2, hh'] at hp
       subst hp
-      obtain ⟨l1, s1, _, n1⟩ := product_shape N c a1 p1 ok1 h1 b1
-      obtain ⟨l2, s2, _, n2⟩ := product_shape N c a2 p2 ok2 h2 b2
+      obtain ⟨l1, s1, _, n1⟩ := product_shape N c h o ho a1 p1 ok1 h1 b1
+      obtain ⟨l2, s2, _, n2⟩ := product_shape N c h o ho a2 p2 ok2 h2 b2
       have r : readBack N c (.Times a1 a2) =
           timesNest (timesSpine (readBack N c a1) ++ timesSpine (readBack N c a2)) := by
-        simp only [readBack, hh, beq_self_eq_true, ite_true]
+        simp only [readBack, hh]
         congr 2
         · split
           · rfl
@@ -623,8 +639,8 @@ theorem product_shape (N : Names) (c : Ctx) (a : Expr) (pa : Sexp) (hok : ExprOk
         · split
           · rfl
           · next h => rw [n2 (by simpa using h)]
-      have e : spread "*" (.expr (.atom "*" :: (spread "*" p1 ++ spread "*" p2))) =
-          spread "*" p1 ++ spread "*" p2 := by simp [spread]
+      have e : spread h (.expr (.atom h :: (spread h p1 ++ spread h p2))) =
+          spread h p1 ++ spread h p2 := by simp [spread]
       have pos : ∀ (e : Expr), 1 ≤ (timesSpine e).length := fun e =>
         List.length_pos_iff.2 (timesSpine_ne_nil e)
       have q1 := pos (readBack N c a1)
@@ -641,12 +657,11 @@ theorem product_shape (N : Names) (c : Ctx) (a : Expr) (pa : Sexp) (hok : ExprOk
       rcases h1 : printExpr N x with _ | p1 <;> rcases h2 : printExpr N y with _ | p2 <;>
         simp [printExpr, h1, h2] at hp
       rw [Option.bind_eq_some_iff] at hp
-      obtain ⟨h, hh, _⟩ := hp
-      have hh' : timesHead N x = some h := hh
-      rcases timesHead_cases hh' with rfl | rfl
-      · exact hs (by simp [isProduct, hh'])
-      · simp [isProduct, hh'] at hbv
-    have sp : spread "*" pa = [pa] := by
+      obtain ⟨k, hk, _⟩ := hp
+      have hk' : timesHead N x = some k := hk
+      rcases timesHead_cases hk' with rfl | rfl <;> rcases ho with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      all_goals simp [isProduct, hk'] at hs hbv
+    have sp : spread h pa = [pa] := by
       unfold spread
       split
       · next k xs =>
@@ -654,11 +669,10 @@ theorem product_shape (N : Names) (c : Ctx) (a : Expr) (pa : Sexp) (hok : ExprOk
         · next e =>
           rw [beq_iff_eq] at e
           subst e
-          rcases printed_head N c a "*" xs (.inr (.inr (.inl rfl))) hok hp with h | h
-          · cases a <;> simp [isSum] at h
-            unfold plusHead arith at h
-            split at h <;> simp at h
-          · exact absurd h hs
+          rcases printed_head N c a k xs ho.flat hok hp with e | e
+          · cases a <;> simp [isSum] at e
+            exact (plus_head_ne ho e).elim
+          · exact absurd e hs
         · rfl
       · rfl
     have nb := timesSpine_of_not (readBack_not_times N c a hn)
@@ -676,51 +690,25 @@ theorem read_times (N : Names) (c : Ctx) (a b : Expr) (pa pb : Sexp) (h : String
       readExpr c n (.expr (.atom h :: (spread h pa ++ spread h pb))) =
         .ok (readBack N c (.Times a b)) := by
   intro n hn
-  simp only [ExprOk] at hok
-  obtain ⟨oka, okb, hbv, hint⟩ := hok
-  rcases timesHead_cases hh with rfl | rfl
-  · obtain ⟨b1, b2⟩ := hint hh
-    obtain ⟨l1, s1, x1, n1⟩ := product_shape N c a pa oka hpa b1
-    obtain ⟨l2, s2, x2, n2⟩ := product_shape N c b pb okb hpb b2
-    have r : readBack N c (.Times a b) =
-        timesNest (timesSpine (readBack N c a) ++ timesSpine (readBack N c b)) := by
-      simp only [readBack, hh, beq_self_eq_true, ite_true]
-      congr 2
-      · split
-        · rfl
-        · next h => rw [n1 (by simpa using h)]
-      · split
-        · rfl
-        · next h => rw [n2 (by simpa using h)]
-    rw [r]
-    exact read_operands one_times more_times (read_times2 c) (read_times3 c)
-      (operands one_times more_times times_inj (read_times2 c) (read_times3 c) ia
-        (timesNest_spine _) l1 s1 x1)
-      (operands one_times more_times times_inj (read_times2 c) (read_times3 c) ib
-        (timesNest_spine _) l2 s2 x2) hn
-  · obtain ⟨b1, b2⟩ := hbv hh
-    have sp : ∀ (e : Expr) (p : Sexp), ExprOk N c e → printExpr N e = some p →
-        isProduct N "bvmul" e = false → spread "bvmul" p = [p] := by
-      intro e p ok hp hs
-      unfold spread
-      split
-      · next k xs =>
-        split
-        · next eq =>
-          rw [beq_iff_eq] at eq
-          subst eq
-          rcases printed_head N c e "bvmul" xs (.inr (.inr (.inr rfl))) ok hp with h | h
-          · cases e <;> simp [isSum] at h
-            unfold plusHead arith at h
-            split at h <;> simp at h
-          · simp [hs] at h
-        · rfl
+  obtain ⟨o, ho⟩ := ProductPair.of_head hh
+  obtain ⟨oka, okb, b1, b2⟩ := ho.ok hok hh
+  obtain ⟨l1, s1, x1, n1⟩ := product_shape N c h o ho a pa oka hpa b1
+  obtain ⟨l2, s2, x2, n2⟩ := product_shape N c h o ho b pb okb hpb b2
+  have r : readBack N c (.Times a b) =
+      timesNest (timesSpine (readBack N c a) ++ timesSpine (readBack N c b)) := by
+    simp only [readBack, hh]
+    congr 2
+    · split
       · rfl
-    have r : readBack N c (.Times a b) = .Times (readBack N c a) (readBack N c b) := by
-      simp [readBack, hh]
-    obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-    rw [sp a pa oka hpa b1, sp b pb okb hpb b2, r, List.singleton_append, read_bvmul2,
-      ia m (by omega), ib m (by omega)]
-    rfl
+      · next h => rw [n1 (by simpa using h)]
+    · split
+      · rfl
+      · next h => rw [n2 (by simpa using h)]
+  rw [r]
+  exact read_operands one_times more_times (read_times2 c ho) (read_times3 c ho)
+    (operands one_times more_times times_inj (read_times2 c ho) (read_times3 c ho) ia
+      (timesNest_spine _) l1 s1 x1)
+    (operands one_times more_times times_inj (read_times2 c ho) (read_times3 c ho) ib
+      (timesNest_spine _) l2 s2 x2) hn
 
 end Inox.InputPrint
