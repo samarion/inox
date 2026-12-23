@@ -19,7 +19,7 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 refinements and mentions no type parameter. -/
 def refWayCheck (C : Coverage) (t t' : Ty) (k : Kind) : Bool :=
   !(exactFns C).isEmpty && exactFnsCheck C && tyEq (Inox.TypeSubst.dsubst Inox.TypeSubst.unitS t) t &&
-    tyEq (Inox.TypeSubst.dsubst Inox.TypeSubst.unitS t') t' && refDetCheck C refFuel [] t t' k
+    tyEq (Inox.TypeSubst.dsubst Inox.TypeSubst.unitS t') t' && refDetCheck C refFuel true [] t t' k
 
 /-- What the quantifiers that range over functions take of the coverage: their types hold functions as `FnsData`
 says, with the sorts of `fnSortsOk`, or have refinements as `refWayCheck` says. -/
@@ -51,17 +51,17 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hpl : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) (hEx : ExactAdmits O C R0 Re Ls) {plain plainS : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) (hkS : InKeeps (varOracle O C R0 Re Ls) C R0 Re plainS)
-    (hx : exactFns C ≠ []) (hG : exactFnsCheck C = true) : ∀ (fuel : Nat) {Γ : List (Id × Kind)}
-    {t t' : Ty} {k : Kind}, refDetCheck C fuel Γ t t' k = true →
+    (hx : exactFns C ≠ []) (hG : exactFnsCheck C = true) : ∀ (fuel : Nat) {a : Bool}
+    {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}, refDetCheck C fuel a Γ t t' k = true →
     RefEnc (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
-        (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) Γ t t' k ∧
+        (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) a Γ t t' k ∧
       RefDet (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
-        (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) Γ t t' k := by
+        (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) a Γ t t' k := by
   intro fuel
   induction fuel with
-  | zero => intro Γ t t' k hrt; simp only [refDetCheck, Bool.false_eq_true] at hrt
+  | zero => intro a Γ t t' k hrt; simp only [refDetCheck, Bool.false_eq_true] at hrt
   | succ fuel IH =>
-  intro Γ t t' k hrt
+  intro a Γ t t' k hrt
   simp only [exactFnsCheck, Bool.and_eq_true] at hG
   obtain ⟨hre, hG⟩ := hG
   have hre := List.all_eq_true.1 hre
@@ -255,18 +255,21 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         (env := .Env [] (.Binding x v :: vars)) (env' := .Env [] (.Binding x v' :: V)) hcov
         (RelEnv.cons (x := x) hL hv))
   -- the functions
-  have fns : ∀ ts ts' u ks k, fnDetCheck C (refDetCheck C fuel []) ts ts' u ks k = true →
+  have fns : ∀ Γ T t t' As As' u ks k qS qP, fnDetCheck C (refDetCheck C fuel true) Γ As t t' u ks k = true →
+      erase T = .FunctionType As (erase u) → erase t = .TupleType As → erase t' = .TupleType As' →
+      TeleQ O1 R0.program t qS → TeleQ O1 Re.program t' qP →
+      ((sigOf C).asms = true → erase t = t → ∀ vars f, O1.has_type R0.program (.Env [] vars) f T = true →
+        TypeDet O1 R0.program (.TupleType As) →
+          O1.has_type R0.program (.Env [] []) f (.FunctionType As (erase u)) = true) →
+      (∀ vars f, O1.has_type R0.program (.Env [] vars) f T = true → admitted O1 R0.program T f = true) →
       FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
-        ts ts' u ks k ∧ plainS (.TupleType (erase_all ts)) := by
-    intro ts ts' u ks k hc
-    simp only [fnDetCheck, Bool.and_eq_true] at hc
+        Γ T As As' qS qP u ks k ∧ plainS (.TupleType As) := by
+    intro Γ T t t' As As' u ks k qS qP hc ee eA eA' tS tP hty hadT
+    simp only [fnDetCheck, argsCheck, Bool.and_eq_true] at hc
     obtain ⟨h1, h2⟩ := hc
     obtain ⟨hft, hkf⟩ := fnsTy h1
-    have hets := erase_all_erase_all ts
-    have het : erase (.TupleType (erase_all ts)) = .TupleType (erase_all ts) := by simp only [erase, hets]
-    have ee : erase (.FunctionType ts u) = .FunctionType (erase_all ts) (erase u) := by simp only [erase]
-    have he : erase (.FunctionType (erase_all ts) (erase u)) = .FunctionType (erase_all ts) (erase u) := by
-      rw [← ee, erase_erase]
+    have he : erase (.FunctionType As (erase u)) = .FunctionType As (erase u) := by rw [← ee, erase_erase]
+    have het : erase (.TupleType As) = .TupleType As := by rw [← eA, erase_erase]
     have hkf2 := hkf
     simp only [argFo, Bool.and_eq_true] at hkf2
     obtain ⟨hg, hcmp, hts, hu⟩ := hft.fn_inv (coverCheck_fo_sigOf h).2
@@ -276,103 +279,118 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     obtain ⟨-, u1, u2⟩ := hal (low hu) (erase_erase u) hkf2.2
     obtain ⟨d1, d2⟩ := hdet (low hts) het (by simp only [argFo]; exact hkf2.1)
     obtain ⟨dR, d3⟩ := hdet (low hu) (erase_erase u) hkf2.2
-    have det : TypeDet O1 R0.program (.TupleType (erase_all ts)) :=
+    have det : TypeDet O1 R0.program (.TupleType As) :=
       hdt.elim d1 fun h => by
         have := argTy_det hB hSo hFn.2.2.2 hcov (h _ _ _ _ (low hft) he) het
         rwa [r0] at this
     have hplS := hkS.plain _ _ hts het
-    have hAA : (tysEq (erase_all ts) ts = true ∧ tysEq (encTys C.names ts) ts' = true) ∨
-        C.sig.asms = false ∧ (RefArg (sigOf C) C.names (TeOf C.elems) [] (.TupleType ts) (.TupleType ts') (.tuple ks) ∨
+    have hAA : (erase t = t ∧ t' = encTy C.names t) ∨
+        (sigOf C).asms = false ∧ (RefArg (sigOf C) C.names (TeOf C.elems) [] t t' (.tuple ks) ∨
           RefEnc O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program)
-            (elemsAt C) (sigOf C) [] (.TupleType ts) (.TupleType ts') (.tuple ks) ∧
+            (elemsAt C) (sigOf C) true Γ t t' (.tuple ks) ∧
           RefDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program)
-            (elemsAt C) (sigOf C) [] (.TupleType ts) (.TupleType ts') (.tuple ks)) := by
+            (elemsAt C) (sigOf C) true Γ t t' (.tuple ks)) := by
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h2
-      exact h2.imp id fun h => ⟨h.1, h.2.imp
+      exact h2.imp (fun h => ⟨tyEq_eq h.1, (tyEq_eq h.2).symm⟩) fun h => ⟨h.1, h.2.imp
         (fun h => (refArgCheck_sound _ (Nat.lt_succ_self _) h).move (sigOf_extends hfa)) fun h => IH h⟩
-    have args : ArgsDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C)
-        (sigOf C) ts ts' ks := by
+    have args : ArgsEnc O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C)
+          (sigOf C) Γ As As' qS qP ks ∧
+        ArgsDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C)
+          (sigOf C) Γ As qS qP ks := by
       rcases hAA with ⟨h3, h4⟩ | ⟨h0, h3 | ⟨h3, h4⟩⟩
-      · have h3 := tysEq_eq h3
-        cases tysEq_eq h4
-        rw [h3] at a1 det hplS
-        exact argsDet_of_alike hO1 hT1 hkS.keeps h3 a1 det hplS
-      · exact argsDet_of_refArg hB hSo hkS.keeps hFn.2.2.2 hcov h3 hplS
-      · exact argsDet_of_refDet hO1 hT1 h0 h3 h4
-    have her : erase_all ts' = encTys C.names (erase_all ts) := by
-      rcases hAA with ⟨h3, h4⟩ | ⟨-, h3 | ⟨h3, -⟩⟩
-      · cases tysEq_eq h4
-        rw [erase_all_enc]
-      all_goals
-        have := h3.erased
-        simpa only [erase, encTy, Ty.TupleType.injEq] using this
-    have hal1 := fun vars vars' => a1 vars vars'
-    simp only [encTy] at hal1
-    refine ⟨⟨⟨a1, a2, u1.pos, u2, fun vars f f' hf1 hr hc => ?_, fun f hf => ?_, her, fun vars vs' => ?_,
-      fun vars vars' vs' hv => ?_, ?_⟩, args, u1, det, dR, d2, d3, hbk hu (erase_erase u) hkf2.2, ?_⟩,
-      hplS⟩
-    · have ha1 := FnTyping.typed_admitted hO1 hT1 hf1
-      rw [env_types, r0, admitted_erase (u := erase (.FunctionType ts u)) (erase_erase _).symm] at ha1
+      · have e : t = .TupleType As := h3.symm.trans eA
+        exact ⟨argsEnc_plain hO1 hT1 tS tP eA eA' h3 h4 (by rw [e]; exact a1) hna Γ,
+          argsDet_plain hO1 hT1 tS tP eA hkS.keeps h3 h4 (by rw [e]; exact a1) (by rw [e]; exact det)
+            (by rw [e]; exact hplS) Γ⟩
+      · exact ⟨argsEnc_refArg hT1 tS tP eA eA' hB hSo hFn.2.2.2 hcov h3 a1 h0 Γ,
+          argsDet_refArg hO1 hT1 tS tP eA hB hSo hkS.keeps hFn.2.2.2 hcov h3 hplS Γ⟩
+      · exact ⟨argsEnc_refDet tS tP eA eA' h3 h4 h0, argsDet_refDet tS tP eA h0 h3 h4⟩
+    refine ⟨⟨{ args.1 with
+      shape := ee, args0 := a1, sameA := a2, res0 := u1.pos, sameR := u2
+      adm := fun vars f f' hf1 hr hc => ?_, fwd := fun f hf => ?_ }, args.2, u1, det, dR, d2, d3,
+      hbk hu (erase_erase u) hkf2.2, by rw [ee]; exact ad.enc⟩, hplS⟩
+    · have ha1 := hadT vars f hf1
+      rw [admitted_erase (u := erase T) (erase_erase _).symm] at ha1
       rw [ee] at hc ha1 ⊢
       refine ad.adm f f' ha1 (fun has => ?_) hr hc
-      have hts : erase_all ts = ts := hAA.elim (fun h => tysEq_eq h.1) fun h =>
-        absurd ((show C.sig.asms = true from has).symm.trans h.1) (by simp)
-      have := typed_erase_result hO1 hT1 hts hf1
-      rw [hts]
-      rwa [has_type_vars hO1 hT1 (by simp only [erase, hts, erase_erase]) _ vars []] at this
+      exact hty has (hAA.elim (·.1) fun h => absurd (has.symm.trans h.1) (by simp)) vars f hf1 det
     · rw [ee] at hf ⊢
       exact hfwA _ _ (exactFns_sub _ (by rw [at0 hft he]; exact hg)) he f hf
-    · rcases hAA with ⟨h3, h4⟩ | ⟨-, h3 | ⟨-, h3⟩⟩
-      · cases tysEq_eq h4
-        have w := (hal1 vars vars).wf (.TupleV vs')
-        rw [tysEq_eq h3] at w
-        exact hT1.wfc_asked (fun qa => by simp only [Oracle.rhsWith]) w
-      · obtain ⟨b1, -, -⟩ := refArg_alike hB hSo hFn.2.2.2 hT1 hcov h3
-        exact hT1.wfc_asked (fun qa => by simp only [Oracle.rhsWith]) (hT1.wfc (b1.wfP vars (.TupleV vs')))
-      · exact hT1.wfc_asked (fun qa => by simp only [Oracle.rhsWith]) (h3.wf vars vars (.TupleV vs') (varsRel_nil _ _))
-    · rcases hAA with ⟨h3, h4⟩ | ⟨-, h3 | ⟨-, h3⟩⟩
-      · cases tysEq_eq h4
-        obtain ⟨v, hv, hr⟩ := (hal1 vars vars').back _ ((tupleV_iff hO1 hT1).2 (by rw [tysEq_eq h3]; exact hv))
-        obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
-        exact ⟨vs, (tupleV_iff hO1 hT1).1 (tysEq_eq h3 ▸ hv), hr⟩
-      · obtain ⟨b1, -, b3⟩ := refArg_alike hB hSo hFn.2.2.2 hT1 hcov h3
-        simp only [erase, encTy] at b3
-        have hv := (tupleV_iff hO1 hT1).2 hv
-        obtain ⟨v, hv1, hr⟩ := b1.back vars vars' _ hv
-        obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr rfl
-        obtain ⟨_, -, hr'⟩ := (hal1 vars vars').back _ (b3 vars' _ hv)
-        exact ⟨vs, (tupleV_iff hO1 hT1).1 hv1, hr.toE, hr'.2⟩
-      · exact h3.args_back hO1 hT1 vars vars' vs' hv
-    · rcases hAA with ⟨h3, -⟩ | ⟨h3, -⟩
-      · exact hna.imp id fun h => ⟨h, tysEq_eq h3⟩
-      · exact .inl h3
-    · rw [ee]
-      exact ad.enc
-  have henc : ∀ Γ T T' k, RefTy C.names (fun t k => erase t = t ∧ foFnTyCheck C.names C.sig (elemTy C.elems) C.elems
+  have fnT : ∀ Γ ts ts' u ks k, fnDetCheck C (refDetCheck C fuel true) Γ (erase_all ts) (.TupleType ts)
+        (.TupleType ts') u ks k = true →
+      FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
+        Γ (.FunctionType ts u) (erase_all ts) (erase_all ts') (HaveQ R0.program ts) (HaveQ Re.program ts') u ks k ∧
+          plainS (.TupleType (erase_all ts)) := fun Γ ts ts' u ks k hc =>
+    fns Γ _ _ (.TupleType ts') _ _ u ks k _ _ hc (by simp only [erase]) (by simp only [erase]) (by simp only [erase])
+      (teleQ_tuple hO1 hT1 ts) (teleQ_tuple hO1 hT1 ts') (fun _ he vars f hf _ => by
+        simp only [erase, Ty.TupleType.injEq] at he
+        have := typed_erase_result hO1 hT1 he hf
+        rw [he]
+        rwa [has_type_vars hO1 hT1 (by simp only [erase, he, erase_erase]) _ vars []] at this)
+      fun vars f hf => typed_admitted_fn hO1 hT1 trivial hf
+  have piT : ∀ Γ ps ps' u ks k, (param_ids ps' == param_ids ps && fnDetCheck C (refDetCheck C fuel true) Γ
+        (erase_params ps) (argTuple ps) (argTuple ps') u ks k) = true → param_ids ps' = param_ids ps ∧
+      FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
+        Γ (.PiType ps u) (erase_params ps) (erase_params ps') (ParamsQ R0.program ps) (ParamsQ Re.program ps') u ks k ∧
+          plainS (.TupleType (erase_params ps)) := by
+    intro Γ ps ps' u ks k hc
+    simp only [Bool.and_eq_true, beq_iff_eq] at hc
+    exact ⟨hc.1, fns Γ _ _ (argTuple ps') _ _ u ks k _ _ hc.2 (by simp only [erase]) (erase_argTuple ps)
+      (erase_argTuple ps') (teleQ_argTuple hO1 hT1 ps) (teleQ_argTuple hO1 hT1 ps')
+      (fun _ he vars f hf hd => pi_typed_erase hO1 hT1 (argTuple_plain he) hd hf)
+      fun vars f hf => typed_admitted_fn hO1 hT1 trivial hf⟩
+  -- the bags of refined elements
+  have bags : ∀ A A' i, quantBagCheck C A A' i = true → ∃ k, RefArg (sigOf C) C.names (TeOf C.elems) [] A A' k ∧
+      BagKind (sigOf C) i k ∧ TeOf C.elems i (erase A) ∧ plainS (.BagType (erase A)) ∧
+        plain (encTy C.names (.BagType (erase A))) := by
+    intro A A' i hc
+    simp only [quantBagCheck, Bool.and_eq_true] at hc
+    obtain ⟨k, h1, h2, h3⟩ := refBagCheck_sound hc.1
+    obtain ⟨-, h4, h5⟩ := posD _ _ ⟨by simp only [erase, erase_erase], hc.2⟩
+    exact ⟨k, h1.move (sigOf_extends hfa), (sigOf_extends hfa).bag _ _ h2, h3, h4, h5⟩
+  have henc : ∀ a Γ T T' k, RefTy C.names (fun t k => erase t = t ∧ foFnTyCheck C.names C.sig (elemTy C.elems) C.elems
       C.own (exactFns C) (foOf C.sig) t k = true) (fun Γ k x p p' => quantPredCheck C Γ k x p p' = true)
-      (fun ts ts' u ks k => fnDetCheck C (refDetCheck C fuel []) ts ts' u ks k = true) (fun _ _ _ _ _ => False) Γ T T' k →
+      (fun Γ ts ts' u ks k => fnDetCheck C (refDetCheck C fuel true) Γ (erase_all ts) (.TupleType ts)
+        (.TupleType ts') u ks k = true)
+      (fun Γ ps ps' u ks k => (param_ids ps' == param_ids ps && fnDetCheck C (refDetCheck C fuel true) Γ
+        (erase_params ps) (argTuple ps) (argTuple ps') u ks k) = true)
+      (fun A A' i => quantBagCheck C A A' i = true) a Γ T T' k →
       RefEnc O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
-        Γ T T' k := fun Γ T T' k h => refTy_enc hB hR1 hk' hSo hFn ht0 (ftOf_same hs) hs hap
+        a Γ T T' k := fun a Γ T T' k h => refTy_enc hB hR1 hk' hSo hFn ht0 (ftOf_same hs) hs hap
     (fun t k ht => ⟨ht.1, (pos t k ht).2.1.pos⟩)
     (fun Γ k x p p' h vars vars' v v' hΓ hr hp => by rw [← (pred Γ k x p p' h vars vars' v v' hΓ hr).2.2]; exact hp)
-    (fun ts ts' u ks k h => (fns ts ts' u ks k h).1.fn) (fun _ _ _ _ _ h => h.elim) h
+    (fun Γ ts ts' u ks k h => (fnT Γ ts ts' u ks k h).1.fn)
+    (fun Γ ps ps' u ks k h => ⟨(piT Γ ps ps' u ks k h).1, (piT Γ ps ps' u ks k h).2.1.fn⟩)
+    (fun A A' i h => by
+      obtain ⟨k, h1, h2, h3, -⟩ := bags A A' i h
+      exact refArg_bag hB hSo hFn.2.2.2 hT1 hcov h1 h2 h3) h
   rw [refDetCheck] at hrt
   have hrt := refTyOf_sound _ (Nat.lt_succ_self _) hrt
-  simp only [Bool.false_eq_true] at hrt
-  exact ⟨henc _ _ _ _ hrt, refTy_det hB hR1 hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd henc pos posD pred fns hrt⟩
+  exact ⟨henc _ _ _ _ _ hrt, refTy_det hB hR1 hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd henc pos posD pred fnT piT
+    (fun A A' i h => by
+      obtain ⟨k, h1, h2, h3, h4, h5⟩ := bags A A' i h
+      have hra : RefArg (sigOf C) C.names (TeOf C.elems) [] (.BagType A) (.ADTType C.names.wbag [A']) (.bag i) :=
+        .bag h1 h2 h3
+      refine ⟨(refArg_bag hB hSo hFn.2.2.2 hT1 hcov h1 h2 h3).2.2, fun vars v hv => ?_, fun vars v' hv => ?_⟩
+      · have := hra.typed_erase hO1 hT1 vars v hv
+        simp only [erase] at this
+        exact hkS.keeps.typed _ (by simp only [erase, erase_erase]) h4 _ _ this
+      · have := (refArg_alike hB hSo hFn.2.2.2 hT1 hcov hra).2.2 vars v' hv
+        simp only [erase] at this
+        exact hk'.typed _ (by rw [erase_enc]; simp only [erase, erase_erase]) h5 _ _ this) hrt⟩
 
 /-- **The functions of a type with refinements that a quantifier ranges over correspond** under `varOracle`. -/
 theorem TypedFwd.of_refDet {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} (hO : O.Sound) (hT : O.Answered) (hR : O.Respects)
     {t t' : Ty} {k : Kind} (hct : Inox.TypeSubst.dsubst Inox.TypeSubst.unitS t = t)
     (hct' : Inox.TypeSubst.dsubst Inox.TypeSubst.unitS t' = t')
-    (hE : RefEnc O Ps P N R E T0 S [] t t' k) (hD : RefDet O Ps P N R E T0 S [] t t' k)
+    {a : Bool} (hE : RefEnc O Ps P N R E T0 S a [] t t' k) (hD : RefDet O Ps P N R E T0 S a [] t t' k)
     (tys tys' : List TypeBinding) : TypedFwd O Ps P N R E T0 S tys tys' t t' k := by
   have eS := fun vars v => hT.respecting _ _ (sq_closed (Q := Ps) hct tys vars v)
   have eP := fun vars v => hT.respecting _ _ (sq_closed (Q := P) hct' tys' vars v)
   refine ⟨fun vars v => ?_, fun vars vars' v hv => ?_, fun vars vars' v' hv => ?_⟩
   · exact wfc_sq hT (QEquiv.sq_equivalence.symm (sq_closed hct' tys' vars v)) (hD.wf vars vars v (varsRel_nil _ _))
-  · obtain ⟨w, v', q, hr, ht⟩ := hE.fwd vars v ((eS vars v).symm.trans hv)
+  · obtain ⟨w, v', q, hr, ht⟩ := hE.fwd vars vars v (varsRel_nil _ _) ((eS vars v).symm.trans hv)
     exact ⟨w, v', q, .inr (Inox.Rules.fRespects_noGraph_answered hO hR hT),
       (eP vars' v').trans (ht vars' (varsRel_nil _ _)), hr⟩
   · obtain ⟨v, ⟨w', hr, q⟩, ht⟩ := hD.exist vars vars' v' (varsRel_nil _ _) ((eP vars' v').symm.trans hv)

@@ -5,6 +5,7 @@ import Inox.BagInput.MergeAdm
 import Inox.BagInput.LamsSubstOf
 import Inox.BagInput.InvFwd
 import Inox.RefArgs
+import Inox.RefParams
 import Inox.FnEncDet
 import Inox.DataResults
 
@@ -253,40 +254,45 @@ def exactFnsCheck (C : Coverage) : Bool :=
       | _ => false
 
 /-- Whether the type `t` of the kind `k` is encoded as `t'` and is a type of `RefTy`, where `pos`, `pred`, `fn` and
-`pi` check its parts and the variables `Γ` are in scope. -/
+`pi` check its parts and the variables `Γ` are in scope, and, where `a`, `bag` does for the elements of bags. -/
 def refTyOf (N : Names) (pos : Ty → Kind → Bool) (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool)
-    (fn : List Ty → List Ty → Ty → List Kind → Kind → Bool)
-    (pi : List Param → List Param → Ty → List Kind → Kind → Bool) : List (Id × Kind) → Ty → Ty → Kind → Bool
-  | Γ, t, t', k =>
+    (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool)
+    (pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool) (bag : Ty → Ty → Nat → Bool) :
+    Bool → List (Id × Kind) → Ty → Ty → Kind → Bool
+  | a, Γ, t, t', k =>
     (tyEq (erase t) t && tyEq (encTy N t) t' && pos t k) ||
     match t, t', k with
     | .RefinementType x t p, .RefinementType x' t' p', k =>
-      x == x' && refTyOf N pos pred fn pi Γ t t' k && pred Γ k x p p'
+      x == x' && refTyOf N pos pred fn pi bag a Γ t t' k && pred Γ k x p p'
     | .FunctionType ts u, .FunctionType ts' u', .fn ks k =>
-      fn ts ts' u ks k && refTyOf N pos pred fn pi Γ u u' k
+      fn Γ ts ts' u ks k && refTyOf N pos pred fn pi bag false Γ u u' k
     | .PiType ps u, .PiType ps' u', .fn ks k =>
-      pi ps ps' u ks k && refTyOf N pos pred fn pi ((param_ids ps).zip ks ++ Γ) u u' k
+      pi Γ ps ps' u ks k && refTyOf N pos pred fn pi bag false ((param_ids ps).zip ks ++ Γ) u u' k
     | .TupleType (t :: ts), .TupleType (t' :: ts'), .tuple (k :: ks) =>
-      refTyOf N pos pred fn pi Γ t t' k && refTyOf N pos pred fn pi Γ (.TupleType ts) (.TupleType ts') (.tuple ks)
-    | .SetType A, .SetType A', .set k => refTyOf N pos pred fn pi Γ A A' k && noBag N (erase A)
+      refTyOf N pos pred fn pi bag a Γ t t' k &&
+        refTyOf N pos pred fn pi bag a Γ (.TupleType ts) (.TupleType ts') (.tuple ks)
+    | .BagType A, .ADTType s [A'], .bag i => a && s == N.wbag && bag A A' i
+    | .SetType A, .SetType A', .set k => refTyOf N pos pred fn pi bag a Γ A A' k && noBag N (erase A)
     | .MapType A B, .MapType A' B', .map kk kv =>
-      refTyOf N pos pred fn pi Γ A A' kk && refTyOf N pos pred fn pi Γ B B' kv && noBag N (erase A) && noBag N (erase B)
-    | .SigmaType [] U, .SigmaType [] U', .tuple [k] => refTyOf N pos pred fn pi Γ U U' k
+      refTyOf N pos pred fn pi bag a Γ A A' kk && refTyOf N pos pred fn pi bag a Γ B B' kv &&
+        noBag N (erase A) && noBag N (erase B)
+    | .SigmaType [] U, .SigmaType [] U', .tuple [k] => refTyOf N pos pred fn pi bag a Γ U U' k
     | .SigmaType (.Param x A :: ps) U, .SigmaType (.Param x' A' :: ps') U', .tuple (k :: ks) =>
-      x == x' && refTyOf N pos pred fn pi Γ A A' k &&
-        refTyOf N pos pred fn pi ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)
+      x == x' && refTyOf N pos pred fn pi bag a Γ A A' k &&
+        refTyOf N pos pred fn pi bag a ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)
     | _, _, _ => false
-termination_by _ t => sizeOf t
+termination_by _ _ t => sizeOf t
 
 theorem refTyOf_sound {N : Names} {pos : Ty → Kind → Bool} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool}
-    {fn : List Ty → List Ty → Ty → List Kind → Kind → Bool}
-    {pi : List Param → List Param → Ty → List Kind → Kind → Bool} :
-    ∀ (n : Nat) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}, sizeOf t < n →
-      refTyOf N pos pred fn pi Γ t t' k = true →
+    {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool}
+    {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool} {bag : Ty → Ty → Nat → Bool} :
+    ∀ (n : Nat) {a : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}, sizeOf t < n →
+      refTyOf N pos pred fn pi bag a Γ t t' k = true →
       RefTy N (fun t k => erase t = t ∧ pos t k = true) (fun Γ k x p p' => pred Γ k x p p' = true)
-        (fun ts ts' u ks k => fn ts ts' u ks k = true) (fun ps ps' u ks k => pi ps ps' u ks k = true) Γ t t' k
-  | 0, _, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
-  | n + 1, Γ, t, t', k, hn, hc => by
+        (fun Γ ts ts' u ks k => fn Γ ts ts' u ks k = true) (fun Γ ps ps' u ks k => pi Γ ps ps' u ks k = true)
+        (fun A A' i => bag A A' i = true) a Γ t t' k
+  | 0, _, _, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, a, Γ, t, t', k, hn, hc => by
     rw [refTyOf.eq_def] at hc
     simp only [Bool.or_eq_true] at hc
     rcases hc with hc | hc
@@ -304,6 +310,9 @@ theorem refTyOf_sound {N : Names} {pos : Ty → Kind → Bool} {pred : List (Id 
       · simp only [Bool.and_eq_true] at hc
         exact .tupleCons (refTyOf_sound n (by simp at hn; omega) hc.1)
           (refTyOf_sound n (by simp at hn ⊢; omega) hc.2)
+      · simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨⟨rfl, rfl⟩, h⟩ := hc
+        exact .bag h
       · simp only [Bool.and_eq_true] at hc
         exact .set (refTyOf_sound n (by simp at hn; omega) hc.1) hc.2
       · simp only [Bool.and_eq_true] at hc
@@ -323,56 +332,109 @@ def quantPredCheck (C : Coverage) (Γ : List (Id × Kind)) (k : Kind) (x : Id) (
     !C.sig.asms && encodesCheck C.names C.sig C.elems (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) true ((x, k) :: Γ)
       p p' .bool false
 
-/-- Whether quantifiers may range over the functions of the type `ts → u`, of parameters `ts'` in the encoding
-(`FnDet`): without refinements it is a type of functions that quantifiers may range over, and the parameters have
-none, refine those by predicates of the coverage, or, where bodies assume no propositions, are as `args` says. -/
-def fnDetCheck (C : Coverage) (args : Ty → Ty → Kind → Bool) (ts ts' : List Ty) (u : Ty) (ks : List Kind)
-    (k : Kind) : Bool :=
+/-- Whether the bags of elements `A` are encoded as the trees of elements `A'`, where `A` may refine a type that has
+no functions (`RefArg`): bags of `Te`, once refinements are erased. -/
+def refBagCheck (C : Coverage) (Te : Types) (A A' : Ty) (i : Nat) : Bool :=
+  (refArgCheck C.names C.sig Te [] A A' (.elem i) || refArgCheck C.names C.sig Te [] A A' (C.sig.sig.elemKind i)) &&
+    Te.any fun p => p.1 == i && tyEq p.2 (erase A)
+
+theorem refBagCheck_sound {C : Coverage} {Te : Types} {A A' : Ty} {i : Nat} (h : refBagCheck C Te A A' i = true) :
+    ∃ k, RefArg C.sig.sig C.names (TeOf Te) [] A A' k ∧ BagKind C.sig.sig i k ∧ TeOf Te i (erase A) := by
+  simp only [refBagCheck, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at h
+  obtain ⟨h1, ⟨j, T⟩, hm, hj, hT⟩ := h
+  cases hj
+  cases tyEq_eq hT
+  exact h1.elim (fun h => ⟨_, refArgCheck_sound _ (Nat.lt_succ_self _) h, .inl rfl, hm⟩)
+    fun h => ⟨_, refArgCheck_sound _ (Nat.lt_succ_self _) h, .inr rfl, hm⟩
+
+/-- The type of the tuples of arguments of the parameters: a type of dependent tuples (`teleTy`), but for parameters
+without refinements. -/
+def argTuple (ps : List Param) : Ty :=
+  if tysEq (erase_params ps) (param_types ps) then .TupleType (param_types ps) else teleTy ps
+
+theorem erase_argTuple (ps : List Param) : erase (argTuple ps) = .TupleType (erase_params ps) := by
+  unfold argTuple
+  split
+  · next h => rw [← tysEq_eq h]; simp only [erase, erase_all_erase_params]
+  · exact erase_teleTy ps
+
+theorem argTuple_plain {ps : List Param} (h : erase (argTuple ps) = argTuple ps) :
+    erase_params ps = param_types ps := by
+  unfold argTuple at h
+  split at h
+  · next h' => exact tysEq_eq h'
+  · rw [erase_teleTy] at h
+    cases ps with
+    | nil => rfl
+    | cons p ps => cases p; cases h
+
+theorem teleQ_argTuple {O : Oracle} (hO : O.Sound) (hT : O.Answered) {Q : Program} (ps : List Param) :
+    TeleQ O Q (argTuple ps) (ParamsQ Q ps) := by
+  unfold argTuple
+  split
+  · next h => exact teleQ_plain hO hT (tysEq_eq h)
+  · exact teleQ_params hO hT ps
+
+/-- Whether the arguments that the type of tuples `t` describes, of `t'` in the encoding, correspond to theirs
+(`ArgsEnc`): `t` has no refinements, or bodies assume no propositions, and it has no functions or is as `args` says. -/
+def argsCheck (C : Coverage) (Te : Types) (args : List (Id × Kind) → Ty → Ty → Kind → Bool) (Γ : List (Id × Kind))
+    (t t' : Ty) (ks : List Kind) : Bool :=
+  tyEq (erase t) t && tyEq (encTy C.names t) t' ||
+    !C.sig.asms && (refArgCheck C.names C.sig Te [] t t' (.tuple ks) || args Γ t t' (.tuple ks))
+
+/-- Whether quantifiers may range over the functions of a type of the parameters `As`, without refinements, and the
+result `u`, whose arguments are the tuples of `t`, and of `t'` in the encoding (`FnDet`): without refinements it is a
+type of functions that quantifiers may range over, and the arguments are as `argsCheck` says. -/
+def fnDetCheck (C : Coverage) (args : List (Id × Kind) → Ty → Ty → Kind → Bool) (Γ : List (Id × Kind)) (As : List Ty)
+    (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
   foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig)
-      (.FunctionType (erase_all ts) (erase u)) (.fn ks k) &&
-    (tysEq (erase_all ts) ts && tysEq (encTys C.names ts) ts' ||
-      !C.sig.asms && (refArgCheck C.names C.sig C.elems [] (.TupleType ts) (.TupleType ts') (.tuple ks) ||
-        args (.TupleType ts) (.TupleType ts') (.tuple ks)))
+      (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems args Γ t t' ks
+
+/-- Whether quantifiers may range over the bags of elements `A`, encoded as the trees of elements `A'`, where `A` may
+refine a type that has no functions. -/
+def quantBagCheck (C : Coverage) (A A' : Ty) (i : Nat) : Bool :=
+  refBagCheck C C.elems A A' i &&
+    foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig) (.BagType (erase A)) (.bag i)
 
 /-- Whether the values of the type `t` of the kind `k` and those of `t'` correspond in both directions, where the
 variables `Γ` are in scope: `t` may refine types that quantifiers may range over, the results and parameters of
-functions of these, of any order up to `n`, and their components (`RefTy`). -/
-def refDetCheck (C : Coverage) : Nat → List (Id × Kind) → Ty → Ty → Kind → Bool
-  | 0, _, _, _, _ => false
-  | n + 1, Γ, t, t', k =>
+functions of these, dependent or not and of any order up to `n`, their components, and, where `a`, the elements of
+bags (`RefTy`). -/
+def refDetCheck (C : Coverage) : Nat → Bool → List (Id × Kind) → Ty → Ty → Kind → Bool
+  | 0, _, _, _, _, _ => false
+  | n + 1, a, Γ, t, t', k =>
     refTyOf C.names (foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig))
-      (quantPredCheck C) (fnDetCheck C (refDetCheck C n [])) (fun _ _ _ _ _ => false) Γ t t' k
+      (quantPredCheck C)
+      (fun Γ ts ts' => fnDetCheck C (refDetCheck C n true) Γ (erase_all ts) (.TupleType ts) (.TupleType ts'))
+      (fun Γ ps ps' u ks k => param_ids ps' == param_ids ps &&
+        fnDetCheck C (refDetCheck C n true) Γ (erase_params ps) (argTuple ps) (argTuple ps') u ks k)
+      (quantBagCheck C) a Γ t t' k
 
 /-- The order of the functions in types that `refDetCheck` goes to. -/
 def refFuel : Nat := 100
 
-/-- Whether the parameters `ts` of functions, of `ts'` in the encoding, may be functions of types with refinements,
-whose values and their encodings correspond in both directions. -/
-def refParamsCheck (C : Coverage) (ts ts' : List Ty) (ks : List Kind) : Bool :=
-  !(exactFns C).isEmpty && exactFnsCheck C && refDetCheck C refFuel [] (.TupleType ts) (.TupleType ts') (.tuple ks)
+/-- Whether the arguments that the type of tuples `t` describes, of `t'` in the encoding, may be functions of types with
+refinements, whose values and their encodings correspond in both directions. -/
+def refParamsCheck (C : Coverage) (Γ : List (Id × Kind)) (t t' : Ty) (k : Kind) : Bool :=
+  !(exactFns C).isEmpty && exactFnsCheck C && refDetCheck C refFuel true Γ t t' k
 
-/-- Whether the functions of the type `ts → u`, of parameters `ts'` in the encoding, are those of a type of
-functions of the coverage once refinements are erased, and their parameters have none or refine those by
-predicates of the coverage, or are functions as `refParamsCheck` says (`FnEnc`). -/
-def fnEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) (ts ts' : List Ty) (u : Ty)
-    (ks : List Kind) (k : Kind) : Bool :=
-  C.fnKinds.any (fun p => tyEq p.1 (atTy (elemTy C.elems) Te (.FunctionType (erase_all ts) (erase u))) &&
+/-- Whether the functions of a type of the parameters `As`, without refinements, and the result `u`, whose arguments
+are the tuples of `t`, and of `t'` in the encoding, are those of a type of functions of the coverage once refinements
+are erased, and their arguments are as `argsCheck` says, or functions as `refParamsCheck` does (`FnEnc`). -/
+def fnEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) (Γ : List (Id × Kind)) (As : List Ty)
+    (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
+  C.fnKinds.any (fun p => tyEq p.1 (atTy (elemTy C.elems) Te (.FunctionType As (erase u))) &&
       kindEq p.2 (.fn ks k)) &&
-    fnTyCheck C.names C.sig (elemTy C.elems) Te C.own (exactFns C) (.TupleType (erase_all ts)) (.tuple ks) &&
-    argFo (foOf C.sig) (.tuple ks) && foPosTyCheck C F Te (erase u) k &&
-    (tysEq (erase_all ts) ts && tysEq (encTys C.names ts) ts' ||
-      !C.sig.asms && (refArgCheck C.names C.sig Te [] (.TupleType ts) (.TupleType ts') (.tuple ks) ||
-        refParamsCheck C ts ts' ks))
+    fnTyCheck C.names C.sig (elemTy C.elems) Te C.own (exactFns C) (.TupleType As) (.tuple ks) &&
+    argFo (foOf C.sig) (.tuple ks) && foPosTyCheck C F Te (erase u) k && argsCheck C Te (refParamsCheck C) Γ t t' ks
 
-/-- Whether the functions of the dependent type `ps → u`, of parameters `ps'` in the encoding, are those of a
-type of functions of the coverage once refinements are erased, as `fnEncCheck` says of the types of the
-parameters, where these have no refinements, the encoder keeps their names, and admits every function
-(`PiEnc`). -/
-def piEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) (ps ps' : List Param) (u : Ty)
-    (ks : List Kind) (k : Kind) : Bool :=
-  fnEncCheck C F Te (param_types ps) (param_types ps') u ks k && (exactFns C).isEmpty &&
-    tysEq (erase_params ps) (param_types ps) && tysEq (erase_params ps') (param_types ps') &&
-    param_ids ps' == param_ids ps
+/-- Whether the functions of the dependent type `ps → u`, of parameters `ps'` in the encoding, are as `fnEncCheck` says,
+where the encoder keeps the names of the parameters. Where bodies may assume propositions and the encoded program
+admits only encodings, the parameters have no functions. -/
+def piEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) (Γ : List (Id × Kind))
+    (ps ps' : List Param) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
+  param_ids ps' == param_ids ps && fnEncCheck C F Te Γ (erase_params ps) (argTuple ps) (argTuple ps') u ks k &&
+    (!C.sig.asms || (exactFns C).isEmpty || argTyCheck C.names C.sig Te (.TupleType (erase_params ps)) (.tuple ks))
 
 /-- Whether the type `t` of the kind `k` is encoded as `t'` and holds functions as `foPosTyCheck` says, with the
 sorts `F`, once refinements are erased, where the predicates of these, which may mention the variables `Γ`, are
@@ -380,7 +442,8 @@ encoded (`RefTy`). The result of a dependent type of functions may mention its p
 def refTyCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) :
     List (Id × Kind) → Ty → Ty → Kind → Bool :=
   refTyOf C.names (foPosTyCheck C F Te) (fun Γ k x p p' => termsCheck C Te ((x, k) :: Γ) p p')
-    (fnEncCheck C F Te) (piEncCheck C F Te)
+    (fun Γ ts ts' => fnEncCheck C F Te Γ (erase_all ts) (.TupleType ts) (.TupleType ts')) (piEncCheck C F Te)
+    (refBagCheck C Te) true
 
 /-- Whether the types of the variables that hold functions are encoded, and hold functions as
 `refTyCheck` says, with the sorts `F`. -/
