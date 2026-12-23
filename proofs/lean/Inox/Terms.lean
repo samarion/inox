@@ -1979,11 +1979,11 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
     | .expr (_ :: .atom v :: _) => mentionsAtomS v e
     | _ => false
   let inBodies : Sexp → Sexp := if apps.isEmpty then id else lambdasApplied applied sorts 100
-  -- the constants that a lambda of a constraint may capture, without the functions that apply lambdas
+  -- the constants that a lambda of a constraint may capture: values, which functions of the script are
+  -- not, as the script has the codes of function values
   let consts : List (String × Sexp) := if qls.isEmpty then [] else (declarations checked).filterMap fun
     | .expr [.atom "declare-fun", .atom x, .expr [], s] | .expr [.atom "declare-const", .atom x, s] =>
-      if applied.any fun (c, _) => match c with | .expr (d :: _) => d == .atom x | _ => false then none
-      else some (x, s)
+      if s matches .expr (.atom "->" :: _) then none else some (x, s)
     | _ => none
   let (out, decls, lams) := liftSourcesL (declarations checked) (checked.sources.map inBodies)
     (qls.map fun l => (inBodies l, consts.filter (mentionsAtomS ·.1 l)))

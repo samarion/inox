@@ -462,14 +462,14 @@ theorem envT_bind {P : Program} : ∀ {ids : List Id} {Ts : List Ty} {xs : List 
       · next bs' hb' => cases hb; exact envT_cons (envT_bind t hb') y ha
       all_goals cases hb
 
-theorem tcvl_erase {P : Program} : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs →
+theorem tcvl_erased {P : Program} : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs →
     (∀ T ∈ Ts, erase T = T) → TCVL O P (erase_all Ts) xs
   | [], _, h, _ => by cases h; exact .nil
   | T :: Ts, _, h, hT => by
     cases h with
     | cons h hs =>
       rw [erase_all_cons]
-      exact .cons (by rw [hT T (.head _)]; exact h) (tcvl_erase hs fun U hU => hT U (.tail _ hU))
+      exact .cons (by rw [hT T (.head _)]; exact h) (tcvl_erased hs fun U hU => hT U (.tail _ hU))
 
 /-- An expression of `typeV` has a value, of its type. -/
 theorem typeV_ok (hO : O.Sound) {R : InputRead} {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
@@ -641,7 +641,7 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
         · next hlen =>
           obtain ⟨xs, ⟨m, hm⟩, hx, he⟩ := ihl hAs
           obtain ⟨bs, hbs⟩ := bind_all_ok' (hlen.trans (tcvl_length hx))
-          obtain ⟨w, ⟨k, hk⟩, hw⟩ := ih tyAgree_nil h (envT_bind (tcvl_erase hx he) hbs)
+          obtain ⟨w, ⟨k, hk⟩, hw⟩ := ih tyAgree_nil h (envT_bind (tcvl_erased hx he) hbs)
           refine ⟨w, ⟨max m (max k 0 + 1), ?_⟩, hw⟩
           rw [eval, up_list hO (le_max_left _ _) _ hm]
           have hn : ¬ (max m (max k 0 + 1) ≤ 0) := by omega
@@ -658,7 +658,7 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
           · next hn =>
             obtain ⟨xs, ⟨m, hm⟩, hx, he⟩ := ihl hAs
             obtain ⟨bs, hbs⟩ := bind_all_ok' (hn.1.trans (tcvl_length hx))
-            obtain ⟨w, ⟨k, hk⟩, hw⟩ := typeV_ok hO hag h (envT_bind (tcvl_erase hx he) hbs)
+            obtain ⟨w, ⟨k, hk⟩, hw⟩ := typeV_ok hO hag h (envT_bind (tcvl_erased hx he) hbs)
             refine ⟨w, ⟨max m k, ?_⟩, hw⟩
             have hl := lookup_bind_all [] hn.2 hbs
             rw [append_env_nil] at hl
