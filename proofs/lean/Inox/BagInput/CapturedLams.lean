@@ -4,6 +4,7 @@ import Inox.EncodesCheck
 import Inox.Lowered.TypingOf
 import Inox.Joined.LamTR
 import Inox.Joined.FreeVars
+import Inox.AnnChecks
 
 /-!
 # The values that the lambdas of the encoded program capture: the check
@@ -111,6 +112,17 @@ theorem capsWf_sound {ps : List Param} {b : Expr} {cs : List Param} (h : capsWf 
   simp only [capsWf, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
   exact ⟨h.1, fun x hx hf => (h.2 x (Inox.Joined.fvE_sound b hf)).resolve_left hx⟩
 
+/-- The variables of `ctx` that the lambda `l` captures have types without propositions: a
+proposition that a lambda of the input captures is an arbitrary formula, which the encoding doesn't
+cover. -/
+def capsNoProp (l : Expr) (ctx : List Param) : Bool :=
+  ctx.all fun | .Param x T => !occurs_free x l || noProp (erase T)
+
+theorem capsNoProp_sound {l : Expr} {ctx : List Param} (h : capsNoProp l ctx = true) {x : Id} {T : Ty}
+    (hm : Param.Param x T ∈ ctx) (hx : occurs_free x l = true) : noProp (erase T) = true := by
+  have := List.all_eq_true.1 h _ hm
+  simpa [hx] using this
+
 /-- Whether the captured variables of the encoded lambda `e` are of `capTy`, and, at each type of `G`
 of integer and Boolean parameters and result with its parameters, a lambda of `lams` of the program
 `P0` with the same parameters, whose captured variables of `ctx` it captures, whose body is of the
@@ -118,7 +130,7 @@ result type, encodes to it. -/
 def capLamCheck (P0 : Program) (N : Inox.Bags.Names) (S : CSig) (Te : Types)
     (g : List (Id × Kind) → Expr → Kind) (lams : List (List Param × Expr)) (G : List (Ty × Kind))
     (e : LamEntry) : Bool :=
-  capsOk N G e.2.2 &&
+  capsOk N G e.2.2 && capsNoProp (.Lambda e.1 e.2.1) e.2.2 &&
   G.all fun p => match p.1 with
     | .FunctionType ts u =>
       !(ibsEq ts (param_types e.1) && intOrBool u) ||
@@ -256,7 +268,7 @@ theorem capLamsCheck_sound (hO : O.Sound) (hT : O.Answered) {S : CSig} {Te : Typ
             RelE O P N R E T0 Ko S.sig kx v v') := by
   have h := List.all_eq_true.1 h _ he
   simp only [capLamCheck, Bool.and_eq_true] at h
-  obtain ⟨hs, hG⟩ := h
+  obtain ⟨⟨hs, -⟩, hG⟩ := h
   have hp := List.all_eq_true.1 hG _ hm
   simp only [ibsEq_refl hts, hu, Bool.and_true, Bool.not_true, Bool.false_or] at hp
   obtain ⟨⟨ps, b⟩, hl, hc⟩ := List.any_eq_true.1 hp
@@ -267,6 +279,18 @@ theorem capLamsCheck_sound (hO : O.Sound) (hT : O.Answered) {S : CSig} {Te : Typ
     exact tyEq_eq
   exact ⟨ps, b, hl, ibsEq_eq h1, hty, h5, encodesCheck_sound h3,
     fun hA vars' hct => caps_back hO hT hA hs h2 rfl hct⟩
+
+/-- The variables of the context of an entry that its lambda captures have types without
+propositions. -/
+theorem capLamsCheck_noProp {P0 : Program} {S : CSig} {Te : Types}
+    {g : List (Id × Kind) → Expr → Kind} {lams : List (List Param × Expr)} {G : List (Ty × Kind)}
+    {es : List LamEntry} (h : capLamsCheck P0 N S Te g lams G es = true)
+    {ps' : List Param} {b' : Expr} {ctx : List Param} (he : (ps', b', ctx) ∈ es) {x : Id} {T : Ty}
+    (hm : Param.Param x T ∈ ctx) (hx : occurs_free x (.Lambda ps' b') = true) :
+    noProp (erase T) = true := by
+  have h := List.all_eq_true.1 h _ he
+  simp only [capLamCheck, Bool.and_eq_true] at h
+  exact capsNoProp_sound h.1.2 hm hx
 
 end
 
