@@ -264,12 +264,13 @@ theorem infField_bounded {uc : SmtUSortDom} {B : SmtDatatypeDecl} :
     ∀ {T : SmtType}, infField T = true → __smtx_field_type_bounded uc false T B = false
   | .Int, _ => by simp [__smtx_field_type_bounded, __smtx_type_bounded]
   | .Real, _ => by simp [__smtx_field_type_bounded, __smtx_type_bounded]
+  | .Seq _, _ => by simp [__smtx_field_type_bounded, __smtx_type_bounded]
   | .Datatype s dd, h => by
     simp only [infField] at h
     simp only [__smtx_field_type_bounded, __smtx_type_bounded]
     exact infEntries_decl h dd .nil (by simp [__smtx_dd_has_dt])
   | .None, h | .Bool, h | .RegLan, h | .BitVec _, h | .Map _ _, h | .Set _, h
-  | .Seq _, h | .Char, h | .TypeRef _, h | .USort _, h | .FunType _ _, h
+  | .Char, h | .TypeRef _, h | .USort _, h | .FunType _ _, h
   | .DtcAppType _ _, h => by simp [infField] at h
 termination_by T => (sizeOf T, 0)
 
