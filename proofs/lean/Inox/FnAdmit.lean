@@ -34,6 +34,7 @@ makes of a type of `G`, and those of the oracle `O` elsewhere. -/
 noncomputable def encAdmits (Q : Program) (t : Ty) (f' : Value) : Bool :=
   if Q = P ∧ ∃ T k, (T, k) ∈ G ∧ t = encTy N T then decide (EncodesFn O Ps P N R E T0 Ko S G t f') else O.admits Q t f'
 
+open Classical in
 /-- The oracle of the encoded program of the lambdas `L`, which answers the questions about the input as
 `O`. -/
 noncomputable def encOracle : Oracle :=
@@ -89,6 +90,12 @@ theorem encOracle_sameAt : O.SameAt (encOracle O Ps P N R E T0 Ko S G L) Ps :=
 
 end
 
+open Classical in
+/-- The oracle of the encoded program lists the lambdas `L` for it. -/
+theorem encOracle_lambdas : (encOracle O Ps P N R E T0 Ko S G L).lambdas P = L := by
+  change (if P = P then L else O.lambdas P) = L
+  simp
+
 theorem encOracle_has_type (env : Env) (v : Value) (t : Ty) :
     (encOracle O Ps P N R E T0 Ko S G L).has_type Ps env v t = O.has_type Ps env v t :=
   splice_answer_of (q := .has_type Ps env v t) rfl
@@ -135,7 +142,8 @@ theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne
   have ha := admissible_oracle hO.toSoundRest hO1.toSoundRest
   have hrel := rel_oracle hs (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko) (S := S)
   have hadm : (encOracle O Ps P N R E T0 Ko S G L).admits = encAdmits O Ps P N R E T0 Ko S G := rfl
-  generalize encOracle O Ps P N R E T0 Ko S G = O1 at *
+  have hl : (encOracle O Ps P N R E T0 Ko S G L).lambdas P = L := encOracle_lambdas
+  generalize encOracle O Ps P N R E T0 Ko S G L = O1 at *
   have adm : ∀ f', encAdmits O Ps P N R E T0 Ko S G P (erase (encTy N (.FunctionType ts u))) f' = true ↔
       EncodesFn O Ps P N R E T0 Ko S G (erase (encTy N (.FunctionType ts u))) f' := fun f' => by
     unfold encAdmits
@@ -167,7 +175,7 @@ theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne
   · intro f hf
     rw [hty1] at hf
     obtain ⟨f', h1, h2⟩ := hfwd f hf
-    exact ⟨f', by rw [← hrel]; exact h1, by rw [← ha]; exact h2⟩
+    exact ⟨f', by rw [← hrel]; exact h1, by rw [← ha, hl]; exact h2⟩
 
 end
 
