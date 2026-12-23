@@ -330,9 +330,9 @@ theorem lamsClosed_interps [ByResults] : lamsClosed { R with interps := is } r L
   simp only [lcCheck_interps]
   rfl
 
-theorem firstOrderCheck_interps [ByResults] :
-    firstOrderCheck { R with interps := is } r L = firstOrderCheck R r L := by
-  unfold firstOrderCheck firstOrderArm setElTy coreSets dropQ linkCheckOn matchedVar typedCheckW
+theorem firstOrderCheck_interps [ByResults] (xq : Inox.Lowered.LK → Bool) :
+    firstOrderCheck { R with interps := is } r L xq = firstOrderCheck R r L xq := by
+  unfold firstOrderCheck firstOrderArm quotPlow holdsQ setElTy coreSets dropQ linkCheckOn matchedVar typedCheckW
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, linkProgram_interps, fb_interps,
     final_interps, refinements_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
     rapp_interps, gt_interps, wa_interps, lamFree_interps, lamsClosed_interps]
