@@ -117,7 +117,7 @@ theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hm : (.FunctionType ts u, .fn ks k) ∈ G)
     (he : erase (.FunctionType ts u) = .FunctionType ts u)
     (hty : S.cmpArgs ks = true → ArgTy S N (fun i T => T = T0 i) (.TupleType ts) (.tuple ks))
-    (hk : ∀ b w k', constVal b = some (w, k') → u = constTy b → k = k')
+    (hk : ∀ b w k', constVal b = some (w, k') → u = constTy b → Rel O P N R E T0 Ko S k w w)
     (hfwd : ∀ f, O.has_type Ps (.Env [] []) f (.FunctionType ts u) = true →
       ∃ f', Rel O P N R E T0 Ko S (.fn ks k) f f' ∧
         admissible O P (encTy N (.FunctionType ts u)) f' = true) :
@@ -148,7 +148,7 @@ theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne
       · next ps b e =>
         simp only [hc, Bool.true_and, Bool.or_eq_true, hadm, adm] at h
         rcases h with h | ⟨T, k', f, hm', ht, hf, hr⟩
-        · obtain ⟨f, h1, h2⟩ := const_back hO1 hT1 he hty hk h hc
+        · obtain ⟨f, h1, h2⟩ := const_back hO1 hT1 he hty (fun b w k' h h' => hrel ▸ hk b w k' h h') h hc
           exact ⟨f, h1, h2.toE⟩
         · rw [erase_enc, he] at ht
           cases encTy_inj (hn _ _ hm) (hn _ _ hm') ht

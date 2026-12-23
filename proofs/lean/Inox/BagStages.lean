@@ -130,7 +130,7 @@ theorem rel_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
   | adt h _ htps ih => exact .adt h ih htps
   | closure hub hcb Γ0 hp hT hb _ hv hv' hps hnb hty ih =>
     exact .closure hub hcb Γ0 hp hT hb ih hv hv' hps hnb hty
-  | const hb hp ht hty => exact .const hb hp ht hty
+  | const hb _ hp ht hty ih => exact .const hb ih hp ht hty
   | prim c v h => exact .prim c v h
   | other a v h => exact .other a v h
   | app h _ htps hnb ih => exact .app h ih htps hnb

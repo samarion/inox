@@ -386,8 +386,7 @@ oracle does.
   of the input has an encoding that checks (`FnsForward`) and that the encoded functions take
   typed arguments to typed results (`Keeps`). They relate up to the names of the variables of closures
   (`RelE`). `fnsCheck` decides the shape of the types, and a function of the encoded program
-  that returns a literal relates to one of the input (`Rel.const`, [`ConstFns.lean`](../Inox/ConstFns.lean)). A result type
-  that is a type parameter of the elements of bags isn't covered by this rule.
+  that returns a literal relates to one of the input (`Rel.const`, [`ConstFns.lean`](../Inox/ConstFns.lean)).
 - `solution_fns` gives the solution of the encoded input. The certificate then refutes the encoded
   input for each oracle that admits the closures of its lambdas; `lambda_back`
   ([`LambdaBack.lean`](../Inox/LambdaBack.lean)) relates these to closures of the lambdas of the input.

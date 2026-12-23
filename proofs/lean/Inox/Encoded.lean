@@ -1226,7 +1226,8 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
         (.ClosureV ps' body' (.Env tys' vars'))
   /-- Functions of the same constant relate where their parameters are of types that relate: the
   encoded program has those that no function of the input encodes to. -/
-  | const {b : Expr} {w : Value} {k : Kind} (hb : constVal b = some (w, k)) {ks : List Kind}
+  | const {b : Expr} {w : Value} {k k0 : Kind} (hb : constVal b = some (w, k0))
+      (hw : Rel O P N R E T0 Ko S k w w) {ks : List Kind}
       {ps ps' : List Param} {tys tys' : List TypeBinding} {vars vars' : List Binding}
       (hp : param_ids ps = param_ids ps')
       (ht : erase_all (O.resolve_all tys' (param_types ps')) =
@@ -5485,11 +5486,11 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
               exact e3 (f' - 1) (by omega)
             · cases hv
             · cases hv
-        | const hb hp _ _ =>
+        | const hb hw0 hp _ _ =>
           obtain ⟨hf0, bs, hbs, rfl⟩ := const_apply hb hv
           obtain ⟨bs', hbs', -⟩ := rel_bind hR hbs
           refine ⟨_, max (max n1 n2) 1, fun hu => by have := bd1 hu; have := bd2 hu; omega,
-            const_rel hb, fun f' hf' => ?_⟩
+            hw0, fun f' hf' => ?_⟩
           simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
           exact const_eval hb (by omega) (hp ▸ hbs')
       · cases hv

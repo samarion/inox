@@ -135,7 +135,7 @@ type of functions, a function of the type in the input relates to it. -/
 theorem const_back (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty} {ks : List Kind}
     {k : Kind} (ht : erase (.FunctionType ts u) = .FunctionType ts u)
     (hty : S.cmpArgs ks = true → ArgTy S N (fun i T => T = T0 i) (.TupleType ts) (.tuple ks))
-    (hk : ∀ b w k', constVal b = some (w, k') → u = constTy b → k = k')
+    (hk : ∀ b w k', constVal b = some (w, k') → u = constTy b → Rel O P N R E T0 Ko S k w w)
     {ps : List Param} {b : Expr} {e : Env} (hb : inert_expr b = true)
     (h : admissible O P (encTy N (.FunctionType ts u)) (.ClosureV ps b e) = true) :
     ∃ f, O.has_type Ps (.Env [] []) f (.FunctionType ts u) = true ∧
@@ -151,13 +151,13 @@ theorem const_back (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty} {ks 
   have hu : u = constTy b := by
     cases b <;> simp only [constVal, reduceCtorEq] at hw <;> simp only [constTy] at h2 ⊢ <;>
       cases u <;> simp only [encTy, reduceCtorEq] at h2 ⊢
-  cases hk b w k' hw hu
+  have hrw := hk b w k' hw hu
   subst hu
   have hl : (param_ids ps).length = ts.length := by
     have := congrArg List.length h1
     rwa [erase_all_length, resolve_all_length hO, encTys_length, ← param_ids_types] at this
   obtain ⟨p1, p2⟩ := param_types_zip hl
-  refine ⟨.ClosureV (zip_params (param_ids ps) ts) b (.Env [] []), ?_, .const hw p2 ?_ fun hc => ?_⟩
+  refine ⟨.ClosureV (zip_params (param_ids ps) ts) b (.Env [] []), ?_, .const hw hrw p2 ?_ fun hc => ?_⟩
   · refine (Inox.Lowered.has_type_fn hO hT).2 ⟨_, _, _, rfl, ?_, ?_, ?_, ?_⟩
     · simp only [env_types, p1]
     · refine hT.detC (.function_has_type ..) _ (hT.step fun qa hqa => ?_)

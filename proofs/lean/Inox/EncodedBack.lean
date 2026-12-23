@@ -1531,7 +1531,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
               exact ev
             · cases hv'
             · cases hv'
-        | const hb hp _ _ =>
+        | const hb _ hp _ _ =>
           obtain ⟨hf0, bs', hbs', hw⟩ := const_apply hb hv'
           obtain ⟨bs, hbs⟩ := bind_all_of_len (ps := param_ids _) (vs := vs)
             (by rw [hp, bind_all_len hbs', rel_tuple_len hR])

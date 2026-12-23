@@ -64,7 +64,8 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   refine C.oneWay hok hB hF (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems
     he.own fun t k hm => ?_
   · simp only [FnTyping.SameFns, InputRead.program, htot]
-  · have := C.admits hok hO hTW hR hne hB.erased hf (t := t) (k := k) hm
+  · have := C.admits hok hO hTW hR hne hB.erased hf
+      (fun _ _ _ h => ⟨1, const_rel h⟩) (t := t) (k := k) hm
     rw [← hrel, ← hveq]
     exact this
 

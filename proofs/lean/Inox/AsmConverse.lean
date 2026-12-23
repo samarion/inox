@@ -1393,7 +1393,7 @@ theorem apply_encoded (htot : S.totalFns = true) {qa' : Question → Bool} (hqa'
         exact ⟨v, by simp only [hbs]; exact ev, hrv⟩
       · cases h
       · cases h
-  | @const b w k hb _ ps ps' _ _ _ _ hp =>
+  | @const b w k _ hb hw _ ps ps' _ _ _ _ hp =>
     rw [apply_with] at h ⊢
     by_cases hf0 : n ≤ 0
     · rw [dite_eq_left_of_eq_true (eq_true hf0)] at h
@@ -1408,7 +1408,7 @@ theorem apply_encoded (htot : S.totalFns = true) {qa' : Question → Bool} (hqa'
             obtain ⟨rfl, rfl⟩ := hb <;> simp only [eval_with, Result.Ok.injEq] at h ⊢ <;>
             exact ⟨h.symm, fun _ => trivial⟩
         obtain ⟨rfl, ev⟩ := hv
-        exact ⟨v', by simp only [hbs]; exact ev _, const_rel hb⟩
+        exact ⟨v', by simp only [hbs]; exact ev _, hw⟩
       · cases h
       · cases h
 

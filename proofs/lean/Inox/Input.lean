@@ -537,15 +537,19 @@ def litKind : Ty → Kind → Bool
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ => false
   | _, _ => true
 
+/-- `litKind`, where the kind may also be the one of the elements `i` of bags. -/
+def litKindAt (S : CSig) (u : Ty) (k : Kind) : Bool :=
+  litKind u k || match k with | .elem i => litKind u (elemKindAt S i) | _ => false
+
 /-- Whether the types of quantified parameters that may hold functions, whose typing need not be
 determined in the input, are without refinements, of `FnsTy`, and encoded, where the values of the
 elements `own` of bags are of their types, and the types of functions `G` that they hold are of one
-kind each, whose results are of the kinds of literals where they are of their types (`litKind`). Functions then have values in the input where their encodings do. -/
+kind each, whose results are of the kinds of literals where they are of their types (`litKindAt`). Functions then have values in the input where their encodings do. -/
 def fnsCheck (N : Names) (S : CSig) (elems : Types) (own : List Nat) (G : List (Ty × Kind)) : Bool :=
   (S.fns.all fun (Te, k, t, t') =>
     S.totalFns && tyEq (erase t) t && tyEq (encTy N t) t' && (Te.all fun p => tyEq p.2 p.2) &&
       fnTyCheck N S (elemTy elems) Te own G t k) &&
-  G.all fun p => noBag N p.1 && (match p with | (.FunctionType _ u, .fn _ k) => litKind u k | _ => true) &&
+  G.all fun p => noBag N p.1 && (match p with | (.FunctionType _ u, .fn _ k) => litKindAt S u k | _ => true) &&
     G.all fun q => tyNe p.1 q.1 || kindEq p.2 q.2
 
 /-- The types of functions in the type `t` of the kind `k`, as `atTy` makes them. -/
