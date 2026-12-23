@@ -2407,23 +2407,25 @@ def readKeyed (c : Ctx) (rd : Sexp → Except String Expr) (k : String) (ts args
   | "uninterpreted", _ => pure (.UninterpretedCall (c.table.id k) (ts.map (tyOf c)) args)
   | kind, _ => .error (kind ++ " " ++ k)
 
-/-- The symbol `k` of the table under the sorts `t :: ts`, applied to nothing: `(as k (t ts))`. -/
-def readKeyed0 (c : Ctx) (k t : String) (ts : List Sexp) : Except String Expr :=
+/-- The symbol `k` of the table under the sorts `t :: ts`, applied to nothing: `(as k (t ts))`,
+whose first sort may be any, of a constructor the sort of its datatype, and of a function the
+first of its type arguments. -/
+def readKeyed0 (c : Ctx) (k : String) (t : Sexp) (ts : List Sexp) : Except String Expr :=
   if c.table.kind k == "constructor" then pure (.ADT (c.table.id k) (ts.map (tyOf c)) [])
   else if c.table.kind k == "function" then
-    pure (.FunctionInvocation (c.table.id k) ((Sexp.atom t :: ts).map (tyOf c)) [])
+    pure (.FunctionInvocation (c.table.id k) ((t :: ts).map (tyOf c)) [])
   else if c.table.kind k == "uninterpreted" then
-    pure (.UninterpretedCall (c.table.id k) ((Sexp.atom t :: ts).map (tyOf c)) [])
+    pure (.UninterpretedCall (c.table.id k) ((t :: ts).map (tyOf c)) [])
   else .error (c.table.kind k ++ " " ++ k)
 
 /-- Whether an atom may be a symbol of the table: Inox names its symbols `name!n`, while no
 keyword that the reader reads has a `!`, but `!` itself, the head of annotations. -/
-def isSym (k : String) : Bool := k.contains '!' && k != "!"
+def isSym (k : String) : Bool := k.toList.contains '!' && k != "!"
 
 /-- The application of a symbol of the table that `s` is, read as `readExpr` reads it, where `rd`
 reads the arguments: before the keywords, which aren't symbols (`isSym`). -/
 def readSym (c : Ctx) (rd : Sexp → Except String Expr) : Sexp → Option (Except String Expr)
-  | .expr [.atom "as", .atom k, .expr (.atom t :: ts)] =>
+  | .expr [.atom "as", .atom k, .expr (t :: ts)] =>
     if isSym k then some (readKeyed0 c k t ts) else none
   | .expr (.expr [.atom "as", .atom k, .expr ts] :: args) =>
     if isSym k then some (readKeyed c rd k ts args) else none
@@ -2444,19 +2446,24 @@ def readIte (rd : Sexp → Except String Expr) (e i a b : Sexp) : Except String 
     else do pure (mkIte (← rd i) (← rd a) (← rd b))
   | _ => do pure (mkIte (← rd i) (← rd a) (← rd b))
 
-/-- `(/ a b)`, where `rd` reads its operands: a fraction of numerals, or a division. -/
-def readDivision (rd : Sexp → Except String Expr) (a b : Sexp) : Except String Expr :=
+/-- The fraction that `(/ a b)` writes, where `a` and `b` are numerals, the first possibly negated. -/
+def fracOf (a b : Sexp) : Option (Int × Int) :=
   match a, b with
   | .expr [.atom "-", .atom a], .atom b =>
     if !a.isEmpty && a.all Char.isDigit && !b.isEmpty && b.all Char.isDigit then
-      pure (.FractionLiteral (-(a.toNat! : Int)) b.toNat!)
-    else do
-      pure (.Division (.UMinus (← rd (.atom a))) (← rd (.atom b)))
+      some (-(a.toNat! : Int), b.toNat!)
+    else none
   | .atom a, .atom b =>
     if !a.isEmpty && a.all Char.isDigit && !b.isEmpty && b.all Char.isDigit then
-      pure (.FractionLiteral a.toNat! b.toNat!)
-    else do pure (.Division (← rd (.atom a)) (← rd (.atom b)))
-  | a, b => do pure (.Division (← rd a) (← rd b))
+      some (a.toNat!, b.toNat!)
+    else none
+  | _, _ => none
+
+/-- `(/ a b)`, where `rd` reads its operands: a fraction of numerals, or a division. -/
+def readDivision (rd : Sexp → Except String Expr) (a b : Sexp) : Except String Expr :=
+  match fracOf a b with
+  | some (p, q) => pure (.FractionLiteral p q)
+  | none => do pure (.Division (← rd a) (← rd b))
 
 /-- `(! e kw)`, where `rd` reads `e`: a character literal, or a conversion between unsigned and
 signed bit-vectors, and otherwise what `readCall` makes of it. -/
@@ -2728,7 +2735,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       pure (if q == "forall" then .Forall ps b else .PropNot (.Forall ps (mkNot b)))
     | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
       pure (.Application (← readExpr c n f) (← args.mapM (readExpr c n)))
-    | .expr [.atom "as", .atom k, .expr (.atom t :: ts)] => readKeyed0 c k t ts
+    | .expr [.atom "as", .atom k, .expr (.atom t :: ts)] => readKeyed0 c k (.atom t) ts
     | .expr (.expr [.atom "as", .atom k, .expr ts] :: args) => readKeyed c (readExpr c n) k ts args
     | .expr [.atom "error", _, _] => pure .Error
     | .expr (.atom k :: args) => readCall c (readExpr c n) k args
