@@ -116,7 +116,7 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           plain (encTy C.names ((fnOracle O C R0 Re Ls).resolve tys t)))
     {g : List (Id × Kind) → Expr → Kind}
     {lams : List (List Param × Expr)} {es : List LamEntry}
-    (hfc : fnsCheck R0.program C g lams es = true)
+    (hfc : fnsCheck R0.program C g lams es = true) (hfs : fnSortsOk C R0 Re = true)
     (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u, intOrBool u = true →
       (.FunctionType (param_types ps) u, .fn ((param_types ps).map ibKind) (ibKind u)) ∈ C.fnKinds →
       lamBodyTy R0.program ps b (capCtx C.names C.fnKinds (.Lambda ps b) ctx) = some (erase u) →
@@ -140,7 +140,7 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     exact h.1.1.1.1.1.1.1.1.1.2
   obtain ⟨O1, h1, h2, h3, h4, h5, ha, vs', hs1⟩ :=
     solution_admitsLams hO hTW hR hE hTWF hok h hi hc hU hne htot hf
-      (fnsEncoded_of hO hTW hR hok h hi hc hne hbl how hel hk hp) hfc hin hs'
+      (fnsEncoded_of hO hTW hR hok h hi hc hne hbl how hel hk hp) hfs hfc hin hs'
   exact hno O1 h1 h2 h3 h4 h5
     (interpsTyped_of_check (R := Re) (is := Re.interps) h1
       (fun K V => mergeAdm_encoded hO hTW0 hTWF hok hel0 hfit (fnsCheck_sound hfc).2.2.2.1 ha) hit) vs' hs1

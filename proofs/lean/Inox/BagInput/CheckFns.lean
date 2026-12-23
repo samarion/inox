@@ -37,7 +37,8 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
     ("the programs differ", R0.ctors.length != Re.ctors.length),
     ("the interpretations of merges are typed", interpsTypedCheck Re (mergeInterps C.plain.sig Re)),
     ("the lambdas of the encoded input are encodings",
-      fnsCheck R0.program C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) lams es)]
+      fnsCheck R0.program C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) lams es),
+    ("the sorts whose fields hold functions are encoded", fnSortsOk C R0 Re)]
 
 /-- Whether the hypotheses of `no_solution_fns` that are computed hold. -/
 def checkFns (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
@@ -65,12 +66,13 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
   ne : R0.program ≠ Re.program
   merges : interpsTypedCheck Re (mergeInterps C.plain.sig Re) = true
   fns : fnsCheck R0.program C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) lams es = true
+  fnSorts : fnSortsOk C R0 Re = true
 
 theorem checkFns_sound (h : checkFns L C lams es G0 R0 Re = true) : FnsChecked L C lams es G0 R0 Re := by
   simp only [checkFns, fnsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h1, h2, h3, hfd, hpl, hd, hb, hpf, h4, h5, h6, h7, h8, h9, h10⟩ := h
-  refine ⟨h1, h2, h3, hfd, hpl, hd, hb, hpf, h4, h5, h6, h7, fun e => h8 ?_, h9, h10⟩
+  obtain ⟨h1, h2, h3, hfd, hpl, hd, hb, hpf, h4, h5, h6, h7, h8, h9, h10, hfs⟩ := h
+  refine ⟨h1, h2, h3, hfd, hpl, hd, hb, hpf, h4, h5, h6, h7, fun e => h8 ?_, h9, h10, hfs⟩
   simp only [InputRead.program, Program.Program.injEq] at e
   rw [e.2.1]
 
@@ -104,7 +106,7 @@ theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hf : FnsForward O C R0 Re Ls := fnsForward_of_checks hO hTW0 hok H.cover hi H.sig
     (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit H.plain H.declared H.bags H.prog hL
   exact no_solution_fns hO hTW hR hE hTW0 hTWF hok H.cover hi (by rw [hi]; exact H.merges) H.fit H.sig
-    (unintsAt_nil H.unint) H.ne H.total hf (sigOfCheck_sound H.sig).2.1 H.own H.elems hk hp H.fns hin hno
+    (unintsAt_nil H.unint) H.ne H.total hf (sigOfCheck_sound H.sig).2.1 H.own H.elems hk hp H.fns H.fnSorts hin hno
 
 end
 

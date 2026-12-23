@@ -95,13 +95,14 @@ def elemsOk (C : Coverage) : Bool :=
     (List.range C.sig.elems.length).all fun i => elemOk C.names C.sig (elemTy C.elems) C.ranges i
 
 /-- A variable of the type `T` in the input with bags and `U` in the encoded input is of the
-kind `k`, and the types of its values in the encoded input are those of `OfTy`, or it is a function of
-a type whose functions correspond (`fnsCheck`). -/
+kind `k`, and the types of its values in the encoded input are those of `OfTy`, or it is of a type
+of functions, or of a type of `fnClosedOk` that may hold functions, whose values correspond
+(`fnsCheck`). -/
 def varOk (C : Coverage) (ss : List ADTSort) (T U : Ty) (k : Kind) : Bool :=
   (closedOk ss true U && match paramKindCheck C.names C.sig C.elems T U with
     | some k' => kindEq k' k
     | none => false) ||
-  (isFnTy U && tyEq (erase U) U && C.sig.fns.any fun (Te, k', t, t') =>
+  ((isFnTy U || fnClosedOk ss U) && tyEq (erase U) U && C.sig.fns.any fun (Te, k', t, t') =>
     tyEq t T && tyEq t' U && kindEq k' k && Te.all fun p => C.elems.any fun q =>
       q.1 == p.1 && tyEq q.2 p.2)
 

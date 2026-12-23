@@ -5,6 +5,8 @@ import Inox.AnswersAt
 import Inox.RelOracle
 import Inox.ResolvedTyping
 import Inox.CoverageMove
+import Inox.FnsData
+import Inox.Joined.FunRec
 
 /-!
 # The input with bags and its encoding: soundness
@@ -117,6 +119,10 @@ theorem closed_sigPlain {ss : List ADTSort} {free : Bool} {T : Ty} (h : closedOk
     sigPlain T = T := by
   cases T <;> simp_all [closedOk, readTy, sigPlain]
 
+theorem fnClosed_sigPlain {ss : List ADTSort} {T : Ty} (h : fnClosedOk ss T = true) :
+    sigPlain T = T := by
+  cases T <;> simp_all [fnClosedOk, readTy, sigPlain]
+
 end
 
 section
@@ -152,7 +158,7 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt)
   rw [Bool.or_eq_true] at hk
   rcases hk with hk | hk
   rotate_left
-  · simp only [Bool.and_eq_true, List.any_eq_true] at hk
+  · simp only [Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true] at hk
     obtain ⟨⟨hU, he⟩, ⟨Te, k', t, t'⟩, hm, ⟨⟨h1, h2⟩, h3⟩, hTe⟩ := hk
     obtain rfl := (tyEq_eq h1).symm
     obtain rfl := (tyEq_eq h2).symm
@@ -162,9 +168,16 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt)
     obtain ⟨w, v', hE, hw, h1, h2⟩ := (hW _ _ _ _ ⟨Te, hm, rfl⟩ [] [] hT').fwd env [] v hv
     have e : erase (O.resolve [] U) = O.resolve [] U := by
       rw [Inox.Bridge.resolve_empty hB.sound]; exact tyEq_eq he
-    refine ⟨w, v', hE, hw, h2, fun vars => .inr ⟨?_, hU⟩⟩
-    rw [hB.typing.has_type_resolved hB.sound e _ vars [] v', Inox.Bridge.resolve_empty hB.sound]
-    exact h1
+    have ht : ∀ vars, O.has_type Re.program (.Env [] vars) v' U = true := fun vars => by
+      rw [hB.typing.has_type_resolved hB.sound e _ vars [] v', Inox.Bridge.resolve_empty hB.sound]
+      exact h1
+    refine ⟨w, v', hE, hw, h2, fun vars => ?_⟩
+    cases hf : isFnTy U
+    · rcases hU with hU | hU
+      · rw [hf] at hU; cases hU
+      · exact .inl ⟨by
+          rw [fnClosed_sigPlain hU]; exact ofTy_of_fnClosed hB.sound hB.typing hcs hU (ht vars), ht vars, rfl⟩
+    · exact .inr ⟨ht vars, rfl⟩
   rw [Bool.and_eq_true] at hk
   obtain ⟨hU, hk⟩ := hk
   split at hk
@@ -173,10 +186,10 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt)
     have hp := (paramKindCheck_sound hp).move hX
     obtain ⟨v', h1, h2⟩ := (param_alike hB hSo hC hT hp).fwd env [] v hv
     have ho : OfTy Re.ctors Re.sorts U v' := ofTy_of_typed hB.sound hB.typing hcs hU h1
+    have ht : ∀ vars, O.has_type Re.program (.Env [] vars) v' U = true := fun vars => by
+      rw [param_vars hB hSo hC hT hp vars [] v']; exact h1
     exact ⟨v, v', Inox.Equivalent.eqv_refl _, .inl rfl, h2, fun vars => .inl ⟨by
-      rw [closed_sigPlain hU]; exact ho,
-      by rw [param_vars hB hSo hC hT hp vars [] v']; exact h1,
-      closed_not_fn _ hU⟩⟩
+      rw [closed_sigPlain hU]; exact ho, ht vars, closed_not_fn _ hU⟩⟩
   · cases hk
 
 /-- The values of the variables of the input with bags relate to values of the variables of the
