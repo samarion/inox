@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Certify.BuiltClauses
+import Inox.Certify.CaseClauses
 import Inox.Certify.Rules
 
 /-!
@@ -59,11 +60,14 @@ def callVals (r : TermSteps) (V : OfCalls (SmtTerm × SmtTerm)) : List (SmtTerm 
 
 /-- The clauses `X`, and the equations of the calls of `J`, each under the least guards, with the
 equalities that they give two results of a call, and what the clauses say of the equalities of the
-steps between calls with given results (`eqClauses`). -/
+steps between calls with given results (`eqClauses`), also where the bodies of the functions of these
+calls have branches (`caseClauses`). -/
 def callsX (r : TermSteps) (J : List (SmtTerm × SmtTerm)) (X : OfCalls SmtTerm) : List SmtTerm :=
-  let Y := X J ++ defClauses r J (leastGuards J)
+  let C := defClauses r J (leastGuards J)
+  let Y := X J ++ C
   let U := unitsOf Y 4
-  Y ++ (joinUnits U ++ eqClauses ((stepTerms r).flatMap quotSubterms).eraseDups U Y)
+  let T := ((stepTerms r).flatMap quotSubterms).eraseDups
+  Y ++ (joinUnits U ++ (eqClauses T U Y ++ caseClauses (Inox.Rules.pathsI r).normSel T U Y C))
 
 /-- What the tag checks know of the query without its input, where the calls of `J` have values. -/
 def queryTe (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) : TagEnv :=
@@ -232,7 +236,10 @@ theorem no_solutionQ_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       (List.mem_append.mp hc).elim ((hX hbs hS_sig hP M hM hsat hctx _ (hJ M hM hsat)).1 c)
         (defClauses_hold hO hty hS_sig hP hctx (hJ M hM hsat) _ c)
     exact (List.mem_append.mp hc).elim (hY c) fun hc => (List.mem_append.mp hc).elim
-      (joinUnits_true (unitsOf_true hY 4) c) (eqClauses_true (unitsOf_true hY 4) hY c)
+      (joinUnits_true (unitsOf_true hY 4) c) fun hc => (List.mem_append.mp hc).elim
+        (eqClauses_true (unitsOf_true hY 4) hY c)
+        (caseClauses_true hty hsat.1 (eval_normSel hctx hty) (unitsOf_true hY 4) hY
+          (fun u hu => hY u (List.mem_append_right _ hu)) c)
   have hBt : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →

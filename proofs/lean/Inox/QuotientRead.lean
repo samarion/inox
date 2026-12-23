@@ -82,15 +82,11 @@ def QuotientSyms.wrapAll (Q : QuotientSyms) (inClass : Bool) : List Sexp → Lis
   | e :: es => Q.wrap inClass e :: Q.wrapAll inClass es
 end
 
-/-- `wrap` of `e`, but for the representation that its value is built from, where it builds one, and
-with the representations of the results of the calls that it is. -/
+/-- `wrap` of `e`, but for the representations that its value is built from in the branches that build one.
+The solver reads the value of another branch, such as that of a call, as itself. -/
 def QuotientSyms.built (Q : QuotientSyms) : Nat → Sexp → Sexp
   | n + 1, .expr [.atom "ite", c, a, b] => .expr [.atom "ite", Q.wrap false c, Q.built n a, Q.built n b]
   | n + 1, .expr [.atom "let", bs, b] => .expr [.atom "let", Q.wrap false bs, Q.built n b]
-  | _, e@(.expr (.atom f :: as)) =>
-    match Q.calls.lookup f with
-    | some g => .expr (.atom g :: Q.wrapAll false as)
-    | none => Q.wrap true e
   | _, e => Q.wrap true e
 
 /-- The equations of the functions of the representations of the results of calls, from those of the
