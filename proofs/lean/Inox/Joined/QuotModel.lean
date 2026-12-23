@@ -285,6 +285,12 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
   base : ∀ g, Q.ans.contains g = true → baseGraph E O R r L Q es F g = none
   typing : ∀ g ∈ typingSyms r L, linkGraph E O R r L Q es F g = none
   srcs : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → linkSrc E O R F f = none
+  /-- The graph answers the calls of the dispatchers of function values with what values of the input of
+  kinds of `es` are lowered to: the lowerings of the results of the applications. -/
+  disp : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ gg, linkGraph E O R r L Q es F g = some gg →
+    ∀ vs v, gg vs = .Ok v → ∃ k u, repKind es.contains k = true ∧
+      Has (L.sig R).kinds (quotVals E O R L es F) k u ∧
+      VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k u v (linkCT O (linkCd O R.program) R L)
 
 /-- What a solution `vs'` of the query, which comes from one of the input, has besides (`QuotBase`): its
 values are those that the ones `bs` of the variables of the input are lowered to, and `Own` holds of
@@ -792,7 +798,20 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (ht
       exact this, rfl⟩
     base := hnone
     typing := fun g hg => (ansGraph_none (hansT g hg)).trans (hGt g hg)
-    srcs := fun f o g ks k h => (hfn f o g ks k h).1 }
+    srcs := fun f o g ks k h => (hfn f o g ks k h).1
+    disp := fun g ks k hg gg hgg vs v hv => by
+      have hA : Q.ans.contains g = false := by
+        cases h' : Q.ans.contains g with
+        | false => rfl
+        | true =>
+          obtain ⟨gg', hgg'⟩ := hGa g _ hg
+          rw [(hans g h').1] at hgg'
+          cases hgg'
+      have e : linkGraph E O R r L Q es F g = G g := ansGraph_none hA
+      rw [e, hno0 g (hdk hg).2.2.2.1, appsBy_app hg] at hgg
+      cases hgg
+      obtain ⟨-, j, vs', r0, -, ⟨w, us, n, hw, hus, hvks, hap⟩, hvk⟩ := appBy_some hv
+      exact ⟨k, r0, repKind_mono hBt (hdk hg).2.1, (hAgr hg hw hw hus hus hvks hvks hap).1, hvk⟩ }
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
   have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hL hIn hGt hGf hAp hGa hGc => firstOrder_model off hO hTW hTQ hsrc0 hchk
     hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat
