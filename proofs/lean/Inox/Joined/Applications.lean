@@ -16927,7 +16927,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             ftruth noGraph O R.program f (.Env [] vs) e = .Ok r' → ∃ N : Int, ∀ m, N ≤ m →
               feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bsX) e' = .Ok (.BoolV r') := by
           intro B c vs hE e e' f r' h0 hl hh
-          obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ r' h0 hE hl hh
+          obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ r' h0 (by envty) hE hl hh
           exact ⟨max B' 1, fun m hm' => hσX false bsX (fun h => by cases h) hgX _ _ _
             (le_trans (le_max_right _ _) hm') (hm m (le_trans (le_max_left _ _) hm'))⟩
         have hBX : ∀ (c : LetCtx) E, (∃ vs, E = .Env [] vs ∧ LowCtxOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
@@ -16986,7 +16986,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           (fun c E x v c' w ⟨vs, hE1, ⟨B1, hE2⟩, hD⟩ hc hw => by
             subst hE1
             obtain ⟨-, h2, h3⟩ := envOk_bind
-              (fun e' k hl => hVal _ B1 c.Γ (.Env [] vs) v e' k _ w hE2 hl hw) hE2 hD hc
+              (fun e' k hl => hVal _ B1 c.Γ (.Env [] vs) v e' k _ w (by envty) hE2 hl hw) hE2 hD hc
             exact ⟨_, rfl, h2, h3⟩)
           (fun _ h => Inox.Bridge.boolTyE_iff.mp h) 1000 _ _ ⟨vars, rfl, hcx⟩).1 q q' hpl hf
       -- a context and its environment, outside bindings those of the input
