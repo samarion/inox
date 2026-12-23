@@ -97,16 +97,11 @@ variable {O : Oracle} {C : Coverage} {R0 : InputRead}
 /-- **What `Funs` assumes of the uninterpreted functions at `sigOf C`**, where the checks hold, the
 interpretations of the input are pure and typed (`InterpsEncodable`), and the encoded program `P`
 interprets the functions as `encInterp`. -/
-theorem unints_sigOf (hO : O.Sound) (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
+theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
     (hgt : instances_ok R0.program [] [] = true) (hc : unintsAtCheck C R0 = true)
     (hE : InterpsEncodable C R0) {P : Program}
     (hP : ∀ f ps b', encInterp C R0 f = some (.Interpretation f [] ps b') → InterpIn f [] ps b' P) :
-    ∀ f is ks k, (sigOf C).unint f is = some (ks, k) →
-      ∃ Tu params body body', InterpIn f (is.map (elemsAt C)) params body R0.program ∧
-        InterpIn f (is.map fun i => encTy C.names (elemsAt C i)) params body' P ∧
-        Encodes C.names (sigOf C) Tu ((sigOf C).total f is) (fun x => (params.zip ks).lookup x)
-          body body' k ((sigOf C).flat f is) ∧
-        ∀ i T, Tu i T → O.resolve [] T = elemsAt C i := by
+    UnintsAt C R0.program P (elemsAt C) := by
   intro f is ks k hu
   have hm : (f, is, ks, k) ∈ C.sig.unint := entryAt_mem hu
   have hck := List.all_eq_true.1 hc _ hm
@@ -129,35 +124,17 @@ theorem unints_sigOf (hO : O.Sound) (hel : elemsOk C.plain = true) (hfit : fitCh
         rw [interpCtx, ctxKinds_zip, pkinds_kind C _ _ hks]
       rw [hΓ] at he
       refine ⟨teOf C, ps, b, enc C.names (K_of C) R0.program [] [] (interpCtx T ps) b, hl,
-        hP f ps _ (by simp only [encInterp, hl, hT]), ?_, fun i T' h => ?_⟩
+        hP f ps _ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
       · have hfl' : (sigOf C).flat f [] = false := by
           simpa [sigOf, CSig.sig] using hfl
         rw [hfl']
         exact he.mono_cl fun _ => rfl
-      · have := Inox.Bridge.resolve_empty hO T'
+      · intro O hO i T' h
+        have := Inox.Bridge.resolve_empty hO T'
         rw [this]
         exact h.symm
     · cases hck
   · cases hck
-
-/-- The functions of `sigOf C`, from the functions of the coverage (the first and last parts of
-`Coverage.FunsIn`) and its uninterpreted functions at `sigOf C` (`unints_sigOf`), where it has no
-functions at type arguments. -/
-theorem funs_sigOf_unints (hok : C.Ok) (hfa : C.sig.funsAt = []) {Ps P : Program} {T0 : Nat → Ty}
-    (hFs : C.FunsIn O Ps P T0)
-    (hU : ∀ f is ks k, (sigOf C).unint f is = some (ks, k) →
-      ∃ Tu params body body', InterpIn f (is.map T0) params body Ps ∧
-        InterpIn f (is.map fun i => encTy C.names (T0 i)) params body' P ∧
-        Encodes C.names (sigOf C) Tu ((sigOf C).total f is) (fun x => (params.zip ks).lookup x)
-          body body' k ((sigOf C).flat f is) ∧
-        ∀ i T, Tu i T → O.resolve [] T = T0 i) :
-    Funs O Ps P C.names T0 (sigOf C) := by
-  obtain ⟨h1, h3, h4⟩ := Coverage.funs_parts hok hFs.1 hFs.2.2
-  have hX := sigOf_extends (C := C) hfa
-  refine ⟨fun f is ks k h => ?_, hU, fun f tps ks k h => ?_, h4⟩
-  · obtain ⟨Tf, tparams, params, body, body', i1, i2, he, hr⟩ := h1 f is ks k h
-    exact ⟨Tf, tparams, params, body, body', i1, i2, he.move hX, hr⟩
-  · simp [sigOf, CSig.sig, hfa, entryOf] at h
 
 end
 

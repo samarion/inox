@@ -144,7 +144,7 @@ def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
     let C := coversRead (Inox.Input.readInput certificate (some L.N))
-    C.sig.fns.isEmpty && coverCheck L C R0 Re
+    C.sig.fns.isEmpty && C.sig.unint.isEmpty && coverCheck L C R0 Re
   | none => false
 
 /-- The interpretations of the encoded input that the solution of `check` is of (`mergeInterps`). -/

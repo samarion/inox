@@ -291,11 +291,11 @@ theorem funIn_sound {R : InputRead} {f : Id} {tparams params : List Id} {body : 
     exact ⟨pts, r, hl⟩
   · cases h
 
-/-- Both programs define the functions of the coverage `C` as `Coverage.FunsIn` assumes, where the
+/-- Both programs define the functions of the coverage `C` as `Coverage.FunsDefs` assumes, where the
 elements of bags are of the types `T0`: the input `R0` with their bodies in the input, the encoded
 input `Re` with their encoded bodies, and the types of the elements in their bodies resolve to those
-of the elements they are of. The coverage has no uninterpreted functions: the theorems on the input
-are about any of their interpretations, which the encoded input would need the encodings of. -/
+of the elements they are of. The uninterpreted functions are not checked here: their
+interpretations are those of the theorems on the input. -/
 def funsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
   (C.sig.funs.all fun (f, is, _, _) =>
     match C.defs.lookup f, entryAt C.scopes f is with
@@ -303,7 +303,6 @@ def funsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
       funIn R0 f tparams params body && funIn Re f tparams params body' &&
         c.types.all fun (i, T) => resolvesTo (tparams.zip (is.map T0)) T (T0 i)
     | _, _ => false) &&
-  C.sig.unint.isEmpty &&
   C.sig.funsAt.all fun (f, tps, _, _) =>
     match C.defs.lookup f, entryOf C.scopesAt f tps with
     | some (tparams, params, body, body'), some c =>
@@ -312,25 +311,30 @@ def funsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
     | _, _ => false
 
 /-- Where `funsCheck` holds, the programs of both inputs are what `Coverage.encoded` assumes of their
-functions. -/
-theorem funsIn_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty} {R0 Re : InputRead}
-    (h : funsCheck C T0 R0 Re = true) : C.FunsIn O R0.program Re.program T0 := by
-  simp only [funsCheck, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨hf, hu⟩, ha⟩ := h
+functions but the uninterpreted ones. -/
+theorem funsDefs_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty} {R0 Re : InputRead}
+    (h : funsCheck C T0 R0 Re = true) : C.FunsDefs O R0.program Re.program T0 := by
+  simp only [funsCheck, Bool.and_eq_true] at h
+  obtain ⟨hf, ha⟩ := h
   refine ⟨fun f is ks k tparams params body body' c hl hd hc => ?_,
-    fun f is ks k hl => ?_, fun f tps ks k tparams params body body' c hl hd hc => ?_⟩
+    fun f tps ks k tparams params body body' c hl hd hc => ?_⟩
   · have h := List.all_eq_true.1 hf _ (entryAt_mem hl)
     simp only [hd, hc, Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨h1, h2⟩, h3⟩ := h
     refine ⟨funIn_sound h1, funIn_sound h2, fun tys tps hr i T hm => ?_⟩
     exact resolvesTo_sound hO (bind_resolves hO tparams tps _ hr) T (T0 i) (h3 _ hm)
-  · simp [CSig.sig, hu, entryAt] at hl
   · have h := List.all_eq_true.1 ha _ (entryOf_mem hl)
     simp only [hd, hc, Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨⟨h1, h2⟩, hg⟩, h3⟩ := h
     refine ⟨funIn_sound h1, funIn_sound h2, fun tys i T hm => ?_⟩
     exact resolvesTo_sound hO
       (bind_resolves hO tparams tps _ (Inox.Local.resolve_all_ground hO tys hg)) T (T0 i) (h3 _ hm)
+
+/-- `funsDefs_of`, with the uninterpreted functions where the coverage has none. -/
+theorem funsIn_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty} {R0 Re : InputRead}
+    (h : funsCheck C T0 R0 Re = true) (hu : C.sig.unint = []) : C.FunsIn O R0.program Re.program T0 :=
+  have h := funsDefs_of hO h
+  ⟨h.1, fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl, h.2⟩
 
 /-! ## Merges of maps -/
 
