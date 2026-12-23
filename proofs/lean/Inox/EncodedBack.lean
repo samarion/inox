@@ -1302,7 +1302,84 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       exact ev
     · cases hv'
     · cases hv'
-  | mapMerge => intro hu; exact absurd hu.1 (by decide)
+  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS hm ha hb ihm iha ihb =>
+    intro hu
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    obtain ⟨A0, B0, x, y, z, q0, q1, q2, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
+      hB.toBaseCore.merge f g hS
+    simp only [fevalA] at hv'
+    split at hv'
+    · next vs' hvs' =>
+      simp only [feval_listA] at hvs'
+      split at hvs'
+      · next sv' hm' =>
+        split at hvs'
+        · next ws' hws' =>
+          split at hws'
+          · next mv1' ha' =>
+            split at hws'
+            · next mv2s hmv2s =>
+              split at hmv2s
+              · next mv2' hb' =>
+                cases hmv2s
+                cases hws'
+                cases hvs'
+                obtain ⟨sv, esv⟩ := (ihm hu).1 env env' hT hΓ fuel hfn sv' hm'
+                obtain ⟨mv1, ema⟩ := (iha hu).1 env env' hT hΓ fuel hfn mv1' ha'
+                obtain ⟨mv2, emb⟩ := (ihb hu).1 env env' hT hΓ fuel hfn mv2' hb'
+                obtain ⟨t1, t1', ks, ks', rfl, rfl, hks, _⟩ :=
+                  rel_set_inv (fwd_rel hB hSo hF hA hle hm hu hT hΓ esv hm')
+                obtain ⟨kt1, kt1', vt1, vt1', xs, xs', d1, d1', rfl, rfl, hxs, hd1, _⟩ :=
+                  rel_map_inv (fwd_rel hB hSo hF hA hle ha hu hT hΓ ema ha')
+                obtain ⟨kt, kt', vt, vt', ys, ys', d2, d2', rfl, rfl, hys, hd2, _⟩ :=
+                  rel_map_inv (fwd_rel hB hSo hF hA hle hb hu hT hΓ emb hb')
+                have hpos := (call_inv hFP hv').1
+                rw [call_fun hFP hpos _ _ rfl] at hv'
+                have hargs : feval_listA A' noGraph O P (fuel - 1)
+                    (Env.Env (bind_types [A0, B0] tps (env_types env'))
+                      [.Binding x (.SetV t1' ks'), .Binding y (.MapV kt1' vt1' xs' d1'),
+                        .Binding z (.MapV kt' vt' ys' d2')])
+                    [.Variable x, .Variable y, .Variable z] =
+                    .Ok [.SetV t1' ks', .MapV kt1' vt1' xs' d1', .MapV kt' vt' ys' d2'] := by
+                  simp only [feval_listA, fevalA, env_vars, lookup_var, hxy, hxz, hyz,
+                    dite_true, dite_false, Ne.symm hxy, Ne.symm hxz, Ne.symm hyz]
+                obtain ⟨_, _, hpos2, _⟩ := uninterp_inv (hI _) rfl hv'
+                rw [uninterp_fun (hI _) rfl hargs hpos2 rfl] at hv'
+                simp only [fevalA, feval_setA, env_vars, lookup_var, h01, h02, h12, dite_true,
+                  dite_false, Ne.symm h01, Ne.symm h02, Ne.symm h12, set_elems] at hv'
+                split at hv'
+                · next rest' hrest' =>
+                  split at hv'
+                  · next zs' hzs' =>
+                    have he := rel_value_eq_back (T0 := T0) (fuel := fuel - 1 - 1) (k := kk) hB.eqs
+                    obtain ⟨rest, hr, m4, hm4, e4⟩ := map_without_up
+                      (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hO he hks.symm
+                      (hys.symm.imp fun _ _ h => h.symm) hrest'
+                    obtain ⟨zs, _, m5, hm5, e5⟩ := map_take_up
+                      (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hO he hd1
+                      (hxs.symm.imp fun _ _ h => h.symm) hks.symm hr hzs'
+                    have := hm4 trivial
+                    have := hm5 trivial
+                    exact ⟨_, by
+                      simp only [fevalA, feval_setA, esv, ema, emb, set_elems,
+                        e4 fuel (by omega), e5 fuel (by omega)]; rfl⟩
+                  · cases hv'
+                  · cases hv'
+                · cases hv'
+                · cases hv'
+              · cases hmv2s
+              · cases hmv2s
+            · cases hws'
+            · cases hws'
+          · cases hws'
+          · cases hws'
+        · cases hvs'
+        · cases hvs'
+      · cases hvs'
+      · cases hvs'
+    · cases hv'
+    · cases hv'
   | tupleNil =>
     intro _
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩

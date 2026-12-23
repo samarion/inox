@@ -1655,10 +1655,10 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
     cmpCheck S k u && encodesCheck N S Te g cl Γ a a' (.set k) u && encodesCheck N S Te g cl Γ b b' (.set k) u
   | cl, Γ, .SetDifference a b, .SetDifference a' b', .set k, u =>
     cmpCheck S k u && encodesCheck N S Te g cl Γ a a' (.set k) u && encodesCheck N S Te g cl Γ b b' (.set k) u
-  | false, Γ, .MapMerge m a b, .FunctionInvocation f _ [m', a', b'], .map kk kv, u =>
-    !u && (match S.merge with | some (f0, _) => f == f0 | none => false) && encodesCheck N S Te g false Γ m m' (.set kk) false &&
-      encodesCheck N S Te g false Γ a a' (.map kk kv) false &&
-      encodesCheck N S Te g false Γ b b' (.map kk kv) false
+  | cl, Γ, .MapMerge m a b, .FunctionInvocation f _ [m', a', b'], .map kk kv, u =>
+    !u && (match S.merge with | some (f0, _) => f == f0 | none => false) && encodesCheck N S Te g cl Γ m m' (.set kk) false &&
+      encodesCheck N S Te g cl Γ a a' (.map kk kv) false &&
+      encodesCheck N S Te g cl Γ b b' (.map kk kv) false
   | cl, Γ, .FiniteMap [] d kt vt, .FiniteMap [] d' kt' vt', .map _kk kv, u =>
     tyEq kt' (encTy N kt) && noBag N kt && tyEq vt' (encTy N vt) && noBag N vt &&
       encodesCheck N S Te g cl Γ d d' kv u
