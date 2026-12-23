@@ -163,6 +163,9 @@ structure BuildSig where
   /-- the types, the kinds of their typing symbols, the kinds and the types of the query whose values are
   lowered to values of that type (`UpOk`) -/
   up : Ty → LK → LK → Ty → Bool
+  /-- the typing symbols of function values that hold only of those of their type, with the kinds of the
+  codes that these have (`FnSymOk`) -/
+  fnSym : Id → LK → Bool := fun _ _ => false
 
 /-- The conditions under which a term may not hold a value of a type, in several ways, for a term
 whose value is of a type of the query, and is the lowering at a kind. The flag asks for a value of
@@ -263,10 +266,24 @@ theorem holdsElemKind_noFn {c : BuildSig} {full : Bool} {U A : Ty} {e k' : LK} {
     · simp only [Bool.and_eq_true] at h; simpa only [LK.noFn] using h.1
     · cases h
 
+/-- The condition that a typing symbol of the function values of the type `T` that holds of no others
+(`BuildSig.fnSym`) does not hold of `z`. -/
+def fnSyms (c : BuildSig) (tenv : List TypeBinding) (z : SmtTerm) (k : LK) (T A : Ty) :
+    List (List SmtTerm) :=
+  (c.tys.filterMap fun (g, _) =>
+    match c.tys.find? (·.1 == g), c.sigs.find? (fun s => s.name == g) with
+    | some (_, _, T'), some s => match s.params.map Prod.snd with
+      | [B] =>
+        if !s.prop && tyBeq B A && tyBeq A .IntegerType && c.fnSym g k && sameClosed tenv T T' then
+          some [.not (.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)]
+        else none
+      | _ => none
+    | _, _ => none).take 1
+
 /-- The condition that a typing symbol of the type `T`, of a kind that `holdsKind` accepts, does not hold
 of `z`. -/
 def symAlts (c : BuildSig) (full : Bool) (tenv : List TypeBinding) (z : SmtTerm) (k : LK) (T A : Ty) :
-    List (List SmtTerm) := symsFor (holdsKind c full k A) c tenv z T A
+    List (List SmtTerm) := symsFor (holdsKind c full k A) c tenv z T A ++ fnSyms c tenv z k T A
 
 /-- The condition that a typing symbol of the sets of `U` does not hold of the set `z` of values of the
 type `A`, for elements of the kind `e`. -/
@@ -869,6 +886,38 @@ theorem adtAlts_ok (hD : DataOk c.data) {rec : Alts}
     · cases hG
   · cases hG0
 
+omit hO hTW in
+/-- The call of a typing symbol of the query is false, or its meaning holds of the value of its term. -/
+theorem symCall_ok {P Pq : Program} {G : Graph} {CF : Ty → Codes} {m : Inox.Joined.Mng} {s : Sig}
+    {k' : LK} {T' B : Ty}
+    (hGg : G s.name = some (typingGB m c.data O P c.names (CF T') (.Env [] []) k' T'))
+    (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (hsS : s ∈ c.sigs) (hprop : s.prop = false)
+    (hB : s.params.map Prod.snd = [B]) {z : SmtTerm} {w : Value} (hw : HasV c.data w B)
+    (he : __smtx_model_eval M z = trV c.data w) :
+    __smtx_model_eval M (.not (.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)) =
+        .Boolean true ∨
+      typingGB m c.data O P c.names (CF T') (.Env [] []) k' T' [w] = .Ok (.BoolV true) := by
+  obtain ⟨b, hb⟩ : ∃ b, typingGB m c.data O P c.names (CF T') (.Env [] []) k' T' [w] =
+      .Ok (.BoolV b) := ⟨_, rfl⟩
+  have hcall : fcall G O Pq 1 s.name [] [] [w] = .Ok (.BoolV b) := by
+    rw [fcall_graph hGg (by decide)]; exact hb
+  have happ := hcalls.1 s hsS hprop [] [w] _ (by rw [hB]; exact .cons hw .nil) hcall
+  have hev : __smtx_model_eval M (.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z) =
+      .Boolean b := by
+    rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
+        = spine (.UConst (nm s.name) (s.toDef c.data).ty) [z] from rfl,
+      eval_spine M _ _ rfl]
+    simp only [List.map_cons, List.map_nil, he]
+    simp only [List.map_cons, List.map_nil] at happ
+    rw [happ]
+    rfl
+  cases b with
+  | false =>
+    left
+    show __smtx_model_eval_not _ = _
+    rw [hev]; rfl
+  | true => exact .inr hb
+
 /-- The condition that a typing symbol does not hold of a term, or the term has the value of a
 lowering of a value of its type. -/
 theorem symsFor_ok {kOk : LK → Ty → Bool} (hkOk : ∀ k T, kOk k T = true → k.noFn = true)
@@ -899,27 +948,9 @@ theorem symsFor_ok {kOk : LK → Ty → Bool} (hkOk : ∀ k T, kOk k T = true �
         have hname : s.name = g := by simpa using List.find?_some hs
         have hGg := hG _ _ _ _ hf
         rw [← hname] at hGg
-        obtain ⟨b, hb⟩ : ∃ b, typingGB (opn s.name) c.data O P c.names (CF T') (.Env [] []) k' T' [w] =
-            .Ok (.BoolV b) := ⟨_, rfl⟩
-        have hcall : fcall G O Pq 1 s.name [] [] [w] = .Ok (.BoolV b) := by
-          rw [fcall_graph hGg (by decide)]; exact hb
-        have happ := hcalls.1 s hsS hprop [] [w] _ (by rw [hB]; exact .cons hw .nil) hcall
-        have hev : __smtx_model_eval M (.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z) =
-            .Boolean b := by
-          rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
-              = spine (.UConst (nm s.name) (s.toDef c.data).ty) [z] from rfl,
-            eval_spine M _ _ rfl]
-          simp only [List.map_cons, List.map_nil, he]
-          simp only [List.map_cons, List.map_nil] at happ
-          rw [happ]
-          rfl
-        cases b with
-        | false =>
-          refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
-          show __smtx_model_eval_not _ = _
-          rw [hev]; rfl
-        | true =>
-          obtain ⟨v', hv', k'', hkk, v, hT0, hvk⟩ := typingGB_true_or hb
+        rcases symCall_ok hGg hcalls hsS hprop hB hw he with h | hb
+        · exact .inl ⟨_, List.mem_singleton_self _, h⟩
+        · obtain ⟨v', hv', k'', hkk, v, hT0, hvk⟩ := typingGB_true_or hb
           have hT : LTyped O P c.names (CF T') (.Env [] []) k'' T' v v' := by
             refine ⟨hT0.elim id fun ho => ?_, hvk⟩
             rcases Bool.or_eq_true_iff.mp hfn with h | h
@@ -935,17 +966,78 @@ theorem symsFor_ok {kOk : LK → Ty → Bool} (hkOk : ∀ k T, kOk k T = true �
     · cases hm
   · cases hm
 
+/-- The typing symbols of `fnSym` hold only of the codes of the function values of their types, which
+are those of the kinds that it accepts. -/
+def FnSymOk (c : BuildSig) (O : Oracle) (P : Program) (C : Codes) (CT : DCodes) (CF : Ty → Codes)
+    (opn : Id → Inox.Joined.Mng) : Prop :=
+  ∀ g g0 k' T' k, c.tys.find? (·.1 == g) = some (g0, k', T') → c.fnSym g k = true →
+    (opn g).opn = false ∧ ∀ k'' v v', k'.like k'' = true →
+      O.has_type P (.Env [] []) v T' = true → VK c.names (CF T') k'' v v' →
+        ∃ j, v' = .IntV j ∧ VK c.names C k v v' CT
+
+/-- The condition that a typing symbol of function values does not hold of a term. -/
+theorem fnSyms_ok {P Pq : Program} {G : Graph} {CF : Ty → Codes} {opn : Id → Inox.Joined.Mng}
+    (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
+      G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
+    (hsy : FnSymOk c O P C CT CF opn)
+    (hcalls : CallsOk G O Pq c.data c.sigs 1 M) {full : Bool} {tenv : List TypeBinding}
+    {bs : List Binding} {z : SmtTerm} {k : LK} {T A : Ty} {L : List SmtTerm} (hz : AtTy c.data M z A)
+    (hL : L ∈ fnSyms c tenv z k T A) :
+    (∃ g ∈ L, __smtx_model_eval M g = .Boolean true) ∨
+      Got c.data O P c.names C CT M full (.Env tenv bs) z k T A := by
+  obtain ⟨w, hw, he⟩ := hz
+  obtain ⟨⟨g, k0, T0⟩, -, hm⟩ := List.mem_filterMap.mp (List.mem_of_mem_take hL)
+  simp only at hm
+  split at hm
+  swap
+  · cases hm
+  next g1 k' T' s hf hs =>
+  split at hm
+  swap
+  · cases hm
+  next B hB =>
+  split at hm
+  swap
+  · cases hm
+  next hok =>
+  cases hm
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
+  obtain ⟨⟨⟨⟨hprop, hBA⟩, hA⟩, hsym⟩, hsame⟩ := hok
+  have hBA := tyBeq_eq _ _ hBA
+  subst hBA
+  have hA := tyBeq_eq _ _ hA
+  subst hA
+  have hname : s.name = g := by simpa using List.find?_some hs
+  obtain ⟨hop, hsy⟩ := hsy _ _ _ _ _ hf hsym
+  have hGg := hG _ _ _ _ hf
+  rw [← hname] at hGg hop
+  rcases symCall_ok hGg hcalls (List.mem_of_find?_eq_some hs) hprop hB hw he with h | hb
+  · exact .inl ⟨_, List.mem_singleton_self _, h⟩
+  obtain ⟨v', hv', ⟨k'', hkk, v, hT, hvk⟩ | ⟨ho, -⟩, -⟩ := typingGB_true hb
+  swap
+  · rw [hop] at ho; cases ho
+  obtain ⟨j, rfl, hr⟩ := hsy _ _ _ hkk hT hvk
+  obtain ⟨i, rfl⟩ := hasV_int hw
+  have hij : j = i := by simpa [trV] using hv'
+  subst hij
+  exact .inr ⟨v, _, he, fun _ => ⟨hw, hr⟩, (has_type_sameClosed (P := P) hTW hsame bs [] v).trans hT,
+    vk_all hr⟩
+
 /-- The condition that a typing symbol does not hold of a term. -/
 theorem symAlts_ok (hD : DataOk c.data) {P Pq : Program} {G : Graph} {CF : Ty → Codes}
     {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C) (hcmp : CmpOk O P c.cmp) (hup : UpOk c.data O P c.names C CT c.up)
+    (hsy : FnSymOk c O P C CT CF opn)
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) {full : Bool} {tenv : List TypeBinding}
     {bs : List Binding} {z : SmtTerm} {k : LK} {T A : Ty} {L : List SmtTerm} (hz : AtTy c.data M z A)
     (hL : L ∈ symAlts c full tenv z k T A) :
     (∃ g ∈ L, __smtx_model_eval M g = .Boolean true) ∨
       Got c.data O P c.names C CT M full (.Env tenv bs) z k T A := by
+  rcases List.mem_append.mp hL with hL | hL
+  swap
+  · exact fnSyms_ok hO hTW hG hsy hcalls hz hL
   obtain ⟨w, hw, he⟩ := hz
   refine (symsFor_ok hO hTW (fun k _ hk => (Bool.and_eq_true_iff.mp hk).1) hG hcalls (bs := bs) hw he
     hL).imp_right fun ⟨T', k', v, v', hk, hsc, hv', hT⟩ => ?_
@@ -1449,6 +1541,7 @@ theorem build_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
       G g = some (typingGB (opn g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C)
+    (hsy : FnSymOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT CF opn)
     (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) :
     ∀ n, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (build c n)
@@ -1456,9 +1549,9 @@ theorem build_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
   | n + 1 => by
     intro full tenv ctx bs z k T A L hc hz hL0
     rcases List.mem_append.mp hL0 with hL | hL
-    · exact symAlts_ok hO hTW hD hG hle hcmp hup hcalls hz hL
+    · exact symAlts_ok hO hTW hD hG hle hcmp hup hsy hcalls hz hL
     · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hup hG hle hcst hcalls
-        (build_ok hty hwf hD hfk hpr hcmp hkey hup hG hle hcst hcalls n) _ _ _ _ _ _ _ _ _ hc hz hL
+        (build_ok hty hwf hD hfk hpr hcmp hkey hup hG hle hsy hcst hcalls n) _ _ _ _ _ _ _ _ _ hc hz hL
 
 
 /-- The clauses that conclude typings hold in the models where the typing symbols of the query are
@@ -1475,6 +1568,7 @@ theorem buildClauses_sound (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.
       G g = some (typingGB (opn g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C)
+    (hsy : FnSymOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT CF opn)
     (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
     (hallC : ∀ T, c.allC T = true → CF T = C)
     (hopn : ∀ g g0 k T A, c.tys.find? (·.1 == g) = some (g0, k, T) → (opn g).ty = some A →
@@ -1482,7 +1576,7 @@ theorem buildClauses_sound (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (n : Nat) (ks : List SmtTerm) :
     ∀ t ∈ buildClauses c n ks, __smtx_model_eval M t = .Boolean true :=
   altsClauses_sound hty hwf hS (buildStep_ok hO hTW hty hwf hS.data hfk hpr hcmp hkey hup hG hle hcst hcalls
-    (build_ok hO hTW hty hwf hS.data hfk hpr hcmp hkey hup hG hle hcst hcalls n)) hG hallC hopn hcalls ks
+    (build_ok hO hTW hty hwf hS.data hfk hpr hcmp hkey hup hG hle hsy hcst hcalls n)) hG hallC hopn hcalls ks
 
 end
 end Sound

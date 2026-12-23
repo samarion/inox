@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.DecidedTypes
 import Inox.TypedTerms.Refuted
 import Inox.TypedTerms.Results
 import Inox.TypedTerms.Symbols
@@ -376,7 +377,7 @@ theorem appStepAt_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyp
   have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
     build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (hM.1 1)
+      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts (hM.1 1)
   rcases argAlts_ok (c := linkBuild R r L) hTW hb (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩
   · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
@@ -727,25 +728,52 @@ def resultApart (R : InputRead) (r : TermSteps) (L : Link) (U : Ty) (k : LK) (A 
     hasK P.atomH P.depth [] (erase U) k && plainQField (plainDatas (dataOf r)) A &&
     (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r)))
 
-/-- The applications of `A` to the arguments `w` where a function value isn't of its type: these have
-no value of the type of the results, whose typing at the term of the application, where they had
+/-- The conditions where the terms `a` and `b` don't hold the same value. -/
+def notSame (a b : SmtTerm) : Option (List SmtTerm) :=
+  if a = b then some []
+  else if __smtx_typeof a = .RegLan ∨ __smtx_typeof a = .None then none
+  else some [.not (.eq a b)]
+
+omit [FunTyping] in
+theorem notSame_ok (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {a b : SmtTerm}
+    {G : List SmtTerm} (h : notSame a b = some G) :
+    (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+      __smtx_model_eval M a = __smtx_model_eval M b := by
+  unfold notSame at h
+  split at h
+  next hab => exact .inr (hab ▸ rfl)
+  split at h
+  · cases h
+  next hT =>
+  cases h
+  obtain ⟨hR, hN⟩ := not_or.mp hT
+  obtain ⟨b', hb⟩ := Inox.Extend.eval_eq_bool' (__smtx_model_eval M a) (__smtx_model_eval M b)
+  cases b'
+  · refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
+    simp only [__smtx_model_eval, hb]
+    rfl
+  · exact .inr (Inox.TypedTerms.eval_eq_of_def hty hw hR hN hb)
+
+/-- The applications of `A` to the arguments `w` where a function value isn't of its type: where they
+apply this value (`notSame`), these have no value of the type of the results, whose typing at the term of the application, where they had
 one, one of the conditions of `linkBuild` contradicts. -/
 def appFails (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) (w : ArgWit) :
     List SmtTerm :=
   let D := dataOf r
   (A.flatMap fun a =>
-    if (fnParts w.T).isSome = true ∧ a.z = w.t.z ∧ a.us = argTerms D w.xs ∧
+    if (fnParts w.T).isSome = true ∧ a.us = argTerms D w.xs ∧
         linkKindTo R r L [] (erase w.T) w.t.k w.t.k = true then
-      match (appHead D a.s a.us.length w.t.k).bind (L.sig R).apps, a.s.params.map Prod.snd with
-      | some (ks, k), A0 :: As =>
+      match notSame a.z w.t.z, (appHead D a.s a.us.length w.t.k).bind (L.sig R).apps,
+        a.s.params.map Prod.snd with
+      | some Z, some (ks, k), A0 :: As =>
         if tyBeq A0 w.t.A && argsFit R.total (linkKindTo R r L) w.ps ks As w.xs then
           ((if sameClosed [] w.U (erase w.U) then [[]] else []) ++
             if resultApart R r L w.U k a.s.ret then
               build (linkBuild R r L) 12 true [] (if w.dep then argCtx D [] w.ps w.xs else []) a.c
                 k w.U a.s.ret
-            else []).map fun G => Inox.TypedTerms.orAll (a.G ++ G) (.not w.con)
+            else []).map fun G => Inox.TypedTerms.orAll (a.G ++ (Z ++ G)) (.not w.con)
         else []
-      | _, _ => []
+      | _, _, _ => []
     else []).filter fun c => decide (__smtx_typeof c = .Bool)
 
 /-- What `appFails` says holds where the model takes the arguments of `w`. -/
@@ -776,12 +804,12 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   swap
   · cases hc
   next hz =>
-  obtain ⟨hT, hz, hus, hkt⟩ := hz
+  obtain ⟨hT, hus, hkt⟩ := hz
   have hT := ArgWit.parts hT
   split at hc
   swap
   · cases hc
-  next ks k A0 As hhd hps =>
+  next Z ks k A0 As hZ hhd hps =>
   split at hc
   swap
   · cases hc
@@ -794,16 +822,18 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   rcases hcall with ⟨x, hx, h⟩ | hcall
   · exact .inl ⟨x, List.mem_append_left _ hx, h⟩
   rw [hac] at hcall
-  obtain ⟨f, f', ⟨hzv, hwA, ⟨hfT, -⟩, hfk⟩, ⟨h0, -⟩ | ⟨-, vs, hlen, hctx, hfail⟩⟩ := h
+  obtain ⟨f, f', ⟨hzv, hwA, ⟨hfT, -⟩, hfk⟩, -, ⟨h0, -⟩ | ⟨-, vs, hlen, hctx, hfail⟩⟩ := h
   · right
     simp only [__smtx_model_eval, ArgWit.con] at h0 ⊢
     rw [h0]; rfl
+  rcases notSame_ok hty hw hZ with ⟨x, hx, h⟩ | hz
+  · exact .inl ⟨x, List.mem_append_right _ (List.mem_append_left _ hx), h⟩
   have hwA0 : HasV (dataOf r) f' A0 := tyBeq_eq _ _ hA0 ▸ hwA
   obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) hO hTW _ _ _ _ hkt [] f f' hfT hfk
   obtain ⟨-, hvs, ws, hws, hev, hvh', hvks⟩ :=
     argsFit_sound hO hTW (linkKindTo_ok (r := r) hO hTW) hfit hlen hctx
   obtain ⟨n, v', w', hv', hev, hw', hvk'⟩ :=
-    app_value hO hty hS hP hL hM.1 has hps hcall hg hgk (hz ▸ hzv) hwA0 hvh hvk (hus ▸ hev) hws
+    app_value hO hty hS hP hL hM.1 has hps hcall hg hgk (hz.trans hzv) hwA0 hvh hvk (hus ▸ hev) hws
       hvh' hvks
   have hre := fun E' => has_type_result_erase hO hTW hT hfT hvs hv' E'
   have hno := hfail n v' hv'
@@ -820,7 +850,7 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   simp only [resultApart, Bool.and_eq_true] at hap
   obtain ⟨⟨⟨⟨heq, hk1⟩, hk2⟩, hqf⟩, hpd⟩ := hap
   have hb := build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-    (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts
+    (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts
     (hM.1 1) 12
   have hctx' : CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M []
@@ -830,7 +860,7 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
     · exact trivial
     · exact hctx
   rcases hb _ _ _ _ _ _ _ _ _ hctx' ⟨w', hw', hac ▸ hev⟩ hG1 with ⟨x, hx, h⟩ | ⟨v0, w0, he0, hw0, hv0, hr0⟩
-  · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
+  · exact .inl ⟨x, List.mem_append_right _ (List.mem_append_right _ hx), h⟩
   refine absurd ?_ hno
   have hww : w' = w0 := trV_inj_plain hD hpd _ _ _ hqf hw' (hw0 rfl).1
     (hev.symm.trans ((congrArg (__smtx_model_eval M) hac).symm.trans he0))
@@ -848,6 +878,38 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   exact this ▸ hv0
 
 end Sound
+
+/-- The function values of the arguments `w` at their type, unless they aren't of it, where the typing
+of these values is decided (`has_type_of_open_fn`). -/
+def fnRefs (R : InputRead) (w : ArgWit) : List (List SmtTerm × TRef) :=
+  if w.det && (fnParts w.T).isSome &&
+      decFnB R.ctors R.sorts (!R.total) (kindE (fkOf false R.program)) w.T &&
+      domCheckP R.total w.ps then
+    [([w.con], { w.t with tenv := [], ctx := [], T := w.T })]
+  else []
+
+/-- What `fnRefs` says holds where the model takes the arguments of `w`. -/
+theorem fnRefs_hold [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {D : List Data} {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel} {w : ArgWit}
+    (h : WitOk D O R.program K C CT M w) : GHold D O R.program K C CT M (fnRefs R w) := by
+  intro G t hm
+  unfold fnRefs at hm
+  split at hm
+  swap
+  · cases hm
+  next hc =>
+  rw [List.mem_singleton, Prod.mk.injEq] at hm
+  obtain ⟨rfl, rfl⟩ := hm
+  simp only [Bool.and_eq_true] at hc
+  obtain ⟨⟨⟨hd, hT⟩, hdec⟩, hdom⟩ := hc
+  obtain ⟨f, f', ⟨hz, hA, ⟨hfT, hall⟩, hk⟩, happ, ⟨-, hn⟩ | ⟨h1, -⟩⟩ := h
+  · refine .inr ⟨[], trivial, f, f', hz, hA, ⟨?_, hall⟩, hk⟩
+    exact has_type_of_open_fn hO hTW (part := !R.total) (fun hp => by
+        cases ht : R.total <;> simp_all) (kindE_ok hO (fkOf_ok false _)) hdec (ArgWit.parts hT)
+      (by
+        have h := domCheckP_sound hdom
+        cases ht : R.total <;> simpa [ht, totalFns] using h) (happ hd) hfT hn
+  · exact .inl ⟨_, List.mem_singleton_self _, h1⟩
 
 /-- The calls of typing symbols that the definitions of the script name. -/
 def symCalls (r : TermSteps) : List SmtTerm :=
@@ -874,7 +936,7 @@ def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × Sm
   let sc := typedScan R r L
   let rs := typedRefs R r L ++ ls
   let cs := codeRefs R r L A ++ symRefs (linkBuild R r L) (symCalls r)
-  let front := rs.map (fun t => ([], t)) ++ (cs ++ codeResults R r L rs A) ++ ws.flatMap (witRefs D)
+  let front := rs.map (fun t => ([], t)) ++ (cs ++ codeResults R r L rs A) ++ (ws.flatMap (witRefs D) ++ ws.flatMap (fnRefs R))
   close (fun t => steps D R.ctors R.sorts (L.sig R).cmap sc t ++ appStep R r L rs A t)
     (typedDepth sc (rs ++ cs.map Prod.snd) + A.length) front front
 
@@ -1042,12 +1104,13 @@ theorem typedAll_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
         ((codeRefs R r L (appTermsOf (dataOf r) (sigsR r) J ++ B) ++
             symRefs (linkBuild R r L) (symCalls r)) ++
           codeResults R r L (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B)) ++
-        ws.flatMap (witRefs (dataOf r))) := by
+        (ws.flatMap (witRefs (dataOf r)) ++ ws.flatMap (fnRefs R))) := by
     intro G r' hm
     rcases List.mem_append.mp hm with hm | hm
     swap
-    · obtain ⟨w, hw, hm⟩ := List.mem_flatMap.mp hm
-      exact witRefs_hold (hws w hw) G r' hm
+    · rcases List.mem_append.mp hm with hm | hm <;> obtain ⟨w, hw, hm⟩ := List.mem_flatMap.mp hm
+      · exact witRefs_hold (hws w hw) G r' hm
+      · exact fnRefs_hold hO hTW (hws w hw) G r' hm
     rcases List.mem_append.mp hm with hm | hm
     · obtain ⟨r'', hr', heq⟩ := List.mem_map.mp hm
       cases heq

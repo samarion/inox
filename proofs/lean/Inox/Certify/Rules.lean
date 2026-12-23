@@ -1085,9 +1085,9 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
         ∀ q ∈ lamCodeFailsOf R r L, q.FailsIn G O (linkProgram R r L) (dataOf r) (sigsR r) M) →
     (∀ M, VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (Env.Env [] bs) M →
-      Inox.TypedTerms.RefsHold (dataOf r) O R.program (L.sig R).cmap
+      FnRefsOk (dataOf r) O R.program (L.sig R).cmap
         (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M
-        (lamRefs R r L)) →
+        (lamRefsD R r L)) →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       ¬ Satisfies M r.base) :
@@ -1239,7 +1239,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (checksOk_freeChecks hsrc hAns)
     (fun M hM hw => ⟨lamTab_means hO hRsp hTW hGL hLams hinst hty hS_sig hP hEB hbs hEnv hw hM.1.1
       hM.1.2.1, lamCodeFailsOf_ok hO hRsp hTW hGL hLams hS_sig hEB hbs hEnv hM.1.2.1⟩)
-    (fun M hV => lamRefs_hold hLams hbs hEnv hV)
+    (fun M hV => lamRefsD_hold hO hTW hLams hbs hEnv hV)
     M ⟨hcalls, hvars, hpcalls⟩
     ⟨hw, base_true_of_solutionQR hO hty hsrc hplain hG hU hvs hbs hsolQR hw ⟨hcalls, hvars⟩⟩
 
@@ -1301,9 +1301,9 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         ∀ q ∈ lamCodeFailsOf R r L, q.FailsIn G O (linkProgram R r L) (dataOf r) (sigsR r) M) →
     (∀ M, VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (Env.Env [] bs) M →
-      Inox.TypedTerms.RefsHold (dataOf r) O R.program (L.sig R).cmap
+      FnRefsOk (dataOf r) O R.program (L.sig R).cmap
         (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M
-        (lamRefs R r L)) →
+        (lamRefsD R r L)) →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       ¬ Satisfies M r.base) :
@@ -1745,7 +1745,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     rcases List.mem_append.mp hc with hc | hc
     · exact typedAppsX_hold hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hJ
         (codeFailTerms_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1 hEnv hM.1.2.1 htot hJ)
-        (hLr M hM.1.2.1) hK c hc
+        (hLr M hM.1.2.1).refs hK c hc
     rcases List.mem_append.mp hc with hc | hc
     · have hE := defClauses_hold hO hty hS_sig hP hctx hJ (valuesOf R r L).2
       rcases List.mem_append.mp hc with hc | hc
@@ -1808,11 +1808,14 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
   obtain ⟨M1, hA1, hsat1, hQ⟩ :=
     Inox.Rules.exists_silent hA hsat fun p hp => (List.mem_filter.mp hp).2
   obtain ⟨M', hA', hK, hsat', hQ'⟩ := wits_model hO hTW (dataOk_of_check hsrc'.1.1.1.1) hTr.typed
-    (ws := witCands R r L (witNames r) (typedRefs R r L ++ lamRefs R r L)) (fun w hw M hM _ =>
-      (List.mem_append.mp (witCands_mem w hw)).elim
-        (Inox.TypedTerms.queryRefs_hold (tot := R.total) hO hTW
-          (fun h => by simp [Inox.Semantics.partialFns, h]) hTV hM.2.1 _ _)
-        (hLr M hM.2.1 _)) hA1 hsat1 hQ
+    (ws := witCands R r L (witNames r) (witTerms R r L)) (fun w hw M hM _ hok => by
+      obtain ⟨p, hp, ht, hd⟩ := witCands_mem w hw
+      rcases List.mem_append.mp hp with hp | hp
+      · obtain ⟨t, htm, rfl⟩ := List.mem_map.mp hp
+        exact Inox.TypedTerms.witRef_of_ref hTW hok hd (ht ▸ Inox.TypedTerms.queryRefs_hold
+          (tot := R.total) hO hTW (fun h => by simp [Inox.Semantics.partialFns, h]) hTV hM.2.1 _ _
+          htm)
+      · exact (hLr M hM.2.1).wit hTW hok hp ht hd) hA1 hsat1 hQ
   exact Inox.Rules.no_agreeing_model_of_rulesITK_nf sound hO hTQ hty hS_sig hP hEnv
     hAccept hassums hcheck htrust hapart hin rfl rfl hbase hE hEB halls hcx rfl rfl hqs
     (fun _ => rfl) hbound (fun ht => Inox.AdtTypings.adtOkNF_of_adtOk (hAdt ht)) (K := K)

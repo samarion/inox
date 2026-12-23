@@ -445,10 +445,6 @@ section Build
 variable [FunTyping] {c : BuildSig} {O : Oracle} {P : Program} {C : Codes} {CT : DCodes}
   {M : SmtModel}
 
-/-- What a kind that `kd` gives says: the expression has a value of it. -/
-def KindsOk (O : Oracle) (P : Program) (kd : List (Id × SK) → Expr → Option SK) : Prop :=
-  ∀ Γ e k env, kd Γ e = some k → EnvK Γ env → ∃ v, Evs O P env e v ∧ k.has v
-
 /-- The conditions of `predAlts` are sound where those under them are. -/
 theorem predAlts_ok (hO : O.Sound) (hTW : O.TypingWF P)
     (hpr : PredEvalOk c.data O P c.names C CT M c.pr) {kd : List (Id × SK) → Expr → Option SK}
@@ -504,6 +500,7 @@ theorem buildU_ok (hO : O.Sound)
       G g = some (typingGB (opn g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C)
+    (hsy : Inox.TypedTerms.FnSymOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT CF opn)
     (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) : ∀ n,
     RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (buildU c kd n) ∧
@@ -529,7 +526,7 @@ theorem buildU_ok (hO : O.Sound)
         (buildU c kd (n + 1)) := by
       intro full tenv ctx bs z k T A L hc hz hL0
       rcases List.mem_append.mp hL0 with hL | hL
-      · exact symAlts_ok hO hTW hD hG hle hcmp hup hcalls hz hL
+      · exact symAlts_ok hO hTW hD hG hle hcmp hup hsy hcalls hz hL
       · exact ih.2 _ _ _ _ _ _ _ _ _ hc hz hL
     exact ⟨h1, hstep h1⟩
 
@@ -570,7 +567,7 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
     kindU_ok hO hRsp hTW hit (fkOf_ok false _) 32 h hE
   exact altsClauses_sound (c := linkBuild R r L) hty hw hS
     (buildU_ok (c := linkBuild R r L) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts
+      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts
       (hM.1 1) 12).2 hG (fun _ h => fnCodes_none h)
     (fun _ _ _ _ _ => mng_ty) (hM.1 1) ks
 

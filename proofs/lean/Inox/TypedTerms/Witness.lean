@@ -84,6 +84,8 @@ structure ArgWit where
   t : TRef
   T : Ty
   xs : List ArgConst
+  /-- the applications of the function value have values (`AppsDet`) -/
+  det : Bool := false
 
 /-- The parameters of the type of `w`. -/
 def ArgWit.ps (w : ArgWit) : List Param := ((fnParts w.T).map (·.1)).getD []
@@ -145,12 +147,20 @@ of its type. -/
 def WitOk (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (M : SmtModel) (w : ArgWit) : Prop :=
   ∃ f f', HoldsAt D O Ps K C CT M (.Env [] []) w.t.z w.t.k (erase w.T) w.t.A f f' ∧
+    (w.det = true → AppsDet O Ps f (erase_params w.ps)) ∧
     ((__smtx_model_eval M w.con = .Boolean false ∧
         ¬O.DetC QEquiv.SQ (.has_type Ps (.Env [] []) f w.T) false) ∨
       __smtx_model_eval M w.con = .Boolean true ∧ ∃ vs, vs.length = w.ps.length ∧
         CtxOk D O Ps K C CT M [] (argCtx D [] w.ps w.xs) (bindArgs w.ps vs []) ∧
         FailsAt O Ps f vs fun r =>
           O.has_type Ps (.Env [] (if w.dep then bindArgs w.ps vs [] else [])) r w.U = true)
+
+/-- The term of `w` holds a function value of the erasure of its type, whose applications have values
+where `w` says so. -/
+def WitRef (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
+    (M : SmtModel) (w : ArgWit) : Prop :=
+  ∃ f f', HoldsAt D O Ps K C CT M (.Env [] []) w.t.z w.t.k (erase w.T) w.t.A f f' ∧
+    (w.det = true → AppsDet O Ps f (erase_params w.ps))
 
 /-- What `low` says of a type, a kind and a type of the query: the values of the type have
 lowerings of them. -/
@@ -175,7 +185,7 @@ theorem witRefs_hold {w : ArgWit} (h : WitOk D O Ps K C CT M w) :
   intro G r hr
   obtain ⟨r, hr, he⟩ := List.mem_map.mp hr
   cases he
-  obtain ⟨-, -, -, ⟨hc, -⟩ | ⟨-, vs, -, hctx, -⟩⟩ := h
+  obtain ⟨-, -, -, -, ⟨hc, -⟩ | ⟨-, vs, -, hctx, -⟩⟩ := h
   · refine .inl ⟨_, List.mem_singleton.mpr rfl, ?_⟩
     simp only [__smtx_model_eval, ArgWit.con] at hc ⊢
     rw [hc]; rfl
@@ -265,14 +275,23 @@ theorem WitOk.keeps {w : ArgWit} {s : native_String} {S : SmtType} (hf : w.free 
         rcases List.mem_cons.mp hc with rfl | hc
         · exact mentions_other (ha _ List.mem_cons_self) _ _
         · exact h c hc
-  rintro M u ⟨f, f', hf, h⟩
+  rintro M u ⟨f, f', hf, hd, h⟩
   have he : __smtx_model_eval (setConst s S M u) w.con = __smtx_model_eval M w.con :=
     eval_setConst hs M u _ (mentions_other (hc _ List.mem_cons_self) _ _)
-  refine ⟨f, f', hf.setConst hs hz, ?_⟩
+  refine ⟨f, f', hf.setConst hs hz, hd, ?_⟩
   rw [he]
   refine h.imp id fun ⟨h1, vs, h2, h3, h4⟩ => ⟨h1, vs, h2, h3.setConst hs ?_, h4⟩
   exact hctx (fun _ h => absurd h List.not_mem_nil) fun a ha =>
     hc (a.1, trT D a.2.2) (List.mem_cons_of_mem _ (List.mem_map_of_mem ha))
+
+/-- `WitRef` of a term that holds a value of its type. -/
+theorem witRef_of_ref {PW : Program} (hTW : O.TypingWF PW) {low : Ty → LK → Ty → Bool} {w : ArgWit}
+    (hok : w.ok D low = true) (hd : w.det = false) {M : SmtModel}
+    (h : RefHold D O Ps K C CT M w.t) : WitRef D O Ps K C CT M w := by
+  simp only [ArgWit.ok, Bool.and_eq_true] at hok
+  obtain ⟨bs, -, f, f', he, hA, ⟨hft, hfk⟩, hfc⟩ := h
+  rw [has_type_sameClosed hTW hok.1.1.1.1.1.2 bs []] at hft
+  exact ⟨f, f', ⟨he, hA, ⟨hft, hfk⟩, hfc⟩, fun h => by rw [hd] at h; cases h⟩
 
 /-- A model takes the arguments of `w` where Inox determines that the function value isn't of its
 type, and what its other constants say (`Good`) stays. -/
@@ -280,20 +299,17 @@ theorem choose_witness (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD :
     {low : Ty → LK → Ty → Bool} (hlow : LowOk D O Ps K C CT low) {w : ArgWit}
     (hok : w.ok D low = true) {Good : SmtModel → Prop}
     (hkeep : ∀ p ∈ w.consts D, Keeps Good p.1 p.2)
-    {M : SmtModel} (hw : model_wf M) (hg : Good M) (ht : RefHold D O Ps K C CT M w.t) :
+    {M : SmtModel} (hw : model_wf M) (hg : Good M) (ht : WitRef D O Ps K C CT M w) :
     ∃ M', Good M' ∧ model_wf M' ∧ WitOk D O Ps K C CT M' w := by
   simp only [ArgWit.ok, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, List.all_eq_true,
     Bool.not_eq_true'] at hok
   obtain ⟨⟨⟨⟨⟨⟨hT, hsame⟩, hctx⟩, hlen⟩, hnd⟩, hfresh⟩, hk⟩ := hok
   have hT := ArgWit.parts hT
-  obtain ⟨bs, -, f, f', he, hA, ⟨hft, hfk⟩, hfc⟩ := ht
-  rw [has_type_sameClosed hTW hsame bs []] at hft
+  obtain ⟨f, f', hf, happ⟩ := ht
   have hc := hfresh _ List.mem_cons_self
   simp only [ArgWit.consts, List.map_cons, List.nodup_cons] at hnd
-  have hf : HoldsAt D O Ps K C CT M (.Env [] []) w.t.z w.t.k (erase w.T) w.t.A f f' :=
-    ⟨he, hA, ⟨hft, hfk⟩, hfc⟩
   by_cases hdet : O.DetC QEquiv.SQ (.has_type Ps (.Env [] []) f w.T) false
-  · obtain ⟨vs, hvs, hfail⟩ := type_witness hO hTW hT hft hdet
+  · obtain ⟨vs, hvs, hfail⟩ := type_witness hO hTW hT hf.2.2.1.1 hdet
     -- first the constant that says that the typing fails, then the arguments
     obtain ⟨M', ⟨h1, h2, h3⟩, h4, h5, h6⟩ := choose_args hD hlow
       (Good := fun M => Good M ∧ __smtx_model_eval M w.con = .Boolean true ∧
@@ -312,9 +328,9 @@ theorem choose_witness (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD :
         exact h ▸ List.mem_map_of_mem (f := Prod.fst)
           (List.mem_map_of_mem (f := fun a : ArgConst => (a.1, trT D a.2.2)) ha))
       ⟨hkeep _ List.mem_cons_self M _ hg, eval_setConst_self M _, hf.setConst hc.1 hc.2⟩
-    exact ⟨M', h1, h4, f, f', h3, .inr ⟨h2, vs, h5, h6, hfail⟩⟩
+    exact ⟨M', h1, h4, f, f', h3, happ, .inr ⟨h2, vs, h5, h6, hfail⟩⟩
   · exact ⟨setConst w.c .Bool M (.Boolean false), hkeep _ List.mem_cons_self M _ hg,
-      wf_setConst_bool hw false, f, f', hf.setConst hc.1 hc.2, .inl ⟨eval_setConst_self M _, hdet⟩⟩
+      wf_setConst_bool hw false, f, f', hf.setConst hc.1 hc.2, happ, .inl ⟨eval_setConst_self M _, hdet⟩⟩
 
 /-- A model takes the arguments of each of `ws` where Inox determines that its function value isn't
 of its type, and what `Good` says stays. -/
@@ -323,7 +339,7 @@ theorem choose_witnesses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD
     ∀ {ws : List ArgWit}, (∀ w ∈ ws, w.ok D low = true) →
       ws.Pairwise (fun w w' => (w.consts D).all (fun p => w'.free D p.1 p.2) = true) →
       (∀ w ∈ ws, ∀ p ∈ w.consts D, Keeps Good p.1 p.2) →
-      (∀ w ∈ ws, ∀ M, Good M → model_wf M → RefHold D O Ps K C CT M w.t) →
+      (∀ w ∈ ws, ∀ M, Good M → model_wf M → WitRef D O Ps K C CT M w) →
       ∀ {M : SmtModel}, model_wf M → Good M →
       ∃ M', Good M' ∧ model_wf M' ∧ ∀ w ∈ ws, WitOk D O Ps K C CT M' w
   | [], _, _, _, _, M, hw, hg => ⟨M, hg, hw, fun _ h => absurd h List.not_mem_nil⟩
@@ -367,7 +383,7 @@ theorem witTyping_hold (hty : LogosTyping) (hw : model_wf M) {G : Graph} {P : Pr
     (hcalls : CallsOk G O P D S 1 M) {w : ArgWit} (h : WitOk D O Ps K C CT M w) :
     ∀ c ∈ witTyping D S tys ok w, __smtx_model_eval M c = .Boolean true := by
   intro c hm
-  obtain ⟨f, f', ⟨he, hA, hT, hvc⟩, h⟩ := h
+  obtain ⟨f, f', ⟨he, hA, hT, hvc⟩, -, h⟩ := h
   obtain ⟨⟨g, k0, T0⟩, -, hm⟩ := List.mem_filterMap.mp hm
   simp only at hm
   split at hm
