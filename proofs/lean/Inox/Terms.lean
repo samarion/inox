@@ -3049,7 +3049,9 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let given := given0
     let lams := lambdas0.map ({ · with tuples := tups, fns := fns })
     let copies := lambdaCopies base lams ++ if checked.lambdaDecls.isEmpty then
-      instanceCopies base eqs lams fresh facts else []
+      -- (the constants of the instances of typings are defined where these are unfolded)
+      instanceCopies base eqs lams fresh ((facts.zip (factKinds checked counts ruleTerms
+        (fresh ++ fresh0))).filterMap fun (t, k, _) => if k.startsWith "Unfold" then none else some t) else []
     let tried :=
       let fresh' := unconstrained eqs base fresh defs facts defd given ++ fresh
       addDefinitions eqs base fresh' (defs ++ copies ++ unreachedDefs fresh' defs unreached)
