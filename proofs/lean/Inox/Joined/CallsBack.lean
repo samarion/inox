@@ -81,7 +81,7 @@ theorem codes_halt (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
         VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs vs'
           (linkCT O (linkCd O R.program) R L) →
         ∃ gg, G g = some gg ∧ ∀ q, gg (.IntV j :: vs') = .Ok q →
-          ∃ n, unintEvalAt O R.program n (L.fn f) ((L.θs.lookup f).getD []) vs ≠ .OutOfFuel := by
+          ∃ n, unintEvalAt noGraph O R.program n (L.fn f) ((L.θs.lookup f).getD []) vs ≠ .OutOfFuel := by
   obtain ⟨⟨f', tps, T⟩, hfd⟩ := (hL.codes f c g (Inox.Lowered.mem_of_lookup hc) hg).1
   obtain ⟨gc, j, hgc, hj, hcase⟩ :=
     (hL.codes f c g (Inox.Lowered.mem_of_lookup hc) hg).2 f' tps T hfd
