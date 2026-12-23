@@ -95,19 +95,27 @@ termination_by e
 decreasing_by all_goals simp_wf <;> omega
 
 /-- **Functions with type parameters whose bags mention them**: a function of the coverage with type
-parameters, as `funFitsP` asks but `polyPlain`, whose body makes a bag literal of the elements of each of
-its type parameters (`litAt`), has no gaps (`gapFree`), and whose types of parameters don't mention the
-datatype of the encoder. -/
+parameters, as `funFitsP` asks but `polyPlain`, whose body has no gaps (`gapFree`), and whose types of
+parameters don't mention the datatype of the encoder. -/
 def polyLits (C : Coverage) : FunDef → Bool
   | .FunDef g tparams _ pts r body =>
     polyOk C && polyOf C g == some tparams && !polyPlain C g && polyTotal C g && decide tparams.Nodup &&
       C.sig.funsAt.all (fun e => e.1 != g) && bagsInL C tparams pts && bagsIn C tparams r &&
-      tparams.all (fun a => litAt a body) && gapFree C.names (KC C) body && noBags C.names pts &&
+      gapFree C.names (KC C) body && noBags C.names pts &&
       match tparamElems C tparams with
       | some js => match C.sig.sig.funs g js, pkinds C [] pts, pkind C [] r with
         | some (ks, k), some ks', some k' => kindsEq ks ks' && kindEq k k'
         | _, _, _ => false
       | none => false
+
+/-- Whether the body of a function makes a bag literal of the elements of each of its type parameters
+(`litAt`). -/
+def polyLitsAt : FunDef → Bool
+  | .FunDef _ tparams _ _ _ body => tparams.all fun a => litAt a body
+
+/-- **The functions with type parameters whose bags mention them make bags of each of them**: the
+typing of their instances then gives the encoder their type arguments (`callFit_inst`). -/
+def litsCheck (C : Coverage) (R0 : InputRead) : Bool := R0.funs.all fun d => funFitsP C d || polyLitsAt d
 
 /-- A function of the input fits as `funFitsP` asks, or as `polyLits` asks. -/
 def funFitsQ (C : Coverage) (d : FunDef) : Bool := funFitsP C d || polyLits C d
@@ -166,8 +174,9 @@ theorem elemTys_bagOf : ∀ {tps : List Ty}, (∀ t ∈ tps, elemsAt C (bagOf C 
 /-- **The calls of the instances of the input** are in `sigOf C`, for the functions of `funFitsQ`, at
 the calls that the encoder takes. -/
 theorem callFit_inst (hel : elemsOk C.plain = true) (hfb : fitBase C R0 = true)
-    (hfun : R0.funs.all (funFitsQ C) = true) (hpl : plainCheck C.names R0 = true) (hdc : declCheck R0 = true)
-    (hUD : UnintDecl C R0) {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) : CallFit C gt := by
+    (hfun : R0.funs.all (funFitsQ C) = true) (hlc : litsCheck C R0 = true) (hpl : plainCheck C.names R0 = true)
+    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
+    CallFit C gt := by
   intro g tps nm itps ts u hc hfi
   obtain ⟨hm, us, ts', u', he, hkey⟩ := find_instance_mem hfi
   cases he
@@ -179,12 +188,17 @@ theorem callFit_inst (hel : elemsOk C.plain = true) (hfb : fitBase C R0 = true)
   cases hfd
   have hfq := List.all_eq_true.1 hfun _ hmf
   simp only [funFitsQ, Bool.or_eq_true] at hfq
+  have hla := List.all_eq_true.1 hlc _ hmf
+  simp only [Bool.or_eq_true] at hla
   rcases hfq with hfp | hfq
   · exact .inr (callFit_at hgt (fnFit_poly fun _ _ _ _ _ hl' => by rw [hl] at hl'; cases hl'; exact hfp) hfi)
-  refine .inl ?_
   simp only [polyLits, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true,
     Bool.not_eq_true'] at hfq
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hpo, hpf⟩, hpp⟩, hpt⟩, hnd⟩, -⟩, hbp⟩, hbr⟩, hlit⟩, hgf⟩, hnp⟩, hfi'⟩ := hfq
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hpo, hpf⟩, hpp⟩, hpt⟩, hnd⟩, -⟩, hbp⟩, hbr⟩, hgf⟩, hnp⟩, hfi'⟩ := hfq
+  rcases hla with hfp | hlit
+  · exact .inr (callFit_at hgt (fnFit_poly fun _ _ _ _ _ hl' => by rw [hl] at hl'; cases hl'; exact hfp) hfi)
+  simp only [polyLitsAt, List.all_eq_true] at hlit
+  refine .inl ?_
   have hfit := polyOk_fit hpo
   rcases polyOk_gen hel hpo hpf with hn | ⟨js, ks, k, c, ps, b, b', hP⟩
   · simp only [hn] at hfi'
@@ -257,18 +271,18 @@ theorem callFit_inst (hel : elemsOk C.plain = true) (hfb : fitBase C R0 = true)
   rw [h1, h2]
 
 /-- **`Fit` with functions with type parameters whose bags mention them.** -/
-theorem fit_of_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true)
+theorem fit_of_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hlc : litsCheck C R0 = true)
     (hpl : plainCheck C.names R0 = true) (hdc : declCheck R0 = true) (hU : UnintDecl C R0)
     {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitCheckQ, Bool.and_eq_true] at hf
-  exact fit_of_with hel hf.1.1 (invFit_of hf.2) (callFit_inst hel hf.1.1 hf.1.2 hpl hdc hU hgt)
+  exact fit_of_with hel hf.1.1 (invFit_of hf.2) (callFit_inst hel hf.1.1 hf.1.2 hlc hpl hdc hU hgt)
     (ucallFit_of hU (instDecl_of_all hgt))
 
 /-- **`FitAll` with functions with type parameters whose bags mention them.** -/
-theorem fitAll_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true)
+theorem fitAll_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hlc : litsCheck C R0 = true)
     (hpl : plainCheck C.names R0 = true) (hdc : declCheck R0 = true) (hU : UnintDecl C R0) : FitAll C R0 :=
-  fun _ hgt => fit_of_polyQ hel hf hpl hdc hU hgt
+  fun _ hgt => fit_of_polyQ hel hf hlc hpl hdc hU hgt
 
 theorem fitBase_of_Q (hf : fitCheckQ C R0 = true) : fitBase C R0 = true := by
   simp only [fitCheckQ, Bool.and_eq_true] at hf; exact hf.1.1

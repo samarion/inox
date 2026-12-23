@@ -51,7 +51,10 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
     (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) : List (String × Bool) :=
   [("the encoded input is the encoding of the input", coverCheck L C R0 Re),
     ("the elements of bags are those of the coverage", sigOfCheck C),
-    ("the definitions fit the coverage", fitCheckP C R0),
+    ("the definitions fit the coverage", fitCheckQ C R0),
+    ("the generic functions whose bags mention their type parameters make bags of each of them", litsCheck C R0),
+    ("no values of functions next to generic functions whose bags mention their type parameters",
+      valsPlainCheck C),
     ("the compared functions are of types of the input", fnKindsDeclaredCheck C R0),
     ("the input doesn't use the datatype of the encoder", plainCheck C.names R0),
     ("the sorts have the type parameters of the coverage", sortArityCheck C R0),
@@ -99,7 +102,9 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
     (es : List LamEntry) (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) : Prop where
   cover : coverCheck L C R0 Re = true
   sig : sigOfCheck C = true
-  fit : fitCheckP C R0 = true
+  fit : fitCheckQ C R0 = true
+  lits : litsCheck C R0 = true
+  vals : valsPlainCheck C = true
   fnDeclared : fnKindsDeclaredCheck C R0 = true
   plain : plainCheck C.names R0 = true
   arity : sortArityCheck C R0 = true
@@ -130,8 +135,10 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
 theorem checkFns_sound (h : checkFns L C lams es G0 LC R0 Re = true) : FnsChecked L C lams es G0 LC R0 Re := by
   simp only [checkFns, fnsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, hu1, hu2, hu3, hu4, h4, h5, h6, hvf, h7, h8, h9, h10, hfs, hls, hlp⟩ := h
-  refine ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, hu1, hu2, hu3, hu4, h4, h5, h6, hvf, h7, fun e => h8 ?_, h9, h10, hfs, hls, hlp⟩
+  obtain ⟨h1, h2, h3, hlc, hvc, hfd, hpl, har, hd, hb, hef, hpf, hu1, hu2, hu3, hu4, h4, h5, h6, hvf, h7, h8, h9, h10, hfs, hls,
+    hlp⟩ := h
+  refine ⟨h1, h2, h3, hlc, hvc, hfd, hpl, har, hd, hb, hef, hpf, hu1, hu2, hu3, hu4, h4, h5, h6, hvf, h7, fun e => h8 ?_, h9, h10,
+    hfs, hls, hlp⟩
   simp only [InputRead.program, Program.Program.injEq] at e
   rw [e.2.1]
 
@@ -179,14 +186,14 @@ theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hGe := instsHold_of_rel
     (interped_out hia H.bags H.prog H.eqFns H.declared hUD hEn H.unintDecl hmc hIF) H.instsLamsE
   have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO hTW0 hok H.cover (.of_eq hi) H.sig
-    (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit H.plain H.arity H.declared hUD hIF H.bags H.prog H.eqFns
+    (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit H.lits H.vals H.plain H.arity H.declared hUD hIF H.bags H.prog H.eqFns
     fun _ hgt => lamsEnc_of_checks hO hTW hok H.cover (.of_eq hi) H.sig (plainCheck_sort H.plain) H.bags H.prog H.eqFns hGi hGe H.lams
       H.lamsPoly hLS hL hgt
   exact no_solution_fns hO hTW hR hE hTW0 hTWF hok H.cover (.of_eq hi) (by rw [hi]; exact H.merges)
-    (fitAll_poly (by
+    (fitAll_polyQ (by
       have h := H.cover
       simp only [coverCheck, Bool.and_eq_true] at h
-      exact h.1.1.1.1.1.1.1.2) H.fit hUD) H.sig
+      exact h.1.1.1.1.1.1.1.2) H.fit H.lits H.plain H.declared hUD) H.sig
     (unintsAt_nil H.unint) H.ne H.total hf (sigOfCheck_sound H.sig).1 H.own H.elems hk hp H.fns H.fnSorts H.varFns hin hno
 
 end

@@ -75,7 +75,8 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : La
     simp only [lamsPolyCheck, lamPolyCheck, lamCheckC, lamTypedCheck, t]
   have hv : varSortsCheck C ({ R0 with interps := is } : InputRead).program Re.program =
       varSortsCheck C R0.program Re.program := by unfold varSortsCheck; rfl
-  have h1 : fitCheckP C { R0 with interps := is } = fitCheckP C R0 := rfl
+  have h1 : fitCheckQ C { R0 with interps := is } = fitCheckQ C R0 := rfl
+  have h1l : litsCheck C { R0 with interps := is } = litsCheck C R0 := rfl
   have h2 : fnKindsDeclaredCheck C { R0 with interps := is } = fnKindsDeclaredCheck C R0 := rfl
   have h3 : plainCheck C.names { R0 with interps := is } = plainCheck C.names R0 := rfl
   have h4 : sortArityCheck C { R0 with interps := is } = sortArityCheck C R0 := rfl
@@ -127,7 +128,7 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : La
   have h10 : ∀ F, unintInterpsCheck C F { R0 with interps := is } Re = unintInterpsCheck C F R0 Re :=
     fun _ => rfl
   unfold checkVars varsChecks
-  rw [hc, u5, u6, hl, hp, hv, h11, h1, h2, h3, h4, h5, h6, u1, u2, i, u3, u4, h7, h8, h9, h10]
+  rw [hc, u5, u6, hl, hp, hv, h11, h1, h1l, h2, h3, h4, h5, h6, u1, u2, i, u3, u4, h7, h8, h9, h10]
 
 /-- `checkVars` doesn't read the interpretations of the encoded input. -/
 theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : LamsCert)

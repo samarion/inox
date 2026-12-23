@@ -1773,7 +1773,7 @@ theorem callOk_of_vals (h : valsPlainCheck C = true) (hne : C.fnKinds ≠ []) (g
       · cases hp
       · next hne' =>
         have := h _ (lookup_mem hl)
-        simp only [Bool.or_eq_true, List.isEmpty_iff] at this hne'
+        simp only [List.isEmpty_iff] at this hne'
         exact this.resolve_left hne'
     · cases hp
 
