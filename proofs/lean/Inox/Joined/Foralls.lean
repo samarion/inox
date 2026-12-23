@@ -6425,12 +6425,69 @@ def truthVarOf (R : InputRead) (r : TermSteps) (L : Link) (e e' : Expr) : Bool :
   | .Variable y => (L.truth R r y).any (exprEq 1000 e)
   | _ => false
 
+/-- The context under a quantifier of the parameters `ps`, which the query has under the names `xs'`, at
+the kinds `ks`: the parameters are of their types, those that `dt` tells (`declTy`), but for those of
+function values, whose kinds tell their types. -/
+def LetCtx.under (dt : List (Id × Ty) → (Id → Option Ty) → Id → Option Ty) (c : LetCtx) (ps : List Param) (xs' : List Id) (ks : List LK) :
+    LetCtx :=
+  ⟨forallsCtx c.Γ (param_ids ps) xs' ks,
+    fun x => (dt (declParams ps) c.Δ x).filter fun T => (((declParams ps).lookup x).isNone || !isFnTy T),
+    false⟩
+
+/-- The conclusion of an implication, or the expression itself. -/
+def concl : Expr → Expr
+  | .Implies _ b => b
+  | b => b
+
+/-- The quantifier `e` of the input, whose body is a proposition, is lowered to the assumption `e'`
+of a quantifier of the query, over the sorts that the types of its parameters are lowered to, under the guards that
+`guardedParams` gives (`lowerForallG`), where the body is lowered to a Boolean expression that holds where
+it does (`plow`, in the context under the parameters, with the quantifiers of fewer levels). The
+parameters have names that no other variable of the query has. -/
+def lowerForallP (S : LSig) (dt : List (Id × Ty) → (Id → Option Ty) → Id → Option Ty)
+    (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
+    (ge fe : Ty → Option (Ty × LK)) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
+    (plow : (LetCtx → Expr → Expr → Bool) → LetCtx → Expr → Expr → Bool) :
+    Nat → LetCtx → Expr → Expr → Bool
+  | n + 1, c, .Forall ps b, .PropAssume (.Forall ps' e') (.BooleanLiteral true) =>
+    S.urefs.isEmpty && S.tenv.isEmpty && Inox.FMono.propForm b &&
+      match guardedParams S M tys ge fe (guardCalls 100 (.Forall ps' e')) ps (param_ids ps') with
+      | some (qs', ks, gs) =>
+        let g := guardsE (param_ids qs') gs
+        let b' := if g.isEmpty then e' else concl e'
+        decide (param_ids qs').Nodup && (param_ids qs').all (fun x => (Γt.lookup x).isNone) &&
+          Inox.Lowered.exprEq 1000 (.Forall ps' e') (.Forall qs' (underGuards g b')) &&
+          !Inox.Bridge.hasFnEq D Sq Γt b' && evalShape true b' &&
+          plow (lowerForallP S dt M tys ge fe D Sq Γt plow n) (c.under dt ps (param_ids qs') ks) b b'
+      | none => false
+  | _, _, _, _ => false
+
+/-- Whether the proposition `q`, in the context `c` of the parameters of quantifiers, is lowered to `q'`,
+which holds where `q` does (`plowP`): its Boolean expressions by `lowersCheck`, and its quantifiers by
+`A`. -/
+def plowIn (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx → Expr → Expr → Bool) (c : LetCtx)
+    (q q' : Expr) : Bool :=
+  let S := L.sig R
+  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let D := dataOf r
+  let Fk := fun (c : LetCtx) a a' k => R.extEq && fkR S R L false D (sigsR r) Γt c.Γ c.Δ a a' k
+  plowP S (letCtx S D (sigsR r) Γt)
+    (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim || A c e e')
+    (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim)
+    (boolExpr R.funs) (fun _ => false) Fk Fk 1000 c q q'
+
+/-- `lowerForallP` of the quantifiers of the link, whose bodies `plowIn` lowers. -/
+def quantProp (R : InputRead) (r : TermSteps) (L : Link) (c : LetCtx) (e e' : Expr) : Bool :=
+  lowerForallP (L.sig R) (declTy R.program) (lowM R r L) L.tys (L.guardElem R r) (L.freeElem R r) (dataOf r) (sigsR r)
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (plowIn R r L) 5 c e e'
+
 /-- Whether the proposition `q` of the input is lowered to `q'`, which holds where `q` does
 (`plowP`): its Boolean expressions as the other constraints are (`holdsCheck`), its quantifiers
 that hold as those of the first constraint (`lowerQuant`), its negated
 quantifiers at their witnesses (`falseQ`), those that a variable of the query stands for the truth
-of as that variable (`truthVarOf`), and those under bindings, where the constraints of the
-input say nothing of the variables, by `lowersCheck`. -/
+of as that variable (`truthVarOf`), those whose bodies are propositions by `quantProp`, and Boolean
+expressions under bindings, where the constraints of the input say nothing of the variables, by
+`lowersCheck`. -/
 def plowR (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
   let S := L.sig R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
@@ -6440,8 +6497,8 @@ def plowR (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
   plowP S (letCtx S D (sigsR r) Γt) (fun c e e' => if c.top then
         holdsCheck S (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) R.heldFacts (L.wits R)
           L.ω (Link.exs R) 1000 e (lamSub L e') || lowerQuant R r L (lowM R r L) e e' ||
-          truthVarOf R r L e e'
-      else lowersCheck S 1000 c.Γ e (lamSub L e') .prim)
+          truthVarOf R r L e e' || quantProp R r L c e e'
+      else lowersCheck S 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e')
     (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim || c.top && truthVarOf R r L e e' ||
       c.top && (Link.exs R).any (exprEq 1000 e) &&
       falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&

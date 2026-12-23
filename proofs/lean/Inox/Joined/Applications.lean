@@ -48,6 +48,7 @@ import Inox.Joined.GuardLink
 import Inox.Joined.TypingGraphTy
 import Inox.Joined.QueryGuards
 import Inox.Joined.ForallTyped
+import Inox.Joined.ForallProps
 import Inox.Joined.SetGuard
 import Inox.Joined.ElemGuard
 import Inox.Joined.TupleGuard
@@ -11225,7 +11226,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       data_param_up hO hTW hU hWF hWW hk E' hE w
     refine ⟨T', rfl, fun E' w => ⟨(hp (E := .Env [] []) E' rfl w).1, fun hw => ?_⟩⟩
     exact ⟨true, rfl, fun _ E hE => ((hp E' hE w).2 hw).imp fun u h =>
-      ⟨hTW.not_false (q := .has_type R.program E u T) h.1, h.2⟩⟩
+      ⟨hTW.not_false (q := .has_type R.program E u T) h.1, h.2.1, h.2.2, fun _ => h.1⟩⟩
   case h_1 y g0 hγ =>
   have hq := List.find?_some hγ
   simp only [Bool.and_eq_true] at hq
@@ -11278,7 +11279,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
             (E' := vars) hcl)))
     refine ⟨_, ht', ?_⟩
     cases hgf : (L.sig R).gfn T with
-    | none => exact ⟨.any _, vk_any.mpr (.code hj' hB')⟩
+    | none => exact ⟨.any _, vk_any.mpr (.code hj' hB'), fun h => by rw [hfn] at h; cases h⟩
     | some g =>
     simp only [Link.sig] at hgf
     split at hgf
@@ -11299,7 +11300,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
         exact ht0.elim (fun h => has_type_erase_isFn hO hTW hfn (fnOk_spec (by simpa using hTot)
           ((loose_erase he).symm.trans hlo)) h E)
           fun h => has_type_erase_env hTW h.2.1),
-      vk_code_of hj2 hb2⟩
+      vk_code_of hj2 hb2, fun h => by rw [hfn] at h; cases h⟩
   -- a parameter of a type of tuples
   refine ⟨T', rfl, guardUp_tup hO hTW hD (progData_programWithR _ _ _ _ _)
     (fun g1 k1 T1 hf => hTys _ _ _ _ hf) hg hcl ?_ hs
@@ -15746,6 +15747,99 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨⟨y, T⟩, hyT, rfl⟩ := List.mem_map.mp hzg
         have := List.all_eq_true.mp hfr _ hyT
         simp [hz] at this
+      -- the quantifiers whose bodies are propositions
+      let Good : List Binding → Prop := fun bsX => ∀ y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst,
+        lookup_var bsX y = .Ok (g y)
+      have hQP : QuantsOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)
+          (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) Good (quantProp R r L) := by
+        have hTG := tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT O R.program cd) htys
+        refine lowerForallP_sound hO hTW
+          (fun _ => guardUp_link hO hTW hTQ (dataOk_of_check (by
+            simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hdm hC hrm hrmF hLrefs hTG htys
+            (upOk_sub hUp (M' := lowM R r L) fun m hm => by
+              unfold lowM at hm
+              rw [← hLp0] at hm
+              exact (List.mem_filter.mp hm).1)
+            (fun s Ts s' hm => qdOf_wf hO (dataOk_of_check (by
+              simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs s'
+              (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
+            (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl) rfl rfl)
+          (fun bsX xs ws b2 hgX hb hxs y hy => ?_) ?_ 5
+        · rw [Inox.TypedTerms.lookup_append_env_none hb fun hm => ?_]
+          · exact hgX y hy
+          · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
+            simpa using List.lookup_eq_none_iff.mp (hxs _ hm) p hp
+        intro A hA c vars bsX hgX hcx _ q q' hpl ⟨f0, hf0⟩
+        have hf := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f0 0) q _).ok hf0
+        have hLX : ∀ (B : Int) (c : LetCtx) (vs : List Binding), EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
+            (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B c.Γ (.Env [] vs) (Env.Env [] bsX)
+            (linkCT O cd R L) → ∀ e e' f r', 0 ≤ f →
+            Inox.Lowered.lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim = true →
+            ftruth noGraph O R.program f (.Env [] vs) e = .Ok r' → ∃ N : Int, ∀ m, N ≤ m →
+              feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bsX) e' = .Ok (.BoolV r') := by
+          intro B c vs hE e e' f r' h0 hl hh
+          obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ r' h0 hE hl hh
+          exact ⟨max B' 1, fun m hm' => hσX false bsX (fun h => by cases h) hgX _ _ _
+            (le_trans (le_max_right _ _) hm') (hm m (le_trans (le_max_left _ _) hm'))⟩
+        have hBX : ∀ (c : LetCtx) E, (∃ vs, E = .Env [] vs ∧ CtxOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
+              (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) c vs bsX) →
+            ∀ f0 : Int, ∀ e e', (Inox.Lowered.lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim || A c e e') = true →
+            ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) E e = .Ok true →
+            ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bsX) e' =
+              .Ok (.BoolV true) := by
+          rintro c _ ⟨vs, rfl, hcx⟩ f0 e e' hq hh
+          rcases Bool.or_eq_true_iff.mp hq with hq | hq
+          · obtain ⟨⟨B1, hE⟩, -⟩ := hcx
+            exact hLX B1 c vs hE e e' _ true (le_max_right _ _) hq hh
+          · exact hA c vs bsX hgX hcx e e' hq ⟨_, hh⟩
+        exact (plow_sound (Rel := RelO O R.program (kindTy R L) (XRel O R L))
+          (X := letCtx (L.sig R) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+          (Inv := fun c E => ∃ vs, E = .Env [] vs ∧ CtxOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)
+            (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) c vs bsX)
+          (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, hD⟩ e e' k hk v hv => by
+            subst hE1
+            have hk' := hk.elim id id
+            simp only [Bool.and_eq_true] at hk'
+            have hE : IsExt R.program := by simp [IsExt, InputRead.program, hk'.1]
+            exact fkR_relK hO hTW hEC hE (fun a v h hv => opTyped_tcv hO hTW hE2 hD h hv)
+              (fun a v h hv => hOpX false bsX (fun h => by cases h) hgX B1 c.Γ c.Δ
+              vs a e' k (max f0 0) v (le_max_right _ _) hE2 hD h hv) hk'.2 hv)
+          (fun c E hI => hBX c E hI f0)
+          (fun c E hI a a' ha hh => by
+            obtain ⟨m, hm⟩ := (Inox.FMono.asmC_as_iff hO).mp hh
+            exact hBX c E hI m a a' ha
+              ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) a _).ok hm))
+          (fun _ k v w v' w' a b a' b' m hf hf' hv hw h ha hb => by
+            simp only [Bool.and_eq_true] at hf
+            have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
+            exact extP_kind (L := L) hO hTW hEC hE (extX_link hO hTW hEC hE hC hKp)
+              (fkR_kind hf.2) hv hw h ha hb)
+          (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
+            simp only [Bool.and_eq_true] at hf hf'
+            have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
+            exact extN_kind hO hTW hEC hE (extX_link hO hTW hEC hE hC hKp)
+              (fkR_kind hf.2) (fkR_kind hf'.2) hc hv hw h ha hb)
+          (fun _ e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv))
+          (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, _⟩ e e' hq hh => by
+            subst hE1
+            obtain ⟨N, hm⟩ := hLX B1 c vs hE2 e e' _ false (le_max_right _ _) hq hh
+            exact ⟨N, fun m hm' => nf_of_false (hm m hm')⟩)
+          hO
+          (fun _ k a a' v v' A xs s' m hfk hv hs => by
+            have hfx := hfk.elim id id
+            simp only [Bool.and_eq_true] at hfx
+            exact (extS_link hO hTW hEC (by simp [IsExt, InputRead.program, hfx.1]) hC hKp).mem _ _ _ _ _ _ _ hv hs)
+          (fun _ k a a' A xs s' B ys t' m hfk h1 h2 => by
+            have hfx := hfk.elim id id
+            simp only [Bool.and_eq_true] at hfx
+            exact (extS_link hO hTW hEC (by simp [IsExt, InputRead.program, hfx.1]) hC hKp).sub _ _ _ _ _ _ _ _ h1 h2)
+          Inox.FLocal.asmC_local (fun _ h => by cases h)
+          (fun c E x v c' w ⟨vs, hE1, ⟨B1, hE2⟩, hD⟩ hc hw => by
+            subst hE1
+            obtain ⟨-, h2, h3⟩ := envOk_bind
+              (fun e' k hl => hVal _ B1 c.Γ (.Env [] vs) v e' k _ w hE2 hl hw) hE2 hD hc
+            exact ⟨_, rfl, h2, h3⟩)
+          (fun _ h => Inox.Bridge.boolTyE_iff.mp h) 1000 _ _ ⟨vars, rfl, hcx⟩).1 q q' hpl hf
       -- a context and its environment, outside bindings those of the input
       let Inv : LetCtx → Env → Prop := fun c E => ∃ vs, E = .Env [] vs ∧
         (∃ B', EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (L.sig R).cmap
@@ -15756,22 +15850,27 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             holdsCheck (L.sig R) (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L)
               (if dataLinkCheck R L (linkProgram R r L0) L.sortPairs = true then L.sortPairs else [])
               (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e') ||
-                lowerQuant R r L (lowM R r L) e e' || truthVarOf R r L e e'
-            else lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim) = true →
+                lowerQuant R r L (lowM R r L) e e' || truthVarOf R r L e e' || quantProp R r L c e e'
+            else lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') = true →
           ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) E e = .Ok true →
           ∃ N : Int, ∀ m, N ≤ m →
             feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e' =
               .Ok (.BoolV true) := by
-        rintro c _ ⟨vs, rfl, ⟨B1, hE1⟩, -, ht⟩ f0 e e' hq hh
+        rintro c _ ⟨vs, rfl, ⟨B1, hE1⟩, hΔ, ht⟩ f0 e e' hq hh
+        have hQ' : quantProp R r L c e e' = true → _ := fun h =>
+          hQP c vs bs' hl' ⟨⟨B1, hE1⟩, hΔ⟩ e e' h ⟨_, hh⟩
         split at hq
         · next hct =>
           obtain rfl := ht hct
           simp only [Bool.or_eq_true] at hq
-          rcases hq with (hq | hq) | hq
+          rcases hq with ((hq | hq) | hq) | hq
           · exact hHB f0 e e' hq hh
           · exact hLowE e e' hq ⟨_, hh⟩
           · exact ⟨0, fun m _ => hTvOf e e' true hq ⟨_, hh⟩ m⟩
-        · exact hLS e' (hLow _ _ _ _ e (lamSub L e') _ true (le_max_right _ _) hE1 hq hh)
+          · exact hQ' hq
+        · rcases Bool.or_eq_true_iff.mp hq with hq | hq
+          · exact hLS e' (hLow _ _ _ _ e (lamSub L e') _ true (le_max_right _ _) hE1 hq hh)
+          · exact hQ' hq
       obtain ⟨N, hN⟩ := (plow_sound (Rel := RelO O R.program (kindTy R L) (XRel O R L))
         (X := letCtx (L.sig R) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) (Inv := Inv)
@@ -16558,13 +16657,33 @@ theorem truth_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
 theorem truthVarOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     truthVarOf { R with interps := is } r L = truthVarOf R r L := rfl
 
+theorem fkR_interps (R : InputRead) (is : List Interpretation) (L : Link) (S : LSig) (all : Bool)
+    (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) :
+    fkR S { R with interps := is } L all D Sq Γt = fkR S R L all D Sq Γt := rfl
+
+theorem plowIn_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    plowIn { R with interps := is } r L = plowIn R r L := by
+  funext A c q q'
+  unfold plowIn
+  simp only [sig_interps, fkR_interps]
+
+theorem freeElem_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    L.freeElem { R with interps := is } r = L.freeElem R r := rfl
+
+theorem quantProp_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    quantProp { R with interps := is } r L = quantProp R r L := by
+  funext c e e'
+  unfold quantProp
+  rw [sig_interps, plowIn_interps, lowM_interps, guardElem_interps, freeElem_interps]
+  rfl
+
 theorem plowR_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     plowR { R with interps := is } r L = plowR R r L := by
   funext q q'
   unfold plowR
   simp only [sig_interps, ctx_interps, dlc_interps, lp_interps,
     heldFacts_interps, exs_interps, wits_interps, falseQ_interps, typGuards_interps, guardOkN_interps,
-    truthVarOf_interps, lowerQuant_interps]
+    truthVarOf_interps, lowerQuant_interps, quantProp_interps]
   rfl
 
 theorem plowTo_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
