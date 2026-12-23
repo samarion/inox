@@ -40,6 +40,8 @@ structure EncCfg where
   gen : Id → Bool
   fresh : Expr → Id
   merge : Option Id := none
+  /-- The types of elements whose bags the encoder takes: those with an equality. -/
+  elemOk : Ty → Bool := fun _ => true
 
 mutual
 /-- The kind of the values of a type. -/
@@ -70,6 +72,33 @@ def kindsOf (K : EncCfg) : List Ty → List Kind
 def kindsOfP (K : EncCfg) : List Param → List Kind
   | [] => []
   | .Param _ t :: ps => kindOf K t :: kindsOfP K ps
+end
+
+mutual
+/-- The kinds of types depend only on the bags, the kinds of type parameters and the sorts with
+type arguments of the configuration. -/
+theorem kindOf_congr {K K' : EncCfg} (hb : K.bag = K'.bag) (ht : K.tparam = K'.tparam)
+    (hg : K.gen = K'.gen) : ∀ t, kindOf K t = kindOf K' t
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .PropType => rfl
+  | .TypeParameter _ => by simp only [kindOf, ht]
+  | .TupleType ts => by simp only [kindOf, kindsOf_congr hb ht hg ts]
+  | .SetType t => by simp only [kindOf, kindOf_congr hb ht hg t]
+  | .BagType _ => by simp only [kindOf, hb]
+  | .MapType k v => by simp only [kindOf, kindOf_congr hb ht hg k, kindOf_congr hb ht hg v]
+  | .FunctionType ts t => by simp only [kindOf, kindsOf_congr hb ht hg ts, kindOf_congr hb ht hg t]
+  | .ADTType _ ts => by simp only [kindOf, kindsOf_congr hb ht hg ts, hg]
+  | .RefinementType _ t _ => by simp only [kindOf, kindOf_congr hb ht hg t]
+  | .PiType ps t => by simp only [kindOf, kindsOfP_congr hb ht hg ps, kindOf_congr hb ht hg t]
+  | .SigmaType ps t => by simp only [kindOf, kindsOfP_congr hb ht hg ps, kindOf_congr hb ht hg t]
+theorem kindsOf_congr {K K' : EncCfg} (hb : K.bag = K'.bag) (ht : K.tparam = K'.tparam)
+    (hg : K.gen = K'.gen) : ∀ ts, kindsOf K ts = kindsOf K' ts
+  | [] => rfl
+  | t :: ts => by simp only [kindsOf, kindOf_congr hb ht hg t, kindsOf_congr hb ht hg ts]
+theorem kindsOfP_congr {K K' : EncCfg} (hb : K.bag = K'.bag) (ht : K.tparam = K'.tparam)
+    (hg : K.gen = K'.gen) : ∀ ps, kindsOfP K ps = kindsOfP K' ps
+  | [] => rfl
+  | .Param _ t :: ps => by simp only [kindsOfP, kindOf_congr hb ht hg t, kindsOfP_congr hb ht hg ps]
 end
 
 mutual
@@ -287,7 +316,9 @@ noncomputable def enc (ctx : List Param) : Expr → Expr
       [.IntegerLiteral 0, treeOf N (enc ctx b),
         .ADT N.elem [encTy N (bagElemTy K P gt sub ctx b)] [enc ctx e, .IntegerLiteral 1]]]
   | .MultiplicityInBag e b =>
-    .FunctionInvocation N.get [encTy N (bagElemTy K P gt sub ctx b)] [treeOf N (enc ctx b), enc ctx e]
+    .Let (K.fresh (enc ctx b)) (enc ctx e)
+      (.FunctionInvocation N.get [encTy N (bagElemTy K P gt sub ctx b)]
+        [treeOf N (enc ctx b), .Variable (K.fresh (enc ctx b))])
   | .BagUnion a b =>
     .ADT N.wrap [encTy N (bagElemTy K P gt sub ctx a)] [.ADT N.node [encTy N (bagElemTy K P gt sub ctx a)]
       [.IntegerLiteral 0, treeOf N (enc ctx a), treeOf N (enc ctx b)]]
@@ -411,6 +442,143 @@ noncomputable def encL (ctx : List Param) : List Expr → List Expr
 noncomputable def encPairs (ctx : List Param) : List ExprPair → List ExprPair
   | [] => []
   | .ExprPair a b :: es => .ExprPair (enc ctx a) (enc ctx b) :: encPairs ctx es
+end
+
+/-- The elements of the operand `b` of an operation on bags pass `K.elemOk`. -/
+noncomputable def bagOkAt (ctx : List Param) (b : Expr) : Bool :=
+  match type_of P gt sub ctx b with
+  | some (.BagType t) => K.elemOk t
+  | _ => true
+
+mutual
+/-- Whether the elements of the bags that the expression builds or reads, in the context `ctx`,
+pass `K.elemOk`: the type of the elements of the operands of the operations on bags and the type
+`base` of the literals, with the substitution `sub`. The rule of typing that asks the elements of
+bags to have an equality (`bag_elem_type`) is to replace this check. -/
+noncomputable def bagsOk (ctx : List Param) : Expr → Bool
+  | .Let y v b => bagsOk ctx v && bagsOk (match type_of P gt sub ctx v with
+      | some t => .Param y t :: ctx
+      | none => ctx) b
+  | .Lambda ps b => bagsOk (append_params (zip_params (param_ids ps)
+      (erase_all (subst_types sub (param_types ps)))) ctx) b
+  | .FiniteBag es base => K.elemOk (erase (subst_type sub base)) && bagsOkP ctx es
+  | .BagAdd b e => bagOkAt K P gt sub ctx b && bagsOk ctx b && bagsOk ctx e
+  | .MultiplicityInBag e b => bagOkAt K P gt sub ctx b && bagsOk ctx e && bagsOk ctx b
+  | .BagUnion a b => bagOkAt K P gt sub ctx a && bagsOk ctx a && bagsOk ctx b
+  | .BagDifference a b => bagOkAt K P gt sub ctx a && bagsOk ctx a && bagsOk ctx b
+  | .BagIntersection a b => bagOkAt K P gt sub ctx a && bagsOk ctx a && bagsOk ctx b
+  | .Assume a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .Variable _ => true
+  | .Application a0 a1 => bagsOk ctx a0 && bagsOkL ctx a1
+  | .Forall _ a1 => bagsOk ctx a1
+  | .UninterpretedCall _ _ a2 => bagsOkL ctx a2
+  | .Error => true
+  | .FunctionInvocation _ _ a2 => bagsOkL ctx a2
+  | .IfExpr a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
+  | .CharLiteral _ => true
+  | .BVLiteral _ _ _ => true
+  | .IntegerLiteral _ => true
+  | .FractionLiteral _ _ => true
+  | .FPLiteral _ _ _ => true
+  | .BooleanLiteral _ => true
+  | .StringLiteral _ => true
+  | .UnitLiteral => true
+  | .RoundNearestTiesToEven => true
+  | .RoundNearestTiesToAway => true
+  | .RoundTowardPositive => true
+  | .RoundTowardNegative => true
+  | .RoundTowardZero => true
+  | .ADT _ _ a2 => bagsOkL ctx a2
+  | .IsConstructor a0 _ => bagsOk ctx a0
+  | .ADTSelector a0 _ => bagsOk ctx a0
+  | .Equals a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .And a0 => bagsOkL ctx a0
+  | .Or a0 => bagsOkL ctx a0
+  | .Implies a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .Not a0 => bagsOk ctx a0
+  | .StringConcat a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .SubString a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
+  | .StringLength a0 => bagsOk ctx a0
+  | .Plus a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .Minus a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .UMinus a0 => bagsOk ctx a0
+  | .Times a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .Division a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .Remainder a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .Modulo a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .LessThan a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .GreaterThan a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .LessEquals a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .GreaterEquals a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .BVNot a0 => bagsOk ctx a0
+  | .BVAnd a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .BVOr a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .BVXor a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .BVShiftLeft a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .BVAShiftRight a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .BVLShiftRight a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .BVNarrowingCast a0 _ => bagsOk ctx a0
+  | .BVWideningCast a0 _ => bagsOk ctx a0
+  | .BVUnsignedToSigned a0 => bagsOk ctx a0
+  | .BVSignedToUnsigned a0 => bagsOk ctx a0
+  | .BVToInt a0 => bagsOk ctx a0
+  | .IntToBV _ _ a2 => bagsOk ctx a2
+  | .FPEquals a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .FPAdd a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
+  | .FPSub a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
+  | .FPUMinus a0 => bagsOk ctx a0
+  | .FPFMA a0 a1 a2 a3 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2 && bagsOk ctx a3
+  | .FPMul a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
+  | .FPDiv a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
+  | .FPAbs a0 => bagsOk ctx a0
+  | .FPMax a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .FPMin a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .FPRound a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .Sqrt a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .FPCast _ _ a2 a3 => bagsOk ctx a2 && bagsOk ctx a3
+  | .FPFromBinary _ _ a2 => bagsOk ctx a2
+  | .FPToBV _ _ a2 a3 => bagsOk ctx a2 && bagsOk ctx a3
+  | .FPToReal a0 => bagsOk ctx a0
+  | .FPLessThan a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .FPGreaterThan a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .FPLessEquals a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .FPGreaterEquals a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .FPIsZero a0 => bagsOk ctx a0
+  | .FPIsInfinite a0 => bagsOk ctx a0
+  | .FPIsNaN a0 => bagsOk ctx a0
+  | .FPIsNegative a0 => bagsOk ctx a0
+  | .FPIsPositive a0 => bagsOk ctx a0
+  | .FPIsNormal a0 => bagsOk ctx a0
+  | .FPIsSubnormal a0 => bagsOk ctx a0
+  | .Tuple a0 => bagsOkL ctx a0
+  | .TupleSelect a0 _ => bagsOk ctx a0
+  | .FiniteSet a0 _ => bagsOkL ctx a0
+  | .SetAdd a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .ElementOfSet a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .SubsetOf a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .SetIntersection a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .SetUnion a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .SetDifference a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .FiniteMap a0 a1 _ _ => bagsOkP ctx a0 && bagsOk ctx a1
+  | .MapApply a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .MapUpdated a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
+  | .MapMerge a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
+  | .PropAnd a0 => bagsOkL ctx a0
+  | .PropOr a0 => bagsOkL ctx a0
+  | .PropImplies a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .PropNot a0 => bagsOk ctx a0
+  | .PropEquals a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .PropIf a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
+  | .PropAssume a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .ExtEquals a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .ExtElementOfSet a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+  | .ExtSubsetOf a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
+noncomputable def bagsOkL (ctx : List Param) : List Expr → Bool
+  | [] => true
+  | e :: es => bagsOk ctx e && bagsOkL ctx es
+noncomputable def bagsOkP (ctx : List Param) : List ExprPair → Bool
+  | [] => true
+  | .ExprPair a b :: es => bagsOk ctx a && bagsOk ctx b && bagsOkP ctx es
 end
 
 end Enc
@@ -892,9 +1060,10 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
       some (.Instance nm itps ts u) →
     (∃ is, S.funs g is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total g is = true) ∨
     (S.funsAt g tps = some (kindsOf K ts, kindOf K u) ∧ S.totalAt g tps = true)
-  bagOp : ∀ t, Te (K.bag (erase t)) (K.elemTy t)
-  bagLit : ∀ base, Te (K.bag (erase (subst_type sub base))) (K.elemTy base) ∧ Refines (K.elemTy base) base
-  bagKind : ∀ t, BagKind S (K.bag (erase t)) (kindOf K t)
+  bagOp : ∀ t, K.elemOk t = true → Te (K.bag (erase t)) (K.elemTy t)
+  bagLit : ∀ base, K.elemOk (erase (subst_type sub base)) = true →
+    Te (K.bag (erase (subst_type sub base))) (K.elemTy base) ∧ Refines (K.elemTy base) base
+  bagKind : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t)
   cmp : ∀ ps, S.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = true →
     ArgTy S N Te (.TupleType (param_types ps)) (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps)))))
   closed : ∀ x t, occurs_free_type x (K.elemTy t) = false

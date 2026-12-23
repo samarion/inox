@@ -523,6 +523,12 @@ theorem refines_plain : ∀ {T A : Ty}, Refines T A → erase A = A → A = T
     simp only [erase, Ty.ADTType.injEq, true_and] at e
     have h2 := refines_plain h (by simp only [erase, e])
     cases h2; rfl
+  | _, _, .fn h hr, e => by
+    simp only [erase, Ty.FunctionType.injEq] at e
+    have h2 := refines_plain h (by simp only [erase, e.1])
+    cases h2; rw [refines_plain hr e.2]
+  | _, _, .pi _ _, e => by simp [erase] at e
+  | _, _, .sigma _, e => by simp [erase] at e
 
 /-- The encoder makes the type of `P` of a type without refinements. -/
 theorem paramKind_plain {Te : Nat → Ty → Prop} {t t' : Ty} {k : Kind}
