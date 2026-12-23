@@ -128,16 +128,28 @@ def withDefs (r : TermSteps) : Nat → List SmtTerm → List SmtTerm
 /-- The calls whose checks may tell of `t`: those of `t` and of the definitions of its symbols. -/
 def refCands (r : TermSteps) (t : SmtTerm) : List SmtTerm := callsInTerms (withDefs r 4 [t])
 
+/-- The calls of `cs` that the query reaches where the literals `K` hold. The calls that have values
+(`callsI`) are computed once for all of them. -/
+def reachedCalls (r : TermSteps) (K : List (SmtTerm × Bool)) : List SmtTerm → List SmtTerm
+  | [] => []
+  | cs =>
+    let p := pathsI r
+    let J := callsI r
+    cs.filter fun c => reachedBy p.eqs p.base p.alls J K c
+
+theorem reachedCalls_eq (r : TermSteps) (K : List (SmtTerm × Bool)) (cs : List SmtTerm) :
+    reachedCalls r K cs = cs.filter fun c =>
+      reachedBy (pathsI r).eqs (pathsI r).base (pathsI r).alls (callsI r) K c := by
+  cases cs <;> rfl
+
 /-- The clauses of the checks of the results of the calls of `t` that the query reaches where
 the literals `K` hold, of their instances (`instCallClauses`), and of the counterexamples that
 make those calls true (`cxCallClauses`). -/
 def refClausesK (r : TermSteps) (cs : ResultChecks) (t : SmtTerm) (K : List (SmtTerm × Bool)) :
     List SmtTerm :=
-  let p := pathsI r
-  let J := callsI r
   let D := dataOf r
   let S := sigsR r
-  let calls := (refCands r t).filter fun c => reachedBy p.eqs p.base p.alls J K c
+  let calls := reachedCalls r K (refCands r t)
   let checks := calls.flatMap fun c =>
     (callChecks D S cs c).map fun u => (c, u)
   checks.map (·.2) ++ instCallClauses (groundsSmt (withDefs r 4 [t])) checks ++
@@ -261,7 +273,7 @@ theorem eval_refClausesK (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     exact eval_callChecks hO hty hS hP hpl hDc hcs hM.wf hM.calls
       (called_of_reachedBy hO hTW hty hS hP hE hM hJ hK hr) _ hu'
   intro u hu
-  simp only [refClausesK, List.mem_append, List.mem_map] at hu
+  simp only [refClausesK, reachedCalls_eq, List.mem_append, List.mem_map] at hu
   rcases hu with (⟨⟨c, u'⟩, hm, rfl⟩ | hu) | hu
   · exact hchecks c u' hm
   · -- an instance of the quantifier of a check, where the call holds

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Quotient.Judge
+import Inox.Quotient.RespRep
 
 /-!
 # The relation of values that can't be told apart
@@ -294,13 +295,14 @@ theorem r_prop {e : Expr} {tys tys' : List TypeBinding} {vs vs' : List Binding}
   .prop Γ τ hj ht he.1.keys (fun i x y v w a b c => (h i x y v w a b c).1)
     (fun i x y v w a b c => (h i x y v w a b c).2) he.2
 
-theorem r_clo_inv {Ts : List ST} {U : ST} {f g : Value} (h : Rl (.fn Ts U) f g) :
+theorem r_clo_inv {Ts : List ST} {U : ST} {f g : Value} (hn : ¬ D.Opaque) (h : Rl (.fn Ts U) f g) :
     ∃ ps b tys tys' vs vs' Γ, f = .ClosureV ps b (.Env tys vs) ∧
       g = .ClosureV ps b (.Env tys' vs') ∧ Ts.length = ps.length ∧
       J D O P tys ((param_ids ps).zip Ts ++ Γ) b U ∧ Te tys tys' ∧ Env≈ Γ vs vs' := by
   cases h with
   | clo Γ τ hl hj ht hk _ _ hv =>
     exact ⟨_, _, _, _, _, _, Γ, rfl, rfl, hl, hj, ht, bindR_of hk, hv⟩
+  | opq h => exact absurd h hn
 
 theorem r_prop_inv {f g : Value} (h : Rl .prop f g) : ∃ e tys tys' vs vs' Γ,
     f = .PropV e (.Env tys vs) ∧ g = .PropV e (.Env tys' vs') ∧ J D O P tys Γ e .prop ∧
@@ -376,15 +378,51 @@ theorem r_adt_raw {s : Id} {θ : List Ty} {a b : Value} (h : Rl (.adt s θ) a b)
   let ⟨_, _, _, _, e1, e2, h0, h1, h2, h3, _⟩ := r_adt_inv h
   e1 ▸ e2 ▸ r_raw h0 h1 h2 h3
 
+/-- A value that is related to another is related to itself. -/
+theorem r_left (hO : O.Sound) (hL : Laws O P Rep)
+    (hs : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f) (hr : ∀ tys, Te tys tys)
+    {T : ST} {a b : Value} (h : R D O P Rep Te T a b) : R D O P Rep Te T a a := by
+  induction h with
+  | sh h => exact .sh (alike_refl hO hL h.1)
+  | tup h1 h2 _ ih =>
+    refine .tup h1 h1 fun i T a b e1 e2 e3 => ?_
+    rw [e2] at e3; cases e3
+    have hi := (List.getElem?_eq_some_iff.1 e2).1
+    exact ih i T a _ e1 e2 (List.getElem?_eq_getElem (by omega))
+  | adt h0 h1 h2 h3 h4 _ v1 _ ih =>
+    refine .adt h0 h1 h2 h3 h3 (fun i T a b e1 e2 e3 => ?_) v1 v1
+    rw [e2] at e3; cases e3
+    have hi := (List.getElem?_eq_some_iff.1 e2).1
+    exact ih i T a _ e1 e2 (List.getElem?_eq_getElem (by omega))
+  | raw h0 h1 h2 h3 h4 _ ih =>
+    refine .raw h0 h1 h2 h3 h3 fun i T a b e1 e2 e3 => ?_
+    rw [e2] at e3; cases e3
+    have hi := (List.getElem?_eq_some_iff.1 e2).1
+    exact ih i T a _ e1 e2 (List.getElem?_eq_getElem (by omega))
+  | map l r h1 _ _ _ _ _ ih3 _ ih5 ih6 =>
+    exact .map id id h1 h1 (fun k v m => ih3 k v m) (fun k v m => ih3 k v m) ih5
+      fun k hk => ih6 k hk
+  | @clo ps b tys tys' vs vs' Ts U Γ τ hl hj _ hk _ _ _ _ ih =>
+    refine r_clo hl hj (hr tys) .refl ⟨CapR.refl (D := D) (O := O) (P := P) (Rep := Rep)
+      (Te := Te) |>.binds, fun x T v w hx hv hw => ?_⟩
+    rw [hv] at hw; cases hw
+    obtain ⟨w, hw⟩ := (bindR_of hk).lookup hv
+    exact ih x T v w hx hv hw
+  | opq h => exact .opq h
+  | @prop e tys tys' vs vs' Γ τ hj _ hk _ _ _ _ ih =>
+    refine r_prop hj (hr tys) .refl ⟨CapR.refl (D := D) (O := O) (P := P) (Rep := Rep)
+      (Te := Te) |>.binds, fun x T v w hx hv hw => ?_⟩
+    rw [hv] at hw; cases hw
+    obtain ⟨w, hw⟩ := (bindR_of hk).lookup hv
+    exact ih x T v w hx hv hw
+  | rep h =>
+    obtain ⟨c, hc⟩ := hs h.1
+    exact .rep ⟨h.1, h.1, hL.refl c _ _ _ hc h.1⟩
+  | both _ _ iha ihb => exact .both iha ihb
+
 section
 variable (hO : O.Sound) (hL : Laws O P Rep)
 include hO
-
-omit hO in
-theorem mem_zip_iff {α β : Type} {xs : List α} {ys : List β} {p : α × β} :
-    p ∈ xs.zip ys ↔ ∃ i : Nat, xs[i]? = some p.1 ∧ ys[i]? = some p.2 := by
-  rw [List.mem_iff_getElem?]
-  simp only [List.getElem?_zip_eq_some]
 
 /-- Lists of values of shapes that are alike position by position are those that compare
 equal. -/

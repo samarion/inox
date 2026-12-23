@@ -62,23 +62,27 @@ def noAsm : Asm := ⟨fun _ _ _ => none, fun _ _ => none⟩
 /-- An operation on values that `S.vals` lowers gets stuck only where what it is lowered to does:
 `lowers_stuck` without calls and applications, for which it doesn't matter whether the functions of
 the input are partial. -/
-theorem lowers_stuckV (hO : O.Sound) (hC : Ctors Ps P S) (hN : CtorsNoInv Ps S)
-    (hLamC : ValuesOk CT S C Cd G O Ps) (hMerge : MapsOk G O P S)
+theorem lowers_stuckV {Gs : Graph} (hO : O.Sound) (hC : Ctors Ps P S) (hN : CtorsNoInv Ps S)
+    (hSrc : Source Gs G O Ps P S C Cd CT) (hLamC : ValuesOk CT S C Cd Gs G O Ps) (hMerge : MapsOk G O P S)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (h : Lowers (S.vals.at Θ) Γ e e' k) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (hTy : TyOk O Θ env)
     {fuel : Int}
-    (hs : fevalA noAsm noGraph O Ps fuel env e = .Stuck) :
+    (hs : fevalA noAsm Gs O Ps fuel env e = .Stuck) :
     ∃ m : Int, feval G O P m env' e' = .Stuck := by
   obtain ⟨m, hm⟩ := lowers_stuck (S := S.vals) (CT := CT)
     (A := noAsm) hO (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { ctor := hC.ctor, ctorInj := hC.ctorInj, ctor1 := hC.ctor1, fieldInj := hC.fieldInj,
       field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, noEq := hC.noEq,
-      elFields := hC.elFields, eqSrc := hC.eqSrc, eqCl := hC.eqCl, clFields := hC.clFields,
-      clSrc := hC.clSrc, partialP := hC.partialP, totalP := fun h => by simp [LSig.vals] at h,
+      elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
+      quotF := hC.quotF, partialP := hC.partialP, totalP := fun h => by simp [LSig.vals] at h,
       noInv := fun _ c tps c' hc hi =>
         let ⟨_, fs, _, h, _⟩ := hC.ctor c tps c' hc; ⟨fs, hN c fs h hi⟩, tctor := hC.tctor }
-    (fun _ _ _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ h => by simp [LSig.vals] at h)
+    (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
+    { inl := fun _ _ _ h => by simp [LSig.vals] at h, inv := hSrc.inv,
+      ans := fun _ _ _ _ _ _ h => by simp [LSig.vals] at h, keeps := hSrc.keeps,
+      good := hSrc.good, own := hSrc.own, abs := hSrc.abs, read := hSrc.read }
+    (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ⟩
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)

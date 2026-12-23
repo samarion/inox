@@ -32,7 +32,33 @@ theorem (see [not-proved.md](not-proved.md)).
   One rule (`eqKept`) lowers these, and `eqK_of` (`Lowered/EqKinds.lean`) proves once, by
   induction on the kind, that such values compare as their lowerings do.
 
-The full build has no `sorry`.
+### Quotients
+
+A sort with an equality of its own is a quotient, whose values the solvers compare with their own
+equality. The lowering relates a value of a quotient to the lowering of a representative of its
+class, the least member (`Lowered/QuotientReps.lean`):
+
+- A construction is lowered to a call of the class function of the sort (`Lowers.quot`), and a call
+  of a function that reads the representation to a selection of the field (`Lowers.read`).
+- The input is evaluated with a graph that answers these functions with the chosen members, which is
+  the evaluation that the solver's assumption of quotients is about (`QuotientAssumption`).
+- Comparisons are kept (`KeepsEq`, `Lowered/KeepsEq.lean`), also those of the elements of sets and
+  of the keys of maps, and of datatypes that hold values of quotients.
+- `source_of_typed` (`Lowered/QuotientTypes.lean`) proves all that the lowering needs of this
+  reading (`Source`) from the assumption, where what the input constructs is typed.
+- `quotKindsB` (`Lowered/QuotientCheck.lean`) checks what the lowering needs of the kinds of the
+  fields of quotients, and `withQuots` and `quotGraph` (`Lowered/QuotientSig.lean`) add the class
+  functions and the reads of the query to the signature and the graph of a link.
+- Lemmas of the link are about any graph of the input. What they need of refinements, invariants
+  and truths (`RefsOn`, `InvsOn`, `TruthOn`) is proved for the graph that answers nothing, and
+  `Joined/HeldGraph.lean` proves it of the expressions that hold for any other.
+
+The representations are of primitive values and of datatypes of these. Those with function values,
+sets, maps or tuples inside aren't lowered yet, as the equality of datatypes with such fields isn't
+kept (`eqKind`). The link (`Joined/`) doesn't use these signatures and graphs yet, so it still
+rejects programs with quotients.
+
+The full build of `Lowered/` has no `sorry`.
 
 ## What the lowering still rejects
 
@@ -49,9 +75,8 @@ Equalities that `lower` rejects:
 1. **Signed bit-vectors, floats and rounding modes.** The semantics compares these values
    structurally, and their lowerings (unsigned bit-vectors) are injective encodings. So adding
    `.sbv`, `.fp` and `.rm` to `eqLK` needs only one case each in `eqK_of`.
-2. **Datatypes with an equality of their own** (`sort_equality`). The semantics calls the sort's
-   equality function. Plan: lower the equality to a call of the lowered equality function, and
-   prove that the call compares related values alike, as for other function invocations.
+2. **Datatypes with an equality of their own** (`sort_equality`), as the link gives the lowering no
+   functions for them. The proof covers them (see the section on quotients above).
 3. **Closures.** The semantics gets stuck on `value_eq` of closures, so `Equals` of two closures
    never evaluates and there is nothing to relate. Equality of function values is what the
    extensional forms express, and those are encoded before the lowering.

@@ -160,9 +160,16 @@ theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {
     (h1 : VK K C (.mmap A0 B0 p.lk q.lk) (.MapV A B xs d) u' CT)
     (h2 : VK K C (.mmap A0 B0 p.lk q.lk) (.MapV A' B' ys e) v' CT')
     (h : trV D u' = trV D v') : canonD (.MapV A B xs d) = canonD (.MapV A' B' ys e) := by
-  cases u' <;> simp only [VK] at h1
-  cases v' <;> simp only [VK] at h2
-  rename_i a1 b1 us d1 a2 b2 vs d2
+  obtain ⟨a1, b1, us, d1, rfl⟩ : ∃ a b es d, u' = .MapV a b es d := by
+    cases u' <;> simp only [VK] at h1; exact ⟨_, _, _, _, rfl⟩
+  obtain ⟨a2, b2, vs, d2, rfl⟩ : ∃ a b es d, v' = .MapV a b es d := by
+    cases v' <;> simp only [VK] at h2; exact ⟨_, _, _, _, rfl⟩
+  replace h1 := lookRel_of_prims (PK.lk_primLike p) (PK.lk_primLike q)
+    (fun a b hm => ⟨(primEl_val (primKeyTy_spec hE).1 (hx a b hm).1).2.1,
+      (primEl_val hF (hx a b hm).2).2.1⟩) (primEl_val hF hd).2.1 h1
+  replace h2 := lookRel_of_prims (PK.lk_primLike p) (PK.lk_primLike q)
+    (fun a b hm => ⟨(primEl_val (primKeyTy_spec hE).1 (hy a b hm).1).2.1,
+      (primEl_val hF (hy a b hm).2).2.1⟩) (primEl_val hF he).2.1 h2
   simp only [trV, SmtValue.Map.injEq] at h
   have hE' := (primKeyTy_spec hE).1
   have hpE : ∀ {a : Value}, OfTy cs ss E a → p.ofV a := by
@@ -177,7 +184,8 @@ theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {
     intro CT a a' b b' _ _ ha hb
     rw [(vk_pk.mp ha).2, (vk_pk.mp hb).2]
   have le : ∀ {CT : DCodes}, LeftD (fun x x' => VK K C q.lk x x' CT) :=
-    fun {CT} x y x' hr hc => vk_leftD _ _ _ _ hr hc
+    fun x y x' hr hc =>
+      vk_pk.mpr (own_vk_pk.mp (Own.vk_leftD (K := K) (C := C) (CT := CT) _ x y x' (own_vk_pk.mpr (vk_pk.mp hr)) hc))
   -- each of the maps finds at a key what the one that it is lowered to finds
   have find : ∀ {CT : DCodes} {zs ws : List MapEntry} {f f1 : Value},
       (∀ a b, MapEntry.MapEntry a b ∈ zs → OfTy cs ss E a ∧ OfTy cs ss F b) → OfTy cs ss F f →
@@ -348,7 +356,7 @@ theorem coll_typed {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
       have hp := hT.2
       split at hp
       · next hp' =>
-        exact holds_tr hO hTW (gtOf_ok R p) tyAgree_nil (tenv_nil _ _) hp'
+        exact holds_tr hO hTW (gtOf_ok R.program p) tyAgree_nil (tenv_nil _ _) hp'
           (argL_tr (P := R.program) hR hS hfo B hA hu hv hc) h.2
       · cases hp
   | .SetType E, _, hT, u, v, hu, hv, hc, h => by

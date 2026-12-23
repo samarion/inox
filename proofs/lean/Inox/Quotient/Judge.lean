@@ -2,6 +2,7 @@
 import Inox.Canon
 import Inox.Quotient.Equal
 import Inox.Quotient.Scalar
+import Inox.Quotient.Templates
 
 /-!
 # Expressions that can't tell the members of a class apart
@@ -54,11 +55,13 @@ def ST.Truthy (T : ST) : Prop := T = .bool ∨ T = .prop
 (`F`) and as types (`FT`), the types of the representations of an equivalence (`RepT`), the types
 of the functions whose bodies are checked (`Body`) and of those that satisfy a law (`Law`), in the
 type environments of their bodies, the constructors that satisfy the law of an equivalence on their
-fields (`CLaw`), the constructors that the checked code builds values with, whose invariants are
+fields (`CLaw`), the constructors that the templates build values with, whose invariants are
 answered (`Con`), the types of the uninterpreted functions at resolved type arguments (`Int`), those
 of the parameters of quantifiers (`Bnd`), the types whose extensional
-equality can be asked (`Ext`), and those of the variables that closures and propositions capture
-(`Cap`). -/
+equality can be asked (`Ext`), those of the variables that closures and propositions capture
+(`Cap`), and the templates that satisfy a law, with the types of their holes and of their instances
+(`Exp`). Where `Opaque` holds, nothing is accepted that applies a function value, and these are only
+related to themselves, whatever code they hold. -/
 structure Rules where
   F : Id → List Ty → Option (List Shape)
   FT : Id → List Ty → Option (List ST)
@@ -71,6 +74,8 @@ structure Rules where
   Bnd : List TypeBinding → List (Id × ST) → List Param → List ST → Prop
   Ext : ST → Prop
   Cap : ST → Prop
+  Exp : Tm → List ST → ST → Prop
+  Opaque : Prop := False
 
 /-- The interpretations of the uninterpreted functions of a program. -/
 def interps : Program → List Interpretation
@@ -152,7 +157,7 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
   -- values of the sorts without an equivalence
   | ctor {Γ c tps es s Ts} : ctorSort P c = some s → sort_equality P c = none →
       D.FT c (tag O tys tps) = some Ts → es.length = Ts.length →
-      (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → D.Con c (tag O tys tps) →
+      (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) →
       InvOk D P tys c tps (.raw s (tag O tys tps)) →
       J tys Γ (.ADT c tps es) (.adt s (tag O tys tps))
   | adtW {Γ e s θ} : J tys Γ e (.adt s θ) → J tys Γ e (.raw s θ)
@@ -177,12 +182,15 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
   -- functions
   | lam {Γ ps b Ts U} : Captures D Γ (.Lambda ps b) → Ts.length = ps.length → J tys ((param_ids ps).zip Ts ++ Γ) b U →
       J tys Γ (.Lambda ps b) (.fn Ts U)
-  | app {Γ f es Ts U} : J tys Γ f (.fn Ts U) → es.length = Ts.length →
+  | app {Γ f es Ts U} : ¬ D.Opaque → J tys Γ f (.fn Ts U) → es.length = Ts.length →
       (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ (.Application f es) U
   | call {Γ f tps es Ts U} : SigAt D P tys f tps Ts U → es.length = Ts.length →
       (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ (.FunctionInvocation f tps es) U
   | uninterp {Γ f tps es Ts U} : D.Int f (tag O tys tps) Ts U → es.length = Ts.length →
       (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ (.UninterpretedCall f tps es) U
+  -- instances of the templates that satisfy a law
+  | exp {Γ t e es Ts U} : D.Exp t Ts U → t.proper = true → Inst O D.Con tys es [] t e →
+      es.length = Ts.length → (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ e U
   -- sets, bags and maps
   | setLit {Γ es t S} : (∀ e ∈ es, J tys Γ e (.sh S)) → J tys Γ (.FiniteSet es t) (.sh (.set S))
   | setAdd {Γ a b S} : J tys Γ a (.sh (.set S)) → J tys Γ b (.sh S) →
@@ -275,6 +283,7 @@ inductive R : ST → Value → Value → Prop where
       (∀ x T v w, look Γ x = some T → lookup_var vs x = .Ok v → lookup_var vs' x = .Ok w →
         R T v w) →
       R (.fn Ts U) (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys' vs'))
+  | opq {Ts U v} : D.Opaque → R (.fn Ts U) v v
   | prop {e tys tys' vs vs'} (Γ : List (Id × ST)) (τ : Nat → ST) :
       J D O P tys Γ e .prop → Te tys tys' →
       vs.map Canon.key = vs'.map Canon.key →

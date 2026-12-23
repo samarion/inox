@@ -234,7 +234,7 @@ theorem side_total (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
       exact inTys_total hO hTW htot h hbs hT (List.all_eq_true.mp hsh) (lookup_trim_ok hw).2 hx
     simp only [fevalA, Result.Ok.injEq] at hev
     subst hev
-    obtain ⟨a, ⟨k, hk⟩, -⟩ := valued_sound hO (gtOk_of_instances_ok (lamGt_ok R (.Lambda ps b)))
+    obtain ⟨a, ⟨k, hk⟩, -⟩ := valued_sound (evalOk_of_sound hO) (gtOk_of_instances_ok (lamGt_ok R (.Lambda ps b)))
       _ tyAgree_nil _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
       (ctxV_bind (ctxV_trim hV _) (by rwa [erase_all_id fun T hT => sh_erase (hTs T hT)]) hcs)
       (CtxBound.bind hl hcs fun x h1 h2 => hB.trim x (by simp [occurs_free, h1, h2]))
@@ -243,7 +243,7 @@ theorem side_total (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     refine ⟨a, max k 0 + 1, ?_⟩
     have hn : ¬ (max k 0 + 1 ≤ 0) := by omega
     simp only [apply, capture, hn, hcs, ↓reduceDIte, add_sub_cancel_right]
-    exact eval_up hO (le_max_left _ _) hk
+    exact eval_up (evalOk_of_sound hO) (le_max_left _ _) hk
   · cases he
 
 /-- An expression of `sideVars` has the same value in bindings that extend those of a solution. -/

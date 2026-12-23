@@ -80,6 +80,18 @@ def InvsHeld (O : Oracle) : Program → Prop
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
         call O P true fuel f targs tenv vs = .Ok r → fcall noGraph O P fuel f targs tenv vs = .Ok r
 
+/-- The invariants of the sorts of the program have, on the graph `Gs`, the values that they have in
+the semantics. -/
+def InvsOn (Gs : Graph) (O : Oracle) : Program → Prop
+  | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
+      lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
+        call O P true fuel f targs tenv vs = .Ok r →
+          ∃ m, fcall Gs O P m f targs tenv vs = .Ok r
+
+theorem invsOn_noGraph {O : Oracle} {P : Program} (h : InvsHeld O P) : InvsOn noGraph O P := by
+  cases P
+  exact fun s s0 tps f eq hs fuel targs tenv vs r hr => ⟨fuel, h s s0 tps f eq hs _ _ _ _ _ hr⟩
+
 /-- The predicates of refinements, where they are held with the functions of `B` (`heldE`),
 have, in the evaluator of the proofs and in any environment, the values that they have in the
 semantics. -/

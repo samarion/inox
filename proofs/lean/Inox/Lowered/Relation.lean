@@ -710,6 +710,22 @@ def unintRefLetArm (S : LSig) (chkB : (Id → Option (Expr × LK)) → Expr → 
     | _, _, _ => false
   | _, _, _ => false
 
+/-- The checks of a construction of a value of a quotient (`quot`) and of a call that reads its
+representative (`read`), with the check `chk` of their arguments. -/
+def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK) : Bool :=
+  match e, e' with
+  | .ADT c tps [a], .FunctionInvocation g _ [a'] =>
+    match S.absAt c tps with
+    | some (g0, s, k0) => g0 == g && (!S.isPartial || (S.invs c).isNone) && Sub (.data s) k &&
+      chk Γ a a' k0
+    | none => false
+  | .FunctionInvocation f _ [a], .ADTSelector a' f' =>
+    (S.instsOf Γ a f).any fun s => match S.reads f s with
+      | some (f0, k0) => f0 == f' && Sub k0 k && chk Γ a a' (.data s)
+      | none => false
+  | _, _ => false
+
 /-- The width of the results of the uninterpreted function `f` at the type arguments `tps`, where
 they are signed bit-vectors, lowered to their unsigned bits. -/
 def unintWidth (S : LSig) (f : Id) (tps : List Ty) : Option Int :=
@@ -746,7 +762,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         (Inox.Joined.fvE e).any fun y => match Γ y with
           | some (y', ky) => exprEq 1000 y' x' && (S.valKinds t).any (·.eqB ky)
           | none => false) && lowersCheck S n Γ e e0 k
-    | _ => false) || (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
+    | _ => false) || quotArm S (lowersCheck S n) Γ e e' k ||
+      (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     match e, e' with
     | .Error, e' => !S.isPartial || match e' with
       | .Assume (.BooleanLiteral false) _ => true
@@ -1035,11 +1052,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           (S.instsOf Γ a c).any fun s =>
             S.ctors c (S.dtargs s) == some c' && lowersCheck S n Γ a a' (.data s))
     | .ADTSelector a f, .ADTSelector a' f' =>
-      ((S.instsOf Γ a f).any fun s => S.fields s f == some f' &&
+      !S.quotf f && (((S.instsOf Γ a f).any fun s => S.fields s f == some f' &&
         match S.fieldKinds s f with
           | some kf => Sub kf k && lowersCheck S n Γ a a' (.data s)
           | none => false) ||
-        (S.fields1 f == some f' && Sub .any k && lowersCheck S n Γ a a' .any)
+        (S.fields1 f == some f' && Sub .any k && lowersCheck S n Γ a a' .any))
     | .Forall ps b, .Forall ps' b' =>
       Sub .any k && S.urefs.isEmpty &&
         match primKs S.tenv ps ps' with
@@ -1047,7 +1064,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           lowersCheck S n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
         | none => false
     | .PropAssume p a, .PropAssume p' a' =>
-      lowersCheck S n Γ p p' (propK p) && lowersCheck S n Γ a a' k
+      (S.propAsm && lowersCheck S n Γ p p' (propK p)) && lowersCheck S n Γ a a' k
     | .PropNot a, .PropNot a' => Sub .any k && lowersCheck S n Γ a a' (propK a)
     | .PropImplies a b, .PropImplies a' b' =>
       Sub .any k && lowersCheck S n Γ a a' (propK a) && lowersCheck S n Γ b b' (propK b)
@@ -1582,7 +1599,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.Forall ps b) (.Forall ps' b') .any
   /-- An assumption of a proposition. -/
   | propAssume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
-      (hp : Lowers S Γ p p' (propK p)) (ha : Lowers S Γ a a' k) :
+      (hpa : S.propAsm = true) (hp : Lowers S Γ p p' (propK p)) (ha : Lowers S Γ a a' k) :
       Lowers S Γ (.PropAssume p a) (.PropAssume p' a') k
   /-- The negation of a proposition. -/
   | propNot {Γ : Id → Option (Expr × LK)} {a a' : Expr}
@@ -1668,7 +1685,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   and the arguments. -/
   | unintT {Γ : Id → Option (Expr × LK)} {f c g : Id} {ks : List LK} {k : LK}
       {tps θ tps' tpc : List Ty} {es es' : List Expr} (hu : S.unintsT f θ = some (c, g))
-      (ht : TysAt S.tenv tps θ) (hg : S.apps g = some (ks, k))
+      (ht : TysAt S.tenv tps θ) (hte : erase_all θ = θ) (hg : S.apps g = some (ks, k))
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.UninterpretedCall f tps es)
         (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es')) k
@@ -1809,16 +1826,6 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (h0 : S.tenv = []) (hl : ps.length = es.length)
       (hb : Lowers S (inlineCtx Γ ps es) body e' k) (ht : ArgsTotal S Γ es) :
       Lowers S Γ (.FunctionInvocation f tps es) e' k
-  /-- A call of a function of the input that is inlined at an instance: its body, where its
-  parameters are its arguments and its type parameters `tparams` the types `θ` of the type
-  arguments, lowered as the check `lowersCheck` lowers it at that instance. -/
-  | inlineAt {Γ : Id → Option (Expr × LK)} {f : Id} {tps θ : List Ty} {es : List Expr}
-      {e' : Expr} {k : LK} {ps tparams : List Id} {body : Expr} (n : Nat)
-      (hf : S.inl f = some (ps, body)) (ht : S.inlT f = some tparams)
-      (hθ : TysAt S.tenv tps θ) (hl : ps.length = es.length)
-      (hb : lowersCheck (S.at (tparams.zip θ)) n (inlineCtx Γ ps es) body e' k = true)
-      (ht : ArgsTotal S Γ es) :
-      Lowers S Γ (.FunctionInvocation f tps es) e' k
   /-- The selection of a component of a tuple that is constructed: the component. -/
   | tupleSel {Γ : Id → Option (Expr × LK)} {es : List Expr} {i : Int} {e e' : Expr} {k : LK}
       (hi : nthE es i = some e) (h : Lowers S Γ e e' k)
@@ -1864,7 +1871,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.IsConstructor e c) (.IsConstructor e' c') .prim
   /-- A selection of a field that is lowered to one field, of any value. -/
   | sel {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' : Id} (hf : S.fields1 f = some f')
-      (he : Lowers S Γ e e' .any) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') .any
+      (hqf : S.quotf f = false) (he : Lowers S Γ e e' .any) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') .any
   /-- A construction of a value of a datatype, from fields of their kinds. -/
   | adtData {Γ : Id → Option (Expr × LK)} {c c' s : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} (hc : S.CtorAt c tps c')
@@ -1903,7 +1910,20 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A selection of a field of a value of a datatype, of the kind of the field. -/
   | selData {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' s : Id} {k : LK}
       (hf : S.fields s f = some f') (hk : S.fieldKinds s f = some k)
-      (he : Lowers S Γ e e' (.data s)) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') k
+      (hqf : S.quotf f = false) (he : Lowers S Γ e e' (.data s)) :
+      Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') k
+  /-- A construction of a value of a quotient, which is a call of the function that gives the class
+  of the representation (`LSig.absf`). -/
+  | quot {Γ : Id → Option (Expr × LK)} {c g s : Id} {k : LK} {tps tps' : List Ty} {a a' : Expr}
+      (hq : S.absf c (erase_all (tps.map (tyAt S.tenv))) = some (g, s, k))
+      (htp : closedTys (tps.map (tyAt S.tenv)) = true) (ha : Lowers S Γ a a' k)
+      (hni : S.isPartial = true → S.invs c = none) :
+      Lowers S Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [a']) (.data s)
+  /-- A call of a function that reads the representative of the class of a value of a quotient, which
+  is a selection of the field that has it (`LSig.reads`). -/
+  | read {Γ : Id → Option (Expr × LK)} {f f' s : Id} {k : LK} {tps : List Ty} {a a' : Expr}
+      (hr : S.reads f s = some (f', k)) (ha : Lowers S Γ a a' (.data s)) :
+      Lowers S Γ (.FunctionInvocation f tps [a]) (.ADTSelector a' f') k
   /-- The equality of values of a kind whose equality the lowering keeps (`eqLK`). -/
   | eqKept {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {k : LK}
       (hk : S.eqOk k = true) (ha : Lowers S Γ a a' k) (hb : Lowers S Γ b b' k) :
@@ -2163,30 +2183,33 @@ def SameV (k : LK) (v v1 : Value) : Prop :=
 `params`, of the kinds `ks`, and of a result of the kind `k`: at arguments of their kinds, `b1`
 has the value of `b` where `b` has one, with the same fuel and whatever the quantifiers that are
 decided (`Asm`) from the variables that they capture, and in a program with partial functions it
-is stuck where `b` is. The constructors that the kinds of `S` are about are those of `Ps`,
+has the result of `b`, also where `b` is stuck or runs out of fuel. The constructors that the kinds of `S` are about are those of `Ps`,
 at the type arguments of their instances. -/
-def BodyTo (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List LK) (k : LK)
-    (b b1 : Expr) : Prop :=
-  ∀ A : Asm, A.Le (asmC noGraph O Ps) → Inox.FLocal.ALocal A →
-    (∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps ∧ ∃ fs, CtorIn c fs Ps) → ∀ (Cd : Id → Value → Prop) tys vs bs,
+def BodyTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List LK)
+    (k : LK) (b b1 : Expr) : Prop :=
+  ∀ A : Asm, A.Le (asmC Gs O Ps) → Inox.FLocal.ALocal A →
+    (∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps ∧ ∃ fs, CtorIn c fs Ps) →
+    ∀ (Cd : Vals) tys vs bs,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs → ∀ fuel,
-      (∀ v, fevalA A noGraph O Ps fuel (.Env tys bs) b = .Ok v →
-        ∃ v1, fevalA A noGraph O Ps fuel (.Env tys bs) b1 = .Ok v1 ∧ SameV k v v1) ∧
-      (S.isPartial = true → fevalA A noGraph O Ps fuel (.Env tys bs) b = .Stuck →
-        fevalA A noGraph O Ps fuel (.Env tys bs) b1 = .Stuck)
+      (∀ v, fevalA A Gs O Ps fuel (.Env tys bs) b = .Ok v →
+        ∃ v1, fevalA A Gs O Ps fuel (.Env tys bs) b1 = .Ok v1 ∧ SameV k v v1) ∧
+      (S.isPartial = true → fevalA A Gs O Ps fuel (.Env tys bs) b1 =
+        fevalA A Gs O Ps fuel (.Env tys bs) b)
 
-theorem BodyTo.refl {O : Oracle} {Ps : Program} {S : LSig} {params : List Id} {ks : List LK}
-    {k : LK} {b : Expr} : BodyTo O Ps S params ks k b b :=
-  fun _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ h => h⟩
+theorem BodyTo.refl {Gs : Graph} {O : Oracle} {Ps : Program} {S : LSig} {params : List Id}
+    {ks : List LK} {k : LK} {b : Expr} : BodyTo Gs O Ps S params ks k b b :=
+  fun _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ => rfl⟩
 
-/-- The functions of `S` are those of `Ps`, and their bodies, at each of the instances that `S`
-lowers, or what the simplifications of the input make of them (`BodyTo`), are lowered to those of
-their functions in `P`, without type parameters, whose parameters are distinct. -/
-def Funs (O : Oracle) (Ps P : Program) (S : LSig) : Prop :=
-  ∀ f o g ks k, S.funs f o = some (g, ks, k) → ∃ tparams params params' body body1 body',
+/-- The functions of `S` are those of `Ps`, and where the graph `Gs` of `Ps` doesn't answer them,
+their bodies, at each of the instances that `S` lowers, or what the simplifications of the input
+make of them (`BodyTo`), are lowered to those of their functions in `P`, without type parameters,
+whose parameters are distinct. -/
+def Funs (Gs : Graph) (O : Oracle) (Ps P : Program) (S : LSig) : Prop :=
+  ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+    ∃ tparams params params' body body1 body',
     FunIn f tparams params body Ps ∧ FunIn g [] params' body' P ∧ params'.Nodup ∧
       params.length = ks.length ∧ params'.length = ks.length ∧
-      BodyTo O Ps S params ks k body body1 ∧
+      BodyTo Gs O Ps S params ks k body body1 ∧
       Lowers (S.scope o tparams) (paramsCtx params params' ks) body1 body' k
 
 /-- The program has the constructor `c`, with the fields `fs`, of a sort without an
@@ -2242,16 +2265,13 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   /-- the fields of the datatypes of `eqSorts` are of kinds whose equality the lowering keeps -/
   elFields : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.eqSorts s = true →
     elKs S.eqSorts ks = true := by intros; simp_all
-  /-- the datatypes whose equality is kept have no equalities of their own in the input -/
-  eqSrc : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.eqSorts s = true →
-    sort_equality Ps c = none := by intros; simp_all
   /-- the datatypes of `eqSorts` are of `clSorts`, whose fields are of the kinds of `clK` -/
   eqCl : ∀ s, S.eqSorts s = true → S.clSorts s = true := by intros; simp_all
   clFields : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.clSorts s = true →
     clKs S.eqSorts S.clSorts ks = true := by intros; simp_all
-  /-- the datatypes of `clSorts` have no equalities of their own in the input -/
-  clSrc : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.clSorts s = true →
-    sort_equality Ps c = none := by intros; simp_all
+  /-- the fields of the constructors of quotients are those of `S.quotf` -/
+  quotF : ∀ c fs, CtorIn c fs Ps → S.quots c = true → ∀ f ∈ fieldNames fs, S.quotf f = true := by
+    intros; simp_all
   /-- the lowered program skips the stuck instances of quantifiers where the input does -/
   partialP : partialFns Ps = true → partialFns P = true
   /-- the input is total where the signature says so -/

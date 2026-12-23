@@ -53,7 +53,7 @@ theorem ofTy_field {R : InputRead} {S : List Id} {A : Insts} {k : LK} {v : Value
 /-- A value of the kind of a sort of `S` is of the type of the sort, the values of the kinds of
 fields of the types `plainField S` are of those types, and a value of the kind of the integers is
 an integer. -/
-theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S : List Id}
+theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Vals} {S : List Id}
     (hS : S.all (plainSort R.ctors R.sorts S (L.ins R)) = true) {k : LK} {v : Value}
     (h : Has (L.sig R).kinds Cd k v) :
     (∀ i, k = .data i → i ∈ S → OfTy R.ctors R.sorts (.ADTType (L.srt i) (L.instTargs R i)) v) ∧
@@ -98,7 +98,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
       have hpT := hp f T (by simp)
       refine ⟨v :: _, rfl, .cons ?_ hofs⟩
       exact ofTy_field (A := L.ins R) hSe ih1.1 ih1.2.2 (fun hb => by subst hb; cases hv; exact ⟨_, rfl⟩) T hpT hk
-  | @data i c tps ks vs hc _ ih =>
+  | @data i c tps ks vs hc _ _ ih =>
     refine ⟨fun s0 hs0 hm => ?_, fun _ h => (by cases h), fun h => (by cases h)⟩
     cases hs0
     obtain ⟨fs, c0, hl, rfl, rfl⟩ : ∃ fs c0,
@@ -144,7 +144,7 @@ theorem ofTys_params {cs : List Constructor} {ss : List ADTSort} (x : Id) :
   | _ :: _, _ :: _, .cons h hr => .cons h (ofTys_params x hr)
 
 /-- The arguments of the kinds of parameters of the types `plainField S` are of those types. -/
-theorem args_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S : List Id}
+theorem args_of_has {L : Link} {R : InputRead} {Cd : Vals} {S : List Id}
     (hS : S.all (plainSort R.ctors R.sorts S (L.ins R)) = true) {Ts : List Ty}
     {xs : List Value} (hTs : ∀ T ∈ Ts, plainField S (L.ins R) T = true)
     (h : Has (L.sig R).kinds Cd (.tuple (Ts.map (fieldKindOfTy L.nm))) (.TupleV xs)) :
@@ -349,7 +349,7 @@ theorem noColl_of_cloFree {v : Value} (h : CloFree v) : NoColl v := by
   | adt _ ih => simp only [NoColl]; exact noColls_iff.mpr ih
   | tuple _ ih => simp only [NoColl]; exact noColls_iff.mpr ih
 
-theorem has_tuple_inv {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem has_tuple_inv {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {ks : List LK} {v : Value} (h : Has T Cd (.tuple ks) v) : ∃ vs, v = .TupleV vs := by
   cases h <;> exact ⟨_, rfl⟩
 
@@ -374,7 +374,7 @@ their kinds are of their types, and those of first-order types (`fo`) are values
 refinements and are first-order. `E` holds of their instances. -/
 structure RichIn (ds : Insts) (cs : List Constructor) (ss : List ADTSort)
     (T : Id → List Ty → Option (Id × List LK)) (E : Id → Bool) (fo : Ty → Bool) : Prop where
-  of : ∀ s Us, ds.rich s Us = true → ∀ (Cd : Id → Value → Prop) x,
+  of : ∀ s Us, ds.rich s Us = true → ∀ (Cd : Vals) x,
     Has T Cd (.data (ds.name s (erase_all Us))) x → OfTy cs ss (.ADTType s Us) x
   val : ∀ s Us, ds.rich s Us = true → fo (.ADTType s Us) = true → ∀ x,
     OfTy cs ss (.ADTType s Us) x → valTy cs ss (erase (.ADTType s Us)) x = true ∧ FoV x
@@ -426,7 +426,7 @@ theorem primEl_ek : ∀ {E : Ty}, primElTy E = true →
 
 /-- A value of the kind of a type of `primElTy` is of the type. -/
 theorem primEl_ofTy {cs : List Constructor} {ss : List ADTSort}
-    {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} : ∀ {E : Ty} {p : PK},
+    {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Vals} : ∀ {E : Ty} {p : PK},
     primElTy E = true → p.ty = erase E → ∀ {v : Value}, Has Tk Cd p.lk v → OfTy cs ss E v
   | .RefinementType _ T _, p, h, hp, v, hv => by
     simp only [primElTy] at h
@@ -580,7 +580,7 @@ variable {S : List Id} {fo : Ty → Bool} {E : Id → Bool}
 
 mutual
 /-- A value of the kind of a type of `argL` is of the type. -/
-theorem argL_ofTy {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
+theorem argL_ofTy {L : Link} {R : InputRead} {Cd : Vals}
     (hds : DsIn ds (L.ins R)) (hR : RichIn ds R.ctors R.sorts (L.sig R).kinds E fo)
     (hS : S.all (plainSort R.ctors R.sorts S (L.ins R)) = true) :
     ∀ {T : Ty}, argL S (L.ins R) τ ds fo T = true → ∀ {x : Value},
@@ -650,7 +650,7 @@ theorem argL_ofTy {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
 termination_by T => 2 * sizeOf T
 decreasing_by all_goals argL_dec
 /-- `argL_ofTy` position by position. -/
-theorem argLs_ofTys {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
+theorem argLs_ofTys {L : Link} {R : InputRead} {Cd : Vals}
     (hds : DsIn ds (L.ins R)) (hR : RichIn ds R.ctors R.sorts (L.sig R).kinds E fo)
     (hS : S.all (plainSort R.ctors R.sorts S (L.ins R)) = true) :
     ∀ {Ts : List Ty}, argLs S (L.ins R) τ ds fo Ts = true → ∀ {xs : List Value},
@@ -973,7 +973,7 @@ end
 /-- Arguments of a type of `argL` that are lowered to values of the same normal form, so to the
 same value up to the order of sets and maps, are of one class. -/
 theorem argL_csame {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A) {K : CMap} {C : Codes}
-    {CT CT' : DCodes} (hR : RichIn ds (pCs P) (pSs P) K.kinds E fo)
+    {CT CT' : DCodes} (hrp : C.Plain) (hR : RichIn ds (pCs P) (pSs P) K.kinds E fo)
     (hSE : ∀ i, S.contains i = true → E i = true) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : FoCtors E K.kinds) (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) {T : Ty} (h : argL S A τ ds fo T = true)
@@ -982,7 +982,7 @@ theorem argL_csame {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A) {K :
     (hc : canonD a = canonD b) : CSame O P (erase T) x y := by
   have fx := argL_tcv (O := O) hR hS hfo T h hx
   have fy := argL_tcv (O := O) hR hS hfo T h hy
-  have hxy := (vk_canonD hK hE (argL_foK hds hSE hR.el (plainSorts_erased hS) h) h1 h2 fx.2 fy.2).mpr hc
+  have hxy := (vk_canonD hrp hK hE (argL_foK hds hSE hR.el (plainSorts_erased hS) h) h1 h2 fx.2 fy.2).mpr hc
   exact .step ⟨selfT_of_tcv fx.1, selfT_of_tcv fy.1, .inl fun _ _ =>
     ⟨none, leafOk_none, argL_tr hR hS hfo T h hx hy hxy, argL_tr hR hS hfo T h hy hx hxy.symm⟩⟩
 

@@ -57,7 +57,7 @@ structure KindsA (cs : List Constructor) (ss : List ADTSort)
         erase (esubst (fun x => (tparams.zip tps).lookup x) T)
 
 section
-variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   {cs : List Constructor} {ss : List ADTSort} {τ : List (Id × Id)} {dom : Id → List Ty → Bool}
   {nm : Id → List Ty → Id} {cg : Ty → Option Id}
 
@@ -104,7 +104,9 @@ structure PartsH (cs : List Constructor) (ss : List ADTSort) (dom : Id → List 
 function values of `H`. -/
 theorem kA_hasH {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) (hT : KindsA cs ss T τ dom nm cg)
     (hC : ∀ As B g ps b e, cg (erase (.FunctionType As B)) = some g →
-      H (.FunctionType As B) (.ClosureV ps b e) → Cd g (.ClosureV ps b e)) :
+      H (.FunctionType As B) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
+    (hCd : ∀ s tps c vtps vs, OfTy cs ss (.ADTType s tps) (.ADTV c vtps vs) →
+      Cd.data (.ADTV c vtps vs)) :
     ∀ (n : Nat) (x : Value) (A : Ty), sizeOf x < n → OfTy cs ss A x → H A x → ∀ {k : LK},
       kA τ dom nm cg A = some k → Lowered.Has T Cd k x
   | 0, _, _, h, _, _, _, _ => absurd h (Nat.not_lt_zero _)
@@ -121,7 +123,7 @@ theorem kA_hasH {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) (hT : Kind
         simp only [kAs] at h1
         split at h1 <;> cases h1
         next hk1 hks =>
-        exact .cons (kA_hasH hH hT hC n y A (hs _ (.head _)) h hh hk1)
+        exact .cons (kA_hasH hH hT hC hCd n y A (hs _ (.head _)) h hh hk1)
           (ih _ (fun z hz => hs z (.tail _ hz)) hhr hks)
     induction A using bareTy.induct with
     | case1 y A p ih =>
@@ -163,7 +165,7 @@ theorem kA_hasH {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) (hT : Kind
       omega
     | @set A A' xs h he hn =>
       obtain ⟨k, hkk, rfl⟩ := Option.map_eq_some_iff.mp hk
-      refine .mset (fun y hy => kA_hasH hH hT hC n y A ?_ (h y hy) (hH.set hh y hy) hkk) (fun T hT => by cases hT; exact he)
+      refine .mset (fun y hy => kA_hasH hH hT hC hCd n y A ?_ (h y hy) (hH.set hh y hy) hkk) (fun T hT => by cases hT; exact he)
         (prims_distinct_ofTy h hn)
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.SetV.sizeOf_spec] at hsz
@@ -177,10 +179,10 @@ theorem kA_hasH {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) (hT : Kind
         have := List.sizeOf_lt_of_mem h
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
-      exact .mmap (fun a b hm => kA_hasH hH hT hC n a A (hs a b hm).1 (h1 a b hm) ((hH.map hh).1 a b hm).1 hk1)
-        (fun a b hm => kA_hasH hH hT hC n b B (hs a b hm).2 (h2 a b hm)
+      exact .mmap (fun a b hm => kA_hasH hH hT hC hCd n a A (hs a b hm).1 (h1 a b hm) ((hH.map hh).1 a b hm).1 hk1)
+        (fun a b hm => kA_hasH hH hT hC hCd n b B (hs a b hm).2 (h2 a b hm)
           ((hH.map hh).1 a b hm).2 hk2)
-        (kA_hasH hH hT hC n d B (by omega) hd (hH.map hh).2 hk2) (fun T hT => by cases hT; exact hA)
+        (kA_hasH hH hT hC hCd n d B (by omega) hd (hH.map hh).2 hk2) (fun T hT => by cases hT; exact hA)
         (fun T hT => by cases hT; exact hB) (prims_distinct_ofTy (fun x hm => by
           obtain ⟨w, hw⟩ := entryKeys_mem hm; exact h1 x w hw) hn)
     | @adt c s tps fs vs tparams inv eq hc hs hlen hvs vtps he =>
@@ -192,6 +194,7 @@ theorem kA_hasH {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) (hT : Kind
       refine .data hK (has_tuple_of (hl _ _ ks (fun y hy => ?_) (forall_ofTys hvs)
         (by simpa only [fieldsAt, hc, hs] using hH.adt hd hh)
         (by simpa only [fieldsAt, hc, hs] using hks)))
+        (hCd _ _ _ _ _ (.adt hc hs hlen hvs rfl))
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.ADTV.sizeOf_spec] at hsz
       omega
@@ -214,9 +217,11 @@ theorem partsH_ofTy : PartsH cs ss dom (OfTy cs ss) where
 values. -/
 theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
     (hC : ∀ As B g ps b e, cg (erase (.FunctionType As B)) = some g → Cd g (.ClosureV ps b e))
+    (hCd : ∀ s tps c vtps vs, OfTy cs ss (.ADTType s tps) (.ADTV c vtps vs) →
+      Cd.data (.ADTV c vtps vs))
     (n : Nat) (x : Value) (A : Ty) (hn : sizeOf x < n) (hx : OfTy cs ss A x) {k : LK}
     (hk : kA τ dom nm cg A = some k) : Lowered.Has T Cd k x :=
-  kA_hasH partsH_ofTy hT (fun As B g ps b e hg _ => hC As B g ps b e hg) n x A hn hx hx hk
+  kA_hasH partsH_ofTy hT (fun As B g ps b e hg _ => hC As B g ps b e hg) hCd n x A hn hx hx hk
 
 /-- The values of the kind of a type are of the type. -/
 theorem kA_ofTy (hT : KindsA cs ss T τ dom nm cg)

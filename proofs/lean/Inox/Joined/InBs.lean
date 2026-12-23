@@ -94,6 +94,10 @@ theorem strippedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     strippedOk R (L.withInBs bs) Γs ok = strippedOk R L Γs ok := by
   funext q; simp only [strippedOk, typedAsm_inBs]
 
+theorem droppedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
+    droppedOk R r (L.withInBs bs) Γs ok = droppedOk R r L Γs ok := by
+  funext q; simp only [droppedOk, heldConds, typedAsm_inBs]
+
 theorem lowerOkW_inBs (M : List (Id × List Ty × Id)) :
     lowerOkW R r (L.withInBs bs) M = lowerOkW R r L M := rfl
 
@@ -247,14 +251,19 @@ theorem unintsCheck_inBs : unintsCheck R r (L.withInBs bs) = unintsCheck R r L :
   simp only [unintsCheck, hg]
   rfl
 
+theorem tdFnOk_inBs : (L.withInBs bs).tdFnOk R = L.tdFnOk R := by
+  funext D c T' T
+  unfold Link.tdFnOk
+  rfl
+
 set_option maxHeartbeats 1000000 in
 /-- No check reads the solution of the input that the link carries. -/
 theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
-    lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs,
+    lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, droppedOk_inBs, typFnsCheck_inBs,
     truthDefOk_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs,
-    unintsCheck_inBs]
+    unintsCheck_inBs, tdFnOk_inBs]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 
