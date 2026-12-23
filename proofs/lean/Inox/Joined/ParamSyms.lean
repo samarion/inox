@@ -218,10 +218,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
         have hCU : L.fnCodes O cd R (codesT O R.program cd) U =
             L.fnCodes O cd R (codesT O R.program cd) T := by
           rw [← fnCodes_erase U, tyAlpha_erase hal, fnCodes_erase]
-        rw [hCU, typingGB_alpha hTW hal fun hs => by
-          cases hU : isFnTy U with
-          | false => rfl
-          | true => rw [show (L.mngC O cd R t).opn = L.opn R t from rfl, hop hU] at hs; cases hs] at hgt
+        rw [hCU, typingGB_alpha hTW hal] at hgt
         classical
         obtain ⟨b, hbv⟩ : ∃ b, typingGB (L.mngC O cd R t) D O R.program (L.sig R).cmap
           (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T [v'] = .Ok (.BoolV b) :=

@@ -9,6 +9,7 @@ public import Inox.Joined.Witnesses
 public import Inox.Joined.LiftLams
 public import Inox.Joined.Typings
 public import Inox.Joined.AlphaTypes
+public import Inox.Joined.RefinedVars
 public import Inox.Subst
 public import Inox.Joined.PropKinds
 public import Inox.Joined.FalseProps
@@ -5873,10 +5874,11 @@ def guardCalls : Nat → Expr → List (Id × Id)
   | _, .Forall _ (.Implies g _) => (guardCall g).toList
   | _, _ => []
 
-/-- The typing symbol `g` of `tys` is one of the type `T`, at a kind without function values. -/
+/-- The typing symbol `g` of `tys` is one of the type `T`, up to the names of its variables, at a kind
+without function values. -/
 def tyGuard (tys : List (Id × LK × Ty)) (T : Ty) (g : Id) : Bool :=
   match tys.find? (·.1 == g) with
-  | some (_, k, T') => k.noFn && k.plain && Inox.Lowered.tyEq 100 T' T
+  | some (_, k, T') => k.noFn && k.plain && tyAlpha T' T
   | _ => false
 
 /-- The sort of a parameter of a type `T` of function values whose values a typing symbol guards, the
@@ -5885,11 +5887,11 @@ applies (`LSig.gfn`), or that nothing applies, where there is none. -/
 def guardedFn (S : LSig) (T : Ty) : Option (Ty × LK) :=
   if isFnTy T then some (.IntegerType, ((S.gfn T).map LK.code).getD .any) else none
 
-/-- The typing symbol `g` of `tys` is one of the type `T`, at the kind of its values that `ge`
-gives. -/
+/-- The typing symbol `g` of `tys` is one of the type `T`, up to the names of its variables, at the kind
+of its values that `ge` gives. -/
 def elemGuard (tys : List (Id × LK × Ty)) (T : Ty) (ge : Ty → Option (Ty × LK)) (g : Id) : Bool :=
   match tys.find? (·.1 == g), ge T with
-  | some (_, k, T'), some (_, k') => k.eqB k' && Inox.Lowered.tyEq 100 T' T
+  | some (_, k, T'), some (_, k') => k.eqB k' && tyAlpha T' T
   | _, _ => false
 
 /-- The parameter of the type `T` of a quantifier of the input, under the name `x`, as the query
@@ -6094,6 +6096,24 @@ def Link.ontoFn (L : Link) (R : InputRead) (T : Ty) : Bool := (L.qfn R (erase T)
 def Link.ontoKf (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
   L.kfOk R && L.ontoIn R r L.kf (L.cgFn R) (L.ontoFn R) s tps
 
+/-- The datatypes of the list `l`, at type arguments, that are lowered along the types of their fields,
+with those of the function values that `cg` gives a function, whose values in the query are what the values
+of the input are lowered to that are lowered to a value of their normal form: the types of their fields are
+of `rightTy`, given the datatypes of `dk`, whose values are all what a value is lowered to. -/
+def Link.rightIn (L : Link) (R : InputRead) (l : List (Id × List Ty))
+    (dk : Id → List Ty → Bool) (cg : Ty → Option Id) (fn : Ty → Bool) : Id → List Ty → Bool :=
+  let ky := foA (L.sig R).eqSorts L.τ (fun s tps => l.any fun p => p.1 == s && Inox.Lowered.tysEqB p.2 tps)
+    L.nmE cg
+  instFix l fun dr s tps => ctorFieldsAll R s tps (rightTys (ontoTy L.τs dk fn ky) ky dr)
+
+/-- `Link.rightIn` of the datatypes without function values in their fields. -/
+def Link.rightKd (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
+  L.kdOk R && L.rightIn R L.kd (L.ontoKd R r) (fun _ => none) (fun _ => false) s tps
+
+/-- `Link.rightIn` of the datatypes that may have function values in their fields. -/
+def Link.rightKf (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
+  L.kfOk R && L.rightIn R L.kf (L.ontoKf R r) (L.cgFn R) (L.ontoFn R) s tps
+
 /-- The datatypes, at type arguments, whose values in the query are all what a value of the input is
 lowered to: those of `ontoKd`, and those of `elemData` that `lowM` pairs with a datatype of the query. -/
 def Link.ontoData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
@@ -6136,17 +6156,17 @@ def Link.freeElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (
 /-- The sort of a parameter of a type `T` whose values a typing symbol guards, and the kind of these
 values: the type that `T` is lowered to, for a type of elements (`ekOf`) and for one whose values are
 lowered along the type (`Link.gk`). The parts of the values of the sort that the symbol says nothing
-of are all what a value of the input is lowered to (`rightTy`). -/
+of are all what a value of the input is lowered to, or given by those that it is about (`rightTy`). -/
 def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
   match ekOf L.τ (L.witDs R) T with
   | some k =>
-    if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false)
-          (foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none)) T
+    let ky := foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none
+    if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) T
     then some (lowTy L.τs L.μ T, k) else none
   | none => match L.gk R T with
     | some k =>
-      if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R)
-            (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R))) T
+      let ky := foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)
+      if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T
       then some (lowTy L.τs L.μ T, k) else none
     | none => none
 
@@ -6704,16 +6724,29 @@ def typGuards (R : InputRead) (L : Link) : TypGuards :=
     | .FunctionInvocation g [] [e] => witTypedAsm R L g e
     | _ => false)
 
+/-- The typing symbol `g` of the link holds of the variable `q` of the query: `q` is the lowering of
+a variable of the input, and `g` is the typing symbol of its type with refinements that the
+constraints of the input state (`refinedTy`), which mention no other variable. -/
+def refTypedAsm (R : InputRead) (L : Link) (g q : Id) : Bool :=
+  R.vars.any fun (x, _) => match R.vars.lookup x with
+    | some T => closedIn 100 [] (R.tyOf x T) &&
+      (match L.ctx R x, L.tys.find? (·.1 == g) with
+        | some (.Variable q', k), some (_, k', T') =>
+          q' == q && symKind k' k && L.fnKindOk R T' k &&
+            (refinedTy (R.query.flatMap (conjs 1000)) x (R.tyOf x T) T').any (closedIn 100 [])
+        | _, _ => false)
+    | none => false
+
 /-- An assumption of the query that holds where its variables are the lowerings of those of a
 solution of the input: the call of a typing symbol on a variable that it types
-(`Link.typedVars`, `fnTypedAsm`) or on the lowering of a path of the input, or of a witness, of its
+(`Link.typedVars`, `fnTypedAsm`, `refTypedAsm`) or on the lowering of a path of the input, or of a witness, of its
 type (`pathTypedAsm`, `depTypedAsm`, `witTypedAsm`), the typing of a variable of the input of a
 closed type, unfolded to any depth (`unfTypingOk`), or that of a variable of a set
 (`setTypingAsm`). -/
 def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Bool :=
   (match a with
     | .FunctionInvocation g [] [.Variable q] =>
-      (L.typedVars R).contains (q, g) || fnTypedAsm R L g q
+      (L.typedVars R).contains (q, g) || fnTypedAsm R L g q || refTypedAsm R L g q
     | _ => false) ||
   (match a with
     | .FunctionInvocation g [] [e] =>
