@@ -5,7 +5,6 @@ import Inox.Joined.EraseKinds
 import Inox.Joined.Foralls
 import Inox.Joined.LinkRich
 import Inox.Joined.ParamGuards
-import Inox.Joined.LinkRich
 import Inox.Joined.ParamTyping
 
 /-!

@@ -132,24 +132,7 @@ theorem called_of_failPair {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M)
 
 end Pairs
 
-/-! ## The terms of the arguments -/
-
-/-- The conditions under which the term `u` isn't known to have the value of a value of the type `T`:
-none, for a term of the sort of a type without reals and functions or a variable of the query
-(`capValB`), and that a call isn't made, for one of the calls `J`. -/
-def argCond (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (J : List (SmtTerm × SmtTerm))
-    (T : Ty) (u : SmtTerm) : Option (List SmtTerm) :=
-  if capValB D Γ T u then some [] else
-    (J.find? fun j => decide (j.2 = u) && decide (__smtx_typeof j.1 = .Bool) &&
-      S.any fun s => tyBeq s.ret T && decide (smtHead u = .UConst (nm s.name) (s.toDef D).ty)).map
-        fun j => [.not j.1]
-
-/-- `argCond` of the terms `us`, of the types `Ts`. -/
-def argConds (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (J : List (SmtTerm × SmtTerm)) :
-    List Ty → List SmtTerm → Option (List SmtTerm)
-  | [], [] => some []
-  | T :: Ts, u :: us => (argCond D S Γ J T u).bind fun A => (argConds D S Γ J Ts us).map (A ++ ·)
-  | _, _ => none
+/-! ## The conditions -/
 
 section Args
 variable [FunTyping]
@@ -162,44 +145,6 @@ theorem not_true_of_bool (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {g
   cases b with
   | true => exact .inr hb
   | false => exact .inl (by simp only [__smtx_model_eval, hb]; rfl)
-
-theorem argConds_ok (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hw : model_wf M)
-    (hC : ∀ m, CallsOk G O P D S m M) (hEnv : EnvTy D Γ env) (hV : VarsOk D Γ env M)
-    (hB : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) :
-    ∀ {Ts : List Ty} {us A : List SmtTerm}, argConds D S Γ J Ts us = some A →
-      (∃ g ∈ A, __smtx_model_eval M g = .Boolean true) ∨
-        ∃ vs, List.Forall₂ (HasV D) vs Ts ∧ us.map (__smtx_model_eval M) = vs.map (trV D)
-  | [], [], _, _ => .inr ⟨[], .nil, rfl⟩
-  | [], _ :: _, _, h => by simp [argConds] at h
-  | _ :: _, [], _, h => by simp [argConds] at h
-  | T :: Ts, u :: us, A, h => by
-    simp only [argConds, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
-    obtain ⟨A1, h1, A2, h2, rfl⟩ := h
-    have hu : (∃ g ∈ A1, __smtx_model_eval M g = .Boolean true) ∨
-        ∃ v, HasV D v T ∧ __smtx_model_eval M u = trV D v := by
-      unfold argCond at h1
-      split at h1
-      · next hc => exact .inr (capVal_spec hty hD hw hEnv hV hB hc)
-      · obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.mp h1
-        have hjm := List.mem_of_find?_eq_some hj
-        have hjs := List.find?_some hj
-        simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at hjs
-        obtain ⟨⟨rfl, hb⟩, s, hs, hsT, hsu⟩ := hjs
-        rcases not_true_of_bool hty hw hb with h | h
-        · exact .inl ⟨_, List.mem_singleton_self _, h⟩
-        obtain ⟨s', hs', us, vs, hc, hus, hvs, n, a, hres⟩ := hJ j hjm h
-        rw [hc, smtHead_uconst_spine] at hsu
-        cases sig_eq_of_name hS.nodup hs' hs (nm_inj (uconst_inj hsu))
-        refine .inr ⟨a, tyBeq_eq _ _ hsT ▸ sres_hasV hO hty hS hP hs hvs hres, ?_⟩
-        rw [hc, eval_spine _ _ _ rfl, hus]
-        exact eval_of_sres hC hs hvs hres
-    rcases hu with ⟨g, hg, h⟩ | ⟨v, hv, hve⟩
-    · exact .inl ⟨g, List.mem_append_left _ hg, h⟩
-    rcases argConds_ok hO hty hD hS hP hw hC hEnv hV hB hJ h2 with ⟨g, hg, h⟩ | ⟨vs, hvs, hus⟩
-    · exact .inl ⟨g, List.mem_append_right _ hg, h⟩
-    · exact .inr ⟨v :: vs, .cons hv hvs, by simp only [List.map_cons, hve, hus]⟩
 
 end Args
 
@@ -237,10 +182,10 @@ def withCodes (zs : List SmtTerm) (as : List (List SmtTerm)) : List (List SmtTer
 
 /-- The applications of codes that the terms `ts` say the failures of, and those of the codes `zs` to
 the same arguments, which have values unless they fail. -/
-def failTerms (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ps : List (Sig × Sig))
-    (J : List (SmtTerm × SmtTerm)) (zs ts : List SmtTerm) : List AppTerm :=
+def failTerms (D : List Data) (V : ValSig) (ps : List (Sig × Sig)) (zs ts : List SmtTerm) :
+    List AppTerm :=
   ps.flatMap fun p => (withCodes zs (failArgsIn D ts p.1)).filterMap fun us =>
-    match us, argConds D S Γ J (p.2.params.map Prod.snd) us with
+    match us, valArgs V.vals (p.2.params.map Prod.snd) us with
     | z :: us, some A => some ⟨callT D p.2 (z :: us), p.2, z, us, callT D p.1 (z :: us) :: A⟩
     | _, _ => none
 
@@ -281,11 +226,11 @@ def lamAtB (D : List Data) (S : List Sig) (s : Sig) (q : LamCode) (u : SmtTerm) 
 /-- What the applications of the codes of the lambdas `run` and `fail` are, at the arguments that the
 terms `ts` have the functions `ps` of (`withCodes`): those of `run` have the value of the body unless they fail,
 and those of `fail` fail exactly where the body does. -/
-def lamClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ps : List (Sig × Sig))
-    (J : List (SmtTerm × SmtTerm)) (call : Id → List SmtTerm → Option SmtTerm)
+def lamClauses (D : List Data) (S : List Sig) (V : ValSig) (ps : List (Sig × Sig))
+    (call : Id → List SmtTerm → Option SmtTerm)
     (run fail : List LamCode) (ts : List SmtTerm) : List SmtTerm :=
   ps.flatMap fun p => (withCodes ((run ++ fail).map (·.code)) (failArgsIn D ts p.1)).flatMap fun us =>
-    match us, argConds D S Γ J (p.2.params.map Prod.snd) us with
+    match us, valArgs V.vals (p.2.params.map Prod.snd) us with
     | u :: us, some A =>
       ((run.filter fun q => lamAtB D S p.2 q u us && noBinder (q.bodyT D S)).flatMap fun q =>
         condClause (callT D p.1 (u :: us) :: notLam q u ++ A)
@@ -325,13 +270,10 @@ theorem calledClauses_ok (hty : LogosTyping) (hS : SigOk D S) {M : SmtModel} (hw
     simp only [__smtx_model_eval, failPair_called hS hC (hps p hp) hcl]
     rfl
 
-theorem failTerms_ok (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hw : model_wf M)
-    (hC : ∀ m, CallsOk G O P D S m M) (hEnv : EnvTy D Γ env) (hV : VarsOk D Γ env M)
-    (hB : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
-    {ps : List (Sig × Sig)} (hps : ∀ p ∈ ps, FailPair G S p)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {zs ts : List SmtTerm} :
-    AppTermsOk G O P D S M (failTerms D S Γ ps J zs ts) := by
+theorem failTerms_ok {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M) {V : ValSig}
+    (hvals : ValsOk D M V.vals) {ps : List (Sig × Sig)} (hps : ∀ p ∈ ps, FailPair G S p)
+    {zs ts : List SmtTerm} :
+    AppTermsOk G O P D S M (failTerms D V ps zs ts) := by
   intro a ha
   obtain ⟨p, hp, ha⟩ := List.mem_flatMap.mp ha
   obtain ⟨us, -, ha⟩ := List.mem_filterMap.mp ha
@@ -343,7 +285,7 @@ theorem failTerms_ok (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true
   refine ⟨(hps p hp).memH, rfl, ?_⟩
   by_cases hf : __smtx_model_eval M (callT D p.1 (z :: us)) = .Boolean true
   · exact .inl ⟨_, List.mem_cons_self, hf⟩
-  rcases argConds_ok hO hty hD hS hP hw hC hEnv hV hB hJ hA with ⟨g, hg, h⟩ | ⟨vs, hvs, hus⟩
+  rcases valArgs_ok hvals hA with ⟨g, hg, h⟩ | ⟨vs, hvs, hus⟩
   · exact .inl ⟨g, List.mem_cons_of_mem _ hg, h⟩
   · exact .inr (called_of_failPair hC (hps p hp) hvs hus hf)
 
@@ -511,16 +453,13 @@ theorem lamAt_spec (hty : LogosTyping) (hD : dataCheck D = true) (hS : SigOk D S
   exact (notLam_ok hty hw hg hv hu).imp_right fun ⟨h1, h2⟩ => ⟨hpar, h1, h2, c, C, hxs ▸ hh⟩
 
 theorem lamClauses_ok (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
-    (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hEnv : EnvTy D Γ env)
-    (hV : VarsOk D Γ env M)
-    (hB : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M)
+    (hC : ∀ m, CallsOk G O P D S m M) {V : ValSig} (hvals : ValsOk D M V.vals)
     {ps : List (Sig × Sig)} (hps : ∀ p ∈ ps, FailPair G S p)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
     {run fail : List LamCode} (hrun : ∀ q ∈ run, q.Runs G O P D S M)
     (hfail : ∀ q ∈ fail, q.FailsIn G O P D S M) {ts : List SmtTerm} :
-    ∀ c ∈ lamClauses D S Γ ps J call run fail ts, __smtx_model_eval M c = .Boolean true := by
+    ∀ c ∈ lamClauses D S V ps call run fail ts, __smtx_model_eval M c = .Boolean true := by
   intro d hd
   obtain ⟨p, hp, hd⟩ := List.mem_flatMap.mp hd
   obtain ⟨us, -, hd⟩ := List.mem_flatMap.mp hd
@@ -529,7 +468,7 @@ theorem lamClauses_ok (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = tru
   swap
   · cases hd
   next u us A hA =>
-  have hargs := argConds_ok hO hty hD hS hP hw hC hEnv hV hB hJ hA
+  have hargs := valArgs_ok hvals hA
   have hfst : ∀ (q : LamCode) (us' : List SmtTerm), __smtx_model_eval M u = __smtx_model_eval M q.code →
       ∀ s : Sig, __smtx_model_eval M (callT D s (u :: us')) =
         __smtx_model_eval M (callT D s (q.code :: us')) := fun q us' he s => by
@@ -891,53 +830,41 @@ failures for the applications of codes (`failPairsOf`), none for the functions t
   failKW D S (codeCall D (failPairsOf S L.nf) (totalCall (totalFns S L) fun _ _ => none))
     (failBodies r) ((funEqs r).length + 1)
 
-/-- The applications of codes that the script `r` says the failures of, where `J` are calls that have
-values where their guards hold (`failTerms`). -/
-def codeFailTerms (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) (zs : List SmtTerm) :
-    List AppTerm :=
+/-- The applications of codes that the script `r` says the failures of, and those of the codes `zs`
+to the same arguments, given what `V` knows of the values of the terms (`failTerms`). -/
+def codeFailTerms (r : TermSteps) (L : Link) (V : ValSig) (zs : List SmtTerm) : List AppTerm :=
   let ps := failPairsOf (sigsR r) L.nf
   if ps.isEmpty then [] else
-    failTerms (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ps J zs
-      (scriptTerms r)
+    failTerms (dataOf r) V ps zs (scriptTerms r)
 
 /-- The clauses of the failures of the applications of codes that the script `r` says, where `J` are
 calls that have values where their guards hold, and the applications of the lambdas `run` run their
 bodies: `calledClauses` and `lamClauses`. -/
-def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
-    (run : List LamCode) : List SmtTerm :=
+def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+    (J : List (SmtTerm × SmtTerm)) (run : List LamCode) : List SmtTerm :=
   let ps := failPairsOf (sigsR r) L.nf
   if ps.isEmpty then [] else
     calledClauses (dataOf r) ps J ++
-      lamClauses (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ps J
+      lamClauses (dataOf r) (sigsR r) V ps
         (codeFailCall r L) run (lamCodeFailsOf R r L) (scriptTerms r)
 
 theorem codeFailClauses_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (J : List (SmtTerm × SmtTerm)) (run : List LamCode) :
-    codeFailClauses { R with interps := is } r L J run = codeFailClauses R r L J run := by
+    (V : ValSig) (J : List (SmtTerm × SmtTerm)) (run : List LamCode) :
+    codeFailClauses { R with interps := is } r L V J run = codeFailClauses R r L V J run := by
   simp only [codeFailClauses, lamCodeFailsOf_interps]
 
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
-theorem codeFailTerms_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
-    (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
-    (hL : LinkTruth O R r L G) {env : Env} {M : SmtModel} (hw : model_wf M)
-    (hC : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
-    (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env)
-    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
-    (hB : ∀ x T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T →
-      ∃ v, lookup_var (env_vars env) x = .Ok v)
-    {J : List (SmtTerm × SmtTerm)}
-    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) {zs : List SmtTerm} :
-    AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M (codeFailTerms r L J zs) := by
-  have hsrc' := hsrc
-  simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+theorem codeFailTerms_ok (hL : LinkTruth O R r L G) {M : SmtModel}
+    (hC : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M) {V : ValSig}
+    (hvals : ValsOk (dataOf r) M V.vals) {zs : List SmtTerm} :
+    AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M (codeFailTerms r L V zs) := by
   unfold codeFailTerms
   simp only
   split
   · intro a ha; cases ha
-  · exact failTerms_ok hO hty hsrc'.1.1.1.1 hS hP hw hC hEnv hV hB
-      (failPairsOf_ok fun p hp => (hL.fails p hp).2) hJ
+  · exact failTerms_ok hC hvals (failPairsOf_ok fun p hp => (hL.fails p hp).2)
 
 theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
@@ -958,19 +885,16 @@ theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf
 
 theorem codeFailClauses_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
-    (hL : LinkTruth O R r L G) {env : Env} {M : SmtModel} (hw : model_wf M)
+    (hL : LinkTruth O R r L G) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
-    (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env)
-    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
-    (hB : ∀ x T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T →
-      ∃ v, lookup_var (env_vars env) x = .Ok v)
+    {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J)
     (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall r L)) {run : List LamCode}
     (hrun : ∀ q ∈ run, q.Runs G O (linkProgram R r L) (dataOf r) (sigsR r) M)
     (hfail : ∀ q ∈ lamCodeFailsOf R r L,
       q.FailsIn G O (linkProgram R r L) (dataOf r) (sigsR r) M) :
-    ∀ c ∈ codeFailClauses R r L J run, __smtx_model_eval M c = .Boolean true := by
+    ∀ c ∈ codeFailClauses R r L V J run, __smtx_model_eval M c = .Boolean true := by
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
   have hps := failPairsOf_ok (S := sigsR r) fun p hp => (hL.fails p hp).2
@@ -981,7 +905,7 @@ theorem codeFailClauses_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceChec
   · cases hc
   · rcases List.mem_append.mp hc with hc | hc
     · exact calledClauses_ok hty hS hw hC hps hJ c hc
-    · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hC hEnv hV hB hps hJ hcall hrun hfail c hc
+    · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hC hvals hps hcall hrun hfail c hc
 
 end
 

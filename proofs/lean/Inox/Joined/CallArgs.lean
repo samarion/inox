@@ -7,8 +7,7 @@ import Inox.TypedTerms.Results
 
 What the calls of the query share, whether they are calls of functions of the input or applications
 of function values: names bound to the values of the arguments in the input and in the query
-(`lookup_kinds`), terms that hold values of the types of the parameters of a function of the query
-(`argsTyped`), and the values that function values have at arguments of the types of their
+(`lookup_kinds`), and the values that function values have at arguments of the types of their
 parameters, where the functions are total (`has_of_parts`).
 -/
 
@@ -122,22 +121,5 @@ theorem lookup_kinds {K : CMap} {C : Codes} {CT : DCodes}
         obtain ⟨v', w', a1, a2, a3⟩ := lookup_kinds hb1 hb2 hvs hV.2 x k h
         exact ⟨v', w', by simpa [lookup_var, Ne.symm hxy, hxy] using a1,
           by simpa [lookup_var, Ne.symm hxy, hxy] using a2, a3⟩
-
-/-- The terms `us` hold values of the types `As` of the query. -/
-def argsTyped (D : List Data) (us : List SmtTerm) (As : List Ty) : Bool :=
-  us.length == As.length && (us.zip As).all fun (u, A) => flatParam A &&
-    decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None)
-
-/-- Terms that `argsTyped` accepts at the types of parameters `ps` hold values of these types. -/
-theorem argsTyped_ok [FunTyping] (hty : LogosTyping) {D : List Data} (hD : DataOk D) (hrf : realFreeB D = true)
-    {M : SmtModel} (hw : model_wf M) {us : List SmtTerm} {ps : List (Id × Ty)}
-    (h : argsTyped D us (ps.map Prod.snd) = true) (hF : ∀ p ∈ ps, FragTy D p.2) :
-    ∃ vs, us.map (__smtx_model_eval M) = vs.map (trV D) ∧
-      List.Forall₂ (HasV D) vs (ps.map Prod.snd) := by
-  simp only [argsTyped, Bool.and_eq_true, beq_iff_eq, List.length_map] at h
-  refine flat_args hty hD (realFree_of hrf) hw us ps h.1 ?_ hF
-  have h2 := h.2
-  rw [List.zip_map_right, List.all_map] at h2
-  exact h2
 
 end Inox.Joined

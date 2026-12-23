@@ -1614,10 +1614,17 @@ are elements only where typing symbols hold of them.
 A map is of a type of maps where its parts are (`mapAlts`, `mapIs_typed`,
 [`TypedTerms/MapParts.lean`](../Inox/TypedTerms/MapParts.lean)): a constant map where its value is,
 and an updated map where the key, the value and the map are, this one by its own parts or by a typing
-symbol. The keys are of types that reach no function (`foV_typed`), and of kinds whose equality the
-lowering keeps (`KeyOk`), as an update takes the place of the entry of an equal key. The keys and the
-values are of types of the query without reals, whose values in a model need not be those of Inox. A map
-that is neither constant nor updated is typed only by a typing symbol.
+symbol. The keys of an updated map are of types that reach no function (`foV_typed`), and of kinds whose
+equality the lowering keeps (`KeyOk`), as an update takes the place of the entry of an equal key; those of
+a constant map are of any type (`constMap_typed`), as it has none. A map that is neither constant nor
+updated is typed only by a typing symbol.
+The typing reads the value of the term, which has to be one of Inox: a real of a model needs not be a
+fraction, nor an integer the code of a function value. Every value of a sort that reaches no real nor
+function is one (`atTy_of_invTy`, [`TypedTerms/Values.lean`](../Inox/TypedTerms/Values.lean)). The others are
+known of the variables of the query, of its calls where they have values (`valuesOf`), and of the terms made
+of such terms by the operations that take values of Inox to values of Inox (`valT_ok`): the arithmetic of
+reals, but for a division by zero, the constructors and the selectors, but for those of another constructor,
+the operations of sets and maps, and conditionals. Where this depends on a condition, the clause has it.
 The predicate of a refinement and the types that depend on a value read the value of the term, which has
 to be that of a lowering of the type of the term in the query. A typing symbol says that there is one
 (`symTy_ok`, [`TypedTerms/SymTypes.lean`](../Inox/TypedTerms/SymTypes.lean)) at the primitive types, at
