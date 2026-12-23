@@ -179,6 +179,10 @@ def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
+/-- The number of the variables of `R` whose function values are of `InputRead.CallsTyped`: all of them
+where `own` says so, and none otherwise. -/
+def ownVars (own : Bool) (R : InputRead) : Nat := if own then R.vars.length else 0
+
 /-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), extended by
 the parts of its sets and maps that the query names (`chooseParts`) and by the arguments where
 function values differ if they do (`witDiffs`): each fact
@@ -186,11 +190,11 @@ holds in the intended model of the steps, for one of the choices of the meanings
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
 input (`coverAll`). The function values of the variables of `R` are of `InputRead.CallsTyped` where
-`given` says so. -/
-def linkedWhy (given : Bool) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+`own` says so. -/
+def linkedWhy (own : Bool) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L0 := Link.choose certificate checked R r
-  let n := if given then R.vars.length else 0
+  let n := ownVars own R
   -- the input extended by the parts of its sets and maps that the query names
   let ps := chooseParts R r L0
   let R := R.addParts ps

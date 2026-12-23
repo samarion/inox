@@ -200,6 +200,22 @@ theorem interpsTyped_of {O : Oracle} (hO : O.Sound) {R : InputRead} {n : Nat} {b
   obtain ⟨h1, h2⟩ := hi.2.2 _ _ hv
   exact ⟨h1, h2, fun htot => resultsRefined_of hO h htot hv h1⟩
 
+/-- `CallsTyped` reads the program of an input, its variables and its uninterpreted functions. -/
+theorem callsTyped_congr {O : Oracle} {R R' : InputRead} {n : Nat} {bs : List Binding}
+    (hP : R'.program = R.program) (ht : R'.total = R.total) (hu : R'.unintTys = R.unintTys)
+    (hi : R'.interps = R.interps) (hf : R'.funTys = R.funTys) (hv : R'.vars = R.vars)
+    (h : R.CallsTyped O n bs) : R'.CallsTyped O n bs := by
+  intro htot
+  rw [hP]
+  refine ResultsTyped.mono (fun E T v hg => .base ?_) (h (ht ▸ htot))
+  cases hg with
+  | code hg => exact .code (by simpa only [InputRead.InterpOf, hu, hi] using hg)
+  | @var x T _ hx hfv hxv =>
+    have hty : R'.tyOf x T = R.tyOf x T := by simp only [InputRead.tyOf, hf]
+    rw [hv] at hx hfv
+    rw [hty] at hfv ⊢
+    exact .var hx hfv hxv
+
 /-- Without variables and uninterpreted functions, `CallsTyped` says nothing. -/
 theorem callsTyped_zero {O : Oracle} {R : InputRead} (hu : R.unintTys = []) (bs : List Binding) :
     R.CallsTyped O 0 bs := by

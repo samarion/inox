@@ -99,24 +99,24 @@ include sound hty hO hEC hRsp hTW
 /-- The arm of an input linked with the query, which the link of any certificate `input` may give:
 the one that Logos accepts, or the one of its input with the bags encoded. -/
 theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {given : Bool}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {own : Bool}
     (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold) {R : InputRead}
-    (h : (linkedWhy given input checked r R).isSome = true) :
+    (h : (linkedWhy own input checked r R).isSome = true) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      ∀ vs, (given = true → InputRead.CallsChecked O { R with interps := is } vs) →
-        (given = false → R.unintTys = []) → ¬ InputSolution O { R with interps := is } vs := by
+      ∀ vs, (own = true → InputRead.CallsChecked O { R with interps := is } vs) →
+        (own = false → R.unintTys = []) → ¬ InputSolution O { R with interps := is } vs := by
   intro is hit vs hcalls hun
   unfold linkedWhy at h
   simp only at h
   obtain ⟨hws, hEw⟩ := witDiffs_ok (R.addParts (chooseParts R r (Link.choose input checked R r))) r
     { (Link.choose input checked R r).addParts (chooseParts R r (Link.choose input checked R r)) with
-      outer := if given then R.vars.length else 0 }
+      outer := ownVars own R }
   refine no_solution_withParts hO hEC (L := { (Link.choose input checked R r).addParts _ with
-      outer := if given then R.vars.length else 0 })
-    (chooseParts_ok R r _) hws hEw rfl (by cases given <;> simp) ?_ is hit (hTW _) vs (by
-      cases given with
+      outer := ownVars own R })
+    (chooseParts_ok R r _) hws hEw rfl (by cases own <;> simp [ownVars]) ?_ is hit (hTW _) vs (by
+      cases own with
       | true => exact hcalls rfl
-      | false => exact callsTyped_zero (hun rfl) _)
+      | false => exact callsTyped_zero (R := { R with interps := is }) (hun rfl) _)
   intro is hit _
   split at h
   · simp at h
@@ -198,7 +198,8 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hR is ?_ vs (fun _ => ?_)
           (fun h => by cases h) ?_
         · rw [e]; exact hit
-        · rw [e]; exact hcalls
+        · rw [e]
+          exact callsTyped_congr (R := { R1 with interps := is }) rfl rfl rfl rfl rfl rfl hcalls
         · rw [e]; exact hs
       · exact fun vs _ => bagsWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust h is vs
     · simp at h
