@@ -94,12 +94,12 @@ theorem funIs_eq {fs : List FunDef} {g : Id} {tp ids : List Id} {pts : List Ty} 
     rw [hl, h1, h2, h3, tysEq_eq h4, tyEq_eq h5, exprEq_eq h6]
   · cases h
 
-/-- The function `g` of `fs` has no type parameters, a result with equalities in its bags, and its
-encoding in `fs'` has the encoded types. -/
-def funOk (N : Names) (cs : List Constructor) (ss : List ADTSort) (fs fs' : List FunDef) (g : Id) : Bool :=
+/-- The function `g` of `fs` has no type parameters, and its encoding in `fs'` has the encoded
+types. -/
+def funOk (N : Names) (fs fs' : List FunDef) (g : Id) : Bool :=
   match lookup_fun fs g with
   | .Ok (.FunDef _ tparams _ pts r _) =>
-    tparams.isEmpty && bagsEq ss (eq_sorts cs ss true) (erase r) &&
+    tparams.isEmpty &&
       match lookup_fun fs' g with
       | .Ok (.FunDef _ tp' _ pts' r' _) =>
         tp'.isEmpty && tysEq (erase_all pts') (encTys N (erase_all pts)) && tyEq (erase r') (encTy N (erase r))
@@ -138,11 +138,8 @@ noncomputable def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 :
     funIs fs' N.get [N.T] [N.b, N.x] [.ADTType N.bag [.TypeParameter N.T], .TypeParameter N.T]
       .IntegerType (getBody N) &&
     funIs fs' inv [N.T] [bi] [.ADTType N.bag [.TypeParameter N.T]] .BooleanType (invBody N bi) &&
-    cs.all (fun k => match k with
-      | .Constructor _ _ fl => fl.all fun p => match p with
-        | .Param _ t => bagsEq ss (eq_sorts cs ss true) t) &&
     fs.all (fun d => match d with
-      | .FunDef g _ _ _ _ _ => funOk N cs ss fs fs' g) &&
+      | .FunDef g _ _ _ _ _ => funOk N fs fs' g) &&
     N.get != inv &&
     instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) G0 G0 &&
     fs.all (fun d => match d with
@@ -159,7 +156,7 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
     ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2 := by
   obtain ⟨hN, hP, hS, -, -, -, -, hW, -, -⟩ := bagsCheck_sound hb
   simp only [progFitCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hct, hso⟩, hsc⟩, hsc'⟩, heq⟩, hbe⟩, hbc⟩, hwc⟩, hap⟩, hget⟩, hinv⟩, hfe⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hct, hso⟩, hsc⟩, hsc'⟩, heq⟩, hbe⟩, hbc⟩, hwc⟩, hap⟩, hget⟩, hinv⟩,
     hfn⟩, hgi⟩, hok⟩, hg0⟩ := h
   -- the constructors of the input
   have ctor : ∀ c k, lookup_ctor cs c = .Ok k → lookup_ctor cs' c = .Ok (encCtor N k) ∧
@@ -191,7 +188,6 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
       bagSort := hS
       wrap := hW
       bagFns := ⟨funIs_eq hget, funIs_eq hinv⟩
-      fieldsEq := fun c s fl hm x t ht => ?_
       funs := fun g nm tparams ids pts r body hl => ?_
       getInv := hgi
       g0 := ⟨G0, hok, fun g d hl => ?_⟩ }
@@ -233,14 +229,13 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
     exact ⟨h.1, paramsEq_eq h.2⟩
   · obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := hap
     exact ⟨h1, h2, h3, h4, h5, h6⟩
-  · exact hfe _ hm _ ht
   · obtain ⟨hm, a, b, c, d, e, he⟩ := lookup_fun_some hl
     simp only [FunDef.FunDef.injEq] at he
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := he
     have h := hfn _ hm
     simp only [funOk, hl, Bool.and_eq_true, List.isEmpty_iff] at h
-    obtain ⟨⟨rfl, hbq⟩, h⟩ := h
-    refine ⟨rfl, hbq, ?_⟩
+    obtain ⟨rfl, h⟩ := h
+    refine ⟨rfl, ?_⟩
     split at h
     · rename_i nm' tp' ids' pts' r' body' hl'
       simp only [Bool.and_eq_true, List.isEmpty_iff] at h

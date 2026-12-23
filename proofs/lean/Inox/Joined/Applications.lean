@@ -39,6 +39,7 @@ import Inox.Joined.WitFns
 import Inox.Joined.SetArgs
 import Inox.Joined.TupleSel
 import Inox.Joined.TypeOfBridge
+import Inox.Joined.LamTREval
 import Inox.Joined.LamCaps
 
 namespace Inox.Joined
