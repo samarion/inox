@@ -66,10 +66,9 @@ include hO hTW
 theorem holdsAt_prim {k : SK} {a : Value} (ha : k.has a) {t : SmtTerm}
     (ht : __smtx_model_eval M t = trV D a) (env : Env) :
     HoldsAt D O Ps K C CT M env t (skK k) (skTy k) (skTy k) a a := by
-  have hp : Inox.Encoded.IsPrim a = true := by
-    cases k <;> obtain ⟨_, rfl⟩ := ha <;> rfl
-  have hk : (skK k).plain = true := by cases k <;> rfl
-  refine ⟨ht, ?_, ⟨?_, vk_prim hk hp⟩, vk_prim hk hp⟩
+  have hv : ∀ CT, VK K C (skK k) a a CT := by
+    intro CT; cases k <;> obtain ⟨_, rfl⟩ := ha <;> simp [skK, VK]
+  refine ⟨ht, ?_, ⟨?_, hv _⟩, hv _⟩
   · cases k <;> obtain ⟨_, rfl⟩ := ha <;> simp [skTy, HasV]
   · cases k <;> obtain ⟨_, rfl⟩ := ha <;> exact (has_type_prim hO hTW (by simp [skTy])).mpr rfl
 
