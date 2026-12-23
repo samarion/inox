@@ -42,7 +42,7 @@ open Inox.Quotient (HasQuotients Decls allCtors fieldTysB ctors sorts)
 /-- The checks of the input `R` with the quotients `Q`, whose equality the link `L` keeps for the
 instances `es`, and of the steps `r`, whose facts are ones of the clauses `X` or follow by rules. The input
 may have variables of functions. -/
-def quotCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
+def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
     (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
   sourceCheck r && plainCheck r && quotLinkCheck R r L Q es && firstOrderCheck R r L &&
     invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es && queryRulesCheck R r L X V
@@ -240,7 +240,7 @@ theorem linkX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
 /-- **An input with quotients whose certificate the checks accept has no solution whose function values
 are congruent**, under what the solver assumes of the quotients. The oracle has to respect the
 equivalence of values where the input has variables of functions. -/
-theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
@@ -249,7 +249,7 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
     {V : OfCalls (SmtTerm × SmtTerm)}
     (hX : ClausesHold R r L (quotClasses R r L Q es) (quotBuilts R r L Q es)
       (partVars R L es) X V) (h : quotCheck R r L Q es X V = true)
-    (hA : HasQuotients R.program → R.QuotientsOk O) (hR : R.hasFns = true → O.Respects) :
+    (hA : HasQuotients R.program → R.QuotientsOk O) (hRsp : O.Respects) :
     ∀ vs, (HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) → ¬ InputSolution O R vs := by
   intro vs hI hS
   let _ : FunTyping := mkTyping (linkHs R r L)
@@ -262,8 +262,8 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
     exact hl.1.2.1
-  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked hO hty (hTW _) (hTW _) hsrc hQ hq hfo hft hqt
-    rfl hA hR hS hI ownClass_part
+  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo hft hqt
+    rfl hA (fun _ => hRsp) hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
     (invsHold_of_check hO (hTW _) hQ hqt hh hinv)
   exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _)
@@ -282,6 +282,16 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
 section
 variable (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
   (es : List Semantics.Id)
+
+theorem refinements_interps (L : Link) :
+    L.refinements { R with interps := is } = L.refinements R := by
+  simp only [Link.refinements, Link.instIds, Link.fieldRef]
+
+theorem linkProgram_interps (r : TermSteps) (L : Link) :
+    linkProgram { R with interps := is } r L = linkProgram R r L := by
+  unfold linkProgram
+  rw [refinements_interps]
+  rfl
 
 theorem flatSub_interps : ∀ n W, flatSub ({ R with interps := is } : InputRead).program n W =
     flatSub R.program n W
@@ -302,19 +312,19 @@ theorem typedInsts_interps : typedInsts { R with interps := is } L es = typedIns
 theorem quotLinkCheck_interps :
     quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
   unfold quotLinkCheck ansOk ansEqOk dispatchOk constsApart
-  simp only [lp_interps, sig_interps, typedInsts_interps]
+  simp only [linkProgram_interps, sig_interps, typedInsts_interps]
   rfl
 
-theorem lamsClosed_interps : lamsClosed { R with interps := is } r L = lamsClosed R r L := by
+theorem lamsClosed_interps [ByResults] : lamsClosed { R with interps := is } r L = lamsClosed R r L := by
   unfold lamsClosed
   simp only [lcCheck_interps]
   rfl
 
-theorem firstOrderCheck_interps :
+theorem firstOrderCheck_interps [ByResults] :
     firstOrderCheck { R with interps := is } r L = firstOrderCheck R r L := by
   unfold firstOrderCheck firstOrderArm setElTy coreSets dropQ linkCheckOn matchedVar typedCheckW
-  simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps, fb_interps,
-    final_interps, refs_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
+  simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, linkProgram_interps, fb_interps,
+    final_interps, refinements_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
     rapp_interps, gt_interps, wa_interps, lamFree_interps, lamsClosed_interps]
   rfl
 
@@ -396,17 +406,16 @@ theorem flatInsts_interps : ∀ n es, flatInsts { R with interps := is } r L n e
     have h : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
     simp only [flatInsts, h, flatInsts_interps n]
 
-theorem queryRulesCheck_interps (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
+theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
     queryRulesCheck { R with interps := is } r L X V = queryRulesCheck R r L X V := by
   unfold queryRulesCheck queryTe
-  rw [refs_interps]
+  rw [refinements_interps]
 
-theorem quotCheck_interps (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
+theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
     quotCheck { R with interps := is } r L Q es X V = quotCheck R r L Q es X V := by
   unfold quotCheck
   rw [quotLinkCheck_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps,
-    queryRulesCheck_interps]
-  rfl
+    queryRulesCheck_interps, funTysOk_interps]
 
 theorem classAt_interps (W : List Id) :
     classAt { R with interps := is } r L Q es W = classAt R r L Q es W := by
@@ -428,7 +437,7 @@ theorem noAnswerB_interps : noAnswerB { R with interps := is } L = noAnswerB R L
 theorem linkX_interps (qs : List ClassSig) (Bs : List BuiltSig) (ps : List Id) :
     linkX { R with interps := is } r L qs Bs ps = linkX R r L qs Bs ps := by
   unfold linkX ownSetVars setElTy callLinkX ownAnswersB
-  simp only [ctx_interps, refs_interps, lp_interps, noAnswerB_interps]
+  simp only [ctx_interps, refinements_interps, linkProgram_interps, noAnswerB_interps]
 
 theorem undefdFns_interps :
     undefdFns { R with interps := is } r L = undefdFns R r L := by
@@ -437,7 +446,7 @@ theorem undefdFns_interps :
 theorem quotVs_interps (qs : List ClassSig) (Bs : List BuiltSig) :
     quotVs { R with interps := is } r L qs Bs = quotVs R r L qs Bs := by
   unfold quotVs
-  simp only [lp_interps, undefdFns_interps]
+  simp only [linkProgram_interps, undefdFns_interps]
 
 theorem quotBuilts_interps :
     quotBuilts { R with interps := is } r L Q es = quotBuilts R r L Q es := by

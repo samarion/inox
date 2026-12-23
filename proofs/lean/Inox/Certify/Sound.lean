@@ -410,16 +410,16 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
     · next Q hQ =>
       obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
       have hr1 : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
-        obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
+        obtain ⟨hs1, hs2⟩ := choicesOf_same hr'
         rw [← ha1, ← ht1]
-        exact ⟨Inox.Rules.arranged_assums .., Inox.Rules.arranged_trusted ..⟩
+        exact ⟨hs1, hs2⟩
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
       rw [← quotCheck_interps R is, ← quotClasses_interps R is,
         ← quotBuilts_interps R is, ← partVars_interps R is, ← linkX_interps R is, ← quotVs_interps R is] at h
-      exact no_input_solution_quotients sound hO hty hTW hAccept hassums
+      exact no_input_solution_quotients (fun h => by cases h) sound hO hty hTW hAccept hassums
         (fun t ht => by rw [hnil] at ht; cases ht) hQ (linkX_clausesHold hty quotBuilts_reads) h hA
-        (fun _ => hRsp) vs hC hS
+        hRsp vs hC hS
     · simp at h
   · simp at h
 
