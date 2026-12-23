@@ -114,10 +114,10 @@ theorem tyEnc_ex {N : Names} {t : Ty} (h : encTy N (erase t) = erase t ∨ noBag
 /-! ## What the checks of values give -/
 
 section
-variable {O : Oracle} {P : Program} {gt : List Instance}
+variable {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry}
 
-private theorem all_check_mem {t : Ty} : ∀ {xs : List Value}, all_check O P gt t xs = true →
-    ∀ x ∈ xs, value_checks O P gt t x = true
+private theorem all_check_mem {t : Ty} : ∀ {xs : List Value}, all_check O P gt L t xs = true →
+    ∀ x ∈ xs, value_checks O P gt L t x = true
   | [], _, _, h => by simp at h
   | y :: ys, h, x, hx => by
     simp only [all_check, Bool.and_eq_true] at h
@@ -125,18 +125,18 @@ private theorem all_check_mem {t : Ty} : ∀ {xs : List Value}, all_check O P gt
     · exact h.1
     · exact all_check_mem h.2 x hx
 
-theorem bag_check_mem {t : Ty} : ∀ {xs : List BagEntry}, bag_check O P gt t xs = true →
-    ∀ x n, BagEntry.BagEntry x n ∈ xs → value_checks O P gt t x = true
+theorem bag_check_mem {t : Ty} : ∀ {xs : List BagEntry}, bag_check O P gt L t xs = true →
+    ∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ value_checks O P gt L t x = true
   | [], _, _, _, h => by simp at h
   | .BagEntry y m :: ys, h, x, n, hx => by
-    simp only [bag_check, Bool.and_eq_true] at h
+    simp only [bag_check, Bool.and_eq_true, decide_eq_true_eq] at h
     simp only [List.mem_cons, BagEntry.BagEntry.injEq] at hx
     rcases hx with ⟨rfl, rfl⟩ | hx
     · exact h.1
     · exact bag_check_mem h.2 x n hx
 
-private theorem map_check_mem {k w : Ty} : ∀ {xs : List MapEntry}, map_check O P gt k w xs = true →
-    ∀ a b, MapEntry.MapEntry a b ∈ xs → value_checks O P gt k a = true ∧ value_checks O P gt w b = true
+private theorem map_check_mem {k w : Ty} : ∀ {xs : List MapEntry}, map_check O P gt L k w xs = true →
+    ∀ a b, MapEntry.MapEntry a b ∈ xs → value_checks O P gt L k a = true ∧ value_checks O P gt L w b = true
   | [], _, _, _, h => by simp at h
   | .MapEntry y z :: ys, h, a, b, hx => by
     simp only [map_check, Bool.and_eq_true] at h
@@ -145,8 +145,8 @@ private theorem map_check_mem {k w : Ty} : ∀ {xs : List MapEntry}, map_check O
     · exact h.1
     · exact map_check_mem h.2 a b hx
 
-theorem values_check_mem : ∀ {ts : List Ty} {xs : List Value}, values_check O P gt ts xs = true →
-    ts.length = xs.length ∧ ∀ p ∈ ts.zip xs, value_checks O P gt p.1 p.2 = true
+theorem values_check_mem : ∀ {ts : List Ty} {xs : List Value}, values_check O P gt L ts xs = true →
+    ts.length = xs.length ∧ ∀ p ∈ ts.zip xs, value_checks O P gt L p.1 p.2 = true
   | [], [], _ => ⟨rfl, by simp⟩
   | [], _ :: _, h => by simp [values_check] at h
   | _ :: _, [], h => by simp [values_check] at h
@@ -159,32 +159,29 @@ theorem values_check_mem : ∀ {ts : List Ty} {xs : List Value}, values_check O 
     · exact h.1
     · exact hr p hp
 
-/-- The values that a closure captures check at the types of their values. -/
-theorem captured_check_lookup {e : Expr} : ∀ {seen : List Id} {bs : List Binding},
-    captured_check O P gt e seen bs = true → ∀ x v, mem_id x seen = false →
-    occurs_free x e = true → lookup_var bs x = .Ok v →
-    ∃ t, value_type O P gt v = some t ∧ value_checks O P gt (erase t) v = true
-  | seen, [], _, x, v, _, _, hl => by simp [lookup_var] at hl
-  | seen, .Binding y w :: rest, h, x, v, hs, hx, hl => by
-    simp only [captured_check] at h
+/-- The values that a closure captures check at the types that the context of the check gives
+them. -/
+theorem captured_typed_lookup {c : List Param} : ∀ {seen : List Id} {bs : List Binding},
+    captured_typed O P gt L c seen bs = true → ∀ x v t, mem_id x seen = false →
+    lookup_var bs x = .Ok v → ctx_type c x = some t → value_checks O P gt L (erase t) v = true
+  | seen, [], _, x, v, _, _, hl, _ => by simp [lookup_var] at hl
+  | seen, .Binding y w :: rest, h, x, v, t, hs, hl, ht => by
+    simp only [captured_typed] at h
     have hs' : x ≠ y → mem_id x (y :: seen) = false := fun hxy => by
       simp [mem_id, hxy, hs]
     split at h
     · rename_i hc
-      simp only [Bool.and_eq_true] at h
+      by_cases hxy : x = y
+      · subst hxy; simp [hs] at hc
+      · simp only [lookup_var, hxy, ↓reduceDIte] at hl
+        exact captured_typed_lookup h x v t hs hl ht
+    · simp only [Bool.and_eq_true] at h
       by_cases hxy : x = y
       · subst hxy
         simp only [lookup_var, ↓reduceDIte, Result.Ok.injEq] at hl; subst hl
-        cases hw : value_type O P gt w with
-        | none => simp [hw] at h
-        | some t => simp only [hw] at h; exact ⟨t, rfl, h.1⟩
+        simpa [ht] using h.1
       · simp only [lookup_var, hxy, ↓reduceDIte] at hl
-        exact captured_check_lookup h.2 x v (hs' hxy) hx hl
-    · rename_i hc
-      by_cases hxy : x = y
-      · subst hxy; exact absurd ⟨hx, by simp [hs]⟩ hc
-      · simp only [lookup_var, hxy, ↓reduceDIte] at hl
-        exact captured_check_lookup h x v (hs' hxy) hx hl
+        exact captured_typed_lookup h.2 x v t (hs' hxy) hl ht
 
 theorem ctor_sort_of_field_types {cs : List Constructor} {ss : List ADTSort} {s c : Id}
     {tps fts : List Ty} (h : field_types cs ss s tps c = some fts) : ctor_sort cs c = some s := by
@@ -202,229 +199,146 @@ end
 
 /-! ## The encodings of values -/
 
-/-- What the encodings of values assume beyond `value_checks`, at the type `t` of the value. -/
+/-- The program of the input, from its parts. -/
+abbrev Pin (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (is' : List Interpretation)
+    (eqv : FunctionEquality) (ft : FunctionTypes) : Program := .Program fs cs ss is' eqv ft
+
+/-- The context in which `value_checks` checks the values that a closure of an entry `(ps, b, ctx)`
+of the lambdas captures: that of the entry, resolved in the closure's type bindings. -/
+abbrev entryCtx (O : Oracle) (tys : List TypeBinding) (ctx : List Param) : List Param :=
+  zip_params (param_ids ctx) (subst_params (env_subst O tys) ctx)
+
+/-- What the encodings of the closures of a lambda `.Lambda ps b` of the entries of `L`, with type
+bindings `tys`, give: for an entry `(ps, b, ctx)` at which the body has the type `u`, an `Encodes`
+derivation of the lambda whose context gives the captured variables the kinds of their types in
+`entryCtx`, related type bindings, the typing of the arguments, and `QL`. -/
+def LamEnc (O : Oracle) (N : Names) (S : Sig) (T0 : Nat → Ty) (K : EncCfg) (P : Program)
+    (gt : List Instance) (L : List LambdaEntry)
+    (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop)
+    (ps : List Param) (b : Expr) (tys : List TypeBinding) : Prop :=
+  ∀ ctx (ts : List Ty) (u : Ty), mem_lambda ps b ctx L = true →
+    erase_all (subst_types (env_subst O tys) (param_types ps)) = erase_all ts →
+    type_of P gt (env_subst O tys) (append_params (zip_params (param_ids ps)
+      (erase_all (subst_types (env_subst O tys) (param_types ps)))) (entryCtx O tys ctx)) b = some (erase u) →
+    ∃ (Te' : Nat → Ty → Prop) (cl ub : Bool) (Γ : Id → Option Kind) (ps' : List Param) (b' : Expr)
+      (tys' : List TypeBinding),
+      Encodes N S Te' cl Γ (.Lambda ps b) (.Lambda ps' b') (kindOf K (.FunctionType ts u)) ub ∧
+      TysAt O N Te' T0 tys tys' ∧
+      (S.cmpArgs (kindsOf K ts) = true →
+        ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
+          (.tuple (kindsOf K ts))) ∧
+      (∀ x kx, Γ x = some kx → occurs_free x (.Lambda ps b) = true →
+        ∃ t, ctx_type (entryCtx O tys ctx) x = some t ∧ kindOf K t = kx) ∧
+      QL ps b ctx tys ps' b' tys'
+
+/-- What the encodings of values assume beyond `value_checks`, at the type `t` of the value. `Q`
+is what the encodings of propositions satisfy besides `Rel`. -/
 inductive Ann (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
-    (Te : Nat → Ty → Prop) (K : EncCfg) (fs : List FunDef) (cs : List Constructor)
+    (K : EncCfg) (fs : List FunDef) (cs : List Constructor)
     (ss : List ADTSort) (is' : List Interpretation) (eqv : FunctionEquality) (ft : FunctionTypes)
-    (gt : List Instance) : Ty → Value → Prop where
+    (gt : List Instance) (L : List LambdaEntry) (Q : Ty → Value → Prop)
+    (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop) :
+    Ty → Value → Prop where
   | base (t : Ty) (v : Value) (h : base_value t v = true) :
-      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt t v
+      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL t v
   | tuple (ts : List Ty) (xs : List Value)
-      (h : ∀ p ∈ ts.zip xs, Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt p.1 p.2) :
-      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.TupleType ts) (.TupleV xs)
+      (h : ∀ p ∈ ts.zip xs, Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL p.1 p.2) :
+      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (.TupleType ts) (.TupleV xs)
   | adt (s : Id) (tps : List Ty) (c : Id) (vtps : List Ty) (xs : List Value)
       (hn : encTys N vtps = vtps ∨ noBags N vtps = true) (hg : K.gen s = true → noBags N vtps = true)
       (h : ∀ fts, field_types cs ss s tps c = some fts →
-        ∀ p ∈ (erase_all fts).zip xs, Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt p.1 p.2) :
-      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.ADTType s tps) (.ADTV c vtps xs)
+        ∀ p ∈ (erase_all fts).zip xs, Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL p.1 p.2) :
+      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (.ADTType s tps) (.ADTV c vtps xs)
   /-- Propositions, the values of quantifiers, which `enc` doesn't encode. -/
-  | prop (e : Expr) (env : Env) (h : ∃ v', Rel O P N R E T0 Ko S .prop (.PropV e env) v') :
-      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt .PropType (.PropV e env)
+  | prop (e : Expr) (env : Env)
+      (h : ∃ v', Rel O P N R E T0 Ko S .prop (.PropV e env) v' ∧ Q .PropType v') :
+      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL .PropType (.PropV e env)
   | set (u t : Ty) (xs : List Value) (ht : encTy N (erase t) = erase t ∨ noBag N (erase t) = true)
-      (h : ∀ x ∈ xs, Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt u x) :
-      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.SetType u) (.SetV t xs)
-  | bag (u t : Ty) (xs : List BagEntry) (ht : erase t = erase (T0 (K.bag (erase u))))
-      (hp : ∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n)
-      (hd : ∃ fuel, distinct_values O (.Program fs cs ss is' eqv ft) fuel (bag_elems xs) = .Ok true)
-      (h : ∀ x n, BagEntry.BagEntry x n ∈ xs → Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt u x) :
-      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.BagType u) (.BagV t xs)
+      (h : ∀ x ∈ xs, Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL u x) :
+      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (.SetType u) (.SetV t xs)
+  | bag (u t : Ty) (xs : List BagEntry) (hok : K.elemOk u = true)
+      (ht : erase t = erase (T0 (K.bag (erase u))))
+      (h : ∀ x n, BagEntry.BagEntry x n ∈ xs → Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL u x) :
+      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (.BagType u) (.BagV t xs)
   | map (k w kt vt : Ty) (xs : List MapEntry) (d : Value)
       (hkt : encTy N (erase kt) = erase kt ∨ noBag N (erase kt) = true)
       (hvt : encTy N (erase vt) = erase vt ∨ noBag N (erase vt) = true)
-      (hk : ∀ a b, MapEntry.MapEntry a b ∈ xs → Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt k a)
-      (hw : ∀ a b, MapEntry.MapEntry a b ∈ xs → Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt w b)
-      (hd : Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt w d) :
-      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.MapType k w) (.MapV kt vt xs d)
+      (hk : ∀ a b, MapEntry.MapEntry a b ∈ xs → Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL k a)
+      (hw : ∀ a b, MapEntry.MapEntry a b ∈ xs → Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL w b)
+      (hd : Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL w d) :
+      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (.MapType k w) (.MapV kt vt xs d)
   | refine (x : Id) (u : Ty) (p : Expr) (v : Value)
-      (h : Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt u v) :
-      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.RefinementType x u p) v
+      (h : Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL u v) :
+      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (.RefinementType x u p) v
+  /-- A closure. For a pure body, which the check types in some context `c`, what `closure_rel`
+  asks, at types of elements `Te` of the closure's own; for every context in which the check accepts its captured values, those values. -/
   | closure (ts : List Ty) (u : Ty) (ps : List Param) (b : Expr) (tys : List TypeBinding)
-      (vars : List Binding) (hg : gapFree N K (.Lambda ps b) = true)
-      (hTy : TysAt O N Te T0 tys (encTBs N tys))
-      (hF : Fit N S Te K cs ss gt (env_subst O tys))
-      (hArg : S.cmpArgs (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))) = true →
-        ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
-          (.tuple (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps))))))
-      (h : ∀ x v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v →
-        value_type O (.Program fs cs ss is' eqv ft) gt v = some t →
-        Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (erase t) v) :
-      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.FunctionType ts u)
+      (vars : List Binding)
+      (hpure : pure_expr b = true → ∀ c, ctx_bound c vars = true →
+        captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
+        gapFree N K (.Lambda ps b) = true ∧
+        bagsOk K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) = true ∧
+        ∃ Te : Nat → Ty → Prop, TysAt O N Te T0 tys (encTBs N tys) ∧ Fit N S Te K cs ss gt (env_subst O tys) ∧
+        (S.cmpArgs (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))) = true →
+          ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
+            (.tuple (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))))))
+      (hlam : LamEnc O N S T0 K (Pin fs cs ss is' eqv ft) gt L QL ps b tys)
+      (h : ∀ c x v t, ctx_bound c vars = true → captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
+        occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v → ctx_type c x = some t →
+        Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (erase t) v) :
+      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (.FunctionType ts u)
         (.ClosureV ps b (.Env tys vars))
 
-section Main
-variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
-  {Te : Nat → Ty → Prop} {K : EncCfg} {fs : List FunDef} {cs : List Constructor}
-  {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
-  {gt : List Instance}
-
-theorem base_rel (htp : ∀ a n, Rel O P N R E T0 Ko S (K.tparam a) (.IntV n) (.IntV n))
-    {t : Ty} {v : Value} (h : base_value t v = true) :
-    ∃ v', Rel O P N R E T0 Ko S (kindOf K t) v v' := by
-  cases t <;> cases v <;> simp only [base_value, Bool.false_eq_true] at h <;> simp only [kindOf] <;>
-    first
-    | exact ⟨_, .int _⟩
-    | exact ⟨_, .bool _⟩
-    | exact ⟨_, .prim _ _ rfl⟩
-    | exact ⟨_, htp _ _⟩
-
-theorem tuple_rel : ∀ {ts : List Ty} {xs : List Value}, ts.length = xs.length →
-    (∀ p ∈ ts.zip xs, ∃ v', Rel O P N R E T0 Ko S (kindOf K p.1) p.2 v') →
-    ∃ xs', Rel O P N R E T0 Ko S (.tuple (kindsOf K ts)) (.TupleV xs) (.TupleV xs')
-  | [], [], _, _ => ⟨[], .tupleNil⟩
-  | [], _ :: _, h, _ => by simp at h
-  | _ :: _, [], h, _ => by simp at h
-  | t :: ts, x :: xs, hl, h => by
-    obtain ⟨x', hx⟩ := h (t, x) (by simp)
-    obtain ⟨xs', hxs⟩ := tuple_rel (ts := ts) (xs := xs) (by simpa using hl)
-      fun p hp => h p (by simp [hp])
-    exact ⟨x' :: xs', .tupleCons hx hxs⟩
-
-/-- Every value that checks has an encoding: a value of the encoded program that relates to it at
-the kind of its type. -/
-theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
-      (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
-      (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
-        (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
-    (hBK : ∀ t, BagKind S (K.bag (erase t)) (kindOf K t))
-    (hKS : ∀ i, KeyEq O (.Program fs cs ss is' eqv ft) (Dom (R i)) (E i))
-    (hKP : ∀ i, KeyRel O P (R i) (E i))
-    (hkR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v')
-    (hO : O.Sound) (hnc : ∀ i v v', R i v v' → has_closure v = false)
-    (htp : ∀ a n, Rel O P N R E T0 Ko S (K.tparam a) (.IntV n) (.IntV n))
-    {t : Ty} {v : Value} (ha : Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt t v)
-    (hc : value_checks O (.Program fs cs ss is' eqv ft) gt t v = true) :
-    ∃ v', Rel O P N R E T0 Ko S (kindOf K t) v v' := by
-  induction ha with
-  | base t v h => exact base_rel htp h
-  | tuple ts xs _ ih =>
-    simp only [value_checks] at hc
-    obtain ⟨hl, hcs⟩ := values_check_mem hc
-    simp only [kindOf]
-    obtain ⟨xs', h⟩ := tuple_rel (K := K) (O := O) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
-      (Ko := Ko) (S := S) hl fun p hp => ih p hp (hcs p hp)
-    exact ⟨_, h⟩
-  | adt s tps c vtps xs hn hg _ ih =>
-    simp only [value_checks] at hc
-    cases hft : field_types cs ss s tps c with
-    | none => simp [hft] at hc
-    | some fts =>
-      simp only [hft, Bool.and_eq_true, decide_eq_true_eq] at hc
-      obtain ⟨-, hcs⟩ := hc
-      obtain ⟨hl, hcs⟩ := values_check_mem hcs
-      obtain ⟨xs', hxs⟩ := tuple_rel (K := K) (O := O) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
-        (Ko := Ko) (S := S) hl fun p hp => ih fts hft p hp (hcs p hp)
-      rw [kindsOf_erase] at hxs
-      have hcf := hC c s tps fts (ctor_sort_of_field_types hft) hft
-      simp only [kindOf]
-      cases hgs : K.gen s
-      · obtain ⟨fs', hs, hfs⟩ := hcf.1 hgs
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [← hfs] at hxs
-        by_cases he : encTys N vtps = vtps
-        · exact ⟨_, .adt hs hxs (.inl ⟨rfl, he⟩)⟩
-        · exact ⟨_, .adt hs hxs (.inr ⟨rfl, hn.resolve_left he⟩)⟩
-      · obtain ⟨fs', hs, hfs⟩ := hcf.2 hgs
-        simp only [↓reduceIte]
-        rw [← hfs] at hxs
-        exact ⟨_, .app hs hxs rfl (hg hgs)⟩
-  | prop e env h => exact h
-  | set u t xs ht _ ih =>
-    simp only [value_checks] at hc
-    have hcs := all_check_mem hc
-    obtain ⟨xs', hl, hxs⟩ := list_choose (Q := Rel O P N R E T0 Ko S (kindOf K u)) xs
-      fun x hx => ih x hx (hcs x hx)
-    obtain ⟨t', ht'⟩ := tyEnc_ex ht
-    simp only [kindOf]
-    exact ⟨_, .set t t' xs xs' hl hxs ht'⟩
-  | bag u t xs ht hpos hdis _ ih =>
-    simp only [value_checks] at hc
-    have hcs := bag_check_mem hc
-    obtain ⟨ys, hys⟩ := entries_choose (Q := R (K.bag (erase u))) xs fun x n hx => by
-      obtain ⟨x', hx'⟩ := ih x n hx (hcs x n hx)
-      refine ⟨x', ?_⟩
-      rcases hBK u with h | h
-      · rw [h] at hx'; cases hx'; assumption
-      · rw [h] at hx'; exact hkR _ _ _ hx'
-    have hcn : Canon (E (K.bag (erase u))) (Dom (R (K.bag (erase u)))) xs := by
-      obtain ⟨fuel, hd⟩ := hdis
-      refine canon_of_distinct (fuel := fuel) hO (hKS _) (fun v ⟨v', hv⟩ => (hnc _ v v' hv)) ?_ hd
-      intro x n hx
-      obtain ⟨x', hx'⟩ := ih x n hx (hcs x n hx)
-      refine ⟨⟨x', ?_⟩, hpos x n hx⟩
-      rcases hBK u with h | h
-      · rw [h] at hx'; cases hx'; assumption
-      · rw [h] at hx'; exact hkR _ _ _ hx'
-    obtain ⟨c, args, he, hcc⟩ := encodeEntries_ctor (N := N) (encTy N (T0 (K.bag (erase u)))) ys
-    have henc := enc_entries (N := N) (hKS (K.bag (erase u))) (hKP (K.bag (erase u)))
-      (encTy N (T0 (K.bag (erase u)))) hys hcn
-    have hto := treeOf_entries N (encTy N (T0 (K.bag (erase u)))) (xs := ys) fun y n hy => by
-      obtain ⟨x, hx⟩ := entriesRel_mem hys hy
-      exact Int.le_of_lt (canon_pos hcn x n hx)
-    rw [he] at henc hto
-    simp only [kindOf]
-    exact ⟨_, .bag _ t xs c args hcn henc hcc ht hto⟩
-  | map k w kt vt xs d hkt hvt _ _ _ ihk ihw ihd =>
-    simp only [value_checks, Bool.and_eq_true] at hc
-    have hcs := map_check_mem hc.1
-    obtain ⟨xs', hl, hxs⟩ := list_choose
-      (Q := fun e e' => match e, e' with
-        | MapEntry.MapEntry a b, MapEntry.MapEntry a' b' =>
-          Rel O P N R E T0 Ko S (kindOf K k) a a' ∧ Rel O P N R E T0 Ko S (kindOf K w) b b') xs
-      fun e he => by
-        obtain ⟨a, b⟩ := e
-        obtain ⟨a', ha'⟩ := ihk a b he (hcs a b he).1
-        obtain ⟨b', hb'⟩ := ihw a b he (hcs a b he).2
-        exact ⟨MapEntry.MapEntry a' b', ha', hb'⟩
-    obtain ⟨d', hd'⟩ := ihd hc.2
-    obtain ⟨kt', hkt'⟩ := tyEnc_ex hkt
-    obtain ⟨vt', hvt'⟩ := tyEnc_ex hvt
-    simp only [kindOf]
-    exact ⟨_, .map kt kt' vt vt' xs xs' d d' hl (fun a b a' b' h => (hxs _ _ h).1)
-      (fun a b a' b' h => (hxs _ _ h).2) hd' hkt' hvt'⟩
-  | refine x u p v _ ih =>
-    simp only [value_checks] at hc
-    simp only [kindOf]
-    exact ih hc
-  | closure ts u ps b tys vars hg hTy hF hArg _ ih =>
-    simp only [value_checks] at hc
-    cases hvt : value_type O (.Program fs cs ss is' eqv ft) gt (.ClosureV ps b (.Env tys vars)) with
-    | none => simp [hvt] at hc
-    | some T =>
-      simp only [hvt, Bool.and_eq_true, decide_eq_true_eq] at hc
-      obtain ⟨hTe, hcc⟩ := hc
-      have hv := hvt
-      simp only [value_type] at hvt
-      cases hcx : captured_ctx O (.Program fs cs ss is' eqv ft) gt (.Lambda ps b) [] vars with
-      | none => simp [hcx] at hvt
-      | some ctx =>
-        classical
-        let f : Value → Value := fun w =>
-          if h : ∃ w', Rel O P N R E T0 Ko S
-              (kindOf K ((value_type O (.Program fs cs ss is' eqv ft) gt w).getD .UnitType)) w w' then
-            h.choose else w
-        have hf : ∀ x w t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok w →
-            value_type O (.Program fs cs ss is' eqv ft) gt w = some t →
-            Rel O P N R E T0 Ko S (kindOf K t) w (f w) := by
-          intro x w t hx hl hwt
-          obtain ⟨t', hwt', hck⟩ := captured_check_lookup hcc x w rfl hx hl
-          rw [hwt] at hwt'; cases hwt'
-          have hex := ih x w t hx hl hwt hck
-          rw [kindOf_erase] at hex
-          have hex' : ∃ w', Rel O P N R E T0 Ko S
-              (kindOf K ((value_type O (.Program fs cs ss is' eqv ft) gt w).getD .UnitType)) w w' := by
-            rw [hwt]; exact hex
-          have hfw : f w = hex'.choose := by
-            simp only [f]; split
-            · rfl
-            · contradiction
-          have hs := hex'.choose_spec
-          rw [← hfw, hwt] at hs
-          exact hs
-        have hr := closure_value_rel hF hcx hv hg hTy hArg f hf
-        rw [← kindOf_erase, hTe, kindOf_erase] at hr
-        exact ⟨_, hr⟩
+/-- The hooks of `value_rel` for `Q`: in each case of a value, `Q` of the encodings of the parts
+and the relation of the whole give `Q` of the whole encoding. -/
+structure QHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (K : EncCfg)
+    (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (is' : List Interpretation)
+    (eqv : FunctionEquality) (ft : FunctionTypes) (gt : List Instance) (L : List LambdaEntry)
+    (Q : Ty → Value → Prop)
+    (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop) :
+    Prop where
+  base : ∀ t v v', base_value t v = true →
+    value_checks O (Pin fs cs ss is' eqv ft) gt L t v = true →
+    Rel O P N R E T0 Ko S (kindOf K t) v v' → Q t v'
+  tuple : ∀ ts xs xs', values_check O (Pin fs cs ss is' eqv ft) gt L ts xs = true →
+    Rel O P N R E T0 Ko S (.tuple (kindsOf K ts)) (.TupleV xs) (.TupleV xs') →
+    (∀ p ∈ ts.zip xs', Q p.1 p.2) → Q (.TupleType ts) (.TupleV xs')
+  adt : ∀ s tps c vtps xs fts tps' xs', field_types cs ss s tps c = some fts →
+    value_checks O (Pin fs cs ss is' eqv ft) gt L (.ADTType s tps) (.ADTV c vtps xs) = true →
+    Rel O P N R E T0 Ko S (kindOf K (.ADTType s tps)) (.ADTV c vtps xs) (.ADTV c tps' xs') →
+    (∀ p ∈ (erase_all fts).zip xs', Q p.1 p.2) → Q (.ADTType s tps) (.ADTV c tps' xs')
+  set : ∀ u t xs t' xs', value_checks O (Pin fs cs ss is' eqv ft) gt L (.SetType u) (.SetV t xs) = true →
+    Rel O P N R E T0 Ko S (kindOf K (.SetType u)) (.SetV t xs) (.SetV t' xs') →
+    (∀ x' ∈ xs', Q u x') → Q (.SetType u) (.SetV t' xs')
+  bag : ∀ u t xs ys, value_checks O (Pin fs cs ss is' eqv ft) gt L (.BagType u) (.BagV t xs) = true →
+    EntriesRel (fun _ y => Q u y) xs ys →
+    Rel O P N R E T0 Ko S (kindOf K (.BagType u)) (.BagV t xs)
+      (.ADTV N.wrap [encTy N (T0 (K.bag (erase u)))] [encodeEntries N (encTy N (T0 (K.bag (erase u)))) ys]) →
+    Q (.BagType u)
+      (.ADTV N.wrap [encTy N (T0 (K.bag (erase u)))] [encodeEntries N (encTy N (T0 (K.bag (erase u)))) ys])
+  map : ∀ k w kt vt xs d kt' vt' xs' d',
+    value_checks O (Pin fs cs ss is' eqv ft) gt L (.MapType k w) (.MapV kt vt xs d) = true →
+    Rel O P N R E T0 Ko S (kindOf K (.MapType k w)) (.MapV kt vt xs d) (.MapV kt' vt' xs' d') →
+    (∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → Q k a' ∧ Q w b') → Q w d' →
+    Q (.MapType k w) (.MapV kt' vt' xs' d')
+  refine : ∀ x u p v', Q u v' → Q (.RefinementType x u p) v'
+  /-- A closure, which the check accepts with its captured values at the types of `c`; its encoding
+  is that of `enc` for a pure body, or one that `QL` describes for an entry of `L`. -/
+  closure : ∀ ts u ps b tys vars c ps' b' tys' vars',
+    value_checks O (Pin fs cs ss is' eqv ft) gt L (.FunctionType ts u) (.ClosureV ps b (.Env tys vars)) = true →
+    ctx_bound c vars = true → captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
+    is_type (erase u) (type_of (Pin fs cs ss is' eqv ft) gt (env_subst O tys)
+      (append_params (zip_params (param_ids ps) (erase_all (subst_types (env_subst O tys) (param_types ps)))) c) b) = true →
+    Rel O P N R E T0 Ko S (kindOf K (.FunctionType ts u)) (.ClosureV ps b (.Env tys vars))
+      (.ClosureV ps' b' (.Env tys' vars')) →
+    (∀ x v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v → ctx_type c x = some t →
+      ∃ v', lookup_var vars' x = .Ok v' ∧ Q (erase t) v') →
+    ((pure_expr b = true ∧ ps' = encParams N ps ∧ tys' = encTBs N tys ∧
+        b' = enc N K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) (bodyCtx (env_subst O tys) c ps) b) ∨
+      (∃ ctx, mem_lambda ps b ctx L = true ∧ c = entryCtx O tys ctx ∧ QL ps b ctx tys ps' b' tys')) →
+    Q (.FunctionType ts u) (.ClosureV ps' b' (.Env tys' vars'))
 
 /-- The values of bindings, as `g` makes those of each variable. -/
 def encVarsBy (g : Id → Value → Value) : List Binding → List Binding
@@ -440,86 +354,317 @@ theorem lookup_encVarsBy (g : Id → Value → Value) {x : Id} {v : Value} :
     · subst hxy; simp only [↓reduceDIte, Result.Ok.injEq] at h ⊢; rw [h]
     · simp only [hxy, ↓reduceDIte] at h ⊢; exact lookup_encVarsBy g h
 
-/-- An encoding of `v` at kind `k`, if there is one. -/
-noncomputable def relEnc (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
-    (k : Kind) (v : Value) : Value :=
+/-- An encoding of `v` that `M` accepts, if there is one. -/
+noncomputable def chooseEnc (M : Value → Value → Prop) (v : Value) : Value :=
   open Classical in
-  if h : ∃ v', Rel O P N R E T0 Ko S k v v' then h.choose else v
+  if h : ∃ v', M v v' then h.choose else v
 
-theorem relEnc_rel {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
-    {k : Kind} {v v' : Value} (h : Rel O P N R E T0 Ko S k v v') :
-    Rel O P N R E T0 Ko S k v (relEnc O P N R E T0 Ko S k v) := by
-  have hex : ∃ v', Rel O P N R E T0 Ko S k v v' := ⟨v', h⟩
-  simp only [relEnc, hex, ↓reduceDIte]; exact hex.choose_spec
+theorem chooseEnc_spec {M : Value → Value → Prop} {v v' : Value} (h : M v v') : M v (chooseEnc M v) := by
+  have hex : ∃ v', M v v' := ⟨v', h⟩
+  simp only [chooseEnc, hex, ↓reduceDIte]; exact hex.choose_spec
 
-/-- The encodings of the captured values, at the kinds that `Γ` gives their variables. -/
+theorem entriesRel_and {Q1 Q2 : Value → Value → Prop} : ∀ {xs ys : List BagEntry},
+    EntriesRel (fun x y => Q1 x y ∧ Q2 x y) xs ys → EntriesRel Q1 xs ys ∧ EntriesRel Q2 xs ys
+  | _, _, .nil => ⟨.nil, .nil⟩
+  | _, _, .cons n h hr => ⟨.cons n h.1 (entriesRel_and hr).1, .cons n h.2 (entriesRel_and hr).2⟩
+
+section Main
+variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {Te : Nat → Ty → Prop} {K : EncCfg} {fs : List FunDef} {cs : List Constructor}
+  {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
+  {gt : List Instance} {L : List LambdaEntry} {Q : Ty → Value → Prop}
+  {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
+
+/-- A value of a scalar type that checks is valid, and relates to itself. -/
+theorem base_rel (htp : ∀ a n, Rel O P N R E T0 Ko S (K.tparam a) (.IntV n) (.IntV n))
+    {t : Ty} {v : Value} (h : base_value t v = true)
+    (hc : value_checks O (Pin fs cs ss is' eqv ft) gt L t v = true) :
+    ∃ v', Rel O P N R E T0 Ko S (kindOf K t) v v' := by
+  cases t <;> cases v <;> simp only [base_value, Bool.false_eq_true] at h <;> simp only [kindOf] <;>
+    first
+    | exact ⟨_, .int _⟩
+    | exact ⟨_, .bool _⟩
+    | exact ⟨_, .prim _ _ rfl⟩
+    | exact ⟨_, htp _ _⟩
+    | (simp only [value_checks, prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
+       refine ⟨_, .prim _ _ ?_⟩
+       simp only [Inox.Prim.PrimC.has, decide_eq_true_eq]
+       first
+       | exact hc
+       | (obtain ⟨⟨_, e⟩, h⟩ := hc; rw [← e]; exact h)
+       | (obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := hc; exact fun _ _ => ⟨h1, h2.symm⟩))
+
+theorem tuple_rel : ∀ {ts : List Ty} {xs : List Value}, ts.length = xs.length →
+    (∀ p ∈ ts.zip xs, ∃ v', Rel O P N R E T0 Ko S (kindOf K p.1) p.2 v' ∧ Q p.1 v') →
+    ∃ xs', Rel O P N R E T0 Ko S (.tuple (kindsOf K ts)) (.TupleV xs) (.TupleV xs') ∧
+      ∀ p ∈ ts.zip xs', Q p.1 p.2
+  | [], [], _, _ => ⟨[], .tupleNil, by simp⟩
+  | [], _ :: _, h, _ => by simp at h
+  | _ :: _, [], h, _ => by simp at h
+  | t :: ts, x :: xs, hl, h => by
+    obtain ⟨x', hx, hq⟩ := h (t, x) (by simp)
+    obtain ⟨xs', hxs, hqs⟩ := tuple_rel (ts := ts) (xs := xs) (by simpa using hl)
+      fun p hp => h p (by simp [hp])
+    refine ⟨x' :: xs', .tupleCons hx hxs, fun p hp => ?_⟩
+    simp only [List.zip_cons_cons, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · exact hq
+    · exact hqs p hp
+
+theorem mem_zip_right {α β : Type} : ∀ {xs : List α} {ys : List β}, xs.length = ys.length →
+    ∀ {y : β}, y ∈ ys → ∃ x, (x, y) ∈ xs.zip ys
+  | [], [], _, _, hy => by simp at hy
+  | [], _ :: _, h, _, _ => by simp at h
+  | _ :: _, [], h, _, _ => by simp at h
+  | x :: xs, y' :: ys, h, y, hy => by
+    simp only [List.mem_cons] at hy
+    rcases hy with rfl | hy
+    · exact ⟨x, by simp⟩
+    · obtain ⟨z, hz⟩ := mem_zip_right (xs := xs) (by simpa using h) hy
+      exact ⟨z, by simp [hz]⟩
+
+theorem ctx_bound_lookup {vars : List Binding} {x : Id} {t : Ty} : ∀ {c : List Param},
+    ctx_bound c vars = true → ctx_type c x = some t → ∃ v, lookup_var vars x = .Ok v
+  | [], _, ht => by simp [ctx_type] at ht
+  | .Param y u :: c, hb, ht => by
+    simp only [ctx_bound, Bool.and_eq_true] at hb
+    simp only [ctx_type] at ht
+    by_cases hxy : x = y
+    · subst hxy
+      split at hb
+      · rename_i v hv; exact ⟨v, hv⟩
+      · exact absurd hb.1 (by simp)
+    · simp only [hxy, ↓reduceDIte] at ht
+      exact ctx_bound_lookup hb.2 ht
+
+/-- The encodings of the values that a closure captures, at the types of a context `c`. -/
 noncomputable def capEnc (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
-    (Γ : Id → Option Kind) (x : Id) (v : Value) : Value :=
-  relEnc O P N R E T0 Ko S ((Γ x).getD .int) v
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (K : EncCfg)
+    (Q : Ty → Value → Prop) (c : List Param) (x : Id) : Value → Value :=
+  chooseEnc fun v v' => Rel O P N R E T0 Ko S (kindOf K (erase ((ctx_type c x).getD .UnitType))) v v' ∧
+    Q (erase ((ctx_type c x).getD .UnitType)) v'
 
-/-- A closure of a lambda with an `Encodes` derivation, whose captured values check at the types of
-a context that gives their variables the kinds of `Γ`, relates to the closure of the encoding with
-the encodings of the captured values. -/
-theorem lambda_value_rel
-    (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
+/-- Every value that checks has an encoding: a value of the encoded program that relates to it at
+the kind of its type, and that `Q` accepts, given the hooks of `Q` and the encodings of the
+lambdas of `L`. -/
+theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
       (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
         (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
-    (hBK : ∀ t, BagKind S (K.bag (erase t)) (kindOf K t))
-    (hKS : ∀ i, KeyEq O (.Program fs cs ss is' eqv ft) (Dom (R i)) (E i))
+    (hBK : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t))
+    (hKS : ∀ i, KeyEq O (Pin fs cs ss is' eqv ft) (Dom (R i)) (E i))
     (hKP : ∀ i, KeyRel O P (R i) (E i))
     (hkR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v')
     (hO : O.Sound) (hnc : ∀ i v v', R i v v' → has_closure v = false)
     (htp : ∀ a n, Rel O P N R E T0 Ko S (K.tparam a) (.IntV n) (.IntV n))
-    {Te' : Nat → Ty → Prop} {cl u : Bool} {Γ : Id → Option Kind} {ps ps' : List Param}
-    {body body' : Expr} {ks : List Kind} {k : Kind}
-    (he : Encodes N S Te' cl Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u)
-    {tys tys' : List TypeBinding} {vars : List Binding} (hTy : TysAt O N Te' T0 tys tys')
-    (hArg : S.cmpArgs ks = true →
-      ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks))
-    {ctx : List Param} {gt : List Instance}
-    (hΓ : ∀ x kx, Γ x = some kx → occurs_free x (.Lambda ps body) = true →
-      ∃ t, ctx_type ctx x = some t ∧ kindOf K t = kx)
-    (hvals : ∀ x t, occurs_free x (.Lambda ps body) = true → ctx_type ctx x = some t →
-      ∃ v, lookup_var vars x = .Ok v ∧
-        value_checks O (.Program fs cs ss is' eqv ft) gt (erase t) v = true ∧
-        Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (erase t) v) :
-    Rel O P N R E T0 Ko S (.fn ks k) (.ClosureV ps body (.Env tys vars))
-      (.ClosureV ps' body' (.Env tys' (encVarsBy (capEnc O P N R E T0 Ko S Γ) vars))) := by
-  refine lambda_closure_rel he hTy hArg fun x kx hx hfree => ?_
-  obtain ⟨t, ht, hk⟩ := hΓ x kx hx hfree
-  obtain ⟨v, hl, hc, ha⟩ := hvals x t hfree ht
-  have hex := value_rel hC hBK hKS hKP hkR hO hnc htp ha hc
-  rw [kindOf_erase, hk] at hex
-  refine ⟨v, _, hl, lookup_encVarsBy _ hl, ?_⟩
-  obtain ⟨w, hw⟩ := hex
-  simp only [capEnc, hx, Option.getD_some]; exact relEnc_rel hw
+    (hQ : QHooks O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL)
+    {t : Ty} {v : Value} (ha : Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL t v)
+    (hc : value_checks O (Pin fs cs ss is' eqv ft) gt L t v = true) :
+    ∃ v', Rel O P N R E T0 Ko S (kindOf K t) v v' ∧ Q t v' := by
+  induction ha with
+  | base t v h =>
+    obtain ⟨v', hr⟩ := base_rel htp h hc
+    exact ⟨v', hr, hQ.base t v v' h hc hr⟩
+  | tuple ts xs _ ih =>
+    have hc0 := hc
+    simp only [value_checks] at hc
+    obtain ⟨hl, hcs⟩ := values_check_mem hc
+    obtain ⟨xs', hr, hq⟩ := tuple_rel (K := K) (O := O) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
+      (Ko := Ko) (S := S) (Q := Q) hl fun p hp => ih p hp (hcs p hp)
+    simp only [kindOf]
+    exact ⟨_, hr, hQ.tuple ts xs xs' hc hr hq⟩
+  | adt s tps c vtps xs hn hg _ ih =>
+    have hc0 := hc
+    simp only [value_checks] at hc
+    cases hft : field_types cs ss s tps c with
+    | none => simp [hft] at hc
+    | some fts =>
+      simp only [hft, Bool.and_eq_true, decide_eq_true_eq] at hc
+      obtain ⟨-, hcs⟩ := hc
+      obtain ⟨hl, hcs⟩ := values_check_mem hcs
+      obtain ⟨xs', hxs, hq⟩ := tuple_rel (K := K) (O := O) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
+        (Ko := Ko) (S := S) (Q := Q) hl fun p hp => ih fts hft p hp (hcs p hp)
+      rw [kindsOf_erase] at hxs
+      have hcf := hC c s tps fts (ctor_sort_of_field_types hft) hft
+      have key : ∃ tps', Rel O P N R E T0 Ko S (kindOf K (.ADTType s tps)) (.ADTV c vtps xs) (.ADTV c tps' xs') := by
+        simp only [kindOf]
+        cases hgs : K.gen s
+        · obtain ⟨fs', hs, hfs⟩ := hcf.1 hgs
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          rw [← hfs] at hxs
+          by_cases he : encTys N vtps = vtps
+          · exact ⟨_, .adt hs hxs (.inl ⟨rfl, he⟩)⟩
+          · exact ⟨_, .adt hs hxs (.inr ⟨rfl, hn.resolve_left he⟩)⟩
+        · obtain ⟨fs', hs, hfs⟩ := hcf.2 hgs
+          simp only [↓reduceIte]
+          rw [← hfs] at hxs
+          exact ⟨_, .app hs hxs rfl (hg hgs)⟩
+      obtain ⟨tps', hr⟩ := key
+      exact ⟨_, hr, hQ.adt s tps c vtps xs fts tps' xs' hft hc0 hr hq⟩
+  | prop e env h => exact h
+  | set u t xs ht _ ih =>
+    have hc0 := hc
+    simp only [value_checks, Bool.and_eq_true] at hc
+    have hcs := all_check_mem hc.1.2
+    obtain ⟨xs', hl, hxs⟩ := list_choose
+      (Q := fun x x' => Rel O P N R E T0 Ko S (kindOf K u) x x' ∧ Q u x') xs
+      fun x hx => ih x hx (hcs x hx)
+    obtain ⟨t', ht'⟩ := tyEnc_ex ht
+    have hr : Rel O P N R E T0 Ko S (kindOf K (.SetType u)) (.SetV t xs) (.SetV t' xs') := by
+      simp only [kindOf]; exact .set t t' xs xs' hl (fun x y h => (hxs x y h).1) ht'
+    refine ⟨_, hr, hQ.set u t xs t' xs' hc0 hr fun x' hx' => ?_⟩
+    obtain ⟨x, hx⟩ := mem_zip_right hl hx'
+    exact (hxs x x' hx).2
+  | bag u t xs hok ht _ ih =>
+    have hc0 := hc
+    simp only [value_checks, Bool.and_eq_true] at hc
+    have hcs := bag_check_mem hc.1.2
+    have hdis := hc.2
+    simp only [decide_eq_true_eq] at hdis
+    have hRel : ∀ x x', Rel O P N R E T0 Ko S (kindOf K u) x x' → R (K.bag (erase u)) x x' := by
+      intro x x' hx'
+      rcases hBK u hok with h | h
+      · rw [h] at hx'; cases hx'; assumption
+      · rw [h] at hx'; exact hkR _ _ _ hx'
+    obtain ⟨ys, hys⟩ := entries_choose (Q := fun x y => R (K.bag (erase u)) x y ∧ Q u y) xs
+      fun x n hx => by
+        obtain ⟨x', hx', hq⟩ := ih x n hx (hcs x n hx).2
+        exact ⟨x', hRel x x' hx', hq⟩
+    obtain ⟨hys, hysQ⟩ := entriesRel_and hys
+    have hcn : Canon (E (K.bag (erase u))) (Dom (R (K.bag (erase u)))) xs := by
+      obtain ⟨fuel, hd⟩ := hdis
+      refine canon_of_distinct (fuel := fuel) hO (hKS _) (fun v ⟨v', hv⟩ => (hnc _ v v' hv)) ?_ hd
+      intro x n hx
+      obtain ⟨x', hx', -⟩ := ih x n hx (hcs x n hx).2
+      exact ⟨⟨x', hRel x x' hx'⟩, (hcs x n hx).1⟩
+    obtain ⟨c, args, he, hcc⟩ := encodeEntries_ctor (N := N) (encTy N (T0 (K.bag (erase u)))) ys
+    have henc := enc_entries (N := N) (hKS (K.bag (erase u))) (hKP (K.bag (erase u)))
+      (encTy N (T0 (K.bag (erase u)))) hys hcn
+    have hto := treeOf_entries N (encTy N (T0 (K.bag (erase u)))) (xs := ys) fun y n hy => by
+      obtain ⟨x, hx⟩ := entriesRel_mem hys hy
+      exact Int.le_of_lt (canon_pos hcn x n hx)
+    have hr : Rel O P N R E T0 Ko S (kindOf K (.BagType u)) (.BagV t xs)
+        (.ADTV N.wrap [encTy N (T0 (K.bag (erase u)))]
+          [encodeEntries N (encTy N (T0 (K.bag (erase u)))) ys]) := by
+      rw [he] at henc hto ⊢
+      simp only [kindOf]
+      exact .bag _ t xs c args hcn henc hcc ht hto
+    exact ⟨_, hr, hQ.bag u t xs ys hc0 hysQ hr⟩
+  | map k w kt vt xs d hkt hvt _ _ _ ihk ihw ihd =>
+    have hc0 := hc
+    simp only [value_checks, Bool.and_eq_true] at hc
+    have hcs := map_check_mem hc.1.2.1
+    obtain ⟨xs', hl, hxs⟩ := list_choose
+      (Q := fun e e' => match e, e' with
+        | MapEntry.MapEntry a b, MapEntry.MapEntry a' b' =>
+          (Rel O P N R E T0 Ko S (kindOf K k) a a' ∧ Rel O P N R E T0 Ko S (kindOf K w) b b') ∧
+            (Q k a' ∧ Q w b')) xs
+      fun e he => by
+        obtain ⟨a, b⟩ := e
+        obtain ⟨a', ha', qa⟩ := ihk a b he (hcs a b he).1
+        obtain ⟨b', hb', qb⟩ := ihw a b he (hcs a b he).2
+        exact ⟨MapEntry.MapEntry a' b', ⟨ha', hb'⟩, qa, qb⟩
+    obtain ⟨d', hd', qd⟩ := ihd hc.1.2.2
+    obtain ⟨kt', hkt'⟩ := tyEnc_ex hkt
+    obtain ⟨vt', hvt'⟩ := tyEnc_ex hvt
+    have hr : Rel O P N R E T0 Ko S (kindOf K (.MapType k w)) (.MapV kt vt xs d) (.MapV kt' vt' xs' d') := by
+      simp only [kindOf]
+      exact .map kt kt' vt vt' xs xs' d d' hl (fun a b a' b' h => (hxs _ _ h).1.1)
+        (fun a b a' b' h => (hxs _ _ h).1.2) hd' hkt' hvt'
+    refine ⟨_, hr, hQ.map k w kt vt xs d kt' vt' xs' d' hc0 hr (fun a' b' hm => ?_) qd⟩
+    obtain ⟨⟨a, b⟩, hx⟩ := mem_zip_right hl hm
+    exact (hxs _ _ hx).2
+  | refine x u p v _ ih =>
+    simp only [value_checks] at hc
+    obtain ⟨v', hr, hq⟩ := ih hc
+    simp only [kindOf]
+    exact ⟨v', hr, hQ.refine x u p v' hq⟩
+  | closure ts u ps b tys vars hpure hlam _ ih =>
+    have hc0 := hc
+    simp only [value_checks, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hc
+    obtain ⟨hpts, hbr⟩ := hc
+    -- the encodings of the captured values at the types of a context of the check
+    have hcap : ∀ c, ctx_bound c vars = true →
+        captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
+        ∀ x t, occurs_free x (.Lambda ps b) = true → ctx_type c x = some t →
+        ∃ v, lookup_var vars x = .Ok v ∧
+          lookup_var (encVarsBy (capEnc O P N R E T0 Ko S K Q c) vars) x = .Ok (capEnc O P N R E T0 Ko S K Q c x v) ∧
+          Rel O P N R E T0 Ko S (kindOf K t) v (capEnc O P N R E T0 Ko S K Q c x v) ∧
+          Q (erase t) (capEnc O P N R E T0 Ko S K Q c x v) := by
+      intro c hcb hct x t hx ht
+      obtain ⟨v, hl⟩ := ctx_bound_lookup hcb ht
+      obtain ⟨v', hr, hq⟩ := ih c x v t hcb hct hx hl ht (captured_typed_lookup hct x v t rfl hl ht)
+      have hs : Rel O P N R E T0 Ko S (kindOf K (erase t)) v (capEnc O P N R E T0 Ko S K Q c x v) ∧
+          Q (erase t) (capEnc O P N R E T0 Ko S K Q c x v) := by
+        simp only [capEnc, ht, Option.getD_some]
+        exact chooseEnc_spec (M := fun v v' => Rel O P N R E T0 Ko S (kindOf K (erase t)) v v' ∧
+          Q (erase t) v') ⟨hr, hq⟩
+      refine ⟨v, hl, lookup_encVarsBy _ hl, ?_, hs.2⟩
+      rw [← kindOf_erase]; exact hs.1
+    have hQc : ∀ c, ctx_bound c vars = true →
+        captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
+        ∀ x v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v → ctx_type c x = some t →
+        ∃ v', lookup_var (encVarsBy (capEnc O P N R E T0 Ko S K Q c) vars) x = .Ok v' ∧ Q (erase t) v' := by
+      intro c hcb hct x v t hx hl ht
+      obtain ⟨w, hw, hl', -, hq⟩ := hcap c hcb hct x t hx ht
+      rw [hl] at hw; cases hw
+      exact ⟨_, hl', hq⟩
+    rcases hbr with ⟨hp, c, ⟨hcb, hct⟩, hty⟩ | ⟨ctx, ⟨hm, hcb, hct⟩, hty⟩
+    · obtain ⟨hg, hbo, Te, hTy, hF, hArg⟩ := hpure hp c hcb hct
+      have hT : type_of (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) =
+          some (.FunctionType (erase_all (subst_types (env_subst O tys) (param_types ps))) (erase u)) := by
+        simp only [type_of, is_type_inv hty]
+      have hr := closure_rel hF hT hg hbo hTy hArg fun x t hx ht => by
+        obtain ⟨v, hl, hl', hr, -⟩ := hcap c hcb hct x t hx ht
+        exact ⟨v, _, hl, hl', hr⟩
+      have hk : kindOf K (.FunctionType (erase_all (subst_types (env_subst O tys) (param_types ps))) (erase u)) =
+          kindOf K (.FunctionType ts u) := by
+        rw [hpts]; simp only [kindOf, kindsOf_erase, kindOf_erase]
+      rw [hk] at hr
+      exact ⟨_, hr, hQ.closure ts u ps b tys vars c _ _ _ _ hc0 hcb hct hty hr (hQc c hcb hct)
+        (.inl ⟨hp, rfl, rfl, rfl⟩)⟩
+    · obtain ⟨Te', cl, ub, Γ, ps', b', tys', he, hTy, hArg, hΓ, hQL⟩ := hlam ctx ts u hm hpts (is_type_inv hty)
+      simp only [kindOf] at he
+      have hr := lambda_closure_rel (vars := vars)
+        (vars' := encVarsBy (capEnc O P N R E T0 Ko S K Q (entryCtx O tys ctx)) vars) he hTy hArg
+        fun x kx hx hfree => by
+          obtain ⟨t, ht, hk⟩ := hΓ x kx hx hfree
+          obtain ⟨v, hl, hl', hr, -⟩ := hcap _ hcb hct x t hfree ht
+          exact ⟨v, _, hl, hl', hk ▸ hr⟩
+      have hr' : Rel O P N R E T0 Ko S (kindOf K (.FunctionType ts u)) (.ClosureV ps b (.Env tys vars))
+          (.ClosureV ps' b' (.Env tys' (encVarsBy (capEnc O P N R E T0 Ko S K Q (entryCtx O tys ctx)) vars))) := by
+        simp only [kindOf]; exact hr
+      exact ⟨_, hr', hQ.closure ts u ps b tys vars _ _ _ _ _ hc0 hcb hct hty hr' (hQc _ hcb hct)
+        (.inr ⟨ctx, hm, rfl, hQL⟩)⟩
 
-/-- `value_rel` for a value admitted at `t`, such as one that `has_type` gives at a type of
-functions: it checks at `erase t` under some instances of the functions of the program. -/
+/-- `value_rel` for a value admitted at `t`: an equivalent value checks, under instances that
+`instances_ok` accepts, and has an encoding. -/
 theorem admitted_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
       (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
         (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
-    (hBK : ∀ t, BagKind S (K.bag (erase t)) (kindOf K t))
-    (hKS : ∀ i, KeyEq O (.Program fs cs ss is' eqv ft) (Dom (R i)) (E i))
+    (hBK : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t))
+    (hKS : ∀ i, KeyEq O (Pin fs cs ss is' eqv ft) (Dom (R i)) (E i))
     (hKP : ∀ i, KeyRel O P (R i) (E i))
     (hkR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v')
     (hO : O.Sound) (hnc : ∀ i v v', R i v v' → has_closure v = false)
     (htp : ∀ a n, Rel O P N R E T0 Ko S (K.tparam a) (.IntV n) (.IntV n))
-    {t : Ty} {v : Value} (hv : admitted O (.Program fs cs ss is' eqv ft) t v = true)
-    (ha : ∀ gt, instances_ok (.Program fs cs ss is' eqv ft) gt gt = true →
-      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (erase t) v) :
-    ∃ v', Rel O P N R E T0 Ko S (kindOf K t) v v' := by
+    {Q : List Instance → Ty → Value → Prop}
+    (hQ : ∀ gt, instances_ok (Pin fs cs ss is' eqv ft) gt gt = true →
+      QHooks O P N R E T0 Ko S K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL)
+    {t : Ty} {v : Value} (hv : admitted O (Pin fs cs ss is' eqv ft) t v = true)
+    (ha : ∀ gt w, instances_ok (Pin fs cs ss is' eqv ft) gt gt = true → equiv_value v w = true →
+      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL
+        (erase t) w) :
+    ∃ w gt, equiv_value v w = true ∧ instances_ok (Pin fs cs ss is' eqv ft) gt gt = true ∧
+      ∃ w', Rel O P N R E T0 Ko S (kindOf K t) w w' ∧ Q gt (erase t) w' := by
   simp only [admitted, Bool.and_eq_true] at hv
   unfold admissible at hv
   simp only [decide_eq_true_eq, Bool.and_eq_true] at hv
-  obtain ⟨⟨gt, h1, h2⟩, -⟩ := hv
+  obtain ⟨⟨w, gt, he, h1, h2⟩, -⟩ := hv
   rw [← kindOf_erase]
-  exact value_rel hC hBK hKS hKP hkR hO hnc htp (ha gt h1) h2
+  exact ⟨w, gt, he, h1, value_rel hC hBK hKS hKP hkR hO hnc htp (hQ gt h1) (ha gt w h1 he) h2⟩
 
 end Main
 

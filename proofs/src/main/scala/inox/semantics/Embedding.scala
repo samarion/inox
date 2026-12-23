@@ -430,7 +430,12 @@ object Embedding {
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
-    def admissible(P: S.Program, t: S.Type, v: S.Value): Boolean = throw Unsupported()
+    def congruent(P: S.Program, f: S.Value): Boolean = throw Unsupported()
+    def same_upto(P: S.Program, n: BigInt, a: S.Value, b: S.Value): Boolean = throw Unsupported()
+    def admissible(P: S.Program, L: S.List[S.LambdaEntry], t: S.Type, v: S.Value): Boolean = throw Unsupported()
+    def value_checks(P: S.Program, gt: S.List[S.Instance], L: S.List[S.LambdaEntry], t: S.Type, v: S.Value): Boolean =
+      throw Unsupported()
+    def lambdas(P: S.Program): S.List[S.LambdaEntry] = throw Unsupported()
     // the variables of a term: those that occur free in it are among them
     private def variables(x: Any): Set[Identifier] = x match {
       case S.Variable(id) => Set(id)
@@ -496,7 +501,7 @@ object Embedding {
         })
       case FunctionType(from, to) =>
         ((v) match {
-          case ClosureV(params, _, cenv) => (((erase_all(resolve_all(env_types(cenv), param_types(params))) == erase_all(resolve_all(env_types(env), from))) && function_has_type(v_P, env, v, from, to)) && function_terminates(v_P, env, v, from))
+          case ClosureV(params, _, cenv) => (((erase_all(resolve_all(env_types(cenv), param_types(params))) == erase_all(resolve_all(env_types(env), from))) && function_has_type(v_P, env, v, from, to)) && (function_terminates(v_P, env, v, from) && congruent(v_P, v)))
           case _ => false
         })
       case ADTType(s, args) =>
@@ -525,7 +530,7 @@ object Embedding {
         })
       case PiType(ps, to) =>
         ((v) match {
-          case ClosureV(params, _, cenv) => (((erase_all(resolve_all(env_types(cenv), param_types(params))) == erase_params(resolve_params(env_types(env), ps))) && pi_has_type(v_P, env, v, ps, to)) && pi_terminates(v_P, env, v, ps))
+          case ClosureV(params, _, cenv) => (((erase_all(resolve_all(env_types(cenv), param_types(params))) == erase_params(resolve_params(env_types(env), ps))) && pi_has_type(v_P, env, v, ps, to)) && (pi_terminates(v_P, env, v, ps) && congruent(v_P, v)))
           case _ => false
         })
       case SigmaType(ps, to) =>

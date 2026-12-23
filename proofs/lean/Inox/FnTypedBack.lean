@@ -129,7 +129,7 @@ theorem function_total_back (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
       simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq]
       exact ⟨m, r', hqa.apply_doubtful e'⟩
 
-/-- A function that `Ps` admits is of the type that corresponds to one of which a function of `P`
+/-- A function that `Ps` admits, with equal results at equal arguments, is of the type that corresponds to one of which a function of `P`
 that it relates to is. -/
 theorem fn_typed_back (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
     {RA : List Value → List Value → Prop} {RR : Value → Value → Prop} {env env' : Env}
@@ -137,7 +137,8 @@ theorem fn_typed_back (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
     (ha : ApplyBack O Ps P RA RR f f') (hp : ParamsAre O env ts f)
     (hadm : admitted O Ps (O.resolve (env_types env) (.FunctionType ts u)) f = true)
     (h1 : O.function_has_type P env' f' ts' u' = true)
-    (h2 : O.function_terminates P env' f' ts' = true) :
+    (h2 : O.function_terminates P env' f' ts' = true)
+    (hcg : O.congruent Ps f = true) :
     O.has_type Ps env f (.FunctionType ts u) = true := by
   cases f with
   | ClosureV ps b e =>
@@ -145,7 +146,8 @@ theorem fn_typed_back (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
     have d2 := function_total_back hO hT hs hF.args ha h2
     refine hT.detC (.has_type Ps env (.ClosureV ps b e) (.FunctionType ts u)) true
       (hT.step fun qa hqa => ?_)
-    simp only [Oracle.rhsWith, hqa.2 _ _ d1, hqa.2 _ _ d2, hadm, Bool.and_true, decide_eq_true_eq]
+    simp only [Oracle.rhsWith, hqa.2 _ _ d1, hqa.2 _ _ d2, hqa.2 _ _ (hT.det hO (q := .congruent Ps (.ClosureV ps b e)) hcg), hadm, Bool.and_true,
+      decide_eq_true_eq]
     exact hp
   | _ => exact hp.elim
 

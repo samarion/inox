@@ -432,7 +432,7 @@ theorem operand_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
 theorem primOp_symm {e e' : Expr} {es es' : List Expr} {ks : List Inox.Prim.PrimK}
     {k : Inox.Prim.PrimK} (hp : Inox.Prim.PrimOp e e' es es' ks k) :
     Inox.Prim.PrimOp e' e es' es ks k := by
-  cases hp <;> constructor
+  cases hp <;> constructor <;> assumption
 
 theorem str_of_eval {A : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {cs : List Int}
     (h : fevalA A noGraph O Q fuel env e = .Ok (.StringV cs)) :

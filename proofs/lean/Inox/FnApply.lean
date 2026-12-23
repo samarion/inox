@@ -61,16 +61,16 @@ of the types of `plain` type check, and so do the values of functions that type 
 that do. -/
 structure Keeps (O : Oracle) (P : Program) (plain : Ty → Prop) : Prop where
   typed : ∀ t, erase t = t → plain t → ∀ vars v, O.has_type P (.Env [] vars) v t = true →
-    admissible O P t v = true
-  apply : ∀ ts u f vs, admissible O P (.FunctionType ts u) f = true →
-    admissible O P (.TupleType ts) (.TupleV vs) = true → ∀ qa n r,
-      apply_with O qa P true n f vs = .Ok r → admissible O P u r = true
+    admissible O P (O.lambdas P) t v = true
+  apply : ∀ ts u f vs, admissible O P (O.lambdas P) (.FunctionType ts u) f = true →
+    admissible O P (O.lambdas P) (.TupleType ts) (.TupleV vs) = true → ∀ qa n r,
+      apply_with O qa P true n f vs = .Ok r → admissible O P (O.lambdas P) u r = true
 
 /-- `RelE`, where the value of the encoded program type checks at what the encoder makes of the
 type `t`. -/
 def RelA (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (t : Ty) (k : Kind)
-    (v v' : Value) : Prop := RelE O P N R E T0 Ko S k v v' ∧ admissible O P (encTy N t) v' = true
+    (v v' : Value) : Prop := RelE O P N R E T0 Ko S k v v' ∧ admissible O P (O.lambdas P) (encTy N t) v' = true
 
 /-- `apply_alike` for functions and arguments that relate up to equivalence. -/
 theorem apply_alike_ev (hR : O.Respects)
@@ -157,10 +157,17 @@ others, and each function of the type has one that it relates to. -/
 structure Admits (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (t : Ty)
     (k : Kind) : Prop where
-  iff : ∀ f', admissible O P (encTy N t) f' = true → (admitted O P (encTy N t) f' = true ↔
+  iff : ∀ f', admissible O P (O.lambdas P) (encTy N t) f' = true → (admitted O P (encTy N t) f' = true ↔
     ∃ f, O.has_type Ps (.Env [] []) f t = true ∧ RelE O P N R E T0 Ko S k f f')
   fwd : ∀ f, O.has_type Ps (.Env [] []) f t = true → ∃ f', Rel O P N R E T0 Ko S k f f' ∧
-    admissible O P (encTy N t) f' = true
+    admissible O P (O.lambdas P) (encTy N t) f' = true
+
+/-- The encodings of the functions of the type `t` of the input have equal results at equal arguments. -/
+def CongrFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (t : Ty)
+    (k : Kind) : Prop :=
+  ∀ f f', RelA O P N R E T0 Ko S t k f f' → O.has_type Ps (.Env [] []) f t = true →
+    O.DetC QEquiv.SQ (.congruent P f') true
 
 /-- Typing at a type without refinements doesn't depend on the variables. -/
 theorem has_type_vars (hO : O.Sound) (hT : O.Answered) {t : Ty} (he : erase t = t) (Q : Program)
@@ -200,6 +207,7 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : 
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
     (heu : erase u = u) (hts : EncAlike O Ps P N R E T0 Ko S (.TupleType ts) (.tuple ks))
     (hu : EncAlike O Ps P N R E T0 Ko S u k)
+    (hcg : CongrFwd O Ps P N R E T0 Ko S (.FunctionType ts u) (.fn ks k))
     (hadm : Admits O Ps P N R E T0 Ko S (.FunctionType ts u) (.fn ks k)) :
     EncAlike O Ps P N R E T0 Ko S (.FunctionType ts u) (.fn ks k) := by
   have hO := hB.sound
@@ -242,7 +250,8 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : 
     · simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO, erase_enc, heu]
       exact res
   rw [encTy]
-  refine FnTyping.fn_alike hO hT hs hF (fun f f' hr hf => ⟨apply_alike_ad hR hK ha hr, ?_⟩) (fun f' => ?_)
+  refine FnTyping.fn_alike hO hT hs hF (fun f f' hr hf => ⟨apply_alike_ad hR hK ha hr, ?_,
+      hcg f f' hr (by rwa [has_type_vars hO hT hef Ps vars []] at hf)⟩) (fun f' => ?_)
     (fun f hf => (hadm.fwd f (by rwa [has_type_vars hO hT hef Ps vars []] at hf)).imp fun _ h => ⟨h.1.toE, h.2⟩)
   · rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) hf)] at hf
     obtain ⟨g', hr, hE⟩ := hr.1
@@ -257,7 +266,7 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : 
     rw [← encTy]
     constructor
     · intro h
-      have hc : admissible O P (encTy N (.FunctionType ts u)) f' = true := by
+      have hc : admissible O P (O.lambdas P) (encTy N (.FunctionType ts u)) f' = true := by
         unfold admitted at h
         exact ((Bool.and_eq_true _ _).mp h).1
       obtain ⟨f, h1, h2⟩ := (hadm.iff f' hc).1 h
@@ -357,23 +366,32 @@ theorem tuple_cons_iff (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env
     exact tup.2 (hT.have_types_cons_up hO h1 (tup.1 h2))
 
 open Classical in
-/-- The components of a tuple type check where the tuple does. -/
-theorem admissible_cons {v : Value} {vs : List Value} {t : Ty} {ts : List Ty}
-    (h : admissible O P (.TupleType (t :: ts)) (.TupleV (v :: vs)) = true) :
-    admissible O P t v = true ∧ admissible O P (.TupleType ts) (.TupleV vs) = true := by
-  unfold admissible at h ⊢
-  obtain ⟨gt, hg⟩ := of_decide_eq_true h
-  simp only [erase, erase_all, value_checks, values_check, Bool.and_eq_true] at hg
-  exact ⟨decide_eq_true ⟨gt, by simp [hg.1, hg.2.1]⟩,
-    decide_eq_true ⟨gt, by simp [erase, value_checks, hg.1, hg.2.2]⟩⟩
+/-- A value that type checks does for some instances of the functions that it calls. -/
+theorem admissible_checks {L : List LambdaEntry} {t : Ty} {v : Value}
+    (h : admissible O P L t v = true) : ∃ gt, ValChecks O P gt (erase t) v := by
+  unfold admissible at h
+  obtain ⟨w, gt, hg⟩ := of_decide_eq_true h
+  simp only [Bool.and_eq_true] at hg
+  exact ⟨gt, L, w, hg.1, hg.2.2⟩
 
 open Classical in
-/-- A value that type checks does for some instances of the functions that it calls. -/
-theorem admissible_checks {t : Ty} {v : Value} (h : admissible O P t v = true) :
-    ∃ gt, value_checks O P gt (erase t) v = true := by
-  unfold admissible at h
-  obtain ⟨gt, hg⟩ := of_decide_eq_true h
-  exact ⟨gt, ((Bool.and_eq_true _ _).mp hg).2⟩
+/-- The components of a tuple type check where the tuple does. -/
+theorem admissible_cons {L : List LambdaEntry} {v : Value} {vs : List Value} {t : Ty} {ts : List Ty}
+    (h : admissible O P L (.TupleType (t :: ts)) (.TupleV (v :: vs)) = true) :
+    admissible O P L t v = true ∧ admissible O P L (.TupleType ts) (.TupleV vs) = true := by
+  unfold admissible at h ⊢
+  obtain ⟨w, gt, hg⟩ := of_decide_eq_true h
+  simp only [Bool.and_eq_true] at hg
+  obtain ⟨hw, hi, hg⟩ := hg
+  obtain ⟨ws, rfl, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
+  cases ws with
+  | nil => simp at hE
+  | cons w ws =>
+    simp only [Inox.Equivalent.values_cons, Bool.and_eq_true] at hE
+    simp only [erase, erase_all, value_checks, values_check, Bool.and_eq_true] at hg
+    exact ⟨decide_eq_true ⟨w, gt, by simp [hE.1, hi, hg.1]⟩, decide_eq_true ⟨.TupleV ws, gt, by
+      simp [(Inox.Equivalent.eqv_iff (.TupleV vs) (.TupleV ws)).2 ⟨ws, rfl, hE.2⟩, erase,
+        value_checks, hi, hg.2]⟩⟩
 
 /-- Tuples correspond where their components do. -/
 theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2)
@@ -417,8 +435,8 @@ theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2)
   · obtain ⟨v, vs, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
     obtain ⟨⟨w1, hw, hE⟩, hc⟩ := hw
     rw [← has_type_ev hT hE]
-    have hc : admissible O P (encTy N (.TupleType (t :: ts))) w1 = true := by
-      rw [Inox.QEquiv.admissible_ev hO.toSoundRest P _ hE]; exact hc
+    have hc : admissible O P (O.lambdas P) (encTy N (.TupleType (t :: ts))) w1 = true := by
+      rw [Inox.QEquiv.admissible_ev P _ _ hE]; exact hc
     cases hw with
     | tupleCons r1 r2 =>
       rw [encTy, encTys] at hc
@@ -428,8 +446,8 @@ theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2)
   · obtain ⟨v, vs, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
     obtain ⟨v1, ⟨v', r1, e1⟩, c1⟩ := h.fwd v h1
     obtain ⟨w1, ⟨w', r2, e2⟩, c2⟩ := hr.fwd _ h2
-    rw [← Inox.QEquiv.admissible_ev hO.toSoundRest P _ e1] at c1
-    rw [← Inox.QEquiv.admissible_ev hO.toSoundRest P _ e2] at c2
+    rw [← Inox.QEquiv.admissible_ev P _ _ e1] at c1
+    rw [← Inox.QEquiv.admissible_ev P _ _ e2] at c2
     obtain ⟨vs', rfl⟩ : ∃ ws, w' = .TupleV ws := by cases r2 <;> exact ⟨_, rfl⟩
     exact ⟨_, Rel.toE (.tupleCons r1 r2), checks _ (pair _ _ _ _ ⟨r1.toE, c1⟩ ⟨r2.toE, c2⟩ h1 h2)⟩
   · have hc := checks _ hv
@@ -452,7 +470,8 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Resp
     {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
     {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
-    (he : ∀ i, S.quant i = true → ∀ v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
+    (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
+      ValChecks O P gt (encTy N (T0 i)) v' →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     (ha : ∀ ks k f f', Rel O P N R E T0 Ko S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
@@ -465,7 +484,8 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Resp
         (.FunctionType ts u) (.fn ks k) → G (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
-      Admits O Ps P N R E T0 Ko S (O.resolve tys (.FunctionType ts u)) (.fn ks k))
+      CongrFwd O Ps P N R E T0 Ko S (O.resolve tys (.FunctionType ts u)) (.fn ks k) ∧
+        Admits O Ps P N R E T0 Ko S (O.resolve tys (.FunctionType ts u)) (.fn ks k))
     (ht : erase t = t) :
     erase (O.resolve tys t) = O.resolve tys t ∧
       EncAlike O Ps P N R E T0 Ko S (O.resolve tys t) k := by
@@ -487,7 +507,7 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Resp
       fun v' hv => ?_⟩⟩
     · rintro v v' ⟨⟨w', hr, hE⟩, hc⟩ hv
       rw [← has_type_ev hTP hE]
-      rw [← Inox.QEquiv.admissible_ev hO.toSoundRest P _ hE] at hc
+      rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
       obtain ⟨gt, hc⟩ := admissible_checks hc
       refine p gt vars vars' v w' hr hv ?_
       rwa [Inox.Bridge.resolve_empty hO]
@@ -505,7 +525,7 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Resp
     rw [hO.resolve] at ht1 ad ⊢
     simp only [erase, Ty.TupleType.injEq] at ht1
     exact ⟨by simp only [erase, ht1.1, hu1.1],
-      fn_enc_alike hB.toBaseCore hR hK hs ha ht1.1 hu1.1 ht1.2 hu1.2 ad⟩
+      fn_enc_alike hB.toBaseCore hR hK hs ha ht1.1 hu1.1 ht1.2 hu1.2 ad.1 ad.2⟩
   | @tupleCons t ts k ks hk hr ih ihr =>
     have pl := hp _ _ (.tupleCons hk hr) ht
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
@@ -544,7 +564,7 @@ theorem fnTy_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     exact h.wf v
   · rw [eS] at hv
     obtain ⟨_, ⟨v', hr, hE⟩, hc⟩ := h.fwd v hv
-    rw [← Inox.QEquiv.admissible_ev hO.toSoundRest P _ hE] at hc
+    rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
     exact ⟨v', by rw [eP, e']; exact h.pair v v' ⟨hr.toE, hc⟩ hv, hr⟩
   · rw [eP, e'] at hv
     obtain ⟨v, h1, ⟨w', hr, hE⟩, -⟩ := h.back v' hv

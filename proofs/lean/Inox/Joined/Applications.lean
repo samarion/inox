@@ -3833,7 +3833,7 @@ theorem lamTyped_closed {O : Oracle} (hO : O.Sound) {R : InputRead} {ps : List P
     (hpe : erase_all (param_types ps) = erase_all Ts) {gt : List Instance}
     (htyp : lamTyped R [] ps b U gt = true)
     (hgt : instances_ok R.program gt gt = true := by first | exact ibGt_ok _ | rfl) :
-    admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true :=
+    admissible O R.program (O.lambdas R.program) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true :=
   admissible_int_lam_gt (xs := []) hO hgt hpi (by simpa using hsc) hpe (fun x hx => by cases hx)
     (by simpa using lamTyped_eq htyp)
 
@@ -3848,7 +3848,7 @@ theorem lamTyped_ints {O : Oracle} (hO : O.Sound) {R : InputRead} {ps : List Par
       ∃ i, lookup_var vs x = .Ok (.IntV i))
     {gt : List Instance} (htyp : lamTyped R (as.map fun p => (p.1, .IntegerType)) ps b U gt = true)
     (hgt : instances_ok R.program gt gt = true := by first | exact ibGt_ok _ | rfl) :
-    admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true :=
+    admissible O R.program (O.lambdas R.program) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true :=
   admissible_int_lam_gt hO hgt hpi hsc hpe hb (by simpa [List.map_map, Function.comp_def, erase] using lamTyped_eq htyp)
 
 /-- The type that the body of a lambda of `Link.lc` gives a variable `x` that it captures: the
@@ -4702,7 +4702,7 @@ theorem csame_of_vk {K : Id → Option Id} {cd : Ty → Value → Int} {R : Inpu
 
 /-- An admissible value is related to itself at its erased type. -/
 theorem tr_self_of_admissible {O : Oracle} (hO : O.SoundRest) {P : Program} {t : Ty} {v : Value}
-    (h : admissible O P t v = true) : TR O P (erase t) v v := by
+    (h : admissible O P (O.lambdas P) t v = true) : TR O P (erase t) v v := by
   obtain ⟨_, _, hv⟩ := tcv_of_admissible hO h
   exact tcv_tr hv
 
@@ -6086,7 +6086,7 @@ theorem funPlainE_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answe
     (hpe : erase_all (O.resolve_all [] (param_types ps)) = erase_all Ts)
     (hU : LamBody R.program F gt Γ ps Ts b U) (hE : IBEnv Γ vs)
     (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa R.program Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
-    (hA : admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true)
+    (hA : admissible O R.program (O.lambdas R.program) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true)
     (hC : IBCEnv Γ vs := by first | exact ibcEnv_nil | exact ibcEnv_ints) :
     FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) ∧
       ∀ E, O.has_type R.program (.Env [] E) (.ClosureV ps b (.Env [] vs))

@@ -285,7 +285,9 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
           .function_has_type P (.Env t (l ++ v2)) f ts u := by gsub []
       have e2 : ∀ f, gsw v1 v2 (.function_terminates P (.Env t (l ++ v1)) f ts) =
           .function_terminates P (.Env t (l ++ v2)) f ts := by gsub []
-      simp only [e1, e2]; rfl
+      have e3 : ∀ f, gsw v1 v2 (.congruent P f) = .congruent P f := fun f => by
+        simp [gsw, Good, envQ]
+      simp only [e1, e2, e3]; rfl
     | PiType ps u =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp, env_types]
@@ -293,7 +295,9 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
           .pi_has_type P (.Env t (l ++ v2)) f ps u := by gsub []
       have e2 : ∀ f, gsw v1 v2 (.pi_terminates P (.Env t (l ++ v1)) f ps) =
           .pi_terminates P (.Env t (l ++ v2)) f ps := by gsub []
-      simp only [e1, e2]; rfl
+      have e3 : ∀ f, gsw v1 v2 (.congruent P f) = .congruent P f := fun f => by
+        simp [gsw, Good, envQ]
+      simp only [e1, e2, e3]; rfl
     | SigmaType ps u =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp]
@@ -531,6 +535,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       simp only [Oracle.rhsWith, Function.comp, e1, e2, e3]
   | invariant_holds => simp [envQ] at he
   | ext_equal => simp [envQ] at he
+  | congruent => simp [envQ] at he
   | assumption_holds => simp [envQ] at he
   | assumption_fails => simp [envQ] at he
 

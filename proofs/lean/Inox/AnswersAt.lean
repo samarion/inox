@@ -22,8 +22,9 @@ section
 variable {O O' : Oracle} {P : Program}
 
 set_option smartUnfolding false in
-theorem feval_withAdmits {a : Program → Ty → Value → Bool} {qa : Question → Bool} (A : Asm)
-    (G : Graph) : fevalA A G ((O.withAdmits a).withAnswers qa) = fevalA A G O := by
+theorem feval_withAdmits {a : Program → Ty → Value → Bool} {l : Program → List LambdaEntry}
+    {qa : Question → Bool} (A : Asm)
+    (G : Graph) : fevalA A G ((O.withAdmits a l).withAnswers qa) = fevalA A G O := by
   with_unfolding_all rfl
 
 /-- Evaluation doesn't read the answers of the oracle, but for those that its assignment gives. -/
@@ -38,7 +39,7 @@ structure Oracle.SameAt (O O' : Oracle) (P : Program) : Prop where
   rest' : O'.SoundRest
   answered : O.Answered
   answered' : O'.Answered
-  admits : O.admits P = O'.admits P
+  admits : SameClosures O O' P
   answer : AgreeAt P O.answer O'.answer
 
 theorem Oracle.SameAt.symm (h : O.SameAt O' P) : O'.SameAt O P :=
@@ -201,7 +202,7 @@ theorem splice_agree {Q : Program} (hQ : Q ≠ P) : AgreeAt Q (O.splice O' P).an
   fun _ hq => splice_answer_not (hq ▸ hQ)
 
 include hO hO' in
-theorem splice_answered (hT : O.Answered) (hT' : O'.Answered) (ha : O.admits P = O'.admits P) :
+theorem splice_answered (hT : O.Answered) (hT' : O'.Answered) (ha : SameClosures O O' P) :
     (O.splice O' P).Answered where
   rhs_sq := by rw [Oracle.splice, Oracle.rhsWith_withAnswers]; exact hT'.rhs_sq
   respecting := fun q q' h => by
@@ -226,31 +227,31 @@ theorem splice_answered (hT : O.Answered) (hT' : O'.Answered) (ha : O.admits P =
       exact hT'.true_detC q hx h
 
 include hO hO' in
-theorem splice_sound (hT : O.Answered) (hT' : O'.Answered) (ha : O.admits P = O'.admits P) :
+theorem splice_sound (hT : O.Answered) (hT' : O'.Answered) (ha : SameClosures O O' P) :
     (O.splice O' P).Sound :=
   (splice_answered hO hO' hT hT' ha).toSound (splice_soundRest hO')
 
 include hO hO' in
-theorem splice_same (hT : O.Answered) (hT' : O'.Answered) (ha : O.admits P = O'.admits P) :
+theorem splice_same (hT : O.Answered) (hT' : O'.Answered) (ha : SameClosures O O' P) :
     O.SameAt (O.splice O' P) P where
   rest := hO
   rest' := splice_soundRest hO'
   answered := hT
   answered' := splice_answered hO hO' hT hT' ha
-  admits := ha
+  admits := ⟨ha.admits, ha.lambdas⟩
   answer := fun _ hq => (splice_answer_of hq).symm
 
 include hO hO' in
 theorem splice_extCoherent (hE : O.ExtCoherent) (hE' : O'.ExtCoherent)
-    (ha : O.admits P = O'.admits P) : (O.splice O' P).ExtCoherent := by
+    (ha : SameClosures O O' P) : (O.splice O' P).ExtCoherent := by
   intro Q a b
   have hrest := splice_soundRest (O := O) (P := P) hO'
   by_cases hq : Q = P
   · subst hq
     rw [splice_answer_of (P := Q) (q := .ext_equal Q a b) rfl, hE]
-    exact hO.rhs_congr_at hrest ha (fun _ h => (splice_answer_of h).symm) rfl
+    exact hO.rhs_congr_at hrest ⟨ha.admits, ha.lambdas⟩ (fun _ h => (splice_answer_of h).symm) rfl
   · rw [splice_answer_not (q := .ext_equal Q a b) hq, hE']
-    exact hO'.rhs_congr_at hrest rfl (fun q h => (splice_agree hq q h).symm) rfl
+    exact hO'.rhs_congr_at hrest ⟨rfl, rfl⟩ (fun q h => (splice_agree hq q h).symm) rfl
 
 theorem splice_respects (hT : (O.splice O' P).Answered) (hR : O'.Respects) :
     (O.splice O' P).Respects :=

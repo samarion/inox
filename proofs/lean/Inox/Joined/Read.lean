@@ -1754,7 +1754,7 @@ function value whose applications to values of the types of its parameters have 
 type of its result, as `OfTy` types them without its refinements. -/
 def FunInner (O : Oracle) (R : InputRead) : Ty → Value → Prop
   | .FunctionType Ts U, r => (∀ T ∈ Ts, intOrBool T = true) → intOrBool (baseTy U) = true →
-    admissible O R.program (.FunctionType Ts U) r = true ∧
+    admissible O R.program (O.lambdas R.program) (.FunctionType Ts U) r = true ∧
     (∃ ps b e, r = .ClosureV ps b e ∧
       erase_all (O.resolve_all (env_types e) (param_types ps)) = erase_all Ts) ∧
     ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts →
@@ -1783,7 +1783,7 @@ def _root_.Inox.Semantics.Oracle.AdmitsLams (O : Oracle) (P : Program)
   ∀ ps b, (ps, b) ∈ lams → ∀ (Γ : List (Id × Ty)) (vs : List Binding) (Ts : List Ty) (U : Ty),
     (∀ T ∈ param_types ps, intOrBool T = true) → CapsTyped O P Γ ps b vs →
     erase_all (param_types ps) = erase_all Ts →
-    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true →
+    admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true →
     (∀ E, O.function_has_type P (.Env [] E) (.ClosureV ps b (.Env [] vs)) (erase_all Ts)
       (erase U) = true) →
     (∀ E, O.function_terminates P (.Env [] E) (.ClosureV ps b (.Env [] vs)) (erase_all Ts) = true) →
@@ -1957,7 +1957,7 @@ theorem pht_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered) {
 
 /-- Admissibility reads only the erasure of the type. -/
 theorem admissible_of_erase {O : Oracle} {P : Program} {t u : Ty} {v : Value}
-    (h : erase t = erase u) : admissible O P t v = admissible O P u v := by
+    (h : erase t = erase u) : admissible O P (O.lambdas P) t v = admissible O P (O.lambdas P) u v := by
   unfold admissible; rw [h]
 
 theorem erase_resolve_ib {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) :
@@ -4212,11 +4212,12 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answ
           · cases ha
           · cases ha
       · left; exact ha
-    have hadm0 : admissible O P (O.resolve [] (.FunctionType Ts U))
+    have hadm0 : admissible O P (O.lambdas P) (O.resolve [] (.FunctionType Ts U))
         (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) = true := by
       unfold admissible
       simp only [decide_eq_true_eq]
-      refine ⟨[], ?_⟩
+      refine ⟨.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] []), [], ?_⟩
+      rw [Inox.Equivalent.eqv_refl, Bool.true_and]
       have hU : O.resolve [] U = U := by
         rw [hO.resolve]; rcases hUl with rfl | rfl <;> rfl
       have hb : bodyOf U = literalOf U := by
@@ -4224,17 +4225,21 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answ
       have hwt : ∀ ctx, type_of P [] (env_subst O []) ctx (literalOf U) = some U := by
         intro ctx; rcases hUl with rfl | rfl <;> (unfold type_of; rfl)
       have hpl : erase U = U := by rcases hUl with rfl | rfl <;> rfl
+      have hpu : pure_expr (literalOf U) = true := by rcases hUl with rfl | rfl <;> rfl
       rw [hO.resolve, hb]
-      simp [instances_ok, erase, value_checks, value_type, captured_ctx, captured_check,
-        hwt, param_types_map, hU, hpl]
+      simp only [instances_ok, erase, value_checks, param_types_map, hpu, hU, hpl, Bool.true_and,
+        Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
       rw [erase_subst_resolve_all hO [] Ts]
-      simp [erase_all_erase_all]
+      exact ⟨(erase_all_erase_all _).symm,
+        .inl ⟨[], by simp [ctx_bound, captured_typed, hwt, is_type]⟩⟩
     have hadm : admitted O P (O.resolve [] (.FunctionType Ts U))
         (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) = true :=
       admitted_of_inert hadm0 (by rcases hUl with rfl | rfl <;> rfl)
     refine hO.has_type_of_det (Oracle.Det.step fun qa hqa => ?_)
     simp only [Oracle.rhsWith, inhabitant, param_types_map, env_types, decide_true,
       hqa _ _ hf, hqa _ _ (Inox.Typing.function_terminates_of_partial_det hPf),
+      hqa _ _ (Inox.Typing.congruent_of_inert_det hO (P := P) (ps := Ts.map (.Param "$x")) (body := bodyOf U)
+        (cenv := .Env [] []) (by rcases hUl with rfl | rfl <;> rfl)),
       Bool.and_self, hadm]
   | TupleType Ts =>
     simp only [inhabited] at hT
