@@ -74,6 +74,12 @@ def progDef (D : List Data) (S : List Sig) (P : Program) (no : Id → Bool) (c :
 def atBody (D : List Data) (S : List Sig) (s : Sig) (b : Expr) (us : List SmtTerm) : SmtTerm :=
   substSmt (bindParams (ptys D s.params) us) (tr D S s.params b)
 
+/-- The terms `us` hold values of the types `As`, which reach no reals nor functions. -/
+def argsInv (D : List Data) : List SmtTerm → List Ty → Bool
+  | [], [] => true
+  | u :: us, A :: As => invTyB D A && decide (__smtx_typeof u = trT D A) && argsInv D us As
+  | _, _ => false
+
 /-- The calls among the terms `C` of the functions `no` of `S`, which the graph doesn't answer, each with a
 guard where the calls of the body in `P` have values, given that those of `J` have some where their guards
 hold, and that those that `V` finds in the body do. -/
@@ -84,7 +90,7 @@ def progCalls (D : List Data) (S : List Sig) (P : Program) (no : Id → Bool)
     | some (s, b) =>
       let us := smtArgs c
       if decide (spine (smtHead c) us = c) && paramsB (ptys D s.params) us &&
-          argsTyped D us (s.params.map Prod.snd) && (infer D S s.params b).isSome then
+          argsInv D us (s.params.map Prod.snd) && (infer D S s.params b).isSome then
         let w := substSmt (bindParams (ptys D s.params) us)
         let G := valC D S (J ++ V (quotSubterms (atBody D S s b us)).eraseDups) s.params w b
         if G.contains (.Boolean true) then none else some (guardOf G, c)
@@ -110,6 +116,21 @@ def progIter (D : List Data) (S : List Sig) (P : Program) (no : Id → Bool)
 
 section Sound
 variable [FunTyping] {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+
+omit [G.Reads] in
+theorem argsInv_ok (hty : LogosTyping) (hD : DataOk D) {M : SmtModel} (hw : model_wf M) :
+    ∀ {us : List SmtTerm} {ps : List (Id × Ty)}, argsInv D us (ps.map Prod.snd) = true →
+      (∀ p ∈ ps, FragTy D p.2) →
+        ∃ vs, us.map (__smtx_model_eval M) = vs.map (trV D) ∧ List.Forall₂ (HasV D) vs (ps.map Prod.snd)
+  | [], [], _, _ => ⟨[], rfl, .nil⟩
+  | u :: us, p :: ps, h, hF => by
+    simp only [List.map_cons, argsInv, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨hi, hu⟩, h⟩ := h
+    have hT := hF p (.head _)
+    obtain ⟨h1, h2⟩ := hty.1 M u hw (hu ▸ trT_ne hD hT)
+    obtain ⟨v, hv, he⟩ := typed_invB hD hT hi (h1.trans hu) h2
+    obtain ⟨vs, hus, hvs⟩ := argsInv_ok hty hD hw h fun q hq => hF q (.tail _ hq)
+    exact ⟨v :: vs, by rw [List.map_cons, List.map_cons, he, hus], .cons hv hvs⟩
 
 /-- **A call of a function has a value where its body has one**: at terms that hold values of the types of its
 parameters, unless one of the conditions of its body holds. -/
@@ -143,8 +164,6 @@ theorem inv_progCalls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
   swap
   · cases hq
   next hD =>
-  simp only [Bool.and_eq_true] at hD
-  obtain ⟨hrf, hD⟩ := hD
   obtain ⟨c', -, hq⟩ := List.mem_filterMap.mp hq
   split at hq
   swap
@@ -171,7 +190,7 @@ theorem inv_progCalls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
   have hh := List.find?_some hs
   simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hh
   obtain ⟨⟨⟨⟨hn, hp⟩, -⟩, -⟩, hh⟩ := hh
-  obtain ⟨vs, hus, hvs⟩ := argsTyped_ok hty hS.data hrf hw hat (hS.params _ hsS)
+  obtain ⟨vs, hus, hvs⟩ := argsInv_ok hty hS.data hw hat (hS.params _ hsS)
   have hJ' := inv_append hJ (hV (quotSubterms (atBody D S s b (smtArgs c))).eraseDups)
   obtain ⟨k, hi⟩ := Option.isSome_iff_exists.mp hi
   rcases called_of_body hO hty hS hP hw hC hJ' hsS hp (progBody_spec hb (hno _ hn))

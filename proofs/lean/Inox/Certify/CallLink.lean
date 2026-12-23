@@ -48,7 +48,7 @@ def ownAnswersB (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) 
 variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
   {F : Value → Prop}
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 theorem eq_of_nodup_map {α β : Type} {f : α → β} : ∀ {l : List α}, (l.map f).Nodup →
     ∀ a ∈ l, ∀ b ∈ l, f b = f a → b = a
   | [], _, _, h, _, _, _ => by cases h
@@ -60,7 +60,7 @@ theorem eq_of_nodup_map {α β : Type} {f : α → β} : ∀ {l : List α}, (l.m
     · exact absurd (h' ▸ e.symm) (hn.1 a h)
     · exact eq_of_nodup_map hn.2 a h b h' e
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 /-- The quotients that `ownAnswersB` accepts are of different constructors. -/
 theorem ownAnswersB_coh {qs : List ClassSig} (h : ownAnswersB R r L qs = true) :
     ∀ q ∈ qs, ∀ q' ∈ qs, q'.c = q.c → q' = q := by

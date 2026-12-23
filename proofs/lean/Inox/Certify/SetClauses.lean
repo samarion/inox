@@ -212,7 +212,6 @@ theorem trueCalls_hold (hty : LogosTyping) {gs : List Id} {ts : List SmtTerm} {M
   unfold trueCalls at hc
   split at hc
   · next hD =>
-    simp only [Bool.and_eq_true] at hD
     have hc := (List.mem_filter.mp hc).2
     split at hc
     · next f a =>
@@ -223,7 +222,7 @@ theorem trueCalls_hold (hty : LogosTyping) {gs : List Id} {ts : List SmtTerm} {M
       · next x A hps =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
         obtain ⟨⟨rfl, hA⟩, ha⟩ := hc
-        obtain ⟨v, hv, hev⟩ := val_of_typed hty hD.1 hD.2 hA hw ha
+        obtain ⟨v, hv, hev⟩ := val_of_typed hty hD hA hw ha
         obtain ⟨n, hn⟩ := hgs _ hg v
         have h := (hC n).1 s hs hp [] [v] _ (by rw [hps]; exact .cons hv .nil) hn
         simp only [List.map_cons, List.map_nil, applyAll] at h

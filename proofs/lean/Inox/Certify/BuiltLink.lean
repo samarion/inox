@@ -291,7 +291,7 @@ theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F
     (by rw [h5] at h8; exact h8) (by rw [h5] at haT; exact haT) (by rw [h5] at ha1; exact ha1) hea.symm,
     a2, a3⟩
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 /-- What `builtReads` gives. -/
 theorem builtReads_spec {W : List Id} {xs : List Id} {ks : List LK} {calls : List (Id × List Ty × Id)}
     (hl : xs.length = ks.length) {rd : BuiltRead} (h : rd ∈ builtReads R r L Q es W xs ks calls) :
@@ -308,7 +308,7 @@ theorem builtReads_spec {W : List Id} {xs : List Id} {ks : List LK} {calls : Lis
     simp only [List.getElem?_eq_getElem hi, List.getElem_idxOf]
   · cases h
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 theorem lookup_bind_get : ∀ {xs : List Id} {vs : List Value} {bs : List Binding}, xs.Nodup →
     bind_all xs vs = .Ok bs → ∀ (i : Nat) x v, xs[i]? = some x → vs[i]? = some v →
       lookup_var bs x = .Ok v
@@ -326,7 +326,7 @@ theorem lookup_bind_get : ∀ {xs : List Id} {vs : List Value} {bs : List Bindin
       rw [lookup_var, dite_eq_right (fun e : x = y => hy (e ▸ List.mem_of_getElem? hx))]
       exact lookup_bind_get hn h1 i x v hx hv
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 /-- The type arguments of a call of a function without type parameters don't matter. -/
 theorem fcall_noTparams {A : Asm} {G : Graph} {P : Program} {f g : Id} {xs : List Id} {pts : List Ty}
     {ret : Ty} {body : Expr} (h : lookup_fun (Inox.Quotient.funs P) f = .Ok (.FunDef g [] xs pts ret body))
@@ -393,7 +393,7 @@ theorem funs_unique {g h f : Id} {o : Option (List Ty)} {x : Id × List LK × LK
   obtain ⟨h4, h5⟩ := nameAt_spec h1
   exact ⟨h4.symm, h5.symm⟩
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 /-- Scalars that compare as equal are the same. -/
 theorem veq_prim (hO : O.Sound) {P : Program} {v w : Value} (hv : Inox.Encoded.IsPrim v = true)
     (hw : Inox.Encoded.IsPrim w = true) (h : Inox.Quotient.Veq O P v w true) : v = w := by
@@ -609,7 +609,7 @@ theorem quotBuilts_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typ
       (List.contains_iff_mem.mpr hg) h
   · cases hb
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 /-- The functions of `quotBuilts` read quotients of `quotClasses`. -/
 theorem quotBuilts_reads : ∀ b ∈ quotBuilts R r L Q es, ∀ rd ∈ b.reads, rd.2 ∈ quotClasses R r L Q es := by
   intro b hb rd hrd

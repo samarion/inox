@@ -139,7 +139,7 @@ query doesn't have (`apart`), the intended model of these steps exists, its coun
 (`cxAllsCheck`), no typing symbols guard its quantifiers, and each fact is covered in that model
 (`coveredITX`, or `coveredITExt`, which takes longer) or follows from the facts before it (`coverAll`), where the symbols that the query
 doesn't constrain are false (`silentX`) and the clauses `X` hold. -/
-def queryRulesCheck (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtTerm)
+def queryRulesCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtTerm)
     (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
@@ -151,7 +151,7 @@ def queryRulesCheck (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtT
         (queryTe R r L (callVals r V))))
 
 /-- `queryRulesCheck`, reading the certificate once rather than once for each fact. -/
-def queryRulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtTerm)
+def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtTerm)
     (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
@@ -170,7 +170,7 @@ def queryRulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls 
       coverAll r true (X ++ silentX r) fun t => coveredITExtWith c rc fo ids r Rf typed noLams Jl t te
 
 @[csimp] theorem queryRulesCheck_eq_once : @queryRulesCheck = @queryRulesCheckOnce := by
-  funext R r L X V
+  funext _ R r L X V
   simp only [queryRulesCheck, queryRulesCheckOnce, coveredITExtWith_eq,
     funext (Inox.Rules.coverITX_covers r _ _ _)]
 
@@ -270,7 +270,7 @@ equations only where the equation is marked `answered`, with values of its type 
 (`AnswerOk`), where the values are typed in its program, `queryRulesCheck` accepts its steps, and the
 clauses `X` that it reads hold in the intended models. The rules that go from a body that has a
 value to the call of its function leave the functions of these equations out. -/
-theorem no_solutionQ_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping)
     {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
@@ -357,7 +357,7 @@ theorem no_solutionQ_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       Satisfies M (extend r.base r.fresh) →
       (queryTe R r L (callVals r V)).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M := by
     intro M hM hsat
-    exact ⟨fun _ _ h => (by cases h), fun _ _ _ _ _ _ _ _ h => (by cases h), hJ M hM hsat⟩
+    exact ⟨fun _ _ h => (by cases h), fun _ _ _ _ _ _ _ _ h => (by cases h), hJ M hM hsat, fun _ h => (by cases h)⟩
   let K : SmtModel → Prop := Inox.Rules.Silent (Inox.Rules.silents (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r)
   have hfacts : FactsHoldExcept (fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r)
