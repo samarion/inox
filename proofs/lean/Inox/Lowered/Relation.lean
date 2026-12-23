@@ -1435,7 +1435,6 @@ inductive CmpE : (Expr → Expr → Expr) → (Expr → Expr → Expr) → Prop
   | notLe : CmpE (fun a b => .Not (.LessEquals a b)) .GreaterThan
   | notGe : CmpE (fun a b => .Not (.GreaterEquals a b)) .LessThan
 
-||||||| f0057489d
 /-- A disjunction whose first operands are grouped into a disjunction of their own has the value
 of the disjunction: its operands are evaluated from left to right, with the same fuel. -/
 theorem feval_orA_group {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
