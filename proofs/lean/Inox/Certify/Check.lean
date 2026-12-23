@@ -266,16 +266,18 @@ def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   { fns with codeFails := fns.codeFails ++ gs.filterMap fun g =>
       (names.lookup g).map fun y => (y.toList.map Char.toNat, y.toList.map Char.toNat) }
 
-/-- The arm of the reading `R` of an input with quotients and of the steps `r`, linked by the class
-functions of the quotients (`Link.withQuots`). Each fact holds in the intended model of the steps, by the
+/-- The arm of the reading `R0` of an input with quotients, with its reads of representations by read
+functions (`InputRead.readForm`), and of the steps `r`, linked by the class functions of the quotients
+(`Link.withQuots`). Each fact holds in the intended model of the steps, by the
 rules or the clauses of the solver about quotients, where the solver's assumption of the quotients
 holds (`no_input_solution_quotients`). -/
-def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
+  let R := R0.readForm
   match (Link.choose certificate checked R r).withQuots R r with
   | some (L, es) => match L.quots with
     | some Q => arm ((choicesOf R r L).any fun r' =>
-        quotCheck R r' L Q es (quotClauses R r' L (quotClasses R r' L Q es)))
+        quotCheck R r' L Q es (quotX r' (quotClasses R r' L Q es)))
         "the input has no solution, where the equivalences of its quotients are congruences"
     | none => none
   | none => none

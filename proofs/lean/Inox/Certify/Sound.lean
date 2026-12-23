@@ -264,7 +264,15 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
     {R : InputRead} (h : (quotLinkedWhy certificate checked' r R).isSome = true)
     (is : List Interpretation) (hA : InputRead.QuotientsAssumed O { R with interps := is }) :
     ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
+  intro vs hS
+  obtain ⟨is', hi⟩ := readForm_interps R is
+  have hS := readForm_solution hO hS
+  have hA : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).readForm.program →
+      ({ R with interps := is } : InputRead).readForm.QuotientsOk O := fun h => hA (hasQuotients_readForm h)
+  rw [hi] at hS hA
   unfold quotLinkedWhy at h
+  dsimp only at h
+  generalize R.readForm = R at h hS hA
   split at h
   · next L es _ =>
     split at h
@@ -275,9 +283,9 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
         exact ⟨Inox.Rules.arranged_assums .., Inox.Rules.arranged_trusted ..⟩
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
-      rw [← quotCheck_interps R is, ← quotClasses_interps R is] at h
+      rw [← quotCheck_interps R is', ← quotClasses_interps R is'] at h
       exact no_input_solution_quotients sound hO hty hTW hAccept hassums
-        (fun t ht => by rw [hnil] at ht; cases ht) hQ quotClauses_hold h hA
+        (fun t ht => by rw [hnil] at ht; cases ht) hQ (quotX_clausesHold hty) h hA vs hS
     · simp at h
   · simp at h
 
@@ -318,7 +326,7 @@ theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
         · cases hR'
       obtain ⟨sigs, rd, rfl⟩ := hs
       -- a solution and the assumption don't read the kinds
-      exact quotLinkedWhy_sound sound hty hO hTW hAccept hassums (by simpa using htr) h is hA
+      exact quotLinkedWhy_sound sound hty hO hTW hAccept hassums (by simpa using htr) h is (quotientsAssumed_kinds hA)
     · simp at h
   · simp at h
 

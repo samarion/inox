@@ -198,6 +198,7 @@ theorem tdFnOk_inBs : (L.withInBs bs).tdFnOk R = L.tdFnOk R := by
   unfold Link.tdFnOk
   rfl
 
+set_option maxHeartbeats 1000000 in
 /-- No check reads the solution of the input that the link carries. -/
 theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms

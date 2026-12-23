@@ -1,5 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Certify.QuotientClauses
 import Inox.Certify.QuotientRules
+import Inox.Certify.ReadForm
 import Inox.Joined.QuotClasses
 import Inox.Joined.QuotChoose
 
@@ -16,15 +18,6 @@ the intended models of a query whose quotients have `ClassOk`.
 namespace Inox.Certify
 open Eo SmtEval Smtm Logos Inox.Semantics Inox.Bridge Inox.Joined Inox.Extend
 open Inox.Quotient (HasQuotients Decls allCtors fieldTysB ctors sorts)
-
-/-- What the solver assumes of the quotients of the input `R`, if it has some. -/
-def _root_.Inox.Joined.InputRead.QuotientsAssumed (O : Oracle) (R : InputRead) : Prop :=
-  HasQuotients R.program → R.QuotientsOk O
-
-/-- An input whose sorts have no equality of their own has no quotients. -/
-theorem quotientsAssumed_of_none {O : Oracle} {R : InputRead}
-    (h : ∀ c, sort_equality R.program c = none) : R.QuotientsAssumed O :=
-  fun ⟨c, f, hc⟩ => by rw [h c] at hc; cases hc
 
 /-- The checks of the input `R` with the quotients `Q`, whose equality the link `L` keeps for the
 instances `es`, and of the steps `r`, whose facts are ones of the clauses `X` or follow by rules. -/
@@ -43,6 +36,8 @@ def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
     FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) →
     List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true) vs'
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) →
+    List.Forall₂ (HasV (dataOf r)) vs'
+      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) →
     (∀ q ∈ qs, ClassOk G O (linkProgram R r L) (dataOf r) q) →
     bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs' = .Ok bs →
     (∀ q ∈ qs, ∀ y v, (y, Ty.ADTType q.d []) ∈ varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query →
@@ -53,16 +48,13 @@ def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
       Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true
 
-theorem clausesHold_nil {R : InputRead} {r : TermSteps} {L : Link} {qs : List ClassSig} :
-    ClausesHold R r L qs [] := by
-  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h
-  cases h
-
-/-- The clauses of the solver about the quotients `qs` that the rules read. -/
-def quotClauses (_ : InputRead) (_ : TermSteps) (_ : Link) (_ : List ClassSig) : List SmtTerm := []
-
-theorem quotClauses_hold {R : InputRead} {r : TermSteps} {L : Link} {qs : List ClassSig} :
-    ClausesHold R r L qs (quotClauses R r L qs) := clausesHold_nil
+/-- The clauses that the solver states of the classes of the terms of the steps `r` (`quotX`) hold. -/
+theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
+    {qs : List ClassSig} : ClausesHold R r L qs (quotX r qs) := by
+  intro _ O G vs' bs _ _ _ _ hvs hok hbs hvars
+  refine quotX_holds hty hok fun q hq x hx => ?_
+  obtain ⟨v, hv, hT⟩ := bind_lookup_typed _ vs' bs hbs hvs x _ hx
+  exact ⟨v, hv, hT, hvars q hq x v (Inox.Lowered.mem_of_lookup hx) hv hT⟩
 
 /-- **An input with quotients whose certificate the checks accept has no solution**, under what the
 solver assumes of the quotients. -/
@@ -73,7 +65,7 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
     (htrust : r.TrustedHold) {R : InputRead} {L : Link} {Q : Inox.Lowered.Quots}
     {es : List Semantics.Id} (hQ : L.quots = some Q) {X : List SmtTerm}
     (hX : ClausesHold R r L (quotClasses R r L Q es) X) (h : quotCheck R r L Q es X = true)
-    (hA : R.QuotientsAssumed O) :
+    (hA : HasQuotients R.program → R.QuotientsOk O) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hS
   let _ : FunTyping := mkTyping (linkHs R r L)
@@ -88,7 +80,7 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
     simp only [Bool.and_eq_true] at hl
     exact hl.1.2.1
   exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _) h1 h2 h3
-    (fun hbs => hX hO (hTW _) h2 h3 (fun q hq => quotClasses_ok hO (hTW _) hqt H hh hq) hbs
+    (fun hbs => hX hO (hTW _) h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H hh hq) hbs
       fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT) h4
 
 /-! ## The interpretations of the uninterpreted functions -/
