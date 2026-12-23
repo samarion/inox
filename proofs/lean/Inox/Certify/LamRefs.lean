@@ -126,7 +126,7 @@ theorem valLamRefs_closed {R : InputRead} {r : TermSteps} {L : Link} :
   simp only at ht
   repeat' split at ht
   all_goals first
-    | cases ht
+    | (cases ht; done)
     | (cases ht; exact ⟨rfl, rfl⟩)
 
 /-- The typings of `valLamRefs` hold. -/
