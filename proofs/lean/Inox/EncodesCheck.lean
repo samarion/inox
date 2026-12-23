@@ -1583,7 +1583,8 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
   | _, _, .CharLiteral c, .CharLiteral c', .prim .char, _ => c == c' && decide (0 ≤ c ∧ c < 65536)
   | _, _, .UnitLiteral, .UnitLiteral, .prim .unit, _ => true
   | _, _, .FPLiteral e sg b, .FPLiteral e' sg' b', .prim .fp, _ =>
-    e == e' && sg == sg' && b == b' && decide (0 ≤ b ∧ b < pow2 (e + sg))
+    e == e' && sg == sg' && b == b' &&
+      decide (0 ≤ fp_canonical e sg b ∧ fp_canonical e sg b < pow2 (e + sg))
   | _, _, .RoundNearestTiesToEven, .RoundNearestTiesToEven, .prim .rm, _ => true
   | _, _, .RoundNearestTiesToAway, .RoundNearestTiesToAway, .prim .rm, _ => true
   | _, _, .RoundTowardPositive, .RoundTowardPositive, .prim .rm, _ => true
