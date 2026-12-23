@@ -5029,6 +5029,109 @@ def appliedInsts (certificate : Sexp) (checked : Checked) (R : InputRead) (r : T
           | _ => []
     | _, _ => []
 
+/-- The expression of the input that the expression `e` of the query may be the lowering of: its
+variables are those that the link matches with those of `e`, and the functions that it calls are
+those that the link lowers to the functions that `e` calls, at the type arguments of the instance,
+where `pre` and `ctx` are those of the link and `fns` gives the function of the input and the type
+arguments (`Link.callOf`), `cs` the constructor and `flds` the field (`Link.ctorOf`, `Link.fieldOf`). `lams` gives the lambdas that constants of the
+query name, for which there is no variable of the input, and `apps` tells the functions of the query
+that apply function values. The literals of bit-vectors are signed if
+`sg` holds: the query has the bits only. It is only a candidate, which `capExprB` checks. -/
+def unlink (sg : Bool) (pre : Id → Option Id) (ctx : Id → Option (Expr × LK))
+    (fns cs : Id → Option (Id × List Ty)) (flds : Id → Option Id)
+    (lams : Id → Option Expr) (apps : Id → Bool) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e =>
+    let re := unlink sg pre ctx fns cs flds lams apps n
+    let var (y : Id) : Expr := match pre y with
+      | some x => .Variable x
+      | none => (lams y).getD (.Variable y)
+    match e with
+    | .Variable y => var y
+    | .BVUnsignedToSigned (.Variable y) => match (pre y).bind ctx with
+      | some (.BVUnsignedToSigned _, _) | some (_, .sbv _) => var y
+      | _ => .BVUnsignedToSigned (var y)
+    | .Tuple es => .Tuple (es.map re)
+    | .TupleSelect a i => .TupleSelect (re a) i
+    | .Plus a b => .Plus (re a) (re b)
+    | .Minus a b => .Minus (re a) (re b)
+    | .Times a b => .Times (re a) (re b)
+    | .UMinus a => .UMinus (re a)
+    | .LessThan a b => .LessThan (re a) (re b)
+    | .GreaterThan a b => .GreaterThan (re a) (re b)
+    | .LessEquals a b => .LessEquals (re a) (re b)
+    | .GreaterEquals a b => .GreaterEquals (re a) (re b)
+    | .Equals a b => .Equals (re a) (re b)
+    | .Not a => .Not (re a)
+    | .And es => .And (es.map re)
+    | .Or es => .Or (es.map re)
+    | .IfExpr c a b => .IfExpr (re c) (re a) (re b)
+    | .BVLiteral s w x => .BVLiteral (s || sg) w x
+    | .StringConcat a b => .StringConcat (re a) (re b)
+    | .StringLength a => .StringLength (re a)
+    | .SubString a b c => .SubString (re a) (re b) (re c)
+    | .SetAdd s a => .SetAdd (re s) (re a)
+    | .FiniteSet es T => .FiniteSet (es.map re) T
+    | .ElementOfSet a s => .ElementOfSet (re a) (re s)
+    | .SubsetOf a b => .SubsetOf (re a) (re b)
+    | .SetUnion a b => .SetUnion (re a) (re b)
+    | .SetIntersection a b => .SetIntersection (re a) (re b)
+    | .SetDifference a b => .SetDifference (re a) (re b)
+    | .FiniteMap [] d A B => .FiniteMap [] (re d) A B
+    | .MapApply m k => .MapApply (re m) (re k)
+    | .MapUpdated m k v => .MapUpdated (re m) (re k) (re v)
+    | .FunctionInvocation g _ es =>
+      match fns g with
+      | some (f, θ) => .FunctionInvocation f θ (es.map re)
+      | none => match es with
+        | [] => (lams g).getD e
+        | a :: as => if apps g then .Application (re a) (as.map re) else e
+    | .Application f es => .Application (re f) (es.map re)
+    | .Assume a b => .Assume (re a) (re b)
+    | .ADT c _ es => match cs c with
+      | some (c0, θ) => .ADT c0 θ (es.map re)
+      | none => e
+    | .IsConstructor a c => .IsConstructor (re a) (((cs c).map Prod.fst).getD c)
+    | .ADTSelector a f => .ADTSelector (re a) ((flds f).getD f)
+    | e => e
+
+/-- The function of the input that is lowered to the function `g` of the query, with the type
+arguments of its instance. -/
+def Link.callOf (L : Link) (g : Id) : Option (Id × List Ty) :=
+  (L.φ.find? (·.2 == g)).map fun (h, _) => (L.fn h, (L.θs.lookup h).getD [])
+
+/-- The constructor of the input that is lowered to the constructor `c` of the query, with the type
+arguments of its instance. -/
+def Link.ctorOf (R : InputRead) (L : Link) (c : Id) : Option (Id × List Ty) :=
+  (L.κ.find? (·.2 == c)).map fun ((c0, i), _) => (c0, L.instTargs R i)
+
+/-- The field of the input that is lowered to the field `f` of the query. -/
+def Link.fieldOf (L : Link) (f : Id) : Option Id :=
+  (L.σ.find? (·.2 == f)).map (·.1.2)
+
+/-- The lambda that the constant `c` of the query names, where its applications are those of the body of
+an equation of the certificate (`lamEqs`): the solver builds functions of its own to tell the lambdas
+of the input apart, which are none of its lambdas. Its body is what the body of the equation may be
+the lowering of (`unlink`), with those of the constants that it names, `n` deep, and `apps` gives the
+types of the function values that functions of the query apply. -/
+def solverLam (R : InputRead) (r : TermSteps) (L : Link) (apps : List (Id × Ty)) :
+    Nat → Id → Option (List Param × Expr)
+  | 0, _ => none
+  | n + 1, c => do
+    let e ← (lamEqs r).find? fun e => (sigOf e).params.head?.any (·.1 == c)
+    let (_, C) ← (sigOf e).params.head?
+    let xs := (sigOf e).params.tail.map Prod.fst
+    match (match C with
+      | .FunctionType _ _ => some (unTyμ L.μ C)
+      | _ => apps.lookup (sigOf e).name) with
+    | some (.FunctionType Ts _) =>
+      if Ts.length != xs.length then none else
+      let b := unlink false L.pre (L.ctx R) L.callOf (L.ctorOf R) L.fieldOf
+        (fun y => (solverLam R r L apps n y).map fun (ps, b) => .Lambda ps b)
+        (apps.lookup · |>.isSome) 1000 (Inox.Bridge.bodyOf e)
+      some ((xs.zip Ts).map fun (x, T) => .Param x T, b)
+    | _ => none
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -5102,6 +5205,12 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let ψ := ψ.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
   let ψr := L.ψr.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
   let L := { L with ψ, ψr }
+  -- the functions that the solver builds itself, which the query names as lambdas (`solverLam`)
+  let made := if r.lambdas.isEmpty then [] else
+    let apps := readApps certificate checked R
+    Γt.filterMap fun (y, _) => if (L.pre y).isSome || F.lams.any (·.1 == y) then none else
+      (solverLam R r L apps 100 y).bind fun (ps, b) => if (L.lamTy R r ps b).isSome then some (y, ps, b) else none
+  let F : Names := { F with lams := F.lams ++ made }
   -- the lambdas that the query names by integers (the codes of their closures), and the
   -- function variables that the query has as integers and doesn't apply, which are compared
   -- with them through the graphs of their variables of the query
