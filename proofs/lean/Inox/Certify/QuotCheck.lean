@@ -22,15 +22,16 @@ open Inox.Quotient (HasQuotients Decls allCtors fieldTysB ctors sorts)
 /-- The checks of the input `R` with the quotients `Q`, whose equality the link `L` keeps for the
 instances `es`, and of the steps `r`, whose facts are ones of the clauses `X` or follow by rules. -/
 def quotCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
-    (es : List Semantics.Id) (X : List SmtTerm) : Bool :=
+    (es : List Semantics.Id) (X : List SmtTerm) (V : List (SmtTerm × SmtTerm)) : Bool :=
   sourceCheck r && plainCheck r && quotLinkCheck R r L Q es && firstOrderCheck R r L &&
-    typedCheck R r L && R.funTysOk && quotTypesCheck R L es && queryRulesCheck R r L X
+    typedCheck R r L && R.funTysOk && quotTypesCheck R L es && queryRulesCheck R r L X V
 
-/-- What the clauses `X` of the quotients `qs` need of a query: they hold in the intended models of
+/-- What the clauses `X` and the calls `V` of the quotients `qs` need of a query: they hold, and have
+values, in the intended models of
 the steps `r`, where the quotients have `ClassOk` and the values of the variables of the datatypes of
 quotients are their own classes. -/
 def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
-    (X : List SmtTerm) : Prop :=
+    (X : List SmtTerm) (V : List (SmtTerm × SmtTerm)) : Prop :=
   ∀ [FunTyping] {O : Oracle} {G : Graph} {vs' : List Value} {bs : List Binding},
     O.Sound → O.TypingWF (linkProgram R r L) →
     FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) →
@@ -46,13 +47,16 @@ def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
     ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →
-      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true
+      (∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true) ∧
+        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M V
 
-/-- The clauses that the solver states of the classes of the terms of the steps `r` (`quotX`) hold. -/
+/-- The clauses that the solver states of the classes of the terms of the steps `r` (`quotX`) hold, and the
+calls of the class functions and of the equivalences (`quotCalls`) have values. -/
 theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
-    {qs : List ClassSig} : ClausesHold R r L qs (quotX r qs) := by
+    {qs : List ClassSig} : ClausesHold R r L qs (quotX r qs) (quotCalls r qs) := by
   intro _ O G vs' bs _ _ _ _ hvs hok hbs hvars
-  refine quotX_holds hty hok fun q hq x hx => ?_
+  refine fun M hM hsat => ⟨quotX_holds hty hok (fun q hq x hx => ?_) M hM hsat,
+    inv_quotCalls hty hok hsat.1⟩
   obtain ⟨v, hv, hT⟩ := bind_lookup_typed _ vs' bs hbs hvs x _ hx
   exact ⟨v, hv, hT, hvars q hq x v (Inox.Lowered.mem_of_lookup hx) hv hT⟩
 
@@ -64,7 +68,8 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
     (htrust : r.TrustedHold) {R : InputRead} {L : Link} {Q : Inox.Lowered.Quots}
     {es : List Semantics.Id} (hQ : L.quots = some Q) {X : List SmtTerm}
-    (hX : ClausesHold R r L (quotClasses R r L Q es) X) (h : quotCheck R r L Q es X = true)
+    {V : List (SmtTerm × SmtTerm)}
+    (hX : ClausesHold R r L (quotClasses R r L Q es) X V) (h : quotCheck R r L Q es X V = true)
     (hA : HasQuotients R.program → R.QuotientsOk O) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hS
@@ -150,13 +155,13 @@ theorem flatInsts_interps : ∀ n es, flatInsts { R with interps := is } r L n e
     have h : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
     simp only [flatInsts, h, flatInsts_interps n]
 
-theorem queryRulesCheck_interps (X : List SmtTerm) :
-    queryRulesCheck { R with interps := is } r L X = queryRulesCheck R r L X := by
+theorem queryRulesCheck_interps (X : List SmtTerm) (V : List (SmtTerm × SmtTerm)) :
+    queryRulesCheck { R with interps := is } r L X V = queryRulesCheck R r L X V := by
   unfold queryRulesCheck queryTe
   rw [refs_interps]
 
-theorem quotCheck_interps (X : List SmtTerm) :
-    quotCheck { R with interps := is } r L Q es X = quotCheck R r L Q es X := by
+theorem quotCheck_interps (X : List SmtTerm) (V : List (SmtTerm × SmtTerm)) :
+    quotCheck { R with interps := is } r L Q es X V = quotCheck R r L Q es X V := by
   unfold quotCheck
   rw [quotLinkCheck_interps, firstOrderCheck_interps, typedCheck_interps, quotTypesCheck_interps,
     queryRulesCheck_interps]

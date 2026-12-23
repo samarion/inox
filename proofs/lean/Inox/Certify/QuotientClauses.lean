@@ -2,6 +2,7 @@
 import Inox.Certify.ClassOk
 import Inox.Rules.Model
 import Inox.Joined.ParamTyping
+import Inox.Joined.TotalRules
 
 /-!
 # The clauses that the solver states of quotients
@@ -16,6 +17,7 @@ each quotient of `qs`:
   `(= (= (g a) (g b)) (f (rep a) (rep b)))`, with `f` the equivalence of the quotient;
 - the same of the variables `p` of the query of the datatype of the quotient, with `p` for `g a` and
   the selection of the field of `p` for `rep a`, and `(= p (g p))`;
+- the same of `g a` as the class of itself, with the selection of the field of `g a` for `rep a`;
 - `(= (g (g a)) (g a))`.
 
 `quotX_holds` proves that each holds in every intended model of a solution of the query, where the
@@ -106,15 +108,17 @@ def quotSubterms : SmtTerm → List SmtTerm
   | t => [t]
 
 /-- The classes of the terms `ts` that are classes of `k`, of terms of its datatype, with the
-representations of their constructions: the field of a construction, and the selection of the field,
-which the clauses of the solver have of the symbols that stand for constructions. -/
+representations of their constructions: the field of a construction, the selection of the field,
+which the clauses of the solver have of the symbols that stand for constructions, and the field of the
+class, which is its own. -/
 def classItems (D : List Data) (q : ClassSig) (k : ClassShape) (ts : List SmtTerm) :
     List (SmtTerm × SmtTerm) :=
   ts.flatMap fun t =>
     match t with
     | .Apply h a =>
       if decide (h = ClassShape.head D k.sg) && decide (__smtx_typeof a = trT D (.ADTType q.d []))
-      then if k.rep D a = k.sel a then [(t, k.sel a)] else [(t, k.rep D a), (t, k.sel a)]
+      then (if k.rep D a = k.sel a then [(t, k.sel a)] else [(t, k.rep D a), (t, k.sel a)]) ++
+        [(t, k.sel t)]
       else []
     | _ => []
 
@@ -159,6 +163,23 @@ def stepTerms (r : TermSteps) : List SmtTerm :=
 def quotX (r : TermSteps) (qs : List ClassSig) : List SmtTerm :=
   quotClausesWith (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (stepTerms r) qs
+
+/-- The call `c` is one of the class function or of the equivalence of a quotient of `ks`, at terms of
+the types of its parameters. -/
+def quotCallOk (D : List Data) (ks : List (ClassSig × ClassShape)) (c : SmtTerm) : Bool :=
+  ks.any fun (q, k) => match smtArgs c with
+    | [a] => decide (c = k.cls D a) && decide (__smtx_typeof a = trT D (.ADTType q.d []))
+    | [a, b] => decide (c = k.eqv D a b) && decide (__smtx_typeof a = trT D k.T) &&
+        decide (__smtx_typeof b = trT D k.T)
+    | _ => false
+
+/-- The calls of the class functions and of the equivalences of the quotients `qs` in the steps of
+`r`, and in the bodies of the functions that these call. -/
+def quotCalls (r : TermSteps) (qs : List ClassSig) : List (SmtTerm × SmtTerm) :=
+  let ks := qs.filterMap fun q => (classShape (dataOf r) (sigsR r) q).map (q, ·)
+  let keep := fun c => (Inox.Joined.defEq r c).isSome || quotCallOk (dataOf r) ks c
+  ((Inox.Joined.bodyCands r keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups).filter
+    (quotCallOk (dataOf r) ks)).map (.Boolean true, ·)
 
 /-! ## The clauses hold -/
 
@@ -326,15 +347,20 @@ theorem classItems_ok (hty : LogosTyping) {q : ClassSig} {k : ClassShape}
       have h2 := eval_rep hty hD hR hc hvT hw hea
       have h3 := eval_sel1 (dataOk_of_check hD) hc hea
       have hit : it = (.Apply (ClassShape.head D k.sg) a, k.rep D a) ∨
-          it = (.Apply (ClassShape.head D k.sg) a, k.sel a) := by
-        split at ht
-        · simp only [List.mem_singleton] at ht
-          exact .inr ht
-        · simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-          exact ht
-      rcases hit with rfl | rfl
+          it = (.Apply (ClassShape.head D k.sg) a, k.sel a) ∨
+          it = (.Apply (ClassShape.head D k.sg) a, k.sel (.Apply (ClassShape.head D k.sg) a)) := by
+        rcases List.mem_append.mp ht with ht | ht
+        · split at ht
+          · simp only [List.mem_singleton] at ht
+            exact .inr (.inl ht)
+          · simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
+            exact ht.imp_right .inl
+        · exact .inr (.inr (List.mem_singleton.mp ht))
+      rcases hit with rfl | rfl | rfl
       · exact ⟨x, w, hva, hcl, hwT, hww, h1, h2⟩
       · exact ⟨x, w, hva, hcl, hwT, hww, h1, h3⟩
+      · obtain ⟨y, rfl⟩ := hq.shape w hwT
+        exact ⟨y, _, hwT, hww, hwT, hww, h1, eval_sel1 (dataOk_of_check hD) hc h1⟩
     · simp at ht
   · simp at ht
 
@@ -433,6 +459,45 @@ theorem quotX_holds (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
       Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ quotX r qs, __smtx_model_eval M c = SmtValue.Boolean true :=
   fun _ hM hsat => quotClausesWith_hold hty hok hvars hsat.1 hM.1.1 hM.1.2.1
+
+/-- The calls of `quotCalls` have values. -/
+theorem inv_quotCalls (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
+    (hok : ∀ q ∈ qs, ClassOk G O P (dataOf r) q) {M : SmtModel} (hw : model_wf M) :
+    Inv G O P (dataOf r) (sigsR r) M (quotCalls r qs) := by
+  rintro ⟨g, c⟩ hq -
+  obtain ⟨c', hc, he⟩ := List.mem_map.mp hq
+  cases he
+  obtain ⟨-, hc⟩ := List.mem_filter.mp hc
+  obtain ⟨⟨q, k⟩, hqk, hc⟩ := List.any_eq_true.mp hc
+  obtain ⟨q', hq', hk⟩ := List.mem_filterMap.mp hqk
+  obtain ⟨k', hk, he⟩ := Option.map_eq_some_iff.mp hk
+  cases he
+  obtain ⟨fx, hf, hd, hg, hgn, hgp, hgs, hsf, hfn, hfp, hfs, hD, hR, hvd, hvT, -, -⟩ :=
+    classShape_spec hk
+  have hq := hok q hq'
+  simp only at hc
+  split at hc
+  · next a _ =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    obtain ⟨hc, ha⟩ := hc
+    obtain ⟨v, hv, hea⟩ := val_of_typed hty hD hR hvd hw ha
+    obtain ⟨w, ⟨n, hn⟩, -, -⟩ := hq.total v hv
+    exact ⟨k.sg, hg, [a], [v], hc, by simp [hea], by rw [hgs]; exact .cons hv .nil, n, w,
+      .inl ⟨hgp, by rw [hgn]; exact hn⟩⟩
+  · next a b _ =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    obtain ⟨⟨hc, ha⟩, hb⟩ := hc
+    obtain ⟨x, hx, hea⟩ := val_of_typed hty hD hR hvT hw ha
+    obtain ⟨y, hy, heb⟩ := val_of_typed hty hD hR hvT hw hb
+    have hcx : ∀ {x}, HasV (dataOf r) x k.T →
+        HasV (dataOf r) (.ADTV q.c [] [x]) (.ADTType q.d []) :=
+      fun h => hd ▸ hasV_adt hf (.cons h .nil)
+    obtain ⟨v, hv, -, -⟩ := hq.total _ (hcx hx)
+    obtain ⟨w, hw, -, -⟩ := hq.total _ (hcx hy)
+    obtain ⟨n, β, hn, -⟩ := hq.eqv x y v w (hcx hx) (hcx hy) hv hw
+    exact ⟨k.sf, hsf, [a, b], [x, y], hc, by simp [hea, heb],
+      by rw [hfs]; exact .cons hx (.cons hy .nil), n, _, .inl ⟨hfp, by rw [hfn]; exact hn⟩⟩
+  · cases hc
 
 end Sound
 

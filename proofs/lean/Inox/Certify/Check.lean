@@ -277,7 +277,8 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   match (Link.choose certificate checked R r).withQuots R r with
   | some (L, es) => match L.quots with
     | some Q => arm ((choicesOf R r L).any fun r' =>
-        quotCheck R r' L Q es (quotX r' (quotClasses R r' L Q es)))
+        let qs := quotClasses R r' L Q es
+        quotCheck R r' L Q es (quotX r' qs) (quotCalls r' qs))
         "the input has no solution, where the equivalences of its quotients are congruences"
     | none => none
   | none => none
