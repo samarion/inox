@@ -4621,6 +4621,22 @@ for each type without refinements, where the query has the function values of fi
       | none => acc ++ [(f, "app$" ++ f, T)]
     | none => acc) []).map fun (f, g, _) => (f, g)
 
+/-- The functions of `wa` that apply the function values of the types of the fields of the sorts of the
+input, at the type arguments of the instances that are matched, that `ψ` doesn't apply: each becomes the
+function of the applications of these fields, as those of `ψ` are, and is one of `wa` no more, so that the
+fields hold its codes. -/
+@[irreducible] def fieldAppGraphs (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
+  if !r.fns.fields.isEmpty then [] else
+  let fs := (L.instIds R).flatMap fun i => R.ctors.flatMap fun
+    | .Constructor _ s fs => if s == L.srt i then fs.map (L.fieldKey i <| paramName ·) else []
+  fs.foldl (fun acc f =>
+    if (L.ψ.lookup f).isSome || acc.any (·.1 == f) then acc else
+    match (L.fieldFnTy R f).bind fun T => L.wa.find? fun p => (L.appTy R p.1).any (tyEq 100 T) with
+    | some (g, _) =>
+      let L' := { L with ψ := L.ψ ++ acc ++ [(f, g)], wa := L.wa.filter (·.1 != g) }
+      if appCheck R r L' f g then acc ++ [(f, g)] else acc
+    | none => acc) []
+
 /-- The graphs that apply the function values of the fields of the sorts of the input, at the type
 arguments of the instances that are matched, of types without refinements that a graph may apply
 (`Link.graphTy`), that `ψ` doesn't apply: those of `cg` and `wg` of the type of the field
@@ -4884,6 +4900,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let wa := (readApps certificate checked R).filter fun (g, _) =>
     L.ψ.all (·.2 != g) && L.ψr.all (·.2 != g) && gt.all (·.1 != g) &&
     (freeSigs r).all (fun s => s.name != g || !s.app && !s.fail)
+  -- those that apply the function values of fields are functions of the applications of the fields
+  let ψa := fieldAppGraphs R r { L with ω, ωg, fnT, gt, wa }
+  let wa := wa.filter fun (g, _) => ψa.all (·.2 != g)
+  let L : Link := { L with ψ := L.ψ ++ ψa }
   -- the fields of function values of types that nothing applies are applied through graphs of
   -- their own, which no function of the query is, so that their values are codes
   let own := (fieldOwnGraphs R r { L with ω, ωg, fnT, gt, wa }).filter fun (x, g) =>
