@@ -1814,9 +1814,11 @@ def nestedCalls (lams : List (Sexp × List (String × Sexp))) (σ : String → O
   | 0, _, _ => []
   | _ + 1, l@(.expr (.atom "lambda" :: _)), .atom v => ((liftedCall lams σ l).map (v, ·)).toList
   | n + 1, a@(.expr as), b@(.expr bs) =>
+    -- the names of the operations, those with the indices or the sorts of an identifier too
     let same : Bool := match as, bs with
-      | .atom f :: _, .atom g :: _ => f == g
-      | _, _ => true
+      | .expr (.atom i :: f :: _) :: _, .expr (.atom j :: g :: _) :: _ => i == j && f == g
+      | f :: _, g :: _ => f == g
+      | [], _ | _, [] => true
     let ds := if as.length != bs.length || !same then [] else
       (as.zip bs).flatMap fun (a, b) => nestedCalls lams σ n a b
     match ds, a, b with
