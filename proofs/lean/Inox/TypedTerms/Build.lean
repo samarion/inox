@@ -128,10 +128,31 @@ def tyK : Nat → List TypeBinding → Ty → Option SK
     | none => none
   | _, _, _ => none
 
-/-- The kinds of the variables of a context that are integers or Booleans. -/
+mutual
+/-- The kind of the values of a type, where they are integers, Booleans or tuples of these, in `n`
+steps. -/
+def tyKT : Nat → List TypeBinding → Ty → Option SK
+  | _, _, .IntegerType => some .int
+  | _, _, .BooleanType => some .bool
+  | n + 1, tenv, .TupleType Ts => tyKTs n tenv Ts
+  | n + 1, tenv, .RefinementType _ U _ => tyKT n tenv U
+  | n + 1, tenv, .TypeParameter x => match lookup_type tenv x with
+    | some (.TypeBinding _ U uenv) => tyKT n uenv U
+    | none => none
+  | _, _, _ => none
+
+/-- The kind of the tuples of values of the types. -/
+def tyKTs : Nat → List TypeBinding → List Ty → Option SK
+  | _, _, [] => some .nil
+  | n, tenv, T :: Ts => match tyKT n tenv T, tyKTs n tenv Ts with
+    | some k, some ks => some (.cons k ks)
+    | _, _ => none
+end
+
+/-- The kinds of the variables of a context that are integers, Booleans or tuples of these. -/
 def ctxK (tenv : List TypeBinding) : List CVar → List (Id × SK)
   | [] => []
-  | c :: cs => match tyK 32 tenv c.T with
+  | c :: cs => match tyKT 32 tenv c.T with
     | some k => (c.x, k) :: ctxK tenv cs
     | none => (ctxK tenv cs).filter fun p => !decide (p.1 = c.x)
 
@@ -589,14 +610,14 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M) (hvals : ValsOk
     rw [fcall_graph hGg (by decide)]
     unfold typingGB
     exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_true
-      (show ∃ v', trV c.data v' = trV c.data w ∧
-        (TypingAt O _ c.names C (.Env [] []) k T v' ∨ (opn s.name).opn = true ∧
-          OpenAt O _ c.names C (.Env [] []) k T v') ∧ TyKept c.data (opn s.name).ty v' w
-        from ⟨w', he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩), fun A hA _ => by
+      (show ∃ v', trV c.data v' = trV c.data w ∧ (opn s.name).Holds O _ c.names C (.Env [] []) k T v' ∧
+          TyKept c.data (opn s.name).ty ((opn s.name).Holds O _ c.names C (.Env [] []) k T) w
+        from ⟨w', he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩), fun A hA => by
           have h1 := hopn g _ _ _ A hf (hname ▸ hA)
           rw [h1, Option.all_some] at hsym
           obtain rfl := tyBeq_eq _ _ hsym
-          exact (hfl (by rw [h1]; rfl)).1⟩))
+          exact ⟨w', by rw [trV_retype hw]; exact he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩),
+            fun _ => (hfl (by rw [h1]; rfl)).1⟩⟩))
   have happ := hcalls.1 s hsS hprop [] [w] _ (by rw [hB]; exact .cons hw .nil) hcall
   rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
       = spine (.UConst (nm s.name) (s.toDef c.data).ty) [z] from rfl,
@@ -635,6 +656,60 @@ theorem tyK_has {P : Program} {v : Value} : ∀ {n : Nat} {tenv : List TypeBindi
       cases v <;> simp [prim_has_type] at this
       exact ⟨_, rfl⟩
 
+omit hO hTW in
+theorem tyK_prim : ∀ {n : Nat} {tenv : List TypeBinding} {T : Ty} {k : SK}, tyK n tenv T = some k →
+    k.prim = true := by
+  intro n
+  induction n with
+  | zero => intro tenv T k h; cases T <;> simp only [tyK, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> rfl
+  | succ n ih =>
+    intro tenv T k h
+    cases T <;> simp only [tyK, Option.some.injEq, reduceCtorEq] at h
+    case RefinementType => exact ih h
+    case TypeParameter => split at h; exacts [ih h, by cases h]
+    all_goals subst h; rfl
+
+theorem tyKTs_has {P : Program} {n : Nat} {tenv : List TypeBinding} {bs : List Binding}
+    (ih : ∀ {T : Ty} {k : SK} {v : Value}, tyKT n tenv T = some k →
+      O.has_type P (.Env tenv bs) v T = true → k.has v) :
+    ∀ {Ts : List Ty} {k : SK} {vs : List Value}, tyKTs n tenv Ts = some k →
+      List.Forall₂ (fun v T => O.has_type P (.Env tenv bs) v T = true) vs Ts → k.has (.TupleV vs)
+  | [], _, _, h, .nil => by rw [tyKTs] at h; cases h; rfl
+  | T :: Ts, _, _, h, .cons hv hvs => by
+    unfold tyKTs at h
+    split at h
+    · next h1 h2 => cases h; exact ⟨_, _, rfl, ih h1 hv, tyKTs_has ih h2 hvs⟩
+    · cases h
+
+theorem tyKT_has {P : Program} : ∀ {n : Nat} {tenv : List TypeBinding} {T : Ty} {k : SK}
+    {bs : List Binding} {v : Value}, tyKT n tenv T = some k → O.has_type P (.Env tenv bs) v T = true →
+      k.has v := by
+  intro n
+  induction n with
+  | zero =>
+    intro tenv T k bs v h hv
+    cases T <;> simp only [tyKT, Option.some.injEq, reduceCtorEq] at h <;> subst h
+    all_goals
+      have := (has_type_prim hO hTW (by simp)).mp hv
+      cases v <;> simp [prim_has_type] at this
+      exact ⟨_, rfl⟩
+  | succ n ih =>
+    intro tenv T k bs v h hv
+    cases T <;> simp only [tyKT, Option.some.injEq, reduceCtorEq] at h
+    case RefinementType x U p => exact ih h ((has_type_ref hO hTW).mp hv).1
+    case TupleType Ts =>
+      obtain ⟨vs, rfl, hvs⟩ := (has_type_tuple hO hTW).mp hv
+      exact tyKTs_has hO hTW (fun h => ih h) h hvs
+    case TypeParameter x =>
+      split at h
+      · next hl => exact ih h ((has_type_tparam_bound hO hTW (env := .Env _ _) hl).mp hv)
+      · cases h
+    all_goals
+      subst h
+      have := (has_type_prim hO hTW (by simp)).mp hv
+      cases v <;> simp [prim_has_type] at this
+      exact ⟨_, rfl⟩
+
 /-- The variables of a context have values of their kinds. -/
 theorem ctxK_ok {D : List Data} {P : Program} {K : CMap} {tenv : List TypeBinding} :
     ∀ {ctx : List CVar} {bs : List Binding}, CtxOk D O P K C CT M tenv ctx bs →
@@ -646,7 +721,7 @@ theorem ctxK_ok {D : List Data} {P : Program} {K : CMap} {tenv : List TypeBindin
     have ih := ctxK_ok hr
     unfold ctxK
     split
-    · next k hk => exact envK_bind ih (tyK_has hO hTW hk hT.1)
+    · next k hk => exact envK_bind ih (tyKT_has hO hTW hk hT.1)
     · intro y k hy
       by_cases hyx : y = u.x
       · subst hyx; rw [lookup_filter_self] at hy; cases hy

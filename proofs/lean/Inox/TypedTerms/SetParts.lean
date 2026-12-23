@@ -1,7 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Clauses
-import Inox.Joined.CollGuard
+import Inox.Joined.PathTy
 import Inox.Joined.SameTrV
+import Inox.TypedTerms.PredKinds
 import Inox.Joined.SetGuard
 
 /-!

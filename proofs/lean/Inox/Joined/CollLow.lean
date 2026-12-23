@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Down
-import Inox.Joined.ClassLower
+import Inox.Joined.ClassParts
 import Inox.Joined.ExtTy
 import Inox.Joined.Codes
 import Inox.Lowered.CanonK
@@ -661,103 +661,6 @@ end Results
 section Class
 variable {O : Oracle} {P : Program}
 
-theorem ev_tuple_iff {xs ys : List Value} :
-    Inox.Equivalent.EV (.TupleV xs) (.TupleV ys) ↔ Inox.Equivalent.EVs xs ys := by
-  rw [Inox.Equivalent.EV, Inox.Equivalent.eqv_iff]
-  exact ⟨fun ⟨_, he, h⟩ => by cases he; exact h, fun h => ⟨_, rfl, h⟩⟩
-
-theorem relTs_of_stepLW {Ws : Oracle → Prop} (hm : Ws O) : ∀ {Ts : List Ty} {xs ys : List Value},
-    StepLW Ws P Ts xs ys → RelTs (SameW Ws P) Ts xs ys
-  | [], _, _, ⟨h1, h2, _⟩ => by
-    cases h1 O hm; cases h2 O hm; trivial
-  | T :: Ts, xs, ys, ⟨h1, h2, h⟩ => by
-    match xs, ys, h1 O hm, h2 O hm with
-    | x :: xs, y :: ys, _, _ =>
-      have t1 := fun W hW => trl_inv (h1 W hW)
-      have t2 := fun W hW => trl_inv (h2 W hW)
-      rcases h with h | h
-      · have t := fun W hW => trl_inv (h W hW).1
-        have t' := fun W hW => trl_inv (h W hW).2
-        exact ⟨.step ⟨fun W hW => (t1 W hW).1, fun W hW => (t2 W hW).1,
-            .inl fun W hW => ⟨(t W hW).1, (t' W hW).1⟩⟩,
-          relTs_of_stepLW hm ⟨fun W hW => (t1 W hW).2, fun W hW => (t2 W hW).2,
-            .inl fun W hW => ⟨(t W hW).2, (t' W hW).2⟩⟩⟩
-      · simp only [Inox.Equivalent.EVs, equiv_values, Bool.and_eq_true] at h
-        exact ⟨.step ⟨fun W hW => (t1 W hW).1, fun W hW => (t2 W hW).1, .inr h.1⟩,
-          relTs_of_stepLW hm ⟨fun W hW => (t1 W hW).2, fun W hW => (t2 W hW).2, .inr h.2⟩⟩
-
-theorem relTs_symm {Ws : Oracle → Prop} : ∀ {Ts : List Ty} {xs ys : List Value}, RelTs (SameW Ws P) Ts xs ys →
-    RelTs (SameW Ws P) Ts ys xs
-  | [], [], [], _ => trivial
-  | _ :: _, _ :: _, _ :: _, ⟨h, t⟩ => ⟨.symm h, relTs_symm t⟩
-  | [], _ :: _, _, h | [], [], _ :: _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => h.elim
-
-theorem relTs_trans {Ws : Oracle → Prop} : ∀ {Ts : List Ty} {xs ys zs : List Value}, RelTs (SameW Ws P) Ts xs ys →
-    RelTs (SameW Ws P) Ts ys zs → RelTs (SameW Ws P) Ts xs zs
-  | [], [], [], [], _, _ => trivial
-  | _ :: _, _ :: _, _ :: _, _ :: _, ⟨h, t⟩, ⟨h', t'⟩ => ⟨.trans h h', relTs_trans t t'⟩
-  | [], _ :: _, _, _, h, _ | [], [], _ :: _, _, h, _ | _ :: _, [], _, _, h, _
-  | _ :: _, _ :: _, [], _, h, _ | [], _, [], _ :: _, _, h | _ :: _, _, _ :: _, [], _, h => h.elim
-
-/-- A map that keeps the steps of a relation keeps its chains. -/
-theorem gen_map {α β : Type} {R : α → α → Prop} {S : β → β → Prop} (f : α → β)
-    (h : ∀ a b, R a b → S (f a) (f b)) {a b : α} (hg : Inox.Classes.Gen R a b) :
-    Inox.Classes.Gen S (f a) (f b) := by
-  induction hg with
-  | step h1 => exact .step (h _ _ h1)
-  | symm _ ih => exact .symm ih
-  | trans _ _ ih1 ih2 => exact .trans ih1 ih2
-
-/-- Values of a constructor of a sort without an equality of its own, whose fields are of one
-class position by position at their types, are of one class. -/
-theorem csame_adt {s c : Id} {tps Fs : List Ty} (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
-    (heq : sortEq (pSs P) s = false) {xs ys : List Value}
-    (h : RelTs (CSame O P) (erase_all Fs) xs ys) :
-    CSame O P (.ADTType s tps) (.ADTV c tps xs) (.ADTV c tps ys) := by
-  have ha : ∀ {W as bs}, TRL W P (erase_all Fs) as bs →
-      TR W P (.ADTType s tps) (.ADTV c tps as) (.ADTV c tps bs) := fun h =>
-    .adt hF h (by simp [heq]) rfl
-  refine gen_map (R := StepLW (World O P) P (erase_all Fs)) (S := CStep O P (.ADTType s tps)) (Value.ADTV c tps) ?_ (gen_of_relTs h)
-  rintro as bs ⟨h1, h2, h3⟩
-  refine ⟨fun W hW => ha (h1 W hW), fun W hW => ha (h2 W hW),
-    h3.imp (fun h W hW => ⟨ha (h W hW).1, ha (h W hW).2⟩) fun h => ?_⟩
-  rw [Inox.Equivalent.EV, Inox.Equivalent.eqv_iff]
-  exact ⟨bs, rfl, h⟩
-
-/-- Tuples of components of one class position by position are of one class. -/
-theorem csame_tuple {Ts : List Ty} {xs ys : List Value} (h : RelTs (CSame O P) Ts xs ys) :
-    CSame O P (.TupleType Ts) (.TupleV xs) (.TupleV ys) := by
-  refine gen_map (R := StepLW (World O P) P Ts) (S := CStep O P (.TupleType Ts)) Value.TupleV ?_ (gen_of_relTs h)
-  rintro as bs ⟨h1, h2, h3⟩
-  exact ⟨fun W hW => .tuple (h1 W hW), fun W hW => .tuple (h2 W hW),
-    h3.imp (fun h W hW => ⟨.tuple (h W hW).1, .tuple (h W hW).2⟩) ev_tuple_iff.mpr⟩
-
-/-- Tuples of one class are of one class component by component. -/
-theorem sameW_tuple_inv {Ws : Oracle → Prop} (hm : Ws O) {Ts : List Ty} {a b : Value} (h : SameW Ws P (.TupleType Ts) a b) :
-    ∃ xs ys, a = .TupleV xs ∧ b = .TupleV ys ∧ RelTs (SameW Ws P) Ts xs ys := by
-  induction h with
-  | step h =>
-    obtain ⟨h1, h2, h⟩ := h
-    obtain ⟨xs, xs', rfl, he, -⟩ := tr_tuple_cases (h1 O hm)
-    cases he
-    obtain ⟨ys, ys', rfl, he, -⟩ := tr_tuple_cases (h2 O hm)
-    cases he
-    refine ⟨xs, ys, rfl, rfl, relTs_of_stepLW hm ⟨fun W hW => tr_tuple_inv (h1 W hW),
-      fun W hW => tr_tuple_inv (h2 W hW), ?_⟩⟩
-    exact h.imp (fun h W hW => ⟨tr_tuple_inv (h W hW).1, tr_tuple_inv (h W hW).2⟩) ev_tuple_iff.mp
-  | symm _ ih =>
-    obtain ⟨xs, ys, rfl, rfl, h⟩ := ih
-    exact ⟨ys, xs, rfl, rfl, relTs_symm h⟩
-  | trans _ _ ih1 ih2 =>
-    obtain ⟨xs, ys, rfl, rfl, h⟩ := ih1
-    obtain ⟨ys', zs, he, rfl, h'⟩ := ih2
-    cases he
-    exact ⟨xs, zs, rfl, rfl, relTs_trans h h'⟩
-
-theorem csame_tuple_inv {Ts : List Ty} {a b : Value} (h : CSame O P (.TupleType Ts) a b) :
-    ∃ xs ys, a = .TupleV xs ∧ b = .TupleV ys ∧ RelTs (CSame O P) Ts xs ys :=
-  sameW_tuple_inv world_self h
-
 variable {D : List Data} {M : List (Ty × Id)} {K : CMap} {τ τs : List (Id × Id)}
   {ds : Insts} {fo : Ty → Bool}
 
@@ -768,7 +671,7 @@ theorem lowerR_clo (hC : ClassCd O P cd) {U : Ty} (hU : isArrow U = true) {r : V
   have hN : NoColl (.ClosureV ps b e) := by simp [NoColl]
   have hr : canonD r = r := by
     have h1 := (noColl_csame hc).mpr hN
-    have h2 := tr_valTy ((csame_self hc).1 O world_self)
+    have h2 := tcv_valTy ((csame_self hc).1 O world_self)
     cases r <;> simp only [NoColl] at h1
     all_goals cases U <;> simp_all [isArrow, erase, valTy, baseV, canonD]
   cases U <;> simp only [isArrow, Bool.false_eq_true] at hU <;>
@@ -809,7 +712,7 @@ theorem resTy_csame (hC : ClassCd O P cd) (hM : dataMapOk (pCs P) (pSs P) K D M 
     have hN := noColl_fieldTy hM hr h
     simp only [lowerR, lowC, richIn_field hM h, Bool.false_eq_true, ite_false]
     rw [unCanon_eq hN (valTy_fieldTy hM hr h),
-      unCanon_eq ((noColl_csame hc).mpr hN) (tr_valTy ((csame_self hc).1 O world_self)), lowerIn_csame_cd hC hc hN]
+      unCanon_eq ((noColl_csame hc).mpr hN) (tcv_valTy ((csame_self hc).1 O world_self)), lowerIn_csame_cd hC hc hN]
   | .FunctionType As B, T', r, r0, h, hr, hc | .PiType As B, T', r, r0, h, hr, hc => by
     obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hr rfl
     exact lowerR_clo hC rfl hc

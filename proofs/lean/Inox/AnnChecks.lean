@@ -262,7 +262,7 @@ theorem ann_of_checks {D : Ty → Prop}
     | BagV a xs =>
       have hc0 := hc
       simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
-      obtain ⟨⟨-, -⟩, hcs⟩ := hc
+      obtain ⟨⟨⟨-, -⟩, hcs⟩, -⟩ := hc
       obtain ⟨hu, hok, ht⟩ := hH.bag u a xs hD hc0
       refine .bag u a xs hok ht fun x k hx => hrec x ?_ u hu (bag_check_mem hcs x k hx).2
       have := List.sizeOf_lt_of_mem hx

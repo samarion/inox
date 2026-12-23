@@ -23,10 +23,6 @@ theorem erase_all_ibs : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) �
 section
 variable {O : Oracle} {P : Program}
 
-theorem trl_of_ibv : ∀ {Ts : List Ty} {xs : List Value}, List.Forall₂ IBV Ts xs → TRL O P Ts xs xs
-  | _, _, .nil => .nil
-  | _, _, .cons h t => .cons (.base (ibv_baseV h)) (trl_of_ibv t)
-
 theorem ibv_of_baseV {T : Ty} (hT : intOrBool T = true) {v : Value} (h : baseV T v = true) :
     IBV T v := by
   cases T <;> cases v <;> simp_all [intOrBool, baseV, IBV]

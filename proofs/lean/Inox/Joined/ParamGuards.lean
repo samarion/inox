@@ -99,7 +99,7 @@ of the results of its functions are then those of total functions. -/
 theorem has_type_of_csame {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {opn : Bool} (hX : opn = true → ¬IsExt P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {vars : List Binding}
-    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
+    (hE : ∀ W, EnvV W P Γ vars)
     {T : Ty}
     (hT : CtOk P GT true opn true true Γ T) {u v : Value} (h : CSame O P (erase T) u v)
     (htv : TCV O P (erase T) v)
@@ -107,7 +107,7 @@ theorem has_type_of_csame {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     (hv : O.has_type P (.Env [] vars) v (erase T) = true) :
     O.has_type P (.Env [] vars) v T = true :=
   have env : ∀ O', CEnv O' P Γ vars vars := fun _ =>
-    cenv_refl (tenv_of_tcv (O := O) hE)
+    cenv_refl (hE _)
   has_type_csame hO hTW hGT T hT (fun _ => rfl) (.inl rfl) (fun h => by cases h) (fun _ => rfl)
     (env _) (fun _ => env _)
     (fun ho => sameW_mono (fun _ hW => .inr ⟨hX ho, _, openAns_consistent hTW, hW⟩) h)
@@ -118,7 +118,7 @@ predicates type check, where it determines the class of the value at the erased 
 theorem lowDecides_csame {D : List Data} {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {opn : Bool} (hX : opn = true → ¬IsExt P) {K : CMap} {C : Codes}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
-    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
+    (hE : ∀ W, EnvV W P Γ vars)
     {k : LK} {T : Ty} (hT : CtOk P GT true opn true true Γ T) {v v' : Value}
     (hv : O.has_type P (.Env [] vars) v (erase T) = true) (htv : TCV O P (erase T) v)
     (h : ∀ k' u u', k.like k' = true → LTyped O P K C (.Env [] vars) k' T u u' →
@@ -147,8 +147,7 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
     {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
-    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a →
-      TCV O R.program (erase T) a) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
+    (hE : ∀ W, EnvV W R.program Γ vars) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
     (hT : CtOk R.program GT true opn true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
     (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
@@ -227,8 +226,7 @@ theorem typed_of_fn_symbol {s : Mng} {D : List Data} (hO : O.Sound) (hTW : O.Typ
     {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
-    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a →
-      TCV O R.program (erase T) a) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
+    (hE : ∀ W, EnvV W R.program Γ vars) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
     (hT : CtOk R.program GT true opn true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
     (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
@@ -251,7 +249,7 @@ theorem param_typed_fn {s : Mng} {D : List Data} (hO : O.Sound) (hTW : O.TypingW
     (h : typingGB s D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k0 T
       [v'] = .Ok (.BoolV true)) : O.has_type R.program (.Env [] vars) v T = true :=
   typed_of_fn_symbol hO hTW hX hC (gtOk_of_instances_ok hgt) (Γ := [])
-    (fun _ _ _ hx => by simp [ibVarTy] at hx) hk0 (ctOk_sound hT) hg hk hv hvk ho h
+    (fun _ => envV_nil _) hk0 (ctOk_sound hT) hg hk hv hvk ho h
 
 end Link
 
@@ -282,7 +280,7 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
     {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
-    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
+    (hE : ∀ W, EnvV W P Γ vars)
     {k : LK} {T A : Ty} (hT : CtOk P GT true true true true Γ T)
     (hfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true)
     (htc : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
@@ -293,17 +291,16 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
     (hvk : VK K C k v v' CT) : LowDecides D O P K C (.Env [] vars) k T v v' := by
   intro k' u u' hl hu he
   have tu := tcv_of_type hO hTW htc hu.1
-  have wu := tr_valTy (tcv_tr tu)
+  have wu := tcv_valTy tu
   have tv := tcv_of_type hO hTW (T := erase T) (by rwa [erase_erase]) hv
   rw [erase_erase] at tv
-  have wv := tr_valTy (tcv_tr tv)
+  have wv := tcv_valTy tv
   have hu' := hlow k' u u' hl hu.1 hu.2
   have hc : canonD u = canonD v := low_canonD hK hfo (erase_erase T) tu tv hu.2 hvk
     ((trV_canonD hD hu' hv' (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hv')).mp he)
   have same : ∀ W, SameO W P (erase T) u v := fun _ =>
-    sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (.perm hfo wu wu rfl)
-      (.perm hfo wv wv rfl)
-  have env : ∀ W, CEnv W P Γ vars vars := fun _ => cenv_refl (tenv_of_tcv (O := O) hE)
+    sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (tcv_oracle tu) (tcv_oracle tv)
+  have env : ∀ W, CEnv W P Γ vars vars := fun _ => cenv_refl (hE _)
   exact has_type_csame hO hTW hGT T hT (fun _ => rfl) (.inl rfl) (fun h => by cases h)
     (fun _ => rfl) (env _) (fun _ => env _) (fun _ => same _) (fun _ => same _) tv hu.1 fun _ => hv
 
@@ -325,7 +322,7 @@ theorem param_typed_fo {s : Mng} {D : List Data} (hD : DataOk D) {S : List Id}
     (h : typingGB s D O P K C (.Env [] vars) k T [v'] = .Ok (.BoolV true)) :
     O.has_type P (.Env [] vars) v T = true :=
   typed_of_typingGB (lowDecides_fo hD hS hO hTW hK (gtOk_of_instances_ok hgt) (Γ := [])
-    (fun _ _ _ hx => by simp [ibVarTy] at hx) (ctOk_sound hT) hfo htc hA hlow hv hv' hvk)
+    (fun _ => envV_nil _) (ctOk_sound hT) hfo htc hA hlow hv hv' hvk)
     (fun _ => not_openNear (isFnTy_of_fo hfo) v') h
 
 /-- The kinds of primitive values that are lowered to values of other types determine them: at

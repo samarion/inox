@@ -79,7 +79,7 @@ theorem bagHook_of (hel : elemsOk C.plain = true) {O : Oracle} {fs : List FunDef
     (hc : value_checks O (.Program fs cs ss is' eqv ft) gt L (.BagType u) (.BagV t xs) = true) :
     (K_of C).elemOk u = true ∧ erase t = erase (elemsAt C ((K_of C).bag (erase u))) := by
   simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
-  obtain ⟨⟨he, hb⟩, -⟩ := hc
+  obtain ⟨⟨⟨he, hb⟩, -⟩, -⟩ := hc
   simp only [bag_elem_type] at hb
   have hok : okTy C (erase u) = true := by
     simp only [okTy, Bool.and_eq_true]

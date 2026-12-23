@@ -2830,8 +2830,8 @@ of its result. A call type checks at an instance whose parameter types are
 those of the arguments, and the instances are consistent when their types are
 the declared types of the function's parameters and result, with its type
 parameters standing for the instance's type arguments, and the body of each
-type checks at its result type, in the context of its parameter types
-(`instances-ok`). An instance is thus determined by the function and its type
+type checks at its result type, in the context of its parameter types, and
+the type arguments of each are types of the program's sorts (`instances-ok`). An instance is thus determined by the function and its type
 arguments, so that consistent instances of different values agree. A type parameter of the closure's environment stands for the
 type it is bound to (`subst-type`, which also erases the type, as the check never
 looks inside refinements and dependent types: a type parameter in the base of a
@@ -2883,7 +2883,9 @@ inferred from the values: a value doesn't tell the type it is used at (an
 empty set checks at any element type). Collections are annotated with the
 erasure of their type, and the elements of sets and the keys of maps that
 equality compares as values are distinct (`prims-distinct`), as the operations
-keep them, and multiplicities are positive; bags hold elements of types with an
+keep them, and multiplicities are positive; the elements of a bag are
+distinct by the equality of the program (`distinct-values`), as a bag's
+multiplicity reads its first entry where equality compares them all; bags hold elements of types with an
 equality (`bag-elem-type`), as `type-of` asks of their operations; data of a
 sort with a custom equality has an instance of it at its type arguments
 (`equality-ok`), as `type-of` asks of its constructor.
@@ -3776,7 +3778,7 @@ through one variable is admissible where the other is.
               ((Ok (FunDef _ tparams ids pts r body))
                 (let ((sub (zip-params tparams tps)))
                   (and
-                    (and (ids-fit-exactly ids ts)
+                    (and (and (ids-fit-exactly ids ts) (declared-types (program-sorts P) tps))
                       (and (= (erase-all ts) (erase-all (subst-types sub pts)))
                         (= (erase u) (erase (subst-type sub r)))))
                     (is-type (erase u) (type-of P gt sub (zip-params ids ts) body)))))
@@ -4109,7 +4111,9 @@ through one variable is admissible where the other is.
         (_ false)))
     ((BagType u)
       (match v
-        ((BagV bt xs) (and (and (= (erase bt) (erase u)) (bag-elem-type P (erase u))) (bag-check P gt L u xs)))
+        ((BagV bt xs)
+          (and (and (and (= (erase bt) (erase u)) (bag-elem-type P (erase u))) (bag-check P gt L u xs))
+            (exists ((fuel Int)) (= (distinct-values P fuel (bag-elems xs)) (Ok true)))))
         (_ false)))
     ((MapType k w)
       (match v
@@ -4132,11 +4136,12 @@ through one variable is admissible where the other is.
                           (captured-typed P gt L ctx (Nil) vars))
                         (is-type (erase u)
                           (type-of P gt sub (append-params (zip-params (param-ids ps) pts) ctx) b)))))
-                  ;; a lambda of `L`, in the context of its entry, resolved in the closure's type
+                  ;; a lambda of `L`, in the context of its entry, of declared types, resolved in the closure's type
                   ;; bindings
                   (exists ((ctx (List Param)))
                     (let ((c (zip-params (param-ids ctx) (subst-params sub ctx))))
-                      (and (and (and (mem-lambda ps b ctx L) (declared-params (program-sorts P) sub))
+                      (and (and (and (and (mem-lambda ps b ctx L) (declared-params (program-sorts P) ctx))
+                            (declared-params (program-sorts P) sub))
                           (and (ctx-bound c vars) (captured-typed P gt L c (Nil) vars)))
                         (is-type (erase u)
                           (type-of P gt sub (append-params (zip-params (param-ids ps) pts) c) b))))))))))

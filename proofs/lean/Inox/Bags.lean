@@ -83,8 +83,8 @@ def getBody (N : Names) : Expr :=
   let v2 := Expr.Variable N.v2
   let T := Ty.TypeParameter N.T
   .IfExpr (.IsConstructor b N.node)
-    (.Let N.v1 (.FunctionInvocation N.get [T] [.ADTSelector b N.left, x])
-      (.Let N.v2 (.FunctionInvocation N.get [T] [.ADTSelector b N.right, x])
+    (.Let N.v1 (.FunctionInvocation N.get [T] [x, .ADTSelector b N.left])
+      (.Let N.v2 (.FunctionInvocation N.get [T] [x, .ADTSelector b N.right])
         (.IfExpr (.Equals (.ADTSelector b N.op) (.IntegerLiteral 0))
           (.Plus v1 v2)
           (.IfExpr (.Equals (.ADTSelector b N.op) (.IntegerLiteral 1))
@@ -97,7 +97,7 @@ def getBody (N : Names) : Expr :=
 /-- The program has the constructors of the encoder's datatype and its function `get`. -/
 def HasBags (N : Names) : Program → Prop
   | .Program fs cs _ _ _ _ =>
-    (∃ pts r, lookup_fun fs N.get = .Ok (.FunDef N.get [N.T] [N.b, N.x] pts r (getBody N))) ∧
+    (∃ pts r, lookup_fun fs N.get = .Ok (.FunDef N.get [N.T] [N.x, N.b] pts r (getBody N))) ∧
     lookup_ctor cs N.node = .Ok (.Constructor N.node N.bag
       [.Param N.op .IntegerType, .Param N.left (.ADTType N.bag [.TypeParameter N.T]),
        .Param N.right (.ADTType N.bag [.TypeParameter N.T])]) ∧
@@ -124,12 +124,12 @@ inductive Mult (O : Oracle) (P : Program) (N : Names) :
       (h1 : Mult O P N l x d1 m1) (h2 : Mult O P N r x d2 m2) :
       Mult O P N (.ADTV N.node tps [.IntV op, l, r]) x (max d1 d2 + 1) (combine op m1 m2)
 
-/-- A call of `get` on a value of the encoder's datatype and an element evaluates to the
+/-- A call of `get` on an element and a value of the encoder's datatype evaluates to the
 multiplicity of the element, with more fuel than the depth of the value. -/
 theorem get_eval {A : Asm} {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding), (d : Int) < fuel →
-      fcallA A noGraph O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) := by
+      fcallA A noGraph O P fuel N.get tps tenv [x, t] = .Ok (.IntV m) := by
   induction h with
   | leaf tps x =>
     intro fuel tps' tenv hf
@@ -213,8 +213,8 @@ def sameBody (N : Names) (same keys c1 c2 : Id) : Expr :=
         [.ADTSelector (.Variable keys) N.right, .Variable c1, .Variable c2]])
     (.IfExpr (.IsConstructor (.Variable keys) N.elem)
       (.Equals
-        (.FunctionInvocation N.get [T] [.Variable c1, .ADTSelector (.Variable keys) N.key])
-        (.FunctionInvocation N.get [T] [.Variable c2, .ADTSelector (.Variable keys) N.key]))
+        (.FunctionInvocation N.get [T] [.ADTSelector (.Variable keys) N.key, .Variable c1])
+        (.FunctionInvocation N.get [T] [.ADTSelector (.Variable keys) N.key, .Variable c2]))
       (.BooleanLiteral true))
 
 /-- The body of the encoder's `equals` on the parameters `b1` and `b2`. -/

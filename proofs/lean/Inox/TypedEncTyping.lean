@@ -165,10 +165,10 @@ theorem tree_typed {b : Expr}
 theorem get_typed {nm : Id} {itps ts : List Ty} {u : Ty} {tr x : Expr}
     (hA : erase (subst_type sub' A) = encTy N t)
     (hg : find_instance gt' N.get [encTy N t] = some (.Instance nm itps ts u))
-    (hts : erase_all ts = [.ADTType N.bag [encTy N t], encTy N t]) (hu : erase u = .IntegerType)
+    (hts : erase_all ts = [encTy N t, .ADTType N.bag [encTy N t]]) (hu : erase u = .IntegerType)
     (htr : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c tr = some (.ADTType N.bag [encTy N t]))
     (hx : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c x = some (encTy N t)) :
-    type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c (.FunctionInvocation N.get [A] [tr, x]) =
+    type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c (.FunctionInvocation N.get [A] [x, tr]) =
       some .IntegerType := by
   rw [type_of]; simp [subst_types, erase_all, hA, hg, type_of_list, htr, hx, hts, hu]
 
@@ -186,7 +186,7 @@ structure TreeAt (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Cons
   eqTree : eq_type ss (eq_sorts cs ss true) true (.ADTType N.bag [encTy N t]) = true
   sel : selector_type cs ss N.wbag [encTy N t] N.tree = some (.ADTType N.bag [encTy N t])
   get : ∃ nm itps ts u, find_instance gt' N.get [encTy N t] = some (.Instance nm itps ts u) ∧
-    erase_all ts = [.ADTType N.bag [encTy N t], encTy N t] ∧ erase u = .IntegerType
+    erase_all ts = [encTy N t, .ADTType N.bag [encTy N t]] ∧ erase u = .IntegerType
 
 theorem TreeAt.leaf (h : TreeAt N inv bi eq fs' cs' ss' is2 eqv2 ft2 gt' sub' A t) :
     type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c (.ADT N.leaf [A] []) =
@@ -226,7 +226,7 @@ theorem TreeAt.getT (h : TreeAt N inv bi eq fs' cs' ss' is2 eqv2 ft2 gt' sub' A 
     {tr x : Expr}
     (htr : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c tr = some (.ADTType N.bag [encTy N t]))
     (hx : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c x = some (encTy N t)) :
-    type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c (.FunctionInvocation N.get [A] [tr, x]) =
+    type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c (.FunctionInvocation N.get [A] [x, tr]) =
       some .IntegerType := by
   obtain ⟨nm, itps, ts, u, hg, hts, hu⟩ := h.get
   exact get_typed h.subst hg hts hu htr hx
@@ -495,7 +495,7 @@ structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List A
   treeSort : mem_id N.bag (eq_sorts cs' ss' true) = true
   get : ∀ t, erase t = t → groundEq ss (eq_sorts cs ss true) t = true → U (encTy N t) →
     ∃ nm itps ts u, find_instance gt' N.get [encTy N t] = some (.Instance nm itps ts u) ∧
-      erase_all ts = [.ADTType N.bag [encTy N t], encTy N t] ∧ erase u = .IntegerType
+      erase_all ts = [encTy N t, .ADTType N.bag [encTy N t]] ∧ erase u = .IntegerType
   /-- The types that the encoder gives the elements of the trees are those of the elements, once
   substituted and erased; the variables that it binds are fresh. -/
   elemOp : ∀ t, erase t = t → groundEq ss (eq_sorts cs ss true) t = true →
@@ -1710,27 +1710,16 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
         rename_i t
         split at hT
         · cases hT; rename_i h; obtain ⟨h, -⟩ := h; subst h
-          obtain ⟨ga, -, ea⟩ := iht a ha
-          obtain ⟨x0, hx0⟩ : ∃ x0, K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) = x0 :=
-            ⟨_, rfl⟩
-          have fx0 := hF.fresh _ _ hx0
-          obtain ⟨g1, g2, eb⟩ := IH b (by simp at hs; omega) ctx _ (.Param x0 (encTy N u) :: ctx') hb
-            (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
-            (by simp only [anyE, litNoEq, Bool.or_eq_false_iff, Bool.false_or] at hq; simp [hq])
-            hctx (fun z hz => by
-              have hne : z ≠ x0 := fun h => by rw [h] at hz; simp_all
-              simp only [ctx_type, hne, dite_false]
-              exact hag z (by simp [enc, occurs_free, occurs_free_exprs, treeOf, hz, hx0, hne]))
-            (fun A hA => hU A (by simp [enc, tysE, tysL, argTys, treeOf, hA]))
+          obtain ⟨-, -, ea⟩ := iht a ha
+          obtain ⟨g1, g2, eb⟩ := iht b hb
           simp only [erase, Ty.BagType.injEq] at g1
           simp only [bagsEq, Bool.and_eq_true] at g2
           have hTA := hF.treeAt hP hS hW g1 g2.1 (hF.opElem g1 g2.1)
             (U_of hU (hF.opElem g1 g2.1) (by simp [enc, bagElemTy, hb, tysE, tysL, argTys]))
           refine ⟨rfl, rfl, ?_⟩
-          simp only [enc, bagElemTy, hb, hx0]
+          simp only [enc, bagElemTy, hb]
           simp only [encTy] at eb ⊢
-          rw [type_of]; simp only [ea]
-          exact hTA.getT (hTA.tree eb) (var_typed (by simp [ctx_type]) (by rw [erase_enc, ga]))
+          exact hTA.getT (hTA.tree eb) ea
         · cases hT
   | FiniteBag es base =>
     simp only [type_of] at hT

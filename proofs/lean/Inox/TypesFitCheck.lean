@@ -23,7 +23,7 @@ open Inox.Semantics Inox.Bags
 
 /-- The instance of `get` at the type of elements `A`. -/
 def getI (N : Names) (A : Ty) : Instance :=
-  .Instance N.get [A] [.ADTType N.bag [A], A] .IntegerType
+  .Instance N.get [A] [A, .ADTType N.bag [A]] .IntegerType
 
 /-- The instance of the invariant `inv` of the encoder's datatype at the type of elements `A`. -/
 def invI (N : Names) (inv : Id) (A : Ty) : Instance :=
@@ -33,8 +33,8 @@ def invI (N : Names) (inv : Id) (A : Ty) : Instance :=
 encoder gives them. -/
 def HasBagFns (N : Names) (inv bi : Id) : Program → Prop
   | .Program fs _ _ _ _ _ =>
-    lookup_fun fs N.get = .Ok (.FunDef N.get [N.T] [N.b, N.x]
-      [.ADTType N.bag [.TypeParameter N.T], .TypeParameter N.T] .IntegerType (getBody N)) ∧
+    lookup_fun fs N.get = .Ok (.FunDef N.get [N.T] [N.x, N.b]
+      [.TypeParameter N.T, .ADTType N.bag [.TypeParameter N.T]] .IntegerType (getBody N)) ∧
     lookup_fun fs inv = .Ok (.FunDef inv [N.T] [bi] [.ADTType N.bag [.TypeParameter N.T]]
       .BooleanType (invBody N bi))
 
@@ -189,7 +189,7 @@ variable {N : Names} {inv bi : Id} {fs : List FunDef} {cs : List Constructor} {s
 theorem getBody_typed (hN : N.Distinct) (hP : HasBags N (.Program fs cs ss is eqv ft))
     (hsel : BagSels N cs ss) {A : Ty} (hA : erase A = A)
     (hg : find_instance gt N.get [A] = some (getI N A)) :
-    type_of (.Program fs cs ss is eqv ft) gt [.Param N.T A] [.Param N.b (.ADTType N.bag [A]), .Param N.x A]
+    type_of (.Program fs cs ss is eqv ft) gt [.Param N.T A] [.Param N.x A, .Param N.b (.ADTType N.bag [A])]
       (getBody N) = some .IntegerType := by
   obtain ⟨_, hnode, helem⟩ := hP
   obtain ⟨hl, hr, ho, hk, hv⟩ := hsel A hA

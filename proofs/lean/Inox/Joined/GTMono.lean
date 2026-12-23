@@ -56,6 +56,21 @@ theorem invOk_mono {ss : List ADTSort} {GT GT' : List (Id × List Ty × List Ty 
     · cases h
   · intro h; cases h
 
+theorem eqOk_mono {ss : List ADTSort} {GT GT' : List (Id × List Ty × List Ty × Ty)}
+    (hA : InstAgree GT GT') {s : Id} {tps Fs : List Ty} (h : eqOk ss GT s tps Fs = true) :
+    eqOk ss GT' s tps Fs = true := by
+  unfold eqOk at h ⊢
+  revert h
+  split
+  · intro _; rfl
+  · intro h
+    split at h
+    · rename_i Ts B hf
+      obtain ⟨Ts', U', hf', e1, e2⟩ := hA _ _ _ _ hf
+      rw [hf']; simpa [e1, e2] using h
+    · cases h
+  · intro h; cases h
+
 theorem ite_mono {p q : Bool} {x : Option Ty} {T : Ty} (hpq : p = true → q = true) :
     (if p = true then x else none) = some T → (if q = true then x else none) = some T := by
   cases p <;> simp_all
@@ -654,7 +669,7 @@ theorem tcE_mono_of {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstA
       split
       · split
         · exact ite_mono fun hc => by
-            simp only [Bool.and_eq_true] at hc ⊢; exact ⟨⟨invOk_mono hA hc.1.1, hc.1.2⟩, hc.2⟩
+            simp only [Bool.and_eq_true] at hc ⊢; exact ⟨⟨⟨invOk_mono hA hc.1.1.1, eqOk_mono hA hc.1.1.2⟩, hc.1.2⟩, hc.2⟩
         · exact id
       · exact id)
   | .FPFMA x0 x1 x2 x3, Γ, Γ', hC, T, h => by

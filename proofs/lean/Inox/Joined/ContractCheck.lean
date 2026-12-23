@@ -147,7 +147,7 @@ end
 theorem rawResCheck_sound {As : List Ty} {U : Ty} (h : rawResCheck (pCs P) (pSs P) As U = true) :
     RawRes P As U := by
   simp only [rawResCheck, Bool.or_eq_true, Bool.and_eq_true] at h
-  exact h.imp_left fun h => ⟨isErased_all h.1, h.2⟩
+  exact ⟨h.1, h.2.imp_left fun h => ⟨isErased_all h.1, h.2⟩⟩
 
 mutual
 theorem ctCheck_sound : ∀ {T : Ty} {er opn both same : Bool} {Γ : List (Id × Ty)},

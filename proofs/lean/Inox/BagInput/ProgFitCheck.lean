@@ -135,7 +135,7 @@ noncomputable def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 :
           (c == N.wrap && paramsEq fl [.Param N.tree (.ADTType N.bag [.TypeParameter N.T])])) &&
     (N.key != N.op && N.key != N.left && N.key != N.right && N.value != N.op &&
       N.value != N.left && N.value != N.right) &&
-    funIs fs' N.get [N.T] [N.b, N.x] [.ADTType N.bag [.TypeParameter N.T], .TypeParameter N.T]
+    funIs fs' N.get [N.T] [N.x, N.b] [.TypeParameter N.T, .ADTType N.bag [.TypeParameter N.T]]
       .IntegerType (getBody N) &&
     funIs fs' inv [N.T] [bi] [.ADTType N.bag [.TypeParameter N.T]] .BooleanType (invBody N bi) &&
     cs.all (fun k => match k with

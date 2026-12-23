@@ -1509,22 +1509,13 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         split at hT
         · cases hT; rename_i h; obtain ⟨h, -⟩ := h; subst h
           have ea := ihc a ha
-          have hx := hF.fresh _ _ (rfl : K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) = _)
-          have eb := IH b (by simp at hs; omega) _ _
-            (fun y => if y = K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) then none else Γ y) hb
-            (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
-            (by simp only [bagsOk, bagOkAt, Bool.and_eq_true] at hbo; simp [hbo])
-            (fun y t hy ht => by
-              have hne : y ≠ K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) := by
-                rintro rfl; simp [hx] at hy
-              simp only [hne, ite_false]
-              exact hA y t (by simp [enc, occurs_free, occurs_free_exprs, treeOf, hy, hne]) ht)
+          have eb := ihc b hb
           simp only [kindOf] at eb ⊢
           have hbt : bagElemTy K (.Program fs cs ss is' eqv ft) gt sub ctx b = K.elemTy u := by simp [bagElemTy, hb]
           simp only [enc, hbt, treeOf]
           have hok : K.elemOk u = true := by
             simp only [bagsOk, bagOkAt, hb, Bool.and_eq_true] at hbo; exact hbo.1.1
-          exact .multLet _ (hF.bagOp u hok) (hF.bagKind u hok) ea _ eb (.sel _)
+          exact .mult _ (hF.bagOp u hok) (hF.bagKind u hok) ea eb (.sel _)
         · cases hT
   | FiniteBag es base =>
     have hok : K.elemOk (erase (subst_type sub base)) = true := by

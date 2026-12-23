@@ -132,7 +132,7 @@ invariant `inv` of the parameter `bi` and the equality `eq` of the parameters `b
 def bagsCheck (N : Names) (inv bi eq b1 b2 : Id) : Program → Bool
   | .Program fs cs ss _ _ _ =>
     distinctCheck N &&
-    funIs (lookup_fun fs N.get) N.get [N.T] [N.b, N.x] (getBody N) &&
+    funIs (lookup_fun fs N.get) N.get [N.T] [N.x, N.b] (getBody N) &&
     ctorIs (lookup_ctor cs N.node) N.node N.bag
       [(N.op, .IntegerType), (N.left, .ADTType N.bag [.TypeParameter N.T]),
        (N.right, .ADTType N.bag [.TypeParameter N.T])] &&

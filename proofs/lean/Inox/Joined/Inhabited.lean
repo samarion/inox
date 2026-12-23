@@ -264,13 +264,14 @@ theorem constV_congruent (hO : O.Sound) (hTW : O.Answered) (Ts : List Ty) {v : V
     · exact .inl h
     · exact .inr ⟨m, v, v, h1, h2, hv qa hqa⟩
   · intro qa hqa n
+    have hS := sameUpto_sameR (P := P) (Oracle.soundRest_withAnswers hO.toSoundRest qa)
     by_cases hn : 0 < n
-    · refine (same_clo hn).2 ⟨⟨_, _, _, rfl⟩, fun vs _ => ?_⟩
+    · refine (hS.clo hn).2 ⟨⟨_, _, _, rfl⟩, fun vs _ => ?_⟩
       rcases constV_both (applyMono_withAnswers hO qa) Ts v (vs := vs) (ws := vs) rfl with
         h | ⟨m, h1, h2⟩
       · exact .inl h
       · exact .inr ⟨m, v, v, h1, h2, hv qa hqa _⟩
-    · exact same_zero (by omega) _ _
+    · exact hS.zero (by omega)
 
 theorem inhab_list (hTW : O.Answered) {r : Bool} {f : Ty → Bool}
     (ih : ∀ T, f T = true → ∃ v, InhabR O P r T v) :
@@ -382,9 +383,10 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts 
       obtain ⟨vs, h1, h2, hs⟩ := inhab_list hTW (ih r) Ts h
       refine ⟨.TupleV vs, ⟨.tuple h1, fun E => hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, hqa.2 _ _ (h2 E)]⟩, fun hr qa hq n => ?_⟩
+      have hS := sameUpto_sameR (P := P) (Oracle.soundRest_withAnswers hO.toSoundRest qa)
       by_cases hn : 0 < n
-      · exact (same_tuple hn).2 (hs hr qa hq n)
-      · exact same_zero (by omega) _ _
+      · exact (hS.tuple hn).2 (hs hr qa hq n)
+      · exact hS.zero (by omega)
     · next Ts U =>
       simp only [Bool.and_eq_true] at h
       have hU := Inox.Lowered.tyEq_eq _ _ _ h.1

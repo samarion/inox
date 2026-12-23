@@ -414,9 +414,6 @@ theorem entriesRel_and {Q1 Q2 : Value → Value → Prop} : ∀ {xs ys : List Ba
   | _, _, .nil => ⟨.nil, .nil⟩
   | _, _, .cons n h hr => ⟨.cons n h.1 (entriesRel_and hr).1, .cons n h.2 (entriesRel_and hr).2⟩
 
-axiom tmp_distinct (O : Oracle) (P : Program) (xs : List BagEntry) :
-    ∃ fuel, distinct_values O P fuel (bag_elems xs) = .Ok true
-
 section Main
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
@@ -570,8 +567,9 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
   | bag u t xs hok ht _ ih =>
     have hc0 := hc
     simp only [value_checks, Bool.and_eq_true] at hc
-    have hcs := bag_check_mem hc.2
-    have hdis := tmp_distinct O (Pin fs cs ss is' eqv ft) xs
+    have hcs := bag_check_mem hc.1.2
+    have hdis := of_decide_eq_true hc.2
+    simp only [decide_eq_true_eq] at hdis
     have hRel : ∀ x x', Rel O P N R E T0 S (kindOf K u) x x' → R (K.bag (erase u)) x x' := by
       intro x x' hx'
       rcases hBK u hok with h | h

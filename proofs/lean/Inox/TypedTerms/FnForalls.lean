@@ -157,8 +157,8 @@ theorem has_type_resPreds {env : Env} {v : Value} : ∀ {T : Ty} {k : SK}, skB T
   | case4 T => intro k h; simp_all [skB]
 
 theorem has_of_skTy (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {v : Value} {k : SK}
-    (h : O.has_type P env v (skTy k) = true) : k.has v := by
-  cases k
+    (hk : k.prim = true) (h : O.has_type P env v (skTy k) = true) : k.has v := by
+  rcases SK.prim_cases hk with rfl | rfl
   · have := (has_type_prim hO hTW (.inl rfl)).mp h
     cases v <;> simp [prim_has_type] at this
     exact ⟨_, rfl⟩
@@ -167,8 +167,9 @@ theorem has_of_skTy (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {v : Value} 
     exact ⟨_, rfl⟩
 
 include hTW in
-theorem wfc_skTy {env : Env} {v : Value} (k : SK) : O.WFC (.has_type P env v (skTy k)) := by
-  cases k
+theorem wfc_skTy {env : Env} {v : Value} {k : SK} (hk : k.prim = true) :
+    O.WFC (.has_type P env v (skTy k)) := by
+  rcases SK.prim_cases hk with rfl | rfl
   · exact ⟨prim_has_type v .IntegerType, hTW.step fun _ _ => by simp only [skTy, Oracle.rhsWith]⟩
   · exact ⟨prim_has_type v .BooleanType, hTW.step fun _ _ => by simp only [skTy, Oracle.rhsWith]⟩
 
@@ -180,8 +181,8 @@ theorem wfc_refK {fk : GFK} (hfk : fkOk false P fk = true) {Γ : List (Id × SK)
       O.WFC (.has_type P env v T) := by
   intro T
   induction T using skB.induct with
-  | case1 => intro _; exact wfc_skTy hTW .int
-  | case2 => intro _; exact wfc_skTy hTW .bool
+  | case1 => intro _; exact wfc_skTy hTW (k := .int) rfl
+  | case2 => intro _; exact wfc_skTy hTW (k := .bool) rfl
   | case3 x U p ih =>
     intro h
     unfold refK at h
@@ -197,7 +198,7 @@ theorem wfc_refK {fk : GFK} (hfk : fkOk false P fk = true) {Γ : List (Id × SK)
         simp only [Oracle.rhsWith, hqa.2 _ _ hβ, Bool.false_and]⟩
     | true =>
       have hv := hTW.detC (.has_type P env v U) true hβ
-      have hkv := has_of_skTy hO hTW (has_type_skB hO hTW hk hv env)
+      have hkv := has_of_skTy hO hTW (skB_prim hk) (has_type_skB hO hTW hk hv env)
       obtain ⟨b, n, hb⟩ := tkBool_ev hO hfk (envK_bind hE (x := x) hkv) h.1
       obtain ⟨γ, hγ⟩ := (Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool hb)).1
       exact ⟨γ, hTW.step fun qa hqa => by
@@ -225,7 +226,7 @@ theorem wfc_paramsK {fk : GFK} (hfk : fkOk false P fk = true) : ∀ {ps : List P
         simp only [Oracle.rhsWith, hqa.2 _ _ hβ, Bool.false_and]⟩
     | true =>
       have hv := hTW.detC (.has_type P env v T) true hβ
-      have hkv := has_of_skTy hO hTW (has_type_skB hO hTW hk hv env)
+      have hkv := has_of_skTy hO hTW (skB_prim hk) (has_type_skB hO hTW hk hv env)
       exact hTW.wfc_params_cons ⟨true, hβ⟩ (wfc_paramsK hfk (envK_bind hE hkv) h2 vs)
 
 /-- The variables of parameters have the values that these are bound to. -/
@@ -396,7 +397,7 @@ theorem domPreds_ok {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF 
     obtain ⟨⟨ds2, ρ2, Γ2⟩, h2, he⟩ := Option.map_eq_some_iff.mp h
     simp only [Prod.mk.injEq] at he
     obtain ⟨rfl, rfl, rfl⟩ := he
-    have hkv := has_of_skTy hO hTW (has_type_skB hO hTW hk hv.1 (.Env tenv Eb))
+    have hkv := has_of_skTy hO hTW (skB_prim hk) (has_type_skB hO hTW hk hv.1 (.Env tenv Eb))
     have hx1 : lookup_var Es (argName i) = .Ok v := (hav _ hx.1).trans hx.2
     have hT := ((has_type_resPreds hO hTW hk).mp hv.1).2
     obtain ⟨-, hd1⟩ := predsAt_ok hO hTW hfk hag hE hs hx1 hkv hds
@@ -435,12 +436,13 @@ theorem implies_false {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {q :
     simp only [dite_true, feval_boolA, evs_mono hO (Int.le_max_right n m) hm]
 
 theorem hasL_of_skTys {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env} :
-    ∀ {ks : List SK} {vs : List Value},
+    ∀ {ks : List SK} {vs : List Value}, (∀ k ∈ ks, k.prim = true) →
       List.Forall₂ (fun v T => O.has_type P env v T = true) vs (ks.map skTy) → SK.hasL ks vs
-  | [], _, h => by cases h; trivial
-  | _ :: _, _, h => by
+  | [], _, _, h => by cases h; trivial
+  | _ :: _, _, hk, h => by
     cases h with
-    | cons h hs => exact ⟨has_of_skTy hO hTW h, hasL_of_skTys hO hTW hs⟩
+    | cons h hs => exact ⟨has_of_skTy hO hTW (hk _ (.head _)) h,
+        hasL_of_skTys hO hTW (fun k h => hk k (.tail _ h)) hs⟩
 
 theorem argNames_len : ∀ i n, (argNames i n).length = n
   | _, 0 => rfl
@@ -454,18 +456,18 @@ theorem forall₂_mem_and {S : Id → Prop} {R : Id → Value → Prop} : ∀ {x
 
 /-- Integers and Booleans are of parameters of these types. -/
 theorem skParams_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
-    ∀ {xs : List Id} {ks : List SK} {vs : List Value} {env : Env}, xs.length = ks.length →
-      SK.hasL ks vs →
+    ∀ {xs : List Id} {ks : List SK} {vs : List Value} {env : Env}, (∀ k ∈ ks, k.prim = true) →
+      xs.length = ks.length → SK.hasL ks vs →
         ParamsTyped O P env vs ((xs.zip ks).map fun (x, k) => .Param x (skTy k))
-  | [], [], [], _, _, _ => trivial
-  | x :: xs, k :: ks, v :: vs, env, hl, ⟨hv, hvs⟩ => by
-    refine ⟨?_, skParams_typed hO hTW (by simpa using hl) hvs⟩
-    cases k <;> obtain ⟨_, rfl⟩ := hv
+  | [], [], [], _, _, _, _ => trivial
+  | x :: xs, k :: ks, v :: vs, env, hk, hl, ⟨hv, hvs⟩ => by
+    refine ⟨?_, skParams_typed hO hTW (fun k h => hk k (.tail _ h)) (by simpa using hl) hvs⟩
+    rcases SK.prim_cases (hk k (.head _)) with rfl | rfl <;> obtain ⟨_, rfl⟩ := hv
     · exact (has_type_prim hO hTW (.inl rfl)).mpr rfl
     · exact (has_type_prim hO hTW (.inr (.inl rfl))).mpr rfl
-  | [], _ :: _, _, _, hl, _ | _ :: _, [], _, _, hl, _ => by simp at hl
-  | [], [], _ :: _, _, _, h => h.elim
-  | _ :: _, _ :: _, [], _, _, h => h.elim
+  | [], _ :: _, _, _, _, hl, _ | _ :: _, [], _, _, _, hl, _ => by simp at hl
+  | [], [], _ :: _, _, _, _, h => h.elim
+  | _ :: _, _ :: _, [], _, _, _, h => h.elim
 
 theorem skParams_ids : ∀ {xs : List Id} {ks : List SK}, xs.length = ks.length →
     param_ids ((xs.zip ks).map fun (x, k) => .Param x (skTy k)) = xs
@@ -524,7 +526,7 @@ theorem refinedNegs_ok (hO : O.Sound) (hTW : O.TypingWF P)
           simp only [occurs_free_type, hz, Bool.true_or])))⟩
   refine hcon hw fun vs hvs => ?_
   -- the arguments are integers and Booleans
-  have hkvs : SK.hasL ks1 vs := hasL_of_skTys hO hTW
+  have hkvs : SK.hasL ks1 vs := hasL_of_skTys hO hTW (skB_prims hks)
     ((have_types_iff hO hTW).mp (prims_of_params hO hTW (env' := .Env tenv bs) hks hvs))
   have hlen : xs.length = ks1.length := by rw [← hxs, argNames_len]
   have hlp : ps.length = ks1.length := by
@@ -563,7 +565,7 @@ theorem refinedNegs_ok (hO : O.Sound) (hTW : O.TypingWF P)
   obtain ⟨hall, -⟩ := predsAt_ok hO hTW hfk hag2 hE2 hs2 hres hka hqs
   refine (has_type_agree hTW fun z _ => lookup_bindArgs hnp hb1).trans ?_
   have hprim : O.has_type P (.Env tenv (bindArgs ps vs bs)) a (skTy k) = true := by
-    cases k <;> obtain ⟨_, rfl⟩ := hka
+    rcases SK.prim_cases (skB_prim hU) with rfl | rfl <;> obtain ⟨_, rfl⟩ := hka
     · exact (has_type_prim hO hTW (.inl rfl)).mpr rfl
     · exact (has_type_prim hO hTW (.inr (.inl rfl))).mpr rfl
   refine (has_type_resPreds hO hTW hU).mpr ⟨hprim, fun q hq => ?_⟩
@@ -585,7 +587,7 @@ theorem refinedNegs_ok (hO : O.Sound) (hTW : O.TypingWF P)
     have hcp : O.params_have_types P (capture (.Env tenv (.Binding y f :: bs))
         (.Forall ((xs.zip ks1).map fun (x, k) => .Param x (skTy k)) (.BooleanLiteral true))) vs
         ((xs.zip ks1).map fun (x, k) => .Param x (skTy k)) = true :=
-      params_have_types_of hTW (skParams_typed hO hTW hlen hkvs)
+      params_have_types_of hTW (skParams_typed hO hTW (skB_prims hks) hlen hkvs)
     have hF : ftruth noGraph O P (max m m') (.Env tenv (.Binding y f :: bs))
         (.Forall ((xs.zip ks1).map fun (x, k) => .Param x (skTy k)) b) = .Ok false :=
       (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).mpr ((Inox.FLocal.asmC_false_iff hO).mpr

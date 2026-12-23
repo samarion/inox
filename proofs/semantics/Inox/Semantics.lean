@@ -5099,6 +5099,11 @@ def ids_fit_exactly (xs : List Id) (ts : List Ty) : Bool :=
     | (List.cons _ more) =>
       (ids_fit_exactly rest more)))
 
+def program_sorts (P : Program) : List ADTSort :=
+  (match P with
+  | (Program.Program _ _ ss _ _ _) =>
+    ss)
+
 def instances_ok (P : Program) (gt : List Instance) (insts : List Instance) : Bool :=
   (match insts with
   | List.nil =>
@@ -5109,7 +5114,7 @@ def instances_ok (P : Program) (gt : List Instance) (insts : List Instance) : Bo
       (match (lookup_fun fs g) with
       | (Result.Ok (FunDef.FunDef _ tparams ids pts r body)) =>
         (let sub := (zip_params tparams tps)
-        (((ids_fit_exactly ids ts) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (is_type (erase u) (type_of P gt sub (zip_params ids ts) body))))
+        ((((ids_fit_exactly ids ts) && (declared_types (program_sorts P) tps)) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (is_type (erase u) (type_of P gt sub (zip_params ids ts) body))))
       | _ =>
         false)) && (instances_ok P gt rest)))
 
@@ -5450,11 +5455,6 @@ def mem_lambda (ps : List Param) (b : Expr) (ctx : List Param) (L : List LambdaE
   | (List.cons (LambdaEntry.LambdaEntry qs c d) rest) =>
     ((((decide (ps = qs)) && (decide (b = c))) && (decide (ctx = d))) || (mem_lambda ps b ctx rest)))
 
-def program_sorts (P : Program) : List ADTSort :=
-  (match P with
-  | (Program.Program _ _ ss _ _ _) =>
-    ss)
-
 def no_type_bindings (tys : List TypeBinding) : Bool :=
   (match tys with
   | List.nil =>
@@ -5498,7 +5498,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Lambd
   | (Ty.BagType u) =>
     (match v with
     | (Value.BagV bt xs) =>
-      (((decide ((erase bt) = (erase u))) && (bag_elem_type P (erase u))) && (bag_check O P gt L u xs))
+      ((((decide ((erase bt) = (erase u))) && (bag_elem_type P (erase u))) && (bag_check O P gt L u xs)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
     | _ =>
       false)
   | (Ty.MapType k w) =>
@@ -5515,7 +5515,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Lambd
       (let sub := (env_subst O tys)
       (let pts := (erase_all (subst_types sub (param_types ps)))
       ((decide (pts = (erase_all ts))) && ((((pure_expr (program_sorts P) b) && (no_type_bindings tys)) && (decide (∃ (ctx : List Param), ((((ctx_bound ctx vars) && (declared_params (program_sorts P) ctx)) && (captured_typed O P gt L ctx List.nil vars)) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) ctx) b))) = true))) || (decide (∃ (ctx : List Param), (let c := (zip_params (param_ids ctx) (subst_params sub ctx))
-        ((((mem_lambda ps b ctx L) && (declared_params (program_sorts P) sub)) && ((ctx_bound c vars) && (captured_typed O P gt L c List.nil vars))) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) c) b)))) = true))))))
+        (((((mem_lambda ps b ctx L) && (declared_params (program_sorts P) ctx)) && (declared_params (program_sorts P) sub)) && ((ctx_bound c vars) && (captured_typed O P gt L c List.nil vars))) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) c) b)))) = true))))))
     | _ =>
       false)
   | _ =>

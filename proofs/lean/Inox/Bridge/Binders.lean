@@ -755,9 +755,9 @@ theorem tup_sizes {vs : List Value} {k : Nat} (hk : sizeOf (Value.TupleV vs) < k
   simp only [Value.TupleV.sizeOf_spec] at hk
   omega
 
-theorem tup_fieldsN {ns : List Id} {D : List Data} {Ts : List Ty} (hs : simpleTyNL ns Ts = true)
-    (hT : FragTy D (.TupleType Ts)) : ∀ T ∈ Ts, simpleTyN ns T = true ∧ FragTy D T :=
-  fun T hT' => ⟨simpleTyNL_mem hs T hT', (fragTy_tuple hT).1 T hT'⟩
+theorem tup_fieldsN {ns : List Id} {D : List Data} {Ts : List Ty} (hs : fieldTyNL ns Ts = true)
+    (hT : FragTy D (.TupleType Ts)) : ∀ T ∈ Ts, fieldTyN ns T = true ∧ FragTy D T :=
+  fun T hT' => ⟨fieldTyNL_mem hs T hT', (fragTy_tuple hT).1 T hT'⟩
 
 /-- The bit vectors that the program gives a type of bit vectors are values of that type for the
 bridge. -/
