@@ -516,13 +516,6 @@ theorem unintRefLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {n : N
     · cases h
   · cases h
 
-theorem mem_pairKeys {x y : Expr} : ∀ {ps : List ExprPair}, ExprPair.ExprPair x y ∈ ps →
-    x ∈ pairKeys ps
-  | .ExprPair _ _ :: _, h => by
-    rcases List.mem_cons.mp h with h | h
-    · cases h; simp [pairKeys]
-    · simp [pairKeys, mem_pairKeys h]
-
 theorem mapLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)}
     {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
     {args : List Expr → List Expr → List LK → Bool} {k : LK} {ps : List ExprPair} {d : Expr}

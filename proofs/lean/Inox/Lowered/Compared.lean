@@ -6,9 +6,10 @@ import Inox.Lowered.LowersStuck
 
 The operations on the elements of sets and the entries of maps compare values with `value_eq` only.
 Where it has an answer for the values compared (`D`), with some fuel, they have results with this
-fuel. The comparison of values of a quotient evaluates its equivalence, which can diverge, so the
-operations on these have no results in general: the lemmas of the same names out of this namespace
-say that they don't get stuck.
+fuel. The comparison of values of a quotient evaluates its equivalence, which needs more fuel for
+some values than for others, but some fuel serves for the finitely many values that an operation
+compares (`EqHalts.list`): `D` is then of these. The lemmas of the same names out of this namespace
+only say that the operations don't get stuck.
 -/
 
 namespace Inox.Lowered.Compared

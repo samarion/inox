@@ -11,7 +11,8 @@ The call of the typing symbol of a type of sets, maps and tuples that hold funct
 hold a value of the erased type (`param_typed_deep`): the function values inside are then those whose
 codes the term has, whose contracts the class of a code decides. So a tuple of a lambda that such a
 symbol holds of has a component of the type of the component, contracts included (`deepRefs`), which the
-script may refute for the lambda.
+script may refute for the lambda. The symbols of the types of function values say the same of the
+function values themselves (`symFnRefs`).
 
 The terms of these calls are of the types of the symbols too where their parts are (`builtRefs`), as
 where the body of a function has a tuple of a parameter, which no term of the input is.
@@ -46,6 +47,31 @@ def deepRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
       | _, _ => []
     | _ => []
   else []
+
+/-- The typings of the terms of the calls `cs` of the typing symbols of types of function values whose
+contracts the class of a code decides (`Link.decFn`), each unless the call is false, or one of the
+conditions `ways` holds, under which the term may hold no function value of the erased type. The
+symbols that are also `true` of function values of undetermined typings (`Link.opn`) say nothing. -/
+def symFnRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+    (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
+    List (List SmtTerm × TRef) :=
+  cs.flatMap fun
+    | .Apply h z => (L.tys.map (·.1)).flatMap fun g =>
+      match L.tys.find? (·.1 == g), (sigsR r).find? (fun s => s.name == g) with
+      | some (_, k0, T), some s => match s.params.map Prod.snd with
+        | [A] =>
+          if decide (h = .UConst (nm s.name) (s.toDef (dataOf r)).ty) && !s.prop && !L.opn R g &&
+              (fnTyGraph (L.cg R) T).isSome &&
+              ctOk R.ctors R.sorts (instL (lamGt R (.And (tyPreds T)))) R.total (!R.extEq) T then
+            match V.vals A z with
+            | some N => (ways z (argK L.τ (L.ds R) (L.cg R) (erase T)) (erase T) A).filterMap
+              fun (G, k) => if symKind k0 k && L.fnKindOk R T k then
+                some (N ++ (.not (.Apply h z) :: G), ⟨[], [], z, k, T, A⟩) else none
+            | none => []
+          else []
+        | _ => []
+      | _, _ => []
+    | _ => []
 
 /-- `T` is a type of tuples, sets or maps that hold function values. -/
 def deepFnTy : Ty → Bool
@@ -202,6 +228,70 @@ theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : Inp
     classCodes_chain hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
     (hasTyFieldsB_ok hTf) hTo hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
   exact .inr ⟨[], trivial, v, w, he, hwA, ⟨hT, vk_all hvk⟩, hvk⟩
+
+/-- The typings of `symFnRefs` hold. -/
+theorem symFnRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) {M : SmtModel}
+    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
+    {Pq : Program} (hcalls : CallsOk G O Pq (dataOf r) (sigsR r) 1 M)
+    {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
+    {ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)}
+    (hw : ∀ z k T A, AtTy (dataOf r) M z A → ∀ N k', (N, k') ∈ ways z k T A →
+      (∃ g ∈ N, __smtx_model_eval M g = .Boolean true) ∨
+        ∃ v w, HoldsAt (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+          (linkCT O (linkCd O R.program) R L) M (.Env [] []) z k' T A v w)
+    (cs : List SmtTerm) :
+    GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (symFnRefs R r L V ways cs) := by
+  intro Gs t ht
+  obtain ⟨c, -, ht⟩ := List.mem_flatMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  next h z =>
+  obtain ⟨g, -, ht⟩ := List.mem_flatMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  next g0 k0 T s hf hs =>
+  split at ht
+  swap
+  · cases ht
+  next A hA =>
+  split at ht
+  swap
+  · cases ht
+  next hok =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hok
+  obtain ⟨⟨⟨⟨rfl, hprop⟩, hop⟩, hg⟩, hct⟩ := hok
+  split at ht
+  swap
+  · cases ht
+  next N hN =>
+  obtain ⟨⟨G1, k'⟩, hG1, ht⟩ := List.mem_filterMap.mp ht
+  simp only [Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq,
+    Bool.and_eq_true] at ht
+  obtain ⟨⟨hks, hkT⟩, rfl, rfl⟩ := ht
+  rcases hvals _ _ _ hN with ⟨x, hx, hxt⟩ | hz
+  · exact .inl ⟨x, List.mem_append_left _ hx, hxt⟩
+  rcases hw _ _ _ _ hz _ _ hG1 with ⟨x, hx, hxt⟩ | ⟨v, w, he, hwA, ⟨hvT, -⟩, hvk⟩
+  · exact .inl ⟨x, List.mem_append_right _ (List.mem_cons_of_mem _ hx), hxt⟩
+  have hname : s.name = g := by simpa using List.find?_some hs
+  have hGg := hG _ _ _ _ hf
+  rw [← hname] at hGg
+  rcases symCall_ok (c := linkBuild R r L V) (P := R.program) hGg hcalls
+    (List.mem_of_find?_eq_some hs) hprop hA hwA he with hn | hb
+  · exact .inl ⟨_, List.mem_append_right _ List.mem_cons_self, hn⟩
+  have hT := param_typed_fn hO hTW (opn := !R.extEq) (fun h => by
+      intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
+    classCodes_chain (lamGt_ok R _) hks (totalFns_program R ▸ hct) hg hkT hvT hvk
+    (fun h => by rw [hname, show (L.mng R g).opn = L.opn R g from rfl, hop] at h; cases h) hb
+  exact .inr ⟨[], trivial, v, w, he, hwA, ⟨hT, vk_all hvk⟩, hvk⟩
+
+theorem symFnRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
+    symFnRefs { R with interps := is } r L V ways cs = symFnRefs R r L V ways cs := rfl
 
 theorem deepRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :

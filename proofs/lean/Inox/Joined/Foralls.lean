@@ -4290,7 +4290,7 @@ def quantFnTys (R : InputRead) : List Ty :=
   ((R.final.flatMap (quantTys 20)).flatMap fun T =>
       T :: partFnTys R 5 (tyEq 100 (erase T) T) T).foldl (fun acc T =>
     if (T matches .FunctionType _ _) && tyEq 100 (erase T) T && typedTy R.ctors R.sorts (erase T) &&
-      (dfltV (compSorts R.ctors R.sorts) (erase T)).isSome && !acc.any (tyEq 100 · T) then acc ++ [T] else acc) []
+      (dfltV R.ctors R.sorts (erase T)).isSome && !acc.any (tyEq 100 · T) then acc ++ [T] else acc) []
 
 /-- The types that `T` is made of, `T` first. -/
 partial def subTys (T : Ty) : List Ty :=
@@ -6077,6 +6077,27 @@ def fieldDepth : Nat → Expr → Nat
       | some es => all es
       | none => 1000
 
+/-- The expression `e'` has the subexpression `e`, or one with binders, or is more than `n` levels
+deep. -/
+def hasSub (e : Expr) : Nat → Expr → Bool
+  | 0, _ => true
+  | n + 1, e' => Inox.Lowered.exprEq 1000 e e' || match e' with
+    | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => hasSub e n a
+    | .FunctionInvocation _ _ es | .ADT _ _ es | .UninterpretedCall _ _ es => es.any (hasSub e n)
+    | .Variable _ | .BooleanLiteral _ | .IntegerLiteral _ => false
+    | e' => match kids e' with
+      | some (_, es) => es.any (hasSub e n)
+      | none => true
+
+/-- The assumption `a` of the query may be about the value of the expression `es` of the input: it is
+a literal, or it has the lowering of `es`, as the typings of its parts have. The paths to the parts of
+a value of a recursive datatype are not followed further than those that `a` has. -/
+def aboutPath (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (es a : Expr) : Bool :=
+  match a, Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ es with
+  | .BooleanLiteral _, _ => true
+  | _, some (e, _) => hasSub e 100 a
+  | _, none => true
+
 /-- The assumption `a` of the query holds where the value of the expression `es` of the input is
 of the type `T`, and a construction of the constructor and of the fields of `κ` where there is
 one: `a` is the typing of `T` unfolded, to any depth. It is a typing of `leafTypingOk`, a
@@ -6090,7 +6111,7 @@ unfolded at its parts (`partGuard`). -/
 def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     Nat → Expr → Ty → Option (Id × List Param) → Expr → Bool
   | 0, _, _, _, _ => false
-  | n + 1, es, T, κ, a =>
+  | n + 1, es, T, κ, a => aboutPath R L Γ es a && (
     leafTypingOk R L Γ es T a ||
     (match a with
       | .BooleanLiteral b => b
@@ -6114,18 +6135,12 @@ def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps
           | none => false
       | _, _ => false) ||
     ps.any (fun d => Inox.Lowered.exprEq 1000 d.path es &&
-      partGuard R L Γ (fun e U c => unfTypingOk R L Γ ps n e U none c) T d a)
-
-/-- How deep `unfTypingOk` unfolds a type for the assumption `a`, which mentions the paths to the
-parts that it is about: a selection of a field unfolds a datatype, one of its constructors and a
-refinement. The values of a recursive datatype have twice as many paths at each level, or more, which
-deeper ones than those of `a` would cost for nothing. -/
-def unfFuel (a : Expr) : Nat := min 40 (3 * exprDepth a + 6)
+      partGuard R L Γ (fun e U c => unfTypingOk R L Γ ps n e U none c) T d a))
 
 /-- Whether an expression of the query holds where a variable of the input, in a context, has a value
 of a type: it is the typing of the variable, unfolded (`unfTypingOk`). -/
 def typGuards (R : InputRead) (L : Link) : TypGuards :=
-  fun Γ x T g => unfTypingOk R L Γ [] (unfFuel g) (.Variable x) T none g
+  fun Γ x T g => unfTypingOk R L Γ [] 40 (.Variable x) T none g
 
 /-- An operand of a comparison of `pBoolT`: a literal or a variable, of integers. -/
 def pIntT : Expr → Bool
@@ -6425,7 +6440,7 @@ def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Boo
     | _ => false) ||
   (R.vars.any fun (x, _) => match R.vars.lookup x with
     | some T => closedIn 100 [] (R.tyOf x T) &&
-      unfTypingOk R L (L.ctx R) L.parts (unfFuel a) (.Variable x) (R.tyOf x T) none a
+      unfTypingOk R L (L.ctx R) L.parts 40 (.Variable x) (R.tyOf x T) none a
     | none => false) ||
   setTypingAsm R L Γs a
 

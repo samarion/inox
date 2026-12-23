@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.QuotientReps
 import Inox.Lowered.LowersBoth
+import Inox.Lowered.EqHalts
 import Inox.Quotient.Contract
 
 /-!
@@ -91,6 +92,22 @@ theorem RepKinds.rep (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hQ : QuotKind
   cases h with
   | adt _ h1 => rw [hf] at h1; cases h1
   | quot _ h1 h2 => rw [hf] at h1; cases h1; exact h2
+
+/-- **The equalities of the quotients return** on the values of the kinds, under the laws of their
+equivalences: with `eqHalts_of`, so do the comparisons of the values of the kinds that have such
+values inside. -/
+theorem RepKinds.ownHalts (hS : RepKinds O Ps K.kinds Cd E D σ F Rep)
+    (hQ : QuotKinds Ps K.kinds E D σ) (hL : Laws O Ps Rep) : OwnHalts O Ps K.kinds Cd E' :=
+  ownHalts_of_laws hL (fun hc h1 h2 => by
+    have hs := hQ.quot hc h1
+    have e := (Inox.Quotient.sort_equality_same (hQ.sort h2) (hQ.sort h1)).trans hc
+    exact ⟨hQ.inj hc e, (hQ.eqOk _ _ _ _ h1 hs).2.symm.trans (hQ.eqOk _ _ _ _ h2 hs).2⟩)
+    fun hc _ h => by
+      have h0 := h
+      cases h with
+      | data hk hv _ =>
+        obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp ((has_tuple_length hv).trans (hQ.one hc hk))
+        exact ⟨x, rfl, hS.rep hQ hc hk h0⟩
 
 open Classical in
 /-- The graph of the lowered program answers the function that constructs the values of a quotient

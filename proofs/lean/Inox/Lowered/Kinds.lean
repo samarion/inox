@@ -4059,6 +4059,13 @@ def pairKeys : List ExprPair → List Expr
   | [] => []
   | .ExprPair x _ :: ps => x :: pairKeys ps
 
+theorem mem_pairKeys {x y : Expr} : ∀ {ps : List ExprPair}, ExprPair.ExprPair x y ∈ ps →
+    x ∈ pairKeys ps
+  | .ExprPair _ _ :: _, h => by
+    rcases List.mem_cons.mp h with h | h
+    · cases h; simp [pairKeys]
+    · simp [pairKeys, mem_pairKeys h]
+
 /-- The kinds of the keys and values of key-value pairs, in the order of `pairArgs`. -/
 def pairKs (kk w : LK) : List ExprPair → List LK
   | [] => []
