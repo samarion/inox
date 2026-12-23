@@ -25,11 +25,11 @@ open Inox.TypedTerms
 
 /-- The typings of the terms of the calls `cs` of the typing symbols of types of `Link.decDeep`, each
 unless the call is false, or one of the conditions `ways` holds, under which the term may hold no value
-of the erased type. -/
-def deepRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+of the erased type. None where the classes of function values go by their results. -/
+def deepRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     List (List SmtTerm × TRef) :=
-  if (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) then cs.flatMap fun
+  if !ByResults.on && (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) then cs.flatMap fun
     | .Apply h z => (L.tys.map (·.1)).flatMap fun g =>
       match L.tys.find? (·.1 == g), (sigsR r).find? (fun s => s.name == g) with
       | some (_, _, T), some s => match s.params.map Prod.snd with
@@ -143,6 +143,9 @@ theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
   swap
   · cases ht
   next hSD =>
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hSD
+  obtain ⟨hoff, hSD⟩ := hSD
+  have : NotByResults := ⟨by simp [hoff]⟩
   obtain ⟨c, -, ht⟩ := List.mem_flatMap.mp ht
   split at ht
   swap
@@ -203,13 +206,17 @@ theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
     (hasTyFieldsB_ok hTf) hTo hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
   exact .inr ⟨[], trivial, v, w, he, hwA, ⟨hT, vk_all hvk⟩, hvk⟩
 
-theorem deepRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+theorem deepRefs_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     deepRefs { R with interps := is } r L V ways cs = deepRefs R r L V ways cs := by
-  have hi : L.rkInsts { R with interps := is } = L.rkInsts R := rfl
+  have hs : deepSort { R with interps := is } r L = deepSort R r L := by
+    funext T A
+    have hi : L.rkInsts { R with interps := is } = L.rkInsts R := rfl
+    simp only [deepSort, argN_interps, hi]
+    rfl
   have hd : L.decDeep { R with interps := is } = L.decDeep R := rfl
   unfold deepRefs
-  simp only [hd, deepSort, argN_interps, hi]
+  simp only [hd, hs]
   rfl
 
 theorem builtRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)

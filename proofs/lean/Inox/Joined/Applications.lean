@@ -9320,8 +9320,8 @@ theorem vk_any_clo {K : CMap} {C : Codes} {CT : DCodes} {ps : List Param} {b : E
     {v' : Value} (h : VK K C .any (.ClosureV ps b e) v' CT) :
     ∃ j B, C j = some B ∧ B (.ClosureV ps b e) ∧ v' = .IntV j := by
   cases vk_any.mp h with
-  | prim h => simp [IsPrim] at h
-  | code h hb => exact ⟨_, _, h, hb, rfl⟩
+  | prim hp => simp [IsPrim] at hp
+  | code hj hb => exact ⟨_, _, hj, hb, rfl⟩
   | @kind k _ _ hc r =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
     case data => cases vk_data.mp r
@@ -10093,7 +10093,7 @@ theorem elems_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
     · cases he
 
 /-- The values of the variables of the query are of their types in the program of Logos. -/
-private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
+private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} [PerLink O R L]
     {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int} (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0))
     (htyped : typedCheck R r L0 = true) (hlink : linkCheckAt R r L = true)
@@ -11683,6 +11683,7 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
 
 /-- `GuardUp` of a parameter of a type that needs no guard (`Link.freeElem`). -/
 theorem guardUp_free_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link}
+    [PerLink O R L]
     {cd : Ty → Value → Int}
     (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
     (hD : DataOk (dataOf r)) (hC : Ctors R.program (linkProgram R r L0) (L.sig R))
@@ -13624,7 +13625,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         PerLink.tight (O := O) (R := R) (L := L0), hcap,
         PerLink.var (O := O) (R := R) (L := L0), PerLink.tot (O := O) (R := R) (L := L0),
         PerLink.quant (O := O) (R := R) (L := L0),
-        PerLink.mono (O := O) (R := R) (L := L0)⟩
+        PerLink.mono (O := O) (R := R) (L := L0), PerLink.qtOn (O := O) (R := R) (L := L0)⟩
   have hLdw : L.dw = L0.dw := by rcases hLL with rfl | rfl <;> rfl
   have hLkd : L0.kd = L.kd := by rcases hLL with rfl | rfl <;> rfl
   have hLkf : L0.kf = L.kf := by rcases hLL with rfl | rfl <;> rfl
@@ -14115,17 +14116,16 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have he := Inox.Lowered.tyEq_eq _ _ _ he
       obtain ⟨v', hv', ht⟩ := hVO x T hx
       rw [hv] at hv'; cases hv'
-      refine ⟨?_, fun on => ?_⟩
-      rotate_left
-      · obtain ⟨h1, h2⟩ := PerLink.var (O := O) (R := R) (L := L) on x T hx (by rw [hk]; rfl)
+      have hsy : ByResults.on → PerS O R.program (erase T) v v := fun on => by
+        obtain ⟨h1, h2⟩ := PerLink.var (O := O) (R := R) (L := L) on x T hx (by rw [hk]; rfl)
         have ht' : O.has_type R.program (.Env [] bs) v (erase T) = true := by
           rcases h2 with h2 | ⟨h2, h3⟩
           · rwa [h2] at ht
           · rw [← he]; exact has_type_erase_isFn hO hTW h2 (fun _ => h3) ht bs
         exact (((PerLink.res (L := L) on).told _ h1 _ v).1 ht').2 on
-      rw [← he]
-      exact ⟨tcv_of_clTy hO hTW (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht,
-        tyAt_erase (by rwa [erase_erase, he] at ht)⟩
+      have htc := tcv_of_clTy hO hTW (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht
+      rw [he, erase_erase] at htc
+      exact ⟨⟨htc, hsy⟩, tyAt_erase (by rwa [erase_erase, he] at ht)⟩
     have hEnv := noInput_env hC hlinkL hLp0 hFb0 hbs hff hg hl' hDH hpd hO hTW hfkT
     -- an uninterpreted function that has an interpretation at the type arguments that the link
     -- gives it is answered by the code of that interpretation
@@ -15042,7 +15042,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       exact invLowW_sound (C := codesT O R.program cd) (Cd := CodeTy O R L) hO hTW hBI hIH hF hC
         hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS rfl (sigOk_of_check hDo hFo hS') hEq
         s g hg E2 w _ hw2 (fnK_code hO hTW (fnK_kfdom hkd hd) hof hcv
-          (.inl ⟨E2, .ADTType s [], rfl, rfl, hw2⟩))
+          (.inl ⟨[], .ADTType s [], rfl, rfl, has_type_adt_nil hTW hw2⟩))
         (fnK_vk hC.ctorInj (fnK_kfdom hkd hd) (fun F g ps b e h => by
           obtain ⟨_, hB0, hb0⟩ := codesAt_cd (O := O) (cd := cd) (R := R) (L := L) (h := g)
             (T := F) (cgFn_dTy h) (.ClosureV ps b e)
@@ -15680,7 +15680,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       @fun e y h hc fuel v hv => by
         unfold codeLow at hc
         obtain ⟨hlc, hsc⟩ := Bool.and_eq_true_iff.mp hc
-        obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF
+        obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
           hLamC hInl hRef hMerge hBase hPS rfl fuel.toNat
           ((lowers_sound _ 1000).1 _ _ _ _ hlc) _ _ _ hEnv fuel (Int.self_le_toNat fuel) _ hv
         have h4 := hσ _ _ _ (le_max_right (max fuel B') 1) (h3 _ (le_max_left _ _))
@@ -16881,8 +16881,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨ca, cb, cs, h1, h2, h3, h4⟩ := hwF hw'
         have hfl : w.1.fail = true := by
           simpa [happ] using (List.mem_filter.mp hw).2
-        refine ⟨ca, cb, cs, h1, h2, h3, _, _, .inl ⟨hfl, (decide_eq_true_iff (h := Classical.propDecidable _)).symm⟩,
-          .inl ⟨hfl, (decide_eq_true_iff (h := Classical.propDecidable _)).symm⟩, fun h => ?_⟩
+        refine ⟨ca, cb, cs, h1, h2, h3, _, _, .inl ⟨hfl, (@decide_eq_true_iff _ (Classical.propDecidable _)).symm⟩,
+          .inl ⟨hfl, (@decide_eq_true_iff _ (Classical.propDecidable _)).symm⟩, fun h => ?_⟩
         rcases (h4 h).1 with ⟨h5, h6⟩ | ⟨h5, h6⟩ | ⟨n, x, m, y, hx, hy, hxy⟩
         · exact .inl (by simp [h5, h6])
         · exact .inl (by simp [h5, h6])
