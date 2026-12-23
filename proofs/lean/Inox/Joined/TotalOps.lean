@@ -200,7 +200,7 @@ theorem pk_ord {k : ValK} (hk : k.ord = true) {a b : Value} (ha : k.has a) (hb :
   · obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb; exact ⟨_, rfl⟩
   · obtain ⟨x, rfl⟩ := ha; obtain ⟨y, rfl⟩ := hb; exact ⟨_, by simp [arith_lt, same_bv]; rfl⟩
 
-theorem pk_eq (hO : O.Sound) {P : Program} {fuel : Int} {k : ValK} (hk : k ≠ .other) {a b : Value}
+theorem pk_eq (hO : O.SoundRest) {P : Program} {fuel : Int} {k : ValK} (hk : k ≠ .other) {a b : Value}
     (ha : k.has a) (hb : k.has b) : ∃ r, O.value_eq P fuel a b = .Ok r := by
   rw [hO.value_eq]
   cases k
@@ -304,7 +304,7 @@ theorem andA_bool : ∀ es : List Expr,
 
 /-- An expression of a kind (`pkind`) has a value of its kind where its variables have values of
 theirs. -/
-theorem pkind_eval (hO : O.Sound) : ∀ (e : Expr) (env : Env) (kd : Id → Option ValK) (κ : ValK),
+theorem pkind_eval (hO : O.SoundRest) : ∀ (e : Expr) (env : Env) (kd : Id → Option ValK) (κ : ValK),
     (∀ z k, kd z = some k → ∃ w, lookup_var (env_vars env) z = .Ok w ∧ k.has w) →
     pkind kd e = some κ → ∃ w, fevalA A G O P fuel env e = .Ok w ∧ κ.has w
   | e, env, kd, κ, hy, h => by
