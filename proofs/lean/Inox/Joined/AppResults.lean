@@ -1416,11 +1416,16 @@ def symCalls (r : TermSteps) : List SmtTerm :=
     | .eq _ (.Apply h z) => some (.Apply h z)
     | _ => none).eraseDups
 
+/-- `appCall`, where the datatypes and the signatures of the query are `D` and `S`: read once for all
+calls. -/
+def appCallIn (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (c : SmtTerm) : Bool :=
+  S.any fun s => decide (smtHead c = .UConst (nm s.name) (s.toDef D).ty) &&
+    decide ((smtArgs c).length = s.params.length) && (s.app || ((L.sig R).apps s.name).isSome)
+
 /-- The call `c` is one of a function of the query that applies function values, to all its
 arguments. -/
 def appCall (R : InputRead) (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
-  (sigsR r).any fun s => decide (smtHead c = .UConst (nm s.name) (s.toDef (dataOf r)).ty) &&
-    decide ((smtArgs c).length = s.params.length) && (s.app || ((L.sig R).apps s.name).isSome)
+  appCallIn R L (dataOf r) (sigsR r) c
 
 /-- The terms whose typings the definitions of the script name. -/
 def typedArgs (r : TermSteps) : List SmtTerm :=
