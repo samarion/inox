@@ -176,10 +176,13 @@ theorem witDiffs_ok (R : InputRead) (r : Inox.TermSteps) (L : Link) :
   · next h => exact ⟨takeDiffs_ok _ _, .inr (by simpa using h)⟩
 
 /-- `L` where the arguments of the definitions `ds` are the variables of the query of the same
-names, and are where the function values of the definitions differ if they do. -/
+names, and are where the function values of the definitions differ if they do. Those that are
+function values are applied through the graph of their type. -/
 def Link.addWits (L : Link) (ds : List DiffDef) : Link :=
   { L with
     ρ := L.ρ ++ ds.flatMap fun d => d.ws.map fun w => (w, w)
+    ψ := L.ψ ++ ds.flatMap fun d => (d.ws.zip d.Ts).filterMap fun (w, T) =>
+      if isFunArrow T then (fnTyGraph L.fg T).map (w, ·) else none
     dw := ds.map DiffDef.dw }
 
 theorem diffsOkP_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) :

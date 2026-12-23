@@ -16074,7 +16074,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       · exact ⟨N, .inl ((hN N (le_refl _)).2 hfe)⟩
       · exact ⟨N, .inr ⟨rfl, (hN N (le_refl _)).1⟩⟩
     -- the assumptions of the typings hold, whatever is under them
-    have hOk : ∀ b, (lowerOkW R r L (lowM R r L) b || (R.final.any fun q => holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L)
+    have hOk : ∀ b, (trueLit b || lowerOkW R r L (lowM R r L) b || (R.final.any fun q => holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L)
           (if dataLinkCheck R L (linkProgram R r L0) L.sortPairs then L.sortPairs else []) (L.ctx R)
           (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L b)) || plowOk R r L b) = true →
         ∃ N : Int, ∀ m, N ≤ m → PHe (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
@@ -16082,7 +16082,12 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           (Env.Env [] bs') m b := by
       intro b h
       simp only [Bool.or_eq_true] at h
-      rcases h with (h | h) | h
+      rcases h with ((h | h) | h) | h
+      · refine ⟨0, fun m _ => phe_of_eval ?_⟩
+        unfold trueLit at h
+        split at h
+        · simp only [fevalA]
+        · cases h
       · exact (hLowW b h).imp fun _ h m hm => phe_of_eval (h m hm)
       · exact (hHoldF b h).imp fun _ h m hm => phe_of_eval (h m hm)
       · exact hPlowF b h
