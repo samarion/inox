@@ -218,6 +218,13 @@ def kindOfTy : Ty → LK
   | .RefinementType _ T _ => kindOfTy T
   | _ => .any
 
+/-- The kind of the parameters and of the results of the type `T` in the reading of the kinds of the
+others (`kindReadings`), where `own`: the Booleans have their own kind there, which is that of the fields
+of datatypes. -/
+def sigKindOfTy (own : Bool) : Ty → LK
+  | .BooleanType => if own then .bool else .prim
+  | T => kindOfTy T
+
 /-- The type `T` with the variable `y` of the predicates of its refinements renamed `v`, where no
 binder of `T` shadows it, `n` deep (`alphaTy`). -/
 def renameTy (y v : Id) : Nat → Ty → Option Ty
@@ -5003,7 +5010,7 @@ def readInputKinds (certificate : Sexp) :
     | none => match primTy s, s with
     -- a signed bit-vector is a parameter or a result of the kind of its unsigned bits
     | some (.BVType true w), _ => some (.sbv w)
-    | some T, _ => some (kindOfTy T)
+    | some T, _ => some (sigKindOfTy setKinds T)
     | none, .atom "Char" => some .char
     | none, .atom "UnitTuple" => some .unit
     | none, .atom "String" => some .str

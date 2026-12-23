@@ -114,7 +114,7 @@ def hintsOf (certificate : Logos.Sexp) (checked : Checked) :
     (tups', fns') :: (if tups.isEmpty || noFns then [] else [(tups', plain)])
 
 /-- The kinds of the readings of the input other than the default one (`readInput`): those of
-sets and maps for the parameters and the results of its functions, and also those of the datatypes
+Booleans, sets and maps for the parameters and the results of its functions, and also those of the datatypes
 of the instances of datatypes with type parameters. -/
 def kindReadings : List (Bool × Bool) := [(true, false), (true, true)]
 

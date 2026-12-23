@@ -1590,7 +1590,7 @@ def Link.instKinds0 (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) 
   match L.θs.lookup f, R.ptps.lookup (L.fn f), lookup_fun R.funs (L.fn f) with
   | some θ, some (pos, pk), .Ok (.FunDef _ tps _ _ _ _) =>
     let atK (k : LK) : Option Id → LK := fun
-      | some a => (((tps.zip θ).lookup a).map kindOfTy).getD k
+      | some a => (((tps.zip θ).lookup a).map (sigKindOfTy R.reading.1)).getD k
       | none => k
     ((ks.zip pos).map (fun (k, o) => atK k o), atK k pk)
   | _, _, _ => (ks, k)
