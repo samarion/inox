@@ -298,7 +298,9 @@ structure QHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → V
     (Q : Ty → Value → Prop)
     (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop) :
     Prop where
-  base : ∀ t v v', base_value t v = true → Rel O P N R E T0 Ko S (kindOf K t) v v' → Q t v'
+  base : ∀ t v v', base_value t v = true →
+    value_checks O (Pin fs cs ss is' eqv ft) gt L t v = true →
+    Rel O P N R E T0 Ko S (kindOf K t) v v' → Q t v'
   tuple : ∀ ts xs xs', values_check O (Pin fs cs ss is' eqv ft) gt L ts xs = true →
     Rel O P N R E T0 Ko S (.tuple (kindsOf K ts)) (.TupleV xs) (.TupleV xs') →
     (∀ p ∈ ts.zip xs', Q p.1 p.2) → Q (.TupleType ts) (.TupleV xs')
@@ -453,7 +455,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
   induction ha with
   | base t v h =>
     obtain ⟨v', hr⟩ := base_rel htp h
-    exact ⟨v', hr, hQ.base t v v' h hr⟩
+    exact ⟨v', hr, hQ.base t v v' h hc hr⟩
   | tuple ts xs _ ih =>
     have hc0 := hc
     simp only [value_checks] at hc
