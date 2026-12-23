@@ -252,7 +252,9 @@ def quotientReadWith (Q : QuotientSyms) (checked : Checked) : Checked :=
   if Q.ctors.isEmpty then checked else
   let reads := quotientReads Q checked
   let classes := quotientClassDefs Q checked
-  let ties := quotientTies Q checked
+  -- a symbol that is a class of a construction is not one that the solver chooses
+  let named := classes.flatten.map Prod.fst
+  let ties := (quotientTies Q checked).map (·.filter fun p => !named.contains p.1)
   let Q := { Q with ties := ties.flatten.map Prod.fst }
   let defined := checked.defined.map (·.map fun (v, m) => (v, (reads.lookup v).getD (Q.wrap false m)))
   { checked with
