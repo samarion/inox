@@ -79,7 +79,7 @@ def lamBodySteps (R : InputRead) (step : Expr → Step → Expr) (ks ps : List I
   | s0 :: ss, e, b =>
     let s := renameStep e s0
     lamBodySteps R step ks ps ss
-      ((stepXC R.ctors R.sorts R.funs R.extEq R.total R.stepTy R.ctx [] e s0).getD e)
+      ((stepXC R.ctors R.sorts R.funs R.extEq R.total R.ctx [] e s0).getD e)
       (match relPos ks ps s.pos e none with
         | some p => step b { s with pos := p }
         | none => b)
