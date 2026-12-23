@@ -5676,8 +5676,7 @@ def lowM (R : InputRead) (r : TermSteps) (L : Link) : List (Id × List Ty × Id)
     fun (_, _, s') => qdOf R r L s'
 
 /-- The constraints of the input that the query assumes: the first, and the others that are
-Booleans. The query needn't assume the others, such as the quantifier that a variable of a set of
-refined elements gives (`refinedVars`), for which it has the typing of the variable instead. -/
+Booleans. The query needn't assume the others, such as quantifiers. -/
 def lowerInputs (R : InputRead) : List Expr :=
   match R.final with
   | [] => []
@@ -6177,7 +6176,7 @@ theorem pBoolT_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int
     exact ⟨!b, by rw [fevalA]; simp [feval_boolA, hb]⟩
 
 /-- The sets of refined integers of the input: a variable `x` of a set of integers whose members
-the input constrains, `(forall ((y Int)) (=> (member y x) e))` (`refinedVars` in `readInput`), with
+the input constrains, `(forall ((y Int)) (=> (member y x) e))`, with
 `y` and the predicate `e` of `y` that `pevalE` evaluates (`pShape`, of no other variable). -/
 def setPredsOf (R : InputRead) : List (Id × Id × Expr) :=
   R.query.filterMap fun q => match q with
