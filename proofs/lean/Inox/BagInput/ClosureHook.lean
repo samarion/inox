@@ -2,6 +2,8 @@
 import Inox.BagInput.AnnBag
 import Inox.BagInput.LamEncOf
 import Inox.BagInput.GapFreePure
+import Inox.BagInput.BagsOkTyped
+import Inox.Joined.LamTy
 
 /-!
 # The hook of closures of `Ann` for a coverage
@@ -121,5 +123,110 @@ theorem declared_noBagProp (hW : ∀ a, lookup_sort ss N.wbag ≠ .Ok a) {t : Ty
   ⟨noBag_erase N t (declared_noBag hW t h), noProp_erase t (declared_noProp t h)⟩
 
 end Declared
+
+section Unerase
+variable {N : Inox.Bags.Names}
+
+theorem noBags_append_inv : ∀ {ts us : List Ty}, noBags N (append_types ts us) = true →
+    noBags N ts = true ∧ noBags N us = true
+  | [], _, h => by simpa [append_types, noBags] using h
+  | t :: ts, us, h => by
+    simp only [append_types, noBags, Bool.and_eq_true] at h ⊢
+    have := noBags_append_inv h.2
+    exact ⟨⟨h.1, this.1⟩, this.2⟩
+
+mutual
+/-- A type whose erasure doesn't mention the datatype of the encoder doesn't either. -/
+theorem noBag_unerase : ∀ t : Ty, noBag N (erase t) = true → noBag N t = true
+  | .BagType t, h => by simp only [noBag, erase] at h ⊢; exact noBag_unerase t h
+  | .TupleType ts, h => by simp only [noBag, erase] at h ⊢; exact noBags_unerase ts h
+  | .SetType t, h => by simp only [noBag, erase] at h ⊢; exact noBag_unerase t h
+  | .MapType k v, h => by
+    simp only [noBag, erase, Bool.and_eq_true] at h ⊢; exact ⟨noBag_unerase k h.1, noBag_unerase v h.2⟩
+  | .FunctionType ts t, h => by
+    simp only [noBag, erase, Bool.and_eq_true] at h ⊢
+    exact ⟨noBags_unerase ts h.1, noBag_unerase t h.2⟩
+  | .ADTType s ts, h => by
+    simp only [noBag, erase, Bool.and_eq_true] at h ⊢; exact ⟨h.1, noBags_unerase ts h.2⟩
+  | .RefinementType y t p, h => by simp only [noBag, erase] at h ⊢; exact noBag_unerase t h
+  | .PiType ps t, h => by
+    simp only [noBag, erase, Bool.and_eq_true] at h ⊢
+    exact ⟨noBagPs_unerase ps h.1, noBag_unerase t h.2⟩
+  | .SigmaType ps t, h => by
+    simp only [noBag, erase, Bool.and_eq_true] at h ⊢
+    have := noBags_append_inv h
+    simp only [noBags, Bool.and_true] at this
+    exact ⟨noBagPs_unerase ps this.1, noBag_unerase t this.2⟩
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .PropType, _ => by simp [noBag]
+theorem noBags_unerase : ∀ ts : List Ty, noBags N (erase_all ts) = true → noBags N ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [noBags, erase_all, Bool.and_eq_true] at h ⊢
+    exact ⟨noBag_unerase t h.1, noBags_unerase ts h.2⟩
+theorem noBagPs_unerase : ∀ ps : List Param, noBags N (erase_params ps) = true → noBagPs N ps = true
+  | [], _ => rfl
+  | .Param x t :: ps, h => by
+    simp only [noBagPs, erase_params, noBags, Bool.and_eq_true] at h ⊢
+    exact ⟨noBag_unerase t h.1, noBagPs_unerase ps h.2⟩
+end
+
+end Unerase
+
+section Pure
+variable {C : Coverage} {R0 : InputRead} {O : Oracle} {fs : List FunDef} {is' : List Interpretation}
+  {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
+
+/-- What `closure_rel` asks of the pure closures that check at a type without the datatype of the
+encoder, where the bags of their bodies pass `bagsOk` by their typing. -/
+theorem pureEnc_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true) (hO : O.Sound)
+    (hgt : instances_ok R0.program gt gt = true)
+    (hgen : EqSorts C R0.sorts (eq_sorts R0.ctors R0.sorts true))
+    (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
+    (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
+      (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
+    (hgtB : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag C.names u = true)
+    {ts : List Ty} {u : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
+    {vars : List Binding} (hD : NoBagProp C.names (.FunctionType ts u))
+    (hc : value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
+      (.ClosureV ps b (.Env tys vars)) = true) :
+    PureEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.ctors R0.sorts
+      (Pin fs R0.ctors R0.sorts is' eqv ft) gt L u ps b tys vars := by
+  intro c hpc
+  obtain ⟨hp, rfl, hd, -, -, hty⟩ := hpc
+  simp only [program_sorts] at hp hd
+  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
+  have hpts := hc.1
+  simp only [env_subst, subst_nils] at hpts hty ⊢
+  have hts : noBags C.names ts = true := by
+    have := hD.1; simp only [noBag, Bool.and_eq_true] at this; exact this.1
+  have hpn : noBags C.names (param_types ps) = true :=
+    noBags_unerase _ (noBags_unerase _ (by rw [hpts]; exact noBags_erase _ ts hts))
+  have hq : ∀ t, declared_type R0.sorts t = true → noBag C.names t = true :=
+    fun t ht => declared_noBag hW t ht
+  have hg : gapFree C.names (K_of C) b = true := gapFree_pure hq hp
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [gapFree, anyE, gapE, Bool.false_or, Bool.not_or, Bool.and_eq_true, Bool.not_eq_true']
+    refine ⟨?_, by simpa [gapFree] using hg⟩
+    simp only [List.any_eq_false, Bool.not_eq_true']
+    exact fun t ht => by simp [noBags_mem hpn t ht]
+  · simp only [bagsOk]
+    refine bagsOk_K_of_typed (K' := K_of C) hgen hcs hgtB (by simp [ctx_type]) (fun x t hx => ?_) hg hty
+    rw [ctx_type_append'] at hx
+    split at hx
+    · rename_i t' ht'
+      cases hx
+      have hm := ctx_type_zip_mem ht'
+      simp only [subst_nils] at hm
+      rw [hpts] at hm
+      exact noBags_mem (noBags_erase _ ts hts) _ hm
+    · exact hq t (declared_ctx_type hd hx)
+  · obtain ⟨Te, hT, hF, hA⟩ := closureFit_nil (C := C) C.names hel hf hgt hO
+    have := hA ps
+    simp only [env_subst, subst_nils] at this hT hF
+    exact ⟨Te, hT, hF, this⟩
+
+end Pure
 
 end Inox.BagInput
