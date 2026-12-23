@@ -461,10 +461,12 @@ theorem quotBuilts_interps :
     simp only [builtReads, h2]
   have h4 : ({ R with interps := is } : InputRead).reached = R.reached := by
     simp only [InputRead.reached, final_interps]
+  have h6 : readNamed ({ R with interps := is } : InputRead).program = readNamed R.program :=
+    readNamed_congr fun _ => rfl
   have h5 : ∀ W, builtAt { R with interps := is } r L Q es W = builtAt R r L Q es W := fun W => by
     funext g
     unfold builtAt cmpSorts
-    simp only [sig_interps, h3, h4, cmpDecls_interps, quotInsts_interps, typedInsts_interps]
+    simp only [sig_interps, h3, h4, h6, cmpDecls_interps, quotInsts_interps, typedInsts_interps]
     rfl
   simp only [quotBuilts, h1, h5, typedInsts_interps, classAt_interps, flatInsts_interps]
 

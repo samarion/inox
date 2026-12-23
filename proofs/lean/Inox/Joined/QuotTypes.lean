@@ -477,7 +477,7 @@ def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) :
     lookup_fun (Inox.Quotient.funs R.program) B.fn = .Ok (.FunDef B.fn tparams params pts ret body) ∧
       tparams.length = B.targs.length ∧
       cmpT (cmpSorts R.program) false (O.resolve (bind_types tparams B.targs B.tenv) ret) = true ∧
-      rs.map (·.1) = B.reads ∧ readNamed rs B.body = some body ∧ readsApart rs = true ∧
+      rs.map (·.1) = B.reads ∧ readNamed R.program rs B.body = some body ∧ readsApart rs = true ∧
       (rs.map (·.1.2.1)).Nodup ∧
       ∀ g ∈ callIds B.body, Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g
 

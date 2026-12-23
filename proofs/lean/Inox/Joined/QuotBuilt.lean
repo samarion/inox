@@ -30,16 +30,39 @@ value of the body where the variables are what the reads give.
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Encoded (FunIn)
-open Inox.Quotient (Built BuiltWith ReadAs classGraph readGraph readChosen readFn readRep funs TypedArgs Within)
+open Inox.Quotient (Built BuiltWith ReadAs classGraph readGraph readChosen selChosen readFn readRep funs TypedArgs Within)
 
 /-- The reads `(z, x, g)` of the parameters `x`, each with the type arguments of its call. -/
 abbrev NamedReads := List ((Id × Id × Id) × List Ty)
 
-/-- `e` where each variable `z` of `rs` is the call `(g x)` that it stands for. -/
-def readNamed : NamedReads → Expr → Option Expr
+/-- The read `g` of the parameter `x` at `tps`: the call of `g` where it is a read function of `P`, and
+the selection of the field `g` otherwise. -/
+def readTerm (P : Program) (g : Id) (tps : List Ty) (x : Id) : Expr :=
+  if (Inox.Quotient.readB P g).isSome then .FunctionInvocation g tps [.Variable x]
+  else .ADTSelector (.Variable x) g
+
+/-- `e` where each variable `z` of `rs` is the read `(g x)` that it stands for (`readTerm`). -/
+def readNamed (P : Program) : NamedReads → Expr → Option Expr
   | [], e => some e
   | ((z, x, g), tps) :: rs, e =>
-    (Inox.Simplified.subst z (.FunctionInvocation g tps [.Variable x]) 1000 e).bind (readNamed rs)
+    (Inox.Simplified.subst z (readTerm P g tps x) 1000 e).bind (readNamed P rs)
+
+/-- `readNamed` only depends on the read functions of the program. -/
+theorem readNamed_congr {P P' : Program} (h : ∀ g, Inox.Quotient.readB P g = Inox.Quotient.readB P' g) :
+    readNamed P = readNamed P' := by
+  funext rs
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    funext e
+    obtain ⟨⟨z, x, g⟩, tps⟩ := r
+    simp only [readNamed, readTerm, h, ih]
+
+/-- The graph `Gs` answers the read `g` of the value `v` with `l`: as a call where `g` is a read function
+of `P`, and as a selection otherwise. -/
+def ReadsTo (Gs : Graph) (P : Program) (g : Id) (v l : Value) : Prop :=
+  if (Inox.Quotient.readB P g).isSome then ∃ h, Gs g = some h ∧ h [v] = .Ok l
+  else ∃ h, Gs.sel g = some h ∧ h v = .Ok l
 
 /-- The variables of the reads are none of the parameters. -/
 def readsApart (rs : NamedReads) : Bool := rs.all fun r => rs.all fun r' => r.1.1 != r'.1.2.1
@@ -50,10 +73,9 @@ variable {Gs : Graph} {O : Oracle} {P : Program}
 /-- The body with variables for its reads has the value of the body with the reads, where the variables
 have the values that the graph answers these with. -/
 theorem body_readNamed {n : Int} (hn : 0 < n) {tys : List TypeBinding} : ∀ {rs : NamedReads} {ls : List Value}
-    {bs : List Binding} {e e' : Expr}, readNamed rs e = some e' →
+    {bs : List Binding} {e e' : Expr}, readNamed P rs e = some e' →
     (∀ r ∈ rs, ∀ r' ∈ rs, r.1.1 ≠ r'.1.2.1) →
-    List.Forall₂ (fun r l => ∃ v h, lookup_var bs r.1.2.1 = .Ok v ∧ Gs r.1.2.2 = some h ∧
-      h [v] = .Ok l) rs ls →
+    List.Forall₂ (fun r l => ∃ v, lookup_var bs r.1.2.1 = .Ok v ∧ ReadsTo Gs P r.1.2.2 v l) rs ls →
     ∀ {bl : List Binding}, bind_all (rs.map (·.1.1)) ls = .Ok bl →
       feval Gs O P n (.Env tys (bl ++ bs)) e = feval Gs O P n (.Env tys bs) e'
   | [], _, _, _, _, h, _, hr, _, hb => by
@@ -65,7 +87,7 @@ theorem body_readNamed {n : Int} (hn : 0 < n) {tys : List TypeBinding} : ∀ {rs
   | ((z, x, g), tps) :: rs, _, bs, e, e', h, ha, hr, bl, hb => by
     cases hr with
     | @cons _ l _ ls h1 h2 =>
-    obtain ⟨v, a, hx, hg, hl⟩ := h1
+    obtain ⟨v, hx, hg⟩ := h1
     simp only [readNamed, Option.bind_eq_some_iff] at h
     obtain ⟨e1, he, h⟩ := h
     rw [List.map_cons, bind_all] at hb
@@ -90,8 +112,19 @@ theorem body_readNamed {n : Int} (hn : 0 < n) {tys : List TypeBinding} : ∀ {rs
           rw [List.cons_append, lookup_var, dite_eq_right (fun e => hz y (.head _) e.symm)]
           exact ih _ hb2 fun w hw => hz w (.tail _ hw)
     refine Inox.Simplified.subst_eval (env := .Env tys (bl' ++ bs)) ?_ 1000 e e1 he
-    rw [fevalA]
-    simp [feval_listA, fevalA, env_vars, hx', fcall_graph hg (by omega : ¬n ≤ 0), hl]
+    unfold ReadsTo at hg
+    unfold readTerm
+    split
+    · next hr =>
+      simp only [hr, ↓reduceIte] at hg
+      obtain ⟨a, hg, hl⟩ := hg
+      rw [fevalA]
+      simp [feval_listA, fevalA, env_vars, hx', fcall_graph hg (by omega : ¬n ≤ 0), hl]
+    · next hr =>
+      simp only [hr, Bool.false_eq_true, ↓reduceIte] at hg
+      obtain ⟨a, hg, hl⟩ := hg
+      rw [fevalA_select]
+      simp [fevalA, env_vars, hx', Graph.select, hg, hl]
 
 end
 
@@ -143,10 +176,10 @@ theorem built_lowered [G.Reads] [S.Selects (classGraph O Ps ch A F)] (hO : O.Sou
     (hB : BuiltWith E O Ps Rep ch A Bs F I) {B : Built} (hm : B ∈ Bs) {rs : NamedReads}
     (hrs : rs.map (·.1) = B.reads) {tparams params : List Id} {pts : List Ty} {r : Ty}
     {body : Expr} (hlk : lookup_fun (funs Ps) B.fn = .Ok (.FunDef B.fn tparams params pts r body))
-    (hb : readNamed rs B.body = some body) (hap : ∀ r ∈ rs, ∀ r' ∈ rs, r.1.1 ≠ r'.1.2.1)
+    (hb : readNamed Ps rs B.body = some body) (hap : ∀ r ∈ rs, ∀ r' ∈ rs, r.1.1 ≠ r'.1.2.1)
     (hG : (classGraph O Ps ch A F) B.fn = none) {vs : List Value} {bs : List Binding}
     (hvs : TypedArgs O Ps B.fn B.targs B.tenv vs) (hI : ∀ v ∈ vs, Within I v) (hbs : bind_all params vs = .Ok bs)
-    (hrd : ∀ r ∈ B.reads, ∀ v sel, lookup_var bs r.2.1 = .Ok v → readFn Ps r.2.2 = some sel →
+    (hrd : ∀ r ∈ B.reads, ∀ v sel, lookup_var bs r.2.1 = .Ok v → Inox.Quotient.ReadSel Ps r.2.2 sel →
       ∃ l, readRep Ps sel v = .Ok l)
     {ms : List (Value × Value)}
     (hms : List.Forall₂ (fun r p => ReadAs O Ps Rep ch bs r p.1 p.2) B.reads ms) {bl bm : List Binding}
@@ -169,15 +202,24 @@ theorem built_lowered [G.Reads] [S.Selects (classGraph O Ps ch A F)] (hO : O.Sou
     simp [hms.length_eq]
   obtain ⟨bz, hbz⟩ := Inox.Bridge.bind_all_ok hlen
   cases (Inox.Steps.Quant.bind_all_append hbz hbs).symm.trans hbl
-  have hread : List.Forall₂ (fun (r : (Id × Id × Id) × List Ty) l => ∃ v h, lookup_var bs r.1.2.1 = .Ok v ∧
-      (classGraph O Ps ch A F) r.1.2.2 = some h ∧ h [v] = .Ok l) rs (ms.map (·.1)) := by
+  have hread : List.Forall₂ (fun (r : (Id × Id × Id) × List Ty) l => ∃ v, lookup_var bs r.1.2.1 = .Ok v ∧
+      ReadsTo (classGraph O Ps ch A F) Ps r.1.2.2 v l) rs (ms.map (·.1)) := by
     rw [List.forall₂_map_right_iff]
     rw [← hrs, List.forall₂_map_left_iff] at hms
     refine Inox.Bridge.forall₂_imp_mem hms fun r hr p h => ?_
     obtain ⟨c, θ, x, g, sel, h2, -, h3, h4, -⟩ := h
     obtain ⟨l0, hl0⟩ := hrd r.1 (hrs ▸ List.mem_map_of_mem hr) _ sel h2 h3
-    refine ⟨_, readChosen Ps ch sel, h2, by simp [classGraph, readGraph, h3], ?_⟩
-    simp only [readChosen, hl0, h4]
+    refine ⟨_, h2, ?_⟩
+    unfold ReadsTo
+    rcases h3 with h3 | ⟨h3, rfl, h5⟩
+    · have hc : (Inox.Quotient.readB Ps r.1.2.2).isSome = true := by rw [Inox.Quotient.readB_eq, h3]; rfl
+      simp only [hc, ↓reduceIte]
+      refine ⟨readChosen Ps ch sel, by simp [classGraph, readGraph, h3], ?_⟩
+      simp only [readChosen, hl0, h4]
+    · have hc : (Inox.Quotient.readB Ps r.1.2.2).isSome = false := by rw [Inox.Quotient.readB_eq, h3]; rfl
+      simp only [hc, Bool.false_eq_true, ↓reduceIte]
+      refine ⟨selChosen Ps ch r.1.2.2, by simp [classGraph, readGraph, h5], ?_⟩
+      simp only [selChosen, hl0, h4]
   have h1 := (Inox.FMono.feval_mono_all hO (Int.le_max_left (n - 1) 1) _ _).ok h1
   have h5 := body_readNamed (O := O) (P := Ps) (n := max (n - 1) 1) (by omega) (tys := bind_types tparams B.targs B.tenv) hb hap
     hread (bl := bz) (by rw [← hbz, ← hrs, List.map_map]; rfl)

@@ -589,4 +589,33 @@ end
 
 end
 
+/-- The read `g` of a representation is the call of the read function `g`, or the selection of the
+field `g` itself: `sel` is the field that it reads. -/
+def ReadSel (P : Program) (g sel : Id) : Prop :=
+  readFn P g = some sel ∨ readFn P g = none ∧ sel = g ∧ IsRep P g
+
+/-- Decides `ReadSel`. -/
+def readSelB (P : Program) (g : Id) : Option Id :=
+  match readB P g with
+  | some sel => some sel
+  | none => if isRepB P g then some g else none
+
+theorem readSelB_iff {P : Program} {g sel : Id} : readSelB P g = some sel ↔ ReadSel P g sel := by
+  unfold readSelB ReadSel
+  rw [readB_eq]
+  cases readFn P g with
+  | some s => simp
+  | none =>
+    by_cases h : IsRep P g
+    · simp [isRepB_iff.mpr h, h, eq_comm]
+    · have h' : isRepB P g = false := Bool.eq_false_iff.mpr fun h' => h (isRepB_iff.mp h')
+      simp [h', h]
+
+theorem readSel_unique {P : Program} {g a b : Id} (ha : ReadSel P g a) (hb : ReadSel P g b) : a = b := by
+  rw [← readSelB_iff] at ha hb
+  exact Option.some.inj (ha.symm.trans hb)
+
+theorem readSel_of_readFn {P : Program} {g sel : Id} (h : readFn P g = some sel) : ReadSel P g sel :=
+  .inl h
+
 end Inox.Quotient
