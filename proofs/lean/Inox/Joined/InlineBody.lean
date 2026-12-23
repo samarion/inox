@@ -454,7 +454,7 @@ theorem lets_ge {t1 t2 : List TypeBinding} {v1 : List Binding} {σ : List (Id ×
         | Stuck => rw [hvs] at this; exact this
         | OutOfFuel => rw [hvs] at this; exact this
 
-theorem mem_zip_swap {α β : Type} {xs : List α} {ys : List β} {p : β × α} (h : p ∈ ys.zip xs) :
+theorem mem_zip_flip {α β : Type} {xs : List α} {ys : List β} {p : β × α} (h : p ∈ ys.zip xs) :
     (p.2, p.1) ∈ xs.zip ys := by
   obtain ⟨i, hi, he⟩ := List.mem_iff_getElem.mp h
   rw [List.getElem_zip] at he
@@ -508,7 +508,7 @@ theorem inlE_ge (hO : O.Sound) {fs : List FunDef}
         cases h
         obtain rfl : tps = [] := by simpa using ht
         rw [fevalA, fevalA]
-        le_step (inl_list_le hlen.symm fun p hp => hz _ (mem_zip_swap hp) v2 hS)
+        le_step (inl_list_le hlen.symm fun p hp => hz _ (mem_zip_flip hp) v2 hS)
         simp only [env_types]
         rw [call_tenv f t1 t2]
         exact fcall_mono_all hO hmn _ _ _ _
@@ -548,13 +548,13 @@ theorem inlE_ge (hO : O.Sound) {fs : List FunDef}
     obtain ⟨es', hes, rfl⟩ := h
     rw [fevalA, fevalA]
     exact inl_and_le (inlL_length hes).symm fun p hp =>
-      hl (by omega) hes _ (mem_zip_swap hp) v2 hS
+      hl (by omega) hes _ (mem_zip_flip hp) v2 hS
   case Or es =>
     simp only [Expr.Or.sizeOf_spec] at hs
     obtain ⟨es', hes, rfl⟩ := h
     rw [fevalA, fevalA]
     exact inl_or_le (inlL_length hes).symm fun p hp =>
-      hl (by omega) hes _ (mem_zip_swap hp) v2 hS
+      hl (by omega) hes _ (mem_zip_flip hp) v2 hS
   case IfExpr c a b =>
     simp only [Expr.IfExpr.sizeOf_spec] at hs
     obtain ⟨c', hc, a', ha, b', hb, rfl⟩ := h
@@ -648,7 +648,7 @@ theorem inlBody_to (hO : O.Sound) {S : LSig} {params ps : List Id} {ks : List LK
     obtain ⟨h1, h2⟩ := h A hA hl hK Cd tys vs bs hv hb fuel
     have hle := inlE_le (A := A) hO hP 20 _ b1 (Nat.lt_succ_self _) hi (Int.le_refl fuel)
       (t1 := tys) (t2 := tys) (v1 := bs) (v2 := bs) fun x y hxy => by rw [lookup_diag hxy]
-    exact ⟨fun v hv => let ⟨v1, hv1, hs⟩ := h1 v hv; ⟨v1, hle.ok hv1, hs⟩,
+    refine ⟨fun v hv => let ⟨v1, hv1, hs⟩ := h1 v hv; ⟨v1, hle.ok hv1, hs⟩,
       fun hp => ⟨fun hs => hle.stuck ((h2 hp).1 hs), fun h0 hf => ?_⟩⟩
     have hge := inlE_ge (A := A) hO hP 20 _ b1 (Nat.lt_succ_self _) hi h0
       (Int.le_refl (fuel + (20 : Nat))) (t1 := tys) (t2 := tys) (v1 := bs) (v2 := bs)

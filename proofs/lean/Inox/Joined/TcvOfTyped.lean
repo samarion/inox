@@ -13,8 +13,8 @@ determination, is a value of type-checked closures (`tcv_of_parts`), at the type
 parts of values keep (`PartTypes`). `HasTyOk` are these types: all without propositions outside of
 function types, of valid bit-vectors and floating-point numbers, and with data types of the arity of
 their sorts, where the fields of the constructors are of such types (`hasTy_parts`). `tcvTy` are
-those of them whose values keep no sets, bags or maps outside of functions, where the fields of
-other sorts don't matter (`tcvTy_parts`).
+those types where the fields of other sorts don't matter (`tcvTy_parts`), and `tcvTyC false` those of
+them whose values keep no sets, bags or maps outside of functions.
 -/
 
 namespace Inox.Joined
@@ -22,48 +22,60 @@ namespace Inox.Joined
 open Inox.Semantics
 
 mutual
-/-- The types whose values, given the sorts `E` whose fields are of such types, keep no sets, bags
-or maps, but for what function values capture. -/
-def tcvTy (ss : List ADTSort) (E : List Id) : Ty → Bool
+/-- The types without propositions and invalid sizes, given the sorts `E` whose fields are of such
+types. Where `b` is `false`, their values keep no sets, bags or maps either, but for what function
+values capture. -/
+def tcvTyC (b : Bool) (ss : List ADTSort) (E : List Id) : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .RoundingModeType | .TypeParameter _ => true
   | .BVType _ w => decide (0 < w)
   | .FPType e s => decide (1 ≤ e ∧ 2 ≤ s)
-  | .TupleType Ts => tcvTys ss E Ts
+  | .TupleType Ts => tcvTysC b ss E Ts
   | .ADTType s tps => decide (s ∈ E) && (match lookup_sort ss s with
       | .Ok (.Sort _ tparams _ _) => tparams.length == tps.length
-      | _ => false) && tcvTys ss E tps
+      | _ => false) && tcvTysC b ss E tps
   | .FunctionType _ _ | .PiType _ _ => true
-  | .RefinementType _ T _ => tcvTy ss E T
+  | .RefinementType _ T _ => tcvTyC b ss E T
+  | .SetType T | .BagType T => b && tcvTyC b ss E T
+  | .MapType K V => b && (tcvTyC b ss E K && tcvTyC b ss E V)
   | _ => false
-/-- `tcvTy` of each type. -/
-def tcvTys (ss : List ADTSort) (E : List Id) : List Ty → Bool
+/-- `tcvTyC` of each type. -/
+def tcvTysC (b : Bool) (ss : List ADTSort) (E : List Id) : List Ty → Bool
   | [] => true
-  | T :: Ts => tcvTy ss E T && tcvTys ss E Ts
+  | T :: Ts => tcvTyC b ss E T && tcvTysC b ss E Ts
 end
 
-/-- The fields of every constructor of the sort `s` are of `tcvTy` types, given the sorts `E`. -/
-def sortFieldsTcv (cs : List Constructor) (ss : List ADTSort) (E : List Id)
+/-- The fields of every constructor of the sort `s` are of `tcvTyC` types, given the sorts `E`. -/
+def sortFieldsTcv (b : Bool) (cs : List Constructor) (ss : List ADTSort) (E : List Id)
     (s : Id) : Bool :=
   cs.all fun
-    | .Constructor _ s' fs => s' != s || (param_types fs).all (tcvTy ss E)
+    | .Constructor _ s' fs => s' != s || (param_types fs).all (tcvTyC b ss E)
 
 /-- Removes, `k` times, the sorts of `E` whose fields are not of `tcvTy` types given `E`. -/
-def tcvSortsIter (cs : List Constructor) (ss : List ADTSort) :
+def tcvSortsIter (b : Bool) (cs : List Constructor) (ss : List ADTSort) :
     Nat → List Id → List Id
   | 0, E => E
-  | k + 1, E => tcvSortsIter cs ss k (E.filter (sortFieldsTcv cs ss E))
+  | k + 1, E => tcvSortsIter b cs ss k (E.filter (sortFieldsTcv b cs ss E))
 
 /-- Sorts whose fields are of `tcvTy` types given these sorts: the greatest such set, computed from
 all sorts, and checked. -/
-def tcvSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
-  let E := tcvSortsIter cs ss (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
-  if E.all (sortFieldsTcv cs ss E) then E else []
+def tcvSortsC (b : Bool) (cs : List Constructor) (ss : List ADTSort) : List Id :=
+  let E := tcvSortsIter b cs ss (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
+  if E.all (sortFieldsTcv b cs ss E) then E else []
+
+/-- The types whose values, as Inox types them, are of type-checked closures (`tcv_of_typed`). -/
+abbrev tcvTy := tcvTyC true
+
+/-- `tcvTy` of each type. -/
+abbrev tcvTys := tcvTysC true
+
+/-- The sorts whose fields are of `tcvTy` types. -/
+abbrev tcvSorts := tcvSortsC true
 
 theorem tcvSorts_fields (cs : List Constructor) (ss : List ADTSort) :
-    ∀ s ∈ tcvSorts cs ss, sortFieldsTcv cs ss (tcvSorts cs ss) s = true := by
+    ∀ s ∈ tcvSortsC b cs ss, sortFieldsTcv b cs ss (tcvSortsC b cs ss) s = true := by
   intro s hs
-  unfold tcvSorts at hs ⊢
+  unfold tcvSortsC at hs ⊢
   dsimp only at hs ⊢
   split
   · next h => exact List.all_eq_true.mp h s (by simpa [h] using hs)
@@ -73,68 +85,79 @@ section
 variable {ss : List ADTSort} {E : List Id}
 
 theorem tcvTys_all : ∀ {Ts : List Ty},
-    tcvTys ss E Ts = true ↔ ∀ T ∈ Ts, tcvTy ss E T = true
-  | [] => by simp [tcvTys]
-  | T :: Ts => by simp [tcvTys, tcvTys_all (Ts := Ts)]
+    tcvTysC b ss E Ts = true ↔ ∀ T ∈ Ts, tcvTyC b ss E T = true
+  | [] => by simp [tcvTysC]
+  | T :: Ts => by simp [tcvTysC, tcvTys_all (Ts := Ts)]
 
 mutual
-theorem tcvTy_tsubst {σ : Id → Option Ty} (hσ : ∀ x u, σ x = some u → tcvTy ss E u = true) :
-    ∀ T, tcvTy ss E T = true → tcvTy ss E (Inox.Local.tsubst σ T) = true
+theorem tcvTy_tsubst {σ : Id → Option Ty} (hσ : ∀ x u, σ x = some u → tcvTyC b ss E u = true) :
+    ∀ T, tcvTyC b ss E T = true → tcvTyC b ss E (Inox.Local.tsubst σ T) = true
   | .TypeParameter x, _ => by
     simp only [Inox.Local.tsubst]
     cases h : σ x with
     | none => rfl
     | some u => exact hσ x u h
   | .TupleType Ts, h => by
-    simp only [tcvTy] at h; simp only [Inox.Local.tsubst, tcvTy]; exact tcvTys_tsubsts hσ Ts h
+    simp only [tcvTyC] at h; simp only [Inox.Local.tsubst, tcvTyC]; exact tcvTys_tsubsts hσ Ts h
   | .ADTType s tps, h => by
-    simp only [tcvTy, Bool.and_eq_true] at h
-    simp only [Inox.Local.tsubst, tcvTy, Bool.and_eq_true, Inox.Local.tsubsts_length]
+    simp only [tcvTyC, Bool.and_eq_true] at h
+    simp only [Inox.Local.tsubst, tcvTyC, Bool.and_eq_true, Inox.Local.tsubsts_length]
     exact ⟨h.1, tcvTys_tsubsts hσ tps h.2⟩
   | .RefinementType _ _ _, h => by simpa only [Inox.Local.tsubst] using h
-  | .FunctionType _ _, _ | .PiType _ _, _ => by simp only [Inox.Local.tsubst, tcvTy]
+  | .FunctionType _ _, _ | .PiType _ _, _ => by simp only [Inox.Local.tsubst, tcvTyC]
   | .BVType _ _, h | .FPType _ _, h => by simpa only [Inox.Local.tsubst] using h
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .RoundingModeType, _ => rfl
-  | .PropType, h | .SigmaType _ _, h | .SetType _, h | .BagType _, h | .MapType _ _, h => by
-    simp [tcvTy] at h
+  | .PropType, h | .SigmaType _ _, h => by simp [tcvTyC] at h
+  | .SetType T, h | .BagType T, h => by
+    simp only [tcvTyC, Bool.and_eq_true] at h
+    simp only [Inox.Local.tsubst, tcvTyC, Bool.and_eq_true]
+    exact ⟨h.1, tcvTy_tsubst hσ T h.2⟩
+  | .MapType K V, h => by
+    simp only [tcvTyC, Bool.and_eq_true] at h
+    simp only [Inox.Local.tsubst, tcvTyC, Bool.and_eq_true]
+    exact ⟨h.1, tcvTy_tsubst hσ K h.2.1, tcvTy_tsubst hσ V h.2.2⟩
 theorem tcvTys_tsubsts {σ : Id → Option Ty}
-    (hσ : ∀ x u, σ x = some u → tcvTy ss E u = true) :
-    ∀ Ts, tcvTys ss E Ts = true → tcvTys ss E (Inox.Local.tsubsts σ Ts) = true
+    (hσ : ∀ x u, σ x = some u → tcvTyC b ss E u = true) :
+    ∀ Ts, tcvTysC b ss E Ts = true → tcvTysC b ss E (Inox.Local.tsubsts σ Ts) = true
   | [], _ => rfl
   | T :: Ts, h => by
-    simp only [tcvTys, Bool.and_eq_true] at h
-    simp only [Inox.Local.tsubsts, tcvTys, Bool.and_eq_true]
+    simp only [tcvTysC, Bool.and_eq_true] at h
+    simp only [Inox.Local.tsubsts, tcvTysC, Bool.and_eq_true]
     exact ⟨tcvTy_tsubst hσ T h.1, tcvTys_tsubsts hσ Ts h.2⟩
 end
 
 mutual
-theorem tcvTy_erase : ∀ {T : Ty}, tcvTy ss E T = true → tcvTy ss E (erase T) = true
+theorem tcvTy_erase : ∀ {T : Ty}, tcvTyC b ss E T = true → tcvTyC b ss E (erase T) = true
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h => by simpa [erase] using h
-  | .TupleType Ts, h => by simp only [tcvTy, erase] at h ⊢; exact tcvTys_erase h
+  | .TupleType Ts, h => by simp only [tcvTyC, erase] at h ⊢; exact tcvTys_erase h
   | .ADTType s tps, h => by
-    simp only [tcvTy, erase, Bool.and_eq_true, erase_all_len] at h ⊢; exact ⟨h.1, tcvTys_erase h.2⟩
-  | .RefinementType _ T _, h => by simp only [tcvTy, erase] at h ⊢; exact tcvTy_erase h
-  | .FunctionType _ _, _ | .PiType _ _, _ => by simp only [erase, tcvTy]
-  | .PropType, h | .SigmaType _ _, h | .SetType _, h | .BagType _, h | .MapType _ _, h => by
-    simp [tcvTy] at h
-theorem tcvTys_erase : ∀ {Ts : List Ty}, tcvTys ss E Ts = true →
-    tcvTys ss E (erase_all Ts) = true
+    simp only [tcvTyC, erase, Bool.and_eq_true, erase_all_len] at h ⊢; exact ⟨h.1, tcvTys_erase h.2⟩
+  | .RefinementType _ T _, h => by simp only [tcvTyC, erase] at h ⊢; exact tcvTy_erase h
+  | .FunctionType _ _, _ | .PiType _ _, _ => by simp only [erase, tcvTyC]
+  | .PropType, h | .SigmaType _ _, h => by simp [tcvTyC] at h
+  | .SetType T, h | .BagType T, h => by
+    simp only [tcvTyC, erase, Bool.and_eq_true] at h ⊢; exact ⟨h.1, tcvTy_erase h.2⟩
+  | .MapType K V, h => by
+    simp only [tcvTyC, erase, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, tcvTy_erase h.2.1, tcvTy_erase h.2.2⟩
+theorem tcvTys_erase : ∀ {Ts : List Ty}, tcvTysC b ss E Ts = true →
+    tcvTysC b ss E (erase_all Ts) = true
   | [], _ => rfl
   | T :: Ts, h => by
-    simp only [tcvTys, Bool.and_eq_true] at h
-    simp only [tcvTys, erase_all, Bool.and_eq_true]
+    simp only [tcvTysC, Bool.and_eq_true] at h
+    simp only [tcvTysC, erase_all, Bool.and_eq_true]
     exact ⟨tcvTy_erase h.1, tcvTys_erase h.2⟩
 end
 
 theorem lookup_zip_tcvTy : ∀ {tparams : List Id} {tps : List Ty} {x : Id} {u : Ty},
-    tcvTys ss E tps = true → (tparams.zip tps).lookup x = some u → tcvTy ss E u = true
+    tcvTysC b ss E tps = true → (tparams.zip tps).lookup x = some u → tcvTyC b ss E u = true
   | [], _, _, _, _, h => by simp at h
   | _ :: _, [], _, _, _, h => by simp at h
   | y :: ys, t :: ts, x, u, ht, h => by
-    simp only [tcvTys, Bool.and_eq_true] at ht
+    simp only [tcvTysC, Bool.and_eq_true] at ht
     simp only [List.zip_cons_cons, List.lookup] at h
     split at h
     · cases h; exact ht.1
@@ -167,16 +190,16 @@ structure PartTypes (cs : List Constructor) (ss : List ADTSort) (ok : Ty → Pro
       ∀ T ∈ param_types fs, ok (erase (esubst (fun x => (tparams.zip tps).lookup x) T))
 
 theorem tcvTy_parts (cs : List Constructor) (ss : List ADTSort) :
-    PartTypes cs ss fun T => tcvTy ss (tcvSorts cs ss) T = true where
-  bv h := by simpa [tcvTy] using h
-  fp h := by simpa [tcvTy] using h
-  prop h := by simp [tcvTy] at h
-  tuple h := tcvTys_all.mp (by simpa only [tcvTy] using h)
-  set h := by simp [tcvTy] at h
-  bag h := by simp [tcvTy] at h
-  map h := by simp [tcvTy] at h
+    PartTypes cs ss fun T => tcvTyC b ss (tcvSortsC b cs ss) T = true where
+  bv h := by simpa [tcvTyC] using h
+  fp h := by simpa [tcvTyC] using h
+  prop h := by simp [tcvTyC] at h
+  tuple h := tcvTys_all.mp (by simpa only [tcvTyC] using h)
+  set h := by simp only [tcvTyC, Bool.and_eq_true] at h; exact h.2
+  bag h := by simp only [tcvTyC, Bool.and_eq_true] at h; exact h.2
+  map h := by simp only [tcvTyC, Bool.and_eq_true] at h; exact h.2
   adt h hc hs := by
-    simp only [tcvTy, hs, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+    simp only [tcvTyC, hs, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
     obtain ⟨⟨hE, hl⟩, ha⟩ := h
     refine ⟨hl, fun T hm => ?_⟩
     refine tcvTy_erase (tcvTy_tsubst (fun x u h => lookup_zip_tcvTy ha h) _ (tcvTy_erase ?_))
@@ -726,13 +749,12 @@ decreasing_by all_goals first
   | decreasing_tactic
   | (apply Prod.Lex.left; subst_vars; simp; omega)
 
-/-- `tcv_of_parts` of the types of `tcvTy`, whose values keep no sets, bags or maps outside of
-functions. -/
+/-- `tcv_of_parts` of the types of `tcvTyC`. -/
 theorem tcv_of_typed {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
     (hTW : O.TypingWF (.Program fs cs ss is eqs ft)) (v : Value) (tenv : List TypeBinding)
     (T : Ty) (vars : List Binding)
-    (hT : tcvTy ss (tcvSorts cs ss) (erase (Intended.resolveT tenv T)) = true)
+    (hT : tcvTyC b ss (tcvSortsC b cs ss) (erase (Intended.resolveT tenv T)) = true)
     (h : O.rhsWith (openAns O) (.has_type (.Program fs cs ss is eqs ft) (.Env tenv vars) v T) = true) :
     TCV O (.Program fs cs ss is eqs ft) (erase (Intended.resolveT tenv T)) v :=
   tcv_of_parts hO hTW (tcvTy_parts cs ss) v tenv T vars hT h

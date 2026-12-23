@@ -165,7 +165,7 @@ theorem keyTyF_true {T : Ty} (h : keyTy T = true) : keyTyF true T = true := by
 theorem shB_key {fr : Bool} (bd : Id → Bool) {T : Ty} (hT : keyTyF fr T = true) :
     ShB P fr (fun x => fr || bd x) T := by
   cases T <;>
-    simp only [keyTyF, keyTy, Bool.false_eq_true, Bool.false_and, Bool.true_and, Bool.and_true] at hT <;>
+    simp only [keyTyF, keyTy, Bool.false_eq_true, Bool.true_and, Bool.and_true] at hT <;>
     simp [ShB, shTy, shPrim, hT]
 
 /-- `σ` gives each type parameter of `bd` that `tenv` binds its type, with the type parameters of
@@ -264,6 +264,7 @@ theorem resolve_key {σ : Id → Option Ty} {tenv : List TypeBinding} {fr : Bool
     rw [hO.resolve]
   case TypeParameter x => simp only [(hf hT x).2]
 
+omit hO in
 /-- At types of keys, an environment of `SEn` is one for the type parameters where these may be keys. -/
 theorem sen_key {k : Nat} {σ : Id → Option Ty} {tenv : List TypeBinding} {bd : Id → Bool}
     (hS : SEn P (k + 1) σ tenv bd) {fr : Bool} (hf : FreeKeys fr σ tenv) :
@@ -367,7 +368,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
     ?_ ?_ ?_ ?_ ?_ ?_ _ T (Nat.lt_succ_self _) hT hT
   · -- primitive types
     intro T hp _hT σ tenv w _hS _hf
-    have he : dsubst σ T = T := by cases T <;> simp_all [shPrim, dsubst]
+    have he : dsubst σ T = T := by clear ihn ihk; cases T <;> simp_all only [shPrim, dsubst, Bool.false_eq_true]
     rw [he]
     exact prim_ok S hp _ v
   · -- type parameters
@@ -437,7 +438,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
       simp only [dsubst, hdu]
       refine ⟨.set (tcve_iff.2 fun x h => (hx x h).1) ?_, ?_⟩
       · simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
-        exact ⟨hb, keyTy_distinct hO (keyTyF_key hk) (fun x h => (hx x h).1) hd⟩
+        exact ⟨hb, prims_distinct_of_values hO.toSoundRest hd⟩
       · simp only [noAsmV]
         exact noAsmVs_iff.2 fun x h => (hx x h).2
     all_goals exact ok_false fun _ => rfl
@@ -474,10 +475,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
       simp only [dsubst, hdK]
       refine ⟨.map (tcvm_iff.2 fun a b h => ⟨(hx a b h).1.1, (hx a b h).2.1⟩) hdd.1 ⟨?_, ht⟩, ?_⟩
       · simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
-        refine ⟨hk, keyTy_distinct hO (keyTyF_key hT.1) (fun x hm => ?_) hn⟩
-        rw [map_keys_eq] at hm
-        obtain ⟨⟨a, b⟩, he, rfl⟩ := List.mem_map.mp hm
-        exact (hx a b he).1.1
+        exact ⟨hk, prims_distinct_of_values hO.toSoundRest hn⟩
       · simp only [noAsmV, Bool.and_eq_true]
         exact ⟨noAsmMap_iff.2 fun a b h => ⟨(hx a b h).1.2, (hx a b h).2.2⟩, hdd.2⟩
     all_goals exact ok_false fun _ => rfl

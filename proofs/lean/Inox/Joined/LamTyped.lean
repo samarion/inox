@@ -190,7 +190,7 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     · exact .inl h
     · exact .inr h
   refine typed_lam_of hO hTW h hN
-    (tcvTys_all.mpr fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [tcvTy]) hE1
+    (tcvTys_all.mpr fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [tcvTyC]) hE1
     (by rcases hU' with rfl | rfl <;> rfl)
     (congTys_iff.2 fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [congTy, foTy])
     (by rcases hU' with rfl | rfl <;> simp [congTy, foTy])

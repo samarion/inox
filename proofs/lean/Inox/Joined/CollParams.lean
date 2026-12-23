@@ -418,9 +418,9 @@ omit hO in
 /-- The primitive elements that Inox types are of their type for `OfTy`. -/
 theorem primEl_typed_ofTy (hO : O.Sound) {E : Ty} (hE : primElTy E = true) {v : Value}
     (h : O.has_type R.program (.Env [] vars) v E = true) : OfTy R.ctors R.sorts E v :=
-  ofTy_of_typed hO hTW (P := R.program) (by
+  ofTy_of_typed (b := true) hO hTW (P := R.program) (by
     clear h
-    induction E using primElTy.induct <;> simp_all [primElTy, erase, tcvTy]) h
+    induction E using primElTy.induct <;> simp_all [primElTy, erase, tcvTyC]) h
 
 /-- The sets and maps that Inox types are of their type for `OfTy`. -/
 theorem coll_typed_ofTy : ∀ {T : Ty}, collTy R.funs R.ctors R.sorts T = true → ∀ {v : Value},
