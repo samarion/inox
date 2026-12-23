@@ -169,12 +169,38 @@ def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
   let safe := (freeSigs r).map (·.name)
   markRound R L (equations.length + safe.length + 1) { r with equations, safe }
 
+/-- The Boolean constants of the conjunctions and disjunctions of `t`. -/
+def boolConsts : Eo.Term → List Eo.Term
+  | .Apply (.Apply (.UOp .and) a) b | .Apply (.Apply (.UOp .or) a) b => boolConsts a ++ boolConsts b
+  | t@(.UConst _ .Bool) => [t]
+  | _ => []
+
+/-- Definitions of the failures of the calls that no step unfolds, which the bodies of lambdas have:
+the clause `(=> b (= f g))` of the dispatch of an application to a lambda says that the application
+fails, `f`, where the body of the lambda does, `g`. Where `g` is defined by a failure that nothing
+defines, this is `f`. -/
+def failDefs (r : TermSteps) : List Step :=
+  let consts := r.fresh.map Step.const
+  let defs := r.fresh.filterMap fun st => match st with
+    | .define c rhs | .defineGuarded c _ rhs => some (c, rhs)
+    | _ => none
+  let query : Std.HashSet Nat := r.base.foldl uconsts {}
+  (r.facts.zip r.kinds).foldl (fun acc (t, k, _) => match t with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) f) g) =>
+      if k != "DispatchFailure" || !consts.contains f then acc else
+      match ((defs.lookup g).map boolConsts).getD [] |>.filter fun u =>
+          !consts.contains u && !((constNumber u).any query.contains) && acc.all (·.const != u) with
+      | [u] => acc ++ [.define u f]
+      | _ => acc
+    | _ => acc) []
+
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
 and in an order where each target comes with what it means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
-constants. -/
+constants. The failures that nothing defines have the definitions of `failDefs`. -/
 def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
+  let r : TermSteps := { r with fresh := r.fresh ++ failDefs r }
   let rg : TermSteps := { markSafe R r L with guards := L.guardSyms }
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
