@@ -5524,12 +5524,12 @@ theorem resTyped_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
       exact ⟨hh, fun hr => vk_of_vr_df codesT_plain (sig_plain L R) hCd (fnSort_notRich hfn) hr hh hdf⟩
 
 /-- The function values of a type with a graph are related to their codes by the kind of the graph. -/
-theorem cgFn_vk {O : Oracle} {R : InputRead} {L : Link} (As : List Ty) (B : Ty) (g : Id)
-    (ps : List Param) (b : Expr) (e : Env) (h : L.cgFn R (erase (.FunctionType As B)) = some g) :
+theorem cgFn_vk {O : Oracle} {R : InputRead} {L : Link} (F : Ty) (g : Id)
+    (ps : List Param) (b : Expr) (e : Env) (h : L.cgFn R (erase F) = some g) :
     VK (L.sig R).cmap (codesT O R.program cd) (.code g) (.ClosureV ps b e)
-      (.IntV (cd (.FunctionType As B) (.ClosureV ps b e))) (linkCT O cd R L) := by
+      (.IntV (cd F (.ClosureV ps b e))) (linkCT O cd R L) := by
   obtain ⟨_, hB0, hb0⟩ := codesAt_cd (O := O) (cd := cd) (R := R) (L := L) (h := g)
-    (T := .FunctionType As B) (cgFn_dTy h) (.ClosureV ps b e)
+    (T := F) (cgFn_dTy h) (.ClosureV ps b e)
   exact vk_code_of hB0 hb0
 
 /-- The values of the types that `Link.fnK` gives a kind are of the kind, where Inox types them, or the

@@ -27,9 +27,9 @@ the normal form of its own. -/
 theorem fnK_vk_right (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {O : Oracle} {CT : DCodes}
     {cd : Ty → Value → Int} {τs : List (Id × Id)} {T : Ty} {k : LK} (h : L.fnK R T = some k)
-    (hC : ∀ As B h ps b e, L.cgFn R (erase (.FunctionType As B)) = some h →
+    (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →
       VK (L.sig R).cmap (codesT O R.program cd) (.code h) (.ClosureV ps b e)
-        (.IntV (cd (.FunctionType As B) (.ClosureV ps b e))) CT)
+        (.IntV (cd F (.ClosureV ps b e))) CT)
     {y z : Value} (hy : Rep R.ctors R.sorts T y) (hz : Rep R.ctors R.sorts T z)
     (he : canonD (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T z) =
       canonD (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T y)) :
@@ -38,8 +38,8 @@ theorem fnK_vk_right (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' �
   have hEl := link_elKinds L R
   have hCl := link_clKinds L R
   have hle : ∀ i, (L.sig R).eqSorts i = true → (L.sig R).clSorts i = true := hCl.2.1
-  exact vk_rightD hK hEl.1 (fun k hf => vk_keepsD hK (ElCtors.fo hEl) hf)
-    (fun c s tps ks hks hE => keysFos_of_cl hle (hCl.2.2 _ _ _ _ hks hE)) (fnK_spec h).2.2 _ _ _ _
+  exact vk_rightD hK hEl.1 (fun k hf => vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf)
+    (fun c s tps ks hks hE => keysFos_of_cl hle (hCl.2.2 _ _ _ _ hks hE)) codesT_plain (fnK_spec h).2.2 _ _ _ _
     (fnK_vk hK h hC hy) (fnK_vk hK h hC hz) he.symm
 
 /-- The results that are lowered along their types are lowered to values of the types that Logos has
@@ -57,9 +57,9 @@ variable {O : Oracle} {cd : Ty → Value → Int} {τs : List (Id × Id)}
 equality. -/
 theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {CT : DCodes}
-    (hC : ∀ As B h ps b e, L.cgFn R (erase (.FunctionType As B)) = some h →
+    (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →
       VK (L.sig R).cmap (codesT O R.program cd) (.code h) (.ClosureV ps b e)
-        (.IntV (cd (.FunctionType As B) (.ClosureV ps b e))) CT) :
+        (.IntV (cd F (.ClosureV ps b e))) CT) :
     LowParts O R.program cd (L.sig R).ctors L.τ τs L.μ fun T => ∃ k, L.fnK R T = some k := by
   have mk : ∀ {T k}, L.kfOk R = true → kA L.τ L.kfdom L.nmE (L.cgFn R) T = some k →
       keysFo (L.sig R).eqSorts (L.sig R).clSorts k = true → ∃ k, L.fnK R T = some k :=
@@ -118,7 +118,7 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
         obtain ⟨_, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
         obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
         exact ⟨ks, h2, elKs_foKs (hEl.2 _ _ _ _ h1 he)⟩) _ y A (Nat.lt_succ_self _) hy h1 hf
-    exact (vk_keepsD hK (ElCtors.fo hEl) hf _ _ _ _ (fo ha) (fo hb)
+    exact (vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf _ _ _ _ (fo ha) (fo hb)
       (fnK_vk (τs := τs) hK hk' hC ha) (fnK_vk (τs := τs) hK hk' hC hb)).symm
   case adt =>
     rintro s tps ⟨k, h⟩ c Fs hF
@@ -149,16 +149,19 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
     exact erase_fieldsAt (kindsF_link hk) hd hc hs
   case prop => rintro ⟨k, h⟩; simpa [kA] using (fnK_spec h).2.1
   case bag => rintro A ⟨k, h⟩; simpa [kA] using (fnK_spec h).2.1
-  case sigma => rintro ps B ⟨k, h⟩; simpa [kA] using (fnK_spec h).2.1
+  case sigma =>
+    rintro ps B ⟨k, h⟩
+    obtain ⟨hk, h1, h2⟩ := fnK_spec h
+    exact mk hk (by rwa [kA_sigma] at h1) h2
 
 /-- **The values of one class at a type with a kind have lowerings of one normal form**, whatever
 sets, maps and datatypes of function values the type has inside. -/
 theorem fnK_csame (hCC : ClassCd O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {CT : DCodes}
-    (hC : ∀ As B h ps b e, L.cgFn R (erase (.FunctionType As B)) = some h →
+    (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →
       VK (L.sig R).cmap (codesT O R.program cd) (.code h) (.ClosureV ps b e)
-        (.IntV (cd (.FunctionType As B) (.ClosureV ps b e))) CT)
+        (.IntV (cd F (.ClosureV ps b e))) CT)
     {T : Ty} {k : LK} (h : L.fnK R T = some k) {a b : Value} (hab : CSame O R.program (erase T) a b) :
     canonD (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T a) =
       canonD (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T b) := by
@@ -168,7 +171,8 @@ theorem fnK_csame (hCC : ClassCd O R.program cd)
   cases T <;> simp only [isArrow, Bool.false_eq_true] at ha
   · refine hF _ _ a b ?_ hs
     rw [← erase, erase_erase]
-  · simpa [kA] using (fnK_spec h).2.1
+  · refine hF _ _ a b ?_ hs
+    rw [← erase, erase_erase]
 end
 
 end Inox.Joined

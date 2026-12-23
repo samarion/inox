@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.ClassLower
 import Inox.Joined.LowAll
+import Inox.Joined.LowKinds
 
 /-!
 # Values of one class are lowered to one value
@@ -47,7 +48,7 @@ structure LowParts (O : Oracle) (P : Program) (cd : Ty → Value → Int)
         erase_all (fieldsAt (pCs P) (pSs P) s tps c) = erase_all Fs
   prop : ¬ G .PropType
   bag : ∀ {A}, ¬ G (.BagType A)
-  sigma : ∀ {ps B}, ¬ G (.SigmaType ps B)
+  sigma : ∀ {ps B}, G (.SigmaType ps B) → G (.TupleType (param_types ps ++ [B]))
 
 /-! ## Collections of values that are lowered alike -/
 
@@ -154,9 +155,11 @@ theorem lowEq_adt {s c : Id} {tps t t' : List Ty} {xs ys : List Value}
     LowEq P cd Kc τ τs M (.ADTType s tps) (.ADTV c t xs) (.ADTV c t' ys) := by
   simp only [LowEq, lowA, canonD, h]
 
-/-- The refinements around a type don't change how its values are lowered. -/
+/-- The refinements around a type don't change how its values are lowered, and those of a dependent
+tuple are lowered as those of the tuple of its components. -/
 theorem lowEq_bare {G : Ty → Prop} (hG : LowParts O P cd Kc τ τs M G) : ∀ {T : Ty}, G T →
-    ∃ U, G U ∧ erase U = erase T ∧ (∀ x V p, U ≠ .RefinementType x V p) ∧
+    ∃ U, G U ∧ erase U = erase T ∧
+      ((∀ x V p, U ≠ .RefinementType x V p) ∧ ∀ ps V, U ≠ .SigmaType ps V) ∧
       ∀ a b, LowEq P cd Kc τ τs M U a b → LowEq P cd Kc τ τs M T a b
   | .RefinementType _ T _, h => by
     obtain ⟨U, h1, h2, h3, h4⟩ := lowEq_bare hG (hG.refine h)
@@ -165,8 +168,11 @@ theorem lowEq_bare {G : Ty → Prop} (hG : LowParts O P cd Kc τ τs M G) : ∀ 
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
   | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
   | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h
-  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h =>
-    ⟨_, h, rfl, fun _ _ _ => by simp, fun _ _ h => h⟩
+  | .PropType, h | .PiType _ _, h =>
+    ⟨_, h, rfl, ⟨fun _ _ _ => by simp, fun _ _ => by simp⟩, fun _ _ h => h⟩
+  | .SigmaType ps U, h =>
+    ⟨_, hG.sigma h, erase_bareTy (.SigmaType ps U), ⟨fun _ _ _ => by simp, fun _ _ => by simp⟩,
+      fun a b h => by simpa only [LowEq, lowA_sigma] using h⟩
 
 end Parts
 
@@ -217,7 +223,7 @@ theorem lowEq_of_canonD : ∀ (n : Nat) {T : Ty} {a b : Value}, sizeOf a < n →
     have prim : NoColl a → a = b := fun hN =>
       eq_of_canonD_noColl a b (erase U) hN (tcv_valTy ha) (tcv_valTy hb) h
     cases U with
-    | RefinementType x V p => exact absurd rfl (hne x V p)
+    | RefinementType x V p => exact absurd rfl (hne.1 x V p)
     | TupleType Ts =>
       simp only [erase] at ha hb
       obtain ⟨xs, rfl, hx⟩ := tcv_tuple ha
@@ -264,7 +270,7 @@ theorem lowEq_of_canonD : ∀ (n : Nat) {T : Ty} {a b : Value}, sizeOf a < n →
         omega
     | PropType => exact absurd hU hG.prop
     | BagType => exact absurd hU hG.bag
-    | «SigmaType» => exact absurd hU hG.sigma
+    | «SigmaType» => exact absurd rfl (hne.2 _ _)
     | FunctionType | «PiType» =>
       simp only [erase] at ha
       obtain ⟨_, _, _, rfl⟩ := tcv_closure ha
@@ -289,7 +295,7 @@ theorem lowEq_fn (hF : ∀ T a b, isArrow T = true → G T → CStep O P (erase 
   | FunctionType | «PiType» =>
     simp only [LowEq, lowA]
     rw [hF _ _ _ rfl hU (he' ▸ h)]
-  | RefinementType => exact absurd rfl (hne _ _ _)
+  | RefinementType => exact absurd rfl (hne.1 _ _ _)
   | _ => simp only [erase, reduceCtorEq] at he'
 
 omit hG in
@@ -443,7 +449,7 @@ theorem lowEq_of_ev
     rw [← he] at ha hb
     clear hs hT he
     cases U with
-    | RefinementType x V p => exact absurd rfl (hne x V p)
+    | RefinementType x V p => exact absurd rfl (hne.1 x V p)
     | TupleType Ts =>
       simp only [erase] at ha hb
       obtain ⟨xs, rfl, -⟩ := tcv_tuple ha.tcv
@@ -502,7 +508,7 @@ theorem lowEq_of_ev
         lowEq_of_ev hF n (by omega) hB (hx _ _ h1).2 (hy _ _ h2).2 e2⟩
     | PropType => exact absurd hU hG.prop
     | BagType => exact absurd hU hG.bag
-    | «SigmaType» => exact absurd hU hG.sigma
+    | «SigmaType» => exact absurd rfl (hne.2 _ _)
     | FunctionType | «PiType» =>
       have ha' := ha.tcv
       have hb' := hb.tcv
@@ -548,8 +554,8 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
     | TupleType =>
       simp only [erase, Ty.TupleType.injEq] at he'
       exact lowEq_tuple (lowEq_of_trlq h hl hW (hG.tuple hU) he' (selfT_tuple ha) (selfT_tuple hb))
-    | RefinementType => exact absurd rfl (hne _ _ _)
-    | «SigmaType» => exact absurd hU hG.sigma
+    | RefinementType => exact absurd rfl (hne.1 _ _ _)
+    | «SigmaType» => exact absurd rfl (hne.2 _ _)
     | _ => simp only [erase, reduceCtorEq] at he'
   | _, _, _, _, _, .adt hF1 h _ _, hl, hW, _, hT, he, ha, hb => by
     obtain ⟨U, hU, he', hne, hs⟩ := lowEq_bare hG hT
@@ -561,7 +567,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
       obtain ⟨rfl, he'⟩ := he'
       obtain ⟨h1, h2⟩ := hG.adt hU _ _ (he' ▸ hF1)
       exact lowEq_adt (lowEq_of_trlq h hl hW h1 h2 (selfT_adt hF1 ha) (selfT_adt hF1 hb))
-    | RefinementType => exact absurd rfl (hne _ _ _)
+    | RefinementType => exact absurd rfl (hne.1 _ _ _)
     | _ => simp only [erase, reduceCtorEq] at he'
   | _, _, _, _, _, .fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg, hl, hW, _, hT, he, ha, hb =>
     lowEq_fnq hG hF hT he hf hg hW hl (.fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg) ha hb
@@ -576,14 +582,14 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
     rw [he] at he'
     cases U with
     | PropType => exact absurd hU hG.prop
-    | RefinementType => exact absurd rfl (hne _ _ _)
+    | RefinementType => exact absurd rfl (hne.1 _ _ _)
     | _ => simp only [erase, reduceCtorEq] at he'
   | _, _, _, _, _, .bag (hsd := _) _, _, _, _, hT, he, _, _ => by
     obtain ⟨U, hU, he', hne, -⟩ := lowEq_bare hG hT
     rw [he] at he'
     cases U with
     | BagType => exact absurd hU hG.bag
-    | RefinementType => exact absurd rfl (hne _ _ _)
+    | RefinementType => exact absurd rfl (hne.1 _ _ _)
     | _ => simp only [erase, reduceCtorEq] at he'
   | _, _, _, _, _, .set (xs := xs) (ys := ys) h _, hl, hW, _, hT, he, ha, hb => by
     obtain ⟨U, hU, he', hne, hs⟩ := lowEq_bare hG hT
@@ -601,7 +607,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
         fun y hy => let ⟨x, hm⟩ := z2 y hy
           have hx := (List.of_mem_zip hm).1
           ⟨x, hx, ih x y hm (selfT_mem ha x hx) (selfT_mem hb y hy)⟩
-    | RefinementType => exact absurd rfl (hne _ _ _)
+    | RefinementType => exact absurd rfl (hne.1 _ _ _)
     | _ => simp only [erase, reduceCtorEq] at he'
   | _, _, _, _, _, .setS (xs := xs) (ys := ys) _ _ _ h hm _, hl, hW, _, hT, he, ha, hb => by
     obtain ⟨U, hU, he', hne, hs⟩ := lowEq_bare hG hT
@@ -617,7 +623,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
             (he' ▸ (selfT_mem ha x hx).tcv) (he' ▸ (selfT_mem hb y hy).tcv) h.1
       exact lowEq_set (fun x hx => let ⟨y, hy, h⟩ := hm.1 x hx; ⟨y, hy, key x hx y hy h⟩)
         fun y hy => let ⟨x, hx, h⟩ := hm.2 y hy; ⟨x, hx, key x hx y hy h⟩
-    | RefinementType => exact absurd rfl (hne _ _ _)
+    | RefinementType => exact absurd rfl (hne.1 _ _ _)
     | _ => simp only [erase, reduceCtorEq] at he'
   | _, _, _, _, _, .map (d := d) (d' := d') h hd _, hl, hW, _, hT, he, ha, hb => by
     obtain ⟨U, hU, he', hne, hs⟩ := lowEq_bare hG hT
@@ -631,7 +637,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
       have h := lowEq_of_trmq h hl hW hA e1 hB e2 (e1 ▸ hk) (selfT_map ha).1 (selfT_map hb).1
       exact lowEq_lookups hG hU e1 e2 ha hb (fun h1 h2 => lowEq_of_trq hd hl hW hB e2 h1 h2)
         fun κ h0 _ _ => lowEq_lookupK κ h0 h
-    | RefinementType => exact absurd rfl (hne _ _ _)
+    | RefinementType => exact absurd rfl (hne.1 _ _ _)
     | _ => simp only [erase, reduceCtorEq] at he'
   | _, _, _, _, _, .mapS _ h hd _, hl, hW, _, hT, he, ha, hb => by
     obtain ⟨U, hU, he', hne, hs⟩ := lowEq_bare hG hT
@@ -644,7 +650,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
       obtain ⟨e1, e2⟩ := he'
       exact lowEq_lookups hG hU e1 e2 ha hb (fun h1 h2 => lowEq_of_trq hd hl hW hB e2 h1 h2)
         fun κ h0 h1 h2 => lowEq_of_trcq (h κ) hl hW hB e2 h0 h1 h2
-    | RefinementType => exact absurd rfl (hne _ _ _)
+    | RefinementType => exact absurd rfl (hne.1 _ _ _)
     | _ => simp only [erase, reduceCtorEq] at he'
 /-- `lowEq_of_trq` position by position. -/
 theorem lowEq_of_trlq : ∀ {Ws : Oracle → Prop} {l : Leaf} {Ts' : List Ty} {xs ys : List Value},
