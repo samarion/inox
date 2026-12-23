@@ -101,8 +101,9 @@ The solver assumes the typing of the variables of the input. That of a set names
 the set of the others, by variables that the input doesn't have, and that of other types is a call of a
 function that nothing defines. The link leaves these out of the constraint (`dropTypings`,
 `Joined/SetUnfold.lean`): the element and the rest have the values that they have in what the set of the
-input is lowered to, and these functions hold of every value. An element of a type of a quotient is then
-its own class (`ownClass_set`, `Joined/QuotClasses.lean`).
+input is lowered to, and these functions hold of every value. The set may be a field of a variable, or a
+component of a tuple in one (`partV_spec`), under constructors that are the only ones of their datatypes. An
+element of a type of a quotient is then its own class (`ownClass_part`, `Joined/QuotClasses.lean`).
 The solver unfolds these typings further, and `setX` (`Certify/SetClauses.lean`) gives the clauses that
 these steps follow from. The quotients inside of the fields of a variable, at any depth, are their own
 classes too (`quotClasses_parts`, `Certify/PartLink.lean`), and `partX` (`Certify/PartClauses.lean`) gives the
