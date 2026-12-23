@@ -571,7 +571,7 @@ theorem binLit_binOf (w : Nat) (v : Int) (h0 : 0 ≤ v) (h1 : v < 2 ^ w) :
     fold_bits, hv, hx]
   congr 2; omega
 
-theorem fp_bits (v : Int) (e m : Nat) (h0 : 0 ≤ v) :
+theorem fp_bits (v : Int) (e m : Nat) (_h0 : 0 ≤ v) :
     ((v / 2 ^ (e + m)) * 2 ^ e + v / 2 ^ m % 2 ^ e) * 2 ^ m + v % 2 ^ m = v := by
   have h1 : v / 2 ^ (e + m) = v / 2 ^ m / 2 ^ e := by
     rw [Int.ediv_ediv_of_nonneg (Int.pow_nonneg (by decide)), ← Int.pow_add, Nat.add_comm]
@@ -735,1056 +735,128 @@ theorem readIte_plain (rd : Sexp → Except String Expr) (e i a b : Sexp)
   · rw [h2 _ _ rfl]; rfl
   · rfl
 
-theorem fuel_succ {n k : Nat} (h : k < n) : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-
 mutual
-theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), ExprOk N c e →
-    printExpr N e = some s → sizeOf e < n → readExpr c n s = .ok (readBack N c e)
-  | .StringLength a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.StringLength.sizeOf_spec] at hn
-    rw [read_StringLength, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .BVNot a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BVNot.sizeOf_spec] at hn
-    rw [read_BVNot, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .FPUMinus a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPUMinus.sizeOf_spec] at hn
-    rw [read_FPUMinus, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .FPAbs a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPAbs.sizeOf_spec] at hn
-    rw [read_FPAbs, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .FPToReal a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPToReal.sizeOf_spec] at hn
-    rw [read_FPToReal, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .FPIsZero a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPIsZero.sizeOf_spec] at hn
-    rw [read_FPIsZero, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .FPIsInfinite a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPIsInfinite.sizeOf_spec] at hn
-    rw [read_FPIsInfinite, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .FPIsNaN a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPIsNaN.sizeOf_spec] at hn
-    rw [read_FPIsNaN, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .FPIsNegative a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPIsNegative.sizeOf_spec] at hn
-    rw [read_FPIsNegative, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .FPIsPositive a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPIsPositive.sizeOf_spec] at hn
-    rw [read_FPIsPositive, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .FPIsNormal a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPIsNormal.sizeOf_spec] at hn
-    rw [read_FPIsNormal, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .FPIsSubnormal a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPIsSubnormal.sizeOf_spec] at hn
-    rw [read_FPIsSubnormal, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .BVUnsignedToSigned a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BVUnsignedToSigned.sizeOf_spec] at hn
-    rw [read_BVUnsignedToSigned, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .BVSignedToUnsigned a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BVSignedToUnsigned.sizeOf_spec] at hn
-    rw [read_BVSignedToUnsigned, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .StringConcat a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.StringConcat.sizeOf_spec] at hn
-    rw [read_StringConcat, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .BVAnd a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BVAnd.sizeOf_spec] at hn
-    rw [read_BVAnd, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .BVOr a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BVOr.sizeOf_spec] at hn
-    rw [read_BVOr, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .BVXor a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BVXor.sizeOf_spec] at hn
-    rw [read_BVXor, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .BVShiftLeft a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BVShiftLeft.sizeOf_spec] at hn
-    rw [read_BVShiftLeft, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .BVAShiftRight a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BVAShiftRight.sizeOf_spec] at hn
-    rw [read_BVAShiftRight, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .BVLShiftRight a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BVLShiftRight.sizeOf_spec] at hn
-    rw [read_BVLShiftRight, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .FPEquals a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPEquals.sizeOf_spec] at hn
-    rw [read_FPEquals, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .FPLessThan a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPLessThan.sizeOf_spec] at hn
-    rw [read_FPLessThan, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .FPGreaterThan a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPGreaterThan.sizeOf_spec] at hn
-    rw [read_FPGreaterThan, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .FPLessEquals a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPLessEquals.sizeOf_spec] at hn
-    rw [read_FPLessEquals, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .FPGreaterEquals a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPGreaterEquals.sizeOf_spec] at hn
-    rw [read_FPGreaterEquals, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .FPMax a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPMax.sizeOf_spec] at hn
-    rw [read_FPMax, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .FPMin a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPMin.sizeOf_spec] at hn
-    rw [read_FPMin, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .FPRound a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPRound.sizeOf_spec] at hn
-    rw [read_FPRound, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .Sqrt a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.Sqrt.sizeOf_spec] at hn
-    rw [read_Sqrt, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .MapApply a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.MapApply.sizeOf_spec] at hn
-    rw [read_MapApply, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .SetAdd a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.SetAdd.sizeOf_spec] at hn
-    rw [read_SetAdd, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .ElementOfSet a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.ElementOfSet.sizeOf_spec] at hn
-    rw [read_ElementOfSet, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .SubsetOf a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.SubsetOf.sizeOf_spec] at hn
-    rw [read_SubsetOf, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .SetUnion a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.SetUnion.sizeOf_spec] at hn
-    rw [read_SetUnion, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .SetIntersection a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.SetIntersection.sizeOf_spec] at hn
-    rw [read_SetIntersection, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .SetDifference a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.SetDifference.sizeOf_spec] at hn
-    rw [read_SetDifference, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .BagAdd a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BagAdd.sizeOf_spec] at hn
-    rw [read_BagAdd, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .MultiplicityInBag a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.MultiplicityInBag.sizeOf_spec] at hn
-    rw [read_MultiplicityInBag, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .BagUnion a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BagUnion.sizeOf_spec] at hn
-    rw [read_BagUnion, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .BagIntersection a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BagIntersection.sizeOf_spec] at hn
-    rw [read_BagIntersection, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .BagDifference a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BagDifference.sizeOf_spec] at hn
-    rw [read_BagDifference, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .SubString a b d, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> rcases hsd : printExpr N d with _ | sd <;> simp [printExpr, hsa, hsb, hsd] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.SubString.sizeOf_spec] at hn
-    rw [read_SubString, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2.1 hsb (by omega), read_print N c d sd m hok.2.2 hsd (by omega)]
-    rfl
-  | .FPAdd a b d, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> rcases hsd : printExpr N d with _ | sd <;> simp [printExpr, hsa, hsb, hsd] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPAdd.sizeOf_spec] at hn
-    rw [read_FPAdd, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2.1 hsb (by omega), read_print N c d sd m hok.2.2 hsd (by omega)]
-    rfl
-  | .FPSub a b d, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> rcases hsd : printExpr N d with _ | sd <;> simp [printExpr, hsa, hsb, hsd] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPSub.sizeOf_spec] at hn
-    rw [read_FPSub, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2.1 hsb (by omega), read_print N c d sd m hok.2.2 hsd (by omega)]
-    rfl
-  | .FPMul a b d, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> rcases hsd : printExpr N d with _ | sd <;> simp [printExpr, hsa, hsb, hsd] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPMul.sizeOf_spec] at hn
-    rw [read_FPMul, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2.1 hsb (by omega), read_print N c d sd m hok.2.2 hsd (by omega)]
-    rfl
-  | .FPDiv a b d, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> rcases hsd : printExpr N d with _ | sd <;> simp [printExpr, hsa, hsb, hsd] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPDiv.sizeOf_spec] at hn
-    rw [read_FPDiv, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2.1 hsb (by omega), read_print N c d sd m hok.2.2 hsd (by omega)]
-    rfl
-  | .MapUpdated a b d, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> rcases hsd : printExpr N d with _ | sd <;> simp [printExpr, hsa, hsb, hsd] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.MapUpdated.sizeOf_spec] at hn
-    rw [read_MapUpdated, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2.1 hsb (by omega), read_print N c d sd m hok.2.2 hsd (by omega)]
-    rfl
-  | .MapMerge a b d, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> rcases hsd : printExpr N d with _ | sd <;> simp [printExpr, hsa, hsb, hsd] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.MapMerge.sizeOf_spec] at hn
-    rw [read_MapMerge, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2.1 hsb (by omega), read_print N c d sd m hok.2.2 hsd (by omega)]
-    rfl
-  | .FPFMA a b d f, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> rcases hsd : printExpr N d with _ | sd <;> rcases hsf : printExpr N f with _ | sf <;> simp [printExpr, hsa, hsb, hsd, hsf] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPFMA.sizeOf_spec] at hn
-    rw [read_FPFMA, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2.1 hsb (by omega), read_print N c d sd m hok.2.2.1 hsd (by omega), read_print N c f sf m hok.2.2.2 hsf (by omega)]
-    rfl
-  | .ExtElementOfSet a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.ExtElementOfSet.sizeOf_spec] at hn
-    rw [read_ElementOfSet, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .ExtSubsetOf a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.ExtSubsetOf.sizeOf_spec] at hn
-    rw [read_SubsetOf, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .Minus a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    simp only [Expr.Minus.sizeOf_spec] at hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;>
-      simp [printExpr, hsa, hsb] at hp
-    have ia := read_print N c a sa m hok.1 hsa (by omega)
-    have ib := read_print N c b sb m hok.2 hsb (by omega)
-    rw [Option.bind_eq_some_iff] at hp
-    obtain ⟨h, hh, hp⟩ := hp
-    simp only [Option.some.injEq] at hp; subst hp
-    simp only [arith] at hh
-    split at hh <;> simp at hh <;> subst hh <;> first | (rw [read_op_minus, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvsub, ia, ib]; simp only [readBack, *]; rfl)
-  | .UMinus a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    simp only [Expr.UMinus.sizeOf_spec] at hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    have ia := read_print N c a sa m hok hsa (by omega)
-    rw [Option.bind_eq_some_iff] at hp
-    obtain ⟨h, hh, hp⟩ := hp
-    simp only [Option.some.injEq] at hp; subst hp
-    simp only [arith] at hh
-    split at hh <;> simp at hh <;> subst hh <;> first | (rw [read_op_neg, ia]; simp only [readBack, *]; rfl) | (rw [read_op_bvneg, ia]; simp only [readBack, *]; rfl)
-  | .Division a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    simp only [Expr.Division.sizeOf_spec] at hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;>
-      simp [printExpr, hsa, hsb] at hp
-    have ia := read_print N c a sa m hok.1 hsa (by omega)
-    have ib := read_print N c b sb m hok.2.1 hsb (by omega)
-    rw [Option.bind_eq_some_iff] at hp
-    obtain ⟨h, hh, hp⟩ := hp
-    simp only [Option.some.injEq] at hp; subst hp
-    simp only [arith] at hh
-    split at hh <;> simp at hh <;> subst hh <;> first | (rw [read_op_slash, readDivision_none (hok.2.2 _ _ hsa hsb), ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_div, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvsdiv, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvudiv, ia, ib]; simp only [readBack, *]; rfl)
-  | .Remainder a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    simp only [Expr.Remainder.sizeOf_spec] at hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;>
-      simp [printExpr, hsa, hsb] at hp
-    have ia := read_print N c a sa m hok.1 hsa (by omega)
-    have ib := read_print N c b sb m hok.2 hsb (by omega)
-    rw [Option.bind_eq_some_iff] at hp
-    obtain ⟨h, hh, hp⟩ := hp
-    simp only [Option.some.injEq] at hp; subst hp
-    simp only [arith] at hh
-    split at hh <;> simp at hh <;> subst hh <;> first | (rw [read_op_mod, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvsrem, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvurem, ia, ib]; simp only [readBack, *]; rfl)
-  | .Modulo a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    simp only [Expr.Modulo.sizeOf_spec] at hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;>
-      simp [printExpr, hsa, hsb] at hp
-    have ia := read_print N c a sa m hok.1 hsa (by omega)
-    have ib := read_print N c b sb m hok.2 hsb (by omega)
-    rw [Option.bind_eq_some_iff] at hp
-    obtain ⟨h, hh, hp⟩ := hp
-    simp only [Option.some.injEq] at hp; subst hp
-    simp only [arith] at hh
-    split at hh <;> simp at hh <;> subst hh <;> first | (rw [read_op_mod, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvsmod, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvurem, ia, ib]; simp only [readBack, *]; rfl)
-  | .LessThan a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    simp only [Expr.LessThan.sizeOf_spec] at hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;>
-      simp [printExpr, hsa, hsb] at hp
-    have ia := read_print N c a sa m hok.1 hsa (by omega)
-    have ib := read_print N c b sb m hok.2 hsb (by omega)
-    rw [Option.bind_eq_some_iff] at hp
-    obtain ⟨h, hh, hp⟩ := hp
-    simp only [Option.some.injEq] at hp; subst hp
-    simp only [arith] at hh
-    split at hh <;> simp at hh <;> subst hh <;> first | (rw [read_op_lt, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvslt, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvult, ia, ib]; simp only [readBack, *]; rfl)
-  | .GreaterThan a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    simp only [Expr.GreaterThan.sizeOf_spec] at hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;>
-      simp [printExpr, hsa, hsb] at hp
-    have ia := read_print N c a sa m hok.1 hsa (by omega)
-    have ib := read_print N c b sb m hok.2 hsb (by omega)
-    rw [Option.bind_eq_some_iff] at hp
-    obtain ⟨h, hh, hp⟩ := hp
-    simp only [Option.some.injEq] at hp; subst hp
-    simp only [arith] at hh
-    split at hh <;> simp at hh <;> subst hh <;> first | (rw [read_op_gt, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvsgt, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvugt, ia, ib]; simp only [readBack, *]; rfl)
-  | .LessEquals a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    simp only [Expr.LessEquals.sizeOf_spec] at hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;>
-      simp [printExpr, hsa, hsb] at hp
-    have ia := read_print N c a sa m hok.1 hsa (by omega)
-    have ib := read_print N c b sb m hok.2 hsb (by omega)
-    rw [Option.bind_eq_some_iff] at hp
-    obtain ⟨h, hh, hp⟩ := hp
-    simp only [Option.some.injEq] at hp; subst hp
-    simp only [arith] at hh
-    split at hh <;> simp at hh <;> subst hh <;> first | (rw [read_op_le, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvsle, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvule, ia, ib]; simp only [readBack, *]; rfl)
-  | .GreaterEquals a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    simp only [Expr.GreaterEquals.sizeOf_spec] at hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;>
-      simp [printExpr, hsa, hsb] at hp
-    have ia := read_print N c a sa m hok.1 hsa (by omega)
-    have ib := read_print N c b sb m hok.2 hsb (by omega)
-    rw [Option.bind_eq_some_iff] at hp
-    obtain ⟨h, hh, hp⟩ := hp
-    simp only [Option.some.injEq] at hp; subst hp
-    simp only [arith] at hh
-    split at hh <;> simp at hh <;> subst hh <;> first | (rw [read_op_ge, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvsge, ia, ib]; simp only [readBack, *]; rfl) | (rw [read_op_bvuge, ia, ib]; simp only [readBack, *]; rfl)
-  | .Assume a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.Assume.sizeOf_spec] at hn
-    rw [read_assume, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .PropAssume a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.PropAssume.sizeOf_spec] at hn
-    rw [read_assume, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .Equals a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.Equals.sizeOf_spec] at hn
-    rw [read_eq, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .PropEquals a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.PropEquals.sizeOf_spec] at hn
-    rw [read_eq, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .ExtEquals a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.ExtEquals.sizeOf_spec] at hn
-    rw [read_eq, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .Implies a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.Implies.sizeOf_spec] at hn
-    rw [read_implies, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .PropImplies a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.PropImplies.sizeOf_spec] at hn
-    rw [read_implies, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .Not a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.Not.sizeOf_spec] at hn
-    rw [read_not, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .PropNot a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.PropNot.sizeOf_spec] at hn
-    rw [read_not, read_print N c a sa m hok hsa (by omega)]
-    rfl
-  | .And es, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hss : printExprs N es with _ | ss <;> simp [printExpr, hss] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.And.sizeOf_spec] at hn
-    rw [read_and, read_prints N c es ss m hok hss (by omega)]
-    rfl
-  | .PropAnd es, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hss : printExprs N es with _ | ss <;> simp [printExpr, hss] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.PropAnd.sizeOf_spec] at hn
-    rw [read_and, read_prints N c es ss m hok hss (by omega)]
-    rfl
-  | .Or es, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hss : printExprs N es with _ | ss <;> simp [printExpr, hss] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.Or.sizeOf_spec] at hn
-    rw [read_or, read_prints N c es ss m hok hss (by omega)]
-    rfl
-  | .PropOr es, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hss : printExprs N es with _ | ss <;> simp [printExpr, hss] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.PropOr.sizeOf_spec] at hn
-    rw [read_or, read_prints N c es ss m hok hss (by omega)]
-    rfl
-  | .Error, s, n, _, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    rw [read_error]; rfl
-  | .BVNarrowingCast a w, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.BVNarrowingCast.sizeOf_spec] at hn
-    rw [num, num, repr_zero, read_extract, numeral_repr]
-    simp only
-    rw [read_print N c a sa m hok.1 hsa (by omega)]
-    show Except.ok (Expr.BVNarrowingCast _ _) = _
-    simp only [readBack]
-    congr 2; omega
-  | .IntToBV w sg a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.IntToBV.sizeOf_spec] at hn
-    have hw : ((w.toNat : Nat) : Int) = w := by omega
-    cases sg
-    · have h1 : sizeOf false = 1 := rfl
-      obtain ⟨m', rfl⟩ := fuel_succ (show 0 < m by omega)
-      simp only [Bool.false_eq_true, ite_false]
-      rw [read_unsigned, num, read_int2bv, numeral_repr]
-      simp only
-      rw [read_print N c a sa m' hok.1 hsa (by omega), hw]
-      rfl
-    · simp only [ite_true]
-      rw [num, read_int2bv, numeral_repr]
-      simp only
-      rw [read_print N c a sa m hok.1 hsa (by omega), hw]
-      rfl
-  | .FPFromBinary ne ns a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsa : printExpr N a with _ | sa <;> simp [printExpr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPFromBinary.sizeOf_spec] at hn
-    rw [num, num, read_to_fp1, numeral_repr, numeral_repr]
-    simp only
-    rw [read_print N c a sa m hok.1 hsa (by omega), Int.toNat_of_nonneg hok.2.1,
-      Int.toNat_of_nonneg hok.2.2]
-    rfl
-  | .FPCast ne ns r a, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsr : printExpr N r with _ | sr <;> rcases hsa : printExpr N a with _ | sa <;>
-      simp [printExpr, hsr, hsa] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.FPCast.sizeOf_spec] at hn
-    have ir := read_print N c r sr m hok.1 hsr (by omega)
-    have ia := read_print N c a sa m hok.2.1 hsa (by omega)
-    split
-    · rw [num, num, read_to_fp_unsigned, numeral_repr, numeral_repr]
-      simp only
-      rw [ir, ia, Int.toNat_of_nonneg hok.2.2.1, Int.toNat_of_nonneg hok.2.2.2]
-      rfl
-    · rw [num, num, read_to_fp2, numeral_repr, numeral_repr]
-      simp only
-      rw [ir, ia, Int.toNat_of_nonneg hok.2.2.1, Int.toNat_of_nonneg hok.2.2.2]
-      rfl
-  | .Tuple es, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hss : printExprs N es with _ | ss <;> simp [printExpr, hss] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.Tuple.sizeOf_spec] at hn
-    rw [read_tuple, read_prints N c es ss m hok hss (by omega)]
-    rfl
-  | .TupleSelect t i, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hst : printExpr N t with _ | st <;> simp [printExpr, hst] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.TupleSelect.sizeOf_spec] at hn
-    rw [num, read_tuple_select, toNat!_repr, read_print N c t st m hok.1 hst (by omega)]
-    show Except.ok (Expr.TupleSelect _ _) = _
-    simp only [readBack]
-    congr 2; omega
-  | .IsConstructor e k, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hse : printExpr N e with _ | se <;> simp [printExpr, hse] at hp
-    simp only [ExprOk] at hok
-    simp only [Expr.IsConstructor.sizeOf_spec] at hn
-    have ie := read_print N c e se m hok.1 hse (by omega)
-    split at hp <;> (simp at hp; subst hp)
-    · rw [keyed, appOrAtom.eq_2 _ _ (by simp), read_is_keyed, ie, hok.2]; rfl
-    · rw [read_is, ie, hok.2]; rfl
-  | .Application f as, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsf : printExpr N f with _ | sf <;> rcases hss : printExprs N as with _ | ss <;>
-      simp [printExpr, hsf, hss] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.Application.sizeOf_spec] at hn
-    rw [read_app, read_print N c f sf m hok.1 hsf (by omega),
-      read_prints N c as ss m hok.2 hss (by omega)]
-    rfl
-  | .Let x v b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsv : printExpr N v with _ | sv <;> rcases hsb : printExpr N b with _ | sb <;>
-      simp [printExpr, hsv, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.Let.sizeOf_spec] at hn
-    rw [read_let, hok.2.2 sb hsb]
-    simp only
-    rw [read_print N c v sv m hok.1 hsv (by omega), read_print N c b sb m hok.2.1 hsb (by omega)]
-    rfl
-  | .Variable x, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    rw [read_var c m x hok]; rfl
-  | .BooleanLiteral b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    cases b <;> (rw [read_atom]; simp [String.all_bool_eq, readBack])
-  | .UnitLiteral, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    rw [read_atom]; simp [String.all_bool_eq, readBack]
-  | .RoundNearestTiesToEven, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    rw [read_atom]; simp [String.all_bool_eq, readBack, strChars, roundingMode]
-  | .RoundNearestTiesToAway, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    rw [read_atom]; simp [String.all_bool_eq, readBack, strChars, roundingMode]
-  | .RoundTowardPositive, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    rw [read_atom]; simp [String.all_bool_eq, readBack, strChars, roundingMode]
-  | .RoundTowardNegative, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    rw [read_atom]; simp [String.all_bool_eq, readBack, strChars, roundingMode]
-  | .RoundTowardZero, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    rw [read_atom]; simp [String.all_bool_eq, readBack, strChars, roundingMode]
-  | .IntegerLiteral i, s, n, hok, hp, hn => by
-    simp [printExpr] at hp; subst hp
-    have := int_sizeOf_pos i
-    simp only [Expr.IntegerLiteral.sizeOf_spec] at hn
-    obtain ⟨m, rfl⟩ : ∃ m, n = m + 2 := ⟨n - 2, by omega⟩
-    rw [read_intLit]
-    simp only [readBack]
-  | .FractionLiteral p q, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    simp only [ExprOk] at hok
-    rw [read_op_slash, readDivision, fracOf_intLit p q hok]
-    rfl
-  | .BVLiteral sg w v, s, n, hok, hp, hn => by
-    simp [printExpr] at hp; subst hp
-    simp only [ExprOk] at hok
-    obtain ⟨hw, h0, h1⟩ := hok
-    have hw' : ((w.toNat : Nat) : Int) = w := by omega
-    simp only [Expr.BVLiteral.sizeOf_spec] at hn
-    have := int_sizeOf_pos w
-    obtain ⟨m, rfl⟩ : ∃ m, n = m + 2 := ⟨n - 2, by omega⟩
-    cases sg
-    · simp only [bvLit, Bool.false_eq_true, ite_false, bitsLit]
-      rw [read_unsigned, read_binOf c m w.toNat v h0 h1, hw']
-      rfl
-    · simp only [bvLit, ite_true, bitsLit]
-      rw [read_binOf c (m + 1) w.toNat v h0 h1, hw']
-      rfl
-  | .CharLiteral k, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    simp only [ExprOk] at hok
-    rw [read_char c m k.toNat (by omega)]
-    show Except.ok (Expr.CharLiteral _) = _
-    simp only [readBack]
-    congr 2; omega
-  | .FPLiteral e sg v, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [printExpr, Option.some.injEq] at hp; subst hp
-    simp only [ExprOk] at hok
-    obtain ⟨he, hs, h0, h1⟩ := hok
-    have hp2 : ∀ k : Nat, (0 : Int) < 2 ^ k := fun k => Int.pow_pos (by decide)
-    have hsplit : e.toNat + sg.toNat = (e.toNat + (sg - 1).toNat) + 1 := by omega
-    rw [hsplit, Int.pow_succ] at h1
-    simp only [bitsLit]
-    rw [read_fp, binLit_binOf 1 _ (Int.ediv_nonneg h0 (Int.le_of_lt (hp2 _)))
-        (by rw [Int.ediv_lt_iff_lt_mul (hp2 _)]; simpa [Int.mul_comm] using h1),
-      binLit_binOf _ _ (Int.emod_nonneg _ (by have := hp2 e.toNat; omega))
-        (Int.emod_lt_of_pos _ (hp2 _)),
-      binLit_binOf _ _ (Int.emod_nonneg _ (by have := hp2 (sg - 1).toNat; omega))
-        (Int.emod_lt_of_pos _ (hp2 _))]
-    simp only
-    rw [fp_bits v e.toNat (sg - 1).toNat h0]
-    show Except.ok (Expr.FPLiteral _ _ _) = _
-    simp only [readBack]
-    congr 2 <;> omega
-  | .StringLiteral cs, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [printExpr, Option.some.injEq] at hp; subst hp
-    simp only [ExprOk] at hok
-    have hl : (String.ofList ('"' :: cs.flatMap strChar ++ ['"'])).toList =
-        '"' :: (cs.flatMap strChar ++ ['"']) := by simp
-    have hd : (String.ofList ('"' :: cs.flatMap strChar ++ ['"'])).all Char.isDigit = false := by
-      rw [String.all_bool_eq, hl]; simp
-    have hne : ∀ t : String, '"' ∉ t.toList →
-        String.ofList ('"' :: cs.flatMap strChar ++ ['"']) ≠ t := by
-      intro t ht e; rw [← e, hl] at ht; simp at ht
-    rw [strLit, read_atom]
-    simp only [hd, Bool.and_false, Bool.false_eq_true, ite_false]
-    rw [if_neg (by simpa using hne "true" (by simp)), if_neg (by simpa using hne "false" (by simp)),
-      if_neg (by simpa using hne "tuple.unit" (by simp)), strChars_strLit cs hok]
-    rfl
-  | .Lambda ps b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hss : printSorteds N ps with _ | ss <;> rcases hsb : printExpr N b with _ | sb <;>
-      simp [printExpr, hss, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.Lambda.sizeOf_spec] at hn
-    rw [read_lambda, read_params N c m ps ss hok.1 hss, read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .Forall ps b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hss : printSorteds N ps with _ | ss <;> rcases hsb : printExpr N b with _ | sb <;>
-      simp [printExpr, hss, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    simp only [Expr.Forall.sizeOf_spec] at hn
-    rw [read_forall, read_params N c m ps ss hok.1 hss, read_print N c b sb m hok.2 hsb (by omega)]
-    rfl
-  | .FunctionInvocation f tps args, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    obtain ⟨⟨hsym, hq, hb, hx, hkind, hid⟩, hargs, htps⟩ := hok
-    simp only [Expr.FunctionInvocation.sizeOf_spec] at hn
-    rcases hss : printExprs N args with _ | ss <;> simp [printExpr, hss] at hp
-    have ia := read_prints N c args ss m hargs hss (by omega)
-    have hu : c.table.kind (N.fn f) ≠ "uninterpreted" := by rw [hkind]; decide
-    cases tps with
-    | nil =>
-      simp only [Option.some.injEq] at hp; subst hp
-      cases ss with
-      | nil =>
-        have := printExprs_nil hss; subst this
-        rw [appOrAtom, read_bang c m _ (bang_of_sym hsym) hq hb hx]
-        simp [hu, hkind, hid, readBack, readBacks]
-      | cons s0 ss =>
-        rw [appOrAtom.eq_2 _ _ (by simp), read_of_sym (readSym_call c _ _ _ hsym), readCall]
-        simp only [hkind, beq_self_eq_true, ite_true, ia, hid]
-        rfl
-    | cons t ts =>
-      rcases htt : printTys N (t :: ts) with _ | sts <;> simp [htt] at hp
-      subst hp
-      have hty := tys_read N c (t :: ts) sts htps htt
-      cases ss with
-      | nil =>
-        have := printExprs_nil hss; subst this
-        cases sts with
-        | nil => simp at hty
-        | cons st sts =>
-          rw [keyed, appOrAtom, read_of_sym (readSym_keyed0 c _ _ _ _ hsym), readKeyed0]
-          simp only [hkind, hu, beq_self_eq_true, ite_true, hid, hty]
-          rfl
-      | cons s0 ss =>
-        rw [keyed, appOrAtom.eq_2 _ _ (by simp), read_of_sym (readSym_keyed c _ _ _ _ hsym), readKeyed]
-        simp only [ia, hkind, hid, hty]
-        rfl
-  | .UninterpretedCall u tps args, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    obtain ⟨⟨hsym, hq, hb, hx, hkind, hid⟩, hargs, hpoly, htps⟩ := hok
-    simp only [Expr.UninterpretedCall.sizeOf_spec] at hn
-    rcases hss : printExprs N args with _ | ss <;> simp [printExpr, hss] at hp
-    have ia := read_prints N c args ss m hargs hss (by omega)
-    have hf : c.table.kind (N.unint u tps) ≠ "function" := by rw [hkind]; decide
-    have hc : c.table.kind (N.unint u tps) ≠ "constructor" := by rw [hkind]; decide
-    cases tps with
-    | nil =>
-      simp only [hpoly rfl, Bool.false_eq_true, ite_false, Option.some.injEq] at hp; subst hp
-      cases ss with
-      | nil =>
-        have := printExprs_nil hss; subst this
-        rw [appOrAtom, read_bang c m _ (bang_of_sym hsym) hq hb hx]
-        simp [hkind, hid, readBack, readBacks]
-      | cons s0 ss =>
-        rw [appOrAtom.eq_2 _ _ (by simp), read_of_sym (readSym_call c _ _ _ hsym), readCall]
-        simp only [hkind, hf, beq_self_eq_true, ite_true, ite_false, ia, hid, beq_iff_eq]
-        rfl
-    | cons t ts =>
-      rcases htt : printTys N (t :: ts) with _ | sts <;> simp [htt] at hp
-      subst hp
-      have hty := tys_read N c (t :: ts) sts htps htt
-      cases ss with
-      | nil =>
-        have := printExprs_nil hss; subst this
-        cases sts with
-        | nil => simp at hty
-        | cons st sts =>
-          rw [keyed, appOrAtom, read_of_sym (readSym_keyed0 c _ _ _ _ hsym), readKeyed0]
-          simp only [hkind, hf, hc, beq_self_eq_true, beq_iff_eq, ite_true, ite_false, hid, hty]
-          rfl
-      | cons s0 ss =>
-        rw [keyed, appOrAtom.eq_2 _ _ (by simp), read_of_sym (readSym_keyed c _ _ _ _ hsym),
-          readKeyed]
-        simp only [ia, hkind, hid, hty]
-        rfl
-  | .ADT k tps es, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    obtain ⟨⟨hsym, hq, hb, hx, hkind, hid⟩, hargs, htps⟩ := hok
-    simp only [Expr.ADT.sizeOf_spec] at hn
-    rcases hss : printExprs N es with _ | ss <;> simp [printExpr, hss] at hp
-    have ia := read_prints N c es ss m hargs hss (by omega)
-    have hf : c.table.kind (N.ctor k) ≠ "function" := by rw [hkind]; decide
-    have hu : c.table.kind (N.ctor k) ≠ "uninterpreted" := by rw [hkind]; decide
-    cases tps with
-    | nil =>
-      simp only [Option.some.injEq] at hp; subst hp
-      cases ss with
-      | nil =>
-        have := printExprs_nil hss; subst this
-        rw [appOrAtom, read_bang c m _ (bang_of_sym hsym) hq hb hx]
-        simp [hkind, hid, hf, hu, readBack, readBacks]
-      | cons s0 ss =>
-        rw [appOrAtom.eq_2 _ _ (by simp), read_of_sym (readSym_call c _ _ _ hsym), readCall]
-        simp only [hkind, hf, hu, beq_self_eq_true, ite_true, ite_false, ia, hid, beq_iff_eq]
-        rfl
-    | cons t ts =>
-      rcases htt : printTys N (t :: ts) with _ | sts <;> simp [htt] at hp
-      subst hp
-      have hty := tys_read N c (t :: ts) sts htps htt
-      cases ss with
-      | nil =>
-        have := printExprs_nil hss; subst this
-        rw [keyed, appOrAtom, read_of_sym (readSym_keyed0 c _ _ _ _ hsym), readKeyed0]
-        simp only [hkind, beq_self_eq_true, ite_true, hid, hty]
-        rfl
-      | cons s0 ss =>
-        rw [keyed, appOrAtom.eq_2 _ _ (by simp), read_of_sym (readSym_keyed c _ _ _ _ hsym),
-          readKeyed]
-        simp only [ia, hkind, hid, List.drop_succ_cons, List.drop_zero, hty]
-        rfl
-  | .ADTSelector e sel, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [ExprOk] at hok
-    obtain ⟨hok, ⟨hsym, hq, hb, hx, hkind, hid⟩, hfield, hsort⟩ := hok
-    simp only [Expr.ADTSelector.sizeOf_spec] at hn
-    rcases hse : printExpr N e with _ | se <;> simp [printExpr, hse] at hp
-    have ie := read_print N c e se m hok hse (by omega)
-    have hf : c.table.kind (N.sel sel) ≠ "function" := by rw [hkind]; decide
-    have hu : c.table.kind (N.sel sel) ≠ "uninterpreted" := by rw [hkind]; decide
-    have hc : c.table.kind (N.sel sel) ≠ "constructor" := by rw [hkind]; decide
-    split at hp <;> (simp only [Option.some.injEq] at hp; subst hp)
-    · rename_i st ts' t ts heq
-      obtain ⟨xs, hxs⟩ := hsort _ _ heq (by simp)
-      rw [keyed, appOrAtom.eq_2 _ _ (by simp), hxs, read_of_sym (readSym_keyed c _ _ _ _ hsym),
-        readKeyed]
-      simp only [List.mapM_cons, List.mapM_nil, ie, hkind, hfield]
-      rfl
-    · rw [read_of_sym (readSym_call c _ _ _ hsym), readCall]
-      simp only [hkind, hf, hu, hc, beq_self_eq_true, ite_true, ite_false, beq_iff_eq,
-        List.mapM_cons, List.mapM_nil, ie, hfield]
-      rfl
-  | .IfExpr i a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsi : printExpr N i with _ | si <;> rcases hsa : printExpr N a with _ | sa <;>
-      rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsi, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    obtain ⟨hi, ha, hb, hc⟩ := hok
-    obtain ⟨hc1, hc2⟩ := hc si sa sb hsi hsa hsb
-    simp only [Expr.IfExpr.sizeOf_spec] at hn
-    rw [read_ite, readIte_plain _ _ _ _ _ (fun x hx => hc1 x hx) (fun x z hx => hc2 x z hx),
-      read_print N c i si m hi hsi (by omega), read_print N c a sa m ha hsa (by omega),
-      read_print N c b sb m hb hsb (by omega)]
-    rfl
-  | .PropIf i a b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    rcases hsi : printExpr N i with _ | si <;> rcases hsa : printExpr N a with _ | sa <;>
-      rcases hsb : printExpr N b with _ | sb <;> simp [printExpr, hsi, hsa, hsb] at hp
-    subst hp
-    simp only [ExprOk] at hok
-    obtain ⟨hi, ha, hb, hc⟩ := hok
-    obtain ⟨hc1, hc2⟩ := hc si sa sb hsi hsa hsb
-    simp only [Expr.PropIf.sizeOf_spec] at hn
-    rw [read_ite, readIte_plain _ _ _ _ _ (fun x hx => hc1 x hx) (fun x z hx => hc2 x z hx),
-      read_print N c i si m hi hsi (by omega), read_print N c a sa m ha hsa (by omega),
-      read_print N c b sb m hb hsb (by omega)]
-    rfl
-  | _, _, _, _, _, _ => sorry
-
-theorem read_prints (N : Names) (c : Ctx) : ∀ (es : List Expr) (ss : List Sexp) (n : Nat),
-    ExprsOk N c es → printExprs N es = some ss → sizeOf es < n + 1 →
-    ss.mapM (readExpr c n) = .ok (readBacks N c es)
-  | [], ss, n, _, hp, _ => by
-    simp [printExprs] at hp; subst hp; rfl
-  | e :: es, ss, n, hok, hp, hn => by
-    rcases hs : printExpr N e with _ | s <;> rcases hss : printExprs N es with _ | ss' <;>
-      simp [printExprs, hs, hss] at hp
-    subst hp
-    simp only [ExprsOk] at hok
-    simp only [List.cons.sizeOf_spec] at hn
-    rw [List.mapM_cons, read_print N c e s n hok.1 hs (by omega),
-      read_prints N c es ss' n hok.2 hss (by omega)]
-    rfl
+theorem sexpEq_refl : ∀ s : Sexp, sexpEq s s = true
+  | .atom a => by simp [sexpEq]
+  | .expr xs => by simp only [sexpEq]; exact sexpsEq_refl xs
+theorem sexpsEq_refl : ∀ xs : List Sexp, sexpsEq xs xs = true
+  | [] => rfl
+  | x :: xs => by simp only [sexpsEq, sexpEq_refl x, sexpsEq_refl xs, Bool.and_self]
 end
+
+theorem binOf_length (w : Nat) (v : Int) : (binOf w v).length = w + 2 := by
+  rw [← String.length_toList, binOf_toList]; simp [bitsOf_length]
+
+theorem read_zero_extend (c : Ctx) (m : Nat) (k : String) (e : Sexp) :
+    readExpr c (m + 1) (.expr [.expr [.atom "_", .atom "zero_extend", .atom k], e]) =
+      match numeral k, widthOf c 100 e with
+      | some k, some w => do pure (.BVWideningCast (← readExpr c m e) (k + w))
+      | _, _ => .error "an extension of a bit-vector of unknown width" := rfl
+
+theorem read_sign_extend (c : Ctx) (m : Nat) (k : String) (e : Sexp) :
+    readExpr c (m + 1) (.expr [.expr [.atom "_", .atom "sign_extend", .atom k], e]) =
+      match numeral k, widthOf c 100 e with
+      | some k, some w => do pure (.BVWideningCast (← readExpr c m e) (k + w))
+      | _, _ => .error "an extension of a bit-vector of unknown width" := rfl
+
+theorem read_bv2nat (c : Ctx) (m : Nat) (a : Sexp) :
+    readExpr c (m + 1) (.expr [.atom "bv2nat", a]) =
+      if signedOf c 100 a == some true then .error "bv2nat of a signed bit-vector"
+      else (do pure (.BVToInt (← readExpr c m a))) := rfl
+
+theorem readIte_signed (rd : Sexp → Except String Expr) (e x a b : Sexp) (z : String)
+    (h : signedToIntOf x z a b = true) :
+    readIte rd e (.expr [.atom "bvslt", x, .atom z]) a b = (do pure (.BVToInt (← rd x))) := by
+  simp only [readIte, h, ite_true]
+
+theorem signedToIntOf_print (w : Nat) (x : Sexp) (hw : 0 < w) :
+    signedToIntOf x (binOf w 0) (.expr [.atom "-", .expr [.atom "bv2nat", x], num (2 ^ w)])
+      (.expr [.atom "bv2nat", x]) = true := by
+  simp only [num, signedToIntOf, binOf_length, Nat.add_sub_cancel, sexpEq_refl, numeral_repr]
+  simp [hw]
+
+theorem fpToBVOf_print (ne ns w : Nat) (sg : Bool) (m x : Sexp) (hw : 0 < w) :
+    fpToBVOf x (fpToBVPrint ne ns w sg m x) = some ((w : Int), sg, m) := by
+  cases sg <;>
+    simp [fpToBVOf, fpToBVPrint, bvLit, bitsLit, bvLitOf, num, numeral_repr, sexpEq_refl, hw]
+
+theorem readIte_fp (rd : Sexp → Except String Expr) (e x a b : Sexp) (w : Int) (sg : Bool)
+    (m : Sexp) (h : fpToBVOf x e = some (w, sg, m)) :
+    readIte rd e (.expr [.atom "fp.isNaN", x]) a b = (do pure (.FPToBV w sg (← rd m) (← rd x))) := by
+  simp only [readIte, h]
+
+theorem read_emptyset (c : Ctx) (m : Nat) (t : Sexp) :
+    readExpr c (m + 1) (.expr [.atom "as", .atom "emptyset", t]) = .ok (.FiniteSet [] (tyOf c t)) := by
+  cases t with
+  | atom => rfl
+  | expr l => cases l <;> rfl
+
+theorem read_bagempty (c : Ctx) (m : Nat) (t : Sexp) :
+    readExpr c (m + 1) (.expr [.atom "as", .atom "bag.empty", t]) = .ok (.FiniteBag [] (tyOf c t)) := by
+  cases t with
+  | atom => rfl
+  | expr l => cases l <;> rfl
+
+theorem read_singleton (c : Ctx) (m : Nat) (e k : Sexp) :
+    readExpr c (m + 1) (.expr [.atom "bag.singleton", e, k]) =
+      (do pure (.FiniteBag [.ExprPair (← readExpr c m e) (← readExpr c m k)]
+        (if c.ints then .IntegerType else elemTy c.table c.elem))) := rfl
+
+theorem read_const (c : Ctx) (m : Nat) (k v d : Sexp) :
+    readExpr c (m + 1) (.expr [.expr [.atom "as", .atom "const", .expr [.atom "Array", k, v]], d]) =
+      (do pure (.FiniteMap [] (← readExpr c m d) (tyOf c k) (tyOf c v))) := rfl
+
+theorem read_insert_many (c : Ctx) (m : Nat) (a e e' : Sexp) (es : List Sexp) :
+    readExpr c (m + 1) (.expr (.atom "insert" :: a :: e :: e' :: es)) =
+      (do
+        (e' :: es).foldlM (fun acc x => do pure (.SetAdd acc (← readExpr c m x)))
+          (.SetAdd (← readExpr c m a) (← readExpr c m e))) := rfl
+
+theorem foldlM_setAdd (rd : Sexp → Except String Expr) : ∀ (xs : List Sexp) (ys : List Expr)
+    (acc : Expr), xs.mapM rd = .ok ys →
+    xs.foldlM (fun acc x => do pure (Expr.SetAdd acc (← rd x))) acc = .ok (ys.foldl .SetAdd acc)
+  | [], ys, acc, h => by
+    change Except.ok [] = Except.ok ys at h
+    injection h with h; subst h; rfl
+  | x :: xs, ys, acc, h => by
+    rw [List.mapM_cons] at h
+    rcases hx : rd x with ex | ex <;> rw [hx] at h
+    · exact absurd h (by intro h; cases h)
+    rcases hxs : xs.mapM rd with exs | exs <;> rw [hxs] at h
+    · exact absurd h (by intro h; cases h)
+    cases h
+    rw [List.foldlM_cons]
+    simp only [hx]
+    exact foldlM_setAdd rd xs exs _ hxs
+
+theorem read_inserts (c : Ctx) (m : Nat) (b : Sexp) (B : Expr) (xs : List Sexp) (ys : List Expr)
+    (hb : readExpr c m b = .ok B) (hxs : xs.mapM (readExpr c m) = .ok ys) (hne : xs ≠ []) :
+    readExpr c (m + 1) (inserts b xs) = .ok (ys.foldl .SetAdd B) := by
+  match xs, hne with
+  | [x], _ =>
+    rw [inserts.eq_2 _ _ (by simp), read_SetAdd, hb]
+    rw [List.mapM_cons] at hxs
+    rcases hx : readExpr c m x with ex | ex <;> rw [hx] at hxs
+    · exact absurd hxs (by intro h; cases h)
+    change Except.ok [ex] = Except.ok ys at hxs
+    injection hxs with h; subst h; rfl
+  | x :: y :: zs, _ =>
+    rw [List.mapM_cons] at hxs
+    rcases hx : readExpr c m x with ex | ex <;> rw [hx] at hxs
+    · exact absurd hxs (by intro h; cases h)
+    rcases hzs : (y :: zs).mapM (readExpr c m) with ezs | ezs <;> rw [hzs] at hxs
+    · exact absurd hxs (by intro h; cases h)
+    cases hxs
+    rw [inserts.eq_2 _ _ (by simp), read_insert_many, hb, hx]
+    exact foldlM_setAdd _ (y :: zs) ezs _ hzs
+
+theorem ty_sizeOf_pos (t : Ty) : 1 ≤ sizeOf t := by
+  cases t <;> simp <;> omega
+
+theorem printExprs_ne {N : Names} {e : Expr} {es : List Expr} {ss : List Sexp}
+    (h : printExprs N (e :: es) = some ss) : ss ≠ [] := by
+  rintro rfl; exact absurd (printExprs_nil h) (by simp)
+
+theorem fuel_succ {n k : Nat} (h : k < n) : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
 
 end Inox.InputPrint
