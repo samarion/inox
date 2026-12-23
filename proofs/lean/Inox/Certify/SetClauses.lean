@@ -153,7 +153,7 @@ theorem elemClauses_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List I
   split at hc
   · cases hc
   next k hk =>
-  obtain ⟨fx, -, -, hg, hgn, hgp, hgs, -, -, -, -, hD, hR, hvd, -⟩ := classShape_spec hk
+  obtain ⟨fx, -, -, hg, hgn, hgp, hgs, -, -, -, hD, hR, hvd, -⟩ := classShape_spec hk
   obtain ⟨t, -, hc⟩ := List.mem_filterMap.mp hc
   split at hc
   · next a T =>
