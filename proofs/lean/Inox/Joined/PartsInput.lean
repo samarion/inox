@@ -322,7 +322,7 @@ theorem inputSolution_addPart (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw
     obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, -⟩, -⟩, -⟩ := hv p hp
     exact ⟨by simpa using h1, h2, h3, h4⟩
-  have hfit : List.Forall₂ (fun T x => OfTy R.ctors R.sorts (sigPlain T) x ∧
+  have hfit : List.Forall₂ (fun T x => (isFnTy T = false → OfTy R.ctors R.sorts (sigPlain T) x) ∧
       ∀ E, O.has_type R.program (.Env [] E) x T = true)
       (d.vars.map Prod.snd) xs := by
     rw [List.forall₂_map_left_iff]
@@ -336,7 +336,7 @@ theorem inputSolution_addPart (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     | nil => exact .nil
     | @cons p x l xs h _ ih =>
       obtain ⟨hc, hs⟩ := hm p (.head _)
-      exact .cons ⟨by rw [sigPlain_noSig hs]; exact h.2, fun E => has_type_open hTW hc h.1⟩
+      exact .cons ⟨fun _ => by rw [sigPlain_noSig hs]; exact h.2, fun E => has_type_open hTW hc h.1⟩
         (ih fun q hq => hm q (.tail _ hq))
   obtain ⟨hsol', hbs'⟩ := inputSolution_addTyped hTW hsol (by simp) hfit hfr hbs
   refine ⟨xs, _, hsol', hbs', fun cs' v hval => ?_⟩
@@ -475,7 +475,7 @@ first: the expression that a set or a map is lowered to, with the definition tha
 the path and the types that `mk` gives. -/
 def partsIn : Nat → Expr → List (Expr × (Expr → Ty → Option PartDef))
   | 0, _ => []
-  | n + 1, e => (match unletE e with
+  | n + 1, e => (match e with
     | .IfExpr (.Equals q (.FiniteSet [] _)) (.BooleanLiteral true)
         (.Assume (.Equals _ (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e)) (.Variable rest))) _) =>
       [(q, fun p T => match T with

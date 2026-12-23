@@ -35,30 +35,31 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
+    {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
     {Y : List (List SmtTerm × TRef)} (hY : GHold (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M Y)
     (ks : List SmtTerm) :
-    ∀ c ∈ typsX (knownBuild R r L Y) ks, __smtx_model_eval M c = SmtValue.Boolean true := by
+    ∀ c ∈ typsX (knownBuild R r L V Y) ks, __smtx_model_eval M c = SmtValue.Boolean true := by
   unfold typsX
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hS := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2
-  have hbl : Inox.TypedTerms.BoolsOk (dataOf r) O R.program (knownBuild R r L Y).names
+  have hbl : Inox.TypedTerms.BoolsOk (dataOf r) O R.program (knownBuild R r L V Y).names
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M
-      (knownBuild R r L Y).bools := fun _ _ _ _ h hc => boolT_ok hO hRsp hTW hit h hc
+      (knownBuild R r L V Y).bools := fun _ _ _ _ h hc => boolT_ok hO hRsp hTW hit h hc
   have hkey := linkBuild_key (r := r) (C := codesT O R.program (linkCd O R.program)) hO hTW hL.typed.inj.1
-  exact altsClauses_sound (c := knownBuild R r L Y) hty hw hS
-    (buildStep_ok hO hTW hty hw hS.data (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hG
+  exact altsClauses_sound (c := knownBuild R r L V Y) hty hw hvals
+    (buildStep_ok hO hTW hty hw hS.data (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG
       fnCodes_le hL.consts (hM.1 1)
-      (build_ok hO hTW hty hw hS.data (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hG
+      (build_ok hO hTW hty hw hS.data (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG
         fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts (hM.1 1) hY 12)) hY hG (fun _ h => fnCodes_none h)
     (fun _ _ _ _ _ => mng_ty) (hM.1 1) ks
 
-theorem knownBuild_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+theorem knownBuild_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) :
-    knownBuild { R with interps := is } r L Y = knownBuild R r L Y := by
-  have hb : linkBuild { R with interps := is } r L = linkBuild R r L := by
+    knownBuild { R with interps := is } r L V Y = knownBuild R r L V Y := by
+  have hb : linkBuild { R with interps := is } r L V = linkBuild R r L V := by
     unfold linkBuild
     rw [linkPredEval_interps]
     rfl

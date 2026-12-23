@@ -996,7 +996,7 @@ theorem inv_valuesIter {R : InputRead} {r : TermSteps} {L : Link} {qf : List Ino
 (`valuesOf`), the applications of codes that have none, and the lambdas. -/
 def typsC (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.BuildSig :=
   let J := (valuesOf R r L).1
-  knownBuild R r L (typedAll R r L J (codeFailTerms r L J ((lamTab R r L).run.map (·.code)))
+  knownBuild R r L (linkVals R r L J) (typedAll R r L J (codeFailTerms r L (linkVals R r L J) ((lamTab R r L).run.map (·.code)))
     (lamRefs R r L) [])
 
 theorem typsC_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
@@ -1005,9 +1005,9 @@ theorem typsC_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
 
 /-- What the tag checks know of the program of the link. -/
 def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
+  let J := (valuesOf R r L).1
   { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsX (typsC R r L),
-    alts := linkAlts R r L, vals := (valuesOf R r L).1,
-    call := codeFailCall r L }
+    alts := linkAlts R r L (linkVals R r L J), vals := J, call := codeFailCall r L }
 
 /-- The bodies of the functions without equations whose calls the graph doesn't answer have the
 checks that `freeChecks` reads off them. -/
@@ -1086,14 +1086,15 @@ have values (`noFailClauses`). Each is also there with the fields in
 place of their selections from constructions (`withSel`). -/
 def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let (J, K) := valuesOf R r L
+  let V := linkVals R r L J
   let E := defClauses r J K
-  let B := codeFailTerms r L J ((lamTab R r L).run.map (·.code))
+  let B := codeFailTerms r L V ((lamTab R r L).run.map (·.code))
   let ws := witsOf R r L
   let gs := typedAll R r L J B (lamRefs R r L) ws
   withSel <| typedAppsX R r L J B ws gs ++
     ((E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
-      (typsX (knownBuild R r L gs) ((symCalls r).flatMap smtArgs).eraseDups ++
-        (codeFailClauses R r L J (lamTab R r L).run ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
+      (typsX (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
+        (codeFailClauses R r L V J (lamTab R r L).run ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L (r.facts.map __eo_to_smt)))))) ++
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r (teOf R r L) ++
@@ -1102,13 +1103,13 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
 theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     teOf { R with interps := is } r L = teOf R r L := by
   unfold teOf
-  rw [refs_interps, typsC_interps, linkAlts_interps, valuesOf_interps]
+  simp only [refs_interps, typsC_interps, linkAlts_interps, valuesOf_interps, linkVals_interps]
   rfl
 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     intendedX { R with interps := is } r L = intendedX R r L := by
   simp only [intendedX, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, valuesOf_interps,
-    knownBuild_interps, witFlag_interps, lamRefs_interps, witsOf_interps, lamTab_interps,
+    linkVals_interps, knownBuild_interps, witFlag_interps, lamRefs_interps, witsOf_interps, lamTab_interps,
     codeFailClauses_interps, witInsts, teOf_interps, constSelects_interps]
 
 /-- The quantifiers of the counterexamples are ones that the query assumes (`Paths.alls`): they
@@ -1903,6 +1904,11 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       hAccept := ⟨certificate, checked, hAccept, hassums⟩
       hcheck, htrust, hapart, hin, hDr := rfl, hSr := rfl, hbase, hE, hEB, halls, hcx, hΓr := rfl
       hpw := ⟨_, _, _, rfl⟩, hqs }
+  -- the terms have the values that `linkVals` says
+  have hVls : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
+      model_wf M → ValsHold G O R r L M := fun M hM hw =>
+    valsHold hO hty hsrc hP hTr hw hM.1.1 hEnv hM.1.2.1 htot
   -- the calls of `valuesOf` have values in the intended models
   have hVal : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
@@ -1912,7 +1918,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
     refine inv_valuesIter (Good := Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M)
       (fun J hJ => inv_totalK hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hEB hTysG hTr hTV hM.1
-        hsat hit hJ)
+        hsat hit (hVls M hM hsat.1) hJ)
       (fun J hJ p => inv_append hJ fun q hq => Inox.Rules.inv_lamValues hC hctx hJ
         (hLam M hM hsat.1).1.fails _ q (List.mem_filter.mp hq).1) _ _ _ ?_
     exact Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hctx
@@ -1925,12 +1931,15 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       Satisfies M (extend r.base r.fresh) →
       (teOf R r L).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M :=
     fun M hM hsat => ⟨fun ks => typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1
+        (hVls M hM hsat.1 _ (hVal M hM hsat))
         (typedAll_ok hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hit
+          (hVls M hM hsat.1)
           (hVal M hM hsat)
-          (codeFailTerms_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1 hEnv hM.1.2.1 htot (hVal M hM hsat))
+          (codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ (hVal M hM hsat)))
           (hLr M hM.1.2.1).refs (ws := []) (fun _ h => absurd h List.not_mem_nil)) ks,
       fun _ _ _ hFT hwT hwn hz =>
-        linkAlts_hold hO hTW hty hsrc hP hTysG hTr hM.1 hsat.1 hFT hwT hwn hz,
+        linkAlts_hold hO hTW hty hsrc hP hTysG hTr hM.1 hsat.1
+          (hVls M hM hsat.1 _ (hVal M hM hsat)) hFT hwT hwn hz,
       hVal M hM hsat⟩
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended
   -- models that take the arguments where function values aren't of their types
@@ -1944,10 +1953,10 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
     obtain ⟨hLm, hLf⟩ := hLam M hM hsat.1
     have hJ := hVal M hM hsat
-    have hBs := codeFailTerms_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1 hEnv hM.1.2.1 htot hJ
+    have hBs := codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ hJ)
       (zs := (lamTab R r L).run.map (·.code))
-    have hgs := typedAll_ok hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hit hJ
-      hBs (hLr M hM.1.2.1).refs hK
+    have hgs := typedAll_ok hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hit
+      (hVls M hM hsat.1) hJ hBs (hLr M hM.1.2.1).refs hK
     rcases List.mem_append.mp hc with hc | hc
     swap
     · rcases List.mem_append.mp hc with hc | hc
@@ -1956,8 +1965,8 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       · exact noFailClauses_hold hO hty hS_sig hP hEnv htot hqs hCl hsat.1 hM.1.1 hM.1.2.1 c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
-      · exact codeArgClauses_ok hO hRsp hTW hty hsrc hS_sig hP hTysG hTr hsat.1 hM.1 hEnv htot hJ
-          hCl (hLf false) hgs hK c hc
+      · exact codeArgClauses_ok hO hRsp hTW hty hsrc hS_sig hP hTysG hTr hsat.1 hM.1
+          (hVls M hM hsat.1 _ hJ) hCl (hLf false) hgs hK c hc
       unfold witInsts at hc
       simp only at hc
       split at hc
@@ -1966,16 +1975,18 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         (altInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx (hBt M hM hsat) _ c)
         (failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx (hBt M hM hsat) hCl _ c)
     rcases List.mem_append.mp hc with hc | hc
-    · exact typedAppsX_hold hO hRsp hTW hty hsrc hP hTysG hTr hM.1 hsat hJ hBs hK hgs c hc
+    · exact typedAppsX_hold hO hRsp hTW hty hsrc hP hTysG hTr hM.1 hsat (hVls M hM hsat.1) hJ hBs hK hgs c hc
     rcases List.mem_append.mp hc with hc | hc
     · have hE := defClauses_hold hO hty hS_sig hP hctx hJ (valuesOf R r L).2
       rcases List.mem_append.mp hc with hc | hc
       · exact hE c hc
       · exact viaClauses_hold hty hsat.1 (Inox.Rules.eval_baseCtx hsat fun _ h => h) hE c hc
     rcases List.mem_append.mp hc with hc | hc
-    · exact typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 hgs _ c hc
+    · exact typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1
+        (hVls M hM hsat.1 _ hJ) hgs _ c hc
     rcases List.mem_append.mp hc with hc | hc
-    · exact codeFailClauses_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1 hEnv hM.1.2.1 htot hJ
+    · exact codeFailClauses_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1
+        (hVls M hM hsat.1 _ hJ) hJ
         hCl hLm.runs (hLf true) c hc
     rcases List.mem_append.mp hc with hc | hc
     · exact selClauses_hold hty hsat.1 c hc
@@ -2047,6 +2058,35 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       Inox.Rules.silent_keeps st hst s T hc M v h.2⟩)
     (fun M hM hK => hX M hM hK.1) hfacts M' hA' ⟨hK, hQ'⟩ hsat'
 
+mutual
+theorem compOk_interps (R : InputRead) (is : List Interpretation) :
+    ∀ T : Ty, InputRead.compOk { R with interps := is } T = R.compOk T
+  | .RefinementType _ T _ => by simp only [InputRead.compOk, compOk_interps R is T]
+  | .SigmaType ps U => by
+    simp only [InputRead.compOk, compsOk_interps R is ps, compOk_interps R is U]
+  | .TupleType Ts => by simp only [InputRead.compOk, compOkAll_interps R is Ts]
+  | .FunctionType _ _ | .PiType _ _ => by simp only [InputRead.compOk]; rfl
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _
+  | .ADTType _ _ | .PropType => by simp only [InputRead.compOk]; rfl
+theorem compsOk_interps (R : InputRead) (is : List Interpretation) :
+    ∀ ps : List Param, InputRead.compsOk { R with interps := is } ps = R.compsOk ps
+  | [] => by simp only [InputRead.compsOk]
+  | .Param _ T :: ps => by
+    simp only [InputRead.compsOk, compOk_interps R is T, compsOk_interps R is ps]
+theorem compOkAll_interps (R : InputRead) (is : List Interpretation) :
+    ∀ Ts : List Ty, InputRead.compOkAll { R with interps := is } Ts = R.compOkAll Ts
+  | [] => by simp only [InputRead.compOkAll]
+  | T :: Ts => by
+    simp only [InputRead.compOkAll, compOk_interps R is T, compOkAll_interps R is Ts]
+end
+
+/-- `InputRead.funTysOk` doesn't read the interpretations of the input. -/
+theorem funTysOk_interps (R : InputRead) (is : List Interpretation) :
+    InputRead.funTysOk { R with interps := is } = R.funTysOk := by
+  simp only [InputRead.funTysOk, compOk_interps]
+  rfl
+
 /-- Where the input linked with the query (`linkCheck`) satisfies the rules theorem
 in the intended model (`rulesCheck`), the input has no solution whose values are as the link says of
 the arguments where function values differ (`WitFIn`), whatever the interpretations of its
@@ -2070,7 +2110,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by
     unfold linkCheck
     simp only [withRefs_interps, refsOf_interps, linkCheckAt_interps]
-  have e3 : InputRead.funTysOk { R with interps := is } = R.funTysOk := rfl
+  have e3 := funTysOk_interps R is
   have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck
     simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps]

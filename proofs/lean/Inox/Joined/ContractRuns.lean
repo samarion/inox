@@ -32,7 +32,7 @@ open Inox.TypedTerms
 function `g` of the link. -/
 def fnKindOk (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (g : Id) : Bool :=
   match L.appTy R g with
-  | some (.FunctionType Ts U) => tenv.isEmpty && isFnTy T && (!R.total || totalFnTy T) &&
+  | some (.FunctionType Ts U) => tenv.isEmpty && isFnTy T && R.fnOk T &&
       tyEq 100 (erase T) (erase (.FunctionType Ts U))
   | _ => false
 
@@ -70,19 +70,21 @@ def contractFun (R : InputRead) (d : Contract) (θ : List Ty) : Bool :=
 
 /-- What `build` reads, with the terms `Y` that hold values of their types and the predicates that have a
 Boolean value. -/
-def knownBuild (R : InputRead) (r : TermSteps) (L : Link) (Y : List (List SmtTerm × TRef)) : BuildSig :=
-  { linkBuild R r L with known := Y, bools := boolT R }
+def knownBuild (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+    (Y : List (List SmtTerm × TRef)) : BuildSig :=
+  { linkBuild R r L V with known := Y, bools := boolT R }
 
 /-- The typing of the call `c` of the function of the query of the signature `s`, that the function of
 the contract `d` is lowered to at the type arguments `θ`, of the kinds `ks` and `k`, which has a value
 where `g` holds: where the arguments are of the types of the parameters too, the call holds a value of
 the type of the result. -/
-def contractRun (R : InputRead) (r : TermSteps) (L : Link) (Y : List (List SmtTerm × TRef)) (known : List TRef) (s : Sig)
+def contractRun (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+    (Y : List (List SmtTerm × TRef)) (known : List TRef) (s : Sig)
     (d : Contract) (θ : List Ty) (ks : List LK) (k : LK) (q : SmtTerm × SmtTerm) :
     List (List SmtTerm × TRef) :=
   if spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (smtArgs q.2) = q.2 ∧
       (q.1 = .Boolean true ∨ __smtx_typeof q.1 = .Bool) then
-    (argAlts (knownBuild R r L Y) R.total (linkKindTo R r L) known (bind_types d.tparams θ []) [] d.ps
+    (argAlts (knownBuild R r L V Y) R.total (linkKindTo R r L) known (bind_types d.tparams θ []) [] d.ps
       (s.params.map Prod.snd) ks (smtArgs q.2)).map
         fun (G, ctx') => ((if q.1 = .Boolean true then [] else [.not q.1]) ++ G,
           ⟨bind_types d.tparams θ [], ctx', q.2, k, d.U, s.ret⟩)
@@ -91,8 +93,8 @@ def contractRun (R : InputRead) (r : TermSteps) (L : Link) (Y : List (List SmtTe
 /-- The typings of the calls among `J` of the functions of the input whose results are of refined
 types, by their contracts (`InputRead.ContractsHold`), under partial functions, where the guards of
 `J` hold. The input assumes no propositions: an assumed quantifier may have no value (`AssumesQD`). -/
-def contractRuns (R : InputRead) (r : TermSteps) (L : Link) (Y : List (List SmtTerm × TRef))
-    (known : List TRef) (J : List (SmtTerm × SmtTerm)) : List (List SmtTerm × TRef) :=
+def contractRuns (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+    (Y : List (List SmtTerm × TRef)) (known : List TRef) (J : List (SmtTerm × SmtTerm)) : List (List SmtTerm × TRef) :=
   if !R.total && !R.propAsm then R.contracts.flatMap fun d =>
     (L.callInsts d.f).flatMap fun o =>
     let θ := o.getD []
@@ -100,7 +102,7 @@ def contractRuns (R : InputRead) (r : TermSteps) (L : Link) (Y : List (List SmtT
     | some (g, ks, k) =>
       match (sigsR r).find? fun s => decide (s.name = g) && !s.prop && !s.app with
       | some s => if contractFun R d θ && mapFreeArgs (dataOf r) (s.params.map Prod.snd) then
-          J.flatMap (contractRun R r L Y known s d θ ks k) else []
+          J.flatMap (contractRun R r L V Y known s d θ ks k) else []
       | none => []
     | none => []
   else []
@@ -200,21 +202,20 @@ theorem fnKindOk_sound (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List 
   unfold fnKindOk at h
   split at h
   · next Ts U hg =>
-    simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.or_eq_true, Bool.not_eq_true'] at h
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at h
     obtain ⟨⟨⟨rfl, hT⟩, htot⟩, he⟩ := h
-    have ht : ∀ E, O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts U)) = true := by
-      intro E
-      rw [← Inox.Lowered.tyEq_eq _ _ _ he]
-      exact has_type_erase_isFn hO hTW hT (fun h => htot.resolve_left (by simp [h])) hv E
-    exact codeTy_of_typed hg (funPlain_at hO hTW (by simp only [erase, isArrow]) (ht []) rfl
-      (erase_erase _).symm) ht
+    have he := (Inox.Lowered.tyEq_eq _ _ _ he).symm
+    refine codeTy_of_typed hg (funPlain_at hO hTW (isArrow_of (fnShape_baseTy hT))
+      (has_type_base hO hTW _ hv) rfl (he.trans (erase_baseTy T))) fun hlo E => ?_
+    rw [he]
+    exact has_type_erase_isFn hO hTW hT (fnOk_spec htot ((loose_erase he).symm.trans hlo)) hv E
   · cases h
 
 theorem linkKindTo_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {C : Codes} {CT : DCodes} :
     KindToOk O R.program (L.sig R).cmap C CT (L.sig R).kinds (CodeTy O R L) (linkKindTo R r L) := by
   intro tenv T k0 k h bs v w hv hw
   have hA := atomsOk_link (r := r) (L := L) (C := C) (CT := CT) hO hTW
-    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 h3
+    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
   simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
   obtain ⟨h1, h2⟩ := h
   have hh := hasK_sound hO hTW (m := sizeOf v + 1) (fun tenv T k h bs v _ hv => by
@@ -281,7 +282,8 @@ theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
-    (hit : R.InterpsTyped O) {Y : List (List SmtTerm × TRef)}
+    (hit : R.InterpsTyped O)
+    {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals) {Y : List (List SmtTerm × TRef)}
     (hY : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M Y)
     {known : List TRef} (hk : RefsHold (dataOf r) O R.program (L.sig R).cmap
@@ -289,7 +291,7 @@ theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) :
     GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (contractRuns R r L Y known J) := by
+      (linkCT O (linkCd O R.program) R L) M (contractRuns R r L V Y known J) := by
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
@@ -356,12 +358,12 @@ theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
   subst hss
   rw [← hargs] at hus'
   have hq := hres.call_of hap
-  have hb : BuildXOk (knownBuild R r L Y) O R.program (codesT O R.program (linkCd O R.program))
+  have hb : BuildXOk (knownBuild R r L V Y) O R.program (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M :=
-    buildX_ok (c := knownBuild R r L Y) hO hTW hty hw hD (fkOf_ok false _) hpr
+    buildX_ok (c := knownBuild R r L V Y) hO hTW hty hw hD (fkOf_ok false _) hpr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts (hM.1 1) hY
-  rcases argAlts_ok (c := knownBuild R r L Y) hO hTW (fkOf_ok false _) hpr
+      (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts (hM.1 1) hY
+  rcases argAlts_ok (c := knownBuild R r L V Y) hO hTW (fkOf_ok false _) hpr
     (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) appsOk_nil
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
     (linkKindTo_ok (r := r) hO hTW) hk

@@ -2,7 +2,7 @@
 import Inox.Joined.CodedValues
 import Inox.Joined.ExtFo
 import Inox.Joined.HasTypeTcv
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.TypedTy
 
 /-!
 # The types that the lowering of a value decides
@@ -31,7 +31,7 @@ variable {O : Oracle} {P : Program} {cd : Ty → Value → Int} {K : CMap} {CT C
 theorem coded_tuple {Ts : List Ty} {ys : List Value} {b : Value}
     (h : Coded O P cd K CT dt (.TupleType Ts) (.TupleV ys) b) (hl : ys.length = Ts.length) :
     ∃ bs, TupleOf b bs ∧ CodedL O P cd K CT dt Ts ys bs := by
-  have go : ∀ {Ts : List Ty} {ks : List LK} {ys bs : List Value}, (∀ T ∈ Ts, FoTy P T ∨ SameTy P T) →
+  have go : ∀ {Ts : List Ty} {ks : List LK} {ys bs : List Value}, (∀ T ∈ Ts, FoTy P T ∨ ToldTy P T) →
       ys.length = Ts.length → VKs K (codesT O P cd) ks ys bs CT → CodedL O P cd K CT dt Ts ys bs := by
     intro Ts
     induction Ts with
@@ -63,7 +63,7 @@ theorem coded_set {T t : Ty} {ys : List Value} {b : Value}
     obtain ⟨e, t', bs, rfl, h1⟩ := low_set h
     exact ⟨t', bs, rfl, fun x hx => let ⟨a, ha, r⟩ := h1.1 x hx; ⟨a, ha, .fo hT r⟩,
       fun a ha => let ⟨x, hx, r⟩ := h1.2 a ha; ⟨x, hx, .fo hT r⟩⟩
-  | same hT h => exact absurd hT.step (by simp [SameStep, scalarT])
+  | same hT h => exact absurd hT.step (by simp [ToldStep, scalarT])
   | set hT hR h =>
     exact ⟨_, _, rfl, fun x hx => let ⟨a, ha, r⟩ := h.1 x hx; ⟨a, ha, hR _ _ r⟩,
       fun a ha => let ⟨x, hx, r⟩ := h.2 a ha; ⟨x, hx, hR _ _ r⟩⟩
@@ -81,7 +81,7 @@ theorem coded_map {A B t u : Ty} {ys : List MapEntry} {d b : Value}
     simp only [FoTy, foTy, Bool.and_eq_true] at hT
     exact ⟨t', u', bs, δ, rfl, e, _, fun x a r => .fo hT.2 r.2, looks_of h1,
       fun x hx he => ⟨hx, vk_leftD w _ _ _ h1.1 he.symm⟩⟩
-  | same hT h => exact absurd hT.step (by simp [SameStep, scalarT])
+  | same hT h => exact absurd hT.step (by simp [ToldStep, scalarT])
   | map hA hB hR h hd => exact ⟨_, _, _, _, rfl, _, _, hR, h, hd⟩
 
 /-! ## Keys of maps -/
@@ -175,7 +175,7 @@ theorem typed_of_low_class {E : List Binding} {T : Ty}
   have tv := tcv_of_has_type_nil hO hTW hF ((hasTyOk_erase _).trans ht) hv
   rw [erase_erase] at tv
   have tu := tcv_of_has_type_nil hO hTW hF ht hu
-  exact has_type_of_csame hO hTW hX hGT (Γ := []) (fun _ _ _ hx => by simp [ibVarTy] at hx)
+  exact has_type_of_csame hO hTW hX hGT (Γ := []) (fun _ => envV_nil _)
     (ctOk_sound hT) ((coded_csame hC hK (erase_erase T) tu tv ha hb hc).resolve_right hn)
     tv hu hv
 
@@ -200,13 +200,13 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     rw [erase_erase] at tv
     have tu := tcv_of_has_type_nil hO hTW hF ht hu.1
     have hs := (coded_csame hC hK (erase_erase B) tu tv ha hb hc).resolve_right hn
-    have hE : CEnv O P [] E E := cenv_refl (tenv_of_tcv (O := O) fun _ _ _ hx => by simp [ibVarTy] at hx)
+    have hE : CEnv O P [] E E := cenv_nil _ _
     have hE' := cenv_cons hE x (sameW_mono (fun _ hW => .inl hW) hs)
     have hp := predCheck_sound hT.2
     have hself := cenv_self hE'
     simp only [env_bind] at hu ⊢
-    exact (holds_iff_evals hO hTW hGT hp hself.2).2
-      ((evals_cenv (runs_of_sound hO hTW) hGT hp hE').1 ((holds_iff_evals hO hTW hGT hp hself.1).1 hu.2))
+    exact (holds_iff_evals hO hTW hGT hp hself.2.tenvq).2
+      ((evals_cenv (runs_of_sound hO hTW) hGT hp hE').1 ((holds_iff_evals hO hTW hGT hp hself.1.tenvq).1 hu.2))
   | .TupleType Ts, hT =>
     simp only [deepOk] at hT
     simp only [HasTyOk] at ht
@@ -267,7 +267,7 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     have hpw := distinct_fo hO hFA (fun x hx => by
       rw [map_keys_eq] at hx
       obtain ⟨⟨k, w⟩, hm, rfl⟩ := List.mem_map.mp hx
-      exact tr_valTy (tcv_tr (keyV hm))) hdist
+      exact tcv_valTy (keyV hm)) hdist
     refine (has_type_map hO hTW).mpr ⟨_, _, _, _, rfl, ?_, ?_, hdt, fun k w hm => ⟨(hve _ _ hm).1, ?_⟩,
       _, hdist⟩
     · exact hkt

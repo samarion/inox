@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.ContractDefs
 import Inox.Joined.ExtTypes
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.TypedTy
 import Inox.Joined.TypeOfBridge
 
 /-!

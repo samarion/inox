@@ -129,23 +129,28 @@ theorem extN_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
 end Kinds
 
 /-- The operands of `fkR` have the values that `RelO` relates, where those of `fkE` have: the
-closures of a lambda and of its renaming have one code. -/
+closures of a lambda and of its renaming have one code, as the expressions of `opTyped` have
+type-checked values (`hTy`). -/
 theorem fkR_relK {O : Oracle} {P : Program} {S : LSig} {R : InputRead} {L : Link} {all : Bool}
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty}
-    {Tk : LK → Ty} {A : Asm} {f : Int} {vars : List Binding} {a' : Expr} {k : LK}
-    {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound) (hE : IsExt P)
+    {A : Asm} {f : Int} {vars : List Binding} {a' : Expr} {k : LK}
+    {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound) {P' : Program}
+    (hTW : O.TypingWF P') (hEC : O.ExtCoherent) (hE : IsExt P)
+    (hTy : ∀ a v, opTyped R L Γ Δ a (kindTy R L k) = true →
+      fevalA A noGraph O P f (.Env [] vars) a = .Ok v → TCV O P (erase (kindTy R L k)) v)
     (hOp : ∀ a v, fkE S R L all D Sq Γt Γ Δ a a' k = true →
-      fevalA A noGraph O P f (.Env [] vars) a = .Ok v → ∃ v', RelO O P Tk X k v v' ∧ Ev v')
+      fevalA A noGraph O P f (.Env [] vars) a = .Ok v → ∃ v', RelO O P (kindTy R L) X k v v' ∧ Ev v')
     {a : Expr} {v : Value} (hk : fkR S R L all D Sq Γt Γ Δ a a' k = true)
-    (hv : fevalA A noGraph O P f (.Env [] vars) a = .Ok v) : ∃ v', RelO O P Tk X k v v' ∧ Ev v' := by
-  rcases fkR_spec hk with h | ⟨ps, b, ps', b', rfl, hkf, hren, h⟩
+    (hv : fevalA A noGraph O P f (.Env [] vars) a = .Ok v) : ∃ v', RelO O P (kindTy R L) X k v v' ∧ Ev v' := by
+  rcases fkR_spec hk with h | ⟨ps, b, ps', b', rfl, hkf, hren, hty, h⟩
   · exact hOp a v h hv
-  · simp only [fevalA] at hv
+  · have hf := hTy _ v hty hv
+    simp only [fevalA] at hv
     cases hv
     obtain ⟨v', hr, he⟩ := hOp (.Lambda ps' b')
       (.ClosureV ps' b' (capture (.Env [] vars) (.Lambda ps' b'))) h (by simp only [fevalA])
-    exact ⟨v', .inl ⟨hkf, relK_lamRen hO hE hren (relO_fn hr hkf)⟩, he⟩
+    exact ⟨v', .inl ⟨hkf, relK_lamRen hO hTW hEC hE hren hf (relO_fn hr hkf)⟩, he⟩
 
 theorem forall₂_of_map {α β : Type} {P : α → β → Prop} (f : α → β) :
     ∀ l : List α, (∀ a ∈ l, P a (f a)) → List.Forall₂ P l (l.map f)
@@ -455,6 +460,11 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
     fkE S R L true D Sq Γq Γ Δ a a' k = true → feval noGraph O Ps f (.Env [] vars) a = .Ok v →
     ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok v')
+  -- the expressions that type check have type-checked values
+  (hTy : ∀ B Γ Δ vars a U f v,
+    EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
+    opTyped R L Γ Δ a U = true → feval noGraph O Ps f (.Env [] vars) a = .Ok v →
+    TCV O Ps (erase U) v)
   (hX : R.extEq = true → ExtX O Ps Pq X)
   (hXS : R.extEq = true → ExtS O Ps Pq (RelO O Ps (kindTy R L) X))
   -- the declared types are those of the input
@@ -464,7 +474,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     ∀ ts, S.inlT f = some ts → ts = tparams)
   -- where the functions of the query that say so, the applications of function values fail
   (hNf : ∀ f g, S.nf f = some g → Inox.Lowered.Evaluated.FailsOf G f g)
-include hInl hNf hP hO hEC hTW hE hCg hDK hTk hLow hVal hσ hOp hX hXS
+include hInl hNf hP hO hEC hTW hE hCg hDK hTk hLow hVal hσ hOp hTy hX hXS
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound :
@@ -626,7 +636,8 @@ theorem falseQ_sound :
         (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ a a' k hk v hv => by
           subst hE1
           have hk := Bool.and_eq_true_iff.mp (hk.elim id id)
-          exact fkR_relK hO (hE hk.1)
+          exact fkR_relK hO hTW hEC (hE hk.1)
+            (fun a v h hv => hTy B1 c.Γ c.Δ vs a _ fuel v hE2 hD h hv)
             (fun a v h hv => hOp B1 c.Γ c.Δ vs a a' k fuel v h0 hE2 hD h hv) hk.2 hv)
         (fun c E hI => hB c E hI fuel h0)
         (fun c E hI a a' ha hh => by

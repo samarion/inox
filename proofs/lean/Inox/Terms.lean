@@ -884,9 +884,17 @@ def markBody (xs : List String) (b : Sexp) : Sexp :=
   | [eq] => .expr [.atom "ite", .expr [.atom "xor", eq, .atom "true"], b, b]
   | eqs => .expr [.atom "ite", .expr [.atom "xor", .expr (.atom "and" :: eqs), .atom "true"], b, b]
 
+/-- Whether the lets of the source expression `e` name the values that an assumption is about, as
+the arguments of an uninterpreted function and its refined result, or those of a constructor with
+an invariant: `e` is an assumption under lets. -/
+def letsAssumption : Sexp → Bool
+  | .expr [.atom "let", _, b] => letsAssumption b
+  | .expr [.atom "assume", _, _] => true
+  | _ => false
+
 /-- `e` with its assumptions marked in a form that Logos reads: each `(assume c b)` is
 `(ite (xor c false) b b)`, which has the value of `b`, and which no other expression is read
-as. The variables of a `let` that a source expression introduces are marked too (`markVar`,
+as. The variables of a `let` that a source expression introduces for an assumption are marked too (`markVar`,
 `markBody`), since Logos replaces them by their values. -/
 def markAssumes : Sexp → Sexp
   | .expr [.atom "assume", c, b] =>
@@ -896,9 +904,11 @@ def markAssumes : Sexp → Sexp
     let xs := bs.filterMap fun
       | .expr [.atom x, _] => some x
       | _ => none
-    -- the lets of the source expressions (`src.let`) are kept, which Logos reads by
-    -- substitution: the others, of the input, are inlined by the lowering
-    let keep := !xs.isEmpty && xs.length == bs.length && xs.all (·.startsWith "src.let")
+    -- the lets of the source expressions (`src.let`) around an assumption are kept, which Logos
+    -- reads by substitution: the others, of the input, are inlined by the lowering, and those of the
+    -- elements of sets and the entries of maps name what the input has in their place
+    let keep := !xs.isEmpty && xs.length == bs.length && xs.all (·.startsWith "src.let") &&
+      letsAssumption body
     .expr [.atom "let", .expr (bs.attach.map fun ⟨bnd, _hb⟩ =>
         match _hm : bnd with
         | .expr [.atom x, v] =>
@@ -2218,6 +2228,32 @@ def namedVars (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
       | none => false
     | _ => false
 
+/-- Whether the bridge compares the constant `w` with itself: it is no function value of `fns`, or
+one of a type whose function values a function of the script applies. -/
+def compared (fns : FnHints) (w : Term) : Bool :=
+  match (asConst (__eo_to_smt w)).bind fun (n, _) => fns.vars.lookup n with
+  | some A => fns.apps.any fun p => beqFnTy A p.2
+  | none => true
+
+/-- The clause `c`, or, where it is the call of a function of one parameter on a constant that isn't
+`compared`, such as the typing of an argument of a witness, `true` where `c` holds, marked as
+`markAssumes` marks assumptions. -/
+def assumeTyping (fns : FnHints) (c : Term) : Term :=
+  match c with
+  | .Apply (.UConst _ _) w@(.UConst _ _) =>
+    if compared fns w then c else
+    .Apply (.Apply (.Apply (.UOp .ite) (.Apply (.Apply (.UOp .xor) c) (.Boolean false)))
+      (.Boolean true)) (.Boolean true)
+  | _ => c
+
+/-- The call in the term of a function of one parameter on `w`, such as that of the typing symbol of
+the type of `w`. -/
+def typingOf (w : Term) : Term → Option Term
+  | .Apply f a =>
+    if a == w && (asConst (__eo_to_smt f)).isSome then some (.Apply f a)
+    else (typingOf w f).or (typingOf w a)
+  | _ => none
+
 /-- The source expressions among the clauses `terms` of the second parse, which come last. -/
 def expressionTerms (checked : Checked) (terms : List Term) : List Term :=
   terms.drop (checked.query.length + ((checked.applied.map fun (_, cs) => cs.length).sum) +
@@ -2652,7 +2688,17 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           | some (n, _) => !keptNames.contains n && mentionsNone fresh w
           | none => false
       | _ => []).eraseDups
-    let exprs := kept ++ witArgs.map fun w => Extend.mkEq w w
+    -- an argument that is a function value of a type that no function of the script applies, which
+    -- the bridge doesn't compare, stays one with its typing, which the source expression assumes and
+    -- which the query assumes of `true` (`assumeTyping`)
+    let witMarked : List Term := if witArgs.all (compared fns) then [] else
+      match marked0.get with
+      | .ok (ms, _) => ((exprTerms.zip (expressionTerms checked ms)).filter
+          fun (e, _) => witSrcs.contains e).map (·.2)
+      | .error _ => []
+    let witTypings := (witArgs.filter (!compared fns ·)).filterMap fun w =>
+      witMarked.findSome? (typingOf w)
+    let exprs := kept ++ (witArgs.filter (compared fns)).map (fun w => Extend.mkEq w w) ++ witTypings
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
     let base := terms.take nq ++ exprs ++ completeBase.map (·.1)
@@ -2910,7 +2956,8 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
               ((expressionTerms checked ms).map (replaceAll r.cx))
           | .error _ => []
         else []
-      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD t
+      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD
+        (assumeTyping fns t)
       -- the conditions of the assumptions that hold where the query does, which have no
       -- assumption or binder and mention no constant of the steps, are base clauses too
       let conds := ((query.flatMap condTerms).filter fun c =>
@@ -2991,7 +3038,8 @@ def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
               ((expressionTerms checked ms).map (replaceAll r.cx))
           | .error _ => []
         else []
-      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD t
+      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD
+        (assumeTyping fns t)
       -- the conditions of the assumptions that hold where the query does, which have no
       -- assumption or binder and mention no constant of the steps, are base clauses too
       let conds := ((query.flatMap condTerms).filter fun c =>

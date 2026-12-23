@@ -62,10 +62,6 @@ def collArg (f : Ty → Bool) : Option Ty → Bool
   | some (.SetType T) | some (.BagType T) | some (.MapType T _) => f T
   | _ => false
 
-/-- The functions of the program. -/
-def pFs : Program → List FunDef
-  | .Program fs _ _ _ _ _ => fs
-
 /-- The sort of the constructor `c` has no invariant. -/
 def plainCtor (cs : List Constructor) (ss : List ADTSort) (c : Id) : Bool :=
   match lookup_ctor cs c with
@@ -374,7 +370,7 @@ theorem nzLit_sem {e : Expr} (h : nzLit e = true) {m : Int} {env : Env} {v : Val
 /-- The values of a first-order type compare. -/
 theorem cmp_fo (hO : O.Sound) {T : Ty} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
     (m : Int) : Cmp O P m (TCV O P T) := fun _ _ hx hy =>
-  ⟨_, value_eq_canonD hO.toSoundRest hT (tr_valTy (tcv_tr hx)) (tr_valTy (tcv_tr hy))⟩
+  ⟨_, value_eq_canonD hO.toSoundRest hT (tcv_valTy hx) (tcv_valTy hy)⟩
 end
 
 theorem nth_get : ∀ {xs : List Value} {i : Int}, 1 ≤ i → (i - 1).toNat < xs.length →
@@ -622,7 +618,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       exact ⟨_, m, by rw [eval]; simp only [eval_bool, hm]; rfl⟩
     case Equals a b =>
       obtain ⟨T, v, w, hT, hv, hw, m, h1, h2⟩ := two h fun x hx => by simpa [occurs_free] using hx
-      have := value_eq_canonD (n := m) hO.toSoundRest hT (tr_valTy (tcv_tr hv)) (tr_valTy (tcv_tr hw))
+      have := value_eq_canonD (n := m) hO.toSoundRest hT (tcv_valTy hv) (tcv_valTy hw)
       exact ⟨_, m, by rw [eval]; simp only [h1, h2, this]; rfl⟩
     case Plus a b =>
       obtain ⟨T, v, w, hT, hv, hw, m, h1, h2⟩ := two h fun x hx => by simpa [occurs_free] using hx

@@ -438,7 +438,7 @@ def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet nat
   let tys := witTys L (ts.map Prod.fst)
   if tys.isEmpty then [] else
   let es := scriptEqs r
-  let A := (appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (callsI r) []).map fun a =>
+  let A := (appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (linkVals R r L (callsI r)) []).map fun a =>
     (a, equalTerms es 3 a.z)
   ts.flatMap fun (t, det) => tys.flatMap fun (ctx, T) =>
     if t.tenv.isEmpty && sameClosed t.tenv t.T (erase T) then A.flatMap fun (a, zs) =>
