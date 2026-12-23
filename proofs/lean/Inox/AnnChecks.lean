@@ -184,7 +184,7 @@ structure AnnHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value →
       LamEnc O N S T0 K (Pin fs cs ss is' eqv ft) gt L QL ps b tys ∧
       ∀ c x t, PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c ∨
             LamCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c →
-        occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → D (erase t)
+        ctx_type c x = some t → D (erase t)
 
 private theorem lookup_size : ∀ {vars : List Binding} {x : Id} {a : Value},
     lookup_var vars x = .Ok a → sizeOf a < sizeOf vars
@@ -295,9 +295,9 @@ theorem ann_of_checks {D : Ty → Prop}
     | ClosureV ps b env =>
       obtain ⟨tys, vars⟩ := env
       obtain ⟨hpure, hlam, hD'⟩ := hH.closure ts u ps b tys vars hD hc
-      refine .closure ts u ps b tys vars hpure hlam fun c x w t hcc hf hl hty => ?_
+      refine .closure ts u ps b tys vars hpure hlam fun c x w t hcc hl hty => ?_
       have hct := hcc.elim (fun h => h.2.2.2.2.1) fun h => h.2.2.2.1
-      refine hrec w ?_ _ (hD' c x t hcc hf hty)
+      refine hrec w ?_ _ (hD' c x t hcc hty)
         (captured_typed_lookup hct x w t (by simp [mem_id]) hl hty)
       have := lookup_size hl
       simp only [Value.ClosureV.sizeOf_spec, Env.Env.sizeOf_spec]; omega
@@ -415,7 +415,7 @@ theorem annHooks_noBag
         LamEnc O N S T0 K (Pin fs cs ss is' eqv ft) gt L QL ps b tys ∧
         ∀ c x t, PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c ∨
               LamCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c →
-          occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → NoBagProp N (erase t)) :
+          ctx_type c x = some t → NoBagProp N (erase t)) :
     AnnHooks O P N R E T0 S K fs cs ss is' eqv ft gt L Q QL (NoBagProp N) where
   tuple ts h t ht := by
     simp only [NoBagProp, noBag, noProp] at h

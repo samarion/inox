@@ -73,7 +73,7 @@ theorem enc_params {N : Names} : ∀ {ps : List Param}, (∀ p ∈ ps, noBag N (
     simp only [noBagPs, encParams, h1, h2, Bool.and_self, and_self]
 
 /-- The encoder keeps the types without bags. -/
-theorem pure_enc {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} (hw : D N.wbag = none)
+theorem pureTy_enc {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} (hw : D N.wbag = none)
     {B : List Id} {t : Ty} (h : PureTy D ok R B t) : noBag N t = true ∧ encTy N t = t := by
   induction h with
   | int | bool | tparam _ => simp [noBag, encTy]
@@ -100,7 +100,7 @@ theorem paramKind_enc (hw : S.sorts N.wbag = none) (hr : S.Unrefined) {t t' : Ty
     (h : ParamKind S N Te t t' k) : noBag N t = true ∧ encTy N t = t' := by
   induction h with
   | elem _ _ _ hT hn => exact ⟨hn, hT.symm⟩
-  | pure h => exact pure_enc hw h
+  | pure h => exact pureTy_enc hw h
   | bag _ _ _ _ _ ih | set _ _ _ _ _ ih => simp only [noBag, encTy, ih, and_self]
   | map _ _ _ _ _ _ _ _ _ ih1 ih2 => simp only [noBag, encTy, ih1, ih2, Bool.and_self, and_self]
   | tupleNil => simp only [noBag, noBags, encTy, encTys, and_self]

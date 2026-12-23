@@ -78,7 +78,7 @@ def QE (O : Oracle) (P : Program) (L' : List LambdaEntry) (ss0 : List ADTSort) (
     value_checks O P g L' (encTy N (erase t)) v' = true
 
 /-- What the encodings of the closures of the lambdas of the input that `L` lists give: `QE` of the
-closure, from `QE` of the captured values that the body reads. -/
+closure, from `QE` of the captured values of its context. -/
 def QLE (O : Oracle) (P : Program) (L' : List LambdaEntry) (ss0 : List ADTSort) (N : Bags.Names) (S : Sig) (K : EncCfg)
     (ps : List Param) (b : Expr) (ctx : List Param) (tys : List TypeBinding) (ps' : List Param)
     (b' : Expr) (tys' : List TypeBinding) : Prop :=
@@ -354,11 +354,11 @@ theorem qHooks
   refine := fun x u p v' h hng => by simpa [erase] using h hng
   closure := by
     intro ts u ps b tys vars c ps' b' tys' vars' hc hcb hcap hty hr hQv hbr hng
-    rcases hbr with ⟨hp, hnt, hdc, hgf, -, rfl, rfl, rfl⟩ | ⟨ctx, -, rfl, hql⟩
+    rcases hbr with ⟨hp, -, hdc, hgf, -, rfl, rfl, rfl⟩ | ⟨-, ctx, -, rfl, hql⟩
     · cases tys with
       | cons tb tys => exact absurd (Gap.clo (encTBs_ne_nil (List.cons_ne_nil tb tys))) hng
       | nil =>
-      -- the captured values that the body reads
+      -- the captured values of the context
       obtain ⟨gc, hokc, hfoc, hallc⟩ := combine_gen (P := .Program fs' cs' ss' is2 eqv2 ft2)
         (fun x g => ∀ v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v →
           ctx_type c x = some t → ∃ v', lookup_var vars' x = .Ok v' ∧
@@ -370,7 +370,7 @@ theorem qHooks
           by_cases hx : ∃ v t, occurs_free x (.Lambda ps b) = true ∧ lookup_var vars x = .Ok v ∧
               ctx_type c x = some t
           · obtain ⟨v, t, h1, h2, h3⟩ := hx
-            obtain ⟨v', hv', hq⟩ := hQv x v t h1 h2 h3
+            obtain ⟨v', hv', hq⟩ := hQv x v t h2 h3
             obtain ⟨g, hok, hfo, hcg⟩ := hq fun hg => hng (.cap (lookup_var_mem hv') hg)
             refine ⟨g, hok, hfo, fun v1 t1 _ h2' h3' => ?_⟩
             rw [h2] at h2'; cases h2'
@@ -403,7 +403,7 @@ theorem qHooks
         (type_of_mono (by rw [instL_append]; exact instAgree_append _ _) htb)
       obtain ⟨v', hv', hcv⟩ := hallc x (mem_ids_of_ctx_type h3) v t h1 h2 h3
       exact ⟨v', hv', value_checks_mono (instAgree_shadow hokb hokc hfob) _ _ (Nat.lt_succ_self _) _ hcv⟩
-    · exact hql ts u vars vars' hQv hng
+    · exact hql ts u vars vars' (fun x v t _ h2 h3 => hQv x v t h2 h3) hng
 
 end Hooks
 

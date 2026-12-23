@@ -105,7 +105,7 @@ theorem type_at_erased : ∀ {ts : List Ty} {i : Int} {T : Ty}, erase_all ts = t
     · cases h; exact he.1
     · exact type_at_erased he.2 h
 
-theorem ctx_type_zip_mem : ∀ {ids : List Id} {ts : List Ty} {x : Id} {u : Ty},
+theorem ctx_type_zip_memT : ∀ {ids : List Id} {ts : List Ty} {x : Id} {u : Ty},
     ctx_type (zip_params ids ts) x = some u → u ∈ ts
   | [], _, _, _, h => by simp [zip_params, ctx_type] at h
   | _ :: _, [], _, _, h => by simp [zip_params, ctx_type] at h
@@ -113,7 +113,7 @@ theorem ctx_type_zip_mem : ∀ {ids : List Id} {ts : List Ty} {x : Id} {u : Ty},
     simp only [zip_params, ctx_type] at h
     split at h
     · cases h; exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ctx_type_zip_mem h)
+    · exact List.mem_cons_of_mem _ (ctx_type_zip_memT h)
 
 /-! ## More of the encoder's terms -/
 
