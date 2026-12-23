@@ -135,7 +135,8 @@ theorem fit_at (N : Names) (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = 
       cmp := fun ps h => ?_
       closed := fun x t => fv_erase x t
       fresh := fun x e h => h ▸ freshOf_not_free e
-      merge := fun _ h => by cases h }
+      merge := fun _ h => by cases h
+      mergeTys := fun h => by cases h }
   · -- constructors
     intro c s tps fts hcs hfs
     unfold ctor_sort at hcs

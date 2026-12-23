@@ -96,6 +96,7 @@ theorem Encodes.to_false {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
     | (apply Encodes.difference <;> cl_close)
     | (apply Encodes.intersection <;> cl_close)
     | (apply Encodes.mult <;> cl_close)
+    | (apply Encodes.multLet <;> cl_close)
     | (apply Encodes.tupleNil <;> cl_close)
     | (apply Encodes.tupleCons <;> cl_close)
     | (apply Encodes.tupleSelect <;> cl_close)
