@@ -127,18 +127,18 @@ def TyOk (N : Names) (c : Ctx) (B : List String) : Nat → Ty → Prop
 
 /-! ## Reading the sorts -/
 
-theorem isSym_ne {a : String} (h : NameOk a) (k : String) (hk : isSym k = false) : a ≠ k := by
+theorem ne_of_not_isSym {a : String} (h : NameOk a) (k : String) (hk : isSym k = false) : a ≠ k := by
   intro e
   subst e
   rw [NameOk, hk] at h
   cases h
 
 theorem fpSortTy_sym {a : String} (h : NameOk a) : fpSortTy (.atom a) = none := by
-  have h1 := isSym_ne h "Float16" (by decide)
-  have h2 := isSym_ne h "Float32" (by decide)
-  have h3 := isSym_ne h "Float64" (by decide)
-  have h4 := isSym_ne h "Float128" (by decide)
-  have h5 := isSym_ne h "RoundingMode" (by decide)
+  have h1 := ne_of_not_isSym h "Float16" (by decide)
+  have h2 := ne_of_not_isSym h "Float32" (by decide)
+  have h3 := ne_of_not_isSym h "Float64" (by decide)
+  have h4 := ne_of_not_isSym h "Float128" (by decide)
+  have h5 := ne_of_not_isSym h "RoundingMode" (by decide)
   unfold fpSortTy
   split <;> simp_all
 
@@ -149,12 +149,12 @@ theorem readSortTy_sym (c : Ctx) (B : List String) (n : Nat) {a : String} (h : N
        else if c.table.kind a == "sort" then some (.ADTType (c.table.id a) [])
        else if c.table.kind a == "usort" then some (.TypeParameter a)
        else none) := by
-  have hInt := isSym_ne h "Int" (by decide)
-  have hBool := isSym_ne h "Bool" (by decide)
-  have hReal := isSym_ne h "Real" (by decide)
-  have hString := isSym_ne h "String" (by decide)
-  have hChar := isSym_ne h "Char" (by decide)
-  have hUnit := isSym_ne h "UnitTuple" (by decide)
+  have hInt := ne_of_not_isSym h "Int" (by decide)
+  have hBool := ne_of_not_isSym h "Bool" (by decide)
+  have hReal := ne_of_not_isSym h "Real" (by decide)
+  have hString := ne_of_not_isSym h "String" (by decide)
+  have hChar := ne_of_not_isSym h "Char" (by decide)
+  have hUnit := ne_of_not_isSym h "UnitTuple" (by decide)
   have hfp := fpSortTy_sym h
   rw [readSortTy.eq_def]
   simp only []
@@ -241,11 +241,11 @@ theorem readSortTy_app (c : Ctx) (B : List String) (n : Nat) {a : String} (h : N
     (args : List Sexp) (hk : c.table.kind a = "sort") :
     readSortTy c B (n + 1) (.expr (.atom a :: args)) =
       (do pure (.ADTType (c.table.id a) (← args.mapM (readSortTy c B n)))) := by
-  have h1 := isSym_ne h "_" (by decide)
-  have h2 := isSym_ne h "!" (by decide)
-  have h3 := isSym_ne h "Array" (by decide)
-  have h4 := isSym_ne h "Set" (by decide)
-  have h5 := isSym_ne h "Bag" (by decide)
+  have h1 := ne_of_not_isSym h "_" (by decide)
+  have h2 := ne_of_not_isSym h "!" (by decide)
+  have h3 := ne_of_not_isSym h "Array" (by decide)
+  have h4 := ne_of_not_isSym h "Set" (by decide)
+  have h5 := ne_of_not_isSym h "Bag" (by decide)
   rw [readSortTy.eq_def]
   simp only []
   split <;> simp_all
@@ -286,7 +286,7 @@ theorem plain_print (N : Names) (c : Ctx) (B : List String) (n : Nat) (t : Ty) (
     | PropType => exact hok.elim
     | ADTType a ts =>
       simp only [TyOk] at hok
-      have h := isSym_ne hok.1 "!" (by decide)
+      have h := ne_of_not_isSym hok.1 "!" (by decide)
       rcases hss : printTys N ts with _ | ss <;> simp [printTy, hss] at hp
       subst hp
       cases ss <;> simp [Plain, appOrAtom, h]
@@ -784,8 +784,8 @@ theorem tyOf_print_aux {N : Names} {c : Ctx} {t : Ty} {s : Sexp} (hc : CtxOk c) 
       subst hp
       obtain ⟨hn, hk, _⟩ := hok
       by_cases he : b = c.elem
-      · have h1 := isSym_ne hn "Int" (by decide)
-        have h2 := isSym_ne hn "Bool" (by decide)
+      · have h1 := ne_of_not_isSym hn "Int" (by decide)
+        have h2 := ne_of_not_isSym hn "Bool" (by decide)
         have : readTy (.atom b) = .TypeParameter b := by
           unfold readTy
           split <;> simp_all
