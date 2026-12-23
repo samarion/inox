@@ -231,6 +231,8 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
       (pairsI I n f f').app (all es es')
     | .ADT c tps es, .ADT c' _ es' | .ADT c tps es, .Assume _ (.ADT c' _ es') =>
       ({ ctors := [(c, c')], cinsts := [(c, tps, c')] } : Names).app (all es es')
+    -- a tuple whose datatype the script doesn't read back as tuples
+    | .Tuple es, .ADT _ _ es' | .Tuple es, .Assume _ (.ADT _ _ es') => all es es'
     | .BVUnsignedToSigned a, .BVUnsignedToSigned a' => pairsI I n a a'
     | .BVUnsignedToSigned a, e' => pairsI I n a e'
     | .BVSignedToUnsigned a, e' => pairsI I n a e'
