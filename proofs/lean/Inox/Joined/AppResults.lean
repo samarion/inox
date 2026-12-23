@@ -88,7 +88,7 @@ def appHead (D : List Data) (s : Sig) (n : Nat) : LK → Option Id
 def primTerm (tenv : List TypeBinding) (ctx : List CVar) : Expr → Option (SmtTerm × SK)
   | .IntegerLiteral i => some (.Numeral i, .int)
   | .BooleanLiteral b => some (.Boolean b, .bool)
-  | .Variable x => (ctx.find? fun u => decide (x = u.x)).bind fun u =>
+  | .Variable x => (ctx.find? fun u => decide (u.x = x)).bind fun u =>
     if Sub u.k .any then (tyK 32 tenv u.T).map (u.t, ·) else none
   | _ => none
 
@@ -113,7 +113,7 @@ def argKindsOk : List Ty → List LK → List SK → Bool
 /-- The applications `A` of the query as those of the function values of a context to integers and
 Booleans, with integers and Booleans as results (`AppsOk`). -/
 def linkApps (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) : AppWays :=
-  fun tenv ctx y as => match ctx.find? fun u => decide (y = u.x), primTerms tenv ctx as with
+  fun tenv ctx y as => match ctx.find? fun u => decide (u.x = y), primTerms tenv ctx as with
     | some u, some us => A.flatMap fun a =>
       if a.z = u.t ∧ a.us = us.map Prod.fst ∧ linkKindTo R r L tenv u.T u.k u.k = true then
         match (appHead (dataOf r) a.s a.us.length u.k).bind (L.sig R).apps, a.s.params.map Prod.snd,

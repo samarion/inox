@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.TypedTerms.TupleVals
 import Inox.TypedTerms.Witness
 import Inox.Joined.OpenTyping
 
@@ -154,7 +155,7 @@ end Semantics
 /-- The names `xs` have the same values in the contexts `ctx` and `ctx'`, by variables that `same`
 accepts. -/
 def ctxAgree (same : CVar → CVar → Bool) (xs : List Id) (ctx ctx' : List CVar) : Bool :=
-  xs.all fun x => match ctx.find? fun u => decide (x = u.x), ctx'.find? fun u => decide (x = u.x) with
+  xs.all fun x => match ctx.find? fun u => decide (u.x = x), ctx'.find? fun u => decide (u.x = x) with
     | some u, some u' => same u u'
     | _, _ => false
 
@@ -204,25 +205,6 @@ def SameOk [FunTyping] [FunCodes] (D : List Data) (O : Oracle) (Ps : Program) (K
 
 section Sound
 variable [FunTyping] [FunCodes]
-
-/-- The variable of a context has the value that its term holds. -/
-theorem ctx_find {D : List Data} {P : Program} {K : CMap} {C : Codes} {CT : DCodes}
-    {M : SmtModel} {tenv : List TypeBinding} {y : Id} {u : CVar} : ∀ {ctx : List CVar} {bs : List Binding},
-    CtxOk D O P K C CT M tenv ctx bs → ctx.find? (fun u => decide (y = u.x)) = some u →
-      ∃ bs0 v w, lookup_var bs y = .Ok v ∧ HoldsAt D O P K C CT M (.Env tenv bs0) u.t u.k u.T u.A v w
-  | [], _, _, h => by cases h
-  | _ :: _, [], hc, _ => by simp [CtxOk] at hc
-  | c :: ctx, .Binding x v :: bs, ⟨hx, ⟨w, hw⟩, hc⟩, h => by
-    subst hx
-    rw [lookup_var]
-    by_cases hy : y = c.x
-    · subst hy
-      simp only [List.find?_cons, decide_true, Option.some.injEq] at h
-      subst h
-      exact ⟨bs, v, w, by simp, hw⟩
-    · simp only [List.find?_cons, hy, decide_false] at h
-      obtain ⟨bs0, v', w', h1, h2⟩ := ctx_find hc h
-      exact ⟨bs0, v', w', by simp [hy, h1], h2⟩
 
 theorem ctxAgree_ok {D : List Data} {O : Oracle} {P : Program} {K : CMap} {C : Codes} {CT : DCodes}
     {M : SmtModel} {same : CVar → CVar → Bool} (hs : SameOk D O P K C CT M same) {xs : List Id}
