@@ -844,12 +844,14 @@ theorem lamCodesOf_interps (R : InputRead) (is : List Interpretation) (r : TermS
     rfl
   simp only [lamCodesOf, h1, withRefs_interps]
 
+theorem lamCodeFailOkB_interps (all : Bool) (R : InputRead) (is : List Interpretation) (r : TermSteps)
+    (L : Link) : lamCodeFailOkB all { R with interps := is } r L = lamCodeFailOkB all R r L := by
+  funext e
+  simp only [lamCodeFailOkB, bodyReflB, sig_interps, simpBodiesRev_interps, reflB_interps]
+  rfl
+
 theorem lamCodeFailsOf_interps (all : Bool) (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : lamCodeFailsOf all { R with interps := is } r L = lamCodeFailsOf all R r L := by
-  have h2 : ∀ L', lamCodeFailOkB all { R with interps := is } r L' = lamCodeFailOkB all R r L' := fun L' => by
-    funext e
-    simp only [lamCodeFailOkB, bodyReflB, sig_interps, simpBodiesRev_interps, reflB_interps]
-    rfl
   have h3 : ∀ L', liftFailOkB all { R with interps := is } r L' = liftFailOkB all R r L' := fun L' => by
     funext l
     simp only [liftFailOkB, bodyReflB, sig_interps, simpBodiesRev_interps, reflB_interps]
@@ -858,7 +860,7 @@ theorem lamCodeFailsOf_interps (all : Bool) (R : InputRead) (is : List Interpret
     funext D S Γ l
     simp only [liftOkB, lamLowB, sig_interps, capTermB_interps, simpBodies_interps]
     rfl
-  simp only [lamCodeFailsOf, lamCodesOf_interps, h2, h3, h4, withRefs_interps]
+  simp only [lamCodeFailsOf, lamCodesOf_interps, lamCodeFailOkB_interps, h3, h4, withRefs_interps]
 
 /-- The applications of the codes of `lamCodeFailsOf` fail exactly where the bodies do. -/
 theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] (all : Bool) {O : Oracle} (hO : O.Sound) (hR : O.Respects)
