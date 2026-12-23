@@ -357,7 +357,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
         (defClauses_hold hO hty hS_sig hP hctx (hJ M hM hsat) _ c)
     exact (List.mem_append.mp hc).elim (hY c) fun hc => (List.mem_append.mp hc).elim
       (joinUnits_true (unitsOf_true hY 4) c) fun hc => (List.mem_append.mp hc).elim
-        (eqClauses_true (unitsOf_true hY 4) hY c)
+        (eqClauses_true hty hsat.1 (unitsOf_true hY 4) hY c)
         fun hc => (List.mem_append.mp hc).elim
           (caseClauses_true hty hsat.1 (eval_normSel hctx hty) (unitsOf_true hY 4) hY
             (fun u hu => hY u (List.mem_append_right _ hu)) c)
