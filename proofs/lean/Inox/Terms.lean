@@ -1705,6 +1705,13 @@ def agreeSides : Term → Option (Nat × Term × Term)
     | _, _ => none
   | _ => none
 
+/-- The constants of `t`, but the functions that it applies. -/
+def constArgs : Term → List Term
+  | t@(.UConst _ _) => [t]
+  | .Apply (.UConst _ _) x => constArgs x
+  | .Apply f x => constArgs f ++ constArgs x
+  | _ => []
+
 /-- The constants `c` of the clauses `(=> s (= c (= A B)))` of the instances among the rules `applied`
 of the clauses `terms`, by which the solver applies two lambdas to an input on which their bodies
 differ (`agreeSides`). Nothing else mentions such a constant, and `s` isn't the start of a
@@ -2876,8 +2883,8 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       else []
     -- the source expression of a witness with failures, `(= d (not (= (A a ws) (B b ws))))`,
     -- whose `d` is a step (`ruleSteps`), is left out, as it fails where an application fails;
-    -- its arguments that no other source expression mentions stay variables of the query, with
-    -- `(= w w)` for each; so is that of whether two lambdas agree on an input (`probeConsts`)
+    -- the constants of its arguments that no other source expression mentions stay variables of the
+    -- query, with `(= w w)` for each; so is that of whether two lambdas agree on an input (`probeConsts`)
     let differs := witFailDiffers counts ruleTerms
     let probes := probeConsts counts ruleTerms
     let isWitSrc (e : Term) : Bool := match e with
@@ -2889,7 +2896,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let witSrcs := exprTerms.filter fun e => isWitSrc e && !mentionsNone fresh e
     let kept := exprTerms.filter (mentionsNone fresh) ++ negs
     let keptNames := addClauseNames {} (terms.take nq ++ kept)
-    let unkept (ws : List Term) : List Term := ws.filter fun w => match asConst (__eo_to_smt w) with
+    let unkept (ws : List Term) : List Term := (ws.flatMap constArgs).filter fun w => match asConst (__eo_to_smt w) with
       | some (n, _) => !keptNames.contains n && mentionsNone fresh w
       | none => false
     let witArgs : List Term := (witSrcs.flatMap fun e => match e with

@@ -4344,6 +4344,25 @@ def fnParamTys : Ty → List Ty
   | .FunctionType Ts _ => Ts
   | _ => []
 
+/-- The expression of the input that lowers to the body `e` of a lambda of the query that isn't of the
+input, such as a function value that the solver tells two others apart by, where it is one of
+literals, tuples, equalities and conditionals: `rn` gives the variables of the input for those of the
+query. The body assumes `false` where the lambda has no value. -/
+def probeBody (rn : Id → Id) : Nat → Expr → Option Expr
+  | 0, _ => none
+  | n + 1, e => match e with
+    | .Assume (.BooleanLiteral false) _ => some .Error
+    | .IfExpr c a b => do
+      some (.IfExpr (← probeBody rn n c) (← probeBody rn n a) (← probeBody rn n b))
+    | .Equals a b => do some (.Equals (← probeBody rn n a) (← probeBody rn n b))
+    | .Not a => do some (.Not (← probeBody rn n a))
+    | .And es => do some (.And (← es.mapM (probeBody rn n)))
+    | .Or es => do some (.Or (← es.mapM (probeBody rn n)))
+    | .Tuple es => do some (.Tuple (← es.mapM (probeBody rn n)))
+    | .Variable x => some (.Variable (rn x))
+    | .IntegerLiteral _ | .BooleanLiteral _ | .BVLiteral _ _ _ | .StringLiteral _ => some e
+    | _ => none
+
 /-- A name without its index: `x` for `x!11`. -/
 def idBase (x : Id) : String := (x.splitOn "!").headD x
 
@@ -5169,6 +5188,24 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
           tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))) with
         | some (g, _) => acc ++ [(y, ps, b, g)]
         | none => acc) []
+  -- the lambdas that the query names by integers and that aren't of the input, by the function that
+  -- their equation applies them by, which gives the types of their parameters (`probeBody`)
+  let lcP := (lamEqs r).foldl (fun acc e => match (sigOf e).params with
+    | (y, .IntegerType) :: xs =>
+      if !(Γt.lookup y matches some .IntegerType) || (L.pre y).isSome || (lamsC ++ acc.map fun q => (q.1, q.2.1, q.2.2.1)).any (·.1 == y) ||
+        (L.lm ++ lm ++ L.lc ++ lc ++ L.lf).any (·.1 == y) || lifted.any (·.1 == y) then acc else
+      match ((L.ψ.filterMap fun (x, g) => if (fnT.lookup g).isSome then none else (L.xTy R x).map (g, ·)) ++
+          wa).lookup (sigOf e).name with
+      | some U@(.FunctionType Ts _) =>
+        let ps := (xs.zip Ts).map fun ((x, _), T) => Param.Param x T
+        match probeBody (fun x => (L.pre x).getD x) 100 (Inox.Bridge.bodyOf e) with
+        | some b => if xs.length == Ts.length &&
+            lamWfB R ((fvE (.Lambda ps b)).filterMap fun x => (R.vars.lookup x).map (x, ·)) (.Lambda ps b) U
+          then acc ++ [(y, ps, b, (sigOf e).name)] else acc
+        | none => acc
+      | _ => acc
+    | _ => acc) []
+  let lc := lc ++ lcP
   -- the lambdas named by integers that no such function variable compares are compared through
   -- graphs of their own, one for each type without refinements, which only they apply
   -- the lambdas without captures of the bodies of functions without type parameters are

@@ -210,16 +210,64 @@ def diffPasses [ByResults] (L : Link) : Nat → InputRead → List Id → List (
     if q.1.isEmpty then [] else
       q.1 ++ diffPasses L n (R.addVarsL q.1) (q.1.flatMap (·.ws) ++ known) q.2
 
+/-- The definition of the variable `w` as a value of the type `T`, whichever: the argument where a
+constant function would differ from itself. -/
+def anyDiff (w : Id) (T : Ty) : DiffDef :=
+  let f : Expr := .Lambda [.Param "x$any" T] (.IntegerLiteral 0)
+  ⟨f, f, [w], [T], .IntegerType⟩
+
+/-- The definitions `anyDiff` of the variables `ps`, with their types, that are steps, each in the
+input extended by those before it. -/
+def anyPass [ByResults] : InputRead → List (Id × Ty) → List DiffDef
+  | _, [] => []
+  | R, p :: ps =>
+    let d := anyDiff p.1 p.2
+    if diffStepCheckP R d then d :: anyPass (R.addVars d.ws d.Ts) ps else anyPass R ps
+
+theorem anyPass_ok [ByResults] : ∀ (ps : List (Id × Ty)) (R : InputRead),
+    diffsCheckP R (anyPass R ps) = true
+  | [], _ => rfl
+  | p :: ps, R => by
+    unfold anyPass
+    dsimp only
+    split
+    · next h => simp only [diffsCheckP, h, anyPass_ok ps, Bool.and_self]
+    · exact anyPass_ok ps R
+
+/-- The variables of the query of `r` that the link `L` of `R` names nothing of the input by, but whose
+values or parts the query assumes the typing of, with their types: the solver compares the function
+values of a set at such arguments, of the type of its elements' parameters, whose typing it assumes
+also where they differ at others. -/
+def freeWits (R : InputRead) (r : Inox.TermSteps) (L : Link) : List (Id × Ty) :=
+  if L.tys.isEmpty then [] else
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let ys := Γ.filter fun (y, T) => !(T matches .BooleanType) && !(R.vars.map Prod.fst).contains y &&
+    (L.sideOf y).isNone && ((L.wkeys R).lookup y).isNone && (L.lf.lookup y).isNone
+  if ys.isEmpty then [] else
+  let Q := queryOf r.tuples (appIds r) r.query
+  -- the types of the parameters of the function values that the query names
+  let pool : List Ty := (Γ.filterMap fun (y, _) => L.sideOf y).flatMap fun f =>
+    match (tcE R.ctors R.sorts (instL (lamGt R f)) [] (sideCtx R f) f).map erase with
+    | some (.FunctionType Ts _) => Ts
+    | _ => []
+  (L.tys.flatMap fun (g, _, T) => (Q.flatMap (callArgs g 1000)).flatMap fun
+    | .Variable y => if (ys.lookup y).isSome then [(y, erase T)] else []
+    | e => (fvE e).filterMap fun y => (ys.lookup y).bind fun T0 =>
+        (pool.find? fun T => tyEq 100 (lowTy L.τs L.μ T) T0 || tyEq 100 T T0).map (y, ·)).foldl
+    (fun acc p => if (acc.lookup p.1).isSome then acc else acc ++ [p]) []
+
 /-- The definitions of the arguments of the witnesses of `r` whose definitions are steps, at the
 link `L`: of each witness whose function values are those of expressions of the input
-(`Link.sideOf`) or arguments of other witnesses, of a type of function values. -/
+(`Link.sideOf`) or arguments of other witnesses, of a type of function values. The variables of `freeWits` that these
+don't define are any values of their types. -/
 def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
   if !R.extEq then [] else
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let ps := (witFsC r (dataOf r) (sigsR r) Γ ++
       witTsOf r (dataOf r) (sigsR r) Γ).map fun w =>
     (w.2.2.1.1, w.2.2.2.1.1, w.2.2.2.2.map Prod.fst)
-  diffPasses L ps.length R [] ps
+  let ds := diffPasses L ps.length R [] ps
+  ds ++ anyPass (R.addVarsL ds) (freeWits R r L)
 
 theorem diffPass_ok [ByResults] (L : Link) : ∀ (ps : List (Id × Id × List Id)) (R : InputRead)
     (known : List Id), diffsCheckP R (diffPass L R known ps).1 = true
@@ -254,7 +302,8 @@ theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) 
   unfold witDiffs
   split
   · exact ⟨rfl, .inl rfl⟩
-  · next h => exact ⟨diffPasses_ok _ _ _ _ _, .inr (by simpa using h)⟩
+  · next h => exact ⟨diffsCheckP_append _ _ _ (diffPasses_ok _ _ _ _ _) (anyPass_ok _ _),
+      .inr (by simpa using h)⟩
 
 /-- `L` where the arguments of the definitions `ds` are the variables of the query of the same
 names, and are where the function values of the definitions differ if they do. Those that are
