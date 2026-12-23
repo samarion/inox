@@ -15,6 +15,7 @@ public import Inox.Joined.UnfoldStep
 public import Inox.Joined.TupleEta
 public import Inox.Joined.AdtEta
 public import Inox.LamBodies
+public import Inox.Steps.TesterTy
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -365,7 +366,7 @@ variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty �
 def oneWay (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
   ruleCheck cs ss rule Fs t t' || Inox.Steps.stepCheck rule Fs t t' ||
     rule == "beta" && (betaCheck t t' || betaVarCheck t t' || betaLetsCheck t t') ||
-    rule == "logic" && (letLitCheck t t' || testerCheck t t') ||
+    rule == "logic" && (letLitCheck t t' || testerCheck t t' || Inox.Steps.TesterTy.testerTy cs Fs t t') ||
     (rule == "evaluate" || rule == "unfold" || rule == "rename") && memberCheck cs ss Fs t t'
 
 /-- Whether the term `t` never gets stuck, where the variables of `Γ` have values: it is of a form
@@ -526,7 +527,7 @@ theorem oneWay_ok {rule : String} {Fs : List Fact} {t t' : Expr}
     (h : oneWay (pCs P) (pSs P) rule Fs t t' = true) :
     Inox.Simplified.Refines (A := asmC noGraph O P) O P Fs t t' := by
   simp only [oneWay, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with (((h | h) | ⟨_, (h | h) | h⟩) | ⟨_, h | h⟩) | ⟨_, h⟩
+  rcases h with (((h | h) | ⟨_, (h | h) | h⟩) | ⟨_, (h | h) | h⟩) | ⟨_, h⟩
   · exact ruleCheck_refines hO (by cases P; exact ⟨_, _, _, _, rfl⟩) h
   · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local h
   · exact betaCheck_refines hO h
@@ -534,6 +535,7 @@ theorem oneWay_ok {rule : String} {Fs : List Fact} {t t' : Expr}
   · exact betaLetsCheck_refines hO h
   · exact letLitCheck_refines hO h
   · exact testerCheck_refines h
+  · cases P; exact Inox.Steps.TesterTy.testerTy_refines h
   · cases P; exact memberCheck_refines hO rfl h
 
 theorem ibVarTy_of_mem {Γ : List (Id × Ty)} {x : Id} (h : x ∈ Γ.map Prod.fst) :
