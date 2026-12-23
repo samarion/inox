@@ -4014,7 +4014,7 @@ def graphTy1 (ok : Ty → Bool) : Nat → Ty → Bool
 function values of the type `.FunctionType Ts U` call (the reading without the hints for function
 values, where the query applies `g`): no dispatcher or function that says where applications
 fail, whose parameters are the code of the function value and its arguments, of types whose
-values that are the same SMT values are the same, whose result is of the type of the results of
+values that are the same SMT values are the same up to the equality of the semantics, whose result is of the type of the results of
 the function values (`resOk`), and that applies function values of kinds (`funKinds`). The
 model gives it the graph of the applications (`appGraph`), as to the functions of `ψ`. -/
 def waFree (R : InputRead) (r : TermSteps) (L : Link) (Ts : List Ty) (U : Ty) (g : Id)
@@ -4022,7 +4022,7 @@ def waFree (R : InputRead) (r : TermSteps) (L : Link) (Ts : List Ty) (U : Ty) (g
   s.name != g || !s.app && !s.fail && L.resTo R r g U s.ret &&
     (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) &&
     (match s.params.map Prod.snd with
-      | .IntegerType :: Ts' => Ts'.all (plainQField (plainDatas (dataOf r)))
+      | .IntegerType :: Ts' => Ts'.all (qArg (plainDatas (dataOf r)))
       | _ => false) &&
     (funKinds L.τ (L.elemData R) L.fg (L.cg R) (.FunctionType Ts U)).isSome
 
@@ -4438,7 +4438,7 @@ def appSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   SD.all (plainData (dataOf r) SD) &&
   match s.params.map Prod.snd with
   | .FunctionType As B :: As' => tysEqB As As' && tyEq 100 B s.ret &&
-    As.all (fun A => plainQField SD A || A matches .FunctionType _ _)
+    As.all (fun A => qArg SD A || A matches .FunctionType _ _)
   | _ => false
 
 /-- The function `s` of Logos says where the applications of the function values of a type fail
@@ -4456,7 +4456,7 @@ def failSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   SD.all (plainData (dataOf r) SD) &&
   match s.params.map Prod.snd with
   | .FunctionType As _ :: As' => tysEqB As As' &&
-    As.all (fun A => plainQField SD A || A matches .FunctionType _ _)
+    As.all (fun A => qArg SD A || A matches .FunctionType _ _)
   | _ => false
 
 /-- The type that the body of a lambda of the link gives a variable `x` that it captures: the
@@ -4567,7 +4567,7 @@ theorem waFree_spec {R : InputRead} {r : TermSteps} {L : Link} {Ts : List Ty} {U
     s.app = false ∧ s.fail = false ∧ L.resTo R r g U s.ret = true ∧
       (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
       (∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
-        ∀ T ∈ Ts', plainQField (plainDatas (dataOf r)) T = true) ∧
+        ∀ T ∈ Ts', qArg (plainDatas (dataOf r)) T = true) ∧
       (funKinds L.τ (L.elemData R) L.fg (L.cg R) (.FunctionType Ts U)).isSome = true := by
   unfold waFree at h
   simp only [hn, bne_self_eq_false, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true'] at h
