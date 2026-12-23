@@ -113,7 +113,9 @@ side the quantifier is on.
   query's instance is at a value `w` of the sort, so the guard has to give a value of the type
   whose lowering is `w` (`GuardUp`). `lowerForallG` lowers a quantifier over any number of
   parameters, each guarded by the typing symbol of its type (`guardedParam`) or by nothing
-  (`underGuards`).
+  (`underGuards`). The query may state the body under assumptions of typings that the lowering
+  of the body alone doesn't give, so the rule takes the bodies of the query's own quantifiers
+  (`queryBodies`) and accepts one that the body is lowered to with these assumptions (`lowerBody`).
   `guardUp_link` proves `GuardUp` for all of them at once: the symbol holds of `w` where `w` has
   the SMT value of a lowering of a value of the type (`typingGS`), and a value of a plain sort
   (`plainQField`) is given by its SMT value (`trV_inj_plain`), so `w` is that lowering.

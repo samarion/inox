@@ -277,6 +277,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O P
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
+    {bs : List (List Id × Expr)}
     {lc : List Param → Expr → Option Id} {n : Nat} {M : List (Id × List Ty × Id)}
     {tys : List (Id × LK × Ty)}
     {ge fe : Ty → Option (Ty × LK)} {γ : List (Id × Id)}
@@ -284,7 +285,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O P
       ∃ T', p = .Param x T' ∧ GuardUp G O Ps P S C Cd CT g T T' k)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
     (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) :
-    RefTruthSound Gs (lowerForallG S lc M tys ge fe γ n) Γ O Ps env G P env' := by
+    RefTruthSound Gs (lowerForallG S lc M tys ge fe γ bs n) Γ O Ps env G P env' := by
   intro qs b xs q hq fuel ht
   simp only [lowerForallG] at hq
   split at hq
@@ -333,7 +334,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O P
       simp only [finstanceA, hbs] at hms
       have hEx := envOk_forallsV hΓ hDV hbs hbs'
       obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
-        hMerge hBase hPS hpf hS0 (atK_lowers (fun _ _ h => lower_lowers n h) hb') hEx hms
+        hMerge hBase hPS hpf hS0 (lowerBody_lowers hb') hEx hms
       refine hns' (hC.partialP hpf) ⟨_, hbs'⟩ ⟨max m' 1, ?_⟩
       simp only [finstanceA, hbs']
       exact underGuards_stuck (hall ▸ hge _ (by omega))
@@ -345,7 +346,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O P
       have hEx := envOk_forallsV hΓ hDV hbs hbs'
       obtain ⟨hh, v', rv, hm2⟩ :=
         lowers_eval0U hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0
-          hNR m.toNat (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx m
+          hNR m.toNat (lowerBody_lowers hb') B _ _ hEx m
           (Int.self_le_toNat m) _ hev
       obtain rfl := vt_prim_bool hh hvt
       rw [vk_primLike_eq rfl rv] at hm2
