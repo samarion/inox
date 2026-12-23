@@ -1962,7 +1962,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           obtain ⟨n, u, hu⟩ := h v hv
           have hpos : ¬ n ≤ 0 := fun hn => by
             simp only [hw, interpClosure] at hu
-            rw [fapplyA, dite_eq_left hn] at hu; cases hu
+            rw [fapplyA_closure, dite_eq_left hn] at hu; cases hu
           refine ⟨n, u, ?_⟩
           rw [hw] at hu
           simp only [unintEvalAt, hpos, ite_false, InputRead.program, hl]
