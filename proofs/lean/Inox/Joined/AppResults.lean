@@ -1997,7 +1997,7 @@ theorem deepSymRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Resp
 
 /-- The graph interprets each typing symbol of `depTys` by the typing of its type where the variables of
 the input have values `E`, and the terms of its context hold those of the variables of the type. -/
-theorem depTys_ok (hTW : O.TypingWF R.program) {env : Env} {M : SmtModel}
+theorem depTys_ok [ByResults] (hTW : O.TypingWF R.program) {env : Env} {M : SmtModel}
     (hvars : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
@@ -2008,7 +2008,7 @@ theorem depTys_ok (hTW : O.TypingWF R.program) {env : Env} {M : SmtModel}
     {g : Id} {k : LK} {T : Ty} {ctx : List CVar} (hm : (g, k, T, ctx) ∈ depTys R r L) :
     ∃ bs E, CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
         (linkCT O (linkCd O R.program) R L) M [] ctx bs ∧
-      G g = some (typingGB ⟨true, none⟩ (dataOf r) O R.program (L.sig R).cmap
+      G g = some (typingGB ⟨true, none, .all⟩ (dataOf r) O R.program (L.sig R).cmap
         (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program)) T)
         (.Env [] E) k T) ∧
       ∀ v, O.has_type R.program (.Env [] bs) v T = O.has_type R.program (.Env [] E) v T := by
