@@ -2183,7 +2183,7 @@ def SameV (k : LK) (v v1 : Value) : Prop :=
 `params`, of the kinds `ks`, and of a result of the kind `k`: at arguments of their kinds, `b1`
 has the value of `b` where `b` has one, with the same fuel and whatever the quantifiers that are
 decided (`Asm`) from the variables that they capture, and in a program with partial functions it
-has the result of `b`, also where `b` is stuck or runs out of fuel. The constructors that the kinds of `S` are about are those of `Ps`,
+is stuck where `b` is, and terminates only where `b` does. The constructors that the kinds of `S` are about are those of `Ps`,
 at the type arguments of their instances. -/
 def BodyTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List LK)
     (k : LK) (b b1 : Expr) : Prop :=
@@ -2193,12 +2193,15 @@ def BodyTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (params : List Id
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs → ∀ fuel,
       (∀ v, fevalA A Gs O Ps fuel (.Env tys bs) b = .Ok v →
         ∃ v1, fevalA A Gs O Ps fuel (.Env tys bs) b1 = .Ok v1 ∧ SameV k v v1) ∧
-      (S.isPartial = true → fevalA A Gs O Ps fuel (.Env tys bs) b1 =
-        fevalA A Gs O Ps fuel (.Env tys bs) b)
+      (S.isPartial = true →
+        (fevalA A Gs O Ps fuel (.Env tys bs) b = .Stuck →
+          fevalA A Gs O Ps fuel (.Env tys bs) b1 = .Stuck) ∧
+        (0 ≤ fuel → fevalA A Gs O Ps fuel (.Env tys bs) b1 ≠ .OutOfFuel →
+          ∃ m, 0 ≤ m ∧ fevalA A Gs O Ps m (.Env tys bs) b ≠ .OutOfFuel))
 
 theorem BodyTo.refl {Gs : Graph} {O : Oracle} {Ps : Program} {S : LSig} {params : List Id}
     {ks : List LK} {k : LK} {b : Expr} : BodyTo Gs O Ps S params ks k b b :=
-  fun _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ => rfl⟩
+  fun _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ => ⟨id, fun h0 h => ⟨_, h0, h⟩⟩⟩
 
 /-- The functions of `S` are those of `Ps`, and where the graph `Gs` of `Ps` doesn't answer them,
 their bodies, at each of the instances that `S` lowers, or what the simplifications of the input
