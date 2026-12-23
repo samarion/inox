@@ -357,6 +357,29 @@ def LSig.instAt (S : LSig) (f : Id) (tps : List Ty) : Option (List Ty) :=
   | some _ => none
   | none => some (tps.map (tyAt S.tenv))
 
+/-- `LSig.UnintAt` of the calls of `f` at the type arguments `tps`, where `c'` is a call of the
+constant of the function value, as a check. -/
+def LSig.unintAtB (S : LSig) (f : Id) (tps : List Ty) (c' : Expr) (g : Id) : Bool :=
+  match nullaryOf c' with
+  | some c => (tps.isEmpty && S.unints f == some (c, g)) || S.unintAt f tps == some (c, g)
+  | none => false
+
+theorem unintAtB_spec {O : Oracle} (hO : O.Sound) {S : LSig} {env : Env}
+    (ht : TyOk O S.tenv env) {f g : Id} {tps : List Ty} {c' : Expr}
+    (h : S.unintAtB f tps c' g = true) :
+    ∃ θ c tpc, c' = .FunctionInvocation c tpc [] ∧ S.UnintAt f θ c g ∧
+      erase_all (O.resolve_all (env_types env) tps) = θ := by
+  unfold LSig.unintAtB at h
+  split at h
+  · next c hc =>
+    obtain ⟨tpc, rfl⟩ := nullaryOf_spec hc
+    simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+    rcases h with ⟨rfl, h⟩ | h
+    · exact ⟨[], c, tpc, rfl, .inl ⟨rfl, h⟩, by rw [hO.resolve_all]; rfl⟩
+    · obtain ⟨θ, h1, h2⟩ := unintAt_spec h
+      exact ⟨θ, c, tpc, rfl, .inr h1, by rw [tysAt_resolve hO ht h2]; exact h2.2.2⟩
+  · cases h
+
 /-- Functions of the input at instances, each with the function of the query that its calls are
 lowered to calls of. -/
 abbrev FunInsts := List (Id × Option (List Ty) × Id)
@@ -409,6 +432,9 @@ def reflIn (T : FunInsts) (Q : Program) (S : LSig) (F' : Id → Option (List Id 
         (decide (i < 7) && (int2 a b a' b' || int2 a b a' (dropUnit b'))) ||
         (decide (i = j) && re Γ a a' && lc Γ a a' .prim && re Γ b b' && lc Γ b b' .prim)
       | _, _ => false) ||
+    (match e' with
+      | .Assume _ e0 => re Γ e e0
+      | _ => false) ||
     match e, e' with
     | .Variable x, _ => (Γ x).isSome
     | .Let x a b, e' =>
@@ -445,6 +471,10 @@ def reflIn (T : FunInsts) (Q : Program) (S : LSig) (F' : Id → Option (List Id 
       | some (_, ks, _) =>
         args Γ es es' ks && T.has f (S.instAt f tps) g &&
           ((S.instAt f tps).isNone || tysAtB S.tenv tps (tps.map (tyAt S.tenv)))
+      | none => false
+    | .UninterpretedCall f tps es, .FunctionInvocation g _ (c' :: es') =>
+      match S.apps g with
+      | some (ks, _) => S.unintAtB f tps c' g && args Γ es es' ks
       | none => false
     | .Application f es, .FunctionInvocation g _ (f' :: es') =>
       match S.apps g with
@@ -525,15 +555,30 @@ section Sound
 variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes} {Cd : Id → Value → Prop}
   {CT : DCodes} {F' : Id → Option (List Id × Expr)}
 
-/-- The graph `G` answers the codes of function values only where their applications have
-values. -/
-def AppRefl (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop)
-    (CT : DCodes) : Prop :=
-  ∀ g ks k, S.apps g = some (ks, k) →
-    ∀ w, Cd g w → ∀ w', (∀ ps b e, w = .ClosureV ps b e →
-      ∃ j B, w' = .IntV j ∧ codesAt CT g C j = some B ∧ B w) →
-    ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
-    ∃ gg, G g = some gg ∧ ∀ r, gg (w' :: vs') = .Ok r → ∃ n v, fapply noGraph O Ps n w vs = .Ok v
+theorem feval_list_cons {n : Int} {env : Env} {e : Expr} {es : List Expr} {vs : List Value}
+    (h : feval_list G O P n env (e :: es) = .Ok vs) :
+    ∃ w ws, vs = w :: ws ∧ feval G O P n env e = .Ok w ∧ feval_list G O P n env es = .Ok ws := by
+  rw [feval_listA] at h
+  split at h
+  · next w hw =>
+    split at h
+    · next ws hws => cases h; exact ⟨w, ws, rfl, hw, hws⟩
+    · cases h
+    · cases h
+  · cases h
+  · cases h
+
+/-- The value of a call of an uninterpreted function stays with more fuel. -/
+theorem unintEvalAt_mono (hO : O.Sound) {n m : Int} (h : n ≤ m) {f : Id} {θ : List Ty}
+    {vs : List Value} {v : Value} (hv : unintEvalAt O Ps n f θ vs = .Ok v) :
+    unintEvalAt O Ps m f θ vs = .Ok v := by
+  unfold unintEvalAt at hv ⊢
+  split at hv
+  · cases hv
+  rw [ite_eq_right (by omega)]
+  revert hv
+  repeat' split
+  all_goals first | exact (feval_mono_all hO (by omega) _ _).ok | exact id
 
 /-- Two values with some fuel are values with the same fuel. -/
 theorem hasVal_both (hO : O.Sound) {env : Env} {a b : Expr} (ha : HasVal G O P env a)
@@ -704,7 +749,7 @@ theorem opB_sound {Γ : Id → Option (Expr × LK)}
 variable (hF' : Defines G P F') (hA : AppRefl G O Ps S C Cd CT)
 
 include hO hsim hF' hA in
-/-- **An expression that `reflB` accepts has a value wherever the one it is lowered to does.** -/
+/-- **An expression that `reflIn` accepts has a value wherever the one it is lowered to does.** -/
 theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = true) :
     ∀ (N : Nat) (m : Int), m.toNat ≤ N → ∀ {S' : LSig}, (∃ Θ, S' = S.at Θ) → ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr},
     reflIn T Ps S' F' n Γ e e' = true → ∀ {B : Int} {env env' : Env},
@@ -718,7 +763,7 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
   have hA : AppRefl G O Ps S' C Cd CT := by obtain ⟨Θ, rfl⟩ := hS'; exact hA
   have hT : ∀ p ∈ T, funReflB T Ps S' F' p = true := by obtain ⟨Θ, rfl⟩ := hS'; exact hT
   induction n with
-  | zero => intro _ _ _ h; simp [reflIn] at h
+  | zero => intro _ _ _ h; exact Bool.noConfusion (show false = true from h)
   | succ n ih =>
   intro Γ e e' h B env env' hE ht hv
   have tot : ∀ {a : Expr}, totalB 1000 Γ a .any = true → HasVal noGraph O Ps env a := fun ha =>
@@ -760,8 +805,10 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
     obtain ⟨k, vs, hvs, hlen⟩ := list_vals hO h1 (fun p hp => ih (h2 p hp) hE ht) hvs'
     obtain ⟨hH, hK⟩ := low_rel hO hsim h3 hE ht (tuple_val hvs) (tuple_val hvs')
     exact ⟨k, vs, hvs, hlen, hH, by simpa only [VK] using hK⟩
-  simp only [reflIn, Bool.or_eq_true, or_assoc] at h
-  rcases h with h | h | h | h | h
+  unfold reflIn at h
+  dsimp only at h
+  simp only [Bool.or_eq_true, or_assoc] at h
+  rcases h with h | h | h | h | h | h
   · exact tot h
   · exact opB_sound hO hsim h hE ht (fun a a' hr => ih hr hE ht) hv
   · split at h
@@ -796,6 +843,16 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
       obtain ⟨m2, hy, -⟩ := prims h3 h4 hvb
       obtain ⟨hx, hy⟩ := two hx hy
       exact ⟨_, v, by rw [binOp_eval hb, hx, hy]; exact hop⟩
+  · -- under an assumption of the query
+    split at h
+    swap
+    · cases h
+    next p e0 =>
+    obtain ⟨v, hv⟩ := hv
+    refine ih h hE ht ⟨v, ?_⟩
+    rw [fevalA] at hv
+    repeat' split at hv
+    all_goals first | exact hv | cases hv
   · split at h
     · -- a variable
       next x =>
@@ -1028,6 +1085,45 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
       refine ⟨m2, w, ?_⟩
       rw [fevalA, (Inox.FMono.le_eval_list fun a _ => feval_mono_all hO hle a env).ok hvs]
       exact hw
+    · -- a call of an uninterpreted function
+      next f tps es g tps' c' es' =>
+      split at h
+      swap
+      · cases h
+      next ks k0 hg =>
+      rw [Bool.and_eq_true] at h
+      obtain ⟨hu, ha⟩ := h
+      obtain ⟨θ, c, tpc, rfl, hu, hθ⟩ := unintAtB_spec hO ht hu
+      obtain ⟨gc, j, hgc, hgcv, hU⟩ := hsim.unints hA f θ c g hu
+      obtain ⟨v, hv⟩ := hv
+      rw [fevalA] at hv
+      split at hv
+      rotate_left
+      · cases hv
+      · cases hv
+      next vs0 hvs0 =>
+      obtain ⟨w', vs', rfl, hw', hvs'⟩ := feval_list_cons hvs0
+      obtain ⟨m1, vs, hvs, hl, hH, hK⟩ := argsV ha hvs'
+      obtain rfl : w' = .IntV j := by
+        rw [fevalA] at hw'
+        simp only [feval_listA] at hw'
+        rw [fcallA] at hw'
+        split at hw'
+        · cases hw'
+        simp only [hgc, hgcv] at hw'
+        cases hw'
+        rfl
+      obtain ⟨gg, hgg, hU⟩ := hU ks k0 hg vs vs' hH hK
+      rw [fcallA] at hv
+      split at hv
+      · cases hv
+      simp only [hgg] at hv
+      obtain ⟨m3, r, hr⟩ := hU v hv
+      have hs := (Inox.FMono.le_eval_list fun a _ =>
+        feval_mono_all hO (Int.le_max_right m3 m1) a env).ok hvs
+      refine ⟨max m3 m1, r, ?_⟩
+      rw [feval_unintAt hθ hs]
+      exact unintEvalAt_mono hO (Int.le_max_left _ _) hr
     · -- an application
       next f es g tps' f' es' =>
       split at h
@@ -1043,17 +1139,7 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
       · cases hv
       · cases hv
       next vs0 hvs0 =>
-      obtain ⟨w', vs', rfl, hw', hvs'⟩ : ∃ w' vs', vs0 = w' :: vs' ∧
-          feval G O P m env' f' = .Ok w' ∧ feval_list G O P m env' es' = .Ok vs' := by
-        rw [feval_listA] at hvs0
-        split at hvs0
-        · next w' hw' =>
-          split at hvs0
-          · next vs' hvs' => cases hvs0; exact ⟨w', vs', rfl, hw', hvs'⟩
-          · cases hvs0
-          · cases hvs0
-        · cases hvs0
-        · cases hvs0
+      obtain ⟨w', vs', rfl, hw', hvs'⟩ := feval_list_cons hvs0
       obtain ⟨m1, vs, hvs, hl, hH, hK⟩ := argsV ha hvs'
       obtain ⟨m2, w, hw⟩ := ih h1 hE ht ⟨_, hw'⟩
       obtain ⟨hHw, hKw⟩ := low_rel hO hsim h2 hE ht hw hw'

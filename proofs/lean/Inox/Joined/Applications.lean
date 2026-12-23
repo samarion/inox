@@ -14013,11 +14013,76 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       Inox.TypedTerms.queryTyped_of_env hSolIn hbs hEnv fun q A hA =>
         have hmq := Inox.Lowered.mem_of_lookup hA
         ⟨_, hl' q (List.mem_map.mpr ⟨_, hmq, rfl⟩), forall₂_mapP_mem g hvs' _ hmq⟩
+    -- the application that a call of an uninterpreted function is lowered to is answered only where
+    -- the call has a value
+    have hUnR : AppRefl (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
+          (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) →
+        UnintRefl (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (L.sig R)
+          (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) := by
+      intro hAR
+      have key : ∀ f c g θ, L.υ.lookup f = some c → L.ψ.lookup f = some g →
+          (L.θs.lookup f).getD [] = θ →
+          ∃ gc j, appGraph cd O R L (codesT O R.program cd) (dataOf r) c = some gc ∧
+            gc [] = .Ok (.IntV j) ∧ ∀ ks k, (L.sig R).apps g = some (ks, k) →
+            ∀ vs vs', Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) →
+            VKs (L.sig R).cmap (codesT O R.program cd) ks vs vs' (linkCT O cd R L) →
+            ∃ gg, appGraph cd O R L (codesT O R.program cd) (dataOf r) g = some gg ∧
+              ∀ v, gg (.IntV j :: vs') = .Ok v →
+                ∃ n u, unintEvalAt O R.program n (L.fn f) θ vs = .Ok u := by
+        intro f c g θ hc hg hθ
+        obtain ⟨gc, hgc, hgcv, hS⟩ := hUnGS f c g θ hc hg hθ
+        refine ⟨gc, _, hgc, hgcv, fun ks k hk vs vs' hH hV => ?_⟩
+        have stuck : unintEvalAt O R.program 1 (L.fn f) θ vs = .Stuck →
+            ∃ gg, appGraph cd O R L (codesT O R.program cd) (dataOf r) g = some gg ∧
+              ∀ v, gg (.IntV (cd (interpTy R (L.fn f) θ) (interpAt R (L.fn f) θ)) :: vs') = .Ok v →
+                ∃ n u, unintEvalAt O R.program n (L.fn f) θ vs = .Ok u := fun hst => by
+          obtain ⟨gg, hgg, hs⟩ := hS 1 vs hst ks k vs' hk hH hV
+          exact ⟨gg, hgg, fun v hv => by rw [hs] at hv; cases hv⟩
+        rcases hl : lookup_interpretation R.interps (L.fn f) θ with i | _ | _
+        · obtain ⟨f0, tps0, ps, b⟩ := i
+          obtain ⟨T, hw, hcd, B, hB, hb, -⟩ := hUnI f c g θ hc hg hθ hl
+          obtain ⟨gg, hgg, h⟩ := hAR g ks k hk _ hcd (.IntV _)
+            (fun _ _ _ _ => ⟨_, B, rfl, hB, hb⟩) vs vs' hH hV
+          refine ⟨gg, hgg, fun v hv => ?_⟩
+          obtain ⟨n, u, hu⟩ := h v hv
+          have hpos : ¬ n ≤ 0 := fun hn => by
+            rw [fapplyA, dite_eq_left hn] at hu; cases hu
+          refine ⟨n, u, ?_⟩
+          rw [hw] at hu
+          simp only [unintEvalAt, hpos, ite_false, InputRead.program, hl]
+          rcases hbs : bind_all ps vs with bs | _ | _
+          · rw [fapply_interp hpos hbs] at hu; exact hu
+          · rw [fapply_interp_stuck hpos hbs] at hu; cases hu
+          · exact absurd hbs (bind_all_ne_oof ps vs)
+        · exact stuck (by simp [unintEvalAt, InputRead.program, hl])
+        · exact absurd hl (lookup_interpretation_ne_oof _ _ _)
+      rintro f θ c g (⟨rfl, h⟩ | h)
+      · simp only [Link.sig] at h
+        split at h
+        · next c0 g0 hc hg hp =>
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          obtain ⟨hfn, hθ⟩ := plainFn_spec hp
+          have := key f c0 g0 [] hc hg (by rw [hθ]; rfl)
+          rwa [hfn] at this
+        · cases h
+      · simp only [Link.sig] at h
+        split at h
+        · next n hn =>
+          obtain ⟨rfl, hθ⟩ := fkey_spec hn
+          split at h
+          · next c0 g0 hc hg =>
+            simp only [Option.some.injEq, Prod.mk.injEq] at h
+            obtain ⟨rfl, rfl⟩ := h
+            exact key n c0 g0 θ hc hg (by rw [hθ]; rfl)
+          · cases h
+        · cases h
     have hSim : LinkSim (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
         R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) := by
       refine ⟨fun {Γ e e' k} h {B env env'} hE _ fuel v hv => ?_, hApp, eqK_link hO hC, hLamC,
         fun h B env env' hE hTy fuel v hv => ?_,
-        fun hN _ _ _ _ _ h _ _ _ hE hTy _ hs => lowers_stuckV hO hC hN hLamC hMerge h hE hTy hs⟩
+        fun hN _ _ _ _ _ h _ _ _ hE hTy _ hs => lowers_stuckV hO hC hN hLamC hMerge h hE hTy hs,
+        fun hAR f θ c g hf => hUnR hAR f θ c g hf⟩
       swap
       · obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval hO hTW hF hC hGf hApp hUn hUnT hGF hLamC
           hInl hRef hMerge hBase hPS fuel.toNat h B _ _ hE hTy fuel (Int.self_le_toNat fuel) _ hv
