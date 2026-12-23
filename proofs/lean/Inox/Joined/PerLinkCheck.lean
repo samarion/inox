@@ -32,7 +32,7 @@ functions are total, and the uninterpreted ones have no type parameters. -/
 def perLinkCheck (R : InputRead) (L : Link) : Bool :=
   R.total && L.θs.isEmpty &&
   (R.vars.all fun p => (L.fk R p.2).isNone || toldTy true R.ctors R.sorts (erase p.2) &&
-    (tyEq 100 (R.tyOf p.1 p.2) (erase p.2) || isFnTy (R.tyOf p.1 p.2) && totalFnTy (R.tyOf p.1 p.2))) &&
+    (Inox.Lowered.tyEq 100 (R.tyOf p.1 p.2) (erase p.2) || isFnTy (R.tyOf p.1 p.2) && totalFnTy (R.tyOf p.1 p.2))) &&
   (L.resGs.all fun g => (L.appTy R g).all fun T =>
     toldTy true R.ctors R.sorts (erase T) && perTy (defsProg R.funs R.ctors R.sorts) (erase T)) &&
   (L.lt.all fun p => perTy (defsProg R.funs R.ctors R.sorts) (erase p.2))

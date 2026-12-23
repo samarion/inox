@@ -13422,9 +13422,14 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   -- the solution that the graph reads the types of the typing symbols at (`Link.tysD`)
   have hinBs : L.inBs = bs := by rcases hLL with rfl | rfl <;> rfl
   have : PerLink O R L := by
+    have hla : L.laTy R = L0.laTy R := by
+      rcases hLL with rfl | rfl <;> rw [laTy_inBs] <;> exact laTy_refs R L0 _ _
+    have hcap := PerLink.cap (O := O) (R := R) (L := L0)
+    rw [← hla] at hcap
     rcases hLL with rfl | rfl <;>
-      exact ⟨PerLink.res (L := L0), PerLink.app (O := O) (L := L0), PerLink.cap (O := O) (L := L0),
-        PerLink.var (O := O) (L := L0), PerLink.tot (O := O) (L := L0), PerLink.mono (O := O) (R := R) (L := L0)⟩
+      exact ⟨PerLink.res (R := R) (L := L0), PerLink.app (O := O) (R := R) (L := L0), hcap,
+        PerLink.var (O := O) (R := R) (L := L0), PerLink.tot (O := O) (R := R) (L := L0),
+        PerLink.mono (O := O) (R := R) (L := L0)⟩
   have hLdw : L.dw = L0.dw := by rcases hLL with rfl | rfl <;> rfl
   have hLkd : L0.kd = L.kd := by rcases hLL with rfl | rfl <;> rfl
   have hLkf : L0.kf = L.kf := by rcases hLL with rfl | rfl <;> rfl
