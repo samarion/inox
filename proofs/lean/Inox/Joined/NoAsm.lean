@@ -146,13 +146,14 @@ end
 
 mutual
 /-- The closures that `v` holds outside of propositions have bodies of `noAsm`, and bind the
-variables that they capture (those that `capture` keeps, `noAsmFree`) to values of `noAsmV`, or
+variables that their bodies capture (`noAsmFree`: the first binding of each variable free in the
+body other than the parameters) to values of `noAsmV`, or
 have bodies that are literals or errors (`inert_expr`), which read nothing: the semantics admits
 these whatever they capture. Only the captured variables count, so that equivalent closures are
 alike. -/
 def noAsmV : Value → Bool
   | .TupleV xs => noAsmVs xs
-  | .ClosureV ps b (.Env _ bs) => inert_expr b || (noAsm b && noAsmFree (.Lambda ps b) [] bs)
+  | .ClosureV ps b (.Env _ bs) => inert_expr b || (noAsm b && noAsmFree b (param_ids ps) bs)
   | .SetV _ xs => noAsmVs xs
   | .BagV _ xs => noAsmBag xs
   | .MapV _ _ xs d => noAsmMap xs && noAsmV d
