@@ -23,7 +23,7 @@ def constSelects (R : InputRead) (r : TermSteps) (L : Link) (ts : List SmtTerm) 
   if realFreeB (dataOf r) then
     ((ts.flatMap subterms).filterMap fun
       | .select (.Apply (.UConst g T) a) i =>
-        if (sigsR r).any fun s => (L.sig R).consts s.name && !s.prop && decide (nm s.name = g) &&
+        if (sigsR r).any fun s => (L.mapConsts R s.name).isSome && !s.prop && decide (nm s.name = g) &&
             decide ((s.toDef (dataOf r)).ty = T) && decide (s.params.length = 1) &&
             argsTyped (dataOf r) [a] (s.params.map Prod.snd) then
           some (.eq (.select (.Apply (.UConst g T) a) i) a)
@@ -40,7 +40,7 @@ functions of the constant maps with these. -/
 theorem constSelects_hold [FunTyping] {G : Graph} {O : Oracle} {P : Program} {R : InputRead}
     {r : TermSteps} {L : Link} (hty : LogosTyping) (hsrc : sourceCheck r = true) {M : SmtModel}
     (hw : model_wf M) (hcalls : CallsOk G O P (dataOf r) (sigsR r) 2 M)
-    (hcs : ∀ g, (L.sig R).consts g = true → ConstOk G O P g) (ts : List SmtTerm) :
+    (hcs : ∀ g K V, L.mapConsts R g = some (K, V) → G g = some (constG K V)) (ts : List SmtTerm) :
     ∀ c ∈ constSelects R r L ts, __smtx_model_eval M c = SmtValue.Boolean true := by
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
@@ -69,7 +69,8 @@ theorem constSelects_hold [FunTyping] {G : Graph} {O : Oracle} {P : Program} {R 
   match vs, hvs with
   | [x], hvs =>
     simp only [List.map_cons, List.map_nil, List.cons.injEq, _root_.and_true] at hvs
-    obtain ⟨K, V, hfc⟩ := hcs _ hsc x [] []
+    obtain ⟨⟨K0, V0⟩, hKV⟩ := Option.isSome_iff_exists.mp hsc
+    obtain ⟨K, V, hfc⟩ := constOk_graph (hcs _ _ _ hKV) x [] []
     have happ := hcalls.1 s hsm hsp [] [x] _ hvt (hfc 2 (by decide))
     have hz : __smtx_model_eval M (.Apply (.UConst (nm s.name) (s.toDef (dataOf r)).ty) a) =
         trV (dataOf r) (.MapV K V [] x) := by

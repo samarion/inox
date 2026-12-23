@@ -776,7 +776,7 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   merge : ∀ f g, S.merge = some (f, g) → MergeIn f g P
   pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs P
   /-- No closure is an element of a bag, whose equality would be undefined. -/
-  noClosure : ∀ v, K v → has_closure v = false
+  noClosure : ∀ v, K v → contains_function v = false
   elemTyS : ElemTy O Ps T0
   elemTy : ElemTy O P T0
   /-- Where the type of the elements is a sort, the elements are the values of that sort, which
@@ -911,7 +911,7 @@ theorem set_insert_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Ki
     (hk : setKind k = true) {v : Value} (hv : Rel O P N K E T0 Ko S k v v) {xs : List Value}
     (h : ∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) :
     set_insert O Ps fuel xs v = set_insert O P fuel xs v := by
-  simp only [set_insert, set_contains_same hB hk hv h]
+  simp only [set_insert, set_contains_same hB hk hv fun x hx => h x (mem_without_functions.mp hx).1]
 
 theorem set_insert_rel {Q : Program} {k : Kind} {v : Value} (hv : Rel O P N K E T0 Ko S k v v)
     {xs ys : List Value} (h : ∀ x ∈ xs, Rel O P N K E T0 Ko S k x x)
@@ -2388,7 +2388,7 @@ theorem rel_entries (hE : KeyEq O P K E) (t : Ty) (ht : erase t = erase T0) {xs 
 
 /-- The entries of a canonical bag are distinct. -/
 theorem canon_distinct (hO : O.Sound) {Q : Program} (hE : KeyEq O Q K E)
-    (hnc : ∀ v, K v → has_closure v = false) (fuel : Int) :
+    (hnc : ∀ v, K v → contains_function v = false) (fuel : Int) :
     ∀ {xs : List BagEntry}, Canon E K xs → distinct_values O Q fuel (bag_elems xs) = .Ok true
   | [], _ => by simp [bag_elems, distinct_values]
   | .BagEntry x n :: rest, ⟨hx, _, h0, hrest⟩ => by
@@ -2412,6 +2412,18 @@ theorem canon_distinct (hO : O.Sound) {Q : Program} (hE : KeyEq O Q K E)
         exact ih hys (by simpa using h)
     simp only [bag_elems]
     rw [distinct_values]
+    have hK : ∀ {ys : List BagEntry}, Canon E K ys → ∀ y ∈ bag_elems ys, contains_function y = false := by
+      intro ys
+      induction ys with
+      | nil => intro _ y hy; simp [bag_elems] at hy
+      | cons e ys ih =>
+        obtain ⟨z, m⟩ := e
+        rintro ⟨hz, _, _, hys⟩ y hy
+        simp only [bag_elems, List.mem_cons] at hy
+        rcases hy with rfl | hy
+        · exact hnc _ hz
+        · exact ih hys y hy
+    rw [without_functions_eq (hK hrest)]
     simp only [hnc x hx, Bool.false_eq_true, ↓reduceDIte, key hrest h0]
     exact canon_distinct hO hE hnc fuel hrest
 
@@ -2497,7 +2509,10 @@ theorem bag_alike (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
         have hkr := fun y m hy => hk y m (List.mem_cons_of_mem _ hy)
         have hKx := toK vars x hx.2
         simp only [bag_elems] at hd
-        rw [distinct_values, dite_eq_right (by simp [hB.noClosure _ hKx])] at hd
+        rw [distinct_values, dite_eq_right (by simp [hB.noClosure _ hKx]),
+          without_functions_eq fun y hy => by
+            obtain ⟨m, hm⟩ := mem_bag_elems hy
+            exact hB.noClosure _ (toK vars y (hkr y m hm).2)] at hd
         split at hd
         · next c hc =>
           split at hd

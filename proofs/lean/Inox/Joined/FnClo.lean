@@ -9,7 +9,7 @@ universe u v
 variable [Inox.Bridge.FunTyping]
 
 open Inox.Semantics Inox.Bridge
-open Inox.Lowered (mkClo VK VKs VR Codes)
+open Inox.Lowered (mkClo VK VKs VR Codes CMap LK vk_any vk_data vk_code_clo)
 
 /-!
 # Function values as arguments of the functions that apply function values
@@ -39,7 +39,7 @@ theorem sameArgs_symm : ∀ {vs vs' : List Value}, List.Forall₂ SameArg vs vs'
   | _, _, .nil => .nil
   | _, _, .cons h hs => .cons h.symm (sameArgs_symm hs)
 
-theorem not_vr_closure {K : Id → Option Id} {C : Codes} {v : Value} {ps : List Param} {b : Expr}
+theorem not_vr_closure {K : CMap} {C : Codes} {v : Value} {ps : List Param} {b : Expr}
     {E : Env} : ¬ VR K C v (.ClosureV ps b E) := by
   intro h
   cases h with
@@ -47,9 +47,8 @@ theorem not_vr_closure {K : Id → Option Id} {C : Codes} {v : Value} {ps : List
 
 /-- A value of the input that the lowering relates to a closure `mkClo h ps j`, of some kind, it
 relates to every closure of the same function and code with distinct parameters as many. -/
-theorem vk_mkClo {K : Id → Option Id} {C : Codes} {CT : Inox.Lowered.DCodes}
-    {k : Inox.Lowered.LK} {x : Value} {h : Id}
-    {ps qs : List Param} {j : Int} (hk : VK K C k x (mkClo h ps j) CT)
+theorem vk_mkClo {K : CMap} {C : Codes} {k : Inox.Lowered.LK} {x : Value} {h : Id}
+    {ps qs : List Param} {j : Int} {CT : Inox.Lowered.DCodes} (hk : VK K C k x (mkClo h ps j) CT)
     (hnd : (param_ids qs).Nodup) (hl : (param_ids ps).length = (param_ids qs).length) :
     VK K C k x (mkClo h qs j) CT := by
   cases k with
@@ -60,10 +59,8 @@ theorem vk_mkClo {K : Id → Option Id} {C : Codes} {CT : Inox.Lowered.DCodes}
     obtain ⟨rfl, ⟨rfl, -, rfl, -⟩, -⟩ := he
     exact ⟨_, qs, hv, rfl, hnd, hl.symm.trans hn⟩
   | tuple ks => cases x <;> simp [VK, mkClo] at hk
-  | set e => cases x <;> simp [VK, mkClo] at hk
-  | map k w => cases x <;> simp [VK, mkClo] at hk
-  | mset e => cases x <;> simp [VK, mkClo] at hk
-  | mmap k w => cases x <;> simp [VK, mkClo] at hk
+  | mset A e => cases x <;> simp [VK, mkClo] at hk
+  | mmap A B k w => cases x <;> simp [VK, mkClo] at hk
   | wrap c => simp [VK, mkClo] at hk
   | char => simp [VK, mkClo] at hk
   | unit => simp [VK, mkClo] at hk
@@ -71,17 +68,31 @@ theorem vk_mkClo {K : Id → Option Id} {C : Codes} {CT : Inox.Lowered.DCodes}
   | fp e s => simp [VK, mkClo] at hk
   | rm => simp [VK, mkClo] at hk
   | tupd _ _ => cases x <;> simp [VK, mkClo] at hk
-  | _ => exact absurd (Inox.Lowered.vk_all hk) not_vr_closure
+  | any =>
+    cases vk_any.mp hk with
+    | prim hp => exact absurd (show false = true from hp) (by decide)
+    | @kind k _ _ hc h =>
+      cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
+      · cases vk_data.mp h
+      · cases x <;> simp [VK, mkClo] at h
+      · cases x <;> simp [VK, mkClo] at h
+  | data s => cases vk_data.mp hk
+  | code g => obtain ⟨_, _, _, _, _, -, h, -⟩ := vk_code_clo hk; simp [mkClo] at h
+  | prim => obtain ⟨hp, rfl⟩ := hk; exact absurd (show false = true from hp) (by decide)
+  | int | bool | real | bv _ _ | str =>
+    obtain ⟨h1, h2⟩ := hk
+    subst h2
+    simp [mkClo] at h1
 
-theorem vk_sameArg {K : Id → Option Id} {C : Codes} {CT : Inox.Lowered.DCodes}
-    {k : Inox.Lowered.LK} {x v v' : Value} (hk : VK K C k x v CT) (hs : SameArg v v') : VK K C k x v' CT := by
+theorem vk_sameArg {K : CMap} {C : Codes} {CT : Inox.Lowered.DCodes} {k : Inox.Lowered.LK}
+    {x v v' : Value} (hk : VK K C k x v CT) (hs : SameArg v v') : VK K C k x v' CT := by
   rcases hs with rfl | ⟨h, ps, qs, j, rfl, rfl, -, hnd, hl⟩
   · exact hk
   · exact vk_mkClo hk hnd hl
 
 /-- Values of the input that the lowering relates to arguments, of some kinds, it relates to the
 same arguments up to closures of the same function and code. -/
-theorem vks_sameArgs {K : Id → Option Id} {C : Codes} {CT : Inox.Lowered.DCodes} :
+theorem vks_sameArgs {K : CMap} {C : Codes} {CT : Inox.Lowered.DCodes} :
     ∀ {ks : List Inox.Lowered.LK} {xs vs vs' : List Value}, VKs K C ks xs vs CT →
       List.Forall₂ SameArg vs vs' → VKs K C ks xs vs' CT
   | [], [], [], [], _, .nil => trivial

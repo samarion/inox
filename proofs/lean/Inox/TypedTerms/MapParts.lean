@@ -1,13 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Lowered.CollOps
 import Inox.TypedTerms.SetParts
 
 /-!
-# The typing of a map from its entries
+# The typing of a map from its parts
 
-A map of primitive keys and values is of a type of maps where its default and its entries are of the
-types of the keys and the values (`mapElems_typed`). `MapElems` says so of a term, by the default and
-the entries of some map that has its value, and holds of the parts of a map: a constant map of a
-typed value, a map with one more typed entry, and a map that is known to be typed.
+A map is of a type of maps where its default and the values of its entries are of the type of the
+values and the keys of the entries are of that of the keys (`mapIs_typed`). `MapIs` says so of a
+term, and holds of a constant map of a typed value (`mapIs_const`), of a map that has a typed value
+at a typed key of one for which it holds (`mapIs_store`), and of the lowerings of a typed map
+(`mapIs_of_typed`).
+
+The value of the input that an updated map is the lowering of has the new entry in place of that of the
+same key, which is the one that its lowering has: the lowering keeps the equality of the keys
+(`KeyOk`), which are of a first-order type.
 -/
 
 namespace Inox.TypedTerms
@@ -16,221 +22,218 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Semantics Inox.Lowe
 
 set_option linter.unusedSectionVars false
 
-/-- The kinds of maps of the primitive keys of `A` and the primitive values of `B`, whose lowerings
-are themselves. -/
-def mapKind (k : LK) (A B : Ty) : Bool :=
-  match k with
-  | .map (.prim p) (.prim q) | .mmap (.prim p) (.prim q) =>
-    decide (collPrim A = some p) && decide (collPrim B = some q)
-  | _ => kindLe k .any
+/-! ## Lookups -/
 
-theorem mapKind_noFn {k : LK} {A B : Ty} (h : mapKind k A B = true) : k.noFn = true := by
-  cases k <;> simp_all [mapKind, kindLe, LK.eqB, LK.noFn]
+open Classical in
+/-- The lookups of a map with an entry before the others. -/
+theorem mget_cons {a v d b : Value} {xs : List MapEntry} :
+    mget (.MapEntry a v :: xs) d b = if canonD b = canonD a then v else mget xs d b := by
+  by_cases h : canonD b = canonD a
+  · simp [mget, keyCls, entryKey, clsVal, entryVal, h]
+  · simp [mget, keyCls, entryKey, h, Ne.symm h]
+
+/-- Putting related keys and values in maps of related lookups, where the second keeps the entries
+that the new one shadows. -/
+theorem lookRel_cons {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (hl : LeftD Rk)
+    {xs xs' : List MapEntry} {d d' a a' v v' : Value} (fk : ∀ a ∈ entryKeys xs, FoV a)
+    (h : LookRel Rk Rw xs d xs' d') (fa : FoV a) (ha : Rk a a') (hv : Rw v v') :
+    LookRel Rk Rw (.MapEntry a v :: xs.eraseP (keyIs a)) d (.MapEntry a' v' :: xs') d' := by
+  refine ⟨h.1, fun b hb hn => ?_, fun b' hb => ?_, fun x y hm => ?_⟩
+  · rw [mget_put] at hn ⊢
+    by_cases hc : canonD b = canonD a
+    · refine ⟨a', hl _ _ _ ha hc.symm, ?_⟩
+      rw [mget_cons, ite_eq_left hc, ite_eq_left rfl]; exact hv
+    · rw [ite_eq_right hc] at hn ⊢
+      have hm : b ∈ entryKeys xs := (entryKeys_put hb).resolve_left fun h => hc (h ▸ rfl)
+      obtain ⟨b', r1, r2⟩ := h.2.1 b hm hn
+      refine ⟨b', r1, ?_⟩
+      rwa [mget_cons, ite_eq_right fun h => hc ((hk _ _ _ _ (fk b hm) fa r1 ha).mpr h)]
+  · simp only [map_keys, List.mem_cons] at hb
+    rcases hb with rfl | hb
+    · refine ⟨a, fa, ha, ?_⟩
+      rwa [mget_put, mget_cons, ite_eq_left rfl, ite_eq_left rfl]
+    · obtain ⟨b, fb, r1, r2⟩ := h.2.2.1 b' hb
+      refine ⟨b, fb, r1, ?_⟩
+      rw [mget_put, mget_cons]
+      by_cases hc : canonD b = canonD a
+      · rwa [ite_eq_left hc, ite_eq_left ((hk _ _ _ _ fb fa r1 ha).mp hc)]
+      · rwa [ite_eq_right hc, ite_eq_right fun h => hc ((hk _ _ _ _ fb fa r1 ha).mpr h)]
+  · rcases List.mem_cons.mp hm with hm | hm
+    · cases hm; exact ⟨v, hv⟩
+    · exact h.2.2.2 x y hm
+
+/-- Where the keys of a map are of distinct normal forms, those of the map that a put gives are too. -/
+theorem nodup_put {a v : Value} : ∀ {xs : List MapEntry}, ((entryKeys xs).map canonD).Nodup →
+    ((entryKeys (.MapEntry a v :: xs.eraseP (keyIs a))).map canonD).Nodup := by
+  classical
+  suffices h : ∀ {xs : List MapEntry}, ((entryKeys xs).map canonD).Nodup →
+      canonD a ∉ (entryKeys (xs.eraseP (keyIs a))).map canonD by
+    intro xs hn
+    simp only [map_keys, List.map_cons, List.nodup_cons]
+    exact ⟨h hn, hn.sublist ((keys_sublist List.eraseP_sublist).map _)⟩
+  intro xs
+  induction xs with
+  | nil => simp [map_keys]
+  | cons e xs ih =>
+    obtain ⟨k, w⟩ := e
+    intro hn
+    simp only [map_keys, List.map_cons, List.nodup_cons] at hn
+    by_cases hk : canonD k = canonD a
+    · rw [List.eraseP_cons_of_pos (by simp [keyIs, entryKey, hk])]
+      exact hk ▸ hn.1
+    · rw [List.eraseP_cons_of_neg (by simp [keyIs, entryKey, hk])]
+      simp only [map_keys, List.map_cons, List.mem_cons, not_or]
+      exact ⟨Ne.symm hk, ih hn.2⟩
+
+/-! ## The kinds of the entries -/
+
+/-- The kinds of the keys and of the values of a map of the kind `k`. -/
+def mapKinds : LK → Option (LK × LK)
+  | .mmap _ _ a b => some (a, b)
+  | .any => some (.any, .any)
+  | _ => none
+
+theorem vk_mapKinds {K : CMap} {C : Codes} {CT : DCodes} {k a b : LK}
+    (hk : mapKinds k = some (a, b)) {A B A' B' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (h : LookRel (fun x y => VK K C a x y CT) (fun x y => VK K C b x y CT) xs d ys e) :
+    VK K C k (.MapV A B xs d) (.MapV A' B' ys e) CT := by
+  cases k <;> simp only [mapKinds, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at hk
+  · obtain ⟨rfl, rfl⟩ := hk
+    exact vk_sub (k := .mmap none none .any .any) rfl (by simpa only [VK] using h)
+  · obtain ⟨rfl, rfl⟩ := hk
+    simpa only [VK] using h
+
+/-- The kinds of typing symbols whose maps say of their keys that they are typed at the kind `a`, and
+of their values that they are at the kind `b`. -/
+def mapSymKind (a b : LK) : LK → Bool
+  | .mmap _ _ a' b' => a'.noFn && b'.noFn && kindLe a' a && kindLe b' b
+  | _ => false
+
+theorem mapSymKind_noFn {a b k : LK} (h : mapSymKind a b k = true) : k.noFn = true := by
+  cases k <;> simp_all [mapSymKind, LK.noFn]
 
 variable [FunTyping] [FunCodes]
-variable {D : List Data} {O : Oracle} {P : Program} {M : SmtModel}
 
-/-- `z` holds a map of keys of the type `A` of the query that are of the type `U`, and of values of
-the type `B` that are of the type `W`. -/
-def MapElems (D : List Data) (O : Oracle) (P : Program) (M : SmtModel) (E : Env) (z : SmtTerm)
-    (U W A B : Ty) : Prop :=
-  ∃ es d, __smtx_model_eval M z = trV D (.MapV A B es d) ∧
-    HasV D (.MapV A B es d) (.MapType A B) ∧ O.has_type P E d W = true ∧
-    ∀ e ∈ es, O.has_type P E (entKey e) U = true ∧ O.has_type P E (entVal e) W = true
+/-- The types and the kinds that `key` accepts are those of keys that a put finds: they are first-order,
+the semantics compares them by their normal forms, and so it does what they are lowered to. -/
+def KeyOk (O : Oracle) (P : Program) (K : CMap) (C : Codes)
+    (key : List TypeBinding → Ty → LK → Bool) : Prop :=
+  ∀ tenv U k, key tenv U k = true →
+    (∀ bs a, O.has_type P (.Env tenv bs) a U = true → FoV a) ∧
+    (∀ bs a b, O.has_type P (.Env tenv bs) a U = true → O.has_type P (.Env tenv bs) b U = true →
+      EqC O P a b) ∧
+    ∀ CT, KeepsD fun x y => VK K C k x y CT
 
-/-- The SMT value of a map says its type of keys and its default. -/
-theorem trV_map_default {A B A' B' : Ty} {es es' : List MapEntry} {d d' : Value}
-    (h : trV D (.MapV A B es d) = trV D (.MapV A' B' es' d')) :
-    trT D (erase A) = trT D (erase A') ∧ trV D d = trV D d' := by
-  simp only [trV, SmtValue.Map.injEq] at h
-  have h1 := congrArg smt_map_default_leaf h
-  rw [mapOf_leaf, mapOf_leaf] at h1
-  simpa using h1
+/-! ## The entries -/
 
-theorem trV_map_retag {A B A' B' : Ty} {es : List MapEntry} {d : Value}
-    (h : trT D (erase A) = trT D (erase A')) :
-    trV D (.MapV A B es d) = trV D (.MapV A' B' es d) := by
-  simp only [trV, h]
+variable {D : List Data} {O : Oracle} {P : Program} {K : CMap} {C : Codes} {CT : DCodes}
+  {M : SmtModel} {full : Bool}
 
-/-- A term that holds a constant map of a typed value is a map of typed entries. -/
-theorem mapElems_const {E : Env} {U W A B K V : Ty} {z : SmtTerm} {d w : Value}
-    (hw : HasV D w (.MapType A B))
-    (he : __smtx_model_eval M z = trV D w) (hz : __smtx_model_eval M z = trV D (.MapV K V [] d))
-    (hd : ElemTyped D O P E W B (trV D d)) : MapElems D O P M E z U W A B := by
-  obtain ⟨x, hx, hxd, ht⟩ := hd
-  have hw0 := hw
-  obtain ⟨A', B', es, d0, rfl, hA', hB', hFA, hFB, hKI, hd0, hes⟩ := hasV_map hw
-  have hEq : EqTy D A ∧ EqTy D B := by simp only [HasV] at hw0; exact hw0.2.2.2.2.1.2
-  have hAe : erase A = A := erase_frag hFA
-  obtain ⟨h1, -⟩ := trV_map_default (he.symm.trans hz)
-  refine ⟨[], x, ?_, hasV_map_of' hAe (erase_frag hFB) hFA hFB hKI hEq.1 hEq.2 hx (fun _ h => by cases h),
-    ht, fun _ h => by cases h⟩
-  rw [hz, trV_map_retag (A' := A) (B' := B) (by rw [← h1, hA', hAe])]
-  simp only [trV, hxd]
+/-- `z` has the value of a map whose lookups are the lowerings, at the kinds `a` and `b`, of those of
+entries whose keys are of the type `U` and whose values are of the type `W`, as is the default; where
+`full` says so, it is of the types `A` and `B` of the query too, with codes that the dispatchers
+accept. -/
+def MapIs (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes)
+    (full : Bool) (M : SmtModel) (E : Env) (a b : LK) (z : SmtTerm) (U W A B : Ty) : Prop :=
+  ∃ xs d ys e, __smtx_model_eval M z = trV D (.MapV A B ys e) ∧
+    (∀ x y, MapEntry.MapEntry x y ∈ xs → O.has_type P E x U = true ∧ O.has_type P E y W = true) ∧
+    O.has_type P E d W = true ∧ ((entryKeys xs).map canonD).Nodup ∧
+    LookRel (fun x y => VK K C a x y) (fun x y => VK K C b x y) xs d ys e ∧
+    (full = true → HasV D (.MapV A B ys e) (.MapType A B) ∧
+      LookRel (fun x y => VK K C a x y CT) (fun x y => VK K C b x y CT) xs d ys e)
 
-/-- A map of typed entries with one more typed entry is one. -/
-theorem mapElems_store (hD : DataOk D) {E : Env} {U W A B : Ty} {m k v : SmtTerm}
-    (hm : MapElems D O P M E m U W A B) (hk : ElemTyped D O P E U A (__smtx_model_eval M k))
-    (hv : ElemTyped D O P E W B (__smtx_model_eval M v)) :
-    MapElems D O P M E (.store m k v) U W A B := by
-  obtain ⟨es, d, he, hw, hd, hes⟩ := hm
-  obtain ⟨a, ha, hak, hta⟩ := hk
-  obtain ⟨b, hb, hbv, htb⟩ := hv
-  have hw0 := hw
-  obtain ⟨_, _, _, _, heq, hA', hB', hFA, hFB, hKI, hd0, hes0⟩ := hasV_map hw
-  cases heq
-  have hEq : EqTy D A ∧ EqTy D B := by simp only [HasV] at hw0; exact hw0.2.2.2.2.1.2
-  have hys : ∀ e ∈ MapEntry.MapEntry a b :: es, HasV D (entKey e) A ∧ HasV D (entVal e) B := by
-    intro e he
-    rcases List.mem_cons.mp he with rfl | he
-    · exact ⟨ha, hb⟩
-    · exact hes0 e he
-  refine ⟨.MapEntry a b :: es, d, ?_, hasV_map_of' hA' hB' hFA hFB hKI hEq.1 hEq.2 hd0 hys, hd,
-    fun e he => ?_⟩
+/-- A constant map of a typed value. -/
+theorem mapIs_const {E : Env} {a b : LK} {U W A B : Ty} {z : SmtTerm} {s : SmtValue}
+    (hT : FragTy D (.MapType A B))
+    (hz : ∀ v, HasV D v B → s = trV D v → __smtx_model_eval M z = trV D (.MapV A B [] v))
+    (h : ElemTyped D O P K C CT full E b W B s) : MapIs D O P K C CT full M E a b z U W A B := by
+  obtain ⟨⟨u, hu, rfl⟩, v, w, hw, hf, hty, hr⟩ := h
+  simp only [FragTy] at hT
+  refine ⟨[], v, [], w, by rw [hz u hu rfl, trV, trV, hw], by simp, hty, by simp [map_keys], lookRel_nil hr, fun h => ?_⟩
+  exact ⟨hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 (hf h).1 (by simp),
+    lookRel_nil (hf h).2⟩
+
+/-- A map that has a typed value at a typed key of a map of typed entries. -/
+theorem mapIs_store {tenv : List TypeBinding} {bs : List Binding} {a b : LK} {U W A B : Ty}
+    {m k v : SmtTerm} {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O P K C key)
+    (hU : key tenv U a = true)
+    (hm : MapIs D O P K C CT full M (.Env tenv bs) a b m U W A B)
+    (hk : ElemTyped D O P K C CT full (.Env tenv bs) a U A (__smtx_model_eval M k))
+    (hv : ElemTyped D O P K C CT full (.Env tenv bs) b W B (__smtx_model_eval M v)) :
+    MapIs D O P K C CT full M (.Env tenv bs) a b (.store m k v) U W A B := by
+  obtain ⟨xs, d, ys, e, he, hx, hd, hn, hr, hf⟩ := hm
+  obtain ⟨-, x, x', hx', hfx, htx, hrx⟩ := hk
+  obtain ⟨-, y, y', hy', hfy, hty, hry⟩ := hv
+  obtain ⟨hfo, -, hks⟩ := hkey tenv U a hU
+  have fk : ∀ c ∈ entryKeys xs, FoV c := fun c hc =>
+    let ⟨_, h⟩ := entryKeys_mem hc; hfo bs c (hx _ _ h).1
+  refine ⟨.MapEntry x y :: xs.eraseP (keyIs x), d, .MapEntry x' y' :: ys, e, ?_, fun p q h => ?_, hd,
+    nodup_put hn, lookRel_cons (hks _) (vk_leftD a) fk hr (hfo bs x htx) hrx hry, fun h => ⟨?_,
+      lookRel_cons (hks _) (vk_leftD a) fk (hf h).2 (hfo bs x htx) (hfx h).2 (hfy h).2⟩⟩
   · rw [__smtx_model_eval.eq_def]
     simp only
-    rw [he, ← hak, ← hbv]
-    exact trV_store hD hFA hKI hd0 hes0 hys ha hb fun _ _ => rfl
-  · rcases List.mem_cons.mp he with rfl | he
-    · exact ⟨hta, htb⟩
-    · exact hes e he
+    rw [he, ← hx', ← hy', trV, store_eq, trV, trEs]
+  · rcases List.mem_cons.mp h with h | h
+    · cases h; exact ⟨htx, hty⟩
+    · exact hx p q (List.mem_of_mem_eraseP h)
+  · have hF := hasV_fragTy (hf h).1
+    obtain ⟨_, _, _, _, hv, -, -, -, -, -, hde, hes⟩ := hasV_map (hf h).1
+    cases hv
+    simp only [FragTy] at hF
+    refine hasV_map_of hF.1 hF.2.1 hF.2.2.1 hF.2.2.2.1 hF.2.2.2.2 hde fun p hp => ?_
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact ⟨(hfx h).1, (hfy h).1⟩
+    · exact hes p hp
 
 section
 variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 include hO hTW
 
-/-- The entries of a map are typed where the map has the value of a typed map. -/
-theorem mapElems_of_typed {K : Id → Option Id} {C : Codes} {E : Env} {U W A B : Ty} {z : SmtTerm}
-    {k : LK} (hU : primOn U A = true) (hW : primOn W B = true) (hk : mapKind k A B = true)
-    {v v' w : Value} (h : LTyped O P K C E k (.MapType U W) v v') (hw : HasV D w (.MapType A B))
+/-- The map of a term that has the value of a lowering of a typed map. -/
+theorem mapIs_of_typed {C' : Codes} (hle : CodesLe C' C) {tenv : List TypeBinding}
+    {bs : List Binding} {U W A B : Ty} {z : SmtTerm} {k a b : LK}
+    {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O P K C key) (hU : key tenv U a = true)
+    (hk : mapSymKind a b k = true) {v v' w : Value}
+    (h : LTyped O P K C' (.Env tenv bs) k (.MapType U W) v v') (hw : HasV D w (.MapType A B))
     (he : __smtx_model_eval M z = trV D w) (hvw : trV D v' = trV D w) :
-    MapElems D O P M E z U W A B := by
-  simp only [primOn, Bool.and_eq_true] at hU hW
-  obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp hU.1
-  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp hW.1
-  have hU' := tyBeq_eq _ _ hU.2
-  have hW' := tyBeq_eq _ _ hW.2
-  have hw0 := hw
-  obtain ⟨A0, B0, es0, d0, rfl, hA', hB', hFA, hFB, hKI, -, -⟩ := hasV_map hw
-  have hEq : EqTy D A ∧ EqTy D B := by simp only [HasV] at hw0; exact hw0.2.2.2.2.1.2
-  obtain ⟨A1, B1, es, d, rfl⟩ : ∃ A1 B1 es d, v' = .MapV A1 B1 es d := by
-    obtain ⟨kt, vt, xs, d1, rfl, -⟩ := (has_type_map hO hTW).mp h.1
-    have hv := h.2
-    unfold mapKind at hk
-    split at hk
-    · cases v' <;> first | exact ⟨_, _, _, _, rfl⟩ | exact (hv : False).elim
-    · cases v' <;> first | exact ⟨_, _, _, _, rfl⟩ | exact (hv : False).elim
-    · have hv := kindLe_sound hk hv
-      cases (show VR K C _ _ from hv) with
-      | prim hp => simp [Inox.Encoded.IsPrim] at hp
-      | map _ _ _ _ => exact ⟨_, _, _, _, rfl⟩
-  obtain ⟨hdv, hes⟩ := map_typed (CT := DCodes.all) hO hTW h h.2
-  -- a value of a kind of `mapKind` is lowered to itself where it is primitive
-  have hself : ∀ {k' : LK} {u x : Value}, (∃ p : PK, k' = (EK.prim p).lk) ∨ k' = .any ∨
-      k' = dropCodes (EK.prim p).lk → VK K C k' u x → Inox.Encoded.IsPrim u = true → x = u := by
-    rintro k' u x (⟨p, rfl⟩ | rfl | rfl) hv hu
-    · cases p <;> exact vr_prim (K := K) (C := C) hv hu
-    · exact vr_prim (K := K) (C := C) hv hu
-    · cases p <;> exact vr_prim (K := K) (C := C) hv hu
-  have hks : ((∃ p : PK, valK k = (EK.prim p).lk) ∨ valK k = .any) ∧
-      (keyK k = .any ∨ keyK k = dropCodes (EK.prim p).lk) := by
-    unfold mapKind at hk
-    split at hk
-    · simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
-      cases hp.symm.trans hk.1
-      exact ⟨.inl ⟨_, rfl⟩, .inr rfl⟩
-    · simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
-      cases hp.symm.trans hk.1
-      exact ⟨.inl ⟨_, rfl⟩, .inr rfl⟩
-    · cases k <;> simp_all [kindLe, LK.eqB, valK, keyK]
-  have hval : ∀ {x}, (∃ u, LTyped O P K C E (valK k) W u x ∧ VK K C (valK k) u x DCodes.all) →
-      HasV D x B ∧ O.has_type P E x W = true := by
-    rintro x ⟨u, ⟨ht, hv⟩, -⟩
-    have := hself (hks.1.elim .inl fun h => .inr (.inl h)) hv (isPrim_ofV (ofV_has hO hTW hq hW' ht))
-    subst this
-    exact ⟨hasV_has hO hTW hq hW' ht, ht⟩
-  have hkey : ∀ {x}, (∃ u, LTyped O P K C E (keyK k) U u x ∧ VK K C (keyK k) u x DCodes.all) →
-      HasV D x A ∧ O.has_type P E x U = true := by
-    rintro x ⟨u, ⟨ht, hv⟩, -⟩
-    have := hself (.inr hks.2) hv (isPrim_ofV (ofV_has hO hTW hp hU' ht))
-    subst this
-    exact ⟨hasV_has hO hTW hp hU' ht, ht⟩
-  obtain ⟨hdB, hdW⟩ := hval hdv
-  refine ⟨es, d, ?_, hasV_map_of' (erase_frag hFA) (erase_frag hFB) hFA hFB hKI hEq.1 hEq.2 hdB
-    fun e he => ⟨(hkey (hes e he).1).1, (hval (hes e he).2).1⟩, hdW,
-    fun e he => ⟨(hkey (hes e he).1).2, (hval (hes e he).2).2⟩⟩
-  rw [he, ← hvw]
-  exact trV_map_retag (by rw [(trV_map_default hvw).1, hA', erase_frag hFA])
-
-/-- A map of primitive keys and values is of a type of maps where its default and its entries are of
-the types of the keys and the values. -/
-theorem mapElems_typed (hD : DataOk D) {K : Id → Option Id} {C : Codes}
-    {tenv : List TypeBinding} {bs : List Binding} {U W A B : Ty} {z : SmtTerm}
-    (hU : primOn U A = true) (hW : primOn W B = true)
-    (h : MapElems D O P M (.Env tenv bs) z U W A B) :
-    ∃ v, __smtx_model_eval M z = trV D v ∧ HasV D v (.MapType A B) ∧
-      O.has_type P (.Env tenv bs) v (.MapType U W) = true ∧ VR K C v v := by
+    MapIs D O P K C CT false M (.Env tenv bs) a b z U W A B := by
+  obtain ⟨kt, vt, xs, d, rfl, -, -, hd, hx, n, hdis⟩ := (has_type_map hO hTW).mp h.1
+  cases k <;> simp only [mapSymKind, Bool.false_eq_true, Bool.and_eq_true] at hk
+  obtain ⟨kt', vt', ys, e, rfl, hr⟩ := vk_map h.2
+  obtain ⟨A', B', ys', e', rfl, hA', -, hA, -⟩ := hasV_map hw
+  have hT : ∀ c ∈ entryKeys xs, O.has_type P (.Env tenv bs) c U = true := fun c hc =>
+    let ⟨_, h⟩ := entryKeys_mem hc; (hx _ _ h).1
+  obtain ⟨hfo, hEq, -⟩ := hkey tenv U a hU
   classical
-  simp only [primOn, Bool.and_eq_true] at hU hW
-  obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp hU.1
-  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp hW.1
-  have hU' := tyBeq_eq _ _ hU.2
-  have hW' := tyBeq_eq _ _ hW.2
-  obtain ⟨es, d, he, hw, hd, hes⟩ := h
-  have hw0 := hw
-  obtain ⟨_, _, _, _, heq, hA', hB', hFA, hFB, hKI, hd0, hes0⟩ := hasV_map hw
-  cases heq
-  have hEq : EqTy D A ∧ EqTy D B := by simp only [HasV] at hw0; exact hw0.2.2.2.2.1.2
-  let ys := dedupTr (fun e => trV D (entKey e)) es
-  have hsub : ∀ e ∈ ys, e ∈ es := fun e he => dedupTr_sub _ he
-  have hys : ∀ e ∈ ys, HasV D (entKey e) A ∧ HasV D (entVal e) B := fun e he => hes0 e (hsub e he)
-  have hpr : ∀ {T : Ty} {p : PK} {x : Value}, collPrim T = some p → HasV D x T → p.ofV x :=
-    fun h hx => ofV_collPrim h hx
-  have her : ∀ {T T' : Ty} {p : PK}, collPrim T' = some p → stripRefs T = T' →
-      erase (O.resolve tenv T) = T' := by
-    rintro T _ p h rfl
-    exact resolve_stripRefs hO h
-  refine ⟨.MapV A B ys d, ?_, hasV_map_of' hA' hB' hFA hFB hKI hEq.1 hEq.2 hd0 hys,
-    (has_type_map hO hTW).mpr ⟨A, B, ys, d, rfl, ?_, ?_, hd, fun a b hab => hes _ (hsub _ hab), 0, ?_⟩,
-    VR.map rfl rfl (fun a b hab => ⟨isPrim_ofV (hpr hp (hys _ hab).1),
-      isPrim_ofV (hpr hq (hys _ hab).2)⟩) (isPrim_ofV (hpr hq hd0))⟩
-  · rw [he]
-    exact ((trV_map_eq hD hFA hKI hd0 hd0 hys hes0).mpr ⟨rfl, fun k _ => by rw [getE_dedup]⟩).symm
-  · simp only [env_types]; rw [her hp hU', hA']
-  · simp only [env_types]; rw [her hq hW', hB']
-  · have hks : ∀ x ∈ map_keys ys, HasV D x A := keys_hasV hys
-    rw [distinct_of_eq hO (κ := trV D) (fun a ha => pk_noClo (hpr hp (hks a ha))) fun a ha b hb => ?_]
-    · refine congrArg _ (decide_eq_true ?_)
-      rw [Inox.Bridge.map_keys_eq, List.map_map]
-      exact dedupTr_nodup (fun e => trV D (entKey e)) es
-    · rw [value_eq_pk hO (hpr hp (hks a ha)) (hpr hp (hks b hb))]
-      congr 1
-      exact decide_eq_decide.mpr ⟨fun h => by rw [h], fun h => trV_inj_pk hU.1 (hks a ha) (hks b hb) h⟩
+  rw [Inox.Bridge.distinct_of_eq hO (κ := canonD) (fun c hc => foV_noClo (hfo bs c (hT c hc)))
+    fun p hp q hq => hEq bs p q (hT p hp) (hT q hq) n] at hdis
+  have hC : ∀ {k k'}, kindLe k k' = true → ∀ p q, VK K C' k p q → VK K C k' p q := fun hk p q h =>
+    vk_mono hle (fun h => by simpa only [codesAt_all] using hle) (kindLe_sound hk h)
+  refine ⟨xs, d, ys, e, ?_, hx, hd, by simpa using hdis,
+    lookRel_mono (hC hk.1.2) (hC hk.2) hr, fun h => by cases h⟩
+  -- the maps of Logos are of one sort of keys
+  rw [he, ← hvw]
+  simp only [trV, SmtValue.Map.injEq] at hvw ⊢
+  have ht := congrArg smt_map_default_leaf hvw
+  simp only [mapOf_leaf, SmtMap.default.injEq] at ht
+  rw [ht.1, hA', erase_frag hA]
 
-omit hO hTW in
-theorem ventries_self {K : Id → Option Id} {C : Codes} {A B : Ty} {p q : PK}
-    (hp : collPrim A = some p) (hq : collPrim B = some q) : ∀ {es : List MapEntry},
-    (∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B) → VEntries K C (.prim p) (.prim q) es es
-  | [], _ => trivial
-  | .MapEntry _ _ :: _, h => ⟨⟨ofV_collPrim hp (h _ List.mem_cons_self).1, rfl⟩,
-      ⟨ofV_collPrim hq (h _ List.mem_cons_self).2, rfl⟩,
-      ventries_self hp hq fun e he => h e (List.mem_cons_of_mem _ he)⟩
-
-omit hO hTW in
-/-- A map of primitive keys and values that is its own lowering is one at the kinds of these maps. -/
-theorem vk_mapKind {K : Id → Option Id} {C : Codes} {k : LK} {A B : Ty} {w : Value}
-    (hk : mapKind k A B = true) (hw : HasV D w (.MapType A B)) (hr : VR K C w w) : VK K C k w w := by
-  obtain ⟨A', B', es, d, rfl, -, -, -, -, -, hd, hes⟩ := hasV_map hw
-  unfold mapKind at hk
-  split at hk
-  · simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
-    simp only [VK, DCodes.all, Bool.cond_true]
-    exact ⟨ventries_self hk.1 hk.2 hes, ofV_collPrim hk.2 hd, rfl⟩
-  · simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
-    simp only [VK]
-    exact ⟨⟨ofV_collPrim hk.2 hd, rfl⟩, es, List.Subset.refl _, keyStableD_refl entUp_refl _ _,
-      ventries_self hk.1 hk.2 hes, .inl rfl⟩
-  · cases k <;> first | exact hr | simp [kindLe, LK.eqB] at hk
+/-- A map of typed entries is the lowering of a map of the type of maps. -/
+theorem mapIs_typed {tenv : List TypeBinding} {bs : List Binding} {U W A B : Ty} {z : SmtTerm}
+    {k a b : LK} (hk : mapKinds k = some (a, b))
+    {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O P K C key) {a' : LK}
+    (hU : key tenv U a' = true)
+    (h : MapIs D O P K C CT full M (.Env tenv bs) a b z U W A B) :
+    ∃ v w, __smtx_model_eval M z = trV D w ∧
+      (full = true → HasV D w (.MapType A B) ∧ VK K C k v w CT) ∧
+      O.has_type P (.Env tenv bs) v (.MapType U W) = true ∧ VK K C k v w := by
+  obtain ⟨xs, d, ys, e, he, hx, hd, hn, hr, hf⟩ := h
+  refine ⟨.MapV (O.resolve tenv U) (O.resolve tenv W) xs d, _, he,
+    fun h => ⟨(hf h).1, vk_mapKinds hk (hf h).2⟩,
+    (has_type_map hO hTW).mpr ⟨_, _, xs, d, rfl, rfl, rfl, hd, hx, 0, ?_⟩, vk_mapKinds hk hr⟩
+  have hT : ∀ c ∈ entryKeys xs, O.has_type P (.Env tenv bs) c U = true := fun c hc =>
+    let ⟨_, h⟩ := entryKeys_mem hc; (hx _ _ h).1
+  exact distinct_of_canonD hO hn fun p hp q hq _ _ => (hkey _ _ _ hU).2.1 bs p q (hT p hp) (hT q hq)
 
 end
 end Inox.TypedTerms

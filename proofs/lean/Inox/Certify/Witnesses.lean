@@ -32,7 +32,7 @@ reads the variables that it captures. -/
 def lamRefB (R : InputRead) (L : Link) (c : Id) : Bool :=
   match lamInfo L c with
   | some (_, ps, b, h) => L.clTyped R h && (lamCaps L c).all fun p =>
-      occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R p.1
+      occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R p
   | none => false
 
 /-- The variable `c` of the query, of the type `C`, as a term of the type of the function values that
@@ -74,7 +74,7 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r :
       (.Env [] bs)) {M : SmtModel}
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (.Env [] bs) M) :
-    RefsHold (dataOf r) O R.program (L0.sig R).ctors (codesT O R.program (linkCd O R.program))
+    RefsHold (dataOf r) O R.program (L0.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L0) M (clLamRefs R r L0) := by
   intro t ht
   obtain ⟨⟨c, C0⟩, -, ht⟩ := List.mem_filterMap.mp ht
@@ -91,7 +91,7 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r :
   -- the link of the graph reads the lambda as `L0` does
   obtain ⟨hB, hct, hcs, ht⟩ : lamRefB R L c = true ∧
       linkCT O (linkCd O R.program) R L0 = linkCT O (linkCd O R.program) R L ∧
-      (L0.sig R).ctors = (L.sig R).ctors ∧ lamRef R L (dataOf r) c C = some t := by
+      (L0.sig R).cmap = (L.sig R).cmap ∧ lamRef R L (dataOf r) c C = some t := by
     obtain ⟨_, rfl | rfl⟩ := hL.link
     · exact ⟨(congrFun (lamRefB_inBs R _ _) c).trans hok.1, rfl, rfl, ht⟩
     · exact ⟨(congrFun (lamRefB_inBs R _ _) c).trans hok.2, rfl, rfl, ht⟩
@@ -106,7 +106,7 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r :
   rw [hi] at ht
   cases ht
   obtain ⟨ws0, ws, B, hcv, hj, hB', ⟨T, hT, -, hty⟩, -⟩ := lamVar_of_info hL hbs hi hB.2
-  obtain ⟨⟨B1, hB1, hb1⟩, hct1⟩ := codesAt_inv hj hB'
+  obtain ⟨⟨B1, hB1, hb1⟩, -⟩ := codesAt_inv hj hB'
   have hA := hEnv c C hc _ hcv
   have hval := hV c C hc _ hcv
   have htyE : O.has_type R.program (.Env [] []) (.ClosureV ps b (.Env [] ws0))
@@ -114,13 +114,11 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r :
     rw [Link.dTy, hT]; exact hty hB.1 []
   refine ⟨[], trivial, .ClosureV ps b (.Env [] ws0), _, hval, hA, ⟨htyE, ?_⟩, ?_⟩ <;>
     cases clo <;> simp only [Bool.false_eq_true, ↓reduceIte]
-  · exact vk_code.mpr ⟨.code hB1 hb1, .inl rfl⟩
-  · exact ⟨_, _, .code (by rw [codesAt_plain rfl]; exact hB1) hb1, rfl,
+  · exact vk_code_of (codesAt_some hB1) ⟨hb1, rfl⟩
+  · exact ⟨_, _, .mk (codesAt_some hB1) ⟨hb1, rfl⟩, rfl,
       Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _⟩
-  · refine vk_code.mpr ⟨.code hB1 hb1, hct1.imp id fun h1 => .code fun _ _ _ j _ hj => ?_⟩
-    cases hj
-    exact h1
-  · exact ⟨_, _, .code hj hB', rfl, Inox.Lowered.fnParams_nodup _,
+  · exact vk_code_of hj hB'
+  · exact ⟨_, _, .mk hj hB', rfl, Inox.Lowered.fnParams_nodup _,
       Inox.Lowered.fnParams_length _⟩
 
 /-- The variables of the query that name lambdas hold function values of the types of `lamRefs`. -/
@@ -133,7 +131,7 @@ theorem lamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : In
       (.Env [] bs)) {M : SmtModel}
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (.Env [] bs) M) :
-    RefsHold (dataOf r) O R.program (L0.sig R).ctors (codesT O R.program (linkCd O R.program))
+    RefsHold (dataOf r) O R.program (L0.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L0) M (lamRefs R r L0) := by
   intro t ht
   rcases List.mem_append.mp ht with ht | ht
@@ -232,7 +230,7 @@ def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet nat
   let D := dataOf r
   let tys := witTys L ts
   if tys.isEmpty then [] else
-  let A := appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (callsI r)
+  let A := appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (callsI r) []
   ts.flatMap fun t => tys.flatMap fun T =>
     if sameClosed t.tenv t.T (erase T) then A.flatMap fun a =>
       if a.z = t.z then
@@ -298,7 +296,7 @@ def witsOf (R : InputRead) (r : TermSteps) (L : Link) : List ArgWit :=
 /-- What a model that takes the arguments of `ws` says of them. -/
 def WitsOk [Inox.Bridge.FunTyping] (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
     (ws : List ArgWit) (M : SmtModel) : Prop :=
-  ∀ w ∈ ws, WitOk (dataOf r) O R.program (L.sig R).ctors
+  ∀ w ∈ ws, WitOk (dataOf r) O R.program (L.sig R).cmap
     (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M w
 
 /-- The constants of the steps keep the arguments that a model takes. -/
@@ -320,7 +318,7 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
     (hT : LinkTyped O R r L) {env : Env} {P : Program} {ws : List ArgWit}
     (hts : ∀ w ∈ ws, ∀ M, Agrees G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M → model_wf M →
-      RefHold (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
+      RefHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
         (linkCT O (linkCd O R.program) R L) M w.t)
     {M : SmtModel} (hM : Agrees G O P (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)

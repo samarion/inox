@@ -15,7 +15,7 @@ import Inox.IntendedClass
 whatever the interpretations of its uninterpreted functions, given the soundness of Logos and an
 oracle that gives the semantics. It has no other hypothesis: each arm of `certify` is a theorem
 whose computed hypotheses are the arm's checks (`linkedWhy_sound`, `bagsWhy_sound`,
-`lamNeWhy_sound`, `inputWhy_sound`), the readings of the script are any (`termsWhy_sound`, of any
+`inputWhy_sound`), the readings of the script are any (`termsWhy_sound`, of any
 hints), and the readings of the input other than the default one differ from it in their kinds
 only, which a solution doesn't read.
 
@@ -64,26 +64,26 @@ theorem inputReadings_read {certificate : Logos.Sexp} {R0 : InputRead} {sigsAt :
     {plain : List (Expr × List Simplified.Step)}
     (h : readInputKinds certificate = .ok (R0, sigsAt, plain)) {R : InputRead}
     (hR : R ∈ inputReadings R0 sigsAt plain) :
-    ∃ sk ms gd ps, readInput certificate sk ms gd ps = .ok R ∧
+    ∃ sk gd ps, readInput certificate sk gd ps = .ok R ∧
       R = { R0 with sigs := R.sigs, simps := R.simps, reading := R.reading } := by
   rcases List.mem_cons.mp hR with rfl | hR
-  · exact ⟨false, false, false, true, readInput_eq h, rfl⟩
+  · exact ⟨false, false, true, readInput_eq h, rfl⟩
   rcases List.mem_cons.mp hR with rfl | hR
-  · refine ⟨false, false, false, false, ?_, rfl⟩
+  · refine ⟨false, false, false, ?_, rfl⟩
     unfold readInput
     rw [h]
     rfl
-  · obtain ⟨⟨sk, ms, gd⟩, hk, hR⟩ := List.mem_filterMap.mp hR
+  · obtain ⟨⟨sk, gd⟩, hk, hR⟩ := List.mem_filterMap.mp hR
     simp only at hR
-    cases hs : sigsAt sk ms gd with
+    cases hs : sigsAt sk gd with
     | error e => simp [hs] at hR
     | ok sigs =>
       simp only [hs, Option.some.injEq] at hR
       subst hR
-      have hflag : (sk || ms || gd) = true := by
+      have hflag : (sk || gd) = true := by
         simp only [kindReadings, List.mem_cons, Prod.mk.injEq, List.mem_nil_iff, or_false] at hk
-        rcases hk with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> rfl
-      refine ⟨sk, ms, gd, true, ?_, rfl⟩
+        rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
+      refine ⟨sk, gd, true, ?_, rfl⟩
       unfold readInput
       rw [h]
       simp only [bind, Except.bind, hflag, ite_true, hs]
@@ -120,8 +120,12 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     obtain ⟨hrules, ⟨⟨⟨hsrc, hplain⟩, hlink⟩, htyped⟩, hfnT⟩ := h
     have hassums := termSteps_parse hr
     exact no_input_solution_rules sound hO hEC hRsp hty hAccept
-      (by rw [Inox.Rules.arranged_assums]; exact hassums)
-      (fun t ht => htrust t (by rw [Inox.Rules.arranged_trusted] at ht; exact ht)) hsrc _
+      (by
+        rw [Inox.Rules.arranged_assums]
+        simpa only [markSafe, markRound_fields] using hassums)
+      (fun t ht => htrust t (by
+        rw [Inox.Rules.arranged_trusted] at ht
+        simpa only [markSafe, markRound_fields] using ht)) hsrc _
       hplain hrules hlink htyped hc.1 hfnT (hTW _) (fun _ h => h) is hit (hTW _)
 
 /-- The arms of the input with bags. -/
@@ -176,7 +180,7 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
       subst e0
       rcases isSome_orElse h with h | h
       · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
-        obtain ⟨-, -, -, -, -, hsigs⟩ := inputReadings_read hk hmem
+        obtain ⟨-, -, -, -, hsigs⟩ := inputReadings_read hk hmem
         have e : ({ R with interps := is } : InputRead) =
             { { R1 with interps := is } with
                 sigs := R.sigs, simps := R.simps, reading := R.reading } := by
@@ -223,26 +227,6 @@ theorem hintedWhy_sound {certificate : Logos.Sexp} {checked : Checked}
       · exact foldsWhy_sound sound hty hO hEC hRsp hTW hAccept h hR0
     · simp at h
 
-omit hEC hRsp in
-/-- The arm of two lambdas that the query says don't differ. -/
-theorem lamNeWhy_sound {certificate : Logos.Sexp} {checked : Checked}
-    (hAccept : accept certificate = .ok checked)
-    (h : (lamNeWhy certificate checked).isSome = true) {R0 : InputRead}
-    (hR0 : readInput certificate = .ok R0) :
-    ∀ (is : List Interpretation) vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  unfold lamNeWhy at h
-  split at h
-  · next r R hr hR =>
-    rw [hR0] at hR
-    cases hR
-    have hc := arm_isSome h
-    simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
-    obtain ⟨⟨⟨hnil, hcheck⟩, hsrc⟩, hne⟩ := hc
-    have htrust : r.TrustedHold := fun t ht => by rw [hnil] at ht; cases ht
-    exact Inox.LamInput.no_input_solution_lamNe sound hO (hTW R0.program) hty hAccept rfl rfl rfl hr
-      hcheck htrust hsrc hR0 hne
-  · simp at h
-
 end
 
 /-- The arm of the outcomes of the functions of the input doesn't read its interpretations. -/
@@ -271,8 +255,6 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : 
   rcases isSome_orElse h with h | h
   · exact no_input_solution_of_false hO (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
-  · exact Inox.LamInput.no_input_solution_lamApp hO (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
-  rcases isSome_orElse h with h | h
   · exact Inox.LamInput.no_input_solution_lamExt hO hEC (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
   · exact Inox.LamInput.no_input_solution_lamSetMem hO hEC (R := { R0 with interps := is }) (arm_isSome h)
@@ -299,9 +281,7 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
     rcases isSome_orElse h with h | h
     · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
       exact hintedWhy_sound sound hty hO hEC hRsp hTW hAccept h hR is hit
-    · rcases isSome_orElse h with h | h
-      · exact lamNeWhy_sound sound hty hO hTW hAccept h hR is
-      · exact inputWhy_sound hO hEC hTW h hR is
+    · exact inputWhy_sound hO hEC hTW h hR is
   · exact inputWhy_sound hO hEC hTW h hR is
 
 /-- Semantic version of `certify_sound`: where `certify` holds of a certificate, no values of

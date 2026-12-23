@@ -38,11 +38,12 @@ applications of `B` where their conditions don't, and the terms `ls` hold values
 theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hty : LogosTyping) (hsrc : sourceCheck r = true)
+    (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
+    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
-    (hV : QueryTyped (dataOf r) O R.program (L.sig R).ctors
+    (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
       (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query)
@@ -51,12 +52,12 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh)) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) {B : List AppTerm}
     (hB : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M B) {ls : List TRef}
-    (hls : RefsHold (dataOf r) O R.program (L.sig R).ctors
+    (hls : RefsHold (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M ls)
     (ks : List SmtTerm) :
     ∀ c ∈ typsX (typBuild R r L J B ls) ks, __smtx_model_eval M c = SmtValue.Boolean true := by
   unfold typsX
-  have hknown := typedAll_ok hO hRsp hTW hty hsrc hP hG hL hV hM hsat hit hJ hB hls
+  have hknown := typedAll_ok hO hRsp hTW hty hsrc hK hP hG hL hV hM hsat hit hJ hB hls
     (ws := []) (fun _ h => absurd h List.not_mem_nil)
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hsat.1
   have hFo := foData_of_source hsrc
@@ -65,10 +66,12 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
   have hbl : BoolsOk (dataOf r) O R.program (typBuild R r L J B ls).names
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M
       (typBuild R r L J B ls).bools := fun _ _ _ _ h hc => boolT_ok hO hRsp hTW hit h hc
+  have hkey := linkBuild_key (r := r) (C := codesT O R.program (linkCd O R.program)) hO hTW hL.typed.inj.1
   exact altsClauses_sound (c := typBuild R r L J B ls) hty hsat.1 hS
-    (buildStep_ok hO hTW hty hsat.1 hS.data (fkOf_ok false _) hpr hbl hG (hM.1 2) hL.consts
-      (build_ok hO hTW hty hsat.1 hS.data (fkOf_ok false _) hpr hbl hG fnCodes_le (hM.1 2) hknown
-        hL.consts 12)) hknown hG (fun _ h => fnCodes_none h) (hM.1 2) ks
+    (buildStep_ok hO hTW hty hsat.1 hS.data (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hG
+      fnCodes_le hL.consts (hM.1 1)
+      (build_ok hO hTW hty hsat.1 hS.data (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hG
+        fnCodes_le hL.consts (hM.1 1) hknown 12)) hknown hG (fun _ h => fnCodes_none h) (hM.1 1) ks
 
 theorem typBuild_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) (B : List AppTerm) (ls : List TRef) :

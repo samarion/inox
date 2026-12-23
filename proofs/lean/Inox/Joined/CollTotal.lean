@@ -44,7 +44,7 @@ theorem subset_val (hO : O.SoundRest) (hC : Cmp O P n p) {ys : List Value} (hy :
 
 theorem insert_val (hO : O.SoundRest) (hC : Cmp O P n p) {xs : List Value} {v : Value}
     (h : ∀ x ∈ xs, p x) (hv : p v) : ∃ ys, set_insert O P n xs v = .Ok ys := by
-  obtain ⟨c, hc⟩ := contains_val hO hC hv h
+  obtain ⟨c, hc⟩ := contains_val hO hC hv fun x hx => h x (mem_without_functions.mp hx).1
   rw [set_insert]
   split
   · exact ⟨_, rfl⟩

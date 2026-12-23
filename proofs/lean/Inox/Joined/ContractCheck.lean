@@ -14,9 +14,6 @@ open Inox.Semantics Inox.Bridge
 
 set_option linter.unusedSectionVars false
 
-/-- The type has no refinements and no dependent types. -/
-def isErased (T : Ty) : Bool := ebeq T (erase T)
-
 theorem isErased_eq {T : Ty} (h : isErased T = true) : erase T = T :=
   ((ebeq_iff_r (erase_erase T)).mp h).symm
 
@@ -25,25 +22,6 @@ theorem isErased_all : ∀ {Ts : List Ty}, Ts.all isErased = true → erase_all 
   | T :: Ts, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
     simp only [erase_all, isErased_eq h.1, isErased_all h.2]
-
-mutual
-/-- The check of `domOk`. -/
-def domCheck (total : Bool) : Ty → Bool
-  | .RefinementType _ B _ => domCheck total B
-  | .TupleType Ts => domChecks total Ts
-  | .FunctionType As _ => !total || As.all isErased
-  | .PiType _ _ => !total
-  | .SigmaType ps U => domCheckP total ps && domCheck total U
-  | T => isErased T
-/-- `domCheck` of each type. -/
-def domChecks (total : Bool) : List Ty → Bool
-  | [] => true
-  | T :: Ts => domCheck total T && domChecks total Ts
-/-- `domCheck` of the type of each parameter. -/
-def domCheckP (total : Bool) : List Param → Bool
-  | [] => true
-  | .Param _ T :: ps => domCheck total T && domCheckP total ps
-end
 
 mutual
 theorem domCheck_sound {total : Bool} : ∀ {T : Ty}, domCheck total T = true → domOk total T
@@ -80,14 +58,45 @@ theorem domCheckP_sound {total : Bool} : ∀ {ps : List Param}, domCheckP total 
     exact ⟨domCheck_sound h.1, domCheckP_sound h.2⟩
 end
 
-section
-variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+mutual
+theorem freeFnTy_sound {total : Bool} : ∀ {T : Ty}, freeFnTy total T = true → FreeTy total T
+  | .RefinementType _ _ _, h => by simp only [freeFnTy, Bool.false_eq_true] at h
+  | .TupleType Ts, h => by
+    simp only [freeFnTy] at h; simp only [FreeTy]; exact freeFnTys_sound h
+  | .FunctionType As U, h => by
+    simp only [freeFnTy, Bool.and_eq_true] at h
+    simp only [FreeTy]; exact ⟨domChecks_sound h.1, freeFnTy_sound h.2⟩
+  | .PiType ps U, h => by
+    simp only [freeFnTy, Bool.and_eq_true] at h
+    simp only [FreeTy]; exact ⟨domCheckP_sound h.1, freeFnTy_sound h.2⟩
+  | .SigmaType ps U, h => by
+    simp only [freeFnTy, Bool.and_eq_true] at h
+    simp only [FreeTy]; exact ⟨freeFnTyP_sound h.1, freeFnTy_sound h.2⟩
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .SetType _, h
+  | .BagType _, h | .MapType _ _, h | .ADTType _ _, h | .PropType, h => by
+    simp only [freeFnTy] at h; simp only [FreeTy]; exact isErased_eq h
+theorem freeFnTys_sound {total : Bool} : ∀ {Ts : List Ty}, freeFnTys total Ts = true →
+    FreeTys total Ts
+  | [], _ => by simp only [FreeTys]
+  | T :: Ts, h => by
+    simp only [freeFnTys, Bool.and_eq_true] at h
+    simp only [FreeTys]; exact ⟨freeFnTy_sound h.1, freeFnTys_sound h.2⟩
+theorem freeFnTyP_sound {total : Bool} : ∀ {ps : List Param}, freeFnTyP total ps = true →
+    FreeTyP total ps
+  | [], _ => by simp only [FreeTyP]
+  | .Param _ T :: ps, h => by
+    simp only [freeFnTyP, Bool.and_eq_true] at h
+    simp only [FreeTyP]; exact ⟨freeFnTy_sound h.1, freeFnTyP_sound h.2⟩
+end
 
-/-- The predicate type checks at the Booleans in `Γ`. -/
-def predCheck (Γ : List (Id × Ty)) (p : Expr) : Bool :=
-  match tcE cs ss GT [] Γ p with
-  | some .BooleanType => true
-  | _ => false
+/-- **An argument of a type whose contracts are all in parameters needs no guard**: a value of the
+erased type is of the type, with total and with partial functions, in every environment. -/
+theorem typed_of_freeFnTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {T : Ty}
+    (hT : freeFnTy (totalFns P) T = true) {vars : List Binding} {v : Value}
+    (hv : O.has_type P (.Env [] vars) v (erase T) = true) :
+    O.has_type P (.Env [] vars) v T = true :=
+  typed_of_free hO hTW T (freeFnTy_sound hT) hv
 
 theorem predCheck_sound {cs : List Constructor} {ss : List ADTSort}
     {GT : List (Id × List Ty × List Ty × Ty)} {Γ : List (Id × Ty)} {p : Expr}
@@ -96,55 +105,6 @@ theorem predCheck_sound {cs : List Constructor} {ss : List ADTSort}
   split at h
   · assumption
   · cases h
-
-mutual
-/-- The check of `EnvOk`. -/
-def envCheck (Γ : List (Id × Ty)) : Ty → Bool
-  | .RefinementType x B p => envCheck Γ B && predCheck cs ss GT ((x, B) :: Γ) p &&
-    tcvTy ss (tcvSorts cs ss) (erase B)
-  | .TupleType Ts => envChecks Γ Ts
-  | .SigmaType ps U => envCheckP Γ ps && envCheck (sctx Γ ps) U
-  | T => isErased T
-/-- `envCheck` of each type. -/
-def envChecks (Γ : List (Id × Ty)) : List Ty → Bool
-  | [] => true
-  | T :: Ts => envCheck Γ T && envChecks Γ Ts
-/-- `envCheck` of the types of parameters, each in the variables of those before it. -/
-def envCheckP (Γ : List (Id × Ty)) : List Param → Bool
-  | [] => true
-  | .Param x T :: ps => envCheck Γ T && tcvTy ss (tcvSorts cs ss) (erase T) &&
-    envCheckP ((x, T) :: Γ) ps
-end
-
-mutual
-/-- The check of `CtOk`, with functions that are `total` or partial. -/
-def ctCheck (total both same : Bool) (Γ : List (Id × Ty)) : Ty → Bool
-  | .RefinementType x B p => ctCheck total both same Γ B && predCheck cs ss GT ((x, B) :: Γ) p &&
-    (both || foTy ss (foSorts cs ss) (erase B))
-  | .TupleType Ts => ctChecks total both same Γ Ts
-  | .FunctionType As U => (same || envChecks cs ss GT Γ As) && domChecks total As &&
-    tcvTys ss (tcvSorts cs ss) (erase_all As) && ctCheck total total same Γ U
-  | .PiType ps U => (same || envCheckP cs ss GT Γ ps) && domCheckP total ps &&
-    tcvTys ss (tcvSorts cs ss) (erase_params ps) &&
-    ctCheck total total same ((param_ids ps).zip (param_types ps) ++ Γ) U
-  | .SigmaType ps U => ctCheckP total both same Γ ps &&
-    ctCheck total both (same && ps.isEmpty) (sctx Γ ps) U
-  | T => isErased T
-/-- `ctCheck` of each type. -/
-def ctChecks (total both same : Bool) (Γ : List (Id × Ty)) : List Ty → Bool
-  | [] => true
-  | T :: Ts => ctCheck total both same Γ T && ctChecks total both same Γ Ts
-/-- `ctCheck` of the components of a dependent tuple but the last. -/
-def ctCheckP (total both same : Bool) (Γ : List (Id × Ty)) : List Param → Bool
-  | [] => true
-  | .Param x T :: ps => ctCheck total both same Γ T &&
-    (both || foTy ss (foSorts cs ss) (erase T)) && ctCheckP total both false ((x, T) :: Γ) ps
-end
-
-/-- **The check of the contracts inside a type**: its predicates type check, and the parameters of
-its function types are of types whose values their typings tell. -/
-def ctOk (total : Bool) (T : Ty) : Bool := ctCheck cs ss GT total true true [] T
-end
 
 section Sound
 variable {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
@@ -184,51 +144,71 @@ theorem envCheckP_sound : ∀ {ps : List Param} {Γ : List (Id × Ty)},
     exact ⟨envCheck_sound h.1.1, h.1.2, envCheckP_sound h.2⟩
 end
 
+theorem rawResCheck_sound {As : List Ty} {U : Ty} (h : rawResCheck (pCs P) (pSs P) As U = true) :
+    RawRes P As U := by
+  simp only [rawResCheck, Bool.or_eq_true, Bool.and_eq_true] at h
+  exact h.imp_left fun h => ⟨isErased_all h.1, h.2⟩
+
 mutual
-theorem ctCheck_sound : ∀ {T : Ty} {both same : Bool} {Γ : List (Id × Ty)},
-    ctCheck (pCs P) (pSs P) GT (totalFns P) both same Γ T = true → CtOk P GT both same Γ T
-  | .RefinementType _ B _, _, _, _, h => by
+theorem ctCheck_sound : ∀ {T : Ty} {er opn both same : Bool} {Γ : List (Id × Ty)},
+    ctCheck (pCs P) (pSs P) GT (totalFns P) er opn both same Γ T = true →
+      CtOk P GT er opn both same Γ T
+  | .RefinementType _ B _, _, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]
     exact ⟨ctCheck_sound h.1.1, predCheck_sound h.1.2, h.2⟩
-  | .TupleType Ts, _, _, _, h => by
+  | .TupleType Ts, _, _, _, _, _, h => by
     simp only [ctCheck] at h; simp only [CtOk]; exact ctChecks_sound h
-  | .FunctionType As U, _, _, _, h => by
+  | .FunctionType As U, er, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]
-    exact ⟨h.1.1.1.imp_right envChecks_sound, domChecks_sound h.1.1.2, h.1.2, ctCheck_sound h.2⟩
-  | .PiType ps U, _, _, _, h => by
+    refine h.imp (fun h => ⟨h.1, freeFnTy_sound h.2⟩) fun h =>
+      ⟨h.1.1.1.1.1, h.1.1.1.1.2.imp_right fun h => ⟨h.1, envChecks_sound h.2⟩, h.1.1.1.2,
+        h.1.1.2.imp_right rawResCheck_sound, _, fun he => ?_, fun he => ?_, ctCheck_sound h.2⟩
+    · rw [Bool.and_eq_true] at he; exact ⟨he.1, domChecks_sound he.2⟩
+    · exact h.1.2.resolve_left fun h' => by simp [h'.1, h'.2] at he
+  | .PiType ps U, er, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]
-    exact ⟨h.1.1.1.imp_right envCheckP_sound, domCheckP_sound h.1.1.2, h.1.2, ctCheck_sound h.2⟩
-  | .SigmaType ps U, _, _, _, h => by
+    refine h.imp (fun h => ⟨h.1, freeFnTy_sound h.2⟩) fun h =>
+      ⟨h.1.1.1.1.1, h.1.1.1.1.2.imp_right fun h => ⟨h.1, envCheckP_sound h.2⟩, h.1.1.1.2,
+        h.1.1.2.imp_right rawResCheck_sound, _, fun he => ?_, fun he => ?_, ctCheck_sound h.2⟩
+    · rw [Bool.and_eq_true] at he; exact ⟨he.1, domCheckP_sound he.2⟩
+    · exact h.1.2.resolve_left fun h' => by simp [h'.1, h'.2] at he
+  | .SigmaType ps U, _, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true] at h
     simp only [CtOk]
     exact ⟨ctCheckP_sound h.1, ctCheck_sound h.2⟩
-  | .IntegerType, _, _, _, h | .BooleanType, _, _, _, h | .UnitType, _, _, _, h
-  | .CharType, _, _, _, h | .RealType, _, _, _, h | .StringType, _, _, _, h
-  | .BVType _ _, _, _, _, h | .FPType _ _, _, _, _, h | .RoundingModeType, _, _, _, h
-  | .TypeParameter _, _, _, _, h | .SetType _, _, _, _, h | .BagType _, _, _, _, h
-  | .MapType _ _, _, _, _, h | .ADTType _ _, _, _, _, h | .PropType, _, _, _, h => by
-    simp only [ctCheck] at h; simp only [CtOk]; exact isErased_eq h
-theorem ctChecks_sound : ∀ {Ts : List Ty} {both same : Bool} {Γ : List (Id × Ty)},
-    ctChecks (pCs P) (pSs P) GT (totalFns P) both same Γ Ts = true → CtOks P GT both same Γ Ts
-  | [], _, _, _, _ => by simp only [CtOks]
-  | T :: Ts, _, _, _, h => by
+  | .IntegerType, _, _, _, _, _, h | .BooleanType, _, _, _, _, _, h
+  | .UnitType, _, _, _, _, _, h | .CharType, _, _, _, _, _, h | .RealType, _, _, _, _, _, h
+  | .StringType, _, _, _, _, _, h | .BVType _ _, _, _, _, _, _, h
+  | .FPType _ _, _, _, _, _, _, h | .RoundingModeType, _, _, _, _, _, h
+  | .TypeParameter _, _, _, _, _, _, h | .SetType _, _, _, _, _, _, h
+  | .BagType _, _, _, _, _, _, h | .MapType _ _, _, _, _, _, _, h
+  | .ADTType _ _, _, _, _, _, _, h | .PropType, _, _, _, _, _, h => by
+    simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
+    simp only [CtOk]; exact ⟨isErased_eq h.1, h.2⟩
+theorem ctChecks_sound : ∀ {Ts : List Ty} {er opn both same : Bool} {Γ : List (Id × Ty)},
+    ctChecks (pCs P) (pSs P) GT (totalFns P) er opn both same Γ Ts = true →
+      CtOks P GT er opn both same Γ Ts
+  | [], _, _, _, _, _, _ => by simp only [CtOks]
+  | T :: Ts, _, _, _, _, _, h => by
     simp only [ctChecks, Bool.and_eq_true] at h
     simp only [CtOks]
     exact ⟨ctCheck_sound h.1, ctChecks_sound h.2⟩
-theorem ctCheckP_sound : ∀ {ps : List Param} {both same : Bool} {Γ : List (Id × Ty)},
-    ctCheckP (pCs P) (pSs P) GT (totalFns P) both same Γ ps = true → CtOkP P GT both same Γ ps
-  | [], _, _, _, _ => by simp only [CtOkP]
-  | .Param _ T :: ps, _, _, _, h => by
+theorem ctCheckP_sound : ∀ {ps : List Param} {er opn both same : Bool} {Γ : List (Id × Ty)},
+    ctCheckP (pCs P) (pSs P) GT (totalFns P) er opn both same Γ ps = true →
+      CtOkP P GT er opn both same Γ ps
+  | [], _, _, _, _, _, _ => by simp only [CtOkP]
+  | .Param _ T :: ps, _, _, _, _, _, h => by
     simp only [ctCheckP, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOkP]
     exact ⟨ctCheck_sound h.1.1, h.1.2, ctCheckP_sound h.2⟩
 end
 
-theorem ctOk_sound {T : Ty} (h : ctOk (pCs P) (pSs P) GT (totalFns P) T = true) :
-    CtOk P GT true true [] T := ctCheck_sound h
+theorem ctOk_sound {opn : Bool} {T : Ty}
+    (h : ctOk (pCs P) (pSs P) GT (totalFns P) opn T = true) :
+    CtOk P GT true opn true true [] T := ctCheck_sound h
 end Sound
 
 end Inox.Joined

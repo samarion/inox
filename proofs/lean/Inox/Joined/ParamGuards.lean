@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Applications
+import Inox.Joined.LinkCodes
+import Inox.Joined.CodedLow
+import Inox.Joined.TypingGraphTy
+import Inox.Joined.SameTrV
+import Inox.Joined.ArgLow
+import Inox.Joined.PropCodes
 import Inox.Joined.ContractCheck
 
 /-!
@@ -8,10 +13,10 @@ import Inox.Joined.ContractCheck
 The refinements of the result of an uninterpreted function hold where its arguments are of the
 types of its parameters. The query guards them by the typing symbols of these types, at the
 lowerings of the arguments. In the intended model such a symbol holds of a value where some value
-of the same SMT value is the lowering of a value of the type (`typingGS`), which says that the
+of the same SMT value is the lowering of a value of the type (`typingGB`), which says that the
 argument itself is of the type where its lowering determines its typing (`LowDecides`).
 
-- `typingGS_iff`: the call of a typing symbol at the lowering of a value whose typing is so
+- `typingGB_iff`: the call of a typing symbol at the lowering of a value whose typing is so
   determined is the typing of that value.
 - `lowDecides_unique`: the lowering determines the typing where it determines the value, and
   so it does at the kinds of primitive values with an encoding of their own
@@ -41,98 +46,110 @@ attribute [local instance] FunCodes.classes
 
 /-- The lowering `v'` of `v` at the kind `k` determines that `v` is of the type `T` in `env`: where
 a value of `T` has a lowering, at a kind like `k`, of the same SMT value, `v` is of `T`. -/
-def LowDecides (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+def LowDecides (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
     (env : Env) (k : LK) (T : Ty) (v v' : Value) : Prop :=
   ∀ k' u u', k.like k' = true → LTyped O Ps K C env k' T u u' → trV D u' = trV D v' →
     O.has_type Ps env v T = true
 
 /-- The lowering determines the typing of a value that it determines. -/
-theorem lowDecides_unique {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+theorem lowDecides_unique {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
     (h : ∀ k' u u', k.like k' = true → LTyped O Ps K C env k' T u u' → trV D u' = trV D v' →
       u = v) :
     LowDecides D O Ps K C env k T v v' :=
   fun k' u u' hk hu he => h k' u u' hk hu he ▸ hu.1
 
-/-- No typing of a function value at the type `T` is undetermined: the typing symbol of `T` is `true`
-at the function values of `OpenFn` too. -/
-def NoOpenFn (O : Oracle) (Ps : Program) (env : Env) (T : Ty) : Prop := ∀ u, ¬OpenFn O Ps env T u
+/-- The SMT value of `v'` is that of the lowering of a function value of the erasure of the type `T`
+of function values whose typing at `T` is neither determined to hold nor to fail (`OpenAt`). With
+`opn`, the typing symbol of `T` is `true` at `v'` then too (`typingGB`), which says nothing of `T`. -/
+def OpenNear (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
+    (env : Env) (k : LK) (T : Ty) (v' : Value) : Prop :=
+  ∃ u', trV D u' = trV D v' ∧ OpenAt O Ps K C env k T u'
 
-theorem noOpenFn_of {O : Oracle} {Ps : Program} {env : Env} {T : Ty} (h : isFnTy T = false) :
-    NoOpenFn O Ps env T := fun _ hu => by rw [hu.1] at h; cases h
+/-- Only types of function values have values of undetermined typings where their typing symbols are
+`true`. -/
+theorem not_openNear {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {env : Env}
+    {k : LK} {T : Ty} (hT : isFnTy T = false) (v' : Value) : ¬ OpenNear D O Ps K C env k T v' :=
+  fun ⟨_, _, _, _, _, h, _⟩ => by rw [h.1] at hT; cases hT
 
 /-- A typing symbol that is `true` at the lowering of a value whose typing it determines says that
-the value is of the type. -/
-theorem typed_of_typingGS {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+the value is of the type: always with the strict meaning of the symbol, and, with the other one,
+where no function value of undetermined typing has this lowering. -/
+theorem typed_of_typingGB {s : Bool} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
-    (hd : LowDecides D O Ps K C env k T v v') (hop : NoOpenFn O Ps env T)
-    (h : typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true)) : O.has_type Ps env v T = true :=
-  let ⟨u', he, k', hk, u, hu, hvk⟩ := typingGS_true_or h
-  hd k' u u' hk ⟨hu.resolve_right (hop u), hvk⟩ he
+    (hd : LowDecides D O Ps K C env k T v v') (ho : s = true → ¬ OpenNear D O Ps K C env k T v')
+    (h : typingGB s D O Ps K C env k T [v'] = .Ok (.BoolV true)) : O.has_type Ps env v T = true :=
+  match typingGB_true h with
+  | ⟨u', he, .inl ⟨k', hk, u, hu⟩⟩ => hd k' u u' hk hu he
+  | ⟨u', he, .inr ⟨hs, hu⟩⟩ => (ho hs ⟨u', he, hu⟩).elim
 
 /-- The call of a typing symbol at the lowering of a value whose typing it determines is `true`
 exactly where the value is of the type. -/
-theorem typingGS_iff {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+theorem typingGB_iff {s : Bool} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
-    (hd : LowDecides D O Ps K C env k T v v') (hop : NoOpenFn O Ps env T) (hv : VK K C k v v') :
-    typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true) ↔ O.has_type Ps env v T = true :=
-  ⟨typed_of_typingGS hd hop, fun h => typingGS_of (typingAt_of ⟨_, h, hv⟩)⟩
+    (hd : LowDecides D O Ps K C env k T v v') (ho : s = true → ¬ OpenNear D O Ps K C env k T v')
+    (hv : VK K C k v v') :
+    typingGB s D O Ps K C env k T [v'] = .Ok (.BoolV true) ↔ O.has_type Ps env v T = true :=
+  ⟨typed_of_typingGB hd ho, fun h => typingGB_of (typingAt_of ⟨_, h, hv⟩)⟩
 
-/-- Values of one class at the erased type are of the same types with contracts at any depth, where
-the program doesn't compare functions: `has_type_csame` for the classes of the codes, in one
-environment. -/
+/-- Values of one class at the erased type are of the same types with contracts at any depth:
+`has_type_csame` for the classes of the codes, in one environment. In a program that compares
+functions, the classes are those of the oracle's answers only, and `opn` is `false`: the contracts
+of the results of its functions are then those of total functions. -/
 theorem has_type_of_csame {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    (hX : ¬IsExt P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {opn : Bool} (hX : opn = true → ¬IsExt P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {vars : List Binding}
     (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
     {T : Ty}
-    (hT : CtOk P GT true true Γ T) {u v : Value} (h : CSame O P (erase T) u v)
+    (hT : CtOk P GT true opn true true Γ T) {u v : Value} (h : CSame O P (erase T) u v)
+    (htv : TCV O P (erase T) v)
     (hu : O.has_type P (.Env [] vars) u T = true)
     (hv : O.has_type P (.Env [] vars) v (erase T) = true) :
     O.has_type P (.Env [] vars) v T = true :=
   have env : ∀ O', CEnv O' P Γ vars vars := fun _ =>
     cenv_refl (tenv_of_tcv (O := O) hE)
-  has_type_csame hO hTW hGT T hT (fun _ => rfl) (fun _ => rfl) (env _) (env _)
-    (sameW_mono (fun _ hW => .inr ⟨hX, _, openAns_consistent hTW, hW⟩) h)
-    (fun _ => sameW_mono (fun _ hW => .inl hW) h) hu hv
+  has_type_csame hO hTW hGT T hT (fun _ => rfl) (.inl rfl) (fun h => by cases h) (fun _ => rfl)
+    (env _) (fun _ => env _)
+    (fun ho => sameW_mono (fun _ hW => .inr ⟨hX ho, _, openAns_consistent hTW, hW⟩) h)
+    (fun _ => sameW_mono (fun _ hW => .inl hW) h) htv hu fun _ => hv
 
 /-- The lowering of a value determines its typing at a type with contracts at any depth whose
 predicates type check, where it determines the class of the value at the erased type. -/
 theorem lowDecides_csame {D : List Data} {O : Oracle} (hO : O.Sound) {P : Program}
-    (hTW : O.TypingWF P) (hX : ¬IsExt P) {K : Id → Option Id} {C : Codes}
+    (hTW : O.TypingWF P) {opn : Bool} (hX : opn = true → ¬IsExt P) {K : CMap} {C : Codes}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
-    {k : LK} {T : Ty} (hT : CtOk P GT true true Γ T) {v v' : Value}
-    (hv : O.has_type P (.Env [] vars) v (erase T) = true)
+    {k : LK} {T : Ty} (hT : CtOk P GT true opn true true Γ T) {v v' : Value}
+    (hv : O.has_type P (.Env [] vars) v (erase T) = true) (htv : TCV O P (erase T) v)
     (h : ∀ k' u u', k.like k' = true → LTyped O P K C (.Env [] vars) k' T u u' →
       trV D u' = trV D v' → CSame O P (erase T) u v) :
     LowDecides D O P K C (.Env [] vars) k T v v' :=
-  fun k' u u' hk hu he => has_type_of_csame hO hTW hX hGT hE hT (h k' u u' hk hu he) hu.1 hv
+  fun k' u u' hk hu he => has_type_of_csame hO hTW hX hGT hE hT (h k' u u' hk hu he) htv hu.1 hv
 
 section Link
 variable {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link}
 
 /-- A code of the typing symbol of a type with a dispatcher stands for its function values. -/
-theorem codeOf_fnCodes {K : Id → Option Id} {T : Ty} (hg : (fnTyGraph (L.cg R) T).isSome = true)
+theorem codeOf_fnCodes {T : Ty} (hg : (fnTyGraph (L.cg R) T).isSome = true)
     {ps : List Param} {b : Expr} {e : Env} {j : Int}
-    (h : VR K (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps b e) (.IntV j)) :
+    (h : CodeR (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps b e) (.IntV j)) :
     CodeOf O R.program cd T (.ClosureV ps b e) j := by
   unfold Link.fnCodes at h
   rw [ite_eq_left hg] at h
   cases h with
-  | code hj hb => cases hj; exact hb.imp id And.right
+  | mk hj hb => cases hj; exact hb.imp id And.right
 
 /-- With the codes of the link, the lowering of a function value determines its typing at a
 function type with contracts at any depth, as a code and as the closure that applies the code
 through a dispatcher. -/
 theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
-    (hX : ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+    {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a →
       TCV O R.program (erase T) a) {k : LK} {T : Ty}
-    (hT : CtOk R.program GT true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
+    (hT : CtOk R.program GT true opn true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
     (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
     (hvk : VK K (codesT O R.program cd) k v v' (linkCT O cd R L)) :
@@ -163,19 +180,20 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
       rw [Link.dTy, hT', Option.getD_some]
       exact Inox.Lowered.tyEq_eq _ _ _ he
   obtain ⟨j, hj, hv'⟩ := vk_codeOf hkg hvk
-  refine lowDecides_csame hO hTW hX hGT hE hT hv fun k' u u' hl hu he => ?_
+  refine lowDecides_csame hO hTW hX hGT hE hT hv tv fun k' u u' hl hu he => ?_
   obtain ⟨tu, ps1, b1, e1, rfl⟩ := clo hfn rfl hu.1
   have hu := hu.2
-  suffices h : VR K (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps1 b1 e1) (.IntV j) from
+  suffices h : CodeR (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps1 b1 e1) (.IntV j) from
     codeOf_csame hC (codeOf_fnCodes hg h) (codeOf_erase hd hj) tu tv
   rcases hkg with rfl | ⟨n, rfl⟩
   · obtain ⟨rfl, -⟩ | ⟨qs, rfl⟩ := hv'
     · obtain rfl := like_eq (k := .code g) rfl hl
-      obtain ⟨j1, B, rfl, -, -⟩ := vk_code_clo hu
+      obtain ⟨_, _, _, j1, B, -, rfl, -, -⟩ := vk_code_clo hu
       simp only [trV, Smtm.SmtValue.Numeral.injEq] at he
       subst he
-      exact vr_of_vk rfl hu
-    · obtain ⟨j1, _, h1, -, -⟩ := vk_code_clo hvk
+      replace hu : CodeR (codesAt .all g _) _ _ := hu
+      rwa [codesAt_all] at hu
+    · obtain ⟨_, _, _, j1, _, -, h1, -, -⟩ := vk_code_clo hvk
       cases h1
   · obtain ⟨-, h⟩ | ⟨qs, rfl⟩ := hv'
     · cases h
@@ -183,121 +201,45 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
     obtain ⟨j1, qs1, hr, rfl, -⟩ := hu
     have := Decidable.not_not.mp fun hne => trV_mkClo_ne (D := D) hne he
     obtain ⟨rfl, rfl⟩ := this
-    rwa [codesAt_plain rfl] at hr
+    rwa [codesAt_all] at hr
 
 /-- **What a type check says of a function argument.** An argument of a function type with contracts
-at any depth, at whose lowering the typing symbol of the type is `true`, is of the type. -/
-theorem typed_of_fn_symbol {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
-    (hX : ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+at any depth, at whose lowering the typing symbol of the type is `true`, is of the type: always with
+the strict meaning of the symbol, and, with the other one, unless a function value of undetermined
+typing has the same lowering (`OpenNear`). -/
+theorem typed_of_fn_symbol {s : Bool} {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
+    {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a →
       TCV O R.program (erase T) a) {k : LK} {T : Ty}
-    (hT : CtOk R.program GT true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
+    (hT : CtOk R.program GT true opn true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
     (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
     (hvk : VK K (codesT O R.program cd) k v v' (linkCT O cd R L))
-    (hop : NoOpenFn O R.program (.Env [] vars) T)
-    (h : typingGS D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T
+    (ho : s = true → ¬ OpenNear D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T v')
+    (h : typingGB s D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T
       [v'] = .Ok (.BoolV true)) : O.has_type R.program (.Env [] vars) v T = true :=
-  typed_of_typingGS (lowDecides_fn hO hTW hX hC hGT hE hT hg hk hv hvk) hop h
+  typed_of_typingGB (lowDecides_fn hO hTW hX hC hGT hE hT hg hk hv hvk) ho h
 
 /-- `typed_of_fn_symbol` for a type that mentions no variables, whose contracts a check accepts
 (`ctOk`): the type of a parameter that the link guards with a typing symbol. -/
-theorem param_typed_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
-    (hX : ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+theorem param_typed_fn {s : Bool} {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
+    {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
     {gt : List Instance} (hgt : instances_ok R.program gt gt = true) {vars : List Binding}
-    {k : LK} {T : Ty} (hT : ctOk R.ctors R.sorts (instL gt) (totalFns R.program) T = true)
+    {k : LK} {T : Ty} (hT : ctOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
     (hg : (fnTyGraph (L.cg R) T).isSome = true) (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
     (hvk : VK K (codesT O R.program cd) k v v' (linkCT O cd R L))
-    (hop : NoOpenFn O R.program (.Env [] vars) T)
-    (h : typingGS D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T
+    (ho : s = true → ¬ OpenNear D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T v')
+    (h : typingGB s D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T
       [v'] = .Ok (.BoolV true)) : O.has_type R.program (.Env [] vars) v T = true :=
   typed_of_fn_symbol hO hTW hX hC (gtOk_of_instances_ok hgt) (Γ := [])
-    (fun _ _ _ hx => by simp [ibVarTy] at hx) (ctOk_sound hT) hg hk hv hvk hop h
+    (fun _ _ _ hx => by simp [ibVarTy] at hx) (ctOk_sound hT) hg hk hv hvk ho h
 
 end Link
 
 /-! ## First-order values -/
-
-theorem foTy_noFn {ss : List ADTSort} {E : List Id} : ∀ {T : Ty}, foTy ss E T = true →
-    isFnTy T ≠ true
-  | .RefinementType _ B _, h => by
-    simp only [foTy] at h; simp only [isFnTy]; exact foTy_noFn h
-  | .FunctionType _ _, h | .PiType _ _, h => by simp [foTy] at h
-  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ | .CharType, _ | .UnitType, _
-  | .RoundingModeType, _ | .FPType _ _, _ | .BVType _ _, _ | .TypeParameter _, _ | .ADTType _ _, _
-  | .TupleType _, _ | .SigmaType _ _, _ | .SetType _, _ | .MapType _ _, _ | .BagType _, _
-  | .PropType, _ => by simp [isFnTy]
-
-theorem foV_vals {cs : List Constructor} {ss : List ADTSort} {s : Nat}
-    (IH : ∀ T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true →
-      FoV v) :
-    ∀ {Ts : List Ty} {xs : List Value}, (∀ x ∈ xs, sizeOf x < s) →
-      foTys ss (foSorts cs ss) Ts = true → valTys cs ss Ts xs = true → ∀ x ∈ xs, FoV x
-  | [], [], _, _, _ => by simp
-  | U :: Us, x :: xs, hsz, hT, hv => by
-    simp only [foTys, valTys, Bool.and_eq_true] at hT hv
-    exact List.forall_mem_cons.mpr ⟨IH U x (hsz x List.mem_cons_self) hT.1 hv.1,
-      foV_vals IH (fun z hz => hsz z (List.mem_cons_of_mem _ hz)) hT.2 hv.2⟩
-  | [], _ :: _, _, _, hv | _ :: _, [], _, _, hv => by simp [valTys] at hv
-
-theorem foV_step {cs : List Constructor} {ss : List ADTSort} {s : Nat}
-    (IH : ∀ T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true →
-      FoV v) :
-    ∀ T v, sizeOf v < s + 1 → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true → FoV v
-  | .RefinementType _ U _, v, hs, hT, hv => by
-    simp only [foTy] at hT; rw [valTy_refine] at hv
-    exact foV_step IH U v hs hT hv
-  | .TupleType Ts, v, hs, hT, hv => by
-    cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
-    simp only [foTy] at hT
-    simp only [Value.TupleV.sizeOf_spec] at hs
-    exact .tuple (foV_vals IH (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT hv)
-  | .ADTType sn tps, v, hs, hT, hv => by
-    cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
-    split at hv
-    · rename_i Fs hF
-      simp only [Value.ADTV.sizeOf_spec] at hs
-      simp only [Bool.and_eq_true] at hv
-      exact .adt (foV_vals IH (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
-        (ctorTys_foTys hF hT) hv.2)
-    · simp at hv
-  | .SetType U, v, hs, hT, hv => by
-    cases v <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hv
-    simp only [foTy] at hT
-    simp only [Value.SetV.sizeOf_spec] at hs
-    exact .set fun x hx => IH U x (by have := List.sizeOf_lt_of_mem hx; omega) hT
-      (valAll_iff.mp hv.1 x hx)
-  | .MapType A B, v, hs, hT, hv => by
-    cases v <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hv
-    simp only [foTy, Bool.and_eq_true] at hT
-    simp only [Value.MapV.sizeOf_spec] at hs
-    have hm := valMap_iff.mp hv.1.1.1
-    refine .map (IH B _ (by omega) hT.2 hv.1.1.2)
-      (fun a b hx => IH A a ?_ hT.1 (hm _ hx).1) fun a b hx => IH B b ?_ hT.2 (hm _ hx).2
-    all_goals
-      have := List.sizeOf_lt_of_mem hx
-      simp only [MapEntry.MapEntry.sizeOf_spec] at this
-      omega
-  | .IntegerType, v, _, _, hv | .BooleanType, v, _, _, hv | .UnitType, v, _, _, hv
-  | .CharType, v, _, _, hv | .RealType, v, _, _, hv | .StringType, v, _, _, hv
-  | .BVType _ _, v, _, _, hv | .FPType _ _, v, _, _, hv | .RoundingModeType, v, _, _, hv
-  | .TypeParameter _, v, _, _, hv => .prim (by
-    cases v <;> simp_all [valTy, baseV, Inox.Encoded.IsPrim])
-  | .BagType _, _, _, hT, _ | .FunctionType _ _, _, _, hT, _ | .PropType, _, _, hT, _
-  | .PiType _ _, _, _, hT, _ | .SigmaType _ _, _, _, hT, _ => by simp [foTy] at hT
-
-/-- Values of first-order types are first-order values. -/
-theorem foV_of_val {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
-    (hT : foTy ss (foSorts cs ss) T = true) (hv : valTy cs ss T v = true) : FoV v := by
-  suffices h : ∀ s T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true →
-      valTy cs ss T v = true → FoV v from h _ T v (Nat.lt_succ_self _) hT hv
-  intro s
-  induction s with
-  | zero => intro T v h; omega
-  | succ s ih => exact foV_step ih
 
 /-- A value of a type is of type-checked closures at the erased type. -/
 theorem tcv_of_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {T : Ty}
@@ -306,64 +248,75 @@ theorem tcv_of_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF 
     (h : O.has_type P (.Env [] vars) v T = true) : TCV O P (erase T) v :=
   tcv_of_open hO hTW hT (openAns_of hTW.consistentC h)
 
+/-- A type that is first-order when erased is none of function values. -/
+theorem isFnTy_of_fo {ss : List ADTSort} {S : List Id} {T : Ty}
+    (h : foTy ss S (erase T) = true) : isFnTy T = false :=
+  Bool.eq_false_iff.mpr fun hT => by
+    have := isFnTy_erase hT
+    generalize he : erase T = U at h this
+    cases U <;> simp only [foTy, isFnTy, Bool.false_eq_true] at h this
+    exact erase_ne_refine _ _ _ _ he
+
 /-- **What a type check says of a first-order argument.** The lowering of a value determines its
 typing at a type with contracts at any depth, in the components of tuples and of dependent tuples,
 that is first-order when erased. The lowerings of the values of the type are of a type `A` of the
 query without function values. -/
 theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
-    (hTW : O.TypingWF P) {K : Id → Option Id}
+    (hTW : O.TypingWF P) {K : CMap}
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {C : Codes}
     {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
-    {k : LK} (hk : k.noFn = true) {T A : Ty} (hT : CtOk P GT true true Γ T)
+    {k : LK} {T A : Ty} (hT : CtOk P GT true true true true Γ T)
     (hfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true)
     (htc : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
     (hA : qArg S A = true)
-    (hlow : ∀ u u', O.has_type P (.Env [] vars) u T = true → VK K C k u u' → HasV D u' A)
+    (hlow : ∀ k' u u', k.like k' = true → O.has_type P (.Env [] vars) u T = true →
+      VK K C k' u u' → HasV D u' A)
     {v v' : Value} (hv : O.has_type P (.Env [] vars) v (erase T) = true) (hv' : HasV D v' A)
     (hvk : VK K C k v v' CT) : LowDecides D O P K C (.Env [] vars) k T v v' := by
   intro k' u u' hl hu he
-  obtain rfl := like_eq hk hl
-  have wu := tr_valTy (tcv_tr (tcv_of_type hO hTW htc hu.1))
-  have wv := tr_valTy (tcv_tr (tcv_of_type hO hTW (T := erase T) (by rwa [erase_erase]) hv))
-  rw [erase_erase] at wv
-  have hu' := hlow u u' hu.1 hu.2
-  have hc : canonD u = canonD v := (vk_canonD hK hk hu.2 hvk (foV_of_val hfo wu)
-    (foV_of_val hfo wv)).mpr ((trV_canonD hD hu' hv' (foV_qArg hD hS _ _ hA hu')
-      (foV_qArg hD hS _ _ hA hv')).mp he)
+  have tu := tcv_of_type hO hTW htc hu.1
+  have wu := tr_valTy (tcv_tr tu)
+  have tv := tcv_of_type hO hTW (T := erase T) (by rwa [erase_erase]) hv
+  rw [erase_erase] at tv
+  have wv := tr_valTy (tcv_tr tv)
+  have hu' := hlow k' u u' hl hu.1 hu.2
+  have hc : canonD u = canonD v := low_canonD hK hfo (erase_erase T) tu tv hu.2 hvk
+    ((trV_canonD hD hu' hv' (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hv')).mp he)
   have same : ∀ W, SameO W P (erase T) u v := fun _ =>
     sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (.perm hfo wu wu rfl)
       (.perm hfo wv wv rfl)
   have env : ∀ W, CEnv W P Γ vars vars := fun _ => cenv_refl (tenv_of_tcv (O := O) hE)
-  exact has_type_csame hO hTW hGT T hT (fun _ => rfl) (fun _ => rfl) (env _) (env _)
-    (same _) (fun _ => same _) hu.1 hv
+  exact has_type_csame hO hTW hGT T hT (fun _ => rfl) (.inl rfl) (fun h => by cases h)
+    (fun _ => rfl) (env _) (fun _ => env _) (fun _ => same _) (fun _ => same _) tv hu.1 fun _ => hv
 
 /-- `param_typed_fn` for a type without function values in it, such as a type of tuples with
 contracts in their components. The typing symbol of such a type reads all the codes of the link
 (`fnCodes_none`). -/
-theorem param_typed_fo {D : List Data} (hD : DataOk D) {S : List Id}
+theorem param_typed_fo {s : Bool} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
-    (hTW : O.TypingWF P) {K : Id → Option Id}
+    (hTW : O.TypingWF P) {K : CMap}
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {C : Codes}
     {CT : DCodes} {gt : List Instance} (hgt : instances_ok P gt gt = true) {vars : List Binding}
-    {k : LK} (hk : k.noFn = true) {T A : Ty}
-    (hT : ctOk (pCs P) (pSs P) (instL gt) (totalFns P) T = true)
+    {k : LK} {T A : Ty}
+    (hT : ctOk (pCs P) (pSs P) (instL gt) (totalFns P) true T = true)
     (hfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true)
     (htc : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true) (hA : qArg S A = true)
-    (hlow : ∀ u u', O.has_type P (.Env [] vars) u T = true → VK K C k u u' → HasV D u' A)
+    (hlow : ∀ k' u u', k.like k' = true → O.has_type P (.Env [] vars) u T = true →
+      VK K C k' u u' → HasV D u' A)
     {v v' : Value} (hv : O.has_type P (.Env [] vars) v (erase T) = true) (hv' : HasV D v' A)
     (hvk : VK K C k v v' CT)
-    (h : typingGS D O P K C (.Env [] vars) k T [v'] = .Ok (.BoolV true)) :
+    (h : typingGB s D O P K C (.Env [] vars) k T [v'] = .Ok (.BoolV true)) :
     O.has_type P (.Env [] vars) v T = true :=
-  typed_of_typingGS (lowDecides_fo hD hS hO hTW hK (gtOk_of_instances_ok hgt) (Γ := [])
-    (fun _ _ _ hx => by simp [ibVarTy] at hx) hk (ctOk_sound hT) hfo htc hA hlow hv hv' hvk)
-    (noOpenFn_of (Bool.eq_false_iff.mpr fun hf => foTy_noFn hfo (isFnTy_erase hf))) h
+  typed_of_typingGB (lowDecides_fo hD hS hO hTW hK (gtOk_of_instances_ok hgt) (Γ := [])
+    (fun _ _ _ hx => by simp [ibVarTy] at hx) (ctOk_sound hT) hfo htc hA hlow hv hv' hvk)
+    (fun _ => not_openNear (isFnTy_of_fo hfo) v') h
 
 /-- The kinds of primitive values that are lowered to values of other types determine them: at
 these kinds, the lowering determines the typing of every value, of any type. -/
-theorem lowDecides_encoded {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+theorem lowDecides_encoded {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
     (hk : k = .char ∨ k = .unit ∨ (∃ w, k = .sbv w) ∨ (∃ e s, k = .fp e s) ∨ k = .rm ∨
       ∃ c, k = .wrap c ∧ (findCtor D c.2).isSome = true)
@@ -389,30 +342,30 @@ theorem lowDecides_encoded {D : List Data} {O : Oracle} {Ps : Program} {K : Id �
 `ps`, each in `env` with the arguments before it bound: an argument is of the type of its
 parameter, as where the type has no refinement, or its typing symbol is `true` at its lowering,
 which determines its typing. -/
-def ParamGuards (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) :
+def ParamGuards (s : Bool) (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) :
     Env → List LK → List Param → List Value → List Value → Prop
   | _, [], [], [], [] => True
   | env, k :: ks, .Param x T :: ps, v :: vs, v' :: vs' =>
-    (O.has_type Ps env v T = true ∨ (LowDecides D O Ps K C env k T v v' ∧ NoOpenFn O Ps env T ∧
-      typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true))) ∧
-      ParamGuards D O Ps K C (env_bind env x v) ks ps vs vs'
+    (O.has_type Ps env v T = true ∨ (LowDecides D O Ps K C env k T v v' ∧
+      (s = true → ¬ OpenNear D O Ps K C env k T v') ∧ typingGB s D O Ps K C env k T [v'] = .Ok (.BoolV true))) ∧
+      ParamGuards s D O Ps K C (env_bind env x v) ks ps vs vs'
   | _, _, _, _, _ => False
 
-theorem paramsTyped_of_guards {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+theorem paramsTyped_of_guards {s : Bool} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     {C : Codes} : ∀ {env : Env} {ks : List LK} {ps : List Param} {vs vs' : List Value},
-      ParamGuards D O Ps K C env ks ps vs vs' → ParamsTyped O Ps env vs ps
+      ParamGuards s D O Ps K C env ks ps vs vs' → ParamsTyped O Ps env vs ps
   | env, ks, ps, vs, vs', h => by
-    fun_cases ParamGuards D O Ps K C env ks ps vs vs' with
+    fun_cases ParamGuards s D O Ps K C env ks ps vs vs' with
     | case1 => trivial
     | case2 =>
-      exact ⟨h.1.elim id fun ⟨hd, hop, ht⟩ => typed_of_typingGS hd hop ht, paramsTyped_of_guards h.2⟩
+      exact ⟨h.1.elim id fun ⟨hd, ho, ht⟩ => typed_of_typingGB hd ho ht, paramsTyped_of_guards h.2⟩
     | case3 => simp only [ParamGuards] at h
 
 /-- Arguments that the typing symbols of the parameters accept are of the types of the
 parameters. -/
 theorem params_of_guards {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    {D : List Data} {Ps : Program} {K : Id → Option Id} {C : Codes} {env : Env} {ks : List LK}
-    {ps : List Param} {vs vs' : List Value} (h : ParamGuards D O Ps K C env ks ps vs vs') :
+    {D : List Data} {Ps : Program} {K : CMap} {C : Codes} {env : Env} {ks : List LK}
+    {ps : List Param} {vs vs' : List Value} (h : ParamGuards s D O Ps K C env ks ps vs vs') :
     O.params_have_types Ps env vs ps = true :=
   (params_have_types_iff hO hTW).mpr (paramsTyped_of_guards h)
 
