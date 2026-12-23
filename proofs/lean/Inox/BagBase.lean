@@ -620,7 +620,7 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
-    (hm : ∀ f g, S.merge = some (f, g) → MergeIn f g P)
+    (hm : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P)
     (sS : SortsIn S.sorts S.invs Ps) (sP : SortsIn S.sorts S.invs P)
     {κ : Nat → Kind} (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
     {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, foKind A (κ i) = true)

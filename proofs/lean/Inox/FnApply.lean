@@ -160,8 +160,8 @@ structure Admits (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value �
     (k : Kind) : Prop where
   iff : ∀ f', admissible O P (O.lambdas P) (encTy N t) f' = true → (admitted O P (encTy N t) f' = true ↔
     ∃ f, O.has_type Ps (.Env [] []) f t = true ∧ RelE O P N R E T0 Ko S k f f')
-  fwd : ∀ f, O.has_type Ps (.Env [] []) f t = true → ∃ f', Rel O P N R E T0 Ko S k f f' ∧
-    admissible O P (O.lambdas P) (encTy N t) f' = true
+  fwd : ∀ f, O.has_type Ps (.Env [] []) f t = true → ∃ w f', equiv_value f w = true ∧
+    Rel O P N R E T0 Ko S k w f' ∧ admissible O P (O.lambdas P) (encTy N t) f' = true
 
 /-- The encodings of the functions of the type `t` of the input have equal results at equal arguments. -/
 def CongrFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
@@ -253,7 +253,8 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : 
   rw [encTy]
   refine FnTyping.fn_alike hO hT hs hF (fun f f' hr hf => ⟨apply_alike_ad hR hK ha hr, ?_,
       hcg f f' hr (by rwa [has_type_vars hO hT hef Ps vars []] at hf)⟩) (fun f' => ?_)
-    (fun f hf => (hadm.fwd f (by rwa [has_type_vars hO hT hef Ps vars []] at hf)).imp fun _ h => ⟨h.1.toE, h.2⟩)
+    (fun f hf => let ⟨w, f', e, h1, h2⟩ := hadm.fwd f (by rwa [has_type_vars hO hT hef Ps vars []] at hf)
+      ⟨w, f', e, h1.toE, h2⟩)
   · rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) hf)] at hf
     obtain ⟨g', hr, hE⟩ := hr.1
     refine paramsAre_ev hO hE ?_
@@ -445,12 +446,20 @@ theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2)
       rw [← encTy] at c
       exact pair _ _ _ _ ⟨r1.toE, c.1⟩ ⟨r2.toE, c.2⟩ h1 h2
   · obtain ⟨v, vs, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
-    obtain ⟨v1, ⟨v', r1, e1⟩, c1⟩ := h.fwd v h1
-    obtain ⟨w1, ⟨w', r2, e2⟩, c2⟩ := hr.fwd _ h2
+    obtain ⟨w1, v1, q1, ⟨v', r1, e1⟩, c1⟩ := h.fwd v h1
+    obtain ⟨W, w1', q2, ⟨w', r2, e2⟩, c2⟩ := hr.fwd _ h2
     rw [← Inox.QEquiv.admissible_ev P _ _ e1] at c1
     rw [← Inox.QEquiv.admissible_ev P _ _ e2] at c2
-    obtain ⟨vs', rfl⟩ : ∃ ws, w' = .TupleV ws := by cases r2 <;> exact ⟨_, rfl⟩
-    exact ⟨_, Rel.toE (.tupleCons r1 r2), checks _ (pair _ _ _ _ ⟨r1.toE, c1⟩ ⟨r2.toE, c2⟩ h1 h2)⟩
+    obtain ⟨ws, vs', rfl, rfl⟩ := rel_tuple_inv r2 rfl
+    obtain ⟨_, e, q2⟩ := (Inox.Equivalent.eqv_iff _ _).1 q2
+    cases e
+    have g1 : O.has_type Ps (.Env [] vars) w1 t = true := by rw [← has_type_ev hT q1]; exact h1
+    have g2 : O.has_type Ps (.Env [] vars) (.TupleV ws) (.TupleType ts) = true := by
+      rw [← has_type_ev hT (Inox.Equivalent.ev_tuple q2)]; exact h2
+    exact ⟨.TupleV (w1 :: ws), _, Inox.Equivalent.ev_tuple
+      (show equiv_values (v :: vs) (w1 :: ws) = true by simp [q1, q2]),
+      Rel.toE (.tupleCons r1 r2),
+      checks _ (pair _ _ _ _ ⟨r1.toE, c1⟩ ⟨r2.toE, c2⟩ g1 g2)⟩
   · have hc := checks _ hv
     rw [encTy, encTys] at hv
     obtain ⟨v', vs', rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
@@ -466,6 +475,7 @@ theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2)
 
 /-- A quantifier may range over the values of such a type (`OneWay`). -/
 theorem fnTy_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
+    (hFs : Inox.FEquivalent.FRespects noGraph O Ps)
     (hF : Inox.FEquivalent.FRespects noGraph O P) {Te : Nat → Ty → Prop}
     {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') {t : Ty} {k : Kind}
     (h : erase (O.resolve tys t) = O.resolve tys t ∧
@@ -486,9 +496,11 @@ theorem fnTy_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     rw [e']
     exact h.wf v
   · rw [eS] at hv
-    obtain ⟨_, ⟨v', hr, hE⟩, hc⟩ := h.fwd v hv
+    obtain ⟨w, _, q, ⟨v', hr, hE⟩, hc⟩ := h.fwd v hv
     rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
-    exact ⟨v', by rw [eP, e']; exact h.pair v v' ⟨hr.toE, hc⟩ hv, hr⟩
+    have hw : O.has_type Ps (.Env [] []) w (O.resolve tys t) = true := by
+      rw [← has_type_ev hTP q]; exact hv
+    exact ⟨w, v', q, .inr hFs, by rw [eP, e']; exact h.pair w v' ⟨hr.toE, hc⟩ hw, hr⟩
   · rw [eP, e'] at hv
     obtain ⟨v, h1, ⟨w', hr, hE⟩, -⟩ := h.back v' hv
     exact ⟨v, by rw [eS]; exact h1, w', hr, hE, .inr hF⟩

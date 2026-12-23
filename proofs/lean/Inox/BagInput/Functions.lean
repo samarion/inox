@@ -43,19 +43,23 @@ structure FnsEncoded (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty
       O.has_type Re.program (.Env [] []) v' (encTy C.names (elemsAt C i)) = true
   own : ∀ i ∈ C.own, OwnedC O Re.program C.names (relAt O C R0 Re) (elemsAt C) i
 
-/-- Each function of the input of the types that quantifiers range over has an encoding that type
-checks, at `sigOf C`. -/
+/-- Each function of the input of the types that quantifiers range over is equivalent to one that has
+an encoding that type checks, at `sigOf C`: the encoding is that of the value that `admissible`
+picks. -/
 def FnsForward (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry) : Prop :=
   ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f, O.has_type R0.program (.Env [] []) f t = true →
-    ∃ f', Encoded.Rel O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
-      (fun _ => False) (sigOf C) k f f' ∧ admissible O Re.program L (encTy C.names t) f' = true
+    ∃ w f', equiv_value f w = true ∧ Encoded.Rel O Re.program C.names (relAt O C R0 Re)
+      (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) k w f' ∧
+        admissible O Re.program L (encTy C.names t) f' = true
 
 /-- A solution of the input with bags gives one of the encoded input for the oracle `fnOracle`, where the
 checks hold. -/
 theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
+    (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re) (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total)
-    (hpk : foKind (fun _ => true) C.sig.paramKind = true)
+    (hpk : foKind (foOf C.sig) C.sig.paramKind = true)
+    (hak : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → argFo (foOf C.sig) k = true)
+    (hna : C.sig.asms = false)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain)
     {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution (fnOracle O C R0 Re Ls) Re vs' := by
@@ -65,19 +69,14 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   have hs1 : SameRest O (fnOracle O C R0 Re Ls) := encOracle_same hO
   have hrel : relAt O C R0 Re = relAt (fnOracle O C R0 Re Ls) C R0 Re := elems_oracle hs1
   have hveq : veq O R0.program = veq (fnOracle O C R0 Re Ls) R0.program := veq_oracle hs1
-  obtain ⟨hp, hbl, hfs, hfa, hTe, hki⟩ := sigOfCheck_sound hc
-  obtain ⟨hF, -, -⟩ := coverCheck_base hO1 hT1 hok h
-  have hB := coverCheck_base_sigOf hO1 hT1 hok h hp hbl hfs hfa
-  have hu : C.sig.unint = [] := by
-    have h0 := h
-    simp only [coverCheck, programsCheck, funsCheck, Bool.and_eq_true, List.isEmpty_iff] at h0
-    simpa [Coverage.plain, CSig.noPreds] using h0.1.1.1.1.1.1.1.1.1.1.2.2.1.2
-  have hFn := funs_sigOf (O := fnOracle O C R0 Re Ls) (T0 := elemsAt C) hfs hfa hu
-    (Coverage.funs hok hF).2.2.2
-  refine solution_at hO1 hT1 hok h hc ?_ (hs.sameAt (encOracle_sameAt hO hTW hR hne))
+  obtain ⟨hp, -, -, hfa, hTe, hki⟩ := sigOfCheck_sound hc
+  obtain ⟨hF, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
+  have hFn := funs_sigOf (O := fnOracle O C R0 Re Ls) hfa (Coverage.funs hok hF)
+  refine solution_at hO1 hT1 hok h hi hc ?_ (hs.sameAt (encOracle_sameAt hO hTW hR hne))
   refine C.oneWay hok (sigOf_extends hfa) (fun L k t t' hm p hp => elemsAt_lt (hTe L k t t' hm p hp))
-    hB hFn (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems
-    he.own (coverCheck_fo_sigOf h hp).1 (coverCheck_fo_sigOf h hp).2 hpk fun t k hm => ?_
+    hB hFn (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1)
+    (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems
+    he.own (coverCheck_fo_sigOf h hp).1 (coverCheck_fo_sigOf h hp).2 hpk hak hna fun t k hm => ?_
   · simp only [FnTyping.SameFns, InputRead.program, htot]
   · have := C.admits hok hO hTW hR hne hB.erased hf
       (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by

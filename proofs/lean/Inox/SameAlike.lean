@@ -130,6 +130,26 @@ theorem same_upto_closure {qa : Question → Bool} {Q : Program} {d : Int} (hd :
   cases qa (.have_types Q (.Env [] []) vs (erase_all (O.resolve_all tys (param_types ps)))) <;>
     simp [SameApp, and_assoc]
 
+/-- Functions have values that are the same at arguments where they do at equivalent ones. -/
+theorem sameApp_ev (hO : O.Sound) (hR : O.Respects) {qa : Question → Bool}
+    (hqa : Respecting QEquiv.SQ qa) {Q : Program} {f g : Value} {vs ws : List Value} {d : Int}
+    (h : equiv_values vs ws = true) (hs : SameApp O qa Q f g ws d) : SameApp O qa Q f g vs d := by
+  have rr := fun (f : Value) n => Inox.QEquiv.apply_rr' hR hqa (P := Q) (gd := true)
+    (Inox.Equivalent.eqv_refl f) h n
+  have rr' := fun (f : Value) n => Inox.QEquiv.apply_rr' hR hqa (P := Q) (gd := true)
+    (Inox.Equivalent.eqv_refl f) (Inox.Equivalent.values_symm' h) n
+  rcases hs with hn | ⟨n, x, y, e1, e2, hs⟩
+  · refine .inl fun n x => ⟨fun e => ?_, fun e => ?_⟩
+    · obtain ⟨x2, e2, -⟩ := (rr f n).ok e
+      exact (hn n x2).1 e2
+    · obtain ⟨x2, e2, -⟩ := (rr g n).ok e
+      exact (hn n x2).2 e2
+  · obtain ⟨x1, e1', hx⟩ := (rr' f n).ok e1
+    obtain ⟨y1, e2', hy⟩ := (rr' g n).ok e2
+    refine .inr ⟨n, x1, y1, e1', e2', ?_⟩
+    rw [← Inox.QEquiv.same_upto_ev hR hqa hO.toSoundRest d hx hy]
+    exact hs
+
 /-- A tuple has a type of tuples where its components have the types. -/
 theorem tupleV_iff (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env} {vs : List Value}
     {ts : List Ty} :
@@ -281,10 +301,13 @@ theorem fn_sameTy (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     exact (same tv hr hve).1 (H vs ((tupleV_iff hO hT).1 tv))
   · intro H vs hv
     have tv := (tupleV_iff hO hT).2 hv
-    obtain ⟨v', hr⟩ := al.fwd _ tv
-    have tv' := al.pair _ _ hr tv
+    obtain ⟨w, v', hvw, hr⟩ := al.fwd _ tv
+    obtain ⟨ws, rfl, hvs⟩ := (Inox.Equivalent.eqv_iff _ _).1 hvw
+    have tw : O.has_type Ps (.Env [] []) (.TupleV ws) (.TupleType ts) = true := by
+      rw [← has_type_ev hT hvw]; exact tv
+    have tv' := al.pair _ _ hr tw
     obtain ⟨ws', vs', rfl, hr', hve⟩ := relE_of_tuple hr.1
-    exact (same tv hr' hve).2 (H vs' (by rw [wP]; exact tv'))
+    exact sameApp_ev hO hR hT.respecting hvs ((same tw hr' hve).2 (H vs' (by rw [wP]; exact tv')))
 
 /-! ## Congruence -/
 
@@ -408,51 +431,77 @@ theorem foKinds_append {A : Id → Bool} : ∀ {xs ys : List Kind},
   | k :: xs, ys => by simp only [List.cons_append, foKinds, foKinds_append, Bool.and_assoc]
 
 mutual
-/-- The kinds of pure types have no functions where that of their type parameters has none. -/
-theorem pureKind_fo {κ : Kind} (h : foKind (fun _ => true) κ = true) :
-    ∀ t : Ty, foKind (fun _ => true) (pureKind κ t) = true
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .ADTType _ _ => by simp only [pureKind, foKind]
-  | .TypeParameter _ | .BagType _ | .FunctionType _ _ | .PropType | .PiType _ _ => by
-    simpa only [pureKind] using h
-  | .RefinementType _ t _ => by simp only [pureKind]; exact pureKind_fo h t
-  | .MapType k v => by simp only [pureKind, foKind, pureKind_fo h k, pureKind_fo h v, Bool.and_self]
-  | .TupleType ts => by simp only [pureKind, foKind]; exact pureKinds_fo h ts
-  | .SetType t => by simp only [pureKind, foKind]; exact pureKind_fo h t
-  | .SigmaType ps u => by
-    simp only [pureKind, foKind, foKinds_append, pureKindsP_fo h ps, foKinds, pureKind_fo h u,
-      Bool.and_self]
-theorem pureKinds_fo {κ : Kind} (h : foKind (fun _ => true) κ = true) :
-    ∀ ts : List Ty, foKinds (fun _ => true) (pureKinds κ ts) = true
-  | [] => rfl
-  | t :: ts => by simp only [pureKinds, foKinds, pureKind_fo h t, pureKinds_fo h ts, Bool.and_self]
-theorem pureKindsP_fo {κ : Kind} (h : foKind (fun _ => true) κ = true) :
-    ∀ ps : List Param, foKinds (fun _ => true) (pureKindsP κ ps) = true
-  | [] => rfl
-  | .Param _ t :: ps => by
-    simp only [pureKindsP, foKinds, pureKind_fo h t, pureKindsP_fo h ps, Bool.and_self]
+/-- Whether the kinds that a kind of `FnsTy` holds outside of the types of functions, and the kinds of
+the parameters and results of these, have no functions, given the sorts `A` that have none. -/
+def argFo (A : Id → Bool) : Kind → Bool
+  | .fn ks k => argFos A ks && argFo A k
+  | .tuple ks => argFos A ks
+  | k => foKind A k
+def argFos (A : Id → Bool) : List Kind → Bool
+  | [] => true
+  | k :: ks => argFo A k && argFos A ks
 end
 
-/-- The kinds of the types of `ArgTy` have no functions, where those of the elements that quantifiers
-range over and of the type parameters of sorts have none. -/
-theorem argTy_fo {S : Sig} {N : Names} {Te : Nat → Ty → Prop}
-    (hq : ∀ i, S.quant i = true → foKind (fun _ => true) (S.elemKind i) = true)
-    (hp : foKind (fun _ => true) S.paramKind = true) {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
-    foKind (fun _ => true) k = true := by
+theorem argFos_append {A : Id → Bool} : ∀ {xs ys : List Kind},
+    argFos A (xs ++ ys) = (argFos A xs && argFos A ys)
+  | [], _ => by simp only [List.nil_append, argFos, Bool.true_and]
+  | k :: xs, ys => by simp only [List.cons_append, argFos, argFos_append, Bool.and_assoc]
+
+mutual
+/-- The kinds of pure types have no functions where they say so and the kind of their type
+parameters has none. -/
+theorem pureKind_fo {A : Id → Bool} {κ : Kind} (h : foKind A κ = true) :
+    ∀ t : Ty, argFo A (pureKind κ t) = true → foKind A (pureKind κ t) = true
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
+    simp only [pureKind, foKind]
+  | .ADTType _ _, e | .MapType _ _, e | .SetType _, e => by simpa only [pureKind, argFo] using e
+  | .TypeParameter _, _ | .BagType _, _ | .FunctionType _ _, _ | .PropType, _ | .PiType _ _, _ => by
+    simpa only [pureKind] using h
+  | .RefinementType _ t _, e => by simp only [pureKind] at e ⊢; exact pureKind_fo h t e
+  | .TupleType ts, e => by
+    simp only [pureKind, argFo, foKind] at e ⊢; exact pureKinds_fo h ts e
+  | .SigmaType ps u, e => by
+    simp only [pureKind, argFo, argFos_append, argFos, Bool.and_true, Bool.and_eq_true] at e
+    simp only [pureKind, foKind, foKinds_append, pureKindsP_fo h ps e.1, foKinds,
+      pureKind_fo h u e.2, Bool.and_self]
+theorem pureKinds_fo {A : Id → Bool} {κ : Kind} (h : foKind A κ = true) :
+    ∀ ts : List Ty, argFos A (pureKinds κ ts) = true → foKinds A (pureKinds κ ts) = true
+  | [], _ => rfl
+  | t :: ts, e => by
+    simp only [pureKinds, argFos, Bool.and_eq_true] at e
+    simp only [pureKinds, foKinds, pureKind_fo h t e.1, pureKinds_fo h ts e.2, Bool.and_self]
+theorem pureKindsP_fo {A : Id → Bool} {κ : Kind} (h : foKind A κ = true) :
+    ∀ ps : List Param, argFos A (pureKindsP κ ps) = true → foKinds A (pureKindsP κ ps) = true
+  | [], _ => rfl
+  | .Param _ t :: ps, e => by
+    simp only [pureKindsP, argFos, Bool.and_eq_true] at e
+    simp only [pureKindsP, foKinds, pureKind_fo h t e.1, pureKindsP_fo h ps e.2, Bool.and_self]
+end
+
+/-- The kinds of the types of `ArgTy` have no functions where `argFo` says so and those of the
+elements that quantifiers range over and of the type parameters of sorts have none. -/
+theorem argTy_fo {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {A : Id → Bool}
+    (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
+    (hp : foKind A S.paramKind = true) {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
+    argFo A k = true → foKind A k = true := by
   induction h with
   | elem _ hq' hk =>
     rcases hk with rfl | rfl
-    · rfl
-    · exact hq _ hq'
+    · exact fun _ => rfl
+    · exact fun _ => hq _ hq'
   | refine _ ih => exact ih
   | pure _ _ _ => exact pureKind_fo hp _
-  | bag _ _ _ _ => rfl
-  | set _ _ _ ih => simpa only [foKind] using ih
-  | map _ _ _ _ _ ih ih' => simp only [foKind, ih, ih', Bool.and_self]
-  | tupleNil => rfl
+  | bag _ _ _ _ => exact fun _ => rfl
+  | set _ _ _ _ => exact fun e => by simpa only [argFo] using e
+  | map _ _ _ _ _ _ _ => exact fun e => by simpa only [argFo] using e
+  | tupleNil => exact fun _ => rfl
   | tupleCons _ _ ih ihr =>
-    simp only [foKind, foKinds] at ihr ⊢
-    simp only [ih, ihr, Bool.and_self]
+    intro e
+    simp only [argFo, argFos, Bool.and_eq_true] at e
+    have h2 := ihr (by simp only [argFo]; exact e.2)
+    simp only [foKind, foKinds] at h2 ⊢
+    simp only [ih e.1, h2, Bool.and_self]
 
 /-! ## Types of functions -/
 
@@ -463,9 +512,9 @@ encodings of the functions of the input are then congruent (`congr_fwd`), where 
 elements that quantifiers range over and of the type parameters of sorts have no functions. -/
 theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Respects)
     {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
-    (htot : S.totalFns = true ∧ S.asms = false) (hfo : S.fo fun _ => true)
-    (hq : ∀ i, S.quant i = true → foKind (fun _ => true) (S.elemKind i) = true)
-    (hpk : foKind (fun _ => true) S.paramKind = true)
+    (htot : S.totalFns = true ∧ S.asms = false) {A : Id → Bool} (hfo : S.fo A)
+    (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
+    (hpk : foKind A S.paramKind = true)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
     {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
@@ -483,20 +532,20 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Resp
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
       Admits O Ps P N R E T0 Ko S (O.resolve tys (.FunctionType ts u)) (.fn ks k))
-    (ht : erase t = t) :
+    (ht : erase t = t) (hkf : argFo A k = true) :
     erase (O.resolve tys t) = O.resolve tys t ∧
       EncAlike O Ps P N R E T0 Ko S (O.resolve tys t) k ∧
         SameTy O Ps P N R E T0 Ko S (O.resolve tys t) k := by
   have hO := hB.sound
   have hTP := hB.typing
   have base : ∀ {t : Ty} {k : Kind}, ArgTy S N Te t k →
-      BagsOf (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) t → erase t = t →
+      BagsOf (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) t → erase t = t → argFo A k = true →
       erase (O.resolve tys t) = O.resolve tys t ∧
         EncAlike O Ps P N R E T0 Ko S (O.resolve tys t) k ∧
           SameTy O Ps P N R E T0 Ko S (O.resolve tys t) k := by
-    intro t k h ho ht
+    intro t k h ho ht hkf
     have sa : SameTy O Ps P N R E T0 Ko S (O.resolve tys t) k := fun _ _ _ _ ha hb _ _ =>
-      fo_sameUp hB.toBaseCore hfo (argTy_fo hq hpk h) ha hb
+      fo_sameUp hB.toBaseCore hfo (argTy_fo hq hpk h hkf) ha hb
     have a := arg_alike hB hSo hC hT h
     have p := arg_pairC hB hSo hC hT he h ho
     have e := argTy_resolve hB.toBaseCore hT h ht
@@ -513,16 +562,17 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Resp
       refine p gt vars vars' v w' hr hv ?_
       rwa [Inox.Bridge.resolve_empty hO]
     · obtain ⟨v', h1, hr⟩ := a.fwd vars vars' v hv
-      exact ⟨v', hr.toE, c _ _ h1⟩
+      exact ⟨v, v', Inox.Equivalent.eqv_refl _, hr.toE, c _ _ h1⟩
     · obtain ⟨v, h1, hr⟩ := a.back vars vars' v' hv
       exact ⟨v, h1, hr.toE, c _ _ hv⟩
   induction h with
-  | base h ho => exact base h ho ht
+  | base h ho => exact base h ho ht hkf
   | @fn ts u ks k hg hc hts hu iht ihu =>
     have ad := hadm _ _ _ _ (.fn hg hc hts hu) hg hc ht
     simp only [erase, Ty.FunctionType.injEq] at ht
-    have ht1 := iht (by simp only [erase, ht.1])
-    have hu1 := ihu ht.2
+    simp only [argFo, Bool.and_eq_true] at hkf
+    have ht1 := iht (by simp only [erase, ht.1]) (by simp only [argFo]; exact hkf.1)
+    have hu1 := ihu ht.2 hkf.2
     rw [hO.resolve] at ht1 ad ⊢
     simp only [erase, Ty.TupleType.injEq] at ht1
     exact ⟨by simp only [erase, ht1.1, hu1.1],
@@ -532,8 +582,9 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Resp
   | @tupleCons t ts k ks hk hr ih ihr =>
     have pl := hp _ _ (.tupleCons hk hr) ht
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
-    have h1 := ih ht.1
-    have h2 := ihr (by simp only [erase, ht.2])
+    simp only [argFo, argFos, Bool.and_eq_true] at hkf
+    have h1 := ih ht.1 hkf.1
+    have h2 := ihr (by simp only [erase, ht.2]) (by simp only [argFo]; exact hkf.2)
     have e : ∀ ts, O.resolve tys (.TupleType ts) = .TupleType (O.resolve_all tys ts) := fun ts => by
       rw [hO.resolve]
     rw [e] at h2 pl ⊢

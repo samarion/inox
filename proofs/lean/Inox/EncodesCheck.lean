@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Encoded
 import Inox.ExprEq
+import Inox.ClosedTyping
 
 /-!
 # The check of the encoding of bags
@@ -43,6 +44,9 @@ structure CSig where
   position. -/
   pctors : List (Id × Id × List (Id × Kind)) := []
   merge : Option (Id × Id) := none
+  /-- The type arguments of the merges of maps, which have no type parameters: where the encoded
+  program interprets the uninterpreted function of merges as the merge. -/
+  mergeAt : List (List Ty) := []
   /-- The functions that the predicates of refined types of quantified parameters may call,
   with their parameters and their bodies, the same on both sides of the encoders. -/
   calls : List (Id × List Id × Expr) := []
@@ -51,6 +55,9 @@ structure CSig where
   /-- Whether the bodies of lambdas, and which bodies of functions, have values in the input where
   their encodings do. -/
   totalFns : Bool := false
+  /-- Whether bodies may have assumptions of propositions where they keep the converse: the
+  encodings are then all checked to keep it. -/
+  asms : Bool := false
   total : List (Id × List Nat) := []
   totalAt : List (Id × List Ty) := []
   /-- The kinds of the arguments of the functions that the input compares. -/
@@ -104,9 +111,11 @@ def CSig.sig (S : CSig) : Sig where
   funsAt f tps := entryOf S.funsAt f tps
   pctors c := S.pctors.lookup c
   merge := S.merge
+  mergeTys _ tps := S.mergeAt.any (tysEq tps)
   calls f := S.calls.lookup f
   invs s := S.invs.lookup s
   totalFns := S.totalFns
+  asms := S.asms
   total f is := S.total.contains (f, is)
   totalAt f tps := S.totalAt.any fun e => e.1 == f && tysEq e.2 tps
   cmpArgs ks := S.cmpArgs.any (kindsEq ks)
@@ -1193,7 +1202,7 @@ def extCheck (S : CSig) : Nat → Kind → Bool
     K.any (kindEq k) && K.all fun k' =>
       (partsOf S k').all (fun p => K.any (kindEq p)) &&
         match k' with
-        | .fn ks r => S.totalFns && S.cmpArgs.any (kindsEq ks) && extCheck S n r
+        | .fn ks r => S.totalFns && !S.asms && S.cmpArgs.any (kindsEq ks) && extCheck S n r
         | .prop => false
         | _ => true
 
@@ -1223,7 +1232,7 @@ theorem extCheck_sound {S : CSig} : ∀ (n : Nat) {k : Kind}, extCheck S n k = t
     all_goals
       have h2 := (h.2 _ hk).2
       simp only [Bool.and_eq_true] at h2
-    · exact ⟨h2.1.1, rfl⟩
+    · exact ⟨h2.1.1.1, by simpa [CSig.sig] using h2.1.1.2⟩
     · exact h2.1.2
     · exact extCheck_sound n h2.2
 
@@ -1385,6 +1394,16 @@ theorem litAt_sound {N : Names} {Te : Types} {i : Nat} {base A : Ty}
 def primClass : Kind → Inox.Prim.PrimC
   | .prim c => c
   | _ => .real
+
+/-- The type arguments of a merge of maps: two types without type parameters, of `S.mergeAt`. -/
+def mergeTysCheck (S : CSig) (tps : List Ty) : Bool :=
+  tps.length == 2 && Inox.Local.tysGround tps && S.mergeAt.any (tysEq (erase_all tps))
+
+theorem mergeTysCheck_sound {S : CSig} {tps : List Ty} (h : mergeTysCheck S tps = true) :
+    tps.length = 2 ∧ ∀ (O : Oracle), O.Sound → ∀ tys,
+      S.mergeAt.any (tysEq (erase_all (O.resolve_all tys tps))) = true := by
+  simp only [mergeTysCheck, Bool.and_eq_true, beq_iff_eq] at h
+  exact ⟨h.1.1, fun O hO tys => by rw [Inox.Local.resolve_all_ground hO tys h.1.2]; exact h.2⟩
 
 set_option maxHeartbeats 8000000 in
 /-- Whether `e'` is what the encoder of bags makes of `e`, an expression of the kind `k`.
@@ -1658,8 +1677,9 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
     cmpCheck S k u && encodesCheck N S Te g cl Γ a a' (.set k) u && encodesCheck N S Te g cl Γ b b' (.set k) u
   | cl, Γ, .SetDifference a b, .SetDifference a' b', .set k, u =>
     cmpCheck S k u && encodesCheck N S Te g cl Γ a a' (.set k) u && encodesCheck N S Te g cl Γ b b' (.set k) u
-  | cl, Γ, .MapMerge m a b, .FunctionInvocation f _ [m', a', b'], .map kk kv, u =>
-    !u && (match S.merge with | some (f0, _) => f == f0 | none => false) && encodesCheck N S Te g cl Γ m m' (.set kk) false &&
+  | cl, Γ, .MapMerge m a b, .FunctionInvocation f tps [m', a', b'], .map kk kv, u =>
+    !u && (match S.merge with | some (f0, _) => f == f0 | none => false) &&
+      mergeTysCheck S tps && encodesCheck N S Te g cl Γ m m' (.set kk) false &&
       encodesCheck N S Te g cl Γ a a' (.map kk kv) false &&
       encodesCheck N S Te g cl Γ b b' (.map kk kv) false
   | cl, Γ, .FiniteMap [] d kt vt, .FiniteMap [] d' kt' vt', .map _kk kv, u =>
@@ -1686,8 +1706,9 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
   | cl, Γ, .PropOr (a :: as), .PropOr (a' :: as'), .prop, u =>
     encodesCheck N S Te g cl Γ a a' (truthKind (g Γ a) a u cl) u &&
       encodesCheck N S Te g cl Γ (.PropOr as) (.PropOr as') .prop u
-  | false, Γ, .PropAssume p b, .PropAssume p' b', k, u =>
-    encodesCheck N S Te g false Γ p p' (truthKind (g Γ p) p u false) u && encodesCheck N S Te g false Γ b b' k u
+  | cl, Γ, .PropAssume p b, .PropAssume p' b', k, u =>
+    (!cl || S.asms) && encodesCheck N S Te g cl Γ p p' (truthKind (g Γ p) p u cl) u &&
+      encodesCheck N S Te g cl Γ b b' k u
   | cl, Γ, .ExtEquals a b, .ExtEquals a' b', .prop, u =>
     extCheck S 100 (g Γ a) && encodesCheck N S Te g cl Γ a a' (g Γ a) u &&
       encodesCheck N S Te g cl Γ b b' (g Γ a) u
@@ -2151,14 +2172,15 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     exact .setDiff hu (iha h.1.2) (ihb h.2)
   · next ihm iha ihb =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨hu, h0⟩, hm⟩, ha⟩, hb⟩ := h
+    obtain ⟨⟨⟨⟨⟨hu, h0⟩, ht⟩, hm⟩, ha⟩, hb⟩ := h
     simp only [Bool.not_eq_true'] at hu
     subst hu
+    obtain ⟨hl, ht⟩ := mergeTysCheck_sound ht
     split at h0
     · next f0 g hS =>
       simp only [beq_iff_eq] at h0
       subst h0
-      exact .mapMerge hS (ihm hm) (iha ha) (ihb hb)
+      exact .mapMerge hS hl (fun O hO _ _ tys' _ => ht O hO tys') (ihm hm) (iha ha) (ihb hb)
     · cases h0
   · next ihd =>
     simp only [Bool.and_eq_true] at h
@@ -2194,7 +2216,8 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     exact .propOrCons (truthKind_ok _ _ _ _) (iha h.1) (ihr h.2)
   · next ihp ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .propAssume nofun (truthKind_ok _ _ _ _) (ihp h.1) (ihb h.2)
+    exact .propAssume (fun hc => by subst hc; simpa [CSig.sig] using h.1.1) (truthKind_ok _ _ _ _)
+      (ihp h.1.2) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
     exact .extEquals (extCheck_sound _ h.1.1) (iha h.1.2) (ihb h.2)

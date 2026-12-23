@@ -297,7 +297,7 @@ an application has that bound too.
   programs have the same equality.
 - The function of the encoder of merges of maps in the encoded program, whose
   body calls an uninterpreted function that the program interprets as the
-  merge.
+  merge at the type arguments that the merges resolve to (`Sig.mergeTys`).
 - Types of elements without functions. Those that quantifiers range over, as the
   type of the parameter or as what a call instantiates a type parameter with, may
   hold bags, sets, maps and tuples of these, and values of sorts whose fields are of
@@ -522,13 +522,20 @@ type of elements that the input calls it at.
 (`solution_encoded`). Both programs define the signature of the coverage as
 `Coverage.encoded` assumes, which [`Programs.lean`](../Inox/BagInput/Programs.lean) checks
 (`programsCheck`): each constructor and sort of the signature is one of both programs, with the same
-fields (`ctorsIn`, `sortsIn`); each function is defined in the input with its body and in the encoded
+fields (`ctorsIn`, `sortsIn`); the sorts that may be in elements of bags have no fields of function
+types, whose equality is undefined, and the others may (`foOf`, `foCtors`); each function is defined in the input with its body and in the encoded
 input with its encoded body, and the types of the elements of bags in its body resolve to those of the
 elements where its type parameters are bound to the types it is called at (`resolvesTo`,
 `funsCheck`, `funsIn_of`). The input has no uninterpreted functions: the theorems are about each of
 their interpretations, which the encoded input would need the encodings of. The functions that predicates call are then defined in both
-(`Coverage.funs`). Merges of maps are left out: the encoder's function needs an interpretation of
-the merge at every type (`MergeIn`). The
+(`Coverage.funs`). The encoded input may have the encoder's function of merges of maps, whose body
+calls the uninterpreted function of merges (`mergeCheck`): the solution of the encoded input is of the
+interpretations of that function as the merge at the type arguments of the merges (`mergeInterps`,
+`encodedInterps`), which are those that `Encodes.mapMerge` asks the merges to resolve to
+(`Sig.mergeTys`, `MergeIn`, `mergeIn_of`), here two types without type parameters
+(`mergeTysCheck`, `CSig.mergeAt`, which the coverage fills with the merges of the encoded constraints
+and bodies). `bagsWhy` still takes encoded inputs without uninterpreted functions, until these
+interpretations are typed (`InterpsTyped`). The
 types of its variables are those that quantifiers may range over (`ParamKind`), so
 that each value of a variable relates to a value of the encoded type
 (`param_alike`), with the relation of elements that `base_exists` gives. The values

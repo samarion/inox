@@ -466,8 +466,9 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     (hinv : ∀ T, U T → ∃ i, find_instance gt' inv [T] = some i)
     (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
     (hKr : ∀ base, Refines (K.elemTy base) base)
-    (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false) :
+    (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false) (hKm : K.merge = none) :
     TypesFit N K cs ss cs' ss' gt gt' [] U where
+  merge := fun f h => by simp [hKm] at h
   ctor := by
     intro c s h
     simp only [ctor_sort] at h ⊢
@@ -842,7 +843,8 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
     (hKr : ∀ base, Refines (K.elemTy base) base)
     (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false)
     {ctx : List Param} {e : Expr} {T : Ty}
-    (hT : type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T) (hg : gapFree N e = true)
+    (hKm : K.merge = none)
+    (hT : type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T) (hg : gapFree N K e = true)
     (hq : eqElems ss (eq_sorts cs ss) e = true)
     (hctx : ∀ x t, ctx_type ctx x = some t → bagsEq ss (eq_sorts cs ss) t = true) :
     ∃ gt', instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' gt' = true ∧
@@ -856,7 +858,7 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
     obtain ⟨A, -, rfl⟩ := List.mem_map.1 hB
     exact erase_erase _
   obtain ⟨gt', hok, hfo, hcall, hget, hinv⟩ := value_insts (is' := is') (eqv := eqv) (ft := ft) hF hgt hL
-  have hTF := typesFit_of (K := K) (U := fun B => B ∈ L) hF hgt hok hcall hget hinv hKe hKr hKf
+  have hTF := typesFit_of (K := K) (U := fun B => B ∈ L) hF hgt hok hcall hget hinv hKe hKr hKf hKm
   refine ⟨gt', hok, hfo, ?_⟩
   have hS := hF.bagSort
   have hW := hF.wrap

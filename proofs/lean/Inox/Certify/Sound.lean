@@ -106,12 +106,10 @@ theorem linkedWhy_sound (hTW : O.Answered) {certificate input : Logos.Sexp} {che
     {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold) {R : InputRead}
-    (h : (linkedWhy input checked r R).isSome = true)
-    (hL : ∀ is : List Interpretation, O.AdmitsLams { R with interps := is }.program
-      { R with interps := is }.lams) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit
+    (h : (linkedWhy input checked r R).isSome = true) (is : List Interpretation)
+    (hL : O.AdmitsLams { R with interps := is }.program { R with interps := is }.lams)
+    (hit : InputRead.InterpsTyped O { R with interps := is }) :
+    ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   unfold linkedWhy at h
   simp only at h
   split at h
@@ -127,7 +125,7 @@ theorem linkedWhy_sound (hTW : O.Answered) {certificate input : Logos.Sexp} {che
       (by rw [Inox.Rules.arranged_assums]; exact hassums)
       (fun t ht => htrust t (by rw [Inox.Rules.arranged_trusted] at ht; exact ht)) hsrc _
       hplain hrules hlink htyped hc.1.1 hfnT hTW (fun _ h => h) is hit hTW
-      ((hL is).mono (lamsOf_sub (R := { R with interps := is }) hc.2))
+      (hL.mono (lamsOf_sub (R := { R with interps := is }) hc.2))
 
 /-- `linkedWhy_sound`, for an oracle that admits every closure. -/
 theorem linkedWhy_sound_typingWF {certificate input : Logos.Sexp} {checked : Checked}
@@ -137,8 +135,8 @@ theorem linkedWhy_sound_typingWF {certificate input : Logos.Sexp} {checked : Che
     (h : (linkedWhy input checked r R).isSome = true) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs :=
-  linkedWhy_sound sound hty hO hEC hRsp (hTW R.program).toAnswered hAccept hr htrust h
-    fun _ => (hTW _).admitsLams _
+  fun is => linkedWhy_sound sound hty hO hEC hRsp (hTW R.program).toAnswered hAccept hr htrust h is
+    ((hTW _).admitsLams _)
 
 /-- The arms of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -153,13 +151,14 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
   split at h
   · next Re _ =>
     split at h
-    · next hbags =>
-      have hu := Inox.BagInput.unintTys_of_check hbags
+    · next hc =>
+      simp only [Bool.and_eq_true] at hc
+      obtain ⟨hbags, hu⟩ := hc
       obtain ⟨vs', hs'⟩ := Inox.BagInput.solution_encoded hO (R0 := { R0 with interps := is })
         (hTW Re.program).toAnswered (by rw [Inox.BagInput.check_interps]; exact hbags) hs
       exact linkedWhy_sound_typingWF sound hty hO hEC hRsp hTW hAccept hr htrust
-        (by simpa using h) Re.interps
-        ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩ vs' hs'
+        (by simpa using h) _
+        (Inox.BagInput.MergeTyped.interpsTyped_of_check hO (hTW _) hu) vs' hs'
     · simp at h
   · simp at h
 

@@ -128,7 +128,7 @@ theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne
     (hty : S.cmpArgs ks = true → ArgTy S N (fun i T => T = T0 i) (.TupleType ts) (.tuple ks))
     (hk : ∀ b w k', constVal b = some (w, k') → u = constTy b → Rel O P N R E T0 Ko S k w w)
     (hfwd : ∀ f, O.has_type Ps (.Env [] []) f (.FunctionType ts u) = true →
-      ∃ f', Rel O P N R E T0 Ko S (.fn ks k) f f' ∧
+      ∃ w f', equiv_value f w = true ∧ Rel O P N R E T0 Ko S (.fn ks k) w f' ∧
         admissible O P L (encTy N (.FunctionType ts u)) f' = true) :
     Admits (encOracle O Ps P N R E T0 Ko S G L) Ps P N R E T0 Ko S (.FunctionType ts u) (.fn ks k) := by
   have hO1 := encOracle_sound (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
@@ -174,8 +174,8 @@ theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne
       rw [hrel]; exact hr
   · intro f hf
     rw [hty1] at hf
-    obtain ⟨f', h1, h2⟩ := hfwd f hf
-    exact ⟨f', by rw [← hrel]; exact h1, by rw [← ha, hl]; exact h2⟩
+    obtain ⟨w, f', e, h1, h2⟩ := hfwd f hf
+    exact ⟨w, f', e, by rw [← hrel]; exact h1, by rw [← ha, hl]; exact h2⟩
 
 end
 

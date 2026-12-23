@@ -2055,7 +2055,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
           · simp [feval_intA, fevalA, lookup_bind_self] at h4 h2
             omega
         · exact absurd h3 (leaf_ns hB)
-  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS hm ha hb ihm iha ihb =>
+  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS hl ht hm ha hb ihm iha ihb =>
     intro hcl
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
@@ -2082,7 +2082,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     · simp only [e2]
     obtain ⟨kt, kt', vt, vt', ys, ys', d2, d2', rfl, rfl, hys, hd2, _⟩ := rel_map_inv hRb
     simp only [e1, e2] at hv' ⊢
-    obtain ⟨A0, B0, x, y, z, q0, q1, q2, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
+    obtain ⟨A0, B0, x, y, z, q0, q1, q2, hAB, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
       hB.toBaseCore.merge f g hS
     by_cases hpos : ¬ 0 < fuel
     · rw [fcallA, dite_eq_left_of_eq_true (eq_true (by omega))] at hv'
@@ -2100,7 +2100,8 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     by_cases hpos2 : ¬ 0 < fuel - 1
     · simp only [fevalA, hargs, show fuel - 1 ≤ 0 by omega, dite_true, reduceCtorEq] at hv'
     replace hpos2 : 0 < fuel - 1 := by omega
-    rw [uninterp_fun (hI _) rfl hargs hpos2 rfl] at hv'
+    rw [uninterp_fun (hI _ (ht O hB.sound T0 _ _ hE.1))
+      (by simp only [env_types, resolve_merge_tys hB.sound hAB hl]) hargs hpos2 rfl] at hv'
     simp only [fevalA, feval_setA, env_vars, lookup_var, h01, h02, h12, dite_true,
       dite_false, Ne.symm h01, Ne.symm h02, Ne.symm h12, set_elems] at hv'
     simp only [set_elems]

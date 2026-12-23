@@ -170,7 +170,8 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta)
     (hcs : ctorsTyOk Re.ctors Re.sorts = true) {T U : Ty} {k : Kind}
     (hk : varOk C Re.sorts T U k = true) {v : Value} {env : List Binding}
     (hv : O.has_type R0.program (.Env [] env) v T = true) :
-    ∃ v', Rel O Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) k v v' ∧ ∀ vars,
+    ∃ w v', equiv_value v w = true ∧ (w = v ∨ Inox.FEquivalent.FRespects noGraph O R0.program) ∧
+      Rel O Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) k w v' ∧ ∀ vars,
       ((OfTy Re.ctors Re.sorts U v' ∧ O.has_type Re.program (.Env [] vars) v' U = true ∧
         isFnTy U = false) ∨ (O.has_type Re.program (.Env [] vars) v' U = true ∧ isFnTy U = true)) ∧
         FieldFns O Re U v' := by
@@ -185,10 +186,10 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta)
     obtain rfl := (kindEq_eq h3).symm
     have hT' : TysAt O C.names (TeOf Te) T0 [] [] :=
       ⟨fun i T h => hT.1 i T (sub hTe h), fun i T h => hT.2.1 i T (sub hTe h), hT.2.2⟩
-    obtain ⟨v', h1, h2⟩ := (hW _ _ _ _ ⟨Te, hm, rfl⟩ [] [] hT').fwd env [] v hv
+    obtain ⟨w, v', hE, hw, h1, h2⟩ := (hW _ _ _ _ ⟨Te, hm, rfl⟩ [] [] hT').fwd env [] v hv
     have e : erase (O.resolve [] U) = O.resolve [] U := by
       rw [Inox.Bridge.resolve_empty hB.sound]; exact tyEq_eq he
-    refine ⟨v', h2, fun vars => ⟨.inr ⟨?_, hU⟩, ?_⟩⟩
+    refine ⟨w, v', hE, hw, h2, fun vars => ⟨.inr ⟨?_, hU⟩, ?_⟩⟩
     · rw [hB.typing.has_type_resolved hB.sound e _ vars [] v', Inox.Bridge.resolve_empty hB.sound]
       exact h1
     · cases U <;> trivial
@@ -200,7 +201,8 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta)
     have hp := (paramKindCheck_sound hp).move hX
     obtain ⟨v', h1, h2⟩ := (param_alike hB hSo hC hT hp).fwd env [] v hv
     have ho : OfTy Re.ctors Re.sorts U v' := ofTy_of_typed hB.sound hB.typing hcs hU h1
-    exact ⟨v', h2, fun vars => ⟨.inl ⟨ho, by rw [param_vars hB hSo hC hT hp vars [] v']; exact h1,
+    exact ⟨v, v', Inox.Equivalent.eqv_refl _, .inl rfl, h2, fun vars => ⟨.inl ⟨ho,
+      by rw [param_vars hB hSo hC hT hp vars [] v']; exact h1,
       closed_not_fn _ hU⟩, fieldFns_of hcs ho⟩⟩
   · cases hk
 
@@ -216,16 +218,20 @@ theorem vars_enc (hX : C.sig.sig.Extends ek fa ta)
       varsOk C Re.sorts r0 re rc = true → bind_all (r0.map Prod.fst) vs = .Ok bs →
       List.Forall₂ (fun v T => O.has_type R0.program (.Env [] env) v T = true) vs
         (r0.map Prod.snd) →
-      ∃ vs' bs', bind_all (re.map Prod.fst) vs' = .Ok bs' ∧
-        (∀ x k, rc.lookup x = some k → ∃ v v', lookup_var bs x = .Ok v ∧ lookup_var bs' x = .Ok v' ∧
+      ∃ ws ws' vs' bs', equiv_values vs ws = true ∧
+        (ws = vs ∨ Inox.FEquivalent.FRespects noGraph O R0.program) ∧
+        bind_all (r0.map Prod.fst) ws = .Ok ws' ∧ bind_all (re.map Prod.fst) vs' = .Ok bs' ∧
+        (∀ x k, rc.lookup x = some k → ∃ v v', lookup_var ws' x = .Ok v ∧ lookup_var bs' x = .Ok v' ∧
           Rel O Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) k v v') ∧ ∀ vars,
         List.Forall₂ (fun v T => (OfTy Re.ctors Re.sorts T v ∧
             O.has_type Re.program (.Env [] vars) v T = true ∧ isFnTy T = false) ∨
           (O.has_type Re.program (.Env [] vars) v T = true ∧ isFnTy T = true)) vs'
           (re.map Prod.snd) ∧
         List.Forall₂ (fun v T => FieldFns O Re T v) vs' (re.map Prod.snd)
-  | [], [], [], vs, bs, _, _, _ =>
-    ⟨[], [], by simp [bind_all], fun x k hl => by simp at hl, fun _ => ⟨.nil, .nil⟩⟩
+  | [], [], [], vs, bs, _, _, hg => by
+    cases hg
+    exact ⟨[], [], [], [], by simp, .inl rfl, by simp [bind_all], by simp [bind_all],
+      fun x k hl => by simp at hl, fun _ => ⟨.nil, .nil⟩⟩
   | (x, T) :: r0, (y, U) :: re, (z, k) :: rc, v :: vs, bs, h, hb, hg => by
     simp only [varsOk, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨rfl, rfl⟩, hk⟩, hr⟩ := h
@@ -235,16 +241,20 @@ theorem vars_enc (hX : C.sig.sig.Extends ek fa ta)
       cases hb
       cases hg with
       | cons hv hrest =>
-      obtain ⟨v', hrel, hty⟩ := var_enc hX hB hSo hC hT hW hcs hk hv
-      obtain ⟨vs', bs', hb', hrels, htys⟩ :=
+      obtain ⟨w, v', hE, hw, hrel, hty⟩ := var_enc hX hB hSo hC hT hW hcs hk hv
+      obtain ⟨ws, ws', vs', bs', hEs, hws, hbw, hb', hrels, htys⟩ :=
         vars_enc hX hB hSo hC hT hW hcs r0 re rc vs bs0 hr hb0 hrest
-      refine ⟨v' :: vs', .Binding x v' :: bs', by simp [bind_all, hb'], fun x' k' hl => ?_,
+      refine ⟨w :: ws, .Binding x w :: ws', v' :: vs', .Binding x v' :: bs', by simp [hE, hEs], ?_,
+        by simp [bind_all, hbw], by simp [bind_all, hb'], fun x' k' hl => ?_,
         fun vars => ⟨.cons (hty vars).1 (htys vars).1, .cons (hty vars).2 (htys vars).2⟩⟩
+      · rcases hw with rfl | hw
+        · exact hws.imp_left fun h => by rw [h]
+        · exact .inr hw
       by_cases hx : x' = x
       · subst hx
         simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at hl
         subst hl
-        exact ⟨v, v', by simp [lookup_var], by simp [lookup_var], hrel⟩
+        exact ⟨w, v', by simp [lookup_var], by simp [lookup_var], hrel⟩
       · have hne : (x' == x) = false := by simp [hx]
         rw [List.lookup, hne] at hl
         obtain ⟨w, w', h1, h2, h3⟩ := hrels x' k' hl
@@ -331,7 +341,7 @@ theorem elems_at (hO : O.Sound) {C : Coverage} (h : elemsOk C = true) :
 theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (hTW : O.Answered) (hSo : C.sig.sig.Ok) (hnames : C.names = L.N)
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
-    (hpr : programsCheck C (elemTy C.elems) R0 Re = true)
+    (hpr : programsCheck C (elemTy C.elems) R0 Re = true) (hi : Re.interps = mergeInterps C.sig Re)
     (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program) (hel : elemsOk C = true)
     (hF : rangesCheck L.N C.sig C.refs (elemTy C.elems) C.ranges R0.program Re.program = true)
     (hcmp : (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) = true) (hp : C.sig.preds = [])
@@ -349,20 +359,22 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       L.inv L.bi L.eq L.b1 L.b2 := by
   rw [hnames] at hI hR ⊢
   obtain ⟨hN, hP, hS, hQ, h1, h2, h12, hW, hoT, hoW⟩ := bagsCheck_sound hb
-  simp only [programsCheck, Bool.and_eq_true, Option.isNone_iff_eq_none] at hpr
+  simp only [programsCheck, Bool.and_eq_true] at hpr
   obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse⟩, -⟩ := hpr
+  have hRe : ({ Re with interps := mergeInterps C.sig Re } : InputRead) = Re := by
+    rw [← hi]
   have ok := fun i => by
     have h := elemOk_all hel i
     simp only [elemOk, Bool.and_eq_true] at h
     exact h
-  exact base_exists (κ := elemKindAt C.sig) (A := fun _ => true) (oks := fun _ => false)
+  exact base_exists (κ := elemKindAt C.sig) (A := foOf C.sig) (oks := fun _ => false)
     hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC
     { eq := fun _ _ _ h _ => h.elim, refl := fun _ h => h.elim, symm := fun _ _ h _ _ => h.elim
       trans := fun _ _ _ h _ _ _ _ => h.elim }
     (fun _ h => h.elim) (fun _ _ h _ _ _ => h.elim) (fun _ _ h => h.elim)
     (fun _ _ h => h.elim) (fun _ _ h => h.elim)
     (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
-    (fun f g h => by simp [CSig.sig, hm] at h)
+    (fun f g h => hRe ▸ mergeIn_of hm _ f g h)
     (sorts_of hs0) (sorts_of hse) (fun i => elemKind_or _ (elemOk_all hel i))
     (fo_of hfo) (fun i => (ok i).1.1.2)
     (fun i hi => ⟨nbOf C.sig, nb_of hnb, by simpa [hi] using (ok i).1.2⟩)
@@ -409,7 +421,7 @@ theorem Solves.sameAt {O' : Oracle} {R0 : InputRead} {vs : List Value} (h : O.Sa
 
 /-- What `coverCheck` gives of the programs of the two inputs. -/
 theorem coverCheck_base (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverage} (hok : C.Ok)
-    {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) :
+    {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re) :
     C.FunsIn O R0.program Re.program (elemTy C.elems) ∧
       TysAt O C.names (TeOf C.elems) (elemTy C.elems) [] [] ∧
       Base O R0.program Re.program C.names (relOf O C R0 Re) (fun _ => veq O R0.program)
@@ -426,29 +438,53 @@ theorem coverCheck_base (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Cov
     have h := funsIn_of (C := C.plain) hO hf
     ⟨h.1, fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl, h.2.2⟩
   have hT := elems_at (C := C.plain) hO hel
-  have hB := base_of (O := O) (C := C.plain) hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hsig
+  have hB := base_of (O := O) (C := C.plain) hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hsig hi
     (Coverage.funs hok hFs).2.2.2 hel hF hcmp rfl
     (fun hB s args k hr => C.invs hok hB hFs (fun i T h => hT.1 i T h) hr)
     fun hB s args tps hl => C.fields hok hB hFs (fun i T h => hT.1 i T h) hl
   exact ⟨hFs, hT, Coverage.base hok hB hFs⟩
 
+private theorem append_nil_env : ∀ bs : List Binding, append_env bs [] = bs
+  | [] => rfl
+  | _ :: bs => by simp [append_env, append_nil_env bs]
+
+private theorem param_ids_map : ∀ xs : List Id, param_ids (xs.map fun x => .Param x .UnitType) = xs
+  | [] => rfl
+  | _ :: xs => by simp [param_ids, param_ids_map xs]
+
+/-- A proposition holds where the variables have values equivalent to ones at which it does, where the
+proofs of the program don't tell equivalent values apart (`FRespects`). -/
+theorem truth_evs {Q : Program} {xs : List Id} {vs ws : List Value} {bs ws' : List Binding}
+    (hb : bind_all xs vs = .Ok bs) (hb' : bind_all xs ws = .Ok ws') (hE : equiv_values vs ws = true)
+    (hw : ws = vs ∨ Inox.FEquivalent.FRespects noGraph O Q) {n : Int} {p : Expr} {r : Bool}
+    (h : ftruth noGraph O Q n (.Env [] bs) p = .Ok r) : ftruth noGraph O Q n (.Env [] ws') p = .Ok r := by
+  rcases hw with rfl | hw
+  · rw [hb] at hb'
+    cases hb'
+    exact h
+  · have hi : ftinstance noGraph O Q n (.Env [] []) (xs.map fun x => .Param x .UnitType) vs p = .Ok r := by
+      simp only [ftinstanceA, param_ids_map, hb, append_nil_env]
+      exact h
+    have := Inox.FEquivalent.ftinstance_evs hw hE hi
+    simpa only [ftinstanceA, param_ids_map, hb', append_nil_env] using this
+
 /-- A solution of the input with bags gives one of the encoded input, where the check holds and the
 functions that quantifiers range over correspond (`OneWay`). -/
 theorem solution_of (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverage} (hok : C.Ok)
-    {R0 Re : InputRead} (h : coverCheck L C R0 Re = true)
+    {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
     (hW : OneWay O R0.program Re.program C.names (relOf O C R0 Re) (fun _ => veq O R0.program)
       (elemTy C.elems) (fun _ => False) C.sig.sig)
     {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution O Re vs' := by
-  obtain ⟨hFs, hT, hB⟩ := coverCheck_base hO hTW hok h
+  obtain ⟨hFs, hT, hB⟩ := coverCheck_base hO hTW hok h hi
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hcs⟩, -⟩, -⟩, -⟩, hftE⟩, -⟩, hvars⟩, hqs⟩ := h
   obtain ⟨hty, bs, hbind, hq⟩ := hs
   have htyOfE : Re.vars.map (fun p => Re.tyOf p.1 p.2) = Re.vars.map Prod.snd := by
     simp [InputRead.tyOf, hftE]
-  obtain ⟨vs', bs', hbind', hrel, htys⟩ := vars_enc (Sig.Extends.refl _) hB (sigOk_sound hok.1) (Coverage.funs hok hFs).2.2.2 hT
-    hW hcs _ _ _ vs bs hvars hbind hty
-  have henc := Coverage.encoded hok hB hFs hW (env := .Env [] bs) (env' := .Env [] bs') hT hrel
-    (fun p hp => hq p.1 (queries_fst _ _ _ hqs p hp))
+  obtain ⟨ws, ws', vs', bs', hE, hw, hbw, hbind', hrel, htys⟩ := vars_enc (Sig.Extends.refl _) hB
+    (sigOk_sound hok.1) (Coverage.funs hok hFs).2.2.2 hT hW hcs _ _ _ vs bs hvars hbind hty
+  have henc := Coverage.encoded hok hB hFs hW (env := .Env [] ws') (env' := .Env [] bs') hT hrel
+    (fun p hp => let ⟨n, hn⟩ := hq p.1 (queries_fst _ _ _ hqs p hp); ⟨n, truth_evs hbind hbw hE hw hn⟩)
   refine ⟨vs', ?_, (htys []).2, bs', hbind', ?_⟩
   · rw [htyOfE, bindsOf_eq hbind']
     exact (htys _).1
@@ -456,18 +492,26 @@ theorem solution_of (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
     obtain ⟨p, hp, rfl⟩ := queries_snd _ _ _ hqs q hq'
     exact henc p hp
 
-/-- A solution of the input with bags gives one of the encoded input, where the check holds. -/
+/-- A solution of the input with bags gives one of the encoded input, where the check holds, with the
+interpretations `encodedInterps` of the uninterpreted function of merges of maps. -/
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
     (hTW : O.Answered)
     (h : check certificate R0 Re = true) {vs : List Value} (hs : InputSolution O R0 vs) :
-    ∃ vs', InputSolution O Re vs' := by
+    ∃ vs', InputSolution O { Re with interps := encodedInterps certificate Re } vs' := by
+  rw [← check_interps' certificate R0 Re (encodedInterps certificate Re)] at h
   unfold check at h
   split at h
-  · next L _ =>
+  · next L hL =>
+    have hi : ({ Re with interps := encodedInterps certificate Re } : InputRead).interps =
+        mergeInterps (coversRead (Inox.Input.readInput certificate (some L.N))).plain.sig
+          { Re with interps := encodedInterps certificate Re } := by
+      have hL' : linkOf (encoderSymbols certificate "bags") Re = some L := hL
+      simp only [encodedInterps, hL']
+      rfl
     have hok := coversRead_ok (Inox.Input.readInput certificate (some L.N))
     simp only [Bool.and_eq_true, List.isEmpty_iff] at h
     obtain ⟨hfns, h⟩ := h
-    refine solution_of hO hTW hok h ?_ (vs := vs) ?_
+    refine solution_of hO hTW hok h hi ?_ (vs := vs) ?_
     · exact fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
     · simp only [coverCheck, Bool.and_eq_true, List.isEmpty_iff] at h
       obtain ⟨hty, _, hq⟩ := hs
@@ -483,15 +527,6 @@ section
 -- the typing of function values that the theorems on the encoded input are of: without it, `hinst`
 -- would be of the instance `FunTyping.any`
 variable [FunTyping]
-
-omit [FunTyping] in
-theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
-    (h : check certificate R0 Re = true) : Re.unintTys = [] := by
-  unfold check at h
-  split at h
-  · simp only [coverCheck, Bool.and_eq_true, List.isEmpty_iff] at h
-    exact h.2.1.1.2
-  · cases h
 
 end
 

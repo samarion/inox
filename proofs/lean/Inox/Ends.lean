@@ -85,7 +85,7 @@ theorem ok_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
       ∃ m, fevalA A' noGraph O P m env' e' = .Stuck := by
   have hv1 := ok_of_keeps (holdsOf_keeps A) hv
   have both := encodes_both (w := true) (A := holdsOf A) (A' := fwdAsm O P N R E T0 Ko S A A')
-    hB hSo hF (fun _ _ _ _ _ r hr => by simp [holdsOf] at hr) (fun h => by cases h)
+    hB hSo hF (fun _ _ _ _ _ _ r hr => by simp [holdsOf] at hr) (fun h => by cases h)
     (fun h => by cases h)
     (fun _ {Te cl Γ p p' kp u} hp hcl hkp env env' hT hΓ r hr => by
       obtain ⟨rfl, hr2⟩ := holdsOf_some hr
@@ -119,7 +119,7 @@ theorem ok_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
       fevalA A noGraph O Ps fuel env e = .Stuck := by
   have hv1 := ok_of_keeps (holdsOf_keeps A') hv'
   have hFw : AsmFwd true (backAsm O P N R E T0 Ko S A') allHold O Ps P N R E T0 Ko S :=
-    ⟨fun _ _ _ _ _ r hr => (by cases hr),
+    ⟨fun _ _ _ _ _ _ r hr => (by cases hr),
       fun _ {_ _ _ _ _ _ _} _ _ _ _ _ _ _ r hr => (by
         have : r = true := by
           revert hr; unfold backAsm; dsimp only; split <;> intro hr <;> cases hr; rfl

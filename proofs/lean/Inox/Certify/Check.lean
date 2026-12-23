@@ -6,6 +6,7 @@ import Inox.LamExt
 import Inox.LamSetMem
 import Inox.LamClo
 import Inox.BagInput.Check
+import Inox.BagInput.MergeTyped
 import Inox.Certify.Rules
 import Inox.Certify.Cover
 import Inox.Rules.Arrange
@@ -117,7 +118,10 @@ def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   let encoded := encodedInput certificate
   match readInput encoded false false true with
   | .ok Re =>
-    if Inox.BagInput.check certificate R0 Re then
+    -- the uninterpreted functions of the encoded input are those of merges of maps, whose
+    -- interpretations are typed
+    if Inox.BagInput.check certificate R0 Re &&
+        Inox.BagInput.MergeTyped.interpsTypedCheck Re (Inox.BagInput.encodedInterps certificate Re) then
       (linkedWhy encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none

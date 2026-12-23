@@ -78,10 +78,26 @@ def eqTys (ss : List ADTSort) (E : List Id) : List Ty → Bool
   | T :: Ts => eqTy ss E T && eqTys ss E Ts
 end
 
+mutual
+/-- Types whose related values are the same: scalars, tuples and bags of such types, and data
+values of a sort with a custom equality, which the typed relation relates only to themselves. -/
+def idTy (ss : List ADTSort) : Ty → Bool
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
+  | .TupleType Ts => idTys ss Ts
+  | .BagType T => idTy ss T
+  | .ADTType s _ => sortEq ss s
+  | _ => false
+
+def idTys (ss : List ADTSort) : List Ty → Bool
+  | [] => true
+  | T :: Ts => idTy ss T && idTys ss Ts
+end
+
 /-- The fields of every constructor of the sort `s` are of `eqTy` types, given the sorts `E`. -/
 def sortFieldsEq (cs : List Constructor) (ss : List ADTSort) (E : List Id) (s : Id) : Bool :=
     match lookup_sort ss s with
-    | .Ok (.Sort _ tparams _ _) => cs.all fun
+    | .Ok _ => cs.all fun
       | .Constructor _ s' fs => s' != s || (param_types fs).all (eqTy ss E)
     | _ => false
 
@@ -1336,7 +1352,7 @@ theorem eqSorts_ok {cs : List Constructor} {ss : List ADTSort} {s : Id} (h : s �
 types. -/
 theorem ctorTys_eqTys {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List Ty} {c : Id}
     {Fs : List Ty} (hF : ctorTys cs ss s tps c = some Fs) (hs : s ∈ eqSorts cs ss)
-    (ha : sortArity ss s tps = true) (ht : eqTys ss (eqSorts cs ss) tps = true) :
+    (_ha : sortArity ss s tps = true) (ht : eqTys ss (eqSorts cs ss) tps = true) :
     eqTys ss (eqSorts cs ss) Fs = true := by
   have hok := eqSorts_ok hs
   match hk : lookup_ctor cs c, hsr : lookup_sort ss s with
@@ -1349,7 +1365,6 @@ theorem ctorTys_eqTys {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps 
       have := hok _ (lookup_ctor_mem' hk)
       simp only [beq_iff_eq] at hss
       simp only [hss, bne_self_eq_false, Bool.false_or] at this
-      simp only [sortArity, hsr, decide_eq_true_eq] at ha
       exact eqTys_map_esubst (fun _ _ hx => eqTys_mem ht (lookup_zip_ty_mem hx)) _ this
     · cases hF
   | .Ok (.Constructor ..), .Stuck | .Ok (.Constructor ..), .OutOfFuel
@@ -1461,17 +1476,17 @@ theorem ctorTys_foTys {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps 
   | .Ok (.Constructor ..), .Stuck | .Ok (.Constructor ..), .OutOfFuel
   | .Stuck, _ | .OutOfFuel, _ => simp [ctorTys, hk, hsr] at hF
 
-/-- Values of types that are both `eqTy` and first-order hold no sets or maps, so they are their
+/-- Values of types that are both `idTy` and first-order hold no sets or maps, so they are their
 own normal form up to order. -/
 theorem canonP_id {cs : List Constructor} {ss : List ADTSort} : ∀ (s : Nat) (T : Ty) (v : Value),
-    sizeOf v < s → eqTy ss (eqSorts cs ss) T = true → foTy ss (foSorts cs ss) T = true →
+    sizeOf v < s → idTy ss T = true → foTy ss (foSorts cs ss) T = true →
     valTy cs ss T v = true → canonP v = v := by
   intro s
   induction s with
   | zero => intro T v h; omega
   | succ s ih =>
     have hl : ∀ (Ts : List Ty) (xs : List Value), (∀ x ∈ xs, sizeOf x < s) →
-        eqTys ss (eqSorts cs ss) Ts = true → foTys ss (foSorts cs ss) Ts = true →
+        idTys ss Ts = true → foTys ss (foSorts cs ss) Ts = true →
         valTys cs ss Ts xs = true → canonPs xs = xs := by
       intro Ts
       induction Ts with
@@ -1481,7 +1496,7 @@ theorem canonP_id {cs : List Constructor} {ss : List ADTSort} : ∀ (s : Nat) (T
         cases xs with
         | nil => simp [valTys] at hv
         | cons x xs =>
-          simp only [eqTys, foTys, valTys, Bool.and_eq_true] at hE hF hv
+          simp only [idTys, foTys, valTys, Bool.and_eq_true] at hE hF hv
           simp only [canonPs]
           rw [ih U x (hsz x List.mem_cons_self) hE.1 hF.1 hv.1,
             ihs xs (fun z hz => hsz z (List.mem_cons_of_mem _ hz)) hE.2 hF.2 hv.2]
@@ -1490,60 +1505,48 @@ theorem canonP_id {cs : List Constructor} {ss : List ADTSort} : ∀ (s : Nat) (T
     case TupleType Ts =>
       cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
       rename_i xs
-      simp only [eqTy] at hE; simp only [foTy] at hF
+      simp only [idTy] at hE; simp only [foTy] at hF
       simp only [Value.TupleV.sizeOf_spec] at hs
       simp only [canonP]
       rw [hl Ts xs (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hE hF hv]
     case ADTType sn tps =>
-      cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
-      rename_i c t xs
-      split at hv
-      · rename_i Fs hFs
-        have hF' := hF
-        simp only [foTy, Bool.and_eq_true, Bool.not_eq_true'] at hF'
-        simp only [eqTy, hF'.1.1, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at hE
-        simp only [Value.ADTV.sizeOf_spec] at hs
-        simp only [canonP]
-        simp only [Bool.and_eq_true] at hv
-        rw [hl _ xs (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
-          (eqTys_erase (ctorTys_eqTys hFs hE.1.1 hE.1.2 hE.2)) (ctorTys_foTys hFs hF) hv.2]
-      · simp at hv
+      have hF' := hF
+      simp only [foTy, Bool.and_eq_true, Bool.not_eq_true'] at hF'
+      simp only [idTy, hF'.1.1] at hE; cases hE
     all_goals first
-      | (simp [eqTy] at hE; done)
+      | (simp [idTy] at hE; done)
       | (cases v <;> simp_all [valTy, baseV, canonP])
 
 mutual
-/-- At the types of `eqTy`, related values are the same. -/
-theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → eqTy (pSs P) (eqSorts (pCs P) (pSs P)) T = true → b = a
+/-- At the types of `idTy`, related values are the same. -/
+theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → idTy (pSs P) T = true → b = a
   | _, _, _, .base _, _ => rfl
   | _, _, _, .tuple h, hT => by
-    simp only [eqTy] at hT
+    simp only [idTy] at hT
     rw [trl_eq h hT]
-  | _, _, _, .adt hF h heq _, hT => by
-    simp only [eqTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hT
-    rcases hT with hT | ⟨⟨hE, ha⟩, ht⟩
-    · rw [heq hT]
-    · rw [trl_eq h (eqTys_erase (ctorTys_eqTys hF hE ha ht))]
+  | _, _, _, .adt _ _ heq _, hT => by
+    simp only [idTy] at hT
+    rw [heq hT]
   | _, _, _, .bag h, hT => by
-    simp only [eqTy] at hT
+    simp only [idTy] at hT
     rw [trb_eq h hT]
-  | _, _, _, .set _, hT | _, _, _, .map _ _, hT => by simp [eqTy] at hT
-  | _, _, _, .fo .., hT | _, _, _, .clo .., hT => by simp [eqTy] at hT
-  | _, _, _, .prop .., hT => by simp [eqTy] at hT
-  | _, _, _, .refine _, hT => by simp [eqTy] at hT
+  | _, _, _, .set _, hT | _, _, _, .map _ _, hT => by simp [idTy] at hT
+  | _, _, _, .fo .., hT | _, _, _, .clo .., hT => by simp [idTy] at hT
+  | _, _, _, .prop .., hT => by simp [idTy] at hT
+  | _, _, _, .refine _, hT => by simp [idTy] at hT
   | _, _, _, .perm hF ha hb h, hT => by
     rw [← canonP_id _ _ _ (Nat.lt_succ_self _) hT hF ha, ← canonP_id _ _ _ (Nat.lt_succ_self _) hT hF hb,
       h]
 
 theorem trl_eq : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
-    eqTys (pSs P) (eqSorts (pCs P) (pSs P)) Ts = true → ys = xs
+    idTys (pSs P) Ts = true → ys = xs
   | _, _, _, .nil, _ => rfl
   | _, _, _, .cons h t, hT => by
-    simp only [eqTys, Bool.and_eq_true] at hT
+    simp only [idTys, Bool.and_eq_true] at hT
     rw [tr_eq h hT.1, trl_eq t hT.2]
 
 theorem trb_eq : ∀ {T : Ty} {xs ys : List BagEntry}, TRB O P T xs ys →
-    eqTy (pSs P) (eqSorts (pCs P) (pSs P)) T = true → ys = xs
+    idTy (pSs P) T = true → ys = xs
   | _, _, _, .nil, _ => rfl
   | _, _, _, .cons h t, hT => by rw [tr_eq h hT, trb_eq t hT]
 end
