@@ -22,7 +22,7 @@ def skK : SK → LK
   | .bool => .bool
 
 /-- The applications of `apps` have values, which their terms hold, unless a condition holds. -/
-def AppsOk [FunTyping] [FunCodes] (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+def AppsOk [FunTyping] [FunCodes] (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
     (CT : DCodes) (M : SmtModel) (apps : AppWays) : Prop :=
   ∀ tenv ctx bs y as G t k, CtxOk D O Ps K C CT M tenv ctx bs → (G, t, k) ∈ apps tenv ctx y as →
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
@@ -55,7 +55,7 @@ def negsNamed (c : BuildSig) (tenv : List TypeBinding) (ctx : List CVar) (y : Id
 section Sound
 variable [FunTyping] [FunCodes]
 variable {D : List Data} {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
-  {K : Id → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
+  {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
 
 theorem appsOk_nil : AppsOk D O Ps K C CT M fun _ _ _ _ => [] :=
   fun _ _ _ _ _ _ _ _ _ h => absurd h List.not_mem_nil
