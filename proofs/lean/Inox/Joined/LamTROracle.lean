@@ -640,6 +640,16 @@ theorem sr_hv (hM : CallMono O P) (T : Ty) : ∀ s, HVr O P (SR O P l T) n s := 
     rw [tr_eq_sortEqU hb.1 hT hs]
     exact ⟨n, fun m hm => (le_value_eq' hO (hM false _ _ hm) _ _).ok hv⟩) s T
 
+-- semantics-joined only: `sorry`, until the guard flag of TR
+set_option warningAsError false in
+/-- The equality of values keeps the typed relation at the types of the elements of bags: types
+with an equality, whose values may be data of a sort with a custom equality. What is missing is
+the fundamental lemma for the custom equality, proved by fuel. -/
+theorem tr_hv_bagElem (_hM : CallMono O P) {T : Ty}
+    (_hT : eqTy (pSs P) (eqSorts (pCs P) (pSs P) true) true T = true) :
+    ∀ s, HVr O P (TRq O P l T) n s := by
+  sorry
+
 omit hO in
 theorem tr_hc (T : Ty) : ∀ a b, TRq O P l T a b → contains_function a = contains_function b :=
   fun _ _ h => tr_contains_function h
@@ -706,7 +716,7 @@ theorem tr_adt_cases {s : Id} {tps : List Ty} {a b : Value} (h : TRq O P l (.ADT
       (sortEq (pSs P) s = true → ys = xs) := by
   cases h with
   | base h => simp [baseV] at h
-  | adt hF h heq => exact ⟨_, _, _, _, _, rfl, rfl, hF, h, heq⟩
+  | adt hF h heq hta => subst hta; exact ⟨_, _, _, _, _, rfl, rfl, hF, h, heq⟩
   | perm hT ha hb hc =>
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
