@@ -436,7 +436,7 @@ theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : 
     have hx := Link.apps_disp hFO hg
     have h8 := t8 _ hx
     simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
-    have h := hq.2.1 _ hx
+    have h := hq.2.1.1 _ hx
     simp only [hg, Bool.and_eq_true] at h
     have h5 := tysEqB_eq h.2.2
     simp only [List.cons.injEq, and_true] at h5
