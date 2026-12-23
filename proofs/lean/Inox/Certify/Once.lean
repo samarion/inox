@@ -123,6 +123,7 @@ def acceptTable (certificate : Logos.Sexp) : Except String (Checked × List Step
 
 /-- `certifyWhy`, parsing the certificate once and reading its script once with each hint. -/
 def certifyWhyP (certificate : Logos.Sexp) : Option String :=
+  let certificate := shareTuples certificate
   inputSolutionWhyW certificate (acceptTable certificate)
 
 /-- The first of the readings of the script is the plain one (`plainHints`). -/
