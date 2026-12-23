@@ -581,6 +581,21 @@ def steps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : CMap)
 
 /-! ## The steps are sound -/
 
+/-- The definitions of constants keep the typings of their terms. -/
+theorem aliasSteps_sound [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
+    {CT : DCodes} {M : SmtModel} {defs : List (SmtTerm × SmtTerm)} (hdefs : DefsOk M defs)
+    {r : TRef} (hr : RefHold D O P K C CT M r) : GHold D O P K C CT M (aliasSteps defs r) := by
+  intro G r' hm
+  obtain ⟨⟨c, d⟩, hcd, hm⟩ := List.mem_filterMap.mp hm
+  have hd := hdefs _ hcd
+  obtain ⟨bs, hc, v, w, he, h⟩ := hr
+  simp only at hm hd
+  split at hm
+  · next hz => cases hm; exact .inr ⟨bs, hc, v, w, by rw [← he, ← hz]; exact hd, h⟩
+  · split at hm
+    · next hz => cases hm; exact .inr ⟨bs, hc, v, w, by rw [← he, ← hz]; exact hd.symm, h⟩
+    · cases hm
+
 section Sound
 variable [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {fns : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
@@ -1244,15 +1259,7 @@ theorem steps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     GHold D O (.Program fns cs ss is fe ft) K C CT M (steps D cs ss K sc r) := by
   intro G r' hm
   rcases List.mem_append.mp hm with hm | hm
-  · obtain ⟨⟨c, d⟩, hcd, hm⟩ := List.mem_filterMap.mp hm
-    have hd := hdefs _ hcd
-    obtain ⟨bs, hc, v, w, he, h⟩ := hr
-    simp only at hm hd
-    split at hm
-    · next hz => cases hm; exact .inr ⟨bs, hc, v, w, by rw [← he, ← hz]; exact hd, h⟩
-    · split at hm
-      · next hz => cases hm; exact .inr ⟨bs, hc, v, w, by rw [← he, ← hz]; exact hd.symm, h⟩
-      · cases hm
+  · exact aliasSteps_sound hdefs hr G r' hm
   · exact partSteps_sound hO hTW hD hK hty hwf hdefs hdf hfo hKA hr G r' hm
 
 end Sound
