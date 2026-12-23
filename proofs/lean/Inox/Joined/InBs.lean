@@ -144,16 +144,16 @@ theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := b
   unfold truthVarOf
   simp only [truth_inBs]
 
-theorem fkR_inBs (S : LSig) (all : Bool) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) :
+theorem fkR_inBs [ByResults] (S : LSig) (all : Bool) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) :
     fkR S R (L.withInBs bs) all D Sq Γt = fkR S R L all D Sq Γt := rfl
 
-theorem plowIn_inBs : plowIn R r (L.withInBs bs) = plowIn R r L := by
+theorem plowIn_inBs [ByResults] : plowIn R r (L.withInBs bs) = plowIn R r L := by
   funext A c q q'
   unfold plowIn
   simp only [sig_inBs, fkR_inBs]
   rfl
 
-theorem quantProp_inBs : quantProp R r (L.withInBs bs) = quantProp R r L := by
+theorem quantProp_inBs [ByResults] : quantProp R r (L.withInBs bs) = quantProp R r L := by
   funext c e e'
   unfold quantProp
   rw [sig_inBs, plowIn_inBs, lowM_inBs, guardElem_inBs, freeElem_inBs]
