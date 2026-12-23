@@ -9,6 +9,7 @@ import Inox.Joined.AlphaTypes
 import Inox.Subst
 import Inox.Joined.PropKinds
 import Inox.Joined.FalseProps
+import Inox.Joined.DropGuards
 import Inox.Joined.TruthVars
 import Inox.Truth
 import Inox.Lowered.Conjuncts
@@ -6411,6 +6412,18 @@ def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr →
     Bool :=
   (List.range (max 1 (guardDepth 101 q'))).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
 
+/-- The conditions of the assumptions anywhere in the expression `q'` of the query, outside its
+binders, that `typedAsm` says hold. -/
+def heldConds (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (q' : Expr) : List Expr :=
+  (asmConds 100 q').filter fun e => typedAsm R L Γs (iteTrue e)
+
+/-- The expression `q'` of the query, which has no equality of function values, is accepted by `ok`
+without its assumptions of typings of the variables (`heldConds`), wherever they are. -/
+def droppedOk (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool)
+    (q' : Expr) : Bool :=
+  let gs := heldConds R L Γs q'
+  !gs.isEmpty && !Inox.Bridge.hasFnEq (dataOf r) (sigsR r) Γs (dropG gs 100 q') && ok (dropG gs 100 q')
+
 /-- The literal `true`, which the query has under the typing of a variable that nothing else in it
 mentions. -/
 def trueLit : Expr → Bool
@@ -6421,7 +6434,7 @@ def trueLit : Expr → Bool
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
 a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition (`plowOk`), what
 follows from the truth of a quantifier (`truthDefOk`), or the conjunct that the constraints are lowered to under
-assumptions of the typings of the variables (`typedAsmsOk`, `strippedOk`), or a conjunct that a
+assumptions of the typings of the variables (`typedAsmsOk`, `strippedOk`, `droppedOk`), or a conjunct that a
 constraint entails, what a proposition is lowered to or `true`, under such assumptions. -/
 def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let S := L.sig R
@@ -6438,7 +6451,7 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
     let ok := fun b => trueLit b || lowerOkW R r L (lowM R r L) b || (R.finals.any fun q =>
       holdsCheck S (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q
         (lamSub L b)) || plowOk R r L b
-    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q')
+    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')
 
 /-- Whether a table of the link `L` names the function `g`: the graph of the link model
 (`appGraph`) answers the calls of no other function. -/
