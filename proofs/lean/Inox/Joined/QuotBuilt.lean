@@ -1,0 +1,176 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Quotient.Built
+import Inox.Joined.QuotLink
+
+/-!
+# The bodies of functions on values of quotients that are built in place
+
+The solver unfolds a call on a value of a quotient that is built from a representation with this
+representation for the reads of the parameter. `BuiltChosen` (`Inox/Quotient/Built.lean`) says that the
+body of the function has the same results then, where the body has variables of their own for these
+reads. `readNamed` checks that such a body is that of the function, and `body_readNamed` says that it has the
+value of the body where the variables are what the reads give.
+-/
+
+namespace Inox.Joined
+open Inox.Semantics Inox.Bridge Inox.Lowered
+open Inox.Quotient (Built BuiltChosen ReadAs classGraph readGraph readChosen readFn readRep funs TypedArgs SameV)
+
+/-- The reads `(z, x, g)` of the parameters `x`, each with the type arguments of its call. -/
+abbrev NamedReads := List ((Id × Id × Id) × List Ty)
+
+/-- `e` where each variable `z` of `rs` is the call `(g x)` that it stands for. -/
+def readNamed : NamedReads → Expr → Option Expr
+  | [], e => some e
+  | ((z, x, g), tps) :: rs, e =>
+    (Inox.Simplified.subst z (.FunctionInvocation g tps [.Variable x]) 1000 e).bind (readNamed rs)
+
+/-- The variables of the reads are none of the parameters. -/
+def readsApart (rs : NamedReads) : Bool := rs.all fun r => rs.all fun r' => r.1.1 != r'.1.2.1
+
+section
+variable {Gs : Graph} {O : Oracle} {P : Program}
+
+/-- The body with variables for its reads has the value of the body with the reads, where the variables
+have the values that the graph answers these with. -/
+theorem body_readNamed {n : Int} {tys : List TypeBinding} : ∀ {rs : NamedReads} {ls : List Value}
+    {bs : List Binding} {e e' : Expr}, readNamed rs e = some e' →
+    (∀ r ∈ rs, ∀ r' ∈ rs, r.1.1 ≠ r'.1.2.1) →
+    List.Forall₂ (fun r l => ∃ v h, lookup_var bs r.1.2.1 = .Ok v ∧ Gs r.1.2.2 = some h ∧
+      h [v] = .Ok l) rs ls →
+    ∀ {bl : List Binding}, bind_all (rs.map (·.1.1)) ls = .Ok bl →
+      feval Gs O P n (.Env tys (bl ++ bs)) e = feval Gs O P n (.Env tys bs) e'
+  | [], _, _, _, _, h, _, hr, _, hb => by
+    cases hr
+    cases h
+    rw [List.map_nil, bind_all] at hb
+    cases hb
+    rfl
+  | ((z, x, g), tps) :: rs, _, bs, e, e', h, ha, hr, bl, hb => by
+    cases hr with
+    | @cons _ l _ ls h1 h2 =>
+    obtain ⟨v, a, hx, hg, hl⟩ := h1
+    simp only [readNamed, Option.bind_eq_some_iff] at h
+    obtain ⟨e1, he, h⟩ := h
+    rw [List.map_cons, bind_all] at hb
+    split at hb <;> cases hb
+    next bl' hb' =>
+    rw [← body_readNamed h (fun r hr r' hr' => ha r (.tail _ hr) r' (.tail _ hr')) h2 hb']
+    have hx' : lookup_var (bl' ++ bs) x = .Ok v := by
+      have hz : ∀ y ∈ rs.map (·.1.1), y ≠ x := fun y hy => by
+        obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hy
+        exact ha r (.tail _ hr) _ (.head _)
+      clear h h2 he ha
+      generalize rs.map (·.1.1) = zs at hb' hz
+      induction zs generalizing ls bl' with
+      | nil => cases ls <;> simp [bind_all] at hb'; subst hb'; exact hx
+      | cons y zs ih =>
+        cases ls with
+        | nil => simp [bind_all] at hb'
+        | cons u us =>
+          rw [bind_all] at hb'
+          split at hb' <;> cases hb'
+          next bl2 hb2 =>
+          rw [List.cons_append, lookup_var, dite_eq_right (fun e => hz y (.head _) e.symm)]
+          exact ih hb2 fun w hw => hz w (.tail _ hw)
+    refine Inox.Simplified.subst_eval (env := .Env tys (bl' ++ bs)) ?_ 1000 e e1 he
+    rw [fevalA]
+    simp [feval_listA, fevalA, env_vars, hx', fcallA, hg, hl]
+
+end
+
+section
+variable {Gs G : Graph} [Gs.Unfolds] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
+  {Cd : Vals} {CT : DCodes}
+
+/-- An expression that a link without function values lowers has in the query the lowering of its value. -/
+theorem LinkLowers.expr (H : LinkLowers Gs G O Ps P S) (hO : O.Sound) (hTW : O.TypingWF Ps)
+    (hsrc : Source Gs G O Ps P S C Cd CT) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
+    {e e' : Expr} {k : LK} (h : Lowers (S.at Θ) Γ e e' k) {B : Int} {env env' : Env}
+    (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (hT : TyOk O Θ env) {n : Int} {v : Value}
+    (hv : feval Gs O Ps n env e = .Ok v) :
+    Has S.kinds Cd k v ∧ ∃ v' B', VK S.cmap C k v v' CT ∧
+      ∀ m, B' ≤ m → feval G O P m env' e' = .Ok v' := by
+  have hS := H.first
+  obtain ⟨h0, v', h1, B', -, h2⟩ := lowers_eval hO hTW H.funs H.ctors H.none hsrc
+    (fun g _ _ h => by rw [hS.apps] at h; cases h)
+    (fun f _ _ h => by rw [hS.unints] at h; cases h)
+    (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
+    (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
+    ⟨fun c _ _ _ h => (by obtain ⟨_, _, h, -⟩ := h; rw [hS.lams] at h; cases h),
+      fun t k h => (by rw [hS.valKinds] at h; cases h)⟩
+    H.inl
+    (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
+    ⟨fun g _ h => (by rw [hS.merges] at h; cases h), fun g h => (by rw [hS.consts] at h; cases h),
+      fun g _ h => (by rw [hS.fps] at h; cases h)⟩
+    (fun h => absurd hS.urefs h)
+    (fun hp => ⟨H.part hp, fun g _ _ h => (by rw [hS.apps] at h; cases h),
+      fun f _ _ h => (by rw [hS.unints] at h; cases h),
+      fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
+      fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
+    n.toNat h B env env' hE hT n (Int.self_le_toNat n) v hv
+  exact ⟨h0, v', max n B', h1, fun m hm => h2 m hm⟩
+
+end
+
+section
+variable {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
+  {Rep : Id → List Ty → Value → Prop} {ch : Value → Value} {A : Id → Option (List Ty)} {G : Graph}
+  [G.Unfolds] {Bs : List Built}
+
+/-- **The solver may read any member of the classes of the arguments of a function that `BuiltChosen`
+has**: where a call has a value, the lowering of its body has the lowering of this value, with the
+lowerings of any members for the variables of the reads. -/
+theorem built_lowered (hO : O.Sound) (hTW : O.TypingWF Ps) (H : LinkLowers (classGraph O Ps ch A) G O Ps P S)
+    (hsrc : Source (classGraph O Ps ch A) G O Ps P S C Cd CT)
+    (hB : BuiltChosen O Ps Rep ch A Bs) {B : Built} (hm : B ∈ Bs) {rs : NamedReads}
+    (hrs : rs.map (·.1) = B.reads) {tparams params : List Id} {pts : List Ty} {r : Ty}
+    {body : Expr} (hlk : lookup_fun (funs Ps) B.fn = .Ok (.FunDef B.fn tparams params pts r body))
+    (hb : readNamed rs B.body = some body) (hap : ∀ r ∈ rs, ∀ r' ∈ rs, r.1.1 ≠ r'.1.2.1)
+    (hG : classGraph O Ps ch A B.fn = none) {vs : List Value} {bs : List Binding}
+    (hvs : TypedArgs O Ps B.fn B.targs [] vs) (hbs : bind_all params vs = .Ok bs)
+    (hrd : ∀ r ∈ B.reads, ∀ v sel, lookup_var bs r.2.1 = .Ok v → readFn Ps r.2.2 = some sel →
+      ∃ l, readRep Ps sel v = .Ok l)
+    {ms : List (Value × Value)}
+    (hms : List.Forall₂ (fun r p => ReadAs O Ps Rep ch bs r p.1 p.2) B.reads ms) {bl bm : List Binding}
+    (hbl : bind_all (B.reads.map (·.1) ++ params) (ms.map (·.1) ++ vs) = .Ok bl)
+    (hbm : bind_all (B.reads.map (·.1) ++ params) (ms.map (·.2) ++ vs) = .Ok bm)
+    {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e' : Expr} {k : LK}
+    (hl : Lowers (S.at Θ) Γ B.body e' k) {N : Int} {env' : Env}
+    (hE : EnvOk G O P S.cmap C S.kinds Cd N Γ (.Env (bind_types tparams B.targs []) bm) env' CT)
+    (hT : TyOk O Θ (.Env (bind_types tparams B.targs []) bm)) {n : Int} {v : Value}
+    (hv : fcall (classGraph O Ps ch A) O Ps n B.fn B.targs [] vs = .Ok v) :
+    ∃ w w' m, SameV O Ps v w ∧ Has S.kinds Cd k w ∧ VK S.cmap C k w w' CT ∧
+      ∀ m', m ≤ m' → feval G O P m' env' e' = .Ok w' := by
+  have hf : FunIn B.fn tparams params body Ps := by
+    cases Ps
+    exact ⟨_, _, hlk⟩
+  obtain ⟨-, bs1, hbs1, h1⟩ := fcall_inv hG hf hv
+  cases hbs1.symm.trans hbs
+  -- the body with the representations of the chosen members for the variables of its reads
+  have hlen : (B.reads.map (·.1)).length = (ms.map (·.1)).length := by
+    simp [hms.length_eq]
+  obtain ⟨bz, hbz⟩ := Inox.Joined.bind_all_ok hlen
+  cases (Inox.Steps.bind_all_append hbz hbs).symm.trans hbl
+  have hread : List.Forall₂ (fun (r : (Id × Id × Id) × List Ty) l => ∃ v h, lookup_var bs r.1.2.1 = .Ok v ∧
+      classGraph O Ps ch A r.1.2.2 = some h ∧ h [v] = .Ok l) rs (ms.map (·.1)) := by
+    rw [List.forall₂_map_right_iff]
+    rw [← hrs, List.forall₂_map_left_iff] at hms
+    refine hms.imp_mem fun r p hr _ h => ?_
+    obtain ⟨c, θ, x, g, sel, h2, -, h3, h4, -⟩ := h
+    obtain ⟨l0, hl0⟩ := hrd r.1 (hrs ▸ List.mem_map_of_mem hr) _ sel h2 h3
+    refine ⟨_, readChosen Ps ch sel, h2, by simp [classGraph, readGraph, h3], ?_⟩
+    simp only [readChosen, hl0, h4]
+  have h5 := body_readNamed (O := O) (P := Ps) (n := n - 1) (tys := bind_types tparams B.targs []) hb hap
+    hread (bl := bz) (by rw [← hbz, ← hrs, List.map_map]; rfl)
+  rw [← h5] at h1
+  -- and with those of any others
+  obtain ⟨g1, tp1, pr1, pt1, r1, b1, hk1, -, hB1⟩ := hB B hm
+  cases hk1.symm.trans hlk
+  obtain ⟨m, w, h6, h7⟩ := (hB1 vs bs hvs (fun v _ => within_all v) hbs ms hms _ bm hbl hbm).1 _ v h1
+  obtain ⟨h8, w', N', h9, h10⟩ := H.expr hO hTW hsrc hl hE hT h6
+  exact ⟨w, w', N', h7, h8, h9, h10⟩
+
+end
+
+end Inox.Joined
