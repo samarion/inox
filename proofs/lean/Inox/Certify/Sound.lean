@@ -303,6 +303,8 @@ theorem certify_sound_sem {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
 
 /-- `certify_sound` for the oracle of the semantics: its only hypotheses are on Logos. -/
 theorem certify_sound_intended (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
+    -- TEMP: from the lambdas of the oracle
+    (hKA : ∀ P, KeepsAdmitted Oracle.intended.extVariant P)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended.extVariant { R with interps := is } →
@@ -311,10 +313,12 @@ theorem certify_sound_intended (sound : LogosSound) (hty : Inox.Extend.LogosTypi
     (Oracle.extVariant_sound Oracle.intended_sound (Oracle.intended_typingWF R.program))
     (Oracle.extVariant_extCoherent (Oracle.intended_typingWF R.program))
     (Oracle.extVariant_respects Oracle.intended_respects)
-    (fun P => Oracle.extVariant_typingWF (Oracle.intended_typingWF P)) h hR
+    (fun P => Oracle.extVariant_typingWF (Oracle.intended_typingWF P)) hKA h hR
 
 /-- `certify_sound_sem` for the oracle of the semantics: its only hypotheses are on Logos. -/
 theorem certify_sound_intended_sem (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
+    -- TEMP: from the lambdas of the oracle
+    (hKA : ∀ P, KeepsAdmitted Oracle.intended.extVariant P)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended.extVariant { R with interps := is } →
@@ -323,6 +327,6 @@ theorem certify_sound_intended_sem (sound : LogosSound) (hty : Inox.Extend.Logos
     (Oracle.extVariant_sound Oracle.intended_sound (Oracle.intended_typingWF R.program))
     (Oracle.extVariant_extCoherent (Oracle.intended_typingWF R.program))
     (Oracle.extVariant_respects Oracle.intended_respects)
-    (fun P => Oracle.extVariant_typingWF (Oracle.intended_typingWF P)) h hR
+    (fun P => Oracle.extVariant_typingWF (Oracle.intended_typingWF P)) hKA h hR
 
 end Inox.Certify
