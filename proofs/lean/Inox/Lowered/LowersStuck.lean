@@ -3269,7 +3269,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
       simp only [peelK, peel, fevalA, feval_listA, ey f' (by omega),
         tuple_stuck.mp (peelK_stuck (hm f' (by omega)))]
     · cases hs
-  case unintT f c g ks k0 tps θ tps' tpc es es' hu ht hg ha iha =>
+  case unintT f c g ks k0 tps θ tps' tpc es es' hu ht hte hg ha iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
     obtain ⟨gc, wc, hgc, hgcv, hUS⟩ := hUnTS f θ c g hu
     have ey : ∀ f', 0 < f' → feval G O P f' env' (.FunctionInvocation c tpc []) = .Ok wc := by
@@ -3284,7 +3284,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
       have hvsC := (Inox.FMono.le_eval_list (A' := asmC noGraph O Ps) (fun a _ =>
         Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
       have hu' : unintEvalAt O Ps fuel f θ vs = .Stuck := by
-        rw [← feval_unintAt (by rw [tysAt_resolve hO hTy ht, tysAt_erase ht]) hvsC]; exact hsC
+        rw [← feval_unintAt (by rw [tysAt_resolve hO hTy ht, hte]) hvsC]; exact hsC
       have hUS' := hUS fuel vs hu'
       obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
         (both n ha).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])

@@ -562,7 +562,7 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
     intro tps h
     rcases hu : S.unintAt f tps with _ | ⟨c, g⟩ <;> rw [hu] at h
     · cases h
-    · obtain ⟨θ, hu, ht⟩ := unintAt_spec hu
+    · obtain ⟨θ, hu, ht, hte⟩ := unintAt_spec hu
       simp only at h
       rcases hg : S.apps g with _ | ⟨ks, k0⟩ <;> rw [hg] at h
       · cases h
@@ -570,7 +570,7 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
         obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
         simp only [Prod.mk.injEq] at he
         obtain ⟨rfl, rfl⟩ := he
-        exact .unintT hu ht hg (argsAt_lowers hrec hes)
+        exact .unintT hu ht hte hg (argsAt_lowers hrec hes)
   cases tps with
   | nil =>
     simp only [lowerUnint] at h

@@ -943,17 +943,17 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
         | none => none
     | _, _ => none
   -- the instances of these functions: those that the calls are matched at, whose type arguments are
-  -- of `argTys`, unless the types of the parameters of the function of Logos give others, and those
-  -- that only these types give. The first instance of a function has its name.
+  -- of `argTys`, with their refinements, and those that only the types of the parameters of the
+  -- function of Logos give. The first instance of a function has its name.
   let named {α : Type} (l : List (Id × List Ty × α)) (tag : α → Id) : List (Id × Id × List Ty × α) :=
     l.foldl (fun acc (f, θ, a) =>
       if acc.any fun (_, f0, θ0, _) => f0 == f && tysEqB θ0 θ then acc
       else acc ++ [(if acc.any (·.2.1 == f) then f ++ "@" ++ tag a else f, f, θ, a)]) []
   let fis : List (Id × Id × List Ty × Id) := named (N.funs.eraseDups.filterMap fun (f, g) =>
     let at? := (N.finsts.find? fun (f0, tps, g0) =>
-      f0 == f && g0 == g && !tps.isEmpty && argTys tps).map fun p => erase_all p.2.1
-    match θf.find? fun (p : (Id × Id) × List Ty) => p.1 == (f, g), at? with
-    | some (_, θ), _ | none, some θ => some (f, θ, g)
+      f0 == f && g0 == g && !tps.isEmpty && argTys tps).map (·.2.1)
+    match at?, θf.find? fun (p : (Id × Id) × List Ty) => p.1 == (f, g) with
+    | some θ, _ | none, some (_, θ) => some (f, θ, g)
     | none, none => none) id
   let uis : List (Id × Id × List Ty × Id × Id) := named (N.unints.eraseDups.filterMap fun (f, c) =>
     match N.uinsts.find? fun (f0, tps, c0, _) =>
@@ -1707,13 +1707,13 @@ def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
     if ks.length != pts.length then (ks, k) else
     let σ := fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a
     let atFn : LK → Ty → LK := fun k T => match k, T with
-      | .any, .FunctionType As B =>
-        let T := esubst σ (.FunctionType As B)
-        match fnTyGraph L.fg T with
-        | some h => .fn h As.length
-        | none => match fnTyGraph (L.cg R) T with
-          | some h => .code h
-          | none => k
+      | .any, .FunctionType _ _ | .any, .TypeParameter _ => match esubst σ T with
+        | .FunctionType As B => match fnTyGraph L.fg (.FunctionType As B) with
+          | some h => .fn h As.length
+          | none => match fnTyGraph (L.cg R) (.FunctionType As B) with
+            | some h => .code h
+            | none => k
+        | _ => k
       | _, _ => k
     let atData : LK → Ty → LK := fun k T =>
       match k, baseTy (tyAt (tps.zip ((L.θs.lookup f).getD [])) (baseTy T)) with

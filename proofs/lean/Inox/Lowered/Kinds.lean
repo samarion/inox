@@ -195,12 +195,16 @@ def closedTy : Ty → Bool
   | .FunctionType ts u => closedTys ts && closedTy u
   | .ADTType _ ts => closedTys ts
   | .RefinementType _ u _ => closedTy u
-  | .PiType _ _ | .SigmaType _ _ => false
+  | .PiType ps u | .SigmaType ps u => closedPs ps && closedTy u
   | _ => true
 /-- `closedTy` of each type. -/
 def closedTys : List Ty → Bool
   | [] => true
   | t :: ts => closedTy t && closedTys ts
+/-- `closedTy` of the type of each parameter. -/
+def closedPs : List Param → Bool
+  | [] => true
+  | .Param _ t :: ps => closedTy t && closedPs ps
 end
 
 mutual
@@ -221,8 +225,9 @@ theorem resolve_closed {O : Oracle} (hO : O.Sound) (tenv : List TypeBinding) :
     rw [hO.resolve]; dsimp only; simp only [closedTy] at h; rw [resolve_all_closed hO tenv h]
   | .RefinementType _ u _, h => by
     rw [hO.resolve]; dsimp only; simp only [closedTy] at h; rw [resolve_closed hO tenv h]
-  | .PiType _ _, h => by simp [closedTy] at h
-  | .SigmaType _ _, h => by simp [closedTy] at h
+  | .PiType ps u, h | .SigmaType ps u, h => by
+    rw [hO.resolve]; dsimp only; simp only [closedTy, Bool.and_eq_true] at h
+    rw [resolve_params_closed hO tenv h.1, resolve_closed hO tenv h.2]
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => by
     rw [hO.resolve]
@@ -232,6 +237,13 @@ theorem resolve_all_closed {O : Oracle} (hO : O.Sound) (tenv : List TypeBinding)
   | t :: ts, h => by
     simp only [closedTys, Bool.and_eq_true] at h
     rw [hO.resolve_all]; dsimp only; rw [resolve_closed hO tenv h.1, resolve_all_closed hO tenv h.2]
+theorem resolve_params_closed {O : Oracle} (hO : O.Sound) (tenv : List TypeBinding) :
+    ∀ {ps : List Param}, closedPs ps = true → O.resolve_params tenv ps = ps
+  | [], _ => by rw [hO.resolve_params]
+  | .Param _ t :: ps, h => by
+    simp only [closedPs, Bool.and_eq_true] at h
+    rw [hO.resolve_params]; dsimp only
+    rw [resolve_closed hO tenv h.1, resolve_params_closed hO tenv h.2]
 end
 
 mutual
@@ -245,11 +257,17 @@ def instTy (Θ : List (Id × Ty)) : Ty → Ty
   | .FunctionType ts u => .FunctionType (instTys Θ ts) (instTy Θ u)
   | .ADTType c ts => .ADTType c (instTys Θ ts)
   | .RefinementType x u p => .RefinementType x (instTy Θ u) p
+  | .PiType ps u => .PiType (instPs Θ ps) (instTy Θ u)
+  | .SigmaType ps u => .SigmaType (instPs Θ ps) (instTy Θ u)
   | T => T
 /-- `instTy` of each type. -/
 def instTys (Θ : List (Id × Ty)) : List Ty → List Ty
   | [] => []
   | t :: ts => instTy Θ t :: instTys Θ ts
+/-- `instTy` of the type of each parameter. -/
+def instPs (Θ : List (Id × Ty)) : List Param → List Param
+  | [] => []
+  | .Param x t :: ps => .Param x (instTy Θ t) :: instPs Θ ps
 end
 
 mutual
@@ -283,8 +301,9 @@ theorem resolve_instTy {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {tenv 
   | .RefinementType _ u _, h => by
     simp only [instTy, closedTy] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_instTy hO hT h]
-  | .PiType _ _, h => by simp [instTy, closedTy] at h
-  | .SigmaType _ _, h => by simp [instTy, closedTy] at h
+  | .PiType ps u, h | .SigmaType ps u, h => by
+    simp only [instTy, closedTy, Bool.and_eq_true] at h ⊢
+    rw [hO.resolve]; dsimp only; rw [resolve_params_instPs hO hT h.1, resolve_instTy hO hT h.2]
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => by
     rw [hO.resolve]; simp only [instTy]
@@ -297,6 +316,15 @@ theorem resolve_all_instTys {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)}
     simp only [instTys, closedTys, Bool.and_eq_true] at h ⊢
     rw [hO.resolve_all]; dsimp only
     rw [resolve_instTy hO hT h.1, resolve_all_instTys hO hT h.2]
+theorem resolve_params_instPs {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)}
+    {tenv : List TypeBinding}
+    (hT : ∀ a u, Θ.lookup a = some u → O.resolve tenv (.TypeParameter a) = u) :
+    ∀ {ps : List Param}, closedPs (instPs Θ ps) = true → O.resolve_params tenv ps = instPs Θ ps
+  | [], _ => by rw [hO.resolve_params]; rfl
+  | .Param _ t :: ps, h => by
+    simp only [instPs, closedPs, Bool.and_eq_true] at h ⊢
+    rw [hO.resolve_params]; dsimp only
+    rw [resolve_instTy hO hT h.1, resolve_params_instPs hO hT h.2]
 end
 
 /-- The erasure of the type `T` where it is closed, at which collections are stored. -/
@@ -1381,10 +1409,10 @@ theorem tysAt_nil : ∀ ts : List Ty, tysAt [] ts = ts
   | t :: ts => by simp only [tysAt, tyAt_nil t, tysAt_nil ts]
 end
 
-/-- The type arguments `tps` are the types `θ`, closed and without refinements, where the type
-parameters have the types `Θ`. -/
+/-- The type arguments `tps` are the types `θ`, closed, where the type parameters have the types
+`Θ`. -/
 def TysAt (Θ : List (Id × Ty)) (tps θ : List Ty) : Prop :=
-  tps.map (tyAt Θ) = θ ∧ closedTys θ = true ∧ erase_all θ = θ
+  tps.map (tyAt Θ) = θ ∧ closedTys θ = true
 
 /-- The type parameters have the types `Θ` in the type environment of `env`. -/
 def TyOk (O : Oracle) (Θ : List (Id × Ty)) (env : Env) : Prop :=
@@ -1452,12 +1480,8 @@ theorem resolve_all_tyAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env
 theorem tysAt_resolve {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
     (hT : TyOk O Θ env) {tps θ : List Ty} (h : TysAt Θ tps θ) :
     O.resolve_all (env_types env) tps = θ := by
-  obtain ⟨rfl, hc, -⟩ := h
+  obtain ⟨rfl, hc⟩ := h
   exact resolve_all_tyAt hO hT hc
-
-/-- Type arguments of their types erase to them. -/
-theorem tysAt_erase {Θ : List (Id × Ty)} {tps θ : List Ty} (h : TysAt Θ tps θ) :
-    erase_all θ = θ := h.2.2
 
 /-- The type parameters of a function, where its type arguments resolve to `θ`, have the types
 of `θ` in the type environment of its body. -/
@@ -2610,12 +2634,12 @@ theorem tysEqB_eq {Ts Ts' : List Ty} (h : tysEqB Ts Ts' = true) : Ts = Ts' :=
 
 /-- `TysAt`, as a check. -/
 def tysAtB (Θ : List (Id × Ty)) (tps θ : List Ty) : Bool :=
-  tysEqB (tps.map (tyAt Θ)) θ && closedTys θ && tysEqB (erase_all θ) θ
+  tysEqB (tps.map (tyAt Θ)) θ && closedTys θ
 
 theorem tysAt_of {Θ : List (Id × Ty)} {tps θ : List Ty} (h : tysAtB Θ tps θ = true) :
     TysAt Θ tps θ := by
   simp only [tysAtB, Bool.and_eq_true] at h
-  exact ⟨tysEqB_eq h.1.1, h.1.2, tysEqB_eq h.2⟩
+  exact ⟨tysEqB_eq h.1, h.2⟩
 
 /-- The constructions of `c` with the type arguments `tps` are lowered to those of `c'`: at all type
 arguments, or at those that `tps` are where the type parameters have the types of `S.tenv`. -/
@@ -2682,15 +2706,21 @@ theorem funAt_spec {S : LSig} {f : Id} {tps : List Ty} {r : Id × List LK × LK}
     · cases h
 
 /-- The functions of `S.unintsT` that the calls of the uninterpreted function `f` with the type
-arguments `tps` are lowered to calls of. -/
+arguments `tps`, which have no refinements at the instance, are lowered to calls of. -/
 def LSig.unintAt (S : LSig) (f : Id) (tps : List Ty) : Option (Id × Id) :=
-  if tysAtB S.tenv tps (tps.map (tyAt S.tenv)) then S.unintsT f (tps.map (tyAt S.tenv)) else none
+  if tysAtB S.tenv tps (tps.map (tyAt S.tenv)) &&
+      tysEqB (erase_all (tps.map (tyAt S.tenv))) (tps.map (tyAt S.tenv)) then
+    S.unintsT f (tps.map (tyAt S.tenv))
+  else none
 
 theorem unintAt_spec {S : LSig} {f : Id} {tps : List Ty} {r : Id × Id}
-    (h : S.unintAt f tps = some r) : ∃ θ, S.unintsT f θ = some r ∧ TysAt S.tenv tps θ := by
+    (h : S.unintAt f tps = some r) : ∃ θ, S.unintsT f θ = some r ∧ TysAt S.tenv tps θ ∧
+      erase_all θ = θ := by
   unfold LSig.unintAt at h
   split at h
-  · next hc => exact ⟨_, h, tysAt_of hc⟩
+  · next hc =>
+    simp only [Bool.and_eq_true] at hc
+    exact ⟨_, h, tysAt_of hc.1, tysEqB_eq hc.2⟩
   · cases h
 
 /-- The operations whose operands are matched position by position, by a tag. -/

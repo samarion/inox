@@ -1668,7 +1668,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   and the arguments. -/
   | unintT {Γ : Id → Option (Expr × LK)} {f c g : Id} {ks : List LK} {k : LK}
       {tps θ tps' tpc : List Ty} {es es' : List Expr} (hu : S.unintsT f θ = some (c, g))
-      (ht : TysAt S.tenv tps θ) (hg : S.apps g = some (ks, k))
+      (ht : TysAt S.tenv tps θ) (hte : erase_all θ = θ) (hg : S.apps g = some (ks, k))
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.UninterpretedCall f tps es)
         (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es')) k
