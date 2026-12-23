@@ -210,7 +210,7 @@ abbrev entryCtx (O : Oracle) (tys : List TypeBinding) (ctx : List Param) : List 
 
 /-- The type that the check gives the body `b` of a closure, with its parameters `ps` and the captured
 values at the types of `c`. -/
-abbrev bodyTy (O : Oracle) (P : Program) (gt : List Instance) (ps : List Param) (b : Expr)
+noncomputable abbrev bodyTy (O : Oracle) (P : Program) (gt : List Instance) (ps : List Param) (b : Expr)
     (tys : List TypeBinding) (c : List Param) : Option Ty :=
   type_of P gt (env_subst O tys) (append_params (zip_params (param_ids ps)
     (erase_all (subst_types (env_subst O tys) (param_types ps)))) c) b
