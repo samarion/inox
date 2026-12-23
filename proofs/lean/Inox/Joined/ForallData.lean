@@ -122,7 +122,7 @@ theorem envOk_forallsV {K : CMap} {T : Id → List Ty → Option (Id × List LK)
 theorem upOk_sub {up : Value → Value} {M M' : List (Id × List Ty × Id)}
     (h : UpOk G O Ps P S C Cd up M CT) (hs : ∀ m ∈ M', m ∈ M) : UpOk G O Ps P S C Cd up M' CT :=
   ⟨h.prim, fun v' s Ts s' E E' hm => h.data v' s Ts s' E E' (hs _ hm), h.wrap, h.tuple, h.total,
-    h.guarded, h.code⟩
+    h.guarded, h.inv, h.shapes, h.code⟩
 
 /-- The typing of a value `w` of the query at the type that `leafTy` has for the type `T` of the
 input has an answer, and `w` is lowered from a value of `T` where it is of that type. -/
@@ -328,7 +328,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O P
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
     (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) :
     DataTruthSound Gs S M Γ O Ps env G P env' := by
-  intro qs b qs' ks b' hD hnr hb fuel ht
+  intro qs b qs' ks b' hD hb fuel ht
   cases env with
   | Env tys vars =>
   cases env' with

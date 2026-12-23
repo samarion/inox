@@ -1045,14 +1045,12 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | none => none
     | none => none
   | .Forall ps b =>
-    if S.urefs.isEmpty then
-      match primKs S.tenv ps (renameParams S.tenv ps (param_ids ps)) with
-      | some ks =>
-        (atK (rec (forallsCtx Γ (param_ids ps)
-            (param_ids (renameParams S.tenv ps (param_ids ps))) ks) b) (propK b)).map
-          fun b' => (.Forall (renameParams S.tenv ps (param_ids ps)) b', .any)
-      | none => none
-    else none
+    match primKs S.tenv ps (renameParams S.tenv ps (param_ids ps)) with
+    | some ks =>
+      (atK (rec (forallsCtx Γ (param_ids ps)
+          (param_ids (renameParams S.tenv ps (param_ids ps))) ks) b) (propK b)).map
+        fun b' => (.Forall (renameParams S.tenv ps (param_ids ps)) b', .any)
+    | none => none
   | .PropAssume p a => do
     let p' ← if S.propAsm then atK (rec Γ p) (propK p) else none
     let (a', k) ← rec Γ a

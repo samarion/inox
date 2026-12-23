@@ -317,9 +317,8 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O P
   simp only [lowerForallG] at hq
   split at hq
   case isFalse => cases hq
-  case isTrue hc =>
-  simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
-  obtain ⟨hNR, hS0⟩ := hc
+  case isTrue hS0 =>
+  simp only [List.isEmpty_iff] at hS0
   replace hS0 : FreeTs S.tenv := by rw [hS0]; exact freeTs_nil
   split at hq
   case h_2 => cases hq
@@ -372,16 +371,16 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O P
     · next bs hbs =>
       obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hm
       have hEx := envOk_forallsV hΓ hDV hbs hbs'
-      obtain ⟨hh, v', rv, hm2⟩ :=
-        lowers_eval0U hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0
-          hNR m.toNat (lowerBody_lowers hb') B _ _ hEx (by envty) m
+      obtain ⟨hh, v', rv, B', -, hm2⟩ :=
+        lowers_eval0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0
+          m.toNat (lowerBody_lowers hb') B _ _ hEx (by envty) m
           (Int.self_le_toNat m) _ hev
       obtain rfl := vt_prim_bool hh hvt
       rw [vk_primLike_eq rfl rv] at hm2
-      refine ⟨max (max m 0 + 2) B, ?_⟩
+      refine ⟨max 1 (max m B'), ?_⟩
       simp only [ftinstanceA, hbs']
       exact Inox.FMono.ftruth_of_bool (underGuards_true (hall ▸ hge _ (by omega))
-        (hm2 _ (le_refl _)))
+        (hm2 _ (le_max_right _ _)))
     · cases hm
     · cases hm
 

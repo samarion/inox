@@ -5,6 +5,7 @@ public import Inox.Joined.FreeCalls
 public import Inox.Joined.Structural
 public import Inox.Rules.StepCalls
 public import Inox.Reached.CondAlls
+public import Inox.Joined.BodyRuns
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -27,8 +28,9 @@ function values at arguments of the types of their parameters also have values (
 with them the calls of the functions of the query that only forward to an uninterpreted function.
 The intended model answers the calls of the typing symbols, and the codes of the uninterpreted
 functions are its constants (`modelCalls`). A function that recurses on a part of an argument, such as
-one that reads a list to its end, has values at all arguments (`structCalls`). The functions that no equation defines have the bodies that
-the link gives them (`freeCalls`). `totalK` starts with these and alternates the others,
+one that reads a list to its end, has values at all arguments (`structCalls`), whether an equation
+defines it or not (`callDefs`). The functions that no equation defines have the bodies that the link
+gives them (`freeCalls`). `totalK` starts with these and alternates the others,
 for the calls that the script and the bodies of the functions name, their assumptions included
 (`totalCands`), and `defClauses` has the equations of the calls of functions that it finds, under
 their guards.
@@ -39,7 +41,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
-open Inox.Rules (guardOf guardOf_sound defConds called_of_defConds clauseCalls)
+open Inox.Rules (FnDef DefOk eqDef defOk_eqDef guardOf guardOf_sound defConds called_of_defConds clauseCalls)
 
 /-- `defEq`, among the equations `es`, where `D` are the datatypes of the query: read once for all
 calls. -/
@@ -166,12 +168,28 @@ def totalIter [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (fs : List 
   | n + 1, K =>
     let K1 := K ++ (totalApps R r L Ca (J ++ K)).filter fun q => !(J ++ K).contains q
     let V := linkVals R r L (J ++ K1)
-    let B := (structCalls (dataOf r) (sigsR r) T V Cd ++ defCalls r V (J ++ K1) Cd ++ freeCalls fs (dataOf r) (sigsR r) V (J ++ K1) Cf).filter
+    let B := (structCalls (dataOf r) (sigsR r) T V (Cd ++ Cf) ++ defCalls r V (J ++ K1) Cd ++ freeCalls fs (dataOf r) (sigsR r) V (J ++ K1) Cf).filter
       fun q => !(J ++ K1).contains q
     if B.isEmpty then K1 else totalIter R r L fs T Ca Cd Cf J n (K1 ++ B)
 
+/-- The functions of the query with their bodies: those of its equations, and those of `fs`, which no
+equation defines, with the checks of the refinements of their results apart (`splitRefs`), where the
+bodies under these are of the types of the results. -/
+def callDefs (r : TermSteps) (fs : List (Sig × Expr)) : List FnDef :=
+  (funEqs r).map eqDef ++ fs.filterMap fun (s, b) =>
+    match infer (dataOf r) (sigsR r) s.params (splitRefs b).2 with
+    | some k => if tyBeq k.ty s.ret then some ⟨s, (splitRefs b).1, (splitRefs b).2⟩ else none
+    | none => none
+
+/-- The functions that `callDefs` gives, called at constructions of datatype values: whether `builtRuns`
+follows the call `c`. -/
+def defCallIn (ds : List FnDef) (D : List Data) (c : SmtTerm) : Bool :=
+  ds.any fun e => decide (smtHead c = .UConst (nm e.sig.name) (e.sig.toDef D).ty) &&
+    decide ((smtArgs c).length = e.sig.params.length)
+
 /-- The calls that have values where their guards hold, other than those of `J`: `totalApps` adds
-applications of function values only under total functions. -/
+applications of function values only under total functions, and those that the calls at constructions
+of datatype values go through are followed to the end (`builtRuns`). -/
 def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
     List (SmtTerm × SmtTerm) :=
   let C := totalCands R r L
@@ -179,15 +197,17 @@ def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (Smt
   let S := sigsR r
   let es := funEqs r
   let fs := freeFns R r L
-  totalIter R r L fs (structFns D S es (es.length + 1) []) (C.filter (appCallIn R L D S)) (C.filter fun c => (defEqIn es D c).isSome)
-    (C.filter fun c => (freeOf fs D c).isSome) J 3
+  let ds := callDefs r fs
+  let K := totalIter R r L fs (structFns D S ds (ds.length + 1) []) (C.filter (appCallIn R L D S))
+    (C.filter fun c => (defEqIn es D c).isSome) (C.filter fun c => (freeOf fs D c).isSome) J 3
     (modelCalls R r L (linkVals R r L J) C)
+  K ++ (builtRuns D S ds (defCallIn ds D) 16 (J ++ K)).filter fun q => !(J ++ K).contains q
 
-/-- The equations of the calls of functions of `K`, under their guards, where the calls of `J` have
-values under theirs. -/
-def defClauses (r : TermSteps) (J K : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+/-- The equations of the calls of functions of `J`, which have values where their guards hold, under
+these guards. -/
+def defClauses (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   let qs := (Inox.Rules.pathsI r).eqs
-  K.filterMap fun (g, c) => (defBody r c).bind fun b =>
+  J.eraseDups.filterMap fun (g, c) => (defBody r c).bind fun b =>
     if guardedEq0 qs J g c b then some (.imp g (.eq c b)) else none
 
 /-- The clauses `C` that conclude an equation, `g ⇒ x = y`, for the other side of an equation of `B` of
@@ -343,15 +363,42 @@ theorem defClauses_hold (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
     (hC : Ctx G O P (dataOf r) (sigsR r) Γ env (Inox.Rules.pathsI r) M)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P (dataOf r) (sigsR r) M J)
-    (K : List (SmtTerm × SmtTerm)) :
-    ∀ c ∈ defClauses r J K, __smtx_model_eval M c = SmtValue.Boolean true := by
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P (dataOf r) (sigsR r) M J) :
+    ∀ c ∈ defClauses r J, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
   obtain ⟨⟨g, c'⟩, -, h⟩ := List.mem_filterMap.mp hc
   obtain ⟨b, -, h⟩ := Option.bind_eq_some_iff.mp h
   split at h
   · next hg => cases h; exact guardedEq0_sound hO hty hS hP hC hJ hg
   · cases h
+
+omit [FunTyping] in
+/-- The functions of `callDefs` have their bodies in the program of the link. -/
+theorem defOk_callDefs {P : Program} (hF : FoData (dataOf r)) (hS : SigOk (dataOf r) (sigsR r))
+    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) (hB : FreeOk G P (freeFns R r L)) :
+    ∀ e ∈ callDefs r (freeFns R r L), DefOk G P (dataOf r) (sigsR r) e := by
+  intro e he
+  rcases List.mem_append.mp he with he | he
+  · obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
+    exact defOk_eqDef (hE e' he')
+  obtain ⟨⟨s, b⟩, hm, he⟩ := List.mem_filterMap.mp he
+  simp only at he
+  split at he
+  swap
+  · cases he
+  next k hk =>
+  split at he
+  swap
+  · cases he
+  next hb =>
+  cases he
+  have hs := (List.of_mem_zip (List.mem_filter.mp hm).1).1
+  refine ⟨List.mem_append_right _ hs, ?_, tyBeq_eq _ _ hb ▸ infer_sound hS.data hF _ _ _ _ hk,
+    freeSigs_prop r s hs⟩
+  have h := hB _ hm
+  simp only [HasBody, HasBodyW, wrapRefs] at h ⊢
+  rw [wrapRefs_splitRefs]
+  exact h
 
 /-- The calls of `totalK` have values where their guards hold. -/
 theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
@@ -386,12 +433,14 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M K →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (K.filter p) :=
     fun p h q hq => h q (List.mem_filter.mp hq).1
-  have hT := structFns_ok hO hty hFo hS hP hsat.1 hM.1 hE ((funEqs r).length + 1) (T := [])
+  have hT := structFns_ok hO hty hFo hS hP hsat.1 hM.1 (defOk_callDefs hFo hS hE hFr)
+    ((callDefs r (freeFns R r L)).length + 1) (T := [])
     fun _ _ h => absurd h List.not_mem_nil
   have hiter : ∀ (Ca Cd Cf : List SmtTerm) (n : Nat) (K : List (SmtTerm × SmtTerm)),
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ K) →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalIter R r L (freeFns R r L)
-          (structFns (dataOf r) (sigsR r) (funEqs r) ((funEqs r).length + 1) []) Ca Cd Cf J n K) := by
+          (structFns (dataOf r) (sigsR r) (callDefs r (freeFns R r L))
+            ((callDefs r (freeFns R r L)).length + 1) []) Ca Cd Cf J n K) := by
     intro Ca Cd Cf n
     induction n with
     | zero => exact fun _ h => h
@@ -407,10 +456,17 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
       refine ih _ ?_
       rw [← List.append_assoc]
       exact inv_append hA (hf _ (inv_append
-        (inv_append (inv_structCalls hT (hVals _ hA) Cd)
+        (inv_append (inv_structCalls hT (hVals _ hA) (Cd ++ Cf))
           (inv_defCalls hO hty hFo hS hP hE hsat.1 hM.1 (hVals _ hA) hA Cd))
         (inv_freeCalls hO hty hFo hS hP hFr hsat.1 hM.1 (hVals _ hA) hA Cf)))
-  exact hiter _ _ _ _ _ (inv_append hJ (inv_modelCalls (hVals _ hJ) hG hL _))
+  have hK := hiter ((totalCands R r L).filter (appCallIn R L (dataOf r) (sigsR r)))
+    ((totalCands R r L).filter fun c => (defEqIn (funEqs r) (dataOf r) c).isSome)
+    ((totalCands R r L).filter fun c => (freeOf (freeFns R r L) (dataOf r) c).isSome) 3 _
+    (inv_append hJ (inv_modelCalls (hVals _ hJ) hG hL (totalCands R r L)))
+  simp only [totalK]
+  rw [← List.append_assoc]
+  exact inv_append hK (hf _ (inv_builtRuns hO hty hS hP (defOk_callDefs hFo hS hE hFr) hsat.1 hM.1 _ _
+    hK))
 
 end Sound
 

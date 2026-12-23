@@ -1130,11 +1130,19 @@ def check (certificate : Sexp) : Check Checked := do
     -- the defining equations of the functions of the session that no template defines and whose
     -- bodies have lambdas, from their definitions in the input: the functions that lift these
     -- lambdas are named by the equations (`Inox.liftSources`), while a function without them has
-    -- the body that its definition is lowered to. A function whose result is refined, or whose
-    -- body can't be lowered, has none
-    let stated := (sources.toList ++ lambdaSources.toList).filterMap fun
-      | .expr [_, .expr (.atom f :: _), _] | .expr [_, .atom f, _] => some f
+    -- the body that its definition is lowered to. So have those that templates define at some
+    -- arguments only, such as the literals that a call was evaluated at, which the facts unfold.
+    -- A function whose result is refined, or whose body can't be lowered, has none
+    let params : Std.HashSet String := Std.HashSet.ofList (templates.toList.flatMap fun (ps, _) =>
+      ps.filterMap fun
+        | .atom x => if Lowering.isLiteral x then none else some x
+        | _ => none)
+    let heads := (sources.toList ++ lambdaSources.toList).filterMap fun
+      | .expr [_, .expr (.atom f :: xs), _] => some (f, (xs.map text).eraseDups.length == xs.length &&
+          xs.all fun | .atom x => params.contains x || x.startsWith "typingarg." | _ => false)
+      | .expr [_, .atom f, _] => some (f, true)
       | _ => none
+    let stated := heads.filterMap fun (f, whole) => if whole then some f else none
     for e in tables.session.toList do
       if e.kind == "function" && !stated.contains e.name then
         let sorts := match e.sort with
@@ -1142,7 +1150,8 @@ def check (certificate : Sexp) : Check Checked := do
           | _ => []
         let found := tables.definitions.toList.filter fun (f, d) =>
           (tables.source f "function").any (·.descriptions == e.descriptions) &&
-            d.params.length == sorts.length && !(lambdasOf 1000 d.body).isEmpty
+            d.params.length == sorts.length &&
+            (heads.any (·.1 == e.name) || !(lambdasOf 1000 d.body).isEmpty)
         let params := (script.findSome? fun
           | .expr [.atom "declare-fun", .atom f, .expr ss, _] => if f == e.name then some ss else none
           | _ => none).map fun ss => ss.zipIdx.map fun (s, k) => (s!"inox.param.{e.name}.{k}", s)
@@ -1277,7 +1286,15 @@ def check (certificate : Sexp) : Check Checked := do
       lambdaSources := lambdaSources.map (callsTrue undeclared)
       resultChecks := resultChecks.map fun (f, S, cs) =>
         (f, S, cs.map fun (y, p) => (y, callsTrue undeclared p))
-    let queryExpressions := state.expressions.toList.map (callsTrue undeclared)
+    -- the quantifiers of the query over a datatype with an invariant are over the values of the
+    -- type, those of which the invariant holds, and not over all the values of its sort
+    let guards := (templateLines.flatMap boundSorts).eraseDups.filterMap fun T => do
+      let (x, p) ← loweredInvariant sourceDefinitions
+        (fun x p => (tables.lower (Std.HashSet.ofList [x]) p).toOption) T
+      let S ← (tables.lowerSort T).toOption
+      pure (S, x, testers p)
+    let queryExpressions := state.expressions.toList.map fun e =>
+      guardSorts guards (callsTrue undeclared e)
     -- the datatypes that the lowered sources leave as they write them, as the session has no
     -- sort of them (`Lowering.Tables.written`), which Logos reads these sources with
     let absent := tables.absentDecls sourceDefinitions

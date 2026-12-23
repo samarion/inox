@@ -323,7 +323,7 @@ theorem inlE_le (hO : O.Sound) {fs : List FunDef}
         rw [fevalA, fevalA]
         le_step (inl_list_le hlen fun p hp => hz p hp v2 hS)
         simp only [env_types]
-        rw [call_tenv f t1 t2]
+        rw [Inox.Lowered.fcall_nil_tenv f t1, Inox.Lowered.fcall_nil_tenv f t2]
         exact fcall_mono_all hO hnm _ _ _ _
       · cases h
     · split at h
@@ -524,7 +524,7 @@ theorem inlE_ge (hO : O.Sound) {fs : List FunDef}
         rw [fevalA, fevalA]
         le_step (inl_list_le hlen.symm fun p hp => hz _ (mem_zip_flip hp) v2 hS)
         simp only [env_types]
-        rw [call_tenv f t1 t2]
+        rw [Inox.Lowered.fcall_nil_tenv f t1, Inox.Lowered.fcall_nil_tenv f t2]
         exact fcall_mono_all hO hmn _ _ _ _
       · cases h
     · split at h

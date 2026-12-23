@@ -78,8 +78,7 @@ def InvsBool (O : Oracle) : Program → Prop
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → BoolFn O P f
 
 /-- The invariants of the sorts of the program have, in the evaluator of the proofs, the values
-that they have in the semantics: their evaluations go through no assumption of a proposition
-that doesn't hold. -/
+that they have in the semantics (`invsHeld`). -/
 def InvsHeld (O : Oracle) : Program → Prop
   | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
@@ -97,11 +96,10 @@ theorem invsOn_noGraph {O : Oracle} {P : Program} (h : InvsHeld O P) : InvsOn no
   cases P
   exact fun s s0 tps f eq hs fuel targs tenv vs r hr => ⟨fuel, h s s0 tps f eq hs _ _ _ _ _ hr⟩
 
-/-- The predicates of refinements, where they are held with the functions of `B` (`heldE`),
-have, in the evaluator of the proofs and in any environment, the values that they have in the
-semantics. -/
-def RefsHeld (O : Oracle) (P : Program) (B : List Id) : Prop :=
-  ∀ E p, heldE B p = true → ∀ fuel w,
+/-- The predicates of refinements have, in the evaluator of the proofs and in any environment, the
+values that they have in the semantics (`refsHeld`). -/
+def RefsHeld (O : Oracle) (P : Program) : Prop :=
+  ∀ E p fuel w,
     eval O P true fuel E p = .Ok w → feval noGraph O P fuel E p = .Ok w
 
 variable {O : Oracle}

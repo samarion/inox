@@ -1766,10 +1766,11 @@ typing symbols, the predicates of the refinements and the invariants of the data
 the arguments `ws` where function values aren't of their types give. -/
 def typedAppsX [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
     (B : List AppTerm) (ws : List ArgWit) (gs : List (List SmtTerm × TRef)) : List SmtTerm :=
+  let E := linkPredEval R r L
   leafClauses
     (fun t => typingLeaf (dataOf r) (sigsR r) L.tys (L.fnKindOk R) t ++
       (erasedLeaf R r L.tys (L.fnKindOk R) t ++
-        (predLeaf (linkPredEval R r L) t ++ invLeaf R.sorts (linkPredEval R r L) t)))
+        (predLeaf E t ++ invLeaf R.sorts E t)))
     (dropRefuted gs) ++ chosenClauses (typedScan R r L) ++
     let V := linkVals R r L J
     ws.flatMap fun w => witTyping (dataOf r) (sigsR r) (L.openTys R) (L.fnKindOk R) w ++
