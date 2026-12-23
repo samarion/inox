@@ -199,7 +199,7 @@ theorem callItems_ok {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) :
 include hw in
 /-- **The clauses of calls whose results are of a quotient hold**, where the calls of `J` have values where
 their guards hold. -/
-theorem callClausesWith_hold {Γ : List (Id × Ty)} {env : Env}
+theorem callClausesWith_hold (hPC : ∀ m, PCallsOk G O P D S m M) {Γ : List (Id × Ty)} {env : Env}
     (hvars : ∀ q ∈ qs, ∀ x, Γ.lookup x = some (.ADTType q.d []) →
       ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v (.ADTType q.d []) ∧ ClassOf G O P D q v v)
     (hV : VarsOk D Γ env M) {ts : List SmtTerm} {J : List (SmtTerm × SmtTerm)}
@@ -232,9 +232,9 @@ theorem callClausesWith_hold {Γ : List (Id × Ty)} {env : Env}
     have hbi := hb'.2.2
     rw [he] at hbi
     rcases List.mem_append.mp hc with hc | hc
-    · exact guardedClause_true hty hw (fun hg => pair_holds hk (hok _ ha'.1) hC (ha'.2.2 (hg _ (.head _)))
+    · exact guardedClause_true hty hw (fun hg => pair_holds hk (hok _ ha'.1) hC hPC (ha'.2.2 (hg _ (.head _)))
         (hbi (hg _ (.tail _ (.head _))))) c hc
-    · exact guardedClause_true hty hw (fun hg => pair_holds hk (hok _ ha'.1) hC
+    · exact guardedClause_true hty hw (fun hg => pair_holds hk (hok _ ha'.1) hC hPC
         (hbi (hg _ (.tail _ (.head _)))) (ha'.2.2 (hg _ (.head _)))) c hc
 
 end

@@ -185,7 +185,7 @@ def quotCallOk (D : List Data) (Γ : List (Id × Ty)) (ks : List (ClassSig × Cl
   ks.any fun (q, k) => if !q.full then
     let vs := varItems D q k Γ
     vs.any (fun a => decide (c = k.cls D a.1)) ||
-      vs.any fun a => vs.any fun b => decide (c = k.eqv D a.2 b.2)
+      !k.sf.prop && vs.any fun a => vs.any fun b => decide (c = k.eqv D a.2 b.2)
   else match smtArgs c with
     | [a] => decide (c = k.cls D a) && decide (__smtx_typeof a = trT D (.ADTType q.d []))
     | [a, b] => !k.sf.prop && decide (c = k.eqv D a b) && decide (__smtx_typeof a = trT D k.T) &&
@@ -519,8 +519,8 @@ theorem inv_quotCallsOf (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
   split at hc
   · next hfull =>
     have hvs := varItems_ok hk hq (hvars q hq') hV
-    simp only [Bool.or_eq_true, List.any_eq_true, decide_eq_true_eq] at hc
-    rcases hc with ⟨a, ha, rfl⟩ | ⟨a, ha, b, hb, rfl⟩
+    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, decide_eq_true_eq] at hc
+    rcases hc with ⟨a, ha, rfl⟩ | ⟨hfp, a, ha, b, hb, rfl⟩
     · obtain ⟨x, w, -, -, hv, ⟨n, w', hn, -⟩, hea, -⟩ := hvs a ha
       exact ⟨k.sg, hg, [a.1], [w], rfl, by simp [hea], by rw [hgs]; exact .cons hv .nil, n, w',
         .inl ⟨hgp, by rw [hgn]; exact hn⟩⟩

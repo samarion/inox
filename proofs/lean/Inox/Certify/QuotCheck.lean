@@ -212,7 +212,7 @@ theorem callX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
   simp only [Bool.and_eq_true] at h
   have hq : ∀ q ∈ qs.filter (·.full), q ∈ qs := fun q hq => List.mem_of_mem_filter hq
   refine callClausesWith_hold (env := .Env [] bs) hO hty hS hP h.2 (hown hS hP h.1) (ownAnswersB_coh h.1)
-    (fun q hq => (List.mem_filter.mp hq).2) (fun q h => hok q (hq q h)) hsat.1 hM.1.1
+    (fun q hq => (List.mem_filter.mp hq).2) (fun q h => hok q (hq q h)) hsat.1 hM.1.1 hM.1.2.2
     (fun q h x hx => ?_) hM.1.2.1 hJ c hc
   obtain ⟨v, hv, hT⟩ := bind_lookup_typed _ vs' bs hbs hvs x _ hx
   exact ⟨v, hv, hT, hvars q (hq q h) x v (Inox.Lowered.mem_of_lookup hx) hv hT⟩
