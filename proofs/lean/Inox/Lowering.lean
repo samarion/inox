@@ -26,9 +26,9 @@ one session symbol of its definition. Sorts are compared without their refinemen
 parameters of the definition, which the type arguments of a call, the key of its head, replace.
 
 An error `(error S "message")` is lowered to an assumption that never holds, `(assume false v)`,
-where `v` is a value of its sort that Logos reads, `0` or `false`, in place of the Scala
-checker's `(error S')`: the terms of a source are read by Logos. An error of another sort is
-refused.
+where `v` is a term of its sort that Logos reads, in place of the Scala checker's `(error S')`:
+the terms of a source are read by Logos. That is `false` or `0`, and at any other sort a constant
+that stands for no more than some value of that sort (`errorName`), which the checker declares.
 
 A lambda, which a source has under a quantifier whose instances name it by a symbol of theirs,
 is lowered to the lambda of its parameters, of the lowered sorts, and of its lowered body. Only the
@@ -90,6 +90,14 @@ def entry (line : Sexp) : Lower Entry :=
     | [s] => pure ⟨name, kind, descriptions, some (erase s)⟩
     | _ => refuse s!"{text line} doesn't describe a symbol"
   | other => refuse s!"{text other} doesn't describe a symbol"
+
+/-- The name of the constant that stands for the value of an error of the lowered sort `S`: an
+assumption that never holds needs a value of its sort (`Lowering.Tables.lower`). -/
+def errorName (S : Sexp) : String := "inox.error." ++ hexOf (text S)
+
+/-- The sort of the constant named `n` (`errorName`). -/
+def errorSort (n : String) : Option String :=
+  if n.startsWith "inox.error." then unhexOf (n.drop 11).toString else none
 
 def isDigits (t : String) : Bool := !t.isEmpty && t.all Char.isDigit
 
@@ -618,7 +626,8 @@ where
       match ← t.lowerSort s with
       | .atom "Bool" => pure (app "assume" [ff, ff])
       | .atom "Int" => pure (app "assume" [ff, .atom "0"])
-      | other => refuse s!"an error of sort {text other} is not lowered yet"
+      -- of another sort, a constant of its own, which the checker declares
+      | other => pure (app "assume" [ff, .atom (errorName other)])
     | .expr (.atom op :: args) =>
       match setOperations.lookup op with
       | some op' => do pure (app op' (← args.mapM (lower bound)))
