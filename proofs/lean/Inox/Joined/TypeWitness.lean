@@ -15,9 +15,10 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 variable {O : Oracle}
 
 /-- The arguments `vs` where the function value `f` fails to have results: `Q` is not true of the
-value of the application, or there is none. -/
+value of the application, or there is none, under total functions only. -/
 def FailsAt (O : Oracle) (P : Program) (f : Value) (vs : List Value) (Q : Value → Prop) : Prop :=
-  ∀ fuel r, apply O P true fuel f vs = .Ok r → ¬ Q r
+  (partialFns P = true → ∃ fuel r, apply O P true fuel f vs = .Ok r) ∧
+    ∀ fuel r, apply O P true fuel f vs = .Ok r → ¬ Q r
 
 /-- Typed arguments are as many as the parameters, so the names of these bind them. -/
 theorem bind_all_of_paramsTyped {P : Program} : ∀ {env : Env} {vs : List Value} {ps : List Param},
@@ -59,7 +60,7 @@ theorem fun_type_witness {P : Program} {E : List Binding} {f : Value} {As : List
     by_cases ha : apply O P true fuel (.ClosureV ps body cenv) vs = .Ok r
     · simp only [ha, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h hx
       by_cases hv : O.have_types P (.Env [] E) vs As = true
-      · refine ⟨vs, (have_types_iff hO hTW).mp hv, fun fuel' r' ha' hr' => hx (by
+      · refine ⟨vs, (have_types_iff hO hTW).mp hv, fun _ => ⟨fuel, r, ha⟩, fun fuel' r' ha' hr' => hx (by
           rw [← Inox.Bridge.apply_ok_unique hO ha ha'] at hr'
           refine Bool.or_eq_true_iff.mpr (.inr ?_)
           rw [Bool.and_eq_true]
@@ -75,7 +76,8 @@ theorem fun_type_witness {P : Program} {E : List Binding} {f : Value} {As : List
       obtain ⟨vs, hx⟩ := hf
       simp only [apply_with_answer', Oracle.answer, Bool.or_eq_true, Bool.not_eq_true',
         decide_eq_true_eq, not_or, Bool.not_eq_false, not_exists] at hx
-      exact ⟨vs, (have_types_iff hO hTW).mp hx.1, fun fuel r ha => absurd ha (hx.2 fuel r)⟩
+      exact ⟨vs, (have_types_iff hO hTW).mp hx.1, (fun h => by simp [partialFns] at h),
+        fun fuel r ha => absurd ha (hx.2 fuel r)⟩
 
 /-- A function value of the erasure of the dependent type `qs → B` that is determined not to be of
 `qs → B` has arguments of the types of `qs` where the application has no value of the type `B`,
@@ -107,7 +109,7 @@ theorem pi_type_witness {P : Program} {E : List Binding} {f : Value} {qs : List 
     · simp only [ha.1, ha.2, decide_true, Bool.and_self, Bool.not_true, Bool.false_or] at h hx
       by_cases hv : O.params_have_types P (.Env [] E) vs qs = true
       · refine ⟨vs, bs, (params_have_types_iff hO hTW).mp hv, ha.1,
-          fun fuel' r' ha' hr' => hx (by
+          fun _ => ⟨fuel, r, ha.2⟩, fun fuel' r' ha' hr' => hx (by
           rw [← Inox.Bridge.apply_ok_unique hO ha.2 ha'] at hr'
           refine Bool.or_eq_true_iff.mpr (.inr ?_)
           rw [Bool.and_eq_true]
@@ -127,7 +129,7 @@ theorem pi_type_witness {P : Program} {E : List Binding} {f : Value} {qs : List 
         decide_eq_true_eq, not_or, Bool.not_eq_false, not_exists] at hx
       have hp := (params_have_types_iff hO hTW).mp hx.1
       obtain ⟨bs, hb⟩ := bind_all_of_paramsTyped hp
-      exact ⟨vs, bs, hp, hb, fun fuel r ha => absurd ha (hx.2 fuel r)⟩
+      exact ⟨vs, bs, hp, hb, (fun h => by simp [partialFns] at h), fun fuel r ha => absurd ha (hx.2 fuel r)⟩
 
 end
 

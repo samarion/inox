@@ -14,10 +14,12 @@ namespace Inox.TypedTerms
 
 open Inox.Bridge Inox.Semantics Inox.Lowered Inox.Joined
 
-/-- The type of the values of a kind. -/
+/-- The type of the integers or the Booleans of a kind, and that of propositions, which have no values
+of the fragment, for the others. -/
 def skTy : SK → Ty
   | .int => .IntegerType
   | .bool => .BooleanType
+  | .nil | .cons _ _ => .PropType
 
 /-- The kind of the integers and the Booleans of a type of these, refined or not. -/
 def skB : Ty → Option SK
@@ -25,6 +27,24 @@ def skB : Ty → Option SK
   | .BooleanType => some .bool
   | .RefinementType _ U _ => skB U
   | _ => none
+
+theorem skB_prim : ∀ {T : Ty} {k : SK}, skB T = some k → k.prim = true := by
+  intro T
+  induction T using skB.induct with
+  | case1 => intro k h; cases h; rfl
+  | case2 => intro k h; cases h; rfl
+  | case3 x U p ih => intro k h; rw [skB] at h; exact ih h
+  | case4 T => intro k h; simp_all [skB]
+
+theorem skB_prims : ∀ {Ts : List Ty} {ks : List SK}, Ts.map skB = ks.map some →
+    ∀ k ∈ ks, k.prim = true
+  | [], [], _, _, h => by cases h
+  | T :: Ts, k :: ks, h, k', hk => by
+    simp only [List.map_cons, List.cons.injEq] at h
+    rcases List.mem_cons.mp hk with rfl | hk
+    · exact skB_prim h.1
+    · exact skB_prims h.2 k' hk
+  | [], _ :: _, h, _, _ | _ :: _, [], h, _, _ => by simp at h
 
 section Sound
 variable {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
