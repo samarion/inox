@@ -1096,7 +1096,7 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
       (typsX (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
         (codeFailClauses R r L V J (lamTab R r L).run ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
-          constSelects R r L (r.facts.map __eo_to_smt)))))) ++
+          constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r (teOf R r L) ++
       (witInsts R r L ++ codeArgClauses R r L J gs ws)))
 
@@ -1992,7 +1992,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     · exact selClauses_hold hty hsat.1 c hc
     rcases List.mem_append.mp hc with hc | hc
     · exact witClausesV_sound hEnv hM.1 hWv c hc
-    · exact constSelects_hold hty hsrc hsat.1 (hM.1.1 2) hTr.consts _ c hc
+    · exact constSelects_hold hty hsat.1 (hM.1.1 2) hTr.consts (hVls M hM hsat.1 _ hJ) _ c hc
   -- the models also read the symbols that the query doesn't constrain as false everywhere
   let K : SmtModel → Prop := fun M => WitsOk O R r L (witsOf R r L) M ∧
     Inox.Rules.Silent (Inox.Rules.silents (dataOf r) (sigsR r)

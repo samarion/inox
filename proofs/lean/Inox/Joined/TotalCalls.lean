@@ -280,7 +280,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
       (linkCT O (linkCd O R.program) R L) M :=
     buildX_ok (c := appBuild R r L (linkVals R r L J) (typedAll R r L J [] [] []) []) hO hTW hty hsat.1 hD (fkOf_ok false _) hpr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms (hVals J hJ) hG fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts (hM.1 1) hall
+      (linkBuild_key (r := r) (V := linkVals R r L J) hO hTW hL.typed.inj.1) hL.typed.syms (hVals J hJ) hG fnCodes_le (linkBuild_fnSym (r := r) (V := linkVals R r L J) hO hTW) hL.consts (hM.1 1) hall
   rintro ⟨gd, c⟩ hq hgd
   unfold totalApps at hq
   split at hq

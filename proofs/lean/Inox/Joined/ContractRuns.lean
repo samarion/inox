@@ -362,7 +362,7 @@ theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
       (linkCT O (linkCd O R.program) R L) M :=
     buildX_ok (c := knownBuild R r L V Y) hO hTW hty hw hD (fkOf_ok false _) hpr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts (hM.1 1) hY
+      (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY
   rcases argAlts_ok (c := knownBuild R r L V Y) hO hTW (fkOf_ok false _) hpr
     (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) appsOk_nil
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb

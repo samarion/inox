@@ -48,12 +48,12 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
   have hbl : Inox.TypedTerms.BoolsOk (dataOf r) O R.program (knownBuild R r L V Y).names
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M
       (knownBuild R r L V Y).bools := fun _ _ _ _ h hc => boolT_ok hO hRsp hTW hit h hc
-  have hkey := linkBuild_key (r := r) (C := codesT O R.program (linkCd O R.program)) hO hTW hL.typed.inj.1
+  have hkey := linkBuild_key (r := r) (V := V) (C := codesT O R.program (linkCd O R.program)) hO hTW hL.typed.inj.1
   exact altsClauses_sound (c := knownBuild R r L V Y) hty hw hvals
     (buildStep_ok hO hTW hty hw hS.data (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG
       fnCodes_le hL.consts (hM.1 1)
       (build_ok hO hTW hty hw hS.data (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG
-        fnCodes_le (linkBuild_fnSym (r := r) hO hTW) hL.consts (hM.1 1) hY 12)) hY hG (fun _ h => fnCodes_none h)
+        fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY 12)) hY hG (fun _ h => fnCodes_none h)
     (fun _ _ _ _ _ => mng_ty) (hM.1 1) ks
 
 theorem knownBuild_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (V : ValSig)

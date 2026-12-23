@@ -26,7 +26,7 @@ of the erased type. -/
 def deepRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     List (List SmtTerm × TRef) :=
-  cs.flatMap fun
+  if (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) then cs.flatMap fun
     | .Apply h z => (L.tys.map (·.1)).flatMap fun g =>
       match L.tys.find? (·.1 == g), (sigsR r).find? (fun s => s.name == g) with
       | some (_, _, T), some s => match s.params.map Prod.snd with
@@ -42,6 +42,7 @@ def deepRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
         | _ => []
       | _, _ => []
     | _ => []
+  else []
 
 /-- The typings of `deepRefs` hold. -/
 theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
@@ -62,6 +63,11 @@ theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : Inp
     GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (deepRefs R r L V ways cs) := by
   intro Gs t ht
+  unfold deepRefs at ht
+  split at ht
+  swap
+  · cases ht
+  next hSD =>
   obtain ⟨c, -, ht⟩ := List.mem_flatMap.mp ht
   split at ht
   swap
@@ -107,19 +113,19 @@ theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : Inp
     rw [hname]
     simp only [Link.mng, hf, Option.bind_some, hA', tyBeq_eq _ _ hAA]
   simp only [deepSort, Bool.and_eq_true] at hds
-  obtain ⟨⟨⟨hNk, hSD, hqA⟩, hkd⟩, hrk⟩ := hds
+  obtain ⟨⟨⟨hNk, hqA⟩, hkd⟩, hrk⟩ := hds
   simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, -⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, -⟩, hnd⟩ := hdd
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, -⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, -⟩, hnd⟩, hke⟩ := hdd
   have tv : TCV O R.program (erase T) v :=
     erase_erase T ▸ tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hTf) ((hasTyOk_erase T).trans hTo) hvT
   have hDk : RkData O R.program (dataOf r) (L.sig R).cmap (rkIn (L.rkInsts R (dataOf r))) :=
     rkFix_ok (P := R.program) (fun h => by
       obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
       exact ⟨hθ, _, _, (Inox.Simplified.lookup_ctor_mem hl).1⟩) _ _
-  have hT := param_typed_deep hS.data hSD hO hTW (opn := !R.extEq) (fun h => by
+  have hT := param_typed_deep hS.data (foData_of_plain hSD) hO hTW (opn := !R.extEq) (fun h => by
       intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
     classCodes_chain hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
-    (hasTyFieldsB_ok hTf) hTo hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty tv hvT hvk hb
+    (hasTyFieldsB_ok hTf) hTo hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
   exact .inr ⟨[], trivial, v, w, he, hwA, ⟨hT, vk_all hvk⟩, hvk⟩
 
 theorem deepRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
