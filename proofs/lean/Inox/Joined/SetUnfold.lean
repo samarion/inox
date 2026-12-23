@@ -191,13 +191,13 @@ def varPart (D : List Data) (Γ : List (Id × Ty)) (K : List (Expr × Id)) : Exp
   | _ => none
 
 /-- `c` states nothing of the values of the variables `Γ`, where `K` holds: it is `true`, an equality of a part
-of a variable (`varPart`) with itself, or the call at a variable of a function of `ts`, which are ones that are
+of a variable (`varPart`) with itself, or the call at such a part of a function of `ts`, which are ones that are
 `true`. -/
 def typingAtom (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (K : List (Expr × Id)) : Expr → Bool
   | .BooleanLiteral b => b
   | .Equals a b =>
     Inox.Lowered.exprEq 0 a b && ((varPart D Γ K a).bind (kind D)).any (·.isFoD (foNames D))
-  | .FunctionInvocation g [] [.Variable y] => ts.contains g && Γ.any (·.1 == y)
+  | .FunctionInvocation g [] [a] => ts.contains g && (varPart D Γ K a).isSome
   | _ => false
 
 /-- `c` is a typing of the variables `Γ`, where `K` holds and within `n` unfoldings of the typings of the sets
@@ -328,12 +328,10 @@ theorem typingAtom_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : Pr
     rw [value_eq_hasV hD hO P hPD (eqTy_of_kind hF hk hfo) hv hv] at he
     rw [feval_boolA, he]
     simp
-  · next g y =>
-    simp only [Bool.and_eq_true, List.contains_iff_mem, List.any_eq_true, beq_iff_eq] at h
-    obtain ⟨hg, p, hp, rfl⟩ := h
-    obtain ⟨T, hT, -⟩ := lookup_of_mem hp
-    obtain ⟨v, hx, -⟩ := bind_lookup_typed Γ vs bs hbs hvs p.1 T hT
-    have hx : feval G O P m (.Env [] bs) (.Variable p.1) = .Ok v := by simp [fevalA, env_vars, hx]
+  · next g a =>
+    simp only [Bool.and_eq_true, List.contains_iff_mem, Option.isSome_iff_exists] at h
+    obtain ⟨hg, T, hT⟩ := h
+    obtain ⟨v, hx, -⟩ := varPart_eval hD hPD hvs hbs hK a hT
     rw [feval_boolA, fevalA]
     simp only [feval_listA, hx, env_types]
     rw [hts g hg v]

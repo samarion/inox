@@ -293,12 +293,11 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   unfold quotLinkedWhy at h
   dsimp only at h
   generalize R.readForm = R at h hS hA hC
+  obtain ⟨r1, L1, ⟨ha1, ht1⟩, -, h⟩ := withCalls_isSome h
   split at h
   · next L es _ =>
     split at h
     · next Q hQ =>
-      obtain ⟨r1, L1, ⟨ha1, ht1⟩, ⟨-, -, hq1⟩, h⟩ := withCalls_isSome h
-      rw [← hq1] at hQ
       obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
       have hr1 : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
         obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
@@ -307,7 +306,7 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
       rw [← quotCheck_interps R is', ← quotClasses_interps R is',
-        ← quotBuilts_interps R is'] at h
+        ← quotBuilts_interps R is', ← partVars_interps R is'] at h
       exact no_input_solution_quotients sound hO hty hTW hAccept hassums
         (fun t ht => by rw [hnil] at ht; cases ht) hQ (quotX_clausesHold hty quotBuilts_reads) h hA
         (fun _ => hRsp) vs hC hS

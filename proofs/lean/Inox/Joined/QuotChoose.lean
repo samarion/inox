@@ -7,7 +7,7 @@ import Inox.Joined.Foralls
 
 `Link.withQuots` finds the functions of the query that the quotients of the input are lowered to: the
 class function of a quotient is the free function of the query from the datatype of the quotient to
-itself, and a function that reads representations is lowered to the read of the field of the
+itself that is no function of the input, and a function that reads representations is lowered to the read of the field of the
 datatype. The functions that no equation of the query defines and that read the representations of their
 arguments are answered by their results in the input (`Quots.ans`). The checks of the link (`quotLinkCheck`) say whether the choice is right, so no proof relies
 on it.
@@ -52,7 +52,7 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let abs := quot.map fun (c, θ, _) =>
     match (L.ctorAt R c θ).bind (findCtor D) with
     | some (d, _, _) => match ((freeSigs r).filter fun s =>
-        tysEqB (s.params.map Prod.snd) [.ADTType d.name []] && tysEqB [s.ret] [.ADTType d.name []]) with
+        !(L.φ.any (·.2 == s.name)) && tysEqB (s.params.map Prod.snd) [.ADTType d.name []] && tysEqB [s.ret] [.ADTType d.name []]) with
       | [s] => some (c, θ, s.name)
       | _ => none
     | none => none

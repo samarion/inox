@@ -282,11 +282,12 @@ holds (`no_input_solution_quotients`). -/
 def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let R := R0.readForm
-  match (Link.choose certificate checked R r).withQuots R r with
+  withCalls R r (Link.choose certificate checked R r) fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
-    | some Q => withCalls R r L fun r L => arm ((choicesOf R r L).any fun r' =>
+    | some Q => arm ((choicesOf R r L).any fun r' =>
         let qs := quotClasses R r' L Q es
-        quotCheck R r' L Q es (quotXs r' qs (quotBuilts R r' L Q es)) (fun _ => quotCalls r' qs))
+        quotCheck R r' L Q es (quotXs r' qs (quotBuilts R r' L Q es) (partVars R L es))
+          (fun _ => quotCalls r' qs))
         "the input has no solution, where the equivalences of its quotients are congruences"
     | none => none
   | none => none
