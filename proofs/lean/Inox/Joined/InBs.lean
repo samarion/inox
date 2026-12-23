@@ -198,6 +198,7 @@ theorem lamFree_inBs : lamFree R r (L.withInBs bs) = lamFree R r L := by
   simp only [laCheck_inBs, wkeys_inBs]
   rfl
 
+set_option maxHeartbeats 1000000 in
 /-- No check reads the solution of the input that the link carries. -/
 theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
