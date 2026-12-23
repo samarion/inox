@@ -417,6 +417,16 @@ input. For quantifiers over functions of bags, the theorem
 would be false: a function of the encoded program can select the tree that a bag
 was built with, and so give different results on two equal bags.
 
+The elements of bags whose values in the encoded program are typed wherever they
+relate to typed values and pass the encoded program's checks (`value_checks`)
+are decided by `ownCheck` and `elemsCheck`
+([`BagInput/Owned.lean`](../Inox/BagInput/Owned.lean)), for the types of
+`Checked` ([`BagOwned.lean`](../Inox/BagOwned.lean)): integers, booleans, unit,
+rounding modes, characters, reals, strings, type parameters, tuples, bags of
+quantified elements, and sorts without invariants whose fields no predicate
+refines. Bit vectors, floating-point values, sets and maps are not among them:
+the checks don't fix their widths, annotations or distinct elements.
+
 ## The steps of the simplification
 
 ### Steps that keep the values ([`Simplified.lean`](../Inox/Simplified.lean))
