@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.GTCombine
+import Inox.TypeCheck
 
 /-!
 # Lists of instances with interpretations that a certificate doesn't have
@@ -125,10 +126,15 @@ abbrev InterpSigs := List (Id × List Ty × List Ty × Ty)
 /-- The instances of the uninterpreted functions of `U`. -/
 def sigInsts (U : InterpSigs) : List Inst := U.map fun (f, tps, ts, u) => .Interp f tps ts u
 
+/-- Whether an instance is one of a function. -/
+def isInstance : Inst → Bool
+  | .Instance .. => true
+  | .Interp .. => false
+
 /-- `instances-ok` accepts the instances `G`, all of functions, next to those of the uninterpreted
 functions of `U`. The interpretations of the program aren't read. -/
 def relInstsOk (P : Program) (U : InterpSigs) (G : List Inst) : Bool :=
-  G.all (fun | .Instance .. => true | .Interp .. => false) && instances_ok P (G ++ sigInsts U) G
+  G.all isInstance && instances_ok P (G ++ sigInsts U) G
 
 /-- Each uninterpreted function of `U` has an interpretation in `P` at its types there, with some
 instances that `instances-ok` accepts. -/

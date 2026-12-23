@@ -6,8 +6,8 @@ import Inox.BagInput.Fit
 /-!
 # A check of what the typing of encodings needs of the two programs
 
-`progFitCheck` decides `ProgFit` (`TypesFitCheck.lean`) of the input and of the encoded program,
-given the instances `G0` of the encoded program that `ProgFit.g0` asks for: the constructors and
+`progFitCheck` decides `ProgFit` (`TypesFitCheck.lean`) of the input and of the encoded program:
+the constructors and
 sorts of the input are in the encoded program, with the encoded types of their fields, the sorts with
 an equality keep it, the encoder's datatypes and functions are as the encoder defines them, and the
 functions of the input have no type parameters and are in the encoded program at the encoded types.
@@ -107,9 +107,8 @@ def funOk (N : Names) (fs fs' : List FunDef) (g : Id) : Bool :=
       | _ => false
   | _ => false
 
-/-- What `ProgFit` asks of the input `R0` and the encoded program `Re`, with the instances `G0` of
-the encoded program. -/
-def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 : List Inst) : Bool :=
+/-- What `ProgFit` asks of the input `R0` and the encoded program `Re`. -/
+def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) : Bool :=
   match R0, Re with
   | .Program fs cs ss _ _ _, .Program fs' cs' ss' is2 eqv2 ft2 =>
     cs.all (fun k => match k with
@@ -149,11 +148,7 @@ def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 : List Inst) : 
     funIs fs' inv [N.T] [bi] [.ADTType N.bag [.TypeParameter N.T]] .BooleanType (invBody N bi) &&
     fs.all (fun d => match d with
       | .FunDef g _ _ _ _ _ => funOk N fs fs' g) &&
-    N.get != inv &&
-    instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) G0 G0 &&
-    fs.all (fun d => match d with
-      | .FunDef g _ _ _ _ _ => (G0.any fun i => match i with
-        | .Instance h _ _ _ => h == g) || (Inox.Joined.stuckFns fs cs ss fs.length).contains g)
+    N.get != inv
 
 /-- What `ProgFit` asks of the encoder's `equals` and `sameOn` in the encoded program: their types,
 and names apart from each other and from `get` and `inv`. -/
@@ -191,15 +186,15 @@ theorem eqFnsCheck_sound {N : Names} {inv eq b1 b2 : Id} {fs' : List FunDef}
 theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
     {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort} {is2 : List Interpretation}
-    {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {G0 : List Inst}
+    {eqv2 : FunctionEquality} {ft2 : FunctionTypes}
     (hb : bagsCheck N inv bi eq b1 b2 (.Program fs' cs' ss' is2 eqv2 ft2) = true)
-    (h : progFitCheck N inv bi (.Program fs cs ss is eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) G0 = true)
+    (h : progFitCheck N inv bi (.Program fs cs ss is eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) = true)
     (he : eqFnsCheck N inv eq b1 b2 fs' = true) :
     ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2 := by
   obtain ⟨hN, hP, hS, -, -, -, -, hW, -, -⟩ := bagsCheck_sound hb
   simp only [progFitCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hct, hso⟩, hsc⟩, hsc'⟩, heq⟩, hcm⟩, hcb⟩, hec⟩, heo⟩, hfo⟩, hbe⟩, hbc⟩, hwc⟩, hap⟩, hget⟩, hinv⟩,
-    hfn⟩, hgi⟩, hok⟩, hg0⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hct, hso⟩, hsc⟩, hsc'⟩, heq⟩, hcm⟩, hcb⟩, hec⟩, heo⟩, hfo⟩, hbe⟩, hbc⟩, hwc⟩, hap⟩, hget⟩, hinv⟩,
+    hfn⟩, hgi⟩ := h
   -- the constructors of the input
   have ctor : ∀ c k, lookup_ctor cs c = .Ok k → lookup_ctor cs' c = .Ok (encCtor N k) ∧
       ∃ d s fl, k = .Constructor d s fl ∧ isSort ss s = true := by
@@ -243,8 +238,7 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
       bagFns := ⟨funIs_eq hget, funIs_eq hinv⟩
       funs := fun g nm tparams ids pts r body hl => ?_
       getInv := hgi
-      eqFns := ⟨b1, b2, eqFnsCheck_sound he⟩
-      g0 := ⟨G0, hok, fun g d hl => ?_⟩ }
+      eqFns := ⟨b1, b2, eqFnsCheck_sound he⟩ }
   · obtain ⟨_, d', s', fl', he, hs⟩ := ctor c _ hl
     simp only [Constructor.Constructor.injEq] at he
     obtain ⟨rfl, rfl, rfl⟩ := he
@@ -296,21 +290,13 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
       obtain ⟨⟨rfl, h1⟩, h2⟩ := h
       exact ⟨nm', ids', pts', r', body', hl', tysEq_eq h1, tyEq_eq h2⟩
     · cases h
-  · obtain ⟨hm, a, b, c, d', e, rfl⟩ := lookup_fun_some hl
-    have h := hg0 _ hm
-    simp only [Bool.or_eq_true, List.any_eq_true] at h
-    rcases h with ⟨⟨h', us, ts, u⟩, hm', h⟩ | h
-    · simp only [beq_iff_eq] at h
-      subst h
-      exact .inl ⟨us, ts, u, hm'⟩
-    · exact .inr ⟨_, List.contains_iff_mem.1 h⟩
 
 open Inox.Joined in
 /-- `progFit_of` for the input and the encoded input of a certificate, with the names `L` of the
 encoder. -/
-theorem progFit_read {L : BagLink} {R0 Re : InputRead} {G0 : List Inst}
+theorem progFit_read {L : BagLink} {R0 Re : InputRead}
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
-    (h : progFitCheck L.N L.inv L.bi R0.program Re.program G0 = true)
+    (h : progFitCheck L.N L.inv L.bi R0.program Re.program = true)
     (he : eqFnsCheck L.N L.inv L.eq L.b1 L.b2 Re.funs = true) :
     ProgFit L.N L.inv L.bi L.eq R0.funs R0.ctors R0.sorts Re.funs Re.ctors Re.sorts Re.interps
       (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)

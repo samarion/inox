@@ -576,24 +576,25 @@ theorem map_remove_fuel {k : Value} {m : Int} (hk : valTy (pCs P) (pSs P) K k = 
     dsimp only
     rw [map_remove_fuel hk fun z hz => hx z (List.mem_cons_of_mem _ hz)]
 
-/-- Removing a key removes the first entry of its class. -/
+/-- Removing a key removes the entries of its class. -/
 theorem map_remove_fo {k : Value} (hk : valTy (pCs P) (pSs P) K k = true) : ∀ {es : List MapEntry},
     (∀ x ∈ es, valTy (pCs P) (pSs P) K (entryKey x) = true) →
     ∃ r, map_remove O P n es k = .Ok r ∧ r.Sublist es ∧
-      ∀ κ, clsE κ r = if κ = eqKey k then (clsE κ es).tail else clsE κ es
+      ∀ κ, clsE κ r = if κ = eqKey k then [] else clsE κ es
   | [], _ => ⟨[], by unfold map_remove; rfl, List.Sublist.slnil, fun κ => by
       split <;> rfl⟩
   | .MapEntry x v :: es, hx => by
     have hx0 := hx _ List.mem_cons_self
     simp only [entryKey] at hx0
     by_cases h : canonD x = canonD k
-    · refine ⟨es, ?_, List.sublist_cons_self _ _, fun κ => ?_⟩
+    · obtain ⟨r, hr, hs, hc⟩ := map_remove_fo (es := es) hk fun z hz => hx z (List.mem_cons_of_mem _ hz)
+      refine ⟨r, ?_, hs.trans (List.sublist_cons_self _ _), fun κ => ?_⟩
       · unfold map_remove; rw [value_eq_canonD hO hK hx0 hk]; dsimp only
-        rw [dite_eq_left (decide_eq_true h)]
-      · rw [clsE_cons]; simp only [entryKey]
+        rw [dite_eq_left (decide_eq_true h), hr]
+      · rw [clsE_cons, hc κ]; simp only [entryKey]
         have hxk := eqKey_eq_iff.mpr h
         by_cases hκ : κ = eqKey k
-        · subst hκ; simp [hxk]
+        · subst hκ; simp
         · simp [hκ, hxk, Ne.symm hκ]
     · obtain ⟨r, hr, hs, hc⟩ := map_remove_fo (es := es) hk fun z hz => hx z (List.mem_cons_of_mem _ hz)
       refine ⟨.MapEntry x v :: r, ?_, hs.cons_cons _, fun κ => ?_⟩
@@ -610,8 +611,8 @@ end FoMaps
 theorem mapClassEq_put {d e : Value} {es fs r r' : List MapEntry} {x y : MapEntry}
     (h : MapClassEq d e es fs) (hk : canonD (entryKey x) = canonD (entryKey y))
     (hv : canonD (entryVal x) = canonD (entryVal y))
-    (hr : ∀ κ, clsE κ r = if κ = eqKey (entryKey x) then (clsE κ es).tail else clsE κ es)
-    (hr' : ∀ κ, clsE κ r' = if κ = eqKey (entryKey y) then (clsE κ fs).tail else clsE κ fs) :
+    (hr : ∀ κ, clsE κ r = if κ = eqKey (entryKey x) then [] else clsE κ es)
+    (hr' : ∀ κ, clsE κ r' = if κ = eqKey (entryKey y) then [] else clsE κ fs) :
     MapClassEq d e (x :: r) (y :: r') := fun κ => by
   rw [lookupK_cons, lookupK_cons, ← eqKey_eq_iff.mpr hk]
   split
@@ -632,7 +633,7 @@ noncomputable def withoutC (ks : List Value) (es : List MapEntry) : List MapEntr
 `xs`, starting from the entries `A` of that class. -/
 noncomputable def takeK (κ : Int) (xs : List MapEntry) (d : Value) : List MapEntry → List Value → List MapEntry
   | A, [] => A
-  | A, k :: ks => takeK κ xs d (.MapEntry k (lookupK κ xs d) :: A.tail) ks
+  | _, k :: ks => takeK κ xs d [.MapEntry k (lookupK κ xs d)] ks
 
 theorem clsE_without (κ : Int) (ks : List Value) (es : List MapEntry) :
     clsE κ (withoutC ks es) = if cls κ ks = [] then clsE κ es else [] := by
@@ -665,7 +666,7 @@ theorem head_takeK (κ : Int) (xs : List MapEntry) (d : Value) : ∀ (ks : List 
 
 /-- The entries of a class after putting its keys in a map without them: one, if there are any. -/
 theorem takeK_nil (κ : Int) (xs : List MapEntry) (d : Value) : ∀ (ks : List Value) (hk : ks ≠ [])
-    (A : List MapEntry), takeK κ xs d A ks = .MapEntry (ks.getLast hk) (lookupK κ xs d) :: A.tail
+    (A : List MapEntry), takeK κ xs d A ks = [.MapEntry (ks.getLast hk) (lookupK κ xs d)]
   | [k], _, A => rfl
   | k :: k' :: ks, _, A => by
     rw [takeK, takeK_nil κ xs d (k' :: ks) (by simp)]; rfl

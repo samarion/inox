@@ -1523,7 +1523,7 @@ theorem mergeInterpOk_spec {f : Id} {tps : List Ty} {ps : List Id} {pts : List T
 of the type of a function of merges at the type arguments of each. -/
 def mergesTypedCheck (R : InputRead) (is : List Interpretation) : Bool :=
   is.all fun i => mergeInterpOk i && match i with
-    | .Interpretation f tps _ _ => R.unintTys.all fun (g, tparams, T) =>
+    | .Interpretation f tps _ _ _ _ => R.unintTys.all fun (g, tparams, T) =>
       g != f || tparams.length != tps.length ||
         let T' := tyAt (tparams.zip tps) T
         mergeTyOk (!R.total) T' && (!R.total || mergeKeysPrim T')
@@ -1546,8 +1546,8 @@ whatever the interpretations of the input. -/
 theorem mergesTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation}
     (hadm : ∀ K V, keyTy K = true → keyTy V = true → MergeAdm O R.program K V)
     (h : mergesTypedCheck R is = true) {f : Id} {tparams : List Id} {T : Ty}
-    (hf : (f, tparams, T) ∈ R.unintTys) {tps : List Ty} {ps : List Id} {b : Expr}
-    (hb : Interpretation.Interpretation f tps ps b ∈ is) (hl : tparams.length = tps.length) :
+    (hf : (f, tparams, T) ∈ R.unintTys) {tps : List Ty} {ps : List Id} {pts : List Ty} {r : Ty}
+    {b : Expr} (hb : Interpretation.Interpretation f tps ps pts r b ∈ is) (hl : tparams.length = tps.length) :
     let T' := tyAt (tparams.zip tps) T
     FunTyped O R T' (interpClosure T' ps b) ∧
       O.has_type R.program (.Env [] []) (interpClosure T' ps b) T' = true ∧
@@ -1569,7 +1569,7 @@ theorem interpsTyped_of_merges (hO : O.Sound) {R : InputRead} {is : List Interpr
     InputRead.InterpsTyped O { R with interps := is } := by
   simp only [mergesOnlyCheck, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨hu, hi⟩ := h
-  refine ⟨hC, fun f T hf => ?_, fun f tparams T hf tps ps b hb hl =>
+  refine ⟨hC, fun f T hf => ?_, fun f tparams T hf tps ps _ _ b hb hl =>
     mergesTyped_of_check (R := { R with interps := is }) hO hadm hi hf hb hl⟩
   have := hu _ hf
   simp at this

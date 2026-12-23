@@ -782,11 +782,6 @@ def isInstOf (g : Id) : Inst → Bool
   | .Instance h _ _ _ => decide (h = g)
   | .Interp .. => false
 
-/-- Whether an instance is one of a function. -/
-def isInstance : Inst → Bool
-  | .Instance .. => true
-  | .Interp .. => false
-
 /-- The instance of the encoded program for an instance of a function of the input: that of `G0` of the
 same function, at the encoded type arguments. -/
 noncomputable def copyI (N : Names) (G0 : List Inst) : Inst → Inst
@@ -947,8 +942,8 @@ theorem bagIs_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
       (bagIs_same hn hF.getInv hL hB) (bagIs_get hn hF.getInv hL hB)
     have h5 := ih fun C hC => hM C (List.mem_cons_of_mem _ hC)
     rw [bagIs_cons]
-    simp only [instances_ok, Bool.and_eq_true] at h1 h2 h3 h4 ⊢
-    exact ⟨h1.1, h2.1, h3.1, h4.1, h5⟩
+    exact instances_ok_of_forall (List.forall_mem_cons.2 ⟨h1, List.forall_mem_cons.2 ⟨h2,
+      List.forall_mem_cons.2 ⟨h3, List.forall_mem_cons.2 ⟨h4, instances_ok_mem h5⟩⟩⟩⟩)
 
 theorem find_instance_of_mem {g : Id} {us ts : List Ty} {u : Ty} {tps : List Ty} :
     ∀ {l : List Inst}, Inst.Instance g us ts u ∈ l → erase_all us = tps →
@@ -1308,7 +1303,7 @@ theorem value_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' 
         (by rw [erase_all_enc, erase_all_erase_all, hus])
       obtain ⟨_, _, _, _, _, _, hl1, e1, e2⟩ := hd _ h2
       obtain ⟨_, _, _, _, _, _, hl2, e3, e4⟩ := hd _ (hin _ _ _ _ hm)
-      rw [h3, ← hus, ← erase_all_erase_all us, ← erase_all_enc, hl2] at hl1
+      rw [h3, ← hus, ← erase_all_erase_all itps, ← erase_all_enc, hl2] at hl1
       cases hl1
       refine ⟨_, us', ts', u', h1, ?_, ?_⟩
       · rw [e1, ← e3, erase_all_enc, erase_all_erase_all]
@@ -1341,18 +1336,6 @@ theorem value_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' 
   · exact instances_ok_mono (instAgree_of_decl (instDecl_of_all hge) hd fun i hi =>
       List.mem_append_right _ (List.mem_append_right _ hi)) _ (Inox.Joined.instances_ok_mem hge _ hi)
 
-/-- **The uninterpreted functions of the encoded program have typed interpretations**, together. -/
-theorem interped_enc {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
-    (hK : InstsFit N K (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2)) {U : InterpSigs}
-    (hU : ∀ f us ts u, (f, us, ts, u) ∈ U → ∃ us0 ts0 u0,
-      us = encTys N (erase_all us0) ∧ ts = encTys N (erase_all ts0) ∧ u = encTy N (erase u0) ∧
-      ∃ gt, instances_ok (.Program fs cs ss is' eqv ft) gt gt = true ∧ .Interp f us0 ts0 u0 ∈ gt) :
-    Interped (.Program fs' cs' ss' is2 eqv2 ft2) U := by
-  intro f us ts u hm
-  obtain ⟨us0, ts0, u0, rfl, rfl, rfl, gt, hgt, hi⟩ := hU f us ts u hm
-  obtain ⟨gt', hok, -, -, h⟩ := value_insts (L := []) hF hK hgt (fun _ h => nomatch h) (fun _ h => nomatch h)
-  exact ⟨gt', hok, h _ hi _ _ _ _ rfl⟩
-
 /-- The encoding of an expression of the input that type checks under instances `gt` that
 `instances_ok` accepts, with no type parameters to substitute, type checks at the encoded type under
 instances of the encoded program that `instances_ok` accepts. -/
@@ -1370,6 +1353,25 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
   obtain ⟨gt', hok, hcall, hbag, -⟩ := value_insts hF hK hgt (fun B h => (hL B h).1) (fun B h => (hL B h).2)
   exact ⟨gt', hok, Inox.Joined.funsOk_of_ok hok, enc_typed_covers hF (instDecl_of_all hgt) (instDecl_of_all hok)
     hK.elemTy hK.refines hK.fresh hK.merge hT hg hpure hcall hbag⟩
+
+/-- **The uninterpreted functions of the encoded program have typed interpretations** (`Interped`). -/
+theorem interped_enc {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
+    (hK : InstsFit N K (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2)) {U : InterpSigs}
+    (hU : ∀ f us ts u, (f, us, ts, u) ∈ U →
+      EncInterp N K (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) f us ts u) :
+    Interped (.Program fs' cs' ss' is2 eqv2 ft2) U := by
+  intro f us ts u hm
+  obtain ⟨hd, g, vs, ps, pts, r, b', hl, hids, hts, hu, hb⟩ := hU f us ts u hm
+  have ⟨ge, hge, hty⟩ : ∃ ge, instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) ge ge = true ∧
+      type_of (.Program fs' cs' ss' is2 eqv2 ft2) ge [] (zip_params ps ts) b' = some (erase u) := by
+    rcases hb with h | ⟨gi, ctx, b, T, hgi, hty, hg, rfl, hctx, hT, hp⟩
+    · exact h
+    · obtain ⟨ge, hge, -, h⟩ := enc_typed_insts hF hK hgi hty hg hp
+      exact ⟨ge, hge, by rw [← hctx, ← hT]; exact h⟩
+  simp only [progInterps, program_sorts] at hl hd
+  exact ⟨_, instances_ok_cons hge (by
+    simp only [instances_ok, program_sorts, hd, hl, hids, hty, is_type, hts, hu, decide_true, Bool.and_self]),
+    List.mem_cons_self⟩
 
 end Insts
 

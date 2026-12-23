@@ -34,6 +34,12 @@ def resTyOf : Ty → Ty
   | .PiType _ U => U
   | T => T
 
+/-- The types of the uninterpreted functions of the coverage, in the input. -/
+def inSigs (C : Coverage) (R0 : InputRead) : InterpSigs :=
+  C.sig.unint.filterMap fun u => match unintTyOf R0 u.1 with
+    | some (.FunctionType ts r) => some (u.1, [], ts, r)
+    | _ => none
+
 /-- The context of the parameters `ps` of an interpretation of a function of type `T`. -/
 def interpCtx (T : Ty) (ps : List Id) : List Param := zip_params ps (erase_all (paramTysOf T))
 
@@ -62,8 +68,8 @@ uninterpreted function of the coverage has an interpretation that the encoder co
 instances (`InterpEncodable`). -/
 def InterpsEncodable (C : Coverage) (R0 : InputRead) : Prop :=
   ∀ f is ks k, (f, is, ks, k) ∈ C.sig.unint → ∀ T, unintTyOf R0 f = some T →
-    ∃ ps b gt, lookup_interpretation R0.interps f [] = .Ok (.Interpretation f [] ps b) ∧
-      InterpEncodable C R0 T ps b gt
+    ∃ ps pts r b gt, lookup_interpretation R0.interps f [] = .Ok (.Interpretation f [] ps pts r b) ∧
+      ids_fit_exactly ps (paramTysOf T) = true ∧ InterpEncodable C R0 T ps b gt
 
 open Classical in
 /-- Instances with which the encoder covers an interpretation, where there are some. -/
@@ -81,8 +87,8 @@ theorem interpInsts_spec {C : Coverage} {R0 : InputRead} {T : Ty} {ps : List Id}
 makes of its interpretation in the input. -/
 noncomputable def encInterp (C : Coverage) (R0 : InputRead) (f : Id) : Option Interpretation :=
   match lookup_interpretation R0.interps f [], unintTyOf R0 f with
-  | .Ok (.Interpretation _ _ ps b), some T =>
-    some (.Interpretation f [] ps
+  | .Ok (.Interpretation _ _ ps _ _ b), some T =>
+    some (.Interpretation f [] ps (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T)))
       (enc C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b))
   | _, _ => none
 
@@ -114,7 +120,8 @@ interprets the functions as `encInterp`. -/
 theorem unints_sigOf_fit (hFA : FitAll C R0)
     (hc : unintsAtCheck C R0 = true)
     (hE : InterpsEncodable C R0) {P : Program}
-    (hP : ∀ f ps b', (∃ u ∈ C.sig.unint, u.1 = f) → encInterp C R0 f = some (.Interpretation f [] ps b') → InterpIn f [] ps b' P) :
+    (hP : ∀ f ps pts r b', (∃ u ∈ C.sig.unint, u.1 = f) →
+      encInterp C R0 f = some (.Interpretation f [] ps pts r b') → InterpIn f [] ps b' P) :
     UnintsAt C R0.program P (elemsAt C) := by
   intro f is ks k hu
   have hm : (f, is, ks, k) ∈ C.sig.unint := entryAt_mem hu
@@ -129,7 +136,7 @@ theorem unints_sigOf_fit (hFA : FitAll C R0)
       obtain ⟨hks', hk'⟩ := hck
       cases kindsEq_eq hks'
       cases kindEq_eq hk'
-      obtain ⟨ps, b, gt, hl, hE⟩ := hE f [] ks k hm T hT
+      obtain ⟨ps, pts, r, b, gt, hl, -, hE⟩ := hE f [] ks k hm T hT
       obtain ⟨hgt, -, hty, hg, hbo⟩ := interpInsts_spec hE
       have hF := hFA _ hgt
       have he := enc_encodes_ctx hF hty hg hbo
@@ -140,7 +147,7 @@ theorem unints_sigOf_fit (hFA : FitAll C R0)
       rw [hΓ] at he
       refine ⟨teOf C, ps, b,
         enc C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b, hl,
-        hP f ps _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
+        hP f ps _ _ _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
       · have hfl' : (sigOf C).flat f [] = false := by
           simpa [sigOf, CSig.sig] using hfl
         rw [hfl']
@@ -154,12 +161,13 @@ theorem unints_sigOf_fit (hFA : FitAll C R0)
 
 
 /-- `unints_sigOf_fit` at the `Fit` of `fit_of`. -/
-theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
+theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true) (hUD : UnintDecl C R0)
     (hc : unintsAtCheck C R0 = true)
     (hE : InterpsEncodable C R0) {P : Program}
-    (hP : ∀ f ps b', (∃ u ∈ C.sig.unint, u.1 = f) → encInterp C R0 f = some (.Interpretation f [] ps b') → InterpIn f [] ps b' P) :
+    (hP : ∀ f ps pts r b', (∃ u ∈ C.sig.unint, u.1 = f) →
+      encInterp C R0 f = some (.Interpretation f [] ps pts r b') → InterpIn f [] ps b' P) :
     UnintsAt C R0.program P (elemsAt C) :=
-  unints_sigOf_fit (fitAll_of hel hfit) hc hE hP
+  unints_sigOf_fit (fitAll_of hel hfit hUD) hc hE hP
 end
 
 end Inox.BagInput

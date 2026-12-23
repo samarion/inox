@@ -316,7 +316,7 @@ theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : C.sig.fu
   obtain ⟨htU, hbU⟩ := hU
   have hbU := bagsIn_sound hel xs U0 hbU
   simp only [lamTypedCheck, Bool.and_eq_true, List.all_cons, List.all_nil] at htc
-  obtain ⟨⟨hGi, hGe⟩, ⟨⟨hpe, hfv⟩, htc⟩, -⟩ := htc
+  obtain ⟨⟨⟨hpe, hfv⟩, htc⟩, -⟩ := htc
   have hps' := BagInput.paramsEq_eq hpe
   have hc := lamCheckC_sound hlc
   simp only [lamCheck, hsub] at hc
@@ -396,12 +396,14 @@ lambdas without type parameters (`lamsEncCheck`), and `Cp` for those with type p
 (`lamsPolyCheck`), with what `LamSubst` asks of the types of their bodies under substitutions. -/
 theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
-    (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a) {G0 : List Inst}
+    (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
-    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true)
+    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     {g : List (Id × Kind) → Expr → Kind} {Gi Ge : List Inst} {Le : List LambdaEntry}
-    {Cc : List (LambdaEntry × LamCert)} (hlc : lamsEncCheck C g R0 Re Gi Ge Le Cc = true)
+    {Cc : List (LambdaEntry × LamCert)}
+    (hGi : InstsHold R0.program Gi) (hGe : InstsHold Re.program Ge)
+    (hlc : lamsEncCheck C g R0 Re Gi Ge Le Cc = true)
     {Cp : List (LambdaEntry × List Id × LamCert)} (hlp : lamsPolyCheck C g R0 Re Gi Ge Le Cp = true)
     (hLS : ∀ ps b ctx xs c, (LambdaEntry.LambdaEntry ps b ctx, xs, c) ∈ Cp →
       LamSubst C.names R0.program Re.program Gi ps b ctx c)
@@ -430,7 +432,7 @@ theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : co
     simp only at he; subst he
     exact lamsCheckT_sound (L := [.LambdaEntry ps b ctx]) hO (sigOf_grows hfa)
       (coverCheck_sigOf hO hTW hok h hi hc).2.erased
-      (lamsCheck_withSub hcl (lamsCheckC_sound hlc) hlt (env_subst O tys) hgt)
+      (lamsCheck_withSub hcl (lamsCheckC_sound hlc) hGi hlt (env_subst O tys) hgt) hGi hGe
       (lamTypedCheck_withSub hcl hlt (env_subst O tys)) hT
       (fun ctx' hm' => by
         cases mem_lambda_single_eq hm'

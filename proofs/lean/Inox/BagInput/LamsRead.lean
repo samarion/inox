@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.VarFns
+import Inox.BagInput.UnintTypes
 import Inox.Joined.LamInstances
 import Inox.Lams
 
@@ -32,19 +33,18 @@ def inputLams (R : InputRead) : List LambdaEntry :=
 
 /-- The instances of the functions `calls` and of those that their bodies call. -/
 def instsOf (R : InputRead) (calls : List (Id × List Ty)) : List Inst :=
-  (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] calls).map
-    fun (g, tps, ts, u) => .Instance g tps ts u
+  (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] calls).map fun
+    | (.DefinedFun g, tps, ts, u) => .Instance g tps ts u
+    | (.UninterpretedFun f, tps, ts, u) => .Interp f tps ts u
 
 /-- The instances that the bodies of the lambdas `Ls` call. -/
 def lamInsts (R : InputRead) (Ls : List LambdaEntry) : List Inst :=
   instsOf R (Ls.flatMap fun | .LambdaEntry _ b _ => tcCallsE R.ctors R.sorts [] b)
 
 /-- An instance of each function of `R0` in `Re`, at integers for the type parameters, and those that
-the bodies of these call, but of the functions that have none (`stuckFns`). -/
+the bodies of these call. -/
 def funInsts (R0 Re : InputRead) : List Inst :=
-  let stuck := Inox.Joined.stuckFns Re.funs Re.ctors Re.sorts Re.funs.length
-  (instsOf Re (R0.funs.map fun | .FunDef g tparams _ _ _ _ => (g, tparams.map fun _ => .IntegerType))).filter
-    fun | .Instance g _ _ _ => !stuck.contains g
+  instsOf Re (R0.funs.map fun | .FunDef g tparams _ _ _ _ => (g, tparams.map fun _ => .IntegerType))
 
 /-- The kinds of the variables of `ctx` that the lambda of `ps` and `b` reads. -/
 def capturedKinds (C : Coverage) (ps : List Param) (b : Expr) (ctx : List Param) : List (Id × Kind) :=
@@ -93,12 +93,13 @@ def lamsCertOf (C : Coverage) (R0 Re : InputRead) : LamsCert :=
   let L0 := inputLams R0
   let Le := inputLams Re
   let Gi := lamInsts R0 L0
-  let cert ps b ctx := (lamCertOf C R0 Gi Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩
+  let Gs := Gi ++ sigInsts (inSigs C R0)
+  let cert ps b ctx := (lamCertOf C R0 Gs Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩
   { entries := Le
     certs := (L0.filter fun | .LambdaEntry ps b ctx => entryClosed ps b ctx).map fun
       | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, cert ps b ctx)
     poly := (L0.filter fun | .LambdaEntry ps b ctx => !entryClosed ps b ctx).map fun
-      | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, entryTps R0 Gi ps b ctx, cert ps b ctx)
+      | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, entryTps R0 Gs ps b ctx, cert ps b ctx)
     inst := Gi
     instE := lamInsts Re Le }
 

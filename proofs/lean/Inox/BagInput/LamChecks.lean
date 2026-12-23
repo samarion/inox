@@ -27,36 +27,11 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 /-! ## Lemmas -/
 
-theorem funsOk_of_ok {P : Program} {g0 : List Inst} :
-    ∀ {gt : List Inst}, instances_ok P g0 gt = true → FunsOk P gt
-  | [], _ => fun _ _ _ _ h => by cases h
-  | .Instance g tps ts u :: gt, h => by
-    simp only [instances_ok, Bool.and_eq_true] at h
-    obtain ⟨h1, h2⟩ := h
-    intro g' tps' ts' u' hm
-    rcases List.mem_cons.1 hm with e | hm
-    · cases e
-      cases P with
-      | Program fs cs ss is eqv ft =>
-        simp only at h1
-        split at h1
-        · rename_i fd hl; exact ⟨_, hl⟩
-        · cases h1
-    · exact funsOk_of_ok h2 g' tps' ts' u' hm
-
 theorem env_subst_encTBs {O : Oracle} (hO : O.Sound) (N : Bags.Names) :
     ∀ tys : List TypeBinding, env_subst O (encTBs N tys) = encParams N (env_subst O tys)
   | [] => rfl
   | .TypeBinding x t env :: rest => by
     simp only [encTBs, encTB, env_subst, encParams, resolve_enc hO, env_subst_encTBs hO N rest]
-
-/-- Two lists of instances that `instances-ok` accepts give a body the same type. -/
-theorem type_of_unique {P : Program} {g1 g2 : List Inst} (h1 : instances_ok P g1 g1 = true)
-    (h2 : instances_ok P g2 g2 = true) {sub ctx : List Param} {e : Expr} {T1 T2 : Ty}
-    (e1 : type_of P g1 sub ctx e = some T1) (e2 : type_of P g2 sub ctx e = some T2) : T1 = T2 := by
-  have a1 := type_of_mono (by rw [instL_append]; exact instAgree_append _ _) e1 (gt' := g1 ++ g2)
-  have a2 := type_of_mono (instAgree_shadow h1 h2 (funsOk_of_ok h1)) e2
-  rw [a1] at a2; cases a2; rfl
 
 /-! ## The check -/
 
@@ -81,7 +56,6 @@ encoded substitution and in the encoded context, the encoding of the type of the
 in the input `Pi` under the instances `Gi`. -/
 def lamTypedCheck (N : Bags.Names) (Pi : Program) (Gi : List Inst) (Pe : Program) (Ge : List Inst)
     (C : List (LambdaEntry × LamCert)) : Bool :=
-  instances_ok Pi Gi Gi && instances_ok Pe Ge Ge &&
     C.all fun p => match p.1 with
       | .LambdaEntry ps b ctx =>
         BagInput.paramsEq p.2.ps' (encParams N ps) &&
@@ -121,7 +95,8 @@ theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig}
     (hS : S.sig.Grows S0) {Te : Types} {T0 : Nat → Ty} (he : ∀ i, erase (T0 i) = T0 i)
     {g : List (Id × Kind) → Expr → Kind} {K : EncCfg} {P : Program} {gt : List Inst}
     {Le L : List LambdaEntry} {C : List (LambdaEntry × LamCert)} {Pe : Program} {Gi Ge : List Inst}
-    (h : lamsCheck N S Te g K P gt Le C = true) (ht : lamTypedCheck N P Gi Pe Ge C = true)
+    (h : lamsCheck N S Te g K P gt Le C = true) (hGi : InstsHold P Gi) (hGe : InstsHold Pe Ge)
+    (ht : lamTypedCheck N P Gi Pe Ge C = true)
     {ps : List Param} {b : Expr} {tys : List TypeBinding}
     (hTy : TysAt O N (TeOf Te) T0 tys (encTBs N tys))
     (hin : ∀ ctx, mem_lambda ps b ctx L = true →
@@ -130,7 +105,6 @@ theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig}
   intro ctx ts u hm _ hpts hty
   obtain ⟨c, hcm, hcs⟩ := hin ctx hm
   simp only [lamTypedCheck, Bool.and_eq_true, List.all_eq_true] at ht
-  obtain ⟨⟨hGi, hGe⟩, ht⟩ := ht
   have htc := ht _ hcm
   obtain ⟨⟨hpe, hfv⟩, htc⟩ := htc
   have hps' := BagInput.paramsEq_eq hpe
@@ -157,9 +131,10 @@ theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig}
     rw [← hcs] at hU
     split at htc
     · rename_i Uc hUc
-      have e := type_of_unique hok0 hGi hU hUc
+      have e := type_of_unique (.of_ok hok0) hGi hU hUc
       subst e
-      refine ⟨Ge, hGe, ?_⟩
+      obtain ⟨ge, hge, hA⟩ := hGe
+      refine ⟨ge, hge, type_of_mono hA ?_⟩
       rw [env_subst_encTBs hO, ← hcs]
       exact optTyIs_eq htc
     · cases htc
@@ -286,13 +261,14 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 bindings make an instantiation that the certificate lists, have the encodings that `LamEnc` asks with `QLD`, which `admHooks_of` takes. -/
 theorem lamEncD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
-    (hcl : elemsClosedCheck C = true) {G0 : List Inst}
+    (hcl : elemsClosedCheck C = true)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
-    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true)
+    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     {g : List (Id × Kind) → Expr → Kind} {gt : List Inst}
     {Le Ls : List LambdaEntry} {Cc : List (LambdaEntry × LamCert)} {Gi Ge : List Inst}
     (hlc : lamsCheck C.names C.sig C.elems g (K_of C) R0.program gt Le Cc = true)
+    (hGi : InstsHold R0.program Gi) (hGe : InstsHold Re.program Ge)
     (hlt : lamTypedCheck C.names R0.program Gi Re.program Ge Cc = true)
     {ps : List Param} {b : Expr} {tys : List TypeBinding} (hn : TysRel C.names tys (encTBs C.names tys))
     (hin : ∀ ctx, mem_lambda ps b ctx Ls = true →
@@ -307,7 +283,7 @@ theorem lamEncD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
       simpa using this) hn
   obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
   exact lamEnc_mono (fun ctx _ _ _ _ hq => qLt_qLD hO hF.declEnc hq)
-    (lamsCheckT_sound hO (L := Ls) (sigOf_grows hfa) (coverCheck_sigOf hO hTW hok h hi hc).2.erased hlc hlt hT hin)
+    (lamsCheckT_sound hO (L := Ls) (sigOf_grows hfa) (coverCheck_sigOf hO hTW hok h hi hc).2.erased hlc hGi hGe hlt hT hin)
 
 end
 

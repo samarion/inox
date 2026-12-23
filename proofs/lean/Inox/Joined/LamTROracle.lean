@@ -1070,15 +1070,6 @@ theorem valTy_lookup {V : Ty} {es : List MapEntry} {d : Value} (κ : Int)
     have hm : e ∈ clsE κ es := List.mem_of_mem_head? h
     exact hes e (List.mem_filter.mp hm).1
 
-theorem trc_tail {K V : Ty} {d d' : Value} {xs ys : List MapEntry} (h : TRCq Ws P l K V d d' xs ys) :
-    TRMq Ws P l K V xs.tail ys.tail := by
-  cases h with
-  | same h =>
-    cases h with
-    | nil => exact .nil
-    | cons _ _ t => exact t
-  | left | right => exact .nil
-
 theorem map_keys_valTy {K V kt vt : Ty} {xs : List MapEntry} {d u' : Value}
     (h : TRq Ws P l (.MapType K V) (.MapV kt vt xs d) u') :
     (∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true) ∧
@@ -1175,7 +1166,7 @@ theorem er_map_put (hM : CallMono O P) (hC : EqResp O P n) {K V kt vt : Ty} (hc 
       have e2 : clsE (eqKey k) (.MapEntry k' w' :: r') = .MapEntry k' w' :: clsE (eqKey k) r' := by
         simp [clsE, entryKey, hke]
       rw [e1, e2, hrc, hrc', ite_eq_left rfl, ite_eq_left hke]
-      exact .same (.cons hkk hww (trc_tail (hX _)))
+      exact .same (.cons hkk hww .nil)
     · have e1 : clsE κ (.MapEntry k w :: r) = clsE κ r := by
         simp [clsE, entryKey, hκ]
       have e2 : clsE κ (.MapEntry k' w' :: r') = clsE κ r' := by

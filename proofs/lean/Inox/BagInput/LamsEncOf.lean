@@ -96,11 +96,11 @@ instances, where the bodies type check under some. -/
 theorem lamsCheck_withSub {N : Names} {S : CSig} {Te : Types} {g : List (Id × Kind) → Expr → Kind}
     {K : EncCfg} {P Pe : Program} {Gi Ge : List Inst} {Le : List LambdaEntry}
     {Cc : List (LambdaEntry × LamCert)} (hcl : certClosed N Cc = true)
-    (h : lamsCheck N S Te g K P Gi Le Cc = true) (ht : lamTypedCheck N P Gi Pe Ge Cc = true)
+    (h : lamsCheck N S Te g K P Gi Le Cc = true) (hGi : InstsHold P Gi)
+    (ht : lamTypedCheck N P Gi Pe Ge Cc = true)
     (s : List Param) {gt : List Inst} (hgt : instances_ok P gt gt = true) :
     lamsCheck N S Te g K P gt Le (Cc.map (withSub s)) = true := by
   simp only [lamTypedCheck, Bool.and_eq_true, List.all_eq_true] at ht
-  obtain ⟨⟨hGi, -⟩, ht⟩ := ht
   simp only [certClosed, lamsCheck, List.all_eq_true, List.forall_mem_map] at hcl h ⊢
   rintro ⟨⟨ps, b, ctx⟩, c⟩ hp
   have h1 := h _ hp
@@ -118,7 +118,7 @@ theorem lamsCheck_withSub {N : Names} {S : CSig} {Te : Types} {g : List (Id × K
       have hs := lamBody_closed s c.sub h2.1 (P := P) (gt := gt)
       simp only [lamBodyCtx] at hs
       rw [hs] at hU'
-      cases type_of_unique hgt hGi hU' hU
+      cases type_of_unique (.of_ok hgt) hGi hU' hU
       simp only at h1
       rw [substTypes_closed s c.sub h2.1, entryCtxS_closed s c.sub h2.1]
       exact h1
@@ -131,8 +131,6 @@ theorem lamTypedCheck_withSub {N : Names} {P Pe : Program} {Gi Ge : List Inst}
     (ht : lamTypedCheck N P Gi Pe Ge Cc = true) (s : List Param) :
     lamTypedCheck N P Gi Pe Ge (Cc.map (withSub s)) = true := by
   simp only [lamTypedCheck, Bool.and_eq_true] at ht ⊢
-  refine ⟨ht.1, ?_⟩
-  have ht := ht.2
   simp only [certClosed, List.all_eq_true, List.forall_mem_map] at hcl ht ⊢
   rintro ⟨⟨ps, b, ctx⟩, c⟩ hp
   have h1 := ht _ hp
@@ -166,12 +164,14 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 /-- **The closures of the lambdas of the input have encodings, from a certificate.** -/
 theorem lamsEnc_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
-    (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a) {G0 : List Inst}
+    (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
-    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true)
+    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     {g : List (Id × Kind) → Expr → Kind} {Gi Ge : List Inst} {Le : List LambdaEntry}
-    {Cc : List (LambdaEntry × LamCert)} (hlc : lamsEncCheck C g R0 Re Gi Ge Le Cc = true)
+    {Cc : List (LambdaEntry × LamCert)}
+    (hGi : InstsHold R0.program Gi) (hGe : InstsHold Re.program Ge)
+    (hlc : lamsEncCheck C g R0 Re Gi Ge Le Cc = true)
     (hL : O.LamsIn R0.program (Cc.map Prod.fst)) {gt : List Inst}
     (hgt : instances_ok R0.program gt gt = true) :
     LamsEnc O C R0 gt (QLD O R0.program Re.program Le R0.sorts C.names) := by
@@ -188,7 +188,7 @@ theorem lamsEnc_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : cov
   obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
   refine lamEnc_mono (fun ctx _ _ _ _ hq => qLt_qLD hO hF.declEnc hq)
     (lamsCheckT_sound hO (sigOf_grows hfa) (coverCheck_sigOf hO hTW hok h hi hc).2.erased
-      (lamsCheck_withSub hcl (lamsCheckC_sound hlc) hlt (env_subst O tys) hgt)
+      (lamsCheck_withSub hcl (lamsCheckC_sound hlc) hGi hlt (env_subst O tys) hgt) hGi hGe
       (lamTypedCheck_withSub hcl hlt (env_subst O tys)) hT fun ctx hm => ?_)
   obtain ⟨⟨e, c⟩, hm, he⟩ := List.mem_map.1 (hL ps b ctx hm)
   simp only at he; subst he
