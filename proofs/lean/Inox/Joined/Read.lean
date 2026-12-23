@@ -1567,7 +1567,9 @@ theorem fieldKindOk_eq {F : Id → Option LK} {K : Param → LK} {p : Param}
 
 /-- A function `f` of the input, of the type parameters `tparams`, whose parameters and result are of
 the types `ps` and `U`, refinements included, and whose body is `body` before it checks the
-refinements of the result (`postBody`). -/
+refinements of the result (`postBody`). Under total functions, results without refinements have
+contracts too, which say that the function terminates, and the type of the last parameter has the
+precondition of the function (`preParams`): the contract says nothing of the calls that violate it. -/
 structure Contract where
   f : Id
   tparams : List Id
@@ -2871,8 +2873,8 @@ result, refinements included. So the precondition implies the postcondition, whi
 checks for each function on its own, and the solver assumes of the calls.
 
 Under partial functions, the function may diverge or get stuck at such arguments. Under total ones,
-as under `--assume-checked`, the body has a value there: it is of its type as a function value, and
-those are total. -/
+as under `--assume-checked`, the body has a value there, where the precondition holds, which is then a
+refinement of the last parameter: it is of its type as a function value, and those are total. -/
 def InputRead.ContractsHold (O : Oracle) (R : InputRead) : Prop :=
   ∀ c ∈ R.contracts, ∀ θ, c.tparams.length = θ.length →
     let env : Env := .Env (bind_types c.tparams θ []) []
@@ -5124,6 +5126,18 @@ def peelPost : Nat → Expr → Option (Expr × List (Id × Expr))
     if y = z then (peelPost n b).map fun (b, qs) => (b, qs ++ [(y, q)]) else none
   | _, _ => none
 
+/-- The parameters `ps`, the last of which is of its type where `p` holds of them. -/
+def refineLast : List Param → Expr → Option (List Param)
+  | [], _ => none
+  | [.Param x T], p => some [.Param x (.RefinementType x T p)]
+  | q :: ps, p => (refineLast ps p).map (q :: ·)
+
+/-- The parameters `ps` of a function of the body `b`, at the arguments where its precondition holds:
+only there does the body have a value. -/
+def preParams (ps : List Param) : Expr → Option (List Param)
+  | .Assume p _ | .PropAssume p _ => refineLast ps p
+  | _ => some ps
+
 /-- The refinements of the type mention no variable other than their own: a sort of function
 values whose refinements mention the variable of a parameter is a dependent type, which this
 type doesn't say. -/
@@ -5435,32 +5449,6 @@ def elemOfSexp (t : Table) (B : List Id) : Nat → Sexp → Option Ty
     | none, .expr (.atom "Tuple" :: xs) => (xs.mapM (elemOfSexp t B n)).map .TupleType
     | none, _ => none
 
-/-- Peel `k + 1` nested `(Set ... (Set (! base :var y :restrict p)))` wrappers from a sort Sexp. -/
-def peelSetRef : Sexp → Option (Nat × Sexp × String × Sexp)
-  | .expr [.atom "Set", .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]] =>
-    some (0, base, y, p)
-  | .expr [.atom "Set", inner] =>
-    (peelSetRef inner).map fun (k, base, y, p) => (k + 1, base, y, p)
-  | _ => none
-
-/-- The `(k + 1)`-nested set type `.SetType (... (.SetType T))`. -/
-def nestSetTy : Nat → Ty → Ty
-  | 0, T => .SetType T
-  | k + 1, T => .SetType (nestSetTy k T)
-
-private def padA : Nat → String
-  | 0 => ""
-  | n + 1 => padA n ++ "a"
-
-/-- Build the `(k + 1)`-nested universal set-membership constraint on `cur` with innermost
-element predicate `e` over `y : T`, using fresh intermediate binders derived from `x` and `y`. -/
-def nestSetPred (x y : Id) (T : Ty) (e : Expr) : Nat → Id → Expr
-  | 0, cur => .Forall [.Param y T] (.Implies (.ElementOfSet (.Variable y) (.Variable cur)) e)
-  | k + 1, cur =>
-    let s := x ++ "_" ++ y ++ "_s" ++ padA k
-    .Forall [.Param s (nestSetTy k T)]
-      (.Implies (.ElementOfSet (.Variable s) (.Variable cur)) (nestSetPred x y T e k s))
-
 /-- The kinds of the parameters and the results of the functions of an input (`InputRead.sigs`),
 as `readInputKinds` gives them: with `setKinds`, those of the functions of sets and maps are the
 kinds of sets and maps, and with `genData`, those
@@ -5732,19 +5720,6 @@ def readInputKinds (certificate : Sexp) :
             if ownOnly [y] e then some (Expr.Let y (.Variable x) e) else none with
         | some T, some es => some (x, T, .And es)
         | _, _ => none
-    -- a set of such elements, as a set of the base sort whose members satisfy the predicate,
-    -- `(forall ((y B)) (=> (member y x) p))` (including arbitrary-depth nested `(Set ...)`)
-    | .expr [.atom "Set", _] =>
-      match peelSetRef s with
-      | some (k, base, y, p) =>
-        match primTy base, (readExpr c 1000 p).toOption with
-        -- but where the predicate is `false` at depth 0, which `neEmpty` reads as the empty set
-        | some T, some e =>
-          if ownOnly [y] e && (0 < k || !(e matches .BooleanLiteral false)) then
-            some (x, nestSetTy k T, nestSetPred x y T e k x)
-          else none
-        | _, _ => none
-      | none => none
     | _ => none
   let vars ← (declared ++ unintVars).mapM fun (x, s) =>
       match primTy s, s with
@@ -5834,16 +5809,18 @@ def readInputKinds (certificate : Sexp) :
   let read := (read.zip fs).map fun (d, f) => match d with
     | .FunDef g tps ps pts r b => FunDef.FunDef g tps ps pts r (prop (paramTys ps f) b)
   -- the functions whose results are of refined types, whose refinements are those that the bodies
-  -- check
+  -- check, and under total functions all of them: their bodies have values where their preconditions
+  -- hold
   let contracts : List Contract := (read.zip fs).filterMap fun (d, f) => match d with
     | FunDef.FunDef g tps xs _ _ b => do
       let (base, refs) := peelRefs 100 f.ret
       let (b, qs) ← peelPost refs.length b
       let U := qs.foldl (fun T (y, q) => Ty.RefinementType y T q)
         (← Inox.Input.readSortTy f.ctx f.tparams 100 base)
-      if tyEq 100 (erase U) U then none
+      if tyEq 100 (erase U) U && !total then none
       let ps ← (xs.zip f.sorts).mapM fun (x, s) =>
         (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (Param.Param x)
+      let ps ← if total then preParams ps b else some ps
       pure ⟨g, tps, ps, U, b⟩
   -- the steps of a simplification are read as the constraint is, the variables that their
   -- quantifiers and lambdas bind of the types of their parameters

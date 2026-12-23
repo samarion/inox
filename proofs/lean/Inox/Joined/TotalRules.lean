@@ -339,7 +339,7 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
-      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query
+      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query (R.CallsTyped O L.outer)
         (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)))
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)

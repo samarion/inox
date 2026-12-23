@@ -4621,6 +4621,22 @@ for each type without refinements, where the query has the function values of fi
       | none => acc ++ [(f, "app$" ++ f, T)]
     | none => acc) []).map fun (f, g, _) => (f, g)
 
+/-- The functions of `wa` that apply the function values of the types of the fields of the sorts of the
+input, at the type arguments of the instances that are matched, that `ψ` doesn't apply: each becomes the
+function of the applications of these fields, as those of `ψ` are, and is one of `wa` no more, so that the
+fields hold its codes. -/
+@[irreducible] def fieldAppGraphs (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
+  if !r.fns.fields.isEmpty then [] else
+  let fs := (L.instIds R).flatMap fun i => R.ctors.flatMap fun
+    | .Constructor _ s fs => if s == L.srt i then fs.map (L.fieldKey i <| paramName ·) else []
+  fs.foldl (fun acc f =>
+    if (L.ψ.lookup f).isSome || acc.any (·.1 == f) then acc else
+    match (L.fieldFnTy R f).bind fun T => L.wa.find? fun p => (L.appTy R p.1).any (tyEq 100 T) with
+    | some (g, _) =>
+      let L' := { L with ψ := L.ψ ++ acc ++ [(f, g)], wa := L.wa.filter (·.1 != g) }
+      if appCheck R r L' f g then acc ++ [(f, g)] else acc
+    | none => acc) []
+
 /-- The graphs that apply the function values of the fields of the sorts of the input, at the type
 arguments of the instances that are matched, of types without refinements that a graph may apply
 (`Link.graphTy`), that `ψ` doesn't apply: those of `cg` and `wg` of the type of the field
@@ -4883,6 +4899,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let wa := (readApps certificate checked R).filter fun (g, _) =>
     L.ψ.all (·.2 != g) && L.ψr.all (·.2 != g) && gt.all (·.1 != g) &&
     (freeSigs r).all (fun s => s.name != g || !s.app && !s.fail)
+  -- those that apply the function values of fields are functions of the applications of the fields
+  let ψa := fieldAppGraphs R r { L with ω, ωg, fnT, gt, wa }
+  let wa := wa.filter fun (g, _) => ψa.all (·.2 != g)
+  let L : Link := { L with ψ := L.ψ ++ ψa }
   -- the fields of function values of types that nothing applies are applied through graphs of
   -- their own, which no function of the query is, so that their values are codes
   let own := (fieldOwnGraphs R r { L with ω, ωg, fnT, gt, wa }).filter fun (x, g) =>
@@ -5675,8 +5695,7 @@ def lowM (R : InputRead) (r : TermSteps) (L : Link) : List (Id × List Ty × Id)
     fun (_, _, s') => qdOf R r L s'
 
 /-- The constraints of the input that the query assumes: the first, and the others that are
-Booleans. The query needn't assume the others, such as the quantifier that a variable of a set of
-refined elements gives (`refinedVars`), for which it has the typing of the variable instead. -/
+Booleans. The query needn't assume the others, which are propositions. -/
 def lowerInputs (R : InputRead) : List Expr :=
   match R.final with
   | [] => []
@@ -6158,68 +6177,6 @@ of a type: it is the typing of the variable, unfolded (`unfTypingOk`). -/
 def typGuards (R : InputRead) (L : Link) : TypGuards :=
   fun Γ x T g => unfTypingOk R L Γ [] 40 (.Variable x) T none g
 
-/-- An operand of a comparison of `pBoolT`: a literal or a variable, of integers. -/
-def pIntT : Expr → Bool
-  | .IntegerLiteral _ | .Variable _ => true
-  | _ => false
-
-/-- A predicate of `pShape` that is well typed where its variables are integers: it never gets
-stuck there. -/
-def pBoolT : Expr → Bool
-  | .BooleanLiteral _ => true
-  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b => pIntT a && pIntT b
-  | .Not a => pBoolT a
-  | _ => false
-
-theorem pIntT_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {y : Id} {i : Int} (hy : lookup_var (env_vars env) y = .Ok (.IntV i)) :
-    ∀ {a : Expr}, pIntT a = true → (∀ z ∈ pVars a, z = y) →
-      ∃ j, fevalA A G O P fuel env a = .Ok (.IntV j)
-  | .IntegerLiteral j, _, _ => ⟨j, by rw [fevalA]⟩
-  | .Variable z, _, hv => by
-    obtain rfl := hv z (by simp [pVars])
-    exact ⟨i, by rw [fevalA]; exact hy⟩
-
-theorem pBoolT_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {y : Id} {i : Int} (hy : lookup_var (env_vars env) y = .Ok (.IntV i)) :
-    ∀ {e : Expr}, pBoolT e = true → (∀ z ∈ pVars e, z = y) →
-      ∃ b, fevalA A G O P fuel env e = .Ok (.BoolV b)
-  | .BooleanLiteral b, _, _ => ⟨b, by rw [fevalA]⟩
-  | .LessThan a c, h, hv | .GreaterThan a c, h, hv | .LessEquals a c, h, hv
-  | .GreaterEquals a c, h, hv => by
-    simp only [pBoolT, Bool.and_eq_true] at h
-    obtain ⟨j, hj⟩ := pIntT_eval (A := A) (G := G) (O := O) (P := P) (fuel := fuel) hy h.1
-      fun z hz => hv z (by simp [pVars, hz])
-    obtain ⟨k, hk⟩ := pIntT_eval (A := A) (G := G) (O := O) (P := P) (fuel := fuel) hy h.2
-      fun z hz => hv z (by simp [pVars, hz])
-    rw [fevalA]
-    first | (simp [hj, hk, arith_lt, arith_le]; done) | (simp [hj, hk, arith_lt, arith_le]; omega)
-  | .Not a, h, hv => by
-    obtain ⟨b, hb⟩ := pBoolT_eval (A := A) (G := G) (O := O) (P := P) (fuel := fuel) hy (e := a) h
-      fun z hz => hv z (by simpa [pVars] using hz)
-    exact ⟨!b, by rw [fevalA]; simp [feval_boolA, hb]⟩
-
-/-- The sets of refined integers of the input: a variable `x` of a set of integers whose members
-the input constrains, `(forall ((y Int)) (=> (member y x) e))` (`refinedVars` in `readInput`), with
-`y` and the predicate `e` of `y` that `pevalE` evaluates (`pShape`, of no other variable). -/
-def setPredsOf (R : InputRead) : List (Id × Id × Expr) :=
-  R.query.filterMap fun q => match q with
-    | .Forall [.Param y .IntegerType] (.Implies (.ElementOfSet (.Variable y') (.Variable x)) e) =>
-      if decide (y' = y) && decide (x ≠ y) && pShape e && pBoolT e && (pVars e).all (· == y) &&
-          (R.vars.lookup x matches some (.SetType .IntegerType)) then some (x, y, e)
-      else none
-    | _ => none
-
-/-- The predicate `p` of `pShape` with its variable `y` renamed to `z`. -/
-def pRen (y z : Id) : Expr → Expr
-  | .Variable x => .Variable (if x == y then z else x)
-  | .LessThan a b => .LessThan (pRen y z a) (pRen y z b)
-  | .GreaterThan a b => .GreaterThan (pRen y z a) (pRen y z b)
-  | .LessEquals a b => .LessEquals (pRen y z a) (pRen y z b)
-  | .GreaterEquals a b => .GreaterEquals (pRen y z a) (pRen y z b)
-  | .Not a => .Not (pRen y z a)
-  | e => e
-
 /-- The conjunct `c` is the predicate of one of the refinements of the type `T` (`refsOf`), with
 its variable bound to the expression `e'` of the query, of the kind `k`, lowered
 (`lowersCheck`), and the predicates of all its refinements are of the functions that the
@@ -6240,9 +6197,7 @@ def intRefTy : Nat → Ty → Bool
 element `e` and its rest `rest` that `L.sd` names for it, and that the variables of the query
 `Γs` type: `(ite (= x' ∅) true (assume (= x' (∪ {e} rest)) b))`, where `x'` is the lowering of
 `x`, and each conjunct of `b` is the predicate of a refinement of the type of the elements at `e`
-(`refTypingAt`) or of a constraint of the input on the members of `x` (`setPredsOf`), or the call
-of the typing symbol of the type of `x` on `rest`, or of the set of the integers that such a
-constraint refines. -/
+(`refTypingAt`), or the call of the typing symbol of the type of `x` on `rest`. -/
 def setTypingAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) : Expr → Bool
   | .IfExpr (.Equals (.Variable q) (.FiniteSet [] _)) (.BooleanLiteral true)
       (.Assume (.Equals (.Variable q') (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e))
@@ -6260,15 +6215,10 @@ def setTypingAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) : Expr → B
             | some (.Variable q0, .mset (some .IntegerType) .int) => q0 == q
             | _ => false) &&
           (conjsOf b).all fun c => refTypingAt R L (.Variable e) .int U c ||
-            (setPredsOf R).any (fun (x', y, p) => x' == x && Inox.Lowered.exprEq 1000 (pRen y e p) c) ||
             (match c with
               | .FunctionInvocation g [] [.Variable rest'] => rest' == rest &&
                 (match L.tys.find? (·.1 == g) with
-                  | some (_, .mset (some .IntegerType) .int, T') => Inox.Lowered.tyEq 100 T' (.SetType U) ||
-                    (U matches .IntegerType) && (match T' with
-                      | .SetType (.RefinementType z .IntegerType p') => (setPredsOf R).any fun (x', y, p) =>
-                        x' == x && Inox.Lowered.exprEq 1000 (pRen y z p) p'
-                      | _ => false)
+                  | some (_, .mset (some .IntegerType) .int, T') => Inox.Lowered.tyEq 100 T' (.SetType U)
                   | _ => false)
               | _ => false)
         | _ => false

@@ -106,8 +106,9 @@ theorem certify_sound_closed {certificate : Sexp}
     (h : Certify.certify certificate = true) {R : Joined.InputRead}
     (hR : Joined.readInput certificate = .ok R) :
     ∀ (is : List Semantics.Interpretation),
-      Joined.InputRead.InterpsTyped Semantics.Oracle.intended.extVariant { R with interps := is } →
-      ∀ vs, ¬ Joined.InputSolution Semantics.Oracle.intended.extVariant { R with interps := is } vs :=
+      Joined.InputRead.InterpsOfTypes Semantics.Oracle.intended.extVariant { R with interps := is } →
+      ∀ vs, Joined.InputRead.CallsChecked Semantics.Oracle.intended.extVariant { R with interps := is } vs →
+        ¬ Joined.InputSolution Semantics.Oracle.intended.extVariant { R with interps := is } vs :=
   Certify.certify_sound_intended logos_sound logos_typing h hR
 
 /-- Semantic version of `certify_sound_closed`: where `Inox.Certify.certify` holds of a
@@ -117,8 +118,9 @@ theorem certify_sound_closed_sem {certificate : Sexp}
     (h : Certify.certify certificate = true) {R : Joined.InputRead}
     (hR : Joined.readInput certificate = .ok R) :
     ∀ (is : List Semantics.Interpretation),
-      Joined.InputRead.InterpsTyped Semantics.Oracle.intended.extVariant { R with interps := is } →
-      ∀ vs, ¬ Joined.DecidedSolution Semantics.Oracle.intended.extVariant { R with interps := is } vs :=
+      Joined.InputRead.InterpsOfTypes Semantics.Oracle.intended.extVariant { R with interps := is } →
+      ∀ vs, Joined.InputRead.CallsChecked Semantics.Oracle.intended.extVariant { R with interps := is } vs →
+        ¬ Joined.DecidedSolution Semantics.Oracle.intended.extVariant { R with interps := is } vs :=
   Certify.certify_sound_intended_sem logos_sound logos_typing h hR
 
 end Inox
