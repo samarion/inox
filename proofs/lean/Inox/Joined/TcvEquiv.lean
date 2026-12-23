@@ -2,6 +2,7 @@
 import Inox.CheckEquiv
 import Inox.Joined.FreeVarsComplete
 import Inox.Joined.GTCombine
+import Inox.Joined.LamTREval
 import Inox.Joined.TypedClosures
 
 /-!
@@ -11,8 +12,8 @@ The semantics admits a value when it is equivalent to one that checks. Equivalen
 type-checked closures are of one type, up to erasure (`tcv_type_ev`): the types of their closures
 are those that the type check gives their bodies, in contexts that give the variables that
 equivalence pairs the types of their values. So a value that is equivalent to a value of
-type-checked closures is one too, at the same type (`tcv_ev`), if the semantics admits its
-closures where it admits equivalent ones (`AdmitsEv`).
+type-checked closures is one too, at the same type (`tcva_ev`), if what is asked of
+closures holds of equivalent ones alike (`AskEv`).
 -/
 
 namespace Inox.Joined
@@ -21,7 +22,7 @@ open Inox.Semantics
 open Inox.Equivalent (EV EVs EB EM eqv_symm eqv_trans captures_iff lookup_eq lk scalar)
 open Inox.QEquiv (CRel SubPair subPair_env type_of_pair_all cv_expr ctx_vars_pair)
 
-variable {O : Oracle} {P : Program} {gt : List Instance}
+variable {A : Ask} {O : Oracle} {P : Program} {gt : List Instance}
 
 /-! ## Instances of functions -/
 
@@ -73,40 +74,40 @@ theorem instL_surj (GT : List (Id × List Ty × List Ty × Ty)) :
     instL (GT.map fun q => .Instance q.1 q.2.1 q.2.2.1 q.2.2.2) = GT := by
   simp [instL, Function.comp_def]
 
-theorem ids_fit_exactly_of_length : ∀ {xs : List Id} {ts : List Ty},
-    xs.length = ts.length → ids_fit_exactly xs ts = true
-  | [], [], _ => rfl
-  | [], _ :: _, h => by simp at h
-  | _ :: _, [], h => by simp at h
-  | _ :: _, _ :: _, h => by
-    simp only [ids_fit_exactly]; exact ids_fit_exactly_of_length (by simpa using h)
+/-- An instance of `GT1` that shadows one of `GT2` has the same types up to erasure. -/
+theorem instAgree_shadow_gt {GT1 GT2 : List (Id × List Ty × List Ty × Ty)} (h1 : GTOk P GT1)
+    (h2 : GTOk P GT2) : InstAgree GT2 (GT1 ++ GT2) := by
+  intro g tps Ts U h
+  obtain ⟨⟨g2, us, Ts2, U2⟩, hq, hg, hus, hTU⟩ := findInst_some h
+  simp only at hg hus hTU
+  cases hTU; subst hg
+  unfold findInst at h ⊢
+  rw [List.find?_append]
+  cases hf : GT1.find? (fun q => q.1 == g2 && ebeqs (erase_all q.2.1) tps) with
+  | none => simp only [Option.none_or]; exact ⟨Ts, U, h, rfl, rfl⟩
+  | some q' =>
+    obtain ⟨g1, us1, Ts1, U1⟩ := q'
+    have hp := List.find?_some hf
+    simp only [Bool.and_eq_true, beq_iff_eq] at hp
+    obtain ⟨rfl, hus1⟩ := hp
+    replace hus1 := ebeqs_sound hus1
+    refine ⟨Ts1, U1, by simp, ?_⟩
+    obtain ⟨_, tparams, _, pts, r, _, hl1, -, ⟨e1, e2⟩, -⟩ := h1 _ (List.mem_of_find?_eq_some hf)
+    obtain ⟨_, _, _, _, _, _, hl2, -, ⟨e3, e4⟩, -⟩ := h2 _ hq
+    simp only at hl1 hl2 e1 e2 e3 e4
+    cases hl1.symm.trans hl2
+    have hu := hus1.trans hus.symm
+    have ha := erase_all_subst_types_zip tparams hu pts
+    have hr := erase_subst_type_zip tparams hu r
+    rw [subst_types_map, subst_types_map, ctxL_zip, ctxL_zip] at ha
+    rw [subst_type_eq, subst_type_eq, ctxL_zip, ctxL_zip] at hr
+    exact ⟨e1.trans (ha.trans e3.symm), e2.trans (hr.trans e4.symm)⟩
 
-theorem instances_ok_of_mem : ∀ {insts : List Instance},
-    (∀ i ∈ insts, instances_ok P gt [i] = true) → instances_ok P gt insts = true
-  | [], _ => by simp [instances_ok]
-  | .Instance g tps ts u :: rest, h => by
-    have h1 := h _ (.head _)
-    simp only [instances_ok, Bool.and_true] at h1
-    simp only [instances_ok, Bool.and_eq_true]
-    exact ⟨h1, instances_ok_of_mem fun i hi => h i (.tail _ hi)⟩
-
-/-- Instances whose bodies `tcE` accepts are instances that `semantics.md` accepts. -/
-theorem instances_ok_of_gtOk (h : GTOk P (instL gt)) : GoodInsts P gt := by
-  refine instances_ok_of_mem fun i hi => ?_
-  obtain ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨hts, hu⟩, hb⟩ :=
-    h _ (List.mem_map.mpr ⟨i, hi, rfl⟩)
-  obtain ⟨g, tps, ts, u⟩ := i
-  obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
-  simp only [progFuns] at hl
-  simp only [instances_ok, hl, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨⟨ids_fit_exactly_of_length hlen, ?_, ?_⟩, ?_⟩
-  · rw [subst_types_map, ctxL_zip]; exact hts
-  · rw [subst_type_eq, ctxL_zip]; exact hu
-  · rw [is_type_eq (erase_erase u), type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _),
-      ctxL_zip, ctxL_zip]
-    have hb : tcE cs ss (instL gt) (tparams.zip tps) (ids.zip ts) body = some (erase u) := hb
-    rw [hb]
-    exact (ebeq_iff_l (erase_erase u)).2 rfl
+/-- Two lists of instances have one of the semantics that agrees with both. -/
+theorem gtOk_merge {GT1 GT2 : List (Id × List Ty × List Ty × Ty)} (h1 : GTOk P GT1) (h2 : GTOk P GT2) :
+    ∃ gt, InstAgree GT1 (instL gt) ∧ InstAgree GT2 (instL gt) :=
+  ⟨(GT1 ++ GT2).map fun q => .Instance q.1 q.2.1 q.2.2.1 q.2.2.2,
+    by rw [instL_surj]; exact instAgree_append _ _, by rw [instL_surj]; exact instAgree_shadow_gt h1 h2⟩
 
 /-- The substitution that `value-type` types closures with agrees with their type environment. -/
 theorem tyAgree_env_subst {O : Oracle} (hO : O.SoundRest) :
@@ -135,19 +136,19 @@ theorem tyAgree_env_subst {O : Oracle} (hO : O.SoundRest) :
 /-! ## Contexts of equivalent values -/
 
 /-- A value of type-checked closures is of a type that is not a refinement. -/
-theorem tcv_unrefined : ∀ {T : Ty} {v : Value}, TCV O P T v →
-    ∃ T', erase T = erase T' ∧ TCV O P T' v ∧ ∀ x S p, T' ≠ .RefinementType x S p
+theorem tcva_unrefined : ∀ {T : Ty} {v : Value}, TCVA A P T v →
+    ∃ T', erase T = erase T' ∧ TCVA A P T' v ∧ ∀ x S p, T' ≠ .RefinementType x S p
   | _, _, .refine h =>
-    let ⟨T', he, h'⟩ := tcv_unrefined h
+    let ⟨T', he, h'⟩ := tcva_unrefined h
     ⟨T', by simp only [erase]; exact he, h'⟩
   | T, _, .base h => ⟨T, rfl, .base h, fun x S p he => by subst he; simp [baseV] at h⟩
   | _, _, .tuple h => ⟨_, rfl, .tuple h, fun _ _ _ => nofun⟩
   | _, _, .adt hF h heq hta => ⟨_, rfl, .adt hF h heq hta, fun _ _ _ => nofun⟩
   | _, _, .prop Γ h1 h2 h3 => ⟨_, rfl, .prop Γ h1 h2 h3, fun _ _ _ => nofun⟩
   | _, _, .set h hok => ⟨_, rfl, .set h hok, fun _ _ _ => nofun⟩
-  | _, _, .bag h ht hc => ⟨_, rfl, .bag h ht hc, fun _ _ _ => nofun⟩
+  | _, _, .bag (hc := _) h ht => ⟨_, rfl, .bag h ht, fun _ _ _ => nofun⟩
   | _, _, .map h hd hok => ⟨_, rfl, .map h hd hok, fun _ _ _ => nofun⟩
-  | _, _, .clo GT hGT σ Γ h1 h2 h3 h4 h5 => ⟨_, rfl, .clo GT hGT σ Γ h1 h2 h3 h4 h5, fun _ _ _ => nofun⟩
+  | _, _, .clo (hadm := _) GT hGT σ Γ h1 h2 h3 h4 => ⟨_, rfl, .clo GT hGT σ Γ h1 h2 h3 h4, fun _ _ _ => nofun⟩
 
 /-- The erased types of a context, as the semantics writes contexts. -/
 def eCtx (Γ : List (Id × Ty)) : List Param := Γ.map fun p => .Param p.1 (erase p.2)
@@ -196,10 +197,10 @@ theorem crel_of {ta tb : List TypeBinding} {Γ1 Γ2 : List (Id × Ty)} {vs1 vs2 
     rw [e1, e2]
 
 /-- The body of a closure that type checks does so as the semantics checks it. -/
-theorem clo_type_of (hO : O.SoundRest) {gt0 : List Instance}
-    (hA : InstAgree (instL gt0) (instL gt)) {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr}
+theorem clo_type_of (hO : O.SoundRest) {GT : List (Id × List Ty × List Ty × Ty)}
+    (hA : InstAgree GT (instL gt)) {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr}
     {U : Ty} {tys : List TypeBinding}
-    (hb : tcE (pCs P) (pSs P) (instL gt0) σ ((param_ids ps).zip
+    (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
     (hag : TyAgree σ tys) :
     erase_all (subst_types (env_subst O tys) (param_types ps)) =
@@ -273,7 +274,7 @@ mutual
 theorem tcv_type_ev (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCV O P T v → ∀ {T' : Ty} {w : Value},
     TCV O P T' w → EV v w → erase T = erase T'
   | T, v, .base h, T', w, hw, hev => by
-    obtain ⟨T', he, hw, hn⟩ := tcv_unrefined hw
+    obtain ⟨T', he, hw, hn⟩ := tcva_unrefined hw
     rw [he]
     have hs : scalar v = true := by cases T <;> cases v <;> simp_all [baseV, scalar]
     rcases Inox.Equivalent.eqv_scalar_or hev with rfl | ⟨h1, -⟩
@@ -284,7 +285,7 @@ theorem tcv_type_ev (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCV O P T v �
       | _ => simp [scalar] at hs
     · rw [hs] at h1; cases h1
   | _, _, .tuple h, T', w, hw, hev => by
-    obtain ⟨T', he, hw, hn⟩ := tcv_unrefined hw
+    obtain ⟨T', he, hw, hn⟩ := tcva_unrefined hw
     obtain ⟨ws, rfl, hv⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     rw [he]
     cases hw with
@@ -292,7 +293,7 @@ theorem tcv_type_ev (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCV O P T v �
     | refine => exact absurd rfl (hn _ _ _)
     | tuple hw => simp only [erase, tcvl_type_ev hO h hw hv]
   | _, _, .adt hF h heq hta, T', w, hw, hev => by
-    obtain ⟨T', he, hw, hn⟩ := tcv_unrefined hw
+    obtain ⟨T', he, hw, hn⟩ := tcva_unrefined hw
     obtain ⟨ws, rfl, hv⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     rw [he]
     subst hta
@@ -301,7 +302,7 @@ theorem tcv_type_ev (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCV O P T v �
     | refine => exact absurd rfl (hn _ _ _)
     | adt hF' _ _ hta' => subst hta'; rw [ctorTys_sort hF hF']
   | _, _, .prop (e := e) .., T', w, hw, hev => by
-    obtain ⟨T', he, hw, hn⟩ := tcv_unrefined hw
+    obtain ⟨T', he, hw, hn⟩ := tcva_unrefined hw
     obtain ⟨_, _, _, _, rfl, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     rw [he]
     cases hw with
@@ -309,23 +310,23 @@ theorem tcv_type_ev (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCV O P T v �
     | refine => exact absurd rfl (hn _ _ _)
     | prop => rfl
   | _, _, .set h hok, T', w, hw, hev => by
-    obtain ⟨T', he, hw, hn⟩ := tcv_unrefined hw
+    obtain ⟨T', he, hw, hn⟩ := tcva_unrefined hw
     obtain ⟨_, _, rfl, ht, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     rw [he]
     cases hw with
     | base h' => cases T' <;> simp [baseV] at h'
     | refine => exact absurd rfl (hn _ _ _)
     | set _ hok' => simp only [erase, ← (storedOk_iff.mp hok).1, ht, (storedOk_iff.mp hok').1]
-  | _, _, .bag h hok _, T', w, hw, hev => by
-    obtain ⟨T', he, hw, hn⟩ := tcv_unrefined hw
+  | _, _, .bag h hok, T', w, hw, hev => by
+    obtain ⟨T', he, hw, hn⟩ := tcva_unrefined hw
     obtain ⟨_, _, rfl, ht, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     rw [he]
     cases hw with
     | base h' => cases T' <;> simp [baseV] at h'
     | refine => exact absurd rfl (hn _ _ _)
-    | bag _ hok' _ => simp only [erase, ← hok, ht, hok']
+    | bag _ hok' => simp only [erase, ← hok, ht, hok']
   | _, _, .map h hd hok, T', w, hw, hev => by
-    obtain ⟨T', he, hw, hn⟩ := tcv_unrefined hw
+    obtain ⟨T', he, hw, hn⟩ := tcva_unrefined hw
     obtain ⟨_, _, _, _, rfl, hk, ht, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     rw [he]
     cases hw with
@@ -334,20 +335,19 @@ theorem tcv_type_ev (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCV O P T v �
     | map _ _ hok' => simp only [erase, ← (storedOk_iff.mp hok.1).1, ← hok.2, hk, ht,
         (storedOk_iff.mp hok'.1).1, hok'.2]
   | _, _, .refine h, _, _, hw, hev => by simp only [erase]; exact tcv_type_ev hO h hw hev
-  | _, _, .clo GT hGT σ Γ hb hbd hval hag _, T', w, hw, hev => by
-    obtain ⟨T', he, hw, hn⟩ := tcv_unrefined hw
+  | _, _, .clo GT hGT σ Γ hb hbd hval hag, T', w, hw, hev => by
+    obtain ⟨T', he, hw, hn⟩ := tcva_unrefined hw
     obtain ⟨_, _, _, _, pairs, rfl, hp, hc⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     rw [he]
     cases hw with
     | base h' => cases T' <;> simp [baseV] at h'
     | refine => exact absurd rfl (hn _ _ _)
-    | clo GT' hGT' σ' Γ' hb' hbd' hval' hag' _ =>
+    | clo GT' hGT' σ' Γ' hb' hbd' hval' hag' =>
       have hcr := crel_of (pair_lambda hp) hc hbd hbd' fun x T a y T' b hT ha hT' hb hab => by
         have := tcv_type_ev hO (hval x T a hT ha) (hval' y T' b hT' hb) hab
-        rwa [erase_erase, erase_erase] at this
-      rw [← instL_surj GT] at hGT hb
-      rw [← instL_surj GT'] at hGT' hb'
-      obtain ⟨gt, -, hA, hA'⟩ := (instances_ok_of_gtOk hGT).merge (instances_ok_of_gtOk hGT')
+        rw [erase_erase, erase_erase] at this
+        exact this
+      obtain ⟨gt, hA, hA'⟩ := gtOk_merge hGT hGT'
       obtain ⟨e1, t1⟩ := clo_type_of hO hA hb hag
       obtain ⟨e2, t2⟩ := clo_type_of hO hA' hb' hag'
       obtain ⟨e3, t3⟩ := clo_pair_type (P := P) (gt := gt) hO hp hcr
@@ -441,19 +441,19 @@ theorem pairCtx_ok (hO : O.SoundRest) {ta tb : List TypeBinding} {Γ : List (Id 
   · rw [ha] at ha'; cases ha'
     have := tcv_type_ev hO (hval y' T2 b' hy' hb') (hval y T' b hT' hb)
       (eqv_trans (eqv_symm hab') hab)
-    rwa [erase_erase, erase_erase] at this ⊢
+    rw [erase_erase, erase_erase] at this
+    rw [erase_erase]; exact this
   · exact absurd ha (ha' a)
 
-/-- The oracle admits the closures that are equivalent to those that it admits. -/
-def AdmitsEv (O : Oracle) (P : Program) : Prop := ∀ T ps b e w,
-  EV (.ClosureV ps b e) w → admitted O P T w = true → admitted O P T (.ClosureV ps b e) = true
+/-- What `A` asks of closures holds of equivalent ones alike. -/
+def AskEv (A : Ask) : Prop := ∀ T ps b e w, EV (.ClosureV ps b e) w → A.clo T w → A.clo T (.ClosureV ps b e)
 
 theorem prims_distinct_ev {xs ys : List Value} (h : EVs xs ys) (hy : prims_distinct ys = true) :
     prims_distinct xs = true := by
-  have hp : ∀ {a b : Value}, EV a b → eq_prim a = true → a = b := fun h ha => by
+  have hp : ∀ {a b : Value}, EV a b → eq_prim a = true → a = b := fun {a _} h ha => by
     rcases Inox.Equivalent.eqv_scalar_or h with h | ⟨h, -⟩
     · exact h
-    · cases ‹Value› <;> simp_all [eq_prim, scalar]
+    · cases a <;> simp [eq_prim, scalar] at ha h
   have hm : ∀ {xs ys : List Value}, EVs xs ys → ∀ a, eq_prim a = true → mem_value a xs = true →
       mem_value a ys = true := by
     intro xs
@@ -498,24 +498,24 @@ theorem map_keys_ev : ∀ {xs ys : List MapEntry}, EM xs ys → EVs (map_keys xs
 
 mutual
 /-- A value that is equivalent to one of type-checked closures is one, at the same type. -/
-theorem tcv_ev (hO : O.SoundRest) (hE : AdmitsEv O P) : ∀ {T : Ty} {w : Value}, TCV O P T w →
-    ∀ {v : Value}, EV v w → TCV O P T v
+theorem tcva_ev (hO : O.SoundRest) (hE : AskEv A) : ∀ {T : Ty} {w : Value}, TCVA A P T w →
+    ∀ {v : Value}, EV v w → TCVA A P T v
   | T, w, .base h, v, hev => by
     rcases Inox.Equivalent.eqv_scalar_or hev with rfl | ⟨-, h1⟩
     · exact .base h
     · cases T <;> cases w <;> simp_all [baseV, scalar]
   | _, _, .tuple h, v, hev => by
     obtain ⟨ws, rfl, hv⟩ := (Inox.Equivalent.eqv_iff _ _).1 (eqv_symm hev)
-    exact .tuple (tcvl_ev hO hE h (Inox.Equivalent.values_symm' hv))
+    exact .tuple (tcvla_ev hO hE h (Inox.Equivalent.values_symm' hv))
   | _, _, .adt hF h heq hta, v, hev => by
     obtain ⟨ws, rfl, hv⟩ := (Inox.Equivalent.eqv_iff _ _).1 (eqv_symm hev)
-    exact .adt hF (tcvl_ev hO hE h (Inox.Equivalent.values_symm' hv)) heq hta
+    exact .adt hF (tcvla_ev hO hE h (Inox.Equivalent.values_symm' hv)) heq hta
   | _, _, .prop Γ hfv hbd hval, v, hev => by
-    obtain ⟨_, _, _, _, rfl, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 (eqv_symm hev)
+    obtain ⟨e, _, _, _, rfl, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 (eqv_symm hev)
     obtain ⟨_, _, _, pairs, he, hp, hc⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     cases he
-    obtain ⟨h1, h2⟩ := pairCtx_ok hO hp hc hbd hval
-    have hv : ctx_vars (eCtx (pairCtx Γ pairs)) _ = true := by
+    obtain ⟨h1, h2⟩ := pairCtx_ok hO hp hc hbd fun x T a hT ha => (hval x T a hT ha).weak (O := O)
+    have hv : ctx_vars (eCtx (pairCtx Γ pairs)) e = true := by
       rw [ctx_vars_pair hp h2, ctx_vars_eq]
       exact List.all_eq_true.mpr fun z hz => by
         rw [eCtx_eq, ibVarTy_map_erase, Option.isSome_map]; exact hfv z hz
@@ -527,32 +527,31 @@ theorem tcv_ev (hO : O.SoundRest) (hE : AdmitsEv O P) : ∀ {T : Ty} {w : Value}
       rcases captures_lookup hc hm with ⟨a', b, ha', hb, hab⟩ | ⟨ha', -⟩
       · rw [ha] at ha'; cases ha'
         rw [erase_erase]
-        exact tcv_ev hO hE (hval y T' b hy hb) hab
+        exact tcva_ev hO hE (hval y T' b hy hb) hab
       · exact absurd ha (ha' a)
   | _, _, .set h hok, v, hev => by
     obtain ⟨_, _, rfl, ht, hv⟩ := (Inox.Equivalent.eqv_iff _ _).1 (eqv_symm hev)
     have hv := Inox.Equivalent.values_symm' hv
     have hok := storedOk_iff.mp hok
-    exact .set (tcve_ev hO hE h hv) (storedOk_iff.mpr ⟨ht.symm.trans hok.1, prims_distinct_ev hv hok.2⟩)
-  | _, _, .bag h ht' hc, v, hev => by
+    exact .set (tcvea_ev hO hE h hv) (storedOk_iff.mpr ⟨ht.symm.trans hok.1, prims_distinct_ev hv hok.2⟩)
+  | _, _, .bag (hc := _) h ht', v, hev => by
     obtain ⟨_, _, rfl, ht, hv⟩ := (Inox.Equivalent.eqv_iff _ _).1 (eqv_symm hev)
-    exact .bag (tcvb_ev hO hE h (Inox.Equivalent.bag_symm _ _ (fun _ _ _ _ => eqv_symm) hv)) (ht.symm.trans ht') hc
+    exact .bag (tcvba_ev hO hE h (Inox.Equivalent.bag_symm _ _ (fun _ _ _ _ => eqv_symm) hv)) (ht.symm.trans ht')
   | _, _, .map h hd hok, v, hev => by
     obtain ⟨_, _, _, _, rfl, hk, ht, hv, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 (eqv_symm hev)
     have hv := Inox.Equivalent.map_symm _ _ (fun _ _ _ => ⟨fun _ => eqv_symm, fun _ => eqv_symm⟩) hv
     have hs := storedOk_iff.mp hok.1
-    exact .map (tcvm_ev hO hE h hv) (tcv_ev hO hE hd (eqv_symm he))
+    exact .map (tcvma_ev hO hE h hv) (tcva_ev hO hE hd (eqv_symm he))
       ⟨storedOk_iff.mpr ⟨hk.symm.trans hs.1, prims_distinct_ev (map_keys_ev hv) hs.2⟩, ht.symm.trans hok.2⟩
-  | _, _, .refine h, _, hev => .refine (tcv_ev hO hE h hev)
-  | _, _, .clo (U := U) GT hGT σ Γ hb hbd hval hag hadm, v, hev => by
+  | _, _, .refine h, _, hev => .refine (tcva_ev hO hE h hev)
+  | _, _, .clo (hadm := _) (U := U) GT hGT σ Γ hb hbd hval hag, v, hev => by
+    have hadm := (‹Asked (A.clo _ _)›).out
     obtain ⟨ps, b, tys, vs, _, rfl, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 (eqv_symm hev)
     obtain ⟨_, _, _, _, pairs, he, hp, hc⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     cases he
-    obtain ⟨h1, h2⟩ := pairCtx_ok hO (pair_lambda hp) hc hbd hval
-    have hGT' := hGT
-    rw [← instL_surj GT] at hGT hb
+    obtain ⟨h1, h2⟩ := pairCtx_ok hO (pair_lambda hp) hc hbd fun x T a hT ha => (hval x T a hT ha).weak (O := O)
     obtain ⟨e1, t1⟩ := clo_type_of hO (gt := GT.map fun q => .Instance q.1 q.2.1 q.2.2.1 q.2.2.2)
-      (instAgree_refl _) hb hag
+      (by rw [instL_surj]; exact instAgree_refl _) hb hag
     obtain ⟨e2, t2⟩ := clo_pair_type (P := P) hO hp h2
     rw [← t2] at t1
     have hb' : tcE (pCs P) (pSs P) GT (ctxL (env_subst O tys)) ((param_ids ps).zip (erase_all
@@ -563,54 +562,54 @@ theorem tcv_ev (hO : O.SoundRest) (hE : AdmitsEv O P) : ∀ {T : Ty} {w : Value}
         subst_types_map, instL_surj] at t1
       exact t1
     rw [← e1, ← e2, subst_types_map] at hadm ⊢
-    refine .clo GT hGT' (ctxL (env_subst O tys)) (ctxL (eCtx (pairCtx Γ pairs))) hb' ?_ ?_
-      (tyAgree_env_subst hO tys) (hE _ _ _ _ _ hev hadm)
+    refine .clo (hadm := ⟨hE _ _ _ _ _ hev hadm⟩) GT hGT (ctxL (env_subst O tys)) (ctxL (eCtx (pairCtx Γ pairs))) hb' ?_ ?_
+      (tyAgree_env_subst hO tys)
     · intro x hx
       rw [eCtx_eq, ibVarTy_map_erase, Option.isSome_map]; exact h1 x hx
     · intro x T a hT ha
       rw [eCtx_eq, ibVarTy_map_erase] at hT
-      obtain ⟨T1, hT, rfl⟩ := Option.map_eq_some_iff.mp hT
-      obtain ⟨y, T', hm, hy, rfl⟩ := pairCtx_mem hT
+      obtain ⟨T1, hT1, rfl⟩ := Option.map_eq_some_iff.mp hT
+      obtain ⟨y, T', hm, hy, rfl⟩ := pairCtx_mem hT1
       rcases captures_lookup hc hm with ⟨a', b, ha', hb, hab⟩ | ⟨ha', -⟩
       · rw [ha] at ha'; cases ha'
         rw [erase_erase, erase_erase]
-        exact tcv_ev hO hE (hval y T' b hy hb) hab
+        exact tcva_ev hO hE (hval y T' b hy hb) hab
       · exact absurd ha (ha' a)
-/-- `tcv_ev` position by position. -/
-theorem tcvl_ev (hO : O.SoundRest) (hE : AdmitsEv O P) : ∀ {Ts : List Ty} {ws : List Value},
-    TCVL O P Ts ws → ∀ {vs : List Value}, EVs vs ws → TCVL O P Ts vs
+/-- `tcva_ev` position by position. -/
+theorem tcvla_ev (hO : O.SoundRest) (hE : AskEv A) : ∀ {Ts : List Ty} {ws : List Value},
+    TCVLA A P Ts ws → ∀ {vs : List Value}, EVs vs ws → TCVLA A P Ts vs
   | _, _, .nil, vs, h => by cases vs <;> first | exact .nil | simp [EVs] at h
   | _, _, .cons h t, vs, hev => by
     cases vs with
     | nil => simp [EVs] at hev
     | cons v vs =>
       simp only [EVs, Inox.Equivalent.values_cons, Bool.and_eq_true] at hev
-      exact .cons (tcv_ev hO hE h hev.1) (tcvl_ev hO hE t hev.2)
-/-- `tcv_ev` for the elements of sets. -/
-theorem tcve_ev (hO : O.SoundRest) (hE : AdmitsEv O P) : ∀ {T : Ty} {ws : List Value},
-    TCVE O P T ws → ∀ {vs : List Value}, EVs vs ws → TCVE O P T vs
+      exact .cons (tcva_ev hO hE h hev.1) (tcvla_ev hO hE t hev.2)
+/-- `tcva_ev` for the elements of sets. -/
+theorem tcvea_ev (hO : O.SoundRest) (hE : AskEv A) : ∀ {T : Ty} {ws : List Value},
+    TCVEA A P T ws → ∀ {vs : List Value}, EVs vs ws → TCVEA A P T vs
   | _, _, .nil, vs, h => by cases vs <;> first | exact .nil | simp [EVs] at h
   | _, _, .cons h t, vs, hev => by
     cases vs with
     | nil => simp [EVs] at hev
     | cons v vs =>
       simp only [EVs, Inox.Equivalent.values_cons, Bool.and_eq_true] at hev
-      exact .cons (tcv_ev hO hE h hev.1) (tcve_ev hO hE t hev.2)
-/-- `tcv_ev` for the entries of bags. -/
-theorem tcvb_ev (hO : O.SoundRest) (hE : AdmitsEv O P) : ∀ {T : Ty} {ws : List BagEntry},
-    TCVB O P T ws → ∀ {vs : List BagEntry}, EB vs ws → TCVB O P T vs
+      exact .cons (tcva_ev hO hE h hev.1) (tcvea_ev hO hE t hev.2)
+/-- `tcva_ev` for the entries of bags. -/
+theorem tcvba_ev (hO : O.SoundRest) (hE : AskEv A) : ∀ {T : Ty} {ws : List BagEntry},
+    TCVBA A P T ws → ∀ {vs : List BagEntry}, EB vs ws → TCVBA A P T vs
   | _, _, .nil, vs, h => by cases vs <;> first | exact .nil | simp [EB] at h
-  | _, _, .cons hk h t, vs, hev => by
+  | _, _, .cons (hk := hk) h t, vs, hev => by
     cases vs with
     | nil => simp [EB] at hev
     | cons v vs =>
       obtain ⟨v, k⟩ := v
       simp only [EB, Inox.Equivalent.bag_cons, Bool.and_eq_true, decide_eq_true_eq] at hev
       obtain ⟨⟨rfl, h1⟩, h2⟩ := hev
-      exact .cons hk (tcv_ev hO hE h h1) (tcvb_ev hO hE t h2)
-/-- `tcv_ev` for the entries of maps. -/
-theorem tcvm_ev (hO : O.SoundRest) (hE : AdmitsEv O P) : ∀ {K V : Ty} {ws : List MapEntry},
-    TCVM O P K V ws → ∀ {vs : List MapEntry}, EM vs ws → TCVM O P K V vs
+      exact .cons (hk := hk) (tcva_ev hO hE h h1) (tcvba_ev hO hE t h2)
+/-- `tcva_ev` for the entries of maps. -/
+theorem tcvma_ev (hO : O.SoundRest) (hE : AskEv A) : ∀ {K V : Ty} {ws : List MapEntry},
+    TCVMA A P K V ws → ∀ {vs : List MapEntry}, EM vs ws → TCVMA A P K V vs
   | _, _, _, .nil, vs, h => by cases vs <;> first | exact .nil | simp [EM] at h
   | _, _, _, .cons h hv t, vs, hev => by
     cases vs with
@@ -618,7 +617,7 @@ theorem tcvm_ev (hO : O.SoundRest) (hE : AdmitsEv O P) : ∀ {K V : Ty} {ws : Li
     | cons v vs =>
       obtain ⟨k, c⟩ := v
       simp only [EM, Inox.Equivalent.map_cons, Bool.and_eq_true] at hev
-      exact .cons (tcv_ev hO hE h hev.1.1) (tcv_ev hO hE hv hev.1.2) (tcvm_ev hO hE t hev.2)
+      exact .cons (tcva_ev hO hE h hev.1.1) (tcva_ev hO hE hv hev.1.2) (tcvma_ev hO hE t hev.2)
 end
 
 end Inox.Joined
