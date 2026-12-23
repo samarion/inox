@@ -64,16 +64,41 @@ def lamCertOf (C : Coverage) (R0 : InputRead) (Gi : List Instance) (Le : List La
         if lamCheckC C C.sig (closedElems C) (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0.program Gi Le ps b
           ctx c then some c else none
 
+mutual
+/-- The type parameters of a type, outside of the predicates of refinements. -/
+def tpsOf : Ty → List Id
+  | .TypeParameter a => [a]
+  | .TupleType ts | .ADTType _ ts => tpsOfL ts
+  | .SetType t | .BagType t | .RefinementType _ t _ => tpsOf t
+  | .MapType k v => tpsOf k ++ tpsOf v
+  | .FunctionType ts t => tpsOfL ts ++ tpsOf t
+  | .PiType ps t | .SigmaType ps t => tpsOfP ps ++ tpsOf t
+  | _ => []
+def tpsOfL : List Ty → List Id
+  | [] => []
+  | t :: ts => tpsOf t ++ tpsOfL ts
+def tpsOfP : List Param → List Id
+  | [] => []
+  | .Param _ t :: ps => tpsOf t ++ tpsOfP ps
+end
+
+/-- The type parameters of the entry `ps`, `b`, `ctx` of the input: those of the types of its parameters, of
+its context and of its body. -/
+def entryTps (R0 : InputRead) (Gi : List Instance) (ps : List Param) (b : Expr) (ctx : List Param) : List Id :=
+  (tpsOfP ps ++ tpsOfP ctx ++ ((type_of R0.program Gi [] (lamBodyCtx [] ps ctx) b).map tpsOf).getD []).eraseDups
+
 /-- The certificate of the lambdas of the input. A lambda without an encoding gets one that no check
 accepts. -/
 def lamsCertOf (C : Coverage) (R0 Re : InputRead) : LamsCert :=
   let L0 := inputLams R0
   let Le := inputLams Re
   let Gi := lamInsts R0 L0
+  let cert ps b ctx := (lamCertOf C R0 Gi Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩
   { entries := Le
-    certs := L0.map fun
-      | .LambdaEntry ps b ctx =>
-        (.LambdaEntry ps b ctx, (lamCertOf C R0 Gi Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩)
+    certs := (L0.filter fun | .LambdaEntry ps b ctx => entryClosed ps b ctx).map fun
+      | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, cert ps b ctx)
+    poly := (L0.filter fun | .LambdaEntry ps b ctx => !entryClosed ps b ctx).map fun
+      | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, entryTps R0 Gi ps b ctx, cert ps b ctx)
     inst := Gi
     instE := lamInsts Re Le }
 
