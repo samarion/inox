@@ -16,7 +16,7 @@ input. What is left is about the oracle and evaluation: the oracle lists the lam
 
 namespace Inox.BagInput
 
-open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
+open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined Inox.BagInput.MergeTyped
 
 /-! ## The checks don't read the interpretations of the input -/
 
@@ -121,6 +121,23 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Instance) (LC 
     cases R0.total <;> rfl
   unfold checkVars varsChecks
   rw [hc, hl, hv, h1, h2, h3, h4, h5, h6, h7, h8, h9]
+
+/-! ## Inputs without functions -/
+
+/-- **The input of a certificate that `check` accepts has no solution, whatever its interpretations,
+where the encoded input has none** with typed interpretations of merges of maps. -/
+theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
+    (hTW : O.TypingWF { Re with interps := encodedInterps certificate R0 Re }.program)
+    (h : check certificate R0 Re = true)
+    (ht : interpsTypedCheck Re (encodedInterps certificate R0 Re) = true) (is : List Interpretation)
+    (hno : InputRead.InterpsTyped O { Re with interps := encodedInterps certificate R0 Re } →
+      ∀ vs, ¬ InputSolution O { Re with interps := encodedInterps certificate R0 Re } vs) :
+    ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
+  intro vs hs
+  rw [← check_interps _ _ _ is] at h
+  obtain ⟨vs', hs'⟩ := solution_encoded hO hTW.toAnswered h hs
+  rw [encodedInterps_interps_input] at hs'
+  exact hno (interpsTyped_of_check hO (fun K V _ _ _ _ _ _ _ _ => hTW.admits _ _) ht) vs' hs'
 
 /-! ## The check of a certificate -/
 

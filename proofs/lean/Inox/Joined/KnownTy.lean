@@ -172,7 +172,7 @@ def OpenTcv (O : Oracle) (P : Program) (T : Ty) : Prop :=
   ∀ E v, openAns O (.has_type P (.Env [] E) v T) = true → TCV O P T v
 
 section
-variable (hO : O.Sound) (hTW : O.Answered)
+variable (hO : O.Sound) (hTW : O.TypingWF P)
 include hO hTW
 
 omit hO in

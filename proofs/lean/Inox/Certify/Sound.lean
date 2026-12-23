@@ -4,7 +4,7 @@ import Inox.Joined.Semantic
 import Inox.LamExt
 import Inox.LamSetMemSound
 import Inox.LamCloSound
-import Inox.BagInput.Sound
+import Inox.BagInput.CheckInput
 import Inox.Intended
 import Inox.IntendedClass
 
@@ -146,12 +146,8 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     split at h
     · next hbags =>
       obtain ⟨hbags, hty'⟩ := Bool.and_eq_true_iff.1 hbags
-      rw [← Inox.BagInput.check_interps _ _ _ is] at hbags
-      obtain ⟨vs', hs'⟩ := Inox.BagInput.solution_encoded hO (hTW R0.program).toAnswered hbags hs
-      rw [Inox.BagInput.encodedInterps_interps_input] at hs'
-      exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust (by simpa using h) _
-        (Inox.BagInput.interpsTyped_of_check hO
-          (fun K V _ _ _ _ _ _ _ _ => (hTW _).admits _ _) hty') vs' hs'
+      exact Inox.BagInput.no_solution_of_encoded hO (hTW _) hbags hty' is
+        (linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust (by simpa using h) _) vs hs
     · simp at h
   · simp at h
 
