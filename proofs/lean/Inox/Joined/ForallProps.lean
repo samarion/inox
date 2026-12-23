@@ -82,7 +82,7 @@ theorem declV_under (hO : O.Sound) (hTW : O.TypingWF Ps) {Δ : Id → Option Ty}
 
 /-- The variables of the context `c` have the values `vars` in the input, which the query has in
 `bsX`. -/
-def CtxOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
+def LowCtxOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
     (c : LetCtx) (vars bsX : List Binding) : Prop :=
   (∃ B, EnvOk G O P S.cmap C S.kinds Cd B c.Γ (.Env [] vars) (.Env [] bsX) CT) ∧
     DeclV O Ps c.Δ vars
@@ -90,7 +90,7 @@ def CtxOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd :
 /-- The quantifiers that `A` lowers hold in the query where they do in the input. -/
 def QuantsOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
     (Good : List Binding → Prop) (A : LetCtx → Expr → Expr → Bool) : Prop :=
-  ∀ c vars bsX, Good bsX → CtxOk G O Ps P S C Cd CT c vars bsX → ∀ e e', A c e e' = true →
+  ∀ c vars bsX, Good bsX → LowCtxOk G O Ps P S C Cd CT c vars bsX → ∀ e e', A c e e' = true →
     (∃ f, ftruth noGraph O Ps f (.Env [] vars) e = .Ok true) →
     ∃ N : Int, ∀ m, N ≤ m → feval G O P m (.Env [] bsX) e' = .Ok (.BoolV true)
 
@@ -107,7 +107,7 @@ theorem lowerForallP_sound (hO : O.Sound) (hTW : O.TypingWF Ps) {M : List (Id ×
     (hGood : ∀ bsX xs ws bs, Good bsX → bind_all xs ws = .Ok bs → (∀ x ∈ xs, Γt.lookup x = none) →
       Good (append_env bs bsX))
     (hPlow : ∀ A, QuantsOk G O Ps P S C Cd CT Good A → ∀ c vars bsX, Good bsX →
-      CtxOk G O Ps P S C Cd CT c vars bsX → c.top = false → ∀ q q', plow A c q q' = true →
+      LowCtxOk G O Ps P S C Cd CT c vars bsX → c.top = false → ∀ q q', plow A c q q' = true →
       (∃ f, ftruth noGraph O Ps f (.Env [] vars) q = .Ok true) →
       ∃ N : Int, ∀ m, N ≤ m → PH O G P D Sq Γt (.Env [] bsX) m q') :
     ∀ n, QuantsOk G O Ps P S C Cd CT Good (lowerForallP S (declTy Ps) M tys ge fe D Sq Γt plow n) := by

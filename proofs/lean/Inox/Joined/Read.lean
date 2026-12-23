@@ -4238,6 +4238,7 @@ theorem ofTy_sigPlain {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : 
     (h : OfTy cs ss T v) : OfTy cs ss (sigPlain T) v := by
   cases T <;> first | exact h | exact ofTy_sigComp h
 
+set_option maxHeartbeats 1000000 in
 mutual
 /-- A value of a type, in an environment of variables, is of `HasNA` of its `sigComp` where that
 mentions no variable. -/

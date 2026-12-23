@@ -294,6 +294,7 @@ macro "compare2 " h:term ", " h':term ", " F:term : tactic => `(tactic| (
     with b b' N3 hb hr3 hg3
   exact .ok (hb ▸ .refl _)))
 
+set_option maxHeartbeats 800000 in
 theorem sim_op2 {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {c : Expr → Expr → Expr} (hc : Op2 c) {a a' b b' : Expr}
     (hBa : CtxBound Γ vs' a') (hBb : CtxBound Γ vs' b') {T : Ty}
