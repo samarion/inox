@@ -1004,6 +1004,105 @@ theorem mapMerge {f g : Id} {kk kv : Kind} {tps : List Ty} {m m' a a' b b' : Exp
     · cases hsv
   · cases hst
 
+/-- The merge of maps that the encoded program makes as the same merge of the encodings. -/
+theorem mapMergeOp {kk kv : Kind} {m m' a a' b b' : Expr}
+    (hm : Encodes N S Te true Γ m m' (.set kk) false)
+    (ha : Encodes N S Te true Γ a a' (.map kk kv) false)
+    (hb : Encodes N S Te true Γ b b' (.map kk kv) false)
+    (ihm : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ m m')
+    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
+    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') :
+    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.MapMerge m a b)
+      (.MapMerge m' a' b') := by
+  intro env env' hE fuel hfn hst
+  have sm := C.sub hm ihm hE hfn
+  have sa := C.sub ha iha hE hfn
+  have sb := C.sub hb ihb hE hfn
+  -- the arguments of the call, where one is stuck
+  have l1 : (Ev fun f => fevalA A' noGraph O P f env' m' = .Stuck) →
+      Ev fun fl => fevalA A' noGraph O P fl env' (.MapMerge m' a' b') = .Stuck :=
+    fun e => e.mono fun f e => by simp only [fevalA, feval_setA, e]
+  have l2 : ∀ {t ks}, (Ev fun f => fevalA A' noGraph O P f env' m' = .Ok (.SetV t ks)) →
+      (Ev fun f => fevalA A' noGraph O P f env' a' = .Stuck) →
+      Ev fun fl => fevalA A' noGraph O P fl env' (.MapMerge m' a' b') = .Stuck :=
+    fun e1 e2 => (e1.and e2).mono fun f e => by simp only [fevalA, feval_setA, e.1, e.2]
+  have l3 : ∀ {t ks w}, (Ev fun f => fevalA A' noGraph O P f env' m' = .Ok (.SetV t ks)) →
+      (Ev fun f => fevalA A' noGraph O P f env' a' = .Ok w) →
+      (Ev fun f => fevalA A' noGraph O P f env' b' = .Stuck) →
+      Ev fun fl => fevalA A' noGraph O P fl env' (.MapMerge m' a' b') = .Stuck :=
+    fun e1 e2 e3 => ((e1.and e2).and e3).mono fun f e => by
+      simp only [fevalA, feval_setA, e.1.1, e.1.2, e.2]
+  simp only [fevalA] at hst
+  split at hst
+  · rename_i sv hsv
+    rw [feval_setA] at hsv
+    split at hsv
+    · rename_i sv0 hsv0
+      rcases sm.2 sv0 hsv0 with ⟨sv', hR1, e1⟩ | s1
+      · obtain ⟨t1, t1', ks, ks', rfl, rfl, hks, _⟩ := rel_set_inv hR1
+        cases hsv
+        split at hst
+        · rename_i mv1 hm1
+          rcases sa.2 mv1 hm1 with ⟨mv1', hR2, e2⟩ | s2
+          · obtain ⟨kt1, kt1', vt1, vt1', xs, xs', d1, d1', rfl, rfl, hxs, hd1, _⟩ :=
+              rel_map_inv hR2
+            split at hst
+            · rename_i mv2 hm2
+              rcases sb.2 mv2 hm2 with ⟨mv2', hR3, e3⟩ | s3
+              · obtain ⟨kt, kt', vt, vt', ys, ys', d2, d2', rfl, rfl, hys, hd2, _⟩ :=
+                  rel_map_inv hR3
+                obtain ⟨q, -, hq⟩ := (e1.and e2).and e3
+                simp only [set_elems] at hst
+                split at hst
+                · rename_i rest hrest
+                  obtain ⟨rest', hr, e4⟩ := map_without_up C.base.sound C.eqUp hks hys hrest
+                  split at hst
+                  · cases hst
+                  · rename_i hzs
+                    obtain ⟨q5, -, h5⟩ := map_take_st C.base.sound C.eqUp C.stUp hd1 hxs hks hr hzs
+                    obtain ⟨q4, -, h4⟩ := e4
+                    refine .of (max (max (max q q4) q5) 0 + 2) fun f' hf' => ?_
+                    have := Int.le_max_left (max (max q q4) q5) 0; have := Int.le_max_right (max (max q q4) q5) 0
+                    have := Int.le_max_left (max q q4) q5; have := Int.le_max_right (max q q4) q5
+                    have := Int.le_max_left q q4; have := Int.le_max_right q q4
+                    have hq' := hq f' (by omega)
+                    simp only [fevalA, feval_setA, hq'.1.1, hq'.1.2, hq'.2, set_elems,
+                      h4 _ (show q4 ≤ f' by omega), h5 _ (show q5 ≤ f' by omega)]
+                  · cases hst
+                · rename_i hrest
+                  obtain ⟨q4, -, h4⟩ := map_without_st C.base.sound C.eqUp C.stUp hks hys hrest
+                  refine .of (max (max q q4) 0 + 2) fun f' hf' => ?_
+                  have := Int.le_max_left (max q q4) 0; have := Int.le_max_right (max q q4) 0
+                  have := Int.le_max_left q q4; have := Int.le_max_right q q4
+                  have hq' := hq f' (by omega)
+                  simp only [fevalA, feval_setA, hq'.1.1, hq'.1.2, hq'.2, set_elems,
+                    h4 _ (show q4 ≤ f' by omega)]
+                · cases hst
+              · exact l3 e1 e2 s3
+            · rename_i hm2
+              exact l3 e1 e2 (sb.1 hm2)
+            · cases hst
+          · exact l2 e1 s2
+        · rename_i hm1
+          exact l2 e1 (sa.1 hm1)
+        · cases hst
+      · exact l1 s1
+    · rename_i hsv0
+      exact l1 (sm.1 hsv0)
+    · cases hsv
+  · rename_i hsv
+    rw [feval_setA] at hsv
+    split at hsv
+    · rename_i sv0 hsv0
+      rcases sm.2 sv0 hsv0 with ⟨sv', hR1, e1⟩ | s1
+      · obtain ⟨t1, t1', ks, ks', rfl, rfl, hks, _⟩ := rel_set_inv hR1
+        cases hsv
+      · exact l1 s1
+    · rename_i hsv0
+      exact l1 (sm.1 hsv0)
+    · cases hsv
+  · cases hst
+
 end FwdCtx
 
 end
