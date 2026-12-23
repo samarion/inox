@@ -217,8 +217,29 @@ def Link.CloField (L : Link) (R : InputRead) (S : List Id) (i : Id) (σ : List (
 def Link.CloSorts (L : Link) (R : InputRead) (S : List Id) : Prop :=
   ∀ i ∈ S, ∃ tparams inv, lookup_sort R.sorts (L.srt i) = .Ok (.Sort (L.srt i) tparams inv none) ∧
     tparams.length = (L.instTargs R i).length ∧ erase_all (L.instTargs R i) = L.instTargs R i ∧
-    ∀ c fs, Constructor.Constructor c (L.srt i) fs ∈ R.ctors → ∀ f T, Param.Param f T ∈ fs →
+    L.rich i = false ∧ ∀ c fs, Constructor.Constructor c (L.srt i) fs ∈ R.ctors → ∀ f T, Param.Param f T ∈ fs →
       L.CloField R S i (tparams.zip (L.instTargs R i)) f T
+
+/-- A type of a field of the sorts of `CloSorts` is none of a datatype of `Link.rich`. -/
+theorem clo_notRich {R : InputRead} {L : Link} {S : List Id} (hS : L.CloSorts R S) :
+    ∀ {T : Ty}, plainField S (L.ins R) T = true → L.notRich T
+  | .ADTType s Us, h, j, hj => by
+    simp only [plainField, List.contains_iff_mem, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨hm, -⟩, hU⟩ := h
+    have hU := tysEqB_eq hU
+    obtain ⟨_, _, _, _, he, hr, _⟩ := hS _ hm
+    have heU : erase_all Us = Us := by rw [hU]; exact he
+    simp only [fieldKindOfTy, heU, LK.data.injEq] at hj
+    subst hj
+    exact hr
+  | .RefinementType _ T _, h, j, hj =>
+    clo_notRich hS (T := T) h j (by simpa only [fieldKindOfTy] using hj)
+  | .IntegerType, _, _, hj | .BooleanType, _, _, hj => by cases hj
+  | .UnitType, h, _, _ | .CharType, h, _, _ | .RealType, h, _, _ | .StringType, h, _, _
+  | .BVType _ _, h, _, _ | .FPType _ _, h, _, _ | .RoundingModeType, h, _, _
+  | .TypeParameter _, h, _, _ | .TupleType _, h, _, _ | .SetType _, h, _, _ | .BagType _, h, _, _
+  | .MapType _ _, h, _, _ | .FunctionType _ _, h, _, _ | .PropType, h, _, _ | .PiType _ _, h, _, _
+  | .SigmaType _ _, h, _, _ => by simp [plainField] at h
 
 /-- What `Link.cloArg` checks. -/
 theorem cloArg_spec {L : Link} {R : InputRead} (hcl : L.CloSorts R (L.cloSorts R)) {T : Ty}

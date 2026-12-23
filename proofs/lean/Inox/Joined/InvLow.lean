@@ -58,6 +58,167 @@ theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O
       | cons a as => rw [hO.resolve_all] at hTs; simp at hTs
     | _ => simp at hr
 
+/-- The function of `invLowFnW` has a parameter of a type that `ok` accepts. -/
+theorem invLowFnW_ok {kd : Id → LK} {ok : Id → Ty → Bool} {R : InputRead} {r : TermSteps} {L : Link} {s g : Id}
+    (h : invLowFnW kd ok R r L s = some g) : ∃ B, (∃ sg ∈ sigsR r, sg.params.map Prod.snd = [B]) ∧
+      ok s B = true := by
+  unfold invLowFnW at h
+  split at h
+  · split at h
+    · split at h
+      · next hc =>
+        cases h
+        simp only [Bool.and_eq_true] at hc
+        obtain ⟨sg, hsg, hc⟩ := (Option.any_eq_true _ _).mp hc.2
+        split at hc
+        · next B hB => exact ⟨B, ⟨sg, List.mem_of_find?_eq_some hsg, hB⟩, hc⟩
+        · cases hc
+      · cases h
+    · cases h
+  · cases h
+
+/-- The functions of `invLowFnW` hold of what the values of their sorts are lowered to, values of the
+kind that `kd` gives them and of the types that `ok` accepts. -/
+theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+    {Rf : List Refinement} {extra : List FunDef} {C : Codes}
+    {Cd : Id → Value → Prop} (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hBI : InvsBool O R.program) (hIH : InvsHeld O R.program)
+    (hF : Funs R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
+    (hC : Ctors R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
+    (hG : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → G g = none)
+    (hApp : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, codesAt CT g C j = some B → B w →
+      ∀ vs vs', Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
+        VKs (L.sig R).cmap C ks vs vs' CT →
+        ∀ fuel r, fapply noGraph O R.program fuel w vs = .Ok r → Has (L.sig R).kinds Cd k r ∧
+          ∃ r', VK (L.sig R).cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, (L.sig R).unints f = some (c, g) → ∀ fuel vs r,
+      unintEval O R.program fuel f vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O R.program fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+        (∀ t, (L.sig R).utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, (L.sig R).restyp f t = true → ∀ ks k, (L.sig R).apps g = some (ks, k) →
+          Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK (L.sig R).cmap C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUnT : ∀ f θ c g, (L.sig R).unintsT f θ = some (c, g) → ∀ fuel vs r,
+      unintEvalAt O R.program fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O R.program fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hGF : ∀ f g ks k, (L.sig R).gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+      Has (L.sig R).kinds (Cd) (.tuple ks) (.TupleV vs) →
+      fcall noGraph O R.program fuel f tps tenv vs = .Ok v →
+      Has (L.sig R).kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hLamC : ValuesOk CT (L.sig R) C Cd G O R.program)
+    (hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program ∧
+      ∀ ts, (L.sig R).inlT f = some ts → ts = tparams)
+    (hRef : ∀ f xs r pred, (L.sig R).urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
+      (L.sig R).unints f = some (c, g) → (L.sig R).apps g = some (ks, k) → ∀ fuel vs v,
+      Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
+      unintEval O R.program fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+        feval noGraph O R.program fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
+        ∀ t, (L.sig R).rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
+          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
+    (hMerge : Inox.Lowered.MapsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
+    (hBase : (L.sig R).urefs ≠ [] →
+      BaseSound G O R.program (programWithR (dataOf r) Rf r.equations extra fe) C Cd (L.sig R) CT)
+    (hPS : PartialOk G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
+    (hS0 : (L.sig R).tenv = [])
+    (hS : SigOk (dataOf r) (sigsR r))
+    (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
+      (dataOf r) (sigsR r) e) :
+    ∀ s g, invLowFnW kd ok R r L s = some g → ∀ E2 w w', O.has_type R.program E2 w (.ADTType s []) = true →
+      Has (L.sig R).kinds Cd (kd s) w → VK (L.sig R).cmap C (kd s) w w' CT →
+      (∀ B, ok s B = true → HasV (dataOf r) w' B) → ∀ E1 y, ∃ fuel, ∀ qa, O.ConsistentC qa →
+        eval_with O qa (programWithR (dataOf r) Rf r.equations extra fe) true fuel (env_bind E1 y w')
+          (.FunctionInvocation g [] [.Variable y]) = .Ok (.BoolV true) := by
+  intro s g hg E2 w w' hw2 hHas hvk hok E1 y
+  unfold invLowFnW at hg
+  split at hg
+  · next s0 i eq hs =>
+    split at hg
+    · next g0 k1 k0 hfi =>
+      split at hg
+      · next hc =>
+        cases hg
+        simp only [Bool.and_eq_true, List.contains_iff_mem] at hc
+        obtain ⟨⟨⟨hk1, hk0⟩, hgT⟩, hsig⟩ := hc
+        -- the call of the invariant is lowered to the call of `g`
+        have hlow : Lowers (L.sig R) (invGamma (kd s)) (.FunctionInvocation i [] [.Variable invVar])
+            (.FunctionInvocation g [] [.Variable invVar]) .prim :=
+          .weaken (.call (o := none) hfi (fun θ h => by cases h)
+            (.tupleCons (.weaken (.var (by simp [invGamma])) hk1) .tupleNil)) hk0
+        cases hsg : (sigsR r).find? (·.name == g) with
+        | none => simp [hsg] at hsig
+        | some sg =>
+        simp only [hsg, Option.any_some] at hsig
+        split at hsig
+        · next B hps =>
+          -- the invariant holds of the value in the semantics
+          have hwe : ∀ fuel, feval noGraph O R.program fuel (.Env [] [.Binding invVar w])
+              (.Variable invVar) = .Ok w := fun fuel => by
+            simp [fevalA, lookup_var, env_vars]
+          obtain ⟨N, hN⟩ := inv_true (fns := R.funs) (cs := R.ctors) (ss := R.sorts)
+            (is := R.interps) hO hTW hBI hIH hwe hw2 hs
+          have hvB := hok B hsig
+          have hEnv : EnvOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).cmap C
+              (L.sig R).kinds Cd 0 (invGamma (kd s)) (.Env [] [.Binding invVar w])
+              (.Env [] [.Binding invVar (w')]) CT := by
+            intro z y' k hz
+            simp only [invGamma] at hz
+            split at hz
+            · next hzx =>
+              cases hz
+              subst hzx
+              exact ⟨w, by simp [lookup_var, env_vars], hHas, w', hvk,
+                fun fuel _ => by simp [fevalA, lookup_var, env_vars]⟩
+            · cases hz
+          -- the call of the function the invariant is lowered to gives `true`
+          obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
+            hMerge hBase hPS hS0 N.toNat hlow 0 _ _ hEnv
+            N (Int.self_le_toNat N) _ (hN N (le_refl _))
+          rw [vk_primLike_eq rfl rv] at hm
+          have hf := hm (max N B') (le_refl _)
+          have hfc : fcall G O (programWithR (dataOf r) Rf r.equations extra fe) (max N B') g [] []
+              [w'] = .Ok (.BoolV true) := by
+            rw [fevalA] at hf
+            simpa [feval_listA, fevalA, lookup_var, env_vars, env_types] using hf
+          -- which it gives without the graph too, since the function is total
+          have hsgS : sg ∈ sigsR r := List.mem_of_find?_eq_some hsg
+          have hsgn : sg.name = g := by simpa using List.find?_some hsg
+          obtain ⟨n, r0, hr, -⟩ := total_call hO hS (progData_programWithR (dataOf r) Rf
+            r.equations extra fe) hEq (fun f hf => totalFns_spec hf)
+            (sizeOf (w') + 1) (w')
+            (Nat.lt_succ_self _) sg hsgS (hsgn ▸ hgT) B hps hvB (env_types (env_bind E1 y
+              (w')))
+          have hfree : ∀ f ∈ totalFns (dataOf r) (funEqs r), G f = none := fun f hf => by
+            obtain ⟨e', he', hname', -⟩ := totalFns_spec hf
+            exact hname' ▸ (hEq e' he').2.1.1
+          have hrG := hr G hfree
+          have hrN := hr noGraph fun _ _ => rfl
+          have hr0 : r0 = .BoolV true := by
+            rw [Inox.Lowered.fcall_nil_tenv, hsgn] at hrG
+            have h1 := (Inox.FMono.fcall_mono_all hO (le_max_left n (max N B')) g [] []
+              [w']).ok hrG
+            have h2 := (Inox.FMono.fcall_mono_all hO (le_max_right n (max N B')) g [] []
+              [w']).ok hfc
+            rw [h1] at h2
+            cases h2; rfl
+          subst hr0
+          have hfe : feval noGraph O (programWithR (dataOf r) Rf r.equations extra fe) n
+              (env_bind E1 y (w'))
+              (.FunctionInvocation g [] [.Variable y]) = .Ok (.BoolV true) := by
+            rw [fevalA]
+            cases E1
+            simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ← hsgn]
+            exact hrN
+          exact ⟨n, fun qa hqa => Inox.Truth.feval_sound_guarded_with hO hTW hqa hfe⟩
+        · simp at hsig
+      · cases hg
+    · cases hg
+  · cases hg
+
 /-- The functions of `invLowFn` hold of the lowerings of the values of their sorts. -/
 theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
     {Rf : List Refinement} {I : Id → Option Id} {extra : List FunDef} {C : Codes}
@@ -113,105 +274,24 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     InvLow cd O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors
       (invLowFn R r L) := by
   intro s g hg T E w hw hres w' hw' E1 y
-  unfold invLowFn at hg
-  split at hg
-  · next s0 i eq hs =>
-    split at hg
-    · next g0 k1 k0 hfi =>
-      split at hg
-      · next hc =>
-        cases hg
-        simp only [Bool.and_eq_true, List.contains_iff_mem] at hc
-        obtain ⟨⟨⟨hk1, hk0⟩, hgT⟩, hsig⟩ := hc
-        -- the call of the invariant is lowered to the call of `g`
-        have hlow : Lowers (L.sig R) (invGamma (invKind R L s)) (.FunctionInvocation i [] [.Variable invVar])
-            (.FunctionInvocation g [] [.Variable invVar]) .prim :=
-          .weaken (.call (o := none) hfi (fun θ h => by cases h)
-            (.tupleCons (.weaken (.var (by simp [invGamma])) hk1) .tupleNil)) hk0
-        cases hsg : (sigsR r).find? (·.name == g) with
-        | none => simp [hsg] at hsig
-        | some sg =>
-        simp only [hsg, Option.any_some] at hsig
-        split at hsig
-        · next B hps =>
-          -- the invariant holds of the value in the semantics
-          obtain ⟨E2, hw2⟩ := has_type_adt_resolved hO hTW _ T E w (Nat.lt_succ_self _) hw hres
-          have hwe : ∀ fuel, feval noGraph O R.program fuel (.Env [] [.Binding invVar w])
-              (.Variable invVar) = .Ok w := fun fuel => by
-            simp [fevalA, lookup_var, env_vars]
-          obtain ⟨N, hN⟩ := inv_true (fns := R.funs) (cs := R.ctors) (ss := R.sorts)
-            (is := R.interps) hO hTW hBI hIH hwe hw2 hs
-          -- the value is related to its lowering
-          obtain ⟨hvr, hvB⟩ := lower_vhL (fns := R.funs) (is := R.interps) (eqm := _)
-            (K := (L.sig R).cmap) hO hTW hM hRC
-            hCd (sizeOf w + 1) w (Nat.lt_succ_self _) (sizeOf (env_types E) + sizeOf T + 1) T B E
-            (Nat.lt_succ_self _) hw (by rw [hres]; exact hsig) w' hw'
-          have hEnv : EnvOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).cmap C
-              (L.sig R).kinds Cd 0 (invGamma (invKind R L s)) (.Env [] [.Binding invVar w])
-              (.Env [] [.Binding invVar (w')]) CT := by
-            intro z y' k hz
-            simp only [invGamma] at hz
-            split at hz
-            · next hzx =>
-              cases hz
-              subst hzx
-              refine ⟨w, by simp [lookup_var, env_vars], ?_, w', ?vk, ?_⟩
-              case vk =>
-                unfold invKind
-                split
-                · next hd =>
-                  exact hLD s E2 w w' hd hw2 hvr
-                · exact vk_any_of_vr hvr
-              · unfold invKind
-                split
-                · next hd =>
-                  exact hDK s E2 w hd hw2
-                · exact .any _
-              · exact fun fuel _ => by simp [fevalA, lookup_var, env_vars]
-            · cases hz
-          -- the call of the function the invariant is lowered to gives `true`
-          obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
-            hMerge hBase hPS hS0 N.toNat hlow 0 _ _ hEnv
-            N (Int.self_le_toNat N) _ (hN N (le_refl _))
-          rw [vk_primLike_eq rfl rv] at hm
-          have hf := hm (max N B') (le_refl _)
-          have hfc : fcall G O (programWithR (dataOf r) Rf r.equations extra fe) (max N B') g [] []
-              [w'] = .Ok (.BoolV true) := by
-            rw [fevalA] at hf
-            simpa [feval_listA, fevalA, lookup_var, env_vars, env_types] using hf
-          -- which it gives without the graph too, since the function is total
-          have hsgS : sg ∈ sigsR r := List.mem_of_find?_eq_some hsg
-          have hsgn : sg.name = g := by simpa using List.find?_some hsg
-          obtain ⟨n, r0, hr, -⟩ := total_call hO hS (progData_programWithR (dataOf r) Rf
-            r.equations extra fe) hEq (fun f hf => totalFns_spec hf)
-            (sizeOf (w') + 1) (w')
-            (Nat.lt_succ_self _) sg hsgS (hsgn ▸ hgT) B hps hvB (env_types (env_bind E1 y
-              (w')))
-          have hfree : ∀ f ∈ totalFns (dataOf r) (funEqs r), G f = none := fun f hf => by
-            obtain ⟨e', he', hname', -⟩ := totalFns_spec hf
-            exact hname' ▸ (hEq e' he').2.1.1
-          have hrG := hr G hfree
-          have hrN := hr noGraph fun _ _ => rfl
-          have hr0 : r0 = .BoolV true := by
-            rw [Inox.Lowered.fcall_nil_tenv, hsgn] at hrG
-            have h1 := (Inox.FMono.fcall_mono_all hO (le_max_left n (max N B')) g [] []
-              [w']).ok hrG
-            have h2 := (Inox.FMono.fcall_mono_all hO (le_max_right n (max N B')) g [] []
-              [w']).ok hfc
-            rw [h1] at h2
-            cases h2; rfl
-          subst hr0
-          have hfe : feval noGraph O (programWithR (dataOf r) Rf r.equations extra fe) n
-              (env_bind E1 y (w'))
-              (.FunctionInvocation g [] [.Variable y]) = .Ok (.BoolV true) := by
-            rw [fevalA]
-            cases E1
-            simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ← hsgn]
-            exact hrN
-          exact ⟨n, fun qa hqa => Inox.Truth.feval_sound_guarded_with hO hTW hqa hfe⟩
-        · simp at hsig
-      · cases hg
-    · cases hg
-  · cases hg
+  obtain ⟨E2, hw2⟩ := has_type_adt_resolved hO hTW _ T E w (Nat.lt_succ_self _) hw hres
+  have hlow := fun B (hB : fieldTyOk L.μ (.ADTType s []) B = true) =>
+    lower_vhL (fns := R.funs) (is := R.interps) (eqm := _) (K := (L.sig R).cmap) hO hTW hM hRC
+      hCd (sizeOf w + 1) w (Nat.lt_succ_self _) (sizeOf (env_types E) + sizeOf T + 1) T B E
+      (Nat.lt_succ_self _) hw (by rw [hres]; exact hB) w' hw'
+  obtain ⟨B0, hB0⟩ : ∃ B, fieldTyOk L.μ (.ADTType s []) B = true := by
+    obtain ⟨B, -, h⟩ := invLowFnW_ok hg
+    exact ⟨B, h⟩
+  have hvr := (hlow B0 hB0).1
+  refine invLowW_sound hO hTW hBI hIH hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0
+    hS hEq s g hg E2 w w' hw2 ?_ ?_ (fun B hB => (hlow B hB).2) E1 y
+  · unfold invKind
+    split
+    · next hd => exact hDK s E2 w hd hw2
+    · exact .any _
+  · unfold invKind
+    split
+    · next hd => exact hLD s E2 w w' hd hw2 hvr
+    · exact vk_any_of_vr hvr
 
 end Inox.Joined

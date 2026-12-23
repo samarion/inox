@@ -281,7 +281,8 @@ theorem plCtors_plain {S : List Id} {L : Link} {R : InputRead}
   intro c i tps ks hc hs
   obtain ⟨fs, hl, -, rfl, rfl⟩ := link_kinds_inv hc
   refine ⟨rfl, fs, hl, ?_⟩
-  rw [instFields_eq, fieldKinds_nfn L R (plain_noFn (List.all_eq_true.mp hS i hs) hl)]
+  have hp := List.all_eq_true.mp hS i hs
+  rw [instFields_eq, fieldKinds_nfn L R (plainSort_rich hp) (plain_noFn hp hl) (plain_notRich hS hp hl)]
   rfl
 
 section Args
@@ -291,7 +292,7 @@ variable {τ : List (Id × Id)} {ds : Insts} {fo : Ty → Bool} {S : List Id}
 mutual
 /-- The values of a type of `argL` whose values keep no sets or maps have none in them. -/
 theorem noColl_decTy {A : Insts} (hS : S.all (plainSort cs ss S A) = true) {E : List Id} :
-    ∀ (T : Ty), argL S A τ ds fo T = true → tcvTy ss E (erase T) = true →
+    ∀ (T : Ty), argL S A τ {} fo T = true → tcvTy ss E (erase T) = true →
       ∀ {v : Value}, OfTy cs ss T v → NoColl v
   | .RefinementType _ T _, h, ht, v, hv => by
     simp only [argL] at h
@@ -299,7 +300,7 @@ theorem noColl_decTy {A : Insts} (hS : S.all (plainSort cs ss S A) = true) {E : 
     cases hv with
     | refine hv => exact noColl_decTy hS T h ht hv
   | .ADTType s Us, h, _, v, hv =>
-    noColl_of_cloFree (cloFree_plain hS hv (by simpa only [plainField, argL] using h))
+    noColl_of_cloFree (cloFree_plain hS hv (by simpa [plainField, argL] using h))
   | .TupleType Ts, h, ht, v, hv => by
     simp only [argL] at h
     simp only [erase, tcvTy] at ht
@@ -323,7 +324,7 @@ termination_by T => 2 * sizeOf T
 decreasing_by all_goals argL_dec
 /-- `noColl_decTy` position by position. -/
 theorem noColls_decTy {A : Insts} (hS : S.all (plainSort cs ss S A) = true) {E : List Id} :
-    ∀ (Ts : List Ty), argLs S A τ ds fo Ts = true → tcvTys ss E (erase_all Ts) = true →
+    ∀ (Ts : List Ty), argLs S A τ {} fo Ts = true → tcvTys ss E (erase_all Ts) = true →
       ∀ {vs : List Value}, List.Forall₂ (fun v T => OfTy cs ss T v) vs Ts → ∀ v ∈ vs, NoColl v
   | [], _, _, _, .nil => by simp
   | T :: Ts, h, ht, _, .cons h1 hr => by
@@ -359,7 +360,7 @@ the type, whose values that are the same SMT value are the same. -/
 theorem low_hasV {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort cs ss S A) = true) {D : List Data}
     {Q : List Id} (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)} {K : CMap}
     (hM : dataMapOk cs ss K.name D M = true) (hP : PlCtors cs ss S A K.kinds) {C : Codes} {CT : DCodes} :
-    ∀ (T : Ty) {B : Ty}, argL S A τ ds fo T = true → parSort D Q M τ T = some B →
+    ∀ (T : Ty) {B : Ty}, argL S A τ {} fo T = true → parSort D Q M τ T = some B →
       ∀ {v v' : Value}, OfTy cs ss T v → VK K C (valK τ ds T) v v' CT →
         (∃ w, trV D w = trV D v' ∧ canonD w = canonD v' ∧ HasV D w B) ∧ FragTy D B ∧
           plainQField Q B = true
@@ -419,10 +420,10 @@ theorem low_hasV {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort cs ss S A)
         simp only [valK] at hk
         have hpE : PlainFieldE S A (.ADTType s Us) := plainFieldE_of
           (fun i hi => plainSorts_erased hS i (List.contains_iff_mem.mpr hi))
-          (by simpa only [plainField, argL] using h)
+          (by simpa [plainField, argL] using h)
         have hvr : VR K C v v' := vr_of_plain hS hP hv hpE
           (by simpa only [fieldKindOfTy, hds.nm] using hk)
-        have hcf := cloFree_plain hS hv (by simpa only [plainField, argL] using h)
+        have hcf := cloFree_plain hS hv (by simpa [plainField, argL] using h)
         obtain ⟨h1, h2⟩ := lower_ty (C := fun _ => some fun _ => True) (cd := fun _ => 0) hM
           (fun v => ⟨_, rfl, trivial⟩) hv hft
         obtain ⟨e, hvr'⟩ := vr_cloFree (D := D) hcf hvr h1
@@ -519,7 +520,7 @@ decreasing_by all_goals argL_dec
 theorem lows_hasV {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort cs ss S A) = true) {D : List Data}
     {Q : List Id} (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)} {K : CMap}
     (hM : dataMapOk cs ss K.name D M = true) (hP : PlCtors cs ss S A K.kinds) {C : Codes} {CT : DCodes} :
-    ∀ (Ts : List Ty) {Bs : List Ty}, argLs S A τ ds fo Ts = true → parSorts D Q M τ Ts = some Bs →
+    ∀ (Ts : List Ty) {Bs : List Ty}, argLs S A τ {} fo Ts = true → parSorts D Q M τ Ts = some Bs →
       ∀ {vs vs' : List Value}, List.Forall₂ (fun v T => OfTy cs ss T v) vs Ts →
         VKs K C (valKs τ ds Ts) vs vs' CT →
         (∃ ws, ws.map (trV D) = vs'.map (trV D) ∧ canonDs ws = canonDs vs' ∧
@@ -550,21 +551,24 @@ same. -/
 theorem low_inj {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A)
     (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data} (hD : DataOk D) {Q : List Id}
     (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)} {K : CMap}
-    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hE : FoCtors (S.contains ·) K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {E : Id → Bool}
+    (hR : RichIn ds (pCs P) (pSs P) K.kinds E fo) (hSE : ∀ i, S.contains i = true → E i = true)
+    (hE : FoCtors E K.kinds)
     (hM : dataMapOk (pCs P) (pSs P) K.name D M = true) (hP : PlCtors (pCs P) (pSs P) S A K.kinds)
-    (hfo : ∀ T, fo T = true → FoTy P (erase T)) {C : Codes} {CT CT' : DCodes} {T B : Ty} {E : List Id}
-    (hT : argL S A τ ds fo T = true) (hTt : tcvTy (pSs P) E (erase T) = true)
+    (hfo : ∀ T, fo T = true → FoTy P (erase T)) {C : Codes} {CT CT' : DCodes} {T B : Ty} {F : List Id}
+    (hT : argL S A τ ds fo T = true) (hT0 : argL S A τ {} fo T = true)
+    (hTt : tcvTy (pSs P) F (erase T) = true)
     (hB : parSort D Q M τ T = some B) {u v u' v' : Value} (hu : OfTy (pCs P) (pSs P) T u)
     (hv : OfTy (pCs P) (pSs P) T v) (h1 : VK K C (valK τ ds T) u u' CT)
     (h2 : VK K C (valK τ ds T) v v' CT') (h : trV D u' = trV D v') : u = v := by
-  obtain ⟨⟨a, a0, ac, a1⟩, -, hq⟩ := low_hasV hds hS hQ hM hP T hT hB hu h1
-  obtain ⟨⟨b, b0, bc, b1⟩, -, -⟩ := low_hasV hds hS hQ hM hP T hT hB hv h2
+  obtain ⟨⟨a, a0, ac, a1⟩, -, hq⟩ := low_hasV hds hS hQ hM hP T hT0 hB hu h1
+  obtain ⟨⟨b, b0, bc, b1⟩, -, -⟩ := low_hasV hds hS hQ hM hP T hT0 hB hv h2
   obtain rfl := trV_inj_plain hD hQ a b B hq a1 b1 (a0.trans (h.trans b0.symm))
-  have fu := argL_tcv (O := O) hS hfo T hT hu
-  have fv := argL_tcv (O := O) hS hfo T hT hv
-  exact eq_of_canonD_noColl u v (erase T) (noColl_decTy hS T hT hTt hu)
+  have fu := argL_tcv (O := O) hR hS hfo T hT hu
+  have fv := argL_tcv (O := O) hR hS hfo T hT hv
+  exact eq_of_canonD_noColl u v (erase T) (noColl_decTy hS T hT0 hTt hu)
     (tr_valTy (tcv_tr fu.1)) (tr_valTy (tcv_tr fv.1))
-    ((vk_canonD hK hE (argL_foK hds (plainSorts_erased hS) hT) h1 h2 fu.2 fv.2).mpr (ac.symm.trans bc))
+    ((vk_canonD hK hE (argL_foK hds hSE hR.el (plainSorts_erased hS) hT) h1 h2 fu.2 fv.2).mpr (ac.symm.trans bc))
 
 /-- The typing symbol of a type of `argL` without sets and maps, at the lowering of a value of the
 type without its refinements, says that the value is of the type. -/
@@ -572,17 +576,20 @@ theorem param_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF 
     {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data}
     (hD : DataOk D) {Q : List Id} (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)}
     {K : CMap} (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : FoCtors (S.contains ·) K.kinds) (hM : dataMapOk (pCs P) (pSs P) K.name D M = true)
+    {E : Id → Bool}
+    (hR : RichIn ds (pCs P) (pSs P) K.kinds E fo) (hSE : ∀ i, S.contains i = true → E i = true)
+    (hE : FoCtors E K.kinds) (hM : dataMapOk (pCs P) (pSs P) K.name D M = true)
     (hP : PlCtors (pCs P) (pSs P) S A K.kinds) (hfo : ∀ T, fo T = true → FoTy P (erase T)) {C : Codes} {CT : DCodes}
     {T B : Ty}
-    (hT : argL S A τ ds fo T = true) (hTt : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
+    (hT : argL S A τ ds fo T = true) (hT0 : argL S A τ {} fo T = true)
+    (hTt : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
     (hB : parSort D Q M τ T = some B) {vars : List Binding} {v v' : Value}
     (hv : OfTy (pCs P) (pSs P) T v) (hk : VK K C (valK τ ds T) v v' CT)
     (h : typingGS D O P K C (.Env [] vars) (valK τ ds T) T [v'] = .Ok (.BoolV true)) :
     O.has_type P (.Env [] vars) v T = true := by
   obtain ⟨u', he, k', hl, u, hu, huk⟩ := typingGS_true (argL_isFnTy hT) h
-  obtain rfl := like_eq (noFn_foK (argL_foK hds (plainSorts_erased hS) hT)) hl
-  exact low_inj (O := O) hds hS hD hQ hK hE hM hP hfo hT hTt hB (ofTy_of_typed hO hTW hTt hu) hv huk
+  obtain rfl := like_eq (noFn_foK (argL_foK hds hSE hR.el (plainSorts_erased hS) hT)) hl
+  exact low_inj (O := O) hds hS hD hQ hK hR hSE hE hM hP hfo hT hT0 hTt hB (ofTy_of_typed hO hTW hTt hu) hv huk
     hk he ▸ hu
 
 end Args

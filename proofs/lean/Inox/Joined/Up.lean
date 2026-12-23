@@ -372,7 +372,8 @@ def wrapLinkCheck (L : Link) (P : Program) : Bool :=
 arguments of `argTys`, have as many type parameters and no invariants, those of `P` have no type
 parameters, and each constructor of a sort of `P` is matched by `κ` with a constructor of the
 sort of the input, of these type arguments (`targs`), with fields of the types that `fieldPair`
-matches with theirs once the type parameters are the type arguments. -/
+matches with theirs once the type parameters are the type arguments, and of the kinds of the names of
+these types. -/
 def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
     Bool :=
   M.all fun (s, Ts, s') =>
@@ -389,6 +390,7 @@ def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List
             tyEq 100 (.ADTType s (L.targs c'')) (.ADTType s Ts) &&
             match lookup_ctor R.ctors c with
             | .Ok (.Constructor c0 s0 fs) => c0 == c && s0 == s && fs.length == fs'.length &&
+              L.plainKinds i (Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs) &&
               (fs.zip fs').all fun
                 | (.Param _ T, .Param _ T') =>
                   fieldPair R.funs M (Inox.Simplified.substTy (tps.zip Ts) T) T'
@@ -1193,7 +1195,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
               split at hcc
               · next c0 s0 fs hlc0 =>
                 simp only [Bool.and_eq_true, beq_iff_eq] at hcc
-                obtain ⟨⟨⟨rfl, rfl⟩, hl⟩, hfs⟩ := hcc
+                obtain ⟨⟨⟨⟨rfl, rfl⟩, hl⟩, hpk⟩, hfs⟩ := hcc
                 have hvs : ∀ w ∈ vs, sizeOf w < n := fun w hw => by
                   have := List.sizeOf_lt_of_mem hw
                   simp only [Value.ADTV.sizeOf_spec] at hsz
@@ -1241,7 +1243,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                       | cons => rfl
                     simp only [Link.sig, Link.ctorKinds, hlc0, hnm, hκ, hsrt, hIT, tysEqB_refl, Option.isSome_some,
                       beq_self_eq_true, Bool.and_self, ite_true, Link.instFields, hls4, hT]
-                    rw [← fieldKinds_nfn L R (i := i) hn]
+                    rw [← fieldKinds_nfn L R (plainKinds_spec hpk).1 hn (plainKinds_spec hpk).2]
                   rw [show env_types (Env.Env (bind_types tps4 args (env_types E)) []) =
                       bind_types tps4 args (env_types E) from rfl,
                     fieldKinds_inst hO L.nm tps4 args (env_types E) fs,
