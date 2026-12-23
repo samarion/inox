@@ -458,33 +458,6 @@ def DeclV (O : Oracle) (P : Program) (Δ : Id → Option Ty) (vars : List Bindin
 theorem declV_none {O : Oracle} {P : Program} {vars : List Binding} :
     DeclV O P (fun _ => none) vars := fun _ _ h => by cases h
 
-/-- The values of the variables, of their types, by their names. -/
-theorem bind_lookup_typed {Q : Value → Ty → Prop} :
-    ∀ (ps : List (Id × Ty)) (vs : List Value)
-    (bs : List Binding), bind_all (ps.map Prod.fst) vs = .Ok bs →
-    List.Forall₂ Q vs (ps.map Prod.snd) →
-    ∀ x T, ps.lookup x = some T → ∃ v, lookup_var bs x = .Ok v ∧ Q v T
-  | [], _, _, _, _, x, T, hx => by simp at hx
-  | (y, U) :: ps, v :: vs, bs, h, .cons hv hvs, x, T, hx => by
-    simp only [List.map_cons] at h
-    rw [bind_all] at h
-    split at h
-    · next bs' hbs' =>
-      cases h
-      by_cases hxy : x = y
-      · subst hxy
-        simp only [List.lookup_cons_self, Option.some.injEq] at hx
-        subst hx
-        exact ⟨v, by rw [lookup_var, dite_eq_left_of_eq_true (eq_true rfl)], hv⟩
-      · have hx' : ps.lookup x = some T := by
-          have hb : (x == y) = false := beq_false_of_ne hxy
-          simp only [List.lookup, hb] at hx
-          exact hx
-        obtain ⟨w, hw, hwT⟩ := bind_lookup_typed ps vs bs' hbs' hvs x T hx'
-        exact ⟨w, by rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy)]; exact hw, hwT⟩
-    · cases h
-    · cases h
-
 /-- Under `InputSolution`, the variables of the input are values of `TCV` at their declared types. -/
 theorem declV_input {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}

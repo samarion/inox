@@ -2398,8 +2398,10 @@ theorem eval_and_at {G : List (Id × Expr)} {t t' : Expr}
       rw [hb] at hv
       simp only at hv ⊢
       split at hv
-      · next hb' => rw [dite_eq_left_of_eq_true (eq_true hb')]; exact eval_and_at hG i (Fs ++ [.holds e]) es post
-          (by simpa using h) (holds_app hF (holds_true (hb' ▸ hb))) hd hv
+      · next hb' =>
+        rw [dite_eq_left_of_eq_true (eq_true hb')]
+        exact eval_and_at hG i (Fs ++ [.holds e]) es post (by simpa using h)
+          (holds_app hF (holds_true (hb' ▸ hb))) hd hv
       · next hb' => rw [dite_eq_right_of_eq_false (eq_false hb')]; exact hv
     | _ => rw [hb] at hv; cases hv
 
@@ -2430,8 +2432,10 @@ theorem eval_or_at {G : List (Id × Expr)} {t t' : Expr}
       simp only at hv ⊢
       split at hv
       · next hb' => rw [dite_eq_left_of_eq_true (eq_true hb')]; exact hv
-      · next hb' => rw [dite_eq_right_of_eq_false (eq_false hb')]; exact eval_or_at hG i (Fs ++ [.holds (.Not e)]) es post
-          (by simpa using h) (holds_app hF (holds_false ((Bool.not_eq_true _ ▸ hb') ▸ hb))) hd hv
+      · next hb' =>
+        rw [dite_eq_right_of_eq_false (eq_false hb')]
+        exact eval_or_at hG i (Fs ++ [.holds (.Not e)]) es post (by simpa using h)
+          (holds_app hF (holds_false ((Bool.not_eq_true _ ▸ hb') ▸ hb))) hd hv
     | _ => rw [hb] at hv; cases hv
 
 theorem refinesG_And {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i : Nat}
@@ -2575,6 +2579,7 @@ theorem facts_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {Fs : 
   | typed x T => exact this
   | outer e => exact (Inox.FMono.feval_mono_all hO hnm e env).ok this
   | kinded K x k => exact this
+  | noTys => exact this
   | boolFn f => exact this
   | refines t t' =>
     exact ⟨fun k env' e v hk => (Inox.FMono.feval_mono_all hO hk e env').ok,
@@ -4462,9 +4467,10 @@ theorem rewriteT_refines (hO : O.Sound) {pf : List Fact → List Param → List 
         (stuckG_Not hO h1 h2))
     · next hpb =>
       split at h
-      · next hpf =>
+      · next hform =>
         obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact refinesT_Forall hO (hpf _ _) (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ hb) (stuckG_propForm hpf)
+        exact refinesT_Forall hO (hpf _ _) (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ hb)
+          (stuckG_propForm hform)
       · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
         obtain ⟨h1, h2⟩ := hfq _ _ _ _ _ hb
         exact refinesT_Forall hO (hpf _ _) (refinesT_of hO (refinesX_of_G h1)) h2
@@ -4480,7 +4486,7 @@ theorem rewriteT_refines (hO : O.Sound) {pf : List Fact → List Param → List 
       exact refinesT_PropImplies_2 hO (rewriteT_refines hO hpf hr hfb hfq _ _ _ _ hb)
     · exact refinesT_of hO (hfb _ _ _ _ h)
 termination_by _ p => p.length
-decreasing_by all_goals (simp_all)
+decreasing_by all_goals (clear hpf hr hfb hfq; simp_all)
 
 end
 

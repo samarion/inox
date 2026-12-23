@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.Admissible
 import Inox.Joined.ElemTyped
 import Inox.Joined.ScopedTyping
 import Inox.TypingClass

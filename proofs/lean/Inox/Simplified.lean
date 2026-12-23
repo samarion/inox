@@ -679,6 +679,7 @@ theorem logicCheck_refines {Gs : List Fact} {t t' : Expr}
     | outer _ => cases he
     | kinded _ _ _ => cases he
     | boolFn _ => cases he
+    | noTys => cases he
     | refines _ _ => cases he
   unfold logicCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
@@ -1134,6 +1135,7 @@ theorem equivCheck_equiv {Gs : List Fact} {t t' : Expr}
     | outer _ => cases he
     | kinded _ _ _ => cases he
     | boolFn _ => cases he
+    | noTys => cases he
     | refines _ _ => cases he
   unfold equivCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
@@ -1994,6 +1996,7 @@ theorem keep_hold (hA : Inox.FLocal.ALocal As) {fuel : Int} {env : Env} {x : Id}
   case typed y T => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
   case kinded K y k => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
   case boolFn f => subst h; exact hf
+  case noTys => subst h; cases env; exact hf
 
 theorem letFacts_hold (hA : Inox.FLocal.ALocal As) {Fs : List Fact} {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
     (hvv : fevalA As noGraph O P fuel env v = .Ok vv)
