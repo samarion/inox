@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Closures
+import Inox.Joined.AlwaysValued
 import Inox.Joined.FreeVarsComplete
 import Inox.Joined.GtOf
 import Inox.Joined.StepIn
@@ -308,11 +309,18 @@ section
 variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
   (gk : Ty → Bool)
 
-/-- The result of the step `s` where it holds in both directions, for variables of the types `Γ`. -/
-def twoWays (s : Step) (Γ : List (Id × Ty)) (t : Expr) : Option Expr :=
+/-- Whether a step of the rule from `t` to `t'` keeps the value of `t`. -/
+def oneWay (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
+  ruleCheck cs ss rule Fs t t' || Inox.Steps.stepCheck rule Fs t t'
+
+/-- The result of the step `s` where it holds in both directions, for variables of the types `Γ`: the
+result has the value of the term, and has none where the term has none, because the rule says so
+(`revCheck`), because the step back holds too, or because the term always has a value (`valued`). -/
+def twoWays (fns : List FunDef) (s : Step) (Γ : List (Id × Ty)) (t : Expr) : Option Expr :=
   let Fs := ctxFacts Γ
-  if (ruleCheck cs ss s.rule Fs t s.result || Inox.Steps.stepCheck s.rule Fs t s.result) &&
-      revCheck cs ss s.rule Fs t s.result && selfOk cs ss GT [] gk Γ t then some s.result else none
+  if oneWay cs ss s.rule Fs t s.result && (revCheck cs ss s.rule Fs t s.result ||
+      oneWay cs ss s.rule Fs s.result t || valued fns cs ss GT 200 [] [] Γ t) &&
+      selfOk cs ss GT [] gk Γ t then some s.result else none
 
 /-- Whether `e` type checks as a Boolean. -/
 def isBoolE (Γ : List (Id × Ty)) (e : Expr) : Bool :=
@@ -332,8 +340,14 @@ def stepArg (fns : List FunDef) (s : Step) (Γ : List (Id × Ty)) (p : List Nat)
   if Inox.FMono.propForm e then none
   else
     let GT := gtOf fns cs ss (.Tuple [e, s.result])
-    (stepIn cs ss GT [] gk (twoWays cs ss GT gk s) Γ p e).bind fun e' =>
+    (stepIn cs ss GT [] gk (twoWays cs ss GT gk fns s) Γ p e).bind fun e' =>
     if !Inox.FMono.propForm e' && inCtx Γ e && inCtx Γ e' && isBoolE cs ss GT Γ e then some e' else none
+
+/-- Whether the body `e` of a quantifier over the variables `B` has no instances that get stuck: it
+is of a form that never does (`noStuck`), or it always has a value (`valued`). -/
+def unstuck (fns : List FunDef) (Γ : List (Id × Ty)) (B : List Id) (e : Expr) : Bool :=
+  noStuck fns cs (noInvCtor cs ss) B 1000 e ||
+    inCtx Γ e && valued fns cs ss (gtOf fns cs ss e) 200 [] [] Γ e
 
 /-- `e` after the step `s0`, inside of the arguments of calls (`stepArg`) of a term under the
 connectives, the quantifiers and the lets of `e`. Where the instances of quantifiers that get stuck
@@ -343,34 +357,55 @@ def stepC (fns : List FunDef) (tot : Bool) (Γ : List (Id × Ty)) (Fs : List Fac
   let s := renameStep e s0
   rewriteH (bodyFacts cs ss) (parCtx (ctxTy cs ss)) (stepLetCtx cs ss fns) (fun _ _ => none)
     (fun Γ _ p e => stepArg cs ss gk fns s Γ p e)
-    (fun Γ _ B p e => if tot || noStuck fns cs (noInvCtor cs ss) B 1000 e then
+    (fun Γ _ B p e => if tot || unstuck cs ss fns Γ B e then
       stepArg cs ss gk fns s Γ p e else none) Γ Fs s.pos e
 
 end
 
 include hO in
+theorem oneWay_ok {rule : String} {Γ : List (Id × Ty)} {t t' : Expr}
+    (h : oneWay (pCs P) (pSs P) rule (ctxFacts Γ) t t' = true) {tys : List TypeBinding}
+    {vs : List Binding} (hB : Bnd Γ vs) (hV : CtxV O P Γ vs) {m : Int} {v : Value}
+    (hv : eval (O.withAnswers (mixAns O P)) P true m (.Env tys vs) t = .Ok v) :
+    eval (O.withAnswers (mixAns O P)) P true m (.Env tys vs) t' = .Ok v := by
+  have hr : Inox.Simplified.Refines (A := asmC noGraph O P) O P (ctxFacts Γ) t t' := by
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    · exact ruleCheck_refines hO (by cases P; exact ⟨_, _, _, _, rfl⟩) h
+    · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local h
+  rw [← feval_mix] at hv ⊢
+  exact hr m _ v (ctxFacts_hold hB hV) hv
+
+include hO in
 theorem twoWays_same {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {gk : Ty → Bool}
     (hK : Congr O P gk) (s : Step) (Γ : List (Id × Ty)) (e e' : Expr)
-    (h : twoWays (pCs P) (pSs P) GT gk s Γ e = some e') :
+    (h : twoWays (pCs P) (pSs P) GT gk (progFuns P) s Γ e = some e') :
     SameAt (O.withAnswers (mixAns O P)) P [] Γ e e' := by
-  simp only [twoWays, Option.ite_none_right_eq_some, Option.some.injEq, Bool.and_eq_true] at h
+  simp only [twoWays, Option.ite_none_right_eq_some, Option.some.injEq, Bool.and_eq_true,
+    Bool.or_eq_true] at h
   obtain ⟨⟨⟨h1, h2⟩, h3⟩, rfl⟩ := h
   intro tys vs hσ hB hV
-  have hs := sameAt_self (evalOk_withAnswers hO _) hK.known hGT h3 tys vs hσ hB hV
-  obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-  have hr : Inox.Simplified.Refines
-      (A := asmC noGraph O (.Program fs cs ss is eqs ft)) O (.Program fs cs ss is eqs ft) (ctxFacts Γ) e s.result := by
-    rcases Bool.or_eq_true_iff.mp h1 with h1 | h1
-    · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ h1
-    · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local h1
-  have he := revCheck_equiv rfl hr h2
-  have : (fun m => eval (O.withAnswers (mixAns O (.Program fs cs ss is eqs ft))) (.Program fs cs ss is eqs ft) true m (.Env tys vs) s.result) =
-      fun m => eval (O.withAnswers (mixAns O (.Program fs cs ss is eqs ft))) (.Program fs cs ss is eqs ft) true m (.Env tys vs) e := by
-    funext m
-    rw [← feval_mix, ← feval_mix]
-    exact (he m _ (ctxFacts_hold hB fun x T a hx ha => tcv_oracle (hV x T a hx ha))).symm
-  rw [this]
-  exact hs
+  have hE := evalOk_withAnswers (P := P) hO (mixAns O P)
+  have hV' : CtxV O P Γ vs := fun x T a hx ha => tcv_oracle (hV x T a hx ha)
+  have hs := sameAt_self hE hK.known hGT h3 tys vs hσ hB hV
+  refine SameVal.congr (up_eval hE _ _) (up_eval hE _ _) (fun _ => Iff.rfl) (fun x => ⟨fun ⟨m, hm⟩ =>
+    ⟨m, oneWay_ok hO h1 hB hV' hm⟩, fun ⟨m, hm⟩ => ?_⟩) hs
+  rcases h2 with (h2 | h2) | h2
+  · refine ⟨m, ?_⟩
+    have hr : Inox.Simplified.Refines (A := asmC noGraph O P) O P (ctxFacts Γ) e s.result :=
+      fun n env v hF hv => by
+        rcases Bool.or_eq_true_iff.mp h1 with h | h
+        · exact ruleCheck_refines hO (by cases P; exact ⟨_, _, _, _, rfl⟩) h n env v hF hv
+        · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local h n env v hF hv
+    rw [← feval_mix] at hm ⊢
+    have he : feval noGraph O P m (.Env tys vs) e = feval noGraph O P m (.Env tys vs) s.result := by
+      cases P; exact revCheck_equiv rfl hr h2 m _ (ctxFacts_hold hB hV')
+    rw [he, hm]
+  · exact ⟨m, oneWay_ok hO h2 hB hV' hm⟩
+  · rw [show progFuns P = pFs P by cases P; rfl] at h2
+    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hGT 200 hσ [] Γ e vs h2 hV (fun x _ => hB x)
+      fun f Ts w hf => by simp at hf
+    rw [Up.unique (up_eval hE _ _) hm (oneWay_ok hO h1 hB hV' hk)]
+    exact ⟨k, hk⟩
 
 /-- `e` is a term whose values are Booleans, and `e'` has the ones that it has. -/
 def SameBool (O : Oracle) (P : Program) (env : Env) (e e' : Expr) : Prop :=
@@ -443,6 +478,31 @@ theorem sameBool_not {env : Env} {e e' : Expr} (h : SameBool O P env e e') :
     obtain ⟨k, hk⟩ := h.2.2 m c (Inox.Simplified.eval_bool_ok.1 hc)
     exact ⟨k, by simp only [fevalA, Inox.Simplified.eval_bool_ok.2 hk]⟩
 
+include hO in
+theorem unstuck_never {Γ : List (Id × Ty)} {B : List Id} {e : Expr}
+    (h : unstuck (pCs P) (pSs P) (progFuns P) Γ B e = true) {env : Env} (hH : CtxH O P Γ env)
+    (hB : BoundIn B env) (n : Int) : feval noGraph O P n env e ≠ .Stuck := by
+  rcases Bool.or_eq_true _ _ ▸ h with h | h
+  · obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+    exact noStuck_never rfl (fun _ _ h => h) (fun c hc tps => construct_noinv' hO rfl hc) 1000 B e n
+      env h hB
+  · rw [Bool.and_eq_true] at h
+    obtain ⟨vars, rfl, -⟩ := id hH
+    obtain ⟨hb, hv⟩ := ctxH_bound hH h.1
+    have hE := evalOk_withAnswers (P := P) hO (mixAns O P)
+    have h2 := h.2
+    rw [show progFuns P = pFs P by cases P; rfl] at h2
+    have hG := gtOf_ok P e
+    rw [show progFuns P = pFs P by cases P; rfl] at hG
+    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hG 200 tyAgree_nil [] Γ e vars h2
+      (fun x T a hx ha => tcv_oracle (hv x T a hx ha)) hb fun f Ts w hf => by simp at hf
+    intro hst
+    rw [feval_mix] at hst
+    have h1 := (hE.eval (Int.le_max_left n k) e (.Env [] vars)).stuck hst
+    have h3 := (hE.eval (Int.le_max_right n k) e (.Env [] vars)).ok hk
+    rw [h1] at h3
+    cases h3
+
 include hO hTW in
 /-- The step holds and fails where the constraint does. -/
 theorem stepC_refines {gk : Ty → Bool}
@@ -457,19 +517,19 @@ theorem stepC_refines {gk : Ty → Bool}
   simp only [Option.ite_none_right_eq_some, Bool.or_eq_true] at h
   obtain ⟨hs, h⟩ := h
   have hb := fun env hH => stepArg_same hO hK h (env := env) hH
-  have hn : partialFns P = true → ∀ fuel env, BoundIn B env → feval noGraph O P fuel env t ≠ .Stuck := by
-    intro hp fuel env hB
+  have hn : partialFns P = true → ∀ fuel env, CtxH O P Γ env → BoundIn B env →
+      feval noGraph O P fuel env t ≠ .Stuck := by
+    intro hp fuel env hH hB
     rcases hs with hs | hs
     · rw [ht hs] at hp; cases hp
-    · obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-      exact noStuck_never rfl (fun _ _ h => h) (fun c hc tps => construct_noinv' hO rfl hc) 1000 B t fuel env hs hB
-  refine ⟨⟨refinesH_of_bool hb, fun hp fuel env _ _ hB hst => absurd hst (hn hp fuel env hB)⟩,
+    · exact unstuck_never hO hs hH hB fuel
+  refine ⟨⟨refinesH_of_bool hb, fun hp fuel env _ hH hB hst => absurd hst (hn hp fuel env hH hB)⟩,
     refinesH_of_bool fun env hH => sameBool_not (hb env hH),
     fun hp fuel env _ hH hB hst => ?_⟩
   simp only [fevalA, feval_boolA] at hst
   cases hv : feval noGraph O P fuel env t with
   | Ok v => obtain ⟨b, rfl⟩ := (hb env hH).2.1 fuel v hv; rw [hv] at hst; cases hst
-  | Stuck => exact absurd hv (hn hp fuel env hB)
+  | Stuck => exact absurd hv (hn hp fuel env hH hB)
   | OutOfFuel => rw [hv] at hst; cases hst
 
 theorem refinesH_trans (hO : O.Sound) {H : Env → Prop} {Fs : List Fact} {a b c : Expr}

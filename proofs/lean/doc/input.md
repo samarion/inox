@@ -484,7 +484,8 @@ takes arguments that are the same to results that are (`same_results` in
 - `StepCtx.lean` starts from the constraint: it keeps the types of the variables
   under its connectives, quantifiers and lets, and takes the step in the Boolean
   term that it reaches (`stepC`, `stepC_refines`). The step must hold in both
-  directions there (`twoWays`).
+  directions there (`twoWays`): the rule says so, the step back holds too, or the
+  term that it rewrites always has a value (`valued`).
 - [`Joined/StepTypes.lean`](../Inox/Joined/StepTypes.lean) says which types the
   operands on the way may have (`stepTy`): first-order types, tuples, functions of
   parameters of any types, and datatypes, also recursive ones with fields of
@@ -494,7 +495,7 @@ takes arguments that are the same to results that are (`same_results` in
 The facts of the path to the step (`holds`) aren't known inside of the term, only
 those of the types of the variables. Where functions are partial, the body of a
 quantifier that isn't a proposition must be one that never gets stuck
-(`noStuck`), because a step in an argument may turn a body that gets stuck into
+(`unstuck`), because a step in an argument may turn a body that gets stuck into
 one that diverges.
 
 ### Steps in the bodies of the definitions ([`Joined/BodySteps.lean`](../Inox/Joined/BodySteps.lean))
