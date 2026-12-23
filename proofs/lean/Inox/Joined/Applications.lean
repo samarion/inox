@@ -16272,7 +16272,7 @@ theorem wkeys_interps (L : Link) : L.wkeys { R with interps := is } = L.wkeys R 
 theorem dlc_interps (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
     dataLinkCheck { R with interps := is } L P M = dataLinkCheck R L P M := rfl
 theorem refs_interps (L : Link) : L.refinements { R with interps := is } = L.refinements R := by
-  simp only [Link.refinements, Link.instIds]
+  simp only [Link.refinements, Link.instIds, Link.fieldRef]
 theorem fb_interps (r : TermSteps) (L : Link) :
     freeBodies { R with interps := is } r L = freeBodies R r L := rfl
 theorem lp_interps (r : TermSteps) (L : Link) :
