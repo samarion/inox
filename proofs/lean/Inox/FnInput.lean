@@ -3,6 +3,7 @@ import Inox.Input
 import Inox.FnApply
 import Inox.FnAdmit
 import Inox.CoverageMove
+import Inox.AsmApply
 
 /-!
 # The types of functions that the quantifiers of an input range over
@@ -166,6 +167,11 @@ def Coverage.FnsAt (C : Coverage) (O : Oracle) (T0 : Nat → Ty) (S : Sig) (t : 
         t = O.resolve tys (.FunctionType ts u) ∧ (S.cmpArgs ks = true →
           ArgTy S C.names (TeOf Te) (.TupleType ts) (.tuple ks))
 
+/-- Programs with the same functions have the same function types. -/
+theorem ftOf_same {Ps P : Program} (h : FnTyping.SameFns Ps P) :
+    Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps := by
+  cases Ps; cases P; exact h.symm
+
 /-- The values of the types of quantified parameters whose typing need not be determined in the input
 relate to those of what the encoder makes of these types, where the values of the elements `C.own` of
 bags are of their types, the encoded program admits the encodings of functions of the input, and its
@@ -178,6 +184,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (hT0 : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → ∀ p ∈ L, T0 p.1 = elemTy C.elems p.1)
     (hB : Base O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) inv bi eq b1 b2)
     (hFn : Funs O Ps P C.names T0 (C.sig.sig.withElems ek fa ta))
+    (hRs : Inox.FEquivalent.FRespects noGraph O Ps)
     (hR : Inox.FEquivalent.FRespects noGraph O P) (hs : FnTyping.SameFns Ps P)
     {plain : Ty → Prop} (hK : Keeps O P plain)
     (hp : ∀ Te tys tys', TysAt O C.names (TeOf Te) T0 tys tys' → ∀ t k,
@@ -202,8 +209,8 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   have hO := hB.sound
   have hrf := List.all_eq_true.1 hrf
   have hSo : (C.sig.sig.withElems ek fa ta).Ok := sigOk_sound hC.1
-  refine fnTy_fwd hB hR hT (fnTy_alike hB hR.oracle hK hSo hFn.2.2.2 hs hT he
-    (fun _ _ _ _ hr => apply_alike hB hSo hFn htot rfl hr)
+  refine fnTy_fwd hB hRs hR hT (fnTy_alike hB hR.oracle hK hSo hFn.2.2.2 hs hT he
+    (fun _ _ _ _ hr => apply_alike_base hB hSo hFn hR.oracle (ftOf_same hs) htot hr)
     hFT (hp L tys tys' hT) (fun ts u ks k hf hg hc he => ha _ _ ⟨?_, ?_, L, tys, tys', ts, u, ks, k,
       hT, rfl, rfl, hc⟩) (tyEq_eq he1))
   · have e := hT0 _ _ _ _ hm
@@ -260,7 +267,7 @@ theorem Coverage.admits {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
     {L : List LambdaEntry} (hT0 : ∀ i, erase (T0 i) = T0 i)
     (hfwd : ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f, O.has_type Ps (.Env [] []) f t = true →
-      ∃ f', Encoded.Rel O P C.names R E T0 Ko S k f f' ∧
+      ∃ w f', equiv_value f w = true ∧ Encoded.Rel O P C.names R E T0 Ko S k w f' ∧
         admissible O P L (encTy C.names t) f' = true)
     (hlit : ∀ i, (∃ ts u ks, (.FunctionType ts u, .fn ks (.elem i)) ∈ C.fnKinds) → ∀ b w,
       constVal b = some (w, elemKindAt C.sig i) → R i w w) {t : Ty} {k : Kind}

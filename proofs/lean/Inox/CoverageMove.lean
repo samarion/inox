@@ -32,8 +32,8 @@ theorem Coverage.encoded_at {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
   intro p hp
   obtain ⟨n, hn⟩ := hsol p hp
   have hSo : (C.sig.sig.withElems ek fa ta).Ok := sigOk_sound hC.1
-  obtain ⟨m, hm⟩ := encodes_truth hB hSo hF hW (ext_alike hB hSo hF) rfl
-    ((encodesCheck_sound (hC.2.2.1 p hp)).move hX) (truthKind_ok _ _ _ _) hT hΓ hn
+  obtain ⟨m, hm⟩ := encodes_truth hB hSo hF hW (ext_alike hB hSo hF)
+    ((encodesCheck_sound (hC.2.2.1 p hp)).move hX) (fun h => h) (truthKind_ok _ _ _ _) hT hΓ hn
   exact ⟨m, hm m (Int.le_refl m)⟩
 
 end Inox.Input

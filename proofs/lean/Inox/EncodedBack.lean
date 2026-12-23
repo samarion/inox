@@ -34,7 +34,7 @@ the encoded quantifier has it. -/
 abbrev AsmFwd (w : Bool) (A A2 : Asm) (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) : Prop :=
   (∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {ps ps' : List Param} {body body' : Expr} {u : Bool},
-    Encodes N S Te cl Γ (.Forall ps body) (.Forall ps' body') .prop u →
+    Encodes N S Te cl Γ (.Forall ps body) (.Forall ps' body') .prop u → (S.asms = true → cl = true) →
     ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
       (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
         lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
@@ -2335,7 +2335,7 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
     ∀ (d : Depth), AsmBack false (asmC noGraph O Ps) (asmD noGraph O P d) O P N R E T0 Ko S := by
   have hO := hB.sound
   have hA : AsmFwd false (asmC noGraph O Ps) (asmC noGraph O P) O Ps P N R E T0 Ko S :=
-    let h := encodes_asm hB hSo hF hW hX hs (dstar noGraph O Ps); ⟨h.1, fun _ _ _ _ _ _ _ _ he _ => h.2 he, fun _ => hX,
+    let h := encodes_asm hB hSo hF hW hX (dstar noGraph O Ps); ⟨h.1, fun _ _ _ _ _ _ _ _ he hc => h.2 he hc, fun _ => hX,
       fun _ => ⟨Inox.FLocal.asmC_local, Inox.FLocal.asmC_local⟩⟩
   intro d
   induction d with
@@ -2417,11 +2417,14 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
         refine fun vs hvs => ?_
-        obtain ⟨vs', hvsP, hr⟩ := alike.fwd _ (sort_bindings (trim_vars
+        obtain ⟨ws, vs', hE, hw, hvsP, hr⟩ := alike.fwd _ (sort_bindings (trim_vars
           (.Forall ps' (.BooleanLiteral true)) [] vars')) vs (hvs (wfS _ vs))
         obtain ⟨m, hm⟩ := hall vs' (fun _ => by simpa only [capture] using hvsP)
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-        exact ⟨m, inst vs vs' hr _ _ hm⟩
+        have hi := inst ws vs' hr _ _ hm
+        rcases hw with rfl | hw
+        · exact ⟨m, hi⟩
+        · exact ⟨m, Inox.FEquivalent.ftinstance_evs hw (Inox.Equivalent.values_symm' hE) hi⟩
     | primOp hp _ _ => cases hp
     | @forallUnused _ _ _ _ ub hub _ _ _ _ kb hps hkb hb =>
       obtain rfl := hub hu
@@ -2497,7 +2500,7 @@ theorem encodes_eval_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo 
     {fuel : Int} {v' : Value} (hv' : feval noGraph O P fuel env' e' = .Ok v') :
     ∃ v, feval noGraph O Ps fuel env e = .Ok v ∧ Rel O P N R E T0 Ko S k v v' := by
   have hA : AsmFwd false (asmC noGraph O Ps) (asmC noGraph O P) O Ps P N R E T0 Ko S :=
-    let h := encodes_asm hB hSo hF hW hX hs (dstar noGraph O Ps); ⟨h.1, fun _ _ _ _ _ _ _ _ he _ => h.2 he, fun _ => hX,
+    let h := encodes_asm hB hSo hF hW hX (dstar noGraph O Ps); ⟨h.1, fun _ _ _ _ _ _ _ _ he hc => h.2 he hc, fun _ => hX,
       fun _ => ⟨Inox.FLocal.asmC_local, Inox.FLocal.asmC_local⟩⟩
   have hle : (asmC noGraph O P).Le (asmC noGraph O P) := Asm.Le.refl _
   obtain ⟨v, hv⟩ := (encodes_back hB hSo hF hA hle
@@ -2518,7 +2521,7 @@ theorem encodes_truth_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo
     {fuel : Int} {r : Bool} (hr : ftruth noGraph O P fuel env' e' = .Ok r) :
     ftruth noGraph O Ps fuel env e = .Ok r := by
   have hA : AsmFwd false (asmC noGraph O Ps) (asmC noGraph O P) O Ps P N R E T0 Ko S :=
-    let h := encodes_asm hB hSo hF hW hX hs (dstar noGraph O Ps); ⟨h.1, fun _ _ _ _ _ _ _ _ he _ => h.2 he, fun _ => hX,
+    let h := encodes_asm hB hSo hF hW hX (dstar noGraph O Ps); ⟨h.1, fun _ _ _ _ _ _ _ _ he hc => h.2 he hc, fun _ => hX,
       fun _ => ⟨Inox.FLocal.asmC_local, Inox.FLocal.asmC_local⟩⟩
   have hle : (asmC noGraph O P).Le (asmC noGraph O P) := Asm.Le.refl _
   have back := encodes_back hB hSo hF hA hle

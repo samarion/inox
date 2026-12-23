@@ -7,7 +7,7 @@ import Inox.FnEncodes
 
 `fnsForward_of`: where the checks hold, each function of the input of a type of `C.fnKinds` has an
 equivalent value that relates, at `sigOf C`, to a value that the encoded program admits
-(`FnsForwardEq`). It takes the two facts that the encoder gives of values: `Ann` for each value that
+(`FnsForward`). It takes the two facts that the encoder gives of values: `Ann` for each value that
 checks, and the hooks of `value_rel` for admissibility in the encoded program (`AdmHooks`), which is
 the one place that reads `admissible`.
 -/
@@ -15,14 +15,6 @@ the one place that reads `admissible`.
 namespace Inox.BagInput
 
 open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
-
-/-- `FnsForward` up to the equivalence of the functions of the input: the encoding is that of a value
-equivalent to the function, which `admissible` picks. -/
-def FnsForwardEq (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry) : Prop :=
-  ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f, O.has_type R0.program (.Env [] []) f t = true →
-    ∃ w f', equiv_value f w = true ∧ Encoded.Rel O Re.program C.names (relAt O C R0 Re)
-      (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) k w f' ∧
-        admissible O Re.program L (encTy C.names t) f' = true
 
 /-- The encodings of values of the type `T` that the encoded program admits, at the lambdas `L`. -/
 def AdmEnc (O : Oracle) (Re : InputRead) (N : Names) (L : List LambdaEntry) (T : Ty) (v' : Value) :
@@ -66,14 +58,14 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
       ((K_of C).gen s = true → ∃ fs, (sigOf C).pctors c = some (s, fs) ∧
         (substFields (kindsOf (K_of C) tps) fs).map Prod.snd = kindsOf (K_of C) fts))
     (hBK : ∀ t, (K_of C).elemOk t = true → BagKind (sigOf C) ((K_of C).bag (erase t)) (kindOf (K_of C) t))
-    (ha : ∀ gt w T, instances_ok R0.program gt gt = true →
+    (ha : ∀ gt w T k, (T, k) ∈ C.fnKinds → erase T = T → instances_ok R0.program gt gt = true →
       value_checks O R0.program gt (O.lambdas R0.program) T w = true →
       Ann O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (fun _ => False)
         (sigOf C) (K_of C) R0.funs R0.ctors R0.sorts R0.interps
         (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
         (if R0.total then .TotalFunctions else .PartialFunctions) gt (O.lambdas R0.program)
         (AdmEnc O Re C.names Ls) QL T w) :
-    FnsForwardEq O C R0 Re Ls := by
+    FnsForward O C R0 Re Ls := by
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW.toAnswered hok h hi hc
   intro t k hm he f hf
   have hfk := List.all_eq_true.1 hfc _ hm
@@ -97,7 +89,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
   obtain ⟨w, gt, hew, hgt, hck⟩ := hadm.1
   rw [he] at hck
   obtain ⟨w', hrw, hq⟩ := value_rel (hC gt hgt) hBK hB.keyS hB.key hB.kindR hO
-    (fun i v v' h => (hB.noClosure i v v' h).1) (fun _ n => .int n) (hQ gt hgt) (ha gt w _ hgt hck) hck
+    (fun i v v' h => (hB.noClosure i v v' h).1) (fun _ n => .int n) (hQ gt hgt) (ha gt w _ _ hm (by rw [he]) hgt hck) hck
   refine ⟨w, w', hew, hk ▸ hrw, ?_⟩
   simpa only [AdmEnc, he] using hq
 

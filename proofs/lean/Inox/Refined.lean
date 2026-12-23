@@ -41,7 +41,7 @@ theorem eval_fwd (qa qa' : Question → Bool) {n : Int} {v : Value}
     ∃ v' m, Rel O P N R E T0 Ko S k v v' ∧ eval_with O qa' P true m env' p' = .Ok v' := by
   rw [← Inox.FMono.feval_with] at e
   obtain ⟨v', m, _, hR, e'⟩ := (encodes_both (w := true) (A := Inox.FMono.asmW qa Ps)
-    (A' := Inox.FMono.asmW qa' P) hB hSo hF (fun _ _ _ _ _ _ h => by cases h)
+    (A' := Inox.FMono.asmW qa' P) hB hSo hF (fun _ _ _ _ _ _ _ h => by cases h)
     nofun nofun (by simp [hs]) n.toNat h fun _ => rfl).1 env env' hT hΓ n (Int.self_le_toNat _) v e
   exact ⟨v', m, hR, by rw [← Inox.FMono.feval_with]; exact e' m (Int.le_refl _)⟩
 
@@ -51,7 +51,7 @@ theorem eval_back (qa qa' : Question → Bool) {n : Int} {v' : Value}
     ∃ v, eval_with O qa Ps true n env p = .Ok v ∧ Rel O P N R E T0 Ko S k v v' := by
   rw [← Inox.FMono.feval_with] at e
   have hA : AsmFwd true (Inox.FMono.asmW qa Ps) (Inox.FMono.asmW qa' P) O Ps P N R E T0 Ko S :=
-    ⟨fun _ _ _ _ _ _ h => (by cases h), by simp [hs], nofun, nofun⟩
+    ⟨fun _ _ _ _ _ _ _ h => (by cases h), by simp [hs], nofun, nofun⟩
   obtain ⟨v, e'⟩ := (encodes_back (w := true) (A := Inox.FMono.asmW qa Ps)
     (A' := Inox.FMono.asmW qa' P) (A2 := Inox.FMono.asmW qa' P) hB hSo hF hA (.refl _)
     ⟨fun _ _ _ _ _ _ _ h => (by cases h), by simp [hs]⟩ n.toNat h ⟨.inr rfl, fun _ => rfl⟩).1

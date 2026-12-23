@@ -55,6 +55,9 @@ structure CSig where
   /-- Whether the bodies of lambdas, and which bodies of functions, have values in the input where
   their encodings do. -/
   totalFns : Bool := false
+  /-- Whether bodies may have assumptions of propositions where they keep the converse: the
+  encodings are then all checked to keep it. -/
+  asms : Bool := false
   total : List (Id × List Nat) := []
   totalAt : List (Id × List Ty) := []
   /-- The kinds of the arguments of the functions that the input compares. -/
@@ -112,6 +115,7 @@ def CSig.sig (S : CSig) : Sig where
   calls f := S.calls.lookup f
   invs s := S.invs.lookup s
   totalFns := S.totalFns
+  asms := S.asms
   total f is := S.total.contains (f, is)
   totalAt f tps := S.totalAt.any fun e => e.1 == f && tysEq e.2 tps
   cmpArgs ks := S.cmpArgs.any (kindsEq ks)
@@ -1198,7 +1202,7 @@ def extCheck (S : CSig) : Nat → Kind → Bool
     K.any (kindEq k) && K.all fun k' =>
       (partsOf S k').all (fun p => K.any (kindEq p)) &&
         match k' with
-        | .fn ks r => S.totalFns && S.cmpArgs.any (kindsEq ks) && extCheck S n r
+        | .fn ks r => S.totalFns && !S.asms && S.cmpArgs.any (kindsEq ks) && extCheck S n r
         | .prop => false
         | _ => true
 
@@ -1228,7 +1232,7 @@ theorem extCheck_sound {S : CSig} : ∀ (n : Nat) {k : Kind}, extCheck S n k = t
     all_goals
       have h2 := (h.2 _ hk).2
       simp only [Bool.and_eq_true] at h2
-    · exact ⟨h2.1.1, rfl⟩
+    · exact ⟨h2.1.1.1, by simpa [CSig.sig] using h2.1.1.2⟩
     · exact h2.1.2
     · exact extCheck_sound n h2.2
 
@@ -1702,8 +1706,9 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
   | cl, Γ, .PropOr (a :: as), .PropOr (a' :: as'), .prop, u =>
     encodesCheck N S Te g cl Γ a a' (truthKind (g Γ a) a u cl) u &&
       encodesCheck N S Te g cl Γ (.PropOr as) (.PropOr as') .prop u
-  | false, Γ, .PropAssume p b, .PropAssume p' b', k, u =>
-    encodesCheck N S Te g false Γ p p' (truthKind (g Γ p) p u false) u && encodesCheck N S Te g false Γ b b' k u
+  | cl, Γ, .PropAssume p b, .PropAssume p' b', k, u =>
+    (!cl || S.asms) && encodesCheck N S Te g cl Γ p p' (truthKind (g Γ p) p u cl) u &&
+      encodesCheck N S Te g cl Γ b b' k u
   | cl, Γ, .ExtEquals a b, .ExtEquals a' b', .prop, u =>
     extCheck S 100 (g Γ a) && encodesCheck N S Te g cl Γ a a' (g Γ a) u &&
       encodesCheck N S Te g cl Γ b b' (g Γ a) u
@@ -2211,7 +2216,8 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     exact .propOrCons (truthKind_ok _ _ _ _) (iha h.1) (ihr h.2)
   · next ihp ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .propAssume nofun (truthKind_ok _ _ _ _) (ihp h.1) (ihb h.2)
+    exact .propAssume (fun hc => by subst hc; simpa [CSig.sig] using h.1.1) (truthKind_ok _ _ _ _)
+      (ihp h.1.2) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
     exact .extEquals (extCheck_sound _ h.1.1) (iha h.1.2) (ihb h.2)
