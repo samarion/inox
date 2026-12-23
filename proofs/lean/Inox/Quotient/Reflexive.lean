@@ -190,7 +190,7 @@ theorem pos_of_hasE (hC : SortsCmp E P) {T : Ty} {v : Value} (h : HasE O P T v) 
     intro hc
     simp only [cmpT] at hc
     exact .bag (fun x n hx => ih x n hx (cmpT_weak hC.weak hc false)) hp
-  | map _ _ _ ih1 ih2 ih3 =>
+  | map _ _ _ _ _ _ ih1 ih2 ih3 =>
     intro hc
     simp only [cmpT, Bool.and_eq_true] at hc
     exact .map (fun x v m => ih1 x v m hc.1) (fun x v m => ih2 x v m hc.2) (ih3 hc.2)
@@ -273,11 +273,11 @@ theorem r_near {T : Ty} {v : Value} (h : HasE O P T v) (hI : Within I v) :
       exact ⟨.TupleV ws, h1.map Value.TupleV fun _ _ h => Equivalent.ev_tuple h, eqs _ h2, r_tup h3⟩
   | set hb hn h _ => intro hk; exact cmp (.set hb hn h) hk
   | bag h h1 h2 _ => intro hk; exact cmp (.bag h h1 h2) hk
-  | @map u w kt vt xs d h1 h2 h3 _ ih2 ih3 =>
+  | @map u w kt vt xs d h1 h2 h3 h4 h5 h6 _ ih2 ih3 =>
     intro hk
     simp only [okT] at hk
     by_cases hc : cmpT E false w = true
-    · exact cmp (.map h1 h2 h3) (by simp [cmpT, hk.1, hc])
+    · exact cmp (.map h1 h2 h3 h4 h5 h6) (by simp [cmpT, hk.1, hc])
     · simp only [stT, hc, hk.1, Bool.and_false, Bool.false_eq_true, ite_false]
       -- the same keys, with values related to themselves
       have go : ∀ xs : List MapEntry, (∀ x a, MapEntry.MapEntry x a ∈ xs → HasE O P u x) →

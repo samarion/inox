@@ -164,6 +164,10 @@ theorem cmpT_kindTy (hcmp : ∀ s, E s = true → cmpT EC false (.ADTType (σ s)
     (hk : repKind E k = true) : cmpT EC false (Inox.Lowered.kindTy σ D k) = true := by
   cases k with
   | mset A e => exact cmpT_kindTy hcmp e hk
+  | mmap A B k w =>
+    simp only [repKind, Bool.and_eq_true] at hk
+    simp only [Inox.Lowered.kindTy, cmpT, Bool.and_eq_true]
+    exact ⟨cmpT_kindTy hcmp k hk.1, cmpT_kindTy hcmp w hk.2⟩
   | data s => exact hcmp _ hk
   | tuple ks => exact cmpA_kindTys hcmp ks hk
   | _ => simp [Inox.Lowered.kindTy, cmpT]
@@ -198,14 +202,16 @@ results. -/
 theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF Ps) (hQ : QuotKinds Ps S.kinds E D σ)
     (hKT : KindTys Ps S.kinds E D σ) (hd : ∀ v, Cd.data v ↔ TypedData O Ps S.kinds E v)
     (hSC : SortsCmp EC Ps) (hcmp : ∀ s, E s = true → cmpT EC false (.ADTType (σ s) (D s)) = true)
-    (hL : Laws O Ps (TypedRep (CmpArgs EC) O Ps))
+    (hL : Laws O Ps (TypedRep (CmpArgs EC) O Ps)) (hT : KindsFn S.kinds)
     (hK : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true → ∃ c', S.ctors c tps = some c')
+    (hI : ∀ c tps d tps' c', S.ctors c tps = some c' → S.ctors d tps' = some c' → c = d)
     {M : LK → Value → Prop} {H : LK → Prop} (hM : LowersTo S.cmap Cd C CT E M H)
     (hH : ∀ g ks k, S.apps g = some (ks, k) → H k)
     (hrep : C.rep = chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps))
     (hR : Inox.Lowered.RepsOk O Ps P S.kinds Cd C.rep) (hE : ∀ s, E s = true → E'' s = true)
     (hq : KeepsEq O Ps P S.kinds Cd S.cmap C CT E' E'')
     (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (repKind E) = true ∧ repKind E k = true)
+    (hm : ∀ g ks k, S.apps g = some (ks, k) → ks.all (keysIn E') = true ∧ keysIn E' k = true)
     (hkt : ∀ g ks k, S.apps g = some (ks, k) → ks.all (setTags σ D) = true ∧ setTags σ D k = true)
     (hPl : ∀ g ks k, S.apps g = some (ks, k) → ∀ v, HasE O Ps (Inox.Lowered.kindTy σ D k) v → Plain v)
     {N : Ty → Prop} (hN : FlatTys Ps N)
@@ -216,7 +222,7 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (h
         (Inox.Lowered.kindTy σ D k) j w) :
     AppsAgree (classGraph O Ps ch A F) O Ps S C Cd CT M := by
   have hS := repKinds_typed (Cd := Cd) hTW hO hQ hKT hQ hKT hd hSC hcmp hL
-  refine appsAgree_of_equal hO hQ hS hL hK hM hH hrep hR hE hq hk
+  refine appsAgree_of_equal hO hQ hS hL hT hK hI hM hH hrep hR hE hq hk hm
     fun {g ks k} hg {j w w'} hj hj' {vs us} hvs hus hv {n r} hr => ?_
   obtain ⟨k1, k2⟩ := hk g ks k hg
   obtain ⟨g1, g2⟩ := hkt g ks k hg
@@ -308,33 +314,33 @@ variable [FunTyping] {D : List Data} {Gs : Graph} {O : Oracle} {Ps P : Program} 
 /-- The lists that are lowered to `ys'` are lowered to `xs'`, where both are of types without function
 values and the same SMT values, and each is what some list is lowered to. -/
 theorem ClassHyps.vks_move (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S) :
-    ∀ {ks : List LK} {xs ys zs xs' ys' : List Value} {Us : List Ty}, ks.all (repKind E) = true →
-      Has K.kinds Cd (.tuple ks) (.TupleV xs) → Has K.kinds Cd (.tuple ks) (.TupleV ys) →
+    ∀ {ks : List LK} {xs ys zs xs' ys' : List Value} {Us : List Ty}, ks.all (keysIn E') = true →
+      ks.all (repKind E) = true → Has K.kinds Cd (.tuple ks) (.TupleV xs) → Has K.kinds Cd (.tuple ks) (.TupleV ys) →
         Has K.kinds Cd (.tuple ks) (.TupleV zs) → VKs K C ks xs xs' CT → VKs K C ks ys ys' CT →
           List.Forall₂ (HasV D) xs' Us → List.Forall₂ (HasV D) ys' Us → (∀ U ∈ Us, qArg S U = true) →
             xs'.map (trV D) = ys'.map (trV D) → VKs K C ks zs ys' CT → VKs K C ks zs xs' CT
-  | [], _, _, _, xs', ys', _, _, .tupleNil, .tupleNil, .tupleNil, hx, hy, _, _, _, _, _ => by
+  | [], _, _, _, xs', ys', _, _, _, .tupleNil, .tupleNil, .tupleNil, hx, hy, _, _, _, _, _ => by
     cases xs' with
     | nil => trivial
     | cons => exact hx.elim
-  | k :: ks, _, _, _, xs', ys', _, hk, .tupleCons a as, .tupleCons b bs, .tupleCons c cs, hx, hy, tx, ty,
-      hU, he, hz => by
-    simp only [List.all_cons, Bool.and_eq_true] at hk
+  | k :: ks, _, _, _, xs', ys', _, hm, hk, .tupleCons a as, .tupleCons b bs, .tupleCons c cs, hx, hy, tx,
+      ty, hU, he, hz => by
+    simp only [List.all_cons, Bool.and_eq_true] at hm hk
     match xs', ys', hx, hy, tx, ty, he, hz with
     | x' :: xs', y' :: ys', hx, hy, .cons t1 ts1, .cons t2 ts2, he, hz =>
       simp only [List.map_cons, List.cons.injEq] at he
-      have h1 := (H.veq_iff hk.1 a b hx.1 hy.1 (hU _ (.head _)) t1 t2).2 he.1
-      have h2 := (H.veq_low hk.1 b c hy.1).2 hz.1
+      have h1 := (H.veq_iff hm.1 hk.1 a b hx.1 hy.1 (hU _ (.head _)) t1 t2).2 he.1
+      have h2 := (H.veq_low hm.1 hk.1 b c hy.1).2 hz.1
       have hs := fun {v} (h : Has K.kinds Cd k v) => H.reps.hasS hk.1 h
-      exact ⟨(H.veq_low hk.1 a c hx.1).1
+      exact ⟨(H.veq_low hm.1 hk.1 a c hx.1).1
           (Inox.Quotient.veq_trans H.sound H.laws (hs a) (hs b) (hs c) h1 h2),
-        H.vks_move hk.2 as bs cs hx.2 hy.2 ts1 ts2 (fun U h => hU U (.tail _ h)) he.2 hz.2⟩
+        H.vks_move hm.2 hk.2 as bs cs hx.2 hy.2 ts1 ts2 (fun U h => hU U (.tail _ h)) he.2 hz.2⟩
 
 /-- A dispatcher of arguments of types without function values answers with values of its type, and with
 the same one for arguments that are the same SMT value. -/
 theorem graphTy_apps {G : Graph}
     (H : ClassHyps O Ps P Cd L.cmap C CT E E' E'' T σ nm F Rep D S) {g : Sig} {ks : List LK} {k : LK}
-    (hks : ks.all (repKind E) = true)
+    (hkm : ks.all (keysIn E') = true) (hks : ks.all (repKind E) = true)
     (hG : G g.name = some (appBy Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k))
     (hret : g.ret = kindLowTy nm k) (hp : ∀ p ∈ g.params, qArg S p.2 = true) : GraphTy G D g := by
   refine ⟨_, hG, fun vs v hvs h => ?_⟩
@@ -359,9 +365,9 @@ theorem graphTy_apps {G : Graph}
     exact hp p (.tail _ hm)
   have e : AppAt Gs O Ps L C Cd CT g.name ks j vs' = AppAt Gs O Ps L C Cd CT g.name ks j ws' :=
     funext fun r => propext ⟨fun ⟨w, zs, n, h1, h2, h3, h4⟩ =>
-        ⟨w, zs, n, h1, h2, H.vks_move hks hus' hus h2 hu' hu ts2 ts1 hq ht.2.symm h3, h4⟩,
+        ⟨w, zs, n, h1, h2, H.vks_move hkm hks hus' hus h2 hu' hu ts2 ts1 hq ht.2.symm h3, h4⟩,
       fun ⟨w, zs, n, h1, h2, h3, h4⟩ =>
-        ⟨w, zs, n, h1, h2, H.vks_move hks hus hus' h2 hu hu' ts1 ts2 hq ht.2 h3, h4⟩⟩
+        ⟨w, zs, n, h1, h2, H.vks_move hkm hks hus hus' h2 hu hu' ts1 ts2 hq ht.2 h3, h4⟩⟩
   have e2 : appBy Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k (.IntV j :: vs') =
       appBy Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k (.IntV j :: ws') := by
     have e3 : AppTo Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k j vs' =

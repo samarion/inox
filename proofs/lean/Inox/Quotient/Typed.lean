@@ -119,6 +119,7 @@ inductive HasE (O : Oracle) (P : Program) : Ty → Value → Prop where
   | map {u w kt vt : Ty} {xs : List MapEntry} {d : Value} :
       (∀ x v, MapEntry.MapEntry x v ∈ xs → HasE O P u x) →
       (∀ x v, MapEntry.MapEntry x v ∈ xs → HasE O P w v) → HasE O P w d →
+      erase kt = u → erase vt = w → prims_distinct (map_keys xs) = true →
       HasE O P (.MapType u w) (.MapV kt vt xs d)
   | adt {s c : Id} {tps ts : List Ty} {vs : List Value} : ctorSort P c = some s →
       fieldTys P c tps = some ts → vs.length = ts.length → (∀ p ∈ vs.zip ts, HasE O P p.2 p.1) →
@@ -341,12 +342,15 @@ theorem hasE_of_type : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat)
   | MapType u w =>
     dsimp only at h
     split at h
-    · simp only [Bool.and_eq_true] at h
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       rw [resolveT]
       have t := map_typed hT hO h.2.2.1
       exact .map (fun x v hx => sub x (size_map_key hx) env u (t x v hx).1)
         (fun x v hx => sub v (size_map_val hx) env w (t x v hx).2)
         (sub _ size_map_default env w h.2.1)
+        (by rw [← Intended.soundRest_resolve_eq hO.toSoundRest]; exact h.1.1)
+        (by rw [← Intended.soundRest_resolve_eq hO.toSoundRest]; exact h.1.2)
+        (prims_distinct_of_values hO.toSoundRest h.2.2.2.choose_spec)
     · cases h
   | ADTType s args =>
     cases P with
@@ -669,7 +673,7 @@ theorem no_closure {T : Ty} {v : Value} (h : HasE O P T v) :
     simp only [cmpT] at hc
     simp only [contains_function]
     exact any_no_closure_bag_iff.2 fun x n hx => ih x n hx hc
-  | map _ _ _ ih1 ih2 ih3 =>
+  | map _ _ _ _ _ _ ih1 ih2 ih3 =>
     intro hc
     simp only [cmpT, Bool.and_eq_true] at hc
     simp only [contains_function, Bool.or_eq_false_iff]
@@ -769,7 +773,7 @@ theorem hasS_of_reps (hO : O.Sound) {Rep : Id → List Ty → Value → Prop} (h
     · exact (veq_iff hO).1 (veq_symm hO hL sy sx ((veq_iff hO).2 h))
     · obtain ⟨k, hk⟩ := mem_bag_elems' h
       exact ⟨hx x k hk, no_closure hC (he x k hk) hc⟩
-  | map _ _ _ ih1 ih2 ih3 =>
+  | map _ _ _ _ _ _ ih1 ih2 ih3 =>
     intro hk hc
     simp only [cmpT, Bool.and_eq_true] at hc
     exact .map (fun x v m => ih1 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_key m) hk)) hc.1)

@@ -52,6 +52,12 @@ theorem no_holds (hB : BaseOk T E D) {k : LK} {v : Value} (h : Has T Cd k v) :
     cases hf with
     | adt hw hf => exact ih (repKind_tuple.trans (hB _ _ _ _ hc h).1) _ (.tuple hw hf)
   | mset => intro _ f hf; cases hf
+  | mmap _ _ _ _ _ _ _ ihw ihd =>
+    intro h f hf
+    simp only [repKind, Bool.and_eq_true] at h
+    cases hf with
+    | entry hm hf => exact ihw _ _ hm h.2 f hf
+    | default hf => exact ihd h.2 f hf
   | _ => exact fun h => by simp [repKind] at h
 
 end
@@ -150,26 +156,28 @@ theorem rep_alike {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
   have r1 := H.reps.rep H.kinds hf hc hx
   have r2 := H.reps.rep H.kinds hf hc hm1
   obtain ⟨n, b, hb⟩ := H.laws.total c f tps x m hf r1 r2
-  have e := (H.keeps.el (repKind_clK (k := .data s) H.sub hs)).eq ⟨hx, hv⟩ ⟨hm1, a2⟩
+  have e := (H.keeps.el (repKind_clK (k := .data s) H.sub rfl hs)).eq ⟨hx, hv⟩ ⟨hm1, a2⟩
     (Inox.Quotient.ve_adt_quot H.sound.toSoundRest hf hb)
   refine ⟨r1, r2, n, ?_⟩
   rw [hb, e]
   simpa using (canonD_iff_trV H.dataOk H.fo hp hT hT2).2 he
 
 /-- Equal values of a kind whose equality is kept are lowered to the same value of a plain type. -/
-theorem lowered_same {S' : List Id} (hS : S'.all (plainData D S') = true) {k : LK} (hk : repKind E k = true) {v w v' w' : Value}
+theorem lowered_same {S' : List Id} (hS : S'.all (plainData D S') = true) {k : LK} (hm : keysIn E' k = true)
+    (hk : repKind E k = true) {v w v' w' : Value}
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (hv' : VK K C k v v' CT) (hw' : VK K C k w w' CT)
     (h : Veq O Ps v w true) {U : Ty} (hU : plainQField S' U = true) (h1 : HasV D v' U)
     (h2 : HasV D w' U) : v' = w' := by
   obtain ⟨M, hM⟩ := h
-  have e := (H.keeps.el (repKind_clK H.sub hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
+  have e := (H.keeps.el (repKind_clK H.sub hm hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
   exact eq_of_canonD_plain H.dataOk hS hU h1 h2 (by simpa using e)
 
 /-- A value of a kind whose equality is kept is lowered to one value of a plain type. -/
-theorem lowered_unique {S' : List Id} (hS : S'.all (plainData D S') = true) {k : LK} (hk : repKind E k = true) {v v' w' : Value} (hv : Has K.kinds Cd k v)
+theorem lowered_unique {S' : List Id} (hS : S'.all (plainData D S') = true) {k : LK} (hm : keysIn E' k = true)
+    (hk : repKind E k = true) {v v' w' : Value} (hv : Has K.kinds Cd k v)
     (hv' : VK K C k v v' CT) (hw' : VK K C k v w' CT) {U : Ty} (hU : plainQField S' U = true)
     (h1 : HasV D v' U) (h2 : HasV D w' U) : v' = w' :=
-  lowered_same H hS hk hv hv hv' hw' (Inox.Quotient.veq_refl H.sound H.laws (H.reps.hasS hk hv)) hU h1 h2
+  lowered_same H hS hm hk hv hv hv' hw' (Inox.Quotient.veq_refl H.sound H.laws (H.reps.hasS hk hv)) hU h1 h2
 
 end
 
@@ -183,7 +191,8 @@ theorem QuotBase.body_eq {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {
     (H : QuotBase E O R r L Q es F) (hO : O.Sound) (hTW : O.TypingWF R.program) {g : Id}
     (hg : Q.ans.contains g = true) {n : Int} {vs' : List Value} {w : Value}
     (hc : fcall (linkGraph E O R r L Q es F) O (linkProgram R r L) n g [] [] vs' = .Ok w)
-    (hk : ∀ f o ks k, (L.sig R).funs f o = some (g, ks, k) → (repKind es.contains k || k.eqB .prim) = true)
+    (hk : ∀ f o ks k, (L.sig R).funs f o = some (g, ks, k) →
+      (repKind es.contains k && keysIn (L.sig R).eqSorts k || k.eqB .prim) = true)
     {U : Ty}
     (hU : plainQField (plainDatas (dataOf r)) U = true) (hw : HasV (dataOf r) w U)
     (hb : ∀ params body bs m v', Inox.Encoded.FunIn g [] params body (linkProgram R r L) →
@@ -196,7 +205,8 @@ theorem QuotBase.body_eq {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {
   obtain ⟨f, o, ks, k, v, params, body, bs, h1, h2, h3, h4, h5, v', m, h6, h7⟩ := H.body hO hTW hg hc
   have hwv : w = v' := by
     rcases Bool.or_eq_true_iff.mp (hk _ _ _ _ h1) with hk | hk
-    · exact lowered_unique H.hyps H.plain hk h4 h5 h6 hU hw (hb _ _ _ _ _ h2 h3 (h7 m (Int.le_refl _)))
+    · simp only [Bool.and_eq_true] at hk
+      exact lowered_unique H.hyps H.plain hk.2 hk.1 h4 h5 h6 hU hw (hb _ _ _ _ _ h2 h3 (h7 m (Int.le_refl _)))
     · cases LK.eqB_eq _ _ hk
       exact h5.2.trans h6.2.symm
   cases hwv

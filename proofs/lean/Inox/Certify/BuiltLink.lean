@@ -163,7 +163,8 @@ def builtAt (g : Id) : Option BuiltSig :=
         if f' == f && R.reached.contains f && (readB P f).isNone && !s.prop &&
             tparams.length == θ.length &&
             xs.length == ks.length && s.params.length == ks.length && decide (zs ++ ps).Nodup && decide xs.Nodup &&
-            (ks.all (repKind (typedInsts R L es).contains) && ks.all (setTags L.srt (L.instTargs R))) && (repKind es.contains k || k.eqB .prim) &&
+            (ks.all (repKind (typedInsts R L es).contains) && ks.all (setTags L.srt (L.instTargs R))) &&
+            (repKind es.contains k && keysIn (L.sig R).eqSorts k || k.eqB .prim) &&
             tysEqB (pts.map (Inox.Lowered.tyAt Θ)) Ts && closedTys Ts && simpleA Ts &&
             Ts.all (fun U => detB (inList (quotInsts R L)) U && flatTyB (pSs P) U) &&
             closedTy (Inox.Lowered.tyAt Θ ret) && cmpT (cmpSorts P) false (Inox.Lowered.tyAt Θ ret) &&
@@ -590,7 +591,8 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
       exact List.rel_append (by simpa [Function.comp_def] using m4) hvs) x T hx
     rw [lookup_var_det hu hu1]; exact huT
   rcases Bool.or_eq_true_iff.mp c11 with hk | hk
-  · exact ((H.hyps.veq_iff hk hv0 h2 hvv h3 c25 hv1 hw1).1 h1).symm
+  · simp only [Bool.and_eq_true] at hk
+    exact ((H.hyps.veq_iff hk.2 hk.1 hv0 h2 hvv h3 c25 hv1 hw1).1 h1).symm
   · cases LK.eqB_eq _ _ hk
     obtain ⟨hp, rfl⟩ := hvv
     obtain ⟨hq, rfl⟩ := h3

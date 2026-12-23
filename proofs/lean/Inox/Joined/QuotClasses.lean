@@ -178,7 +178,7 @@ theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
     (CT := linkCT O (linkCd O R.program) R L) (D := dataOf r) (E := (typedInsts R L es).contains) (W := W.contains)
     (T := L.instTargs R) (σ := L.srt) (nm := quotData (dataOf r) L) H.typedTys
     (fun _ _ _ _ _ h hs hc => ⟨(H.typedKinds.eqOk _ _ _ _ h hs).1,
-      (H.hyps.data _ _ _ _ _ h (typedInsts_sub hs) hc).2⟩)
+      (H.hyps.data _ _ _ _ _ h (typedInsts_sub hs) hc).2⟩) H.hyps.kindsFn H.hyps.inj
     H.hyps.kinds.sort hUp (fun s hs => (hW s (hW' hs)).1) (fun c θ s ks h hs => (hq c θ s ks h hs).2.1)
     (fun c θ s ks vs h hs => H.hyps.ok.own (hq c θ s ks h hs).1 θ vs) (fun _ h => h) hct
     (sizeOf v' + 1)).1 k v' (Nat.lt_succ_self _) hk hg h

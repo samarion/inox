@@ -66,6 +66,7 @@ theorem lowOf_data {c : Id} {us : List Value} (h : LowInst O R L es F (.ADTV c [
     simp at h1
   | tuple => cases u <;> simp [VK] at hv
   | mset => cases u <;> simp [VK] at hv
+  | mmap => cases u <;> simp [VK] at hv
   | _ => simp [repKind] at hk
 
 /-- The fields of a construction that a value of the input is lowered to are ones of its fields, or of
@@ -126,6 +127,7 @@ theorem lowOf_comp {us : List Value} (h : LowInst O R L es F (.TupleV us)) {j : 
       obtain ⟨h1, rfl⟩ := hv
       simp at h1
     | mset => cases u <;> simp [VK] at hv
+    | mmap => cases u <;> simp [VK] at hv
     | _ => simp [repKind] at hk
   rw [repKind_tuple] at hk
   obtain ⟨xs, rfl⟩ : ∃ xs, u = .TupleV xs := by
@@ -254,7 +256,125 @@ theorem lowOf_elem {B : Ty} {xs : List Value} (h : LowInst O R L es F (.SetV B x
     obtain ⟨h1, rfl⟩ := hv
     simp at h1
   | tuple => cases u <;> simp [VK] at hv
+  | mmap => cases u <;> simp [VK] at hv
   | _ => simp [repKind] at hk
+
+
+/-! ### Tight lowerings -/
+
+/-- The value `w` is a tight lowering of one of the input of a kind of `es`: its sets and maps hold only
+what elements and entries of the input are lowered to (`TVK`). -/
+def LowTight (O : Oracle) (R : InputRead) (L : Link) (es : List Id) (F : Value → Prop) (w : Value) : Prop :=
+  ∃ k u, repKind es.contains k = true ∧ Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k u ∧
+    TVK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) k u w
+
+omit [FunTyping] in
+theorem LowTight.low {w : Value} (h : LowTight O R L es F w) : LowInst O R L es F w :=
+  let ⟨k, u, hk, hu, hv⟩ := h
+  ⟨k, u, hk, hu, hv.vk⟩
+
+omit [FunTyping] [ByResults] in
+theorem tOwn_scalar {K : CMap} {C : Codes} {CT : DCodes} {k : LK} {v v' : Value} (hs : scalarK k = true)
+    (h : Own.VK K C k v v' CT) : v' = v ∧ isLeaf v = true := by
+  cases k <;> simp only [scalarK, Bool.false_eq_true] at hs <;> simp only [Own.VK] at h
+  all_goals first
+    | (obtain ⟨⟨_, rfl⟩, rfl⟩ := h; exact ⟨rfl, rfl⟩)
+    | (obtain ⟨⟨_, rfl, -⟩, rfl⟩ := h; exact ⟨rfl, rfl⟩)
+    | (obtain ⟨⟨_, _, rfl, -⟩, rfl⟩ := h; exact ⟨rfl, rfl⟩)
+
+omit [FunTyping] [ByResults] in
+/-- A part of a tuple of tight lowerings of representatives of values is the tight lowering of the
+representative of one of them. -/
+theorem towns_mem {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap} {C : Codes}
+    {CT : DCodes} : ∀ {ks : List LK} {xs ys us : List Value}, Has T Cd (.tuple ks) (.TupleV xs) →
+      RepVs C.rep xs ys → TOwns K C CT ks ys us → ∀ w ∈ us,
+        ∃ k ∈ ks, ∃ x y, Has T Cd k x ∧ RepV C.rep x y ∧ TOwn K C CT k y w
+  | [], _, _, _, _, _, .nil, _, hw => by cases hw
+  | k :: ks, x :: xs, y :: ys, u :: us, .tupleCons h1 h2, .cons r1 r2, .cons t1 t2, w, hw => by
+    rcases List.mem_cons.mp hw with rfl | hw
+    · exact ⟨k, .head _, x, y, h1, r1, t1⟩
+    · obtain ⟨k', hk', x', y', a1, a2, a3⟩ := towns_mem h2 r2 t2 w hw
+      exact ⟨k', .tail _ hk', x', y', a1, a2, a3⟩
+
+omit [FunTyping] in
+/-- The components of a tight lowering of a tuple are tight lowerings. -/
+theorem lowT_comp {us : List Value} (h : LowTight O R L es F (.TupleV us)) :
+    ∀ w ∈ us, LowTight O R L es F w := by
+  obtain ⟨k, u, hk, hu, w0, hr, ht⟩ := h
+  cases ht with
+  | scalar hs hv => cases (tOwn_scalar hs hv).2.symm.trans (by cases (tOwn_scalar hs hv).1; rfl)
+  | @tuple ks ys _ hts =>
+    cases hr with
+    | leaf hl => cases hl
+    | tuple hrs =>
+    intro w hw
+    obtain ⟨k', hk', x, y, a1, a2, a3⟩ := towns_mem hu hrs hts w hw
+    exact ⟨k', x, List.all_eq_true.mp (repKind_tuple.symm.trans hk) k' hk', a1, y, a2, a3⟩
+
+omit [FunTyping] in
+/-- The elements of a tight lowering of a set are tight lowerings. -/
+theorem lowT_elem {B : Ty} {xs : List Value} (h : LowTight O R L es F (.SetV B xs)) :
+    ∀ x ∈ xs, LowTight O R L es F x := by
+  obtain ⟨k, u, hk, hu, w0, hr, ht⟩ := h
+  cases ht with
+  | scalar hs hv => cases (tOwn_scalar hs hv).2.symm.trans (by cases (tOwn_scalar hs hv).1; rfl)
+  | @set A e _ _ ys _ _ f hf ht =>
+    cases hr with
+    | leaf hl => cases hl
+    | set hrs =>
+    cases hu with
+    | mset hh _ _ =>
+    intro x hx
+    obtain ⟨y, hy, r⟩ := (repVs_mem hrs).2 (f x) (hf x hx)
+    exact ⟨e, y, hk, hh y hy, f x, r, ht x hx⟩
+
+omit [FunTyping] in
+/-- The keys, the values and the default of a tight lowering of a map are tight lowerings. -/
+theorem lowT_map {A B : Ty} {xs : List MapEntry} {d : Value} (h : LowTight O R L es F (.MapV A B xs d)) :
+    (∀ a b, MapEntry.MapEntry a b ∈ xs → LowTight O R L es F a ∧ LowTight O R L es F b) ∧
+      LowTight O R L es F d := by
+  obtain ⟨k, u, hk, hu, w0, hr, ht⟩ := h
+  cases ht with
+  | scalar hs hv => cases (tOwn_scalar hs hv).2.symm.trans (by cases (tOwn_scalar hs hv).1; rfl)
+  | @map _ _ k w _ _ _ _ ys _ e _ _ fa fb hm hfa hfb hd =>
+    simp only [repKind, Bool.and_eq_true] at hk
+    cases hr with
+    | leaf hl => cases hl
+    | map hre hrd =>
+    cases hu with
+    | mmap hhk hhw hhd _ _ _ =>
+    refine ⟨fun a b m => ?_, ⟨w, _, hk.2, hhd, _, hrd, hd⟩⟩
+    obtain ⟨a0, b0, m0, r1, r2⟩ := repVE_mem hre (hm a b m)
+    exact ⟨⟨k, a0, hk.1, hhk a0 b0 m0, _, r1, hfa a b m⟩, ⟨w, b0, hk.2, hhw a0 b0 m0, _, r2, hfb a b m⟩⟩
+
+/-- The fields of a tight lowering of a construction are tight lowerings: those of the representative of
+its class where it is of a quotient. -/
+theorem lowT_field (H : QuotBase (cmpSorts R.program) O R r L Q es F) {c : Id} {us : List Value}
+    (h : LowTight O R L es F (.ADTV c [] us)) : ∀ w ∈ us, LowTight O R L es F w := by
+  obtain ⟨k, u, hk, hu, w0, hr, ht⟩ := h
+  cases ht with
+  | scalar hs hv => cases (tOwn_scalar hs hv).2.symm.trans (by cases (tOwn_scalar hs hv).1; rfl)
+  | @data s c1 _ tps ks ys _ hc' k2 hts =>
+    replace hk : es.contains s = true := hk
+    cases hr with
+    | leaf hl => cases hl
+    | @adt _ _ vs _ hrs =>
+    have hB := H.hyps.kinds.eqOk
+    have hrep : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.tuple ks)
+        (.TupleV ((linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)).rep c1 tps vs)) := by
+      rw [H.hyps.rep]
+      cases hf : sort_equality R.program c1 with
+      | none =>
+        rw [chosenRep_own hf]
+        cases hu with | data hc h _ => cases k2.symm.trans hc; exact h
+      | some f =>
+        obtain ⟨y, -, e2, e3, -⟩ := chosen_spec H.hyps.sound H.hyps.kinds H.hyps.reps H.hyps.laws hk hf hu
+        rw [e2]
+        cases e3 with | data hc h _ => cases k2.symm.trans hc; exact h
+    intro w hw
+    obtain ⟨k', hk', x, y, a1, a2, a3⟩ := towns_mem hrep hrs hts w hw
+    exact ⟨k', x, List.all_eq_true.mp (hB _ _ _ _ k2 hk).1 k' hk', a1, y, a2, a3⟩
 
 end
 

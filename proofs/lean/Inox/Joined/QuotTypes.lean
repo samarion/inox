@@ -606,7 +606,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
     simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
     have h := hq.2.1.1 _ hx
     simp only [hg, Bool.and_eq_true] at h
-    have h5 := tysEqB_eq h.2.2
+    have h5 := tysEqB_eq h.2.1.2
     simp only [List.cons.injEq, and_true] at h5
     simp only [h5, Bool.and_eq_true, List.all_eq_true] at h8
     exact (h8.1.1 _ (List.mem_map_of_mem hi)).1
@@ -616,7 +616,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
     simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
     have h := hq.2.1.1 _ hx
     simp only [hg, Bool.and_eq_true] at h
-    have h5 := tysEqB_eq h.2.2
+    have h5 := tysEqB_eq h.2.1.2
     simp only [List.cons.injEq, and_true] at h5
     simp only [h5, Bool.and_eq_true] at h8
     exact plain_of_hasE t10 hv h8.2

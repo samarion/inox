@@ -197,7 +197,7 @@ theorem hasE_closed {T : Ty} {v : Value} (h : HasE O P T v) : detB W T = true �
       simp only [Oracle.rhsWith, Bool.and_eq_true]
       exact ⟨by simpa only [decide_eq_true_eq] using er hd hb, hq.2 _ _ this,
         by simpa only [decide_eq_true_eq] using hn⟩
-  | map _ _ _ i1 i2 i3 =>
+  | map _ _ _ _ _ _ i1 i2 i3 =>
     intro hd hs
     simp only [detB, Bool.and_eq_true] at hd
     cases hs with
