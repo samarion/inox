@@ -354,19 +354,33 @@ def inputWhy (certificate : Logos.Sexp) : Option String :=
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
 theorem that trusts nothing says so: the first arm that applies, over the readings of the script
 and of the input. -/
-def inputSolutionWhy [ByResults] (certificate : Logos.Sexp) : Option String :=
+def inputSolutionWhy [_inst : ByResults] (certificate : Logos.Sexp) : Option String :=
   match accept certificate with
   | .ok checked =>
     (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
       inputWhy certificate
   | .error _ => inputWhy certificate
 
+/-- The types of function values whose codes are all the integers (`fullTys`), of the input of the
+certificate. -/
+def fullsOf (on : Bool) (certificate : Logos.Sexp) : List Ty :=
+  match readInput certificate with
+  | .ok R => fullTys on R
+  | .error _ => []
+
+/-- `inputSolutionWhy` with the classes that go by results or not, as `on` says, where all the integers
+are codes of the function values of the types of `fullsOf`, or of none: the link may be of an input
+with other datatypes than that of the certificate. -/
+def solutionWhyWith (on : Bool) (certificate : Logos.Sexp) : Option String :=
+  let Ts := fullsOf on certificate
+  inputSolutionWhy (_inst := ⟨on, Ts⟩) certificate <|>
+    if Ts.isEmpty then none else inputSolutionWhy (_inst := ⟨on, []⟩) certificate
+
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
 so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`). The types of
 tuples whose components the script gives the same sorts share a datatype (`shareTuples`). -/
 def certifyWhy (certificate : Logos.Sexp) : Option String :=
-  let _ : ByResults := ⟨false⟩
-  inputSolutionWhy (shareTuples certificate)
+  solutionWhyWith false (shareTuples certificate)
 
 /-- Whether a theorem that trusts nothing says that the input of the certificate has no solution
 (`certify_sound`, `certify_sound_sem`). -/
@@ -375,8 +389,7 @@ def certify (certificate : Logos.Sexp) : Bool := (certifyWhy certificate).isSome
 /-- `certifyWhy` with the classes of the function values that have the same results, which `total`
 functions that take functions ask for. -/
 def certifyWhyTotal (certificate : Logos.Sexp) : Option String :=
-  let _ : ByResults := ⟨true⟩
-  inputSolutionWhy (shareTuples certificate)
+  solutionWhyWith true (shareTuples certificate)
 
 /-- `certify` with the classes of the function values that have the same results
 (`certifyTotal_sound`). -/

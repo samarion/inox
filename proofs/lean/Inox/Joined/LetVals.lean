@@ -57,14 +57,14 @@ theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty ×
     (hl : ByResults.on → EvalSame O P Γ e U)
     {tys : List TypeBinding} {vs1 vs2 : List Binding} (hbd : CtxBound Γ vs1 (.Lambda [] e))
     (hbd2 : CtxBound Γ vs2 (.Lambda [] e))
-    (h : EnvRel (fun T a b => SelfT O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
+    (h : EnvSame O P Γ vs1 vs2) :
     (∀ {n : Int} {v : Value}, eval O P true n (.Env tys vs1) e = .Ok v →
       SelfT O P (erase U) v ∧ ∃ m v', eval O P true m (.Env [] vs2) e = .Ok v' ∧
         chainCodeT O P (erase U) v = chainCodeT O P (erase U) v') ∧
     ∀ {n : Int} {v : Value}, eval O P true n (.Env [] vs2) e = .Ok v →
       ∃ m v', eval O P true m (.Env tys vs1) e = .Ok v' := by
   by_cases on : ByResults.on
-  · have hs := envSame_of_codes h
+  · have hs := h
     refine ⟨fun {n v} hv => ?_, fun {n v} hv => ?_⟩
     · obtain ⟨m, v', hv', hc⟩ := hl on tys [] vs1 vs2 hbd hbd2 hs n v hv
       exact ⟨(csame_self hc).1, m, v', hv', chainCodeT_eq hc⟩
@@ -73,11 +73,11 @@ theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty ×
       exact ⟨m, v', hv'⟩
   have hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → TCV O P (erase T) a := by
     intro x T a hx ha
-    rcases h x T hx with ⟨a', _, h1, _, h2, _⟩ | ⟨h1, _⟩ <;> rw [h1] at ha <;> cases ha
-    exact h2.tcv
+    rcases h x T hx with ⟨a', _, h1, _, h2⟩ | ⟨h1, _⟩ <;> rw [h1] at ha <;> cases ha
+    exact (csame_self h2).1.tcv
   have hc := tcv_lam hGT hcl (ps := []) (b := e) (Γ := Γ) (by simpa [param_ids, param_types] using hT)
     (vs := vs1) hbd hval tys
-  have hcode := lam_code hGT (ps := []) (b := e) (Γ := Γ) (U := U)
+  have hcode := lam_csame hGT (ps := []) (b := e) (Γ := Γ) (U := U)
     (by simpa [param_ids, param_types] using hT)
     (clo_csame GT hGT [] Γ [] (by simpa [param_ids, param_types] using hT) tyAgree_nil on)
     hbd hbd2 h rfl (selfT_of_tcv hc fun on' => (on on').elim) (ev_lam_tys hcl tys [] vs1)
@@ -102,7 +102,7 @@ theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty ×
     · cases h
     · exact h
   have hcs := csame_apply_fun hO hTW (xs := []) (Ts := []) selfsW_nil
-    (csame_of_code (selfT_of_tcv hc fun on' => (on on').elim) hcode)
+    hcode
   refine ⟨fun hv => ?_, fun hv => ?_⟩
   · obtain ⟨m, v', hv', hs⟩ := hcs.1 _ _ (happ hv).choose_spec
     exact ⟨selfT_of_tcv (eval_with_tcv hO O.answer hGT ((tcE_noTyParams _ (lamClosedIn_noTy hcl).2 _).trans hT)
@@ -164,7 +164,7 @@ theorem letsFn_code (hO : O.Sound) (hTW : O.TypingWF P)
     (hbd' : CtxBound Γ vs1 (.Lambda [] (.Lambda ps (Inox.Lowered.letsE ds b))))
     (hbd2 : CtxBound Γ vs2 (.Lambda [] (Inox.Lowered.letsE ds (.Lambda ps b))))
     (hbd2' : CtxBound Γ vs2 (.Lambda [] (.Lambda ps (Inox.Lowered.letsE ds b))))
-    (h : EnvRel (fun T a b => SelfT O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
+    (h : EnvSame O P Γ vs1 vs2) :
     SelfT O P (erase U) (letsFn O P ds ps b vs1) ∧
       chainCodeT O P (erase U) (letsFn O P ds ps b vs1) =
         chainCodeT O P (erase U) (letsFn O P ds ps b vs2) := by

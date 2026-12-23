@@ -557,7 +557,7 @@ theorem unint_tcv (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
   obtain ⟨rfl, rfl⟩ := hc
   have hmem := List.mem_of_find?_eq_some hfd
   obtain ⟨ps0, b0, hi0⟩ := hit.2.1 _ _ hmem
-  let _ : ByResults := ⟨false⟩
+  let _ : ByResults := ⟨false, []⟩
   obtain ⟨i, hl⟩ := lookup_interpretation_some hi0
   obtain ⟨hi, ps', b, rfl⟩ := lookup_interpretation_mem hl
   have ht := (hit.2.2 _ _ _ hmem [] ps' b hi rfl).2.1
@@ -677,7 +677,7 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
             refine ⟨w, ⟨max m k, ?_⟩, hw⟩
             have hl := lookup_bind_all [] hn.2 hbs
             rw [append_env_nil] at hl
-            let _ : ByResults := ⟨false⟩
+            let _ : ByResults := ⟨false, []⟩
             rw [parts_eval hp (up_list (evalOk_of_sound hO) (le_max_left m k) _ hm) (eval_vars_sem hl)
               (env' := .Env tys bs) rfl]
             exact eval_up (evalOk_of_sound hO) (le_max_right m k) hk

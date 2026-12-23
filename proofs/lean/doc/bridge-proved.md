@@ -650,7 +650,7 @@ ones, or from the predicates of the members of the sets of the input. The rules 
 - `Inox.Rules.coveredITX`, the kinds of the base theorem, given clauses that hold in every intended
   model (`intendedX`: the typings of the variables of the query, and its witnesses),
 - `Inox.Rules.extraRulesB` for `Dispatched`, `SameLambda` and `Witness`,
-- `bodyInstNI` and `enablesEqB`, where the signatures are first-order (`noFunSigsCheck`),
+- `bodyInstNI` and `enablesEqB`,
 - `openJunctionB` for the completeness of open junctions, `equalityI` under the laws that
   `eqLawsCheck` shows, and `factRulesWithB` for the other kinds, and
 - `Inox.Rules.lamFactsB` for the applications and the equalities of the lambdas of the query and of

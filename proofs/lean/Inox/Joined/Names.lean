@@ -542,6 +542,9 @@ captures, with the code of the closure in the environment of these values, as fo
   over by integers: those that are the code of no function value of such a type stand for its default
   one (`DefCodes`) -/
   qf : List Ty := []
+  /-- those types of `qf` that have integers which are the code of no function value: where there are
+  infinitely many, all integers can be codes (`ByResults.full`), and the query may compare them -/
+  jf : List Ty := []
   /-- where functions are total, quantifiers of the query quantify over function values by integers:
   the classes of these go by their results (`PerLink.quant`), so that the values of the classes are
   those that the semantics types -/
@@ -659,6 +662,10 @@ def Link.instIds (L : Link) (R : InputRead) : List Id :=
 
 /-- A quantifier of the query quantifies over the function values of the erased type `T`. -/
 def Link.qfTy (L : Link) (T : Ty) : Bool := L.qf.any (tyEq 100 · T)
+
+/-- A quantifier of the query quantifies over the function values of the erased type `T`, where some
+integers are the code of none (`Link.jf`). -/
+def Link.jfTy (L : Link) (T : Ty) : Bool := L.jf.any (tyEq 100 · T)
 
 /-- The kinds of the parameters of the function `f` of the input, `ks`, where `fpk` gives those of
 its parameters of function values. -/
@@ -2785,7 +2792,7 @@ def Link.decDeep (L : Link) (R : InputRead) (T : Ty) : Bool :=
   !L.decTy R T && !isFnTy T && !R.total && (fnTyGraph (L.cg R) T).isNone &&
     deepOk R.ctors R.sorts (instL (lamGt R (.And (tyPreds T)))) R.total (!R.extEq) T &&
     HasTyOk R.sorts T && hasTyFieldsB R.program && deepTy R.ctors R.sorts (erase T) &&
-    noDflt R.ctors R.sorts L.qfTy (erase T) &&
+    noDflt R.ctors R.sorts L.jfTy (erase T) &&
     LK.eqB (argK L.τ (L.ds R) (L.cg R) (erase T)) (argK L.τ (L.ds R) (L.cg R) T)
 
 /-- The typing symbol of the query that says of the lowered argument of a parameter of the type `T`

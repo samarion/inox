@@ -5048,7 +5048,8 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let lc := lc ++ lc'.filter fun (y, _) => !lamsB.any (·.1 == y)
   let wa := wa ++ wc
   -- the types of functions over which the constraints quantify
-  let L := { L with qf := quantFnTys R, qt := R.total && ByResults.on }
+  let L := { L with
+    qf := quantFnTys R, jf := (quantFnTys R).filter (!ByResults.full ·), qt := R.total && ByResults.on }
   -- the parameters of function values of the functions of the link, at their instances, of a
   -- type that no graph applies, are codes that graphs of their own apply
   let wa := wa ++ paramCodeGraphs R { L with ω, ωg, fnT, gt, wa }
@@ -6157,7 +6158,7 @@ def Link.dTy (L : Link) (R : InputRead) (g : Id) : Ty := (L.appTy R g).getD .Uni
 
 /-- The dispatcher `g` takes one code for each function value: the query quantifies over no function
 values of its type. -/
-def Link.oneAt (L : Link) (R : InputRead) (g : Id) : Bool := !L.qfTy (erase (L.dTy R g))
+def Link.oneAt (L : Link) (R : InputRead) (g : Id) : Bool := !L.jfTy (erase (L.dTy R g))
 
 /-- The datatypes of the input that hold function values of the dispatchers of `oneAt` only. -/
 def Link.oneList (L : Link) (R : InputRead) : List Id :=
@@ -7099,10 +7100,10 @@ theorem sideLam_spec {S : LSig} {c : Id} {e : Expr} {k : LK} (h : sideLam S c e 
 
 /-- The closure of the variable `y` of the query, to which the expression `e` is lowered at the
 dispatcher `h`, has the code of the value of `e`: where the query quantifies over the function values
-of the type of `h` (`Link.qf`), an integer that is no code stands for one of them too, and `y` is the
+of the type of `h` (`Link.jf`), an integer that is no code stands for one of them too, and `y` is the
 variable of the query for a variable of the input, or the call of the constant of a lambda. -/
 def sideCode (R : InputRead) (L : Link) (h : Id) (n : Nat) (e : Expr) (y : Id) : Bool :=
-  !L.qfTy (erase ((L.appTy R h).getD .UnitType)) || match e, lamSub L (.Variable y) with
+  !L.jfTy (erase ((L.appTy R h).getD .UnitType)) || match e, lamSub L (.Variable y) with
   | .Variable x, _ =>
     L.pre y == some x && L.ψ.lookup x == some h && (R.vars.lookup x).any isFunArrow
   | e, .FunctionInvocation c [] args =>
@@ -7153,11 +7154,11 @@ def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
 
 /-- The variable `y` of the query has the code of the value of the expression `e` of the input that is
 lowered to it, at the type of the function values that `h` applies: where the query quantifies over
-the function values of this type (`Link.qf`), an integer that is no code stands for one of them too,
+the function values of this type (`Link.jf`), an integer that is no code stands for one of them too,
 and `y` is the variable of the query for a variable of the input. -/
 def codeLow (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (e : Expr) (y : Id) : Bool :=
   lowersCheck (L.sig R) 1000 (L.ctx R) e (lamSub L (.Variable y)) (.code h) &&
-    (!L.qfTy (erase ((L.appTy R h).getD .UnitType)) || match e with
+    (!L.jfTy (erase ((L.appTy R h).getD .UnitType)) || match e with
       | .Variable x => L.pre y == some x && L.ψ.lookup x == some h &&
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y).isSome &&
         (R.vars.lookup x).any isFunArrow
