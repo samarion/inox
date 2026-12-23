@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ConstFns
-import Inox.EquivTrans
-import Inox.RelOracle
-import Inox.AnswersAt
+module
+
+public import Inox.ConstFns
+public import Inox.EquivTrans
+public import Inox.RelOracle
+public import Inox.AnswersAt
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The oracle of the encoded program

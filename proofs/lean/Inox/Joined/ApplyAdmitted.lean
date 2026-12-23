@@ -1,10 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.DeclaredChecks
-import Inox.TypeOfDeclared
-import Inox.Joined.TypeOfBridge
-import Inox.Joined.EvalAdmitted
-import Inox.Joined.KeptAdmitted
-import Inox.Joined.ProgramLams
+module
+
+public import Inox.BagInput.DeclaredChecks
+public import Inox.TypeOfDeclared
+public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.EvalAdmitted
+public import Inox.Joined.KeptAdmitted
+public import Inox.Joined.ProgramLams
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Closures of listed lambdas are admitted

@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.Refuted
-import Inox.BagInput.LamsPoly
-import Inox.BagInput.UnintTypes
+module
+
+public import Inox.BagInput.Refuted
+public import Inox.BagInput.LamsPoly
+public import Inox.BagInput.UnintTypes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The check of an input whose quantifiers range over functions next to bags

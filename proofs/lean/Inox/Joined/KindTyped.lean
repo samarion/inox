@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FnLink
-import Inox.Joined.FnSorts
-import Inox.Joined.FnTyErase
+module
+
+public import Inox.Joined.FnLink
+public import Inox.Joined.FnSorts
+public import Inox.Joined.FnTyErase
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The function values inside of values that Inox types

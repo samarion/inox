@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Admissible
-import Inox.DeclaredErase
-import Inox.Joined.FreeVars
-import Inox.QEquiv
-import Inox.MonoWith
+module
+
+public import Inox.Joined.Admissible
+public import Inox.DeclaredErase
+public import Inox.Joined.FreeVars
+public import Inox.QEquiv
+public import Inox.MonoWith
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Evaluation gives values of type-checked closures
@@ -1631,12 +1645,12 @@ theorem askLeaf_keeps [EvalAdmits A P] [DataFree A] {Ws : Oracle → Prop} (hO :
     lamsOk_parts.1 (EvalAdmits.call hGT q hq _ hg _ _ _ _ _ _ hf)
   interp := fun {_} hGT q hq {_} hg {_ _ _ _ _ _} hf =>
     lamsOk_parts.1 (EvalAdmits.interp hGT q hq _ hg _ _ _ _ _ _ hf)
+  adt := fun hF heq h => .adt (hA := ⟨DataFree.data _ _ _⟩) hF (tcvla_iff.2 h) heq rfl
   tys_call := fun {_} hGT q hq {_} hg {_ _ _ _ _ _} hf tps0 tenv htd => by
     obtain ⟨_, _, _, _, _, _, hl, -, ⟨-, -, hd, hlt⟩, -⟩ := hGT.fn hq hg
     cases hf.symm.trans hl
     exact .inr (tysOk_bind hlt htd hd)
   tys_interp := .inr tysOk_nil
-  adt := fun hF heq h => .adt (hA := ⟨DataFree.data _ _ _⟩) hF (tcvla_iff.2 h) heq rfl
 
 end
 

@@ -1,6 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reached.Total
-import Inox.Reached.ReflCheck
+module
+
+public import Inox.Reached.Total
+public import Inox.Reached.ReflCheck
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.Reached.Total
+
+@[expose] public section
+
 
 /-!
 # The functions of several parameters whose calls give values

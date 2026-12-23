@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.MonoAll
-import Inox.Mathlib.CasesM
+module
+
+public import Inox.MonoAll
+public import Inox.Mathlib.CasesM
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # A first-order closure in a larger program

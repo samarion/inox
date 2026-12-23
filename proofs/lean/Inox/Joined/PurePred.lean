@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Typing
-import Inox.Input
-import Inox.Data
-import Inox.Founded
-import Inox.Joined.TotalOps
+module
+
+public import Inox.Typing
+public import Inox.Input
+public import Inox.Data
+public import Inox.Founded
+public import Inox.Joined.TotalOps
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Predicates on a value, whatever its type

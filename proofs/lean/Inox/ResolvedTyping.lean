@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ExtCoherent
-import Inox.TypeSubst
+module
+
+public import Inox.ExtCoherent
+public import Inox.TypeSubst
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Typing at a resolved type

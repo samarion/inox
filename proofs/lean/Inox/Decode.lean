@@ -1,4 +1,10 @@
-import Inox.EncodedBack
+module
+
+public import Inox.EncodedBack
+import all Inox.Semantics
+
+@[expose] public section
+
 
 namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.Typing

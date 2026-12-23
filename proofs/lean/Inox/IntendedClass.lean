@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.QEquiv
+module
+
+public import Inox.QEquiv
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The oracle of the semantics answers as the semantics defines

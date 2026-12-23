@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypingClass
-import Inox.WithAsm
+module
+
+public import Inox.TypingClass
+public import Inox.WithAsm
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Answers that differ only on the questions that nothing determines

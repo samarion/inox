@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.CheckEquiv
-import Inox.Joined.FreeVarsComplete
-import Inox.Joined.GTCombine
-import Inox.Joined.LamTREval
-import Inox.Joined.TypedClosures
+module
+
+public import Inox.CheckEquiv
+public import Inox.Joined.FreeVarsComplete
+public import Inox.Joined.GTCombine
+public import Inox.Joined.LamTREval
+public import Inox.Joined.TypedClosures
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Equivalent values are values of type-checked closures alike

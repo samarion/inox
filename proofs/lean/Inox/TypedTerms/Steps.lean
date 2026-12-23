@@ -1,9 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.SameTrV
-import Inox.Lowered.RepK
-import Inox.Lowered.TypingOf
-import Inox.Reached.Sound
-import Inox.Intended
+module
+
+public import Inox.Joined.SameTrV
+public import Inox.Lowered.RepK
+public import Inox.Lowered.TypingOf
+public import Inox.Reached.Sound
+public import Inox.Intended
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The terms of a script that the typing of a term types

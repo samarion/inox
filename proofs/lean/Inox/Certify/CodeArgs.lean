@@ -1,6 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.CodeFails
-import Inox.Joined.TotalCalls
+module
+
+public import Inox.Certify.CodeFails
+public import Inox.Joined.TotalCalls
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The arguments of the codes of function values

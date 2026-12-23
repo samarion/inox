@@ -1,5 +1,11 @@
-import Inox.TypedEncoder
-import Inox.TypeOfDeclared
+module
+
+public import Inox.TypedEncoder
+public import Inox.TypeOfDeclared
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encoder keeps bodies pure

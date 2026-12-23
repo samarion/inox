@@ -1,9 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bridge
-import Inox.Quant
-import Inox.Props
-import Inox.Codes
-import Cpc.Proofs.TypePreservation.Nonvacuity
+module
+
+public import Inox.Bridge
+public import Inox.Quant
+public import Inox.Props
+public import Inox.Codes
+public import Cpc.Proofs.TypePreservation.Nonvacuity
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # An accepted certificate: the query has no solution, on a first-order fragment

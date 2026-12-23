@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.LamChecks
+module
+
+public import Inox.BagInput.LamChecks
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of the functions that the input admits, from checks

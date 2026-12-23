@@ -1,8 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FLocal
-import Inox.Reached.Fields
-import Inox.QuantSubst
-import Inox.TypingClass
+module
+
+public import Inox.FLocal
+public import Inox.Reached.Fields
+public import Inox.QuantSubst
+public import Inox.TypingClass
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 namespace Inox.Bridge
 

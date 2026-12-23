@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.Assembled
-import Inox.BagInput.MergeFn
-import Inox.BagInput.Owned
+module
+
+public import Inox.BagInput.Assembled
+public import Inox.BagInput.MergeFn
+public import Inox.BagInput.Owned
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # An input with bags has no solution where its encoding has none
@@ -21,8 +35,8 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined In
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-theorem paramTyOk_key {S : CSig} {t : Ty} (ht : keyTy t = true) : paramTyOk S t = true := by
-  cases t <;> simp_all [keyTy, paramTyOk]
+theorem paramTyOk_key {S : CSig} {t : Ty} (ht : MergeTyped.keyTy t = true) : paramTyOk S t = true := by
+  cases t <;> simp_all [MergeTyped.keyTy, paramTyOk]
 
 /-- The types of keys and values of merges, other than primitive types and type parameters, that the
 check of functions of the input takes: plain first-order types of the input (`PlainTy.plainTy`,

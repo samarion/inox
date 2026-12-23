@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Founded
-import Inox.Joined.TypedEval
-import Inox.QEquiv
-import Inox.ReadsDeclared
+module
+
+public import Inox.Founded
+public import Inox.Joined.TypedEval
+public import Inox.QEquiv
+public import Inox.ReadsDeclared
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Admitted closures are the type-checked closures

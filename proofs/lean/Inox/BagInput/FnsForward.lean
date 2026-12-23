@@ -1,7 +1,21 @@
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.Functions
-import Inox.BagInput.DeclaredChecks
-import Inox.FnEncodes
+public import Inox.BagInput.Functions
+public import Inox.BagInput.DeclaredChecks
+public import Inox.FnEncodes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Every function of the input has an encoding that the encoded program admits

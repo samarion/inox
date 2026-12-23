@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ClosureEncodes
-import Inox.BagTyping
+module
+
+public import Inox.ClosureEncodes
+public import Inox.BagTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Every value that checks has an encoding

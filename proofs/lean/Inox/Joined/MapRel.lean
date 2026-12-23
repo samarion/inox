@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.CmpEq
-import Inox.Joined.LamTROracle
-import Inox.Joined.TypedEval
+module
+
+public import Inox.Joined.CmpEq
+public import Inox.Joined.LamTROracle
+public import Inox.Joined.TypedEval
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Maps of first-order keys by what they give each class of keys

@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Admitting
-import Inox.Joined.AdmissibleIff
-import Inox.Joined.TcESubst
-import Inox.Joined.TcvEquiv
-import Inox.Joined.TypedClosures
+module
+
+public import Inox.Admitting
+public import Inox.Joined.AdmissibleIff
+public import Inox.Joined.TcESubst
+public import Inox.Joined.TcvEquiv
+public import Inox.Joined.TypedClosures
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The lambdas that a program comes to

@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Input
-import Inox.SameAlike
-import Inox.FnsData
-import Inox.FnAdmit
-import Inox.CoverageMove
-import Inox.AsmApply
+module
+
+public import Inox.Input
+public import Inox.SameAlike
+public import Inox.FnsData
+public import Inox.FnAdmit
+public import Inox.CoverageMove
+public import Inox.AsmApply
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The types of functions that the quantifiers of an input range over

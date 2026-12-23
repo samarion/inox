@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined
+module
+
+public import Inox.Joined
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The census of `inox-solution`: what the end-to-end check doesn't cover
@@ -388,17 +402,17 @@ def operandStr (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (Γ : Id → O
 
 /-- Where `plowP` (or `plowN` when `neg`) fails on a proposition lowered to `p'`. -/
 partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.Lowered.LK))
-    (H HF : Expr → Expr → Bool) (Bl Gd : Expr → Bool) (Fk : Expr → Expr → Inox.Lowered.LK → Bool) (neg : Bool) (p p' : Expr)
+    (H HF : Expr → Expr → Bool) (Bl Gd : Expr → Bool) (Fk : Bool → Expr → Expr → Inox.Lowered.LK → Bool) (neg : Bool) (p p' : Expr)
     (say : Expr → Expr → Inox.Lowered.LK → String := fun _ _ _ => "") : String :=
-  let ok := if neg then Inox.Joined.plowN S Inox.Joined.PCtx.plain (fun _ => H) (fun _ => HF) Bl Gd (fun _ => Fk) (fun _ => Fk) 1000 Γ p p'
-    else Inox.Joined.plowP S Inox.Joined.PCtx.plain (fun _ => H) (fun _ => HF) Bl Gd (fun _ => Fk) (fun _ => Fk) 1000 Γ p p'
+  let ok := if neg then Inox.Joined.plowN S Inox.Joined.PCtx.plain (fun _ => H) (fun _ => HF) Bl Gd (fun _ => Fk false) (fun _ => Fk true) 1000 Γ p p'
+    else Inox.Joined.plowP S Inox.Joined.PCtx.plain (fun _ => H) (fun _ => HF) Bl Gd (fun _ => Fk false) (fun _ => Fk true) 1000 Γ p p'
   if ok then "" else
   match p, p' with
   | .ExtEquals a b, .Equals a' b' =>
     let ka := Inox.Joined.fnKindOf S Γ a a'
     let kb := Inox.Joined.fnKindOf S Γ b b'
     s!"extLow {ppE 4 a} ~> {ppE 4 a'} [{ka.map lkStr}], {ppE 4 b} ~> {ppE 4 b'} [{kb.map lkStr}]" ++
-      s!" fk={ka.map (Fk a a')}{ka.map (say a a')}/{kb.map (Fk b b')}{kb.map (say b b')}" ++
+      s!" fk={ka.map (Fk neg a a')}{ka.map (say a a')}/{kb.map (Fk neg b b')}{kb.map (say b b')}" ++
       (match ka with
        | some k => s!" lowA={Inox.Lowered.lowersCheck S 1000 Γ a a' k} lowB={Inox.Lowered.lowersCheck S 1000 Γ b b' k}"
        | none => "")
@@ -453,7 +467,7 @@ partial def falseBlame (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (D : L
       (Inox.Joined.declTy R.program (Inox.Joined.declParams ps) Δ) body b'
   | _, .Implies (.BooleanLiteral true) b'' => "T " ++ falseBlame S R L D Sq Γt ω Γ Δ e b''
   | _, _ => plowBlame S Γ (fun e e' => Inox.Lowered.lowersCheck S 1000 Γ e (Inox.Joined.lamSubW L true e') .prim)
-      (Inox.Joined.falseB S L Γ) (fun _ => false) (fun _ => false) (Inox.Joined.fkR S R L true D Sq Γt Γ Δ) true e b' (operandStr S R L Γ Δ) ++
+      (Inox.Joined.falseB S L Γ) (fun _ => false) (fun _ => false) (fun neg => Inox.Joined.fkR S R L true neg D Sq Γt Γ Δ) true e b' (operandStr S R L Γ Δ) ++
       s!" [lowB {Inox.Lowered.lowersCheck S 1000 Γ e (Inox.Joined.lamSubW L true b') .prim}: {ppE 6 (Inox.Joined.lamSubW L true b')}]"
 
 /-- `falseBlame` of a negated quantifier. -/
@@ -497,7 +511,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     if litOk L W Γt Qt q' || holdsCheck S (Inox.Joined.boolExpr R.funs) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
       Inox.PropRead.isPropE q && Inox.Joined.plowR R r L q q' then none
     else if Inox.PropRead.isPropE q then
-      some s!"proposition stops: {plowBlame S Γ (fun e e' => holdsCheck S (Inox.Joined.boolExpr R.funs) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e')) (fun e e' => Inox.Lowered.lowersCheck S 1000 Γ e (lamSub L e') .prim || (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R L) (L.wits R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOkN R r L 4) (Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) false q q'} {falseBlameTop S R L (dataOf r) (sigsR r) Γt (L.ω ++ L.ωg) Γ R.declTys q q'}"
+      some s!"proposition stops: {plowBlame S Γ (fun e e' => holdsCheck S (Inox.Joined.boolExpr R.funs) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e')) (fun e e' => Inox.Lowered.lowersCheck S 1000 Γ e (lamSub L e') .prim || (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R L) (L.wits R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOkN R r L 4) (fun neg e e' k => R.extEq && Inox.Joined.fkR S R L false neg (dataOf r) (sigsR r) Γt Γ R.declTys e e' k) false q q'} {falseBlameTop S R L (dataOf r) (sigsR r) Γt (L.ω ++ L.ωg) Γ R.declTys q q'}"
     else (blame S Γ 1000 q (lamSub L q')).map fun (a, a') =>
       let ctx := match a with
         | .Variable x => match Γ x with

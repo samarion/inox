@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Read
-import Inox.Bridge.Binders
-import Inox.PrimValid
+module
+
+public import Inox.Joined.Read
+public import Inox.Bridge.Binders
+public import Inox.PrimValid
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The values of a type are of it for `OfTy`

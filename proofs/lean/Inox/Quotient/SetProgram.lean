@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.BagProgram
-import Inox.Quotient.SetQuotient
+module
+
+public import Inox.Quotient.BagProgram
+public import Inox.Quotient.SetQuotient
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # A program with bags of sets satisfies the solver's assumption

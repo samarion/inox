@@ -1,4 +1,18 @@
-import Inox.Unfold
+module
+
+public import Inox.Unfold
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
+
 
 /-!
 # Terms up to the grouping of sums, products, conjunctions and disjunctions

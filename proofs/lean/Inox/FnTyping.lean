@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Hopeful
-import Inox.ApplyTyping
+module
+
+public import Inox.Hopeful
+public import Inox.ApplyTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typing of functions that relate

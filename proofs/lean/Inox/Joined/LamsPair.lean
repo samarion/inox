@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TcvEquiv
-import Inox.Joined.LamsGeneric
+module
+
+public import Inox.Joined.TcvEquiv
+public import Inox.Joined.LamsGeneric
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The lambdas that evaluation comes to, across a match

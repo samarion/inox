@@ -1,17 +1,32 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reach
-import Inox.InvTypes
-import Inox.Input
-import Inox.ExprEq
-import Inox.Quant
-import Inox.Source
-import Inox.FnEq
-import Inox.Instantiate
-import Inox.Entailed
-import Inox.Failures
-import Inox.FailTerm
-import Inox.BodyInst
-import Inox.SameUpTo
+module
+
+public import Inox.Reach
+public import Inox.InvTypes
+public import Inox.Input
+public import Inox.ExprEq
+public import Inox.Quant
+public import Inox.Source
+public import Inox.FnEq
+public import Inox.Instantiate
+public import Inox.Entailed
+public import Inox.Failures
+public import Inox.FailTerm
+public import Inox.BodyInst
+public import Inox.SameUpTo
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 namespace Inox.Bridge
 

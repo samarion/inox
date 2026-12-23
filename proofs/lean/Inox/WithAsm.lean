@@ -1,5 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FSound
+module
+
+public import Inox.FSound
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Guarded evaluation is `fevalA`

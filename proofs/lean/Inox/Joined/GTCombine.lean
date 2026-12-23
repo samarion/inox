@@ -1,5 +1,19 @@
-import Inox.Joined.GTMonoSpec
-import Inox.Joined.InstOk
+module
+
+public import Inox.Joined.GTMonoSpec
+public import Inox.Joined.InstOk
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Combining lists of instances

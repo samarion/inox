@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FMono
-import Inox.Quotient.Collections
-import Inox.Quotient.Laws
+module
+
+public import Inox.FMono
+public import Inox.Quotient.Collections
+public import Inox.Quotient.Laws
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Equal operands give equal collections

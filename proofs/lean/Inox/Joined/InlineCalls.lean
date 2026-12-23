@@ -1,11 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bridge.Complete
-import Inox.Truth
-import Inox.QEquiv
-import Inox.TypeSubst
-import Inox.Alpha
-import Inox.Simplified
-import Inox.FLocal
+module
+
+public import Inox.Bridge.Complete
+public import Inox.Truth
+public import Inox.QEquiv
+public import Inox.TypeSubst
+public import Inox.Alpha
+public import Inox.Simplified
+public import Inox.FLocal
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The calls of propositions, as their bodies

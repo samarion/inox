@@ -1,15 +1,31 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.CallArgs
-import Inox.Joined.ContractRuns
-import Inox.Joined.DecidedTypes
-import Inox.Joined.DeepRefs
-import Inox.Joined.DiffInput
-import Inox.Joined.PostTyped
-import Inox.Joined.TotalPred
-import Inox.TypedTerms.CollWitness
-import Inox.TypedTerms.OpenArgs
-import Inox.TypedTerms.Refuted
-import Inox.TypedTerms.Symbols
+module
+
+public import Inox.Joined.CallArgs
+public import Inox.Joined.ContractRuns
+public import Inox.Joined.DecidedTypes
+public import Inox.Joined.DeepRefs
+public import Inox.Joined.DiffInput
+public import Inox.Joined.PostTyped
+public import Inox.Joined.TotalPred
+public import Inox.TypedTerms.CollWitness
+public import Inox.TypedTerms.OpenArgs
+public import Inox.TypedTerms.Refuted
+public import Inox.TypedTerms.Symbols
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The typing of the results of function values in the query

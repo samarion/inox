@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Relation
+module
+
+public import Inox.Lowered.Relation
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Values lowered to the same value

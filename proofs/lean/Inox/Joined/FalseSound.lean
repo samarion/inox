@@ -1,7 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FalseProps
-import Inox.Joined.ClassKinds
-import Inox.Joined.LamAlpha
+module
+
+public import Inox.Joined.FalseProps
+public import Inox.Joined.ClassKinds
+public import Inox.Joined.LamAlpha
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Soundness of the lowering of negated quantifiers over propositions
@@ -59,20 +74,21 @@ theorem extP_kind [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.Typ
     (hEC : O.ExtCoherent) (hE : IsExt P) {X : LK → Value → Value → Prop} (hX : ExtX O P Pq X)
     {k : LK} {v w v' w' : Value} {a' b' : Expr}
     {m : Int} (hk : OpKind D Sq Γq a' k)
+    (hT : fnKind k = true → ExtT O P (erase (kindTy R L k)))
     (hv : RelO O P (kindTy R L) X k v v') (hw : RelO O P (kindTy R L) X k w w')
     (h : O.ext_equal P v w = true) (ha : feval G O Pq m env' a' = .Ok v')
     (hb : feval G O Pq m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
-  rcases hk with ⟨g, n, rfl, hT⟩ | ⟨g, rfl⟩ | ⟨hk, hT⟩
+  rcases hk with ⟨g, n, rfl, hA⟩ | ⟨g, rfl⟩ | ⟨hk, hA⟩
   · have hv := relO_fn hv rfl
     have hw := relO_fn hw rfl
-    have he := relK_eq hO hTW hEC hE hv hw h
+    have he := relK_eq hO hTW hEC hE (hT rfl) hv hw h
     subst he
-    refine ⟨.fnEq hT ha hb rfl, fun h1 _ => ?_⟩
+    refine ⟨.fnEq hA ha hb rfl, fun h1 _ => ?_⟩
     simp only [hasFnEq] at h1
-    rw [hT] at h1; cases h1
+    rw [hA] at h1; cases h1
   · have hv := relO_fn hv rfl
     have hw := relO_fn hw rfl
-    have he := relK_eq hO hTW hEC hE hv hw h
+    have he := relK_eq hO hTW hEC hE (hT rfl) hv hw h
     subst he
     obtain ⟨rfl, -⟩ := hv
     have := feval_equals_int hO ha hb
@@ -134,17 +150,17 @@ end Kinds
 closures of a lambda and of its renaming have one code, as the expressions of `opTyped` have
 type-checked values (`hTy`). -/
 theorem fkR_relK {Gs : Graph} {O : Oracle} {P : Program}
-    [KeepsAdmitted O P] {S : LSig} {R : InputRead} {L : Link} {all : Bool}
+    [KeepsAdmitted O P] {S : LSig} {R : InputRead} {L : Link} {all neg : Bool}
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty}
     {A : Asm} {f : Int} {vars : List Binding} {a' : Expr} {k : LK}
     {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound) {P' : Program}
-    (hTW : O.TypingWF P') (hEC : O.ExtCoherent) (hE : IsExt P)
+    (hTW : O.TypingWF P') (hE : IsExt P)
     (hTy : ∀ a v, opTyped R L Γ Δ a (kindTy R L k) = true →
       fevalA A Gs O P f (.Env [] vars) a = .Ok v → TCV O P (erase (kindTy R L k)) v)
-    (hOp : ∀ a v, fkE S R L all D Sq Γt Γ Δ a a' k = true →
+    (hOp : ∀ a v, fkE S R L all neg D Sq Γt Γ Δ a a' k = true →
       fevalA A Gs O P f (.Env [] vars) a = .Ok v → ∃ v', RelO O P (kindTy R L) X k v v' ∧ Ev v')
-    {a : Expr} {v : Value} (hk : fkR S R L all D Sq Γt Γ Δ a a' k = true)
+    {a : Expr} {v : Value} (hk : fkR S R L all neg D Sq Γt Γ Δ a a' k = true)
     (hv : fevalA A Gs O P f (.Env [] vars) a = .Ok v) : ∃ v', RelO O P (kindTy R L) X k v v' ∧ Ev v' := by
   rcases fkR_spec hk with h | ⟨ps, b, ps', b', rfl, hkf, hren, hty, h⟩
   · exact hOp a v h hv
@@ -153,7 +169,7 @@ theorem fkR_relK {Gs : Graph} {O : Oracle} {P : Program}
     cases hv
     obtain ⟨v', hr, he⟩ := hOp (.Lambda ps' b')
       (.ClosureV ps' b' (capture (.Env [] vars) (.Lambda ps' b'))) h (by simp only [fevalA])
-    exact ⟨v', .inl ⟨hkf, relK_lamRen hO hTW hEC hE hren hf (relO_fn hr hkf)⟩, he⟩
+    exact ⟨v', .inl ⟨hkf, relK_lamRen hO hTW hE hren hf (relO_fn hr hkf)⟩, he⟩
 
 theorem forall₂_of_map {α β : Type} {P : α → β → Prop} (f : α → β) :
     ∀ l : List α, (∀ a ∈ l, P a (f a)) → List.Forall₂ P l (l.map f)
@@ -558,9 +574,9 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   (hσ : ∀ e' m v, 1 ≤ m → feval G O Pq m env' (lamSubW L true e') = .Ok v →
     feval G O Pq m env' e' = .Ok v)
   -- the operands of extensional equalities
-  (hOp : ∀ B Γ Δ vars a a' k f v, 0 ≤ f →
+  (hOp : ∀ neg B Γ Δ vars a a' k f v, 0 ≤ f →
     EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
-    fkE S R L true D Sq Γq Γ Δ a a' k = true → feval Gs O Ps f (.Env [] vars) a = .Ok v →
+    fkE S R L true neg D Sq Γq Γ Δ a a' k = true → feval Gs O Ps f (.Env [] vars) a = .Ok v →
     ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok v')
   -- the expressions that type check have type-checked values
   (hTy : ∀ B Γ Δ vars a U f v,
@@ -738,23 +754,31 @@ theorem falseQ_sound [KeepsAdmitted O Ps] :
         exact ⟨max B' 1, fun m hm => hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm))⟩
       exact (plow_sound (Rel := RelO O Ps (kindTy R L) X) (D := D) (Sq := Sq) (Γq := Γq)
         (X := letCtx S D Sq Γq) (Inv := Inv)
+        (H := fun c e e' => lowersCheck S 1000 c.Γ e (lamSubW L true e') .prim)
+        (HF := fun c e' b'' => falseB S L c.Γ e' b'' ||
+          c.top && (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γq τok cg ω n Γ Δ e' b'')
+        (Bl := fun _ => false) (Gd := fun _ => false)
+        (FkP := fun c a a' k => R.extEq && fkR S R L true false D Sq Γq c.Γ c.Δ a a' k)
+        (FkN := fun c a a' k => R.extEq && fkR S R L true true D Sq Γq c.Γ c.Δ a a' k)
         (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ a a' k hk v hv => by
           subst hE1
-          have hk := Bool.and_eq_true_iff.mp (hk.elim id id)
-          exact fkR_relK hO hTW hEC (hE hk.1)
-            (fun a v h hv => hTy B1 c.Γ c.Δ vs a _ fuel v hE2 hD h hv)
-            (fun a v h hv => hOp B1 c.Γ c.Δ vs a a' k fuel v h0 hE2 hD h hv) hk.2 hv)
+          rcases hk with hk | hk <;>
+          · have hk := Bool.and_eq_true_iff.mp hk
+            exact fkR_relK hO hTW (hE hk.1)
+              (fun a v h hv => hTy B1 c.Γ c.Δ vs a _ fuel v hE2 hD h hv)
+              (fun a v h hv => hOp _ B1 c.Γ c.Δ vs a a' k fuel v h0 hE2 hD h hv) hk.2 hv)
         (fun c E hI => hB c E hI fuel h0)
         (fun c E hI a a' ha hh => by
           obtain ⟨m, hm⟩ := (Inox.FMono.asmC_as_iff hO).mp hh
           exact hB c E hI (max m 0) (le_max_right _ _) a a' ha
             ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) a _).ok hm))
-        (fun _ k v w v' w' a b a' b' m hf _ hv hw h ha hb =>
+        (fun _ k v w v' w' a b a' b' m hf _ hv hw h ha hb => by
           have hf := Bool.and_eq_true_iff.mp hf
-          extP_kind (L := L) hO hTW hEC (hE hf.1) (hX hf.1) (fkR_kind hf.2) hv hw h ha hb)
-        (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb =>
+          exact extP_kind (L := L) hO hTW hEC (hE hf.1) (hX hf.1) (fkR_kind hf.2)
+            (fun hk => extT_of_extTy hO hTW (hP ▸ fkR_extTy hf.2 hk)) hv hw h ha hb)
+        (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
           have hf := Bool.and_eq_true_iff.mp hf
-          extN_kind hO hTW hEC (hE hf.1) (hX hf.1) (fkR_kind hf.2)
+          exact extN_kind hO hTW hEC (hE hf.1) (hX hf.1) (fkR_kind hf.2)
             (fkR_kind (Bool.and_eq_true_iff.mp hf').2) hc hv hw h ha hb)
         (fun _ _ h => by cases h)
         (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, _, ht⟩ a a' ha hh => by
@@ -768,9 +792,9 @@ theorem falseQ_sound [KeepsAdmitted O Ps] :
               (fun p hp => hw p (wits_wpath _ _ ha0 p hp))
               (hK.mono (witKeys_wpath _ _ ha0))) hO
         (fun _ _ _ _ _ _ _ _ _ _ hf hv hs =>
-          (hXS (Bool.and_eq_true_iff.mp (hf.elim id id)).1).mem _ _ _ _ _ _ _ hv hs)
+          (hXS (hf.elim (fun h => (Bool.and_eq_true_iff.mp h).1) fun h => (Bool.and_eq_true_iff.mp h).1)).mem _ _ _ _ _ _ _ hv hs)
         (fun _ _ _ _ _ _ _ _ _ _ _ hf h1 h2 =>
-          (hXS (Bool.and_eq_true_iff.mp (hf.elim id id)).1).sub _ _ _ _ _ _ _ _ h1 h2)
+          (hXS (hf.elim (fun h => (Bool.and_eq_true_iff.mp h).1) fun h => (Bool.and_eq_true_iff.mp h).1)).sub _ _ _ _ _ _ _ _ h1 h2)
         Inox.FLocal.asmC_local (fun _ h => by cases h)
         (fun c E x v c' w ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ hc hw => by
           subst hE1

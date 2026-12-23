@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ApplyTyping
-import Inox.SortTyping
+module
+
+public import Inox.ApplyTyping
+public import Inox.SortTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Induction on the questions that a true answer needs

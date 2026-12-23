@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ValueEq
+module
+
+public import Inox.ValueEq
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The relation of the elements of bags to what the encoder makes of them

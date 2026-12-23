@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.AsmDet
-import Inox.AsmHyps
-import Inox.FnApplyBack
+module
+
+public import Inox.AsmDet
+public import Inox.AsmHyps
+public import Inox.FnApplyBack
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Functions that relate, with or without assumptions

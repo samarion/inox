@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Read
-import Inox.TypingClass
-import Inox.QEquiv
-import Inox.Local
-import Inox.MonoAll
+module
+
+public import Inox.Joined.Read
+public import Inox.TypingClass
+public import Inox.QEquiv
+public import Inox.Local
+public import Inox.MonoAll
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The contracts of the functions of the input

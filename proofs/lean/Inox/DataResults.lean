@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnVars
+module
+
+public import Inox.FnVars
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of the values of datatypes that hold functions

@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Names
-import Inox.Joined.PropLink
-import Inox.Joined.ExtTypes
+module
+
+public import Inox.Joined.Names
+public import Inox.Joined.PropLink
+public import Inox.Joined.ExtTypes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The types of the function values of the kinds of dispatchers
@@ -9,7 +23,7 @@ import Inox.Joined.ExtTypes
 `plowP` (`Inox/Joined/PropLink.lean`) lowers an extensional equality of two function values to
 the equality of the expressions of the query that they are lowered to, at a kind of function
 values that the link compares by their integers. `kindTy` is the type of the function values of
-such a kind; `fkX` and `fkR` (`Inox/Joined/Operands.lean`) say which expressions of the input are
+such a kind; `fkR` (`Inox/Joined/Operands.lean`) say which expressions of the input are
 lowered to which of the query there.
 -/
 

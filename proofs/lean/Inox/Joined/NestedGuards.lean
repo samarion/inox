@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.CollLow
-import Inox.Joined.ContractDefs
-import Inox.Joined.DomainContracts
-import Inox.Joined.LamsPure
+module
+
+public import Inox.Joined.CollLow
+public import Inox.Joined.ContractDefs
+public import Inox.Joined.DomainContracts
+public import Inox.Joined.LamsPure
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The contracts inside a type

@@ -2384,7 +2384,9 @@ A typing of an element of a domain under a binder, such as the guard
 formula: it is the call of its typing symbol too, for every `T`. The lowering
 guards the body of a quantifier whose variables have refined sorts by the calls
 of their typing symbols (`typingGuard`), but not those that such a typing
-already guards (`guardedVars`). The typings of the captures of lambdas and the
+already guards (`guardedVars`). Where functions are total, it guards the
+variables of function types too, as a code may be one of a function without a
+value at some arguments, which isn't of the type. The typings of the captures of lambdas and the
 inhabitedness of types are still `true`.
 
 The query also assumes each of its variables of its type, `(assume (typing.T x) q)`.

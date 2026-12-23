@@ -1,7 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 
+module
+
 -- Generated from semantics.md by inox.semantics.Codegen. Do not edit: change semantics.md
 -- and regenerate (see proofs/README.md).
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option linter.unusedVariables false

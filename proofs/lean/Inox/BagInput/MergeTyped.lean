@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Read
-import Inox.ClosedTyping
-import Inox.Canon
-import Inox.ExprEq
-import Inox.Equivalent
-import Inox.BagInput.PlainTy
-import Inox.Joined.SameUpto
+module
+
+public import Inox.Joined.Read
+public import Inox.ClosedTyping
+public import Inox.Canon
+public import Inox.ExprEq
+public import Inox.Equivalent
+public import Inox.BagInput.PlainTy
+public import Inox.Joined.SameUpto
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The interpretation of the function of merges is typed
@@ -72,6 +86,7 @@ theorem ofTy_kind {cs : List Constructor} {ss : List ADTSort} {t : Ty} {v : Valu
     (ht : keyTy t = true) (h : OfTy cs ss t v) : kindOk t v = true := by
   cases h <;> simp_all [keyTy, kindOk]
 
+set_option maxHeartbeats 1000000 in
 theorem subKey_keyOk {s t : Ty} {v : Value} (h : subKey s t = true) (hv : keyOk s v = true) :
     kindOk t v = true := by
   cases s <;> cases t <;> cases v <;> simp_all [subKey, keyOk, kindOk, prim_has_type]

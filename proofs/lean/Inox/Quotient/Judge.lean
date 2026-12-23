@@ -1,8 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Canon
-import Inox.Quotient.Equal
-import Inox.Quotient.Scalar
-import Inox.Quotient.Templates
+module
+
+public import Inox.Canon
+public import Inox.Quotient.Equal
+public import Inox.Quotient.Scalar
+public import Inox.Quotient.Templates
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Expressions that can't tell the members of a class apart

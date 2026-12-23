@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.DeclaredErase
-import Inox.Joined.EqElems
-import Inox.Joined.TypeOfBridge
-import Inox.Joined.LamTREval
-import Inox.Joined.TcvEquiv
+module
+
+public import Inox.DeclaredErase
+public import Inox.Joined.EqElems
+public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.LamTREval
+public import Inox.Joined.TcvEquiv
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Admissible values are type-checked values
@@ -321,8 +335,8 @@ theorem declared_ctx_lookup {ss : List ADTSort} {x : Id} {u : Ty} : ∀ {c : Lis
     · cases hx; exact h.1
     · exact declared_ctx_lookup h.2 (by rw [ctx_type_eq]; exact hx)
 
-/-- A declared context stays declared when declared types replace its type parameters, and its
-refinements are erased. -/
+/-- A declared context stays declared when declared types replace its type parameters, and without its
+refinements. -/
 theorem declared_zip_subst {ss : List ADTSort} {c sub : List Param}
     (hc : declared_params ss c = true) (hs : declared_params ss sub = true) :
     declared_params ss (zip_params (param_ids c) (erase_all (subst_params sub c))) = true := by
@@ -334,9 +348,10 @@ theorem declared_zip_subst {ss : List ADTSort} {c sub : List Param}
     obtain ⟨y, t⟩ := p
     simp only [declared_params, Bool.and_eq_true] at hc
     simp only [param_ids, subst_params, erase_all, zip_params, declared_params, Bool.and_eq_true]
-    exact ⟨declared_erase ss _ (declared_subst hs' t hc.1), ih hc.2⟩
+    exact ⟨declared_erase _ _ (declared_subst hs' t hc.1), ih hc.2⟩
 
 open Classical in
+set_option maxHeartbeats 1000000 in
 /-- A value that the semantics checks at `t`, with instances whose bodies type check, is a value of
 `TCW` at `t`, which has no refinements. -/
 theorem tcva_of_checks {A : Ask} {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List Inst}
