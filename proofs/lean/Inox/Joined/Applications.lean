@@ -10658,11 +10658,9 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
         ∃ u, TypedAs (dataOf r) O (linkProgram R r L0) (.ADTType (lowData L.μ s []) []) w u := by
       intro s hs v v' w hv hr ht hw
       rw [hQ]
-      unfold Link.elemData at hs
-      rw [Bool.and_eq_true] at hs
       exact typed_lower_vk (fns := R.funs) (is := R.interps) (eqm := _) (sig_low L R) hDo
         (instApart_link (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq))) rfl hO hTW
-        hTQm hdm hRC hIL hs.2 hv hr w ht hw
+        hTQm hdm hRC hIL (elemData_spec hs).2.2 hv hr w ht hw
     exact ek_guard (E := .Env [] []) hO hTW hTQ hDo hFo (progData_programWithR _ _ _ _ _)
       (hQ ▸ plainFields_spec hpf) hW hDt (fun _ _ h => (richAt_spec h).2.1)
       (smKind_ek hk0) hok hmp (hvt.resolve_right hnf)
@@ -11144,7 +11142,8 @@ theorem dataKindTy_vk {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     split at hk
     · simp only [beq_iff_eq] at hk
       subst hk
-      exact vk_of_vr_df (Cd := fun _ _ => False) (sig_plain L R) (fun _ _ h => h.elim) rfl hr
+      exact vk_of_vr_df (Cd := fun _ _ => False) (sig_plain L R) (fun _ _ h => h.elim)
+        (dataKind_notRich (dsorts_spec hd).1) hr
         (dsorts_has hO hTW hd hcl ht)
         (.noClo (dsorts_noCloT hO hTW hd hcl ht))
     · cases hk
@@ -11159,19 +11158,22 @@ theorem dataKindTy_vk {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
 values of those at the kinds of their typing symbols. -/
 theorem upTy_ok {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {cd : Ty → Value → Int} {r : TermSteps} {L : Link} {Rf : List Refinement} {I : Id → Option Id}
-    {CT : DCodes} (hdm : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
+    {CT : DCodes} (hDo : DataOk (dataOf r)) (hKD : InstApart (L.sig R).ctors (dataOf r))
+    (hdm : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
     (hRC : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) Rf I L.μ) :
     Inox.TypedTerms.UpOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program cd) CT
       (L.upTy R) := by
-  intro T k' k A h bs v v' ht hr
+  intro T k' k A h bs v v' ht hr w hw he
   simp only [Link.upTy, Bool.and_eq_true, Bool.or_eq_true] at h
   obtain ⟨hp, ⟨hf, hk⟩ | ⟨⟨hfn, hA⟩, hk⟩⟩ := h
+  all_goals replace hp := lowOk_of_plain hp
   · have hvh := lower_vhL (K := (L.sig R).cmap) (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hdm hRC
       (codesT_all (O := O) (P := R.program) cd) (sizeOf v + 1) v (by omega)
       (sizeOf (env_types (Env.Env [] bs)) + sizeOf T + 1) T A (.Env [] bs) (by omega) ht
       (by rw [show env_types (Env.Env [] bs) = [] from rfl, resolve_nil hO]; exact hf)
     have hl := lowerT_low R.ctors R.sorts (allCd O R.program cd) (L.sig R).ctors T v
-    obtain ⟨u, hu, htr⟩ := vk_low (K := (L.sig R).cmap) (dataOf r) (sig_plain L R) hp hr (hvh _ hl).1 hl
+    obtain ⟨u, hu, htr⟩ := vk_low (K := (L.sig R).cmap) hDo hKD (sig_low L R) hp hr (hvh _ hl).1 hl
+      (hvh _ hl).2 hw he
     obtain ⟨h1, h2⟩ := hvh u hu
     have key : ∀ CT, VK (L.sig R).cmap (codesT O R.program cd) k v u CT := fun CT => by
       rcases hk with (hk | hk) | hk
@@ -11261,7 +11263,7 @@ theorem linkTyped_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link
     (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq))
   rw [← hLc] at hdm hRC hIL hKD
   refine ⟨?_, lowTy_ok (K := (L0.sig R).cmap) hO hTW (hLμ ▸ hdm) (hLμ ▸ hRC),
-    upTy_ok hO hTW (hLμ ▸ hdm) (hLμ ▸ hRC), hI⟩
+    upTy_ok hO hTW hDo hKD (hLμ ▸ hdm) (hLμ ▸ hRC), hI⟩
   intro Tin T v v' w CT hf ht hr hw hwT
   have h := typed_lower_vk (K := (L0.sig R).cmap) (sig_low L0 R) hDo hKD
     (fieldTyOk_plain hf) hO hTW hTQm hdm hRC hIL (hLμ ▸ hf) ht hr w hw hwT
@@ -14046,6 +14048,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           refine ⟨gg, hgg, fun v hv => ?_⟩
           obtain ⟨n, u, hu⟩ := h v hv
           have hpos : ¬ n ≤ 0 := fun hn => by
+            simp only [hw, interpClosure] at hu
             rw [fapplyA, dite_eq_left hn] at hu; cases hu
           refine ⟨n, u, ?_⟩
           rw [hw] at hu
