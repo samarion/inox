@@ -431,11 +431,20 @@ theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTer
   rw [linkQuants_interps, quotLinkCheck_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps,
     queryRulesCheck_interps, funTysOk_interps]
 
+theorem predOkB_interps : predOkB { R with interps := is } r Q L = predOkB R r Q L := by
+  funext f g
+  have hp : partialFns ({ R with interps := is } : InputRead).program = partialFns R.program := by
+    simp only [InputRead.program]
+    cases R.total <;> rfl
+  unfold predOkB bodyHeldB
+  rw [hp]
+  rfl
+
 theorem classAt_interps (W : List Id) :
     classAt { R with interps := is } r L Q es W = classAt R r L Q es W := by
   funext e
   unfold classAt funTargs
-  simp only [sig_interps, ctx_interps]
+  simp only [sig_interps, ctx_interps, predOkB_interps]
   rfl
 
 theorem quotClasses_interps :

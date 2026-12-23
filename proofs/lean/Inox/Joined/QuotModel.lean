@@ -7,6 +7,7 @@ public import Inox.Joined.QuotApps
 public import Inox.Joined.QuotFacts
 public import Inox.Joined.QuotInsts
 public import Inox.Joined.QuotLink
+public import Inox.Joined.QuotPred
 public import Inox.Joined.QuotLams
 public import Inox.Joined.Answered
 public import Inox.Joined.QuotConsts
@@ -330,6 +331,14 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
   apps : AppsOk (linkSrc E O R F) (linkGraph E O R r L Q es F) O R.program (L.sig R)
     (linkCodes E O R.program (linkCd O R.program)) (quotVals E O R L es F)
     (linkCT O (linkCd O R.program) R L)
+  /-- the equivalences that the reader reads as predicates and that the link lowers to predicates of
+  the query that no answer defines are lowered as `PredLow` says -/
+  predLow : ∀ f o g ks, (L.sig R).funs f o = some (g, ks, .any) → Q.ans.contains g = false →
+    predFormsB R.funs (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g = true →
+    PredLow (linkSrc E O R F) (linkGraph E O R r L Q es F) R.program (linkProgram R r L) (L.sig R) f g o ks
+  /-- the semantics decides the propositions of the equivalences that are predicates -/
+  decided : ∀ c f tps x y, sort_equality R.program c = some f → R.props.contains f = true →
+    LinkRep E O R.program f tps x → LinkRep E O R.program f tps y → PredDecided O R.program f tps x y
   /-- the equivalences that the reader doesn't read as predicates give Booleans -/
   bools : ∀ c f tps x y, sort_equality R.program c = some f → R.props.contains f = false →
     LinkRep E O R.program f tps x → LinkRep E O R.program f tps y → Inox.Quotient.BoolOn O R.program f tps x y
@@ -418,6 +427,8 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (ht
     (hA : QuotientAssumption (LinkRep E O R.program) O R.program (fieldShapes R.program)
       (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final F I
       (fun f => R.props.contains f = true))
+    (hdec : ∀ c f tps x y, sort_equality R.program c = some f → R.props.contains f = true →
+      LinkRep E O R.program f tps x → LinkRep E O R.program f tps y → PredDecided O R.program f tps x y)
     (hFc : ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e) (hFn : ∀ ps b e, L.ψ = [] → R.codes (.Lambda ps b) = false →
       ¬ F (.ClosureV ps b e))
     (hD : (∃ v, F v) → Decides O R.program) {N : Ty → Prop} (hN : FlatTys R.program N)
@@ -1002,6 +1013,11 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (ht
   have hBase : QuotBase E O R r L Q es F := {
     hyps := hHyps
     bools := fun c f tps x y hf hp hx hy => hA.bools c f tps x y hf (fun h => by rw [hp] at h; cases h) hx hy
+    predLow := fun f o g ks h hna hp => by
+      have e : linkGraph E O R r L Q es F g = G g := ansGraph_none hna
+      exact predLow_of_funCheck (funCheck_of_firstOrder hchk h) hRQ.hasQuots hp (hfn _ _ _ _ _ h).1
+        (e.trans (hfn _ _ _ _ _ h).2)
+    decided := hdec
     tys := hK
     typedKinds := hQt
     typedTys := hKt

@@ -492,6 +492,11 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
     (fun f => R.hasFns = true →
       CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program) f)
     (fun f => R.props.contains f = true)
+  /-- The semantics decides the propositions that the equivalences that the reader reads as predicates
+  give on representations. -/
+  decided : ∀ c f tps x y, sort_equality R.program c = some f → R.props.contains f = true →
+    LinkRep (cmpSorts R.program) O R.program f tps x → LinkRep (cmpSorts R.program) O R.program f tps y →
+    PredDecided O R.program f tps x y
   /-- The closures of the lambdas of the input that the query may name by codes, and which have no free
   variables, are congruent. -/
   lams : ∀ ps b, R.codes (.Lambda ps b) = true → (∀ y, occurs_free y (.Lambda ps b) = false) → ∀ tys,
@@ -553,6 +558,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
   simp only [dispatchTys, Bool.and_eq_true, List.all_eq_true] at t8
   obtain ⟨t10, t8⟩ := t8
   have hLams := (hA hHQ).lams
+  have hdec := (hA hHQ).decided
   have hA := (hA hHQ).quots
   have hlc : lamsClosed R r L = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk
@@ -582,7 +588,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
   refine quot_model off hO hRsp hL hTW hTQ hsrc hQL hq hchk hft hinst hHQ (sortsCmp_cmpSorts t2)
     (fun s hs => t3 s (List.contains_iff_mem.mp hs)) (varTys_closed tV) (fun p hp hf => by simpa [hf] using t4 p hp)
     (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN (quotTys_var tV))
-    (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA
+    (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA hdec
     (fun v h => h.2.2.1) (fun ps b e hψ hc hv => by
       rcases hv.1 with h | ⟨ps', b', e', he, h⟩
       · simp [hψ, h] at t9
