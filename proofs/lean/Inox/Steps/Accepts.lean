@@ -280,4 +280,110 @@ theorem matchers_set (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact
     (c := ⟨Matchers.matchSet, fun _ _ h => Matchers.matchSet_refines h⟩)
     (by simp [table, List.lookup]) (by simp [Matchers.matchSet, exprEq_self]))
 
+/-! ## R1–R6: `arith` and `fold`
+
+`recordedCons` names the steps that the constructors `equality`, `plus`, `minus`, `uminus` and
+`times` make (`ast/Constructors.scala`): `arith` for a term of type `Int`, and for an equality that
+becomes `true` or compares integer or Boolean literals, `fold` for the others. -/
+
+theorem ruleCheck_arith (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (t t' : Expr) :
+    ruleCheck cs ss "arith" Fs t t' = (arithCheck Fs t t' || reflCheck cs ss Fs t t') := by
+  simp [ruleCheck]
+
+theorem arith_of_arithCheck {cs : List Constructor} {ss : List ADTSort} {Fs : List Fact}
+    {t t' : Expr} (h : arithCheck Fs t t' = true) : rootCheck cs ss "arith" Fs t t' = true :=
+  rootCheck_of_ruleCheck (by rw [ruleCheck_arith, h, Bool.true_or])
+
+/-- R3: `0 + x` and `x + 0` become `x`, for integers. -/
+theorem arith_plus_zero (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (x : Expr) :
+    rootCheck cs ss "arith" Fs (.Plus (.IntegerLiteral 0) x) x = true ∧
+      rootCheck cs ss "arith" Fs (.Plus x (.IntegerLiteral 0)) x = true :=
+  ⟨arith_of_arithCheck (by simp [arithCheck, isInt, exprEq_self]),
+    arith_of_arithCheck (by simp [arithCheck, isInt, exprEq_self])⟩
+
+/-- R4: `x - 0` becomes `x`, and `0 - x` becomes `-x`, for integers. -/
+theorem arith_minus_zero (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (x : Expr) :
+    rootCheck cs ss "arith" Fs (.Minus x (.IntegerLiteral 0)) x = true ∧
+      rootCheck cs ss "arith" Fs (.Minus (.IntegerLiteral 0) x) (.UMinus x) = true :=
+  ⟨arith_of_arithCheck (by simp [arithCheck, isInt, exprEq_self]),
+    rootCheck_of_stepCheck (stepCheck_of
+      (c := ⟨Arith.intArith, fun hO _ h => Arith.intArith_refines hO h⟩)
+      (by simp [table, List.lookup]) (by simp [Arith.intArith, exprEq_self]))⟩
+
+/-- R6: `1 * x` and `x * 1` become `x`, and `0 * x` and `x * 0` become `0`, for integers. -/
+theorem arith_times (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (x : Expr) :
+    rootCheck cs ss "arith" Fs (.Times (.IntegerLiteral 1) x) x = true ∧
+      rootCheck cs ss "arith" Fs (.Times x (.IntegerLiteral 1)) x = true ∧
+      rootCheck cs ss "arith" Fs (.Times (.IntegerLiteral 0) x) (.IntegerLiteral 0) = true ∧
+      rootCheck cs ss "arith" Fs (.Times x (.IntegerLiteral 0)) (.IntegerLiteral 0) = true :=
+  ⟨arith_of_arithCheck (by simp [arithCheck, isInt, exprEq_self]),
+    arith_of_arithCheck (by simp [arithCheck, isInt, exprEq_self]),
+    arith_of_arithCheck (by simp [arithCheck, isInt]),
+    arith_of_arithCheck (by simp [arithCheck, isInt])⟩
+
+theorem arith_of_intFold {cs : List Constructor} {ss : List ADTSort} {Fs : List Fact}
+    {t t' : Expr} (h : Arith.intFold Fs t t' = true) : rootCheck cs ss "arith" Fs t t' = true :=
+  rootCheck_of_stepCheck (stepCheck_of
+    (c := ⟨Arith.intFold, fun hO _ h => Arith.intFold_refines hO h⟩)
+    (by simp [table, List.lookup]) h)
+
+/-- R5: the negation of an integer literal is the literal of its opposite (`uminus` of `0` and of
+negative literals). -/
+theorem arith_uminus_lit (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (i : Int) :
+    rootCheck cs ss "arith" Fs (.UMinus (.IntegerLiteral i)) (.IntegerLiteral (-i)) = true :=
+  arith_of_intFold (by simp [Arith.intFold, Arith.intConstEval])
+
+/-- R2: an equality of integer literals is its value. -/
+theorem arith_eq_int (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (i j : Int) :
+    rootCheck cs ss "arith" Fs (.Equals (.IntegerLiteral i) (.IntegerLiteral j))
+      (.BooleanLiteral (decide (i = j))) = true :=
+  arith_of_intFold (by simp [Arith.intFold, Arith.intConstEval])
+
+theorem litVal_bool (b : Bool) : Fold.litVal (.BooleanLiteral b) = some (.BoolV b) := rfl
+theorem litVal_string (a : List Int) : Fold.litVal (.StringLiteral a) = some (.StringV a) := rfl
+theorem litVal_char (a : Int) : Fold.litVal (.CharLiteral a) = some (.CharV a) := rfl
+theorem litVal_bv (s : Bool) (w x : Int) : Fold.litVal (.BVLiteral s w x) = some (.BVV s w x) := rfl
+
+theorem foldEq_lits {Fs : List Fact} {a b : Expr} {va vb : Value} {r : Bool}
+    (ha : Fold.litVal a = some va) (hb : Fold.litVal b = some vb) (hr : Fold.primEq va vb = some r) :
+    Fold.foldEq Fs (.Equals a b) (.BooleanLiteral r) = true := by
+  simp [Fold.foldEq, ha, hb, hr]
+
+/-- R2: an equality of Boolean literals is its value (`arith`). -/
+theorem arith_eq_bool (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (a b : Bool) :
+    rootCheck cs ss "arith" Fs (.Equals (.BooleanLiteral a) (.BooleanLiteral b))
+      (.BooleanLiteral (a == b)) = true :=
+  rootCheck_of_stepCheck (stepCheck_of
+    (c := ⟨Fold.foldEq, fun hO _ h => Fold.foldEq_refines hO h⟩)
+    (by simp [table, List.lookup])
+    (foldEq_lits (Fs := Fs) (litVal_bool a) (litVal_bool b) (by simp [Fold.primEq])))
+
+theorem fold_of_foldEq {cs : List Constructor} {ss : List ADTSort} {Fs : List Fact}
+    {t t' : Expr} (h : Fold.foldEq Fs t t' = true) : rootCheck cs ss "fold" Fs t t' = true :=
+  rootCheck_of_stepCheck (stepCheck_of
+    (c := ⟨Fold.foldEq, fun hO _ h => Fold.foldEq_refines hO h⟩)
+    (by simp [table, List.lookup]) h)
+
+/-- R2: an equality of literals of strings, characters or bit vectors is its value (`fold`). -/
+theorem fold_eq_lits (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) :
+    (∀ a b : List Int, rootCheck cs ss "fold" Fs (.Equals (.StringLiteral a) (.StringLiteral b))
+      (.BooleanLiteral (a == b)) = true) ∧
+    (∀ a b : Int, rootCheck cs ss "fold" Fs (.Equals (.CharLiteral a) (.CharLiteral b))
+      (.BooleanLiteral (a == b)) = true) ∧
+    (∀ (s t : Bool) (w v x y : Int), rootCheck cs ss "fold" Fs
+      (.Equals (.BVLiteral s w x) (.BVLiteral t v y))
+      (.BooleanLiteral (s == t && w == v && x == y)) = true) :=
+  ⟨fun a b => fold_of_foldEq (foldEq_lits (litVal_string a) (litVal_string b)
+      (by simp [Fold.primEq])),
+    fun a b => fold_of_foldEq (foldEq_lits (litVal_char a) (litVal_char b) (by simp [Fold.primEq])),
+    fun s t w v x y => fold_of_foldEq (foldEq_lits (litVal_bv s w x) (litVal_bv t v y)
+      (by simp [Fold.primEq]))⟩
+
+/-- R1: `a == a` becomes `true` for a literal, and for a variable that the facts say has a value of
+a primitive type. -/
+theorem arith_refl (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {a : Expr}
+    (ha : primShaped Fs a = true) :
+    rootCheck cs ss "arith" Fs (.Equals a a) (.BooleanLiteral true) = true :=
+  arith_of_arithCheck (by simp [arithCheck, Simplified.isTrue, exprEq_self, ha])
+
 end Inox.Steps.Accepts
