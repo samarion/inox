@@ -1511,7 +1511,7 @@ theorem polyInst_enc (hok : C.Ok) (hpo : polyOk C = true) (hfa : C.sig.funsAt = 
   simp only [hP.defs, hP.scope] at hall
   have he := Encodes.move (sigOfN_extends hfa) (encodesCheck_sound hall)
   have hs := Encodes.subst (instSub_fits hel hpo hfa hP hf hsub) false (fun h => by cases h) (fun _ => rfl) he
-    ⟨.inr hP.noQ, hP.noL.imp (fun h ks t hc _ => by simp [sigOfN, CSig.sig, h] at hc) id⟩ (Γ' := fun x => (ps.zip (ks.map (instSub C xs us).kind)).lookup x)
+    ⟨.inr hP.noQ, hP.noL.imp (fun h ks t hc _ => by simp [CSig.sig, h] at hc) id⟩ (Γ' := fun x => (ps.zip (ks.map (instSub C xs us).kind)).lookup x)
     (fun x => lookup_zip_ksub _ ps ks x)
   rw [Bool.and_false] at hs
   exact Encodes.move sigOfN_up hs
