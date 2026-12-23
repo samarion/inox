@@ -575,6 +575,28 @@ macro "bv1" a:ident : tactic => `(tactic| (
     simp only [enc]; rw [type_of]; simp [ea, encTy]))
 
 set_option maxHeartbeats 8000000 in
+/-- The encodings of types that are all `t` are all the encoding of `t`. -/
+theorem all_same_encTys {N : Names} {t : Ty} : ∀ {ts : List Ty}, all_same_type t ts = true →
+    all_same_type (encTy N t) (encTys N ts) = true
+  | [], _ => by simp [encTys, all_same_type]
+  | u :: rest, h => by
+    simp only [all_same_type, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨rfl, h2⟩ := h
+    simp [encTys, all_same_type, all_same_encTys h2]
+
+/-- The pairs that `f` maps to pairs of the types `k'` and `v'` have those types. -/
+theorem pairs_typed {N : Names} {K : EncCfg} {P P' : Program} {gt gt' : List Instance}
+    {sub sub' ctx ctx' : List Param} {k' v' : Ty}
+    : ∀ {l : List ExprPair},
+    (∀ a b, ExprPair.ExprPair a b ∈ l → type_of P' gt' sub' ctx' (enc N K P gt sub ctx a) = some k' ∧
+      type_of P' gt' sub' ctx' (enc N K P gt sub ctx b) = some v') →
+    type_of_pairs P' gt' sub' ctx' k' v' (encPairs N K P gt sub ctx l) = true
+  | [], _ => by simp [encPairs, type_of_pairs]
+  | .ExprPair a b :: l, h => by
+    obtain ⟨h1, h2⟩ := h a b (by simp)
+    simp only [encPairs, type_of_pairs, h1, h2, is_type, decide_true, Bool.and_self, Bool.true_and]
+    exact pairs_typed (fun a b hm => h a b (List.mem_cons_of_mem _ hm))
+
 theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
     (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
     (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
@@ -1012,37 +1034,66 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
       simp only [encTy] at ea
       simp only [enc]; rw [type_of]; simp [ea, hF.sel s tps sel T hT]
   | FiniteSet es base =>
-    cases es with
-    | cons _ _ => simp [anyE, gapE] at hg
-    | nil =>
-      simp [type_of, type_of_list, all_same_type] at hT; subst hT
-      have hb : bagsEq ss (eq_sorts cs ss) base = true := by simpa [anyE, anyL, litNoEq, bagsNoEq] using hq
-      refine ⟨by simp [erase, erase_erase], ?_, ?_⟩
-      · simp only [bagsEq]; exact bagsEq_erase _ (bagsEq_subst hF.subEq _ hb)
-      · simp only [enc, encL]; rw [type_of]
-        simp [type_of_list, all_same_type, erase_subst_enc, encTy]
+    simp only [type_of] at hT
+    cases hts : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es with
+    | none => simp [hts] at hT
+    | some ts =>
+      simp only [hts] at hT
+      split at hT
+      · rename_i hall
+        cases hT
+        have hq0 := hq
+        simp only [anyE, litNoEq, Bool.false_or, Bool.or_eq_false_iff, Bool.not_eq_false'] at hq0
+        have hg0 := hg
+        simp only [anyE, gapE, Bool.false_or, Bool.or_eq_false_iff] at hg0
+        have hb : bagsEq ss (eq_sorts cs ss) base = true := by simpa [bagsNoEq] using hq0.2
+        simp only [Expr.FiniteSet.sizeOf_spec] at hs
+        obtain ⟨-, -, el⟩ := IHL es (by omega) ts hts hg0.1 hq0.1
+          (fun x hx => hag x (by simp [enc, occurs_free, hx]))
+        refine ⟨by simp [erase, erase_erase], ?_, ?_⟩
+        · simp only [bagsEq]; exact bagsEq_erase _ (bagsEq_subst hF.subEq _ hb)
+        · simp only [enc]; rw [type_of]
+          simp only [el, erase_subst_enc, all_same_encTys hall, dite_true, encTy]
+      · cases hT
   | FiniteMap es d kt vt =>
-    cases es with
-    | cons _ _ => simp [anyE, gapE] at hg
-    | nil =>
-      simp only [type_of, type_of_pairs, true_and] at hT
-      cases hd : type_of (.Program fs cs ss is' eqv ft) gt sub ctx d with
-      | none => simp [hd] at hT
-      | some v =>
-        simp only [hd] at hT
-        split at hT
-        · cases hT; rename_i h
-          obtain ⟨-, rfl⟩ := h
-          obtain ⟨-, -, ed⟩ := iht d hd
-          have hb : bagsEq ss (eq_sorts cs ss) kt = true ∧ bagsEq ss (eq_sorts cs ss) vt = true := by
-            simp only [anyE, anyPairs, litNoEq, bagsNoEq, Bool.or_eq_false_iff, Bool.not_eq_false'] at hq
-            exact ⟨hq.2.1.2, hq.2.2⟩
-          refine ⟨by simp [erase, erase_erase], ?_, ?_⟩
-          · simp only [bagsEq, Bool.and_eq_true]
-            exact ⟨bagsEq_erase _ (bagsEq_subst hF.subEq _ hb.1), bagsEq_erase _ (bagsEq_subst hF.subEq _ hb.2)⟩
-          · simp only [enc, encPairs]; rw [type_of]
-            simp [ed, type_of_pairs, erase_subst_enc, encTy]
-        · cases hT
+    simp only [type_of] at hT
+    cases hd : type_of (.Program fs cs ss is' eqv ft) gt sub ctx d with
+    | none => simp [hd] at hT
+    | some v =>
+      simp only [hd] at hT
+      split at hT
+      · cases hT; rename_i h
+        obtain ⟨hpr, rfl⟩ := h
+        have hq0 := hq
+        simp only [anyE, litNoEq, Bool.false_or, Bool.or_eq_false_iff, Bool.not_eq_false'] at hq0
+        have hg0 := hg
+        simp only [anyE, gapE, Bool.false_or, Bool.or_eq_false_iff] at hg0
+        simp only [Expr.FiniteMap.sizeOf_spec] at hs
+        obtain ⟨-, -, ed⟩ := IH d (by omega) ctx _ ctx' hd hg0.1.1.2 hq0.1.1.2 hctx
+          (fun x hx => hag x (by simp [enc, occurs_free, hx]))
+        have hb : bagsEq ss (eq_sorts cs ss) kt = true ∧ bagsEq ss (eq_sorts cs ss) vt = true := by
+          exact ⟨by simpa [bagsNoEq] using hq0.1.2, by simpa [bagsNoEq] using hq0.2⟩
+        refine ⟨by simp [erase, erase_erase], ?_, ?_⟩
+        · simp only [bagsEq, Bool.and_eq_true]
+          exact ⟨bagsEq_erase _ (bagsEq_subst hF.subEq _ hb.1), bagsEq_erase _ (bagsEq_subst hF.subEq _ hb.2)⟩
+        · simp only [enc]; rw [type_of]
+          have hp' := pairs_typed (P' := .Program fs' cs' ss' is2 eqv2 ft2) (gt' := gt')
+              (sub' := encParams N sub) (ctx' := ctx')
+              (k' := encTy N (erase (subst_type sub kt))) (v' := encTy N (erase (subst_type sub vt)))
+              (fun a b hm => by
+            obtain ⟨ha, hb'⟩ := pairs_mem hpr hm
+            obtain ⟨ga, gb⟩ := anyPairs_mem hg0.1.1.1 hm
+            obtain ⟨qa, qb⟩ := anyPairs_mem hq0.1.1.1 hm
+            have hsz := sizeOf_pair_mem hm
+            have hfa : ∀ z, occurs_free_entries z (encPairs N K (.Program fs cs ss is' eqv ft) gt sub ctx es) =
+                true → ctx_type ctx' z = ctx_type (encParams N ctx) z :=
+              fun z hz => hag z (by simp [enc, occurs_free, hz])
+            exact ⟨(IH a (by omega) ctx _ ctx' (is_type_inv ha) ga qa hctx
+                (fun z hz => hfa z (occurs_encPairs ctx hm (.inl hz)))).2.2,
+              (IH b (by omega) ctx _ ctx' (is_type_inv hb') gb qb hctx
+                (fun z hz => hfa z (occurs_encPairs ctx hm (.inr hz)))).2.2⟩)
+          simp [ed, hp', erase_subst_enc, encTy]
+      · cases hT
   | SetAdd a b =>
     simp only [type_of] at hT
     cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
