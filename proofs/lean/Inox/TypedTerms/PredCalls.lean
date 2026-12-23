@@ -276,9 +276,9 @@ end Sound
 
 /-- What `linkPredCalls` gives of the predicates of the input that hold has values, in the models that
 agree with the evaluation. -/
-theorem linkPredCalls_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+theorem linkPredCalls_ok [FunTyping] [ByResults] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} {L : Link}
-    (hTW : O.TypingWF R.program) (hty : LogosTyping) (hsrc : sourceCheck r = true)
+    [PerLink O R L] (hTW : O.TypingWF R.program) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel} (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -294,7 +294,7 @@ theorem linkPredCalls_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hR
   rw [hc]
   exact predCalls_eval (c := linkPred R r (L.accepted R r)) hO hTW hty hS hFo hP
     (fun m => call_ty' hO hty hS hP m) hL.truth
-    (atomsOk_link hO hTW (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => rfl) fun _ T _ hT hf ht => codeTy_of_typed (by
+    (atomsOk_link hO hTW (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => by rw [codesT_plain]) fun _ T _ hT hf ht => codeTy_of_typed (by
       rcases accepted_cases L R r with h | h <;> rw [h] at hT <;> exact hT) hf ht)
     (holdsEval_program hO hRsp hTW) hw hM.1 hM.2.2
 

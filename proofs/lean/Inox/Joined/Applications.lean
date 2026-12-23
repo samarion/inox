@@ -6970,7 +6970,7 @@ theorem argOfs_plainTy {O : Oracle} {R : InputRead} {T U : Ty} {Ts : List Ty} {x
 
 /-- Values of the kinds of the parameters of a function that applies function values are arguments of
 those of its type. -/
-theorem appArgs_link {O : Oracle} (hO : O.SoundRest) {R : InputRead} {r : TermSteps} {L : Link}
+theorem appArgs_link {O : Oracle} (hO : O.SoundRest) {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L]
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
     (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true)
@@ -6987,7 +6987,7 @@ theorem appArgs_link {O : Oracle} (hO : O.SoundRest) {R : InputRead} {r : TermSt
     exact hk'.1.symm
   subst hks
   exact argsOfClo_of hO hp
-    (args_of_argT (args_of_has_fn hS (cloSorts_spec hψ (cloSorts_ok L R)) hgt hTs hvs).2)
+    (args_of_argT (args_of_has_fn hS (cloSorts_spec hψ (cloSorts_ok L R)) hgt hTs (argTys_per (O := O) hT) hvs).2)
 
 /-- The graph of the link answers the constants of the uninterpreted functions so. -/
 theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
@@ -13877,7 +13877,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   have hCgW : WitsOk O R.program (L.wits R) (L.sig R).kinds (CodeTy O R L) := by
     refine ⟨fun U g hk vars v ht => ?_, fun U k hk vars v ht =>
       witEl_has (cd := cd) hO hTW hdm hC hk ht, fun s tps i hd hcl vars v ht =>
-      has_cd_mono CodeTyE.codeTy (witDK_of_has_type hO hTW hψ hd hcl ht).1⟩
+      has_cd_mono CodeTyE.codeTy (fun _ h => h) (witDK_of_has_type hO hTW hψ hd hcl ht).1⟩
     obtain ⟨hs, -, g', hg', hf⟩ := witFnKind_shape hk
     cases hg'
     obtain ⟨Ts, W, happ, he, hP, -⟩ := witGraph_wg hf

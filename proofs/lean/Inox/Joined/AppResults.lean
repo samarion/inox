@@ -157,7 +157,8 @@ def appOpenAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig
     List (List SmtTerm × TRef) :=
   if ws.isEmpty then [] else
   appStepWith R r L A
-    (openAlts (appBuild R r L V Y A) R.total (linkKindTo R r L) (linkSame R r L) known ws t.tenv false t.ctx ps) t U dep
+    (openAlts (appBuild R r L V Y A) R.total (linkKindTo R r L) (linkSame R r L) known ws t.tenv U false []
+      t.ctx ps) t U dep
 
 /-- The typings of the applications `A` of the function value of the term `t`, where the terms
 `known` hold values of their types and `ws` are the arguments where function values aren't of their
@@ -573,8 +574,10 @@ theorem appStepWith_okAt [ByResults] [PerLink O R L] (hO : O.Sound) (hTW : O.Typ
           Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) ∧
           VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs ws
             (linkCT O (linkCd O R.program) R L) ∧
-          CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-            (linkCT O (linkCd O R.program) R L) M t.tenv ctx' (bindArgs ps vs bs))
+          ∃ bs', CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+              (linkCT O (linkCd O R.program) R L) M t.tenv ctx' bs' ∧
+            (∀ z ∈ fvT U, lookup_var (bindArgs ps vs bs) z = lookup_var bs' z) ∧
+            ∀ q, W (.Env t.tenv (bindArgs ps vs bs)) U q → W (.Env t.tenv bs') U q)
     (hres : ∀ s n g ks k, appHead (dataOf r) s n t.k = some g → (L.sig R).apps g = some (ks, k) →
       Has (L.sig R).kinds (CodeTy O R L) t.k v → ∀ vs ctx', Q vs ctx' →
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → ∀ m q,
@@ -628,20 +631,20 @@ theorem appStepWith_okAt [ByResults] [PerLink O R L] (hO : O.Sound) (hTW : O.Typ
     simp only [List.map_cons, List.cons.injEq] at hus'
     exact ⟨vs1, hvs1, hus'.2⟩
   rcases halts _ _ _ _ _ _ hws0 hus0
-    hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩
+    hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, bs', hctx', ha', hWb⟩
   · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
   refine .inr ?_
   obtain ⟨n, v', w', hv', hev, hw', hvk'⟩ :=
     app_value hO hty hS hP hL hM.1 has hps hcall hg hgk (hz ▸ hzv) hwA0 hvh hvk hus hws hvh' hvks
   obtain ⟨hres', hW⟩ := hres _ _ _ _ _ hg hgk hvh vs ctx' hvs hvh' n v' hv'
-  refine ⟨if dep then bindArgs ps vs bs else bs, ?_, v', w', ⟨hac ▸ hev, hw', ⟨hres', vk_all hvk'⟩, hvk'⟩, hW⟩
   cases dep
-  · exact hctx
-  · exact hctx'
+  · exact ⟨bs, hctx, v', w', ⟨hac ▸ hev, hw', ⟨hres', vk_all hvk'⟩, hvk'⟩, hW⟩
+  · exact ⟨bs', hctx', v', w', ⟨hac ▸ hev, hw',
+      ⟨(has_type_agree hTW ha').symm.trans hres', vk_all hvk'⟩, hvk'⟩, hWb _ hW⟩
 
 /-- The typings that `appStepAt` gives of a term `t` hold where the term holds a value `v` of its type,
 and where the results of `v` at arguments of the types of the parameters `ps` are of the type `U`. -/
-theorem appStepAt_okAt (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+theorem appStepAt_okAt [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
@@ -680,11 +683,13 @@ theorem appStepAt_okAt (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
       (linkBuild_key (r := r) (V := V) hO hTW codesT_plain hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY
   exact appStepWith_okAt hO hTW hty hsrc hP hL hM hA hctx ht
     (Q := fun vs _ => ParamsTyped O R.program (.Env t.tenv bs) vs ps)
-    (fun _ _ _ _ _ _ hws0 hus0 hm => argAlts_ok (c := appBuild R r L V Y A) hO hTW (fkOf_ok false _) hpr
+    (fun _ _ _ _ _ _ hws0 hus0 hm => (argAlts_ok (c := appBuild R r L V Y A) hO hTW (fkOf_ok false _) hpr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hit)
       (linkApps_ok hO hRsp hTW hty hsrc hP hL hM hA)
       (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-      (linkKindTo_ok (r := r) codesT_plain hO hTW) hk hctx hws0 hus0 hm)
+      (linkKindTo_ok (r := r) codesT_plain hO hTW) hk hctx hws0 hus0 hm).imp_right
+        fun ⟨vs, ws, h1, h2, h3, h4, h5, h6⟩ =>
+          ⟨vs, ws, h1, h2, h3, h4, h5, _, h6, fun _ _ => rfl, fun _ h => h⟩)
     fun s n g ks k hg hgk hh vs _ hvs => hres s n g ks k hg hgk hh vs hvs
 
 /-- `appStepAt_okAt`, of the types of the results only. -/
@@ -781,11 +786,14 @@ theorem appOpenAt_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respec
   · exact fun _ _ h => absurd h List.not_mem_nil
   exact (appStepWith_okAt hO hTW hty hsrc hP hL hM hA hctx ht (ps := ps) (W := fun _ _ _ => True)
     (Q := fun vs _ => ParamsOpen O R.program (.Env t.tenv bs) vs ps)
-    (fun _ _ _ _ _ _ hws0 hus0 hm => openAlts_ok (c := appBuild R r L V Y A) hO hTW (fkOf_ok false _) hpr
+    (fun _ _ _ _ _ _ hws0 hus0 hm => (openAlts_ok (c := appBuild R r L V Y A) hO hTW (fkOf_ok false _) hpr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hit)
       (linkApps_ok hO hRsp hTW hty hsrc hP hL hM hA)
-      (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-      (linkKindTo_ok (r := r) codesT_plain hO hTW) hk (linkSame_ok hO hTW hD hL.typed) hws hctx hws0 hus0 hm)
+      (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb hD (ownNames_plain codesT_plain)
+      (fun _ => trivial) (linkKindTo_ok (r := r) codesT_plain hO hTW) hk (linkSame_ok hO hTW hD hL.typed) hws
+      hctx (fun _ _ => rfl) hws0 hus0 hm).imp_right
+        fun ⟨vs, ws, h1, h2, h3, h4, h5, bs1, h6, h7⟩ =>
+          ⟨vs, ws, h1, h2, h3, h4, h5, bs1, h6, h7, fun _ _ => trivial⟩)
     fun _ _ _ _ _ _ _ _ _ _ hvs _ _ _ ha =>
       ⟨has_type_result_open hO hTW hparts ht.2.2.1.1 hvs ha, trivial⟩).hold
 
@@ -974,7 +982,7 @@ theorem givenStep_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respec
     .agree (.result hr hT hargs ha) fun z _ => hl z⟩
 
 /-- The typings of `givenAll` hold. -/
-theorem givenAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+theorem givenAll_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)

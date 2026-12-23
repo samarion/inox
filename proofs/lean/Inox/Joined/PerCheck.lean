@@ -306,9 +306,9 @@ theorem clo_valued {Q : List (Id × Ty) → Parts} (htot : (fnSpec O P).tot)
     (hxy : PerL (fnSpec O P) (lamTys σ ps) xs ys) :
     ∃ n r, apply O P true n (.ClosureV ps b (.Env tys vs)) xs = .Ok r := by
   have hlen : (param_ids ps).length = (lamTys σ ps).length := by
-    simp [erase_all_len, Inox.Typing.param_ids_length', Inox.QEquiv.param_types_length]
+    simp [lamTys, erase_all_len, Inox.Typing.param_ids_length', Inox.QEquiv.param_types_length]
   have hR : TRLp (fnSpec O P) (erase_all (lamTys σ ps)) xs ys := by
-    rw [erase_all_erase_all]; exact (trlq_iff_per hTs _ _).2 hxy
+    rw [lamTys, erase_all_erase_all]; exact (trlq_iff_per hTs _ _).2 hxy
   obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hlen.trans (tcvl_length (perL_tcvl hxy)))
   obtain ⟨bs', -, hE'⟩ := tenv_bind (Ts := lamTys σ ps) hE hR hbs
   obtain ⟨v, ⟨m, hm⟩, -⟩ := valued_sound (evalOk_of_sound hO) hGT (rich_per htot hQ) _ _ hag _ _ b _ hv
@@ -386,7 +386,7 @@ theorem levels_cut (hA : AdmitsSame O P GT) {N : Nat}
   · obtain ⟨-, h⟩ := hl h
     obtain ⟨⟨⟨h1, h2⟩, -⟩, -⟩ := hlam h hU
     have he : erase (.FunctionType (lamTys σ ps) (erase U)) = .FunctionType (lamTys σ ps) (erase U) := by
-      simp only [erase, erase_all_erase_all, erase_erase]
+      simp only [lamTys, erase, erase_all_erase_all, erase_erase]
     have ht : TCV O P (.FunctionType (lamTys σ ps) (erase U)) (.ClosureV ps b (.Env tys vs)) :=
       .clo GT hGT σ Γ hU hB (ctxV_of_tenvp hE) hag
     refine ⟨he, by simp only [perTy, h1, h2, Bool.and_self], ?_, ht⟩

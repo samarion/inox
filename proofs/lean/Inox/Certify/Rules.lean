@@ -794,6 +794,85 @@ theorem congClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
       Inox.Fresh.eval_eq_self]
     rfl
 
+/-- The comparison `t` with `b` in the place of the side `a`. -/
+def cmpAt (a b : SmtTerm) : SmtTerm → Option SmtTerm
+  | .lt x y => if smtBEq.beq x a then some (.lt b y) else if smtBEq.beq y a then some (.lt x b) else none
+  | .leq x y => if smtBEq.beq x a then some (.leq b y) else if smtBEq.beq y a then some (.leq x b) else none
+  | .gt x y => if smtBEq.beq x a then some (.gt b y) else if smtBEq.beq y a then some (.gt x b) else none
+  | .geq x y => if smtBEq.beq x a then some (.geq b y) else if smtBEq.beq y a then some (.geq x b) else none
+  | _ => none
+
+theorem cmpAt_eval {M : SmtModel} {a b : SmtTerm}
+    (h : __smtx_model_eval M a = __smtx_model_eval M b) {t u : SmtTerm} (hu : cmpAt a b t = some u) :
+    __smtx_model_eval M t = __smtx_model_eval M u := by
+  unfold cmpAt at hu
+  split at hu
+  all_goals
+    first
+    | cases hu
+    | split at hu
+      · next e =>
+        cases hu
+        cases (smtBEq_iff _ _).mp e
+        simp only [__smtx_model_eval, h]
+      split at hu
+      · next e =>
+        cases hu
+        cases (smtBEq_iff _ _).mp e
+        simp only [__smtx_model_eval, h]
+      · cases hu
+
+/-- The atoms of a clause. -/
+def clauseAtoms : SmtTerm → List SmtTerm
+  | .or a b | .and a b | .imp a b => clauseAtoms a ++ clauseAtoms b
+  | .not a => clauseAtoms a
+  | t => [t]
+
+/-- The comparisons in the clauses `C` of an application are those of the term that an equation of `C`
+says it equals, where the equation holds. -/
+def cmpClauses (C : List SmtTerm) : List SmtTerm :=
+  let as := (C.flatMap clauseAtoms).eraseDups
+  let cs := as.filter fun
+    | .lt .. | .leq .. | .gt .. | .geq .. => true
+    | _ => false
+  as.flatMap fun
+    | .eq a b => match a with
+      | .Apply _ _ =>
+        if __smtx_typeof a ≠ .RegLan ∧ __smtx_typeof a ≠ .None then
+          cs.filterMap fun t => (cmpAt a b t).map fun u => .imp (.eq a b) (.eq t u)
+        else []
+      | _ => []
+    | _ => []
+
+theorem cmpClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (C : List SmtTerm) :
+    ∀ c ∈ cmpClauses C, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨k, -, hc⟩ := List.mem_flatMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next a b =>
+  split at hc
+  swap
+  · cases hc
+  split at hc
+  swap
+  · cases hc
+  next ha =>
+  obtain ⟨t, -, hc⟩ := List.mem_filterMap.mp hc
+  obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp hc
+  rw [__smtx_model_eval, __smtx_model_eval, __smtx_model_eval]
+  obtain ⟨e, he⟩ := eval_eq_bool' (__smtx_model_eval M (.Apply _ _)) (__smtx_model_eval M b)
+  cases e with
+  | false =>
+    obtain ⟨e', he'⟩ := eval_eq_bool' (__smtx_model_eval M t) (__smtx_model_eval M u)
+    rw [he, he']
+    cases e' <;> rfl
+  | true =>
+    rw [he, cmpAt_eval (Inox.TypedTerms.eval_eq_of_def hty hw ha.1 ha.2 he) hu,
+      Inox.Fresh.eval_eq_self]
+    rfl
+
 /-- The instances of `altInstClauses` hold where the query does. -/
 theorem altInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound)
     (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
@@ -1196,11 +1275,12 @@ def coveredITExt (r : TermSteps) (Rf : List Refinement) (typed : Bool)
 
 /-- The instances of the quantifiers that the query assumes (`altInstClauses`, `failInstClauses`) at the
 function values of `witsOf`: such a function value is of its type or the certificate names arguments
-where it isn't, and the first case needs the instance. -/
-def witInsts (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+where it isn't, and the first case needs the instance. The clauses `X` say what the applications to
+these arguments are, and `cmpClauses` compares them. -/
+def witInsts (R : InputRead) (r : TermSteps) (L : Link) (X : List SmtTerm) : List SmtTerm :=
   let ks := ((witsOf R r L).map (·.t.z)).eraseDups
   if ks.isEmpty then [] else
-  altInstClauses r (teOf R r L) ks ++ failInstClauses r (teOf R r L) ks
+  altInstClauses r (teOf R r L) ks ++ (failInstClauses r (teOf R r L) ks ++ cmpClauses X)
 
 /-- The clauses that hold in the intended models of the query, whatever the facts: the typings of its
 variables, of its lambdas and of the applications of function values that have values
@@ -1225,14 +1305,16 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let B := codeFailTerms r L V ((lamTab R r L).run.map (·.code))
   let ws := witsOf R r L
   let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L) (defClauses r J J)
-  withSel <| typedAppsX R r L J B ws gs ++
+  let T := typedAppsX R r L J B ws gs
+  let F := codeFailClauses R r L V J (lamTab R r L).run
+  withSel <| T ++
     ((E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
       (typsX (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
-        (codeFailClauses R r L V J (lamTab R r L).run ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
+        (F ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r (teOf R r L) ++
-      (witInsts R r L ++ codeArgClauses R r L J gs ws)))
+      (witInsts R r L (T ++ F) ++ codeArgClauses R r L J gs ws)))
 
 theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     teOf { R with interps := is } r L = teOf R r L := by
@@ -2162,7 +2244,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       · cases hc
       exact (List.mem_append.mp hc).elim
         (altInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx (hBt M hM hsat) _ c)
-        (failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx (hBt M hM hsat) hCl _ c)
+        fun hc => (List.mem_append.mp hc).elim
+          (failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx (hBt M hM hsat) hCl _ c)
+          (cmpClauses_hold hty hsat.1 _ c)
     rcases List.mem_append.mp hc with hc | hc
     · exact typedAppsX_hold hO hRsp hTW hty hsrc hP hTysG hTr hM.1 hsat (hVls M hM hsat.1) hJ hBs hK hgs c hc
     rcases List.mem_append.mp hc with hc | hc
