@@ -479,30 +479,45 @@ It proves that
 
 A step may rewrite the body of a function value that a term passes to a call, a
 constructor or a let, as in `twice(\y. y + 0, x)`. The function value before the
-step and the one after are then different closures, which only have the same
-results. What the call gives for them is the same because a type-checked closure
-takes arguments that are the same to results that are (`same_results` in
-[`Joined/SameTcv.lean`](../Inox/Joined/SameTcv.lean), the congruence that
-`semantics.md` asks of the values of function types).
+step and the one after are then different closures, whose bodies differ by a step.
+What the call gives for them differs at most by such closures again: the
+evaluation after the step follows the one before it, operation by operation, with
+values that are related in this way (`VR`). This holds at all types, also for
+sets, bags and maps of function values and for datatypes with an equality of
+their own, because the terms type check, and evaluation doesn't compare function
+values (sets and bags keep all those that are added to them).
 
-- [`Joined/ArgSteps.lean`](../Inox/Joined/ArgSteps.lean) proves this for every
-  form of expression: lambdas, lets, conditionals, connectives, and all operations
-  that evaluate their operands first (`sameVal_strict`).
 - [`Joined/StepIn.lean`](../Inox/Joined/StepIn.lean) takes a step at any position
-  of a term (`stepIn`). It type checks the operands on the way to it.
+  of a term (`stepIn`), with the types of the variables and the conditions there.
+- [`Joined/SimVal.lean`](../Inox/Joined/SimVal.lean) relates the values, and
+  `SimEval.lean`, `SimOps.lean`, `SimOpsN.lean` and `SimView.lean` follow equality,
+  applications and all operations.
+- [`Joined/SimStep.lean`](../Inox/Joined/SimStep.lean) proves it of all terms
+  (`run_step`): where the term before the step has a value, the one after has a
+  related one, and, if the step keeps this at its own position, where the term
+  before gets stuck, the one after does.
 - `StepCtx.lean` starts from the constraint: it keeps the types of the variables
   under its connectives, quantifiers and lets, and takes the step in the Boolean
-  term that it reaches (`stepC`, `stepC_refines`). The step must hold in both
-  directions there (`twoWays`): the rule says so, the step back holds too, or the
-  term that it rewrites always has a value (`valued`).
-- [`Joined/StepTypes.lean`](../Inox/Joined/StepTypes.lean) says which types the
-  operands on the way may have (`stepTy`): first-order types, tuples, functions of
-  parameters of any types, and datatypes, also recursive ones with fields of
-  function types. Sets, bags and maps of function values, and datatypes with an
-  equality of their own, aren't included.
+  term that it reaches (`stepC`, `stepC_refines`). The rule keeps the value of the
+  term that it rewrites (`oneWay`), this term type checks, and so does the Boolean
+  term after the step.
 
-The facts of the path to the step (`holds`) aren't known inside of the term, only
-those of the types of the variables. Where functions are partial, the body of a
+Where functions are partial, the instances of a quantifier that get stuck don't
+count, so a step in its body must keep them, unless there are none (`unstuck`).
+The step then also keeps what gets stuck at its own position (`stepRoot`): its
+rule gives the same results in both directions (`revCheck`), the term that it
+rewrites never gets stuck (`noStuck`, `valued`), or the result keeps what may get
+stuck in it (`keepsStuck`). Instances that diverge need nothing: they are neither
+instances that hold nor ones that fail, before the step, so the constraint has no
+value to keep.
+
+The step may use the conditions of the conditionals, assumptions, implications,
+conjunctions and disjunctions around it, and the values that the lets around it
+bind, those inside of the term (`PathH`, `dropPath`) and those outside of it. The
+rule `logic` takes the ones from outside of a let or a lambda only where they say
+something of the atoms of the step, directly or through other conditions
+(`outerFacts` in [`Simplified.lean`](../Inox/Simplified.lean)), as its cost is
+exponential in the atoms. Where functions are partial, the body of a
 quantifier that isn't a proposition must be one that never gets stuck
 (`unstuck`), because a step in an argument may turn a body that gets stuck into
 one that diverges.
@@ -1661,13 +1676,17 @@ that say so (`typsX`, `typsX_hold`,
 domain of a quantifier over such a refinement, and has the instances at them. The same conditions
 type the arguments of uninterpreted functions and of function values (`appBuild`,
 [`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)), along with the typings that the
-typing symbols of the query give (`symRefs`).
+typing symbols of the query give (`knownRefs`): of the terms of the types without functions (`symRefs`),
+and of the tuples, sets and maps that hold function values, where the term is known to hold a value of
+the type without refinements (`deepRefs`,
+[`Joined/DeepRefs.lean`](../Inox/Joined/DeepRefs.lean)).
 
 The constant maps of the query are calls of a function that the checker declares, as Logos doesn't
 read them, and the steps of a proof that select from one are steps that it trusts. The equations of
 these selections with the values of the maps hold where the graph answers the calls with the constant
 maps, and the checker takes them as clauses (`constSelects`,
-[`Joined/ConstSelect.lean`](../Inox/Joined/ConstSelect.lean)).
+[`Joined/ConstSelect.lean`](../Inox/Joined/ConstSelect.lean)). Where the value of the map may not be one of
+Inox, as for some maps of reals and of function values, the clause has the condition of `valT_ok`.
 
 The values that `admissible` admits at a type are exactly the values of type-checked closures at
 the type without refinements (`admissible_iff_tcv`,
@@ -1742,9 +1761,8 @@ the types that are lowered to datatypes of the query (`Link.upTy`), and at refin
 such types. It doesn't at the types of maps, nor at refinements of sets, whose values may have
 elements that no value of the query has.
 
-The value of a term of the query is a value of the input for most types, but a real of a model needs
-not be a fraction. A clause for a term of a type with reals needs one of the typings that the checker
-knows already, as those of the variables and of the results of calls (`knownAlts`, `atAlts`).
+Where `valT_ok` says nothing of a term, a clause for it needs one of the typings that the checker knows
+already, as those of the results of calls (`knownAlts`, `atAlts`).
 
 A type of function values over integers and Booleans may refine its parameters and its result, as
 `(x: {x | x > 0}) => {r | r > x}` does. A function value of the type without refinements is of it unless,

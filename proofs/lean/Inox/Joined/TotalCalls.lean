@@ -260,7 +260,8 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (totalApps R r L C J) := by
   have hall := typedAll_ok hO hRsp hTW hty hsrc hK hP hG hL hV hM hsat hit hVals hJ (B := []) (ls := []) (ws := [])
     (fun _ h => absurd h List.not_mem_nil) (fun _ h => absurd h List.not_mem_nil)
-    (fun _ h => absurd h List.not_mem_nil) (E := []) (fun _ h => absurd h List.not_mem_nil)
+    (fun _ h => absurd h List.not_mem_nil) (es := []) (fun _ h => absurd h List.not_mem_nil)
+    (E := []) (fun _ h => absurd h List.not_mem_nil)
   have hk : RefsHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M ((typedAll R r L J [] [] []).filterMap fun (G, t) =>
         if G.isEmpty then some t else none) := by

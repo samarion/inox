@@ -1033,7 +1033,9 @@ def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.fou
 /-- The names that Logos reads the symbols `ss` of the session with, after the declarations of
 the certificate `checked`, as the equations are read: a constructor or a selector by its position in its datatype
 (`ctorName`, `fieldName`), and a constant as what Logos reads it as, in an `assume` of its
-equality with itself. A symbol that Logos doesn't read is left out. -/
+equality with itself. A symbol that Logos doesn't read is left out, as are those that nothing
+declares, such as the parameters of the functions of the sources: Logos would read no name with
+one of them. -/
 def logosNames (checked : Checked) (ss : List String) : List (String × Id) :=
   let ofData : List (String × Id) := (allDeclarations checked).flatMap fun
     | .expr [.atom "declare-datatypes", .expr sorts, .expr bodies] =>
@@ -1047,7 +1049,9 @@ def logosNames (checked : Checked) (ss : List String) : List (String × Id) :=
           | _ => []
         | _ => []
     | _ => []
-  let consts := ss.filter fun x => !ofData.any (·.1 == x)
+  let declared : Std.HashSet String := Std.HashSet.ofList <|
+    (allDeclarations checked).flatMap fun c => (declaredNames c).getD []
+  let consts := ss.filter fun x => declared.contains x && !ofData.any (·.1 == x)
   ofData ++ (namedTerms checked consts).filterMap fun (x, t) => match back [] {} (__eo_to_smt t) with
     | .Equals (.Variable y) _ => some (x, y)
     | .Equals (.FunctionInvocation y _ []) _ => some (x, y)
@@ -2380,6 +2384,50 @@ and maps, and with the types of results that are lowered along them. -/
 def Link.ds (L : Link) (R : InputRead) : Insts :=
   { L.ins R with has := L.elemData R, rich := L.richAt R, low := L.lowK R }
 
+mutual
+/-- The kind says what its values are lowered to, also inside tuples, sets and maps: none is `.any`. -/
+def knownK : LK → Bool
+  | .any => false
+  | .tuple ks | .tupd _ ks => knownKs ks
+  | .mset _ k => knownK k
+  | .mmap _ _ a b => knownK a && knownK b
+  | _ => true
+/-- `knownK` of each kind. -/
+def knownKs : List LK → Bool
+  | [] => true
+  | k :: ks => knownK k && knownKs ks
+end
+
+mutual
+/-- The values of the type hold function values inside tuples, sets or maps, or are some. -/
+def fnInside : Ty → Bool
+  | .FunctionType _ _ | .PiType _ _ => true
+  | .RefinementType _ T _ => fnInside T
+  | .TupleType Ts => fnInsides Ts
+  | .SetType A => fnInside A
+  | .MapType A B => fnInside A || fnInside B
+  | _ => false
+/-- `fnInside` of one of the types. -/
+def fnInsides : List Ty → Bool
+  | [] => false
+  | T :: Ts => fnInside T || fnInsides Ts
+end
+
+/-- `instKinds`, where the parameters and the result with function values inside tuples, sets or maps
+are of the kinds of their types, at the instance, with the codes of these (`argK`). -/
+def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : List LK × LK :=
+  let (ks, k) := L.instKinds R f ks k
+  match lookup_fun R.funs (L.fn f) with
+  | .Ok (.FunDef _ tps _ pts ret _) =>
+    if ks.length != pts.length then (ks, k) else
+    let σ := fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a
+    let atTy : LK → Ty → LK := fun k T =>
+      if knownK k || !fnInside T then k else
+      let k' := argK L.τ (L.ds R) (L.cg R) (esubst σ T)
+      if knownK k' then k' else k
+    ((ks.zip pts).map fun (k, T) => atTy k T, atTy k ret)
+  | _ => (ks, k)
+
 theorem lowK_coll {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).lowOf T = some k) :
     collFn L.μ R.fo T = true := by
   have h := (Insts.lowOf_low h).1
@@ -2970,7 +3018,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   funs f o := match L.nameAt f o with
     | some h => match L.φ.lookup h, R.sigs.lookup f with
       | some g, some (ks, k) =>
-      some (g, (L.fpKinds h (L.instKinds R h ks k).1, (L.instKinds R h ks k).2))
+      some (g, (L.fpKinds h (L.kindsAt R h ks k).1, (L.kindsAt R h ks k).2))
       | _, _ => none
     | none => none
   merges g kk := L.mg.any fun m => m.g == g && Inox.Lowered.mergeKeyMatch m.keyTy kk
@@ -3045,7 +3093,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   rfuns f o := match L.nameAt f o with
     | some h => match L.rf.contains h, L.φ.lookup h, R.sigs.lookup f with
       | true, some g, some (ks, k) =>
-      some (g, (L.fpKinds h (L.instKinds R h ks k).1, (L.instKinds R h ks k).2))
+      some (g, (L.fpKinds h (L.kindsAt R h ks k).1, (L.kindsAt R h ks k).2))
       | _, _, _ => none
     | none => none
   held := heldSet R.funs
