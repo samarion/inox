@@ -5234,7 +5234,7 @@ def readInputKinds (certificate : Sexp) :
     (undeclaredSorts t symbols definitions unints (constraints ++ encs.map (·.2))).map fun a =>
       (a, "usort", []) }
   let c : Ctx := ⟨t, "Int", true, []⟩
-  let fs := funsOf t true "Int" definitions (several := true)
+  let fs := funsOf t true "Int" definitions (several := true) (collections := true)
   let sorts := Inox.Input.sortsOf t true "Int" definitions
   -- the invariants of the datatypes: the datatype, the parameter and the body
   let invs := definitions.filterMap fun
@@ -5280,6 +5280,7 @@ def readInputKinds (certificate : Sexp) :
     | none, .expr (.atom "->" :: _) => some .any
     | none, .expr [.atom "Set", _] | none, .expr [.atom "Array", _, _] =>
       some (if setKinds then collOf B s else .any)
+    | none, .expr [.atom "Bag", _] => some .any
     | none, .expr (.atom "Tuple" :: xs@(_ :: _)) =>
       -- a tuple of integers, Booleans, reals and values of datatypes has the kinds of its
       -- components, and so has a tuple of these
