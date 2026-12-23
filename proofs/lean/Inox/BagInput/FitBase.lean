@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Inox.BagInput.Fit
 import Inox.Refined
+import Inox.EncodesMove
 
 /-!
 # The elements of bags of the encoder of a coverage
@@ -84,11 +85,6 @@ theorem kindsBelow_map {n : Nat} (f : Kind → Kind) :
 section Move
 variable {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
   {ta : Id → List Ty → Bool}
-
-/-- The signature `S` with the kinds of elements `ek` and the functions `fa`, `ta`. -/
-abbrev _root_.Inox.Encoded.Sig.withElems (S : Sig) (ek : Nat → Kind) (fa : Id → List Ty → Option (List Kind × Kind))
-    (ta : Id → List Ty → Bool) : Sig :=
-  { S with elemKind := ek, funsAt := fa, totalAt := ta }
 
 /-- The types of elements of `ElemOf` at kinds below `n` carry over to a signature with other
 elements, where the elements below `n` are the same. -/
