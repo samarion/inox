@@ -66,7 +66,7 @@ give the values of a quotient as the solver's clauses say (`quotClasses_ok`,
 (`no_input_solution_quotients`, `Certify/QuotCheck.lean`), and `certify_sound` assumes what the solver does
 of the quotients (`InputRead.QuotientsAssumed`) only of inputs that have some.
 
-The checks reject inputs that select the field of a representation outside a function that only
+The checks take quotients with type parameters, and quotients inside datatypes. They reject inputs that select the field of a representation outside a function that only
 reads it, representations that hold values of other quotients, and variables of quotients inside
 sets, maps and function values.
 

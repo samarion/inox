@@ -117,13 +117,17 @@ sets and maps for the parameters and the results of its functions, and also thos
 of the instances of datatypes with type parameters. -/
 def kindReadings : List (Bool × Bool) := [(true, false), (true, true)]
 
+/-- The input `R0` with the kinds of the other readings, where they are read. -/
+def kindInputs (R0 : InputRead) (sigsAt : SigsAt) : List InputRead :=
+  kindReadings.filterMap fun (sk, gd) => match sigsAt sk gd with
+    | .ok sigs => some { R0 with sigs, reading := (sk, gd) }
+    | .error _ => none
+
 /-- The readings of the input: the default one, `R0`, it with the steps of its simplifications
 as they are written, `plain`, and it with the kinds of the others where they are read. -/
 def inputReadings (R0 : InputRead) (sigsAt : SigsAt) (plain : List (Expr × List Simplified.Step)) :
     List InputRead :=
-  R0 :: { R0 with simps := plain } :: kindReadings.filterMap fun (sk, gd) => match sigsAt sk gd with
-    | .ok sigs => some { R0 with sigs, reading := (sk, gd) }
-    | .error _ => none
+  R0 :: { R0 with simps := plain } :: kindInputs R0 sigsAt
 
 /-! ## The arms -/
 
@@ -257,26 +261,31 @@ def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   { fns with codeFails := fns.codeFails ++ gs.filterMap fun g =>
       (names.lookup g).map fun y => (y.toList.map Char.toNat, y.toList.map Char.toNat) }
 
-/-- The arm of an input with quotients (`no_input_solution_quotients`): the certificate is read with the
-classes of the constructions of quotients (`quotientRead`), and linked with the input by the class
+/-- The arm of the reading `R` of an input with quotients and of the steps `r`, linked by the class
 functions of the quotients (`Link.withQuots`). Each fact holds in the intended model of the steps, by the
 rules or the clauses of the solver about quotients, where the solver's assumption of the quotients
-holds. -/
+holds (`no_input_solution_quotients`). -/
+def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+    Option String :=
+  match (Link.choose certificate checked R r).withQuots R r with
+  | some (L, es) => match L.quots with
+    | some Q => arm ((choicesOf R r L).any fun r' =>
+        quotCheck R r' L Q es (quotClauses R r' L (quotClasses R r' L Q es)))
+        "the input has no solution, where the equivalences of its quotients are congruences"
+    | none => none
+  | none => none
+
+/-- The arms of an input with quotients, over the readings of the kinds of its functions: the
+certificate is read with the classes of the constructions of quotients (`quotientRead`). -/
 def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
   if (quotientSyms certificate).ctors.isEmpty then none else
-  match readInput certificate with
-  | .ok R =>
+  match readInputKinds certificate with
+  | .ok (R0, sigsAt, _) =>
     let checked := quotientRead certificate checked
     match termSteps checked [] (quotientHints certificate checked) with
     | .ok r =>
       if !r.trusted.isEmpty then none else
-      match (Link.choose certificate checked R r).withQuots R r with
-      | some (L, es) => match L.quots with
-        | some Q => arm ((choicesOf R r L).any fun r' =>
-            quotCheck R r' L Q es (quotClauses R r' L (quotClasses R r' L Q es)))
-            "the input has no solution, where the equivalences of its quotients are congruences"
-        | none => none
-      | none => none
+      (R0 :: kindInputs R0 sigsAt).findSome? (quotLinkedWhy certificate checked r)
     | .error _ => none
   | .error _ => none
 

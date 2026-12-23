@@ -254,7 +254,32 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : 
   · exact Inox.LamInput.no_input_solution_lamSetMem hO hEC (R := { R0 with interps := is }) (arm_isSome h)
   · exact Inox.LamInput.no_input_solution_lamClo hO hEC (R := { R0 with interps := is }) (by rw [lamCloCheck_interps]; exact arm_isSome h)
 
-/-- The arm of the inputs with quotients, under what the solver assumes of these. -/
+/-- The arm of a reading of an input with quotients, under what the solver assumes of these. -/
+theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
+    (hO : O.Sound) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
+    (hAccept : accept certificate = .ok checked) {r : TermSteps} {checked' : Checked}
+    (hassums : ∃ cmds, Eo.parseProof checked.proof = .ok (r.assums, cmds)) (htr : r.trusted = [])
+    {R : InputRead} (h : (quotLinkedWhy certificate checked' r R).isSome = true)
+    (is : List Interpretation) (hA : InputRead.QuotientsAssumed O { R with interps := is }) :
+    ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
+  unfold quotLinkedWhy at h
+  split at h
+  · next L es _ =>
+    split at h
+    · next Q hQ =>
+      obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
+      have hr1 : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+        obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
+        exact ⟨Inox.Rules.arranged_assums .., Inox.Rules.arranged_trusted ..⟩
+      rw [← hr1.1] at hassums
+      have hnil : r'.trusted = [] := by rw [hr1.2, htr]
+      rw [← quotCheck_interps R is, ← quotClasses_interps R is] at h
+      exact no_input_solution_quotients sound hO hty hTW hAccept hassums
+        (fun t ht => by rw [hnil] at ht; cases ht) hQ quotClauses_hold h hA
+    · simp at h
+  · simp at h
+
+/-- The arms of the inputs with quotients, under what the solver assumes of these. -/
 theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
     (hAccept : accept certificate = .ok checked)
@@ -265,37 +290,33 @@ theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
   unfold quotientWhy at h
   split at h
   · simp at h
-  rw [hR] at h
-  dsimp only at h
   split at h
-  · next r hr =>
+  · next R0 sigsAt plain hk =>
+    cases (readInput_eq hk).symm.trans hR
+    dsimp only at h
     split at h
-    · simp at h
-    next htr =>
-    split at h
-    · next L es hL =>
+    · next r hr =>
       split at h
-      · next Q hQ =>
-        obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
-        have hassums := termSteps_parse hr
-        have hp : (quotientRead certificate checked).proof = checked.proof := by
-          simp only [quotientRead, quotientReadWith]
-          split
-          · rfl
-          · rfl
-        rw [hp] at hassums
-        have hr1 : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
-          obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
-          exact ⟨Inox.Rules.arranged_assums .., Inox.Rules.arranged_trusted ..⟩
-        have hnil : r'.trusted = [] := by rw [hr1.2]; simpa using htr
-        rw [← hr1.1] at hassums
-        clear hr' hr1 hr htr
-        generalize Link.choose certificate checked R r = L0 at hL
-        clear hL
-        rw [← quotCheck_interps R is, ← quotClasses_interps R is] at h
-        exact no_input_solution_quotients sound hO hty hTW hAccept hassums
-          (fun t ht => by rw [hnil] at ht; cases ht) hQ quotClauses_hold h hA
       · simp at h
+      next htr =>
+      obtain ⟨R', hmem, h⟩ := isSome_findSome? h
+      have hassums := termSteps_parse hr
+      have hp : (quotientRead certificate checked).proof = checked.proof := by
+        simp only [quotientRead, quotientReadWith]
+        split <;> rfl
+      rw [hp] at hassums
+      have hs : ∃ sigs rd, R' = { R with sigs := sigs, reading := rd } := by
+        rcases List.mem_cons.mp hmem with rfl | hm
+        · exact ⟨_, _, rfl⟩
+        obtain ⟨⟨sk, gd⟩, -, hR'⟩ := List.mem_filterMap.mp hm
+        dsimp only at hR'
+        split at hR'
+        · cases hR'
+          exact ⟨_, _, rfl⟩
+        · cases hR'
+      obtain ⟨sigs, rd, rfl⟩ := hs
+      -- a solution and the assumption don't read the kinds
+      exact quotLinkedWhy_sound sound hty hO hTW hAccept hassums (by simpa using htr) h is hA
     · simp at h
   · simp at h
 
