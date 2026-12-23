@@ -66,7 +66,7 @@ with the same assumptions. -/
 theorem withCalls_isSome {R : InputRead} {r : TermSteps} {L : Link}
     {f : TermSteps → Link → Option String} (h : (withCalls R r L f).isSome = true) :
     ∃ r' L', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
-      (L'.dw = L.dw ∧ L'.parts = L.parts ∧ L'.quots = L.quots) ∧ (f r' L').isSome = true := by
+      (L'.dw = L.dw ∧ L'.parts = L.parts ∧ L'.outer = L.outer) ∧ (f r' L').isSome = true := by
   rcases isSome_orElse h with h | h
   · exact ⟨r, L, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, h⟩
   · obtain ⟨_, _, h⟩ := isSome_findSome? h
@@ -151,10 +151,10 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
       outer := n }
   -- the check of the link refuses inputs of partial functions
   have htot : ByResults.on → R.total = true := fun on => by
+    obtain ⟨r1, L1, -, -, h⟩ := withCalls_isSome h
     split at h
     · simp at h
     · obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
-      obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
       simp only [linkedCheck, Bool.and_eq_true] at h
       have hPL := h.1.2.2
       simp only [perLinkOk, on, ite_true, perLinkCheck, Bool.and_eq_true] at hPL
@@ -171,27 +171,24 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
       outer := n })
     (chooseParts_ok R r _) hws hEw rfl hn ?_ (fun on is _ _ => hRes1 _ on is) is hit (hTW _) vs hcalls
   intro is hit _
-  obtain ⟨r1, L1, ⟨ha1, ht1⟩, ⟨hd1, hp1, -⟩, h⟩ := withCalls_isSome h
+  obtain ⟨r1, L1, ⟨ha1, ht1⟩, ⟨hd1, hp1, ho1⟩, h⟩ := withCalls_isSome h
   split at h
   · simp at h
   · next hc =>
     simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at hc
     obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
     obtain ⟨hs1, hs2⟩ := choicesOf_same hr'
+    simp only [markSafe, markRound_fields] at hs1 hs2
     simp only [linkedCheck, Bool.and_eq_true] at h
     obtain ⟨⟨hrules, ⟨⟨⟨⟨hsrc, hplain⟩, hlink⟩, htyped⟩, hfnT⟩, hPL⟩, hguards⟩ := h
     have hassums := termSteps_parse hr
     exact fun vs hw => no_input_solution_rules sound hO hEC hRsp hty hAccept
-      (by
-        rw [hs1]
-        simpa only [markSafe, markRound_fields] using ha1 ▸ hassums)
-      (fun t ht => htrust t (by
-        rw [hs2] at ht
-        simpa only [markSafe, markRound_fields] using ht1 ▸ ht)) hsrc _
+      (by rw [hs1, ha1]; exact hassums)
+      (fun t ht => htrust t (by rw [hs2, ht1] at ht; exact ht)) hsrc _
       hplain hrules hlink htyped hc.1 hfnT (hTW _)
       (fun g hg => List.contains_iff_mem.mp (List.all_eq_true.mp hguards g hg)) (hRes2 _ _)
       hPL is hit (hTW _) vs
-      (fun bs hbs => by rw [hd1, hp1]; exact hw bs hbs)
+      (fun bs hbs => by rw [hd1, hp1, ho1]; exact hw bs hbs)
 
 /-- The arm of an input whose lambdas are named by variables. -/
 theorem namedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -401,6 +398,7 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   have hC : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
       ∀ v ∈ vs, ({ R with interps := is } : InputRead).Congruent O v := by
     unfold InputRead.CongruentValues at hC; exact hC
+  let _ : ByResults := ⟨false⟩
   unfold quotLinkedWhy at h
   dsimp only at h
   obtain ⟨r1, L1, ⟨ha1, ht1⟩, -, h⟩ := withCalls_isSome h
@@ -411,6 +409,7 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
       obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
       have hr1 : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
         obtain ⟨hs1, hs2⟩ := choicesOf_same hr'
+        simp only [markSafe, markRound_fields] at hs1 hs2
         rw [← ha1, ← ht1]
         exact ⟨hs1, hs2⟩
       rw [← hr1.1] at hassums
@@ -555,7 +554,9 @@ theorem certifyTotal_sound_noAsm (sound : LogosSound) (hty : Inox.Extend.LogosTy
     {certificate : Logos.Sexp} (h : certifyTotal certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsOfTypes noAsmOracle { R with interps := is } →
-      ∀ vs, InputRead.CallsChecked noAsmOracle { R with interps := is } vs →
+      InputRead.QuotientsAssumed noAsmOracle { R with interps := is } →
+      ∀ vs, InputRead.CongruentValues noAsmOracle { R with interps := is } vs →
+        InputRead.CallsChecked noAsmOracle { R with interps := is } vs →
         ¬ InputSolution noAsmOracle { R with interps := is } vs :=
   certifyTotal_sound sound hty noAsmOracle_sound noAsmOracle_extCoherent noAsmOracle_respects
     noAsmOracle_typingWF (fun P _ ht => noAsmOracle_typesDetR (by

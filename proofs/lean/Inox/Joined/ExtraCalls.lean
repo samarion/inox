@@ -109,7 +109,7 @@ of the values of the variables and of the quotients. -/
 theorem Link.withCalls_same {R : InputRead} {r r' : TermSteps} {L L' : Link}
     {all : Bool} (h : L.withCalls R r all = some (r', L')) :
     (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧ L'.dw = L.dw ∧
-      L'.parts = L.parts ∧ L'.quots = L.quots := by
+      L'.parts = L.parts ∧ L'.outer = L.outer := by
   unfold Link.withCalls at h
   dsimp only at h
   split at h
