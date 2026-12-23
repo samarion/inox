@@ -352,7 +352,7 @@ section Sound
 variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
   {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : List (Ty × Id)} {ω : List (Id × Id)} {C : Codes}
   {Cd : Id → Value → Prop} {B : Int} {vars0 : List Binding} {env' : Env}
-  (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : O.TypingWF Ps) (hE : IsExt Ps)
+  (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : O.Answered) (hE : IsExt Ps)
   -- the codes of the function values that witness parameters are those of `cg`
   (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
     O.has_type Ps (.Env [] vars) v U = true → Cd g v)

@@ -30,7 +30,7 @@ theorem ctx_type_map_mem {f : Ty → Ty} {x : Id} {T : Ty} : ∀ {cs : List (Id 
 /-- An integer checks at the integers, without instances. -/
 theorem int_checks {O : Oracle} {P : Program} (i : Int) :
     ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
-      value_checks O P gt (erase .IntegerType) (.IntV i) = true :=
+      value_checks O P gt (O.lambdas P) (erase .IntegerType) (.IntV i) = true :=
   ⟨[], by simp [instances_ok], fun _ _ _ _ h => by simp at h, by
     simp [erase, value_checks, base_value]⟩
 
@@ -49,8 +49,8 @@ theorem funsOk_of_ok {P : Program} {gt : List Instance} (h : instances_ok P gt g
 
 /-- An admissible value checks under consistent instances of functions of the program. -/
 theorem checks_of_admissible {O : Oracle} {P : Program} {T : Ty} {v : Value}
-    (h : admissible O P T v = true) :
-    ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧ value_checks O P gt (erase T) v = true := by
+    (h : admissible O P (O.lambdas P) T v = true) :
+    ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧ value_checks O P gt (O.lambdas P) (erase T) v = true := by
   unfold admissible at h
   simp only [decide_eq_true_eq, Bool.and_eq_true] at h
   obtain ⟨gt, h1, h2⟩ := h
@@ -72,12 +72,12 @@ theorem admissible_lam_caps {O : Oracle} (hO : O.Sound) {P : Program} {ps : List
       ((p.2 = .IntegerType ∧ ∃ i, v = .IntV i) ∨
        ((∃ As B, p.2 = .FunctionType As B) ∧ (∃ qs bq e, v = .ClosureV qs bq e) ∧
         ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
-          value_checks O P gt (erase p.2) v = true)))
+          value_checks O P gt (O.lambdas P) (erase p.2) v = true)))
     {gt0 : List Instance}
     (hty : type_of P gt0 [] (append_params (zip_params (param_ids ps) (param_types ps))
       (cs.map fun p => .Param p.1 (erase p.2))) b = some (erase U))
     (hgt0 : instances_ok P gt0 gt0 = true := by simp [instances_ok]) :
-    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
+    admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
   let valOf : Id → Value := fun x => match lookup_var vs x with
     | .Ok v => v
     | _ => .UnitV

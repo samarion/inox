@@ -1051,7 +1051,8 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
   | error {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (k : Kind) : Encodes N S Te cl Γ .Error .Error k u
   | frac {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (n d : Int) :
       Encodes N S Te cl Γ (.FractionLiteral n d) (.FractionLiteral n d) (.prim .real) u
-  | bvLit {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (sg : Bool) (w x : Int) :
+  | bvLit {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (sg : Bool) (w x : Int)
+      (h : 0 ≤ x ∧ x < pow2 w) :
       Encodes N S Te cl Γ (.BVLiteral sg w x) (.BVLiteral sg w x) (.prim .bv) u
   | div {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {c : Inox.Prim.PrimC}
       (ha : Encodes N S Te cl Γ a a' (.prim c) u) (hb : Encodes N S Te cl Γ b b' (.prim c) u) :
@@ -1059,7 +1060,8 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
   | toSigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
       (ha : Encodes N S Te cl Γ a a' (.prim .bv) u) :
       Encodes N S Te cl Γ (.BVUnsignedToSigned a) (.BVUnsignedToSigned a') (.prim .bv) u
-  | strLit {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (cs : List Int) :
+  | strLit {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (cs : List Int)
+      (h : valid_chars cs = true) :
       Encodes N S Te cl Γ (.StringLiteral cs) (.StringLiteral cs) (.prim .string) u
   | strConcat {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr}
       (ha : Encodes N S Te cl Γ a a' (.prim .string) u) (hb : Encodes N S Te cl Γ b b' (.prim .string) u) :
@@ -1246,7 +1248,8 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
         (.ClosureV ps' body' (.Env tys' vars'))
   /-- Functions of the same constant relate where their parameters are of types that relate: the
   encoded program has those that no function of the input encodes to. -/
-  | const {b : Expr} {w : Value} {k : Kind} (hb : constVal b = some (w, k)) {ks : List Kind}
+  | const {b : Expr} {w : Value} {k k0 : Kind} (hb : constVal b = some (w, k0))
+      (hw : Rel O P N R E T0 Ko S k w w) {ks : List Kind}
       {ps ps' : List Param} {tys tys' : List TypeBinding} {vars vars' : List Binding}
       (hp : param_ids ps = param_ids ps')
       (ht : erase_all (O.resolve_all tys' (param_types ps')) =
@@ -2129,10 +2132,8 @@ theorem rel_bagKind (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Na
 
 theorem real_prim {n d : Int} {v : Value} (h : real n d = .Ok v) :
     Inox.Prim.PrimC.real.has v = true := by
-  unfold real at h
-  split at h
-  · cases h
-  · cases h; rfl
+  obtain ⟨n', d', rfl, h1, h2⟩ := Prim.Valid.real_valid h
+  simp [Prim.PrimC.has, h1, h2]
 
 theorem estr_of {O : Oracle} {P : Program} {fuel : Int} {env : Env} {a : Expr} {cs : List Int}
     (h : feval_stringA A noGraph O P fuel env a = .Ok cs) : fevalA A noGraph O P fuel env a = .Ok (.StringV cs) := by
@@ -2432,7 +2433,9 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
   | prim hp =>
     intro _ h
     cases hp <;> (rw [hO.has_type] at h <;> try (first | ewf)) <;>
-      (cases v <;> simp at h) <;> exact .prim _ _ rfl
+      (cases v <;> simp at h) <;> refine .prim _ _ ?_ <;>
+      simp only [Prim.PrimC.has, decide_eq_true_eq] <;>
+      first | exact h | (obtain ⟨⟨rfl, rfl⟩, h⟩ := h; first | exact h | exact fun _ _ => ⟨h.1, h.2.symm⟩)
   | @tparam a h =>
     intro hC hty
     cases n with
@@ -5579,11 +5582,11 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
               exact e3 (f' - 1) (by omega)
             · cases hv
             · cases hv
-        | const hb hp _ _ =>
+        | const hb hw0 hp _ _ =>
           obtain ⟨hf0, bs, hbs, rfl⟩ := const_apply hb hv
           obtain ⟨bs', hbs', -⟩ := rel_bind hR hbs
           refine ⟨_, max (max n1 n2) 1, fun hu => by have := bd1 hu; have := bd2 hu; omega,
-            const_rel hb, fun f' hf' => ?_⟩
+            hw0, fun f' hf' => ?_⟩
           simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
           exact const_eval hb (by omega) (hp ▸ hbs')
       · cases hv
@@ -5760,13 +5763,13 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     intro env env' hT hΓ fuel hfn v hv
     simp only [fevalA] at hv
     exact ⟨_, 0, fun hu => by bnd hu, .prim _ _ (real_prim hv), fun _ _ => by simp only [fevalA, hv]⟩
-  | bvLit sg w x =>
+  | bvLit sg w x hx =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
     simp only [fevalA] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .prim _ _ rfl, fun _ _ => by simp only [fevalA]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .prim _ _ (by simpa [Prim.PrimC.has] using hx), fun _ _ => by simp only [fevalA]⟩
   | div _ _ iha ihb =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
@@ -5790,13 +5793,13 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       · cases hv
     · cases hv
     · cases hv
-  | strLit cs =>
+  | strLit cs hc =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
     simp only [fevalA] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .prim _ _ rfl, fun _ _ => by simp only [fevalA]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .prim _ _ hc, fun _ _ => by simp only [fevalA]⟩
   | strConcat _ _ iha ihb =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
@@ -5810,11 +5813,11 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       · next y hy =>
         obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn _ (estr_of hx)
         obtain ⟨_, n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn _ (estr_of hy)
-        cases hR1
-        cases hR2
+        cases hR1 with | prim _ _ hc1 =>
+        cases hR2 with | prim _ _ hc2 =>
         cases hv
-        exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ _ rfl, fun f hf => by
-          simp only [fevalA, feval_stringA, e1 f (by omega), e2 f (by omega)]⟩
+        exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ _ (Prim.Valid.valid_append hc1 hc2),
+          fun f hf => by simp only [fevalA, feval_stringA, e1 f (by omega), e2 f (by omega)]⟩
       · cases hv
       · cases hv
     · cases hv
@@ -5851,10 +5854,12 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
           obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn _ (estr_of hx)
           obtain ⟨_, n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn _ (eint_of hi)
           obtain ⟨_, n3, bd3, hR3, e3⟩ := ihc env env' hT hΓ fuel hfn _ (eint_of hj)
-          cases hR1
+          cases hR1 with | prim _ _ hc1 =>
           cases hR2
           cases hR3
-          have hp : Inox.Prim.PrimC.string.has v = true := by split at hv <;> (cases hv; rfl)
+          have hp : Inox.Prim.PrimC.string.has v = true := by
+            split at hv <;> cases hv <;>
+              first | rfl | exact Prim.Valid.valid_take _ (Prim.Valid.valid_drop _ hc1)
           exact ⟨_, max n1 (max n2 n3), fun hu => by bnd hu, .prim _ _ hp, fun f hf => by
             simp only [fevalA, feval_stringA, feval_intA, e1 f (by omega), e2 f (by omega),
               e3 f (by omega)]
@@ -5874,10 +5879,10 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     split at hv
     · next va ha =>
       obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
-      cases hR1
+      cases hR1 with | prim _ _ hc1 =>
       split at hv
       · cases hv
-        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ rfl, fun f hf => by
+        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ hc1, fun f hf => by
           simp only [fevalA, e1 f hf]⟩
       · cases hv
     · cases hv
@@ -5891,10 +5896,10 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     split at hv
     · next va ha =>
       obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
-      cases hR1
+      cases hR1 with | prim _ _ hc1 =>
       split at hv
       · cases hv
-        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ rfl, fun f hf => by
+        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ hc1, fun f hf => by
           simp only [fevalA, e1 f hf]⟩
       · cases hv
     · cases hv

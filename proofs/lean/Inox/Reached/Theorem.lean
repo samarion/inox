@@ -578,7 +578,7 @@ theorem guards_sub_steps {checked : Checked} {tups : List SmtEval.native_String}
 /-- `no_solutionQ_of_reachedTrAt`, also with the equations `Lc` of the applications of lambdas
 that are the closures of their bodies at the values of the solution (`LamClos`), whose instances
 at the applications that evaluation goes through the check then takes (`Paths.lamClos`). -/
-theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls Lc : List Equation} {wit : Bool} {X : List SmtTerm}
@@ -823,7 +823,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
         ((qh_of_q hq').1 hqh) (hasTy_of_q hq')
 
 /-- `no_solutionQ_of_reachedTrAtL_nfX` without extra clauses. -/
-theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls Lc : List Equation} {wit : Bool}
@@ -879,7 +879,7 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
       hRr hNA hX hLk hgs vs htv hRa hLs hFs hWs hLcs hWvs (fun _ _ _ _ _ hc => by cases hc) htrustF
 
 /-- `no_solutionQ_of_reachedTrAtL_nf`, of the solutions where each expression of the query evaluates. -/
-theorem no_solution_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem no_solution_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls Lc : List Equation} {wit : Bool}
@@ -933,7 +933,7 @@ theorem no_solution_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosSo
       (solutionQ_of hsol)
 
 /-- `no_solutionQ_of_reachedTrAt_nf`, of `Solution`. -/
-theorem no_solution_of_reachedTrAt_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem no_solution_of_reachedTrAt_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls : List Equation}
@@ -979,7 +979,7 @@ theorem no_solution_of_reachedTrAt_nf {G : Graph} {O : Oracle} (sound : LogosSou
       (fun _ _ h => by cases h) htrustF
 
 /-- `no_solutionQ_of_reachedTrAt`, requiring oracle typing only on non-function query variables. -/
-theorem no_solutionQ_of_reachedTrAt_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem no_solutionQ_of_reachedTrAt_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls : List Equation} {wit : Bool}
@@ -1031,7 +1031,7 @@ theorem no_solutionQ_of_reachedTrAt_nf {G : Graph} {O : Oracle} (sound : LogosSo
 
 /-- The query has no solution, in the reading `QH` of its quantifiers, where the facts that the
 check doesn't cover hold in the models that agree with it. -/
-theorem no_solutionQ_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem no_solutionQ_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls : List Equation} {wit : Bool}
@@ -1127,7 +1127,7 @@ theorem base_true_of_solutionQR {G : Graph} {O : Oracle} (hO : O.Sound) (hty : L
       (eval_of_pHolds hpt (qh_conds hO hqh p hp))
 
 /-- `no_solution_of_reachedTr`, requiring oracle typing only on non-function query variables. -/
-theorem no_solution_of_reachedTr_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem no_solution_of_reachedTr_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls : List Equation}
@@ -1169,7 +1169,7 @@ theorem no_solution_of_reachedTr_nf {G : Graph} {O : Oracle} (sound : LogosSound
 
 /-- `no_solution_of_reachedA`, where the facts that the check doesn't cover are trusted
 (`TrustedFacts`). -/
-theorem no_solution_of_reachedTr {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem no_solution_of_reachedTr {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls : List Equation}
@@ -1217,7 +1217,7 @@ is assumed of the calls of the program: those that the evaluation of a solution 
 values, and the checker has checked that the certificate only uses the defining equations of such
 calls. The program has the refinements `Rf` of the fields of its constructors, over which its
 quantifiers range. -/
-theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls : List Equation}

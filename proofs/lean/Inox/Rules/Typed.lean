@@ -222,7 +222,7 @@ private theorem eval_of_foldedE_intended {r : TermSteps} (hO : O.Sound) (hty : L
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
         exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))
 
-private theorem holds_reachedIT0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+private theorem holds_reachedIT0 (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -249,7 +249,7 @@ private theorem holds_reachedIT0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     exact bodyInst2_sound hO hty hS hP (progPlain_programWithR_nil hpw h.1) hC hEB hJ h.2
 
 /-- A fact that `reachedIT` accepts holds in the intended models of the clauses before it. -/
-theorem holds_reachedIT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem holds_reachedIT (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -315,7 +315,7 @@ theorem asmClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · cases hc
 
 /-- A fact that `queryIT` accepts holds in the intended models of the clauses before it. -/
-theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem holds_queryIT_nf (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -361,7 +361,7 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
   · subst hDr hSr hΓr
     exact assumedQuery_sound hO hty hS hP hpw hEnv hC hqs h
 
-private theorem refClausesI_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+private theorem refClausesI_sound (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
@@ -422,7 +422,7 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
   keeps := hK
   covers := coveredITX r Rf Rr typed Ra X
   sound := fun C t ht assums hsub => by
-    obtain ⟨PW, hTW⟩ := C.hTW
+    have hTW := C.hTW
     have hnd := C.nodup
     obtain ⟨_, hO, _, hty, hS, hP, hEnv, _, _, _, _, _, hDr, hSr, hbase, hE, hEB, halls, hcx, hΓr,
       ⟨eqs, extra, fe, hpw⟩, hqs⟩ := C
@@ -522,8 +522,8 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
 /-- The rules theorem in the intended model, generalized to arbitrary refinements `Rf`,
 result refinements `Rr`, typed queries (`typed`, `AdtOkNF`), application refinements `Ra`,
 invariant `K`, and extra clauses `X`. -/
-theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound)
+    (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked)
@@ -558,7 +558,7 @@ theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW
       (coveredITX r Rf Rr typed Ra X) (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → K M → ¬ Satisfies M r.base :=
   no_agreeing_model_of_rules
-    ⟨sound, hO, ⟨PW, hTW⟩, hty, hS, hP, hEnv, ⟨certificate, checked, hAccept, hassums⟩, hcheck,
+    ⟨sound, hO, hTW, hty, hS, hP, hEnv, ⟨certificate, checked, hAccept, hassums⟩, hcheck,
       htrust, hapart, hin, hDr, hSr, hbase, hE, hEB, halls, hcx, hΓr, ⟨eqs, extra, fe, hpw⟩, hqs⟩
     (ruleIT hRr hNA htys hbound hAdt hRa K hK X hX) hfacts
 

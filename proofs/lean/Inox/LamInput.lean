@@ -704,7 +704,7 @@ theorem apply_lam {O : Oracle} {P : Program} {x : Id} {b : Expr} {bs : List Bind
 /-- A solution of an input whose only constraint is that two lambdas differ, whose bodies have
 outcomes, gives a point where one gives a value and the other doesn't, or both give different
 values. -/
-theorem input_differ {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead} {x1 x2 : Id} {b1 b2 : Expr}
+theorem input_differ {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : InputRead} {x1 x2 : Id} {b1 b2 : Expr}
     (hq : R.query = [.Not (.Equals (.Lambda [.Param x1 .IntegerType] b1)
       (.Lambda [.Param x2 .IntegerType] b2))]) {D1 D2 : Out}
     (_h1 : outOf (inFun R.funs) [(x1, (1, 0))] b1 = some D1)
@@ -996,7 +996,7 @@ theorem lookup_snd {y p : Id} (hpy : p ≠ y) (c j : Int) :
 /-- The input has no solution: where the check holds of an input whose only constraint is that
 two lambdas differ and of the certificate, no values of its variables make the constraint
 evaluate to `true`, whatever the interpretations of its uninterpreted functions. -/
-theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
     (hr : termSteps checked tups = .ok r)
@@ -1352,7 +1352,7 @@ def lamAppCheck (R : InputRead) : Bool :=
 /-- The input has no solution: where `lamAppCheck` holds, the lambda that the variable is fails
 at the argument or has another value, while the application of the variable, which equals it
 on the integers, has the value. -/
-theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
     (h : lamAppCheck R = true) : ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
   unfold lamAppCheck at h

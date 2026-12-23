@@ -57,7 +57,7 @@ variable [FunTyping] [FunCodes]
 
 /-- The SMT values of a sort of sets of primitive values are those of sets of distinct values,
 which the program `P` types at the sort in every environment. -/
-theorem set_guard {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {D : List Data}
+theorem set_guard {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered) {D : List Data}
     (hD : DataOk D) (hPD : ProgData D P) {E : Ty} (hE : QPrimTy E) {w : Value}
     (hw : HasV D w (.SetType E)) :
     ∃ u, trV D u = trV D w ∧ HasV D u (.SetType E) ∧ ∀ env', O.has_type P env' u (.SetType E) = true := by

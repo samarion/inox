@@ -741,25 +741,44 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     simp only [enc, kindOf]
     exact .primOp .unit .tupleNil rfl
   | CharLiteral v =>
-    obtain rfl : T = .CharType := by simp only [type_of] at hT; split at hT <;> simp_all
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i hc
+    cases hT
     simp only [enc, kindOf]
-    exact .primOp (.char v) .tupleNil rfl
+    simp only [prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
+    exact .primOp (.char hc) .tupleNil rfl
   | FPLiteral a b d =>
-    obtain rfl : T = .FPType a b := by simp only [type_of] at hT; split at hT <;> simp_all
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i hc
+    cases hT
     simp only [enc, kindOf]
-    exact .primOp (.fpLit a b d) .tupleNil rfl
+    simp only [prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
+    exact .primOp (.fpLit (by omega)) .tupleNil rfl
   | BVLiteral a b d =>
-    obtain rfl : T = .BVType a b := by simp only [type_of] at hT; split at hT <;> simp_all
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i hc
+    cases hT
     simp only [enc, kindOf]
-    exact .bvLit a b d
+    simp only [prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
+    exact .bvLit a b d hc.2
   | FractionLiteral a b =>
     simp only [type_of, Option.some.injEq] at hT; subst hT
     simp only [enc, kindOf]
     exact .frac a b
   | StringLiteral a =>
-    obtain rfl : T = .StringType := by simp only [type_of] at hT; split at hT <;> simp_all
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i hc
+    cases hT
     simp only [enc, kindOf]
-    exact .strLit a
+    exact .strLit a hc
   | RoundNearestTiesToEven =>
     simp only [type_of, Option.some.injEq] at hT; subst hT
     simp only [enc, kindOf]

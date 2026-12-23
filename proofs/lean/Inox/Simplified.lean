@@ -4275,19 +4275,24 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
       · left; exact ha
     apply Oracle.Det.step; intro qa hqa
     have hc : env_types (capture (.Env tys []) (.Lambda (witParams Ts) wu)) = tys := rfl
-    have hadm0 : admissible O P (O.resolve tys (.FunctionType Ts U))
+    have hadm0 : admissible O P (O.lambdas P) (O.resolve tys (.FunctionType Ts U))
         (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) = true := by
       unfold admissible
-      refine decide_eq_true ⟨[], ?_⟩
+      refine decide_eq_true ⟨.ClosureV (witParams Ts) wu
+        (capture (.Env tys []) (.Lambda (witParams Ts) wu)), [], ?_⟩
+      rw [Inox.Equivalent.eqv_refl, Bool.true_and]
       have hwt : ∀ ctx, type_of P [] (env_subst O tys) ctx wu = some U := by
         intro ctx; cases U <;> simp [baseWitness] at hu <;> subst hu <;> (unfold type_of; rfl)
-      rw [hO.resolve]
-      simp [instances_ok, erase, value_checks, value_type, capture, trim_vars, sort_bindings,
-        captured_ctx, captured_check, hwt, param_types_wit, hpl]
+      have hpu : pure_expr wu = true := by
+        cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl
       have hU : O.resolve tys U = U := by
         rw [hO.resolve]; cases U <;> simp [baseWitness] at hu <;> rfl
-      rw [erase_subst_resolve_all hO tys Ts, hU, hpl, hpl]
-      exact ⟨rfl, rfl⟩
+      rw [hO.resolve]
+      simp only [instances_ok, erase, value_checks, capture, trim_vars, sort_bindings, param_types_wit,
+        hpu, hU, hpl, Bool.true_and, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
+      rw [erase_subst_resolve_all hO tys Ts]
+      exact ⟨(Inox.Semantics.erase_all_erase_all _).symm,
+        .inl ⟨[], by simp [ctx_bound, captured_typed, hwt, is_type]⟩⟩
     have hadm : admitted O P (O.resolve tys (.FunctionType Ts U))
         (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) = true :=
       admitted_of_inert hadm0 (by cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl)

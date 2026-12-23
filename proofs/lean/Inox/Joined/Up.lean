@@ -686,7 +686,7 @@ theorem resolve_setElemTy (hO : O.Sound) (tenv : List TypeBinding) :
   intro T hT
   cases T <;> simp [setElemTy] at hT <;> rw [hO.resolve]
 
-theorem isPrim_of_setElemTy (hO : O.Sound) {Q : Program} (hTQ : O.TypingWF Q) {E : Env} {v : Value}
+theorem isPrim_of_setElemTy (hO : O.Sound) {Q : Program} (hTQ : O.Answered) {E : Env} {v : Value}
     {T : Ty} (hT : setElemTy T = true) (h : O.has_type Q E v T = true) : IsPrim v = true := by
   cases T <;> simp [setElemTy] at hT <;> (rw [(hTQ.so hO).has_type] at h <;> try twf) <;>
     cases v <;> simp_all [IsPrim]
@@ -729,7 +729,7 @@ theorem map_keys_prims : ∀ {xs : List MapEntry},
     · exact h _ b (by simp)
     · exact map_keys_prims (fun a' b' hm => h a' b' (List.mem_cons_of_mem _ hm)) x hx
 
-theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q) {n : Nat} (ih : UpIH O R L M C Cd Q n) :
+theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.Answered) (hTQ : O.Answered) {n : Nat} (ih : UpIH O R L M C Cd Q n) :
     ∀ (m : Nat) (T T' : Ty) (v : Value) (E E' : Env), sizeOf (env_types E) + sizeOf T < m →
       sizeOf v < n → fieldPair R.funs M (O.resolve (env_types E) T) T' = true →
       O.has_type Q E' v T' = true →
@@ -1022,7 +1022,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
       | _ => simp [fieldPair] at hp
     | _ => cases T' <;> simp [fieldPair] at hp
 
-theorem up_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q) {n : Nat} (ih : UpIH O R L M C Cd Q n) :
+theorem up_fields (hO : O.Sound) {Q : Program} (hTW : O.Answered) (hTQ : O.Answered) {n : Nat} (ih : UpIH O R L M C Cd Q n) :
     ∀ (fs fs' : List Param) (vs : List Value) (E E' : Env), (∀ v ∈ vs, sizeOf v < n) →
       fs.length = fs'.length →
       ((fs.zip fs').all fun
@@ -1057,7 +1057,7 @@ theorem up_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ
 
 /-- A value of the datatype `s'` whose only constructor is `c`, of an integer field, wraps an
 integer. -/
-theorem wrap_typed {O : Oracle} (hO : O.Sound) {Q : Program} (hTQ : O.TypingWF Q) {c s' : Id}
+theorem wrap_typed {O : Oracle} (hO : O.Sound) {Q : Program} (hTQ : O.Answered) {c s' : Id}
     (hc : wrapCtorsOk Q c s' = true) {E : Env} {v : Value}
     (h : O.has_type Q E v (.ADTType s' []) = true) : ∃ i, v = .ADTV c [] [.IntV i] := by
   cases Q with
@@ -1138,7 +1138,7 @@ theorem wrap_wf {O : Oracle} (hO : O.Sound) {D : List Data} {Q : Program} (hPD :
 /-- A value of a sort of the program of Logos that its program types is lowered from its `upV`,
 which is of the sort of the input that `M` matches with it, at type arguments that resolve to
 those that `M` gives. -/
-theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q) (hM : dataLinkCheck R L Q M = true) :
+theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.Answered) (hTQ : O.Answered) (hM : dataLinkCheck R L Q M = true) :
     ∀ n, UpIH O R L M C Cd Q n
   | 0, _, h, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, hsz, s, Ts, s', E, E', args, hm, hres, h => by

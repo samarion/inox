@@ -176,7 +176,7 @@ theorem lamBody_res {O : Oracle} (hO : O.Sound) {P : Program} {F : List (Id × L
 
 /-- `lamBody_res` with the answers of the oracle, at arguments of the erased types of the
 parameters. -/
-theorem lamBody_result {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+theorem lamBody_result {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} {F : List (Id × List Ty × Ty)}
     {gt : List Instance} {Γ : List (Id × Ty)} {ps : List Param} {Ts : List Ty} {b : Expr}
     {U : Ty} {vs : List Binding} (hB : LamBody P F gt Γ ps Ts b U)
@@ -195,6 +195,22 @@ theorem lamBody_result {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.Typin
     exact (lamTyped_res hO hgt hIB hΓ hty hpe hE hF hC (ibv_baseTy hA hib) tyAgree_nil).answer
       hTW n r hr
 
+/-- The applications of a closure of a lambda of `LamBody` to values of the types of its
+parameters have values of its result type. -/
+theorem res_lamB {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id × Ty)}
+    {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
+    {vs : List Binding} {F : List (Id × List Ty × Ty)} {gt : List Instance}
+    (hpe0 : erase_all (param_types ps) = erase_all Ts)
+    (hU : LamBody R.program F gt Γ ps Ts b U) (hE : IBEnv Γ vs)
+    (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa R.program Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
+    (hC : IBCEnv Γ vs := by first | exact ibcEnv_nil | exact ibcEnv_ints)
+    (hag : TyAgree [] tys := by exact tyAgree_nil) :
+    ∀ xs, List.Forall₂ (ArgOf O R) xs Ts → ResAll O R.program (.ClosureV ps b (.Env tys vs)) xs
+      fun r => OfTy R.ctors R.sorts (baseTy U) r ∧
+        ((∀ T ∈ Ts, intOrBool T = true) → FunInner O R U r) := fun xs hxs =>
+  (lamBody_res hO hU hpe0 hE hF hC hTs (args_ofTy hxs) hag).mono
+    fun r hr => ⟨ofTy_of_ibv hr, fun _ => by cases U <;> simp_all [FunInner, baseTy, IBV]⟩
+
 /-- A closure of a lambda of `LamBody` is a function value of its type. -/
 theorem funPlain_lamB {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
@@ -203,13 +219,10 @@ theorem funPlain_lamB {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id
     (hpe : erase_all (O.resolve_all tys (param_types ps)) = erase_all Ts)
     (hU : LamBody R.program F gt Γ ps Ts b U) (hE : IBEnv Γ vs)
     (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa R.program Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
-    (hA : admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true)
+    (hA : admitted O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true)
     (hC : IBCEnv Γ vs := by first | exact ibcEnv_nil | exact ibcEnv_ints)
     (hag : TyAgree [] tys := by exact tyAgree_nil) :
-    FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) := by
-  refine ⟨hA, ⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, fun xs hxs => ?_⟩
-  refine (lamBody_res hO hU hpe0 hE hF hC hTs (args_ofTy hxs) hag).mono
-    fun r hr => ⟨ofTy_of_ibv hr, fun _ => ?_⟩
-  cases U <;> simp_all [FunInner, baseTy, IBV]
+    FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) :=
+  ⟨hA, ⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, res_lamB hO hpe0 hU hE hF hTs hC hag⟩
 
 end Inox.Joined

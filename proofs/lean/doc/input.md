@@ -449,8 +449,7 @@ oracle does.
   of the input has an encoding that checks (`FnsForward`) and that the encoded functions take
   typed arguments to typed results (`Keeps`). They relate up to the names of the variables of closures
   (`RelE`). `fnsCheck` decides the shape of the types, and a function of the encoded program
-  that returns a literal relates to one of the input (`Rel.const`, [`ConstFns.lean`](../Inox/ConstFns.lean)). A result type
-  that is a type parameter of the elements of bags isn't covered by this rule.
+  that returns a literal relates to one of the input (`Rel.const`, [`ConstFns.lean`](../Inox/ConstFns.lean)).
 - `solution_fns` gives the solution of the encoded input. The certificate then refutes the encoded
   input for each oracle that admits the closures of its lambdas; `lambda_back`
   ([`LambdaBack.lean`](../Inox/LambdaBack.lean)) relates these to closures of the lambdas of the input.
@@ -559,6 +558,22 @@ their types, and that so are the types of functions that quantifiers range over 
 `fit_of` gives `Fit` from it and from `elemsOk`, for every list of instances that the program
 accepts, and `tysAt_nil` the types of the elements of an environment without type bindings.
 
+`base_sigOf` ([`BagInput/FitBase.lean`](../Inox/BagInput/FitBase.lean)) gives what
+`Coverage.encoded` assumes of the elements of bags (`Base`) in `sigOf C`, with the elements
+`elemsAt C` of the kinds `κOf C`, from what `base_of` takes in the signature of the coverage. The two
+signatures differ in the kinds of the elements past those of the coverage, which the coverage reads
+as elements, and in the functions. The typings of elements, the encodings of sorts and the
+invariants and predicates of their fields carry over where their kinds mention only the elements of
+the coverage and have no functions (`belowCheck`, `elemOf_move`, `sortsOf_move`,
+`BaseCore.restrict`). `coverCheck_base_sigOf` gives it where `coverCheck` holds, for a coverage
+without predicates of refined types.
+
+`progFitCheck` ([`BagInput/ProgFitCheck.lean`](../Inox/BagInput/ProgFitCheck.lean)) decides
+what the typing of encodings needs of the input and of the encoded program (`ProgFit`), given the
+instances `G0` of the encoded program that it asks for, and `progFit_of` gives `ProgFit` from it and
+`bagsCheck`. It reads `instances_ok`, which isn't computable, so `G0` and that part of the check
+are for now hypotheses of the theorems rather than a check that runs.
+
 **What it doesn't cover yet.**
 
 - Closures whose environments bind type parameters, such as those that a generic function
@@ -588,6 +603,16 @@ encoded program has more definitions, and so more functions, than that of the
 input. For quantifiers over functions of bags, the theorem
 would be false: a function of the encoded program can select the tree that a bag
 was built with, and so give different results on two equal bags.
+
+The elements of bags whose values in the encoded program are typed wherever they
+relate to typed values and pass the encoded program's checks (`value_checks`)
+are decided by `ownCheck` and `elemsCheck`
+([`BagInput/Owned.lean`](../Inox/BagInput/Owned.lean)), for the types of
+`Checked` ([`BagOwned.lean`](../Inox/BagOwned.lean)): integers, booleans, unit,
+rounding modes, characters, reals, strings, type parameters, tuples, bags of
+quantified elements, and sorts without invariants whose fields no predicate
+refines. Bit vectors, floating-point values, sets and maps are not among them:
+the checks don't fix their widths, annotations or distinct elements.
 
 ## The steps of the simplification
 

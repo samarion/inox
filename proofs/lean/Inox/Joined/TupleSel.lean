@@ -531,7 +531,7 @@ theorem tup_args {cs : List Constructor} {ss : List ADTSort} {ps : List Param} {
 section
 variable {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
-  (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
+  (hTW : O.Answered)
 include hO hTW
 
 
