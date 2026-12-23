@@ -111,7 +111,9 @@ clauses of the terms that select them, under the tests of the constructors that 
 
 The checks take quotients with type parameters, quotients inside datatypes and representations,
 representations that are tuples or sets, function variables, and variables of sets, maps and tuples of
-quotients. They reject lambdas next to quotients. The certificates of these are refused too:
+quotients, and of datatypes with such fields: the constructions of these have no types to check
+(`typedInsts`, `Joined/QuotInsts.lean`), as the typing of a set asks for elements that the program finds
+different. They reject lambdas next to quotients. The certificates of these are refused too:
 
 - those whose query unfolds the typing of a map of quotients, whose keys and values the query names,
 - those that unfold a function whose results are sets, maps or function values, and that the query defines
