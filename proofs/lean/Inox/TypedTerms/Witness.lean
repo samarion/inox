@@ -68,7 +68,7 @@ theorem type_witness {P : Program} {E : List Binding} {T : Ty} {ps : List Param}
     obtain ⟨rfl, rfl, rfl⟩ := hT
     simp only [decide_eq_true_eq] at hp
     obtain ⟨vs, bs, hvs, hbs, hf⟩ := pi_type_witness hO hTW he hn
-    refine ⟨vs, hvs, fun n r hr h => hf n r hr ?_⟩
+    refine ⟨vs, hvs, hf.1, fun n r hr h => hf.2 n r hr ?_⟩
     exact (has_type_agree hTW fun z _ => (lookup_bindArgs hp hbs).symm).symm.trans h
 
 end Types
