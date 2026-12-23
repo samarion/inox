@@ -213,12 +213,14 @@ theorem const_back (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty} {ks 
             obtain ⟨bs, hbs⟩ := Inox.Typing.bind_all_of_length (param_ids ps) vs (h.trans hl.symm)
             exact (fapply_with qa Ps 1 _ vs).symm.trans
               (const_eval hw (by omega) (by rw [p2]; exact hbs))
-          have hq : qa (.same_value Ps w w) = true := by
-            cases b <;> simp only [constVal, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hw <;>
-              obtain ⟨rfl, -⟩ := hw <;>
-              exact hqa.2 _ _ ((Oracle.Det.leaf fun _ _ => by
-                simp only [Oracle.rhsWith, decide_eq_true_eq]
-                exact ⟨0, by rw [hO.value_eq]; simp⟩).detC sq_equivalence hT.rhs_sq)
+          have hq : ∀ m, same_upto_with O qa Ps m w w = true := by
+            intro m
+            rw [same_upto_with.eq_def]
+            split
+            · rfl
+            · cases b <;> simp only [constVal, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hw <;>
+                obtain ⟨rfl, -⟩ := hw <;>
+                (simp only [decide_eq_true_eq]; exact ⟨0, by rw [hO.value_eq]; simp⟩)
           simp only [Bool.or_eq_true, decide_eq_true_eq]
           exact .inr (.inr ⟨1, w, w, by simp [e vs h1, e ws h2, hq]⟩)
         · simp [hqa.2 _ _ ((Inox.Typing.have_types_len_det ws ts h2).detC sq_equivalence hT.rhs_sq)]

@@ -55,9 +55,6 @@ theorem Oracle.Answered.det_or_wfc (hT : O.Answered) {q : Question} {β : Bool} 
 theorem Oracle.SameAt.ext_equal (h : O.SameAt O' P) (a b : Value) :
     O.ext_equal P a b = O'.ext_equal P a b := h.answer (.ext_equal P a b) rfl
 
-theorem Oracle.SameAt.same_value (h : O.SameAt O' P) (a b : Value) :
-    O.same_value P a b = O'.same_value P a b := h.answer (.same_value P a b) rfl
-
 theorem Oracle.SameAt.ext_member (h : O.SameAt O' P) (a : Value) :
     ∀ xs, ext_member O P xs a = ext_member O' P xs a
   | [] => by simp only [Semantics.ext_member]
