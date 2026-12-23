@@ -101,7 +101,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hUD : UnintDecl C R0 := unintDecl_of hat hud hid
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_poly (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.1.1.2) hfit hUD, fitBase_of_P hfit⟩
+    exact h.1.1.1.1.1.1.1.2) hfit hUD, fitBase_of_P hfit⟩
   have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hb hpf hef hm hit hP
   have hIF := instsFit_of hi hb hpf hef hdc hUD hEn hud hif
   have hmc : mergeSigsCheck C Re = true := by
@@ -118,11 +118,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
   intro vs hs
   have hs' : Solves O R0 vs := by
-    simp only [coverCheck, Bool.and_eq_true, List.isEmpty_iff] at h
     obtain ⟨hty, hq⟩ := hs
-    have e : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
-      simp [InputRead.tyOf, h.1.1.1.1.2]
-    rw [e] at hty
     exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
   have hU := unintsAt_of hO hTA hok h hi hc hfa hpl har hdc hUD hb hpf hef hm hit hP
   obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR (hTW _) hok h hi' hc hQc hU hne htot

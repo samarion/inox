@@ -39,7 +39,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.
     FnsForward O C R0 Re Ls := by
   have hel : elemsOk C.plain = true := by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.1.1.2
+    exact h.1.1.1.1.1.1.1.2
   have hW := plainCheck_sort hpl
   have hPF := progFit_of hb hpf hef
   have hgen := fitBase_eqSorts hfb
@@ -82,7 +82,7 @@ theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok 
     FnsForward O C R0 Re Ls :=
   fnsForward_of_fit hO hTW hok h hi hc hfc hfd (fitAll_poly (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.1.1.2) hfit hUD) (fitBase_of_P hfit) hpl har hdc hUD hIF hb hpf hef hL
+    exact h.1.1.1.1.1.1.1.2) hfit hUD) (fitBase_of_P hfit) hpl har hdc hUD hIF hb hpf hef hL
 end
 
 end Inox.BagInput

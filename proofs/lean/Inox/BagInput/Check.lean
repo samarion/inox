@@ -119,6 +119,21 @@ def varsOk (C : Coverage) (ss : List ADTSort) :
     x == y && x == z && varOk C ss T U k && varsOk C ss r0 re rc
   | _, _, _ => false
 
+/-- The variables of an input with their types, which have the refinements of those of functions
+(`InputRead.tyOf`). -/
+def _root_.Inox.Joined.InputRead.typedVars (R : InputRead) : List (Id × Ty) :=
+  R.vars.map fun p => (p.1, R.tyOf p.1 p.2)
+
+theorem typedVars_fst (R : InputRead) : R.typedVars.map Prod.fst = R.vars.map Prod.fst := by
+  simp [InputRead.typedVars]
+
+theorem typedVars_snd (R : InputRead) :
+    R.typedVars.map Prod.snd = R.vars.map fun p => R.tyOf p.1 p.2 := by
+  simp [InputRead.typedVars]
+
+@[simp] theorem typedVars_interps (R : InputRead) (is : List Interpretation) :
+    ({ R with interps := is } : InputRead).typedVars = R.typedVars := rfl
+
 /-- The constraints of the two inputs are those of the coverage, one by one. -/
 def queriesOk : List Expr → List Expr → List (Expr × Expr) → Bool
   | [], [], [] => true
@@ -142,8 +157,7 @@ def coverCheck (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
     (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) &&
     ((R0.total == Re.total && (R0.total || C.sig.skips)) &&
       (C.sig.fns.isEmpty || R0.ctors.length != Re.ctors.length)) &&
-    R0.funTys.isEmpty && Re.funTys.isEmpty &&
-    unintsOk C.plain.sig Re && varsOk C Re.sorts R0.vars Re.vars C.vars &&
+    unintsOk C.plain.sig Re && varsOk C Re.sorts R0.typedVars Re.typedVars C.vars &&
     queriesOk R0.query Re.query C.covered
 
 /-- The checks of `check` for the names `L` of the encoder and the coverage `C`: those of `coverCheck`,
@@ -200,7 +214,7 @@ theorem checkAt_interps' (L : BagLink) (C : Coverage) (R0 Re : InputRead) (is : 
       bagsCheck N inv bi eq b1 b2 Re.program := rfl
   have h' : ∀ C T0, programsCheck C T0 R0 { Re with interps := is } = programsCheck C T0 R0 Re :=
     fun _ _ => rfl
-  simp only [checkAt, coverCheck, h, hb, h']
+  simp only [checkAt, coverCheck, typedVars_interps, h, hb, h']
   rfl
 
 /-- `checkAt` doesn't read the interpretations of the input. -/
@@ -210,7 +224,7 @@ theorem checkAt_interps (L : BagLink) (C : Coverage) (R0 Re : InputRead) (is : L
       rangesCheck N S refs T0 F R0.program P := rangesCheck_same
   have h' : ∀ C T0, programsCheck C T0 { R0 with interps := is } Re = programsCheck C T0 R0 Re :=
     fun _ _ => rfl
-  simp only [checkAt, coverCheck, h, h']
+  simp only [checkAt, coverCheck, typedVars_interps, h, h']
 
 /-- The coverage doesn't read the interpretations of the inputs. -/
 theorem coverageOf_interps (certificate : Logos.Sexp) (R0 Re : InputRead) (is js : List Interpretation) :

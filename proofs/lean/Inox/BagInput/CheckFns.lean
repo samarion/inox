@@ -185,7 +185,7 @@ theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (fitAll_poly (by
       have h := H.cover
       simp only [coverCheck, Bool.and_eq_true] at h
-      exact h.1.1.1.1.1.1.1.1.1.2) H.fit hUD) H.sig hQc
+      exact h.1.1.1.1.1.1.1.2) H.fit hUD) H.sig hQc
     (unintsAt_nil H.unint) H.ne H.total hf (sigOfCheck_sound H.sig).2.1 H.own H.elems hk hp H.fns H.fnSorts H.varFns hin hno
 
 end

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reading
+import Inox.VarRefs
 import Inox.ElemCheck
 import Inox.Refined
 import Inox.PropRead
@@ -707,6 +708,8 @@ structure Read where
   instances that get stuck. -/
   totalFuns : Bool
   vars : List (Id × Ty)
+  /-- The types of the variables with the refinements inside of them, and those after the encoders. -/
+  varTys : List (Id × Ty × Ty) := []
   constraints : List (Except String (Expr × Expr))
   /-- The types of elements of bags in the constraints and in the variables, and the type parameters. -/
   elems : List Ty
@@ -957,6 +960,28 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     readFun f (← bodies.lookup a)
   let vars := sorts.filterMap fun (x, s) => (erasedTy cin s).map (x, ·)
   let pairs := constraints.map fun (i, e) => (ann i e, e)
+  -- the sorts of the variables with those after the encoders, their types without the refinements of
+  -- their own values, and the predicates of these, which are constraints of the input
+  let outs : List (String × Sexp) := (sectionOf certificate "source-symbols").filterMap fun
+    | .expr [.atom x, .atom "variable", _, _, sort] => some (x, sort)
+    | _ => none
+  let varSorts : List (String × Sexp × Option Sexp) := sorts.map fun (x, s) =>
+    match outs.lookup x with
+    | some s' => (x, ann s s', some s')
+    | none => (x, s, none)
+  let varTys : List (Id × Ty × Ty) := varSorts.filterMap fun (x, s, s') => do
+    let T0 ← erasedTy cin s
+    let base (c : Ctx) (s : Sexp) := readSortTy c [] 100 (Inox.Joined.peelRefs 100 s).1
+    match base cin s, s'.bind (base cout) with
+    | some T, some T' => some (x, T, T')
+    | _, _ => some (x, T0, encTy N T0)
+  let varRefs : List ((List Expr → Expr) × List (Sexp × Sexp)) := varSorts.filterMap fun (x, s, s') => do
+    let s' ← s'
+    let (_, rs, mk) ← Inox.Joined.varRefs (readSortTy cin [] 100) x s
+    let (_, rs', _) ← Inox.Joined.varRefs (readSortTy cout [] 100) x s'
+    some (mk, (rs.map (·.2)).zip (rs'.map (·.2)))
+  let refPairs := varSorts.flatMap fun (_, s, s') =>
+    (fieldPreds s).zip ((s'.map fieldPreds).getD [])
   -- the datatypes, with their fields after the encoders
   let datasEnc := encoded.filterMap fun d => match d with
     | .expr [.atom "declare-datatypes", .expr [.expr [.atom sort, _]], _] => some (tout.id sort, d)
@@ -983,7 +1008,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let fieldUses := (predsIn true).filterMap fun (s, tps, ps) => if ps.isEmpty then none else
     some (s, tps, ps.foldl (fun acc p => usesIn { cin with params := tps ++ cin.params } I withBags p acc)
       ([], []))
-  let (elems, calls) := ((predsIn false).flatMap (·.2.2) ++ pairs.map (·.1)).foldl
+  let (elems, calls) := ((predsIn false).flatMap (·.2.2) ++ (pairs ++ refPairs).map (·.1)).foldl
     (fun acc i => usesIn cin I withBags i acc)
     (addTys (addTys (used.map .TypeParameter) (elemsOf I (vars.map (·.2))))
       (vars.flatMap fun x => rangesOf withBags x.2 ++ fnArgsOf x.2), [])
@@ -999,16 +1024,19 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let funs := funs.map fun f => { f with
     body := prop id (f.params.zip f.sorts) f.body
     body' := prop (encTy N) (f.params.zip f.sorts) f.body' }
+  let readCon (mk : List Expr → Expr) (ps : List (Sexp × Sexp)) : Except String (Expr × Expr) := do
+    let es ← ps.mapM fun (i, _) => (readExpr cin 1000 i).mapError fun what => s!"`{what}` is not read"
+    let es' ← ps.mapM fun (_, e) => (readExpr cout 1000 e).mapError fun what =>
+      s!"`{what}` is not read in its encoded term"
+    pure (prop id vars (mk es), prop (encTy N) vars (mk es'))
   { names := N, datas := datas, inner := I, sorts := sortsIn, sortsEnc := sortsEnc, fieldUses := fieldUses, funs := funs
     unints := unints, invs := invs.map fun (s, f, _) => (s, f.name)
     merge := merge, extEq := extEq, totalFuns := totalFuns, vars := vars
-    constraints := pairs.map fun (i, e) =>
-      match readExpr cin 1000 i, readExpr cout 1000 e with
-      | .error what, _ => Except.error s!"`{what}` is not read"
-      | _, .error what => Except.error s!"`{what}` is not read in its encoded term"
-      | .ok i, .ok e => .ok (prop id vars i, prop (encTy N) vars e)
-    elems := elems, calls := calls, lams := pairs.flatMap fun (i, _) => lamsIn cin i
-    quants := pairs.flatMap fun (i, e) => quantsIn cin cout i e }
+    varTys := varTys
+    constraints := (pairs.map fun p => readCon (·.headD (.BooleanLiteral true)) [p]) ++
+      varRefs.map fun (mk, ps) => readCon mk ps
+    elems := elems, calls := calls, lams := (pairs ++ refPairs).flatMap fun (i, _) => lamsIn cin i
+    quants := (pairs ++ refPairs).flatMap fun (i, e) => quantsIn cin cout i e }
 
 /-- A function at type arguments: at elements of bags where these are types of them. -/
 structure FunInst where
@@ -1474,7 +1502,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
         | (.Param _ T, kf) => fnKindsIn (elemTy Te) closed.types (Inox.Local.tsubst (Inox.Local.argS tps args) T) kf
       | none => []
     | none => []
-  let fnVars := (R.vars.filter fun v => holdsFns v.2).map fun v => (closed, v.2, encTy N v.2)
+  let fnVars := (R.varTys.filter fun v => holdsFns v.2.1).map ((closed, ·.2))
   let fnTypes (l : List (Scope × Ty × Ty)) := (l.filter fun q => holdsFns q.2.1).filterMap
     fun (C, t, t') => (E.of C t).map fun k => (C.types, k, t, t')
   let fns := (fnTypes (fnVars ++ quants)).filter fun f =>

@@ -513,7 +513,7 @@ def funsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
     | some (tparams, params, body, body'), some c =>
       funIn R0 f tparams params body && funIn Re f tparams params body' &&
         c.types.all fun (i, T) => resolvesTo (tparams.zip (is.map T0)) T (T0 i) &&
-          (!C.sig.sig.quant i || paramsAll (fun a => (tparams.zip (is.map C.sig.sig.quant)).lookup a == some true) T)
+          (!C.sig.sig.quant i || paramsAll (fun a => (tparams.zip (is.map C.sig.sig.quant)).lookup a != some false) T)
     | _, _ => false) &&
   C.sig.funsAt.all fun (f, tps, _, _) =>
     match C.defs.lookup f, entryOf C.scopesAt f tps with
@@ -521,6 +521,17 @@ def funsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
       funIn R0 f tparams params body && funIn Re f tparams params body' &&
         Inox.Local.tysGround tps && c.types.all fun (i, T) => resolvesTo (tparams.zip tps) T (T0 i)
     | _, _ => false
+
+/-- A key that is bound to a value at `f` is bound to `true` at `g` where it isn't bound to `false`. -/
+theorem lookup_true_of {f : Nat → Ty} {g : Nat → Bool} {a : Id} {V : Ty} : ∀ {xs : List Id} {is : List Nat},
+    (xs.zip (is.map f)).lookup a = some V → ¬ (xs.zip (is.map g)).lookup a = some false →
+      (xs.zip (is.map g)).lookup a = some true
+  | [], _, h, _ | _ :: _, [], h, _ => by simp at h
+  | x :: xs, i :: is, h, hn => by
+    simp only [List.map_cons, List.zip_cons_cons, List.lookup_cons] at h hn ⊢
+    split
+    · next hx => simp only [hx] at hn; cases hg : g i <;> simp_all
+    · next hx => simp only [hx] at h hn; exact lookup_true_of h hn
 
 /-- Where `funsCheck` holds, the programs of both inputs are what `Coverage.encoded` assumes of their
 functions but the uninterpreted ones. -/
@@ -544,7 +555,7 @@ theorem funsDefs_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty}
       rcases hq with ⟨rfl, hq⟩ | rfl
       · simp only [Bool.or_eq_true, Bool.not_eq_true', hq, Bool.true_eq_false, false_or] at h3
         exact resolvesTo_sound_of hO (fun a V hl hp => (bind_resElems hO tparams tps is hr a V hl).2
-          (by simpa using hp)) hpn T (T0 i) h3.1 h3.2
+          (lookup_true_of hl (by simpa using hp))) hpn T (T0 i) h3.1 h3.2
       · exact resolvesTo_sound hO (fun a V hl => by simp at hl) hpn T (T0 i) h3.1
   · have h := List.all_eq_true.1 ha _ (entryOf_mem hl)
     simp only [hd, hc, Bool.and_eq_true, List.all_eq_true] at h

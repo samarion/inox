@@ -92,7 +92,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW.toAnswered hok h hi hc
   have hel : elemsOk C.plain = true := by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.1.1.2
+    exact h.1.1.1.1.1.1.1.2
   intro t k hm he f hf
   have hfk := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
   simp only [Bool.and_eq_true] at hfk

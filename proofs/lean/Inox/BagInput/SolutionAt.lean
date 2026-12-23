@@ -222,7 +222,7 @@ theorem coverCheck_sigOf_fixed (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {
   have hpl : C.plain = C := by simp only [Coverage.plain, e]
   have h0 := h
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h0
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h0
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h0
   rw [hpl] at hsig
   have hFs := funsDefs_elemsAt hsb hfa hFs0
   exact ⟨hFs, coverCheck_base_sigOf hO hTW hok h hp hbl hFs (hpl ▸ hi)⟩
@@ -258,21 +258,22 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
   have h0 := h
   have hsk := coverCheck_skips h
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h0
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, hcs⟩, -⟩, -⟩, -⟩, hftE⟩, -⟩, hvars⟩, hqs⟩ := h0
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, hcs⟩, -⟩, -⟩, -⟩, hvars⟩, hqs⟩ := h0
   rw [hpl] at hel
   have hC := (Coverage.funs_parts hok hFs).2.2
   have hF := funs_sigOf hO hok hfa (sigOfCheck_plainFuns hc) hsb hQc hFs hU
   have hX := sigOf_extends hfa
   have hT' := tysAt_elemsAt (fun p hp => elems_lt hel p.1 p.2 hp) (hT (sigOf C).quant)
   obtain ⟨hty, bs, hbind, hq⟩ := hs
-  have htyOfE : Re.vars.map (fun p => Re.tyOf p.1 p.2) = Re.vars.map Prod.snd := by
-    simp [InputRead.tyOf, hftE]
   obtain ⟨ws, ws', vs', bs', hE, hw, hbw, hbind', hrel, htys⟩ := vars_enc hX hB (sigOk_sound hok.1) hC
-    hT' hW hV hcs _ _ _ vs bs hvars hbind hty
+    hT' hW hV hcs _ _ _ vs bs hvars
+    (by rw [typedVars_fst]; exact hbind) (by rw [typedVars_snd]; exact hty)
+  rw [typedVars_fst] at hbw hbind'
+  simp only [typedVars_snd] at htys
   have henc := Coverage.encoded_at hok hX hB hF hW hsk.1 hsk.2 (env := .Env [] ws') (env' := .Env [] bs') hT' hrel
     (fun p hp => let ⟨n, hn⟩ := hq p.1 (queries_fst _ _ _ hqs p hp); ⟨n, truth_evs hbind hbw hE hw hn⟩)
   refine ⟨vs', ?_, bs', hbind', ?_⟩
-  · rw [htyOfE, bindsOf_eq hbind']
+  · rw [bindsOf_eq hbind']
     exact htys _
   · intro q hq'
     obtain ⟨p, hp, rfl⟩ := queries_snd _ _ _ hqs q hq'

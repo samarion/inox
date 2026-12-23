@@ -164,15 +164,11 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     ∀ vs, ¬ InputSolution O R0 vs := by
   intro vs hs
   have hs' : Solves O R0 vs := by
-    simp only [coverCheck, Bool.and_eq_true, List.isEmpty_iff] at h
     obtain ⟨hty, hq⟩ := hs
-    have e : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
-      simp [InputRead.tyOf, h.1.1.1.1.2]
-    rw [e] at hty
     exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
   have hel0 : elemsOk C.plain = true := by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.1.1.2
+    exact h.1.1.1.1.1.1.1.2
   obtain ⟨O1, h1, h2, h3, h4, h5, ha, vs', hs1⟩ :=
     solution_admitsLams hO hTW hR hE hTWF hok h hi hc hQc hU hne htot hf
       (fnsEncoded_of hO hTW hR hok h hi hc hne hbl how hel hk hp) hfs hvf hfc hin hs'

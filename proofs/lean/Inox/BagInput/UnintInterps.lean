@@ -61,7 +61,7 @@ theorem interp_enc (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     PureEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.ctors R0.sorts R0.program gt (O.lambdas R0.program) u qs b [] [] := by
   have hel : elemsOk C.plain = true := by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.1.1.2
+    exact h.1.1.1.1.1.1.1.2
   have hW := plainCheck_sort hpl
   have hPF := progFit_of hb hpf hef
   have hck : value_checks O R0.program gt (O.lambdas R0.program) (.FunctionType ts u) (.ClosureV qs b (.Env [] [])) = true :=
@@ -303,7 +303,7 @@ theorem unintsAt_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
     UnintsAt C R0.program Re.program (elemsAt C) := by
   have hel : elemsOk C.plain = true := by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.1.1.2
+    exact h.1.1.1.1.1.1.1.2
   have hE := interpsEncodable_of hO h hfit hpl har hdc hUD hb hpf hef hck hit hL
   have hck' := hck
   simp only [unintInterpsCheck, Bool.and_eq_true, List.all_eq_true (l := mergeInterps _ _)] at hck

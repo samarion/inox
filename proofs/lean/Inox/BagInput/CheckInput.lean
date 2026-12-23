@@ -101,7 +101,7 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : La
   have i : ∀ U G, relInstsOk ({ R0 with interps := is } : InputRead).program U G =
       relInstsOk R0.program U G := fun _ _ => relInstsOk_interps _ _
   have hc : coverCheck L C { R0 with interps := is } Re = coverCheck L C R0 Re := by
-    simp only [coverCheck, h, h']
+    simp only [coverCheck, typedVars_interps, h, h']
   have hl : ∀ g Gi Ge Le Cc, lamsEncCheck C g { R0 with interps := is } Re Gi Ge Le Cc =
       lamsEncCheck C g R0 Re Gi Ge Le Cc := fun _ _ _ _ _ => by
     simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t]
@@ -177,7 +177,7 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Inst) (LC 
   have hb' : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 ({ Re with interps := js } : InputRead).program =
       bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program := rfl
   have hc : coverCheck L C R0 { Re with interps := js } = coverCheck L C R0 Re := by
-    simp only [coverCheck, h, h', hb', unintsOk]
+    simp only [coverCheck, typedVars_interps, h, h', hb', unintsOk]
   have hl : ∀ g Gi Ge Le Cc, lamsEncCheck C g R0 { Re with interps := js } Gi Ge Le Cc =
       lamsEncCheck C g R0 Re Gi Ge Le Cc := fun _ _ _ _ _ => by
     simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t]
@@ -299,7 +299,7 @@ def unintKinds (C : Coverage) (R0 : InputRead) : List (Ty × Kind) :=
 
 /-- The types of functions in those of the variables of the coverage. -/
 def varKinds (C : Coverage) : List (Ty × Kind) :=
-  C.varFns.flatMap fun (Te, k, t, _) => fnKindsIn (elemTy C.elems) Te t k
+  C.varFns.flatMap fun (Te, k, t, _) => fnKindsIn (elemTy C.elems) Te (erase t) k
 
 /-- The coverage `C` of the input `R0` without quantifiers over the types of `CSig.fns`, and with the types of
 its variables that hold functions and those of its uninterpreted functions, where its checks hold. -/
