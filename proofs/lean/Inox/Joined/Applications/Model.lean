@@ -2543,28 +2543,32 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           .Ok (.BoolV true) := by
       intro gs cs q' hcs hlowW
       have hTG := tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT O R.program cd) htys
-      have hBy : ∀ rfm, RfOk rfm → lowerConsWBy rfm R L (lowM R r L) gs cs q' = true →
+      have hBy : ∀ rft rfm, RfOk rfm →
+          Inox.Lowered.RefTruthSound noGraph (rft (L.sig R)) (L.ctx R) O R.program (Env.Env [] bs)
+            (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') →
+          lowerConsWBy rft rfm R L (lowM R r L) gs cs q' = true →
           ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
             (linkProgram R r L0) m (Env.Env [] bs') q' = .Ok (.BoolV true) := by
-        intro rfm hrfm hlowC
+        intro rft rfm hrfm hrft hlowC
         simp only [lowerConsWBy] at hlowC
         split at hlowC
         · next c' hc' =>
           refine hLS q' (weakOk_true hO (fun g hs => ?_) 4 c' _ hlowC
             (hLowC _ _ _ _ _ _ (Inox.Lowered.splitRf_sound hO (fun h => Bool.eq_false_iff.mpr fun hp => by simp [(hPS hp).1] at h) hCS (fun _ => hDS)
-              (hrfm _ _ _ _ rfl hEnv) hLow hTW hBxR)
+              hrft hLow hTW hBxR)
               (Inox.Lowered.callRc_sound hO (fun h => Bool.eq_false_iff.mpr fun hp => by simp [(hPS hp).1] at h) hTW (hIn _ hrfm) hBxR) hcs hc'))
           obtain ⟨⟨g0, k, T⟩, hf⟩ := Option.isSome_iff_exists.mp hs
           exact ⟨_, hTG g g0 k T hf, fun v => ⟨_, rfl⟩⟩
         · cases hlowC
       simp only [lowerConsW, Bool.or_eq_true] at hlowW
       rcases hlowW with h | h
-      · exact hBy _ (hRfR _) h
-      · refine hBy _ (fun Γ B env env' h1 h2 => refTruthSound_or ?_ (hRfR _ Γ B env env' h1 h2)) h
+      · exact hBy _ _ (hRfR _) (hRfR _ _ _ _ _ rfl hEnv) h
+      · refine hBy _ _ (fun Γ B env env' h1 h2 => refTruthSound_or ?_ (hRfR _ Γ B env env' h1 h2))
+          (refTruthSound_or ?_ (hRfR _ _ _ _ _ rfl hEnv)) h
         · exact refTruthSoundG_of hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
               hPS
               (guardUp_link hO hTW hCC.1 hTQ (dataOk_of_check (by
-                simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hdm hC hrm hrmF hLrefs hTG htys
+                  simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hdm hC hrm hrmF hLrefs hTG htys
                 (upOk_sub hUp (M' := lowM R r L) fun m hm => by
                   unfold lowM at hm
                   rw [← hLp0] at hm
@@ -2574,6 +2578,26 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
                   (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
                 (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl) rfl rfl)
               h1 h2
+        · exact refTruthSoundGD_of hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
+              hPS
+              (fun bad => guardUpD_link hO hTW hCC.1 hTQ (dataOk_of_check (by
+                  simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hdm hC hrm hrmF hLrefs hTG htys
+                (upOk_sub hUp (M' := lowM R r L) fun m hm => by
+                  unfold lowM at hm
+                  rw [← hLp0] at hm
+                  exact (List.mem_filter.mp hm).1)
+                (fun s Ts s' hm => qdOf_wf hO (dataOk_of_check (by
+                  simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs s'
+                  (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
+                (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl) rfl rfl
+                (E0 := bs) (W := L.witBs O R bs)
+                (fun g g0 k T δ h0 hf => by rw [← hinBs]; exact typingD_graph htysA h0 hf)
+                (fun z hz => by
+                  obtain ⟨⟨z', T0⟩, hm, rfl⟩ := List.mem_map.mp hz
+                  obtain ⟨T1, hT1, -⟩ := lookup_of_mem hm
+                  obtain ⟨v, hv, -⟩ := hVO _ _ hT1
+                  rw [lookup_app_ok hv, hv]) bad)
+              rfl rfl hEnv
     have hLowW : ∀ q', lowerOkW R r L (lowM R r L) q' = true → ∃ N : Int, ∀ m, N ≤ m →
         feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q' =
           .Ok (.BoolV true) := fun q' h => hLowQ _ _ q' hInC h

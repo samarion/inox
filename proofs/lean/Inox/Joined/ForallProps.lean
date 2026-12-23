@@ -80,20 +80,6 @@ theorem declV_under (hO : O.Sound) (hTW : O.TypingWF Ps) {Δ : Id → Option Ty}
     · cases hb
     · cases hb
 
-/-- A variable free in the type of a parameter, which no parameter binds, is free in the
-parameters. -/
-theorem occurs_free_params_of_mem {z y : Id} {T : Ty} : ∀ {ps : List Param},
-    Param.Param y T ∈ ps → occurs_free_type z T = true → z ∉ param_ids ps →
-      occurs_free_params z ps = true
-  | [], h, _, _ => by cases h
-  | .Param x U :: ps, h, hT, hz => by
-    simp only [occurs_free_params, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
-      decide_eq_false_iff_not]
-    rcases List.mem_cons.mp h with h | h
-    · cases h; exact .inl hT
-    · exact .inr ⟨fun e => hz (by simp [param_ids, e]),
-        occurs_free_params_of_mem h hT fun hm => hz (by simp [param_ids, hm])⟩
-
 /-- The variables of the context `c` have the values `vars` in the input, which the query has in
 `bsX`. -/
 def LowCtxOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
