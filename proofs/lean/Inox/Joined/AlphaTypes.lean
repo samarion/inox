@@ -81,8 +81,10 @@ theorem typingGB_alpha [Inox.Bridge.FunTyping] [Inox.Bridge.FunCodes] {O : Oracl
   · rfl
   · simp only [typingGB]
     exact congrArg (fun b => Result.Ok (Value.BoolV b))
-      (decide_eq_decide.mpr (exists_congr fun w' => and_congr_right fun _ => by
-        rw [or_iff_left (hn hs), or_iff_left (hn hU)]; exact and_congr_left fun _ => ht w'))
+      (decide_eq_decide.mpr (by
+        have e : s.Holds O P K C (.Env [] E) k T = s.Holds O P K C (.Env [] E) k U := funext fun w' =>
+          propext (by rw [Mng.Holds, Mng.Holds, or_iff_left (hn hs), or_iff_left (hn hU)]; exact ht w')
+        rw [e]))
   · rfl
 
 end Inox.Joined

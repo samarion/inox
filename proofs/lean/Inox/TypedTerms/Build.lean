@@ -606,14 +606,14 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
     rw [fcall_graph hGg (by decide)]
     unfold typingGB
     exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_true
-      (show ∃ v', trV c.data v' = trV c.data w ∧
-        (TypingAt O _ c.names C (.Env [] []) k T v' ∨ (opn s.name).opn = true ∧
-          OpenAt O _ c.names C (.Env [] []) k T v') ∧ TyKept c.data (opn s.name).ty v' w
-        from ⟨w', he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩), fun A hA _ => by
+      (show ∃ v', trV c.data v' = trV c.data w ∧ (opn s.name).Holds O _ c.names C (.Env [] []) k T v' ∧
+          TyKept c.data (opn s.name).ty ((opn s.name).Holds O _ c.names C (.Env [] []) k T) w
+        from ⟨w', he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩), fun A hA => by
           have h1 := hopn g _ _ _ A hf (hname ▸ hA)
           rw [h1, Option.all_some] at hsym
           obtain rfl := tyBeq_eq _ _ hsym
-          exact (hfl (by rw [h1]; rfl)).1⟩))
+          exact ⟨w', by rw [trV_retype hw]; exact he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩),
+            fun _ => (hfl (by rw [h1]; rfl)).1⟩⟩))
   have happ := hcalls.1 s hsS hprop [] [w] _ (by rw [hB]; exact .cons hw .nil) hcall
   rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
       = spine (.UConst (nm s.name) (s.toDef c.data).ty) [z] from rfl,
