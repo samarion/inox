@@ -177,7 +177,7 @@ theorem codesAtTy_link [ByResults] {O : Oracle} (hO : O.Sound) {cd : Ty → Valu
         obtain ⟨_, _, _, j, B, h, rfl, hj, hb⟩ := vk_code_clo hv
         cases h
         obtain ⟨B', hj', hb'⟩ := codesAt_mk (CT := linkCT O cd R L) (h := g)
-          (C := ⟨fun j => some fun v => L.StandsFor O cd R T v j, (codesT O R.program cd).rep⟩) rfl (hct hok hj hb)
+          (C := { code := fun j => some fun v => L.StandsFor O cd R T v j }) rfl (hct hok hj hb)
           (codesAt_inv hj hb).2
         exact vk_code_of hj' hb'
       · next g n =>
@@ -186,7 +186,7 @@ theorem codesAtTy_link [ByResults] {O : Oracle} (hO : O.Sound) {cd : Ty → Valu
         cases hr with
         | mk hj hb =>
           obtain ⟨B', hj', hb'⟩ := codesAt_mk (CT := linkCT O cd R L) (h := g)
-            (C := ⟨fun j => some fun v => L.StandsFor O cd R T v j, (codesT O R.program cd).rep⟩) rfl (hct hok hj hb)
+            (C := { code := fun j => some fun v => L.StandsFor O cd R T v j }) rfl (hct hok hj hb)
             (codesAt_inv hj hb).2
           exact .mk hj' hb'
       · cases hok

@@ -3278,13 +3278,22 @@ def Link.ctxF (L : Link) (y : Id) (k : LK) : LK :=
   | some (c, _), .tuple ks => .tupd c ks
   | _, k => k
 
+/-- Inox types the function values inside of a value of the type `T` whose applications call the functions
+of `Link.clTyped`: it types all function values of their types, or `T` says it of them
+(`InputRead.innerOk`). The graphs of `Link.cgFn` say so themselves where `Link.kfIn` doesn't hold. -/
+def Link.innerTy (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  !L.kfIn R || R.innerOk T || (kindGs (L.cg R) (L.kfGs R) T).all fun g =>
+    !L.clTyped R g || !R.total && (L.appTy R g).any fun U => typedTy R.ctors R.sorts (erase U)
+
 /-- The kind of the values of a type `T` other than of function values, along the type: those that may
-have function values inside, type-checked closures (`InputRead.clTy`), and those of dependent tuples.
-Where the classes go by results (`Link.qt`), the types are ones whose values are of the classes: without
-function values inside, or of `toldTy`. -/
+have function values inside, type-checked closures (`InputRead.clTy`) of the functions that the link
+types (`Link.innerTy`), and those of dependent tuples. Where the classes go by results (`Link.qt`), the
+types are ones whose values are of the classes: without function values inside, or of `toldTy`. -/
 def Link.gk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
-  if R.clTy T && !isFnTy T && (!L.qt || foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
-      Inox.Lowered.tyEq 100 (erase T) T && toldTy true R.ctors R.sorts T) then (L.fnK R T).filter (·.noFn) else none
+  if R.clTy T && !isFnTy T && L.innerTy R T && (!L.qt ||
+      foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
+      Inox.Lowered.tyEq 100 (erase T) T && toldTy true R.ctors R.sorts T)
+  then (L.fnK R T).filter (·.noFn) else none
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the
 variable `y` of the query: of the kind of the values of its sort for a sort of `dataKind` or of

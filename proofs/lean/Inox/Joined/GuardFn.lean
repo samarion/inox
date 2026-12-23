@@ -26,7 +26,11 @@ theorem gk_spec {T : Ty} {k : LK} (h : L.gk R T = some k) :
   obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
   obtain ⟨h1, h2⟩ := Option.filter_eq_some_iff.mp h
-  exact ⟨hc.1.1, hc.1.2, h1, h2⟩
+  exact ⟨hc.1.1.1, hc.1.1.2, h1, h2⟩
+
+theorem gk_inner {T : Ty} {k : LK} (h : L.gk R T = some k) : L.innerTy R T = true := by
+  unfold Link.gk at h
+  exact (Bool.and_eq_true_iff.mp (Option.ite_none_right_eq_some.mp h).1).1 |> Bool.and_eq_true_iff.mp |>.2
 
 variable [FunTyping] [FunCodes]
 
@@ -60,7 +64,7 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
       (L.sig R).eqSorts dk L.μ n) (hdk : ∀ s Us, dk s Us = true → L.kfdom s Us = true)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hns : fieldDataN ns D = true) {g : Id} {T : Ty} {k : LK} (hk : L.gk R T = some k)
-    (hHas : ∀ E v, O.has_type R.program (.Env [] E) v T = true → Has (L.sig R).kinds Cd k v)
+    (hHas : ∀ {x E}, O.has_type R.program (.Env [] E) x T = true → Has (L.sig R).kinds Cd k x)
     (hok : ekTyOk D L.τ L.τs L.μ T = true)
     (hm : rightTy (ontoTy L.τs dk (L.ontoFn R)
       (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R))) T = true)
@@ -86,14 +90,14 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
   have htc : TCV O R.program (erase T) v := tcv_of_clTy hO hTW hclT ht
   have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw).mp htr
   have hvw : VK (L.sig R).cmap (codesT O R.program cd) k v w (linkCT O cd R L) :=
-    kA_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) (cg := L.cgFn R) hO hTP hrp (hU _) hfn hK
+    kA_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) (cg := L.cgFn R) hO hTP codesT_plain (hU _) hfn hK
       hEl.fo foA_spec
       (fun s Us _ h => by
         obtain ⟨_, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf (hdk s Us h); exact hE) hEl.1
       (fun c s tps ks hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs)) hkA hm
       (Nat.lt_succ_self _) hwt hvk hc
   refine ⟨v, hTW.not_false (q := .has_type R.program E0 v T) ?_,
-    hHas _ v ht, hvw⟩
+    hHas ht, hvw⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0
@@ -121,7 +125,7 @@ omit [FunTyping] [FunCodes] in
 sort that `T` is lowered to is what a value of the kind along `T` is lowered to (`kA_onto`), one that
 Inox types (`typesTcv_has`). -/
 theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
-    (hTP : O.TypingWF P) {Cd : Vals} {C : Codes} {CT : DCodes} {r : TermSteps}
+    (hTP : O.TypingWF P) {Cd : Vals} {C : Codes} (hrp : C.Plain) {CT : DCodes} {r : TermSteps}
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R))
     (hU : ∀ n, DataOnto O P (L.sig R).cmap C Cd CT L.τ L.τs L.kfdom L.nmE (L.sig R).eqSorts
       (L.ontoKf R r) L.μ n)

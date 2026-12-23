@@ -155,7 +155,7 @@ theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List
         simp only [Value.ADTV.sizeOf_spec] at hs
         omega) ht
     exact ⟨.ADTV c (erase_all Us) xs, fun h => .adt (hx (hE.2 _ _ _ _ hkk h)),
-      .data hkk (has_tuple_of ht') (hdat _), vk_data.mpr (.mk hc hkk (vks_rels.mp hv))⟩, hwrap⟩
+      .data hkk (has_tuple_of ht') (hdat _), vk_data.mpr (.mk hc hkk (by rw [hrp]; exact vks_rels.mp hv))⟩, hwrap⟩
 
 end
 
