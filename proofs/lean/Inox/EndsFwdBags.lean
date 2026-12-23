@@ -462,36 +462,58 @@ theorem single {e e' : Expr} {k : Kind} {base A0 : Ty} (n0 : Int)
     · cases hxs
   · cases hst
 
-theorem singleZero {e : Expr} {k : Kind} {base A0 : Ty} (n0 : Int) (hn : n0 ≤ 0)
-    (hs : Total S Γ e k) :
+theorem singleZero {e e' : Expr} {k : Kind} {base A0 : Ty} (n0 : Int)
+    (he : Encodes N S Te true Γ e e' k false)
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e') :
     StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteBag [.ExprPair e (.IntegerLiteral n0)] base)
       (.ADT N.wrap [A0] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A0] [])
-        (.ADT N.node [A0] [.IntegerLiteral 0, .ADT N.leaf [A0] [], .ADT N.leaf [A0] []])]) := by
-  intro env env' hE fuel hfn hst
-  obtain ⟨ve, hve, _⟩ := total_eval (O := O) (A := A) (fuel := fuel) C.base.ctorS hs (env := env)
-    fun x k hx => let ⟨v, _, h1, _, hR⟩ := hE.2 x k hx; ⟨v, h1, rel_ofKind hR⟩
-  simp only [fevalA, feval_bag_entriesA, hve, feval_intA, bag_set_nil, reduceCtorEq] at hst
-
-theorem singleIf {e e' m m' m'' : Expr} {k : Kind} {base A0 : Ty}
-    (hm : Encodes N S Te true Γ m m' .int false)
-    (ihm : StuckAt O Ps P N R E T0 S A A' n Te Γ m m') (hs : Total S Γ e k) :
-    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteBag [.ExprPair e m] base)
-      (.ADT N.wrap [A0] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A0] [])
         (.ADT N.node [A0] [.IntegerLiteral 0, .ADT N.leaf [A0] [],
-          .IfExpr (.GreaterThan m' (.IntegerLiteral 0)) (.ADT N.elem [A0] [e', m''])
-            (.ADT N.leaf [A0] [])])]) := by
+          .ADT N.elem [A0] [e', .IntegerLiteral 0]])]) := by
   intro env env' hE fuel hfn hst
-  obtain ⟨ve, hve, _⟩ := total_eval (O := O) (A := A) (fuel := fuel) C.base.ctorS hs (env := env)
-    fun x k hx => let ⟨v, _, h1, _, hR⟩ := hE.2 x k hx; ⟨v, h1, rel_ofKind hR⟩
-  have sm := sub_intV (C.sub hm ihm hE hfn)
-  simp only [fevalA, feval_bag_entriesA, hve] at hst
+  simp only [fevalA, feval_bag_entriesA] at hst
   split at hst
   · cases hst
   · rename_i hxs
     split at hxs
-    · simp only [bag_set_nil, feval_bag_entriesA, reduceCtorEq] at hxs
-    · rename_i hmv
-      exact ((sm.1 hmv).and ev_pos).mono fun f e => by
+    · simp only [feval_intA, fevalA, bag_set_nil, feval_bag_entriesA, reduceCtorEq] at hxs
+    · rename_i hve
+      exact ((ihe env env' hE fuel hfn hve).and ev_pos).mono fun f e => by
+        simp only [fevalA, feval_listA, feval_boolA, e.1, Bool.false_eq_true, dite_false,
+          construct_leaf C.base.names C.base.sort e.2]
+    · cases hxs
+  · cases hst
+
+theorem singleIf {e e' m m' m'' : Expr} {k : Kind} {base A0 : Ty}
+    (he : Encodes N S Te true Γ e e' k false) (hm : Encodes N S Te true Γ m m' .int false)
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e')
+    (ihm : StuckAt O Ps P N R E T0 S A A' n Te Γ m m') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteBag [.ExprPair e m] base)
+      (.ADT N.wrap [A0] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A0] [])
+        (.ADT N.node [A0] [.IntegerLiteral 0, .ADT N.leaf [A0] [],
+          .ADT N.elem [A0] [e', .IfExpr (.GreaterThan m' (.IntegerLiteral 0)) m''
+            (.IntegerLiteral 0)]])]) := by
+  intro env env' hE fuel hfn hst
+  have se := C.sub he ihe hE hfn
+  have sm := sub_intV (C.sub hm ihm hE hfn)
+  simp only [fevalA, feval_bag_entriesA] at hst
+  split at hst
+  · cases hst
+  · rename_i hxs
+    split at hxs
+    · rename_i ve hve
+      rcases se.2 ve hve with ⟨ve', hRe, ee⟩ | se'
+      · split at hxs
+        · simp only [bag_set_nil, feval_bag_entriesA, reduceCtorEq] at hxs
+        · rename_i hmv
+          exact ((ee.and (sm.1 hmv)).and ev_pos).mono fun f e => by
+            simp only [fevalA, feval_listA, feval_boolA, e.1.1, e.1.2, Bool.false_eq_true, dite_false,
+              construct_leaf C.base.names C.base.sort e.2]
+        · cases hxs
+      · exact (se'.and ev_pos).mono fun f e => by
+          simp only [fevalA, feval_listA, feval_boolA, e.1, Bool.false_eq_true, dite_false,
+            construct_leaf C.base.names C.base.sort e.2]
+    · rename_i hve
+      exact ((se.1 hve).and ev_pos).mono fun f e => by
         simp only [fevalA, feval_listA, feval_boolA, e.1, Bool.false_eq_true, dite_false,
           construct_leaf C.base.names C.base.sort e.2]
     · cases hxs

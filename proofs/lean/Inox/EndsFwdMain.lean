@@ -307,8 +307,8 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     cases hp <;> prim_go
   | empty i hi hbase hA => intro hcl; exact ⟨FwdCtx.empty, by intro _ _ h; cases h⟩
   | single i hi hbase hA n hn hek he ihe => intro hcl; subst hcl; exact ⟨C.single n he (ihe rfl).1, by intro _ _ h; cases h⟩
-  | singleZero i hi hbase hA n hn hs => intro hcl; subst hcl; exact ⟨C.singleZero n hn (hs rfl), by intro _ _ h; cases h⟩
-  | singleIf i hi hbase hA hek he hm hm2 hs ihe ihm ihm2 => intro hcl; subst hcl; exact ⟨C.singleIf hm (ihm rfl).1 (hs rfl), by intro _ _ h; cases h⟩
+  | singleZero i hi hbase hA n hn hek he ihe => intro hcl; subst hcl; exact ⟨C.singleZero n he (ihe rfl).1, by intro _ _ h; cases h⟩
+  | singleIf i hi hbase hA hek he hm hm2 ihe ihm ihm2 => intro hcl; subst hcl; exact ⟨C.singleIf he hm (ihe rfl).1 (ihm rfl).1, by intro _ _ h; cases h⟩
   | singleLet i hi hbase hA hek he x hm hm2 ihe ihm ihm2 => intro hcl; subst hcl; exact ⟨C.singleLet he x hm (ihe rfl).1 (ihm rfl).1, by intro _ _ h; cases h⟩
   | snoc i hi hA hek b x y hxb hyb hyx hb he hm ihb ihe ihm => intro hcl; subst hcl; exact ⟨C.snoc hek b x y hb he hm (ihb rfl).1 (ihe rfl).1 (ihm rfl).1, by intro _ _ h; cases h⟩
   | add i hi hek hb ob he ihb ihe => intro hcl; subst hcl; exact ⟨C.add hek hb ob he (ihb rfl).1 (ihe rfl).1, by intro _ _ h; cases h⟩

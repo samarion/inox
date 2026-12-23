@@ -857,27 +857,27 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
           (.ADT N.node [A] [.IntegerLiteral 0, .ADT N.leaf [A] [],
             .ADT N.elem [A] [e', .IntegerLiteral n]])]) (.bag i) false
   /-- A bag of one element with a multiplicity that is a literal that isn't positive is empty,
-  and the encoder drops the element. -/
-  | singleZero {cl : Bool} {Γ : Id → Option Kind} (i : Nat) {T : Ty} (hT : Te i T) {e : Expr} {base A : Ty}
+  and the encoder keeps the element with the multiplicity 0, so that the encoding evaluates it. -/
+  | singleZero {cl : Bool} {Γ : Id → Option Kind} (i : Nat) {T : Ty} (hT : Te i T) {e e' : Expr} {k : Kind} {base A : Ty}
       (hbase : Refines T base)
-      (hA : Refines (encTy N T) A) (n : Int) (hn : n ≤ 0) {k : Kind}
-      (hs : cl = true → Total S Γ e k) :
+      (hA : Refines (encTy N T) A) (n : Int) (hn : n ≤ 0)
+      (hk : BagKind S i k) (he : Encodes N S Te cl Γ e e' k false) :
       Encodes N S Te cl Γ (.FiniteBag [.ExprPair e (.IntegerLiteral n)] base)
         (.ADT N.wrap [A] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A] [])
           (.ADT N.node [A] [.IntegerLiteral 0, .ADT N.leaf [A] [],
-            .ADT N.leaf [A] []])]) (.bag i) false
-  /-- A bag of one element with a multiplicity that the encoder tests. -/
+            .ADT N.elem [A] [e', .IntegerLiteral 0]])]) (.bag i) false
+  /-- A bag of one element with a multiplicity that the encoder tests: the multiplicity of the
+  element is the multiplicity where it is positive, and 0 otherwise. -/
   | singleIf {cl : Bool} {Γ : Id → Option Kind} (i : Nat) {T : Ty} (hT : Te i T) {e e' m m' m'' : Expr} {k : Kind} {base A : Ty}
       (hbase : Refines T base)
       (hA : Refines (encTy N T) A)
       (hk : BagKind S i k) (he : Encodes N S Te cl Γ e e' k false)
-      (hm : Encodes N S Te cl Γ m m' .int false) (hm2 : Encodes N S Te cl Γ m m'' .int false)
-      (hs : cl = true → Total S Γ e k) :
+      (hm : Encodes N S Te cl Γ m m' .int false) (hm2 : Encodes N S Te cl Γ m m'' .int false) :
       Encodes N S Te cl Γ (.FiniteBag [.ExprPair e m] base)
         (.ADT N.wrap [A] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A] [])
           (.ADT N.node [A] [.IntegerLiteral 0, .ADT N.leaf [A] [],
-            .IfExpr (.GreaterThan m' (.IntegerLiteral 0)) (.ADT N.elem [A] [e', m''])
-              (.ADT N.leaf [A] [])])]) (.bag i) false
+            .ADT N.elem [A] [e', .IfExpr (.GreaterThan m' (.IntegerLiteral 0)) m''
+              (.IntegerLiteral 0)]])]) (.bag i) false
   /-- A bag of one element with a multiplicity that the encoder tests, whose element it binds
   first to `x`, so that the encoding evaluates the element where the input does, whatever the
   multiplicity. The encodings of the multiplicity don't read `x`: they are of the context without
@@ -3838,6 +3838,17 @@ theorem bag_entries_append {A : Asm} {G : Graph} {Q : Program} {fuel : Int} {env
     · rfl
     · rfl
 
+/-- An element with the multiplicity 0 encodes the empty bag. -/
+theorem enc_single_zero {R : Value → Value → Prop} {E : Value → Value → Bool} (hR : KeyRel O P R E)
+    {v v' : Value} (hv : R v v') (tps tps' tps'' : List Ty) :
+    Enc O P N R E []
+      (.ADTV N.node tps [.IntV 0, .ADTV N.leaf tps'' [], .ADTV N.elem tps' [v', .IntV 0]]) := by
+  refine ⟨⟨_, _, .node tps _ _ _ _ _ _ _ (.leaf tps'') (.elem tps' v' 0 ⟨v, hv⟩)⟩, fun w w' hw => ?_⟩
+  have h1 := Mult.leaf (O := O) (P := P) (N := N) tps'' w'
+  obtain ⟨d2, h2⟩ := mult_elem (N := N) hR hv hw 0 tps'
+  have := Mult.node tps 0 _ _ w' 0 d2 _ _ h1 h2
+  exact ⟨max 0 d2 + 1, by by_cases hvw : E v w = true <;> simpa [mult, Bags.combine, hvw] using this⟩
+
 /-- The encoding of a bag in which the multiplicity of an element is set: `setTree`. -/
 theorem enc_set (hE : KeyEq O Ps (Dom (R i)) (E i)) (hR : KeyRel O P (R i) (E i))
     {xs : List BagEntry} (hxs : Canon (E i) (Dom (R i)) xs) {t v v' : Value}
@@ -4824,9 +4835,10 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       · cases hxs
     · cases hv
     · cases hv
-  | singleZero i hi hbase hA n hn _ =>
+  | singleZero i hi hbase hA n hn hek _ ihe =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := (ihe hw).1
     intro env env' hT hΓ fuel hfn v hv
     simp only [fevalA] at hv
     split at hv
@@ -4835,24 +4847,27 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       simp only [feval_bag_entriesA] at hxs
       split at hxs
       · next ve he =>
+        obtain ⟨ve', n2, bd2, hR2, e2⟩ := ihe env env' hT hΓ fuel hfn ve he
+        have hr := rel_bagKind hB.toBaseCore hek hR2
         simp only [feval_intA, fevalA, bag_set, bag_remove, dite_eq_right (show ¬ 0 < n by omega)] at hxs
         cases hxs
         refine ⟨.ADTV N.wrap [encTy N (T0 i)]
-            [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.leaf [encTy N (T0 i)] []]],
-          1, fun hu => by bnd hu,
-          .bag i _ _ N.node _ trivial (enc_union (hB.keyS i) (xs := []) (ys := []) trivial trivial (enc_empty _) (enc_empty _) _)
+            [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.elem [encTy N (T0 i)] [ve', .IntV 0]]],
+          max n2 1, fun hu => by bnd hu,
+          .bag i _ _ N.node _ trivial (enc_single_zero (hB.key i) hr _ _ _)
             (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
-            (.node 0 .leaf .leaf), fun f hf => ?_⟩
-        simp only [fevalA, feval_boolA, feval_listA,
+            (.node 0 .leaf (.elem _ _ (Int.le_refl 0))), fun f hf => ?_⟩
+        simp only [fevalA, feval_boolA, feval_listA, e2 f (by omega),
           construct_leaf hB.names hB.sort (show 0 < f by omega),
+          construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [_] ve' (Int.le_refl 0),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
-            construct_wrap hB.wrap, lit_types hB.toBaseCore hT hi hA]
+          construct_wrap hB.wrap, lit_types hB.toBaseCore hT hi hA]
         rfl
       · cases hxs
       · cases hxs
     · cases hv
     · cases hv
-  | singleIf i hi hbase hA hek _ _ _ _ ihe ihm ihm2 =>
+  | singleIf i hi hbase hA hek _ _ _ ihe ihm ihm2 =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := (ihe hw).1
@@ -4889,27 +4904,26 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
                 (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
                 (.node 0 .leaf (.elem _ _ (Int.le_of_lt hpos))),
               fun f hf => ?_⟩
-            simp only [fevalA, feval_boolA, feval_listA, e2 f (by omega), e3 f (by omega),
+            simp only [fevalA, feval_boolA, Bool.false_eq_true, dite_true, dite_false, feval_listA, e2 f (by omega), e3 f (by omega),
               e4 f (by omega), arith_lt, hpos, decide_true,
               construct_leaf hB.names hB.sort (show 0 < f by omega),
               construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [_] ve'
                 (show (0 : Int) ≤ n by omega),
               construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
             construct_wrap hB.wrap, lit_types hB.toBaseCore hT hi hA]
-            rfl
           · rw [ite_eq_right hpos]
             refine ⟨.ADTV N.wrap [encTy N (T0 i)]
-            [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.leaf [encTy N (T0 i)] []]],
-              max n3 1, fun hu => by bnd hu,
-              .bag i _ _ N.node _ trivial (enc_union (hB.keyS i) (xs := []) (ys := []) trivial trivial (enc_empty _) (enc_empty _) _)
+            [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.elem [encTy N (T0 i)] [ve', .IntV 0]]],
+              max (max n2 n3) 1, fun hu => by bnd hu,
+              .bag i _ _ N.node _ trivial (enc_single_zero (hB.key i) hr _ _ _)
                 (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
-                (.node 0 .leaf .leaf), fun f hf => ?_⟩
-            simp only [fevalA, feval_boolA, feval_listA, e3 f (by omega),
+                (.node 0 .leaf (.elem _ _ (Int.le_refl 0))), fun f hf => ?_⟩
+            simp only [fevalA, feval_boolA, Bool.false_eq_true, dite_true, dite_false, feval_listA, e2 f (by omega), e3 f (by omega),
               arith_lt, hpos, decide_false,
               construct_leaf hB.names hB.sort (show 0 < f by omega),
+              construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [_] ve' (Int.le_refl 0),
               construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
             construct_wrap hB.wrap, lit_types hB.toBaseCore hT hi hA]
-            rfl
         · cases hxs
         · cases hxs
       · cases hxs

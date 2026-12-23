@@ -1032,25 +1032,31 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       simp only [fevalA, feval_bag_entriesA, feval_intA, ee,
         bag_set_eq (hB.keyS i) (xs := []) trivial hk]
       rfl⟩
-  | singleZero i hi hbase hA0 n hn hs =>
-    intro hu
-    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
-    intro env env' hT hΓ fuel hfn v' hv'
-    obtain ⟨ve, ee, _⟩ := total_eval (O := O) (A := A) (fuel := fuel) hB.ctorS
-      (hs (hu.1.resolve_left (by decide))) (env := env) fun x k hx =>
-        let ⟨v, _, h1, _, h3⟩ := hΓ x k hx; ⟨v, h1, rel_ofKind h3⟩
-    exact ⟨_, by
-      simp only [fevalA, feval_bag_entriesA, feval_intA, ee, bag_set, bag_remove,
-        dite_eq_right (show ¬ 0 < n by omega)]
-      rfl⟩
-  | @singleIf cl Γ i T hi e e' m m' m'' k base A0 hbase hA0 hek he hm hm2 hs ihe ihm ihm2 =>
+  | singleZero i hi hbase hA0 n hn hek he ihe =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
     obtain ⟨_, h1⟩ := adt_arg hv' _ (.head _)
     obtain ⟨_, h2⟩ := adt_arg (ite_false_inv h1) _ (.tail _ (.tail _ (.head _)))
-    simp only [fevalA, feval_boolA] at h2
-    split at h2
+    obtain ⟨ve', he'⟩ := adt_arg h2 _ (.head _)
+    obtain ⟨ve, ee⟩ := (ihe hu).1 env env' hT hΓ fuel hfn _ he'
+    exact ⟨_, by
+      simp only [fevalA, feval_bag_entriesA, feval_intA, ee, bag_set, bag_remove,
+        dite_eq_right (show ¬ 0 < n by omega)]
+      rfl⟩
+  | @singleIf cl Γ i T hi e e' m m' m'' k base A0 hbase hA0 hek he hm hm2 ihe ihm ihm2 =>
+    intro hu
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    obtain ⟨_, h1⟩ := adt_arg hv' _ (.head _)
+    obtain ⟨_, h2⟩ := adt_arg (ite_false_inv h1) _ (.tail _ (.tail _ (.head _)))
+    obtain ⟨ve', he'⟩ := adt_arg h2 _ (.head _)
+    obtain ⟨ve, ee⟩ := (ihe hu).1 env env' hT hΓ fuel hfn _ he'
+    have hk : Dom (R i) ve :=
+      ⟨_, rel_bagKind hB.toBaseCore hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩
+    obtain ⟨_, h3⟩ := adt_arg h2 _ (.tail _ (.head _))
+    simp only [fevalA, feval_boolA] at h3
+    split at h3
     · next b hb =>
       split at hb
       · next bv hbv =>
@@ -1059,37 +1065,16 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
           obtain ⟨vm, em⟩ := (ihm hu).1 env env' hT hΓ fuel hfn _ hm'
           cases fwd_rel hB hSo hF hA hle hm hu hT hΓ em hm' with
           | int mv =>
-          have key : (∃ ve, fevalA A noGraph O Ps fuel env e = .Ok ve ∧ (0 < mv → Dom (R i) ve)) := by
-            by_cases hpos : 0 < mv
-            · simp only [arith_lt, hpos, decide_true] at hbv
-              cases hbv
-              cases hb
-              simp only [dite_true] at h2
-              obtain ⟨ve', he'⟩ := adt_arg (O := O) (A := A') (c := N.elem) (by
-                simp only [fevalA]; exact h2) _ (.head _)
-              obtain ⟨ve, ee⟩ := (ihe hu).1 env env' hT hΓ fuel hfn _ he'
-              exact ⟨ve, ee, fun _ =>
-                ⟨_, rel_bagKind hB.toBaseCore hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩⟩
-            · obtain ⟨ve, ee, _⟩ := total_eval (O := O) (A := A) (fuel := fuel) hB.ctorS
-                (hs (hu.1.resolve_left (by decide))) (env := env) fun x k hx =>
-                  let ⟨v, _, h1, _, h3⟩ := hΓ x k hx; ⟨v, h1, rel_ofKind h3⟩
-              exact ⟨ve, ee, fun h => absurd h hpos⟩
-          obtain ⟨ve, ee, hk⟩ := key
-          by_cases hpos : 0 < mv
-          · exact ⟨_, by
-              simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em,
-                bag_set_eq (hB.keyS i) (xs := []) trivial (hk hpos)]
-              rfl⟩
-          · exact ⟨_, by
-              simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em, bag_set, bag_remove,
-                dite_eq_right hpos]
-              rfl⟩
+          exact ⟨_, by
+            simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em,
+              bag_set_eq (hB.keyS i) (xs := []) trivial hk]
+            rfl⟩
         · cases hbv
         · cases hbv
       · cases hb
       · cases hb
-    · cases h2
-    · cases h2
+    · cases h3
+    · cases h3
   | @singleLet cl Γ i T hi e e' m m' m'' k base A0 hbase hA0 hek he x hm hm2 ihe ihm ihm2 =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩

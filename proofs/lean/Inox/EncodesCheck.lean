@@ -1473,17 +1473,14 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
       (match x with
         | .ADT c2 [t2] [e', .IntegerLiteral n'] =>
           c2 == N.elem && tyEq t2 tw &&
-            (match m with | .IntegerLiteral n => n' == n && decide (0 < n) | _ => false) &&
+            (match m with
+              | .IntegerLiteral n => n' == if 0 < n then n else 0
+              | _ => false) &&
             bagKindCheck S i (g Γ e) && encodesCheck N S Te g cl Γ e e' (g Γ e) false
-        | .ADT c2 [t2] [] => c2 == N.leaf && tyEq t2 tw &&
-            (match m with | .IntegerLiteral n => decide (n ≤ 0) | _ => false) &&
-            totalCheck S cl Γ e (g Γ e)
-        | .IfExpr (.GreaterThan m' (.IntegerLiteral z)) (.ADT c2 [t2] [e', m''])
-            (.ADT c3 [t3] []) =>
-          z == 0 && c2 == N.elem && tyEq t2 tw && c3 == N.leaf && tyEq t3 tw &&
+        | .ADT c2 [t2] [e', .IfExpr (.GreaterThan m' (.IntegerLiteral z)) m'' (.IntegerLiteral z')] =>
+          z == 0 && c2 == N.elem && tyEq t2 tw && z' == 0 &&
             bagKindCheck S i (g Γ e) && encodesCheck N S Te g cl Γ e e' (g Γ e) false &&
-            encodesCheck N S Te g cl Γ m m' .int false && encodesCheck N S Te g cl Γ m m'' .int false &&
-            totalCheck S cl Γ e (g Γ e)
+            encodesCheck N S Te g cl Γ m m' .int false && encodesCheck N S Te g cl Γ m m'' .int false
         | _ => false))
   | cl, Γ, .BagAdd b e,
       .ADT w [tw] [.ADT c [t] [.IntegerLiteral op, b', .ADT c2 [t2] [e', .IntegerLiteral one]]],
@@ -1836,21 +1833,17 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
       obtain ⟨⟨⟨⟨rfl, ht2⟩, hm⟩, hk⟩, he⟩ := hx
       cases tyEq_eq ht2
       split at hm
-      · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hm
-        obtain ⟨rfl, hn⟩ := hm
-        exact .single _ hT hbase htw _ hn (bagKindCheck_sound hk) (ihe _ he)
+      · simp only [beq_iff_eq] at hm
+        subst hm
+        split
+        · next hn => exact .single _ hT hbase htw _ hn (bagKindCheck_sound hk) (ihe _ he)
+        · next hn =>
+          exact .singleZero _ hT hbase htw _ (by omega) (bagKindCheck_sound hk) (ihe _ he)
       · cases hm
     · simp only [Bool.and_eq_true, beq_iff_eq] at hx
-      obtain ⟨⟨⟨rfl, ht2⟩, hm⟩, hs⟩ := hx
+      obtain ⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht2⟩, rfl⟩, hk⟩, he⟩, hm⟩, hm2⟩ := hx
       cases tyEq_eq ht2
-      split at hm
-      · exact .singleZero _ hT hbase htw _ (by simpa using hm) (totalCheck_sound hs)
-      · cases hm
-    · simp only [Bool.and_eq_true, beq_iff_eq] at hx
-      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht2⟩, rfl⟩, ht3⟩, hk⟩, he⟩, hm⟩, hm2⟩, hs⟩ := hx
-      cases tyEq_eq ht2
-      cases tyEq_eq ht3
-      exact .singleIf _ hT hbase htw (bagKindCheck_sound hk) (ihe _ he) (ihm _ hm) (ihm _ hm2) (totalCheck_sound hs)
+      exact .singleIf _ hT hbase htw (bagKindCheck_sound hk) (ihe _ he) (ihm _ hm) (ihm _ hm2)
     · cases hx
   · next ihb1 ihb2 ihe =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h

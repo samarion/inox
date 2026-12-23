@@ -672,6 +672,29 @@ theorem gt_ite_stuck {A' : Asm} {Q : Program} {fuel : Int} {env' : Env} {a x y :
         simpa [fevalA, feval_boolA, ha, arith_lt, hj] using h
     all_goals (left; simp only [feval_intA, ha])
 
+/-- Where the multiplicity that the encoder gives an element is stuck or negative, the multiplicity
+is stuck, or it is positive and stuck or negative where it is evaluated again. -/
+theorem gt_ite_int {A' : Asm} {Q : Program} {fuel : Int} {env' : Env} {a x : Expr}
+    (h : feval_intA A' noGraph O Q fuel env'
+        (.IfExpr (.GreaterThan a (.IntegerLiteral 0)) x (.IntegerLiteral 0)) = .Stuck ∨
+      ∃ j, feval_intA A' noGraph O Q fuel env'
+        (.IfExpr (.GreaterThan a (.IntegerLiteral 0)) x (.IntegerLiteral 0)) = .Ok j ∧ j < 0) :
+    feval_intA A' noGraph O Q fuel env' a = .Stuck ∨ ∃ j, feval_intA A' noGraph O Q fuel env' a = .Ok j ∧
+      0 < j ∧ (feval_intA A' noGraph O Q fuel env' x = .Stuck ∨
+        ∃ j, feval_intA A' noGraph O Q fuel env' x = .Ok j ∧ j < 0) := by
+  cases ha : fevalA A' noGraph O Q fuel env' a with
+  | Stuck => left; simp only [feval_intA, ha]
+  | OutOfFuel => simp [feval_intA, fevalA, feval_boolA, ha] at h
+  | Ok v =>
+    cases v
+    case IntV j =>
+      right
+      refine ⟨j, by simp only [feval_intA, ha], ?_⟩
+      by_cases hj : 0 < j
+      · exact ⟨hj, by simpa [feval_intA, fevalA, feval_boolA, ha, arith_lt, hj] using h⟩
+      · simp [feval_intA, fevalA, feval_boolA, ha, arith_lt, hj] at h
+    all_goals (left; simp only [feval_intA, ha])
+
 /-- Where the encoding of an element of a bag is stuck, the element is stuck, or its multiplicity
 is stuck or negative. -/
 theorem elem2_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
@@ -1820,16 +1843,17 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     rcases node_stuck hB h with hx | ⟨w, hx, hy⟩
     · exact absurd hx (leaf_ns hB)
     · simp only [fevalA, feval_bag_entriesA, Be.1 (elem_stuck hB (by omega) hy)]
-  | singleZero i hT hbase hA0 n0 hn hs =>
+  | singleZero i hT hbase hA0 n0 hn hk he ihe =>
     intro hcl
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
+    have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
     have h := wrap_stuck hB hv'
     rw [ite_false_eval] at h
     rcases node_stuck hB h with hx | ⟨w, hx, hy⟩
     · exact absurd hx (leaf_ns hB)
-    · exact absurd hy (leaf_ns hB)
+    · simp only [fevalA, feval_bag_entriesA, Be.1 (elem_stuck hB (by omega) hy)]
   | @mult cl Γ i T hT e0 e0' b0 b0' b0'' k0 hk he hb ob ihe ihb =>
     intro hcl
     subst hcl
@@ -1870,7 +1894,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         obtain ⟨k0, _, rfl⟩ := List.mem_map.1 hk
         exact (rel_primKind hR).1)
       ((iha rfl).2 _ _ _ rfl rfl rfl)) hv'
-  | @singleIf cl Γ i T hT e0 e0' m0 m0' m0'' k0 base A0 hbase hA0 hk he hm hm2 hs ihe ihm ihm2 =>
+  | @singleIf cl Γ i T hT e0 e0' m0 m0' m0'' k0 base A0 hbase hA0 hk he hm hm2 ihe ihm ihm2 =>
     intro hcl
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
@@ -1878,24 +1902,25 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
     have Bm := Back.int (back_of hB hSo hF hasms hA hm hE ((ihm rfl).1 _ _ hE fuel hfn))
     have Bm2 := Back.int (back_of hB hSo hF hasms hA hm2 hE ((ihm2 rfl).1 _ _ hE fuel hfn))
-    obtain ⟨ve, hve, _⟩ := total_eval (O := O) (A := A) (fuel := fuel) hB.ctorS (hs rfl) (env := env)
-      fun x k hx => let ⟨v, _, h1, _, hR⟩ := hE.2 x k hx; ⟨v, h1, rel_ofKind hR⟩
     have h := wrap_stuck hB hv'
     rw [ite_false_eval] at h
     rcases node_stuck hB h with hx | ⟨w, -, hy⟩
     · exact absurd hx (leaf_ns hB)
-    simp only [fevalA, feval_bag_entriesA, hve]
-    rcases gt_ite_stuck hy with h1 | ⟨j, h1, ⟨hj, h2⟩ | ⟨hj, h2⟩⟩
+    simp only [fevalA, feval_bag_entriesA]
+    rcases elem2_stuck hB hy with h4 | ⟨w4, h0, h4⟩
+    · simp only [Be.1 h4]
+    rcases Be.2 _ h0 with h2 | ⟨ve, hve, _⟩
+    · simp only [h2]
+    simp only [hve]
+    rcases gt_ite_int h4 with h1 | ⟨j, h1, hj, h5⟩
     · simp only [Bm.1 h1]
     · rcases Bm.2 j h1 with h3 | ⟨_, h3, rfl⟩
       · simp only [h3]
-      rcases elem2_stuck hB h2 with h4 | ⟨w4, -, h4 | ⟨j2, h4, h5⟩⟩
-      · rw [Be.1 h4] at hve; cases hve
-      · rw [Bm2.1 h4] at h3; cases h3
-      · rcases Bm2.2 j2 h4 with h6 | ⟨_, h6, rfl⟩
-        · rw [h6] at h3; cases h3
-        · rw [h6] at h3; cases h3; omega
-    · exact absurd h2 (leaf_ns hB)
+      rcases h5 with h5 | ⟨j2, h5, h6⟩
+      · rw [Bm2.1 h5] at h3; cases h3
+      · rcases Bm2.2 j2 h5 with h7 | ⟨_, h7, rfl⟩
+        · rw [h7] at h3; cases h3
+        · rw [h7] at h3; cases h3; omega
   | @singleLet cl Γ i T hT e0 e0' m0 m0' m0'' k0 base A0 hbase hA0 hk he x hm hm2 ihe ihm ihm2 =>
     intro hcl
     subst hcl
