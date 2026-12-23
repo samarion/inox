@@ -283,6 +283,19 @@ theorem addVarsL_total : ∀ (ds : List DiffDef) (R : InputRead), (R.addVarsL ds
   | [], _ => rfl
   | d :: ds, R => addVarsL_total ds (R.addVars d.ws d.Ts)
 
+theorem addVarsL_fields : ∀ (ds : List DiffDef) (R : InputRead),
+    (R.addVarsL ds).unintTys = R.unintTys ∧ (R.addVarsL ds).interps = R.interps ∧
+      (R.addVarsL ds).funTys = R.funTys
+  | [], _ => ⟨rfl, rfl, rfl⟩
+  | d :: ds, R => addVarsL_fields ds (R.addVars d.ws d.Ts)
+
+theorem addVarsL_take {n : Nat} : ∀ (ds : List DiffDef) (R : InputRead), n ≤ R.vars.length →
+    (R.addVarsL ds).vars.take n = R.vars.take n
+  | [], _, _ => rfl
+  | d :: ds, R, h => (addVarsL_take ds (R.addVars d.ws d.Ts) (by
+      simp only [InputRead.addVars, List.length_append]; omega)).trans (by
+      simp only [InputRead.addVars]; exact List.take_append_of_le_length h)
+
 theorem interpsTyped_addVarsL {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead},
     InputRead.InterpsTyped O R → InputRead.InterpsTyped O (R.addVarsL ds)
   | [], _, h => h
@@ -304,10 +317,10 @@ theorem diffsCheckP_interps (is : List Interpretation) : ∀ (ds : List DiffDef)
 its extension by the arguments of definitions of `diffsCheckP` has none whose values are where the
 function values of the definitions differ if they do, in a program that compares functions by their
 values. The variables of the input have the parts of the sets and maps that the link says, whatever
-other variables are bound. -/
+other variables are bound, and its function values are of `CallsTyped`. -/
 theorem no_solution_withWits {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
     {R : InputRead} {L : Link} {ds : List DiffDef} (hok : diffsCheckP R ds = true)
-    (hE : ds = [] ∨ R.extEq = true)
+    (hE : ds = [] ∨ R.extEq = true) (hn : L.outer ≤ R.vars.length)
     (h : ∀ (is : List Interpretation), InputRead.InterpsTyped O { R.addVarsL ds with interps := is } →
       O.TypingWF { R.addVarsL ds with interps := is }.program →
       ∀ vs, WitFIn O { R.addVarsL ds with interps := is } (L.addWits ds) vs →
@@ -316,14 +329,18 @@ theorem no_solution_withWits {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
       O.TypingWF { R with interps := is }.program →
       ∀ vs, (∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ cs, ∀ d ∈ L.parts,
           PartAt O { R with interps := is } (bs ++ cs) d) →
+        InputRead.CallsTyped O { R with interps := is } L.outer
+          (InputRead.bindsOf { R with interps := is } vs) →
         ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW vs hparts
+  intro is hit hTW vs hparts hcalls
   have h' := h is (by rw [← addVarsL_interps]; exact interpsTyped_addVarsL ds hit)
     (by rw [← addVarsL_interps, addVarsL_program]; exact hTW)
   rcases hE with rfl | hx
-  · refine h' vs fun bs hbs => ⟨fun p hp => by simp [Link.addWits] at hp, fun d hd => ?_⟩
-    have := hparts bs hbs [] d hd
-    rwa [List.append_nil] at this
+  · refine h' vs fun bs hbs => ⟨fun p hp => by simp [Link.addWits] at hp, fun d hd => ?_, ?_⟩
+    · have := hparts bs hbs [] d hd
+      rwa [List.append_nil] at this
+    · rw [bindsOf_eq hbs] at hcalls
+      exact hcalls
   rw [← addVarsL_interps] at h'
   have hc : diffsCheckP { R with interps := is } ds = true := by rw [diffsCheckP_interps]; exact hok
   have hx' : IsExt ({ R with interps := is } : InputRead).program := by
@@ -336,7 +353,12 @@ theorem no_solution_withWits {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
   obtain ⟨cs, hcs, hd⟩ := diffsHold_at ds hc hbs hh
   rw [hcs] at hbs'
   cases hbs'
-  refine ⟨fun p hp => ?_, fun d hd' => ?_⟩
+  refine ⟨fun p hp => ?_, fun d hd' => ?_, ?_⟩
+  rotate_left 2
+  · rw [bindsOf_eq hbs] at hcalls
+    obtain ⟨h1, h2, h3⟩ := addVarsL_fields ds { R with interps := is }
+    exact callsTyped_vars (addVarsL_program ds _) (addVarsL_total ds _) h1 h2 h3
+      (addVarsL_take ds { R with interps := is } hn) hbs hcalls
   · rw [addVarsL_program, addVarsL_total]
     exact hd p hp
   · exact partAt_vars (addVarsL_program ds _) (addVarsL_ctors ds _).1 (addVarsL_ctors ds _).2

@@ -404,6 +404,25 @@ theorem interpsTyped_addParts : ∀ (ds : List PartDef) {R : InputRead},
   | [], _, h => h
   | d :: ds, R, h => interpsTyped_addParts ds (R := R.addPart d) h
 
+theorem addParts_len : ∀ (ds : List PartDef) (R : InputRead),
+    R.vars.length ≤ (R.addParts ds).vars.length
+  | [], _ => Nat.le_refl _
+  | d :: ds, R => Nat.le_trans (by simp [InputRead.addPart, InputRead.addVars])
+      (addParts_len ds (R.addPart d))
+
+theorem addParts_take {n : Nat} : ∀ (ds : List PartDef) (R : InputRead), n ≤ R.vars.length →
+    (R.addParts ds).vars.take n = R.vars.take n
+  | [], _, _ => rfl
+  | d :: ds, R, h => (addParts_take ds (R.addPart d)
+      (h.trans (addParts_len [d] R))).trans (by
+      simp only [InputRead.addPart, InputRead.addVars]; exact List.take_append_of_le_length h)
+
+theorem addParts_fields : ∀ (ds : List PartDef) (R : InputRead),
+    (R.addParts ds).unintTys = R.unintTys ∧ (R.addParts ds).interps = R.interps ∧
+      (R.addParts ds).funTys = R.funTys
+  | [], _ => ⟨rfl, rfl, rfl⟩
+  | d :: ds, R => addParts_fields ds (R.addPart d)
+
 theorem partTy_interps (is : List Interpretation) (R : InputRead) : ∀ (n : Nat) (p : Expr),
     partTy { R with interps := is } n p = partTy R n p
   | 0, _ => rfl
@@ -437,11 +456,11 @@ def Link.addParts (L : Link) (ds : List PartDef) : Link :=
 /-- An input has no solution, whatever the interpretations of its uninterpreted functions, where
 its extension by the parts of definitions of `partsCheck`, and then by the arguments of definitions
 of `diffsCheckP`, has none whose values are the parts of the sets and maps and are where the
-function values of the definitions differ if they do. -/
+function values of the definitions differ if they do, where its function values are of `CallsTyped`. -/
 theorem no_solution_withParts (hO : O.Sound) (hEC : O.ExtCoherent)
     {R : InputRead} {L : Link} {ps : List PartDef} {ds : List DiffDef} (hps : partsCheck R ps = true)
     (hok : diffsCheckP (R.addParts ps) ds = true) (hE : ds = [] ∨ (R.addParts ps).extEq = true)
-    (hL : L.parts = ps)
+    (hL : L.parts = ps) (hn : L.outer ≤ R.vars.length)
     (h : ∀ (is : List Interpretation),
       InputRead.InterpsTyped O { (R.addParts ps).addVarsL ds with interps := is } →
       O.TypingWF { (R.addParts ps).addVarsL ds with interps := is }.program →
@@ -449,14 +468,16 @@ theorem no_solution_withParts (hO : O.Sound) (hEC : O.ExtCoherent)
         ¬ InputSolution O { (R.addParts ps).addVarsL ds with interps := is } vs) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
-      ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW vs hsol
+      ∀ vs, InputRead.CallsTyped O { R with interps := is } L.outer
+          (InputRead.bindsOf { R with interps := is } vs) →
+        ¬ InputSolution O { R with interps := is } vs := by
+  intro is hit hTW vs hcalls hsol
   obtain ⟨-, bs, hbs, -⟩ := id hsol
   obtain ⟨xs, cs, h1, h2, h3⟩ := inputSolution_addParts hO ps (R := { R with interps := is }) hTW
     (by rw [partsCheck_interps]; exact hps) hsol hbs
   rw [addParts_interps] at h1 h2
-  refine no_solution_withWits hO hEC (R := R.addParts ps) (L := L) hok hE h is ?_ ?_ _
-    (fun bs' hbs' cs' d hd => ?_) h1
+  refine no_solution_withWits hO hEC (R := R.addParts ps) (L := L) hok hE
+    (hn.trans (addParts_len ps R)) h is ?_ ?_ _ (fun bs' hbs' cs' d hd => ?_) ?_ h1
   · rw [← addParts_interps]; exact interpsTyped_addParts ps hit
   · rw [← addParts_interps, (addParts_same ps _).1]; exact hTW
   · rw [h2] at hbs'
@@ -465,6 +486,11 @@ theorem no_solution_withParts (hO : O.Sound) (hEC : O.ExtCoherent)
     rw [← addParts_interps]
     exact partAt_vars (addParts_same ps _).1 (addParts_same ps _).2.2.1 (addParts_same ps _).2.2.2.1
       (h3 d hd cs')
+  · rw [bindsOf_eq hbs] at hcalls
+    rw [← addParts_interps, bindsOf_eq h2]
+    obtain ⟨e1, e2, e3⟩ := addParts_fields ps { R with interps := is }
+    exact callsTyped_vars (addParts_same ps _).1 (addParts_same ps _).2.1 e1 e2 e3
+      (addParts_take ps { R with interps := is } hn) hbs hcalls
 
 end
 

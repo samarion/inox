@@ -919,7 +919,14 @@ refinements of the types may mention.
   in the program, which the proof doesn't depend on (`no_input_solution_rules_at`),
   where the interpretations are function values of the types of the functions,
   at their type arguments, as the variables of function values are
-  (`InterpsTyped`).
+  (`InterpsOfTypes`).
+- Under `--assume-checked`, it assumes of the solution that the results of its
+  function values are of the types of their results, refinements included, also
+  at arguments that the contracts of their parameters exclude, where they have
+  results there (`CallsTyped`): those of the uninterpreted functions, of the
+  variables, and of the function values that these hold or give. Logos assumes
+  this of every application, as the front-end has then checked every call. The
+  checker doesn't check that it did. Nothing is assumed of partial functions.
 - It assumes that the contracts of the functions of the input hold
   (`ContractsHold`), which the front-end checks on its own: for the functions
   whose result type is refined, at arguments of the types of the parameters, a
