@@ -84,7 +84,7 @@ the types that quantifiers range over. -/
 theorem fnsEncoded_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} {n : Nat}
-    (hbl : belowCheck C = true) (how : ownCheck C n = true) (hel : elemsCheck C n = true)
+    (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
     {plain : Ty → Prop} (hk : Keeps (fnOracle O C R0 Re Ls) Re.program plain)
     (hp : ∀ Te tys tys', TysAt (fnOracle O C R0 Re Ls) C.names (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
       FnsTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
@@ -93,9 +93,9 @@ theorem fnsEncoded_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok :
         (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) t k → erase t = t →
           plain (encTy C.names ((fnOracle O C R0 Re Ls).resolve tys t))) :
     FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain := by
-  obtain ⟨-, hB⟩ := coverCheck_sigOf (encOracle_sound hO hTW hR hne : (fnOracle O C R0 Re Ls).Sound)
+  obtain ⟨-, hB, hfx⟩ := coverCheck_sigOf_fixed (encOracle_sound hO hTW hR hne : (fnOracle O C R0 Re Ls).Sound)
     (encOracle_answered hO hTW hR hne) hok h hi hc
-  exact ⟨hk, hp, elems_of_check hbl hB hel, own_of_check hbl hB how⟩
+  exact ⟨hk, hp, elems_of_check (sigOfCheck_sound hc).1 hbl hB hfx hel, own_of_check (sigOfCheck_sound hc).1 hbl hB hfx how⟩
 
 /-- **The input has no solution where the encoded input has none** under the oracles that answer as
 determined and admit its lambdas. -/
@@ -106,7 +106,7 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {n : Nat}
-    (hbl : belowCheck C = true) (how : ownCheck C n = true) (hel : elemsCheck C n = true)
+    (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
     {plain : Ty → Prop} (hk : Keeps (fnOracle O C R0 Re Ls) Re.program plain)
     (hp : ∀ Te tys tys', TysAt (fnOracle O C R0 Re Ls) C.names (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
       FnsTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →

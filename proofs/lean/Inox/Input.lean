@@ -1572,7 +1572,7 @@ def topsOf (R : Read) : List Ty :=
 have values where their encodings do, as they need where a solution may give any functions to the
 input. -/
 def coversTotal (R : Read) : Coverage :=
-  bestAt R (coversAt R true ((topsOf R).headD .IntegerType)) (((topsOf R).drop 1).map (true, ·))
+  bestAt R (coversAt R true (.TypeParameter "")) ((topsOf R).map (true, ·))
 
 theorem coversTotal_ok (R : Read) : (coversTotal R).Ok := bestAt_ok _ _ (coversAt_ok _ _ _)
 

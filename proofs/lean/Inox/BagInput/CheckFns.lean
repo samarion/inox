@@ -42,8 +42,8 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
       eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs),
     ("the definitions of the encoded input are encodings",
       progFitCheck C.names L.inv L.bi R0.program Re.program G0),
-    ("the values of the elements of functions are typed", ownCheck C ownFuel),
-    ("the values of the elements of quantifiers are typed", elemsCheck C ownFuel),
+    ("the values of the elements of functions are typed", ownCheck C R0 Re ownFuel),
+    ("the values of the elements of quantifiers are typed", elemsCheck C R0 Re ownFuel),
     ("the input has no uninterpreted functions", C.sig.unint.isEmpty),
     ("the variables that hold functions are of types of quantifiers", C.varFns.isEmpty),
     ("functions are total in both or neither", R0.total == Re.total),
@@ -76,8 +76,8 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
   bags : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true
   eqFns : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true
   prog : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true
-  own : ownCheck C ownFuel = true
-  elems : elemsCheck C ownFuel = true
+  own : ownCheck C R0 Re ownFuel = true
+  elems : elemsCheck C R0 Re ownFuel = true
   unint : C.sig.unint = []
   varFns : C.varFns = []
   total : R0.total = Re.total

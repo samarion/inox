@@ -5113,11 +5113,18 @@ def encodedInput (certificate : Sexp) : Sexp :=
         else .expr [.atom d, .atom f, ps, r, b]
       | d => d
     let sdefs := sdefs.map withBody
-    -- the definitions of one type parameter name it as the first datatype of one does, which
-    -- renames a bound name only
+    -- the definitions of the encoders of one type parameter name it as their first datatype of one does,
+    -- which renames a bound name only. Those of the input keep the names that the input gives them
+    let made := Inox.Input.encoderSymbols certificate
     let tp0 : Option Sexp := sdefs.findSome? fun (d : Sexp) => match d with
-      | .expr [.atom "declare-datatypes", _, .expr [.expr [.atom "par", .expr [t], _]]] => some t
+      | .expr [.atom "declare-datatypes", .expr [.expr [.atom s, _]],
+          .expr [.expr [.atom "par", .expr [t], _]]] => if made.contains s then some t else none
       | _ => none
+    let ofEncoder : Sexp → Bool := fun
+      | .expr [.atom "declare-datatypes", .expr [.expr [.atom s, _]], _]
+      | .expr [.atom _, .expr [.atom "par", _, .atom _, .expr (.atom s :: _), _]]
+      | .expr [.atom _, .expr [.atom "par", _, .expr (.atom s :: _)]] => made.contains s
+      | _ => false
     let rename (t0 : Sexp) (d : Sexp) : Sexp := match d with
       | .expr [.atom "declare-datatypes", sorts, .expr [.expr [.atom "par", .expr [t], ctors]]] =>
         if t == t0 then d else
@@ -5128,7 +5135,7 @@ def encodedInput (certificate : Sexp) : Sexp :=
         .expr [.atom k, .expr (.atom "par" :: .expr [t0] :: rest.map (sexpReplace [(t, t0)] 100))]
       | d => d
     let sdefs := match tp0 with
-      | some t0 => sdefs.map (rename t0)
+      | some t0 => sdefs.map fun d => if ofEncoder d then rename t0 d else d
       | none => sdefs
     -- the invariant of a datatype that is a function of one parameter of the same body
     let sdefs := sdefs.map fun

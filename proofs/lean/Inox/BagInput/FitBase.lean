@@ -291,6 +291,12 @@ theorem sigOf_quant_ge {i : Nat} (h : ¬ i < top C) (hq : (sigOf C).quant i = tr
 
 end Coverage
 
+/-- The typing in the encoded program at the encodings of the types of elements that quantifiers may
+range over is determined. -/
+def ElemsFixed (O : Oracle) (C : Coverage) (Re : InputRead) : Prop :=
+  ∀ T k, ElemOf (sigOf C) C.names (fun _ => false) (fun s args k => (s, args, k) ∈ C.ranges) (elemsAt C)
+    (κOf C) T k → erase T = T → noBag C.names T = true → ∀ n, Fixed O Re.program (encTy C.names T) n
+
 open Inox.Local in
 /-- What `Coverage.encoded` assumes of the elements of bags (`Base`), in the signature `sigOf C` of
 the encoder of the coverage and with the elements `elemsAt C`, from the checks of the coverage and
@@ -325,7 +331,9 @@ theorem base_sigOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 
     Base O R0.program Re.program C.names
       (elems O R0.program Re.program C.names (elemsAt C) (sigOf C) (κOf C))
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
-      L.inv L.bi L.eq L.b1 L.b2 := by
+      L.inv L.bi L.eq L.b1 L.b2 ∧
+      ElemsFixed O C Re := by
+  unfold ElemsFixed
   rw [hnames] at hI hR ⊢
   obtain ⟨hN, hP, hS, hQ, -, -, h12, hW, hoT, hoW⟩ := bagsCheck_sound hb
   have ok := fun i => by
@@ -349,7 +357,7 @@ theorem base_sigOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 
     (fun s args k h => (hbr _ h).1)
     (fun c s fs h => hbc _ (lookup_mem h))
     (fun c s fs h => hbp _ (lookup_mem h)) (rangesCheck_sound hF)
-  exact base_exists (S := sigOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
+  exact base_exists_fixed (S := sigOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
     hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC
     cS cP pS pP hm sS sP
     (fun i => by
@@ -417,7 +425,8 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     Base O R0.program Re.program C.names
       (elems O R0.program Re.program C.names (elemsAt C) (sigOf C) (κOf C))
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
-      L.inv L.bi L.eq L.b1 L.b2 := by
+      L.inv L.bi L.eq L.b1 L.b2 ∧
+      ElemsFixed O C Re := by
   have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
   have hpl : C.plain = C := by simp only [Coverage.plain, e]
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h

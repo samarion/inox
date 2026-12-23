@@ -799,7 +799,7 @@ that `K_of C` gives their types, and so are the types of functions that quantifi
 (`fit_of`). -/
 def fitCheck (C : Coverage) (R0 : InputRead) : Bool :=
   C.sig.totalFns && C.sig.cmpArgs.all (argKindsOk C) && R0.ctors.all (ctorFits C) &&
-    C.sig.ctors.all (entryOk C R0.ctors R0.sorts false) &&
+    C.sig.ctors.all (fun e => genOf C e.2.1 || entryOk C R0.ctors R0.sorts false e) &&
     C.sig.pctors.all (entryOk C R0.ctors R0.sorts true) && C.sig.invs.all (invIn C) &&
     R0.funs.all (funFits C) && C.elems.all (elemKindIn C) && C.fnKinds.all (fnKindIn C) &&
     eqSortsCheck C R0.ctors R0.sorts
@@ -1315,7 +1315,7 @@ theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
             obtain ⟨s'', fs⟩ := p
             simp only [hl, Option.map_some, Option.getD_some, beq_iff_eq] at hin
             subst hin
-            obtain ⟨fields', name', tparams', inv', eq', hc', hs', hm', hfo⟩ := entry_of (hce _ (lookup_mem hl))
+            obtain ⟨fields', name', tparams', inv', eq', hc', hs', hm', hfo⟩ := entry_of ((Bool.or_eq_true _ _ ▸ hce _ (lookup_mem hl)).resolve_left (by simp [hg]))
             rw [hc] at hc'; cases hc'
             rw [hs] at hs'; cases hs'
             refine ⟨fs, hl, ?_⟩
@@ -1364,9 +1364,10 @@ theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
         split at hT
         · rename_i hsame
           cases hT
-          refine ⟨fun _ c fs hc k' hk => ?_, fun _ c fs hc k' hk => ?_⟩
+          refine ⟨fun hg c fs hc k' hk => ?_, fun _ c fs hc k' hk => ?_⟩
           · obtain ⟨fields, name', tparams', inv', eq', hc', hs', hm', hfo⟩ :=
-              entry_of (hce _ (lookup_mem (show C.sig.ctors.lookup c = some (s, fs) from hc)))
+              entry_of ((Bool.or_eq_true _ _ ▸ hce _ (lookup_mem (show C.sig.ctors.lookup c = some (s, fs) from hc))).resolve_left
+                (by simp [← hgen, hg]))
             rw [hs] at hs'; cases hs'
             simp only at hfo
             obtain ⟨t, ht, hkt, hmt⟩ := fieldsOf_field hfo hk (hm' rfl)

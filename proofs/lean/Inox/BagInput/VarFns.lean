@@ -133,7 +133,7 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O
     (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) (hvc : varFnsCheck C = true)
-    {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C n = true) (hel : elemsCheck C n = true)
+    {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) :
     VarsFwd (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
@@ -155,7 +155,7 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O
     rw [varOracle_admits]; exact hTWF.admits t v
   change ∀ env v t, (varOracle O C R0 Re Ls).has_type R0.program env v t = O.has_type R0.program env v t at hty1
   obtain ⟨hp, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨hF, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
   have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) hF hU
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   have hs : FnTyping.SameFns R0.program Re.program := by
@@ -163,8 +163,8 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc
   obtain ⟨⟨ht, hpk⟩, hna⟩ := hsc
   have hna := hna.imp id totalProg_sound
-  have ownd := own_of_check hbl hB how
-  have elems := elems_of_check hbl hB hel
+  have ownd := own_of_check (sigOfCheck_sound hc).1 hbl hB hfx how
+  have elems := elems_of_check (sigOfCheck_sound hc).1 hbl hB hfx hel
   have hfr := Inox.Rules.fRespects_noGraph_answered (P := R0.program) hO1 hR1 hT1
   rw [hrel, hveq] at hro
   generalize varOracle O C R0 Re Ls = O1 at *
@@ -206,8 +206,8 @@ theorem solution_vars (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
     (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hfns : C.sig.fns = []) (hsc : varSigCheck C R0.program = true)
-    (hvc : varFnsCheck C = true) {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C n = true)
-    (hel : elemsCheck C n = true) {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
+    (hvc : varFnsCheck C = true) {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true)
+    (hel : elemsCheck C R0 Re n = true) {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) {vs : List Value} (hs : Solves O R0 vs) :
     ∃ vs', InputSolution (varOracle O C R0 Re Ls) Re vs' :=
   solution_at (encOracle_sound hO hTW hR hne) (encOracle_answered hO hTW hR hne) hok h hi hc hU
@@ -232,8 +232,8 @@ def varsChecks (L : BagLink) (C : Coverage) (G0 : List Instance) (LC : LamsCert)
       eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs),
     ("the definitions of the encoded input are encodings",
       progFitCheck C.names L.inv L.bi R0.program Re.program G0),
-    ("the values of the elements of functions are typed", ownCheck C ownFuel),
-    ("the values of the elements of quantifiers are typed", elemsCheck C ownFuel),
+    ("the values of the elements of functions are typed", ownCheck C R0 Re ownFuel),
+    ("the values of the elements of quantifiers are typed", elemsCheck C R0 Re ownFuel),
     ("the input has no uninterpreted functions", C.sig.unint.isEmpty),
     ("no quantifier ranges over functions", C.sig.fns.isEmpty),
     ("functions are total in both or neither", R0.total == Re.total),

@@ -188,15 +188,17 @@ section
 variable {O : Oracle}
 
 /-- What `coverCheck` and `sigOfCheck` give at `sigOf C`: the functions of the coverage at the elements
-`elemsAt C`, and `Base`. -/
-theorem coverCheck_sigOf (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverage} (hok : C.Ok)
+`elemsAt C`, `Base`, and the typing at the types of elements that quantifiers may range over
+(`ElemsFixed`). -/
+theorem coverCheck_sigOf_fixed (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverage} (hok : C.Ok)
     {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) :
     C.FunsDefs O R0.program Re.program (elemsAt C) ∧
     Base O R0.program Re.program C.names
       (elems O R0.program Re.program C.names (elemsAt C) (sigOf C) (κOf C))
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
-      L.inv L.bi L.eq L.b1 L.b2 := by
+      L.inv L.bi L.eq L.b1 L.b2 ∧
+    ElemsFixed O C Re := by
   obtain ⟨hp, hbl, hsb, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨hFs0, -, -⟩ := coverCheck_base hO hTW hok h hi
   have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
@@ -207,6 +209,19 @@ theorem coverCheck_sigOf (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Co
   rw [hpl] at hsig
   have hFs := funsDefs_elemsAt hsb hfa hFs0
   exact ⟨hFs, coverCheck_base_sigOf hO hTW hok h hp hbl hFs (hpl ▸ hi)⟩
+
+/-- What `coverCheck` and `sigOfCheck` give at `sigOf C`: the functions of the coverage at the elements
+`elemsAt C`, and `Base`. -/
+theorem coverCheck_sigOf (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverage} (hok : C.Ok)
+    {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (hc : sigOfCheck C = true) :
+    C.FunsDefs O R0.program Re.program (elemsAt C) ∧
+    Base O R0.program Re.program C.names
+      (elems O R0.program Re.program C.names (elemsAt C) (sigOf C) (κOf C))
+      (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
+      L.inv L.bi L.eq L.b1 L.b2 :=
+  let ⟨h1, h2, _⟩ := coverCheck_sigOf_fixed hO hTW hok h hi hc
+  ⟨h1, h2⟩
 
 /-- A solution of the input with bags gives one of the encoded input, where the checks hold and the
 functions that quantifiers range over correspond at `sigOf C` (`OneWay`). -/

@@ -681,4 +681,66 @@ theorem checkedCheck_sound {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool} {F : 
       · cases h
     · cases h
 
+/-- Whether the sorts `G`, among the sorts `F` that quantifiers may range over, are encoded as
+`Inox.Encoded.SortsChecked` says: they have no invariant, and their fields are of types of `checkedCheck`
+that no predicate refines. -/
+def checkedSortCheck (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (D : Nat → Bool)
+    (F G : List (Id × List Ty × Kind)) (Ps P : Program) (n : Nat) (e : Id × List Ty × Kind) : Bool :=
+  (S.invs.lookup e.1).isNone && match sortDefCheck Ps P (S.invs.lookup e.1) e.1 with
+    | some d => sortFieldsCheck N S [] (fun T k => elemOfCheck N S T0 F n T k && checkedCheck S T0 D G n T k)
+        [(e.1, d)] e
+    | none => false
+
+/-- The largest part of `G` whose sorts `checkedSortCheck` accepts, in at most `m` steps. -/
+def checkedSorts (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (D : Nat → Bool)
+    (F : List (Id × List Ty × Kind)) (Ps P : Program) (n : Nat) :
+    Nat → List (Id × List Ty × Kind) → List (Id × List Ty × Kind)
+  | 0, _ => []
+  | m + 1, G =>
+    if G.all (checkedSortCheck N S T0 D F G Ps P n) then G
+    else checkedSorts N S T0 D F Ps P n m (G.filter (checkedSortCheck N S T0 D F G Ps P n))
+
+theorem checkedSorts_all {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool}
+    {F : List (Id × List Ty × Kind)} {Ps P : Program} {n : Nat} : ∀ (m : Nat) (G : List (Id × List Ty × Kind)),
+    (checkedSorts N S T0 D F Ps P n m G).all
+      (checkedSortCheck N S T0 D F (checkedSorts N S T0 D F Ps P n m G) Ps P n) = true
+  | 0, _ => rfl
+  | m + 1, G => by
+    unfold checkedSorts
+    split
+    · assumption
+    · exact checkedSorts_all m _
+
+theorem checkedSorts_sub {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool}
+    {F : List (Id × List Ty × Kind)} {Ps P : Program} {n : Nat} : ∀ (m : Nat) {G : List (Id × List Ty × Kind)}
+    {e : Id × List Ty × Kind}, e ∈ checkedSorts N S T0 D F Ps P n m G → e ∈ G
+  | 0, _, _, h => by simp [checkedSorts] at h
+  | m + 1, G, e, h => by
+    unfold checkedSorts at h
+    split at h
+    · exact h
+    · exact (List.mem_filter.1 (checkedSorts_sub m h)).1
+
+theorem checkedSortCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool}
+    {F G : List (Id × List Ty × Kind)} {Ps P : Program} {n : Nat} {s : Id} {args : List Ty} {k : Kind}
+    (h : checkedSortCheck N S T0 D F G Ps P n (s, args, k) = true) :
+    erase_all args = args ∧ S.sig.invs s = none ∧ ∃ tps, SortEnc Ps P N S.sig (fun _ _ _ _ => False)
+      (fun T k => (ElemOf S.sig N (fun _ => false) (fun s args k => (s, args, k) ∈ F) T0 (elemKindAt S) T k ∧
+        Checked S.sig T0 (elemKindAt S) (fun i => D i = true) (fun s args k => (s, args, k) ∈ G) T k) ∧
+          erase T = T ∧ noBag N T = true) s args k tps := by
+  simp only [checkedSortCheck, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+  obtain ⟨hI, h⟩ := h
+  split at h
+  · next d hd =>
+    obtain ⟨he, tps, hs⟩ := sortFieldsCheck_sound (field' := fun T k =>
+      ElemOf S.sig N (fun _ => false) (fun s args k => (s, args, k) ∈ F) T0 (elemKindAt S) T k ∧
+        Checked S.sig T0 (elemKindAt S) (fun i => D i = true) (fun s args k => (s, args, k) ∈ G) T k)
+      (fun T k h => by
+        rw [Bool.and_eq_true] at h
+        exact ⟨elemOfCheck_sound _ h.1, checkedCheck_sound _ h.2⟩) hd h
+    refine ⟨he, hI, tps, hs.len, hs.noBag, hs.kind, hs.sortS, hs.sortP, fun c ps hc => ?_, hs.ctorP⟩
+    obtain ⟨ps', ks, h1, h2, h3⟩ := hs.ctorS c ps hc
+    exact ⟨ps', ks, h1, h2, h3.mono fun _ _ _ _ h => by simp [refsFor] at h⟩
+  · cases h
+
 end Inox.Input
