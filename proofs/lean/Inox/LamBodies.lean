@@ -2,6 +2,7 @@
 import Inox.Closures
 import Inox.Extensional
 import Inox.PropContext
+import Inox.Steps.OpLams
 import Inox.Steps.RenameLam
 
 /-!
@@ -501,11 +502,12 @@ end
 
 /-- `e` after the step `s0`, if it holds: by `Closures.stepX`, or in the bodies of the lambdas of
 extensional equalities and between equal lambdas (`stepL`), or where what the proposition says
-around its position holds (`PropContext.stepC`). -/
+around its position holds (`PropContext.stepC`), or as an operation of a quantifier that becomes the
+application of a lambda (`OpLams.stepO`). -/
 def stepXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
     (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
-  ((stepX cs ss fns fe Fs e s0).or (stepL cs ss fe s0 s0.pos e)).or
-    (Inox.PropContext.stepC cs ss fns fe Fs e s0)
+  (((stepX cs ss fns fe Fs e s0).or (stepL cs ss fe s0 s0.pos e)).or
+    (Inox.PropContext.stepC cs ss fns fe Fs e s0)).or (Inox.Steps.OpLams.stepO cs ss fe s0 s0.pos e)
 
 /-- `e` after the steps `ss`, if each of them holds (`stepXL`). -/
 def stepsApplyXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
@@ -528,6 +530,9 @@ theorem stepXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
     (h : stepXL cs ss fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
+  rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+  swap
+  · exact Inox.Steps.OpLams.stepO_refines hO hP hfe h
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
   · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
     · exact stepX_refines hO hTW hP hfe Fs s0 e e1 h

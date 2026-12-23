@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Certify.Hints
+import Inox.Certify.OpReadings
 import Inox.Joined
 import Inox.LamInput
 import Inox.LamExt
@@ -223,7 +224,7 @@ def termsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Op
   if !(r.trusted.isEmpty && sourceCheck r) then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
-    (inputReadings R0 sigsAt plain).findSome? (linkedWhy certificate checked r) <|>
+    (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy certificate checked r) <|>
       bagsWhy certificate checked r R0
   | .error _ => none
 
