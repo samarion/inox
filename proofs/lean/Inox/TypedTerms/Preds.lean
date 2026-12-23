@@ -179,8 +179,8 @@ structure LowerTruth (Gs G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
           Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.cmap C k v v' CT ∧
             ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' e' = .Ok v'
   /-- under partial functions, the converse of the lowering holds where the graph answers only
-  where the input halts (`Inox.Lowered.lowers_back`) -/
-  back : partialFns Ps = true → BackExtra G O Ps P S C Cd CT → BackHyps G O Ps P S C Cd CT
+  where the input halts (`Inox.Lowered.lowers_back`), without a graph of the input -/
+  back : Gs = noGraph → partialFns Ps = true → BackExtra G O Ps P S C Cd CT → BackHyps G O Ps P S C Cd CT
 
 /-- What holds in the semantics of the program `P` of the input holds in the evaluator of the
 proofs, with some fuel. -/
@@ -439,8 +439,10 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     obtain ⟨hk, v', rv, B', -, e⟩ := lowers_eval hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
       hMerge hBase hPS fuel.toNat h B env env' hE hT fuel (by omega) v hv
     exact ⟨hk, v', rv, max fuel B', e⟩
-  back hpS hX := backHyps_of hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-    hPS hpS hX
+  back hGs hpS hX := by
+    subst hGs
+    exact backHyps_of hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
+      hpS hX
 
 /-- What `predTr` gives of a predicate that evaluates to true is true, in the models where the calls
 of the functions and of the predicates agree with their evaluation. -/

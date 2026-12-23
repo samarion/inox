@@ -11052,7 +11052,7 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
   have hPD : ProgData (dataOf r) (linkProgram R r L0) := progData_programWithR _ _ _ _ _
   have hpu : ProgPure (wfNames (L.refinements R) (dataOf r)) (dataOf r) (linkProgram R r L0) :=
     by unfold linkProgram; rw [hLrefs]; exact progPure_programWithR hwd
-  exact guardUp_ek hO hTW hTQ hD hF hPD
+  exact guardUp_ek hO hTW hTQ hD hF hPD rfl
     (fun _ _ _ he _ ht => linkInsts_wit.ofTy hO hTW (fun _ hs => (witData_spec hs).2) he ht)
     (linkInsts_wit.dataOnto hO hTQ hC.ctorInj hrm hU) linkInsts_wit.name_nil foA_spec hC.eqKinds linkInsts_wit.elK hC.ctorInj
     (fun _ _ _ he => dataHas_link hC.ctorInj hdm _ _ _ (linkInsts_wit.ds he))
