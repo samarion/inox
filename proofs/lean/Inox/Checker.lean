@@ -1142,11 +1142,16 @@ def check (certificate : Sexp) : Check Checked := do
       resultChecks := resultChecks.map fun (f, S, cs) =>
         (f, S, cs.map fun (y, p) => (y, callsTrue undeclared p))
     let queryExpressions := state.expressions.toList.map (callsTrue undeclared)
+    -- the datatypes that the lowered sources leave as they write them, as the session has no
+    -- sort of them (`Lowering.Tables.written`), which Logos reads these sources with
+    let absent := tables.absentDecls sourceDefinitions
+      (Std.HashSet.ofList (lowered.toList.flatMap (·.atoms)))
     pure (Checked.abstracted {
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
       assumptions := queryIndices.length + completeIndices.length, templates := templates.size,
       lowered, cpc := proof.toList, trusted := trusted.toList,
-      script := script ++ typingParams.toList ++ typingDecls.toList, applied := state.applied.toList,
+      script := script ++ typingParams.toList ++ typingDecls.toList ++ absent,
+      applied := state.applied.toList,
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,
       templateScript := templateScript, sources := sources.toList,
