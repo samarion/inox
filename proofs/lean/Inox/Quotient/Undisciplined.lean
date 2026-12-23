@@ -9,12 +9,16 @@ The program has one quotient, of the integers by the relation that always holds,
 that reads its representations. The constraint `f(q) == 1` on a function `f` and a value `q` of
 the quotient reads no representation, and the program satisfies all that `quotientAssumption_of`
 asks but the discipline of its function values. Still, the solver's assumption doesn't hold
-(`undisciplined`): the closure `q => if (read(q) == z) 0 else 1` is a value of the type of `f`, and
-where `z` is the representation of the chosen member of the class, the constraint holds of the
-actual member `z + 1` and not of the chosen one.
+(`undisciplined`). The closure `p => if (read(q) == z) 0 else 1`, which captures the member
+`z + 1` as `q`, is a value of the type of `f`. It is the constant function of 1 (`closure_const`).
+But where `z` is the representation of the chosen member of the class, its body reads `z` in the
+evaluation that reads the chosen members, and the constraint doesn't hold there.
 
 So the discipline can't be derived from the laws and a check of the program
-(`undisciplined_values`), and it can't be dropped.
+(`undisciplined_values`), and it can't be dropped. It also doesn't follow from typing if this asks
+function values for equal results on equal arguments, as a constant function has these: the
+assumption on reads evaluates the bodies of the function values with the chosen members, and says
+nothing of the functions that they are.
 -/
 
 namespace Inox.Quotient.Undisciplined
@@ -42,13 +46,14 @@ def constraint : Expr :=
 /-- The member of the class with the representation `z`. -/
 def member (z : Int) : Value := .ADTV "abs" [] [.IntV z]
 
-/-- The body of the closure, which tells the member `z` from the others. -/
+/-- The body of the closures, which tells the member `z` from the others. -/
 def body (z : Int) : Expr :=
   .IfExpr (.Equals (.FunctionInvocation "read" [] [.Variable "q"]) (.IntegerLiteral z))
     (.IntegerLiteral 0) (.IntegerLiteral 1)
 
-/-- The closure `q => if (read(q) == z) 0 else 1`. -/
-def closure (z : Int) : Value := .ClosureV [.Param "q" Q] (body z) (.Env [] [])
+/-- The closure `p => if (read(q) == z) 0 else 1`, which captures the member `z + 1` as `q`. -/
+def closure (z : Int) : Value :=
+  .ClosureV [.Param "p" Q] (body z) (.Env [] [.Binding "q" (member (z + 1))])
 
 /-- The sorts whose values are compared. -/
 def E (_ : Bool) (s : Id) : Bool := s == "Q"
@@ -195,7 +200,10 @@ theorem closure_admissible (z : Int) :
     subst_type, is_type, type_of, closure, body, value_checks, value_type, env_subst, param_types,
     captured_ctx, captured_check, param_ids, append_params, ctx_type, erase_type, selector_type,
     find_instance, type_of_list, lookup_sort, selector_types, field_type, all_same_type, comparing,
-    comparable_type]
+    comparable_type, occurs_free, occurs_free_params, occurs_free_types,
+    occurs_free_exprs, occurs_free_type, lookup_ctor, mem_id, member,
+    values_check, field_types, ctor_sort, same_arity, base_value,
+    value_in_range]
 
 theorem det_closure (hA : ∀ t v, O.admits prog t v = true) {env : Env} (z : Int) :
     O.DetC QEquiv.SQ (.has_type prog env (closure z) (.FunctionType [Q] .IntegerType)) true := by
@@ -225,6 +233,22 @@ theorem det_closure (hA : ∀ t v, O.admits prog t v = true) {env : Env} (z : In
   simp only [closure] at e1 e2 ⊢
   simp [e1, e2, param_types, hO.resolve_all, hO.resolve]
 
+/-- The closure is the constant function of 1: it gives equal results on all arguments, whatever
+equality of values these are compared with. -/
+theorem closure_const (z : Int) (v : Value) {n : Int} (hn : 2 < n) :
+    apply O prog true n (closure z) [v] = .Ok (.IntV 1) := by
+  have hv : O.value_eq prog (n - 1) (.IntV (z + 1)) (.IntV z) = .Ok false := by
+    rw [ve_base hO.toSoundRest (k := .int) rfl rfl]; simp; omega
+  have hr : call O prog true (n - 1) "read" [] [] [member (z + 1)] = .Ok (.IntV (z + 1)) := by
+    rw [call]
+    simp only [show ¬ n - 1 ≤ 0 by omega, dite_false, prog, lookup_fun, bind_all, dite_true,
+      show ¬ ("read" : Id) = "eqv" by decide]
+    simp [eval, env_vars, lookup_var, member, select_field, lookup_ctor]
+  rw [closure, apply]
+  simp only [show ¬ n ≤ 0 by omega, dite_false, param_ids, bind_all, append_env]
+  simp only [body, eval, eval_bool, eval_list, env_vars, lookup_var, dite_true, env_types,
+    dite_false, show ¬ ("q" : Id) = "p" by decide, hr, hv, Bool.false_eq_true]
+
 /-! ## The constraint -/
 
 omit hO in
@@ -239,7 +263,8 @@ theorem truth {G : Graph} (hO : O.Sound) {z m k : Int} (hm : 2 < m) (hr : ∀ n,
   have ha : fapply G O prog m (closure z) [member (z + 1)] = .Ok (.IntV (if k = z then 0 else 1)) := by
     rw [closure, fapplyA]
     simp only [show ¬ m ≤ 0 by omega, dite_false, param_ids, bind_all, append_env]
-    simp only [body, fevalA, feval_boolA, feval_listA, env_vars, lookup_var, dite_true, env_types]
+    simp only [body, fevalA, feval_boolA, feval_listA, env_vars, lookup_var, dite_true, env_types,
+      dite_false, show ¬ ("q" : Id) = "p" by decide]
     rw [hr']
     dsimp only
     rw [hv]
