@@ -5,6 +5,9 @@ public import Inox.Steps.Arith
 public import Inox.Steps.Assoc
 public import Inox.Steps.Beta
 public import Inox.Steps.Data
+public import Inox.Steps.Lets
+public import Inox.Steps.IteTree
+public import Inox.Steps.LetIte
 public import Inox.Steps.Drop
 public import Inox.Steps.DropPart
 public import Inox.Steps.Exact
@@ -57,6 +60,9 @@ def table : List (String × List StepCheck) :=
   [("logic", [⟨Logic.litIte, fun _ _ h => Logic.litIte_refines h⟩,
      ⟨Logic.trueAssume, fun _ _ h => Logic.trueAssume_refines h⟩,
      ⟨Logic.letSubst, fun _ _ h => Logic.letSubst_refines h⟩,
+     ⟨Lets.unletAll, fun _ _ h => Lets.unletAll_refines h⟩,
+     ⟨IteTree.iteCheckAll, fun _ _ h => IteTree.iteCheckAll_refines h⟩,
+     ⟨LetIte.letIte, fun _ hA h => LetIte.letIte_refines hA h⟩,
      ⟨Logic.boolId, fun _ _ h => Logic.boolId_refines h⟩,
      ⟨Logic.andOrCheck, fun _ _ h => Logic.andOrCheck_refines h⟩,
      ⟨Logic.boolLogic, fun hO _ h => Logic.boolLogic_refines hO h⟩,
