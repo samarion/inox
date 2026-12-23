@@ -3742,7 +3742,65 @@ object Semantics {
         case _ => false
       })
 
-    def eq_type(ss: List[Sort], es: List[Id], t: Type): Boolean =
+    def declared_type(ss: List[Sort], t: Type): Boolean = t match {
+      case IntegerType() =>
+        true
+      case BooleanType() =>
+        true
+      case UnitType() =>
+        true
+      case CharType() =>
+        true
+      case RealType() =>
+        true
+      case StringType() =>
+        true
+      case BVType(_, _) =>
+        true
+      case FPType(_, _) =>
+        true
+      case RoundingModeType() =>
+        true
+      case TypeParameter(_) =>
+        true
+      case TupleType(ts) =>
+        declared_types(ss, ts)
+      case SetType(u) =>
+        declared_type(ss, u)
+      case BagType(u) =>
+        declared_type(ss, u)
+      case MapType(u, w) =>
+        (declared_type(ss, u) && declared_type(ss, w))
+      case FunctionType(ts, u) =>
+        (declared_types(ss, ts) && declared_type(ss, u))
+      case ADTType(srt, ts) =>
+        (((lookup_sort(ss, srt)) match {
+          case Ok(_) => true
+          case _ => false
+        }) && declared_types(ss, ts))
+      case RefinementType(_, u, _) =>
+        declared_type(ss, u)
+      case PropType() =>
+        false
+      case PiType(ps, u) =>
+        (declared_params(ss, ps) && declared_type(ss, u))
+      case SigmaType(ps, u) =>
+        (declared_params(ss, ps) && declared_type(ss, u))
+    }
+
+    def declared_types(ss: List[Sort], ts: List[Type]): Boolean =
+      ((ts) match {
+        case Nil() => true
+        case Cons(t, rest) => (declared_type(ss, t) && declared_types(ss, rest))
+      })
+
+    def declared_params(ss: List[Sort], ps: List[Param]): Boolean =
+      ((ps) match {
+        case Nil() => true
+        case Cons(Param(_, t), rest) => (declared_type(ss, t) && declared_params(ss, rest))
+      })
+
+    def eq_type(ss: List[Sort], es: List[Id], sets: Boolean, t: Type): Boolean =
       ((t) match {
         case IntegerType() => true
         case BooleanType() => true
@@ -3754,56 +3812,56 @@ object Semantics {
         case FPType(_, _) => true
         case RoundingModeType() => true
         case TypeParameter(_) => true
-        case TupleType(ts) => eq_types(ss, es, ts)
-        case SetType(u) => eq_type(ss, es, u)
-        case BagType(u) => eq_type(ss, es, u)
-        case MapType(k, w) => (eq_type(ss, es, k) && eq_type(ss, es, w))
-        case ADTType(s, tps) => (sort_has_equality(ss, s) || ((mem_id(s, es) && sort_arity_fits(ss, s, tps)) && eq_types(ss, es, tps)))
+        case TupleType(ts) => eq_types(ss, es, sets, ts)
+        case SetType(u) => (sets && eq_type(ss, es, sets, u))
+        case BagType(u) => eq_type(ss, es, sets, u)
+        case MapType(k, w) => (sets && (eq_type(ss, es, sets, k) && eq_type(ss, es, sets, w)))
+        case ADTType(s, tps) => ((sets && sort_has_equality(ss, s)) || ((mem_id(s, es) && sort_arity_fits(ss, s, tps)) && eq_types(ss, es, sets, tps)))
         case _ => false
       })
 
-    def eq_types(ss: List[Sort], es: List[Id], ts: List[Type]): Boolean =
+    def eq_types(ss: List[Sort], es: List[Id], sets: Boolean, ts: List[Type]): Boolean =
       ((ts) match {
         case Nil() => true
-        case Cons(t, rest) => (eq_type(ss, es, t) && eq_types(ss, es, rest))
+        case Cons(t, rest) => (eq_type(ss, es, sets, t) && eq_types(ss, es, sets, rest))
       })
 
-    def all_eq_types(ss: List[Sort], es: List[Id], ts: List[Type]): Boolean =
-      eq_types(ss, es, ts)
+    def all_eq_types(ss: List[Sort], es: List[Id], sets: Boolean, ts: List[Type]): Boolean =
+      eq_types(ss, es, sets, ts)
 
-    def ctors_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], s: Id): Boolean =
+    def ctors_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], sets: Boolean, s: Id): Boolean =
       ((cs) match {
         case Nil() => true
-        case Cons(Constructor(_, s2, fs), rest) => ((!((s2 == s)) || all_eq_types(ss, es, param_types(fs))) && ctors_fields_eq(rest, ss, es, s))
+        case Cons(Constructor(_, s2, fs), rest) => ((!((s2 == s)) || all_eq_types(ss, es, sets, param_types(fs))) && ctors_fields_eq(rest, ss, es, sets, s))
       })
 
-    def sort_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], s: Id): Boolean =
+    def sort_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], sets: Boolean, s: Id): Boolean =
       ((lookup_sort(ss, s)) match {
-        case Ok(_) => ctors_fields_eq(cs, ss, es, s)
+        case Ok(_) => ctors_fields_eq(cs, ss, es, sets, s)
         case _ => false
       })
 
-    def filter_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], xs: List[Id]): List[Id] =
+    def filter_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], sets: Boolean, xs: List[Id]): List[Id] =
       ((xs) match {
         case Nil() => Nil()
-        case Cons(x, rest) => (if (sort_fields_eq(cs, ss, es, x)) {
-            Cons(x, filter_fields_eq(cs, ss, es, rest))
+        case Cons(x, rest) => (if (sort_fields_eq(cs, ss, es, sets, x)) {
+            Cons(x, filter_fields_eq(cs, ss, es, sets, rest))
           } else {
-            filter_fields_eq(cs, ss, es, rest)
+            filter_fields_eq(cs, ss, es, sets, rest)
           })
       })
 
-    def all_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], xs: List[Id]): Boolean =
+    def all_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], sets: Boolean, xs: List[Id]): Boolean =
       ((xs) match {
         case Nil() => true
-        case Cons(x, rest) => (sort_fields_eq(cs, ss, es, x) && all_fields_eq(cs, ss, es, rest))
+        case Cons(x, rest) => (sort_fields_eq(cs, ss, es, sets, x) && all_fields_eq(cs, ss, es, sets, rest))
       })
 
-    def eq_sorts_iter(cs: List[Constructor], ss: List[Sort], k: BigInt, es: List[Id]): List[Id] =
+    def eq_sorts_iter(cs: List[Constructor], ss: List[Sort], sets: Boolean, k: BigInt, es: List[Id]): List[Id] =
       (if ((k <= BigInt(0))) {
         es
       } else {
-        eq_sorts_iter(cs, ss, (k - BigInt(1)), filter_fields_eq(cs, ss, es, es))
+        eq_sorts_iter(cs, ss, sets, (k - BigInt(1)), filter_fields_eq(cs, ss, es, sets, es))
       })
 
     def sort_ids(ss: List[Sort]): List[Id] =
@@ -3818,10 +3876,10 @@ object Semantics {
         case Cons(_, rest) => (BigInt(1) + sort_count(rest))
       })
 
-    def eq_sorts(cs: List[Constructor], ss: List[Sort]): List[Id] =
+    def eq_sorts(cs: List[Constructor], ss: List[Sort], sets: Boolean): List[Id] =
       {
-        val es = eq_sorts_iter(cs, ss, (sort_count(ss) + BigInt(1)), sort_ids(ss))
-        (if (all_fields_eq(cs, ss, es, es)) {
+        val es = eq_sorts_iter(cs, ss, sets, (sort_count(ss) + BigInt(1)), sort_ids(ss))
+        (if (all_fields_eq(cs, ss, es, sets, es)) {
           es
         } else {
           Nil()
@@ -3894,7 +3952,7 @@ object Semantics {
 
     def bag_elem_type(v_P: Program, t: Type): Boolean =
       ((v_P) match {
-        case Program(_, cs, ss, _, _, _) => eq_type(ss, eq_sorts(cs, ss), t)
+        case Program(_, cs, ss, _, _, _) => eq_type(ss, eq_sorts(cs, ss, true), true, t)
       })
 
     def type_of(v_P: Program, gt: List[Instance], sub: List[Param], ctx: List[Param], e: Expr): Option[Type] =
@@ -4145,7 +4203,7 @@ object Semantics {
                 ((ctor_sort(cs, c)) match {
                   case Some(s) => ((field_types(cs, ss, s, tps2, c)) match {
                       case Some(fs) => ((type_of_list(v_P, gt, sub, ctx, args)) match {
-                          case Some(ats) => (if (((invariant_ok(ss, gt, s, tps2) && (ats == erase_all(fs))) && (!(sort_has_equality(ss, s)) || eq_types(ss, eq_sorts(cs, ss), fs)))) {
+                          case Some(ats) => (if (((invariant_ok(ss, gt, s, tps2) && (ats == erase_all(fs))) && (!(sort_has_equality(ss, s)) || eq_types(ss, eq_sorts(cs, ss, true), true, fs)))) {
                               Some(ADTType(s, tps2))
                             } else {
                               None()
@@ -4456,27 +4514,27 @@ object Semantics {
         case Cons(TypeBinding(x, u, uenv), rest) => Cons(Param(x, resolve(uenv, u)), env_subst(rest))
       })
 
-    def pure_expr(e: Expr): Boolean = e match {
+    def pure_expr(ss: List[Sort], e: Expr): Boolean = e match {
       case Assume(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case Variable(_) =>
         true
       case Let(_, x1, x2) =>
-        (pure_expr(x1) && pure_expr(x2))
+        (pure_expr(ss, x1) && pure_expr(ss, x2))
       case Application(x0, x1) =>
-        (pure_expr(x0) && pure_exprs(x1))
-      case Lambda(_, x1) =>
-        pure_expr(x1)
+        (pure_expr(ss, x0) && pure_exprs(ss, x1))
+      case Lambda(x0, x1) =>
+        (declared_params(ss, x0) && pure_expr(ss, x1))
       case Forall(_, x1) =>
         false
-      case UninterpretedCall(_, _, x2) =>
-        pure_exprs(x2)
+      case UninterpretedCall(_, x1, x2) =>
+        (declared_types(ss, x1) && pure_exprs(ss, x2))
       case Error() =>
         true
-      case FunctionInvocation(_, _, x2) =>
-        pure_exprs(x2)
+      case FunctionInvocation(_, x1, x2) =>
+        (declared_types(ss, x1) && pure_exprs(ss, x2))
       case IfExpr(x0, x1, x2) =>
-        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+        ((pure_expr(ss, x0) && pure_expr(ss, x1)) && pure_expr(ss, x2))
       case CharLiteral(_) =>
         true
       case BVLiteral(_, _, _) =>
@@ -4503,168 +4561,168 @@ object Semantics {
         true
       case RoundTowardZero() =>
         true
-      case ADT(_, _, x2) =>
-        pure_exprs(x2)
+      case ADT(_, x1, x2) =>
+        (declared_types(ss, x1) && pure_exprs(ss, x2))
       case IsConstructor(x0, _) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case ADTSelector(x0, _) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case Equals(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case And(x0) =>
-        pure_exprs(x0)
+        pure_exprs(ss, x0)
       case Or(x0) =>
-        pure_exprs(x0)
+        pure_exprs(ss, x0)
       case Implies(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case Not(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case StringConcat(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case SubString(x0, x1, x2) =>
-        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+        ((pure_expr(ss, x0) && pure_expr(ss, x1)) && pure_expr(ss, x2))
       case StringLength(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case Plus(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case Minus(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case UMinus(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case Times(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case Division(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case Remainder(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case Modulo(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case LessThan(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case GreaterThan(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case LessEquals(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case GreaterEquals(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case BVNot(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case BVAnd(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case BVOr(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case BVXor(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case BVShiftLeft(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case BVAShiftRight(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case BVLShiftRight(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case BVNarrowingCast(x0, _) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case BVWideningCast(x0, _) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case BVUnsignedToSigned(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case BVSignedToUnsigned(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case BVToInt(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case IntToBV(_, _, x2) =>
-        pure_expr(x2)
+        pure_expr(ss, x2)
       case FPEquals(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case FPAdd(x0, x1, x2) =>
-        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+        ((pure_expr(ss, x0) && pure_expr(ss, x1)) && pure_expr(ss, x2))
       case FPSub(x0, x1, x2) =>
-        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+        ((pure_expr(ss, x0) && pure_expr(ss, x1)) && pure_expr(ss, x2))
       case FPUMinus(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case FPFMA(x0, x1, x2, x3) =>
-        (((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2)) && pure_expr(x3))
+        (((pure_expr(ss, x0) && pure_expr(ss, x1)) && pure_expr(ss, x2)) && pure_expr(ss, x3))
       case FPMul(x0, x1, x2) =>
-        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+        ((pure_expr(ss, x0) && pure_expr(ss, x1)) && pure_expr(ss, x2))
       case FPDiv(x0, x1, x2) =>
-        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+        ((pure_expr(ss, x0) && pure_expr(ss, x1)) && pure_expr(ss, x2))
       case FPAbs(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case FPMax(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case FPMin(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case FPRound(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case Sqrt(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case FPCast(_, _, x2, x3) =>
-        (pure_expr(x2) && pure_expr(x3))
+        (pure_expr(ss, x2) && pure_expr(ss, x3))
       case FPFromBinary(_, _, x2) =>
-        pure_expr(x2)
+        pure_expr(ss, x2)
       case FPToBV(_, _, x2, x3) =>
-        (pure_expr(x2) && pure_expr(x3))
+        (pure_expr(ss, x2) && pure_expr(ss, x3))
       case FPToReal(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case FPLessThan(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case FPGreaterThan(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case FPLessEquals(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case FPGreaterEquals(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case FPIsZero(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case FPIsInfinite(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case FPIsNaN(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case FPIsNegative(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case FPIsPositive(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case FPIsNormal(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case FPIsSubnormal(x0) =>
-        pure_expr(x0)
+        pure_expr(ss, x0)
       case Tuple(x0) =>
-        pure_exprs(x0)
+        pure_exprs(ss, x0)
       case TupleSelect(x0, _) =>
-        pure_expr(x0)
-      case FiniteSet(x0, _) =>
-        pure_exprs(x0)
+        pure_expr(ss, x0)
+      case FiniteSet(x0, x1) =>
+        (pure_exprs(ss, x0) && declared_type(ss, x1))
       case SetAdd(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case ElementOfSet(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case SubsetOf(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case SetIntersection(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case SetUnion(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case SetDifference(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
-      case FiniteBag(x0, _) =>
-        pure_entries(x0)
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
+      case FiniteBag(x0, x1) =>
+        (pure_entries(ss, x0) && declared_type(ss, x1))
       case BagAdd(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case MultiplicityInBag(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case BagIntersection(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case BagUnion(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case BagDifference(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
-      case FiniteMap(x0, x1, _, _) =>
-        (pure_entries(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
+      case FiniteMap(x0, x1, x2, x3) =>
+        ((pure_entries(ss, x0) && pure_expr(ss, x1)) && (declared_type(ss, x2) && declared_type(ss, x3)))
       case MapApply(x0, x1) =>
-        (pure_expr(x0) && pure_expr(x1))
+        (pure_expr(ss, x0) && pure_expr(ss, x1))
       case MapUpdated(x0, x1, x2) =>
-        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+        ((pure_expr(ss, x0) && pure_expr(ss, x1)) && pure_expr(ss, x2))
       case MapMerge(x0, x1, x2) =>
-        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+        ((pure_expr(ss, x0) && pure_expr(ss, x1)) && pure_expr(ss, x2))
       case PropAnd(x0) =>
         false
       case PropOr(x0) =>
@@ -4687,16 +4745,16 @@ object Semantics {
         false
     }
 
-    def pure_exprs(es: List[Expr]): Boolean =
+    def pure_exprs(ss: List[Sort], es: List[Expr]): Boolean =
       ((es) match {
         case Nil() => true
-        case Cons(e, rest) => (pure_expr(e) && pure_exprs(rest))
+        case Cons(e, rest) => (pure_expr(ss, e) && pure_exprs(ss, rest))
       })
 
-    def pure_entries(es: List[ExprPair]): Boolean =
+    def pure_entries(ss: List[Sort], es: List[ExprPair]): Boolean =
       ((es) match {
         case Nil() => true
-        case Cons(ExprPair(a, b), rest) => ((pure_expr(a) && pure_expr(b)) && pure_entries(rest))
+        case Cons(ExprPair(a, b), rest) => ((pure_expr(ss, a) && pure_expr(ss, b)) && pure_entries(ss, rest))
       })
 
     def ctx_bound(ctx: List[Param], bs: List[Binding]): Boolean =
@@ -4757,6 +4815,17 @@ object Semantics {
       ((v_L) match {
         case Nil() => false
         case Cons(LambdaEntry(qs, c, d), rest) => ((((ps == qs) && (b == c)) && (ctx == d)) || mem_lambda(ps, b, ctx, rest))
+      })
+
+    def program_sorts(v_P: Program): List[Sort] =
+      ((v_P) match {
+        case Program(_, _, ss, _, _, _) => ss
+      })
+
+    def no_type_bindings(tys: List[TypeBinding]): Boolean =
+      ((tys) match {
+        case Nil() => true
+        case _ => false
       })
 
     /** `value-checks` in the semantics, which quantifies over values: an oracle gives it. */
