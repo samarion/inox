@@ -17,13 +17,16 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-/-- The bodies of the functions of `P` type check generically: some consistent instances have one
-of each function at its own type parameters, with the types of its parameters and result as
-written. -/
+/-- The bodies of the functions and interpretations of `P` type check generically: some consistent
+instances have one of each function at its own type parameters, with the types of its parameters
+and result as written, and type the bodies of the interpretations with the types of their
+parameters as written. -/
 def GenericBodies (P : Program) : Prop :=
-  ∃ GT, GTOk P GT ∧ ∀ g nm tparams ids pts r body,
+  ∃ GT, GTOk P GT ∧ (∀ g nm tparams ids pts r body,
     lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
-      (.DefinedFun g, tparams.map .TypeParameter, erase_all pts, erase r) ∈ GT
+      (.DefinedFun g, tparams.map .TypeParameter, erase_all pts, erase r) ∈ GT) ∧
+    ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ pIs P →
+      ∃ T, tcE (pCs P) (pSs P) GT [] (qs.zip (erase_all pts)) body = some T
 
 theorem lookup_zip_tp : ∀ (xs : List Id) (x : Id),
     (xs.zip (xs.map Ty.TypeParameter)).lookup x = none ∨
@@ -75,7 +78,7 @@ theorem GenericBodies.typed {P : Program} (hG : GenericBodies P) :
     ∃ GT0, GTOk P GT0 ∧ ∀ g nm tparams ids pts r body,
       lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
         ∃ T0, tcE (pCs P) (pSs P) GT0 [] (ids.zip (erase_all pts)) body = some T0 := by
-  obtain ⟨GT0, h0, hm⟩ := hG
+  obtain ⟨GT0, h0, hm, -⟩ := hG
   refine ⟨GT0, h0, fun g nm tparams ids pts r body hg => ?_⟩
   obtain ⟨nm', tparams', ids', pts', r', body', hg', -, -, hb⟩ :=
     h0.fn (hm _ _ _ _ _ _ _ hg) rfl
@@ -117,5 +120,70 @@ theorem lamIn_call {P : Program} (hG : GenericBodies P) (hcl : closedTC P = true
   cases hl'
   obtain ⟨Δ0, h0', hr⟩ := lamIn_generic (tysSubst_of h0 hGT hcl hI) h (ctxSubst_zip ids hTs) hT0
   exact ⟨Δ0, progLams_fn h0 hl h0', hr⟩
+
+theorem lookup_interpretation_mem' : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
+    {i : Interpretation}, lookup_interpretation is f tps = .Ok i → i ∈ is
+  | [], _, _, _, h => by simp [lookup_interpretation] at h
+  | .Interpretation g us ps pts r b :: is, f, tps, i, h => by
+    rw [lookup_interpretation] at h
+    split at h
+    · cases h; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (lookup_interpretation_mem' h)
+
+/-- Evaluating the body of an interpretation at an instance comes to lambdas of `progLams P`, in
+contexts whose types are those of the listed ones without refinements. -/
+theorem lamIn_interp {P : Program} (hG : GenericBodies P) (hcl : closedTC P = true)
+    (hI : InterpSubst P []) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {f : Id} (hf : q.1 = .UninterpretedFun f)
+    {f' : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {body : Expr}
+    (hl : lookup_interpretation (pIs P) f (erase_all q.2.1) =
+      .Ok (.Interpretation f' us qs pts r body))
+    {Δ : List (Id × Ty)} {ps : List Param} {b : Expr}
+    (h : LamIn P GT [] (qs.zip q.2.2.1) body Δ ps b) :
+    ∃ Δ0, (Δ0, ps, b) ∈ progLams P ∧ CtxSubst [] Δ0 Δ := by
+  obtain ⟨GT0, h0, -, hb⟩ := hG
+  have hm := lookup_interpretation_mem' hl
+  obtain ⟨T0, hT0⟩ := hb _ _ _ _ _ _ hm
+  obtain ⟨-, f2, us2, qs2, pts2, r2, body2, hl2, -, ⟨hTs, -⟩, -⟩ := hGT.unint hq hf
+  rw [hl] at hl2
+  cases hl2
+  obtain ⟨Δ0, h0', hr⟩ := lamIn_generic (tysSubst_of h0 hGT hcl hI) h
+    (ctxSubst_zip qs (by rw [hTs, esubsts_nil])) hT0
+  exact ⟨Δ0, progLams_interp h0 hm h0', hr⟩
+
+/-- The types of a context, with the type parameters replaced and refinements removed. -/
+theorem ctx_type_subst_ctx (sub : List Param) (x : Id) : ∀ ctx : List Param,
+    ctx_type (zip_params (param_ids ctx) (erase_all (subst_params sub ctx))) x =
+      (ctx_type ctx x).map fun t => erase (subst_type sub t)
+  | [] => by simp [param_ids, subst_params, zip_params, ctx_type]
+  | .Param y t :: ctx => by
+    simp only [param_ids, subst_params, erase_all, zip_params, ctx_type]
+    split
+    · rfl
+    · exact ctx_type_subst_ctx sub x ctx
+
+theorem subst_type_esubst (s : List Param) (t : Ty) :
+    subst_type s t = esubst (fun x => (ctxL s).lookup x) t := by
+  have := subst_types_map s [t]
+  simpa [subst_types] using this
+
+/-- The listed context of a lambda, with the type parameters replaced as the type bindings of a
+closure say, gives its free variables the types of the context of the instance. -/
+theorem ctx_subst_free {O : Oracle} (hO : O.SoundRest) {σ : List (Id × Ty)} {tys : List TypeBinding}
+    (hag : TyAgree σ tys) {Δ0 Δ : List (Id × Ty)} (hr : CtxSubst σ Δ0 Δ) (ps : List Param)
+    (b : Expr) (x : Id) :
+    ctx_type (zip_params (param_ids (lamFree Δ0 ps b))
+      (erase_all (subst_params (env_subst O tys) (lamFree Δ0 ps b)))) x =
+      if occurs_free x (.Lambda ps b) then (ibVarTy Δ x).map erase else none := by
+  have hσ : SubstAgree σ (ctxL (env_subst O tys)) := fun T =>
+    (tyAgree_erase (tyAgree_env_subst hO tys) T).symm.trans (tyAgree_erase hag T)
+  rw [ctx_type_subst_ctx, lamFree, freeCtx_type, ctx_type_eCtx]
+  split
+  · rw [hr x, Option.map_map]
+    congr 1
+    funext T0
+    simp only [Function.comp, subst_type_esubst, esubst, erase_erase]
+    exact hσ T0
+  · rfl
 
 end Inox.Joined
