@@ -2818,7 +2818,7 @@ theorem fnRes_resOk {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id × 
   cases U <;> first | rfl | simp [resOk, isArrow] at h
 
 theorem isFnTy_resOk {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id × Id)}
-    {ds : Id → Bool} {fo : Ty → Bool} {U T' : Ty}
+    {ds : Insts} {fo : Ty → Bool} {U T' : Ty}
     (h : resOk D M τ τs ds fo U T' = true) : isFnTy U = false := by
   cases U <;> first | rfl | simp [resOk, isArrow] at h
 

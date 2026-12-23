@@ -8536,19 +8536,19 @@ def Link.lowTy (L : Link) (R : InputRead) (D : List Data) (T : Ty) (k : LK) (A :
       | .code g => tyEq 100 (erase T) (erase (L.dTy R g))
       | _ => false
 
-/-- The kind `k` is that of a sort of `ds`, those of the datatypes without function values, that the type `T`
-is the instance of by `ta`, or refines. -/
-def dataKindTy (ds : Id → Bool) (ta : Id → List Ty) (k : LK) : Ty → Bool
-  | .RefinementType _ T _ => dataKindTy ds ta k T
+/-- The kind `k` is that of the instance, which `io` names, of a sort of `ds`, those of the datatypes
+without function values, that the type `T` is, or refines. -/
+def dataKindTy (ds : Id → List Ty → Bool) (io : Id → List Ty → Id) (k : LK) : Ty → Bool
+  | .RefinementType _ T _ => dataKindTy ds io k T
   | .ADTType s Us => (match k with
-      | .data s' => s == s'
-      | _ => false) && ds s && tysEqB (erase_all Us) (ta s) && closedTys Us
+      | .data i => io s (erase_all Us) == i
+      | _ => false) && ds s (erase_all Us) && closedTys Us
   | _ => false
 
 /-- The lowerings, at the kind `k'` of a typing symbol, of the values of the type `T` of the input have the SMT
 values of lowerings at the kind `k` that are of the type `A` of the query (`Inox.TypedTerms.UpOk`). -/
 def Link.upTy (L : Link) (R : InputRead) (T : Ty) (k' k : LK) (A : Ty) : Bool :=
-  k'.plain && (fieldTyOk L.μ T A && ((k matches .any) || primKindTy k T || dataKindTy (L.sig R).dsorts (L.sig R).dtargs k T) ||
+  k'.plain && (fieldTyOk L.μ T A && ((k matches .any) || primKindTy k T || dataKindTy (L.sig R).dsorts (L.sig R).instOf k T) ||
     isFnTy T && tyBeq A .IntegerType && (k matches .any))
 
 /-- What the link gives of the values of the types of the input whose lowerings are of the types of
@@ -10936,20 +10936,20 @@ theorem codesAt_some {CT : DCodes} {g : Id} {C : Codes} {j : Int} {B : Value →
 /-- A lowering of a value of a type of `dataKindTy` is one at the kind. -/
 theorem dataKindTy_vk {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hTW : O.TypingWF R.program) {C : Codes} {CT : DCodes} {k : LK} {v w : Value} : ∀ {T : Ty},
-    dataKindTy (L.sig R).dsorts (L.sig R).dtargs k T = true → ∀ {E : Env}, O.has_type R.program E v T = true →
+    dataKindTy (L.sig R).dsorts (L.sig R).instOf k T = true → ∀ {E : Env}, O.has_type R.program E v T = true →
       VR (L.sig R).cmap C v w → VK (L.sig R).cmap C k v w CT
   | .RefinementType _ T _, h, _, ht, hr => by
     rw [dataKindTy] at h
     exact dataKindTy_vk hO hTW h ((has_type_ref hO hTW).mp ht).1 hr
   | .ADTType s Us, h, _, ht, hr => by
     simp only [dataKindTy, Bool.and_eq_true] at h
-    obtain ⟨⟨⟨hk, hd⟩, hta⟩, hcl⟩ := h
+    obtain ⟨⟨hk, hd⟩, hcl⟩ := h
     split at hk
     · simp only [beq_iff_eq] at hk
       subst hk
       exact vk_of_vr_df (Cd := fun _ _ => False) (sig_plain L R) (fun _ _ h => h.elim) rfl hr
-        (dsorts_has hO hTW hd (tysEqB_eq hta) hcl ht)
-        (.noClo (dsorts_noCloT hO hTW hd (tysEqB_eq hta) hcl ht))
+        (dsorts_has hO hTW hd hcl ht)
+        (.noClo (dsorts_noCloT hO hTW hd hcl ht))
     · cases hk
   | .IntegerType, h, _, _, _ | .BooleanType, h, _, _, _ | .RealType, h, _, _, _
   | .StringType, h, _, _, _ | .BVType _ _, h, _, _, _ | .UnitType, h, _, _, _ | .CharType, h, _, _, _
