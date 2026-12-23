@@ -5761,13 +5761,18 @@ def readInputKinds (certificate : Sexp) :
   -- doesn't type its functions. The refinements of a result are checked by the calls (the body
   -- assumes them of its result, above), and those of a parameter are facts about the calls that
   -- the encoders state (the typing of a call), which the link doesn't derive from the program
+  let preds := read.filterMap fun
+    | .FunDef f _ _ _ _ b => if Inox.FMono.propForm b then some f else none
   let sigsAt : SigsAt := fun setKinds genData => do
     let sigs ← fs.mapM fun f => do
       let ks ← f.sorts.mapM fun s =>
         orThrow (kindOf setKinds genData f.tparams (peelRefs 100 s).1)
           s!"a parameter of {f.name} is of a sort that isn't read"
-      let k ← orThrow (kindOf setKinds genData f.tparams (peelRefs 100 f.ret).1)
-        s!"{f.name} is of a sort that isn't read"
+      -- a predicate, whose body is a proposition, gives propositions, which are of the kind of
+      -- any value
+      let k ← if preds.contains f.name then pure .any else
+        orThrow (kindOf setKinds genData f.tparams (peelRefs 100 f.ret).1)
+          s!"{f.name} is of a sort that isn't read"
       pure (f.name, ks, k)
     pure (sigs ++ invs.map fun (s, _, _, _) => (s ++ "$inv", [.data s], kindOfTy .BooleanType))
   let sigs ← sigsAt false false

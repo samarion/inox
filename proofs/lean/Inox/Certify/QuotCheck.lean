@@ -44,7 +44,7 @@ instances `es`, and of the steps `r`, whose facts are ones of the clauses `X` or
 may have variables of functions. -/
 def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
     (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
-  sourceCheck r && plainCheck r && quotLinkCheck R r L Q es && firstOrderCheck R r L &&
+  sourceCheck r && predsCheck (linkQuants R r L) r && quotLinkCheck R r L Q es && firstOrderCheck R r L &&
     invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es && queryRulesCheck R r L X V
 
 /-- What the clauses `X` and the calls `V` of the quotients `qs` and of the functions `Bs` need of a
@@ -421,10 +421,13 @@ theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (
   unfold queryRulesCheck queryTe
   rw [refinements_interps]
 
+theorem linkQuants_interps [ByResults] : linkQuants { R with interps := is } r L = linkQuants R r L := by
+  unfold linkQuants; rw [refs_interps]
+
 theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
     quotCheck { R with interps := is } r L Q es X V = quotCheck R r L Q es X V := by
   unfold quotCheck
-  rw [quotLinkCheck_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps,
+  rw [linkQuants_interps, quotLinkCheck_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps,
     queryRulesCheck_interps, funTysOk_interps]
 
 theorem classAt_interps (W : List Id) :
