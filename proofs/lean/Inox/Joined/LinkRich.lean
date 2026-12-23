@@ -249,6 +249,15 @@ theorem kdom_has (hk : L.kdOk R = true) {s : Id} {Us : List Ty} (h : L.kdom s Us
     Has (L.sig R).kinds Cd (.data (L.nmE s Us)) x :=
   kA_has (kindsA_link hk) (fun _ _ _ _ _ h => by cases h) hCd hcl _ x _ (Nat.lt_succ_self _) hx (kA_kdom h)
 
+/-- The values of the datatypes of `kd` whose sets and maps are of `Cd.coll` are of their kinds. -/
+theorem kdom_has_colls (hk : L.kdOk R = true) {s : Id} {Us : List Ty} (h : L.kdom s Us = true)
+    {Cd : Vals} (hCd : HasData R.ctors R.sorts Cd) {x : Value}
+    (hx : OfTy R.ctors R.sorts (.ADTType s Us) x) (hc : HasColls Cd.coll x) :
+    Has (L.sig R).kinds Cd (.data (L.nmE s Us)) x :=
+  has_of_colls (Cd := { Cd with coll := fun _ => True }) (Cd' := Cd) (fun _ _ h => h) (fun _ h => h)
+    (kdom_has hk h (Cd := { Cd with coll := fun _ => True }) hCd
+      (fun _ x _ => by unfold Vals.CollOf; split <;> trivial) hx) hc
+
 /-- The values of a type that has a kind of elements, given those of the datatypes of `kd`, and their
 normal forms, are related by the kind to what they are lowered to. -/
 theorem kA_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
