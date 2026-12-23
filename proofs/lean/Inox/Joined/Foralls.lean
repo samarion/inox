@@ -6862,8 +6862,9 @@ def sideLow (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (n : Nat) (e : E
 the input are lowered to (`sideLow`), and whose arguments the link reads from variables of the input
 whose values are arguments where the applications of `f` and `g` differ if `f` and `g` do
 (`Link.dw`): `a` and `b` are the closures that apply `f` and `g` through one function of the graph,
-of parameters of the kinds of the arguments and of results of one kind whose equality the lowering
-keeps (`eqLK`), lowered to values of a type that the query compares (`eqTyCheck`). -/
+of parameters of the kinds of the arguments and of results of one kind: that of function values
+(`fnKind`), or one whose equality the lowering keeps (`eqLK`), lowered to values of a type that the
+query compares (`eqTyCheck`). -/
 def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
   let S := L.sig R
   let D := dataOf r
@@ -6871,8 +6872,8 @@ def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
   | some h =>
     match S.apps h, L.appTy R h with
     | some (ks, k), some (.FunctionType Ts U) =>
-      eqLK S.eqSorts S.clSorts k && eqTyCheck D w.2.1.ret &&
-        resOk D L.μ L.τ L.τs (L.ds R) R.fo U w.2.1.ret &&
+      (fnKind k || eqLK S.eqSorts S.clSorts k && eqTyCheck D w.2.1.ret &&
+          resOk D L.μ L.τ L.τs (L.ds R) R.fo U w.2.1.ret) &&
         witArgsOk (L.ctx R) ks (w.2.2.2.2.map Prod.fst) &&
         L.dw.any fun p => p.2.2.1 == w.2.2.2.2.map Prod.fst &&
           tyEq 100 (erase p.2.2.2) (erase (.FunctionType Ts U)) &&

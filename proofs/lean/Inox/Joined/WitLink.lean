@@ -4,6 +4,8 @@ import Inox.Lowered.EqKinds
 import Inox.Lowered.Mk
 import Inox.Reached.Steps
 import Inox.Joined.Names
+import Inox.Joined.Mk
+import Inox.Joined.PropLink
 
 /-!
 # Witnesses with failures at linked arguments
@@ -12,8 +14,9 @@ Two function values of the input that differ at some arguments (`PDiff`) are rea
 closures that differ at the lowerings of these arguments, as `WitVF` asks: one has a value and the
 other has none, or both have values of distinct SMT values (`witF_apps`). This asks of the kinds of
 the arguments only that they are those of the parameters of the functions that the closures call, and
-of the kind of the results that the lowering keeps its equality (`EqK`), at a type whose values the
-query compares (`EqTy`).
+of the results that values which differ are lowered to values of distinct SMT values (`NeK`). This is
+so of a kind whose equality the lowering keeps (`EqK`), at a type whose values the query compares
+(`EqTy`), and of function values, whether they are lowered to their codes or to closures.
 -/
 
 namespace Inox.Joined
@@ -46,16 +49,68 @@ def AppsBoth (G : Graph) (O : Oracle) (Ps : Program) (K : CMap)
       ∀ n v, apply O Ps true n w xs = .Ok v → Inox.Lowered.Has T Cd k v ∧
         ∃ v', VK K C k v v' CT ∧ gg (.IntV j :: xs') = .Ok v'
 
+/-- Values of the kind `k` that differ are lowered to values of distinct SMT values, where the
+lowerings `x` are those of `A`. -/
+def NeK (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (K : CMap)
+    (C : Codes) (CT : DCodes) (D : List Data) (k : LK) (A : Value → Prop) : Prop :=
+  ∀ {a c x y : Value}, Inox.Lowered.Has T Cd k a → Inox.Lowered.Has T Cd k c → VK K C k a x CT →
+    VK K C k c y CT → A x → A y → (∀ n, O.value_eq Ps n a c = .Ok false) → trV D x ≠ trV D y
+
 variable [FunTyping] in
+/-- `NeK` of a kind whose equality the lowering keeps, at values of a type that the query compares. -/
+theorem neK_of_eqTy {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
+    {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
+    {D : List Data} (hD : DataOk D) (hPD : ProgData D P) {k : LK} (hEq : EqK O Ps P T Cd K C CT k)
+    {U : Ty} (hU : EqTy D U) {A : Value → Prop} (hA : ∀ x, A x → HasV D x U) :
+    NeK O Ps T Cd K C CT D k A := by
+  intro a c x y ka kc vx vy hx hy hac he
+  have h := hEq (fuel := 0) ka kc vx vy (hac 0)
+  rw [value_eq_hasV hD hO P hPD hU (hA x hx) (hA y hy)] at h
+  simp [he] at h
+
+variable [FunTyping] in
+/-- `NeK` of function values: those that differ have other codes, whether they are lowered to these
+or to the closures that apply them. -/
+theorem neK_of_fnKind {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
+    {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
+    {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
+    (hEq : ∀ h, EqK O Ps P T Cd K C CT (.code h)) {k : LK} (hk : fnKind k = true)
+    {A : Value → Prop} : NeK O Ps T Cd K C CT D k A := by
+  have key : ∀ {h : Id} {a c : Value} {i j : Int}, Cd h a → Cd h c →
+      VK K C (.code h) a (.IntV i) CT → VK K C (.code h) c (.IntV j) CT →
+      (∀ n, O.value_eq Ps n a c = .Ok false) → i ≠ j := by
+    rintro h a c i j ha hc vi vj hac rfl
+    have h := hEq h (fuel := 0) (.code ha) (.code hc) vi vj (hac 0)
+    rw [value_eq_hasV hD hO P hPD (T := .IntegerType) ⟨trivial, .inl trivial⟩
+      (a := .IntV i) (b := .IntV i) (by unfold HasV; trivial) (by unfold HasV; trivial)] at h
+    simp at h
+  intro a c x y ka kc vx vy _ _ hac he
+  cases k with
+  | code h =>
+    cases ka with | code ha =>
+    cases kc with | code hc =>
+    obtain ⟨_, _, _, i, _, rfl, rfl, -⟩ := vk_code_clo vx
+    obtain ⟨_, _, _, j, _, rfl, rfl, -⟩ := vk_code_clo vy
+    exact key ha hc vx vy hac (by simpa [trV] using he)
+  | fn h n =>
+    cases ka with | fn ha =>
+    cases kc with | fn hc =>
+    simp only [VK] at vx vy
+    obtain ⟨i, ps, ri, rfl, -⟩ := vx
+    obtain ⟨j, qs, rj, rfl, -⟩ := vy
+    refine key ha hc (by simpa only [VK] using ri) (by simpa only [VK] using rj) hac ?_
+    simp only [mkClo, trV, Smtm.SmtValue.Numeral.injEq] at he
+    exact (mkClo_same (h := h) (h' := h) (ps := ps) (qs := qs) (funCode_eq_iff.mp he)).2
+  | _ => simp [fnKind] at hk
+
 /-- Function values that differ at arguments (`PDiff`) are lowered to closures that differ at the
 lowerings of the arguments, where both have values if both function values do. -/
-theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
+theorem witF_apps {G : Graph} {O : Oracle} {Ps P : Program} {K : CMap}
     {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
-    {D : List Data} (hD : DataOk D) (hPD : ProgData D P) {ks : List LK} {k : LK} {h1 h2 : Id}
+    {D : List Data} {ks : List LK} {k : LK} {h1 h2 : Id}
     (hA1 : AppsBoth G O Ps K T C Cd CT h1 ks k) (hA2 : AppsBoth G O Ps K T C Cd CT h2 ks k)
-    (hEq : EqK O Ps P T Cd K C CT k) {U : Ty} (hU : EqTy D U)
-    (hr1 : ∀ gg vs v, G h1 = some gg → gg vs = .Ok v → HasV D v U)
-    (hr2 : ∀ gg vs v, G h2 = some gg → gg vs = .Ok v → HasV D v U)
+    (hne : NeK O Ps T Cd K C CT D k fun x =>
+      ∃ h gg vs, (h = h1 ∨ h = h2) ∧ G h = some gg ∧ gg vs = .Ok x)
     {fv gv fv' gv' : Value} {n1 n2 : Nat} (hn1 : n1 = ks.length) (hn2 : n2 = ks.length)
     (hfc : ∃ ps b e, fv = .ClosureV ps b e) (hgc : ∃ ps b e, gv = .ClosureV ps b e)
     (hf : Inox.Lowered.Has T Cd (.fn h1 n1) fv) (hg : Inox.Lowered.Has T Cd (.fn h2 n2) gv)
@@ -70,12 +125,13 @@ theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : 
       trV D x ≠ trV D y) := by
   -- each closure has a value exactly where its function value has one, the lowering of it
   have key : ∀ {h : Id} {n : Nat} {w w' : Value}, AppsBoth G O Ps K T C Cd CT h ks k →
-      (∀ gg vs v, G h = some gg → gg vs = .Ok v → HasV D v U) → n = ks.length →
+      (h = h1 ∨ h = h2) → n = ks.length →
       (∃ ps b e, w = .ClosureV ps b e) → Inox.Lowered.Has T Cd (.fn h n) w →
       VK K C (.fn h n) w w' CT →
       (∀ m q, fapply G O P m w' xs' = .Ok q → ∃ v, Has O Ps w xs v) ∧
       ∀ v, Has O Ps w xs v → Inox.Lowered.Has T Cd k v ∧
-        ∃ v', VK K C k v v' CT ∧ fapply G O P 2 w' xs' = .Ok v' ∧ HasV D v' U := by
+        ∃ v', VK K C k v v' CT ∧ fapply G O P 2 w' xs' = .Ok v' ∧
+          ∃ h gg vs, (h = h1 ∨ h = h2) ∧ G h = some gg ∧ gg vs = .Ok v' := by
     intro h n w w' hA hr hn hc hw hwk
     obtain ⟨ps, b, e, rfl⟩ := hc
     obtain ⟨j, qs, B, hj, hB, rfl, hnd, hl⟩ := vk_fn_inv hwk
@@ -88,19 +144,16 @@ theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : 
       exact ⟨v, m', hv⟩
     · obtain ⟨hk, v', hv', hq⟩ := hfwd m v hv
       exact ⟨hk, v', hv', by rw [fapply_mkClo hgg hnd j hl' (by omega)]; exact hq,
-        hr gg _ v' hgg hq⟩
-  obtain ⟨b1, f1⟩ := key hA1 hr1 hn1 hfc hf hfk
-  obtain ⟨b2, f2⟩ := key hA2 hr2 hn2 hgc hg hgk
+        h, gg, _, hr, hgg, hq⟩
+  obtain ⟨b1, f1⟩ := key hA1 (.inl rfl) hn1 hfc hf hfk
+  obtain ⟨b2, f2⟩ := key hA2 (.inr rfl) hn2 hgc hg hgk
   have hv : (∃ a c, Has O Ps fv xs a ∧ Has O Ps gv xs c ∧ ∀ n, O.value_eq Ps n a c = .Ok false) →
       ∃ n x m y, fapply G O P n fv' xs' = .Ok x ∧ fapply G O P m gv' xs' = .Ok y ∧
         trV D x ≠ trV D y := by
     rintro ⟨a, c, ha, hc, hac⟩
     obtain ⟨ka, x, vx, hx, tx⟩ := f1 a ha
     obtain ⟨kc, y, vy, hy, ty⟩ := f2 c hc
-    refine ⟨2, x, 2, y, hx, hy, fun he => ?_⟩
-    have h := hEq (fuel := 0) ka kc vx vy (hac 0)
-    rw [value_eq_hasV hD hO P hPD hU tx ty] at h
-    simp [he] at h
+    exact ⟨2, x, 2, y, hx, hy, hne ka kc vx vy tx ty hac⟩
   refine ⟨?_, fun ht => hv (hd.2 ht)⟩
   rcases hd.1 with ⟨⟨a, ha⟩, hc⟩ | ⟨ha, ⟨c, hc⟩⟩ | h
   · obtain ⟨-, x, -, hx, -⟩ := f1 a ha

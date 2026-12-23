@@ -12799,7 +12799,7 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
   · cases h
   next ks k Ts U ha hT =>
   simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true, sideLow] at h
-  obtain ⟨⟨⟨⟨hE, hU⟩, hr⟩, hargs⟩, ⟨f1, f2, ys, Tw⟩, hm, ⟨⟨hys, hTw⟩, ⟨hy1, hc1⟩, hl1⟩, ⟨hy2, hc2⟩, hl2⟩ := h
+  obtain ⟨⟨hE, hargs⟩, ⟨f1, f2, ys, Tw⟩, hm, ⟨⟨hys, hTw⟩, ⟨hy1, hc1⟩, hl1⟩, ⟨hy2, hc2⟩, hl2⟩ := h
   simp only at hys hTw hl1 hl2 hc1 hc2
   subst hys
   obtain ⟨fl, fv, gv, xs, hf, hg, hxs, hd⟩ := hdw _ hm
@@ -12832,9 +12832,12 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
       exact hc
     rw [vk_fn_code hCC hfc hfv hfq (hS.2 hy1 hfl'), vk_fn_code hCC hgc hgv hgq (hS.2 hy2 hgl'), he]
   have hA := appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj (dataFo_link L R) ha
-  exact witF_apps hO hD hPD hA hA (eqK_link hO hKp _ hE)
-      (eqTy_of_check hD hU) (hret hT hr) (hret hT hr) rfl rfl hfc hgc hfk hgk hfv hgv
-      hlen hxk hxv hd
+  refine witF_apps (P := Pq) hA hA ?_ rfl rfl hfc hgc hfk hgk hfv hgv hlen hxk hxv hd
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at hE
+  rcases hE with hE | ⟨⟨hE, hU⟩, hr⟩
+  · exact neK_of_fnKind hO hD hPD (fun _ => eqK_link hO hKp _ rfl) hE
+  · refine neK_of_eqTy hO hD hPD (eqK_link hO hKp _ hE) (eqTy_of_check hD hU) ?_
+    rintro x ⟨h, gg, vs, rfl | rfl, hg, hx⟩ <;> exact hret hT hr gg vs x hg hx
 
 /-- The checks of the link on constructors and fields are sound for the program of the query. -/
 private theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
