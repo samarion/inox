@@ -500,9 +500,15 @@ the certificate check doesn't use `varsOf`.
 - datatypes with type parameters that hold bags, as arguments of functions, at bit vectors or
   floating-point numbers;
 - sorts with an equality of their own that have type parameters or function fields;
-- lambdas with type parameters, and contracts of functions whose parameters or result are
-  of types with bags or functions, or whose refinements don't encode to themselves (the encoded input
-  drops these contracts; see below);
+- contracts of functions whose parameters or result are of types with bags or functions, or whose
+  refinements don't encode to themselves (the encoded input drops these contracts; see below);
+- lambdas with type parameters are taken from one entry of a certificate at the substitution `[]`
+  (`lamsPolyCheck`, `lamPolyEnc`, `lamsEnc_of_checks` in
+  [`LamsPoly.lean`](../Inox/BagInput/LamsPoly.lean)), where their bodies have no quantifiers, the kinds
+  of the signature don't mention their type parameters and it compares no arguments (`sigFixed`), and
+  the bags of their types whose elements mention them have elements of the coverage. What this takes of
+  the typing of their bodies under substitutions, in the input and in the encoded program, is a
+  hypothesis (`LamSubst`);
 - functions with type parameters whose bodies have elements whose types mention them (`polyPlain`
   fails), such as bags of a type parameter: the entries of their instances need the types of those
   elements exactly, so refined type arguments aren't covered. Functions with type parameters whose
