@@ -1903,8 +1903,139 @@ partial def tyKind : Ty → Kind
   | .RoundingModeType => .prim
   | _ => .elem
 
+/-- The characters of a string literal of printable characters without quotes or escapes. -/
+def strChars (a : String) : Option (List Int) :=
+  let body := (a.toList.drop 1).dropLast
+  if a.length ≥ 2 && a.startsWith "\"" && a.endsWith "\"" &&
+      body.all (fun ch => ch != '"' && ch != '\\' && ' ' ≤ ch && ch ≤ '~') then
+    some (body.map fun ch => (ch.toNat : Int))
+  else none
+
+/-- The value of a numeral. -/
+def numeral (a : String) : Option Int :=
+  if !a.isEmpty && a.all Char.isDigit then some a.toNat! else none
+
+/-- The bits of a binary literal `#b...`, with their number. -/
+def binLit (a : String) : Option (Nat × Int) :=
+  if a.startsWith "#b" then
+    let bits := a.toList.drop 2
+    some (bits.length, bits.foldl (fun n b => 2 * n + if b == '1' then 1 else 0) 0)
+  else none
+
+/-- The rounding modes, as Inox prints them. -/
+def roundingMode : String → Option Expr
+  | "roundNearestTiesToEven" | "RNE" => some .RoundNearestTiesToEven
+  | "roundNearestTiesToAway" | "RNA" => some .RoundNearestTiesToAway
+  | "roundTowardPositive" | "RTP" => some .RoundTowardPositive
+  | "roundTowardNegative" | "RTN" => some .RoundTowardNegative
+  | "roundTowardZero" | "RTZ" => some .RoundTowardZero
+  | _ => none
+
+/-- The value of the hexadecimal digits of a literal. -/
+def hexValue (ds : List Char) : Int :=
+  ds.foldl (fun n d => 16 * n +
+    if '0' ≤ d && d ≤ '9' then (d.toNat - '0'.toNat : Nat)
+    else if 'a' ≤ d && d ≤ 'f' then (d.toNat - 'a'.toNat + 10 : Nat)
+    else if 'A' ≤ d && d ≤ 'F' then (d.toNat - 'A'.toNat + 10 : Nat) else 0) 0
+
+/-- The literal of a scalar type other than the integers and the Booleans that `s` reads as. -/
+def scalarLit : Sexp → Option Expr
+  | .atom a =>
+    if a == "tuple.unit" then some .UnitLiteral
+    else if let some cs := strChars a then some (.StringLiteral cs)
+    else if let some rm := roundingMode a then some rm
+    else if let some (w, v) := binLit a then some (.BVLiteral true w v)
+    else if a.startsWith "#x" then
+      let ds := a.toList.drop 2
+      some (.BVLiteral true (4 * ds.length) (hexValue ds))
+    else none
+  | .expr [.atom "!", .atom a, .atom ":char"] =>
+    if a.startsWith "#x" && a.length == 6 then some (.CharLiteral (hexValue (a.toList.drop 2)))
+    else none
+  | .expr [.atom "/", .expr [.atom "-", .atom a], .atom b] => do
+    pure (.FractionLiteral (-(← numeral a)) (← numeral b))
+  | .expr [.atom "/", .atom a, .atom b] => do pure (.FractionLiteral (← numeral a) (← numeral b))
+  -- the sign, the exponent and the significand, whose hidden bit is in its width
+  | .expr [.atom "fp", .atom sg, .atom ex, .atom sig] =>
+    match binLit sg, binLit ex, binLit sig with
+    | some (1, b), some (e, x), some (m, y) =>
+      some (.FPLiteral e (m + 1) ((b * 2 ^ e + x) * 2 ^ m + y))
+    | _, _, _ => none
+  | _ => none
+
+/-- The operations of one operand on values of scalar types. -/
+def scalarOp1 : String → Option (Expr → Expr)
+  | "str.len" => some .StringLength
+  | "bvneg" => some .UMinus
+  | "bvnot" => some .BVNot
+  | "bv2nat" => some .BVToInt
+  | "fp.isZero" => some .FPIsZero
+  | "fp.isInfinite" => some .FPIsInfinite
+  | "fp.isNaN" => some .FPIsNaN
+  | "fp.isNegative" => some .FPIsNegative
+  | "fp.isPositive" => some .FPIsPositive
+  | "fp.isNormal" => some .FPIsNormal
+  | "fp.isSubnormal" => some .FPIsSubnormal
+  | "fp.neg" => some .FPUMinus
+  | "fp.abs" => some .FPAbs
+  | "fp.to_real" => some .FPToReal
+  | _ => none
+
+/-- The operations of two operands on values of scalar types. -/
+def scalarOp2 : String → Option (Expr → Expr → Expr)
+  | "div" | "/" | "bvudiv" | "bvsdiv" => some .Division
+  | "mod" | "bvsmod" => some .Modulo
+  | "bvurem" | "bvsrem" => some .Remainder
+  | "str.++" => some .StringConcat
+  | "bvadd" => some .Plus
+  | "bvsub" => some .Minus
+  | "bvmul" => some .Times
+  | "bvand" => some .BVAnd
+  | "bvor" => some .BVOr
+  | "bvxor" => some .BVXor
+  | "bvshl" => some .BVShiftLeft
+  | "bvashr" => some .BVAShiftRight
+  | "bvlshr" => some .BVLShiftRight
+  | "bvult" | "bvslt" => some .LessThan
+  | "bvule" | "bvsle" => some .LessEquals
+  | "bvugt" | "bvsgt" => some .GreaterThan
+  | "bvuge" | "bvsge" => some .GreaterEquals
+  | "fp.eq" => some .FPEquals
+  | "fp.lt" => some .FPLessThan
+  | "fp.gt" => some .FPGreaterThan
+  | "fp.leq" => some .FPLessEquals
+  | "fp.geq" => some .FPGreaterEquals
+  | "fp.max" => some .FPMax
+  | "fp.min" => some .FPMin
+  | "fp.sqrt" => some .Sqrt
+  | "fp.roundToIntegral" => some .FPRound
+  | _ => none
+
+/-- The operations of three operands on values of scalar types. -/
+def scalarOp3 : String → Option (Expr → Expr → Expr → Expr)
+  | "str.substr" => some .SubString
+  | "fp.add" => some .FPAdd
+  | "fp.sub" => some .FPSub
+  | "fp.mul" => some .FPMul
+  | "fp.div" => some .FPDiv
+  | _ => none
+
+/-- The literal of a scalar type, or the operation on values of scalar types, that `s` reads as,
+as `readExpr` reads it, where `rd` reads the operands. -/
+def readScalar (rd : Sexp → Option Expr) (s : Sexp) : Option Expr :=
+  match scalarLit s with
+  | some e => some e
+  | none => match s with
+    | .expr [.atom "!", a, .atom ":unsigned"] => do pure (.BVSignedToUnsigned (← rd a))
+    | .expr [.atom "!", a, .atom ":signed"] => do pure (.BVUnsignedToSigned (← rd a))
+    | .expr [.atom op, a] => do pure ((← scalarOp1 op) (← rd a))
+    | .expr [.atom op, a, b] => do pure ((← scalarOp2 op) (← rd a) (← rd b))
+    | .expr [.atom op, a, b, d] => do pure ((← scalarOp3 op) (← rd a) (← rd b) (← rd d))
+    | _ => none
+
 /-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives,
-assumptions, calls, applications and selections, as the refinements of parameters have. -/
+assumptions, calls, applications and selections, as the refinements of parameters have, or of
+the literals and the operations of the scalar types. -/
 def readPure (c : Ctx) : Nat → Sexp → Option Expr
   | 0, _ => none
   | n + 1, s =>
@@ -1916,7 +2047,7 @@ def readPure (c : Ctx) : Nat → Sexp → Option Expr
       -- the variables of the input, and those of the refinements of the types of typing symbols,
       -- which their names name by their depth (`Inox.alphaType`)
       else if a.contains '!' || a.startsWith "_r" then some (.Variable a)
-      else none
+      else readScalar (readPure c n) s
     | .expr [.atom "not", a] => do pure (.Not (← readPure c n a))
     | .expr [.atom "+", a, b] => do pure (.Plus (← readPure c n a) (← readPure c n b))
     | .expr [.atom "-", a, b] => do pure (.Minus (← readPure c n a) (← readPure c n b))
@@ -1948,7 +2079,7 @@ def readPure (c : Ctx) : Nat → Sexp → Option Expr
           else do pure (.ADTSelector (← readPure c n e) (c.table.field f))
         | _, [e] => do pure (.ADTSelector (← readPure c n e) (c.table.field f))
         | _, _ => none
-      else none
+      else readScalar (readPure c n) s
     | .expr [.expr [.atom "as", .expr [.atom "_", .atom "is", .atom k], _], e] => do
       pure (.IsConstructor (← readPure c n e) (c.table.id k))
     | .expr [.expr [.atom "_", .atom "is", .atom k], e] => do
@@ -2076,39 +2207,11 @@ partial def callsIn (t : Table) : Sexp → List (String × Sexp)
   | .expr xs => xs.flatMap (callsIn t)
   | _ => []
 
-/-- The characters of a string literal of printable characters without quotes or escapes. -/
-def strChars (a : String) : Option (List Int) :=
-  let body := (a.toList.drop 1).dropLast
-  if a.length ≥ 2 && a.startsWith "\"" && a.endsWith "\"" &&
-      body.all (fun ch => ch != '"' && ch != '\\' && ' ' ≤ ch && ch ≤ '~') then
-    some (body.map fun ch => (ch.toNat : Int))
-  else none
-
 /-- The width of the bit-vectors of a sort. -/
 def sortWidth : Sexp → Option Int
   | .expr [.atom "_", .atom "BitVec", .atom w] =>
     if !w.isEmpty && w.all Char.isDigit then some w.toNat! else none
   | .expr (.atom "!" :: s :: _) => sortWidth s
-  | _ => none
-
-/-- The value of a numeral. -/
-def numeral (a : String) : Option Int :=
-  if !a.isEmpty && a.all Char.isDigit then some a.toNat! else none
-
-/-- The bits of a binary literal `#b...`, with their number. -/
-def binLit (a : String) : Option (Nat × Int) :=
-  if a.startsWith "#b" then
-    let bits := a.toList.drop 2
-    some (bits.length, bits.foldl (fun n b => 2 * n + if b == '1' then 1 else 0) 0)
-  else none
-
-/-- The rounding modes, as Inox prints them. -/
-def roundingMode : String → Option Expr
-  | "roundNearestTiesToEven" | "RNE" => some .RoundNearestTiesToEven
-  | "roundNearestTiesToAway" | "RNA" => some .RoundNearestTiesToAway
-  | "roundTowardPositive" | "RTP" => some .RoundTowardPositive
-  | "roundTowardNegative" | "RTN" => some .RoundTowardNegative
-  | "roundTowardZero" | "RTZ" => some .RoundTowardZero
   | _ => none
 
 /-- The bits of `v` at the width `w`, as a binary literal. -/
@@ -2150,13 +2253,6 @@ def fpToBVOf (x : Sexp) : Sexp → Option (Int × Bool × Sexp)
       else none
     | none => none
   | _ => none
-/-- The value of the hexadecimal digits of a literal. -/
-def hexValue (ds : List Char) : Int :=
-  ds.foldl (fun n d => 16 * n +
-    if '0' ≤ d && d ≤ '9' then (d.toNat - '0'.toNat : Nat)
-    else if 'a' ≤ d && d ≤ 'f' then (d.toNat - 'a'.toNat + 10 : Nat)
-    else if 'A' ≤ d && d ≤ 'F' then (d.toNat - 'A'.toNat + 10 : Nat) else 0) 0
-
 /-- The operations on bit-vectors whose result has the width of their first operand. -/
 def bvSameWidth : List String :=
   ["bvadd", "bvsub", "bvmul", "bvneg", "bvnot", "bvand", "bvor", "bvxor", "bvshl", "bvashr",

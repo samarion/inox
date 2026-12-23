@@ -153,10 +153,16 @@ def ctxK (tenv : List TypeBinding) : List CVar → List (Id × SK)
     | some k => (c.x, k) :: ctxK tenv cs
     | none => (ctxK tenv cs).filter fun p => !decide (p.1 = c.x)
 
+/-- What is known of the applications of the variable `y` of a context to arguments: the conditions
+under which one may have no value, the term of the query that holds its value where it has one, and
+the kind of the value. -/
+abbrev AppWays := List TypeBinding → List CVar → Id → List Expr → List (List SmtTerm × SmtTerm × SK)
+
 /-- What `build` reads: the datatypes of the query, the functions, the constructors and
 the sorts of the input, the names of
 the constructors that these are lowered to, the functions of the query and its typing symbols, the
-functions of the input whose calls have values, and the translation of its predicates. -/
+functions of the input whose calls have values, the translation of its predicates, and the
+applications of function values that the query has. -/
 structure BuildSig where
   data : List Data
   funs : List FunDef
@@ -169,6 +175,7 @@ structure BuildSig where
   pr : PredTr
   /-- the types whose typing symbols read all the codes of function values (`CodesAtTy`) -/
   allC : Ty → Bool
+  apps : AppWays := fun _ _ _ _ => []
 
 /-- The conditions under which a term may not hold a value of a type, in several ways, for a term
 whose value is of a type of the query. The flag asks for a value of that type. -/

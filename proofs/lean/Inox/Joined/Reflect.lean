@@ -932,7 +932,7 @@ theorem relTs_of_reflB {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     VKs (L.sig R).ctors (codesT O R.program cd) (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R))) xs us (linkCT O cd R L) →
     canonDs us = canonDs vs' →
     VKs (L.sig R).ctors (codesT O R.program cd) (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R))) vs vs' (linkCT O cd R L) →
-    List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts →
+    List.Forall₂ (fun x T => SelfT O R.program (erase T) x) xs Ts →
     RelTs (CSame O R.program) (erase_all Ts) xs vs
   | [], xs, vs, _, _, _, hx, hv, _, _, _, _ => by
     cases hx; cases hv; trivial

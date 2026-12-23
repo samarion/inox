@@ -176,7 +176,7 @@ theorem tr_of_results (hO : O.Sound) {Ts : List Ty} {U : Ty} (hFo : ∀ T ∈ Ts
 
 /-- A closure with the parameters and the results of a function value of `ExtV` is of `ExtV`, and of
 its class. -/
-theorem extV_of_same (hO : O.Sound) {T : Ty} (hT : ExtT O P T) {f g : Value}
+theorem extV_of_same (hO : O.Sound) (hE : IsExt P) {T : Ty} (hT : ExtT O P T) {f g : Value}
     (hf : ExtV O P T f) (hfc : ∃ ps b e, f = .ClosureV ps b e) (hg : ∃ ps b e, g = .ClosureV ps b e)
     (hp : ptypes O g = ptypes O f) (h : ∀ xs a, Has O P g xs a ↔ Has O P f xs a) :
     ExtV O P T g ∧ CSame O P T g f := by
@@ -192,7 +192,8 @@ theorem extV_of_same (hO : O.Sound) {T : Ty} (hT : ExtT O P T) {f g : Value}
     obtain ⟨r', h1, h2⟩ := has_apply hO ht hxy ((h xs r).1 hg)
     exact ⟨r', (h ys r').2 h1, h2⟩
   refine ⟨⟨hgg, hg, hp.trans hpf, fun xs hxs a ha => hr xs hxs a ((h xs a).1 ha)⟩,
-    .step ⟨hgg, ht, .inl ⟨tr_of_results hO hFo hg hfc fun xs ys r hxy hg => ?_,
+    .step ⟨selfT_ext hE hgg, selfT_ext hE ht, .inl fun W hW => world_ext hE hW ▸
+      ⟨tr_of_results hO hFo hg hfc fun xs ys r hxy hg => ?_,
       tr_of_results hO hFo hfc hg fun xs ys r hxy hf => ?_⟩⟩⟩
   · exact has_apply hO ht hxy ((h xs r).1 hg)
   · obtain ⟨r', h1, h2⟩ := has_apply hO ht hxy hf
@@ -326,15 +327,18 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
          rw [(Inox.Equivalent.eqv_iff _ _).1 he])
 
 /-- Values of one class at a first-order type have the same normal form. -/
-theorem csame_fo {T : Ty} (hT : FoTy P T) {a b : Value} (h : CSame O P T a b) :
-    canonD a = canonD b := by
+theorem sameW_fo {Ws : Oracle → Prop} (hm : Ws O) {T : Ty} (hT : FoTy P T) {a b : Value}
+    (h : SameW Ws P T a b) : canonD a = canonD b := by
   induction h with
   | step h =>
     obtain ⟨h1, h2, h | h⟩ := h
-    · exact tr_fo h.1 hT
-    · exact ev_fo _ T _ _ (Nat.lt_succ_self _) hT (tr_valTy h1) (tr_valTy h2) h
+    · exact tr_fo (h O hm).1 hT
+    · exact ev_fo _ T _ _ (Nat.lt_succ_self _) hT (tr_valTy (h1 O hm)) (tr_valTy (h2 O hm)) h
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+theorem csame_fo {T : Ty} (hT : FoTy P T) {a b : Value} (h : CSame O P T a b) :
+    canonD a = canonD b := sameW_fo world_self hT h
 
 /-! ## Extensional equality is the typed relation -/
 
@@ -392,7 +396,7 @@ theorem ext_of_csame (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : 
     rw [ext_equal_closure hO hE (hEC P _ _), hp]
     intro xs hxs
     have hxx := (have_types_argT0 hO hTW hTs).1 hxs
-    obtain ⟨h1, h2⟩ := csame_apply_fun hO hTW hxx hc
+    obtain ⟨h1, h2⟩ := csame_apply_fun hO hTW (fun _ hW => world_ext hE hW ▸ hxx) hc
     by_cases hx : ∃ a, Has O P (.ClosureV ps b e) xs a
     · obtain ⟨a, n, ha⟩ := hx
       obtain ⟨m, r, hr, hab⟩ := h1 n a ha
@@ -430,8 +434,8 @@ exactly when they are of one class. -/
 theorem ext_iff_csame (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent)
     (hE : IsExt P) {T : Ty} (hT : ExtT O P T) {a b : Value} (ha : ExtV O P T a)
     (hb : ExtV O P T b) : O.ext_equal P a b = true ↔ CSame O P T a b :=
-  ⟨fun h => .step ⟨extV_tr ha, extV_tr hb,
-    .inl ⟨tr_of_ext hO hTW hEC hE hT (extV_tr ha) ha hb h,
+  ⟨fun h => .step ⟨selfT_ext hE (extV_tr ha), selfT_ext hE (extV_tr hb),
+    .inl fun _ hW => world_ext hE hW ▸ ⟨tr_of_ext hO hTW hEC hE hT (extV_tr ha) ha hb h,
       tr_of_ext hO hTW hEC hE hT (extV_tr hb) hb ha (ext_symm hO hTW hEC hE hT ha hb h)⟩⟩,
     ext_of_csame hO hTW hEC hE hT ha hb⟩
 

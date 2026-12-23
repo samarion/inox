@@ -23,54 +23,6 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 open Inox.Rules (guardOf guardOf_sound)
 
-/-- The variables `ids` of the kinds `ks` are lowered to themselves. -/
-theorem lowers_vars {S : LSig} {Γ : Id → Option (Expr × LK)} : ∀ {ids : List Id} {ks : List LK},
-    List.Forall₂ (fun x k => Γ x = some (.Variable x, k)) ids ks →
-      Lowers S Γ (.Tuple (ids.map .Variable)) (.Tuple (ids.map .Variable)) (.tuple ks)
-  | [], [], .nil => .tupleNil
-  | _ :: _, _ :: _, .cons h hs => .tupleCons (.var h) (lowers_vars hs)
-
-theorem lookup_zip_kinds : ∀ {ids : List Id} {ks : List LK}, ids.Nodup → ids.length = ks.length →
-    List.Forall₂ (fun x k => (ids.zip ks).lookup x = some k) ids ks
-  | [], [], _, _ => .nil
-  | x :: ids, k :: ks, hnd, hl => by
-    simp only [List.nodup_cons] at hnd
-    refine .cons (by simp) (forall2_imp_mem (lookup_zip_kinds hnd.2 (by simpa using hl))
-      fun y j hy h => ?_)
-    have : (y == x) = false := beq_false_of_ne fun h => hnd.1 (h ▸ hy)
-    simpa [List.lookup, this] using h
-
-/-- Names bound to related values are bound to values of their kinds. -/
-theorem lookup_kinds {K : Id → Option Id} {C : Codes} {CT : DCodes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} :
-    ∀ {ids : List Id} {ks : List LK} {vs ws : List Value} {bs bs' : List Binding},
-      bind_all ids vs = .Ok bs → bind_all ids ws = .Ok bs' → Has T Cd (.tuple ks) (.TupleV vs) →
-      VKs K C ks vs ws CT → ∀ x k, (ids.zip ks).lookup x = some k →
-        ∃ v w, lookup_var bs x = .Ok v ∧ lookup_var bs' x = .Ok w ∧ Has T Cd k v ∧ VK K C k v w CT
-  | [], _, _, _, _, _, _, _, _, _, x, k, h => by simp at h
-  | _ :: _, [], _, _, _, _, _, _, _, _, x, k, h => by simp at h
-  | _ :: _, _ :: _, [], _, _, _, h1, _, _, _, _, _, _ => by simp [bind_all] at h1
-  | _ :: _, _ :: _, _ :: _, [], _, _, _, h2, _, _, _, _, _ => by simp [bind_all] at h2
-  | y :: ids, j :: ks, v :: vs, w :: ws, bs, bs', h1, h2, hH, hV, x, k, h => by
-    rw [bind_all] at h1 h2
-    split at h1 <;> cases h1
-    next bs1 hb1 =>
-    split at h2 <;> cases h2
-    next bs2 hb2 =>
-    cases hH with
-    | tupleCons hv hvs =>
-      simp only [VKs] at hV
-      by_cases hxy : x = y
-      · subst hxy
-        simp only [List.zip_cons_cons, List.lookup_cons, beq_self_eq_true, Option.some.injEq] at h
-        subst h
-        exact ⟨v, w, by simp [lookup_var], by simp [lookup_var], hv, hV.1⟩
-      · have hne : (x == y) = false := beq_false_of_ne hxy
-        simp only [List.zip_cons_cons, List.lookup_cons, hne] at h
-        obtain ⟨v', w', a1, a2, a3⟩ := lookup_kinds hb1 hb2 hvs hV.2 x k h
-        exact ⟨v', w', by simpa [lookup_var, Ne.symm hxy, hxy] using a1,
-          by simpa [lookup_var, Ne.symm hxy, hxy] using a2, a3⟩
-
 /-- The names of `fnParams` are not those of other variables. -/
 theorem fnParams_ne {n : Nat} {x : Id} (hx : x ∈ param_ids (fnParams n)) : x ≠ "f" ∧ x ≠ "y" := by
   obtain ⟨i, -, rfl⟩ : ∃ i, i < n ∧ x = "$" ++ String.ofList (List.replicate (i + 1) 'a') := by
@@ -235,11 +187,6 @@ end Sound
 
 /-! ## The calls -/
 
-/-- The terms `us` hold values of the types `As` of the query. -/
-def argsTyped (D : List Data) (us : List SmtTerm) (As : List Ty) : Bool :=
-  us.length == As.length && (us.zip As).all fun (u, A) => flatParam A &&
-    decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None)
-
 /-- The guards of the candidates `C` that apply the function value of the term `t`, of the type `T`
 unless one of the conditions `G` holds, where the terms `known` hold values of their types. -/
 def totalAt (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (C : List SmtTerm)
@@ -284,18 +231,6 @@ theorem totalApps_interps (R : InputRead) (is : List Interpretation) (r : TermSt
 section Sound
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
-
-/-- Terms that `argsTyped` accepts at the types of parameters `ps` hold values of these types. -/
-theorem argsTyped_ok (hty : LogosTyping) {D : List Data} (hD : DataOk D) (hrf : realFreeB D = true)
-    {M : SmtModel} (hw : model_wf M) {us : List SmtTerm} {ps : List (Id × Ty)}
-    (h : argsTyped D us (ps.map Prod.snd) = true) (hF : ∀ p ∈ ps, FragTy D p.2) :
-    ∃ vs, us.map (__smtx_model_eval M) = vs.map (trV D) ∧
-      List.Forall₂ (HasV D) vs (ps.map Prod.snd) := by
-  simp only [argsTyped, Bool.and_eq_true, beq_iff_eq, List.length_map] at h
-  refine flat_args hty hD (realFree_of hrf) hw us ps h.1 ?_ hF
-  have h2 := h.2
-  rw [List.zip_map_right, List.all_map] at h2
-  exact h2
 
 /-- The calls of `totalApps` have values where their guards hold. -/
 theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
@@ -389,7 +324,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
       simp only [List.map_cons, List.cons.injEq] at hps
       obtain ⟨-, rfl⟩ := hps
       exact argsTyped_ok hty hD hrf hsat.1 hat fun p hp => hpp p (List.mem_cons_of_mem _ hp)
-  rcases argAlts_ok (c := linkBuild R r L) hO hTW (fkOf_ok false _) hpr
+  rcases argAlts_ok (c := linkBuild R r L) hO hTW (fkOf_ok false _) hpr appsOk_nil
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
     (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩

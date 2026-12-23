@@ -842,6 +842,12 @@ refinements of the types may mention.
   where the interpretations are function values of the types of the functions,
   at their type arguments, as the variables of function values are
   (`InterpsTyped`).
+- It assumes that the contracts of the functions of the input hold
+  (`ContractsHold`), which the front-end checks on its own: for the functions
+  whose result type is refined, at arguments of the types of the parameters, a
+  value of the body is of the type of the result, refinements included. Such a
+  function may diverge or get stuck, but under `--assume-checked`, where
+  functions are total: there its body has a value at these arguments.
 
 **What it covers, in short.** Inputs, with type parameters, over integers,
 booleans, reals and datatypes, whose constructors, testers and selectors have
@@ -1341,10 +1347,15 @@ order. The theorems are stated for all the readings, and `certify` tries them al
 A parameter or a result of a function of the input of a refinement has the
 kind of its base sort (`peelRefs` in `readInput`), as a parameter or a result
 of a type alias of it does: the functions of the program of the semantics have
-no types, so that the refinement of a result is not part of the function that
-is read, only a fact about its calls, which the encoders state as the typing
-of a call and the link doesn't derive. A certificate that rests on it then
-trusts that fact, or its lowering.
+no types. The body of a function checks the refinements of its result
+(`postBody`), but not those of the parts of the result, such as the elements of
+a set. That a result is of its type, with these, is what the contract of the
+function says (`ContractsHold`), which the theorem assumes. Under
+`--assume-checked`, a call of the query of a function of the input at arguments
+of the types of the parameters so holds a value of the type of the result
+(`contractResults`, [`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)).
+Without it, the checker doesn't use the contracts yet: the call of the query may
+have a value where that of the input has none.
 
 The width of a bit-vector that a parameter of a function is comes from the
 sort of the parameter (`widthOf` reads the sorts of the parameters, with

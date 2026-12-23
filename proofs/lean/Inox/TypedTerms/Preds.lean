@@ -168,6 +168,13 @@ structure LowerTruth (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
         TyOk O Θ env →
         ∀ (fuel : Int), ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
           ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' p' = .Ok true
+  /-- an expression that has a value is lowered to one that has a value it relates to -/
+  value : ∀ (Θ : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK),
+    Lowers (S.at Θ) Γ e e' k → ∀ (B : Int) (env env' : Env),
+      EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → TyOk O Θ env →
+        ∀ (fuel : Int) (v : Value), feval noGraph O Ps fuel env e = .Ok v →
+          Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' CT ∧
+            ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' e' = .Ok v'
 
 /-- What holds in the semantics of the program `P` of the input holds in the evaluator of the
 proofs, with some fuel. -/
@@ -413,13 +420,7 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
-      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
-        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
-          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
+    (hRef : RefsOk G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
@@ -428,6 +429,10 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
   truth _ _ _ _ h _ _ _ hE hT _ hr := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS h hE hT hr
   inline _ _ _ _ _ _ _ _ _ _ _ hf ht hθ hp hp' himp h _ _ _ hE hT _ hr :=
     inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hf ht hθ hp hp' himp h hE hT hr
+  value _ _ _ _ _ h B env env' hE hT fuel v hv := by
+    obtain ⟨hk, v', rv, B', -, e⟩ := lowers_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
+      hMerge hBase hDk hPS fuel.toNat h B env env' hE hT fuel (by omega) v hv
+    exact ⟨hk, v', rv, max fuel B', e⟩
 
 /-- What `predTr` gives of a predicate that evaluates to true is true, in the models where the calls
 of the functions and of the predicates agree with their evaluation. -/

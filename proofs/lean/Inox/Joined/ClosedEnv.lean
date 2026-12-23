@@ -6,7 +6,7 @@ import Inox.Founded
 
 A type whose refinements are pure predicates of their own variables and of the parameters of the
 dependent types of function values, and of the components of the dependent pairs, that they are in
-(`closedDep`) types the same values whatever
+(`closedIn`) types the same values whatever
 the other variables of the environment are. As answers, this is a question of the oracle in an
 environment `pre ++ E` that is determined where the same question in `pre` is
 (`det_closed_drop`), which `Oracle.Det.map` gives from the definitions of the questions, as the
@@ -18,24 +18,50 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-/-- The predicate mentions no variable other than those of `xs`. -/
+/-- The predicate mentions no variable other than those of `xs`: it has no lambdas, quantifiers
+nor propositions, whose values keep the variables of their environment. -/
 def pureIn (xs : List Id) : Expr → Bool
-  | .IntegerLiteral _ | .BooleanLiteral _ => true
+  | .Error | .UnitLiteral | .RoundNearestTiesToEven | .RoundNearestTiesToAway
+  | .RoundTowardPositive | .RoundTowardNegative | .RoundTowardZero | .IntegerLiteral _
+  | .BooleanLiteral _ | .CharLiteral _ | .StringLiteral _ | .FractionLiteral _ _
+  | .BVLiteral _ _ _ | .FPLiteral _ _ _ => true
   | .Variable z => xs.contains z
-  | .Not a => pureIn xs a
-  | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-  | .GreaterEquals a b | .Equals a b | .Implies a b | .Assume a b => pureIn xs a && pureIn xs b
-  | .IfExpr a b c => pureIn xs a && pureIn xs b && pureIn xs c
-  | .And es | .Or es => pureIns xs es
-  | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ => pureIn xs a
+  | .Not a | .StringLength a | .UMinus a | .BVNot a | .BVUnsignedToSigned a
+  | .BVSignedToUnsigned a | .BVToInt a | .FPUMinus a | .FPAbs a | .FPToReal a | .FPIsZero a
+  | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a | .FPIsNormal a
+  | .FPIsSubnormal a | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .IntToBV _ _ a | .FPFromBinary _ _ a => pureIn xs a
+  | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
+  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .Equals a b
+  | .Implies a b | .Assume a b | .StringConcat a b | .BVAnd a b | .BVOr a b | .BVXor a b
+  | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .FPEquals a b | .FPMax a b
+  | .FPMin a b | .FPRound a b | .Sqrt a b | .FPLessThan a b | .FPGreaterThan a b
+  | .FPLessEquals a b | .FPGreaterEquals a b | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b
+  | .SetIntersection a b | .SetUnion a b | .SetDifference a b | .BagAdd a b
+  | .MultiplicityInBag a b | .BagIntersection a b | .BagUnion a b | .BagDifference a b
+  | .MapApply a b | .FPCast _ _ a b | .FPToBV _ _ a b =>
+    pureIn xs a && pureIn xs b
+  | .IfExpr a b c | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c | .FPDiv a b c
+  | .MapUpdated a b c | .MapMerge a b c =>
+    pureIn xs a && pureIn xs b && pureIn xs c
+  | .FPFMA a b c d => pureIn xs a && pureIn xs b && pureIn xs c && pureIn xs d
+  | .Let y a b => pureIn xs a && pureIn (y :: xs) b
+  | .And es | .Or es | .Tuple es | .FiniteSet es _ => pureIns xs es
   -- a call evaluates by its arguments and the types of the environment
-  | .FunctionInvocation _ _ args => pureIns xs args
+  | .FunctionInvocation _ _ args | .UninterpretedCall _ _ args | .ADT _ _ args => pureIns xs args
+  | .Application f args => pureIn xs f && pureIns xs args
+  | .FiniteBag ps _ => purePs xs ps
+  | .FiniteMap ps a _ _ => purePs xs ps && pureIn xs a
   | _ => false
 where
   /-- `pureIn` of each expression. -/
   pureIns (xs : List Id) : List Expr → Bool
   | [] => true
   | e :: es => pureIn xs e && pureIns xs es
+  /-- `pureIn` of the expressions of each pair. -/
+  purePs (xs : List Id) : List ExprPair → Bool
+  | [] => true
+  | .ExprPair a b :: ps => pureIn xs a && pureIn xs b && purePs xs ps
 
 theorem pureIns_mem {xs : List Id} : ∀ {es : List Expr} {a : Expr}, pureIn.pureIns xs es = true →
     a ∈ es → pureIn xs a = true
@@ -44,6 +70,29 @@ theorem pureIns_mem {xs : List Id} : ∀ {es : List Expr} {a : Expr}, pureIn.pur
     rcases List.mem_cons.mp ha with rfl | ha
     · exact h.1
     · exact pureIns_mem h.2 ha
+
+theorem purePs_mem {xs : List Id} : ∀ {ps : List ExprPair} {a b : Expr},
+    pureIn.purePs xs ps = true → .ExprPair a b ∈ ps → pureIn xs a = true ∧ pureIn xs b = true
+  | .ExprPair a' b' :: ps, a, b, h, hm => by
+    simp only [pureIn.purePs, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hm with he | hm
+    · cases he; exact h.1
+    · exact purePs_mem h.2 hm
+
+theorem purePs_of {xs : List Id} : ∀ {ps : List ExprPair},
+    (∀ a b, .ExprPair a b ∈ ps → pureIn xs a = true ∧ pureIn xs b = true) →
+    pureIn.purePs xs ps = true
+  | [], _ => rfl
+  | .ExprPair a b :: ps, h => by
+    simp only [pureIn.purePs, Bool.and_eq_true]
+    exact ⟨h a b (by simp), purePs_of fun a b hm => h a b (List.mem_cons_of_mem _ hm)⟩
+
+/-- The expressions of a pair of `ps` are smaller than `ps`. -/
+theorem sizeOf_pair {ps : List ExprPair} {a b : Expr} (h : .ExprPair a b ∈ ps) :
+    sizeOf a < sizeOf ps ∧ sizeOf b < sizeOf ps := by
+  have := List.sizeOf_lt_of_mem h
+  simp only [ExprPair.ExprPair.sizeOf_spec] at this
+  omega
 
 theorem pureIns_of {xs : List Id} : ∀ {es : List Expr}, (∀ a ∈ es, pureIn xs a = true) →
     pureIn.pureIns xs es = true
@@ -70,19 +119,43 @@ end
 
 /-- The type arguments of the calls of a predicate of `pureIn` mention no variable. -/
 def argsNoRef : Expr → Bool
-  | .Not a => argsNoRef a
-  | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-  | .GreaterEquals a b | .Equals a b | .Implies a b | .Assume a b => argsNoRef a && argsNoRef b
-  | .IfExpr a b c => argsNoRef a && argsNoRef b && argsNoRef c
-  | .And es | .Or es => argsNoRefs es
-  | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ => argsNoRef a
-  | .FunctionInvocation _ tps args => tyNoRefs tps && argsNoRefs args
+  | .Not a | .StringLength a | .UMinus a | .BVNot a | .BVUnsignedToSigned a
+  | .BVSignedToUnsigned a | .BVToInt a | .FPUMinus a | .FPAbs a | .FPToReal a | .FPIsZero a
+  | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a | .FPIsNormal a
+  | .FPIsSubnormal a | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .IntToBV _ _ a | .FPFromBinary _ _ a => argsNoRef a
+  | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
+  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .Equals a b
+  | .Implies a b | .Assume a b | .StringConcat a b | .BVAnd a b | .BVOr a b | .BVXor a b
+  | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .FPEquals a b | .FPMax a b
+  | .FPMin a b | .FPRound a b | .Sqrt a b | .FPLessThan a b | .FPGreaterThan a b
+  | .FPLessEquals a b | .FPGreaterEquals a b | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b
+  | .SetIntersection a b | .SetUnion a b | .SetDifference a b | .BagAdd a b
+  | .MultiplicityInBag a b | .BagIntersection a b | .BagUnion a b | .BagDifference a b
+  | .MapApply a b | .FPCast _ _ a b | .FPToBV _ _ a b =>
+    argsNoRef a && argsNoRef b
+  | .IfExpr a b c | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c | .FPDiv a b c
+  | .MapUpdated a b c | .MapMerge a b c =>
+    argsNoRef a && argsNoRef b && argsNoRef c
+  | .FPFMA a b c d => argsNoRef a && argsNoRef b && argsNoRef c && argsNoRef d
+  | .Let _ a b => argsNoRef a && argsNoRef b
+  | .And es | .Or es | .Tuple es => argsNoRefs es
+  | .FiniteSet es t => tyNoRef t && argsNoRefs es
+  | .FunctionInvocation _ tps args | .UninterpretedCall _ tps args | .ADT _ tps args =>
+    tyNoRefs tps && argsNoRefs args
+  | .Application f args => argsNoRef f && argsNoRefs args
+  | .FiniteBag ps t => tyNoRef t && argsNoRefPs ps
+  | .FiniteMap ps a t u => tyNoRef t && tyNoRef u && argsNoRefPs ps && argsNoRef a
   | _ => true
 where
   /-- `argsNoRef` of each expression. -/
   argsNoRefs : List Expr → Bool
   | [] => true
   | e :: es => argsNoRef e && argsNoRefs es
+  /-- `argsNoRef` of the expressions of each pair. -/
+  argsNoRefPs : List ExprPair → Bool
+  | [] => true
+  | .ExprPair a b :: ps => argsNoRef a && argsNoRef b && argsNoRefPs ps
 
 theorem argsNoRefs_mem : ∀ {es : List Expr} {a : Expr}, argsNoRef.argsNoRefs es = true →
     a ∈ es → argsNoRef a = true
@@ -91,6 +164,14 @@ theorem argsNoRefs_mem : ∀ {es : List Expr} {a : Expr}, argsNoRef.argsNoRefs e
     rcases List.mem_cons.mp ha with rfl | ha
     · exact h.1
     · exact argsNoRefs_mem h.2 ha
+
+theorem argsNoRefPs_mem : ∀ {ps : List ExprPair} {a b : Expr},
+    argsNoRef.argsNoRefPs ps = true → .ExprPair a b ∈ ps → argsNoRef a = true ∧ argsNoRef b = true
+  | .ExprPair a' b' :: ps, a, b, h, hm => by
+    simp only [argsNoRef.argsNoRefPs, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hm with he | hm
+    · cases he; exact h.1
+    · exact argsNoRefPs_mem h.2 hm
 
 section Congr
 variable {O : Oracle} {P : Program} {fuel : Int} {env1 env2 : Env}
@@ -118,6 +199,26 @@ theorem eval_or_congr : ∀ {es : List Expr},
     rw [eval_or, eval_or, eval_bool, eval_bool, h e (by simp),
       eval_or_congr fun a ha => h a (List.mem_cons_of_mem _ ha)]
 
+theorem eval_bag_entries_congr : ∀ {ps : List ExprPair} {acc : List BagEntry},
+    (∀ a b, .ExprPair a b ∈ ps → eval O P true fuel env1 a = eval O P true fuel env2 a ∧
+      eval O P true fuel env1 b = eval O P true fuel env2 b) →
+    eval_bag_entries O P true fuel env1 acc ps = eval_bag_entries O P true fuel env2 acc ps
+  | [], _, _ => by simp only [eval_bag_entries]
+  | .ExprPair a b :: ps, acc, h => by
+    have ih := fun acc => eval_bag_entries_congr (acc := acc) fun a b hm =>
+      h a b (List.mem_cons_of_mem _ hm)
+    simp only [eval_bag_entries, eval_int, h a b (by simp), ih]
+
+theorem eval_map_entries_congr : ∀ {ps : List ExprPair} {acc : List MapEntry},
+    (∀ a b, .ExprPair a b ∈ ps → eval O P true fuel env1 a = eval O P true fuel env2 a ∧
+      eval O P true fuel env1 b = eval O P true fuel env2 b) →
+    eval_map_entries O P true fuel env1 acc ps = eval_map_entries O P true fuel env2 acc ps
+  | [], _, _ => by simp only [eval_map_entries]
+  | .ExprPair a b :: ps, acc, h => by
+    have ih := fun acc => eval_map_entries_congr (acc := acc) fun a b hm =>
+      h a b (List.mem_cons_of_mem _ hm)
+    simp only [eval_map_entries, h a b (by simp), ih]
+
 variable {qa : Question → Bool}
 
 theorem eval_list_with_congr : ∀ {es : List Expr},
@@ -144,29 +245,32 @@ theorem eval_or_with_congr : ∀ {es : List Expr},
     rw [eval_or_with, eval_or_with, eval_bool_with, eval_bool_with, h e (by simp),
       eval_or_with_congr fun a ha => h a (List.mem_cons_of_mem _ ha)]
 
+theorem eval_bag_entries_with_congr : ∀ {ps : List ExprPair} {acc : List BagEntry},
+    (∀ a b, .ExprPair a b ∈ ps → eval_with O qa P true fuel env1 a = eval_with O qa P true fuel env2 a ∧
+      eval_with O qa P true fuel env1 b = eval_with O qa P true fuel env2 b) →
+    eval_bag_entries_with O qa P true fuel env1 acc ps = eval_bag_entries_with O qa P true fuel env2 acc ps
+  | [], _, _ => by simp only [eval_bag_entries_with]
+  | .ExprPair a b :: ps, acc, h => by
+    have ih := fun acc => eval_bag_entries_with_congr (acc := acc) fun a b hm =>
+      h a b (List.mem_cons_of_mem _ hm)
+    simp only [eval_bag_entries_with, eval_int_with, h a b (by simp), ih]
+
+theorem eval_map_entries_with_congr : ∀ {ps : List ExprPair} {acc : List MapEntry},
+    (∀ a b, .ExprPair a b ∈ ps → eval_with O qa P true fuel env1 a = eval_with O qa P true fuel env2 a ∧
+      eval_with O qa P true fuel env1 b = eval_with O qa P true fuel env2 b) →
+    eval_map_entries_with O qa P true fuel env1 acc ps = eval_map_entries_with O qa P true fuel env2 acc ps
+  | [], _, _ => by simp only [eval_map_entries_with]
+  | .ExprPair a b :: ps, acc, h => by
+    have ih := fun acc => eval_map_entries_with_congr (acc := acc) fun a b hm =>
+      h a b (List.mem_cons_of_mem _ hm)
+    simp only [eval_map_entries_with, h a b (by simp), ih]
+
 end Congr
 
 /-- The refinements of the type mention their own variables, those of the parameters of the
 dependent types of function values and of the components of the dependent pairs they are in, and
 `xs` only, also through the type arguments
 of their calls. -/
-def closedDep : Nat → List Id → Ty → Bool
-  | 0, _, _ => false
-  | n + 1, xs, T => match T with
-    | .RefinementType y B p => pureIn (y :: xs) p && argsNoRef p && closedDep n xs B
-    | .FunctionType Ts U => Ts.all (closedDep n xs) && closedDep n xs U
-    | .PiType [] U => closedDep n xs U
-    | .PiType (.Param x T :: ps) U => closedDep n xs T && closedDep n (x :: xs) (.PiType ps U)
-    | .TupleType Ts => Ts.all (closedDep n xs)
-    | .SetType A | .BagType A => closedDep n xs A
-    | .MapType K V => closedDep n xs K && closedDep n xs V
-    | .ADTType _ Ts => Ts.all (closedDep n xs)
-    | .SigmaType [] U => closedDep n xs U
-    | .SigmaType (.Param x T :: ps) U => closedDep n xs T && closedDep n (x :: xs) (.SigmaType ps U)
-    | _ => true
-
-/-- `closedDep` of a type without dependent pairs: a variable of a type of
-dependent pairs is read by the types of its components (`sigPlain`). -/
 def closedIn : Nat → List Id → Ty → Bool
   | 0, _, _ => false
   | n + 1, xs, T => match T with
@@ -178,150 +282,228 @@ def closedIn : Nat → List Id → Ty → Bool
     | .SetType A | .BagType A => closedIn n xs A
     | .MapType K V => closedIn n xs K && closedIn n xs V
     | .ADTType _ Ts => Ts.all (closedIn n xs)
-    | .SigmaType _ _ => false
+    | .SigmaType [] U => closedIn n xs U
+    | .SigmaType (.Param x T :: ps) U => closedIn n xs T && closedIn n (x :: xs) (.SigmaType ps U)
     | _ => true
 
-/-- A type of `closedIn` is of `closedDep`. -/
-theorem closedDep_of_closedIn : ∀ (n : Nat) (xs : List Id) (T : Ty), closedIn n xs T = true →
-    closedDep n xs T = true
-  | 0, _, _, h => by simp [closedIn] at h
-  | n + 1, xs, T, h => by
-    have ih := closedDep_of_closedIn n
-    have hl : ∀ Ts : List Ty, Ts.all (closedIn n xs) = true → Ts.all (closedDep n xs) = true :=
-      fun Ts h => List.all_eq_true.mpr fun T hT => ih xs T (List.all_eq_true.mp h T hT)
-    unfold closedIn at h
-    unfold closedDep
-    split at h <;> (try simp only [Bool.and_eq_true] at h ⊢)
-    · exact ⟨h.1, ih _ _ h.2⟩
-    · exact ⟨hl _ h.1, ih _ _ h.2⟩
-    · exact ih _ _ h
-    · exact ⟨ih _ _ h.1, ih _ _ h.2⟩
-    · exact hl _ h
-    · exact ih _ _ h
-    · exact ih _ _ h
-    · exact ⟨ih _ _ h.1, ih _ _ h.2⟩
-    · exact hl _ h
-    · cases h
-    · split
-      all_goals first
-        | rfl
-        | (exfalso; simp_all; done)
-        | (exfalso; simp_all; rename_i hh; exact hh _ _ _ _ rfl rfl rfl rfl)
+private theorem eval_agree_n {O : Oracle} {P : Program} {fuel : Int} :
+    ∀ (n : Nat) (e : Expr) (xs : List Id) (env1 env2 : Env), sizeOf e < n →
+      (∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x) →
+      env_types env1 = env_types env2 → pureIn xs e = true →
+      eval O P true fuel env1 e = eval O P true fuel env2 e := by
+  intro n
+  induction n with
+  | zero => intro e _ _ _ hn; omega
+  | succ n ihn =>
+  intro e xs env1 env2 hn h ht hp
+  have ih := fun a (ha : sizeOf a < n) => ihn a xs env1 env2 ha h ht
+  have hl : ∀ es : List Expr, sizeOf es < n + 1 → pureIn.pureIns xs es = true → ∀ a ∈ es,
+      eval O P true fuel env1 a = eval O P true fuel env2 a := fun es hs hp a ha =>
+    ih a (by have := List.sizeOf_lt_of_mem ha; omega) (pureIns_mem hp ha)
+  have hq : ∀ ps : List ExprPair, sizeOf ps < n + 1 → pureIn.purePs xs ps = true →
+      ∀ a b, .ExprPair a b ∈ ps →
+        eval O P true fuel env1 a = eval O P true fuel env2 a ∧
+        eval O P true fuel env1 b = eval O P true fuel env2 b := fun ps hs hp a b hm =>
+    ⟨ih a (by have := sizeOf_pair hm; omega) (purePs_mem hp hm).1,
+      ih b (by have := sizeOf_pair hm; omega) (purePs_mem hp hm).2⟩
+  cases e with
+  | Error | UnitLiteral | RoundNearestTiesToEven | RoundNearestTiesToAway | RoundTowardPositive
+  | RoundTowardNegative | RoundTowardZero | IntegerLiteral _ | BooleanLiteral _ | CharLiteral _
+  | StringLiteral _ | FractionLiteral _ _ | BVLiteral _ _ _ | FPLiteral _ _ _ => simp only [eval]
+  | Variable z =>
+    simp only [pureIn, List.contains_iff_mem] at hp
+    simp only [eval, h z hp]
+  | Not a | StringLength a | UMinus a | BVNot a | BVUnsignedToSigned a | BVSignedToUnsigned a
+  | BVToInt a | FPUMinus a | FPAbs a | FPToReal a | FPIsZero a | FPIsInfinite a | FPIsNaN a
+  | FPIsNegative a | FPIsPositive a | FPIsNormal a | FPIsSubnormal a | TupleSelect a _
+  | ADTSelector a _ | IsConstructor a _ | BVNarrowingCast a _ | BVWideningCast a _
+  | IntToBV _ _ a | FPFromBinary _ _ a =>
+    simp only [pureIn] at hp
+    simp only [eval, eval_bool, eval_int, eval_string,
+      ih a (by simp at hn; omega) hp]
+  | Plus a b | Minus a b | Times a b | Division a b | Remainder a b | Modulo a b | LessThan a b
+  | GreaterThan a b | LessEquals a b | GreaterEquals a b | Equals a b | Implies a b | Assume a b
+  | StringConcat a b | BVAnd a b | BVOr a b | BVXor a b | BVShiftLeft a b | BVAShiftRight a b
+  | BVLShiftRight a b | FPEquals a b | FPMax a b | FPMin a b | FPRound a b | Sqrt a b
+  | FPLessThan a b | FPGreaterThan a b | FPLessEquals a b | FPGreaterEquals a b | SetAdd a b
+  | ElementOfSet a b | SubsetOf a b | SetIntersection a b | SetUnion a b | SetDifference a b
+  | BagAdd a b | MultiplicityInBag a b | BagIntersection a b | BagUnion a b | BagDifference a b
+  | MapApply a b | FPCast _ _ a b | FPToBV _ _ a b =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval, eval_bool, eval_string, eval_rm, eval_set, eval_bag,
+      ih a (by simp at hn; omega) hp.1, ih b (by simp at hn; omega) hp.2]
+  | IfExpr a b c | SubString a b c | FPAdd a b c | FPSub a b c | FPMul a b c | FPDiv a b c
+  | MapUpdated a b c | MapMerge a b c =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval, eval_bool, eval_int, eval_string, eval_rm, eval_set,
+      ih a (by simp at hn; omega) hp.1.1, ih b (by simp at hn; omega) hp.1.2,
+      ih c (by simp at hn; omega) hp.2]
+  | FPFMA a b c d =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval, eval_rm, ih a (by simp at hn; omega) hp.1.1.1,
+      ih b (by simp at hn; omega) hp.1.1.2, ih c (by simp at hn; omega) hp.1.2,
+      ih d (by simp at hn; omega) hp.2]
+  | Let y a b =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    have hb := fun v => ihn b (y :: xs) (env_bind env1 y v) (env_bind env2 y v) (by simp at hn; omega)
+      (fun x hx => by
+        obtain ⟨t1, vs1⟩ := env1
+        obtain ⟨t2, vs2⟩ := env2
+        simp only [env_bind, env_vars, lookup_var] at h ⊢
+        by_cases he : x = y
+        · simp [he]
+        · have := h x ((List.mem_cons.mp hx).resolve_left he)
+          simp [this])
+      (by cases env1; cases env2; simpa only [env_bind, env_types] using ht) hp.2
+    simp only [eval, ih a (by simp at hn; omega) hp.1, hb]
+  | FunctionInvocation f tps args | UninterpretedCall f tps args =>
+    simp only [pureIn] at hp
+    simp only [eval, eval_list_congr (hl _ (by simp at hn; omega) hp), ht]
+  | ADT c tps args =>
+    simp only [pureIn] at hp
+    have hc : ∀ vs, construct O P true fuel env1 c tps vs =
+        construct O P true fuel env2 c tps vs := fun vs => by rw [construct, construct, ht]
+    simp only [eval, eval_list_congr (hl _ (by simp at hn; omega) hp), hc]
+  | Tuple es | FiniteSet es t =>
+    simp only [pureIn] at hp
+    simp only [eval, eval_list_congr (hl _ (by simp at hn; omega) hp), ht]
+  | Application f args =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval, ih f (by simp at hn; omega) hp.1,
+      eval_list_congr (hl _ (by simp at hn; omega) hp.2)]
+  | And es =>
+    simp only [pureIn] at hp
+    simp only [eval, eval_and_congr (hl _ (by simp at hn; omega) hp)]
+  | Or es =>
+    simp only [pureIn] at hp
+    simp only [eval, eval_or_congr (hl _ (by simp at hn; omega) hp)]
+  | FiniteBag ps t =>
+    simp only [pureIn] at hp
+    simp only [eval, eval_bag_entries_congr (hq _ (by simp at hn; omega) hp), ht]
+  | FiniteMap ps a t u =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval, ih a (by simp at hn; omega) hp.2,
+      eval_map_entries_congr (hq _ (by simp at hn; omega) hp.1), ht]
+  | _ => simp [pureIn] at hp
 
 /-- A predicate of `pureIn` has the same value in environments that have the same values of its
 variables, and the same types. -/
-theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 env2 : Env}
+theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id}
+    {env1 env2 : Env}
     (h : ∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x)
-    (ht : env_types env1 = env_types env2) :
-    ∀ e, pureIn xs e = true → eval O P true fuel env1 e = eval O P true fuel env2 e := by
-  intro e
-  induction hn : sizeOf e using Nat.strongRecOn generalizing e with
-  | _ n ih =>
-  cases e with
-  | IntegerLiteral _ => intro _; simp only [eval]
-  | BooleanLiteral _ => intro _; simp only [eval]
-  | Variable z =>
-    intro hp
-    simp only [pureIn, List.contains_iff_mem] at hp
-    simp only [eval, h z hp]
-  | Not a =>
-    intro hp
-    simp only [pureIn] at hp
-    simp only [eval, eval_bool, ih _ (by subst hn; simp) a rfl hp]
-  | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
-  | GreaterEquals a b | Equals a b | Implies a b | Assume a b =>
-    intro hp
-    simp only [pureIn, Bool.and_eq_true] at hp
-    simp only [eval, eval_bool, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.2]
-  | IfExpr a b c =>
-    intro hp
-    simp only [pureIn, Bool.and_eq_true] at hp
-    simp only [eval, eval_bool, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1.1,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.1.2,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.2]
-  | FunctionInvocation f tps args =>
-    intro hp
-    simp only [pureIn] at hp
-    have hall := fun a (ha : a ∈ args) => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
-      a rfl (pureIns_mem hp ha)
-    simp only [eval, eval_list_congr hall, ht]
-  | And es =>
-    intro hp
-    simp only [pureIn] at hp
-    have hall := fun a (ha : a ∈ es) => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
-      a rfl (pureIns_mem hp ha)
-    simp only [eval, eval_and_congr hall]
-  | Or es =>
-    intro hp
-    simp only [pureIn] at hp
-    have hall := fun a (ha : a ∈ es) => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
-      a rfl (pureIns_mem hp ha)
-    simp only [eval, eval_or_congr hall]
-  | TupleSelect a _ | ADTSelector a _ | IsConstructor a _ =>
-    intro hp
-    simp only [pureIn] at hp
-    simp only [eval, ih _ (by subst hn; simp; omega) a rfl hp]
-  | _ => intro hp; simp [pureIn] at hp
+    (ht : env_types env1 = env_types env2) (e : Expr) (hp : pureIn xs e = true) :
+    eval O P true fuel env1 e = eval O P true fuel env2 e :=
+  eval_agree_n _ e xs env1 env2 (Nat.lt_succ_self _) h ht hp
 
-
-/-- `eval_agree`, with answers. -/
-theorem eval_with_agree {O : Oracle} {qa : Question → Bool} {P : Program} {fuel : Int} {xs : List Id} {env1 env2 : Env}
-    (h : ∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x)
-    (ht : env_types env1 = env_types env2) :
-    ∀ e, pureIn xs e = true → eval_with O qa P true fuel env1 e = eval_with O qa P true fuel env2 e := by
-  intro e
-  induction hn : sizeOf e using Nat.strongRecOn generalizing e with
-  | _ n ih =>
+private theorem eval_with_agree_n {O : Oracle} {qa : Question → Bool} {P : Program} {fuel : Int} :
+    ∀ (n : Nat) (e : Expr) (xs : List Id) (env1 env2 : Env), sizeOf e < n →
+      (∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x) →
+      env_types env1 = env_types env2 → pureIn xs e = true →
+      eval_with O qa P true fuel env1 e = eval_with O qa P true fuel env2 e := by
+  intro n
+  induction n with
+  | zero => intro e _ _ _ hn; omega
+  | succ n ihn =>
+  intro e xs env1 env2 hn h ht hp
+  have ih := fun a (ha : sizeOf a < n) => ihn a xs env1 env2 ha h ht
+  have hl : ∀ es : List Expr, sizeOf es < n + 1 → pureIn.pureIns xs es = true → ∀ a ∈ es,
+      eval_with O qa P true fuel env1 a = eval_with O qa P true fuel env2 a := fun es hs hp a ha =>
+    ih a (by have := List.sizeOf_lt_of_mem ha; omega) (pureIns_mem hp ha)
+  have hq : ∀ ps : List ExprPair, sizeOf ps < n + 1 → pureIn.purePs xs ps = true →
+      ∀ a b, .ExprPair a b ∈ ps →
+        eval_with O qa P true fuel env1 a = eval_with O qa P true fuel env2 a ∧
+        eval_with O qa P true fuel env1 b = eval_with O qa P true fuel env2 b := fun ps hs hp a b hm =>
+    ⟨ih a (by have := sizeOf_pair hm; omega) (purePs_mem hp hm).1,
+      ih b (by have := sizeOf_pair hm; omega) (purePs_mem hp hm).2⟩
   cases e with
-  | IntegerLiteral _ => intro _; simp only [eval_with]
-  | BooleanLiteral _ => intro _; simp only [eval_with]
+  | Error | UnitLiteral | RoundNearestTiesToEven | RoundNearestTiesToAway | RoundTowardPositive
+  | RoundTowardNegative | RoundTowardZero | IntegerLiteral _ | BooleanLiteral _ | CharLiteral _
+  | StringLiteral _ | FractionLiteral _ _ | BVLiteral _ _ _ | FPLiteral _ _ _ => simp only [eval_with]
   | Variable z =>
-    intro hp
     simp only [pureIn, List.contains_iff_mem] at hp
     simp only [eval_with, h z hp]
-  | Not a =>
-    intro hp
+  | Not a | StringLength a | UMinus a | BVNot a | BVUnsignedToSigned a | BVSignedToUnsigned a
+  | BVToInt a | FPUMinus a | FPAbs a | FPToReal a | FPIsZero a | FPIsInfinite a | FPIsNaN a
+  | FPIsNegative a | FPIsPositive a | FPIsNormal a | FPIsSubnormal a | TupleSelect a _
+  | ADTSelector a _ | IsConstructor a _ | BVNarrowingCast a _ | BVWideningCast a _
+  | IntToBV _ _ a | FPFromBinary _ _ a =>
     simp only [pureIn] at hp
-    simp only [eval_with, eval_bool_with, ih _ (by subst hn; simp) a rfl hp]
-  | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
-  | GreaterEquals a b | Equals a b | Implies a b | Assume a b =>
-    intro hp
+    simp only [eval_with, eval_bool_with, eval_int_with, eval_string_with,
+      ih a (by simp at hn; omega) hp]
+  | Plus a b | Minus a b | Times a b | Division a b | Remainder a b | Modulo a b | LessThan a b
+  | GreaterThan a b | LessEquals a b | GreaterEquals a b | Equals a b | Implies a b | Assume a b
+  | StringConcat a b | BVAnd a b | BVOr a b | BVXor a b | BVShiftLeft a b | BVAShiftRight a b
+  | BVLShiftRight a b | FPEquals a b | FPMax a b | FPMin a b | FPRound a b | Sqrt a b
+  | FPLessThan a b | FPGreaterThan a b | FPLessEquals a b | FPGreaterEquals a b | SetAdd a b
+  | ElementOfSet a b | SubsetOf a b | SetIntersection a b | SetUnion a b | SetDifference a b
+  | BagAdd a b | MultiplicityInBag a b | BagIntersection a b | BagUnion a b | BagDifference a b
+  | MapApply a b | FPCast _ _ a b | FPToBV _ _ a b =>
     simp only [pureIn, Bool.and_eq_true] at hp
-    simp only [eval_with, eval_bool_with, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.2]
-  | IfExpr a b c =>
-    intro hp
+    simp only [eval_with, eval_bool_with, eval_string_with, eval_rm_with, eval_set_with, eval_bag_with,
+      ih a (by simp at hn; omega) hp.1, ih b (by simp at hn; omega) hp.2]
+  | IfExpr a b c | SubString a b c | FPAdd a b c | FPSub a b c | FPMul a b c | FPDiv a b c
+  | MapUpdated a b c | MapMerge a b c =>
     simp only [pureIn, Bool.and_eq_true] at hp
-    simp only [eval_with, eval_bool_with, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1.1,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.1.2,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.2]
-  | FunctionInvocation f tps args =>
-    intro hp
+    simp only [eval_with, eval_bool_with, eval_int_with, eval_string_with, eval_rm_with, eval_set_with,
+      ih a (by simp at hn; omega) hp.1.1, ih b (by simp at hn; omega) hp.1.2,
+      ih c (by simp at hn; omega) hp.2]
+  | FPFMA a b c d =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval_with, eval_rm_with, ih a (by simp at hn; omega) hp.1.1.1,
+      ih b (by simp at hn; omega) hp.1.1.2, ih c (by simp at hn; omega) hp.1.2,
+      ih d (by simp at hn; omega) hp.2]
+  | Let y a b =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    have hb := fun v => ihn b (y :: xs) (env_bind env1 y v) (env_bind env2 y v) (by simp at hn; omega)
+      (fun x hx => by
+        obtain ⟨t1, vs1⟩ := env1
+        obtain ⟨t2, vs2⟩ := env2
+        simp only [env_bind, env_vars, lookup_var] at h ⊢
+        by_cases he : x = y
+        · simp [he]
+        · have := h x ((List.mem_cons.mp hx).resolve_left he)
+          simp [this])
+      (by cases env1; cases env2; simpa only [env_bind, env_types] using ht) hp.2
+    simp only [eval_with, ih a (by simp at hn; omega) hp.1, hb]
+  | FunctionInvocation f tps args | UninterpretedCall f tps args =>
     simp only [pureIn] at hp
-    have hall := fun a (ha : a ∈ args) => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
-      a rfl (pureIns_mem hp ha)
-    simp only [eval_with, eval_list_with_congr hall, ht]
+    simp only [eval_with, eval_list_with_congr (hl _ (by simp at hn; omega) hp), ht]
+  | ADT c tps args =>
+    simp only [pureIn] at hp
+    have hc : ∀ vs, construct_with O qa P true fuel env1 c tps vs =
+        construct_with O qa P true fuel env2 c tps vs := fun vs => by rw [construct_with, construct_with, ht]
+    simp only [eval_with, eval_list_with_congr (hl _ (by simp at hn; omega) hp), hc]
+  | Tuple es | FiniteSet es t =>
+    simp only [pureIn] at hp
+    simp only [eval_with, eval_list_with_congr (hl _ (by simp at hn; omega) hp), ht]
+  | Application f args =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval_with, ih f (by simp at hn; omega) hp.1,
+      eval_list_with_congr (hl _ (by simp at hn; omega) hp.2)]
   | And es =>
-    intro hp
     simp only [pureIn] at hp
-    have hall := fun a (ha : a ∈ es) => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
-      a rfl (pureIns_mem hp ha)
-    simp only [eval_with, eval_and_with_congr hall]
+    simp only [eval_with, eval_and_with_congr (hl _ (by simp at hn; omega) hp)]
   | Or es =>
-    intro hp
     simp only [pureIn] at hp
-    have hall := fun a (ha : a ∈ es) => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
-      a rfl (pureIns_mem hp ha)
-    simp only [eval_with, eval_or_with_congr hall]
-  | TupleSelect a _ | ADTSelector a _ | IsConstructor a _ =>
-    intro hp
+    simp only [eval_with, eval_or_with_congr (hl _ (by simp at hn; omega) hp)]
+  | FiniteBag ps t =>
     simp only [pureIn] at hp
-    simp only [eval_with, ih _ (by subst hn; simp; omega) a rfl hp]
-  | _ => intro hp; simp [pureIn] at hp
+    simp only [eval_with, eval_bag_entries_with_congr (hq _ (by simp at hn; omega) hp), ht]
+  | FiniteMap ps a t u =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval_with, ih a (by simp at hn; omega) hp.2,
+      eval_map_entries_with_congr (hq _ (by simp at hn; omega) hp.1), ht]
+  | _ => simp [pureIn] at hp
 
+/-- `eval_agree`, with answers. -/
+theorem eval_with_agree {O : Oracle} {qa : Question → Bool} {P : Program} {fuel : Int} {xs : List Id}
+    {env1 env2 : Env}
+    (h : ∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x)
+    (ht : env_types env1 = env_types env2) (e : Expr) (hp : pureIn xs e = true) :
+    eval_with O qa P true fuel env1 e = eval_with O qa P true fuel env2 e :=
+  eval_with_agree_n _ e xs env1 env2 (Nat.lt_succ_self _) h ht hp
 
-/-- The types of `closedDep`, without a bound on their depth. -/
+/-- The types of `closedIn`, without a bound on their depth. -/
 inductive Cl : List Id → Ty → Prop where
   | ref {xs : List Id} {y : Id} {B : Ty} {p : Expr} (hp : pureIn (y :: xs) p = true) (hB : Cl xs B) :
       Cl xs (.RefinementType y B p)
@@ -350,41 +532,41 @@ inductive Cl : List Id → Ty → Prop where
   | tparam {xs : List Id} {a : Id} : Cl xs (.TypeParameter a)
   | prop {xs : List Id} : Cl xs .PropType
 
-theorem cl_of_closedDep : ∀ (n : Nat) (xs : List Id) (T : Ty), closedDep n xs T = true → Cl xs T
-  | 0, _, _, h => by simp [closedDep] at h
+theorem cl_of_closedIn : ∀ (n : Nat) (xs : List Id) (T : Ty), closedIn n xs T = true → Cl xs T
+  | 0, _, _, h => by simp [closedIn] at h
   | n + 1, xs, T, h => by
     cases T with
     | RefinementType y B p =>
-      simp only [closedDep, Bool.and_eq_true] at h
-      exact .ref h.1.1 (cl_of_closedDep n xs B h.2)
+      simp only [closedIn, Bool.and_eq_true] at h
+      exact .ref h.1.1 (cl_of_closedIn n xs B h.2)
     | FunctionType Ts U =>
-      simp only [closedDep, Bool.and_eq_true, List.all_eq_true] at h
-      exact .fn (fun T hT => cl_of_closedDep n xs T (h.1 T hT)) (cl_of_closedDep n xs U h.2)
+      simp only [closedIn, Bool.and_eq_true, List.all_eq_true] at h
+      exact .fn (fun T hT => cl_of_closedIn n xs T (h.1 T hT)) (cl_of_closedIn n xs U h.2)
     | PiType ps U =>
       cases ps with
-      | nil => simp only [closedDep] at h; exact .piNil (cl_of_closedDep n xs U h)
+      | nil => simp only [closedIn] at h; exact .piNil (cl_of_closedIn n xs U h)
       | cons q ps =>
         obtain ⟨x, T⟩ := q
-        simp only [closedDep, Bool.and_eq_true] at h
-        exact .piCons (cl_of_closedDep n xs T h.1) (cl_of_closedDep n (x :: xs) _ h.2)
+        simp only [closedIn, Bool.and_eq_true] at h
+        exact .piCons (cl_of_closedIn n xs T h.1) (cl_of_closedIn n (x :: xs) _ h.2)
     | TupleType Ts =>
-      simp only [closedDep, List.all_eq_true] at h
-      exact .tup fun T hT => cl_of_closedDep n xs T (h T hT)
-    | SetType A => simp only [closedDep] at h; exact .set (cl_of_closedDep n xs A h)
-    | BagType A => simp only [closedDep] at h; exact .bag (cl_of_closedDep n xs A h)
+      simp only [closedIn, List.all_eq_true] at h
+      exact .tup fun T hT => cl_of_closedIn n xs T (h T hT)
+    | SetType A => simp only [closedIn] at h; exact .set (cl_of_closedIn n xs A h)
+    | BagType A => simp only [closedIn] at h; exact .bag (cl_of_closedIn n xs A h)
     | MapType K V =>
-      simp only [closedDep, Bool.and_eq_true] at h
-      exact .map (cl_of_closedDep n xs K h.1) (cl_of_closedDep n xs V h.2)
+      simp only [closedIn, Bool.and_eq_true] at h
+      exact .map (cl_of_closedIn n xs K h.1) (cl_of_closedIn n xs V h.2)
     | ADTType s Ts =>
-      simp only [closedDep, List.all_eq_true] at h
-      exact .adt fun T hT => cl_of_closedDep n xs T (h T hT)
+      simp only [closedIn, List.all_eq_true] at h
+      exact .adt fun T hT => cl_of_closedIn n xs T (h T hT)
     | SigmaType ps U =>
       cases ps with
-      | nil => simp only [closedDep] at h; exact .sigNil (cl_of_closedDep n xs U h)
+      | nil => simp only [closedIn] at h; exact .sigNil (cl_of_closedIn n xs U h)
       | cons q ps =>
         obtain ⟨x, T⟩ := q
-        simp only [closedDep, Bool.and_eq_true] at h
-        exact .sigCons (cl_of_closedDep n xs T h.1) (cl_of_closedDep n (x :: xs) _ h.2)
+        simp only [closedIn, Bool.and_eq_true] at h
+        exact .sigCons (cl_of_closedIn n xs T h.1) (cl_of_closedIn n (x :: xs) _ h.2)
     | IntegerType => exact .int
     | BooleanType => exact .bool
     | UnitType => exact .unit
@@ -397,49 +579,78 @@ theorem cl_of_closedDep : ∀ (n : Nat) (xs : List Id) (T : Ty), closedDep n xs 
     | TypeParameter _ => exact .tparam
     | PropType => exact .prop
 
-theorem pureIn_mono {xs ys : List Id} (h : ∀ x ∈ xs, x ∈ ys) :
-    ∀ e, pureIn xs e = true → pureIn ys e = true := by
-  intro e
-  induction hn : sizeOf e using Nat.strongRecOn generalizing e with
-  | _ n ih =>
+private theorem pureIn_mono_n : ∀ (n : Nat) (e : Expr) (xs ys : List Id), sizeOf e < n →
+    (∀ x ∈ xs, x ∈ ys) → pureIn xs e = true → pureIn ys e = true := by
+  intro n
+  induction n with
+  | zero => intro e _ _ hn; omega
+  | succ n ihn =>
+  intro e xs ys hn h hp
+  have ih := fun a (ha : sizeOf a < n) => ihn a xs ys ha h
+  have hl : ∀ es : List Expr, sizeOf es < n + 1 → pureIn.pureIns xs es = true →
+      pureIn.pureIns ys es = true := fun es hs hp => pureIns_of fun a ha =>
+    ih a (by have := List.sizeOf_lt_of_mem ha; omega) (pureIns_mem hp ha)
+  have hq : ∀ ps : List ExprPair, sizeOf ps < n + 1 → pureIn.purePs xs ps = true →
+      pureIn.purePs ys ps = true := fun ps hs hp => purePs_of fun a b hm =>
+    ⟨ih a (by have := sizeOf_pair hm; omega) (purePs_mem hp hm).1,
+      ih b (by have := sizeOf_pair hm; omega) (purePs_mem hp hm).2⟩
   cases e with
-  | IntegerLiteral _ => intro _; rfl
-  | BooleanLiteral _ => intro _; rfl
+  | Error | UnitLiteral | RoundNearestTiesToEven | RoundNearestTiesToAway | RoundTowardPositive
+  | RoundTowardNegative | RoundTowardZero | IntegerLiteral _ | BooleanLiteral _ | CharLiteral _
+  | StringLiteral _ | FractionLiteral _ _ | BVLiteral _ _ _ | FPLiteral _ _ _ =>
+    simp only [pureIn]
   | Variable z =>
-    intro hp
     simp only [pureIn, List.contains_iff_mem] at hp ⊢
     exact h z hp
-  | Not a =>
-    intro hp
+  | Not a | StringLength a | UMinus a | BVNot a | BVUnsignedToSigned a | BVSignedToUnsigned a
+  | BVToInt a | FPUMinus a | FPAbs a | FPToReal a | FPIsZero a | FPIsInfinite a | FPIsNaN a
+  | FPIsNegative a | FPIsPositive a | FPIsNormal a | FPIsSubnormal a | TupleSelect a _
+  | ADTSelector a _ | IsConstructor a _ | BVNarrowingCast a _ | BVWideningCast a _
+  | IntToBV _ _ a | FPFromBinary _ _ a =>
     simp only [pureIn] at hp ⊢
-    exact ih _ (by subst hn; simp) a rfl hp
-  | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
-  | GreaterEquals a b | Equals a b | Implies a b | Assume a b =>
-    intro hp
+    exact ih a (by simp at hn; omega) hp
+  | Plus a b | Minus a b | Times a b | Division a b | Remainder a b | Modulo a b | LessThan a b
+  | GreaterThan a b | LessEquals a b | GreaterEquals a b | Equals a b | Implies a b | Assume a b
+  | StringConcat a b | BVAnd a b | BVOr a b | BVXor a b | BVShiftLeft a b | BVAShiftRight a b
+  | BVLShiftRight a b | FPEquals a b | FPMax a b | FPMin a b | FPRound a b | Sqrt a b
+  | FPLessThan a b | FPGreaterThan a b | FPLessEquals a b | FPGreaterEquals a b | SetAdd a b
+  | ElementOfSet a b | SubsetOf a b | SetIntersection a b | SetUnion a b | SetDifference a b
+  | BagAdd a b | MultiplicityInBag a b | BagIntersection a b | BagUnion a b | BagDifference a b
+  | MapApply a b | FPCast _ _ a b | FPToBV _ _ a b =>
     simp only [pureIn, Bool.and_eq_true] at hp ⊢
-    exact ⟨ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.2⟩
-  | IfExpr a b c =>
-    intro hp
+    exact ⟨ih a (by simp at hn; omega) hp.1, ih b (by simp at hn; omega) hp.2⟩
+  | IfExpr a b c | SubString a b c | FPAdd a b c | FPSub a b c | FPMul a b c | FPDiv a b c
+  | MapUpdated a b c | MapMerge a b c =>
     simp only [pureIn, Bool.and_eq_true] at hp ⊢
-    exact ⟨⟨ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1.1,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.1.2⟩,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.2⟩
-  | FunctionInvocation f tps args =>
-    intro hp
-    simp only [pureIn] at hp ⊢
-    exact pureIns_of fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
-      a rfl (pureIns_mem hp ha)
+    exact ⟨⟨ih a (by simp at hn; omega) hp.1.1, ih b (by simp at hn; omega) hp.1.2⟩,
+      ih c (by simp at hn; omega) hp.2⟩
+  | FPFMA a b c d =>
+    simp only [pureIn, Bool.and_eq_true] at hp ⊢
+    exact ⟨⟨⟨ih a (by simp at hn; omega) hp.1.1.1, ih b (by simp at hn; omega) hp.1.1.2⟩,
+      ih c (by simp at hn; omega) hp.1.2⟩, ih d (by simp at hn; omega) hp.2⟩
+  | Let y a b =>
+    simp only [pureIn, Bool.and_eq_true] at hp ⊢
+    exact ⟨ih a (by simp at hn; omega) hp.1, ihn b (y :: xs) (y :: ys) (by simp at hn; omega)
+      (fun x hx => (List.mem_cons.mp hx).elim (fun he => he ▸ List.mem_cons_self)
+        fun hx => List.mem_cons_of_mem _ (h x hx)) hp.2⟩
+  | FunctionInvocation _ _ es | UninterpretedCall _ _ es | ADT _ _ es | Tuple es | FiniteSet es _
   | And es | Or es =>
-    intro hp
     simp only [pureIn] at hp ⊢
-    exact pureIns_of fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
-      a rfl (pureIns_mem hp ha)
-  | TupleSelect a _ | ADTSelector a _ | IsConstructor a _ =>
-    intro hp
+    exact hl es (by simp at hn; omega) hp
+  | Application f es =>
+    simp only [pureIn, Bool.and_eq_true] at hp ⊢
+    exact ⟨ih f (by simp at hn; omega) hp.1, hl es (by simp at hn; omega) hp.2⟩
+  | FiniteBag ps _ =>
     simp only [pureIn] at hp ⊢
-    exact ih _ (by subst hn; simp; omega) a rfl hp
-  | _ => intro hp; simp [pureIn] at hp
+    exact hq ps (by simp at hn; omega) hp
+  | FiniteMap ps a _ _ =>
+    simp only [pureIn, Bool.and_eq_true] at hp ⊢
+    exact ⟨hq ps (by simp at hn; omega) hp.1, ih a (by simp at hn; omega) hp.2⟩
+  | _ => simp [pureIn] at hp
+
+theorem pureIn_mono {xs ys : List Id} (h : ∀ x ∈ xs, x ∈ ys) (e : Expr)
+    (hp : pureIn xs e = true) : pureIn ys e = true :=
+  pureIn_mono_n _ e xs ys (Nat.lt_succ_self _) h hp
 
 /-- The identifiers of bindings. -/
 def bIds (bs : List Binding) : List Id := bs.map fun | .Binding x _ => x
@@ -486,8 +697,8 @@ def CQ (E : List Binding) : Question → Prop
   | .function_has_type _ env _ Ts U => ∃ xs, Here E env xs ∧ Cl xs (.FunctionType Ts U)
   | .function_terminates _ env _ Ts => ∃ xs, Here E env xs ∧ ∀ T ∈ Ts, Cl xs T
   | .pi_has_type _ env _ ps U => ∃ xs, Here E env xs ∧ Cl xs (.PiType ps U)
-  | .pi_terminates _ env _ ps => ∃ xs U, Here E env xs ∧ Cl xs (.PiType ps U)
   | .sigma_has_type _ env _ ps U => ∃ xs, Here E env xs ∧ Cl xs (.SigmaType ps U)
+  | .pi_terminates _ env _ ps => ∃ xs U, Here E env xs ∧ Cl xs (.PiType ps U)
   | .all_have_type _ env _ T => ∃ xs, Here E env xs ∧ Cl xs T
   | .bag_has_type _ env _ T => ∃ xs, Here E env xs ∧ Cl xs T
   | .map_has_type _ env _ T U => ∃ xs, Here E env xs ∧ Cl xs T ∧ Cl xs U
@@ -1027,12 +1238,12 @@ theorem det_closed_drop {O : Oracle} {E : List Binding} (hE : E ≠ []) {q : Que
 /-- A value of a type whose refinements mention no variable is of it without the variables,
 where its typing is determined. -/
 theorem det_has_type_closed {O : Oracle} {P : Program} {E : List Binding} {v : Value} {T : Ty}
-    {n : Nat} (hT : closedDep n [] T = true) {β : Bool}
+    {n : Nat} (hT : closedIn n [] T = true) {β : Bool}
     (h : O.Det (.has_type P (.Env [] E) v T) β) : O.Det (.has_type P (.Env [] []) v T) β := by
   by_cases hE : E = []
   · subst hE; exact h
   have := det_closed_drop (E := E) hE (q := .has_type P (.Env [] ([] ++ E)) v T)
-    ⟨[], ⟨[], rfl, fun _ h => by cases h⟩, cl_of_closedDep n [] T hT⟩ (by simpa using h)
+    ⟨[], ⟨[], rfl, fun _ h => by cases h⟩, cl_of_closedIn n [] T hT⟩ (by simpa using h)
   simpa [mvQ, mvEnv, dropE_append] using this
 
 
@@ -1078,124 +1289,196 @@ theorem occurs_free_exprs_mem {z : Id} : ∀ {es : List Expr}, occurs_free_exprs
     · obtain ⟨a, ha, hfa⟩ := occurs_free_exprs_mem h
       exact ⟨a, List.mem_cons_of_mem _ ha, hfa⟩
 
-/-- The variables of a predicate of `pureIn xs` whose calls' type arguments mention none are
-of `xs`. -/
-theorem fv_pureIn {xs : List Id} {z : Id} :
-    ∀ e, pureIn xs e = true → argsNoRef e = true → occurs_free z e = true → z ∈ xs := by
-  intro e
-  induction hn : sizeOf e using Nat.strongRecOn generalizing e with
-  | _ n ih =>
+theorem occurs_free_entries_mem {z : Id} : ∀ {ps : List ExprPair}, occurs_free_entries z ps = true →
+    ∃ a b, .ExprPair a b ∈ ps ∧ (occurs_free z a = true ∨ occurs_free z b = true)
+  | [], h => by simp [occurs_free_entries] at h
+  | .ExprPair a b :: ps, h => by
+    simp only [occurs_free_entries, Bool.or_eq_true] at h
+    rcases h with (h | h) | h
+    · exact ⟨a, b, by simp, .inl h⟩
+    · exact ⟨a, b, by simp, .inr h⟩
+    · obtain ⟨a, b, hm, hf⟩ := occurs_free_entries_mem h
+      exact ⟨a, b, List.mem_cons_of_mem _ hm, hf⟩
+
+private theorem fv_pureIn_n {z : Id} : ∀ (n : Nat) (e : Expr) (xs : List Id), sizeOf e < n →
+    pureIn xs e = true → argsNoRef e = true → occurs_free z e = true → z ∈ xs := by
+  intro n
+  induction n with
+  | zero => intro e _ hn; omega
+  | succ n ihn =>
+  intro e xs hn hp ha hf
+  have ih := fun a (ha : sizeOf a < n) => ihn a xs ha
+  have hl : ∀ es : List Expr, sizeOf es < n + 1 → pureIn.pureIns xs es = true →
+      argsNoRef.argsNoRefs es = true → occurs_free_exprs z es = true → z ∈ xs := by
+    intro es hs hp ha hf
+    obtain ⟨a, hm, hfa⟩ := occurs_free_exprs_mem hf
+    exact ih a (by have := List.sizeOf_lt_of_mem hm; omega) (pureIns_mem hp hm)
+      (argsNoRefs_mem ha hm) hfa
+  have hq : ∀ ps : List ExprPair, sizeOf ps < n + 1 → pureIn.purePs xs ps = true →
+      argsNoRef.argsNoRefPs ps = true → occurs_free_entries z ps = true → z ∈ xs := by
+    intro ps hs hp ha hf
+    obtain ⟨a, b, hm, hfa | hfb⟩ := occurs_free_entries_mem hf
+    · exact ih a (by have := sizeOf_pair hm; omega) (purePs_mem hp hm).1 (argsNoRefPs_mem ha hm).1 hfa
+    · exact ih b (by have := sizeOf_pair hm; omega) (purePs_mem hp hm).2 (argsNoRefPs_mem ha hm).2 hfb
   cases e with
+  | Error | UnitLiteral | RoundNearestTiesToEven | RoundNearestTiesToAway | RoundTowardPositive
+  | RoundTowardNegative | RoundTowardZero | IntegerLiteral _ | BooleanLiteral _ | CharLiteral _
+  | StringLiteral _ | FractionLiteral _ _ | BVLiteral _ _ _ | FPLiteral _ _ _ =>
+    simp [occurs_free] at hf
   | Variable y =>
-    intro hp _ hf
     simp only [pureIn, List.contains_iff_mem] at hp
     simp only [occurs_free, decide_eq_true_eq] at hf
     exact hf ▸ hp
-  | Not a =>
-    intro hp ha hf
+  | Not a | StringLength a | UMinus a | BVNot a | BVUnsignedToSigned a | BVSignedToUnsigned a
+  | BVToInt a | FPUMinus a | FPAbs a | FPToReal a | FPIsZero a | FPIsInfinite a | FPIsNaN a
+  | FPIsNegative a | FPIsPositive a | FPIsNormal a | FPIsSubnormal a | TupleSelect a _
+  | ADTSelector a _ | IsConstructor a _ | BVNarrowingCast a _ | BVWideningCast a _
+  | IntToBV _ _ a | FPFromBinary _ _ a =>
     simp only [pureIn] at hp; simp only [argsNoRef] at ha; simp only [occurs_free] at hf
-    exact ih _ (by subst hn; simp) a rfl hp ha hf
-  | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
-  | GreaterEquals a b | Equals a b | Implies a b | Assume a b =>
-    intro hp ha hf
+    exact ih a (by simp at hn; omega) hp ha hf
+  | Plus a b | Minus a b | Times a b | Division a b | Remainder a b | Modulo a b | LessThan a b
+  | GreaterThan a b | LessEquals a b | GreaterEquals a b | Equals a b | Implies a b | Assume a b
+  | StringConcat a b | BVAnd a b | BVOr a b | BVXor a b | BVShiftLeft a b | BVAShiftRight a b
+  | BVLShiftRight a b | FPEquals a b | FPMax a b | FPMin a b | FPRound a b | Sqrt a b
+  | FPLessThan a b | FPGreaterThan a b | FPLessEquals a b | FPGreaterEquals a b | SetAdd a b
+  | ElementOfSet a b | SubsetOf a b | SetIntersection a b | SetUnion a b | SetDifference a b
+  | BagAdd a b | MultiplicityInBag a b | BagIntersection a b | BagUnion a b | BagDifference a b
+  | MapApply a b | FPCast _ _ a b | FPToBV _ _ a b =>
     simp only [pureIn, Bool.and_eq_true] at hp
     simp only [argsNoRef, Bool.and_eq_true] at ha
     simp only [occurs_free, Bool.or_eq_true] at hf
     rcases hf with hf | hf
-    · exact ih _ (by subst hn; simp; omega) a rfl hp.1 ha.1 hf
-    · exact ih _ (by subst hn; simp; omega) b rfl hp.2 ha.2 hf
-  | IfExpr a b c =>
-    intro hp ha hf
+    · exact ih a (by simp at hn; omega) hp.1 ha.1 hf
+    · exact ih b (by simp at hn; omega) hp.2 ha.2 hf
+  | IfExpr a b c | SubString a b c | FPAdd a b c | FPSub a b c | FPMul a b c | FPDiv a b c
+  | MapUpdated a b c | MapMerge a b c =>
     simp only [pureIn, Bool.and_eq_true] at hp
     simp only [argsNoRef, Bool.and_eq_true] at ha
     simp only [occurs_free, Bool.or_eq_true] at hf
     rcases hf with hf | hf | hf
-    · exact ih _ (by subst hn; simp; omega) a rfl hp.1.1 ha.1.1 hf
-    · exact ih _ (by subst hn; simp; omega) b rfl hp.1.2 ha.1.2 hf
-    · exact ih _ (by subst hn; simp; omega) c rfl hp.2 ha.2 hf
-  | FunctionInvocation f tps args =>
-    intro hp ha hf
+    · exact ih a (by simp at hn; omega) hp.1.1 ha.1.1 hf
+    · exact ih b (by simp at hn; omega) hp.1.2 ha.1.2 hf
+    · exact ih c (by simp at hn; omega) hp.2 ha.2 hf
+  | FPFMA a b c d =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [argsNoRef, Bool.and_eq_true] at ha
+    simp only [occurs_free, Bool.or_eq_true] at hf
+    rcases hf with hf | hf | hf | hf
+    · exact ih a (by simp at hn; omega) hp.1.1.1 ha.1.1.1 hf
+    · exact ih b (by simp at hn; omega) hp.1.1.2 ha.1.1.2 hf
+    · exact ih c (by simp at hn; omega) hp.1.2 ha.1.2 hf
+    · exact ih d (by simp at hn; omega) hp.2 ha.2 hf
+  | Let y a b =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [argsNoRef, Bool.and_eq_true] at ha
+    simp only [occurs_free, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
+      decide_eq_false_iff_not] at hf
+    rcases hf with hf | ⟨hne, hf⟩
+    · exact ih a (by simp at hn; omega) hp.1 ha.1 hf
+    · exact (List.mem_cons.mp (ihn b (y :: xs) (by simp at hn; omega) hp.2 ha.2 hf)).resolve_left hne
+  | FunctionInvocation f tps es | UninterpretedCall f tps es | ADT f tps es =>
     simp only [pureIn] at hp
     simp only [argsNoRef, Bool.and_eq_true] at ha
     simp only [occurs_free, fv_tyNoRefs z tps ha.1, Bool.false_or] at hf
-    obtain ⟨a, hm, hfa⟩ := occurs_free_exprs_mem hf
-    exact ih _ (by subst hn; have := List.sizeOf_lt_of_mem hm; simp; omega) a rfl
-      (pureIns_mem hp hm) (argsNoRefs_mem ha.2 hm) hfa
-  | And es | Or es =>
-    intro hp ha hf
+    exact hl es (by simp at hn; omega) hp ha.2 hf
+  | FiniteSet es t =>
+    simp only [pureIn] at hp
+    simp only [argsNoRef, Bool.and_eq_true] at ha
+    simp only [occurs_free, fv_tyNoRef z t ha.1, Bool.or_false] at hf
+    exact hl es (by simp at hn; omega) hp ha.2 hf
+  | And es | Or es | Tuple es =>
     simp only [pureIn] at hp
     simp only [argsNoRef] at ha
     simp only [occurs_free] at hf
-    obtain ⟨a, hm, hfa⟩ := occurs_free_exprs_mem hf
-    exact ih _ (by subst hn; have := List.sizeOf_lt_of_mem hm; simp; omega) a rfl
-      (pureIns_mem hp hm) (argsNoRefs_mem ha hm) hfa
-  | TupleSelect a _ | ADTSelector a _ | IsConstructor a _ =>
-    intro hp ha hf
-    simp only [pureIn] at hp; simp only [argsNoRef] at ha; simp only [occurs_free] at hf
-    exact ih _ (by subst hn; simp; omega) a rfl hp ha hf
-  | IntegerLiteral _ | BooleanLiteral _ => intro _ _ hf; simp [occurs_free] at hf
-  | _ => intro hp; simp [pureIn] at hp
+    exact hl es (by simp at hn; omega) hp ha hf
+  | Application f es =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [argsNoRef, Bool.and_eq_true] at ha
+    simp only [occurs_free, Bool.or_eq_true] at hf
+    rcases hf with hf | hf
+    · exact ih f (by simp at hn; omega) hp.1 ha.1 hf
+    · exact hl es (by simp at hn; omega) hp.2 ha.2 hf
+  | FiniteBag ps t =>
+    simp only [pureIn] at hp
+    simp only [argsNoRef, Bool.and_eq_true] at ha
+    simp only [occurs_free, fv_tyNoRef z t ha.1, Bool.or_false] at hf
+    exact hq ps (by simp at hn; omega) hp ha.2 hf
+  | FiniteMap ps a t u =>
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [argsNoRef, Bool.and_eq_true] at ha
+    simp only [occurs_free, fv_tyNoRef z t ha.1.1.1, fv_tyNoRef z u ha.1.1.2, Bool.or_false,
+      Bool.or_eq_true] at hf
+    rcases hf with hf | hf
+    · exact hq ps (by simp at hn; omega) hp.1 ha.1.2 hf
+    · exact ih a (by simp at hn; omega) hp.2 ha.2 hf
+  | _ => simp [pureIn] at hp
 
-/-- The variables of a type of `closedDep n xs` are of `xs`. -/
-theorem fv_closedDep {z : Id} : ∀ (n : Nat) (xs : List Id) (T : Ty), closedDep n xs T = true →
+/-- The variables of a predicate of `pureIn xs` whose calls' type arguments mention none are
+of `xs`. -/
+theorem fv_pureIn {xs : List Id} {z : Id} (e : Expr) (hp : pureIn xs e = true)
+    (ha : argsNoRef e = true) (hf : occurs_free z e = true) : z ∈ xs :=
+  fv_pureIn_n _ e xs (Nat.lt_succ_self _) hp ha hf
+
+/-- The variables of a type of `closedIn n xs` are of `xs`. -/
+theorem fv_closedIn {z : Id} : ∀ (n : Nat) (xs : List Id) (T : Ty), closedIn n xs T = true →
     occurs_free_type z T = true → z ∈ xs
-  | 0, _, _, h, _ => by simp [closedDep] at h
+  | 0, _, _, h, _ => by simp [closedIn] at h
   | n + 1, xs, T, h, hf => by
-    have hl : ∀ ts : List Ty, ts.all (closedDep n xs) = true → occurs_free_types z ts = true →
+    have hl : ∀ ts : List Ty, ts.all (closedIn n xs) = true → occurs_free_types z ts = true →
         z ∈ xs := fun ts ha hf => by
       obtain ⟨t, ht, hft⟩ := (occurs_free_types_iff ts).1 hf
-      exact fv_closedDep n xs t (List.all_eq_true.1 ha t ht) hft
+      exact fv_closedIn n xs t (List.all_eq_true.1 ha t ht) hft
     cases T with
     | RefinementType y B p =>
-      simp only [closedDep, Bool.and_eq_true] at h
+      simp only [closedIn, Bool.and_eq_true] at h
       simp only [occurs_free_type, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
         decide_eq_false_iff_not] at hf
       rcases hf with hf | ⟨hne, hf⟩
-      · exact fv_closedDep n xs B h.2 hf
+      · exact fv_closedIn n xs B h.2 hf
       · have := fv_pureIn p h.1.1 h.1.2 hf
         simpa [hne] using this
     | FunctionType Ts U =>
-      simp only [closedDep, Bool.and_eq_true] at h
+      simp only [closedIn, Bool.and_eq_true] at h
       simp only [occurs_free_type, Bool.or_eq_true] at hf
       rcases hf with hf | hf
       · exact hl Ts h.1 hf
-      · exact fv_closedDep n xs U h.2 hf
+      · exact fv_closedIn n xs U h.2 hf
     | PiType ps U | SigmaType ps U =>
       cases ps with
       | nil =>
-        simp only [closedDep] at h
+        simp only [closedIn] at h
         simp only [occurs_free_type, occurs_free_params, Bool.false_or, param_ids, mem_id,
           Bool.not_false, Bool.true_and] at hf
-        exact fv_closedDep n xs U h hf
+        exact fv_closedIn n xs U h hf
       | cons q ps =>
         obtain ⟨x, T⟩ := q
-        simp only [closedDep, Bool.and_eq_true] at h
-        have hr := fv_closedDep n (x :: xs) _ h.2 (z := z)
+        simp only [closedIn, Bool.and_eq_true] at h
+        have hr := fv_closedIn n (x :: xs) _ h.2 (z := z)
         simp only [occurs_free_type, occurs_free_params, Bool.or_eq_true, Bool.and_eq_true,
           Bool.not_eq_true', decide_eq_false_iff_not, param_ids, mem_id] at hf hr
         rcases hf with (hf | ⟨hne, hf⟩) | ⟨hm, hf⟩
-        · exact fv_closedDep n xs T h.1 hf
+        · exact fv_closedIn n xs T h.1 hf
         · simpa [hne] using hr (.inl hf)
         · simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hm
           simpa [hm.1] using hr (.inr ⟨hm.2, hf⟩)
     | TupleType Ts =>
-      simp only [closedDep] at h; simp only [occurs_free_type] at hf; exact hl Ts h hf
+      simp only [closedIn] at h; simp only [occurs_free_type] at hf; exact hl Ts h hf
     | ADTType s Ts =>
-      simp only [closedDep] at h; simp only [occurs_free_type] at hf; exact hl Ts h hf
+      simp only [closedIn] at h; simp only [occurs_free_type] at hf; exact hl Ts h hf
     | SetType A | BagType A =>
-      simp only [closedDep] at h; simp only [occurs_free_type] at hf
-      exact fv_closedDep n xs A h hf
+      simp only [closedIn] at h; simp only [occurs_free_type] at hf
+      exact fv_closedIn n xs A h hf
     | MapType K V =>
-      simp only [closedDep, Bool.and_eq_true] at h
+      simp only [closedIn, Bool.and_eq_true] at h
       simp only [occurs_free_type, Bool.or_eq_true] at hf
       rcases hf with hf | hf
-      · exact fv_closedDep n xs K h.1 hf
-      · exact fv_closedDep n xs V h.2 hf
+      · exact fv_closedIn n xs K h.1 hf
+      · exact fv_closedIn n xs V h.2 hf
     | _ => simp [occurs_free_type] at hf
 
-/-- Typings at a type of `closedDep n []` are equivalent questions in all environments of the
+/-- Typings at a type of `closedIn n []` are equivalent questions in all environments of the
 same types. -/
-theorem sq_has_type_closedDep {P : Program} {n : Nat} {T : Ty} (hT : closedDep n [] T = true)
+theorem sq_has_type_closed {P : Program} {n : Nat} {T : Ty} (hT : closedIn n [] T = true)
     {tys : List TypeBinding} {E E' : List Binding} {v : Value} :
     QEquiv.SQ (.has_type P (.Env tys E) v T) (.has_type P (.Env tys E') v T) := by
   obtain ⟨ps, h, -⟩ := Equivalent.refl_type (Equivalent.TEq.self tys) Equivalent.Diag.nil T
@@ -1203,18 +1486,7 @@ theorem sq_has_type_closedDep {P : Program} {n : Nat} {T : Ty} (hT : closedDep n
   intro x y qs _ hm
   have hx := ((Equivalent.fr_all _).2 T (Nat.lt_succ_self _) [] T ps h x y
     (hm _ (by simp [pair_var] at *; subst_vars; simp))).2.2.1
-  exact absurd (fv_closedDep n [] T hT hx) (by simp)
-
-/-- The variables of a type of `closedIn n xs` are of `xs`. -/
-theorem fv_closedIn {z : Id} (n : Nat) (xs : List Id) (T : Ty) (h : closedIn n xs T = true) :
-    occurs_free_type z T = true → z ∈ xs :=
-  fv_closedDep n xs T (closedDep_of_closedIn n xs T h)
-
-/-- `sq_has_type_closedDep` of a type of `closedIn`. -/
-theorem sq_has_type_closed {P : Program} {n : Nat} {T : Ty} (hT : closedIn n [] T = true)
-    {tys : List TypeBinding} {E E' : List Binding} {v : Value} :
-    QEquiv.SQ (.has_type P (.Env tys E) v T) (.has_type P (.Env tys E') v T) :=
-  sq_has_type_closedDep (closedDep_of_closedIn n [] T hT)
+  exact absurd (fv_closedIn n [] T hT hx) (by simp)
 
 /-- A value of a type whose refinements mention no variable is of it without the variables,
 as an oracle that answers equivalent questions alike types it. -/

@@ -62,8 +62,16 @@ function values of a type, each with the one that they name as the function that
 def failPairs (fns : FnHints) : List (SmtEval.native_String × SmtEval.native_String) :=
   fns.fails.filterMap fun f => (fns.apps.find? fun a => beqFnTy a.2 f.2).map fun a => (f.1, a.1)
 
+/-- The constants of the script that give the codes of the uninterpreted functions of the program
+that the input is read as, by the lowering witness: a hint too (`FnHints.codes`). -/
+def loweredCodes (certificate : Logos.Sexp) (checked : Checked) : List String :=
+  match Inox.Joined.readLowering certificate checked with
+  | some N => (N.unints.map (·.2)).eraseDups
+  | none => []
+
 /-- The hints of the certificate's tables, with the names that Logos reads the symbols of the
-function values with, and with the symbols of the variables of the input (`loweredVars`). -/
+function values with, and with the symbols of the variables of the input (`loweredVars`) and of the
+codes of its uninterpreted functions (`loweredCodes`). -/
 def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := fnHints certificate
   let syms := fns.vars ++ fns.apps ++ fns.fails ++ fns.ords
@@ -72,13 +80,14 @@ def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
     (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y => (y.toList.map Char.toNat, p.2)
   { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-    ords := named fns.ords, fields := fns.fields, named := loweredVars certificate checked }
+    ords := named fns.ords, fields := fns.fields, named := loweredVars certificate checked,
+    codes := loweredCodes certificate checked }
 
 /-- The hints `fns` without the tables of the function values, whose codes are then integers: the
-symbols of the variables of the input, and which functions say where the applications of codes fail
-(`failPairs`). -/
+symbols of the variables of the input and of the codes of its uninterpreted functions, and which
+functions say where the applications of codes fail (`failPairs`). -/
 def codeHints (fns : FnHints) : FnHints :=
-  { named := fns.named, codeFails := failPairs fns }
+  { named := fns.named, codeFails := failPairs fns, codes := fns.codes }
 
 /-- The hints of the plain reading of the script, where function values are integers. -/
 def plainHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
@@ -180,8 +189,9 @@ def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   let encoded := encodedInput certificate
   match readInput encoded false false true with
   | .ok Re =>
-    if Inox.BagInput.check certificate R0 Re then
-      (linkedWhy encoded checked r Re).map fun _ =>
+    -- the contracts that are assumed are those of the functions of `R0`
+    if Inox.BagInput.check certificate R0 { Re with contracts := [] } then
+      (linkedWhy encoded checked r { Re with contracts := [] }).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
   | .error _ => none

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Witness
+import Inox.Joined.OpenTyping
 
 /-!
 # Applications to arguments whose typing isn't refuted
@@ -9,11 +10,9 @@ type: whether it is may be undetermined, where functions may be partial. The cla
 no more of such an argument (`WitOk`): the constant of the certificate is true, or the typing isn't
 determined to fail.
 
-That is enough for the result of an application. Answers that say `true` wherever determination
-doesn't say `false` agree with determination, and the definition of the typing of the applied function
-value holds with any such answers. So where the typings of the arguments aren't refuted, that of the
-result isn't (`result_open`); and where the type of the result is one whose typings are determined, as
-are the refinements of integers and Booleans with predicates of the fragment, the result is of it.
+That is enough for the result of an application: the definition of the typing of the applied function
+value holds with the answers that say `true` wherever determination doesn't say `false`, so the result
+is of its type (`has_type_result_open`).
 
 - `openAlts` gives the conditions under which terms may not hold such arguments, as `argAlts` does
   for typed ones.
@@ -26,17 +25,6 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Semantics Inox.Lowe
 /-- Whether `v` is of the type `T` isn't determined to be false. -/
 def Unrefuted (O : Oracle) (P : Program) (env : Env) (v : Value) (T : Ty) : Prop :=
   ¬O.DetC QEquiv.SQ (.has_type P env v T) false
-
-open Classical in
-/-- Answers `true` wherever determination doesn't say `false`, other than to the questions of
-assumptions, which evaluation reads: those of the oracle. -/
-noncomputable def openAnswer (O : Oracle) (q : Question) : Bool :=
-  if q.IsAsm then O.answer q else decide ¬O.DetC QEquiv.SQ q false
-
-theorem openAnswer_true {O : Oracle} {q : Question}
-    (h : ¬q.IsAsm := by simp [Question.IsAsm]) :
-    openAnswer O q = true ↔ ¬O.DetC QEquiv.SQ q false := by
-  simp [openAnswer, h]
 
 /-- The typings of the values `vs` at the types of the parameters `ps`, each where those before it are
 bound, aren't determined to fail. -/
@@ -102,39 +90,18 @@ theorem forall₂_of_open {tenv : List TypeBinding} : ∀ {Ts : List Ty} {bs bs'
     rw [lookup_var]
     simp [hz, ha z hz]
 
-/-- These answers agree with determination. -/
-theorem consistentC_open : O.ConsistentC (openAnswer O) := by
-  have h1 := hTW.consistentC
-  have h2 := hTW.consistentC_notFalse
-  unfold openAnswer
-  refine ⟨fun r r' h => ?_, fun r γ h => ?_⟩
-  · have ha := sq_isAsm h
-    by_cases hr : r.IsAsm
-    · simp only [hr, ha.mp hr, ite_true]; exact h1.1 r r' h
-    · simp only [hr, mt ha.mpr hr, ite_false]; exact h2.1 r r' h
-  · simp only
-    split
-    · exact h1.2 r γ h
-    · exact h2.2 r γ h
-
 include hO in
-/-- The typing of the value of an application of a function value of a type of function values, to
-arguments whose typings at the types of its parameters aren't determined to fail, isn't determined to
-fail. -/
-theorem result_open {tenv : List TypeBinding} {bs : List Binding} {T : Ty} {ps : List Param} {U : Ty}
-    {dep : Bool} (hT : fnParts T = some (ps, U, dep)) {f : Value}
+/-- The value of an application of a function value of a type of function values, to arguments whose
+typings at the types of its parameters aren't determined to fail, is of the type of its result
+(`fn_result`, `pi_result`). -/
+theorem has_type_result_open {tenv : List TypeBinding} {bs : List Binding} {T : Ty} {ps : List Param}
+    {U : Ty} {dep : Bool} (hT : fnParts T = some (ps, U, dep)) {f : Value}
     (hf : O.has_type P (.Env tenv bs) f T = true) {vs : List Value}
     (hvs : ParamsOpen O P (.Env tenv bs) vs ps) {n : Int} {r : Value}
     (ha : apply O P true n f vs = .Ok r) :
-    Unrefuted O P (.Env tenv (if dep then bindArgs ps vs bs else bs)) r U := by
-  have hqa := consistentC_open hTW
-  -- the application has the same value with these answers
-  have ha' : apply_with O (openAnswer O) P true n f vs = .Ok r := by
-    rw [apply_with_congr' (qa' := O.answer) (fun _ =>
-      ⟨fun P e p => by simp [openAnswer, Question.IsAsm],
-        fun P e p => by simp [openAnswer, Question.IsAsm]⟩),
-      apply_with_answer']
-    exact ha
+    O.has_type P (.Env tenv (if dep then bindArgs ps vs bs else bs)) r U = true := by
+  have hqa : O.ConsistentC O.answer := hTW.consistentC
+  rw [← apply_with_answer'] at ha
   cases T <;> simp only [fnParts, reduceCtorEq] at hT
   · next Ts W =>
     split at hT
@@ -150,14 +117,10 @@ theorem result_open {tenv : List TypeBinding} {bs : List Binding} {T : Ty} {ps :
     | ClosureV qs b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
       obtain ⟨⟨-, hf⟩, -⟩ := hf
-      have hr := (hTW.det hO (q := .function_has_type P (.Env tenv bs) (.ClosureV qs b e) Ts W)
-        hf).rhs hqa
-      simp only [Oracle.rhsWith, decide_eq_true_eq] at hr
-      have := hr vs n r
-      have hp := (openAnswer_true (by simp [Question.IsAsm])).mpr
-        (have_types_unrefuted hTW (forall₂_of_open hTW hn (fun _ _ => rfl) hvs))
-      simp only [ha', decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true, hp] at this
-      exact (openAnswer_true (by simp [Question.IsAsm])).mp this.2
+      simp only [Bool.false_eq_true, ite_false]
+      refine fn_result hTW hqa hf ha ?_
+      simpa only [openAns, decide_eq_true_eq] using
+        have_types_unrefuted hTW (forall₂_of_open hTW hn (fun _ _ => rfl) hvs)
     | _ => simp at hf
   · next qs W =>
     split at hT
@@ -172,36 +135,17 @@ theorem result_open {tenv : List TypeBinding} {bs : List Binding} {T : Ty} {ps :
     | ClosureV ps' b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
       obtain ⟨⟨-, hf⟩, -⟩ := hf
-      have hl : vs.length = qs.length := by
-        clear hf ha ha' hn
-        generalize Env.Env tenv bs = E at hvs
-        induction qs generalizing vs E with
-        | nil => cases vs <;> simp_all [ParamsOpen]
-        | cons q qs ih =>
-          cases q
-          cases vs with
-          | nil => exact hvs.elim
-          | cons v vs => simpa using ih _ hvs.2
+      have hp := params_unrefuted hTW hvs
       obtain ⟨bs1, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) vs (by
-        rw [Inox.Simplified.param_ids_length]; exact hl)
-      have hr := (hTW.det hO (q := .pi_has_type P (.Env tenv bs) (.ClosureV ps' b e) qs W)
-        hf).rhs hqa
-      simp only [Oracle.rhsWith, decide_eq_true_eq] at hr
-      have := hr vs n r bs1
-      have hp := (openAnswer_true (by simp [Question.IsAsm])).mpr (params_unrefuted hTW hvs)
-      simp only [ha', hbs, decide_true, Bool.and_self, Bool.not_true, Bool.false_or,
-        Bool.and_eq_true, hp] at this
-      exact unrefuted_agree hTW (fun z _ => lookup_bindArgs hn hbs)
-        ((openAnswer_true (by simp [Question.IsAsm])).mp this.2)
+        rw [Inox.Simplified.param_ids_length]
+        exact hTW.length_of_open (P := P) (env := .Env tenv bs) fun ⟨β, hβ⟩ => by
+          cases β with
+          | false => exact absurd hβ hp
+          | true => exact hTW.detC (.params_have_types P (.Env tenv bs) vs qs) true hβ)
+      have hr := pi_result hTW hqa hf hbs ha (by
+        simpa only [openAns, decide_eq_true_eq] using hp)
+      exact (has_type_agree hTW fun z _ => (lookup_bindArgs hn hbs).symm).trans hr
     | _ => simp at hf
-
-/-- A type whose typings are determined has the values whose typing isn't refuted. -/
-theorem typed_of_unrefuted {env : Env} {v : Value} {T : Ty} (hw : O.WFC (.has_type P env v T))
-    (h : Unrefuted O P env v T) : O.has_type P env v T = true := by
-  obtain ⟨β, hβ⟩ := hw
-  cases β with
-  | false => exact absurd hβ h
-  | true => exact hTW.detC (.has_type P env v T) true hβ
 
 end Semantics
 
@@ -279,7 +223,8 @@ include hO hTW
 the parameters aren't refuted, to which the context binds these. -/
 theorem openAlts_ok
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr) {tot : Bool}
+    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hap : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps) {tot : Bool}
     (htot : tot = true → ft = .TotalFunctions ∧
       HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
     (hb : ∀ n, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (build c n))
@@ -326,7 +271,7 @@ theorem openAlts_ok
       intro o' G1 G2 k0 T0 ctx2 h1 hkk hG2
       rcases h1 with ⟨g, hg, h⟩ | ⟨v, w, hv, hopen⟩
       · exact .inl ⟨g, List.mem_append_left _ hg, h⟩
-      rcases openAlts_ok hfk hpr htot hb hkt hk hwit (ctx := ⟨x, k0, T0, A, u⟩ :: ctx)
+      rcases openAlts_ok hfk hpr hap htot hb hkt hk hwit (ctx := ⟨x, k0, T0, A, u⟩ :: ctx)
         (bs := .Binding x v :: bs) ⟨rfl, ⟨w, hv⟩, hc⟩ hws he.2 hG2 with
         ⟨g, hg, h⟩ | ⟨vs, ws, h1, h2, h3, h4, h5, h6⟩
       · exact .inl ⟨g, List.mem_append_right _ hg, h⟩
@@ -356,7 +301,7 @@ theorem openAlts_ok
       simp only [Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
       refine key ?_ hkk hG2
-      rcases argWays_ok hO hTW hfk hpr htot hb hk hc ⟨w0, hw, he.1⟩ hG1 with h | ⟨v, w, hv⟩
+      rcases argWays_ok hO hTW hfk hpr hap htot hb hk hc ⟨w0, hw, he.1⟩ hG1 with h | ⟨v, w, hv⟩
       · exact .inl h
       · exact .inr ⟨v, w, hv, unrefuted_of_typed hTW hv.2.2.1.1⟩
 
