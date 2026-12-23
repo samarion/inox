@@ -14,11 +14,11 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Lowered
 
 mutual
-/-- The type `A` holds no rounding modes, whose bit-vectors aren't all codes of one, its type
-parameters have a datatype, its datatypes are of `dk`, its types of functions of `fn`, and the types
+/-- The type `A` holds no rounding modes and no floating-point numbers, as not all bit-vectors of
+their width are codes of a rounding mode, or encode one with the encoding of NaN, its type parameters have a datatype, its datatypes are of `dk`, its types of functions of `fn`, and the types
 of the keys of its maps of `ky`. -/
 def ontoTy (τs : List (Id × Id)) (dk : Id → List Ty → Bool) (fn ky : Ty → Bool) : Ty → Bool
-  | .RoundingModeType => false
+  | .RoundingModeType | .FPType _ _ => false
   | .TypeParameter a => (τs.lookup a).isSome
   | .ADTType s Us => dk s Us
   | .FunctionType As B => fn (.FunctionType As B)

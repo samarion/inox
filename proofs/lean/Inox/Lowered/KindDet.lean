@@ -97,7 +97,11 @@ theorem vkn_oneD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
       obtain ⟨i, _, rfl, rfl⟩ := h1
       obtain ⟨j, _, e, rfl⟩ := h2
       cases e; simp [canonD]
-    case char | sbv | fp | rm =>
+    case char | sbv | fp =>
+      obtain ⟨i, rfl, rfl, -⟩ := h1
+      obtain ⟨j, e, rfl, -⟩ := h2
+      cases e; rfl
+    case rm =>
       obtain ⟨i, rfl, rfl⟩ := h1
       obtain ⟨j, e, rfl⟩ := h2
       cases e; rfl

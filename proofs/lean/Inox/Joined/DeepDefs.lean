@@ -1,55 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.ContractDefs
 import Inox.Joined.ExtTypes
+import Inox.Joined.TcvOfTyped
 import Inox.Joined.TypeOfBridge
 
 /-!
 # Checks of the types of arguments that hold function values
 
 The checks of the types of parameters whose arguments hold function values in sets, maps and tuples,
-which the typing symbols of the query decide (`Inox.Joined.param_typed_deep`), of the types that Inox
-types values of (`HasTyOk`), and of the kinds of the lowerings of such arguments with the types of the
-query (`rk`).
+which the typing symbols of the query decide (`Inox.Joined.param_typed_deep`), and of the kinds of the
+lowerings of such arguments with the types of the query (`rk`).
 -/
 
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Lowered Inox.Bridge
-
-/-- The sort `s` takes as many type parameters as `ts` gives type arguments. -/
-def sortArityEq (ss : List ADTSort) (s : Id) (ts : List Ty) : Bool :=
-  match lookup_sort ss s with
-  | .Ok (.Sort _ tparams _ _) => tparams.length == ts.length
-  | _ => false
-
-mutual
-/-- The type has, outside of function types, no type of propositions, bit-vectors of a positive
-width, floating-point numbers of a valid format, and data types of the arity of their sorts. -/
-def HasTyOk (ss : List ADTSort) : Ty → Bool
-  | .PropType => false
-  | .TupleType ts => HasTysOk ss ts
-  | .SetType u => HasTyOk ss u
-  | .BagType u => HasTyOk ss u
-  | .MapType u w => HasTyOk ss u && HasTyOk ss w
-  | .ADTType s ts => sortArityEq ss s ts && HasTysOk ss ts
-  | .RefinementType _ u _ => HasTyOk ss u
-  | .SigmaType ps u => HasPsOk ss ps && HasTyOk ss u
-  | .BVType _ w => decide (0 < w)
-  | .FPType e s => fp_format e s
-  | _ => true
-/-- `HasTyOk` of each type. -/
-def HasTysOk (ss : List ADTSort) : List Ty → Bool
-  | [] => true
-  | t :: ts => HasTyOk ss t && HasTysOk ss ts
-/-- `HasTyOk` of the type of each parameter. -/
-def HasPsOk (ss : List ADTSort) : List Param → Bool
-  | [] => true
-  | .Param _ t :: ps => HasTyOk ss t && HasPsOk ss ps
-end
-
-/-- `HasTyFields`, checked. -/
-def hasTyFieldsB (P : Program) : Bool :=
-  (pCs P).all fun | .Constructor _ _ fs => HasPsOk (pSs P) fs
 
 mutual
 /-- The types of function values in the erased type are none of `qf`, up to those in the fields of

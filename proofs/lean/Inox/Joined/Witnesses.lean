@@ -1350,12 +1350,12 @@ theorem witVarK_cases {dk : Id → List Ty → Option Id} {cg : Wits} {ω : List
 
 /-- The values of the types of function values and of elements that `cg` gives a kind are of it. -/
 structure WitsOk (O : Oracle) (Q : Program) (cg : Wits)
-    (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) : Prop where
+    (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) : Prop where
   fns : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
     O.has_type Q (.Env [] vars) v U = true → Cd g v
   ek : ∀ U k, cg.ek U = some k → ∀ vars v, O.has_type Q (.Env [] vars) v U = true → Has T Cd k v
 
-theorem witsOk_nil {O : Oracle} {Q : Program} {T : Id → Option (Id × List Ty × List LK)}
+theorem witsOk_nil {O : Oracle} {Q : Program} {T : Id → List Ty → Option (Id × List LK)}
     {Cd : Id → Value → Prop} : WitsOk O Q {} T Cd :=
   ⟨fun _ _ h => by simp at h, fun _ _ h => by cases h⟩
 

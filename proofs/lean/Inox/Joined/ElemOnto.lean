@@ -115,10 +115,17 @@ theorem vk_right_prim {K : CMap} {C : Codes} {CT : DCodes} {k : LK} {v v' w : Va
   rw [canonD_prim_eq hp he]; exact h
 
 /-- The values that values of a primitive kind are lowered to are primitive. -/
-macro "vk_prim_right" : tactic => `(tactic| first
-  | (rename_i h _; rw [h.2]; exact h.1)
-  | (rename_i h _; obtain ⟨⟨_, rfl⟩, rfl⟩ := h; rfl)
-  | (rename_i h _; obtain ⟨_, _, rfl⟩ := h; rfl))
+theorem vk_isPrim {K : CMap} {C : Codes} {CT : DCodes} {k : LK} {v v' : Value}
+    (hk : (match k with
+      | .int | .bool | .real | .str | .char | .rm | .bv _ _ | .sbv _ | .fp _ _ => true
+      | _ => false) = true) (h : VK K C k v v' CT) : IsPrim v' = true := by
+  cases k <;> simp only [Bool.false_eq_true] at hk <;> simp only [VK] at h <;>
+    first
+      | (obtain ⟨⟨_, rfl⟩, rfl⟩ := h; rfl)
+      | (obtain ⟨_, _, rfl⟩ := h; rfl)
+      | (obtain ⟨⟨_, rfl, -⟩, rfl⟩ := h; rfl)
+      | (obtain ⟨⟨_, _, rfl, -⟩, rfl⟩ := h; rfl)
+      | (obtain ⟨_, _, rfl, -⟩ := h; rfl)
 
 section
 variable {O : Oracle} {P PW : Program} {K : CMap} {C : Codes} {CT : DCodes}
@@ -136,46 +143,53 @@ theorem kA_onto (hO : O.Sound) (hTW : O.TypingWF PW)
     ∀ {A : Ty} {k : LK}, kA τ dom nm cg A = some k → ontoTy τs dk fn ky A = true →
       ∀ {env : Env} {w : Value}, sizeOf w < n → O.has_type P env w (lowTy τs M A) = true →
         ∃ x, (foK E k = true → FoV x) ∧ VK K C k x w CT
-  | .IntegerType, _, h, _, env, w, hsz, hw | .BooleanType, _, h, _, env, w, hsz, hw
-  | .RealType, _, h, _, env, w, hsz, hw | .StringType, _, h, _, env, w, hsz, hw => by
+  | .IntegerType, _, h, _, env, w, hsz, hw | .BooleanType, _, h, _, env, w, hsz, hw => by
     cases h
     simp only [lowTy] at hw
     rw [(hTW.so hO).has_type] at hw <;> try twf
     refine ⟨w, ?_⟩
     cases w <;> simp at hw
     exact ⟨fun _ => .prim rfl, by simp [VK]⟩
+  | .RealType, _, h, _, env, w, hsz, hw => by
+    cases h
+    simp only [lowTy] at hw
+    rw [(hTW.so hO).has_type] at hw <;> try twf
+    cases w <;> simp at hw
+    exact ⟨_, fun _ => .prim rfl, ⟨_, _, rfl, hw⟩, rfl⟩
+  | .StringType, _, h, _, env, w, hsz, hw => by
+    cases h
+    simp only [lowTy] at hw
+    rw [(hTW.so hO).has_type] at hw <;> try twf
+    cases w <;> simp at hw
+    exact ⟨_, fun _ => .prim rfl, ⟨_, rfl, (valid_chars_iff _).mp hw⟩, rfl⟩
   | .CharType, _, h, _, env, w, hsz, hw => by
     cases h
     simp only [lowTy] at hw
     rw [(hTW.so hO).has_type] at hw <;> try twf
     cases w <;> simp at hw
-    obtain ⟨⟨rfl, rfl⟩, -⟩ := hw
-    exact ⟨.CharV _, fun _ => .prim rfl, _, rfl, rfl⟩
+    obtain ⟨⟨rfl, rfl⟩, h⟩ := hw
+    exact ⟨.CharV _, fun _ => .prim rfl, _, rfl, rfl, by decide, h.1, by
+      rw [← pow2_eq_pow]; exact h.2⟩
   | .UnitType, _, h, _, env, w, hsz, hw => by
     cases h
     simp only [lowTy] at hw
     obtain ⟨vs, rfl, hv⟩ := (has_type_tuple hO hTW).mp hw
     cases hv
     exact ⟨.UnitV, fun _ => .prim rfl, rfl, rfl⟩
-  | .RoundingModeType, _, _, h, _, _, _, _ => by simp [ontoTy] at h
+  | .RoundingModeType, _, _, h, _, _, _, _ | .FPType _ _, _, _, h, _, _, _, _ => by
+    simp [ontoTy] at h
   | .BVType s n, _, h, _, env, w, hsz, hw => by
     simp only [kA] at h
     split at h <;> cases h
+    next h0 =>
     simp only [lowTy] at hw
     rw [(hTW.so hO).has_type] at hw <;> try twf
     cases w <;> simp at hw
-    obtain ⟨⟨rfl, rfl⟩, -⟩ := hw
+    obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := hw
+    rw [pow2_eq_pow] at h2
     cases s
-    · exact ⟨_, fun _ => .prim rfl, ⟨_, rfl⟩, rfl⟩
-    · exact ⟨.BVV true _ _, fun _ => .prim rfl, _, rfl, rfl⟩
-  | .FPType e s, _, h, _, env, w, hsz, hw => by
-    simp only [kA] at h
-    split at h <;> cases h
-    simp only [lowTy] at hw
-    rw [(hTW.so hO).has_type] at hw <;> try twf
-    cases w <;> simp at hw
-    obtain ⟨⟨rfl, rfl⟩, -⟩ := hw
-    exact ⟨.FPV e s _, fun _ => .prim rfl, _, rfl, rfl⟩
+    · exact ⟨_, fun _ => .prim rfl, ⟨_, rfl, h0, h1, h2⟩, rfl⟩
+    · exact ⟨.BVV true _ _, fun _ => .prim rfl, _, rfl, rfl, h0, h1, h2⟩
   | .TypeParameter a, _, h, hu, env, w, hsz, hw => by
     obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hu
@@ -425,21 +439,25 @@ theorem kA_right (hO : O.Sound) (hTW : O.TypingWF PW)
   | .CharType, _, h, _, _, _, _, _, _, _, hv, he
   | .RoundingModeType, _, h, _, _, _, _, _, _, _, hv, he => by
     cases h
-    exact vk_right_prim (by simp only [VK] at hv; vk_prim_right) hv he
+    exact vk_right_prim (vk_isPrim rfl hv) hv he
   | .UnitType, _, h, _, _, _, _, _, _, _, hv, he => by
     cases h
     obtain ⟨rfl, rfl⟩ := hv
     refine ⟨rfl, ?_⟩
     rename_i w _ _
-    cases w <;> simp_all [canonD, canonDs]
+    cases w <;> simp [canonD, canonDs] at he
+    rename_i vs _ _
+    cases vs with
+    | nil => rfl
+    | cons => simp [canonDs] at he
   | .BVType s w, _, h, _, _, _, _, _, _, _, hv, he => by
     simp only [kA] at h
     split at h <;> cases h
-    cases s <;> exact vk_right_prim (by simp only [VK] at hv; vk_prim_right) hv he
+    cases s <;> exact vk_right_prim (vk_isPrim rfl hv) hv he
   | .FPType _ _, _, h, _, _, _, _, _, _, _, hv, he => by
     simp only [kA] at h
     split at h <;> cases h
-    exact vk_right_prim (by simp only [VK] at hv; vk_prim_right) hv he
+    exact vk_right_prim (vk_isPrim rfl hv) hv he
   | .FunctionType As B, _, h, _, _, _, _, _, _, _, hv, he => by
     simp only [kA] at h
     obtain ⟨g, -, rfl⟩ := Option.map_eq_some_iff.mp h

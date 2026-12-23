@@ -5654,14 +5654,14 @@ def Link.instFix (L : Link) (chk : (Id → List Ty → Bool) → Id → List Ty 
 
 /-- The types of the fields of every constructor of the datatype `s` at the type arguments `tps`
 are of `ok`. -/
-def fieldsAll (R : InputRead) (s : Id) (tps : List Ty) (ok : List Ty → Bool) : Bool :=
+def ctorFieldsAll (R : InputRead) (s : Id) (tps : List Ty) (ok : List Ty → Bool) : Bool :=
   R.ctors.all fun | .Constructor c s0 _ => s0 != s || ok (fieldsAt R.ctors R.sorts s tps c)
 
 /-- The datatypes, at type arguments, that are lowered along the types of their fields, whose values in
 the query are all what a value of the input is lowered to: the types of their fields are of `ontoTy`,
 and the constructors of the datatype of the query are those of their constructors. -/
 def Link.ontoKd (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
-  L.kdOk R && L.instFix (fun dk s tps => fieldsAll R s tps (ontoTys L.τs dk (fun _ => false)
+  L.kdOk R && L.instFix (fun dk s tps => ctorFieldsAll R s tps (ontoTys L.τs dk (fun _ => false)
         (foA (L.sig R).eqSorts L.τ L.kdom L.nmE fun _ => none)) &&
     (dataOf r).all fun d => d.name != lowData L.μ s tps || d.ctors.all fun p =>
       R.ctors.any fun | .Constructor c _ _ => (match lookup_ctor R.ctors c with

@@ -41,7 +41,7 @@ theorem instFix_spec {chk : (Id → List Ty → Bool) → Id → List Ty → Boo
   simp only [Link.kdom, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
   exact ⟨_, filterFix_sub hm, rfl, he⟩
 
-theorem fieldsAll_spec {s : Id} {Us : List Ty} {ok : List Ty → Bool} (h : fieldsAll R s Us ok = true)
+theorem ctorFieldsAll_spec {s : Id} {Us : List Ty} {ok : List Ty → Bool} (h : ctorFieldsAll R s Us ok = true)
     {c : Id} {fs : List Param} (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) :
     ok (fieldsAt R.ctors R.sorts s Us c) = true := by
   simpa using List.all_eq_true.mp h _ (Inox.Simplified.lookup_ctor_mem hc).1
@@ -61,8 +61,8 @@ theorem ontoKd_spec {s : Id} {Us : List Ty} (h : L.ontoKd R r s Us = true) :
   obtain ⟨hd, h1⟩ := instFix_spec h
   simp only [Bool.and_eq_true] at h1
   refine ⟨hk, hd, fun c fs hc => ?_, fun c' d i fs' hf hn => ?_⟩
-  · have := fieldsAll_spec h1.1 hc
-    have he : L.ontoKd R r = L.instFix (fun dk s tps => fieldsAll R s tps (ontoTys L.τs dk (fun _ => false) (foA (L.sig R).eqSorts L.τ L.kdom L.nmE fun _ => none)) &&
+  · have := ctorFieldsAll_spec h1.1 hc
+    have he : L.ontoKd R r = L.instFix (fun dk s tps => ctorFieldsAll R s tps (ontoTys L.τs dk (fun _ => false) (foA (L.sig R).eqSorts L.τ L.kdom L.nmE fun _ => none)) &&
         (dataOf r).all fun d => d.name != lowData L.μ s tps || d.ctors.all fun p =>
           R.ctors.any fun | .Constructor c _ _ => (match lookup_ctor R.ctors c with
               | .Ok (.Constructor c0 s0 _) => c0 == c && s0 == s
