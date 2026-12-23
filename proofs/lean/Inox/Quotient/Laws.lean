@@ -140,6 +140,98 @@ theorem readFn_two {O : Oracle} {P : Program} {f : Id} {tps : List Ty} {tenv : L
     simp [bind_all] at h2
   · rfl
 
+section General
+variable (O : Oracle) (P : Program)
+
+/-- The equivalence `f` holds of `x` and `y`: with some fuel, its call gives `true`, or a proposition
+that holds. -/
+def EqvH (f : Id) (tps : List Ty) (x y : Value) : Prop :=
+  (∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true)) ∨
+    ∃ n t env, call O P false n f tps [] [x, y] = .Ok (.PropV t env) ∧
+      O.answer (.prop_holds P env t) = true
+
+/-- The laws of the equivalences, which may be propositions, on the representations `Rep`: with some
+fuel, `f` gives a Boolean or a proposition on any two of them, and holds (`EqvH`) of a representation
+and itself, symmetrically and transitively. -/
+structure GLaws (Rep : Id → List Ty → Value → Prop) : Prop where
+  total : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
+    ∃ n, (∃ b, call O P false n f tps [] [x, y] = .Ok (.BoolV b)) ∨
+      ∃ t env, call O P false n f tps [] [x, y] = .Ok (.PropV t env)
+  refl : ∀ c f tps x, sort_equality P c = some f → Rep f tps x → EqvH O P f tps x x
+  symm : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
+    EqvH O P f tps x y → EqvH O P f tps y x
+  trans : ∀ c f tps x y z, sort_equality P c = some f → Rep f tps x → Rep f tps y →
+    Rep f tps z → EqvH O P f tps x y → EqvH O P f tps y z → EqvH O P f tps x z
+
+/-- The equivalence `f` gives only Booleans on `x` and `y`. -/
+def BoolOn (f : Id) (tps : List Ty) (x y : Value) : Prop :=
+  ∀ n v, call O P false n f tps [] [x, y] = .Ok v → ∃ b, v = .BoolV b
+
+/-- The representations of `Rep` on which their equivalence gives only Booleans, with any other. These
+are the ones that `value_eq` compares: it is stuck on a proposition. -/
+def BoolRep (Rep : Id → List Ty → Value → Prop) (f : Id) (tps : List Ty) (x : Value) : Prop :=
+  Rep f tps x ∧ ∀ y, Rep f tps y → BoolOn O P f tps x y ∧ BoolOn O P f tps y x
+
+end General
+
+variable {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}
+
+/-- Two results of a call that don't run out of fuel are the same. -/
+theorem call_ok_det (hO : O.Sound) {f : Id} {tps : List Ty} {vs : List Value} {n m : Int}
+    {v w : Value} (h : call O P false n f tps [] vs = .Ok v) (h' : call O P false m f tps [] vs = .Ok w) :
+    v = w := by
+  rcases Int.le_total n m with hnm | hnm
+  · rcases call_mono_all hO hnm f tps [] vs with e | e
+    · rw [h] at e; cases e
+    · rw [h, h'] at e; cases e; rfl
+  · rcases call_mono_all hO hnm f tps [] vs with e | e
+    · rw [h'] at e; cases e
+    · rw [h, h'] at e; cases e; rfl
+
+theorem EqvH.bool {f : Id} {tps : List Ty} {x y : Value} (h : EqvH O P f tps x y)
+    (hb : BoolOn O P f tps x y) : ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true) := by
+  rcases h with h | ⟨n, t, env, h, -⟩
+  · exact h
+  · obtain ⟨b, hb⟩ := hb n _ h; cases hb
+
+/-- On the representations whose equivalence gives Booleans, the laws are those of `value_eq`. -/
+theorem GLaws.bool (h : GLaws O P Rep) : Laws O P (BoolRep O P Rep) where
+  total c f tps x y hc hx hy := by
+    obtain ⟨n, ⟨b, hb⟩ | ⟨t, env, he⟩⟩ := h.total c f tps x y hc hx.1 hy.1
+    · exact ⟨n, b, hb⟩
+    · obtain ⟨b, hb⟩ := (hx.2 y hy.1).1 n _ he; cases hb
+  refl c f tps x hc hx := (h.refl c f tps x hc hx.1).bool (hx.2 x hx.1).1
+  symm c f tps x y n hc hx hy e :=
+    (h.symm c f tps x y hc hx.1 hy.1 (.inl ⟨n, e⟩)).bool (hy.2 x hx.1).1
+  trans c f tps x y z n n' hc hx hy hz e e' :=
+    (h.trans c f tps x y z hc hx.1 hy.1 hz.1 (.inl ⟨n, e⟩) (.inl ⟨n', e'⟩)).bool (hx.2 z hz.1).1
+
+/-- Laws of equivalences that give Booleans are general laws. -/
+theorem Laws.glaws (hO : O.Sound) (h : Laws O P Rep) : GLaws O P Rep where
+  total c f tps x y hc hx hy := by
+    obtain ⟨n, b, hb⟩ := h.total c f tps x y hc hx hy
+    exact ⟨n, .inl ⟨b, hb⟩⟩
+  refl c f tps x hc hx := .inl (h.refl c f tps x hc hx)
+  symm c f tps x y hc hx hy e := by
+    obtain ⟨n, b, hb⟩ := h.total c f tps x y hc hx hy
+    have e' : ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true) := by
+      rcases e with e | ⟨m, t, env, e, -⟩
+      · exact e
+      · cases call_ok_det hO hb e
+    obtain ⟨m, hm⟩ := e'
+    exact .inl (h.symm c f tps x y m hc hx hy hm)
+  trans c f tps x y z hc hx hy hz e e' := by
+    have ev : ∀ {a b : Value}, Rep f tps a → Rep f tps b → EqvH O P f tps a b →
+        ∃ n, call O P false n f tps [] [a, b] = .Ok (.BoolV true) := by
+      intro a b ha hb e
+      obtain ⟨n, r, hr⟩ := h.total c f tps a b hc ha hb
+      rcases e with e | ⟨m, t, env, e, -⟩
+      · exact e
+      · cases call_ok_det hO hr e
+    obtain ⟨n, hn⟩ := ev hx hy e
+    obtain ⟨n', hn'⟩ := ev hy hz e'
+    exact .inl (h.trans c f tps x y z n n' hc hx hy hz hn hn')
+
 /-- What the solver assumes of a program with quotients: their equivalences are equivalences on
 representations `Rep`, those of the values of their types at least, and the functions of the program
 respect them. -/
@@ -163,5 +255,22 @@ theorem Laws.mono {O : Oracle} {P : Program} {Rep Rep' : Id → List Ty → Valu
   symm c f tps x y n hc hx hy := h.symm c f tps x y n hc (hR _ _ _ hx) (hR _ _ _ hy)
   trans c f tps x y z n n' hc hx hy hz :=
     h.trans c f tps x y z n n' hc (hR _ _ _ hx) (hR _ _ _ hy) (hR _ _ _ hz)
+
+/-- A program without quotients satisfies the general laws, on any representations. -/
+theorem glaws_of_noEq {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}
+    (h : ¬ HasQuotients P) : GLaws O P Rep where
+  total c f _ _ _ hc := absurd ⟨c, f, hc⟩ h
+  refl c f _ _ hc := absurd ⟨c, f, hc⟩ h
+  symm c f _ _ _ hc := absurd ⟨c, f, hc⟩ h
+  trans c f _ _ _ _ hc := absurd ⟨c, f, hc⟩ h
+
+/-- General laws on a set of representations hold on its subsets. -/
+theorem GLaws.mono {O : Oracle} {P : Program} {Rep Rep' : Id → List Ty → Value → Prop}
+    (h : GLaws O P Rep) (hR : ∀ f tps x, Rep' f tps x → Rep f tps x) : GLaws O P Rep' where
+  total c f tps x y hc hx hy := h.total c f tps x y hc (hR _ _ _ hx) (hR _ _ _ hy)
+  refl c f tps x hc hx := h.refl c f tps x hc (hR _ _ _ hx)
+  symm c f tps x y hc hx hy := h.symm c f tps x y hc (hR _ _ _ hx) (hR _ _ _ hy)
+  trans c f tps x y z hc hx hy hz :=
+    h.trans c f tps x y z hc (hR _ _ _ hx) (hR _ _ _ hy) (hR _ _ _ hz)
 
 end Inox.Quotient
