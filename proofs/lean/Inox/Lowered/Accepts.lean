@@ -78,6 +78,54 @@ inductive BitwiseOp : (Expr → Expr → Expr) → Prop
   | ashr : BitwiseOp .BVAShiftRight
   | lshr : BitwiseOp .BVLShiftRight
 
+/-- The comparisons of floating-point numbers. -/
+inductive FpCmpOp : (Expr → Expr → Expr) → FpCmp → Prop
+  | eq : FpCmpOp .FPEquals .eq
+  | lt : FpCmpOp .FPLessThan .lt
+  | gt : FpCmpOp .FPGreaterThan .gt
+  | le : FpCmpOp .FPLessEquals .le
+  | ge : FpCmpOp .FPGreaterEquals .ge
+
+/-- The tests of a floating-point number. -/
+inductive FpClsOp : (Expr → Expr) → FPClass → Prop
+  | zero : FpClsOp .FPIsZero .ZeroClass
+  | inf : FpClsOp .FPIsInfinite .InfiniteClass
+  | nan : FpClsOp .FPIsNaN .NaNClass
+  | neg : FpClsOp .FPIsNegative .NegativeClass
+  | pos : FpClsOp .FPIsPositive .PositiveClass
+  | normal : FpClsOp .FPIsNormal .NormalClass
+  | subnormal : FpClsOp .FPIsSubnormal .SubnormalClass
+
+/-- The exact operations of floating-point numbers, and the rounded ones. -/
+inductive FpUnOp : (Expr → Expr) → FpU → Prop
+  | neg : FpUnOp .FPUMinus .neg
+  | abs : FpUnOp .FPAbs .abs
+inductive FpBinOp : (Expr → Expr → Expr) → FpB → Prop
+  | min : FpBinOp .FPMin .min
+  | max : FpBinOp .FPMax .max
+inductive FpRUnOp : (Expr → Expr → Expr) → FpRU → Prop
+  | sqrt : FpRUnOp .Sqrt .sqrt
+  | round : FpRUnOp .FPRound .rti
+inductive FpRBinOp : (Expr → Expr → Expr → Expr) → FpRB → Prop
+  | add : FpRBinOp .FPAdd .add
+  | sub : FpRBinOp .FPSub .sub
+  | mul : FpRBinOp .FPMul .mul
+  | div : FpRBinOp .FPDiv .div
+
+/-- What a floating-point number is made from: the type of a number and the function that rounds it. -/
+inductive FpOf (e s : Int) : Ty → FpFn → Prop
+  | fp (e' s' : Int) : FpOf e s (.FPType e' s') (.cast e s e' s')
+  | bv (sg : Bool) (w : Int) : FpOf e s (.BVType sg w) (.ofBv sg w e s)
+  | real : FpOf e s .RealType (.ofReal e s)
+
+/-- The literals of rounding modes. -/
+inductive RmLit : Expr → Prop
+  | rne : RmLit .RoundNearestTiesToEven
+  | rna : RmLit .RoundNearestTiesToAway
+  | rtp : RmLit .RoundTowardPositive
+  | rtn : RmLit .RoundTowardNegative
+  | rtz : RmLit .RoundTowardZero
+
 /-- The key of a pair of a finite map. -/
 def pairFst : ExprPair → Expr
   | .ExprPair a _ => a
@@ -226,6 +274,41 @@ inductive WT (S : LSig) (lc : List Param → Expr → Option Id) : (Id → Optio
         kk.key = true ∧ w.key = true ∧ S.mergeOf kk w = some g ∧ S.merges g kk = true)
       (ht : WT S lc Δ t (.SetType A)) (ha : WT S lc Δ a (.MapType A B))
       (hb : WT S lc Δ b (.MapType A B)) : WT S lc Δ (.MapMerge t a b) (.MapType A B)
+  | rm {Δ e} (h : RmLit e) : WT S lc Δ e .RoundingModeType
+  | fp {Δ e s x} (h : bvBitsOk (e + s) (fp_canonical e s x) = true) :
+      WT S lc Δ (.FPLiteral e s x) (.FPType e s)
+  | fpCmp {Δ o c a b e s g} (ho : FpCmpOp o c) (sig : fpLookup S (.cmp c e s) = some g)
+      (ha : WT S lc Δ a (.FPType e s)) (hb : WT S lc Δ b (.FPType e s)) :
+      WT S lc Δ (o a b) .BooleanType
+  | fpCls {Δ o c a e s g} (ho : FpClsOp o c) (sig : fpLookup S (.cls c e s) = some g)
+      (ha : WT S lc Δ a (.FPType e s)) : WT S lc Δ (o a) .BooleanType
+  | fpUn {Δ o u a e s g} (ho : FpUnOp o u) (he : 1 ≤ e) (hs : 2 ≤ s)
+      (sig : fpLookup S (.un u e s) = some g) (ha : WT S lc Δ a (.FPType e s)) :
+      WT S lc Δ (o a) (.FPType e s)
+  | fpBin {Δ o u a b e s g} (ho : FpBinOp o u) (he : 1 ≤ e) (hs : 2 ≤ s)
+      (sig : fpLookup S (.bin u e s) = some g) (ha : WT S lc Δ a (.FPType e s))
+      (hb : WT S lc Δ b (.FPType e s)) : WT S lc Δ (o a b) (.FPType e s)
+  | fpRUn {Δ o u r a e s g} (ho : FpRUnOp o u) (he : 1 ≤ e) (hs : 2 ≤ s)
+      (sig : fpLookup S (.run u e s) = some g) (hr : WT S lc Δ r .RoundingModeType)
+      (ha : WT S lc Δ a (.FPType e s)) : WT S lc Δ (o r a) (.FPType e s)
+  | fpRBin {Δ o u r a b e s g} (ho : FpRBinOp o u) (he : 1 ≤ e) (hs : 2 ≤ s)
+      (sig : fpLookup S (.rbin u e s) = some g) (hr : WT S lc Δ r .RoundingModeType)
+      (ha : WT S lc Δ a (.FPType e s)) (hb : WT S lc Δ b (.FPType e s)) :
+      WT S lc Δ (o r a b) (.FPType e s)
+  | fpFma {Δ r a b c e s g} (he : 1 ≤ e) (hs : 2 ≤ s)
+      (sig : fpLookup S (.fma e s) = some g) (hr : WT S lc Δ r .RoundingModeType)
+      (ha : WT S lc Δ a (.FPType e s)) (hb : WT S lc Δ b (.FPType e s))
+      (hc : WT S lc Δ c (.FPType e s)) : WT S lc Δ (.FPFMA r a b c) (.FPType e s)
+  | fpCast {Δ r a e s T f g} (hf : FpOf e s T f) (he : 1 ≤ e) (hs : 2 ≤ s)
+      (sig : fpLookup S f = some g) (hr : WT S lc Δ r .RoundingModeType) (ha : WT S lc Δ a T) :
+      WT S lc Δ (.FPCast e s r a) (.FPType e s)
+  | fpBits {Δ a e s sg g} (he : 1 ≤ e) (hs : 2 ≤ s) (sig : fpLookup S (.fromBits e s) = some g)
+      (ha : WT S lc Δ a (.BVType sg (e + s))) : WT S lc Δ (.FPFromBinary e s a) (.FPType e s)
+  | fpReal {Δ a e s g} (sig : fpLookup S (.toReal e s) = some g)
+      (ha : WT S lc Δ a (.FPType e s)) : WT S lc Δ (.FPToReal a) .RealType
+  | fpBv {Δ r a e s w sg g} (he : 1 ≤ e) (hs : 2 ≤ s) (hw : 0 < w)
+      (sig : fpLookup S (.toBv sg w e s) = some g) (hr : WT S lc Δ r .RoundingModeType)
+      (ha : WT S lc Δ a (.FPType e s)) : WT S lc Δ (.FPToBV w sg r a) (.BVType sg w)
 
 /-- The variables are lowered at the kinds of their types. -/
 def CtxAt (S : LSig) (Δ : Id → Option Ty) (Γ : Id → Option (Expr × LK)) : Prop :=
@@ -598,6 +681,27 @@ theorem lowers_pairs : ∀ {ps : List ExprPair} {kk w : LK},
     obtain ⟨e', h3⟩ := hL Γ hΓ m (by omega) (.MapUpdated acc x' y')
     simp only [List.getElem_cons_zero, pairFst, pairSnd] at h1 h2
     exact ⟨e', by simp [lowerMapPairs, h1, h2, h3, atK_self]⟩
+
+theorem fpToBvDirect_some {w e s : Int} {sg : Bool} {r' a' : Expr} {g : Id} (he : 1 ≤ e) (hs : 2 ≤ s)
+    (hw : 0 < w) (h : fpLookup S (.toBv sg w e s) = some g) :
+    fpToBvDirect S w sg e s r' a' = some (.FunctionInvocation g [] [r', a'], bvK sg w) := by
+  cases sg <;> simp [fpToBvDirect, he, hs, hw, h, bvK]
+
+/-- The encoding of a conversion to bit-vectors is of the kind of the conversion. -/
+theorem lowerFpToBvEnc_kind {w e s : Int} {sg : Bool} {r' a' e' : Expr} {k : LK}
+    (h : lowerFpToBvEnc S w sg e s r' a' = some (e', k)) : k = bvK sg w := by
+  simp only [lowerFpToBvEnc] at h
+  split at h
+  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
+      Prod.mk.injEq, Prod.exists] at h
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hd, _, rfl⟩ := h
+    unfold fpToBvDirect at hd
+    split at hd
+    · split at hd
+      · split at hd <;> (cases hd; simp_all [bvK])
+      · cases hd
+    · cases hd
+  · cases h
 
 theorem mapM_some {α β : Type} {f : α → Option β} : ∀ {l : List α}, (∀ a ∈ l, ∃ b, f a = some b) →
     ∃ l', l.mapM f = some l'
@@ -1054,5 +1158,92 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
         simp [atK, Sub, sub_refl]
       simp only [lowerStep, ha, hb, hc, h1, h2, h3, h4, e1, e2, Bool.and_self, ite_true, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
       exact out_self _ _ (by simp) (by simp)⟩
+  | rm h =>
+    refine .of (by cases h <;> rfl) fun k' hk => ?_
+    cases hk; cases h <;> exact .leaf fun _ _ => rfl
+  | fp h =>
+    refine .of rfl fun k' hk => ?_
+    cases hk; exact .leaf fun _ _ => by simp only [lowerStep, h, ite_true]; rfl
+  | fpCmp ho sig _ _ iha ihb =>
+    refine .of (by cases ho <;> rfl) fun k' hk => ?_
+    cases hk
+    refine (iha _ rfl).1.bin (ihb _ rfl).1 fun Γ m a' b' ha hb => ?_
+    cases ho <;> simp [lowerStep, ha, hb, atK_self, sig, shaped, bitsOf]
+  | fpCls ho sig _ iha =>
+    refine .of (by cases ho <;> rfl) fun k' hk => ?_
+    cases hk
+    refine (iha _ rfl).1.un fun Γ m a' ha => ?_
+    cases ho <;> simp [lowerStep, ha, sig, shaped, bitsOf]
+  | fpUn ho he hs sig _ iha =>
+    refine .of (by cases ho <;> rfl) fun k' hk => ?_
+    cases hk
+    refine (iha _ rfl).1.un fun Γ m a' ha => ?_
+    cases ho <;> simp [lowerStep, ha, he, hs, sig, shaped, bitsOf]
+  | fpBin ho he hs sig _ _ iha ihb =>
+    refine .of (by cases ho <;> rfl) fun k' hk => ?_
+    cases hk
+    refine (iha _ rfl).1.bin (ihb _ rfl).1 fun Γ m a' b' ha hb => ?_
+    cases ho <;> simp [lowerStep, ha, hb, he, hs, atK_self, sig, shaped, bitsOf]
+  | fpRUn ho he hs sig _ _ iha ihb =>
+    refine .of (by cases ho <;> rfl) fun k' hk => ?_
+    cases hk
+    refine (iha _ rfl).1.bin (ihb _ rfl).1 fun Γ m a' b' ha hb => ?_
+    cases ho <;> simp [lowerStep, ha, hb, he, hs, atK_self, sig, shaped, bitsOf]
+  | fpRBin ho he hs sig _ _ _ ihr iha ihb =>
+    refine .of (by cases ho <;> rfl) fun k' hk => ?_
+    cases hk
+    refine (ihr _ rfl).1.ter (iha _ rfl).1 (ihb _ rfl).1 fun Γ m r' a' b' hr ha hb => ?_
+    cases ho <;> simp [lowerStep, hr, ha, hb, he, hs, atK_self, sig, shaped, bitsOf]
+  | fpFma he hs sig _ _ _ _ ihr iha ihb ihc =>
+    refine .of rfl fun k' hk => ?_
+    cases hk
+    obtain ⟨N, hr⟩ := (ihr _ rfl).1
+    obtain ⟨M, ha⟩ := (iha _ rfl).1
+    obtain ⟨L, hb⟩ := (ihb _ rfl).1
+    obtain ⟨K, hc⟩ := (ihc _ rfl).1
+    refine .step (N + M + L + K) fun Γ hΓ m hm => ?_
+    obtain ⟨r', hr⟩ := hr Γ hΓ m (by omega)
+    obtain ⟨a', ha⟩ := ha Γ hΓ m (by omega)
+    obtain ⟨b', hb⟩ := hb Γ hΓ m (by omega)
+    obtain ⟨c', hc⟩ := hc Γ hΓ m (by omega)
+    simp [lowerStep, hr, ha, hb, hc, he, hs, atK_self, sig, shaped, bitsOf]
+  | fpCast hf he hs sig _ _ ihr iha =>
+    refine .of rfl fun k' hk => ?_
+    cases hk
+    cases hf with
+    | fp e' s' =>
+      exact (ihr _ rfl).1.bin (iha _ rfl).1 fun Γ m r' a' hr ha => by
+        simp [lowerStep, hr, ha, he, hs, atK_self, sig, shaped, bitsOf]
+    | real =>
+      exact (ihr _ rfl).1.bin (iha _ rfl).1 fun Γ m r' a' hr ha => by
+        simp [lowerStep, hr, ha, he, hs, atK_self, sig, shaped, bitsOf]
+    | bv sg w =>
+      refine (ihr _ rfl).1.bin (iha _ (kindAt_bv _ _)).1 fun Γ m r' a' hr ha => ?_
+      cases sg <;> simp [lowerStep, hr, ha, bvK, he, hs, atK_self, sig, shaped, bitsOf]
+  | @fpBits _ _ _ _ sg _ he hs sig _ iha =>
+    refine .of rfl fun k' hk => ?_
+    cases hk
+    refine (iha _ (kindAt_bv _ _)).1.un fun Γ m a' ha => ?_
+    cases sg <;> simp [lowerStep, ha, bvK, he, hs, sig, shaped, bitsOf]
+  | fpReal sig _ iha =>
+    refine .of rfl fun k' hk => ?_
+    cases hk
+    exact (iha _ rfl).1.un fun Γ m a' ha => by simp [lowerStep, ha, sig, shaped, bitsOf]
+  | @fpBv Δ r a e s w sg g he hs hw sig _ _ ihr iha =>
+    refine .of rfl fun k' hk => ?_
+    rw [kindAt_bv] at hk; cases hk
+    refine (ihr _ rfl).1.bin (iha _ rfl).1 fun Γ m r' a' hr ha => ?_
+    have : ∃ e', lowerStep S lc (lower S lc m) Γ (.FPToBV w sg r a) = some (e', bvK sg w) := by
+      simp only [lowerStep, hr, ha, atK_self, Option.bind_eq_bind, Option.bind_some,
+        fpToBvDirect_some he hs hw sig]
+      split
+      · next res hres =>
+        obtain ⟨e', k⟩ := res
+        split at hres
+        · exact ⟨e', by rw [lowerFpToBvEnc_kind hres]⟩
+        · cases hres
+      · exact ⟨_, rfl⟩
+    obtain ⟨e', h⟩ := this
+    exact ⟨e', by rw [h]; exact out_self _ _ (bvK_ne _ _).1 (bvK_ne _ _).2⟩
 
 end Inox.Lowered
