@@ -27,6 +27,7 @@ import Inox.Lowered.TypingOf
 import Inox.Lowered.PropAssumes
 import Inox.Joined.SetGuard
 import Inox.Joined.StepTypes
+import Inox.Joined.InlineCalls
 
 namespace Inox.Joined
 
@@ -4279,8 +4280,9 @@ def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
       (stepsApplyXC R.ctors R.sorts R.funs R.extEq R.total R.stepTy R.ctx R.facts ss q).getD q
     | none => q)
 
-/-- The constraints after their simplifications. -/
-def InputRead.final (R : InputRead) : List Expr := R.query.map R.finalOf
+/-- The constraints after their simplifications, with the bodies of the calls of propositions at type
+parameters in their places (`inlineCalls`). -/
+def InputRead.final (R : InputRead) : List Expr := R.query.map fun q => inlineCalls R.funs (R.finalOf q)
 
 theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (hTW : O.TypingWF R.program) (q : Expr) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.finalOf q) := by

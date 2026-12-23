@@ -13760,8 +13760,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       intro e he
       obtain ⟨e0, he0, hfe⟩ := List.mem_map.mp he
       obtain ⟨n1, hn1⟩ := hsol e0 he0
-      have := finalOf_refines hO R hTW e0 _ _ _ (hfacts' n1) (ctx_hold hO hTW hvsO hbs) hn1
-      rwa [hfe] at this
+      obtain ⟨n2, hn2⟩ := finalOf_refines hO R hTW e0 _ _ _ (hfacts' n1) (ctx_hold hO hTW hvsO hbs) hn1
+      rw [← hfe]
+      exact inlineCalls_truth hO _hRsp hTW _ hn2
     have hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R)
         (invLowFn R r L0) L.μ := by
       have ht := htyped
