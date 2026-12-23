@@ -84,7 +84,7 @@ variable {O : Oracle} {P : Program} {W : List (Id × List Ty)}
 
 /-- Values of the types `Ts`, flat ones of the instances `W`, are arguments of the types of the
 parameters where these resolve to `Ts`. -/
-theorem typedArgs_of_has (hW : ∀ p ∈ W, flatInst P W p = true) (hO : O.Sound) (hT : O.TypingWF P)
+theorem typedArgs_of_has (hW : flatAll P W = true) (hO : O.Sound) (hT : O.TypingWF P)
     {f g : Id} {tparams params : List Id} {pts : List Ty} {ret : Ty} {body : Expr}
     (hl : lookup_fun (Inox.Quotient.funs P) f = .Ok (.FunDef g tparams params pts ret body))
     {tps : List Ty} {tenv : List TypeBinding} {Ts : List Ty}
@@ -92,7 +92,6 @@ theorem typedArgs_of_has (hW : ∀ p ∈ W, flatInst P W p = true) (hO : O.Sound
     (hf : ∀ U ∈ Ts, InstTy P W U) (hs : simpleA Ts = true) {vs : List Value} {bs : List Binding}
     (hbs : bind_all params vs = .Ok bs) (hn : vs.length = Ts.length)
     (hv : ∀ p ∈ vs.zip Ts, HasE O P p.2 p.1) : TypedArgs O P f tps tenv vs := by
-  have hD := detSorts_flat hW
   subst hTs
   cases P with
   | Program fs cs ss is eqm ft =>
@@ -106,7 +105,7 @@ theorem typedArgs_of_has (hW : ∀ p ∈ W, flatInst P W p = true) (hO : O.Sound
   have h1 := hv _ hz
   have h2 := hf _ (List.of_mem_zip hz).2
   have h3 := Inox.Quotient.simpleA_mem hs _ (List.of_mem_zip hz).2
-  have h := hasE_closed hT hO hD.fields hD.inv h1 h2.1 (stored_flat hO h1 h2.2)
+  have h := flat_closed hW hT hO h1 h2
   rw [hr] at h h3
   exact h.inv hT.rhs_sq (sq_equivalence.symm (sq_closed h3))
 

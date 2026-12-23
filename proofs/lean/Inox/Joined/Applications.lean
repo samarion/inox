@@ -6174,12 +6174,16 @@ theorem bind_lookup_typedF {Q : Value → Ty → Prop} (f : Id → Ty → Ty) (p
 /-- The refinements of the fields of Logos, which the input gives the fields that they are
 lowered from, are of the predicates of those fields at the type arguments of the instance that is
 lowered (`RefCtors`, and `RefCtorsA` for the datatypes of `kd` and of `kf`), and the wrappers of type
-parameters have no refinements. -/
-def typedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  refCtorsCheck R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) (invLowFn R r L) L.μ &&
-    (refCtorsACheck R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R) (invLowFnA R r L) L.kd &&
-      refCtorsACheck R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R) (invLowFnA R r L) L.kf) &&
+parameters have no refinements. The functions `I` and `IA` hold of the values of the sorts of the input. -/
+def typedCheckW (I IA : Id → Option Id) (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  refCtorsCheck R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) I L.μ &&
+    (refCtorsACheck R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R) IA L.kd &&
+      refCtorsACheck R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R) IA L.kf) &&
     L.τ.all fun (_, c) => (L.refinements R).all (·.1 != c)
+
+/-- `typedCheckW` with the functions that the invariants of the input are lowered to. -/
+def typedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L
 
 theorem forall₂_mapP {P : Value → Ty → Prop} (g : Id → Value) : ∀ {Γ : List (Id × Ty)},
     (∀ p ∈ Γ, P (g p.1) p.2) → List.Forall₂ P ((Γ.map Prod.fst).map g) (Γ.map Prod.snd)
@@ -9634,9 +9638,9 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           exact tup_hasV hT hf (tup_dflt hT)
 /-- The values of the variables of the query are of their types in the program of Logos. -/
 theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr → Bool} {L0 L : Link}
-    {bs : List Binding} {AW AWg : List (Id × Value)} {sk : Id → Int} (hO : O.Sound) (hTW : O.TypingWF R.program)
+    {bs : List Binding} {AW AWg : List (Id × Value)} {sk : Id → Int} {I IA : Id → Option Id} (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0))
-    (htyped : typedCheck R r L0 = true) {Γq : List (Id × Ty)}
+    (htyped : typedCheckW I IA R r L0 = true) {Γq : List (Id × Ty)}
     (hlink : linkCheckOn Γq qOk R r L = true)
     (hLc : (L0.sig R).ctors = (L.sig R).ctors) (hLrefs : L0.refinements R = L.refinements R)
     (hLμ : L0.μ = L.μ) (hLτ : L0.τ = L.τ) (_hLτs : L0.τs = L.τs) (_hLed : L0.ds R = L.ds R)
@@ -9666,24 +9670,24 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
     (hDH : DataHas cd (CodeTy O R L) (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L)
       R.ctors R.sorts L.τ L.τs L.μ (L.ds R))
     (hC : Ctors R.program (linkProgram R r L0) (L.sig R))
-    (hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) (invLowFn R r L0) L.μ)
+    (hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) I L.μ)
     (hIL : InvLow cd O R.program (programWithR (dataOf r) (L.refinements R) r.equations
       (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (L.sig R).ctors
-      (invLowFn R r L0))
+      I)
     (hILR : InvLowR rep cd O R.program (programWithR (dataOf r) (L.refinements R) r.equations
       (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (L.sig R).ctors
-      (invLowFn R r L0))
+      I)
     (hfkT : ∀ x T k v, R.vars.lookup x = some T → L.fk R T = some k → lookup_var bs x = .Ok v →
       TCV O R.program (erase T) v)
     (hDo : DataOk (dataOf r)) (hFo : FoData (dataOf r))
     (hILA : L.kdOk R = true → InvLowA O R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ L.kdom
       (OfTy R.ctors R.sorts) R.program
       (programWithR (dataOf r) (L.refinements R) r.equations
-        (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (invLowFnA R r L0))
+        (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) IA)
     (hILF : L.kfOk R = true → InvLowA O R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ L.kfdom
       (fun A v => TCV O R.program (erase A) v) R.program
       (programWithR (dataOf r) (L.refinements R) r.equations
-        (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (invLowFnA R r L0))
+        (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) IA)
     (hnd' : (List.map Prod.fst (L.wkeys R)).Nodup)
     (hAWty : ∀ p ∈ AW, ∃ T, (p.1, T) ∈ L.wkeys R ∧ AWitV O R.program p.2 T)
     (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW) :
@@ -9700,7 +9704,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
     -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, htdc⟩ := hlink
 
   have ht := htyped
-  simp only [typedCheck, Bool.and_eq_true, List.all_eq_true] at ht
+  simp only [typedCheckW, Bool.and_eq_true, List.all_eq_true] at ht
   obtain ⟨⟨hrc, ⟨hrcA, hrcF⟩⟩, hwr⟩ := ht
   rw [hLc, hLrefs, hLμ] at hrc
   rw [hLc, hLrefs, hLkd] at hrcA
