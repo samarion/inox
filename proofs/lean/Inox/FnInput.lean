@@ -160,17 +160,13 @@ theorem fnTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {o
           (fnTyCheck_sound h n (by simp at hn ⊢; omega) hc.2)
       · cases hc
 
-/-- `FnsData` at a signature with more elements. -/
-theorem _root_.Inox.Encoded.FnsData.move {S : Sig} {ek : Nat → Kind}
+/-- `FoFnsTy` at a signature with more elements. -/
+theorem _root_.Inox.Encoded.FoFnsTy.move {S : Sig} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     (hX : S.Extends ek fa ta qt)
-    {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
-    {D : Id → List Ty → Kind → Prop} {t : Ty} {k : Kind} (h : FnsData S N Te ok G D t k) :
-    FnsData (S.withElems ek fa ta qt) N Te ok G D t k := by
-  induction h with
-  | fns h => exact .fns (h.move hX)
-  | sort h => exact .sort h
-  | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
+    {N : Names} {A : Id → Bool} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
+    {t : Ty} {k : Kind} (h : FoFnsTy S N A Te ok G t k) :
+    FoFnsTy (S.withElems ek fa ta qt) N A Te ok G t k := ⟨h.1.move hX, h.2⟩
 
 theorem _root_.Inox.Encoded.FieldsEnc.mono_field {N : Names} {pred : Kind → Id → Expr → Expr → Prop}
     {field field' : Ty → Kind → Prop} {tps : List Id} {args : List Ty} {ps ps' : List Param}
@@ -180,41 +176,51 @@ theorem _root_.Inox.Encoded.FieldsEnc.mono_field {N : Names} {pred : Kind → Id
   | nil => exact .nil
   | cons h hf' _ ih => exact .cons h (hf _ _ hf') ih
 
-/-- `FnSorts` at a signature with more elements. -/
-theorem _root_.Inox.Encoded.FnSorts.move {O : Oracle} {Ps P : Program} {S : Sig} {ek : Nat → Kind}
+/-- `DataSorts` at a signature with more elements. -/
+theorem _root_.Inox.Encoded.DataSorts.move {O : Oracle} {Ps P : Program} {S : Sig} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-    (hX : S.Extends ek fa ta qt)
-    {N : Names} {A : Id → Bool} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
-    {D : Id → List Ty → Kind → Prop} (h : FnSorts O Ps P S N A Te ok G D) :
-    FnSorts O Ps P (S.withElems ek fa ta qt) N A Te ok G D := by
+    {N : Names} {B B' : Ty → Kind → Prop} (hB : ∀ t k, B t k → B' t k)
+    {D : Id → List Ty → Kind → Prop} (h : DataSorts O Ps P S N B D) :
+    DataSorts O Ps P (S.withElems ek fa ta qt) N B' D := by
   intro s args k hd
   obtain ⟨h1, h2, h3, tps, hE⟩ := h s args k hd
   refine ⟨h1, h2, h3, tps, ⟨hE.len, hE.noBag, hE.kind, hE.sortS, hE.sortP, fun c ps hc => ?_, hE.ctorP⟩⟩
   obtain ⟨ps', ks, e1, e2, e3⟩ := hE.ctorS c ps hc
-  exact ⟨ps', ks, e1, e2, e3.mono_field fun T k h => ⟨h.1.move hX, h.2⟩⟩
+  exact ⟨ps', ks, e1, e2, e3.mono_field fun T k h => ⟨h.1.mono hB, h.2⟩⟩
 
-theorem fnDataCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {own : List Nat}
-    {G : List (Ty × Kind)} {F : List (Id × List Ty × Kind)} {ok : Nat → Prop} (h : ∀ i ∈ own, ok i) :
-    ∀ (n : Nat) {t : Ty} {k : Kind}, sizeOf t < n → fnDataCheck N S T0 Te own G F t k = true →
-      FnsData S.sig N (TeOf Te) (fun A => ∀ i, TeOf Te i A → ok i)
-        (fun t k => (atTy T0 Te t, k) ∈ G) (fun s args k => (s, args, k) ∈ F) t k
+theorem dataCheck_sound {base : Ty → Kind → Bool} {B : Ty → Kind → Prop}
+    (h : ∀ t k, base t k = true → B t k) {F : List (Id × List Ty × Kind)} :
+    ∀ (n : Nat) {t : Ty} {k : Kind}, sizeOf t < n → dataCheck base F t k = true →
+      DataTy B (fun s args k => (s, args, k) ∈ F) t k
   | 0, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
   | n + 1, t, k, hn, hc => by
-    rw [fnDataCheck.eq_def] at hc
+    rw [dataCheck.eq_def] at hc
     simp only [Bool.or_eq_true] at hc
     rcases hc with hc | hc
-    · exact .fns (fnTyCheck_sound h _ (Nat.lt_succ_self _) hc)
+    · exact .base (h _ _ hc)
     · split at hc
-      · obtain ⟨⟨s', args', k'⟩, hm, hr⟩ := List.any_eq_true.1 hc
-        simp only [Bool.and_eq_true, beq_iff_eq] at hr
-        obtain ⟨⟨rfl, ha⟩, hk⟩ := hr
+      · simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨⟨s', args', k'⟩, hm, ⟨rfl, ha⟩, hk⟩ := hc
         cases tysEq_eq ha
         cases kindEq_eq hk
         exact .sort hm
       · simp only [Bool.and_eq_true] at hc
-        exact .tupleCons (fnDataCheck_sound h n (by simp at hn; omega) hc.1)
-          (fnDataCheck_sound h n (by simp at hn ⊢; omega) hc.2)
+        exact .tupleCons (dataCheck_sound h n (by simp at hn; omega) hc.1)
+          (dataCheck_sound h n (by simp at hn ⊢; omega) hc.2)
       · cases hc
+
+/-- Whether the type `t` of the kind `k` is of `fnTyCheck`, of a kind of `argFo` for the sorts `A`. -/
+def foFnTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
+    (G : List (Ty × Kind)) (A : Id → Bool) (t : Ty) (k : Kind) : Bool :=
+  fnTyCheck N S T0 Te own G t k && argFo A k
+
+theorem foFnTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {own : List Nat}
+    {G : List (Ty × Kind)} {A : Id → Bool} {ok : Nat → Prop} (h : ∀ i ∈ own, ok i) (t : Ty) (k : Kind)
+    (hc : foFnTyCheck N S T0 Te own G A t k = true) :
+    FoFnsTy S.sig N A (TeOf Te) (fun A => ∀ i, TeOf Te i A → ok i)
+      (fun t k => (atTy T0 Te t, k) ∈ G) t k := by
+  simp only [foFnTyCheck, Bool.and_eq_true] at hc
+  exact ⟨fnTyCheck_sound h _ (Nat.lt_succ_self _) hc.1, hc.2⟩
 
 /-- A type of functions of a coverage, in environments that make the types of elements theirs. -/
 def Coverage.FnsAt (C : Coverage) (O : Oracle) (T0 : Nat → Ty) (S : Sig) (t : Ty) (k : Kind) : Prop :=
@@ -257,7 +263,8 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (hq : ∀ i, (C.sig.sig.withElems ek fa ta qt).quant i = true →
       foKind A ((C.sig.sig.withElems ek fa ta qt).elemKind i) = true)
     (hpk : foKind A (C.sig.sig.withElems ek fa ta qt).paramKind = true)
-    (hak : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → argFo A k = true)
+    (hak : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → dataCheck
+      (foFnTyCheck C.names C.sig (elemTy C.elems) L C.own C.fnKinds A) C.fnSorts t k = true)
     (hna : (C.sig.sig.withElems ek fa ta qt).asms = false ∨
       Inox.AsmConverse.ftOf Ps = .TotalFunctions)
     (ha : ∀ t k, C.FnsAt O T0 (C.sig.sig.withElems ek fa ta qt) t k →
@@ -272,9 +279,10 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   rintro Te k t t' ⟨L, hm, rfl⟩ tys tys' hT
   have h := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2.2).1 _ hm
   simp only [Bool.and_eq_true, Bool.or_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨htot, he1⟩, he2⟩, hrf⟩, hre⟩, hty⟩ := h
+  obtain ⟨⟨⟨⟨⟨htot, he1⟩, he2⟩, hrf⟩, hre⟩, -⟩ := h
   cases tyEq_eq he2
-  have hFD := (fnDataCheck_sound how _ (Nat.lt_succ_self _) hty).move hX
+  have hFD := (dataCheck_sound (foFnTyCheck_sound how) _ (Nat.lt_succ_self _) (hak _ _ _ _ hm)).mono
+    fun _ _ h => h.move hX
   have hO := hB.sound
   have hSo : (C.sig.sig.withElems ek fa ta qt).Ok := sigOk_sound hC.1
   -- the encoded program admits the encodings of the functions of the types of functions of a
@@ -297,7 +305,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
       rw [atTy_eq hO hr hT' hf]
       exact hg
     · exact fnTy_erase hB.toBaseCore hT hf he
-  have e := fnsData_erase hB.toBaseCore hT
+  have e := data_erase hO (fun _ _ h => fnTy_erase hB.toBaseCore hT h.1)
     (fun s args k hd => ⟨(hD s args k hd).2.2.1 tys, (hD s args k hd).1⟩) hFD (tyEq_eq he1)
   refine below_fwd hB hRs hR hT e fun n => ?_
   have ha' := fun ks k f f' (hr : Rel O P C.names R E T0 (C.sig.sig.withElems ek fa ta qt) (.fn ks k) f f') =>
@@ -309,7 +317,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     exact data_below hB hR.oracle hK hSo hFn htot (ftOf_same hs) hna hfo hq hpk hFn.2.2.2 hs he ha'
       hT (hp L tys tys' hT) (hadm (hT0 _ _ _ _ hm) (List.all_eq_true.1 hrf) hT)
       (fun s args k hd => (hno s args k hd).elim) (fun s args k hd => (hno s args k hd).elim) hFD
-      (tyEq_eq he1) (hak _ _ _ _ hm)
+      (tyEq_eq he1)
   · obtain ⟨hTe, hTe0⟩ := hTe hF
     have hre : ∀ p ∈ C.elems, tyEq p.2 p.2 = true := by
       rcases hre with hre | hre
@@ -317,8 +325,8 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
       · exact List.all_eq_true.1 hre
     exact fnsData_below hB hR.oracle hK hSo hFn htot (ftOf_same hs) hna hfo hq hpk hFn.2.2.2 hs he ha'
       hTe (hp C.elems [] [] hTe) (hadm hTe0 hre hTe) hD
-      hT (hp L tys tys' hT) (hadm (hT0 _ _ _ _ hm) (List.all_eq_true.1 hrf) hT) hFD (tyEq_eq he1)
-      (hak _ _ _ _ hm) n
+      hT (hp L tys tys' hT) (hadm (hT0 _ _ _ _ hm) (List.all_eq_true.1 hrf) hT) hFD
+      (tyEq_eq he1) n
 
 theorem litKind_sound {u : Ty} {k : Kind} (h : litKind u k = true) {b : Expr} {w : Value} {k' : Kind}
     (hb : constVal b = some (w, k')) (hu : u = constTy b) : k = k' := by
@@ -394,56 +402,47 @@ theorem Coverage.admits {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
 /-- Whether the fields `ps` of a constructor in the input, `ps'` in the encoded input, of a sort of the
 type parameters `tps` at the type arguments `args`, of the kinds `ks`, are of types without refinements
 whose encodings are the types of the fields of the encoding, and which are, at these arguments, of
-`fnDataCheck` without refinements, of kinds of `argFo` for the sorts `A`. -/
-def fnFieldsCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
-    (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) (A : Id → Bool) (tps : List Id)
+types without refinements that `data` accepts. -/
+def dataFieldsCheck (N : Names) (data : Ty → Kind → Bool) (tps : List Id)
     (args : List Ty) : List Param → List Param → List Kind → Bool
   | [], [], [] => true
   | .Param _ T :: ps, .Param _ U :: ps', k :: ks =>
-    tyEq (erase T) T && tyEq U (encTy N T) && fnDataCheck N S T0 Te own G F (fieldAt tps args T) k &&
-      tyEq (erase (fieldAt tps args T)) (fieldAt tps args T) && argFo A k &&
-      fnFieldsCheck N S T0 Te own G F A tps args ps ps' ks
+    tyEq (erase T) T && tyEq U (encTy N T) && data (fieldAt tps args T) k &&
+      tyEq (erase (fieldAt tps args T)) (fieldAt tps args T) && dataFieldsCheck N data tps args ps ps' ks
   | _, _, _ => false
 
-theorem fnFieldsCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {own : List Nat}
-    {G : List (Ty × Kind)} {F : List (Id × List Ty × Kind)} {A : Id → Bool} {tps : List Id}
-    {args : List Ty} {ok : Nat → Prop} (how : ∀ i ∈ own, ok i) :
-    ∀ {ps ps' : List Param} {ks : List Kind}, fnFieldsCheck N S T0 Te own G F A tps args ps ps' ks = true →
-      FieldsEnc N (fun _ _ _ _ => False) (fun T k =>
-        FnsData S.sig N (TeOf Te) (fun A => ∀ i, TeOf Te i A → ok i)
-          (fun t k => (atTy T0 Te t, k) ∈ G) (fun s args k => (s, args, k) ∈ F) T k ∧
-        erase T = T ∧ argFo A k = true) tps args ps ps' ks
+theorem dataFieldsCheck_sound {N : Names} {data : Ty → Kind → Bool} {D : Ty → Kind → Prop} {tps : List Id}
+    {args : List Ty} (h0 : ∀ t k, data t k = true → D t k) :
+    ∀ {ps ps' : List Param} {ks : List Kind}, dataFieldsCheck N data tps args ps ps' ks = true →
+      FieldsEnc N (fun _ _ _ _ => False) (fun T k => D T k ∧ erase T = T) tps args ps ps' ks
   | [], [], [], _ => .nil
   | .Param _ T :: ps, .Param _ U :: ps', k :: ks, h => by
-    simp only [fnFieldsCheck, Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h
+    simp only [dataFieldsCheck, Bool.and_eq_true] at h
+    obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
     cases tyEq_eq h2
-    exact .cons (.base (tyEq_eq h1))
-      ⟨fnDataCheck_sound how _ (Nat.lt_succ_self _) h3, tyEq_eq h4, h5⟩ (fnFieldsCheck_sound how h6)
+    exact .cons (.base (tyEq_eq h1)) ⟨h0 _ _ h3, tyEq_eq h4⟩ (dataFieldsCheck_sound h0 h5)
   | [], _ :: _, _, h | [], [], _ :: _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by
-    simp [fnFieldsCheck] at h
+    simp [dataFieldsCheck] at h
 
-/-- Whether the sorts `F` at type arguments, whose fields may hold functions, are as `FnSorts` takes
+/-- Whether the sorts `F` at type arguments, whose fields may hold functions, are as `DataSorts` takes
 them: at closed type arguments without refinements and bags, of kinds of these sorts, without
-invariants, defined by `P` as the encodings of those of `Ps` (`sortDefCheck`), with fields of
-`fnFieldsCheck`. -/
-def fnSortsCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
-    (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) (A : Id → Bool) (Ps P : Program) : Bool :=
+invariants, defined by `P` as the encodings of those of `Ps` (`sortDefCheck`), with fields of types that
+`base` accepts, and of these sorts (`dataFieldsCheck`). -/
+def dataSortsCheck (N : Names) (S : CSig) (base : Ty → Kind → Bool) (F : List (Id × List Ty × Kind))
+    (Ps P : Program) : Bool :=
   F.all fun (s, args, k) => tysEq (erase_all args) args && noBags N args && kindOfSort s k &&
     (S.invs.lookup s).isNone && closedTys args &&
     match sortDefCheck Ps P none s with
     | some (tps, ctors) => args.length == tps.length && ctors.all fun (c, ps, ps') =>
         match ctorKinds S c s args k with
-        | some ks => fnFieldsCheck N S T0 Te own G F A tps args ps ps' ks
+        | some ks => dataFieldsCheck N (dataCheck base F) tps args ps ps' ks
         | none => false
     | none => false
 
-theorem fnSortsCheck_sound {O : Oracle} (hO : O.Sound) {N : Names} {S : CSig} {T0 : Nat → Ty}
-    {Te : Types} {own : List Nat} {G : List (Ty × Kind)} {F : List (Id × List Ty × Kind)}
-    {A : Id → Bool} {Ps P : Program} {ok : Nat → Prop} (how : ∀ i ∈ own, ok i)
-    (h : fnSortsCheck N S T0 Te own G F A Ps P = true) :
-    FnSorts O Ps P S.sig N A (TeOf Te) (fun A => ∀ i, TeOf Te i A → ok i)
-      (fun t k => (atTy T0 Te t, k) ∈ G) (fun s args k => (s, args, k) ∈ F) := by
+theorem dataSortsCheck_sound {O : Oracle} (hO : O.Sound) {N : Names} {S : CSig} {base : Ty → Kind → Bool}
+    {B : Ty → Kind → Prop} {F : List (Id × List Ty × Kind)} {Ps P : Program}
+    (h0 : ∀ t k, base t k = true → B t k) (h : dataSortsCheck N S base F Ps P = true) :
+    DataSorts O Ps P S.sig N B (fun s args k => (s, args, k) ∈ F) := by
   intro s args k hF
   have h := List.all_eq_true.1 h _ hF
   simp only [Bool.and_eq_true] at h
@@ -469,7 +468,12 @@ theorem fnSortsCheck_sound {O : Oracle} (hO : O.Sound) {N : Names} {S : CSig} {T
     have := hcs _ hm
     split at this
     · next ks hk =>
-      exact ⟨ps', ks, hd', ctorKinds_sound hk, fnFieldsCheck_sound how this⟩
+      exact ⟨ps', ks, hd', ctorKinds_sound hk, dataFieldsCheck_sound (fun _ _ h => dataCheck_sound h0 _ (Nat.lt_succ_self _) h) this⟩
     · cases this
+
+/-- Whether the sorts `F` at type arguments are as `FnSorts` takes them. -/
+def fnSortsCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
+    (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) (A : Id → Bool) (Ps P : Program) : Bool :=
+  dataSortsCheck N S (foFnTyCheck N S T0 Te own G A) F Ps P
 
 end Inox.Input

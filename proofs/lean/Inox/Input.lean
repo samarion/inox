@@ -538,19 +538,24 @@ def fnTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List 
     | _, _ => false
 termination_by t => sizeOf t
 
-/-- Whether a quantifier may range over the values of the type `t`, of the kind `k`, that may hold
-functions in the fields of the sorts `F` at type arguments, of the kinds of `F`, and in tuples of such
-types, besides those of `fnTyCheck` (`FnsData`). -/
-def fnDataCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
-    (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Ty → Kind → Bool
+/-- Whether the type `t` of the kind `k` is one that `base` accepts, one of the sorts `F` at type
+arguments, of the kinds of `F`, or a tuple of such types (`Inox.Encoded.DataTy`). -/
+def dataCheck (base : Ty → Kind → Bool) (F : List (Id × List Ty × Kind)) : Ty → Kind → Bool
   | t, k =>
-    fnTyCheck N S T0 Te own G t k ||
+    base t k ||
     match t, k with
     | .ADTType s args, k => F.any fun r => r.1 == s && tysEq r.2.1 args && kindEq r.2.2 k
     | .TupleType (t :: ts), .tuple (k :: ks) =>
-      fnDataCheck N S T0 Te own G F t k && fnDataCheck N S T0 Te own G F (.TupleType ts) (.tuple ks)
+      dataCheck base F t k && dataCheck base F (.TupleType ts) (.tuple ks)
     | _, _ => false
 termination_by t => sizeOf t
+
+/-- Whether a quantifier may range over the values of the type `t`, of the kind `k`, that may hold
+functions in the fields of the sorts `F` at type arguments, of the kinds of `F`, and in tuples of such
+types, besides those of `fnTyCheck`. -/
+def fnDataCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
+    (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Ty → Kind → Bool :=
+  dataCheck (fnTyCheck N S T0 Te own G) F
 
 /-- Whether the kind of the results `u` of functions is that of a literal, where `u` is the type of
 one. -/

@@ -155,7 +155,7 @@ def fnsCheck (P0 : Program) (C : Coverage) (g : List (Id × Kind) → Expr → K
     (lams : List (List Param × Expr)) (es : List LamEntry) : Bool :=
   capLamsCheck P0 C.names C.sig C.elems g lams C.fnKinds es && fnKindsIbCheck C.names C.fnKinds &&
     fnKindsAdmitCheck C C.elems && fnsForwardCheck C && C.sig.sig.totalFns &&
-    foKind (foOf C.sig) C.sig.paramKind && C.sig.fns.all (fun e => argFo (foOf C.sig) e.2.1) &&
+    foKind (foOf C.sig) C.sig.paramKind && fnsFoCheck C &&
     (!C.sig.asms || totalProg P0)
 
 theorem fnsCheck_sound {C : Coverage} {g : List (Id × Kind) → Expr → Kind}
@@ -164,11 +164,11 @@ theorem fnsCheck_sound {C : Coverage} {g : List (Id × Kind) → Expr → Kind}
       fnKindsIbCheck C.names C.fnKinds = true ∧ fnKindsAdmitCheck C C.elems = true ∧
       fnsForwardCheck C = true ∧ (sigOf C).totalFns = true ∧
       foKind (foOf C.sig) C.sig.paramKind = true ∧
-      (∀ L k t t', (L, k, t, t') ∈ C.sig.fns → argFo (foOf C.sig) k = true) ∧
+      fnsFoCheck C = true ∧
       (C.sig.asms = false ∨ Inox.AsmConverse.ftOf P0 = .TotalFunctions) := by
   simp only [fnsCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
   exact ⟨h.1.1.1.1.1.1.1, h.1.1.1.1.1.1.2, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2,
-    fun L k t t' hm => List.all_eq_true.1 h.1.2 _ hm, h.2.imp id totalProg_sound⟩
+    h.1.2, h.2.imp id totalProg_sound⟩
 
 /-- **A solution of the input with bags gives an oracle that admits the lambdas of the encoded input
 and a solution of the encoded input under it**, where the checks hold. -/

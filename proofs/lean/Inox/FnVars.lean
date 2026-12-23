@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.SameAlike
+import Inox.FnsData
 
 /-!
 # The encodings of the function values of the variables of the input
@@ -265,11 +265,21 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
       simp only [erase, erase_all, h1.1, h2.1]
     exact ⟨ee, tuple_enc_pos hO hTP hK ee pl h1.2.1 h2.2.1, tuple_sameTy hO hTP h1.2.2 h2.2.2⟩
 
-/-- The values of such a type have encodings of the encoded type, in any environments with the type
-bindings of `TysAt`, as `TypedFwd` asks of the values of variables. -/
-theorem EncPos.typed (hO : O.Sound) (hTP : O.Answered)
+/-- The values of such a type have encodings of the encoded type, below each size. -/
+theorem EncPos.below (hTP : O.Answered) {t : Ty} {k : Kind} (h : EncPos O Ps P N R E T0 S t k) (n : Nat) :
+    FwdBelow O Ps P N R E T0 S t (encTy N t) k n := by
+  intro v _ hv
+  obtain ⟨w, _, q, ⟨v', hr, hE⟩, hc⟩ := h.fwd _ v hv
+  rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
+  have hw : O.has_type Ps (.Env [] []) w t = true := by rw [← has_type_ev hTP q]; exact hv
+  exact ⟨w, v', q, h.pair [] [] w v' ⟨hr.toE, hc⟩ hw, hr⟩
+
+/-- The values of a type whose values have encodings below each size have encodings of the encoded type,
+in any environments with the type bindings of `TysAt`, as `TypedFwd` asks of the values of variables. -/
+theorem FwdBelow.typed (hO : O.Sound) (hTP : O.Answered)
     {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') {t : Ty} {k : Kind}
-    (e : erase (O.resolve tys t) = O.resolve tys t) (h : EncPos O Ps P N R E T0 S (O.resolve tys t) k)
+    (e : erase (O.resolve tys t) = O.resolve tys t)
+    (h : ∀ n, FwdBelow O Ps P N R E T0 S (O.resolve tys t) (encTy N (O.resolve tys t)) k n)
     (vars vars' : List Binding) {v : Value} (hv : O.has_type Ps (.Env tys vars) v t = true) :
     ∃ w v', equiv_value v w = true ∧ O.has_type P (.Env tys' vars') v' (encTy N t) = true ∧
       Rel O P N R E T0 S k w v' := by
@@ -278,10 +288,7 @@ theorem EncPos.typed (hO : O.Sound) (hTP : O.Answered)
   have e2 : erase (O.resolve tys' (encTy N t)) = O.resolve tys' (encTy N t) := by
     rw [e', erase_enc, e]
   rw [hTP.has_type_resolved hO e Ps vars [] v] at hv
-  obtain ⟨w, _, q, ⟨v', hr, hE⟩, hc⟩ := h.fwd _ v hv
-  rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
-  have hw : O.has_type Ps (.Env [] []) w (O.resolve tys t) = true := by
-    rw [← has_type_ev hTP q]; exact hv
-  exact ⟨w, v', q, by rw [hTP.has_type_resolved hO e2 P vars' [] v', e']; exact h.pair [] [] w v' ⟨hr.toE, hc⟩ hw, hr⟩
+  obtain ⟨w, v', q, h1, hr⟩ := h _ v (Nat.lt_succ_self _) hv
+  exact ⟨w, v', q, by rw [hTP.has_type_resolved hO e2 P vars' [] v', e']; exact h1, hr⟩
 
 end Inox.Encoded
