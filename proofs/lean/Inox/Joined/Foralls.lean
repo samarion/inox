@@ -5981,10 +5981,16 @@ def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps
     ps.any (fun d => Inox.Lowered.exprEq 1000 d.path es &&
       partGuard R L Γ (fun e U c => unfTypingOk R L Γ ps n e U none c) T d a)
 
+/-- How deep `unfTypingOk` unfolds a type for the assumption `a`, which mentions the paths to the
+parts that it is about: a selection of a field unfolds a datatype, one of its constructors and a
+refinement. The values of a recursive datatype have twice as many paths at each level, or more, which
+deeper ones than those of `a` would cost for nothing. -/
+def unfFuel (a : Expr) : Nat := min 40 (3 * exprDepth a + 6)
+
 /-- Whether an expression of the query holds where a variable of the input, in a context, has a value
 of a type: it is the typing of the variable, unfolded (`unfTypingOk`). -/
 def typGuards (R : InputRead) (L : Link) : TypGuards :=
-  fun Γ x T g => unfTypingOk R L Γ [] 40 (.Variable x) T none g
+  fun Γ x T g => unfTypingOk R L Γ [] (unfFuel g) (.Variable x) T none g
 
 /-- An operand of a comparison of `pBoolT`: a literal or a variable, of integers. -/
 def pIntT : Expr → Bool
@@ -6283,7 +6289,8 @@ def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Boo
       pathTypedAsm R L g e || witTypedAsm R L g e || depTypedAsm R L g e
     | _ => false) ||
   (R.vars.any fun (x, _) => match R.vars.lookup x with
-    | some T => closedIn 100 [] (R.tyOf x T) && unfTypingOk R L (L.ctx R) L.parts 40 (.Variable x) (R.tyOf x T) none a
+    | some T => closedIn 100 [] (R.tyOf x T) &&
+      unfTypingOk R L (L.ctx R) L.parts (unfFuel a) (.Variable x) (R.tyOf x T) none a
     | none => false) ||
   setTypingAsm R L Γs a
 
