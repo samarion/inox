@@ -13617,7 +13617,7 @@ theorem lookup_witBs {l : List (Id × Value)} (hn : (l.map Prod.fst).Nodup) {y :
       rw [dite_eq_right hne]
       exact ih hn.2 h
 
-theorem lookup_append_none {vs ws : List Binding} {xs : List Id} {us : List Value} {y : Id}
+theorem lookup_bound_append {vs ws : List Binding} {xs : List Id} {us : List Value} {y : Id}
     (hb : bind_all xs us = .Ok vs) (h : y ∉ xs) :
     lookup_var (vs ++ ws) y = lookup_var ws y := by
   induction xs generalizing us vs with
@@ -16213,7 +16213,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             ((codesAtTy_link hO hTW).vk hkT hut hvku)).imp fun _ h => ⟨h.1, _, hut, h.2⟩)⟩
       · obtain ⟨h0, g0, k, T, δ, p, k', hf, hpT, hl, hkk, hkT⟩ := depTypedIn_spec hpa
         have hyE : lookup_var (bs ++ L.witBs O R bs) y = .Ok v := by
-          rw [lookup_append_none hbs fun h => ?_]
+          rw [lookup_bound_append hbs fun h => ?_]
           · exact lookup_witBs hAWnd hvA
           · obtain ⟨⟨_, _⟩, hm, rfl⟩ := List.mem_map.mp h
             obtain ⟨_, hb, -⟩ := lookup_of_mem hm
@@ -16429,7 +16429,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) 0 (.Env [] bsX) (typGuards R L) :=
       fun bsX hEnvX hX => typGuards_ok hO hTW (codesAtTy_link hO hTW) (fun _ => rfl)
         (tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT O R.program cd) htys) hRH hBI hIH
-        fun hl B bs env' hE fuel v hv => by
+        (fun hl B bs env' hE fuel v hv => by
           obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
             hLamC hInl hRef hMerge hBase hPS rfl fuel.toNat hl _ _ _ hE
             fuel (Int.self_le_toNat fuel) _ hv
