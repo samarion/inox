@@ -904,4 +904,51 @@ theorem logic_if (pur : Expr → Bool) (n : Nat) (c t e : Expr) (hb : boolShaped
 
 end
 
+
+/-! ## Negations of lets -/
+
+/-- The body of the lets at the top of `e`. -/
+def strip : Expr → Expr
+  | .Let _ _ e => strip e
+  | e => e
+
+/-- The number of lets at the top of `e`. -/
+def letCount : Expr → Nat
+  | .Let _ _ e => letCount e + 1
+  | _ => 0
+
+/-- L20: `ExprOps.negate` of lets is the lets of the negation of their body, which `NotLet`
+accepts where no let stands at a position of a proposition of the body (`negOk`), for fewer than
+100 lets and a body less than 1000 deep. -/
+theorem notLet_negateC : ∀ (n : Nat) (x : Id) (v b : Expr), negOk (strip b) = true →
+    letCount b < n → depth (.Not (strip b)) < 1000 → depth (negateC (strip b)) < 1000 →
+    NotLet.notLet (n + 1) (.Not (.Let x v b)) (negateC (.Let x v b)) = true
+  | 0, _, _, _, _, hc, _, _ => absurd hc (Nat.not_lt_zero _)
+  | n + 1, x, v, b, hn, hc, hd, hd' => by
+    simp only [NotLet.notLet, negateC, beq_self_eq_true, exprEq_self, Bool.true_and,
+      Bool.or_eq_true]
+    cases b
+    case Let y w c =>
+      left
+      simp only [strip, letCount] at hn hc hd hd'
+      exact notLet_negateC n y w c hn (by omega) hd hd'
+    all_goals
+      simp only [strip] at hn hd hd'
+      right
+      refine logicCheck_complete (show boolShaped (999 + 1) (.Not _) = true from rfl) hd hd'
+        (fun f hf => by simp at hf) fun ρ b h _ => ?_
+      rw [av_negateC ρ _ hn]
+      exact h
+
+
+/-- L20: a negation of lets becomes `ExprOps.negate` of them, the lets of the negation of their
+body, with any facts. -/
+theorem logic_not_let (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (x : Id)
+    (v b : Expr) (hn : negOk (strip b) = true) (hc : letCount b < 99)
+    (hd : depth (.Not (strip b)) < 1000) (hd' : depth (negateC (strip b)) < 1000) :
+    rootCheck cs ss "logic" Fs (.Not (.Let x v b)) (negateC (.Let x v b)) = true :=
+  rootCheck_of_stepCheck (stepCheck_of
+    (c := ⟨NotLet.notLetCheck, fun _ _ h => NotLet.notLetCheck_refines h⟩)
+    (by simp [table]) (notLet_negateC 99 x v b hn hc hd hd'))
+
 end Inox.Steps.AcceptsLogic

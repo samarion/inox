@@ -8,6 +8,7 @@ public import Inox.Steps.Data
 public import Inox.Steps.Lets
 public import Inox.Steps.IteTree
 public import Inox.Steps.LetIte
+public import Inox.Steps.NotLet
 public import Inox.Steps.Drop
 public import Inox.Steps.DropPart
 public import Inox.Steps.Exact
@@ -63,6 +64,7 @@ def table : List (String × List StepCheck) :=
      ⟨Lets.unletAll, fun _ _ h => Lets.unletAll_refines h⟩,
      ⟨IteTree.iteCheckAll, fun _ _ h => IteTree.iteCheckAll_refines h⟩,
      ⟨LetIte.letIte, fun _ hA h => LetIte.letIte_refines hA h⟩,
+     ⟨NotLet.notLetCheck, fun _ _ h => NotLet.notLetCheck_refines h⟩,
      ⟨Logic.boolId, fun _ _ h => Logic.boolId_refines h⟩,
      ⟨Logic.andOrCheck, fun _ _ h => Logic.andOrCheck_refines h⟩,
      ⟨Logic.boolLogic, fun hO _ h => Logic.boolLogic_refines hO h⟩,
