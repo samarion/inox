@@ -64,10 +64,10 @@ def lamInfo (L : Link) (c : Id) : Option (Bool × List Param × Expr × Id) :=
 def lamCapCtx (kd : Id → LK) (as : List (Id × Id)) : Id → Option (Expr × LK) := fun z =>
   (as.lookup z).map fun y => (.Variable y, kd z)
 
-/-- The functions of the input without type parameters, with their parameters and bodies. -/
+/-- The functions of the input, with their parameters and bodies. -/
 def srcFun (R : InputRead) (f : Id) : Option (List Id × Expr) :=
   match lookup_fun R.funs f with
-  | .Ok (.FunDef _ [] ps _ _ b) => some (ps, b)
+  | .Ok (.FunDef _ _ ps _ _ b) => some (ps, b)
   | _ => none
 
 /-- The expression of the input that the expression `e` of the query may be the lowering of: its
@@ -587,11 +587,11 @@ theorem lamVar_of_info {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link
     obtain ⟨ps', b', h', hlm, rfl, rfl, rfl, rfl⟩ := hi
     exact hL.varsFn bs hbs c _ _ _ hlm hf'
 
-theorem defines_srcFun (R : InputRead) : Defines noGraph R.program (srcFun R) := by
+theorem defines_srcFun (R : InputRead) : DefinesAny noGraph R.program (srcFun R) := by
   intro f ps b h
   unfold srcFun at h
   split at h
-  · next f0 ps' Ts U b' hl => cases h; exact ⟨rfl, f0, Ts, U, hl⟩
+  · next f0 tps ps' Ts U b' hl => cases h; exact ⟨rfl, f0, tps, Ts, U, hl⟩
   · cases h
 
 /-- A term that `exprTerm?` accepts has the value of its expression of the input, in an environment of the

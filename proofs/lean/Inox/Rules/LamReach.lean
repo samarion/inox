@@ -135,11 +135,15 @@ def fieldAlts (K : List (SmtTerm × Bool)) : SmtTerm → List SmtTerm
 def altEqs (K : List (SmtTerm × Bool)) (hs : List SmtTerm) : List (SmtTerm × Bool) :=
   hs.flatMap fun h => (sameAs K h ++ fieldAlts K h).map fun w => (.eq h w, true)
 
-/-- The literals `K`, with the definitions of constants, the equations at the calls of `hs` that
+/-- The literals `K`, also with the definitions of constants in place, where that changes them. -/
+def _root_.Inox.Bridge.Paths.withNorm (p : Paths) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
+  K ++ (K.map fun k => (p.norm k.1, k.2)).filter fun k => !K.contains k
+
+/-- The literals `K`, with the definitions of constants, also in these, the equations at the calls of `hs` that
 evaluation goes through, and the equalities of the terms of `hs` that follow from these. -/
 def _root_.Inox.Bridge.Paths.knowEq (p : Paths) (J : List (SmtTerm × SmtTerm)) (hs : List SmtTerm)
     (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
-  let K' := K ++ p.defs.map (fun d => (.eq d.1 d.2, true)) ++
+  let K' := p.withNorm K ++ p.defs.map (fun d => (.eq d.1 d.2, true)) ++
     (hs.filter valueSortB).map (fun h => (.eq h (p.norm h), true)) ++
     ((hs.filter fun h => calledIn J K h || reachedBy p.eqs p.base p.alls J K h).filterMap (eqInstOfCall? p.eqs)).map (·, true)
   K' ++ altEqs K' hs
@@ -520,15 +524,21 @@ theorem kSound_altEqs {K : List (SmtTerm × Bool)} (hK : KSound M K) (hs : List 
   simp only [__smtx_model_eval, he]
   exact eval_eq_refl _
 
+omit hJ in
+theorem kSound_withNorm {K : List (SmtTerm × Bool)} (hK : KSound M K) : KSound M (p.withNorm K) := by
+  refine kSound_append hK fun d hd => ?_
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp (List.mem_of_mem_filter hd)
+  exact (eval_norm hctx C.hty e.1).trans (hK e he)
+
 theorem kSound_knowEq {K : List (SmtTerm × Bool)} (hK : KSound M K) (hs : List SmtTerm) :
     KSound M (p.knowEq J hs K) := by
   obtain ⟨PW, hTW⟩ := C.hTW
   unfold Paths.knowEq
-  have hK' : KSound M (K ++ p.defs.map (fun d => (.eq d.1 d.2, true)) ++
+  have hK' : KSound M (p.withNorm K ++ p.defs.map (fun d => (.eq d.1 d.2, true)) ++
       (hs.filter valueSortB).map (fun h => (.eq h (p.norm h), true)) ++
       ((hs.filter fun h => calledIn J K h || reachedBy p.eqs p.base p.alls J K h).filterMap
         (eqInstOfCall? p.eqs)).map (·, true)) := by
-    refine kSound_append (kSound_append (kSound_append hK fun d hd => ?_) fun d hd => ?_)
+    refine kSound_append (kSound_append (kSound_append (kSound_withNorm C hctx hK) fun d hd => ?_) fun d hd => ?_)
       fun d hd => ?_
     · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hd
       exact hctx.defs e he
