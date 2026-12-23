@@ -571,6 +571,23 @@ def lambdasOf : Nat → Sexp → List Sexp
   | n + 1, .expr es => es.flatMap (lambdasOf n)
   | _, _ => []
 
+/-- The symbols of the term `v` of a template that stand for lambdas of the source `e` that `v` is
+the value of, with these lambdas, to the depth `n`: `e` may be a lambda itself, or have lambdas in
+the arguments of its operations and calls, such as in the components of a tuple. The call of an
+uninterpreted function is the application of its code in the template, which may assume that its
+typings hold. -/
+def namedLambdas : Nat → Sexp → Sexp → List (String × Sexp)
+  | 0, _, _ => []
+  | _ + 1, .atom v, l@(.expr (.atom "lambda" :: _)) => [(v, l)]
+  | n + 1, .expr [.atom "assume", _, v], e => namedLambdas n v e
+  | n + 1, .expr (h :: vs), .expr (h' :: es) =>
+    let all (vs es : List Sexp) : List (String × Sexp) :=
+      if vs.length == es.length then (vs.zip es).flatMap fun (v, e) => namedLambdas n v e else []
+    if h == h' then all vs es else match h, vs with
+      | .expr [.atom "as", .atom "@", _], _ :: vs => all vs es
+      | _, _ => []
+  | _, _, _ => []
+
 /-- The meaning of the lambda that an application of a lambda gives, `(inox.nested call body)`: the
 body of that lambda, as the source of its template has it, at the arguments of the call, where the
 symbol that this is the meaning of is in the place of the lambda. -/
@@ -940,12 +957,14 @@ def check (certificate : Sexp) : Check Checked := do
         -- the lambdas of the body of the function that the template names, which the functions of
         -- their captures define in an instance (`Inox.liftLambdas`)
         let named := match source with
-          | .definition _ names _ => names.filterMap fun (v, e) => match v, tables.lower {} e with
-            | .atom v, .ok l =>
-              let l := tables.strip l
-              if (l matches .expr (.atom "lambda" :: _)) && !tables.hasMarker l then some (v, l)
-              else none
-            | _, _ => none
+          | .definition _ names _ =>
+            let ls := names.flatMap fun (v, e) => namedLambdas 1000 v e
+            ls.foldl (init := []) fun acc (v, l) => if acc.any (·.1 == v) then acc else
+              match tables.lower {} l with
+              | .ok l =>
+                let l := tables.strip l
+                if tables.hasMarker l then acc else acc ++ [(v, l)]
+              | _ => acc
           | _ => []
         match tables.lowerSource source with
         | .ok source =>
@@ -996,13 +1015,17 @@ def check (certificate : Sexp) : Check Checked := do
           -- the body of its definition instead, when that lowers without markers: the program
           -- has one body for each function, that of the input, where the names, such as the
           -- literal of a quantifier, are symbols of the template that a function of no
-          -- parameters would not mean. So is an expression, which the instances of `expression`
+          -- parameters would not mean. Where it doesn't, such as that of a function that calls
+          -- uninterpreted ones, the body of the template is kept, with its lambdas in the place of
+          -- the symbols that name them. An expression is kept too, which the instances of `expression`
           -- kind state of the query (`Inox/Terms.lean`), as `Lowering.Tables.statement` states it
           match source with
           | .function call body _ =>
+            -- the body of the template has symbols in the place of its lambdas
+            let own := substitute (Std.HashMap.ofList named) [] (tables.strip body)
             let body := match definition.map tables.strip with
-              | some d => if tables.hasMarker d then tables.strip body else d
-              | none => tables.strip body
+              | some d => if tables.hasMarker d then own else d
+              | none => own
             if !tables.hasMarker call && !tables.hasMarker body then
               if applies then
                 lambdaSources := lambdaSources.push (testers (.expr [.atom "=", call, body]))
