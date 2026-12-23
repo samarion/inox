@@ -191,9 +191,9 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
     hT' hW hcs _ _ _ vs bs hvars hbind hty
   have henc := Coverage.encoded_at hok hX hB hF hW hsk.1 hsk.2 (env := .Env [] ws') (env' := .Env [] bs') hT' hrel
     (fun p hp => let ⟨n, hn⟩ := hq p.1 (queries_fst _ _ _ hqs p hp); ⟨n, truth_evs hbind hbw hE hw hn⟩)
-  refine ⟨vs', ?_, (htys []).2, bs', hbind', ?_⟩
+  refine ⟨vs', ?_, bs', hbind', ?_⟩
   · rw [htyOfE, bindsOf_eq hbind']
-    exact (htys _).1
+    exact htys _
   · intro q hq'
     obtain ⟨p, hp, rfl⟩ := queries_snd _ _ _ hqs q hq'
     exact henc p hp

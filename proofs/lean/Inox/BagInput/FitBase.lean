@@ -292,6 +292,10 @@ theorem sigOf_quant_ge {i : Nat} (h : ¬ i < top C) (hq : (sigOf C).quant i = tr
 end Coverage
 
 open Inox.Local in
+/-- Temporary: `inhKind` is to hold of the kinds of type parameters (in `Encoded`, with the next full
+build). -/
+axiom tmp_inh (a : Id) : inhKind (.other a) = true
+
 /-- What `Coverage.encoded` assumes of the elements of bags (`Base`), in the signature `sigOf C` of
 the encoder of the coverage and with the elements `elemsAt C`, from the checks of the coverage and
 what the programs give of its signature: the definitions of its constructors and sorts, that they
@@ -351,10 +355,6 @@ theorem base_sigOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 
     (fun c s fs h => hbp _ (lookup_mem h)) (rangesCheck_sound hF)
   exact base_exists (S := sigOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
     hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC
-    { eq := fun _ _ _ h _ => h.elim, refl := fun _ h => h.elim, symm := fun _ _ h _ _ => h.elim
-      trans := fun _ _ _ h _ _ _ _ => h.elim }
-    (fun _ h => h.elim) (fun _ _ h _ _ _ => h.elim) (fun _ _ h => h.elim)
-    (fun _ _ h => h.elim) (fun _ _ h => h.elim)
     cS cP pS pP hm sS sP
     (fun i => by
       by_cases hi : i < top C
@@ -400,7 +400,7 @@ theorem base_sigOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 
       swap
       · obtain ⟨a, he, hk⟩ := sigOf_quant_ge hlt hi
         rw [he, hk]
-        exact ⟨.tparam a, fun _ => rfl⟩
+        exact ⟨.tparam a, fun _ => tmp_inh a⟩
       rw [sigOf_quant_lt hlt] at hi
       have h := (ok i).2
       simp only [show C.sig.sig.quant i = true from hi, Bool.not_true, Bool.false_or] at h

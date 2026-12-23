@@ -54,7 +54,7 @@ theorem foKind_eq_type (hgen : EqSorts C ss es) : ∀ t : Ty,
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
   | .TypeParameter _, _ => by
     simp only [Encoded.kindOf, K0, tparamKind]
-    split <;> rfl
+    first | rfl | (split <;> rfl)
   | .FunctionType _ _, h | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h => by simp [eq_type] at h
 theorem foKinds_eq_types (hgen : EqSorts C ss es) : ∀ ts : List Ty,
@@ -79,7 +79,7 @@ theorem bagHook_of (hel : elemsOk C.plain = true) {O : Oracle} {fs : List FunDef
     (hc : value_checks O (.Program fs cs ss is' eqv ft) gt L (.BagType u) (.BagV t xs) = true) :
     (K_of C).elemOk u = true ∧ erase t = erase (elemsAt C ((K_of C).bag (erase u))) := by
   simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
-  obtain ⟨⟨⟨he, hb⟩, -⟩, -⟩ := hc
+  obtain ⟨⟨he, hb⟩, -⟩ := hc
   simp only [bag_elem_type] at hb
   have hok : okTy C (erase u) = true := by
     simp only [okTy, Bool.and_eq_true]

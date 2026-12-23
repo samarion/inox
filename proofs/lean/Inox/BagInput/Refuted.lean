@@ -50,7 +50,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
     refine decide_eq_true ⟨_, k, _, hm, e, hO.det (det_has_type_mergeFn hO hK hV hma hmb hab
       fun _ _ _ _ _ _ => hTW0.admits _ _), ?_⟩
     have hk : kindOf (K_of C) (mergeFnTy K V) = k := by
-      have hki := List.all_eq_true.1 hfc _ hm
+      have hki := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
       simp only [Bool.and_eq_true, fnKindIn] at hki
       obtain ⟨-, hki⟩ := hki
       split at hki
@@ -130,7 +130,7 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   intro vs hs
   have hs' : Solves O R0 vs := by
     simp only [coverCheck, Bool.and_eq_true, List.isEmpty_iff] at h
-    obtain ⟨hty, _, hq⟩ := hs
+    obtain ⟨hty, hq⟩ := hs
     have e : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
       simp [InputRead.tyOf, h.1.1.1.1.2]
     rw [e] at hty

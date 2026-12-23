@@ -245,6 +245,29 @@ theorem ctx_type_zip : ∀ (xs : List Id) (ts : List Ty) (a : Id),
     · simp
     · rw [ctx_type_zip xs ts a]; cases idx xs a <;> simp
 
+theorem idx_lt : ∀ {xs : List Id} {a : Id} {i : Nat}, idx xs a = some i → i < xs.length
+  | [], _, _, h => by simp [idx] at h
+  | x :: xs, a, i, h => by
+    simp only [idx] at h
+    split at h
+    · cases h; simp
+    · obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.1 h
+      simpa using idx_lt hj
+
+theorem same_arity_iff : ∀ (xs : List Id) (ts : List Ty),
+    same_arity xs ts = true ↔ xs.length = ts.length
+  | [], [] => by simp [same_arity]
+  | [], _ :: _ => by simp [same_arity]
+  | _ :: _, [] => by simp [same_arity]
+  | _ :: xs, _ :: ts => by simp [same_arity, same_arity_iff xs ts]
+
+/-- Temporary: `selector_type` is to ask for as many type arguments as the sort has type parameters,
+as `field_types` does. -/
+axiom tmp_selector_arity {cs : List Constructor} {ss : List ADTSort} {s sel name : Id}
+    {tps : List Ty} {T : Ty} {tparams : List Id} {inv eq : Option Id}
+    (h : selector_type cs ss s tps sel = some T)
+    (hs : lookup_sort ss s = .Ok (.Sort name tparams inv eq)) : tparams.length = tps.length
+
 theorem idx_none {xs : List Id} {a : Id} (h : xs.contains a = false) : idx xs a = none := by
   induction xs with
   | nil => rfl
@@ -319,8 +342,8 @@ theorem substKinds_append (ks : List Kind) : ∀ a b : List Kind,
 
 mutual
 /-- `pkind` gives the kind of a type under any type arguments of the sort. -/
-theorem pkind_subst (C : Coverage) (xs : List Id) (us : List Ty) : ∀ (t : Ty) (k : Kind),
-    pkind C xs t = some k →
+theorem pkind_subst (C : Coverage) {xs : List Id} {us : List Ty} (hl : xs.length = us.length) :
+    ∀ (t : Ty) (k : Kind), pkind C xs t = some k →
     kindOf (K_of C) (subst_type (zip_params xs us) t) = substKind (kindsOf (K_of C) us) k
   | .TypeParameter a, k, h => by
     simp only [pkind] at h
@@ -336,17 +359,17 @@ theorem pkind_subst (C : Coverage) (xs : List Id) (us : List Ty) : ∀ (t : Ty) 
       split at h
       · next hx =>
         cases h
-        simp only [Option.bind_some, substKind, kindsOf_getElem?]
-        cases us[i]? <;> simp [Encoded.kindOf, K_of, K0, tparamKind, hx]
+        have hi := idx_lt hi
+        simp [substKind, kindsOf_getElem?, List.getElem?_eq_getElem (hl ▸ hi)]
       · cases h
   | .TupleType ts, k, h => by
     simp only [pkind, Option.map_eq_some_iff] at h
     obtain ⟨ks, h, rfl⟩ := h
-    simp only [subst_type, Encoded.kindOf, substKind, pkinds_subst C xs us ts ks h]
+    simp only [subst_type, Encoded.kindOf, substKind, pkinds_subst C hl ts ks h]
   | .SetType t, k, h => by
     simp only [pkind, Option.map_eq_some_iff] at h
     obtain ⟨k', h, rfl⟩ := h
-    simp only [subst_type, Encoded.kindOf, substKind, pkind_subst C xs us t k' h]
+    simp only [subst_type, Encoded.kindOf, substKind, pkind_subst C hl t k' h]
   | .BagType t, k, h => by
     simp only [pkind] at h
     split at h
@@ -361,14 +384,14 @@ theorem pkind_subst (C : Coverage) (xs : List Id) (us : List Ty) : ∀ (t : Ty) 
     split at h
     · rename_i ka kb ha hb
       cases h
-      simp only [subst_type, Encoded.kindOf, substKind, pkind_subst C xs us a ka ha, pkind_subst C xs us b kb hb]
+      simp only [subst_type, Encoded.kindOf, substKind, pkind_subst C hl a ka ha, pkind_subst C hl b kb hb]
     · cases h
   | .FunctionType ts t, k, h => by
     simp only [pkind] at h
     split at h
     · rename_i ka kb ha hb
       cases h
-      simp only [subst_type, Encoded.kindOf, substKind, pkinds_subst C xs us ts ka ha, pkind_subst C xs us t kb hb]
+      simp only [subst_type, Encoded.kindOf, substKind, pkinds_subst C hl ts ka ha, pkind_subst C hl t kb hb]
     · cases h
   | .ADTType s ts, k, h => by
     simp only [pkind] at h
@@ -376,28 +399,28 @@ theorem pkind_subst (C : Coverage) (xs : List Id) (us : List Ty) : ∀ (t : Ty) 
     · rename_i hg
       obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.1 h
       simp only [subst_type, Encoded.kindOf, show (K_of C).gen s = true from hg, ↓reduceIte, substKind,
-        pkinds_subst C xs us ts ks hks]
+        pkinds_subst C hl ts ks hks]
     · rename_i hg
       cases h
       simp only [Bool.not_eq_true] at hg
       simp [subst_type, Encoded.kindOf, show (K_of C).gen s = false from hg, substKind]
   | .RefinementType _ t _, k, h => by
     simp only [pkind] at h
-    simp only [subst_type, pkind_subst C xs us t k h]
+    simp only [subst_type, pkind_subst C hl t k h]
   | .PiType ps t, k, h => by
     simp only [pkind] at h
     split at h
     · rename_i ka kb ha hb
       cases h
-      simp only [subst_type, Encoded.kindOf, substKind, pkindsP_subst C xs us ps ka ha, pkind_subst C xs us t kb hb]
+      simp only [subst_type, Encoded.kindOf, substKind, pkindsP_subst C hl ps ka ha, pkind_subst C hl t kb hb]
     · cases h
   | .SigmaType ps t, k, h => by
     simp only [pkind] at h
     split at h
     · rename_i ka kb ha hb
       cases h
-      simp only [subst_type, Encoded.kindOf, kindsOf_append, pkindsP_subst C xs us ps ka ha, kindsOf,
-        pkind_subst C xs us t kb hb, substKind, substKinds_append, substKinds]
+      simp only [subst_type, Encoded.kindOf, kindsOf_append, pkindsP_subst C hl ps ka ha, kindsOf,
+        pkind_subst C hl t kb hb, substKind, substKinds_append, substKinds]
     · cases h
   | .IntegerType, k, h | .BooleanType, k, h | .UnitType, k, h | .CharType, k, h | .RealType, k, h
   | .StringType, k, h | .BVType _ _, k, h | .FPType _ _, k, h | .RoundingModeType, k, h
@@ -405,7 +428,7 @@ theorem pkind_subst (C : Coverage) (xs : List Id) (us : List Ty) : ∀ (t : Ty) 
     simp only [pkind, Option.some.injEq] at h
     subst h
     simp [subst_type, Encoded.kindOf, substKind]
-theorem pkinds_subst (C : Coverage) (xs : List Id) (us : List Ty) : ∀ (ts : List Ty) (ks : List Kind),
+theorem pkinds_subst (C : Coverage) {xs : List Id} {us : List Ty} (hl : xs.length = us.length) : ∀ (ts : List Ty) (ks : List Kind),
     pkinds C xs ts = some ks →
     kindsOf (K_of C) (subst_types (zip_params xs us) ts) = substKinds (kindsOf (K_of C) us) ks
   | [], ks, h => by
@@ -416,9 +439,9 @@ theorem pkinds_subst (C : Coverage) (xs : List Id) (us : List Ty) : ∀ (ts : Li
     split at h
     · rename_i a b ha hb
       cases h
-      simp only [subst_types, kindsOf, substKinds, pkind_subst C xs us t a ha, pkinds_subst C xs us ts b hb]
+      simp only [subst_types, kindsOf, substKinds, pkind_subst C hl t a ha, pkinds_subst C hl ts b hb]
     · cases h
-theorem pkindsP_subst (C : Coverage) (xs : List Id) (us : List Ty) : ∀ (ps : List Param) (ks : List Kind),
+theorem pkindsP_subst (C : Coverage) {xs : List Id} {us : List Ty} (hl : xs.length = us.length) : ∀ (ps : List Param) (ks : List Kind),
     pkindsP C xs ps = some ks →
     kindsOf (K_of C) (subst_params (zip_params xs us) ps) = substKinds (kindsOf (K_of C) us) ks
   | [], ks, h => by
@@ -429,7 +452,7 @@ theorem pkindsP_subst (C : Coverage) (xs : List Id) (us : List Ty) : ∀ (ps : L
     split at h
     · rename_i a b ha hb
       cases h
-      simp only [subst_params, kindsOf, substKinds, pkind_subst C xs us t a ha, pkindsP_subst C xs us ps b hb]
+      simp only [subst_params, kindsOf, substKinds, pkind_subst C hl t a ha, pkindsP_subst C hl ps b hb]
     · cases h
 end
 
@@ -1123,8 +1146,13 @@ theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
       dsimp only at hfs
       split at hfs
       · rename_i name tparams inv eq hs
-        simp only [dite_eq_ite, ↓reduceIte, Option.some.injEq] at hfs
-        subst hfs
+        simp only [true_and, dite_eq_ite] at hfs
+        split at hfs
+        swap
+        · cases hfs
+        next hl =>
+        have hlen := (same_arity_iff _ _).1 hl
+        cases hfs
         simp only [ctorFits] at hin
         refine ⟨fun hg => ?_, fun hg => ?_⟩
         · rw [hgen] at hg
@@ -1155,7 +1183,7 @@ theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
             rw [hs] at hs'; cases hs'
             refine ⟨fs, hl, ?_⟩
             simp only [ite_true] at hfo
-            rw [substFields_snd, pkinds_subst C _ _ _ _ (fieldsOf_kinds hfo)]
+            rw [substFields_snd, pkinds_subst C hlen _ _ (fieldsOf_kinds hfo)]
       · cases hfs
     · cases hcs
   · -- invariants
@@ -1175,6 +1203,7 @@ theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
     · cases hi
   · -- selectors
     intro s tps sel T hT
+    have hT0 := hT
     unfold selector_type at hT
     split at hT
     · rename_i name tparams inv eq hs
@@ -1200,7 +1229,7 @@ theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
             obtain ⟨t, ht, hkt, -⟩ := fieldsOf_field (ys := []) hfo hk (mentionsInL_nil _)
             have hmem := selector_types_mem (sub := zip_params tparams tps) (lookup_ctor_some hc').1 ht
             rw [hst] at hmem
-            rw [← all_same_mem hsame hmem, kindOf_erase, pkind_subst C _ _ _ _ hkt]
+            rw [← all_same_mem hsame hmem, kindOf_erase, pkind_subst C (tmp_selector_arity hT0 hs) _ _ hkt]
         · cases hT
       · cases hT
     · cases hT

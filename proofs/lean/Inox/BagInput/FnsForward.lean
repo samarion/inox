@@ -32,9 +32,13 @@ abbrev AdmHooks (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List Lambda
     (AdmEnc O Re C.names L) QL
 
 /-- What `fnsForward_of` takes of the types of functions of the coverage: they are types of
-functions, of the kinds that `K_of C` gives them. -/
+functions, of the kinds that `K_of C` gives them. The elements of bags of the type of a type
+parameter are of the kind of its values. -/
 def fnsForwardCheck (C : Coverage) : Bool :=
-  C.fnKinds.all fun p => (match p.1 with | .FunctionType _ _ => true | _ => false) && fnKindIn C p
+  (C.fnKinds.all fun p => (match p.1 with | .FunctionType _ _ => true | _ => false) && fnKindIn C p) &&
+    C.elems.all fun p => match p.2 with
+      | .TypeParameter a => kindEq (elemKindAt C.sig p.1) (.other a)
+      | _ => true
 
 theorem fnTy_shape : ∀ {t : Ty}, (match t with | .FunctionType _ _ => true | _ => false) = true →
     ∃ ts u, t = .FunctionType ts u := by
@@ -44,6 +48,32 @@ theorem fnTy_shape : ∀ {t : Ty}, (match t with | .FunctionType _ _ => true | _
 
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
+
+/-- The values of a type parameter relate to themselves, at the kind that `K_of C` gives it. -/
+theorem rel_tparam (hel : elemsOk C.plain = true) (hfc : fnsForwardCheck C = true) (a : Id) (n : Int) :
+    Rel O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
+      ((K_of C).tparam a) (.GenericV a n) (.GenericV a n) := by
+  show Rel O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
+    (tparamKind C a) (.GenericV a n) (.GenericV a n)
+  simp only [tparamKind]
+  split
+  · next i hx =>
+    simp only [indexOf, Option.map_eq_some_iff] at hx
+    obtain ⟨p, hp, rfl⟩ := hx
+    have hm := List.mem_of_find?_eq_some hp
+    have hT : p.2 = .TypeParameter a :=
+      tyEq_eq (by simpa using List.find?_some (p := fun p : Nat × Ty => tyEq p.2 (.TypeParameter a)) hp)
+    simp only [fnsForwardCheck, Bool.and_eq_true, List.all_eq_true] at hfc
+    have hk := hfc.2 p hm
+    rw [hT] at hk
+    simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel
+    have hi : p.1 < top C := by
+      have := (hel.1 p hm).1
+      simpa [top, Coverage.plain, CSig.noPreds] using this
+    refine .elem _ _ _ ⟨1, ?_⟩
+    simp only [stage, κOf_lt hi, kindEq_eq hk]
+    exact .other a n
+  · exact .other a n
 
 theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
@@ -67,8 +97,11 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
         (AdmEnc O Re C.names Ls) QL T w) :
     FnsForward O C R0 Re Ls := by
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW.toAnswered hok h hi hc
+  have hel : elemsOk C.plain = true := by
+    simp only [coverCheck, Bool.and_eq_true] at h
+    exact h.1.1.1.1.1.1.1.1.1.2
   intro t k hm he f hf
-  have hfk := List.all_eq_true.1 hfc _ hm
+  have hfk := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
   simp only [Bool.and_eq_true] at hfk
   obtain ⟨hft, hki⟩ := hfk
   obtain ⟨ts, u, rfl⟩ := fnTy_shape hft
@@ -89,7 +122,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
   obtain ⟨w, gt, hew, hgt, hck⟩ := hadm.1
   rw [he] at hck
   obtain ⟨w', hrw, hq⟩ := value_rel (hC gt hgt) hBK hB.keyS hB.key hB.kindR hO
-    (fun i v v' h => (hB.noClosure i v v' h).1) (fun a n => .other a n) (hQ gt hgt) (ha gt w _ _ hm (by rw [he]) hgt hck) hck
+    (fun i v v' h => (hB.noClosure i v v' h).1) (rel_tparam hel hfc) (hQ gt hgt) (ha gt w _ _ hm (by rw [he]) hgt hck) hck
   refine ⟨w, w', hew, hk ▸ hrw, ?_⟩
   simpa only [AdmEnc, he] using hq
 

@@ -107,40 +107,15 @@ theorem param_vars (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
 theorem closed_not_fn {ss : List ADTSort} {free : Bool} :
     ∀ T : Ty, closedOk ss free T = true → isFnTy T = false
   | .RefinementType _ T _, h => closed_not_fn T (by simpa only [closedOk] using h)
-  | .FunctionType _ _, h | .PiType _ _, h => by simp [closedOk, Joined.readTy] at h
+  | .FunctionType _ _, h | .PiType _ _, h => by simp [closedOk, readTy] at h
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .RoundingModeType, _ | .FPType _ _, _ | .BVType _ _, _ | .BagType _, _
   | .PropType, _ | .SigmaType _ _, _ | .TypeParameter _, _ | .SetType _, _ | .MapType _ _, _
   | .TupleType _, _ | .ADTType _ _, _ => rfl
 
-theorem field_not_arrow {ss : List ADTSort} {tps : List Id} {T : Ty}
-    (h : fieldTyOk ss tps T = true) : isArrow T = false := by
-  cases T <;> simp_all [fieldTyOk, closedOk, Joined.readTy, isArrow]
-
-theorem forall_of_ofTys {cs : List Constructor} {ss : List ADTSort} {σ : List (Id × Ty)}
-    {q : Param → Value → Prop} : ∀ {fs : List Param} {vs : List Value},
-    OfTys cs ss (substParams σ fs) vs → (∀ p ∈ fs, ∀ v, q p v) → List.Forall₂ q fs vs
-  | [], _, h, _ => by simp only [substParams] at h; cases h; exact .nil
-  | .Param f T :: fs, _, h, hq => by
-    simp only [substParams] at h
-    cases h with
-    | cons _ hr => exact .cons (hq _ (.head _) _) (forall_of_ofTys hr fun p hp => hq p (.tail _ hp))
-
-/-- Values of `OfTy` have no fields of function types, where the fields are of `fieldTyOk`. -/
-theorem fieldFns_of {Re : InputRead} (hC : ctorsTyOk Re.ctors Re.sorts = true) {U : Ty} {v : Value}
-    (h : OfTy Re.ctors Re.sorts U v) : FieldFns O Re U v := by
-  cases h with
-  | @adt c s tps fs vs tparams inv eq hc hs hl hvs =>
-    intro fs' tparams' inv' eq' hc' hs'
-    rw [hc] at hc'
-    cases hc'
-    have hm := (lookup_ctor_mem hc).1
-    have := List.all_eq_true.mp hC _ hm
-    simp only [hs, List.all_eq_true] at this
-    refine forall_of_ofTys hvs fun p hp v => ?_
-    cases p with
-    | Param f T => exact fun ha => by simp [field_not_arrow (this _ hp)] at ha
-  | _ => trivial
+theorem closed_sigPlain {ss : List ADTSort} {free : Bool} {T : Ty} (h : closedOk ss free T = true) :
+    sigPlain T = T := by
+  cases T <;> simp_all [closedOk, readTy, sigPlain]
 
 end
 
@@ -171,9 +146,8 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt)
     (hv : O.has_type R0.program (.Env [] env) v T = true) :
     ∃ w v', equiv_value v w = true ∧ (w = v ∨ Inox.FEquivalent.FRespects noGraph O R0.program) ∧
       Rel O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt) k w v' ∧ ∀ vars,
-      ((OfTy Re.ctors Re.sorts U v' ∧ O.has_type Re.program (.Env [] vars) v' U = true ∧
-        isFnTy U = false) ∨ (O.has_type Re.program (.Env [] vars) v' U = true ∧ isFnTy U = true)) ∧
-        FieldFns O Re U v' := by
+      ((OfTy Re.ctors Re.sorts (sigPlain U) v' ∧ O.has_type Re.program (.Env [] vars) v' U = true ∧
+        isFnTy U = false) ∨ (O.has_type Re.program (.Env [] vars) v' U = true ∧ isFnTy U = true)) := by
   unfold varOk at hk
   rw [Bool.or_eq_true] at hk
   rcases hk with hk | hk
@@ -188,10 +162,9 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt)
     obtain ⟨w, v', hE, hw, h1, h2⟩ := (hW _ _ _ _ ⟨Te, hm, rfl⟩ [] [] hT').fwd env [] v hv
     have e : erase (O.resolve [] U) = O.resolve [] U := by
       rw [Inox.Bridge.resolve_empty hB.sound]; exact tyEq_eq he
-    refine ⟨w, v', hE, hw, h2, fun vars => ⟨.inr ⟨?_, hU⟩, ?_⟩⟩
-    · rw [hB.typing.has_type_resolved hB.sound e _ vars [] v', Inox.Bridge.resolve_empty hB.sound]
-      exact h1
-    · cases U <;> trivial
+    refine ⟨w, v', hE, hw, h2, fun vars => .inr ⟨?_, hU⟩⟩
+    rw [hB.typing.has_type_resolved hB.sound e _ vars [] v', Inox.Bridge.resolve_empty hB.sound]
+    exact h1
   rw [Bool.and_eq_true] at hk
   obtain ⟨hU, hk⟩ := hk
   split at hk
@@ -200,9 +173,10 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt)
     have hp := (paramKindCheck_sound hp).move hX
     obtain ⟨v', h1, h2⟩ := (param_alike hB hSo hC hT hp).fwd env [] v hv
     have ho : OfTy Re.ctors Re.sorts U v' := ofTy_of_typed hB.sound hB.typing hcs hU h1
-    exact ⟨v, v', Inox.Equivalent.eqv_refl _, .inl rfl, h2, fun vars => ⟨.inl ⟨ho,
+    exact ⟨v, v', Inox.Equivalent.eqv_refl _, .inl rfl, h2, fun vars => .inl ⟨by
+      rw [closed_sigPlain hU]; exact ho,
       by rw [param_vars hB hSo hC hT hp vars [] v']; exact h1,
-      closed_not_fn _ hU⟩, fieldFns_of hcs ho⟩⟩
+      closed_not_fn _ hU⟩⟩
   · cases hk
 
 /-- The values of the variables of the input with bags relate to values of the variables of the
@@ -222,15 +196,14 @@ theorem vars_enc (hX : C.sig.sig.Extends ek fa ta qt)
         bind_all (r0.map Prod.fst) ws = .Ok ws' ∧ bind_all (re.map Prod.fst) vs' = .Ok bs' ∧
         (∀ x k, rc.lookup x = some k → ∃ v v', lookup_var ws' x = .Ok v ∧ lookup_var bs' x = .Ok v' ∧
           Rel O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt) k v v') ∧ ∀ vars,
-        List.Forall₂ (fun v T => (OfTy Re.ctors Re.sorts T v ∧
+        List.Forall₂ (fun v T => (OfTy Re.ctors Re.sorts (sigPlain T) v ∧
             O.has_type Re.program (.Env [] vars) v T = true ∧ isFnTy T = false) ∨
           (O.has_type Re.program (.Env [] vars) v T = true ∧ isFnTy T = true)) vs'
-          (re.map Prod.snd) ∧
-        List.Forall₂ (fun v T => FieldFns O Re T v) vs' (re.map Prod.snd)
+          (re.map Prod.snd)
   | [], [], [], vs, bs, _, _, hg => by
     cases hg
     exact ⟨[], [], [], [], by simp, .inl rfl, by simp [bind_all], by simp [bind_all],
-      fun x k hl => by simp at hl, fun _ => ⟨.nil, .nil⟩⟩
+      fun x k hl => by simp at hl, fun _ => .nil⟩
   | (x, T) :: r0, (y, U) :: re, (z, k) :: rc, v :: vs, bs, h, hb, hg => by
     simp only [varsOk, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨rfl, rfl⟩, hk⟩, hr⟩ := h
@@ -245,7 +218,7 @@ theorem vars_enc (hX : C.sig.sig.Extends ek fa ta qt)
         vars_enc hX hB hSo hC hT hW hcs r0 re rc vs bs0 hr hb0 hrest
       refine ⟨w :: ws, .Binding x w :: ws', v' :: vs', .Binding x v' :: bs', by simp [hE, hEs], ?_,
         by simp [bind_all, hbw], by simp [bind_all, hb'], fun x' k' hl => ?_,
-        fun vars => ⟨.cons (hty vars).1 (htys vars).1, .cons (hty vars).2 (htys vars).2⟩⟩
+        fun vars => .cons (hty vars) (htys vars)⟩
       · rcases hw with rfl | hw
         · exact hws.imp_left fun h => by rw [h]
         · exact .inr hw
@@ -368,10 +341,6 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     exact h
   exact base_exists (κ := elemKindAt C.sig) (A := foOf C.sig) (oks := fun _ => false)
     hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC
-    { eq := fun _ _ _ h _ => h.elim, refl := fun _ h => h.elim, symm := fun _ _ h _ _ => h.elim
-      trans := fun _ _ _ h _ _ _ _ => h.elim }
-    (fun _ h => h.elim) (fun _ _ h _ _ _ => h.elim) (fun _ _ h => h.elim)
-    (fun _ _ h => h.elim) (fun _ _ h => h.elim)
     (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
     (fun f g h => hRe ▸ mergeIn_of hm _ f g h)
     (sorts_of hs0) (sorts_of hse) (fun i => elemKind_or _ (elemOk_all hel i))
@@ -496,9 +465,9 @@ theorem solution_of (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
     (sigOk_sound hok.1) (Coverage.funs hok hFs).2.2.2 hT hW hcs _ _ _ vs bs hvars hbind hty
   have henc := Coverage.encoded hok hB hFs hW hsk.1 hsk.2 (env := .Env [] ws') (env' := .Env [] bs') hT hrel
     (fun p hp => let ⟨n, hn⟩ := hq p.1 (queries_fst _ _ _ hqs p hp); ⟨n, truth_evs hbind hbw hE hw hn⟩)
-  refine ⟨vs', ?_, (htys []).2, bs', hbind', ?_⟩
+  refine ⟨vs', ?_, bs', hbind', ?_⟩
   · rw [htyOfE, bindsOf_eq hbind']
-    exact (htys _).1
+    exact htys _
   · intro q hq'
     obtain ⟨p, hp, rfl⟩ := queries_snd _ _ _ hqs q hq'
     exact henc p hp
@@ -525,7 +494,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
     refine solution_of hO hTW hok h hi hun ?_ (vs := vs) ?_
     · exact fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
     · simp only [coverCheck, Bool.and_eq_true, List.isEmpty_iff] at h
-      obtain ⟨hty, _, hq⟩ := hs
+      obtain ⟨hty, hq⟩ := hs
       have e : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
         simp [InputRead.tyOf, h.1.1.1.1.2]
       rw [e] at hty
