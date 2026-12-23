@@ -10764,7 +10764,8 @@ theorem qfn_code {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
 /-- Every integer stands for a function value of the types of `Link.ontoFn`. -/
 theorem fnOnto_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {L : Link} {cd : Ty → Value → Int} :
-    FnOnto (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L) (L.cgFn R) (L.ontoFn R) := by
+    FnOnto (L.sig R).cmap (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) (L.cgFn R)
+      (L.ontoFn R) := by
   intro F g hg hf i
   obtain ⟨g', hg'⟩ := Option.isSome_iff_exists.mp hf
   have h1 := (Option.filter_eq_some_iff.mp hg).1
@@ -10773,8 +10774,20 @@ theorem fnOnto_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   obtain ⟨-, h2⟩ := Option.ite_none_right_eq_some.mp h2
   rw [h1] at h2
   cases h2
-  obtain ⟨u, -, -, hu⟩ := qfn_code (cd := cd) hO hTW hg' (.Env [] []) i rfl
-  exact ⟨u, hu⟩
+  obtain ⟨u, -, ht, hu⟩ := qfn_code (cd := cd) hO hTW hg' (.Env [] []) i rfl
+  cases ht with | code ht => exact ⟨u, ht, hu⟩
+
+/-- The typing of the values of the types of `Link.sortTyped` has an answer in the program of the query. -/
+theorem sortTyped_wf {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link} (hO : O.Sound)
+    (hD : DataOk (dataOf r)) (hLrefs : L0.refinements R = L.refinements R) {T : Ty}
+    (h : L.sortTyped R r T = true) (E : Env) (w : Value) :
+    O.WF (.has_type (linkProgram R r L0) E w (lowTy L.τs L.μ T)) := by
+  simp only [Link.sortTyped, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨hok, hn⟩, hwd⟩, hfo⟩ := h
+  have hpu : ProgPure (wfNames (L.refinements R) (dataOf r)) (dataOf r) (linkProgram R r L0) :=
+    by unfold linkProgram; rw [hLrefs]; exact progPure_programWithR hwd
+  exact has_type_wf_r hO hD (Bool.and_eq_true_iff.mp hwd).1 (progData_programWithR _ _ _ _ _) hpu
+    (sizeOf w + 1) w (lowTy L.τs L.μ T) E (Nat.lt_succ_self _) hn (ek_frag (foData_of_foDataCheck hD hfo) hok)
 
 /-- `GuardUp` of a parameter of a type of elements that `Link.guardElem` accepts. -/
 theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link}
@@ -10804,16 +10817,15 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
         exact (Bool.and_eq_true_iff.mp h).1
       · cases h
   simp only [Link.guardSort, Bool.and_eq_true] at hgs
-  obtain ⟨⟨⟨⟨hok, hsy⟩, hn⟩, hwd⟩, hfo⟩ := hgs
+  obtain ⟨hst, hsy⟩ := hgs
+  have hwf := sortTyped_wf (L0 := L0) hO hD hLrefs hst
+  simp only [Link.sortTyped, Bool.and_eq_true] at hst
+  obtain ⟨⟨⟨hok, hn⟩, hwd⟩, hfo⟩ := hst
   have hsd := (Bool.and_eq_true_iff.mp hwd).1
   obtain ⟨A, hA, he⟩ := (Option.any_eq_true _ _).mp hsy
   obtain rfl := Inox.Lowered.tyEq_eq _ _ _ he
   have hF := foData_of_foDataCheck hD hfo
   have hPD : ProgData (dataOf r) (linkProgram R r L0) := progData_programWithR _ _ _ _ _
-  have hpu : ProgPure (wfNames (L.refinements R) (dataOf r)) (dataOf r) (linkProgram R r L0) :=
-    by unfold linkProgram; rw [hLrefs]; exact progPure_programWithR hwd
-  have hwf := fun E w => has_type_wf_r hO hD hsd hPD hpu (sizeOf w + 1) w (lowTy L.τs L.μ T) E
-    (Nat.lt_succ_self _) hn (ek_frag hF hok)
   unfold Link.guardElem at h
   split at h
   · next k0 hk =>
@@ -10835,6 +10847,27 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
         (fun F g ps b e h ht => cgFn_code hO hTW h (by rwa [erase_erase])) hsd hk hok
         (Bool.and_eq_true_iff.mp hc).2 hn hwf hcl (hty.trans hA) hct hG
     · cases h
+
+/-- `GuardUp` of a parameter of a type that needs no guard (`Link.freeElem`). -/
+theorem guardUp_free_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link}
+    {cd : Ty → Value → Int}
+    (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
+    (hD : DataOk (dataOf r)) (hC : Ctors R.program (linkProgram R r L0) (L.sig R))
+    (hrmF : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
+    (hLrefs : L0.refinements R = L.refinements R) {up : Value → Value}
+    (hU : UpOk G O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) up
+      (lowM R r L) (linkCT O cd R L)) {T T' : Ty} {k : LK} (h : L.freeElem R r T = some (T', k)) :
+    GuardUp G O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
+      (linkCT O cd R L) none T T' k := by
+  have h' := h
+  unfold Link.freeElem at h'
+  obtain ⟨hc, h'⟩ := Option.ite_none_right_eq_some.mp h'
+  obtain ⟨k0, hk, -⟩ := Option.map_eq_some_iff.mp h'
+  simp only [Bool.and_eq_true] at hc
+  have hfn := fnOnto_link (L := L) (cd := cd) hO hTW
+  exact guardUp_free hO hTW hTQ hfn (dataOnto_kf hO hTQ hC.ctorInj hrmF hfn (fnK_spec hk).1 hU)
+    hC.ctorInj (fun _ _ => codeTy_clo) (fun F g v hg hc => by rw [cgFn_dTy hg]; exact codeTy_tcv hc) h
+    (sortTyped_wf hO hD hLrefs hc.1.2)
 
 /-- The parameters of the quantifiers that `lowerForallG` lowers are of `GuardUp`: where the graph
 answers a typing symbol by `typingGS`, a value `w` of the sort of the parameter at which it is
@@ -10860,7 +10893,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hWW : ∀ a c s', (L.sig R).wraps a = some (c, s') → ∀ E v,
       O.WF (.has_type (linkProgram R r L0) E v (.ADTType s' [])))
     (hCd : Cd = CodeTy O R L) (hCT : CT = linkCT O cd R L) {γ : List (Id × Id)} :
-    ∀ x T p k g, guardedParam (L.sig R) (lowM R r L) L.tys (L.guardElem R r) γ x T = some (p, k, g) →
+    ∀ x T p k g, guardedParam (L.sig R) (lowM R r L) L.tys (L.guardElem R r) (L.freeElem R r) γ x T = some (p, k, g) →
       ∃ T', p = .Param x T' ∧
         GuardUp G O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) Cd CT g T T' k := by
   intro x T p k g h
@@ -10894,6 +10927,12 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     obtain ⟨⟨p0, k0⟩, hd, he⟩ := Option.map_eq_some_iff.mp h
     simp only [Prod.mk.injEq] at he
     obtain ⟨rfl, rfl, rfl⟩ := he
+    rcases Option.or_eq_some_iff.mp hd with hd | ⟨-, hd⟩
+    case inr =>
+      obtain ⟨⟨T', k1⟩, hf, he⟩ := Option.map_eq_some_iff.mp hd
+      cases he
+      subst hCd hCT
+      exact ⟨T', rfl, guardUp_free_link hO hTW hTQ hD hC hrmF hLrefs hU hf⟩
     obtain ⟨T', rfl, hk⟩ : ∃ T', p0 = .Param x T' ∧
         (leafTy T = some (T', k0) ∨
           (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧
@@ -14841,8 +14880,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           obtain ⟨⟨g0, k, T⟩, hf⟩ := Option.isSome_iff_exists.mp hs
           exact ⟨_, hTG g g0 k T hf, fun v => ⟨_, rfl⟩⟩
         · cases hlowC
-      simp only [lowerConsW, Bool.or_eq_true, Bool.and_eq_true] at hlowW
-      rcases hlowW with h | ⟨-, h⟩
+      simp only [lowerConsW, Bool.or_eq_true] at hlowW
+      rcases hlowW with h | h
       · exact hBy _ hRfR h
       · refine hBy _ (fun Γ B env env' h1 h2 => refTruthSound_or ?_ (hRfR Γ B env env' h1 h2)) h
         exact refTruthSoundG_of hO hTW hF hC hGf hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase

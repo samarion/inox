@@ -88,11 +88,11 @@ def GuardVals (G : Graph) : List (Option Id) → List Value → List Bool → Pr
 
 /-- The parameters of the lowering of `guardedParams` are of `GuardPs` where each is. -/
 theorem guardPs_of {M : List (Id × List Ty × Id)} {tys : List (Id × LK × Ty)}
-    {ge : Ty → Option (Ty × LK)} {γ : List (Id × Id)}
-    (h : ∀ x T p k g, guardedParam S M tys ge γ x T = some (p, k, g) →
+    {ge fe : Ty → Option (Ty × LK)} {γ : List (Id × Id)}
+    (h : ∀ x T p k g, guardedParam S M tys ge fe γ x T = some (p, k, g) →
       ∃ T', p = .Param x T' ∧ GuardUp G O Ps P S C Cd CT g T T' k) :
     ∀ {ps : List Param} {xs : List Id} {ps' : List Param} {ks : List LK} {gs : List (Option Id)},
-      guardedParams S M tys ge γ ps xs = some (ps', ks, gs) →
+      guardedParams S M tys ge fe γ ps xs = some (ps', ks, gs) →
       GuardPs G O Ps P S C Cd CT ps ps' ks gs
   | [], [], _, _, _, hp => by
     simp only [guardedParams, Option.some.injEq, Prod.mk.injEq] at hp
@@ -212,6 +212,34 @@ theorem guardsE_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} 
   | [], _ :: _, [], bbs, _, h => by cases bbs <;> exact h.elim
   | _ :: _, [], _ :: _, bbs, _, h => by cases bbs <;> exact h.elim
 
+/-- The body of a quantifier under guards that aren't all `true` is `true`. -/
+theorem underGuards_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV false)) :
+    fevalA A G O P m env (underGuards gs b) = .Ok (.BoolV true) := by
+  unfold underGuards
+  split
+  · next hg => rw [List.isEmpty_iff.mp hg] at h; simp [feval_andA] at h
+  · next hg => rw [fevalA, andOfE_eval (by simpa using hg) h]; rfl
+
+/-- The body of a quantifier under guards that are `true` gets stuck where the body alone does. -/
+theorem underGuards_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV true))
+    (hb : fevalA A G O P m env b = .Stuck) : fevalA A G O P m env (underGuards gs b) = .Stuck := by
+  unfold underGuards
+  split
+  · exact hb
+  · next hg => rw [fevalA, andOfE_eval (by simpa using hg) h]; simp [feval_boolA, hb]
+
+/-- The body of a quantifier under guards that are `true` is `true` where the body alone is. -/
+theorem underGuards_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV true))
+    (hb : fevalA A G O P m env b = .Ok (.BoolV true)) :
+    fevalA A G O P m env (underGuards gs b) = .Ok (.BoolV true) := by
+  unfold underGuards
+  split
+  · exact hb
+  · next hg => rw [fevalA, andOfE_eval (by simpa using hg) h]; simp [feval_boolA, hb]
+
 /-- `RefTruthSound` of `lowerForallG`: where a quantifier of the input holds, the one of the query
 over the sorts that the types of its parameters are lowered to, guarded by the calls of the typing
 symbols of these types, holds. -/
@@ -248,12 +276,12 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs O Ps P
     (hPS : PartialOk G O Ps P S C Cd CT)
     {lc : List Param → Expr → Option Id} {n : Nat} {M : List (Id × List Ty × Id)}
     {tys : List (Id × LK × Ty)}
-    {ge : Ty → Option (Ty × LK)} {γ : List (Id × Id)}
-    (hUp : ∀ x T p k g, guardedParam S M tys ge γ x T = some (p, k, g) →
+    {ge fe : Ty → Option (Ty × LK)} {γ : List (Id × Id)}
+    (hUp : ∀ x T p k g, guardedParam S M tys ge fe γ x T = some (p, k, g) →
       ∃ T', p = .Param x T' ∧ GuardUp G O Ps P S C Cd CT g T T' k)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
     (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) :
-    RefTruthSound (lowerForallG S lc M tys ge γ n) Γ O Ps env G P env' := by
+    RefTruthSound (lowerForallG S lc M tys ge fe γ n) Γ O Ps env G P env' := by
   intro qs b xs q hq fuel ht
   simp only [lowerForallG] at hq
   split at hq
@@ -267,9 +295,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs O Ps P
   split at hq
   case isTrue => cases hq
   case isFalse hne =>
-  simp only [Bool.or_eq_true, List.isEmpty_iff, Bool.not_eq_true', decide_eq_false_iff_not, not_or,
-    not_not] at hne
-  obtain ⟨hgne, hnd⟩ := hne
+  have hnd : (param_ids qs').Nodup := by simpa using hne
   obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp hq
   cases env with
   | Env tys0 vars =>
@@ -285,17 +311,15 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs O Ps P
   obtain ⟨bbs, hbbs, hus⟩ := hup.2 vs' (hvs' (hTW.wfc (hup.1 vs')))
   obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPs_len (guardPs_of hUp hps) hbbs)
   have hlk := lookup_bind_all vars' hnd hbs'
-  have hge : ∀ m : Int, 0 < m → feval_boolA (asmC G O P) G O P m
-      (.Env tys' (append_env bs' vars')) (andOfE (guardsE (param_ids qs') gs)) =
-        .Ok (bbs.all id) := fun m hm =>
-    andOfE_eval hgne (guardsE_eval (env := .Env tys' (append_env bs' vars')) hm hlk hbbs)
+  have hge : ∀ m : Int, 0 < m → feval_andA (asmC G O P) G O P m
+      (.Env tys' (append_env bs' vars')) (guardsE (param_ids qs') gs) =
+        .Ok (.BoolV (bbs.all id)) := fun m hm =>
+    guardsE_eval (env := .Env tys' (append_env bs' vars')) hm hlk hbbs
   cases hall : bbs.all id with
   | false =>
     refine ⟨1, ?_⟩
     simp only [ftinstanceA, hbs']
-    refine Inox.FMono.ftruth_of_bool ?_
-    rw [fevalA, hge 1 (by omega), hall]
-    rfl
+    exact Inox.FMono.ftruth_of_bool (underGuards_false (hall ▸ hge 1 (by omega)))
   | true =>
     obtain ⟨us, hPs, hDV⟩ := hus hall
       (capture (.Env [] vars) (.Forall qs (.BooleanLiteral true))) (by simp [capture, env_types])
@@ -309,8 +333,8 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs O Ps P
         hMerge hBase hPS hpf hS0 (atK_lowers (fun _ _ h => lower_lowers n h) hb') hEx hms
       refine hns' (hC.partialP hpf) ⟨_, hbs'⟩ ⟨max m' 1, ?_⟩
       simp only [finstanceA, hbs']
-      rw [fevalA, hge _ (by omega), hall]
-      simp [feval_boolA, (Inox.FMono.feval_mono_all hO (le_max_left _ _) _ _).stuck hm'])
+      exact underGuards_stuck (hall ▸ hge _ (by omega))
+        ((Inox.FMono.feval_mono_all hO (le_max_left _ _) _ _).stuck hm'))
     simp only [ftinstanceA] at hm
     split at hm
     · next bs hbs =>
@@ -324,10 +348,8 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs O Ps P
       rw [vk_primLike_eq rfl rv] at hm2
       refine ⟨max (max m 0 + 2) B, ?_⟩
       simp only [ftinstanceA, hbs']
-      refine Inox.FMono.ftruth_of_bool ?_
-      rw [fevalA, hge _ (by omega), hall]
-      simp only [feval_boolA, hm2 _ (le_refl _)]
-      simp
+      exact Inox.FMono.ftruth_of_bool (underGuards_true (hall ▸ hge _ (by omega))
+        (hm2 _ (le_refl _)))
     · cases hm
     · cases hm
 

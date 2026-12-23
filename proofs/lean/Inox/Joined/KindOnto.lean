@@ -117,8 +117,8 @@ input are lowered to. -/
 theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List Refinement}
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     {nm : Id → List Ty → Id} {cg : Ty → Option Id} {fn ky : Ty → Bool}
-    (hA : KindsA cs ss K.kinds τ dom nm cg)
-    (hDA : DataTyA cs ss D K.name τ τs M dom) (hfn : FnOnto K C CT cg fn)
+    {Cd : Id → Value → Prop} (hA : KindsA cs ss K.kinds τ dom nm cg)
+    (hDA : DataTyA cs ss D K.name τ τs M dom) (hfn : FnOnto K C Cd CT cg fn)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {E : Id → Bool}
     (hE : FoCtors E K.kinds)
     (hky : ∀ A k, kA τ dom nm cg A = some k → ky A = true → foK E k = true)
@@ -130,7 +130,7 @@ theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List
     (hwrap : ∀ a c s, τ.lookup a = some c → τs.lookup a = some s → ∀ E w,
       O.has_type (programWithR D Rf eqs extra fe) E w (.ADTType s []) = true →
         ∃ i tps, w = .ADTV c tps [.IntV i]) :
-    ∀ n, DataOnto O (programWithR D Rf eqs extra fe) K C CT τ τs dom nm E dk M n
+    ∀ n, DataOnto O (programWithR D Rf eqs extra fe) K C Cd CT τ τs dom nm E dk M n
   | 0 => ⟨fun _ _ _ _ _ _ h => absurd h (Nat.not_lt_zero _), hwrap⟩
   | n + 1 => ⟨fun s Us hd hk E' w hs hw => by
     obtain ⟨c', tps, ws, c0, fields, s0, tparams, inv, eq, rfl, hlc', hls, -, hpv, -⟩ :=
@@ -148,14 +148,14 @@ theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List
     rw [hf] at hf'; cases hf'
     have ht := paramsTyped_plain hO hTW hpv
     rw [hfs] at ht
-    obtain ⟨xs, hx, hv⟩ := kAs_onto hO hTW
+    obtain ⟨xs, hx, ht', hv⟩ := kAs_onto hO hTW
       (kind_onto hO hTW hA hDA hfn hK hE hky hdk hwrap n) hfn hK hE hky hek (hup c fs hlc)
       (fun y hy => by
         have := List.sizeOf_lt_of_mem hy
         simp only [Value.ADTV.sizeOf_spec] at hs
         omega) ht
     exact ⟨.ADTV c (erase_all Us) xs, fun h => .adt (hx (hE.2 _ _ _ _ hkk h)),
-      vk_data.mpr (.mk hc hkk (vks_rels.mp hv))⟩, hwrap⟩
+      .data hkk (has_tuple_of ht'), vk_data.mpr (.mk hc hkk (vks_rels.mp hv))⟩, hwrap⟩
 
 end
 

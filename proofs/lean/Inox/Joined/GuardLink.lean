@@ -164,7 +164,7 @@ theorem LinkInsts.dataOnto {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {P
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kd = true)
     (hU : UpOk G O R.program (programWithR (dataOf r) Rf eqs extra fe) (L.sig R) C Cd up (lowM R r L) CT)
     (n : Nat) :
-    DataOnto O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C CT L.τ L.τs ds.dom ds.nm
+    DataOnto O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C Cd CT L.τ L.τs ds.dom ds.nm
       (L.sig R).eqSorts (L.ontoData R r) L.μ n := by
   have hwrap : ∀ a c s, L.τ.lookup a = some c → L.τs.lookup a = some s → ∀ E w,
       O.has_type (programWithR (dataOf r) Rf eqs extra fe) E w (.ADTType s []) = true →
@@ -194,7 +194,7 @@ theorem LinkInsts.dataOnto {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {P
     rw [hf] at h1 h2
     rw [hn0]
     exact ⟨up w, fun _ => has_foV (ElCtors.fo (link_elKinds L R)) h1
-      (by simpa only [foK] using hel), h2⟩
+      (by simpa only [foK] using hel), h1, h2⟩
 
 /-- The values that Inox gives a datatype of `kd` are of it for `OfTy`. -/
 theorem kdom_ofTy (hO : O.Sound) (hTW : O.TypingWF R.program) (hk : L.kdOk R = true) {s : Id}
