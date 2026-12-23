@@ -1031,6 +1031,26 @@ def startTerms (checked : Checked) : List (Term × Term) :=
     | .ok (terms, _) => pick terms
     | .error _ => []
 
+/-- The datatypes without parameters that the certificate declares, as Logos reads them: the sort of
+a constant of each. -/
+def sortTerms (checked : Checked) : List SmtType :=
+  let decls := declarations checked
+  let names := (decls.flatMap fun
+    | .expr [.atom "declare-datatypes", .expr ss, _] => ss.filterMap fun
+      | .expr [.atom n, .atom "0"] => some n
+      | _ => none
+    | _ => []).eraseDups
+  if names.isEmpty then [] else
+  let cmds := names.zipIdx.flatMap fun (s, i) =>
+    let c := Sexp.atom s!"inox.sort.{i}"
+    [Sexp.expr [.atom "declare-const", c, .atom s],
+      .expr [.atom "assume", .atom s!"inox.sorts.{i}", app "=" [c, c]]]
+  match parseProof ("\n".intercalate ((decls ++ cmds).map text) ++ "\n") with
+  | .ok (terms, _) => terms.filterMap fun t => match __eo_to_smt t with
+    | .eq (.UConst _ T) _ => some T
+    | _ => none
+  | .error _ => []
+
 /-! ## Steps -/
 
 /-- The fresh-symbol step of a clause of a rule of kind `kind`. -/
@@ -1614,6 +1634,9 @@ structure TermSteps where
   /-- the functions that no equation defines whose calls never get stuck: those that have bodies in
   the input that can't (`Inox.Bridge.safeB`), which the check of the link shows -/
   safe : List String := []
+  /-- the datatypes that the certificate declares, where the script has function values: their types
+  may mention datatypes that no term of the certificate has (`dataOf`) -/
+  sorts : List SmtType := []
 
 /-- The constant `d` of a clause of a `Witness` rule, `(=> s d)`, or with failures `(=> s (or (not
 (= e1 e2)) (or (and (not e1) (and (not e2) (and d true))) false)))`: whether the applications
@@ -3044,6 +3067,7 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
                tags := r.tags ++ opq.map fun _ => none,
                starts := startTerms checked, guards := gs, safe := [],
+               sorts := if fns.vars.isEmpty && fns.apps.isEmpty then [] else sortTerms checked,
                lifts := (liftedEquations checked).map ({ · with tuples := tups, fns := fns }) }
 
 /-- What `termSteps` reads of a certificate whatever the hints: the parses of its proof and of its
@@ -3063,6 +3087,7 @@ structure Parsed where
   sks : Thunk (Std.HashSet SmtEval.native_String)
   trusted : Thunk (List Term)
   starts : Thunk (List (Term × Term))
+  sorts : Thunk (List SmtType)
 
 /-- What `termSteps` reads of `checked` whatever the hints. -/
 def parsed (checked : Checked) : Parsed :=
@@ -3078,7 +3103,8 @@ def parsed (checked : Checked) : Parsed :=
     names := Thunk.mk fun _ => opaqueNames u.get
     sks := Thunk.mk fun _ => opaqueNames u.get "inox.fpsk!"
     trusted := Thunk.mk fun _ => trustedTerms u.get
-    starts := Thunk.mk fun _ => startTerms u.get }
+    starts := Thunk.mk fun _ => startTerms u.get
+    sorts := Thunk.mk fun _ => sortTerms u.get }
 
 /-- `termSteps`, with what it reads of the certificate whatever the hints from `p`. -/
 def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
@@ -3126,6 +3152,7 @@ def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
                tags := r.tags ++ opq.map fun _ => none,
                starts := p.starts.get, guards := gs, safe := [],
+               sorts := if fns.vars.isEmpty && fns.apps.isEmpty then [] else p.sorts.get,
                lifts := p.lifts.get.map ({ · with tuples := tups, fns := fns }) }
 
 /-- `termStepsP` with the parses of `checked` is `termSteps`. -/

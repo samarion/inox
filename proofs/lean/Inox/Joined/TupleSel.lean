@@ -322,7 +322,7 @@ theorem argTyOk0_of {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (hc : ctorsPlain cs ss = true) (h : argOk0 ss T = true) : argTyOk0 cs ss T = true := by
   simp only [argOk0, Bool.or_eq_true] at h
   rcases h with h | h
-  · cases T <;> simp_all [fieldPlain, argTyOk0]
+  · cases T <;> simp_all [fieldPlain, argTyOk0, plainSorts_eq hc]
     next s args => cases args <;> simp_all
   · cases T <;> simp_all [argTyOk0]
 

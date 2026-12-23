@@ -4728,8 +4728,13 @@ arguments of the instances that are matched, of types without refinements that a
           let T := erase (.FunctionType As B)
           -- `appCheck` compares the type of the field with that of the graph
           let same (U : Ty) : Bool := tyEq 100 (.FunctionType As B) U
-          if !same T || !L.graphTy R r T || (fnTyGraph L.fg T).isSome then ψf else
-          match fnTyGraph (L.cg R ++ L.wgT R) T with
+          -- the results that are function values themselves are codes that a graph applies
+          let codes := L.cg R ++ L.wgT R
+          let graph := L.graphTy R r T || (B matches .FunctionType _ _) &&
+            As.all (fun A => L.argC R A || fnArg L.fg A || fnArg (L.cg R) A) &&
+            (fnTyGraph L.fg B).isNone && (fnTyGraph codes B).isSome
+          if !same T || !graph || (fnTyGraph L.fg T).isSome then ψf else
+          match fnTyGraph codes T with
           | some g => if !(L.appTy R g).any same then ψf else ψf ++ [(f, g)]
           | none => ψf
         | _ => ψf) acc) acc) []
