@@ -56,9 +56,14 @@ def callVals (r : TermSteps) (V : OfCalls (SmtTerm × SmtTerm)) : List (SmtTerm 
   callsIter r (bodyCands r keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups) 3
     (stepIter r 8 (underAll r (queryVals r ++ V (queryVals r))))
 
-/-- The clauses `X`, and the equations of the calls of `J`. -/
+/-- The calls of `J` without those under a guard that also have values under none. -/
+def leastGuards (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  let free := (J.filter fun q => q.1 matches .Boolean true).map Prod.snd
+  J.filter fun q => (q.1 matches .Boolean true) || !free.contains q.2
+
+/-- The clauses `X`, and the equations of the calls of `J`, each under the least guards. -/
 def callsX (r : TermSteps) (J : List (SmtTerm × SmtTerm)) (X : OfCalls SmtTerm) : List SmtTerm :=
-  X J ++ defClauses r J J
+  X J ++ defClauses r J (leastGuards J)
 
 /-- What the tag checks know of the query without its input, where the calls of `J` have values. -/
 def queryTe (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) : TagEnv :=
