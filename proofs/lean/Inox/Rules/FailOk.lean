@@ -27,8 +27,8 @@ would unroll it without end (`failK` stops), and `failT` has terms only for part
 Half of it needs less. `failO` is a term of every expression of the fragment that is false wherever
 the expression has a value (`failO_ok`), given terms of the calls that are false where the calls
 have values (`CallOk`), such as `false` for every call (`callOk_false`). It states where the
-expression fails as `failT` does, an assumption that doesn't hold, a division by zero, a call or an
-application of a function value that fails, and otherwise where an operand fails. A condition, a
+expression fails as `failT` does, an assumption that doesn't hold, a division by zero, a field of
+another constructor, a call or an application of a function value that fails, and otherwise where an operand fails. A condition, a
 conjunction or a disjunction looks at its operands only where evaluation does (`ite`), so the term
 needs no value of the operands that evaluation doesn't reach.
 
@@ -56,7 +56,10 @@ def failO (D : List Data) (S : List Sig) (call : Id → List SmtTerm → SmtTerm
     (Γ : List (Id × Ty)) : Expr → SmtTerm
   | .Not a | .UMinus a | .BVNot a | .BVUnsignedToSigned a | .BVSignedToUnsigned a
   | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a | .IntToBV _ _ a | .StringLength a
-  | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => failO D S call Γ a
+  | .IsConstructor a _ | .TupleSelect a _ => failO D S call Γ a
+  | .ADTSelector a s => match (findSel D s).bind fun q => q.1.ctors[q.2.1]? with
+    | some (c, _) => .or (failO D S call Γ a) (.not (tr D S Γ (.IsConstructor a c)))
+    | none => failO D S call Γ a
   | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .LessEquals a b | .GreaterThan a b
   | .GreaterEquals a b | .Equals a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b
   | .BVAShiftRight a b | .BVLShiftRight a b | .StringConcat a b | .SetAdd a b | .ElementOfSet a b
@@ -308,7 +311,37 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
   | int2bv _ _ iha => unop_ok iha
   | strLen _ iha => unop_ok iha
   | isCons _ _ iha => unop_ok iha
-  | sel _ _ iha => unop_ok iha
+  | @sel Γ a s d i j T hs ha iha =>
+    intro env M hE hV hwf hC hVars hval
+    obtain ⟨n, v, hv⟩ := hval
+    obtain ⟨hd, c, fs, hi, hj⟩ := findSel_spec hs
+    have hcons : HasTy D S Γ (.IsConstructor a c) .BooleanType := .isCons (findCtor_of hS.data hd hi) ha
+    simp only [failO, hs, Option.bind_some, hi]
+    rw [fevalA] at hv
+    ok_split hv
+    rename_i va hva
+    refine eval_or_ff (iha hE hV hwf hC hVars ⟨n, _, hva⟩) ?_
+    obtain ⟨c', vs, d', i', fs', rfl, hc', -, hvs⟩ :=
+      hasV_data (val_ty hO hty hS hP hE hwf hC hVars ha hva).1
+    have hPD := hP.data
+    have hsel : select_field (fs'.map fun f => Param.Param f.1 f.2) vs s = .Ok v := by
+      cases P with
+      | Program fns cs ss is eq _ =>
+      obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c' d' i' fs' hc'
+      simp only [hlc] at hv
+      rw [← select_field_params hps]
+      exact hv
+    obtain ⟨j', T', hj', -⟩ := select_field_spec fs' vs hsel
+    obtain ⟨hd', hi'⟩ := findCtor_spec hc'
+    have hfs := findSel_of hS.data hd' hi' hj'
+    rw [hs] at hfs
+    cases hfs
+    rw [hi] at hi'
+    cases hi'
+    have ht := (val_ty hO hty hS hP hE hwf hC hVars hcons (n := n) (v := .BoolV true)
+      (by rw [fevalA, hva]; simp)).2
+    simp only [__smtx_model_eval, ht, trV]
+    rfl
   | tupSel _ _ _ iha => unop_ok iha
   | plus ha _ iha ihb => binop_ok ha iha ihb
   | minus ha _ iha ihb => binop_ok ha iha ihb

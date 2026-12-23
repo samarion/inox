@@ -362,14 +362,14 @@ theorem lowerTuple_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
     obtain ⟨e', k, he, es'', ks', hes, rfl, rfl⟩ := h
     exact .tupleCons (hrec _ _ _ he) (lowerTuple_lowers hrec hes)
 
-theorem setBinOp_lowers {Γ : Id → Option (Expr × LK)} {ra rb : Option (Expr × LK)}
+theorem setBinOp_lowers {ok : LK → Bool} {Γ : Id → Option (Expr × LK)} {ra rb : Option (Expr × LK)}
     {a b e' : Expr} {k : LK} {mk : Expr → Expr → Expr}
-    (hmk : ∀ {A B : Option Ty} {e : LK} {a' b' : Expr}, S.clOk e = true →
+    (hmk : ∀ {A B : Option Ty} {e : LK} {a' b' : Expr}, ok e = true →
       Lowers S Γ a a' (.mset A e) → Lowers S Γ b b' (.mset B e) →
         Lowers S Γ (mk a b) (mk a' b') (.mset A e))
     (hra : ∀ e'' k', ra = some (e'', k') → Lowers S Γ a e'' k')
     (hrb : ∀ e'' k', rb = some (e'', k') → Lowers S Γ b e'' k')
-    (h : setBinOp S ra rb mk = some (e', k)) :
+    (h : setBinOp ok ra rb mk = some (e', k)) :
     Lowers S Γ (mk a b) e' k := by
   unfold setBinOp at h
   split at h
@@ -1106,7 +1106,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .tupSel (ihk ha)
     case FiniteSet es T =>
       have hmk : ∀ {ek : LK},
-          (if S.clOk ek then do
+          (if S.insOk ek then do
             let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => ek)
             pure (.FiniteSet es' (lowSetTy S T), .mset (S.storedTy T) ek)
           else none) = some (e', k) →

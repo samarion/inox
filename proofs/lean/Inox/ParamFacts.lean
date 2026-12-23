@@ -6,6 +6,7 @@ public import Inox.Joined.TypedOfTy
 public import Inox.Lowered.Kinds
 public import Inox.Quant
 public import Inox.Simplified
+import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -55,12 +56,22 @@ def isNoTys : Fact → Bool
   | .noTys => true
   | _ => false
 
+/-- Whether the value of the term is the same with any fuel, and where the variables `xs` are bound: a
+literal, or a variable that isn't one of them, and selections of their fields and components. -/
+def plainTerm (xs : List Id) : Expr → Bool
+  | .Variable y => !xs.contains y
+  | .IntegerLiteral _ | .BooleanLiteral _ | .CharLiteral _ | .BVLiteral _ _ _ | .FractionLiteral _ _
+  | .FPLiteral _ _ _ | .StringLiteral _ | .UnitLiteral => true
+  | .TupleSelect a _ | .ADTSelector a _ => plainTerm xs a
+  | _ => false
+
 /-- Whether the fact remains where variables `xs` are bound, with any fuel: it says what a
-variable that isn't one of them is, that no type argument binds a type parameter, or what the
-calls of a function are. -/
+variable that isn't one of them is, its value being that of a `plainTerm`, that no type argument
+binds a type parameter, or what the calls of a function are. -/
 def keepFact (xs : List Id) : Fact → Bool
   | .noTys | .boolFn _ => true
   | .typed x _ | .prim x => !xs.contains x
+  | .binds x v => !xs.contains x && plainTerm xs v
   | _ => false
 
 /-- The facts of the variable `x` of the type `T`, where `nt` says that no type argument binds a
@@ -125,12 +136,27 @@ theorem tyFacts_hold (hO : O.Sound) (hTW : O.TypingWF P) {nt : Bool} {x : Id} {T
       exact ⟨v, hx, primOf_value hp ho⟩
     · simp at hf
 
+theorem plainTerm_eval {xs : List Id} {tys : List TypeBinding} {vars E : List Binding} {n m : Int}
+    (hE : ∀ y, y ∉ xs → lookup_var E y = lookup_var vars y) : ∀ {v : Expr}, plainTerm xs v = true →
+      feval noGraph O P m (.Env tys E) v = feval noGraph O P n (.Env tys vars) v
+  | .Variable y, h => by
+    simp only [fevalA, env_vars]
+    exact hE y (by simpa [plainTerm] using h)
+  | .IntegerLiteral _, _ | .BooleanLiteral _, _ | .CharLiteral _, _ | .BVLiteral _ _ _, _
+  | .FractionLiteral _ _, _ | .FPLiteral _ _ _, _ | .StringLiteral _, _ | .UnitLiteral, _ => by
+    simp only [fevalA]
+  | .TupleSelect a _, h | .ADTSelector a _, h => by
+    have := plainTerm_eval (n := n) (m := m) (tys := tys) hE (v := a) (by simpa [plainTerm] using h)
+    simp only [fevalA, this]
+
 theorem keepFact_hold {xs : List Id} {f : Fact} (h : keepFact xs f = true)
     {tys : List TypeBinding} {vars E : List Binding} {n m : Int}
     (hE : ∀ y, y ∉ xs → lookup_var E y = lookup_var vars y)
     (hf : f.Holds O P n (.Env tys vars)) : f.Holds O P m (.Env tys E) := by
-  cases f <;> simp only [keepFact, Bool.false_eq_true, Bool.not_eq_true', List.contains_eq_mem,
-    decide_eq_false_iff_not] at h
+  cases f <;> simp only [keepFact, Bool.false_eq_true, Bool.and_eq_true, Bool.not_eq_true',
+    List.contains_eq_mem, decide_eq_false_iff_not] at h
+  · obtain ⟨w, hw, hv⟩ := hf
+    exact ⟨w, (hE _ h.1).trans hw, (plainTerm_eval hE h.2).trans hv⟩
   · obtain ⟨w, hw, hp⟩ := hf
     exact ⟨w, (hE _ h).trans hw, hp⟩
   · obtain ⟨w, hw, hp⟩ := hf

@@ -375,10 +375,10 @@ partial def invariantAt (c : String) (e : Sexp) : Sexp :=
     | .expr (h :: es) => .expr (h :: es.map (invariantAt c))
     | e => e
 
-/-- Whether the values of the type `T` of a datatype of `decls` have to satisfy an invariant of
-`invs`, that of its datatype or of the datatype of a field, `n` deep. -/
-def invariantData (decls : List (String × List String × List (String × List (String × Sexp))))
-    (invs : List (String × List String × String × Sexp)) (n : Nat) (T : Sexp) : Bool :=
+/-- The type `T` and the types of the fields of the datatypes of `decls` in them, `n` deep: those that
+`T` is, or that the fields of its values are of, at their type arguments. -/
+def reachedTypes (decls : List (String × List String × List (String × List (String × Sexp))))
+    (n : Nat) (T : Sexp) : List Sexp :=
   let fields (T : Sexp) : List Sexp := match dataTypeOf T with
     | some (S, args) => match decls.find? (·.1 == S) with
       | some (_, tps, ctors) => ctors.flatMap fun (_, fs) =>
@@ -387,10 +387,23 @@ def invariantData (decls : List (String × List String × List (String × List (
     | none => []
   let add (acc Ts : List Sexp) : List Sexp :=
     Ts.foldl (fun acc T => if acc.contains T then acc else T :: acc) acc
-  let reached := (List.range n).foldl (fun acc _ => add acc (acc.flatMap fields)) [T]
-  !invs.isEmpty && reached.any fun T => match dataTypeOf T with
+  (List.range n).foldl (fun acc _ => add acc (acc.flatMap fields)) [T]
+
+/-- Whether the values of the type `T` of a datatype of `decls` have to satisfy an invariant of
+`invs`, that of its datatype or of the datatype of a field, `n` deep. -/
+def invariantData (decls : List (String × List String × List (String × List (String × Sexp))))
+    (invs : List (String × List String × String × Sexp)) (n : Nat) (T : Sexp) : Bool :=
+  !invs.isEmpty && (reachedTypes decls n T).any fun T => match dataTypeOf T with
     | some (S, _) => invs.any (·.1 == S)
     | none => false
+
+/-- Whether the values of the type `T` of a datatype of `decls` hold function values with contracts:
+the type of a field, `n` deep, mentions functions and refinements. -/
+def contractData (decls : List (String × List String × List (String × List (String × Sexp))))
+    (n : Nat) (T : Sexp) : Bool :=
+  (reachedTypes decls n T).any fun U =>
+    let as := atomsS U
+    as.contains "->" && as.contains ":restrict"
 
 /-- The types of the variables of the quantifiers in `e`. -/
 partial def binderTypes : Sexp → List Sexp

@@ -50,9 +50,16 @@ theorem perTy_of_knR : ∀ (T : Ty), KnR P T → perTy P T = true
     · exact perTy_of_kn _ h
     · simp only [perTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
       exact .inr ⟨⟨knSorts_per hs, he⟩, perTys_of_knR tps h⟩
+  | .MapType K V, h => by
+    simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨⟨⟨hk, -⟩, -⟩, h⟩
+    · exact perTy_of_kn _ h
+    · have hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true := by cases K <;> simp_all [keyTy, foTy]
+      simp only [perTy, Bool.or_eq_true, Bool.and_eq_true]
+      exact .inr ⟨hK, perTy_of_knR V h⟩
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => perTy_of_kn _ h
 theorem perTys_of_knR : ∀ (Ts : List Ty), knRs (pCs P) (pSs P) Ts = true → perTys P Ts = true
   | [], _ => rfl
@@ -620,6 +627,187 @@ theorem perOk_built {T : Ty} (h : Built O P T) : PerOk O P T :=
 
 end
 
+/-! ## Maps of function values -/
+
+theorem cmpTy_of_cmpK {T : Ty} (h : cmpK (pCs P) (pSs P) T = true) : CmpP P T := by
+  refine ⟨fun U => cmpK (pCs P) (pSs P) U = true ∨ CmpP P U, .inl h, fun U hU => ?_⟩
+  rcases hU with hU | hU
+  · cases U
+    case FunctionType => simp only [CmpStep]
+    case TupleType Ts =>
+      simp only [cmpK] at hU
+      simp only [CmpStep]
+      exact fun T hT => .inl (cmpKs_iff.1 hU T hT)
+    all_goals
+      simp only [cmpK] at hU
+      exact cmpStep_mono (fun _ h => .inr h) (cmpTy_of_fo hU).step
+  · exact cmpStep_mono (fun _ h => .inr h) hU.step
+
+theorem relM_self_of {R : Ty → Value → Value → Prop} {K V : Ty} : ∀ {l : List MapEntry},
+    (∀ e ∈ l, FoRel P K (entryKey e) (entryKey e) ∧ R V (entryVal e) (entryVal e)) → RelM P R K V l l
+  | [], _ => trivial
+  | .MapEntry _ _ :: _, h => ⟨(h _ (.head _)).1, (h _ (.head _)).2, relM_self_of fun e he => h e (.tail _ he)⟩
+
+/-- Distinct keys that equality compares as values are of distinct classes. -/
+theorem knCls_of_prims {xs : List MapEntry} (hp : ∀ e ∈ xs, eq_prim (entryKey e) = true)
+    (h : prims_distinct (map_keys xs) = true) (κ : Int) : (clsE κ xs).length ≤ 1 := by
+  induction xs with
+  | nil => simp [clsE]
+  | cons e es ih =>
+    obtain ⟨k, v⟩ := e
+    have hk := hp _ (.head _)
+    simp only [entryKey] at hk
+    simp only [map_keys, prims_distinct_iff, List.pairwise_cons] at h
+    have ih := ih (fun e he => hp e (.tail _ he)) ((prims_distinct_iff _).mpr h.2)
+    rw [clsE_cons]
+    split
+    · next hκ =>
+      suffices hn : clsE κ es = [] by simp [hn]
+      refine List.filter_eq_nil_iff.mpr fun e he hκ' => ?_
+      have hc : canonD k = canonD (entryKey e) :=
+        eqKey_eq_iff.mp (hκ.trans (by simpa using hκ' : eqKey (entryKey e) = κ).symm)
+      have hk' := hp e (.tail _ he)
+      refine h.1 (entryKey e) (by obtain ⟨k', w⟩ := e; exact mem_keys.mpr ⟨w, he⟩) hk ?_
+      revert hc hk hk'
+      generalize entryKey e = k'
+      cases k <;> cases k' <;> simp [eq_prim, canonD]
+    · exact ih
+
+/-- The classes of keys of two maps that have each at most once are related where what the maps give
+them is. -/
+theorem relC_of_lookup {R : Ty → Value → Value → Prop} {K V : Ty} (hC : CmpP P V)
+    (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {κ : Int} {xs ys : List MapEntry}
+    {d d' : Value} (ux : (clsE κ xs).length ≤ 1) (uy : (clsE κ ys).length ≤ 1)
+    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (ky : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (h : R V (lookupK κ xs d) (lookupK κ ys d')) : RelC P R K V d d' (clsE κ xs) (clsE κ ys) := by
+  have mx : ∀ e ∈ clsE κ xs, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
+    fun e he => ⟨kx e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
+  have my : ∀ e ∈ clsE κ ys, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
+    fun e he => ⟨ky e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
+  unfold lookupK at h
+  generalize clsE κ xs = l1 at h ux mx ⊢
+  generalize clsE κ ys = l2 at h uy my ⊢
+  match l1, l2, ux, uy with
+  | [], [], _, _ => exact .inl trivial
+  | [.MapEntry a v], [], _, _ => exact .inr (.inl ⟨hC, a, v, rfl, rfl, (mx _ (.head _)).1, h⟩)
+  | [], [.MapEntry b w], _, _ => exact .inr (.inr ⟨hC, b, w, rfl, rfl, (my _ (.head _)).1, h⟩)
+  | [.MapEntry a v], [.MapEntry b w], _, _ =>
+    have ha := mx _ (.head _)
+    have hb := my _ (.head _)
+    exact .inl ⟨⟨hK, ha.1, hb.1, eqKey_eq_iff.mp (ha.2.trans hb.2.symm)⟩, h, trivial⟩
+  | _ :: _ :: _, _, h, _ => simp at h
+  | _, _ :: _ :: _, _, h => simp at h
+
+section
+variable (hO : O.Sound) (hTW : O.TypingWF P)
+include hO hTW
+
+/-- Inox gives a type of maps of keys of `keyTy` to values that hold functions exactly to the maps
+that are the same as themselves as functions, and two of them are the same at every depth where they
+are as functions, where it does so at the type of the values. -/
+theorem perOk_map {K V : Ty} (hk : keyTy K = true)
+    (hnf : foTy (pSs P) (foSorts (pCs P) (pSs P)) V = false) (hC : CmpP P V)
+    (hpV : perTy P V = true) (hV : PerOk O P V) : PerOk O P (.MapType K V) := by
+  have hKfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true := by cases K <;> simp_all [keyTy, foTy]
+  have hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V) = false := by simp [foTy, hnf]
+  have hp : perTy P (.MapType K V) = true := by simp [perTy, hKfo, hpV]
+  have hsh : Sh P K := by cases K <;> simp_all [Sh, shTy, keyTy, shPrim]
+  have hkey : ∀ E k, O.has_type P (.Env [] E) k K = true ↔ valTy (pCs P) (pSs P) K k = true :=
+    fun E k => has_type_sh hO hTW hTW _ K k E (Nat.lt_succ_self _) hsh
+  have pd : ∀ {xs : List MapEntry} {n : Int}, (∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true) →
+      (distinct_values O P n (map_keys xs) = .Ok true ↔ prims_distinct (map_keys xs) = true) := by
+    intro xs n kx
+    have kv : ∀ x ∈ map_keys xs, valTy (pCs P) (pSs P) K x = true := fun x hx => by
+      obtain ⟨w, hm⟩ := mem_keys.mp hx
+      exact kx _ hm
+    rw [distinct_key hO hk hKfo kv, prims_nodup_iff fun x hx => (keyTy_val hk (kv x hx)).2]
+  have shape : ∀ {E : List Binding} {v : Value}, O.has_type P (.Env [] E) v (.MapType K V) = true →
+      ∃ kt vt xs d, v = .MapV kt vt xs d ∧ erase kt = erase K ∧ erase vt = erase V ∧
+        O.has_type P (.Env [] E) d V = true ∧
+        (∀ a b, MapEntry.MapEntry a b ∈ xs → O.has_type P (.Env [] E) a K = true ∧
+          O.has_type P (.Env [] E) b V = true) ∧
+        (∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true) ∧ prims_distinct (map_keys xs) = true := by
+    intro E v h
+    rw [Inox.Lowered.has_type_map hO hTW] at h
+    simp only [env_types, resolve_empty hO] at h
+    obtain ⟨kt, vt, xs, d, rfl, h1, h2, h3, h4, n, h5⟩ := h
+    have kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true :=
+      fun ⟨a, b⟩ hm => (hkey E a).1 (h4 a b hm).1
+    exact ⟨kt, vt, xs, d, rfl, h1, h2, h3, h4, kx, (pd kx).1 h5⟩
+  have self : ∀ E v, O.has_type P (.Env [] E) v (.MapType K V) = true ↔
+      PerT (fnSpec O P) (.MapType K V) v v := by
+    intro E v
+    constructor
+    · intro h
+      obtain ⟨kt, vt, xs, d, rfl, h1, h2, h3, h4, kx, hd⟩ := shape h
+      refine perT_map_intro hf hp ((hV.1 E d).1 h3)
+        ⟨⟨storedOk_iff.2 ⟨h1, hd⟩, storedOk_iff.2 ⟨h1, hd⟩⟩, h2, h2⟩ fun κ => .inl (relM_self_of ?_)
+      intro e he
+      obtain ⟨a, b⟩ := e
+      have hm := (List.mem_filter.1 he).1
+      exact ⟨⟨hKfo, kx _ hm, kx _ hm, rfl⟩, (hV.1 E b).1 (h4 a b hm).2⟩
+    · intro hpv
+      obtain ⟨-, -, kt, vt, xs, d, _, _, _, _, rfl, e, -, hok, hc⟩ := (perT_map hf).1 hpv
+      cases e
+      obtain ⟨sd, se⟩ := perT_map_self hf hpv
+      have kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true := fun e he =>
+        (relC_mem_left (hc (eqKey (entryKey e))) e (List.mem_filter.2 ⟨he, by simp⟩)).1
+      obtain ⟨⟨s1, -⟩, h2, -⟩ := hok
+      obtain ⟨h1, hd⟩ := storedOk_iff.1 s1
+      rw [Inox.Lowered.has_type_map hO hTW]
+      simp only [env_types, resolve_empty hO]
+      exact ⟨kt, vt, xs, d, rfl, h1, h2, (hV.1 E d).2 sd,
+        fun a b hm => ⟨(hkey E a).2 (kx _ hm), (hV.1 E b).2 (se _ hm)⟩, 0, (pd kx).2 hd⟩
+  refine ⟨self, fun a b ha hb => ?_⟩
+  obtain ⟨ka, ta, xs, da, rfl, a1, a2, a3, a4, kx, px⟩ := shape ha
+  obtain ⟨kb, tb, ys, db, rfl, b1, b2, b3, b4, ky, py⟩ := shape hb
+  have ux := knCls_of_prims (fun e he => (keyTy_val hk (kx e he)).2) px
+  have uy := knCls_of_prims (fun e he => (keyTy_val hk (ky e he)).2) py
+  have tl : ∀ {zs : List MapEntry} {δ : Value}, O.has_type P (.Env [] []) δ V = true →
+      (∀ a b, MapEntry.MapEntry a b ∈ zs → O.has_type P (.Env [] []) a K = true ∧
+        O.has_type P (.Env [] []) b V = true) →
+      ∀ κ, O.has_type P (.Env [] []) (lookupK κ zs δ) V = true := fun hd hz κ => by
+    rcases lookupK_mem κ _ _ with h | ⟨⟨a, b⟩, hm, h⟩ <;> rw [h]
+    · exact hd
+    · exact (hz a b hm).2
+  have hl := fun κ => hV.2 _ _ (tl a3 a4 κ) (tl b3 b4 κ)
+  have hl' := fun κ => hV.2 _ _ (tl b3 b4 κ) (tl a3 a4 κ)
+  have hdd := hV.2 da db a3 b3
+  have vk : ∀ x ∈ xs ++ ys, valTy (pCs P) (pSs P) K (entryKey x) = true := fun x hx =>
+    (List.mem_append.1 hx).elim (kx x) (ky x)
+  have sz : ∀ {x y : Value}, (∀ n, 0 < n → sameR O P n x y) → ∀ n, sameR O P n x y := fun h n => by
+    by_cases hn : 0 < n
+    · exact h n hn
+    · exact same_zero (by omega) _ _
+  rw [perT_map hf]
+  constructor
+  · intro hs
+    have hm := fun n (hn : 0 < n) => (same_map_cls hO.toSoundRest hn hKfo vk).1 (hs n)
+    have hd' := hdd.1 (sz fun n hn => (hm n hn).1)
+    have hlk : ∀ κ, PerT (fnSpec O P) V (lookupK κ xs da) (lookupK κ ys db) := fun κ => by
+      by_cases hx : ∃ x ∈ xs, eqKey (entryKey x) = κ
+      · obtain ⟨x, hx, rfl⟩ := hx
+        exact (hl _).1 (sz fun n hn => (hm n hn).2.1 x hx)
+      by_cases hy : ∃ y ∈ ys, eqKey (entryKey y) = κ
+      · obtain ⟨y, hy, rfl⟩ := hy
+        exact perT_symm _ _ _ ((hl' _).1 (sz fun n hn => (hm n hn).2.2 y hy))
+      have nx : clsE κ xs = [] := List.filter_eq_nil_iff.mpr fun e he hκ => hx ⟨e, he, by simpa using hκ⟩
+      have ny : clsE κ ys = [] := List.filter_eq_nil_iff.mpr fun e he hκ => hy ⟨e, he, by simpa using hκ⟩
+      rw [lookupK_nil nx, lookupK_nil ny]
+      exact hd'
+    exact ⟨hp, hKfo, ka, ta, xs, da, kb, tb, ys, db, rfl, rfl, hd',
+      ⟨⟨storedOk_iff.2 ⟨a1, px⟩, storedOk_iff.2 ⟨b1, py⟩⟩, a2, b2⟩,
+      fun κ => relC_of_lookup hC hKfo (ux κ) (uy κ) kx ky (hlk κ)⟩
+  · rintro ⟨-, -, _, _, _, _, _, _, _, _, e1, e2, hd, -, hc⟩
+    cases e1
+    cases e2
+    refine sz fun n hn => (same_map_cls hO.toSoundRest hn hKfo vk).2 ⟨hdd.2 hd n,
+      fun x _ => (hl _).2 (relC_head (hc _) hd) n,
+      fun y _ => (hl' _).2 (perT_symm _ _ _ (relC_head (hc _) hd)) n⟩
+
+end
+
 /-! ## The types of `knR` -/
 
 /-- The questions that the type of an admitted closure asks are determined, at the types of
@@ -653,9 +841,14 @@ theorem perOkR : ∀ (T : Ty), KnR P T → PerOk O P T
     · refine perOk_built hO hTW (perOk hO hTW hD.det hA) (.adt hs har fun T hT => ?_)
       have := List.sizeOf_lt_of_mem hT
       exact .ok (perOkR T (h T hT)) (erasedBs_iff.1 he T hT) (perTy_of_knR _ (h T hT))
+  | .MapType K V, h => by
+    simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
+    rcases h with h | ⟨⟨⟨hk, hnf⟩, hc⟩, hv⟩
+    · exact perOk hO hTW hD.det hA _ h
+    · exact perOk_map hO hTW hk hnf (cmpTy_of_cmpK hc) (perTy_of_knR V hv) (perOkR V hv)
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h =>
     perOk hO hTW hD.det hA _ h
 termination_by T => sizeOf T

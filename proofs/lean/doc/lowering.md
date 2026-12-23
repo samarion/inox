@@ -54,6 +54,12 @@ the same operation. What this needs is that the lowering keeps the comparison of
 `eqLK`, `clK` and `elK` say of which kinds it does, and `KeepsEq`
 ([`KeepsEq.lean`](../Inox/Lowered/KeepsEq.lean)) what follows for the operations.
 
+Under partial functions the semantics gets stuck where it compares values with function values inside, and
+the query doesn't, as it compares their codes. So a membership, an inclusion, an intersection or a
+difference is only of sets whose elements have none (`LSig.clOk`). A union, an insertion or a literal is of
+sets of elements of any kind of `clK` (`LSig.insOk`): `set_insert` compares the elements without function
+values inside only, which gives an answer (`KeepsEq.nsFree`, `EqHalts.free`), and adds the others.
+
 ## The theorems
 
 - `lowers_eval` ([`LowersEval.lean`](../Inox/Lowered/LowersEval.lean)): where `e` has a value, `e'` has
