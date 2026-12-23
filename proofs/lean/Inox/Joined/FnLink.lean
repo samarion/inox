@@ -119,6 +119,12 @@ theorem kindsF_link (h : L.kfOk R = true) :
     rw [hs'] at hs; cases hs
     exact (hk c fs hc).1
 
+/-- The datatypes of `kf` have no equality of their own. -/
+theorem kfdom_noEq (h : L.kfOk R = true) {s : Id} {tps : List Ty} (hd : L.kfdom s tps = true) :
+    sortEq R.sorts s = false := by
+  obtain ⟨_, _, hs, -⟩ := kfOk_spec h hd
+  simp [sortEq, hs]
+
 /-- The fields of the datatypes of `kf` have kinds of their types. -/
 theorem kFs_link (h : L.kfOk R = true) (s : Id) (tps : List Ty) (hd : L.kfdom s tps = true)
     (c : Id) (fs : List Param) (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) :
@@ -153,7 +159,8 @@ theorem fnK_spec {T : Ty} {k : LK} (h : L.fnK R T = some k) :
 
 /-- The function values of a type with a graph are those of the type of the graph, where they and what
 they capture type check, and Inox types them where it types those of the graph. -/
-theorem cgFn_code {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty} {g : Id}
+theorem cgFn_code {O : Oracle}
+    [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty} {g : Id}
     (hk : L.kfIn R = false) (h : L.cgFn R T = some g) {v : Value} (hv : TCV O R.program (erase T) v) :
     ∃ T', L.appTy R g = some T' ∧ FunPlain O R T' v ∧
       (L.clTyped R g = true → ∀ E, O.has_type R.program (.Env [] E) v (erase T') = true) := by
@@ -172,7 +179,8 @@ theorem fnK_kfdom (h : L.kfOk R = true) {s : Id} {Us : List Ty} (hd : L.kfdom s 
   simp only [Link.fnK, h, ite_true, kA, hd, Option.filter, keysFo, hE]
 
 /-- The values that Inox gives a type of `InputRead.clTy` are of type-checked closures. -/
-theorem tcv_of_clTy {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty}
+theorem tcv_of_clTy {O : Oracle}
+    [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty}
     (hT : R.clTy T = true) {E : List Binding} {v : Value}
     (h : O.has_type R.program (.Env [] E) v T = true) : TCV O R.program (erase T) v := by
   simp only [InputRead.clTy, Bool.and_eq_true] at hT

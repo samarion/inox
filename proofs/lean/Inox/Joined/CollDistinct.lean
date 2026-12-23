@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.LeafTcv
 import Inox.Joined.TypedEval
 
 /-!
@@ -15,6 +16,8 @@ break. So what `Ask.admitted` asks of collections holds of the results of the op
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered
+export Inox.Lowered (dist_nil dist_cons dist_sublist set_contains_none set_contains_of_none
+  mem_map_keys_iff map_keys_app map_remove_split map_without_keys_sublist)
 
 /-- What replacing the entries of bags and maps needs of the equality of values, which evaluation
 decides with the answers of `O'` and `value-checks` with those of `O`: values without functions

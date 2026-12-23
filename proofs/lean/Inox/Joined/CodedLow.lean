@@ -759,7 +759,7 @@ in the components of tuples, in the fields of data, in sets and as the values of
 lowered to their codes at any type. The integers of the second one stand for its function values at
 the types of their places; one of them may do so as the code of no function value of its type, for
 the default one. The kinds that the values are lowered at don't matter. -/
-theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
+theorem coded_csame [KeepsAdmitted O P] (hO : O.Sound) (hC : ClassCodes O P cd) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT CT' : DCodes} {dt : Ty → Prop}
     {T : Ty} {k : LK}
     {u v a b : Value} (hE : erase T = T) (tu : TCV O P T u) (tv : TCV O P T v)
@@ -815,15 +815,15 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
         h1 (codedL_rel (erase_all_erase_all _) ty h fun h => hn (.adt hF h)) hc)
     | @set T _ _ ys bs R hT hR h2 =>
       simp only [erase, Ty.SetType.injEq] at hE
-      obtain ⟨t, xs, rfl, tx, ox⟩ := tcv_set tu
-      obtain ⟨t', _, e, ty, oy⟩ := tcv_set tv; cases e
+      obtain ⟨t, xs, rfl, tx, ox, dx⟩ := tcva_set tu
+      obtain ⟨t', _, e, ty, oy, dy⟩ := tcva_set tv; cases e
       obtain ⟨e, _, as, rfl, h1⟩ := low_set hu
       obtain ⟨c1, c2⟩ := canonD_set_eq.mp hc
       simp only [Value.SetV.sizeOf_spec] at hs
       have H := fun x hx y hy a b (r1 : Own.VK K (codesT O P cd) e x a CT) hb (r2 : R y b) h =>
         ih (by have := List.sizeOf_lt_of_mem hx; omega) (tx x hx) r1
           ⟨⟨hE, ty y hy⟩, hR _ _ r2, fun h => hn (.set hy hb h)⟩ h
-      refine csame_set hT (fun x hx => ?_) (fun y hy => ?_) ox oy
+      refine csame_set hO hT (fun x hx => ?_) (fun y hy => ?_) ox oy dx dy
       · obtain ⟨a, ha, r1⟩ := h1.1 x hx
         obtain ⟨b, hb, he⟩ := c1 a ha
         obtain ⟨y, hy, r2⟩ := h2.2 b hb
@@ -855,11 +855,10 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
         fun h ⟨k, w⟩ hm => (h k w hm).1
       have ho := fun {T t : Ty} {l : List Value} (h : storedOk T t l = true) =>
         show prims_distinct l = true by simp only [storedOk, Bool.and_eq_true] at h; exact h.2
-      refine csame_map hKT hB
+      refine csame_map hO hKT hB
         (cls_of_prims (fun e he => keyTy_prim hA (kf tx e he)) (ho ox.1))
         (cls_of_prims (fun e he => keyTy_prim hA (kf ty e he)) (ho oy.1))
-        (fun e he => tcv_valTy (kf tx e he)) (fun e he => tcv_valTy (kf ty e he))
-        (fun κ => ?_) hdd ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
+        (kf tx) (kf ty) (fun κ => ?_) hdd ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
       by_cases h : ∃ e, (e ∈ xs ∨ e ∈ ys) ∧ eqKey (entryKey e) = κ
       · obtain ⟨e, -, rfl⟩ := h
         rw [lookupK_eq_mget, lookupK_eq_mget]

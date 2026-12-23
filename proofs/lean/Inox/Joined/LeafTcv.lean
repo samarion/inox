@@ -23,27 +23,100 @@ theorem tcva_unref : ∀ {T : Ty} {v : Value}, TCVA A P (unrefTy T) v → TCVA A
   | .MapType .., _, h | .FunctionType .., _, h | .PropType, _, h | .PiType .., _, h
   | .SigmaType .., _, h | .ADTType .., _, h => by simpa only [unrefTy] using h
 
+/-- What holds of the elements of every set, and of the keys of every map, that a value consists of,
+but for what function values capture. -/
+inductive HasColls (C : List Value → Prop) : Value → Prop where
+  | tuple {xs : List Value} (h : ∀ x ∈ xs, HasColls C x) : HasColls C (.TupleV xs)
+  | adt {c : Id} {t : List Ty} {xs : List Value} (h : ∀ x ∈ xs, HasColls C x) : HasColls C (.ADTV c t xs)
+  | set {t : Ty} {xs : List Value} (hc : C xs) (h : ∀ x ∈ xs, HasColls C x) : HasColls C (.SetV t xs)
+  | map {k t : Ty} {xs : List MapEntry} {d : Value} (hc : C (map_keys xs))
+      (hk : ∀ a b, MapEntry.MapEntry a b ∈ xs → HasColls C a)
+      (hw : ∀ a b, MapEntry.MapEntry a b ∈ xs → HasColls C b) (hd : HasColls C d) :
+      HasColls C (.MapV k t xs d)
+  | other {v : Value} (ht : ∀ xs, v ≠ .TupleV xs) (ha : ∀ c t xs, v ≠ .ADTV c t xs)
+      (hs : ∀ t xs, v ≠ .SetV t xs) (hm : ∀ k t xs d, v ≠ .MapV k t xs d) : HasColls C v
+
+/-- `HasColls`, where nothing is asked. -/
+theorem hasColls_true : ∀ v : Value, HasColls (fun _ => True) v
+  | .TupleV xs => .tuple fun x hx => have := List.sizeOf_lt_of_mem hx; hasColls_true x
+  | .ADTV _ _ xs => .adt fun x hx => have := List.sizeOf_lt_of_mem hx; hasColls_true x
+  | .SetV _ xs => .set trivial fun x hx => have := List.sizeOf_lt_of_mem hx; hasColls_true x
+  | .MapV _ _ xs d => .map trivial (fun a b h => by
+      have := List.sizeOf_lt_of_mem h
+      simp only [MapEntry.MapEntry.sizeOf_spec] at this
+      exact hasColls_true a) (fun a b h => by
+      have := List.sizeOf_lt_of_mem h
+      simp only [MapEntry.MapEntry.sizeOf_spec] at this
+      exact hasColls_true b) (hasColls_true d)
+  | .IntV _ | .BoolV _ | .UnitV | .RealV _ _ | .StringV _ | .CharV _ | .BVV _ _ _ | .FPV _ _ _
+  | .RoundingModeV _ | .GenericV _ _ | .BagV _ _ | .ClosureV _ _ _ | .PropV _ _ =>
+    .other (by simp) (by simp) (by simp) (by simp)
+termination_by v => sizeOf v
+decreasing_by all_goals first
+  | decreasing_tactic
+  | (simp_wf; simp only [MapEntry.MapEntry.sizeOf_spec] at *; omega)
+
+theorem HasColls.tuple_inv {C : List Value → Prop} {xs : List Value} (h : HasColls C (.TupleV xs)) :
+    ∀ x ∈ xs, HasColls C x := by
+  cases h with
+  | tuple h => exact h
+  | other ht => exact absurd rfl (ht _)
+
+theorem HasColls.adt_inv {C : List Value → Prop} {c : Id} {t : List Ty} {xs : List Value}
+    (h : HasColls C (.ADTV c t xs)) : ∀ x ∈ xs, HasColls C x := by
+  cases h with
+  | adt h => exact h
+  | other _ ha => exact absurd rfl (ha _ _ _)
+
+theorem HasColls.set_inv {C : List Value → Prop} {t : Ty} {xs : List Value} (h : HasColls C (.SetV t xs)) :
+    C xs ∧ ∀ x ∈ xs, HasColls C x := by
+  cases h with
+  | set hc h => exact ⟨hc, h⟩
+  | other _ _ hs => exact absurd rfl (hs _ _)
+
+theorem HasColls.map_inv {C : List Value → Prop} {k t : Ty} {xs : List MapEntry} {d : Value}
+    (h : HasColls C (.MapV k t xs d)) : C (map_keys xs) ∧
+      (∀ a b, MapEntry.MapEntry a b ∈ xs → HasColls C a ∧ HasColls C b) ∧ HasColls C d := by
+  cases h with
+  | map hc hk hw hd => exact ⟨hc, fun a b h => ⟨hk a b h, hw a b h⟩, hd⟩
+  | other _ _ _ hm => exact absurd rfl (hm _ _ _ _)
+
+/-- `C` of the elements of a set and of the keys of a map gives what `A` asks of them. -/
+class AskColl (A : Ask) (C : outParam (List Value → Prop)) : Prop where
+  set : ∀ {T t : Ty} {xs : List Value}, C xs → A (.SetType T) (.SetV t xs)
+  map : ∀ {K V k t : Ty} {xs : List MapEntry} {d : Value}, C (map_keys xs) →
+    A (.MapType K V) (.MapV k t xs d)
+  adt : ∀ {s c : Id} {tps t : List Ty} {xs : List Value}, A (.ADTType s tps) (.ADTV c t xs)
+
+export Inox.Lowered (Dist)
+
+instance {O : Oracle} {P : Program} : AskColl (.admitted O P) (Dist O P) := ⟨id, id, trivial⟩
+
+theorem askColl_of_asked [∀ T v, Asked (A T v)] : AskColl A (fun _ => True) :=
+  ⟨fun _ => Asked.out, fun _ => Asked.out, Asked.out⟩
+
 /-- Values of the shape of a first-order type are values of the type whose closures, of which they
-have none, are type checked, if nothing more is asked of values. -/
-theorem tcva_of_valTy [∀ T v, Asked (A T v)] : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → FoTy P T →
-    valTy (pCs P) (pSs P) T v = true → TCVA A P T v := by
+have none, are type checked, where the sets and the maps that they consist of are as `A` asks. -/
+theorem tcva_of_colls {C : List Value → Prop} [hA : AskColl A C] : ∀ (s : Nat) (T : Ty) (v : Value),
+    sizeOf v < s → FoTy P T → valTy (pCs P) (pSs P) T v = true → HasColls C v → TCVA A P T v := by
   intro s
   induction s with
   | zero => intro T v h; omega
   | succ s ih =>
     have hl : ∀ (Ts : List Ty) (xs : List Value), (∀ x ∈ xs, sizeOf x < s) →
         foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true →
-        valTys (pCs P) (pSs P) Ts xs = true → TCVLA A P Ts xs := by
+        valTys (pCs P) (pSs P) Ts xs = true → (∀ x ∈ xs, HasColls C x) → TCVLA A P Ts xs := by
       intro Ts
       induction Ts with
-      | nil => intro xs _ _ h; cases xs <;> simp only [valTys, Bool.false_eq_true] at h; exact .nil
+      | nil => intro xs _ _ h _; cases xs <;> simp only [valTys, Bool.false_eq_true] at h; exact .nil
       | cons U Us ihs =>
-        intro xs hs hF h
+        intro xs hs hF h hC
         cases xs <;> simp only [valTys, Bool.false_eq_true, Bool.and_eq_true] at h
         simp only [foTys, Bool.and_eq_true] at hF
-        exact .cons (ih U _ (hs _ List.mem_cons_self) hF.1 h.1)
-          (ihs _ (fun z hz => hs z (List.mem_cons_of_mem _ hz)) hF.2 h.2)
-    intro T0 v hs hT0 h0
+        exact .cons (ih U _ (hs _ List.mem_cons_self) hF.1 h.1 (hC _ List.mem_cons_self))
+          (ihs _ (fun z hz => hs z (List.mem_cons_of_mem _ hz)) hF.2 h.2
+            fun z hz => hC z (List.mem_cons_of_mem _ hz))
+    intro T0 v hs hT0 h0 hC
     obtain ⟨hf, hv, hnr⟩ := unref_fo_valTy (cs := pCs P) (ss := pSs P)
       (E := foSorts (pCs P) (pSs P)) T0 v
     have hT : FoTy P (unrefTy T0) := hf.trans hT0
@@ -57,36 +130,47 @@ theorem tcva_of_valTy [∀ T v, Asked (A T v)] : ∀ (s : Nat) (T : Ty) (v : Val
       cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
       simp only [FoTy, foTy] at hT
       simp only [Value.TupleV.sizeOf_spec] at hs
-      exact .tuple (hl Ts _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT h)
+      exact .tuple (hl Ts _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT h hC.tuple_inv)
     case ADTType sn tps =>
       cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
       simp only [Value.ADTV.sizeOf_spec] at hs
       split at h
       · rename_i Fs hFs
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        have := fun c t xs => (⟨hA.adt⟩ : Asked (A (.ADTType sn tps) (.ADTV c t xs)))
         exact .adt hFs (hl _ _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
-          (ctorTys_foTys hFs hT) h.2) (fun hs => by simp [FoTy, foTy, hs] at hT) h.1
+          (ctorTys_foTys hFs hT) h.2 hC.adt_inv) (fun hs => by simp [FoTy, foTy, hs] at hT) h.1
       · simp at h
     case SetType U =>
       cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
       simp only [FoTy, foTy] at hT
       simp only [Value.SetV.sizeOf_spec] at hs
       simp only [Bool.and_eq_true] at h
+      obtain ⟨h1, hC⟩ := hC.set_inv
+      have := fun t => (⟨hA.set h1⟩ : Asked (A (.SetType U) (.SetV t _)))
       exact .set (tcve_iff.2 fun x hx => ih U x (by have := List.sizeOf_lt_of_mem hx; omega) hT
-        (valAll_iff.mp h.1 x hx)) h.2
+        (valAll_iff.mp h.1 x hx) (hC x hx)) h.2
     case MapType K V =>
       cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
       simp only [FoTy, foTy, Bool.and_eq_true] at hT
       simp only [Value.MapV.sizeOf_spec] at hs
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      refine .map (tcvm_iff.2 fun a b hm => ?_) (ih V _ (by omega) hT.2 h.1.1.2) ⟨h.1.2, h.2⟩
+      obtain ⟨h1, hC, hd⟩ := hC.map_inv
+      have := fun k t d => (⟨hA.map h1⟩ : Asked (A (.MapType K V) (.MapV k t _ d)))
+      refine .map (tcvm_iff.2 fun a b hm => ?_) (ih V _ (by omega) hT.2 h.1.1.2 hd) ⟨h.1.2, h.2⟩
       have := List.sizeOf_lt_of_mem hm
       simp only [MapEntry.MapEntry.sizeOf_spec] at this
       have hv := valMap_iff.mp h.1.1.1 _ hm
-      exact ⟨ih K a (by omega) hT.1 hv.1, ih V b (by omega) hT.2 hv.2⟩
+      exact ⟨ih K a (by omega) hT.1 hv.1 (hC a b hm).1, ih V b (by omega) hT.2 hv.2 (hC a b hm).2⟩
     all_goals first
       | (simp [FoTy, foTy] at hT; done)
       | exact .base (by simpa only [valTy] using h)
+
+/-- `tcva_of_colls`, where nothing more is asked of values. -/
+theorem tcva_of_valTy [∀ T v, Asked (A T v)] (s : Nat) (T : Ty) (v : Value) (hs : sizeOf v < s)
+    (hT : FoTy P T) (h : valTy (pCs P) (pSs P) T v = true) : TCVA A P T v :=
+  have := askColl_of_asked (A := A)
+  tcva_of_colls s T v hs hT h (hasColls_true v)
 
 theorem tcvla_of_noFn : ∀ {Ts : List Ty} {xs : List Value},
     (∀ T ∈ Ts, ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true → contains_function x = false → TCVA A P T x) →
