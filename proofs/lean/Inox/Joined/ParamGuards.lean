@@ -88,9 +88,9 @@ exactly where the value is of the type. -/
 theorem typingGB_iff {s : Mng} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
     (hd : LowDecides D O Ps K C env k T v v') (ho : s.opn = true → ¬ OpenNear D O Ps K C env k T v')
-    (hv : VK K C k v v') :
+    (hv : VK K C k v v' s.ct) :
     typingGB s D O Ps K C env k T [v'] = .Ok (.BoolV true) ↔ O.has_type Ps env v T = true :=
-  ⟨typed_of_typingGB hd ho, fun h => typingGB_of (typingAt_of ⟨_, h, hv⟩)⟩
+  ⟨typed_of_typingGB hd ho, fun h => typingGB_of ⟨k, like_refl k, v, h, hv⟩⟩
 
 /-- Values of one class at the erased type are of the same types with contracts at any depth:
 `has_type_csame` for the classes of the codes, in one environment. In a program that compares
@@ -132,7 +132,7 @@ variable {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link}
 /-- A code of the typing symbol of a type with a dispatcher stands for its function values. -/
 theorem codeOf_fnCodes {T : Ty} (hg : (fnTyGraph (L.cg R) T).isSome = true)
     {ps : List Param} {b : Expr} {e : Env} {j : Int}
-    (h : CodeR (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps b e) (.IntV j)) :
+    (h : Own.CodeR (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps b e) (.IntV j)) :
     CodeOf O R.program cd T (.ClosureV ps b e) j := by
   unfold Link.fnCodes at h
   rw [ite_eq_left hg] at h
@@ -182,7 +182,7 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
   refine lowDecides_csame hO hTW hX hGT hE hT hv tv fun k' u u' hl hu he => ?_
   obtain ⟨tu, ps1, b1, e1, rfl⟩ := clo hfn rfl hu.1
   have hu := hu.2
-  suffices h : CodeR (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps1 b1 e1) (.IntV j) from
+  suffices h : Own.CodeR (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps1 b1 e1) (.IntV j) from
     codeOf_csame hC (codeOf_fnCodes hg h) (codeOf_erase hd hj) tu tv
   rcases hkg with rfl | ⟨n, rfl⟩
   · obtain ⟨rfl, -⟩ | ⟨qs, rfl⟩ := hv'
@@ -194,7 +194,7 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
         obtain ⟨_, _, _, j1, B, -, rfl, -, -⟩ := vk_code_clo hu
         simp only [trV, Smtm.SmtValue.Numeral.injEq] at he
         subst he
-        replace hu : CodeR (codesAt .all g _) _ _ := hu
+        replace hu : Own.CodeR (codesAt .all g _) _ _ := hu
         rwa [codesAt_all] at hu
       · obtain rfl := like_eq (k := .any) rfl hl
         cases vk_any.mp hu with
@@ -278,7 +278,7 @@ query without function values. -/
 theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
-    {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+    (hr : C.Plain) {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ W, EnvV W P Γ vars)
     {k : LK} {T A : Ty} (hT : CtOk P GT true true true true Γ T)
@@ -296,7 +296,8 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
   rw [erase_erase] at tv
   have wv := tcv_valTy tv
   have hu' := hlow k' u u' hl hu.1 hu.2
-  have hc : canonD u = canonD v := low_canonD hK hfo (erase_erase T) tu tv hu.2 hvk
+  have hc : canonD u = canonD v := low_canonD hK hfo (erase_erase T) tu tv
+    ((vk_own hr).mp hu.2) ((vk_own hr).mp hvk)
     ((trV_canonD hD hu' hv' (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hv')).mp he)
   have same : ∀ W, SameO W P (erase T) u v := fun _ =>
     sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (tcv_oracle tu) (tcv_oracle tv)
@@ -310,7 +311,7 @@ contracts in their components. The typing symbol of such a type reads all the co
 theorem param_typed_fo {s : Mng} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
-    {CT : DCodes} {gt : List Instance} (hgt : instances_ok P gt gt = true) {vars : List Binding}
+    (hr : C.Plain) {CT : DCodes} {gt : List Instance} (hgt : instances_ok P gt gt = true) {vars : List Binding}
     {k : LK} {T A : Ty}
     (hT : ctOk (pCs P) (pSs P) (instL gt) (totalFns P) true T = true)
     (hfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true)
@@ -321,7 +322,7 @@ theorem param_typed_fo {s : Mng} {D : List Data} (hD : DataOk D) {S : List Id}
     (hvk : VK K C k v v' CT)
     (h : typingGB s D O P K C (.Env [] vars) k T [v'] = .Ok (.BoolV true)) :
     O.has_type P (.Env [] vars) v T = true :=
-  typed_of_typingGB (lowDecides_fo hD hS hO hTW hK (gtOk_of_instances_ok hgt) (Γ := [])
+  typed_of_typingGB (lowDecides_fo hD hS hO hTW hK hr (gtOk_of_instances_ok hgt) (Γ := [])
     (fun _ => envV_nil _) (ctOk_sound hT) hfo htc hA hlow hv hv' hvk)
     (fun _ => not_openNear (isFnTy_of_fo hfo) v') h
 

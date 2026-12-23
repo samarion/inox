@@ -19,25 +19,6 @@ theorem Ev.det {α : Type} {f : Int → Result α} {r r' : α} (hr : Ev f r) {n 
     (hm : ∀ m, n ≤ m → Le (f n) (f m)) (h : f n = .Ok r') : r' = r :=
   Ev.unique ⟨n, fun m hnm => (hm m hnm).ok h⟩ hr
 
-/-- A computation has a result where two others have theirs. -/
-theorem Ev.step2 {α β γ : Type} {f : Int → Result α} {g : Int → Result β} {h : Int → Result γ}
-    {r : α} {s : β} {t : γ} (hf : Ev f r) (hg : Ev g s)
-    (e : ∀ m, f m = .Ok r → g m = .Ok s → h m = .Ok t) : Ev h t :=
-  let ⟨N, hN⟩ := hf.and hg; ⟨N, fun m hm => e m (hN m hm).1 (hN m hm).2⟩
-
-theorem Ev.step1 {α γ : Type} {f : Int → Result α} {h : Int → Result γ} {r : α} {t : γ}
-    (hf : Ev f r) (e : ∀ m, f m = .Ok r → h m = .Ok t) : Ev h t :=
-  let ⟨N, hN⟩ := hf; ⟨N, fun m hm => e m (hN m hm)⟩
-
-theorem Ev.step3 {α β δ γ : Type} {f : Int → Result α} {g : Int → Result β} {k : Int → Result δ}
-    {h : Int → Result γ} {r : α} {s : β} {u : δ} {t : γ} (hf : Ev f r) (hg : Ev g s) (hk : Ev k u)
-    (e : ∀ m, f m = .Ok r → g m = .Ok s → k m = .Ok u → h m = .Ok t) : Ev h t :=
-  let ⟨N, hN⟩ := hf.and hg
-  let ⟨N', hN'⟩ := hk
-  ⟨max N N', fun m hm => e m (hN m (Int.le_trans (Int.le_max_left _ _) hm)).1
-    (hN m (Int.le_trans (Int.le_max_left _ _) hm)).2
-    (hN' m (Int.le_trans (Int.le_max_right _ _) hm))⟩
-
 section
 variable (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
   (Te : List TypeBinding → List TypeBinding → Prop) (A : Asm) (G G' : Graph)

@@ -1,4 +1,5 @@
 import Inox.Joined.FnTyErase
+import Inox.Joined.TcvOfTyped
 /-!
 # Arguments where a function value is not of a type
 
@@ -19,6 +20,12 @@ value of the application, or there is none, under total functions only. -/
 def FailsAt (O : Oracle) (P : Program) (f : Value) (vs : List Value) (Q : Value → Prop) : Prop :=
   (partialFns P = true → ∃ fuel r, apply O P true fuel f vs = .Ok r) ∧
     ∀ fuel r, apply O P true fuel f vs = .Ok r → ¬ Q r
+
+/-- The applications of `v` to arguments that aren't determined not to be of the types `Ts` have values
+in the evaluator of the proofs. -/
+def AppsDet (O : Oracle) (P : Program) (v : Value) (Ts : List Ty) : Prop :=
+  ∀ E vs, openAns O (.have_types P (.Env [] E) vs Ts) = true →
+    ∃ n r, fapply noGraph O P n v vs = .Ok r
 
 /-- Typed arguments are as many as the parameters, so the names of these bind them. -/
 theorem bind_all_of_paramsTyped {P : Program} : ∀ {env : Env} {vs : List Value} {ps : List Param},

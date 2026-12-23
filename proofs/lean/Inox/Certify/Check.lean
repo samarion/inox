@@ -1,5 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Certify.Hints
+import Inox.Certify.OpReadings
+import Inox.Certify.Share
 import Inox.Joined
 import Inox.LamInput
 import Inox.LamExt
@@ -223,7 +225,7 @@ def termsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Op
   if !(r.trusted.isEmpty && sourceCheck r) then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
-    (inputReadings R0 sigsAt plain).findSome? (linkedWhy certificate checked r) <|>
+    (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy certificate checked r) <|>
       bagsWhy certificate checked r R0
   | .error _ => none
 
@@ -277,9 +279,10 @@ def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
   | .error _ => inputWhy certificate
 
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
-so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`). -/
+so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`). The types of
+tuples whose components the script gives the same sorts share a datatype (`shareTuples`). -/
 def certifyWhy (certificate : Logos.Sexp) : Option String :=
-  inputSolutionWhy certificate
+  inputSolutionWhy (shareTuples certificate)
 
 /-- Whether a theorem that trusts nothing says that the input of the certificate has no solution
 (`certify_sound`, `certify_sound_sem`). -/

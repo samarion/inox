@@ -79,7 +79,7 @@ def lamBodySteps (R : InputRead) (step : Expr → Step → Expr) (ks ps : List I
   | s0 :: ss, e, b =>
     let s := renameStep e s0
     lamBodySteps R step ks ps ss
-      ((Inox.LamBodies.stepXL R.ctors R.sorts R.funs R.extEq [] e s0).getD e)
+      ((stepXC R.ctors R.sorts R.funs R.extEq R.total R.ctx [] e s0).getD e)
       (match relPos ks ps s.pos e none with
         | some p => step b { s with pos := p }
         | none => b)
@@ -157,7 +157,7 @@ def RunTo (O : Oracle) (P : Program) (x : Bool) (b b' : Expr) : Prop :=
     ∃ m v', feval noGraph O P m env b' = .Ok v' ∧ (v' = v ∨ x = true ∧ Ext O P false v v')
 
 section
-variable {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
 
 theorem runTo_refl {x : Bool} {b : Expr} : RunTo O P x b b :=
   fun n _ v h => ⟨n, v, h, .inl rfl⟩
@@ -309,7 +309,7 @@ theorem appsTo_of_runTo (hO : O.Sound) {x : Bool} {b b' : Expr} (h : RunTo O P x
   | _ => rw [hb] at hr; cases hr
 
 /-- A value of a type of `stepResTy` holds no function values that a step may have changed. -/
-theorem ext_stepResTy {U : Ty} (hU : stepResTy U = true) {r r' : Value} (hr : TR O P U r r)
+theorem ext_stepResTy {U : Ty} (hU : stepResTy U = true) {r r' : Value} (hr : TR Ws P U r r)
     (h : Ext O P false r r') : r' = r := by
   have hb := tr_valTy_r hr
   cases h with

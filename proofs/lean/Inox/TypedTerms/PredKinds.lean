@@ -145,7 +145,7 @@ def varK (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool)
 their types, and `atomR` that the lowerings of values of the kind at the kind of any value are
 their lowerings at it. -/
 structure AtomsOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
-    (N : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) (CT : DCodes)
+    (N : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (CT : DCodes)
     (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool) : Prop where
   has : ∀ tenv T k, atomH tenv T k = true → ∀ bs v,
     O.has_type Ps (.Env tenv bs) v T = true → Has N Cd k v
@@ -154,7 +154,7 @@ structure AtomsOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
 section Sound
 variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {Ps : Program}
   {K : CMap} {C : Codes} {N : Id → List Ty → Option (Id × List LK)}
-  {Cd : Id → Value → Prop} {CT : DCodes} {atomH : List TypeBinding → Ty → LK → Bool}
+  {Cd : Vals} {CT : DCodes} {atomH : List TypeBinding → Ty → LK → Bool}
   {atomR : LK → Bool}
 
 theorem pow2_toNat : ∀ (k : Nat) (w : Int), w.toNat = k → pow2 w = 2 ^ k
@@ -408,7 +408,12 @@ theorem relK_sound (hA : AtomsOk O Ps K C N Cd CT atomH atomR) :
       · simp only [Bool.and_eq_true] at h
         cases v <;> cases w <;> try exact (hw : False).elim
         simp only [VK] at hw ⊢
-        exact lookRel_mono (fun _ _ => vk_sub h.1) (fun _ _ => vk_sub h.2) hw
+        obtain ⟨_, hr, hw⟩ := hw
+        cases hr with
+        | leaf h => simp [isLeaf] at h
+        | map h1 h2 =>
+          exact ⟨_, .map h1 h2,
+            lookRel_mono (fun _ _ => Own.vk_sub h.1) (fun _ _ => Own.vk_sub h.2) hw⟩
       · cases h
     · simp only [Bool.and_eq_true] at h
       rw [any_prim (vk_sub h.1 hw) (has_primLike h.2 hv)]

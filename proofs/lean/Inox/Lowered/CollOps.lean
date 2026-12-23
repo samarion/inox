@@ -742,7 +742,7 @@ end Maps
 
 section Elements
 variable {K : CMap} {C : Codes} {CT : DCodes} {E : Id → Bool} {O : Oracle} {Ps P : Program}
-  {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+  {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
 
 /-- First-order values have no closures. -/
 theorem foV_noClo {v : Value} (h : FoV v) : contains_function v = false := by
@@ -752,6 +752,8 @@ theorem foV_noClo {v : Value} (h : FoV v) : contains_function v = false := by
   | map _ _ _ ihd ihk ihw =>
     simp only [contains_function, Bool.or_eq_false_iff]
     exact ⟨any_no_closure_map_iff.mpr fun k v hm => ⟨ihk k v hm, ihw k v hm⟩, ihd⟩
+
+namespace Own
 
 /-- The semantics compares values of a kind of elements, and what they are lowered to, alike. -/
 theorem vh_eqOn (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
@@ -777,10 +779,14 @@ theorem vh_close (hO : O.Sound) (hE : ElCtors E K.kinds) (hs : NoOwnEq E K.kinds
   · rw [hc.2] at h; exact (by simpa using h : canonD x = canonD y).symm
   · rw [hc.1] at h; simpa using h
 
+end Own
+
 theorem has_set_inv {A : Option Ty} {e : LK} {A' : Ty} {xs : List Value}
     (h : Has T Cd (.mset A e) (.SetV A' xs)) :
     (∀ x ∈ xs, Has T Cd e x) ∧ StoredAt A A' ∧ prims_distinct xs = true := by
   cases h with | mset h1 h2 h3 => exact ⟨h1, h2, h3⟩
+
+namespace Own
 
 /-- The elements of a set of the kind `.mset A e` that is lowered. -/
 theorem set_vh {A : Option Ty} {e : LK} {A' : Ty} {xs xs' : List Value}
@@ -795,6 +801,8 @@ theorem pm_has {e : LK} {xs xs' : List Value} (h : Pm (fun a b => VH T Cd K C e 
 theorem pm_vk {e : LK} {xs xs' : List Value} (h : Pm (fun a b => VH T Cd K C e a b CT) xs xs') :
     Pm (fun a b => VK K C e a b CT) xs xs' := pm_mono (fun _ _ h => h.2) h
 
+end Own
+
 /-- The components of a tuple of values of one kind are of that kind. -/
 theorem has_tuple_all {e : LK} : ∀ {es : List Expr} {vs : List Value},
       Has T Cd (.tuple (es.map fun _ => e)) (.TupleV vs) → ∀ v ∈ vs, Has T Cd e v
@@ -803,6 +811,8 @@ theorem has_tuple_all {e : LK} : ∀ {es : List Expr} {vs : List Value},
     rcases List.mem_cons.mp hv with rfl | hv
     · exact h
     · exact has_tuple_all (es := es) hr v hv
+
+namespace Own
 
 /-- Values of the kinds of elements that are lowered, as arguments are, are lowered as the
 elements of a set are. -/
@@ -817,6 +827,8 @@ theorem pw_of_vks {e : LK} : ∀ {es : List Expr} {vs vs' : List Value},
   | _ :: _, [], _, h, _ => by cases h
   | [], [], _ :: _, _, h => by simp [VKs] at h
   | _ :: _, _ :: _, [], _, h => by simp [VKs] at h
+
+end Own
 
 /-! ### Maps of the kinds that the semantics compares -/
 
@@ -842,6 +854,8 @@ theorem has_mget (h : Has T Cd (.mmap A B kk w) (.MapV A1 B1 xs d)) (a : Value) 
     rcases mget_mem xs d a with e | ⟨b, hb, _⟩
     · rw [e]; exact hd
     · exact hw _ _ hb
+
+namespace Own
 
 include hO hK hE hs hne in
 /-- Related maps find related values at related keys. -/
@@ -941,6 +955,8 @@ theorem map_merge_vk (hk : elK E kk = true) {A3 B3 : Option Ty} {A4 B4 A5 B5 : T
     · exact b2 a b h
     · exact a3
     · exact a2 k b h
+
+end Own
 
 end AtKinds
 

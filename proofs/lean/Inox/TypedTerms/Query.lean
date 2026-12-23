@@ -25,6 +25,10 @@ set_option linter.unusedSectionVars false
 /-- The names of the variables of a context. -/
 def cnames (cs : List CVar) : List Id := cs.map (·.x)
 
+/-- The kinds of the variables that a constraint `q` mentions. -/
+def refCtx (vs : List CVar) (q : Expr) : KCtx := fun x =>
+  if (fvE q).contains x then (vs.find? (·.x == x)).map fun c => (.Variable x, tyLK c.T) else none
+
 /-- The variables whose types mention only variables that are after them, and kept. -/
 def tele : List CVar → List CVar
   | [] => []
@@ -43,7 +47,7 @@ def varRefs (tot : Bool) (cs : List Constructor) (ss : List ADTSort) (vs : List 
     query.filterMap fun q =>
       if occurs_free c.x q then
         (ctxOver vs (fvT c.T ++ (fvE q).filter (· != c.x))).map fun ctx =>
-          ⟨[], ctx, c.t, c.k, refOf tot cs ss c.x c.T q, c.A⟩
+          ⟨[], ctx, c.t, c.k, refOf tot cs ss (refCtx vs q) c.x c.T q, c.A⟩
       else none
 
 variable [FunTyping] [FunCodes]
@@ -106,7 +110,7 @@ theorem ctxOver_ok (hTW : O.Answered) {vs : List CVar}
 
 /-- The terms of the variables hold values of the types that the input declares and that its
 constraints give, where the constraints hold. -/
-theorem varRefs_hold (hO : O.Sound) (hTW : O.Answered) {tot : Bool}
+theorem varRefs_hold (hO : O.Sound) (hTW : O.TypingWF Ps) {tot : Bool}
     (htot : tot = true → partialFns Ps = false) {vs : List CVar}
     (h : VarsHold D O Ps K C CT M E vs) {query : List Expr}
     (hq : ∀ q ∈ query, ∃ n, ftruth noGraph O Ps n (.Env [] E) q = .Ok true) :
@@ -126,16 +130,28 @@ theorem varRefs_hold (hO : O.Sound) (hTW : O.Answered) {tot : Bool}
       refine ⟨bs, hb, v, w, he, hA, ⟨?_, hT.2⟩, hW⟩
       have hv : O.has_type Ps (.Env [] bs) v c.T = true := by
         rw [has_type_agree hTW fun z hz => hl z (List.mem_append_left _ hz)]; exact hT.1
-      refine refOf_sound hO hTW htot (tys := []) (by simp [foEnv]) c.x c.T q
-        (d := dstar noGraph O Ps) (n := n) hv ?_
-      rw [← hn]
-      refine (Inox.FLocal.flocal_all (Inox.FLocal.asmD_local _) _).2 q (Nat.lt_succ_self _) n []
-        _ _ fun z hz => ?_
-      rw [lookup_var]
-      split
-      · next hzx => rw [hzx, hx]
-      · next hzx =>
-        exact hl z (List.mem_append_right _ (List.mem_filter.mpr ⟨fvE_sound q hz, by simpa using hzx⟩))
+      have hE : ∀ z ∈ fvE q, lookup_var (.Binding c.x v :: bs) z = lookup_var E z := by
+        intro z hz
+        rw [lookup_var]
+        split
+        · next hzx => rw [hzx, hx]
+        · next hzx =>
+          exact hl z (List.mem_append_right _ (List.mem_filter.mpr ⟨hz, by simpa using hzx⟩))
+      refine refOf_sound hO hTW htot (refCtx vs q) c.x c.T q
+        (d := dstar noGraph O Ps) (n := n) (fun x y k hk => ?_) hv ?_
+      · unfold refCtx at hk
+        split at hk
+        · next hz =>
+          obtain ⟨c', hc', e⟩ := Option.map_eq_some_iff.mp hk
+          cases e
+          obtain ⟨v', w', hx', -, -, hT', -⟩ := h c' (List.mem_of_find?_eq_some hc')
+          have := List.find?_some hc'
+          simp only [beq_iff_eq] at this
+          exact ⟨v', by rw [hE x (by simpa using hz), ← this, hx'], has_tyLK hO hTW hT'.1⟩
+        · cases hk
+      · rw [← hn]
+        exact (Inox.FLocal.flocal_all (Inox.FLocal.asmD_local _) _).2 q (Nat.lt_succ_self _) n []
+          _ _ fun z hz => hE z (fvE_sound q hz)
     · cases hr
 
 end Sound
@@ -213,13 +229,14 @@ theorem declRefs_hold {Ps PW : Program} (hTW : O.Answered) {E : List Binding} {w
 
 /-- The typed terms of a query hold values of their types in each model where its variables have
 the values that a solution of the input gives them. -/
-theorem queryRefs_hold (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef}
+theorem queryRefs_hold (hO : O.Sound) {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {Γ : List (Id × Ty)} {env : Env}
     {qs : List QVar} {query : List Expr} {ws : List (List QVar × List QVar)} {tot : Bool}
+    (hTW : O.TypingWF (.Program fns cs ss is fe ft))
     (htot : tot = true → partialFns (.Program fns cs ss is fe ft) = false)
     (h : QueryTyped D O (.Program fns cs ss is fe ft) K C CT Γ env qs query ws)
-    (hvars : VarsOk D Γ env M) (ts : List SmtTerm) :
+    (hvars : VarsOk D Γ env M) (hr0 : ∀ c, C.rep c [] [] = []) (ts : List SmtTerm) :
     RefsHold D O (.Program fns cs ss is fe ft) K C CT M (queryRefs tot D cs ss K qs query ws ts) := by
   obtain ⟨⟨E, hE, hq⟩, hws⟩ := h
   intro r hr
@@ -229,7 +246,7 @@ theorem queryRefs_hold (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef}
     · obtain ⟨w, hw, hr⟩ := List.mem_flatMap.mp hr
       obtain ⟨E', hE'⟩ := hws w hw
       exact declRefs_hold hTW (by rw [← List.map_append]; exact varsHold_of hE' hvars) r hr
-  · exact nullaryRefs_hold hO hTW r hr
+  · exact nullaryRefs_hold hO hTW hr0 r hr
 
 end Query
 

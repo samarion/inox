@@ -163,7 +163,7 @@ def diagnoseTerms (certificate : Logos.Sexp) (checked : Checked) (remaining : Bo
         | .error _ => []
       let trusts := if r.trusted.isEmpty then "" else
         s!", trusting {r.trusted.length} steps of the proof"
-      match Report.best ((inputReadings R0 sigsAt plain).filterMap
+      match Report.best ((opReadings certificate (inputReadings R0 sigsAt plain)).filterMap
           (diagnoseLinked certificate checked r remaining) ++ bags) with
       | some d => { d with why := d.why ++ trusts }
       | none => { stage := 2, why := "the input isn't read" }
@@ -212,6 +212,7 @@ def main (args : List String) : IO UInt32 := do
       | .ok certificate =>
         -- `certifyWhy certificate` (`Inox.Certify.certifyWhy_eq_P`), whose readings of the script
         -- the report is on
+        let certificate := shareTuples certificate
         let acc := acceptTable certificate
         match inputSolutionWhyW certificate acc with
         | some why =>

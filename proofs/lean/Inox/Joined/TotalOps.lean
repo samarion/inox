@@ -200,7 +200,7 @@ theorem pk_ord {k : ValK} (hk : k.ord = true) {a b : Value} (ha : k.has a) (hb :
   · obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb; exact ⟨_, rfl⟩
   · obtain ⟨x, rfl⟩ := ha; obtain ⟨y, rfl⟩ := hb; exact ⟨_, by simp [arith_lt, same_bv]; rfl⟩
 
-theorem pk_eq (hO : O.Sound) {P : Program} {fuel : Int} {k : ValK} (hk : k ≠ .other) {a b : Value}
+theorem pk_eq (hO : O.SoundRest) {P : Program} {fuel : Int} {k : ValK} (hk : k ≠ .other) {a b : Value}
     (ha : k.has a) (hb : k.has b) : ∃ r, O.value_eq P fuel a b = .Ok r := by
   rw [hO.value_eq]
   cases k
@@ -304,7 +304,7 @@ theorem andA_bool : ∀ es : List Expr,
 
 /-- An expression of a kind (`pkind`) has a value of its kind where its variables have values of
 theirs. -/
-theorem pkind_eval (hO : O.Sound) : ∀ (e : Expr) (env : Env) (kd : Id → Option ValK) (κ : ValK),
+theorem pkind_eval (hO : O.SoundRest) : ∀ (e : Expr) (env : Env) (kd : Id → Option ValK) (κ : ValK),
     (∀ z k, kd z = some k → ∃ w, lookup_var (env_vars env) z = .Ok w ∧ k.has w) →
     pkind kd e = some κ → ∃ w, fevalA A G O P fuel env e = .Ok w ∧ κ.has w
   | e, env, kd, κ, hy, h => by
@@ -656,13 +656,14 @@ theorem binK_isSome {f : ValK → Option ValK} {a b : Option ValK} {κ : ValK}
   simp
 
 section
-variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
+variable {A A' : Asm} {G G' : Graph} {O : Oracle} {P : Program} {fuel : Int}
 
 mutual
-/-- The value of an expression of `pkind` depends on the values of the variables of `kd` only. -/
+/-- The value of an expression of `pkind` depends on the values of the variables of `kd` only: it calls
+no function, so it is the same on any graph. -/
 theorem pkind_eq : ∀ (e : Expr) (kd : Id → Option ValK) (env env' : Env),
     (∀ z, (kd z).isSome = true → lookup_var (env_vars env) z = lookup_var (env_vars env') z) →
-    (pkind kd e).isSome = true → fevalA A G O P fuel env e = fevalA A G O P fuel env' e
+    (pkind kd e).isSome = true → fevalA A G O P fuel env e = fevalA A' G' O P fuel env' e
   | e, kd, env, env', hy, h => by
     obtain ⟨κ, h⟩ := Option.isSome_iff_exists.mp h
     cases e with
@@ -722,8 +723,8 @@ theorem pkind_eq : ∀ (e : Expr) (kd : Id → Option ValK) (env env' : Env),
 theorem pkindL_eq : ∀ (es : List Expr) (kd : Id → Option ValK) (env env' : Env),
     (∀ z, (kd z).isSome = true → lookup_var (env_vars env) z = lookup_var (env_vars env') z) →
     es.all (fun e => pkind kd e = some .bool) = true →
-    feval_andA A G O P fuel env es = feval_andA A G O P fuel env' es ∧
-      feval_orA A G O P fuel env es = feval_orA A G O P fuel env' es
+    feval_andA A G O P fuel env es = feval_andA A' G' O P fuel env' es ∧
+      feval_orA A G O P fuel env es = feval_orA A' G' O P fuel env' es
   | [], _, _, _, _, _ => by simp [feval_andA, feval_orA]
   | e :: es, kd, env, env', hy, h => by
     simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at h

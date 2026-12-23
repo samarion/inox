@@ -211,8 +211,8 @@ theorem setElems_of_sym {E : Env} {U A : Ty} {e' e : LK} {o : Option Ty}
   obtain ⟨v1, u, -, h1, h2, h3, h4, h5⟩ := hs x x' y (hxs x hx) hxx (hys y hy) hxy
   exact ⟨v1, u, h2, fun _ => ⟨h3, h4⟩, h1, h5⟩
 
-variable (hup : UpOk D O P K C CT up) (hcmp : CmpOk O P cmp)
-include hup hcmp
+variable (hrp : C.Plain) (hup : UpOk D O P K C CT up) (hcmp : CmpOk O P cmp)
+include hrp hup hcmp
 
 mutual
 /-- The types that `symTy` accepts are as it says. -/
@@ -260,7 +260,7 @@ theorem symTy_ok {keep : Bool} {bs : List Binding} : ∀ {T : Ty} {k' k : LK} {A
           intro v v' w ht hr hw he
           have hF := hasV_fragTy hw
           simp only [FragTy] at hF
-          obtain ⟨v1, u, h1, h2, h3, h4⟩ := setElems_typed hO hTW hk (hcmp _ _ hc bs) hF.1 hF.2
+          obtain ⟨v1, u, h1, h2, h3, h4⟩ := setElems_typed hO hTW hrp hk (hcmp _ _ hc bs) hF.1 hF.2
             (setElems_of_sym hO hTW hD (full := true) (symTy_ok h) ht hr hw he)
           exact ⟨v1, u, fun h => (by cases h), h3, h1.symm, (h2 rfl).1, (h2 rfl).2, h4⟩
         · cases h

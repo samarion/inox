@@ -60,7 +60,7 @@ theorem collPrim_frag {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p
 
 /-- The values of a type of `collPrim` are of its kind. -/
 theorem collPrim_has {D : List Data} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
+    {Cd : Vals} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
     (hv : HasV D v E) : Has T Cd p.lk v ∧ p.ofV v := by
   unfold collPrim at h
   split at h
@@ -279,7 +279,7 @@ theorem collWit_v {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     have hxs : ∀ x ∈ xs, HasV [] x (baseTy A) := fun x hm =>
       collPrim_hasV hO hA (has_type_base hO hTW _ (hx x hm))
     exact ⟨p, rfl, hA, hB.trans (collPrim_resolve hO hA), hxs, nodup_of_distinct_pk hO
-      (fun x hm => (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hA (hxs x hm)).2) hd⟩
+      (fun x hm => (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hA (hxs x hm)).2) hd⟩
   · next A B =>
     split at h
     · next p q hA hB =>
@@ -292,7 +292,7 @@ theorem collWit_v {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
           collPrim_hasV hO hB (has_type_base hO hTW _ (hes a b hm).2)⟩
       exact ⟨p, q, rfl, hA, hB, h1.trans (collPrim_resolve hO hA'), h2.trans (collPrim_resolve hO hB),
         collPrim_hasV hO hB (has_type_base hO hTW _ hd), hx, nodup_of_distinct_pk hO
-          (fun x hm => (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hA'
+          (fun x hm => (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hA'
             (entKeys_hasV hx x hm)).2) hn⟩
     · cases h
   · cases h
@@ -312,7 +312,7 @@ theorem collV_cases {v : Value} {T : Ty} {k : LK} (h : CollV v T k) :
   · exact h.elim
 
 /-- The witness is of its kind. -/
-theorem collV_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {v : Value}
+theorem collV_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {v : Value}
     {U : Ty} {k : LK} (h : CollV v U k) : Has T Cd k v := by
   rcases collV_cases h with ⟨A, xs, E, p, rfl, rfl, rfl, hE, hA, hx, hn⟩ |
     ⟨A, B, es, d, E, F, p, q, rfl, rfl, rfl, hE, hF, hA, hB, hd, hes, hn⟩
@@ -335,6 +335,36 @@ theorem vk_mset_self {K : CMap} {C : Codes} {CT : DCodes} {p : PK} {A : Option T
   simp only [VK]
   exact ⟨fun x hx => ⟨x, hx, vk_pk.mpr ⟨h x hx, rfl⟩⟩, fun x hx => ⟨x, hx, vk_pk.mpr ⟨h x hx, rfl⟩⟩⟩
 
+/-- Entries of primitive keys and values represent themselves. -/
+theorem repVE_prims {rep : Id → List Ty → List Value → List Value} : ∀ {es : List MapEntry},
+    (∀ a b, MapEntry.MapEntry a b ∈ es → IsPrim a = true ∧ IsPrim b = true) → RepVE rep es es
+  | [], _ => .nil
+  | .MapEntry _ _ :: _, h =>
+    .cons (.leaf (isLeaf_prim (h _ _ (.head _)).1)) (.leaf (isLeaf_prim (h _ _ (.head _)).2))
+      (repVE_prims fun a b hm => h a b (.tail _ hm))
+
+/-- `vk_pk` of the relation that chooses no representatives. -/
+theorem own_vk_pk {K : CMap} {C : Codes} {CT : DCodes} {p : PK} {v v' : Value} :
+    Own.VK K C p.lk v v' CT ↔ p.ofV v ∧ v' = v := by
+  cases p <;> simp only [PK.lk, Own.VK, PK.ofV]
+
+/-- At a kind of primitive values the lowering chooses no representatives. -/
+theorem vk_of_own_prim {K : CMap} {C : Codes} {CT : DCodes} {k : LK} (hk : k.primLike = true)
+    {v v' : Value} (h : Own.VK K C k v v' CT) : VK K C k v v' CT := by
+  cases k <;> simp_all [LK.primLike, VK, Own.VK]
+
+/-- At kinds of primitive values a map of primitive entries is related as it is. -/
+theorem lookRel_of_prims {K : CMap} {C : Codes} {CT : DCodes} {k1 k2 : LK} (h1 : k1.primLike = true)
+    (h2 : k2.primLike = true) {A0 B0 : Option Ty} {A B A' B' : Ty} {es es' : List MapEntry}
+    {d d' : Value} (hes : ∀ a b, MapEntry.MapEntry a b ∈ es → IsPrim a = true ∧ IsPrim b = true)
+    (hd : IsPrim d = true) (h : VK K C (.mmap A0 B0 k1 k2) (.MapV A B es d) (.MapV A' B' es' d') CT) :
+    LookRel (fun x y => VK K C k1 x y CT) (fun x y => VK K C k2 x y CT) es d es' d' := by
+  simp only [VK] at h
+  obtain ⟨u, hu, h⟩ := h
+  cases repV_det hu (.map (repVE_prims hes) (.leaf (isLeaf_prim hd)))
+  simp only [Own.VK] at h
+  exact lookRel_mono (fun _ _ => vk_of_own_prim h1) (fun _ _ => vk_of_own_prim h2) h
+
 /-- A map of primitive keys and values of one kind each is related to itself, of any stored types. -/
 theorem vk_mmap_self {K : CMap} {C : Codes} {CT : DCodes} {p q : PK} {A B : Option Ty}
     {A1 B1 A2 B2 : Ty} {es : List MapEntry} {d : Value}
@@ -348,11 +378,14 @@ theorem vk_mmap_self {K : CMap} {C : Codes} {CT : DCodes} {p q : PK} {A B : Opti
   have hk : ∀ a ∈ entryKeys es, p.ofV a := fun a ha => by
     obtain ⟨w, hm⟩ := entryKeys_mem ha
     exact (h _ _ hm).1
-  exact ⟨vk_pk.mpr ⟨hd, rfl⟩,
-    fun a ha _ => ⟨a, vk_pk.mpr ⟨hk a ha, rfl⟩, vk_pk.mpr ⟨hm a, rfl⟩⟩,
-    fun a ha => ⟨a, .prim (isPrim_ofV (hk a ha)), vk_pk.mpr ⟨hk a ha, rfl⟩,
-      vk_pk.mpr ⟨hm a, rfl⟩⟩,
-    fun a b hab => ⟨b, vk_pk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩
+  refine ⟨_, .map (repVE_prims fun a b hm => ⟨isPrim_ofV (h a b hm).1, isPrim_ofV (h a b hm).2⟩)
+    (.leaf (isLeaf_prim (isPrim_ofV hd))), ?_⟩
+  simp only [Own.VK]
+  exact ⟨own_vk_pk.mpr ⟨hd, rfl⟩,
+    fun a ha _ => ⟨a, own_vk_pk.mpr ⟨hk a ha, rfl⟩, own_vk_pk.mpr ⟨hm a, rfl⟩⟩,
+    fun a ha => ⟨a, .prim (isPrim_ofV (hk a ha)), own_vk_pk.mpr ⟨hk a ha, rfl⟩,
+      own_vk_pk.mpr ⟨hm a, rfl⟩⟩,
+    fun a b hab => ⟨b, own_vk_pk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩
 
 /-- A set or a map of the query is no primitive value. -/
 theorem collV_np {v : Value} {U : Ty} {k : LK} (h : CollV v U k) : ¬IsPrim v = true := by
@@ -362,7 +395,7 @@ theorem collV_np {v : Value} {U : Ty} {k : LK} (h : CollV v U k) : ¬IsPrim v = 
 theorem collV_noClo {v : Value} {U : Ty} {k : LK} (h : CollV v U k) : contains_function v = false := by
   have hp : ∀ {E : Ty} {p : PK} {x : Value}, collPrim E = some p → HasV [] x E →
       contains_function x = false := fun hE hx =>
-    pk_noClo (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hE hx).2
+    pk_noClo (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hE hx).2
   rcases collV_cases h with ⟨_, _, _, _, rfl, -, -, hE, -, hx, -⟩ |
     ⟨_, _, es, _, _, _, _, _, rfl, -, -, hE, hF, -, -, hd, hes, -⟩ <;>
     simp only [contains_function, Bool.or_eq_false_iff]
@@ -384,7 +417,7 @@ theorem collV_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
   · have hb : baseTy G = G := by cases G <;> first | rfl | simp [collPrim] at hE
     refine (has_type_set hO hTW).mpr ⟨A, xs, rfl, ?_, fun x hm => collPrim_has_type hO hE (hx x hm),
       0, distinct_of_nodup_pk hO (fun x hm => (collPrim_has (T := fun _ _ => none)
-        (Cd := fun _ _ => False) hE (hx x hm)).2) hn⟩
+        (Cd := { code := fun _ _ => False }) hE (hx x hm)).2) hn⟩
     rw [collPrim_resolve hO (p := p) (by rw [hb]; exact hE), hb, hA]
   · have hE' := collKey_prim hE
     have hb : baseTy G = G := by cases G <;> first | rfl | simp [collPrim] at hE'
@@ -392,7 +425,7 @@ theorem collV_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
     refine (has_type_map hO hTW).mpr ⟨A, B, es, d, rfl, ?_, ?_, collPrim_has_type hO hF hd,
       fun a b hab => ⟨collPrim_has_type hO hE' (hes _ hab).1, collPrim_has_type hO hF (hes _ hab).2⟩,
       0, distinct_of_nodup_pk hO (fun x hm => (collPrim_has (T := fun _ _ => none)
-        (Cd := fun _ _ => False) hE' (entKeys_hasV hes x hm)).2) hn⟩
+        (Cd := { code := fun _ _ => False }) hE' (entKeys_hasV hes x hm)).2) hn⟩
     · rw [collPrim_resolve hO (p := p) (by rw [hb]; exact hE'), hb, hA]
     · rw [collPrim_resolve hO (p := q) (by rw [hb']; exact hF), hb', hB]
 
@@ -407,7 +440,7 @@ theorem collV_low {cd : Value → Int} {CT : DCodes} {K : CMap} {C : Codes} {D :
   · obtain ⟨hF, hQ, -⟩ := collPrim_frag (D := D) hE
     have he : erase (erase A) = G := by rw [hA, erase_frag hF]
     simp only [lowerV]
-    exact ⟨vk_mset_self fun x hm => (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hE
+    exact ⟨vk_mset_self fun x hm => (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hE
         (hx x hm)).2,
       hasV_set_of' he hF (.inl hQ) fun x hm => collPrim_any hE (hx x hm), p, rfl, hE, he, hx, hn⟩
   · have hE' := collKey_prim hE
@@ -417,9 +450,9 @@ theorem collV_low {cd : Value → Int} {CT : DCodes} {K : CMap} {C : Codes} {D :
     have he' : erase (erase B) = F := by rw [hB, erase_frag hFB]
     simp only [lowerV]
     exact ⟨vk_mmap_self (fun a b hab =>
-          ⟨(collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hE' (hes _ hab).1).2,
-            (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hF (hes _ hab).2).2⟩)
-        (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hF hd).2,
+          ⟨(collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hE' (hes _ hab).1).2,
+            (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hF (hes _ hab).2).2⟩)
+        (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hF hd).2,
       hasV_map_of' he he' hFA hFB (collKey_inf hE) hEA hEB (collPrim_any hF hd)
         fun e hm => ⟨collPrim_any hE' (hes e hm).1, collPrim_any hF (hes e hm).2⟩,
       p, q, rfl, hE, hF, he, he', hd, hes, hn⟩

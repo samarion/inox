@@ -29,7 +29,7 @@ open Inox.Semantics
 /-! ## Elements of the results of the operations on collections -/
 
 section
-variable {O : Oracle} {P : Program} {n : Int}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int}
 
 theorem all_set_insert {p : Value → Prop} {xs ys : List Value} {v : Value}
     (h : set_insert O P n xs v = .Ok ys) (hx : ∀ x ∈ xs, p x) (hv : p v) : ∀ y ∈ ys, p y := by
@@ -219,7 +219,7 @@ end
 /-! ## Values of type-checked closures, element by element -/
 
 section
-variable {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
 
 theorem tcve_iff {T : Ty} : ∀ {xs : List Value}, TCVE O P T xs ↔ ∀ x ∈ xs, TCV O P T x
   | [] => by constructor <;> intro _; · simp
@@ -307,7 +307,7 @@ theorem tcv_select {sub : Ty → Ty} {sel : Id} : ∀ {fs : List Param} {Fs : Li
 
 /-- A value related to another at a scalar type is of `TCV` there. -/
 theorem tcv_of_tr_scalar {T : Ty} (hs : scalarTy T = true) {v w : Value}
-    (h : TR O P (erase T) v w) : TCV O P (erase T) v := by
+    (h : TR Ws P (erase T) v w) : TCV O P (erase T) v := by
   have hv := tr_valTy h
   refine .base ?_
   cases T <;> simp [scalarTy] at hs <;> simpa [erase, valTy] using hv
@@ -581,7 +581,7 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
     intro e hs σ Γ T tys vs hok hE hB hag v hv
     -- the values of scalar types are those that the typed relation gives
     by_cases hsc : scalarTy T = true
-    · obtain ⟨N, w, hw, -⟩ := tr_congr hO hM n GT hGT σ Γ e T tys vs vs hok (tenv_of_tcv hE) hag v hv
+    · obtain ⟨N, w, hw, -⟩ := tr_congr (Ws := (· = O)) rfl hO hM n GT hGT σ Γ e T tys vs vs hok (tenv_of_tcv hE) hag v hv
       exact tcv_of_tr_scalar hsc hw
     have IH : ∀ a U, sizeOf a < s → tcE (pCs P) (pSs P) GT σ Γ a = some U →
         ∀ v, eval O P true n (.Env tys vs) a = .Ok v →

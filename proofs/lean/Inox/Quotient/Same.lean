@@ -126,8 +126,8 @@ theorem j_tys {tys tys' : List TypeBinding} (ht : tag O tys = tag O' tys')
   | proj _ h2 h3 i1 => exact .proj i1 h2 h3
   | tupS _ i1 => exact .tupS i1
   | tupU _ i1 => exact .tupU i1
-  | ctor h1 h2 h3 h4 _ h6 h7 i1 =>
-    rw [ht] at *; exact .ctor h1 h2 h3 h4 i1 h6 (hi h7)
+  | ctor h1 h2 h3 h4 _ h7 i1 =>
+    rw [ht] at *; exact .ctor h1 h2 h3 h4 i1 (hi h7)
   | adtW _ i1 => exact .adtW i1
   | isCtor _ i1 => exact .isCtor i1
   | field _ h2 i1 => exact .field i1 h2
@@ -141,10 +141,11 @@ theorem j_tys {tys tys' : List TypeBinding} (ht : tag O tys = tag O' tys')
   | sel _ h2 i1 => exact .sel i1 h2
   | read h1 _ h3 i1 => exact .read h1 i1 h3
   | lam h1 h2 _ i1 => exact .lam h1 h2 i1
-  | app _ h2 _ i1 i2 => exact .app i1 h2 i2
+  | app hn _ h2 _ i1 i2 => exact .app hn i1 h2 i2
   | call h1 h2 _ i1 => exact .call (hs h1) h2 i1
   | uninterp h1 h2 _ i1 =>
     rw [ht] at *; exact .uninterp h1 h2 i1
+  | exp h1 h2 h3 h4 _ i1 => exact .exp h1 h2 (h3.tag ht) h4 i1
   | setLit _ i1 => exact .setLit i1
   | setAdd _ _ i1 i2 => exact .setAdd i1 i2
   | setMem _ _ i1 i2 => exact .setMem i1 i2
@@ -212,6 +213,7 @@ theorem r_symm (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (ht : ∀
     exact .clo Γ τ h1 (hj h3 h2) (ht h3) h4.symm (fun i x y v w e1 e2 e3 => h5 i y x w v e2 e1 (Ne.symm e3))
       (fun i x y v w e1 e2 e3 => i1 i y x w v e2 e1 (Ne.symm e3))
       fun x T v w e1 e2 e3 => i2 x T w v e1 e3 e2
+  | opq h => exact .opq h
   | prop Γ τ h2 h3 h4 h5 _ _ i1 i2 =>
     exact .prop Γ τ (hj h3 h2) (ht h3) h4.symm (fun i x y v w e1 e2 e3 => h5 i y x w v e2 e1 (Ne.symm e3))
       (fun i x y v w e1 e2 e3 => i1 i y x w v e2 e1 (Ne.symm e3))
@@ -226,13 +228,47 @@ def Kept (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty → Value 
     Prop := ∃ s, HasS O P D.F Rep (.adt s θ) (.ADTV c θ xs) ∨
       R D O P Rep Te (.raw s θ) (.ADTV c θ xs) (.ADTV c θ xs)
 
-/-- The invariants of the sorts have the same results whatever is assumed of propositions, on the
-values that programs compute or compare. -/
+/-- The value is one that the construction of a value takes from the invariant of its sort: `true`,
+or a proposition, which the program takes to hold. -/
+def Taken (r : Value) : Prop := r = .BoolV true ∨ ∃ e env, r = .PropV e env
+
+/-- The function `f` accepts `v`, at type arguments that resolve to `θ`, whatever is assumed of
+propositions or not at all. Its results may be propositions, as those of quantifiers. -/
+def CallsTaken (O : Oracle) (P : Program) (f : Id) (θ : List Ty) (v : Value) : Prop :=
+  ∀ {qa qa' : Question → Bool} {n : Int} {tps tps' : List Ty} {tys tys' : List TypeBinding}
+    {r : Value}, erase_all (O.resolve_all tys tps) = θ → erase_all (O.resolve_all tys' tps') = θ →
+      call_with O qa P true n f tps tys [v] = .Ok r → Taken r →
+        ∃ r' m, call_with O qa' P true m f tps' tys' [v] = .Ok r' ∧ Taken r'
+
+theorem CallsAlike.taken {O : Oracle} {P : Program} {f : Id} {θ : List Ty} {v : Value}
+    (h : CallsAlike O P f θ v) : CallsTaken O P f θ v := by
+  intro qa qa' n tps tps' tys tys' r e e' h1 h2
+  obtain ⟨b, m, rfl, h3⟩ := h (qa' := qa') e e' h1
+  exact ⟨_, m, h3, h2⟩
+
+theorem callsTaken_same {O O' : Oracle} {P : Program} (h : SameRest O O') {f : Id} {θ : List Ty}
+    {v : Value} (hc : CallsTaken O P f θ v) : CallsTaken O' P f θ v := by
+  unfold CallsTaken at hc ⊢
+  rwa [← h.calls, ← h.resolve_all]
+
+/-- The invariants of the sorts accept the same values whatever is assumed of propositions, among
+those that programs compute or compare. -/
 def InvAlike (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
     (Te : List TypeBinding → List TypeBinding → Prop) : Prop :=
   ∀ {c k s fs n ys f eq θ xs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
     lookup_sort (sorts P) s = .Ok (.Sort n ys (some f) eq) → Kept D O P Rep Te c θ xs →
-      CallsAlike O P f θ (.ADTV c θ xs)
+      CallsTaken O P f θ (.ADTV c θ xs)
+
+/-- `InvAlike`, of the values of the classes of those that programs compute or compare. -/
+def InvClasses (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
+    (Te : List TypeBinding → List TypeBinding → Prop) : Prop :=
+  ∀ {c k s fs n ys f eq θ xs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
+    lookup_sort (sorts P) s = .Ok (.Sort n ys (some f) eq) →
+      (∃ zs, Classes.Sames xs zs ∧ Kept D O P Rep Te c θ zs) → CallsTaken O P f θ (.ADTV c θ xs)
+
+theorem InvClasses.alike {D : Rules} {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}
+    {Te : List TypeBinding → List TypeBinding → Prop} (h : InvClasses D O P Rep Te) :
+    InvAlike D O P Rep Te := fun hc hl hk => h hc hl ⟨_, .refl _, hk⟩
 
 theorem fcall_noGraph (n : Int) (f : Id) (tps : List Ty) (tys : List TypeBinding)
     (vs : List Value) : fcall noGraph O P n f tps tys vs =
@@ -245,19 +281,16 @@ theorem valid_mono (h : SameData O O') (hT : O.Answered) (hO : O.Sound)
     (hX : ∀ {c θ xs ys}, X c θ xs → equiv_values xs ys = true → X c θ ys)
     (hC : ∀ {c k s fs n ys f eq θ xs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
       lookup_sort (sorts P) s = .Ok (.Sort n ys (some f) eq) → X c θ xs →
-        CallsAlike O P f θ (.ADTV c θ xs)) {c : Id} {θ : List Ty} {xs : List Value}
+        CallsTaken O P f θ (.ADTV c θ xs)) {c : Id} {θ : List Ty} {xs : List Value}
     (hv : Valid O P c θ xs) (hx : X c θ xs) : Valid O' P c θ xs := by
   induction hv with
   | inv h1 =>
     refine .inv fun k s fs n ys f eq hc hs => ?_
     obtain ⟨tps, tys, m, r, ht, h2, h3⟩ := h1 k s fs n ys f eq hc hs
     rw [fcall_noGraph] at h2
-    obtain ⟨b, m', rfl, h4⟩ := hC hc hs hx (qa' := qaOf (asmC noGraph O' P)) ht ht h2
-    refine ⟨tps, tys, m', .BoolV b, by simpa only [tag, h.resolve_all] using ht, ?_, .inl ?_⟩
-    · rw [fcall_noGraph, ← h.calls]; exact h4
-    · rcases h3 with h3 | ⟨_, _, h3⟩
-      · exact h3
-      · cases h3
+    obtain ⟨r', m', h4, h5⟩ := hC hc hs hx (qa' := qaOf (asmC noGraph O' P)) ht ht h2 h3
+    refine ⟨tps, tys, m', r', by simpa only [tag, h.resolve_all] using ht, ?_, h5⟩
+    rw [fcall_noGraph, ← h.calls]; exact h4
   | @typed xs env s args h1 =>
     refine .inv fun k s' fs n ys f eq hc hs => ?_
     rw [(hT.sound hO.toSoundRest).has_type _ _ _ _ (hT.has_type h1)] at h1
@@ -278,10 +311,12 @@ theorem valid_mono (h : SameData O O') (hT : O.Answered) (hO : O.Sound)
       have h2 := h2.symm
       simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at h2
       obtain ⟨m, r, h2, h3⟩ := h2
-      obtain ⟨b, m', rfl, h4⟩ := hC
-        (qa' := qaOf (asmC noGraph O' (.Program fns cs ss is eqm ft))) hθ.symm hθ.symm h2
-      refine ⟨args, env_types env, m', .BoolV b, by simpa only [tag, h.resolve_all] using hθ.symm, ?_,
-        .inl (congrArg _ h3)⟩
+      obtain ⟨r', m', h4, h5⟩ := hC
+        (qa' := qaOf (asmC noGraph O' (.Program fns cs ss is eqm ft))) hθ.symm hθ.symm h2 (by
+          cases r <;> simp only [value_holds_with, Bool.false_eq_true] at h3
+          · exact .inl (congrArg _ h3)
+          · exact .inr ⟨_, _, rfl⟩)
+      refine ⟨args, env_types env, m', r', by simpa only [tag, h.resolve_all] using hθ.symm, ?_, h5⟩
       rw [fcall_noGraph, ← h.calls]; exact h4
     · cases h1
   | equiv h1 _ ih => exact .equiv h1 (ih (hX hx (Equivalent.values_symm' h1)))
@@ -347,46 +382,69 @@ theorem r_mono (h : SameData O O')
       (by rw [← hasS_same h, ← eqB_same h]; exact i4)
   | clo Γ τ h1 h2 h3 h4 h5 _ _ i1 i2 =>
     exact .clo Γ τ h1 (j_mono h.resolve_all h2) h3 h4 h5 i1 i2
+  | opq h => exact .opq h
   | prop Γ τ h2 h3 h4 h5 _ _ i1 i2 =>
     exact .prop Γ τ (j_mono h.resolve_all h2) h3 h4 h5 i1 i2
   | rep h1 => exact .rep (repR_same h ▸ h1)
   | both _ _ i1 i2 => exact .both i1 i2
 
 /-- Two oracles that agree on the values relate the same ones, where the invariants of the sorts have
-the same results whatever is assumed. -/
-theorem related_same {dc : Decls} {PW PW' : Program} (hT : O.Answered) (hO : O.Sound)
+the same results whatever is assumed, on the values of a property `X` that those that programs compute
+or compare satisfy, as do the values that are equivalent to one that does. -/
+theorem related_same_of {dc : Decls} {PW PW' : Program} (hT : O.TypingWF PW) (hO : O.Sound)
+    (hT' : O'.TypingWF PW') (hO' : O'.Sound) (h : SameData O O')
+    (hL : Laws O P Rep) (hs : RespRep P Rep) (X : Id → List Ty → List Value → Prop)
+    (hX : ∀ {c θ xs ys}, X c θ xs → equiv_values xs ys = true → X c θ ys)
+    (hK : ∀ {c θ xs}, Kept (dc.rules P O) O P Rep (SameTys O) c θ xs → X c θ xs)
+    (hI : ∀ {c k s fs n ys f eq θ xs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
+      lookup_sort (sorts P) s = .Ok (.Sort n ys (some f) eq) → X c θ xs →
+        CallsTaken O P f θ (.ADTV c θ xs)) :
+    R (dc.rules P O) O P Rep (SameTys O) = R (dc.rules P O) O' P Rep (SameTys O) := by
+  have refl : ∀ {T a b}, R (dc.rules P O) O P Rep (SameTys O) T a b →
+      R (dc.rules P O) O P Rep (SameTys O) T a a := r_left hO hL hs.sort fun _ _ => rfl
+  have symm : ∀ {T a b}, R (dc.rules P O) O P Rep (SameTys O) T a b →
+      R (dc.rules P O) O P Rep (SameTys O) T b a :=
+    r_symm hO hL hs (fun h t => (h t).symm) (fun h hj => j_sameTys hO h hj)
+  have v1 : ∀ {c θ xs}, X c θ xs → Valid O P c θ xs → Valid O' P c θ xs :=
+    fun hx hv => valid_mono h hT hO X hX hI hv hx
+  have v2 : ∀ {c θ xs}, X c θ xs → Valid O' P c θ xs → Valid O P c θ xs :=
+    fun hx hv => valid_mono h.symm hT' hO' X hX
+      (fun h1 h2 h3 => callsTaken_same h.toSameRest (hI h1 h2 h3)) hv hx
+  have hG : ∀ S v, Good O P (dc.rules P O).F Rep S v ↔ Good O' P (dc.rules P O).F Rep S v :=
+    fun S v => ⟨good_mono h fun hs => v1 (hK ⟨_, .inl hs⟩),
+      good_mono h.symm fun hs => v2 (hK ⟨_, .inl (hasS_mono h.symm hs)⟩)⟩
+  have kept : ∀ {s c θ xs ys},
+      R (dc.rules P O) O P Rep (SameTys O) (.raw s θ) (.ADTV c θ xs) (.ADTV c θ ys) →
+        X c θ xs ∧ X c θ ys := fun hr =>
+    ⟨hK ⟨_, .inr (refl hr)⟩, hK ⟨_, .inr (refl (symm hr))⟩⟩
+  funext T a b
+  exact propext ⟨r_mono h hG fun hr _ => ⟨v1 (kept hr).1, v1 (kept hr).2⟩,
+    r_mono h.symm (fun S v => (hG S v).symm) fun _ hr => ⟨v2 (kept hr).1, v2 (kept hr).2⟩⟩
+
+/-- `related_same_of` for the values that programs compute or compare themselves, where the rules
+give equivalent code the same types. -/
+theorem related_same {dc : Decls} {PW PW' : Program} (hT : O.TypingWF PW) (hO : O.Sound)
     (hR : O.Respects) (hT' : O'.TypingWF PW') (hO' : O'.Sound) (h : SameData O O')
     (hL : Laws O P Rep) (hs : RespRep P Rep) (hS : (dc.rules P O).Stable P)
     (hI : InvAlike (dc.rules P O) O P Rep (SameTys O)) :
     R (dc.rules P O) O P Rep (SameTys O) = R (dc.rules P O) O' P Rep (SameTys O) := by
-  have refl : ∀ {T a b w}, R (dc.rules P O) O P Rep (SameTys O) T a b → equiv_value a w = true →
-      R (dc.rules P O) O P Rep (SameTys O) T w w := r_ev hR hO hL hs (fun _ _ => rfl) hS
-  have symm : ∀ {T a b}, R (dc.rules P O) O P Rep (SameTys O) T a b →
-      R (dc.rules P O) O P Rep (SameTys O) T b a :=
-    r_symm hO hL hs (fun h t => (h t).symm) (fun h hj => j_sameTys hO h hj)
-  have hX : ∀ {c θ xs ys}, Kept (dc.rules P O) O P Rep (SameTys O) c θ xs →
-      equiv_values xs ys = true → Kept (dc.rules P O) O P Rep (SameTys O) c θ ys := by
-    rintro c θ xs ys ⟨s, h⟩ he
-    have e : equiv_value (.ADTV c θ xs) (.ADTV c θ ys) = true := by
-      exact Equivalent.ev_adt (c := c) (tps := θ) he
-    exact ⟨s, h.imp (fun h => hasS_ev hR hs h e) (fun h => refl h e)⟩
-  have v1 : ∀ {c θ xs}, Kept (dc.rules P O) O P Rep (SameTys O) c θ xs → Valid O P c θ xs →
-      Valid O' P c θ xs := fun hx hv => valid_mono h hT hO (Kept (dc.rules P O) O P Rep (SameTys O)) hX hI hv hx
-  have v2 : ∀ {c θ xs}, Kept (dc.rules P O) O P Rep (SameTys O) c θ xs → Valid O' P c θ xs →
-      Valid O P c θ xs := fun hx hv => valid_mono h.symm hT' hO'
-        (Kept (dc.rules P O) O P Rep (SameTys O)) hX
-        (fun h1 h2 h3 => callsAlike_same h.toSameRest (hI h1 h2 h3)) hv hx
-  have hG : ∀ S v, Good O P (dc.rules P O).F Rep S v ↔ Good O' P (dc.rules P O).F Rep S v :=
-    fun S v => ⟨good_mono h fun hs => v1 ⟨_, .inl hs⟩,
-      good_mono h.symm fun hs => v2 ⟨_, .inl (hasS_mono h.symm hs)⟩⟩
-  have kept : ∀ {s c θ xs ys},
-      R (dc.rules P O) O P Rep (SameTys O) (.raw s θ) (.ADTV c θ xs) (.ADTV c θ ys) →
-        Kept (dc.rules P O) O P Rep (SameTys O) c θ xs ∧
-          Kept (dc.rules P O) O P Rep (SameTys O) c θ ys := fun hr =>
-    ⟨⟨_, .inr (refl hr (Equivalent.eqv_refl _))⟩, ⟨_, .inr (refl (symm hr) (Equivalent.eqv_refl _))⟩⟩
-  funext T a b
-  exact propext ⟨r_mono h hG fun hr _ => ⟨v1 (kept hr).1, v1 (kept hr).2⟩,
-    r_mono h.symm (fun S v => (hG S v).symm) fun _ hr => ⟨v2 (kept hr).1, v2 (kept hr).2⟩⟩
+  refine related_same_of hT hO hT' hO' h hL hs (Kept (dc.rules P O) O P Rep (SameTys O)) ?_ id hI
+  rintro c θ xs ys ⟨s, h⟩ he
+  have e : equiv_value (.ADTV c θ xs) (.ADTV c θ ys) = true := by
+    exact Equivalent.ev_adt (c := c) (tps := θ) he
+  exact ⟨s, h.imp (fun h => hasS_ev hR hs h e)
+    (fun h => r_ev hR hO hL hs (fun _ _ => rfl) hS h e)⟩
+
+/-- `related_same_of` for the values of the classes of those that programs compute or compare. -/
+theorem related_same_classes {dc : Decls} {PW PW' : Program} (hT : O.TypingWF PW) (hO : O.Sound)
+    (hT' : O'.TypingWF PW') (hO' : O'.Sound) (h : SameData O O')
+    (hL : Laws O P Rep) (hs : RespRep P Rep)
+    (hI : InvClasses (dc.rules P O) O P Rep (SameTys O)) :
+    R (dc.rules P O) O P Rep (SameTys O) = R (dc.rules P O) O' P Rep (SameTys O) :=
+  related_same_of hT hO hT' hO' h hL hs
+    (fun c θ xs => ∃ zs, Classes.Sames xs zs ∧ Kept (dc.rules P O) O P Rep (SameTys O) c θ zs)
+    (fun ⟨zs, h1, h2⟩ he => ⟨zs, .trans (.step (Equivalent.values_symm' he)) h1, h2⟩)
+    (fun hk => ⟨_, .refl _, hk⟩) hI
 
 end
 
@@ -398,16 +456,41 @@ def NoInvariants (P : Program) : Prop :=
   ∀ s n xs inv eq, lookup_sort (sorts P) s = .Ok (.Sort n xs inv eq) → inv = none
 
 theorem invDet_of_none (h : NoInvariants P) {O : Oracle} {W : Id → List Ty → Bool} :
-    InvDet O P W := fun _ _ _ hl _ _ => nomatch h _ _ _ _ _ hl
+    InvDet O P W := fun _ _ _ hl _ _ _ _ => nomatch h _ _ _ _ _ hl
 
 theorem invAlike_of_none (h : NoInvariants P) {D : Rules} {O : Oracle}
     {Rep : Id → List Ty → Value → Prop} {Te : List TypeBinding → List TypeBinding → Prop} :
     InvAlike D O P Rep Te := fun _ hl _ => nomatch h _ _ _ _ _ hl
 
+/-- Where the representations don't hang on the closures that the oracle admits, some oracle admits
+exactly the closures that obey its discipline, if for one oracle the laws of the equivalences hold,
+and the invariants of the sorts have the same results whatever is assumed of propositions, on the
+values that programs compute or compare (`InvAlike`). -/
+theorem exists_exact_rep {dc : Decls} (hf : dc.flat = true) {Rep : Id → List Ty → Value → Prop}
+    (hs : RespRep P Rep) {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀)
+    (hL : Laws (admitting a₀) P Rep)
+    (hI : InvAlike (dc.rules P (admitting a₀)) (admitting a₀) P Rep (SameTys (admitting a₀))) :
+    ∃ a, Admission P a ∧ Laws (admitting a) P Rep ∧ ∀ T v, (admitting a).admits P T v = true ↔
+      Disciplined E (dc.rules P (admitting a)) (admitting a) P Rep (SameTys (admitting a)) T v := by
+  have same : ∀ {a}, Admission P a →
+      R (dc.rules P (admitting a₀)) (admitting a₀) P Rep (SameTys (admitting a₀)) =
+        R (dc.rules P (admitting a)) (admitting a) P Rep (SameTys (admitting a)) := fun {a} h => by
+    have hs' := admitting_same a₀ a
+    rw [← rules_same hs'.toSameRest, ← sameTys_same hs'.toSameRest]
+    exact related_same h₀.typingWF h₀.sound h₀.respects h.typingWF h.sound hs' hL hs
+      (Decls.stable h₀.sound.toSoundRest hf) hI
+  obtain ⟨a, ha, h⟩ := exists_admits_iff (E := E) hf (Rep := fun _ => Rep)
+    (fun a _ => laws_same (admitting_same a₀ a) hL) (fun _ _ => hs)
+    (fun a a' ha ha' T v hd => by
+      unfold DisciplinedWith Disciplined at hd ⊢
+      dsimp only at hd ⊢
+      rwa [← same ha, same ha'] at hd)
+  exact ⟨a, ha, laws_same (admitting_same a₀ a) hL, h⟩
+
 /-- Where the quotients are of data, some oracle admits exactly the closures that obey its
-discipline, if for one oracle the laws of the equivalences hold, and the invariants of the sorts have
-the same results whatever is assumed of propositions, on typed data (`InvDet`) and on the values that
-programs compute or compare (`InvAlike`). -/
+discipline, if for one oracle the laws of the equivalences hold, and the invariants of the sorts hold
+alike for all oracles of typed data (`InvDet`), and accept the same values whatever is assumed of
+propositions, among those that programs compute or compare (`InvAlike`). -/
 theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hC : SortsCmp E P)
     {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀) (hP : DataProgram E (admitting a₀) P)
     (hL : Laws (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P))
@@ -429,23 +512,10 @@ theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hC : SortsCmp E P)
       exact propext ⟨typedRep_same h₀.typingWF h₀.sound h.typingWF hs hP hC hD,
         typedRep_same h.typingWF h.sound h₀.typingWF (admitting_same a a₀).toSameRest hP'
           hC hD'⟩
-  have laws : ∀ a, Admission P a → Laws (admitting a) P (TypedRep (CmpArgs E) (admitting a) P) :=
-    fun a h => rep h ▸ laws_same (admitting_same a₀ a) hL
-  have same : ∀ {a}, Admission P a →
-      R (dc.rules P (admitting a₀)) (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P)
-          (SameTys (admitting a₀)) =
-        R (dc.rules P (admitting a)) (admitting a) P (TypedRep (CmpArgs E) (admitting a) P)
-          (SameTys (admitting a)) := fun {a} h => by
-    have hs := admitting_same a₀ a
-    rw [← rep h, ← rules_same hs.toSameRest, ← sameTys_same hs.toSameRest]
-    exact related_same h₀.typingWF h₀.sound h₀.respects h.typingWF h.sound hs hL
-      (respRep_typed h₀.typingWF) (Decls.stable h₀.sound.toSoundRest hf) hI
-  obtain ⟨a, ha, h⟩ := exists_admits_iff (E := E) hf (C := fun _ => CmpArgs E) laws
-    (fun a a' ha ha' T v hd => by
-      unfold DisciplinedWith Disciplined at hd ⊢
-      dsimp only at hd ⊢
-      rwa [← same ha, same ha'] at hd)
-  exact ⟨_, ha.sound, ⟨_, ha.typingWF⟩, ha.respects, laws a ha, h⟩
+  obtain ⟨a, ha, hL, h⟩ := exists_exact_rep (E := E) hf (respRep_typed h₀.typingWF) h₀ hL hI
+  rw [rep ha] at hL
+  simp only [rep ha] at h
+  exact ⟨_, ha.sound, ⟨_, ha.typingWF⟩, ha.respects, hL, h⟩
 
 end
 

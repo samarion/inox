@@ -246,4 +246,23 @@ theorem ev_same_entries {xs ys : List MapEntry} {d d' : Value} : ∀ {ks : List 
 
 end Oracle
 
+/-- A computation has a result where two others have theirs. -/
+theorem Ev.step2 {α β γ : Type} {f : Int → Result α} {g : Int → Result β} {h : Int → Result γ}
+    {r : α} {s : β} {t : γ} (hf : Ev f r) (hg : Ev g s)
+    (e : ∀ m, f m = .Ok r → g m = .Ok s → h m = .Ok t) : Ev h t :=
+  let ⟨N, hN⟩ := hf.and hg; ⟨N, fun m hm => e m (hN m hm).1 (hN m hm).2⟩
+
+theorem Ev.step1 {α γ : Type} {f : Int → Result α} {h : Int → Result γ} {r : α} {t : γ}
+    (hf : Ev f r) (e : ∀ m, f m = .Ok r → h m = .Ok t) : Ev h t :=
+  let ⟨N, hN⟩ := hf; ⟨N, fun m hm => e m (hN m hm)⟩
+
+theorem Ev.step3 {α β δ γ : Type} {f : Int → Result α} {g : Int → Result β} {k : Int → Result δ}
+    {h : Int → Result γ} {r : α} {s : β} {u : δ} {t : γ} (hf : Ev f r) (hg : Ev g s) (hk : Ev k u)
+    (e : ∀ m, f m = .Ok r → g m = .Ok s → k m = .Ok u → h m = .Ok t) : Ev h t :=
+  let ⟨N, hN⟩ := hf.and hg
+  let ⟨N', hN'⟩ := hk
+  ⟨max N N', fun m hm => e m (hN m (Int.le_trans (Int.le_max_left _ _) hm)).1
+    (hN m (Int.le_trans (Int.le_max_left _ _) hm)).2
+    (hN' m (Int.le_trans (Int.le_max_right _ _) hm))⟩
+
 end Inox.Quotient

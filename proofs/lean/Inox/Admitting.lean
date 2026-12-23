@@ -104,139 +104,126 @@ theorem value_fails_congr (h : AgreeAt P qa qa') (v : Value) :
   cases v <;> simp only [value_fails_with]
   exact h _ rfl
 
+section
+open Classical
+
 mutual
-/-- Sameness reads the answers about the program only. -/
-theorem same_upto_congr (h : AgreeAt P qa qa') (n : Int) (a b : Value) :
+theorem same_upto_with_congr (h : AgreeAt P qa qa') (n : Int) (a b : Value) :
     same_upto_with O qa P n a b = same_upto_with O qa' P n a b := by
-  have hp : ∀ f vs m, apply_with O qa P true m f vs = apply_with O qa' P true m f vs :=
-    fun f vs m => apply_with_congr (fun _ => eval_with_congr_at (fun _ => h.guard) _) _ _
-  have ht := fun env a b => h (.have_types P env a b) rfl
-  conv => lhs; rw [same_upto_with.eq_def]
-  conv => rhs; rw [same_upto_with.eq_def]
+  rw [same_upto_with.eq_def, same_upto_with.eq_def (qa := qa')]
   by_cases hn : n ≤ 0
   · simp only [hn, dite_true]
-  simp only [hn, dite_false]
-  cases a with
-  | ClosureV ps c e =>
-    cases b <;> try rfl
-    have ih := fun x y => same_upto_congr h (n - 1) x y
-    simp only []
-    rw [decide_eq_decide]
-    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq,
-      decide_eq_false_iff_not, hp, ht, ih]
-  | PropV p e => cases b <;> simp only [value_holds_congr h, value_fails_congr h]
-  | TupleV xs => cases b <;> try rfl
-                 exact all_same_upto_congr h n _ _
-  | SetV t xs =>
-    cases b <;> try rfl
-    simp only []
-    rw [same_subset_congr h n _ _, same_subset_congr h n _ _]
-  | BagV t xs =>
-    cases b <;> try rfl
-    simp only []
-    rw [same_counts_congr h n [] _ _, same_counts_congr h n [] _ _]
-  | MapV k t xs d =>
-    cases b <;> try rfl
-    simp only []
-    rw [same_upto_congr h n d _, same_entries_of_congr h n [] _ _ _,
-      same_entries_of_congr h n [] _ _ _]
-  | ADTV c ts xs =>
-    simp only []
-    split
-    · rfl
-    · cases b <;> try rfl
-      simp only []
-      rw [all_same_upto_congr h n _ _]
-  | _ => rfl
+  · simp only [hn, dite_false]
+    cases a <;> cases b <;> simp only
+    case neg.ClosureV.ClosureV ps bd cenv _ _ _ =>
+      have ih : ∀ x y, same_upto_with O qa P (n - 1) x y = same_upto_with O qa' P (n - 1) x y :=
+        fun x y => same_upto_with_congr h (n - 1) x y
+      have hp : ∀ n f vs, apply_with O qa P true n f vs = apply_with O qa' P true n f vs :=
+        fun n => apply_with_congr fun _ => eval_with_congr_at (fun _ => h.guard) _
+      have ht := fun env a b => h (.have_types P env a b) rfl
+      simp only [hp, ht, ih]
+    case neg.PropV.PropV =>
+      simp only [value_holds_congr h, value_fails_congr h]
+    case neg.TupleV.TupleV xs ys => simp only [all_same_upto_with_congr h n xs ys]
+    case neg.SetV.SetV xs _ ys =>
+      simp only [same_subset_with_congr h n xs ys, same_subset_with_congr h n ys xs]
+    case neg.BagV.BagV xs _ ys =>
+      simp only [same_counts_with_congr h n [] xs ys, same_counts_with_congr h n [] ys xs]
+    case neg.MapV.MapV xs d _ _ ys e =>
+      simp only [same_upto_with_congr h n d e, same_entries_of_with_congr h n [] xs ys e,
+        same_entries_of_with_congr h n [] ys xs d]
+    case neg.ADTV.ADTV c _ xs _ _ ys =>
+      simp only [all_same_upto_with_congr h n xs ys]
 termination_by (n.toNat, sizeOf a + sizeOf b, 0)
 
-theorem all_same_upto_congr (h : AgreeAt P qa qa') (n : Int) (xs ys : List Value) :
+theorem all_same_upto_with_congr (h : AgreeAt P qa qa') (n : Int) (xs ys : List Value) :
     all_same_upto_with O qa P n xs ys = all_same_upto_with O qa' P n xs ys := by
   match xs, ys with
-  | [], [] | [], _ :: _ | _ :: _, [] => simp only [all_same_upto_with]
-  | x :: xs, y :: ys =>
-    simp only [all_same_upto_with]
-    rw [same_upto_congr h n x y, all_same_upto_congr h n xs ys]
+  | [], ys => cases ys <;> simp only [all_same_upto_with]
+  | _ :: _, [] => simp only [all_same_upto_with]
+  | x :: rest, y :: more =>
+    simp only [all_same_upto_with, same_upto_with_congr h n x y,
+      all_same_upto_with_congr h n rest more]
 termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
 
-theorem same_member_congr (h : AgreeAt P qa qa') (n : Int) (xs : List Value) (v : Value) :
+theorem same_member_with_congr (h : AgreeAt P qa qa') (n : Int) (xs : List Value) (v : Value) :
     same_member_with O qa P n xs v = same_member_with O qa' P n xs v := by
   match xs with
   | [] => simp only [same_member_with]
-  | x :: xs =>
-    simp only [same_member_with]
-    rw [same_upto_congr h n v x, same_member_congr h n xs v]
+  | x :: rest =>
+    simp only [same_member_with, same_upto_with_congr h n v x,
+      same_member_with_congr h n rest v]
 termination_by (n.toNat, sizeOf xs + sizeOf v, 0)
 
-theorem same_subset_congr (h : AgreeAt P qa qa') (n : Int) (xs ys : List Value) :
+theorem same_subset_with_congr (h : AgreeAt P qa qa') (n : Int) (xs ys : List Value) :
     same_subset_with O qa P n xs ys = same_subset_with O qa' P n xs ys := by
   match xs with
   | [] => simp only [same_subset_with]
-  | x :: xs =>
-    simp only [same_subset_with]
-    rw [same_member_congr h n ys x, same_subset_congr h n xs ys]
+  | x :: rest =>
+    simp only [same_subset_with, same_member_with_congr h n ys x,
+      same_subset_with_congr h n rest ys]
 termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
 
-theorem same_element_congr (h : AgreeAt P qa qa') (n : Int) (seen : List BagEntry) (x : Value) :
-    same_element_with O qa P n seen x = same_element_with O qa' P n seen x := by
-  match seen with
-  | [] => simp only [same_element_with]
-  | .BagEntry y k :: seen =>
-    simp only [same_element_with]
-    rw [same_upto_congr h n x y, same_element_congr h n seen x]
-termination_by (n.toNat, sizeOf seen + sizeOf x, 0)
-
-theorem same_counts_congr (h : AgreeAt P qa qa') (n : Int) (seen xs ys : List BagEntry) :
-    same_counts_with O qa P n seen xs ys = same_counts_with O qa' P n seen xs ys := by
-  match xs with
-  | [] => simp only [same_counts_with]
-  | .BagEntry x k :: xs =>
-    simp only [same_counts_with]
-    rw [same_element_congr h n seen x, same_count_congr h n xs x, same_count_congr h n ys x,
-      same_counts_congr h n (.BagEntry x k :: seen) xs ys]
-termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys, sizeOf xs)
-decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
-
-theorem same_count_congr (h : AgreeAt P qa qa') (n : Int) (ys : List BagEntry) (v : Value) :
+theorem same_count_with_congr (h : AgreeAt P qa qa') (n : Int) (ys : List BagEntry) (v : Value) :
     same_count_with O qa P n ys v = same_count_with O qa' P n ys v := by
   match ys with
   | [] => simp only [same_count_with]
-  | .BagEntry y k :: ys =>
-    simp only [same_count_with]
-    rw [same_upto_congr h n v y, same_count_congr h n ys v]
+  | .BagEntry y k :: rest =>
+    simp only [same_count_with, same_upto_with_congr h n v y,
+      same_count_with_congr h n rest v]
 termination_by (n.toNat, sizeOf ys + sizeOf v, 0)
 
-theorem same_key_congr (h : AgreeAt P qa qa') (n : Int) (seen : List MapEntry) (k : Value) :
+theorem same_element_with_congr (h : AgreeAt P qa qa') (n : Int) (seen : List BagEntry) (x : Value) :
+    same_element_with O qa P n seen x = same_element_with O qa' P n seen x := by
+  match seen with
+  | [] => simp only [same_element_with]
+  | .BagEntry y k :: rest =>
+    simp only [same_element_with, same_upto_with_congr h n x y,
+      same_element_with_congr h n rest x]
+termination_by (n.toNat, sizeOf seen + sizeOf x, 0)
+
+theorem same_counts_with_congr (h : AgreeAt P qa qa') (n : Int) (seen xs ys : List BagEntry) :
+    same_counts_with O qa P n seen xs ys = same_counts_with O qa' P n seen xs ys := by
+  match xs with
+  | [] => simp only [same_counts_with]
+  | .BagEntry x k :: rest =>
+    simp only [same_counts_with, same_element_with_congr h n seen x,
+      same_count_with_congr h n rest x, same_count_with_congr h n ys x,
+      same_counts_with_congr h n (.BagEntry x k :: seen) rest ys]
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+
+theorem same_entry_with_congr (h : AgreeAt P qa qa') (n : Int) (ys : List MapEntry) (e k v : Value) :
+    same_entry_with O qa P n ys e k v = same_entry_with O qa' P n ys e k v := by
+  match ys with
+  | [] => simp only [same_entry_with, same_upto_with_congr h n v e]
+  | .MapEntry k2 v2 :: rest =>
+    simp only [same_entry_with, same_upto_with_congr h n k k2,
+      same_upto_with_congr h n v v2, same_entry_with_congr h n rest e k v]
+termination_by (n.toNat, sizeOf ys + sizeOf e + sizeOf k + sizeOf v, 0)
+
+theorem same_key_with_congr (h : AgreeAt P qa qa') (n : Int) (seen : List MapEntry) (k : Value) :
     same_key_with O qa P n seen k = same_key_with O qa' P n seen k := by
   match seen with
   | [] => simp only [same_key_with]
-  | .MapEntry k2 v2 :: seen =>
-    simp only [same_key_with]
-    rw [same_upto_congr h n k k2, same_key_congr h n seen k]
+  | .MapEntry k2 v2 :: rest =>
+    simp only [same_key_with, same_upto_with_congr h n k k2,
+      same_key_with_congr h n rest k]
 termination_by (n.toNat, sizeOf seen + sizeOf k, 0)
 
-theorem same_entries_of_congr (h : AgreeAt P qa qa') (n : Int) (seen xs ys : List MapEntry)
+theorem same_entries_of_with_congr (h : AgreeAt P qa qa') (n : Int) (seen xs ys : List MapEntry)
     (e : Value) :
     same_entries_of_with O qa P n seen xs ys e = same_entries_of_with O qa' P n seen xs ys e := by
   match xs with
   | [] => simp only [same_entries_of_with]
-  | .MapEntry k v :: xs =>
-    simp only [same_entries_of_with]
-    rw [same_key_congr h n seen k, same_entry_congr h n ys e k v,
-      same_entries_of_congr h n (.MapEntry k v :: seen) xs ys e]
+  | .MapEntry k v :: rest =>
+    simp only [same_entries_of_with, same_key_with_congr h n seen k,
+      same_entry_with_congr h n ys e k v,
+      same_entries_of_with_congr h n (.MapEntry k v :: seen) rest ys e]
 termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys + sizeOf e, sizeOf xs)
 decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+end
 
-theorem same_entry_congr (h : AgreeAt P qa qa') (n : Int) (ys : List MapEntry) (e k v : Value) :
-    same_entry_with O qa P n ys e k v = same_entry_with O qa' P n ys e k v := by
-  match ys with
-  | [] =>
-    simp only [same_entry_with]
-    rw [same_upto_congr h n v e]
-  | .MapEntry k2 v2 :: ys =>
-    simp only [same_entry_with]
-    rw [same_upto_congr h n k k2, same_upto_congr h n v v2, same_entry_congr h n ys e k v]
-termination_by (n.toNat, sizeOf ys + sizeOf e + sizeOf k + sizeOf v, 0)
 end
 
 theorem rhs_has_type_congr (h : AgreeAt P qa qa') (n : Nat) :
@@ -261,7 +248,6 @@ theorem rhs_has_type_congr (h : AgreeAt P qa qa') (n : Nat) :
       have h3 := fun env f a b => h (.function_has_type P env f a b) rfl
       have h4 := fun env f a b => h (.pi_has_type P env f a b) rfl
       have h5 := fun env f a => h (.function_terminates P env f a) rfl
-      have h0c := fun f => h (.congruent P f) rfl
       have h6 := fun env f a => h (.pi_terminates P env f a) rfl
       have h7 := fun env a b c => h (.sigma_has_type P env a b c) rfl
       have h8 := fun env a b => h (.have_types P env a b) rfl
@@ -269,8 +255,9 @@ theorem rhs_has_type_congr (h : AgreeAt P qa qa') (n : Nat) :
       have h10 := fun env a b => h (.all_have_type P env a b) rfl
       have h11 := fun env a b => h (.bag_has_type P env a b) rfl
       have h12 := fun env a b c => h (.map_has_type P env a b c) rfl
+      have h13 := fun f => h (.congruent P f) rfl
       obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
-      simp only [Oracle.rhsWith, h0c, hq, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12]
+      simp only [Oracle.rhsWith, hq, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13]
 
 /-- `simp` rewrites the propositions that the definitions decide with this. -/
 theorem decide_classical_congr {p q : Prop} (h : p = q) :
@@ -299,7 +286,6 @@ theorem Oracle.rhsWith_congr_at (h : AgreeAt P qa qa') {q : Question} (hq : q.pr
   have h7 := fun env a b c => h (.map_has_type P env a b c) rfl
   have h8 := fun env p => h (.fails P env p) rfl
   have h9 := fun a b => h (.ext_equal P a b) rfl
-  have hs := fun n a b => same_upto_congr (O := O) h n a b
   cases q <;> (replace hq := hq.symm; subst hq)
   case has_type env v t => exact rhs_has_type_congr h _ env v t (Nat.lt_succ_self _)
   case ext_equal a b =>
@@ -308,9 +294,10 @@ theorem Oracle.rhsWith_congr_at (h : AgreeAt P qa qa') {q : Question} (hq : q.pr
       simp only [Oracle.rhsWith, hp, h3, h9, all_ext_equal_congr ha, ext_subset_congr ha]
   all_goals
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
-    simp only [Oracle.rhsWith, hs, all_same_upto_congr ha, he, hc, hp, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9,
+    simp only [Oracle.rhsWith, he, hc, hp, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9,
       value_holds_congr ha, value_fails_congr ha, all_hold_congr ha, some_holds_congr ha,
-      some_fails_congr ha, all_fail_congr ha, ext_member_congr ha, ext_subset_congr ha]
+      some_fails_congr ha, all_fail_congr ha, ext_member_congr ha, ext_subset_congr ha,
+      same_upto_with_congr ha, all_same_upto_with_congr ha]
 
 end
 
@@ -528,7 +515,8 @@ def EquivClosed (a : Program → Ty → Value → Bool) : Prop :=
 
 /-- The oracle that admits the closures of `a`, for programs of the lambdas of `l`, and otherwise answers
 as the semantics defines. -/
-noncomputable def admitting (a : Program → Ty → Value → Bool) (l : Program → List LambdaEntry) : Oracle :=
+noncomputable def admitting (a : Program → Ty → Value → Bool)
+    (l : Program → List LambdaEntry := Oracle.base.lambdas) : Oracle :=
   let O := Oracle.base.withAdmits a l
   (O.withAnswers (O.detCAnswer SQ)).extVariant
 
@@ -610,7 +598,7 @@ theorem admitting_respects : (admitting a l).Respects := by
 /-- The oracle answers the questions about a program in which it admits every closure as the
 oracle that the theorems about certificates are stated with. -/
 theorem admitting_answer_intended {P : Program} (hP : ∀ t v, a P t v = true)
-    (hl : l P = Oracle.intended.lambdas P) {q : Question}
+    (hl : l P = Oracle.intended.lambdas P := by rfl) {q : Question}
     (hq : q.program = P) : (admitting a l).answer q = Oracle.intended.extVariant.answer q :=
   (detC_withAdmits_answered ha).extVariant_congr (Oracle.intended_typingWF P).toAnswered
     (Oracle.soundRest_withAnswers (Oracle.withAdmits_soundRest Oracle.base_soundRest) _)

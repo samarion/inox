@@ -103,12 +103,12 @@ def bodyCands (es : List Equation) (D : List Data) (keep : SmtTerm → Bool) :
 
 /-- The terms of `ks` of the sorts of the parameters `ps`, or some constants of `cs` where `ks` has
 none, as for a parameter that the quantifier doesn't use. -/
-def instTuples (ks cs : List SmtTerm) (D : List Data) : List (Id × Ty) → List (List SmtTerm)
+def instTuples (ks : List SmtTerm) (cs : Unit → List SmtTerm) (D : List Data) : List (Id × Ty) → List (List SmtTerm)
   | [] => [[]]
   | p :: ps =>
     let of (l : List SmtTerm) := l.filter fun u => paramsB (ptys D [p]) [u]
     let us := of ks
-    let us := if us.isEmpty then (of cs).take 4 else us
+    let us := if us.isEmpty then (of (cs ())).eraseDups.take 4 else us
     (us.flatMap fun u => (instTuples ks cs D ps).map (u :: ·)).take 256
 
 /-- The calls that `keep` accepts of the instances of the quantifiers that the query assumes
@@ -120,7 +120,7 @@ def instCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : Lis
   let ks := (C.flatMap smtArgs).eraseDups
   ((queryEv r).flatMap condAlls).flatMap fun a =>
     let ts := (appTerms (tr D S (a.ps ++ Γ) a.body)).eraseDups
-    (instTuples ks [] D a.ps).flatMap fun us =>
+    (instTuples ks (fun _ => []) D a.ps).flatMap fun us =>
       (ts.map (substSmt (bindParams (ptys D a.ps) us))).filter keep
 
 /-- The calls whose values `totalK` looks for: those of the clauses of the steps and of the facts,
@@ -269,7 +269,7 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
 
 /-- The calls of `modelCalls` have values. -/
 theorem inv_modelCalls {M : SmtModel} {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G) (C : List SmtTerm) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (modelCalls R r L V C) := by
@@ -289,7 +289,7 @@ theorem inv_modelCalls {M : SmtModel} {V : ValSig} (hvals : ValsOk (dataOf r) M 
     have hsc := List.find?_some hs
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, Bool.not_eq_true'] at hsc
     obtain ⟨⟨rfl, hsp⟩, hpr⟩ := hsc
-    obtain ⟨gc, j, hgc, hj, -⟩ := hL.codes f _ g hm hg f' tps T hfd
+    obtain ⟨gc, j, hgc, hj, -⟩ := (hL.codes f _ g hm hg).2 f' tps T hfd
     exact ⟨s, hsm, [], [], rfl, rfl, by rw [hsp]; exact .nil, 1, .IntV j,
       .inl ⟨hpr, by rw [fcall_graph hgc (by decide)]; exact hj⟩⟩
   · obtain ⟨c', -, h⟩ := List.mem_filterMap.mp hc
@@ -333,7 +333,7 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hE : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
@@ -344,7 +344,7 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
-    (hVals : ValsHold G O R r L M)
+    (hit : R.InterpsTyped O) (hVals : ValsHold G O R r L M)
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalK R r L J) := by
@@ -367,7 +367,7 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
       simp only [totalIter]
       have hA := inv_append hK
         (hf (fun q => !(J ++ K).contains q)
-          (inv_totalApps hO hRsp hTW hty hsrc hKi hP hG hL hV hM hsat hVals hK Ca))
+          (inv_totalApps hO hRsp hTW hty hsrc hKi hP hG hL hV hM hsat hit hVals hK Ca))
       rw [List.append_assoc] at hA
       split
       · exact hA

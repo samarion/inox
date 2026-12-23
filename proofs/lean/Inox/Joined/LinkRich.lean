@@ -48,6 +48,27 @@ theorem link_elKinds (L : Link) (R : InputRead) : ElCtors (L.sig R).eqSorts (L.s
   rw [elKs_eq_all]
   exact kinds_all hk hs (keptList_spec (chk := elK) hs).2
 
+/-- The sorts of `clSorts` are kept only where no sort of the input has an equality of its own. -/
+theorem link_clSrc {L : Link} {R : InputRead} {s : Id} (hs : (L.sig R).clSorts s = true) :
+    R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) = true := by
+  have e2 : (L.sig R).clSorts = fun s => (L.eqList R).contains s || (L.clList R).contains s := rfl
+  rw [e2] at hs
+  rcases Bool.or_eq_true_iff.mp hs with hs | hs
+  · exact (keptList_spec (chk := elK) hs).1
+  · exact (keptList_spec
+      (chk := fun F => clK (L.eqList R).contains fun s => (L.eqList R).contains s || F s) hs).1
+
+/-- The constructors of the datatypes of `clSorts` are of sorts without equalities of their own. -/
+theorem link_noOwnEq (L : Link) (R : InputRead) :
+    NoOwnEq (L.sig R).clSorts (L.sig R).kinds R.program := fun c s θ ks _ hs => by
+  have h := link_clSrc hs
+  simp only [sort_equality, InputRead.program]
+  split
+  · split
+    · next h2 => simpa using List.all_eq_true.mp h _ (Inox.Simplified.lookup_sort_mem h2)
+    · rfl
+  · rfl
+
 mutual
 theorem foK_mono {E F : Id → Bool} (h : ∀ i, E i = true → F i = true) :
     ∀ {k : LK}, foK E k = true → foK F k = true
@@ -169,9 +190,9 @@ theorem richIn_none {cs : List Constructor} {ss : List ADTSort} {fo : Ty → Boo
 
 /-- The values of a datatype that is lowered along the types of its fields are of its kind. -/
 theorem rich_has {s : Id} {Us : List Ty} (h : (L.ds R).rich s Us = true)
-    {Cd : Id → Value → Prop} {x : Value} (hx : OfTy R.ctors R.sorts (.ADTType s Us) x) :
+    {Cd : Vals} (hCd : HasData R.ctors R.sorts Cd) {x : Value} (hx : OfTy R.ctors R.sorts (.ADTType s Us) x) :
     Has (L.sig R).kinds Cd (.data ((L.ds R).name s (erase_all Us))) x :=
-  kA_has (kindsA_link (richAt_spec h).2.2.1) (fun _ _ _ _ _ _ h => by cases h) _ x _
+  kA_has (kindsA_link (richAt_spec h).2.2.1) (fun _ _ _ _ _ h => by cases h) hCd _ x _
     (Nat.lt_succ_self _) hx (kA_rich h)
 
 mutual
@@ -222,14 +243,14 @@ theorem kA_kdom {s : Id} {Us : List Ty} (h : L.kdom s Us = true) :
 
 /-- The values of the datatypes of `kd` are of their kinds. -/
 theorem kdom_has (hk : L.kdOk R = true) {s : Id} {Us : List Ty} (h : L.kdom s Us = true)
-    {Cd : Id → Value → Prop} {x : Value} (hx : OfTy R.ctors R.sorts (.ADTType s Us) x) :
+    {Cd : Vals} (hCd : HasData R.ctors R.sorts Cd) {x : Value} (hx : OfTy R.ctors R.sorts (.ADTType s Us) x) :
     Has (L.sig R).kinds Cd (.data (L.nmE s Us)) x :=
-  kA_has (kindsA_link hk) (fun _ _ _ _ _ _ h => by cases h) _ x _ (Nat.lt_succ_self _) hx (kA_kdom h)
+  kA_has (kindsA_link hk) (fun _ _ _ _ _ h => by cases h) hCd _ x _ (Nat.lt_succ_self _) hx (kA_kdom h)
 
 /-- The values of a type that has a kind of elements, given those of the datatypes of `kd`, and their
 normal forms, are related by the kind to what they are lowered to. -/
 theorem kA_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
-      (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} {CT : DCodes}
+      (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} (hrp : C.Plain) {CT : DCodes}
     {cd : Ty → Value → Int} {τs : List (Id × Id)} (hk : L.kdOk R = true) {T : Ty} {k : LK}
     (h : kA L.τ L.kdom L.nmE (fun _ => none) T = some k) (hel : elK (L.sig R).eqSorts k = true)
     {y : Value} (hy : Rep R.ctors R.sorts T y) :
@@ -243,12 +264,12 @@ theorem kA_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
     obtain ⟨_, _, _, _, _, _, hE, hf⟩ := kdOk_spec hk hd
     obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
     exact ⟨ks, h2, hEl.2 _ _ _ _ h1 hE⟩
-  refine lowA_vk (K := (L.sig R).cmap) (E := (L.sig R).eqSorts) (P := (L.sig R).eqSorts)
+  refine lowA_vk hrp (K := (L.sig R).cmap) (E := (L.sig R).eqSorts) (P := (L.sig R).eqSorts)
     (dom := L.kdom) (nm := L.nmE) (cg := fun _ => none) (fun s tps hd _ c fs hc => ?_)
-    (fun k hf => vk_keepsD hK (ElCtors.fo hEl) hf) (fun s tps hd c fs hc ks hks => ?_)
+    (fun k hf => vk_keepsD hrp hK (ElCtors.fo hEl) hf) (fun s tps hd c fs hc ks hks => ?_)
     hK hEl.1 (fun c s tps ks hks hE => keysFos_of_el (hEl.2 _ _ _ _ hks hE))
-    (dataVK_of (K := (L.sig R).cmap) hA fun s tps hd c fs hc => ?_)
-    (fun _ _ _ _ _ _ h => by cases h) _ y _ (Nat.lt_succ_self _) hy h
+    (dataVK_of hrp (K := (L.sig R).cmap) hA fun s tps hd c fs hc => ?_)
+    (fun _ _ _ _ _ h => by cases h) _ y _ (Nat.lt_succ_self _) hy h
     (keysFo_of_el hel)
   · obtain ⟨ks, h1, h2⟩ := hels s tps hd c fs hc
     exact ⟨ks, h1, elKs_foKs h2⟩
@@ -265,23 +286,23 @@ theorem kA_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
 /-- The values of the datatypes of `kd`, and their normal forms, are related by their kinds to what
 they are lowered to. -/
 theorem kdom_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
-      (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} {CT : DCodes}
+      (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} (hrp : C.Plain) {CT : DCodes}
     {cd : Ty → Value → Int} {τs : List (Id × Id)} (hk : L.kdOk R = true) {s : Id} {Us : List Ty}
     (h : L.kdom s Us = true) {y : Value} (hy : Rep R.ctors R.sorts (.ADTType s Us) y) :
     VK (L.sig R).cmap C (.data (L.nmE s Us)) y
       (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ (.ADTType s Us) y) CT :=
-  kA_vk hK hk (kA_kdom h) (kdOk_spec hk h).choose_spec.choose_spec.2.2.2.2.1 hy
+  kA_vk hK hrp hk (kA_kdom h) (kdOk_spec hk h).choose_spec.choose_spec.2.2.2.2.1 hy
 
 /-- The values of a datatype that is lowered along the types of its fields, and their normal forms, are
 related by its kind to what they are lowered to. -/
 theorem rich_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
-      (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} {CT : DCodes}
+      (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} (hrp : C.Plain) {CT : DCodes}
     {cd : Ty → Value → Int} {τs : List (Id × Id)} {s : Id} {Us : List Ty}
     (h : (L.ds R).rich s Us = true) {y : Value} (hy : Rep R.ctors R.sorts (.ADTType s Us) y) :
     VK (L.sig R).cmap C (.data ((L.ds R).name s (erase_all Us))) y
       (lowC R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ (.ADTType s Us) y) CT := by
   simp only [lowC, (richAt_spec h).2.1, ite_true]
-  exact kdom_vk hK (richAt_spec h).2.2.1 (richAt_spec h).1 hy
+  exact kdom_vk hK hrp (richAt_spec h).2.2.1 (richAt_spec h).1 hy
 
 /-- The values of the datatypes of `kd`, and their normal forms, are lowered to values of the
 datatypes of Logos of these. -/

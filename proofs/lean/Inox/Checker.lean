@@ -571,6 +571,23 @@ def lambdasOf : Nat → Sexp → List Sexp
   | n + 1, .expr es => es.flatMap (lambdasOf n)
   | _, _ => []
 
+/-- The symbols of the term `v` of a template that stand for lambdas of the source `e` that `v` is
+the value of, with these lambdas, to the depth `n`: `e` may be a lambda itself, or have lambdas in
+the arguments of its operations and calls, such as in the components of a tuple. The call of an
+uninterpreted function is the application of its code in the template, which may assume that its
+typings hold. -/
+def namedLambdas : Nat → Sexp → Sexp → List (String × Sexp)
+  | 0, _, _ => []
+  | _ + 1, .atom v, l@(.expr (.atom "lambda" :: _)) => [(v, l)]
+  | n + 1, .expr [.atom "assume", _, v], e => namedLambdas n v e
+  | n + 1, .expr (h :: vs), .expr (h' :: es) =>
+    let all (vs es : List Sexp) : List (String × Sexp) :=
+      if vs.length == es.length then (vs.zip es).flatMap fun (v, e) => namedLambdas n v e else []
+    if h == h' then all vs es else match h, vs with
+      | .expr [.atom "as", .atom "@", _], _ :: vs => all vs es
+      | _, _ => []
+  | _, _, _ => []
+
 /-- The meaning of the lambda that an application of a lambda gives, `(inox.nested call body)`: the
 body of that lambda, as the source of its template has it, at the arguments of the call, where the
 symbol that this is the meaning of is in the place of the lambda. -/
@@ -806,6 +823,57 @@ def withoutUnconstrained : Sexp → Sexp × Option (List Sexp)
     | _ => (.expr items, none)
   | c => (c, none)
 
+/-- The declaration `(declare-datatypes (S₁ … Sₙ) (D₁ … Dₙ))` as declarations of its groups of
+mutually recursive datatypes, each after those of the datatypes that it refers to, and, in a
+group, in the order of the declaration. Datatypes that refer to each other must be declared
+together, but cvc5 also prints datatypes together where they only refer one to the other, and
+Logos resolves a reference to a datatype of the same declaration only where it is the sort of a
+field, not where it is inside of another sort, such as the `UPair` of a field of sort
+`(Set UPair)`: such a field would have another sort than the values of `UPair`. Declared apart,
+`UPair` is a sort of its own before the declaration of the datatype with the field. The
+declarations declare the same datatypes, and a datatype that refers to itself, or to a datatype
+that refers to it, stays with it in its group. Any other command is left as it is. -/
+def splitDatatypes (command : Sexp) : List Sexp :=
+  match command with
+  | .expr [.atom "declare-datatypes", .expr sorts, .expr decls] =>
+    let n := sorts.length
+    let names := sorts.map fun s => match s with
+      | .expr [.atom a, _] => a
+      | _ => ""
+    if n != decls.length || n < 2 || names.contains "" then [command] else Id.run do
+      let ds := decls.toArray
+      let ns := names.toArray
+      -- `refers[i][j]`: the declaration of the `i`-th datatype mentions the `j`-th one; a name
+      -- of the declaration that is not the sort, such as that of a type parameter, only puts
+      -- more datatypes in a group
+      let mut reach : Array (Array Bool) := (Array.range n).map fun i =>
+        let atoms := atomsS ds[i]!
+        (Array.range n).map fun j => i == j || atoms.contains ns[j]!
+      -- its transitive closure
+      for k in [0:n] do
+        for i in [0:n] do
+          if reach[i]![k]! then
+            for j in [0:n] do
+              if reach[k]![j]! then reach := reach.modify i (·.set! j true)
+      let group (i : Nat) : List Nat :=
+        (List.range n).filter fun j => reach[i]![j]! && reach[j]![i]!
+      -- the groups, each once the datatypes that it refers to are declared
+      let mut declared : Array Bool := Array.replicate n false
+      let mut out : Array Sexp := #[]
+      for _ in [0:n] do
+        let next := (List.range n).find? fun i =>
+          !declared[i]! && (List.range n).all fun j => !reach[i]![j]! || declared[j]! || reach[j]![i]!
+        match next with
+        | none => break
+        | some i =>
+          let g := group i
+          for j in g do declared := declared.set! j true
+          out := out.push (.expr [.atom "declare-datatypes", .expr (g.map (sorts[·]!)),
+            .expr (g.map (decls[·]!))])
+      -- every datatype is in a group, as `reach` is transitive
+      if declared.all id then out.toList else [command]
+  | _ => [command]
+
 /-- Checks `certificate`, and says why when it doesn't hold. -/
 def check (certificate : Sexp) : Check Checked := do
   let (certificate, unconstrained) := withoutUnconstrained certificate
@@ -827,6 +895,8 @@ def check (certificate : Sexp) : Check Checked := do
       .expr (.atom "cpc" :: cpc)] =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     let some unconstrained := unconstrained | fail "the certificate doesn't list the symbols that the unrolling left open"
+    -- the datatypes of the proof in their groups of mutually recursive ones (`splitDatatypes`)
+    let cpc := cpc.flatMap splitDatatypes
     -- the constraints of the input are encoded as the certificate states
     let _ ← Encoders.check input sourceDefinitions sourceSymbols simplifications
     let clauses := assertsOf script
@@ -940,12 +1010,14 @@ def check (certificate : Sexp) : Check Checked := do
         -- the lambdas of the body of the function that the template names, which the functions of
         -- their captures define in an instance (`Inox.liftLambdas`)
         let named := match source with
-          | .definition _ names _ => names.filterMap fun (v, e) => match v, tables.lower {} e with
-            | .atom v, .ok l =>
-              let l := tables.strip l
-              if (l matches .expr (.atom "lambda" :: _)) && !tables.hasMarker l then some (v, l)
-              else none
-            | _, _ => none
+          | .definition _ names _ =>
+            let ls := names.flatMap fun (v, e) => namedLambdas 1000 v e
+            ls.foldl (init := []) fun acc (v, l) => if acc.any (·.1 == v) then acc else
+              match tables.lower {} l with
+              | .ok l =>
+                let l := tables.strip l
+                if tables.hasMarker l then acc else acc ++ [(v, l)]
+              | _ => acc
           | _ => []
         match tables.lowerSource source with
         | .ok source =>
@@ -996,13 +1068,17 @@ def check (certificate : Sexp) : Check Checked := do
           -- the body of its definition instead, when that lowers without markers: the program
           -- has one body for each function, that of the input, where the names, such as the
           -- literal of a quantifier, are symbols of the template that a function of no
-          -- parameters would not mean. So is an expression, which the instances of `expression`
+          -- parameters would not mean. Where it doesn't, such as that of a function that calls
+          -- uninterpreted ones, the body of the template is kept, with its lambdas in the place of
+          -- the symbols that name them. An expression is kept too, which the instances of `expression`
           -- kind state of the query (`Inox/Terms.lean`), as `Lowering.Tables.statement` states it
           match source with
           | .function call body _ =>
+            -- the body of the template has symbols in the place of its lambdas
+            let own := substitute (Std.HashMap.ofList named) [] (tables.strip body)
             let body := match definition.map tables.strip with
-              | some d => if tables.hasMarker d then tables.strip body else d
-              | none => tables.strip body
+              | some d => if tables.hasMarker d then own else d
+              | none => own
             if !tables.hasMarker call && !tables.hasMarker body then
               if applies then
                 lambdaSources := lambdaSources.push (testers (.expr [.atom "=", call, body]))

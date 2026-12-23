@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Truth
+import Inox.Joined.HeldExpr
 import Inox.Joined.Up
 import Inox.Scoped
 
@@ -20,6 +21,8 @@ set_option linter.unusedSectionVars false
 
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Scoped (inScope)
+
+variable {Gs : Graph}
 
 /-- The integer literals that `x` is applied to in `e`, where `e` evaluates them whenever it has
 a value: under comparisons, arithmetic and negations. -/
@@ -116,7 +119,7 @@ def piTypCheck (S : LSig) (Γx : Id → Option (Expr × LK)) (x : Id) (T : Ty) (
     (τ : Expr) : Bool :=
   match piRef T with
   | some (a?, A, r, _, p) =>
-    inScope (r :: a?.toList) p && heldE S.held p && a? != some x &&
+    !S.hasQuots && inScope (r :: a?.toList) p && heldE S.held p && a? != some x &&
     match A, τ with
     | .IntegerType, τ => lowersCheck S 1000 Γx (piExpr x a? r p n) τ .prim
     | .RefinementType a' .IntegerType q, .Implies τq τp =>
@@ -202,10 +205,10 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' : Env}
 
 /-- Where `x` is a closure of a type of `piRef`, applied to `n` of the type of its parameter,
 the predicate of the refinement of its result holds at that application. -/
-theorem piExpr_holds (hO : O.Sound) (hTW : O.Answered) (hRH : RefsHeld O Ps S.held)
+theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) {B : List Id} (hRH : RefsHeld O Ps B)
     {T A U : Ty} {a? : Option Id} {r : Id} {p : Expr} {n fuel : Int} {r0 : Value}
     (hpr : piRef T = some (a?, A, r, U, p)) (hsc : inScope (r :: a?.toList) p = true)
-    (hheld : heldE S.held p = true) (hax : a? ≠ some x)
+    (hheld : heldE B p = true) (hax : a? ≠ some x)
     (hT : O.has_type Ps (.Env tys vars) v T = true)
     (hA : O.has_type Ps (.Env tys vars) (.IntV n) A = true)
     (ha : feval noGraph O Ps fuel (.Env tys (.Binding x v :: vars))
@@ -267,23 +270,60 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.Answered) (hRH : RefsHeld O Ps S.he
     exact (Inox.FMono.feval_mono_all hO (le_max_right fuel f0) _ _).ok
       (by simpa [env_bind] using hf2)
 
+/-- What the lowering needs of the evaluation of the predicates `B` of refinements (`heldE`) on
+the graph `Gs`. They have the values that they have in the semantics, and the predicate of the
+refinement of the result of a closure of a type of `piRef`, applied to an integer of the type of its
+parameter, holds at that application, where function values are read (`fn`). Without a graph, both
+follow from the typing (`refsOn_noGraph`). -/
+structure RefsOn (Gs : Graph) (O : Oracle) (P : Program) (B : List Id) (fn : Bool) : Prop where
+  value : ∀ E p, heldE B p = true → ∀ fuel w, eval O P true fuel E p = .Ok w →
+    ∃ m, feval Gs O P m E p = .Ok w
+  app : ∀ {tys : List TypeBinding} {vars : List Binding} {v : Value} {x : Id} {T A U : Ty}
+    {a? : Option Id} {r : Id} {p : Expr} {n fuel : Int} {r0 : Value}, fn = true →
+    piRef T = some (a?, A, r, U, p) → inScope (r :: a?.toList) p = true → heldE B p = true →
+    a? ≠ some x → O.has_type P (.Env tys vars) v T = true →
+    O.has_type P (.Env tys vars) (.IntV n) A = true →
+    feval Gs O P fuel (.Env tys (.Binding x v :: vars))
+      (.Application (.Variable x) [.IntegerLiteral n]) = .Ok r0 →
+    ∃ f0 w0, feval Gs O P f0 (.Env tys (.Binding x v :: vars)) (piExpr x a? r p n) = .Ok w0 ∧
+      value_holds O P w0 = true
+
+/-- The predicates of `ok` that evaluate to a Boolean on the graph `Gs` have its truth in the
+semantics. -/
+def TruthOn (Gs : Graph) (O : Oracle) (P : Program) (ok : Expr → Bool) : Prop :=
+  ∀ {n : Int} {env : Env} {e : Expr} {r : Bool}, ok e = true →
+    feval Gs O P n env e = .Ok (.BoolV r) → O.WFC (.holds P env e) ∧ O.holds P env e = r
+
+theorem truthOn_noGraph (hO : O.Sound) (hTW : O.TypingWF Ps) {ok : Expr → Bool} :
+    TruthOn noGraph O Ps ok :=
+  fun _ h => Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool h)
+
+/-- The predicates whose value on the graph of the input is their truth in the semantics: all of
+them where the input has no quotients, and those that are held where it has. -/
+def truthOk (S : LSig) (e : Expr) : Bool := !S.hasQuots || heldE S.held e
+
+theorem refsOn_noGraph (hO : O.Sound) (hTW : O.TypingWF Ps) {B : List Id} {fn : Bool}
+    (hRH : RefsHeld O Ps B) : RefsOn noGraph O Ps B fn where
+  value E p h fuel w hw := ⟨fuel, hRH E p h fuel w hw⟩
+  app _ h1 h2 h3 h4 h5 h6 h7 := piExpr_holds hO hTW hRH h1 h2 h3 h4 h5 h6 h7
+
 /-- What `piTypCheck` lowers the typing of an application of `x` that has a value to holds. -/
-theorem piTyp_sound (hO : O.Sound) (hTW : O.Answered) (hRH : RefsHeld O Ps S.held)
+theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held !S.hasQuots)
     (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 Γx e t .prim = true →
-      feval noGraph O Ps fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
+      feval Gs O Ps fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' t = .Ok (.BoolV β))
     {T : Ty} {n : Int} {τ : Expr} {fuel : Int} {r0 : Value}
     (hT : O.has_type Ps (.Env tys vars) v T = true) (hc : piTypCheck S Γx x T n τ = true)
-    (ha : feval noGraph O Ps fuel (.Env tys (.Binding x v :: vars))
+    (ha : feval Gs O Ps fuel (.Env tys (.Binding x v :: vars))
       (.Application (.Variable x) [.IntegerLiteral n]) = .Ok r0) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' τ = .Ok (.BoolV true) := by
   unfold piTypCheck at hc
   split at hc
   · next a? A r U p hpr =>
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hc
-    obtain ⟨⟨⟨hsc, hheld⟩, hax⟩, hc⟩ := hc
-    have hp := fun hA => piExpr_holds hO hTW hRH hpr hsc hheld hax hT hA ha
+    obtain ⟨⟨⟨⟨hq, hsc⟩, hheld⟩, hax⟩, hc⟩ := hc
+    have hp := fun hA => hRH.app hq hpr hsc hheld hax hT hA ha
     split at hc
     · obtain ⟨f0, w0, hf0, hw0⟩ := hp hO.int_typed
       have h1 := hL _ _ _ _ hc hf0
@@ -296,7 +336,7 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.Answered) (hRH : RefsHeld O Ps S.hel
       obtain ⟨f0, w0, hf0, hw0⟩ := hp (hTW.refinement_up hO hO.int_typed hq0)
       have h1 := hL _ _ _ _ hcp hf0
       obtain ⟨B1, hB1⟩ := h1.2 true (holds_true h1.1 hw0)
-      have hq : feval noGraph O Ps 0 (.Env tys (.Binding x v :: vars))
+      have hq : feval Gs O Ps 0 (.Env tys (.Binding x v :: vars))
           (.Let a' (.IntegerLiteral n) q) = .Ok (.BoolV true) := by
         rw [fevalA, lit_eval]
         exact litCmp_feval hlit 0 _ _
@@ -308,14 +348,14 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.Answered) (hRH : RefsHeld O Ps S.hel
 
 /-- A conjunct of the body of a quantifier has, at the witness `v` of its parameter `x`, the
 value of what `piPairCheck` lowers it to. -/
-theorem piPair_sound (hO : O.Sound) (hTW : O.Answered) (hRH : RefsHeld O Ps S.held)
+theorem piPair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held !S.hasQuots)
     (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 Γx e t .prim = true →
-      feval noGraph O Ps fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
+      feval Gs O Ps fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' t = .Ok (.BoolV β))
     {T : Ty} {c b : Expr} {fuel : Int} {β : Bool}
     (hT : O.has_type Ps (.Env tys vars) v T = true) (hc : piPairCheck S Γx x T c b = true)
-    (he : feval noGraph O Ps fuel (.Env tys (.Binding x v :: vars)) c = .Ok (.BoolV β)) :
+    (he : feval Gs O Ps fuel (.Env tys (.Binding x v :: vars)) c = .Ok (.BoolV β)) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b = .Ok (.BoolV β) := by
   unfold piPairCheck at hc
   split at hc
