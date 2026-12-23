@@ -28,26 +28,10 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 
-/-- A function value of the type `T`, up to its refinements, is one of those of the type of the
-function `g` of the link. -/
-def fnKindOk (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (g : Id) : Bool :=
-  match L.appTy R g with
-  | some (.FunctionType Ts U) => tenv.isEmpty && isFnTy T && R.fnOk T &&
-      tyEq 100 (erase T) (erase (.FunctionType Ts U))
-  | _ => false
-
-/-- The values of the type `T` are of the kind `k`, as `linkPred` says or, for the function values of
-the functions of the link, by `fnKindOk`. -/
-def linkAtom (R : InputRead) (r : TermSteps) (L : Link) (tenv : List TypeBinding) (T : Ty) (k : LK) :
-    Bool :=
-  (linkPred R r L).atomH tenv T k || match k with
-    | .code g | .fn g _ => fnKindOk R L tenv T g
-    | _ => false
-
 /-- The kinds of the values of the types of the input that the link takes function values to, at any
 depth in sets, maps and tuples. -/
 def linkKindTo (R : InputRead) (r : TermSteps) (L : Link) : KindTo := fun tenv T k0 k =>
-  hasK (linkAtom R r L) (linkPred R r L).depth tenv T k &&
+  hasK (linkPred R r L).atomH (linkPred R r L).depth tenv T k &&
     (LK.eqB k0 k || relK (linkPred R r L).atomR ((linkPred R r L).depth + 1) k0 k)
 
 /-- The type arguments that the calls of the function `f` of the input are lowered at: whatever they
@@ -195,36 +179,15 @@ section Sound
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
-/-- `CodeTy` of the values of a type that `fnKindOk` accepts. -/
-theorem fnKindOk_sound (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List TypeBinding}
-    {T : Ty} {g : Id} (h : fnKindOk R L tenv T g = true) {bs : List Binding} {v : Value}
-    (hv : O.has_type R.program (.Env tenv bs) v T = true) : CodeTy O R L g v := by
-  unfold fnKindOk at h
-  split at h
-  · next Ts U hg =>
-    simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-    obtain ⟨⟨⟨rfl, hT⟩, htot⟩, he⟩ := h
-    have he := (Inox.Lowered.tyEq_eq _ _ _ he).symm
-    refine codeTy_of_typed hg (funPlain_at hO hTW (isArrow_of (fnShape_baseTy hT))
-      (has_type_base hO hTW _ hv) rfl (he.trans (erase_baseTy T))) fun hlo E => ?_
-    rw [he]
-    exact has_type_erase_isFn hO hTW hT (fnOk_spec htot ((loose_erase he).symm.trans hlo)) hv E
-  · cases h
-
 theorem linkKindTo_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {C : Codes} {CT : DCodes} :
     KindToOk O R.program (L.sig R).cmap C CT (L.sig R).kinds (CodeTy O R L) (linkKindTo R r L) := by
   intro tenv T k0 k h bs v w hv hw
   have hA := atomsOk_link (r := r) (L := L) (C := C) (CT := CT) hO hTW
-    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
+    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 h3
   simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
   obtain ⟨h1, h2⟩ := h
-  have hh := hasK_sound hO hTW (m := sizeOf v + 1) (fun tenv T k h bs v _ hv => by
-    unfold linkAtom at h
-    rcases Bool.or_eq_true_iff.mp h with h | h
-    · exact hA.has tenv T k h bs v hv
-    · cases k <;> simp only [Bool.false_eq_true] at h
-      · exact .code (fnKindOk_sound hO hTW h hv)
-      · exact .fn (fnKindOk_sound hO hTW h hv)) _ h1 (Nat.lt_succ_self _) hv
+  have hh := hasK_sound hO hTW (m := sizeOf v + 1)
+    (fun tenv T k h bs v _ hv => hA.has tenv T k h bs v hv) _ h1 (Nat.lt_succ_self _) hv
   refine ⟨hh, ?_⟩
   rcases h2 with h2 | h2
   · exact LK.eqB_eq _ _ h2 ▸ hw

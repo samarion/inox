@@ -295,7 +295,7 @@ theorem linkPredCalls_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hR
   exact predCalls_eval (c := linkPred R r (L.accepted R r)) hO hTW hty hS hFo hP
     (fun m => call_ty' hO hty hS hP m) hL.truth
     (atomsOk_link hO hTW fun _ T _ hT hf ht => codeTy_of_typed (by
-      rcases accepted_cases L R r with h | h <;> rw [h] at hT <;> exact hT) hf fun _ => ht)
+      rcases accepted_cases L R r with h | h <;> rw [h] at hT <;> exact hT) hf ht)
     (holdsEval_program hO hRsp hTW) hw hM.1 hM.2.2
 
 end Inox.TypedTerms

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Preds
 import Inox.TypedTerms.PredData
+import Inox.Joined.FnTyErase
 import Inox.Joined.Link
 import Inox.Joined.Names
 import Inox.Joined.Read
@@ -14,7 +15,7 @@ with its lambdas, and the kinds of its datatypes and of its function values:
 - the values of a datatype, at the type arguments of the instance of its sort, are of the kind of
   the instance where their fields are of the kinds of the fields (`dataH`), and those of the instances of
   `linkSorts` are lowered at it as at the kind of any value;
-- a function value of the type, without its refinements, of those that a dispatcher applies is of
+- a function value of the type, up to its refinements, of those that a dispatcher applies is of
   the kind of the dispatcher.
 
 `linkPred_ok` is `predTr_eval` for it.
@@ -24,11 +25,13 @@ namespace Inox.TypedTerms
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Semantics Inox.Lowered Inox.Joined
 
-/-- The values of the type of the function values of a dispatcher are of its kind. -/
+/-- The values of the type of the function values of a dispatcher are of its kind, and so are those of the
+types of function values that are this type up to the refinements in them. -/
 def linkFnH (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (k : LK) : Bool :=
   match k with
   | .code g | .fn g _ => match L.appTy R g with
-    | some (.FunctionType Ts U) => sameClosed tenv T (erase (.FunctionType Ts U))
+    | some (.FunctionType Ts U) => sameClosed tenv T (erase (.FunctionType Ts U)) ||
+        tenv.isEmpty && isFnTy T && R.fnOk T && Inox.Lowered.tyEq 100 (erase T) (erase (.FunctionType Ts U))
     | _ => false
   | _ => false
 
@@ -124,17 +127,27 @@ those that it applies. -/
 theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {r : TermSteps} {L : Link} {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
     (hC : ∀ g T v, L.appTy R g = some T → FunPlain O R T v →
-      (∀ E, O.has_type R.program (.Env [] E) v (erase T) = true) → Cd g v) :
+      (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true) → Cd g v) :
     AtomsOk O R.program (linkPred R r L).low.cmap C (linkPred R r L).low.kinds Cd CT
       (linkPred R r L).atomH (linkPred R r L).atomR where
   has tenv T k h bs v hv := by
     refine dataH_sound (Cd := Cd) hO hTW (fun tenv T k h bs v hv => ?_) h bs v hv
     have hfn : ∀ g Ts U, L.appTy R g = some (.FunctionType Ts U) →
-        sameClosed tenv T (erase (.FunctionType Ts U)) = true → Cd g v := by
+        (sameClosed tenv T (erase (.FunctionType Ts U)) || tenv.isEmpty && isFnTy T && R.fnOk T &&
+          Inox.Lowered.tyEq 100 (erase T) (erase (.FunctionType Ts U))) = true → Cd g v := by
       intro g Ts U hg hs
+      rcases Bool.or_eq_true_iff.mp hs with hs | hs
+      swap
+      · simp only [Bool.and_eq_true, List.isEmpty_iff] at hs
+        obtain ⟨⟨⟨rfl, hT⟩, htot⟩, he⟩ := hs
+        have he := (Inox.Lowered.tyEq_eq _ _ _ he).symm
+        refine hC g _ v hg (funPlain_at hO hTW (isArrow_of (fnShape_baseTy hT))
+          (has_type_base hO hTW _ hv) rfl (he.trans (erase_baseTy T))) fun hlo E => ?_
+        rw [he]
+        exact has_type_erase_isFn hO hTW hT (fnOk_spec htot ((loose_erase he).symm.trans hlo)) hv E
       have ht : ∀ E, O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts U)) = true :=
         fun E => (has_type_sameClosed hTW hs bs E v).symm.trans hv
-      exact hC g _ v hg (funPlain_at hO hTW (T := erase (.FunctionType Ts U)) (by simp [erase, isArrow]) (ht []) rfl (erase_erase _).symm) ht
+      exact hC g _ v hg (funPlain_at hO hTW (T := erase (.FunctionType Ts U)) (by simp [erase, isArrow]) (ht []) rfl (erase_erase _).symm) fun _ => ht
     unfold linkFnH at h
     split at h
     · split at h
@@ -165,7 +178,7 @@ theorem linkPred_ok [FunTyping] [FunCodes] {G : Graph} {O : Oracle} (hO : O.Soun
     (hpn : PlainOn (linkPred R r L).plainNs (dataOf r) P) (hct : ∀ m, CallTy G O P (dataOf r) (sigsR r) m)
     (hL : LowerTruth G O R.program P C Cd (L.sig R) CT)
     (hC : ∀ g T v, L.appTy R g = some T → FunPlain O R T v →
-      (∀ E, O.has_type R.program (.Env [] E) v (erase T) = true) → Cd g v)
+      (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true) → Cd g v)
     (hw : model_wf M) (hM : Agrees G O P (dataOf r) (sigsR r) Γ env M) :
     PredEvalOk (dataOf r) O R.program (L.sig R).cmap C CT M (predTr (linkPred R r L)) :=
   predTr_eval (c := linkPred R r L) hO hTW hty hS hFo hPD hpl hpn hct hL (atomsOk_link hO hTW hC)

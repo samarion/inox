@@ -2606,10 +2606,14 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- fails, `(=> tp (or body f))`, with a failure literal `f` that a definition `(=> g (= f m))`
     -- under the guard `g` of the instance defines: the source expressions have `m`, with `g` true,
     -- in its place, as they have the instance in the place of the local symbol; the symbols that
-    -- `m` mentions, such as that of a failure that several paths share, have their definitions
+    -- `m` mentions, such as that of a failure that several paths share, have their definitions; the
+    -- failure literal is a symbol that an instance makes, and no counterexample, which tells it from
+    -- the second disjunct of a body that is a disjunction
+    let isFail (f : Term) : Bool := (constNumber f).any fun i =>
+      made.any (·.contains i) && !(statedSkolems.any (·.contains i))
     let failLits : List (Term × Term) := cxsAll.filterMap fun (_, u, g) => match u with
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .or) _)
-          (.Apply (.Apply (.UOp .or) f) (.Boolean false))) => some (f, g)
+          (.Apply (.Apply (.UOp .or) f) (.Boolean false))) => if isFail f then some (f, g) else none
       | _ => none
     let symDefs : List Term := fresh.filterMap fun st => match st with
       | .define c rhs => some (Extend.mkEq c rhs)
