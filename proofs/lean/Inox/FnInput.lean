@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Input
-import Inox.FnApply
+import Inox.SameAlike
 import Inox.FnAdmit
 import Inox.CoverageMove
 
@@ -189,9 +189,12 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
       ValChecks O P gt (encTy C.names (T0 i)) v' →
         O.has_type P (.Env [] []) v' (encTy C.names (T0 i)) = true)
     (how : ∀ i ∈ C.own, OwnedC O P C.names R T0 i)
+    (hfo : (C.sig.sig.withElems ek fa ta).fo fun _ => true)
+    (hq : ∀ i, (C.sig.sig.withElems ek fa ta).quant i = true →
+      foKind (fun _ => true) ((C.sig.sig.withElems ek fa ta).elemKind i) = true)
+    (hpk : foKind (fun _ => true) (C.sig.sig.withElems ek fa ta).paramKind = true)
     (ha : ∀ t k, C.FnsAt O T0 (C.sig.sig.withElems ek fa ta) t k →
-      CongrFwd O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) t k ∧
-        Admits O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) t k) :
+      Admits O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) t k) :
     OneWay O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) := by
   rintro Te k t t' ⟨L, hm, rfl⟩ tys tys' hT
   have h := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2.2).1 _ hm
@@ -202,10 +205,10 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   have hO := hB.sound
   have hrf := List.all_eq_true.1 hrf
   have hSo : (C.sig.sig.withElems ek fa ta).Ok := sigOk_sound hC.1
-  refine fnTy_fwd hB hR hT (fnTy_alike hB hR.oracle hK hSo hFn.2.2.2 hs hT he
-    (fun _ _ _ _ hr => apply_alike hB hSo hFn htot rfl hr)
+  refine fnTy_fwd hB hR hT ((fnTy_alike hB hR.oracle hK hSo hFn ⟨htot, rfl⟩ hfo hq hpk hFn.2.2.2 hs
+    hT he (fun _ _ _ _ hr => apply_alike hB hSo hFn htot rfl hr)
     hFT (hp L tys tys' hT) (fun ts u ks k hf hg hc he => ha _ _ ⟨?_, ?_, L, tys, tys', ts, u, ks, k,
-      hT, rfl, rfl, hc⟩) (tyEq_eq he1))
+      hT, rfl, rfl, hc⟩) (tyEq_eq he1)).imp_right And.left)
   · have e := hT0 _ _ _ _ hm
     have hT' : TysAt O C.names (TeOf L) (elemTy C.elems) tys tys' :=
       ⟨fun i T h => e (i, T) h ▸ hT.1 i T h, fun i T h => e (i, T) h ▸ hT.2.1 i T h, hT.2.2⟩

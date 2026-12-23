@@ -27,9 +27,9 @@ noncomputable def fnOracle (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : 
     (elemsAt C) (fun _ => False) (sigOf C) C.fnKinds L
 
 /-- What a solution of the encoded input takes of the elements of bags and of the functions of the input:
-the encodings of functions have equal results at equal arguments (`congr`), the elements that relate and
-type check are typed, and each function of the types that quantifiers range over has an encoding that
-type checks. -/
+the elements that relate and type check are typed, and each function of the types that quantifiers range
+over has an encoding that type checks. The encodings of functions have equal results at equal arguments
+since the functions of the input do (`congr_fwd`). -/
 structure FnsEncoded (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty → Prop) : Prop where
   keeps : Keeps O Re.program plain
   plain : ∀ Te tys tys', TysAt O C.names (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
@@ -41,8 +41,6 @@ structure FnsEncoded (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty
     O.has_type R0.program (.Env [] []) v (elemsAt C i) = true →
     ValChecks O Re.program gt (encTy C.names (elemsAt C i)) v' →
       O.has_type Re.program (.Env [] []) v' (encTy C.names (elemsAt C i)) = true
-  congr : ∀ t k, (t, k) ∈ C.fnKinds → CongrFwd O R0.program Re.program C.names (relAt O C R0 Re)
-    (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) t k
   own : ∀ i ∈ C.own, OwnedC O Re.program C.names (relAt O C R0 Re) (elemsAt C) i
 
 /-- Each function of the input of the types that quantifiers range over has an encoding that type
@@ -57,6 +55,7 @@ checks hold. -/
 theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total)
+    (hpk : foKind (fun _ => true) C.sig.paramKind = true)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain)
     {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution (fnOracle O C R0 Re Ls) Re vs' := by
@@ -78,14 +77,15 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   refine solution_at hO1 hT1 hok h hc ?_ (hs.sameAt (encOracle_sameAt hO hTW hR hne))
   refine C.oneWay hok (sigOf_extends hfa) (fun L k t t' hm p hp => elemsAt_lt (hTe L k t t' hm p hp))
     hB hFn (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems
-    he.own fun t k hm => ?_
+    he.own (coverCheck_fo_sigOf h hp).1 (coverCheck_fo_sigOf h hp).2 hpk fun t k hm => ?_
   · simp only [FnTyping.SameFns, InputRead.program, htot]
   · have := C.admits hok hO hTW hR hne hB.erased hf
       (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by
         simp only [stage]
         rw [κOf_lt (hki _ _ _ hm)]
         exact const_rel h⟩) (t := t) (k := k) hm
-    exact ⟨he.congr t k hm.1, by rw [← hrel, ← hveq]; exact this⟩
+    rw [← hrel, ← hveq]
+    exact this
 
 end
 
