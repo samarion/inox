@@ -45,6 +45,23 @@ negates. -/
 def witGroups (R : InputRead) (L : Link) (Γ : List (Id × Ty)) : List (List QVar × List QVar) :=
   (negParams R).map (witGroup (L.sig R) (L.ctx R) (L.wg R) L.ω Γ (inputVars R))
 
+theorem wctxD_congr {S S' : LSig} (h : dataWit S = dataWit S') (Γc : Id → Option (Expr × LK))
+    (cg : List (Ty × Id)) (ω : List (Id × Id)) :
+    ∀ ps, wctxD S Γc cg ω ps = wctxD S' Γc cg ω ps
+  | [] => rfl
+  | .Param x T :: ps => by
+    simp only [wctxD, h, wctxD_congr h Γc cg ω ps]
+
+/-- What links that agree on the variables and on their witnesses give is the same. -/
+theorem witGroups_congr {R : InputRead} {L L' : Link}
+    (hd : dataWit (L.sig R) = dataWit (L'.sig R)) (hc : L.ctx R = L'.ctx R) (hg : L.wg R = L'.wg R)
+    (hω : L.ω = L'.ω) {Γ : List (Id × Ty)} : witGroups R L Γ = witGroups R L' Γ := by
+  have : witGroup (L.sig R) (L.ctx R) (L.wg R) L.ω Γ (inputVars R) =
+      witGroup (L'.sig R) (L'.ctx R) (L'.wg R) L'.ω Γ (inputVars R) := by
+    funext ps
+    simp only [witGroup, wctxD_congr hd, hc, hg, hω]
+  simp only [witGroups, this]
+
 theorem lookup_append_env_none : ∀ {ids : List Id} {vs : List Value} {bs vars : List Binding} {z : Id},
     bind_all ids vs = .Ok bs → z ∉ ids → lookup_var (append_env bs vars) z = lookup_var vars z
   | [], [], _, _, _, hb, _ => by
@@ -131,7 +148,7 @@ theorem scopedParams_typed {O : Oracle} {P : Program} (hTW : O.TypingWF P) :
 
 /-- The variables that witness the parameters of a quantifier have values of their types, where the
 witness `vs` of the quantifier is of these types and the variables of the query have its values. -/
-theorem witGroup_typed {D : List Data} {G : Graph} {O : Oracle} {P Q : Program} {S : LSig}
+theorem witGroup_typed [FunTyping] {D : List Data} {G : Graph} {O : Oracle} {P Q : Program} {S : LSig}
     {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes} {n : Int} {Γc : Id → Option (Expr × LK)}
     {cg : List (Ty × Id)} {ω : List (Id × Id)} {Γ xs : List (Id × Ty)} {vars bs' : List Binding}
     (hO : O.Sound) (hTW : O.TypingWF Q)

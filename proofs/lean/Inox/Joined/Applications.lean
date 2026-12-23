@@ -13406,9 +13406,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         exact Inox.TypedTerms.witGroup_typed hO hTW hCgW
           (fun _ _ _ _ hd hta hcl ht =>
             ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hEnv hin hV
-          ((Inox.LocalTyping.pht_capture_iff hO hTW).mp hp)
+          ((Inox.Local.pht_capture_iff hO hTW).mp hp)
           (fun p hp => (hW _ hex p (by
-            simp only [witsC, wits, List.mem_append]; exact .inl hp)).mono fun _ _ h => by simp [h])
+            simp only [witsC, wits, List.mem_append]; exact .inl hp)).mono fun _ _ h =>
+              Bool.or_eq_true_iff.mpr (.inr h))
           ((keysIn_link hwkN _ hex).mono fun k hk => by
             simp only [witKeysP, witKeysC, witKeys, List.mem_append]; exact .inl hk)
     have hSim : LinkSim (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
@@ -14287,7 +14288,6 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           _ env _ hEo fuel (Int.self_le_toNat fuel) _ hev
         exact ⟨hh, v', rv, max fuel B', hm⟩
       have hLow : ∀ (E' : Env) B (Γ : Id → Option (Expr × LK)) env e e' fuel r', 0 ≤ fuel →
-          env_types env = [] →
           EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds
             (CodeTy O R L) B Γ env E' (linkCT O cd R L) →
           Inox.Lowered.lowersCheck (L.sig R) 1000 Γ e e' .prim = true →
@@ -14400,7 +14400,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           (hTk _) (hLow _) (fun B Γ vars => hVal _ B Γ (.Env [] vars)) (hσX true (bs' ++ gb) hga hlG) (fun B Γ Δ vars a a' k f v h0 hE hΔ h hv =>
             hOpX true (bs' ++ gb) hga hlG B Γ Δ vars a a' k f v h0 hE hΔ h hv)
           (fun h => extX_link hO hTW hEC (by simp [IsExt, InputRead.program, h]) hC)
-          (fun h => extS_link hO hTW hEC (by simp [IsExt, InputRead.program, h]) hC) rfl hInl hGFs.2.2.2
+          (fun h => extS_link hO hTW hEC (by simp [IsExt, InputRead.program, h]) hC) rfl hInl hGFs.2.2.1
           1000 _ _ bs _ e' (max f0 0)
           (le_max_right _ _) hEnvG hDecl hq hh (fun p hp => hWG _ he0 p (by
             cases e <;> first | simpa [witsC] using hp | simp [wits] at hp)) (by
@@ -14752,7 +14752,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have hCT : linkCT O (linkCd O R.program) R L0 = linkCT O cd R L := by
         rcases hLL with rfl | rfl <;> rfl
       have hWGeq : ∀ Γ, Inox.TypedTerms.witGroups R L0 Γ = Inox.TypedTerms.witGroups R L Γ := by
-        rcases hLL with rfl | rfl <;> exact fun _ => rfl
+        rcases hLL with rfl | rfl <;> intro Γ
+        · exact Inox.TypedTerms.witGroups_congr (L := L0) (L' := { L0 with ur := [] })
+            rfl rfl rfl rfl
+        · exact Inox.TypedTerms.witGroups_congr (L := L0) (L' := L0.withRefs R r) rfl rfl rfl rfl
       rw [hLcm, hTVeq, hWGeq, hCT]; exact hTV0,
       ⟨_, hLL⟩, hSim0, hLift0, fun bs hb => by rw [hbs0] at hb; cases hb; exact hEnv0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLV0,
