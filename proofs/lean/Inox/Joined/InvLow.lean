@@ -28,23 +28,19 @@ open Inox.Encoded (FunIn IsPrim)
 
 variable {fe : FunctionEquality} {cd : Ty → Value → Int}
 
-open Inox.Equivalent Inox.QEquiv Inox.Classes in
-/-- A value of a datatype without type arguments is of it in any environment. -/
-theorem has_type_adt_nil {O : Oracle} {P : Program} (hT : O.TypingWF P) {env env' : Env} {v : Value} {s : Id}
-    (h : O.has_type P env v (.ADTType s []) = true) :
-    O.has_type P env' v (.ADTType s []) = true := by
-  cases env with | Env tys w =>
-  cases env' with | Env tys' w' =>
-  have h2 : O.answer (.has_type P (.Env tys w) v (.ADTType s [])) =
-      O.answer (.has_type P (.Env tys' w') v (.ADTType s [])) :=
-    hT.respecting _ _ (.inr (Gen.step (QE.has_type (Equivalent.eqv_refl v)
-      ⟨tys, tys', w, w', [], rfl, rfl, [], by simp [pair_type, pair_shape, pair_types, bound], by
-        intro x y qs hq hm
-        simp only [pair_var, Option.some.injEq] at hq
-        subst hq
-        exact absurd (hm _ List.mem_cons_self) (by simp)⟩)))
-  simp only [Oracle.answer] at h2
-  rw [← h2]; exact h
+/-- Whether a value is of a datatype without type arguments depends on no environment. -/
+theorem has_type_adt_env {O : Oracle} {P : Program} (hTW : O.TypingWF P) {s : Id} {E : Env}
+    {v : Value} (h : O.has_type P E v (.ADTType s []) = true) (E' : Env) :
+    O.has_type P E' v (.ADTType s []) = true := by
+  obtain ⟨tys, vars⟩ := E
+  obtain ⟨tys', vars'⟩ := E'
+  have := hTW.respecting (.has_type P (.Env tys vars) v (.ADTType s []))
+    (.has_type P (.Env tys' vars') v (.ADTType s []))
+    (.inr (.step (.has_type (Equivalent.eqv_refl v)
+      ⟨tys, tys', vars, vars', [], rfl, rfl, [], by simp [pair_type, bound, pair_shape, pair_types],
+        fun x y qs hp hm => by simp [pair_var] at hp hm; subst hp; simp at hm⟩)))
+  simp only [Oracle.answer] at this ⊢
+  rw [← this]; exact h
 
 /-- A value of a type that resolves to a datatype without type arguments is of that datatype. -/
 theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)

@@ -5832,24 +5832,28 @@ theorem gk_val {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.p
   · rw [Inox.Lowered.tyEq_eq _ _ _ he]
     exact (((PerLink.res (L := L) on).told _ hT _ v).1 ht).2 on
 
-/-- The values that Inox gives a type that is lowered along itself (`Link.gk`) are of its kind. -/
-theorem gk_has {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {L : Link}
-    [PerLink O R L] {T : Ty} {k : LK} (h : L.gk R T = some k) {x : Value} {E : List Binding}
-    (ht : O.has_type R.program (.Env [] E) x T = true) :
+/-- The values that Inox gives a type `T'` are of the kind of the type `T` of the same erasure that they
+are lowered along, where `Link.innerTy` holds. -/
+theorem innerTy_has {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {L : Link} [PerLink O R L] {T' T : Ty} {k : LK} (hf : L.fnK R T = some k) (hi : L.innerTy R T' T = true)
+    (he : erase T' = erase T) {x : Value} {E : List Binding} (hc : CVal O R.program (erase T) x)
+    (ht : O.has_type R.program (.Env [] E) x T' = true) :
     Has (L.sig R).kinds (CodeTy O R L) k x := by
-  have hc := gk_val hO hTW h ht
-  have ho := ofTy_of_tcv (tcv_of_clTy hO hTW (gk_spec h).1 ht)
-  have hf := (gk_spec h).2.2.1
-  have hi := gk_inner h
   simp only [Link.innerTy, Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true, Bool.and_eq_true,
     Option.any_eq_true] at hi
   rcases hi with (hk | hi) | hi
   · exact fnK_has_val hf (fun _ _ _ _ _ h ht => codeTy_cgFn hO hTW hk h (by rwa [erase_erase]))
-      (fun _ _ _ _ _ _ => trivial) ho hc
-  · exact fnK_code hO hTW hf ho hc (.inl ⟨E, T, rfl, hi, ht⟩)
-  · refine fnK_code hO hTW hf ho hc (.inr fun g hg hcl => ?_)
-    have := (hi g hg).resolve_left (by simp [hcl])
-    exact this
+      (fun _ _ _ _ _ _ => trivial) (ofTy_of_tcv hc.1) hc
+  · exact fnK_code hO hTW hf (ofTy_of_tcv hc.1) hc (.inl ⟨E, T', he, hi, ht⟩)
+  · exact fnK_code hO hTW hf (ofTy_of_tcv hc.1) hc
+      (.inr fun g hg hcl => (hi g hg).resolve_left (by simp [hcl]))
+
+/-- The values that Inox gives a type that is lowered along itself (`Link.gk`) are of its kind. -/
+theorem gk_has {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {L : Link}
+    [PerLink O R L] {T : Ty} {k : LK} (h : L.gk R T = some k) {x : Value} {E : List Binding}
+    (ht : O.has_type R.program (.Env [] E) x T = true) :
+    Has (L.sig R).kinds (CodeTy O R L) k x :=
+  innerTy_has hO hTW (gk_spec h).2.2.1 (gk_inner h) rfl (gk_val hO hTW h ht) ht
 
 /-- The results of function values that are lowered along their types are as `resOk_vk` asks. -/
 theorem lowRes_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
@@ -9447,7 +9451,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
       (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true)
     (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hfkT : ∀ x T k v, R.vars.lookup x = some T → L.fk R T = some k → lookup_var bs x = .Ok v →
-      CVal O R.program (erase T) v ∧ TyAt O R T v) :
+      CVal O R.program (erase T) v ∧ Has (L.sig R).kinds (CodeTy O R L) k v) :
     EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
       (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) 0
       (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') (linkCT O cd R L) := by
@@ -9554,7 +9558,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
           obtain ⟨_, hB0, hb0⟩ := codesAt_cd (O := O) (cd := cd) (R := R) (L := L) (h := g)
             (T := F) (cgFn_dTy h) (.ClosureV ps b e)
           exact vk_code_of hB0 hb0) (rep_self hv2)
-      have hhA := fnK_code hO hTW hfn hv2 (hfkT x T _ v h2 hfk hv1).1 (.inl (hfkT x T _ v h2 hfk hv1).2)
+      have hhA := (hfkT x T _ v h2 hfk hv1).2
       simp only [lowerQ, hsk, hfk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
         ite_false, ite_true] at hgv
       cases htd : L.td.lookup y0 with
@@ -10119,7 +10123,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
       (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (L.sig R).ctors
       (invLowFn R r L0))
     (hfkT : ∀ x T k v, R.vars.lookup x = some T → L.fk R T = some k → lookup_var bs x = .Ok v →
-      CVal O R.program (erase T) v ∧ TyAt O R T v)
+      CVal O R.program (erase T) v ∧ Has (L.sig R).kinds (CodeTy O R L) k v)
     (hDo : DataOk (dataOf r)) (hFo : FoData (dataOf r))
     (hILA : L.kdOk R = true → InvLowA O R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ L.kdom
       (OfTy R.ctors R.sorts) R.program
@@ -14109,10 +14113,11 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       exact this
     obtain ⟨bs', hbs', hl'⟩ := bind_map g ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst)
     have hfkT : ∀ x T k v, R.vars.lookup x = some T → L.fk R T = some k → lookup_var bs x = .Ok v →
-        CVal O R.program (erase T) v ∧ TyAt O R T v := by
+        CVal O R.program (erase T) v ∧ Has (L.sig R).kinds (CodeTy O R L) k v := by
       intro x T k v hx hk hv
       have he := (hprim _ (Inox.Lowered.mem_of_lookup hx)).2
-      simp only [hk, Option.isNone_some, Bool.false_or] at he
+      simp only [hk, Option.isNone_some, Bool.false_or, Bool.and_eq_true] at he
+      obtain ⟨he, hi⟩ := he
       have he := Inox.Lowered.tyEq_eq _ _ _ he
       obtain ⟨v', hv', ht⟩ := hVO x T hx
       rw [hv] at hv'; cases hv'
@@ -14123,9 +14128,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           · rwa [h2] at ht
           · rw [← he]; exact has_type_erase_isFn hO hTW h2 (fun _ => h3) ht bs
         exact (((PerLink.res (L := L) on).told _ h1 _ v).1 ht').2 on
-      have htc := tcv_of_clTy hO hTW (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht
-      rw [he, erase_erase] at htc
-      exact ⟨⟨htc, hsy⟩, tyAt_erase (by rwa [erase_erase, he] at ht)⟩
+      have hc : CVal O R.program (erase T) v := ⟨he ▸ tcv_of_clTy hO hTW
+        (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht, hsy⟩
+      exact ⟨hc, innerTy_has hO hTW (fk_spec hk).2.2.2 hi he hc ht⟩
     have hEnv := noInput_env hC hlinkL hLp0 hFb0 hbs hff hg hl' hDH hpd hO hTW hfkT
     -- an uninterpreted function that has an interpretation at the type arguments that the link
     -- gives it is answered by the code of that interpretation
@@ -15039,10 +15044,11 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       rw [hI0, ← hLrefs]
       intro s g hg hd T E w hw hres hof hcv E1 y
       obtain ⟨E2, hw2⟩ := has_type_adt_resolved hO hTW _ T E w (Nat.lt_succ_self _) hw hres
+      have hw2 := has_type_adt_env hTW hw2 (.Env [] [])
       exact invLowW_sound (C := codesT O R.program cd) (Cd := CodeTy O R L) hO hTW hBI hIH hF hC
         hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS rfl (sigOk_of_check hDo hFo hS') hEq
-        s g hg E2 w _ hw2 (fnK_code hO hTW (fnK_kfdom hkd hd) hof hcv
-          (.inl ⟨[], .ADTType s [], rfl, rfl, has_type_adt_nil hTW hw2⟩))
+        s g hg (.Env [] []) w _ hw2 (fnK_code hO hTW (fnK_kfdom hkd hd) hof hcv
+          (.inl ⟨[], .ADTType s [], rfl, rfl, hw2⟩))
         (fnK_vk hC.ctorInj (fnK_kfdom hkd hd) (fun F g ps b e h => by
           obtain ⟨_, hB0, hb0⟩ := codesAt_cd (O := O) (cd := cd) (R := R) (L := L) (h := g)
             (T := F) (cgFn_dTy h) (.ClosureV ps b e)

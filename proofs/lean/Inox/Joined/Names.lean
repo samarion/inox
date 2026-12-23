@@ -2309,25 +2309,25 @@ def Link.clS (L : Link) (R : InputRead) (s : Id) : Bool :=
   (L.eqList R).contains s || (L.clList R).contains s
 
 mutual
-/-- The function values inside of the values that Inox gives a type are of types of `ok`, and the type
-arguments of the datatypes inside have no refinements. -/
-def innerOkB (ok : Ty → Bool) : Ty → Bool
-  | .RefinementType _ T _ | .SetType T => innerOkB ok T
-  | .TupleType Ts => innersOkB ok Ts
-  | .SigmaType ps U => paramsOkB ok ps && innerOkB ok U
-  | .MapType K V => innerOkB ok K && innerOkB ok V
+/-- The function values inside of the values that Inox gives the type `T` are of types of `f`, and the
+type arguments of the datatypes inside have no refinements. -/
+def innerOkB (f : Ty → Bool) : Ty → Bool
+  | .RefinementType _ T _ | .SetType T => innerOkB f T
+  | .TupleType Ts => innersOkB f Ts
+  | .SigmaType ps U => paramsOkB f ps && innerOkB f U
+  | .MapType K V => innerOkB f K && innerOkB f V
   | .ADTType _ Us => Inox.Lowered.tysEqB (erase_all Us) Us
-  | .FunctionType As U => ok (.FunctionType As U)
-  | .PiType ps U => ok (.PiType ps U)
+  | .FunctionType As U => f (.FunctionType As U)
+  | .PiType ps U => f (.PiType ps U)
   | _ => true
 /-- `innerOkB` of each type. -/
-def innersOkB (ok : Ty → Bool) : List Ty → Bool
+def innersOkB (f : Ty → Bool) : List Ty → Bool
   | [] => true
-  | T :: Ts => innerOkB ok T && innersOkB ok Ts
+  | T :: Ts => innerOkB f T && innersOkB f Ts
 /-- `innerOkB` of the types of parameters. -/
-def paramsOkB (ok : Ty → Bool) : List Param → Bool
+def paramsOkB (f : Ty → Bool) : List Param → Bool
   | [] => true
-  | .Param _ T :: ps => innerOkB ok T && paramsOkB ok ps
+  | .Param _ T :: ps => innerOkB f T && paramsOkB f ps
 end
 
 /-- The function values inside of the values that Inox gives the type `T` are of types whose function
@@ -2335,10 +2335,10 @@ values terminate at their erasures under total functions (`InputRead.fnOk`), and
 the datatypes inside have no refinements. -/
 abbrev InputRead.innerOk (R : InputRead) (T : Ty) : Bool := innerOkB R.fnOk T
 
-/-- `innerOk` of each type. -/
+/-- `InputRead.innerOk` of each type. -/
 abbrev InputRead.innersOk (R : InputRead) (Ts : List Ty) : Bool := innersOkB R.fnOk Ts
 
-/-- `innerOk` of the types of parameters. -/
+/-- `InputRead.innerOk` of the types of parameters. -/
 abbrev InputRead.paramsOk (R : InputRead) (ps : List Param) : Bool := paramsOkB R.fnOk ps
 
 /-- The types of the fields of the datatypes of `kf`, as Inox instantiates them, are of `innerOk`: Inox
@@ -3288,11 +3288,12 @@ def Link.ctxF (L : Link) (y : Id) (k : LK) : LK :=
   | some (c, _), .tuple ks => .tupd c ks
   | _, k => k
 
-/-- Inox types the function values inside of a value of the type `T` whose applications call the functions
-of `Link.clTyped`: it types all function values of their types, or `T` says it of them
-(`InputRead.innerOk`). The graphs of `Link.cgFn` say so themselves where `Link.kfIn` doesn't hold. -/
-def Link.innerTy (L : Link) (R : InputRead) (T : Ty) : Bool :=
-  !L.kfIn R || R.innerOk T || (kindGs (L.cg R) (L.kfGs R) T).all fun g =>
+/-- Inox types the function values inside of a value of the type `T'`, which is lowered along the type
+`T` of the same erasure, whose applications call the functions of `Link.clTyped`: it types all function
+values of their types, or `T'` says it of them (`InputRead.innerOk`). The graphs of `Link.cgFn` say so
+themselves where `Link.kfIn` doesn't hold. -/
+def Link.innerTy (L : Link) (R : InputRead) (T' T : Ty) : Bool :=
+  !L.kfIn R || R.innerOk T' || (kindGs (L.cg R) (L.kfGs R) T).all fun g =>
     !L.clTyped R g || !R.total && (L.appTy R g).any fun U => typedTy R.ctors R.sorts (erase U)
 
 /-- The kind of the values of a type `T` other than of function values, along the type: those that may
@@ -3300,7 +3301,7 @@ have function values inside, type-checked closures (`InputRead.clTy`) of the fun
 types (`Link.innerTy`), and those of dependent tuples. Where the classes go by results (`Link.qt`), the
 types are ones whose values are of the classes: without function values inside, or of `toldTy`. -/
 def Link.gk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
-  if R.clTy T && !isFnTy T && L.innerTy R T && (!L.qt ||
+  if R.clTy T && !isFnTy T && L.innerTy R T T && (!L.qt ||
       foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
       Inox.Lowered.tyEq 100 (erase T) T && toldTy true R.ctors R.sorts T)
   then (L.fnK R T).filter (·.noFn) else none
