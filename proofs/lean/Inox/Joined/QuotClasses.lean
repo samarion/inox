@@ -329,7 +329,7 @@ theorem quotClasses_low (H : QuotBase (cmpSorts R.program) O R r L Q es F)
 def OwnClass (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id)
     (F : Value → Prop) (v : Value) (T : Ty) : Prop :=
   ∀ q ∈ quotClasses R r L Q es, T = .ADTType q.d [] →
-    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R L Q es F) O (linkProgram R r L) q v v
+    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) q v v
 
 /-- The elements of what the sets of the input are lowered to are their own classes. -/
 theorem ownClass_set (H : QuotBase (cmpSorts R.program) O R r L Q es F) (x y : Id) (k : LK)
@@ -398,7 +398,7 @@ theorem quotClasses_vars {vs' : List Value}
     (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs') {y : Id}
     (hy : (y, Ty.ADTType q.d []) ∈ queryVars r)
     {v : Value} (hv : lookup_var bs' y = .Ok v) (hT : HasV (dataOf r) v (.ADTType q.d [])) :
-    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R L Q es F) O (linkProgram R r L) q v v := by
+    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) q v v := by
   obtain ⟨bs, bs1, e1, hE, hP⟩ := H.vars
   rw [hbs] at e1; cases e1
   by_cases hyc : (y, Ty.ADTType q.d []) ∈ coreVars r
@@ -432,7 +432,7 @@ theorem quotClasses_sets {vs' : List Value}
     (hyT : (y, Ty.SetType (.ADTType q.d [])) ∈ queryVars r) {B : Ty} {xs : List Value}
     (hv : lookup_var bs' y = .Ok (.SetV B xs))
     (hT : HasV (dataOf r) (.SetV B xs) (.SetType (.ADTType q.d []))) :
-    ∀ x ∈ xs, Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R L Q es F) O
+    ∀ x ∈ xs, Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O
       (linkProgram R r L) q x x := by
   obtain ⟨bs, bs1, e1, hE, hP⟩ := H.vars
   rw [hbs] at e1; cases e1

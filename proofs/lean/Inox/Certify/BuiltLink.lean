@@ -164,7 +164,10 @@ end
 (`Quots.ans`), with their bodies. -/
 def quotBuilts (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) : List BuiltSig :=
   let W := flatInsts R r L (es.length + 1) es
-  if W.all (fun s => es.contains s && flatInstB R r L W s) then Q.ans.filterMap (builtAt R r L Q es W)
+  let qs := Q.abs.filterMap (classAt R r L Q es W)
+  if W.all (fun s => es.contains s && flatInstB R r L W s) &&
+      qs.all fun q => qs.all fun q' => q.d != q'.d || q.g == q'.g then
+    Q.ans.filterMap (builtAt R r L Q es W)
   else []
 
 /-! ## Their bodies have the values of their calls -/
@@ -207,7 +210,7 @@ variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q 
 
 omit [FunTyping] in
 /-- The values of the kind of a quotient of the query are constructions of the quotient of the input. -/
-theorem class_value {vs' : List Value} (H : QuotCtx (cmpSorts R.program) O R r L Q es F vs')
+theorem class_value (H : QuotBase (cmpSorts R.program) O R r L Q es F)
     {W : List Id} {e : Id × List Ty × Id} {q : ClassSig} (he : classAt R r L Q es W e = some q)
     {s : Id} {k : LK} (hk : L.ctorKinds R e.1 e.2.1 = some (s, [k])) {v : Value}
     (hv : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.data s) v) :
@@ -234,7 +237,7 @@ theorem class_value {vs' : List Value} (H : QuotCtx (cmpSorts R.program) O R r L
 /-- A member of the class that an argument is lowered to is the lowering of a representation of the
 class of the argument. -/
 theorem read_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
-    {vs' : List Value} (H : QuotCtx (cmpSorts R.program) O R r L Q es F vs') {W : List Id}
+    (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id}
     (hW : ∀ s ∈ W, es.contains s = true ∧ flatInstB R r L W s = true) {e : Id × List Ty × Id}
     {q : ClassSig} (he : classAt R r L Q es W e = some q) {s : Id} {k : LK}
     (hk : L.ctorKinds R e.1 e.2.1 = some (s, [k])) {x a m' : Value}
@@ -332,7 +335,7 @@ theorem fcall_noTparams {A : Asm} {G : Graph} {P : Program} {f g : Id} {xs : Lis
 
 /-- The representations of a call on classes, for the reads `rds` of the arguments `vs`. -/
 theorem reads_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
-    {us' : List Value} (H : QuotCtx (cmpSorts R.program) O R r L Q es F us') {W : List Id}
+    (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id}
     (hW : ∀ s ∈ W, es.contains s = true ∧ flatInstB R r L W s = true) {xs : List Id} {ks : List LK}
     {vs vs' : List Value} {bs : List Binding} (hn : xs.Nodup) (hbs : bind_all xs vs = .Ok bs)
     (hv : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.tuple ks) (.TupleV vs))
@@ -388,8 +391,8 @@ variable [FunCodes]
 
 /-- **The solver may unfold a call on values that are built in place with their representations.** -/
 theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
-    (hty : quotTypesCheck R L es = true) (hA : R.QuotientsOk O) {us' : List Value}
-    (H : QuotCtx (cmpSorts R.program) O R r L Q es (R.Answers O) us') {W : List Id}
+    (hty : quotTypesCheck R L es = true) (hA : R.QuotientsOk O)
+    (H : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O)) {W : List Id}
     (hW : ∀ s ∈ W, es.contains s = true ∧ flatInstB R r L W s = true)
     (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy (linkGraph (cmpSorts R.program) O R r L Q es (R.Answers O)) O (dataOf r) (sigsR r)
@@ -569,8 +572,8 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
 
 /-- The functions of `quotBuilts` have `BuiltOk`. -/
 theorem quotBuilts_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
-    (hty : quotTypesCheck R L es = true) (hA : R.QuotientsOk O) {us' : List Value}
-    (H : QuotCtx (cmpSorts R.program) O R r L Q es (R.Answers O) us')
+    (hty : quotTypesCheck R L es = true) (hA : R.QuotientsOk O)
+    (H : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O))
     (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy (linkGraph (cmpSorts R.program) O R r L Q es (R.Answers O)) O (dataOf r) (sigsR r)
       (linkProgram R r L)) : ∀ b ∈ quotBuilts R r L Q es,
@@ -582,6 +585,7 @@ theorem quotBuilts_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typ
   split at hb
   · next hW =>
     obtain ⟨g, hg, h⟩ := List.mem_filterMap.mp hb
+    have hW := (Bool.and_eq_true_iff.mp hW).1
     exact builtAt_ok hO hL hTW hty hA H (fun s hs => by simpa using List.all_eq_true.mp hW s hs) hS hP
       (List.contains_iff_mem.mpr hg) h
   · cases hb

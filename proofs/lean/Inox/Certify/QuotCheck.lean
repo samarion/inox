@@ -105,7 +105,7 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
     exact hl.1.2.1
-  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked hO (hTW _) (hTW _) hsrc hQ hq hfo htyped hft hqt
+  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked hO hty (hTW _) (hTW _) hsrc hQ hq hfo htyped hft hqt
     rfl hA hR hS hI (fun H x y k v v' A hx hc hy _ => ownClass_set H x y k v v' A hx hc hy)
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
   exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _) h1 h2 h3
@@ -222,7 +222,7 @@ theorem quotBuilts_interps :
     unfold builtAt cmpSorts
     simp only [sig_interps, h3, h4, cmpDecls_interps]
     rfl
-  simp only [quotBuilts, h1, h5, flatInsts_interps]
+  simp only [quotBuilts, h1, h5, classAt_interps, flatInsts_interps]
 
 end
 
