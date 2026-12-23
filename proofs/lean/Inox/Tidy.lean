@@ -354,4 +354,64 @@ theorem baseRef_eq {O : Oracle} (hO : O.Sound) (hT : O.Answered) {Q P : Program}
     O.has_type Q (.Env tys vars) y t = true := by
   rw [← (Inox.Bridge.value_eq_base hO (baseRef_typed hO hT ht hx) y).1 he]; exact hx
 
+
+/-- No type without its refinements is a refinement. -/
+theorem erase_ne_ref : ∀ (t : Ty) (x : Id) (u : Ty) (p : Expr), erase t ≠ .RefinementType x u p
+  | .RefinementType _ t _, x, u, p => by simp only [erase]; exact erase_ne_ref t x u p
+  | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _ | .CharType, _, _, _ | .RealType, _, _, _
+  | .StringType, _, _, _ | .BVType _ _, _, _, _ | .FPType _ _, _, _, _ | .RoundingModeType, _, _, _
+  | .TypeParameter _, _, _, _ | .TupleType _, _, _, _ | .SetType _, _, _, _ | .BagType _, _, _, _
+  | .MapType _ _, _, _, _ | .FunctionType _ _, _, _, _ | .ADTType _ _, _, _, _ | .PropType, _, _, _
+  | .PiType _ _, _, _, _ | .SigmaType _ _, _, _, _ => by simp [erase]
+
+mutual
+/-- The types without refinements have no bags of refined elements. -/
+theorem tidyFree_of_erase : ∀ (t : Ty), erase t = t → tidyFree t = true
+  | .RefinementType x u p, h => absurd h (by simp only [erase]; exact erase_ne_ref u x u p)
+  | .FunctionType ts u, h => by
+    simp only [erase, Ty.FunctionType.injEq] at h
+    simp only [tidyFree]; exact tidyFree_of_erase u h.2
+  | .PiType _ _, h => by simp [erase] at h
+  | .SigmaType _ _, h => by simp [erase] at h
+  | .TupleType ts, h => by
+    simp only [erase, Ty.TupleType.injEq] at h
+    simp only [tidyFree]; exact tidyFrees_of_erase ts h
+  | .ADTType _ ts, h => by
+    simp only [erase, Ty.ADTType.injEq, true_and] at h
+    simp only [tidyFree]; exact tidyFrees_of_erase ts h
+  | .BagType A, h => by
+    simp only [erase, Ty.BagType.injEq] at h
+    simp only [tidyFree, h, Inox.Input.tyEq]; exact tyBeq_refl A
+  | .SetType A, h => by
+    simp only [erase, Ty.SetType.injEq] at h
+    simp only [tidyFree]; exact tidyFree_of_erase A h
+  | .MapType A B, h => by
+    simp only [erase, Ty.MapType.injEq] at h
+    simp only [tidyFree, Bool.and_eq_true]; exact ⟨tidyFree_of_erase A h.1, tidyFree_of_erase B h.2⟩
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .PropType, _ => by
+    simp [tidyFree]
+theorem tidyFrees_of_erase : ∀ (ts : List Ty), erase_all ts = ts → tidyFrees ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [erase_all, List.cons.injEq] at h
+    simp only [tidyFrees, Bool.and_eq_true]; exact ⟨tidyFree_of_erase t h.1, tidyFrees_of_erase ts h.2⟩
+end
+
+theorem tidyFrees_at : ∀ {ts : List Ty} {j : Nat} {A : Ty}, tidyFrees ts = true → ts[j]? = some A → tidyFree A = true
+  | [], _, _, _, h => by simp at h
+  | t :: ts, 0, A, h, h' => by
+    simp only [tidyFrees, Bool.and_eq_true] at h
+    cases h'
+    exact h.1
+  | t :: ts, j + 1, A, h, h' => by
+    simp only [tidyFrees, Bool.and_eq_true] at h
+    exact tidyFrees_at h.2 (by simpa using h')
+
+/-- The tidy values of a datatype are those of one whose type arguments have no bags of refined elements. -/
+theorem Tidy.adt_inv {O : Oracle} {P : Program} {N : Names} {s : Id} {ts : List Ty} {v : Value}
+    (h : Tidy O P N (.ADTType s ts) v) : tidyFrees ts = true := by
+  cases h with
+  | free h => simpa only [tidyFree] using h
+
 end Inox.Encoded

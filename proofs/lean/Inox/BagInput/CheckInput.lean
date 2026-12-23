@@ -301,9 +301,12 @@ def varKinds (C : Coverage) : List (Ty × Kind) :=
   C.varFns.flatMap fun (Te, k, t, _) => fnKindsIn (elemTy C.elems) Te (erase t) k
 
 /-- The coverage `C` of the input `R0` with the types of its variables that hold functions and those of its
-uninterpreted functions, where its checks hold. Its quantifiers range over functions only with `quants`. -/
+uninterpreted functions, where its checks hold. Its quantifiers range over functions only with `quants`, and otherwise
+over types with refinements but no functions. -/
 def varsCover (C : Coverage) (R0 : InputRead) (quants : Bool) : Coverage :=
-  let C := { C with sig := { C.sig with fns := if quants then C.sig.fns else [] }, varFns := C.varTypes }
+  let fns := if quants then C.sig.fns else
+    C.sig.fns.filter fun (_, k, t, _) => !tyEq (erase t) t && foKind (fun _ => true) k
+  let C := { C with sig := { C.sig with fns := fns }, varFns := C.varTypes }
   gate { C with fnKinds := C.fnKinds ++ varKinds C ++ unintKinds C R0 }
 
 theorem varsCover_ok (C : Coverage) (R0 : InputRead) (quants : Bool) : (varsCover C R0 quants).Ok := gate_ok _

@@ -20,9 +20,9 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 /-- The types of functions of the coverage at which the encoded program admits only the encodings of the functions
 of the input: all of them, where a quantifier ranges over functions or a function takes functions, and none
-otherwise. -/
+otherwise, where the types that `CSig.fns` gives have refinements but no functions. -/
 def exactFns (C : Coverage) : List (Ty × Kind) :=
-  if C.sig.fns.isEmpty && C.fnKinds.all fun p =>
+  if (C.sig.fns.all fun (_, k, t, _) => !tyEq (erase t) t && foKind (fun _ => true) k) && C.fnKinds.all fun p =>
       match p.2 with | .fn ks _ => foKind (fun _ => true) (.tuple ks) | _ => true
   then [] else C.fnKinds
 
@@ -37,10 +37,12 @@ theorem exactFns_sub {C : Coverage} : ∀ p ∈ exactFns C, p ∈ C.fnKinds := f
 theorem exactFns_of_mem {C : Coverage} {p : Ty × Kind} (h : p ∈ exactFns C) : exactFns C = C.fnKinds :=
   (exactFns_or C).resolve_left fun e => by rw [e] at h; cases h
 
-theorem exactFns_of_fns {C : Coverage} (h : C.sig.fns ≠ []) : exactFns C = C.fnKinds := by
+theorem exactFns_of_fns {C : Coverage} {Te : Types} {k : Kind} {t t' : Ty} (h : (Te, k, t, t') ∈ C.sig.fns)
+    (he : tyEq (erase t) t = true) : exactFns C = C.fnKinds := by
   unfold exactFns
   rw [ite_eq_right]
-  simp [h]
+  simp only [Bool.and_eq_true, List.all_eq_true, not_and]
+  exact fun hc => absurd (hc _ h).1 (by simp [he])
 
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
