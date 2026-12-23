@@ -148,14 +148,13 @@ theorem no_agreeing_model_of_rules {G : Graph} {O : Oracle} {P : Program} {D : L
     (hfacts : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ R.Good M) R.covers
       (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → R.Good M → ¬ Satisfies M r.base := by
-  obtain ⟨PW, hTW⟩ := C.hTW
   obtain ⟨certificate, checked, hAccept, hassums⟩ := C.hAccept
   have := Justified.factsHoldExcept_weaken (cov1 := fun _ => false) (cov2 := R.covers)
     (base := extend r.base r.fresh) (L := r.facts)
     (Good := fun M => Intended G O P D S Γ env r M ∧ R.Good M)
     (fun t ht => .inr fun assums hsub => R.sound C t ht assums hsub)
     [] r.facts (by simp) (by simpa using hfacts)
-  exact no_agreeing_model_of_intended C.sound C.hO hTW C.hty C.hS C.hP C.hEnv hAccept hassums
+  exact no_agreeing_model_of_intended C.sound C.hO C.hTW C.hty C.hS C.hP C.hEnv hAccept hassums
     C.hcheck C.htrust C.hapart C.hin C.hbase C.hE C.halls R.keeps
     (factsHold_of_except_sub (covered := fun _ => false) (ctx := extend r.base r.fresh)
       (fun _ ht => by cases ht) (fun _ h => h) (by simpa using this))

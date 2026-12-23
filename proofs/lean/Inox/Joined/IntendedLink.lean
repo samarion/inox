@@ -2175,7 +2175,7 @@ private theorem noTP_intended {R : InputRead}
         simpa using this
 
 private theorem merge_ok_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
-    {PW : Inox.Semantics.Program} (hTW : O.Answered) {P : Inox.Semantics.Program}
+    (hTW : O.Answered) {P : Inox.Semantics.Program}
     {R : InputRead} {L : Link}
     (hne : ∀ c, Inox.Semantics.sort_equality P c = none)
     {g h c p1 p2 p3 x : Inox.Semantics.Id} {T : Inox.Semantics.Ty} {kk : Inox.Lowered.EK}
@@ -2384,7 +2384,7 @@ private theorem merge_ok_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       exact hG'
 
 private theorem mapsOk_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
-    {PW : Inox.Semantics.Program} (hTW : O.Answered) {qOk : Inox.Semantics.Expr → Bool}
+    (hTW : O.Answered) {qOk : Inox.Semantics.Expr → Bool}
     {R : InputRead} {r : Inox.TermSteps} {L0 L : Link}
     (hlink : linkCheckWith qOk R r L = true) (hfnT : fnTCheck R r L = true)
     (hfn : L.fnT.isEmpty = true) (hLink : LinkChecks qOk R r L)
@@ -5036,12 +5036,7 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
   have hwr'' : ∀ a c, (a, c) ∈ L.τ → (L.refinements R).all (·.1 != c) = true := by
     intro a c hm
     exact List.all_eq_true.mpr (hwr (a, c) hm)
-  have hTQm : O.Answered := by
-    have : linkProgram R r L0 = Inox.Bridge.programWithR (Inox.Bridge.dataOf r) (L.refinements R)
-        r.equations (Inox.Bridge.freeDefs (Inox.Bridge.freeSigs r) (freeBodies R r L0))
-        .NoFunctionEquality := by
-      unfold linkProgram; rw [hLrefs]
-    rw [← this]; exact hTQ
+  have hTQm : O.Answered := hTQ
   have hloop : ∀ l : List (Inox.Semantics.Id × Inox.Semantics.Ty),
       (∀ p ∈ l, p ∈ Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns)
         (Inox.Bridge.sigsR r) r.query) →
@@ -6318,8 +6313,8 @@ private theorem intended_link_model_base_at {plain : Bool} {O : Oracle} (hO : O.
     intended_solutionQ hO hRsp hty hsrc hplain hlc hqArms hDisp hLamsC hDispRet hLcFree
       htyped hft hfnT hfn hRa0 hwf0 hUr hDom' hFun hCode hLp0 hFreeEq hLc hLrefs hLμ hLτ hLfnT
       hLrr hLap hLres hLhs hInvEq hLτs hLed hit hTW hTQ vs hsol
-  have hFR := fRespects_intendedGraph_link O hO hRsp hTW hTQ hDisp hLamsC
-  have hInj := fun s => appInj_intendedGraph_link (D := dataOf r) O hO hRsp hTW hTQ hDisp hLamsC s
+  have hFR := fRespects_intendedGraph_link (r := r) (L0 := L0) O hO hRsp hTW hTQ hDisp hLamsC
+  have hInj := fun s => appInj_intendedGraph_link (D := dataOf r) (r := r) (L0 := L0) O hO hRsp hTW hTQ hDisp hLamsC s
   exact ⟨linkIntendedGraph O R L, vs', hFR, hInj, hEqNone, hFree, hRr, hNA, hT, hRaOk, hWv,
     ⟨L, hlink, rfl⟩, hSol⟩
 
@@ -6646,7 +6641,7 @@ theorem no_input_solution_intended_link {O : Oracle} (sound : LogosSound) (hO : 
   exact no_input_solution_intended_link_at sound hO hRsp hty hAccept hr hcheck htrust hsrc L
     (by rw [e1]; exact hreached) hplain (by rw [e2]; exact hlink) (by rw [e3]; exact htyped)
     (by rw [e4]; exact hft) (by rw [e5]; exact hfnT) hit hTW
-    (by rw [lp_interps]; exact hTQ) (hFun is hit hTW) (hCode is hit hTW)
+    hTQ (hFun is hit hTW) (hCode is hit hTW)
 
 /-- General-domain variant of `no_input_solution_intended_link` using `intendedLinkCheckDom`
 and an explicit `IntendedDomHyps` hypothesis. -/
@@ -6689,7 +6684,7 @@ theorem no_input_solution_intended_link_dom {O : Oracle} (sound : LogosSound) (h
   exact no_input_solution_intended_link_dom_at sound hO hRsp hty hAccept hr hcheck htrust hsrc L
     (by rw [e1]; exact hreached) hplain (by rw [e2]; exact hlink) (by rw [e3]; exact htyped)
     (by rw [e4]; exact hft) (by rw [e5]; exact hfnT) hit hTW
-    (by rw [lp_interps]; exact hTQ) (hDom is hit hTW) (hFun is hit hTW) (hCode is hit hTW)
+    hTQ (hDom is hit hTW) (hFun is hit hTW) (hCode is hit hTW)
 
 /-- First-order / empty higher-order top-level theorem over `intendedLinkCheck`:
 automatically discharges `IntendedFunHyps` and `IntendedCodeHyps` when `L.lc`, `L.υ`, `L.lm`,

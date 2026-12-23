@@ -96,12 +96,12 @@ variable {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping) (hO :
   (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
 include sound hty hO hEC hRsp hTW
 
+omit hTW in
 /-- The arm of an input linked with the query, which the link of any certificate `input` may give:
 the one that Logos accepts, or the one of its input with the bags encoded. The oracle answers as
 determined (`Oracle.Answered`), and admits the closures of the lambdas of the input
 (`InputRead.lams`, `Oracle.AdmitsLams`), which an oracle that admits every closure does
 (`linkedWhy_sound_typingWF`). -/
-omit hTW in
 theorem linkedWhy_sound (hTW : O.Answered) {certificate input : Logos.Sexp} {checked : Checked}
     {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -281,9 +281,9 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : 
   rw [hR0] at h
   simp only at h
   rcases isSome_orElse h with h | h
-  · exact no_input_solution_of_false hO (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
+  · exact no_input_solution_of_false hO (hTW R0.program).toAnswered (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
-  · exact Inox.LamInput.no_input_solution_lamApp hO (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
+  · exact Inox.LamInput.no_input_solution_lamApp hO (hTW R0.program).toAnswered (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
   · exact Inox.LamInput.no_input_solution_lamExt hO hEC (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h

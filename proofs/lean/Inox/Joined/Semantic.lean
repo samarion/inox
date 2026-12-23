@@ -82,11 +82,11 @@ theorem no_input_solution_sem {O : Oracle} (sound : LogosSound) (hO : O.Sound) (
     (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     (hTQ : O.Answered) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      O.Answered →
+      O.Answered → O.AdmitsLams { R with interps := is }.program L.lamsOf →
       ∀ vs, ¬ DecidedSolution O { R with interps := is } vs := by
-  intro is hit hTW
+  intro is hit hTW hL
   exact no_decided_solution hO hTW
     (no_input_solution sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hreached hplain hR hlink htyped hft
-      hfnT hinst hTQ is hit hTW)
+      hfnT hinst hTQ is hit hTW hL)
 
 end Inox.Joined

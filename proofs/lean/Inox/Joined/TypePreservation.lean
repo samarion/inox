@@ -239,7 +239,7 @@ it there. -/
 theorem tcv_of_funPlain (hO : O.SoundRest) {R : InputRead} {T : Ty} {w : Value}
     (h : FunPlain O R T w) :
     TCV O R.program (erase T) w :=
-  (tcv_of_admissible hO h.1).choose_spec.2
+  (tcv_of_admissible hO (admissible_of_admitted h.1)).choose_spec.2
 
 /-- A closure of parameters of integers and Booleans whose values with the answers `qa` at such
 arguments are integers or Booleans of `U` is related to itself at its type by `TR` of the oracle of
@@ -518,7 +518,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       rcases hT with (⟨hTs, hU⟩ | ⟨⟨hC, hTs⟩, hU⟩) | ⟨⟨hM, hTs⟩, hU⟩
       · exact ⟨ofTy_resE hO hTW hU (F.1 (have_types_argOf hO hTW hxs hTs)),
           fun hht => F.2 hht⟩
-      · obtain ⟨_, _, htcv⟩ := tcv_of_admissible hO.toSoundRest hadm
+      · obtain ⟨_, _, htcv⟩ := tcv_of_admissible hO.toSoundRest (admissible_of_admitted hadm)
         have hargs := tcvl_ofTy (O := O) hC (hxs.imp fun _ _ h => h.1) hTs
         have hr := apply_with_tr hO qa (tcv_tr (tcv_oracle htcv)) (tcvl_tr (tcvl_oracle hargs)) ha
         have hB : erase U = baseTy U := by

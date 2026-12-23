@@ -55,7 +55,7 @@ theorem adtOk_of_typedA {G : Graph} {O : Oracle} (hO : O.Sound) {certificate : S
     (hT : Inox.TypedSolutions.Typed G O R r (Link.choose certificate checked R r) extra fe vs)
     (hbs : bind_all ((varsR r).map Prod.fst) vs = .Ok bs) :
     AdtOk O (progA certificate checked r extra fe) (varsR r) (Env.Env [] bs) := by
-  rw [progA_eq hin] at hTW ⊢
+  rw [progA_eq hin]
   exact adtOk_of_typed hO hTW hT hbs
 
 /-- Values that have the non-function types of the variables `Γ`, bound to them, satisfy `AdtOkNF`
@@ -98,7 +98,7 @@ theorem adtOkNF_of_typedNFA {G : Graph} {O : Oracle} (hO : O.Sound) {certificate
     (hT : Inox.TypedSolutions.TypedNF G O R r (Link.choose certificate checked R r) extra fe vs)
     (hbs : bind_all ((varsR r).map Prod.fst) vs = .Ok bs) :
     AdtOkNF O (progA certificate checked r extra fe) (varsR r) (Env.Env [] bs) := by
-  rw [progA_eq hin] at hTW ⊢
+  rw [progA_eq hin]
   exact adtOkNF_of_typedNF hO hTW hT hbs
 
 end Inox.AdtTypings

@@ -3475,7 +3475,7 @@ def ruleFacts {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List S
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs) :
     FactRule G O P D S Γ env r Rf :=
   .ofHolds (factRulesWithB r Rf Rr typed Ra invs) fun C _ ht _ hsub => by
-    obtain ⟨PW, hTW⟩ := C.hTW
+    have hTW := C.hTW
     obtain ⟨_, _, _, hpw⟩ := C.hpw
     exact holds_factRulesWithB C.hO hTW C.hty C.hS C.hP C.hEnv C.hin C.hDr C.hSr C.hΓr C.hbase
       C.hE C.hEB C.halls hpw C.hqs hRr hNA hbound hAdt hRa hInvs ht hsub
