@@ -158,7 +158,7 @@ only one value of their types is lowered to a value of it. -/
 def linkSame (R : InputRead) (r : TermSteps) (L : Link) : CVar → CVar → Bool :=
   let P := linkPred R r L
   fun u u' => decide (u.t = u'.t) && (LK.eqB u.k u'.k && (tyBeq u.A u'.A &&
-    (eqKindT (L.sig R).eqSorts u.k && (hasK P.atomH P.depth [] u.T u.k && (hasK P.atomH P.depth [] u'.T u.k &&
+    (eqKindT (L.sig R).injSorts u.k && (hasK P.atomH P.depth [] u.T u.k && (hasK P.atomH P.depth [] u'.T u.k &&
       (plainQField (plainDatas (dataOf r)) u.A &&
         (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r)))))))))
 
@@ -724,7 +724,7 @@ theorem linkSame_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hD : DataOk (da
   have hww : w = w' := trV_inj_plain hD hpd _ _ _ hqf hA (tyBeq_eq _ _ hAA ▸ hA')
     (he.symm.trans (hz ▸ he'))
   subst hww
-  exact Inox.Lowered.vk_inj_eq hT.inj.1 hT.inj.2 (hh hk1 ht) heq (hh hk2 ht') hr (LK.eqB_eq _ _ hk ▸ hr')
+  exact Inox.Lowered.vk_inj_eq hT.inj.1 hT.inj.2.1 hT.inj.2.2 (hh hk1 ht) heq (hh hk2 ht') hr (LK.eqB_eq _ _ hk ▸ hr')
 
 /-- The typings that `appOpenAt` gives of a term hold where the term holds a value of its type. -/
 theorem appOpenAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
