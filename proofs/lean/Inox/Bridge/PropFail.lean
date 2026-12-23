@@ -330,6 +330,73 @@ theorem propAgree_forall_plain (hO : O.Sound) (hTW : O.TypingWF P) (hS : SigOk D
     (fun env vs h => ((pht_bounds hO hS.data hPD hpl hB vs env).1 h).imp fun _ _ h => h.1)
     (fun env vs h => (pht_bounds hO hS.data hPD hpl hB vs env).2 h) hq
 
+/-- `pht_bounds_wf` for parameters of types whose typing reads no constructor (`dataFree`), in
+any program. -/
+theorem pht_free_wf :
+    ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) → (∀ p ∈ ps, dataFree p.2 = true) →
+      ∀ (vs : List Value) (env : Env),
+      O.WF (.params_have_types P env vs (ps.map fun p => Param.Param p.1 p.2))
+  | [], _, _, vs, env => by cases vs <;> wf_leaf
+  | (x, T) :: ps, hB, hf, vs, env => by
+    cases vs with
+    | nil => wf_leaf
+    | cons v vs =>
+      obtain ⟨β, h1⟩ := (hB (x, T) List.mem_cons_self).data.wf_free (env := env) (P := P) (O := O)
+        (hf (x, T) List.mem_cons_self) v
+      exact wf_params_cons h1 fun _ =>
+        pht_free_wf (fun p hp => hB p (List.mem_cons_of_mem _ hp))
+          (fun p hp => hf p (List.mem_cons_of_mem _ hp)) vs _
+
+/-- The values that the program gives the types of parameters of `dataFree` types are values of
+those types. -/
+theorem pht_free_hasV (hO : O.Sound) (hTW : O.TypingWF P) (hD : DataOk D) (hPD : ProgData D P) :
+    ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) → (∀ p ∈ ps, dataFree p.2 = true) →
+      ∀ (vs : List Value) (env : Env),
+      O.params_have_types P env vs (ps.map fun p => Param.Param p.1 p.2) = true →
+        List.Forall₂ (fun u p => HasV D u p.2) vs ps
+  | [], _, _, vs, env, h => by
+    cases vs
+    · exact .nil
+    · rw [hO.params_have_types _ _ _ _ (by wf_leaf)] at h
+      simp at h
+  | (x, T) :: ps, hB, hf, vs, env, h => by
+    cases vs with
+    | nil =>
+      rw [hO.params_have_types _ _ _ _ (by wf_leaf)] at h
+      simp at h
+    | cons v vs =>
+      rw [hO.params_have_types _ _ _ _ (pht_free_wf hB hf _ _)] at h
+      simp only [List.map_cons, Bool.and_eq_true] at h
+      exact .cons (hasV_of_has_typeC hO hTW hD hPD (hB (x, T) List.mem_cons_self) h.1)
+        (pht_free_hasV hO hTW hD hPD (fun p hp => hB p (List.mem_cons_of_mem _ hp))
+          (fun p hp => hf p (List.mem_cons_of_mem _ hp)) vs _ h.2)
+
+/-- The program gives the values of the types of parameters of `dataFree` types those types. -/
+theorem pht_free_of_hasV (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) :
+    ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) → (∀ p ∈ ps, dataFree p.2 = true) →
+      ∀ (vs : List Value) (env : Env), List.Forall₂ (fun u p => HasV D u p.2 ∧ NodupV D u) vs ps →
+      O.params_have_types P env vs (ps.map fun p => Param.Param p.1 p.2) = true
+  | [], _, _, [], env, _ => by rw [hO.params_have_types _ _ _ _ (by wf_leaf)]; rfl
+  | (x, T) :: ps, hB, hf, v :: vs, env, .cons h hs => by
+    rw [hO.params_have_types _ _ _ _ (pht_free_wf hB hf _ _)]
+    simp only [List.map_cons, Bool.and_eq_true]
+    exact ⟨(hB (x, T) List.mem_cons_self).typed_dataFree hO hD hPD (hf (x, T) List.mem_cons_self)
+        env v h.1 h.2,
+      pht_free_of_hasV hO hD hPD (fun p hp => hB p (List.mem_cons_of_mem _ hp))
+        (fun p hp => hf p (List.mem_cons_of_mem _ hp)) vs _ hs⟩
+
+/-- `propAgree_forall` for parameters of `dataFree` types, in any program. -/
+theorem propAgree_forall_free (hO : O.Sound) (hTW : O.TypingWF P) (hS : SigOk D S)
+    (hPD : ProgData D P) {Γ ps : List (Id × Ty)} {q : Expr}
+    (hne : ps ≠ []) (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hf : ∀ p ∈ ps, dataFree p.2 = true)
+    (hn : (ps.map Prod.fst).Nodup)
+    (hR : qNoReal (tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) q)) = true)
+    (hnb : noBinder (tr D S (ps ++ Γ) q) = true) (hq : PropAgree G O P D S (ps ++ Γ) q) :
+    PropAgree G O P D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) q) :=
+  propAgree_forall hO hS hne hB hn hR hnb (fun env vs => hTW.wfc (pht_free_wf hB hf vs env))
+    (fun env vs h => pht_free_hasV hO hTW hS.data hPD hB hf vs env h)
+    (fun env vs h => pht_free_of_hasV hO hS.data hPD hB hf vs env h) hq
+
 /-! ## The propositions that agree -/
 
 /-- Whether a failure term is false in every model: a disjunction of `false`s, such as that of an
@@ -367,35 +434,36 @@ mutual
 /-- Whether `p` is a proposition whose term agrees with it (`propB_agree`): a Boolean of the
 fragment whose failure term is false in every model (`failFalseB`), a connective of such propositions,
 or a universal quantifier over parameters of types of `bindsTy`, of distinct names, named after no
-function, over sorts without reals (`qNoReal`), whose body is such a proposition with a term without
+function, of types whose typing reads no constructor (`dataFree`) where `free` is set, over sorts
+without reals (`qNoReal`), whose body is such a proposition with a term without
 binders. -/
-def propB (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
+def propB (D : List Data) (S : List Sig) (free : Bool) (call : Id → List SmtTerm → Option SmtTerm)
     (Γ : List (Id × Ty)) : Expr → Bool
-  | .PropNot a => propB D S call Γ a
-  | .PropAnd es => propListB D S call Γ es
-  | .PropOr es => propListB D S call Γ es
-  | .PropImplies a b => propB D S call Γ a && propB D S call Γ b
-  | .PropEquals a b => propB D S call Γ a && propB D S call Γ b
-  | .PropIf c a b => propB D S call Γ c && propB D S call Γ a && propB D S call Γ b
+  | .PropNot a => propB D S free call Γ a
+  | .PropAnd es => propListB D S free call Γ es
+  | .PropOr es => propListB D S free call Γ es
+  | .PropImplies a b => propB D S free call Γ a && propB D S free call Γ b
+  | .PropEquals a b => propB D S free call Γ a && propB D S free call Γ b
+  | .PropIf c a b => propB D S free call Γ c && propB D S free call Γ a && propB D S free call Γ b
   | .Forall ps q =>
     !(paramPairs ps).isEmpty && decide ((paramPairs ps).map Prod.fst).Nodup &&
       (paramPairs ps).all (fun p => bindsTy D p.2 && S.all (fun s => p.1 != s.name) &&
-        decide (Unreserved (nm p.1))) &&
+        decide (Unreserved (nm p.1)) && (!free || dataFree p.2)) &&
       qNoReal (tr D S Γ (.Forall ps q)) && noBinder (tr D S (paramPairs ps ++ Γ) q) &&
-      propB D S call (paramPairs ps ++ Γ) q
+      propB D S free call (paramPairs ps ++ Γ) q
   | e => decide (infer D S Γ e = some .bool) &&
       match failT D S call (fun _ _ => none) Γ e with
       | some f => failFalseB f
       | none => false
 /-- `propB` of each of `es`. -/
-def propListB (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
+def propListB (D : List Data) (S : List Sig) (free : Bool) (call : Id → List SmtTerm → Option SmtTerm)
     (Γ : List (Id × Ty)) : List Expr → Bool
   | [] => true
-  | e :: es => propB D S call Γ e && propListB D S call Γ es
+  | e :: es => propB D S free call Γ e && propListB D S free call Γ es
 end
 
-theorem propListB_mem {call : Id → List SmtTerm → Option SmtTerm} {Γ : List (Id × Ty)} :
-    ∀ {es : List Expr}, propListB D S call Γ es = true → ∀ e ∈ es, propB D S call Γ e = true
+theorem propListB_mem {free : Bool} {call : Id → List SmtTerm → Option SmtTerm} {Γ : List (Id × Ty)} :
+    ∀ {es : List Expr}, propListB D S free call Γ es = true → ∀ e ∈ es, propB D S free call Γ e = true
   | [], _, _, he => nomatch he
   | e :: es, h, e', he' => by
     simp only [propListB, Bool.and_eq_true] at h
@@ -422,13 +490,13 @@ theorem propAgree_leafB (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hF 
 
 /-- `propB_agree`, of the propositions of size below `n`. -/
 theorem propB_agree_lt (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (hS : SigOk D S)
-    (hF : FoData D) (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
+    (hF : FoData D) (hP : ProgTy G O D S P) {free : Bool} (hpl : free = false → ProgPlain D P)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call) :
-    ∀ (n : Nat) {Γ : List (Id × Ty)} {p : Expr}, sizeOf p < n → propB D S call Γ p = true →
+    ∀ (n : Nat) {Γ : List (Id × Ty)} {p : Expr}, sizeOf p < n → propB D S free call Γ p = true →
       PropAgree G O P D S Γ p
   | 0, _, _, hs, _ => absurd hs (Nat.not_lt_zero _)
   | n + 1, Γ, p, hs, h => by
-    have ih : ∀ {Γ : List (Id × Ty)} {p : Expr}, sizeOf p < n → propB D S call Γ p = true →
+    have ih : ∀ {Γ : List (Id × Ty)} {p : Expr}, sizeOf p < n → propB D S free call Γ p = true →
         PropAgree G O P D S Γ p := fun hs h => propB_agree_lt hO hty hTW hS hF hP hpl hcall n hs h
     cases p
     case PropNot a =>
@@ -452,7 +520,7 @@ theorem propB_agree_lt (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (
       exact propAgree_if hO (ih (by simp at hs; omega) h.1.1) (ih (by simp at hs; omega) h.1.2)
         (ih (by simp at hs; omega) h.2)
     case Forall ps q =>
-      have hq : propB D S call (paramPairs ps ++ Γ) q = true := by
+      have hq : propB D S free call (paramPairs ps ++ Γ) q = true := by
         simp only [propB, Bool.and_eq_true] at h
         exact h.2
       have ihq := ih (by simp at hs; omega) hq
@@ -461,19 +529,22 @@ theorem propB_agree_lt (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (
       obtain ⟨⟨⟨⟨⟨hne, hn⟩, hall⟩, hR⟩, hnb⟩, -⟩ := h
       have hps := map_paramPairs ps
       rw [← hps] at hR ⊢
-      exact propAgree_forall_plain hO hTW hS hP.data hpl hne
-        (fun p hp => bindsTy_spec hF (hall p hp).1.1 (fun s hs => (hall p hp).1.2 s hs)
-          (hall p hp).2) hn hR hnb ihq
+      have hB : ∀ p ∈ paramPairs ps, QBinder D S p.1 p.2 := fun p hp =>
+        bindsTy_spec hF (hall p hp).1.1.1 (fun s hs => (hall p hp).1.1.2 s hs) (hall p hp).1.2
+      cases free
+      · exact propAgree_forall_plain hO hTW hS hP.data (hpl rfl) hne hB hn hR hnb ihq
+      · exact propAgree_forall_free hO hTW hS hP.data hne hB
+          (fun p hp => by simpa using (hall p hp).2) hn hR hnb ihq
     all_goals
       simp only [propB] at h
       exact propAgree_leafB hO hty hS hF hP hcall h
 
 /-- The propositions of `propB` agree with their terms, in a program whose fields are not refined
-(`ProgPlain`), where `call` gives the failures of the calls (`CallSpec`). -/
+(`ProgPlain`) unless `free` is set, where `call` gives the failures of the calls (`CallSpec`). -/
 theorem propB_agree (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (hS : SigOk D S)
-    (hF : FoData D) (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
+    (hF : FoData D) (hP : ProgTy G O D S P) {free : Bool} (hpl : free = false → ProgPlain D P)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
-    {Γ : List (Id × Ty)} {p : Expr} (h : propB D S call Γ p = true) : PropAgree G O P D S Γ p :=
+    {Γ : List (Id × Ty)} {p : Expr} (h : propB D S free call Γ p = true) : PropAgree G O P D S Γ p :=
   propB_agree_lt hO hty hTW hS hF hP hpl hcall _ (Nat.lt_succ_self _) h
 
 end Agree

@@ -2,6 +2,7 @@
 module
 
 public import Inox.Certify.Lambdas
+public import Inox.Bridge.FailBody
 public import Inox.Joined.AppResults
 import all Inox.Semantics
 import all Cpc.Logos
@@ -898,7 +899,7 @@ failures for the applications of codes (`failPairsOf`), none for the functions t
 equation of the query or by the link (`freeFailBodies`). -/
 @[macro_inline] def codeFailCall (R : InputRead) (r : TermSteps) (L : Link) :
     Id → List SmtTerm → Option SmtTerm :=
-  failKW (dataOf r) (sigsR r) (codeCall (dataOf r) (failPairsOf (sigsR r) L.nf)
+  failKWP (dataOf r) (sigsR r) (codeCall (dataOf r) (failPairsOf (sigsR r) L.nf)
       (totalCall (totalFns (sigsR r) L) fun _ _ => none))
     (failBodies r ++ freeFailBodies R r L) ((failBodies r ++ freeFailBodies R r L).length + 1)
 
@@ -960,12 +961,12 @@ theorem hasBody_free (hS : ((sigsR r).map Sig.name).Nodup) {s : Sig} {b : Expr}
 theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
-    {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng}
+    (hTW : O.TypingWF (linkProgram R r L)) {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng}
     (hG : Inox.Rules.TysGraph opn G (dataOf r) O Ps K C L.tys)
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
     (hAns : ∀ g, L.answers g = false → G g = none) :
     CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L) :=
-  failKW_spec hO hty hS hP
+  failKWP_spec hO hty hTW hS (foData_of_source hsrc) hP
     (codeCall_spec hS (failPairsOf_ok fun p hp => (hL.fails p hp).2)
       (totalCall_spec (totalFns_answer (fun p hp => (hL.fails p hp).2)
         (fun f c g hf hg => by

@@ -700,11 +700,12 @@ theorem altsOf_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P : Progra
     · exact .inr ⟨v :: vs, .cons hv' hvs, by simp [he, hv, hw]⟩
 
 /-- The term of the failure of the body `b`, where it can get stuck, by the terms `call` of the
-failures of its calls (`failT`): none for a body that can't, or whose failure has no term. -/
+failures of its calls (`failBodyP`, also under assumptions of propositions): none for a body that
+can't, or whose failure has no term, or one with binders other than quantifiers. -/
 def failsOf (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
     (Γ : List (Id × Ty)) (b : Expr) : Option SmtTerm :=
   if safeB D S Γ b then none else
-    (failT D S call (fun _ _ => none) Γ b).filter fun ft => noBinder ft && noVarB ft
+    (failBodyP D S call Γ b).filter fun ft => noBinder ft || quantOnly ft
 
 /-- The constants that a quantifier is instantiated at where the terms of the fact have none of the
 sort of a parameter: those that the steps define, and those of the facts. -/
@@ -754,7 +755,9 @@ def failInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List Smt
       let G := a.guards D S Γ
       let b := tr D S (a.ps ++ Γ) a.body
       (instTuples ks (instConsts r) D a.ps).flatMap fun us =>
-        if (paramsB (ptys D a.ps) us && (a.ps.zip us).all fun q => valueB D (outsideElems r.fresh) q.1.2 q.2) = true then
+        if (paramsB (ptys D a.ps) us && (a.ps.zip us).all (fun q => valueB D (outsideElems r.fresh) q.1.2 q.2) &&
+            ((noBinder f || (quantOnly f && us.all noVarB)) &&
+              (ptys D a.ps).all fun k => Inox.Fresh.avoidK k f)) = true then
           (altsOf te a.ps us).filterMap fun A =>
             let f := substSmt (bindParams (ptys D a.ps) us) f
             let c := Inox.TypedTerms.orAll ((G ++ A ++ [f]).filter (!Inox.TypedTerms.refuted ·))
@@ -996,9 +999,9 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (h
   unfold failsOf at hf
   split at hf
   · cases hf
-  obtain ⟨hft, hnf⟩ := Option.filter_eq_some_iff.mp hf
-  simp only [Bool.and_eq_true] at hnf
+  obtain ⟨hft, -⟩ := Option.filter_eq_some_iff.mp hf
   obtain ⟨ha, ht⟩ := List.mem_filter.mp ha
+  have hF := foData_of_check ((Bool.and_eq_true _ _).mp ht).1
   obtain ⟨hB, hn, hb⟩ := CondAll.typed_of_check hS_sig.data ht
   obtain ⟨q, hq, ha⟩ := List.mem_flatMap.mp ha
   obtain ⟨hqt, n, v, hv⟩ := hqs q hq
@@ -1009,7 +1012,8 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (h
   swap
   · cases hu
   rename_i hp
-  obtain ⟨hp, hRT⟩ := (Bool.and_eq_true _ _).mp hp
+  simp only [Bool.and_eq_true] at hp
+  obtain ⟨⟨hp, hRT⟩, hsub, hav⟩ := hp
   obtain ⟨A, hA, hu⟩ := List.mem_filterMap.mp hu
   dsimp only at hu
   split at hu
@@ -1024,8 +1028,8 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (h
   rcases altsOf_hold hO hS_sig.data hP.data hte hOs hB (List.all_eq_true.mp hRT)
     (params_of_paramsB hty hC.wf hp).2 A hA with ⟨g, hg, hgt⟩ | ⟨vs, hvs, hv⟩
   · exact .inl ⟨g, List.mem_append_left _ (List.mem_append_right _ hg), hgt⟩
-  exact (eval_allsInst_or_fails hO hTQ hty hS_sig hP hEnv hC.wf hC.calls hC.vars hB hn hb
-    halls.1 hasm hp hvs hv hcl hft hnf.1 hnf.2).symm.imp_left fun h =>
+  exact (eval_allsInst_or_failsP hO hTQ hty hS_sig hF hP hEnv hC.wf hC.calls hC.vars hB hn hb
+    halls.1 hasm hp hvs hv hcl hft hsub (List.all_eq_true.mp hav)).symm.imp_left fun h =>
       ⟨_, List.mem_append_right _ (List.mem_singleton_self _), h⟩
 
 /-- The equations `E` of the calls in the clauses `C`, and of those in the bodies of these calls, `n`
@@ -2122,7 +2126,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       hVal M hM hsat, hEqs M hM hsat⟩
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended
   -- models that take the arguments where function values aren't of their types
-  have hCl := codeFailCall_spec hO hty hsrc hS_sig hP hTr hTysG hEB hAns
+  have hCl := codeFailCall_spec hO hty hsrc hS_sig hP hTr hTQ hTysG hEB hAns
   have hX : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       WitsOk O R r L (witsOf R r L) M → CollsOk O R r L (collsOf R r L) M →
