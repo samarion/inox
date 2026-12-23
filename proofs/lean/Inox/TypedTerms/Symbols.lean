@@ -459,8 +459,8 @@ theorem hasV_of_scal {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
 /-- The code or the bits of a value of a scalar type of the input are a value of that of the query. -/
 theorem hasV_of_code {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (k : LK) (T B : Ty)
     {v w : Value} {bs : List Binding} (hc : codeTy k T B = true) (hB : FragTy D B)
-    (h : O.has_type P (.Env [] bs) v T = true) (hv : VK K C k v w CT) :
-    VK K C k v w CT' ∧ HasV D w B := by
+    (h : O.has_type P (.Env [] bs) v T = true) (hv : Own.VK K C k v w CT) :
+    Own.VK K C k v w CT' ∧ HasV D w B := by
   unfold codeTy at hc
   split at hc
   · exact hasV_of_code hO hTW k _ B hc hB ((has_type_ref hO hTW).mp h).1 hv
