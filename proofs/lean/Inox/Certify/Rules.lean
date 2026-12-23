@@ -902,10 +902,13 @@ def valuesOf (R : InputRead) (r : TermSteps) (L : Link) :
   let J0 := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) (lamTab R r L).run
     (Inox.Rules.callsI r)
   let C := if qf.isEmpty then [] else
-    ((Inox.Rules.clauseCalls r fun c => qf.any fun q => decide (smtHead c = q.head (dataOf r))).map
+    (let D := dataOf r
+    (Inox.Rules.clauseCalls r fun c => qf.any fun q => decide (smtHead c = q.head D)).map
       Prod.snd).eraseDups
+  let D := dataOf r
+  let S := sigsR r
   valuesIter R r L qf C 4
-    (J0 ++ Inox.Rules.stepCalls r (appCall R r L) J0) []
+    (J0 ++ Inox.Rules.stepCalls r (appCallIn R L D S) J0) []
 
 theorem valuesIter_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (qf : List Inox.Rules.LamCode) (C : List SmtTerm) :
@@ -915,7 +918,8 @@ theorem valuesIter_interps (R : InputRead) (is : List Interpretation) (r : TermS
 
 theorem valuesOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     valuesOf { R with interps := is } r L = valuesOf R r L := by
-  simp only [valuesOf, valuesIter_interps, appCall_interps, lamTab_interps]
+  simp only [valuesOf, valuesIter_interps, lamTab_interps]
+  rfl
 
 /-- The calls of `valuesIter` have values where their guards hold, where those that `totalK` and
 `Inox.Rules.lamValues` add to ones that do have some. -/
