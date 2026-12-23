@@ -96,8 +96,8 @@ literals of the values of their closed terms (`Inox.TypedTerms.closedClauses`), 
 linear arithmetic says of the comparisons of these and of the facts (`linearClauses`). -/
 def clauseCache (r : TermSteps) (X : List SmtTerm) : Refute.RCache :=
   let C := (extend r.base r.fresh).map __eo_to_smt ++
-    (X ++ Inox.TypedTerms.closedClauses X
-  Refute.refuteCache ((C ++ linearClauses (C ++ r.facts.map __eo_to_smt))).filter noBinder) []
+    (X ++ Inox.TypedTerms.closedClauses X)
+  Refute.refuteCache ((C ++ linearClauses (C ++ r.facts.map __eo_to_smt)).filter noBinder) []
 
 /-- Whether `cov` covers each fact of `r`, or it follows from the clauses of the steps, the clauses
 `X` and the facts before it (`follows`). -/
