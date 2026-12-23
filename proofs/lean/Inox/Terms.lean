@@ -2614,7 +2614,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let failLits : List (Term × Term) := cxsAll.filterMap fun (_, u, g) => match u with
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .or) _)
           (.Apply (.Apply (.UOp .or) f) (.Boolean false))) =>
-        if (f matches .UConst _ _) && !mentionsNone fresh f then if isFail f then some (f, g) else none
+        if (f matches .UConst _ _) && !mentionsNone fresh f && isFail f then some (f, g) else none
       | _ => none
     let symDefs : List Term := fresh.filterMap fun st => match st with
       | .define c rhs => some (Extend.mkEq c rhs)
