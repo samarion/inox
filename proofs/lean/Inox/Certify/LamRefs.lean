@@ -65,6 +65,9 @@ def capKinds (kd : Id → LK) (as : List (Id × Id)) : List (Id × SK) :=
     | .bool => some (p.1, .bool)
     | _ => none
 
+/-- The type arguments of the calls of the function `f` of the input that the link reads. -/
+def callTys (L : Link) (f : Id) : List (List Ty) := (L.callInsts f).map (·.getD [])
+
 /-- The captured variables of a lambda with the types of the values of their kinds. -/
 def capTys (R : InputRead) (L : Link) (kd : Id → LK) (as : List (Id × Id)) : List (Id × Ty) :=
   as.filterMap fun p => (kindVTy R L (kd p.1)).map (p.1, ·)
@@ -111,8 +114,8 @@ def lamTk (R : InputRead) (kd : Id → LK) (as : List (Id × Id)) (ps : List Par
 /-- The variables of the query that name lambdas whose applications have values, at the types of these
 lambdas. -/
 def valLamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
-  let W := contractVals R
-  let V := contractTys R
+  let W := contractVals R (callTys L)
+  let V := contractTys R (callTys L)
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   L.lc.filterMap fun (c, _) =>
     match L.lc.lookup c, Γ.lookup c with
@@ -129,17 +132,23 @@ def valLamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
       | _ => none
     | _, _ => none
 
+theorem contractAtOk_interps (R : InputRead) (is : List Interpretation) :
+    contractAtOk { R with interps := is } = contractAtOk R := by
+  funext d θ
+  unfold contractAtOk
+  simp only [contractOk_interps]
+
 theorem contractVals_interps (R : InputRead) (is : List Interpretation) :
     contractVals { R with interps := is } = contractVals R := by
+  funext insts
   unfold contractVals
-  simp only [contractOk_interps]
-  rfl
+  simp only [contractAtOk_interps]
 
 theorem contractTys_interps (R : InputRead) (is : List Interpretation) :
     contractTys { R with interps := is } = contractTys R := by
+  funext insts
   unfold contractTys
-  simp only [contractOk_interps]
-  rfl
+  simp only [contractAtOk_interps]
 
 theorem valLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     valLamRefs { R with interps := is } r L = valLamRefs R r L := by
@@ -346,8 +355,8 @@ theorem valLamRefs_hold [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
   have hvk := vk_code_of (K := (L.sig R).cmap) hj hB
   exact ⟨[], trivial, _, _, hM c _ hΓ _ hcv, by simp [HasV],
     ⟨hc.elim (fun hc => lamTk_typed hO hTW hE hc htcv [])
-      (fun hc => lamValued_typed hO hRsp hTW (contractVals_ok hO hTW hit)
-        (contractTys_ok hO hTW hit) hE hc htcv []), vk_all hvk⟩,
+      (fun hc => lamValued_typed hO hRsp hTW (contractVals_ok hO hTW hit _)
+        (contractTys_ok hO hTW hit _) hE hc htcv []), vk_all hvk⟩,
     hvk⟩
 where
   forall₂_mem {α β : Type} {P : α → β → Prop} : ∀ {xs : List α} {ys : List β},

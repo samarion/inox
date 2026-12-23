@@ -154,8 +154,7 @@ def valuedIn (W : List (Id × List Ty × List Ty)) (fs : List FunDef) (cs : List
         | _ => false
       | none => false
     | .FunctionInvocation f tps es => es.all V && match tcL cs ss GT σ Γ es with
-      | some As => W.any (fun q => q.1 == f &&
-          ebeqs (erase_all (tps.map (esubst fun x => σ.lookup x))) q.2.1 && ebeqs As q.2.2) ||
+      | some As => W.any (fun q => q.1 == f && ebeqs tps q.2.1 && ebeqs As q.2.2) ||
         match tps, lookup_fun fs f with
         | [], .Ok (.FunDef _ [] xs _ _ b) =>
           xs.length == As.length && valuedIn W fs cs ss GT n [] [] (xs.zip As) b
@@ -177,11 +176,10 @@ def FunsV (O : Oracle) (P : Program) (F : List (Id × List Ty)) (vs : List Bindi
   ∀ f Ts w, F.lookup f = some Ts → lookup_var vs f = .Ok w →
     ∀ xs, TCVL O P Ts xs → ∃ r, Has O P w xs r
 
-/-- The functions of `W`, at types that are those it gives, have values at every argument of the types
+/-- The functions of `W`, at the type arguments that it gives, have values at every argument of the types
 that it gives. -/
 def CallsV (O : Oracle) (P : Program) (W : List (Id × List Ty × List Ty)) : Prop :=
-  ∀ q ∈ W, ∀ tps tys, erase_all (Intended.resolveA tys tps) = q.2.1 →
-    ∀ xs, TCVL O P q.2.2 xs → ∃ n r, call O P true n q.1 tps tys xs = .Ok r
+  ∀ q ∈ W, ∀ xs, TCVL O P q.2.2 xs → ∃ n r, call O P true n q.1 q.2.1 [] xs = .Ok r
 
 theorem eval_up (hO : EvalOk O P) {m k : Int} {env : Env} {e : Expr} {v : Value} (hm : m ≤ k)
     (h : eval O P true m env e = .Ok v) : eval O P true k env e = .Ok v :=
@@ -496,12 +494,13 @@ theorem map_entries_val {m : Int} {env : Env} {K V : Ty} (hC : Cmp O P m (TCV O 
 
 /-- An expression of `valued` has a value, where the type parameters of `σ` are bound as in `tys`. -/
 theorem valuedIn_sound (hO : EvalOk O P) {W : List (Id × List Ty × List Ty)} (hW : CallsV O P W) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) :
-    ∀ (n : Nat) {σ : List (Id × Ty)} {tys : List TypeBinding} (_ : TyAgree σ tys)
+    ∀ (n : Nat) {σ : List (Id × Ty)} {tys : List TypeBinding} (_ : W = [] ∨ tys = [])
+      (_ : TyAgree σ tys)
       (F : List (Id × List Ty)) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding),
       valuedIn W (pFs P) (pCs P) (pSs P) GT n σ F Γ e = true → CtxV O P Γ vs → CtxBound Γ vs e → FunsV O P F vs →
       Val O P GT σ tys Γ vs e
-  | 0, _, _, _, _, _, _, _, h, _, _, _ => by simp [valuedIn] at h
-  | n + 1, σ, tys, hag, F, Γ, e, vs, h, hV, hB, hF => by
+  | 0, _, _, _, _, _, _, _, _, h, _, _, _ => by simp [valuedIn] at h
+  | n + 1, σ, tys, hwt, hag, F, Γ, e, vs, h, hV, hB, hF => by
     -- it has a value, whose type is that of the expression
     suffices hv : ∃ v m, eval O P true m (.Env tys vs) e = .Ok v by
       obtain ⟨v, m, hm⟩ := hv
@@ -510,7 +509,7 @@ theorem valuedIn_sound (hO : EvalOk O P) {W : List (Id × List Ty × List Ty)} (
       rwa [tcE_erased' hT] at this
     have IH : ∀ {a : Expr}, valuedIn W (pFs P) (pCs P) (pSs P) GT n σ F Γ a = true →
         (∀ x, occurs_free x a = true → occurs_free x e = true) → Val O P GT σ tys Γ vs a :=
-      fun ha hs => valuedIn_sound hO hW hGT n hag F Γ _ vs ha hV (fun x hx => hB x (hs x hx)) hF
+      fun ha hs => valuedIn_sound hO hW hGT n hwt hag F Γ _ vs ha hV (fun x hx => hB x (hs x hx)) hF
     have IHL : ∀ {es : List Expr}, es.all (valuedIn W (pFs P) (pCs P) (pSs P) GT n σ F Γ) = true →
         (∀ x, occurs_free_exprs x es = true → occurs_free x e = true) →
         ∀ a ∈ es, Val O P GT σ tys Γ vs a := fun ha hs a hm =>
@@ -584,7 +583,7 @@ theorem valuedIn_sound (hO : EvalOk O P) {W : List (Id × List Ty × List Ty)} (
       next T hT =>
       obtain ⟨w, ⟨m, hm⟩, hw⟩ := IH hv fun x hx => by simp [occurs_free, hx]
       have hb1 : bind_all [y] [w] = .Ok [.Binding y w] := by simp [bind_all]
-      obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedIn_sound hO hW hGT n hag _ _ b (.Binding y w :: vs) h
+      obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedIn_sound hO hW hGT n hwt hag _ _ b (.Binding y w :: vs) h
         (ctxV_cons hV y (by rw [tcE_erased' hT]; exact hw T hT))
         (CtxBound.cons (fun x hxy hx => hB x (by simp [occurs_free, hx, hxy])) T w)
         (by
@@ -1368,7 +1367,7 @@ theorem valuedIn_sound (hO : EvalOk O P) {W : List (Id × List Ty × List Ty)} (
             occurs_free x (.Lambda ps b) = true := fun x h1 h2 => by simp [occurs_free, h1, h2]
         have hB' : CtxBound Γ vs (.Lambda ps b) := fun x hx => hB x (by
           rw [occurs_free, hx, Bool.true_or])
-        obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedIn_sound hO hW hGT n hag _ _ b
+        obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedIn_sound hO hW hGT n hwt hag _ _ b
           (append_env bs (sort_bindings (trim_vars (.Lambda ps b) [] vs))) h
           (ctxV_bind (ctxV_trim hV _) (by rw [tcL_erased' hAs]; exact hx) hbs)
           (CtxBound.bind hl hbs fun x h1 h2 => hB'.trim x (hocc x h1 h2))
@@ -1392,8 +1391,9 @@ theorem valuedIn_sound (hO : EvalOk O P) {W : List (Id × List Ty × List Ty)} (
       · obtain ⟨q, hq, h⟩ := List.any_eq_true.mp h
         simp only [Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨⟨rfl, hθ⟩, hA⟩ := h
-        obtain ⟨k, r, hr⟩ := hW q hq tps tys ((tyAgree_map hag tps).trans (ebeqs_sound hθ)) xs
-          (ebeqs_sound hA ▸ hx)
+        obtain rfl := ebeqs_sound hθ
+        obtain rfl := hwt.resolve_left (List.ne_nil_of_mem hq)
+        obtain ⟨k, r, hr⟩ := hW q hq xs (ebeqs_sound hA ▸ hx)
         refine ⟨r, max m k, ?_⟩
         rw [eval, up_list hO (le_max_left _ _) es hm]
         exact (hO.call _ _ _ (le_max_right _ _) _ _ _ _).ok hr
@@ -1405,7 +1405,7 @@ theorem valuedIn_sound (hO : EvalOk O P) {W : List (Id × List Ty × List Ty)} (
       obtain ⟨hl, h⟩ := h
       obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hl.trans (tcvl_length hx))
       have hap : append_env bs [] = bs := by rw [append_env_list, List.append_nil]
-      obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedIn_sound hO hW hGT n tyAgree_nil [] (ids.zip As) b bs h
+      obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedIn_sound hO hW hGT n (.inr rfl) tyAgree_nil [] (ids.zip As) b bs h
         (by
           have := ctxV_bind (O := O) (P := P) (ctxV_nil (vs := [])) (ids := ids) (Ts := As)
             (by rw [tcL_erased' hAs]; exact hx) hbs
@@ -1430,6 +1430,6 @@ theorem valued_sound (hO : EvalOk O P) {GT : List (Id × List Ty × List Ty × T
     (F : List (Id × List Ty)) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding)
     (h : valued (pFs P) (pCs P) (pSs P) GT n σ F Γ e = true) (hV : CtxV O P Γ vs)
     (hB : CtxBound Γ vs e) (hF : FunsV O P F vs) : Val O P GT σ tys Γ vs e :=
-  valuedIn_sound hO (fun _ h => by cases h) hGT n hag F Γ e vs h hV hB hF
+  valuedIn_sound hO (fun _ h => by cases h) hGT n (.inl rfl) hag F Γ e vs h hV hB hF
 
 end Inox.Joined
