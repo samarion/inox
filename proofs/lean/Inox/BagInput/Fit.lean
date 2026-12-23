@@ -195,7 +195,15 @@ noncomputable def callOkOf (C : Coverage) (g : Id) (tps : List Ty) : Bool :=
 /-- **Values of functions next to functions with type parameters whose bags mention them**: where the
 coverage has kinds of functions or uninterpreted functions, so that the input may hold closures, its functions with type parameters
 are of `polyPlain`. A closure may call a function at refined type arguments, which `callOkOf` doesn't
-take of the others. -/
+take of the others.
+
+The refusal is needed, not only coarse: every closure of a solution must have an encoding, and a closure
+may call a function with type parameters at any type, functions included. A body whose elements mention
+its type parameters (bags of them, or calls at them, such as a recursive call) then needs an element of
+that type, and the elements are of types of `okTy` only (`elemsAt`), since the relation of the elements is
+built from first-order kinds without bags (`base_exists_fixed`). A call at the function's own type
+parameters can't go through `funsAt` instead: its kinds depend on the instance, and `KSub.Fits.funsAt`
+asks the entries at type arguments to keep their kinds under substitution. -/
 def valsPlainCheck (C : Coverage) : Bool :=
   C.fnKinds.isEmpty && C.sig.unint.isEmpty || C.defs.all fun d => d.2.1.isEmpty || polyPlain C d.1
 
