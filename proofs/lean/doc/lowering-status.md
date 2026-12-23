@@ -55,7 +55,8 @@ class, the least member (`Lowered/QuotientReps.lean`):
 
 The representations are of primitive values and of datatypes of these. Those with function values,
 sets, maps or tuples inside aren't lowered yet, as the equality of datatypes with such fields isn't
-kept (`eqKind`).
+kept (`eqKind`). Sets and maps of values of quotients are lowered with the representatives of their
+elements, keys and values (`Joined/ElemRep.lean`), which keeps their comparisons and their types.
 
 The link of an input with quotients is one without function values (`Joined/QuotLink.lean`,
 `Joined/QuotModel.lean`), whose functions of the query `Link.withQuots` finds
@@ -66,9 +67,22 @@ give the values of a quotient as the solver's clauses say (`quotClasses_ok`,
 (`no_input_solution_quotients`, `Certify/QuotCheck.lean`), and `certify_sound` assumes what the solver does
 of the quotients (`InputRead.QuotientsAssumed`) only of inputs that have some.
 
-The checks take quotients with type parameters, and quotients inside datatypes. They reject inputs that select the field of a representation outside a function that only
-reads it, representations that hold values of other quotients, and variables of quotients inside
-sets, maps and function values.
+The clauses that the solver states of the classes of the terms of a query hold in its intended models
+(`quotX_holds`, `Certify/QuotientClauses.lean`), and the calls of the class functions and of the
+equivalences have values in them (`inv_quotCalls`), so that the unfoldings of these calls hold. Where
+functions select the field of a value of a quotient, the input is read with functions that do only that
+in their place (`InputRead.readForm`, `Certify/ReadForm.lean`), which has the same solutions
+(`readForm_solution`).
+
+The checks take quotients with type parameters, quotients inside datatypes, and variables of sets and
+maps of quotients. They reject representations that hold values of other quotients, and function values
+next to quotients. The certificates of these are refused too:
+
+- those whose query unfolds the typing of a set or a map of quotients, whose elements the query names,
+- those that unfold a function at a value of a quotient that the input constructs, with the
+  representation that it constructs it from. `built_lowered` (`Joined/QuotBuilt.lean`) proves that this
+  makes no difference where the call has a value in the input (`BuiltChosen`), and the rules
+  don't know yet that it has one.
 
 The full build of `Lowered/` has no `sorry`.
 

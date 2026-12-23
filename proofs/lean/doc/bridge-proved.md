@@ -646,7 +646,8 @@ quotient a representation, so the query has a function that gives the class of o
 relates the constructions of the input to its calls ([Quotients](lowering-status.md#quotients)). Its
 hypothesis, `QuotientAssumption` ([`Inox/Quotient/Contract.lean`](../Inox/Quotient/Contract.lean)),
 says that the equivalences are equivalences and that the functions and the constraints can't tell
-the members of a class apart. Inputs without quotients satisfy `QuotientsAssumed` as it is
+the members of a class apart. It is about the input with the reads of representations by functions that
+do only that (`InputRead.readForm`). Inputs without quotients satisfy `QuotientsAssumed` as it is
 (`quotientsAssumed_of_none`).
 
 An input linked with the query has one arm, `linkedWhy`, whose check is `rulesCheck`
