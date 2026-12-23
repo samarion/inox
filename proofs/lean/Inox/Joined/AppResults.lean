@@ -1500,13 +1500,14 @@ def typedArgs (r : TermSteps) : List SmtTerm :=
     | .eq _ (.Apply _ t) => some t
     | _ => none).eraseDups
 
-/-- The typings that the calls of the typing symbols of types that hold function values inside give of
-their terms (`deepRefs`), where these hold values of the erased types by the typings `known` and `Y`
+/-- The typings that the calls of the typing symbols of types that are or hold function values give of
+their terms (`deepRefs`, `symFnRefs`), where these hold values of the erased types by the typings `known` and `Y`
 and through the applications `A`. -/
 def deepSymRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (Y : List (List SmtTerm × TRef))
     (known : List TRef) (A : List AppTerm) : List (List SmtTerm × TRef) :=
   let ways := argWays (appBuild R r L V Y A) R.total (linkKindTo R r L) known [] []
-  deepRefs R r L V ways (symCalls r) ++ builtRefs R r L V ways (symCalls r)
+  deepRefs R r L V ways (symCalls r) ++ builtRefs R r L V ways (symCalls r) ++
+    symFnRefs R r L V ways (symCalls r)
 
 /-- The typings that the conditions of arguments read (`BuildSig.known`): those of the terms of the
 typing symbols (`symRefs`, `deepSymRefs`), and the typings `kn`. -/
@@ -1515,8 +1516,31 @@ def knownRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (kn : List
   let S := symRefs (linkBuild R r L V) (symCalls r) ++ kn
   S ++ deepSymRefs R r L V S known A
 
+/-- The terms `rs`, and those that the definitions `defs` of the script say equal to them, such as the
+constant that an instance names a lambda with. -/
+def aliasRefs (defs : List (SmtTerm × SmtTerm)) (rs : List TRef) : List TRef :=
+  let front := rs.map fun t => (([] : List SmtTerm), t)
+  (close (aliasSteps defs) defs.length front front).filterMap fun (G, t) =>
+    if G.isEmpty then some t else none
+
+/-- The terms of `aliasRefs` hold values of their types where those that it reads do. -/
+theorem aliasRefs_hold [FunTyping] {D : List Data} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
+    {CT : DCodes} {M : SmtModel} {defs : List (SmtTerm × SmtTerm)} (hd : DefsOk M defs) {rs : List TRef}
+    (h : RefsHold D O P K C CT M rs) : RefsHold D O P K C CT M (aliasRefs defs rs) := by
+  intro t ht
+  obtain ⟨⟨G, t'⟩, hm, ht⟩ := List.mem_filterMap.mp ht
+  simp only [Option.ite_none_right_eq_some, Option.some.injEq, List.isEmpty_iff] at ht
+  obtain ⟨rfl, rfl⟩ := ht
+  have h0 : GHold D O P K C CT M (rs.map fun t => (([] : List SmtTerm), t)) := fun G t hm => by
+    obtain ⟨t', ht', he⟩ := List.mem_map.mp hm
+    cases he
+    exact .inr (h _ ht')
+  rcases close_sound (fun _ hr => aliasSteps_sound hd hr) _ _ _ h0 h0 _ _ hm with ⟨_, hg, -⟩ | hr
+  · cases hg
+  · exact hr
+
 /-- The typings of the terms of the query that those of the variables of the input, of the terms `ls`,
-of the terms of the typing symbols (`knownRefs`), of the uninterpreted functions and their results
+of the terms that the script says equal to these (`aliasRefs`), of the terms of the typing symbols (`knownRefs`), of the uninterpreted functions and their results
 (`codeRefs`, `codeResults`) and of the results of the functions of the input (`contractResults`,
 `contractRuns`)
 give, through the parts of values and through the applications of function values among the calls of
@@ -1529,7 +1553,7 @@ def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × Sm
   let D := dataOf r
   let A := appTermsOf D (sigsR r) J ++ B
   let sc := typedScan R r L
-  let rs := typedRefs R r L ++ ls
+  let rs := aliasRefs sc.defs (typedRefs R r L ++ ls)
   let V := linkVals R r L J
   let Y := knownRefs R r L V (ws.flatMap (fnRefs R) ++ es.flatMap (collRefs (linkBuild R r L V))) rs A
   let cs := codeRefs R r L A ++ Y ++
@@ -1614,7 +1638,8 @@ theorem appStep_interps (known : List TRef) (ws : List ArgWit) (A : List AppTerm
 theorem deepSymRefs_interps (known : List TRef) (A : List AppTerm) :
     deepSymRefs { R with interps := is } r L V Y known A = deepSymRefs R r L V Y known A := by
   unfold deepSymRefs
-  simp only [linkKindTo_interps, appBuild_interps, deepRefs_interps, builtRefs_interps]
+  simp only [linkKindTo_interps, appBuild_interps, deepRefs_interps, builtRefs_interps,
+    symFnRefs_interps]
 
 theorem knownRefs_interps (kn : List (List SmtTerm × TRef)) (known : List TRef) (A : List AppTerm) :
     knownRefs { R with interps := is } r L V kn known A = knownRefs R r L V kn known A := by
@@ -1736,6 +1761,9 @@ theorem deepSymRefs_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
       (linkKindTo_ok (r := r) hO hTW) hk (tenv := []) (ctx := []) trivial hz hN
   intro Gs t ht
   rcases List.mem_append.mp ht with ht | ht
+  swap
+  · exact symFnRefs_ok hO hTW hG (hM.1 1) hvals hw' _ _ _ ht
+  rcases List.mem_append.mp ht with ht | ht
   · exact deepRefs_ok hO hTW (sigOk_of_check hD hFo hsrc'.1.1.1.2) hFo hK hG (hM.1 1) hvals hw' _ _ _ ht
   · exact builtRefs_ok (L := L) hvals hw' _ _ _ ht
 
@@ -1807,6 +1835,9 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hD := dataOk_of_check hsrc.1.1.1.1
+  have hdefs : DefsOk M (typedScan R r L).defs := constDefs_ok hty hsat.1 fun c hc => by
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hc
+    exact hsat.2 t ht
   have hrs := queryRefs_hold (tot := R.total) hO hTW
     (fun h => by simp [partialFns, h]) hV hM.2.1
     ((r.typingCalls.map __eo_to_smt).filterMap fun
@@ -1814,7 +1845,7 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
       | _ => none).eraseDups
   have hrs : RefsHold (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M
-      (typedRefs R r L ++ ls) := fun t ht =>
+      (aliasRefs (typedScan R r L).defs (typedRefs R r L ++ ls)) := aliasRefs_hold hdefs fun t ht =>
     (List.mem_append.mp ht).elim (hrs t) (hls t)
   have hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M
       (appTermsOf (dataOf r) (sigsR r) J ++ B) := fun a ha =>
@@ -1838,23 +1869,23 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
         (hes w hw) G t h
   have hY := knownRefs_ok hO hRsp hTW hty hsrc' hK hP hG hL hM hsat.1 hit (hVals J hJ) hkn hrs hA
   have h0 : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M ((typedRefs R r L ++ ls).map (fun t => ([], t)) ++
+      (linkCT O (linkCd O R.program) R L) M ((aliasRefs (typedScan R r L).defs (typedRefs R r L ++ ls)).map (fun t => ([], t)) ++
         ((codeRefs R r L (appTermsOf (dataOf r) (sigsR r) J ++ B) ++
             knownRefs R r L (linkVals R r L J) (ws.flatMap (fnRefs R) ++
-              es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (typedRefs R r L ++ ls)
+              es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (aliasRefs (typedScan R r L).defs (typedRefs R r L ++ ls))
               (appTermsOf (dataOf r) (sigsR r) J ++ B) ++
             contractResults R r L (linkVals R r L J) (knownRefs R r L (linkVals R r L J)
               (ws.flatMap (fnRefs R) ++
-              es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B))
-              (typedRefs R r L ++ ls) (J.map Prod.snd ++ typedArgs r).eraseDups ++
+              es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (aliasRefs (typedScan R r L).defs (typedRefs R r L ++ ls)) (appTermsOf (dataOf r) (sigsR r) J ++ B))
+              (aliasRefs (typedScan R r L).defs (typedRefs R r L ++ ls)) (J.map Prod.snd ++ typedArgs r).eraseDups ++
             contractRuns R r L (linkVals R r L J) (knownRefs R r L (linkVals R r L J)
               (ws.flatMap (fnRefs R) ++
-              es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B))
-              (typedRefs R r L ++ ls) J) ++
+              es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (aliasRefs (typedScan R r L).defs (typedRefs R r L ++ ls)) (appTermsOf (dataOf r) (sigsR r) J ++ B))
+              (aliasRefs (typedScan R r L).defs (typedRefs R r L ++ ls)) J) ++
           codeResults R r L (linkVals R r L J) (knownRefs R r L (linkVals R r L J)
               (ws.flatMap (fnRefs R) ++
-              es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B))
-            (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B)) ++
+              es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (aliasRefs (typedScan R r L).defs (typedRefs R r L ++ ls)) (appTermsOf (dataOf r) (sigsR r) J ++ B))
+            (aliasRefs (typedScan R r L).defs (typedRefs R r L ++ ls)) (appTermsOf (dataOf r) (sigsR r) J ++ B)) ++
         ws.flatMap (witRefs (dataOf r))) := by
     intro G r' hm
     rcases List.mem_append.mp hm with hm | hm
@@ -1881,10 +1912,8 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
     · exact codeResults_ok hO hRsp hTW hty hsrc' hP hG hL hM hsat.1 hit (hVals J hJ) hY hrs hA _ _ hm
   refine close_sound (fun t ht G' t' hm => ?_) _ _ _ h0 h0
   rcases List.mem_append.mp hm with hm | hm
-  · refine steps_sound hO hTW hD hK hty hsat.1 (constDefs_ok hty hsat.1 fun c hc => ?_)
+  · refine steps_sound hO hTW hD hK hty hsat.1 hdefs
       (fun _ h => absurd h List.not_mem_nil) (foCtors_plain (plainSorts_ok L R)) (anyFields_link L R) ht G' t' hm
-    obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hc
-    exact hsat.2 t ht
   · exact appStep_ok hO hRsp hTW hty hsrc' hP hG hL hM hsat.1 hit (hVals J hJ) hY hrs
       hA ht hws G' t' hm
 
