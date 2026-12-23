@@ -310,7 +310,7 @@ theorem ctxDecl_of_declared {ss : List ADTSort} {e : Expr} : ∀ {c : List Param
     · cases hx; exact declared_erase _ _ h.1
     · exact ctxDecl_of_declared h.2 x T hx hf
 
-theorem declared_ctx_type {ss : List ADTSort} {x : Id} {u : Ty} : ∀ {c : List Param},
+theorem declared_ctx_lookup {ss : List ADTSort} {x : Id} {u : Ty} : ∀ {c : List Param},
     declared_params ss c = true → ctx_type c x = some u → declared_type ss u = true
   | [], _, hx => by simp [ctx_type_eq, ibVarTy] at hx
   | .Param y t :: c, h, hx => by
@@ -319,14 +319,14 @@ theorem declared_ctx_type {ss : List ADTSort} {x : Id} {u : Ty} : ∀ {c : List 
     simp only [ibVarTy] at hx
     split at hx
     · cases hx; exact h.1
-    · exact declared_ctx_type h.2 (by rw [ctx_type_eq]; exact hx)
+    · exact declared_ctx_lookup h.2 (by rw [ctx_type_eq]; exact hx)
 
 /-- A declared context stays declared when declared types replace its type parameters. -/
 theorem declared_zip_subst {ss : List ADTSort} {c sub : List Param}
     (hc : declared_params ss c = true) (hs : declared_params ss sub = true) :
     declared_params ss (zip_params (param_ids c) (subst_params sub c)) = true := by
   have hs' : ∀ x u, ctx_type sub x = some u → declared_type ss u = true :=
-    fun _ _ h => declared_ctx_type hs h
+    fun _ _ h => declared_ctx_lookup hs h
   induction c with
   | nil => simp [param_ids, subst_params, zip_params, declared_params]
   | cons p c ih =>
