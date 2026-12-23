@@ -764,6 +764,15 @@ def rangesOf (withBags : List Id) (T : Ty) : List Ty :=
     | .ADTType s args => withBags.contains s || args.any open_
     | _ => false
 
+/-- The types of datatypes at type arguments in the arguments of the functions of the type `T`. The functions
+take their values as they do elements of bags. -/
+def fnArgsOf (T : Ty) : List Ty :=
+  (partsTy T).flatMap fun
+    | .FunctionType ts _ => (ts.flatMap partsTy).filter fun
+      | .ADTType _ args => !args.isEmpty
+      | _ => false
+    | _ => []
+
 /-- The types of elements of bags and the calls of functions at type arguments in a term, with the types
 of datatypes that hold bags and that quantifiers range over. -/
 partial def usesIn (c : Ctx) (I : Inner) (withBags : List Id) (s : Sexp) (acc : List Ty × List (Id × List Ty)) :
@@ -966,7 +975,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let (elems, calls) := ((predsIn false).flatMap (·.2.2) ++ pairs.map (·.1)).foldl
     (fun acc i => usesIn cin I withBags i acc)
     (addTys (addTys (used.map .TypeParameter) (elemsOf I (vars.map (·.2))))
-      (vars.flatMap fun x => rangesOf withBags x.2), [])
+      (vars.flatMap fun x => rangesOf withBags x.2 ++ fnArgsOf x.2), [])
   -- the comparisons of values that hold functions are propositions, on both sides, as are the
   -- calls of functions whose bodies are (`Inox.PropRead.propify`)
   let ctors (enc : Ty → Ty) : List Constructor := datas.flatMap fun d => d.ctors.map fun (c, fs) =>

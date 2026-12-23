@@ -5674,11 +5674,10 @@ def readInputKinds (certificate : Sexp) :
       | none => do
         let T := Ty.FunctionType (← orThrow (ps.mapM sortTy) why) U
         if closedRefs 100 T then pure T else throw why
+    -- of other sorts than the links relate to the query, such as bags, the lowering is then trusted,
+    -- as for the variables of function values
     match plainTy T with
-    | .FunctionType Ts U' =>
-      if U' :: Ts |>.all fun T => isPrimTy T || isDataTy T || T matches .UnitType then
-        pure (some (f, T))
-      else throw why
+    | .FunctionType _ _ => pure (some (f, T))
     | _ => throw why
   -- the types of the variables of function values, whose results may be refined
   let intVars : List Id := declared.filterMap fun (o, s) => match primTy s with
