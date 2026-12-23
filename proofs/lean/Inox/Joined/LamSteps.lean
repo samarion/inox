@@ -174,7 +174,7 @@ theorem runTo_trans {x : Bool} {a b c : Expr} (h1 : RunTo O P x a b) (h2 : RunTo
     · exact .inr ⟨hx, e1⟩
     · exact .inr ⟨hx, ext_trans e1 e2⟩
 
-theorem lamBodyStep_runTo (hO : O.Sound) {R : InputRead} {PW : Program} (hTW : O.TypingWF PW)
+theorem lamBodyStep_runTo (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (x : Bool) (e : Expr) (s : Step) : RunTo O R.program x e (lamBodyStep R x e s) := by
   unfold lamBodyStep
   split
@@ -243,7 +243,7 @@ theorem lamBodySteps_ind {R : InputRead} {step : Expr → Step → Expr} {Q : Ex
     · exact h0 _
 
 /-- **The steps of the simplification keep the values of the body of a lambda.** -/
-theorem runTo_of_simpBodies (hO : O.Sound) {R : InputRead} {PW : Program} (hTW : O.TypingWF PW)
+theorem runTo_of_simpBodies (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {x : Bool} {ks : List Id} {ps : List Param} {b b' : Expr}
     (h : b' ∈ simpBodies R (lamBodyStep R x) ks ps b) : RunTo O R.program x b b' := by
   obtain ⟨⟨e, ss⟩, -, rfl⟩ := List.mem_map.mp h

@@ -129,23 +129,28 @@ theorem extN_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
 end Kinds
 
 /-- The operands of `fkR` have the values that `RelO` relates, where those of `fkE` have: the
-closures of a lambda and of its renaming have one code. -/
+closures of a lambda and of its renaming have one code, as the expressions of `opTyped` have
+type-checked values (`hTy`). -/
 theorem fkR_relK {O : Oracle} {P : Program} {S : LSig} {R : InputRead} {L : Link} {all : Bool}
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty}
-    {Tk : LK → Ty} {A : Asm} {f : Int} {vars : List Binding} {a' : Expr} {k : LK}
-    {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound) (hE : IsExt P)
+    {A : Asm} {f : Int} {vars : List Binding} {a' : Expr} {k : LK}
+    {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound) {P' : Program}
+    (hTW : O.TypingWF P') (hEC : O.ExtCoherent) (hE : IsExt P)
+    (hTy : ∀ a v, opTyped R L Γ Δ a (kindTy R L k) = true →
+      fevalA A noGraph O P f (.Env [] vars) a = .Ok v → TCV O P (erase (kindTy R L k)) v)
     (hOp : ∀ a v, fkE S R L all D Sq Γt Γ Δ a a' k = true →
-      fevalA A noGraph O P f (.Env [] vars) a = .Ok v → ∃ v', RelO O P Tk X k v v' ∧ Ev v')
+      fevalA A noGraph O P f (.Env [] vars) a = .Ok v → ∃ v', RelO O P (kindTy R L) X k v v' ∧ Ev v')
     {a : Expr} {v : Value} (hk : fkR S R L all D Sq Γt Γ Δ a a' k = true)
-    (hv : fevalA A noGraph O P f (.Env [] vars) a = .Ok v) : ∃ v', RelO O P Tk X k v v' ∧ Ev v' := by
-  rcases fkR_spec hk with h | ⟨ps, b, ps', b', rfl, hkf, hren, h⟩
+    (hv : fevalA A noGraph O P f (.Env [] vars) a = .Ok v) : ∃ v', RelO O P (kindTy R L) X k v v' ∧ Ev v' := by
+  rcases fkR_spec hk with h | ⟨ps, b, ps', b', rfl, hkf, hren, hty, h⟩
   · exact hOp a v h hv
-  · simp only [fevalA] at hv
+  · have hf := hTy _ v hty hv
+    simp only [fevalA] at hv
     cases hv
     obtain ⟨v', hr, he⟩ := hOp (.Lambda ps' b')
       (.ClosureV ps' b' (capture (.Env [] vars) (.Lambda ps' b'))) h (by simp only [fevalA])
-    exact ⟨v', .inl ⟨hkf, relK_lamRen hO hE hren (relO_fn hr hkf)⟩, he⟩
+    exact ⟨v', .inl ⟨hkf, relK_lamRen hO hTW hEC hE hren hf (relO_fn hr hkf)⟩, he⟩
 
 theorem forall₂_of_map {α β : Type} {P : α → β → Prop} (f : α → β) :
     ∀ l : List α, (∀ a ∈ l, P a (f a)) → List.Forall₂ P l (l.map f)
@@ -176,7 +181,7 @@ theorem ftruth_not_of_propNot {O : Oracle} {P : Program} {n : Int} {env : Env} {
   exact Inox.FMono.ftruth_of_bool (by simp only [fevalA, feval_boolA, ha]; rfl)
 
 /-- The propositions of `wpath e` have witnesses among those of `e`. -/
-theorem wits_wpath {O : Oracle} {P : Program} {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {env : Env} (e e' : Expr)
+theorem wits_wpath {O : Oracle} {P : Program} {cg : Wits} {ω : List (Id × Id)} {env : Env} (e e' : Expr)
     (h : e' ∈ wpath e) : ∀ p ∈ wits O P cg ω env e', p ∈ wits O P cg ω env e := by
   revert h
   fun_induction wpath e
@@ -205,7 +210,7 @@ theorem wits_wpath {O : Oracle} {P : Program} {cg : List (Ty × Id × Bool)} {ω
     · exact ⟨q, hq, ih q hq h p hp⟩
   next => intro h; simp at h
 
-theorem witKeys_wpath {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} (e e' : Expr)
+theorem witKeys_wpath {cg : Wits} {ω : List (Id × Id)} (e e' : Expr)
     (h : e' ∈ wpath e) : ∀ k ∈ witKeys cg ω e', k ∈ witKeys cg ω e := by
   revert h
   fun_induction wpath e
@@ -424,14 +429,13 @@ theorem envOk_bind {G : Graph} {O : Oracle} {P Pq : Program} {S : LSig} {C : Cod
 section Sound
 
 variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
-  {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {C : Codes}
+  {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : Wits} {ω : List (Id × Id)} {C : Codes}
   {Cd : Id → Value → Prop} {B : Int} {env' : Env} {τok : TypGuards}
   {X : LK → Value → Value → Prop}
   (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : O.TypingWF Ps)
   (hE : R.extEq = true → IsExt Ps)
   -- the codes of the function values that witness parameters are those of `cg`
-  (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
-    O.has_type Ps (.Env [] vars) v U = true → Cd g v)
+  (hCg : WitsOk O Ps cg S.kinds Cd)
   -- the values of the sorts of `dsorts` are those of their datatypes
   (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
     O.has_type Ps E v (.ADTType s tps) = true → Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
@@ -456,6 +460,11 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
     fkE S R L true D Sq Γq Γ Δ a a' k = true → feval noGraph O Ps f (.Env [] vars) a = .Ok v →
     ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok v')
+  -- the expressions that type check have type-checked values
+  (hTy : ∀ B Γ Δ vars a U f v,
+    EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
+    opTyped R L Γ Δ a U = true → feval noGraph O Ps f (.Env [] vars) a = .Ok v →
+    TCV O Ps (erase U) v)
   (hX : R.extEq = true → ExtX O Ps Pq X)
   (hXS : R.extEq = true → ExtS O Ps Pq (RelO O Ps (kindTy R L) X))
   -- the declared types are those of the input
@@ -465,7 +474,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     ∀ ts, S.inlT f = some ts → ts = tparams)
   -- where the functions of the query that say so, the applications of function values fail
   (hNf : ∀ f g, S.nf f = some g → Inox.Lowered.Evaluated.FailsOf G f g)
-include hInl hNf hP hO hEC hTW hE hCg hDK hTk hLow hVal hσ hOp hX hXS
+include hInl hNf hP hO hEC hTW hE hCg hDK hTk hLow hVal hσ hOp hTy hX hXS
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound :
@@ -474,7 +483,7 @@ theorem falseQ_sound :
       DeclV O Ps Δ vars → falseQ S R L D Sq Γq τok cg ω n Γ Δ e b' = true →
       ftruth noGraph O Ps fuel (.Env [] vars) e = .Ok false →
       (∀ p ∈ wits O Ps cg ω (.Env [] vars) e, WitL S.cmap C env' p cg ω CT (dataWitI S)) →
-      KeysIn CT (witKeys cg ω e) →
+      KeysIn CT cg (witKeys cg ω e) →
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m b'
   | 0, _, _, _, _, _, _, _, _, _, h, _, _, _ => by cases h
   | n + 1, Γ, Δ, vars, e, b', fuel, h0, hEo, hΔ, h, he, hw, hK => by
@@ -584,7 +593,7 @@ theorem falseQ_sound :
         simp only [wits, List.mem_append] at hw
         have hE0 : env_types (capture (.Env [] vars) (.Forall ps (.BooleanLiteral true))) = [] := by
           simp [capture, env_types]
-        have hKo : KeysIn CT (keysOf cg ω ps) :=
+        have hKo : KeysIn CT cg (keysOf cg ω ps) :=
           hK.mono fun k hk => by simp only [witKeys, List.mem_append]; exact .inl hk
         obtain ⟨Γ', hΓ, h⟩ := List.any_eq_true.mp h
         simp only [Bool.and_eq_true] at h
@@ -627,7 +636,8 @@ theorem falseQ_sound :
         (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ a a' k hk v hv => by
           subst hE1
           have hk := Bool.and_eq_true_iff.mp (hk.elim id id)
-          exact fkR_relK hO (hE hk.1)
+          exact fkR_relK hO hTW hEC (hE hk.1)
+            (fun a v h hv => hTy B1 c.Γ c.Δ vs a _ fuel v hE2 hD h hv)
             (fun a v h hv => hOp B1 c.Γ c.Δ vs a a' k fuel v h0 hE2 hD h hv) hk.2 hv)
         (fun c E hI => hB c E hI fuel h0)
         (fun c E hI a a' ha hh => by

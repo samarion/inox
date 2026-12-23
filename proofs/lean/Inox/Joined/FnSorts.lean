@@ -350,7 +350,7 @@ structure FnField (R : InputRead) (L : Link) (Cd : Id → Value → Prop) (Q : T
     fnFieldOk R (tparams.zip (erase_all Us)) T0 = true → ∀ g ∈ L.instGs R i,
     L.appTy R g = some (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) → Cd g w
   sub : closedIn 100 [] T0 = true →
-    (R.total = true → erase (dsubst (fun x => (tparams.zip (erase_all Us)).lookup x) T0) =
+    (R.total = true → R.looseArgs = false → erase (dsubst (fun x => (tparams.zip (erase_all Us)).lookup x) T0) =
       dsubst (fun x => (tparams.zip (erase_all Us)).lookup x) T0) →
     Q (dsubst (fun x => (tparams.zip Us).lookup x) T0) w
 
@@ -519,9 +519,10 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {F :
         have hUe : erase_all Us' = Us' := by rw [← hU2, erase_all_erase_all]
         rw [hUe, ← hU2] at h1 h3
         refine has_fnSorts hD' hF hdisp hQ n hsz hsub
-          hb (by unfold Link.instIs; rw [h1, h2, ← h3]; simp [Inox.Lowered.tysEqB_refl]) (hw.sub hcl fun ht => ?_)
-        rcases htot with h | h
+          hb (by unfold Link.instIs; rw [h1, h2, ← h3]; simp [Inox.Lowered.tysEqB_refl]) (hw.sub hcl fun ht ha => ?_)
+        rcases htot with (h | h) | h
         · rw [ht] at h; cases h
+        · rw [ha] at h; cases h
         · exact Inox.Lowered.tyEq_eq _ _ _ h
     refine ⟨.data hkc (fnSorts_fields (cd := fun _ _ => 0) (Us' := Us) rfl key).1, fun O cd T' hT' => ?_⟩
     rw [erase_baseTy T, hT, erase_adt] at hT'
@@ -656,16 +657,17 @@ theorem fieldFns_adt {O : Oracle} {R : InputRead} {s : Id} {Us : List Ty} {v : V
 /-! ## The two predicates -/
 
 /-- Inox types the value `v` at the type `T`, which mentions no variable, and has no refinements under
-total functions. -/
+total functions, unless the function values of the fields of datatypes needn't terminate
+(`InputRead.looseArgs`). -/
 def TypedAt (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
-  ClosedAt T ∧ (R.total = true → erase T = T) ∧
+  ClosedAt T ∧ (R.total = true → R.looseArgs = false → erase T = T) ∧
     ∃ w, O.has_type R.program (.Env [] w) v T = true
 
 /-- The values that Inox types, at types that mention no variable, are such as `FnStep` asks. -/
 theorem fnStep_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {L : Link} {Cd : Id → Value → Prop} {F : List Id} (hD : L.dataSortsOk R (L.dataSorts R) = true)
     (hCd : ∀ g T w, L.appTy R g = some T → FunPlain O R T w →
-      (∀ E, O.has_type R.program (.Env [] E) w (erase T) = true) → Cd g w) :
+      (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true) → Cd g w) :
     FnStep R L Cd F (TypedAt O R) := by
   intro i s T Us v tparams inv eq hi hsi hT ⟨⟨σ, tenv, U, n, hσ, hU, hUT⟩, htot, w, hw⟩ hs hl
   subst hUT
@@ -674,8 +676,9 @@ theorem fnStep_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   obtain ⟨σ', tenv', Us', hσ', hU', rfl⟩ := closedTys_args hσ U n hU hT
   have hw := has_type_base hO hTW _ hw
   rw [hT] at hw
-  have hUs : R.total = true → erase_all (dsubsts σ' Us') = dsubsts σ' Us' := fun h => by
-    have h1 := htot h
+  have hUs : R.total = true → R.looseArgs = false →
+      erase_all (dsubsts σ' Us') = dsubsts σ' Us' := fun h ha => by
+    have h1 := htot h ha
     have h3 := erase_baseTy (dsubst σ U)
     rw [h1, hT, erase_adt] at h3
     rw [h3] at hT
@@ -717,7 +720,7 @@ theorem fnStep_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
         funext (bindS_bind_types_lookup tparams Us)]
       exact hp)
     exact hCd g _ w hgT h.1 h.2
-  · exact ⟨⟨_, _, T0, 100, hE, hcl, rfl⟩, fun ht => by have := htt ht; rwa [hUs ht] at this, w', hp⟩
+  · exact ⟨⟨_, _, T0, 100, hE, hcl, rfl⟩, fun ht ha => by have := htt ht ha; rwa [hUs ht ha] at this, w', hp⟩
 
 /-- `v` is a value of the type `T`, up to its refinements, whose function values are as `TCV` asks. -/
 def TcvAt (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=

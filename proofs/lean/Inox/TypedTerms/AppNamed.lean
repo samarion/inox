@@ -16,10 +16,12 @@ namespace Inox.TypedTerms
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Semantics Inox.Lowered
 
-/-- The kind of the lowerings of the values of a kind. -/
+/-- The kind of the lowerings of the integers or the Booleans of a kind, and that of any value for
+the others. -/
 def skK : SK → LK
   | .int => .int
   | .bool => .bool
+  | .nil | .cons _ _ => .any
 
 /-- The applications of `apps` have values, which their terms hold, unless a condition holds. -/
 def AppsOk [FunTyping] [FunCodes] (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
@@ -27,7 +29,7 @@ def AppsOk [FunTyping] [FunCodes] (D : List Data) (O : Oracle) (Ps : Program) (K
   ∀ tenv ctx bs y as G t k, CtxOk D O Ps K C CT M tenv ctx bs → (G, t, k) ∈ apps tenv ctx y as →
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
       ∃ a, Evs O Ps (.Env tenv bs) (.Application (.Variable y) as) a ∧ k.has a ∧
-        __smtx_model_eval M t = trV D a
+        k.prim = true ∧ __smtx_model_eval M t = trV D a
 
 /-- The contexts where the names of the applications `ds` are variables, whose terms are those of the
 applications, each with the conditions under which one of these may have no value. -/
@@ -63,14 +65,15 @@ theorem appsOk_nil : AppsOk D O Ps K C CT M fun _ _ _ _ => [] :=
 include hO hTW
 
 /-- An integer or a Boolean that a term holds is of the kind and the type of its variable. -/
-theorem holdsAt_prim {k : SK} {a : Value} (ha : k.has a) {t : SmtTerm}
+theorem holdsAt_prim {k : SK} (hk : k.prim = true) {a : Value} (ha : k.has a) {t : SmtTerm}
     (ht : __smtx_model_eval M t = trV D a) (env : Env) :
     HoldsAt D O Ps K C CT M env t (skK k) (skTy k) (skTy k) a a := by
+  have hk := SK.prim_cases hk
   have hv : ∀ CT, VK K C (skK k) a a CT := by
-    intro CT; cases k <;> obtain ⟨_, rfl⟩ := ha <;> simp [skK, VK]
+    intro CT; rcases hk with rfl | rfl <;> obtain ⟨_, rfl⟩ := ha <;> simp [skK, VK]
   refine ⟨ht, ?_, ⟨?_, hv _⟩, hv _⟩
-  · cases k <;> obtain ⟨_, rfl⟩ := ha <;> simp [skTy, HasV]
-  · cases k <;> obtain ⟨_, rfl⟩ := ha <;> exact (has_type_prim hO hTW (by simp [skTy])).mpr rfl
+  · rcases hk with rfl | rfl <;> obtain ⟨_, rfl⟩ := ha <;> simp [skTy, HasV]
+  · rcases hk with rfl | rfl <;> obtain ⟨_, rfl⟩ := ha <;> exact (has_type_prim hO hTW (by simp [skTy])).mpr rfl
 
 /-- One of the conditions of `nameCtx` holds, or the names have the values of their applications: an
 expression has there the value of the expression where the applications are in the place of their
@@ -98,10 +101,10 @@ theorem nameCtx_ok {apps : AppWays} (hA : AppsOk D O Ps K C CT M apps) {tenv : L
       obtain ⟨⟨G1, t, k⟩, hG1, h⟩ := List.mem_flatMap.mp h
       obtain ⟨⟨G2, ctx2⟩, hG2, h⟩ := List.mem_map.mp h
       cases h
-      rcases hA _ _ _ _ _ _ _ _ hc hG1 with ⟨g, hg, h⟩ | ⟨a, ⟨N, ha⟩, hka, hta⟩
+      rcases hA _ _ _ _ _ _ _ _ hc hG1 with ⟨g, hg, h⟩ | ⟨a, ⟨N, ha⟩, hka, hpk, hta⟩
       · exact .inl ⟨g, List.mem_append_left _ hg, h⟩
       rcases ih (ctx := ⟨z, skK k, skTy k, skTy k, t⟩ :: _) (bs := .Binding z a :: bs)
-        ⟨rfl, ⟨a, holdsAt_prim hO hTW hka hta _⟩, hc⟩ hG2 with ⟨g, hg, h⟩ | ⟨bs', hc', hv'⟩
+        ⟨rfl, ⟨a, holdsAt_prim hO hTW hpk hka hta _⟩, hc⟩ hG2 with ⟨g, hg, h⟩ | ⟨bs', hc', hv'⟩
       · exact .inl ⟨g, List.mem_append_right _ hg, h⟩
       refine .inr ⟨bs', hc', fun e e' v he hv => ?_⟩
       obtain ⟨e1, he1, he2⟩ := Option.bind_eq_some_iff.mp he

@@ -16,40 +16,40 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 open Classical
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {l : Leaf}
 
 /-- Values of the type `T` that are related, or the same up to the equality and without closures. -/
-def ERel (O : Oracle) (P : Program) (T : Ty) (x y : Value) : Prop :=
-  valTy (pCs P) (pSs P) T x = true ∧ valTy (pCs P) (pSs P) T y = true ∧ (TR O P T x y ∨ CE x y)
+def ERel (O : Oracle) (P : Program) (l : Leaf) (T : Ty) (x y : Value) : Prop :=
+  valTy (pCs P) (pSs P) T x = true ∧ valTy (pCs P) (pSs P) T y = true ∧ (TRq O P l T x y ∨ CE x y)
 
 /-- Each element of a set is matched with one of the other. -/
-def SetRel (O : Oracle) (P : Program) (T : Ty) (xs ys : List Value) : Prop :=
-  (∀ x ∈ xs, ∃ y ∈ ys, ERel O P T x y) ∧ ∀ y ∈ ys, ∃ x ∈ xs, ERel O P T x y
+def SetRel (O : Oracle) (P : Program) (l : Leaf) (T : Ty) (xs ys : List Value) : Prop :=
+  (∀ x ∈ xs, ∃ y ∈ ys, ERel O P l T x y) ∧ ∀ y ∈ ys, ∃ x ∈ xs, ERel O P l T x y
 
-theorem erel_of_tr {T : Ty} {x y : Value} (h : TR O P T x y) : ERel O P T x y :=
+theorem erel_of_tr {T : Ty} {x y : Value} (h : TRq O P l T x y) : ERel O P l T x y :=
   ⟨tr_valTy h, tr_valTy_r h, .inl h⟩
 
-theorem erel_cf {T : Ty} {x y : Value} (hT : CmpP P T) (h : ERel O P T x y) (hc : cfV x ∨ cfV y) :
+theorem erel_cf {T : Ty} {x y : Value} (hT : CmpP P T) (h : ERel O P l T x y) (hc : cfV x ∨ cfV y) :
     canonD x = canonD y := by
   rcases h.2.2 with h | h
   · exact tr_cf h hT hc
   · exact h.1
 
-theorem erel_contains_function {T : Ty} {x y : Value} (h : ERel O P T x y) :
+theorem erel_contains_function {T : Ty} {x y : Value} (h : ERel O P l T x y) :
     contains_function x = contains_function y := by
   rcases h.2.2 with h | h
   · exact tr_contains_function h
   · rw [h.2.1, h.2.2]
 
-theorem setRel_typed {T : Ty} {xs ys : List Value} (h : SetRel O P T xs ys) :
+theorem setRel_typed {T : Ty} {xs ys : List Value} (h : SetRel O P l T xs ys) :
     (∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) ∧ ∀ y ∈ ys, valTy (pCs P) (pSs P) T y = true :=
   ⟨fun x hx => by obtain ⟨_, _, h⟩ := h.1 x hx; exact h.1,
     fun y hy => by obtain ⟨_, _, h⟩ := h.2 y hy; exact h.2.1⟩
 
 /-- Lists related position by position are matched. -/
-theorem tre_setRel : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys → SetRel O P T xs ys
-  | _, _, _, .nil => by simp [SetRel]
-  | _, _, _, .cons h t => by
+theorem tre_setRel : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq O P l T xs ys → SetRel O P l T xs ys
+  | _, _, _, _, .nil => by simp [SetRel]
+  | _, _, _, _, .cons h t => by
     obtain ⟨h1, h2⟩ := tre_setRel t
     constructor
     · intro x hx
@@ -61,17 +61,17 @@ theorem tre_setRel : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys → SetR
       · exact ⟨_, .head _, erel_of_tr h⟩
       · obtain ⟨x, hx, h⟩ := h2 y hy; exact ⟨x, .tail _ hx, h⟩
 
-theorem tre_zip : ∀ {T : Ty} {as bs : List Value}, TRE O P T as bs → ∀ p ∈ as.zip bs, TR O P T p.1 p.2
-  | _, _, _, .nil, p, hp => by simp at hp
-  | _, _, _, .cons h t, p, hp => by
+theorem tre_zip : ∀ {l : Leaf} {T : Ty} {as bs : List Value}, TREq O P l T as bs → ∀ p ∈ as.zip bs, TRq O P l T p.1 p.2
+  | _, _, _, _, .nil, p, hp => by simp at hp
+  | _, _, _, _, .cons h t, p, hp => by
     rw [List.zip_cons_cons] at hp
     rcases List.mem_cons.mp hp with rfl | hp
     · exact h
     · exact tre_zip t p hp
 
 /-- Sets related at a set type are sets of values of the type that are matched. -/
-theorem tr_setRel {T : Ty} {u w : Value} (h : TR O P (.SetType T) u w) :
-    ∃ t t' xs ys, u = .SetV t xs ∧ w = .SetV t' ys ∧ SetRel O P T xs ys ∧
+theorem tr_setRel {T : Ty} {u w : Value} (h : TRq O P l (.SetType T) u w) :
+    ∃ t t' xs ys, u = .SetV t xs ∧ w = .SetV t' ys ∧ SetRel O P l T xs ys ∧
       storedOk T t xs = true ∧ storedOk T t' ys = true := by
   cases h with
   | base h => simp [baseV] at h
@@ -97,16 +97,16 @@ theorem tr_setRel {T : Ty} {u w : Value} (h : TR O P (.SetType T) u w) :
         fo_no_closure hT (hb.1 y hy)⟩⟩
 
 /-- Sets of matched elements are related, at the types of `CmpTy`. -/
-theorem setRel_tr {T t t' : Ty} {xs ys : List Value} (hT : CmpP P T) (h : SetRel O P T xs ys)
+theorem setRel_tr {T t t' : Ty} {xs ys : List Value} (hT : CmpP P T) (h : SetRel O P l T xs ys)
     (hok : storedOk T t xs = true ∧ storedOk T t' ys = true) :
-    TR O P (.SetType T) (.SetV t xs) (.SetV t' ys) := by
+    TRq O P l (.SetType T) (.SetV t xs) (.SetV t' ys) := by
   have hty := setRel_typed h
-  have key : ∀ l : List (Value × Value), (∀ p ∈ l, ERel O P T p.1 p.2) →
-      ∃ as bs, TRE O P T as bs ∧ ∀ p ∈ l, p ∈ as.zip bs ∨ CE p.1 p.2 := by
-    intro l
-    induction l with
+  have key : ∀ zs : List (Value × Value), (∀ p ∈ zs, ERel O P l T p.1 p.2) →
+      ∃ as bs, TREq O P l T as bs ∧ ∀ p ∈ zs, p ∈ as.zip bs ∨ CE p.1 p.2 := by
+    intro zs
+    induction zs with
     | nil => intro _; exact ⟨[], [], .nil, by simp⟩
-    | cons p l ih =>
+    | cons p zs ih =>
       intro hl
       obtain ⟨as, bs, h1, h2⟩ := ih fun q hq => hl q (.tail _ hq)
       rcases (hl p (.head _)).2.2 with hp | hp
@@ -120,13 +120,13 @@ theorem setRel_tr {T t t' : Ty} {xs ys : List Value} (hT : CmpP P T) (h : SetRel
         · exact .inr hp
         · exact h2 q hq
   let f : Value → Value × Value := fun x =>
-    if hx : ∃ y ∈ ys, ERel O P T x y then (x, choose hx) else (x, x)
+    if hx : ∃ y ∈ ys, ERel O P l T x y then (x, choose hx) else (x, x)
   let g : Value → Value × Value := fun y =>
-    if hy : ∃ x ∈ xs, ERel O P T x y then (choose hy, y) else (y, y)
-  have hf : ∀ x ∈ xs, (f x).1 = x ∧ (f x).2 ∈ ys ∧ ERel O P T (f x).1 (f x).2 := fun x hx => by
+    if hy : ∃ x ∈ xs, ERel O P l T x y then (choose hy, y) else (y, y)
+  have hf : ∀ x ∈ xs, (f x).1 = x ∧ (f x).2 ∈ ys ∧ ERel O P l T (f x).1 (f x).2 := fun x hx => by
     have hh := h.1 x hx
     simp only [f, dite_eq_left hh, true_and]; exact choose_spec hh
-  have hg : ∀ y ∈ ys, (g y).2 = y ∧ (g y).1 ∈ xs ∧ ERel O P T (g y).1 (g y).2 := fun y hy => by
+  have hg : ∀ y ∈ ys, (g y).2 = y ∧ (g y).1 ∈ xs ∧ ERel O P l T (g y).1 (g y).2 := fun y hy => by
     have hh := h.2 y hy
     simp only [g, dite_eq_left hh, true_and]; exact choose_spec hh
   obtain ⟨as, bs, h1, h2⟩ := key (xs.map f ++ ys.map g) (by
@@ -150,20 +150,20 @@ include hO
 /-! ## Comparisons of values without closures -/
 
 /-- Related values of which the first, and so the second, holds no functions. -/
-def SR (O : Oracle) (P : Program) (T : Ty) (x y : Value) : Prop :=
-  TR O P T x y ∧ contains_function x = false
+def SR (O : Oracle) (P : Program) (l : Leaf) (T : Ty) (x y : Value) : Prop :=
+  TRq O P l T x y ∧ contains_function x = false
 
 omit hO in
-theorem sr_right {T : Ty} {x y : Value} (h : SR O P T x y) : contains_function y = false :=
+theorem sr_right {T : Ty} {x y : Value} (h : SR O P l T x y) : contains_function y = false :=
   (tr_contains_function h.1).symm.trans h.2
 
 omit hO in
-theorem sr_canonD {T : Ty} (hT : CmpP P T) {x y : Value} (h : SR O P T x y) : canonD x = canonD y :=
+theorem sr_canonD {T : Ty} (hT : CmpP P T) {x y : Value} (h : SR O P l T x y) : canonD x = canonD y :=
   tr_cf h.1 hT (.inl (cfV_of_noClo h.2))
 
 /-- The equality gives the same results on related values without closures of a type of `CmpTy`,
 which are the same up to it. -/
-theorem cmp_hv {T : Ty} (hT : CmpP P T) (s : Nat) : HVr O P (SR O P T) n s := by
+theorem cmp_hv {T : Ty} (hT : CmpP P T) (s : Nat) : HVr O P (SR O P l T) n s := by
   intro a b a' b' _ _ ha hb r hr
   rw [value_eq_cmp hO hT (tr_valTy ha.1) (tr_valTy hb.1) (.inl (cfV_of_noClo ha.2))] at hr
   cases hr
@@ -182,7 +182,7 @@ theorem contains_cf {T : Ty} (hT : CmpP P T) {xs : List Value} {v : Value}
 omit hO in
 /-- Matched sets have the same elements without closures. -/
 theorem setRel_mem {T : Ty} (hT : CmpP P T) {xs xs' : List Value} {v v' : Value}
-    (hx : SetRel O P T xs xs') (hv : ERel O P T v v') (hc : contains_function v = false) :
+    (hx : SetRel O P l T xs xs') (hv : ERel O P l T v v') (hc : contains_function v = false) :
     (∃ x ∈ xs, canonD x = canonD v) ↔ ∃ x ∈ xs', canonD x = canonD v' := by
   have hcv := cfV_of_noClo hc
   have hvv := erel_cf hT hv (.inl hcv)
@@ -197,7 +197,7 @@ theorem setRel_mem {T : Ty} (hT : CmpP P T) {xs xs' : List Value} {v v' : Value}
 
 /-- Membership gives the same results on matched sets and values without closures. -/
 theorem contains_setRel {T : Ty} (hT : CmpP P T) {xs xs' : List Value} {v v' : Value}
-    (hx : SetRel O P T xs xs') (hv : ERel O P T v v') (hc : contains_function v = false) :
+    (hx : SetRel O P l T xs xs') (hv : ERel O P l T v v') (hc : contains_function v = false) :
     ER Eq (O.set_contains P n xs v) (fun m => O.set_contains P m xs' v') := by
   intro r hr
   rw [contains_cf hO hT (setRel_typed hx).1 hv.1 hc] at hr
@@ -210,7 +210,7 @@ theorem contains_setRel {T : Ty} (hT : CmpP P T) {xs xs' : List Value} {v v' : V
 
 /-- Inclusion gives the same results on matched sets of values without closures. -/
 theorem subset_setRel {T : Ty} (hT : CmpP P T) {xs xs' ys ys' : List Value}
-    (hx : SetRel O P T xs xs') (hy : SetRel O P T ys ys')
+    (hx : SetRel O P l T xs xs') (hy : SetRel O P l T ys ys')
     (hc : ∀ x ∈ xs, contains_function x = false) :
     ER Eq (O.subset P n xs ys) (fun m => O.subset P m xs' ys') := by
   have hc' : ∀ x ∈ xs', contains_function x = false := fun x hxm =>
@@ -306,8 +306,8 @@ theorem insOf_typed {T : Ty} {xs vs r : List Value} (hi : InsOf xs vs r)
 omit hO in
 /-- Insertions of matched elements into matched sets give matched sets. -/
 theorem insOf_setRel {T : Ty} (hT : CmpP P T) {xs xs' vs vs' r r' : List Value}
-    (hx : SetRel O P T xs xs') (hv : SetRel O P T vs vs') (h : InsOf xs vs r) (h' : InsOf xs' vs' r') :
-    SetRel O P T r r' := by
+    (hx : SetRel O P l T xs xs') (hv : SetRel O P l T vs vs') (h : InsOf xs vs r) (h' : InsOf xs' vs' r') :
+    SetRel O P l T r r' := by
   have hr := insOf_typed h (setRel_typed hx).1 (setRel_typed hv).1
   have hr' := insOf_typed h' (setRel_typed hx).2 (setRel_typed hv).2
   constructor
@@ -332,9 +332,9 @@ theorem insOf_setRel {T : Ty} (hT : CmpP P T) {xs xs' vs vs' r r' : List Value}
 
 /-- Filters of matched sets of values without closures by matched sets give matched sets. -/
 theorem filter_setRel {T : Ty} (hT : CmpP P T) (keep : Bool) {xs xs' ys ys' : List Value}
-    (hx : SetRel O P T xs xs') (hy : SetRel O P T ys ys')
+    (hx : SetRel O P l T xs xs') (hy : SetRel O P l T ys ys')
     (hc : ∀ x ∈ xs, contains_function x = false) :
-    ER (SetRel O P T) (set_filter O P n xs ys keep) (fun m => set_filter O P m xs' ys' keep) := by
+    ER (SetRel O P l T) (set_filter O P n xs ys keep) (fun m => set_filter O P m xs' ys' keep) := by
   have hc' : ∀ x ∈ xs', contains_function x = false := fun x hxm =>
     let ⟨y, hym, h⟩ := hx.2 x hxm
     (erel_contains_function h).symm.trans (hc y hym)

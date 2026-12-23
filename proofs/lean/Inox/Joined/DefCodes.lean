@@ -137,6 +137,15 @@ def CodeOf (O : Oracle) (P : Program) (cd : Ty → Value → Int) (T : Ty) (v : 
     Prop :=
   (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ DfltAt O P cd T v j
 
+/-- `CodeOf`, where an integer that is the code of no function value stands for the default one at the
+erased types of `dt` only. -/
+def CodeAt (O : Oracle) (P : Program) (cd : Ty → Value → Int) (dt : Ty → Prop) (T : Ty) (v : Value)
+    (j : Int) : Prop :=
+  (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ dt (erase T) ∧ DfltAt O P cd T v j
+
+theorem CodeAt.codeOf {dt : Ty → Prop} {T : Ty} {v : Value} {j : Int} (h : CodeAt O P cd dt T v j) :
+    CodeOf O P cd T v j := h.imp id And.right
+
 theorem codeOf_cd (cd : Ty → Value → Int) (T : Ty) (v : Value) : CodeOf O P cd T v (cd T v) :=
   .inl ⟨T, rfl, rfl⟩
 
@@ -170,7 +179,7 @@ theorem codeOf_csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
     (hu : CodeOf O P cd T u j) (hw : CodeOf O P cd T w j) (tu : TCV O P (erase T) u)
     (tw : TCV O P (erase T) w) : CSame O P (erase T) u w := by
   rcases codeOf_uniq hC hu hw tu tw with rfl | h
-  · exact .step (cstep_self fun _ _ => tcv_tr (tcv_oracle tu))
+  · exact .step (cstep_self (selfT_of_tcv tu))
   · exact h
 
 /-- The function values that each integer stands for, at any type. -/

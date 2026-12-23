@@ -2,7 +2,7 @@
 import Inox.Joined.ArgLow
 import Inox.Joined.Link
 import Inox.Joined.ScopedTyping
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.TypedTy
 import Inox.Joined.TypedOfTy
 import Inox.Joined.TypingGraphTy
 
@@ -567,7 +567,7 @@ theorem low_inj {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A)
   have fu := argL_tcv (O := O) hR hS hfo T hT hu
   have fv := argL_tcv (O := O) hR hS hfo T hT hv
   exact eq_of_canonD_noColl u v (erase T) (noColl_decTy hS T hT0 hTt hu)
-    (tr_valTy (tcv_tr fu.1)) (tr_valTy (tcv_tr fv.1))
+    (tcv_valTy fu.1) (tcv_valTy fv.1)
     ((vk_canonD hK hE (argL_foK hds hSE hR.el (plainSorts_erased hS) hT) h1 h2 fu.2 fv.2).mpr (ac.symm.trans bc))
 
 /-- The typing symbol of a type of `argL` without sets and maps, at the lowering of a value of the
