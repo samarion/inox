@@ -145,3 +145,155 @@ theorem _root_.Inox.FnTyping.ApplyAlike.tidy {Ps : Program} {RA : List Value →
 end
 
 end Inox.Encoded
+
+/-! ## The multiplicities of the keys of trees -/
+
+namespace Inox.Bags
+open Inox.Semantics
+
+section
+variable {O : Oracle} {P : Program} {N : Names}
+
+theorem TreeOf.elem_inv {T0 : Ty} {tps : List Ty} {k : Value} {n : Int}
+    (h : TreeOf N T0 (.ADTV N.elem tps [k, .IntV n])) : 0 ≤ n := by
+  generalize e : Value.ADTV N.elem tps [k, .IntV n] = t at h
+  cases h with
+  | leaf => simp at e
+  | elem v m hm => simp only [Value.ADTV.injEq, List.cons.injEq, Value.IntV.injEq] at e; omega
+  | node => simp at e
+
+theorem TreeOf.node_inv {T0 : Ty} {tps : List Ty} {op : Int} {a b : Value}
+    (h : TreeOf N T0 (.ADTV N.node tps [.IntV op, a, b])) : TreeOf N T0 a ∧ TreeOf N T0 b := by
+  generalize e : Value.ADTV N.node tps [.IntV op, a, b] = t at h
+  cases h with
+  | leaf => simp at e
+  | elem => simp at e
+  | node _ ha hb =>
+    simp only [Value.ADTV.injEq, List.cons.injEq, Value.IntV.injEq] at e
+    obtain ⟨-, -, -, rfl, rfl, -⟩ := e
+    exact ⟨ha, hb⟩
+
+theorem Shape.leaf_inv {K : Value → Prop} {tps : List Ty} {d : Nat} {ks : List Value}
+    (h : Shape N K (.ADTV N.leaf tps []) d ks) : ks = [] := by
+  generalize e : Value.ADTV N.leaf tps [] = t at h
+  cases h with
+  | leaf => rfl
+  | elem => simp at e
+  | node => simp at e
+
+theorem Shape.elem_inv {K : Value → Prop} {tps : List Ty} {k : Value} {n : Int} {d : Nat} {ks : List Value}
+    (h : Shape N K (.ADTV N.elem tps [k, .IntV n]) d ks) : ks = [k] := by
+  generalize e : Value.ADTV N.elem tps [k, .IntV n] = t at h
+  cases h with
+  | leaf => simp at e
+  | elem _ k' _ _ =>
+    simp only [Value.ADTV.injEq, List.cons.injEq] at e
+    rw [e.2.2.1]
+  | node => simp at e
+
+theorem Shape.node_inv {K : Value → Prop} {tps : List Ty} {op : Int} {a b : Value} {d : Nat} {ks : List Value}
+    (h : Shape N K (.ADTV N.node tps [.IntV op, a, b]) d ks) :
+    ∃ d1 d2 ks1 ks2, ks = ks1 ++ ks2 ∧ Shape N K a d1 ks1 ∧ Shape N K b d2 ks2 := by
+  generalize e : Value.ADTV N.node tps [.IntV op, a, b] = t at h
+  cases h with
+  | leaf => simp at e
+  | elem => simp at e
+  | node _ _ _ _ d1 d2 ks1 ks2 h1 h2 =>
+    simp only [Value.ADTV.injEq, List.cons.injEq, Value.IntV.injEq] at e
+    obtain ⟨-, -, -, rfl, rfl, -⟩ := e
+    exact ⟨d1, d2, ks1, ks2, rfl, h1, h2⟩
+
+theorem _root_.Inox.Encoded.SumTree.elem_inv {tps : List Ty} {k : Value} {n : Int}
+    (h : Inox.Encoded.SumTree N (.ADTV N.elem tps [k, .IntV n])) : 0 < n := by
+  generalize e : Value.ADTV N.elem tps [k, .IntV n] = t at h
+  cases h with
+  | leaf => simp at e
+  | elem _ _ m hm => simp only [Value.ADTV.injEq, List.cons.injEq, Value.IntV.injEq] at e; omega
+  | node => simp at e
+
+theorem _root_.Inox.Encoded.SumTree.node_inv {tps : List Ty} {op : Int} {a b : Value}
+    (h : Inox.Encoded.SumTree N (.ADTV N.node tps [.IntV op, a, b])) :
+    op = 0 ∧ Inox.Encoded.SumTree N a ∧ Inox.Encoded.SumTree N b := by
+  generalize e : Value.ADTV N.node tps [.IntV op, a, b] = t at h
+  cases h with
+  | leaf => simp at e
+  | elem => simp at e
+  | node _ ha hb =>
+    simp only [Value.ADTV.injEq, List.cons.injEq, Value.IntV.injEq] at e
+    obtain ⟨-, -, rfl, rfl, rfl, -⟩ := e
+    exact ⟨rfl, ha, hb⟩
+
+/-- The trees of the encoder give their elements multiplicities of zero or more. -/
+theorem mult_tree_nonneg {T0 : Ty} {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m)
+    (ht : TreeOf N T0 t) : 0 ≤ m := by
+  induction h with
+  | leaf => exact Int.le_refl 0
+  | elem tps k x n same d _ =>
+    have := ht.elem_inv
+    cases same <;> simp [this]
+  | node tps op l r x d1 d2 m1 m2 _ _ ih1 ih2 =>
+    obtain ⟨ha, hb⟩ := ht.node_inv
+    have := ih1 ha
+    have := ih2 hb
+    simp only [combine]
+    split
+    · omega
+    · split <;> split <;> omega
+
+/-- An element of a positive multiplicity in a tree of the encoder is equal to one of its keys. -/
+theorem mult_pos_key {T0 : Ty} {K : Value → Prop} {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m)
+    (ht : TreeOf N T0 t) (hm : 0 < m) {d0 : Nat} {ks : List Value} (hs : Shape N K t d0 ks) :
+    ∃ k ∈ ks, ∀ fuel : Int, d ≤ fuel → O.value_eq P fuel k x = .Ok true := by
+  induction h generalizing d0 ks with
+  | leaf => exact absurd hm (by omega)
+  | elem tps k x n same d hsame =>
+    rw [hs.elem_inv]
+    cases same with
+    | false => exact absurd hm (by simp)
+    | true => exact ⟨k, by simp, hsame⟩
+  | node tps op l r x d1 d2 m1 m2 h1 h2 ih1 ih2 =>
+    obtain ⟨ha, hb⟩ := ht.node_inv
+    obtain ⟨e1, e2, ks1, ks2, rfl, s1, s2⟩ := hs.node_inv
+    have n1 := mult_tree_nonneg h1 ha
+    have n2 := mult_tree_nonneg h2 hb
+    have pos : 0 < m1 ∨ 0 < m2 := by
+      simp only [combine] at hm
+      split at hm
+      · omega
+      · split at hm <;> split at hm <;> omega
+    rcases pos with p | p
+    · obtain ⟨k, hk, hv⟩ := ih1 ha p s1
+      exact ⟨k, List.mem_append_left _ hk, fun fuel hf => hv fuel (by omega)⟩
+    · obtain ⟨k, hk, hv⟩ := ih2 hb p s2
+      exact ⟨k, List.mem_append_right _ hk, fun fuel hf => hv fuel (by omega)⟩
+
+/-- A sum of elements of positive multiplicities gives each element equal to one of its keys a positive
+multiplicity. -/
+theorem sumTree_mult_pos {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m)
+    (ht : Inox.Encoded.SumTree N t) {K : Value → Prop} {d0 : Nat} {ks : List Value} (hs : Shape N K t d0 ks) :
+    0 ≤ m ∧ ∀ k ∈ ks, ∀ D : Nat, (∀ fuel : Int, D ≤ fuel → O.value_eq P fuel k x = .Ok true) → 0 < m := by
+  induction h generalizing d0 ks with
+  | leaf => exact ⟨Int.le_refl 0, fun k hk => by rw [hs.leaf_inv] at hk; cases hk⟩
+  | elem tps k x n same d hsame =>
+    have hn := ht.elem_inv
+    rw [hs.elem_inv]
+    refine ⟨by cases same <;> simp; omega, fun k' hk D hD => ?_⟩
+    rw [List.mem_singleton.1 hk] at hD
+    have e1 := hsame (max d D) (by omega)
+    have e2 := hD (max d D) (by omega)
+    rw [e1] at e2
+    cases e2
+    simpa using hn
+  | node tps op l r x d1 d2 m1 m2 h1 h2 ih1 ih2 =>
+    obtain ⟨rfl, ha, hb⟩ := ht.node_inv
+    obtain ⟨e1, e2, ks1, ks2, rfl, s1, s2⟩ := hs.node_inv
+    obtain ⟨n1, p1⟩ := ih1 ha s1
+    obtain ⟨n2, p2⟩ := ih2 hb s2
+    simp only [combine, ite_true]
+    refine ⟨by omega, fun k hk D hD => ?_⟩
+    rcases List.mem_append.1 hk with hk | hk
+    · have := p1 k hk D hD; omega
+    · have := p2 k hk D hD; omega
+
+end
+end Inox.Bags

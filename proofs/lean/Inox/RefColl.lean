@@ -382,6 +382,46 @@ theorem wrap_typed_vars {A' : Ty} (hw : ∀ x, O.WF (.has_type P (.Env [] []) x 
   exact hO.det (has_type_wrap hO hB.names hB.bags hB.sort hB.wrap eP hto (shape_of sh fun k' hk' =>
     hO.det_true (hw k') (shape_keys sh k' hk')) vars')
 
+/-- A tidy tree that relates to a typed bag of refined elements is of the encoded type, where the equality of the
+encoded program keeps the typing of the encoded elements (`heq`): its keys are equal to keys of the encoding of the bag
+that `hA` gives, as they have positive multiplicities. -/
+theorem sumTree_typed {A A' : Ty} {i : Nat}
+    (hA : TypedAlike O Ps P N R E T0 S [] [] (.BagType A) (.ADTType N.wbag [A']) (.bag i))
+    (hw : ∀ x, O.WF (.has_type P (.Env [] []) x A'))
+    (heq : ∀ fuel x y, O.has_type P (.Env [] []) x A' = true → O.value_eq P fuel x y = .Ok true →
+      O.has_type P (.Env [] []) y A' = true)
+    {v v' : Value} (hr : Rel O P N R E T0 S (.bag i) v v') (hv : O.has_type Ps (.Env [] []) v (.BagType A) = true)
+    {tps : List Ty} {t : Value} (he : v' = .ADTV N.wrap tps [t]) (ht : SumTree N t) (vars' : List Binding) :
+    O.has_type P (.Env [] vars') v' (.ADTType N.wbag [A']) = true := by
+  have hO := hB.sound
+  have hT := hB.typing
+  obtain ⟨v'', t1, hr''⟩ := hA.fwd [] [] v hv
+  cases hr with
+  | bag _ b xs c args _ henc _ _ hto =>
+  simp only [Value.ADTV.injEq, List.cons.injEq] at he
+  obtain ⟨-, -, rfl, -⟩ := he
+  cases hr'' with
+  | bag _ _ _ c2 args2 _ henc2 _ _ hto2 =>
+  obtain ⟨c3, args3, e3, -, ht3, -⟩ := wrap_of_typed hO hT hB.names hB.bags hB.sort hB.onlyTrees hB.wrap
+    hB.onlyWrap t1
+  simp only [Value.ADTV.injEq, List.cons.injEq] at e3
+  obtain ⟨-, eP, ⟨rfl, -, rfl⟩, -⟩ := e3
+  rw [← eP] at ht3
+  obtain ⟨d2, ks2, sh2⟩ := ht3.shape
+  obtain ⟨⟨d, ks, sh⟩, hm⟩ := henc
+  have keys : ∀ k' ∈ ks, O.has_type P (.Env [] []) k' A' = true := by
+    intro k' hk
+    obtain ⟨w, hwk⟩ := shape_keys sh k' hk
+    obtain ⟨D, hD⟩ := (hB.key i).eq w k' w k' hwk hwk
+    rw [(hB.keyS i).refl w ⟨k', hwk⟩] at hD
+    obtain ⟨d1, m1⟩ := hm w k' hwk
+    have pos := (sumTree_mult_pos m1 ht sh).2 k' hk D hD
+    obtain ⟨d3, m3⟩ := henc2.2 w k' hwk
+    obtain ⟨k, hk2, hv⟩ := mult_pos_key m3 hto2 pos sh2
+    exact heq d3 k k' (shape_keys sh2 k hk2) (hv d3 (Int.le_refl _))
+  exact hO.det (has_type_wrap hO hB.names hB.bags hB.sort hB.wrap eP.symm hto
+    (shape_of sh fun k' hk' => hO.det_true (hw k') (keys k' hk')) vars')
+
 /-- Sets have encodings where their elements do. -/
 theorem set_refEnc {a : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (hn : noBag N (erase A) = true)
     (h : RefEnc O Ps P N R E T0 S a Γ A A' k) :
