@@ -35,6 +35,16 @@ theorem eq_prim_elem {T : Ty} (hT : elemTy T = true) {a : Value} (ha : TCV O P T
   cases T <;> simp only [elemTy, Bool.false_eq_true] at hT <;> cases ha <;> rename_i ha <;>
     cases a <;> simp_all [baseV, eq_prim]
 
+theorem noFunctions_elem {T : Ty} (hT : elemTy T = true) {a : Value} (ha : TCV O P T a) :
+    contains_function a = false := by
+  have := eq_prim_elem hT ha
+  cases a <;> simp_all [eq_prim, contains_function]
+
+theorem noFunctions_elems {T : Ty} (hT : elemTy T = true) : ∀ {xs : List Value}, TCVE O P T xs →
+    ∀ x ∈ xs, contains_function x = false
+  | [], _ => by simp
+  | _ :: _, .cons h t => List.forall_mem_cons.mpr ⟨noFunctions_elem hT h, noFunctions_elems hT t⟩
+
 theorem not_contains_elem (hO : O.Sound) {T : Ty} (hT : elemTy T = true) {a : Value}
     (ha : TCV O P T a) (Q : Program) (n : Int) : ∀ {xs : List Value}, TCVE O P T xs → a ∉ xs →
       O.set_contains Q n xs a = .Ok false
@@ -60,10 +70,9 @@ theorem distinct_of_prims (hO : O.Sound) {T : Ty} (hT : elemTy T = true) (Q : Pr
     rw [List.pairwise_cons] at hp
     have hx : x ∉ xs := fun hm => hp.1 x hm (eq_prim_elem hT h) rfl
     have ih := distinct_of_prims hO hT Q n t ((prims_distinct_iff _).mpr hp.2)
-    have hc : ¬ has_closure x = true := by
-      have := eq_prim_elem hT h
-      cases x <;> simp_all [eq_prim, has_closure]
-    rw [distinct_values, dite_eq_right hc, not_contains_elem hO hT h Q n t hx]
+    have hc : ¬ contains_function x = true := by simp [noFunctions_elem hT h]
+    rw [distinct_values, dite_eq_right hc, without_functions_eq (noFunctions_elems hT t),
+      not_contains_elem hO hT h Q n t hx]
     simp [ih]
 
 /-- The keys of a map are of the type of its keys. -/
