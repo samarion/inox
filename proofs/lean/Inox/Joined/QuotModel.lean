@@ -557,7 +557,7 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
       hHQ hC hQt hKt hQ hK (fun s hs => q4 s (List.contains_iff_mem.mp hs)) hcl hS hcmp hA hcon hsig hLow fun _ _ => trivial
   have hCrep : C.rep = chosenRep O R.program (fieldShapes R.program) (LinkRep E O R.program) := by
     simp only [C, linkCodes_of_eq hHQ]; rfl
-  have hReps : Inox.Lowered.RepsOk O R.program (linkProgram R r L) (L.ctorKinds R) Cd B C.rep := by
+  have hReps : Inox.Lowered.RepsOk O R.program (linkProgram R r L) (L.ctorKinds R) Cd C.rep := by
     rw [hCrep]
     exact Inox.Lowered.repsOk_chosen (Cd := Cd) hO hQ (repKinds_typed hTW hO hQt hKt hQ hK (fun _ => .rfl) hS hcmp hA.laws)
       hA.laws hA.equal hC.noEq hcl

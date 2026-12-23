@@ -203,7 +203,7 @@ theorem appsAgree_congruent (hO : O.Sound) (hTW : O.TypingWF Ps) (hQ : QuotKinds
     {M : LK → Value → Prop} {H : LK → Prop} (hM : LowersTo S.cmap Cd C CT E M H)
     (hH : ∀ g ks k, S.apps g = some (ks, k) → H k)
     (hrep : C.rep = chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps))
-    (hR : Inox.Lowered.RepsOk O Ps P S.kinds Cd E' C.rep) (hE : ∀ s, E s = true → E'' s = true)
+    (hR : Inox.Lowered.RepsOk O Ps P S.kinds Cd C.rep) (hE : ∀ s, E s = true → E'' s = true)
     (hq : KeepsEq O Ps P S.kinds Cd S.cmap C CT E' E'')
     (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (repKind E) = true ∧ repKind E k = true)
     (hkt : ∀ g ks k, S.apps g = some (ks, k) → ks.all (setTags σ D) = true ∧ setTags σ D k = true)

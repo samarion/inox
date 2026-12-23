@@ -1038,7 +1038,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A.as env p = some r →
           (asmC G O P).as env' p' = some r)
-    (hpf : partialFns Ps = true) (hSP : S.isPartial = true)
+    (hpf : ∀ f o g ks k, S.funs f o = some (g, ks, k) → partialFns Ps = true) (hSP : S.isPartial = true)
     (hAppS : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B,
         codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
@@ -3216,7 +3216,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         refine ⟨max 1 (max fuel Ne1), fun f' hf' => ?_⟩
         simp only [peelK, peel, fevalA, eval_tuple_inv (e1 f' (by omega))]
         rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
-        exact (hans Θ tps (env_types env) vs vs' hTy hi hHas hvrs fuel).2 hpf ((Inox.FMono.fcall_mono_allA hO hAle (Int.le_refl fuel) _ _ _ _).stuck hs)
+        exact (hans Θ tps (env_types env) vs vs' hTy hi hHas hvrs fuel).2 (hpf f o g ks k0 hf) ((Inox.FMono.fcall_mono_allA hO hAle (Int.le_refl fuel) _ _ _ _).stuck hs)
       · next hsl =>
         obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
         exact ⟨m, fun f hf => by

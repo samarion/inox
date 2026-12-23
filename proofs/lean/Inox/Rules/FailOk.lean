@@ -328,7 +328,7 @@ theorem failO_ok [G.Reads] (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)
       cases P with
       | Program fns cs ss is eq _ =>
       obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c' d' i' fs' hc'
-      simp only [hlc] at hv
+      simp only [hlc, Graph.Reads.sel] at hv
       rw [← select_field_params hps]
       exact hv
     obtain ⟨j', T', hj', -⟩ := select_field_spec fs' vs hsel

@@ -217,7 +217,7 @@ theorem fnEq_sound [G.Reads] {a b : Expr} (ht : HasTy D S Γ (.Equals a b) .Bool
     rfl
 
 /-- The term of the failure of an application is whether the application has no value. -/
-theorem fails_sound {f : Id} {args : List Expr} (ht : HasTy D S Γ (.FunctionInvocation f [] args) .BooleanType)
+theorem fails_sound [G.Reads] {f : Id} {args : List Expr} (ht : HasTy D S Γ (.FunctionInvocation f [] args) .BooleanType)
     {s : Sig} {v : Value} {vs : List Value} (hs : findSig S f = some s) (hf : s.fail = true)
     (ha : feval_list G O P n env args = .Ok (v :: vs)) :
     __smtx_model_eval M (tr D S Γ (.FunctionInvocation f [] args)) =

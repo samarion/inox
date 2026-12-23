@@ -220,7 +220,7 @@ structure ClassHyps (O : Oracle) (Ps P : Program) (Cd : Vals) (K : CMap) (C : Co
   laws : Laws O Ps Rep
   ctors : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c'
   rep : C.rep = chosenRep O Ps F Rep
-  ok : RepsOk O Ps P K.kinds Cd E' C.rep
+  ok : RepsOk O Ps P K.kinds Cd C.rep
   sub : ∀ s, E s = true → E'' s = true
   keeps : KeepsEq O Ps P K.kinds Cd K C CT E' E''
   congr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x → Rep f tps y →
