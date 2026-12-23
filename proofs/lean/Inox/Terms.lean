@@ -2811,11 +2811,23 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         | .ok (ms, _) => addClauseNames {} (expressionTerms checked ms)
         | .error _ => {}
       else {}
+    -- (a set that is an element of a set of sets, and that is split in turn, is that element, and not
+    -- the union of what it is split into, which is defined from it)
+    let splitOf (ds : List Term) (d : Term) : Bool := match d with
+      | .Apply (.Apply (.UOp .eq) s)
+          (.Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) e) _)) _) =>
+        ds.contains (Extend.mkEq e (.Apply (.UOp .set_choose) s))
+      | _ => false
+    let definedOther : Std.HashSet SmtEval.native_String := Std.HashSet.ofList (defs.filterMap fun d =>
+      if splitOf splitDefs d then none else match d with
+      | .Apply (.Apply (.UOp .eq) v) _ => (asConst (__eo_to_smt v)).map (·.1)
+      | _ => none)
     let splitDefs := splitDefs.filter fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) _ =>
-        !((asConst (__eo_to_smt v)).map (fun (n, _) => defined.contains n || markedNames.contains n)
+        !((asConst (__eo_to_smt v)).map (fun (n, _) => definedOther.contains n || markedNames.contains n)
           |>.getD false)
       | _ => true
+    let defs := defs.filter (!splitOf splitDefs ·)
     -- nor is one that the certificate gives for the element or the rest of a set
     -- (`Meanings.setTyping`), of a symbol that the marked readings mention
     let defs := defs.filter fun d => match d with

@@ -1311,14 +1311,30 @@ def coveredITExt (r : TermSteps) (Rf : List Refinement) (typed : Bool)
   Inox.Rules.factRulesWithB r Rf typed [] t ||
   tagI r te t
 
+/-- The arguments of the applications in the instances of the bodies of quantifiers that are of the
+datatypes of the typing symbols of the link: a quantifier over such a type is guarded by the symbol. -/
+def guardedArgs (r : TermSteps) (L : Link) : List SmtTerm :=
+  let D := dataOf r
+  let Ts := (sigsR r).flatMap fun s =>
+    if L.tys.any (·.1 == s.name) then s.params.map fun p => trT D p.2 else []
+  if Ts.isEmpty then [] else
+  let ts := (r.facts.zip r.tags).flatMap fun (t, tag) =>
+    if tag == some ("forall", "body") then Inox.Rules.groundsSmt [__eo_to_smt t] else []
+  (ts.eraseDups.flatMap smtArgs).eraseDups.filter fun u => match __smtx_typeof u with
+    | .Datatype n d => Ts.any fun T => decide (T = .Datatype n d)
+    | _ => false
+
 /-- The instances of the quantifiers that the query assumes (`altInstClauses`, `failInstClauses`) at the
 function values of `witsOf`: such a function value is of its type or the certificate names arguments
 where it isn't, and the first case needs the instance. The clauses `X` say what the applications to
-these arguments are, and `cmpClauses` compares them. -/
+these arguments are, and `cmpClauses` compares them. Also those at `guardedArgs`, whose typings may follow
+from others, such as that of a list from those of its tail and of its head. -/
 def witInsts (R : InputRead) (r : TermSteps) (L : Link) (X : List SmtTerm) : List SmtTerm :=
-  let ks := ((witsOf R r L).map (·.t.z)).eraseDups
+  let zs := (witsOf R r L).map (·.t.z)
+  let ks := (zs ++ guardedArgs r L).eraseDups
   if ks.isEmpty then [] else
-  altInstClauses r (teOf R r L) ks ++ (failInstClauses r (teOf R r L) ks ++ cmpClauses X)
+  altInstClauses r (teOf R r L) ks ++ (failInstClauses r (teOf R r L) ks ++
+    if zs.isEmpty then [] else cmpClauses X)
 
 /-- The clauses that hold in the intended models of the query, whatever the facts: the typings of its
 variables, of its lambdas and of the applications of function values that have values
@@ -1345,7 +1361,7 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let F := codeFailClauses R r L V J (lamTab R r L).run
   withSel <| T ++
     (callEqs R r L ++
-      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
+      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs ++ guardedArgs r L).eraseDups ++
         (F ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
@@ -1449,18 +1465,21 @@ def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
   let T := (lamTab R r L).run
   let B := codeFailTerms r L V (T.map (·.code))
   let ws := witsOf R r L
-  let ks := (ws.map (·.t.z)).eraseDups
+  let zs := ws.map (·.t.z)
+  let as := guardedArgs r L
+  let ks := (zs ++ as).eraseDups
   let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L) (defClauses r J)
   let A := typedAppsX R r L J B ws gs
   let F := codeFailClauses R r L V J T
   withSel <| A ++
     (te.eqs ++
-      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
+      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs ++ as).eraseDups ++
         (F ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r te ++
-      ((if ks.isEmpty then [] else altInstClauses r te ks ++ (failInstClauses r te ks ++ cmpClauses (A ++ F))) ++
+      ((if ks.isEmpty then [] else altInstClauses r te ks ++ (failInstClauses r te ks ++
+          if zs.isEmpty then [] else cmpClauses (A ++ F))) ++
         codeArgClauses R r L J gs ws)))
 
 theorem teOfWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
@@ -2314,7 +2333,10 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         (altInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx (hBt M hM hsat) _ c)
         fun hc => (List.mem_append.mp hc).elim
           (failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx (hBt M hM hsat) hCl _ c)
-          (cmpClauses_hold hty hsat.1 _ c)
+          (fun hc => by
+            split at hc
+            · cases hc
+            · exact cmpClauses_hold hty hsat.1 _ c hc)
     rcases List.mem_append.mp hc with hc | hc
     · exact typedAppsX_hold hO hRsp hTW hty hsrc hP hTysG hTr hM.1 hsat (hVls M hM hsat.1) hJ hBs hK hgs c hc
     rcases List.mem_append.mp hc with hc | hc
