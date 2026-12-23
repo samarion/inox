@@ -391,8 +391,8 @@ theorem unintAtB_spec {O : Oracle} (hO : O.Sound) {S : LSig} {env : Env}
     simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
     rcases h with ⟨rfl, h⟩ | h
     · exact ⟨[], c, tpc, rfl, .inl ⟨rfl, h⟩, by rw [hO.resolve_all]; rfl⟩
-    · obtain ⟨θ, h1, h2⟩ := unintAt_spec h
-      exact ⟨θ, c, tpc, rfl, .inr h1, by rw [tysAt_resolve hO ht h2]; exact h2.2.2⟩
+    · obtain ⟨θ, h1, h2, h3⟩ := unintAt_spec h
+      exact ⟨θ, c, tpc, rfl, .inr h1, by rw [tysAt_resolve hO ht h2]; exact h3⟩
   · cases h
 
 /-- Functions of the input at instances, each with the function of the query that its calls are
@@ -504,32 +504,49 @@ def reflIn (T : FunInsts) (R : Inox.Joined.InputRead) (S : LSig) (F' : Id → Op
     | _, _ => false
 
 /-- The bodies that stand for the body `b` of a function of the parameters `ps` of the kinds `ks`: it
-and what the steps of its simplification that keep its failures make of it. -/
+and what the steps of its simplification that keep its failures make of it, without and with the
+guards of its lambdas. -/
 def fnBodies (R : Inox.Joined.InputRead) (S : LSig) (ps : List Id) (ks : List LK) (b : Expr) : List Expr :=
-  [b, Inox.Joined.bodySimp R.funs R.ctors R.sorts true ⟨S.kinds, S.dtargs⟩ R.simps ps ks b]
+  [b, Inox.Joined.bodySimp R.funs R.ctors R.sorts true ⟨S.kinds, S.dtargs⟩ R.simps ps ks b,
+    Inox.Joined.bodySimpG R.funs R.ctors R.sorts true ⟨S.kinds, S.dtargs⟩ R.simps ps ks b]
 
 /-- The body of a function has a value where one that stands for it has. -/
 theorem fnBodies_ok {O : Oracle} (hO : O.Sound) {R : Inox.Joined.InputRead} {S : LSig}
     (hK : ∀ c s tps ks, S.kinds c tps = some (s, ks) →
       S.dtargs s = tps ∧ ∃ fs, CtorIn c fs R.program)
     {ps : List Id} {ks : List LK} {b b1 : Expr} (h : b1 ∈ fnBodies R S ps ks b)
-    {Cd : Id → Value → Prop} {vs : List Value} (hH : Has S.kinds Cd (.tuple ks) (.TupleV vs))
+    {Cd : Vals} {vs : List Value} (hH : Has S.kinds Cd (.tuple ks) (.TupleV vs))
     {bs : List Binding} (hbs : bind_all ps vs = .Ok bs) {tys : List TypeBinding}
     (hv : HasVal noGraph O R.program (.Env tys bs) b1) :
     HasVal noGraph O R.program (.Env tys bs) b := by
+  have hF : ∀ n, ∀ f ∈ Inox.Joined.kindFacts ⟨S.kinds, S.dtargs⟩ ps ks ++
+      (Inox.Steps.Exact.boolFns R.funs).map Inox.Simplified.Fact.boolFn,
+      f.Holds O R.program n (.Env tys bs) := fun n f hf => (List.mem_append.mp hf).elim
+    (Inox.Joined.kindFacts_hold (K := ⟨S.kinds, S.dtargs⟩) hK hH hbs n f)
+    (Inox.Steps.Exact.boolFns_hold n _ f)
   rcases List.mem_cons.mp h with rfl | h
   · exact hv
+  rcases List.mem_cons.mp h with rfl | h
+  · revert hv
+    unfold Inox.Joined.bodySimp
+    split
+    · next steps _ =>
+      rintro ⟨n, v, hv⟩
+      refine ⟨n, v, ?_⟩
+      rw [← hv]
+      exact (Inox.Joined.bodySteps_keeps (part := true) hO Inox.FLocal.asmC_local
+        ⟨_, _, _, _, rfl⟩ steps b).2 rfl n _ (hF n)
+    · exact id
   cases List.mem_singleton.mp h
   revert hv
-  unfold Inox.Joined.bodySimp
+  unfold Inox.Joined.bodySimpG
   split
   · next steps _ =>
     rintro ⟨n, v, hv⟩
     refine ⟨n, v, ?_⟩
     rw [← hv]
-    exact (Inox.Joined.bodySteps_keeps (part := true) hO Inox.FLocal.asmC_local
-      ⟨_, _, _, _, rfl⟩ steps b).2 rfl n _ fun f hf => (List.mem_append.mp hf).elim
-        (Inox.Joined.kindFacts_hold (K := ⟨S.kinds, S.dtargs⟩) hK hH hbs n f) (Inox.Steps.Exact.boolFns_hold n _ f)
+    exact (Inox.Joined.bodyStepsG_keeps (part := true) hO Inox.FLocal.asmC_local
+      ⟨_, _, _, _, rfl⟩ steps b).2 rfl n _ (hF n)
   · exact id
 
 /-- Whether the function `p.2.2` of the query has a value only where the function `p.1` of the input
@@ -670,7 +687,7 @@ theorem reflFix_ok {R : Inox.Joined.InputRead} {S : LSig} {F' : Id → Option (L
     · next hl => rw [ite_eq_right hl]; exact reflFix_ok p h
 
 section Sound
-variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes} {Cd : Id → Value → Prop}
+variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes} {Cd : Vals}
   {CT : DCodes} {F' : Id → Option (List Id × Expr)}
 
 theorem feval_list_cons {n : Int} {env : Env} {e : Expr} {es : List Expr} {vs : List Value}
@@ -688,8 +705,8 @@ theorem feval_list_cons {n : Int} {env : Env} {e : Expr} {es : List Expr} {vs : 
 
 /-- The value of a call of an uninterpreted function stays with more fuel. -/
 theorem unintEvalAt_mono (hO : O.Sound) {n m : Int} (h : n ≤ m) {f : Id} {θ : List Ty}
-    {vs : List Value} {v : Value} (hv : unintEvalAt O Ps n f θ vs = .Ok v) :
-    unintEvalAt O Ps m f θ vs = .Ok v := by
+    {vs : List Value} {v : Value} (hv : unintEvalAt Gs O Ps n f θ vs = .Ok v) :
+    unintEvalAt Gs O Ps m f θ vs = .Ok v := by
   unfold unintEvalAt at hv ⊢
   split at hv
   · cases hv
@@ -716,14 +733,14 @@ theorem val_uniq (hO : O.Sound) {env : Env} {a : Expr} {n m : Int} {v w : Value}
   cases h2
   rfl
 
-variable (hO : O.Sound) (hsim : OpSim G O P Ps S C Cd CT)
+variable (hO : O.Sound) (hsim : OpSim Gs G O P Ps S C Cd CT)
 
 include hO hsim in
 /-- An expression and its lowering, where both have values, have values that relate. -/
 theorem low_rel {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (hl : lowersCheck S 1000 Γ e e' k = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : TyOk O S.tenv env)
-    {n m : Int} {v v' : Value} (h : feval noGraph O Ps n env e = .Ok v)
+    {n m : Int} {v v' : Value} (h : feval Gs O Ps n env e = .Ok v)
     (h' : feval G O P m env' e' = .Ok v') : Has S.kinds Cd k v ∧ VK S.cmap C k v v' CT := by
   obtain ⟨hk, w, hw, B', hB'⟩ := hsim.low (Θ := S.tenv) ((lowers_sound _ _).1 _ _ _ _ hl) hE ht n v h
   cases val_uniq hO (hB' B' le_rfl) h'
@@ -734,7 +751,7 @@ include hO hsim in
 theorem low_prim {Γ : Id → Option (Expr × LK)} {e e' : Expr}
     (hl : lowersCheck S 1000 Γ e e' .prim = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : TyOk O S.tenv env)
-    {n m : Int} {v v' : Value} (h : feval noGraph O Ps n env e = .Ok v)
+    {n m : Int} {v v' : Value} (h : feval Gs O Ps n env e = .Ok v)
     (h' : feval G O P m env' e' = .Ok v') : v' = v ∧ IsPrim v = true := by
   obtain ⟨hk, hw⟩ := low_rel hO hsim hl hE ht h h'
   have hp := has_primLike rfl hk
@@ -745,7 +762,7 @@ include hO hsim in
 theorem low_int {Γ : Id → Option (Expr × LK)} {e e' : Expr}
     (hl : lowersCheck S 1000 Γ e e' .int = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : TyOk O S.tenv env)
-    {n m : Int} {v v' : Value} (h : feval noGraph O Ps n env e = .Ok v)
+    {n m : Int} {v v' : Value} (h : feval Gs O Ps n env e = .Ok v)
     (h' : feval G O P m env' e' = .Ok v') : ∃ i, v = .IntV i := by
   obtain ⟨hk, -⟩ := low_rel hO hsim hl hE ht h h'
   cases hk
@@ -762,9 +779,9 @@ theorem dropUnit_val {n : Int} {env : Env} {b : Expr} (h : HasValAt G O P n env 
 
 theorem list_vals (hO : O.Sound) {n : Int} {env env' : Env} : ∀ {es es' : List Expr},
     es.length = es'.length →
-    (∀ p ∈ es.zip es', HasValAt G O P n env' p.2 → HasVal noGraph O Ps env p.1) →
+    (∀ p ∈ es.zip es', HasValAt G O P n env' p.2 → HasVal Gs O Ps env p.1) →
     ∀ {vs' : List Value}, feval_list G O P n env' es' = .Ok vs' →
-    ∃ m vs, feval_list noGraph O Ps m env es = .Ok vs ∧ vs.length = es.length
+    ∃ m vs, feval_list Gs O Ps m env es = .Ok vs ∧ vs.length = es.length
   | [], [], _, _, _, _ => ⟨0, [], by rw [feval_listA], rfl⟩
   | [], _ :: _, hl, _, _, _ => by simp at hl
   | _ :: _, [], hl, _, _, _ => by simp at hl
@@ -796,8 +813,8 @@ theorem opB_sound {Γ : Id → Option (Expr × LK)}
     {re : (Id → Option (Expr × LK)) → Expr → Expr → Bool} {e e' : Expr}
     (h : opB Ps S Γ re e e' = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : TyOk O S.tenv env)
-    {m : Int} (hre : ∀ a a', re Γ a a' = true → HasValAt G O P m env' a' → HasVal noGraph O Ps env a)
-    (hv : HasValAt G O P m env' e') : HasVal noGraph O Ps env e := by
+    {m : Int} (hre : ∀ a a', re Γ a a' = true → HasValAt G O P m env' a' → HasVal Gs O Ps env a)
+    (hv : HasValAt G O P m env' e') : HasVal Gs O Ps env e := by
   obtain ⟨v, hv⟩ := hv
   unfold opB at h
   split at h
@@ -813,7 +830,7 @@ theorem opB_sound {Γ : Id → Option (Expr × LK)}
   simp only [Bool.and_eq_true, List.any_eq_true] at h
   obtain ⟨⟨hh, hN⟩, k, -, hl⟩ := h
   -- the subexpressions of the operands have values that relate to those of what they are lowered to
-  have hM : ∀ p ∈ M, ∃ n w, feval noGraph O Ps n env p.1 = .Ok w ∧ Has S.kinds Cd p.2.2 w ∧
+  have hM : ∀ p ∈ M, ∃ n w, feval Gs O Ps n env p.1 = .Ok w ∧ Has S.kinds Cd p.2.2 w ∧
       ∃ w', VK S.cmap C p.2.2 w w' CT ∧ ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' p.2.1 = .Ok w' := by
     intro p hp
     subst hMd
@@ -832,7 +849,7 @@ theorem opB_sound {Γ : Id → Option (Expr × LK)}
     exact ⟨n, w, hw, hsim.low (Θ := S.tenv) ((lowers_sound _ _).1 _ _ _ _ hc.1) hE ht n w hw⟩
   -- with one bound of the fuel
   obtain ⟨N, vs, hvs, hvs'⟩ : ∃ (N : Int) (vs : List Value),
-      List.Forall₂ (fun p w => ∀ n, N ≤ n → feval noGraph O Ps n env p.1 = .Ok w) M vs ∧
+      List.Forall₂ (fun p w => ∀ n, N ≤ n → feval Gs O Ps n env p.1 = .Ok w) M vs ∧
       List.Forall₂ (fun p w => Has S.kinds Cd p.2.2 w ∧ ∃ w', VK S.cmap C p.2.2 w w' CT ∧
         ∀ f, N ≤ f → feval G O P f env' p.2.1 = .Ok w') M vs := by
     clear he1 hl hMd
@@ -852,9 +869,9 @@ theorem opB_sound {Γ : Id → Option (Expr × LK)}
       (Q := fun p w => Has S.kinds Cd p.2 w ∧ ∃ w', VK S.cmap C p.2 w w' CT ∧
         ∀ f, N ≤ f → feval G O P f env' p.1 = .Ok w') hvs' hx
     ⟨w, hw, hk, w', hr, hf⟩
-  have ha : feval noGraph O Ps N env e = fevalA noAsm noGraph O Ps N _ e1 :=
+  have ha : feval Gs O Ps N env e = fevalA noAsm Gs O Ps N _ e1 :=
     Inox.Halts.absE_alike (A' := noAsm) (hvs.imp fun _ _ h => h N (Int.le_refl _)) _ he1
-  cases hr : fevalA noAsm noGraph O Ps N (.Env (env_types env) (Inox.Halts.slotVals 0 vs)) e1 with
+  cases hr : fevalA noAsm Gs O Ps N (.Env (env_types env) (Inox.Halts.slotVals 0 vs)) e1 with
   | Ok w => exact ⟨N, w, by rw [ha, hr]⟩
   | OutOfFuel => exact absurd hr (Inox.Halts.haltB_sound hO hh _ _)
   | Stuck =>
@@ -868,11 +885,11 @@ end Sound
 
 section Sound
 variable {G : Graph} {O : Oracle} {P : Program} {R : Inox.Joined.InputRead} {S : LSig} {C : Codes}
-  {Cd : Id → Value → Prop} {CT : DCodes} {F' : Id → Option (List Id × Expr)}
-variable (hO : O.Sound) (hsim : OpSim G O P R.program S C Cd CT)
+  {Cd : Vals} {CT : DCodes} {F' : Id → Option (List Id × Expr)}
+variable (hO : O.Sound) (hsim : OpSim noGraph G O P R.program S C Cd CT)
   (hKd : ∀ c s tps ks, S.kinds c tps = some (s, ks) →
     S.dtargs s = tps ∧ ∃ fs, CtorIn c fs R.program)
-  (hF' : Defines G P F') (hA : AppRefl G O R.program S C Cd CT)
+  (hF' : Defines G P F') (hA : AppRefl noGraph G O R.program S C Cd CT)
 
 include hO hsim hKd hF' hA in
 /-- **An expression that `reflIn` accepts has a value wherever the one it is lowered to does.** -/
@@ -885,17 +902,17 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T R S F' p = tru
   induction N using Nat.strongRecOn with
   | ind N ihN =>
   intro m hm S' hS' n
-  have hsim : OpSim G O P R.program S' C Cd CT := by obtain ⟨Θ, rfl⟩ := hS'; exact hsim.at Θ
+  have hsim : OpSim noGraph G O P R.program S' C Cd CT := by obtain ⟨Θ, rfl⟩ := hS'; exact hsim.at Θ
   have hKd : ∀ c s tps ks, S'.kinds c tps = some (s, ks) →
       S'.dtargs s = tps ∧ ∃ fs, CtorIn c fs R.program := by obtain ⟨Θ, rfl⟩ := hS'; exact hKd
-  have hA : AppRefl G O R.program S' C Cd CT := by obtain ⟨Θ, rfl⟩ := hS'; exact hA
+  have hA : AppRefl noGraph G O R.program S' C Cd CT := by obtain ⟨Θ, rfl⟩ := hS'; exact hA
   have hT : ∀ p ∈ T, funReflB T R S' F' p = true := by obtain ⟨Θ, rfl⟩ := hS'; exact hT
   induction n with
   | zero => intro _ _ _ h; exact Bool.noConfusion (show false = true from h)
   | succ n ih =>
   intro Γ e e' h B env env' hE ht hv
   have tot : ∀ {a : Expr}, totalB 1000 Γ a .any = true → HasVal noGraph O R.program env a := fun ha =>
-    let ⟨v, hv, _⟩ := total_ok (envOk_all hE).has (totalB_sound ha) 0
+    let ⟨v, hv, _⟩ := total_ok hO (envOk_all hE).has (totalB_sound ha) 0
     ⟨0, v, hv⟩
   -- two integer operands
   have ints : ∀ {a b a' b' : Expr}, reflIn T R S' F' n Γ a a' = true →
@@ -1354,10 +1371,10 @@ open Inox.Semantics Inox.Lowered Inox.Bridge
 /-- **The graph of the link answers the codes of function values only where their applications have
 values**, whatever the types of the arguments and of the captured values (`AppsBoth`). -/
 theorem appRefl_of_apps {O : Oracle} (hO : O.Sound) {G : Graph} {Ps : Program} (hD : Decides O Ps)
-    {S : LSig} {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
+    {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
     (hclo : ∀ g w, Cd g w → ∃ ps b e, w = .ClosureV ps b e)
     (hA : ∀ h ks k, S.apps h = some (ks, k) → AppsBoth G O Ps S.cmap S.kinds C Cd CT h ks k) :
-    AppRefl G O Ps S C Cd CT := by
+    AppRefl noGraph G O Ps S C Cd CT := by
   intro g ks k hg w hw w' hww vs vs' hH hV
   obtain ⟨ps, b, e, rfl⟩ := hclo g w hw
   obtain ⟨j, B, rfl, hj, hB⟩ := hww ps b e rfl

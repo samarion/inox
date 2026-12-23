@@ -2,6 +2,7 @@
 import Inox.FEval
 import Inox.FMono
 import Inox.Truth
+import Inox.ClosedTyping
 
 /-!
 # Predicates whose evaluation never runs out of fuel
@@ -148,9 +149,9 @@ def tk (asm : Bool) (fk : GFK) (Γ : List (Id × SK)) : Expr → Option (SK × N
   | .Plus a b => tkII (tk asm fk Γ a) (tk asm fk Γ b) .int
   | .Minus a b => tkII (tk asm fk Γ a) (tk asm fk Γ b) .int
   | .Times a b => tkII (tk asm fk Γ a) (tk asm fk Γ b) .int
-  | .FunctionInvocation f _ args =>
+  | .FunctionInvocation f tps args =>
     match fk.lookup f, tkL asm fk Γ args with
-    | some (ks, k, d), some (ks', na) => if ks = ks' then some (k, max d na) else none
+    | some (ks, k, d), some (ks', na) => if ks = ks' ∧ Inox.Local.tysClosed tps = true then some (k, max d na) else none
     | _, _ => none
   | _ => none
 
@@ -515,8 +516,10 @@ theorem tk_go (hO : O.Sound) (hG : ∀ f x, fk.lookup f = some x → G f = none)
   case FunctionInvocation f tps args =>
     rcases hl : fk.lookup f with _ | ⟨ks, k0, d⟩ <;> rcases hx : tkL asm fk Γ args with _ | ⟨ks', na⟩ <;>
       simp only [tk, hl, hx] at h <;> try contradiction
-    have hk : ks = ks' := Classical.byContradiction fun hk => by rw [ite_eq_right hk] at h; cases h
+    have hk : ks = ks' ∧ Inox.Local.tysClosed tps = true :=
+      Classical.byContradiction fun hk => by rw [ite_eq_right hk] at h; cases h
     rw [ite_eq_left hk] at h
+    obtain ⟨hk, -⟩ := hk
     subst hk
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h

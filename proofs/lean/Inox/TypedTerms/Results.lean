@@ -123,7 +123,7 @@ def argAlts (c : BuildSig) (tot : Bool) (kindTo : KindTo) (known : List TRef) (t
 
 /-- What `kindTo` says of the values of a type. -/
 def KindToOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
-    (N : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) (kindTo : KindTo) : Prop :=
+    (N : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (kindTo : KindTo) : Prop :=
   ∀ tenv T k0 k, kindTo tenv T k0 k = true → ∀ bs v w, O.has_type Ps (.Env tenv bs) v T = true →
     VK K C k0 v w CT → Has N Cd k v ∧ VK K C k v w CT
 
@@ -139,12 +139,12 @@ variable [FunTyping] [FunCodes]
 variable {c : BuildSig} {O : Oracle} (hO : O.Sound) {is : List Interpretation}
   {fe : FunctionEquality} {ft : FunctionTypes}
   (hTW : O.TypingWF (.Program c.funs c.ctors c.sorts is fe ft)) {C : Codes} {CT : DCodes} {M : SmtModel}
-  {N : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+  {N : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
 
 theorem buildX_ok (hO : O.Sound) (hTW : O.TypingWF (.Program c.funs c.ctors c.sorts is fe ft))
-    (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
+    (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data) (hrp : C.Plain)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     (hbl : BoolsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.bools) (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
     (hkey : KeyOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C c.key) (hup : UpOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT c.up)
     (hvals : ValsOk c.data M c.vals)
@@ -167,8 +167,8 @@ theorem buildX_ok (hO : O.Sound) (hTW : O.TypingWF (.Program c.funs c.ctors c.so
     rcases List.mem_append.mp hL0 with hL | hL0
     · exact hext _ ih _ _ _ _ _ _ _ _ _ hc hz hL
     rcases List.mem_append.mp hL0 with hL | hL
-    · exact symAlts_ok hO hTW hD hG hle hcmp hup hsy hcalls hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hbl hcmp hkey hup hvals hG hle hcst hcalls ih _ _ _ _ _ _ _ _ _
+    · exact symAlts_ok hO hTW hrp hD hG hle hcmp hup hsy hcalls hz hL
+    · exact buildStep_ok hO hTW hty hwf hD hrp hfk hpr hbl hcmp hkey hup hvals hG hle hcst hcalls ih _ _ _ _ _ _ _ _ _
         hc hz hL
 
 include hTW in
@@ -195,10 +195,10 @@ include hO hTW
 
 /-- One of the conditions of `refNegs` holds, or the predicate does. -/
 theorem refNegs_ok
-    (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true) (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true) (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     (hbl : BoolsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.bools)
     (hap : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps) {tot : Bool}
-    (htot : tot = true → ft = .TotalFunctions ∧ HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft)) {tenv : List TypeBinding}
+    (htot : tot = true → ft = .TotalFunctions ∧ HoldsEval noGraph O (.Program c.funs c.ctors c.sorts is fe ft)) {tenv : List TypeBinding}
     {ctx : List CVar} {bs : List Binding} {y : Id} {k : LK} {U A : Ty} {u : SmtTerm} {v : Value}
     (hc : CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv (⟨y, k, U, A, u⟩ :: ctx) (.Binding y v :: bs))
     {p : Expr} {G : List SmtTerm} (hG : G ∈ refNegs c tot tenv (⟨y, k, U, A, u⟩ :: ctx) y U p) :
@@ -226,11 +226,11 @@ theorem refNegs_ok
 /-- One of the conditions of `knownWays` holds, or the term holds a value of the type. -/
 theorem knownWays_ok
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     (hbl : BoolsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.bools)
     (hap : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps) {tot : Bool}
     (htot : tot = true → ft = .TotalFunctions ∧
-      HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
+      HoldsEval noGraph O (.Program c.funs c.ctors c.sorts is fe ft))
     {known : List TRef}
     (hk : ∀ r ∈ known, RefHold c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M r)
     {tenv : List TypeBinding} {ctx : List CVar} {bs : List Binding}
@@ -302,10 +302,10 @@ theorem knownWays_ok
 
 /-- `partWays` is sound at every step. -/
 theorem partWays_ok
-    (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true) (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true) (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     (hbl : BoolsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.bools)
     (hap : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps) {tot : Bool}
-    (htot : tot = true → ft = .TotalFunctions ∧ HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft)) {kindTo : KindTo}
+    (htot : tot = true → ft = .TotalFunctions ∧ HoldsEval noGraph O (.Program c.funs c.ctors c.sorts is fe ft)) {kindTo : KindTo}
     (hkt : KindToOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT N Cd kindTo) {known : List TRef}
     (hk : ∀ r ∈ known, RefHold c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M r) {rec : Alts}
     (hrec : RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M rec) :
@@ -345,11 +345,11 @@ theorem partWays_ok
 
 theorem argWays_ok
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     (hbl : BoolsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.bools)
     (hap : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps) {tot : Bool}
     (htot : tot = true → ft = .TotalFunctions ∧
-      HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
+      HoldsEval noGraph O (.Program c.funs c.ctors c.sorts is fe ft))
     (hb : BuildXOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT M)
     {kindTo : KindTo}
     (hkt : KindToOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT N Cd kindTo)
@@ -374,11 +374,11 @@ theorem argWays_ok
 parameters, to which the context binds these. -/
 theorem argAlts_ok
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     (hbl : BoolsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.bools)
     (hap : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps) {tot : Bool}
     (htot : tot = true → ft = .TotalFunctions ∧
-      HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
+      HoldsEval noGraph O (.Program c.funs c.ctors c.sorts is fe ft))
     (hb : BuildXOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT M)
     {kindTo : KindTo}
     (hkt : KindToOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT N Cd kindTo) {known : List TRef}

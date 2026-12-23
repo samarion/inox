@@ -313,6 +313,27 @@ theorem depTy_field {R : InputRead} {n : Nat} {a : Expr} {sel : Id} {T : Ty}
     exact ⟨rfl, hcU, Ta, δa, s, tps, ha, hs, by rw [← hs]; exact hc, hU'⟩
   · cases h
 
+/-- What has a type of `depTy` is a path of the variables of the input. -/
+theorem depTy_pathOn {R : InputRead} : ∀ n p T δ, depTy R n p = some (T, δ) →
+    pathOn (R.vars.map Prod.fst) p = true
+  | 0, _, _, _, h => by simp [depTy] at h
+  | n + 1, p, T, δ, h => by
+    cases p with
+    | Variable x =>
+      simp only [depTy] at h
+      obtain ⟨T0, hx, -⟩ := Option.map_eq_some_iff.mp h
+      simp only [pathOn, List.contains_iff_mem]
+      exact List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hx, rfl⟩
+    | TupleSelect a i =>
+      obtain ⟨-, Ta, δa, ts, ha, -⟩ := depTy_tuple h
+      simp only [pathOn]
+      exact depTy_pathOn n a _ _ ha
+    | ADTSelector a sel =>
+      obtain ⟨-, -, Ta, δa, s, tps, ha, -⟩ := depTy_field h
+      simp only [pathOn]
+      exact depTy_pathOn n a _ _ ha
+    | _ => simp [depTy] at h
+
 /-- What `pathTy` says. -/
 theorem pathTy_some {R : InputRead} {n : Nat} {p : Expr} {T : Ty} (h : pathTy R n p = some T) :
     closedIn 100 [] T = true ∧ ∃ δ, depTy R n p = some (T, δ) := by
@@ -398,6 +419,117 @@ theorem pathTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   obtain ⟨v, hv, hvT⟩ := depTy_eval hO hTW hV n p T δ hd
   exact ⟨hc, v, hv, has_type_closed hO hTW hc hvT⟩
 
+/-- A path of the variables `xs` has one value where these have the same values. -/
+theorem pathOn_eval {O : Oracle} {P : Program} {xs : List Id} {A : Asm} {G : Graph} {fuel : Int}
+    {ts : List TypeBinding} {bs bs' : List Binding}
+    (h : ∀ x ∈ xs, lookup_var bs' x = lookup_var bs x) :
+    ∀ e, pathOn xs e = true → fevalA A G O P fuel (.Env ts bs') e = fevalA A G O P fuel (.Env ts bs) e
+  | .Variable x, he => by
+    simp only [fevalA, env_vars]
+    exact h x (by simpa [pathOn] using he)
+  | .TupleSelect a i, he => by
+    simp only [fevalA, pathOn_eval h a (by simpa only [pathOn] using he)]
+  | .ADTSelector a s, he => by
+    simp only [fevalA, pathOn_eval h a (by simpa only [pathOn] using he)]
+
+theorem inVal_congr {O : Oracle} {R : InputRead} {bs bs' : List Binding} {e : Expr}
+    (h : ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs') e =
+      fevalA A G O R.program fuel (.Env [] bs) e) : inVal O R bs' e = inVal O R bs e := by
+  have hP : (fun v => ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs') e = .Ok v) =
+      fun v => ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v :=
+    funext fun v => by simp only [h]
+  classical
+  exact congrArg (fun P : Value → Prop =>
+    if h : ∃ v, P v then Classical.choose h else Value.UnitV) hP
+
+theorem lookup_app_ok {vs ws : List Binding} {x : Id} {v : Value} :
+    lookup_var vs x = .Ok v → lookup_var (vs ++ ws) x = .Ok v := by
+  induction vs with
+  | nil => intro h; cases h
+  | cons b vs ih =>
+    obtain ⟨y, w⟩ := b
+    intro h
+    simp only [List.cons_append, lookup_var] at h ⊢
+    split
+    · next hx => rw [dite_eq_left hx] at h; exact h
+    · next hx => rw [dite_eq_right hx] at h; exact ih h
+
+/-- The variables that `depsScoped` allows a type to mention have the same values where more
+variables are bound after those of the input. -/
+theorem depEnv_append {O : Oracle} {R : InputRead} {bs W : List Binding} {T : Ty}
+    {δ : List (Id × Expr)} (hs : depsScoped R T δ = true)
+    (hb : ∀ x ∈ R.vars.map Prod.fst, ∃ v, lookup_var bs x = .Ok v) :
+    ∀ z ∈ fvT T, lookup_var (depEnv O R (bs ++ W) δ) z = lookup_var (depEnv O R bs δ) z := by
+  simp only [depsScoped, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem,
+    List.mem_append] at hs
+  obtain ⟨hδ, hT⟩ := hs
+  have hv : ∀ x ∈ R.vars.map Prod.fst, lookup_var (bs ++ W) x = lookup_var bs x := fun x hx => by
+    obtain ⟨v, hv⟩ := hb x hx
+    rw [hv, lookup_app_ok hv]
+  have key : ∀ δ' : List (Id × Expr), (∀ d ∈ δ', pathOn (R.vars.map Prod.fst) d.2 = true) →
+      ∀ z, z ∈ δ'.map Prod.fst ∨ z ∈ R.vars.map Prod.fst →
+        lookup_var (depEnv O R (bs ++ W) δ') z = lookup_var (depEnv O R bs δ') z := by
+    intro δ'
+    induction δ' with
+    | nil => intro _ z hz; exact hv z (hz.elim (fun h => by cases h) id)
+    | cons d δ' ih =>
+      intro hd z hz
+      have he : inVal O R (bs ++ W) d.2 = inVal O R bs d.2 :=
+        inVal_congr fun A G fuel => pathOn_eval hv _ (hd d (.head _))
+      simp only [depEnv, List.map_cons, List.cons_append, lookup_var, he]
+      split
+      · rfl
+      · next hne =>
+        refine ih (fun d' hd' => hd d' (.tail _ hd')) z (hz.imp_left fun h => ?_)
+        rcases List.mem_cons.mp h with h | h
+        · exact absurd h hne
+        · exact h
+  exact fun z hz => key δ hδ z (hT z hz)
+
+/-- The variables of `depEnv` that `δ` doesn't bind have the values `bs`. -/
+theorem lookup_depEnv {O : Oracle} {R : InputRead} {bs : List Binding} {x : Id} :
+    ∀ {δ : List (Id × Expr)}, (∀ d ∈ δ, d.1 ≠ x) →
+      lookup_var (depEnv O R bs δ) x = lookup_var bs x
+  | [], _ => rfl
+  | d :: δ, h => by
+    simp only [depEnv, List.map_cons, List.cons_append, lookup_var]
+    rw [dite_eq_right (fun he => h d List.mem_cons_self he.symm)]
+    exact lookup_depEnv fun d hd => h d (List.mem_cons_of_mem _ hd)
+
+theorem depsOn_lookup {O : Oracle} {R : InputRead} {bs : List Binding} {δ : List (Id × Expr)}
+    (h : depsOn R δ = true) : ∀ x ∈ R.vars.map Prod.fst,
+      lookup_var (depEnv O R bs δ) x = lookup_var bs x := fun x hx =>
+  lookup_depEnv fun d hd he => by
+    have := List.all_eq_true.mp h d hd
+    simp only [Bool.and_eq_true, Bool.not_eq_true', he] at this
+    rw [List.contains_iff_mem.mpr hx] at this
+    exact absurd this.1.1 (by simp)
+
+/-- An expression over the variables of `δ` (`depsOn`) has the value of the expression with their
+paths in their place (`depSubst`). -/
+theorem depSubst_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {bs : List Binding}
+    (hV : ∀ x T0, R.vars.lookup x = some T0 →
+      ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] bs) v (R.tyOf x T0) = true)
+    {fuel : Int} : ∀ (δ : List (Id × Expr)) (e e' : Expr), depsOn R δ = true →
+      depSubst δ e = some e' →
+      feval noGraph O R.program fuel (.Env [] (depEnv O R bs δ)) e =
+        feval noGraph O R.program fuel (.Env [] bs) e'
+  | [], e, e', _, h => by
+    simp only [depSubst, Option.some.injEq] at h
+    subst h; rfl
+  | (x, p) :: δ, e, e', hd, h => by
+    obtain ⟨e1, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+    simp only [depsOn, List.all_cons, Bool.and_eq_true] at hd
+    obtain ⟨⟨⟨-, hp⟩, ht⟩, hδ⟩ := hd
+    obtain ⟨⟨T, δ'⟩, hT⟩ := Option.isSome_iff_exists.mp ht
+    obtain ⟨v, hv, -⟩ := depTy_eval hO hTW hV 1000 p T δ' hT
+    rw [← depSubst_eval hO hTW hV δ e1 e' (by simpa only [depsOn] using hδ) h2]
+    refine Inox.Simplified.subst_eval (env := .Env [] (depEnv O R bs δ)) (vw := inVal O R bs p)
+      ?_ _ _ _ h1
+    rw [pathOn_eval (depsOn_lookup (by simpa only [depsOn] using hδ)) p hp, inVal_eq hv]
+    exact hv _ _ _
+
 /-- The refinements of the types of the paths of the input (`pathTypings`) hold, with enough fuel,
 where the variables of the input have values of their types. -/
 theorem pathTypings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
@@ -410,17 +542,21 @@ theorem pathTypings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
   simp only [pathTypings, List.mem_flatMap] at he
   obtain ⟨⟨x, T0⟩, -, p, -, he⟩ := he
   split at he
-  · next T hT =>
+  · next T δ hT =>
     split at he
     · next hall =>
       obtain ⟨r, hr, hs⟩ := List.mem_filterMap.mp he
-      simp only [List.all_eq_true] at hall
-      obtain ⟨hc, v, hv, hvT⟩ := pathTy_eval hO hTW hV 1000 p T hT
-      obtain ⟨-, f0, w, hf0, hw⟩ := refs_spec hO hTW hRH 100 T (has_type_open (E := bs) hTW hc hvT) r hr
+      simp only [List.all_eq_true, Bool.and_eq_true] at hall
+      obtain ⟨⟨hp, hδ⟩, hall⟩ := hall
+      obtain ⟨e1, hs, hs'⟩ := Option.bind_eq_some_iff.mp hs
+      obtain ⟨v, hv, hvT⟩ := depTy_eval hO hTW hV 1000 p T δ hT
+      obtain ⟨-, f0, w, hf0, hw⟩ := refs_spec hO hTW (refsOn_noGraph (fn := false) hO hTW hRH) 100 T hvT
+        (ok := fun _ => true) (fun _ _ => rfl) r hr
       obtain rfl := holds_bool
         (boolExpr_eval hO (hall r hr) (Inox.Truth.feval_sound_guarded hO hTW hf0)) hw
       refine ⟨f0, fun m hm => ?_⟩
-      rw [← Inox.Simplified.subst_eval (hv _ _ m) _ _ _ hs]
+      rw [← depSubst_eval hO hTW hV δ e1 e hδ hs', ← Inox.Simplified.subst_eval
+        ((pathOn_eval (depsOn_lookup hδ) p hp).trans (hv _ _ m)) _ _ _ hs]
       exact (Inox.FMono.feval_mono_all hO hm _ _).ok hf0
     · simp at he
   · simp at he
@@ -438,8 +574,8 @@ theorem pathLowers_spec {L : Link} {S : LSig} {Γ : Id → Option (Expr × LK)} 
   · cases h
 
 /-- The values that the kind of a typing symbol relates (`symKind`), at one of the kinds like it. -/
-theorem vk_of_symKind {K : CMap} {C : Codes} {a b : LK} (h : symKind a b = true)
-    {v v' : Value} (hv : VK K C b v v') : ∃ a', a.like a' = true ∧ VK K C a' v v' := by
+theorem vk_of_symKind {K : CMap} {C : Codes} {CT : DCodes} {a b : LK} (h : symKind a b = true)
+    {v v' : Value} (hv : VK K C b v v' CT) : ∃ a', a.like a' = true ∧ VK K C a' v v' CT := by
   unfold symKind at h
   rw [Bool.or_eq_true] at h
   rcases h with h | h
@@ -472,15 +608,15 @@ theorem depsEq_eq : ∀ {a b : List (Id × Expr)}, depsEq a b = true → a = b
     rw [h.1.1, Inox.Lowered.exprEq_eq _ _ _ h.1.2, depsEq_eq h.2]
   | [], _ :: _, h | _ :: _, [], h => by simp [depsEq] at h
 
-/-- What `depTypedAsm` says: `e` is the lowering of a path of the input, of the type of the typing
-symbol `g`, which mentions the variables of `δ`. -/
-theorem depTypedAsm_spec {R : InputRead} {L : Link} {g : Id} {e : Expr}
-    (h : depTypedAsm R L g e = true) :
+/-- What `depTypedIn` says: `e` is the lowering of a path of the type of the typing symbol `g`, which
+mentions the variables of `δ`. -/
+theorem depTypedIn_spec {R : InputRead} {ok : Ty → LK → Bool} {L : Link} {S : LSig}
+    {Γ : Id → Option (Expr × LK)} {g : Id} {e : Expr} (h : depTypedIn R ok L S Γ g e = true) :
     L.tys.find? (·.1 == g) = none ∧ ∃ g0 k T δ p k',
       L.tysD.find? (·.1 == g) = some (g0, k, T, δ) ∧ depTy R 1000 p = some (T, δ) ∧
-      Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) p = some (e, k') ∧
-      symKind k k' = true ∧ L.fnKindOk R T k' = true := by
-  unfold depTypedAsm at h
+      Inox.Lowered.lower S L.lamCode 1000 Γ p = some (e, k') ∧ symKind k k' = true ∧
+      ok T k' = true := by
+  unfold depTypedIn at h
   simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
   obtain ⟨h0, h⟩ := h
   split at h
@@ -495,13 +631,28 @@ theorem depTypedAsm_spec {R : InputRead} {L : Link} {g : Id} {e : Expr}
     exact ⟨h0, g0, k, _, _, p, k', hf, hT', hl, hk.1, hk.2⟩
   · cases h
 
+/-- What `depTypedAsm` says: `e` is the lowering of a path of the input, of the type of the typing
+symbol `g`, which mentions variables of the input and those of `δ`. -/
+theorem depTypedAsm_spec {R : InputRead} {L : Link} {g : Id} {e : Expr}
+    (h : depTypedAsm R L g e = true) :
+    L.tys.find? (·.1 == g) = none ∧ ∃ g0 k T δ p k',
+      L.tysD.find? (·.1 == g) = some (g0, k, T, δ) ∧ depTy R 1000 p = some (T, δ) ∧
+      Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) p = some (e, k') ∧
+      symKind k k' = true ∧ L.fnKindOk R T k' = true ∧ depsScoped R T δ = true := by
+  unfold depTypedAsm at h
+  rw [Bool.and_eq_true] at h
+  obtain ⟨h0, g0, k, T, δ, p, k', hf, h1, h2, h3, h4⟩ := depTypedIn_spec h.2
+  exact ⟨h0, g0, k, T, δ, p, k', hf, h1, h2, h3, h4, by simpa [hf] using h.1⟩
+
 /-- What `witTypedAsm` says. -/
 theorem witTypedAsm_spec {R : InputRead} {L : Link} {g : Id} {e : Expr}
     (h : witTypedAsm R L g e = true) :
     ∃ y T, (y, T) ∈ L.wkeys R ∧ adtWitOk R L y = true ∧ closedIn 100 [] T = true ∧
-      pathTypedIn (R.only y T) (L.fnKindOk R) L (L.sig R) (L.witCtx R y T) g e = true := by
+      (pathTypedIn (R.only y T) (L.fnKindOk R) L (L.sig R) (L.witCtx R y T) g e = true ∨
+        R.vars.lookup y = none ∧
+          depTypedIn (R.only y T) (L.fnKindOk R) L (L.sig R) (L.witCtx R y T) g e = true) := by
   obtain ⟨⟨y, T⟩, hm, h⟩ := List.any_eq_true.mp h
-  simp only [Bool.and_eq_true] at h
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Option.isNone_iff_eq_none] at h
   exact ⟨y, T, hm, h.1.1, h.1.2, h.2⟩
 
 theorem self_mem_condsOf {a : Expr} (h : ∀ es, a = .And es → False) : a ∈ condsOf a := by

@@ -19,6 +19,8 @@ open Inox.Extend Inox.TypedTerms Inox.Fresh
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
+variable [ByResults]
+
 /-- The types and the kinds of the keys of maps that the conclusions of typings read (`linkBuild`). -/
 def collKey (R : InputRead) (L : Link) : List TypeBinding → Ty → LK → Bool := fun tenv U k =>
   cmpTy false (cmpSorts false R.ctors R.sorts) cmpDepth tenv U && foK (L.sig R).eqSorts k
@@ -142,8 +144,8 @@ theorem colls_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M' := by
   obtain ⟨h1, h2⟩ := takeColls_spec (R := R) (r := r) (L := L) (names := witNames r) (ws := ws) (es := es)
   have hkey : KeyOk O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program)) (collKey R L) :=
-    linkBuild_key (r := r) (V := linkVals R r L []) hO hTW hK
-  obtain ⟨M', ⟨h3, h4, h7, h8⟩, h5, h6⟩ := choose_colls hO hTW hD hkey
+    linkBuild_key (r := r) (V := linkVals R r L []) hO hTW codesT_plain hK
+  obtain ⟨M', ⟨h3, h4, h7, h8⟩, h5, h6⟩ := choose_colls hO hTW hD codesT_plain hkey
     (CT := linkCT O (linkCd O R.program) R L)
     (Good := fun M => Agrees G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M ∧

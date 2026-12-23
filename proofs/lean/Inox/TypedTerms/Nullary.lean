@@ -122,7 +122,7 @@ variable [FunTyping] [FunCodes] {O : Oracle}
 theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {K : CMap} {C : Codes} {sI c' : Id}
-    (h : nullaryOf cs ss K sI c' = true) :
+    (hr0 : ∀ c, C.rep c [] [] = []) (h : nullaryOf cs ss K sI c' = true) :
     ∃ c, K c [] = some c' ∧ LTyped O (.Program fns cs ss is fe ft) K C (.Env [] []) .any
       (.ADTType sI []) (.ADTV c [] []) (.ADTV c' [] []) := by
   unfold nullaryOf at h
@@ -138,7 +138,7 @@ theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       refine ⟨c, hK.1, (has_type_adt hO hTW).mpr ⟨c, [], [], cn, [], s0, [], none, eqo, rfl, hc, hs,
         ?_, trivial, fun f hf => by cases hf⟩, ?_⟩
       · rw [hO.resolve_all]; rfl
-      · exact vk_any.mpr (.adt hK.1 .nil)
+      · exact vk_any.mpr (.adt hK.1 (by rw [hr0]; exact .nil))
     · cases h
   · cases h
 
@@ -146,7 +146,8 @@ theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 theorem nullaryRefs_hold {D : List Data} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
-    {ts : List SmtTerm} :
+    {ts : List SmtTerm}
+    (hr0 : ∀ c, C.rep c [] [] = []) :
     ∀ r ∈ nullaryRefs D cs ss K ts, RefHold D O (.Program fns cs ss is fe ft) K C CT M r := by
   intro r hr
   obtain ⟨t, -, hr⟩ := List.mem_flatMap.mp hr
@@ -166,9 +167,9 @@ theorem nullaryRefs_hold {D : List Data} (hO : O.Sound) {PW : Program} (hTW : O.
           · next hnul =>
             cases hr
             obtain ⟨cI, hcI, hv⟩ := typingOf_nullary hO hTW (fns := fns) (is := is)
-              (fe := fe) (ft := ft) (C := C) hnul
+              (fe := fe) (ft := ft) (C := C) hr0 hnul
             refine ⟨[], trivial, .ADTV cI [] [], .ADTV c' [] [], ?_, hasV_adt hfc (by simp), hv,
-              vk_any.mpr (.adt hcI .nil)⟩
+              vk_any.mpr (.adt hcI (by rw [hr0]; exact .nil))⟩
             show __smtx_model_eval M t = _
             rw [litVal_eval M _ hlit]
             simp only [trV, hfc, trVs]

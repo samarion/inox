@@ -61,7 +61,7 @@ theorem valMap_iff {cs : List Constructor} {ss : List ADTSort} {K V : Ty} :
 /-! ## The equality at first-order types -/
 
 section Main
-variable {O : Oracle} {P : Program} {n : Int}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int}
 
 theorem valTy_refine {cs : List Constructor} {ss : List ADTSort} {x : Id} {T : Ty} {p : Expr}
     (v : Value) : valTy cs ss (.RefinementType x T p) v = valTy cs ss T v := by
@@ -385,7 +385,7 @@ theorem classEq_cons {xs ys : List Value} {v v' : Value} (h : ClassEq xs ys)
   · exact h κ
 
 section FoSets
-variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {T : Ty}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {T : Ty}
   (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
 include hO hT
 
@@ -540,7 +540,7 @@ theorem canonD_map_iff {k t k' t' : Ty} {es fs : List MapEntry} {d e : Value} :
   · exact fun ⟨hd, h⟩ => ⟨hd, fun x _ => h _, fun y _ => (h _).symm⟩
 
 section FoMaps
-variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {K : Ty}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {K : Ty}
   (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
 include hO hK
 
@@ -671,7 +671,7 @@ theorem takeK_nil (κ : Int) (xs : List MapEntry) (d : Value) : ∀ (ks : List V
     rw [takeK, takeK_nil κ xs d (k' :: ks) (by simp)]; rfl
 
 section FoMerge
-variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {K : Ty}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {K : Ty}
   (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
 include hO hK
 
@@ -766,11 +766,11 @@ theorem canonD_head (l : List MapEntry) (d : Value) :
 /-! ## Related values of first-order types -/
 
 section
-variable {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
 
 mutual
 /-- At a first-order type, related values are the same for the equality. -/
-theorem tr_fo : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
+theorem tr_fo : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → canonD a = canonD b
   | _, _, _, _, .base _, _ => rfl
   | _, _, _, _, .tuple h, hT => by simp only [canonD]; rw [trl_fo h (by simpa only [foTy] using hT)]
@@ -799,19 +799,19 @@ theorem tr_fo : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
   | _, _, _, _, .bag (hsd := _) _, hT | _, _, _, _, .fo .., hT | _, _, _, _, .comp .., hT | _, _, _, _, .sem .., hT | _, _, _, _, .clo (hsd := _) .., hT | _, _, _, _, .prop (hsd := _) .., hT => by
     simp [foTy] at hT
 
-theorem trl_fo : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
+theorem trl_fo : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true → canonDs xs = canonDs ys
   | _, _, _, _, .nil, _ => rfl
   | _, _, _, _, .cons h t, hT => by
     simp only [foTys, Bool.and_eq_true] at hT
     simp only [canonDs]; rw [tr_fo h hT.1, trl_fo t hT.2]
 
-theorem tre_fo : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq O P l T xs ys →
+theorem tre_fo : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → canonDs xs = canonDs ys
   | _, _, _, _, .nil, _ => rfl
   | _, _, _, _, .cons h t, hT => by simp only [canonDs]; rw [tr_fo h hT, tre_fo t hT]
 
-theorem tre_fo_zip : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq O P l T xs ys →
+theorem tre_fo_zip : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → ∀ p ∈ xs.zip ys, canonD p.1 = canonD p.2
   | _, _, _, _, .nil, _, _, hp => by simp at hp
   | _, _, _, _, .cons h t, hT, p, hp => by
@@ -820,14 +820,14 @@ theorem tre_fo_zip : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq O P l T 
     · exact tr_fo h hT
     · exact tre_fo_zip t hT p hp
 
-theorem trm_fo : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O P l K V xs ys →
+theorem trm_fo : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) V = true → canonDE xs = canonDE ys
   | _, _, _, _, _, .nil, _, _ => rfl
   | _, _, _, _, _, .cons h hv t, hK, hV => by
     simp only [canonDE]; rw [tr_fo h hK, tr_fo hv hV, trm_fo t hK hV]
 
-theorem trc_fo : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRCq O P l K V d d' xs ys →
+theorem trc_fo : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRCq Ws P l K V d d' xs ys →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) V = true → canonD d = canonD d' →
     canonD ((xs.head?.map entryVal).getD d) = canonD ((ys.head?.map entryVal).getD d')

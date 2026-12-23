@@ -186,6 +186,10 @@ structure Tables where
   /-- the typing functions of the datatype types with refined type arguments whose datatype has
   several such instances (`typingFnName`), whose typings are read as calls of them -/
   typingFns : Std.HashSet String := {}
+  /-- the datatypes of the sources, and the invariants of these that typing functions can state
+  (`invariantForm`) -/
+  datatypes : List (String × List String × List (String × List (String × Sexp))) := []
+  invariants : List (String × List String × String × Sexp) := []
 
 def atomOf (what : String) : Sexp → Lower String
   | .atom a => pure a
@@ -250,7 +254,14 @@ def Tables.make (script solverSymbols declarations sourceSymbols : List Sexp) : 
     predicates := Std.HashSet.ofList predicates,
     equalities := Std.HashSet.ofList (declarations.filterMap fun d => match d with
       | .expr [.atom "datatype-equality", _, .atom f] => some f
-      | _ => none) }
+      | _ => none),
+    datatypes := datatypeDecls declarations,
+    -- those that are expressions of the fields of a value
+    invariants := (datatypeInvariants declarations).filterMap fun (S, ps, x, body) =>
+      (invariantForm (fun f => (definitions.get? f).bind fun d =>
+        if d.params.isEmpty then some (d.arguments, d.body) else none)
+        ((datatypeDecls declarations).flatMap fun (_, _, cs) => cs.flatMap fun (_, fs) => fs.map (·.1))
+        8 x body).map (S, ps, x, ·) }
 
 namespace Tables
 
@@ -399,11 +410,21 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
 
 /-- The calls of the typing symbols (`typingFnName`) of the variables `bs` of a quantifier whose
 sorts are refined somewhere, such as `(! Int :var y :restrict (> y 0))` or
-`(List (! Int :var y :restrict (> y 0)))`: the quantifier is over the values of these types only,
-as Inox means it, and its body is guarded by them. -/
+`(List (! Int :var y :restrict (> y 0)))`, or have tuples, sets or maps in them but no function
+values, such as `(Set Int)`, or of which the certificate has the typing function, as that of a
+datatype with an invariant, or whose datatypes hold function values with contracts (`contractData`):
+the quantifier is over the values of these types only, as Inox means it, and its body is guarded by
+them. Not every value of the sort of such a type is the lowering of
+one of the type, such as a set of elements of a refined type, so that the link reads the guard as
+the typing of the type (`Inox.Joined.Link.tys`). The parameters of function types are left
+unguarded: the link reads them by the codes that the dispatcher of their type applies. -/
 def typingGuard (bs : List (String × Sexp)) : Option Sexp :=
+  let guarded (s : Sexp) : Bool := (atomsS s).any (· == ":restrict") ||
+    (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
   match bs.filterMap fun (x, s) =>
-      if (atomsS s).contains ":restrict" then some (app (typingFnName s) [.atom x]) else none with
+      if guarded s || contractData t.datatypes 100 s || t.typingFns.contains (typingFnName s) then
+        some (app (typingFnName s) [.atom x])
+      else none with
   | [] => none
   | [g] => some g
   | gs => some (app "and" gs)
@@ -448,8 +469,16 @@ def symbol (head : Sexp) (key : Option Sexp) : Lower Sexp :=
       e.kind == "selector" && e.descriptions.length == 2 && e.descriptions[1]? == some (index i)
   | .expr [.atom "_", .atom "is", .atom c] =>
     match (t.source c "constructor").bind (·.descriptions.head?) with
-    | some id => pick s!"tester of {id}" fun e =>
-        e.kind == "tester" && e.descriptions.length == 2 && e.descriptions.head? == some id
+    | some id =>
+      let isTester (e : Entry) := e.kind == "tester" && e.descriptions.length == 2 &&
+        e.descriptions.head? == some id
+      -- the session only has the testers that its clauses mention, but a typing function tests
+      -- values for constructors of which the session may only have the symbol
+      let ctors := t.session.toList.filter fun e => e.kind == "constructor" &&
+        e.descriptions.length == 2 && e.descriptions.head? == some id && key.all (e.sort == some ·)
+      match t.session.any (p' isTester), ctors with
+      | false, [e] => pure (.atom ("is-" ++ e.name))
+      | _, _ => pick s!"tester of {id}" isTester
     | none => refuse s!"{c} is not a constructor of the sources"
   | .atom a => match t.sources.get? a with
     | some ⟨_, "constructor", id :: _, _⟩ =>
@@ -542,7 +571,7 @@ where
       -- the variables whose typings already guard the body are guarded by them, which are
       -- read as their predicates (`Terms.typingsTrue`)
       let unguarded := bs.filter fun (x, _) => !(guardedVars body).contains x
-      let body := match typingGuard unguarded with
+      let body := match t.typingGuard unguarded with
         | some g => mkImplies g body
         | none => body
       let body ← lower (bound.insertMany (bs.map (·.1))) body
@@ -557,7 +586,7 @@ where
       let negated := match body with
         | .expr [.atom "not", b] => b
         | b => mkNot b
-      let negated := match typingGuard bs with
+      let negated := match t.typingGuard bs with
         | some g => mkImplies g negated
         | none => negated
       let negated ← lower (bound.insertMany (bs.map (·.1))) negated

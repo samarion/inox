@@ -2,6 +2,7 @@
 import Inox.Joined.ElemLow
 import Inox.Joined.PurePred
 import Inox.Lowered.TypingOf
+import Inox.Lowered.Typed
 
 namespace Inox.Joined
 
@@ -404,11 +405,11 @@ def invFnOf (R : InputRead) (s : Id) : Option Id :=
   | .Ok (.Sort _ _ inv _) => inv
   | _ => none
 
-/-- The sorts of the input that `M` matches with sorts of the program `P` of Logos have no
-invariants, and are lowered to these (`dataEntry`). -/
-def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
-    Bool :=
-  M.all fun q => dataEntry R L P M q && (invFnOf R q.1).isNone
+/-- The sort of the input of `q` has no invariant, and is lowered to a sort of the program `P` of Logos
+(`dataEntry`). -/
+def dataPairOk (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id))
+    (q : Id × List Ty × Id) : Bool :=
+  dataEntry R L P M q && (invFnOf R q.1).isNone
 
 /-- The type `T` of the input is a sort with the invariant `f`, whose values are lowered to those of the
 sort `s'` of the program `P` of Logos (`dataEntry`), with fields of the sorts of `M`. -/
@@ -416,6 +417,30 @@ def invSortOk (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty 
     Ty × Id × Id → Bool
   | (.ADTType s Ts, f, s') => invFnOf R s == some f && dataEntry R L P M (s, Ts, s')
   | _ => false
+
+/-- `dataPairOk` of each sort of `M`. -/
+def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    Bool :=
+  M.all (dataPairOk R L P M)
+
+/-- The sorts of the input among `M` whose values are those of their datatypes of Logos: all of them, or
+else those that remain once those that `dataPairOk` refuses are dropped, and in turn those whose fields are
+of these, such as a datatype with an invariant and the lists of its values. -/
+def keptPairs (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    List (Id × List Ty × Id) :=
+  if dataLinkCheck R L P M then M else
+  let M' := (List.range 8).foldl (fun M _ => M.filter (dataPairOk R L P M)) M
+  if dataLinkCheck R L P M' then M' else []
+
+theorem keptPairs_ok (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    dataLinkCheck R L P (keptPairs R L P M) = true := by
+  unfold keptPairs
+  split
+  · assumption
+  · simp only []
+    split
+    · assumption
+    · rfl
 
 theorem erase_all_mem : ∀ {Vs : List Ty} {U : Ty}, U ∈ erase_all Vs → ∃ V ∈ Vs, U = erase V
   | [], _, h => by simp [erase_all] at h
@@ -507,7 +532,7 @@ theorem isArrow_erase : ∀ {T : Ty}, isFnTy T = false → isArrow (erase T) = f
 
 section Up
 variable {O : Oracle} {R : InputRead} {L : Link} {M : List (Id × List Ty × Id)}
-  {C : Codes} {Cd : Id → Value → Prop}
+  {C : Codes} {Cd : Vals}
 
 theorem upV_prim {A : Id → List Ty} {v : Value} (h : IsPrim v = true) : upV L A v = v := by
   cases v <;> simp_all [IsPrim, upV]
@@ -732,7 +757,7 @@ theorem fieldKinds_inst (hO : O.Sound) (nm : Id → List Ty → Id) (tps : List 
 /-- The induction hypothesis of `up_field`: values of the query of smaller sizes of a sort that
 `M` matches are lowered from their `upV`, of the sort of the input at the type arguments. -/
 def UpIH (O : Oracle) (R : InputRead) (L : Link) (M : List (Id × List Ty × Id))
-    (C : Codes) (Cd : Id → Value → Prop) (Q : Program) (n : Nat) (CT : DCodes) : Prop :=
+    (C : Codes) (Cd : Vals) (Q : Program) (n : Nat) (CT : DCodes) : Prop :=
   ∀ v, sizeOf v < n → ∀ s Ts s' E E' args, (s, Ts, s') ∈ M →
     O.resolve_all (env_types E) args = Ts → O.has_type Q E' v (.ADTType s' []) = true →
       O.has_type R.program E (upV L L.targs v) (.ADTType s args) = true ∧
@@ -824,7 +849,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
       cases T' <;> simp [fieldPair] at hp
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       cases v <;> simp at h
-      refine ⟨?_, (by rw [hO.resolve]; exact .prim rfl), ?_, by simp [upV, contains_function]⟩
+      refine ⟨?_, (by rw [hO.resolve]; exact vk_any.mpr (.prim rfl)), ?_, by simp [upV, contains_function]⟩
       · (rw [(hTW.so hO).has_type] <;> try twf)
         simpa [upV] using h
       · rw [hO.resolve]
@@ -834,7 +859,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
       obtain ⟨rfl, rfl⟩ := hp
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       cases v <;> simp at h
-      refine ⟨?_, (by rw [hO.resolve]; exact .prim rfl), ?_, by simp [upV, contains_function]⟩
+      refine ⟨?_, (by rw [hO.resolve]; exact vk_any.mpr (.prim rfl)), ?_, by simp [upV, contains_function]⟩
       · (rw [(hTW.so hO).has_type] <;> try twf)
         simpa [upV] using h
       · rw [hO.resolve]
@@ -1176,18 +1201,21 @@ theorem invariant_det (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') {P : Pr
 
 /-- A value of a sort of the program of Logos that its program types is lowered from its `upV`, of the
 kind of the sort of the input that `dataEntry` matches with it, at type arguments that resolve to
-those of the match, and of that sort where its invariant, if it has one, holds of it. -/
+those of the match where `Cd` has it among its datatypes, and of that sort where its invariant, if it
+has one, holds of it. -/
 theorem up_entry (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q)
     {n : Nat} (ih : UpIH O R L M C Cd Q n CT) {v : Value} (hsz : sizeOf v < n + 1) {s : Id}
     {Ts : List Ty} {s' : Id} {E E' : Env} {args : List Ty}
     (hc : dataEntry R L Q M (s, Ts, s') = true)
+    (hrep : ∀ c fs tps vs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) → C.rep c tps vs = vs)
     (hres : O.resolve_all (env_types E) args = Ts)
     (h : O.has_type Q E' v (.ADTType s' []) = true) :
     ((∀ f, invFnOf R s = some f → ∃ m, fcall noGraph O R.program m f args (env_types E)
         [upV L L.targs v] = .Ok (.BoolV true)) →
       O.has_type R.program E (upV L L.targs v) (.ADTType s args) = true) ∧
     VK (L.sig R).cmap C (.data (L.nm s (erase_all Ts))) (upV L L.targs v) v CT ∧
-    Has (L.sig R).kinds Cd (.data (L.nm s (erase_all Ts))) (upV L L.targs v) ∧
+    (Cd.data (upV L L.targs v) →
+      Has (L.sig R).kinds Cd (.data (L.nm s (erase_all Ts))) (upV L L.targs v)) ∧
     contains_function (upV L L.targs v) = false := by
     simp only [dataEntry, Bool.and_eq_true] at hc
     obtain ⟨⟨-, hsQ⟩, hsI⟩ := hc
@@ -1245,7 +1273,7 @@ theorem up_entry (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                   hvs (by simpa using hl) hfs'
                   (by simpa [bind_types] using hpv)
                 simp only [upV, hpre, Option.map_some, Option.getD_some]
-                refine ⟨?_, ?_, ?_, by simp only [contains_function]; exact e⟩
+                refine ⟨?_, ?_, fun ht => ?_, by simp only [contains_function]; exact e⟩
                 · intro hinv
                   simp only [InputRead.program] at a hinv ⊢
                   refine hTW.answer_of_step (q := .has_type _ _ _ _) (fun qa hqa => ?_)
@@ -1286,8 +1314,9 @@ theorem up_entry (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                   rw [hnm]
                 · exact vk_adt_iff.mpr ⟨_, _, _, _, _, rfl, (by
                     show L.ctorAt R c0 (erase_all Ts) = _
-                    rw [ctorAt_eq hlc0, hnm]; exact hκ), hK, c⟩
-                · exact .data hK d
+                    rw [ctorAt_eq hlc0, hnm]; exact hκ), hK,
+                    by rw [hrep _ _ _ _ hlc0]; exact c⟩
+                · exact .data hK d (hA' ▸ ht)
               · cases hcc
             · cases hcc
           · cases hsI
@@ -1298,19 +1327,26 @@ theorem up_entry (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
 /-- A value of a sort of the program of Logos that its program types is lowered from its `upV`,
 which is of the sort of the input that `M` matches with it, at type arguments that resolve to
 those that `M` gives. -/
-theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q) (hM : dataLinkCheck R L Q M = true) :
+theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q) (hM : dataLinkCheck R L Q M = true)
+    (hCd : Cd.Typed O R.program)
+    (hrep : ∀ m ∈ M, ∀ c fs tps vs, lookup_ctor R.ctors c = .Ok (.Constructor c m.1 fs) → C.rep c tps vs = vs) :
     ∀ n, UpIH O R L M C Cd Q n CT
   | 0, _, h, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, hsz, s, Ts, s', E, E', args, hm, hres, h => by
     have hc := List.all_eq_true.mp hM _ hm
-    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
-    obtain ⟨a, b⟩ := up_entry hO hTW hTQ (up_typed hO hTW hTQ hM n) hsz hc.1 hres h
-    exact ⟨a (fun f hf => by rw [hc.2] at hf; cases hf), b⟩
+    simp only [dataPairOk, Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
+    obtain ⟨a, b, c, d⟩ := up_entry hO hTW hTQ (up_typed hO hTW hTQ hM hCd hrep n) hsz hc.1 (hrep _ hm) hres h
+    have ht := a (fun f hf => by rw [hc.2] at hf; cases hf)
+    refine ⟨ht, b, c ?_, d⟩
+    generalize upV L L.targs v = u at b ht
+    obtain ⟨_, _, _, _, _, rfl, _⟩ := vk_adt_iff.mp b
+    exact hCd _ _ _ _ _ _ ht
 
 /-- A value of the query of the datatype of a sort with an invariant (`invSortOk`) is lowered from its
 `upV`, of the kind of the sort, and of the sort where its invariant evaluates to `true` at it. -/
 theorem up_inv (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q)
-    (hM : dataLinkCheck R L Q M = true) {s : Id} {Ts : List Ty} {f s' : Id}
+    (hM : dataLinkCheck R L Q M = true) (hCd : ∀ v, Cd.data v)
+    (hrep : ∀ c tps vs, C.rep c tps vs = vs) {s : Id} {Ts : List Ty} {f s' : Id}
     (hm : invSortOk R L Q M (.ADTType s Ts, f, s') = true) {v : Value} {E E' : Env}
     (hE : env_types E = []) (h : O.has_type Q E' v (.ADTType s' []) = true) :
     ((∃ m, fcall noGraph O R.program m f Ts [] [upV L L.targs v] = .Ok (.BoolV true)) →
@@ -1322,9 +1358,10 @@ theorem up_inv (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : 
   have ha : argTys Ts = true := by
     simp only [dataEntry, Bool.and_eq_true] at hc; exact hc.1.1
   obtain ⟨a, b, c, -⟩ := up_entry (C := C) (Cd := Cd) (CT := CT) hO hTW hTQ
-    (up_typed hO hTW hTQ hM (sizeOf v)) (Nat.lt_succ_self _) (E := E) (args := Ts) hc
+    (up_typed hO hTW hTQ hM (fun _ _ _ _ _ _ _ => hCd _) (fun _ _ _ _ _ _ _ => hrep _ _ _) (sizeOf v))
+    (Nat.lt_succ_self _) (E := E) (args := Ts) hc (fun _ _ _ _ _ => hrep _ _ _)
     (by rw [hE]; exact resolve_argTys hO [] ha) h
-  refine ⟨fun hi => a fun f hf => ?_, b, c⟩
+  refine ⟨fun hi => a fun f hf => ?_, b, c (hCd _)⟩
   rw [hf0] at hf; cases hf
   rw [hE]; exact hi
 

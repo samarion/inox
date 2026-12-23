@@ -3,6 +3,8 @@ import Inox.LamBodies
 import Inox.Joined.LamBeta
 import Inox.Joined.LamTR
 import Inox.Joined.Names
+import Inox.Joined.SameValue
+import Inox.Joined.StepCtx
 
 /-!
 # The bodies of lambdas that Inox simplified
@@ -15,6 +17,11 @@ steps make of that of a lambda of the input, each step where it holds.
 The lambdas with the two bodies are different closures. Wherever the application of the first has a
 value, that of the second has it too (`runTo_of_simpBodies`), up to the bodies of the function
 values in it, which a value of a type of `stepResTy` doesn't have (`ext_stepResTy`).
+
+A step may be at any position of the body, also inside of arguments of calls and of lambdas
+(`lamStepAt`), where the body type checks and its values hold no functions. The variables of the
+body have values of the types that their kinds in the query tell (`CtxH`), so both hold in the
+environments of the applications (`ArgsIn`).
 -/
 
 namespace Inox.Joined
@@ -56,20 +63,49 @@ def relPos (ks ps : List Id) : List Nat → Expr → Option (List Nat) → Optio
       | none => acc
 termination_by p => p.length
 
-/-- `e` after the step `s`, if it holds, with the same value (`rewriteAt`), or, where `x`, with one
-that is the same up to the bodies of the function values in it. -/
-def lamBodyStep (R : InputRead) (x : Bool) (e : Expr) (s : Step) : Expr :=
-  ((if x then stepV R.ctors R.sorts R.funs R.extEq s [] s.pos e
+/-- The types whose values are the same where they are the same up to the bodies of the function
+values in them (`vr_same`): they hold no functions and no propositions. -/
+def sameValTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  ctxTy cs ss T && compTy (compSorts cs ss) (erase T)
+
+/-- `e` after the step `s` at any position of it (`stepAt`), where its variables have values of the
+types `Γ` and those of `e` are of a type of `sameValTy`. -/
+def lamStepAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (s : Step) : Option Expr :=
+  (stepAt R.ctors R.sorts R.funs s false Γ [] s.pos e).bind fun (e', T) =>
+    if sameValTy R.ctors R.sorts T then some e' else none
+
+/-- `e` after the step `s`, if it holds, with the same value (`rewriteAt`, `lamStepAt`), or, where
+`x`, with one that is the same up to the bodies of the function values in it. The variables have
+values of the types `Γ`. -/
+def lamBodyStep (R : InputRead) (Γ : List (Id × Ty)) (x : Bool) (e : Expr) (s : Step) : Expr :=
+  (((if x then stepV R.ctors R.sorts R.funs R.extEq s [] s.pos e
     else rewriteAt (fun Fs t => if ruleCheck R.ctors R.sorts s.rule Fs t s.result ||
         Inox.Steps.stepCheck s.rule Fs t s.result then some s.result else none)
-      (fun Fs t t' => revCheck R.ctors R.sorts s.rule Fs t t') [] s.pos e)).getD e
+      (fun Fs t t' => revCheck R.ctors R.sorts s.rule Fs t t') [] s.pos e)).or
+    (lamStepAt R Γ e s)).getD e
 
-/-- `e` after the step `s`, if it holds and also fails exactly where `e` does (`revCheck`). -/
-def lamBodyStepRev (R : InputRead) (e : Expr) (s : Step) : Expr :=
-  (rewriteAt (fun Fs t => if (ruleCheck R.ctors R.sorts s.rule Fs t s.result ||
+/-- The term at the position `p` of `e`, with the positions of the steps. -/
+def partAt : List Nat → Expr → Option Expr
+  | [], e => some e
+  | 1 :: 0 :: 1 :: p, .Let _ v _ => partAt p v
+  | i :: p, e => (operandAt i e).bind (partAt p)
+
+/-- `e` after the step `s` at any position of it, if the step back gives `e` (`lamStepAt`): wherever
+the result has a value, `e` has it. -/
+def lamStepBack (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (s : Step) : Option Expr :=
+  (partAt s.pos e).bind fun t =>
+  (stepIn R.ctors R.sorts (gtOf R.funs R.ctors R.sorts (.Tuple [e, s.result])) []
+    (fun _ _ _ => some s.result) Γ [] s.pos e).bind fun e' =>
+  if (lamStepAt R Γ e' { s with result := t }).any (exprEq 1000 · e) then some e' else none
+
+/-- `e` after the step `s`, if it holds and also fails exactly where `e` does (`revCheck`, `factLit`), or has
+a value only where `e` has it (`lamStepBack`). The variables have values of the types `Γ`. -/
+def lamBodyStepRev (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (s : Step) : Expr :=
+  ((rewriteAt (fun Fs t => if (ruleCheck R.ctors R.sorts s.rule Fs t s.result ||
         Inox.Steps.stepCheck s.rule Fs t s.result) &&
-        revCheck R.ctors R.sorts s.rule Fs t s.result then some s.result else none)
-    (fun Fs t t' => revCheck R.ctors R.sorts s.rule Fs t t') [] s.pos e).getD e
+        (revCheck R.ctors R.sorts s.rule Fs t s.result || Inox.Steps.Exact.factLit Fs t s.result) then some s.result else none)
+    (fun Fs t t' => revCheck R.ctors R.sorts s.rule Fs t t') [] s.pos e).or
+    (lamStepBack R Γ e s)).getD e
 
 /-- The body `b`, under the lets of the variables `ks`, of a lambda of the parameters `ps` in `e`
 after the steps `ss` of the simplification of `e`, each of which `step` takes. -/
@@ -79,7 +115,7 @@ def lamBodySteps (R : InputRead) (step : Expr → Step → Expr) (ks ps : List I
   | s0 :: ss, e, b =>
     let s := renameStep e s0
     lamBodySteps R step ks ps ss
-      ((Inox.LamBodies.stepXL R.ctors R.sorts R.funs R.extEq [] e s0).getD e)
+      ((stepXC R.ctors R.sorts R.funs R.extEq R.total R.ctx [] e s0).getD e)
       (match relPos ks ps s.pos e none with
         | some p => step b { s with pos := p }
         | none => b)
@@ -99,6 +135,18 @@ def simpBodies (R : InputRead) (step : Expr → Step → Expr) (ks : List Id) (p
     (param_ids ps).all fun x => (binders 1000 e).any (·.1 == x)).map fun (e, ss) =>
       lamBodySteps R step ks (param_ids ps) ss e b
 
+/-- What `step` makes of `b` where the condition `c` holds: of the branch `b` of a conditional expression
+on `c`, whose facts have the condition. -/
+def condStep1 (c : Expr) (step : Expr → Step → Expr) (b : Expr) (s : Step) : Expr :=
+  match step (.IfExpr c b b) { s with pos := 2 :: s.pos } with
+  | .IfExpr c' b' _ => if exprBeq c' c then b' else b
+  | _ => b
+
+/-- What `step` makes of `b` where the conditions `cs` hold (`condStep1`). -/
+def condStep : List Expr → (Expr → Step → Expr) → Expr → Step → Expr
+  | [], step => step
+  | c :: cs, step => condStep cs (condStep1 c step)
+
 /-- The functions that `e` calls, to the depth `n`. -/
 def calleesIn : Nat → Expr → List Id
   | 0, _ => []
@@ -110,7 +158,7 @@ def calleesIn : Nat → Expr → List Id
     | .Application f es => all (f :: es)
     | .ADT _ _ es => all es
     | .IsConstructor a _ | .ADTSelector a _ => calleesIn n a
-    | e => match kids e with
+    | e => match operands e with
       | some (_, es) => all es
       | none => []
 
@@ -134,39 +182,58 @@ theorem lamBodySteps_interps (R : InputRead) (is : List Interpretation) {step : 
   | [], _, _ => rfl
   | _ :: ss, _, _ => lamBodySteps_interps R is ss _ _
 
-theorem simpBodies_interps (R : InputRead) (is : List Interpretation) (x : Bool) :
-    simpBodies { R with interps := is } (lamBodyStep { R with interps := is } x) =
-      simpBodies R (lamBodyStep R x) := by
+theorem simpBodies_interps (R : InputRead) (is : List Interpretation) (Γ : List (Id × Ty))
+    (c : List Expr) (x : Bool) :
+    simpBodies { R with interps := is } (condStep c (lamBodyStep { R with interps := is } Γ x)) =
+      simpBodies R (condStep c (lamBodyStep R Γ x)) := by
   funext ks ps b
   simp only [simpBodies, lamBodySteps_interps]
   rfl
 
-theorem simpBodiesRev_interps (R : InputRead) (is : List Interpretation) :
-    simpBodies { R with interps := is } (lamBodyStepRev { R with interps := is }) =
-      simpBodies R (lamBodyStepRev R) := by
+theorem simpBodiesRev_interps (R : InputRead) (is : List Interpretation) (Γ : List (Id × Ty))
+    (c : List Expr) :
+    simpBodies { R with interps := is } (condStep c (lamBodyStepRev { R with interps := is } Γ)) =
+      simpBodies R (condStep c (lamBodyStepRev R Γ)) := by
   funext ks ps b
   simp only [simpBodies, lamBodySteps_interps]
   rfl
 
 /-! ## The values of the simplified body -/
 
-/-- Wherever `b` has a value, `b'` has it too, or, where `x`, one that is the same up to the bodies
-of function values. -/
-def RunTo (O : Oracle) (P : Program) (x : Bool) (b b' : Expr) : Prop :=
-  ∀ (fuel : Int) (env : Env) (v : Value), feval noGraph O P fuel env b = .Ok v →
+/-- Wherever `b` has a value in an environment of `E`, `b'` has it too, or, where `x`, one that is
+the same up to the bodies of function values. -/
+def RunTo (O : Oracle) (P : Program) (E : Env → Prop) (x : Bool) (b b' : Expr) : Prop :=
+  ∀ (fuel : Int) (env : Env) (v : Value), E env → feval noGraph O P fuel env b = .Ok v →
     ∃ m v', feval noGraph O P m env b' = .Ok v' ∧ (v' = v ∨ x = true ∧ Ext O P false v v')
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {S : Prop}
 
-theorem runTo_refl {x : Bool} {b : Expr} : RunTo O P x b b :=
-  fun n _ v h => ⟨n, v, h, .inl rfl⟩
+/-- Values of a type of `sameValTy` that are the same up to the bodies of function values are the
+same. -/
+theorem sameValTy_same {T : Ty} (hT : sameValTy (pCs P) (pSs P) T = true) {v w : Value}
+    (h : Follow.VR O P S v w) (hw : TCV O P (erase T) w) : v = w := by
+  simp only [sameValTy, ctxTy, Bool.and_eq_true, Bool.or_eq_true] at hT
+  obtain ⟨hT, hc⟩ := hT
+  rcases hT with hT | ⟨hF, hT⟩
+  · exact vr_same (tcvTy_parts _ _).comp (fun _ _ h => by simp [compTy] at h)
+      (fun _ _ _ h => by simp [compTy] at h) hw ⟨hT, hc⟩ h
+  · exact vr_same (hasTy_parts (hasTyFieldsB_ok hF)).comp (fun _ _ h => by simp [compTy] at h)
+      (fun _ _ _ h => by simp [compTy] at h) hw ⟨by rw [hasTyOk_erase]; exact hT, hc⟩ h
 
-theorem runTo_trans {x : Bool} {a b c : Expr} (h1 : RunTo O P x a b) (h2 : RunTo O P x b c) :
-    RunTo O P x a c := by
-  intro fuel env v h
-  obtain ⟨m, v1, hv1, e1⟩ := h1 fuel env v h
-  obtain ⟨k, v2, hv2, e2⟩ := h2 m env v1 hv1
+end
+
+section
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {E : Env → Prop}
+
+theorem runTo_refl {x : Bool} {b : Expr} : RunTo O P E x b b :=
+  fun n _ v _ h => ⟨n, v, h, .inl rfl⟩
+
+theorem runTo_trans {x : Bool} {a b c : Expr} (h1 : RunTo O P E x a b) (h2 : RunTo O P E x b c) :
+    RunTo O P E x a c := by
+  intro fuel env v hE h
+  obtain ⟨m, v1, hv1, e1⟩ := h1 fuel env v hE h
+  obtain ⟨k, v2, hv2, e2⟩ := h2 m env v1 hE hv1
   refine ⟨k, v2, hv2, ?_⟩
   rcases e1 with rfl | ⟨hx, e1⟩
   · exact e2
@@ -174,50 +241,73 @@ theorem runTo_trans {x : Bool} {a b c : Expr} (h1 : RunTo O P x a b) (h2 : RunTo
     · exact .inr ⟨hx, e1⟩
     · exact .inr ⟨hx, ext_trans e1 e2⟩
 
-theorem lamBodyStep_runTo (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (x : Bool) (e : Expr) (s : Step) : RunTo O R.program x e (lamBodyStep R x e s) := by
-  unfold lamBodyStep
-  split
-  · cases h : stepV R.ctors R.sorts R.funs R.extEq s [] s.pos e with
-    | none => exact runTo_refl
-    | some e1 =>
-      intro fuel env v hv
-      obtain ⟨v', hv', hx⟩ := stepV_refines (P := R.program) hO hTW rfl
-        (by intro h; simp [funEq, InputRead.program, h]) s [] s.pos e e1 h fuel env v (by simp) hv
-      exact ⟨fuel, v', hv', .inr ⟨by assumption, hx⟩⟩
-  · generalize h : rewriteAt _ _ _ _ _ = o
-    cases o with
-    | none => exact runTo_refl
-    | some e1 =>
-      intro fuel env v hv
-      refine ⟨fuel, v, rewriteAt_refines (P := R.program) hO Inox.FLocal.asmC_local ?_ ?_ [] s.pos e e1 h fuel env v (by simp)
-        hv, .inl rfl⟩
-      · intro Fs t t' ht
-        split at ht
-        · next hc =>
-          cases ht
-          rcases Bool.or_eq_true_iff.mp hc with hc | hc
-          · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
-          · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
-        · cases ht
-      · intro Fs t t' ht hq
-        split at ht
-        · next hc =>
-          cases ht
-          refine revCheck_equiv (P := R.program) rfl ?_ hq
-          rcases Bool.or_eq_true_iff.mp hc with hc | hc
-          · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
-          · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
-        · cases ht
+/-- A step at any position of the body keeps its value. -/
+theorem lamStepAt_runTo (hO : O.Sound) {R : InputRead} {Γ : List (Id × Ty)} {x : Bool} {e e' : Expr}
+    {s : Step} (h : lamStepAt R Γ e s = some e') : RunTo O R.program (CtxH O R.program Γ) x e e' := by
+  simp only [lamStepAt, Option.bind_eq_some_iff, Option.ite_none_right_eq_some, Option.some.injEq,
+    Prod.exists] at h
+  obtain ⟨_, T, h, hT, rfl⟩ := h
+  intro n env v hH hv
+  obtain ⟨k, w, hw, hr, ht⟩ := (stepAt_runs hO (P := R.program) h hH (fuel := 0) (by simp)).1 n v hv
+  refine ⟨k, w, hw, .inl (sameValTy_same (P := R.program) hT hr ht).symm⟩
 
-theorem lamBodyStepRev_runTo (hO : O.Sound) {R : InputRead} (e : Expr) (s : Step) :
-    RunTo O R.program false (lamBodyStepRev R e s) e := by
+theorem lamBodyStep_runTo (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (Γ : List (Id × Ty)) (x : Bool) (e : Expr) (s : Step) :
+    RunTo O R.program (CtxH O R.program Γ) x e (lamBodyStep R Γ x e s) := by
+  unfold lamBodyStep
+  generalize h0 : (if x then _ else _ : Option Expr) = o
+  cases o with
+  | none =>
+    simp only [Option.none_or]
+    cases h : lamStepAt R Γ e s with
+    | none => exact runTo_refl
+    | some e1 => exact lamStepAt_runTo hO h
+  | some e1 =>
+  simp only [Option.some_or, Option.getD_some]
+  split at h0
+  · intro fuel env v _ hv
+    obtain ⟨v', hv', hx⟩ := stepV_refines (P := R.program) hO hTW rfl
+        (by intro h; simp [funEq, InputRead.program, h]) s [] s.pos e e1 h0 fuel env v (by simp) hv
+    exact ⟨fuel, v', hv', .inr ⟨by assumption, hx⟩⟩
+  · intro fuel env v _ hv
+    refine ⟨fuel, v, rewriteAt_refines (P := R.program) hO Inox.FLocal.asmC_local ?_ ?_ [] s.pos e e1 h0 fuel env v (by simp)
+        hv, .inl rfl⟩
+    · intro Fs t t' ht
+      split at ht
+      · next hc =>
+        cases ht
+        rcases Bool.or_eq_true_iff.mp hc with hc | hc
+        · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
+        · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
+      · cases ht
+    · intro Fs t t' ht hq
+      split at ht
+      · next hc =>
+        cases ht
+        refine revCheck_equiv (P := R.program) rfl ?_ hq
+        rcases Bool.or_eq_true_iff.mp hc with hc | hc
+        · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
+        · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
+      · cases ht
+
+theorem lamBodyStepRev_runTo (hO : O.Sound) {R : InputRead} (Γ : List (Id × Ty)) (e : Expr) (s : Step) :
+    RunTo O R.program (CtxH O R.program Γ) false (lamBodyStepRev R Γ e s) e := by
   unfold lamBodyStepRev
   generalize h : rewriteAt _ _ _ _ _ = o
   cases o with
-  | none => exact runTo_refl
+  | none =>
+    simp only [Option.none_or]
+    cases h : lamStepBack R Γ e s with
+    | none => exact runTo_refl
+    | some e1 =>
+      simp only [lamStepBack, Option.bind_eq_some_iff, Option.ite_none_right_eq_some,
+        Option.any_eq_true, Option.some.injEq] at h
+      obtain ⟨t, -, _, -, ⟨e2, h2, he⟩, rfl⟩ := h
+      rw [← exprEq_eq _ _ _ he]
+      exact lamStepAt_runTo hO h2
   | some e1 =>
-    intro fuel env v hv
+    simp only [Option.some_or, Option.getD_some]
+    intro fuel env v _ hv
     refine ⟨fuel, v, ?_, .inl rfl⟩
     refine (rewriteAt_equiv (P := R.program) hO Inox.FLocal.asmC_local ?_ [] s.pos e e1 h fuel env (by simp)).trans hv
     intro Fs t t' ht
@@ -225,7 +315,8 @@ theorem lamBodyStepRev_runTo (hO : O.Sound) {R : InputRead} (e : Expr) (s : Step
     · next hc =>
       cases ht
       rw [Bool.and_eq_true] at hc
-      refine revCheck_equiv (P := R.program) rfl ?_ hc.2
+      refine (Bool.or_eq_true_iff.mp hc.2).elim (revCheck_equiv (P := R.program) rfl ?_)
+        Inox.Steps.Exact.factLit_equiv
       rcases Bool.or_eq_true_iff.mp hc.1 with hc | hc
       · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
       · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
@@ -242,29 +333,100 @@ theorem lamBodySteps_ind {R : InputRead} {step : Expr → Step → Expr} {Q : Ex
     · exact hs b _
     · exact h0 _
 
-/-- **The steps of the simplification keep the values of the body of a lambda.** -/
+theorem runTo_mono {E' : Env → Prop} {x : Bool} {b b' : Expr} (h : RunTo O P E x b b')
+    (hE : ∀ env, E' env → E env) : RunTo O P E' x b b' := fun n env v he hv => h n env v (hE env he) hv
+
+/-- The conditions `c` hold in the environment. -/
+def CondsH (O : Oracle) (P : Program) (c : List Expr) (env : Env) : Prop :=
+  ∀ e ∈ c, ∃ m, feval noGraph O P m env e = .Ok (.BoolV true)
+
+/-- Under its condition, a conditional expression has the values of its first branch. -/
+theorem runTo_if (hO : O.Sound) {C : List Expr} {c b b' d d' : Expr} {x : Bool}
+    (h : RunTo O P (fun env => E env ∧ CondsH O P C env) x (.IfExpr c b d) (.IfExpr c b' d')) :
+    RunTo O P (fun env => E env ∧ CondsH O P (c :: C) env) x b b' := by
+  intro fuel env v ⟨hE, hc⟩ hv
+  obtain ⟨m, hm⟩ := hc c List.mem_cons_self
+  have up : ∀ {n k : Int} {e : Expr} {v : Value}, n ≤ k → feval noGraph O P n env e = .Ok v →
+      feval noGraph O P k env e = .Ok v := fun hn h =>
+    (Inox.FMono.feval_mono_all hO hn _ _).ok h
+  obtain ⟨k, v', hk, he⟩ := h (max m fuel) env v ⟨hE, fun e he => hc e (List.mem_cons_of_mem _ he)⟩ (by
+    simp only [fevalA, eval_bool_ok.mpr (up (Int.le_max_left m fuel) hm)]
+    exact up (Int.le_max_right m fuel) hv)
+  simp only [fevalA] at hk
+  split at hk <;> try cases hk
+  next b0 hb0 =>
+  have h1 := up (Int.le_max_left k m) (eval_bool_ok.mp hb0)
+  rw [up (Int.le_max_right k m) hm] at h1
+  cases h1
+  exact ⟨k, v', hk, he⟩
+
+/-- A relation of expressions that the steps keep, and that conditional expressions give to their first
+branches where their conditions hold, is one that the steps keep where conditions hold. -/
+theorem condStep_ind {Q : List Expr → Expr → Expr → Prop} (hrefl : ∀ C e, Q C e e)
+    (hif : ∀ {C c b b' d d'}, Q C (.IfExpr c b d) (.IfExpr c b' d') → Q (c :: C) b b') :
+    ∀ (cs : List Expr) {C : List Expr} {step : Expr → Step → Expr}, (∀ e s, Q C e (step e s)) →
+      ∀ e s, Q (cs.reverse ++ C) e (condStep cs step e s)
+  | [], _, _, h, e, s => h e s
+  | c :: cs, C, step, h, e, s => by
+    rw [List.reverse_cons, List.append_assoc]
+    refine condStep_ind hrefl hif cs (C := c :: C) (fun e s => ?_) e s
+    unfold condStep1
+    split
+    · next c' b' d heq =>
+      split
+      · next hc =>
+        cases exprBeq_eq _ _ hc
+        exact hif (heq ▸ h (.IfExpr c e e) _)
+      · exact hrefl _ _
+    · exact hrefl _ _
+
+theorem condStep_runTo (hO : O.Sound) {step : Expr → Step → Expr} {x : Bool}
+    (hs : ∀ e s, RunTo O P E x e (step e s)) (c : List Expr) (e : Expr) (s : Step) :
+    RunTo O P (fun env => E env ∧ CondsH O P c env) x e (condStep c step e s) :=
+  runTo_mono (condStep_ind (Q := fun C a b => RunTo O P (fun env => E env ∧ CondsH O P C env) x a b)
+    (fun _ _ => runTo_refl) (runTo_if hO) c (C := []) (fun e s => runTo_mono (hs e s) fun _ h => h.1) e s)
+    fun _ h => ⟨h.1, fun e he => h.2 e (by simpa using he)⟩
+
+theorem condStepRev_runTo (hO : O.Sound) {step : Expr → Step → Expr}
+    (hs : ∀ e s, RunTo O P E false (step e s) e) (c : List Expr) (e : Expr) (s : Step) :
+    RunTo O P (fun env => E env ∧ CondsH O P c env) false (condStep c step e s) e :=
+  runTo_mono (condStep_ind (Q := fun C a b => RunTo O P (fun env => E env ∧ CondsH O P C env) false b a)
+    (fun _ _ => runTo_refl) (runTo_if hO) c (C := []) (fun e s => runTo_mono (hs e s) fun _ h => h.1) e s)
+    fun _ h => ⟨h.1, fun e he => h.2 e (by simpa using he)⟩
+
+/-- The environments where the variables have values of the types `Γ` and the conditions `c` hold. -/
+def BodyH (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (c : List Expr) (env : Env) : Prop :=
+  CtxH O P Γ env ∧ CondsH O P c env
+
+/-- **The steps of the simplification keep the values of the body of a lambda** where its condition
+holds. -/
 theorem runTo_of_simpBodies (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {x : Bool} {ks : List Id} {ps : List Param} {b b' : Expr}
-    (h : b' ∈ simpBodies R (lamBodyStep R x) ks ps b) : RunTo O R.program x b b' := by
+    {Γ : List (Id × Ty)} {c : List Expr} {x : Bool} {ks : List Id} {ps : List Param} {b b' : Expr}
+    (h : b' ∈ simpBodies R (condStep c (lamBodyStep R Γ x)) ks ps b) :
+    RunTo O R.program (BodyH O R.program Γ c) x b b' := by
   obtain ⟨⟨e, ss⟩, -, rfl⟩ := List.mem_map.mp h
-  exact lamBodySteps_ind (fun _ => runTo_refl) runTo_trans (lamBodyStep_runTo hO hTW x) ss e b
+  exact lamBodySteps_ind (fun _ => runTo_refl) runTo_trans
+    (condStep_runTo hO (lamBodyStep_runTo hO hTW Γ x) c) ss e b
 
-/-- The body has the values of what the steps that also fail where it does make of it. -/
-theorem runTo_of_simpBodiesRev (hO : O.Sound) {R : InputRead} {ks : List Id} {ps : List Param}
-    {b b' : Expr} (h : b' ∈ simpBodies R (lamBodyStepRev R) ks ps b) :
-    RunTo O R.program false b' b := by
+/-- Where its condition holds, the body has the values of what the steps that also fail where it does
+make of it. -/
+theorem runTo_of_simpBodiesRev (hO : O.Sound) {R : InputRead} {Γ : List (Id × Ty)} {c : List Expr}
+    {ks : List Id} {ps : List Param} {b b' : Expr}
+    (h : b' ∈ simpBodies R (condStep c (lamBodyStepRev R Γ)) ks ps b) :
+    RunTo O R.program (BodyH O R.program Γ c) false b' b := by
   obtain ⟨⟨e, ss⟩, -, rfl⟩ := List.mem_map.mp h
-  exact lamBodySteps_ind (Q := fun a b => RunTo O R.program false b a) (fun _ => runTo_refl)
-    (fun h1 h2 => runTo_trans h2 h1) (lamBodyStepRev_runTo hO) ss e b
+  exact lamBodySteps_ind (Q := fun a b => RunTo O R.program (BodyH O R.program Γ c) false b a)
+    (fun _ => runTo_refl) (fun h1 h2 => runTo_trans h2 h1)
+    (condStepRev_runTo hO (lamBodyStepRev_runTo hO Γ) c) ss e b
 
-theorem runTo_weaken {x : Bool} {b b' : Expr} (h : RunTo O P false b b') : RunTo O P x b b' := by
-  intro n env v hv
-  obtain ⟨m, v', hv', h⟩ := h n env v hv
+theorem runTo_weaken {x : Bool} {b b' : Expr} (h : RunTo O P E false b b') : RunTo O P E x b b' := by
+  intro n env v hE hv
+  obtain ⟨m, v', hv', h⟩ := h n env v hE hv
   exact ⟨m, v', hv', .inl (h.resolve_right (by simp))⟩
 
 /-- The operations as applications of lambdas keep the values of the body, and the reverse. -/
 theorem runTo_of_opBodies (hO : O.Sound) {L : Link} {q : Expr} {bs : List Expr} {b' : Expr}
-    (h : b' ∈ opBodies L q bs) : ∃ b ∈ bs, RunTo O P false b b' ∧ RunTo O P false b' b := by
+    (h : b' ∈ opBodies L q bs) : ∃ b ∈ bs, RunTo O P E false b b' ∧ RunTo O P E false b' b := by
   unfold opBodies at h
   simp only at h
   split at h
@@ -272,27 +434,32 @@ theorem runTo_of_opBodies (hO : O.Sound) {L : Link} {q : Expr} {bs : List Expr} 
   · rcases List.mem_append.mp h with h | h
     · exact ⟨b', h, runTo_refl, runTo_refl⟩
     · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp h
-      refine ⟨b, hb, fun n env v h => ?_, fun n env v h => ?_⟩
+      refine ⟨b, hb, fun n env v _ h => ?_, fun n env v _ h => ?_⟩
       · obtain ⟨m, hm⟩ := (applyOps_vals hO _ _).1 h
         exact ⟨m, v, hm, .inl rfl⟩
       · obtain ⟨m, hm⟩ := (applyOps_vals hO _ _).2 h
         exact ⟨m, v, hm, .inl rfl⟩
 
-/-- Wherever an application of `w` has a value, that of `w'` has it too, or, where `x`, one that is
-the same up to the bodies of function values. -/
-def AppsTo (O : Oracle) (P : Program) (x : Bool) (w w' : Value) : Prop :=
-  ∀ {n : Int} {as : List Value} {r : Value}, fapply noGraph O P n w as = .Ok r →
+/-- Wherever an application of `w` to arguments of `A` has a value, that of `w'` has it too, or, where
+`x`, one that is the same up to the bodies of function values. -/
+def AppsTo (O : Oracle) (P : Program) (A : List Value → Prop) (x : Bool) (w w' : Value) : Prop :=
+  ∀ {n : Int} {as : List Value} {r : Value}, A as → fapply noGraph O P n w as = .Ok r →
     ∃ m r', fapply noGraph O P m w' as = .Ok r' ∧ (r' = r ∨ x = true ∧ Ext O P false r r')
 
-theorem appsTo_refl {x : Bool} {w : Value} : AppsTo O P x w w := fun h => ⟨_, _, h, .inl rfl⟩
+theorem appsTo_refl {A : List Value → Prop} {x : Bool} {w : Value} : AppsTo O P A x w w := fun _ h => ⟨_, _, h, .inl rfl⟩
+
+/-- The arguments `as` that the parameters `ps` take in an environment of `E`, with the variables
+`vs` around the lambda. -/
+def ArgsIn (E : Env → Prop) (ps : List Param) (env : Env) (as : List Value) : Prop :=
+  ∀ bs, bind_all (param_ids ps) as = .Ok bs → E (.Env (env_types env) (append_env bs (env_vars env)))
 
 /-- The applications of the closure of the simplified body have the values of those of the
 closure of the body. -/
-theorem appsTo_of_runTo (hO : O.Sound) {x : Bool} {b b' : Expr} (h : RunTo O P x b b') {ps : List Param}
+theorem appsTo_of_runTo (hO : O.Sound) {x : Bool} {b b' : Expr} (h : RunTo O P E x b b') {ps : List Param}
     {env : Env} {w : Value} (hw : ∀ {n as r}, fapply noGraph O P n w as = .Ok r →
       ∃ m, fapply noGraph O P m (.ClosureV ps b env) as = .Ok r) :
-    AppsTo O P x w (.ClosureV ps b' env) := by
-  intro n as r hr
+    AppsTo O P (ArgsIn E ps env) x w (.ClosureV ps b' env) := by
+  intro n as r hA hr
   obtain ⟨m, hr⟩ := hw hr
   obtain ⟨tys, vs⟩ := env
   rw [fapplyA] at hr
@@ -301,15 +468,25 @@ theorem appsTo_of_runTo (hO : O.Sound) {x : Bool} {b b' : Expr} (h : RunTo O P x
   cases hb : bind_all (param_ids ps) as with
   | Ok bs =>
     rw [hb] at hr
-    obtain ⟨k, r', hr', he⟩ := h _ _ _ hr
+    obtain ⟨k, r', hr', he⟩ := h _ _ _ (hA _ hb) hr
     refine ⟨max k 0 + 1, r', ?_, he⟩
     rw [fapplyA, dite_eq_right (by omega)]
     simp only [hb, Int.add_sub_cancel]
     exact (Inox.FMono.feval_mono_all hO (show k ≤ max k 0 by omega) _ _).ok hr'
   | _ => rw [hb] at hr; cases hr
 
+
+/-- `appsTo_of_runTo`, where the conditions hold in the environments of the applications. -/
+theorem appsTo_of_body (hO : O.Sound) {Γ : List (Id × Ty)} {c : List Expr} {x : Bool} {b b' : Expr}
+    (h : RunTo O P (BodyH O P Γ c) x b b') {ps : List Param} {tys : List TypeBinding} {vs : List Binding}
+    (hc : ∀ as bs, bind_all (param_ids ps) as = .Ok bs → CondsH O P c (.Env tys (append_env bs vs)))
+    {w : Value} (hw : ∀ {n as r}, fapply noGraph O P n w as = .Ok r →
+      ∃ m, fapply noGraph O P m (.ClosureV ps b (.Env tys vs)) as = .Ok r) :
+    AppsTo O P (ArgsIn (CtxH O P Γ) ps (.Env tys vs)) x w (.ClosureV ps b' (.Env tys vs)) :=
+  fun hA hr => appsTo_of_runTo hO h hw (fun bs hb => ⟨hA bs hb, hc _ bs hb⟩) hr
+
 /-- A value of a type of `stepResTy` holds no function values that a step may have changed. -/
-theorem ext_stepResTy {U : Ty} (hU : stepResTy U = true) {r r' : Value} (hr : TR O P U r r)
+theorem ext_stepResTy {U : Ty} (hU : stepResTy U = true) {r r' : Value} (hr : TR Ws P U r r)
     (h : Ext O P false r r') : r' = r := by
   have hb := tr_valTy_r hr
   cases h with

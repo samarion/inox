@@ -54,7 +54,7 @@ def contractFun (R : InputRead) (d : Contract) (θ : List Ty) : Bool :=
 
 /-- What `build` reads, with the terms `Y` that hold values of their types and the predicates that have a
 Boolean value. -/
-def knownBuild (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+def knownBuild [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) : BuildSig :=
   { linkBuild R r L V with known := Y, bools := boolT R }
 
@@ -62,7 +62,7 @@ def knownBuild (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
 the contract `d` is lowered to at the type arguments `θ`, of the kinds `ks` and `k`, which has a value
 where `g` holds: where the arguments are of the types of the parameters too, the call holds a value of
 the type of the result. -/
-def contractRun (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+def contractRun [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) (known : List TRef) (s : Sig)
     (d : Contract) (θ : List Ty) (ks : List LK) (k : LK) (q : SmtTerm × SmtTerm) :
     List (List SmtTerm × TRef) :=
@@ -77,7 +77,7 @@ def contractRun (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
 /-- The typings of the calls among `J` of the functions of the input whose results are of refined
 types, by their contracts (`InputRead.ContractsHold`), under partial functions, where the guards of
 `J` hold. The input assumes no propositions: an assumed quantifier may have no value (`AssumesQD`). -/
-def contractRuns (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+def contractRuns [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) (known : List TRef) (J : List (SmtTerm × SmtTerm)) : List (List SmtTerm × TRef) :=
   if !R.total && !R.propAsm then R.contracts.flatMap fun d =>
     (L.callInsts d.f).flatMap fun o =>
@@ -176,14 +176,16 @@ theorem paramsTyped_length {O : Oracle} {P : Program} : ∀ {ps : List Param} {v
   | [], _ :: _, _, h | _ :: _, [], _, h => by simp [ParamsTyped] at h
 
 section Sound
-variable [FunTyping]
-variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+variable [FunTyping] [ByResults]
+variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L]
 
-theorem linkKindTo_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {C : Codes} {CT : DCodes} :
+theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) (hTW : O.TypingWF R.program)
+    {CT : DCodes} :
     KindToOk O R.program (L.sig R).cmap C CT (L.sig R).kinds (CodeTy O R L) (linkKindTo R r L) := by
   intro tenv T k0 k h bs v w hv hw
   have hA := atomsOk_link (r := r) (L := L) (C := C) (CT := CT) hO hTW
-    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 h3
+    (Cd := CodeTy O R L) (fun _ _ _ _ _ _ _ => trivial)
+    (fun _ _ _ _ _ _ _ => by rw [hC]) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 h3
   simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
   obtain ⟨h1, h2⟩ := h
   have hh := hasK_sound hO hTW (m := sizeOf v + 1)
@@ -193,7 +195,7 @@ theorem linkKindTo_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {C : Codes} {C
   · exact LK.eqB_eq _ _ h2 ▸ hw
   · exact relK_sound hA _ h2 hh hw
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 /-- Where the contract of a function holds, the arguments are of the types of the parameters and its
 call has a value in the input, this is one of the type of the result. -/
 theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.ContractsHold O)
@@ -240,7 +242,7 @@ theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -323,13 +325,13 @@ theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
   have hq := hres.call_of hap
   have hb : BuildXOk (knownBuild R r L V Y) O R.program (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M :=
-    buildX_ok (c := knownBuild R r L V Y) hO hTW hty hw hD (fkOf_ok false _) hpr
+    buildX_ok (c := knownBuild R r L V Y) hO hTW hty hw hD codesT_plain (fkOf_ok false _) hpr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY
+      (linkBuild_key (r := r) (V := V) hO hTW codesT_plain hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY
   rcases argAlts_ok (c := knownBuild R r L V Y) hO hTW (fkOf_ok false _) hpr
     (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) appsOk_nil
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-    (linkKindTo_ok (r := r) hO hTW) hk
+    (linkKindTo_ok (r := r) codesT_plain hO hTW) hk
     (bs := []) (ctx := []) trivial hvs' hus' hG1 with ⟨g, hg, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh, hvks, hctx'⟩
   · exact .inl ⟨g, List.mem_append_right _ hg, h⟩
   refine .inr ?_

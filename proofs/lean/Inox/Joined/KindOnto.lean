@@ -16,39 +16,6 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Simplified (OfTy OfTys substParams)
 
-/-- The instances `dom` of datatypes, all lowered along the types of their fields, of the names that
-`nm` gives. -/
-def kindInsts (dom : Id → List Ty → Bool) (nm : Id → List Ty → Id) : Insts :=
-  { rich := dom, name := nm }
-
-mutual
-/-- The kinds of `kA`, of types without functions, are those of `ekOf`. -/
-theorem ekOf_kindInsts (τ : List (Id × Id)) (dom : Id → List Ty → Bool) (nm : Id → List Ty → Id) :
-    ∀ A : Ty, ekOf τ (kindInsts dom nm) A =
-      kA τ dom (fun s tps => nm s (erase_all tps)) (fun _ => none) A
-  | .ADTType s Us => by simp [ekOf, kA, kindInsts]
-  | .RefinementType _ T _ => by simp only [ekOf, kA, ekOf_kindInsts τ dom nm T]
-  | .TupleType Ts => by simp only [ekOf, kA, ekOfs_kindInsts τ dom nm Ts]
-  | .SetType A => by simp only [ekOf, kA, ekOf_kindInsts τ dom nm A]
-  | .MapType A B => by simp only [ekOf, kA, ekOf_kindInsts τ dom nm A, ekOf_kindInsts τ dom nm B]
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .BagType _ | .FunctionType _ _ | .PropType
-  | .PiType _ _ | .SigmaType _ _ => by simp [ekOf, kA]
-/-- `ekOf_kindInsts` of each type. -/
-theorem ekOfs_kindInsts (τ : List (Id × Id)) (dom : Id → List Ty → Bool) (nm : Id → List Ty → Id) :
-    ∀ As : List Ty, ekOfs τ (kindInsts dom nm) As =
-      kAs τ dom (fun s tps => nm s (erase_all tps)) (fun _ => none) As
-  | [] => rfl
-  | A :: As => by simp only [ekOfs, kAs, ekOf_kindInsts τ dom nm A, ekOfs_kindInsts τ dom nm As]
-end
-
-theorem ekOf_kind {τ : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id} {s : Id}
-    {Us : List Ty} {e : LK} (h : ekOf τ (kindInsts dom nm) (.ADTType s Us) = some e) :
-    dom s Us = true ∧ e = .data (nm s (erase_all Us)) := by
-  simp only [ekOf, kindInsts, Bool.and_false, Bool.false_eq_true, ite_false] at h
-  split at h <;> cases h
-  next h => exact ⟨h, rfl⟩
-
 /-- The fields of a constructor of the query are of their types, without their refinements. -/
 theorem paramsTyped_plain {O : Oracle} (hO : O.Sound) {PW P : Program} (hTW : O.TypingWF PW)
     {Rf : List Refinement} {c : Id} : ∀ {fs : List (Id × Ty)} {ws : List Value} {E : Env},
@@ -87,7 +54,6 @@ theorem kind_ofTy {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
     rw [hls] at hls1; cases hls1
     obtain rfl := (lookup_ctor_name hlc).symm
     obtain ⟨ks, hks, -⟩ := hA.fwd s _ hd c fields hlc
-    rw [← ekOfs_kindInsts] at hks
     subst htps
     refine .adt hlc hls hlen ?_
     have hsz : ∀ x ∈ vs, sizeOf x < n := fun x hx => by
@@ -99,7 +65,7 @@ theorem kind_ofTy {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
     have key : ∀ (fs : List Param) (vs : List Value) (E' : Env) (ks : List LK),
         env_types E' = bind_types tparams args (env_types E) → (∀ x ∈ vs, sizeOf x < n) →
         ParamsTyped O (.Program fns cs ss is fe ft) E' vs fs →
-        ekOfs τ (kindInsts dom nm)
+        kAs τ dom (fun s tps => nm s (erase_all tps)) (fun _ => none)
           ((substParams (tparams.zip (O.resolve_all (env_types E) args)) fs).map paramTy) = some ks →
         OfTys cs ss (substParams (tparams.zip (O.resolve_all (env_types E) args)) fs) vs := by
       intro fs
@@ -112,12 +78,12 @@ theorem kind_ofTy {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
         | nil => exact h.elim
         | cons v vs =>
         obtain ⟨hv, hvs⟩ := h
-        simp only [substParams, List.map_cons, paramTy, ekOfs] at hks
+        simp only [substParams, List.map_cons, paramTy, kAs] at hks
         split at hks <;> cases hks
         next hk1 hks =>
         rw [← resolve_inst hO tparams args (env_types E) T, ← hE] at hk1
-        have h1 := ek_ofTyE (n := n) (Q := fun _ => True) hO hTW (fun _ _ _ _ _ _ _ _ => trivial)
-          (fun s args E e _ he v hv ht => kind_ofTy hO hTW hA n s args E v (ekOf_kind he).1 hv ht)
+        have h1 := kA_ofTyE (n := n) (Q := fun _ => True) hO hTW (fun _ _ _ _ _ _ _ _ => trivial)
+          (fun _ _ _ _ => trivial) (fun s args E _ he v hv ht => kind_ofTy hO hTW hA n s args E v he hv ht)
           _ T E' v (Nat.lt_succ_self _) (hsz v (.head _)) trivial hv hk1
         rw [hE, resolve_inst hO tparams args (env_types E) T] at h1
         exact .cons h1 (ih vs (env_bind E' f v) _ (by rw [Inox.Simplified.env_types_bind]; exact hE)
@@ -151,8 +117,8 @@ input are lowered to. -/
 theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List Refinement}
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     {nm : Id → List Ty → Id} {cg : Ty → Option Id} {fn ky : Ty → Bool}
-    (hA : KindsA cs ss K.kinds τ dom nm cg)
-    (hDA : DataTyA cs ss D K.name τ τs M dom) (hfn : FnOnto K C CT cg fn)
+    {Cd : Vals} (hrp : C.Plain) (hdat : ∀ v, Cd.data v) (hA : KindsA cs ss K.kinds τ dom nm cg)
+    (hDA : DataTyA cs ss D K.name τ τs M dom) (hfn : FnOnto K C Cd CT cg fn)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {E : Id → Bool}
     (hE : FoCtors E K.kinds)
     (hky : ∀ A k, kA τ dom nm cg A = some k → ky A = true → foK E k = true)
@@ -164,7 +130,7 @@ theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List
     (hwrap : ∀ a c s, τ.lookup a = some c → τs.lookup a = some s → ∀ E w,
       O.has_type (programWithR D Rf eqs extra fe) E w (.ADTType s []) = true →
         ∃ i tps, w = .ADTV c tps [.IntV i]) :
-    ∀ n, DataOnto O (programWithR D Rf eqs extra fe) K C CT τ τs dom nm E dk M n
+    ∀ n, DataOnto O (programWithR D Rf eqs extra fe) K C Cd CT τ τs dom nm E dk M n
   | 0 => ⟨fun _ _ _ _ _ _ h => absurd h (Nat.not_lt_zero _), hwrap⟩
   | n + 1 => ⟨fun s Us hd hk E' w hs hw => by
     obtain ⟨c', tps, ws, c0, fields, s0, tparams, inv, eq, rfl, hlc', hls, -, hpv, -⟩ :=
@@ -182,14 +148,14 @@ theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List
     rw [hf] at hf'; cases hf'
     have ht := paramsTyped_plain hO hTW hpv
     rw [hfs] at ht
-    obtain ⟨xs, hx, hv⟩ := kAs_onto hO hTW
-      (kind_onto hO hTW hA hDA hfn hK hE hky hdk hwrap n) hfn hK hE hky hek (hup c fs hlc)
+    obtain ⟨xs, hx, ht', hv⟩ := kAs_onto hO hTW hrp
+      (kind_onto hO hTW hrp hdat hA hDA hfn hK hE hky hdk hwrap n) hfn hK hE hky hek (hup c fs hlc)
       (fun y hy => by
         have := List.sizeOf_lt_of_mem hy
         simp only [Value.ADTV.sizeOf_spec] at hs
         omega) ht
     exact ⟨.ADTV c (erase_all Us) xs, fun h => .adt (hx (hE.2 _ _ _ _ hkk h)),
-      vk_data.mpr (.mk hc hkk (vks_rels.mp hv))⟩, hwrap⟩
+      .data hkk (has_tuple_of ht') (hdat _), vk_data.mpr (.mk hc hkk (by rw [hrp]; exact vks_rels.mp hv))⟩, hwrap⟩
 
 end
 

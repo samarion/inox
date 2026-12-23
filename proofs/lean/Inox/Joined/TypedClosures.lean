@@ -15,7 +15,7 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-variable {O : Oracle} {P : Program} {l : Leaf}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf}
 
 /-- The types of a context without their refinements. -/
 theorem ibVarTy_map_erase (x : Id) : ∀ Γ : List (Id × Ty),
@@ -89,13 +89,13 @@ class Syn (l : Leaf) : Prop where
 
 instance : Syn none := ⟨fun _ h => by cases h⟩
 
-theorem LeafOk.syn (h : LeafOk O P l) : Syn l := ⟨fun L hL => (h L hL).1⟩
+theorem LeafOk.syn {Ws : Oracle → Prop} (h : LeafOk Ws P l) : Syn l := ⟨fun L hL => (h L hL).1⟩
 
 section
 mutual
 /-- Values of type-checked closures are related to themselves, whatever the leaf relation, if it
 lets closures be related by their bodies and environments. -/
-theorem tcv_tr [hl : Syn l] : ∀ {T : Ty} {v : Value}, TCV O P T v → TRq O P l T v v
+theorem tcv_tr [hl : Syn l] : ∀ {T : Ty} {v : Value}, TCV O P T v → TRq Ws P l T v v
   | _, _, .base h => .base h
   | _, _, .tuple h => .tuple (tcvl_tr h)
   | _, _, .adt hF h hta => .adt hF (tcvl_tr h) (fun _ => rfl) hta
@@ -109,16 +109,16 @@ theorem tcv_tr [hl : Syn l] : ∀ {T : Ty} {v : Value}, TCV O P T v → TRq O P 
   | _, _, .clo GT hGT σ Γ hb hbd hval hag => .clo (hsd := ⟨fun L h => ⟨hl.out L h, hbd, hbd⟩⟩) GT hGT σ Γ hb (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
       (fun _ _ _ h => h) hag
-theorem tcvl_tr [hl : Syn l] : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TRLq O P l Ts xs xs
+theorem tcvl_tr [hl : Syn l] : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TRLq Ws P l Ts xs xs
   | _, _, .nil => .nil
   | _, _, .cons h t => .cons (tcv_tr h) (tcvl_tr t)
-theorem tcve_tr [hl : Syn l] : ∀ {T : Ty} {xs : List Value}, TCVE O P T xs → TREq O P l T xs xs
+theorem tcve_tr [hl : Syn l] : ∀ {T : Ty} {xs : List Value}, TCVE O P T xs → TREq Ws P l T xs xs
   | _, _, .nil => .nil
   | _, _, .cons h t => .cons (tcv_tr h) (tcve_tr t)
-theorem tcvb_tr [hl : Syn l] : ∀ {T : Ty} {xs : List BagEntry}, TCVB O P T xs → TRBq O P l T xs xs
+theorem tcvb_tr [hl : Syn l] : ∀ {T : Ty} {xs : List BagEntry}, TCVB O P T xs → TRBq Ws P l T xs xs
   | _, _, .nil => .nil
   | _, _, .cons h t => .cons (tcv_tr h) (tcvb_tr t)
-theorem tcvm_tr [hl : Syn l] : ∀ {K V : Ty} {xs : List MapEntry}, TCVM O P K V xs → TRMq O P l K V xs xs
+theorem tcvm_tr [hl : Syn l] : ∀ {K V : Ty} {xs : List MapEntry}, TCVM O P K V xs → TRMq Ws P l K V xs xs
   | _, _, _, .nil => .nil
   | _, _, _, .cons h hv t => .cons (tcv_tr h) (tcv_tr hv) (tcvm_tr t)
 end
@@ -160,10 +160,10 @@ end
 itself. -/
 theorem tenv_of_tcv {Γ : List (Id × Ty)} {vs : List Binding}
     (h : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a) :
-    TEnv O' P Γ vs vs :=
+    TEnv Ws P Γ vs vs :=
   ⟨fun _ _ _ _ ha => by simp [ha],
     fun x T a a' hx ha ha' => by
-      rw [ha] at ha'; cases ha'; exact tcv_tr (tcv_oracle (h x T a hx ha)),
+      rw [ha] at ha'; cases ha'; exact tcv_tr (h x T a hx ha),
     fun _ _ _ h => h⟩
 
 end

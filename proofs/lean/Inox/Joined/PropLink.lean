@@ -25,6 +25,8 @@ values are equal exactly where the function values are extensionally equal (`Ext
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Lowered Inox.Bridge
+
+variable {Gs : Graph}
 open Inox.PropRead (isPropE)
 
 set_option linter.unusedSectionVars false
@@ -219,7 +221,9 @@ def plowP {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Boo
       H γ (.PropOr ps) (.Implies (.BooleanLiteral true) (.Or ps'))
   | _ + 1, γ, .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (FkP γ) a s a' s'
   | _ + 1, γ, .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (FkP γ) s1 s2 s1' s2'
-  | n + 1, γ, e, e' => H γ e e' ||
+  -- `true`, which holds whatever the proposition: the query weakens it, such as a quantifier
+  -- that the solver drops
+  | n + 1, γ, e, e' => (e' matches .BooleanLiteral true) || H γ e e' ||
     wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ true e e' ||
     -- the negation of an expression whose values are Booleans (`Bl`), as what its Boolean
     -- negation is lowered to
@@ -289,7 +293,7 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
       ∀ e ∈ ps', evalShape true e = true ∧ evalShape false e = true) ∨
     (∃ a s a' s', p = .ExtElementOfSet a s ∧ p' = .ElementOfSet a' s' ∧ extMemLow S (X.Γ γ) (FkP γ) a s a' s' = true) ∨
     (∃ s1 s2 s1' s2', p = .ExtSubsetOf s1 s2 ∧ p' = .SubsetOf s1' s2' ∧ extSubLow S (X.Γ γ) (FkP γ) s1 s2 s1' s2' = true) ∨
-    H γ p p' = true ∨
+    p' = .BooleanLiteral true ∨ H γ p p' = true ∨
     wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ
       true p p' = true := by
   unfold plowP at h
@@ -301,7 +305,7 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with (h | h) | ⟨hb, h⟩
     · exact .inr (.inl ⟨_, _, rfl, rfl, h⟩)
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))))
     · exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, rfl, hb, h⟩)))))
   · exact .inr (.inr (.inl ⟨_, _, rfl, rfl, h⟩))
   · rcases Bool.or_eq_true_iff.mp h with h | h
@@ -317,7 +321,7 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
     rcases h with ⟨⟨h1, h2⟩, h3⟩ | h
     · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl
         ⟨_, _, .inr ⟨_, _, rfl, rfl⟩, .inl rfl, h1, h2, h3⟩))))))
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))))
   · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
     obtain ⟨hl, hr⟩ := h
     refine .inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, hl, ?_⟩))))
@@ -328,17 +332,20 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
   · simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
     rcases h with ⟨⟨h1, h2⟩, h3⟩ | h
     · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, .inl rfl, .inl rfl, h1, h2, h3⟩))))))
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))))
   · simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
     rcases h with ⟨⟨h1, h2⟩, h3⟩ | h
     · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, .inl rfl, .inr rfl, h1, h2, h3⟩))))))
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))))
   · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h⟩)))))))
   · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h⟩))))))))
   · simp only [Bool.or_eq_true] at h
-    rcases h with (h | h) | h
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr h)))))))))
+    rcases h with ((hl | h) | h) | h
+    · split at hl
+      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl rfl)))))))))
+      · cases hl
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr h))))))))))
     · split at h
       · simp only [Bool.and_eq_true] at h
         exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, rfl, h.1, h.2⟩)))))
@@ -639,8 +646,8 @@ def NF (m : Int) (p' : Expr) : Prop :=
 oracle's answer of their values. -/
 theorem ftruth_extEquals {A : Asm} {O : Oracle} {P : Program} {f : Int} {env : Env}
     {a b : Expr} {r : Bool}
-    (h : ftruthA A noGraph O P f env (.ExtEquals a b) = .Ok r) :
-    ∃ x y, fevalA A noGraph O P f env a = .Ok x ∧ fevalA A noGraph O P f env b = .Ok y ∧
+    (h : ftruthA A Gs O P f env (.ExtEquals a b) = .Ok r) :
+    ∃ x y, fevalA A Gs O P f env a = .Ok x ∧ fevalA A Gs O P f env b = .Ok y ∧
       O.ext_equal P x y = r := by
   rw [ftruthA] at h
   split at h
@@ -658,9 +665,9 @@ theorem ftruth_extEquals {A : Asm} {O : Oracle} {P : Program} {f : Int} {env : E
 /-- An extensional set membership that `ftruth` decides evaluates its element and set. -/
 theorem ftruth_extElementOfSet {A : Asm} {O : Oracle} {P : Program} {f : Int} {env : Env}
     {a s : Expr} {r : Bool}
-    (h : ftruthA A noGraph O P f env (.ExtElementOfSet a s) = .Ok r) :
-    ∃ v base xs, fevalA A noGraph O P f env a = .Ok v ∧
-      fevalA A noGraph O P f env s = .Ok (.SetV base xs) ∧ ext_member O P xs v = r := by
+    (h : ftruthA A Gs O P f env (.ExtElementOfSet a s) = .Ok r) :
+    ∃ v base xs, fevalA A Gs O P f env a = .Ok v ∧
+      fevalA A Gs O P f env s = .Ok (.SetV base xs) ∧ ext_member O P xs v = r := by
   rw [ftruthA] at h
   split at h
   · next v hv =>
@@ -678,9 +685,9 @@ theorem ftruth_extElementOfSet {A : Asm} {O : Oracle} {P : Program} {f : Int} {e
 /-- An extensional set inclusion that `ftruth` decides evaluates both sets. -/
 theorem ftruth_extSubsetOf {A : Asm} {O : Oracle} {P : Program} {f : Int} {env : Env}
     {s1 s2 : Expr} {r : Bool}
-    (h : ftruthA A noGraph O P f env (.ExtSubsetOf s1 s2) = .Ok r) :
-    ∃ b1 xs b2 ys, fevalA A noGraph O P f env s1 = .Ok (.SetV b1 xs) ∧
-      fevalA A noGraph O P f env s2 = .Ok (.SetV b2 ys) ∧ ext_subset O P xs ys = r := by
+    (h : ftruthA A Gs O P f env (.ExtSubsetOf s1 s2) = .Ok r) :
+    ∃ b1 xs b2 ys, fevalA A Gs O P f env s1 = .Ok (.SetV b1 xs) ∧
+      fevalA A Gs O P f env s2 = .Ok (.SetV b2 ys) ∧ ext_subset O P xs ys = r := by
   rw [ftruthA] at h
   split at h
   · next b1 xs hs1 =>
@@ -724,13 +731,13 @@ theorem feval_setA_empty {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel 
   rfl
 
 theorem extMemLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
-    (hL : ∀ e e' k, Fk e e' k = true → ∀ v, fevalA A noGraph O P f env e = .Ok v →
+    (hL : ∀ e e' k, Fk e e' k = true → ∀ v, fevalA A Gs O P f env e = .Ok v →
       ∃ v', Rel k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
     (hMem : ∀ k a a' v v' A xs s' m, Fk a a' k = true → Rel k v v' →
       Rel (.mset none k) (.SetV A xs) s' → ∃ A' xs', s' = .SetV A' xs' ∧
         O.set_contains Pq m xs' v' = .Ok (ext_member O P xs v))
     {a s a' s' : Expr} {r : Bool} (hq : extMemLow S Γ Fk a s a' s' = true)
-    (hh : ftruthA A noGraph O P f env (.ExtElementOfSet a s) = .Ok r) :
+    (hh : ftruthA A Gs O P f env (.ExtElementOfSet a s) = .Ok r) :
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.ElementOfSet a' s') = .Ok (.BoolV r) := by
   obtain ⟨k, hk, hs⟩ : ∃ k, Fk a a' k = true ∧ Fk s s' (.mset none k) = true := by
     simp only [extMemLow, Bool.or_eq_true, Option.any_eq_true, Bool.and_eq_true] at hq
@@ -746,14 +753,14 @@ theorem extMemLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
   rw [hc, hex]
 
 theorem extSubLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
-    (hL : ∀ e e' k, Fk e e' k = true → ∀ v, fevalA A noGraph O P f env e = .Ok v →
+    (hL : ∀ e e' k, Fk e e' k = true → ∀ v, fevalA A Gs O P f env e = .Ok v →
       ∃ v', Rel k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
     (hSub : ∀ k a a' A xs s' B ys t' m, Fk a a' (.mset none k) = true →
       Rel (.mset none k) (.SetV A xs) s' → Rel (.mset none k) (.SetV B ys) t' →
       ∃ A' xs' B' ys', s' = .SetV A' xs' ∧ t' = .SetV B' ys' ∧
         O.subset Pq m xs' ys' = .Ok (ext_subset O P xs ys))
     {s1 s2 s1' s2' : Expr} {r : Bool} (hq : extSubLow S Γ Fk s1 s2 s1' s2' = true)
-    (hh : ftruthA A noGraph O P f env (.ExtSubsetOf s1 s2) = .Ok r) :
+    (hh : ftruthA A Gs O P f env (.ExtSubsetOf s1 s2) = .Ok r) :
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.SubsetOf s1' s2') = .Ok (.BoolV r) := by
   obtain ⟨k, hk1, hk2⟩ : ∃ k, Fk s1 s1' (.mset none k) = true ∧ Fk s2 s2' (.mset none k) = true := by
     simp only [extSubLow, Bool.or_eq_true, Option.any_eq_true, Bool.and_eq_true] at hq
@@ -911,18 +918,18 @@ variable {A : Asm} {f : Int} {H : Expr → Expr → Bool} {C : Type} {Inv : C �
   {recP recN : C → Expr → Expr → Bool} {ext : Id → Expr → Option C} {γ : C}
   (hO : O.Sound) (hAL : Inox.FLocal.ALocal A)
   (hB : ∀ e e', H e e' = true →
-    ftruthA A noGraph O P f env e = .Ok true →
+    ftruthA A Gs O P f env e = .Ok true →
       ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
   (hBA : ∀ e e', H e e' = true → A.as env e = some true →
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
   (hGd : ∀ g', Gd g' = true → ∃ N, ∀ m, N ≤ m → feval G O Pq m env' g' = .Ok (.BoolV true))
   -- the context `γ` of the environment `env`, and the contexts of its bindings
   (hInv : Inv γ env)
-  (hExt : ∀ x v γ' w, ext x v = some γ' → fevalA A noGraph O P f env v = .Ok w →
+  (hExt : ∀ x v γ' w, ext x v = some γ' → fevalA A Gs O P f env v = .Ok w →
     Inv γ' (env_bind env x w))
-  (ihP : ∀ δ E, Inv δ E → ∀ p p', recP δ p p' = true → ftruthA A noGraph O P f E p = .Ok true →
+  (ihP : ∀ δ E, Inv δ E → ∀ p p', recP δ p p' = true → ftruthA A Gs O P f E p = .Ok true →
     ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p')
-  (ihN : ∀ δ E, Inv δ E → ∀ p p', recN δ p p' = true → ftruthA A noGraph O P f E p = .Ok false →
+  (ihN : ∀ δ E, Inv δ E → ∀ p p', recN δ p p' = true → ftruthA A Gs O P f E p = .Ok false →
     ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p')
 include hO hAL hB hBA hGd hInv hExt ihP ihN
 
@@ -933,8 +940,8 @@ theorem wrapLow_ite {c a b c' a' b' : Expr} {t r : Bool}
     (ha : (if r then recP else recN) γ a a' = true) (hb : (if r then recP else recN) γ b b' = true)
     (hsc : evalShape true c' = true) (hsc' : evalShape false c' = true)
     (hsa : evalShape r a' = true) (hsb : evalShape r b' = true)
-    (hc : ftruthA A noGraph O P f env c = .Ok t)
-    (hr : ftruthA A noGraph O P f env (if t then a else b) = .Ok r) :
+    (hc : ftruthA A Gs O P f env c = .Ok t)
+    (hr : ftruthA A Gs O P f env (if t then a else b) = .Ok r) :
     ∃ N, ∀ m, N ≤ m → (if r then PH O G Pq D Sq Γq env' m (.IfExpr c' a' b')
       else NF O G Pq D Sq Γq env' m (.IfExpr c' a' b')) := by
   cases t <;> cases r <;> simp only [ite_true, ite_false, Bool.false_eq_true] at ha hb hr ⊢
@@ -955,10 +962,10 @@ theorem wrapLow_ite {c a b c' a' b' : Expr} {t r : Bool}
 `e'` that it lowers `e` to holds in the reading `QH`, or doesn't in the reading `QF`. -/
 theorem wrapLow_sound (r : Bool) {e e' : Expr} (hbq : ∀ e, bq e = true → tyE D Sq Γq e = .BooleanType)
     (h : wrapLow bq H Gd recP recN ext γ r e e' = true)
-    (hh : ftruthA A noGraph O P f env e = .Ok r) :
+    (hh : ftruthA A Gs O P f env e = .Ok r) :
     ∃ N, ∀ m, N ≤ m → (if r then PH O G Pq D Sq Γq env' m e' else NF O G Pq D Sq Γq env' m e') := by
   have ihR' : ∀ δ E, Inv δ E → ∀ p p', (if r then recP else recN) δ p p' = true →
-      ftruthA A noGraph O P f E p = .Ok r →
+      ftruthA A Gs O P f E p = .Ok r →
       ∃ N, ∀ m, N ≤ m → (if r then PH O G Pq D Sq Γq env' m p' else NF O G Pq D Sq Γq env' m p') := by
     intro δ E hI p p' hp hpt
     cases r
@@ -1096,11 +1103,11 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
   {H HF : C → Expr → Expr → Bool} {FkP FkN : C → Expr → Expr → LK → Bool}
   -- the lowering of function values relates their values
   (hL : ∀ γ env, Inv γ env → ∀ e e' k, (FkP γ e e' k = true ∨ FkN γ e e' k = true) →
-    ∀ v, fevalA A noGraph O P f env e = .Ok v →
+    ∀ v, fevalA A Gs O P f env e = .Ok v →
       ∃ v', Rel k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
   -- Boolean expressions that hold are lowered to expressions that are true
   (hB : ∀ γ env, Inv γ env → ∀ e e', H γ e e' = true →
-    ftruthA A noGraph O P f env e = .Ok true →
+    ftruthA A Gs O P f env e = .Ok true →
       ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
   -- and so are the propositions that an assumption says hold
   (hBA : ∀ γ env, Inv γ env → ∀ e e', H γ e e' = true → A.as env e = some true →
@@ -1116,9 +1123,9 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
     Rel k v v' → Rel k' w w' → O.ext_equal P v w = false → feval G O Pq m env' a' = .Ok v' →
     feval G O Pq m env' b' = .Ok w' → NF O G Pq D Sq Γq env' m (.Equals a' b'))
   -- the expressions of `Bl` evaluate to Booleans
-  (hBl : ∀ env, ∀ e, Bl e = true → ∀ v, fevalA A noGraph O P f env e = .Ok v → ∃ c, v = .BoolV c)
+  (hBl : ∀ env, ∀ e, Bl e = true → ∀ v, fevalA A Gs O P f env e = .Ok v → ∃ c, v = .BoolV c)
   -- what doesn't hold otherwise is lowered to what doesn't hold
-  (hHF : ∀ γ env, Inv γ env → ∀ e e', HF γ e e' = true → ftruthA A noGraph O P f env e = .Ok false →
+  (hHF : ∀ γ env, Inv γ env → ∀ e e', HF γ e e' = true → ftruthA A Gs O P f env e = .Ok false →
     ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m e')
   (hO : O.Sound)
   -- extensional memberships and inclusions of what is lowered are those of the query
@@ -1136,7 +1143,7 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
   (hGd : ∀ g', Gd g' = true → ∃ N, ∀ m, N ≤ m → feval G O Pq m env' g' = .Ok (.BoolV true))
   -- the context of a binding is that of the environment that binds the variable to its value
   (hExt : ∀ γ env x v γ' w, Inv γ env → X.ext γ x v = some γ' →
-    fevalA A noGraph O P f env v = .Ok w → Inv γ' (env_bind env x w))
+    fevalA A Gs O P f env v = .Ok w → Inv γ' (env_bind env x w))
   -- the expressions of `bq` are of the type of the Booleans
   (hX : ∀ e, X.bq e = true → tyE D Sq Γq e = .BooleanType)
 include hL hB hBA hEqP hEqN hBl hHF hO hMem hSub hAL hGd hExt hX
@@ -1146,13 +1153,13 @@ expression of the query that `plowP` lowers it to holds in the reading `QH`, and
 that it doesn't, the one that `plowN` lowers it to doesn't, in each context `γ` of an
 environment (`Inv`). -/
 theorem plow_sound : ∀ n γ env, Inv γ env →
-    (∀ p p', plowP S X H HF Bl Gd FkP FkN n γ p p' = true → ftruthA A noGraph O P f env p = .Ok true →
+    (∀ p p', plowP S X H HF Bl Gd FkP FkN n γ p p' = true → ftruthA A Gs O P f env p = .Ok true →
       ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p') ∧
-    (∀ p p', plowN S X H HF Bl Gd FkP FkN n γ p p' = true → ftruthA A noGraph O P f env p = .Ok false →
+    (∀ p p', plowN S X H HF Bl Gd FkP FkN n γ p p' = true → ftruthA A Gs O P f env p = .Ok false →
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p') ∧
-    (∀ ps ps', plowPs S X H HF Bl Gd FkP FkN n γ ps ps' = true → ftruth_allA A noGraph O P f env ps = .Ok true →
+    (∀ ps ps', plowPs S X H HF Bl Gd FkP FkN n γ ps ps' = true → ftruth_allA A Gs O P f env ps = .Ok true →
       ∃ N, ∀ m, N ≤ m → ∀ e ∈ ps', PH O G Pq D Sq Γq env' m e) ∧
-    (∀ ps ps', plowNs S X H HF Bl Gd FkP FkN n γ ps ps' = true → ftruth_allA A noGraph O P f env ps = .Ok false →
+    (∀ ps ps', plowNs S X H HF Bl Gd FkP FkN n γ ps ps' = true → ftruth_allA A Gs O P f env ps = .Ok false →
       ∃ N, ∀ m, N ≤ m → ∃ e ∈ ps', NF O G Pq D Sq Γq env' m e) := by
   intro n
   induction n with
@@ -1170,10 +1177,10 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
     intro γ env hInv
     obtain ⟨ihP, ihN, ihPs, ihNs⟩ := ih γ env hInv
     have ihP' : ∀ δ E, Inv δ E → ∀ p p', plowP S X H HF Bl Gd FkP FkN n δ p p' = true →
-        ftruthA A noGraph O P f E p = .Ok true → ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p' :=
+        ftruthA A Gs O P f E p = .Ok true → ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p' :=
       fun δ E hI => (ih δ E hI).1
     have ihN' : ∀ δ E, Inv δ E → ∀ p p', plowN S X H HF Bl Gd FkP FkN n δ p p' = true →
-        ftruthA A noGraph O P f E p = .Ok false → ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p' :=
+        ftruthA A Gs O P f E p = .Ok false → ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p' :=
       fun δ E hI => (ih δ E hI).2.1
     have hL := hL γ env hInv
     have hB' := hB γ env hInv
@@ -1184,7 +1191,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
     -- a disjunction that holds has an operand that holds, after operands that don't
     have hOr : ∀ ps ps', plowPs S X H HF Bl Gd FkP FkN n γ ps ps' = true →
         plowNs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true →
-        ftruth_anyA A noGraph O P f env ps = .Ok true →
+        ftruth_anyA A Gs O P f env ps = .Ok true →
         ∃ N, ∀ m, N ≤ m → (∃ e ∈ ps', PH O G Pq D Sq Γq env' m e) ∧
           ((∀ e ∈ ps', hasFnEq D Sq Γq e = false ∧ evalShape true e = true ∧
             evalShape false e = true) → feval_or G O Pq m env' ps' = .Ok (.BoolV true)) := by
@@ -1230,7 +1237,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
     -- a conjunction that doesn't hold has an operand that doesn't, after operands that do
     have hAnd : ∀ ps ps', plowNs S X H HF Bl Gd FkP FkN n γ ps ps' = true →
         plowPs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true →
-        ftruth_allA A noGraph O P f env ps = .Ok false →
+        ftruth_allA A Gs O P f env ps = .Ok false →
         ∃ N, ∀ m, N ≤ m →
           ((∀ e ∈ ps', hasFnEq D Sq Γq e = false ∧ evalShape false e = true ∧
             evalShape true e = true) → feval_and G O Pq m env' ps' = .Ok (.BoolV false)) := by
@@ -1272,10 +1279,10 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           · cases hh
           · cases hh
     have hPs : (∀ p p', plowP S X H HF Bl Gd FkP FkN (n + 1) γ p p' = true →
-        ftruthA A noGraph O P f env p = .Ok true →
+        ftruthA A Gs O P f env p = .Ok true →
         ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p') →
         ∀ ps ps', plowPs S X H HF Bl Gd FkP FkN (n + 1) γ ps ps' = true →
-          ftruth_allA A noGraph O P f env ps = .Ok true →
+          ftruth_allA A Gs O P f env ps = .Ok true →
           ∃ N, ∀ m, N ≤ m → ∀ e ∈ ps', PH O G Pq D Sq Γq env' m e := by
       intro hp ps
       induction ps with
@@ -1301,10 +1308,10 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           · cases hh
           · cases hh
     have hNs : (∀ p p', plowN S X H HF Bl Gd FkP FkN (n + 1) γ p p' = true →
-        ftruthA A noGraph O P f env p = .Ok false →
+        ftruthA A Gs O P f env p = .Ok false →
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p') →
         ∀ ps ps', plowNs S X H HF Bl Gd FkP FkN (n + 1) γ ps ps' = true →
-          ftruth_allA A noGraph O P f env ps = .Ok false →
+          ftruth_allA A Gs O P f env ps = .Ok false →
           ∃ N, ∀ m, N ≤ m → ∃ e ∈ ps', NF O G Pq D Sq Γq env' m e := by
       intro hp ps
       induction ps with
@@ -1329,14 +1336,14 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           · cases hh
           · cases hh
     have hP : ∀ p p', plowP S X H HF Bl Gd FkP FkN (n + 1) γ p p' = true →
-        ftruthA A noGraph O P f env p = .Ok true →
+        ftruthA A Gs O P f env p = .Ok true →
         ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p' := by
       intro p p' h hh
       rcases plowP_succ h with ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
         ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ |
         ⟨l, r, l', r', rfl, rfl, hl, hr⟩ | ⟨a, rfl, hbl, hq⟩ |
         ⟨ps, ps', hp, hp', hP0, hN0, hsh⟩ | ⟨a, s, a', s', rfl, rfl, hq⟩ |
-        ⟨s1, s2, s1', s2', rfl, rfl, hq⟩ | hq | hq
+        ⟨s1, s2, s1', s2', rfl, rfl, hq⟩ | rfl | hq | hq
       · -- an extensional equality that holds
         unfold extLow at hq
         split at hq
@@ -1428,7 +1435,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         · next b hb =>
           cases b
           · have ha := Inox.FMono.ftruth_bool hb (hBl a hbl)
-            have hna : fevalA A noGraph O P f env (.Not a) = .Ok (.BoolV true) := by
+            have hna : fevalA A Gs O P f env (.Not a) = .Ok (.BoolV true) := by
               rw [fevalA]; simp only [feval_boolA, ha]; rfl
             obtain ⟨N, hN⟩ := hB' _ _ hq (Inox.FMono.ftruth_of_bool hna)
             exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
@@ -1436,7 +1443,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         · cases hh
         · cases hh
       · -- a disjunction that holds, or an implication, as one
-        have hh : ftruth_anyA A noGraph O P f env ps = .Ok true := by
+        have hh : ftruth_anyA A Gs O P f env ps = .Ok true := by
           rcases hp with rfl | ⟨l, r, rfl, rfl⟩
           · rwa [ftruthA] at hh
           · exact ftruth_implies_any hh
@@ -1459,13 +1466,17 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         obtain ⟨N, hN⟩ := extSubLow_eval (fun e e' k h => hL e e' k (.inl h))
           (fun k a a' A xs s' B ys t' m h => hSub γ k a a' A xs s' B ys t' m (.inl h)) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
+      · -- `true`
+        have ht : ∀ m, feval G O Pq m env' (.BooleanLiteral true) = .Ok (.BoolV true) := fun m => by
+          rw [fevalA]
+        exact ⟨0, fun m _ => ⟨.bool (ht m), fun _ _ => ht m⟩⟩
       · -- a Boolean expression
         obtain ⟨N, hN⟩ := hB' _ _ hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- under an assumption, a binding or a conditional, or an equivalence
         simpa using wrapLow_sound hO hAL hB' (hBA γ env hInv) hGd hInv (fun x v γ' w => hExt γ env x v γ' w hInv) ihP' ihN' true hX hq hh
     have hN : ∀ p p', plowN S X H HF Bl Gd FkP FkN (n + 1) γ p p' = true →
-        ftruthA A noGraph O P f env p = .Ok false →
+        ftruthA A Gs O P f env p = .Ok false →
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p' := by
       intro p p' h hh
       rcases plowN_succ h with ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
@@ -1504,7 +1515,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
       · -- a disjunction that doesn't hold: none of its operands holds
         rw [ftruthA] at hh
         have hall : ∀ ps ps', plowNs S X H HF Bl Gd FkP FkN n γ ps ps' = true →
-            (∀ p ∈ ps, ftruthA A noGraph O P f env p = .Ok false) →
+            (∀ p ∈ ps, ftruthA A Gs O P f env p = .Ok false) →
             ∃ N, ∀ m, N ≤ m → ∀ e ∈ ps', NF O G Pq D Sq Γq env' m e := by
           intro ps
           induction ps with

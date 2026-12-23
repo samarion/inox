@@ -60,11 +60,11 @@ section
 variable {O : Oracle} {P : Program}
 
 /-- The expressions `es` have the values `vs`. -/
-def Vals (O : Oracle) (P : Program) (n : Int) (env : Env) (es : List Expr) (vs : List Value) : Prop :=
+def EvalsTo (O : Oracle) (P : Program) (n : Int) (env : Env) (es : List Expr) (vs : List Value) : Prop :=
   List.Forall₂ (fun e v => feval noGraph O P n env e = .Ok v) es vs
 
 theorem vals_list {n : Int} {env : Env} : ∀ {es : List Expr} {vs : List Value},
-    feval_list noGraph O P n env es = .Ok vs ↔ Vals O P n env es vs
+    feval_list noGraph O P n env es = .Ok vs ↔ EvalsTo O P n env es vs
   | [], vs => by
     rw [feval_listA]
     constructor
@@ -87,12 +87,12 @@ theorem vals_list {n : Int} {env : Env} : ∀ {es : List Expr} {vs : List Value}
       | cons hv hs => simp only [hv, vals_list.mpr hs]
 
 theorem vals_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {es : List Expr}
-    {vs : List Value} (h : Vals O P n env es vs) : Vals O P m env es vs :=
+    {vs : List Value} (h : EvalsTo O P n env es vs) : EvalsTo O P m env es vs :=
   h.imp fun _ _ h => (feval_mono_all hO hnm _ _).ok h
 
 /-- Where an operation has a value, its operands have values. -/
 theorem opArgs_vals {t : Expr} {es : List Expr} (ht : opArgs t = some es) {n : Int} {env : Env}
-    {w : Value} (h : feval noGraph O P n env t = .Ok w) : ∃ vs, Vals O P n env es vs := by
+    {w : Value} (h : feval noGraph O P n env t = .Ok w) : ∃ vs, EvalsTo O P n env es vs := by
   unfold opArgs at ht
   split at ht
   all_goals try (cases ht; done)
@@ -133,7 +133,7 @@ theorem opArgs_vals {t : Expr} {es : List Expr} (ht : opArgs t = some es) {n : I
 /-- An operation has the same result on operands of the same values. -/
 theorem withArgs_eval {t b : Expr} {es es' : List Expr} (ht : opArgs t = some es)
     (hb : withArgs t es' = some b) {n : Int} {tys : List TypeBinding} {v1 v2 : List Binding}
-    {vs : List Value} (h1 : Vals O P n (.Env tys v1) es vs) (h2 : Vals O P n (.Env tys v2) es' vs) :
+    {vs : List Value} (h1 : EvalsTo O P n (.Env tys v1) es vs) (h2 : EvalsTo O P n (.Env tys v2) es' vs) :
     feval noGraph O P n (.Env tys v1) t = feval noGraph O P n (.Env tys v2) b := by
   unfold withArgs at hb
   split at hb
@@ -199,7 +199,7 @@ theorem bind_all_ex : ∀ {ids : List Id} {vs : List Value}, ids.length = vs.len
 /-- The bindings of distinct variables give each its value. -/
 theorem bind_all_at : ∀ {ids : List Id} {es : List Expr} {vs : List Value} {bs : List Binding}
     {vars : List Binding} {n : Int} {env : Env}, bind_all ids vs = .Ok bs →
-    Vals O P n env es vs →
+    EvalsTo O P n env es vs →
     ∀ {x : Id} {e : Expr}, (ids.zip es).lookup x = some e → ∃ v,
       lookup_var (append_env bs vars) x = .Ok v ∧ feval noGraph O P n env e = .Ok v
   | [], _, _, _, _, _, _, _, _, _, _, h => by simp at h
@@ -255,7 +255,7 @@ theorem agree_out {ids : List Id} {vs : List Value} {bs : List Binding}
 theorem operandB_eval (hO : O.Sound) {n m : Int} (hnm : m ≤ n) {ids : List Id} {as : List Expr}
     {avs : List Value} {bs : List Binding} (hl : as.length = ids.length)
     (hb : bind_all ids avs = .Ok bs) {tys : List TypeBinding} {vars : List Binding}
-    (ha : Vals O P n (.Env tys vars) as avs) {e e' : Expr}
+    (ha : EvalsTo O P n (.Env tys vars) as avs) {e e' : Expr}
     (h : operandB (ids.zip as) e e' = true) (v : Value) :
     (feval noGraph O P m (.Env tys (append_env bs vars)) e' = .Ok v →
       feval noGraph O P n (.Env tys vars) e = .Ok v) ∧
@@ -289,7 +289,7 @@ theorem operandB_eval (hO : O.Sound) {n m : Int} (hnm : m ≤ n) {ids : List Id}
 theorem vals_zip {n m : Int} {E1 E2 : Env} : ∀ {es es' : List Expr} {vs : List Value},
     es.length = es'.length →
     (∀ p ∈ es.zip es', ∀ v, feval noGraph O P n E1 p.1 = .Ok v → feval noGraph O P m E2 p.2 = .Ok v) →
-    Vals O P n E1 es vs → Vals O P m E2 es' vs
+    EvalsTo O P n E1 es vs → EvalsTo O P m E2 es' vs
   | [], [], _, _, _, h => by cases h; exact .nil
   | [], _ :: _, _, hl, _, _ => by simp at hl
   | _ :: _, [], _, hl, _, _ => by simp at hl
@@ -319,7 +319,7 @@ theorem beta_up (hO : O.Sound) {t t' : Expr} (h : betaB t t' = true) {n : Int} {
   let N := max n 0
   have hw := (feval_mono_all hO (show n ≤ N by omega) _ _).ok hw
   obtain ⟨vs, hvs⟩ := opArgs_vals h1 hw
-  obtain ⟨avs, havs⟩ : ∃ avs, Vals O P N (.Env tys vars) as avs := by
+  obtain ⟨avs, havs⟩ : ∃ avs, EvalsTo O P N (.Env tys vars) as avs := by
     clear hop hal h
     induction as with
     | nil => exact ⟨[], .nil⟩
@@ -330,7 +330,7 @@ theorem beta_up (hO : O.Sound) {t t' : Expr} (h : betaB t t' = true) {n : Int} {
       exact ⟨_, .cons (by simpa [hia] using this.2 i hi (this.1 ▸ hi)) ih⟩
   have hlen : avs.length = (param_ids ps).length := by rw [← hal]; exact (List.Forall₂.length_eq havs).symm
   obtain ⟨bs, hbs⟩ := bind_all_ex hlen.symm
-  have hvs' : Vals O P N (.Env tys (append_env bs vars)) es' vs :=
+  have hvs' : EvalsTo O P N (.Env tys (append_env bs vars)) es' vs :=
     vals_zip hl (fun p hp v => (operandB_eval hO (Int.le_refl N) hal hbs havs (hop p hp) v).2) hvs
   refine ⟨N + 1, ?_⟩
   rw [fevalA]
@@ -357,7 +357,7 @@ theorem beta_down (hO : O.Sound) {t t' : Expr} (h : betaB t t' = true) {n : Int}
       split at hw
       · next bs hbs =>
         obtain ⟨vs, hvs'⟩ := opArgs_vals h2 hw
-        have hvs : Vals O P n (.Env tys vars) es vs := vals_zip hl.symm (fun p hp v =>
+        have hvs : EvalsTo O P n (.Env tys vars) es vs := vals_zip hl.symm (fun p hp v =>
           (operandB_eval hO (show n - 1 ≤ n by omega) hal hbs havs (hop (p.2, p.1)
             (mem_zip_swap hp)) v).1) hvs'
         have hw := (feval_mono_all hO (show n - 1 ≤ n by omega) _ _).ok hw
@@ -459,6 +459,57 @@ def applyAt (t t' : Expr) (p : List Nat) (b : Expr) : Option Expr :=
     (exchange t t' p b).filter fun b' => (exchange t' t p b').any (exprEq 1000 · b)
   else none
 
+/-- The operands of an operation, with a number for it: those of `Inox.Lowered.kids`, and of the operations
+of sets, bags, maps, tuples and floating-point numbers. An operation that compares sets extensionally has
+the number of the plain one. It only finds what names may stand for, which checks accept or not. -/
+def operands : Expr → Option (Nat × List Expr)
+  | .TupleSelect a i => some (100 + i.toNat, [a])
+  | .FiniteSet es _ => some (50, es)
+  | .SetAdd s a => some (51, [s, a])
+  | .ElementOfSet a s | .ExtElementOfSet a s => some (52, [a, s])
+  | .SubsetOf a b | .ExtSubsetOf a b => some (53, [a, b])
+  | .SetUnion a b => some (54, [a, b])
+  | .SetIntersection a b => some (55, [a, b])
+  | .SetDifference a b => some (56, [a, b])
+  | .BagAdd s a => some (57, [s, a])
+  | .MultiplicityInBag a s => some (58, [a, s])
+  | .BagUnion a b => some (59, [a, b])
+  | .BagIntersection a b => some (60, [a, b])
+  | .BagDifference a b => some (61, [a, b])
+  | .FiniteMap [] d _ _ => some (62, [d])
+  | .MapApply m a => some (63, [m, a])
+  | .MapUpdated m a b => some (64, [m, a, b])
+  | .MapMerge s a b => some (65, [s, a, b])
+  | .BVUnsignedToSigned a | .BVSignedToUnsigned a => some (66, [a])
+  | .FPAdd r a b => some (67, [r, a, b])
+  | .FPSub r a b => some (68, [r, a, b])
+  | .FPMul r a b => some (69, [r, a, b])
+  | .FPDiv r a b => some (70, [r, a, b])
+  | .FPFMA r a b c => some (71, [r, a, b, c])
+  | .FPRound r a => some (72, [r, a])
+  | .Sqrt r a => some (73, [r, a])
+  | .FPCast _ _ r a => some (74, [r, a])
+  | .FPToBV _ _ r a => some (75, [r, a])
+  | .FPFromBinary _ _ a => some (76, [a])
+  | .FPToReal a => some (77, [a])
+  | .FPUMinus a => some (78, [a])
+  | .FPAbs a => some (79, [a])
+  | .FPMax a b => some (80, [a, b])
+  | .FPMin a b => some (81, [a, b])
+  | .FPEquals a b => some (82, [a, b])
+  | .FPLessThan a b => some (83, [a, b])
+  | .FPGreaterThan a b => some (84, [a, b])
+  | .FPLessEquals a b => some (85, [a, b])
+  | .FPGreaterEquals a b => some (86, [a, b])
+  | .FPIsZero a => some (87, [a])
+  | .FPIsInfinite a => some (88, [a])
+  | .FPIsNaN a => some (89, [a])
+  | .FPIsNegative a => some (90, [a])
+  | .FPIsPositive a => some (91, [a])
+  | .FPIsNormal a => some (92, [a])
+  | .FPIsSubnormal a => some (93, [a])
+  | e => Inox.Lowered.kids e
+
 /-- The operations of `e` that aren't in a lambda, to the depth `n`, with their positions. -/
 def opsIn : Nat → Expr → List (List Nat × Expr)
   | 0, _ => []
@@ -473,7 +524,7 @@ def opsIn : Nat → Expr → List (List Nat × Expr)
         es.zipIdx.flatMap fun (a, i) => under [i + 1] a
       | .IfExpr c a b => under [1] c ++ under [2] a ++ under [3] b
       | .Assume q a => under [1] q ++ under [2] a
-      | e => match kids e with
+      | e => match operands e with
         | some (_, es) => es.zipIdx.flatMap fun (a, i) => under [i + 1] a
         | none => []
 

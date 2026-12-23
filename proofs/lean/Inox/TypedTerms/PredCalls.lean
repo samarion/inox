@@ -87,11 +87,11 @@ def leafCalls (ss : List ADTSort) (pr : CallTr) (gs : List (List SmtTerm × TRef
         | _ => []
       | _ => [])).map fun (G', c) => (G ++ G', c)
 
-/-- `predCalls` for the query that the link `L` gives the input `R`, inlined as `linkPredEval` is. -/
-@[macro_inline] def linkPredCalls (R : InputRead) (r : TermSteps) (L : Link) : CallTr :=
+/-- `predCalls` for the query that the link `L` gives the input `R`. -/
+@[macro_inline] def linkPredCalls [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : CallTr :=
   predCalls (linkPred R r (L.accepted R r))
 
-theorem linkPredCalls_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+theorem linkPredCalls_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     linkPredCalls { R with interps := is } r L = linkPredCalls R r L := by
   simp only [linkPredCalls, accepted_interps]
   unfold linkPred
@@ -128,7 +128,7 @@ theorem propParts_true {G : Graph} {O : Oracle} {P : Program} : ∀ (n : Nat) {e
 section Sound
 
 variable [FunTyping] [FunCodes]
-variable {c : PredSig} {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {Cd : Id → Value → Prop}
+variable {c : PredSig} {Gs G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {Cd : Vals}
   {CT : DCodes} {M : SmtModel}
 
 /-- What `predCalls` gives of a predicate that holds has values, in the models where the calls of the
@@ -136,8 +136,8 @@ functions and of the predicates agree with their evaluation. -/
 theorem predCalls_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk c.data c.sigs) (hFo : FoData c.data) (hP : ProgTy G O c.data c.sigs P)
     (hct : ∀ m, CallTy G O P c.data c.sigs m)
-    (hL : LowerTruth G O Ps P C Cd c.low CT)
-    (hA : AtomsOk O Ps c.low.cmap C c.low.kinds Cd CT c.atomH c.atomR) (hH : HoldsEval O Ps)
+    (hL : LowerTruth Gs G O Ps P C Cd c.low CT)
+    (hA : AtomsOk O Ps c.low.cmap C c.low.kinds Cd CT c.atomH c.atomR) (hH : HoldsEval Gs O Ps)
     (hw : model_wf M) (hc : ∀ m, CallsOk G O P c.data c.sigs m M)
     (hp : ∀ m, PCallsOk G O P c.data c.sigs m M) :
     PredCallsOk c.data O Ps c.low.cmap C CT M (CalledUnder G O P c.data c.sigs M) (predCalls c) := by
@@ -243,6 +243,7 @@ theorem predCalls_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
 theorem leafCalls_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality}
     {ft : FunctionTypes} {D : List Data} {S : List Sig} {K : CMap} {pr : CallTr}
+    (hR : C.RepTyped O (.Program fns cs ss is fe ft))
     (h : PredCallsOk D O (.Program fns cs ss is fe ft) K C CT M (CalledUnder G O P D S M) pr)
     {gs : List (List SmtTerm × TRef)} (hgs : GHold D O (.Program fns cs ss is fe ft) K C CT M gs) :
     ∀ q ∈ leafCalls ss pr gs, CalledUnder G O P D S M q := by
@@ -258,17 +259,17 @@ theorem leafCalls_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : 
   split at hq'
   · next y U p =>
     obtain ⟨he, hA, hT, hV⟩ := hv
-    obtain ⟨hU, hp⟩ := typed_unfold hO hTW hT
+    obtain ⟨hU, hp⟩ := typed_unfold hO hTW hR hT
     exact h tenv (⟨y, k, U, A, z⟩ :: ctx) (.Binding y v :: bs) p ⟨rfl, ⟨w, he, hA, hU, hV⟩, hc⟩ hp _ hq'
   · next s args =>
     split at hq'
     · next s1 tps1 f eq1 hls =>
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hls', _, _, hi⟩ :=
-        typed_unfold hO hTW hv.2.2.1
+        typed_unfold hO hTW hR hv.2.2.1
       rw [hls] at hls'
       cases hls'
       exact h tenv (⟨invVar, k, _, A, z⟩ :: ctx) (.Binding invVar v :: bs) _
-        ⟨rfl, ⟨w, hv⟩, hc⟩ (holds_call_of_invariant hTW (hi f rfl)) _ hq'
+        ⟨rfl, ⟨w, hv⟩, hc⟩ (holds_call_of_invariant hTW (hi.1 f rfl)) _ hq'
     · cases hq'
   · cases hq'
 
@@ -276,9 +277,9 @@ end Sound
 
 /-- What `linkPredCalls` gives of the predicates of the input that hold has values, in the models that
 agree with the evaluation. -/
-theorem linkPredCalls_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+theorem linkPredCalls_ok [FunTyping] [ByResults] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} {L : Link}
-    (hTW : O.TypingWF R.program) (hty : LogosTyping) (hsrc : sourceCheck r = true)
+    [PerLink O R L] (hTW : O.TypingWF R.program) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel} (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -294,7 +295,7 @@ theorem linkPredCalls_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hR
   rw [hc]
   exact predCalls_eval (c := linkPred R r (L.accepted R r)) hO hTW hty hS hFo hP
     (fun m => call_ty' hO hty hS hP m) hL.truth
-    (atomsOk_link hO hTW fun _ T _ hT hf ht => codeTy_of_typed (by
+    (atomsOk_link hO hTW (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => by rw [codesT_plain]) fun _ T _ hT hf ht => codeTy_of_typed (by
       rcases accepted_cases L R r with h | h <;> rw [h] at hT <;> exact hT) hf ht)
     (holdsEval_program hO hRsp hTW) hw hM.1 hM.2.2
 

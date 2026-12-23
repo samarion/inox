@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Rules.FactRules
+import Inox.Rules.Flat
 import Inox.Rules.LamExtract
 import Inox.Rules.LamMeaning
 
@@ -61,8 +62,17 @@ def normT (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm �
       if t' = t then t else normT σ n t'
     else t
 
-/-- The term `t` with the definitions of `p` in place. -/
-def _root_.Inox.Bridge.Paths.norm (p : Paths) (t : SmtTerm) : SmtTerm := normT p.binds 8 t
+/-- The term `t` with the definitions of `p` in place, and its sums, products, conjunctions and
+disjunctions grouped to the right. -/
+def _root_.Inox.Bridge.Paths.norm (p : Paths) (t : SmtTerm) : SmtTerm := flatT (normT p.binds 8 t)
+
+/-- The terms `t` and `u` are the same with the definitions of `p` in place, or once they are reduced
+under `K` too: Inox leaves out of a body the operands that the values of captured variables or of
+arguments decide, such as `true` in a conjunction. -/
+def _root_.Inox.Bridge.Paths.same (p : Paths) (K : List (SmtTerm × Bool)) (t u : SmtTerm) : Bool :=
+  let t' := p.norm t
+  let u' := p.norm u
+  decide (t' = u') || decide (red K t' = red K u')
 
 /-- The call `c` with the definitions of `p` in place in its arguments. -/
 def _root_.Inox.Bridge.Paths.normCall (p : Paths) (c : SmtTerm) : SmtTerm :=
@@ -329,7 +339,17 @@ theorem eval_normT {M : SmtModel} {σ : List (native_String × SmtType × SmtTer
 
 theorem eval_norm {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) (hty : LogosTyping)
     (t : SmtTerm) : __smtx_model_eval M (p.norm t) = __smtx_model_eval M t :=
-  eval_normT (binds_sound hctx hty) 8 t
+  (eval_flatT M _).trans (eval_normT (binds_sound hctx hty) 8 t)
+
+/-- Terms that `Paths.same` relates have the same value where `K` holds. -/
+theorem eval_same {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) (hty : LogosTyping)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {t u : SmtTerm} (h : p.same K t u = true) :
+    __smtx_model_eval M t = __smtx_model_eval M u := by
+  simp only [Paths.same, Bool.or_eq_true, decide_eq_true_eq] at h
+  rcases h with h | h
+  · rw [← eval_norm hctx hty t, h, eval_norm hctx hty]
+  · rw [← eval_norm hctx hty t, ← eval_red hty hctx.wf hK, h, eval_red hty hctx.wf hK,
+      eval_norm hctx hty]
 
 /-- A call stays one with arguments of the same values, and only then is one. -/
 theorem called_map {M : SmtModel} {f : SmtTerm → SmtTerm}

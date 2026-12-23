@@ -59,7 +59,7 @@ theorem distinct_stored (hO : O.Sound) {T t : Ty} {xs : List Value} (hT : (keyTy
     ∃ fuel, distinct_values O P fuel xs = .Ok true := by
   simp only [storedOk, Bool.and_eq_true] at hs
   rcases Bool.or_eq_true_iff.mp hT with hT | hT
-  · exact ⟨0, (distinct_key hO hT (foTy_of_keyTy hT) fun x hx => tr_valTy (tcv_tr (l := none) (h x hx))).mpr
+  · exact ⟨0, (distinct_key hO hT (foTy_of_keyTy hT) fun x hx => tr_valTy (tcv_tr (Ws := (· = O)) (l := none) (h x hx))).mpr
       ((prims_nodup_iff fun x hx => keyTy_prim hT (h x hx)).mp hs.2)⟩
   · exact ⟨0, distinct_fnEls fun x hx => contains_fnEl hT (h x hx)⟩
 
@@ -131,7 +131,7 @@ end
 section
 variable [FunTyping]
 attribute [local instance] FunCodes.classes
-variable {O : Oracle} {cd : Ty → Value → Int}
+variable {O : Oracle} {cd : Ty → Value → Int} {br : ByResults} [NotByResults]
 
 /-- **What a type check says of an argument with function values inside.** An argument of a type of
 sets, maps and tuples whose contracts are of `deepOk`, at whose lowering the typing symbol of the type
@@ -160,13 +160,13 @@ theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
   rw [fnCodes_none hg] at h
   obtain ⟨u', he, hu', k', -, u, hu, huk⟩ := typingGB_retype hfn hs h
   have hw : HasV D (retype D A v') A :=
-    hasV_retype hD hDk hr hFA (fun U hU => by cases hU; exact tv) hvk
+    hasV_retype hD hDk hr hFA (fun U hU => by cases hU; exact tv) codesT_plain hvk
   have hu' := hu' hw
   have hc := (trV_canonD hD hu' hw (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hw)).mp he
   rw [canonD_retype] at hc
-  exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hu hv huk
+  exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hu hv ((vk_own codesT_plain).mp huk)
     (CT := linkCT O cd R L) (dt := (L.qfTy · = true))
-    (coded_of_argN hpl T hN tv hvk) (fun hd => noDflt_ok hd hnd) hc
+    (coded_of_argN hpl T hN tv ((vk_own codesT_plain).mp hvk)) (fun hd => noDflt_ok hd hnd) hc
 end
 
 end Inox.Joined

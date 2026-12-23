@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Guarded
 import Inox.QClass
+import Inox.Joined.NoAsm
 
 /-!
 # Well-founded questions
@@ -1160,7 +1161,7 @@ others arbitrarily. The checkers that read programs of the input take the typing
 the input as determined (`TypingWF`): the oracle answers equivalent questions alike, as
 determination by such answers does, and `true` only where that determination gives `true`. Its
 true answers are then exactly the ones that it determines, and it answers each question that it
-determines as its definition does (`Oracle.TypingWF.sound`). -/
+determines as its definition does (`Oracle.TypingDet.sound`). -/
 
 /-- The questions of extensional equality. -/
 def Question.IsExt : Question → Prop
@@ -1170,17 +1171,63 @@ def Question.IsExt : Question → Prop
 /-- The oracle answers equivalent questions alike, as determination by answers that do so
 (`Oracle.DetC`) determines, and `true` only where it determines `true`, but possibly to
 extensional equalities, which the proofs answer as their definitions do where these aren't
-determined (see `Oracle.Sound.extCoherent`). The proofs of Inox's answers admit every closure whose body type
-checks (`admits`, see Admissible programs in `semantics.md`): the quantifiers of Inox's solver
-range over all the closures that a program can write. -/
-structure Oracle.TypingWF (O : Oracle) (P : Program) : Prop where
+determined (see `Oracle.Sound.extCoherent`). -/
+structure Oracle.TypingDet (O : Oracle) : Prop where
   rhs_sq : ∀ q q' qa, QEquiv.SQ q q' → Respecting QEquiv.SQ qa → O.rhsWith qa q = O.rhsWith qa q'
   respecting : Respecting QEquiv.SQ O.answer
   detC : ∀ q β, O.DetC QEquiv.SQ q β → O.answer q = β
   true_detC : ∀ q, ¬q.IsExt → O.answer q = true → O.DetC QEquiv.SQ q true
-  admits : ∀ t v, O.admits P t v = true
 
-theorem Oracle.TypingWF.wf {P : Program} (hT : O.TypingWF P) {q : Question}
+/-- Whether the functions of the program are partial. -/
+def progPartial : Program → Bool
+  | .Program _ _ _ _ _ .PartialFunctions => true
+  | _ => false
+
+/-- The oracle admits every closure at `P`. -/
+def Oracle.AdmitsAll (O : Oracle) (P : Program) : Prop := ∀ t v, O.admits P t v = true
+
+/-- The closures that the proofs of typings take as admitted in `P`: all of them where the oracle
+admits all or where functions are partial, and otherwise those that come to no `PropAssume` when
+applied, calling only safe functions (`noAsmV` of `safeAll P`). The oracle of the semantics admits
+all closures. One whose typings are determined where functions are total (`TypesDet`) admits no
+closure that may assume a proposition that isn't determined, whose termination isn't determined
+(`Inox/Joined/TypesDetCex.lean`). -/
+abbrev Oracle.AdmitNeed (O : Oracle) (P : Program) (v : Value) : Prop :=
+  O.AdmitsAll P ∨ progPartial P = true ∨ noAsmV (safeAll P) v = true
+
+/-- `Oracle.TypingDet`, where the oracle admits at `P` exactly the closures of `AdmitNeed` (see
+Admissible programs in `semantics.md`). -/
+structure Oracle.TypingWF (O : Oracle) (P : Program) : Prop extends O.TypingDet where
+  admits_iff : ∀ t v, O.admits P t v = true ↔ O.AdmitNeed P v
+
+theorem Oracle.TypingWF.admits {P : Program} (hT : O.TypingWF P) (t : Ty) (v : Value)
+    (h : O.AdmitNeed P v) : O.admits P t v = true :=
+  (hT.admits_iff t v).2 h
+
+/-- An oracle that admits every closure at `P` admits exactly the closures of `AdmitNeed`. -/
+theorem Oracle.admits_iff_of_all {P : Program} (h : O.AdmitsAll P) (t : Ty) (v : Value) :
+    O.admits P t v = true ↔ O.AdmitNeed P v :=
+  ⟨fun _ => .inl h, fun _ => h t v⟩
+
+/-- Determination determines what such an oracle does. -/
+theorem Oracle.TypingDet.detC_of_det (hT : O.TypingDet) {q : Question} {β : Bool}
+    (h : O.Det q β) : O.DetC QEquiv.SQ q β :=
+  h.detC QEquiv.sq_equivalence hT.rhs_sq
+
+/-- Such an oracle answers each question that it determines as the definition of the question
+does with its answers. -/
+theorem Oracle.TypingDet.answer (hT : O.TypingDet) {q : Question} (h : O.WFC q) :
+    O.answer q = O.rhsWith O.answer q := by
+  obtain ⟨β, h⟩ := h
+  obtain ⟨E, hE, _, hs⟩ := h.unfold
+  rw [hT.detC q β h, hs _ hT.respecting fun r γ e => hT.detC r γ (hE r γ e)]
+
+/-- Such an oracle, sound on the functions that aren't questions, is sound. -/
+theorem Oracle.TypingDet.toSound (hT : O.TypingDet) (hO : O.SoundRest) : O.Sound :=
+  Oracle.SoundOn.of_answer hO (fun _ _ e ⟨β, h⟩ => ⟨β, h.of_rhs e⟩)
+    fun _ ⟨β, h⟩ => hT.answer ⟨β, hT.detC_of_det h⟩
+
+theorem Oracle.TypingDet.wf (hT : O.TypingDet) {q : Question}
     (h : O.answer q = true) (hq : ¬q.IsExt := by simp [Question.IsExt]) : O.WFC q :=
   ⟨true, hT.true_detC q hq h⟩
 
@@ -1188,30 +1235,11 @@ theorem Oracle.TypingWF.has_type {P : Program} (hT : O.TypingWF P) {Q : Program}
     {v : Value} {T : Ty} (h : O.has_type Q env v T = true) : O.WFC (.has_type Q env v T) :=
   hT.wf (q := .has_type Q env v T) h
 
-/-- Determination determines what such an oracle does. -/
-theorem Oracle.TypingWF.detC_of_det {P : Program} (hT : O.TypingWF P) {q : Question} {β : Bool}
-    (h : O.Det q β) : O.DetC QEquiv.SQ q β :=
-  h.detC QEquiv.sq_equivalence hT.rhs_sq
-
-/-- Such an oracle answers each question that it determines as the definition of the question
-does with its answers. -/
-theorem Oracle.TypingWF.answer {P : Program} (hT : O.TypingWF P) {q : Question} (h : O.WFC q) :
-    O.answer q = O.rhsWith O.answer q := by
-  obtain ⟨β, h⟩ := h
-  obtain ⟨E, hE, _, hs⟩ := h.unfold
-  rw [hT.detC q β h, hs _ hT.respecting fun r γ e => hT.detC r γ (hE r γ e)]
-
 /-- Such an oracle, sound on the functions that aren't questions, is sound on the questions that
 it determines. -/
-theorem Oracle.TypingWF.sound {P : Program} (hT : O.TypingWF P) (hO : O.SoundRest) :
+theorem Oracle.TypingDet.sound (hT : O.TypingDet) (hO : O.SoundRest) :
     O.SoundOn O.WFC :=
   Oracle.SoundOn.of_answer hO (fun _ _ e ⟨β, h⟩ => ⟨β, h.of_rhs e⟩) fun _ h => hT.answer h
-
-/-- Such an oracle is sound. -/
-theorem Oracle.TypingWF.toSound {P : Program} (hT : O.TypingWF P) (hO : O.SoundRest) :
-    O.Sound :=
-  Oracle.SoundOn.of_answer hO (fun _ _ e ⟨β, h⟩ => ⟨β, h.of_rhs e⟩)
-    fun _ ⟨β, h⟩ => hT.answer ⟨β, hT.detC_of_det h⟩
 
 /-- A true answer of such an oracle is determined. -/
 theorem Oracle.TypingWF.det {P : Program} (hT : O.TypingWF P) (_hO : O.Sound) {q : Question}
@@ -1527,7 +1555,7 @@ theorem Oracle.TypingWF.so {P : Program} (hT : O.TypingWF P) (hO : O.Sound) : O.
 macro "wfc_leaf" : tactic => `(tactic| exact Oracle.WFC.leaf fun _ _ => rfl)
 
 macro "twf" : tactic =>
-  `(tactic| first | wf_leaf | wfc_leaf | (apply Oracle.TypingWF.wf (by assumption); assumption))
+  `(tactic| first | wf_leaf | wfc_leaf | (apply Oracle.TypingDet.wf (Oracle.TypingWF.toTypingDet (by assumption)); assumption))
 
 end Inox.Semantics
 

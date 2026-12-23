@@ -361,14 +361,14 @@ theorem lowerTuple_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
     obtain ⟨e', k, he, es'', ks', hes, rfl, rfl⟩ := h
     exact .tupleCons (hrec _ _ _ he) (lowerTuple_lowers hrec hes)
 
-theorem setBinOp_lowers {Γ : Id → Option (Expr × LK)} {ra rb : Option (Expr × LK)}
+theorem setBinOp_lowers {ok : LK → Bool} {Γ : Id → Option (Expr × LK)} {ra rb : Option (Expr × LK)}
     {a b e' : Expr} {k : LK} {mk : Expr → Expr → Expr}
-    (hmk : ∀ {A B : Option Ty} {e : LK} {a' b' : Expr}, S.clOk e = true →
+    (hmk : ∀ {A B : Option Ty} {e : LK} {a' b' : Expr}, ok e = true →
       Lowers S Γ a a' (.mset A e) → Lowers S Γ b b' (.mset B e) →
         Lowers S Γ (mk a b) (mk a' b') (.mset A e))
     (hra : ∀ e'' k', ra = some (e'', k') → Lowers S Γ a e'' k')
     (hrb : ∀ e'' k', rb = some (e'', k') → Lowers S Γ b e'' k')
-    (h : setBinOp S ra rb mk = some (e', k)) :
+    (h : setBinOp ok ra rb mk = some (e', k)) :
     Lowers S Γ (mk a b) e' k := by
   unfold setBinOp at h
   split at h
@@ -562,7 +562,7 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
     intro tps h
     rcases hu : S.unintAt f tps with _ | ⟨c, g⟩ <;> rw [hu] at h
     · cases h
-    · obtain ⟨θ, hu, ht⟩ := unintAt_spec hu
+    · obtain ⟨θ, hu, ht, hte⟩ := unintAt_spec hu
       simp only at h
       rcases hg : S.apps g with _ | ⟨ks, k0⟩ <;> rw [hg] at h
       · cases h
@@ -570,7 +570,7 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
         obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
         simp only [Prod.mk.injEq] at he
         obtain ⟨rfl, rfl⟩ := he
-        exact .unintT hu ht hg (argsAt_lowers hrec hes)
+        exact .unintT hu ht hte hg (argsAt_lowers hrec hes)
   cases tps with
   | nil =>
     simp only [lowerUnint] at h
@@ -1002,8 +1002,26 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             obtain ⟨_, hes, rfl, rfl⟩ := h
             exact .callG hf hk.1 hk.2 (argsAt_lowers ihr hes)
           · cases h
-        · cases h
+        · split at h
+          · obtain ⟨s, -, h⟩ := List.exists_of_findSome?_eq_some h
+            split at h
+            · next hr => obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .read hr (ihk ha)
+            · cases h
+          · cases h
     case ADT c tps es =>
+      split at h
+      · next hq =>
+        obtain ⟨hcl, hq⟩ := absAt_spec hq
+        split at h
+        · cases h
+        next hpi =>
+        split at h
+        · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
+          exact .quot hq hcl (ihk ha) fun hp => by
+            cases hi : S.invs c
+            · rfl
+            · simp [hp, hi] at hpi
+        · cases h
       split at h
       · rename_i c' hc
         split at h
@@ -1045,15 +1063,19 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · cases h
     case ADTSelector a f =>
       split at h
+      · cases h
+      next hqf =>
+      replace hqf : S.quotf f = false := by simpa using hqf
+      split at h
       · next hr =>
         cases h
         obtain ⟨s, -, h⟩ := List.exists_of_findSome?_eq_some hr
         split at h
         · next hf hk =>
-          obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .selData hf hk (ihk ha)
+          obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .selData hf hk hqf (ihk ha)
         · cases h
       · split at h
-        · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .sel (by assumption) (ihk ha)
+        · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .sel (by assumption) hqf (ihk ha)
         · cases h
     case Tuple es =>
       obtain ⟨es', ks, h1, rfl, rfl⟩ := h
@@ -1083,7 +1105,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .tupSel (ihk ha)
     case FiniteSet es T =>
       have hmk : ∀ {ek : LK},
-          (if S.clOk ek then do
+          (if S.insOk ek then do
             let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => ek)
             pure (.FiniteSet es' (lowSetTy S T), .mset (S.storedTy T) ek)
           else none) = some (e', k) →

@@ -22,10 +22,6 @@ discipline doesn't hang on the closures that the oracle admits, and treats equiv
 namespace Inox.Quotient
 open Inox.Semantics Inox.Bridge Inox.QEquiv
 
-/-- The closures that `a` admits are those equivalent to them. -/
-def EquivClosed (a : Program → Ty → Value → Bool) : Prop :=
-  ∀ P t v w, equiv_value v w = true → a P t v = a P t w
-
 /-- A program other than `P`. -/
 def otherProgram : Program → Program
   | .Program fs cs ss is fe _ => .Program (.FunDef "" [] [] [] .UnitType .UnitLiteral :: fs) cs ss is fe
@@ -48,14 +44,12 @@ theorem Admission.typingWF {P : Program} {a : Program → Ty → Value → Bool}
     (admitting a).TypingWF (otherProgram P) := admitting_typingWF h.closed h.other
 
 theorem Admission.sound {P : Program} {a : Program → Ty → Value → Bool} (h : Admission P a) :
-    (admitting a).Sound := admitting_sound h.closed h.other
+    (admitting a).Sound := admitting_sound h.closed
 
 /-- The oracle that admits the closures of `a` answers alike on equivalent values. -/
 theorem Admission.respects {P : Program} {a : Program → Ty → Value → Bool} (h : Admission P a) :
     (admitting a).Respects :=
-  respects_withAnswers (baseAdmitting_respects h.closed) fun P _ _ _ _ e =>
-    ⟨qe_eq h.typingWF.respecting (.assumption_holds (P := P) e),
-      qe_eq h.typingWF.respecting (.assumption_fails (P := P) e)⟩
+  admitting_respects h.closed
 
 section
 variable (E : Bool → Id → Bool) (D : Oracle → Rules) (P : Program)

@@ -4,6 +4,7 @@ import Inox.Steps.Assoc
 import Inox.Steps.Beta
 import Inox.Steps.Drop
 import Inox.Steps.DropPart
+import Inox.Steps.Exact
 import Inox.Steps.Fold
 import Inox.Steps.FoldId
 import Inox.Steps.Lift
@@ -45,6 +46,7 @@ def table : List (String × List StepCheck) :=
      ⟨Logic.boolId, fun _ _ h => Logic.boolId_refines h⟩,
      ⟨Logic.andOrCheck, fun _ _ h => Logic.andOrCheck_refines h⟩,
      ⟨Logic.boolLogic, fun hO _ h => Logic.boolLogic_refines hO h⟩,
+     ⟨Exact.factLit, fun _ _ h => Exact.factLit_refines h⟩,
      ⟨Assoc.sameSums, fun _ _ h => Assoc.sameSums_refines h⟩]),
    ("arith", [⟨Arith.primRefl, fun hO _ h => Arith.primRefl_refines hO h⟩,
      ⟨Arith.intFold, fun hO _ h => Arith.intFold_refines hO h⟩,

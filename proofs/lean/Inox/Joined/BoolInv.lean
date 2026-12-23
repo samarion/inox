@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Typing
 import Inox.FSound
+import Inox.Joined.HeldExpr
 
 /-! Invariants that are Boolean.
 
@@ -51,10 +52,6 @@ def growN (fs : List FunDef) : Nat → List Id → List Id
   | 0, B => B
   | n + 1, B => growN fs n (growB fs B)
 
-/-- The invariants of the sorts `ss`. -/
-def invNames (ss : List ADTSort) : List Id :=
-  ss.filterMap fun | .Sort _ _ (some f) _ => some f | _ => none
-
 /-- The invariants of the sorts `ss` give Booleans, with the functions whose calls give their
 results. -/
 def invsBool (fs : List FunDef) (ss : List ADTSort) : Bool :=
@@ -81,6 +78,18 @@ def InvsHeld (O : Oracle) : Program → Prop
   | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
         call O P true fuel f targs tenv vs = .Ok r → fcall noGraph O P fuel f targs tenv vs = .Ok r
+
+/-- The invariants of the sorts of the program have, on the graph `Gs`, the values that they have in
+the semantics. -/
+def InvsOn (Gs : Graph) (O : Oracle) : Program → Prop
+  | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
+      lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
+        call O P true fuel f targs tenv vs = .Ok r →
+          ∃ m, fcall Gs O P m f targs tenv vs = .Ok r
+
+theorem invsOn_noGraph {O : Oracle} {P : Program} (h : InvsHeld O P) : InvsOn noGraph O P := by
+  cases P
+  exact fun s s0 tps f eq hs fuel targs tenv vs r hr => ⟨fuel, h s s0 tps f eq hs _ _ _ _ _ hr⟩
 
 /-- The predicates of refinements have, in the evaluator of the proofs and in any environment, the
 values that they have in the semantics (`refsHeld`). -/

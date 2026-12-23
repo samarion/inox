@@ -823,6 +823,57 @@ def withoutUnconstrained : Sexp → Sexp × Option (List Sexp)
     | _ => (.expr items, none)
   | c => (c, none)
 
+/-- The declaration `(declare-datatypes (S₁ … Sₙ) (D₁ … Dₙ))` as declarations of its groups of
+mutually recursive datatypes, each after those of the datatypes that it refers to, and, in a
+group, in the order of the declaration. Datatypes that refer to each other must be declared
+together, but cvc5 also prints datatypes together where they only refer one to the other, and
+Logos resolves a reference to a datatype of the same declaration only where it is the sort of a
+field, not where it is inside of another sort, such as the `UPair` of a field of sort
+`(Set UPair)`: such a field would have another sort than the values of `UPair`. Declared apart,
+`UPair` is a sort of its own before the declaration of the datatype with the field. The
+declarations declare the same datatypes, and a datatype that refers to itself, or to a datatype
+that refers to it, stays with it in its group. Any other command is left as it is. -/
+def splitDatatypes (command : Sexp) : List Sexp :=
+  match command with
+  | .expr [.atom "declare-datatypes", .expr sorts, .expr decls] =>
+    let n := sorts.length
+    let names := sorts.map fun s => match s with
+      | .expr [.atom a, _] => a
+      | _ => ""
+    if n != decls.length || n < 2 || names.contains "" then [command] else Id.run do
+      let ds := decls.toArray
+      let ns := names.toArray
+      -- `refers[i][j]`: the declaration of the `i`-th datatype mentions the `j`-th one; a name
+      -- of the declaration that is not the sort, such as that of a type parameter, only puts
+      -- more datatypes in a group
+      let mut reach : Array (Array Bool) := (Array.range n).map fun i =>
+        let atoms := atomsS ds[i]!
+        (Array.range n).map fun j => i == j || atoms.contains ns[j]!
+      -- its transitive closure
+      for k in [0:n] do
+        for i in [0:n] do
+          if reach[i]![k]! then
+            for j in [0:n] do
+              if reach[k]![j]! then reach := reach.modify i (·.set! j true)
+      let group (i : Nat) : List Nat :=
+        (List.range n).filter fun j => reach[i]![j]! && reach[j]![i]!
+      -- the groups, each once the datatypes that it refers to are declared
+      let mut declared : Array Bool := Array.replicate n false
+      let mut out : Array Sexp := #[]
+      for _ in [0:n] do
+        let next := (List.range n).find? fun i =>
+          !declared[i]! && (List.range n).all fun j => !reach[i]![j]! || declared[j]! || reach[j]![i]!
+        match next with
+        | none => break
+        | some i =>
+          let g := group i
+          for j in g do declared := declared.set! j true
+          out := out.push (.expr [.atom "declare-datatypes", .expr (g.map (sorts[·]!)),
+            .expr (g.map (decls[·]!))])
+      -- every datatype is in a group, as `reach` is transitive
+      if declared.all id then out.toList else [command]
+  | _ => [command]
+
 /-- Checks `certificate`, and says why when it doesn't hold. -/
 def check (certificate : Sexp) : Check Checked := do
   let (certificate, unconstrained) := withoutUnconstrained certificate
@@ -844,6 +895,8 @@ def check (certificate : Sexp) : Check Checked := do
       .expr (.atom "cpc" :: cpc)] =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     let some unconstrained := unconstrained | fail "the certificate doesn't list the symbols that the unrolling left open"
+    -- the datatypes of the proof in their groups of mutually recursive ones (`splitDatatypes`)
+    let cpc := cpc.flatMap splitDatatypes
     -- the constraints of the input are encoded as the certificate states
     let _ ← Encoders.check input sourceDefinitions sourceSymbols simplifications
     let clauses := assertsOf script
@@ -869,9 +922,27 @@ def check (certificate : Sexp) : Check Checked := do
           if !names.contains name then bySort := bySort.insert k (name :: names)
       let fns : Std.HashSet String :=
         bySort.fold (fun acc _ names => if names.length ≥ 2 then acc.insertMany names else acc) {}
+      -- and those of the datatypes with invariants that quantifiers which the templates assume
+      -- are over (`statedTypes`)
+      let stated (rest : List Sexp) : List Sexp := match rest with
+        | .expr (.atom "expression" :: e :: opts) :: _ =>
+          let defs := opts.flatMap fun o => match o with
+            | .expr (.atom "where" :: ps) => ps.filterMap fun p => match p with
+              | .expr [.atom x, d] => some (x, d)
+              | _ => none
+            | _ => []
+          statedTypes defs 20 true e
+        | _ => rest.flatMap binderTypes
+      let decls := tables.datatypes
+      let invs := tables.invariants
+      let withInvariants := (templateLines.flatMap fun line => match line with
+        | .expr (_ :: .expr (.atom "params" :: params) :: rest) =>
+          (stated rest).filter fun T =>
+            invariantData decls invs 100 T && !(atomsS T).any fun a => params.contains (.atom a)
+        | _ => []).eraseDups
+      let fns := fns.insertMany (withInvariants.map typingFnName)
       -- and those of the fields of their constructors, which their typings check
-      let decls := datatypeDecls sourceDefinitions
-      let mut todo := closedTypes.filter fun T => fns.contains (typingFnName T)
+      let mut todo := withInvariants ++ closedTypes.filter fun T => fns.contains (typingFnName T)
       let mut fns := fns
       let mut types : List Sexp := []
       for _ in [0:100] do
@@ -881,7 +952,7 @@ def check (certificate : Sexp) : Check Checked := do
           todo := rest
           if !(types.any (typingFnName · == typingFnName T)) then
             types := T :: types
-            if let some (_, nested) := typingBody decls T (.atom "x") then
+            if let some (_, nested) := typingBody decls invs T (.atom "x") then
               for U in nested do
                 fns := fns.insert (typingFnName U)
                 todo := todo ++ [U]
@@ -894,7 +965,7 @@ def check (certificate : Sexp) : Check Checked := do
     for T in typingTypes do
       let name := typingFnName T
       let x := "typingarg." ++ (name.drop 7).toString
-      match typingBody (datatypeDecls sourceDefinitions) T (.atom x), tables.lowerSort T with
+      match typingBody tables.datatypes tables.invariants T (.atom x), tables.lowerSort T with
       | some (body, _), .ok S =>
         match tables.lower (Std.HashSet.ofList [x]) body with
         | .ok body =>

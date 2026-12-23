@@ -34,12 +34,15 @@ structure LiftCap where
 
 /-- A lambda that an instance of the body of a function creates: the call of the function `sig` at
 the terms of `caps`, whose applications `eq` states of the variables of `caps`. The steps of the
-certificate define the constants of these terms by `defs`. -/
+certificate define the constants of these terms by `defs`. The query creates it where the conditions
+`place` hold, of the variables of `caps`; `places` are the conditions of the places that define it. -/
 structure LiftLam where
   sig : Sig
   caps : List LiftCap
   eq : Equation
   defs : List (SmtTerm × SmtTerm) := []
+  place : List SmtTerm := []
+  places : List (List SmtTerm) := []
 
 /-- The captured variables, those of the input with those of the lowered body. -/
 def LiftLam.vars (l : LiftLam) : List (Id × Id) := l.caps.map fun p => (p.src, p.id)
@@ -63,6 +66,36 @@ def liftedEq (r : TermSteps) (c : Term) : Option (List Term × Equation) := do
     | _ => false
   let e ← r.lifts.find? fun e => e.args.head? == some c
   some (d.args, e)
+
+/-- The conjuncts of `t`. -/
+def conjTerms : Term → List Term
+  | .Apply (.Apply (.UOp .and) a) b => conjTerms a ++ conjTerms b
+  | .Boolean true => []
+  | t => [t]
+
+/-- The conjuncts of `t`, and those of what the steps of `r` define the constants among them as, to the
+depth `n`. -/
+def defConjuncts (r : TermSteps) : Nat → Term → List Term
+  | 0, _ => []
+  | n + 1, t => (conjTerms t).flatMap fun c => c :: match r.fresh.findSome? fun
+      | .define k rhs => if k == c then some rhs else none
+      | _ => none with
+    | some d => defConjuncts r n d
+    | none => []
+
+/-- The conditions of the places where the certificate has the lambda that the constant `c` names: the
+conjuncts of what the facts about its applications assume. -/
+def placeConds (r : TermSteps) (c : Term) : List (List Term) :=
+  let applies (t : Term) : Bool := match callArgs t with
+    | some (a :: _) => a == c
+    | _ => false
+  (r.facts.filterMap fun
+    | .Apply (.Apply (.UOp .imp) b) t =>
+      if applies t || (match t with
+        | .Apply (.UOp .not) x => applies x
+        | .Apply (.Apply (.UOp .eq) x) y => applies x || applies y
+        | _ => false) then some (defConjuncts r 10 b).eraseDups else none
+    | _ => none).eraseDups
 
 /-- The lambdas of the certificate that a step defines as the call of a function of the signatures
 `S`, with the constants `capConst` in the place of what they capture: in the body of the lambda that
@@ -90,7 +123,9 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
         term := replaceAll (ts.zip ks) e.term
         source := e.source.map (replaceAll (ts.zip ks))
         locals := ids }
-      defs := (us.flatMap fun u => defsIn ds 1000 (__eo_to_smt u)).dedup }
+      defs := (us.flatMap fun u => defsIn ds 1000 (__eo_to_smt u)).dedup
+      places := ((placeConds r c).map fun ts =>
+        ts.map fun t => __eo_to_smt (replaceAll (us.zip ks) t)).filter (!·.isEmpty) }
     let l := lift e us
     some (match liftedEq r c with
       | some (xs, b) =>
@@ -148,7 +183,7 @@ def queryLifted (R : InputRead) (r : TermSteps) (L : Link) (lams : List (Id × L
         ((param_ids ps).zip (erase_all (param_types ps))) ++ given
       let q := Inox.Bridge.bodyOf e
       acc ++ liftedOf acc vars ((withLifts r (vars.map Prod.snd) q
-        (b :: simpBodies R (lamBodyStep R false) [] ps b)).flatMap fun b => (pairs 1000 b q).lfs)
+        (b :: simpBodies R (lamBodyStep R (vars.map Prod.snd) false) [] ps b)).flatMap fun b => (pairs 1000 b q).lfs)
     | none => acc
 
 /-- The functions of `ls`, followed by those that lift the lambdas of the bodies of their lambdas,
@@ -167,7 +202,7 @@ def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) : Nat �
         let b0 := letsE ds b
         let q := Inox.Bridge.bodyOf l.eq
         acc ++ liftedOf (ls ++ acc) vars ((withLifts r (vars.map Prod.snd) q
-          (b0 :: simpBodies R (lamBodyStep R false) (ds.map Prod.fst) ps b0)).flatMap fun b0 =>
+          (b0 :: simpBodies R (lamBodyStep R (vars.map Prod.snd) false) (ds.map Prod.fst) ps b0)).flatMap fun b0 =>
             (pairs 1000 b0 q).lfs)
       | none => acc
     if more.isEmpty then ls else nestedLams R r S L n (ls ++ more)

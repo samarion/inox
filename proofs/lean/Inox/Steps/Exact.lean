@@ -176,6 +176,26 @@ theorem factLits_eval {Fs : List Fact} {fuel : Int} {env : Env}
   · exact litsOf_eval _ _ _ (hF _ hf) p hp
   · exact litsOf_eval _ _ _ (hF _ hf) p hp
 
+/-- Whether the facts give the value of `t`, and `t'` is this value. -/
+def factLit (Fs : List Fact) (t t' : Expr) : Bool :=
+  match t' with
+  | .BooleanLiteral b => (factLits Fs).any fun p => p.1 == b && exprEq 1000 p.2 t
+  | _ => false
+
+theorem factLit_equiv {Fs : List Fact} {t t' : Expr} (h : factLit Fs t t' = true) :
+    Equiv (A := As) O P Fs t t' := by
+  intro fuel env hF
+  unfold factLit at h
+  split at h
+  · obtain ⟨p, hp, h⟩ := List.any_eq_true.mp h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [← exprEq_eq _ _ _ h.2, factLits_eval hF p hp, h.1, fevalA]
+  · cases h
+
+theorem factLit_refines {Fs : List Fact} {t t' : Expr} (h : factLit Fs t t' = true) :
+    Refines (A := As) O P Fs t t' :=
+  fun fuel env _ hF hv => (factLit_equiv h fuel env hF).symm.trans hv
+
 theorem isLit_eval {Fs : List Fact} {fuel : Int} {env : Env} {b : Bool} {a : Expr} {c d : Id}
     {tps : List Ty} {vs : List Value} (hF : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env)
     (ha : fevalA As noGraph O P fuel env a = .Ok (.ADTV d tps vs)) (h : isLit Fs b a c = true) :
@@ -212,7 +232,7 @@ theorem candidates_mem {cs : List Constructor} {K : KindTab}
     | false => rfl
     | true => have := isLit_eval hF ha h; simp at this
 
-theorem fieldKind_select {K : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem fieldKind_select {K : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {f : Id} {k : LK} : ∀ {fs : List Param} {ks : List LK} {vs : List Value},
       fieldKind f fs ks = some k → Has K Cd (.tuple ks) (.TupleV vs) →
         ∃ v, select_field fs vs f = .Ok v ∧ Has K Cd k v

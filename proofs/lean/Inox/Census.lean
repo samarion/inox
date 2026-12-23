@@ -291,14 +291,14 @@ def varTyOk (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty → Bool :=
           | _ => (T matches .BooleanType))
 
 /-- The checks of `linkCheck`, by name, as `linkCheck` makes them. -/
-def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool) :=
+def linkParts [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool) :=
   let S := L.sig R
   let Γ := L.ctx R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let Qt := queryOf r.tuples (appIds r) r.query
   let D := dataOf r
   let W := L.wkeys R
-  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  let M := keptPairs R L (linkProgram R r L) L.sortPairs
   [("the datatypes of Logos are those of the input", dataLinkCheck R L (linkProgram R r L) M),
    ("the free functions of the query have bodies of their kinds",
     ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => if s.fail then failSigOk r L s else
@@ -377,7 +377,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("all of linkCheck", linkCheck R r L)]
 
 /-- The parts of `fkE` of an operand of an extensional equality that fail. -/
-def operandStr (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (Γ : Id → Option (Expr × Inox.Lowered.LK))
+def operandStr [ByResults] (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (Γ : Id → Option (Expr × Inox.Lowered.LK))
     (Δ : Id → Option Ty) (a a' : Expr) (k : Inox.Lowered.LK) : String :=
   let T := Inox.Joined.kindTy R L k
   let t := tcE R.ctors R.sorts (Inox.Joined.instL (Inox.Joined.lamGt R a)) [] (Inox.Joined.opCtx R L Γ Δ a) a
@@ -442,7 +442,7 @@ partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.
       | _, _ => "")
 
 /-- Where `falseQ` fails. -/
-partial def falseBlame (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (D : List Data)
+partial def falseBlame [ByResults] (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (D : List Data)
     (Sq : List Sig) (Γt : List (Id × Ty)) (ω : List (Id × Id)) (Γ : Id → Option (Expr × Inox.Lowered.LK))
     (Δ : Id → Option Ty) (e b' : Expr) : String :=
   if Inox.Joined.falseQ S R L D Sq Γt (Inox.Joined.typGuards R L) (L.wits R) ω 1000 Γ Δ e b' then "" else
@@ -456,7 +456,7 @@ partial def falseBlame (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (D : L
       s!" [lowB {Inox.Lowered.lowersCheck S 1000 Γ e (Inox.Joined.lamSubW L true b') .prim}: {ppE 6 (Inox.Joined.lamSubW L true b')}]"
 
 /-- `falseBlame` of a negated quantifier. -/
-partial def falseBlameTop (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (D : List Data)
+partial def falseBlameTop [ByResults] (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (D : List Data)
     (Sq : List Sig) (Γt : List (Id × Ty)) (ω : List (Id × Id)) (Γ : Id → Option (Expr × Inox.Lowered.LK))
     (Δ : Id → Option Ty) (q q' : Expr) : String :=
   match q, q' with
@@ -479,7 +479,7 @@ def forallPairs : Nat → Expr → Expr → List (Expr × Expr)
 /-- Where the input of `certificate` isn't lowered to its query `r`: the first check of
 `linkCheck` that fails, and for the expressions of the query that no constraint is lowered to,
 where the lowering of the constraint at their position stops. -/
-def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : List String :=
+def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : List String :=
   let L := Link.choose certificate checked R r
   let ps := chooseParts R r L
   let R := R.addParts ps
@@ -489,7 +489,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let Qt := queryOf r.tuples (appIds r) r.query
   let W := L.wkeys R
-  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  let M := keptPairs R L (linkProgram R r L) L.sortPairs
   let failed := (linkParts R r L).filter (!·.2) |>.map (·.1)
   let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
   let stops := (R.final.zip Qc).filterMap fun (q, q') =>
@@ -579,7 +579,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
   -- the parts of `lcCheck` and `lamCheck` that fail, for each lambda of the link
   let lamDiag := (L.lc ++ L.lm).filterMap fun (c, ps, b, h) =>
     let as := (L.la.lookup c).getD []
-    let Γl := if (L.lc.lookup c).isSome then L.laCtx R as else as.map fun p => (p.1, .IntegerType)
+    let Γl := if (L.lc.lookup c).isSome then L.laCtx R c as else as.map fun p => (p.1, .IntegerType)
     let parts : List (String × Bool) := [
       ("lc", (L.lc.lookup c).isSome && Inox.Joined.lcCheck R r L (c, ps, b, h)),
       ("lm", (L.lm.lookup c).isSome && Inox.Joined.lamCheck R L (c, ps, b, h)),
@@ -594,7 +594,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       ("mg", L.mg.all (fun m => m.h != c && m.c != c)), ("cs", L.cs.all (·.1 != c)),
       ("φ", L.φ.all (·.2 != c)), ("equations", r.equations.all (fun e => (sigOf e).name != c)),
       ("freeSigs", (freeSigs r).all (·.name != c)), ("lm c", (L.lm.lookup c).isNone),
-      ("fps", L.fps.all (·.1 != c)), ("laCheck", as.all (laCheck R r L)),
+      ("fps", L.fps.all (·.1 != c)), ("laCheck", as.all (laCheck R r L c)),
       ("nodup", decide (as.map Prod.fst).Nodup)] ++
       (match L.appTy R h with
         | some (.FunctionType Ts U) =>
@@ -609,13 +609,13 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     let ds := (L.ld.lookup c).getD []
     let parts : List (String × Bool) := [
       ("lfCheck", Inox.Joined.lfCheck R r L (c, ps, b, h)),
-      ("captured types", as.all fun p => (L.laTy R p.1).isSome),
+      ("captured types", as.all fun p => (L.laTy R c p.1).isSome),
       ("lets move into the lambda", Inox.Joined.letsIn ps ds)] ++
       (match L.appTy R h with
         | some T => [
-            ("lamWfB", Inox.Joined.lamWfB R (L.laCtx R as) (Inox.Lowered.letsE ds (.Lambda ps b)) T),
+            ("lamWfB", Inox.Joined.lamWfB R (L.laCtx R c as) (Inox.Lowered.letsE ds (.Lambda ps b)) T),
             ("lamWfB inside",
-              Inox.Joined.lamWfB R (L.laCtx R as) (.Lambda ps (Inox.Lowered.letsE ds b)) T)]
+              Inox.Joined.lamWfB R (L.laCtx R c as) (.Lambda ps (Inox.Lowered.letsE ds b)) T)]
         | none => [("appTy h", false)])
     s!"lifted lambda {c} -> {h} of {as}, {ds.length} lets: fails {(parts.filter (!·.2)).map (·.1)}"
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
