@@ -40,7 +40,7 @@ theorem fun_type_witness {P : Program} {E : List Binding} {f : Value} {As : List
     ∃ vs, List.Forall₂ (fun v t => O.has_type P (.Env [] E) v t = true) vs As ∧
       FailsAt O P f vs fun r => O.has_type P (.Env [] E) r B = true := by
   simp only [erase] at he
-  obtain ⟨ps, body, cenv, rfl, h1, h2, -, h4⟩ := (has_type_fn hO hTW).mp he
+  obtain ⟨ps, body, cenv, rfl, h1, h2, -, hc, h4⟩ := (has_type_fn hO hTW).mp he
   simp only [env_types, resolve_all_empty hO, erase_all_erase_all] at h1
   rw [show env_types (.Env [] E) = [] from rfl, resolve_empty hO, admitted_erase
     (u := .FunctionType As B) (by simp only [erase, erase_all_erase_all, erase_erase])] at h4
@@ -48,7 +48,7 @@ theorem fun_type_witness {P : Program} {E : List Binding} {f : Value} {As : List
   simp only [Oracle.rhsWith, env_types, resolve_all_empty hO, resolve_empty hO, h1, h4,
     decide_true, Bool.true_and, Bool.and_true, Bool.and_eq_false_iff, decide_eq_false_iff_not,
     not_not] at hr
-  rcases hr with hr | hr
+  rcases hr with hr | hr | hr
   · have hf := hr.rhs hTW.consistentC
     (rw [(hTW.so hO).function_has_type] at h2 <;> try twf)
     simp only [Oracle.rhsWith, decide_eq_true_eq, decide_eq_false_iff_not, not_forall] at h2 hf
@@ -76,6 +76,7 @@ theorem fun_type_witness {P : Program} {E : List Binding} {f : Value} {As : List
       simp only [apply_with_answer', Oracle.answer, Bool.or_eq_true, Bool.not_eq_true',
         decide_eq_true_eq, not_or, Bool.not_eq_false, not_exists] at hx
       exact ⟨vs, (have_types_iff hO hTW).mp hx.1, fun fuel r ha => absurd ha (hx.2 fuel r)⟩
+  · exact absurd (hc.symm.trans (hTW.detC _ _ hr)) (by simp)
 
 /-- A function value of the erasure of the dependent type `qs → B` that is determined not to be of
 `qs → B` has arguments of the types of `qs` where the application has no value of the type `B`,
@@ -86,7 +87,7 @@ theorem pi_type_witness {P : Program} {E : List Binding} {f : Value} {qs : List 
     ∃ vs bs, ParamsTyped O P (.Env [] E) vs qs ∧ bind_all (param_ids qs) vs = .Ok bs ∧
       FailsAt O P f vs fun r => O.has_type P (.Env [] (append_env bs E)) r B = true := by
   simp only [erase] at he
-  obtain ⟨ps, body, cenv, rfl, h1, h2, -, h4⟩ := (has_type_fn hO hTW).mp he
+  obtain ⟨ps, body, cenv, rfl, h1, h2, -, hc, h4⟩ := (has_type_fn hO hTW).mp he
   simp only [env_types, resolve_all_empty hO, erase_all_erase_params] at h1
   rw [show env_types (.Env [] E) = [] from rfl, resolve_empty hO, admitted_erase
     (u := .PiType qs B) (by simp only [erase, erase_all_erase_params, erase_erase])] at h4
@@ -94,7 +95,7 @@ theorem pi_type_witness {P : Program} {E : List Binding} {f : Value} {qs : List 
   simp only [Oracle.rhsWith, env_types, resolve_params_empty hO, resolve_empty hO, h1, h4,
     decide_true, Bool.true_and, Bool.and_true, Bool.and_eq_false_iff, decide_eq_false_iff_not,
     not_not] at hr
-  rcases hr with hr | hr
+  rcases hr with hr | hr | hr
   · have hf := hr.rhs hTW.consistentC
     (rw [(hTW.so hO).function_has_type] at h2 <;> try twf)
     simp only [Oracle.rhsWith, decide_eq_true_eq, decide_eq_false_iff_not, not_forall] at h2 hf
@@ -128,6 +129,7 @@ theorem pi_type_witness {P : Program} {E : List Binding} {f : Value} {qs : List 
       have hp := (params_have_types_iff hO hTW).mp hx.1
       obtain ⟨bs, hb⟩ := bind_all_of_paramsTyped hp
       exact ⟨vs, bs, hp, hb, fun fuel r ha => absurd ha (hx.2 fuel r)⟩
+  · exact absurd (hc.symm.trans (hTW.detC _ _ hr)) (by simp)
 
 end
 

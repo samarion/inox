@@ -82,21 +82,21 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
 
 /-- The variable of the query that witnesses a parameter of a type of `keptTy` doesn't depend on
 the functions of function types. -/
-theorem witVar_prim {T : Ty} (hT : keptTy T = true) (cg cg' : List (Ty × Id))
+theorem witVar_prim {T : Ty} (hT : keptTy T = true) (cg cg' : List (Ty × Id × Bool))
     (ω : List (Id × Id)) (x : Id) : witVar cg ω x T = witVar cg' ω x T := by
   have hk : witKindT (baseTy T) = some (primK T) := by
     cases T <;> simp [keptTy] at hT <;> simp [baseTy, witKindT, ewitKind, witKind, keptTy, hT]
   simp only [witVar, hk]
   rcases List.lookup x ω with _ | y <;> rfl
 
-theorem wctx_prim {cg cg' : List (Ty × Id)} {ω : List (Id × Id)} {Γ : Id → Option (Expr × LK)} :
+theorem wctx_prim {cg cg' : List (Ty × Id × Bool)} {ω : List (Id × Id)} {Γ : Id → Option (Expr × LK)} :
     ∀ {ps : List Param} {ks : List LK}, PrimPs [] ps ps ks → wctx Γ cg ω ps = wctx Γ cg' ω ps
   | [], [], _ => rfl
   | .Param x T :: ps, _ :: _, ⟨_, hT, h⟩ => by
     simp only [wctx]
     rw [wctx_prim h, witVar_prim hT.1 cg cg']
 
-theorem named_prim {cg cg' : List (Ty × Id)} {ω : List (Id × Id)} :
+theorem named_prim {cg cg' : List (Ty × Id × Bool)} {ω : List (Id × Id)} :
     ∀ {ps : List Param} {ks : List LK}, PrimPs [] ps ps ks → ∀ vs,
       named cg ω ps vs = named cg' ω ps vs
   | [], [], _, vs => by cases vs <;> rfl

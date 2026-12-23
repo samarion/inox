@@ -110,11 +110,15 @@ theorem vk_detP {S : LSig} {C : Codes} {CT : DCodes} {Cd : Id → Value → Prop
     refine ⟨fun a b _ ha hb => ?_, by simp⟩
     simp only [VK] at ha hb
     rw [ha.2, hb.2]
-  | char | unit | sbv | fp | rm =>
+  | unit | rm =>
     refine ⟨fun a b _ ha hb => ?_, by simp⟩
-    simp only [VK, Value.CharV.injEq, Value.BVV.injEq, Value.FPV.injEq, Value.RoundingModeV.injEq,
-      true_and, exists_eq_left'] at ha hb
+    simp only [VK, Value.RoundingModeV.injEq, exists_eq_left', true_and] at ha hb
     rw [ha, hb]
+  | char | sbv | fp =>
+    refine ⟨fun a b _ ha hb => ?_, by simp⟩
+    simp only [VK, Value.CharV.injEq, Value.BVV.injEq, Value.FPV.injEq, true_and,
+      exists_eq_left'] at ha hb
+    rw [ha.1, hb.1]
 
 mutual
 /-- The results of the kind `k`, of the type `U` of the input, are lowered to one value of Logos of
