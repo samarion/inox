@@ -34,7 +34,8 @@ variable [FunTyping] [FunCodes]
 lowered to by those of their fields (`kind_onto`). -/
 theorem dataOnto_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {r : TermSteps} {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef}
-    {fe : FunctionEquality} {G : Graph} {C : Codes} {CT : DCodes} {Cd : Id → Value → Prop} {up : Value → Value}
+    {fe : FunctionEquality} {G : Graph} {C : Codes} {CT : DCodes} {Cd : Vals} {up : Value → Value}
+    (hrp : C.Plain) (hdat : ∀ v, Cd.data v)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R)) (hkf : L.kfOk R = true)
@@ -42,7 +43,7 @@ theorem dataOnto_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (n : Nat) :
     DataOnto O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C Cd CT L.τ L.τs L.kfdom L.nmE
       (L.sig R).eqSorts (L.ontoKf R r) L.μ n :=
-  kind_onto (E := (L.sig R).eqSorts) hO hTW (kindsF_link hkf) (dataTyF_link hrm) hfn hK
+  kind_onto (E := (L.sig R).eqSorts) hO hTW hrp hdat (kindsF_link hkf) (dataTyF_link hrm) hfn hK
     (ElCtors.fo (link_elKinds L R)) foA_spec
     (fun _ _ _ h => ⟨(ontoKf_spec h).2.2.2, (ontoKf_spec h).2.2.1⟩) (fun a c s h1 h2 E w hw => by
       obtain ⟨i, rfl⟩ := hU.wrap w a c s E (by simp only [Link.sig, h1, h2]) hw
@@ -53,7 +54,7 @@ typing symbol by `typingGB` at the kind of the type along it, with the meaning t
 of the type of the parameter, and that its codes are those of the dispatchers. -/
 theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
     (hTP : O.TypingWF P) {D : List Data} (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
-    {Cd : Id → Value → Prop} {cd : Ty → Value → Int} {dk : Id → List Ty → Bool} {ns : List Id}
+    {Cd : Vals} {cd : Ty → Value → Int} {dk : Id → List Ty → Bool} {ns : List Id}
     (hfn : FnOnto (L.sig R).cmap (codesT O R.program cd) Cd (linkCT O cd R L) (L.cgFn R) (L.ontoFn R))
     (hU : ∀ n, DataOnto O P (L.sig R).cmap (codesT O R.program cd) Cd (linkCT O cd R L) L.τ L.τs L.kfdom L.nmE
       (L.sig R).eqSorts dk L.μ n) (hdk : ∀ s Us, dk s Us = true → L.kfdom s Us = true)
@@ -86,7 +87,7 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
   have htc : TCV O R.program (erase T) v := tcv_of_clTy hO hTW hclT ht
   have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw).mp htr
   have hvw : VK (L.sig R).cmap (codesT O R.program cd) k v w (linkCT O cd R L) :=
-    kA_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) (cg := L.cgFn R) hO hTP (hU _) hfn hK
+    kA_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) (cg := L.cgFn R) hO hTP hrp (hU _) hfn hK
       hEl.fo foA_spec
       (fun s Us _ h => by
         obtain ⟨_, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf (hdk s Us h); exact hE) hEl.1
@@ -121,7 +122,7 @@ omit [FunTyping] [FunCodes] in
 sort that `T` is lowered to is what a value of the kind along `T` is lowered to (`kA_onto`), one that
 Inox types (`typesTcv_has`). -/
 theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
-    (hTP : O.TypingWF P) {Cd : Id → Value → Prop} {C : Codes} {CT : DCodes} {r : TermSteps}
+    (hTP : O.TypingWF P) {Cd : Vals} {C : Codes} {CT : DCodes} {r : TermSteps}
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R))
     (hU : ∀ n, DataOnto O P (L.sig R).cmap C Cd CT L.τ L.τs L.kfdom L.nmE (L.sig R).eqSorts
       (L.ontoKf R r) L.μ n)
@@ -142,7 +143,7 @@ theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW 
   have hA := kindsF_link hkf
   intro E' w
   refine ⟨hwf E' w, fun hwt => ⟨true, rfl, fun _ E0 hE0 => ?_⟩⟩
-  obtain ⟨x, -, hx, hv⟩ := kA_onto (E := (L.sig R).eqSorts) hO hTP (hU _) hfn hK
+  obtain ⟨x, -, hx, hv⟩ := kA_onto (E := (L.sig R).eqSorts) hO hTP hrp (hU _) hfn hK
     (ElCtors.fo (link_elKinds L R)) foA_spec hkA hon (Nat.lt_succ_self _) hwt
   have ho := kA_ofTy hA (fun _ g v _ => hCl g v) _ x T (Nat.lt_succ_self _) hkA hx
   have ht := kA_tcv (P := R.program) hA hCd _ x T (Nat.lt_succ_self _) hkA hx ho

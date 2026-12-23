@@ -117,7 +117,7 @@ input are lowered to. -/
 theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List Refinement}
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     {nm : Id → List Ty → Id} {cg : Ty → Option Id} {fn ky : Ty → Bool}
-    {Cd : Id → Value → Prop} (hA : KindsA cs ss K.kinds τ dom nm cg)
+    {Cd : Vals} (hrp : C.Plain) (hdat : ∀ v, Cd.data v) (hA : KindsA cs ss K.kinds τ dom nm cg)
     (hDA : DataTyA cs ss D K.name τ τs M dom) (hfn : FnOnto K C Cd CT cg fn)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {E : Id → Bool}
     (hE : FoCtors E K.kinds)
@@ -148,14 +148,14 @@ theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List
     rw [hf] at hf'; cases hf'
     have ht := paramsTyped_plain hO hTW hpv
     rw [hfs] at ht
-    obtain ⟨xs, hx, ht', hv⟩ := kAs_onto hO hTW
-      (kind_onto hO hTW hA hDA hfn hK hE hky hdk hwrap n) hfn hK hE hky hek (hup c fs hlc)
+    obtain ⟨xs, hx, ht', hv⟩ := kAs_onto hO hTW hrp
+      (kind_onto hO hTW hrp hdat hA hDA hfn hK hE hky hdk hwrap n) hfn hK hE hky hek (hup c fs hlc)
       (fun y hy => by
         have := List.sizeOf_lt_of_mem hy
         simp only [Value.ADTV.sizeOf_spec] at hs
         omega) ht
     exact ⟨.ADTV c (erase_all Us) xs, fun h => .adt (hx (hE.2 _ _ _ _ hkk h)),
-      .data hkk (has_tuple_of ht'), vk_data.mpr (.mk hc hkk (vks_rels.mp hv))⟩, hwrap⟩
+      .data hkk (has_tuple_of ht') (hdat _), vk_data.mpr (.mk hc hkk (vks_rels.mp hv))⟩, hwrap⟩
 
 end
 

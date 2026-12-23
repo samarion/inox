@@ -247,14 +247,6 @@ theorem kdom_has (hk : L.kdOk R = true) {s : Id} {Us : List Ty} (h : L.kdom s Us
     Has (L.sig R).kinds Cd (.data (L.nmE s Us)) x :=
   kA_has (kindsA_link hk) (fun _ _ _ _ _ h => by cases h) hCd _ x _ (Nat.lt_succ_self _) hx (kA_kdom h)
 
-/-- Where no representatives are chosen, the values of kinds with an equality are lowered to equal
-values where they are equal. -/
-theorem vk_keepsD {E : Id → Bool} {K : CMap} {C : Codes} (hrp : C.Plain) {CT : DCodes}
-    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : FoCtors E K.kinds) {k : LK} (hk : foK E k = true) :
-    KeepsD fun a a' => VK K C k a a' CT := by
-  simpa only [vk_own hrp] using Own.vk_keepsD hK hE hk
-
 /-- The values of a type that has a kind of elements, given those of the datatypes of `kd`, and their
 normal forms, are related by the kind to what they are lowered to. -/
 theorem kA_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
