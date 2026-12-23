@@ -2291,16 +2291,23 @@ def refinedIn : Nat → Sexp → Bool
   | n + 1, .expr xs => xs.any (refinedIn n)
 
 /-- The type that a type argument of a call reads as: a sort other than the elements, or as
-`readTy` reads it. -/
-def tyOf (c : Ctx) (s : Sexp) : Ty :=
+`readTy` reads it, or none for a compound sort that `readSortTy` doesn't read, such as one with a
+type parameter that isn't the elements' or a refinement whose predicate it doesn't read. -/
+def tyOf (c : Ctx) (s : Sexp) : Option Ty :=
   match s with
   | .atom a =>
-    if a != c.elem && c.table.kind a == "sort" then .ADTType (c.table.id a) []
+    if a != c.elem && c.table.kind a == "sort" then some (.ADTType (c.table.id a) [])
     -- the other sorts of a symbol, such as the reals, the strings or an uninterpreted sort, as
     -- the sorts of the parameters are read
-    else if a != c.elem then (readSortTy c [] 100 s).getD (readTy s)
-    else readTy s
-  | _ => (readSortTy c [] 100 s).getD (readTy s)
+    else if a != c.elem then some ((readSortTy c [] 100 s).getD (readTy s))
+    else some (readTy s)
+  | _ => readSortTy c [] 100 s
+
+/-- `tyOf`, refusing the input where it reads no type. -/
+def tyRead (c : Ctx) (s : Sexp) : Except String Ty :=
+  match tyOf c s with
+  | some t => .ok t
+  | none => .error s!"the sort {String.ofList (s.serialize.toList.take 60)}"
 
 /-- The type of the elements: that of `elem`, or the sort that it gives (`sortElem`). -/
 def elemTy (t : Table) (elem : String) : Ty :=
@@ -2461,12 +2468,12 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       else
         ps.foldrM (fun (x, a) acc => do pure (.Let x (← readExpr c n a) acc)) (← readExpr c n b)
     | .expr [.atom "assume", p, b] => do pure (mkAssume (← readExpr c n p) (← readExpr c n b))
-    | .expr [.atom "as", .atom "bag.empty", t] => pure (.FiniteBag [] (tyOf c t))
+    | .expr [.atom "as", .atom "bag.empty", t] => do pure (.FiniteBag [] (← tyRead c t))
     -- a bag of one element, of the elements, which Inox prints without its sort
     | .expr [.atom "bag.singleton", e, k] => do
       pure (.FiniteBag [.ExprPair (← readExpr c n e) (← readExpr c n k)]
         (if c.ints then .IntegerType else elemTy c.table c.elem))
-    | .expr [.atom "as", .atom "emptyset", t] => pure (.FiniteSet [] (tyOf c t))
+    | .expr [.atom "as", .atom "emptyset", t] => do pure (.FiniteSet [] (← tyRead c t))
     | .expr [.atom "/", .expr [.atom "-", .atom a], .atom b] =>
       if !a.isEmpty && a.all Char.isDigit && !b.isEmpty && b.all Char.isDigit then
         pure (.FractionLiteral (-(a.toNat! : Int)) b.toNat!)
@@ -2587,7 +2594,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr [.atom "!", e, .atom ":unsigned"] => do pure (.BVSignedToUnsigned (← readExpr c n e))
     | .expr [.atom "!", e, .atom ":signed"] => do pure (.BVUnsignedToSigned (← readExpr c n e))
     | .expr [.expr [.atom "as", .atom "const", .expr [.atom "Array", k, v]], d] => do
-      pure (.FiniteMap [] (← readExpr c n d) (tyOf c k) (tyOf c v))
+      pure (.FiniteMap [] (← readExpr c n d) (← tyRead c k) (← tyRead c v))
     | .expr [.atom "select", m, k] => do pure (.MapApply (← readExpr c n m) (← readExpr c n k))
     | .expr [.atom "store", m, k, w] => do
       pure (.MapUpdated (← readExpr c n m) (← readExpr c n k) (← readExpr c n w))
@@ -2657,19 +2664,21 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
       pure (.Application (← readExpr c n f) (← args.mapM (readExpr c n)))
     | .expr [.atom "as", .atom k, .expr (.atom t :: ts)] =>
-      if c.table.kind k == "constructor" then pure (.ADT (c.table.id k) (ts.map (tyOf c)) [])
+      if c.table.kind k == "constructor" then do
+        pure (.ADT (c.table.id k) (← ts.mapM (tyRead c)) [])
       else if c.table.kind k == "function" then
-        pure (.FunctionInvocation (c.table.id k) ((Sexp.atom t :: ts).map (tyOf c)) [])
+        do pure (.FunctionInvocation (c.table.id k) (← (Sexp.atom t :: ts).mapM (tyRead c)) [])
       else if c.table.kind k == "uninterpreted" then
-        pure (.UninterpretedCall (c.table.id k) ((Sexp.atom t :: ts).map (tyOf c)) [])
+        do pure (.UninterpretedCall (c.table.id k) (← (Sexp.atom t :: ts).mapM (tyRead c)) [])
       else .error (c.table.kind k ++ " " ++ k)
     | .expr (.expr [.atom "as", .atom k, .expr ts] :: args) => do
       let args ← args.mapM (readExpr c n)
       match c.table.kind k, args with
-      | "constructor", _ => pure (.ADT (c.table.id k) ((ts.drop 1).map (tyOf c)) args)
+      | "constructor", _ => do pure (.ADT (c.table.id k) (← (ts.drop 1).mapM (tyRead c)) args)
       | "selector", [e] => pure (.ADTSelector e (c.table.field k))
-      | "function", _ => pure (.FunctionInvocation (c.table.id k) (ts.map (tyOf c)) args)
-      | "uninterpreted", _ => pure (.UninterpretedCall (c.table.id k) (ts.map (tyOf c)) args)
+      | "function", _ => do pure (.FunctionInvocation (c.table.id k) (← ts.mapM (tyRead c)) args)
+      | "uninterpreted", _ => do
+        pure (.UninterpretedCall (c.table.id k) (← ts.mapM (tyRead c)) args)
       | kind, _ => .error (kind ++ " " ++ k)
     | .expr [.atom "error", _, _] => pure .Error
     | .expr (.atom k :: args) =>
@@ -3136,10 +3145,11 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
       (read.find? fun (f, _, _) => f.name == tin.id k).bind fun (f, body, body') =>
         match f.tparams with
         | [a] =>
-          if tyEq (tyOf cin u) Te then none else
+          (tyOf cin u).bind fun tu =>
+          if tyEq tu Te then none else
           match f.sorts.mapM (fun s => (kindOfSort cin 100 (substSort a u s)).toOption),
             (kindOfSort cin 100 (substSort a u f.ret)).toOption with
-          | some ks, some kr => some ((f.name, [tyOf cin u], Te, ks, kr), f.params, body, body')
+          | some ks, some kr => some ((f.name, [tu], Te, ks, kr), f.params, body, body')
           | _, _ => none
         | _ => none
   let rec keepAt : Nat → List ((Id × List Ty × Ty × List Kind × Kind) × List Id × Expr × Expr) →
