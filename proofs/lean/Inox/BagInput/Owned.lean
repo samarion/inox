@@ -264,7 +264,7 @@ theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCh
   have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
   have hpl : C.plain = C := by simp only [Coverage.plain, e]
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   rw [hpl] at hel hsig
   simp only [programsCheck, Bool.and_eq_true] at hsig
   have hA := fo_of hsig.1.1.1.1.1.1.2

@@ -32,11 +32,11 @@ theorem EncAlike.pos {t : Ty} {k : Kind} (h : EncAlike O Ps P N R E T0 S t k) : 
   ⟨fun vars vars' => (h vars vars').pair, fun vars => (h vars []).fwd⟩
 
 /-- What the encodings of the functions of the input take of the encoded program: it admits those that
-type check at the encoded type, and each function of the type `t` has one. -/
+type check at the encoded type, and each function that the input admits at the type `t` has one. -/
 structure AdmitsFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty) (k : Kind) : Prop where
   adm : ∀ f f', RelE O P N R E T0 S k f f' → admissible O P (O.lambdas P) (encTy N t) f' = true → admitted O P (encTy N t) f' = true
-  fwd : ∀ f, O.has_type Ps (.Env [] []) f t = true → ∃ w f', equiv_value f w = true ∧
+  fwd : ∀ f, admitted O Ps t f = true → ∃ w f', equiv_value f w = true ∧
     Rel O P N R E T0 S k w f' ∧ admissible O P (O.lambdas P) (encTy N t) f' = true
 
 /-- A function of the input and one that it relates to have parameters of corresponding types. -/
@@ -141,6 +141,23 @@ theorem fn_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
   rw [← encTy]
   exact hadm.adm f f' hr.1 hr.2
 
+/-- A function of a type is one that the program admits, of parameters of the types, and congruent. -/
+theorem fn_parts (hO : O.Sound) (hT : O.Answered) {Q : Program} {vars : List Binding} {f : Value} {ts : List Ty}
+    {u : Ty} (h : O.has_type Q (.Env [] vars) f (.FunctionType ts u) = true) :
+    FnTyping.ParamsAre O (.Env [] []) (erase_all ts) f ∧ O.function_has_type Q (.Env [] vars) f ts u = true ∧
+      O.function_terminates Q (.Env [] vars) f ts = true ∧ O.congruent Q f = true ∧
+        admitted O Q (.FunctionType ts u) f = true := by
+  rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
+  cases f with
+  | ClosureV ps b e =>
+    simp only [Bool.and_eq_true, env_types, Inox.Bridge.resolve_all_empty hO,
+      Inox.Bridge.resolve_empty hO] at h
+    refine ⟨?_, h.1.2, h.2.1.1, h.2.1.2, h.2.2⟩
+    simp only [FnTyping.ParamsAre, env_types, Inox.Bridge.resolve_all_empty hO, erase_all_erase_all]
+    have e := by classical exact of_decide_eq_true h.1.1
+    simpa only [Inox.Bridge.resolve_all_empty hO] using e
+  | _ => simp at h
+
 /-- The functions of a type whose arguments correspond (`EncAlike`) and whose results have encodings
 have encodings. -/
 theorem fn_enc_pos (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
@@ -161,7 +178,7 @@ theorem fn_enc_pos (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Res
   refine ⟨fun vars vars' f f' hr hf => ?_, fun vars f hf => ?_⟩
   · exact fn_pair hB hR hK hs ha hets heu hts hcg hadm (Z := fun _ => True) .true
       (fun v v' _ => hu.pair vars vars' v v') (fun _ => trivial) hr hf
-  · obtain ⟨w, f', e, h1, h2⟩ := hadm.fwd f (by rwa [has_type_vars hO hT hef Ps vars []] at hf)
+  · obtain ⟨w, f', e, h1, h2⟩ := hadm.fwd f (fn_parts hO hT hf).2.2.2.2
     exact ⟨w, f', e, h1.toE, h2⟩
 
 /-- Tuples of values with encodings have encodings. -/

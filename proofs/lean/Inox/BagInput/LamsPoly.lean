@@ -414,7 +414,7 @@ theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : co
   have hel : elemsOk C.plain = true := by
     have h' := h
     simp only [coverCheck, Bool.and_eq_true] at h'
-    exact h'.1.1.1.1.1.1.1.1.1.2
+    exact h'.1.1.1.1.1.1.1.2
   simp only [lamsEncCheck, Bool.and_eq_true] at hlc
   obtain ⟨⟨hlc, hlt⟩, hcl⟩ := hlc
   have h0 := tysAt_cover hO hTW hok h hi hc (Q := (sigOf C).quant)

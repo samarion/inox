@@ -43,11 +43,12 @@ structure FnsEncoded (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty
       O.has_type Re.program (.Env [] []) v' (encTy C.names (elemsAt C i)) = true
   own : ∀ i ∈ C.own, OwnedC O Re.program C.names (relAt O C R0 Re) (elemsAt C) i
 
-/-- Each function of the input of the types that quantifiers range over is equivalent to one that has
+/-- Each function that the input admits at the types that quantifiers range over is equivalent to one that has
 an encoding that type checks, at `sigOf C`: the encoding is that of the value that `admissible`
 picks. -/
 def FnsForward (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry) : Prop :=
-  ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f, O.has_type R0.program (.Env [] []) f t = true →
+  ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f,
+    O.has_type R0.program (.Env [] []) f t = true ∨ admitted O R0.program t f = true →
     ∃ w f', equiv_value f w = true ∧ Encoded.Rel O Re.program C.names (relAt O C R0 Re)
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C) k w f' ∧
         admissible O Re.program L (encTy C.names t) f' = true
@@ -58,7 +59,7 @@ theorem cover_elems_lt (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = tr
   obtain ⟨hp, -, -, -, -, -⟩ := sigOfCheck_sound hc
   have h0 := h
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h0
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h0
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h0
   have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
   have hpl : C.plain = C := by simp only [Coverage.plain, e]
   rw [hpl] at hel
@@ -114,7 +115,7 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
     (fun _ => ⟨tysAt_cover hO1 hT1 hok h hi hc, fun p hp => elemsAt_lt (cover_elems_lt h hc p hp)⟩)
     ((dataSortsCheck_sound hO1 (foFnTyCheck_sound he.own) hfs).move fun _ _ h => h.move (sigOf_extends hfa))
   · simp only [FnTyping.SameFns, InputRead.program, htot]
-  · have := C.admits hok hO hTW hR hne hB.erased hf
+  · have := C.admits hok hO hTW hR hne hB.erased (fun t k hm he f h => hf t k hm he f (.inl h))
       (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by
         simp only [stage]
         rw [κOf_lt (hki _ _ _ hm)]

@@ -2,6 +2,7 @@
 import Inox.BagInput.Functions
 import Inox.BagInput.DeclaredChecks
 import Inox.FnEncodes
+import Inox.FnVars
 
 /-!
 # Every function of the input has an encoding that the encoded program admits
@@ -91,7 +92,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW.toAnswered hok h hi hc
   have hel : elemsOk C.plain = true := by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.1.1.2
+    exact h.1.1.1.1.1.1.1.2
   intro t k hm he f hf
   have hfk := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
   simp only [Bool.and_eq_true] at hfk
@@ -105,10 +106,8 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
       rw [← kindEq_eq hki]
       exact pkind_kind C _ _ hk'
     · cases hki
-  obtain ⟨_, _, _, -, -, -, -, -, hadm⟩ := (Inox.Lowered.has_type_fn hO hTW).1 hf
-  have hr : O.resolve (env_types (.Env [] [])) (.FunctionType ts u) = .FunctionType ts u :=
-    Inox.Bridge.resolve_empty hO _
-  rw [hr] at hadm
+  have hadm : admitted O R0.program (.FunctionType ts u) f = true :=
+    hf.elim (fun hf => (fn_parts hO hTW.toAnswered hf).2.2.2.2) id
   simp only [admitted, Bool.and_eq_true] at hadm
   unfold admissible at hadm
   simp only [decide_eq_true_eq, Bool.and_eq_true] at hadm

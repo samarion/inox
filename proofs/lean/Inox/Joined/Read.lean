@@ -45,19 +45,6 @@ variable {fe : FunctionEquality} {cd : Value → Int}
 
 /-! ## The input -/
 
-/-- The type of a sort of a variable or of a function of the input that is read. -/
-def primTy : Sexp → Option Ty
-  | .atom "Int" => some .IntegerType
-  | .atom "Bool" => some .BooleanType
-  | .atom "Real" => some .RealType
-  | .expr [.atom "_", .atom "BitVec", .atom n] =>
-    if !n.isEmpty && n.all Char.isDigit && n.toNat! > 0 then some (.BVType true n.toNat!)
-    else none
-  | .expr [.atom "!", .expr [.atom "_", .atom "BitVec", .atom n], .atom ":unsigned"] =>
-    if !n.isEmpty && n.all Char.isDigit && n.toNat! > 0 then some (.BVType false n.toNat!)
-    else none
-  | _ => none
-
 /-- The types that are read: bit-vectors are signed, as Inox reads them by default, or
 unsigned. -/
 def isPrimTy : Ty → Bool
@@ -5122,16 +5109,6 @@ def calledIn (definitions : List Sexp) (f : String) : Bool :=
 arguments of its calls. -/
 def ownOnly (xs : List Id) (p : Expr) : Bool := pureIn xs p && argsNoRef p
 
-/-- The sort of a nested refinement `(! (! B :var y :restrict p) :var x :restrict q)`, without its
-refinements, and the variables and predicates of these, innermost first. -/
-def peelRefs : Nat → Sexp → Sexp × List (String × Sexp)
-  | 0, s => (s, [])
-  | n + 1, s => match s with
-    | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] =>
-      let (b, rs) := peelRefs n base
-      (b, rs ++ [(y, p)])
-    | s => (s, [])
-
 /-- The body that `n` checks of refinements of its value wrap, with their variables and predicates,
 innermost first. -/
 def peelPost : Nat → Expr → Option (Expr × List (Id × Expr))
@@ -5342,6 +5319,11 @@ def missingBagDefinitions (sdefs : List Sexp) : List Sexp × List Sexp :=
     (inv.1 ++ bag.1, inv.2 ++ bag.2)
   | _, _ => ([], [])
 
+/-- Whether an expression has the atom `a`. -/
+partial def mentionsAtom (a : String) : Sexp → Bool
+  | .atom b => a == b
+  | .expr es => es.any (mentionsAtom a)
+
 /-- The certificate whose input is what the encoders make of it: the definitions of the sources
 of the script, among which the datatypes and the functions of the encoder of bags, with those that
 the script leaves out (`missingBagDefinitions`), the encoded constraints, and the sorts, constructors, selectors and functions of the sources. -/
@@ -5433,7 +5415,17 @@ def encodedInput (certificate : Sexp) : Sexp :=
         | .expr [.atom "constraint", _, .expr [.atom "encoded", e]] =>
           .expr [.atom "constraint", e, .expr [.atom "encoded", e]]
         | .expr (.atom "symbols" :: rows) =>
-          .expr (.atom "symbols" :: ssyms ++ rows.map (renameBag b 100))
+          .expr (.atom "symbols" :: ssyms ++ rows.map fun row =>
+            -- the predicates of the types of the variables are encoded as the sources give them
+            match row with
+            | .expr [.atom x, .atom "variable", n, d, _] =>
+              match (sectionOf certificate "source-symbols").findSome? (fun
+                | .expr [.atom y, .atom "variable", _, _, s] => if y == x then some s else none
+                | _ => none) with
+              | some s => if mentionsAtom ":restrict" s then .expr [.atom x, .atom "variable", n, d, s]
+                else renameBag b 100 row
+              | none => renameBag b 100 row
+            | _ => renameBag b 100 row)
         | s => s)
       | s => s)
   | s => s
@@ -5459,37 +5451,6 @@ def elemOfSexp (t : Table) (B : List Id) : Nat → Sexp → Option Ty
       pure (.MapType (← elemOfSexp t B n a) (← elemOfSexp t B n b))
     | none, .expr (.atom "Tuple" :: xs) => (xs.mapM (elemOfSexp t B n)).map .TupleType
     | none, _ => none
-
-/-- Peel `k + 1` nested `(Set ... (Set (! base :var y :restrict p)))` wrappers from a sort Sexp. -/
-def peelSetRef : Sexp → Option (Nat × Sexp × String × Sexp)
-  | .expr [.atom "Set", .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]] =>
-    some (0, base, y, p)
-  | .expr [.atom "Set", inner] =>
-    (peelSetRef inner).map fun (k, base, y, p) => (k + 1, base, y, p)
-  | _ => none
-
-/-- The `(k + 1)`-nested set type `.SetType (... (.SetType T))`. -/
-def nestSetTy : Nat → Ty → Ty
-  | 0, T => .SetType T
-  | k + 1, T => .SetType (nestSetTy k T)
-
-private def padA : Nat → String
-  | 0 => ""
-  | n + 1 => padA n ++ "a"
-
-/-- Build the `(k + 1)`-nested universal set-membership constraint on `cur` with innermost
-element predicate `e` over `y : T`, using fresh intermediate binders derived from `x` and `y`. -/
-def nestSetPred (x y : Id) (T : Ty) (e : Expr) : Nat → Id → Expr
-  | 0, cur => .Forall [.Param y T] (.Implies (.ElementOfSet (.Variable y) (.Variable cur)) e)
-  | k + 1, cur =>
-    let s := x ++ "_" ++ y ++ "_s" ++ padA k
-    .Forall [.Param s (nestSetTy k T)]
-      (.Implies (.ElementOfSet (.Variable s) (.Variable cur)) (nestSetPred x y T e k s))
-
-/-- Whether an expression has the atom `a`. -/
-partial def mentionsAtom (a : String) : Sexp → Bool
-  | .atom b => a == b
-  | .expr es => es.any (mentionsAtom a)
 
 /-- The kinds of the parameters and the results of the functions of an input (`InputRead.sigs`),
 as `readInputKinds` gives them: with `setKinds`, those of the functions of sets and maps are the
@@ -5735,45 +5696,26 @@ def readInputKinds (certificate : Sexp) :
     | none, some (.PiType ps U) =>
       ((readPiSort c intVars s).map fun T => (x, T)).orElse fun _ => written (.PiType ps U)
     | _, _ => none
-  -- a variable of a refinement of a primitive sort whose predicate mentions its own variable only
-  -- is read as a variable of the sort, and its refinement as a constraint of the input,
-  -- `(let y x p)`: the values of the refined sort are those of the sort where the constraint holds
-  let refinedVars : List (String × Ty × Expr) := declared.filterMap fun (x, s) => match s with
-    | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] =>
-      let simple := match primTy base, (readExpr c 1000 p).toOption with
-        | some T, some e => if ownOnly [y] e then some (x, T, .Let y (.Variable x) e) else none
-        | _, _ => none
-      simple <|>
-        -- a refinement of a refinement, of a datatype or of function values, or whose predicate
-        -- has equalities, connectives, assumptions, calls or applications, as the conjunction of
-        -- the constraints of its refinements
-        let (b, rs) := peelRefs 100 s
-        let T? := match primTy b with
-          | some T => some T
-          | none => match Inox.Input.readSortTy c [] 100 b with
-            | some (.ADTType a []) => some (.ADTType a [])
-            | some (.FunctionType Ts U) => some (plainTy (.FunctionType Ts U))
-            | some (.PiType ps U) => some (plainTy (.PiType ps U))
-            | _ => none
-        match T?, rs.mapM fun (y, p) => do
-            let e ← (readExpr c 1000 p).toOption
-            if ownOnly [y] e then some (Expr.Let y (.Variable x) e) else none with
-        | some T, some es => some (x, T, .And es)
-        | _, _ => none
-    -- a set of such elements, as a set of the base sort whose members satisfy the predicate,
-    -- `(forall ((y B)) (=> (member y x) p))` (including arbitrary-depth nested `(Set ...)`)
-    | .expr [.atom "Set", _] =>
-      match peelSetRef s with
-      | some (k, base, y, p) =>
-        match primTy base, (readExpr c 1000 p).toOption with
-        -- but where the predicate is `false` at depth 0, which `neEmpty` reads as the empty set
-        | some T, some e =>
-          if ownOnly [y] e && (0 < k || !(e matches .BooleanLiteral false)) then
-            some (x, nestSetTy k T, nestSetPred x y T e k x)
-          else none
-        | _, _ => none
-      | none => none
-    | _ => none
+  -- a variable of a refined sort whose predicates mention their own variables only is read as a
+  -- variable of the sort, and its refinements as a constraint of the input (`varRefs`)
+  let refinedVars : List (String × Ty × Expr) := declared.filterMap fun (x, s) => do
+    let baseTy (b : Sexp) : Option Ty := match Inox.Input.readSortTy c [] 100 b with
+      | some (.ADTType a tps) => some (.ADTType a tps)
+      | some (.BagType A) => some (.BagType A)
+      | some (.SetType A) => some (.SetType A)
+      | some (.MapType K V) => some (.MapType K V)
+      | some (.TupleType Ts) => some (.TupleType Ts)
+      | some (.FunctionType Ts U) => some (plainTy (.FunctionType Ts U))
+      | some (.PiType ps U) => some (plainTy (.PiType ps U))
+      | _ => none
+    let (T, rs, mk) ← varRefs baseTy x s
+    let es : List Expr ← rs.mapM fun (y, p) => do
+      let e ← (readExpr c 1000 p).toOption
+      if ownOnly [y] e then some e else none
+    -- but a set of no elements, whose predicate is `false`, which `neEmpty` reads as the empty set
+    match s, es with
+    | .expr [.atom "Set", .expr (.atom "!" :: _)], [.BooleanLiteral false] => none
+    | _, _ => some (x, T, mk es)
   let vars ← (declared ++ unintVars).mapM fun (x, s) =>
       match primTy s, s with
       | some T, _ => pure (x, T)

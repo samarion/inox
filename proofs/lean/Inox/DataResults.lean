@@ -407,7 +407,7 @@ theorem dataSorts_pos {s : Id} {args : List Ty} {k : Kind} (hd : D s args k) :
       | sort h => rw [encTy]; exact ih _ _ _ h
       | fn hg hts ho hk hu _ =>
         intro v _ hv
-        obtain ⟨w, f', q, r, c⟩ := (hadm _ _ _ _ (.fn hg hts ho hk hu) hg ht).fwd v hv
+        obtain ⟨w, f', q, r, c⟩ := (hadm _ _ _ _ (.fn hg hts ho hk hu) hg ht).fwd v (fn_parts hO hT hv).2.2.2.2
         exact ⟨w, f', q, pair (.fn hg hts ho hk hu) ht ⟨r.toE, c⟩ (by rw [← has_type_ev hT q]; exact hv), r⟩
       | tupleCons _ _ ih1 ih2 =>
         simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht

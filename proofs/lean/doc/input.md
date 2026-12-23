@@ -501,7 +501,6 @@ the certificate check doesn't use `varsOf`.
 
 - variables of functions that take functions, and of maps and sets of functions whose types mention bags;
 - sorts with an equality of their own that have type parameters or function fields;
-- sorts with an invariant that have type parameters (`invIn`);
 - merges of maps whose keys or values aren't primitive values, type parameters or plain first-order
   types (`mergeKeyTy` in [`BagInput/MergeTyped.lean`](../Inox/BagInput/MergeTyped.lean): tuples, sets
   and maps of these, and datatypes, with or without type parameters, of sorts without an invariant or
@@ -721,7 +720,6 @@ are for now hypotheses of the theorems rather than a check that runs.
 - Closures whose environments bind type parameters, such as those that a generic function
   returns: `Fit` takes the types of the elements of all closures at once, but `TysAt` reads them
   in the environment of each. This is the first limit to remove.
-- The invariants of sorts with type parameters.
 - Comparisons of functions (`cmpArgs`).
 
 ### Inputs that the encoders keep ([`Unchanged.lean`](../Inox/Unchanged.lean))

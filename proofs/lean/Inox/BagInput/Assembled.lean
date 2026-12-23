@@ -80,7 +80,7 @@ theorem fnKinds_admits (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok 
   have he := tyEq_eq he
   match t, k, hk1 with
   | .FunctionType ts u, .fn ks k', hk1 =>
-    have := C.admits hok hO hTW hR hne hB.erased hf
+    have := C.admits hok hO hTW hR hne hB.erased (fun t k hm he f h => hf t k hm he f (.inl h))
       (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by
         simp only [stage]
         rw [κOf_lt (hki _ _ _ hm)]

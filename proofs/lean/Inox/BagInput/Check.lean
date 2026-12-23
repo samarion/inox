@@ -94,17 +94,22 @@ def elemsOk (C : Coverage) : Bool :=
   C.elems.all (fun (i, T) => decide (i < C.sig.elems.length) && tyEq (elemTy C.elems i) T) &&
     (List.range C.sig.elems.length).all fun i => elemOk C.names C.sig (elemTy C.elems) C.ranges i
 
+/-- Whether the type `T`, encoded as `U`, of the kind `k`, is one of `l`, at types of elements of the
+coverage. -/
+def varIn (C : Coverage) (l : List (Types × Kind × Ty × Ty)) (T U : Ty) (k : Kind) : Bool :=
+  l.any fun (Te, k', t, t') => tyEq t T && tyEq t' U && kindEq k' k && Te.all fun p => C.elems.any fun q =>
+    q.1 == p.1 && tyEq q.2 p.2
+
 /-- A variable of the type `T` in the input with bags and `U` in the encoded input is of the
 kind `k`, and the types of its values in the encoded input are those of `OfTy`, or it is of a type
-of functions, or of a type of `fnClosedOk` that may hold functions, whose values correspond
-(`fnsCheck`) or have encodings (`Coverage.varFns`). -/
+of functions, or of a type of `fnClosedOk` that may hold functions, whose values correspond, where it is
+without refinements (`fnsCheck`), or have encodings (`Coverage.varFns`). -/
 def varOk (C : Coverage) (ss : List ADTSort) (T U : Ty) (k : Kind) : Bool :=
   (closedOk ss true U && match paramKindCheck C.names C.sig C.elems T U with
     | some k' => kindEq k' k
     | none => false) ||
-  ((isFnTy U || fnClosedOk ss U) && tyEq (erase U) U && (C.sig.fns ++ C.varFns).any fun (Te, k', t, t') =>
-    tyEq t T && tyEq t' U && kindEq k' k && Te.all fun p => C.elems.any fun q =>
-      q.1 == p.1 && tyEq q.2 p.2)
+  ((isFnTy U || fnClosedOk ss U) &&
+    (tyEq (erase U) U && varIn C C.sig.fns T U k || varIn C C.varFns T U k))
 
 /-- The variables of the two inputs and of the coverage are the same, one by one (`varOk`). -/
 def varsOk (C : Coverage) (ss : List ADTSort) :
@@ -113,6 +118,21 @@ def varsOk (C : Coverage) (ss : List ADTSort) :
   | (x, T) :: r0, (y, U) :: re, (z, k) :: rc =>
     x == y && x == z && varOk C ss T U k && varsOk C ss r0 re rc
   | _, _, _ => false
+
+/-- The variables of an input with their types, which have the refinements of those of functions
+(`InputRead.tyOf`). -/
+def _root_.Inox.Joined.InputRead.typedVars (R : InputRead) : List (Id × Ty) :=
+  R.vars.map fun p => (p.1, R.tyOf p.1 p.2)
+
+theorem typedVars_fst (R : InputRead) : R.typedVars.map Prod.fst = R.vars.map Prod.fst := by
+  simp [InputRead.typedVars]
+
+theorem typedVars_snd (R : InputRead) :
+    R.typedVars.map Prod.snd = R.vars.map fun p => R.tyOf p.1 p.2 := by
+  simp [InputRead.typedVars]
+
+@[simp] theorem typedVars_interps (R : InputRead) (is : List Interpretation) :
+    ({ R with interps := is } : InputRead).typedVars = R.typedVars := rfl
 
 /-- The constraints of the two inputs are those of the coverage, one by one. -/
 def queriesOk : List Expr → List Expr → List (Expr × Expr) → Bool
@@ -137,8 +157,7 @@ def coverCheck (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
     (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) &&
     ((R0.total == Re.total && (R0.total || C.sig.skips)) &&
       (C.sig.fns.isEmpty || R0.ctors.length != Re.ctors.length)) &&
-    R0.funTys.isEmpty && Re.funTys.isEmpty &&
-    unintsOk C.plain.sig Re && varsOk C Re.sorts R0.vars Re.vars C.vars &&
+    unintsOk C.plain.sig Re && varsOk C Re.sorts R0.typedVars Re.typedVars C.vars &&
     queriesOk R0.query Re.query C.covered
 
 /-- The checks of `check` for the names `L` of the encoder and the coverage `C`: those of `coverCheck`,
@@ -195,7 +214,7 @@ theorem checkAt_interps' (L : BagLink) (C : Coverage) (R0 Re : InputRead) (is : 
       bagsCheck N inv bi eq b1 b2 Re.program := rfl
   have h' : ∀ C T0, programsCheck C T0 R0 { Re with interps := is } = programsCheck C T0 R0 Re :=
     fun _ _ => rfl
-  simp only [checkAt, coverCheck, h, hb, h']
+  simp only [checkAt, coverCheck, typedVars_interps, h, hb, h']
   rfl
 
 /-- `checkAt` doesn't read the interpretations of the input. -/
@@ -205,7 +224,7 @@ theorem checkAt_interps (L : BagLink) (C : Coverage) (R0 Re : InputRead) (is : L
       rangesCheck N S refs T0 F R0.program P := rangesCheck_same
   have h' : ∀ C T0, programsCheck C T0 { R0 with interps := is } Re = programsCheck C T0 R0 Re :=
     fun _ _ => rfl
-  simp only [checkAt, coverCheck, h, h']
+  simp only [checkAt, coverCheck, typedVars_interps, h, h']
 
 /-- The coverage doesn't read the interpretations of the inputs. -/
 theorem coverageOf_interps (certificate : Logos.Sexp) (R0 Re : InputRead) (is js : List Interpretation) :
