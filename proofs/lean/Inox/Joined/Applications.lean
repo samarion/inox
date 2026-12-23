@@ -3720,7 +3720,7 @@ theorem typedAsm_spec {R : InputRead} {L : Link} {Γs : List (Id × Ty)} {a : Ex
       (pathTypedAsm R L g e = true ∨ witTypedAsm R L g e = true ∨ depTypedAsm R L g e = true)) ∨
     (∃ x T, R.vars.lookup x = some T ∧ closedIn 100 [] (R.tyOf x T) = true ∧
       unfTypingOk R L (L.ctx R) L.parts 40 (.Variable x) (R.tyOf x T) none a = true) ∨
-    setTypingAsm R L Γs (unletE a) = true := by
+    setTypingAsm R L Γs a = true := by
   simp only [typedAsm, Bool.or_eq_true] at h
   rcases h with ((h | h) | h) | h
   · split at h
@@ -4344,7 +4344,6 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
       obtain ⟨d, hd, h⟩ := List.any_eq_true.mp h
       simp only [Bool.and_eq_true] at h
       obtain rfl := Inox.Lowered.exprEq_eq _ _ _ h.1
-      simp only [← feval_boolA_unletE a]
       refine partGuard_holds hO hTW (hPA d hd).2 hEnv hLE (hPA d hd).1 h.2 (fun e U c hc w bsE' hw hwt => ?_) hu hty
       exact ih e U none c hc w bsE' hw hwt (fun _ _ h => by cases h)
     · exact leafTypingOk_holds hO hTW hCF hTG hRH hBI hIH hEnv hLE h hu hty
@@ -14904,8 +14903,6 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           fuel (Int.self_le_toNat fuel) _ hv
         exact ⟨h1, v', h2, B', h3⟩
       · -- the unfolded typing of a variable of a set of integers
-        simp only [← feval_boolA_unletE a]
-        generalize unletE a = a at hset ⊢
         obtain ⟨q, B0, B1, e, rest, b, x, T, U, rfl, hne, hΓe, hΓr, hpe, hpr, hwe, hwr, hlce, -,
           ⟨e0, hfe0⟩, ⟨e1, r1, hfr⟩, hxT, hU, hUi, hctx, hcs⟩ := setTypingAsm_spec hset
         obtain ⟨v0, hv0, hty⟩ := hTy x T hxT

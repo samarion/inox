@@ -853,9 +853,17 @@ def markBody (xs : List String) (b : Sexp) : Sexp :=
   | [eq] => .expr [.atom "ite", .expr [.atom "xor", eq, .atom "true"], b, b]
   | eqs => .expr [.atom "ite", .expr [.atom "xor", .expr (.atom "and" :: eqs), .atom "true"], b, b]
 
+/-- Whether the lets of the source expression `e` name the values that an assumption is about, as
+the arguments of an uninterpreted function and its refined result, or those of a constructor with
+an invariant: `e` is an assumption under lets. -/
+def letsAssumption : Sexp → Bool
+  | .expr [.atom "let", _, b] => letsAssumption b
+  | .expr [.atom "assume", _, _] => true
+  | _ => false
+
 /-- `e` with its assumptions marked in a form that Logos reads: each `(assume c b)` is
 `(ite (xor c false) b b)`, which has the value of `b`, and which no other expression is read
-as. The variables of a `let` that a source expression introduces are marked too (`markVar`,
+as. The variables of a `let` that a source expression introduces for an assumption are marked too (`markVar`,
 `markBody`), since Logos replaces them by their values. -/
 def markAssumes : Sexp → Sexp
   | .expr [.atom "assume", c, b] =>
@@ -865,9 +873,11 @@ def markAssumes : Sexp → Sexp
     let xs := bs.filterMap fun
       | .expr [.atom x, _] => some x
       | _ => none
-    -- the lets of the source expressions (`src.let`) are kept, which Logos reads by
-    -- substitution: the others, of the input, are inlined by the lowering
-    let keep := !xs.isEmpty && xs.length == bs.length && xs.all (·.startsWith "src.let")
+    -- the lets of the source expressions (`src.let`) around an assumption are kept, which Logos
+    -- reads by substitution: the others, of the input, are inlined by the lowering, and those of the
+    -- elements of sets and the entries of maps name what the input has in their place
+    let keep := !xs.isEmpty && xs.length == bs.length && xs.all (·.startsWith "src.let") &&
+      letsAssumption body
     .expr [.atom "let", .expr (bs.attach.map fun ⟨bnd, _hb⟩ =>
         match _hm : bnd with
         | .expr [.atom x, v] =>
