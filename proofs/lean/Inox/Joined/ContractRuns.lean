@@ -48,6 +48,12 @@ def linkKindTo (R : InputRead) (r : TermSteps) (L : Link) : KindTo := fun tenv T
   hasK (linkPred R r L).atomH (linkPred R r L).depth tenv T k &&
     (LK.eqB k0 k || relK (linkPred R r L).atomR ((linkPred R r L).depth + 1) k0 k)
 
+/-- `linkKindTo`, without what `linkPred` reads of the query. -/
+def linkKindToOnce (R : InputRead) (_ : TermSteps) (L : Link) : KindTo := fun tenv T k0 k =>
+  hasK (linkAtomH R L) 32 tenv T k && (LK.eqB k0 k || relK (linkAtomR R L) 33 k0 k)
+
+@[csimp] theorem linkKindTo_eq_once : @linkKindTo = @linkKindToOnce := rfl
+
 /-- The type arguments that the calls of the function `f` of the input are lowered at: whatever they
 are (`none`), and those of its instances. -/
 def Link.callInsts (L : Link) (f : Id) : List (Option (List Ty)) :=

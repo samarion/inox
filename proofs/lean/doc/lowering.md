@@ -251,6 +251,9 @@ What the simplifier, the printer and Logos's reader make of the constraints, bey
   prints a sum whose second operand is a sum as one sum, so `a + (b + c)` is `a + (b + (c + 0))`.
   Products end in `* 1` the same way. Bit-vector operations end in their neutral element, and
   string concatenations in the empty string.
+- **The integer of a signed bit-vector** is printed with SMT-LIB's `bv2nat`, which is the
+  integer of the unsigned bits, as `(ite (bvslt x #b0…0) (- (bv2nat x) 2^w) (bv2nat x))`
+  (`signedInt`, `Lowers.bv2intSigned`).
 - **Negations** of comparisons, conjunctions and implications are pushed in: `¬(a > b)` is
   `a ≤ b`, `¬(a ∧ b)` is `¬a ∨ ¬b`, `¬(a ⇒ b)` is `a ∧ ¬b`.
 - **Lets** are inlined. A Boolean let whose variable is unused is kept as the self-equality of

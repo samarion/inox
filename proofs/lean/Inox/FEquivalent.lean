@@ -1251,37 +1251,6 @@ structure FRespects (Gr : Graph) (O : Oracle) (P : Program) : Prop where
 section
 variable {Gr : Graph} {O : Oracle} {P : Program}
 
-/-- Equivalent closures applied with `fapply` to equivalent arguments have equivalent results, or
-the first is out of fuel. -/
-theorem fapply_ev (h : FRespects Gr O P) (n : Int) {f g : Value} {vs ws : List Value}
-    (hf : EV f g) (hv : EVs vs ws) : RL EV (fapply Gr O P n f vs) (fapply Gr O P n g ws) :=
-  fapply_respects h.oracle h.graph (asmC_respects h.sound h.oracle h.graph h.ext h.types) h.ext n
-    hf hv
-
-/-- Closures of one class applied with `fapply` to values give results of one class, at the same
-fuel. -/
-theorem fapply_same (h : FRespects Gr O P) {f g : Value} (hfg : Inox.Classes.Same f g) :
-    (∀ n vs a, fapply Gr O P n f vs = .Ok a →
-      ∃ a', fapply Gr O P n g vs = .Ok a' ∧ Inox.Classes.Same a a') ∧
-    (∀ n vs a, fapply Gr O P n g vs = .Ok a →
-      ∃ a', fapply Gr O P n f vs = .Ok a' ∧ Inox.Classes.Same a a') := by
-  induction hfg with
-  | step hab =>
-    refine ⟨fun n vs r hr => ?_, fun n vs r hr => ?_⟩
-    · obtain ⟨r', h1, h2⟩ := (fapply_ev h n hab (values_refl' vs)).ok hr
-      exact ⟨r', h1, .step h2⟩
-    · obtain ⟨r', h1, h2⟩ := (fapply_ev h n (eqv_symm hab) (values_refl' vs)).ok hr
-      exact ⟨r', h1, .step h2⟩
-  | symm _ ih => exact ⟨ih.2, ih.1⟩
-  | trans _ _ ih1 ih2 =>
-    refine ⟨fun n vs r hr => ?_, fun n vs r hr => ?_⟩
-    · obtain ⟨r1, h1, s1⟩ := ih1.1 n vs r hr
-      obtain ⟨r2, h2, s2⟩ := ih2.1 n vs r1 h1
-      exact ⟨r2, h2, .trans s1 s2⟩
-    · obtain ⟨r1, h1, s1⟩ := ih2.2 n vs r hr
-      obtain ⟨r2, h2, s2⟩ := ih1.2 n vs r1 h1
-      exact ⟨r2, h2, .trans s1 s2⟩
-
 end
 
 end Inox.FEquivalent

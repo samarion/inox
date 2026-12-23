@@ -91,17 +91,6 @@ def closeUnder (p : Paths) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool)
   let K1 := closeK (p.defs ++ p.ones) (p.defs.length + p.ones.length) K ++ p.K0
   K1 ++ testerUnits K1
 
-/-- Extends `K` with guard `g` and closes under `p`'s definitions, unit lemmas, and testers. -/
-def addGuardK (p : Paths) (K : List (SmtTerm × Bool)) (g : SmtTerm) : List (SmtTerm × Bool) :=
-  closeUnder p (Inox.lits g true ++ K)
-
-/-- Unwraps `substituted` and `foldedE` certificate wrappers around an `SmtTerm` recognizer. -/
-def withSubstSmt (r : TermSteps) (fn : SmtTerm → Bool) (t : Term) : Bool :=
-  let u := __eo_to_smt t
-  fn u ||
-    (substituted r).any (fun q => q.1 == t && fn q.2) ||
-    (foldedE r).any (fun q => q.1 == t && fn q.2.1)
-
 /-- Variable substitution by a non-binding expression `s` in `Expr`. -/
 def substExpr (x : Id) (s : Expr) : Expr → Expr
   | .Variable y => if y == x then s else .Variable y
@@ -162,10 +151,6 @@ def eqInstOfCall? (eqs : List Equation) (c : SmtTerm) : Option SmtTerm :=
         some (.eq c inst)
       else none
     | _ => none
-
-/-- Equation instances for all calls `cs`. -/
-def eqInstClauses (eqs : List Equation) (cs : List SmtTerm) : List SmtTerm :=
-  (cs.filterMap (eqInstOfCall? eqs)).eraseDups
 
 section HelperProofs
 
@@ -258,13 +243,6 @@ theorem kSound_closeUnder {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     KSound M (closeUnder p K) :=
   kSound_under hty hC.wf
     (Inox.kSound_append (kSound_closeK hC.close (p.defs.length + p.ones.length) hK) hC.known)
-
-theorem kSound_addGuardK {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-    {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hty : LogosTyping)
-    (hC : Ctx G O P D S Γ env p M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
-    {g : SmtTerm} (hg : __smtx_model_eval M g = SmtValue.Boolean true) :
-    KSound M (addGuardK p K g) :=
-  kSound_closeUnder hty hC (Inox.kSound_append (Inox.lits_sound g true hg) hK)
 
 /-- Symmetric non-`RegLan` equality invariant transferred across `eqClose` and `termEqAltsK`. -/
 def SameNonRegM (M : SmtModel) (u w : SmtTerm) : Prop :=
@@ -889,11 +867,6 @@ theorem has_type_refinement {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.
   simp only [decide_eq_true_eq, Bool.and_eq_true] at hholds
   obtain ⟨fuel, w, hw, hvh⟩ := hholds
   exact ⟨fuel, w, hw, hvh⟩
-
-private theorem pureRefPredB_all_mem {eqSyms bound : List Id} :
-    ∀ {es : List Expr} {e : Expr}, es.all (pureRefPredB eqSyms bound) = true → e ∈ es →
-      pureRefPredB eqSyms bound e = true
-  | _, _, h, he => List.all_eq_true.mp h _ he
 
 private theorem lookup_var_env_bind_eq {vars1 vars2 : List Binding} {x : Id} {v : Value}
     {bound : List Id}
@@ -1861,15 +1834,6 @@ private theorem select_field_refineParams (Rf : List Refinement) :
     simp only [refineParams, List.map_cons, select_field]
     split <;> [rfl; exact select_field_refineParams Rf c fs vs f]
 
-private theorem feval_andA_all_true {A : Asm} {G : Graph} {O : Oracle} {P : Program}
-    {fuel : Int} {env : Env} : ∀ {es : List Expr},
-    (∀ e ∈ es, fevalA A G O P fuel env e = .Ok (.BoolV true)) →
-    feval_andA A G O P fuel env es = .Ok (.BoolV true)
-  | [], _ => by simp [feval_andA]
-  | e :: es, h => by
-    simp only [feval_andA, feval_boolA, h e (.head _), ↓reduceDIte]
-    exact feval_andA_all_true fun x hx => h x (.tail _ hx)
-
 private theorem nodup_map_fst_of_sels {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D)
     {c : Id} {fs : List (Id × Ty)} (hmem : (c, fs) ∈ d.ctors) :
     (fs.map Prod.fst).Nodup := by
@@ -2636,11 +2600,6 @@ end AdtAndFieldRules
 
 section AssumUnreachUnintRules
 
-/-- Boolean conjunction encoding all well-typed Boolean literals `(u, b) ∈ K`. -/
-def litsTerm (K : List (SmtTerm × Bool)) : SmtTerm :=
-  andT ((K.filter (fun q => decide (__smtx_typeof q.1 = .Bool))).map fun q =>
-    if q.2 then q.1 else .not q.1)
-
 mutual
 /-- Collects candidate assumption SMT formulas (under translation transformer `w`) from `e`
 for `assume holds` and division/modulo preconditions. -/
@@ -2825,30 +2784,6 @@ set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
 variable [FunTyping] [FunCodes]
-
-private theorem andT_typeof : ∀ {ts : List SmtTerm},
-    (∀ t ∈ ts, __smtx_typeof t = .Bool) → __smtx_typeof (andT ts) = .Bool
-  | [], _ => rfl
-  | t :: ts, h => by
-    simp only [andT, __smtx_typeof, h t (.head _),
-      andT_typeof (ts := ts) fun x hx => h x (.tail _ hx)]
-    rfl
-
-theorem litsTerm_typeof (K : List (SmtTerm × Bool)) : __smtx_typeof (litsTerm K) = .Bool := by
-  refine andT_typeof fun t ht => ?_
-  simp only [List.mem_map, List.mem_filter, decide_eq_true_eq] at ht
-  obtain ⟨⟨u, b⟩, ⟨_, hty⟩, rfl⟩ := ht
-  cases b <;> simp [__smtx_typeof, hty, native_ite]
-
-theorem litsTerm_eval_true {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSound M K) :
-    __smtx_model_eval M (litsTerm K) = SmtValue.Boolean true := by
-  refine andT_true M _ fun t ht => ?_
-  simp only [List.mem_map, List.mem_filter] at ht
-  obtain ⟨⟨u, b⟩, ⟨huK, _⟩, rfl⟩ := ht
-  have hv := hK (u, b) huK
-  cases b with
-  | true => exact hv
-  | false => simp [__smtx_model_eval, hv]; rfl
 
 theorem assumeQueryFactsUnder_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)

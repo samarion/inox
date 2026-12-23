@@ -166,33 +166,6 @@ theorem withArgs_eval {t b : Expr} {es es' : List Expr} (ht : opArgs t = some es
   · rw [fevalA, fevalA, vals_list.mpr h1, vals_list.mpr h2]
     rfl
 
-theorem withArgs_back {t b : Expr} {es es' : List Expr} (ht : opArgs t = some es)
-    (hb : withArgs t es' = some b) (hl : es.length = es'.length) : withArgs b es = some t := by
-  unfold withArgs at hb
-  split at hb
-  all_goals try (cases hb; done)
-  all_goals (cases hb; cases ht; rfl)
-
-theorem occurs_opArgs {b : Expr} {es : List Expr} (hb : opArgs b = some es) {e : Expr}
-    (he : e ∈ es) {z : Id} (hz : occurs_free z e = true) : occurs_free z b = true := by
-  unfold opArgs at hb
-  split at hb
-  all_goals try (cases hb; done)
-  all_goals cases hb
-  · rcases List.mem_cons.mp he with rfl | he
-    · simp [occurs_free, hz]
-    · cases List.mem_singleton.mp he; simp [occurs_free, hz]
-  · rcases List.mem_cons.mp he with rfl | he
-    · simp [occurs_free, hz]
-    · cases List.mem_singleton.mp he; simp [occurs_free, hz]
-  · rcases List.mem_cons.mp he with rfl | he
-    · simp [occurs_free, hz]
-    · cases List.mem_singleton.mp he; simp [occurs_free, hz]
-  · rcases List.mem_cons.mp he with rfl | he
-    · simp [occurs_free, hz]
-    · simp [occurs_free, occurs_exprs_mem he hz]
-  · simp [occurs_free, occurs_exprs_mem he hz]
-
 theorem bind_all_ex : ∀ {ids : List Id} {vs : List Value}, ids.length = vs.length →
     ∃ bs, bind_all ids vs = .Ok bs
   | [], [], _ => ⟨_, rfl⟩

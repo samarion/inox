@@ -52,6 +52,8 @@ structure CoverIT where
   query : Term → Bool
   /-- what the entailment computes from the clauses of `clausesOfIT` -/
   clauses : Thunk EntailCache
+  /-- the clauses of `clausesOfIT`, along which `Coverage.hornFact` follows chains -/
+  chains : Thunk (List SmtTerm)
   /-- the definitions of the constants of the paths -/
   defs : List (SmtTerm × SmtTerm)
 
@@ -63,7 +65,10 @@ def CoverIT.covers (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
         (c.clauses.get.entailedBy (__eo_to_smt t) ||
           (guardedSubstC r.fresh c.clauses.get t ||
             (typedFn r.fresh c.defs r.baseLits (guardedSubstC r.fresh c.clauses.get) t ||
-              plainSubstC r.fresh c.clauses.get t))))))
+              (plainSubstC r.fresh c.clauses.get t ||
+                (Coverage.hornFact c.chains.get (__eo_to_smt t) ||
+                  (Coverage.hornSubst r.fresh c.chains.get t ||
+                    Coverage.unitFact c.chains.get (__eo_to_smt t))))))))))
 
 /-- What `coveredITX r Rf typed X` reads from the certificate. -/
 def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
@@ -92,14 +97,14 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
   let query := fun t => iq t ||
     subQ.any (fun q => decide (q.1 = t)) || p.assumedQuery D S Γ qs Rf.isEmpty (__eo_to_smt t)
   let cov := fun t => src.contains t || reached t || enables t || query t
+  let chains : Thunk (List SmtTerm) := Thunk.mk fun _ =>
+    (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ onlyClauses r ++
+      exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
+      substClauses r cov ++
+      asmClauses p D S Γ qs Rf.isEmpty ++ X
   { src, reached, enables, query
-    clauses := Thunk.mk fun _ =>
-      entailCache []
-        ((extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ onlyClauses r ++
-          exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
-          substClauses r cov ++
-          asmClauses p D S Γ qs Rf.isEmpty ++ X)
-          r.baseLits
+    clauses := Thunk.mk fun _ => entailCache [] chains.get r.baseLits
+    chains
     defs := p.defs }
 
 theorem thunk_get_mk {α : Type} (f : Unit → α) : (Thunk.mk f).get = f () := rfl

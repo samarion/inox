@@ -388,15 +388,6 @@ theorem asmC_true (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
     asmC G O P env ps b = some true :=
   (asmC_true_iff hO).2 fun vs hvs _ => (h vs (hvs (hw vs))).imp fun _ => ftinstance_of_bool
 
-/-- A quantifier fails where an instance at values of the types of its parameters evaluates to
-`false`. -/
-theorem asmC_false (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
-    (hw : ∀ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
-    (h : ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
-      ∃ m, finstance G O P m env ps vs b = .Ok (.BoolV false)) :
-    asmC G O P env ps b = some false :=
-  (asmC_false_iff hO).2 (let ⟨vs, hvs, m, hm⟩ := h; ⟨vs, hw vs, hvs, m, ftinstance_of_bool hm⟩)
-
 /-- What the truth of a quantifier says of its instances. -/
 theorem asmC_inv (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} {r : Bool}
     (h : asmC G O P env ps b = some r) :

@@ -23,7 +23,7 @@ import all Logos.Sexp
 
 A function whose recursive calls are each at a field of a datatype value that one of its arguments
 holds, at any depth, has a value at all arguments: datatype values are finite. `structAt` checks this of
-the body of an equation: that the conditions under which it may have no value (`defConds`) are
+the body of a function: that the conditions under which it may have no value (`defCondsOf`) are
 contradictory, given that the recursive calls at parts of the argument, and all calls of the functions
 that are known to be total, have values. Such a value is that of the body of the function, and what the
 type of the result says of it holds (`callFacts`), so that a refinement of the result may be proved by
@@ -37,7 +37,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
-open Inox.Rules (guardOf guardOf_sound defConds called_of_defConds at_params)
+open Inox.Rules (FnDef DefOk guardOf guardOf_sound defCondsOf called_of_defCondsOf at_params)
 
 /-- The conditions under which the value of the term may not be a part of that of `x`: a field of a
 datatype value or a component of a tuple that it holds, at any depth. -/
@@ -81,24 +81,24 @@ def recIter (D : List Data) (S : List Sig) (T : List Id) (s : Sig) (k : Nat) (C 
     J ++ (recCalls D S T s k J C).filter fun q => !J.contains q
 
 /-- What holds of the call `q.2` where its guard `q.1` does, as it has a value then: that of the body of
-the function, one of the equations `es`, where `eqs` asks for it, and the refinements of its result.
+the function, one of those of `es`, where `eqs` asks for it, and the refinements of its result.
 Nothing of the calls that the graph may answer (`Equation.answered`). -/
-def callFacts (D : List Data) (S : List Sig) (es : List Equation) (eqs : Bool) (q : SmtTerm × SmtTerm) :
+def callFacts (D : List Data) (S : List Sig) (es : List FnDef) (eqs : Bool) (q : SmtTerm × SmtTerm) :
     List SmtTerm :=
-  match es.find? fun e => decide (q.2 = spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
+  match es.find? fun e => decide (q.2 = spine (.UConst (nm e.sig.name) (e.sig.toDef D).ty)
       (smtArgs q.2)) with
   | some e =>
-    let s := sigOf e
+    let s := e.sig
     let us := smtArgs q.2
     if !e.answered && !s.app && paramsB (ptys D s.params) us then
-      let R : List SmtTerm := (Inox.Bridge.refsOf e).filterMap fun (y, p) =>
+      let R : List SmtTerm := e.refs.filterMap fun (y, p) =>
         let Γ := resultFirst s y
         if !Inox.FMono.propForm p && S.all (fun s' => y != s'.name) &&
             paramsB (ptys D Γ) (q.2 :: us) && decide (infer D S Γ p = some .bool) then
           some (.imp q.1 (substSmt (bindParams (ptys D Γ) (q.2 :: us)) (tr D S Γ p)))
         else none
       let E : List SmtTerm := if eqs then [.imp q.1 (.eq q.2 (substSmt
-        (bindParams (ptys D s.params) us) (tr D S s.params (bodyOf e))))] else []
+        (bindParams (ptys D s.params) us) (tr D S s.params e.body)))] else []
       (E ++ R).filter fun t => decide (__smtx_typeof t = .Bool)
     else []
   | none => []
@@ -122,29 +122,29 @@ def memClauses (F ts : List SmtTerm) : List SmtTerm :=
 def neverB (C : List SmtTerm) (g : SmtTerm) : Bool :=
   entailedBy [] C [] (.not g) || entailedBy [] (g :: C) [] (.Boolean false)
 
-/-- The function of the equation `e`, one of the equations `es`, has a value at all arguments, by
+/-- The function `e`, one of those of `es`, has a value at all arguments, by
 recursion on that of index `k`, where the functions `T` do. -/
-def structAt (D : List Data) (S : List Sig) (es : List Equation) (T : List Id) (e : Equation)
+def structAt (D : List Data) (S : List Sig) (es : List FnDef) (T : List Id) (e : FnDef)
     (k : Nat) : Bool :=
-  let s := sigOf e
+  let s := e.sig
   let xs := paramConsts D s
-  let C := (appTerms (tr D S s.params (bodyOf e)) ++ (Inox.Bridge.refsOf e).flatMap fun (y, p) =>
+  let C := (appTerms (tr D S s.params e.body) ++ e.refs.flatMap fun (y, p) =>
     (appTerms (tr D S (resultFirst s y) p)).map
-      (substSmt (bindParams (ptys D (resultFirst s y)) (tr D S s.params (bodyOf e) :: xs)))).eraseDups
+      (substSmt (bindParams (ptys D (resultFirst s y)) (tr D S s.params e.body :: xs)))).eraseDups
   let J := recIter D S T s k C 3
-  let G := defConds D S J e xs
-  !e.answered && paramsB e.params xs && !G.contains (.Boolean true) && (G.all (neverB []) ||
+  let G := defCondsOf D S J e xs
+  !e.answered && paramsB (ptys D s.params) xs && !G.contains (.Boolean true) && (G.all (neverB []) ||
     let F := J.flatMap (callFacts D S es true)
     G.all (neverB (F ++ memClauses F (Inox.Rules.groundsSmt (G ++ F)).eraseDups)))
 
-/-- The functions among those of the equations `es` that `structAt` accepts, after `T`, `n` times
+/-- The functions among those of `es` that `structAt` accepts, after `T`, `n` times
 over. -/
-def structFns (D : List Data) (S : List Sig) (es : List Equation) : Nat → List Id → List Id
+def structFns (D : List Data) (S : List Sig) (es : List FnDef) : Nat → List Id → List Id
   | 0, T => T
   | n + 1, T =>
-    let N := es.filter fun e => !T.contains (sigOf e).name &&
-      (List.range ((sigOf e).params.length + 1)).any (structAt D S es T e)
-    if N.isEmpty then T else structFns D S es n (T ++ N.map fun e => (sigOf e).name)
+    let N := es.filter fun e => !T.contains e.sig.name &&
+      (List.range (e.sig.params.length + 1)).any (structAt D S es T e)
+    if N.isEmpty then T else structFns D S es n (T ++ N.map fun e => e.sig.name)
 
 /-- The calls among `C` of the functions `T`, each with a guard where its arguments have values, as
 `V` tells. -/
@@ -382,7 +382,7 @@ theorem imp_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {g t : Smt
 /-- The facts of `callFacts` hold where the calls have values. -/
 theorem callFacts_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {es : List Equation} (hE : ∀ e ∈ es, EqBody G O P D S e) {J : List (SmtTerm × SmtTerm)}
+    {es : List FnDef} (hE : ∀ e ∈ es, DefOk G O P D S e) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) (eqs : Bool) :
     ∀ t ∈ J.flatMap (callFacts D S es eqs), __smtx_model_eval M t = .Boolean true := by
   intro t ht
@@ -394,7 +394,7 @@ theorem callFacts_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData
   next e he =>
   have hc := List.find?_some he
   simp only [decide_eq_true_eq] at hc
-  obtain ⟨hes, hbody, hbty, -, -, hprop⟩ := hE e (List.mem_of_find?_eq_some he)
+  obtain ⟨hes, hbody, hbty, hprop⟩ := hE e (List.mem_of_find?_eq_some he)
   simp only at ht
   split at ht
   swap
@@ -408,10 +408,10 @@ theorem callFacts_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData
   simp only [decide_eq_true_eq] at hb
   -- where the guard holds, the call has a value, that of the body with the checks of its result
   have key : __smtx_model_eval M g = .Boolean true → ∃ n v vs bs, List.Forall₂ (HasV D) vs
-      ((sigOf e).params.map Prod.snd) ∧ (smtArgs c).map (__smtx_model_eval M) = vs.map (trV D) ∧
-      bind_all ((sigOf e).params.map Prod.fst) vs = .Ok bs ∧
-      feval G O P n (.Env (bind_types [] [] []) bs) (wrapRefs (Inox.Bridge.refsOf e) (bodyOf e)) =
-        .Ok v ∧ HasV D v (sigOf e).ret ∧ __smtx_model_eval M c = trV D v := by
+      (e.sig.params.map Prod.snd) ∧ (smtArgs c).map (__smtx_model_eval M) = vs.map (trV D) ∧
+      bind_all (e.sig.params.map Prod.fst) vs = .Ok bs ∧
+      feval G O P n (.Env (bind_types [] [] []) bs) (wrapRefs e.refs e.body) =
+        .Ok v ∧ HasV D v e.sig.ret ∧ __smtx_model_eval M c = trV D v := by
     intro hg
     obtain ⟨s', hs', us, vs, hc', hus, hvs, n, v, hr⟩ := hJ _ hq hg
     simp only at hc'
@@ -429,7 +429,7 @@ theorem callFacts_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData
       intro hn0
       rw [fcall_zero hn0] at hr
       cases hr
-    obtain ⟨bs, hbs⟩ := bind_all_ok (ids := (sigOf e).params.map Prod.fst) (vs := vs)
+    obtain ⟨bs, hbs⟩ := bind_all_ok (ids := e.sig.params.map Prod.fst) (vs := vs)
       (by simpa using hvs.length_eq.symm)
     refine ⟨n - 1, v, vs, bs, hvs, hus, hbs, ?_,
       (call_ty' hO hty hS hP n).1 _ hes hpr [] vs v hvs hr, ?_⟩
@@ -466,7 +466,7 @@ theorem callFacts_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData
     unfold CheckHolds at hck
     simp only [hpf, Bool.false_eq_true, ite_false] at hck
     obtain ⟨N', hA'⟩ := at_params (G := G) (O := O) (P := P) hty hS hw hC
-      (Γ := resultFirst (sigOf e) y) (fun q hq s' hs' => by
+      (Γ := resultFirst e.sig y) (fun q hq s' hs' => by
         rcases List.mem_cons.mp hq with rfl | hq
         · exact hy s' hs'
         · exact hS.fresh _ hes q hq s' hs') hpar' (vs := v :: vs) (.cons hvT hvs)
@@ -547,26 +547,26 @@ theorem memClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {F 
 /-- A function that `structAt` accepts is total. -/
 theorem tot_of_structAt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {es : List Equation} (hE : ∀ e ∈ es, EqBody G O P D S e) {T : List Id}
-    (hT : ∀ s ∈ S, s.name ∈ T → TotalSig G O P D s) {e : Equation} (he : EqBody G O P D S e)
-    {k : Nat} (h : structAt D S es T e k = true) : TotalSig G O P D (sigOf e) := by
-  have hes : sigOf e ∈ S := he.1
+    {es : List FnDef} (hE : ∀ e ∈ es, DefOk G O P D S e) {T : List Id}
+    (hT : ∀ s ∈ S, s.name ∈ T → TotalSig G O P D s) {e : FnDef} (he : DefOk G O P D S e)
+    {k : Nat} (h : structAt D S es T e k = true) : TotalSig G O P D e.sig := by
+  have hes : e.sig ∈ S := he.1
   simp only [structAt, Bool.and_eq_true, Bool.not_eq_true'] at h
   obtain ⟨⟨⟨hna, hpar⟩, -⟩, hnev⟩ := h
-  have key : ∀ (m : Nat) (vs : List Value), List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd) →
+  have key : ∀ (m : Nat) (vs : List Value), List.Forall₂ (HasV D) vs (e.sig.params.map Prod.snd) →
       (∀ w, (vs.map (trV D))[k]? = some w → sizeOf w < m) → ∃ vs', vs'.map (trV D) = vs.map (trV D) ∧
-        List.Forall₂ (HasV D) vs' ((sigOf e).params.map Prod.snd) ∧
-          ∃ n v, SRes G O P n (sigOf e) vs' v := by
+        List.Forall₂ (HasV D) vs' (e.sig.params.map Prod.snd) ∧
+          ∃ n v, SRes G O P n e.sig vs' v := by
     intro m
     induction m using Nat.strong_induction_on with
     | _ m ihm =>
     intro vs hvs hm
-    obtain ⟨bs, hbs⟩ := bind_all_ok (ids := (sigOf e).params.map Prod.fst) (vs := vs)
+    obtain ⟨bs, hbs⟩ := bind_all_ok (ids := e.sig.params.map Prod.fst) (vs := vs)
       (by simpa using hvs.length_eq.symm)
     obtain ⟨hw', hc', hV'⟩ := bound_model' (G := G) (O := O) (P := P) hS (hS.fresh _ hes) hw hvs
-    have hxs : (paramConsts D (sigOf e)).map (__smtx_model_eval (setConsts M
-        (bindValues (ptys D (sigOf e).params) (vs.map (trV D))))) = vs.map (trV D) := by
-      have := eval_consts M (ptys D (sigOf e).params) (vs.map (trV D)) [] (by
+    have hxs : (paramConsts D e.sig).map (__smtx_model_eval (setConsts M
+        (bindValues (ptys D e.sig.params) (vs.map (trV D))))) = vs.map (trV D) := by
+      have := eval_consts M (ptys D e.sig.params) (vs.map (trV D)) [] (by
         have h := hS.pnodup _ hes
         simp only [ptys, List.map_map]
         rw [show (Prod.fst ∘ fun p : Id × Ty => (nm p.1, trT D p.2)) = nm ∘ Prod.fst from rfl,
@@ -575,25 +575,26 @@ theorem tot_of_structAt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoDat
         (fun _ h => absurd h List.not_mem_nil)
       simpa [paramConsts] using this
     revert hw' hc' hV' hxs
-    generalize setConsts M (bindValues (ptys D (sigOf e).params) (vs.map (trV D))) = N
+    generalize setConsts M (bindValues (ptys D e.sig.params) (vs.map (trV D))) = N
     intro hw' hc' hV' hxs
-    have hEnv : EnvTy D (sigOf e).params (.Env (bind_types [] [] []) bs) := by
+    have hEnv : EnvTy D e.sig.params (.Env (bind_types [] [] []) bs) := by
       intro x A hx v hv
       obtain ⟨u, hu, huT⟩ := Inox.Bridge.bind_lookup _ vs bs hbs hvs x A hx
       rw [lookup_var_det hv hu]
       exact huT
     have hvals : ∀ J, Inv G O P D S N J →
-        ValsOk D N (queryVals D S (fun _ => none) (sigOf e).params J).vals := fun J hJ =>
+        ValsOk D N (queryVals D S (fun _ => none) e.sig.params J).vals := fun J hJ =>
       queryVals_ok hO hty hS hF hP hw' (fun n => hc' n (hC n)) hEnv (hV' _ hbs)
         (fun x A hx => by
           obtain ⟨u, hu, -⟩ := Inox.Bridge.bind_lookup _ vs bs hbs hvs x A hx
           exact ⟨u, hu⟩) hJ (fun _ _ _ h => by cases h)
     have hJ' := inv_recIter hS hT hes (k := k) hvals hxs (fun us hus hlt ⟨w, hw⟩ => by
-      refine ihm (sizeOf w) (hm w hw) us hus fun v hv => hlt w hw v hv) (appTerms (tr D S (sigOf e).params (bodyOf e)) ++ (Inox.Bridge.refsOf e).flatMap fun (y, p) =>
-        (appTerms (tr D S (resultFirst (sigOf e) y) p)).map (substSmt (bindParams
-          (ptys D (resultFirst (sigOf e) y))
-            (tr D S (sigOf e).params (bodyOf e) :: paramConsts D (sigOf e))))).eraseDups 3
-    rcases called_of_defConds hO hty hF hS hP hw' (fun n => hc' n (hC n)) hJ' he hna hpar hvs hxs with
+      refine ihm (sizeOf w) (hm w hw) us hus fun v hv => hlt w hw v hv)
+      (appTerms (tr D S e.sig.params e.body) ++ e.refs.flatMap fun (y, p) =>
+        (appTerms (tr D S (resultFirst e.sig y) p)).map (substSmt (bindParams
+          (ptys D (resultFirst e.sig y))
+            (tr D S e.sig.params e.body :: paramConsts D e.sig)))).eraseDups 3
+    rcases called_of_defCondsOf hO hty hF hS hP hw' (fun n => hc' n (hC n)) hJ' he hna hpar hvs hxs with
       ⟨g, hg, h⟩ | ⟨s', hs', us, vs', hc, hus, hvs', hr⟩
     · refine absurd h ?_
       rcases Bool.or_eq_true _ _ ▸ hnev with hnev | hnev
@@ -615,7 +616,7 @@ theorem tot_of_structAt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoDat
 /-- The functions of `structFns` are total. -/
 theorem structFns_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {es : List Equation} (hE : ∀ e ∈ es, EqBody G O P D S e) : ∀ (n : Nat) {T : List Id},
+    {es : List FnDef} (hE : ∀ e ∈ es, DefOk G O P D S e) : ∀ (n : Nat) {T : List Id},
       (∀ s ∈ S, s.name ∈ T → TotalSig G O P D s) → ∀ s ∈ S, s.name ∈ structFns D S es n T → TotalSig G O P D s
   | 0, _, hT => hT
   | n + 1, T, hT => by

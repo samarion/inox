@@ -306,15 +306,6 @@ theorem mapM_mem {α β : Type} {g : α → Option β} : ∀ {l : List α} {l' :
     · obtain ⟨c, hc, h⟩ := mapM_mem hl a ha
       exact ⟨c, .tail _ hc, h⟩
 
-include hTW in
-theorem params_agree {tenv : List TypeBinding} {v1 v2 : List Binding} {vs : List Value}
-    {ps : List Param} (h : ∀ z ∈ fvT (.PiType ps .IntegerType), lookup_var v1 z = lookup_var v2 z) :
-    O.params_have_types P (.Env tenv v1) vs ps = O.params_have_types P (.Env tenv v2) vs ps := by
-  have := hTW.respecting _ _ (Inox.Local.sq_pht_agree (P := P) (vs := vs) (ps := ps) (tys := tenv)
-    (v1 := v1) (v2 := v2) fun z hz => h z (fvT_sound (.PiType ps .IntegerType) (by
-      simp only [occurs_free_type, hz, Bool.true_or])))
-  simpa only [Oracle.answer] using this
-
 theorem mapM_mem' {α β : Type} {g : α → Option β} : ∀ {l : List α} {l' : List β},
     l.mapM g = some l' → ∀ b ∈ l', ∃ a ∈ l, g a = some b
   | [], _, h, b, hb => by

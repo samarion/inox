@@ -2273,11 +2273,6 @@ def ProgPlain (D : List Data) : Program → Prop
   | .Program _ cs _ _ _ _ => ∀ c d i fs, findCtor D c = some (d, i, fs) →
       lookup_ctor cs c = .Ok (.Constructor c d.name (fs.map fun f => .Param f.1 f.2))
 
-theorem fieldParams_map : ∀ fs : List (Id × Ty),
-    List.Forall₂ FieldParam (fs.map fun f => .Param f.1 f.2) fs
-  | [] => .nil
-  | _f :: fs => .cons ⟨rfl, .inl rfl⟩ (fieldParams_map fs)
-
 /-- Selecting a field only depends on the names of the parameters. -/
 theorem select_field_params : ∀ {ps : List Param} {fs : List (Id × Ty)},
     List.Forall₂ FieldParam ps fs → ∀ (vs : List Value) (x : Id),

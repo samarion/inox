@@ -282,60 +282,43 @@ theorem LamSame.code {σ Γ : List (Id × Ty)} {tys : List TypeBinding} {ps : Li
       chainCodeT O P T (.ClosureV ps b (.Env tys vs2)) :=
   hT ▸ chainCodeT_eq (hl vs1 vs2 hbd1 hbd2 h)
 
-/-- Values of one code at a type, the first of type-checked closures, are of one class. -/
-theorem csame_of_code {T : Ty} {v w : Value} (hv : SelfT O P T v)
-    (h : chainCodeT O P T v = chainCodeT O P T w) : CSame O P T v w := by
-  rcases (chainCodeT_inv h).2 with rfl | h
-  · exact .step (cstep_self hv)
-  · exact h
-
 section
 
 /-! ## Captured values and their codes -/
 
-/-- Values of the variables of `Γ` with the codes, at their types, of values of `TCV` there: the
-environments give lambdas closures of one class. -/
-theorem envSame_of_codes {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
-    (h : EnvRel (fun T a b => SelfT O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
-    EnvSame O P Γ vs1 vs2 :=
-  h.mono fun _ _ _ h => csame_of_code h.1 h.2
-
-/-- The closures of a lambda, capturing values of a class from one environment and any values of the
-same codes from another, have one code: the query passes a function that it lifts the lambda to the
-codes of the captured values only. -/
+/-- The closures of a lambda, capturing values of the same classes from two environments, have one code:
+the query passes a function that it lifts the lambda to the codes of the captured values only. -/
 theorem LamSame.capture_code {σ Γ : List (Id × Ty)} {tys : List TypeBinding} {ps : List Param}
     {b : Expr} {U T : Ty} (hl : LamSame O P σ Γ tys ps b U) {vs1 vs2 : List Binding}
     (hbd1 : CtxBound Γ vs1 (.Lambda ps b)) (hbd2 : CtxBound Γ vs2 (.Lambda ps b))
-    (h : EnvRel (fun T a b => SelfT O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2)
+    (h : EnvSame O P Γ vs1 vs2)
     (hT : T = .FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) :
     chainCodeT O P T (.ClosureV ps b (capture (.Env tys vs1) (.Lambda ps b))) =
       chainCodeT O P T (.ClosureV ps b (capture (.Env tys vs2) (.Lambda ps b))) :=
-  hl.code hbd1.trim hbd2.trim ((envSame_of_codes h).trim _) hT
+  hl.code hbd1.trim hbd2.trim (h.trim _) hT
 
 /-- The closure of a lambda in an environment that binds types, equivalent to that in the same
-environment without types, has the code of the closure over any values of the codes of its captured
+environment without types, is of the class of the closure over values of the classes of its captured
 values: the lambda reads its types only through its instance (`EV`), whose body type checks. -/
-theorem lam_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem lam_csame {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {U T : Ty} {ps : List Param} {b : Expr}
     (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) ++ Γ) b = some U)
     (hl : LamSame O P [] Γ [] ps b U) {tys : List TypeBinding} {vs1 vs2 : List Binding}
     (hbd1 : CtxBound Γ vs1 (.Lambda ps b)) (hbd2 : CtxBound Γ vs2 (.Lambda ps b))
-    (h : EnvRel (fun T a b => SelfT O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2)
+    (h : EnvSame O P Γ vs1 vs2)
     (hT : T = .FunctionType (erase_all ((param_types ps).map (esubst fun x => List.lookup x [])))
       (erase U)) {ps0 : List Param} {b0 : Expr}
     (hs : SelfT O P T (.ClosureV ps0 b0 (.Env tys vs1)))
     (he : Inox.Equivalent.EV (.ClosureV ps0 b0 (.Env tys vs1)) (.ClosureV ps b (.Env [] vs1))) :
-    chainCodeT O P T (.ClosureV ps0 b0 (.Env tys vs1)) =
-      chainCodeT O P T (.ClosureV ps b (.Env [] vs2)) := by
+    CSame O P T (.ClosureV ps0 b0 (.Env tys vs1)) (.ClosureV ps b (.Env [] vs2)) := by
   have h1 : SelfT O P T (.ClosureV ps b (.Env [] vs1)) := by
     subst hT
     refine clo_self GT hGT [] Γ [] hb tyAgree_nil (fun _ => hl) hbd1 fun x T a hx ha => ?_
-    rcases h x T hx with ⟨_, _, h1, _, h2, _⟩ | ⟨h1, _⟩ <;> rw [h1] at ha <;> cases ha
-    exact h2
-  exact (chainCodeT_eq (.step ⟨hs, h1, .inr he⟩)).trans
-    (hl.code hbd1 hbd2 (envSame_of_codes h) hT)
+    rcases h x T hx with ⟨_, _, h1, _, h2⟩ | ⟨h1, _⟩ <;> rw [h1] at ha <;> cases ha
+    exact (csame_self h2).1
+  exact .trans (.step ⟨hs, h1, .inr he⟩) (hT ▸ hl vs1 vs2 hbd1 hbd2 h)
 
 end
 end Inox.Joined

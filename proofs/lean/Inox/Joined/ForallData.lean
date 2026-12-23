@@ -46,45 +46,6 @@ def DataVs (K : CMap) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals
   | k :: ks, u :: us, u' :: us' => Has T Cd k u ∧ VK K C k u u' CT ∧ DataVs K T Cd C CT ks us us'
   | _, _, _ => False
 
-/-- Binding a parameter of the input to a value of its kind and the parameter of the query to
-the value it is lowered to keeps the variables of `Γ` related. -/
-theorem envOk_forallV {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
-    {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    {x x' : Id} {k : LK} {u u' : Value}
-    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) (hk : Has T Cd k u)
-    (hv : VK K C k u u' CT) :
-    EnvOk G O P K C T Cd B (forallCtx Γ x x' k) (.Env tys (.Binding x u :: vars))
-      (.Env tys' (.Binding x' u' :: vars')) CT := by
-  intro z y k' hz
-  unfold forallCtx at hz
-  by_cases hzx : z = x
-  · subst hzx
-    simp only [ite_true, Option.some.injEq, Prod.mk.injEq] at hz
-    obtain ⟨rfl, rfl⟩ := hz
-    exact ⟨u, by simp [env_vars, lookup_var], hk, u', hv,
-      fun _ _ => by simp [fevalA, env_vars, lookup_var]⟩
-  · simp only [hzx, ite_false] at hz
-    split at hz
-    · next y0 k0 hΓz =>
-      by_cases hyx : y0 = x'
-      · simp [hyx] at hz
-      · simp only [hyx, ite_false, Option.some.injEq, Prod.mk.injEq] at hz
-        obtain ⟨rfl, rfl⟩ := hz
-        obtain ⟨v, h1, h2, v', h3, h4⟩ := h z _ _ hΓz
-        refine ⟨v, by simpa [env_vars, lookup_var, hzx] using h1, h2, v', h3, fun f hf => ?_⟩
-        have := h4 f hf
-        simp only [fevalA, env_vars] at this
-        simp only [fevalA, env_vars, lookup_var, hyx, dite_false, this]
-    · next i k0 hΓz =>
-      simp only [Option.some.injEq, Prod.mk.injEq] at hz
-      obtain ⟨rfl, rfl⟩ := hz
-      obtain ⟨v, h1, h2, v', h3, h4⟩ := h z _ _ hΓz
-      refine ⟨v, by simpa [env_vars, lookup_var, hzx] using h1, h2, v', h3, fun f hf => ?_⟩
-      have := h4 f hf
-      simp only [fevalA] at this ⊢
-      exact this
-    · cases hz
-
 /-- The variables of `Γ` in the body of a quantifier, where its parameters are the values `us` in
 the input and `us'` in the query. -/
 theorem envOk_forallsV {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
@@ -122,7 +83,7 @@ theorem envOk_forallsV {K : CMap} {T : Id → List Ty → Option (Id × List LK)
 theorem upOk_sub {up : Value → Value} {M M' : List (Id × List Ty × Id)}
     (h : UpOk G O Ps P S C Cd up M CT) (hs : ∀ m ∈ M', m ∈ M) : UpOk G O Ps P S C Cd up M' CT :=
   ⟨h.prim, fun v' s Ts s' E E' hm => h.data v' s Ts s' E E' (hs _ hm), h.wrap, h.tuple, h.total,
-    h.guarded, h.code⟩
+    h.guarded, h.inv, h.shapes, h.code⟩
 
 /-- The typing of a value `w` of the query at the type that `leafTy` has for the type `T` of the
 input has an answer, and `w` is lowered from a value of `T` where it is of that type. -/
@@ -301,9 +262,9 @@ theorem dataTruthSound_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -322,14 +283,14 @@ theorem dataTruthSound_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) {up : Value → Value} {M : List (Id × List Ty × Id)}
+    (hS0 : TyOk0 O S) {up : Value → Value} {M : List (Id × List Ty × Id)}
     (hU : UpOk G O Ps P S C Cd up M CT)
     (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
     (hWW : ∀ a c s', S.wraps a = some (c, s') → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
     (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) :
     DataTruthSound Gs S M Γ O Ps env G P env' := by
-  intro qs b qs' ks b' hD hnr hb fuel ht
+  intro qs b qs' ks b' hD hb fuel ht
   cases env with
   | Env tys vars =>
   cases env' with
@@ -355,7 +316,7 @@ theorem dataTruthSound_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
     rw [← hS] at hb
     simp only [finstanceA, hbs] at hms
     obtain ⟨m', hm'⟩ := lowers_stuckC hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-      (Θ := S.tenv) hPS hpf hb hΓ' (by rw [hS0]; exact tyOk_nil _ _) hms
+      (Θ := S.tenv) hPS hpf hb hΓ' (hS0 _ (by envty)) hms
     exact hns' (hC.partialP hpf) ⟨bs', hbs'⟩ ⟨m', by simp only [finstanceA, hbs']; exact hm'⟩)
   simp only [ftinstanceA] at hm
   split at hm
@@ -366,7 +327,7 @@ theorem dataTruthSound_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
     have hS : S.at S.tenv = S := by cases S; rfl
     rw [← hS] at hb
     obtain ⟨m', hm'⟩ := lowers_truth hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-      (Θ := S.tenv) hb hΓ' (by rw [hS0]; exact tyOk_nil _ _) hm
+      (Θ := S.tenv) hb hΓ' (hS0 _ (by envty)) hm
     exact ⟨m', by simp only [ftinstanceA, hbs']; exact hm' m' (Int.le_refl _)⟩
   · cases hm
   · cases hm

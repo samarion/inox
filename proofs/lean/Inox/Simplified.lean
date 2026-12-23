@@ -1209,35 +1209,6 @@ theorem env_types_bind (env : Env) (x : Id) (v : Value) :
 section
 variable {As : Asm} {O : Oracle} {P : Program}
 
-theorem subst_list {Gs : Graph} {x : Id} {w : Expr} {n : Nat} {fuel : Int} {env env' : Env}
-    (ih : ∀ e e', subst x w n e = some e' → fevalA As Gs O P fuel env' e = fevalA As Gs O P fuel env e') :
-    ∀ (es es' : List Expr), es.mapM (subst x w n) = some es' →
-      feval_listA As Gs O P fuel env' es = feval_listA As Gs O P fuel env es' ∧
-      feval_andA As Gs O P fuel env' es = feval_andA As Gs O P fuel env es' ∧
-      feval_orA As Gs O P fuel env' es = feval_orA As Gs O P fuel env es'
-  | [], es', h => by
-    simp at h; subst h
-    refine ⟨?_, ?_, ?_⟩
-    · rw [feval_listA, feval_listA]
-    · rw [feval_andA, feval_andA]
-    · rw [feval_orA, feval_orA]
-  | a :: as, es', h => by
-    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
-      Option.pure_def, Option.some.injEq] at h
-    obtain ⟨a', ha, as', has, rfl⟩ := h
-    obtain ⟨h1, h2, h3⟩ := subst_list ih as as' has
-    have hae := ih a a' ha
-    refine ⟨?_, ?_, ?_⟩
-    · rw [feval_listA, feval_listA, hae, h1]
-    · rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hae, h2]
-    · rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3]
-
-theorem construct_types {Gs : Graph} (fuel : Int) {env env' : Env} (h : env_types env' = env_types env)
-    (c : Id) (tps : List Ty) (vs : List Value) :
-    fconstructA As Gs O P fuel env' c tps vs =
-      fconstructA As Gs O P fuel env c tps vs := by
-  rw [fconstructA, fconstructA, h]
-
 /-- Where the variables of `env'` are those of `env`, other than `x`, which is the value of `w`
 in `env`, an expression has in `env'` the value of the expression where `x` is `w` in `env`. -/
 theorem subst_eval_gen {Gs : Graph} {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
@@ -2191,13 +2162,6 @@ end
 
 section
 variable {As : Asm} {O : Oracle} {P : Program}
-
-theorem param_ids_mem {x : Id} {T : Ty} : ∀ {ps : List Param}, Param.Param x T ∈ ps →
-    x ∈ param_ids ps
-  | .Param y U :: ps, h => by
-    rcases List.mem_cons.mp h with h | h
-    · cases h; simp [param_ids]
-    · simp [param_ids, param_ids_mem h]
 
 theorem refines_of_equiv {Fs : List Fact} {t t' : Expr} (h : Equiv (A := As) O P Fs t t') :
     Refines (A := As) O P Fs t t' := fun fuel env _ hF hv => (h fuel env hF) ▸ hv

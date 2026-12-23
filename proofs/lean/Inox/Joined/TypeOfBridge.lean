@@ -74,9 +74,6 @@ theorem ebeq_iff_r {a b : Ty} (hb : erase b = b) : ebeq a b = true ↔ a = b :=
 theorem ebeqs_iff_l {as bs : List Ty} (ha : erase_all as = as) : ebeqs as bs = true ↔ as = bs :=
   ⟨ebeqs_sound, fun h => by subst h; rw [← ha]; exact ebeqs_erase as⟩
 
-theorem ebeqs_iff_r {as bs : List Ty} (hb : erase_all bs = bs) : ebeqs as bs = true ↔ as = bs :=
-  ⟨ebeqs_sound, fun h => by subst h; exact (ebeqs_iff_l hb).2 rfl⟩
-
 theorem erase_sc' {T : Ty} (h : scalarTy T = true) : erase T = T := by
   cases T <;> first | rfl | cases h
 
@@ -542,11 +539,6 @@ theorem subst_params_eq (s : List Param) :
     simp only [subst_params, erase_params, Inox.Local.tsubsts, subst_type_eq s t, subst_params_eq s ps, esubst]
 end
 
-theorem tsubsts_map (σ : Id → Option Ty) :
-    ∀ ts : List Ty, Inox.Local.tsubsts σ ts = ts.map (Inox.Local.tsubst σ)
-  | [] => rfl
-  | t :: ts => by simp [Inox.Local.tsubsts, tsubsts_map σ ts]
-
 theorem tsubsts_erase_all (σ : Id → Option Ty) :
     ∀ ts : List Ty, Inox.Local.tsubsts σ (erase_all ts) = ts.map (esubst σ)
   | [] => rfl
@@ -712,10 +704,6 @@ theorem ebeq_eq_r {a b : Ty} (hb : erase b = b) : ebeq a b = decide (a = b) :=
 open Classical in
 theorem ebeqs_eq_l {a b : List Ty} (ha : erase_all a = a) : ebeqs a b = decide (a = b) :=
   Bool.eq_iff_iff.mpr ((ebeqs_iff_l ha).trans decide_eq_true_iff.symm)
-
-open Classical in
-theorem ebeqs_eq_r {a b : List Ty} (hb : erase_all b = b) : ebeqs a b = decide (a = b) :=
-  Bool.eq_iff_iff.mpr ((ebeqs_iff_r hb).trans decide_eq_true_iff.symm)
 
 theorem type_at_eq' (ts : List Ty) (i : Int) (h : 1 ≤ i) : type_at ts i = ts[i.toNat - 1]? := by
   rw [type_at_eq ts i h, show (i - 1).toNat = i.toNat - 1 by omega]

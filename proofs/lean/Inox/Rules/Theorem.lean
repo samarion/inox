@@ -80,17 +80,6 @@ def onlyClauses (r : TermSteps) : List SmtTerm :=
       else none
     | _ => none
 
-/-- The clauses of the closures of the lambdas of the query (`lamsOf`) that hold where their codes
-are the closures of their bodies (`LamCodes`): the values and the failures of the applications
-of their dispatchers to them, and the orders of their codes. -/
-def lamClausesI (r : TermSteps) : List SmtTerm :=
-  closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (lamsOf r) ++
-    closFailClauses r (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (lamsOf r) ++
-    ordClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (lamsOf r)
-
 section Theorem
 variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}

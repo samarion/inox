@@ -62,21 +62,6 @@ def GuardVal (G : Graph) (g : Option Id) (w : Value) (bb : Bool) : Prop :=
   | none => bb = true
   | some g => ∃ gg, G g = some gg ∧ gg [w] = .Ok (.BoolV bb)
 
-/-- The implication from the call of a symbol of the graph at a variable, which is `true`, gets
-stuck where its conclusion does. -/
-theorem implies_guard_stuck {A : Asm} {m : Int} {env : Env}
-    {sym w : Id} {gs : List Value → Result Value} {v : Value} {b : Expr}
-    (hG : G sym = some gs) (hgs : gs [v] = .Ok (.BoolV true)) (hm : 0 < m)
-    (hw : lookup_var (env_vars env) w = .Ok v) (hb : fevalA A G O P m env b = .Stuck) :
-    fevalA A G O P m env (.Implies (.FunctionInvocation sym [] [.Variable w]) b) = .Stuck := by
-  have hc : fevalA A G O P m env (.FunctionInvocation sym [] [.Variable w]) = .Ok (.BoolV true) := by
-    rw [fevalA]
-    simp only [feval_listA, fevalA, hw]
-    rw [fcallA]
-    simp only [show ¬ m ≤ 0 by omega, dite_false, hG, hgs]
-  rw [fevalA]
-  simp [feval_boolA, hc, hb]
-
 /-- A value `w` of the type `T'` of a parameter of the query, whose typing has an answer, gives its
 guard `g` a Boolean value, and where that is `true`, `w` is lowered from a value of the kind `k`
 that isn't determined not to be of the type `T` of the parameter of the input, and that is of `T`
@@ -284,9 +269,9 @@ theorem refTruthSoundG_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -318,9 +303,8 @@ theorem refTruthSoundG_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
   simp only [lowerForallG] at hq
   split at hq
   case isFalse => cases hq
-  case isTrue hc =>
-  simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
-  obtain ⟨hNR, hS0⟩ := hc
+  case isTrue hS0 =>
+  replace hS0 := tyOk0_base hO hS0
   split at hq
   case h_2 => cases hq
   case h_1 qs' ks gs hps =>
@@ -362,7 +346,7 @@ theorem refTruthSoundG_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
       simp only [finstanceA, hbs] at hms
       have hEx := envOk_forallsV hΓ hDV hbs hbs'
       obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
-        hMerge hBase hPS hpf hS0 (lowerBody_lowers hb') hEx hms
+        hMerge hBase hPS hpf hS0 (lowerBody_lowers hb') hEx (by envty) hms
       refine hns' (hC.partialP hpf) ⟨_, hbs'⟩ ⟨max m' 1, ?_⟩
       simp only [finstanceA, hbs']
       exact underGuards_stuck (hall ▸ hge _ (by omega))
@@ -372,16 +356,16 @@ theorem refTruthSoundG_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
     · next bs hbs =>
       obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hm
       have hEx := envOk_forallsV hΓ hDV hbs hbs'
-      obtain ⟨hh, v', rv, hm2⟩ :=
-        lowers_eval0U hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0
-          hNR m.toNat (lowerBody_lowers hb') B _ _ hEx m
+      obtain ⟨hh, v', rv, B', -, hm2⟩ :=
+        lowers_eval0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0
+          m.toNat (lowerBody_lowers hb') B _ _ hEx (by envty) m
           (Int.self_le_toNat m) _ hev
       obtain rfl := vt_prim_bool hh hvt
       rw [vk_primLike_eq rfl rv] at hm2
-      refine ⟨max (max m 0 + 2) B, ?_⟩
+      refine ⟨max 1 (max m B'), ?_⟩
       simp only [ftinstanceA, hbs']
       exact Inox.FMono.ftruth_of_bool (underGuards_true (hall ▸ hge _ (by omega))
-        (hm2 _ (le_refl _)))
+        (hm2 _ (le_max_right _ _)))
     · cases hm
     · cases hm
 

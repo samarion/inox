@@ -36,9 +36,9 @@ open Inox.Quotient (HasQuotients QuotientAssumption TypedRep CmpArgs SortsCmp cm
 /-- What the proof of the link needs of the graph `Gs` that the input is read with, and of the codes
 `C` of its values. -/
 structure InputOn [ByResults] (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
-    (CT : DCodes) (cd : Ty → Value → Int) (B : List Id) : Prop where
+    (CT : DCodes) (cd : Ty → Value → Int) : Prop where
   invs : InvsOn Gs O Ps
-  refs : RefsOn Gs O Ps S.heldSel B !S.hasQuots
+  refs : RefsOn Gs O Ps (truthOk S) !S.hasQuots
   truth : TruthOn Gs O Ps (truthOk S)
   src : Source Gs G O Ps P S C Cd CT
   plain : S.hasQuots = false → Gs = noGraph ∧ C = codesT O Ps cd
@@ -52,11 +52,10 @@ local notation "Ps" => Program.Program fns cs ss is eqm ft
 
 /-- A program without quotients is read as it is. -/
 theorem inputOn_none [ByResults] {Cd : Vals} {CT : DCodes} (hO : O.Sound) (hT : O.TypingWF Ps)
-    (hh : heldOk fns cs ss = true) (hBs : S.heldSel = nonRep cs ss)
-    (hsrc : Source noGraph G O Ps P S (codesT O Ps cd) Cd CT) :
-    InputOn noGraph G O Ps P S (codesT O Ps cd) Cd CT cd (heldSet fns cs ss) where
-  invs := invsOn_noGraph (invsHeld_of_heldOk hh)
-  refs := hBs ▸ refsOn_noGraph hO hT (refsHeld_of_heldOk hh)
+    (hD : Decides O Ps) (hsrc : Source noGraph G O Ps P S (codesT O Ps cd) Cd CT) :
+    InputOn noGraph G O Ps P S (codesT O Ps cd) Cd CT cd where
+  invs := invsOn_noGraph (invsHeld hO hD)
+  refs := refsOn_noGraph hO hT (refsHeld hO hD)
   truth := truthOn_noGraph hO hT
   src := hsrc
   plain _ := ⟨rfl, rfl⟩
@@ -119,10 +118,11 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Bt⟩ (linkCodes E O Ps cd) CT B N H)
     (hG : ∀ s, B s = true → H (.data s)) :
     InputOn (srcGraph E O Ps A F) G O Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds Bt⟩ CT cd (heldSet fns cs ss) where
+      ⟨code, TypedData O Ps S.kinds Bt⟩ CT cd where
   invs := invsOn_of_heldOk hh (heldOn_srcGraph hr)
   refs := {
-    value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_srcGraph hr) (hBs ▸ h) hw⟩
+    value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_srcGraph hr)
+      (by simpa [truthOk, hq, hB, hBs] using h) hw⟩
     app := fun h => by rw [hq] at h; cases h }
   truth := fun h he => truth_held hO hT hh (heldOn_srcGraph hr)
     (by simpa [truthOk, hq, hB, hBs] using h) he

@@ -32,8 +32,6 @@ def Link.withInBs (L : Link) (bs : List Binding) : Link := { L with inBs := bs }
 section
 variable (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding)
 
-theorem withInBs_inBs : (L.withInBs bs).inBs = bs := rfl
-
 theorem sig_inBs : (L.withInBs bs).sig R = L.sig R := rfl
 
 theorem ds_inBs : (L.withInBs bs).ds R = L.ds R := rfl
@@ -78,13 +76,13 @@ theorem pathsTo_inBs (S : LSig) (Γ : Id → Option (Expr × LK)) :
     simp only [pathsTo_inBs S Γ n]
     rfl
 
-theorem unfTypingOk_inBs (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
+theorem unfTypingOk_inBs (tv : Id → Bool) (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),
-      unfTypingOk R (L.withInBs bs) Γ ps n es T κ a = unfTypingOk R L Γ ps n es T κ a
+      unfTypingOk R (L.withInBs bs) tv Γ ps n es T κ a = unfTypingOk R L tv Γ ps n es T κ a
   | 0, _, _, _, _ => rfl
   | n + 1, es, T, κ, a => by
-    have ih : unfTypingOk R (L.withInBs bs) Γ ps n = unfTypingOk R L Γ ps n := by
-      funext es T κ a; exact unfTypingOk_inBs Γ ps n es T κ a
+    have ih : unfTypingOk R (L.withInBs bs) tv Γ ps n = unfTypingOk R L tv Γ ps n := by
+      funext es T κ a; exact unfTypingOk_inBs tv Γ ps n es T κ a
     unfold unfTypingOk
     simp only [ih]
     rfl
@@ -95,8 +93,10 @@ theorem witTypedAsm_inBs : witTypedAsm R (L.withInBs bs) = witTypedAsm R L := by
   simp only [pathsTo_inBs]
   rfl
 
-theorem typGuards_inBs : typGuards R (L.withInBs bs) = typGuards R L := by
-  funext Γ x T g; simp only [typGuards, unfTypingOk_inBs, witTypedAsm_inBs]
+theorem trueVar_inBs : trueVar R r (L.withInBs bs) = trueVar R r L := rfl
+
+theorem typGuards_inBs : typGuards R r (L.withInBs bs) = typGuards R r L := by
+  funext Γ x T g; simp only [typGuards, unfTypingOk_inBs, witTypedAsm_inBs, trueVar_inBs]
 
 theorem setTypingAsm_inBs (Γs : List (Id × Ty)) :
     setTypingAsm R (L.withInBs bs) Γs = setTypingAsm R L Γs := rfl
@@ -170,7 +170,8 @@ theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := b
   unfold truthVarOf
   simp only [truth_inBs]
 
-theorem fkR_inBs [ByResults] (S : LSig) (all : Bool) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) :
+theorem fkR_inBs [ByResults] (S : LSig) (all : Bool) (D : List Data) (Sq : List Sig)
+    (Γt : List (Id × Ty)) :
     fkR S R (L.withInBs bs) all D Sq Γt = fkR S R L all D Sq Γt := rfl
 
 theorem plowIn_inBs [ByResults] : plowIn R r (L.withInBs bs) = plowIn R r L := by
@@ -185,12 +186,21 @@ theorem quantProp_inBs [ByResults] : quantProp R r (L.withInBs bs) = quantProp R
   rw [sig_inBs, plowIn_inBs, lowM_inBs, guardElem_inBs, freeElem_inBs]
   rfl
 
+theorem lamSub_inBs : lamSub (L.withInBs bs) = lamSub L := rfl
+
+theorem lowerQuant_inBs (M : List (Id × List Ty × Id)) :
+    lowerQuant R r (L.withInBs bs) M = lowerQuant R r L M := by
+  funext e q'
+  unfold lowerQuant lowerConsW
+  simp only [lowerConsWBy_inBs, guardElem_inBs, freeElem_inBs, lamSub_inBs]
+  rfl
+
 set_option maxHeartbeats 1000000 in
 theorem plowR_inBs [ByResults] : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
   simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, quantProp_inBs, sig_inBs,
-    ctx_inBs, linkProgram_inBs]
+    ctx_inBs, linkProgram_inBs, fkR_inBs, qdOf_inBs, lowM_inBs, lamSub_inBs, lowerQuant_inBs]
   rfl
 
 theorem plowTo_inBs [ByResults] : plowTo R r (L.withInBs bs) = plowTo R r L := by
@@ -208,7 +218,7 @@ theorem truthDefOk_inBs [ByResults] : truthDefOk R r (L.withInBs bs) = truthDefO
   funext q
   unfold truthDefOk truthDef
   simp only [truth_inBs, sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs, plowTo_inBs,
-    qdOf_inBs, lowM_inBs]
+    qdOf_inBs, lowM_inBs, lamSub_inBs, lowerQuant_inBs]
   rfl
 
 theorem branchesOk_inBs (F A M Q p i σ iv) (cs : List Constructor) :
@@ -295,12 +305,6 @@ theorem rappCheck_inBs : rappCheck R r (L.withInBs bs) = rappCheck R r L := by
 theorem gtCheck_inBs : gtCheck R r (L.withInBs bs) = gtCheck R r L := by
   funext p
   unfold gtCheck
-  simp only [argC_inBs]
-  rfl
-
-theorem graphTy_inBs : (L.withInBs bs).graphTy R r = L.graphTy R r := by
-  funext T
-  unfold Link.graphTy
   simp only [argC_inBs]
   rfl
 

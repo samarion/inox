@@ -206,8 +206,8 @@ theorem side_value [ByResults] (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
   have hE := sideCtx_same hO hTW (hR on).told h hbs hv hs
   simp only [sideSame, Bool.and_eq_true] at hs
   replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ = true)
-  obtain ⟨_, _, _, hc⟩ := evalSame_of_check on hO hTW ((hR on).adm _) hGT hs.1.2 hU hs.2 [] [] bs bs
-    hB' hB' hE 0 v h0
+  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW ((hR on).adm _) hGT hU hs.2).nil hGT hU
+    hB' hB' hE h0
   exact (csame_val hc).1.2 on
 
 /-- `Sh`, as a check. -/

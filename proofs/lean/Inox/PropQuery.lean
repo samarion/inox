@@ -53,12 +53,6 @@ def SolutionQ (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List S
       ∀ q ∈ qs, ∃ n, ftruth G O P n (Env.Env [] bs) q = .Ok true ∨
         hasFnEq D S Γ q = true ∧ (inferQ D S Γ q).isSome ∧ QH G O P D S n Γ (Env.Env [] bs) q
 
-/-- A solution is one in the reading `QH`. -/
-theorem solutionQ_of {Γ : List (Id × Ty)} {qs : List Expr} {vs : List Value}
-    (h : Solution G O P D Γ qs vs) : SolutionQ G O P D S Γ qs vs := by
-  obtain ⟨hv, bs, hbs, hq⟩ := h
-  exact ⟨hv, bs, hbs, fun q hq' => let ⟨n, hn⟩ := hq q hq'; ⟨n, .inl hn⟩⟩
-
 /-- An expression of a solution holds in the reading `QH`. -/
 theorem SolutionQ.qh {Γ : List (Id × Ty)} {bs : List Binding} {q : Expr} {n : Int}
     (hb : ftruth G O P n (Env.Env [] bs) q = .Ok true →
@@ -156,9 +150,10 @@ theorem qh_conds_lt (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} 
     cases h with
     | bool h => exact cond_eval hO q h p hp
     | assume hp0 h =>
-      simp only [condsE, List.mem_cons] at hp
-      rcases hp with rfl | hp
+      simp only [condsE, List.cons_append, List.mem_cons, List.mem_append] at hp
+      rcases hp with rfl | hp | hp
       · exact pHolds_of_eval hp0
+      · exact heldIn_eval hp0 p hp
       · exact qh_conds_lt hO k _ (by simp at hk; omega) h p hp
     | @assumeP a b hp0 h =>
       cases a with
@@ -319,29 +314,6 @@ theorem atomsQ_qh {n : Int} {Γ : List (Id × Ty)} {env : Env} {e : Expr}
     (h : QH G O P D S n Γ env e) :
     ∀ a ∈ atomsQ D S Γ e, feval G O P n env a = .Ok (.BoolV true) :=
   atomsQ_qh_lt _ e (Nat.lt_succ_self _) h
-
-/-- The base clauses are true in the models that agree with the calls and with a solution of the
-query in the reading `QH`. -/
-theorem base_true_of_solutionQ [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hPD : ProgData D P) (hct : ∀ n, CallTy G O P D S n) {Γ : List (Id × Ty)} {qs : List Expr}
-    {base : List Term} (hB : BaseFor D S Γ qs base) {bs : List Binding}
-    (hE : EnvTy D Γ (Env.Env [] bs))
-    (hsol : ∀ q ∈ qs, ∃ n, feval G O P n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
-        hasFnEq D S Γ q = true ∧ QH G O P D S n Γ (Env.Env [] bs) q) {M : SmtModel}
-    (hw : model_wf M) (hc : ∀ n, CallsOk G O P D S n M) (hV : VarsOk D Γ (Env.Env [] bs) M) :
-    ∀ t ∈ base, __smtx_model_eval M (__eo_to_smt t) = .Boolean true := by
-  intro t ht
-  obtain ⟨q, hq, h⟩ := hB t ht
-  obtain ⟨n, hn⟩ := hsol q hq
-  replace hn : QH G O P D S n Γ (Env.Env [] bs) q := by
-    rcases hn with hn | ⟨_, hn⟩
-    · exact .bool hn
-    · exact hn
-  rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
-  · rw [htr, tr_of_q hqq]
-    exact qh_sound hO hty hS hPD (hct n) hE hw (hc n) hV ((qh_of_q hqq).1 hn) (hasTy_of_q hqq)
-  · rw [htr]
-    exact bool_sound hO hty hS hPD (hct n) hE hw (hc n) hV hpt (eval_of_pHolds hpt (qh_conds hO hn p hp))
 
 end PropQuery
 

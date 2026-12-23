@@ -131,21 +131,45 @@ def valC (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Γ : Li
       | _ => [.Boolean true])
   | e => failC D S Γ w e
 
-/-- The conditions under which the call of the function of the equation `e` at the terms `us` may have
-no value: those of its body, and those under which a check of the refinements of its result may have
-none or fail. -/
-def defConds (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (e : Equation)
+/-- A function of the query with the body that it has in the program of the link: its signature, the
+checks of the refinements of its result (`wrapRefs`), and the body under them. -/
+structure FnDef where
+  sig : Sig
+  refs : List (Id × Expr)
+  body : Expr
+
+/-- The function that the equation `e` defines. -/
+def eqDef (e : Equation) : FnDef := ⟨sigOf e, refsOf e, bodyOf e⟩
+
+/-- The program `P` gives the function `e` its body, which is of the type of its result. -/
+def DefOk (G : Graph) (P : Program) (D : List Data) (S : List Sig) (e : FnDef) : Prop :=
+  e.sig ∈ S ∧ HasBodyW G P e.sig e.refs e.body ∧ HasTy D S e.sig.params e.body e.sig.ret ∧
+    e.sig.prop = false
+
+theorem defOk_eqDef {G : Graph} {P : Program} {D : List Data} {S : List Sig} {e : Equation}
+    (h : EqBody G P D S e) : DefOk G P D S (eqDef e) :=
+  ⟨h.1, h.2.1, h.2.2.1, h.prop⟩
+
+/-- The conditions under which the call of the function `e` at the terms `us` may have no value:
+those of its body, and those under which a check of the refinements of its result may have none or
+fail. -/
+def defCondsOf (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (e : FnDef)
     (us : List SmtTerm) : List SmtTerm :=
-  let s := sigOf e
+  let s := e.sig
   let w := substSmt (bindParams (ptys D s.params) us)
-  let b := w (tr D S s.params (bodyOf e))
-  valC D S J s.params w (bodyOf e) ++ (refsOf e).flatMap fun (y, p) =>
+  let b := w (tr D S s.params e.body)
+  valC D S J s.params w e.body ++ e.refs.flatMap fun (y, p) =>
     let Γ := resultFirst s y
     if !propForm p && S.all (fun s' => y != s'.name) && paramsB (ptys D Γ) (b :: us) &&
         decide (infer D S Γ p = some .bool) then
       let w' := substSmt (bindParams (ptys D Γ) (b :: us))
       valC D S J Γ w' p ++ [.not (w' (tr D S Γ p))]
     else [.Boolean true]
+
+/-- `defCondsOf` of the function of the equation `e`. -/
+def defConds (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (e : Equation)
+    (us : List SmtTerm) : List SmtTerm :=
+  defCondsOf D S J (eqDef e) us
 
 /-! ## Their meanings -/
 
@@ -840,19 +864,18 @@ theorem wrapRefs_val (hO : O.Sound) {env : Env} {v : Value} :
 
 /-- The call of a function whose calls are unfolded (its equation isn't marked `answered`), at terms
 that hold values of the types of its parameters, has a value unless one of the conditions of
-`defConds` holds. -/
-theorem called_of_defConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
+`defCondsOf` holds. -/
+theorem called_of_defCondsOf [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {e : Equation} (he : EqBody G O P D S e)
-    (ha : e.answered = false) {us : List SmtTerm} (hpar : paramsB e.params us = true) {vs : List Value}
-    (hvs : List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd))
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {e : FnDef} (he : DefOk G O P D S e)
+    (ha : e.answered = false) {us : List SmtTerm} (hpar : paramsB (ptys D e.sig.params) us = true) {vs : List Value}
+    (hvs : List.Forall₂ (HasV D) vs (e.sig.params.map Prod.snd))
     (hus : us.map (__smtx_model_eval M) = vs.map (trV D)) :
-    Hit M (defConds D S J e us) ∨ Called G O P D S M
-      (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) us) := by
+    Hit M (defCondsOf D S J e us) ∨ Called G O P D S M
+      (spine (.UConst (nm e.sig.name) (e.sig.toDef D).ty) us) := by
   have hbody := he.hasBodyW ha
-  obtain ⟨hes, -, hbty, hpe, -, hprop⟩ := he
-  rw [hpe] at hpar
-  obtain ⟨bs, hbs⟩ := bind_all_ok (ids := (sigOf e).params.map Prod.fst) (vs := vs)
+  obtain ⟨hes, -, hbty, hprop⟩ := he
+  obtain ⟨bs, hbs⟩ := bind_all_ok (ids := e.sig.params.map Prod.fst) (vs := vs)
     (by simpa using hvs.length_eq.symm)
   obtain ⟨N, hA⟩ := at_params (G := G) (O := O) (P := P) hty hS hw hC (hS.fresh _ hes) hpar hvs hus
     hbs
@@ -860,23 +883,23 @@ theorem called_of_defConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : Fo
   · exact .inl h.left
   obtain ⟨hvT, hvt⟩ := hA.val hO hty hS hP hbty hv
   classical
-  by_cases hh : Hit M (defConds D S J e us)
+  by_cases hh : Hit M (defCondsOf D S J e us)
   · exact .inl hh
   refine .inr ?_
-  have hrefs : ∀ q ∈ refsOf e, propForm q.2 = false ∧
+  have hrefs : ∀ q ∈ e.refs, propForm q.2 = false ∧
       ∃ m, feval G O P m (env_bind (.Env (bind_types [] [] []) bs) q.1 v) q.2 =
         .Ok (.BoolV true) := by
     rintro ⟨y, p⟩ hq
     have hn : ¬ Hit M (if !propForm p && S.all (fun s' => y != s'.name) &&
-          paramsB (ptys D (resultFirst (sigOf e) y)) (substSmt (bindParams (ptys D (sigOf e).params) us)
-            (tr D S (sigOf e).params (bodyOf e)) :: us) &&
-          decide (infer D S (resultFirst (sigOf e) y) p = some .bool) then
-        valC D S J (resultFirst (sigOf e) y) (substSmt (bindParams (ptys D (resultFirst (sigOf e) y))
-          (substSmt (bindParams (ptys D (sigOf e).params) us)
-            (tr D S (sigOf e).params (bodyOf e)) :: us))) p ++
-          [.not (substSmt (bindParams (ptys D (resultFirst (sigOf e) y))
-          (substSmt (bindParams (ptys D (sigOf e).params) us)
-            (tr D S (sigOf e).params (bodyOf e)) :: us)) (tr D S (resultFirst (sigOf e) y) p))]
+          paramsB (ptys D (resultFirst e.sig y)) (substSmt (bindParams (ptys D e.sig.params) us)
+            (tr D S e.sig.params e.body) :: us) &&
+          decide (infer D S (resultFirst e.sig y) p = some .bool) then
+        valC D S J (resultFirst e.sig y) (substSmt (bindParams (ptys D (resultFirst e.sig y))
+          (substSmt (bindParams (ptys D e.sig.params) us)
+            (tr D S e.sig.params e.body) :: us))) p ++
+          [.not (substSmt (bindParams (ptys D (resultFirst e.sig y))
+          (substSmt (bindParams (ptys D e.sig.params) us)
+            (tr D S e.sig.params e.body) :: us)) (tr D S (resultFirst e.sig y) p))]
         else [.Boolean true]) := fun ⟨g, hg, h⟩ =>
       hh ⟨g, List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, hq, hg⟩), h⟩
     split at hn
@@ -886,13 +909,13 @@ theorem called_of_defConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : Fo
     simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.all_eq_true,
       bne_iff_ne] at hc
     obtain ⟨⟨⟨hpf, hy⟩, hpar'⟩, hinf⟩ := hc
-    have hpT : HasTy D S (resultFirst (sigOf e) y) p .BooleanType :=
+    have hpT : HasTy D S (resultFirst e.sig y) p .BooleanType :=
       infer_sound hS.data hF S _ p _ hinf
     refine ⟨hpf, ?_⟩
-    have hbs' : bind_all ((resultFirst (sigOf e) y).map Prod.fst) (v :: vs) =
+    have hbs' : bind_all ((resultFirst e.sig y).map Prod.fst) (v :: vs) =
         .Ok (.Binding y v :: bs) := by simp [resultFirst, bind_all, hbs]
     obtain ⟨N', hA'⟩ := at_params (G := G) (O := O) (P := P) hty hS hw hC
-      (Γ := resultFirst (sigOf e) y) (fun q hq s' hs' => by
+      (Γ := resultFirst e.sig y) (fun q hq s' hs' => by
         rcases List.mem_cons.mp hq with rfl | hq
         · exact hy s' hs'
         · exact hS.fresh _ hes q hq s' hs') hpar' (vs := v :: vs) (.cons hvT hvs)
@@ -903,10 +926,21 @@ theorem called_of_defConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : Fo
     cases b with
     | false => exact absurd (Hit.right ⟨_, List.mem_singleton_self _, not_of_false hb⟩) hn
     | true => exact ⟨m, hu⟩
-  obtain ⟨m, hm⟩ := wrapRefs_val hO (refsOf e) hv hrefs
-  refine ⟨sigOf e, hes, us, vs, rfl, hus, hvs, max m 0 + 1, v, .inl ⟨hprop, ?_⟩⟩
+  obtain ⟨m, hm⟩ := wrapRefs_val hO e.refs hv hrefs
+  refine ⟨e.sig, hes, us, vs, rfl, hus, hvs, max m 0 + 1, v, .inl ⟨hprop, ?_⟩⟩
   rw [fcall_bodyW hbody (by omega), hbs]
   exact ev_mono hO (by omega) hm
+
+/-- `called_of_defCondsOf` for the function of an equation. -/
+theorem called_of_defConds (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {e : Equation} (he : EqBody G P D S e)
+    {us : List SmtTerm} (hpar : paramsB e.params us = true) {vs : List Value}
+    (hvs : List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd))
+    (hus : us.map (__smtx_model_eval M) = vs.map (trV D)) :
+    Hit M (defConds D S J e us) ∨ Called G O P D S M
+      (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) us) :=
+  called_of_defCondsOf hO hty hF hS hP hw hC hJ (defOk_eqDef he) (he.2.2.2.1 ▸ hpar) hvs hus
 
 end Sound
 

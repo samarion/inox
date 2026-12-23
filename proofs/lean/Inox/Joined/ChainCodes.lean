@@ -35,13 +35,6 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
-/-- The code of a value: an even integer, by `valueCode`, an injection of the values into the
-integers. -/
-noncomputable def vcode (v : Value) : Int := 2 * Inox.Countable.valueCode v
-
-theorem vcode_inj {v u : Value} (h : vcode v = vcode u) : v = u :=
-  Inox.Countable.valueCode_inj (by simp only [vcode] at h; omega)
-
 variable {O : Oracle} {P : Program} [ByResults]
 
 /-- Lists related position by position at the types `Ts`. -/
@@ -486,8 +479,6 @@ abbrev CStep (O : Oracle) (P : Program) : Ty → Value → Value → Prop := Ste
 
 theorem cstep_self {T : Ty} {a : Value} (h : SelfT O P T a) : CStep O P T a a := stepW_self world_self h
 
-theorem cstep_symm {T : Ty} {a b : Value} (h : CStep O P T a b) : CStep O P T b a := stepW_symm h
-
 /-- Values of one class at the type `T`. -/
 abbrev CSame (O : Oracle) (P : Program) (T : Ty) : Value → Value → Prop := Gen (CStep O P T)
 
@@ -558,29 +549,5 @@ theorem crep_eq {T : Ty} {v w : Value} (h : CSame O P T v w) : crep O P T v = cr
     funext fun _ => propext ⟨fun a => .trans (.symm h) a, fun a => .trans h a⟩
   unfold crep
   rw [this]
-
-open Classical in
-/-- The code of a value used at the type `T`: the odd integer of its class where it is a
-value of type-checked closures of `T`, twice the integer of the value (`vcode`) otherwise. -/
-noncomputable def chainCode (O : Oracle) (P : Program) (T : Ty) (v : Value) : Int :=
-  if SelfT O P T v then 2 * Inox.Countable.valueCode (crep O P T v) + 1 else vcode v
-
-/-- Values of one class at `T` have one code at `T`. -/
-theorem chainCode_eq {T : Ty} {v w : Value} (h : CSame O P T v w) :
-    chainCode O P T v = chainCode O P T w := by
-  unfold chainCode
-  rw [ite_eq_left (csame_self h).1, ite_eq_left (csame_self h).2, crep_eq h]
-
-/-- Values of one code at `T` are the same value or of one class at `T`. -/
-theorem chainCode_inv {T : Ty} {v w : Value} (h : chainCode O P T v = chainCode O P T w) :
-    v = w ∨ CSame O P T v w := by
-  unfold chainCode at h
-  by_cases hv : SelfT O P T v <;> by_cases hw : SelfT O P T w
-  · rw [ite_eq_left hv, ite_eq_left hw] at h
-    have hr : crep O P T v = crep O P T w := Inox.Countable.valueCode_inj (by omega)
-    exact .inr (.trans (crep_same hv) (hr ▸ .symm (crep_same hw)))
-  · rw [ite_eq_left hv, ite_eq_right hw] at h; simp only [vcode] at h; omega
-  · rw [ite_eq_right hv, ite_eq_left hw] at h; simp only [vcode] at h; omega
-  · rw [ite_eq_right hv, ite_eq_right hw] at h; exact .inl (vcode_inj h)
 
 end Inox.Joined

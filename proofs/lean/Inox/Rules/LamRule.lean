@@ -291,7 +291,94 @@ def lamFailClauses (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (
       | none => []
     | none => []).eraseDups
 
+/-- A term of the query that is the code of a lambda, `ref`, where `guard` holds. The query may never
+apply the lambda. -/
+structure LamName (α : Type) where
+  guard : SmtTerm
+  code : SmtTerm
+  ref : α
+
+/-- The conjunction of `gs` implies `c`. -/
+def impAll (gs : List SmtTerm) (c : SmtTerm) : SmtTerm :=
+  if gs.isEmpty then c else .imp (gs.foldr .and (.Boolean true)) c
+
+/-- The equality of the lambdas `n1` and `n2` where the terms of each pair of `ts` are equal. -/
+def lamEqClause {α : Type} (n1 n2 : LamName α) (ts : List (SmtTerm × SmtTerm)) : SmtTerm :=
+  impAll ([n1.guard, n2.guard].filter (· ≠ .Boolean true) ++
+    (ts.filter fun t => t.1 ≠ t.2).map fun t => .eq t.1 t.2) (.eq n1.code n2.code)
+
+/-- The equalities of the lambdas that `ns` names that the equalities of the terms of the lists of `Q`
+imply, in both directions, as the facts have them. -/
+def lamEqClauses {α : Type} (ns : List (LamName α)) (Q : α → α → List (List (SmtTerm × SmtTerm))) :
+    List SmtTerm :=
+  ns.flatMap fun n1 => ns.flatMap fun n2 => if n1.code = n2.code then [] else
+    ((Q n1.ref n2.ref).map (lamEqClause n1 n2)).filter fun c => decide (__smtx_typeof c = .Bool)
+
 /-! ## Their soundness -/
+
+/-- **Equal terms give equal lambdas**: two lambdas that `ns` names have the same code where the terms of
+each pair of a list of `Q` have the same value. -/
+def LamsEq {α : Type} (ns : List (LamName α)) (Q : α → α → List (List (SmtTerm × SmtTerm)))
+    (M : SmtModel) : Prop :=
+  ∀ q1 ∈ ns, ∀ q2 ∈ ns, __smtx_model_eval M q1.guard = SmtValue.Boolean true →
+    __smtx_model_eval M q2.guard = SmtValue.Boolean true → ∀ ts ∈ Q q1.ref q2.ref,
+    (∀ t ∈ ts, (∀ r, __smtx_model_eval M t.2 ≠ .RegLan r) →
+      __smtx_model_eval M t.1 = __smtx_model_eval M t.2) →
+    __smtx_model_eval M q1.code = __smtx_model_eval M q2.code
+
+theorem eval_foldr_and {M : SmtModel} : ∀ {gs : List SmtTerm},
+    __smtx_model_eval M (gs.foldr .and (.Boolean true)) = SmtValue.Boolean true →
+    ∀ g ∈ gs, __smtx_model_eval M g = SmtValue.Boolean true
+  | [], _, _, h => by cases h
+  | g :: gs, h, g', hg => by
+    obtain ⟨h1, h2⟩ := (eval_and_true_iff M _ _).mp h
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact h1
+    · exact eval_foldr_and h2 g' hg
+
+theorem eval_impAll (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {gs : List SmtTerm}
+    {c : SmtTerm} (hb : __smtx_typeof (impAll gs c) = .Bool)
+    (h : (∀ g ∈ gs, __smtx_model_eval M g = SmtValue.Boolean true) →
+      __smtx_model_eval M c = SmtValue.Boolean true) :
+    __smtx_model_eval M (impAll gs c) = SmtValue.Boolean true := by
+  unfold impAll at hb ⊢
+  split at hb
+  · next hg =>
+    rw [List.isEmpty_iff.mp hg] at h ⊢
+    exact h fun _ hm => by cases hm
+  · next hg =>
+    simp only [hg]
+    exact eval_imp_of hty hw hb fun hp => h (eval_foldr_and hp)
+
+theorem eval_eq_of_eq {M : SmtModel} {a b : SmtTerm}
+    (h : __smtx_model_eval M a = __smtx_model_eval M b) :
+    __smtx_model_eval M (.eq a b) = SmtValue.Boolean true := by
+  simp only [__smtx_model_eval, h]
+  exact eval_eq_refl _
+
+/-- The clauses of `lamEqClauses` hold where equal terms give equal lambdas. -/
+theorem lamEqClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {α : Type}
+    {ns : List (LamName α)} {Q : α → α → List (List (SmtTerm × SmtTerm))} (h : LamsEq ns Q M) :
+    ∀ c ∈ lamEqClauses ns Q, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨n1, h1, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨n2, h2, hc⟩ := List.mem_flatMap.mp hc
+  split at hc
+  · cases hc
+  obtain ⟨hc, hb⟩ := List.mem_filter.mp hc
+  obtain ⟨ts, hts, rfl⟩ := List.mem_map.mp hc
+  refine eval_impAll hty hw (of_decide_eq_true hb) fun hg => eval_eq_of_eq ?_
+  have hgd : ∀ g ∈ [n1.guard, n2.guard], __smtx_model_eval M g = SmtValue.Boolean true := by
+    intro g hm
+    by_cases hgt : g = .Boolean true
+    · rw [hgt]; rfl
+    · exact hg g (List.mem_append_left _ (List.mem_filter.mpr ⟨hm, decide_eq_true hgt⟩))
+  refine h n1 h1 n2 h2
+    (hgd _ (by simp)) (hgd _ (by simp)) ts hts fun t ht hne => ?_
+  by_cases he : t.1 = t.2
+  · rw [he]
+  · exact eval_eq_true_eq (hg _ (List.mem_append_right _ (List.mem_map_of_mem
+      (List.mem_filter.mpr ⟨ht, decide_eq_true he⟩)))) hne
 
 section Sound
 variable [FunTyping] [FunCodes]
@@ -352,12 +439,6 @@ theorem impB_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
     rw [hi] at h
     rw [asImp_eq hi] at hb ⊢
     exact eval_imp_of hty hw hb fun hp => hs prem conc hp (typeof_imp_bool hb).2 h
-
-theorem eval_eq_of_eq {M : SmtModel} {a b : SmtTerm}
-    (h : __smtx_model_eval M a = __smtx_model_eval M b) :
-    __smtx_model_eval M (.eq a b) = SmtValue.Boolean true := by
-  simp only [__smtx_model_eval, h]
-  exact eval_eq_refl _
 
 /-- The sides of an equality with an equality on its right are Booleans. -/
 theorem typeof_eq_eq_bool {a x y : SmtTerm} (h : __smtx_typeof (.eq a (.eq x y)) = SmtType.Bool) :
@@ -795,12 +876,36 @@ def lamFailRule [G.Reads] (qs qf : List LamCode) (J : List (SmtTerm × SmtTerm))
       exact lamFailAt_sound C h.1 hctx (inv_lamCalls C hctx (vals M hI (lamSat hsub hsat)) hR) (hF q hq) hp hat
     · cases hat
 
+/-- The equation that `φ` guards with the definitions of the constants of the steps in its sides, such
+as of those that name the lambdas of the body of a function. -/
+def _root_.Inox.Bridge.Paths.normEq (p : Paths) : SmtTerm → SmtTerm
+  | .imp g (.eq a b) => .imp g (.eq (p.norm a) (p.norm b))
+  | .imp g (.imp h (.eq a b)) => .imp g (.imp h (.eq (p.norm a) (p.norm b)))
+  | φ => φ
+
+theorem eval_normEq {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) (hty : LogosTyping)
+    (φ : SmtTerm) : __smtx_model_eval M (p.normEq φ) = __smtx_model_eval M φ := by
+  unfold Inox.Bridge.Paths.normEq
+  split
+  · next g a b =>
+    show __smtx_model_eval_imp _ (__smtx_model_eval_eq (__smtx_model_eval M (p.norm a))
+      (__smtx_model_eval M (p.norm b))) = _
+    rw [eval_norm hctx hty, eval_norm hctx hty]
+    rfl
+  · next g h a b =>
+    show __smtx_model_eval_imp _ (__smtx_model_eval_imp _ (__smtx_model_eval_eq
+      (__smtx_model_eval M (p.norm a)) (__smtx_model_eval M (p.norm b)))) = _
+    rw [eval_norm hctx hty, eval_norm hctx hty]
+    rfl
+  · rfl
+
 /-- What the certificate says of the calls `J` that evaluation goes through: that a function's call
 is the value of its body, the assumptions of the body, and that evaluation doesn't get where these
 fail. -/
 def callFactsB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
     (φ : SmtTerm) : Bool :=
-  guardedEq p.eqs J φ || p.unreach D S J φ || p.assumed D S J φ
+  guardedEq p.eqs J φ || p.unreach D S J φ || p.assumed D S J φ ||
+    guardedEq p.eqs J (p.normEq φ)
 
 /-- **The unfolding of the functions that the bodies of the lambdas `qs` call**: in the models where
 the applications of the codes run the bodies, evaluation goes through these calls. -/
@@ -820,10 +925,12 @@ def lamCallRule [G.Reads] (qs : List LamCode) (J : List (SmtTerm × SmtTerm)) (G
     have hJ := inv_lamCalls C hctx (vals M hI (lamSat hsub hsat)) (runs C M hI hG hctx.wf)
     obtain ⟨_, hTW⟩ := C.hTW
     simp only [callFactsB, Bool.or_eq_true] at h
-    rcases h with (h | h) | h
+    rcases h with ((h | h) | h) | h
     · exact guardedEq_sound C.hO C.hty C.hS C.hP hctx hJ h
     · exact unreach_sound C.hO hTW C.hty C.hS C.hP C.hEnv hctx hJ h
     · exact assumed_sound C.hO C.hty C.hS C.hP hctx C.hEB hJ h
+    · exact (eval_normEq hctx C.hty _).symm.trans
+        (guardedEq_sound C.hO C.hty C.hS C.hP hctx hJ h)
 
 /-- **The equality of the lambdas `qs` that `E` pairs, with equal captured variables**, in the models
 where these have one code. -/

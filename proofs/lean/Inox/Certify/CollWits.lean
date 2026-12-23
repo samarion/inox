@@ -82,19 +82,45 @@ theorem takeColls_spec {R : InputRead} {r : TermSteps} {L : Link} {names : Std.H
       · exact h1 w' hw'
     · exact ⟨h1, h2⟩
 
+/-- `takeColls`, of the datatypes `D` of the query. -/
+def takeCollsD (D : List Data) (R : InputRead) (r : TermSteps) (L : Link)
+    (names : Std.HashSet native_String) (ws : List ArgWit) : List CollWit → List CollWit
+  | [] => []
+  | w :: es =>
+    let es' := takeCollsD D R r L names ws es
+    if w.ok D (collKey R L) && collApart r names ws w &&
+        es'.all fun w' => (w.consts D).all fun p => w'.free p.1 p.2
+    then w :: es' else es'
+
+/-- `takeColls`, which reads the datatypes of the query once. -/
+def takeCollsOnce (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet native_String)
+    (ws : List ArgWit) (es : List CollWit) : List CollWit :=
+  takeCollsD (dataOf r) R r L names ws es
+
+omit [ByResults] in
+@[csimp] theorem takeColls_eq_once : @takeColls = @takeCollsOnce := by
+  funext R r L names ws es
+  induction es with
+  | nil => rfl
+  | cons w es ih =>
+    simp only [takeCollsOnce, takeCollsD] at ih ⊢
+    simp only [takeColls, ih]
+
 /-- The constants that the script says members of the sets, or keys of the maps, that the typing symbols of
 types of sets and of maps are called on, with the constants that may say that a map isn't of the type
 (`choiceConsts`). -/
 def collCands (r : TermSteps) (L : Link) : List CollWit :=
   let D := dataOf r
+  let Sg := sigsR r
+  let names := witNames r
   let ms := (scriptTerms r).filterMap fun
     | .set_member (.UConst n T) z => some (n, T, z, [])
-    | .select z (.UConst n T) => some (n, T, z, choiceConsts r (witNames r) (.select z (.UConst n T)))
+    | .select z (.UConst n T) => some (n, T, z, choiceConsts r names (.select z (.UConst n T)))
     | _ => none
   if ms.isEmpty then [] else
   (symCalls r).flatMap fun
     | .Apply h z => L.tys.flatMap fun (g, k, T) =>
-      match (sigsR r).find? (fun s => s.name == g) with
+      match Sg.find? (fun s => s.name == g) with
       | some s => if h = .UConst (nm s.name) (s.toDef D).ty then
           match T, s.params.map Prod.snd with
           | .SetType U, [.SetType A] => ms.filterMap fun (n, S, z', _) =>

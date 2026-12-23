@@ -293,12 +293,6 @@ theorem part_values (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
 
 /-! ## The extension -/
 
-theorem addPart_program (R : InputRead) (d : PartDef) : (R.addPart d).program = R.program := rfl
-
-theorem addPart_ids (R : InputRead) (d : PartDef) :
-    (R.addPart d).vars.map Prod.fst = R.vars.map Prod.fst ++ d.vars.map Prod.fst :=
-  addVars_ids (by simp)
-
 /-- A path has the values of its type in bindings that extend those of the input. -/
 theorem partVal_append {R : InputRead} {vs : List Value} {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {p : Expr} {T : Ty}
@@ -404,9 +398,6 @@ theorem inputSolution_addParts (hO : O.Sound) : ∀ (ds : List PartDef) {R : Inp
       simpa only [List.append_assoc] using this
 
 /-! ## The theorem through the parts and the witnesses -/
-
-theorem addPart_interps (is : List Interpretation) (R : InputRead) (d : PartDef) :
-    ({ R with interps := is }).addPart d = { R.addPart d with interps := is } := rfl
 
 theorem addParts_interps (is : List Interpretation) : ∀ (ds : List PartDef) (R : InputRead),
     ({ R with interps := is }).addParts ds = { R.addParts ds with interps := is }

@@ -799,25 +799,9 @@ theorem typed_unfold {P : Program} {K : CMap} {C : Codes} (hR : C.RepTyped O P)
   | .RealType, _, _, h | .StringType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h
   | .RoundingModeType, _, _, h | .PropType, _, _, h => h
 
-/-- The typing clause of `T` at the kind `k` unfolds one step, for every type: the lowered value
-`v'` that it holds of is the lowering of a value whose typing unfolds. -/
-theorem typingOf_unfold {P : Program} {K : CMap} {C : Codes}
-    (hR : C.RepTyped O P) {env : Env} {k : LK} {T : Ty} {v' : Value} (h : TypingOf O P K C env k T v') :
-    ∃ v, Unfold O P K C env k T v v' :=
-  let ⟨v, hv⟩ := h; ⟨v, typed_unfold hO hTW hR hv⟩
-
 end Unfold
 
 /-! ## Folding the typing back -/
-
-theorem forall₂_of_lTypedL {P : Program} {K : CMap} {C : Codes} {env : Env} :
-    ∀ {ks : List LK} {ts : List Ty} {vs vs' : List Value}, LTypedL O P K C env ks ts vs vs' →
-      List.Forall₂ (fun v t => O.has_type P env v t = true) vs ts
-  | [], [], [], [], _ => .nil
-  | _ :: _, _ :: _, _ :: _, _ :: _, ⟨h, hs⟩ => .cons h.1 (forall₂_of_lTypedL hs)
-  | [], _ :: _, _, _, h | [], [], _ :: _, _, h | [], [], [], _ :: _, h
-  | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h | _ :: _, _ :: _, _ :: _, [], h => by
-    simp [LTypedL] at h
 
 theorem paramsTyped_of_lTypedPs {P : Program} {K : CMap} {C : Codes} :
     ∀ {env : Env} {ks : List LK} {ps : List Param} {vs vs' : List Value},
@@ -828,82 +812,8 @@ theorem paramsTyped_of_lTypedPs {P : Program} {K : CMap} {C : Codes} :
   | _, _, _, _ :: _, [], h | _, [], [], _ :: _, _, h | _, _ :: _, .Param _ _ :: _, [], _, h => by
     simp [LTypedPs] at h
 
-theorem sigmaTyped_of_lTypedSigma {P : Program} {K : CMap} {C : Codes} {tb : Ty}
-    {vs : List Value} :
-    ∀ {env : Env} {ks : List LK} {ps : List Param} {vs' : List Value},
-      LTypedSigma O P K C env ks ps tb vs vs' → SigmaTyped O P env vs ps tb := by
-  induction vs with
-  | nil =>
-    intro env ks ps vs' h
-    rcases ks with _ | ⟨_, _ | _⟩ <;> rcases ps with _ | ⟨⟨_, _⟩, _⟩ <;> simp [LTypedSigma] at h
-  | cons v vs ih =>
-    intro env ks ps vs' h
-    rcases ps with _ | ⟨⟨x, t⟩, ps⟩
-    · rcases ks with _ | ⟨k, _ | _⟩ <;> cases vs <;> rcases vs' with _ | ⟨_, _ | _⟩ <;>
-        simp only [LTypedSigma] at h
-      exact h.1
-    · rcases ks with _ | ⟨k, ks⟩ <;> rcases vs' with _ | ⟨v', vs'⟩ <;>
-        simp only [LTypedSigma] at h
-      simp only [SigmaTyped]
-      exact ⟨h.1.1, ih h.2⟩
-
 section Fold
 include hO hTW
-
-/-- The converse of `typed_unfold`: a value whose one-step unfolding holds, and which is lowered to
-`v'`, is of the type, and the typing of its lowering holds. -/
-theorem typed_fold {P : Program} {K : CMap} {C : Codes} {env : Env} {k : LK} :
-    ∀ {T : Ty} {v v' : Value}, VK K C k v v' → Unfold O P K C env k T v v' →
-      LTyped O P K C env k T v v'
-  | .RefinementType x U p, v, v', hk, ⟨⟨h1, _⟩, h2⟩ =>
-    ⟨(has_type_ref hO hTW).mpr ⟨h1, h2⟩, hk⟩
-  | .TupleType ts, v, v', hk, h => by
-    obtain ⟨vs, _, rfl, -, hs⟩ := h
-    exact ⟨(has_type_tuple hO hTW).mpr ⟨vs, rfl, forall₂_of_lTypedL hs⟩, hk⟩
-  | .SigmaType ps tb, v, v', hk, h => by
-    obtain ⟨vs, _, rfl, -, hs⟩ := h
-    exact ⟨(has_type_sigma hO hTW).mpr ⟨vs, rfl, sigmaTyped_of_lTypedSigma hs⟩, hk⟩
-  | .SetType u, v, v', hk, h => by
-    rcases h with h | ⟨-, h⟩
-    · obtain ⟨_, _, b, xs, _, _, rfl, rfl, rfl, he, hd, hm⟩ := h
-      exact ⟨(has_type_set hO hTW).mpr ⟨b, xs, rfl, he, fun x hx => (hm.1 x hx).choose_spec.2.1, hd⟩, hk⟩
-    · exact h
-  | .MapType u w, v, v', hk, h => by
-    rcases h with h | ⟨-, h⟩
-    · obtain ⟨_, _, _, _, kt, vt, xs, d, _, _, _, _, rfl, rfl, rfl, hu, hw, hdist, hxs, -, hd⟩ := h
-      exact ⟨(has_type_map hO hTW).mpr ⟨kt, vt, xs, d, rfl, hu, hw, hd.1, hxs, hdist⟩, hk⟩
-    · exact h
-  | .BagType u, _, _, _, ⟨hk, h⟩ => ⟨(has_type_bag hO hTW).mpr h, hk⟩
-  | .ADTType s args, _, _, hk, h => by
-    revert h
-    obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
-    intro h
-    obtain ⟨c, tps, vs, c', tps', vs', ks, c0, fields, s0, tparams, inv, eq, rfl, rfl, -, hc, hs,
-      htps, -, hinv, hp⟩ := h
-    exact ⟨(has_type_adt hO hTW).mpr ⟨c, tps, vs, c0, fields, s0, tparams, inv, eq, rfl, hc, hs,
-      htps, hp, hinv⟩, hk⟩
-  | .TypeParameter x, v, v', hk, h => by
-    simp only [Unfold] at h
-    split at h
-    · rename_i hl; exact ⟨(has_type_tparam_bound hO hTW hl).mpr h.1, hk⟩
-    · rename_i hl; exact ⟨(has_type_tparam_free hO hTW hl).mpr h.1, hk⟩
-  | .FunctionType As B, v, v', _, h => by
-    obtain ⟨hk, ps, body, cenv, rfl, he, hf, -, ht, hcg, hadm⟩ := h
-    exact ⟨(has_type_fn hO hTW).mpr ⟨ps, body, cenv, rfl, he, hf, ht, hcg, hadm⟩, hk⟩
-  | .PiType ps' B, v, v', _, h => by
-    obtain ⟨hk, ps, body, cenv, rfl, he, hf, -, ht, hcg, hadm⟩ := h
-    exact ⟨(has_type_pi hO hTW).mpr ⟨ps, body, cenv, rfl, he, hf, ht, hcg, hadm⟩, hk⟩
-  | .IntegerType, _, _, _, h | .BooleanType, _, _, _, h | .UnitType, _, _, _, h
-  | .CharType, _, _, _, h | .RealType, _, _, _, h | .StringType, _, _, _, h
-  | .BVType _ _, _, _, _, h | .FPType _ _, _, _, _, h | .RoundingModeType, _, _, _, h
-  | .PropType, _, _, _, h => h
-
-/-- The typing of a lowered value unfolds one step and folds back: it is exactly its unfolding,
-at the values that it is the lowering of. -/
-theorem typed_iff_unfold {P : Program} {K : CMap} {C : Codes}
-    (hR : C.RepTyped O P) {env : Env} {k : LK} {T : Ty} {v v' : Value} :
-    LTyped O P K C env k T v v' ↔ VK K C k v v' ∧ Unfold O P K C env k T v v' :=
-  ⟨fun h => ⟨h.2, typed_unfold hO hTW hR h⟩, fun ⟨hk, h⟩ => typed_fold hO hTW hk h⟩
 
 end Fold
 
@@ -914,81 +824,8 @@ its parts: their values of the input, which `TypingOf` gives, make one of the wh
 meaning of a typing clause gives the clause back in the intended model (`typingG`), without a
 value of the input given beforehand. -/
 
-/-- `TypingOf` of each component, at its kind and its type. -/
-def TypingOfL (O : Oracle) (P : Program) (K : CMap) (C : Codes) (env : Env) :
-    List LK → List Ty → List Value → Prop
-  | [], [], [] => True
-  | k :: ks, T :: Ts, v' :: vs' => TypingOf O P K C env k T v' ∧ TypingOfL O P K C env ks Ts vs'
-  | _, _, _ => False
-
-theorem lTypedL_of_typingOfL {P : Program} {K : CMap} {C : Codes} {env : Env} :
-    ∀ {ks : List LK} {Ts : List Ty} {vs' : List Value}, TypingOfL O P K C env ks Ts vs' →
-      ∃ vs, LTypedL O P K C env ks Ts vs vs'
-  | [], [], [], _ => ⟨[], trivial⟩
-  | _ :: _, _ :: _, _ :: _, ⟨⟨v, hv⟩, hs⟩ =>
-    let ⟨vs, hvs⟩ := lTypedL_of_typingOfL hs
-    ⟨v :: vs, hv, hvs⟩
-  | [], _ :: _, _, h | [], [], _ :: _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by
-    simp [TypingOfL] at h
-
-theorem vks_of_lTypedL {P : Program} {K : CMap} {C : Codes} {env : Env} :
-    ∀ {ks : List LK} {Ts : List Ty} {vs vs' : List Value}, LTypedL O P K C env ks Ts vs vs' →
-      VKs K C ks vs vs'
-  | [], [], [], [], _ => trivial
-  | _ :: _, _ :: _, _ :: _, _ :: _, ⟨h, hs⟩ => ⟨h.2, vks_of_lTypedL hs⟩
-  | [], _ :: _, _, _, h | [], [], _ :: _, _, h | [], [], [], _ :: _, h
-  | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h | _ :: _, _ :: _, _ :: _, [], h => by
-    simp [LTypedL] at h
-
-theorem lTypedPs_vks {P : Program} {K : CMap} {C : Codes} : ∀ {ps : List Param} {E : Env} {ks : List LK}
-    {vs vs' : List Value}, LTypedPs O P K C E ks ps vs vs' → VKs K C ks vs vs'
-  | [], _, ks, vs, vs', h => by
-    cases ks <;> cases vs <;> cases vs' <;> simp_all [LTypedPs, VKs]
-  | .Param _ _ :: ps, _, ks, vs, vs', h => by
-    cases ks <;> cases vs <;> cases vs' <;> simp only [LTypedPs] at h
-    exact ⟨h.1.2, lTypedPs_vks h.2⟩
-
-theorem typingOfL_of_lTypedL {P : Program} {K : CMap} {C : Codes} {env : Env} :
-    ∀ {ks : List LK} {Ts : List Ty} {vs vs' : List Value}, LTypedL O P K C env ks Ts vs vs' →
-      TypingOfL O P K C env ks Ts vs'
-  | [], [], [], [], _ => trivial
-  | _ :: _, _ :: _, v :: _, _ :: _, ⟨h, hs⟩ => ⟨⟨v, h⟩, typingOfL_of_lTypedL hs⟩
-  | [], _ :: _, _, _, h | [], [], _ :: _, _, h | [], [], [], _ :: _, h
-  | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h | _ :: _, _ :: _, _ :: _, [], h => by
-    simp [LTypedL] at h
-
 section LFold
 include hO hTW
-
-/-- The typing clause of a tuple type holds of a lowered tuple whose components are of the
-types of the components, at their kinds. -/
-theorem typingOf_tuple {P : Program} {K : CMap} {C : Codes} {env : Env}
-    {ks : List LK} {Ts : List Ty} {vs' : List Value} (h : TypingOfL O P K C env ks Ts vs') :
-    TypingOf O P K C env (.tuple ks) (.TupleType Ts) (.TupleV vs') := by
-  obtain ⟨vs, hvs⟩ := lTypedL_of_typingOfL h
-  refine ⟨.TupleV vs, typed_fold hO hTW (by simpa [VK] using vks_of_lTypedL hvs) ?_⟩
-  refine ⟨vs, vs', rfl, rfl, ?_⟩
-  simpa [LK.comps] using hvs
-
-/-- The typing clause of a refinement holds of a lowered value whose base typing holds at a value
-of the input where the predicate holds. -/
-theorem typingOf_ref {P : Program} {K : CMap} {C : Codes} {env : Env} {k : LK}
-    {x : Id} {U : Ty} {p : Expr} {v v' : Value} (h : LTyped O P K C env k U v v')
-    (hp : O.holds P (env_bind env x v) p = true) :
-    TypingOf O P K C env k (.RefinementType x U p) v' :=
-  ⟨v, typed_fold hO hTW h.2 ⟨h, hp⟩⟩
-
-/-- The typing clause of a set type holds of a lowered set, at a kind of sets related member by
-member, whose elements are of the type of its elements, where the values of the input that they
-are the lowerings of are distinct. -/
-theorem typingOf_mset {P : Program} {K : CMap} {C : Codes} {env : Env} {A : Option Ty}
-    {e : LK} {u : Ty} {b' : Ty} {xs xs' : List Value}
-    (hm : Pm (LTyped O P K C env e u) xs xs')
-    (hd : ∃ fuel, distinct_values O P fuel xs = .Ok true) :
-    TypingOf O P K C env (.mset A e) (.SetType u) (.SetV b' xs') := by
-  refine ⟨.SetV (O.resolve (env_types env) u) xs, typed_fold hO hTW
-    (by simpa only [VK] using pm_mono (fun _ _ h => h.2) hm) ?_⟩
-  exact .inl ⟨A, e, _, xs, b', xs', rfl, rfl, rfl, rfl, hd, hm⟩
 
 end LFold
 

@@ -143,15 +143,6 @@ def partTy (R : InputRead) : Nat → Expr → Option Ty
       | _ => none
     | _ => none).bind partClosed
 
-theorem partTy_closed {R : InputRead} : ∀ {n : Nat} {p : Expr} {T : Ty}, partTy R n p = some T →
-    closedIn 100 [] T = true
-  | 0, _, _, h => by simp [partTy] at h
-  | n + 1, p, T, h => by
-    unfold partTy at h
-    obtain ⟨U, -, hU⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨rfl, hc, -⟩ := partClosed_some hU
-    exact hc
-
 /-- The variables of a path are those of the input. -/
 theorem partTy_vars {R : InputRead} : ∀ {n : Nat} {p : Expr} {T : Ty}, partTy R n p = some T →
     ∀ z, occurs_free z p = true → z ∈ R.vars.map Prod.fst

@@ -26,7 +26,7 @@ The query quantifies over the integers where the input quantifies over function 
 every integer is the code of a function value of a type. An integer that is the code of none stands
 for a default function value of the type (`dfltV`), whose body is a literal, so that every integer
 stands for a function value of the type (`codeOf_total`), and for those of one class only
-(`codeOf_uniq`).
+(`codeOf_csame`).
 -/
 
 namespace Inox.Joined
@@ -70,15 +70,35 @@ theorem lookup_dfltVars {x : Id} {v : Value} : ∀ {L : List Id}, lookup_var (df
     · next hx => simp [hx]
     · next hx => simp only [hx, ite_false]; exact lookup_dfltVars h
 
-/-- A function value of a type of functions that has a default one, whose applications get stuck. -/
+/-- A closure whose body is an error: of no type, and without a value. -/
+def errV : Value := .ClosureV [] .Error (.Env [] [])
+
+/-- A function value of a type of functions that has a default one, whose applications get stuck, and
+one of no type (`errV`) at the other types. -/
 def stuckV (cs : List Constructor) (ss : List ADTSort) : Ty → Value
   | .FunctionType Ts U => match dfltB cs ss Ts U with
     | some b => .ClosureV (Ts.map (.Param "$x")) (.Assume (.BooleanLiteral false) b)
         (.Env [] (dfltVars (tyPars (erase U))))
-    | none => .UnitV
-  | _ => .UnitV
+    | none => errV
+  | _ => errV
+
+theorem stuckV_none {cs : List Constructor} {ss : List ADTSort} {T : Ty} (h : dfltV cs ss T = none) :
+    stuckV cs ss T = errV := by
+  cases T <;> simp only [dfltV, Option.map_eq_none_iff] at h <;> simp only [stuckV]
+  rw [h]
 
 variable {O : Oracle} {P : Program} [ByResults] {cd : Ty → Value → Int}
+
+theorem errV_apply (n : Int) (xs : List Value) (r : Value) : apply O P true n errV xs ≠ .Ok r := by
+  intro h
+  unfold errV at h
+  rw [apply] at h
+  split at h
+  · cases h
+  · split at h
+    · simp [eval] at h
+    · cases h
+    · cases h
 
 /-- No application of `stuckV` has a value. -/
 theorem stuckV_apply (T : Ty) (n : Int) (xs : List Value) (r : Value) :
@@ -94,9 +114,8 @@ theorem stuckV_apply (T : Ty) (n : Int) (xs : List Value) (r : Value) :
         · simp [eval, eval_bool] at h
         · cases h
         · cases h
-    · simp [apply] at h
-  · simp [apply] at h
-
+    · exact errV_apply _ _ _ h
+  · exact errV_apply _ _ _ h
 
 /-- A closure of the parameters of a default function value that captures its values is of the types of
 the parameters and of its body. -/
@@ -176,23 +195,21 @@ theorem codeOf_total {T : Ty} (hd : ByResults.on → perTy P (erase T) = true �
         simpa only [erase_erase] using (hd on).2 T v (hd on).1 hv⟩
 
 /-- An integer stands for the function values of one class of a type. -/
-theorem codeOf_uniq (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
-    (hu : CodeOf O P cd T u j) (hw : CodeOf O P cd T w j) (tu : CVal O P (erase T) u)
-    (tw : CVal O P (erase T) w) : u = w ∨ CSame O P (erase T) u w := by
-  rcases hu with ⟨T1, h1, hu⟩ | ⟨hu, nu⟩ <;> rcases hw with ⟨T2, h2, hw⟩ | ⟨hw, nw⟩
-  · obtain ⟨-, h⟩ := hC (hu.trans hw.symm)
-    rwa [h1] at h
-  · exact absurd hu (nw T1 u h1 tu)
-  · exact absurd hw (nu T2 w h2 tw)
-  · exact .inl (Option.some.inj (hu.symm.trans hw))
-
-/-- `codeOf_uniq`, of one class. -/
 theorem codeOf_csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
     (hu : CodeOf O P cd T u j) (hw : CodeOf O P cd T w j) (tu : CVal O P (erase T) u)
     (tw : CVal O P (erase T) w) : CSame O P (erase T) u w := by
-  rcases codeOf_uniq hC hu hw tu tw with rfl | h
-  · exact .step (cstep_self tu.selfT)
-  · exact h
+  rcases hu with ⟨T1, h1, hu⟩ | ⟨hu, nu⟩ <;> rcases hw with ⟨T2, h2, hw⟩ | ⟨hw, nw⟩
+  · exact hC.same (hu.trans hw.symm) tu.selfT tw.selfT
+  · exact absurd hu (nw T1 u h1 tu)
+  · exact absurd hw (nu T2 w h2 tw)
+  · cases hu.symm.trans hw
+    exact .step (cstep_self tu.selfT)
+
+/-- Where all integers are codes of a type, none stands for the default function value otherwise. -/
+theorem not_dfltAt (hC : ClassCodes O P cd) {T : Ty} (hf : ByResults.full (erase T) = true)
+    (hi : InfT O P (erase T)) {v : Value} {j : Int} : ¬ DfltAt O P cd T v j := fun h =>
+  let ⟨w, hw, hj⟩ := hC.full hf hi j
+  h.2 T w rfl hw.val hj
 
 /-- The function values that each integer stands for, at any type. -/
 noncomputable def codesT (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Inox.Lowered.Codes where
@@ -218,10 +235,6 @@ def TypedCodeAt (O : Oracle) (P : Program) (cd : Ty → Value → Int) (dt : Ty 
 theorem TypedCodeAt.typed {dt : Ty → Prop} {T : Ty} {v : Value} {j : Int}
     (h : TypedCodeAt O P cd dt T v j) : TypedCodeOf O P cd T v j := ⟨h.1.codeOf, h.2⟩
 
-/-- The code of a function value at a type stands for it at each type of the same erasure. -/
-theorem typedCodeOf_cd {T T' : Ty} (h : erase T' = erase T) {v : Value}
-    (hv : CVal O P (erase T) v) : TypedCodeOf O P cd T v (cd T' v) := ⟨.inl ⟨T', h, rfl⟩, hv⟩
-
 theorem TypedCodeOf.csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
     (hu : TypedCodeOf O P cd T u j) (hw : TypedCodeOf O P cd T w j) : CSame O P (erase T) u w :=
   codeOf_csame hC hu.1 hw.1 hu.2 hw.2
@@ -231,25 +244,53 @@ theorem trl_of_forall : ∀ {xs : List Value} {Ts : List Ty},
   | _, _, .nil => by simp only [erase_all]; exact selfsW_nil
   | _, _, .cons h hs => by simp only [erase_all]; exact selfsW_cons h (trl_of_forall hs)
 
+/-- `errV` has no type. -/
+theorem errV_ntcv {T : Ty} (h : TCV O P T errV) : False :=
+  go h rfl
+where
+  go : ∀ {T : Ty} {v : Value}, TCV O P T v → v = errV → False
+  | _, _, .base h, e => by subst e; simp [errV, baseV] at h
+  | _, _, .refine h, e => go h e
+  | _, _, .clo _ _ _ _ hb _ _ _, e => by cases e; simp [tcE] at hb
+  | _, _, .tuple _, e | _, _, .adt _ _ _, e | _, _, .prop _ _ _ _, e | _, _, .set _ _, e
+  | _, _, .bag _ _, e | _, _, .map _ _ _, e => by cases e
+
 /-- No function value that the code of `stuckV` stands for has a value when applied: the default one
 isn't among them. Where the classes go by results, `stuckV` may be of no class, and this is so where
-the codes of no function value don't stand for the default one. -/
+the codes of no function value don't stand for the default one, and not all integers are codes. These
+types have a default function value otherwise. -/
 theorem typedCodeAt_stuckV {dt : Ty → Prop} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     (hC : ClassCodes O P cd) {T T0 : Ty} (h0 : erase T0 = erase T)
-    (off : ByResults.on → ¬ dt (erase T)) {Ts : List Ty} {U : Ty}
-    (hT : erase T = .FunctionType Ts U) {w : Value}
+    (off : ByResults.on → ¬ dt (erase T) ∧ ByResults.full (erase T) = false)
+    (hfull : ByResults.full (erase T) = true → (dfltV (pCs P) (pSs P) (erase T)).isSome = true)
+    {Ts : List Ty} {U : Ty} (hT : erase T = .FunctionType Ts U) {w : Value}
     (hw : TypedCodeAt O P cd dt T w (cd T0 (stuckV (pCs P) (pSs P) (erase T0)))) {xs : List Value}
     (hxs : SelfTs O P Ts xs) (n : Int) (r : Value) : apply O P true n w xs ≠ .Ok r := by
   intro ha
-  obtain ⟨⟨T1, h1, h⟩ | ⟨hdt, hd, hn⟩, -⟩ := hw
-  · obtain ⟨-, rfl | hc⟩ := hC h
-    · exact stuckV_apply _ _ _ _ ha
-    · rw [h1, hT] at hc
-      obtain ⟨m, b, hb, -⟩ := (csame_apply_fun hO hTW hxs hc).1 n r ha
-      exact stuckV_apply _ _ _ _ hb
+  -- the type of `stuckV`, where it has one
+  have ht : (dfltV (pCs P) (pSs P) (erase T)).isSome = true → TCV O P (erase T) (stuckV (pCs P) (pSs P) (erase T)) :=
+    fun h => by
+      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
+      simpa only [erase_erase] using stuckV_tcv (O := O) (P := P) hv
+  obtain ⟨⟨T1, h1, h⟩ | ⟨hdt, hd, hn⟩, tw⟩ := hw
+  · rw [h0] at h
+    have hs : SelfT O P (erase T) (stuckV (pCs P) (pSs P) (erase T)) := by
+      cases hf : ByResults.full (erase T) with
+      | true => exact selfT_of_tcv (ht (hfull hf)) fun on => by rw [(off on).2] at hf; cases hf
+      | false =>
+        obtain ⟨B, hB, hs⟩ := hC.typed h.symm tw.selfT hf
+        cases hd : (dfltV (pCs P) (pSs P) (erase T)).isSome with
+        | true => rwa [tcv_uniq hO.toSoundRest hs.tcv (ht hd) hB (erase_erase T)] at hs
+        | false =>
+          rw [stuckV_none (by simpa using hd)] at hs
+          exact (errV_ntcv hs.tcv).elim
+    have hc := hC.same (A := T) h tw.selfT hs
+    rw [hT] at hc
+    obtain ⟨m, b, hb, -⟩ := (csame_apply_fun hO hTW hxs hc).1 n r ha
+    exact stuckV_apply _ _ _ _ hb
   · refine hn T0 _ h0 ?_ rfl
     rw [h0]
-    exact ⟨by simpa only [erase_erase] using stuckV_tcv (O := O) (P := P) hd, fun on => (off on hdt).elim⟩
+    exact ⟨ht (by simp [hd]), fun on => ((off on).1 hdt).elim⟩
 
 open Classical in
 /-- A function value of the type `T` that `j` stands for, where there is one. -/

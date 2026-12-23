@@ -546,9 +546,9 @@ variable [ByResults] {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : 
   -- the typings of the parameters of quantifiers
   (hTk : TypGuardsOk G O Pq Ps S C Cd CT B env' τok)
   -- the lowering of Boolean expressions is sound
-  (hLow : ∀ B Γ env e e' fuel r, 0 ≤ fuel →
-    EnvOk G O Pq S.cmap C S.kinds Cd B Γ env env' CT →
-    lowersCheck S 1000 Γ e e' .prim = true → ftruth Gs O Ps fuel env e = .Ok r →
+  (hLow : ∀ B Γ vars e e' fuel r, 0 ≤ fuel →
+    EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
+    lowersCheck S 1000 Γ e e' .prim = true → ftruth Gs O Ps fuel (.Env [] vars) e = .Ok r →
     ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok (.BoolV r))
   -- and so is that of the values of bindings
   (hVal : ∀ B Γ vars e e' k fuel w,
@@ -652,16 +652,17 @@ theorem falseQ_sound :
         have hb : Inox.Lowered.Evaluated.Evs (asmC G O Pq) G O Pq env' b'' (.BoolV false) :=
           ⟨N, fun m hm => (hN m hm).2 hf hs⟩
         obtain ⟨v, hev, -⟩ := Inox.Closures.ftruth_vt he
-        have hA := heldAssumes_ok hInl hGi hEo hev
+        have hA := heldAssumes_okT hInl hGi rfl hEo hev
         have hlowq : ∀ q, ((heldAssumes S Γ e).any fun (Γ', p) =>
             lowersCheck S 1000 Γ' p (lamSubW L true q) .prim) = true →
             Inox.Lowered.Evaluated.Evs (asmC G O Pq) G O Pq env' q (.BoolV true) := by
           intro q hq
           obtain ⟨⟨Γ', p⟩, hp, hl⟩ := List.any_eq_true.mp hq
-          obtain ⟨env0, f0, hE0, hf0⟩ := hA _ hp
+          obtain ⟨⟨tys0, vars0⟩, f0, hty0, hE0, hf0⟩ := hA _ hp
+          obtain rfl : tys0 = [] := hty0
           obtain ⟨B', hB'⟩ := hLow _ _ _ p (lamSubW L true q) (max f0 0) true (le_max_right _ _)
             hE0 hl (Inox.FMono.ftruth_of_bool
-              ((Inox.FMono.feval_mono_all hO (le_max_left f0 0) _ env0).ok hf0))
+              ((Inox.FMono.feval_mono_all hO (le_max_left f0 0) _ _).ok hf0))
           exact ⟨max B' 1, fun m hm =>
             hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm))⟩
         split at hm

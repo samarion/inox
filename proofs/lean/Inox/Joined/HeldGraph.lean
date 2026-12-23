@@ -274,13 +274,21 @@ theorem refsOn_value (h : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) {E :
   simp only [heldOk, Bool.and_eq_true] at h
   exact held_graph h.1 h.2 (fun _ _ => rfl) hG.1 (fun s hs => ⟨rfl, hG.2 s hs⟩) hp h0
 
+
+/-- A held expression has the value without a graph that it has on the graph. -/
+theorem value_held (h : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) {E : Env} {p : Expr}
+    (hp : heldE (nonRep cs ss) (heldSet fs cs ss) p = true) {fuel : Int} {v : Value}
+    (he : feval Gs O P fuel E p = .Ok v) : feval noGraph O P fuel E p = .Ok v := by
+  simp only [heldOk, Bool.and_eq_true] at h
+  exact held_graph h.1 h.2 hG.1 (fun _ _ => rfl) (fun s hs => ⟨hG.2 s hs, rfl⟩) hp he
+
 /-- The truth of a held Boolean on the graph is its truth in the semantics. -/
 theorem truth_held (hO : O.Sound) {Q : Program} (hT : O.TypingWF Q) (h : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss)
     {E : Env} {p : Expr} (hp : heldE (nonRep cs ss) (heldSet fs cs ss) p = true) {fuel : Int} {b : Bool}
     (he : feval Gs O P fuel E p = .Ok (.BoolV b)) :
-    O.WFC (.holds P E p) ∧ O.holds P E p = b := by
-  simp only [heldOk, Bool.and_eq_true] at h
-  exact Inox.Truth.ftruth_holds hO hT (ftruth_of_bool (held_graph h.1 h.2 hG.1 (fun _ _ => rfl) (fun s hs => ⟨hG.2 s hs, rfl⟩) hp he))
+    O.WFC (.holds P E p) ∧ O.holds P E p = b :=
+  Inox.Truth.ftruth_holds hO hT (ftruth_of_bool (value_held h hG hp he))
+
 end
 
 end Inox.Joined

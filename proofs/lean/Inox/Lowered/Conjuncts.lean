@@ -42,13 +42,11 @@ def lowerAsms (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
 names do, since the lowering relates a parameter to any name (`forallsCtx`). -/
 def lowerForall (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
-  if S.urefs.isEmpty then
-    match primKs S.tenv ps (renameParams S.tenv ps xs) with
-    | some ks =>
-      (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids (renameParams S.tenv ps xs)) ks) b)
-        (propK b)).map (.Forall (renameParams S.tenv ps xs) ·)
-    | none => none
-  else none
+  match primKs S.tenv ps (renameParams S.tenv ps xs) with
+  | some ks =>
+    (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids (renameParams S.tenv ps xs)) ks) b)
+      (propK b)).map (.Forall (renameParams S.tenv ps xs) ·)
+  | none => none
 
 /-- The type of the query whose values are those of the type `T` of the input, lowered, with their
 kind, where `T` has no component: a type of `keptTy` is itself, a character is the bit-vector of
@@ -59,10 +57,6 @@ def leafTy : Ty → Option (Ty × LK)
   | .UnitType => some (.TupleType [], .unit)
   | .BVType true w => if 0 < w then some (.BVType false w, .sbv w) else none
   | T => if keptTy T then some (T, primK T) else none
-
-theorem leafTy_kept {T : Ty} (h : keptTy T = true) : leafTy T = some (T, primK T) := by
-  unfold leafTy
-  split <;> simp_all [keptTy]
 
 /-- The parameters `ps` of a quantifier of the input, under the names `xs`, as the query has them,
 with their kinds: the types of `leafTy` as it has them, an instance of a datatype, that `I`
@@ -95,7 +89,7 @@ instance. -/
 def lowerForallD (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) :
     Option Expr :=
-  if S.urefs.isEmpty && S.tenv.isEmpty then
+  if S.baseTy then
     match dataParams S.wraps S.qfn M S.instOf ps xs with
     | some (ps', ks) =>
       (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b) (propK b)).map
@@ -147,8 +141,8 @@ def lowerPropPos (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs).or
-          (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs)
+        let q ← (rc (S.scope (some tps) tparams) (inlineCtx Γ ps es) e qs b xs).or
+          (lowerForall (S.scope (some tps) tparams) lc n (inlineCtx Γ ps es) qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -206,8 +200,8 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs).or
-          (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs)
+        let q ← (rc (S.scope (some tps) tparams) (inlineCtx Γ ps es) e qs b xs).or
+          (lowerForall (S.scope (some tps) tparams) lc n (inlineCtx Γ ps es) qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -216,7 +210,7 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length &&
           (primKs (tparams.zip tps) qs (instParams (tparams.zip tps) qs)).isSome then
-        lowerFails (S.at (tparams.zip tps)) lc wx n (inlineCtx Γ ps es)
+        lowerFails (S.scope (some tps) tparams) lc wx n (inlineCtx Γ ps es)
           (instParams (tparams.zip tps) qs) b
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -281,8 +275,8 @@ def lowerHoldsEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs).or
-          (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs)
+        let q ← (rc (S.scope (some tps) tparams) (inlineCtx Γ ps es) e qs b xs).or
+          (lowerForall (S.scope (some tps) tparams) lc n (inlineCtx Γ ps es) qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -291,7 +285,7 @@ def lowerHoldsEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length &&
           (primKs (tparams.zip tps) qs (instParams (tparams.zip tps) qs)).isSome then
-        lowerFails (S.at (tparams.zip tps)) lc wx n (inlineCtx Γ ps es)
+        lowerFails (S.scope (some tps) tparams) lc wx n (inlineCtx Γ ps es)
           (instParams (tparams.zip tps) qs) b
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -318,22 +312,5 @@ def lowerPropExList (S : LSig) (lc : List Param → Expr → Option Id) (M : Lis
     let es' ← lowerPropExList S lc M rf rc bn bl wx n Γ es
     pure (flatPropAnd e e' ++ es')
 end
-
-/-- Constraint lowering using `lowerHoldsEx` recursively across nested `.PropAnd`, `.Assume`, and
-`.PropAssume`. -/
-abbrev lowerPropEx := lowerHoldsEx
-
-/-- Full conjunct lowering using `lowerPropEx` for the first constraint. -/
-def lowerCEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
-    (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
-    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr)
-    (bn : Expr → Option (List Id))
-    (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
-    (n : Nat) (Γ : Id → Option (Expr × LK)) (guards : List Expr) : List Expr → Option Expr
-  | [] => none
-  | c :: cs => do
-    let c' ← lowerPropEx S lc M rf rc bn bl wx n Γ c
-    let as ← lowerAsms S lc n Γ (guards ++ cs)
-    pure (as.foldr .Assume c')
 
 end Inox.Lowered

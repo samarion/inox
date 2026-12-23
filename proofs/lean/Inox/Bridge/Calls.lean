@@ -213,19 +213,6 @@ theorem SRes.prop_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
   · exact hp
   · rw [hf] at happ; cases happ
 
-/-- A result of a function on values whose first is no closure is that of its call. -/
-theorem SRes.call_of_head {G : Graph} [G.Unfolds] {O : Oracle} {P : Program} {n : Int} {s : Sig}
-    {w : Value} {vs : List Value} {v : Value} (h : SRes G O P n s (w :: vs) v)
-    (hw : ∀ ps b E, w ≠ .ClosureV ps b E) :
-    fcall G O P n s.name [] [] (w :: vs) = .Ok v := by
-  rcases h with ⟨-, h⟩ | ⟨-, f, xs, he, h⟩
-  · exact h
-  · simp only [List.cons.injEq] at he
-    obtain ⟨rfl, rfl⟩ := he
-    cases w with
-    | ClosureV ps b E => exact absurd rfl (hw ps b E)
-    | _ => simp [fapplyA, Graph.Unfolds.app] at h
-
 /-- A result of a function that has a body is that of its call. -/
 theorem SRes.call {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     {n : Int} {s : Sig} {vs : List Value} {v : Value} (h : SRes G O P n s vs v)
@@ -242,17 +229,6 @@ theorem SRes.call {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : Li
 
 /-- No function of `S` is a dispatcher. -/
 def NoApp (S : List Sig) : Prop := ∀ s ∈ S, s.app = false
-
-/-- The functions of a model that agrees with the calls give the results of the functions. -/
-theorem CallsOk.sres {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-    {n : Int} {M : SmtModel} (hc : CallsOk G O P D S n M) {s : Sig} (hs : s ∈ S)
-    {vs : List Value} {v : Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
-    (h : SRes G O P n s vs v) :
-    applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) =
-      trV D v := by
-  rcases h with ⟨hp, h⟩ | ⟨ha, f, xs, rfl, h⟩
-  · exact hc.1 s hs hp [] vs v hvs h
-  · exact hc.2.1 s hs ha f xs v hvs h
 
 /-- A function that says where the applications of function values fail has no result. -/
 theorem SRes.not_fail {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}

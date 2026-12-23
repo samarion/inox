@@ -77,25 +77,6 @@ private theorem typeof_and_bool {a b : SmtTerm}
     by_cases hb : __smtx_typeof b = SmtType.Bool <;>
     simp [__smtx_typeof, ha, hb, native_Teq, native_ite] at ht ⊢
 
-theorem typeof_conjuncts : ∀ {t : SmtTerm}, __smtx_typeof t = SmtType.Bool →
-    ∀ c ∈ conjuncts t, __smtx_typeof c = SmtType.Bool := by
-  intro t ht c hc
-  by_cases hand : ∃ a b, t = .and a b
-  · obtain ⟨a, b, rfl⟩ := hand
-    simp only [conjuncts, List.mem_append] at hc
-    obtain ⟨ha, hb⟩ := typeof_and_bool ht
-    rcases hc with hc | hc
-    · exact typeof_conjuncts ha c hc
-    · exact typeof_conjuncts hb c hc
-  · by_cases htrue : t = .Boolean true
-    · subst htrue
-      simp [conjuncts] at hc
-    · rw [conjuncts_ne (fun a b h => hand ⟨a, b, h⟩) htrue] at hc
-      simp only [List.mem_singleton] at hc
-      subst hc
-      exact ht
-termination_by t => sizeOf t
-
 theorem eval_of_conjuncts {M : SmtModel} : ∀ {t : SmtTerm},
     __smtx_model_eval M t = SmtValue.Boolean true →
     ∀ c ∈ conjuncts t, __smtx_model_eval M c = SmtValue.Boolean true := by
@@ -177,44 +158,10 @@ def lamSigSplit (e : Equation) : Option (Id × Ty × List (Id × Ty)) :=
   | (c, C) :: xs => some (c, C, xs)
   | _ => none
 
-theorem lamSigSplit_eq {e : Equation} {c : Id} {C : Ty} {xs : List (Id × Ty)}
-    (h : lamSigSplit e = some (c, C, xs)) :
-    (sigOf e).params = (c, C) :: xs := by
-  unfold lamSigSplit at h
-  cases hp : (sigOf e).params with
-  | nil => simp [hp] at h
-  | cons p ps =>
-    rcases p with ⟨c', C'⟩
-    simp only [hp, Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl, rfl⟩ := h
-    rfl
-
 /-- The free variable identifiers of `.Lambda (lamParams xs) b`. -/
 def lamFVs (xs : List (Id × Ty)) (b : Expr) : List Id :=
   (exprIds b ++ paramsIds (lamParams xs)).filter fun z =>
     occurs_free z (.Lambda (lamParams xs) b)
-
-theorem mem_lamFVs_of_occurs_free {xs : List (Id × Ty)} {b : Expr} {z : Id}
-    (h : occurs_free z (.Lambda (lamParams xs) b) = true) : z ∈ lamFVs xs b := by
-  simp only [lamFVs, List.mem_filter, List.mem_append, h, and_true]
-  simp only [occurs_free, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with hp | ⟨_, hb⟩
-  · exact .inr (occurs_free_params_mem_paramsIds z _ hp)
-  · exact .inl (occurs_free_mem_exprIds z _ hb)
-
-/-- Recognizes base argument types (`Int`, `Bool`, non-zero-width `BV`) whose SMT equality
-implies value equality (`eq_of_trV_base`). -/
-def baseArgTyB : Ty → Bool
-  | .IntegerType | .BooleanType => true
-  | .BVType _ w => 0 < w
-  | _ => false
-
-theorem argTy_of_baseArgTyB {T : Ty} (h : baseArgTyB T = true) : ArgTy T := by
-  cases T <;> simp [baseArgTyB, ArgTy] at h ⊢
-  exact h
-
-theorem baseTy_of_baseArgTyB {T : Ty} (h : baseArgTyB T = true) : BaseTy T := by
-  cases T <;> simp [baseArgTyB, BaseTy] at h ⊢
 
 /-- Computable equality on `(Id × Ty)` parameter lists whose types are in `tyBeq`. -/
 def paramsTyBeq : List (Id × Ty) → List (Id × Ty) → Bool
@@ -288,18 +235,6 @@ private theorem pairsIfB_eq {c : Bool} {P : Prop} {d : Decidable P}
   | true =>
     have hp : P := hc.mp b
     simp [pairs_if, decide_eq_true hp]
-
-/-- Lifts a three-valued equality result to `pairs_if`. -/
-def pairsIfOpt : Option Bool → Option (Option (List IdPair))
-  | none => none
-  | some c => pairsIfB c
-
-private theorem pairsIfOpt_eq {o : Option Bool} {P : Prop} {d : Decidable P}
-    (ho : ∀ b, o = some b → (b = true ↔ P)) {res : Option (List IdPair)}
-    (h : pairsIfOpt o = some res) : pairs_if (@decide P d) = res := by
-  cases o with
-  | none => cases h
-  | some b => exact pairsIfB_eq (ho b rfl) h
 
 /-- Computable `pair_var`. -/
 def pairVarB : List IdPair → Id → Id → Option (List IdPair)
@@ -1402,12 +1337,6 @@ set_option linter.concreteInstances false
 
 variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-theorem eq_of_tyBeq {a b : Ty} (h : tyBeq a b = true) : a = b :=
-  tyBeq_eq _ _ h
-
-theorem eq_of_tysBeq {as bs : List Ty} (h : tysBeq as bs = true) : as = bs :=
-  tysBeq_eq _ _ h
 
 theorem eval_imp_of (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {p q : SmtTerm}
     (hbool : __smtx_typeof (.imp p q) = SmtType.Bool)

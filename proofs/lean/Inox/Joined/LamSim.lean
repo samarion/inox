@@ -53,11 +53,6 @@ def AppRefl (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (C
     ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
     ∃ gg, G g = some gg ∧ ∀ r, gg (w' :: vs') = .Ok r → ∃ n v, fapply Gs O Ps n w vs = .Ok v
 
-/-- The calls of the uninterpreted function `f` at the type arguments `θ` are lowered to applications
-of the function value `c`, by calls of `g`. -/
-def LSig.UnintAt (S : LSig) (f : Id) (θ : List Ty) (c g : Id) : Prop :=
-  (θ = [] ∧ S.unints f = some (c, g)) ∨ S.unintsT f θ = some (c, g)
-
 /-- The graph `G` answers the applications that calls of uninterpreted functions are lowered to only
 where these calls have values. -/
 def UnintRefl (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)

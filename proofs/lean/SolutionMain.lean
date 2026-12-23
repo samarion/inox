@@ -150,9 +150,13 @@ def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) 
   let ws := Inox.Joined.witDiffs R r L0
   let R := R.addVarsL ws
   let L := L0.addWits ws
+  let r0 := r
+  let r := markSafe R r L
+  if !sourceCheck r then some { stage := 1, why := s!"outside the fragment: {whySource r}" } else
   (match firstFailing [
       ("the types of its function variables are not read", fun _ => R.funTysOk),
-      ("the query has predicates", fun _ => plainCheck r),
+      ("a predicate quantifies over refined values, or the query has propositions",
+        fun _ => predsCheck (Inox.Joined.linkQuants R r L) r),
       ("the input is not linked with the query", fun _ => Inox.Joined.linkCheck R r L),
       ("the refinements of the fields of Logos are not those of the input", fun _ =>
         Inox.Joined.typedCheck R r L),
@@ -161,7 +165,7 @@ def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) 
       ("the relation of results doesn't speak of the types of its function values", fun _ =>
         Inox.Joined.perLinkOk R L)] with
     | some why => some { stage := 3, why, at? := some (certificate, checked, R, r) }
-    | none => Report.best ((choicesOf R r L).map fun r' => diagnoseRules R r' L remaining))
+    | none => Report.best ((choicesOf R r0 L).map fun r' => diagnoseRules R r' L remaining))
 
 /-- What fails of the arm of the input `R` where variables name some of its lambdas (`namedWhy`). -/
 def diagnoseNamed [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
@@ -178,7 +182,6 @@ def diagnoseTerms [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : 
   match t with
   | .error why => { stage := 0, why := s!"on terms: {why}" }
   | .ok r =>
-    if !sourceCheck r then { stage := 1, why := s!"outside the fragment: {whySource r}" } else
     match Inox.Joined.readInputKinds certificate with
     | .error why => { stage := 2, why := s!"the input isn't read: {why}" }
     | .ok (R0, sigsAt, plain) =>
@@ -225,7 +228,6 @@ def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
   let links := args.contains "--links"
   let byResults := args.contains "--total"
-  let _ : Inox.Joined.ByResults := ⟨byResults⟩
   let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total"
   if files.isEmpty then
     IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] <file>..."
@@ -244,7 +246,8 @@ def main (args : List String) : IO UInt32 := do
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificate := shareTuples certificate
         let acc := acceptTable certificate
-        match inputSolutionWhyW certificate acc with
+        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate⟩
+        match solutionWhyWithW byResults certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"

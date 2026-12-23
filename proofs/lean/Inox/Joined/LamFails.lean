@@ -105,7 +105,7 @@ theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : 
     obtain ⟨-, r1, -, N, hN⟩ := hlow.elim (fun h => hsim.low h hE' rfl _ _ hv)
       (fun h => hsim.low h (envOk_sbvView hE') rfl _ _ hv)
     exact ⟨N, r1, hN N le_rfl⟩
-  · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim.ops (fun _ _ _ _ h => ⟨(kinds_targs h).1, kinds_ctorIn h⟩) hF' hrefl 1000 hr hE' (tyOk_nil _ _) hv
+  · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim.ops (fun _ _ _ _ h => ⟨(kinds_targs h).1, kinds_ctorIn h⟩) hF' hrefl 1000 hr hE' (tyOk_abs hO _ rfl) hv
     have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b' (.Env [] vs)) xs = .Ok v := by
       rw [fapplyA_closure, dite_eq_right (by omega), hbs1]
       exact (feval_mono_all hO (by omega) b' _).ok hv
