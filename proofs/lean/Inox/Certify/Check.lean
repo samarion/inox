@@ -215,19 +215,86 @@ def failDefs (r : TermSteps) : List Step :=
       | _ => acc
     | _ => acc) []
 
+/-- The function of the failures of the applications that `h` dispatches, whose parameters are those of `h`,
+with the type of its results: the constant that a term of `r` applies. -/
+def failHead? (r : TermSteps) (h : Eo.Term) : Option Eo.Term :=
+  let D := dataOf r
+  let S := sigsR r
+  -- that of the applications of codes, or of function values
+  let named := r.fns.codeFails.filterMap fun (f, g) =>
+    if headOf (__eo_to_smt h) == some g then some f else none
+  let typed := (S.filter fun s => __eo_to_smt h == .UConst (nm s.name) (s.toDef D).ty).flatMap fun s =>
+    (S.filter fun sF => sF.fail && tysBeq (sF.params.map Prod.snd) (s.params.map Prod.snd)).map (nm ·.name)
+  match named ++ typed with
+  | [] => none
+  | f :: _ => (r.facts ++ r.fresh.flatMap Step.parts).findSome? (findHead f)
+where
+  /-- The constant of `t` of the name `u`. -/
+  findHead (u : native_String) : Eo.Term → Option Eo.Term
+    | .Apply f a => findHead u f <|> findHead u a
+    | t@(.UConst _ _) => if headOf (__eo_to_smt t) == some u then some t else none
+    | _ => none
+
+/-- The function of an application, with its arguments. -/
+def appSpine : Eo.Term → Eo.Term × List Eo.Term
+  | .Apply f a => let (h, as) := appSpine f; (h, as ++ [a])
+  | t => (t, [])
+
+/-- The failures of the applications of the copies of lambdas, the constants `c` that a step `(= c u)` defines
+as the lambda `u` (`lambdaCopies`): the constant `f` of each clause `(=> b (=> (not f) (= (h c ws) t)))` that
+unfolds one, with the application `(F c ws)` of the function of the failures (`failHead?`). -/
+def copyFails (r : TermSteps) : List (Eo.Term × Eo.Term) :=
+  let copies := r.fresh.filterMap fun st => match st with
+    | .define c (.UConst _ _) => if r.lambdas.any (·.args.head? == some c) then some c else none
+    | _ => none
+  if copies.isEmpty then [] else
+  let query : Std.HashSet Nat := r.base.foldl uconsts {}
+  (r.facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .imp) (.Apply (.UOp .not) f@(.UConst _ _)))
+        (.Apply (.Apply (.UOp .eq) app) _)) =>
+      match appSpine app with
+      | (h, c :: ws) => if copies.contains c && !((constNumber f).any query.contains) then
+          (failHead? r h).map fun F => (f, (c :: ws).foldl .Apply F) else none
+      | _ => none
+    | _ => none).eraseDups
+
+/-- `r` where the failures of the applications of the copies of lambdas (`copyFails`) are defined as those of
+the applications of lambdas are, by the function of the failures. The solver compares two lambdas by
+their bodies at arguments of its own, as those of copies, since the query may make the lambdas themselves
+equal, and it defines the failure of a copy by that of the body: this clause is then a fact. -/
+def copyDefs (r : TermSteps) : TermSteps :=
+  let fails := copyFails r
+  let consts := r.fresh.map Step.const
+  let more := r.fresh.flatMap fun st => match st with
+    | .defineGuarded c _ _ => if (fails.lookup c).isSome then st.clauses else []
+    | _ => []
+  { r with
+    fresh := (r.fresh.map fun st => match st with
+        | .defineGuarded c _ _ => match fails.lookup c with
+          | some a => .define c a
+          | none => st
+        | _ => st) ++ (fails.filter fun f => !consts.contains f.1).map fun f => .define f.1 f.2
+    facts := more ++ r.facts
+    kinds := more.map (fun _ => ("Unfold", Logos.Sexp.atom "failure")) ++ r.kinds
+    tags := more.map (fun _ => none) ++ r.tags }
+
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
 and in an order where each target comes with what it means (`arranged`), and then with the values of
 instances read as false where the solver doesn't reach their quantifiers (`strictInsts`). The counterexamples of the query that aren't shown to be ones are read as any
-constants. The failures that nothing defines have the definitions of `failDefs`. -/
+constants. The failures that nothing defines have the definitions of `failDefs`, and those of
+the copies of lambdas those of `copyDefs`. -/
 def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
-  let r : TermSteps := { r with fresh := r.fresh ++ failDefs r }
+  let r := copyDefs { r with fresh := r.fresh ++ failDefs r }
   let rm := markSafe R r L
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   let rs := (startChoices r).map fun starts => { rk with starts }
   (rs ++ rs.filterMap Inox.Rules.strictInsts).map Inox.Rules.arranged
+
+theorem copyDefs_same (r : TermSteps) :
+    (copyDefs r).assums = r.assums ∧ (copyDefs r).trusted = r.trusted := ⟨rfl, rfl⟩
 
 /-- The choices only change the steps, the facts and what the rules read. -/
 theorem choicesOf_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOf R r L) :
@@ -235,9 +302,11 @@ theorem choicesOf_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link}
   have key : ∀ r0 : TermSteps, (markSafe R r0 L).assums = r0.assums ∧
       (markSafe R r0 L).trusted = r0.trusted := fun r0 => by
     simp only [markSafe, markRound_fields, and_self]
-  have hr := key { r with fresh := r.fresh ++ failDefs r }
+  have hr := key (copyDefs { r with fresh := r.fresh ++ failDefs r })
+  have hb := copyDefs_same { r with fresh := r.fresh ++ failDefs r }
   obtain ⟨r1, h1, rfl⟩ := List.mem_map.mp h
   rw [Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key r).1, (key r).2]
+  replace hr := And.intro (hr.1.trans hb.1) (hr.2.trans hb.2)
   rcases List.mem_append.mp h1 with h1 | h1
   · obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h1
     exact hr

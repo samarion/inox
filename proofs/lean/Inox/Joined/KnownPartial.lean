@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.PerKnown
+public import Inox.Joined.SameData
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -265,25 +265,19 @@ inductive OT (P : Program) : Ty → Prop where
 
 theorem keyTy_tcv {ss : List ADTSort} {E : List Id} {T : Ty} (h : keyTy T = true) :
     tcvTy ss E T = true := by
-  cases T <;> simp_all [keyTy, tcvTy]
+  cases T <;> simp_all [keyTy, tcvTy, tcvTyC]
 
 /-- The types of `knTy` are of `OT`. -/
 theorem ot_of_kn : ∀ (T : Ty), Kn P T → OT P T
-  | .FunctionType _ _, _ => .tcv (by simp only [tcvTy])
+  | .FunctionType _ _, _ => .tcv (by simp only [tcvTy, tcvTyC])
   | .TupleType Ts, h => by
     simp only [Kn, knTy, knTys_iff] at h
     exact .tuple fun T hT => have := List.sizeOf_lt_of_mem hT; ot_of_kn T (h T hT)
-  | .SetType U, h => by
-    simp only [Kn, knTy, openTy, Bool.and_eq_true] at h
-    exact .set (.tcv (keyTy_tcv h.2))
-  | .MapType K V, h => by
-    simp only [Kn, knTy, openTy, Bool.and_eq_true] at h
-    exact .map (.tcv (keyTy_tcv h.2.1)) (.tcv h.2.2)
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .BagType _, h | .ADTType _ _, h
+  | .TypeParameter _, h | .SetType _, h | .MapType _ _, h | .BagType _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
-    simp only [Kn, knTy, openTy, Bool.and_eq_true] at h
+    simp only [Kn, knTy, Bool.and_eq_true] at h
     exact .tcv h.2
 termination_by T => sizeOf T
 
@@ -298,21 +292,21 @@ theorem mem_erase_all {T : Ty} : ∀ {Ts : List Ty}, T ∈ Ts → erase T ∈ er
 
 /-- The types of `OT` are kept by the parts of values. -/
 theorem ot_parts : PartTypes (pCs P) (pSs P) (OT P) where
-  bv h := by cases h with | tcv h => simpa [tcvTy] using h
-  fp h := by cases h with | tcv h => simpa [tcvTy] using h
-  prop h := by cases h with | tcv h => simp [tcvTy] at h
+  bv h := by cases h with | tcv h => simpa [tcvTy, tcvTyC] using h
+  fp h := by cases h with | tcv h => simpa [tcvTy, tcvTyC] using h
+  prop h := by cases h with | tcv h => simp [tcvTy, tcvTyC] at h
   tuple h := by
     cases h with
     | tcv h => exact fun T hT => .tcv ((tcvTy_parts _ _).tuple h T hT)
     | tuple h => exact h
   set h := by
     cases h with
-    | tcv h => simp [tcvTy] at h
+    | tcv h => exact .tcv ((tcvTy_parts _ _).set h)
     | set h => exact h
-  bag h := by cases h with | tcv h => simp [tcvTy] at h
+  bag h := by cases h with | tcv h => exact .tcv ((tcvTy_parts _ _).bag h)
   map h := by
     cases h with
-    | tcv h => simp [tcvTy] at h
+    | tcv h => exact ⟨.tcv ((tcvTy_parts _ _).map h).1, .tcv ((tcvTy_parts _ _).map h).2⟩
     | map hK hV => exact ⟨hK, hV⟩
   adt := fun {s tps c c' fs s3 tparams inv eqf} h hc hl => by
     cases h with
@@ -331,7 +325,7 @@ theorem ot_parts : PartTypes (pCs P) (pSs P) (OT P) where
 
 /-- The types of `knR` are of `OT`. -/
 theorem ot_of_knR : ∀ (T : Ty), KnR P T → OT P T
-  | .FunctionType _ _, _ => .tcv (by simp only [tcvTy])
+  | .FunctionType _ _, _ => .tcv (by simp only [tcvTy, tcvTyC])
   | .TupleType Ts, h => by
     simp only [KnR, knR, knRs_iff] at h
     exact .tuple fun T hT => have := List.sizeOf_lt_of_mem hT; ot_of_knR T (h T hT)
@@ -366,33 +360,9 @@ theorem knR_open {T : Ty} (hT : KnR P T) : OpenTcv O P T := by
     (open_type hTW h)
   rwa [QEquiv.resolveT_nil, hE] at this
 
-/-- Types whose values with any answers that agree with determination are values of type-checked
-closures, and that Inox gives exactly to these, are given so by any such answers. -/
-theorem argsTold_open {qa : Question → Bool} (hqa : O.ConsistentC qa) {Ts : List Ty}
-    (hk : ∀ T ∈ Ts, OpenTcv O P T)
-    (h : ∀ T ∈ Ts, ∀ v, O.has_type P (.Env [] []) v T = true ↔ TCV O P T v) :
-    ArgsTold (O.withAnswers qa) P Ts := fun xs => by
-  have hq : (O.withAnswers qa).have_types P (.Env [] []) xs Ts =
-      qa (.have_types P (.Env [] []) xs Ts) :=
-    congrFun (Oracle.answer_withAnswers (O := O) qa) (.have_types P (.Env [] []) xs Ts)
-  rw [hq]
-  refine ⟨fun hx => tcvl_oracle (tcvl_of_openTcv hTW hk (fun _ h => h) (openAns_of hqa hx)),
-    fun hx => ?_⟩
-  exact hqa.2 _ _ (hTW.true_detC (.have_types P (.Env [] []) xs Ts) (by simp [Question.IsExt])
-    ((argsTold_of hO hTW h xs).2 (tcvl_oracle hx)))
-
 end
 
 /-! ## Sameness -/
-
-theorem sameStep_mono {O : Oracle} {E E' : Ty → Prop} (hE : ∀ T, E T → E' T) {T : Ty}
-    (h : SameStep O P E T) : SameStep O P E' T := by
-  cases h with
-  | fo h => exact .fo h
-  | tuple h => exact .tuple fun T hT => hE T (h T hT)
-  | adt heq h => exact .adt heq fun c Fs hF T hT => hE T (h c Fs hF T hT)
-  | fn hG h => exact .fn hG (hE _ h)
-  | map hK hf hC hu h => exact .map hK hf hC hu (hE _ h)
 
 /-- Types built of datatypes of `knSorts` from types of `SameTy` are of `SameTy`. -/
 theorem sameTy_kb {O' : Oracle} (hK : ∀ T, Kn P T → SameTy O' P T) {T : Ty}
@@ -418,8 +388,8 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty)
   | .FunctionType Ts U, hk, h => by
     simp only [KnR, knR, Bool.and_eq_true, knRs_iff] at h
     simp only [Ty.FunctionType.sizeOf_spec] at hk
-    exact .of_step (.fn (argsTold_open hO hTW hqa (fun T hT => knR_open hO hTW (h.1 T hT))
-      fun T hT => hk T (by have := List.sizeOf_lt_of_mem hT; omega) (h.1 T hT))
+    exact .of_step (.fn (argsTold_open hO hTW hqa fun T hT =>
+      ⟨hk T (by have := List.sizeOf_lt_of_mem hT; omega) (h.1 T hT), knR_open hO hTW (h.1 T hT)⟩)
       (sameTyR hqa U (fun V hV => hk V (by omega)) h.2))
   | .TupleType Ts, hk, h => by
     simp only [KnR, knR, knRs_iff] at h
@@ -431,9 +401,9 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty)
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, knRs_iff] at h
     simp only [Ty.ADTType.sizeOf_spec] at hk
     rcases h with h | ⟨⟨⟨hs, har⟩, he⟩, h⟩
-    · exact sameTy_of hO hTW hqa _ (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) (knTy_same _ h)
-    · exact sameTy_kb (fun T hT => sameTy_of hO hTW hqa T
-          (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) (knTy_same T hT))
+    · exact sameTy_of_kn hO hTW hqa _ (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) h
+    · exact sameTy_kb (fun T hT => sameTy_of_kn hO hTW hqa T
+          (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) hT)
         (.adt hs har fun T hT =>
           have := List.sizeOf_lt_of_mem hT
           .leaf (sameTyR hqa T (fun V hV => hk V (by omega)) (h T hT)) (erasedBs_iff.1 he T hT))
@@ -441,7 +411,7 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty)
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
     simp only [Ty.MapType.sizeOf_spec] at hk
     rcases h with h | ⟨⟨⟨hkK, hnf⟩, hc⟩, hv⟩
-    · exact sameTy_of hO hTW hqa _ (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) (knTy_same _ h)
+    · exact sameTy_of_kn hO hTW hqa _ (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) h
     · have hKfo : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
       refine .of_step (.map hKfo (by simp [foTy, hnf]) (cmpTy_of_cmpK hc) ?_
         (sameTyR hqa V (fun W hW => hk W (by omega)) hv))
@@ -454,7 +424,7 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty)
   | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h
   | .TypeParameter _, _, h | .SetType _, _, h | .BagType _, _, h
   | .PropType, _, h | .PiType _ _, _, h | .SigmaType _ _, _, h | .RefinementType _ _ _, _, h =>
-    sameTy_of hO hTW hqa _ (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) (knTy_same _ h)
+    sameTy_of_kn hO hTW hqa _ (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) h
 
 /-! ## The types of `knR` -/
 

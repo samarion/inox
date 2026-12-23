@@ -79,6 +79,7 @@ public import Inox.Joined.WitLink
 public import Inox.Joined.KindClasses
 public import Inox.Joined.LamSim
 public import Inox.Joined.LinkCodes
+public import Inox.Joined.ProjFn
 public import Inox.Joined.ParamSyms
 import all Inox.FEval
 import all Inox.Semantics
@@ -894,7 +895,7 @@ lowered to calls of, the operation. -/
 noncomputable def mergeGraph (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (L : Link) (g : Id) :
     Option (List Value → Result Value) :=
   if L.mg.any (·.h == g) then some Inox.MergeFn.mergeG
-  else if L.mg.any (·.c == g) then some fun _ => .Ok (.IntV 0)
+  else if L.mg.any (·.c == g) then some fun _ => .Ok (.IntV (mergeCode cd L g))
   else match L.cs.find? (·.1 == g) with
     | some (_, K, V) => some (Inox.Lowered.constG K V)
     | none => match L.lm.lookup g with

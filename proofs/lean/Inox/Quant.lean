@@ -1065,10 +1065,19 @@ theorem tr_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
   | not _ ih => simp only [tr, ih]
   | implies _ _ iha ihb => simp only [tr, iha, ihb]
 
-/-- The conditions of the assumptions of `q` that hold where `q` is true: those of the
-assumptions around it, and of those of its conjuncts. -/
+/-- What holds where `q` is true: its conjuncts, its assumptions, and what holds of the branch of a
+conditional whose other branch is `true`, unless its condition does, as the element and the rest that the
+unfolded typing of a set splits it into where it isn't empty. -/
+def heldIn : Expr → List Expr
+  | .Assume p b => p :: heldIn b
+  | .IfExpr g (.BooleanLiteral true) a => (heldIn a).map fun q => .Or [g, q]
+  | .And es => es.attach.flatMap fun ⟨e, _⟩ => e :: heldIn e
+  | _ => []
+
+/-- The conditions of the assumptions of `q` that hold where `q` is true, with what holds where they
+do (`heldIn`): those of the assumptions around it, and of those of its conjuncts. -/
 def condsE : Expr → List Expr
-  | .Assume p b => p :: condsE b
+  | .Assume p b => p :: heldIn p ++ condsE b
   | .PropAssume (.Forall ps q) b => .Forall ps q :: condsE b
   | .And es => es.attach.flatMap fun ⟨e, _⟩ => condsE e
   | _ => []
@@ -1112,6 +1121,51 @@ theorem eval_of_pHolds {Γ : List (Id × Ty)} {env : Env} {p : Expr}
     | exact hp
     | (cases h)
 
+/-- Where `q` is true, what `heldIn` says holds. -/
+theorem heldIn_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
+    feval G O P n env q = .Ok (.BoolV true) →
+      ∀ p ∈ heldIn q, feval G O P n env p = .Ok (.BoolV true)
+  | 0, _, hk, _, _, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, q, hk, h, p, hp => by
+    unfold heldIn at hp
+    split at hp
+    · next a b =>
+      simp only [Expr.Assume.sizeOf_spec] at hk
+      rw [fevalA] at h
+      ok_split h
+      rename_i c hc
+      split at h
+      · next hct =>
+        subst hct
+        rcases List.mem_cons.mp hp with rfl | hp
+        · exact eval_bool_ok hc
+        · exact heldIn_eval_lt k b (by omega) h p hp
+      · cases h
+    · next g a =>
+      simp only [Expr.IfExpr.sizeOf_spec] at hk
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+      rw [fevalA] at h
+      ok_split h
+      rename_i c hc
+      rw [fevalA, feval_orA, hc]
+      cases c
+      · have h' := heldIn_eval_lt k a (by omega) (by simpa using h) q hq
+        simp [feval_orA, feval_boolA, h']
+      · simp
+    · next es =>
+      simp only [Expr.And.sizeOf_spec] at hk
+      rw [fevalA] at h
+      obtain ⟨⟨e, he⟩, -, hp⟩ := List.mem_flatMap.mp hp
+      have := List.sizeOf_lt_of_mem he
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact and_true_mem h _ he
+      · exact heldIn_eval_lt k e (by omega) (and_true_mem h e he) p hp
+    · cases hp
+
+theorem heldIn_eval {env : Env} {q : Expr} (h : feval G O P n env q = .Ok (.BoolV true)) :
+    ∀ p ∈ heldIn q, PHolds G O P n env p :=
+  fun p hp => pHolds_of_eval (heldIn_eval_lt _ q (Nat.lt_succ_self _) h p hp)
+
 theorem cond_eval_lt (hO : O.Sound) {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
     feval G O P n env q = .Ok (.BoolV true) →
       ∀ p ∈ condsE q, PHolds G O P n env p
@@ -1127,8 +1181,9 @@ theorem cond_eval_lt (hO : O.Sound) {env : Env} : ∀ (k : Nat) (q : Expr), size
       split at h
       · next hct =>
         subst hct
-        rcases hp with rfl | hp
+        rcases hp with rfl | hp | hp
         · exact pHolds_of_eval (eval_bool_ok hc)
+        · exact heldIn_eval (eval_bool_ok hc) p hp
         · exact cond_eval_lt hO k b (by omega) h p hp
       · cases h
     case And es =>

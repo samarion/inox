@@ -511,7 +511,8 @@ def qryFun (R : InputRead) (r : TermSteps) (L : Link) (g : Id) : Option (List Id
       Inox.Bridge.wrapRefs (Inox.Bridge.refsOf e) (Inox.Bridge.bodyOf e))
   | none => if L.answers g then none else
       ((freeSigs r).find? fun s => decide (s.name = g) && !s.app && !s.fail).map fun s =>
-        (s.params.map Prod.fst, (freeBody R L s).getD (dfltBody s.ret))
+        (s.params.map Prod.fst, (freeBody R L s).getD (if mergeFails r L s then .BooleanLiteral false
+          else dfltBody (dataLiterals (dataOf r)) s))
 
 /-- Whether the applications of the lambda of the equation `e`, whose code is a closure, fail
 exactly where its body does (`failsAs_of_clo`): the body has a value only where that of the lambda
@@ -632,14 +633,14 @@ theorem envOk_caps {G : Graph} {O : Oracle} {P : Program} {S : LSig} {C : Inox.L
 /-- What the link gives of the lambda that the variable `c` of the query names: `c` has the code
 of a closure of it, or the closure that applies the code, at the values that the query reads the
 captured variables from. -/
-theorem lamVar_of_info {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
+theorem lamVarAll_of_info {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
     {vs : List Value} (hL : LamsLinked O R r L0 L G vs) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs) {c : Id} {clo : Bool} {ps : List Param} {b : Expr} {h : Id}
     (hi : lamInfo L c = some (clo, ps, b, h))
     (hf : (lamCaps L c).all (fun p => occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) &&
         L.capOk R c p) = true) :
-    LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
+    LamVarAll (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
       ((L.sig R).lamKind c)
       (if clo then mkClo h (Inox.Lowered.fnParams ps.length) else .IntV)
       (L.lcCode O (linkCd O R.program) R c ps b h ((lamCaps L c).map Prod.fst)) bs c ps b h
@@ -654,6 +655,21 @@ theorem lamVar_of_info {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link
   · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at hi
     obtain ⟨ps', b', h', hlm, rfl, rfl, rfl, rfl⟩ := hi
     exact hL.varsFn bs hbs c _ _ _ hlm hf'
+
+/-- `lamVarAll_of_info`, for the values that the query has. -/
+theorem lamVar_of_info {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
+    {vs : List Value} (hL : LamsLinked O R r L0 L G vs) {bs : List Binding}
+    (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
+      .Ok bs) {c : Id} {clo : Bool} {ps : List Param} {b : Expr} {h : Id}
+    (hi : lamInfo L c = some (clo, ps, b, h))
+    (hf : (lamCaps L c).all (fun p => occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) &&
+        L.capOk R c p) = true) :
+    LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
+      ((L.sig R).lamKind c)
+      (if clo then mkClo h (Inox.Lowered.fnParams ps.length) else .IntV)
+      (L.lcCode O (linkCd O R.program) R c ps b h ((lamCaps L c).map Prod.fst)) bs c ps b h
+      (lamCaps L c) :=
+  (lamVarAll_of_info hL hbs hi hf).1
 
 theorem defines_srcFun (R : InputRead) : DefinesAny noGraph R.program (srcFun R) := by
   intro f ps b h
@@ -1616,7 +1632,8 @@ theorem defines_qryFun {G : Graph} {R : InputRead} {r : TermSteps} {L : Link}
       have hn := List.find?_some hs
       simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hn
       obtain ⟨⟨rfl, hA⟩, hF⟩ := hn
-      have hm : (s, (freeBody R L s).getD (dfltBody s.ret)) ∈ (freeSigs r).zip (freeBodies R r L) := by
+      have hm : (s, (freeBody R L s).getD (if mergeFails r L s then .BooleanLiteral false
+          else dfltBody (dataLiterals (dataOf r)) s)) ∈ (freeSigs r).zip (freeBodies R r L) := by
         unfold freeBodies
         rw [List.zip_map_right, List.mem_map]
         exact ⟨(s, s), Inox.Joined.zip_self_mem (List.mem_of_find?_eq_some hs), rfl⟩
@@ -1781,11 +1798,6 @@ theorem lamCodes_same {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
 
 end
 
-/-- The lambdas that the rules know of the query. -/
-def lamTab (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=
-  ⟨lamCodesOf R r L ++ liftCodesOf R r L, lamFailsOf R r L,
-    fun q1 q2 => lamPairB L q1 q2 || liftPairB q1 q2⟩
-
 theorem capData_congr {L L' : Link} {R R' : InputRead}
     (h1 : ∀ s, L'.dataKind R' s = L.dataKind R s)
     (h2 : ∀ s θ, L'.nm s θ = L.nm s θ)
@@ -1796,7 +1808,7 @@ theorem capData_congr {L L' : Link} {R R' : InputRead}
   | ADTType s Us => simp only [Link.capData, h1, h2, h3]
   | _ => rfl
 
-theorem kindClass_congr {R R' : InputRead} {L L' : Link} (h1 : L'.sig R' = L.sig R)
+theorem kindClass_congr {R R' : InputRead} {L L' : Link} (h1 : (L'.sig R').kinds = (L.sig R).kinds)
     (h2 : L'.κ = L.κ) (h3 : L'.instTargs R' = L.instTargs R) :
     ∀ n k, kindClass R' L' n k = kindClass R L n k
   | 0, k => by simp only [kindClass]
@@ -1971,85 +1983,5 @@ theorem lamCodesOf_interps (R : InputRead) (is : List Interpretation) (r : TermS
     funext u e
     simp only [lamOk2, h1, withRefs_interps]
   simp only [lamCodesOf, lamGuards, lamCond_interps, sig_interps, h2]
-
-theorem lamTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    lamTab { R with interps := is } r L = lamTab R r L := by
-  have h2 : ∀ L', lamFailOkB { R with interps := is } r L' = lamFailOkB R r L' := fun L' => by
-    funext u e
-    simp only [lamFailOkB, lamCond_interps, sig_interps, simpBodiesRev_interps, reflB_interps]
-    rfl
-  simp only [lamTab, lamCodesOf_interps, liftCodesOf, liftsOf_interps, lamFailsOf, h2, withRefs_interps]
-
-/-- **The codes of the lambdas of the query have their meaning** in the models that agree with the
-graph of the link. -/
-theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR : O.Respects)
-    {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs : List Value}
-    (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
-    (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
-    (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
-    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
-    (hF : Defines G (linkProgram R r L0) (qryFun R r L0))
-    {bs : List Binding}
-    (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
-      .Ok bs)
-    (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
-    (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
-    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) :
-    (lamTab R r L0).Means G O (linkProgram R r L0) (dataOf r) (sigsR r) M := by
-  unfold lamTab
-  have hD : Decides O R.program := decides hO hR hTW _
-  have hF0 : Defines G (linkProgram R r L0) (qryFun R r L) := by
-    obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact hF
-  -- the lambdas of the table are ones of the link of the graph
-  have hok : ∀ q ∈ lamCodesOf R r L0, ∃ u e, lamOkB R L (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) u e = true ∧
-      lamCode? (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) u e = some q :=
-    fun q hq => lamCodesOf_ok hL hq
-  have hpair : lamPairB L0 = lamPairB L := by
-    obtain ⟨_, rfl | rfl⟩ := hL.link <;> rfl
-  have hlift : ∀ q ∈ liftCodesOf R r L0, ∃ l, liftOkB R L (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) l = true ∧
-      l.code (dataOf r) = q := by
-    intro q hq
-    obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hq
-    exact ⟨l, liftsOf_ok hL hl, rfl⟩
-  -- no variable of the query is the code of a lambda of the body of a function
-  have hinfo : ∀ q ∈ liftCodesOf R r L0, lamInfo L (LamCode.codeVar q) = none := by
-    intro q hq
-    obtain ⟨l, hl, rfl⟩ := hlift q hq
-    unfold liftOkB at hl
-    split at hl
-    · simp only [Bool.and_eq_true] at hl
-      exact Option.isNone_iff_eq_none.mp hl.2
-    · cases hl
-  refine ⟨fun q hq => ?_, fun q hq => ?_, ?_⟩
-  · rcases List.mem_append.mp hq with hq | hq
-    · obtain ⟨u, e, he, hqe⟩ := hok q hq
-      exact lamCode_runs hO hR hD hTW hG hL hinst hty hS hP hbs hEnv hw hcalls hV he hqe
-    · obtain ⟨l, hl, rfl⟩ := hlift q hq
-      exact liftLam_runs hO hR hD hTW hG hL hty hS hP hbs hEnv hw hcalls hV hl
-  · obtain ⟨hq, hf⟩ := List.mem_filter.mp hq
-    obtain ⟨u, e, he, hqe⟩ := hok q hq
-    obtain ⟨rfl, rfl⟩ := lamCode_eq hqe
-    simp only [Bool.and_eq_true] at hf
-    refine lamCode_failsAs hO hR hD hTW hL hinst hty hS hP hF0 hbs hEnv hw hcalls hV he ?_ hqe
-    obtain ⟨_, rfl | rfl⟩ := hL.link
-    · exact (congrFun (congrFun (lamFailOkB_inBs R r _ _) _) _).trans hf.1
-    · exact (congrFun (congrFun (lamFailOkB_inBs R r _ _) _) _).trans hf.2
-  · intro q1 hq1 q2 hq2 hE hg1 hg2 xs hT hC
-    rcases Bool.or_eq_true_iff.mp hE with hE | hE
-    · rw [hpair] at hE
-      have hq : ∀ q, q ∈ lamCodesOf R r L0 ++ liftCodesOf R r L0 →
-          lamInfo L (LamCode.codeVar q) ≠ none → q ∈ lamCodesOf R r L0 := fun q hq hne =>
-        (List.mem_append.mp hq).resolve_right fun h => hne (hinfo q h)
-      have hne : lamInfo L (LamCode.codeVar q1) ≠ none ∧ lamInfo L (LamCode.codeVar q2) ≠ none := by
-        simp only [lamPairB, Bool.and_eq_true] at hE
-        revert hE
-        cases lamInfo L (LamCode.codeVar q1) <;> cases lamInfo L (LamCode.codeVar q2) <;> simp
-      exact lamCodes_same hL hbs hV hok q1 (hq q1 hq1 hne.1) q2 (hq q2 hq2 hne.2) hE hg1 hg2 xs hT hC
-    · exact liftPair_same hE hT hC
 
 end Inox.Certify

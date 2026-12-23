@@ -294,6 +294,11 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   parameters, without their refinements -/
   args : ∀ g ks k v vs, (L.sig R).apps g = some (ks, k) → CodeTy O R L g v →
     Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → ArgsOfClo O R.program v vs
+  /-- every value of the sort of a type that needs no guard (`Link.freeElem`) is what a value of the type
+  is lowered to -/
+  free : ∀ T T' k, isFnTy T = false → L.freeElem R r T = some (T', k) → ∀ E w,
+    O.has_type (linkProgram R r L) E w T' = true → ∃ u, O.has_type R.program (.Env [] []) u T = true ∧
+      VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k u w (linkCT O (linkCd O R.program) R L)
 
 /-- What holds in the program of an input holds in the evaluator of the proofs, under total and under
 partial functions. -/

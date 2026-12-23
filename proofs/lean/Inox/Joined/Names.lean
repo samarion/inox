@@ -361,15 +361,17 @@ def fieldsOf (cs : List Constructor) (c : Id) : List Id :=
   | .Ok (.Constructor _ _ fs) => fieldNames fs
   | _ => []
 
-/-- A map-merge function of the equations: `g` is defined by `Inox.MergeFn.mergeBody` calling the
-free function `h` and nullary code function `c`, merging maps from `keyTy` to `valTy` (in Logos
-types). -/
+/-- A map-merge function of the equations: `g` is defined by a body of `Inox.MergeFn.mergeBodyOk` that
+calls the free function `h` and the nullary code function `c`, merging maps from `keyTy` to `valTy` (in
+Logos types). Where the body assumes the typing of `c`, `cty` is the type of the input that it is the
+typing at. -/
 structure MergeEntry where
   g : Id
   h : Id
   c : Id
   keyTy : Ty
   valTy : Ty
+  cty : Option Ty := none
 
 /-- The parts that the typing of a set or a map of the input names, where it is unfolded: the set or
 the map is the value of the path `p`, a variable of the input or a component or field of the value of
@@ -435,7 +437,7 @@ structure Link where
   /-- the variables of curried function values of the input, with the functions of Logos that
   the applications of the results of their applications call -/
   ψr : List (Id × Id) := []
-  /-- the functions of the equations that merge maps (`Inox.MergeFn.mergeBody`), with the free
+  /-- the functions of the equations that merge maps (`Inox.MergeFn.mergeBodyOk`), with the free
   functions whose results their bodies constrain and the free functions of no parameters of
   the codes that they pass them -/
   mg : List MergeEntry := []
@@ -1144,6 +1146,20 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     let Ts := (R.vars.map Prod.snd ++ ps.map Prod.snd ++ μ2.map Prod.fst).flatMap
       (fnCollDatas 100 false false)
     μ2.filter fun (T, _) => Ts.any (tyEq 100 T)
+  -- the function values that the query applies read the datatypes of their arguments by their names only
+  -- where the fields are integers, Booleans and such datatypes (`plainSort`): where the fields of one hold
+  -- other scalars, all datatypes with such fields are lowered along the types of their fields
+  let plainA := filterFix (fun S (T, s') => (fieldsOfInst T s').any (·.all fun (fs, fs') =>
+    fieldsMatch S fs fs' && fs.all fun p => match erase (paramTy p) with
+      | .IntegerType | .BooleanType | .ADTType _ _ => true
+      | _ => false)) (plain.length + 1) plain
+  let appArgs := N.apps.eraseDups.flatMap fun (x, g) =>
+    match R.vars.lookup x, (freeSigs r).find? (·.name == g) with
+    | some (.FunctionType Ts _), some s =>
+      (Ts.zip ((s.params.map Prod.snd).drop 1)).flatMap fun (T, T') => dataPairs 100 T T'
+    | _, _ => []
+  let plain := if appArgs.any fun e => among kfs e && among plain e && !among plainA e then plainA
+    else plain
   let anyRich := !μq.isEmpty || (kfs.any fun e => !among plain e) ||
     (inColls.any fun e => among kfs e && (!among kds e || e.1 matches .ADTType _ (_ :: _))) ||
     inQuants.any fun e => among kfs e && !among kds e
@@ -4149,6 +4165,26 @@ def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       match s.params.map Prod.snd with
       | .IntegerType :: Ts' => Ts'.all (qArg SD)
       | _ => false
+  | _, _ => false
+
+/-- The projection on the last argument is a value of the type `T` (`has_type_projV`): `T` is
+`(A, B, C) → C`, without refinements, of types whose values are those of type-checked closures. -/
+def projOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType [A, B, C] C' =>
+    let T := Ty.FunctionType [A, B, C] C'
+    tyEq 100 C' C && tyEq 100 (erase T) T && congTy cs ss T &&
+      congTys cs ss [A, B, C]
+  | _ => false
+
+/-- The type of the function values that the free constant `c` of the query gives the code of, where a
+function that merges maps calls `c`. -/
+def Link.mergeTy (L : Link) (c : Id) : Option Ty := (L.mg.find? (·.c == c)).bind (·.cty)
+
+/-- The typing symbol `t` holds of the code of the constant `c` that a function that merges maps calls. -/
+def Link.mergeTyped (L : Link) (R : InputRead) (c t : Id) : Bool :=
+  match L.tys.find? (·.1 == t), L.mergeTy c with
+  | some (_, k, T), some T' => tyEq 100 T T' && projOk (pCs R.program) (pSs R.program) T &&
+    (k matches .any | .code _)
   | _, _ => false
 
 end Inox.Joined

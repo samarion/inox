@@ -111,10 +111,11 @@ def InputProgram (certificate : Logos.Sexp) (P : Program) : Prop :=
 
 /-! ## The arms -/
 
-/-- The check of the arm of the rules refuses inputs of partial functions where the classes go by
-results. -/
-theorem rulesArm_total [ByResults] {r : TermSteps} {R : InputRead} {L : Link} {why : String} (on : ByResults.on)
-    (h : (if !(R.funTysOk && linkedCheck R r L) then none else
+/-- The check of the arm of the rules, after any other check `b`, refuses inputs of partial functions
+where the classes go by results. -/
+theorem rulesArm_total [ByResults] {r : TermSteps} {R : InputRead} {L : Link} {b : Bool} {why : String}
+    (on : ByResults.on)
+    (h : (if !(R.funTysOk && b) then none else
       arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L &&
         r'.guards.all (L.guardSyms R r').contains) why).isSome = true) : R.total = true := by
   split at h
@@ -130,12 +131,13 @@ variable {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping) (hO :
   (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P) [ByResults]
 include sound hty hO hEC hRsp hTW
 
-/-- The arm of the rules, of any input `R` and any link `L` of it with the steps. -/
+/-- The arm of the rules, of any input `R` and any link `L` of it with the steps, after any other
+check `b`. -/
 theorem rulesArm_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold) {R : InputRead} {L : Link}
-    {why : String}
-    (h : (if !(R.funTysOk && linkedCheck R r L) then none else
+    {b : Bool} {why : String}
+    (h : (if !(R.funTysOk && b) then none else
       arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L &&
         r'.guards.all (L.guardSyms R r').contains) why).isSome = true)
     (hRes : ByResults.on → ∀ is : List Interpretation, ResultsOk O { R with interps := is }.program) :

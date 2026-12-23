@@ -447,12 +447,15 @@ theorem saturate_complete {C : List SmtTerm} {b c : SmtTerm} (h : Derives C b c)
 /-! ## Facts -/
 
 /-- The fact `(=> b φ)` holds in the models of `C`: `φ`, or `c` when `φ` is `(= c true)`, is among
-the terms that the chains of `C` make true where `b` is (`saturate`). -/
+the terms that the chains of `C` make true where `b` is (`saturate`), or `φ` is an equality of a
+Boolean term with itself, as the failures of two applications of the same function to the same
+arguments are once their definitions are in place (`hornSubst`). -/
 def hornFact (C : List SmtTerm) : SmtTerm → Bool
   | .imp b φ => decide (__smtx_typeof b = .Bool) && decide (__smtx_typeof φ = .Bool) &&
       let R := saturate C b
       (R.contains φ || match φ with
         | .eq c (.Boolean true) => R.contains c
+        | .eq x y => decide (x = y) && decide (__smtx_typeof x = .Bool)
         | _ => false)
   | _ => false
 
@@ -481,6 +484,11 @@ theorem hornFact_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {C 
         · exact hR φ (by simpa using h)
         · split at h
           · next c => exact eval_eq_true_of (hR c (by simpa using h))
+          · next x y _ =>
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+            obtain ⟨rfl, hx⟩ := h
+            obtain ⟨vx, hvx⟩ := eval_bool hty hwf hx
+            simp [__smtx_model_eval, hvx, __smtx_model_eval_eq, native_veq]
           · cases h
       simp only [__smtx_model_eval, hvb, hgoal, __smtx_model_eval_imp, __smtx_model_eval_not,
         __smtx_model_eval_or, native_not, native_or]
@@ -493,5 +501,23 @@ theorem hornFact_complete {C : List SmtTerm} {b c : SmtTerm} (h : Derives C b c)
     hornFact C (.imp b (.eq c (.Boolean true))) = true := by
   have hm := saturate_complete h
   simp [hornFact, hb, hc, hm]
+
+/-- `hornFact` accepts the equality of any Boolean term with itself. -/
+theorem hornFact_refl {C : List SmtTerm} {b x : SmtTerm} (hb : __smtx_typeof b = .Bool)
+    (hx : __smtx_typeof x = .Bool) (hxx : __smtx_typeof (.eq x x) = .Bool) :
+    hornFact C (.imp b (.eq x x)) = true := by
+  have ht : SmtTerm.Boolean true ∈ saturate C b := saturate_complete .tru
+  simp only [hornFact, hb, hxx, decide_true, Bool.true_and, Bool.or_eq_true]
+  right
+  split
+  · next c hc =>
+    simp only [SmtTerm.eq.injEq] at hc
+    obtain ⟨rfl, rfl⟩ := hc
+    simpa using ht
+  · next x' y' _ heq =>
+    simp only [SmtTerm.eq.injEq] at heq
+    obtain ⟨rfl, rfl⟩ := heq
+    simp [hx]
+  · next hn => exact absurd rfl (hn x x)
 
 end Inox.Rules.Coverage

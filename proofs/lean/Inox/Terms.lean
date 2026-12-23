@@ -1685,64 +1685,35 @@ def witFailDiffers (applied : List (String × Nat)) (terms : List Term) : Std.Ha
     rest := rest.drop n
   return out
 
-/-- The function `f` of an application `(f a1 … an)`. -/
-def appFun : Term → Term
-  | .Apply f _ => appFun f
-  | t => t
+/-- The constants that a term mentions. -/
+def constTerms (acc : List Term) : Term → List Term
+  | t@(.UConst _ _) => if acc.contains t then acc else acc ++ [t]
+  | .Apply f a => constTerms (constTerms acc f) a
+  | _ => acc
 
-/-- How many times `t` has the constant of the number `i`. -/
-def countConst (i : Nat) : Term → Nat
-  | .Apply f a => countConst i f + countConst i a
-  | .UConst j _ => if i == j then 1 else 0
-  | _ => 0
-
-/-- The two sides of `c = (f a1 … an = g b1 … bn)`, with the constant `c`: whether two applications
-of the same dispatcher have the same value. -/
-def agreeSides : Term → Option (Nat × Term × Term)
-  | .Apply (.Apply (.UOp .eq) (.UConst i _)) (.Apply (.Apply (.UOp .eq) A) B) =>
-    match appArgs A, appArgs B with
-    | _ :: as, _ :: bs => if appFun A == appFun B && as == bs then some (i, A, B) else none
-    | _, _ => none
-  | _ => none
-
-/-- The constants of `t`, but the functions that it applies. -/
-def constArgs : Term → List Term
-  | t@(.UConst _ _) => [t]
-  | .Apply (.UConst _ _) x => constArgs x
-  | .Apply f x => constArgs f ++ constArgs x
-  | _ => []
-
-/-- The constants `c` of the clauses `(=> s (= c (= A B)))` of the instances among the rules `applied`
-of the clauses `terms`, by which the solver applies two lambdas to an input on which their bodies
-differ (`agreeSides`). Nothing else mentions such a constant, and `s` isn't the start of a
-constraint of the query, which `Root` rules state. -/
-def probeConsts (applied : List (String × Nat)) (terms : List Term) : Std.HashSet Nat := Id.run do
-  let mut found : Array (Nat × Term) := #[]
-  let mut roots : Std.HashSet Nat := {}
-  let mut rest := terms
-  for (kind, n) in applied do
-    if kind == "Instance" then
-      for t in rest.take n do
-        if let .Apply (.Apply (.UOp .imp) g) e := t then
-          if let some (i, _, _) := agreeSides e then found := found.push (i, g)
-    else if kind == "Root" then
-      for t in rest.take n do
-        if let some i := constNumber t then roots := roots.insert i
-    rest := rest.drop n
-  let mut out : Std.HashSet Nat := {}
-  for (i, g) in found do
-    let isRoot := match constNumber g with
-      | some j => roots.contains j
-      | none => false
-    if !isRoot && (terms.map (countConst i)).sum == 1 then out := out.insert i
-  return out
+/-- The constants that the source expressions `es` define, `(= c rhs)`, that nothing else mentions: they
+are none of the variables `named` of the input, and neither `rhs` nor another source expression nor one of
+the assumptions `others` has them. The solver defines such constants of its own, as that of whether
+two function values have one result at some arguments: any solution of the input has values of
+them. -/
+def ownDefs (named : Std.HashSet Nat) (es others : List Term) : Std.HashSet Nat :=
+  let count (acc : Std.HashMap Nat Nat) (t : Term) : Std.HashMap Nat Nat :=
+    (constTerms [] t).foldl (fun acc c => match constNumber c with
+      | some i => acc.insert i (acc.getD i 0 + 1)
+      | none => acc) acc
+  let counts := (es ++ others).foldl count {}
+  Std.HashSet.ofList (es.filterMap fun e => match e with
+    | .Apply (.Apply (.UOp .eq) c@(.UConst _ _)) rhs => (constNumber c).filter fun i =>
+      counts.getD i 0 == 1 && !named.contains i && !(constTerms [] rhs).contains c
+    | _ => none)
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
 blocker has a plain `Define` of which the target is a conjunct. The clauses that define the
-constants `free`, which the source expressions mention, are facts. -/
+constants `free`, which the source expressions mention, are facts, and the instances of the source
+expressions that define the constants `own` (`ownDefs`) are steps. -/
 def ruleSteps (applied : List (String × Nat)) (terms : List Term)
-    (made : List (Std.HashSet Nat)) (free : List Nat := []) :
+    (made : List (Std.HashSet Nat)) (free : List Nat := []) (own : Std.HashSet Nat := {}) :
     Except String (List Step × List Term × List Derived × List Term) := do
   -- the plain definitions, by the number of their constant, and the constants that the `Define`,
   -- `Root` and `Enables` rules define
@@ -1770,9 +1741,8 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
     rest := rest.drop n
   -- the constants of whether the applications of a witness differ, which the
   -- instance of its expression defines: the definition is a step rather than a fact of the source
-  -- expression, which fails where an application fails; and those of whether two lambdas agree on
-  -- an input
-  let differs := (witFailDiffers applied terms).insertMany (probeConsts applied terms)
+  -- expression, which fails where an application fails
+  let differs := witFailDiffers applied terms
   let mut terms := terms
   let mut fresh : Array Step := #[]
   let mut facts : Array Term := #[]
@@ -1843,7 +1813,7 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
       for t in ts do
         match t with
         | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) c@(.UConst i _)) rhs) =>
-          if differs.contains i && !defined.contains i && !fresh.any (·.const == c) then
+          if (differs.contains i || own.contains i) && !defined.contains i && !fresh.any (·.const == c) then
             fresh := fresh.push (.defineGuarded c g rhs)
           else facts := facts.push t
         | _ => facts := facts.push t
@@ -2465,12 +2435,6 @@ define, with their definitions. -/
 def cxDefs (applied : List (String × Nat)) (terms : List Term) : List (Term × Term × Term) :=
   (cxDefsAt applied terms).map (·.2)
 
-/-- The constants that a term mentions. -/
-def constTerms (acc : List Term) : Term → List Term
-  | t@(.UConst _ _) => if acc.contains t then acc else acc ++ [t]
-  | .Apply f a => constTerms (constTerms acc f) a
-  | _ => acc
-
 /-- The constants that a term mentions as values, not applied to arguments. -/
 def valueConsts (acc : List Term) : Term → List Term
   | t@(.UConst _ _) => if acc.contains t then acc else acc ++ [t]
@@ -2725,6 +2689,20 @@ def firstOrLast {α : Type} (p : α → Bool) : List (Unit → α) → Option α
   | [f] => some (f ())
   | f :: fs => let a := f (); if p a then some a else firstOrLast p fs
 
+/-- The sets that facts of the typing of a set split where they aren't empty, `(=> b (= s (set.union
+(set.insert e empty) r)))`, each with the element `e`, the rest `r` and `(set.insert e empty)`. -/
+def splitsOf (facts : List Term) : List (Term × Term × Term × Term) :=
+  facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) s)
+        (.Apply (.Apply (.UOp .set_union) one@(.Apply (.Apply (.UOp .set_insert) e@(.UConst _ _)) _))
+          r@(.UConst _ _))) => some (s, e, r, one)
+    | _ => none
+
+/-- The calls of functions of one parameter on `s` in `t`, such as that of the typing symbol of its type. -/
+def callsOn (s : Term) : Term → List Term
+  | t@(.Apply f a) => if a == s && f matches .UConst _ _ then [t] else callsOn s f ++ callsOn s a
+  | _ => []
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -2763,7 +2741,10 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | _ => none).zipIdx.map fun (n, i) => (n, i + 1))
   let made := checked.made.map fun ms =>
     Std.HashSet.ofList (ms.filterMap fun m => numbers.get? (text m))
-  match ruleSteps counts ruleTerms made (truthLits.filterMap constNumber) with
+  -- the constants of its own that the solver defines by a source expression
+  let own := ownDefs (Std.HashSet.ofList (fns.named.filterMap numbers.get?)) (expressionTerms checked terms)
+    (terms.take nq ++ completeTerms)
+  match ruleSteps counts ruleTerms made (truthLits.filterMap constNumber) own with
   | .error e => .error e
   | .ok (fresh0, facts, derived, cyclic) =>
     -- the failures that the facts say are false are false where their guards are
@@ -2883,26 +2864,43 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       else []
     -- the source expression of a witness with failures, `(= d (not (= (A a ws) (B b ws))))`,
     -- whose `d` is a step (`ruleSteps`), is left out, as it fails where an application fails;
-    -- the constants of its arguments that no other source expression mentions stay variables of the
-    -- query, with `(= w w)` for each; so is that of whether two lambdas agree on an input (`probeConsts`)
+    -- and so is the one of a constant of its own that the solver defines (`ownDefs`); its arguments
+    -- that no other source expression mentions stay variables of the query, with `(= w w)` for each
     let differs := witFailDiffers counts ruleTerms
-    let probes := probeConsts counts ruleTerms
     let isWitSrc (e : Term) : Bool := match e with
       | .Apply (.Apply (.UOp .eq) (.UConst i _)) (.Apply (.UOp .not) (.Apply (.Apply (.UOp .eq) _) _)) =>
-        differs.contains i && fresh.any (constNumber ·.const == some i)
-      | .Apply (.Apply (.UOp .eq) (.UConst i _)) (.Apply (.Apply (.UOp .eq) _) _) =>
-        probes.contains i && fresh.any (constNumber ·.const == some i)
+        (differs.contains i || own.contains i) && fresh.any (constNumber ·.const == some i)
+      | .Apply (.Apply (.UOp .eq) c) _ => (constNumber c).any own.contains && fresh.any (·.const == c)
       | _ => false
     let witSrcs := exprTerms.filter fun e => isWitSrc e && !mentionsNone fresh e
     let kept := exprTerms.filter (mentionsNone fresh) ++ negs
     let keptNames := addClauseNames {} (terms.take nq ++ kept)
-    let unkept (ws : List Term) : List Term := (ws.flatMap constArgs).filter fun w => match asConst (__eo_to_smt w) with
-      | some (n, _) => !keptNames.contains n && mentionsNone fresh w
-      | none => false
-    let witArgs : List Term := (witSrcs.flatMap fun e => match e with
+    -- the function values that a witness compares and that are elements of sets of the query, with the rests
+    -- of these sets, are variables of the query too (`unfoldTypings`)
+    let splits := splitsOf facts
+    let rec splitVars : Nat → Term → List Term
+      | 0, _ => []
+      | n + 1, v => match splits.find? (fun q => q.2.1 == v || q.2.2.1 == v) with
+        | some (s, e, r, _) =>
+          if mentionsNone fresh s && exprTerms.any fun t => !witSrcs.contains t &&
+              replaceAll [(s, .Boolean true)] t != t then [e, r]
+          else match splitVars n s with
+            | [] => []
+            | vs => vs ++ [e, r]
+        | none => []
+    let witFns : List Term := witSrcs.flatMap fun e => match e with
+      | .Apply (.Apply (.UOp .eq) _) (.Apply (.UOp .not) (.Apply (.Apply (.UOp .eq) A) B)) =>
+        ((appArgs A).take 1 ++ (appArgs B).take 1).flatMap (splitVars splits.length)
+      | _ => []
+    let witArgs : List Term := (witFns ++ witSrcs.flatMap fun e => match e with
       | .Apply (.Apply (.UOp .eq) _) (.Apply (.UOp .not) (.Apply (.Apply (.UOp .eq) A) _)) =>
-        unkept ((appArgs A).drop 1)
-      | .Apply (.Apply (.UOp .eq) _) (.Apply (.Apply (.UOp .eq) A) _) => unkept ((appArgs A).drop 1)
+        (((appArgs A).drop 1).foldl valueConsts []).filter fun w => match asConst (__eo_to_smt w) with
+          | some (n, _) => !keptNames.contains n && mentionsNone fresh w
+          | none => false
+      | .Apply (.Apply (.UOp .eq) _) rhs =>
+        (valueConsts [] rhs).filter fun w => match asConst (__eo_to_smt w) with
+          | some (n, _) => !keptNames.contains n && mentionsNone fresh w
+          | none => false
       | _ => []).eraseDups
     -- an argument that is a function value of a type that no function of the script applies, which
     -- the bridge doesn't compare, stays one with its typing, which the source expression assumes and
@@ -2973,10 +2971,12 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- unless the definitions already define them, or the marked readings of the source
     -- expressions (`termSteps`) mention them: a symbol defined twice is no step, and neither is
     -- a variable of the query
+    -- (those of `witSrcs` are left out)
     let markedNames : Std.HashSet SmtEval.native_String :=
       if checked.expressions.any hasAssume then
         match marked0.get with
-        | .ok (ms, _) => addClauseNames {} (expressionTerms checked ms)
+        | .ok (ms, _) => addClauseNames {} (((exprTerms.zip (expressionTerms checked ms)).filter
+          fun (e, _) => !witSrcs.contains e).map (·.2))
         | .error _ => {}
       else {}
     -- (a set that is an element of a set of sets, and that is split in turn, is that element, and not
@@ -3102,13 +3102,56 @@ def hasMark : Term → Bool
   | .Apply f a => hasMark f || hasMark a
   | _ => false
 
-/-- The conditions of the marked assumptions of `t` (`markAssumes`) that hold where `t` is true:
-those around it and those of its conjuncts. -/
+/-- What holds where the marked term `t` is true, as `Inox.Bridge.heldIn` says of its expression: its
+assumptions and conjuncts, and what holds of the branch of a conditional whose other branch is `true`. -/
+def heldTerms : Term → List Term
+  | .Apply (.Apply (.Apply (.UOp .ite) (.Apply (.Apply (.UOp .xor) c) (.Boolean false))) b) _ =>
+    c :: heldTerms b
+  | .Apply (.Apply (.Apply (.UOp .ite) g) (.Boolean true)) a => (heldTerms a).map fun q =>
+    .Apply (.Apply (.UOp .or) g) (.Apply (.Apply (.UOp .or) q) (.Boolean false))
+  | .Apply (.Apply (.UOp .and) a) b => a :: heldTerms a ++ heldTerms b
+  | _ => []
+
+/-- The conditions of the marked assumptions of `t` (`markAssumes`) that hold where `t` is true, with what
+holds where they do (`heldTerms`): those around it and those of its conjuncts. -/
 def condTerms : Term → List Term
   | .Apply (.Apply (.Apply (.UOp .ite) (.Apply (.Apply (.UOp .xor) c) (.Boolean false))) b) _ =>
-    c :: condTerms b
+    c :: heldTerms c ++ condTerms b
   | .Apply (.Apply (.UOp .and) a) b => condTerms a ++ condTerms b
   | _ => []
+
+/-- The typing `(T s)` of the set `s` with that unfolded at the element and the rest that `splits`
+(`splitsOf`) says, and the typing of the rest in turn, up to `n` times:
+`(and (T s) (and (ite (= s empty) true (assume (= s (set.union {e} r)) (T r))) true))`. -/
+def unfoldTyping (splits : List (Term × Term × Term × Term)) (T : Term) : Nat → Term → Term
+  | 0, s => .Apply T s
+  | n + 1, s => match splits.find? (·.1 == s) with
+    | some (_, _, r, one@(.Apply _ empty)) =>
+      let mkAnd (a b : Term) : Term := .Apply (.Apply (.UOp .and) a) b
+      let b := unfoldTyping splits T n r
+      let c := Extend.mkEq s (.Apply (.Apply (.UOp .set_union) one) r)
+      let assumed : Term :=
+        .Apply (.Apply (.Apply (.UOp .ite) (.Apply (.Apply (.UOp .xor) c) (.Boolean false))) b) b
+      mkAnd (.Apply T s) (mkAnd (.Apply (.Apply (.Apply (.UOp .ite) (Extend.mkEq s empty))
+        (.Boolean true)) assumed) (.Boolean true))
+    | _ => .Apply T s
+
+/-- The expressions `query` of the query with the assumed typings of the sets that `facts` split unfolded
+(`unfoldTyping`), where the query has the element and the rest as variables, `(= e e)` and `(= r r)`: the
+solver compares the element with other function values, and the input is extended by both
+(`Inox.Joined.chooseParts`). -/
+def unfoldTypings (facts base query : List Term) : List Term :=
+  let splits := (splitsOf facts).filter fun (_, e, r, _) =>
+    base.contains (Extend.mkEq e e) && base.contains (Extend.mkEq r r)
+  if splits.isEmpty then query else
+  let rests := splits.map (·.2.2.1)
+  let calls := ((splits.filter fun (s, _) => !rests.contains s).flatMap fun (s, _) =>
+    query.flatMap (callsOn s)).eraseDups
+  let σ := calls.filterMap fun c => match c with
+    | .Apply T s => some (.Apply (.Apply (.UOp .xor) c) (.Boolean false),
+        .Apply (.Apply (.UOp .xor) (unfoldTyping splits T splits.length s)) (.Boolean false))
+    | _ => none
+  query.map (replaceAll σ)
 
 /-- The names that Logos reads the symbols that the checker declares for what it doesn't read
 (`Inox/Opaque.lean`), whose names start with `inox.`, with: Logos names the `i`-th constant or
@@ -3186,8 +3229,8 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
               ((expressionTerms checked ms).zipWith (fun e s => replaceAll s e) r.cx)
           | .error _ => []
         else []
-      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD
-        (assumeTyping fns t)
+      let query := unfoldTypings r.facts r.base (r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD
+        (assumeTyping fns t))
       -- the conditions of the assumptions that hold where the query does, which have no
       -- assumption or binder and mention no constant of the steps, are base clauses too
       let conds := ((query.flatMap condTerms).filter fun c =>
@@ -3271,8 +3314,8 @@ def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
               ((expressionTerms checked ms).zipWith (fun e s => replaceAll s e) r.cx)
           | .error _ => []
         else []
-      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD
-        (assumeTyping fns t)
+      let query := unfoldTypings r.facts r.base (r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD
+        (assumeTyping fns t))
       -- the conditions of the assumptions that hold where the query does, which have no
       -- assumption or binder and mention no constant of the steps, are base clauses too
       let conds := ((query.flatMap condTerms).filter fun c =>

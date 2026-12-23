@@ -2591,14 +2591,15 @@ theorem propE_props {al al' : BackHints} (h : al.props = al'.props) (e : Expr) :
     al.propE e = al'.propE e := by
   unfold BackHints.propE; rw [h]
 
-theorem propE_assumeOf (al : BackHints) (p b : Expr) : al.propE (assumeOf p b) = false := by
-  unfold assumeOf; split <;> rfl
+theorem propE_assumeOf (al al' : BackHints) (p b : Expr) : al.propE (assumeOf al' p b) = false := by
+  unfold assumeOf; repeat' split
+  all_goals rfl
 
-theorem propE_assumeEach (al : BackHints) {es : List Expr} (h : es.any isForall = true) (b : Expr) :
-    al.propE (assumeEach es b) = false := by
+theorem propE_assumeEach (al al' : BackHints) {es : List Expr} (h : es.any isForall = true) (b : Expr) :
+    al.propE (assumeEach al' es b) = false := by
   cases es with
   | nil => cases h
-  | cons e es => exact propE_assumeOf al e _
+  | cons e es => exact propE_assumeOf al al' e _
 
 
 mutual
@@ -2611,12 +2612,12 @@ theorem propE_backG {tl gl} {al : BackHints} (hal : al.props = []) (t : SmtTerm)
     simp only [isProp]
     split
     · split
-      · next h => exact propE_assumeEach al h _
+      · next h => exact propE_assumeEach al al h _
       · rfl
     · split
-      · next h => exact propE_assumeEach al h _
+      · next h => exact propE_assumeEach al al h _
       · rfl
-    · exact propE_assumeOf al _ _
+    · exact propE_assumeOf al al _ _
   case h_6 c b x h =>
     rw [propE_backLets, propE_backG hal b, isProp]
     exact h
@@ -2671,7 +2672,7 @@ theorem propE_backOrG {tl gl} {al : BackHints} (hal : al.props = []) (t : SmtTer
 termination_by sizeOf t
 end
 
-/-- `sigOf`, which reads only the form of the body. -/
+/-- `sigOf`, which reads only the form of the body, where its assumptions name no predicate. -/
 def sigOfFast (e : Equation) : Sig :=
   match __eo_to_smt e.term with
   | .eq lhs rhs =>
@@ -2681,33 +2682,40 @@ def sigOfFast (e : Equation) : Sig :=
         | ps => let vs := fnVars e.tuples e.fns
           ps.map fun p => (idOf p.1, (vs.lookup p.1).getD (tyOf e.tuples p.2))
       ret := tyOf e.tuples (resultTy e.params.length (headTy lhs))
-      prop := match e.source with
-        | none => isProp rhs
-        | some s => match __eo_to_smt s with
-          | .eq _ rhs => isProp rhs
-          | _ => false
+      prop := if e.props.isEmpty then
+          match e.source with
+          | none => isProp rhs
+          | some s => match __eo_to_smt s with
+            | .eq _ rhs => isProp rhs
+            | _ => false
+        else ({} : BackHints).propE (bodyOf e)
       safe := e.safe }
   | _ => { name := "", params := [], ret := .UnitType }
 
 @[csimp] theorem sigOf_eq_fast : @sigOf = @sigOfFast := by
   funext e
   unfold sigOf
-  have hp : ({} : BackHints).propE (bodyOf e) = match __eo_to_smt (e.source.getD e.term) with
+  have hp (hs : e.props = []) :
+      ({} : BackHints).propE (bodyOf e) = match __eo_to_smt (e.source.getD e.term) with
       | .eq _ rhs => isProp rhs
       | _ => false := by
     unfold bodyOf
+    rw [hs]
     cases __eo_to_smt (e.source.getD e.term) <;> first
       | exact (propE_props rfl _).trans (propE_backG (al := { apps := _, vars := _ }) rfl _)
       | rfl
   split
   · next lhs rhs h =>
-    rw [hp]
     simp only [sigOfFast, h]
     congr 1
     · cases e.params <;> rfl
-    · cases hs : e.source with
-      | none => simp only [Option.getD_none, h]
-      | some s => rfl
+    · split
+      · next hs =>
+        rw [hp (List.isEmpty_iff.mp hs)]
+        cases hs : e.source with
+        | none => simp only [Option.getD_none, h]
+        | some s => rfl
+      · rfl
   · next h =>
     unfold sigOfFast
     split

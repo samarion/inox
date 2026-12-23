@@ -828,7 +828,7 @@ numbers, made declared symbols in everything that Logos reads (`Inox/Opaque.lean
 declarations of these symbols in its proof, and the steps of `arrays-select-const` trusted ones,
 whose conclusions it assumes after its other assumptions. -/
 def Checked.abstracted (c : Checked) : Checked :=
-  if !(c.cpc.any Opaque.needed || c.script.any Opaque.needed) then c else
+  if !(c.cpc.any Opaque.needed || c.script.any Opaque.needed || c.templateScript.any Opaque.needed) then c else
   let run : Opaque.M Checked := do
     let cpc ← c.cpc.mapM Opaque.absCommand
     let script ← c.script.mapM Opaque.absCommand
@@ -979,6 +979,7 @@ def check (certificate : Sexp) : Check Checked := do
     let templateClauses := assertsOf templateScript
 
     let tables ← Lowering.Tables.make (script ++ templateScript) solverSymbols sourceDefinitions sourceSymbols
+      lowering
     -- the datatype types with refined type arguments of a datatype that has several of them, whose
     -- typings are read as the calls of their typing functions (`typingFnName`): the fields of
     -- the datatype of the session can't have the refinements of all of them
@@ -1364,9 +1365,18 @@ def check (certificate : Sexp) : Check Checked := do
       "UnitTuple", "BitVec", "FloatingPoint", "RoundingMode", "_", "->"]
     let sortOk (S : Sexp) : Bool := (atomsS S).all fun a =>
       sorts.contains a || builtin.contains a || a.all Char.isDigit
-    let called : List String := ((sources.toList ++ state.expressions.toList ++
-      defined.toList.flatMap (·.flatMap fun (v, m) => [v, m])).flatMap atomsS).filter
-        (·.startsWith "typing.") |>.eraseDups
+    let terms : List Sexp := sources.toList ++ state.expressions.toList ++
+      defined.toList.flatMap (·.flatMap fun (v, m) => [v, m])
+    let called : List String := (terms.flatMap atomsS).filter (·.startsWith "typing.") |>.eraseDups
+    -- the constants of the values of errors (`errorName`), each of its sort
+    let errors : List String := ((terms ++ lambdaSources.toList ++
+      resultChecks.toList.flatMap (·.2.2.map (·.2))).flatMap atomsS).filter
+        (·.startsWith "inox.error.") |>.eraseDups
+    let errorDecls ← errors.mapM fun name => do
+      let some txt := Lowering.errorSort name | fail s!"{name} is not the name of the value of an error"
+      let .ok S := Sexp.Parser.sexp.run txt | fail s!"{name} is not the name of the value of an error"
+      if !sortOk S then fail s!"the sort {text S} of the value of an error is not declared"
+      pure (app "declare-fun" [.atom name, .expr [], S])
     let mut typingDecls : Array Sexp := #[]
     let mut undeclared : List String := []
     for name in called do
@@ -1393,7 +1403,7 @@ def check (certificate : Sexp) : Check Checked := do
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
       assumptions := queryIndices.length + completeIndices.length, templates := templates.size,
       lowered, cpc := proof.toList, trusted := trusted.toList,
-      script := script ++ typingParams.toList ++ typingDecls.toList ++ absent,
+      script := script ++ typingParams.toList ++ typingDecls.toList ++ errorDecls ++ absent,
       applied := state.applied.toList,
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,

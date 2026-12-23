@@ -150,9 +150,10 @@ theorem qh_conds_lt (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} 
     cases h with
     | bool h => exact cond_eval hO q h p hp
     | assume hp0 h =>
-      simp only [condsE, List.mem_cons] at hp
-      rcases hp with rfl | hp
+      simp only [condsE, List.cons_append, List.mem_cons, List.mem_append] at hp
+      rcases hp with rfl | hp | hp
       · exact pHolds_of_eval hp0
+      · exact heldIn_eval hp0 p hp
       · exact qh_conds_lt hO k _ (by simp at hk; omega) h p hp
     | @assumeP a b hp0 h =>
       cases a with

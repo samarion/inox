@@ -1057,6 +1057,25 @@ theorem tdTyOk_spec {D : List Data} {M : List (Ty × Id)} {c : Id} {T T' : Ty}
     · cases h
   · cases h
 
+/-- The types of the scalars, and of the values of type parameters, that are lowered to values of
+another type: those of a component of a tuple are lowered along the type of the tuple. -/
+def recodedTy : Ty → Bool
+  | .CharType | .UnitType | .RoundingModeType | .FPType _ _ | .BVType true _ | .TypeParameter _ => true
+  | .RefinementType _ T _ => recodedTy T
+  | _ => false
+
+/-- No type of `fieldTyOk` is of `recodedTy`. -/
+theorem recodedTy_field {M : List (Ty × Id)} : ∀ {T T' : Ty}, fieldTyOk M T T' = true → recodedTy T = false
+  | .RefinementType _ U _, T', h => by
+    rw [fieldTyOk] at h; exact recodedTy_field (T := U) h
+  | .BVType false _, _, _ => rfl
+  | .IntegerType, _, _ | .BooleanType, _, _ | .RealType, _, _ | .ADTType _ _, _, _
+  | .StringType, _, _ | .TupleType _, _, _ | .SetType _, _, _
+  | .BagType _, _, _ | .MapType _ _, _, _ | .PropType, _, _ | .SigmaType _ _, _, _
+  | .FunctionType _ _, _, _ | .PiType _ _, _, _ => rfl
+  | .UnitType, _, h | .CharType, _, h | .FPType _ _, _, h | .RoundingModeType, _, h
+  | .TypeParameter _, _, h | .BVType true _, _, h => by simp [fieldTyOk] at h
+
 mutual
 /-- The type is one of sets or maps, of a datatype that `M` matches with a datatype of Logos along the
 types of its fields, or of tuples with a component of such a type: the names of the constructors of the
@@ -1066,10 +1085,10 @@ def alongTy (M : List (Ty × Id)) : Ty → Bool
   | .ADTType s Us => richIn M s Us
   | .TupleType Ts => alongTys M Ts
   | _ => false
-/-- `alongTy` of one of the types. -/
+/-- `alongTy` or `recodedTy` of one of the types. -/
 def alongTys (M : List (Ty × Id)) : List Ty → Bool
   | [] => false
-  | T :: Ts => alongTy M T || alongTys M Ts
+  | T :: Ts => alongTy M T || recodedTy T || alongTys M Ts
 end
 
 /-- A variable of the input of a type that `fk` gives a kind with function values inside is lowered
@@ -5397,8 +5416,11 @@ def readInputKinds (certificate : Sexp) :
     pure (FunDef.FunDef (s ++ "$inv") tps [p] [.ADTType s (tps.map .TypeParameter)] .BooleanType b)
   let query ← constraints.mapM fun i =>
     (readExpr c 1000 i).mapError (s!"a constraint has `{·}`")
+  -- the sorts of the variables, where the calls of the uninterpreted functions that are read as
+  -- variables (`unintApps`), such as those of the refinements of their parameters, are
+  -- applications, as in the constraints
   let declared : List (String × Sexp) := symbols.filterMap fun
-    | .expr [.atom x, .atom "variable", _, _, sort] => some (x, sort)
+    | .expr [.atom x, .atom "variable", _, _, sort] => some (x, unintApps us 1000 sort)
     | _ => none
   -- the uninterpreted functions without parameters are variables of the sorts of their results
   let unintVars : List (String × Sexp) := unints.filterMap fun (f, ps, ret) =>
@@ -5436,8 +5458,9 @@ def readInputKinds (certificate : Sexp) :
     -- reads as constraints
     let s := (peelRefs 100 s).1
     -- the type as it is written, where its refinements mention the integer variables of the input
+    -- and the uninterpreted functions that are read as variables of function values (`funTys`)
     let written (T : Ty) : Option (Id × Ty) :=
-      if refsIn (!extEqs) 100 intVars T then some (x, T) else none
+      if refsIn (!extEqs) 100 (intVars ++ funTys.map (·.1)) T then some (x, T) else none
     match primTy s, Inox.Input.readSortTy c [] 100 s with
     | none, some (.FunctionType Ts U) =>
       if closedRefs 100 (.FunctionType Ts U) then some (x, .FunctionType Ts U)
@@ -5529,8 +5552,9 @@ def readInputKinds (certificate : Sexp) :
       let T' := Ty.RefinementType y B p
       if tyEq 100 (varTy T') T && !isFnTy T && closedIn 100 [] T' then some (x, T') else none
     | _, _ => none
-  -- the types of the uninterpreted functions that definitions call, where they are read
-  let unintTys : List (Id × List Id × Ty) := definitions0.filterMap fun d => do
+  -- the types of the uninterpreted functions that definitions call, where they are read, with the
+  -- calls of those that are read as variables as applications (`unintApps`), as in the constraints
+  let unintTys : List (Id × List Id × Ty) := (definitions0.map (unintApps us 1000)).filterMap fun d => do
     let (f, tps, ps, ret) ← match d with
       | .expr [.atom "declare-fun", .atom f, .expr ps, ret] => some (f, [], ps, ret)
       | .expr [.atom "declare-fun",
