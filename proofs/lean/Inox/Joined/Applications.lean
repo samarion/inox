@@ -1223,6 +1223,20 @@ theorem call_inv_sem {O : Oracle} {g : Bool} {Q : Program} {f : Id} {tparams par
     · cases hc
     · cases hc
 
+/-- A call of a function, in the semantics, has the value of its body where its parameters are the
+arguments. -/
+theorem call_of_sem {O : Oracle} {g : Bool} {Q : Program} {f : Id} {tparams params : List Id}
+    {body : Expr} (h : FunIn f tparams params body Q) {fuel : Int} (hf : 0 < fuel) {tps : List Ty}
+    {tenv : List TypeBinding} {vs : List Value} {bs : List Binding}
+    (hbs : bind_all params vs = .Ok bs) :
+    call O Q g fuel f tps tenv vs =
+      eval O Q g (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
+  cases Q with
+  | Program fns cs ss is eqs _ =>
+  obtain ⟨_, _, h⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams params pts r body) := h
+  rw [call, dite_eq_right_of_eq_false (eq_false (by omega : ¬ fuel ≤ 0))]
+  simp only [h, hbs]
+
 /-- An application of the closure of an interpretation, in the semantics, is its call. -/
 theorem apply_interp {O : Oracle} {P : Program} {fuel : Int} {T : Ty} {ps : List Id}
     {b : Expr} {vs : List Value} {bs : List Binding} (hpos : ¬ fuel ≤ 0)
@@ -6581,14 +6595,16 @@ theorem appsTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
   cases hq'
   exact ⟨n, v, hv, hv'⟩
 
-/-- What the graph `G` answers of the constants of the uninterpreted functions of the link: the code
+/-- What the graph `G` answers of the constants of the uninterpreted functions of the link, which are
+of the input: the code
 of the interpretation, a function value of the type of the function at its type arguments, whose
 results, under total functions, are of the type of the result whatever the refinements of the
-parameters (`ResultsRefined`); or, where the function has type arguments that it isn't interpreted
+parameters (`ResultsRefined`), and whose applications are the calls of the function; or, where the function has type arguments that it isn't interpreted
 at, a code whose applications have no value. -/
 def CodesTruth (G : Graph) (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (CT : DCodes) :
     Prop :=
   ∀ f c g, (f, c) ∈ L.υ → L.ψ.lookup f = some g →
+    (∃ x, R.unintTys.find? (·.1 == L.fn f) = some x) ∧
     ∀ f' tps T, R.unintTys.find? (·.1 == L.fn f) = some (f', tps, T) →
       ∃ gc j, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
         ((∃ w B, CodeTy O R L g w ∧ codesAt CT g C j = some B ∧ B w ∧
@@ -6597,7 +6613,10 @@ def CodesTruth (G : Graph) (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (
             (R.total = true → ∀ ks k, (L.sig R).apps g = some (ks, k) → ∀ vs,
               Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → ∀ n r,
                 apply O R.program true n w vs = .Ok r →
-                  ResultAt O R (tyAt (tps.zip ((L.θs.lookup f).getD [])) T) vs r)) ∨
+                  ResultAt O R (tyAt (tps.zip ((L.θs.lookup f).getD [])) T) vs r) ∧
+            -- the code is that of the interpretation, whose applications are the calls of `f`
+            ∀ n vs r, fapply noGraph O R.program n w vs = .Ok r →
+              unintEvalAt O R.program n (L.fn f) ((L.θs.lookup f).getD []) vs = .Ok r) ∨
           L.θs.lookup f ≠ none ∧ ∀ xs, ∃ gg, G g = some gg ∧ gg (.IntV j :: xs) = .Stuck)
 
 /-- Arguments of the types of the parameters of the plain type of `T` are arguments of the types of
@@ -6619,7 +6638,11 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true) :
     CodesTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L (codesT O R.program cd) (linkCT O cd R L) := by
-  intro f c g hm hg f' tps T hfd
+  intro f c g hm hg
+  refine ⟨?_, ?_⟩
+  · obtain ⟨⟨f1, tps1, T1, hfd1, -⟩, -⟩ := (unintsCheck_spec hυ).2 _ _ hm
+    exact ⟨_, hfd1⟩
+  intro f' tps T hfd
   obtain ⟨⟨f1, tps1, T1, hfd1, htp0, htpθ, htot⟩, hvn, -⟩ := (unintsCheck_spec hυ).2 _ _ hm
   rw [hfd] at hfd1
   cases hfd1
@@ -6673,7 +6696,8 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     obtain ⟨hft, hht, hrr⟩ := hit.2.2 (L.fn f) tps T hfm θ ps b hmi hlen.1
     rw [← hw] at hft hht hrr
     obtain ⟨_, hBj, hBw⟩ := codesAt_cd (O := O) (cd := cd) hdT (interpAt R (L.fn f) θ)
-    refine .inl ⟨interpAt R (L.fn f) θ, _, ?_, hBj, hBw, hht, fun ht ks k hk vs hHas n r ha => ?_⟩
+    refine .inl ⟨interpAt R (L.fn f) θ, _, ?_, hBj, hBw, hht, fun ht ks k hk vs hHas n r ha => ?_,
+      fun n vs r hv => ?_⟩
     · refine codeTy_of_typed happ (funTyped_plain hO hft) fun E => ?_
       rw [erase_plainTy]
       exact has_type_erase_isFn hO hTW hfn htot hht E
@@ -6687,6 +6711,17 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
       obtain ⟨rfl, -⟩ := hk
       exact hrr ht vs (argOfs_plainTy hfn hpT (args_of_argT (args_of_has_fn hS
         (cloSorts_spec hψ (cloSorts_ok L R)) hgt hArgs hHas).2)) n r ha
+    · rw [hw] at hv
+      by_cases hpos : n ≤ 0
+      · simp [interpClosure, fapplyA, hpos] at hv
+      cases hb : bind_all ps vs with
+      | Ok bs =>
+        rw [fapply_interp hpos hb] at hv
+        unfold unintEvalAt
+        simp only [hpos, ite_false, InputRead.program, hl, hb]
+        exact hv
+      | Stuck => rw [fapply_interp_stuck hpos hb] at hv; cases hv
+      | OutOfFuel => simp [interpClosure, fapplyA, hpos, param_ids_interpParams, hb] at hv
 
 theorem lookup_map_snd {f : Id → Ty → Ty} :
     ∀ (l : List (Id × Ty)) (x : Id),
@@ -7712,6 +7747,46 @@ theorem gf_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {f g u : Id
     List.find?_eq_none.mpr fun q hq he => hcs q hq (by simpa using he), hl,
     List.find?_eq_none.mpr fun q hq he => hfp q hq (by simpa using he), hlc, hlf]
   simp [typingGraph, ht, htD, gfGraph, hq, hi]
+
+/-- The graph `G` answers the calls of the functions of the query that the functions of the input
+of `gf` are lowered to calls of only where these have values. -/
+def GfsTruth (G : Graph) (O : Oracle) (R : InputRead) (L : Link) : Prop :=
+  ∀ f g ks k, (L.sig R).gfuns f = some (g, ks, k) → ∃ gg, G g = some gg ∧
+    ∀ tps tenv vs q, vs.length = ks.length → gg vs = .Ok q →
+      ∃ n, call O R.program true n f tps tenv vs = .Ok q
+
+/-- The graph of the link answers these calls so. -/
+theorem gfsTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
+    {C : Codes} {D : List Data}
+    (hgf : (L.gf.map Prod.snd).Nodup ∧ ∀ p ∈ L.gf, gfCheck R r L p = true) :
+    GfsTruth (appGraph cd O R L C D) O R L := by
+  intro f g ks k h
+  simp only [Link.sig] at h
+  split at h
+  · rename_i g0 u Ts U hl hi
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    obtain ⟨⟨ps, pts, rt, hfl, hnd, hlen⟩, -, -, -⟩ := gfInfo_spec hi
+    have hm := Inox.Lowered.mem_of_lookup hl
+    obtain ⟨-, hT, hυc, hmc, hcs0, hfp0, hlm0, hlc0, hlf0, hty0, -, -⟩ :=
+      gfCheck_spec (hgf.2 _ hm)
+    refine ⟨_, gf_graph hgf.1 hm hi hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0 hty0,
+      fun tps tenv vs q hvs hq => ?_⟩
+    unfold gfFn at hq
+    split at hq
+    · next hex =>
+      injection hq with hq
+      obtain ⟨⟨n, hn⟩, -⟩ := hex.choose_spec
+      rw [hq] at hn
+      have hpos : ¬ n ≤ 0 := fun h0 => by simp [unintSem, h0] at hn
+      obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by simp at hvs; omega)
+      refine ⟨n + 1, ?_⟩
+      rw [call_of_sem (show FunIn f [] ps (.UninterpretedCall u [] (ps.map .Variable)) R.program from
+        ⟨pts, rt, hfl⟩) (by omega) hbs, show n + 1 - 1 = n by omega,
+        eval_unint_sem hO (eval_vars_sem (Inox.Lowered.bind_lookups hnd hbs))]
+      exact hn
+    · cases hq
+  · cases h
 
 /-- What `nfCheck` checks of the function `f` of the failures of the applications that `g` makes. -/
 theorem nfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {f g : Id}
@@ -9020,6 +9095,9 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   fails : ∀ p ∈ L.nf, nfCheck R r L p = true ∧ NoAnswer G p.1 p.2
   /-- the constants of the uninterpreted functions are the codes of their interpretations -/
   codes : CodesTruth G O R L (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
+  /-- the calls of the functions that `gf` lowers calls of functions of the input to have values
+  only where these do -/
+  gfs : GfsTruth G O R L
   /-- the contracts of the functions of the input hold, and the interpretations are of their types -/
   interps : R.InterpsTyped O
   /-- the calls of the functions of constant maps are these -/
@@ -13264,6 +13342,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       (CodeTy O R L0) (L0.sig R) (linkCT O cd R L0) := by
     have h := appsTruth_link (cd := cd) hO hTW hCC hdm hψ hψr hgtc hwac hC.ctorInj (dataFo_link L R)
     rcases hLL with rfl | rfl <;> exact h
+  have hGfsT : GfsTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0 := by
+    have h := gfsTruth_link (cd := cd) (C := codesT O R.program cd) (D := dataOf r) hO (r := r)
+      (L := L) hgfnd
+    rcases hLL with rfl | rfl <;> exact h
   have hCodesT : CodesTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0 (codesT O R.program cd)
       (linkCT O cd R L0) := by
     have h := codesTruth_link (cd := cd) hO hTW hCC hit hυ hψ hgtc hwac
@@ -16051,7 +16133,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         rcases hLL with rfl | rfl <;> rfl
       have hCd : CodeTy O R L0 = CodeTy O R L := by rcases hLL with rfl | rfl <;> rfl
       have hSg : (L0.accepted R r).sig R = L.sig R := hLA
-      exact ⟨by rw [hCT, hCd, hSg]; exact hTr0, hTy0, hAppsT, hFails, hCodesT, hit,
+      exact ⟨by rw [hCT, hCd, hSg]; exact hTr0, hTy0, hAppsT, hFails, hCodesT, hGfsT, hit,
         fun g K V h => mapConsts_graph (by rcases hLL with rfl | rfl <;> exact h)⟩, fun bs hb => by
       rw [hbs0] at hb; cases hb
       have hTVeq : ∀ Γ, Inox.TypedTerms.qVars R L0 Γ = Inox.TypedTerms.qVars R L Γ := by

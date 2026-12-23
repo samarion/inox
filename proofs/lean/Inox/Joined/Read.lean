@@ -22,6 +22,7 @@ import Inox.PropLets
 import Inox.Extensional
 import Inox.BoundTyping
 import Inox.Lowered.TypingOf
+import Inox.Lowered.PropAssumes
 import Inox.Joined.SetGuard
 
 namespace Inox.Joined
@@ -1457,6 +1458,17 @@ structure InputRead where
   /-- the reading of the kinds of the parameters and of the results of the functions (`SigsAt`):
   of sets and maps, and of the instances of datatypes -/
   reading : Bool × Bool := (false, false)
+  /-- whether an expression of the input may assume a proposition (`LSig.propAsm`) -/
+  propAsm : Bool := true
+
+/-- Whether an expression of the input assumes a proposition: one of the bodies of its functions, of
+its query, of the steps of its simplifications, or of the types of its functions and variables. -/
+def InputRead.hasPropAsm (R : InputRead) : Bool :=
+  R.funs.any (fun | .FunDef _ _ _ ts r b => hasPATys ts || hasPATy r || hasPA b) ||
+    R.query.any hasPA || R.simps.any (fun (e, ss) => hasPA e || ss.any (hasPA ·.result)) ||
+    R.vars.any (hasPATy ·.2) || R.funTys.any (hasPATy ·.2) || R.unintTys.any (hasPATy ·.2.2) ||
+    R.contracts.any (fun c => hasPAParams c.ps || hasPATy c.U || hasPA c.body) ||
+    R.ctors.any fun | .Constructor _ _ ps => hasPAParams ps
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -5496,7 +5508,7 @@ def readInputKinds (certificate : Sexp) :
   let propSimp : Expr × List Step → Expr × List Step := fun (e, ss) =>
     let Γs := Γq ++ (e :: ss.map (·.result)).flatMap (binders 1000)
     (prop Γq e, ss.map fun s => { s with result := prop Γs s.result })
-  pure ({
+  let R : InputRead := {
       funs := read ++ invFuns,
       query := (query ++ refinedVars.map (·.2.2)).map (prop Γq), unintTys
       contracts
@@ -5524,8 +5536,8 @@ def readInputKinds (certificate : Sexp) :
         -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
         -- the input are read
         fun _ => uninterpTy t s
-      total },
-    sigsAt, readSimps certificate us c encs)
+      total }
+  pure ({ R with propAsm := R.hasPropAsm }, sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,
 `genData` (`SigsAt`), and, without `propSteps`, the steps of its simplifications as they
