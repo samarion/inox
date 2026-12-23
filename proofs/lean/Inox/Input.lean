@@ -1910,13 +1910,6 @@ partial def tyKind : Ty → Kind
   | .RoundingModeType => .prim
   | _ => .elem
 
-/-- The characters of a string literal of printable characters without quotes or escapes. -/
-def strChars (a : String) : Option (List Int) :=
-  let body := (a.toList.drop 1).dropLast
-  if a.length ≥ 2 && a.startsWith "\"" && a.endsWith "\"" &&
-      body.all (fun ch => ch != '"' && ch != '\\' && ' ' ≤ ch && ch ≤ '~') then
-    some (body.map fun ch => (ch.toNat : Int))
-  else none
 
 /-- The value of a numeral. -/
 def numeral (a : String) : Option Int :=
@@ -1944,6 +1937,35 @@ def hexValue (ds : List Char) : Int :=
     if '0' ≤ d && d ≤ '9' then (d.toNat - '0'.toNat : Nat)
     else if 'a' ≤ d && d ≤ 'f' then (d.toNat - 'a'.toNat + 10 : Nat)
     else if 'A' ≤ d && d ≤ 'F' then (d.toNat - 'A'.toNat + 10 : Nat) else 0) 0
+
+/-- Whether `d` is a hexadecimal digit. -/
+def isHex (d : Char) : Bool := ('0' ≤ d && d ≤ '9') || ('a' ≤ d && d ≤ 'f') || ('A' ≤ d && d ≤ 'F')
+
+mutual
+/-- The characters of the text of a string literal between its quotes, as SMT-LIB 2.6 writes them
+and Inox prints them: a printable character other than the quote and the backslash, a quote
+doubled, or `\u{d…}` of one to five hexadecimal digits for any character. -/
+def strBody : List Char → Option (List Int)
+  | [] => some []
+  | '"' :: '"' :: r => (34 :: ·) <$> strBody r
+  | '\\' :: 'u' :: '{' :: r => strEsc [] r
+  | ch :: r =>
+    if ch != '"' && ch != '\\' && ' ' ≤ ch && ch ≤ '~' then ((ch.toNat : Int) :: ·) <$> strBody r
+    else none
+
+/-- The characters of the text of a string literal after the digits `ds` (the last first) of an
+escape `\u{…`. -/
+def strEsc (ds : List Char) : List Char → Option (List Int)
+  | '}' :: r =>
+    if 1 ≤ ds.length then (hexValue ds.reverse :: ·) <$> strBody r else none
+  | d :: r => if isHex d && ds.length < 5 then strEsc (d :: ds) r else none
+  | [] => none
+end
+
+/-- The characters of a string literal. -/
+def strChars (a : String) : Option (List Int) :=
+  if a.length ≥ 2 && a.startsWith "\"" && a.endsWith "\"" then strBody ((a.toList.drop 1).dropLast)
+  else none
 
 /-- The literal of a scalar type other than the integers and the Booleans that `s` reads as. -/
 def scalarLit : Sexp → Option Expr
@@ -2092,13 +2114,28 @@ def signedOf (c : Ctx) : Nat → Sexp → Option Bool
     | .expr (.atom op :: a :: _) => if bvSameWidth.contains op then signedOf c n a else none
     | _ => none
 
+mutual
+/-- Whether two s-expressions are the same, structurally: the derived `==` of `Sexp`, which is
+opaque, so proofs can't unfold it. -/
+def sexpEq : Sexp → Sexp → Bool
+  | .atom a, .atom b => a == b
+  | .expr xs, .expr ys => sexpsEq xs ys
+  | _, _ => false
+
+/-- `sexpEq` of lists. -/
+def sexpsEq : List Sexp → List Sexp → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => sexpEq x y && sexpsEq xs ys
+  | _, _ => false
+end
+
 /-- Whether `(ite (bvslt x z) a b)` is the integer of the signed bit-vector `x`, as Inox prints it:
 SMT-LIB's `bv2nat` is the integer of the unsigned bits, so the integer of a signed bit-vector `x` of
 `w` bits is `(ite (bvslt x #b0…0) (- (bv2nat x) 2^w) (bv2nat x))`, with `z` the zero of `w` bits. -/
 def signedToIntOf (x : Sexp) (z : String) : Sexp → Sexp → Bool
   | .expr [.atom "-", .expr [.atom "bv2nat", x1], .atom p], .expr [.atom "bv2nat", x2] =>
     let w := z.length - 2
-    0 < w && z == binOf w 0 && x1 == x && x2 == x && numeral p == some (2 ^ w)
+    0 < w && z == binOf w 0 && sexpEq x1 x && sexpEq x2 x && numeral p == some (2 ^ w)
   | _, _ => false
 
 /-- Whether the atom `a` occurs in `s`. -/
@@ -2358,8 +2395,9 @@ def fpToBVOf (x : Sexp) : Sexp → Option (Int × Bool × Sexp)
       let lo : Int := if sg then -(2 ^ (wn - 1) : Int) else 0
       let hi : Int := if sg then (2 ^ (wn - 1) : Int) else 2 ^ wn
       let r := Sexp.expr [.atom "fp.roundToIntegral", m, x]
-      if (op == "fp.to_sbv" || op == "fp.to_ubv") && 0 < w && x1 == x && x2 == x && r1 == r &&
-          r2 == r && ne1 == ne2 && ns1 == ns2 && bvLitOf sg wn 0 z && bvLitOf sg wn (hi - 1) hiV &&
+      if (op == "fp.to_sbv" || op == "fp.to_ubv") && 0 < w && sexpEq x1 x && sexpEq x2 x &&
+          sexpEq r1 r && sexpEq r2 r && ne1 == ne2 && ns1 == ns2 && bvLitOf sg wn 0 z &&
+          bvLitOf sg wn (hi - 1) hiV &&
           bvLitOf sg wn lo loV && bvLitOf true (wn + 2) hi hiB && bvLitOf true (wn + 2) lo loB then
         some (w, sg, m)
       else none
@@ -2386,12 +2424,115 @@ def widthOf (c : Ctx) : Nat → Sexp → Option Int
     | .expr (.atom op :: a :: _) => if bvSameWidth.contains op then widthOf c n a else none
     | _ => none
 
+/-- The application of the symbol `k` of the table to `args`, which `rd` reads: the call of a
+function or of an uninterpreted function, a construction or a selection. -/
+def readCall (c : Ctx) (rd : Sexp → Except String Expr) (k : String) (args : List Sexp) :
+    Except String Expr :=
+  if c.table.kind k == "function" then do
+    pure (.FunctionInvocation (c.table.id k) [] (← args.mapM rd))
+  else if c.table.kind k == "uninterpreted" then do
+    pure (.UninterpretedCall (c.table.id k) [] (← args.mapM rd))
+  else if c.table.kind k == "constructor" then do
+    pure (.ADT (c.table.id k) [] (← args.mapM rd))
+  else if c.table.kind k == "selector" then do
+    match ← args.mapM rd with
+    | [e] => pure (.ADTSelector e (c.table.field k))
+    | _ => .error k
+  else .error k
+
+/-- The symbol `k` of the table under the sorts `ts` that pick its symbol of the script, applied
+to `args`, which `rd` reads: `((as k ts) args)`. -/
+def readKeyed (c : Ctx) (rd : Sexp → Except String Expr) (k : String) (ts args : List Sexp) :
+    Except String Expr := do
+  let args ← args.mapM rd
+  match c.table.kind k, args with
+  | "constructor", _ => do pure (.ADT (c.table.id k) (← (ts.drop 1).mapM (tyRead c)) args)
+  | "selector", [e] => pure (.ADTSelector e (c.table.field k))
+  | "function", _ => do pure (.FunctionInvocation (c.table.id k) (← ts.mapM (tyRead c)) args)
+  | "uninterpreted", _ => do pure (.UninterpretedCall (c.table.id k) (← ts.mapM (tyRead c)) args)
+  | kind, _ => .error (kind ++ " " ++ k)
+
+/-- The symbol `k` of the table under the sorts `t :: ts`, applied to nothing: `(as k (t ts))`,
+whose first sort may be any, of a constructor the sort of its datatype, and of a function the
+first of its type arguments. -/
+def readKeyed0 (c : Ctx) (k : String) (t : Sexp) (ts : List Sexp) : Except String Expr :=
+  if c.table.kind k == "constructor" then do pure (.ADT (c.table.id k) (← ts.mapM (tyRead c)) [])
+  else if c.table.kind k == "function" then do
+    pure (.FunctionInvocation (c.table.id k) (← (t :: ts).mapM (tyRead c)) [])
+  else if c.table.kind k == "uninterpreted" then do
+    pure (.UninterpretedCall (c.table.id k) (← (t :: ts).mapM (tyRead c)) [])
+  else .error (c.table.kind k ++ " " ++ k)
+
+/-- Whether an atom may be a symbol of the table: Inox names its symbols `name!n`, while no
+keyword that the reader reads has a `!`, but `!` itself, the head of annotations. -/
+def isSym (k : String) : Bool := k.toList.contains '!' && k != "!"
+
+/-- The application of a symbol of the table that `s` is, read as `readExpr` reads it, where `rd`
+reads the arguments: before the keywords, which aren't symbols (`isSym`). -/
+def readSym (c : Ctx) (rd : Sexp → Except String Expr) : Sexp → Option (Except String Expr)
+  | .expr [.atom "as", .atom k, .expr (t :: ts)] =>
+    if isSym k then some (readKeyed0 c k t ts) else none
+  | .expr (.expr [.atom "as", .atom k, .expr ts] :: args) =>
+    if isSym k then some (readKeyed c rd k ts args) else none
+  | .expr (.atom k :: args) => if isSym k then some (readCall c rd k args) else none
+  | _ => none
+
+/-- `(ite i a b)`, the whole of which is `e`, where `rd` reads its parts: a conditional, or the
+conversion of a floating-point number to a bit-vector, which repeats the number (`fpToBVOf`), or
+the integer of a signed bit-vector, which SMT-LIB's `bv2nat` reads as unsigned (`signedToIntOf`). -/
+def readIte (rd : Sexp → Except String Expr) (e i a b : Sexp) : Except String Expr :=
+  match i with
+  | .expr [.atom "fp.isNaN", x] =>
+    match fpToBVOf x e with
+    | some (w, sg, m) => do pure (.FPToBV w sg (← rd m) (← rd x))
+    | none => do pure (mkIte (← rd i) (← rd a) (← rd b))
+  | .expr [.atom "bvslt", x, .atom z] =>
+    if signedToIntOf x z a b then do pure (.BVToInt (← rd x))
+    else do pure (mkIte (← rd i) (← rd a) (← rd b))
+  | _ => do pure (mkIte (← rd i) (← rd a) (← rd b))
+
+/-- The fraction that `(/ a b)` writes, where `a` and `b` are numerals, the first possibly negated. -/
+def fracOf (a b : Sexp) : Option (Int × Int) :=
+  match a, b with
+  | .expr [.atom "-", .atom a], .atom b =>
+    if !a.isEmpty && a.all Char.isDigit && !b.isEmpty && b.all Char.isDigit then
+      some (-(a.toNat! : Int), b.toNat!)
+    else none
+  | .atom a, .atom b =>
+    if !a.isEmpty && a.all Char.isDigit && !b.isEmpty && b.all Char.isDigit then
+      some (a.toNat!, b.toNat!)
+    else none
+  | _, _ => none
+
+/-- `(/ a b)`, where `rd` reads its operands: a fraction of numerals, or a division. -/
+def readDivision (rd : Sexp → Except String Expr) (a b : Sexp) : Except String Expr :=
+  match fracOf a b with
+  | some (p, q) => pure (.FractionLiteral p q)
+  | none => do pure (.Division (← rd a) (← rd b))
+
+/-- `(! e kw)`, where `rd` reads `e`: a character literal, or a conversion between unsigned and
+signed bit-vectors, and otherwise what `readCall` makes of it. -/
+def readAnnotated (c : Ctx) (rd : Sexp → Except String Expr) (e : Sexp) (kw : String) :
+    Except String Expr :=
+  match e, kw with
+  | .atom a, ":char" =>
+    if a.startsWith "#x" && a.length == 6 then .ok (.CharLiteral (hexValue (a.toList.drop 2)))
+    else .error "a character"
+  | e, ":unsigned" => do pure (.BVSignedToUnsigned (← rd e))
+  | e, ":signed" => do pure (.BVUnsignedToSigned (← rd e))
+  | e, kw => readCall c rd "!" [e, .atom kw]
+
 /-- The expression that `s` reads as, or what it has that isn't read. A sum or a product of more
 than two operands, which the printer and the lowering make of nested ones, is read nested to the
 right, which is the same where they are integers. -/
 def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
   | 0, _ => .error "a term too deep"
   | n + 1, s =>
+    -- the applications of the symbols of the table, which are read before the keywords as no
+    -- keyword is a symbol (`isSym`)
+    match readSym c (readExpr c n) s with
+    | some r => r
+    | none =>
     match s with
     | .atom a =>
       if !a.isEmpty && a.all Char.isDigit then .ok (.IntegerLiteral a.toNat!)
@@ -2428,6 +2569,12 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       pure (.Plus (← readExpr c n a) (← readExpr c n (.expr (.atom "+" :: b :: d :: es))))
     | .expr (.atom "*" :: a :: b :: d :: es) => do
       pure (.Times (← readExpr c n a) (← readExpr c n (.expr (.atom "*" :: b :: d :: es))))
+    -- a sum or a product of bit-vectors of more than two operands, which the printer makes of
+    -- nested ones, read nested to the right, which is the same as SMT-LIB's to the left
+    | .expr (.atom "bvadd" :: a :: b :: d :: es) => do
+      pure (.Plus (← readExpr c n a) (← readExpr c n (.expr (.atom "bvadd" :: b :: d :: es))))
+    | .expr (.atom "bvmul" :: a :: b :: d :: es) => do
+      pure (.Times (← readExpr c n a) (← readExpr c n (.expr (.atom "bvmul" :: b :: d :: es))))
     | .expr [.atom "div", a, b] => do pure (.Division (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "mod", a, b] => do pure (.Modulo (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "<", a, b] => do pure (.LessThan (← readExpr c n a) (← readExpr c n b))
@@ -2439,18 +2586,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr (.atom "and" :: as) => do pure (mkAnd (← as.mapM (readExpr c n)))
     | .expr (.atom "or" :: as) => do pure (mkOr (← as.mapM (readExpr c n)))
     | .expr [.atom "=>", a, b] => do pure (mkImplies (← readExpr c n a) (← readExpr c n b))
-    | e@(.expr [.atom "ite", i, a, b]) =>
-      -- the conversion of a floating-point number to a bit-vector repeats the number
-      match i with
-      | .expr [.atom "fp.isNaN", x] =>
-        match fpToBVOf x e with
-        | some (w, sg, m) => do pure (.FPToBV w sg (← readExpr c n m) (← readExpr c n x))
-        | none => do pure (mkIte (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
-      -- the integer of a signed bit-vector, which SMT-LIB's `bv2nat` reads as unsigned
-      | .expr [.atom "bvslt", x, .atom z] =>
-        if signedToIntOf x z a b then do pure (.BVToInt (← readExpr c n x))
-        else do pure (mkIte (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
-      | _ => do pure (mkIte (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
+    | e@(.expr [.atom "ite", i, a, b]) => readIte (readExpr c n) e i a b
     | .expr [.atom "let", .expr [.expr [.atom x, a]], b] =>
       -- as Inox printed the conversion before it repeated the number
       match fpToBVOf (.atom x) b with
@@ -2474,16 +2610,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       pure (.FiniteBag [.ExprPair (← readExpr c n e) (← readExpr c n k)]
         (if c.ints then .IntegerType else elemTy c.table c.elem))
     | .expr [.atom "as", .atom "emptyset", t] => do pure (.FiniteSet [] (← tyRead c t))
-    | .expr [.atom "/", .expr [.atom "-", .atom a], .atom b] =>
-      if !a.isEmpty && a.all Char.isDigit && !b.isEmpty && b.all Char.isDigit then
-        pure (.FractionLiteral (-(a.toNat! : Int)) b.toNat!)
-      else do
-        pure (.Division (.UMinus (← readExpr c n (.atom a))) (← readExpr c n (.atom b)))
-    | .expr [.atom "/", .atom a, .atom b] =>
-      if !a.isEmpty && a.all Char.isDigit && !b.isEmpty && b.all Char.isDigit then
-        pure (.FractionLiteral a.toNat! b.toNat!)
-      else do pure (.Division (← readExpr c n (.atom a)) (← readExpr c n (.atom b)))
-    | .expr [.atom "/", a, b] => do pure (.Division (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "/", a, b] => readDivision (readExpr c n) a b
     | .expr [.atom "bvudiv", a, b] | .expr [.atom "bvsdiv", a, b] => do
       pure (.Division (← readExpr c n a) (← readExpr c n b))
     -- floating point: a literal of its sign, exponent and significand, whose integer is that of
@@ -2588,11 +2715,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       match numeral k, widthOf c 100 e with
       | some k, some w => do pure (.BVWideningCast (← readExpr c n e) (k + w))
       | _, _ => .error "an extension of a bit-vector of unknown width"
-    | .expr [.atom "!", .atom a, .atom ":char"] =>
-      if a.startsWith "#x" && a.length == 6 then .ok (.CharLiteral (hexValue (a.toList.drop 2)))
-      else .error "a character"
-    | .expr [.atom "!", e, .atom ":unsigned"] => do pure (.BVSignedToUnsigned (← readExpr c n e))
-    | .expr [.atom "!", e, .atom ":signed"] => do pure (.BVUnsignedToSigned (← readExpr c n e))
+    | .expr [.atom "!", e, .atom kw] => readAnnotated c (readExpr c n) e kw
     | .expr [.expr [.atom "as", .atom "const", .expr [.atom "Array", k, v]], d] => do
       pure (.FiniteMap [] (← readExpr c n d) (← tyRead c k) (← tyRead c v))
     | .expr [.atom "select", m, k] => do pure (.MapApply (← readExpr c n m) (← readExpr c n k))
@@ -2663,36 +2786,10 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       pure (if q == "forall" then .Forall ps b else .PropNot (.Forall ps (mkNot b)))
     | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
       pure (.Application (← readExpr c n f) (← args.mapM (readExpr c n)))
-    | .expr [.atom "as", .atom k, .expr (.atom t :: ts)] =>
-      if c.table.kind k == "constructor" then do
-        pure (.ADT (c.table.id k) (← ts.mapM (tyRead c)) [])
-      else if c.table.kind k == "function" then
-        do pure (.FunctionInvocation (c.table.id k) (← (Sexp.atom t :: ts).mapM (tyRead c)) [])
-      else if c.table.kind k == "uninterpreted" then
-        do pure (.UninterpretedCall (c.table.id k) (← (Sexp.atom t :: ts).mapM (tyRead c)) [])
-      else .error (c.table.kind k ++ " " ++ k)
-    | .expr (.expr [.atom "as", .atom k, .expr ts] :: args) => do
-      let args ← args.mapM (readExpr c n)
-      match c.table.kind k, args with
-      | "constructor", _ => do pure (.ADT (c.table.id k) (← (ts.drop 1).mapM (tyRead c)) args)
-      | "selector", [e] => pure (.ADTSelector e (c.table.field k))
-      | "function", _ => do pure (.FunctionInvocation (c.table.id k) (← ts.mapM (tyRead c)) args)
-      | "uninterpreted", _ => do
-        pure (.UninterpretedCall (c.table.id k) (← ts.mapM (tyRead c)) args)
-      | kind, _ => .error (kind ++ " " ++ k)
+    | .expr [.atom "as", .atom k, .expr (.atom t :: ts)] => readKeyed0 c k (.atom t) ts
+    | .expr (.expr [.atom "as", .atom k, .expr ts] :: args) => readKeyed c (readExpr c n) k ts args
     | .expr [.atom "error", _, _] => pure .Error
-    | .expr (.atom k :: args) =>
-      if c.table.kind k == "function" then do
-        pure (.FunctionInvocation (c.table.id k) [] (← args.mapM (readExpr c n)))
-      else if c.table.kind k == "uninterpreted" then do
-        pure (.UninterpretedCall (c.table.id k) [] (← args.mapM (readExpr c n)))
-      else if c.table.kind k == "constructor" then do
-        pure (.ADT (c.table.id k) [] (← args.mapM (readExpr c n)))
-      else if c.table.kind k == "selector" then do
-        match ← args.mapM (readExpr c n) with
-        | [e] => pure (.ADTSelector e (c.table.field k))
-        | _ => .error k
-      else .error k
+    | .expr (.atom k :: args) => readCall c (readExpr c n) k args
     | .expr (.expr [.atom "as", .atom a, _] :: _) => .error a
     | .expr (.expr [.atom "as", .expr (.atom "_" :: .atom a :: _), _] :: _) => .error a
     | _ => .error s!"the term {String.ofList (s.serialize.toList.take 60)}"
