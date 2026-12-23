@@ -153,7 +153,7 @@ theorem side_value (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (by rw [eval_with_answer]; exact Inox.Truth.feval_sound_guarded hO hTW (hev 0))⟩
 
 /-- `Sh`, as a check. -/
-def shB (P : Program) (T : Ty) : Bool := shTy (pSs P) (shSorts (pCs P) (pSs P)) (fun _ => true) T
+def shB (P : Program) (T : Ty) : Bool := shTy (pSs P) (shSorts (pCs P) (pSs P)) true (fun _ => true) T
 
 /-- The variables of `e` of function values that the input types as such, with the types of their
 parameters: where functions are total, they have values at every argument. -/

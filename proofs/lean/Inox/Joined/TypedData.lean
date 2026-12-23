@@ -22,7 +22,7 @@ functions are partial (`typedTy`), with the instances of datatypes of `dt`. -/
 def typedIn (cs : List Constructor) (ss : List ADTSort) (dt : Id → List Ty → Bool) : Ty → Bool
   | .TupleType Ts => typedIns cs ss dt Ts
   | .MapType K V => elemTy K && argTyOk0 cs ss K && typedIn cs ss dt V
-  | .ADTType s Us => argTyOk0 cs ss (.ADTType s Us) || dt s Us
+  | .ADTType s Us => typedTy cs ss (.ADTType s Us) || dt s Us
   | T => typedTy cs ss T
 /-- `typedIn` of each type. -/
 def typedIns (cs : List Constructor) (ss : List ADTSort) (dt : Id → List Ty → Bool) : List Ty → Bool
@@ -135,7 +135,7 @@ theorem typed_of_tcvIn (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Par
     | ADTType s Us =>
       simp only [typedIn, Bool.or_eq_true] at hT
       rcases hT with hT | hT
-      · exact hold (by simpa only [typedTy] using hT)
+      · exact hold hT
       have hd := hdt _ _ hT
       obtain ⟨fns, cs, ss, is, fe, ft⟩ := P
       cases h with
