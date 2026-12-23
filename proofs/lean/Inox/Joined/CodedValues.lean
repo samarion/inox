@@ -410,12 +410,12 @@ theorem coded_of_clo (hS : L.CloSorts R S) : ∀ (n : Nat) (U : Ty) {x a : Value
     simp only [ctorTys, hlc, hsl] at hF'
     split at hF'
     · cases hF'
-      rw [instFields_eq, instFieldsA_of (A := L.ins R) hsl] at h1
+      rw [instFields_eq, instFieldsA_of (A := L.ins R) hsl] at h2
       obtain ⟨hmem, _, _, e⟩ := Inox.Simplified.lookup_ctor_mem hlc
       cases e
       simp only [Value.ADTV.sizeOf_spec] at hs
       exact codeds_of_clo (coded_of_clo hS n) i _ _
-        (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) (hcs _ _ hmem) tx h1
+        (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) (hcs _ _ hmem) txs h2
     · cases hF'
   | _ + 1, .UnitType, _, _, _, hp, _, _ | _ + 1, .CharType, _, _, _, hp, _, _
   | _ + 1, .RealType, _, _, _, hp, _, _ | _ + 1, .StringType, _, _, _, hp, _, _
