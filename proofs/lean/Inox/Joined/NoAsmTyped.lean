@@ -43,7 +43,7 @@ theorem mem_params_of_open {O : Oracle} {P Q : Program} (hTW : O.TypingWF Q) {te
     rcases List.mem_cons.mp hz with rfl | hz
     · exact ⟨T, by simp [param_types], _, h.1⟩
     · obtain ⟨U, hU, w, h'⟩ := mem_params_of_open hTW h.2 z hz
-      exact ⟨U, by simp only [param_types, List.map_cons, List.mem_cons] at hU ⊢; exact .inr hU, w, h'⟩
+      exact ⟨U, by simp only [param_types, List.mem_cons] at hU ⊢; exact .inr hU, w, h'⟩
 
 theorem mem_sigma_of_open {O : Oracle} {P Q : Program} (hTW : O.TypingWF Q) {tenv : List TypeBinding}
     {U : Ty} : ∀ {ps : List Param} {xs : List Value} {vars : List Binding},
@@ -66,7 +66,7 @@ theorem mem_sigma_of_open {O : Oracle} {P Q : Program} (hTW : O.TypingWF Q) {ten
     · exact ⟨T, .inl (by simp [param_types]), _, h.1⟩
     · obtain ⟨V, hV, w, h'⟩ := mem_sigma_of_open hTW h.2 z hz
       refine ⟨V, hV.imp_left fun hV => ?_, w, h'⟩
-      simp only [param_types, List.map_cons, List.mem_cons] at hV ⊢; exact .inr hV
+      simp only [param_types, List.mem_cons] at hV ⊢; exact .inr hV
 
 /-- A value that the semantics types with the open answers, at a type of `tcvTy`, holds only
 closures that the oracle admits, and where those assume nothing, it assumes nothing. -/
@@ -81,8 +81,7 @@ theorem noAsmV_of_typed {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : Lis
     noAsmV S v = true := by
   have fnc : ∀ t, admitted O (.Program fs cs ss is eqs ft) t v = true → noAsmV S v = true := by
     intro t h
-    cases v <;> first | (simp only [noAsmV]; done) | exact hA t _ _ _ h | skip
-    all_goals (simp [admitted] at h)
+    cases v <;> first | (simp only [noAsmV]; done) | exact hA t _ _ _ h | (simp [admitted] at h)
   cases T with
   | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | RoundingModeType
   | BVType _ _ | FPType _ _ =>

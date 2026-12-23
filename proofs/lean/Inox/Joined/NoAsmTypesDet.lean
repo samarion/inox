@@ -535,7 +535,7 @@ theorem same_upto_with_eq (qa : Question → Bool) :
 /-! ## Types of `knTy` -/
 
 /-- The safe names of the program. -/
-noncomputable abbrev Sf (P : Program) : Id → Bool := safeAll P
+noncomputable abbrev Sf (P : Program) : Safe := safeAll P
 
 /-- The typing of values at `T` is determined, and where it holds the value is of type-checked
 closures without assumptions. -/

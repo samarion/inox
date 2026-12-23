@@ -78,7 +78,9 @@ theorem tk_noAsm {fk : GFK} : ∀ {Γ : List (Id × SK)} {e : Expr} {r : SK × N
   | Γ, .FunctionInvocation f _ args, _, h => by
     simp only [tk] at h
     split at h
-    · next hf ha => simp only [noAsm, fkSafe, hf, Option.isSome_some, tkL_noAsm ha, Bool.and_self]
+    · next hf ha =>
+      simp only [noAsm, tkL_noAsm ha, Bool.and_true]
+      simp [fkSafe, hf]
     · cases h
   | _, .Lambda _ _, _, h | _, .Application _ _, _, h | _, .UninterpretedCall _ _ _, _, h
   | _, .ADT _ _ _, _, h | _, .PropAssume _ _, _, h => by simp [tk] at h
@@ -153,7 +155,7 @@ theorem tk_free {fk : GFK} (x : Id) : ∀ {Γ : List (Id × SK)} {e : Expr} {r :
         rcases hx with hx | ⟨hne, hx⟩
         · exact tk_free x hv hx
         · have := tk_free x hb hx
-          simpa [List.lookup_cons, hne] using this
+          simpa only [List.lookup_cons, beq_false_of_ne hne] using this
       · cases h
     · cases h
   | Γ, .LessThan a b, _, h, hx | Γ, .LessEquals a b, _, h, hx | Γ, .GreaterThan a b, _, h, hx
@@ -203,10 +205,21 @@ theorem SK.noAsmV_of_has {S : Safe} : ∀ {k : SK} {v : Value}, k.has v → noAs
   | .int, _, ⟨_, rfl⟩ | .bool, _, ⟨_, rfl⟩ => rfl
   | .nil, _, rfl => rfl
   | .cons k ks, _, ⟨a, as, rfl, ha, hs⟩ => by
-    have h1 := SK.noAsmV_of_has ha
-    have h2 := SK.noAsmV_of_has hs
+    have h1 := SK.noAsmV_of_has (S := S) ha
+    have h2 := SK.noAsmV_of_has (S := S) hs
     simp only [noAsmV, noAsmVs] at h1 h2 ⊢
     simp [h1, h2]
+
+theorem tk_mem_of_lookup {β : Type} : ∀ {l : List (Id × β)} {c : Id} {v : β},
+    l.lookup c = some v → (c, v) ∈ l
+  | [], _, _, h => by simp at h
+  | (d, w) :: l, c, v, h => by
+    simp only [List.lookup_cons] at h
+    split at h
+    · next he =>
+      simp only [beq_iff_eq] at he
+      cases h; subst he; exact .head _
+    · exact .tail _ (tk_mem_of_lookup h)
 
 /-- The functions of `fk` are safe where `fkOk` holds. -/
 theorem safeIn_fk {P : Program} {fk : GFK} (h : fkOk false P fk = true) : SafeIn (fkSafe fk) P := by
@@ -220,7 +233,7 @@ theorem safeIn_fk {P : Program} {fk : GFK} (h : fkOk false P fk = true) : SafeIn
     · refine .inr ?_
       simp only [fkSafe, Option.isSome_iff_exists] at hf
       obtain ⟨⟨ks, k, d⟩, hl⟩ := hf
-      have := List.all_eq_true.mp h _ (List.mem_of_lookup hl)
+      have := List.all_eq_true.mp h _ (tk_mem_of_lookup hl)
       simp only at this
       split at this
       · next hb =>
@@ -233,6 +246,16 @@ theorem safeIn_fk {P : Program} {fk : GFK} (h : fkOk false P fk = true) : SafeIn
   · obtain ⟨⟩ := i; rfl
   · obtain ⟨⟩ := c; rfl
 
+theorem tk_lookup_zip_none {β : Type} : ∀ {xs : List Id} {ys : List β} {x : Id}, x ∉ xs →
+    (xs.zip ys).lookup x = none
+  | [], _, _, _ => rfl
+  | _ :: _, [], _, _ => rfl
+  | y :: xs, k :: ys, x, h => by
+    simp only [List.zip_cons_cons, List.lookup_cons]
+    have : (x == y) = false := by
+      simp only [beq_eq_false_iff_ne]; exact fun e => h (e ▸ List.mem_cons_self)
+    rw [this]; exact tk_lookup_zip_none fun hm => h (List.mem_cons_of_mem _ hm)
+
 /-- A closure of a body of the fragment, in an environment of values of the kinds of the variables
 that are not parameters, assumes nothing. -/
 theorem noAsmV_tk {P : Program} {fk : GFK} (hfk : fkOk false P fk = true) {Γ : List (Id × SK)}
@@ -242,15 +265,10 @@ theorem noAsmV_tk {P : Program} {fk : GFK} (hfk : fkOk false P fk = true) {Γ : 
   obtain ⟨tys, bs⟩ := e
   have hle := le_safeAll (safeIn_fk hfk)
   have hf : noAsmFree (fkSafe fk) b (param_ids ps) bs = true := by
-    refine (noAsmFree_iff b _ bs).2 fun x v hx hs hl => ?_
+    refine (Inox.Joined.noAsmFree_iff b _ bs).2 fun x v hx hs hl => ?_
     have hm := tk_free x hb hx
-    have hn : ((param_ids ps).zip ks).lookup x = none := by
-      rw [List.lookup_eq_none_iff]
-      intro p hp hpx
-      have := (List.of_mem_zip hp).1
-      simp only [beq_iff_eq] at hpx
-      subst hpx
-      exact absurd (Inox.Canon.mem_id_iff.mpr this) (by simp [hs])
+    have hn : ((param_ids ps).zip ks).lookup x = none :=
+      tk_lookup_zip_none fun hm => by simp [Inox.Canon.mem_id_iff.mpr hm] at hs
     rw [List.lookup_append, hn, Option.none_or] at hm
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hm
     obtain ⟨w, hw, hkw⟩ := hΓ x k hk

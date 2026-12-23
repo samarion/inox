@@ -137,7 +137,7 @@ theorem NAE.bind {e b : Expr} {bs : List Binding} (h : NAE S e bs) (y : Id) {w :
   · cases hl; exact hw
   · exact h x v (hs x hx (by assumption)) hl
 
-theorem lookup_append : ∀ (bs : List Binding) (vars : List Binding) (x : Id),
+theorem lookup_append_na : ∀ (bs : List Binding) (vars : List Binding) (x : Id),
     lookup_var (append_env bs vars) x =
       match lookup_var bs x with
       | .Ok v => .Ok v
@@ -147,7 +147,7 @@ theorem lookup_append : ∀ (bs : List Binding) (vars : List Binding) (x : Id),
     rw [append_env, lookup_var, lookup_var]
     split
     · rfl
-    · exact lookup_append bs vars x
+    · exact lookup_append_na bs vars x
 
 theorem bind_all_stuck : ∀ {ids : List Id} {xs : List Value} {bs : List Binding} {x : Id},
     bind_all ids xs = .Ok bs → lookup_var bs x = .Stuck → mem_id x ids = false
@@ -196,7 +196,7 @@ theorem clo_body {ps : List Param} {b : Expr} {tys : List TypeBinding} {vars : L
   rcases hf with hi | ⟨hb, hfree⟩
   · exact ⟨inert_noAsm hi, fun x _ hx' _ => by simp [inert_occurs hi x] at hx'⟩
   · refine ⟨hb, fun x v hxb hl => ?_⟩
-    rw [lookup_append] at hl
+    rw [lookup_append_na] at hl
     split at hl
     · rename_i w hw
       cases hl
@@ -298,7 +298,7 @@ theorem noAsmE_mem : ∀ {es : List ExprPair} {a b : Expr}, noAsmE S es = true �
     · cases he; exact ⟨h.1.1, h.1.2⟩
     · exact noAsmE_mem h.2 hm
 
-theorem lookup_fun_mem : ∀ {fs : List FunDef} {f g' : Id} {tps ps : List Id} {pts : List Ty}
+theorem lookup_fun_mem_na : ∀ {fs : List FunDef} {f g' : Id} {tps ps : List Id} {pts : List Ty}
     {r : Ty} {b : Expr}, lookup_fun fs f = .Ok (.FunDef g' tps ps pts r b) →
       g' = f ∧ FunDef.FunDef g' tps ps pts r b ∈ fs
   | [], _, _, _, _, _, _, _, h => by simp [lookup_fun] at h
@@ -306,7 +306,7 @@ theorem lookup_fun_mem : ∀ {fs : List FunDef} {f g' : Id} {tps ps : List Id} {
     simp only [lookup_fun] at h
     split at h
     · rename_i hfa; cases h; exact ⟨hfa.symm, List.mem_cons_self⟩
-    · exact (lookup_fun_mem h).imp_right (List.mem_cons_of_mem _)
+    · exact (lookup_fun_mem_na h).imp_right (List.mem_cons_of_mem _)
 
 theorem lookup_interpretation_mem_na : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
     {a : Id} {us : List Ty} {ps : List Id} {b : Expr},
@@ -319,21 +319,21 @@ theorem lookup_interpretation_mem_na : ∀ {is : List Interpretation} {f : Id} {
     · rename_i hfa; cases h; exact ⟨hfa.1.symm, List.mem_cons_self⟩
     · exact (lookup_interpretation_mem_na h).imp_right (List.mem_cons_of_mem _)
 
-theorem lookup_ctor_mem : ∀ {cs : List Constructor} {c d s : Id} {fl : List Param},
+theorem lookup_ctor_mem_na : ∀ {cs : List Constructor} {c d s : Id} {fl : List Param},
     lookup_ctor cs c = .Ok (.Constructor d s fl) → d = c ∧ Constructor.Constructor d s fl ∈ cs
   | [], _, _, _, _, h => by simp [lookup_ctor] at h
   | .Constructor _ _ _ :: rest, c, _, _, _, h => by
     simp only [lookup_ctor] at h
     split at h
     · rename_i hfa; cases h; exact ⟨hfa.symm, List.mem_cons_self⟩
-    · exact (lookup_ctor_mem h).imp_right (List.mem_cons_of_mem _)
+    · exact (lookup_ctor_mem_na h).imp_right (List.mem_cons_of_mem _)
 
 theorem fun_noAsm {fs : List FunDef} {cs ss is eqs ft}
     (hP : SafeIn S (.Program fs cs ss is eqs ft)) {f : Id} (hS : S.fn f = true) {g' : Id}
     {tps : List Id} {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr}
     (h : lookup_fun fs f = .Ok (.FunDef g' tps ps pts r b)) : noAsm S b = true := by
   simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true] at hP
-  obtain ⟨rfl, hm⟩ := lookup_fun_mem h
+  obtain ⟨rfl, hm⟩ := lookup_fun_mem_na h
   have := hP.1.1 _ hm
   simp only [hS, Bool.not_true, Bool.false_or, h] at this
   exact this
@@ -353,7 +353,7 @@ theorem inv_safe {fs : List FunDef} {cs ss is eqs ft}
     {i : Id} {eq' : Option Id} (hs : lookup_sort ss s = .Ok (.Sort s' tps (some i) eq')) :
     S.fn i = true := by
   simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true] at hP
-  obtain ⟨rfl, hm⟩ := lookup_ctor_mem h
+  obtain ⟨rfl, hm⟩ := lookup_ctor_mem_na h
   have := hP.2 _ hm
   simp only [hS, Bool.not_true, Bool.false_or, h] at this
   unfold Semantics.invOk at this
@@ -368,7 +368,7 @@ theorem nth_mem : ∀ {vs : List Value} {i : Int} {v : Value}, nth vs i = .Ok v 
     · cases h; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (nth_mem h)
 
-theorem select_field_mem : ∀ {fs : List Param} {vs : List Value} {sel : Id} {v : Value},
+theorem select_field_mem_na : ∀ {fs : List Param} {vs : List Value} {sel : Id} {v : Value},
     select_field fs vs sel = .Ok v → v ∈ vs
   | [], _, _, _, h => by simp [select_field] at h
   | .Param _ _ :: _, [], _, _, h => by simp [select_field] at h
@@ -376,7 +376,7 @@ theorem select_field_mem : ∀ {fs : List Param} {vs : List Value} {sel : Id} {v
     rw [select_field] at h
     split at h
     · cases h; exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (select_field_mem h)
+    · exact List.mem_cons_of_mem _ (select_field_mem_na h)
 
 theorem na_set_with {s : Value} (hs : noAsmV S s = true) {ys : List Value}
     (hy : ∀ y ∈ ys, noAsmV S y = true) : noAsmV S (set_with s ys) = true := by
@@ -408,7 +408,7 @@ theorem env_vars_bind (env : Env) (y : Id) (w : Value) :
 section
 variable {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} {n : Int} {env : Env}
 
-theorem eval_set_with_ok {e : Expr} {v : Value} (h : eval_set_with O qa P g n env e = .Ok v) :
+theorem eval_set_with_ok_na {e : Expr} {v : Value} (h : eval_set_with O qa P g n env e = .Ok v) :
     eval_with O qa P g n env e = .Ok v := by
   rw [eval_set_with] at h
   split at h
@@ -689,7 +689,7 @@ theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm S e = t
               obtain ⟨_, _, fields⟩ := k
               dsimp only at hv
               simp only [noAsmV] at hw'
-              exact noAsmVs_iff.1 hw' _ (select_field_mem hv)
+              exact noAsmVs_iff.1 hw' _ (select_field_mem_na hv)
             all_goals cases hv
         · cases hv
       all_goals cases hv
@@ -723,7 +723,7 @@ theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm S e = t
       casesm* _ ∧ _
       split at hv
       · rename_i u hu
-        have hs := IH a (by omega) ‹_› u (eval_set_with_ok hu)
+        have hs := IH a (by omega) ‹_› u (eval_set_with_ok_na hu)
         split at hv
         · rename_i w hw
           split at hv
@@ -737,10 +737,10 @@ theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm S e = t
       casesm* _ ∧ _
       split at hv
       · rename_i u hu
-        have hs := IH a (by omega) ‹_› u (eval_set_with_ok hu)
+        have hs := IH a (by omega) ‹_› u (eval_set_with_ok_na hu)
         split at hv
         · rename_i w hw
-          have ht := IH b (by omega) ‹_› w (eval_set_with_ok hw)
+          have ht := IH b (by omega) ‹_› w (eval_set_with_ok_na hw)
           split at hv
           · rename_i ys hys
             cases hv
@@ -752,7 +752,7 @@ theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm S e = t
       casesm* _ ∧ _
       split at hv
       · rename_i u hu
-        have hs := IH a (by omega) ‹_› u (eval_set_with_ok hu)
+        have hs := IH a (by omega) ‹_› u (eval_set_with_ok_na hu)
         split at hv
         · split at hv
           · rename_i ys hys
@@ -864,7 +864,7 @@ theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm S e = t
       casesm* _ ∧ _
       split at hv
       · rename_i u hu
-        have hks := IH a (by omega) ‹_› u (eval_set_with_ok hu)
+        have hks := IH a (by omega) ‹_› u (eval_set_with_ok_na hu)
         split at hv
         · rename_i m1 hm1
           have h1 := IH b (by omega) ‹_› m1 hm1

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Applications
 import Inox.Joined.PerType
+import Inox.Joined.AdmitsSameOf
 
 /-!
 # The checks of the classes by results
@@ -24,7 +25,7 @@ theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} (
     · refine (has_type_told (T := T) hO hTW (by simp only [Told, toldTy, hT, Bool.true_or]) E v).trans ⟨val_fo (sh_fo hT), And.left⟩
     · exact (has_type_iff_per hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
         ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => h⟩, fun h => h.2 on⟩
-  adm _ := admitsSame_of hTW.admits
+  adm _ := admitsSame_of_typingWF hTW
 
 /-- The types of the function values that the link reads are ones whose values the semantics tells,
 and that the relation of the classes speaks of, as the types of the variables that lambdas capture,

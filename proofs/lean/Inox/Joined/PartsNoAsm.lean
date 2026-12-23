@@ -5,7 +5,7 @@ import Inox.Joined.NoAsm
 /-!
 # Parts without propositions assume nothing
 
-An expression of parts without propositions, whose calls and constructions are of safe names and
+An expression of parts without propositions, whose calls and constructions are of safe names, without uninterpreted calls, and
 whose lambdas have safe bodies, is of `noAsm` (`partsOk_noAsm`).
 -/
 
@@ -26,16 +26,16 @@ local elab "split_hyps" : tactic => do
 
 section
 variable {Q : Parts} {tc : List (Id × Ty) → Expr → Option Ty} {S : Safe}
-  (hp : Q.prop = false) (hc : ∀ g, Q.call g = true → S.fn g = true ∧ S.it g = true)
+  (hp : Q.prop = false) (hu : Q.unint = false) (hc : ∀ g, Q.call g = true → S.fn g = true)
   (hct : ∀ c, Q.ctor c = true → S.ct c = true) (hl : ∀ Γ ps b, Q.lam Γ ps b = true → noAsm S b = true)
-include hp hc hct hl
+include hp hu hc hct hl
 
 theorem partsOk_noAsm_aux : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ, partsOk Q tc Γ e = true →
     noAsm S e = true
   | 0, _, h, _, _ => by omega
   | s + 1, e, hs, Γ, h => by
     have ih : ∀ a : Expr, sizeOf a < s → ∀ Γ, partsOk Q tc Γ a = true → noAsm S a = true :=
-      partsOk_noAsm_aux hp hc hct hl s
+      partsOk_noAsm_aux s
     have ihL : ∀ es : List Expr, sizeOf es < s → ∀ Γ, partsOkL Q tc Γ es = true →
         noAsmL S es = true := by
       intro es
@@ -68,17 +68,15 @@ theorem partsOk_noAsm_aux : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ, p
       · exact ih b (by omega) _ hb
       · exact ih b (by omega) _ hb
     all_goals simp at hs
-    all_goals simp only [partsOk, noAsm, hp, Bool.false_and, Bool.and_eq_true] at h ⊢
+    all_goals simp only [partsOk, noAsm, hp, hu, Bool.false_and, Bool.and_eq_true] at h ⊢
     all_goals split_hyps
     all_goals repeat' apply And.intro
     all_goals first
-      | rfl
       | (exfalso; simp_all; done)
       | exact ih _ (by omega) _ (by assumption)
       | exact ihL _ (by omega) _ (by assumption)
       | exact ihE _ (by omega) _ (by assumption)
-      | exact (hc _ (by assumption)).1
-      | exact (hc _ (by assumption)).2
+      | exact hc _ (by assumption)
       | exact hct _ (by assumption)
       | exact hl _ _ _ (by assumption)
 
@@ -86,7 +84,7 @@ theorem partsOk_noAsm_aux : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ, p
 nothing. -/
 theorem partsOk_noAsm {Γ : List (Id × Ty)} {e : Expr} (h : partsOk Q tc Γ e = true) :
     noAsm S e = true :=
-  partsOk_noAsm_aux hp hc hct hl _ e (Nat.lt_succ_self _) Γ h
+  partsOk_noAsm_aux hp hu hc hct hl _ e (Nat.lt_succ_self _) Γ h
 
 end
 

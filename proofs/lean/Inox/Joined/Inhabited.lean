@@ -213,7 +213,7 @@ def Inhab (O : Oracle) (P : Program) (T : Ty) (v : Value) : Prop :=
   TCV O P (erase T) v ∧ ∀ E, O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true
 
 /-- A constant function captures only its constant. -/
-theorem noAsmV_constV {S : Id → Bool} {Ts : List Ty} {v : Value} (h : noAsmV S v = true) :
+theorem noAsmV_constV {S : Safe} {Ts : List Ty} {v : Value} (h : noAsmV S v = true) :
     noAsmV S (constV Ts v) = true := by
   simp [constV, noAsmV, noAsm, noAsmFree, h]
 

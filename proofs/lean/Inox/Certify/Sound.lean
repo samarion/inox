@@ -7,6 +7,7 @@ import Inox.LamCloSound
 import Inox.BagInput.Sound
 import Inox.Intended
 import Inox.IntendedClass
+import Inox.Joined.NoAsmOracle
 
 /-!
 # The verdict is sound
@@ -355,6 +356,24 @@ theorem certifyTotal_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.
   let _ : ByResults := ⟨true⟩
   exact inputSolutionWhy_sound sound hty hO hEC hRsp hTW
     (fun on P hP ht => resultsOk_of_det hO (hTW P) on (hD P hP ht)) h hR
+
+/-- What the quantifiers of `certifyTotal_sound` range over: its hypotheses hold of the oracle
+`noAsmOracle`, which admits exactly the closures that assume nothing, those whose evaluation comes
+to no `PropAssume` and so reads no answers of the oracle, given the safe functions of the program
+(`noAsmV (safeAll P)`, in a program whose functions are total). Every oracle that the typings
+need admits these closures (`Oracle.TypingWF.admits`), and no oracle that admits all closures has
+determined types (`not_all_admits_typesDet`). So, where `certifyTotal` holds of a certificate,
+there are no interpretations of its uninterpreted functions and values of its variables, typed
+with the closures that assume nothing, that make its constraints hold. -/
+theorem certifyTotal_sound_noAsm (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
+    {certificate : Logos.Sexp} (h : certifyTotal certificate = true) {R : InputRead}
+    (hR : readInput certificate = .ok R) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped noAsmOracle { R with interps := is } →
+      ∀ vs, ¬ InputSolution noAsmOracle { R with interps := is } vs :=
+  certifyTotal_sound sound hty noAsmOracle_sound noAsmOracle_extCoherent noAsmOracle_respects
+    noAsmOracle_typingWF (fun P _ ht => noAsmOracle_typesDet (by
+      obtain ⟨_, _, _, _, _, ft⟩ := P
+      cases ft <;> simp_all [Joined.totalFns, progPartial])) h hR
 
 /-- Semantic version of `certify_sound`: where `certify` holds of a certificate, no values of
 its variables, of their types, make its decided constraints hold in its program (`DecidedSolution`,

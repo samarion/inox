@@ -23,7 +23,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Quotient Inox.QEquiv
 
 /-- The closures that the oracle admits in `P`: those of `AdmitNeed P`, at every type. -/
-def noAsmA (P : Program) (_ : Ty) (v : Value) : Bool :=
+noncomputable def noAsmA (P : Program) (_ : Ty) (v : Value) : Bool :=
   progPartial P || noAsmV (safeAll P) v
 
 theorem noAsmA_ev : ∀ P t v w, equiv_value v w = true → noAsmA P t v = noAsmA P t w :=

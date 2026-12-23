@@ -93,7 +93,7 @@ def DfltAdm (O : Oracle) (P : Program) : Prop :=
 
 mutual
 /-- Default expressions assume nothing and call no function. -/
-theorem dfltE_noAsm {E : List Id} (S : Id → Bool) : ∀ {T : Ty} {e : Expr}, dfltE E T = some e →
+theorem dfltE_noAsm {E : List Id} (S : Safe) : ∀ {T : Ty} {e : Expr}, dfltE E T = some e →
     noAsm S e = true
   | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .RealType, _, h
   | .StringType, _, h | .SetType _, _, h => by
@@ -115,7 +115,7 @@ theorem dfltE_noAsm {E : List Id} (S : Id → Bool) : ∀ {T : Ty} {e : Expr}, d
   | .TypeParameter _, _, h | .MapType _ _, _, h | .ADTType _ _, _, h | .PropType, _, h
   | .PiType _ _, _, h | .SigmaType _ _, _, h | .RefinementType _ _ _, _, h => by
     simp [dfltE] at h
-theorem dfltEs_noAsm {E : List Id} (S : Id → Bool) : ∀ {Ts : List Ty} {es : List Expr},
+theorem dfltEs_noAsm {E : List Id} (S : Safe) : ∀ {Ts : List Ty} {es : List Expr},
     dfltEs E Ts = some es → noAsmL S es = true
   | [], _, h => by simp only [dfltEs, Option.some.injEq] at h; subst h; rfl
   | T :: Ts, _, h => by
@@ -127,7 +127,7 @@ theorem dfltEs_noAsm {E : List Id} (S : Id → Bool) : ∀ {Ts : List Ty} {es : 
     · cases h
 end
 
-theorem noAsmFree_closed {S : Id → Bool} {e : Expr} (h : ∀ x, occurs_free x e = false) :
+theorem noAsmFree_closed {S : Safe} {e : Expr} (h : ∀ x, occurs_free x e = false) :
     ∀ (seen : List Id) (bs : List Binding), noAsmFree S e seen bs = true
   | _, [] => by simp [noAsmFree]
   | seen, .Binding y v :: bs => by simp [noAsmFree, h, noAsmFree_closed h (y :: seen) bs]
