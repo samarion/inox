@@ -93,11 +93,11 @@ noncomputable def K0 (C : Coverage) : EncCfg where
   fresh := freshOf
 
 /-- The types whose bags the encoder takes past those of the coverage: those that don't mention the
-datatype of the encoder (`noBag`), whose kind has neither functions nor propositions in it
-(`foKind`), and without type parameters (`closedTy`), so that type bindings don't change them. The
-rule of typing on the elements of bags (`bag_elem_type`) is to give the second. -/
+datatype of the encoder (`noBag`) and whose kind has neither functions nor propositions in it
+(`foKind`). The rule of typing on the elements of bags (`bag_elem_type`) gives the second
+(`foKind_eq_type`). -/
 noncomputable def okTy (C : Coverage) (u : Ty) : Bool :=
-  noBag C.names u && foKind (fun _ => true) (kindOf (K0 C) u) && closedTy u
+  noBag C.names u && foKind (fun _ => true) (kindOf (K0 C) u)
 
 /-- Whether the encoder takes the bags of the elements of type `t` (`okTy` of its erasure). -/
 noncomputable def elemOkOf (C : Coverage) (t : Ty) : Bool := okTy C (erase t)
@@ -636,6 +636,19 @@ def fnKindIn (C : Coverage) (e : Ty × Kind) : Bool :=
   | some k => kindEq k e.2
   | none => false
 
+/-- The sorts with a custom equality of `ss` aren't sorts with type arguments of the coverage, so
+that the types with an equality have kinds without functions (`foKind_eq_type`). -/
+def eqSortsCheck (C : Coverage) (ss : List ADTSort) : Bool :=
+  C.sig.pctors.all fun e => !sort_has_equality ss e.2.1
+
+theorem eqSortsCheck_sound {C : Coverage} {ss : List ADTSort} (h : eqSortsCheck C ss = true) {s : Id}
+    (hs : sort_has_equality ss s = true) : genOf C s = false := by
+  simp only [genOf, List.any_eq_false, beq_iff_eq]
+  intro e he hes
+  have := List.all_eq_true.1 h e he
+  rw [hes, hs] at this
+  cases this
+
 /-- The definitions of the input `R0` are those of the signature of the coverage, with the kinds
 that `K_of C` gives their types, and so are the types of functions that quantifiers range over
 (`fit_of`). -/
@@ -643,7 +656,8 @@ def fitCheck (C : Coverage) (R0 : InputRead) : Bool :=
   C.sig.totalFns && C.sig.cmpArgs.isEmpty && R0.ctors.all (ctorFits C) &&
     C.sig.ctors.all (entryOk C R0.ctors R0.sorts false) &&
     C.sig.pctors.all (entryOk C R0.ctors R0.sorts true) && C.sig.invs.all (invIn C) &&
-    R0.funs.all (funFits C) && C.elems.all (elemKindIn C) && C.fnKinds.all (fnKindIn C)
+    R0.funs.all (funFits C) && C.elems.all (elemKindIn C) && C.fnKinds.all (fnKindIn C) &&
+    eqSortsCheck C R0.sorts
 
 /-! ## `Fit` from the check -/
 
@@ -820,7 +834,7 @@ theorem fit_of (N : Names) (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = 
     {gt : List Instance} (hgt : instances_ok R0.program gt gt = true) :
     Fit N (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitCheck, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at hf
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨htot, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hfun⟩, hek⟩, -⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨htot, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hfun⟩, hek⟩, -⟩, -⟩ := hf
   have hgen : ∀ s, (K_of C).gen s = genOf C s := fun _ => rfl
   refine
     { totalFns := by simpa [sigOf, CSig.sig] using htot

@@ -143,139 +143,6 @@ theorem noProps_param_types : ∀ {ps : List Param}, noPropPs ps = true → noPr
 
 end NoProp
 
-section BagEls
-variable (q : Ty → Bool)
-
-mutual
-/-- The elements of the bags in the type, at any depth, are of `q`. -/
-def bagEls : Ty → Bool
-  | .BagType t => q t && bagEls t
-  | .TupleType ts => bagElss ts
-  | .SetType t => bagEls t
-  | .MapType k v => bagEls k && bagEls v
-  | .FunctionType ts t => bagElss ts && bagEls t
-  | .ADTType _ ts => bagElss ts
-  | .RefinementType _ t _ => bagEls t
-  | .PiType ps t => bagElsPs ps && bagEls t
-  | .SigmaType ps t => bagElsPs ps && bagEls t
-  | _ => true
-def bagElss : List Ty → Bool
-  | [] => true
-  | t :: ts => bagEls t && bagElss ts
-def bagElsPs : List Param → Bool
-  | [] => true
-  | .Param _ t :: ps => bagEls t && bagElsPs ps
-end
-
-variable {q}
-
-theorem bagElss_append : ∀ {ts us : List Ty}, bagElss q ts = true → bagElss q us = true →
-    bagElss q (append_types ts us) = true
-  | [], _, _, h => by simpa [append_types] using h
-  | t :: ts, us, h, h' => by
-    simp only [bagElss, append_types, Bool.and_eq_true] at h ⊢
-    exact ⟨h.1, bagElss_append h.2 h'⟩
-
-mutual
-theorem bagEls_erase (hq : ∀ u, q u = true → q (erase u) = true) : ∀ t : Ty, bagEls q t = true → bagEls q (erase t) = true
-  | .BagType t, h => by
-    simp only [bagEls, erase, Bool.and_eq_true] at h ⊢; exact ⟨hq t h.1, bagEls_erase hq t h.2⟩
-  | .TupleType ts, h => by simp only [bagEls, erase] at h ⊢; exact bagElss_erase hq ts h
-  | .SetType t, h => by simp only [bagEls, erase] at h ⊢; exact bagEls_erase hq t h
-  | .MapType k v, h => by
-    simp only [bagEls, erase, Bool.and_eq_true] at h ⊢; exact ⟨bagEls_erase hq k h.1, bagEls_erase hq v h.2⟩
-  | .FunctionType ts t, h => by
-    simp only [bagEls, erase, Bool.and_eq_true] at h ⊢
-    exact ⟨bagElss_erase hq ts h.1, bagEls_erase hq t h.2⟩
-  | .ADTType s ts, h => by simp only [bagEls, erase] at h ⊢; exact bagElss_erase hq ts h
-  | .RefinementType y t p, h => by simp only [bagEls, erase] at h ⊢; exact bagEls_erase hq t h
-  | .PiType ps t, h => by
-    simp only [bagEls, erase, Bool.and_eq_true] at h ⊢
-    exact ⟨bagElsPs_erase hq ps h.1, bagEls_erase hq t h.2⟩
-  | .SigmaType ps t, h => by
-    simp only [bagEls, erase, Bool.and_eq_true] at h ⊢
-    exact bagElss_append (bagElsPs_erase hq ps h.1) (by simp [bagElss, bagEls_erase hq t h.2])
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
-  | .TypeParameter _, _ | .PropType, _ => by simp [bagEls, erase]
-theorem bagElss_erase (hq : ∀ u, q u = true → q (erase u) = true) : ∀ ts : List Ty, bagElss q ts = true → bagElss q (erase_all ts) = true
-  | [], _ => by simp [erase_all, bagElss]
-  | t :: ts, h => by
-    simp only [bagElss, erase_all, Bool.and_eq_true] at h ⊢
-    exact ⟨bagEls_erase hq t h.1, bagElss_erase hq ts h.2⟩
-theorem bagElsPs_erase (hq : ∀ u, q u = true → q (erase u) = true) : ∀ ps : List Param, bagElsPs q ps = true → bagElss q (erase_params ps) = true
-  | [], _ => by simp [erase_params, bagElss]
-  | .Param x t :: ps, h => by
-    simp only [bagElsPs, erase_params, bagElss, Bool.and_eq_true] at h ⊢
-    exact ⟨bagEls_erase hq t h.1, bagElsPs_erase hq ps h.2⟩
-end
-
-section
-variable {s : List Param}
-mutual
-theorem bagEls_subst (hq : ∀ u, q u = true → q (subst_type s u) = true) (h : ∀ x u, ctx_type s x = some u → bagEls q u = true) :
-    ∀ t : Ty, bagEls q t = true → bagEls q (subst_type s t) = true
-  | .TypeParameter x, _ => by
-    simp only [subst_type]
-    cases hx : ctx_type s x with
-    | none => rfl
-    | some u => exact h x u hx
-  | .TupleType ts, ht => by
-    simp only [subst_type, bagEls] at ht ⊢; exact bagElss_subst hq h ts ht
-  | .SetType u, ht => by simp only [subst_type, bagEls] at ht ⊢; exact bagEls_subst hq h u ht
-  | .BagType u, ht => by
-    simp only [subst_type, bagEls, Bool.and_eq_true] at ht ⊢
-    exact ⟨hq u ht.1, bagEls_subst hq h u ht.2⟩
-  | .MapType u w, ht => by
-    simp only [subst_type, bagEls, Bool.and_eq_true] at ht ⊢
-    exact ⟨bagEls_subst hq h u ht.1, bagEls_subst hq h w ht.2⟩
-  | .FunctionType ts u, ht => by
-    simp only [subst_type, bagEls, Bool.and_eq_true] at ht ⊢
-    exact ⟨bagElss_subst hq h ts ht.1, bagEls_subst hq h u ht.2⟩
-  | .ADTType srt ts, ht => by
-    simp only [subst_type, bagEls] at ht ⊢; exact bagElss_subst hq h ts ht
-  | .RefinementType _ u _, ht => by simp only [subst_type, bagEls] at ht ⊢; exact bagEls_subst hq h u ht
-  | .PiType ps u, ht => by
-    simp only [subst_type, bagEls, Bool.and_eq_true] at ht ⊢
-    exact ⟨bagElsPs_subst hq h ps ht.1, bagEls_subst hq h u ht.2⟩
-  | .SigmaType ps u, ht => by
-    simp only [subst_type, bagEls, Bool.and_eq_true] at ht ⊢
-    exact bagElss_append (bagElsPs_subst hq h ps ht.1) (by simp [bagElss, bagEls_subst hq h u ht.2])
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => by
-    simp [subst_type, bagEls]
-theorem bagElss_subst (hq : ∀ u, q u = true → q (subst_type s u) = true) (h : ∀ x u, ctx_type s x = some u → bagEls q u = true) :
-    ∀ ts : List Ty, bagElss q ts = true → bagElss q (subst_types s ts) = true
-  | [], _ => rfl
-  | t :: ts, ht => by
-    simp only [subst_types, bagElss, Bool.and_eq_true] at ht ⊢
-    exact ⟨bagEls_subst hq h t ht.1, bagElss_subst hq h ts ht.2⟩
-theorem bagElsPs_subst (hq : ∀ u, q u = true → q (subst_type s u) = true) (h : ∀ x u, ctx_type s x = some u → bagEls q u = true) :
-    ∀ ps : List Param, bagElsPs q ps = true → bagElss q (subst_params s ps) = true
-  | [], _ => rfl
-  | .Param _ t :: ps, ht => by
-    simp only [subst_params, bagElsPs, bagElss, Bool.and_eq_true] at ht ⊢
-    exact ⟨bagEls_subst hq h t ht.1, bagElsPs_subst hq h ps ht.2⟩
-end
-end
-
-theorem bagElss_mem : ∀ {ts : List Ty}, bagElss q ts = true → ∀ t ∈ ts, bagEls q t = true
-  | [], _, _, h => by cases h
-  | t :: ts, h, u, hu => by
-    simp only [bagElss, Bool.and_eq_true] at h
-    rcases List.mem_cons.1 hu with rfl | hu
-    · exact h.1
-    · exact bagElss_mem h.2 u hu
-
-theorem bagElss_param_types : ∀ {ps : List Param}, bagElsPs q ps = true →
-    bagElss q (param_types ps) = true
-  | [], _ => rfl
-  | .Param _ t :: ps, h => by
-    simp only [bagElsPs, param_types, bagElss, Bool.and_eq_true] at h ⊢
-    exact ⟨h.1, bagElss_param_types h.2⟩
-
-end BagEls
-
 section
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {K : EncCfg}
@@ -537,21 +404,16 @@ variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value →
 any depth. -/
 def NoBagProp (N : Names) (t : Ty) : Prop := noBag N t = true ∧ noProp t = true
 
-/-- The types of `annHooks_noBag` whose bags have elements of `q`. -/
-def NoBagPropQ (N : Names) (q : Ty → Bool) (t : Ty) : Prop := NoBagProp N t ∧ bagEls q t = true
-
 /-- `AnnHooks` at the types without the datatype of the encoder (`noBag`) and without propositions
 (`noProp`), where the fields of the constructors have neither, and the hooks of bags and closures
-hold. Propositions are left out: what a captured proposition is encoded to is not a matter of its
-check. -/
-theorem annHooks_noBag {q : Ty → Bool} (hqe : ∀ u, q u = true → q (erase u) = true)
-    (hqs : ∀ s u, q u = true → q (subst_type s u) = true)
+hold. Propositions are left out: a captured proposition is an arbitrary formula. -/
+theorem annHooks_noBag
     (hcs : ∀ c c' srt fields, lookup_ctor cs c = .Ok (.Constructor c' srt fields) →
-      noBagPs N fields = true ∧ noPropPs fields = true ∧ bagElsPs q fields = true)
-    (hbag : ∀ u t xs, NoBagProp N (.BagType u) → q u = true →
+      noBagPs N fields = true ∧ noPropPs fields = true)
+    (hbag : ∀ u t xs, NoBagProp N (.BagType u) →
       value_checks O (Pin fs cs ss is' eqv ft) gt L (.BagType u) (.BagV t xs) = true →
       K.elemOk u = true ∧ erase t = erase (T0 (K.bag (erase u))))
-    (hclo : ∀ ts u ps b tys vars, NoBagPropQ N q (.FunctionType ts u) →
+    (hclo : ∀ ts u ps b tys vars, NoBagProp N (.FunctionType ts u) →
       value_checks O (Pin fs cs ss is' eqv ft) gt L (.FunctionType ts u)
         (.ClosureV ps b (.Env tys vars)) = true →
       (pure_expr b = true → ∀ c, ctx_bound c vars = true →
@@ -564,13 +426,13 @@ theorem annHooks_noBag {q : Ty → Bool} (hqe : ∀ u, q u = true → q (erase u
               (.tuple (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps))))))) ∧
         LamEnc O N S T0 K (Pin fs cs ss is' eqv ft) gt L QL ps b tys ∧
         ∀ c x t, ctx_bound c vars = true → captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
-          occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → NoBagPropQ N q (erase t)) :
-    AnnHooks O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (NoBagPropQ N q) where
+          occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → NoBagProp N (erase t)) :
+    AnnHooks O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (NoBagProp N) where
   tuple ts h t ht := by
-    simp only [NoBagPropQ, NoBagProp, noBag, noProp, bagEls] at h
-    exact ⟨⟨noBags_mem h.1.1 t ht, noProps_mem h.1.2 t ht⟩, bagElss_mem h.2 t ht⟩
+    simp only [NoBagProp, noBag, noProp] at h
+    exact ⟨noBags_mem h.1 t ht, noProps_mem h.2 t ht⟩
   adt srt tps c fts h hft t ht := by
-    simp only [NoBagPropQ, NoBagProp, noBag, noProp, bagEls, Bool.and_eq_true] at h
+    simp only [NoBagProp, noBag, noProp, Bool.and_eq_true] at h
     unfold field_types at hft
     split at hft
     · rename_i fields hc
@@ -579,31 +441,25 @@ theorem annHooks_noBag {q : Ty → Bool} (hqe : ∀ u, q u = true → q (erase u
         split at hft
         · cases hft
           have hf := hcs _ _ _ _ hc
-          exact ⟨⟨noBags_mem (noBags_erase N _ (noBags_subst (fun x u hx => noBags_mem h.1.1.2 u
+          exact ⟨noBags_mem (noBags_erase N _ (noBags_subst (fun x u hx => noBags_mem h.1.2 u
             (ctx_type_zip_mem hx)) _ (noBags_param_types hf.1))) t ht,
-            noProps_mem (noProps_erase _ (noProps_subst (fun x u hx => noProps_mem h.1.2 u
-            (ctx_type_zip_mem hx)) _ (noProps_param_types hf.2.1))) t ht⟩,
-            bagElss_mem (bagElss_erase hqe _ (bagElss_subst (hqs _) (fun x u hx => bagElss_mem h.2 u
-            (ctx_type_zip_mem hx)) _ (bagElss_param_types hf.2.2))) t ht⟩
+            noProps_mem (noProps_erase _ (noProps_subst (fun x u hx => noProps_mem h.2 u
+            (ctx_type_zip_mem hx)) _ (noProps_param_types hf.2))) t ht⟩
         · cases hft
       · cases hft
     · cases hft
   adtEnc srt tps h := by
-    have h := h.1.1
+    have h := h.1
     simp only [noBag, Bool.and_eq_true] at h
     exact ⟨.inr (noBags_erase N _ h.2), fun _ => noBags_erase N _ h.2⟩
   set u h := by
-    simp only [NoBagPropQ, NoBagProp, noBag, noProp, bagEls] at h
-    exact ⟨h, .inr (noBag_erase N u h.1.1)⟩
-  bag u t xs h hc := by
-    simp only [NoBagPropQ, NoBagProp, noBag, noProp, bagEls, Bool.and_eq_true] at h
-    exact ⟨⟨h.1, h.2.2⟩, hbag u t xs (by simpa [NoBagProp, noBag, noProp] using h.1) h.2.1 hc⟩
+    simp only [NoBagProp, noBag, noProp] at h; exact ⟨h, .inr (noBag_erase N u h.1)⟩
+  bag u t xs h hc := ⟨by simpa only [NoBagProp, noBag, noProp] using h, hbag u t xs h hc⟩
   map k w h := by
-    simp only [NoBagPropQ, NoBagProp, noBag, noProp, bagEls, Bool.and_eq_true] at h
-    exact ⟨⟨⟨h.1.1.1, h.1.2.1⟩, h.2.1⟩, ⟨⟨h.1.1.2, h.1.2.2⟩, h.2.2⟩, .inr (noBag_erase N k h.1.1.1),
-      .inr (noBag_erase N w h.1.1.2)⟩
-  refine x u p h := by simpa only [NoBagPropQ, NoBagProp, noBag, noProp, bagEls] using h
-  prop e env h _ := by simp [NoBagPropQ, NoBagProp, noProp] at h
+    simp only [NoBagProp, noBag, noProp, Bool.and_eq_true] at h
+    exact ⟨⟨h.1.1, h.2.1⟩, ⟨h.1.2, h.2.2⟩, .inr (noBag_erase N k h.1.1), .inr (noBag_erase N w h.1.2)⟩
+  refine x u p h := by simpa only [NoBagProp, noBag, noProp] using h
+  prop e env h _ := by simp [NoBagProp, noProp] at h
   closure := hclo
 
 end

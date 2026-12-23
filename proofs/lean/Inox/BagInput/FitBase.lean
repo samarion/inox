@@ -255,7 +255,7 @@ theorem elemsAt_ge {i : Nat} (h : ¬ i < top C) :
   split
   · rename_i hok
     simp only [okTy, Bool.and_eq_true] at hok
-    exact ⟨erase_erase _, hok.1.1, by rw [kindOf_K]; exact hok.1.2⟩
+    exact ⟨erase_erase _, hok.1, by rw [kindOf_K]; exact hok.2⟩
   · exact ⟨rfl, rfl, rfl⟩
 
 theorem sigOf_elemKind_lt {i : Nat} (h : i < top C) : (sigOf C).elemKind i = C.sig.sig.elemKind i := by
