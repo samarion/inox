@@ -1342,7 +1342,10 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
             have ea := ihc a ha
             have eb := ihc b hb
             simp only [kindOf] at em ea eb ⊢
-            exact .mapMerge hS em ea eb
+            exact .mapMerge hS (by simp [mergeTys, ha])
+              (fun O hO T0 tys tys' hT => by
+                simpa [mergeTys, ha] using hF.mergeTys (by simp [hK]) _ _ O hO T0 tys tys' hT)
+              em ea eb
           · cases hT
   | UninterpretedCall _ _ _ => simp [type_of] at hT
   | Error => simp [type_of] at hT

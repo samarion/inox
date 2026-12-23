@@ -61,7 +61,8 @@ theorem tysAt_empty {O O' : Oracle} (hO : O.Sound) (hO' : O'.Sound) {N : Inox.Ba
 /-- The oracle `fnOracle` admits the encodings of the functions of the input at each type of functions
 of the coverage, and no others, where the checks hold. -/
 theorem fnKinds_admits (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
+    (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
+    (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {S : CSig} (hS : S.sig = sigOf C)
     {Te : Types} (hTy : TysAt O C.names (TeOf Te) (elemsAt C) [] [])
     (hk : fnKindsAdmitCheck C S Te = true) :
@@ -69,8 +70,8 @@ theorem fnKinds_admits (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok 
       (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) t k := by
   have hO1 : (fnOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (fnOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
-  obtain ⟨hp, hbl, hfs, hfa, -, hki⟩ := sigOfCheck_sound hc
-  have hB := coverCheck_base_sigOf hO1 hT1 hok h hp hbl hfs hfa
+  obtain ⟨-, -, -, -, -, hki⟩ := sigOfCheck_sound hc
+  obtain ⟨-, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
   intro t k hm
   have hk1 := List.all_eq_true.1 hk _ hm
   simp only [Bool.and_eq_true] at hk1
@@ -107,9 +108,9 @@ theorem argTy_ib {S : Sig} {N : Inox.Bags.Names} {Te : Nat → Ty → Prop} :
 
 /-- The types of the elements of the coverage are those of `elemsAt C`, where the checks hold. -/
 theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hc : sigOfCheck C = true) : TysAt O C.names (TeOf C.elems) (elemsAt C) [] [] := by
+    (hi : Re.interps = mergeInterps C.plain.sig Re) (hc : sigOfCheck C = true) : TysAt O C.names (TeOf C.elems) (elemsAt C) [] [] := by
   obtain ⟨hp, -, -, -, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h
+  obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
   have h0 := h
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h0
@@ -121,7 +122,8 @@ theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
 /-- Functions that relate at `sigOf C` correspond for `fnOracle` in both directions, where the checks
 hold and the functions of the signature are total. -/
 theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
+    (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
+    (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) {Ls : List LambdaEntry} (ht : (sigOf C).totalFns = true) :
     ∀ ks k f f', Rel (fnOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re)
         (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) (.fn ks k) f f' →
@@ -137,15 +139,9 @@ theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok :
   have hs1 : SameRest O (fnOracle O C R0 Re Ls) := encOracle_same hO
   have hrel : relAt O C R0 Re = relAt (fnOracle O C R0 Re Ls) C R0 Re := elems_oracle hs1
   have hveq : veq O R0.program = veq (fnOracle O C R0 Re Ls) R0.program := veq_oracle hs1
-  obtain ⟨hp, hbl, hfs, hfa, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨hF, -, -⟩ := coverCheck_base hO1 hT1 hok h
-  have hB := coverCheck_base_sigOf hO1 hT1 hok h hp hbl hfs hfa
-  have hu : C.sig.unint = [] := by
-    have h0 := h
-    simp only [coverCheck, programsCheck, funsCheck, Bool.and_eq_true, List.isEmpty_iff] at h0
-    simpa [Coverage.plain, CSig.noPreds] using h0.1.1.1.1.1.1.1.1.1.1.2.2.1.2
-  have hFn := funs_sigOf (O := fnOracle O C R0 Re Ls) (T0 := elemsAt C) hfs hfa hu
-    (Coverage.funs hok hF).2.2.2
+  obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨hF, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
+  have hFn := funs_sigOf (O := fnOracle O C R0 Re Ls) hfa (Coverage.funs hok hF)
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   have hsame : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
@@ -173,7 +169,8 @@ theorem fnsCheck_sound {C : Coverage} {S : CSig} {g : List (Id × Kind) → Expr
 and a solution of the encoded input under it**, where the checks hold. -/
 theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hE : O.ExtCoherent) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
+    (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
+    (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain)
@@ -195,10 +192,10 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hsame : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   refine ⟨fnOracle O C R0 Re Ls, encOracle_sound hO hTW hR hne, encOracle_answered hO hTW hR hne,
-    encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, solution_fns hO hTW hR hok h hc hne htot hf he hs⟩
-  exact encOracle_admitsLams hO hTW hR hne hsame (fns_applyBack hO hTW hR hok h hc hne htot ht) hS hcl (fnKindsIbCheck_sound hG)
-    (fnKinds_admits hO hTW hR hok h hc hne hf hS (tysAt_cover hO hTW hok h hc) hk)
-    (tysAt_cover hO hTW hok h hc)
+    encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, solution_fns hO hTW hR hok h hi hc hne htot hf he hs⟩
+  exact encOracle_admitsLams hO hTW hR hne hsame (fns_applyBack hO hTW hR hok h hi hc hne htot ht) hS hcl (fnKindsIbCheck_sound hG)
+    (fnKinds_admits hO hTW hR hok h hi hc hne hf hS (tysAt_cover hO hTW hok h hi hc) hk)
+    (tysAt_cover hO hTW hok h hi hc)
     (fun ts hts _ => argTy_ib ts hts) hin
     fun _ _ _ _ _ _ _ => hTWF.admits _ _
 

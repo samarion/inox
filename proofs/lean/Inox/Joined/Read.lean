@@ -4992,7 +4992,8 @@ def encodedInput (certificate : Sexp) : Sexp :=
     let sdefs := sectionOf certificate "source-definitions"
     let ssyms := (sectionOf certificate "source-symbols").filter fun
       | .expr (_ :: .atom k :: _) =>
-        k == "sort" || k == "constructor" || k == "selector" || k == "function" || k == "tester"
+        k == "sort" || k == "constructor" || k == "selector" || k == "function" || k == "tester" ||
+          k == "uninterpreted"
       | _ => false
     -- the bodies of the functions as the encoders make them, before their simplifications
     let bodies : List (String × Sexp) := (sectionOf certificate "input").filterMap fun
@@ -5008,6 +5009,15 @@ def encodedInput (certificate : Sexp) : Sexp :=
         else .expr [.atom d, .atom f, ps, r, b]
       | d => d
     let sdefs := sdefs.map withBody
+    -- the instances of the uninterpreted functions with type parameters at type arguments, which the
+    -- printer of the sources declares with the constants of their free variables, are not definitions
+    let instances : List String := (sectionOf certificate "source-symbols").filterMap fun
+      | .expr [.atom f, .atom "uninterpreted", _, .expr (_ :: _)] => some f
+      | _ => none
+    let sdefs := sdefs.filter fun
+      | .expr (.atom "declare-const" :: _) => false
+      | .expr (.atom "declare-fun" :: .atom f :: _) => !instances.contains f
+      | _ => true
     -- the definitions of one type parameter name it as the first datatype of one does, which
     -- renames a bound name only
     let tp0 : Option Sexp := sdefs.findSome? fun (d : Sexp) => match d with
