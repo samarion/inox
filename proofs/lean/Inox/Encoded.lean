@@ -901,9 +901,18 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
         (.ADT N.wrap [encTy N T] [.ADT N.node [encTy N T] [.IntegerLiteral 2, a'', b'']]) (.bag i) false
   | mult {cl : Bool} {Γ : Id → Option Kind} (i : Nat) {T : Ty} (hT : Te i T) {e e' b b' b'' : Expr} {k : Kind} (hk : BagKind S i k)
       (he : Encodes N S Te cl Γ e e' k false) (hb : Encodes N S Te cl Γ b b' (.bag i) false)
-      (ob : IsOperand N b' b'') :
+      (ob : IsOperand N b' b'') (hs : cl = true → Total S Γ e k) :
       Encodes N S Te cl Γ (.MultiplicityInBag e b) (.FunctionInvocation N.get [encTy N T] [b'', e'])
         .int false
+  /-- The multiplicity of an element in a bag, whose element the encoder binds first to `x`, so
+  that the encoding evaluates the element first, as the input does. The encoding of the bag doesn't
+  read `x`: it is of the context without it. -/
+  | multLet {cl : Bool} {Γ : Id → Option Kind} (i : Nat) {T : Ty} (hT : Te i T) {e e' b b' b'' : Expr}
+      {k : Kind} (hk : BagKind S i k) (he : Encodes N S Te cl Γ e e' k false) (x : Id)
+      (hb : Encodes N S Te cl (fun y => if y = x then none else Γ y) b b' (.bag i) false)
+      (ob : IsOperand N b' b'') :
+      Encodes N S Te cl Γ (.MultiplicityInBag e b)
+        (.Let x e' (.FunctionInvocation N.get [encTy N T] [b'', .Variable x])) .int false
   | tupleNil {cl : Bool} {Γ : Id → Option Kind} {u : Bool} :
       Encodes N S Te cl Γ (.Tuple []) (.Tuple []) (.tuple []) u
   | tupleCons {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {e e' : Expr} {es es' : List Expr} {k : Kind}
@@ -5081,7 +5090,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       · cases hv
     · cases hv
     · cases hv
-  | mult i hi hek _ _ ob ihe ihb =>
+  | mult i hi hek _ _ ob _ ihe ihb =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := (ihe hw).1
@@ -5104,6 +5113,46 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         cases hv
         refine ⟨_, max (max n1 n2) (d + 1), fun hu => by bnd hu, .int _, fun f hf => ?_⟩
         simp only [fevalA, feval_listA, operand_eval hB.wrap ob (e1 f (by omega)), e2 f (by omega)]
+        exact get_eval hO hB.names hB.bags hd f _ _ (by omega)
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | multLet i hi hek _ x _ ob ihe ihb =>
+    intro hw
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := (ihe hw).1
+    replace ihb := (ihb hw).1
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next ve he =>
+      split at hv
+      · next vb hb =>
+        obtain ⟨hb, _⟩ := eval_bag_ok hb
+        obtain ⟨ve', n2, bd2, hR2, e2⟩ := ihe env env' hT hΓ fuel hfn ve he
+        obtain ⟨vb', n1, bd1, hR1, e1⟩ := ihb env (env_bind env' x ve')
+          (by cases env'; exact hT)
+          (fun y k hy => by
+            by_cases hyx : y = x
+            · simp [hyx] at hy
+            · simp only [hyx, ite_false] at hy
+              obtain ⟨u, u', h1, h2, hRu⟩ := hΓ y k hy
+              cases env'
+              exact ⟨u, u', h1, by simpa [env_bind, env_vars, lookup_var, hyx] using h2, hRu⟩)
+          fuel hfn vb hb
+        cases hR1 with
+        | bag _ t xs c args hxs henc hc =>
+        have hr := rel_bagKind hB.toBaseCore hek hR2
+        have hk : Dom (R i) ve := ⟨_, hr⟩
+        obtain ⟨d, hd⟩ := henc.2 _ _ hr
+        simp only [bag_entries, bag_get_eq hO (hB.keyS i) hxs hk] at hv
+        cases hv
+        refine ⟨_, max (max n1 n2) (d + 1), fun hu => by bnd hu, .int _, fun f hf => ?_⟩
+        have hx : fevalA A' noGraph O P f (env_bind env' x ve') (.Variable x) = .Ok ve' := by
+          cases env'; simp [fevalA, env_bind, env_vars, lookup_var]
+        simp only [fevalA, feval_listA, e2 f (by omega),
+          operand_eval hB.wrap ob (e1 f (by omega)), hx]
         exact get_eval hO hB.names hB.bags hd f _ _ (by omega)
       · cases hv
       · cases hv

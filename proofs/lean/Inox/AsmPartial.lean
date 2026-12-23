@@ -546,8 +546,8 @@ theorem forall_false_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Par
     rw [rhs_forall_holds_p hFt]
     intro vs hvs
     rw [hc _ (by simp [qtag])] at hvs
-    obtain ⟨vs', hd', hRv⟩ := P3.2.1 vs (detC_of_aux hP0 rfl hvs)
-    obtain ⟨bs', hbs', hv', ht'⟩ := h vs' (hP0.cons.2 _ _ hd')
+    obtain ⟨vs', hd', hRv⟩ := P3.2.1 vs (hP0.paramsT hEv.1 hk hvs)
+    obtain ⟨bs', hbs', hv', ht'⟩ := h vs' (hP0.cons.2 _ _ rfl hd')
     obtain ⟨bs, hbs⟩ := bind_len (param_ids ps) vs (by
       rw [← (paramsOk_ids hk).1, bind_all_len hbs', rel_tuple_len hRv])
     have hE' := used_alike hk hEv hRv hbs hbs'
@@ -564,9 +564,9 @@ theorem forall_false_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Par
     rw [rhs_forall_holds_p hFt]
     intro vs hvs
     rw [hc _ (by simp [qtag])] at hvs
-    have hd0 := detC_of_aux hP0 rfl hvs
+    have hd0 := hP0.paramsU hEv.1 hps hvs
     obtain ⟨vs', hd'⟩ := U.2.2.1
-    obtain ⟨bs', hbs', hv', ht'⟩ := h vs' (hP0.cons.2 _ _ hd')
+    obtain ⟨bs', hbs', hv', ht'⟩ := h vs' (hP0.cons.2 _ _ rfl hd')
     obtain ⟨bs, hbs⟩ := bind_len (param_ids ps) vs (by rw [param_ids_len, U.2.2.2.1 vs hd0])
     have hE' := unused_alike hEv hbs hbs'
     exact ⟨bs, hbs, inst_false hrhs hE hM hqa' hB hSo hF hasms hBk hb
@@ -605,7 +605,7 @@ theorem forall_true_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Part
     rw [rhs_forall_holds_p hFt] at hX hT
     rw [rhs_forall_holds_p hFt']
     intro vs' hvs'
-    obtain ⟨vs, hd0, hRv⟩ := P3.2.2 vs' (detC_of_cons hP1 (P3.1 vs') hvs')
+    obtain ⟨vs, hd0, hRv⟩ := P3.2.2 vs' (detC_of_cons hP1 rfl (P3.1 vs') hvs')
     have hq := hP1.aux rfl hd0
     obtain ⟨bs, hbs, hv, -⟩ := hX vs hq
     obtain ⟨bs2, hbs2, -, ht⟩ := hT vs (by rw [hc _ (by simp [qtag]) (by simp [qtag])]; exact hq)
@@ -626,7 +626,7 @@ theorem forall_true_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Part
     rw [rhs_forall_holds_p hFt] at hX hT
     rw [rhs_forall_holds_p hFt']
     intro vs' hvs'
-    have hd' := detC_of_cons hP1 (U.1 vs') hvs'
+    have hd' := detC_of_cons hP1 rfl (U.1 vs') hvs'
     obtain ⟨vs, hd0⟩ := U.2.1
     have hq := hP1.aux rfl hd0
     obtain ⟨bs, hbs, hv, -⟩ := hX vs hq
