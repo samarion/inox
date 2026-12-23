@@ -34,12 +34,14 @@ theorem vk_mmap_none {K : CMap} {A B : Option Ty} {k w : LK} {v v' : Value}
   refine vk_rep.mpr ⟨u, r, ?_⟩
   cases u <;> cases v' <;> exact h
 
-/-- A proposition is only of the kind of any value where it has a lowering. -/
+/-- A proposition is only of the kind of any value, or of the results of lemmas, where it has a
+lowering. -/
 theorem vk_prop_any {T : Id → List Ty → Option (Id × List LK)} {K : CMap} {k : LK}
     {p : Expr} {env : Env} {v' : Value} (h : Has T Cd k (.PropV p env))
-    (hR : VK K C k (.PropV p env) v' CT) : k = .any := by
+    (hR : VK K C k (.PropV p env) v' CT) : k = .any ∨ k = .truth := by
   cases h with
-  | any _ => rfl
+  | any _ => exact .inl rfl
+  | truth _ _ => exact .inr rfl
   | prim h => simp [IsPrim] at h
   | code _ => cases hR
   | fn _ => obtain ⟨_, _, h, _⟩ := hR; cases h
@@ -1576,10 +1578,11 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
     · obtain ⟨hk, v', hR, B', _, e⟩ :=
         h1 B env env' hΓ hTy fuel hfn _ (Inox.FMono.feval_propForm hp)
       obtain ⟨w, x, h, -⟩ := toSigned_inv (e _ (Int.le_refl _))
-      have hk' := vk_prop_any hk hR
-      cases hk'
-      obtain ⟨p', env0, rfl⟩ := any_prop hR
-      cases h
+      rcases vk_prop_any hk hR with rfl | rfl
+      · obtain ⟨p', env0, rfl⟩ := any_prop hR
+        cases h
+      · obtain ⟨-, rfl⟩ := hR
+        cases h
     replace ih := ih.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨hk, v', r1, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
