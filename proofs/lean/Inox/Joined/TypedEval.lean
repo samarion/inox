@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Admissible
-import Inox.Joined.DeclaredErase
+import Inox.DeclaredErase
 import Inox.Joined.FreeVars
 import Inox.QEquiv
 import Inox.MonoWith
@@ -414,10 +414,11 @@ theorem tcv_map {K V : Ty} {v : Value} (h : TCVA A P (.MapType K V) v) :
   let ⟨k, t, xs, d, h1, h2, h3, h4, _⟩ := tcva_map h
   ⟨k, t, xs, d, h1, h2, h3, h4⟩
 
-/-- What `A` asks holds of the data values that evaluation makes, of the empty collections, and of the
-results of each operation on collections of which it holds. -/
+/-- What `A` asks holds of the data values that evaluation makes, whose invariants it checks, of the
+empty collections, and of the results of each operation on collections of which it holds. -/
 class CollsOk (A : Ask) (O : Oracle) (P : Program) : Prop where
   adt : ∀ {s : Id} {tps : List Ty} {c : Id} {xs : List Value} {Fs : List Ty},
+    (∃ n E us, construct O P true n E c us xs = .Ok (.ADTV c tps xs)) →
     ctorTys (pCs P) (pSs P) s tps c = some Fs → TCVLA A P (erase_all Fs) xs →
     (sortEq (pSs P) s = true → EqEv P s tps Fs) → A (.ADTType s tps) (.ADTV c tps xs)
   setNil : ∀ T t, A (.SetType T) (.SetV t [])
@@ -1214,6 +1215,9 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
                   repeat' split at hv
                   all_goals first | (cases hv; done) | (cases hv; rfl)
               subst hval
+              have hmk : ∃ n E us, construct O P true n E c us xs =
+                  .Ok (.ADTV c (erase_all (O.resolve_all tys tps)) xs) := ⟨n, _, tps, hv⟩
+              rw [construct_tags hO hag tps, erase_all_erase_all] at hmk
               obtain ⟨Fs', hF', he⟩ := ctorTys_erase hF
               rw [erase]
               have heq : sortEq (pSs P) s0 = true → EqEv P s0 _ Fs' := fun hs => by
@@ -1222,7 +1226,7 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
                 exact (eqEv_erase he.symm).mp ⟨hce.resolve_left (by simp [hs]), GT, hGT, hc.1.1.2⟩
               rw [construct_tags hO hag tps, erase_all_erase_all]
               rw [erase_all_erase_all] at hF'
-              exact .adt (hA := ⟨CollsOk.adt O hF' (he ▸ hx) heq⟩) hF' (he ▸ hx) heq rfl
+              exact .adt (hA := ⟨CollsOk.adt hmk hF' (he ▸ hx) heq⟩) hF' (he ▸ hx) heq rfl
             all_goals cases hv
           · cases hok
         · cases hok
@@ -1602,10 +1606,17 @@ instance [EvalAdmits A P] : Takes A P (some (askLeaf A P rel)) where
     ⟨σ', hs, hag', fun _ hL => by cases hL; exact hT⟩
   tysOk := fun h _ hL => by cases hL; exact .inr h
 
-/-- Evaluation keeps the leaf relations of `TCVA A`. -/
-theorem askLeaf_keeps [EvalAdmits A P] {Ws : Oracle → Prop} {W : Oracle} (hW : Ws W)
-    (hO : ∀ O, Ws O → O.SoundRest ∧ CallMono O P ∧ CollsOk A O P) :
-    LeafKeeps Ws P (askLeaf A P rel) where
+/-- `A` asks nothing of data. -/
+class DataFree (A : Ask) : Prop where
+  data : ∀ s tps v, A (.ADTType s tps) v
+
+instance : DataFree (.none O) := ⟨fun _ _ _ => trivial⟩
+
+instance : DataFree (.admitted O P) := ⟨fun _ _ _ => trivial⟩
+
+/-- Evaluation keeps the leaf relations of `TCVA A`, where `A` asks nothing of data. -/
+theorem askLeaf_keeps [EvalAdmits A P] [DataFree A] {Ws : Oracle → Prop} (hO : ∀ O, Ws O →
+    O.SoundRest ∧ CallMono O P ∧ CollsOk A O P) : LeafKeeps Ws P (askLeaf A P rel) where
   eval := fun {_} hW {_ _ _ _ _ _ _ _ _} hGT hok hQ hG hB hag hT hv =>
     have := (hO _ hW).2.2
     tcva_eval (hO _ hW).1 (hO _ hW).2.1 _ _ hGT _ _ _ _ _ _ hok (lamsOk_parts.2 hQ)
@@ -1625,11 +1636,7 @@ theorem askLeaf_keeps [EvalAdmits A P] {Ws : Oracle → Prop} {W : Oracle} (hW :
     cases hf.symm.trans hl
     exact .inr (tysOk_bind hlt htd hd)
   tys_interp := .inr tysOk_nil
-  adt := fun hF heq h =>
-    have := (hO _ hW).2.2
-    have h' := tcvla_iff.2 h
-    have : Asked _ := ⟨CollsOk.adt (O := W) hF h' heq⟩
-    .adt hF h' heq rfl
+  adt := fun hF heq h => .adt (hA := ⟨DataFree.data _ _ _⟩) hF (tcvla_iff.2 h) heq rfl
 
 end
 
@@ -1699,7 +1706,7 @@ instance : EvalAdmits (.none O) P where
   tys_clo := .inl fun _ _ => trivial
 
 instance {O' : Oracle} : CollsOk (.none O') O P where
-  adt _ _ _ := trivial
+  adt _ _ _ _ := trivial
   setNil _ _ := trivial
   setInsert _ _ _ _ := trivial
   setFilter _ _ _ := trivial

@@ -216,9 +216,9 @@ abbrev Pin (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (is' :
     (eqv : FunctionEquality) (ft : FunctionTypes) : Program := .Program fs cs ss is' eqv ft
 
 /-- The context in which `value_checks` checks the values that a closure of an entry `(ps, b, ctx)`
-of the lambdas captures: that of the entry, resolved in the closure's type bindings. -/
+of the lambdas captures: that of the entry, resolved in the closure's type bindings, without refinements. -/
 abbrev entryCtx (O : Oracle) (tys : List TypeBinding) (ctx : List Param) : List Param :=
-  zip_params (param_ids ctx) (subst_params (env_subst O tys) ctx)
+  zip_params (param_ids ctx) (erase_all (subst_params (env_subst O tys) ctx))
 
 /-- The type that the check gives the body `b` of a closure, with its parameters `ps` and the captured
 values at the types of `c`. -/
@@ -699,7 +699,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
         occurs_free x (.Lambda ps b) = true → ∃ t, ctx_type c x = some t := fun c hcv x v' hl hf => by
       obtain ⟨v, hv⟩ := lookup_encVarsBy_inv hl
       exact ctx_covers_lookup hcv hv hf
-    rcases hbr with ⟨⟨hp, htys⟩, c, ⟨⟨⟨hcb, hcv⟩, hd⟩, hct⟩, hty⟩ |
+    rcases hbr with ⟨⟨⟨hp, -⟩, htys⟩, c, ⟨⟨⟨hcb, hcv⟩, hd⟩, hct⟩, hty⟩ |
       ⟨ctx, ⟨⟨⟨hm, hdx⟩, hd⟩, ⟨hcb, hcv⟩, hct⟩, hty⟩
     · have htn : tys = [] := by cases tys <;> simp_all [no_type_bindings]
       have hcc : PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c :=

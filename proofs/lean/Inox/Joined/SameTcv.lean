@@ -163,7 +163,7 @@ theorem trq_sameLeaf {T : Ty} {a b : Value} (h : TRq (· = O) P (some (sameLeaf 
     TCW O P T a ∧ TCW O P T b :=
   trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.2.1.weak, h.2.2.1.weak⟩⟩
 
-variable [EvalAdmits A P] [CollsOk A O P] (hO : O.SoundRest) (hM : CallMono O P)
+variable [EvalAdmits A P] [DataFree A] [CollsOk A O P] (hO : O.SoundRest) (hM : CallMono O P)
   (hA : ApplyMono O P) (hS : SameUpto O P S)
 include hO hM hA hS
 
@@ -480,7 +480,7 @@ termination_by _ _ _ b => sizeOf b
 theorem sameLeaf_ok : LeafOk (· = O) P (some (sameLeaf A O P S)) := by
   rintro L hL
   cases hL
-  refine ⟨trivial, askLeaf_keeps (Ws := (· = O)) rfl (by rintro _ rfl; exact ⟨hO, hM, inferInstance⟩), ?_⟩
+  refine ⟨trivial, askLeaf_keeps (Ws := (· = O)) (by rintro _ rfl; exact ⟨hO, hM, inferInstance⟩), ?_⟩
   rintro Ts U b c hbc xs ys hxy hy W hW n r hr
   cases hW
   obtain ⟨hs, hb, hc, hG, hU⟩ := hbc

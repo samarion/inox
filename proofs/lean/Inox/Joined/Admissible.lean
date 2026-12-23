@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.DeclaredErase
+import Inox.DeclaredErase
 import Inox.Joined.EqElems
 import Inox.Joined.TypeOfBridge
 import Inox.Joined.LamTREval
@@ -321,10 +321,11 @@ theorem declared_ctx_lookup {ss : List ADTSort} {x : Id} {u : Ty} : ∀ {c : Lis
     · cases hx; exact h.1
     · exact declared_ctx_lookup h.2 (by rw [ctx_type_eq]; exact hx)
 
-/-- A declared context stays declared when declared types replace its type parameters. -/
+/-- A declared context stays declared when declared types replace its type parameters, and its
+refinements are erased. -/
 theorem declared_zip_subst {ss : List ADTSort} {c sub : List Param}
     (hc : declared_params ss c = true) (hs : declared_params ss sub = true) :
-    declared_params ss (zip_params (param_ids c) (subst_params sub c)) = true := by
+    declared_params ss (zip_params (param_ids c) (erase_all (subst_params sub c))) = true := by
   have hs' : ∀ x u, ctx_type sub x = some u → declared_type ss u = true :=
     fun _ _ h => declared_ctx_lookup hs h
   induction c with
@@ -332,8 +333,8 @@ theorem declared_zip_subst {ss : List ADTSort} {c sub : List Param}
   | cons p c ih =>
     obtain ⟨y, t⟩ := p
     simp only [declared_params, Bool.and_eq_true] at hc
-    simp only [param_ids, subst_params, zip_params, declared_params, Bool.and_eq_true]
-    exact ⟨declared_subst hs' t hc.1, ih hc.2⟩
+    simp only [param_ids, subst_params, erase_all, zip_params, declared_params, Bool.and_eq_true]
+    exact ⟨declared_erase ss _ (declared_subst hs' t hc.1), ih hc.2⟩
 
 open Classical in
 /-- A value that the semantics checks at `t`, with instances whose bodies type check, is a value of

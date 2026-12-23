@@ -262,7 +262,7 @@ theorem closed_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {L : List La
       rw [hts.1] at hq
       have hpt : erase_all (param_types ps) = ts := by
         rw [← hq, ← hpar, erase_all_erase_all]
-      rcases hc with ⟨⟨hpu, hn⟩, ctx, hc⟩ | ⟨ctx, hc⟩
+      rcases hc with ⟨⟨⟨hpu, -⟩, hn⟩, ctx, hc⟩ | ⟨ctx, hc⟩
       · cases tys2 with
         | cons _ _ => simp [no_type_bindings] at hn
         | nil => exact ⟨gt, hgt, hpt, pure_pair (declPair_env hO rfl) _ b (Nat.lt_succ_self _) _ _ _ h2 hpu,
