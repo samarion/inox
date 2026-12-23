@@ -57,20 +57,12 @@ def elemClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ys : List
         decide (__smtx_typeof c = .Bool) then some c else none
     | _ => none
 
-/-- The type is one of `valTyB`, or one of sets of such types, at any depth. -/
-def valSetB (D : List Data) (T : Ty) : Bool :=
-  (kind D T).isSome && noReal T
-where
-  noReal : Ty → Bool
-    | .SetType A => noReal A
-    | T => noRealB T
-
 /-- The calls among the terms `ts` of the functions `gs`, which hold of every value. -/
 def trueCalls (D : List Data) (S : List Sig) (gs : List Id) (ts : List SmtTerm) : List SmtTerm :=
-  if dataCheck D && realFreeB D then
+  if dataCheck D && Inox.TypedTerms.realFreeT D then
     ts.filter fun t => match t with
       | .Apply f a => S.any fun s => gs.contains s.name && !s.prop && match s.params with
-        | [(_, A)] => decide (f = ClassShape.head D s) && valSetB D A && decide (__smtx_typeof a = trT D A)
+        | [(_, A)] => decide (f = ClassShape.head D s) && valTyB D A && decide (__smtx_typeof a = trT D A)
         | _ => false
       | _ => false
   else []
@@ -114,7 +106,7 @@ def OwnSet (q : ClassSig) (M : SmtModel) (a : SmtTerm) : Prop :=
   ∃ B xs, HasV D (.SetV B xs) (.SetType (.ADTType q.d [])) ∧ (∀ x ∈ xs, ClassOf G O P q x x) ∧
     __smtx_model_eval M a = trV D (.SetV B xs)
 
-theorem ownSetB_sound (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFreeB D = true)
+theorem ownSetB_sound (hty : LogosTyping) (hD : dataCheck D = true) (hR : Inox.TypedTerms.realFreeT D = true)
     {q : ClassSig} (hv : valTyB D (.ADTType q.d []) = true) {Γ : List (Id × Ty)} {ys : List Id}
     {defs : List (SmtTerm × SmtTerm)} {M : SmtModel} (hw : model_wf M)
     (hys : ∀ y ∈ ys, Γ.lookup y = some (.SetType (.ADTType q.d [])) →
@@ -197,25 +189,6 @@ theorem elemClauses_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List I
     · cases hc
   · cases hc
 
-theorem noReal_sound : ∀ {T : Ty}, valSetB.noReal T = true → NoReal T
-  | .SetType A, h => by
-    unfold valSetB.noReal at h
-    simpa only [NoReal] using noReal_sound h
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
-  | .ADTType _ _, h | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h
-  | .SigmaType _ _, h | .PropType, h | .TupleType _, h | .MapType _ _, h | .BagType _, h =>
-    noRealB_sound (by simpa only [valSetB.noReal] using h)
-
-/-- A term of the sort of a type of `valSetB` has the value of one of the type. -/
-theorem val_of_typedSet (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFreeB D = true)
-    {T : Ty} (hT : valSetB D T = true) {M : SmtModel} (hw : model_wf M) {u : SmtTerm}
-    (hu : __smtx_typeof u = trT D T) : ∃ v, HasV D v T ∧ __smtx_model_eval M u = trV D v := by
-  simp only [valSetB, Bool.and_eq_true] at hT
-  have hF := fragTy_of_kind (foData_of_check hD) hT.1
-  obtain ⟨h1, h2⟩ := hty.1 M u hw (hu ▸ trT_ne (dataOk_of_check hD) hF)
-  exact typed_inv1 (dataOk_of_check hD) (realFree_of hR) hF (noReal_sound hT.2) (h1.trans hu) h2
-
 theorem trueCalls_hold (hty : LogosTyping) {gs : List Id} {ts : List SmtTerm} {M : SmtModel}
     (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M)
     (hgs : ∀ g ∈ gs, ∀ v, ∃ n, fcall G O P n g [] [] [v] = .Ok (.BoolV true)) :
@@ -235,7 +208,7 @@ theorem trueCalls_hold (hty : LogosTyping) {gs : List Id} {ts : List SmtTerm} {M
       · next x A hps =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
         obtain ⟨⟨rfl, hA⟩, ha⟩ := hc
-        obtain ⟨v, hv, hev⟩ := val_of_typedSet hty hD.1 hD.2 hA hw ha
+        obtain ⟨v, hv, hev⟩ := val_of_typed hty hD.1 hD.2 hA hw ha
         obtain ⟨n, hn⟩ := hgs _ hg v
         have h := (hC n).1 s hs hp [] [v] _ (by rw [hps]; exact .cons hv .nil) hn
         simp only [List.map_cons, List.map_nil, applyAll] at h
