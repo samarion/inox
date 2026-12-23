@@ -5,6 +5,7 @@ import Inox.Steps.Exact
 import Inox.Steps.Table
 import Inox.SameValues
 import Inox.Alpha
+import Inox.Joined.FreeVars
 
 /-!
 # Steps up to the values of closures
@@ -2021,9 +2022,35 @@ theorem appMode_cases {mc k m : Nat} (h : appMode mc k = some m) :
       · next h3 => cases h; exact .inr (.inr ⟨h3, rfl⟩)
       · cases h
 
+/-- The mode of an operation on numbers whose operands are related: their values are numbers, so
+that they are the same. -/
+def numMode (x y : Option Nat) : Option Nat :=
+  match x, y with
+  | some _, some _ => some 0
+  | _, _ => none
+
+theorem numMode_some {x y : Option Nat} {m : Nat} (h : numMode x y = some m) :
+    m = 0 ∧ (∃ ma, x = some ma) ∧ ∃ mb, y = some mb := by
+  unfold numMode at h
+  split at h
+  · cases h; exact ⟨rfl, ⟨_, rfl⟩, ⟨_, rfl⟩⟩
+  · cases h
+
 /-- The body of a call is what the step gives where its variables have the values that `σ`
 gives them, with the mode of the relation of the two values, `n` deep. -/
-def simC : Nat → List (Id × Expr × Nat) → Expr → Expr → Option Nat
+def idEntry (σ : List (Id × Expr × Nat)) (y : Id) : Bool :=
+  match σ.lookup y with
+  | some (.Variable z, 0) => z == y
+  | _ => false
+
+theorem idEntry_lookup {σ : List (Id × Expr × Nat)} {y : Id} (h : idEntry σ y = true) :
+    σ.lookup y = some (.Variable y, 0) := by
+  unfold idEntry at h
+  split at h
+  · next z hl => simp only [beq_iff_eq] at h; subst h; exact hl
+  · cases h
+
+def simC (st : Bool) : Nat → List (Id × Expr × Nat) → Expr → Expr → Option Nat
   | 0, _, _, _ => none
   | n + 1, σ, e, e' =>
     match leafEq σ e e' || litLeaf σ e e' with
@@ -2042,26 +2069,45 @@ def simC : Nat → List (Id × Expr × Nat) → Expr → Expr → Option Nat
             | _, _ => none
         | none => none
       | .Lambda ps b, .Lambda ps' b' =>
-        optWhen (ps.length == ps'.length && decide (param_ids ps').Nodup &&
-            freshIn (param_ids ps') σ)
-          ((simC n ((param_ids ps).zip ((param_ids ps').map fun y => (.Variable y, 0)) ++ σ)
-            b b').map fun _ => 2)
+        match st && Inox.Alpha.lamAlpha ps b ps' b' &&
+            (Inox.Joined.fvE (.Lambda ps b)).all (fun y => idEntry σ y) with
+        | true => some 1
+        | false =>
+          optWhen (ps.length == ps'.length && decide (param_ids ps').Nodup &&
+              freshIn (param_ids ps') σ)
+            ((simC st n ((param_ids ps).zip ((param_ids ps').map fun y => (.Variable y, 0)) ++ σ)
+              b b').map fun _ => 2)
       | .Application c es, .Application c' es' =>
         optWhen (es.length == es'.length)
-          ((simC n σ c c').bind fun mc =>
-            ((es.zip es').mapM (fun p => simC n σ p.1 p.2)).bind fun ms =>
+          ((simC st n σ c c').bind fun mc =>
+            ((es.zip es').mapM (fun p => simC st n σ p.1 p.2)).bind fun ms =>
               appMode mc (ms.foldr max 0))
       | .FunctionInvocation g [] es, .FunctionInvocation g' [] es' =>
         optWhen (g == g' && es.length == es'.length)
-          (((es.zip es').mapM (fun p => simC n σ p.1 p.2)).bind fun ms =>
+          (((es.zip es').mapM (fun p => simC st n σ p.1 p.2)).bind fun ms =>
             if ms.foldr max 0 ≤ 1 then some 1 else none)
       | .IfExpr c a b, _ =>
         match (msubst (eqPart σ) 100 c).bind (geval 100) with
-        | some (.BoolV bc) => simC n σ (if bc then a else b) e'
-        | _ => none
+        | some (.BoolV bc) => simC st n σ (if bc then a else b) e'
+        | _ =>
+          match e' with
+          | .IfExpr c' a' b' =>
+            (simC st n σ c c').bind fun mc => optWhen (mc == 0)
+              ((simC st n σ a a').bind fun ma => (simC st n σ b b').map fun mb => max ma mb)
+          | _ => none
       | .Let x a b, .Let y a' b' =>
         optWhen (freshIn [y] σ)
-          ((simC n σ a a').bind fun ma => simC n ((x, .Variable y, ma) :: σ) b b')
+          ((simC st n σ a a').bind fun ma => simC st n ((x, .Variable y, ma) :: σ) b b')
+      | .Plus a b, .Plus a' b' => numMode (simC st n σ a a') (simC st n σ b b')
+      | .Minus a b, .Minus a' b' => numMode (simC st n σ a a') (simC st n σ b b')
+      | .Times a b, .Times a' b' => numMode (simC st n σ a a') (simC st n σ b b')
+      | .Division a b, .Division a' b' => numMode (simC st n σ a a') (simC st n σ b b')
+      | .Remainder a b, .Remainder a' b' => numMode (simC st n σ a a') (simC st n σ b b')
+      | .Modulo a b, .Modulo a' b' => numMode (simC st n σ a a') (simC st n σ b b')
+      | .LessThan a b, .LessThan a' b' => numMode (simC st n σ a a') (simC st n σ b b')
+      | .GreaterThan a b, .GreaterThan a' b' => numMode (simC st n σ a a') (simC st n σ b b')
+      | .LessEquals a b, .LessEquals a' b' => numMode (simC st n σ a a') (simC st n σ b b')
+      | .GreaterEquals a b, .GreaterEquals a' b' => numMode (simC st n σ a a') (simC st n σ b b')
       | _, _ => none
 
 /-- `evaluate` of a call to a function, with any type parameters, to arguments that are variables,
@@ -2072,7 +2118,7 @@ def callSimCheck (fns : List FunDef) (t t' : Expr) : Bool :=
     match lookup_fun fns f with
     | .Ok (.FunDef _ _ params _ _ body) =>
       params.length == args.length && args.all stableArg &&
-        (simC 100 (params.zip (args.map fun a => (a, 0))) body t').isSome
+        (simC false 100 (params.zip (args.map fun a => (a, 0))) body t').isSome
     | _ => false
   | _ => false
 
@@ -2099,19 +2145,44 @@ theorem modeR_ext (hC : Inox.Quotient.CodeOk noGraph O P) (hNo : funEq P = false
     {v v' : Value} (h : ModeR O P m v v') : Ext O P false v v' :=
   modeR_lift hC hNo (m' := m + 2) (by omega) h
 
-/-- The relation of the values of the variables of `σ` and of their expressions, at any fuel. -/
+/-- The relation of the values of the variables of `σ` and of their expressions, at any fuel:
+the same results for the mode `0`, and related values where the variable has one. -/
 def SRel (O : Oracle) (P : Program) (σ : List (Id × Expr × Nat)) (E1 E2 : Env) : Prop :=
-  ∀ y w m, σ.lookup y = some (w, m) → ∀ fuel, ∃ u,
-    feval noGraph O P fuel E1 (.Variable y) = .Ok u ∧
-    ∃ u', feval noGraph O P fuel E2 w = .Ok u' ∧ ModeR O P m u u'
+  ∀ y w m, σ.lookup y = some (w, m) → ∀ fuel,
+    (m = 0 → feval noGraph O P fuel E1 (.Variable y) = feval noGraph O P fuel E2 w) ∧
+    ∀ u, feval noGraph O P fuel E1 (.Variable y) = .Ok u →
+      ∃ u', feval noGraph O P fuel E2 w = .Ok u' ∧ ModeR O P m u u'
+
+/-- An entry of `SRel` of a variable that has the value `u` at any fuel. -/
+theorem srel_entry {E1 E2 : Env} {y : Id} {w : Expr} {m : Nat} {u : Value}
+    (h1 : ∀ fuel, feval noGraph O P fuel E1 (.Variable y) = .Ok u)
+    (h2 : ∀ fuel, ∃ u', feval noGraph O P fuel E2 w = .Ok u' ∧ ModeR O P m u u') (fuel : Int) :
+    (m = 0 → feval noGraph O P fuel E1 (.Variable y) = feval noGraph O P fuel E2 w) ∧
+    ∀ u0, feval noGraph O P fuel E1 (.Variable y) = .Ok u0 →
+      ∃ u', feval noGraph O P fuel E2 w = .Ok u' ∧ ModeR O P m u0 u' := by
+  obtain ⟨u', hu', hr⟩ := h2 fuel
+  refine ⟨fun hm => ?_, fun u0 hu0 => ?_⟩
+  · subst hm; simp only [ModeR] at hr; rw [h1, hu', hr]
+  · rw [h1] at hu0; cases hu0; exact ⟨u', hu', hr⟩
+
+/-- An entry of `SRel` carried to environments where the variable and its expression have the
+same results. -/
+theorem srel_transport {E1 E2 F1 F2 : Env} {y : Id} {w : Expr} {m : Nat} {fuel : Int}
+    (e1 : feval noGraph O P fuel F1 (.Variable y) = feval noGraph O P fuel E1 (.Variable y))
+    (e2 : feval noGraph O P fuel F2 w = feval noGraph O P fuel E2 w)
+    (h : (m = 0 → feval noGraph O P fuel E1 (.Variable y) = feval noGraph O P fuel E2 w) ∧
+      ∀ u, feval noGraph O P fuel E1 (.Variable y) = .Ok u →
+        ∃ u', feval noGraph O P fuel E2 w = .Ok u' ∧ ModeR O P m u u') :
+    (m = 0 → feval noGraph O P fuel F1 (.Variable y) = feval noGraph O P fuel F2 w) ∧
+    ∀ u, feval noGraph O P fuel F1 (.Variable y) = .Ok u →
+      ∃ u', feval noGraph O P fuel F2 w = .Ok u' ∧ ModeR O P m u u' := by
+  rw [e1, e2]; exact h
 
 theorem srel_eq {σ : List (Id × Expr × Nat)} {E1 E2 : Env} (h : SRel O P σ E1 E2) (fuel : Int) :
     ∀ y w, (eqPart σ).lookup y = some w →
       feval noGraph O P fuel E1 (.Variable y) = feval noGraph O P fuel E2 w := by
   intro y w hy
-  obtain ⟨u, hu, u', hu', he⟩ := h y w 0 (eqPart_lookup σ hy) fuel
-  simp only [ModeR] at he
-  rw [hu, hu', he]
+  exact (h y w 0 (eqPart_lookup σ hy) fuel).1 rfl
 
 /-- A related closure gives related results. -/
 theorem ext_fapply {S : Bool} {f f' : Value} {fuel : Int} {vs : List Value} {v : Value}
@@ -2205,11 +2276,11 @@ theorem bind_all_of_len' : ∀ {ids : List Id} {vs : List Value}, ids.length = v
     exact ⟨.Binding x v :: r, by simp only [bind_all, hr]⟩
 
 /-- Results of a list of simulated expressions. -/
-theorem sims_list {n : Nat} {σ : List (Id × Expr × Nat)} {E1 E2 : Env} {fuel : Int}
-    (ih : ∀ e e' m, simC n σ e e' = some m → ∀ v, feval noGraph O P fuel E1 e = .Ok v →
+theorem sims_list {st : Bool} {n : Nat} {σ : List (Id × Expr × Nat)} {E1 E2 : Env} {fuel : Int}
+    (ih : ∀ e e' m, simC st n σ e e' = some m → ∀ v, feval noGraph O P fuel E1 e = .Ok v →
       ∃ v', feval noGraph O P fuel E2 e' = .Ok v' ∧ ModeR O P m v v') :
     ∀ (es es' : List Expr) (ms : List Nat), es.length = es'.length →
-      (es.zip es').mapM (fun p => simC n σ p.1 p.2) = some ms → ∀ vs,
+      (es.zip es').mapM (fun p => simC st n σ p.1 p.2) = some ms → ∀ vs,
       feval_list noGraph O P fuel E1 es = .Ok vs →
       ∃ vs', feval_list noGraph O P fuel E2 es' = .Ok vs' ∧
         List.Forall₂ (fun v v' => ∃ m ∈ ms, ModeR O P m v v') vs vs' ∧
@@ -2291,19 +2362,16 @@ theorem srel_params {σ : List (Id × Expr × Nat)} {tys1 tys2 : List TypeBindin
     simp only [Prod.mk.injEq] at hw
     obtain ⟨rfl, rfl⟩ := hw
     obtain ⟨_, u, hu, hu'⟩ := bind_zip_params _ _ vs hbs hbs' hnd y y' hy'
-    refine ⟨u, ?_, u, ?_, rfl⟩
-    · simp only [fevalA, env_vars]; exact lookup_append_of_ok bs vars1 hu
-    · simp only [fevalA, env_vars]; exact lookup_append_of_ok bs' vars2 hu'
+    exact srel_entry (m := 0) (fun _ => by simp only [fevalA, env_vars]; exact lookup_append_of_ok bs vars1 hu)
+      (fun _ => ⟨u, by simp only [fevalA, env_vars]; exact lookup_append_of_ok bs' vars2 hu', rfl⟩)
+      fuel
   · have hyn : y ∉ param_ids ps := zip_lookup_none _ _
       (by simp [param_ids_length, hlen]) hn
-    obtain ⟨u, hu, u', hu', hr⟩ := hS y w m hy fuel
-    refine ⟨u, ?_, u', ?_, hr⟩
-    · simp only [fevalA, env_vars] at hu ⊢
+    refine srel_transport ?_ ?_ (hS y w m hy fuel)
+    · simp only [fevalA, env_vars]
       rw [lookup_skip vars1 fun b hb e => hyn (by
         rw [← bind_all_keys_eq hbs]; exact List.mem_map.mpr ⟨b, hb, e⟩)]
-      exact hu
-    · rw [← hu']
-      refine Inox.FLocal.feval_local (fun z hz => ?_) fuel
+    · refine Inox.FLocal.feval_local (fun z hz => ?_) fuel
       refine lookup_skip vars2 fun b hb e => ?_
       have hk : Inox.Canon.key b ∈ param_ids ps' := by
         rw [← bind_all_keys_eq hbs']; exact List.mem_map.mpr ⟨b, hb, rfl⟩
@@ -2323,14 +2391,13 @@ theorem srel_let {σ : List (Id × Expr × Nat)} {tys1 tys2 : List TypeBinding}
   · subst hzx
     simp only [beq_self_eq_true, Option.some.injEq, Prod.mk.injEq] at hz
     obtain ⟨rfl, rfl⟩ := hz
-    exact ⟨u, by simp [fevalA, env_vars, lookup_var], u', by simp [fevalA, env_vars, lookup_var], hr⟩
+    exact srel_entry (fun _ => by simp [fevalA, env_vars, lookup_var])
+      (fun _ => ⟨u', by simp [fevalA, env_vars, lookup_var], hr⟩) fuel
   · have : (z == x) = false := by simp [hzx]
     rw [this] at hz
-    obtain ⟨a, ha, a', ha', hr'⟩ := hS z w k hz fuel
-    refine ⟨a, ?_, a', ?_, hr'⟩
-    · simp only [fevalA, env_vars, lookup_var, hzx, dite_false] at ha ⊢; exact ha
-    · rw [← ha']
-      refine Inox.FLocal.feval_local (fun v hv => ?_) fuel
+    refine srel_transport ?_ ?_ (hS z w k hz fuel)
+    · simp only [fevalA, env_vars, lookup_var, hzx, dite_false]
+    · refine Inox.FLocal.feval_local (fun v hv => ?_) fuel
       have := freshIn_lookup hfr hz y List.mem_cons_self
       have hvy : v ≠ y := fun e => by rw [e, this] at hv; cases hv
       simp [lookup_var, hvy]
@@ -2343,17 +2410,67 @@ theorem forall₂_mode {ms : List Nat} {k : Nat} (hk : ms.foldr max 0 ≤ k)
   | _, _, .cons ⟨m, hm, h⟩ hs =>
     .cons (modeR_lift hC hNo (by have := le_foldr_max hm; omega) h) (forall₂_mode hk hC hNo hs)
 
+/-- An operation on numbers of related operands has the same value. -/
+theorem simC_num {op : Expr → Expr → Expr} (hop : NumOp op) {E1 E2 : Env} {fuel : Int}
+    {a b a' b' : Expr}
+    (ha : ∀ u, feval noGraph O P fuel E1 a = .Ok u →
+      ∃ u', feval noGraph O P fuel E2 a' = .Ok u' ∧ Ext O P false u u')
+    (hb : ∀ u, feval noGraph O P fuel E1 b = .Ok u →
+      ∃ u', feval noGraph O P fuel E2 b' = .Ok u' ∧ Ext O P false u u')
+    {v : Value} (hv : feval noGraph O P fuel E1 (op a b) = .Ok v) :
+    feval noGraph O P fuel E2 (op a' b') = .Ok v := by
+  cases hop <;>
+  · simp only [fevalA] at hv ⊢
+    cases hav : feval noGraph O P fuel E1 a with
+    | Ok va =>
+      rw [hav] at hv
+      cases hbv : feval noGraph O P fuel E1 b with
+      | Ok vb =>
+        rw [hbv] at hv
+        obtain ⟨va', ha', hea⟩ := ha va hav
+        obtain ⟨vb', hb', heb⟩ := hb vb hbv
+        rw [ha', hb']
+        have e1 : va' = va := by
+          cases hea with
+          | refl => rfl
+          | ev _ _ hs =>
+            rcases hs.scalar_or with h | ⟨h1, _⟩
+            · exact h.symm
+            · cases va <;> simp [Inox.Equivalent.scalar] at h1 <;> cases vb <;>
+                simp [arith_plus, arith_minus, arith_times, arith_div, arith_rem, arith_mod,
+                  arith_lt, arith_le] at hv
+          | _ => cases vb <;>
+              simp [arith_plus, arith_minus, arith_times, arith_div, arith_rem, arith_mod,
+                arith_lt, arith_le] at hv
+        have e2 : vb' = vb := by
+          cases heb with
+          | refl => rfl
+          | ev _ _ hs =>
+            rcases hs.scalar_or with h | ⟨h1, _⟩
+            · exact h.symm
+            · cases vb <;> simp [Inox.Equivalent.scalar] at h1 <;> cases va <;>
+                simp [arith_plus, arith_minus, arith_times, arith_div, arith_rem, arith_mod,
+                  arith_lt, arith_le] at hv
+          | _ => cases va <;>
+              simp [arith_plus, arith_minus, arith_times, arith_div, arith_rem, arith_mod,
+                arith_lt, arith_le] at hv
+        subst e1 e2
+        exact hv
+      | _ => rw [hbv] at hv; cases hv
+    | _ => rw [hav] at hv; cases hv
+
 /-- What `simC` relates has related values, where the variables of `σ` and their expressions
 have related values. -/
-theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo : funEq P = false) :
-    ∀ (n : Nat) (σ : List (Id × Expr × Nat)) (e e' : Expr) (m : Nat), simC n σ e e' = some m →
-      ∀ (tys1 tys2 : List TypeBinding) (vars1 vars2 : List Binding),
+theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo : funEq P = false)
+    {st : Bool} :
+    ∀ (n : Nat) (σ : List (Id × Expr × Nat)) (e e' : Expr) (m : Nat), simC st n σ e e' = some m →
+      ∀ (tys1 tys2 : List TypeBinding) (vars1 vars2 : List Binding), (st = true → tys1 = tys2) →
       SRel O P σ (.Env tys1 vars1) (.Env tys2 vars2) → ∀ fuel v,
       feval noGraph O P fuel (.Env tys1 vars1) e = .Ok v →
       ∃ v', feval noGraph O P fuel (.Env tys2 vars2) e' = .Ok v' ∧ ModeR O P m v v'
-  | 0, _, _, _, _, h, _, _, _, _, _, _, _, _ => by simp [simC] at h
-  | n + 1, σ, e, e', m, h, tys1, tys2, vars1, vars2, hS, fuel, v, hv => by
-    have ih := simC_sound hO hC hNo n
+  | 0, _, _, _, _, h, _, _, _, _, _, _, _, _, _ => by simp [simC] at h
+  | n + 1, σ, e, e', m, h, tys1, tys2, vars1, vars2, hT, hS, fuel, v, hv => by
+    have ih := simC_sound hO hC hNo (st := st) n
     unfold simC at h
     cases hl : leafEq σ e e' with
     | true =>
@@ -2387,8 +2504,7 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
       next _ x =>
       split at h
       · next w mw hx =>
-        obtain ⟨u, hu, u', hu', hr⟩ := hS x w mw hx fuel
-        rw [hu] at hv; cases hv
+        obtain ⟨u', hu', hr⟩ := (hS x w mw hx fuel).2 v hv
         split at h
         · next hw =>
           cases h
@@ -2412,6 +2528,23 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
       · cases h
     · -- a lambda
       next ps b ps' b' =>
+      split at h
+      · -- the same lambda up to names, over the same values of what it captures
+        next hal =>
+        cases h
+        simp only [Bool.and_eq_true, List.all_eq_true] at hal
+        obtain ⟨⟨hst, ha⟩, hfv⟩ := hal
+        obtain rfl := hT hst
+        simp only [fevalA] at hv ⊢
+        cases hv
+        refine ⟨_, rfl, ?_⟩
+        simp only [ModeR, capture]
+        exact Inox.Alpha.lamAlpha_ev ha fun z h1 h2 => by
+          rw [Inox.Canon.lookup_sort_trim h1, Inox.Canon.lookup_sort_trim h2]
+          have := (hS z (.Variable z) 0
+            (idEntry_lookup (hfv z (Inox.Joined.fvE_sound _ h1))) fuel).1 rfl
+          simpa [fevalA, env_vars] using this
+      next hal =>
       obtain ⟨hc, h⟩ := optWhen_some h
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
       obtain ⟨⟨hlen, hnd⟩, hfr⟩ := hc
@@ -2438,7 +2571,7 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
             rw [hbs']
             simp only at ha ⊢
             rw [Inox.FLocal.append_env_eq] at ha ⊢
-            exact ih _ b b' mb hb tys1 tys2 _ _
+            exact ih _ b b' mb hb tys1 tys2 _ _ hT
               (srel_params hS hbs hbs' hlen hnd hfr) _ a ha
           | _ => rw [hbs] at ha; cases ha
       refine .clo (fun hf => absurd hf (by simp [hNo])) (fun fuel vs ⟨a, ha⟩ => ?_)
@@ -2465,9 +2598,9 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
         | Ok vs =>
           rw [hvs] at hv
           simp only at hv
-          obtain ⟨f', hf', hrf⟩ := ih σ c c' mc hc tys1 tys2 vars1 vars2 hS fuel f hf
+          obtain ⟨f', hf', hrf⟩ := ih σ c c' mc hc tys1 tys2 vars1 vars2 hT hS fuel f hf
           obtain ⟨vs', hvs', hrs, hz⟩ := sims_list (fun e e' m h v hv =>
-            ih σ e e' m h tys1 tys2 vars1 vars2 hS fuel v hv) es es' ms hl hms vs hvs
+            ih σ e e' m h tys1 tys2 vars1 vars2 hT hS fuel v hv) es es' ms hl hms vs hvs
           rw [hf', hvs']
           simp only
           rcases appMode_cases h with ⟨rfl, h0, rfl⟩ | ⟨h1, h2, rfl⟩ | ⟨h0, rfl⟩
@@ -2498,7 +2631,7 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
           rw [hvs] at hv
           simp only at hv
           obtain ⟨vs', hvs', hrs, _⟩ := sims_list (fun e e' m h v hv =>
-            ih σ e e' m h tys1 tys2 vars1 vars2 hS fuel v hv) es es' ms hln hms vs hvs
+            ih σ e e' m h tys1 tys2 vars1 vars2 hT hS fuel v hv) es es' ms hln hms vs hvs
           rw [hvs']
           simp only [env_types] at hv ⊢
           exact Inox.SameValues.fcall_ev hC (rho := []) (ps0 := []) (by unfold pair_types; rfl)
@@ -2515,8 +2648,36 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
         have hv' : feval noGraph O P fuel (.Env tys1 vars1) (if bc then a else b) = .Ok v := by
           simp only [fevalA, feval_boolA, hcv] at hv
           cases bc <;> simpa using hv
-        exact ih σ _ e' m h tys1 tys2 vars1 vars2 hS fuel v hv'
-      · cases h
+        exact ih σ _ e' m h tys1 tys2 vars1 vars2 hT hS fuel v hv'
+      · -- a conditional on related conditions
+        split at h
+        · next c' a' b' =>
+          obtain ⟨mc, hmc, h⟩ := Option.bind_eq_some_iff.mp h
+          obtain ⟨hm0, h⟩ := optWhen_some h
+          simp only [beq_iff_eq] at hm0
+          subst hm0
+          obtain ⟨ma, hma, h⟩ := Option.bind_eq_some_iff.mp h
+          obtain ⟨mb, hmb, rfl⟩ := Option.map_eq_some_iff.mp h
+          simp only [fevalA, feval_boolA] at hv ⊢
+          cases hcv : feval noGraph O P fuel (.Env tys1 vars1) c with
+          | Ok vc =>
+            obtain ⟨vc', hc', hr⟩ := ih σ c c' 0 hmc tys1 tys2 vars1 vars2 hT hS fuel vc hcv
+            simp only [ModeR] at hr
+            rw [hr] at hc'
+            rw [hcv] at hv
+            rw [hc']
+            cases vc with
+            | BoolV bc =>
+              cases bc
+              · simp only [Bool.false_eq_true, ↓reduceDIte] at hv ⊢
+                obtain ⟨v', hv', hr⟩ := ih σ b b' mb hmb tys1 tys2 vars1 vars2 hT hS fuel v hv
+                exact ⟨v', hv', modeR_lift hC hNo (by omega) hr⟩
+              · simp only [↓reduceDIte] at hv ⊢
+                obtain ⟨v', hv', hr⟩ := ih σ a a' ma hma tys1 tys2 vars1 vars2 hT hS fuel v hv
+                exact ⟨v', hv', modeR_lift hC hNo (by omega) hr⟩
+            | _ => simp at hv
+          | _ => rw [hcv] at hv; simp at hv
+        · cases h
     · -- a let
       next x a b y a' b' =>
       obtain ⟨hfr, h⟩ := optWhen_some h
@@ -2525,11 +2686,61 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
       cases hav : feval noGraph O P fuel (.Env tys1 vars1) a with
       | Ok u =>
         rw [hav] at hv
-        obtain ⟨u', hu', hr⟩ := ih σ a a' ma ha tys1 tys2 vars1 vars2 hS fuel u hav
+        obtain ⟨u', hu', hr⟩ := ih σ a a' ma ha tys1 tys2 vars1 vars2 hT hS fuel u hav
         rw [hu']
         simp only [env_bind] at hv ⊢
-        exact ih _ b b' m h tys1 tys2 _ _ (srel_let hS hr hfr) fuel v hv
+        exact ih _ b b' m h tys1 tys2 _ _ hT (srel_let hS hr hfr) fuel v hv
       | _ => rw [hav] at hv; cases hv
+    · -- Plus
+      next a b a' b' =>
+      obtain ⟨rfl, ⟨ma, hma⟩, ⟨mb, hmb⟩⟩ := numMode_some h
+      exact ⟨v, simC_num .plus (fun u hu => let ⟨u', h1, h2⟩ := ih σ a a' ma hma tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩)
+        (fun u hu => let ⟨u', h1, h2⟩ := ih σ b b' mb hmb tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩) hv, rfl⟩
+    · -- Minus
+      next a b a' b' =>
+      obtain ⟨rfl, ⟨ma, hma⟩, ⟨mb, hmb⟩⟩ := numMode_some h
+      exact ⟨v, simC_num .minus (fun u hu => let ⟨u', h1, h2⟩ := ih σ a a' ma hma tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩)
+        (fun u hu => let ⟨u', h1, h2⟩ := ih σ b b' mb hmb tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩) hv, rfl⟩
+    · -- Times
+      next a b a' b' =>
+      obtain ⟨rfl, ⟨ma, hma⟩, ⟨mb, hmb⟩⟩ := numMode_some h
+      exact ⟨v, simC_num .times (fun u hu => let ⟨u', h1, h2⟩ := ih σ a a' ma hma tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩)
+        (fun u hu => let ⟨u', h1, h2⟩ := ih σ b b' mb hmb tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩) hv, rfl⟩
+    · -- Division
+      next a b a' b' =>
+      obtain ⟨rfl, ⟨ma, hma⟩, ⟨mb, hmb⟩⟩ := numMode_some h
+      exact ⟨v, simC_num .division (fun u hu => let ⟨u', h1, h2⟩ := ih σ a a' ma hma tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩)
+        (fun u hu => let ⟨u', h1, h2⟩ := ih σ b b' mb hmb tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩) hv, rfl⟩
+    · -- Remainder
+      next a b a' b' =>
+      obtain ⟨rfl, ⟨ma, hma⟩, ⟨mb, hmb⟩⟩ := numMode_some h
+      exact ⟨v, simC_num .remainder (fun u hu => let ⟨u', h1, h2⟩ := ih σ a a' ma hma tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩)
+        (fun u hu => let ⟨u', h1, h2⟩ := ih σ b b' mb hmb tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩) hv, rfl⟩
+    · -- Modulo
+      next a b a' b' =>
+      obtain ⟨rfl, ⟨ma, hma⟩, ⟨mb, hmb⟩⟩ := numMode_some h
+      exact ⟨v, simC_num .modulo (fun u hu => let ⟨u', h1, h2⟩ := ih σ a a' ma hma tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩)
+        (fun u hu => let ⟨u', h1, h2⟩ := ih σ b b' mb hmb tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩) hv, rfl⟩
+    · -- LessThan
+      next a b a' b' =>
+      obtain ⟨rfl, ⟨ma, hma⟩, ⟨mb, hmb⟩⟩ := numMode_some h
+      exact ⟨v, simC_num .lessThan (fun u hu => let ⟨u', h1, h2⟩ := ih σ a a' ma hma tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩)
+        (fun u hu => let ⟨u', h1, h2⟩ := ih σ b b' mb hmb tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩) hv, rfl⟩
+    · -- GreaterThan
+      next a b a' b' =>
+      obtain ⟨rfl, ⟨ma, hma⟩, ⟨mb, hmb⟩⟩ := numMode_some h
+      exact ⟨v, simC_num .greaterThan (fun u hu => let ⟨u', h1, h2⟩ := ih σ a a' ma hma tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩)
+        (fun u hu => let ⟨u', h1, h2⟩ := ih σ b b' mb hmb tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩) hv, rfl⟩
+    · -- LessEquals
+      next a b a' b' =>
+      obtain ⟨rfl, ⟨ma, hma⟩, ⟨mb, hmb⟩⟩ := numMode_some h
+      exact ⟨v, simC_num .lessEquals (fun u hu => let ⟨u', h1, h2⟩ := ih σ a a' ma hma tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩)
+        (fun u hu => let ⟨u', h1, h2⟩ := ih σ b b' mb hmb tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩) hv, rfl⟩
+    · -- GreaterEquals
+      next a b a' b' =>
+      obtain ⟨rfl, ⟨ma, hma⟩, ⟨mb, hmb⟩⟩ := numMode_some h
+      exact ⟨v, simC_num .greaterEquals (fun u hu => let ⟨u', h1, h2⟩ := ih σ a a' ma hma tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩)
+        (fun u hu => let ⟨u', h1, h2⟩ := ih σ b b' mb hmb tys1 tys2 vars1 vars2 hT hS fuel u hu; ⟨u', h1, modeR_ext hC hNo h2⟩) hv, rfl⟩
     · cases h
 
 theorem stable_eval {a : Expr} (h : stableArg a = true) (n k : Int) (env : Env) :
@@ -2608,9 +2819,11 @@ theorem callSimCheck_refinesX (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph 
               obtain ⟨rfl, rfl⟩ := hw
               obtain ⟨u, hu, hau⟩ := bind_args params args hvs hb hy'
               have ha : w ∈ args := (List.of_mem_zip (mem_of_lookup_some hy')).2
-              refine ⟨u, by simp only [fevalA, env_vars]; exact hu, u, ?_, rfl⟩
+              refine srel_entry (m := 0) (fun _ => by simp only [fevalA, env_vars]; exact hu)
+                (fun fuel' => ⟨u, ?_, rfl⟩) fuel'
               rw [stable_eval (hst w ha) fuel' fuel]; exact hau
-            obtain ⟨v', hv', hr⟩ := simC_sound hO hC hNo 100 _ body t' m hm _ _ _ _ hS _ v hv
+            obtain ⟨v', hv', hr⟩ := simC_sound hO hC hNo 100 _ body t' m hm _ _ _ _
+              (fun h => nomatch h) hS _ v hv
             exact ⟨v', ok_up hO hv' (by omega), modeR_ext hC hNo hr⟩
           | _ => rw [hb] at hv; cases hv
       | _ => rw [hvs] at hv; cases hv
@@ -2618,6 +2831,104 @@ theorem callSimCheck_refinesX (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph 
   · cases h
 
 end
+
+/-- What the let of `a` binds its variable to on the other side: the expression of a variable of
+`σ`, or `a`. -/
+def letImage (σ : List (Id × Expr × Nat)) : Expr → Expr
+  | .Variable z =>
+    match σ.lookup z with
+    | some (w, _) => w
+    | none => .Variable z
+  | a => a
+
+/-- `e` is, past lets of values that don't depend on the fuel, what `simC` relates to `e'`, `n`
+lets deep: each let binds its variable to the expression of its value on the other side. -/
+def letSim : Nat → List (Id × Expr × Nat) → Expr → Expr → Bool
+  | 0, _, _, _ => false
+  | n + 1, σ, e, e' =>
+    match simC true 100 σ e e' with
+    | some _ => true
+    | none =>
+      match e with
+      | .Let x a b =>
+        match stableArg (letImage σ a), simC true 100 σ a (letImage σ a) with
+        | true, some m => letSim n ((x, letImage σ a, m) :: σ) b e'
+        | _, _ => false
+      | _ => false
+
+/-- `logic` that inlines lets of variables, lambdas or literals, also into lambdas, or renames
+the variables that lets and lambdas bind: each free variable of `t` is itself on the other
+side. -/
+def letSimCheck (t t' : Expr) : Bool :=
+  letSim 20 ((Inox.Joined.fvE t).map fun y => (y, .Variable y, 0)) t t'
+
+theorem lookup_id_map {y : Id} {w : Expr} {m : Nat} : ∀ ys : List Id,
+    (ys.map fun y => (y, (Expr.Variable y : Expr), (0 : Nat))).lookup y = some (w, m) →
+      w = .Variable y ∧ m = 0
+  | [], h => by simp at h
+  | x :: ys, h => by
+    simp only [List.map_cons, List.lookup_cons] at h
+    split at h
+    · next hx =>
+      simp only [beq_iff_eq] at hx; subst hx
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      exact ⟨h.1.symm, h.2.symm⟩
+    · exact lookup_id_map ys h
+
+theorem srel_id {E : Env} (ys : List Id) :
+    SRel O P (ys.map fun y => (y, .Variable y, 0)) E E := by
+  intro y w m hy fuel
+  obtain ⟨rfl, rfl⟩ := lookup_id_map ys hy
+  exact ⟨fun _ => rfl, fun u hu => ⟨u, hu, rfl⟩⟩
+
+theorem letSim_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P)
+    (hNo : funEq P = false) :
+    ∀ (n : Nat) (σ : List (Id × Expr × Nat)) (e e' : Expr), letSim n σ e e' = true →
+      ∀ (tys1 tys2 : List TypeBinding) (vars1 vars2 : List Binding), tys1 = tys2 →
+      SRel O P σ (.Env tys1 vars1) (.Env tys2 vars2) → ∀ fuel v,
+      feval noGraph O P fuel (.Env tys1 vars1) e = .Ok v →
+      ∃ v', feval noGraph O P fuel (.Env tys2 vars2) e' = .Ok v' ∧ Ext O P false v v'
+  | 0, _, _, _, h, _, _, _, _, _, _, _, _, _ => by simp [letSim] at h
+  | n + 1, σ, e, e', h, tys1, tys2, vars1, vars2, hT, hS, fuel, v, hv => by
+    unfold letSim at h
+    split at h
+    · next m hm =>
+      obtain ⟨v', hv', hr⟩ := simC_sound hO hC hNo 100 σ e e' m hm _ _ _ _ (fun _ => hT) hS fuel v hv
+      exact ⟨v', hv', modeR_ext hC hNo hr⟩
+    · split at h
+      · next _ _ x a b _ =>
+        split at h
+        · next m hst hm =>
+          simp only [fevalA] at hv
+          cases hav : feval noGraph O P fuel (.Env tys1 vars1) a with
+          | Ok u =>
+            rw [hav] at hv
+            simp only [env_bind] at hv
+            obtain ⟨u', hu', hr⟩ := simC_sound hO hC hNo 100 σ a _ m hm _ _ _ _ (fun _ => hT) hS fuel u hav
+            refine letSim_sound hO hC hNo n _ b e' h tys1 tys2 _ vars2 hT ?_ fuel v hv
+            intro z w k hz fuel'
+            rw [List.lookup_cons] at hz
+            by_cases hzx : z = x
+            · subst hzx
+              simp only [beq_self_eq_true, Option.some.injEq, Prod.mk.injEq] at hz
+              obtain ⟨rfl, rfl⟩ := hz
+              exact srel_entry (fun _ => by simp [fevalA, env_vars, lookup_var])
+                (fun fuel' => ⟨u', by rw [stable_eval hst fuel' fuel]; exact hu', hr⟩) fuel'
+            · have : (z == x) = false := by simp [hzx]
+              rw [this] at hz
+              refine srel_transport ?_ rfl (hS z w k hz fuel')
+              simp only [fevalA, env_vars, lookup_var, hzx, dite_false]
+          | _ => rw [hav] at hv; cases hv
+        · cases h
+      · cases h
+
+theorem letSimCheck_refinesX (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P)
+    (hNo : funEq P = false) {Fs : List Fact} {t t' : Expr} (h : letSimCheck t t' = true) :
+    RefinesX (O := O) (P := P) (S := false) Fs t t' := by
+  intro fuel env v _ hv
+  cases env with
+  | Env tys vars =>
+  exact letSim_sound hO hC hNo 20 _ t t' h tys tys vars vars rfl (srel_id _) fuel v hv
 
 /-- `logic`: whether a construction is of a constructor, or a conditional on a literal. -/
 def testerCheck (t t' : Expr) : Bool :=
@@ -2669,8 +2980,8 @@ def atomFree (X : List Id) : Expr → Bool
   | _ => false
 
 /-- A term whose value is related to itself where the variables `X` have related values: it reads
-them only through comparisons, negations, conditionals, testers, selectors, applications and
-lambdas, `n` deep. -/
+them only through comparisons, negations, conditionals, testers, selectors, applications,
+lambdas and operations on numbers, `n` deep. -/
 def safe : List Id → Nat → Expr → Bool
   | _, 0, _ => false
   | X, n + 1, e =>
@@ -2684,6 +2995,16 @@ def safe : List Id → Nat → Expr → Bool
     | .FunctionInvocation _ _ es => es.all (atomFree X)
     | .Application f es => safe X n f && es.all (atomFree X)
     | .Lambda ps b => safe (X.filter fun y => !(param_ids ps).contains y) n b
+    | .Plus a b => safe X n a && safe X n b
+    | .Minus a b => safe X n a && safe X n b
+    | .Times a b => safe X n a && safe X n b
+    | .Division a b => safe X n a && safe X n b
+    | .Remainder a b => safe X n a && safe X n b
+    | .Modulo a b => safe X n a && safe X n b
+    | .LessThan a b => safe X n a && safe X n b
+    | .GreaterThan a b => safe X n a && safe X n b
+    | .LessEquals a b => safe X n a && safe X n b
+    | .GreaterEquals a b => safe X n a && safe X n b
     | _ => false
 
 /-- What `G` keeps in the body of `(let ((x v)) b)`: `x` with `v`, if `v` is a closed lambda. -/
@@ -2961,6 +3282,46 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
         obtain ⟨a'', ha'', hx⟩ := key fuel vs a ha
         rw [apply_det ha' ha'']
         exact hx
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨v, simC_num .plus (fun u hu => ih X a h.1 hR hu) (fun u hu => ih X b h.2 hR hu) hv,
+        .refl v⟩
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨v, simC_num .minus (fun u hu => ih X a h.1 hR hu) (fun u hu => ih X b h.2 hR hu) hv,
+        .refl v⟩
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨v, simC_num .times (fun u hu => ih X a h.1 hR hu) (fun u hu => ih X b h.2 hR hu) hv,
+        .refl v⟩
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨v, simC_num .division (fun u hu => ih X a h.1 hR hu) (fun u hu => ih X b h.2 hR hu) hv,
+        .refl v⟩
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨v, simC_num .remainder (fun u hu => ih X a h.1 hR hu) (fun u hu => ih X b h.2 hR hu) hv,
+        .refl v⟩
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨v, simC_num .modulo (fun u hu => ih X a h.1 hR hu) (fun u hu => ih X b h.2 hR hu) hv,
+        .refl v⟩
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨v, simC_num .lessThan (fun u hu => ih X a h.1 hR hu) (fun u hu => ih X b h.2 hR hu) hv,
+        .refl v⟩
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨v, simC_num .greaterThan (fun u hu => ih X a h.1 hR hu) (fun u hu => ih X b h.2 hR hu) hv,
+        .refl v⟩
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨v, simC_num .lessEquals (fun u hu => ih X a h.1 hR hu) (fun u hu => ih X b h.2 hR hu) hv,
+        .refl v⟩
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨v, simC_num .greaterEquals (fun u hu => ih X a h.1 hR hu) (fun u hu => ih X b h.2 hR hu) hv,
+        .refl v⟩
     · cases h
 
 theorem closed_body {x : Id} {b b0 : Expr} (h : msubst [(x, .Variable x)] 100 b = some b0)
@@ -5949,7 +6310,8 @@ def ruleV0 (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe :
         betaLetsCheck t s.result)) ||
       (s.rule == "logic" && (letLitCheck t s.result || testerCheck t s.result)) ||
       (s.rule == "expand" && gExpand G t s.result) ||
-      (s.rule == "evaluate" && !sp && !fe && callSimCheck fns t s.result) then
+      (!sp && !fe && (s.rule == "evaluate" && callSimCheck fns t s.result ||
+        s.rule == "logic" && letSimCheck t s.result)) then
     if !sp || noStuck fns cs (noInvCtor cs ss) (B ++ G.map Prod.fst) 100 t ||
         keepsStuck cs (noInvCtor cs ss)
           (noStuck fns cs (noInvCtor cs ss) (B ++ G.map Prod.fst) 100) t s.result ||
@@ -6385,7 +6747,7 @@ theorem ruleV0_sound {fns : List FunDef}
       refine ⟨?_, fun hsp => ?_⟩
       · simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
         rcases hc with ((((((hc | hc) | ⟨_, hc⟩) | ⟨_, hc⟩) | ⟨_, hc⟩) | ⟨_, hc⟩) |
-          ⟨⟨⟨_, hsp⟩, hfe0⟩, hc⟩)
+          ⟨⟨hsp, hfe0⟩, hc⟩)
         · exact refinesG_of (refinesX_of (ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc))
         · exact refinesG_of (refinesX_of (Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc))
         · rcases hc with (hc | hc) | hc
@@ -6406,8 +6768,10 @@ theorem ruleV0_sound {fns : List FunDef}
         · simp only [Bool.not_eq_true'] at hsp hfe0
           subst hsp hfe0
           have hNo := hfe rfl
-          exact refinesG_of (callSimCheck_refinesX hO
-            (Inox.SameValues.codeOk_noExt hO hR hTW (noExt_of_funEq hNo)) hNo hP hc)
+          have hC := Inox.SameValues.codeOk_noExt hO hR hTW (noExt_of_funEq hNo)
+          rcases hc with ⟨_, hc⟩ | ⟨_, hc⟩
+          · exact refinesG_of (callSimCheck_refinesX hO hC hNo hP hc)
+          · exact refinesG_of (letSimCheck_refinesX hO hC hNo hc)
       · subst hsp
         simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true] at hs
         rcases hs with (hs | hs) | ⟨hr, hq⟩
