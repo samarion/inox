@@ -326,7 +326,7 @@ theorem qHooksD
       value_checks_mono hA1 _ _ (Nat.lt_succ_self _) _ this.2⟩
   refine := fun x u p v' h hd => by simp only [erase] at hd ⊢; exact h hd
   closure := by
-    intro ts u ps b tys vars c ps' b' tys' vars' hc hcb hcap hty hr hQv hbr hd
+    intro ts u ps b tys vars c ps' b' tys' vars' hc hcb hcap hty hr hQv hcv hbr hd
     have hpts0 : erase_all (subst_types (env_subst O tys) (param_types ps)) = erase_all ts := by
       have hc' := hc
       rw [value_checks] at hc'
@@ -379,10 +379,10 @@ theorem qHooksD
       refine closure_enc_check (Pi := .Program fs cs ss is' eqv ft) (P' := .Program fs' cs' ss' is2 eqv2 ft2)
         hO hKv hF.declEnc hKd
         hTy
-        hpts hp hps hdc hcb (fun x v t h1 h2 h3 => ?_)
+        hpts hp hps hdc hcb (fun x v t h1 h2 h3 => ?_) hcv
         (type_of_mono (by rw [instL_append]; exact instAgree_append _ _) htb)
-      obtain ⟨v', hv', hcv⟩ := hallc x (mem_ids_of_ctx_type h3) v t h1 h2 h3
-      exact ⟨v', hv', value_checks_mono (instAgree_shadow hokb hokc hfob) _ _ (Nat.lt_succ_self _) _ hcv⟩
+      obtain ⟨v', hv', hcv'⟩ := hallc x (mem_ids_of_ctx_type h3) v t h1 h2 h3
+      exact ⟨v', hv', value_checks_mono (instAgree_shadow hokb hokc hfob) _ _ (Nat.lt_succ_self _) _ hcv'⟩
     · exact hql ts u vars vars' hpts0 ⟨gt, hgt, is_type_inv hty⟩ hcb hdc hds hQv hd
 
 end Hooks

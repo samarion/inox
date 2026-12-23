@@ -938,7 +938,7 @@ theorem admissible_merge {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true
     subst_type_key hV, type_of, mergeBody, zip_params, erase_all, append_params,
     ctx_type, erase_type, param_ids, Ne.symm hma, Ne.symm hmb, Ne.symm hab, pure_expr,
     captured_typed, no_type_bindings, fo_type_key hK]
-  exact .inl ⟨⟨[], by simp [ctx_bound, declared_params]⟩, by simp [is_type]⟩
+  exact .inl ⟨⟨[], by simp [ctx_bound, ctx_covers, declared_params]⟩, by simp [is_type]⟩
 
 theorem setOk_shape {t : Ty} {v : Value} (h : setOk t v = true) : ∃ base ks, v = .SetV base ks := by
   cases v <;> simp [setOk] at h

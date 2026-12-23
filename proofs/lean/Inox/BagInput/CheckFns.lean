@@ -18,7 +18,7 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined Inox.BagInput.
 def ownFuel : Nat := 1000
 
 /-- The computed hypotheses of `no_solution_fns`, each with its name. -/
-noncomputable def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
+def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
     (G0 : List Instance) (R0 Re : InputRead) : List (String × Bool) :=
   [("the encoded input is the encoding of the input", coverCheck L C R0 Re),
     ("the elements of bags are those of the coverage", sigOfCheck C),
@@ -44,7 +44,7 @@ noncomputable def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Para
     ("the sorts whose fields hold functions are encoded", fnSortsOk C R0 Re)]
 
 /-- Whether the hypotheses of `no_solution_fns` that are computed hold. -/
-noncomputable def checkFns (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
+def checkFns (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
     (G0 : List Instance) (R0 Re : InputRead) : Bool := (fnsChecks L C lams es G0 R0 Re).all (·.2)
 
 section

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.AdmHooksOf
 import Inox.BagInput.ClosureHook
+import Inox.Joined.FreeVars
 import Inox.LamCheck
 import Inox.BagInput.LamEncOf
 
@@ -78,24 +79,26 @@ theorem optTyIs_eq : ∀ {o : Option Ty} {t : Ty}, optTyIs o t = true → o = so
 parameters, and its encoded body has, in the encoded program `Pe` under the instances `Ge`, at the
 encoded substitution and in the encoded context, the encoding of the type of the body of the entry
 in the input `Pi` under the instances `Gi`. -/
-noncomputable def lamTypedCheck (N : Bags.Names) (Pi : Program) (Gi : List Instance) (Pe : Program) (Ge : List Instance)
+def lamTypedCheck (N : Bags.Names) (Pi : Program) (Gi : List Instance) (Pe : Program) (Ge : List Instance)
     (C : List (LambdaEntry × LamCert)) : Bool :=
   instances_ok Pi Gi Gi && instances_ok Pe Ge Ge &&
     C.all fun p => match p.1 with
       | .LambdaEntry ps b ctx =>
         BagInput.paramsEq p.2.ps' (encParams N ps) &&
+          (Joined.fvE (.Lambda p.2.ps' p.2.body')).all (fun x => mem_id x (param_ids ctx)) &&
           match type_of Pi Gi p.2.sub (lamBodyCtx p.2.sub ps ctx) b with
           | some U => optTyIs (type_of Pe Ge (encParams N p.2.sub)
               (lamBodyCtx (encParams N p.2.sub) p.2.ps' (encParams N ctx)) p.2.body') (encTy N U)
           | none => false
 
 /-- What `lamsCheck` and `lamTypedCheck` give of the encoded entry of a closure of an entry of the
-input with the type bindings `tys`: those of `QLe`, the encoded parameters, and the type of the
-encoded body. -/
+input with the type bindings `tys`: those of `QLe`, the encoded parameters, the variables that the encoded lambda
+reads among those of the entry, and the type of the encoded body. -/
 def QLt (O : Oracle) (N : Bags.Names) (Pi Pe : Program) (Le : List LambdaEntry) (ps : List Param) (b : Expr)
     (ctx : List Param) (tys : List TypeBinding) (ps' : List Param) (b' : Expr)
     (tys' : List TypeBinding) : Prop :=
   QLe N Le ps b ctx tys ps' b' tys' ∧ ps' = encParams N ps ∧
+    (∀ x, occurs_free x (.Lambda ps' b') = true → x ∈ param_ids ctx) ∧
     ∀ gt0 U, instances_ok Pi gt0 gt0 = true →
       type_of Pi gt0 (env_subst O tys) (lamBodyCtx (env_subst O tys) ps ctx) b = some U →
       ∃ ge, instances_ok Pe ge ge = true ∧
@@ -129,7 +132,7 @@ theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig}
   simp only [lamTypedCheck, Bool.and_eq_true, List.all_eq_true] at ht
   obtain ⟨⟨hGi, hGe⟩, ht⟩ := ht
   have htc := ht _ hcm
-  obtain ⟨hpe, htc⟩ := htc
+  obtain ⟨⟨hpe, hfv⟩, htc⟩ := htc
   have hps' := BagInput.paramsEq_eq hpe
   simp only [lamsCheck, List.all_eq_true] at h
   have hc := h _ hcm
@@ -143,7 +146,8 @@ theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig}
     rw [hpts]; simp only [Encoded.kindOf, kindsOf_erase, kindOf_erase]
   rw [hk] at henc
   refine ⟨TeOf Te, c.cl, c.u, fun x => c.ctx.lookup x, c.ps', c.body', encTBs N tys,
-    (encodesCheck_sound henc).grow hS, hTy, fun h => ?_, fun x kx hx _ => ?_, ⟨⟨rfl, hle⟩, hps', ?_⟩⟩
+    (encodesCheck_sound henc).grow hS, hTy, fun h => ?_, fun x kx hx _ => ?_, ⟨⟨rfl, hle⟩, hps',
+      fun x hx => Inox.Canon.mem_id_iff.1 (hfv x (Joined.fvE_sound _ hx)), ?_⟩⟩
   · rw [hS.cmpArgs, ← kindsOf_erase K ts, ← hpts, kindsOf_erase] at h
     rw [kindsOf_erase] at hcmp
     rw [hcmp] at h; cases h
@@ -172,6 +176,12 @@ theorem mem_param_ids_of : ∀ {ctx : List Param} {x : Id} {T : Ty}, Param.Param
     · cases e; exact .inl rfl
     · exact .inr (mem_param_ids_of h)
 
+/-- The types of an entry's context are as many as its variables. -/
+theorem entryTys_length (s : List Param) : ∀ ctx : List Param,
+    (param_ids ctx).length = (subst_params s ctx).length
+  | [] => rfl
+  | .Param _ _ :: ctx => by simp [param_ids, subst_params, entryTys_length s ctx]
+
 /-! ## The encoded closures check -/
 
 section
@@ -188,7 +198,7 @@ theorem qLt_qLD (hO : O.Sound)
     {b' : Expr} {tys' : List TypeBinding}
     (h : QLt O N (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) Le ps b ctx tys ps' b' tys') :
     QLD O (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) Le ss N ps b ctx tys ps' b' tys' := by
-  obtain ⟨⟨rfl, hmem⟩, rfl, htyp⟩ := h
+  obtain ⟨⟨rfl, hmem⟩, rfl, hfv, htyp⟩ := h
   intro ts u vars vars' hpts ⟨gt0, hok0, hty0⟩ hcb hLd hds hQv hd
   obtain ⟨ge, hge, htb⟩ := htyp gt0 (erase u) hok0 hty0
   -- the captured values
@@ -232,7 +242,7 @@ theorem qLt_qLD (hO : O.Sound)
   rw [value_checks]
   simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
   refine ⟨by rw [hp, erase_all_enc, erase_all_erase_all], .inr ⟨encParams N ctx, ?_⟩⟩
-  refine ⟨⟨⟨⟨hmem, encParams_decl hDe _ hLd⟩, ?_⟩, ?_, ?_⟩, ?_⟩
+  refine ⟨⟨⟨⟨hmem, encParams_decl hDe _ hLd⟩, ?_⟩, ⟨?_, ?_⟩, ?_⟩, ?_⟩
   · -- the type bindings are declared
     rw [hsub]; exact encParams_decl hDe _ hds
   · -- the captured variables are bound
@@ -244,6 +254,10 @@ theorem qLt_qLD (hO : O.Sound)
     obtain ⟨v, hv⟩ := lookup_of_ctx_bound hcb ht1
     obtain ⟨v', hv', -⟩ := hQv x v t1 hv ht1
     exact ⟨v', hv'⟩
+  · -- the variables that the encoded lambda reads have types
+    refine ctx_covers_of fun x v' _ hf => ?_
+    exact ctx_type_zip_some (tys := subst_params (env_subst O (encTBs N tys)) (encParams N ctx))
+      (entryTys_length _ _) (by rw [param_ids_encParams]; exact hfv x hf)
   · -- the captured values check
     show captured_typed O _ _ Le (entryCtxS (env_subst O (encTBs N tys)) (encParams N ctx)) [] vars' = true
     rw [hctx]

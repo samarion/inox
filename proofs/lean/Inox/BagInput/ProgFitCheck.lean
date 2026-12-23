@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Inox.TypeCheck
 import Inox.TypesFitCheck
 import Inox.BagInput.Fit
 
@@ -108,7 +109,7 @@ def funOk (N : Names) (fs fs' : List FunDef) (g : Id) : Bool :=
 
 /-- What `ProgFit` asks of the input `R0` and the encoded program `Re`, with the instances `G0` of
 the encoded program. -/
-noncomputable def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 : List Instance) : Bool :=
+def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 : List Instance) : Bool :=
   match R0, Re with
   | .Program fs cs ss _ _ _, .Program fs' cs' ss' is2 eqv2 ft2 =>
     cs.all (fun k => match k with

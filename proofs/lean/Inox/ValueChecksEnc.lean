@@ -98,12 +98,30 @@ theorem ctx_bound_of {bs : List Binding} : ∀ {c : List Param},
     simp only [ctx_bound, hv, Bool.true_and]
     exact ctx_bound_of fun y u hm => h y u (List.mem_cons_of_mem _ hm)
 
+/-- A context that gives the bound variables that `e` reads a type covers them. -/
+theorem ctx_covers_of {c : List Param} {e : Expr} : ∀ {bs : List Binding},
+    (∀ x v, lookup_var bs x = .Ok v → occurs_free x e = true → ∃ t, ctx_type c x = some t) →
+    ctx_covers c bs e = true
+  | [], _ => by simp [ctx_covers]
+  | .Binding y w :: bs, h => by
+    simp only [ctx_covers, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true']
+    refine ⟨?_, ctx_covers_of fun x v hl hf => ?_⟩
+    · cases hf : occurs_free y e with
+      | false => exact .inl rfl
+      | true =>
+        obtain ⟨t, ht⟩ := h y w (by simp [lookup_var]) hf
+        exact .inr (by simp [ht, is_some_type])
+    · by_cases hxy : x = y
+      · subst hxy; exact h x w (by simp [lookup_var]) hf
+      · exact h x v (by simp [lookup_var, hxy, hl]) hf
+
 /-- An encoded closure without type bindings, of a pure body that has the encoded type of the
 result in a context of the captured values, is checked at the encoded type. -/
 theorem closure_check {P' : Program} {gt' : List Instance} {L' : List LambdaEntry}
     {ts : List Ty} {u : Ty} {ps : List Param} {b' : Expr} {vars' : List Binding} {c' : List Param}
     (hpts : erase_all (param_types ps) = erase_all ts) (hpure : pure_expr (program_sorts P') b' = true)
-    (hbound : ctx_bound c' vars' = true) (hdecl : declared_params (program_sorts P') c' = true)
+    (hbound : ctx_bound c' vars' = true) (hcov : ctx_covers c' vars' (.Lambda (encParams N ps) b') = true)
+    (hdecl : declared_params (program_sorts P') c' = true)
     (hcap : captured_typed O P' gt' L' c' [] vars' = true)
     (hty : type_of P' gt' [] (append_params (zip_params (param_ids ps)
       (encTys N (erase_all (param_types ps)))) c') b' = some (encTy N (erase u))) :
@@ -117,7 +135,7 @@ theorem closure_check {P' : Program} {gt' : List Instance} {L' : List LambdaEntr
   simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
   simp only [env_subst, hp, param_ids_encParams]
   refine ⟨by rw [hpts, erase_all_enc, erase_all_erase_all], .inl ⟨⟨hpure, by simp [no_type_bindings]⟩, c', ?_⟩⟩
-  simp only [hbound, hdecl, hcap, hty, is_type, erase_enc, erase_erase, decide_true, and_self]
+  simp only [hbound, hcov, hdecl, hcap, hty, is_type, erase_enc, erase_erase, decide_true, and_self]
 
 theorem rel_tuple_length : ∀ {ks : List Kind} {xs xs' : List Value},
     Rel O P N R E T0 S (.tuple ks) (.TupleV xs) (.TupleV xs') → xs.length = ks.length ∧ xs'.length = ks.length
@@ -412,6 +430,8 @@ theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Instance
     (hcap : ∀ x v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v →
       ctx_type c x = some t → ∃ v', lookup_var vars' x = .Ok v' ∧
         value_checks O P' gt' L' (encTy N (erase t)) v' = true)
+    (hcv : ∀ x v', lookup_var vars' x = .Ok v' → occurs_free x (.Lambda ps b) = true →
+      ∃ t, ctx_type c x = some t)
     (hty : type_of P' gt' [] (encParams N (bodyCtx [] c ps)) (enc N K Pi gti [] (bodyCtx [] c ps) b) =
       some (encTy N (erase u))) :
     value_checks O P' gt' L' (encTy N (erase (.FunctionType ts u)))
@@ -421,7 +441,7 @@ theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Instance
     rw [encTys_len, eraseAll_length, ids_types_length]
   have hbc := bodyCtx_declared hps hdc
   refine closure_check (c' := keepCtx f (encParams N c)) hpts
-    (pure_enc hD hKd (fun x u h => by simp [ctx_type] at h) hTy _ _ hbc hpure) ?_
+    (pure_enc hD hKd (fun x u h => by simp [ctx_type] at h) hTy _ _ hbc hpure) ?_ ?_
     (declared_keep f _ (encParams_decl hD _ hdc)) ?_ ?_
   · refine ctx_bound_of fun x t' hm => ?_
     obtain ⟨hm, hf⟩ := mem_keep hm
@@ -430,6 +450,10 @@ theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Instance
     obtain ⟨v, hv⟩ := lookup_of_ctx_bound hb ht1
     obtain ⟨v', hv', -⟩ := hcap x v t1 hf hv ht1
     exact ⟨v', hv'⟩
+  · refine ctx_covers_of fun x v' hl hfr => ?_
+    have hf : occurs_free x (.Lambda ps b) = true := fv_enc (P := Pi) (gt := gti) (sub := []) hK _ c x hfr
+    obtain ⟨t, ht⟩ := hcv x v' hl hf
+    exact ⟨encTy N t, by rw [ctx_type_keep, if_pos hf, ctx_type_encParams, ht]; rfl⟩
   · refine captured_typed_of fun x v' t' _ hl' ht' => ?_
     rw [ctx_type_keep] at ht'
     split at ht'
