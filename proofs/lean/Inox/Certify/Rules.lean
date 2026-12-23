@@ -1751,9 +1751,9 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (fun x A hx => Inox.Bridge.bind_lookup_val _ _ _ hbs x A hx)
     (fun hfn => Inox.AdtTypings.adtOk_of_forall₂ (hT hfn) hbs) hTysG hTr (hTVs bs hbs)
     hAns
-    (fun M hM hw => ⟨lamTab_means hO hRsp hTW hGL hLams hinst hty hS_sig hP hEB hbs hEnv hw hM.1.1
-      hM.1.2.1, fun all => lamCodeFailsOf_ok all hO hRsp hTW hGL hLams hty hS_sig hP hEB hbs hEnv hw
-        hM.1.1 hM.1.2.1⟩)
+    (fun M hM hw => ⟨lamTab_means hO hRsp hTW hGL hLams hinst hty hS_sig hP (defines_qryFun hS_sig hEB hAns)
+      hbs hEnv hw hM.1.1 hM.1.2.1, fun all => lamCodeFailsOf_ok all hO hRsp hTW hGL hLams hty hS_sig hP
+        (defines_qryFun hS_sig hEB hAns) hbs hEnv hw hM.1.1 hM.1.2.1⟩)
     (fun M hw hM => ⟨lamRefsD_hold hO hRsp hTW hTr.interps (cloSorts_link hlink) hLams hty hS_sig hD' hP hbs hEnv hw hM.1 hM.2.1,
       inv_liftCalls hO hLams hty hS_sig hD' hP hbs hEnv hw hM.1 hM.2.1⟩)
     M ⟨hcalls, hvars, hpcalls⟩
