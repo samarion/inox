@@ -1079,7 +1079,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
     · next hsa =>
       rcases ht hSP with ht | ⟨m, ht⟩
       · exact absurd hsa (total_not_stuck hO (envOk_all hΓ) ht fuel)
-      · exact ihb Bf env env' hΓ hTy fuel hfn (strict_stuck hO (envOk_all hΓ).has hsa m b' ht)
+      · exact ihb Bf env env' hΓ hTy fuel hfn
+          (strict_stuck hO (envOk_all hΓ).has (hC.noInv_nof hSP) hsa m b' ht)
     · cases hst
   case lamLet a b0 x c k hl args hvar hfr ht =>
     intro Bf env env' hΓ hTy fuel hfn hst
@@ -3284,7 +3285,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
       rcases ht (by simpa [LSig.at] using hSP) a ha' with ht | ⟨hst, m, ht⟩
       · exact absurd hsa (total_not_stuck hO (envOk_all hΓ) ht fuel)
-      · exact ihs hst Bf env env' hΓ hTy fuel hfn (strict_stuck hO (envOk_all hΓ).has hsa m b0 ht)
+      · exact ihs hst Bf env env' hΓ hTy fuel hfn
+          (strict_stuck hO (envOk_all hΓ).has (hC.noInv_nof hSP) hsa m b0 ht)
     · cases hs
   case beta ps b es e' k0 hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs

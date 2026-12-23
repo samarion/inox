@@ -1338,9 +1338,11 @@ mutual
 /-- Where `a` runs out of fuel, an expression that always evaluates it has no value. -/
 theorem strict_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
-    {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env) {a : Expr} {fuel : Int}
+    {ni : Id → List Ty → Bool} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
+    {a : Expr} {fuel : Int}
+    (hni : ∀ c tps vs, ni c tps = true → fconstructA A G O P fuel env c tps vs ≠ .OutOfFuel)
     (ha : fevalA A G O P fuel env a = .OutOfFuel) :
-    ∀ (n : Nat) (e : Expr), strictB n Γ a e = true → fevalA A G O P fuel env e = .Stuck ∨
+    ∀ (n : Nat) (e : Expr), strictB ni n Γ a e = true → fevalA A G O P fuel env e = .Stuck ∨
       fevalA A G O P fuel env e = .OutOfFuel
   | 0, _, h => by simp [strictB] at h
   | n + 1, e, h => by
@@ -1348,8 +1350,8 @@ theorem strict_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Progra
     rw [Bool.or_eq_true] at h
     rcases h with h | h
     · rw [← exprEq_eq _ _ _ h]; exact .inr ha
-    have ih := fun b hb => strict_oof hO hΓ ha n b hb
-    have ihL := fun es hb => strictL_oof hO hΓ ha n es hb
+    have ih := fun b hb => strict_oof hO hΓ hni ha n b hb
+    have ihL := fun es hb => strictL_oof hO hΓ hni ha n es hb
     have tot : ∀ {b : Expr} {k : LK}, totalB 1000 Γ b k = true →
         ∃ v, fevalA A G O P fuel env b = .Ok v ∧ Has T Cd k v :=
       fun hb => total_ok hO hΓ (totalB_sound hb) fuel
@@ -1384,10 +1386,13 @@ theorem strict_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Progra
            | (rw [fevalA]; simp [h1]; done)
            | (rw [fevalA]; simp [feval_boolA, h1])
          · first
+           | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
+              · rcases ih _ h2 with h1 | h1 <;> (rw [fevalA]; simp [hv, h1])
+              · rw [fevalA]; simp [hv])
            | (obtain ⟨v, hv, hk⟩ := tot h
               rcases ih _ h2 with h1 | h1 <;>
               first
-              | (rw [fevalA]; simp [hv, h1]; done)
+              | (rw [fevalA]; simp [h1]; done)
               | (cases hk; rename_i b
                  rw [fevalA]; simp only [feval_boolA, hv, h1]; cases b <;> simp; done))
            | (obtain ⟨h, h3⟩ := h
@@ -1398,18 +1403,21 @@ theorem strict_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Progra
 
 theorem strictL_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
-    {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env) {a : Expr} {fuel : Int}
+    {ni : Id → List Ty → Bool} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
+    {a : Expr} {fuel : Int}
+    (hni : ∀ c tps vs, ni c tps = true → fconstructA A G O P fuel env c tps vs ≠ .OutOfFuel)
     (ha : fevalA A G O P fuel env a = .OutOfFuel) :
-    ∀ (n : Nat) (es : List Expr), strictL n Γ a es = true →
+    ∀ (n : Nat) (es : List Expr), strictL ni n Γ a es = true →
       feval_listA A G O P fuel env es = .Stuck ∨ feval_listA A G O P fuel env es = .OutOfFuel
   | 0, _, h => by simp [strictL] at h
   | _ + 1, [], h => by simp [strictL] at h
   | n + 1, e :: es, h => by
     simp only [strictL, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | ⟨h, h2⟩
-    · rcases strict_oof hO hΓ ha n e h with h1 | h1 <;> simp [feval_listA, h1]
-    · obtain ⟨v, hv, -⟩ := total_ok (A := A) (G := G) (O := O) (P := P) hO hΓ (totalB_sound h) fuel
-      rcases strictL_oof hO hΓ ha n es h2 with h1 | h1 <;> simp [feval_listA, hv, h1]
+    · rcases strict_oof hO hΓ hni ha n e h with h1 | h1 <;> simp [feval_listA, h1]
+    · rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
+      · rcases strictL_oof hO hΓ hni ha n es h2 with h1 | h1 <;> simp [feval_listA, hv, h1]
+      · simp [feval_listA, hv]
 
 end
 
@@ -1463,7 +1471,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
           hO hΓ.has ht N
         rw [hva] at ha; cases ha
       · -- the body has a value, as what it is lowered to does, so its operand has one
-        rcases strict_oof hO hΓ.has ha m b' ht with h1 | h1
+        rcases strict_oof hO hΓ.has (H.hC.noInv_nof hSP) ha m b' ht with h1 | h1
         · obtain ⟨M, hM⟩ := H.stuckAt hb Bf env env' hΓ hTy N h1
           have h2 := hM (max M fuel) (by omega)
           rw [(Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) hO
@@ -3362,7 +3370,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
         · obtain ⟨va, hva, -⟩ := total_ok (A := asmC noGraph O Ps) (G := noGraph) (O := O) (P := Ps)
             hO hΓ.has ht N
           rw [hva] at hoa; cases hoa
-        · rcases strict_oof hO hΓ.has hoa m b0 ht with h1 | h1
+        · rcases strict_oof hO hΓ.has (H.hC.noInv_nof hSP) hoa m b0 ht with h1 | h1
           · obtain ⟨M, hM⟩ := H.stuckAt (hs0 hst) Bf env env' hΓ hTy N h1
             have h2 := hM (max M fuel) (by omega)
             rw [(Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) hO
