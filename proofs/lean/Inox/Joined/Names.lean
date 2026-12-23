@@ -3252,26 +3252,6 @@ def Link.fieldKindAt (L : Link) (R : InputRead) (i f : Id) : Option LK := R.ctor
 /-- The typing symbols of the link, with their kinds and types. -/
 def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)
 
-/-- The type parameters of a type, `n` deep. -/
-def tpsOfTy : Nat → Ty → List Id
-  | 0, _ => []
-  | n + 1, T => match T with
-    | .TypeParameter a => [a]
-    | .TupleType ts | .ADTType _ ts => ts.flatMap (tpsOfTy n)
-    | .SetType u | .BagType u | .RefinementType _ u _ => tpsOfTy n u
-    | .MapType u w => tpsOfTy n u ++ tpsOfTy n w
-    | .FunctionType ts u => ts.flatMap (tpsOfTy n) ++ tpsOfTy n u
-    | _ => []
-
-/-- The type parameters of the types of the variables of the input: those of the input, such as
-`T` of `(declare-type-var T)`, which no definition binds, each its own type at the top of the
-input, where the type environment is empty. -/
-def InputRead.freeTenv (R : InputRead) : List (Id × Ty) :=
-  ((R.vars.flatMap fun p => tpsOfTy 100 p.2).eraseDups).map fun a => (a, .TypeParameter a)
-
-theorem freeTs_freeTenv (R : InputRead) : Inox.Lowered.FreeTs R.freeTenv :=
-  Inox.Lowered.freeTs_ids _
-
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   abs := L.τ.map (·.1)

@@ -233,8 +233,8 @@ inductive WT (S : LSig) (lc : List Param → Expr → Option Id) : (Id → Optio
       WT S lc Δ (.UninterpretedCall f tps es) T
   /-- A lambda, which the query has a constant for, whose arguments are the variables that the lambda
   captures. -/
-  | lam {Δ ps b c T k} (sigC : lc ps b = some c) (sig : S.lamOf c ps b = some k)
-      (sigT : S.kindAt T = some k) (sigD : S.lamDefs c = [])
+  | lam {Δ ps b c T k} (sigC : lc ps b = some c) (sig : S.lamOf c (.Lambda ps b) = some k)
+      (sigT : S.kindAt T = some k)
       (hfree : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true)
       (sigK : ∀ p ∈ S.lamArgs c, ∃ U, Δ p.1 = some U ∧ S.kindAt U = some (S.lamKind c p.1)) :
       WT S lc Δ (.Lambda ps b) T
@@ -1149,7 +1149,7 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
         | nil => simp [lowerStep, lowerUnint, hN rfl, hU, sig, h]
         | cons t ts => simp [lowerStep, lowerUnint, hU, sig, h]
     rw [this]; exact out_self _ _ ht.1 ht.2.2
-  | @lam Δ ps b c T k sigC sig sigT sigD hfree sigK =>
+  | @lam Δ ps b c T k sigC sig sigT hfree sigK =>
     refine .of rfl fun k' hk => ?_
     cases sigT.symm.trans hk
     have ht := kindOfTy_tyK hk
@@ -1162,8 +1162,7 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
       exact ⟨a, by simp [ha, capAt, LK.eqB_refl]⟩
     have hf : freeOk (.Lambda ps b) (S.lamArgs c) = true := List.all_eq_true.mpr hfree
     refine ⟨.FunctionInvocation c [] as, ?_⟩
-    simp only [lowerStep, sigC, sig, sigD, List.isEmpty_nil, hf, Bool.and_self, ite_true, has,
-      Option.map_some]
+    simp only [lowerStep, sigC, sig, hf, ite_true, has, Option.map_some]
     exact out_self _ _ ht.1 ht.2.2
   | @adt Δ c tps es c' s ks Ts T hq hInv sig sigS sigT hl hl' sigK _ ih =>
     refine .of rfl fun k' hk => ?_

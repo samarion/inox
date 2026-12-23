@@ -345,7 +345,6 @@ theorem lowerQuant_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
     · unfold lowerForallD at h
       split at h
       · next hnr =>
-        simp only [List.isEmpty_iff] at hnr
         split at h
         · next ps' ks hdp =>
           obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
@@ -583,7 +582,6 @@ theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps
   · unfold lowerForallD at h
     split at h
     · next hnr =>
-      simp only [List.isEmpty_iff] at hnr
       split at h
       · next ps' ks hdp =>
         obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h

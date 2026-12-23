@@ -1757,7 +1757,7 @@ theorem tysAt_resolve {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : 
     (hT : TyOk O Θ env) {tps θ : List Ty} (h : TysAt Θ tps θ) :
     O.resolve_all (env_types env) tps = θ := by
   obtain ⟨rfl, hc⟩ := h
-  exact resolve_all_tyAt hO hT (boundTys_of_closed_map hc)
+  exact resolve_all_tyAt hO hT hc
 
 /-- The type parameters of a function, where its type arguments resolve to `θ`, have the types
 of `θ` in the type environment of its body. -/
