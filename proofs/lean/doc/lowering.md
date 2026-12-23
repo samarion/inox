@@ -175,7 +175,8 @@ side the quantifier is on.
 - **A quantifier that holds** has every instance at values of the types of its parameters. The
   query's instance is at a value `w` of the sort, so the guard has to give a value of the type
   whose lowering is `w` (`GuardUp`). `lowerForallG` lowers a quantifier over any number of
-  parameters, each guarded by the typing symbol of its type (`guardedParam`) or by nothing.
+  parameters, each guarded by the typing symbol of its type (`guardedParam`) or by nothing
+  (`underGuards`).
   `guardUp_link` proves `GuardUp` for all of them at once: the symbol holds of `w` where `w` has
   the SMT value of a lowering of a value of the type (`typingGS`), and a value of a plain sort
   (`plainQField`) is given by its SMT value (`trV_inj_plain`), so `w` is that lowering.
@@ -198,6 +199,14 @@ side the quantifier is on.
   dispatchers (`Mng.ct`). It leaves out parts of the values of maps and datatypes, such
   as the default of a map, so of the types of functions inside of these, and only of these, every integer
   has to stand for a function value (`rightTy`, `kA_right`, `Link.ontoFn`, `Link.ontoKf`).
+- **Without a guard** the quantifier of the query is over every value of the sort. Inox states one so where
+  the type has no refinements, such as a tuple or a datatype with function values inside. The rule
+  (`Link.freeElem`, `guardUp_free`) asks that every value of the sort is what a value of the type is
+  lowered to (`ontoTy`, now of the whole type), one of the kind of the type (`kA_onto`). Such a value is
+  one of type-checked closures (`kA_tcv`), and Inox types it (`Link.typesTcv`): where functions are
+  partial, or the type has no function values. Datatypes with function values in their fields, also
+  recursive ones, are of these types where their fields are, at the type arguments (`typedDt`,
+  `typed_of_tcvIn`).
 - **A quantifier that fails** has a witness, a value of the types of its parameters, so the guard
   only has to hold of a value of the type. `typedGuardsOk` takes any conjunction of assumptions
   that `unfTypingOk` accepts of one of the parameters, for quantifiers of Boolean bodies

@@ -124,16 +124,16 @@ theorem mem_fields {g : Ty → Ty} {F : Ty} : ∀ {fs : List Param},
     · exact ⟨f, T, .head _, rfl⟩
     · obtain ⟨f, T, hm, e⟩ := mem_fields h; exact ⟨f, T, .tail _ hm, e⟩
 
-/-- The types of the fields of plain sorts are of `SameTy`, also those of sorts with an equality of
+/-- The types of the fields of plain sorts are of `ToldTy`, also those of sorts with an equality of
 their own. -/
 theorem sameTy_plain (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {T : Ty}
-    (h : plainField S A T = true) : SameTy P (erase T) := by
+    (h : plainField S A T = true) : ToldTy P (erase T) := by
   refine ⟨fun U => ∃ T, plainField S A T = true ∧ U = erase T, ⟨T, h, rfl⟩, ?_⟩
   rintro _ ⟨T, h, rfl⟩
   exact step T h
 where
   step : ∀ T : Ty, plainField S A T = true →
-      SameStep P (fun U => ∃ T, plainField S A T = true ∧ U = erase T) (erase T)
+      ToldStep P (fun U => ∃ T, plainField S A T = true ∧ U = erase T) (erase T)
     | .RefinementType _ T _, h => by rw [erase_refinement]; exact step T h
     | .IntegerType, _ | .BooleanType, _ => rfl
     | .ADTType s Us, h => by
@@ -232,17 +232,17 @@ end Plain
 section Lower
 variable {G : Ty → Prop}
 
-/-- The types of `G` are first-order or of `SameTy`, or those of functions, or of tuples and of data,
+/-- The types of `G` are first-order or of `ToldTy`, or those of functions, or of tuples and of data,
 without an equality of its own, whose components and fields are of types of `G`. -/
 def Holds (P : Program) (G : Ty → Prop) : Prop :=
-  ∀ T, G T → (FoTy P T ∨ SameTy P T) ∨ match T with
+  ∀ T, G T → (FoTy P T ∨ ToldTy P T) ∨ match T with
     | .FunctionType _ _ => True
     | .TupleType Ts => ∀ U ∈ Ts, G U
     | .ADTType s tps => sortEq (pSs P) s = false ∧
       ∀ c Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs → ∀ U ∈ erase_all Fs, G U
     | _ => False
 
-theorem coded_leaf {K : CMap} {CT : DCodes} {T : Ty} {k : LK} {v v' : Value} (h : FoTy P T ∨ SameTy P T)
+theorem coded_leaf {K : CMap} {CT : DCodes} {T : Ty} {k : LK} {v v' : Value} (h : FoTy P T ∨ ToldTy P T)
     (h1 : VK K (codesT O P cd) k v v' CT) : Coded O P cd K CT dt T v v' :=
   h.elim (.fo · h1) (.same · h1)
 
@@ -577,7 +577,7 @@ theorem lowDecides_coded {D : List Data} (hD : DataOk D) {S : List Id}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT : DCodes}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
-    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
+    (hE : ∀ W, EnvV W P Γ vars)
     {k : LK} {T A : Ty} (hT : CtOk P GT true opn true true Γ T)
     (htc : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true) (hA : qArg S A = true)
     (hlow : ∀ k' u u', k.like k' = true → O.has_type P (.Env [] vars) u T = true →
@@ -617,7 +617,7 @@ theorem param_typed_coded {s : Mng} {R : InputRead} {L : Link} {D : List Data} (
     O.has_type R.program (.Env [] vars) v T = true ∨ DfltIn O R.program cd dt (erase T) v v' := by
   rw [fnCodes_none hg] at h
   exact (lowDecides_coded hD hS hO hTW hX hC hK (gtOk_of_instances_ok hgt) (Γ := [])
-    (fun _ _ _ hx => by simp [ibVarTy] at hx) (ctOk_sound hT) htc hA hlow hv hv' hd).imp_left
+    (fun _ => envV_nil _) (ctOk_sound hT) htc hA hlow hv hv' hd).imp_left
       (typed_of_typingGB · ho h)
 
 /-- `param_typed_coded` for data of the sorts of the link whose fields of function values each have a

@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.TypedData
 import Inox.Joined.OntoTypes
 import Inox.FLocal
 import Inox.LocalTyping
@@ -3663,7 +3664,7 @@ def unintsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     (R.unintTys.find? (·.1 == L.fn f)).any (fun (_, tps, T) => (match L.θs.lookup f with
       | none => tps.isEmpty && L.fn f == f
       | some θ => θ.length == tps.length && (R.fvTy f).isNone && (L.fieldFnTy R f).isNone) &&
-      (!R.total || totalFnTy (tyAt (tps.zip ((L.θs.lookup f).getD [])) T))) &&
+      R.fnOk (tyAt (tps.zip ((L.θs.lookup f).getD [])) T)) &&
     (R.vars.lookup f).isNone && (L.ψ.lookup f).isSome &&
     (sigsOf r.equations).all (·.name != c) && L.φ.all (·.2 != c) && L.ψ.all (·.2 != c) &&
     L.ψr.all (·.2 != c) && L.gt.all (·.1 != c) &&
@@ -3690,7 +3691,7 @@ def Link.prune (R : InputRead) (r : TermSteps) (L : Link) : Link :=
       (R.unintTys.find? (·.1 == L.fn f)).any (fun (_, tps, T) => (match L.θs.lookup f with
         | none => tps.isEmpty && L.fn f == f
         | some θ => θ.length == tps.length && (R.fvTy f).isNone && (L.fieldFnTy R f).isNone) &&
-        (!R.total || totalFnTy (tyAt (tps.zip ((L.θs.lookup f).getD [])) T))) &&
+        R.fnOk (tyAt (tps.zip ((L.θs.lookup f).getD [])) T)) &&
       (R.vars.lookup f).isNone && (L.ψ.lookup f).isSome &&
       (sigsOf r.equations).all (·.name != c) && L.φ.all (·.2 != c) && L.ψ.all (·.2 != c) &&
       (freeSigs r).any fun s => s.name == c && s.params.isEmpty && s.ret matches .IntegerType }
@@ -5602,11 +5603,13 @@ def lowerRc (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
 
 /-- The sorts, at their type arguments, whose witnesses of quantifiers are of the kind of the sort
 (`wctxK`): those of `dsorts`, and those of `fnSort`, at closed type arguments, which under total
-functions are without refinements. -/
+functions are without refinements, unless the function values of the fields of datatypes needn't
+terminate (`InputRead.looseArgs`). -/
 def Link.witDK (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Option Id :=
   let i := L.nm s (erase_all tps)
   if L.instIs R i s tps && (L.dataKind R i ||
-    L.fnSort R i && tps.all (closedIn 100 []) && (!R.total || tysEqB (erase_all tps) tps))
+    L.fnSort R i && tps.all (closedIn 100 []) &&
+      (!R.total || R.looseArgs || tysEqB (erase_all tps) tps))
   then some i else none
 
 /-- The expression `q'` of the query is the conjunct that the constraints of the input are
@@ -5723,11 +5726,22 @@ is lowered to. -/
 def Link.guardSort (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Bool :=
   L.sortTyped R r T && (L.symTy R T).any (Inox.Lowered.tyEq 100 · (lowTy L.τs L.μ T))
 
+/-- The datatypes of `kf`, at type arguments, whose values of type-checked closures Inox types where
+functions are partial (`typedDt`). -/
+def Link.typedKf (L : Link) (R : InputRead) : Id → List Ty → Bool :=
+  instFix L.kf (typedDt R.ctors R.sorts)
+
+/-- Inox types the values of type-checked closures of the type `T`, which is without refinements: where
+functions are partial, or the type has no function values. -/
+def Link.typesTcv (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  Inox.Lowered.tyEq 100 (erase T) T && (!R.total && typedIn R.ctors R.sorts (L.typedKf R) T ||
+    noFun T && typedTy R.ctors R.sorts T)
+
 /-- The sort of a parameter of a type `T` that needs no guard, and the kind of its values: those of the
 type that `T` is lowered to are all what a value of the input is lowered to (`ontoTy`), one that Inox
-types (`typedTy`), as `T` has no refinements. -/
+types (`Link.typesTcv`). -/
 def Link.freeElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
-  if (!R.total || noFun T) && Inox.Lowered.tyEq 100 (erase T) T && typedTy R.ctors R.sorts T &&
+  if L.typesTcv R T &&
       L.sortTyped R r T && ontoTy L.τs (L.ontoKf R r) (L.ontoFn R)
         (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)) T
   then (L.fnK R T).map fun k => (lowTy L.τs L.μ T, k) else none
@@ -6468,12 +6482,18 @@ def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr →
     Bool :=
   (List.range (max 1 (guardDepth 101 q'))).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
 
+/-- The literal `true`, which the query has under the typing of a variable that nothing else in it
+mentions. -/
+def trueLit : Expr → Bool
+  | .BooleanLiteral true => true
+  | _ => false
+
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
 a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition (`plowOk`), what
 follows from the truth of a quantifier (`truthDefOk`), or the conjunct that the constraints are lowered to under
 assumptions of the typings of the variables (`typedAsmsOk`, `strippedOk`), or a conjunct that a
-constraint entails or what a proposition is lowered to, under such assumptions. -/
+constraint entails, what a proposition is lowered to or `true`, under such assumptions. -/
 def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
@@ -6486,7 +6506,7 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
       holdsCheck S (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
       S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
     plowOk R r L q' ||
-    let ok := fun b => lowerOkW R r L (lowM R r L) b || (R.finals.any fun q =>
+    let ok := fun b => trueLit b || lowerOkW R r L (lowM R r L) b || (R.finals.any fun q =>
       holdsCheck S (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q
         (lamSub L b)) || plowOk R r L b
     (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q')

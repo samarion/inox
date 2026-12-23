@@ -103,9 +103,23 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
   exact this.symm.trans ht
 
 omit [FunTyping] [FunCodes] in
+/-- The values of type-checked closures of the types of `Link.typesTcv` are of them as Inox types them. -/
+theorem typesTcv_has {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty}
+    (h : L.typesTcv R T = true) : erase T = T ∧ ∀ (E : List Binding) (v : Value),
+      TCV O R.program T v → O.has_type R.program (.Env [] E) v T = true := by
+  simp only [Link.typesTcv, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨hE, h⟩ := h
+  replace hE := Inox.Lowered.tyEq_eq _ _ _ hE
+  refine ⟨hE, fun E v hv => ?_⟩
+  rcases h with ⟨hP, h⟩ | ⟨hN, h⟩
+  · exact typed_of_tcvIn hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hP])
+      (dt := L.typedKf R) (fun s Us h => (instFix_spec h).2) _ v T (Nat.lt_succ_self _) h hE hv E
+  · exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inr hN) h hE E hv)
+
+omit [FunTyping] [FunCodes] in
 /-- `GuardUp` of a parameter of a type `T` that needs no guard (`Link.freeElem`): every value of the
 sort that `T` is lowered to is what a value of the kind along `T` is lowered to (`kA_onto`), one that
-Inox types (`typed_of_tcv`). -/
+Inox types (`typesTcv_has`). -/
 theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
     (hTP : O.TypingWF P) {Cd : Id → Value → Prop} {C : Codes} {CT : DCodes} {r : TermSteps}
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R))
@@ -121,9 +135,9 @@ theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW 
   obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
   obtain ⟨k0, hk, he⟩ := Option.map_eq_some_iff.mp h
   cases he
-  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
-  obtain ⟨⟨⟨⟨hP, hE⟩, hty⟩, -⟩, hon⟩ := hc
-  replace hE := Inox.Lowered.tyEq_eq _ _ _ hE
+  simp only [Bool.and_eq_true] at hc
+  obtain ⟨⟨hty, -⟩, hon⟩ := hc
+  obtain ⟨hE, hht⟩ := typesTcv_has hO hTW hty
   obtain ⟨hkf, hkA, -⟩ := fnK_spec hk
   have hA := kindsF_link hkf
   intro E' w
@@ -134,8 +148,6 @@ theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW 
   have ht := kA_tcv (P := R.program) hA hCd _ x T (Nat.lt_succ_self _) hkA hx ho
   obtain ⟨tys0, vars⟩ := E0
   cases hE0
-  exact ⟨x, hTW.not_false (q := .has_type R.program (.Env [] vars) x T) (hTW.detC _ _
-    (typed_of_tcv hO hTW T (hP.imp_left fun h => by
-      simp [InputRead.program, Inox.Typing.PartialFns, h]) hty hE vars (hE ▸ ht))), hx, hv⟩
+  exact ⟨x, hTW.not_false (q := .has_type R.program (.Env [] vars) x T) (hht vars x (hE ▸ ht)), hx, hv⟩
 
 end Inox.Joined

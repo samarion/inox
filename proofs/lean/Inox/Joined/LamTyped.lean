@@ -140,7 +140,10 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
         · exact .inl ⟨_, rfl⟩
         · exact .inr ⟨_, rfl⟩
   refine hTW.detC _ _ (typed_of_tcv_fun hO hTW (tcvTys_all.mpr htT) hE1
-    (by rcases hU' with rfl | rfl <;> rfl) E h (fun r hr => ?_) ?_ hcg)
+    (by rcases hU' with rfl | rfl <;> rfl) E h (fun r hr => ?_) ?_
+    (congruent_of_congTy hO hTW h (tcvTys_all.mpr htT) hE1
+      (congTys_iff.2 fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [congTy, foTy])
+      (by rcases hU' with rfl | rfl <;> simp [congTy, foTy])))
   · have hv := ofTy_of_tcv (T := U) (by rcases hU' with rfl | rfl <;> exact hr)
     refine hTW.true_detC _ (by simp [Question.IsExt]) ?_
     refine (has_type_prim hO hTW (by rcases hU' with rfl | rfl <;> simp)).mpr ?_

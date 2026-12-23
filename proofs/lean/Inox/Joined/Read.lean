@@ -2,9 +2,11 @@
 import Inox.FLocal
 import Inox.Joined.Never
 import Inox.Joined.TypedOfTy
+import Inox.Joined.LeafTcv
 import Inox.Joined.ChainCodes
 import Inox.Joined.TypingGraphTy
 import Inox.Reached
+import Inox.Halts
 import Inox.Input
 import Inox.Lowered
 import Inox.MergeFn
@@ -1561,6 +1563,40 @@ structure InputRead where
   /-- the reading of the kinds of the parameters and of the results of the functions (`SigsAt`):
   of sets and maps, and of the instances of datatypes -/
   reading : Bool × Bool := (false, false)
+  /-- where the values of function types are total, the types without refinements of the function
+  values that needn't terminate outside of the refinements of their parameters: a type parameter
+  stands for every type (`InputRead.loose`) -/
+  loosePats : List Ty := []
+  /-- where the values of function types are total, whether a datatype or a function of the input
+  is at type arguments with refinements -/
+  looseArgs : Bool := false
+
+mutual
+/-- Whether `T` is an instance of `p`, a type without refinements. -/
+def tyMatch : Ty → Ty → Bool
+  | .TypeParameter _, _ => true
+  | .FunctionType As U, .FunctionType Bs V => tysMatch As Bs && tyMatch U V
+  | .TupleType As, .TupleType Bs => tysMatch As Bs
+  | .SetType A, .SetType B | .BagType A, .BagType B => tyMatch A B
+  | .MapType A B, .MapType A' B' => tyMatch A A' && tyMatch B B'
+  | .ADTType s As, .ADTType s' Bs => s == s' && tysMatch As Bs
+  | p, T => Inox.Lowered.tyEq 100 p T
+/-- `tyMatch` of each type. -/
+def tysMatch : List Ty → List Ty → Bool
+  | [], [] => true
+  | p :: ps, T :: Ts => tyMatch p T && tysMatch ps Ts
+  | _, _ => false
+end
+
+/-- Whether the function values of a type of the erasure of `T` may have no values at some arguments
+of the erasures of the types of their parameters: functions are total, and one of the types of the
+input with this erasure has parameters with refinements, outside of which its function values
+needn't terminate. Inox then types them at `T`, and not at its erasure. -/
+def InputRead.loose (R : InputRead) (T : Ty) : Bool :=
+  R.total && R.loosePats.any fun p => tyMatch p (erase T)
+
+theorem loose_erase {R : InputRead} {T U : Ty} (h : erase T = erase U) : R.loose T = R.loose U := by
+  simp only [InputRead.loose, h]
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -2024,22 +2060,6 @@ theorem funPlain_erase {O : Oracle} {R : InputRead} {T T' : Ty} {v : Value}
 theorem funPlain_of_admissible {O : Oracle} (hO : O.SoundRest) {R : InputRead} {T : Ty} {v : Value}
     (hT : isArrow T = true) (h : admissible O R.program T v = true) : FunPlain O R T v :=
   let ⟨_, _, h⟩ := tcv_of_admissible hO h; ⟨hT, h⟩
-
-theorem tcv_closure {O : Oracle} {P : Program} {Ts : List Ty} {U : Ty} {v : Value}
-    (h : TCV O P (.FunctionType Ts U) v) : ∃ ps b e, v = .ClosureV ps b e := by
-  cases h with
-  | base h => simp [baseV] at h
-  | clo => exact ⟨_, _, _, rfl⟩
-
-/-- The parameters of a closure of `TCV` are of the types of the parameters of its type. -/
-theorem tcv_params {O : Oracle} (hO : O.SoundRest) {P : Program} {Ts : List Ty} {U : Ty}
-    {ps : List Param} {b : Expr} {e : Env} (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e)) :
-    erase_all (O.resolve_all (env_types e) (param_types ps)) = Ts := by
-  cases h with
-  | base h => simp [baseV] at h
-  | clo _ _ _ _ _ _ _ hag =>
-    simp only [env_types]
-    rw [Intended.soundRest_resolve_all_eq hO, tyAgree_map hag]
 
 /-- A function value is a closure. -/
 theorem funPlain_closure {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
@@ -3846,23 +3866,34 @@ def totalFnTy : Ty → Bool
   | .PiType qs _ => detTys (param_types qs)
   | _ => false
 
+/-- Under total functions, the function values of the type `T` terminate at its erasure (`totalFnTy`),
+or are of those that needn't (`InputRead.loose`). -/
+def InputRead.fnOk (R : InputRead) (T : Ty) : Bool := !R.total || totalFnTy T || R.loose T
+
+theorem fnOk_spec {R : InputRead} {T : Ty} (h : R.fnOk T = true) (hl : R.loose T = false) :
+    R.total = true → totalFnTy T = true := by
+  intro ht
+  simpa [InputRead.fnOk, ht, hl] using h
+
 /-- The typing of Inox gives the function values of a field of the type `T` of a datatype, where
 the type parameters of the sort are the types of `σ`, the type that `FieldFns` gives them: a type
-of function values, of values that under total functions terminate at its erasure
-(`totalFnTy`). -/
+of function values, of values that under total functions terminate at its erasure, or are of those that
+needn't (`InputRead.fnOk`), as where the type arguments may have refinements
+(`InputRead.looseArgs`). -/
 def fnFieldOk (R : InputRead) (σ : List (Id × Ty)) (T : Ty) : Bool :=
   (match fnFieldTy (arrowAt σ T) with
     | .FunctionType _ _ => true
     | _ => false) &&
-  (!R.total || totalFnTy (Inox.TypeSubst.dsubst (fun x => σ.lookup x) T))
+  R.fnOk (Inox.TypeSubst.dsubst (fun x => σ.lookup x) T) &&
+  (!R.looseArgs || !R.total || R.loose (fnFieldTy (arrowAt σ T)))
 
 /-- A function value `w` of the type `T` of function values is of each type of function values of
-the erasure of `T`, as `FunPlain` types them, and Inox types it at that erasure, where `T` is of `totalFnTy` under total
-functions. -/
+the erasure of `T`, as `FunPlain` types them, and Inox types it at that erasure, unless the function
+values of `T` needn't terminate there (`InputRead.loose`). -/
 def FnPlainAt (O : Oracle) (R : InputRead) (T : Ty) (w : Value) : Prop :=
-  ∀ Ts U, erase (.FunctionType Ts U) = erase T → (R.total = true → totalFnTy T = true) →
-    FunPlain O R (.FunctionType Ts U) w ∧
-      ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true
+  ∀ Ts U, erase (.FunctionType Ts U) = erase T →
+    FunPlain O R (.FunctionType Ts U) w ∧ (R.loose T = false →
+      ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true)
 
 mutual
 /-- The function values of the components of a value of a type of tuples, at any nesting, are of
@@ -4095,26 +4126,21 @@ end
 
 mutual
 /-- Whether the function values of the components of a type, at any nesting of dependent tuples and
-tuples, are of types of `totalFnTy`. -/
-def compTotal : Ty → Bool
-  | .RefinementType _ T _ => compTotal T
-  | .SigmaType ps U => compTotals ps && compTotal U
-  | .TupleType Ts => compTotalAll Ts
-  | T => !isFnTy T || totalFnTy T
-/-- `compTotal` of the types of parameters. -/
-def compTotals : List Param → Bool
+tuples, are of types of `InputRead.fnOk`. -/
+def InputRead.compOk (R : InputRead) : Ty → Bool
+  | .RefinementType _ T _ => R.compOk T
+  | .SigmaType ps U => R.compsOk ps && R.compOk U
+  | .TupleType Ts => R.compOkAll Ts
+  | T => !isFnTy T || R.fnOk T
+/-- `compOk` of the types of parameters. -/
+def InputRead.compsOk (R : InputRead) : List Param → Bool
   | [] => true
-  | .Param _ T :: ps => compTotal T && compTotals ps
-/-- `compTotal` of each type. -/
-def compTotalAll : List Ty → Bool
+  | .Param _ T :: ps => R.compOk T && R.compsOk ps
+/-- `compOk` of each type. -/
+def InputRead.compOkAll (R : InputRead) : List Ty → Bool
   | [] => true
-  | T :: Ts => compTotal T && compTotalAll Ts
+  | T :: Ts => R.compOk T && R.compOkAll Ts
 end
-
-/-- `compTotal` of a dependent tuple. -/
-def sigTotal : Ty → Bool
-  | .SigmaType ps U => compTotal (.SigmaType ps U)
-  | _ => true
 
 mutual
 /-- `sigComp` has the erasure of the type. -/
@@ -4187,17 +4213,15 @@ theorem totalFnTy_spec : ∀ {T : Ty}, totalFnTy T = true →
 
 /-- The types of `vars` are those of `funTys` as the checker reads them (`varTy`): without their
 refinements (`plainTy`), and a dependent tuple as a tuple of its components (`sigComp`); those of
-function values are types of functions, and the others mention no variable. Under total functions, the
-function values of the variables and of the components of the dependent tuples are of types of
-`totalFnTy`. -/
+function values are types of functions, and the others mention no variable. The function values of the
+variables and of the components of tuples are of types of `InputRead.fnOk`. -/
 def InputRead.funTysOk (R : InputRead) : Bool :=
   (R.vars.all fun (x, T) => match R.funTys.lookup x with
     | some T' => tyEq 100 (varTy T') T
     | none => true) &&
   (R.vars.all fun (x, T) => (!isFnTy (R.tyOf x T) || isArrow (R.tyOf x T)) &&
-    (!R.total || sigTotal (R.tyOf x T))) &&
-  R.vars.all fun (x, T) => (isFnTy (R.tyOf x T) || varClosed T) &&
-    (!R.total || !isFnTy (R.tyOf x T) || totalFnTy (R.tyOf x T))
+    R.compOk (R.tyOf x T)) &&
+  R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || varClosed T
 
 /-- Values of the types of the variables of the input in an environment of variables are of
 them in the one of `tyEnv`: the one without variables where their refinements mention no
@@ -4273,7 +4297,7 @@ theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
     unfold InputRead.funTysOk at hR'
     simp only [Bool.and_eq_true] at hR'
     have hx := List.all_eq_true.mp hR'.1.1 (x, T) (hm (x, T) (by simp))
-    have h3 := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hR'.2 (x, T) (hm (x, T) (by simp)))).1
+    have h3 := List.all_eq_true.mp hR'.2 (x, T) (hm (x, T) (by simp))
     simp only [Bool.or_eq_true] at h3
     change (OfTy R.ctors R.sorts (sigPlain (R.tyOf x T)) v ∧
       O.has_type R.program (Env.Env [] (E (R.tyOf x T))) v (R.tyOf x T) = true ∧
@@ -4741,6 +4765,65 @@ def binders : Nat → Expr → List (Id × Ty)
     | .FunctionInvocation _ _ es => goL es
     | .Application f es => go f ++ goL es
     | _ => []
+
+mutual
+/-- The function types that occur in a type, and whether a datatype of it is at type arguments with
+refinements. -/
+def fnTysIn : Ty → List Ty × Bool
+  | .RefinementType _ T _ | .SetType T | .BagType T => fnTysIn T
+  | .MapType K V => (fnTysIn K).1 ++ (fnTysIn V).1 |> (·, (fnTysIn K).2 || (fnTysIn V).2)
+  | .TupleType Ts => fnTysInL Ts
+  | .ADTType _ Ts => ((fnTysInL Ts).1, (fnTysInL Ts).2 || !Inox.Lowered.tysEqB (erase_all Ts) Ts)
+  | .FunctionType Ts U =>
+    (.FunctionType Ts U :: (fnTysInL Ts).1 ++ (fnTysIn U).1, (fnTysInL Ts).2 || (fnTysIn U).2)
+  | .PiType ps U =>
+    (.PiType ps U :: (fnTysInP ps).1 ++ (fnTysIn U).1, (fnTysInP ps).2 || (fnTysIn U).2)
+  | .SigmaType ps U => ((fnTysInP ps).1 ++ (fnTysIn U).1, (fnTysInP ps).2 || (fnTysIn U).2)
+  | _ => ([], false)
+/-- `fnTysIn` of each type. -/
+def fnTysInL : List Ty → List Ty × Bool
+  | [] => ([], false)
+  | T :: Ts => ((fnTysIn T).1 ++ (fnTysInL Ts).1, (fnTysIn T).2 || (fnTysInL Ts).2)
+/-- `fnTysIn` of the types of parameters. -/
+def fnTysInP : List Param → List Ty × Bool
+  | [] => ([], false)
+  | .Param _ T :: ps => ((fnTysIn T).1 ++ (fnTysInP ps).1, (fnTysIn T).2 || (fnTysInP ps).2)
+end
+
+/-- The types that the expression `e` names: those of the variables that it binds, and, as a type of
+their name, the calls and the constructors at their type arguments. -/
+def tysNamed : Nat → Expr → List Ty
+  | 0, _ => []
+  | n + 1, e =>
+    let go := tysNamed n
+    match e with
+    | .Forall ps b | .Lambda ps b => param_types ps ++ go b
+    | .Let _ a b | .ExtEquals a b | .PropImplies a b | .PropAssume a b | .PropEquals a b => go a ++ go b
+    | .PropNot a => go a
+    | .PropIf c a b => go c ++ go a ++ go b
+    | .PropAnd es | .PropOr es => es.flatMap go
+    | .FunctionInvocation f tps es | .UninterpretedCall f tps es | .ADT f tps es =>
+      .ADTType f tps :: es.flatMap go
+    | .Application f es => go f ++ es.flatMap go
+    | e => ((Inox.Halts.subs e).getD []).flatMap go
+
+/-- Whether a type parameter occurs in a type of functions. -/
+def hasTyVar (T : Ty) : Bool :=
+  !tyEq 100 (Inox.TypeSubst.dsubst (fun _ => some .IntegerType) (erase T)) (erase T)
+
+/-- The input `R` with `loosePats` and `looseArgs` of the types that occur in it, where functions are
+total. -/
+def InputRead.withLoose (R : InputRead) : InputRead :=
+  if !R.total then R else
+  let bodies := R.query ++ R.funs.map fun | .FunDef _ _ _ _ _ b => b
+  let tys := R.vars.map (fun (x, T) => R.tyOf x T) ++ R.unintTys.map (·.2.2) ++
+    (R.ctors.flatMap fun | .Constructor _ _ ps => param_types ps) ++
+    (R.contracts.flatMap fun c => c.U :: param_types c.ps) ++ bodies.flatMap (tysNamed 1000)
+  let (fns, args) := fnTysInL tys
+  { R with
+    looseArgs := args
+    loosePats := (fns.filter fun T => !totalFnTy T || args && hasTyVar T).map erase |>.foldl
+      (fun Ts T => if Ts.any (tyEq 100 T) then Ts else Ts ++ [T]) [] }
 
 /-- The position `p` in `s`, `n` deep, where `s` is read with the calls of the uninterpreted
 functions `us` as applications (`unintApps`): an operand of such a call is one further, after the
@@ -5635,7 +5718,7 @@ def readInputKinds (certificate : Sexp) :
   let propSimp : Expr × List Step → Expr × List Step := fun (e, ss) =>
     let Γs := Γq ++ (e :: ss.map (·.result)).flatMap (binders 1000)
     (prop Γq e, ss.map fun s => { s with result := prop Γs s.result })
-  pure ({
+  pure (InputRead.withLoose {
       funs := read ++ invFuns,
       query := (query ++ refinedVars.map (·.2.2)).map (prop Γq), unintTys
       contracts

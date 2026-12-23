@@ -55,7 +55,7 @@ def appTermsOf (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : 
 function `g` of the link. -/
 def fnKindOk (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (g : Id) : Bool :=
   match L.appTy R g with
-  | some (.FunctionType Ts U) => tenv.isEmpty && isFnTy T && (!R.total || totalFnTy T) &&
+  | some (.FunctionType Ts U) => tenv.isEmpty && isFnTy T && R.fnOk T &&
       tyEq 100 (erase T) (erase (.FunctionType Ts U))
   | _ => false
 
@@ -271,21 +271,20 @@ theorem fnKindOk_sound (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List 
   unfold fnKindOk at h
   split at h
   · next Ts U hg =>
-    simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.or_eq_true, Bool.not_eq_true'] at h
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at h
     obtain ⟨⟨⟨rfl, hT⟩, htot⟩, he⟩ := h
-    have ht : ∀ E, O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts U)) = true := by
-      intro E
-      rw [← Inox.Lowered.tyEq_eq _ _ _ he]
-      exact has_type_erase_isFn hO hTW hT (fun h => htot.resolve_left (by simp [h])) hv E
-    exact codeTy_of_typed hg (funPlain_at hO hTW (by simp only [erase, isArrow]) (ht []) rfl
-      (erase_erase _).symm) ht
+    have he := (Inox.Lowered.tyEq_eq _ _ _ he).symm
+    refine codeTy_of_typed hg (funPlain_at hO hTW (isArrow_of (fnShape_baseTy hT))
+      (has_type_base hO hTW _ hv) rfl (he.trans (erase_baseTy T))) fun hlo E => ?_
+    rw [he]
+    exact has_type_erase_isFn hO hTW hT (fnOk_spec htot ((loose_erase he).symm.trans hlo)) hv E
   · cases h
 
 theorem linkKindTo_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {C : Codes} {CT : DCodes} :
     KindToOk O R.program (L.sig R).cmap C CT (L.sig R).kinds (CodeTy O R L) (linkKindTo R r L) := by
   intro tenv T k0 k h bs v w hv hw
   have hA := atomsOk_link (r := r) (L := L) (C := C) (CT := CT) hO hTW
-    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 h3
+    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
   simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
   obtain ⟨h1, h2⟩ := h
   have hh := hasK_sound hO hTW (m := sizeOf v + 1) (fun tenv T k h bs v _ hv => by
@@ -718,7 +717,7 @@ theorem linkSame_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hD : DataOk (da
   obtain ⟨hz, hk, hAA, heq, hk1, hk2, hqf, hpd⟩ := h
   have hAt := atomsOk_link (r := r) (L := L) (C := codesT O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) hO hTW
-    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 h3
+    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
   have hh : ∀ {T : Ty} {k : LK} {E : List Binding} {v : Value},
       hasK (linkPred R r L).atomH (linkPred R r L).depth [] T k = true →
       O.has_type R.program (.Env [] E) v T = true → Has (L.sig R).kinds (CodeTy O R L) k v :=
@@ -1228,7 +1227,7 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   subst hww
   have hAt := atomsOk_link (r := r) (L := L) (C := codesT O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) hO hTW
-    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 h3
+    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
   have hh : ∀ {T : Ty} {E : List Binding} {v : Value},
       hasK (linkPred R r L).atomH (linkPred R r L).depth [] T k = true →
       O.has_type R.program (.Env [] E) v T = true → Has (L.sig R).kinds (CodeTy O R L) k v :=
@@ -1496,7 +1495,7 @@ def eraseRef (R : InputRead) (t : TRef) : Option TRef :=
 erasure of its type: Inox types a function value whose results are refined at the types without the
 refinements too. -/
 def erasedLeaf (R : InputRead) (r : TermSteps) (tys : List (Id × LK × Ty)) (ok : Ty → LK → Bool) :
-    Leaf := fun t =>
+    TypedTerms.Leaf := fun t =>
   ((eraseRef R t).map (typingLeaf (dataOf r) (sigsR r) tys ok)).getD []
 
 /-- The clauses that the typings `gs` of the terms of the query give (`typedAll`): the calls of the
@@ -1728,8 +1727,8 @@ theorem eraseRef_hold (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data
 theorem erasedLeaf_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data}
     {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel} {tys : List (Id × LK × Ty)}
     {ok : Ty → LK → Bool}
-    (h : LeafOk D O R.program K C CT M (typingLeaf (dataOf r) (sigsR r) tys ok)) :
-    LeafOk D O R.program K C CT M (erasedLeaf R r tys ok) := by
+    (h : TypedTerms.LeafOk D O R.program K C CT M (typingLeaf (dataOf r) (sigsR r) tys ok)) :
+    TypedTerms.LeafOk D O R.program K C CT M (erasedLeaf R r tys ok) := by
   intro t ht c hc
   unfold erasedLeaf at hc
   cases he : eraseRef R t with
@@ -1772,7 +1771,7 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
     (List.mem_append.mp ha).elim (appTermsOf_ok hty hsat.1 hJ a) (hB a)
   have ht := typingLeaf_ok (S := sigsR r) (CT := linkCT O (linkCd O R.program) R L) hTW
     (codesAtTy_link hO hTW) (fun g g0 k T h => ⟨_, hG g g0 k T h, fun _ hv => typingGB_of hv⟩) (hM.1 1)
-  have hl := LeafOk.append ht (.append (erasedLeaf_ok hO hTW ht)
+  have hl := TypedTerms.LeafOk.append ht (.append (erasedLeaf_ok hO hTW ht)
     (.append (predLeaf_ok hO hTW hpr) (invLeaf_ok hO hTW hpr)))
   intro c hc
   rcases List.mem_append.mp hc with hc | hc

@@ -179,7 +179,7 @@ theorem codeOf_csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
     (hu : CodeOf O P cd T u j) (hw : CodeOf O P cd T w j) (tu : TCV O P (erase T) u)
     (tw : TCV O P (erase T) w) : CSame O P (erase T) u w := by
   rcases codeOf_uniq hC hu hw tu tw with rfl | h
-  · exact .step (cstep_self fun _ _ => tcv_tr (tcv_oracle tu))
+  · exact .step (cstep_self (selfT_of_tcv tu))
   · exact h
 
 /-- The function values that each integer stands for, at any type. -/
