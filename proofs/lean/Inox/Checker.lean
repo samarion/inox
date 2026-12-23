@@ -852,9 +852,17 @@ def check (certificate : Sexp) : Check Checked := do
           if !names.contains name then bySort := bySort.insert k (name :: names)
       let fns : Std.HashSet String :=
         bySort.fold (fun acc _ names => if names.length ≥ 2 then acc.insertMany names else acc) {}
+      -- and those of the datatypes with invariants that quantifiers are over
+      let decls := tables.datatypes
+      let invs := tables.invariants
+      let withInvariants := (templateLines.flatMap fun line => match line with
+        | .expr (_ :: .expr (.atom "params" :: params) :: rest) =>
+          (rest.flatMap binderTypes).filter fun T =>
+            invariantData decls invs 100 T && !(atomsS T).any fun a => params.contains (.atom a)
+        | _ => []).eraseDups
+      let fns := fns.insertMany (withInvariants.map typingFnName)
       -- and those of the fields of their constructors, which their typings check
-      let decls := datatypeDecls sourceDefinitions
-      let mut todo := closedTypes.filter fun T => fns.contains (typingFnName T)
+      let mut todo := withInvariants ++ closedTypes.filter fun T => fns.contains (typingFnName T)
       let mut fns := fns
       let mut types : List Sexp := []
       for _ in [0:100] do
@@ -864,7 +872,7 @@ def check (certificate : Sexp) : Check Checked := do
           todo := rest
           if !(types.any (typingFnName · == typingFnName T)) then
             types := T :: types
-            if let some (_, nested) := typingBody decls T (.atom "x") then
+            if let some (_, nested) := typingBody decls invs T (.atom "x") then
               for U in nested do
                 fns := fns.insert (typingFnName U)
                 todo := todo ++ [U]
@@ -877,7 +885,7 @@ def check (certificate : Sexp) : Check Checked := do
     for T in typingTypes do
       let name := typingFnName T
       let x := "typingarg." ++ (name.drop 7).toString
-      match typingBody (datatypeDecls sourceDefinitions) T (.atom x), tables.lowerSort T with
+      match typingBody tables.datatypes tables.invariants T (.atom x), tables.lowerSort T with
       | some (body, _), .ok S =>
         match tables.lower (Std.HashSet.ofList [x]) body with
         | .ok body =>

@@ -186,6 +186,10 @@ structure Tables where
   /-- the typing functions of the datatype types with refined type arguments whose datatype has
   several such instances (`typingFnName`), whose typings are read as calls of them -/
   typingFns : Std.HashSet String := {}
+  /-- the datatypes of the sources, and the invariants of these that typing functions can state
+  (`invariantForm`) -/
+  datatypes : List (String × List String × List (String × List (String × Sexp))) := []
+  invariants : List (String × List String × String × Sexp) := []
 
 def atomOf (what : String) : Sexp → Lower String
   | .atom a => pure a
@@ -250,7 +254,14 @@ def Tables.make (script solverSymbols declarations sourceSymbols : List Sexp) : 
     predicates := Std.HashSet.ofList predicates,
     equalities := Std.HashSet.ofList (declarations.filterMap fun d => match d with
       | .expr [.atom "datatype-equality", _, .atom f] => some f
-      | _ => none) }
+      | _ => none),
+    datatypes := datatypeDecls declarations,
+    -- those that are expressions of the fields of a value
+    invariants := (datatypeInvariants declarations).filterMap fun (S, ps, x, body) =>
+      (invariantForm (fun f => (definitions.get? f).bind fun d =>
+        if d.params.isEmpty then some (d.arguments, d.body) else none)
+        ((datatypeDecls declarations).flatMap fun (_, _, cs) => cs.flatMap fun (_, fs) => fs.map (·.1))
+        8 x body).map (S, ps, x, ·) }
 
 namespace Tables
 
@@ -399,11 +410,12 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
 
 /-- The calls of the typing symbols (`typingFnName`) of the variables `bs` of a quantifier whose
 sorts are refined somewhere, such as `(! Int :var y :restrict (> y 0))` or
-`(List (! Int :var y :restrict (> y 0)))`: the quantifier is over the values of these types only,
+`(List (! Int :var y :restrict (> y 0)))`, or are of datatypes with invariants
+(`invariantData`): the quantifier is over the values of these types only,
 as Inox means it, and its body is guarded by them. -/
 def typingGuard (bs : List (String × Sexp)) : Option Sexp :=
   match bs.filterMap fun (x, s) =>
-      if (atomsS s).contains ":restrict" then some (app (typingFnName s) [.atom x]) else none with
+      if (atomsS s).contains ":restrict" || invariantData t.datatypes t.invariants 100 s then some (app (typingFnName s) [.atom x]) else none with
   | [] => none
   | [g] => some g
   | gs => some (app "and" gs)
@@ -542,7 +554,7 @@ where
       -- the variables whose typings already guard the body are guarded by them, which are
       -- read as their predicates (`Terms.typingsTrue`)
       let unguarded := bs.filter fun (x, _) => !(guardedVars body).contains x
-      let body := match typingGuard unguarded with
+      let body := match t.typingGuard unguarded with
         | some g => mkImplies g body
         | none => body
       let body ← lower (bound.insertMany (bs.map (·.1))) body
@@ -557,7 +569,7 @@ where
       let negated := match body with
         | .expr [.atom "not", b] => b
         | b => mkNot b
-      let negated := match typingGuard bs with
+      let negated := match t.typingGuard bs with
         | some g => mkImplies g negated
         | none => negated
       let negated ← lower (bound.insertMany (bs.map (·.1))) negated
