@@ -2,6 +2,7 @@
 module
 
 public import Inox.Instances
+public import Inox.LinArith
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -84,7 +85,8 @@ def boolAt (T : Nodes) (i : Nat) : Bool :=
 
 /-- The value of a term that needs no other to be known: a literal, an equality of a term with
 itself or of two different integers, the tester of a constructor applied to a constructor, and a
-comparison of two integers. -/
+comparison of two integers, or of two terms that differ by a number that is known
+(`LinArith.cmpL`). -/
 def decided (t : SmtTerm) : Option Bool :=
   match t with
   | .Boolean b => some b
@@ -92,13 +94,13 @@ def decided (t : SmtTerm) : Option Bool :=
     if smtBEq.beq x y then some true
     else match x, y with
       | .Numeral _, .Numeral _ => some false
-      | _, _ => none
+      | _, _ => LinArith.cmpL (.eq x y)
   | .Apply (.DtTester s d i) x => match testerR s d i x with
     | .Boolean b => some b
     | _ => none
   | t => match cmpR t with
     | .Boolean b => some b
-    | _ => none
+    | _ => LinArith.cmpL t
 
 theorem decided_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {t : SmtTerm}
     {b : Bool} (h : decided t = some b) : __smtx_model_eval M t = SmtValue.Boolean b := by
@@ -118,7 +120,7 @@ theorem decided_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {t :
         have hij : i ≠ j := fun e => hne ((smtBEq_iff _ _).mpr (by rw [e]))
         simp only [__smtx_model_eval, __smtx_model_eval_eq, native_veq]
         simp [hij]
-      · cases h
+      · exact LinArith.cmpL_sound hty hwf h
   · next s d i x =>
     split at h
     · next b' hb =>
@@ -129,7 +131,7 @@ theorem decided_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {t :
     · next b' hb =>
       cases h
       rw [← eval_cmpR hty hwf, hb]; rfl
-    · cases h
+    · exact LinArith.cmpL_sound hty hwf h
 
 /-- The node `nd` at the position `n` is what it says, given the terms `tm` and the marks `bl` of
 the nodes before it: its term is its connective applied to the terms of its operands, which come

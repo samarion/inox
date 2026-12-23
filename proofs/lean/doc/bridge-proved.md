@@ -417,7 +417,8 @@ given the value `false`, and it follows if a node then gets both values,
 maybe under each value of some atoms (`STree`, `closes`), or if the values
 make it true by the check of the facts that need no clause (`verifyD`). An
 atom is any other Boolean term: one that is decided on its own has its
-value (`decided`), the testers of two constructors of a term are not both
+value (`decided`), such as a comparison of two terms whose parts cancel out, `x + 1 <= x`
+(`cmpL` of [`Inox/LinArith.lean`](../Inox/LinArith.lean)), the testers of two constructors of a term are not both
 true and a comparison has the other value than its negation (`linkVal`),
 and an atom with an `ite` is the atom of the branch that the condition
 selects (`NKind.case`). The table and the splits are computed by functions
