@@ -119,22 +119,8 @@ theorem atTy_eq (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : Ty
 
 end
 
-theorem elemAt_congr {T0 T0' : Nat → Ty} {Te : Types} (h : ∀ p ∈ Te, T0 p.1 = T0' p.1) (t : Ty) :
-    elemAt T0 Te t = elemAt T0' Te t := by
-  unfold elemAt
-  split
-  · rfl
-  · cases hf : Te.find? (fun p => tyEq p.2 t) with
-    | none => rfl
-    | some p => simp only [Option.map_some, h p (List.mem_of_find?_eq_some hf)]
-
-/-- `atTy` reads the types of elements only at the numbers of `Te`. -/
-theorem atTy_congr {T0 T0' : Nat → Ty} {Te : Types} (h : ∀ p ∈ Te, T0 p.1 = T0' p.1) (t : Ty) :
-    atTy T0 Te t = atTy T0' Te t := by
-  fun_induction atTy T0 Te t <;> rw [atTy] <;> simp only [elemAt_congr h, *]
-
 /-- `FnsTy` at a signature with more elements. -/
-theorem FnsTy.move {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
+theorem _root_.Inox.Encoded.FnsTy.move {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
     {ta : Id → List Ty → Bool} (hX : S.Extends ek fa ta) {N : Names} {Te : Nat → Ty → Prop}
     {ok : Ty → Prop} {G : Ty → Kind → Prop} {t : Ty} {k : Kind} (h : FnsTy S N Te ok G t k) :
     FnsTy (S.withElems ek fa ta) N Te ok G t k := by
@@ -220,7 +206,10 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (fun _ _ _ _ hr => apply_alike hB hSo hFn htot rfl hr)
     hFT (hp L tys tys' hT) (fun ts u ks k hf hg hc he => ha _ _ ⟨?_, ?_, L, tys, tys', ts, u, ks, k,
       hT, rfl, rfl, hc⟩) (tyEq_eq he1))
-  · rw [atTy_eq hO hrf hT hf, atTy_congr (hT0 _ _ _ _ hm)]
+  · have e := hT0 _ _ _ _ hm
+    have hT' : TysAt O C.names (TeOf L) (elemTy C.elems) tys tys' :=
+      ⟨fun i T h => e (i, T) h ▸ hT.1 i T h, fun i T h => e (i, T) h ▸ hT.2.1 i T h, hT.2.2⟩
+    rw [atTy_eq hO hrf hT' hf]
     exact hg
   · exact fnTy_erase hB.toBaseCore hT hf he
 
