@@ -1685,6 +1685,51 @@ def witFailDiffers (applied : List (String × Nat)) (terms : List Term) : Std.Ha
     rest := rest.drop n
   return out
 
+/-- The function `f` of an application `(f a1 … an)`. -/
+def appFun : Term → Term
+  | .Apply f _ => appFun f
+  | t => t
+
+/-- How many times `t` has the constant of the number `i`. -/
+def countConst (i : Nat) : Term → Nat
+  | .Apply f a => countConst i f + countConst i a
+  | .UConst j _ => if i == j then 1 else 0
+  | _ => 0
+
+/-- The two sides of `c = (f a1 … an = g b1 … bn)`, with the constant `c`: whether two applications
+of the same dispatcher have the same value. -/
+def agreeSides : Term → Option (Nat × Term × Term)
+  | .Apply (.Apply (.UOp .eq) (.UConst i _)) (.Apply (.Apply (.UOp .eq) A) B) =>
+    match appArgs A, appArgs B with
+    | _ :: as, _ :: bs => if appFun A == appFun B && as == bs then some (i, A, B) else none
+    | _, _ => none
+  | _ => none
+
+/-- The constants `c` of the clauses `(=> s (= c (= A B)))` of the instances among the rules `applied`
+of the clauses `terms`, by which the solver applies two lambdas to an input on which their bodies
+differ (`agreeSides`). Nothing else mentions such a constant, and `s` isn't the start of a
+constraint of the query, which `Root` rules state. -/
+def probeConsts (applied : List (String × Nat)) (terms : List Term) : Std.HashSet Nat := Id.run do
+  let mut found : Array (Nat × Term) := #[]
+  let mut roots : Std.HashSet Nat := {}
+  let mut rest := terms
+  for (kind, n) in applied do
+    if kind == "Instance" then
+      for t in rest.take n do
+        if let .Apply (.Apply (.UOp .imp) g) e := t then
+          if let some (i, _, _) := agreeSides e then found := found.push (i, g)
+    else if kind == "Root" then
+      for t in rest.take n do
+        if let some i := constNumber t then roots := roots.insert i
+    rest := rest.drop n
+  let mut out : Std.HashSet Nat := {}
+  for (i, g) in found do
+    let isRoot := match constNumber g with
+      | some j => roots.contains j
+      | none => false
+    if !isRoot && (terms.map (countConst i)).sum == 1 then out := out.insert i
+  return out
+
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
 blocker has a plain `Define` of which the target is a conjunct. The clauses that define the
@@ -1718,8 +1763,9 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
     rest := rest.drop n
   -- the constants of whether the applications of a witness differ, which the
   -- instance of its expression defines: the definition is a step rather than a fact of the source
-  -- expression, which fails where an application fails
-  let differs := witFailDiffers applied terms
+  -- expression, which fails where an application fails; and those of whether two lambdas agree on
+  -- an input
+  let differs := (witFailDiffers applied terms).insertMany (probeConsts applied terms)
   let mut terms := terms
   let mut fresh : Array Step := #[]
   let mut facts : Array Term := #[]
@@ -2831,20 +2877,25 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- the source expression of a witness with failures, `(= d (not (= (A a ws) (B b ws))))`,
     -- whose `d` is a step (`ruleSteps`), is left out, as it fails where an application fails;
     -- its arguments that no other source expression mentions stay variables of the query, with
-    -- `(= w w)` for each
+    -- `(= w w)` for each; so is that of whether two lambdas agree on an input (`probeConsts`)
     let differs := witFailDiffers counts ruleTerms
+    let probes := probeConsts counts ruleTerms
     let isWitSrc (e : Term) : Bool := match e with
       | .Apply (.Apply (.UOp .eq) (.UConst i _)) (.Apply (.UOp .not) (.Apply (.Apply (.UOp .eq) _) _)) =>
         differs.contains i && fresh.any (constNumber ·.const == some i)
+      | .Apply (.Apply (.UOp .eq) (.UConst i _)) (.Apply (.Apply (.UOp .eq) _) _) =>
+        probes.contains i && fresh.any (constNumber ·.const == some i)
       | _ => false
     let witSrcs := exprTerms.filter fun e => isWitSrc e && !mentionsNone fresh e
     let kept := exprTerms.filter (mentionsNone fresh) ++ negs
     let keptNames := addClauseNames {} (terms.take nq ++ kept)
+    let unkept (ws : List Term) : List Term := ws.filter fun w => match asConst (__eo_to_smt w) with
+      | some (n, _) => !keptNames.contains n && mentionsNone fresh w
+      | none => false
     let witArgs : List Term := (witSrcs.flatMap fun e => match e with
       | .Apply (.Apply (.UOp .eq) _) (.Apply (.UOp .not) (.Apply (.Apply (.UOp .eq) A) _)) =>
-        ((appArgs A).drop 1).filter fun w => match asConst (__eo_to_smt w) with
-          | some (n, _) => !keptNames.contains n && mentionsNone fresh w
-          | none => false
+        unkept ((appArgs A).drop 1)
+      | .Apply (.Apply (.UOp .eq) _) (.Apply (.Apply (.UOp .eq) A) _) => unkept ((appArgs A).drop 1)
       | _ => []).eraseDups
     -- an argument that is a function value of a type that no function of the script applies, which
     -- the bridge doesn't compare, stays one with its typing, which the source expression assumes and

@@ -64,8 +64,8 @@ def enablesI (r : TermSteps) (t : Term) : Bool :=
 
 /-- What the intended model has that the clauses of the steps don't say (`SemOnly`), as clauses. A
 guarded definition `(=> g (= c rhs))` of a Boolean makes `c` true where `g` is false, and so `c`
-itself where `rhs` is `true`; and a target `c` that means its blockers holds only where one of them
-does, `(=> c (or b ...))`. -/
+itself where `rhs` is `true`; a target `c` that means its blockers holds only where one of them
+does, `(=> c (or b ...))`; and the literal `c` of a hypothesis is false, `(not c)`. -/
 def onlyClauses (r : TermSteps) : List SmtTerm :=
   let sem := semTargets r
   r.fresh.filterMap fun st => match st with
@@ -78,6 +78,7 @@ def onlyClauses (r : TermSteps) : List SmtTerm :=
       if __smtx_typeof (__eo_to_smt c) = .Bool ∧ __smtx_typeof (__eo_to_smt g) = .Bool then
         some (if rhs = .Boolean true then __eo_to_smt c else .or (__eo_to_smt g) (__eo_to_smt c))
       else none
+    | .hypothesis c _ _ => some (.not (__eo_to_smt c))
     | _ => none
 
 section Theorem
@@ -116,6 +117,11 @@ theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
         simp only [__smtx_model_eval, hba, hv, hv' ⟨_, List.mem_map_of_mem hb, hbM⟩]
         rfl
     · cases hc
+  case hypothesis a _ _ =>
+    cases hc
+    have hf : __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean false := ho
+    simp only [__smtx_model_eval, hf]
+    rfl
   rename_i a g rhs
   split at hc
   · next hT =>
