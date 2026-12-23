@@ -164,7 +164,7 @@ theorem let_val_inst [ByResults] (hO : O.Sound) (hTW : O.TypingWF P)
     (hl : ByResults.on → EvalSame O P Γ (Inox.TypeSubst.esubst (instS Θ) e) U) {vs1 vs2 : List Binding}
     (hbd : CtxBound Γ vs1 (.Lambda [] (Inox.TypeSubst.esubst (instS Θ) e)))
     (hbd2 : CtxBound Γ vs2 (.Lambda [] (Inox.TypeSubst.esubst (instS Θ) e)))
-    (h : EnvRel (fun T a b => SelfT O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2)
+    (h : EnvSame O P Γ vs1 vs2)
     {n : Int} {v : Value} (hv : eval O P true n (.Env tys vs1) e = .Ok v) :
     SelfT O P (erase U) v ∧ ∃ m v',
       eval O P true m (.Env [] vs2) (Inox.TypeSubst.esubst (instS Θ) e) = .Ok v' ∧

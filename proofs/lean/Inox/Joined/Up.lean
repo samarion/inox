@@ -1365,7 +1365,7 @@ theorem up_inv (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : 
   obtain ⟨a, b, c, -⟩ := up_entry (C := C) (Cd := Cd) (CT := CT) hO hTW hTQ
     (up_typed hO hTW hTQ hM (fun _ _ _ _ _ _ _ => hCd _) (fun _ _ _ _ _ _ _ => hrep _ _ _) (sizeOf v))
     (Nat.lt_succ_self _) (E := E) (args := Ts) hc (fun _ _ _ _ _ => hrep _ _ _)
-    (by rw [hE]; exact resolve_argTys hO [] ha) h
+    (by rw [hE]; exact resolve_argTys hO ha) h
   refine ⟨fun hi => a fun f hf => ?_, b, c (hCd _)⟩
   rw [hf0] at hf; cases hf
   rw [hE]; exact hi

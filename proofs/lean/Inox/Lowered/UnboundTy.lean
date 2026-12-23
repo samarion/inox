@@ -14,7 +14,7 @@ type parameters. A type parameter that no type binding binds resolves to itself 
 input, such as `T` of `(declare-type-var T)`, which no definition binds, at the top of the input,
 where the type environment is empty. `unboundTy` accepts the types of `closedTy` and these type
 parameters: such a type resolves to itself wherever its type parameters do
-(`resolve_unbound`), and in particular in the empty type environment (`resolve_unbound_nil`).
+(`resolve_unboundTy`), and in particular in the empty type environment (`resolve_unbound_nil`).
 -/
 
 namespace Inox.Lowered
@@ -76,67 +76,62 @@ end
 
 mutual
 /-- A type of `unboundTy` resolves to itself where its type parameters do. -/
-theorem resolve_unbound {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding}
+theorem resolve_unboundTy {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding}
     (hT : ∀ a, O.resolve tenv (.TypeParameter a) = .TypeParameter a) :
     ∀ {t : Ty}, unboundTy t = true → O.resolve tenv t = t
   | .TypeParameter a, _ => hT a
   | .TupleType ts, h => by
-    rw [hO.resolve]; dsimp only; simp only [unboundTy] at h; rw [resolve_all_unbound hO hT h]
+    rw [hO.resolve]; dsimp only; simp only [unboundTy] at h; rw [resolve_unboundTys hO hT h]
   | .SetType u, h => by
-    rw [hO.resolve]; dsimp only; simp only [unboundTy] at h; rw [resolve_unbound hO hT h]
+    rw [hO.resolve]; dsimp only; simp only [unboundTy] at h; rw [resolve_unboundTy hO hT h]
   | .BagType u, h => by
-    rw [hO.resolve]; dsimp only; simp only [unboundTy] at h; rw [resolve_unbound hO hT h]
+    rw [hO.resolve]; dsimp only; simp only [unboundTy] at h; rw [resolve_unboundTy hO hT h]
   | .MapType u w, h => by
     rw [hO.resolve]; dsimp only; simp only [unboundTy, Bool.and_eq_true] at h
-    rw [resolve_unbound hO hT h.1, resolve_unbound hO hT h.2]
+    rw [resolve_unboundTy hO hT h.1, resolve_unboundTy hO hT h.2]
   | .FunctionType ts u, h => by
     rw [hO.resolve]; dsimp only; simp only [unboundTy, Bool.and_eq_true] at h
-    rw [resolve_all_unbound hO hT h.1, resolve_unbound hO hT h.2]
+    rw [resolve_unboundTys hO hT h.1, resolve_unboundTy hO hT h.2]
   | .ADTType _ ts, h => by
-    rw [hO.resolve]; dsimp only; simp only [unboundTy] at h; rw [resolve_all_unbound hO hT h]
+    rw [hO.resolve]; dsimp only; simp only [unboundTy] at h; rw [resolve_unboundTys hO hT h]
   | .RefinementType _ u _, h => by
-    rw [hO.resolve]; dsimp only; simp only [unboundTy] at h; rw [resolve_unbound hO hT h]
+    rw [hO.resolve]; dsimp only; simp only [unboundTy] at h; rw [resolve_unboundTy hO hT h]
   | .PiType ps u, h | .SigmaType ps u, h => by
     rw [hO.resolve]; dsimp only; simp only [unboundTy, Bool.and_eq_true] at h
-    rw [resolve_params_unbound hO hT h.1, resolve_unbound hO hT h.2]
+    rw [resolve_unboundPs hO hT h.1, resolve_unboundTy hO hT h.2]
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => by
     rw [hO.resolve]
-theorem resolve_all_unbound {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding}
+theorem resolve_unboundTys {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding}
     (hT : ∀ a, O.resolve tenv (.TypeParameter a) = .TypeParameter a) :
     ∀ {ts : List Ty}, unboundTys ts = true → O.resolve_all tenv ts = ts
   | [], _ => by rw [hO.resolve_all]
   | t :: ts, h => by
     simp only [unboundTys, Bool.and_eq_true] at h
-    rw [hO.resolve_all]; dsimp only; rw [resolve_unbound hO hT h.1, resolve_all_unbound hO hT h.2]
-theorem resolve_params_unbound {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding}
+    rw [hO.resolve_all]; dsimp only; rw [resolve_unboundTy hO hT h.1, resolve_unboundTys hO hT h.2]
+theorem resolve_unboundPs {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding}
     (hT : ∀ a, O.resolve tenv (.TypeParameter a) = .TypeParameter a) :
     ∀ {ps : List Param}, unboundPs ps = true → O.resolve_params tenv ps = ps
   | [], _ => by rw [hO.resolve_params]
   | .Param _ t :: ps, h => by
     simp only [unboundPs, Bool.and_eq_true] at h
     rw [hO.resolve_params]; dsimp only
-    rw [resolve_unbound hO hT h.1, resolve_params_unbound hO hT h.2]
+    rw [resolve_unboundTy hO hT h.1, resolve_unboundPs hO hT h.2]
 end
-
-/-- A type parameter resolves to itself in a type environment that doesn't bind it. -/
-theorem resolve_tp_none {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {a : Id}
-    (h : lookup_type tenv a = none) : O.resolve tenv (.TypeParameter a) = .TypeParameter a := by
-  rw [hO.resolve]; dsimp only; rw [h]
 
 /-- Every type parameter resolves to itself in the empty type environment. -/
 theorem resolve_tp_nil {O : Oracle} (hO : O.Sound) (a : Id) :
     O.resolve [] (.TypeParameter a) = .TypeParameter a :=
-  resolve_tp_none hO rfl
+  resolve_unbound hO rfl
 
 /-- A type of `unboundTy` resolves to itself in the empty type environment. -/
 theorem resolve_unbound_nil {O : Oracle} (hO : O.Sound) {t : Ty} (h : unboundTy t = true) :
     O.resolve [] t = t :=
-  resolve_unbound hO (resolve_tp_nil hO) h
+  resolve_unboundTy hO (resolve_tp_nil hO) h
 
 /-- Types of `unboundTy` resolve to themselves in the empty type environment. -/
 theorem resolve_all_unbound_nil {O : Oracle} (hO : O.Sound) {ts : List Ty} (h : unboundTys ts = true) :
     O.resolve_all [] ts = ts :=
-  resolve_all_unbound hO (resolve_tp_nil hO) h
+  resolve_unboundTys hO (resolve_tp_nil hO) h
 
 end Inox.Lowered

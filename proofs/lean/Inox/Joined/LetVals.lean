@@ -135,7 +135,7 @@ theorem let_val_nil (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List T
     (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U)
     (hl : ByResults.on → EvalSame O P Γ e U) {vs1 vs2 : List Binding}
     (hbd : CtxBound Γ vs1 (.Lambda [] e)) (hbd2 : CtxBound Γ vs2 (.Lambda [] e))
-    (h : EnvRel (fun T a b => SelfT O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
+    (h : EnvSame O P Γ vs1 vs2) :
     (∀ {n : Int} {v : Value}, eval O P true n (.Env [] vs1) e = .Ok v →
       SelfT O P (erase U) v ∧ ∃ m v', eval O P true m (.Env [] vs2) e = .Ok v' ∧
         chainCodeT O P (erase U) v = chainCodeT O P (erase U) v') ∧
