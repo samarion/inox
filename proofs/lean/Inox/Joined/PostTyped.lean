@@ -73,7 +73,7 @@ theorem predTy_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
   · split at h
     · next hT =>
       refine boolV_of_tcv (O := O) (P := R.program) ?_
-      have := eval_with_tcv hO O.answer (gtOf_ok R q) hT (tys := tenv) (vs := vs) (n := n) (v := w)
+      have := eval_with_tcv hO O.answer (gtOf_ok R.program q) hT (tys := tenv) (vs := vs) (n := n) (v := w)
         (fun x U a hx ha => by
           obtain ⟨b, hb, ht⟩ := hE x U hx
           rw [ha] at hb; cases hb; exact ht)

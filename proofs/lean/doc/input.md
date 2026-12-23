@@ -466,6 +466,37 @@ It proves that
 - so what the steps rewrite a constraint into refines it up to closures
   (`stepsApplyX_refines`).
 
+### Steps in the arguments of calls ([`Joined/StepCtx.lean`](../Inox/Joined/StepCtx.lean))
+
+A step may rewrite the body of a function value that a term passes to a call, a
+constructor or a let, as in `twice(\y. y + 0, x)`. The function value before the
+step and the one after are then different closures, which only have the same
+results. What the call gives for them is the same because a type-checked closure
+takes arguments that are the same to results that are (`same_results` in
+[`Joined/SameTcv.lean`](../Inox/Joined/SameTcv.lean), the congruence that
+`semantics.md` asks of the values of function types).
+
+- [`Joined/ArgSteps.lean`](../Inox/Joined/ArgSteps.lean) proves this for every
+  form of expression: lambdas, lets, conditionals, connectives, and all operations
+  that evaluate their operands first (`sameVal_strict`).
+- [`Joined/StepIn.lean`](../Inox/Joined/StepIn.lean) takes a step at any position
+  of a term (`stepIn`). It type checks the operands on the way to it.
+- `StepCtx.lean` starts from the constraint: it keeps the types of the variables
+  under its connectives, quantifiers and lets, and takes the step in the Boolean
+  term that it reaches (`stepC`, `stepC_refines`). The step must hold in both
+  directions there (`bothWays`).
+- [`Joined/StepTypes.lean`](../Inox/Joined/StepTypes.lean) says which types the
+  operands on the way may have (`stepTy`): first-order types, tuples, functions of
+  parameters of any types, and datatypes, also recursive ones with fields of
+  function types. Sets, bags and maps of function values, and datatypes with an
+  equality of their own, aren't included.
+
+The facts of the path to the step (`holds`) aren't known inside of the term, only
+those of the types of the variables. Where functions are partial, the body of a
+quantifier that isn't a proposition must be one that never gets stuck
+(`noStuck`), because a step in an argument may turn a body that gets stuck into
+one that diverges.
+
 ### Steps in the bodies of the definitions ([`Joined/BodySteps.lean`](../Inox/Joined/BodySteps.lean))
 
 Inox simplifies the body of a function before it lowers it, and the certificate

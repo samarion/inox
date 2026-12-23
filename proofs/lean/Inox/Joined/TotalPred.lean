@@ -483,7 +483,7 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} {σ Γ : List (Id × Ty)} {e : E
   · cases h
   next hc =>
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
-  obtain ⟨v, hv, hT⟩ := valued_sound hO (gtOf_ok R e) 200 hag [] Γ e vs hc.2
+  obtain ⟨v, hv, hT⟩ := valued_sound hO (gtOf_ok R.program e) 200 hag [] Γ e vs hc.2
     (fun x U a hx ha => by
       obtain ⟨b, hb, ht⟩ := hE x U hx
       rw [ha] at hb; cases hb; exact ht)
