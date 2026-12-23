@@ -3,6 +3,7 @@ import Inox.Certify.Hints
 import Inox.Certify.OpReadings
 import Inox.Certify.Share
 import Inox.Joined
+import Inox.Joined.GenericCheck
 import Inox.LamInput
 import Inox.LamExt
 import Inox.LamSetMem
@@ -192,6 +193,8 @@ it, with the counterexamples of the query and the refinements of the members of 
 input (`coverAll`). -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
+  -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
+  if !genericB R then none else
   let L0 := Link.choose certificate checked R r
   -- the input extended by the parts of its sets and maps that the query names
   let ps := chooseParts R r L0
@@ -218,7 +221,9 @@ def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   | .ok Re =>
     let Re := { Re with contracts := Inox.BagInput.keptContracts certificate R0 Re }
     if Inox.BagInput.check certificate R0 Re && Inox.BagInput.contractsCheck certificate R0 Re &&
-        Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re (Inox.BagInput.encodedInterps certificate R0 Re) then
+        Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
+          (Inox.BagInput.encodedInterps certificate R0 Re) &&
+        sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) then
       (linkedWhy encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none

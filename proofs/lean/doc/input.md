@@ -1402,6 +1402,15 @@ refinements of the types may mention.
   where the interpretations are function values of the types of the functions,
   at their type arguments, as the variables of function values are
   (`InterpsTyped`).
+- Every uninterpreted function has one declaration, that of the input where it
+  is read, whose types its interpretations have at their type arguments
+  (`SigsFit`).
+- The semantics admits the closures of the lambdas of a program with the types
+  that these have where the bodies of functions are typed with their type
+  parameters for themselves. `genericB` checks that the bodies with lambdas are
+  typed so, with the declared types of the functions that they call: a generic
+  body may call an uninterpreted function at type arguments that no
+  interpretation is at, or a function at ever larger ones.
 - It assumes that the contracts of the functions of the input hold
   (`ContractsHold`), which the front-end checks on its own: for the functions
   whose result type is refined, at arguments of the types of the parameters, a

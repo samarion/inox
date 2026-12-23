@@ -116,7 +116,7 @@ def lamCtx (ps : List Param) (Γ : List (Id × Ty)) : List (Id × Ty) :=
   (param_ids ps).zip (erase_all (param_types ps)) ++ Γ
 
 /-- The types of the free variables of a lambda in the context `Γ`. -/
-def lamFree (Γ : List (Id × Ty)) (ps : List Param) (b : Expr) : List Param :=
+def lamFrees (Γ : List (Id × Ty)) (ps : List Param) (b : Expr) : List Param :=
   freeCtx (.Lambda ps b) (eCtx Γ)
 
 /-- The lambdas that evaluating `e` in the context `Γ` comes to, those that evaluating their bodies
@@ -125,7 +125,7 @@ smaller than the number. -/
 noncomputable def lamsOf (P : Program) : Nat → List (Id × Ty) → Expr →
     List (List (Id × Ty) × List Param × Expr)
   | 0, _, _ => []
-  | n + 1, Γ, .Lambda ps b => (Γ, ps, b) :: lamsOf P n (lamCtx ps (ctxL (lamFree Γ ps b))) b
+  | n + 1, Γ, .Lambda ps b => (Γ, ps, b) :: lamsOf P n (lamCtx ps (ctxL (lamFrees Γ ps b))) b
   | n + 1, Γ, .Let y a c => lamsOf P n Γ a ++ lamsOf P n ((y, someTy P Γ a) :: Γ) c
   | n + 1, Γ, e => (valKids e).flatMap (lamsOf P n Γ)
 
@@ -184,11 +184,11 @@ theorem lamsOf_of_lamIn {P : Program} {GT : List (Callee × List Ty × List Ty �
 /-- `lamsOf` has all of the lambdas of the bodies of those that it has. -/
 theorem lamsOf_body {P : Program} : ∀ {n : Nat} {Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param}
     {b : Expr}, sizeOf e < n → (Δ, ps, b) ∈ lamsOf P n Γ e →
-      ∃ m, sizeOf b < m ∧ lamsOf P m (lamCtx ps (ctxL (lamFree Δ ps b))) b ⊆ lamsOf P n Γ e
+      ∃ m, sizeOf b < m ∧ lamsOf P m (lamCtx ps (ctxL (lamFrees Δ ps b))) b ⊆ lamsOf P n Γ e
   | 0, _, _, _, _, _, hn, _ => by omega
   | n + 1, Γ, Δ, e, ps, b, hn, h => by
     have hk : ∀ {a : Expr}, a ∈ valKids e → (Δ, ps, b) ∈ lamsOf P n Γ a →
-        ∃ m, sizeOf b < m ∧ lamsOf P m (lamCtx ps (ctxL (lamFree Δ ps b))) b ⊆ lamsOf P (n + 1) Γ e := fun ha hm =>
+        ∃ m, sizeOf b < m ∧ lamsOf P m (lamCtx ps (ctxL (lamFrees Δ ps b))) b ⊆ lamsOf P (n + 1) Γ e := fun ha hm =>
       have ⟨m, h1, h2⟩ := lamsOf_body (by have := sizeOf_valKid ha; omega) hm
       ⟨m, h1, List.Subset.trans h2 (lamsOf_kid ha)⟩
     cases e
@@ -211,7 +211,7 @@ theorem lamsOf_body {P : Program} : ∀ {n : Nat} {Γ Δ : List (Id × Ty)} {e :
 
 /-- The entry of the list of lambdas for a lambda in a context. -/
 def lamEntry : List (Id × Ty) × List Param × Expr → LambdaEntry
-  | (Δ, ps, b) => .LambdaEntry ps b (lamFree Δ ps b)
+  | (Δ, ps, b) => .LambdaEntry ps b (lamFrees Δ ps b)
 
 /-- The lambdas that evaluating `e` in the context `Γ` comes to, directly or in the bodies of
 others. -/
@@ -269,7 +269,7 @@ lambdas of `progLams P` alone. -/
 theorem progLams_closed {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTSig P (genSig P) GT) {Δ0 Δ : List (Id × Ty)} {ps0 ps : List Param} {b0 b : Expr}
     (h0 : (Δ0, ps0, b0) ∈ progLams P)
-    (h : LamIn P GT [] (lamCtx ps0 (ctxL (lamFree Δ0 ps0 b0))) b0 Δ ps b) :
+    (h : LamIn P GT [] (lamCtx ps0 (ctxL (lamFrees Δ0 ps0 b0))) b0 Δ ps b) :
     (Δ, ps, b) ∈ progLams P := by
   obtain ⟨Γ, e, hg, hm, hs⟩ := mem_progLams h0
   obtain ⟨_, h1, h2⟩ := lamsOf_body (Nat.lt_succ_self _) hm
@@ -287,7 +287,7 @@ theorem mem_lambda_iff {ps : List Param} {b : Expr} {ctx : List Param} : ∀ {L 
 
 theorem mem_lamEntries {P : Program} {ps : List Param} {b : Expr} {ctx : List Param} :
     mem_lambda ps b ctx (lamEntries P) = true ↔
-      ∃ Δ, ctx = lamFree Δ ps b ∧ (Δ, ps, b) ∈ progLams P := by
+      ∃ Δ, ctx = lamFrees Δ ps b ∧ (Δ, ps, b) ∈ progLams P := by
   rw [mem_lambda_iff]
   constructor
   · intro h

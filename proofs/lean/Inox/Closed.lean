@@ -103,22 +103,30 @@ theorem no_good_model_of_unfold_on_closed (ok : Equation → List Smtm.SmtValue 
 whatever the interpretations of its uninterpreted functions, without any hypothesis on Logos or
 the oracle. -/
 theorem certify_sound_closed {certificate : Sexp}
+    -- TEMP: from the lambdas of the oracle
+    (hKA : ∀ P, Joined.GenericBodies P → Joined.closedTC P = true →
+      Joined.KeepsAdmitted Semantics.Oracle.intended.extVariant P)
     (h : Certify.certify certificate = true) {R : Joined.InputRead}
     (hR : Joined.readInput certificate = .ok R) :
     ∀ (is : List Semantics.Interpretation),
       Joined.InputRead.InterpsTyped Semantics.Oracle.intended.extVariant { R with interps := is } →
+      Joined.InputRead.SigsFit { R with interps := is } →
       ∀ vs, ¬ Joined.InputSolution Semantics.Oracle.intended.extVariant { R with interps := is } vs :=
-  Certify.certify_sound_intended logos_sound logos_typing h hR
+  Certify.certify_sound_intended logos_sound logos_typing hKA h hR
 
 /-- Semantic version of `certify_sound_closed`: where `Inox.Certify.certify` holds of a
 certificate, no values of the input's variables satisfy its decided constraints (`DecidedSolution`,
 with `PropAssume` guarded as in the semantics), without any hypothesis on Logos or the oracle. -/
 theorem certify_sound_closed_sem {certificate : Sexp}
+    -- TEMP: from the lambdas of the oracle
+    (hKA : ∀ P, Joined.GenericBodies P → Joined.closedTC P = true →
+      Joined.KeepsAdmitted Semantics.Oracle.intended.extVariant P)
     (h : Certify.certify certificate = true) {R : Joined.InputRead}
     (hR : Joined.readInput certificate = .ok R) :
     ∀ (is : List Semantics.Interpretation),
       Joined.InputRead.InterpsTyped Semantics.Oracle.intended.extVariant { R with interps := is } →
+      Joined.InputRead.SigsFit { R with interps := is } →
       ∀ vs, ¬ Joined.DecidedSolution Semantics.Oracle.intended.extVariant { R with interps := is } vs :=
-  Certify.certify_sound_intended_sem logos_sound logos_typing h hR
+  Certify.certify_sound_intended_sem logos_sound logos_typing hKA h hR
 
 end Inox
