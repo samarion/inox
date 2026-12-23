@@ -58,11 +58,18 @@ termination_by p => p.length
 
 /-- `e` after the step `s`, if it holds, with the same value (`rewriteAt`), or, where `x`, with one
 that is the same up to the bodies of the function values in it. -/
+def lamBodyStep? (R : InputRead) (x : Bool) (e : Expr) (s : Step) : Option Expr :=
+  if x then stepV R.ctors R.sorts R.funs R.extEq s [] s.pos e
+  else rewriteAt (fun Fs t => if ruleCheck R.ctors R.sorts s.rule Fs t s.result ||
+      Inox.Steps.stepCheck s.rule Fs t s.result then some s.result else none)
+    (fun Fs t t' => revCheck R.ctors R.sorts s.rule Fs t t') [] s.pos e
+
+/-- `e` after the step `s`, if it holds (`lamBodyStep?`). A variable that the simplifier replaces by
+`true` or `false`, as the conditions around the lambda decide it, may be bound to this value by a
+let of the body: the step then expands the variable. -/
 def lamBodyStep (R : InputRead) (x : Bool) (e : Expr) (s : Step) : Expr :=
-  ((if x then stepV R.ctors R.sorts R.funs R.extEq s [] s.pos e
-    else rewriteAt (fun Fs t => if ruleCheck R.ctors R.sorts s.rule Fs t s.result ||
-        Inox.Steps.stepCheck s.rule Fs t s.result then some s.result else none)
-      (fun Fs t t' => revCheck R.ctors R.sorts s.rule Fs t t') [] s.pos e)).getD e
+  ((lamBodyStep? R x e s).or (if s.result matches .BooleanLiteral _ then
+    lamBodyStep? R x e { s with rule := "expand" } else none)).getD e
 
 /-- `e` after the step `s`, if it holds and also fails exactly where `e` does (`revCheck`, `factLit`). -/
 def lamBodyStepRev (R : InputRead) (e : Expr) (s : Step) : Expr :=
@@ -200,41 +207,48 @@ theorem runTo_trans {x : Bool} {a b c : Expr} (h1 : RunTo O P x a b) (h2 : RunTo
     · exact .inr ⟨hx, e1⟩
     · exact .inr ⟨hx, ext_trans e1 e2⟩
 
+theorem lamBodyStep?_runTo (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {x : Bool} {e e1 : Expr} {s : Step} (h : lamBodyStep? R x e s = some e1) :
+    RunTo O R.program x e e1 := by
+  unfold lamBodyStep? at h
+  split at h
+  · intro fuel env v hv
+    obtain ⟨v', hv', hx⟩ := stepV_refines (P := R.program) hO hTW rfl
+      (by intro h; simp [funEq, InputRead.program, h]) s [] s.pos e e1 h fuel env v (by simp) hv
+    exact ⟨fuel, v', hv', .inr ⟨by assumption, hx⟩⟩
+  · intro fuel env v hv
+    refine ⟨fuel, v, rewriteAt_refines (P := R.program) hO Inox.FLocal.asmC_local ?_ ?_ [] s.pos e e1 h fuel env v (by simp)
+      hv, .inl rfl⟩
+    · intro Fs t t' ht
+      split at ht
+      · next hc =>
+        cases ht
+        rcases Bool.or_eq_true_iff.mp hc with hc | hc
+        · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
+        · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
+      · cases ht
+    · intro Fs t t' ht hq
+      split at ht
+      · next hc =>
+        cases ht
+        refine revCheck_equiv (P := R.program) rfl ?_ hq
+        rcases Bool.or_eq_true_iff.mp hc with hc | hc
+        · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
+        · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
+      · cases ht
+
 theorem lamBodyStep_runTo (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (x : Bool) (e : Expr) (s : Step) : RunTo O R.program x e (lamBodyStep R x e s) := by
   unfold lamBodyStep
-  split
-  · cases h : stepV R.ctors R.sorts R.funs R.extEq s [] s.pos e with
-    | none => exact runTo_refl
-    | some e1 =>
-      intro fuel env v hv
-      obtain ⟨v', hv', hx⟩ := stepV_refines (P := R.program) hO hTW rfl
-        (by intro h; simp [funEq, InputRead.program, h]) s [] s.pos e e1 h fuel env v (by simp) hv
-      exact ⟨fuel, v', hv', .inr ⟨by assumption, hx⟩⟩
-  · generalize h : rewriteAt _ _ _ _ _ = o
-    cases o with
-    | none => exact runTo_refl
-    | some e1 =>
-      intro fuel env v hv
-      refine ⟨fuel, v, rewriteAt_refines (P := R.program) hO Inox.FLocal.asmC_local ?_ ?_ [] s.pos e e1 h fuel env v (by simp)
-        hv, .inl rfl⟩
-      · intro Fs t t' ht
-        split at ht
-        · next hc =>
-          cases ht
-          rcases Bool.or_eq_true_iff.mp hc with hc | hc
-          · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
-          · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
-        · cases ht
-      · intro Fs t t' ht hq
-        split at ht
-        · next hc =>
-          cases ht
-          refine revCheck_equiv (P := R.program) rfl ?_ hq
-          rcases Bool.or_eq_true_iff.mp hc with hc | hc
-          · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
-          · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
-        · cases ht
+  generalize h : Option.or _ _ = o
+  cases o with
+  | none => exact runTo_refl
+  | some e1 =>
+    rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+    · exact lamBodyStep?_runTo hO hTW h
+    · split at h
+      · exact lamBodyStep?_runTo hO hTW h
+      · cases h
 
 theorem lamBodyStepRev_runTo (hO : O.Sound) {R : InputRead} (e : Expr) (s : Step) :
     RunTo O R.program false (lamBodyStepRev R e s) e := by
