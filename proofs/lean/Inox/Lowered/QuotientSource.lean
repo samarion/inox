@@ -21,35 +21,46 @@ open Inox.Semantics
 open Inox.Encoded (IsPrim)
 open Inox.Quotient (Ev Veq Shape HasS Laws least readRep readChosen QuotientAssumption)
 
-mutual
-/-- The constructions in a value have no type arguments, as those that the lowered program computes. -/
-def noTps : Value → Bool
-  | .ADTV _ tps vs => tps.isEmpty && noTpss vs
-  | .TupleV vs => noTpss vs
-  | _ => true
-/-- `noTps` of each value. -/
-def noTpss : List Value → Bool
-  | [] => true
-  | v :: vs => noTps v && noTpss vs
-end
-
 open Classical in
+/-- A value that `p` holds of, the same one for the same `p`, and nothing where there is none. -/
+noncomputable def someOf (p : Value → Prop) : Result Value :=
+  if h : ∃ w, p w then .Ok h.choose else .Stuck
+
+theorem someOf_ok {p : Value → Prop} {w : Value} (h : p w) : ∃ w', someOf p = .Ok w' ∧ p w' :=
+  have h : ∃ w, p w := ⟨w, h⟩
+  ⟨h.choose, by rw [someOf, dite_eq_left h], h.choose_spec⟩
+
+theorem someOf_some {p : Value → Prop} {w : Value} (h : someOf p = .Ok w) : p w := by
+  unfold someOf at h
+  split at h
+  · next h1 => cases h; exact h1.choose_spec
+  · cases h
+
+theorem someOf_stuck {p : Value → Prop} (h : ∀ w, ¬ p w) : someOf p = .Stuck := by
+  rw [someOf, dite_eq_right fun ⟨w, hw⟩ => h w hw]
+
+/-- The value `w'` is the lowering of all the values that the input constructs with `c` at `tps`, of
+the kind of `s`, of what is lowered to the representation `x'`, of the kind `k`. There is one, and
+`w'` is one of the values `N` that the query has of the kind. -/
+def AbsTo (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (N : LK → Value → Prop) (c : Id)
+    (tps : List Ty) (s : Id) (k : LK) (x' w' : Value) : Prop :=
+  N (.data s) w' ∧ (∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT) ∧
+    ∀ x, Has K.kinds Cd k x → Cd.data (.ADTV c tps [x]) → VK K C k x x' CT →
+      VK K C (.data s) (.ADTV c tps [x]) w' CT
+
 /-- The function that gives the class of a construction of the constructor that `c` is lowered to at
 `tps`, that of a quotient with a representation of the kind `k`, on the graph of the lowered program:
 the lowering of the values that the input constructs of what is lowered to the representation in the
-argument, without type arguments, and nothing where it constructs none. -/
-noncomputable def absBy (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (c : Id) (tps : List Ty)
-    (s : Id) (k : LK) : List Value → Result Value
-  | [.ADTV d _ [x']] => if h : K c tps = some d ∧ ∃ w', noTps w' = true ∧
-        (∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT) ∧
-        ∀ x, Has K.kinds Cd k x → Cd.data (.ADTV c tps [x]) → VK K C k x x' CT →
-          VK K C (.data s) (.ADTV c tps [x]) w' CT then .Ok h.2.choose else .Stuck
+argument (`AbsTo`), and nothing where it constructs none. -/
+noncomputable def absBy (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (N : LK → Value → Prop)
+    (c : Id) (tps : List Ty) (s : Id) (k : LK) : List Value → Result Value
+  | [.ADTV d _ [x']] => if K c tps = some d then someOf (AbsTo K Cd C CT N c tps s k x') else .Stuck
   | _ => .Stuck
 
 section
 variable {O : Oracle} {Ps P : Program} {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes}
   {E E' E'' : Id → Bool} {D : Id → List Ty} {σ : Id → Id} {F : Id → List Ty → Option (List Shape)}
-  {Rep : Id → List Ty → Value → Prop}
+  {Rep : Id → List Ty → Value → Prop} {N : LK → Value → Prop}
 
 mutual
 theorem repKind_clK (hE : ∀ s, E s = true → E'' s = true) : ∀ {k : LK}, repKind E k = true →
@@ -57,7 +68,8 @@ theorem repKind_clK (hE : ∀ s, E s = true → E'' s = true) : ∀ {k : LK}, re
   | .tuple ks, h => repKinds_clKs hE (ks := ks) h
   | .int, _ | .bool, _ | .real, _ | .str, _ | .bv _ _, _ => rfl
   | .data _, h => hE _ h
-  | .prim, h | .any, h | .code _, h | .wrap _, h | .mset _ _, h | .mmap _ _ _ _, h | .char, h
+  | .mset _ e, h => repKind_clK hE (k := e) h
+  | .prim, h | .any, h | .code _, h | .wrap _, h | .mmap _ _ _ _, h | .char, h
   | .unit, h | .sbv _, h | .fn _ _, h | .fp _ _, h | .rm, h | .tupd _ _, h => by simp [repKind] at h
 theorem repKinds_clKs (hE : ∀ s, E s = true → E'' s = true) : ∀ {ks : List LK},
     repKinds E ks = true → clKs E' E'' ks = true
@@ -67,28 +79,47 @@ theorem repKinds_clKs (hE : ∀ s, E s = true → E'' s = true) : ∀ {ks : List
     exact ⟨repKind_clK hE h.1, repKinds_clKs hE h.2⟩
 end
 
+/-- Values that `R` relates to some are related to some member by member. -/
+theorem pm_ex {R : Value → Value → Prop} : ∀ {xs : List Value}, (∀ x ∈ xs, ∃ y, R x y) →
+    ∃ ys, Pm R xs ys
+  | [], _ => ⟨[], by simp [Pm]⟩
+  | x :: xs, h => by
+    obtain ⟨y, hy⟩ := h x (.head _)
+    obtain ⟨ys, h1, h2⟩ := pm_ex fun x hx => h x (.tail _ hx)
+    refine ⟨y :: ys, fun a ha => ?_, fun b hb => ?_⟩
+    · rcases List.mem_cons.mp ha with rfl | ha
+      · exact ⟨y, .head _, hy⟩
+      · exact (h1 a ha).imp fun _ h => ⟨.tail _ h.1, h.2⟩
+    · rcases List.mem_cons.mp hb with rfl | hb
+      · exact ⟨x, .head _, hy⟩
+      · exact (h2 b hb).imp fun _ h => ⟨.tail _ h.1, h.2⟩
+
 /-- The values of a kind of `E` have lowerings where they are their own representatives. -/
 theorem lowering_own (hE : BaseOk K.kinds E D)
     (hK : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c')
     {k : LK} {v : Value} (h : Has K.kinds Cd k v) :
-    repKind E k = true → ∃ v', noTps v' = true ∧ Own.VK K C k v v' CT := by
+    repKind E k = true → ∃ v', Own.VK K C k v v' CT := by
   induction h with
-  | int | bool | str | bv => exact fun _ => ⟨_, rfl, ⟨_, rfl⟩, rfl⟩
-  | real => exact fun _ => ⟨_, rfl, ⟨_, _, rfl⟩, rfl⟩
-  | tupleNil => exact fun _ => ⟨.TupleV [], rfl, trivial⟩
+  | int | bool | str | bv => exact fun _ => ⟨_, ⟨_, rfl⟩, rfl⟩
+  | real => exact fun _ => ⟨_, ⟨_, _, rfl⟩, rfl⟩
+  | tupleNil => exact fun _ => ⟨.TupleV [], trivial⟩
   | tupleCons _ _ ih ihr =>
     intro hk
     simp only [repKind, repKinds, Bool.and_eq_true] at hk
-    obtain ⟨v', n1, h1⟩ := ih hk.1
-    obtain ⟨t, n2, h2⟩ := ihr hk.2
+    obtain ⟨v', h1⟩ := ih hk.1
+    obtain ⟨t, h2⟩ := ihr hk.2
     obtain ⟨vs', rfl, h2⟩ := Own.vk_tuple_inv h2
-    exact ⟨.TupleV (v' :: vs'), by simpa [noTps, noTpss, n1] using n2, h1, h2⟩
+    exact ⟨.TupleV (v' :: vs'), h1, h2⟩
+  | @mset e A A' xs _ _ _ ih =>
+    intro hk
+    obtain ⟨xs', h⟩ := pm_ex fun x hx => ih x hx hk
+    exact ⟨.SetV A' xs', h⟩
   | @data s c tps ks vs hc h hd ih =>
     intro hk
     obtain ⟨c', hc'⟩ := hK _ _ _ _ hc hk
-    obtain ⟨t, n1, h1⟩ := ih (repKind_tuple.trans (hE _ _ _ _ hc hk).1)
+    obtain ⟨t, h1⟩ := ih (repKind_tuple.trans (hE _ _ _ _ hc hk).1)
     obtain ⟨vs', rfl, h1⟩ := Own.vk_tuple_inv h1
-    exact ⟨.ADTV c' [] vs', by simpa [noTps] using n1, Own.vk_data.mpr (.mk hc' hc (Own.vks_rels.mp h1))⟩
+    exact ⟨.ADTV c' [] vs', Own.vk_data.mpr (.mk hc' hc (Own.vks_rels.mp h1))⟩
   | _ => exact fun h => by simp [repKind] at h
 
 /-- A value of a kind of `E` has a lowering, that of its representatives. -/
@@ -97,10 +128,28 @@ theorem lowering_ex (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     (hK : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c')
     (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P K.kinds Cd E' C.rep) {k : LK}
     {v : Value} (hk : repKind E k = true) (h : Has K.kinds Cd k v) :
-    ∃ v', noTps v' = true ∧ VK K C k v v' CT := by
+    ∃ v', VK K C k v v' CT := by
   obtain ⟨w, hw⟩ := (chosen_ends hO hQ hS hL _).1 (Nat.lt_succ_self (sizeOf v)) hk h
   rw [← hrep] at hw
-  obtain ⟨v', hn, hv⟩ := (lowering_own (C := C) (CT := CT) hQ.eqOk hK (has_repV hR hw h)) hk
+  obtain ⟨v', hv⟩ := (lowering_own (C := C) (CT := CT) hQ.eqOk hK (has_repV hR hw h)) hk
+  exact ⟨v', vk_rep.mpr ⟨w, hw, hv⟩⟩
+
+/-- The values of the kinds `G` whose equality is kept have lowerings of `N` where they are their own
+representatives: the query has values that they are lowered to. -/
+def LowersTo (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (E : Id → Bool)
+    (N : LK → Value → Prop) (G : LK → Prop) : Prop :=
+  ∀ ⦃k : LK⦄ ⦃v : Value⦄, G k → repKind E k = true → Has K.kinds ⟨Cd.code, fun _ => True⟩ k v →
+    ∃ v', N k v' ∧ Own.VK K C k v v' CT
+
+/-- `lowering_ex` with a lowering of `N`. -/
+theorem lowering_to (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
+    (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : Laws O Ps Rep) {G : LK → Prop}
+    (hN : LowersTo K Cd C CT E N G) (hrep : C.rep = chosenRep O Ps F Rep)
+    (hR : RepsOk O Ps P K.kinds Cd E' C.rep) {k : LK} {v : Value} (hG : G k)
+    (hk : repKind E k = true) (h : Has K.kinds Cd k v) : ∃ v', N k v' ∧ VK K C k v v' CT := by
+  obtain ⟨w, hw⟩ := (chosen_ends hO hQ hS hL _).1 (Nat.lt_succ_self (sizeOf v)) hk h
+  rw [← hrep] at hw
+  obtain ⟨v', hn, hv⟩ := hN hG hk (has_repV hR hw h)
   exact ⟨v', hn, vk_rep.mpr ⟨w, hw, hv⟩⟩
 
 /-- The representation in a value of the kind of a quotient is one of the quotient. -/
@@ -121,7 +170,7 @@ as the input constructs them (`Source.abs`), where the equivalence of the quotie
 representations that the input finds equal. -/
 theorem abs_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : Laws O Ps Rep)
-    (hK : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c')
+    {G : LK → Prop} (hN : LowersTo K Cd C CT E N G) (hG : ∀ s, E s = true → G (.data s))
     (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P K.kinds Cd E' C.rep)
     (hE : ∀ s, E s = true → E'' s = true) (hq : KeepsEq O Ps P K.kinds Cd K C CT E' E'')
     (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x → Rep f tps y →
@@ -129,48 +178,45 @@ theorem abs_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
     (hc : K.kinds c tps = some (s, [k])) {x x' : Value} (hx : Has K.kinds Cd k x)
     (hd : Cd.data (.ADTV c tps [x])) (h : VK K C k x x' CT) :
-    ∃ w', (∀ c' tps', K c tps = some c' → absBy K Cd C CT c tps s k [.ADTV c' tps' [x']] = .Ok w') ∧
+    ∃ w', (∀ c' tps', K c tps = some c' → absBy K Cd C CT N c tps s k [.ADTV c' tps' [x']] = .Ok w') ∧
       VK K C (.data s) (.ADTV c tps [x]) w' CT := by
   have hs := hQ.quot hf hc
   have hk : repKind E k = true := by simpa using (hQ.eqOk _ _ _ _ hc hs).1
   have hdat : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) →
       Has K.kinds Cd (.data s) (.ADTV c tps [y]) := fun h h' => .data hc (.tupleCons h .tupleNil) h'
-  have h0 : ∃ w', noTps w' = true ∧ ∀ y, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) → VK K C k y x' CT →
+  have h0 : ∃ w', N (.data s) w' ∧ ∀ y, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) → VK K C k y x' CT →
       VK K C (.data s) (.ADTV c tps [y]) w' CT := by
-    obtain ⟨w', hn, hw⟩ := lowering_ex (CT := CT) hO hQ hS hL hK hrep hR (k := .data s) hs (hdat hx hd)
+    obtain ⟨w', hn, hw⟩ := lowering_to hO hQ hS hL hN hrep hR (hG s hs) hs (hdat hx hd)
     refine ⟨w', hn, fun y hy hdy hyx => ?_⟩
-    obtain ⟨r, N, hN⟩ := Inox.Quotient.veq_total hO hL (hS.hasS hk hy) (hS.hasS hk hx)
-    have e1 := hN N (Int.le_refl _)
+    obtain ⟨r, n0, h0⟩ := Inox.Quotient.veq_total hO hL (hS.hasS hk hy) (hS.hasS hk hx)
+    have e1 := h0 n0 (Int.le_refl _)
     have e2 := (hq.el (repKind_clK hE hk)).eq ⟨hy, hyx⟩ ⟨hx, h⟩ e1
     simp only [decide_true] at e2
     subst e2
     have hxy : Veq O Ps (.ADTV c tps [y]) (.ADTV c tps [x]) true :=
       (Inox.Quotient.veq_quot_true hO hf).2 (hcongr _ _ _ _ _ hf
-        (hS.rep hQ hf hc (hdat hy hdy)) (hS.rep hQ hf hc (hdat hx hd)) ⟨N, hN⟩)
+        (hS.rep hQ hf hc (hdat hy hdy)) (hS.rep hQ hf hc (hdat hx hd)) ⟨n0, h0⟩)
     obtain ⟨M, hM⟩ := hxy
-    obtain ⟨w, -, hwy⟩ := lowering_ex (CT := CT) hO hQ hS hL hK hrep hR (k := .data s) hs (hdat hy hdy)
+    obtain ⟨w, -, hwy⟩ := lowering_to hO hQ hS hL hN hrep hR (hG s hs) hs (hdat hy hdy)
     have hel := hq.el (repKind_clK (k := .data s) hE hs)
     have e3 := hel.eq ⟨hdat hy hdy, hwy⟩ ⟨hdat hx hd, hw⟩ (hM M (Int.le_refl _))
     exact (hel.right ⟨hdat hy hdy, hwy⟩ ⟨hdat hx hd, hw⟩ (of_decide_eq_true e3.symm)).2
-  have h1 : ∃ w', noTps w' = true ∧ (∃ y, Has K.kinds Cd k y ∧ Cd.data (.ADTV c tps [y]) ∧ VK K C k y x' CT) ∧
-      ∀ y, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) → VK K C k y x' CT →
-        VK K C (.data s) (.ADTV c tps [y]) w' CT := h0.imp fun _ h' => ⟨h'.1, ⟨x, hx, hd, h⟩, h'.2⟩
-  exact ⟨_, fun c' tps' hc' => by rw [absBy, dite_eq_left ⟨hc', h1⟩], h1.choose_spec.2.2 x hx hd h⟩
+  obtain ⟨w', h1, h2⟩ := h0
+  obtain ⟨w, h3, h4⟩ := someOf_ok (p := AbsTo K Cd C CT N c tps s k x') ⟨h1, ⟨x, hx, hd, h⟩, h2⟩
+  exact ⟨w, fun c' tps' hc' => by rw [absBy, ite_eq_left hc', h3], h4.2.2 x hx hd h⟩
 
 /-- What the class function answers is the lowering of a value that the input constructs of one that
 is lowered to the argument. -/
 theorem absBy_some {c s : Id} {tps : List Ty} {k : LK} {vs : List Value} {w' : Value}
-    (h : absBy K Cd C CT c tps s k vs = .Ok w') : noTps w' = true ∧
+    (h : absBy K Cd C CT N c tps s k vs = .Ok w') : N (.data s) w' ∧
       ∃ d tps' x x', vs = [.ADTV d tps' [x']] ∧ K c tps = some d ∧ Has K.kinds Cd k x ∧
       Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT ∧ VK K C (.data s) (.ADTV c tps [x]) w' CT := by
   unfold absBy at h
   split at h
   · next d tps' x' =>
     split at h
-    · next h1 =>
-      cases h
-      obtain ⟨hK, h1⟩ := h1
-      obtain ⟨hn, ⟨x, hx, hd, hv⟩, h2⟩ := h1.choose_spec
+    · next hK =>
+      obtain ⟨hn, ⟨x, hx, hd, hv⟩, h2⟩ := someOf_some h
       exact ⟨hn, d, tps', x, x', rfl, hK, hx, hd, hv, h2 x hx hd hv⟩
     · cases h
   · cases h
@@ -241,7 +287,8 @@ no functions that are inlined nor invariants, and `G` answers what the others ar
 (`ans`). The constructors of the sorts with equivalences of their own are those of `S.quots`, and
 those of the datatypes of `E` are lowered. -/
 structure QuotSig (Gs G : Graph) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
-    (CT : DCodes) (E : Id → Bool) (ch : Value → Value) : Prop where
+    (CT : DCodes) (E : Id → Bool) (ch : Value → Value)
+    (N : LK → Value → Prop) : Prop where
   inl : ∀ f ps b, S.inl f = some (ps, b) → Gs f = none
   inv : ∀ c x, S.invs c = some x → ∀ fns cs ss is eqm ft c0 s fs s0 tps i eq,
     Ps = .Program fns cs ss is eqm ft → lookup_ctor cs c = .Ok (.Constructor c0 s fs) →
@@ -255,7 +302,7 @@ structure QuotSig (Gs G : Graph) (Ps P : Program) (S : LSig) (C : Codes) (Cd : V
   ctors : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true →
     ∃ c', S.ctors c tps = some c'
   abs : ∀ c tps g s k, S.absf c tps = some (g, s, k) → (∃ f, sort_equality Ps c = some f) ∧
-    S.kinds c tps = some (s, [k]) ∧ G g = some (absBy S.cmap Cd C CT c tps s k)
+    S.kinds c tps = some (s, [k]) ∧ G g = some (absBy S.cmap Cd C CT N c tps s k)
   read : ∀ f s f' k, S.reads f s = some (f', k) → ∃ sel, Gs f = some (readChosen Ps ch sel) ∧
     ∀ c tps ks, S.kinds c tps = some (s, ks) → ks = [k] ∧
       (∃ f ps, sort_equality Ps c = some f ∧ CtorIn c ps Ps ∧ fieldNames ps = [sel]) ∧
@@ -273,7 +320,9 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     (hCd : ConstructsOk Gs O Ps S.kinds Cd) (hL : Laws O Ps Rep)
     (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x → Rep f tps y →
       Veq O Ps x y true → ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true))
-    (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E (least O Ps F Rep)) :
+    {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
+    (hG : ∀ s, E s = true → H (.data s))
+    (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E (least O Ps F Rep) N) :
     Source Gs G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT := by
   have hR := repsOk_chosen (P := P) (G := S.eqSorts) hO hQ hK hL hcongr hC.noEq hcl
   have hkeep : KeepsEq O Ps P S.kinds Cd S.cmap (repCodes code (chosenRep O Ps F Rep)) CT S.eqSorts
@@ -282,7 +331,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     fun c tps g s k h => ?_, fun f s f' k h => ?_⟩
   · obtain ⟨⟨f, hf⟩, hc, hg⟩ := hS.abs c tps g s k h
     exact ⟨hS.ctors _ _ _ _ hc (hQ.quot hf hc), hc, _, hg, fun x x' hx hd hv =>
-      abs_chosen (K := S.cmap) hO hQ hK hL hS.ctors rfl hR hE hkeep hcongr hf hc hx hd hv⟩
+      abs_chosen (K := S.cmap) hO hQ hK hL hN hG rfl hR hE hkeep hcongr hf hc hx hd hv⟩
   · obtain ⟨sel, hg, hf⟩ := hS.read f s f' k h
     exact ⟨_, hg, fun v v' hv h => read_chosen (K := S.cmap) hO hQ hK hL rfl hf hv h⟩
 
@@ -297,10 +346,12 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
     (hCd : ConstructsOk (Inox.Quotient.classGraph O Ps (least O Ps F Rep) A Ans) O Ps S.kinds Cd)
     (hA : QuotientAssumption Rep O Ps F A vars qs Ans I)
     (hS : QuotSig (Inox.Quotient.classGraph O Ps (least O Ps F Rep) A Ans) G Ps P S
-      (repCodes code (chosenRep O Ps F Rep)) Cd CT E (least O Ps F Rep)) :
+      (repCodes code (chosenRep O Ps F Rep)) Cd CT E (least O Ps F Rep) N)
+    {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
+    (hG : ∀ s, E s = true → H (.data s)) :
     Source (Inox.Quotient.classGraph O Ps (least O Ps F Rep) A Ans) G O Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT :=
-  source_chosen hO hC hE hQ hK hcl hCd hA.laws hA.equal hS
+  source_chosen hO hC hE hQ hK hcl hCd hA.laws hA.equal hN hG hS
 
 end
 

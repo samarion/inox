@@ -32,8 +32,25 @@ section Total
 
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
-theorem noRealB_sound {T : Ty} (h : noRealB T = true) : NoReal T := by
-  cases T <;> simp_all [noRealB, NoReal]
+mutual
+theorem noRealB_sound : ∀ {T : Ty}, noRealB T = true → NoReal T
+  | .SetType A, h => by
+    simp only [noRealB] at h; simp only [NoReal]; exact noRealB_sound h
+  | .MapType A B, h => by
+    simp only [noRealB, Bool.and_eq_true] at h; simp only [NoReal]
+    exact ⟨noRealB_sound h.1, noRealB_sound h.2⟩
+  | .TupleType Ts, h => by
+    simp only [noRealB] at h; simp only [NoReal]; exact noRealsB_sound h
+  | .IntegerType, _ | .BooleanType, _ | .ADTType _ _, _ | .BVType _ _, _ => by simp [NoReal]
+  | .RealType, h | .FunctionType _ _, h | .UnitType, h | .CharType, h | .StringType, h | .FPType _ _, h
+  | .RoundingModeType, h | .TypeParameter _, h | .RefinementType _ _ _, h | .PiType _ _, h
+  | .SigmaType _ _, h | .PropType, h | .BagType _, h => by simp [noRealB] at h
+theorem noRealsB_sound : ∀ {Ts : List Ty}, noRealsB Ts = true → NoReals Ts
+  | [], _ => trivial
+  | T :: Ts, h => by
+    simp only [noRealsB, Bool.and_eq_true] at h
+    exact ⟨noRealB_sound h.1, noRealsB_sound h.2⟩
+end
 
 theorem realFree_of {D : List Data} (h : realFreeB D = true) : RealFree D := by
   intro d hd c hc f hf
@@ -617,12 +634,6 @@ theorem inv_totalCalls [G.Reads] {r : TermSteps} (hO : O.Sound) (hty : LogosTypi
   · next hR => exact inv_totalCall hO hty hS hP hE hR hw (List.mem_filter.mp hq).2
   · cases hq
 
-theorem flatParam_sound {T : Ty} (h : flatParam T = true) : NoReal T := by
-  unfold flatParam at h
-  split at h
-  · simp [NoReal]
-  · exact noRealB_sound h
-
 /-- An integer is or isn't among integers. -/
 theorem set_contains_ints (hO : O.Sound) {Q : Program} {f : Int} (n : Int) :
     ∀ (xs : List Value), (∀ x ∈ xs, ∃ m, x = .IntV m) →
@@ -858,7 +869,7 @@ theorem flat_call (hO : O.Sound) (hS : SigOk D S) {eqs : List Equation}
 parameters. -/
 theorem flat_args (hty : LogosTyping) (hD : DataOk D) (hR : RealFree D) {M : SmtModel}
     (hw : model_wf M) : ∀ (us : List SmtTerm) (ps : List (Id × Ty)), us.length = ps.length →
-      ((us.zip ps).all fun (u, (_, A)) => flatParam A &&
+      ((us.zip ps).all fun (u, (_, A)) => noRealB A &&
         decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None)) = true →
       (∀ p ∈ ps, FragTy D p.2) →
       ∃ vs, us.map (__smtx_model_eval M) = vs.map (trV D) ∧
@@ -872,7 +883,7 @@ theorem flat_args (hty : LogosTyping) (hD : DataOk D) (hR : RealFree D) {M : Smt
     have hT := hty.1 M u hw hne
     rw [hut] at hT
     obtain ⟨v, hv, hvu⟩ := typed_inv1 hD hR (hF (x, A) List.mem_cons_self)
-      (flatParam_sound hfA) hT.1 hT.2
+      (noRealB_sound hfA) hT.1 hT.2
     obtain ⟨vs, hvs, hF2⟩ := flat_args hty hD hR hw us ps (by simpa using h) hrest
       (fun p hp => hF p (List.mem_cons_of_mem _ hp))
     exact ⟨v :: vs, by simp [hvu, hvs], .cons hv hF2⟩

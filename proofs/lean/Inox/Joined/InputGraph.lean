@@ -60,7 +60,8 @@ theorem heldOn_srcGraph {E : Bool → Id → Bool} {A : Id → Option (List Ty)}
 the assumption that Stainless proves of it. -/
 theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty)} {F I : Value → Prop}
     {vars : List (Id × Ty)} {qs : List Expr} {σ : Id → Id} {CT : DCodes}
-    {code : Id → Value → Prop} {B : Id → Bool} {D : Id → List Ty} (hO : O.Sound) (hT : O.TypingWF Ps)
+    {code : Id → Value → Prop} {B : Id → Bool} {D : Id → List Ty}
+    {N : LK → Value → Prop} {H : LK → Prop} (hO : O.Sound) (hT : O.TypingWF Ps)
     (hh : heldOk fns ss = true) (hB : S.held = heldSet fns ss) (hq : S.hasQuots = true)
     (hr : ∀ f, (heldSet fns ss).contains f = true → readFn Ps f = none ∧ A f = none)
     (hE : HasQuotients Ps) (hC : Ctors Ps P S) (hQ : QuotKinds Ps S.kinds B D σ)
@@ -71,7 +72,9 @@ theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty
     (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs F I)
     (hcon : ConstructsTyped (srcGraph E O Ps A F) O Ps S.kinds B)
     (hsig : QuotSig (srcGraph E O Ps A F) G Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds B⟩ CT B (leastRep E O Ps)) :
+      ⟨code, TypedData O Ps S.kinds B⟩ CT B (leastRep E O Ps) N)
+    (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds B⟩ (linkCodes E O Ps cd) CT B N H)
+    (hG : ∀ s, B s = true → H (.data s)) :
     InputOn (srcGraph E O Ps A F) G O Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds B⟩ CT cd (heldSet fns ss) where
   invs := invsOn_of_heldOk hh (heldOn_srcGraph hr)
@@ -81,8 +84,8 @@ theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty
   truth := fun h he => truth_held hO hT hh (heldOn_srcGraph hr)
     (by simpa [truthOk, hq, hB] using h) he
   src := by
-    rw [linkCodes_of_eq hE] at hsig ⊢
-    exact source_of_typed hO hT hC hQ hK hBE hcl hS hcmp hA hcon hsig
+    rw [linkCodes_of_eq hE] at hsig hN ⊢
+    exact source_of_typed hO hT hC hQ hK hBE hcl hS hcmp hA hcon hsig hN hG
   plain h := by rw [hq] at h; cases h
 
 end

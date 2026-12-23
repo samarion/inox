@@ -54,7 +54,8 @@ mutual
 is already taken of (`inClass`). -/
 def QuotientSyms.wrap (Q : QuotientSyms) (inClass : Bool) : Sexp → Sexp
   | .expr (h :: as) =>
-    let e := .expr (h :: Q.wrapAll (match h with
+    -- the head of the bindings of a `let` is the first of them
+    let e := .expr (Q.wrap false h :: Q.wrapAll (match h with
       | .atom g => Q.ctors.any (·.2 == g)
       | _ => false) as)
     match Q.classOf h with
@@ -79,6 +80,23 @@ def quotientReads (Q : QuotientSyms) (checked : Checked) : List (Sexp × Sexp) :
       if vars.contains v then some (v, r) else none
     | _ => none
   reads.filter fun (v, r) => reads.all fun (v', r') => v' != v || r' == r
+
+/-- The classes that symbols of the script are defined as, for each rule: those of the constructions of a
+template whose arguments are constants, which the template names by symbols that all of its instances
+share, so that no instance makes them. The first rule that says so defines the symbol. -/
+def quotientClassDefs (Q : QuotientSyms) (checked : Checked) : List (List (Sexp × Sexp)) :=
+  let vars := checked.script.filterMap fun
+    | .expr [.atom "declare-fun", x, .expr [], T] | .expr [.atom "declare-const", x, T] =>
+      if Q.sorts.contains T then some x else none
+    | _ => none
+  let known := checked.defined.flatMap (·.map Prod.fst) ++ checked.made.flatten
+  (checked.applied.foldl (fun (seen, out) (kind, cs) =>
+    let new := if kind != "Instance" then [] else cs.filterMap fun
+      | .expr [.atom "=>", _, .expr [.atom "=", v, .expr [.atom g, r]]] =>
+        if vars.contains v && !seen.contains v && Q.ctors.any (·.2 == g) then
+          some (v, .expr [.atom g, r]) else none
+      | _ => none
+    (new.map Prod.fst ++ seen, new :: out)) (known, [])).2.reverse
 
 /-- The definitions of `d` with the sorts of their parameters: `f ((x S) ..) R body` and
 `(par (A ..) (f ((x S) ..) R body))`, as the function, the sort parameters and the sorts. -/
@@ -137,11 +155,13 @@ values are read as defined as these. -/
 def quotientReadWith (Q : QuotientSyms) (checked : Checked) : Checked :=
   if Q.ctors.isEmpty then checked else
   let reads := quotientReads Q checked
+  let classes := quotientClassDefs Q checked
+  let defined := checked.defined.map (·.map fun (v, m) => (v, (reads.lookup v).getD (Q.wrap false m)))
   { checked with
     expressions := Q.wrapAll false checked.expressions
     sources := Q.wrapAll false checked.sources
     lambdaSources := Q.wrapAll false checked.lambdaSources
-    defined := checked.defined.map (·.map fun (v, m) => (v, (reads.lookup v).getD (Q.wrap false m))) }
+    defined := (defined.zipIdx).map fun (ds, i) => ds ++ classes.getD i [] }
 
 /-- `quotientReadWith` of the quotients of the certificate, with the equations of their equivalences. -/
 def quotientRead (certificate : Sexp) (checked : Checked) : Checked :=

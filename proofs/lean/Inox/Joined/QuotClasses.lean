@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.QuotTypes
+import Inox.Joined.QuotParts
 import Inox.Joined.ElemGuard
 import Inox.Joined.Inhabited
 import Inox.Joined.ParamTyping
@@ -47,7 +47,7 @@ theorem typed_ctor {P P0 : Program} {W : List (Id × List Ty)} (hW : ∀ p ∈ W
   refine Inox.Quotient.params_closed hT hθ hsm ?_ fun p hp => ?_
   · simpa [eraseAll_length, Inox.Quotient.resolveA_length, param_types_len] using hn
   · have h := hv _ (List.of_mem_zip hp).2
-    exact Inox.Quotient.hasE_closed hT hO hD.fields hD.inv (hx p hp) h.1 (stored_flat (hx p hp) h.2)
+    exact Inox.Quotient.hasE_closed hT hO hD.fields hD.inv (hx p hp) h.1 (stored_flat hO (hx p hp) h.2)
 
 /-! ## The instances without quotients -/
 
@@ -76,6 +76,15 @@ def isSetOf (s : Id) : LK → Bool
   | .mset _ (.data s') => s' == s
   | _ => false
 
+/-- The typings that the query unfolds of sets of the type `T` that are parts of variables, and not
+variables, are ones of the values of the input, which are lowered along the kinds of `es`. -/
+def partSetsOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (T : Ty) : Bool :=
+  (setPartsR r).all fun (p, _) => (match p with | .Variable _ => true | _ => false) ||
+    !(varPart (dataOf r) (queryVars r) [] p).any (fun T' => tysEqB [T'] [T]) ||
+    instsApart R L es && R.vars.all fun (x, _) => match L.ctx R x with
+      | some (.Variable y, k) => partRoot p != some y || partKind R L es k
+      | _ => true
+
 /-- The constructor `c` at `θ`, whose class function is `g`, as a quotient of the query, where its
 representations are of a kind of `W`, no other constructor is of its datatype, its equivalence is
 lowered to a function of the query, and each variable of the query of its datatype is one of the
@@ -90,17 +99,17 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
     | some (gf, [k1, k2], kr) =>
       let d := quotData D L s
       if Q.absAt c θ == some g && es.contains s && k1.eqB k && k2.eqB k && (kr.eqB .bool || kr.eqB .prim) &&
-          plainQField (plainDatas D) (.ADTType d []) && closedTys θ && tysEqB (erase_all θ) θ &&
+          qArg (foDatas D) (.ADTType d []) && closedTys θ && tysEqB (erase_all θ) θ &&
           (heldSet R.funs R.sorts).contains f && repKind W.contains k &&
           D.all (fun d' => d'.name != d || d'.ctors.all (·.1 == c')) &&
           ((coreVars r).all fun (y, T) =>
             !tysEqB [T] [.ADTType d []] || R.vars.any fun (x, _) => match L.ctx R x with
               | some (.Variable y', .data s') => y' == y && s' == s
               | _ => false) &&
-          R.vars.all fun (x, _) => match L.ctx R x with
+          (R.vars.all fun (x, _) => match L.ctx R x with
             | some (.Variable y, k) => isSetOf s k || (queryVars r).all fun (y', T) =>
               y' != y || !tysEqB [T] [.SetType (.ADTType d [])]
-            | _ => true then
+            | _ => true) && partSetsOk R r L es (.SetType (.ADTType d [])) then
         some { d, c := c', g, f := gf }
       else none
     | _ => none
@@ -136,7 +145,8 @@ a kind is of one of the input. -/
 theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
     (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id}
     (hW : ∀ s ∈ W, es.contains s = true ∧ flatInstB R r L W s = true) {k : LK} {v' : Value}
-    (hk : repKind W.contains k = true) (h : HasV (dataOf r) v' (kindLowTy (quotData (dataOf r) L) k)) :
+    (hk : repKind W.contains k = true) (hg : setTags L.srt (L.instTargs R) k = true)
+    (h : HasV (dataOf r) v' (kindLowTy (quotData (dataOf r) L) k)) :
     ∃ v, HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v ∧
       Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) k v ∧
       VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v v'
@@ -179,7 +189,7 @@ theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
     (T := L.instTargs R) (σ := L.srt) (nm := quotData (dataOf r) L) H.tys H.hyps.data
     H.hyps.kinds.sort hUp (fun s hs => (hW s (hW' hs)).1) (fun c θ s ks h hs => (hq c θ s ks h hs).2)
     (fun c θ s ks vs h hs => H.hyps.ok.own (hq c θ s ks h hs).1 θ vs) (fun _ h => h) hct
-    (sizeOf v' + 1)).1 k v' (Nat.lt_succ_self _) hk h
+    (sizeOf v' + 1)).1 k v' (Nat.lt_succ_self _) hk hg h
   exact ⟨v, a1, a2, vk_rep.mpr ⟨v, a4, a3⟩⟩
 
 omit [FunTyping] in
@@ -190,12 +200,13 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
       sort_equality R.program c = some f ∧ (kr = .bool ∨ kr = .prim) ∧
       (L.sig R).funs f (funTargs R L f θ) = some (q.f, [k, k], kr) ∧
       q.d = quotData (dataOf r) L s ∧ Q.absAt c θ = some q.g ∧ es.contains s = true ∧
-      plainQField (plainDatas (dataOf r)) (.ADTType q.d []) = true ∧ closedTys θ = true ∧
+      qArg (foDatas (dataOf r)) (.ADTType q.d []) = true ∧ closedTys θ = true ∧
       erase_all θ = θ ∧ (heldSet R.funs R.sorts).contains f = true ∧ repKind W.contains k = true ∧
       (∀ d' ∈ dataOf r, d'.name = q.d → ∀ p ∈ d'.ctors, p.1 = q.c) ∧
       (∀ y, (y, Ty.ADTType q.d []) ∈ coreVars r → ∃ x, L.ctx R x = some (.Variable y, .data s)) ∧
-      ∀ x y k', x ∈ R.vars.map Prod.fst → L.ctx R x = some (.Variable y, k') →
-        (y, Ty.SetType (.ADTType q.d [])) ∈ queryVars r → ∃ A, k' = .mset A (.data s) := by
+      (∀ x y k', x ∈ R.vars.map Prod.fst → L.ctx R x = some (.Variable y, k') →
+        (y, Ty.SetType (.ADTType q.d [])) ∈ queryVars r → ∃ A, k' = .mset A (.data s)) ∧
+      partSetsOk R r L es (.SetType (.ADTType q.d [])) = true := by
   obtain ⟨c, θ, g⟩ := e
   unfold classAt at h
   dsimp only at h
@@ -207,12 +218,12 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
       · next h5 =>
         cases h
         simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h5
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨a1, a2⟩, a3⟩, a4⟩, a5⟩, a6⟩, a7⟩, a8⟩, a9⟩, a10⟩, a11⟩, a12⟩, a13⟩ := h5
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨a1, a2⟩, a3⟩, a4⟩, a5⟩, a6⟩, a7⟩, a8⟩, a9⟩, a10⟩, a11⟩, a12⟩, a13⟩, a14⟩ := h5
         cases LK.eqB_eq _ _ a3
         cases LK.eqB_eq _ _ a4
         refine ⟨c, θ, s, k, f, kr, rfl, h1, h2, h3,
           (Bool.or_eq_true _ _ ▸ a5).imp (LK.eqB_eq _ _) (LK.eqB_eq _ _), h4, rfl, a1, a2, a6, a7, tysEqB_eq a8, a9, a10,
-          fun d' hd hn p hp => ?_, fun y hy => ?_, fun x y k' hx hc hy => ?_⟩
+          fun d' hd hn p hp => ?_, fun y hy => ?_, fun x y k' hx hc hy => ?_, a14⟩
         · have := a11 d' hd
           simp only [hn, bne_self_eq_false, Bool.false_or, List.all_eq_true, beq_iff_eq] at this
           exact this p hp
@@ -253,13 +264,13 @@ theorem quotClasses_mem {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L
       simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp hW).1 s hs, e, h⟩
   · cases h
 
-omit [FunTyping] in
 /-- The graph of the query answers the class functions of `quotClasses`. -/
 theorem linkGraph_abs {E : Bool → Id → Bool} {c g s : Id} {θ : List Ty} {k : LK}
-    (hA : ∀ g, Q.ans.contains g = true → baseGraph E O R L Q es F g = none)
+    (hA : ∀ g, Q.ans.contains g = true → baseGraph E O R r L Q es F g = none)
     (h : Q.absAt c θ = some g) (hk : L.ctorKinds R c θ = some (s, [k])) :
     linkGraph E O R r L Q es F g = some (absBy (L.sig R).cmap (linkVals E O R L es F)
-      (linkCodes E O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) c θ s k) := by
+      (linkCodes E O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
+      (linkLows r L) c θ s k) := by
   have hk' : (L.sig R).kinds c θ = some (s, [k]) := hk
   exact ansGraph_some hA (by simp only [baseGraph, quotGraph, Quots.absAt_find h, hk'])
 
@@ -278,7 +289,8 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     (fun x' hx => ?_) (fun x y x' y' b n hx hy hvx hvy hc => ?_)
   · obtain ⟨hm, p, hp, rfl⟩ := findCtor_mem hf
     exact h13 d hm (hd.trans h5.symm) p hp
-  · obtain ⟨x, a1, a2, a3⟩ := flat_up hO hTW hty H hW h12 hx
+  · obtain ⟨x, a1, a2, a3⟩ := flat_up hO hTW hty H hW h12
+      (by simpa using H.tys.tags h1 h7) hx
     refine ⟨x, a2, ?_, a3⟩
     rintro c1 tps1 vs1 s1 ks1 e hc1 -
     cases e
@@ -298,12 +310,12 @@ theorem quotClasses_low (H : QuotBase (cmpSorts R.program) O R r L Q es F)
     (h1 : L.ctorKinds R c θ = some (s, [k])) (h2 : L.ctorAt R c θ = some q.c)
     (h3 : sort_equality R.program c = some f) (h5 : q.d = quotData (dataOf r) L s)
     (h6 : Q.absAt c θ = some q.g) (h7 : es.contains s = true)
-    (h8 : plainQField (plainDatas (dataOf r)) (.ADTType q.d []) = true)
+    (h8 : qArg (foDatas (dataOf r)) (.ADTType q.d []) = true)
     (h13 : ∀ d' ∈ dataOf r, d'.name = q.d → ∀ p ∈ d'.ctors, p.1 = q.c) {u v : Value}
     (hu : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.data s) u)
     (hv : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
       (.data s) u v (linkCT O (linkCd O R.program) R L)) (hT : HasV (dataOf r) v (.ADTType q.d [])) :
-    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) q v v := by
+    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q v v := by
   have h1' : (L.sig R).cmap.kinds c θ = some (s, [k]) := h1
   have hu0 := hu
   cases hu with
@@ -322,14 +334,40 @@ theorem quotClasses_low (H : QuotBase (cmpSorts R.program) O R r L Q es F)
   cases h1'.symm.trans hc1
   match us, hus with
   | [u], hus =>
-  have := (own_class H.hyps h3 h1' h2 (h5 ▸ h8) hu0 hv (noTps_of_hasV _ _ hT)).2
-  exact ⟨1, by rw [fcall_graph (linkGraph_abs H.base h6 h1) (by decide)]; exact this⟩
+  obtain ⟨w', a1, a2, a3⟩ := own_class H.hyps h3 h1' h2 (h5 ▸ h8) hu0 hv (h5 ▸ hT)
+  exact ⟨1, w', by rw [fcall_graph (linkGraph_abs H.base h6 h1) (by decide)]; exact a1, h5 ▸ a2, a3⟩
+
+/-- A value of the same SMT value as one that is its own class is its own class as well. -/
+theorem quotClasses_same (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hty : quotTypesCheck R L es = true) (H : QuotBase (cmpSorts R.program) O R r L Q es F)
+    (hh : heldOk R.funs R.sorts = true) {q : Inox.Certify.ClassSig}
+    (h : q ∈ quotClasses R r L Q es) {u v : Value} (hu : HasV (dataOf r) u (.ADTType q.d []))
+    (hv : HasV (dataOf r) v (.ADTType q.d [])) (e : trV (dataOf r) u = trV (dataOf r) v)
+    (hc : Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O
+      (linkProgram R r L) (dataOf r) q v v) :
+    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O
+      (linkProgram R r L) (dataOf r) q u u := by
+  obtain ⟨-, ⟨n1, w1, a1, a2, -⟩, -, -⟩ := (quotClasses_ok hO hTW hty H hh h).total u hu
+  obtain ⟨n2, w2, b1, -, b3⟩ := hc
+  obtain ⟨W, hW, p, he⟩ := quotClasses_mem h
+  obtain ⟨c, θ, s, k, f, kr, -, h1, h2, h3, -, -, h5, h6, h7, h8, -⟩ := classAt_spec he
+  have hG := linkGraph_abs H.base h6 h1
+  obtain ⟨gg, hg, ht⟩ := graphTy_abs H.hyps (x := q.g)
+    (g := { name := q.g, params := [(q.g, .ADTType q.d [])], ret := .ADTType q.d [] })
+    h3 h1 hG (by rw [h5]; rfl) (by rw [h5]; rfl) (by rw [h5] at h8; exact h8)
+  have ok : ∀ {n x y}, fcall (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) n
+      q.g [] [] [x] = .Ok y → gg [x] = .Ok y := fun {n x y} h => by
+    by_cases h0 : n ≤ 0
+    · rw [fcall_zero h0] at h; cases h
+    · rwa [fcall_graph hg h0] at h
+  exact ⟨n1, w1, a1, a2, ((ht _ _ (.cons hu .nil) (ok a1)).2 _ _ (.cons hv .nil) (by simp [e]) (ok b1)).trans
+    (b3.trans e.symm)⟩
 
 /-- The value `v`, where it is one of the datatype of a quotient of the query, is its own class. -/
 def OwnClass (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id)
     (F : Value → Prop) (v : Value) (T : Ty) : Prop :=
   ∀ q ∈ quotClasses R r L Q es, T = .ADTType q.d [] →
-    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) q v v
+    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q v v
 
 /-- The elements of what the sets of the input are lowered to are their own classes. -/
 theorem ownClass_set (H : QuotBase (cmpSorts R.program) O R r L Q es F) (x y : Id) (k : LK)
@@ -342,7 +380,7 @@ theorem ownClass_set (H : QuotBase (cmpSorts R.program) O R r L Q es F) (x y : I
   subst hv
   rintro u hu q hq rfl
   obtain ⟨W, hW, e, he⟩ := quotClasses_mem hq
-  obtain ⟨c, θ, s, k0, f, kr, -, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, -, h15⟩ := classAt_spec he
+  obtain ⟨c, θ, s, k0, f, kr, -, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, -, h15, -⟩ := classAt_spec he
   obtain ⟨A', rfl⟩ := h15 x y k hx hc hy
   obtain ⟨_, _, e1, -, -, hxs⟩ := hasV_set hT
   cases e1
@@ -351,6 +389,73 @@ theorem ownClass_set (H : QuotBase (cmpSorts R.program) O R r L Q es F) (x y : I
     unfold VK at hk
     obtain ⟨w, hw, hwu⟩ := hk.2 u hu
     exact quotClasses_low H h1 h2 h3 h5 h6 h7 h8 h13 (hh w hw) hwu (hxs u hu)
+
+/-- A value of the datatype of a quotient that one of the input is lowered to is its own class. -/
+theorem lowInst_own (H : QuotBase (cmpSorts R.program) O R r L Q es F) {q : Inox.Certify.ClassSig}
+    (h : q ∈ quotClasses R r L Q es) (hap : instsApart R L es = true) {w : Value}
+    (hl : LowInst O R L es F w) (hwT : HasV (dataOf r) w (.ADTType q.d [])) :
+    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q w w := by
+  obtain ⟨W, hW, e, he⟩ := quotClasses_mem h
+  obtain ⟨c, θ, s, k1, f, kr, -, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, -⟩ := classAt_spec he
+  obtain ⟨c', us, d, i, fs, rfl, hc', hd, -⟩ := hasV_data hwT
+  obtain ⟨hm, p, hp, rfl⟩ := findCtor_mem hc'
+  obtain ⟨s', u, hs', hu, hvk⟩ := lowOf_data hl
+  -- the instance is that of the quotient, as its constructor is lowered to that of the quotient
+  obtain rfl : s' = s := by
+    obtain ⟨c1, tps, vs, c2, tps', tps0, ks, us', rfl, e, k1, k2, -⟩ := vk_data_inv hvk
+    cases e
+    have := List.all_eq_true.mp (List.all_eq_true.mp hap (c1, tps0, s', ks)
+      (List.mem_filter.mpr ⟨quotTab_in R L _ _ _ _ k2, hs'⟩)) (c, θ, s, _)
+      (List.mem_filter.mpr ⟨quotTab_in R L _ _ _ _ h1, h7⟩)
+    simp only [Bool.or_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at this
+    refine this.resolve_right fun hne => hne ?_
+    rw [h2, ← h13 d hm hd p hp]
+    exact k1
+  exact quotClasses_low H h1 h2 h3 h5 h6 h7 h8 h13 hu hvk hwT
+
+/-- The elements of the parts of the variables that are sets whose typings the query unfolds are their own
+classes. -/
+theorem ownClass_part (H : QuotBase (cmpSorts R.program) O R r L Q es F) (x y : Id) (k : LK)
+    (v v' : Value) (T : Ty) (p : Expr) (w : Value) (A : Ty) (hx : x ∈ R.vars.map Prod.fst)
+    (hc : L.ctx R x = some (.Variable y, k)) (hp : SetPart r y v' T p w A)
+    (hh : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) k v)
+    (hk : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v v'
+      (linkCT O (linkCd O R.program) R L)) (B : Ty)
+    (xs : List Value) (hv : w = .SetV B xs) : ∀ u ∈ xs, OwnClass O R r L Q es F u A := by
+  subst hv
+  by_cases hpv : ∃ y', p = .Variable y'
+  · obtain ⟨y', rfl⟩ := hpv
+    obtain ⟨hm, h1, h2, h3, h4, h5, h6, h7⟩ := hp
+    cases h1
+    cases h5
+    exact ownClass_set H x y k v _ A hx hc (Inox.Lowered.mem_of_lookup h2) hh hk h6 B xs rfl
+  rintro u hu q hq rfl
+  obtain ⟨W, hW, e, he⟩ := quotClasses_mem hq
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h16⟩ := classAt_spec he
+  obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hp.mem
+  obtain ⟨x0, hx0, rfl⟩ := List.mem_map.mp hx
+  have h := List.all_eq_true.mp h16 t ht
+  simp only [hp.ty, Option.any_some, tysEqB_refl, Bool.not_true, Bool.or_false, Bool.or_eq_true,
+    Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨hap, h⟩ := h.resolve_left fun h => by
+    split at h
+    · next y' e => exact hpv ⟨y', e⟩
+    · cases h
+  have hkp := h _ hx0
+  simp only [hc, hp.root, bne_self_eq_false, Bool.false_or] at hkp
+  have hl : LowInst O R L es F (.SetV B xs) := by
+    by_cases hkr : repKind es.contains k = true
+    · exact (lowOf_part H ⟨k, v, hkr, hh, hk⟩ hp.typed hp.part).1
+    cases k <;> try exact absurd hkp hkr
+    next ct ks =>
+    simp only [partKind, Bool.and_eq_true] at hkp
+    obtain hself | h := lowOf_tupdPart H hkp.1 hh hk hp.typed hp.part
+    · obtain ⟨tps, vs, rfl⟩ := vk_tupd_adt hk
+      cases hself.1
+    · exact h.1
+  obtain ⟨_, _, e1, -, -, hxs⟩ := hasV_set hp.setTyped
+  cases e1
+  exact lowInst_own H hq hap (lowOf_elem hl u hu) (hxs u hu)
 
 omit [FunTyping] in
 /-- Quotients of the query of the same datatype have the same class function. -/
@@ -384,11 +489,10 @@ theorem ownClass_some (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
   · obtain ⟨q, hq, rfl⟩ := hq
     obtain ⟨w, -, hw, hc⟩ := (quotClasses_ok hO hTW hty H hh hq).total v hV
     obtain ⟨u, e, hu, ht⟩ := hasV_typed hO hTQ hD hPD (plainFields_spec p4) _ w _ (Nat.lt_succ_self _) hw hfo hin
-    cases trV_inj_plain hD H.hyps.plain _ _ _ p1 hu hw e
-    refine ⟨_, ht _, hw, fun q' hq' e => ?_⟩
-    simp only [Ty.ADTType.injEq, and_true] at e
-    obtain ⟨n, hn⟩ := hc
-    exact ⟨n, quotClasses_fun hq hq' e ▸ hn⟩
+    refine ⟨_, ht _, hu, fun q' hq' e' => ?_⟩
+    simp only [Ty.ADTType.injEq, and_true] at e'
+    obtain ⟨n, w', h1, h2, h3⟩ := quotClasses_same hO hTW hty H hh hq hu hw e hc
+    exact ⟨n, w', quotClasses_fun hq hq' e' ▸ h1, e' ▸ h2, h3⟩
   · exact ⟨v, hv, hV, fun q hq' e => absurd ⟨q, hq', e⟩ hq⟩
 
 /-- The value of a variable of the query of the datatype of a quotient is its own class. -/
@@ -398,7 +502,7 @@ theorem quotClasses_vars {vs' : List Value}
     (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs') {y : Id}
     (hy : (y, Ty.ADTType q.d []) ∈ queryVars r)
     {v : Value} (hv : lookup_var bs' y = .Ok v) (hT : HasV (dataOf r) v (.ADTType q.d [])) :
-    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) q v v := by
+    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q v v := by
   obtain ⟨bs, bs1, e1, hE, hP⟩ := H.vars
   rw [hbs] at e1; cases e1
   by_cases hyc : (y, Ty.ADTType q.d []) ∈ coreVars r
@@ -433,7 +537,7 @@ theorem quotClasses_sets {vs' : List Value}
     (hv : lookup_var bs' y = .Ok (.SetV B xs))
     (hT : HasV (dataOf r) (.SetV B xs) (.SetType (.ADTType q.d []))) :
     ∀ x ∈ xs, Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O
-      (linkProgram R r L) q x x := by
+      (linkProgram R r L) (dataOf r) q x x := by
   obtain ⟨bs, bs1, e1, hE, hP⟩ := H.vars
   rw [hbs] at e1; cases e1
   have hy := (List.mem_filter.mp hy).2

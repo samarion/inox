@@ -49,13 +49,13 @@ def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
     bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs' = .Ok bs →
     (∀ q ∈ qs, ∀ y v, (y, Ty.ADTType q.d []) ∈ varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query →
       lookup_var bs y = .Ok v → HasV (dataOf r) v (.ADTType q.d []) →
-        ClassOf G O (linkProgram R r L) q v v) →
+        ClassOf G O (linkProgram R r L) (dataOf r) q v v) →
     (∀ q ∈ qs, ∀ y ∈ ps, ∀ T v w, lookup_var bs y = .Ok v → HasV (dataOf r) v T →
-      PartOf (dataOf r) v T w (.ADTType q.d []) → ClassOf G O (linkProgram R r L) q w w) →
+      PartOf (dataOf r) v T w (.ADTType q.d []) → ClassOf G O (linkProgram R r L) (dataOf r) q w w) →
     (∀ q ∈ qs, ∀ y ∈ ownSetVars R r L, (y, Ty.SetType (.ADTType q.d [])) ∈ queryVars r → ∀ B xs,
       lookup_var bs y = .Ok (.SetV B xs) →
       HasV (dataOf r) (.SetV B xs) (.SetType (.ADTType q.d [])) →
-        ∀ x ∈ xs, ClassOf G O (linkProgram R r L) q x x) →
+        ∀ x ∈ xs, ClassOf G O (linkProgram R r L) (dataOf r) q x x) →
     SigOk (dataOf r) (sigsR r) → ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
     ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
@@ -81,7 +81,7 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
         some (.ADTType q.d []) →
       ∃ v, lookup_var (env_vars (.Env [] bs)) x = .Ok v ∧ HasV (dataOf r) v (.ADTType q.d []) ∧
-        ClassOf G O (linkProgram R r L) q v v := fun q hq x hx => by
+        ClassOf G O (linkProgram R r L) (dataOf r) q v v := fun q hq x hx => by
     obtain ⟨v, hv, hT⟩ := bind_lookup_typed _ vs' bs hbs hvs x _ hx
     exact ⟨v, hv, hT, hvars q hq x v (Inox.Lowered.mem_of_lookup hx) hv hT⟩
   have hXs := fun x T hx => bind_lookup_typed _ vs' bs hbs hvs x T hx
@@ -158,7 +158,7 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
     simp only [Bool.and_eq_true] at hl
     exact hl.1.2.1
   obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked hO hty (hTW _) (hTW _) hsrc hQ hq hfo htyped hft hqt
-    rfl hA hR hS hI (fun H x y k v v' A hx hc hy _ => ownClass_set H x y k v v' A hx hc hy)
+    rfl hA hR hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
   exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _)
     (H.toQuotBase.answerOk hO hty (hTW _) hsrc hq h2 h1) h2 h3
@@ -223,10 +223,22 @@ theorem collTyB_interps : collTyB ({ R with interps := is } : InputRead).program
   | case2 A B iha ihb => simp only [collTyB, iha, ihb]
   | case3 T h1 h2 => simp only [collTyB]; rfl
 
+theorem plainInst_interps : Joined.plainInst ({ R with interps := is } : InputRead).program =
+    Joined.plainInst R.program := by
+  have h1 : allCtors ({ R with interps := is } : InputRead).program = allCtors R.program := rfl
+  have h2 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
+  funext W p
+  simp only [Joined.plainInst, h1, h2]
+
+theorem plainInsts_interps : ∀ n W, plainInsts ({ R with interps := is } : InputRead).program n W =
+    plainInsts R.program n W
+  | 0, _ => rfl
+  | n + 1, W => by simp only [plainInsts, plainInst_interps, plainInsts_interps n]
+
 theorem quotTypesCheck_interps :
     quotTypesCheck { R with interps := is } L es = quotTypesCheck R L es := by
-  unfold quotTypesCheck cmpSortsB cmpSorts
-  simp only [flatInst_interps, cmpDecls_interps, collTyB_interps]
+  unfold quotTypesCheck cmpSortsB cmpSorts dispatchTys
+  simp only [flatInst_interps, cmpDecls_interps, collTyB_interps, plainInst_interps, plainInsts_interps]
   rfl
 
 theorem flatInsts_interps : ∀ n es, flatInsts { R with interps := is } r L n es = flatInsts R r L n es

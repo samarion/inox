@@ -37,6 +37,7 @@ theorem no_holds (hB : BaseOk T E D) {k : LK} {v : Value} (h : Has T Cd k v) :
     intro h f hf
     cases hf with
     | adt hw hf => exact ih (repKind_tuple.trans (hB _ _ _ _ hc h).1) _ (.tuple hw hf)
+  | mset => intro _ f hf; cases hf
   | _ => exact fun h => by simp [repKind] at h
 
 end
@@ -105,7 +106,7 @@ theorem typedArgs_of_has (hW : ∀ p ∈ W, flatInst P W p = true) (hO : O.Sound
   have h1 := hv _ hz
   have h2 := hf _ (List.of_mem_zip hz).2
   have h3 := Inox.Quotient.simpleA_mem hs _ (List.of_mem_zip hz).2
-  have h := hasE_closed hT hO hD.fields hD.inv h1 h2.1 (stored_flat h1 h2.2)
+  have h := hasE_closed hT hO hD.fields hD.inv h1 h2.1 (stored_flat hO h1 h2.2)
   rw [hr] at h h3
   exact h.inv hT.rhs_sq (sq_equivalence.symm (sq_closed h3))
 
@@ -119,18 +120,18 @@ variable [FunTyping] {O : Oracle} {Ps P : Program} {Cd : Vals} {K : CMap} {C : C
 variable (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S)
 include H
 
-omit [FunTyping] in
-/-- A representation whose class is what a value of the quotient is lowered to is equivalent to that of
+/-- A representation whose class is the SMT value that a value of the quotient is lowered to is equivalent to that of
 the value. -/
 theorem rep_alike {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equality Ps c = some f)
-    (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some c') {x m m' w' : Value}
+    (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some c') {x m m' w' w2 : Value}
     (hx : Has K.kinds Cd (.data s) (.ADTV c tps [x])) (hv : VK K C (.data s) (.ADTV c tps [x]) w' CT)
     (hm : Has K.kinds Cd k m) (hd : Cd.data (.ADTV c tps [m])) (hvm : VK K C k m m' CT)
-    (ha : absBy K Cd C CT c tps s k [.ADTV c' [] [m']] = .Ok w') : RepR O Ps Rep f tps x m := by
+    (ha : absBy K Cd C CT (LowTyped D nm) c tps s k [.ADTV c' [] [m']] = .Ok w2)
+    (hp : qArg S (kindLowTy nm (.data s)) = true) (hT : HasV D w' (kindLowTy nm (.data s)))
+    (hT2 : HasV D w2 (kindLowTy nm (.data s))) (he : trV D w' = trV D w2) : RepR O Ps Rep f tps x m := by
   have hs := H.kinds.quot hf hc
   have hm1 : Has K.kinds Cd (.data s) (.ADTV c tps [m]) := .data hc (.tupleCons hm .tupleNil) hd
-  obtain ⟨w1, a1, a2⟩ := abs_chosen H.sound H.kinds H.reps H.laws H.ctors H.rep H.ok H.sub H.keeps
-    H.congr hf hc hm hd hvm
+  obtain ⟨w1, a1, a2⟩ := H.abs hf hc hm hd hvm
   rw [a1 _ [] hc'] at ha
   cases ha
   have r1 := H.reps.rep H.kinds hf hc hx
@@ -139,22 +140,23 @@ theorem rep_alike {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
   have e := (H.keeps.el (repKind_clK (k := .data s) H.sub hs)).eq ⟨hx, hv⟩ ⟨hm1, a2⟩
     (Inox.Quotient.ve_adt_quot H.sound.toSoundRest hf hb)
   refine ⟨r1, r2, n, ?_⟩
-  rw [hb, e]; simp
+  rw [hb, e]
+  simpa using (canonD_iff_trV H.dataOk H.fo hp hT hT2).2 he
 
 /-- Equal values of a kind whose equality is kept are lowered to the same value of a plain type. -/
-theorem lowered_same {k : LK} (hk : repKind E k = true) {v w v' w' : Value}
+theorem lowered_same {S' : List Id} (hS : S'.all (plainData D S') = true) {k : LK} (hk : repKind E k = true) {v w v' w' : Value}
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (hv' : VK K C k v v' CT) (hw' : VK K C k w w' CT)
-    (h : Veq O Ps v w true) {U : Ty} (hU : plainQField S U = true) (h1 : HasV D v' U)
+    (h : Veq O Ps v w true) {U : Ty} (hU : plainQField S' U = true) (h1 : HasV D v' U)
     (h2 : HasV D w' U) : v' = w' := by
   obtain ⟨M, hM⟩ := h
   have e := (H.keeps.el (repKind_clK H.sub hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
-  exact eq_of_canonD_plain H.dataOk H.plain hU h1 h2 (by simpa using e)
+  exact eq_of_canonD_plain H.dataOk hS hU h1 h2 (by simpa using e)
 
 /-- A value of a kind whose equality is kept is lowered to one value of a plain type. -/
-theorem lowered_unique {k : LK} (hk : repKind E k = true) {v v' w' : Value} (hv : Has K.kinds Cd k v)
-    (hv' : VK K C k v v' CT) (hw' : VK K C k v w' CT) {U : Ty} (hU : plainQField S U = true)
+theorem lowered_unique {S' : List Id} (hS : S'.all (plainData D S') = true) {k : LK} (hk : repKind E k = true) {v v' w' : Value} (hv : Has K.kinds Cd k v)
+    (hv' : VK K C k v v' CT) (hw' : VK K C k v w' CT) {U : Ty} (hU : plainQField S' U = true)
     (h1 : HasV D v' U) (h2 : HasV D w' U) : v' = w' :=
-  lowered_same H hk hv hv hv' hw' (Inox.Quotient.veq_refl H.sound H.laws (H.reps.hasS hk hv)) hU h1 h2
+  lowered_same H hS hk hv hv hv' hw' (Inox.Quotient.veq_refl H.sound H.laws (H.reps.hasS hk hv)) hU h1 h2
 
 end
 
@@ -178,7 +180,7 @@ theorem QuotBase.body_eq {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {
       bind_all params vs' = .Ok bs ∧ ∀ m', m ≤ m' →
         feval (linkGraph E O R r L Q es F) O (linkProgram R r L) m' (.Env [] bs) body = .Ok w := by
   obtain ⟨f, o, ks, k, v, params, body, bs, h1, h2, h3, h4, h5, v', m, h6, h7⟩ := H.body hO hTW hg hc
-  cases lowered_unique H.hyps (hk _ _ _ _ h1) h4 h5 h6 hU hw (hb _ _ _ _ _ h2 h3 (h7 m (Int.le_refl _)))
+  cases lowered_unique H.hyps H.plain (hk _ _ _ _ h1) h4 h5 h6 hU hw (hb _ _ _ _ _ h2 h3 (h7 m (Int.le_refl _)))
   exact ⟨params, body, bs, m, h2, h3, h7⟩
 
 /-- **The equations of the functions hold with the answers of the graph** (`AnswerOk`): the equation of a

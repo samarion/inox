@@ -7,10 +7,9 @@ import Inox.Lowered.QuotientCheck
 # The class functions of the query answer with values of their types
 
 A class function gives the lowering of the quotient of a representation at the construction of its
-datatype from the lowering of the representation (`absBy`). What a value of a kind whose equality is kept is lowered to is of the
-datatype that the kind has in the query (`hasV_of_low`), where the constructors of the datatypes are
-those of the kinds (`KindData`). So the class functions answer with values of their types, and with
-the same one for the arguments that are the same SMT value (`graphTy_abs`).
+datatype from the lowering of the representation (`absBy`). The values of a kind whose equality is kept
+have lowerings of the datatype that the kind has in the query (`lowersTo_typed`), where the constructors
+of the datatypes are those of the kinds (`KindData`). The class functions answer with these.
 -/
 
 namespace Inox.Joined
@@ -27,6 +26,7 @@ def kindLowTy (nm : Id → Id) : LK → Ty
   | .bv s w => .BVType s w
   | .data s => .ADTType (nm s) []
   | .tuple ks => .TupleType (kindLowTys nm ks)
+  | .mset _ e => .SetType (kindLowTy nm e)
   | _ => .UnitType
 /-- `kindLowTy` of each kind. -/
 def kindLowTys (nm : Id → Id) : List LK → List Ty
@@ -74,111 +74,78 @@ section
 variable [FunTyping] {D : List Data} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Vals}
   {E : Id → Bool} {nm : Id → Id} {T : Id → List Ty}
 
-/-- The kind is no tuple, or the query has the type of these. -/
-def TupOk (D : List Data) (nm : Id → Id) (k : LK) : Prop :=
-  ∀ ks, k = .tuple ks → FragTy D (kindLowTy nm k)
+/-- The query has the type of the kind where this is one of tuples or of sets. -/
+def PartsOk (D : List Data) (nm : Id → Id) (k : LK) : Prop :=
+  match k with
+  | .tuple _ | .mset _ _ => FragTy D (kindLowTy nm k)
+  | _ => True
 
-/-- What a value of a kind of `E` is lowered to, without type arguments, is of the type of the kind
-in the query. -/
-theorem hasV_of_low_aux (hB : BaseOk K.kinds E T) (hD : KindData D K E nm) (hDO : DataOk D) {k : LK} {v : Value} (h : Has K.kinds Cd k v) :
-    (repKind E k = true → TupOk D nm k → ∀ w, Own.VK K C k v w CT → noTps w = true → HasV D w (kindLowTy nm k)) ∧
-      ∀ ks vs, k = .tuple ks → v = .TupleV vs → ks.all (repKind E) = true →
-        FragTys D (ks.map (kindLowTy nm)) → ∀ ws, Own.VKs K C ks vs ws CT →
-          noTpss ws = true → HasVs D ws (ks.map (kindLowTy nm)) := by
+omit [FunTyping] in
+theorem partsOk_of_frag {k : LK} (h : FragTy D (kindLowTy nm k)) : PartsOk D nm k := by
+  cases k <;> trivial
+
+/-- The value is of the type in the query of the values of the kind. -/
+def LowTyped (D : List Data) (nm : Id → Id) (k : LK) (w : Value) : Prop := HasV D w (kindLowTy nm k)
+
+/-- The values of the kinds of `E` have lowerings of the types of the kinds in the query, where their
+values of quotients are their own representatives. -/
+theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D)
+    (hK : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c') :
+    LowersTo K Cd C CT E (LowTyped D nm) (PartsOk D nm) := by
+  suffices H : ∀ {k : LK} {v : Value}, Has K.kinds ⟨Cd.code, fun _ => True⟩ k v →
+      (PartsOk D nm k → repKind E k = true → ∃ w, HasV D w (kindLowTy nm k) ∧ Own.VK K C k v w CT) ∧
+        ∀ ks vs, k = .tuple ks → v = .TupleV vs → ks.all (repKind E) = true →
+          FragTys D (ks.map (kindLowTy nm)) → ∃ ws, HasVs D ws (ks.map (kindLowTy nm)) ∧
+            Own.VKs K C ks vs ws CT from fun k v hG hk h => (H h).1 hG hk
+  intro k v h
   induction h with
-  | int | bool =>
-    refine ⟨fun _ _ w hw _ => ?_, fun _ _ h => by cases h⟩
-    obtain ⟨-, rfl⟩ := hw
-    trivial
-  | real h =>
-    refine ⟨fun _ _ w hw _ => ?_, fun _ _ h => by cases h⟩
-    obtain ⟨-, rfl⟩ := hw
-    exact rat_of_canon h.1 h.2
-  | str h =>
-    refine ⟨fun _ _ w hw _ => ?_, fun _ _ h => by cases h⟩
-    obtain ⟨-, rfl⟩ := hw
-    exact h
-  | bv h =>
-    refine ⟨fun _ _ w hw _ => ?_, fun _ _ h => by cases h⟩
-    obtain ⟨-, rfl⟩ := hw
-    exact ⟨rfl, rfl, h⟩
+  | int n => exact ⟨fun _ _ => ⟨.IntV n, trivial, ⟨_, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
+  | bool b => exact ⟨fun _ _ => ⟨.BoolV b, trivial, ⟨_, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
+  | @real n d h =>
+    exact ⟨fun _ _ => ⟨.RealV n d, rat_of_canon h.1 h.2, ⟨_, _, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
+  | @str cs h => exact ⟨fun _ _ => ⟨.StringV cs, h, ⟨_, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
+  | @bv s w x h =>
+    exact ⟨fun _ _ => ⟨.BVV s w x, ⟨rfl, rfl, h⟩, ⟨_, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
   | tupleNil =>
-    refine ⟨fun _ hT w hw _ => ?_, fun ks vs h1 h2 _ _ ws hw _ => ?_⟩
-    · obtain ⟨ws, rfl, hw⟩ := Own.vk_tuple_inv hw
-      cases ws with
-      | nil => exact ⟨hT _ rfl, trivial⟩
-      | cons => exact hw.elim
+    refine ⟨fun hT _ => ⟨.TupleV [], ⟨hT, trivial⟩, trivial⟩, fun ks vs h1 h2 _ _ => ?_⟩
     cases h1; cases h2
-    cases ws with
-    | nil => trivial
-    | cons => exact hw.elim
+    exact ⟨[], trivial, trivial⟩
   | tupleCons _ _ ih ihr =>
-    refine (fun h => ⟨fun hk hT w hw hn => ?_, h⟩) fun ks vs h1 h2 hk hF ws hw hn => ?_
-    · cases h1; cases h2
+    refine (fun h => ⟨fun hT hk => ?_, h⟩) ?_
+    · intro ks vs h1 h2 hk hF
+      cases h1; cases h2
       simp only [List.all_cons, Bool.and_eq_true] at hk
-      cases ws with
-      | nil => exact hw.elim
-      | cons w ws =>
-        simp only [noTpss, Bool.and_eq_true] at hn
-        exact ⟨ih.1 hk.1 (fun _ _ => hF.1) _ hw.1 hn.1, ihr.2 _ _ rfl rfl hk.2 hF.2 _ hw.2 hn.2⟩
-    · obtain ⟨ws, rfl, hw⟩ := Own.vk_tuple_inv hw
-      have hT := hT _ rfl
+      obtain ⟨w, a1, a2⟩ := ih.1 (partsOk_of_frag hF.1) hk.1
+      obtain ⟨ws, b1, b2⟩ := ihr.2 _ _ rfl rfl hk.2 hF.2
+      exact ⟨w :: ws, ⟨a1, b1⟩, a2, b2⟩
+    · have hT : FragTy D (kindLowTy nm (.tuple _)) := hT
       have hF := (fragTy_tuple hT).1
-      rw [kindLowTy, kindLowTys_map] at hT ⊢
       rw [kindLowTys_map] at hF
-      exact ⟨hT, h _ _ rfl rfl (repKind_tuple.symm.trans hk) (fragTys_iff.mpr hF) _ hw hn⟩
+      obtain ⟨ws, h1, h2⟩ := h _ _ rfl rfl (repKind_tuple.symm.trans hk) (fragTys_iff.mpr hF)
+      exact ⟨.TupleV ws, by rw [kindLowTy, kindLowTys_map] at hT ⊢; exact ⟨hT, h1⟩, h2⟩
+  | @mset e A A' xs _ _ _ ih =>
+    refine ⟨fun hT hk => ?_, fun _ _ h => by cases h⟩
+    have hT : FragTy D (.SetType (kindLowTy nm e)) := hT
+    obtain ⟨ws, h⟩ := pm_ex (R := fun x w => HasV D w (kindLowTy nm e) ∧ Own.VK K C e x w CT)
+      fun x hx => (ih x hx).1 (partsOk_of_frag hT.1) hk
+    refine ⟨.SetV (kindLowTy nm e) ws, ⟨erase_frag hT.1, hT, hasVall_iff.mpr fun w hw => ?_⟩,
+      pm_mono (fun _ _ h => h.2) h⟩
+    obtain ⟨_, -, h, -⟩ := h.2 w hw
+    exact h
   | @data s c tps ks vs hc h hd ih =>
-    refine ⟨fun hk _ w hw hn => ?_, fun _ _ h => by cases h⟩
-    obtain ⟨c', tps', θ, ks', vs', rfl, hK, hk', hs⟩ := Own.vk_adt_iff.mp hw
-    simp only [noTps, Bool.and_eq_true, List.isEmpty_iff] at hn
-    obtain ⟨rfl, hn⟩ := hn
-    obtain ⟨he, d, i, fs, hf, hnm, hfs⟩ := hD _ _ _ _ _ hk' hk hK
-    obtain rfl : θ = tps := (hB _ _ _ _ hk' hk).2.symm.trans (hB _ _ _ _ hc hk).2
-    rw [hc] at hk'
-    cases hk'
+    refine ⟨fun _ hk => ?_, fun _ _ h => by cases h⟩
+    obtain ⟨c', hc'⟩ := hK _ _ _ _ hc hk
+    obtain ⟨he, d, i, fs, hf, hnm, hfs⟩ := hD _ _ _ _ _ hc hk hc'
     have hF : FragTys D (ks.map (kindLowTy nm)) := by
       rw [← hfs, fragTys_iff]
       intro T hT
       obtain ⟨f, hf', rfl⟩ := List.mem_map.mp hT
       obtain ⟨hdm, hcm⟩ := findCtor_spec hf
       exact hDO.fields d hdm _ (List.mem_of_getElem? hcm) f hf'
-    have := ih.2 _ _ rfl rfl he hF _ hs hn
-    rw [← hfs] at this
-    exact ⟨rfl, d, i, fs, hf, hnm, this⟩
-  | _ => exact ⟨fun h => by simp [repKind] at h, fun _ _ h => by cases h⟩
-
-/-- `hasV_of_low_aux` of a value that is lowered with representatives. -/
-theorem hasV_of_low {O : Oracle} {Ps P : Program} {E' : Id → Bool} (hB : BaseOk K.kinds E T)
-    (hD : KindData D K E nm) (hDO : DataOk D) (hR : RepsOk O Ps P K.kinds Cd E' C.rep) {k : LK}
-    {v w : Value} (h : Has K.kinds Cd k v) (hk : repKind E k = true) (hT : TupOk D nm k) (hw : VK K C k v w CT) (hn : noTps w = true) :
-    HasV D w (kindLowTy nm k) := by
-  obtain ⟨u, hu, hw⟩ := vk_rep.mp hw
-  exact (hasV_of_low_aux (Cd := ⟨Cd.code, fun _ => True⟩) hB hD hDO (has_repV hR hu h)).1 hk hT w hw hn
-
-/-- The class function of a quotient answers the values of the datatype of the quotient, one of `S`,
-whose values are of integers, Booleans, strings, bit vectors, reals and datatypes of `S`, with values
-of the datatype. -/
-theorem graphTy_abs {O : Oracle} {Ps P : Program} {E' : Id → Bool} {G : Graph} {S : List Id}
-    (hB : BaseOk K.kinds E T) (hD : KindData D K E nm) (hR : RepsOk O Ps P K.kinds Cd E' C.rep)
-    (hDO : DataOk D) (hS : S.all (plainData D S) = true) {c s : Id} {tps : List Ty} {k : LK}
-    (hc : K.kinds c tps = some (s, [k])) (hs : E s = true) {g : Sig} {x : Id}
-    (hG : G g.name = some (absBy K Cd C CT c tps s k)) (hret : g.ret = kindLowTy nm (.data s))
-    (hps : g.params = [(x, kindLowTy nm (.data s))])
-    (hp : plainQField S (kindLowTy nm (.data s)) = true) :
-    GraphTy G D g := by
-  refine ⟨_, hG, fun vs v hvs h => ?_⟩
-  obtain ⟨hn, d, θ, y, y', rfl, -, hy, hd, -, hv⟩ := absBy_some h
-  refine ⟨hret ▸ hasV_of_low hB hD hDO hR (k := .data s) (.data hc (.tupleCons hy .tupleNil) hd) hs nofun hv hn,
-    fun vs' v' hvs' ht h' => ?_⟩
-  obtain ⟨-, d', θ', z, z', rfl, -⟩ := absBy_some h'
-  rw [hps] at hvs hvs'
-  obtain ⟨rfl, rfl, rfl⟩ : d = d' ∧ θ = θ' ∧ y' = z' := by
-    cases hvs with
-    | cons h1 _ => cases hvs' with
-      | cons h2 _ => simpa using trV_inj_plain hDO hS _ _ _ hp h1 h2 (by simpa using ht)
-  rw [h] at h'
-  cases h'
-  rfl
+    obtain ⟨ws, h1, h2⟩ := ih.2 _ _ rfl rfl he hF
+    rw [← hfs] at h1
+    exact ⟨.ADTV c' [] ws, ⟨rfl, d, i, fs, hf, hnm, h1⟩, Own.vk_data.mpr (.mk hc' hc (Own.vks_rels.mp h2))⟩
+  | _ => exact ⟨fun _ h => by simp [repKind] at h, fun _ _ h => by cases h⟩
 
 end
 end Inox.Joined

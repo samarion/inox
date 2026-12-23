@@ -7,7 +7,7 @@ import Inox.Quotient.Typed
 # Values of erased types are values of `TCV`
 
 The representations of quotients have the erased types of their sorts (`HasE`), which say less of a
-value than `TCV` at the types that the link lowers: at types that hold no collection, are of the
+value than `TCV` at the types that the link lowers: at types that hold no bag nor map, are of the
 arities, widths and formats of `HasTyOk`, and whose constructors have fields of such types
 (`FlatTys`), both agree (`tcv_of_hasE`).
 -/
@@ -16,9 +16,9 @@ namespace Inox.Joined
 open Inox.Semantics
 open Inox.Quotient (HasE fieldTys ctorSort)
 
-/-- Not a type of collections. -/
-def notColl : Ty → Bool
-  | .SetType _ | .BagType _ | .MapType _ _ => false
+/-- Not a type of bags nor maps. -/
+def notBagMap : Ty → Bool
+  | .BagType _ | .MapType _ _ => false
   | _ => true
 
 /-- The erased types `N` hold the types of the components of their tuples, of the elements of their
@@ -30,10 +30,10 @@ structure ClosedTys (cs : List Constructor) (ss : List ADTSort) (N : Ty → Prop
   adt : ∀ {s c : Id} {tps Fs : List Ty}, N (.ADTType s tps) → ctorTys cs ss s tps c = some Fs →
     ∀ F ∈ erase_all Fs, N F
 
-/-- The types `N` hold no collection, and are those that `TCV` is about. -/
+/-- The types `N` hold no bag nor map, and are those that `TCV` is about. -/
 structure FlatTys (P : Program) (N : Ty → Prop) : Prop extends ClosedTys (pCs P) (pSs P) N where
   ok : ∀ {T : Ty}, N T → HasTyOk (pSs P) T = true
-  coll : ∀ {T : Ty}, N T → notColl T = true
+  noBagMap : ∀ {T : Ty}, N T → notBagMap T = true
 
 /-- The type arguments of a sort agree with the environment that binds its type parameters to
 them. -/
@@ -81,6 +81,11 @@ theorem tcvl_of_zip {O : Oracle} {P : Program} : ∀ {ts : List Ty} {vs : List V
   | t :: ts, v :: vs, h, hp =>
     .cons (hp (v, t) (.head _)) (tcvl_of_zip (by simpa using h) fun p hm => hp p (.tail _ hm))
 
+theorem tcve_of_mem {O : Oracle} {P : Program} {T : Ty} : ∀ {xs : List Value},
+    (∀ x ∈ xs, TCV O P T x) → TCVE O P T xs
+  | [], _ => .nil
+  | x :: _, h => .cons (h x (.head _)) (tcve_of_mem fun y hy => h y (.tail _ hy))
+
 /-- A value of an erased type of `N` is one of `TCV`. -/
 theorem tcv_of_hasE {O : Oracle} {P : Program} {N : Ty → Prop} (hO : O.SoundRest)
     (hN : FlatTys P N) {T : Ty} {v : Value} (h : HasE O P T v) : N T → TCV O P T v := by
@@ -90,7 +95,12 @@ theorem tcv_of_hasE {O : Oracle} {P : Program} {N : Ty → Prop} (hO : O.SoundRe
   | tuple hl _ ih =>
     exact fun hT => .tuple (tcvl_of_zip hl fun p hp =>
       ih p hp (hN.tuple hT _ (List.of_mem_zip hp).2))
-  | set | bag | map => exact fun hT => by have := hN.coll hT; simp [notColl] at this
+  | set hb hd _ ih =>
+    intro hT
+    refine .set (tcve_of_mem fun x hx => ih x hx (hN.set hT)) ?_
+    simp only [storedOk, hd, Bool.and_true, decide_eq_true_eq]
+    rw [← hb, erase_erase]
+  | bag | map => exact fun hT => by have := hN.noBagMap hT; simp [notBagMap] at this
   | adt hc hf hl _ _ ih =>
     intro hT
     have ha := hN.ok hT

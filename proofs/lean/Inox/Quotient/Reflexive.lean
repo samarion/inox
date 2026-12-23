@@ -180,7 +180,7 @@ theorem pos_of_hasE (hC : SortsCmp E P) {T : Ty} {v : Value} (h : HasE O P T v) 
     refine .tuple fun v hv => ?_
     obtain ⟨t, ht, hm⟩ := mem_zip_left hl v hv
     exact ih _ hm (cmpA_mem hc t ht)
-  | set _ ih => intro hc; exact .set fun x hx => ih x hx hc
+  | set _ _ _ ih => intro hc; exact .set fun x hx => ih x hx hc
   | bag _ _ hp ih =>
     intro hc
     simp only [cmpT] at hc
@@ -266,7 +266,7 @@ theorem r_near {T : Ty} {v : Value} (h : HasE O P T v) (hI : Within I v) :
         ih p hp (fun f hf => hI f (.tuple (List.of_mem_zip (b := p.2) hp).1 hf)) (okA_mem hk _ (List.of_mem_zip (a := p.1) hp).2)
       rw [← stA_eq_map] at h3
       exact ⟨.TupleV ws, h1.map Value.TupleV fun _ _ h => Equivalent.ev_tuple h, eqs _ h2, r_tup h3⟩
-  | set h _ => intro hk; exact cmp (.set h) hk
+  | set hb hn h _ => intro hk; exact cmp (.set hb hn h) hk
   | bag h h1 h2 _ => intro hk; exact cmp (.bag h h1 h2) hk
   | @map u w kt vt xs d h1 h2 h3 _ ih2 ih3 =>
     intro hk
