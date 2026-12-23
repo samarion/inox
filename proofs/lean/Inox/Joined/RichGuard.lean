@@ -57,7 +57,8 @@ theorem rich_guard [FunTyping] [FunCodes] {O : Oracle} (hO : O.Sound) {R : Input
   have hEl := link_elKinds L R
   have hf : elK (L.sig R).eqSorts (.data (L.nmE s Us)) = true := hE
   have fv := has_foV (ElCtors.fo hEl)
-    (kdom_has (Cd := ⟨fun _ _ => False, fun _ => True⟩) hkd hd (fun _ _ _ _ _ _ => trivial) hof)
+    (kdom_has (Cd := ⟨fun _ _ => False, fun _ => True, fun _ => True⟩) hkd hd (fun _ _ _ _ _ _ => trivial)
+      (fun _ _ _ => by unfold Vals.CollOf; split <;> trivial) hof)
     (elK_foK hf)
   have hc := (vk_keepsD hrp hK (ElCtors.fo hEl) (elK_foK hf) _ _ _ _ fv fv hk hvk).mp rfl
   exact ⟨_, trV_of_canonD hDo (mapFreeD_spec hmf) hm (ek_eq hFo hok) hu hw hc ht, hu,

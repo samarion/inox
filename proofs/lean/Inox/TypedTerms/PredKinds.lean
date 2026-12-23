@@ -143,13 +143,15 @@ def varK (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool)
 
 /-- What the checks of the kinds of datatypes and of function values say: `atomH` of the values of
 their types, and `atomR` that the lowerings of values of the kind at the kind of any value are
-their lowerings at it. -/
+their lowerings at it; and `Cd.coll` holds of the elements of sets and the keys of maps that the
+semantics finds distinct, as it does those of the values of types. -/
 structure AtomsOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
     (N : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (CT : DCodes)
     (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool) : Prop where
   has : ∀ tenv T k, atomH tenv T k = true → ∀ bs v,
     O.has_type Ps (.Env tenv bs) v T = true → Has N Cd k v
   rel : ∀ k, atomR k = true → ∀ v w, Has N Cd k v → VK K C .any v w CT → VK K C k v w CT
+  coll : Cd.DistColl O Ps
 
 section Sound
 variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {Ps : Program}
@@ -207,7 +209,7 @@ theorem entry_lt {a b : Value} {xs : List MapEntry} (h : MapEntry.MapEntry a b �
 include hO hTW in
 /-- The values of a type are of the kinds that `hasK` accepts for it, where those of the types of
 datatypes and functions, of sizes below `m`, are of those that `atomH` accepts. -/
-theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ bs v, sizeOf v < m →
+theorem hasK_sound {m : Nat} (hc : Cd.DistColl O Ps) (hA : ∀ tenv T k, atomH tenv T k = true → ∀ bs v, sizeOf v < m →
       O.has_type Ps (.Env tenv bs) v T = true → Has N Cd k v) :
     ∀ (n : Nat) {tenv : List TypeBinding} {T : Ty} {k : LK}, hasK atomH n tenv T k = true →
       ∀ {bs : List Binding} {v : Value}, sizeOf v < m →
@@ -219,7 +221,7 @@ theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ b
     have ih : ∀ {tenv : List TypeBinding} {T : Ty} {k : LK}, hasK atomH n tenv T k = true →
       ∀ {bs : List Binding} {v : Value}, sizeOf v < m →
         O.has_type Ps (.Env tenv bs) v T = true → Has N Cd k v :=
-      hasK_sound hA n
+      hasK_sound hc hA n
     have hres : ∀ {b U : Ty}, erase b = erase (O.resolve tenv U) →
         ∀ {A : Option Ty}, storedIn tenv A U = true → StoredAt A b := by
       intro b U hb A he B hA
@@ -310,7 +312,7 @@ theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ b
       split at h
       · simp only [Bool.and_eq_true] at h
         exact .mset (fun x hx => ih h.1 (hlt x hx) (hxs x hx)) (hres hb h.2)
-          (prims_distinct_of_values hO.toSoundRest hd)
+          (prims_distinct_of_values hO.toSoundRest hd) (hc _ ⟨fuel, hd⟩)
       · cases h
     · obtain ⟨a, b, xs, d, rfl, ha, hb, hd, hxs, fuel, hds⟩ := (has_type_map hO hTW).mp hv
       have hld : sizeOf d < m := by simp only [Value.MapV.sizeOf_spec] at hm; omega
@@ -324,7 +326,7 @@ theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ b
         obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
         exact .mmap (fun a b hm => ih h1 (hlt a b hm).1 (hxs a b hm).1)
           (fun a b hm => ih h2 (hlt a b hm).2 (hxs a b hm).2) (ih h2 hld hd) (hres ha h3)
-          (hres hb h4) (prims_distinct_of_values hO.toSoundRest hds)
+          (hres hb h4) (prims_distinct_of_values hO.toSoundRest hds) (hc _ ⟨fuel, hds⟩)
       · cases h
     · exact hA _ _ _ h _ _ hm hv
 
@@ -432,7 +434,7 @@ theorem varK_sound (hA : AtomsOk O Ps K C N Cd CT atomH atomR)
   · next hc =>
     cases h
     simp only [Bool.and_eq_true] at hc
-    have hh := hasK_sound hO hTW (m := sizeOf v + 1)
+    have hh := hasK_sound hO hTW (m := sizeOf v + 1) hA.coll
       (fun tenv T k h bs v _ hv => hA.has tenv T k h bs v hv) n hc.1 (Nat.lt_succ_self _) hv
     exact ⟨hh, relK_sound hA _ hc.2 hh hw⟩
   · split at h

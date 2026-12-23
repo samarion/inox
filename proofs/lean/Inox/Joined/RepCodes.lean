@@ -24,7 +24,7 @@ theorem vk_of_vr_reps (hR : Inox.Lowered.RepsOk O Ps P K.kinds Cd E C.rep)
     {v v' : Value} {k : LK} (hk : k.plainIn Q = true) (h : VR K C v v') (hh : Has K.kinds Cd k v)
     (hd : ∀ w, RepV C.rep v w → DF K CT k w v') : VK K C k v v' CT :=
   let ⟨w, hw, h1⟩ := vr_factor h
-  vk_flat.mpr ⟨w, hw, vk_of_vr_df (Cd := ⟨Cd.code, fun _ => True⟩) Codes.flat_plain hT
+  vk_flat.mpr ⟨w, hw, vk_of_vr_df (Cd := ⟨Cd.code, fun _ => True, fun _ => True⟩) Codes.flat_plain hT
     (fun _ _ h => hR.clo h) hk h1 (has_repV hR hw hh) (hd w hw)⟩
 
 end Inox.Joined

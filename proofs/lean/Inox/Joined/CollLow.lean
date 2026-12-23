@@ -303,7 +303,7 @@ theorem clo_vr (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (U : Ty) {ps :
 /-- What the results of function values satisfy (`P`), at the types of their components: those of
 tuples satisfy it, the function values of a type that `cg` gives a graph are of `Cd`, of codes that the
 graph takes, and the values of the datatypes of `cl` are of their kinds, and are related by them to what
-they are lowered to. -/
+they are lowered to; and `Cd.coll` holds of the elements and keys of their sets and maps. -/
 structure ResTyped (cd : Ty → Value → Int) (Cd : Vals) (K : CMap) (C : Codes)
     (CT : DCodes) (cs : List Constructor) (ss : List ADTSort) (cg : List (Ty × Id))
     (cl : Id → List Ty → Option Id) (P : Ty → Value → Prop) : Prop where
@@ -315,6 +315,7 @@ structure ResTyped (cd : Ty → Value → Int) (Cd : Vals) (K : CMap) (C : Codes
   dat : ∀ {s Us i v}, cl s Us = some i → OfTy cs ss (.ADTType s Us) v → P (.ADTType s Us) v →
     Has K.kinds Cd (.data i) v ∧ (VR K C v (lowerT cs ss cd K (.ADTType s Us) v) →
       VK K C (.data i) v (lowerT cs ss cd K (.ADTType s Us) v) CT)
+  coll : CollOfTy cs ss Cd
 
 theorem resKind_adt (s : Id) (Us : List Ty) :
     resKind τ ds cg cl (.ADTType s Us) = (ekOf τ ds (.ADTType s Us)).getD
@@ -457,7 +458,7 @@ theorem resTy_has (hP : ResTyped cd Cd K C CT cs ss cg cl P)
     simp only [resTyOk, Bool.and_eq_true] at h
     obtain ⟨k, hk, -, -⟩ := smTyOk_spec h.1
     simp only [resKind, valK, smKind_ek hk, Option.getD_some]
-    exact ek_has hD (smKind_ek hk) hr
+    exact ek_has hD hP.coll (smKind_ek hk) hr
   | .TupleType Ts, T', r, h, hr, hp => by
     cases T' <;> simp only [resTyOk, Bool.false_eq_true, Bool.and_eq_true] at h
     cases hr with
@@ -471,7 +472,7 @@ theorem resTy_has (hP : ResTyped cd Cd K C CT cs ss cg cl P)
   | .ADTType s Us, T', r, h, hr, hp => by
     rw [resKind_adt]
     cases he : ekOf τ ds (.ADTType s Us) with
-    | some e => exact ek_has hD he hr
+    | some e => exact ek_has hD hP.coll he hr
     | none =>
       simp only [Option.getD_none]
       split

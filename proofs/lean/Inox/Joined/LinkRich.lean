@@ -190,9 +190,10 @@ theorem richIn_none {cs : List Constructor} {ss : List ADTSort} {fo : Ty → Boo
 
 /-- The values of a datatype that is lowered along the types of its fields are of its kind. -/
 theorem rich_has {s : Id} {Us : List Ty} (h : (L.ds R).rich s Us = true)
-    {Cd : Vals} (hCd : HasData R.ctors R.sorts Cd) {x : Value} (hx : OfTy R.ctors R.sorts (.ADTType s Us) x) :
+    {Cd : Vals} (hCd : HasData R.ctors R.sorts Cd) (hcl : ∀ A x, OfTy R.ctors R.sorts A x → Cd.CollOf x)
+    {x : Value} (hx : OfTy R.ctors R.sorts (.ADTType s Us) x) :
     Has (L.sig R).kinds Cd (.data ((L.ds R).name s (erase_all Us))) x :=
-  kA_has (kindsA_link (richAt_spec h).2.2.1) (fun _ _ _ _ _ h => by cases h) hCd _ x _
+  kA_has (kindsA_link (richAt_spec h).2.2.1) (fun _ _ _ _ _ h => by cases h) hCd hcl _ x _
     (Nat.lt_succ_self _) hx (kA_rich h)
 
 mutual
@@ -243,9 +244,10 @@ theorem kA_kdom {s : Id} {Us : List Ty} (h : L.kdom s Us = true) :
 
 /-- The values of the datatypes of `kd` are of their kinds. -/
 theorem kdom_has (hk : L.kdOk R = true) {s : Id} {Us : List Ty} (h : L.kdom s Us = true)
-    {Cd : Vals} (hCd : HasData R.ctors R.sorts Cd) {x : Value} (hx : OfTy R.ctors R.sorts (.ADTType s Us) x) :
+    {Cd : Vals} (hCd : HasData R.ctors R.sorts Cd) (hcl : ∀ A x, OfTy R.ctors R.sorts A x → Cd.CollOf x)
+    {x : Value} (hx : OfTy R.ctors R.sorts (.ADTType s Us) x) :
     Has (L.sig R).kinds Cd (.data (L.nmE s Us)) x :=
-  kA_has (kindsA_link hk) (fun _ _ _ _ _ h => by cases h) hCd _ x _ (Nat.lt_succ_self _) hx (kA_kdom h)
+  kA_has (kindsA_link hk) (fun _ _ _ _ _ h => by cases h) hCd hcl _ x _ (Nat.lt_succ_self _) hx (kA_kdom h)
 
 /-- The values of a type that has a kind of elements, given those of the datatypes of `kd`, and their
 normal forms, are related by the kind to what they are lowered to. -/
