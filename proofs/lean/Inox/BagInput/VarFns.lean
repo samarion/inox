@@ -3,6 +3,7 @@ import Inox.BagInput.Functions
 import Inox.BagInput.LamsEncOf
 import Inox.BagInput.CheckFns
 import Inox.BagInput.InvFwd
+import Inox.RefTypes
 import Inox.DataResults
 
 /-!
@@ -159,11 +160,59 @@ themselves. -/
 def typesBelow (C : Coverage) (Te : Types) : Bool :=
   Te.all fun p => tyEq p.2 p.2 && decide (p.1 < top C)
 
-/-- Whether the types of the variables that hold functions are without refinements, encoded, and hold
-functions as `foPosTyCheck` says, with the sorts `F`. -/
+/-- Whether the functions of the type `ts → u`, of parameters `ts'` in the encoding, are those of a type of
+functions of the coverage once refinements are erased, and their parameters have none (`FnEnc`). -/
+def fnEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) (ts ts' : List Ty) (u : Ty)
+    (ks : List Kind) (k : Kind) : Bool :=
+  C.fnKinds.any (fun p => tyEq p.1 (atTy (elemTy C.elems) Te (.FunctionType ts (erase u))) &&
+      kindEq p.2 (.fn ks k)) &&
+    argTyCheck C.names C.sig Te (.TupleType ts) (.tuple ks) && bagsOfCheck Te C.own (.TupleType ts) &&
+    argFo (foOf C.sig) (.tuple ks) && foPosTyCheck C F Te (erase u) k &&
+    tysEq (erase_all ts) ts && tysEq (encTys C.names ts) ts'
+
+/-- Whether the type `t` of the kind `k` is encoded as `t'` and holds functions as `foPosTyCheck` says, with the
+sorts `F`, once refinements are erased, where the predicates of these are encoded (`RefTy`). -/
+def refTyCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) : Ty → Ty → Kind → Bool
+  | t, t', k =>
+    (tyEq (erase t) t && tyEq (encTy C.names t) t' && foPosTyCheck C F Te t k) ||
+    match t, t', k with
+    | .RefinementType x t p, .RefinementType x' t' p', k =>
+      x == x' && refTyCheck C F Te t t' k && termCheck C Te k x p p'
+    | .FunctionType ts u, .FunctionType ts' u', .fn ks k =>
+      fnEncCheck C F Te ts ts' u ks k && refTyCheck C F Te u u' k
+    | .TupleType (t :: ts), .TupleType (t' :: ts'), .tuple (k :: ks) =>
+      refTyCheck C F Te t t' k && refTyCheck C F Te (.TupleType ts) (.TupleType ts') (.tuple ks)
+    | _, _, _ => false
+termination_by t => sizeOf t
+
+theorem refTyCheck_sound {C : Coverage} {F : List (Id × List Ty × Kind)} {Te : Types} :
+    ∀ (n : Nat) {t t' : Ty} {k : Kind}, sizeOf t < n → refTyCheck C F Te t t' k = true →
+      RefTy C.names (fun t k => erase t = t ∧ foPosTyCheck C F Te t k = true)
+        (fun k x p p' => termCheck C Te k x p p' = true)
+        (fun ts ts' u ks k => fnEncCheck C F Te ts ts' u ks k = true) t t' k
+  | 0, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, t, t', k, hn, hc => by
+    rw [refTyCheck.eq_def] at hc
+    simp only [Bool.or_eq_true] at hc
+    rcases hc with hc | hc
+    · simp only [Bool.and_eq_true] at hc
+      cases tyEq_eq hc.1.2
+      exact .base ⟨tyEq_eq hc.1.1, hc.2⟩
+    · split at hc
+      · simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨⟨rfl, h1⟩, h2⟩ := hc
+        exact .refine (refTyCheck_sound n (by simp at hn; omega) h1) h2
+      · simp only [Bool.and_eq_true] at hc
+        exact .fn hc.1 (refTyCheck_sound n (by simp at hn; omega) hc.2)
+      · simp only [Bool.and_eq_true] at hc
+        exact .tupleCons (refTyCheck_sound n (by simp at hn; omega) hc.1)
+          (refTyCheck_sound n (by simp at hn ⊢; omega) hc.2)
+      · cases hc
+
+/-- Whether the types of the variables that hold functions are encoded, and hold functions as
+`refTyCheck` says, with the sorts `F`. -/
 def varFnsCheck (C : Coverage) (F : List (Id × List Ty × Kind)) : Bool :=
-  C.varFns.all fun (Te, k, t, t') =>
-    tyEq (erase t) t && tyEq (encTy C.names t) t' && typesBelow C Te && foPosTyCheck C F Te t k
+  C.varFns.all fun (Te, k, t, t') => typesBelow C Te && refTyCheck C F Te t t' k
 
 /-- Whether the invariants of the sorts of the coverage whose fields hold functions, and the predicates that
 refine the types of these fields, are encoded. -/
@@ -241,14 +290,12 @@ theorem admitsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF :
   have hveq : veq O R0.program = veq (varOracle O C R0 Re Ls) R0.program := veq_oracle hs1
   have hro := rel_oracle hs1 (P := Re.program) (N := C.names) (R := relAt O C R0 Re)
     (E := fun _ => veq O R0.program) (T0 := elemsAt C) (S := sigOf C)
-  have hty1 := encOracle_has_type (O := O) (Ps := R0.program) (P := Re.program) (N := C.names)
-    (R := relAt O C R0 Re) (E := fun _ => veq O R0.program) (T0 := elemsAt C) (S := sigOf C)
-    (G := []) (L := Ls)
+  have had1 : ∀ t v, admitted (varOracle O C R0 Re Ls) R0.program t v = admitted O R0.program t v :=
+    encOracle_admitted_Ps hO hTW hR hne
   have ha := admissible_oracle hO.toSoundRest hO1.toSoundRest
   have hl : (varOracle O C R0 Re Ls).lambdas Re.program = Ls := encOracle_lambdas
   have hadO : ∀ t v, (varOracle O C R0 Re Ls).admits Re.program t v = true := fun t v => by
     rw [varOracle_admits]; exact hTWF.admits t v
-  change ∀ env v t, (varOracle O C R0 Re Ls).has_type R0.program env v t = O.has_type R0.program env v t at hty1
   rw [hrel, hveq] at hro
   generalize varOracle O C R0 Re Ls = O1 at *
   simp only [typesBelow, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hTe
@@ -264,8 +311,8 @@ theorem admitsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF :
     simp only [hc, Bool.true_and, Bool.or_eq_true]
     exact .inr (hadO _ _)
   · rw [er] at hf1 ee ⊢
-    rw [hty1] at hf1
-    obtain ⟨w, f', q, h1, h2⟩ := hf _ _ hg ee f hf1
+    rw [had1] at hf1
+    obtain ⟨w, f', q, h1, h2⟩ := hf _ _ hg ee f (.inr hf1)
     rw [hrel, hveq, hro] at h1
     exact ⟨w, f', q, h1, by rw [← ha, hl]; exact h2⟩
 
@@ -379,22 +426,88 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O
     (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) {F : List (Id × List Ty × Kind)}
-    (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F) (hvc : varFnsCheck C F = true) :
+    (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F) (hfns : C.sig.fns = []) (hvc : varFnsCheck C F = true) :
     VarsFwd (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) C.varFns := by
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
   have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
   have hfr := Inox.Rules.fRespects_noGraph_answered (P := R0.program) hO1 hR1 hT1
-  intro Te k t t' hm tys tys' hT vars vars' v hv
+  intro Te k t t' hm hT vars v hv
   have hv1 := List.all_eq_true.1 hvc _ hm
   simp only [Bool.and_eq_true] at hv1
-  obtain ⟨⟨⟨he1, he2⟩, hTe⟩, hdc⟩ := hv1
-  cases tyEq_eq he2
-  obtain ⟨e, hpos, -⟩ :=
-    foPos_enc hO hTW hR hTWF hok h hi hc hQc hU hne htot hsc hbl how hel hf hk hTe hT hD hdc (tyEq_eq he1)
-  obtain ⟨w, v', h1, h2, h3⟩ := FwdBelow.typed hO1 hT1 hT e (hpos.below hT1) vars vars' hv
-  exact ⟨w, v', h1, .inr hfr, h2, h3⟩
+  obtain ⟨hTe, hrt⟩ := hv1
+  have r0 := Inox.Bridge.resolve_empty hO1
+  -- the types without refinements
+  have pos : ∀ t k, foPosTyCheck C F Te t k = true → erase t = t →
+      EncPos (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
+        (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) t k ∧
+      SameTy (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
+        (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) t k := fun t k h1 he => by
+    have := (foPos_enc hO hTW hR hTWF hok h hi hc hQc hU hne htot hsc hbl how hel hf hk hTe hT hD h1 he).2
+    rwa [r0] at this
+  have hadm := fun {S ok K D} => @admitsFwd_of O C R0 Re hO hTW hR hTWF hne _ hf _ _ _ hTe hT S ok K D
+  obtain ⟨hp, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.2.1 hQc hF hU
+  have hSo : (sigOf C).Ok := sigOk_sound hok.1
+  have hs : FnTyping.SameFns R0.program Re.program := by
+    simp only [FnTyping.SameFns, InputRead.program, htot]
+  have hsc' := hsc
+  simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc'
+  obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc'
+  have hna := hna.imp id totalProg_sound
+  have ownd := own_of_check (sigOfCheck_sound hc).1 hbl hB hfx how
+  have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
+  generalize varOracle O C R0 Re Ls = O1 at *
+  -- no quantifier ranges over functions
+  have hW : OneWay O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program)
+      (elemsAt C) (sigOf C) := fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
+  obtain ⟨hpe, hsk⟩ := coverCheck_skips h
+  have hap := fun ks k f f' hr => apply_alike_base hB hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+    (f := f) (f' := f') hr
+  have enc := refTy_enc hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hs hap
+    (fun t k ht => ⟨ht.1, (pos t k ht.2 ht.1).1⟩)
+    (fun k x p p' hr vars vars' v v' hv hp => termCheck_fwd hB hok hfa hFn hW hpe hsk hR1 hT1 hr hT vars vars' hv hp)
+    (fun ts ts' u ks k hf => ?_) (refTyCheck_sound _ (Nat.lt_succ_self _) hrt)
+  · obtain ⟨w, v', q, hr, ht⟩ := enc.fwd vars v hv
+    exact ⟨w, v', q, .inr hfr, hr, ht⟩
+  · simp only [fnEncCheck, Bool.and_eq_true, List.any_eq_true] at hf
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨g, gk⟩, hg, hg1, hg2⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := hf
+    cases tyEq_eq hg1
+    cases kindEq_eq hg2
+    have hets := tysEq_eq h5
+    cases tysEq_eq h6
+    have ha0 := argTyCheck_sound _ (Nat.lt_succ_self _) h1
+    have ho0 := bagsOfCheck_sound ownd _ (Nat.lt_succ_self _) h2
+    have hut : erase (.TupleType ts) = .TupleType ts := by simp only [erase, hets]
+    have ee : erase (.FunctionType ts u) = .FunctionType ts (erase u) := by simp only [erase, hets]
+    have hal := posTy_base (G := fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds)
+      (D := fun s args k => (s, args, k) ∈ F) hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna
+      (coverCheck_fo_sigOf h hp).1 (coverCheck_fo_sigOf h hp).2 hpk hFn.2.2.2 hs hT elems hap
+      (fun t k h he => by
+        have := hk.plain Te [] [] hT t k (h.mono id id fun hs => (hD _ _ _ hs).1) he
+        rwa [r0] at this) (ha0.move (sigOf_extends hfa)) ho0 hut h3
+    have ad := hadm (fun s args k hs => (hD s args k hs).2.1 [])
+      (PosTy.fn hg ha0 ho0 h3 (posTyCheck_sound ownd _ (Nat.lt_succ_self _) h4)) hg (by
+        rw [r0]; simp only [erase, hets, erase_erase])
+    rw [r0] at ad
+    obtain ⟨p1, p2⟩ := pos _ _ h4 (erase_erase u)
+    refine ⟨by rw [hets]; exact hal.1, by rw [hets]; exact hal.2, p1, p2,
+      fun f f' hr hc => ?_, fun f hf => ?_, by rw [erase_all_enc], fun vars vs' => ?_, fun vars vars' vs' hv => ?_,
+      hna.imp id fun h => ⟨h, hets⟩⟩
+    · rw [ee] at hc ⊢
+      exact ad.adm f f' hr hc
+    · rw [ee] at hf ⊢
+      exact ad.fwd f hf
+    · have h := hal.1 vars vars
+      rw [encTy] at h
+      exact hT1.wfc_asked (fun qa => by simp only [Oracle.rhsWith]) (h.wf (.TupleV vs'))
+    · have h := hal.1 vars vars'
+      rw [encTy] at h
+      obtain ⟨v, hv, hr⟩ := h.back _ ((tupleV_iff hO1 hT1).2 hv)
+      obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
+      exact ⟨vs, (tupleV_iff hO1 hT1).1 hv, by rw [hets]; exact hr⟩
 
 /-- A solution of the input gives one of the encoded input under `varOracle`, where the checks hold and no
 quantifier ranges over functions. -/
@@ -412,7 +525,7 @@ theorem solution_vars (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
   solution_at (hQc := hQc) (encOracle_sound hO hTW hR hne) (encOracle_answered hO hTW hR hne) hok h hi hc hU
     (fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h)
     (varsFwd_of hO hTW hR hTWF hok h hi hc hQc hU hne htot hsc hbl how hel hf hk
-      (dataSorts_sound hO hTW hR hTWF hok h hi hc hQc hU hne htot hfns hsc hvs hbl how hel hf hk) hvc)
+      (dataSorts_sound hO hTW hR hTWF hok h hi hc hQc hU hne htot hfns hsc hvs hbl how hel hf hk) hfns hvc)
     (hs.sameAt (encOracle_sameAt hO hTW hR hne))
 
 end

@@ -140,14 +140,23 @@ theorem sub {Te L : Types} (h : (Te.all fun p => L.any fun q => q.1 == p.1 && ty
   cases tyEq_eq h
   exact hq
 
+theorem varIn_sound {l : List (Types × Kind × Ty × Ty)} {T U : Ty} {k : Kind} (h : varIn C l T U k = true) :
+    ∃ Te, (Te, k, T, U) ∈ l ∧ (Te.all fun p => C.elems.any fun q => q.1 == p.1 && tyEq q.2 p.2) = true := by
+  simp only [varIn, List.any_eq_true, Bool.and_eq_true] at h
+  obtain ⟨⟨Te, k', t, t'⟩, hm, ⟨⟨h1, h2⟩, h3⟩, hTe⟩ := h
+  cases tyEq_eq h1
+  cases tyEq_eq h2
+  cases kindEq_eq h3
+  exact ⟨Te, hm, hTe⟩
+
 /-- The values of the types `V` that hold functions, of `Ps`, have encodings of the encoded types, of
-`P`, in the environments that make the types of elements theirs. -/
+`P`, whatever the variables, where the types of elements are theirs. -/
 def VarsFwd (O : Oracle) (Ps P : Program) (N : Inox.Bags.Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Encoded.Sig) (V : List (Types × Kind × Ty × Ty)) : Prop :=
-  ∀ Te k t t', (Te, k, t, t') ∈ V → ∀ tys tys', TysAt O N S.quant (TeOf Te) T0 tys tys' → ∀ vars vars' v,
-    O.has_type Ps (.Env tys vars) v t = true →
+  ∀ Te k t t', (Te, k, t, t') ∈ V → TysAt O N S.quant (TeOf Te) T0 [] [] → ∀ vars v,
+    O.has_type Ps (.Env [] vars) v t = true →
       ∃ w v', equiv_value v w = true ∧ (w = v ∨ Inox.FEquivalent.FRespects noGraph O Ps) ∧
-        O.has_type P (.Env tys' vars') v' t' = true ∧ Rel O P N R E T0 S k w v'
+        Rel O P N R E T0 S k w v' ∧ ∀ vars', O.has_type P (.Env [] vars') v' t' = true
 
 theorem varsFwd_nil {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Encoded.Sig} {V : List (Types × Kind × Ty × Ty)}
@@ -172,26 +181,26 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
   rw [Bool.or_eq_true] at hk
   rcases hk with hk | hk
   rotate_left
-  · simp only [Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true] at hk
-    obtain ⟨⟨hU, he⟩, ⟨Te, k', t, t'⟩, hm, ⟨⟨h1, h2⟩, h3⟩, hTe⟩ := hk
-    obtain rfl := (tyEq_eq h1).symm
-    obtain rfl := (tyEq_eq h2).symm
-    obtain rfl := (kindEq_eq h3).symm
-    have hT' : TysAt O C.names qt (TeOf Te) T0 [] [] :=
-      ⟨fun i T h => hT.1 i T (sub hTe h), fun i T h => hT.2.1 i T (sub hTe h), hT.2.2.1,
-        fun i T h => hT.2.2.2 i T (sub hTe h)⟩
-    obtain ⟨w, v', hE, hw, h1, h2⟩ : ∃ w v', equiv_value v w = true ∧
+  · simp only [Bool.and_eq_true, Bool.or_eq_true] at hk
+    obtain ⟨hU, hk⟩ := hk
+    obtain ⟨w, v', hE, hw, h2, ht⟩ : ∃ w v', equiv_value v w = true ∧
         (w = v ∨ Inox.FEquivalent.FRespects noGraph O R0.program) ∧
-        O.has_type Re.program (.Env [] []) v' U = true ∧
-        Rel O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) k w v' := by
-      rcases List.mem_append.1 hm with hm | hm
-      · exact (hW _ _ _ _ ⟨Te, hm, rfl⟩ [] [] hT').fwd env [] v hv
-      · exact hV _ _ _ _ hm [] [] hT' env [] v hv
-    have e : erase (O.resolve [] U) = O.resolve [] U := by
-      rw [Inox.Bridge.resolve_empty hB.sound]; exact tyEq_eq he
-    have ht : ∀ vars, O.has_type Re.program (.Env [] vars) v' U = true := fun vars => by
-      rw [hB.typing.has_type_resolved hB.sound e _ vars [] v', Inox.Bridge.resolve_empty hB.sound]
-      exact h1
+        Rel O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) k w v' ∧
+        ∀ vars, O.has_type Re.program (.Env [] vars) v' U = true := by
+      have hT' : ∀ {Te : Types}, (Te.all fun p => C.elems.any fun q => q.1 == p.1 && tyEq q.2 p.2) = true →
+          TysAt O C.names qt (TeOf Te) T0 [] [] := fun hTe =>
+        ⟨fun i T h => hT.1 i T (sub hTe h), fun i T h => hT.2.1 i T (sub hTe h), hT.2.2.1,
+          fun i T h => hT.2.2.2 i T (sub hTe h)⟩
+      rcases hk with ⟨he, hk⟩ | hk
+      · obtain ⟨Te, hm, hTe⟩ := varIn_sound hk
+        obtain ⟨w, v', hE, hw, h1, h2⟩ := (hW _ _ _ _ ⟨Te, hm, rfl⟩ [] [] (hT' hTe)).fwd env [] v hv
+        have e : erase (O.resolve [] U) = O.resolve [] U := by
+          rw [Inox.Bridge.resolve_empty hB.sound]; exact tyEq_eq he
+        exact ⟨w, v', hE, hw, h2, fun vars => by
+          rw [hB.typing.has_type_resolved hB.sound e _ vars [] v', Inox.Bridge.resolve_empty hB.sound]
+          exact h1⟩
+      · obtain ⟨Te, hm, hTe⟩ := varIn_sound hk
+        exact hV _ _ _ _ hm (hT' hTe) env v hv
     refine ⟨w, v', hE, hw, h2, fun vars => ?_⟩
     cases hf : isFnTy U
     · rcases hU with hU | hU

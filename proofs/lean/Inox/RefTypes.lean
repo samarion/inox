@@ -72,23 +72,6 @@ structure RefEnc (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value �
   fwd : ∀ vars v, O.has_type Ps (.Env [] vars) v T = true → ∃ w v', equiv_value v w = true ∧
     Rel O P N R E T0 S k w v' ∧ ∀ vars', O.has_type P (.Env [] vars') v' T' = true
 
-/-- A function of a type is one that the program admits, of parameters of the types, and congruent. -/
-theorem fn_parts (hO : O.Sound) (hT : O.Answered) {Q : Program} {vars : List Binding} {f : Value} {ts : List Ty}
-    {u : Ty} (h : O.has_type Q (.Env [] vars) f (.FunctionType ts u) = true) :
-    FnTyping.ParamsAre O (.Env [] []) (erase_all ts) f ∧ O.function_has_type Q (.Env [] vars) f ts u = true ∧
-      O.function_terminates Q (.Env [] vars) f ts = true ∧ O.congruent Q f = true ∧
-        admitted O Q (.FunctionType ts u) f = true := by
-  rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
-  cases f with
-  | ClosureV ps b e =>
-    simp only [Bool.and_eq_true, env_types, Inox.Bridge.resolve_all_empty hO,
-      Inox.Bridge.resolve_empty hO] at h
-    refine ⟨?_, h.1.2, h.2.1.1, h.2.1.2, h.2.2⟩
-    simp only [FnTyping.ParamsAre, env_types, Inox.Bridge.resolve_all_empty hO, erase_all_erase_all]
-    have e := by classical exact of_decide_eq_true h.1.1
-    simpa only [Inox.Bridge.resolve_all_empty hO] using e
-  | _ => simp at h
-
 section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)

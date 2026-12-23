@@ -94,17 +94,22 @@ def elemsOk (C : Coverage) : Bool :=
   C.elems.all (fun (i, T) => decide (i < C.sig.elems.length) && tyEq (elemTy C.elems i) T) &&
     (List.range C.sig.elems.length).all fun i => elemOk C.names C.sig (elemTy C.elems) C.ranges i
 
+/-- Whether the type `T`, encoded as `U`, of the kind `k`, is one of `l`, at types of elements of the
+coverage. -/
+def varIn (C : Coverage) (l : List (Types × Kind × Ty × Ty)) (T U : Ty) (k : Kind) : Bool :=
+  l.any fun (Te, k', t, t') => tyEq t T && tyEq t' U && kindEq k' k && Te.all fun p => C.elems.any fun q =>
+    q.1 == p.1 && tyEq q.2 p.2
+
 /-- A variable of the type `T` in the input with bags and `U` in the encoded input is of the
 kind `k`, and the types of its values in the encoded input are those of `OfTy`, or it is of a type
-of functions, or of a type of `fnClosedOk` that may hold functions, whose values correspond
-(`fnsCheck`) or have encodings (`Coverage.varFns`). -/
+of functions, or of a type of `fnClosedOk` that may hold functions, whose values correspond, where it is
+without refinements (`fnsCheck`), or have encodings (`Coverage.varFns`). -/
 def varOk (C : Coverage) (ss : List ADTSort) (T U : Ty) (k : Kind) : Bool :=
   (closedOk ss true U && match paramKindCheck C.names C.sig C.elems T U with
     | some k' => kindEq k' k
     | none => false) ||
-  ((isFnTy U || fnClosedOk ss U) && tyEq (erase U) U && (C.sig.fns ++ C.varFns).any fun (Te, k', t, t') =>
-    tyEq t T && tyEq t' U && kindEq k' k && Te.all fun p => C.elems.any fun q =>
-      q.1 == p.1 && tyEq q.2 p.2)
+  ((isFnTy U || fnClosedOk ss U) &&
+    (tyEq (erase U) U && varIn C C.sig.fns T U k || varIn C C.varFns T U k))
 
 /-- The variables of the two inputs and of the coverage are the same, one by one (`varOk`). -/
 def varsOk (C : Coverage) (ss : List ADTSort) :

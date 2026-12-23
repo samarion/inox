@@ -105,10 +105,8 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
       rw [← kindEq_eq hki]
       exact pkind_kind C _ _ hk'
     · cases hki
-  obtain ⟨_, _, _, -, -, -, -, -, hadm⟩ := (Inox.Lowered.has_type_fn hO hTW).1 hf
-  have hr : O.resolve (env_types (.Env [] [])) (.FunctionType ts u) = .FunctionType ts u :=
-    Inox.Bridge.resolve_empty hO _
-  rw [hr] at hadm
+  have hadm : admitted O R0.program (.FunctionType ts u) f = true :=
+    hf.elim (fun hf => (fn_parts hO hTW.toAnswered hf).2.2.2.2) id
   simp only [admitted, Bool.and_eq_true] at hadm
   unfold admissible at hadm
   simp only [decide_eq_true_eq, Bool.and_eq_true] at hadm
