@@ -50,12 +50,12 @@ theorem foKind_eq_type (hgen : EqSorts C ss es) : ∀ t : Ty,
       · have : genOf C s = false := hgen.1 s h
         simp only [K0] at hg
         rw [this] at hg; cases hg
-      · simp only [↓reduceIte, foKind, hfo, Bool.true_and]; exact foKinds_eq_types hgen tps h
+      · simp only [↓reduceIte, foKind, hfo, Bool.true_and, foKinds_append_kinds, foKinds_eq_types hgen tps h]
+        exact foKinds_bags _ _ _
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
   | .TypeParameter _, _ => by
-    simp only [Encoded.kindOf, K0]
-    first | rfl | (split <;> rfl)
+    simp only [Encoded.kindOf, K0]; rfl
   | .FunctionType _ _, h | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h => by simp [eq_type] at h
 theorem foKinds_eq_types (hgen : EqSorts C ss es) : ∀ ts : List Ty,

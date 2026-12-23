@@ -44,6 +44,8 @@ structure EncCfg where
   elemOk : Ty → Bool := fun _ => true
   /-- The types that the encoder takes as those of the parameters of lambdas. -/
   paramOk : Ty → Bool := fun _ => true
+  /-- The kinds of the bags in the values of a datatype at erased type arguments that depend on these. -/
+  inner : Id → List Ty → List Kind := fun _ _ => []
 
 mutual
 /-- The kind of the values of a type. -/
@@ -63,7 +65,7 @@ def kindOf (K : EncCfg) : Ty → Kind
   | .BagType t => .bag (K.bag (erase t))
   | .MapType k v => .map (kindOf K k) (kindOf K v)
   | .FunctionType ts t => .fn (kindsOf K ts) (kindOf K t)
-  | .ADTType s ts => if K.gen s then .app s (kindsOf K ts) else .adt s
+  | .ADTType s ts => if K.gen s then .app s (kindsOf K ts ++ K.inner s (erase_all ts)) else .adt s
   | .RefinementType _ t _ => kindOf K t
   | .PropType => .prop
   | .PiType ps t => .fn (kindsOfP K ps) (kindOf K t)
@@ -76,31 +78,35 @@ def kindsOfP (K : EncCfg) : List Param → List Kind
   | .Param _ t :: ps => kindOf K t :: kindsOfP K ps
 end
 
+/-- The kinds that a datatype `s` with type parameters has at the type arguments `ts`: those of these, and
+of the bags in its values that depend on them. -/
+def argKinds (K : EncCfg) (s : Id) (ts : List Ty) : List Kind := kindsOf K ts ++ K.inner s (erase_all ts)
+
 mutual
 /-- The kinds of types depend only on the bags, the kinds of type parameters and the sorts with
 type arguments of the configuration. -/
 theorem kindOf_congr {K K' : EncCfg} (hb : K.bag = K'.bag) (ht : K.tparam = K'.tparam)
-    (hg : K.gen = K'.gen) : ∀ t, kindOf K t = kindOf K' t
+    (hg : K.gen = K'.gen) (hn : K.inner = K'.inner) : ∀ t, kindOf K t = kindOf K' t
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
   | .FPType _ _ | .RoundingModeType | .PropType => rfl
   | .TypeParameter _ => by simp only [kindOf, ht]
-  | .TupleType ts => by simp only [kindOf, kindsOf_congr hb ht hg ts]
-  | .SetType t => by simp only [kindOf, kindOf_congr hb ht hg t]
+  | .TupleType ts => by simp only [kindOf, kindsOf_congr hb ht hg hn ts]
+  | .SetType t => by simp only [kindOf, kindOf_congr hb ht hg hn t]
   | .BagType _ => by simp only [kindOf, hb]
-  | .MapType k v => by simp only [kindOf, kindOf_congr hb ht hg k, kindOf_congr hb ht hg v]
-  | .FunctionType ts t => by simp only [kindOf, kindsOf_congr hb ht hg ts, kindOf_congr hb ht hg t]
-  | .ADTType _ ts => by simp only [kindOf, kindsOf_congr hb ht hg ts, hg]
-  | .RefinementType _ t _ => by simp only [kindOf, kindOf_congr hb ht hg t]
-  | .PiType ps t => by simp only [kindOf, kindsOfP_congr hb ht hg ps, kindOf_congr hb ht hg t]
-  | .SigmaType ps t => by simp only [kindOf, kindsOfP_congr hb ht hg ps, kindOf_congr hb ht hg t]
+  | .MapType k v => by simp only [kindOf, kindOf_congr hb ht hg hn k, kindOf_congr hb ht hg hn v]
+  | .FunctionType ts t => by simp only [kindOf, kindsOf_congr hb ht hg hn ts, kindOf_congr hb ht hg hn t]
+  | .ADTType _ ts => by simp only [kindOf, kindsOf_congr hb ht hg hn ts, hg, hn]
+  | .RefinementType _ t _ => by simp only [kindOf, kindOf_congr hb ht hg hn t]
+  | .PiType ps t => by simp only [kindOf, kindsOfP_congr hb ht hg hn ps, kindOf_congr hb ht hg hn t]
+  | .SigmaType ps t => by simp only [kindOf, kindsOfP_congr hb ht hg hn ps, kindOf_congr hb ht hg hn t]
 theorem kindsOf_congr {K K' : EncCfg} (hb : K.bag = K'.bag) (ht : K.tparam = K'.tparam)
-    (hg : K.gen = K'.gen) : ∀ ts, kindsOf K ts = kindsOf K' ts
+    (hg : K.gen = K'.gen) (hn : K.inner = K'.inner) : ∀ ts, kindsOf K ts = kindsOf K' ts
   | [] => rfl
-  | t :: ts => by simp only [kindsOf, kindOf_congr hb ht hg t, kindsOf_congr hb ht hg ts]
+  | t :: ts => by simp only [kindsOf, kindOf_congr hb ht hg hn t, kindsOf_congr hb ht hg hn ts]
 theorem kindsOfP_congr {K K' : EncCfg} (hb : K.bag = K'.bag) (ht : K.tparam = K'.tparam)
-    (hg : K.gen = K'.gen) : ∀ ps, kindsOfP K ps = kindsOfP K' ps
+    (hg : K.gen = K'.gen) (hn : K.inner = K'.inner) : ∀ ps, kindsOfP K ps = kindsOfP K' ps
   | [] => rfl
-  | .Param _ t :: ps => by simp only [kindsOfP, kindOf_congr hb ht hg t, kindsOfP_congr hb ht hg ps]
+  | .Param _ t :: ps => by simp only [kindsOfP, kindOf_congr hb ht hg hn t, kindsOfP_congr hb ht hg hn ps]
 end
 
 mutual
@@ -861,7 +867,7 @@ theorem kindOf_erase (K : EncCfg) : ∀ t : Ty, kindOf K (erase t) = kindOf K t
   | .SetType t => by simp only [erase, kindOf, kindOf_erase K t]
   | .MapType k v => by simp only [erase, kindOf, kindOf_erase K k, kindOf_erase K v]
   | .FunctionType ts t => by simp only [erase, kindOf, kindsOf_erase K ts, kindOf_erase K t]
-  | .ADTType s ts => by simp only [erase, kindOf, kindsOf_erase K ts]
+  | .ADTType s ts => by simp only [erase, kindOf, kindsOf_erase K ts, erase_all_erase_all]
   | .RefinementType _ t _ => by simp only [erase, kindOf, kindOf_erase K t]
   | .PiType ps t => by simp only [erase, kindOf, kindsOf_eraseP K ps, kindOf_erase K t]
   | .SigmaType ps t => by
@@ -1045,16 +1051,16 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   ctor : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
     (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
     (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
-      (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts)
+      (substFields (argKinds K s tps) fs).map Prod.snd = kindsOf K fts)
   /-- The invariants of sorts are functions of the signature that the encoding may call. -/
   inv : ∀ s g tps, S.invs s = some g →
     (K.gen s = false → InvCall S Te true false g tps (.adt s)) ∧
-    (K.gen s = true → InvCall S Te true false g tps (.app s (kindsOf K (erase_all (subst_types sub tps)))))
+    (K.gen s = true → InvCall S Te true false g tps (.app s (argKinds K s (erase_all (subst_types sub tps)))))
   sel : ∀ s tps sel T, selector_type cs ss s tps sel = some T →
     (K.gen s = false → ∀ c fs, S.ctors c = some (s, fs) → ∀ k', fieldKind fs sel = some k' →
       k' = kindOf K T) ∧
     (K.gen s = true → ∀ c fs, S.pctors c = some (s, fs) → ∀ k', fieldKind fs sel = some k' →
-      substKind (kindsOf K tps) k' = kindOf K T)
+      substKind (argKinds K s tps) k' = kindOf K T)
   call : ∀ g tps nm itps ts u, find_instance gt g (erase_all (subst_types sub tps)) =
       some (.Instance nm itps ts u) →
     (∃ is, S.funs g is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total g is = true) ∨

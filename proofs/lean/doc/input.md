@@ -636,7 +636,9 @@ all elements. `sigOf C` is the signature of the coverage
 with these elements, of the kinds of their types, where quantifiers don't range, and with the
 functions without type parameters at every type argument, as `type_of` doesn't check the arity of
 calls. `K_of C` numbers bags so (`bagOf`), gives the trees the erased types of the elements, the
-kind of the integers to type parameters, and type parameters to the sorts of `C.sig.pctors`.
+kind of the integers to type parameters, and type parameters to the sorts of `C.sig.pctors`. The
+values of such a sort, as `Box[T]` with a field `Bag[T]`, are of the kinds of its type arguments and,
+after these, of the bags in its fields that depend on them (`EncCfg.inner`, `argKinds`, `innerElems`).
 
 `fitCheck C R0` says that the constructors and functions of the input are those of the
 signature of the coverage, with the kinds that `K_of C` gives their types, that the invariants of
@@ -666,8 +668,7 @@ are for now hypotheses of the theorems rather than a check that runs.
 - Closures whose environments bind type parameters, such as those that a generic function
   returns: `Fit` takes the types of the elements of all closures at once, but `TysAt` reads them
   in the environment of each. This is the first limit to remove.
-- Functions with type parameters, the invariants of sorts with type parameters, and sorts with
-  type parameters whose fields hold bags of these, whose kinds depend on the type arguments.
+- The invariants of sorts with type parameters.
 - Comparisons of functions (`cmpArgs`).
 
 ### Inputs that the encoders keep ([`Unchanged.lean`](../Inox/Unchanged.lean))

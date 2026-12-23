@@ -284,7 +284,7 @@ quantifiers don't, where `checkVars` accepts it with the encoded input `Re`. -/
 def varsOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × Coverage) :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
-    let C := varsCover (coversTotal (Inox.Input.readInput (unintsAsVars certificate) (some L.N))) R0
+    let C := varsCover (coversTotal (Inox.Input.readInput (unintsAsVars certificate) (some L.N)).withGenerics) R0
     let Re := withMerges C Re
     if checkVars L C (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re then some (L, C) else none
   | none => none

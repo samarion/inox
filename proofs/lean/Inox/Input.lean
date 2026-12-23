@@ -1294,7 +1294,9 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let Te : Types := elems.zipIdx.map fun (T, i) => (i, T)
   let closed : Scope := ⟨Te, []⟩
   -- the kinds of the type arguments of the datatypes, at `top` and in general
-  let E : Kinds := { inner := R.inner }
+  let E : Kinds := { inner := R.inner, elems := elems.zipIdx.map fun
+    | (.TypeParameter a, _) => .other a
+    | (_, i) => .elem i }
   let E := { E with tops := R.inner.filterMap fun ((s, tps, bs) : Id × List Id × List Ty) =>
     let σ := tps.map (·, top)
     ((tps.map (fun _ => top) ++ bs.map (substTy σ)).mapM (E.of closed)).map (s, ·) }
@@ -1595,6 +1597,21 @@ def topsOf (R : Read) : List Ty :=
     | .ADTType _ ts => ts
     | _ => [])) []
   addTys (addTys args [.IntegerType]) R.elems ++ [.TypeParameter ""]
+
+/-- The input with a call of each function that it reaches with type parameters, at these: its coverage then
+has the entry of the function at every type (`polyOf`). -/
+def Read.withGenerics (R : Read) : Read :=
+  { R with calls := R.calls ++ (go (R.funs.length + 1) (names (R.calls ++
+      (R.funs.filter (·.tparams.isEmpty)).flatMap (·.calls)))).filterMap fun f =>
+    (R.funs.find? (·.name == f)).bind fun f =>
+      if f.tparams.isEmpty then none else some (f.name, f.tparams.map .TypeParameter) }
+where
+  names (cs : List (Id × List Ty)) : List Id := (cs.map (·.1)).eraseDups
+  go : Nat → List Id → List Id
+    | 0, l => l
+    | n + 1, l =>
+      let l' := (l ++ names ((R.funs.filter fun f => l.contains f.name).flatMap (·.calls))).eraseDups
+      if l'.length == l.length then l else go n l'
 
 /-- The coverage of the input that covers the most constraints among those where the bodies of functions
 have values where their encodings do, as they need where a solution may give any functions to the
