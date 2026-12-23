@@ -82,7 +82,7 @@ def letCtx (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) : 
 (`typedGuardsOk`). A disjunction of what `e` is lowered to and of where its assumptions or its
 applications fail doesn't hold either, as these have values where what it is lowered to has one
 (`noFailQ`). The declared types of the variables in scope are `Δ`. -/
-def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
+def falseQ [ByResults] (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) (τok : TypGuards) (cg : Wits) (ω : List (Id × Id)) :
     Nat → (Id → Option (Expr × LK)) → (Id → Option Ty) → Expr → Expr → Bool
   | 0, _, _, _, _ => false

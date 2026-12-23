@@ -343,7 +343,7 @@ def oneWay (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
 /-- Whether the term `t` never gets stuck, where the variables of `Γ` have values: it is of a form
 that never does (`noStuck`), or it always has a value (`valued`). -/
 def freeOfStuck (fns : List FunDef) (Γ : List (Id × Ty)) (t : Expr) : Bool :=
-  noStuck fns cs (noInvCtor cs ss) (Γ.map Prod.fst) 1000 t || valued fns cs ss GT 200 [] [] Γ t
+  noStuck fns cs (noInvCtor cs ss) (Γ.map Prod.fst) 1000 t || valued fns cs ss GT noRich 200 false [] [] Γ t
 
 /-- The result of the step `s` of the term `t`, for variables of the types `Γ` and under the facts
 `Gs` of the path, if the term type checks and the step keeps its value. With `keep`, the result also
@@ -383,7 +383,7 @@ def stepArg (fns : List FunDef) (s : Step) (keep : Bool) (Γ : List (Id × Ty)) 
 is of a form that never does (`noStuck`), or it always has a value (`valued`). -/
 def unstuck (fns : List FunDef) (Γ : List (Id × Ty)) (B : List Id) (e : Expr) : Bool :=
   noStuck fns cs (noInvCtor cs ss) B 1000 e ||
-    inCtx Γ e && valued fns cs ss (gtOf fns cs ss e) 200 [] [] Γ e
+    inCtx Γ e && valued fns cs ss (gtOf fns cs ss e) noRich 200 false [] [] Γ e
 
 /-- `e` after the step `s0`, inside of the arguments of calls (`stepArg`) of a term under the
 connectives, the quantifiers and the lets of `e`. Where the instances of quantifiers that get stuck
@@ -434,8 +434,8 @@ theorem freeOfStuck_ok {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk 
     exact noStuck_never rfl (fun _ _ h => h) (fun c hc tps => construct_noinv' hO rfl hc) 1000 _ t n
       _ h fun x hx => (hB x).1 (ibVarTy_of_mem hx)
   · rw [show progFuns P = pFs P by cases P; rfl] at h
-    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hGT 200 hσ [] Γ t vs h hV (fun x _ => hB x)
-      fun f Ts w hf => by simp at hf
+    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hGT rich_none 200 _ hσ [] Γ t vs h hV (fun x _ => hB x)
+      (fun f Ts w hf => by simp at hf) fun h => by cases h
     intro hst
     rw [feval_mix] at hst
     have h1 := (hE.eval (Int.le_max_left n k) t _).stuck hst
@@ -595,8 +595,9 @@ theorem unstuck_never {Γ : List (Id × Ty)} {B : List Id} {e : Expr}
     rw [show progFuns P = pFs P by cases P; rfl] at h2
     have hG := gtOf_ok P e
     rw [show progFuns P = pFs P by cases P; rfl] at hG
-    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hG 200 tyAgree_nil [] Γ e vars h2
-      (fun x T a hx ha => tcv_oracle (hv x T a hx ha)) hb fun f Ts w hf => by simp at hf
+    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hG rich_none 200 _ tyAgree_nil [] Γ e vars h2
+      (fun x T a hx ha => tcv_oracle (hv x T a hx ha)) hb (fun f Ts w hf => by simp at hf)
+      fun h => by cases h
     intro hst
     rw [feval_mix] at hst
     have h1 := (hE.eval (Int.le_max_left n k) e (.Env [] vars)).stuck hst

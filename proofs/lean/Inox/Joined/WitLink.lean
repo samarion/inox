@@ -109,11 +109,66 @@ theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : 
     exact .inl ⟨fun n x hx => let ⟨a, h⟩ := b1 n x hx; ha a h, fun hF => hF 2 y hy⟩
   · exact .inr (.inr (hv h))
 
+variable [FunTyping] in
+/-- Function values that differ at arguments (`PDiff`) are lowered to codes whose applications in the
+graph differ at the lowerings of the arguments, where both have values if both function values do. -/
+theorem witC_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
+    {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
+    {D : List Data} (hD : DataOk D) (hPD : ProgData D P) {ks : List LK} {k : LK} {h : Id}
+    (hA : AppsBoth G O Ps K T C Cd CT h ks k)
+    (hEq : EqK O Ps P T Cd K C CT k) {U : Ty} (hU : EqTy D U)
+    (hr : ∀ gg vs v, G h = some gg → gg vs = .Ok v → HasV D v U)
+    {fv gv fv' gv' : Value}
+    (hf : Inox.Lowered.Has T Cd (.code h) fv) (hg : Inox.Lowered.Has T Cd (.code h) gv)
+    (hfk : VK K C (.code h) fv fv' CT) (hgk : VK K C (.code h) gv gv' CT)
+    {xs xs' : List Value}
+    (hxs : Inox.Lowered.Has T Cd (.tuple ks) (.TupleV xs)) (hvk : VKs K C ks xs xs' CT)
+    {tot : Bool} (hd : WDiff O Ps tot fv gv xs) :
+    ∃ gg, G h = some gg ∧
+      (((¬∃ x, gg (fv' :: xs') = .Ok x) ∧ ∃ y, gg (gv' :: xs') = .Ok y) ∨
+        ((∃ x, gg (fv' :: xs') = .Ok x) ∧ ¬∃ y, gg (gv' :: xs') = .Ok y) ∨
+        ∃ x y, gg (fv' :: xs') = .Ok x ∧ gg (gv' :: xs') = .Ok y ∧ trV D x ≠ trV D y) ∧
+      (tot = true →
+        ∃ x y, gg (fv' :: xs') = .Ok x ∧ gg (gv' :: xs') = .Ok y ∧ trV D x ≠ trV D y) := by
+  have key : ∀ {w w' : Value}, Inox.Lowered.Has T Cd (.code h) w → VK K C (.code h) w w' CT →
+      ∃ gg, G h = some gg ∧ (∀ q, gg (w' :: xs') = .Ok q → ∃ v, Has O Ps w xs v) ∧
+        ∀ v, Has O Ps w xs v → Inox.Lowered.Has T Cd k v ∧ ∃ v', VK K C k v v' CT ∧
+          gg (w' :: xs') = .Ok v' ∧ HasV D v' U := by
+    intro w w' hw hwk
+    obtain ⟨ps, b, e, j, B, rfl, rfl, hj, hB⟩ := vk_code_clo hwk
+    have hcd : Cd h (.ClosureV ps b e) := by cases hw; assumption
+    obtain ⟨gg, hgg, hback, hfwd⟩ := hA _ hcd j B hj hB xs xs' hxs hvk
+    refine ⟨gg, hgg, fun q hq => ?_, fun v ⟨m, hv⟩ => ?_⟩
+    · obtain ⟨m, v, hv⟩ := hback q hq
+      exact ⟨v, m, hv⟩
+    · obtain ⟨hk, v', hv', hq⟩ := hfwd m v hv
+      exact ⟨hk, v', hv', hq, hr gg _ v' hgg hq⟩
+  obtain ⟨gg, hgg, b1, f1⟩ := key hf hfk
+  obtain ⟨gg', hgg', b2, f2⟩ := key hg hgk
+  rw [hgg] at hgg'
+  cases hgg'
+  have hv : (∃ a c, Has O Ps fv xs a ∧ Has O Ps gv xs c ∧ ∀ n, O.value_eq Ps n a c = .Ok false) →
+      ∃ x y, gg (fv' :: xs') = .Ok x ∧ gg (gv' :: xs') = .Ok y ∧ trV D x ≠ trV D y := by
+    rintro ⟨a, c, ha, hc, hac⟩
+    obtain ⟨ka, x, vx, hx, tx⟩ := f1 a ha
+    obtain ⟨kc, y, vy, hy, ty⟩ := f2 c hc
+    refine ⟨x, y, hx, hy, fun he => ?_⟩
+    have h := hEq (fuel := 0) ka kc vx vy (hac 0)
+    rw [value_eq_hasV hD hO P hPD hU tx ty] at h
+    simp [he] at h
+  refine ⟨gg, hgg, ?_, fun ht => hv (hd.2 ht)⟩
+  rcases hd.1 with ⟨⟨a, ha⟩, hc⟩ | ⟨ha, ⟨c, hc⟩⟩ | h
+  · obtain ⟨-, x, -, hx, -⟩ := f1 a ha
+    exact .inr (.inl ⟨⟨x, hx⟩, fun ⟨y, hy⟩ => let ⟨c, h⟩ := b2 y hy; hc c h⟩)
+  · obtain ⟨-, y, -, hy, -⟩ := f2 c hc
+    exact .inl ⟨fun ⟨x, hx⟩ => let ⟨a, h⟩ := b1 x hx; ha a h, y, hy⟩
+  · exact .inr (.inr (hv h))
+
 /-- At the values `bs` of the variables of the input, those of the variables `p.2.2.1` are arguments
 where the applications of the values of the expressions `p.1` and `p.2.1` differ, unless these two
 values are of one class at the type `p.2.2.2`; where functions are total (`tot`), both applications
 have values. -/
-def DiffAt (O : Oracle) (P : Program) (tot : Bool) (bs : List Binding)
+def DiffAt [ByResults] (O : Oracle) (P : Program) (tot : Bool) (bs : List Binding)
     (p : Expr × Expr × List Id × Ty) : Prop :=
   ∃ n fv gv xs, feval noGraph O P n (.Env [] bs) p.1 = .Ok fv ∧
     feval noGraph O P n (.Env [] bs) p.2.1 = .Ok gv ∧
@@ -145,7 +200,7 @@ theorem partAt_vars {O : Oracle} {R R' : InputRead} (hP : R'.program = R.program
 
 /-- The values `vs` of the variables of the input are as the link `L` says of the function values
 of `Link.dw` and of the parts of `Link.parts`. -/
-def WitFIn (O : Oracle) (R : InputRead) (L : Link) (vs : List Value) : Prop :=
+def WitFIn [ByResults] (O : Oracle) (R : InputRead) (L : Link) (vs : List Value) : Prop :=
   ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs →
     (∀ p ∈ L.dw, DiffAt O R.program R.total bs p) ∧ ∀ d ∈ L.parts, PartAt O R bs d
 

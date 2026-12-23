@@ -1262,7 +1262,11 @@ encoders leave them as they are (`Encodes.strLit` and the like).
 - **One code.** Each function value has one code at a dispatcher where the query
   quantifies over no function values of its type (`oneCode_link`, `Link.oneK`). A value of these kinds is
   then lowered to values of one normal form (`vk_canon`), so an equality of the
-  query with the empty set or map says that the value of the input is empty.
+  query with the empty set or map says that the value of the input is empty. The
+  values of the variables of the input are lowered to the codes of the function
+  values themselves, of which each has one whatever the query quantifies over
+  (`ownCT`, `oneCode_own`), so the set or the map of a variable may be unfolded
+  there too (`ctxLow`, `OwnEnv`).
 - **Elements and entries.** The query names an element, or an entry, of an
   unfolded set or map, and the rest. The input gets variables for these
   (`InputRead.addParts`), of elements of any type, function values included. The
@@ -1484,6 +1488,10 @@ that they are lowered to compares.
   elements are distinct, as those of the input are, since the semantics
   compares them as it compares what they are lowered to (`distinct_pw`,
   `sm_has_type`).
+- The values of a datatype at type arguments in such a set or map, such as those
+  of a set of `Option[Int]`, are lowered along the types of their fields
+  (`richTy`, `Link.kd`), as the values of datatypes with fields of any kind are,
+  also where the type arguments are refined.
 - The functions of the input whose parameters or results are such sets or maps
   are read (`elemKind`), and the empty set and the constant map of the input
   are of the type of the sort that they are written with (`tyOf`), so that an
@@ -1585,10 +1593,7 @@ of such typed terms (`TRef`), by recursion on their types:
   (`predTr_eval`). A quantifier is kept where the query ranges over the values that
   the input does: its parameters are of types that reach no refined field
   (`plainNames`). A predicate that holds has to evaluate to true in the evaluator
-  of the proofs. It does in a program of total functions (`holdsEval_program`). In
-  one of partial functions, where this isn't yet shown of every predicate, the
-  predicates are those that evaluate to a Boolean whatever the values of their
-  variables (`tk`, `evals_of_holds`).
+  of the proofs, which it does (`holdsEval_program`), under total and under partial functions.
 
 A constraint of the input may refine a type as well: where the input has
 `(forall ((y Int)) (=> (member y x) p))`, the variable `x` is of a set of integers
@@ -1624,6 +1629,21 @@ type of any parameters and result, dependent or not (`choose_witnesses`). In thi
 `witsOf` ([`Certify/Witnesses.lean`](../Inox/Certify/Witnesses.lean)) finds the arguments that the
 steps of a certificate name, of the function values of the variables of the input and of its lambdas
 (`lamRefs`).
+
+Sets and maps have such witnesses too (`CollWit`,
+[`TypedTerms/CollWitness.lean`](../Inox/TypedTerms/CollWitness.lean)). Where a set isn't of a type of
+sets, one of its elements isn't of the type of the elements (`ElemWit`, `choose_elems`), and where a map
+isn't of a type of maps, its value at some key isn't of the type of the values (`KeyWit`,
+`choose_keys`). The model takes such an element or key for the constant of the query, which nothing
+else of the query mentions (`collApart`), and then the set or the map is of the
+type, or the element or the value isn't (`collRefs_hold`). `collsOf`
+([`Certify/CollWits.lean`](../Inox/Certify/CollWits.lean)) finds them.
+
+A predicate that holds has been evaluated, so the calls that its evaluation goes through have values
+(`predCalls_eval`, [`TypedTerms/PredCalls.lean`](../Inox/TypedTerms/PredCalls.lean)), each where the
+branch that it is in is taken. Where the result of an uninterpreted function is of the type
+`{r > h(x)}`, the function value `h` has a value at `x`. `typedCalls` adds these calls to those that the
+intended models know the values of (`valuesOf`).
 
 Where the query applies codes, Inox says with a Boolean function `f` where the applications by a
 function `h` fail (`fails!1 g x` for `dynLambda!1 g x`). The link reads `f` as a function whose value the

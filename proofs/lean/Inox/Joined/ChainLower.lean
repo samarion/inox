@@ -17,7 +17,7 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
-variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {br : ByResults}
 
 theorem tr_tuple_inv {Ts : List Ty} {xs ys : List Value}
     (h : TR Ws P (.TupleType Ts) (.TupleV xs) (.TupleV ys)) : TRL Ws P Ts xs ys := by
@@ -37,19 +37,34 @@ theorem trl_inv {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
 
 theorem selfT_tuple {Ts : List Ty} {xs : List Value} (h : SelfT O P (.TupleType Ts) (.TupleV xs)) :
     SelfTs O P Ts xs := fun W hW => by
-  obtain ⟨_, h1, h⟩ := tcv_tuple (h W hW)
-  cases h1; exact h
+  refine ⟨?_, fun on => ?_⟩
+  · obtain ⟨_, h1, h⟩ := tcv_tuple (h W hW).1
+    cases h1; exact h
+  · have h := (h W hW).2 on
+    simp only [PerT] at h
+    obtain ⟨_, _, e1, e2, h⟩ := h
+    cases e1; cases e2; exact h
+
+theorem perL_self_fo {S : FnSpec O P} : ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, FoTy P T) →
+    TCVL O P Ts xs → PerL S Ts xs xs
+  | _, _, _, .nil => by simp only [PerL]
+  | _, _, hT, .cons h t => by
+    simp only [PerL]
+    exact ⟨perT_self_fo (hT _ (.head _)) h, perL_self_fo (fun T h => hT T (.tail _ h)) t⟩
 
 theorem selfT_adt {s : Id} {tps Fs : List Ty} {c : Id} {t : List Ty} {xs : List Value}
     (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : SelfT O P (.ADTType s tps) (.ADTV c t xs)) :
     SelfTs O P (erase_all Fs) xs := fun W hW => by
-  obtain ⟨_, _, Fs', h1, hF', h⟩ := tcv_adt (h W hW)
-  cases h1; rw [hF] at hF'; cases hF'; exact h
+  obtain ⟨_, _, Fs', h1, hF', ht⟩ := tcv_adt (h W hW).1
+  cases h1; rw [hF] at hF'; cases hF'
+  refine ⟨ht, fun on => perL_self_fo ?_ ht⟩
+  have h := (h W hW).2 on
+  simp only [PerT] at h
+  exact foTys_all.1 (ctorTys_foTys hF h.1)
 
 theorem selfTs_cons {T : Ty} {Ts : List Ty} {x : Value} {xs : List Value}
     (h : SelfTs O P (T :: Ts) (x :: xs)) : SelfT O P T x ∧ SelfTs O P Ts xs :=
-  ⟨fun W hW => by cases h W hW with | cons h _ => exact h,
-    fun W hW => by cases h W hW with | cons _ t => exact t⟩
+  selfsW_consE h
 
 /-- `TCV` at a type is `TCV` at the type that its refinements refine. -/
 theorem tcv_to_unref : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O P (unrefTy T) v
@@ -63,6 +78,27 @@ theorem tcv_to_unref : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O P (unrefT
   | .TypeParameter _, _, h | .TupleType _, _, h | .SetType _, _, h | .BagType _, _, h
   | .MapType .., _, h | .FunctionType .., _, h | .PropType, _, h | .PiType .., _, h
   | .SigmaType .., _, h | .ADTType .., _, h => by simpa only [unrefTy] using h
+
+theorem foTy_unrefTy {ss : List ADTSort} {E : List Id} : ∀ {T : Ty}, foTy ss E T = true →
+    foTy ss E (unrefTy T) = true
+  | .RefinementType _ T _, h => by simp only [unrefTy]; exact foTy_unrefTy (by simpa only [foTy] using h)
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType .., h | .FPType .., h | .RoundingModeType, h
+  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h
+  | .MapType .., h | .FunctionType .., h | .PropType, h | .PiType .., h
+  | .SigmaType .., h | .ADTType .., h => by simpa only [unrefTy] using h
+
+/-- A value of a class at a type is one at the type that its refinements refine. -/
+theorem selfT_unref {T : Ty} {v : Value} (h : SelfT O P T v) : SelfT O P (unrefTy T) v :=
+  fun W hW => ⟨tcv_to_unref (h W hW).1, fun on => by
+    by_cases hr : ∃ x U p, T = .RefinementType x U p
+    · obtain ⟨x, U, p, rfl⟩ := hr
+      have hp := (h W hW).2 on
+      simp only [PerT] at hp
+      exact perT_self_fo (foTy_unrefTy hp.1) (tcv_to_unref (h W hW).1)
+    · have : unrefTy T = T := by
+        cases T <;> first | rfl | exact absurd ⟨_, _, _, rfl⟩ hr
+      rw [this]; exact (h W hW).2 on⟩
 
 theorem lowerT_unref {cd : Ty → Value → Int} {K : Id → List Ty → Option Id} : ∀ (T : Ty) (v : Value),
     lowerT (pCs P) (pSs P) cd K (unrefTy T) v = lowerT (pCs P) (pSs P) cd K T v
@@ -186,11 +222,11 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → List Ty → Option Id} 
           lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys := by
       intro Ts
       induction Ts with
-      | nil => intro xs ys _ _ _ hx hy _; cases hx O world_self; cases hy O world_self; rfl
+      | nil => intro xs ys _ _ _ hx hy _; cases (hx O world_self).1; cases (hy O world_self).1; rfl
       | cons U Us ihs =>
         intro xs ys hsz hU hq hx hy he
-        cases hx O world_self with | cons _ _ =>
-        cases hy O world_self with | cons _ _ =>
+        cases (hx O world_self).1 with | cons _ _ =>
+        cases (hy O world_self).1 with | cons _ _ =>
         obtain ⟨h1, t1⟩ := selfTs_cons hx
         obtain ⟨h2, t2⟩ := selfTs_cons hy
         have he' : equiv_values _ _ = true := he
@@ -207,8 +243,8 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → List Ty → Option Id} 
     obtain ⟨-, -, hnr⟩ :=
       unref_fo_valTy (cs := pCs P) (ss := pSs P) (E := foSorts (pCs P) (pSs P)) T0 a
     rw [← lowerT_unref T0 a, ← lowerT_unref T0 b]
-    replace ha : SelfT O P (unrefTy T0) a := fun W hW => tcv_to_unref (ha W hW)
-    replace hb : SelfT O P (unrefTy T0) b := fun W hW => tcv_to_unref (hb W hW)
+    replace ha : SelfT O P (unrefTy T0) a := selfT_unref ha
+    replace hb : SelfT O P (unrefTy T0) b := selfT_unref hb
     replace hA := hAr _ hA
     generalize unrefTy T0 = T at ha hb hA hnr
     cases T with
@@ -245,6 +281,8 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → List Ty → Option Id} 
     | _ => exact hX _ _ _ hQ ha.tr hb.tr h (by simp) (by simp) (by simp) hnr
 
 /-! ## Codes by classes that tell their type -/
+
+variable [br]
 
 open Classical in
 /-- The code of a value used at the type `T`, which tells `T`: odd from the class of the value

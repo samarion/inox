@@ -18,6 +18,8 @@ open Inox.Joined Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 
+variable [ByResults]
+
 /-- The variables of the query that name lambdas of `Link.lc` have in `bs` the codes of closures of
 these (`Inox.Lowered.LamVar`). -/
 def LamVars (O : Oracle) (R : InputRead) (L : Link) (bs : List Binding) : Prop :=
@@ -96,6 +98,7 @@ theorem valLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermS
   have h4 : ∀ c, (L.sig { R with interps := is }).lamKind c = (L.sig R).lamKind c := fun _ => rfl
   simp only [h1, h2, h3, h4]
 
+omit [ByResults] in
 theorem mapM_skOf : ∀ {Ts : List Ty} {ks : List SK}, Ts.mapM skOf = some ks →
     Ts.map skOf = ks.map some
   | [], _, h => by simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h; subst h; rfl
@@ -105,6 +108,7 @@ theorem mapM_skOf : ∀ {Ts : List Ty} {ks : List SK}, Ts.mapM skOf = some ks �
     obtain ⟨k, hk, ks, hks, rfl⟩ := h
     simp only [List.map_cons, hk, mapM_skOf hks]
 
+omit [ByResults] in
 /-- The captured integers and Booleans have values of their kinds. -/
 theorem envK_capKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
@@ -118,6 +122,7 @@ theorem envK_capKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals
   · next hk => cases he; rw [hk] at hhas; cases hhas; exact ⟨_, hw, _, rfl⟩
   · cases he
 
+omit [ByResults] in
 /-- The terms of `valLamRefs` are at types without variables. -/
 theorem valLamRefs_closed {R : InputRead} {r : TermSteps} {L : Link} :
     ∀ t ∈ valLamRefs R r L, t.tenv = [] ∧ t.ctx = [] := by

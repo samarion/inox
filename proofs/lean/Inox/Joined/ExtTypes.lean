@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.ByResults
 import Inox.Joined.KnownTy
 
 /-!
@@ -12,8 +13,8 @@ when they are of one class (`Inox/Joined/ExtFo.lean`): first-order types, tuples
 functions, curried ones included, whose parameters are of the types of `shTy`: the primitive types,
 type parameters, tuples, sets of elements and maps of keys that the semantics compares as values,
 and datatypes without invariants, custom equalities nor refined fields, whose fields are of such
-types. Where functions are partial, the parameters may also be functions between such types, of any
-order, and tuples of these (`knTy`).
+types. Where functions are partial, or the classes go by results, the parameters may also be functions
+between such types, of any order, and tuples of these (`knTy`).
 -/
 
 namespace Inox.Joined
@@ -58,16 +59,21 @@ theorem extTysOf_iff {part : Bool} {cs : List Constructor} {ss : List ADTSort} :
   | T :: Ts => by simp [extTysOf, extTysOf_iff (Ts := Ts)]
 
 /-- `extTyOf` of a program. -/
-def extTy (P : Program) : Ty → Bool := extTyOf (partFns P) (pCs P) (pSs P)
+def extTy [ByResults] (P : Program) : Ty → Bool := extTyOf (partFns P || ByResults.on) (pCs P) (pSs P)
 
 /-- The types of `toldTy` in the program. -/
 abbrev Told (P : Program) (T : Ty) : Prop := toldTy (partFns P) (pCs P) (pSs P) T = true
 
+/-- The types of `toldTy` in the program, where the classes go by results too: those that the
+semantics gives exactly the values that the classes speak of. -/
+abbrev ToldR [ByResults] (P : Program) (T : Ty) : Prop :=
+  toldTy (partFns P || ByResults.on) (pCs P) (pSs P) T = true
+
 /-- Where the input has extensional equalities of function values, those of the type `T` are
 compared by their codes: the type is of `extTy`. -/
-def InputRead.extOk (R : InputRead) (T : Ty) : Bool := !R.extEq || extTy R.program (erase T)
+def InputRead.extOk [ByResults] (R : InputRead) (T : Ty) : Bool := !R.extEq || extTy R.program (erase T)
 
-theorem InputRead.extOk_spec {R : InputRead} {T : Ty} (h : R.extOk T = true) (hx : R.extEq = true) :
+theorem InputRead.extOk_spec [ByResults] {R : InputRead} {T : Ty} (h : R.extOk T = true) (hx : R.extEq = true) :
     extTy R.program (erase T) = true := by
   simpa [InputRead.extOk, hx] using h
 

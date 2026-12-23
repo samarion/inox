@@ -27,6 +27,8 @@ open Inox.Extend Inox.TypedTerms Inox.Fresh
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
+variable [ByResults]
+
 /-! ## The functions of the failures -/
 
 /-- The call of the function `s` of the query at the terms `us`. -/

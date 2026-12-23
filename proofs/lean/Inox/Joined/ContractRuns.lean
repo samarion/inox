@@ -28,31 +28,10 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 
-/-- A function value of the type `T`, up to its refinements, is one of those of the type of the
-function `g` of the link. -/
-def fnKindOk (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (g : Id) : Bool :=
-  match L.appTy R g with
-  | some (.FunctionType Ts U) => tenv.isEmpty && isFnTy T && R.fnOk T &&
-      tyEq 100 (erase T) (erase (.FunctionType Ts U))
-  | _ => false
-
-/-- The function values of the type `T` are of the kind `k`, as `linkFnH` or `fnKindOk` says. -/
-def linkFnAt (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (k : LK) : Bool :=
-  linkFnH R L tenv T k || match k with
-    | .code g | .fn g _ => fnKindOk R L tenv T g
-    | _ => false
-
-/-- The values of the type `T` are of the kind `k`, as `linkPred` says or, for the function values of
-the functions of the link and the datatypes with fields of such function values, by `linkFnAt`. -/
-def linkAtom (R : InputRead) (r : TermSteps) (L : Link) (tenv : List TypeBinding) (T : Ty) (k : LK) :
-    Bool :=
-  (linkPred R r L).atomH tenv T k ||
-    dataH R.ctors R.sorts (L.sig R).kinds L.nm (linkFnAt R L) 32 tenv T k
-
 /-- The kinds of the values of the types of the input that the link takes function values to, at any
 depth in sets, maps and tuples. -/
 def linkKindTo (R : InputRead) (r : TermSteps) (L : Link) : KindTo := fun tenv T k0 k =>
-  hasK (linkAtom R r L) (linkPred R r L).depth tenv T k &&
+  hasK (linkPred R r L).atomH (linkPred R r L).depth tenv T k &&
     (LK.eqB k0 k || relK (linkPred R r L).atomR ((linkPred R r L).depth + 1) k0 k)
 
 /-- The type arguments that the calls of the function `f` of the input are lowered at: whatever they
@@ -75,7 +54,7 @@ def contractFun (R : InputRead) (d : Contract) (θ : List Ty) : Bool :=
 
 /-- What `build` reads, with the terms `Y` that hold values of their types and the predicates that have a
 Boolean value. -/
-def knownBuild (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+def knownBuild [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) : BuildSig :=
   { linkBuild R r L V with known := Y, bools := boolT R }
 
@@ -83,7 +62,7 @@ def knownBuild (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
 the contract `d` is lowered to at the type arguments `θ`, of the kinds `ks` and `k`, which has a value
 where `g` holds: where the arguments are of the types of the parameters too, the call holds a value of
 the type of the result. -/
-def contractRun (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+def contractRun [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) (known : List TRef) (s : Sig)
     (d : Contract) (θ : List Ty) (ks : List LK) (k : LK) (q : SmtTerm × SmtTerm) :
     List (List SmtTerm × TRef) :=
@@ -98,7 +77,7 @@ def contractRun (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
 /-- The typings of the calls among `J` of the functions of the input whose results are of refined
 types, by their contracts (`InputRead.ContractsHold`), under partial functions, where the guards of
 `J` hold. The input assumes no propositions: an assumed quantifier may have no value (`AssumesQD`). -/
-def contractRuns (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+def contractRuns [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) (known : List TRef) (J : List (SmtTerm × SmtTerm)) : List (List SmtTerm × TRef) :=
   if !R.total && !R.propAsm then R.contracts.flatMap fun d =>
     (L.callInsts d.f).flatMap fun o =>
@@ -197,24 +176,8 @@ theorem paramsTyped_length {O : Oracle} {P : Program} : ∀ {ps : List Param} {v
   | [], _ :: _, _, h | _ :: _, [], _, h => by simp [ParamsTyped] at h
 
 section Sound
-variable [FunTyping]
-variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
-
-/-- `CodeTy` of the values of a type that `fnKindOk` accepts. -/
-theorem fnKindOk_sound (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List TypeBinding}
-    {T : Ty} {g : Id} (h : fnKindOk R L tenv T g = true) {bs : List Binding} {v : Value}
-    (hv : O.has_type R.program (.Env tenv bs) v T = true) : CodeTy O R L g v := by
-  unfold fnKindOk at h
-  split at h
-  · next Ts U hg =>
-    simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-    obtain ⟨⟨⟨rfl, hT⟩, htot⟩, he⟩ := h
-    have he := (Inox.Lowered.tyEq_eq _ _ _ he).symm
-    refine codeTy_of_typed hg (funPlain_at hO hTW (isArrow_of (fnShape_baseTy hT))
-      (has_type_base hO hTW _ hv) rfl (he.trans (erase_baseTy T))) fun hlo E => ?_
-    rw [he]
-    exact has_type_erase_isFn hO hTW hT (fnOk_spec htot ((loose_erase he).symm.trans hlo)) hv E
-  · cases h
+variable [FunTyping] [ByResults]
+variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L]
 
 theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CT : DCodes} :
@@ -222,28 +185,17 @@ theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) (hTW : O.TypingW
   intro tenv T k0 k h bs v w hv hw
   have hA := atomsOk_link (r := r) (L := L) (C := C) (CT := CT) hO hTW
     (Cd := CodeTy O R L) (fun _ _ _ _ _ _ _ => trivial)
-    (fun _ _ _ _ _ _ _ => by rw [hC]) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
+    (fun _ _ _ _ _ _ _ => by rw [hC]) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 h3
   simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
   obtain ⟨h1, h2⟩ := h
-  have hfn : ∀ tenv T k, linkFnAt R L tenv T k = true → ∀ bs v,
-      O.has_type R.program (.Env tenv bs) v T = true →
-        Has (L.sig R).kinds (CodeTy O R L) k v := by
-    intro tenv T k h bs v hv
-    rcases Bool.or_eq_true_iff.mp h with h | h
-    · exact hA.has tenv T k (Bool.or_eq_true_iff.mpr (.inl h)) bs v hv
-    · cases k <;> simp only [Bool.false_eq_true] at h
-      · exact .code (fnKindOk_sound hO hTW h hv)
-      · exact .fn (fnKindOk_sound hO hTW h hv)
-  have hh := hasK_sound hO hTW (m := sizeOf v + 1) (fun tenv T k h bs v _ hv => by
-    rcases Bool.or_eq_true_iff.mp h with h | h
-    · exact hA.has tenv T k h bs v hv
-    · exact dataH_sound hO hTW (fun _ _ _ _ _ _ _ => trivial) hfn h bs v hv) _ h1 (Nat.lt_succ_self _) hv
+  have hh := hasK_sound hO hTW (m := sizeOf v + 1)
+    (fun tenv T k h bs v _ hv => hA.has tenv T k h bs v hv) _ h1 (Nat.lt_succ_self _) hv
   refine ⟨hh, ?_⟩
   rcases h2 with h2 | h2
   · exact LK.eqB_eq _ _ h2 ▸ hw
   · exact relK_sound hA _ h2 hh hw
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 /-- Where the contract of a function holds, the arguments are of the types of the parameters and its
 call has a value in the input, this is one of the type of the result. -/
 theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.ContractsHold O)
@@ -290,7 +242,7 @@ theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)

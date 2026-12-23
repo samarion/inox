@@ -26,11 +26,11 @@ open Inox.TypedTerms
 
 /-- The typings of the terms of the calls `cs` of the typing symbols of types of `Link.decDeep`, each
 unless the call is false, or one of the conditions `ways` holds, under which the term may hold no value
-of the erased type. -/
-def deepRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+of the erased type. None where the classes of function values go by their results. -/
+def deepRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     List (List SmtTerm × TRef) :=
-  if (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) then cs.flatMap fun
+  if !ByResults.on && (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) then cs.flatMap fun
     | .Apply h z => (L.tys.map (·.1)).flatMap fun g =>
       match L.tys.find? (·.1 == g), (sigsR r).find? (fun s => s.name == g) with
       | some (_, _, T), some s => match s.params.map Prod.snd with
@@ -146,12 +146,12 @@ theorem builtRefs_ok [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L
   exact .inr ⟨[], trivial, h⟩
 
 /-- The typings of `deepRefs` hold. -/
-theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
     {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hS : SigOk (dataOf r) (sigsR r))
     (hFo : FoData (dataOf r))
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     {Pq : Program} (hcalls : CallsOk G O Pq (dataOf r) (sigsR r) 1 M)
     {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
@@ -169,6 +169,9 @@ theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : Inp
   swap
   · cases ht
   next hSD =>
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hSD
+  obtain ⟨hoff, hSD⟩ := hSD
+  have : NotByResults := ⟨by simp [hoff]⟩
   obtain ⟨c, -, ht⟩ := List.mem_flatMap.mp ht
   split at ht
   swap
@@ -209,10 +212,10 @@ theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : Inp
   rcases symCall_ok (c := linkBuild R r L V) (P := R.program) hGg hcalls
     (List.mem_of_find?_eq_some hs) hprop hA hwA he with hn | hb
   · exact .inl ⟨_, List.mem_append_right _ List.mem_cons_self, hn⟩
-  have hty : (L.mng R s.name).ty = some A := by
+  have hty : (L.mngC O (linkCd O R.program) R s.name).ty = some A := by
     obtain ⟨A', hA', hAA⟩ := (Option.any_eq_true ..).mp hsy
     rw [hname]
-    simp only [Link.mng, hf, Option.bind_some, hA', tyBeq_eq _ _ hAA]
+    simp only [Link.mngC, Link.mng, hf, Option.bind_some, hA', tyBeq_eq _ _ hAA]
   simp only [deepSort, Bool.and_eq_true] at hds
   obtain ⟨⟨⟨hNk, hqA⟩, hkd⟩, hrk⟩ := hds
   simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
@@ -223,7 +226,7 @@ theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : Inp
     rkFix_ok (P := R.program) (fun h => by
       obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
       exact ⟨hθ, _, _, (Inox.Simplified.lookup_ctor_mem hl).1⟩) _ _
-  have hT := param_typed_deep hS.data (foData_of_plain hSD) hO hTW (opn := !R.extEq) (fun h => by
+  have hT := param_typed_deep (s := L.mngC O (linkCd O R.program) R s.name) hS.data (foData_of_plain hSD) hO hTW (opn := !R.extEq) (fun h => by
       intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
     classCodes_chain hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
     (hasTyFieldsB_ok hTf) hTo hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
@@ -293,13 +296,17 @@ theorem symFnRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSt
     (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     symFnRefs { R with interps := is } r L V ways cs = symFnRefs R r L V ways cs := rfl
 
-theorem deepRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+theorem deepRefs_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     deepRefs { R with interps := is } r L V ways cs = deepRefs R r L V ways cs := by
-  have hi : L.rkInsts { R with interps := is } = L.rkInsts R := rfl
+  have hs : deepSort { R with interps := is } r L = deepSort R r L := by
+    funext T A
+    have hi : L.rkInsts { R with interps := is } = L.rkInsts R := rfl
+    simp only [deepSort, argN_interps, hi]
+    rfl
   have hd : L.decDeep { R with interps := is } = L.decDeep R := rfl
   unfold deepRefs
-  simp only [hd, deepSort, argN_interps, hi]
+  simp only [hd, hs]
   rfl
 
 theorem builtRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
