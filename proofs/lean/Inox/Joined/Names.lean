@@ -930,6 +930,21 @@ def dataGuesses (cs : List Constructor) (ss : List ADTSort) (D : List Data) (M :
     | some d => acc ++ [(T, d.name)]
     | none => acc) []
 
+mutual
+/-- The type parameters in the type `T`. -/
+def tyParsIn : Ty → List Id
+  | .FunctionType Ts U => tyParsInL Ts ++ tyParsIn U
+  | .TupleType Ts | .ADTType _ Ts => tyParsInL Ts
+  | .SetType A | .BagType A | .RefinementType _ A _ => tyParsIn A
+  | .MapType A B => tyParsIn A ++ tyParsIn B
+  | .TypeParameter a => [a]
+  | _ => []
+/-- `tyParsIn` of each type. -/
+def tyParsInL : List Ty → List Id
+  | [] => []
+  | T :: Ts => tyParsIn T ++ tyParsInL Ts
+end
+
 /-- The link of the names `N` of the input with those of the query: the names themselves, and
 what follows from them, the constructors of the sorts of the variables and of their fields, the
 fields of the constructors, the datatypes of the types of the variables and the wrappers of the
@@ -1057,15 +1072,14 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     ((R.vars.map Prod.snd ++ ps.map Prod.snd ++ μ2.map Prod.fst).flatMap (typeDatas 100)))
   -- the wrappers of the type parameters: of the variables of the query, and of the parameters
   -- and the results of the functions that applications of function values call
-  let wrapOf (T T' : Ty) : Option (Id × Id × Id) := (wrapPairs D 1 T T').head?
   -- (and of the elements of sets, the keys and values of maps and the components of tuples)
   let τv := Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
     | some x => ((R.vars.lookup x).map (wrapPairs D 100 · T')).getD []
     | none => []
   let τf := N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
     | some (.FunctionType Ts U) => match free.find? (·.name == g) with
-      | some s => ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).filterMap
-          fun (T, T') => wrapOf T T'
+      | some s => ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).flatMap
+          fun (T, T') => wrapPairs D 100 T T'
       | none => []
     | _ => []
   -- and of the parameters of the quantifiers of the constraints, with those of the same names of
@@ -1087,8 +1101,20 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
           | none => []
       | _ => []
     | _ => []
-  let τ := ((τv ++ τf ++ τq ++ τd).eraseDups).map fun (a, c, _) => (a, c)
-  let τs := ((τv ++ τf ++ τq ++ τd).eraseDups).map fun (a, _, s) => (a, s)
+  let τw := (τv ++ τf ++ τq ++ τd).eraseDups
+  -- the other type parameters inside of the types of the variables, whose values the query never has
+  -- by themselves, such as those of the function values that a tuple holds: a wrapper of the query that is of
+  -- none of the above, or one of its own
+  let τfree := ((R.vars.flatMap fun (_, T) => tyParsIn T).eraseDups).filter fun a =>
+    τw.all (·.1 != a)
+  let wfree := D.filterMap fun d => match d.ctors with
+    | [(c, [(_, .IntegerType)])] =>
+      if τw.all (·.2.1 != c) && μ2.all (·.2 != d.name) then some (c, d.name) else none
+    | _ => none
+  let τ := τw.map (fun (a, c, _) => (a, c)) ++ τfree.zipIdx.map fun (a, i) =>
+    (a, ((wfree[i]?).map (·.1)).getD ("wrap$" ++ a))
+  let τs := τw.map (fun (a, _, s) => (a, s)) ++ τfree.zipIdx.filterMap fun (a, i) =>
+    (wfree[i]?).map fun w => (a, w.2)
   let fieldsOfInst (T : Ty) (s' : Id) : Option (List (List Param × List (Id × Ty))) := match T with
     | .ADTType s tps => match lookup_sort R.sorts s with
       | .Ok (.Sort _ tparams _ _) => (R.ctors.filterMap fun
