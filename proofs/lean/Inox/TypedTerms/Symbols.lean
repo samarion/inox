@@ -77,7 +77,7 @@ def symKey : LK → Ty → Bool
 
 mutual
 /-- The type `T` of the input is `B` without its refinements, and one of scalars, of sets or maps of
-scalars, or of tuples of such types, at the kind `k`: a value of `T` of a lowering `w'` at the kind
+scalars, or of tuples or dependent pairs of such types, at the kind `k`: a value of `T` of a lowering `w'` at the kind
 `k` also has a lowering that is a value of `B` of the SMT value of `w'` (`hasV_of_vk`). -/
 def collTy : LK → Ty → Ty → Bool
   | k, .RefinementType _ T _, B => collTy k T B
@@ -85,11 +85,19 @@ def collTy : LK → Ty → Ty → Bool
   | .mmap _ _ a b, .MapType T U, .MapType A B => symKey a A && scalK b && scalTy T A && scalTy U B
   | .any, .TupleType Ts, .TupleType Bs => collTys (List.replicate Ts.length .any) Ts Bs
   | .tuple ks, .TupleType Ts, .TupleType Bs => collTys ks Ts Bs
+  | .any, .SigmaType ps U, .TupleType Bs =>
+    collPs (fun k B => collTy k U B) (List.replicate (ps.length + 1) .any) ps Bs
+  | .tuple ks, .SigmaType ps U, .TupleType Bs => collPs (fun k B => collTy k U B) ks ps Bs
   | k, T, B => scalK k && scalTy T B || codeTy k T B
 /-- `collTy`, position by position. -/
 def collTys : List LK → List Ty → List Ty → Bool
   | [], [], [] => true
   | k :: ks, T :: Ts, B :: Bs => collTy k T B && collTys ks Ts Bs
+  | _, _, _ => false
+/-- `collTy` of the components of a dependent pair, where `f` is that of the last one. -/
+def collPs (f : LK → Ty → Bool) : List LK → List Param → List Ty → Bool
+  | [k], [], [B] => f k B
+  | k :: ks, .Param _ T :: ps, B :: Bs => collTy k T B && collPs f ks ps Bs
   | _, _, _ => false
 end
 
@@ -415,9 +423,9 @@ theorem scalK_type {k : LK} (hk : scalK k = true) {B : Ty} {x y : Value} (hx : I
     cases y <;> simp_all [HasV, VK]
 
 /-- A value of a scalar type of the input is one of that of the query. -/
-theorem hasV_of_scal {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
-    ∀ {T B : Ty} {v : Value}, scalTy T B = true → FragTy D B →
-      O.has_type P (.Env [] []) v T = true → HasV D v B ∧ IsPrim v = true
+theorem hasV_of_scal {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    {bs : List Binding} : ∀ {T B : Ty} {v : Value}, scalTy T B = true → FragTy D B →
+      O.has_type P (.Env [] bs) v T = true → HasV D v B ∧ IsPrim v = true
   | .RefinementType _ T _, B, v, hc, hB, h => by
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
@@ -456,8 +464,8 @@ theorem hasV_of_scal {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
 
 /-- The code or the bits of a value of a scalar type of the input are a value of that of the query. -/
 theorem hasV_of_code {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (k : LK) (T B : Ty)
-    {v w : Value} (hc : codeTy k T B = true) (hB : FragTy D B)
-    (h : O.has_type P (.Env [] []) v T = true) (hv : VK K C k v w CT) :
+    {v w : Value} {bs : List Binding} (hc : codeTy k T B = true) (hB : FragTy D B)
+    (h : O.has_type P (.Env [] bs) v T = true) (hv : VK K C k v w CT) :
     VK K C k v w CT' ∧ HasV D w B := by
   unfold codeTy at hc
   split at hc
@@ -606,19 +614,30 @@ theorem anyRs_of_vks : ∀ {vs ws : List Value} {n : Nat},
   | _ :: _, _ :: _, _ + 1, h => .cons (vk_any.mp h.1) (anyRs_of_vks h.2)
   | [], _, _ + 1, h | _ :: _, [], _ + 1, h | _ :: _, _, 0, h | [], _ :: _, 0, h => by simp [VKs, List.replicate] at h
 
+omit [FunTyping] in
+theorem sigmaTyped_length {O : Oracle} {P : Program} : ∀ {ps : List Param} {env : Env}
+    {vs : List Value} {U : Ty}, Inox.Lowered.SigmaTyped O P env vs ps U → vs.length = ps.length + 1
+  | [], _, [_], _, _ => rfl
+  | .Param _ _ :: _, _, _ :: _, _, h => by
+    simp only [Inox.Lowered.SigmaTyped] at h
+    simp only [List.length_cons, sigmaTyped_length h.2]
+  | [], _, [], _, h | [], _, _ :: _ :: _, _, h | .Param _ _ :: _, _, [], _, h => by
+    simp [Inox.Lowered.SigmaTyped] at h
+
+set_option maxHeartbeats 400000 in
 mutual
 /-- A value of the type `T` of the input of a lowering `w'` has a lowering of the SMT value of `w'`
 that is a value of the type `B` that `collTy` relates to `T`, where a value of `B` has that SMT
 value. -/
 theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (hD : DataOk D) :
-    ∀ {T B : Ty} {k : LK} {v w' w : Value}, collTy k T B = true → HasV D w B → FragTy D B →
-      O.has_type P (.Env [] []) v T = true → VK K C k v w' CT → trV D w' = trV D w →
+    ∀ {T B : Ty} {k : LK} {v w' w : Value} {bs : List Binding}, collTy k T B = true → HasV D w B → FragTy D B →
+      O.has_type P (.Env [] bs) v T = true → VK K C k v w' CT → trV D w' = trV D w →
       ∃ w'', VK K C k v w'' CT' ∧ HasV D w'' B ∧ trV D w'' = trV D w
-  | .RefinementType _ T _, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+  | .RefinementType _ T _, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
     exact hasV_of_vk hO hTW hD (by simpa only [collTy] using hc) hw hB h.1 hr he
-  | .SetType T, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+  | .SetType T, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
     unfold collTy at hc
     split at hc <;> try first
       | contradiction
@@ -655,7 +674,7 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
         fun x h => (hx x ((hm x).mp h)).1).mpr fun u => ?_).trans ?_
       · simp only [List.mem_map, hm]
       · simp only [trV, ht]
-  | .MapType T U, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+  | .MapType T U, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
     unfold collTy at hc
     split at hc <;> try first
       | contradiction
@@ -737,7 +756,7 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
         · exact (hE e h).1
         · exact (hes e h).1
       rw [← hlk _ hk]; exact hget _
-  | .TupleType Ts, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+  | .TupleType Ts, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
     obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_tuple hO hTW).mp h
     unfold collTy at hc
     split at hc <;> try first
@@ -761,17 +780,44 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
       obtain ⟨us, h1, h2, h3⟩ := hasVs_of_vks hO hTW hD hc hws (by simp only [FragTy] at hB; exact hB.1)
         hvs hrs (trVl_of_tuple (trV_ne hD hw) he rfl)
       exact ⟨.TupleV us, h1, hasV_tuple_of hB h2, trV_tuple_congr h3⟩
-  | .IntegerType, B, k, v, w', w, hc, hw, hB, h, hr, he | .BooleanType, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .StringType, B, k, v, w', w, hc, hw, hB, h, hr, he | .RealType, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .BVType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .UnitType, B, k, v, w', w, hc, hw, hB, h, hr, he | .CharType, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .FPType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .RoundingModeType, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .TypeParameter _, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .BagType _, B, k, v, w', w, hc, hw, hB, h, hr, he | .ADTType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .FunctionType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .PropType, B, k, v, w', w, hc, hw, hB, h, hr, he | .PiType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
-  | .SigmaType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+  | .SigmaType ps U, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
+    obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_sigma hO hTW).mp h
+    unfold collTy at hc
+    split at hc <;> try first
+      | contradiction
+      | (simp [scalTy, codeTy] at hc)
+    · next heq =>
+      cases heq
+      rename_i Bs
+      obtain ⟨ws', rfl, hrs⟩ := any_tuple_inv hr
+      obtain ⟨ws, rfl, hws⟩ := hasV_tuple hw
+      rw [← sigmaTyped_length hvs] at hc
+      obtain ⟨us, h1, h2, h3⟩ := hasPs_of_vks hO hTW hD
+        (fun hc hw hB h hr he => hasV_of_vk hO hTW hD hc hw hB h hr he) hc hws
+        (by simp only [FragTy] at hB; exact hB.1)
+        hvs (vks_replicate_any hrs) (trVl_of_tuple (trV_ne hD hw) he rfl)
+      exact ⟨.TupleV us, vk_any.mpr (.tuple (anyRs_of_vks h1)), hasV_tuple_of hB h2, trV_tuple_congr h3⟩
+    · next heq =>
+      cases heq
+      rename_i Bs
+      obtain ⟨ws', rfl, hrs⟩ := vk_tuple_inv hr
+      obtain ⟨ws, rfl, hws⟩ := hasV_tuple hw
+      obtain ⟨us, h1, h2, h3⟩ := hasPs_of_vks hO hTW hD
+        (fun hc hw hB h hr he => hasV_of_vk hO hTW hD hc hw hB h hr he) hc hws
+        (by simp only [FragTy] at hB; exact hB.1)
+        hvs hrs (trVl_of_tuple (trV_ne hD hw) he rfl)
+      exact ⟨.TupleV us, h1, hasV_tuple_of hB h2, trV_tuple_congr h3⟩
+  | .IntegerType, B, k, v, w', w, _, hc, hw, hB, h, hr, he | .BooleanType, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .StringType, B, k, v, w', w, _, hc, hw, hB, h, hr, he | .RealType, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .BVType _ _, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .UnitType, B, k, v, w', w, _, hc, hw, hB, h, hr, he | .CharType, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .FPType _ _, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .RoundingModeType, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .TypeParameter _, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .BagType _, B, k, v, w', w, _, hc, hw, hB, h, hr, he | .ADTType _ _, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .FunctionType _ _, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .PropType, B, k, v, w', w, _, hc, hw, hB, h, hr, he
+  | .PiType _ _, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
     simp only [collTy, Bool.or_eq_true, Bool.and_eq_true] at hc
     rcases hc with hc | hc
     swap
@@ -782,9 +828,10 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
     exact ⟨_, scalK_refl hc.1 hp hr, hv, he⟩
 /-- `hasV_of_vk` of lists. -/
 theorem hasVs_of_vks {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    (hD : DataOk D) : ∀ {Ts Bs : List Ty} {ks : List LK} {vs ws' ws : List Value},
+    (hD : DataOk D) {bs : List Binding} :
+    ∀ {Ts Bs : List Ty} {ks : List LK} {vs ws' ws : List Value},
       collTys ks Ts Bs = true → List.Forall₂ (HasV D) ws Bs → FragTys D Bs →
-      List.Forall₂ (fun v T => O.has_type P (.Env [] []) v T = true) vs Ts → VKs K C ks vs ws' CT →
+      List.Forall₂ (fun v T => O.has_type P (.Env [] bs) v T = true) vs Ts → VKs K C ks vs ws' CT →
       ws'.map (trV D) = ws.map (trV D) →
       ∃ us, VKs K C ks vs us CT' ∧ List.Forall₂ (HasV D) us Bs ∧ us.map (trV D) = ws.map (trV D)
   | [], [], [], _, _, _, _, .nil, _, .nil, _, _ => ⟨[], trivial, .nil, rfl⟩
@@ -800,6 +847,41 @@ theorem hasVs_of_vks {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
   | [], _ :: _, _, _, _, _, hc, _, _, _, _, _ | _ :: _, [], _, _, _, _, hc, _, _, _, _, _
   | [], [], _ :: _, _, _, _, hc, _, _, _, _, _ | _ :: _, _ :: _, [], _, _, _, hc, _, _, _, _, _ => by
     simp [collTys] at hc
+/-- `hasV_of_vk` of the components of a dependent pair, where it holds of the last one. -/
+theorem hasPs_of_vks {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    (hD : DataOk D) {U : Ty}
+    (hU : ∀ {B : Ty} {k : LK} {v w' w : Value} {bs : List Binding}, collTy k U B = true → HasV D w B →
+      FragTy D B → O.has_type P (.Env [] bs) v U = true → VK K C k v w' CT → trV D w' = trV D w →
+      ∃ w'', VK K C k v w'' CT' ∧ HasV D w'' B ∧ trV D w'' = trV D w) :
+    ∀ {ps : List Param} {Bs : List Ty} {ks : List LK} {vs ws' ws : List Value} {bs : List Binding},
+      collPs (fun k B => collTy k U B) ks ps Bs = true → List.Forall₂ (HasV D) ws Bs → FragTys D Bs →
+      Inox.Lowered.SigmaTyped O P (.Env [] bs) vs ps U → VKs K C ks vs ws' CT →
+      ws'.map (trV D) = ws.map (trV D) →
+      ∃ us, VKs K C ks vs us CT' ∧ List.Forall₂ (HasV D) us Bs ∧ us.map (trV D) = ws.map (trV D)
+  | [], [B], [k], [v], [w'], _, _, hc, .cons hw .nil, hB, h, hr, he => by
+    simp only [collPs] at hc
+    simp only [FragTys] at hB
+    simp only [VKs] at hr
+    simp only [List.map_cons, List.cons.injEq] at he
+    obtain ⟨u, h1, h2, h3⟩ := hU hc hw hB.1 (by simpa only [Inox.Lowered.SigmaTyped] using h) hr.1 he.1
+    exact ⟨[u], ⟨h1, trivial⟩, .cons h2 .nil, by simp [h3]⟩
+  | .Param x T :: ps, B :: Bs, k :: ks, v :: vs, _ :: _, _, _, hc, .cons hw hws, hB, h, hr, he => by
+    simp only [collPs, Bool.and_eq_true] at hc
+    simp only [FragTys] at hB
+    simp only [VKs] at hr
+    simp only [Inox.Lowered.SigmaTyped] at h
+    simp only [List.map_cons, List.cons.injEq] at he
+    obtain ⟨u, h1, h2, h3⟩ := hasV_of_vk hO hTW hD hc.1 hw hB.1 h.1 hr.1 he.1
+    obtain ⟨us, g1, g2, g3⟩ := hasPs_of_vks hO hTW hD hU hc.2 hws hB.2 (by simpa only [env_bind] using h.2)
+      hr.2 he.2
+    exact ⟨u :: us, ⟨h1, g1⟩, .cons h2 g2, by simp [h3, g3]⟩
+  | [], _, _, [], _, _, _, _, _, _, h, _, _ | [], _, _, _ :: _ :: _, _, _, _, _, _, _, h, _, _
+  | .Param _ _ :: _, _, _, [], _, _, _, _, _, _, h, _, _ => by simp [Inox.Lowered.SigmaTyped] at h
+  | _, _, _ :: _, _ :: _, [], _, _, _, _, _, _, hr, _ => by simp [VKs] at hr
+  | [], [], _, _, _, _, _, hc, _, _, _, _, _ | [], _ :: _ :: _, _, _, _, _, _, hc, _, _, _, _, _
+  | [], _, [], _, _, _, _, hc, _, _, _, _, _ | [], _, _ :: _ :: _, _, _, _, _, hc, _, _, _, _, _
+  | .Param _ _ :: _, [], _, _, _, _, _, hc, _, _, _, _, _
+  | .Param _ _ :: _, _, [], _, _, _, _, hc, _, _, _, _, _ => by simp [collPs] at hc
 end
 
 
