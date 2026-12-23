@@ -6,6 +6,7 @@ public import Inox.Reached.Theorem
 public import Inox.Reached.BodyInst2Sound
 public import Inox.AdtTypings.Sound
 public import Inox.Rules.Coverage.Subst
+public import Inox.Rules.Coverage.Units
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -130,7 +131,7 @@ def clausesOfIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
 /-- The facts that follow from `clausesOfIT`, including `entailedBy`, `guardedSubst`, `typedFn`
 over `(pathsI r).defs`, `plainSubst`, and the chains of clauses that make a literal true under a
 blocker (`Coverage.hornFact`), also with the definitions of the steps in place
-(`Coverage.hornSubst`). -/
+(`Coverage.hornSubst`), and unit propagation over true and false literals (`Coverage.unitFact`). -/
 def clausesIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (X : List SmtTerm) (t : Term) : Bool :=
   let C := clausesOfIT r Rf typed X
@@ -138,7 +139,8 @@ def clausesIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (guardedSubst r.fresh C r.baseLits t ||
       (typedFn r.fresh (pathsI r).defs r.baseLits (guardedSubst r.fresh C r.baseLits) t ||
         (plainSubst r.fresh C r.baseLits t ||
-          (Coverage.hornFact C (__eo_to_smt t) || Coverage.hornSubst r.fresh C t))))
+          (Coverage.hornFact C (__eo_to_smt t) || (Coverage.hornSubst r.fresh C t ||
+            Coverage.unitFact C (__eo_to_smt t))))))
 
 /-- The facts that the lemmas of the kinds cover in the intended model for arbitrary `Rf`, `typed`,
 and extra clauses `X`. -/
@@ -376,7 +378,7 @@ theorem holds_clausesIT (hty : LogosTyping) {Good : SmtModel → Prop} {r : Term
   intro M hM hsat
   have hK := kSound_baseLits hty hsat.1 fun u hu => hsat.2 u (hsub hu)
   simp only [clausesIT, Bool.or_eq_true] at ht
-  rcases ht with ht | ht | ht | ht | ht | ht
+  rcases ht with ht | ht | ht | ht | ht | ht | ht
   · exact Inox.entailedBy_sound hty (eqs := []) (by intro e he; simp at he) hsat.1 (hC M hM hsat)
       hK ht
   · exact guardedSubst_sound hty hsub hsat (hC M hM hsat) hK ht
@@ -387,6 +389,7 @@ theorem holds_clausesIT (hty : LogosTyping) {Good : SmtModel → Prop} {r : Term
   · exact plainSubst_sound hty hsub hsat (hC M hM hsat) hK ht
   · exact Coverage.hornFact_sound hty hsat.1 (hC M hM hsat) ht
   · exact Coverage.hornSubst_sound hty hsub hsat (hC M hM hsat) ht
+  · exact Coverage.unitFact_sound hty hsat.1 (hC M hM hsat) ht
 
 /-- The facts that the lemmas of the kinds cover in the intended model with the refinements `Rf`
 and the typings of the query (`coveredITX`), with the clauses `X` that hold in the
