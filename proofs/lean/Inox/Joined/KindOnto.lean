@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.ElemOfTy
+import Inox.Joined.TcvOfTyped
 
 /-!
 # The values of datatypes with fields of any type of elements
@@ -84,7 +85,7 @@ theorem kind_ofTy {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
     obtain ⟨tparams', _, _, hls', hlen⟩ := hA.srt s _ hd
     have hls1 : lookup_sort ss s = _ := hls'
     rw [hls] at hls1; cases hls1
-    obtain rfl := (Inox.Simplified.lookup_ctor_mem hlc).2
+    obtain rfl := (lookup_ctor_name hlc).symm
     obtain ⟨ks, hks, -⟩ := hA.fwd s _ hd c fields hlc
     rw [← ekOfs_kindInsts] at hks
     subst htps
@@ -123,6 +124,7 @@ theorem kind_ofTy {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
           (fun x hx => hsz x (.tail _ hx)) hvs hks)
     exact key fields vs _ ks rfl hsz hpv hks
 
+omit [FunTyping] [FunCodes] in
 /-- The constructor of the input and the fields that `KindsA` gives a construction of the kind of a
 datatype of `dom`. -/
 theorem kind_ctor {nm : Id → List Ty → Id} {cg : Ty → Option Id}
@@ -167,12 +169,14 @@ theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List
   | n + 1 => ⟨fun s Us hd hk E' w hs hw => by
     obtain ⟨c', tps, ws, c0, fields, s0, tparams, inv, eq, rfl, hlc', hls, -, hpv, -⟩ :=
       (Inox.Lowered.has_type_adt hO hTW).mp hw
-    obtain rfl := (Inox.Simplified.lookup_ctor_mem hlc').2
+    obtain rfl := (lookup_ctor_name hlc').symm
     obtain ⟨d, i, fs', hf⟩ := findCtor_of_lookupR Rf hlc'
     have hlc2 := lookup_ctor_ofR Rf hf
-    rw [show lookup_ctor _ c' = _ from hlc'] at hlc2; cases hlc2
+    rw [show lookup_ctor _ c' = _ from hlc'] at hlc2
+    simp only [Result.Ok.injEq, Constructor.Constructor.injEq, true_and] at hlc2
+    obtain ⟨hdn, rfl⟩ := hlc2
     obtain ⟨hon, hup⟩ := hdk s Us hd hk
-    obtain ⟨c, fs, hlc, hc⟩ := hon _ _ _ _ hf rfl
+    obtain ⟨c, fs, hlc, hc⟩ := hon _ _ _ _ hf hdn.symm
     obtain ⟨ks, hks, hkk⟩ := hA.fwd s Us hd c fs hlc
     obtain ⟨_, _, _, _, _, hek, hf', _, hfs, _⟩ := kind_ctor hA hDA hd hc hkk
     rw [hf] at hf'; cases hf'
@@ -184,7 +188,7 @@ theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List
         have := List.sizeOf_lt_of_mem hy
         simp only [Value.ADTV.sizeOf_spec] at hs
         omega) ht
-    exact ⟨.ADTV c (erase_all Us) xs, fun h => .adt (hx (hE _ _ _ _ hkk h)),
+    exact ⟨.ADTV c (erase_all Us) xs, fun h => .adt (hx (hE.2 _ _ _ _ hkk h)),
       vk_data.mpr (.mk hc hkk (vks_rels.mp hv))⟩, hwrap⟩
 
 end

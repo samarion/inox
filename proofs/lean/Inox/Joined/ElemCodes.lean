@@ -34,7 +34,7 @@ theorem vk_elK_codes (hE : ElCtors E K.kinds) {k : LK} (hk : elK E k = true) {v 
   case data s =>
     cases h with
     | mk hc hks hr =>
-      exact vk_data.mpr (.mk hc hks (rels_elK (fun _ _ _ hk h => h.2 hk) (hE _ _ _ _ hks hk) hr))
+      exact vk_data.mpr (.mk hc hks (rels_elK (fun _ _ _ hk h => h.2 hk) (hE.2 _ _ _ _ hks hk) hr))
   case tuple ks =>
     cases v <;> cases v' <;> try exact h.elim
     exact vks_rels.mpr (rels_elK (fun _ _ _ hk h => h.2 hk) hk h)

@@ -50,7 +50,7 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     (hK : ∀ c tps d tps' c', S.cmap c tps = some c' → S.cmap d tps' = some c' → c = d)
     (hDt : DataHas cd Cd S.cmap C CT (pCs Ps) (pSs Ps) τ τs M ds)
     (hns : fieldDataN ns D = true) {g : Id} {T : Ty} {k : LK} (hk : ekOf τ ds T = some k)
-    (hok : ekTyOk D τ τs M T = true) 
+    (hok : ekTyOk D τ τs M T = true)
     (hm : rightTy (ontoTy τs dk (fun _ => false) ky) T = true)
     (hn : fieldTyN ns (lowTy τs M T) = true)
     (hwf : ∀ E w, O.WF (.has_type P E w (lowTy τs M T))) (hcl : closedIn 100 [] T = true)

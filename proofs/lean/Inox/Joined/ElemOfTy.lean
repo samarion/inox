@@ -55,7 +55,7 @@ theorem ek_ofTyE (hO : O.Sound) (hTW : O.TypingWF P) {n : Nat} {Q : Env → Prop
         simp only [List.cons.sizeOf_spec] at hT
         exact .cons (ek_ofTyE hO hTW hQ hd m T E v (by omega) (hvs _ (.head _)) hE hv hk)
           (ih (by omega) (fun v h => hvs v (.tail _ h)) hks)
-    intro k hk
+    intro hk
     have hp : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true →
         O.resolve (env_types E) T = T → (∀ E', O.has_type P E v T = O.has_type P E' v T) →
         OfTy (pCs P) (pSs P) (O.resolve (env_types E) T) v := fun h1 h2 h3 => by
@@ -80,6 +80,7 @@ theorem ek_ofTyE (hO : O.Sound) (hTW : O.TypingWF P) {n : Nat} {Q : Env → Prop
         rw [hO.has_type P E _ _ (by wf_leaf), hO.has_type P E' _ _ (by wf_leaf)])
       · cases hk
     | TypeParameter a =>
+      obtain ⟨tys, vars⟩ := E
       rw [hO.resolve] at hk ⊢
       (rw [(hTW.so hO).has_type] at hv <;> try twf)
       dsimp only at hk hv ⊢
@@ -102,7 +103,7 @@ theorem ek_ofTyE (hO : O.Sound) (hTW : O.TypingWF P) {n : Nat} {Q : Env → Prop
         simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) hs hE ((has_type_ref hO hTW).mp hv).1 hk)
     | ADTType s args =>
       rw [hO.resolve] at hk ⊢
-      exact hd s args E k hE hk v hs hv
+      exact hd s args E _ hE hk v hs hv
     | TupleType Ts =>
       rw [hO.resolve] at hk ⊢
       obtain ⟨ks, hks, -⟩ := Option.map_eq_some_iff.mp hk
