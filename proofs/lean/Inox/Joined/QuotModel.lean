@@ -298,7 +298,8 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
       (chosenRep O R.program (fieldShapes R.program) (LinkRep E O R.program)))
     (hA : QuotientAssumption (LinkRep E O R.program) O R.program (fieldShapes R.program)
       (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final F I)
-    (hFc : ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e) (hFn : L.ψ = [] → ∀ v, ¬ F v)
+    (hFc : ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e) (hFn : ∀ ps b e, L.ψ = [] → R.codes (.Lambda ps b) = false →
+      ¬ F (.ClosureV ps b e))
     (hD : (∃ v, F v) → Decides O R.program) {N : Ty → Prop} (hN : FlatTys R.program N)
     (hNk : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ i ∈ ks,
       N (Inox.Lowered.kindTy L.srt (L.instTargs R) i))
@@ -378,8 +379,9 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
   let CT := linkCT O cd R L
   let G : Graph := baseGraph E O R L Q es F
   have hAps : (L.sig R).Applies Gs := applies_classGraph hFc fun ps b e h hF => by
-    simp only [Link.sig, hQL, Option.isNone_some, Bool.false_or, List.isEmpty_iff] at h
-    exact hFn h _ hF
+    simp only [Link.sig, hQL, Option.isNone_some, Bool.false_or, List.isEmpty_iff, Bool.and_eq_true,
+      Bool.not_eq_true'] at h
+    exact hFn ps b e h.1 h.2 hF
   have : G.Unfolds := inferInstanceAs (baseGraph E O R L Q es F).Unfolds
   simp only [quotLinkCheck, Bool.and_eq_true] at hq
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q0, q1⟩, q2⟩, q3⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, q11⟩, q12⟩, q13⟩ := hq

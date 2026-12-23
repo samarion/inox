@@ -81,6 +81,40 @@ theorem lamAt_code (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R
   subst hv'
   exact ⟨Ts, U, hT, hf, hcd⟩
 
+/-- No binding is kept of the variables that don't occur free in `e`. -/
+theorem trim_vars_closed {e : Expr} (h : ∀ y, occurs_free y e = false) :
+    ∀ (seen : List Id) (vs : List Binding), trim_vars e seen vs = []
+  | _, [] => by simp only [trim_vars]
+  | seen, .Binding y _ :: rest => by
+    simp only [trim_vars, h, Bool.false_eq_true, false_and, dite_false]
+    exact trim_vars_closed h _ rest
+
+omit [FunTyping] in
+/-- A lambda that such a link names by a code has no free variables. -/
+theorem lc_closed (h : lamsClosed R r L = true) {c : Id} {ps : List Param} {b : Expr} {g : Id}
+    (hg : L.lc.lookup c = some (ps, b, g)) : ∀ y, occurs_free y (.Lambda ps b) = false := by
+  obtain ⟨hlc, -, -, -⟩ := lamsClosed_spec h
+  obtain ⟨hc, hla, -⟩ := hlc _ (Inox.Lowered.mem_of_lookup hg)
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hwf⟩ := lcCheck_spec hc
+  rw [hla] at hwf
+  have hfree : ∀ y, occurs_free y (.Lambda ps b) = false := fun y => by
+    cases hy : occurs_free y (.Lambda ps b) with
+    | false => rfl
+    | true =>
+      have := free_lam_closedIn hwf.1 (z := y) (by
+        simp only [occurs_free, occurs_free_params, param_ids, mem_id, Bool.not_false, Bool.true_and,
+          Bool.false_or]
+        exact hy)
+      simp [Link.laCtx] at this
+  exact hfree
+
+omit [FunTyping] in
+/-- **The closures of a lambda that such a link names by a code capture nothing.** -/
+theorem capture_lc (h : lamsClosed R r L = true) {c : Id} {ps : List Param} {b : Expr} {g : Id}
+    (hg : L.lc.lookup c = some (ps, b, g)) (tys : List TypeBinding) (vs : List Binding) :
+    capture (.Env tys vs) (.Lambda ps b) = .Env tys [] := by
+  simp only [capture, trim_vars_closed (lc_closed h hg), sort_bindings]
+
 omit [FunTyping] in
 theorem codesAt_of_code {CT : DCodes} {C C' : Codes} (hC : C.code = C'.code) (g : Id) (j : Int) :
     codesAt CT g C j = codesAt CT g C' j := by

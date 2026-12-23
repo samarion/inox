@@ -231,20 +231,26 @@ def fnVarQ (R : InputRead) (L : Link) (p : Id × Ty) : Bool :=
   isFunArrow p.2 && (L.fk R p.2).isNone &&
     ((L.ψ.lookup p.1).isSome || (fnTyGraph (L.cg R) p.2).isNone)
 
-/-- The lambdas that the link names by codes are variables of the query, capture no variables and have no
-other names, and the link names no lambdas by closures or lifted functions. -/
+/-- The lambdas that the link names by codes are variables of the query, capture no variables, have no
+other names and are lambdas of the input that the query may name by codes (`InputRead.codes`), with
+dispatchers of the variables or that the certificate states, whose function values have their types.
+The link names no lambdas by closures or lifted functions. -/
 def lamsClosed (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   L.lc.all (fun p => lcCheck R r L p && ((L.la.lookup p.1).getD []).isEmpty &&
-    (coreVars r).any (·.1 == p.1)) && L.lr.isEmpty && L.lm.isEmpty && L.lf.isEmpty
+    (coreVars r).any (·.1 == p.1) && R.codes (.Lambda p.2.1 p.2.2.1) && L.clTyped R p.2.2.2 &&
+    (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).contains p.2.2.2) &&
+  L.lr.isEmpty && L.lm.isEmpty && L.lf.isEmpty
 
 theorem lamsClosed_spec {R : InputRead} {r : TermSteps} {L : Link} (h : lamsClosed R r L = true) :
     (∀ p ∈ L.lc, lcCheck R r L p = true ∧ (L.la.lookup p.1).getD [] = [] ∧
-      p.1 ∈ (coreVars r).map Prod.fst) ∧ L.lr = [] ∧ L.lm = [] ∧ L.lf = [] := by
-  simp only [lamsClosed, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff, List.any_eq_true,
-    beq_iff_eq] at h
+      p.1 ∈ (coreVars r).map Prod.fst ∧ R.codes (.Lambda p.2.1 p.2.2.1) = true ∧
+      L.clTyped R p.2.2.2 = true ∧ p.2.2.2 ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst) ∧
+    L.lr = [] ∧ L.lm = [] ∧ L.lf = [] := by
+  simp only [lamsClosed, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
   refine ⟨fun p hp => ?_, h.1.1.2, h.1.2, h.2⟩
-  obtain ⟨⟨h1, h2⟩, q, hq, he⟩ := h.1.1.1 p hp
-  exact ⟨h1, h2, List.mem_map.mpr ⟨q, hq, he⟩⟩
+  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h.1.1.1 p hp
+  obtain ⟨q, hq, he⟩ := List.any_eq_true.mp h3
+  exact ⟨h1, h2, List.mem_map.mpr ⟨q, hq, beq_iff_eq.mp he⟩, h4, h5, List.contains_iff_mem.mp h6⟩
 
 /-- `linkCheckWith` for a link that lowers no function value but variables, of an input whose variables
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. -/
@@ -1225,7 +1231,7 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
       intro p hp
       obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
       have hq : q ∈ L.lc := by simpa only [hlme, List.nil_append] using (List.mem_filter.mp hq).1
-      obtain ⟨-, hla, hcore⟩ := (lamsClosed_spec hlc).1 q hq
+      obtain ⟨-, hla, hcore, -⟩ := (lamsClosed_spec hlc).1 q hq
       obtain ⟨⟨ps, b, h⟩, hlk⟩ := Inox.Typing.lookup_of_mem' (c := q.1) (v := q.2) hq
       obtain ⟨hcq, hla', -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
       obtain ⟨gc, hG, hgc⟩ := hGc _ _ _ _ hlk
