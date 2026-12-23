@@ -164,9 +164,9 @@ theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
   have hu' := hu' hw
   have hc := (trV_canonD hD hu' hw (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hw)).mp he
   rw [canonD_retype] at hc
-  exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hu hv huk
+  exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hu hv ((vk_own codesT_plain).mp huk)
     (CT := linkCT O cd R L) (dt := (L.qfTy · = true))
-    (coded_of_argN hpl T hN tv hvk) (fun hd => noDflt_ok hd hnd) hc
+    (coded_of_argN hpl T hN tv ((vk_own codesT_plain).mp hvk)) (fun hd => noDflt_ok hd hnd) hc
 end
 
 end Inox.Joined

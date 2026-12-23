@@ -171,8 +171,10 @@ theorem fnK_csame (hCC : ClassCd O R.program cd)
   cases T <;> simp only [isArrow, Bool.false_eq_true] at ha
   · refine hF _ _ a b ?_ hs
     rw [← erase, erase_erase]
-  · refine hF _ _ a b ?_ hs
-    rw [← erase, erase_erase]
+  · next ps B =>
+    refine hF _ _ a b ?_ hs
+    have := erase_erase (.PiType ps B)
+    simpa only [erase] using this
 end
 
 end Inox.Joined
