@@ -179,9 +179,9 @@ theorem backHyps_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval noGraph O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -1412,6 +1412,18 @@ theorem strictL_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Progr
 
 end
 
+/-- `BackHyps.unint` and `BackHyps.unintT`, of an uninterpreted function at its type arguments. -/
+theorem BackHyps.unintA {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
+    {Cd : Vals} {CT : DCodes} (H : BackHyps G O Ps P S C Cd CT) {f c g : Id} {θ : List Ty}
+    (hu : S.UnintAt f θ c g) : ∀ ks k, S.apps g = some (ks, k) →
+    ∃ gc j, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+        ∃ gg, G g = some gg ∧ ∀ q, gg (.IntV j :: vs') = .Ok q →
+          ∃ n, unintEvalAt noGraph O Ps n f θ vs ≠ .OutOfFuel := by
+  rcases hu with ⟨rfl, hu⟩ | hu
+  · exact H.unint f c g hu
+  · exact H.unintT f θ c g hu
+
 set_option maxHeartbeats 1000000 in
 /-- Where a lowered expression has a value with the fuel `m` or less, the expression of the input
 halts. -/
@@ -1635,7 +1647,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     (
     obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' e' = .Ok w := by lowok
     exact ih Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
-  case unintRes f c g t ks k k' tpt tps' tpc es es2 e' hu hg ht ha h iha ih =>
+  case unintRes f c g t ks k k' tps θ tpt tps' tpc es es2 e' hu htt hte hg ht ha h iha ih =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv
     repeat' (split at hv <;> try cases hv)
@@ -1662,7 +1674,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     · next vs hvs => exact iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [peelK, peel, fevalA, hvs])
     · cases hv
     · cases hv
-  case unintRefTyp Γ f c g r t xs ks k0 tps' tpc tps2 tpc2 tpt es es' es2 ps' pred m hu hg hr ht
+  case unintRefTyp Γ f c g r t xs ks k0 tps θ tps' tpc tps2 tpc2 tpt es es' es2 ps' pred m hu htt hte hg hr hpq ht
       ha ha2 hp hgn hgl hgt iha iha2 _ =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel] at hv
@@ -1680,7 +1692,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
             split at hwl
             · next ws hws =>
               cases hwl
-              obtain ⟨gc, j, hgc, hgcj, hU⟩ := H.unint f c g hu ks k0 hg
+              obtain ⟨gc, j, hgc, hgcj, hU⟩ := H.unintA hu ks k0 hg
               rw [fcallA] at hv
               split at hv
               · cases hv
@@ -1700,8 +1712,8 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
               rw [hgg] at hv
               obtain ⟨n, hn⟩ := hq v' hv
               refine ⟨max Na n, ?_⟩
-              rw [feval_unint hO (hvs (max Na n) (by omega)), ← unintEval_at]
-              exact unintAt_ne (n := n) (M := max Na n) hO (by omega) (by rw [unintEval_at]; exact hn)
+              rw [feval_unintAt (by rw [tysAt_resolve hO hTy htt, hte]) (hvs (max Na n) (by omega))]
+              exact unintAt_ne (n := n) (M := max Na n) hO (by omega) hn
             · cases hwl
             · cases hwl
           · cases hwl
@@ -1711,7 +1723,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
       · cases hv
     · cases hv
     · cases hv
-  case unintTyp f c g t k0 tpt tpc es e' hu ht h ih =>
+  case unintTyp f c g t k0 tps θ tpt tpc es e' hu htt hte ht h ih =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv
     repeat' (split at hv <;> try cases hv)
@@ -3356,9 +3368,14 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     simp only [trim_vars, sort_bindings]
     rw [hN1 _ (by omega)]
     exact hr1
-  case unintRef f c g r xs ks k0 tps' tpc es es' pred p' m hu hg hr ha hp hnp hug iha =>
+  case unintRef f c g r xs ks k0 tps θ tps' tpc es es' pred p' m
+      hu htt hte hg hr hpq ha hp hnp hug iha =>
     exact absurd hnp (by simp [LSig.at, hSP])
-  case unintRefGuard f c g r xs ks k0 tps' tpc es es' pred p' m ts hu hg hr ha hp hnp hug iha =>
+  case unintRefGuard f c g r xs ks k0 tps θ tps' tpc es es' pred p' m ts
+      hu htt hte hg hr hpq ha hp hnp hug iha =>
+    exact absurd hnp (by simp [LSig.at, hSP])
+  case unintRefProp f c g r xs ks k0 tps θ tps' tpc es es' pred p' m
+      hu htt hte hg hr hpq ha hp hnp iha =>
     exact absurd hnp (by simp [LSig.at, hSP])
   case app f f' g ks k0 tps' es es' hf hg ha ihf iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
@@ -4360,9 +4377,10 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
         (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ (hvx _) rfl n0 B I
         hI, hR1]
       cases r1 <;> noOOF
-  case unintRefLet f c g r r' xs ys ks k0 tps' tpc es es' pred p' m hu hg hr ha hy hl hfr hp hug iha =>
+  case unintRefLet f c g r r' xs ys ks k0 tps θ tps' tpc es es' pred p' m
+      hu htt hte hg hr hpq ha hy hl hfr hp hug iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    obtain ⟨gc, j, hgc, hgcj, hU⟩ := H.unint f c g hu ks k0 hg
+    obtain ⟨gc, j, hgc, hgcj, hU⟩ := H.unintA hu ks k0 hg
     cases env' with
     | Env tys' l' =>
     simp only [List.nodup_cons] at hy
@@ -4401,18 +4419,18 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
           rw [fcallA, dite_eq_right_of_eq_false (eq_false hfu), hgg] at hq
           obtain ⟨n, hn⟩ := hq' q hq
           refine ⟨max Na n, ?_⟩
-          rw [feval_unint hO (hvs (max Na n) (by omega)), ← unintEval_at]
-          exact unintAt_ne (n := n) (M := max Na n) hO (by omega)
-            (by rw [unintEval_at]; exact hn)
+          rw [feval_unintAt (by rw [tysAt_resolve hO hTy htt, hte]) (hvs (max Na n) (by omega))]
+          exact unintAt_ne (n := n) (M := max Na n) hO (by omega) hn
         · cases hwl
         · cases hwl
       · cases hq
       · cases hq
     · cases hv
     · cases hv
-  case unintRefGuardLet f c g r r' xs ys ks k0 tps' tpc es es' pred p' m ts hu hg hr ha hy hl hfr hp hug iha =>
+  case unintRefPropLet f c g r r' xs ys ks k0 tps θ tps' tpc es es' pred p' m
+      hu htt hte hg hr hpq ha hy hl hfr hp iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    obtain ⟨gc, j, hgc, hgcj, hU⟩ := H.unint f c g hu ks k0 hg
+    obtain ⟨gc, j, hgc, hgcj, hU⟩ := H.unintA hu ks k0 hg
     cases env' with
     | Env tys' l' =>
     simp only [List.nodup_cons] at hy
@@ -4451,9 +4469,58 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
           rw [fcallA, dite_eq_right_of_eq_false (eq_false hfu), hgg] at hq
           obtain ⟨n, hn⟩ := hq' q hq
           refine ⟨max Na n, ?_⟩
-          rw [feval_unint hO (hvs (max Na n) (by omega)), ← unintEval_at]
-          exact unintAt_ne (n := n) (M := max Na n) hO (by omega)
-            (by rw [unintEval_at]; exact hn)
+          rw [feval_unintAt (by rw [tysAt_resolve hO hTy htt, hte]) (hvs (max Na n) (by omega))]
+          exact unintAt_ne (n := n) (M := max Na n) hO (by omega) hn
+        · cases hwl
+        · cases hwl
+      · cases hq
+      · cases hq
+    · cases hv
+    · cases hv
+  case unintRefGuardLet f c g r r' xs ys ks k0 tps θ tps' tpc es es' pred p' m ts
+      hu htt hte hg hr hpq ha hy hl hfr hp hug iha =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨gc, j, hgc, hgcj, hU⟩ := H.unintA hu ks k0 hg
+    cases env' with
+    | Env tys' l' =>
+    simp only [List.nodup_cons] at hy
+    simp only [peelK] at hv
+    rw [peel_lets (by simp only [peel])] at hv
+    cases hes : feval_listA Al G O P fuel (.Env tys' l') es' with
+    | Stuck => rw [lets_stuckA hLoc hfr hl hes] at hv; cases hv
+    | OutOfFuel => rw [lets_oofA hLoc hfr hl hes] at hv; cases hv
+    | Ok ws =>
+    rw [lets_okA hLoc hfr hl hes] at hv
+    have hln := list_length hes
+    have hlk := letEnv_lookups (l := l') (vs := ws) hy.2 (by omega)
+    simp only [fevalA, feval_listA,
+      vars_eval (A := Al) (G := G) (O := O) (P := P) (n := fuel) (tys := tys') hlk] at hv
+    by_cases hfu : fuel ≤ 0
+    · rw [fcallA, dite_eq_left_of_eq_true (eq_true hfu)] at hv
+      simp at hv
+    have ec : ∀ tenv, fcallA Al G O P fuel c tpc tenv [] = gc [] := by
+      intro tenv; rw [fcallA, dite_eq_right_of_eq_false (eq_false hfu), hgc]
+    simp only [ec] at hv
+    split at hv
+    · next q hq =>
+      split at hq
+      · next wl hwl =>
+        split at hwl
+        · next w0 hw0 =>
+          cases hwl
+          rw [hgcj] at hw0
+          cases hw0
+          have hT : fevalA Al G O P fuel (.Env tys' l') (.Tuple es') = .Ok (.TupleV ws) := by
+            simp only [fevalA, hes]
+          obtain ⟨Na, hsa | ⟨vs, hvs, hHas, hvrs⟩⟩ := args_backA H hAl ha hΓ hTy
+            (iha Bf env _ hΓ hTy fuel hfn _ hT) hes
+          · exact ⟨Na, by simp [fevalA, hsa Na (Int.le_refl _)]⟩
+          obtain ⟨gg, hgg, hq'⟩ := hU vs ws hHas hvrs
+          rw [fcallA, dite_eq_right_of_eq_false (eq_false hfu), hgg] at hq
+          obtain ⟨n, hn⟩ := hq' q hq
+          refine ⟨max Na n, ?_⟩
+          rw [feval_unintAt (by rw [tysAt_resolve hO hTy htt, hte]) (hvs (max Na n) (by omega))]
+          exact unintAt_ne (n := n) (M := max Na n) hO (by omega) hn
         · cases hwl
         · cases hwl
       · cases hq

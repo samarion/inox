@@ -766,14 +766,21 @@ partial def domainTypings (e : Sexp) : Sexp :=
   | .expr items => .expr (items.map domainTypings)
   | other => other
 
-/-- `e` without the assumptions whose conditions have a marker or are `true`, outside of the
-bodies of lambdas, `(assume c b)` being `b`. The value of `e`, where it has one, is that of the
+/-- `e` without the conjuncts of the conditions of its assumptions that have a marker, and without the
+assumptions whose conditions then have one or are `true`, outside of the bodies of lambdas,
+`(assume c b)` being `b`: the assumption of the refined result of an uninterpreted function keeps
+the refinement without the typing of the result. The value of `e`, where it has one, is that of the
 result: a quantifier whose instances have values has the value of the quantifier of their
 results. -/
 partial def unassume (e : Sexp) : Sexp :=
   match e with
   | .expr [.atom "assume", c, b] =>
-    let c := unassume c
+    let c := match unassume c with
+      | .expr (.atom "and" :: cs) => match cs.filter (!t.hasMarker ·) with
+        | [] => tt
+        | [c] => c
+        | kept => .expr (.atom "and" :: kept)
+      | c => c
     if t.hasMarker c || c == tt then unassume b else .expr [.atom "assume", c, unassume b]
   | .expr (.atom q :: rest) =>
     if q == "lambda" then e

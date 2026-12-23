@@ -139,7 +139,7 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
     simp only [Link.sig] at hu
     split at hu
     · next h0 hn =>
-      obtain ⟨rfl, hθ⟩ := fkey_spec hn
+      obtain ⟨rfl, hθ⟩ := ukey_spec hn
       split at hu
       · next c0 g0 hc0 hg0 =>
         simp only [Option.some.injEq, Prod.mk.injEq] at hu
@@ -151,7 +151,7 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
         obtain ⟨gg, hgg, hq⟩ := hH vs vs' hHas hvks
         refine ⟨gg, hgg, fun q hq' => ?_⟩
         obtain ⟨n, hn⟩ := hq q hq'
-        rw [hθ, Option.getD_some] at hn
+        rw [show (L.θs.lookup h0).getD [] = θ from hθ] at hn
         exact ⟨n, hn⟩
       · cases hu
     · cases hu

@@ -2854,16 +2854,11 @@ def paramTys : Ty → List Ty
   | .PiType ps _ => param_types ps
   | _ => []
 
-/-- The type `T` of function values where the type parameters of `σ` are their types. -/
-def tyAt (σ : List (Id × Ty)) : Ty → Ty
-  | .FunctionType Ts U =>
-    .FunctionType (Inox.Simplified.substTys σ Ts) (Inox.Simplified.substTy σ U)
-  | .PiType ps U => .PiType (Inox.Simplified.substParams σ ps) (Inox.Simplified.substTy σ U)
-  | T => Inox.Simplified.substTy σ T
+/-- The type `T` where the type parameters of `σ` are their types, in the predicates of its
+refinements too, such as in the types that their quantifiers range over. -/
+def tyAt (σ : List (Id × Ty)) (T : Ty) : Ty := Inox.TypeSubst.dsubst (fun a => σ.lookup a) T
 
-theorem tyAt_nil (T : Ty) : tyAt [] T = T := by
-  cases T <;> simp [tyAt, Inox.Simplified.substTy_nil, Inox.Simplified.substTys_nil,
-    Inox.Simplified.substParams_nil]
+theorem tyAt_nil (T : Ty) : tyAt [] T = T := Inox.TypeSubst.dsubst_noS T
 
 /-- The result `r` of a function value of the type `T` at the arguments `xs` is of the type of its
 result, refinements included, where the parameters of a dependent type are bound to the arguments. -/
@@ -5492,8 +5487,20 @@ def encodedInput (certificate : Sexp) : Sexp :=
     let sdefs := sectionOf certificate "source-definitions"
     let ssyms := (sectionOf certificate "source-symbols").filter fun
       | .expr (_ :: .atom k :: _) =>
-        k == "sort" || k == "constructor" || k == "selector" || k == "function" || k == "tester"
+        k == "sort" || k == "constructor" || k == "selector" || k == "function" || k == "tester" ||
+          k == "uninterpreted"
       | _ => false
+    -- the type parameters of the definitions, which the input binds without a symbol
+    let names (l : List Sexp) : List String := l.filterMap fun | .atom a => some a | _ => none
+    let bound : List String := sdefs.flatMap fun
+      | .expr (_ :: .expr (.atom "par" :: .expr tps :: _) :: _) => names tps
+      | .expr [.atom "declare-datatypes", _, .expr ds] => ds.flatMap fun
+        | .expr (.atom "par" :: .expr tps :: _) => names tps
+        | _ => []
+      | _ => []
+    let ssyms := ssyms.filter fun
+      | .expr (.atom a :: .atom "sort" :: _) => !bound.contains a
+      | _ => true
     -- the bodies of the functions as the encoders make them, before their simplifications
     let bodies : List (String × Sexp) := (sectionOf certificate "input").filterMap fun
       | .expr [.atom "function", .expr (.expr [.atom "as", .atom f, _] :: _), .expr [.atom "encoded", e]]

@@ -1803,10 +1803,10 @@ structure Ctx where
   params : List String
 
 /-- The kinds of the elements of the sets and of the keys and the values of the maps that are
-read: those of `setKind`, and values of datatypes, which the checks of the encoding don't take
-(`setKind`) but the link does. -/
+read: those of `setKind`, and values of datatypes and of the type parameters of a function with
+several of them, which the checks of the encoding don't take (`setKind`) but the link does. -/
 def elemKind : Kind → Bool
-  | .adt _ => true
+  | .adt _ | .param _ => true
   | k => setKind k
 
 /-- The type of a floating-point sort, `(_ FloatingPoint e s)` or one of its abbreviations, or of
