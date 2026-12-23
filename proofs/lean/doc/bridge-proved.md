@@ -634,7 +634,8 @@ calls it on 0 and 1, which `Total` leaves out. Like `sourceCheck`,
 script and of the input, of the link and of the theorem, and `Inox.Certify.certify_sound`
 ([`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean)) says that where it holds, the input that
 `readInput` reads has no solution, given the soundness of Logos and an oracle of the semantics only.
-`certify_sound_intended` says it for the oracle of the semantics, `Oracle.intended`, and
+`certify_sound_intended` says it for the oracle of the semantics that
+admits the closures of the lambdas that a program comes to, `Oracle.listing`, and
 `certify_sound_closed` ([`Inox/Closed.lean`](../Inox/Closed.lean)) without the hypotheses on Logos.
 `certify_sound_sem`, `certify_sound_intended_sem` and `certify_sound_closed_sem` conclude about
 `DecidedSolution`. Inputs that assume a proposition (`PropAssume`) are covered like the others, as

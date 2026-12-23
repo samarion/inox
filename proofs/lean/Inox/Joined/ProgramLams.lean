@@ -297,4 +297,28 @@ theorem mem_lamEntries {P : Program} {ps : List Param} {b : Expr} {ctx : List Pa
   · rintro ⟨Δ, rfl, h⟩
     exact List.mem_map.2 ⟨_, h, rfl⟩
 
+/-- The oracle that the theorems about answers are of: it answers as the semantics defines, and admits
+the closures of the lambdas that evaluating the bodies of a program comes to, besides those of pure
+lambdas. -/
+noncomputable def _root_.Inox.Semantics.Oracle.listing : Oracle :=
+  admitting (fun _ _ _ => true) lamEntries
+
+section Listing
+open Oracle
+
+theorem equivClosed_all : EquivClosed fun _ _ _ => true := fun _ _ _ _ _ => rfl
+
+theorem _root_.Inox.Semantics.Oracle.listing_sound : listing.Sound := admitting_sound equivClosed_all
+
+theorem _root_.Inox.Semantics.Oracle.listing_respects : listing.Respects :=
+  admitting_respects equivClosed_all
+
+theorem _root_.Inox.Semantics.Oracle.listing_extCoherent : listing.ExtCoherent :=
+  admitting_extCoherent equivClosed_all
+
+theorem _root_.Inox.Semantics.Oracle.listing_typingWF (P : Program) : listing.TypingWF P :=
+  admitting_typingWF equivClosed_all fun _ _ => rfl
+
+end Listing
+
 end Inox.Joined

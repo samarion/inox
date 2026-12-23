@@ -1,5 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Certify.Check
+import Inox.Joined.CollDistinct
+import Inox.Joined.KeptAdmitted
 import Inox.Joined.Semantic
 import Inox.LamExt
 import Inox.LamSetMemSound
@@ -318,34 +320,35 @@ theorem certify_sound_sem {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
   fun is hit hfit =>
     no_decided_solution hO (hTW R.program) (certify_sound sound hty hO hEC hRsp hTW hKA h hR is hit hfit)
 
+/-- `KeepsAdmitted`, of the oracle of the semantics. -/
+theorem listing_keeps {P : Program}
+    (hE : ∀ P, GenericBodies P → closedTC P = true → EvalAdmits (.admitted Oracle.listing P) P)
+    (hG : GenericBodies P) (hcl : closedTC P = true) : KeepsAdmitted Oracle.listing P :=
+  keepsAdmitted_of_typingWF Oracle.listing_sound (Oracle.listing_typingWF P)
+    (collsOk_admitted Oracle.listing_sound) (hE P hG hcl)
+
 /-- `certify_sound` for the oracle of the semantics: its only hypotheses are on Logos. -/
 theorem certify_sound_intended (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     -- TEMP: from the lambdas of the oracle
-    (hKA : ∀ P, GenericBodies P → closedTC P = true → KeepsAdmitted Oracle.intended.extVariant P)
+    (hE : ∀ P, GenericBodies P → closedTC P = true → EvalAdmits (.admitted Oracle.listing P) P)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended.extVariant { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.listing { R with interps := is } →
       InputRead.SigsFit { R with interps := is } →
-      ∀ vs, ¬ InputSolution Oracle.intended.extVariant { R with interps := is } vs :=
-  certify_sound sound hty
-    (Oracle.extVariant_sound Oracle.intended_sound (Oracle.intended_typingWF R.program))
-    (Oracle.extVariant_extCoherent (Oracle.intended_typingWF R.program))
-    (Oracle.extVariant_respects Oracle.intended_respects)
-    (fun P => Oracle.extVariant_typingWF (Oracle.intended_typingWF P)) hKA h hR
+      ∀ vs, ¬ InputSolution Oracle.listing { R with interps := is } vs :=
+  certify_sound sound hty Oracle.listing_sound Oracle.listing_extCoherent Oracle.listing_respects
+    Oracle.listing_typingWF (fun _ => listing_keeps hE) h hR
 
 /-- `certify_sound_sem` for the oracle of the semantics: its only hypotheses are on Logos. -/
 theorem certify_sound_intended_sem (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     -- TEMP: from the lambdas of the oracle
-    (hKA : ∀ P, GenericBodies P → closedTC P = true → KeepsAdmitted Oracle.intended.extVariant P)
+    (hE : ∀ P, GenericBodies P → closedTC P = true → EvalAdmits (.admitted Oracle.listing P) P)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended.extVariant { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.listing { R with interps := is } →
       InputRead.SigsFit { R with interps := is } →
-      ∀ vs, ¬ DecidedSolution Oracle.intended.extVariant { R with interps := is } vs :=
-  certify_sound_sem sound hty
-    (Oracle.extVariant_sound Oracle.intended_sound (Oracle.intended_typingWF R.program))
-    (Oracle.extVariant_extCoherent (Oracle.intended_typingWF R.program))
-    (Oracle.extVariant_respects Oracle.intended_respects)
-    (fun P => Oracle.extVariant_typingWF (Oracle.intended_typingWF P)) hKA h hR
+      ∀ vs, ¬ DecidedSolution Oracle.listing { R with interps := is } vs :=
+  certify_sound_sem sound hty Oracle.listing_sound Oracle.listing_extCoherent Oracle.listing_respects
+    Oracle.listing_typingWF (fun _ => listing_keeps hE) h hR
 
 end Inox.Certify
