@@ -4612,7 +4612,7 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
         cases he
         rw [hc] at hc'
         cases hc'
-        obtain ⟨⟨sel, T0⟩, -, hp⟩ := List.any_eq_true.mp h
+        obtain ⟨⟨sel, T0⟩, -, hp⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp h).2
         simp only at hp
         split at hp
         · next U hT' =>
@@ -15704,7 +15704,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs') m q' := by
       intro q' h
       obtain ⟨q, hqR, h⟩ := List.any_eq_true.mp h
-      obtain ⟨f0, hf0⟩ := queryProps_holds hO hsol q hqR
+      obtain ⟨f0, hf0⟩ := queryProps_holds hO hsol hFin q hqR
       exact hPlowT f0 q q' (Bool.and_eq_true_iff.mp h).2 hf0
     have hTdef : ∀ q', truthDefOk R r L q' = true → ∃ N : Int, ∀ m, N ≤ m →
         PHe (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) (sigsR r)
@@ -15727,7 +15727,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         · obtain ⟨e0, he0, hee⟩ := List.any_eq_true.mp hdet
           obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hee
           obtain ⟨q, hq, hd⟩ := List.mem_flatMap.mp he0
-          obtain ⟨f0, hf0⟩ := queryProps_holds hO hsol q hq
+          obtain ⟨f0, hf0⟩ := queryProps_holds hO hsol hFin q hq
           obtain ⟨c, hc⟩ := dets_spec hO Inox.FLocal.asmC_local 1000 (some true) q true
             (fun c hc => by cases hc; rfl) hf0 e hd
           refine ⟨c, ?_, .inl ⟨f0, hc⟩⟩

@@ -5979,14 +5979,37 @@ def partGuard (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
     | _ => false
   | _, _ => false
 
+/-- The number of fields that the path `es` selects, one of another. -/
+def fieldSels : Expr → Nat
+  | .ADTSelector a _ => fieldSels a + 1
+  | .TupleSelect a _ => fieldSels a
+  | _ => 0
+
+/-- A bound of the number of fields that an expression in `e` selects one of another, `n` deep: 1000
+for the expressions that bind variables. -/
+def fieldDepth : Nat → Expr → Nat
+  | 0, _ => 1000
+  | n + 1, e =>
+    let all (es : List Expr) : Nat := es.foldl (fun m a => max m (fieldDepth n a)) 0
+    match e with
+    | .ADTSelector a _ => fieldDepth n a + 1
+    | .Variable _ | .BooleanLiteral _ | .IntegerLiteral _ => 0
+    | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es => all es
+    | .Application f es => all (f :: es)
+    | e => match Inox.Halts.subs e with
+      | some es => all es
+      | none => 1000
+
 /-- The assumption `a` of the query holds where the value of the expression `es` of the input is
 of the type `T`, and a construction of the constructor and of the fields of `κ` where there is
 one: `a` is the typing of `T` unfolded, to any depth. It is a typing of `leafTypingOk`, a
 conjunction of such assumptions, or one of the typing of the type that `T` refines, of a component
 where `T` is a tuple type, and, where `T` is a datatype, it is one for each constructor of the
 datatype: the branch that is taken where the value is of this constructor (`testAt`), or the
-typing of a field, at the type arguments of `T` (`fieldTyAt`). Where `T` is a type of sets or maps
-and `es` the path of a definition of `ps`, it is one unfolded at its parts (`partGuard`). -/
+typing of a field, at the type arguments of `T` (`fieldTyAt`). Fields are only tried down to the
+depth at which `a` selects them (`fieldDepth`): the paths into a recursive datatype are exponentially
+many. Where `T` is a type of sets or maps and `es` the path of a definition of `ps`, it is one
+unfolded at its parts (`partGuard`). -/
 def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     Nat → Expr → Ty → Option (Id × List Param) → Expr → Bool
   | 0, _, _, _, _ => false
@@ -6008,7 +6031,7 @@ def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps
         | none => false
       | .ADTType s _, none => R.ctors.all fun
         | .Constructor cI s' fs => s' != s || unfTypingOk R L Γ ps n es T (some (cI, fs)) a
-      | .ADTType s tps, some (_, fs) => fs.any fun
+      | .ADTType s tps, some (_, fs) => decide (fieldSels es ≤ fieldDepth 1000 a) && fs.any fun
         | .Param sel _ => match (fieldTy fs sel).bind (fieldTyAt (plainOk R) (sortSub R.sorts s tps)) with
           | some U => unfTypingOk R L Γ ps n (.ADTSelector es sel) U none a
           | none => false

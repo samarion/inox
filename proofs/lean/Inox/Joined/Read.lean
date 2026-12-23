@@ -4251,17 +4251,6 @@ def InputRead.propValue (R : InputRead) (v : Expr) : Bool :=
 def InputRead.inlineLets (R : InputRead) (q : Expr) : Expr :=
   Inox.PropLets.inlineProps R.propValue 1000 q
 
-/-- The constraints with the propositions that their lets name in the places of the names. -/
-def InputRead.queryProps (R : InputRead) : List Expr := R.query.map R.inlineLets
-
-theorem queryProps_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Program} {env : Env}
-    (h : ∀ q ∈ R.query, ∃ n, ftruth noGraph O P n env q = .Ok true) :
-    ∀ q ∈ R.queryProps, ∃ n, ftruth noGraph O P n env q = .Ok true := by
-  intro q hq
-  obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hq
-  obtain ⟨n, hn⟩ := h q0 hq0
-  exact ⟨n, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 q0 env true hn⟩
-
 /-- The variables of the input whose values are of type-checked closures, with their types: the
 steps inside of the arguments of calls know these. -/
 def InputRead.ctx (R : InputRead) : List (Id × Ty) :=
@@ -4283,6 +4272,29 @@ def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
 
 /-- The constraints after their simplifications. -/
 def InputRead.final (R : InputRead) : List Expr := R.query.map R.finalOf
+
+/-- The constraints with the propositions that their lets name in the places of the names, before
+their simplifications and after them. -/
+def InputRead.queryProps (R : InputRead) : List Expr := R.query.flatMap fun q =>
+  if exprEq 1000 (R.inlineLets q) (R.finalOf q) then [R.inlineLets q]
+  else [R.inlineLets q, R.finalOf q]
+
+/-- The propositions of `queryProps` hold where the constraints do, before their simplifications
+and after them. -/
+theorem queryProps_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Program} {env : Env}
+    (h : ∀ q ∈ R.query, ∃ n, ftruth noGraph O P n env q = .Ok true)
+    (hf : ∀ q ∈ R.final, ∃ n, ftruth noGraph O P n env q = .Ok true) :
+    ∀ q ∈ R.queryProps, ∃ n, ftruth noGraph O P n env q = .Ok true := by
+  intro q hq
+  obtain ⟨q0, hq0, hq⟩ := List.mem_flatMap.mp hq
+  have h0 : ∃ n, ftruth noGraph O P n env (R.inlineLets q0) = .Ok true := by
+    obtain ⟨n, hn⟩ := h q0 hq0
+    exact ⟨n, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 q0 env true hn⟩
+  split at hq
+  · rw [List.mem_singleton.mp hq]; exact h0
+  · rcases List.mem_cons.mp hq with rfl | hq
+    · exact h0
+    · rw [List.mem_singleton.mp hq]; exact hf _ (List.mem_map_of_mem hq0)
 
 theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (hTW : O.TypingWF R.program) (q : Expr) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.finalOf q) := by
