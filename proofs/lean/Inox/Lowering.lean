@@ -30,6 +30,10 @@ where `v` is a term of its sort that Logos reads, in place of the Scala checker'
 the terms of a source are read by Logos. That is `false` or `0`, and at any other sort a constant
 that stands for no more than some value of that sort (`errorName`), which the checker declares.
 
+An uninterpreted function of the input that the session has no symbol of, such as a predicate
+that only refinements call, is a variable of the script, which the lowering witness names
+(`interpretedCalls`): a call of it is the application of that variable.
+
 A lambda, which a source has under a quantifier whose instances name it by a symbol of theirs,
 is lowered to the lambda of its parameters, of the lowered sorts, and of its lowered body. Only the
 meaning of the literal of the quantifier mentions it, which the checker doesn't read.
@@ -194,6 +198,9 @@ structure Tables where
   declared : Std.HashSet String
   /-- the session's functions of their own, which `((as @ S) f ts)` applies directly -/
   predicates : Std.HashSet String
+  /-- the uninterpreted functions of the input that the session calls as a variable of function
+  type, with the function of the script that applies it and that variable (`interpretedCalls`) -/
+  interpreted : Std.HashMap String (Sexp × Sexp) := {}
   /-- the equality functions of the datatypes of the sources: `(datatype-equality S f)` -/
   equalities : Std.HashSet String := {}
   /-- the typing functions of the datatype types with refined type arguments whose datatype has
@@ -242,9 +249,22 @@ def definitionsOf (d : Sexp) : Lower (List (String × Definition)) := do
     else pure []
   | _ => pure []
 
+/-- The pairs `(interpretations (u v) ..)` and `(dispatchers (u d) ..)` of the lowering witness:
+each uninterpreted function `u` of the input whose calls are the applications `(d v x ..)` of the
+variable `v` of the script. -/
+def interpretedCalls (lowering : List Sexp) : List (String × Sexp × Sexp) :=
+  let pairs (k : String) : List (String × Sexp) := lowering.flatMap fun
+    | .expr (.atom k' :: ps) => if k' != k then [] else ps.filterMap fun
+      | .expr [.atom u, v] => some (u, v)
+      | _ => none
+    | _ => []
+  let dispatchers := pairs "dispatchers"
+  (pairs "interpretations").filterMap fun (u, v) => (dispatchers.lookup u).map (u, ·, v)
+
 /-- The tables of a certificate: its `script` (with that of its templates), its session's
 `solverSymbols`, and its source `declarations` (the `source-definitions`) and `sourceSymbols`. -/
-def Tables.make (script solverSymbols declarations sourceSymbols : List Sexp) : Lower Tables := do
+def Tables.make (script solverSymbols declarations sourceSymbols lowering : List Sexp) :
+    Lower Tables := do
   let session ← solverSymbols.mapM entry
   let sources ← sourceSymbols.mapM entry
   let mut definitions : Std.HashMap String Definition := {}
@@ -263,6 +283,7 @@ def Tables.make (script solverSymbols declarations sourceSymbols : List Sexp) : 
     sessionNames := Std.HashMap.ofList (session.map fun e => (e.name, e)),
     sources := Std.HashMap.ofList (sources.map fun e => (e.name, e)),
     definitions,
+    interpreted := Std.HashMap.ofList (interpretedCalls lowering),
     declared := Std.HashSet.ofList declared,
     predicates := Std.HashSet.ofList predicates,
     equalities := Std.HashSet.ofList (declarations.filterMap fun d => match d with
@@ -512,6 +533,15 @@ def symbol (head : Sexp) (key : Option Sexp) : Lower Sexp :=
 
 def applied (head : Sexp) (args : List Sexp) : Sexp := if args.isEmpty then head else .expr (head :: args)
 
+/-- The call of the head `head` of the sources, of the name `u`, on the lowered arguments
+`args`: that of the session's symbol, or, of an uninterpreted function that the session only
+calls as a variable of the script, the application of that variable (`interpretedCalls`). -/
+def call (head : Sexp) (u : String) (key : Option Sexp) (args : List Sexp) : Lower Sexp :=
+  match t.symbol head key, t.interpreted[u]? with
+  | .ok f, _ => pure (applied f args)
+  | .error _, some (d, v) => pure (applied d (v :: args))
+  | .error why, none => refuse why
+
 def cannot {α : Type} (e : Sexp) : Lower α := refuse s!"{text e} can't be lowered"
 
 /-- The lowering of the term `e`, whose bound variables are `bound`. -/
@@ -553,7 +583,7 @@ partial def lower (bound : Std.HashSet String) (e : Sexp) : Lower Sexp := do
             return applied (app "as" [head, k]) (← args.mapM (lower bound))
           let d ← t.unique s!"application of sort {text sort}" fun s => s.kind == "application" && s.sort == some sort
           return .expr (d :: (← args.mapM (lower bound)))
-        pure (applied (← t.symbol head (some (erase k))) (← args.mapM (lower bound)))
+        t.call head m (some (erase k)) (← args.mapM (lower bound))
       | _, _ => pure (applied (← t.symbol head (some (erase k))) (← args.mapM (lower bound)))
     | none => unkeyed bound e
 where
@@ -635,8 +665,12 @@ where
         if (op == "assume" && args.length == 2) || same.contains op then do pure (app op (← args.mapM (lower bound)))
         -- the call of a typing function (`typingFnName`), which the checker declares
         else if op.startsWith "typing." then do pure (app op (← args.mapM (lower bound)))
-        else pure (applied (← t.symbol (.atom op) none) (← args.mapM (lower bound)))
-    | .expr (head :: args) => pure (applied (← t.symbol head none) (← args.mapM (lower bound)))
+        else do t.call (.atom op) op none (← args.mapM (lower bound))
+    | .expr (head :: args) => do
+      let args ← args.mapM (lower bound)
+      match head with
+      | .expr [.atom "as", .atom u, _] => t.call head u none args
+      | _ => pure (applied (← t.symbol head none) args)
     | other => cannot other
 
 /-- The term `e` where each outermost subterm that `table` names is its name, and the subterms named. -/
