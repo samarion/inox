@@ -1870,9 +1870,6 @@ theorem typedAppsX_interps [ByResults] (R : InputRead) (is : List Interpretation
   simp only [linkPredEval_interps, appFails_interps]
   rfl
 
-theorem appCall_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    appCall { R with interps := is } r L = appCall R r L := rfl
-
 /-- The calls of `J` that `appTermsOf` reads have values where the guards of `J` hold. -/
 theorem appTermsOf_ok [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     {M : SmtModel} {J : List (SmtTerm × SmtTerm)} (hty : LogosTyping) (hw : model_wf M)

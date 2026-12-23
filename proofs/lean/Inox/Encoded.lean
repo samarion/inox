@@ -795,37 +795,6 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   sortsP : SortsIn S.sorts S.invs P
   partialP : partialFns Ps = partialFns P
 
-theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : ElemTy O P T0) (v : Value) :
-    O.WF (.has_type P (.Env [] []) v T0) := by
-  have h := hs.simple
-  cases T0 with
-  | ADTType s args =>
-    cases args with
-    | nil => exact hs.wf s rfl [] [] v
-    | cons => simp [SimpleTy] at h
-  | _ =>
-    first
-      | (simp [SimpleTy] at h; done)
-      | wf_leaf
-
-theorem tparam_wf {O : Oracle} {P : Program} {N : Names} {T0 : Ty} (hs : ElemTy O P T0)
-    (bs : List Binding) (v : Value) :
-    O.WF (.has_type P (.Env (bind_types [N.T] [T0] []) bs) v (.TypeParameter N.T)) := by
-  obtain ⟨β, d⟩ := simple_leaf_wf (O := O) (P := P) hs v
-  exact ⟨β, Oracle.Det.tparam (env := .Env (bind_types [N.T] [T0] []) bs) (y := N.T)
-    (by simp [bind_types, env_types, lookup_type]) d⟩
-
-theorem params_tparam_wf {O : Oracle} {P : Program} {N : Names} {T0 : Ty} (hs : ElemTy O P T0)
-    (bs : List Binding) (vs : List Value) :
-    O.WF (.params_have_types P (.Env (bind_types [N.T] [T0] []) bs) vs
-      [.Param N.x (.TypeParameter N.T)]) := by
-  cases vs with
-  | nil => wf_leaf
-  | cons v rest =>
-    obtain ⟨β, h⟩ := tparam_wf (O := O) (P := P) (N := N) hs bs v
-    exact wf_params_cons h fun _ => by cases rest <;> wf_leaf
-
-/-- Discharges the well-foundedness of the typing questions of simple types. -/
 macro "ewf" : tactic => `(tactic| first | wf_leaf | assumption | exact tparam_wf ‹_› _ _ | exact params_tparam_wf ‹_› _ _ | exact simple_leaf_wf ‹_› _ | exact tparam_wf (by assumption) _ _ | exact tparam_wf ‹Base _ _ _ _ _ _ _ _ _ _ _ _ _ _›.elemTy _ _ | exact params_tparam_wf ‹Base _ _ _ _ _ _ _ _ _ _ _ _ _ _›.elemTy _ _ | exact simple_leaf_wf ‹Base _ _ _ _ _ _ _ _ _ _ _ _ _ _›.elemTy _ | exact simple_leaf_wf ‹Base _ _ _ _ _ _ _ _ _ _ _ _ _ _›.elemTyS _)
 
 section Values
@@ -1590,25 +1559,6 @@ theorem rel_lookups {vars vars' : List Binding} :
       · have hb : (x == y) = false := by simpa using hxy
         simp only [List.lookup, hb] at hx
         exact rel_lookups hr hv.2 hv'.2 x k hx
-
-/-- The environment of a closure gives its free variables the values that the whole one does. -/
-theorem lookup_trim_vars {x : Id} {e : Expr} (h : occurs_free x e = true) :
-    ∀ (seen : List Id), mem_id x seen = false → ∀ vars : List Binding,
-      lookup_var (trim_vars e seen vars) x = lookup_var vars x
-  | _, _, [] => by simp [trim_vars, lookup_var]
-  | seen, hs, .Binding y v :: vars => by
-    have ih : x ≠ y → lookup_var (trim_vars e (y :: seen) vars) x = lookup_var vars x :=
-      fun hxy => lookup_trim_vars h (y :: seen) (by simp [mem_id, hxy, hs]) vars
-    simp only [trim_vars]
-    split
-    · simp only [lookup_var]; split
-      · rfl
-      · next hxy => exact ih hxy
-    · next hy =>
-      simp only [lookup_var]
-      split
-      · next hxy => subst hxy; exact absurd ⟨h, by simp [hs]⟩ hy
-      · next hxy => exact ih hxy
 
 theorem rel_capture {vars vars' : List Binding} : ∀ (Γ0 : List (Id × Kind)),
     (∀ p ∈ Γ0, ∃ v v', lookup_var vars p.1 = .Ok v ∧ lookup_var vars' p.1 = .Ok v' ∧
@@ -2764,10 +2714,6 @@ theorem pht_len (hO : O.Sound) (Q : Program) (env : Env) (vs : List Value) (ps :
     (h : O.params_have_types Q env vs ps = true) : vs.length = ps.length :=
   Inox.Typing.params_have_types_length hO vs ps h
 
-theorem ht_len (hO : O.Sound) (Q : Program) (env : Env) (vs : List Value) (ts : List Ty)
-    (h : O.have_types Q env vs ts = true) : vs.length = ts.length :=
-  Inox.Typing.have_types_length hO vs ts h
-
 /-- A value of a simple type. -/
 def valOf : Ty → Value
   | .BooleanType => .BoolV true
@@ -2786,10 +2732,6 @@ theorem valOf_typed (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : ElemTy O Q T0)
     first
       | (simp [SimpleTy] at h; done)
       | ((rw [hO.has_type] <;> try wf_leaf); simp [valOf, env_types, lookup_type])
-
-theorem param_types_map : ∀ (ts : List Ty), param_types (ts.map (Param.Param "_")) = ts
-  | [] => by simp [param_types]
-  | t :: ts => by simp [param_types, param_types_map ts]
 
 /-- A type that the type arguments make simple has no refinements to erase. -/
 theorem erase_of_simple (hO : O.Sound) {T0 : Ty} (hs : SimpleTy T0) :
@@ -2821,12 +2763,6 @@ theorem inhab_det (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0)
   | int => exact ⟨.IntV 0, Oracle.Det.leaf fun _ _ => rfl⟩
   | bool => exact ⟨.BoolV true, Oracle.Det.leaf fun _ _ => rfl⟩
   | @elem a h => subst h; exact ⟨valOf T0, hel⟩
-
-/-- Types of `Inhab` have values in any program. -/
-theorem inhab_typed (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0)
-    (hn : ∀ s, T0 ≠ .ADTType s []) {t : Ty} (h : Inhab Te t) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0) :
-    ∃ v, O.has_type Q (.Env tys vars) v t = true :=
-  let ⟨v, hv⟩ := inhab_det hO Q hs hn h tys vars hT; ⟨v, hO.det hv⟩
 
 theorem params_inhab_det (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0)
     (hn : ∀ s, T0 ≠ .ADTType s []) (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :

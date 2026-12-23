@@ -109,10 +109,6 @@ functions say where the applications of codes fail (`failPairs`). -/
 def codeHints (fns : FnHints) : FnHints :=
   { named := fns.named, codeFails := failPairs fns, codes := fns.codes }
 
-/-- The hints of the plain reading of the script, where function values are integers. -/
-def plainHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
-  codeHints (namedHints certificate checked)
-
 /-- The hints of the readings of the script: the plain ones (`plainHints`), and, where the
 certificate's tables name datatypes of tuples or function values, these (`namedHints`), and, where
 they name both, the tuples alone, whose components of types of function values are then the integers

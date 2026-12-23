@@ -252,14 +252,6 @@ def NegIn (X : List Expr) (e : Expr) : Prop :=
   (∀ qs b, e = .PropNot (.Forall qs b) → .Forall qs b ∈ X) ∧
   (∀ f tps es, e = .PropNot (.FunctionInvocation f tps es) → .FunctionInvocation f tps es ∈ X)
 
-/-- Recursive quantifier/call witness membership for `lowerHoldsEx` / `lowerPropEx` across
-nested `.PropAnd`, `.Assume`, and `.PropAssume`. -/
-def PropIn (X : List Expr) : Expr → Prop
-  | .PropAnd es => ∀ e ∈ es, PropIn X e
-  | .Assume _ p => PropIn X p
-  | .PropAssume g p => PropIn X g ∧ PropIn X p
-  | e => NegIn X e
-
 /-- A negated proposition that holds is the negation of one that fails. -/
 theorem ftruth_propNot_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
     {env : Env} {a : Expr} (h : ftruthA A G O P n env (.PropNot a) = .Ok true) :
@@ -907,64 +899,6 @@ theorem lowerPropExList_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr 
     · exact h2 f (Int.max_le.mp hf).2 x hx
 termination_by es => sizeOf es
 end
-
-/-- `lowerPropEx` evaluates to `true`, with enough fuel, when the constraint holds and satisfies
-`PropIn X`. -/
-theorem lowerPropEx_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound Gs S Γ O Ps env G P env') (hCS : TruthSound Gs S Γ O Ps env G P env')
-    (hDS : DataTruthSound Gs S M Γ O Ps env G P env') (hRS : RefTruthSound Gs rf Γ O Ps env G P env')
-    (hRC : CallRefSound Gs rc S Γ O Ps env G P env')
-    (hbl : ∀ e, bl e = true → ∀ fuel, ftruth Gs O Ps fuel env e = .Ok true →
-      feval Gs O Ps fuel env e = .Ok (.BoolV true))
-    (hFS : FalseSound Gs S Γ wx O Ps env G P env' X)
-    {c c' : Expr} (hX : PropIn X c)
-    (h : lowerPropEx S lc M rf rc bn bl wx n Γ c = some c') {fuel : Int}
-    (hc : ftruth Gs O Ps fuel env c = .Ok true) :
-    ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' c' = .Ok (.BoolV true) :=
-  lowerHoldsEx_true hO hL hCS hDS hRS hRC hbl hFS c hX h hc
-
-/-- `lowerCEx` evaluates to `true`, with enough fuel, where the first constraint holds (with
-`PropIn X`) and the typings and remaining constraints are true. -/
-theorem lowerCEx_eval (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound Gs S Γ O Ps env G P env') (hCS : TruthSound Gs S Γ O Ps env G P env')
-    (hDS : DataTruthSound Gs S M Γ O Ps env G P env') (hRS : RefTruthSound Gs rf Γ O Ps env G P env')
-    (hRC : CallRefSound Gs rc S Γ O Ps env G P env')
-    (hbl : ∀ e, bl e = true → ∀ fuel, ftruth Gs O Ps fuel env e = .Ok true →
-      feval Gs O Ps fuel env e = .Ok (.BoolV true))
-    (hFS : FalseSound Gs S Γ wx O Ps env G P env' X)
-    {guards cs : List Expr} {c' : Expr}
-    (hX : ∀ c ∈ cs.head?, PropIn X c)
-    (h : lowerCEx S lc M rf rc bn bl wx n Γ guards cs = some c')
-    (hc : ∀ c ∈ cs.head?, ∃ fuel, ftruth Gs O Ps fuel env c = .Ok true)
-    (hcs : ∀ p ∈ guards ++ cs.tail, ∃ fuel, feval Gs O Ps fuel env p = .Ok (.BoolV true)) :
-    ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' c' = .Ok (.BoolV true) := by
-  match cs, h, hc, hcs with
-  | [], h, _, _ => simp [lowerCEx] at h
-  | c :: cs, h, hc, hcs =>
-    simp only [lowerCEx, Option.bind_eq_bind, Option.bind_eq_some_iff,
-      Option.pure_def, Option.some.injEq] at h
-    obtain ⟨c'', hc'', as, has, rfl⟩ := h
-    obtain ⟨fuel, hf⟩ := hc c (by simp)
-    obtain ⟨m1, h1⟩ := lowerPropEx_true hO hL hCS hDS hRS hRC hbl hFS (hX c (by simp)) hc'' hf
-    obtain ⟨m2, h2⟩ := lowerAsms_true hL has hcs
-    exact ⟨max m1 m2, fun f hf => foldr_assume (h2 f (Int.max_le.mp hf).2) (h1 f (Int.max_le.mp hf).1)⟩
-
-/-- `lowerCEx` is true under `ftruth`, with enough fuel, where the first constraint holds and the
-typings and remaining constraints are true. -/
-theorem lowerCEx_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound Gs S Γ O Ps env G P env') (hCS : TruthSound Gs S Γ O Ps env G P env')
-    (hDS : DataTruthSound Gs S M Γ O Ps env G P env') (hRS : RefTruthSound Gs rf Γ O Ps env G P env')
-    (hRC : CallRefSound Gs rc S Γ O Ps env G P env')
-    (hbl : ∀ e, bl e = true → ∀ fuel, ftruth Gs O Ps fuel env e = .Ok true →
-      feval Gs O Ps fuel env e = .Ok (.BoolV true))
-    (hFS : FalseSound Gs S Γ wx O Ps env G P env' X)
-    {guards cs : List Expr} {c' : Expr}
-    (hX : ∀ c ∈ cs.head?, PropIn X c)
-    (h : lowerCEx S lc M rf rc bn bl wx n Γ guards cs = some c')
-    (hc : ∀ c ∈ cs.head?, ∃ fuel, ftruth Gs O Ps fuel env c = .Ok true)
-    (hcs : ∀ p ∈ guards ++ cs.tail, ∃ fuel, feval Gs O Ps fuel env p = .Ok (.BoolV true)) :
-    ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' c' = .Ok true :=
-  (lowerCEx_eval hO hL hCS hDS hRS hRC hbl hFS hX h hc hcs).imp fun _ h f hf => Inox.FMono.ftruth_of_bool (h f hf)
 
 /-- `lowers_eval` gives `LowSound`: a Boolean is a primitive value, which the lowering keeps. -/
 theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)

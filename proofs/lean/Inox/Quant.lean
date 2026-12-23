@@ -1466,24 +1466,6 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rename_i y hy
       exact ihb hB env _ hE (eval_bool_ok hy) M hw hc hV K hK φ hr
 
-/-- The assumptions that the evaluation of an expression of the query goes through hold, where it
-has a value, in the models where the calls and the variables agree, in a program without
-refinements (`ProgPlain`), where its quantifiers agree. -/
-theorem q_holds_of_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hPD : ProgData D P) (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P D S m)
-    {Γ : List (Id × Ty)}
-    {e e' : Expr} (h : QTy D S Γ e e') (env : Env) (v : Value) (hE : EnvTy D Γ env)
-    (hBd : EnvBd Γ env) (he : feval G O P n env e = .Ok v) (M : SmtModel) (hw : model_wf M)
-    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) (K : List (SmtTerm × Bool))
-    (hK : KSound M K) (φ : SmtTerm) (hr : assumesW D S Γ (fun t => t) K φ e = true)
-    (hRφ : qNoReal φ = true)
-    (hsf : ∀ p ∈ qForalls e, tr D S Γ p = φ → FSafe D S Γ p) :
-    __smtx_model_eval M φ = SmtValue.Boolean true := by
-  rcases q_assumes (QF := qForalls e) hO hty hS hPD (hct n) h (fun _ h => h) env v hE he M hw (hc n) hV
-      K hK φ hr with h | ⟨p, hp, rfl, hp', _, hs⟩
-  · exact h
-  · exact ev_formula hO hty hS hPD hpl hct hp hRφ hE hBd hp' (hs.elim id (hsf p · rfl)) hw hc hV
-
 end Assumed
 
 end Inox.Bridge

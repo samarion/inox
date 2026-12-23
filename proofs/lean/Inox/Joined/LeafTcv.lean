@@ -172,12 +172,6 @@ theorem tcv_of_noFn : ∀ (T : Ty) (v : Value), CmpTy (pCs P) (pSs P) T →
 termination_by T v => (sizeOf v, sizeOf T)
 decreasing_by all_goals first | decreasing_tactic | (subst_vars; simp_wf; left; simp only [MapEntry.MapEntry.sizeOf_spec] at *; omega)
 
-theorem tcvl_of_trl : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
-    TRL Ws P Ts xs ys → TCVL O P Ts xs
-  | _, _, _, _, .nil => .nil
-  | _, _, _, hT, .cons h t => .cons (tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (hT _ (.head _))
-      (tr_valTy h)) (tcvl_of_trl (fun U hU => hT U (.tail _ hU)) t)
-
 theorem tcv_closure {O : Oracle} {P : Program} {Ts : List Ty} {U : Ty} {v : Value}
     (h : TCV O P (.FunctionType Ts U) v) : ∃ ps b e, v = .ClosureV ps b e := by
   cases h with

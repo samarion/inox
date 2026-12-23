@@ -103,57 +103,6 @@ theorem Ex.var (rho : List IdPair) : ∀ (pre : List IdPair) (x y : Id),
           · rename_i h1 h2; exact absurd h2 h1
           · exact Ex.var rho pre x y h
 
-theorem ex_exprs {A B : List TypeBinding} {rho : List IdPair} : ∀ (es fs : List Expr) (pre : List IdPair),
-    (∀ e ∈ es, ∀ pre f, Ex (pair_expr A B pre e f) (pair_expr A B (pre ++ rho) e f)) →
-    Ex (pair_exprs A B pre es fs) (pair_exprs A B (pre ++ rho) es fs)
-  | [], [], _, _ => by simp only [pair_exprs]; exact Ex.refl _
-  | [], _ :: _, _, _ => by simp only [pair_exprs]; exact Ex.none
-  | _ :: _, [], _, _ => by simp only [pair_exprs]; exact Ex.none
-  | e :: es, f :: fs, pre, h => by
-    simp only [pair_exprs]
-    exact Ex.join (h e List.mem_cons_self pre f)
-      (ex_exprs es fs pre fun a ha => h a (List.mem_cons_of_mem _ ha))
-
-theorem ex_entries {A B : List TypeBinding} {rho : List IdPair} :
-    ∀ (es fs : List ExprPair) (pre : List IdPair),
-    (∀ a b, ExprPair.ExprPair a b ∈ es →
-      (∀ pre f, Ex (pair_expr A B pre a f) (pair_expr A B (pre ++ rho) a f)) ∧
-      (∀ pre f, Ex (pair_expr A B pre b f) (pair_expr A B (pre ++ rho) b f))) →
-    Ex (pair_entries A B pre es fs) (pair_entries A B (pre ++ rho) es fs)
-  | [], [], _, _ => by simp only [pair_entries]; exact Ex.refl _
-  | [], _ :: _, _, _ => by simp only [pair_entries]; exact Ex.none
-  | .ExprPair _ _ :: _, [], _, _ => by simp only [pair_entries]; exact Ex.none
-  | .ExprPair a b :: es, .ExprPair c d :: fs, pre, h => by
-    simp only [pair_entries]
-    have h1 := h a b List.mem_cons_self
-    exact Ex.join (Ex.join (h1.1 pre c) (h1.2 pre d))
-      (ex_entries es fs pre fun a b ha => h a b (List.mem_cons_of_mem _ ha))
-
-theorem ex_types {A B : List TypeBinding} {rho : List IdPair} : ∀ (ts us : List Ty) (pre : List IdPair),
-    (∀ t ∈ ts, ∀ pre u, Ex (pair_type A B pre t u) (pair_type A B (pre ++ rho) t u)) →
-    Ex (pair_types A B pre ts us) (pair_types A B (pre ++ rho) ts us)
-  | [], [], _, _ => by simp only [pair_types]; exact Ex.refl _
-  | [], _ :: _, _, _ => by simp only [pair_types]; exact Ex.none
-  | _ :: _, [], _, _ => by simp only [pair_types]; exact Ex.none
-  | t :: ts, u :: us, pre, h => by
-    simp only [pair_types]
-    exact Ex.join (h t List.mem_cons_self pre u)
-      (ex_types ts us pre fun a ha => h a (List.mem_cons_of_mem _ ha))
-
-theorem ex_params {A B : List TypeBinding} {rho : List IdPair} : ∀ (ps qs : List Param) (pre : List IdPair),
-    (∀ x t, Param.Param x t ∈ ps →
-      ∀ pre u, Ex (pair_type A B pre t u) (pair_type A B (pre ++ rho) t u)) →
-    Ex (pair_params A B pre ps qs) (pair_params A B (pre ++ rho) ps qs)
-  | [], [], _, _ => by simp only [pair_params]; exact Ex.refl _
-  | [], _ :: _, _, _ => by simp only [pair_params]; exact Ex.none
-  | .Param _ _ :: _, [], _, _ => by simp only [pair_params]; exact Ex.none
-  | .Param x t :: ps, .Param y u :: qs, pre, h => by
-    simp only [pair_params]
-    exact Ex.join (h x t List.mem_cons_self pre u)
-      (ex_params ps qs (.IdPair x y :: pre) fun x t ha => h x t (List.mem_cons_of_mem _ ha))
-
-set_option hygiene false in
-/-- One step of `ex_all`: the subterms are smaller than `s`. -/
 macro "ex_auto" : tactic => `(tactic| repeat' (first
   | exact Ex.none
   | exact Ex.refl _

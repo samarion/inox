@@ -92,13 +92,6 @@ theorem innersOk_append : ∀ (ps : List Param) (U : Ty), R.innerOk (erase U) = 
       Bool.and_self]
 end
 
-theorem innersOk_mem : ∀ {Ts : List Ty}, R.innersOk Ts = true → ∀ T ∈ Ts, R.innerOk T = true
-  | _ :: _, h, _, hT => by
-    simp only [innersOkB, Bool.and_eq_true] at h
-    cases hT with
-    | head => exact h.1
-    | tail _ hT => exact innersOk_mem h.2 _ hT
-
 /-- A value that Inox types at an erasure is of `TyAt`. -/
 theorem tyAt_erase {T : Ty} {v : Value} {E : List Binding}
     (h : O.has_type R.program (.Env [] E) v (erase T) = true) : TyAt O R T v :=

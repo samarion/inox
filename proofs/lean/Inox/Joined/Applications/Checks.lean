@@ -17,7 +17,9 @@ public import Inox.Bridge.Complete
 public import Inox.Joined.ChainLower
 public import Inox.Joined.ClassLower
 public import Inox.Joined.SameTrV
-public import Inox.Joined.ClassExt
+public import Inox.Joined.ClassClo
+public import Inox.Joined.LamTREval
+public import Inox.Joined.Read
 public import Inox.Joined.DiffInput
 public import Inox.Joined.Down
 public import Inox.Joined.Fails
@@ -37,9 +39,7 @@ public import Inox.Joined.InBs
 public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
-public import Inox.Joined.IbValues
 public import Inox.Joined.Admissible
-public import Inox.Joined.LamTCongr
 public import Inox.Joined.LamInstances
 public import Inox.Joined.LamHasType
 public import Inox.Joined.FnArgs
@@ -800,19 +800,6 @@ theorem rappCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
     · cases hp
   · cases h
 
-/-- No graph applies the results of `rappCheck` in place of `g`. -/
-theorem rappCheck_fnRes {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
-    (h : rappCheck R r L x g = true) {Ts : List Ty} {U : Ty}
-    (hx : L.xTy R x = some (.FunctionType Ts U)) : fnRes L.fg U = none := by
-  unfold rappCheck at h
-  rw [hx] at h
-  split at h
-  · next he _ =>
-    cases he
-    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
-    exact h.1.1.1.1.1.1.2
-  · cases h
-
 theorem unintsCheck_spec {R : InputRead} {r : TermSteps} {L : Link}
     (h : unintsCheck R r L = true) : (L.υ.map Prod.snd).Nodup ∧ ∀ f c, (f, c) ∈ L.υ →
       (∃ f' tps T, R.unintTys.find? (·.1 == L.fn f) = some (f', tps, T) ∧
@@ -1538,11 +1525,6 @@ theorem params_have_types_argAsIs {O : Oracle} (hO : O.Sound) {R : InputRead}
     up_typing
     simp only [Bool.and_eq_true]
     exact ⟨has_type_argAsIs hO hTW hT.1 h, params_have_types_argAsIs hO hTW hT.2 hr⟩
-
-/-- A type of `argAsIs` is no refinement. -/
-theorem baseTy_argAsIs {H : Ty → Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
-    (h : argAsIs H cs ss T = true) : baseTy T = T := by
-  cases T <;> simp_all [argAsIs, argTyOk, argTyOk0, baseTy]
 
 /-- The typing symbol of the results of an uninterpreted function (`Link.restypOf`) holds of what
 they are lowered to: Inox gives the arguments the types of the parameters, so that it gives the

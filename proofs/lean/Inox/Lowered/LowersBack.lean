@@ -375,74 +375,6 @@ theorem ok_of_bool {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
   · cases h
   · cases h
 
-theorem ok_of_int {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {e : Expr} {r} (h : feval_intA A G O P fuel env e = .Ok r) :
-    ∃ w, fevalA A G O P fuel env e = .Ok w := by
-  rw [feval_intA] at h
-  split at h
-  · exact ⟨_, ‹_›⟩
-  · cases h
-  · cases h
-
-theorem ok_of_string {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {e : Expr} {r} (h : feval_stringA A G O P fuel env e = .Ok r) :
-    ∃ w, fevalA A G O P fuel env e = .Ok w := by
-  rw [feval_stringA] at h
-  split at h
-  · exact ⟨_, ‹_›⟩
-  · cases h
-  · cases h
-
-theorem ok_of_set {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {e : Expr} {r} (h : feval_setA A G O P fuel env e = .Ok r) :
-    ∃ w, fevalA A G O P fuel env e = .Ok w := by
-  rw [feval_setA] at h
-  split at h
-  · exact ⟨_, ‹_›⟩
-  · cases h
-  · cases h
-
-theorem ok_of_bag {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {e : Expr} {r} (h : feval_bagA A G O P fuel env e = .Ok r) :
-    ∃ w, fevalA A G O P fuel env e = .Ok w := by
-  rw [feval_bagA] at h
-  split at h
-  · exact ⟨_, ‹_›⟩
-  · cases h
-  · cases h
-
-theorem ok_of_rm {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {e : Expr} {r} (h : feval_rmA A G O P fuel env e = .Ok r) :
-    ∃ w, fevalA A G O P fuel env e = .Ok w := by
-  rw [feval_rmA] at h
-  split at h
-  · exact ⟨_, ‹_›⟩
-  · cases h
-  · cases h
-
-theorem ok_plus_l {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {a b : Expr} {w : Value} (h : fevalA A G O P fuel env (.Plus a b) = .Ok w) :
-    ∃ w, fevalA A G O P fuel env a = .Ok w := by
-  rw [fevalA] at h
-  repeat' (split at h <;> try cases h)
-  exact ⟨_, ‹_›⟩
-
-theorem ok_times_l {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {a b : Expr} {w : Value} (h : fevalA A G O P fuel env (.Times a b) = .Ok w) :
-    ∃ w, fevalA A G O P fuel env a = .Ok w := by
-  rw [fevalA] at h
-  repeat' (split at h <;> try cases h)
-  exact ⟨_, ‹_›⟩
-
-theorem ok_stringconcat_l {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {a b : Expr} {w : Value} (h : fevalA A G O P fuel env (.StringConcat a b) = .Ok w) :
-    ∃ w, fevalA A G O P fuel env a = .Ok w := by
-  rw [fevalA] at h
-  repeat' (split at h <;> try cases h)
-  exact ok_of_string ‹_›
-
-/-- That an operand of a lowered expression that has a value has one, from what the inversion of
-its evaluation gives. -/
 macro "lowok" : tactic => `(tactic| first
   | exact ⟨_, ‹fevalA _ _ _ _ _ _ _ = .Ok _›⟩
   | exact ok_of_bool ‹feval_boolA _ _ _ _ _ _ _ = .Ok _›
@@ -484,10 +416,6 @@ theorem rm_stable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} 
   | Ok v => cases v <;> simp
   | Stuck => simp
   | OutOfFuel => exact absurd rfl hr
-
-theorem halts_of {env : Env} {e : Expr} {N : Int} {r : Result Value}
-    (h : feval noGraph O Ps N env e = r) (hr : r ≠ .OutOfFuel) : Halts O Ps env e :=
-  ⟨N, h ▸ hr⟩
 
 /-- Where the input halts, its result is the same with any more fuel. -/
 theorem halts_stable (hO : O.Sound) {env : Env} {e : Expr} (h : Halts O Ps env e) :
@@ -692,34 +620,6 @@ theorem unintAt_ne (hO : O.Sound) {n M : Int} (hnm : n ≤ M) {f : Id} {θ : Lis
   · simp
   · exact absurd rfl h
 
-/-- The lowered lets of arguments that run out of fuel run out of fuel. -/
-theorem lets_oof {b : Expr} {n : Int} {tys : List TypeBinding} :
-    ∀ {xs : List Id} {es : List Expr} {l : List Binding},
-      (∀ x ∈ xs, occurs_free_exprs x es = false) → xs.length = es.length →
-      feval_listA (asmC G O P) G O P n (.Env tys l) es = .OutOfFuel →
-      feval G O P n (.Env tys l) (lets xs es b) = .OutOfFuel
-  | [], [], l, _, _, h => by simp [feval_listA] at h
-  | x :: xs, e :: es, l, hf, hl, h => by
-    simp only [feval_listA] at h
-    have hfx := hf x (.head _)
-    simp only [occurs_free_exprs, Bool.or_eq_false_iff] at hfx
-    have hf' : ∀ y ∈ xs, occurs_free_exprs y es = false := fun y hy => by
-      have := hf y (.tail _ hy)
-      simp only [occurs_free_exprs, Bool.or_eq_false_iff] at this
-      exact this.2
-    split at h
-    · next v hv =>
-      simp only [lets, fevalA, hv, env_bind]
-      split at h
-      · cases h
-      · cases h
-      · next hws =>
-        exact lets_oof hf' (by simpa using hl)
-          (by rw [feval_list_bind_off tys l v n hfx.2]; exact hws)
-    · cases h
-    · next hv => simp only [lets, fevalA, hv]
-  | [], _ :: _, _, _, hl, _ | _ :: _, [], _, _, hl, _ => by simp at hl
-
 /-- Lets of total definitions around a lambda have a value. -/
 theorem lets_not_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {ps : List Param}
@@ -795,11 +695,6 @@ theorem peel_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {e
     · simp
     · exact lookup_ctor_ne cs c
 
-/-- A comparison of a primitive value doesn't run out of fuel. -/
-theorem value_eq_prim_ne (hO : O.Sound) {Q : Program} {fuel : Int} {a : Value}
-    (hp : IsPrim a = true) (b : Value) : O.value_eq Q fuel a b ≠ .OutOfFuel := by
-  rw [hO.value_eq]; cases a <;> simp [IsPrim] at hp <;> cases b <;> simp
-
 /-- A lowered expression has one value at all fuels. -/
 theorem ok_unique_mono (hO : O.Sound) {G : Graph} {Q : Program} {env : Env} {e : Expr}
     {f1 f2 : Int} {u v : Value} (h1 : feval G O Q f1 env e = .Ok u)
@@ -852,12 +747,6 @@ theorem vals_fin (hO : O.Sound) (env : Env) : ∀ es : List Expr, ∃ l : List V
       rcases List.mem_cons.mp hx with rfl | hx
       · exact absurd ⟨F, v, hv⟩ h
       · exact hl F x hx v hv
-
-/-- A result that isn't out of fuel, through the match of a result. -/
-theorem match_ne {α β : Type} {r : Result α} {f : α → Result β} (hf : ∀ a, f a ≠ .OutOfFuel)
-    (h : r ≠ .OutOfFuel) :
-    (match r with | .Ok a => f a | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) ≠ .OutOfFuel := by
-  cases r <;> simp_all
 
 /-- The elements of a list that has values have values. -/
 theorem list_mem_ok {A : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env} :
@@ -1110,29 +999,6 @@ theorem map_oof_list {env : Env} {ps : List ExprPair} {d : Expr} {K V : Ty}
 
 end Oof
 
-/-- The arguments of lowered lets that have a value have values. -/
-theorem lets_list_ok {xs : List Id} {es : List Expr} {b : Expr} {k : LK} {fuel : Int} {env : Env}
-    {v : Value} (hf : ∀ x ∈ xs, occurs_free_exprs x es = false) (hl : xs.length = es.length)
-    (h : feval G O P fuel env (peelK k (lets xs es b)) = .Ok v) :
-    ∃ vs, feval_listA (asmC G O P) G O P fuel env es = .Ok vs := by
-  rcases es with _ | ⟨e0, es0⟩
-  · exact ⟨[], by simp only [feval_listA]⟩
-  · obtain ⟨x0, xs0, rfl⟩ := List.exists_cons_of_ne_nil (show xs ≠ [] by
-      intro h0; simp [h0] at hl)
-    cases env with
-    | Env tys l =>
-    simp only [peelK, lets, peel] at h
-    cases hq : feval_listA (asmC G O P) G O P fuel (.Env tys l) (e0 :: es0) with
-    | Ok vs => exact ⟨vs, rfl⟩
-    | Stuck =>
-      have := lets_stuck (b := b) hf hl hq
-      simp only [lets] at this
-      rw [this] at h; cases h
-    | OutOfFuel =>
-      have := lets_oof (b := b) hf hl hq
-      simp only [lets] at this
-      rw [this] at h; cases h
-
 section LowAsm
 
 /-! The lowered side at an assignment `Al` of the truth of quantifiers and assumptions that says
@@ -1154,10 +1020,6 @@ theorem toCl (hO : O.Sound) (hAl : Al.Le (asmC G O P)) {n : Int} {env : Env} {es
 theorem toCb (hO : O.Sound) (hAl : Al.Le (asmC G O P)) {n : Int} {env : Env} {e : Expr}
     {b : Bool} (h : feval_boolA Al G O P n env e = .Ok b) : feval_bool G O P n env e = .Ok b :=
   (Inox.FMono.le_bool (Inox.FMono.feval_mono_allA hO hAl (Int.le_refl n) e env)).ok h
-
-theorem toCt (hO : O.Sound) (hAl : Al.Le (asmC G O P)) {n : Int} {env : Env} {e : Expr}
-    {b : Bool} (h : ftruthA Al G O P n env e = .Ok b) : ftruth G O P n env e = .Ok b :=
-  (Inox.FMono.ftruth_mono_allA hO hAl (Int.le_refl n) e env).ok h
 
 theorem feval_bind_offA (hLoc : Inox.FLocal.ALocal Al) {z : Id} {e : Expr}
     (h : occurs_free z e = false) (tys : List TypeBinding) (l : List Binding) (w : Value)

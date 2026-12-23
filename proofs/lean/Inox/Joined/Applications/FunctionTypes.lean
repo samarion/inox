@@ -17,7 +17,9 @@ public import Inox.Bridge.Complete
 public import Inox.Joined.ChainLower
 public import Inox.Joined.ClassLower
 public import Inox.Joined.SameTrV
-public import Inox.Joined.ClassExt
+public import Inox.Joined.ClassClo
+public import Inox.Joined.LamTREval
+public import Inox.Joined.Read
 public import Inox.Joined.DiffInput
 public import Inox.Joined.Down
 public import Inox.Joined.Fails
@@ -37,9 +39,7 @@ public import Inox.Joined.InBs
 public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
-public import Inox.Joined.IbValues
 public import Inox.Joined.Admissible
-public import Inox.Joined.LamTCongr
 public import Inox.Joined.LamInstances
 public import Inox.Joined.LamHasType
 public import Inox.Joined.FnArgs
@@ -117,18 +117,6 @@ theorem valK_kept {τ : List (Id × Id)} {ds : Insts} {T : Ty} (h : keptTy T = t
   cases T with
   | BVType s w => cases s <;> simp_all [keptTy, valK, primK]
   | _ => first | rfl | simp [keptTy] at h
-
-/-- The kind of a type of the input is none of function values. -/
-theorem valK_ne_fn (τ : List (Id × Id)) (ds : Insts) (g : Id) :
-    ∀ T : Ty, valK τ ds T ≠ .code g ∧ ∀ n, valK τ ds T ≠ .fn g n
-  | .RefinementType _ T _ => by simp only [valK]; exact valK_ne_fn τ ds g T
-  | .BVType s w => by cases s <;> simp [valK]
-  | .TypeParameter a => by simp only [valK]; split <;> simp
-  | .SetType E => by simp only [valK, ekOf]; cases ekOf τ ds E <;> simp
-  | .MapType A B => by simp only [valK, ekOf]; split <;> simp
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .FPType _ _
-  | .RoundingModeType | .ADTType _ _ | .TupleType _ | .FunctionType _ _ | .PiType _ _
-  | .SigmaType _ _ | .PropType | .BagType _ => by simp [valK]
 
 /-- The type that `Link.laTy` gives a variable that `Link.capG` doesn't read as a function value is
 the integers, or one of `Link.argN`. -/

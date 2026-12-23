@@ -378,13 +378,6 @@ theorem refinesX_of {Fs : List Fact} {t t' : Expr} (h : Refines O P Fs t t') :
     RefinesX (O := O) (P := P) (S := S) Fs t t' :=
   fun fuel env v hF hv => ⟨v, h fuel env v hF hv, .refl v⟩
 
-theorem refinesX_trans {Fs : List Fact} {a b c : Expr} (h1 : RefinesX (O := O) (P := P) (S := S) Fs a b)
-    (h2 : RefinesX (O := O) (P := P) (S := S) Fs b c) : RefinesX (O := O) (P := P) (S := S) Fs a c := by
-  intro fuel env v hF hv
-  obtain ⟨v1, hv1, he1⟩ := h1 fuel env v hF hv
-  obtain ⟨v2, hv2, he2⟩ := h2 fuel env v1 hF hv1
-  exact ⟨v2, hv2, ext_trans he1 he2⟩
-
 /-- The variables of `G` have values related to those of their expressions. -/
 def GHolds (G : List (Id × Expr)) (fuel : Int) (env : Env) : Prop :=
   ∀ y e, (y, e) ∈ G → ∃ w, lookup_var (env_vars env) y = .Ok w ∧
@@ -1377,27 +1370,6 @@ theorem memberCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constr
       | _ => simp [feval_setA, fevalA, feval_listA, set_insert_all, hb] at hv
     | _ => rw [ha] at hv; cases hv
   · cases h
-
-theorem construct_noinv (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
-    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
-    (hP : P = .Program fns cs ss is eqm ft) {c : Id} (h : noInvCtor cs ss c = true) (fuel : Int)
-    (env : Env) (vs : List Value) : fconstruct noGraph O P fuel env c [] vs = .Ok (.ADTV c [] vs) := by
-  subst hP
-  unfold noInvCtor at h
-  cases hc : lookup_ctor cs c with
-  | Ok k =>
-    obtain ⟨_, s, _⟩ := k
-    rw [hc] at h
-    simp only at h
-    cases hs : lookup_sort ss s with
-    | Ok srt =>
-      rw [hs] at h
-      obtain ⟨_, _, inv, _⟩ := srt
-      cases inv
-      · simp [fconstructA, hc, hs, hO.resolve_all]
-      · simp at h
-    | _ => rw [hs] at h; cases h
-  | _ => rw [hc] at h; cases h
 
 theorem construct_noinv' (_hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
@@ -6377,13 +6349,6 @@ def stepsApplyX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) 
   | [], e => some e
   | s0 :: steps, e => (stepX cs ss fns fe Fs e s0).bind (stepsApplyX cs ss fns fe Fs steps)
 
-/-- `e` after the steps of `ss` that hold, each where those before it that hold have been
-taken. -/
-def stepsPartialX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
-    (Fs : List Fact) : List Step → Expr → Expr
-  | [], e => e
-  | s0 :: steps, e => stepsPartialX cs ss fns fe Fs steps ((stepX cs ss fns fe Fs e s0).getD e)
-
 section
 variable {O : Oracle} {P : Program}
 
@@ -6930,23 +6895,6 @@ theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     exact refinesT_trans hO (stepX_refines hO hR hTW hP hfe Fs s0 e e1 h1)
       (stepsApplyX_refines hO hR hTW hP hfe Fs steps e1 e' h2)
 
-/-- The steps of a simplification that hold refine the expression that they start from as a
-proposition. -/
-theorem stepsPartialX_refines {O : Oracle} {P : Program} {fns : List FunDef}
-    {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P)
-    (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
-    (hfe : fe = false → funEq P = false) (Fs : List Fact) :
-    ∀ (steps : List Step) (e : Expr),
-      RefinesT O P Fs e (stepsPartialX cs ss fns fe Fs steps e)
-  | [], e => refinesT_refl
-  | s0 :: steps, e => by
-    simp only [stepsPartialX]
-    refine refinesT_trans hO ?_ (stepsPartialX_refines hO hR hTW hP hfe Fs steps _)
-    cases h : stepX cs ss fns fe Fs e s0 with
-    | none => exact refinesT_refl
-    | some e1 => exact stepX_refines hO hR hTW hP hfe Fs s0 e e1 h
-
 /-- Whether `e` never evaluates to `true` (`never` is `true`) or never to `false`, `n` deep: a
 literal, a negation of one that never has the other value, an assumption of one that doesn't, a
 conjunction of one that is never `true`, a disjunction of one that is never `false`, or an
@@ -6982,87 +6930,5 @@ theorem eval_and_true {fuel : Int} {env : Env} :
         · exact eval_and_true h x hx
       · cases h
     | _ => rw [hb] at h; cases h
-
-theorem eval_or_false {fuel : Int} {env : Env} :
-    ∀ {es : List Expr}, feval_or noGraph O P fuel env es = .Ok (.BoolV false) →
-      ∀ e ∈ es, feval noGraph O P fuel env e = .Ok (.BoolV false)
-  | [], _ => by simp
-  | e :: es, h => by
-    rw [feval_orA] at h
-    cases hb : feval_bool noGraph O P fuel env e with
-    | Ok b =>
-      rw [hb] at h
-      simp only at h
-      split at h
-      · cases h
-      · next hb' =>
-        simp only [Bool.not_eq_true] at hb'
-        subst hb'
-        intro x hx
-        rcases List.mem_cons.mp hx with rfl | hx
-        · exact eval_bool_ok.mp hb
-        · exact eval_or_false h x hx
-    | _ => rw [hb] at h; cases h
-
-/-- What `never` finds holds. -/
-theorem never_sound {fuel : Int} {env : Env} :
-    ∀ (n : Nat) (b : Bool) (e : Expr), never n b e = true →
-      feval noGraph O P fuel env e ≠ .Ok (.BoolV b)
-  | 0, _, _, h => by simp [never] at h
-  | n + 1, b, e, h => by
-    unfold never at h
-    split at h
-    · next c =>
-      simp only [fevalA, ne_eq, Result.Ok.injEq, Value.BoolV.injEq]
-      simpa using h
-    · next a =>
-      intro hv
-      simp only [fevalA] at hv
-      cases hb : feval_bool noGraph O P fuel env a with
-      | Ok x =>
-        rw [hb] at hv
-        simp only [Result.Ok.injEq, Value.BoolV.injEq] at hv
-        subst hv
-        exact never_sound n _ a (by simpa using h) (eval_bool_ok.mp hb)
-      | _ => rw [hb] at hv; cases hv
-    · next a =>
-      intro hv
-      simp only [fevalA] at hv
-      cases hb : feval_bool noGraph O P fuel env _ with
-      | Ok x =>
-        rw [hb] at hv
-        simp only at hv
-        split at hv
-        · exact never_sound n b a h hv
-        · cases hv
-      | _ => rw [hb] at hv; cases hv
-    · next es =>
-      intro hv
-      simp only [fevalA] at hv
-      obtain ⟨x, hx, hn⟩ := List.any_eq_true.mp h
-      exact never_sound n true x hn (eval_and_true hv x hx)
-    · next es =>
-      intro hv
-      simp only [fevalA] at hv
-      obtain ⟨x, hx, hn⟩ := List.any_eq_true.mp h
-      exact never_sound n false x hn (eval_or_false hv x hx)
-    · next q a =>
-      intro hv
-      simp only [fevalA] at hv
-      cases hq : feval_bool noGraph O P fuel env q with
-      | Ok x =>
-        rw [hq] at hv
-        simp only at hv
-        split at hv
-        · cases hb : feval_bool noGraph O P fuel env a with
-          | Ok y =>
-            rw [hb] at hv
-            simp only [Result.Ok.injEq, Value.BoolV.injEq] at hv
-            subst hv
-            exact never_sound n false a h (eval_bool_ok.mp hb)
-          | _ => rw [hb] at hv; cases hv
-        · cases hv
-      | _ => rw [hq] at hv; cases hv
-    · cases h
 
 end Inox.Closures

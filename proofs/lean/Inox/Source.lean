@@ -367,10 +367,6 @@ end
 functions of no parameters of the hints, which are read as their calls. -/
 def back (tl : List native_String) (al : BackHints) : SmtTerm → Expr := backG tl al al.calls
 
-/-- The arguments that the head `f` of an application already has. -/
-def backArgs (tl : List native_String) (al : BackHints) : SmtTerm → List Expr :=
-  backArgsG tl al []
-
 /-- The constants that `t` mentions other than as the function of an application, with their
 sorts. -/
 def consts : SmtTerm → List (native_String × SmtType)
@@ -504,12 +500,6 @@ theorem K.fos : ∀ ks : K, ks.isFo = true → Fos (K.tys ks)
   | .nil, _
   | .tuple _, _ | .fn _ _, _ => trivial
 end
-
-/-- Whether the kind is of a type of the elements of sets: one without a type of functions, or a
-type of functions. -/
-def K.isEl : K → Bool
-  | .fn _ _ => true
-  | k => k.isFo
 
 /-- `K.isFo`, where the datatypes are of `fo`: those whose values the semantics compares
 structurally (`foNames`). -/
@@ -663,11 +653,6 @@ end
 theorem kind_spec {D : List Data} {T : Ty} {k : K} (h : kind D T = some k) : T = k.ty :=
   kind_spec' T k h
 
-theorem fo_of_kind {D : List Data} {T : Ty} {k : K} (h : kind D T = some k)
-    (hfo : k.isFo = true) : Fo T := by
-  rw [kind_spec h]
-  exact k.fo hfo
-
 theorem eqTy_of_kind {D : List Data} (hF : FoData D) {T : Ty} {k : K} (h : kind D T = some k)
     (hfo : k.isFoD (foNames D) = true) : EqTy D T := by
   rw [kind_spec h]
@@ -751,10 +736,6 @@ end
 theorem fragTy_of_kind {D : List Data} (hF : FoData D) {T : Ty}
     (h : (kind D T).isSome = true) : FragTy D T :=
   fragTy_of_kind' hF T h
-
-theorem kind_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) :
-    kind D (.ADTType d.name []) = some (.data d.name) := by
-  simp [kind, findData_of_mem hD.nodup hd]
 
 /-- Whether `T` is an integer, a Boolean, a bit vector, a string, or a datatype or a tuple of
 these types when the fields of the datatypes it reaches are too, or sets and maps of them
@@ -2220,15 +2201,6 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
     ∀ (e : Expr) (k : K), infer D S Γ e = some k → HasTy D S Γ e (k.ty) :=
   fun e => (sound_below hD hF S (sizeOf e + 1)).sInfer Γ e (Nat.lt_succ_self _)
 
-theorem inferAll_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
-    ∀ es : List Expr, inferAll D S Γ es = true → ∀ e ∈ es, HasTy D S Γ e .BooleanType :=
-  fun es => (sound_below hD hF S (sizeOf es + 1)).sAll Γ es (Nat.lt_succ_self _)
-
-theorem inferList_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
-    ∀ (es : List Expr) (ks : K), inferList D S Γ es = some ks →
-      es.length = (K.tys ks).length ∧ ∀ p ∈ es.zip (K.tys ks), HasTy D S Γ p.1 p.2 :=
-  fun es => (sound_below hD hF S (sizeOf es + 1)).sList Γ es (Nat.lt_succ_self _)
-
 theorem inferArgs_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
     ∀ (es : List Expr) (Ts : List Ty), inferArgs D S Γ es Ts = true →
       es.length = Ts.length ∧ ∀ p ∈ es.zip Ts, HasTy D S Γ p.1 p.2 :=
@@ -2405,18 +2377,6 @@ theorem lookup_ctor_of : ∀ {D : List Data} {c : Id} {d : Data} {i : Nat} {fs :
     | none =>
       simp only [hl, Option.map_none] at h
       exact lookup_ctor_of h
-
-theorem findCtor_of_lookup : ∀ {D : List Data} {c : Id} {k : Constructor},
-    lookup_ctor (D.flatMap ctorsOfData) c = .Ok k → ∃ d i fs, findCtor D c = some (d, i, fs)
-  | [], _, _, h => by simp [lookup_ctor] at h
-  | a :: D, c, k, h => by
-    rw [List.flatMap_cons, ctorsOfData, lookup_ctor_data] at h
-    simp only [findCtor, List.findSome?_cons, ctorIn]
-    cases hl : lookupIdx c a.ctors with
-    | some r => exact ⟨a, r.1, r.2, by simp⟩
-    | none =>
-      simp only [hl] at h
-      simpa [findCtor, ctorIn] using findCtor_of_lookup h
 
 theorem lookup_sort_of : ∀ {D : List Data} {d : Data}, d ∈ D →
     lookup_sort (D.map fun d => ADTSort.Sort d.name [] none none) d.name =
@@ -3025,12 +2985,6 @@ theorem freeSigs_prop (r : TermSteps) : ∀ s ∈ freeSigs r, s.prop = false := 
   repeat' split
   all_goals first | rfl
 
-/-- No function that no equation defines is known not to get stuck where `r` names none. -/
-theorem freeSigs_safe {r : TermSteps} (hr : r.safe = []) : ∀ s ∈ freeSigs r, s.safe = false := by
-  intro s hs
-  obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp [markSig, hr]
-
 /-- The functions of the equations that are predicates are those whose bodies read as
 propositions. -/
 theorem sigOf_prop_eq (e : Equation) (h : (sigOf e).prop = true) :
@@ -3041,35 +2995,8 @@ theorem sigOf_prop_eq (e : Equation) (h : (sigOf e).prop = true) :
   · cases h
 
 
-/-- No function that no equation defines is a dispatcher. -/
-theorem freeSigs_app {r : TermSteps} (hr : r.fns.apps = []) :
-    ∀ s ∈ freeSigs r, s.app = false := by
-  intro s hs
-  obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp only [markSig, freeSigH, fnApps, hr, List.map_nil, List.lookup_nil]
-  repeat' split
-  all_goals first | rfl
-
 /-- The signatures of the functions of `r`: those that its equations define, then the others. -/
 def sigsR (r : TermSteps) : List Sig := sigsOf r.equations ++ freeSigs r
-
-/-- No function that no equation defines says where applications fail, without hints of
-those. -/
-theorem freeSigs_fail {r : TermSteps} (hr : r.fns.fails = []) :
-    ∀ s ∈ freeSigs r, s.fail = false := by
-  intro s hs
-  obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp only [markSig, freeSigH, fnFails, hr, List.map_nil, List.lookup_nil]
-  repeat' split
-  all_goals first | rfl
-
-/-- No function of `r` is a dispatcher. -/
-theorem sigsR_app {r : TermSteps} (hr : r.fns.apps = []) : NoApp (sigsR r) := by
-  intro s hs
-  rcases List.mem_append.mp hs with hs | hs
-  · obtain ⟨e, -, rfl⟩ := List.mem_map.mp hs
-    exact sigOf_app e
-  · exact freeSigs_app hr s hs
 
 /-- The sorts of the functions that no equation defines (`freeSigs`): those that the query and
 the equations apply, the functions of no parameters that the bodies mention, those of the
@@ -3106,24 +3033,11 @@ def programOf (D : List Data) (eqs : List Equation) : Program :=
   .Program (eqs.map funOf) (D.flatMap ctorsOfData) (D.map fun d => .Sort d.name [] none none) []
     .NoFunctionEquality .PartialFunctions
 
-theorem progData_programOf (D : List Data) (eqs : List Equation) :
-    ProgData D (programOf D eqs) := by
-  simp only [programOf, ProgData]
-  exact ⟨fun c d i fs h => ⟨⟨_, lookup_ctor_of h, fieldParams_map fs⟩,
-      lookup_sort_of (findCtor_spec h).1⟩,
-    fun c k h => findCtor_of_lookup h⟩
-
 /-- The functions of the signatures `U`, with the bodies `bodies`, but for those that apply
 function values (`Sig.app`), which the semantics applies itself (`AppSig`). -/
 def freeDefs (U : List Sig) (bodies : List Expr) : List FunDef :=
   (U.zip bodies).filterMap fun p =>
     if p.1.app || p.1.fail then none else some (.FunDef p.1.name [] (p.1.params.map Prod.fst) (p.1.params.map Prod.snd) p.1.ret p.2)
-
-/-- The bodies `bodies` of the functions of `U` are of their types, where the functions have the
-signatures `S`, or the graph `G` answers their calls with values of their types. -/
-def FreeBodies (G : Graph) (D : List Data) (S U : List Sig) (bodies : List Expr) : Prop :=
-  bodies.length = U.length ∧ ∀ p ∈ U.zip bodies,
-    (G p.1.name = none ∧ HasTy D S p.1.params p.2 p.1.ret) ∨ GraphTy G D p.1
 
 /-- The program of the functions that the equations define, then of the functions `extra`, with
 the datatypes `D`. -/
@@ -3154,17 +3068,6 @@ theorem progPlain_programWith (D : List Data) (eqs : List Equation) (extra : Lis
     ProgPlain D (programWith D eqs extra) := by
   simp only [programWith, ProgPlain]
   exact fun c d i fs h => lookup_ctor_of h
-
-theorem programWith_nil (D : List Data) (eqs : List Equation) :
-    programWith D eqs [] = programOf D eqs := by
-  simp [programWith, programOf]
-
-theorem progData_programWith (D : List Data) (eqs : List Equation) (extra : List FunDef) :
-    ProgData D (programWith D eqs extra) := by
-  simp only [programWith, ProgData]
-  exact ⟨fun c d i fs h => ⟨⟨_, lookup_ctor_of h, fieldParams_map fs⟩,
-      lookup_sort_of (findCtor_spec h).1⟩,
-    fun c k h => findCtor_of_lookup h⟩
 
 /-- The free variables of the clauses `base`: their constants, other than the functions of `S`. -/
 def varsOf (tl : List native_String) (fv : List (native_String × Ty)) (S : List Sig)
@@ -3651,33 +3554,6 @@ theorem progTy_of_check (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U
   simpa only [programWithR_nil] using
     progTy_of_checkR [] (fe := .NoFunctionEquality) hD hF hS h hG (by simpa only [programWithR_nil] using hU) hUp
 
-/-- Bodies of their types for the functions that no equation defines, as functions of the
-program, or a graph that answers their calls. -/
-theorem freeOk_of_bodiesR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {G : Graph} {eqs : List Equation}
-    {U : List Sig} {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
-    (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) (hA : ∀ s ∈ U, s.app = false)
-    (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false)
-    (hSf : ∀ s ∈ U, s.safe = false) {fe : FunctionEquality} :
-    FreeOk G O (programWithR D R eqs (freeDefs U bodies) fe) D (sigsOf eqs ++ U) U := by
-  refine ⟨?_, (fun s hs hf => by rw [hFl s hs] at hf; cases hf), ordOk_of_none hOr,
-    fun s hs hsf => by rw [hSf s hs] at hsf; cases hsf⟩
-  intro s hs
-  refine .inl ⟨hA s hs, ?_⟩
-  have hnd := (sigOk_of_check hD hF hS).nodup
-  rw [List.map_append] at hnd
-  obtain ⟨hnd1, hnd2, hdis⟩ := List.nodup_append.mp hnd
-  obtain ⟨b, hp⟩ := exists_zip_left hB.1.symm hs
-  rcases hB.2 _ hp with ⟨hG, hty⟩ | hgr
-  swap
-  · exact .inr (.inl hgr)
-  refine .inl ⟨[], b, ⟨hG, ?_⟩, hty⟩
-  show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
-  rw [lookup_fun_append_right _ (fun fd hfd heq => by
-    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
-    exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
-      (List.mem_map_of_mem hs) heq)]
-  exact lookup_freeDefs hnd2 (s, b) hp (by simp [hA s hs, hFl s hs])
-
 /-- The functions that apply function values are no functions of the program of the equations
 and of `freeDefs`. -/
 theorem noFun_app (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation}
@@ -3752,14 +3628,6 @@ theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D
   swap
   · exact .inr (.inl hgr)
   exact .inl ⟨(splitRefs b).1, (splitRefs b).2, hBody hs hp hA hFl hG, hty⟩
-
-theorem freeOk_of_bodies (hD : DataOk D) (hF : FoData D) {G : Graph} {eqs : List Equation} {U : List Sig}
-    {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
-    (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) (hA : ∀ s ∈ U, s.app = false)
-    (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false)
-    (hSf : ∀ s ∈ U, s.safe = false) :
-    FreeOk G O (programWith D eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
-  simpa only [programWithR_nil] using freeOk_of_bodiesR (O := O) [] hD hF hS hB hA hFl hOr hSf (fe := .NoFunctionEquality)
 
 theorem varsFresh_of_check (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
     (h : varsCheck D S Γ = true) :
@@ -3943,21 +3811,6 @@ theorem predBodies_of_check (R : List Refinement) (hD : DataOk D) (hF : FoData D
     exact pinfer_sound hD hF _ false _ _ hq.2
   · rw [hUp s hs] at hp; cases hp
 
-/-- A base clause is a translation of an expression of the query of `QTy` (`plainBaseB`) or of
-one that is a proposition of the fragment. -/
-theorem base_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
-    {tl : List native_String} {al : BackHints} {base query : List Term}
-    (h : baseCheck tl al D S Γ base query = true) :
-    ∀ t ∈ base, plainBaseB tl al D S Γ query t = true ∨
-      ∃ q ∈ queryOf tl al query, PTy D S true Γ q ∧ __eo_to_smt t = tr D S Γ q := by
-  simp only [baseCheck, Bool.and_eq_true, List.all_eq_true] at h
-  intro t ht
-  rcases Bool.or_eq_true_iff.mp (h.2 t ht) with h' | h'
-  · exact .inl h'
-  · simp only [propBaseB, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h'
-    obtain ⟨s, hs, hp, ht⟩ := h'
-    exact .inr ⟨_, List.mem_map_of_mem hs, pinfer_sound hD hF S true Γ _ hp, ht⟩
-
 /-- The expressions of the query of `QTy` that the check keeps. -/
 theorem query_ty_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
     {qs : List Expr} :
@@ -3966,19 +3819,6 @@ theorem query_ty_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : L
   simp only [List.mem_filter] at hq
   obtain ⟨q', hq'⟩ := Option.isSome_iff_exists.mp hq.2
   exact ⟨hq.1, q', inferQ_sound hD hF S Γ _ _ hq'⟩
-
-/-- The expressions of the query are of `QTy` or propositions of the fragment. -/
-theorem query_pty_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
-    {tl : List native_String} {al : BackHints} {base query : List Term}
-    (h : baseCheck tl al D S Γ base query = true) :
-    ∀ q ∈ queryOf tl al query, (∃ q', QTy D S Γ q q') ∨ PTy D S true Γ q := by
-  simp only [baseCheck, Bool.and_eq_true, List.all_eq_true] at h
-  intro q hq
-  obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hq
-  rcases Bool.or_eq_true_iff.mp (h.1 s hs) with h' | h'
-  · obtain ⟨q', hq'⟩ := Option.isSome_iff_exists.mp h'
-    exact .inl ⟨q', inferQ_sound hD hF S Γ _ _ hq'⟩
-  · exact .inr (pinfer_sound hD hF S true Γ _ h')
 
 /-- The certificate uses no predicate: no equation defines one, and every expression of the
 query and every base clause are as before predicates (`QTy`, `plainBaseB`). -/

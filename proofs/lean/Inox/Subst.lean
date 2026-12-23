@@ -347,10 +347,6 @@ theorem ftruth_leaf_eq {env : Env} {e e' : Expr} (he : Inox.FMono.propForm e = f
     ftruth G O P n env e = ftruth G O P n env e' := by
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he, Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he', h]
 
-theorem substCL_map {cs : List (Id × List Id)} : ∀ es : List Expr, substCL cs es = es.map (substC cs)
-  | [] => rfl
-  | e :: es => by simp only [substCL, List.map_cons, substCL_map es]
-
 theorem feq_bool {env env' : Env} {e e' : Expr} (h : feval G O P n env e = feval G O P n env' e') :
     feval_bool G O P n env e = feval_bool G O P n env' e' := by
   rw [feval_boolA, feval_boolA, h]
@@ -577,12 +573,6 @@ theorem feval_substC_eq (hO : O.Sound) {cs : List (Id × List Id)} (hn : 0 < n) 
     (hv : ConstsOk G cs vs) :
     feval G O P n (.Env tys vs) e = feval G O P n (.Env tys vs) (substC cs e) :=
   (feval_substC_s (P := P) hO _ e (Nat.lt_succ_self _)).1 hsc n hn tys vs hv
-
-/-- `feval_substC_eq` of the values. -/
-theorem feval_substC (hO : O.Sound) {cs : List (Id × List Id)} (hn : 0 < n) {e : Expr} (hsc : subOk cs e = true)
-    {tys : List TypeBinding} {vs : List Binding} (hv : ConstsOk G cs vs) (v : Value) :
-    feval G O P n (.Env tys vs) e = .Ok v ↔ feval G O P n (.Env tys vs) (substC cs e) = .Ok v := by
-  rw [feval_substC_eq hO hn hsc hv]
 
 end
 

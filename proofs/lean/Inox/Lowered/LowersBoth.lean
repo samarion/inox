@@ -43,23 +43,6 @@ theorem vk_prop_any {T : Id → List Ty → Option (Id × List LK)} {K : CMap} {
   | code _ => cases hR
   | fn _ => obtain ⟨_, _, h, _⟩ := hR; cases h
 
-theorem ftinstance_one {A : Asm} {Q : Program} {fuel : Int} {tys : List TypeBinding}
-    {vars : List Binding} {x : Id} {T : Ty} {w : Value} {b : Expr} :
-    ftinstanceA A G O Q fuel (.Env tys vars) [.Param x T] [w] b =
-      ftruthA A G O Q fuel (.Env tys (.Binding x w :: vars)) b := by
-  simp [ftinstanceA, param_ids, bind_all, append_env]
-
-/-- The typing of the values of the parameter of a quantifier over the integers or the Booleans
-has an answer. -/
-theorem pht_one_wf (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k : LK}
-    (hT : keptTy T = true ∧ k = primK T) (vs : List Value) :
-    O.WF (.params_have_types Q env vs [.Param x T]) := by
-  have hw : ∀ w, O.WF (.has_type Q env w T) := by
-    intro w; exact kept_wf hT.1
-  match vs with
-  | [] => wf_leaf
-  | w :: rest => exact wf_params_cons (hO.det_answer (hw w)) fun _ => by cases rest <;> wf_leaf
-
 /-- A value that `v1` stands for is of the kind of `v1`, and relates to what `v1` relates to. -/
 theorem sameV_back {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {k : LK}
     {v v1 v' : Value} (h : SameV k v v1) (hk : Has T Cd k v1) (hR : VK K C k v1 v' CT) :

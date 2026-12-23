@@ -717,32 +717,11 @@ theorem ftruth_extSubsetOf {A : Asm} {O : Oracle} {P : Program} {f : Int} {env :
   · cases h
   · cases h
 
-theorem feval_setA_eq {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {e : Expr} {s : Value} (h : feval_setA A G O P fuel env e = .Ok s) :
-    ∃ base xs, s = .SetV base xs ∧ fevalA A G O P fuel env e = .Ok (.SetV base xs) := by
-  rw [feval_setA] at h
-  split at h
-  · next v hv =>
-    split at h
-    · cases h; exact ⟨_, _, rfl, hv⟩
-    · cases h
-  · cases h
-  · cases h
-
 theorem feval_setA_of_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {e : Expr} {base : Ty} {xs : List Value}
     (h : fevalA A G O P fuel env e = .Ok (.SetV base xs)) :
     feval_setA A G O P fuel env e = .Ok (.SetV base xs) := by
   rw [feval_setA, h]
-
-theorem feval_setA_empty {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {b : Ty} :
-    feval_setA A G O P fuel env (.FiniteSet [] b) =
-      .Ok (.SetV (O.resolve (env_types env) b) []) := by
-  rw [feval_setA, fevalA]
-  unfold feval_listA
-  unfold set_insert_all
-  rfl
 
 theorem extMemLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
     (hL : ∀ e e' k, Fk e e' k = true → ∀ v, fevalA A Gs O P f env e = .Ok v →
@@ -809,15 +788,6 @@ theorem feval_eq_bools (hO : O.Sound) {m : Int} {a b : Expr} {s t : Bool}
   simp only
   rw [hO.value_eq]
   cases s <;> cases t <;> simp
-
-/-- The expressions of `boolQ` are of the type of the Booleans. -/
-theorem boolQ_tyE {Γ : List (Id × Ty)} : ∀ {e : Expr}, Inox.Bridge.boolQ e = true → tyE D Sq Γ e = .BooleanType
-  | e, h => by
-    cases e with
-    | IfExpr _ a _ => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
-    | Assume _ b => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
-    | PropAssume _ b => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
-    | _ => simp_all [Inox.Bridge.boolQ, tyE]
 
 theorem ph_assume {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.BoolV true))
     (h : PH O G Pq D Sq Γq env' m b) (hs : evalShape true b = true) :

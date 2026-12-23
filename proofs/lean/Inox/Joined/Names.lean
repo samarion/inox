@@ -706,17 +706,6 @@ def tpOf : Ty → Option Id
   | .TypeParameter a => some a
   | _ => none
 
-/-- Whether `e` calls an uninterpreted function with type arguments, `n` deep. -/
-def hasUnintT : Nat → Expr → Bool
-  | 0, _ => false
-  | n + 1, e => match e with
-    | .UninterpretedCall _ (_ :: _) _ => true
-    | .UninterpretedCall _ [] es | .FunctionInvocation _ _ es => es.any (hasUnintT n)
-    | .Let _ a b => hasUnintT n a || hasUnintT n b
-    | e => match operands e with
-      | some (_, es) => es.any (hasUnintT n)
-      | none => false
-
 /-- The types of the type parameters `tps`, the integers or the Booleans, of the parameters of
 `pos` that are type parameters, which are those of `Ts'` at the same positions. -/
 def instOf (tps : List Id) (pos : List (Option Id)) (Ts' : List Ty) : Option (List Ty) :=
@@ -784,11 +773,6 @@ theorem argTys_unbound : ∀ {Ts : List Ty}, argTys Ts = true → unboundTys Ts 
   | T :: Ts, h => by
     simp only [argTys, List.all_cons, argTy, Bool.and_eq_true] at h
     simp only [unboundTys, h.1, argTys_unbound (Ts := Ts) h.2, Bool.and_self]
-
-/-- The type `T` is of the sort `s`. -/
-def sortIs (s : Id) : Ty → Bool
-  | .ADTType s0 _ => s0 == s
-  | _ => false
 
 /-- The type of datatype `T` of the parameter `x` of a quantifier of the input, of type arguments
 of `argTys`, with the datatype of Logos of the parameter `x` of a quantifier of the query among
@@ -1754,11 +1738,6 @@ theorem Link.capG_none {L : Link} {R : InputRead} {c x : Id} (h : L.capG R c x =
   | none => rfl
   | some g => rw [Link.capG_some hψ] at h; cases h
 
-/-- A variable that neither `ψ` nor `Link.lt` has is no function value. -/
-theorem Link.capG_ints {L : Link} {R : InputRead} {c x : Id}
-    (h : L.ψ.lookup x = none ∧ L.lt.lookup (c, x) = none) : L.capG R c x = none := by
-  simp only [Link.capG, h.1, h.2]
-
 /-- The function that `cg` gives the function values of a type applies function values of a
 type with the same erasure. -/
 theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
@@ -1824,22 +1803,6 @@ theorem witGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     obtain ⟨rfl, rfl, rfl⟩ := hq
     exact ⟨Ts, U, hT, he, fun hl ht => by simpa [ht, loose_erase he, hl] using hs.2, T1, hg⟩
   · cases hq
-
-/-- The applications that call `g` are of function values of the type of `x`. -/
-def Link.sameApp (L : Link) (R : InputRead) (g x : Id) : Bool :=
-  match L.appTy R g, L.xTy R x with
-  | some A, some B => tyEq 100 A B
-  | _, _ => false
-
-theorem sameApp_appTy {L : Link} {R : InputRead} {g x : Id} {T : Ty}
-    (h : L.sameApp R g x = true) (hx : L.xTy R x = some T) : L.appTy R g = some T := by
-  unfold Link.sameApp at h
-  split at h
-  · next A B hA hB =>
-    rw [hx] at hB
-    cases hB
-    rw [hA, Inox.Lowered.tyEq_eq _ _ _ h]
-  · cases h
 
 /-- The function that the applications of the results of the applications that call `g`
 call: that which `ψr` matches with the first function value that `ψ` matches with `g`, or, where
@@ -3164,12 +3127,6 @@ theorem openTys_find {L : Link} {R : InputRead} {g g0 : Id} {k : LK} {T : Ty}
 /-- A type of an argument of a function value that is no function value: a type of `argN`. -/
 def Link.argC (L : Link) (R : InputRead) (T : Ty) : Bool := !isFnTy T && L.argN R T
 
-theorem argLs_iff {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
-    {fo : Ty → Bool} :
-    ∀ {Ts : List Ty}, argLs S A τ ds fo Ts = true ↔ ∀ T ∈ Ts, argL S A τ ds fo T = true
-  | [] => by simp [argLs]
-  | T :: Ts => by simp [argLs, argLs_iff (Ts := Ts)]
-
 /-- The primitive types are of `argL`. -/
 theorem argL_basicTy {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     {fo : Ty → Bool} {T : Ty}
@@ -3491,13 +3448,6 @@ theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.ds R s = true) 
   change L.elemData R s = true at h
   simp only [Link.elemData, Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at h
   exact ⟨⟨h.1.1.1, h.1.1.2.1.1, h.1.1.2.1.2, h.1.1.2.2⟩, h.1.2, h.2⟩
-
-/-- The variables of the query that name the closures of the lambdas of `lm` and the codes of
-those of `lc`, each with the variables of the query whose values the closures capture
-(`Link.la`). -/
-def Link.lmArgs (L : Link) : List (Id × List Id) :=
-  ((L.lm ++ L.lc).filter fun q => ((L.la.lookup q.1).getD []).all fun p => !L.ωg.any (·.2 == p.2)).map
-    fun q => (q.1, ((L.la.lookup q.1).getD []).map Prod.snd)
 
 /-- The type of a parameter of an uninterpreted function whose refinements of results the lowering
 assumes: without its contracts (`plainTy`), one of the types of arguments of function values
@@ -4041,23 +3991,6 @@ def Link.resFits (L : Link) (R : InputRead) (r : TermSteps) (B U : Ty) : Bool :=
 def Link.fitsAt (L : Link) (R : InputRead) (r : TermSteps) (h : Id) (B U : Ty) : Bool :=
   L.naFits r h B || L.resFits R r B U
 
-theorem not_resOk_fn {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id × Id)}
-    {ds : Insts} {fo : Ty → Bool} {U B : Ty} {As : List Ty} :
-    ¬ resOk D M τ τs ds fo U (.FunctionType As B) = true := by
-  intro h
-  simp only [resOk, Bool.and_eq_true] at h
-  obtain ⟨⟨ha, hr⟩, h⟩ := h
-  split at h
-  · have h := Inox.Lowered.tyEq_eq _ _ _ (Bool.and_eq_true_iff.mp h).2
-    cases U <;> simp_all [lowTy, isArrow]
-    split at h <;> cases h
-  cases U <;> simp_all [resTyOk, isArrow, isConvTy, fieldTyOk, convEq, sbvEq, smTyOk, tupTyOk]
-  all_goals first
-    | exact absurd (Inox.Lowered.tyEq_eq _ _ _ h) (by simp)
-    | exact absurd (Inox.Lowered.tyEq_eq _ _ _ h.2) (by simp)
-    | exact absurd (Inox.Lowered.tyEq_eq _ _ _ h.1.1.2) (by simp [lowTy])
-    | (split at h <;> cases h)
-
 theorem resFits_spec {L : Link} {R : InputRead} {r : TermSteps} {B U : Ty}
     (h : L.resFits R r B U = true) :
     resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U B = true ∨
@@ -4075,13 +4008,6 @@ theorem resFits_spec {L : Link} {R : InputRead} {r : TermSteps} {B U : Ty}
       · cases h
     · cases h
   · exact .inl h
-
-theorem resFits_of_resOk {L : Link} {R : InputRead} {r : TermSteps} {B U : Ty}
-    (h : resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U B = true) : L.resFits R r B U = true := by
-  unfold Link.resFits fitsTy
-  split
-  · exact absurd h not_resOk_fn
-  · exact h
 
 theorem fitsAt_congr {L L' : Link} {R : InputRead} {r : TermSteps} (hμ : L'.μ = L.μ)
     (hτ : L'.τ = L.τ) (hτs : L'.τs = L.τs) (hed : L'.ds R = L.ds R)

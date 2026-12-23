@@ -32,8 +32,6 @@ def Link.withInBs (L : Link) (bs : List Binding) : Link := { L with inBs := bs }
 section
 variable (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding)
 
-theorem withInBs_inBs : (L.withInBs bs).inBs = bs := rfl
-
 theorem sig_inBs : (L.withInBs bs).sig R = L.sig R := rfl
 
 theorem ds_inBs : (L.withInBs bs).ds R = L.ds R := rfl
@@ -307,12 +305,6 @@ theorem rappCheck_inBs : rappCheck R r (L.withInBs bs) = rappCheck R r L := by
 theorem gtCheck_inBs : gtCheck R r (L.withInBs bs) = gtCheck R r L := by
   funext p
   unfold gtCheck
-  simp only [argC_inBs]
-  rfl
-
-theorem graphTy_inBs : (L.withInBs bs).graphTy R r = L.graphTy R r := by
-  funext T
-  unfold Link.graphTy
   simp only [argC_inBs]
   rfl
 

@@ -17,7 +17,9 @@ public import Inox.Bridge.Complete
 public import Inox.Joined.ChainLower
 public import Inox.Joined.ClassLower
 public import Inox.Joined.SameTrV
-public import Inox.Joined.ClassExt
+public import Inox.Joined.ClassClo
+public import Inox.Joined.LamTREval
+public import Inox.Joined.Read
 public import Inox.Joined.DiffInput
 public import Inox.Joined.Down
 public import Inox.Joined.Fails
@@ -37,9 +39,7 @@ public import Inox.Joined.InBs
 public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
-public import Inox.Joined.IbValues
 public import Inox.Joined.Admissible
-public import Inox.Joined.LamTCongr
 public import Inox.Joined.LamInstances
 public import Inox.Joined.LamHasType
 public import Inox.Joined.FnArgs
@@ -1117,12 +1117,6 @@ theorem appGraph_app {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : Li
         (L.argsW cd O R C Ts) Ts U) := by
   simp only [appGraph, hT, hU, wrapF]
 
-/-- An integer of a predicate of the variables `xs`: a literal or one of them. -/
-def pIntIn (xs : List Id) : Expr → Bool
-  | .IntegerLiteral _ => true
-  | .Variable z => decide (z ∈ xs)
-  | _ => false
-
 mutual
 /-- A predicate of the integer variables `xs` that `pevalE` evaluates: comparisons of them and
 of literals, their negations and literals. -/
@@ -1158,301 +1152,6 @@ def substIs (σ : List (Id × Expr)) : List Expr → List Expr
   | [] => []
   | e :: es => substI σ e :: substIs σ es
 end
-
-/-- A call of a function of `fs` whose body is a predicate of its parameters of `pBoolIn`, to
-integers of the variables `xs` (`pIntIn`). -/
-def pCallIn (fs : List FunDef) (xs : List Id) : Expr → Bool
-  | .FunctionInvocation f _ args => match lookup_fun fs f with
-    | .Ok (.FunDef _ _ params _ _ body) =>
-      args.length == params.length && args.all (pIntIn xs) && pBoolIn params body
-    | _ => false
-  | _ => false
-
-/-- The body of the function of `fs` that `e` calls, at its arguments, where `e` is a call. -/
-def inlineP (fs : List FunDef) : Expr → Expr
-  | .FunctionInvocation f tps args => match lookup_fun fs f with
-    | .Ok (.FunDef _ _ params _ _ body) => substI (params.zip args) body
-    | _ => .FunctionInvocation f tps args
-  | e => e
-
-/-- A predicate of the integer variables `xs` that `pevalE` evaluates once the calls of the
-functions of `fs` are their bodies (`inlineP`): one of `pBoolIn` or a call of `pCallIn`. -/
-def pDomIn (fs : List FunDef) (xs : List Id) (q : Expr) : Bool :=
-  pBoolIn xs q || pCallIn fs xs q
-
-
-/-- The refinements of the results of the applications of the results of the applications of
-the curried variables of function values, of integers to function values of integers to
-refined integers: where the applications call the function of `ψ` of the variable, the
-applications of their results call the function of `ψr`, whose parameters after the code are
-integers, of the variable of the query of the variable. -/
-def Link.appRefs2 (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
-  L.ψr.filterMap fun (x, g0) =>
-    match R.funTys.lookup x, R.vars.lookup x, L.ψ.lookup x, L.ρ.lookup x with
-    | some T'@(.FunctionType Ts (.FunctionType Ts' (.RefinementType y B p))), some T,
-        some g1, some z =>
-      if (fnRes L.fg (.FunctionType Ts' B)).isNone && intOrBool B && closedIn 100 [] T' &&
-          tyEq 100 T (plainTy T') && Ts.all (· matches .IntegerType) &&
-          Ts'.all (· matches .IntegerType) && pShape p && decide (y ≠ "$code") &&
-          decide (y ≠ "$arg") && L.ψ.find? (·.2 == g1) == some (x, g1) &&
-          L.ψr.find? (·.2 == g0) == some (x, g0) && L.ψ.all (·.2 != g0) &&
-          (sigsR r).all (fun s => (s.name != g1 ||
-            s.params.length == Ts.length + 1 && s.params.all (·.2 matches .IntegerType)) &&
-            (s.name != g0 ||
-              s.params.length == Ts'.length + 1 && s.params.all (·.2 matches .IntegerType))) then
-        some ⟨g0, "$code" :: Ts'.map (fun _ => "$arg"), y, "$code", [g1], z, p, none, [], [], []⟩
-      else none
-    | _, _, _, _ => none
-
-/-- The predicate of the domain of `Link.piRefM`: of the parameters `ys`, where `rwT` makes the
-selections of components of the tuples among them variables, and of the integer variables of the
-input `os`. -/
-def piOkM (R : InputRead) (ps : List Param) (sn os ys : List Id) (q : Expr) : Bool :=
-  match rwT (zsIn (tupsOf ps) ys) sn q with
-  | some q' => pDomIn R.funs (intsOf ps ys ++ (selsOf (zsIn (tupsOf ps) ys)).map (·.1) ++ os) q'
-  | none => false
-
-/-- The conjunction of predicates, where there is one. -/
-def andD : List Expr → Option Expr
-  | [] => none
-  | qs => some (.And qs)
-
-/-- A signature whose first parameter is an integer, the code of a function value. -/
-def codeFirst (s : Sig) : Bool :=
-  match s.params with
-  | (_, .IntegerType) :: _ => true
-  | _ => false
-
-/-- The types of function values without refinements, of parameters: Inox types the closures
-that `ArgOf` gives them as they are. -/
-def fnArgOk (T : Ty) : Bool :=
-  (T matches .FunctionType _ _) && Inox.Lowered.tyEq 100 (erase T) T
-
-/-- The types of the parameters of function values whose applications have refinements that the
-query reads: those of `argOk`, and types of function values without refinements, of `H`. -/
-def argOkF (H : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  argOk cs ss T || fnArgOk T && H T
-
-/-- The parameters of a type of function values of the types `Ts`, from the position `i`: of the
-variables of their refinements, and of `$arg` and their positions otherwise. -/
-def fnPsAux : Nat → List Ty → List Param
-  | _, [] => []
-  | i, T :: Ts => .Param (match T with
-      | .RefinementType x _ _ => x
-      | _ => "$arg" ++ toString i) T :: fnPsAux (i + 1) Ts
-
-/-- The function `g` applies function values of the type `T` without its refinements and dependency
-(`plainTy`). -/
-def Link.appAt (L : Link) (R : InputRead) (g : Id) (T : Ty) : Bool :=
-  (L.appTy R g).any (tyEq 100 · (plainTy T))
-
-/-- The refinement of the results of the applications of a function value of a type `T'` of
-parameters of `argOk` types to refined integers or Booleans that mentions no variable of the
-input: the applications call the function `g1`, which applies function values of `T'`
-(`Link.appAt`), at the term down the path `zp` of selections from the variable `z` of the query.
-Where parameters are refined (`piNamesT` of `fnPsAux`), by predicates of them only, which may
-select components of tuples of integers (`rwT`), they hold of the applications to arguments of
-which the predicates hold. -/
-def Link.fnRefM (L : Link) (R : InputRead) (r : TermSteps) (g1 : Id) (T' : Ty) (z : Id)
-    (zp : List SelStep) : Option AppRef :=
-  match T' with
-  | .FunctionType Ts (.RefinementType y B p) =>
-    match piNamesT (argOkF (L.argTyped R) R.ctors R.sorts) (fun ys q => piOkM R (fnPsAux 0 Ts)
-        ((selsOf (tupsOf (fnPsAux 0 Ts))).map (·.1)) [] (ys.take 1) q) [] (fnPsAux 0 Ts) with
-    | some d =>
-      if intOrBool B && closedIn 100 [] T' && pShape p &&
-          decide (y ≠ "$code") && decide (y ∉ param_ids (fnPsAux 0 Ts)) &&
-          decide ("$code" ∉ param_ids (fnPsAux 0 Ts)) &&
-          decide (param_ids (fnPsAux 0 Ts)).Nodup &&
-          decide (y ∉ (selsOf (tupsOf (fnPsAux 0 Ts))).map (·.1)) &&
-          decide ((selsOf (tupsOf (fnPsAux 0 Ts))).map (·.1)).Nodup &&
-          ((selsOf (tupsOf (fnPsAux 0 Ts))).map (·.1)).all (fun n => decide (n ≠ "$code") &&
-            decide (n ∉ param_ids (fnPsAux 0 Ts))) &&
-          L.appAt R g1 T' &&
-          (sigsR r).all (fun s => s.name != g1 || codeFirst s) then
-        some ⟨g1, "$code" :: param_ids (fnPsAux 0 Ts), y, "$code", [], z, p,
-          andD ((d.filterMap fun (_, q, ys) => rwT (zsIn (tupsOf (fnPsAux 0 Ts)) (ys.take 1))
-            ((selsOf (tupsOf (fnPsAux 0 Ts))).map (·.1)) q).map (inlineP R.funs)),
-          [], selsOf (tupsOf (fnPsAux 0 Ts)), zp⟩
-      else none
-    | none => none
-  | _ => none
-
-/-- The refinements of the results of the applications of the variables of function values, of
-first-order parameters to refined integers (`Link.fnRefM`). -/
-def Link.appRefs1 (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
-  L.ψ.filterMap fun (x, g1) =>
-    match R.funTys.lookup x, R.vars.lookup x, L.ρ.lookup x with
-    | some T', some T, some z =>
-      if tyEq 100 T (plainTy T') && L.ψ.lookup x == some g1 then L.fnRefM R r g1 T' z [] else none
-    | _, _, _ => none
-
-/-- The integer variables of the input that the predicates of the type `T` of function values
-may mention, with their variables of the query: none where its refinements mention no variable
-of the input (`closedIn`), and those whose names aren't in `avoid` otherwise. -/
-def Link.outerInts (L : Link) (R : InputRead) (T : Ty) (avoid : List Id) : List (Id × Id) :=
-  if closedIn 100 [] T then [] else
-    L.ρ.filter fun (o, z) => (R.vars.lookup o matches some .IntegerType) &&
-      L.ρ.lookup o == some z && !decide (o ∈ avoid)
-
-/-- The refinement of the results of the applications of a function value of a dependent type `T'`
-of parameters of `argOk` types to refined integers or Booleans: the applications call the function
-`g1`, which applies function values of `T'` (`Link.appAt`), at the term down the path `zp` of
-selections from the variable `z` of the query. Where parameters are
-refined (`piNamesT`), by predicates that may mention them and the parameters before them, they
-hold of the applications to arguments of which the predicates hold. The predicates are of the integer
-parameters and the components of the tuples of integers (`rwT`), and may mention integer
-variables of the input (`Link.outerInts`), which are those of the query that the link gives
-them. -/
-def Link.piRefM (L : Link) (R : InputRead) (r : TermSteps) (g1 : Id) (T' : Ty) (z : Id)
-    (zp : List SelStep) : Option AppRef :=
-  match T' with
-  | .PiType ps (.RefinementType y B p) =>
-    match piNamesT (argOkF (L.argTyped R) R.ctors R.sorts) (piOkM R ps ((selsOf (tupsOf ps)).map (·.1))
-        ((L.outerInts R T' ("$code" :: param_ids ps)).map (·.1))) [] ps,
-      rwT (tupsOf ps) ((selsOf (tupsOf ps)).map (·.1)) p with
-    | some d, some p' =>
-      if intOrBool B && pShapeA p' &&
-          (pVarsA p').all (fun x => decide (x = y ∨ x ∈ intsP ps ∨
-            x ∈ (selsOf (tupsOf ps)).map (·.1) ∨
-            x ∈ (L.outerInts R T' ("$code" :: param_ids ps)).map (·.1))) &&
-          decide (y ≠ "$code") && decide (y ∉ param_ids ps) &&
-          decide ("$code" ∉ param_ids ps) && decide (param_ids ps).Nodup &&
-          decide (y ∉ (selsOf (tupsOf ps)).map (·.1)) &&
-          decide ((selsOf (tupsOf ps)).map (·.1)).Nodup &&
-          ((selsOf (tupsOf ps)).map (·.1)).all (fun n => decide (n ≠ "$code") &&
-            decide (n ∉ param_ids ps) &&
-            decide (n ∉ (L.outerInts R T' ("$code" :: param_ids ps)).map (·.1))) &&
-          L.appAt R g1 T' &&
-          (sigsR r).all (fun s => s.name != g1 || codeFirst s) then
-        some ⟨g1, "$code" :: param_ids ps, y, "$code", [], z, p',
-          andD ((d.filterMap fun (_, q, ys) => rwT (zsIn (tupsOf ps) ys)
-            ((selsOf (tupsOf ps)).map (·.1)) q).map (inlineP R.funs)),
-          L.outerInts R T' ("$code" :: param_ids ps), selsOf (tupsOf ps), zp⟩
-      else none
-    | _, _ => none
-  | _ => none
-
-/-- The refinements of the results of the applications of the variables of function values of a
-dependent type to refined integers, whose refinements may be of the parameters
-(`Link.piRefM`). -/
-def Link.appRefsPiV (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
-  L.ψ.filterMap fun (x, g1) =>
-    match R.funTys.lookup x, R.vars.lookup x, L.ρ.lookup x with
-    | some T', some T, some z =>
-      if tyEq 100 T (plainTy T') && L.ψ.lookup x == some g1 then L.piRefM R r g1 T' z []
-      else none
-    | _, _, _ => none
-
-/-- The path of selections from the variable `z` of the query of a variable of the input of type
-`T0`, given the path `zp` of selections from its value: `zp` where the link lowers the variable
-plainly, and where it lowers the tuple to the construction of its tuple datatype by the
-constructor `c` (`Link.td`), the selection of its component `j` is that of the field `j` of `c`.
--/
-def Link.tdPath (L : Link) (D : List Data) (z : Id) (T0 : Ty) (zp : List SelStep) :
-    Option (List SelStep) :=
-  match L.td.lookup z with
-  | none => some zp
-  | some (c, _) => match T0, zp, findCtor D c with
-    | .TupleType _, .tup j :: ps, some (d, i, _) => some (.adt d.name i j :: ps)
-    | _, _, _ => none
-
-/-- The refinements of the results of the applications of the function values that are components
-of variables of the input, of tuples and of fields of datatypes at any nesting (`pathsFrom`,
-`pathTy`), to refined integers or Booleans (`Link.piRefM`, `Link.fnRefM`): the applications call
-a function that applies function values of the type of the component, at the term down the path of
-selections (`selPathOf`) from the variable of the query of the variable of the input, which the
-link lowers plainly. -/
-def Link.appRefsPath (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
-  let gs := L.ψ.map Prod.snd ++ L.wa.map Prod.fst
-  R.vars.flatMap fun (b, _) =>
-    match L.ρ.lookup b, R.vars.lookup b with
-    | some z, some T0 =>
-      if !isFunArrow T0 && (smKind L.τ (L.ds R) T0).isNone && (wrapTy L.τ T0).isNone then
-        (pathsFrom R 4 (.Variable b)).flatMap fun p =>
-          match pathTy R 1000 p, selPathOf R (L.sig R).cmap (dataOf r) 1000 p with
-          | some T', some (b', zp) =>
-            if b' == b && isArrow T' then
-              match L.tdPath (dataOf r) z T0 zp with
-              | some zp' => gs.filterMap fun g => (L.piRefM R r g T' z zp').or (L.fnRefM R r g T' z zp')
-              | none => []
-            else []
-          | _, _ => []
-      else []
-    | _, _ => []
-
-/-- The refinements of the results of the applications of function values of a dependent type
-of variables of the input, and of function values of their components (`Link.appRefsPiV`,
-`Link.appRefsPath`). -/
-def Link.appRefsPi (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
-  L.appRefsPiV R r ++ L.appRefsPath R r
-
-/-- The refinements of the results of the applications of the witnesses of quantifiers over
-function values of a dependent type or not, to refined integers (`Link.piRefM`,
-`Link.fnRefM`): those of the
-negated quantifiers that are conjuncts of the constraints, which have witnesses where the
-constraints hold (`adtWitOk`), whose types mention no variable of the input, and whose variables
-of the query `ω` gives, which are variables of the query of no variable of the input. -/
-def Link.appRefsW (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
-  -- the function that applies the function values of a witness: that of `ψ`, or the one of `wa`
-  -- of their type (`wg`)
-  let ws := L.ω.filterMap fun (x, z) => if L.ψ.any (·.1 == x) then none else
-    (((L.wkeys R).lookup z).bind (witGraph (L.wg R))).map (x, ·)
-  (L.ψ ++ ws).filterMap fun (x, g1) =>
-    match L.ω.lookup x with
-    | some z => match (L.wkeys R).lookup z, L.xTy R x with
-      | some T', some T =>
-        if (L.pre z).isNone && adtWitOk R L z && closedIn 100 [] T' &&
-            isArrow T' && tyEq 100 T (plainTy T') &&
-            (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).any (·.1 == z) then
-          (L.piRefM R r g1 T' z []).or (L.fnRefM R r g1 T' z [])
-        else none
-      | _, _ => none
-    | none => none
-
-/-- The refinements of the results of the applications of the variables of function values
-that the query has as codes (`Link.appRefs1`, `Link.appRefsPi`), of the applications of their
-results (`Link.appRefs2`), and of those of witnesses (`Link.appRefsW`). -/
-def Link.appRefsC (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
-  L.appRefs1 R r ++ L.appRefsPi R r ++ L.appRefs2 R r ++ L.appRefsW R r
-
-/-- A function `s` of the query applies the function values of the type of the closures that
-the link lowers a variable to, through the function `h` of `fnT` of `n` arguments (a dispatcher
-of the reading with the hints for function values): its first parameter is a function value of
-as many arguments to integers, whose closures that call `h` the typing of the link types
-(`linkHs`), its result is an integer, and every function of the query of its name is a
-dispatcher that no equation defines. -/
-def dispOk (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (n : Nat) (s : Sig) : Bool :=
-  s.app && (s.ret matches .IntegerType) && (sigsOf r.equations).all (·.name != s.name) &&
-    match s.params.map Prod.snd, L.appTy R h with
-    | .FunctionType As B :: As', some (.FunctionType _ U) =>
-      As.length == n && As'.length == n && (B matches .IntegerType) &&
-        resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U B
-    | _, _ => false
-
-/-- The refinements of the results of the applications of the variables of function values
-that the link lowers to closures that apply their values through a function `h` of `fnT` (the
-reading with the hints for function values), of first-order parameters to refined integers
-(`Link.fnRefM`): the query applies them through its dispatchers (`dispOk`), whose first argument
-is then the closure of the variable `z` of the query. -/
-def Link.appRefsT (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
-  L.ψ.flatMap fun (x, h) =>
-    match L.fnT.lookup h, R.funTys.lookup x, R.vars.lookup x, L.ρ.lookup x with
-    | some n, some T', some T, some z =>
-      if tyEq 100 T (plainTy T') && L.ψ.lookup x == some h then
-        match L.fnRefM R r h T' z [] with
-        | some e =>
-          let ss := (sigsR r).filter (·.app)
-          (ss.filter fun s => (sigsR r).all fun s' => s'.name != s.name || dispOk R r L h n s').map
-            fun s => { e with g := s.name }
-        | none => []
-      else []
-    | _, _, _, _ => []
-
-/-- The refinements of the results of the applications of function values (`Link.appRefsC`,
-`Link.appRefsT`). -/
-def Link.appRefs (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
-  L.appRefsC R r ++ L.appRefsT R r
 
 /-- What `lamWfB` checks. -/
 def LamWf (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
@@ -1720,11 +1419,6 @@ theorem lrCheck_spec {R : InputRead} {L : Link} {c h : Id} {ps ps0 : List Param}
   split at hty
   · next Ts U hT => exact ⟨hld, ha, Ts, U, hT, lamWfB_spec hty⟩
   · cases hty
-
-/-- `Link.appRefs` of the link of the input to the query, of the functions of the query: a
-refinement of the applications of another function is of no term of the query. -/
-def appRefsOf (R : InputRead) (r : TermSteps) (L : Link) : List AppRef :=
-  (L.appRefs R r).filter fun e => (sigsR r).any (·.name == e.g)
 
 /-- The lambdas that the link names by constants (`Link.lm`, `Link.lc`), those that the certificate
 lifts to functions of the query (`Link.lf`) and those up to the names of their variables

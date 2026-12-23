@@ -235,10 +235,6 @@ def TypedCodeAt (O : Oracle) (P : Program) (cd : Ty → Value → Int) (dt : Ty 
 theorem TypedCodeAt.typed {dt : Ty → Prop} {T : Ty} {v : Value} {j : Int}
     (h : TypedCodeAt O P cd dt T v j) : TypedCodeOf O P cd T v j := ⟨h.1.codeOf, h.2⟩
 
-/-- The code of a function value at a type stands for it at each type of the same erasure. -/
-theorem typedCodeOf_cd {T T' : Ty} (h : erase T' = erase T) {v : Value}
-    (hv : CVal O P (erase T) v) : TypedCodeOf O P cd T v (cd T' v) := ⟨.inl ⟨T', h, rfl⟩, hv⟩
-
 theorem TypedCodeOf.csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
     (hu : TypedCodeOf O P cd T u j) (hw : TypedCodeOf O P cd T w j) : CSame O P (erase T) u w :=
   codeOf_csame hC hu.1 hw.1 hu.2 hw.2

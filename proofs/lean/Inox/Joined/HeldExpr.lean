@@ -143,22 +143,6 @@ def heldP (B : List Id) : List ExprPair → Bool
   | .ExprPair a b :: es => heldE B a && heldE B b && heldP B es
 end
 
-theorem heldL_mem {B : List Id} : ∀ {es : List Expr} {a : Expr}, heldL B es = true → a ∈ es →
-    heldE B a = true
-  | e :: es, a, h, hm => by
-    simp only [heldL, Bool.and_eq_true] at h
-    rcases List.mem_cons.mp hm with rfl | hm
-    · exact h.1
-    · exact heldL_mem h.2 hm
-
-theorem heldP_mem {B : List Id} : ∀ {es : List ExprPair} {a b : Expr}, heldP B es = true →
-    ExprPair.ExprPair a b ∈ es → heldE B a = true ∧ heldE B b = true
-  | .ExprPair a' b' :: es, a, b, h, hm => by
-    simp only [heldP, Bool.and_eq_true] at h
-    rcases List.mem_cons.mp hm with he | hm
-    · cases he; exact ⟨h.1.1, h.1.2⟩
-    · exact heldP_mem h.2 hm
-
 /-- The functions of `B` have held bodies. -/
 def heldFuns (fs : List FunDef) (B : List Id) : Bool :=
   B.all fun f => match lookup_fun fs f with

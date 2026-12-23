@@ -504,8 +504,6 @@ def AppsTo (O : Oracle) (P : Program) (A : List Value → Prop) (x : Bool) (w w'
   ∀ {n : Int} {as : List Value} {r : Value}, A as → fapply noGraph O P n w as = .Ok r →
     ∃ m r', fapply noGraph O P m w' as = .Ok r' ∧ (r' = r ∨ x = true ∧ Ext O P false r r')
 
-theorem appsTo_refl {A : List Value → Prop} {x : Bool} {w : Value} : AppsTo O P A x w w := fun _ h => ⟨_, _, h, .inl rfl⟩
-
 /-- The arguments `as` that the parameters `ps` take in an environment of `E`, with the variables
 `vs` around the lambda. -/
 def ArgsIn (E : Env → Prop) (ps : List Param) (env : Env) (as : List Value) : Prop :=

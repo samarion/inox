@@ -17,7 +17,9 @@ public import Inox.Bridge.Complete
 public import Inox.Joined.ChainLower
 public import Inox.Joined.ClassLower
 public import Inox.Joined.SameTrV
-public import Inox.Joined.ClassExt
+public import Inox.Joined.ClassClo
+public import Inox.Joined.LamTREval
+public import Inox.Joined.Read
 public import Inox.Joined.DiffInput
 public import Inox.Joined.Down
 public import Inox.Joined.Fails
@@ -37,9 +39,7 @@ public import Inox.Joined.InBs
 public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
-public import Inox.Joined.IbValues
 public import Inox.Joined.Admissible
-public import Inox.Joined.LamTCongr
 public import Inox.Joined.LamInstances
 public import Inox.Joined.LamHasType
 public import Inox.Joined.FnArgs
@@ -260,9 +260,6 @@ theorem fk_none_of_eqKind {E : Id → Bool} {T : Ty} (hk : eqKind E (valK L.τ (
   | MapType A B => rw [eqKind_map] at hk; cases hk
   | TupleType Ts => exact absurd rfl ((eqKind_ty (L := L) (R := R) hk hd "").2.2.1 Ts)
   | _ => exact fk_none rfl
-
-theorem eqKind_plain {E : Id → Bool} {k : LK} (h : eqKind E k = true) : k.plain = true := by
-  cases k <;> first | rfl | cases h
 
 /-- A type whose equality the lowering keeps has no function values, sets or maps in it, so that its
 values are of the kind of `valK` as arguments, too. -/

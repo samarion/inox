@@ -105,13 +105,6 @@ theorem witVar_prim {T : Ty} (hT : keptTy T = true) (cg cg' : Wits)
   simp only [witVar, hk]
   rcases List.lookup x ω with _ | y <;> rfl
 
-theorem wctx_prim {cg cg' : Wits} {ω : List (Id × Id)} {Γ : Id → Option (Expr × LK)} :
-    ∀ {ps : List Param} {ks : List LK}, PrimPs [] ps ps ks → wctx Γ cg ω ps = wctx Γ cg' ω ps
-  | [], [], _ => rfl
-  | .Param x T :: ps, _ :: _, ⟨_, hT, h⟩ => by
-    simp only [wctx]
-    rw [wctx_prim h, witVar_prim hT.1 cg cg']
-
 theorem named_prim {cg cg' : Wits} {ω : List (Id × Id)} :
     ∀ {ps : List Param} {ks : List LK}, PrimPs [] ps ps ks → ∀ vs,
       named cg ω ps vs = named cg' ω ps vs

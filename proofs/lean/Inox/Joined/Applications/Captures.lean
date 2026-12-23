@@ -16,7 +16,9 @@ public import Inox.Bridge.Complete
 public import Inox.Joined.ChainLower
 public import Inox.Joined.ClassLower
 public import Inox.Joined.SameTrV
-public import Inox.Joined.ClassExt
+public import Inox.Joined.ClassClo
+public import Inox.Joined.LamTREval
+public import Inox.Joined.Read
 public import Inox.Joined.DiffInput
 public import Inox.Joined.Down
 public import Inox.Joined.Fails
@@ -36,9 +38,7 @@ public import Inox.Joined.InBs
 public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
-public import Inox.Joined.IbValues
 public import Inox.Joined.Admissible
-public import Inox.Joined.LamTCongr
 public import Inox.Joined.LamInstances
 public import Inox.Joined.LamHasType
 public import Inox.Joined.FnArgs
