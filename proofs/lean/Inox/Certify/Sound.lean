@@ -158,7 +158,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
         (hTW Re.program).toAnswered (by rw [Inox.BagInput.check_interps]; exact hbags) hs
       exact linkedWhy_sound_typingWF sound hty hO hEC hRsp hTW hAccept hr htrust
         (by simpa using h) _
-        (Inox.BagInput.MergeTyped.interpsTyped_of_check hO (hTW _) hu) vs' hs'
+        (Inox.BagInput.MergeTyped.interpsTyped_of_check hO (fun _ _ => (hTW _).admits _) hu) vs' hs'
     · simp at h
   · simp at h
 
