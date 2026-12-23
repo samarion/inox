@@ -3377,10 +3377,16 @@ object Semantics {
         case Cons(x, rest) => (same_member(v_P, n, ys, x) && same_subset(v_P, n, rest, ys))
       })
 
-    def same_counts(v_P: Program, n: BigInt, xs: List[BagEntry], ys: List[BagEntry]): Boolean =
+    def same_counts(v_P: Program, n: BigInt, seen: List[BagEntry], xs: List[BagEntry], ys: List[BagEntry]): Boolean =
       ((xs) match {
         case Nil() => true
-        case Cons(BagEntry(x, k), rest) => ((same_count(v_P, n, ys, x) == k) && same_counts(v_P, n, rest, ys))
+        case Cons(BagEntry(x, k), rest) => ((same_element(v_P, n, seen, x) || ((k + same_count(v_P, n, rest, x)) == same_count(v_P, n, ys, x))) && same_counts(v_P, n, Cons(BagEntry(x, k), seen), rest, ys))
+      })
+
+    def same_element(v_P: Program, n: BigInt, seen: List[BagEntry], x: Value): Boolean =
+      ((seen) match {
+        case Nil() => false
+        case Cons(BagEntry(y, _), rest) => (same_upto(v_P, n, x, y) || same_element(v_P, n, rest, x))
       })
 
     def same_count(v_P: Program, n: BigInt, ys: List[BagEntry], v: Value): BigInt =
@@ -3393,10 +3399,16 @@ object Semantics {
           })
       })
 
-    def same_entries_of(v_P: Program, n: BigInt, xs: List[MapEntry], ys: List[MapEntry], e: Value): Boolean =
+    def same_entries_of(v_P: Program, n: BigInt, seen: List[MapEntry], xs: List[MapEntry], ys: List[MapEntry], e: Value): Boolean =
       ((xs) match {
         case Nil() => true
-        case Cons(MapEntry(k, v), rest) => (same_entry(v_P, n, ys, e, k, v) && same_entries_of(v_P, n, rest, ys, e))
+        case Cons(MapEntry(k, v), rest) => ((same_key(v_P, n, seen, k) || same_entry(v_P, n, ys, e, k, v)) && same_entries_of(v_P, n, Cons(MapEntry(k, v), seen), rest, ys, e))
+      })
+
+    def same_key(v_P: Program, n: BigInt, seen: List[MapEntry], k: Value): Boolean =
+      ((seen) match {
+        case Nil() => false
+        case Cons(MapEntry(k2, _), rest) => (same_upto(v_P, n, k, k2) || same_key(v_P, n, rest, k))
       })
 
     def same_entry(v_P: Program, n: BigInt, ys: List[MapEntry], e: Value, k: Value, v: Value): Boolean =

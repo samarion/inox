@@ -2598,11 +2598,11 @@ well-founded.
           (_ false)))
       ((TupleV xs) (match b ((TupleV ys) (all-same-upto P n xs ys)) (_ false)))
       ((SetV _ xs) (match b ((SetV _ ys) (and (same-subset P n xs ys) (same-subset P n ys xs))) (_ false)))
-      ((BagV _ xs) (match b ((BagV _ ys) (and (same-counts P n xs ys) (same-counts P n ys xs))) (_ false)))
+      ((BagV _ xs) (match b ((BagV _ ys) (and (same-counts P n (Nil) xs ys) (same-counts P n (Nil) ys xs))) (_ false)))
       ((MapV _ _ xs d)
         (match b
           ((MapV _ _ ys e)
-            (and (same-upto P n d e) (and (same-entries-of P n xs ys e) (same-entries-of P n ys xs d))))
+            (and (same-upto P n d e) (and (same-entries-of P n (Nil) xs ys e) (same-entries-of P n (Nil) ys xs d))))
           (_ false)))
       ((ADTV c _ xs)
         (match (sort-equality P c)
@@ -2628,22 +2628,42 @@ well-founded.
     ((Nil) true)
     ((Cons x rest) (and (same-member P n ys x) (same-subset P n rest ys)))))
 
-;; each element of `xs` occurs in `ys` as many times, counting the elements that are the same
-(define (same-counts (P Program) (n Int) (xs (List BagEntry)) (ys (List BagEntry))) Bool
+;; each element of `xs` that is not the same as one of `seen` occurs as many times in what
+;; follows it in `xs` and in `ys`, counting the elements that are the same: an element of a bag
+;; that occurs in several entries is counted once, with all of them
+(define (same-counts (P Program) (n Int) (seen (List BagEntry)) (xs (List BagEntry)) (ys (List BagEntry))) Bool
   (match xs
     ((Nil) true)
-    ((Cons (BagEntry x k) rest) (and (= (same-count P n ys x) k) (same-counts P n rest ys)))))
+    ((Cons (BagEntry x k) rest)
+      (and (or (same-element P n seen x) (= (+ k (same-count P n rest x)) (same-count P n ys x)))
+        (same-counts P n (Cons (BagEntry x k) seen) rest ys)))))
+
+;; one of the elements of `seen` is the same as `x`
+(define (same-element (P Program) (n Int) (seen (List BagEntry)) (x Value)) Bool
+  (match seen
+    ((Nil) false)
+    ((Cons (BagEntry y _) rest) (or (same-upto P n x y) (same-element P n rest x)))))
 
 (define (same-count (P Program) (n Int) (ys (List BagEntry)) (v Value)) Int
   (match ys
     ((Nil) 0)
     ((Cons (BagEntry y k) rest) (if (same-upto P n v y) (+ k (same-count P n rest v)) (same-count P n rest v)))))
 
-;; each key of `xs` has the same value in the map of the entries `ys` and the default `e`
-(define (same-entries-of (P Program) (n Int) (xs (List MapEntry)) (ys (List MapEntry)) (e Value)) Bool
+;; each key of `xs` that is not the same as one of the keys of `seen` has the same value in the
+;; map of the entries `ys` and the default `e`: an entry that an earlier one of the same key hides
+;; isn't compared
+(define (same-entries-of (P Program) (n Int) (seen (List MapEntry)) (xs (List MapEntry)) (ys (List MapEntry)) (e Value)) Bool
   (match xs
     ((Nil) true)
-    ((Cons (MapEntry k v) rest) (and (same-entry P n ys e k v) (same-entries-of P n rest ys e)))))
+    ((Cons (MapEntry k v) rest)
+      (and (or (same-key P n seen k) (same-entry P n ys e k v))
+        (same-entries-of P n (Cons (MapEntry k v) seen) rest ys e)))))
+
+;; one of the keys of `seen` is the same as `k`
+(define (same-key (P Program) (n Int) (seen (List MapEntry)) (k Value)) Bool
+  (match seen
+    ((Nil) false)
+    ((Cons (MapEntry k2 _) rest) (or (same-upto P n k k2) (same-key P n rest k)))))
 
 ;; `v` is the same as the value of the first key of `ys` that is the same as `k`, or as `e`
 (define (same-entry (P Program) (n Int) (ys (List MapEntry)) (e Value) (k Value) (v Value)) Bool
