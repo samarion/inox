@@ -193,12 +193,17 @@ theorem lamFree_inBs : lamFree R r (L.withInBs bs) = lamFree R r L := by
   simp only [laCheck_inBs, wkeys_inBs]
   rfl
 
+theorem tdFnOk_inBs : (L.withInBs bs).tdFnOk R = L.tdFnOk R := by
+  funext D c T' T
+  unfold Link.tdFnOk
+  rfl
+
 /-- No check reads the solution of the input that the link carries. -/
 theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs,
-    appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs]
+    appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs, tdFnOk_inBs]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 

@@ -17,7 +17,7 @@ namespace Inox.Lowered.Own
 open Inox.Semantics
 open Classical
 
-variable {E F : Id → Bool} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Vals}
+variable {E F J H : Id → Bool} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Vals}
 variable {O : Oracle} {P : Program}
 
 /-- The element that the expression `a`, of the query, makes a set of: that of an addition to the
@@ -62,7 +62,7 @@ theorem oneElem_eval (hO : O.Sound) {A : Asm} {G : Graph} {n : Int} {env : Env} 
 section
 variable (hO : O.Sound)
   (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-  (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hC : OneCode C CT)
+  (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hC : OneCode J H K C CT)
   (hne : ∀ c, sort_equality P c = none)
 include hO
 
@@ -90,7 +90,8 @@ include hK hE hF hC hne
 
 /-- What a set is lowered to is the union of the set of what one of its elements is lowered to and
 of what the set is lowered to elsewhere. -/
-theorem set_parts_low {A : Option Ty} {ke : LK} (hk : clK E F ke = true) {B U V W : Ty}
+theorem set_parts_low {A : Option Ty} {ke : LK} (hk : clK E F ke = true) (hg : codesIn J H ke = true)
+    {B U V W : Ty}
     {xs as bs : List Value} {x x' : Value} (hh : Has K.kinds Cd (.mset A ke) (.SetV B xs))
     (hx : x ∈ xs) (h1 : VK K C (.mset A ke) (.SetV B xs) (.SetV U as) CT)
     (h2 : VK K C (.mset A ke) (.SetV B xs) (.SetV V bs) CT) (hr : VK K C ke x x' CT) (n : Int) :
@@ -99,7 +100,7 @@ theorem set_parts_low {A : Option Ty} {ke : LK} (hk : clK E F ke = true) {B U V 
   simp only [VK] at h1 h2
   have hmem : ∀ x ∈ xs, Has K.kinds Cd ke x := by cases hh with | mset h _ _ => exact h
   have hone : ∀ {y a b}, y ∈ xs → VK K C ke y a CT → VK K C ke y b CT → canonD a = canonD b :=
-    fun hy ha hb => vk_canon hK hE hF hC hk (hmem _ hy) ha hb
+    fun hy ha hb => vk_canon hK hE hF hC hk hg (hmem _ hy) ha hb
   have hsrc : ∀ b ∈ [x'] ++ bs, ∃ y ∈ xs, VK K C ke y b CT := by
     intro b hb
     rcases List.mem_append.mp hb with hb | hb
@@ -136,6 +137,7 @@ theorem set_parts_low {A : Option Ty} {ke : LK} (hk : clK E F ke = true) {B U V 
 /-- What a map is lowered to is what it is lowered to elsewhere, updated at what its first key is
 lowered to by what the value of the key is lowered to. -/
 theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk kw) = true)
+    (hg : codesIn J H (.mmap A B kk kw) = true)
     {T1 T2 U1 U2 V1 V2 : Ty} {es as bs : List MapEntry} {a b d a0 b0 a' b' : Value}
     (hh : Has K.kinds Cd (.mmap A B kk kw) (.MapV T1 T2 (.MapEntry a b :: es) d))
     (h1 : VK K C (.mmap A B kk kw) (.MapV T1 T2 (.MapEntry a b :: es) d) (.MapV U1 U2 as a0) CT)
@@ -146,6 +148,8 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
   have hk' := hk
   simp only [clK, Bool.and_eq_true] at hk'
   obtain ⟨hkk, hkw⟩ := hk'
+  have hg' := hg
+  simp only [codesIn, Bool.and_eq_true] at hg'
   have hab := h1
   have hbb := h2
   simp only [VK] at h1 h2
@@ -179,7 +183,7 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
     split
     · next hc =>
       rw [mget_congr hc]
-      exact vk_canon hK hE hF hC hkw hhb hb (hget (v := V1) (by simp only [VK]; exact h2))
+      exact vk_canon hK hE hF hC hkw hg'.2 hhb hb (hget (v := V1) (by simp only [VK]; exact h2))
     · rfl
   have hc : canonD (.MapV V1 V2 (.MapEntry a' b' :: bs.eraseP (keyIs a')) b0) =
       canonD (.MapV V1 V2 bs b0) := canonD_map_get.mpr ⟨rfl, fun c _ => hsame c⟩
@@ -191,7 +195,7 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
     · exact h.2.2.2 _ _ hm
   have hp := eqC2_map hO (P := P) (A := U1) (B := U2) (A' := V1) (B' := V2) (xs := as) (d := a0)
     (ys := .MapEntry a' b' :: bs.eraseP (keyIs a')) (e := b0) (fun x y hx hy => ?_) (fun x y hx hy => ?_)
-  · rw [hp.1 n, hc, vk_canon hK hE hF hC hk hh hab hbb]; simp
+  · rw [hp.1 n, hc, vk_canon hK hE hF hC hk hg hh hab hbb]; simp
   · have hs : ∀ x, (x ∈ entryKeys as ∨ x ∈ entryKeys (.MapEntry a' b' :: bs.eraseP (keyIs a'))) →
         ∃ y, VK K C kk y x CT := by
       rintro x (hx | hx)
@@ -234,8 +238,9 @@ theorem set_empty_query (hO : O.Sound) {T : Option Ty} {ke : LK} {B V : Ty} {xs 
 /-- `set_parts_low` of expressions of the query. -/
 theorem set_parts_query (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hC : OneCode C CT)
+    (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hC : OneCode J H K C CT)
     (hne : ∀ c, sort_equality P c = none) {T : Option Ty} {ke : LK} (hk : clK E F ke = true)
+    (hg : codesIn J H ke = true)
     {B : Ty} {xs : List Value} {x x' a b : Value} (hh : Has K.kinds Cd (.mset T ke) (.SetV B xs))
     (hx : x ∈ xs) (h1 : VK K C (.mset T ke) (.SetV B xs) a CT)
     (h2 : VK K C (.mset T ke) (.SetV B xs) b CT) (hr : VK K C ke x x' CT) {q s r e : Expr}
@@ -245,7 +250,7 @@ theorem set_parts_query (hO : O.Sound)
   cases a <;> try (simp only [VK] at h1; done)
   cases b <;> try (simp only [VK] at h2; done)
   obtain ⟨U, hsv⟩ := oneElem_eval hO hs (cl_foV hF hk hr) he
-  obtain ⟨zs, hz, heq⟩ := set_parts_low (W := U) hO hK hE hF hC hne hk hh hx h1 h2 hr n
+  obtain ⟨zs, hz, heq⟩ := set_parts_low (W := U) hO hK hE hF hC hne hk hg hh hx h1 h2 hr n
   refine equals_eval hq (w := .SetV U zs) ?_ heq
   rw [fevalA]
   simp only [feval_setA, hsv, hb, set_elems, set_with, hz]
@@ -254,9 +259,10 @@ theorem set_parts_query (hO : O.Sound)
 lowered to: as equal where the map has no entries. -/
 theorem map_empty_query (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hC : OneCode C CT)
+    (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hC : OneCode J H K C CT)
     (hne : ∀ c, sort_equality P c = none) {S T : Option Ty} {kk kw : LK}
-    (hk : clK E F (.mmap S T kk kw) = true) {T1 T2 V1 V2 : Ty} {es : List MapEntry} {d d' a : Value}
+    (hk : clK E F (.mmap S T kk kw) = true) (hg : codesIn J H (.mmap S T kk kw) = true)
+    {T1 T2 V1 V2 : Ty} {es : List MapEntry} {d d' a : Value}
     (hh : Has K.kinds Cd (.mmap S T kk kw) (.MapV T1 T2 es d))
     (h : VK K C (.mmap S T kk kw) (.MapV T1 T2 es d) a CT) (hd : VK K C kw d d' CT) :
     ∃ b, (es = [] → b = true) ∧ ∀ {A : Asm} {G : Graph} {n : Int} {env : Env} {q δ : Expr},
@@ -271,15 +277,16 @@ theorem map_empty_query (hO : O.Sound)
       rw [show canonD (.MapV (O.resolve (env_types env) V1) (O.resolve (env_types env) V2) [] d') =
         canonD (.MapV .UnitType .UnitType [] d') from canonD_map_get.mpr ⟨rfl, fun _ _ => rfl⟩]))⟩
   · subst he
-    exact decide_eq_true (vk_canon hK hE hF hC hk hh h (h0 _ _))
+    exact decide_eq_true (vk_canon hK hE hF hC hk hg hh h (h0 _ _))
   · rw [fevalA]; simp [feval_map_entriesA, hδ]
 
 /-- `map_parts_low` of expressions of the query. -/
 theorem map_parts_query (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hC : OneCode C CT)
+    (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hC : OneCode J H K C CT)
     (hne : ∀ c, sort_equality P c = none) {S T : Option Ty} {kk kw : LK}
-    (hk : clK E F (.mmap S T kk kw) = true) {T1 T2 : Ty} {es : List MapEntry}
+    (hk : clK E F (.mmap S T kk kw) = true) (hg : codesIn J H (.mmap S T kk kw) = true)
+    {T1 T2 : Ty} {es : List MapEntry}
     {a b d a' b' u w : Value}
     (hh : Has K.kinds Cd (.mmap S T kk kw) (.MapV T1 T2 (.MapEntry a b :: es) d))
     (h1 : VK K C (.mmap S T kk kw) (.MapV T1 T2 (.MapEntry a b :: es) d) u CT)
@@ -290,7 +297,7 @@ theorem map_parts_query (hO : O.Sound)
     fevalA A G O P n env (.Equals q (.MapUpdated r k v)) = .Ok (.BoolV true) := by
   cases u <;> try (simp only [VK] at h1; done)
   cases w <;> try (simp only [VK] at h2; done)
-  obtain ⟨zs, hz, heq⟩ := map_parts_low hO hK hE hF hC hne hk hh h1 h2 ha hb n
+  obtain ⟨zs, hz, heq⟩ := map_parts_low hO hK hE hF hC hne hk hg hh h1 h2 ha hb n
   refine equals_eval hq (w := .MapV _ _ zs _) ?_ heq
   rw [fevalA]
   simp only [hr, hka, hvb, hz]

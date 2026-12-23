@@ -4029,6 +4029,31 @@ def resCodes (R : InputRead) (L : Link) : List (Id × Id) :=
       if isFnTy U && (fnRes L.fg U).isNone then (L.codeApp R U).map (g, ·) else none
     | _ => none
 
+/-- The types of function values that are held in the sets, maps, tuples and datatypes that `T` is
+made of, without refinements. -/
+partial def heldFns (T : Ty) : List Ty :=
+  let held (U : Ty) : List Ty :=
+    (match erase U with | .FunctionType As B => [.FunctionType As B] | _ => []) ++ heldFns U
+  match T with
+  | .RefinementType _ B _ => heldFns B
+  | .TupleType Ts | .ADTType _ Ts => Ts.flatMap held
+  | .SetType E | .BagType E => held E
+  | .MapType A B => held A ++ held B
+  | .FunctionType Ts U => (U :: Ts).flatMap heldFns
+  | .PiType ps U => (U :: param_types ps).flatMap heldFns
+  | .SigmaType ps U => (param_types ps ++ [U]).flatMap held
+  | _ => []
+
+/-- The graphs of their own of the types of the function values that are held in the values of the
+variables of the input and of the fields of the datatypes of `kf` (`heldFns`), that no graph of `L`
+applies, one for each type: the query may pass such a function value without applying it. -/
+def heldCodeGraphs (R : InputRead) (L : Link) : List (Id × Ty) :=
+  ((R.vars.map (·.2) ++ L.kf.flatMap fun (s, tps) => R.ctors.flatMap fun
+      | .Constructor c s' _ => if s' == s then fieldsAt R.ctors R.sorts s tps c else []).flatMap
+    heldFns).foldl (fun acc T =>
+      if (fnTyGraph (L.fg ++ L.cg R ++ L.wg R) T).isSome || acc.any (tyEq 100 ·.2 T) then acc
+      else acc ++ [("held$" ++ toString acc.length, T)]) []
+
 /-- The graphs of their own of the types of the fields of function values of the sorts of the
 input, at the type arguments of the instances that are matched, that no graph of `L` applies, one
 for each type without refinements, where the query has the function values of fields as codes. -/
@@ -4375,6 +4400,9 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- themselves, are codes that a function of their type applies
   let wa := wa ++ resCodeGraphs R { L with ω, ωg, fnT, gt, wa }
   let L := { L with ψ := L.ψ ++ fieldCodeGraphs R r { L with ω, ωg, fnT, gt, wa } }
+  -- the function values that sets, maps, tuples and datatypes hold are codes that graphs of their
+  -- own apply where the query applies none of their type
+  let wa := wa ++ heldCodeGraphs R { L with ω, ωg, fnT, gt, wa }
   let lf := (lfL ++ lfB).map fun (c, ps, b, g) =>
     (c, ps, ((lifted.lookup c).map fun (_, _, b, _) => b).getD b, g)
   let ld : List (Id × List (Id × Expr)) := lf.filterMap fun (c, _) => (lifted.lookup c).bind fun (ds, _) =>
@@ -5287,11 +5315,27 @@ def testAt (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
     | _, _ => none
   | _ => none
 
+/-- The type at which the codes of the function values that the dispatcher `g` applies are
+taken: the type of its function values. -/
+def Link.dTy (L : Link) (R : InputRead) (g : Id) : Ty := (L.appTy R g).getD .UnitType
+
+/-- The dispatcher `g` takes one code for each function value: the query quantifies over no function
+values of its type. -/
+def Link.oneAt (L : Link) (R : InputRead) (g : Id) : Bool := !L.qfTy (erase (L.dTy R g))
+
+/-- The datatypes of the input that hold function values of the dispatchers of `oneAt` only. -/
+def Link.oneList (L : Link) (R : InputRead) : List Id :=
+  L.keptList R (Inox.Lowered.Own.codesIn (L.oneAt R))
+
+/-- The function values inside the values of the kind `k` have one code each. -/
+def Link.oneK (L : Link) (R : InputRead) (k : LK) : Bool :=
+  Inox.Lowered.Own.codesIn (L.oneAt R) (L.oneList R).contains k
+
 /-- The conditions `g` and `g'` of the query say of the value of the path of the definition that it is
 empty, and what its parts make it, where the kinds of the parts are of `clK`, with function values
 inside: the path, and the variables of the definition, are lowered to the sides of the equations. What
-one value is lowered to in two places is equal where each function value has one code at each
-dispatcher, so where the query quantifies over no function values (`Link.qf`). -/
+one value is lowered to in two places is equal where each function value inside has one code at its
+dispatcher, so where the query quantifies over no function values of its type (`Link.oneK`). -/
 def partLow (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (d : PartDef) (g g' : Expr) :
     Bool :=
   let chk := lowersCheck (L.sig R) 1000 Γ
@@ -5299,13 +5343,13 @@ def partLow (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (d : Pa
   | .set p e rest _, .Equals q (.FiniteSet [] _), .Equals q' (.SetUnion s r) =>
     match Γ rest, Inox.Lowered.Own.oneElem s with
     | some (_, .mset A ke), some e' =>
-      L.qf.isEmpty && clK (L.sig R).eqSorts (L.sig R).clSorts ke && chk p q (.mset A ke) &&
+      L.oneK R ke && clK (L.sig R).eqSorts (L.sig R).clSorts ke && chk p q (.mset A ke) &&
         chk p q' (.mset A ke) && chk (.Variable rest) r (.mset A ke) && chk (.Variable e) e' ke
     | _, _ => false
   | .map p k v d rest _ _, .Equals q (.FiniteMap [] δ _ _), .Equals q' (.MapUpdated r k' v') =>
     match Γ rest with
     | some (_, .mmap A B kk kw) =>
-      L.qf.isEmpty && clK (L.sig R).eqSorts (L.sig R).clSorts (.mmap A B kk kw) &&
+      L.oneK R (.mmap A B kk kw) && clK (L.sig R).eqSorts (L.sig R).clSorts (.mmap A B kk kw) &&
         chk p q (.mmap A B kk kw) && chk p q' (.mmap A B kk kw) &&
         chk (.Variable rest) r (.mmap A B kk kw) && chk (.Variable k) k' kk &&
         chk (.Variable v) v' kw && chk (.Variable d) δ kw
@@ -5855,7 +5899,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
       | some x =>
         (match R.vars.lookup x with
           | some T' => match L.td.lookup y with
-            | some (c, _) => L.tdOk R D c T' T
+            | some (c, _) => L.tdOk R D c T' T || L.tdFnOk R D c T' T
             | none => primEq T' T || fieldTyOk L.μ T' T ||
               (isFunArrow T' && (T matches .IntegerType &&
                 (L.ψ.lookup x).all (fun g => (L.fnT.lookup g).isNone) || L.typedVar R r x T)) ||

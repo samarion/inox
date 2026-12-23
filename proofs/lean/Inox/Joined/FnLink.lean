@@ -458,4 +458,34 @@ theorem typed_of_fk {T : Ty} {v : Value} {A B : Prop} {k : LK} {O : Oracle}
   · have := (alongTy_cases (fk_spec hk).1).1
     simp [FunPlain, this] at h
 
+/-! ## Tuples that the query names by a datatype -/
+
+/-- The kind of the type of tuples `Ts` is that of its components. -/
+theorem fk_tuple {Ts : List Ty} {k : LK} (h : L.fk R (.TupleType Ts) = some k) :
+    L.kfOk R = true ∧ ∃ ks, k = .tuple ks ∧ kAs L.τ L.kfdom L.nmE (L.cgFn R) Ts = some ks := by
+  obtain ⟨hk, h1, -⟩ := fnK_spec (fk_spec h).2.2.2
+  simp only [kA] at h1
+  obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp h1
+  exact ⟨hk, ks, rfl, hks⟩
+
+/-- The components of a tuple are lowered to values of the types that theirs are lowered to. -/
+theorem fk_tuple_hasVs [FunTyping] {D : List Data} (hF : FoData D)
+    (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors D L.τ L.τs L.μ L.kf = true) (hk : L.kfOk R = true)
+    {cd : Ty → Value → Int} {Ts : List Ty} {vs : List Value}
+    (hv : List.Forall₂ (OfTy R.ctors R.sorts) Ts vs) : ∀ {ks : List LK},
+      kAs L.τ L.kfdom L.nmE (L.cgFn R) Ts = some ks → ekTysOk D L.τ L.τs L.μ Ts = true →
+      List.Forall₂ (HasV D) (lowAs R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ Ts vs)
+        (lowTys L.τs L.μ Ts) := by
+  induction hv with
+  | nil => intro _ _ _; simp only [lowAs, lowTys]; exact .nil
+  | cons h _ ih =>
+    intro ks h1 h2
+    simp only [kAs] at h1
+    split at h1 <;> cases h1
+    next hk1 hks =>
+    simp only [ekTysOk, Bool.and_eq_true] at h2
+    simp only [lowAs, lowTys]
+    exact .cons (lowA_hasV hF (dataTyF_link hrm) (kFs_link hk) _ _ _ (Nat.lt_succ_self _)
+      (rep_self h) hk1 h2.1) (ih hks h2.2)
+
 end Inox.Joined
