@@ -54,6 +54,7 @@ theorem erase_fieldsAt (hT : KindsA cs ss T τ dom nm cg) {s c : Id} {tps : List
 theorem partsH_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom nm cg) :
     PartsH (pCs P) (pSs P) dom fun A v => TCV O P (erase A) v where
   refine h := by rwa [erase_refinement] at h
+  sigma h := by rwa [← erase_bareTy, bareTy] at h
   tuple {Ts vs} h := by
     simp only [erase] at h
     cases h with
@@ -90,8 +91,7 @@ theorem partsH_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ 
 /-- The values of the kind of a type are of the type and their closures are type-checked, where the
 function values of the code kinds are. -/
 theorem kA_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
-    (hC : ∀ As B g v, cg (erase (.FunctionType As B)) = some g → Cd g v →
-      TCV O P (erase (.FunctionType As B)) v) :
+    (hC : ∀ F g v, cg (erase F) = some g → Cd g v → TCV O P (erase F) v) :
     ∀ (n : Nat) (x : Value) (A : Ty), sizeOf x < n → ∀ {k : LK}, kA τ dom nm cg A = some k →
       Lowered.Has T Cd k x → OfTy (pCs P) (pSs P) A x → TCV O P (erase A) x
   | 0, _, _, h, _, _, _, _ => absurd h (Nat.not_lt_zero _)
@@ -112,17 +112,19 @@ theorem kA_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom 
         simp only [erase_all]
         exact .cons (kA_tcv hT hC n y A (hs _ (.head _)) hk1 h ho)
           (ih _ (fun z hz => hs z (.tail _ hz)) hr hks)
-    induction A using bareTy.induct with
-    | case1 y A p ih =>
-      cases ho with
-      | refine ho => rw [erase_refinement]; exact ih (by simpa only [kA] using hk) ho
-    | case2 A hne =>
+    rw [← erase_bareTy]
+    replace ho := ofTy_bareTy.mpr ho
+    rw [← kA_bareTy] at hk
+    have hne := fun x U p => bareTy_ne x U p A
+    have hns := fun ps U => bareTy_ne_sigma ps U A
+    generalize bareTy A = A at ho hk hne hns ⊢
     have hvr := vr_of_ofTy ho
     cases ho with
     | refine => exact absurd rfl (hne _ _ _)
-    | fn =>
+    | sigma => exact absurd rfl (hns _ _)
+    | fn | pi =>
       obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hk
-      cases hx with | code h => exact hC _ _ _ _ hg h
+      cases hx with | code h => exact hC _ _ _ hg h
     | tuple h =>
       obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp hk
       obtain ⟨vs, he, hvs⟩ := has_tuple_all hx

@@ -116,7 +116,7 @@ theorem FnRefsOk.wit [Inox.Bridge.FunTyping] {D : List Data} {O : Oracle} {PW : 
   exact ⟨E, f, f', hE, by rw [ht]; exact ⟨hz, hA, ⟨hfT, hall⟩, hk⟩, fun h => hf _ (hd ▸ h),
     fun h => by rw [hy] at h; cases h⟩
 
-theorem capKinds_ok {S : LSig} {C : Inox.Lowered.Codes} {Cd : Id → Value → Prop} {CT : DCodes}
+theorem capKinds_ok {S : LSig} {C : Inox.Lowered.Codes} {Cd : Vals} {CT : DCodes}
     {kd : Id → LK} {bs vs : List Binding} : ∀ {as : List (Id × Id)} {ws : List Value},
       List.Forall₂ (fun p v => ∃ w, lookup_var vs p.1 = .Ok w ∧ lookup_var bs p.2 = .Ok v ∧
         CapVal S C Cd CT kd p.1 w v) as ws → EnvK (capKinds kd as) (.Env [] vs)

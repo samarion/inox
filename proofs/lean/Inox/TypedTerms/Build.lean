@@ -634,7 +634,7 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
       G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
     (hallC : ∀ T, c.allC T = true → CF T = C)
     (hopn : ∀ g g0 k T A, c.tys.find? (·.1 == g) = some (g0, k, T) → (opn g).ty = some A →
-      c.typed T = some A)
+      c.typed T = some A ∧ (opn g).ct = CT)
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (ks : List SmtTerm) :
     ∀ t ∈ altsClauses c alts ks, __smtx_model_eval M t = .Boolean true := by
   intro t ht
@@ -693,13 +693,15 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
     unfold typingGB
     exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_true
       (show ∃ v', trV c.data v' = trV c.data w ∧ (opn s.name).Holds O _ c.names C (.Env [] []) k T v' ∧
-          TyKept c.data (opn s.name).ty ((opn s.name).Holds O _ c.names C (.Env [] []) k T) w
+          TyKept c.data (opn s.name).ty ((opn s.name).HoldsC O _ c.names C (.Env [] []) k T) w
         from ⟨w', he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩), fun A hA => by
-          have h1 := hopn g _ _ _ A hf (hname ▸ hA)
+          obtain ⟨h1, hct⟩ := hopn g _ _ _ A hf (hname ▸ hA)
           rw [h1, Option.all_some] at hsym
           obtain rfl := tyBeq_eq _ _ hsym
-          exact ⟨w', by rw [trV_retype hw]; exact he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩),
-            fun _ => (hfl (by rw [h1]; rfl)).1⟩⟩))
+          obtain ⟨hw', hvc⟩ := hfl (by rw [h1]; rfl)
+          rw [← hname] at hct
+          exact ⟨w', by rw [trV_retype hw]; exact he'.symm.trans he,
+            holdsC_of ⟨k, like_refl k, v, hT', hct ▸ hvc⟩, fun _ => hw'⟩⟩))
   have happ := hcalls.1 s hsS hprop [] [w] _ (by rw [hB]; exact .cons hw .nil) hcall
   rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
       = spine (.UConst (nm s.name) (s.toDef c.data).ty) [z] from rfl,

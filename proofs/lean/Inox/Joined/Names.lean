@@ -795,8 +795,15 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   -- above gives (their refinements, which the
   -- constructions erase, decide where the quantifiers are lowered)
   let qs := (queryOf r.tuples (appIds r) r.query).flatMap (qParams 1000)
-  let μ0 := μ0 ++ ((R.final.flatMap (qParams 1000)).filterMap fun (x, T) =>
+  let ps := R.final.flatMap (qParams 1000)
+  let μ0 := μ0 ++ (ps.filterMap fun (x, T) =>
     qSortPair (fun T => μ0.any fun p => sameInst p.1 T) qs x T)
+  -- and those that the types of these parameters, and of those that the variables of the query
+  -- witness, have inside
+  let inQuants := ps.flatMap fun (x, T) =>
+    match (qs.lookup x).or ((N.vars.lookup x).bind (Γt.lookup ·)) with
+    | some T' => if closedTy T then dataPairs 100 T T' else []
+    | none => []
   -- and the instances of the constructions that the query matches with those of its own
   let μ0 := N.cinsts.foldl (fun μ (c, tps, c') =>
     if tps.isEmpty || !argTys tps then μ else
@@ -863,12 +870,12 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let μ2 := tyClosure (dataPairs 100) R.ctors R.sorts D (R.ctors.length + 1)
     (μ1 ++ ((Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
         | some x => ((R.vars.lookup x).map (dataPairs 100 · T')).getD []
-        | none => []) ++ N.apps.eraseDups.flatMap fun (x, g) =>
+        | none => []) ++ (N.apps.eraseDups.flatMap fun (x, g) =>
           match R.vars.lookup x, (freeSigs r).find? (·.name == g) with
           | some (.FunctionType Ts U), some s =>
             ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).flatMap fun (T, T') =>
               dataPairs 100 T T'
-          | _, _ => []).filter fun (T, _) => !μ1.any fun p => sameInst p.1 T)
+          | _, _ => []) ++ inQuants).filter fun (T, _) => !μ1.any fun p => sameInst p.1 T)
   let fieldsOfInst (T : Ty) (s' : Id) : Option (List (List Param × List (Id × Ty))) := match T with
     | .ADTType s tps => match lookup_sort R.sorts s with
       | .Ok (.Sort _ tparams _ _) => (R.ctors.filterMap fun
@@ -898,10 +905,12 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let kds := kdsOf fun _ => none
   let kfs := kdsOf fun _ => some ""
   let among (l : List (Ty × Id)) (e : Ty × Id) : Bool := l.any fun p => p.2 == e.2 && tyEq 100 p.1 e.1
-  -- the datatypes with function values that the variables of sets and maps have inside
+  -- the datatypes with function values that the variables of sets and maps and the parameters of
+  -- quantifiers have inside
   let inColls := Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
     | some x => ((R.vars.lookup x).map fun T => if alongTy [] T then dataPairs 100 T T' else []).getD []
     | none => []
+  let inColls := inColls ++ inQuants
   let anyRich := (kfs.any fun e => !among plain e) || inColls.any fun e => among kfs e && !among kds e
   let μp := if anyRich then μ1 ++ kfs.filter (!among μ1 ·) else μ1
   let μ := if anyRich then μp.map fun e =>
@@ -2111,13 +2120,19 @@ def kindGs (cg : List (Ty × Id)) (kf : List Id) : Ty → List Id
   | .TupleType Ts => kindsGs cg kf Ts
   | .RefinementType _ T _ | .SetType T => kindGs cg kf T
   | .MapType K V => kindGs cg kf K ++ kindGs cg kf V
+  | .SigmaType ps U => kindPsGs cg kf ps ++ kindGs cg kf U
   | .FunctionType As B => (fnTyGraph cg (erase (.FunctionType As B))).toList
+  | .PiType ps B => (fnTyGraph cg (erase (.PiType ps B))).toList
   | .ADTType _ _ => kf
   | _ => []
 /-- `kindGs` of each type. -/
 def kindsGs (cg : List (Ty × Id)) (kf : List Id) : List Ty → List Id
   | [] => []
   | T :: Ts => kindGs cg kf T ++ kindsGs cg kf Ts
+/-- `kindGs` of the types of parameters. -/
+def kindPsGs (cg : List (Ty × Id)) (kf : List Id) : List Param → List Id
+  | [] => []
+  | .Param _ T :: ps => kindGs cg kf T ++ kindPsGs cg kf ps
 end
 
 /-- The functions of Logos that apply the function values of the fields of the datatypes of `kf`. -/
@@ -2537,16 +2552,6 @@ theorem argL_sigma {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     argLs S A τ ds fo (param_types ps ++ [U]) = true := by
   rw [argLps_append]; simpa only [argL] using h
 
-/-- The components of a dependent tuple are no larger than its type. -/
-theorem sizeOf_sigma (U : Ty) : ∀ ps : List Param,
-    sizeOf (param_types ps ++ [U]) ≤ sizeOf (Ty.SigmaType ps U)
-  | [] => by simp [param_types]
-  | .Param x T :: ps => by
-    have := sizeOf_sigma U ps
-    simp only [param_types, List.cons_append, List.cons.sizeOf_spec, Ty.SigmaType.sizeOf_spec,
-      Param.Param.sizeOf_spec] at this ⊢
-    omega
-
 /-- A type of `primElTy` without refinements. -/
 def primKeyTy : Ty → Bool
   | .RefinementType _ _ _ => false
@@ -2751,7 +2756,7 @@ def Link.opn (L : Link) (R : InputRead) (t : Id) : Bool :=
 
 /-- What the typing symbol `t` of the query means (`typingGB`). -/
 def Link.mng (L : Link) (R : InputRead) (t : Id) : Mng :=
-  ⟨L.opn R t, (L.tys.find? (·.1 == t)).bind fun (_, _, T) => L.symTy R T⟩
+  { opn := L.opn R t, ty := (L.tys.find? (·.1 == t)).bind fun (_, _, T) => L.symTy R T }
 
 theorem mng_ty {L : Link} {R : InputRead} {t t' : Id} {k : LK} {T A : Ty}
     (hf : L.tys.find? (·.1 == t) = some (t', k, T)) (h : (L.mng R t).ty = some A) :
@@ -3259,6 +3264,11 @@ def Link.ctxF (L : Link) (y : Id) (k : LK) : LK :=
   match L.td.lookup y, k with
   | some (c, _), .tuple ks => .tupd c ks
   | _, k => k
+
+/-- The kind of the values of a type `T` other than of function values, along the type: those that may
+have function values inside, type-checked closures (`InputRead.clTy`), and those of dependent tuples. -/
+def Link.gk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
+  if R.clTy T && !isFnTy T then (L.fnK R T).filter (·.noFn) else none
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the
 variable `y` of the query: of the kind of the values of its sort for a sort of `dataKind` or of

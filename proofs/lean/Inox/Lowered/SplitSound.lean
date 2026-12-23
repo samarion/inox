@@ -113,10 +113,10 @@ theorem feval_boolA_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel 
 
 /-- A conjunction that holds evaluates to `true`. -/
 theorem and_holds_true {m : Int} {E : Env} {es : List Expr}
-    (hm : ftruth noGraph O Ps m E (.And es) = .Ok true) :
-    feval noGraph O Ps m E (.And es) = .Ok (.BoolV true) := by
+    (hm : ftruth Gs O Ps m E (.And es) = .Ok true) :
+    feval Gs O Ps m E (.And es) = .Ok (.BoolV true) := by
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm])] at hm
-  cases hv : feval noGraph O Ps m E (.And es) with
+  cases hv : feval Gs O Ps m E (.And es) with
   | Ok v =>
     obtain ⟨b, rfl⟩ := feval_andA_bool (by rw [fevalA] at hv; exact hv)
     rw [hv] at hm
@@ -260,30 +260,30 @@ values of the first conjunct are Booleans. -/
 theorem forall_prefix_true (hO : O.Sound) {fuel fuel' : Int} {env : Env} {ps : List Param}
     {es : List Expr} {k : Nat} {pre post : List Expr} {c : Expr}
     (hs : topAnds k (.And es) = pre ++ c :: post)
-    (hb : pre = [] → ∀ (m : Int) (E : Env) v, feval noGraph O Ps m E c = .Ok v → ∃ b, v = .BoolV b)
-    (h : ftruth noGraph O Ps fuel env (.Forall ps (.And es)) = .Ok true) :
-    ftruth noGraph O Ps fuel' env (.Forall ps (guarded pre c)) = .Ok true := by
+    (hb : pre = [] → ∀ (m : Int) (E : Env) v, feval Gs O Ps m E c = .Ok v → ∃ b, v = .BoolV b)
+    (h : ftruth Gs O Ps fuel env (.Forall ps (.And es)) = .Ok true) :
+    ftruth Gs O Ps fuel' env (.Forall ps (guarded pre c)) = .Ok true := by
   rw [Inox.FMono.ftruth_forall] at h ⊢
   rw [Inox.FLocal.asmC_true_iff hO] at h ⊢
   intro vs hvs hns
   cases env with
   | Env tys vars =>
-  by_cases hst : ∃ m, finstance noGraph O Ps m (.Env tys vars) ps vs (.And es) = .Stuck
+  by_cases hst : ∃ m, finstance Gs O Ps m (.Env tys vars) ps vs (.And es) = .Stuck
   · obtain ⟨m, hm⟩ := hst
     simp only [finstanceA] at hm
     split at hm
     · next bs' hbs' =>
-      have hbo : feval_boolA (asmC noGraph O Ps) noGraph O Ps m
+      have hbo : feval_boolA (asmC Gs O Ps) Gs O Ps m
           (.Env tys (append_env bs' vars)) (.And es) = .Stuck := by
         unfold feval_boolA; rw [hm]
       obtain ⟨pre1, d, post1, he, hp, hd⟩ := topAnds_stuck k hbo
-      have stuckAt : fevalA (asmC noGraph O Ps) noGraph O Ps m (.Env tys (append_env bs' vars))
+      have stuckAt : fevalA (asmC Gs O Ps) Gs O Ps m (.Env tys (append_env bs' vars))
           (guarded pre c) = .Stuck → partialFns Ps = false := fun hgs => by
         rcases Bool.eq_false_or_eq_true (partialFns Ps) with hpp | hpp
         · exact absurd ⟨m, by simp only [finstanceA, hbs']; exact hgs⟩ (hns hpp ⟨bs', hbs'⟩)
         · exact hpp
       have total : partialFns Ps = false →
-          ∃ m, ftinstance noGraph O Ps m (.Env tys vars) ps vs (guarded pre c) = .Ok true := by
+          ∃ m, ftinstance Gs O Ps m (.Env tys vars) ps vs (guarded pre c) = .Ok true := by
         intro hpf
         have h1 := forall_guarded_true (fuel := fuel) (fuel' := fuel) (env := .Env tys vars) hO hpf
           (bs := pre) (c := c) (k := k) (es := es) (ps := ps)
@@ -513,7 +513,7 @@ theorem splitRf_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns P
     · next hc =>
       obtain ⟨rs, hrs, rfl⟩ := Option.map_eq_some_iff.mp h
       have hall : ∀ r ∈ rs, ∃ g q0, lowerConj S lc M rf bl n Γ ps g q0 = some r ∧
-          ftruth noGraph O Ps fuel env (.Forall ps g) = .Ok true := by
+          ftruth Gs O Ps fuel env (.Forall ps g) = .Ok true := by
         intro r hr
         cases hp : S.isPartial with
         | false =>

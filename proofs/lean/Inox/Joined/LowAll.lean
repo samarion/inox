@@ -258,9 +258,11 @@ theorem bareTy_spec : ∀ T : Ty, kA τ dom nm cg (bareTy T) = kA τ dom nm cg T
     obtain ⟨h1, h2, h3, h4⟩ := bareTy_spec T
     exact ⟨by simpa only [bareTy, kA] using h1, by simpa only [bareTy, lowTy] using h2,
       fun v => by simpa only [bareTy, lowA] using h3 v, fun y h => h4 y (rep_refine h)⟩
+  | .SigmaType ps U => ⟨kA_bareTy _, (lowTy_sigma τs M ps U).symm,
+      fun v => (lowA_sigma cs ss cd Kc τ τs M ps U v).symm, fun _ ⟨x, h, hy⟩ => ⟨x, ofTy_bareTy.mpr h, hy⟩⟩
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
   | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _ | .SetType _ | .BagType _
-  | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ =>
+  | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _ =>
     ⟨rfl, rfl, fun _ => rfl, fun _ h => h⟩
 
 /-- The constructions of the datatypes of `dom` are related at the kinds of their datatypes where
@@ -301,10 +303,12 @@ theorem lowA_foV {E : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm s
     replace hy := h4 y hy
     rw [← h1] at hk
     have hne := fun x U p => bareTy_ne x U p T
+    have hns := fun ps U => bareTy_ne_sigma ps U T
     clear h1 h4
-    generalize bareTy T = T at hy hk hne
+    generalize bareTy T = T at hy hk hne hns
     cases T with
     | RefinementType x T p => exact absurd rfl (hne x T p)
+    | SigmaType ps U => exact absurd rfl (hns ps U)
     | TupleType Ts =>
       obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp hk
       obtain ⟨ys, rfl, hys⟩ := rep_tuple hy
@@ -343,7 +347,7 @@ theorem lowA_foV {E : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm s
       have := List.sizeOf_lt_of_mem hx
       simp only [Value.ADTV.sizeOf_spec] at hsz
       omega
-    | FunctionType As B =>
+    | FunctionType _ _ | «PiType» _ _ =>
       obtain ⟨h, -, rfl⟩ := Option.map_eq_some_iff.mp hk
       simp [foK] at hf
     | IntegerType | BooleanType | RealType | StringType | CharType | UnitType | RoundingModeType
@@ -365,8 +369,8 @@ theorem lowA_vk (hrp : C.Plain) {E P : Id → Bool} (hE : ∀ s tps, dom s tps =
     (hKeysK : ∀ c s tps ks, K.kinds c tps = some (s, ks) → P s = true →
       keysFos E P ks = true)
     (hD : DataVK cs ss K C CT Kc τ dom nm cg)
-    (hC : ∀ As B h ps b e, cg (erase (.FunctionType As B)) = some h →
-      VK K C (.code h) (.ClosureV ps b e) (.IntV (cd (.FunctionType As B) (.ClosureV ps b e))) CT) :
+    (hC : ∀ F h ps b e, cg (erase F) = some h →
+      VK K C (.code h) (.ClosureV ps b e) (.IntV (cd F (.ClosureV ps b e))) CT) :
     ∀ (n : Nat) (y : Value) (T : Ty), sizeOf y < n → Rep cs ss T y → ∀ {k : LK},
       kA τ dom nm cg T = some k → keysFo E P k = true →
         VK K C k y (lowA cs ss cd Kc τ τs M T y) CT
@@ -393,10 +397,12 @@ theorem lowA_vk (hrp : C.Plain) {E P : Id → Bool} (hE : ∀ s tps, dom s tps =
     rw [← h1] at hk
     rw [← h3]
     have hne := fun x U p => bareTy_ne x U p T
+    have hns := fun ps U => bareTy_ne_sigma ps U T
     clear h1 h3 h4
-    generalize bareTy T = T at hy hk hne
+    generalize bareTy T = T at hy hk hne hns
     cases T with
     | RefinementType x T p => exact absurd rfl (hne x T p)
+    | SigmaType ps U => exact absurd rfl (hns ps U)
     | TupleType Ts =>
       obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp hk
       obtain ⟨ys, rfl, hys⟩ := rep_tuple hy
@@ -450,13 +456,13 @@ theorem lowA_vk (hrp : C.Plain) {E P : Id → Bool} (hE : ∀ s tps, dom s tps =
       have := List.sizeOf_lt_of_mem hx
       simp only [Value.ADTV.sizeOf_spec] at hsz
       omega
-    | FunctionType As B =>
+    | FunctionType _ _ | «PiType» _ _ =>
       obtain ⟨h, hh, rfl⟩ := Option.map_eq_some_iff.mp hk
       obtain ⟨x, hx, hy⟩ := hy
       cases hx
       obtain rfl : y = _ := by simpa only [canonD, or_self] using hy
       simp only [lowA]
-      exact hC As B h _ _ _ hh
+      exact hC _ h _ _ _ hh
     | IntegerType | BooleanType =>
       cases hk; cases rep_prim hy (fun x h => by cases h; rfl)
       exact ⟨⟨_, rfl⟩, by simp [lowA, lowerV]⟩
@@ -544,17 +550,20 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
       revert hok
       fun_induction bareTy T with
       | case1 _ T _ ih => intro h; exact ih h
-      | case2 => exact id
+      | case2 ps U => intro h; rwa [ekTyOk_sigma] at h
+      | case3 => exact id
     replace hy := h4 y hy
     rw [← h1] at hkT
     rw [← h3, ← h2]
     have hne := fun x U p => bareTy_ne x U p T
+    have hns := fun ps U => bareTy_ne_sigma ps U T
     clear h1 h2 h3 h4 hok
-    generalize bareTy T = T at hy hkT hne h5
+    generalize bareTy T = T at hy hkT hne hns h5
     have hfr := ek_frag hF h5
     have hok := h5
     cases T with
     | RefinementType x T p => exact absurd rfl (hne x T p)
+    | SigmaType ps U => exact absurd rfl (hns ps U)
     | TupleType Ts =>
       obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp hkT
       obtain ⟨ys, rfl, hys⟩ := rep_tuple hy
@@ -605,7 +614,7 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
       have := List.sizeOf_lt_of_mem hx
       simp only [Value.ADTV.sizeOf_spec] at hsz
       omega
-    | FunctionType As B =>
+    | FunctionType _ _ | «PiType» _ _ =>
       obtain ⟨x, hx, hy⟩ := hy
       cases hx
       obtain rfl : y = _ := by simpa only [canonD, or_self] using hy

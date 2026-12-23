@@ -110,6 +110,17 @@ theorem typingAt_of {O : Oracle} {P : Program} {K : CMap} {C : Codes} {env : Env
     TypingAt O P K C env k T v' :=
   ⟨k, like_refl k, h⟩
 
+/-- `TypingAt`, where the codes of the function values in `v'` are of those that `CT` accepts. -/
+def TypingAtC (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes) (env : Env) (k : LK)
+    (T : Ty) (v' : Value) : Prop :=
+  ∃ k', k.like k' = true ∧ ∃ v, O.has_type P env v T = true ∧ VK K C k' v v' CT
+
+theorem TypingAtC.at {O : Oracle} {P : Program} {K : CMap} {C : Codes} {CT : DCodes} {env : Env}
+    {k : LK} {T : Ty} {v' : Value} (h : TypingAtC O P K C CT env k T v') :
+    TypingAt O P K C env k T v' :=
+  let ⟨k', hk, v, ht, hv⟩ := h
+  ⟨k', hk, v, ht, vk_all hv⟩
+
 /-- At a kind without function values, `TypingAt` is `TypingOf`. -/
 theorem typingAt_iff {O : Oracle} {P : Program} {K : CMap} {C : Codes} {env : Env}
     {k : LK} {T : Ty} {v' : Value} (hk : k.noFn = true) :
@@ -123,6 +134,6 @@ structure CodesAtTy (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCo
     (CF : Ty → Codes) (ok : Ty → LK → Bool) : Prop where
   le : ∀ T, CodesLe (CF T) C
   vk : ∀ {T : Ty} {k : LK} {vars : List Binding} {v v' : Value}, ok T k = true →
-    O.has_type Ps (.Env [] vars) v T = true → VK K C k v v' CT → VK K (CF T) k v v'
+    O.has_type Ps (.Env [] vars) v T = true → VK K C k v v' CT → VK K (CF T) k v v' CT
 
 end Inox.Lowered

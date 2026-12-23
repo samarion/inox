@@ -258,11 +258,16 @@ theorem mem_kindGs {cg : List (Ty × Id)} {kf : List Id} {g : Id} : ∀ {T : Ty}
     rcases h with h | h
     · exact (mem_kindGs h).imp_left .inl
     · exact (mem_kindGs h).imp_left .inr
-  | .FunctionType _ _, h => by simp only [kindGs] at h ⊢; exact .inl h
+  | .SigmaType ps U, h => by
+    simp only [kindGs, List.mem_append] at h ⊢
+    rcases h with h | h
+    · exact (mem_kindPsGs h).imp_left .inl
+    · exact (mem_kindGs h).imp_left .inr
+  | .FunctionType _ _, h | .PiType _ _, h => by simp only [kindGs] at h ⊢; exact .inl h
   | .ADTType _ _, h => by simp only [kindGs] at h; exact .inr h
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
-  | .BagType _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [kindGs] at h
+  | .BagType _, h | .PropType, h => by simp [kindGs] at h
 theorem mem_kindsGs {cg : List (Ty × Id)} {kf : List Id} {g : Id} : ∀ {Ts : List Ty}, g ∈ kindsGs cg kf Ts →
     g ∈ kindsGs cg [] Ts ∨ g ∈ kf
   | [], h => by simp [kindsGs] at h
@@ -271,7 +276,40 @@ theorem mem_kindsGs {cg : List (Ty × Id)} {kf : List Id} {g : Id} : ∀ {Ts : L
     rcases h with h | h
     · exact (mem_kindGs h).imp_left .inl
     · exact (mem_kindsGs h).imp_left .inr
+theorem mem_kindPsGs {cg : List (Ty × Id)} {kf : List Id} {g : Id} : ∀ {ps : List Param},
+    g ∈ kindPsGs cg kf ps → g ∈ kindPsGs cg [] ps ∨ g ∈ kf
+  | [], h => by simp [kindPsGs] at h
+  | .Param _ T :: ps, h => by
+    simp only [kindPsGs, List.mem_append] at h ⊢
+    rcases h with h | h
+    · exact (mem_kindGs h).imp_left .inl
+    · exact (mem_kindPsGs h).imp_left .inr
 end
+
+/-- The functions of a dependent tuple are those of the tuple of its components. -/
+theorem kindGs_sigma {cg : List (Ty × Id)} {kf : List Id} (ps : List Param) (U : Ty) :
+    kindGs cg kf (.SigmaType ps U) = kindGs cg kf (.TupleType (param_types ps ++ [U])) := by
+  simp only [kindGs]
+  induction ps with
+  | nil => simp [kindPsGs, param_types, kindsGs]
+  | cons p ps ih =>
+    obtain ⟨_, T⟩ := p
+    simp only [kindPsGs, param_types, List.cons_append, kindsGs, List.append_assoc, ih]
+
+/-- The function that applies the function values of a type is of those of the type. -/
+theorem kindGs_fn {cg : List (Ty × Id)} {kf : List Id} {g : Id} : ∀ {F : Ty}, isFnTy F = true →
+    fnTyGraph cg (erase F) = some g → g ∈ kindGs cg kf F
+  | .RefinementType _ T _, hF, h => by
+    simp only [isFnTy] at hF
+    rw [erase_refinement] at h
+    simp only [kindGs]
+    exact kindGs_fn hF h
+  | .FunctionType _ _, _, h | .PiType _ _, _, h => by simp [kindGs, h]
+  | .IntegerType, h, _ | .BooleanType, h, _ | .UnitType, h, _ | .CharType, h, _ | .RealType, h, _
+  | .StringType, h, _ | .BVType _ _, h, _ | .FPType _ _, h, _ | .RoundingModeType, h, _
+  | .TypeParameter _, h, _ | .TupleType _, h, _ | .SetType _, h, _ | .BagType _, h, _
+  | .MapType _ _, h, _ | .ADTType _ _, h, _ | .PropType, h, _ | .SigmaType _ _, h, _ => by
+    simp [isFnTy] at h
 
 theorem kindsGs_mem {cg : List (Ty × Id)} {kf : List Id} {g : Id} {T : Ty} : ∀ {Ts : List Ty}, T ∈ Ts →
     g ∈ kindGs cg kf T → g ∈ kindsGs cg kf Ts
@@ -306,6 +344,8 @@ theorem partsH_innerAt (hO : O.Sound) (hTW : O.TypingWF R.program) {N : Id → P
     PartsH R.ctors R.sorts L.kfdom (InnerAt O R L N) := by
   have hT := partsH_tcv (O := O) (P := R.program) (kindsF_link hkf)
   refine ⟨fun ⟨h, h2⟩ => ⟨hT.refine h, h2.imp (fun ⟨E, T', he, hr⟩ => ⟨E, T', he, hr⟩) fun h => h⟩,
+    fun {ps U v} ⟨h, h2⟩ => ⟨hT.sigma h, h2.imp (fun ⟨E, T', he, hr⟩ =>
+      ⟨E, T', he.trans (erase_bareTy (.SigmaType ps U)).symm, hr⟩) fun h => kindGs_sigma ps U ▸ h⟩,
     fun ⟨h, h2⟩ => ?_, fun ⟨h, h2⟩ x hx => ?_, fun ⟨h, h2⟩ => ?_, fun {s tps c t vs} hd ⟨h, h2⟩ => ?_⟩
   · exact forall₂_innerAt (hT.tuple h) (h2.imp (TyAt.tuple hO hTW) fun h T hT g hg =>
       h g (by simp only [kindGs]; exact kindsGs_mem hT hg))

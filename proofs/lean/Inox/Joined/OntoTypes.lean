@@ -22,16 +22,32 @@ def ontoTy (τs : List (Id × Id)) (dk : Id → List Ty → Bool) (fn ky : Ty �
   | .TypeParameter a => (τs.lookup a).isSome
   | .ADTType s Us => dk s Us
   | .FunctionType As B => fn (.FunctionType As B)
+  | .PiType ps B => fn (.PiType ps B)
   | .RefinementType _ T _ => ontoTy τs dk fn ky T
   | .TupleType Ts => ontoTys τs dk fn ky Ts
   | .SetType A => ontoTy τs dk fn ky A
   | .MapType A B => ky A && ontoTy τs dk fn ky A && ontoTy τs dk fn ky B
+  | .SigmaType ps U => ontoPs τs dk fn ky ps && ontoTy τs dk fn ky U
   | _ => true
 /-- `ontoTy` of each type. -/
 def ontoTys (τs : List (Id × Id)) (dk : Id → List Ty → Bool) (fn ky : Ty → Bool) : List Ty → Bool
   | [] => true
   | T :: Ts => ontoTy τs dk fn ky T && ontoTys τs dk fn ky Ts
+/-- `ontoTy` of the type of each parameter. -/
+def ontoPs (τs : List (Id × Id)) (dk : Id → List Ty → Bool) (fn ky : Ty → Bool) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => ontoTy τs dk fn ky T && ontoPs τs dk fn ky ps
 end
+
+theorem ontoTy_sigma {τs : List (Id × Id)} {dk : Id → List Ty → Bool} {fn ky : Ty → Bool}
+    (ps : List Param) (U : Ty) : ontoTy τs dk fn ky (.SigmaType ps U) =
+      ontoTy τs dk fn ky (.TupleType (param_types ps ++ [U])) := by
+  simp only [ontoTy]
+  induction ps with
+  | nil => simp only [ontoPs, param_types, List.nil_append, ontoTys, Bool.true_and, Bool.and_true]
+  | cons p ps ih =>
+    cases p
+    simp only [ontoPs, param_types, List.cons_append, ontoTys, ← ih, Bool.and_assoc]
 
 mutual
 /-- The maps, the datatypes and the type parameters of the type are of `up`, also in tuples and in
@@ -43,12 +59,26 @@ def rightTy (up : Ty → Bool) : Ty → Bool
   | .MapType A B => up (.MapType A B)
   | .ADTType s Us => up (.ADTType s Us)
   | .TypeParameter a => up (.TypeParameter a)
+  | .SigmaType ps U => rightPs up ps && rightTy up U
   | _ => true
 /-- `rightTy` of each type. -/
 def rightTys (up : Ty → Bool) : List Ty → Bool
   | [] => true
   | T :: Ts => rightTy up T && rightTys up Ts
+/-- `rightTy` of the type of each parameter. -/
+def rightPs (up : Ty → Bool) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => rightTy up T && rightPs up ps
 end
+
+theorem rightTy_sigma {up : Ty → Bool} (ps : List Param) (U : Ty) : rightTy up (.SigmaType ps U) =
+    rightTy up (.TupleType (param_types ps ++ [U])) := by
+  simp only [rightTy]
+  induction ps with
+  | nil => simp only [rightPs, param_types, List.nil_append, rightTys, Bool.true_and, Bool.and_true]
+  | cons p ps ih =>
+    cases p
+    simp only [rightPs, param_types, List.cons_append, rightTys, ← ih, Bool.and_assoc]
 
 /-- The datatypes of `ds`, as `kA` has them. -/
 def Insts.dom (ds : Insts) (s : Id) (Us : List Ty) : Bool := ds.rich s Us || Us.isEmpty && ds s
