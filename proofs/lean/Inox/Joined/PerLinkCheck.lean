@@ -109,8 +109,8 @@ theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
       · cases hT
         have h := h on
         simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
-        have h2 := h.2 _ (Inox.Lowered.mem_of_lookup hl)
-        exact (perTy_defs _).trans h2
+        obtain ⟨l1, l2, he, -⟩ := List.lookup_eq_some_iff.mp hl
+        exact (perTy_defs _).trans (h.2 _ (he ▸ List.mem_append_right l1 List.mem_cons_self))
       · cases hT
     · cases hT; simp [erase, perTy, foTy]
   · split at hT
