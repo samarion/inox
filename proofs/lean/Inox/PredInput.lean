@@ -116,30 +116,28 @@ theorem Coverage.base {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (hF : C.FunsDefs O Ps P T0) : Base O Ps P C.names R E T0 C.sig.sig inv bi eq b1 b2 := by
   have hp := hC.2.2.2.1
   simp only [predsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, List.all_eq_true] at hp
-  rcases hp with hp | ⟨⟨hel, hb⟩, hp⟩
+  rcases hp with hp1 | ⟨⟨⟨hel, hb⟩, hp⟩⟩
   · have e : C.sig.noPreds = C.sig := by
       unfold CSig.noPreds
-      rw [← hp]
+      rw [← hp1]
     exact e ▸ hB
   have hE := elems_fo hel
   have hSo : C.sig.noPreds.sig.Ok := sigOk_sound (S := C.sig) hC.1
   have hlow : Base O Ps P C.names R E T0
       (C.sig.noPreds.sig.under (C.sig.low C.low C.lowAt).sig) inv bi eq b1 b2 :=
-    hB.under hE fun _ _ _ _ _ ⟨_, h, _⟩ => by cases h
-  refine hB.under (S' := C.sig.sig) hE fun Te k x p p' hr tys tys' hT vars vars' v v' hv => ?_
+    hB.under hE fun _ _ _ _ _ _ ⟨_, h, _⟩ => by cases h
+  have hFl := C.funsFor hC rfl rfl rfl rfl (fun _ _ => rfl) hb hF
+  refine hB.under (S' := C.sig.sig) hE fun Te Γ k x p p' hr tys tys' hT vars vars' hΓ v v' hv => ?_
   obtain ⟨L, hm, rfl⟩ := hr
   have h := hp _ hm
-  simp only [predOk, Bool.and_eq_true] at h
-  obtain ⟨A, hA, hk⟩ := foCheck_sound h.1
-  refine refined_of (S := C.sig.noPreds.sig) (S' := (C.sig.low C.low C.lowAt).sig) hlow hSo
-    (C.funsFor hC rfl rfl rfl rfl (fun _ _ => rfl) hb hF) rfl ⟨⟨A, hA, hk⟩, false, ?_⟩ hT vars vars'
+  simp only [predOk, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨h1, h2⟩, h3⟩ := h
+  obtain ⟨A, hA, hk⟩ := foCheck_sound h1
+  have hΓk := fun y ky (hy : Γ.lookup y = some ky) => foCheck_sound (h2 _ (mem_of_lookup' hy))
+  exact refinedIn_of (S := C.sig.noPreds.sig) (S' := (C.sig.low C.low C.lowAt).sig) hlow hSo
+    hFl rfl ⟨⟨A, hA, hk⟩, hΓk, false, encodesCheck_sound h3⟩ hT vars vars'
+    (relEnv_ctors (S := C.sig.noPreds.sig.under C.sig.sig) (S' := C.sig.noPreds.sig) rfl rfl hΓk hΓ)
     ((rel_under_iff (S := C.sig.noPreds.sig) (S' := C.sig.sig) hA hk).2 hv)
-  have he := encodesCheck_sound h.2
-  have e : (fun y => List.lookup y [(x, k)]) = fun y => if y = x then some k else Option.none := by
-    funext y
-    rw [lookup_cons]
-    rfl
-  exact e ▸ he
 
 /-- The signature `CSig.bare` is `Sig.bare` with its functions. -/
 theorem bare_sig (S : CSig) (fs : List (Id × List Nat)) (gs : List (Id × List Ty)) :
@@ -153,8 +151,8 @@ theorem bare_sig (S : CSig) (fs : List (Id × List Nat)) (gs : List (Id × List 
   have e3 : (S.bare fs gs).sig.quant = fun _ => false := by
     funext i
     cases h : S.elems[i]? <;> simp [CSig.sig, CSig.bare, h]
-  have e4 : (S.bare fs gs).sig.refine = fun _ _ _ _ _ => False := by
-    funext Te k x p p'
+  have e4 : (S.bare fs gs).sig.refine = fun _ _ _ _ _ _ => False := by
+    funext Te Γ k x p p'
     simp [CSig.sig, CSig.bare, CSig.low]
   rw [Sig.bare, Sig.under, ← e1, ← e2, ← e3, ← e4]
   rfl

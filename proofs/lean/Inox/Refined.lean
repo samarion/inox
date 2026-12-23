@@ -156,6 +156,14 @@ theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) {A : Id 
     exact fun hk => .set t t' xs xs' hl (fun x x' hm => ih x x' hm hk) ht
   | prop => intro hk; simp [foKind] at hk
 
+/-- Variables of values without functions relate alike in signatures with the same constructors. -/
+theorem relEnv_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) {Γ : List (Id × Kind)}
+    (hΓ : ∀ y ky, Γ.lookup y = some ky → ∃ A, S.fo A ∧ foKind A ky = true) {vars vars' : List Binding}
+    (h : RelEnv O P N R E T0 S Γ vars vars') : RelEnv O P N R E T0 S' Γ vars vars' := fun y ky hy =>
+  let ⟨w, w', e1, e2, hr⟩ := h y ky hy
+  let ⟨_, hA, hk⟩ := hΓ y ky hy
+  ⟨w, w', e1, e2, rel_ctors h1 h2 hA hr hk⟩
+
 /-- Values without functions relate alike whatever the functions of the signature. -/
 theorem rel_under_iff {A : Id → Bool} (hA : S.fo A) {k : Kind} (hk : foKind A k = true) {v v' : Value} :
     Rel O P N R E T0 S k v v' ↔ Rel O P N R E T0 (S.under S') k v v' :=
@@ -165,8 +173,8 @@ theorem rel_under_iff {A : Id → Bool} (hA : S.fo A) {k : Kind} (hk : foKind A 
 /-- What the theorems assume of the programs doesn't depend on the functions of the signature, where the
 elements of bags have no functions, but for the predicates of refined types. -/
 theorem Base.under (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i))
-    (hr : ∀ Te k x p p', S'.refine Te k x p p' → ∀ tys tys', TysAt O N S.quant Te T0 tys tys' →
-      ∀ vars vars' v v', Rel O P N R E T0 (S.under S') k v v' →
+    (hr : ∀ Te Γ k x p p', S'.refine Te Γ k x p p' → ∀ tys tys', TysAt O N S.quant Te T0 tys tys' →
+      ∀ vars vars', RelEnv O P N R E T0 (S.under S') Γ vars vars' → ∀ v v', Rel O P N R E T0 (S.under S') k v v' →
         O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
         O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
         O.holds Ps (.Env tys (.Binding x v :: vars)) p =
@@ -189,6 +197,31 @@ theorem Base.under (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo
 it, `p'`, for a signature `S` whose functions are defined in the programs (`Funs`). -/
 def PredEnc (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (k : Kind) (x : Id) (p p' : Expr) : Prop :=
   Fo S k ∧ ∃ u, Encodes N S Te true (fun y => if y = x then some k else none) p p' .bool u
+
+/-- The predicate `p` on `x`, a value of the kind `k` without functions, which may mention the variables of
+`Γ`, of kinds without functions too, and what the encoder makes of it, `p'`, for a signature `S` whose functions
+are defined in the programs (`Funs`). -/
+def PredEncIn (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (Γ : List (Id × Kind)) (k : Kind) (x : Id)
+    (p p' : Expr) : Prop :=
+  Fo S k ∧ (∀ y ky, Γ.lookup y = some ky → Fo S ky) ∧
+    ∃ u, Encodes N S Te true (fun y => ((x, k) :: Γ).lookup y) p p' .bool u
+
+/-- The predicates of refined types of a signature that may mention the variables before their own are as
+`Base` assumes them where they are encodings for the signature with other functions, those of `S'`. -/
+theorem refinedIn_of (hB : Base O Ps P N R E T0 (S.under S') inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 (S.under S')) (hs : S'.asms = false) {Te : Nat → Ty → Prop} {Γ : List (Id × Kind)}
+    {k : Kind} {x : Id} {p p' : Expr} (h : PredEncIn N (S.under S') Te Γ k x p p')
+    {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys') (vars vars' : List Binding)
+    (hΓ : RelEnv O P N R E T0 S Γ vars vars') {v v' : Value} (hv : Rel O P N R E T0 S k v v') :
+    O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
+      O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
+      O.holds Ps (.Env tys (.Binding x v :: vars)) p =
+        O.holds P (.Env tys' (.Binding x v' :: vars')) p' := by
+  obtain ⟨⟨A, hA, hk⟩, hΓk, u, h⟩ := h
+  have hΓ' := (relEnv_ctors (S := S) (S' := S.under S') rfl rfl hΓk hΓ).cons (x := x)
+    ((rel_under_iff (S := S) hA hk).1 hv)
+  exact pred_alike hB hSo hF hs h
+    (by simpa [env_types] using (show TysAt O N (S.under S').quant Te T0 tys tys' from hT)) hΓ'
 
 /-- The predicates of refined types of a signature are as `Base` assumes them where they are encodings
 for the signature with other functions, those of `S'`. -/
@@ -215,7 +248,7 @@ theorem refined_of (hB : Base O Ps P N R E T0 (S.under S') inv bi eq b1 b2) (hSo
 /-- The signature with the functions of another, without quantifiers over the types of elements and without
 predicates of refined types. -/
 def Sig.bare (S S' : Sig) : Sig :=
-  { S.under S' with quant := fun _ => false, refine := fun _ _ _ _ _ => False }
+  { S.under S' with quant := fun _ => false, refine := fun _ _ _ _ _ _ => False }
 
 /-- What the theorems assume of the programs for a signature without quantifiers over the types of
 elements asks nothing of the typing of the values of these types. -/
@@ -237,7 +270,7 @@ theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : �
       exact h
     typed := fun _ h => by cases h
     inhab := fun _ h => by cases h
-    refined := fun _ _ _ _ _ h => h.elim }
+    refined := fun _ _ _ _ _ _ h => h.elim }
 
 /-- A predicate on values without functions and what the encoder makes of it have the same truth on values that
 relate, which is well-founded. -/

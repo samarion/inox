@@ -626,7 +626,7 @@ theorem param_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | refine h hq ih =>
     simp only [BagsPlain] at hp
     simp only [BagsOf] at ho
-    exact refine_pair hO (param_alike hB hSo hC hT h) (ih hp ho) (hB.refined _ _ _ _ _ hq _ _ hT)
+    exact refine_pair hO (param_alike hB hSo hC hT h) (ih hp ho) (hB.refined0 hq hT)
 
 /-- `param_pair` for the values of a type without its refinements, in environments without
 bindings. -/

@@ -102,7 +102,7 @@ theorem param_vars (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     rw [iff vars, iff vars', ih vars vars']
     refine and_congr_right fun hv => ?_
     obtain ⟨u, _, hu⟩ := ha.back [] vars' v hv
-    have e := fun vars => (hB.refined _ _ _ _ _ hp tys tys' hT [] vars u v hu).2.2
+    have e := fun vars => (hB.refined0 hp hT [] vars u v hu).2.2
     rw [← e vars, ← e vars']
 
 theorem closed_not_fn {ss : List ADTSort} {free : Bool} :
@@ -405,7 +405,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       simp only [hi, Bool.not_true, Bool.false_or] at h
       rw [Bool.and_eq_true] at h
       exact ⟨hnames ▸ elemOfCheck_sound _ h.1, fun he => by simpa [he] using h.2⟩)
-    (fun _ _ _ _ _ ⟨_, h, _⟩ => by simp [hp] at h)
+    (fun _ _ _ _ _ _ ⟨_, h, _⟩ => by simp [hp] at h)
 
 /-- How the elements of bags of a coverage relate to those of the encoded input (`base_exists`). -/
 def relOf (O : Oracle) (C : Coverage) (R0 Re : InputRead) : Nat → Value → Value → Prop :=
@@ -449,7 +449,7 @@ theorem coverCheck_base (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Cov
       (∀ Q, TysAt O C.names Q (TeOf C.elems) (elemTy C.elems) [] []) ∧
       Base O R0.program Re.program C.names (relOf O C R0 Re) (fun _ => veq O R0.program)
         (elemTy C.elems) C.sig.sig L.inv L.bi L.eq L.b1 L.b2 := by
-  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
+  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hF⟩, hcs⟩, hcmp⟩, -⟩, -⟩, -⟩, -⟩ := h
   have hf : funsCheck C.plain (elemTy C.elems) R0 Re = true := by
     simp only [programsCheck, Bool.and_eq_true] at hsig
@@ -500,7 +500,7 @@ theorem solution_of (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
   have hsk := coverCheck_skips h
   have hFs : C.FunsIn O R0.program Re.program (elemTy C.elems) :=
     ⟨hFs0.1, fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl, hFs0.2⟩
-  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
+  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hcs⟩, -⟩, -⟩, -⟩, hvars⟩, hqs⟩ := h
   obtain ⟨hty, bs, hbind, hq⟩ := hs
   obtain ⟨ws, ws', vs', bs', hE, hw, hbw, hbind', hrel, htys⟩ := vars_enc (Sig.Extends.refl _) hB

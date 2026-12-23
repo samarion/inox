@@ -439,18 +439,21 @@ def defsCheck (N : Names) (S : CSig) (E : Kinds) (defs : List (Id × List Id × 
     (scopes : List (Id × List Nat × Scope)) (scopesAt : List (Id × List Ty × Scope)) : Bool :=
   bodiesCheck N S E defs scopes scopesAt && callsCheck S defs
 
-/-- Whether a predicate of a refined type on values that hold bags is encoded for the signature `S`, whose
-functions have values where their encodings do. -/
-def predOk (N : Names) (S : CSig) (E : Kinds) (p : List (Nat × Ty) × Kind × Id × Expr × Expr) : Bool :=
-  foCheck S p.2.1 && encodesCheck N S p.1 (kindOf E S ⟨p.1, []⟩) true [(p.2.2.1, p.2.1)]
-    p.2.2.2.1 p.2.2.2.2 .bool false
+/-- Whether a predicate of a refined type on values that hold bags, which may mention the variables before
+it (the components before it of a dependent tuple), is encoded for the signature `S`, whose functions have
+values where their encodings do. -/
+def predOk (N : Names) (S : CSig) (E : Kinds)
+    (p : List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr) : Bool :=
+  foCheck S p.2.2.1 && p.2.1.all (foCheck S ·.2) &&
+    encodesCheck N S p.1 (kindOf E S ⟨p.1, []⟩) true ((p.2.2.2.1, p.2.2.1) :: p.2.1)
+      p.2.2.2.2.1 p.2.2.2.2.2 .bool false
 
 /-- Whether the predicates of the signature `S` are encoded for the signature `low` of the functions that
 they may call, which are encoded too. -/
 def predsCheck (N : Names) (S low : CSig) (E : Kinds) (defs : List (Id × List Id × List Id × Expr × Expr))
     (scopes : List (Id × List Nat × Scope)) (scopesAt : List (Id × List Ty × Scope)) : Bool :=
-  S.preds.isEmpty || (S.elems.all (foCheck S ·.1) && bodiesCheck N low E defs scopes scopesAt &&
-    S.preds.all (predOk N low E))
+  S.preds.isEmpty || (S.elems.all (foCheck S ·.1) &&
+    bodiesCheck N low E defs scopes scopesAt && S.preds.all (predOk N low E))
 
 mutual
 /-- Whether two types differ, other than in the predicates and the parameters of dependent types. -/
@@ -1110,7 +1113,7 @@ partial def predsIn (N : Names) (S : CSig) (Te : Types) (t t' : Ty) :
   | .RefinementType x A p, .RefinementType _ A' p' =>
     let ps := predsIn N S Te A A'
     if pureCheck S [] t then [] else
-      match paramKindCheck N { S with preds := ps ++ S.preds } Te A A' with
+      match paramKindCheck N { S with preds := ps.map (fun (L, e) => (L, [], e)) ++ S.preds } Te A A' with
       | some k => ps ++ [(Te, k, x, p, p')]
       | none => ps
   | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => predsIn N S Te A A'
@@ -1128,6 +1131,45 @@ partial def paramPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
   | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => paramPreds kindOf Te A A'
   | .MapType A B, .MapType A' B' => paramPreds kindOf Te A A' ++ paramPreds kindOf Te B B'
   | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => paramPreds kindOf Te t t'
+  -- the refinements of the components of a dependent tuple are those of `depPreds`
+  | .SigmaType ps U, .SigmaType ps' U' =>
+    ((ps.map paramTy ++ [U]).zip (ps'.map paramTy ++ [U'])).flatMap fun (t, t') => match t, t' with
+      | .RefinementType _ A _, .RefinementType _ A' _ => paramPreds kindOf Te A A'
+      | t, t' => paramPreds kindOf Te t t'
+  | _, _ => []
+
+/-- The predicates that refine the components of the dependent tuples of the type `t` of a parameter of
+functions, encoded as `t'`, which may mention the components before them, with these and their kinds, the last
+first (`RefArg`). -/
+partial def depPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
+    List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr) :=
+  match t, t' with
+  | .RefinementType _ A _, .RefinementType _ A' _ => depPreds kindOf Te A A'
+  | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => depPreds kindOf Te A A'
+  | .MapType A B, .MapType A' B' => depPreds kindOf Te A A' ++ depPreds kindOf Te B B'
+  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => depPreds kindOf Te t t'
+  | .SigmaType ps U, .SigmaType ps' U' =>
+    let comp (Γ : List (Id × Kind)) (t t' : Ty) := depPreds kindOf Te t t' ++ match t, t' with
+      | .RefinementType x A p, .RefinementType _ _ p' => (kindOf A).toList.map fun k => (Te, Γ, k, x, p, p')
+      | _, _ => []
+    let rec go (Γ : List (Id × Kind)) :
+        List (Param × Param) → List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr)
+      | [] => comp Γ U U'
+      | (.Param x A, .Param _ A') :: rest =>
+        comp Γ A A' ++ match kindOf A with
+          | some k => go ((x, k) :: Γ) rest
+          | none => []
+    go [] (ps.zip ps')
+  | _, _ => []
+
+/-- `depPreds` for the parameters of the functions in the type `t`, encoded as `t'`. -/
+partial def fnDepPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
+    List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr) :=
+  match t, t' with
+  | .FunctionType ts u, .FunctionType ts' u' =>
+    depPreds kindOf Te (.TupleType ts) (.TupleType ts') ++ fnDepPreds kindOf Te u u'
+  | .RefinementType _ A _, .RefinementType _ A' _ => fnDepPreds kindOf Te A A'
+  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => fnDepPreds kindOf Te t t'
   | _, _ => []
 
 /-- `paramPreds` for the parameters of the functions in the type `t`, encoded as `t'`. -/
@@ -1492,8 +1534,10 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     ((es.filter (·.atElems)).map fun e => (e.fn.name, e.is),
       (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps))
   let quants := R.quants.map ((closed, ·)) ++ entries.flatMap fun e => e.fn.quants.map ((e.scope, ·))
-  let preds := (quants.flatMap fun (C, t, t') => predsIn N S C.types t t') ++
-    R.varTys.flatMap fun (_, t, t') => fnParamPreds (E.of closed) closed.types t t'
+  let preds := ((quants.flatMap fun (C, t, t') => predsIn N S C.types t t') ++
+    R.varTys.flatMap fun (_, t, t') => fnParamPreds (E.of closed) closed.types t t').map
+      (fun (L, e) => (L, [], e)) ++
+    R.varTys.flatMap fun (_, t, t') => fnDepPreds (E.of closed) closed.types t t'
   let rec keepLow (sigOf : CSig → List (Id × List Nat) → List (Id × List Ty) → CSig) :
       Nat → List Entry → List Entry
     | 0, es => es
