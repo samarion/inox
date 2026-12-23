@@ -398,10 +398,11 @@ structure Coverage where
   bare : List (Id × List Nat) := []
   bareAt : List (Id × List Ty) := []
   /-- The types that hold functions of the variables of the input, as `CSig.fns` gives those that
-  quantifiers range over, where no quantifier needs to range over them. -/
-  varFns : List (Types × Kind × Ty × Ty) := []
+  quantifiers range over, where no quantifier needs to range over them, with the variables before them,
+  with their kinds, that the types may mention. -/
+  varFns : List (Types × List (Id × Kind) × Kind × Ty × Ty) := []
   /-- These types as they are read, for `varFns`: a quantifier may not be able to range over them. -/
-  varTypes : List (Types × Kind × Ty × Ty) := []
+  varTypes : List (Types × List (Id × Kind) × Kind × Ty × Ty) := []
 
 /-- The types of the elements of bags of the coverage, by their number. -/
 def elemTy (elems : Types) (i : Nat) : Ty := (elems.lookup i).getD .IntegerType
@@ -1551,6 +1552,8 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
       | none => []
     | none => []
   let fnVars := (R.varTys.filter fun v => holdsFns v.2.1).map ((closed, ·.2))
+  -- the variables of the input with their kinds, which the types of the others may mention
+  let varKinds := R.vars.filterMap fun (x, T) => (E.of closed T).map (x, ·)
   let fnTypes (l : List (Scope × Ty × Ty)) := (l.filter fun q => holdsFns q.2.1).filterMap
     fun (C, t, t') => (E.of C t).map fun k => (C.types, k, t, t')
   let fns := (fnTypes (fnVars ++ quants)).filter fun f =>
@@ -1603,11 +1606,13 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   (gate
     { names := N, sig := S, kinds := E, ranges := F, refs := refs, low := low, lowAt := lowAt
       bare := bare, bareAt := bareAt, own := own, fnKinds := fnKinds, fnSorts := fnSorts
-      varTypes := fnTypes fnVars
+      varTypes := (R.varTys.filter fun v => holdsFns v.2.1).filterMap fun (x, t, t') =>
+        (E.of closed t).map fun k =>
+          (closed.types, varKinds.filter (fun p => p.1 != x && occurs_free_type p.1 t), k, t, t')
       defs := es.map fun e => (e.fn.name, e.fn.tparams, e.fn.params, e.fn.body, e.fn.body')
       scopes := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.scope)
       scopesAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.scope)
-      elems := Te, vars := R.vars.filterMap fun (x, T) => (E.of closed T).map (x, ·)
+      elems := Te, vars := varKinds
       covered := R.constraints.filterMap (·.toOption), constraints := R.constraints.length
       first := (R.constraints.findSome? fun | .error why => some why | .ok _ => none).or
         (some "it is read, and its encoded term is not what the theorem expects") }, bad.map (·.1))

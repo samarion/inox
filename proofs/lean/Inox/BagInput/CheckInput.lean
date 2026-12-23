@@ -298,7 +298,7 @@ def unintKinds (C : Coverage) (R0 : InputRead) : List (Ty × Kind) :=
 
 /-- The types of functions in those of the variables of the coverage. -/
 def varKinds (C : Coverage) : List (Ty × Kind) :=
-  C.varFns.flatMap fun (Te, k, t, _) => fnKindsIn (elemTy C.elems) Te (erase t) k
+  C.varFns.flatMap fun (Te, _, k, t, _) => fnKindsIn (elemTy C.elems) Te (erase t) k
 
 /-- The coverage `C` of the input `R0` with the types of its variables that hold functions and those of its
 uninterpreted functions, where its checks hold. Its quantifiers range over functions only with `quants`. -/

@@ -3643,6 +3643,14 @@ theorem params_have_types_ev (hT : O.Answered) {tys : List TypeBinding} {vars va
   exact hT.respecting _ _ (.inr (.step (.params_have_types (Inox.Equivalent.values_refl' vs)
     ⟨tys, tys, vars, vars', [], rfl, rfl, qs, hqs, Inox.Equivalent.Rel.same hd h⟩)))
 
+/-- A value has its types alike in environments of equivalent values. -/
+theorem has_type_env_ev (hT : O.Answered) {tys : List TypeBinding} {vars vars' : List Binding}
+    (h : ∀ x, equiv_lookup x vars x vars' = true) (Q : Program) (v : Value) (t : Ty) :
+    O.has_type Q (.Env tys vars) v t = O.has_type Q (.Env tys vars') v t := by
+  obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_type (Inox.Equivalent.TEq.self tys) Inox.Equivalent.Diag.nil t
+  exact hT.respecting _ _ (.inr (.step (.has_type (Inox.Equivalent.eqv_refl v)
+    ⟨tys, tys, vars, vars', [], rfl, rfl, ps, hps, Inox.Equivalent.Rel.same hd h⟩)))
+
 theorem equiv_lookup_bind {vars : List Binding} {x : Id} {v w : Value} (hv : equiv_value v w = true) :
     ∀ y, equiv_lookup y (.Binding x v :: vars) y (.Binding x w :: vars) = true := by
   intro z

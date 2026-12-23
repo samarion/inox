@@ -35,7 +35,7 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
   have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
   have hfr := Inox.Rules.fRespects_noGraph_answered (P := R0.program) hO1 hR1 hT1
-  intro Te k t t' hm hT vars v hv
+  intro Te Γ k t t' hm hT vars vars0 hΓ v hv
   have hv1 := List.all_eq_true.1 hvc _ hm
   simp only [Bool.and_eq_true] at hv1
   obtain ⟨hTe, hrt⟩ := hv1
@@ -183,8 +183,8 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
       obtain ⟨k, h1, h2, h3⟩ := refBagCheck_sound hc
       exact refArg_bag hB hSo hFn.2.2.2 hT1 hT (h1.move (sigOf_extends hfa)) ((sigOf_extends hfa).bag _ _ h2) h3)
     (refTyOf_sound _ (Nat.lt_succ_self _) hrt)
-  obtain ⟨w, v', q, hr, ht⟩ := enc.fwd vars vars v (varsRel_nil _ _) hv
-  exact ⟨w, v', q, .inr hfr, hr, fun vars' => ht vars' (varsRel_nil _ _)⟩
+  obtain ⟨w, v', q, hr, ht⟩ := enc.fwd vars vars0 v ⟨vars0, envEV_refl _, hΓ⟩ hv
+  exact ⟨w, v', q, .inr hfr, hr, fun vars' hr' => ht vars' ⟨vars', envEV_refl _, hr'⟩⟩
 
 /-- A solution of the input gives one of the encoded input under `varOracle`, where the checks hold. -/
 theorem solution_vars (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.TypingWF Q)

@@ -548,7 +548,7 @@ def refTyCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) :
 /-- Whether the types of the variables that hold functions are encoded, and hold functions as
 `refTyCheck` says, with the sorts `F`. -/
 def varFnsCheck (C : Coverage) (F : List (Id × List Ty × Kind)) : Bool :=
-  C.varFns.all fun (Te, k, t, t') => typesBelow C Te && refTyCheck C F Te [] t t' k
+  C.varFns.all fun (Te, Γ, k, t, t') => typesBelow C Te && refTyCheck C F Te Γ t t' k
 
 /-- Whether the invariants of the sorts of the coverage whose fields hold functions, and the predicates that
 refine the types of these fields, are encoded. -/
