@@ -1770,18 +1770,31 @@ def CapsTyped (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (ps : List Param
     ((T = .IntegerType ∧ ∃ i, w = .IntV i) ∨
       ((∃ As B, T = .FunctionType As B) ∧ ∀ E, O.has_type P (.Env [] E) w (erase T) = true))
 
-/-- The oracle admits in `P` the closures of the lambdas `lams` (`Lambda ps b`) that the proofs
-build: those of parameters of integers and Booleans whose captured variables are those of some
-`Γ`, with integers as values where `Γ` gives them the type of integers, and function values that
-Inox types at their types otherwise (`CapsTyped`), wherever such a closure is admissible at a type
-of function values `Ts → U` with the types of its parameters, and Inox types its applications
-(`function_has_type`, `function_terminates`) in every environment without types. An oracle that
-admits every closure does (`Oracle.TypingWF.admitsLams`); an oracle that admits fewer closures, as
-that of an encoded program, needs it of the lambdas of the input (`InputRead.lams`). -/
+/-- The variables that the lambda `ps b` captures have types in the context `ctx` of the lambda
+(`ctx_type`), the types of their binders in its scope, and `vs` gives them integers where `ctx`
+gives them a type whose erasure is that of integers, and function values that Inox types at the
+erasure of their type, in every environment, where it is a type of functions. -/
+def CapsTypedAt (O : Oracle) (P : Program) (ctx : List Param) (ps : List Param) (b : Expr)
+    (vs : List Binding) : Prop :=
+  ∀ x, occurs_free x (.Lambda ps b) = true → ∃ T w, ctx_type ctx x = some T ∧
+    lookup_var vs x = .Ok w ∧
+    ((erase T = .IntegerType ∧ ∃ i, w = .IntV i) ∨
+      ((∃ As B, erase T = .FunctionType As B) ∧ ∀ E, O.has_type P (.Env [] E) w (erase T) = true))
+
+/-- The oracle admits in `P` the closures of the lambdas `lams`, entries `(ps, b, ctx)` of a
+lambda `Lambda ps b` with the types of the variables of its scope (`Inox.Lams.Entry`), that the
+proofs build: those of parameters and a result of integers and Booleans whose captured values
+have the types that `ctx` gives their variables (`CapsTypedAt`), wherever such a closure is
+admissible at a type of function values `Ts → U` with the types of its parameters, and Inox types
+its applications (`function_has_type`, `function_terminates`) in every environment without types.
+An oracle that admits every closure does (`Oracle.TypingWF.admitsLams`); an oracle that admits
+fewer closures, as that of an encoded program, needs it of the lambdas of the input
+(`InputRead.lams`). -/
 def _root_.Inox.Semantics.Oracle.AdmitsLams (O : Oracle) (P : Program)
-    (lams : List (List Param × Expr)) : Prop :=
-  ∀ ps b, (ps, b) ∈ lams → ∀ (Γ : List (Id × Ty)) (vs : List Binding) (Ts : List Ty) (U : Ty),
-    (∀ T ∈ param_types ps, intOrBool T = true) → CapsTyped O P Γ ps b vs →
+    (lams : List (List Param × Expr × List Param)) : Prop :=
+  ∀ ps b ctx, (ps, b, ctx) ∈ lams → ∀ (vs : List Binding) (Ts : List Ty) (U : Ty),
+    (∀ T ∈ param_types ps, intOrBool T = true) → intOrBool (baseTy U) = true →
+    CapsTypedAt O P ctx ps b vs →
     erase_all (param_types ps) = erase_all Ts →
     admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true →
     (∀ E, O.function_has_type P (.Env [] E) (.ClosureV ps b (.Env [] vs)) (erase_all Ts)
@@ -1791,13 +1804,34 @@ def _root_.Inox.Semantics.Oracle.AdmitsLams (O : Oracle) (P : Program)
 
 /-- An oracle that admits every closure admits those of any lambdas. -/
 theorem _root_.Inox.Semantics.Oracle.TypingWF.admitsLams {O : Oracle} {P : Program} (hT : O.TypingWF P)
-    (lams : List (List Param × Expr)) : O.AdmitsLams P lams :=
-  fun _ _ _ _ _ _ _ _ _ _ hA _ _ => by rw [hT.admitted]; exact hA
+    (lams : List (List Param × Expr × List Param)) : O.AdmitsLams P lams :=
+  fun _ _ _ _ _ _ _ _ _ _ _ hA _ _ => by rw [hT.admitted]; exact hA
 
 theorem _root_.Inox.Semantics.Oracle.AdmitsLams.mono {O : Oracle} {P : Program}
-    {lams lams' : List (List Param × Expr)} (h : O.AdmitsLams P lams')
+    {lams lams' : List (List Param × Expr × List Param)} (h : O.AdmitsLams P lams')
     (hs : ∀ l ∈ lams, l ∈ lams') : O.AdmitsLams P lams :=
-  fun ps b hm => h ps b (hs _ hm)
+  fun ps b ctx hm => h ps b ctx (hs _ hm)
+
+/-- The captured values of a lambda that `CapsTyped` types in `Γ` have the types of `ctx` where
+`ctx` gives each variable of `Γ` that the lambda captures a type of the same erasure. -/
+theorem capsTypedAt_of {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {ctx ps : List Param}
+    {b : Expr} {vs : List Binding} (hc : CapsTyped O P Γ ps b vs)
+    (hag : ∀ x T, (x, T) ∈ Γ → occurs_free x (.Lambda ps b) = true →
+      ∃ T', ctx_type ctx x = some T' ∧ erase T' = erase T) : CapsTypedAt O P ctx ps b vs := by
+  intro x hx
+  obtain ⟨T, w, hT, hw, h⟩ := hc x hx
+  obtain ⟨T', hT', he⟩ := hag x T hT hx
+  refine ⟨T', w, hT', hw, ?_⟩
+  rw [he]
+  rcases h with ⟨rfl, h⟩ | ⟨⟨As, B, rfl⟩, h⟩
+  · exact .inl ⟨rfl, h⟩
+  · exact .inr ⟨⟨_, _, rfl⟩, h⟩
+
+/-- A lambda that captures nothing captures values of the types of any context. -/
+theorem capsTypedAt_closed {O : Oracle} {P : Program} {ctx ps : List Param} {b : Expr}
+    {vs : List Binding} (h : ∀ x, occurs_free x (.Lambda ps b) = false) :
+    CapsTypedAt O P ctx ps b vs :=
+  fun x hx => absurd hx (by rw [h x]; simp)
 
 /-- The value `v` is a function value of the type `T` of function values without refinements:
 a closure that, applied to values of the types of its parameters, has values of the type of its
