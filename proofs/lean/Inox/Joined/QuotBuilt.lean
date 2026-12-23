@@ -1,6 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Built
-import Inox.Joined.QuotLink
+module
+
+public import Inox.Quotient.Built
+public import Inox.Joined.QuotLink
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The bodies of functions on values of quotients that are built in place

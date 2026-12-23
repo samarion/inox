@@ -1,6 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.BuiltLink
-import Inox.Certify.PartClauses
+module
+
+public import Inox.Certify.BuiltLink
+public import Inox.Certify.PartClauses
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The quotients inside of the variables of a link

@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Foralls
-import Inox.Quotient.Table
+module
+
+public import Inox.Joined.Foralls
+public import Inox.Quotient.Table
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Functions of the input that the certificate doesn't have

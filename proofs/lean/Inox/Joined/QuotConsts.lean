@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Applications
-import Inox.Lowered.QuotientConsts
+module
+
+public import Inox.Joined.Applications
+public import Inox.Lowered.QuotientConsts
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The constant maps of the query

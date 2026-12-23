@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ClassSet
-import Inox.Joined.InputGraph
-import Inox.Joined.QuotAbs
-import Inox.Joined.QuotCall
-import Inox.Lowered.QuotientApps
-import Inox.Certify.ClassOk
+module
+
+public import Inox.Joined.ClassSet
+public import Inox.Joined.InputGraph
+public import Inox.Joined.QuotAbs
+public import Inox.Joined.QuotCall
+public import Inox.Lowered.QuotientApps
+public import Inox.Certify.ClassOk
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # What the graph of a link says of the quotients of the query

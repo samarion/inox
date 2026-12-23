@@ -1,10 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.QuotientConsts
-import Inox.Joined.LamFirstOrder
-import Inox.Joined.RepLow
-import Inox.Joined.LinkModel
-import Inox.Joined.SetUnfold
-import Inox.Joined.ElemRep
+module
+
+public import Inox.Lowered.QuotientConsts
+public import Inox.Joined.LamFirstOrder
+public import Inox.Joined.RepLow
+public import Inox.Joined.LinkModel
+public import Inox.Joined.SetUnfold
+public import Inox.Joined.ElemRep
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The link of inputs without lambdas, with any representatives

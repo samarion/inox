@@ -1,8 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.QuotParts
-import Inox.Joined.ElemGuard
-import Inox.Joined.Inhabited
-import Inox.Joined.ParamTyping
+module
+
+public import Inox.Joined.QuotParts
+public import Inox.Joined.ElemGuard
+public import Inox.Joined.Inhabited
+public import Inox.Joined.ParamTyping
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The quotients of the query of a link

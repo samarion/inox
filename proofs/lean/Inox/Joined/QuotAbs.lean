@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.OfTyAll
-import Inox.Joined.ParamTyping
-import Inox.Lowered.QuotientCheck
+module
+
+public import Inox.Joined.OfTyAll
+public import Inox.Joined.ParamTyping
+public import Inox.Lowered.QuotientCheck
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The class functions of the query answer with values of their types

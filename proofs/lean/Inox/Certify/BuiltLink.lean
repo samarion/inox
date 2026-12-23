@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.BuiltClauses
-import Inox.Joined.BuiltFacts
-import Inox.Joined.QuotBuilt
-import Inox.Joined.QuotClasses
+module
+
+public import Inox.Certify.BuiltClauses
+public import Inox.Joined.BuiltFacts
+public import Inox.Joined.QuotBuilt
+public import Inox.Joined.QuotClasses
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The functions of a link that are called on quotients built in place

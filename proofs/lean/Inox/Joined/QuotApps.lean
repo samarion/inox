@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FirstOrder
-import Inox.Joined.LinkCodes
-import Inox.Joined.QuotFacts
-import Inox.Joined.RepTyped
-import Inox.Lowered.QuotientApps
-import Inox.Quotient.Congruent
-import Inox.Quotient.ConstructedTypes
+module
+
+public import Inox.Joined.FirstOrder
+public import Inox.Joined.LinkCodes
+public import Inox.Joined.QuotFacts
+public import Inox.Joined.RepTyped
+public import Inox.Lowered.QuotientApps
+public import Inox.Quotient.Congruent
+public import Inox.Quotient.ConstructedTypes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The dispatchers of the query of an input with quotients

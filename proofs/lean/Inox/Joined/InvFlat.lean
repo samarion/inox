@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.HeldGraph
-import Inox.Quotient.ConstructedTypes
+module
+
+public import Inox.Joined.HeldGraph
+public import Inox.Quotient.ConstructedTypes
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The invariants of the sorts of an input with quotients

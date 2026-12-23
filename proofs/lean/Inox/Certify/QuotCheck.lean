@@ -1,13 +1,28 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.BuiltCalls
-import Inox.Certify.CallLink
-import Inox.Certify.PartLink
-import Inox.Certify.QuotientRules
-import Inox.Certify.ReadForm
-import Inox.Certify.SetClauses
-import Inox.Joined.QuotClasses
-import Inox.Joined.QuotInvs
-import Inox.Joined.QuotChoose
+module
+
+public import Inox.Certify.BuiltCalls
+public import Inox.Certify.CallLink
+public import Inox.Certify.PartLink
+public import Inox.Certify.QuotientRules
+public import Inox.Certify.ReadForm
+public import Inox.Certify.SetClauses
+public import Inox.Joined.QuotClasses
+public import Inox.Joined.QuotInvs
+public import Inox.Joined.QuotChoose
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The check of a certificate of an input with quotients

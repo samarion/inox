@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.QuotientSig
-import Inox.Lowered.LowersStuck
+module
+
+public import Inox.Lowered.QuotientSig
+public import Inox.Lowered.LowersStuck
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The applications of function values next to quotients

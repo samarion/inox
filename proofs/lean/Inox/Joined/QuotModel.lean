@@ -1,14 +1,28 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.InputGraph
-import Inox.Joined.LamRuns
-import Inox.Joined.QuotApps
-import Inox.Joined.QuotFacts
-import Inox.Joined.QuotInsts
-import Inox.Joined.QuotLink
-import Inox.Joined.QuotLams
-import Inox.Joined.Answered
-import Inox.Joined.QuotConsts
-import Inox.Lowered.QuotientSig
+module
+
+public import Inox.Joined.InputGraph
+public import Inox.Joined.LamRuns
+public import Inox.Joined.QuotApps
+public import Inox.Joined.QuotFacts
+public import Inox.Joined.QuotInsts
+public import Inox.Joined.QuotLink
+public import Inox.Joined.QuotLams
+public import Inox.Joined.Answered
+public import Inox.Joined.QuotConsts
+public import Inox.Lowered.QuotientSig
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The link of inputs with quotients

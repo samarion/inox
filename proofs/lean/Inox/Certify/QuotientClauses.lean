@@ -1,8 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.ClassOk
-import Inox.Rules.Model
-import Inox.Joined.ParamTyping
-import Inox.Joined.TotalRules
+module
+
+public import Inox.Certify.ClassOk
+public import Inox.Rules.Model
+public import Inox.Joined.ParamTyping
+public import Inox.Joined.TotalRules
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The clauses that the solver states of quotients

@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Eval
+module
+
+public import Inox.Lowered.Eval
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The lambdas of the input next to quotients

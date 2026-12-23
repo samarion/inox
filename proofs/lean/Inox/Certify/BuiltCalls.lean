@@ -1,5 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.BuiltClauses
+module
+
+public import Inox.Certify.BuiltClauses
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The calls in the bodies of functions on values of quotients that are built in place

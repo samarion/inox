@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Simplified
-import Inox.Lowered.Kinds
-import Inox.FEq
+module
+
+public import Inox.Simplified
+public import Inox.Lowered.Kinds
+public import Inox.FEq
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # An evaluator of constants

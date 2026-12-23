@@ -1,5 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.QuotientClauses
+module
+
+public import Inox.Certify.QuotientClauses
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The results of calls are their own classes

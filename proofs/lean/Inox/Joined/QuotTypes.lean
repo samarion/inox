@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ExtraCalls
-import Inox.Joined.InvFlat
-import Inox.Joined.QuotModel
-import Inox.Quotient.CallIds
-import Inox.Quotient.ConstructedTypes
+module
+
+public import Inox.Joined.ExtraCalls
+public import Inox.Joined.InvFlat
+public import Inox.Joined.QuotModel
+public import Inox.Quotient.CallIds
+public import Inox.Quotient.ConstructedTypes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The types of the inputs with quotients, by computed checks

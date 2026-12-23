@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.QaFree
+module
+
+public import Inox.QaFree
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Reading the representations of quotients through read functions
