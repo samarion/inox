@@ -208,7 +208,8 @@ end
 theorem cstep_plain {T : Ty} {a b : Value} (h : CStep O P T a b) (hp : Plain a ∨ Plain b) :
     a = b := by
   obtain ⟨-, -, h | h⟩ := h
-  · exact tr_plain (h O world_self).1 hp
+  · obtain ⟨l, -, h, -⟩ := h O world_self
+    exact tr_plain h hp
   · rcases hp with hp | hp
     · exact ev_plain h hp
     · exact (ev_plain (Inox.Equivalent.eqv_symm h) hp).symm
@@ -311,10 +312,37 @@ theorem noColl_csame {T : Ty} {a b : Value} (h : CSame O P T a b) : NoColl a ↔
   induction h with
   | step h =>
     obtain ⟨-, -, h | h⟩ := h
-    · exact noColl_tr (h O world_self).1
+    · obtain ⟨l, -, h, -⟩ := h O world_self
+      exact noColl_tr h
     · exact noColl_ev h
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+theorem both_tuple {W : Oracle} {Ts : List Ty} {xs ys : List Value}
+    (h : Both W P (.TupleType Ts) (.TupleV xs) (.TupleV ys)) : Boths W P Ts xs ys := by
+  obtain ⟨l, hl, h1, h2⟩ := h
+  obtain ⟨_, _, e1, e2, h1⟩ := tr_tuple_cases h1
+  obtain ⟨_, _, e3, e4, h2⟩ := tr_tuple_cases h2
+  cases e1; cases e2; cases e3; cases e4
+  exact ⟨l, hl, h1, h2⟩
+
+theorem both_adt {W : Oracle} {s : Id} {tps Fs : List Ty} {c c' : Id} {t t' : List Ty}
+    {xs ys : List Value} (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
+    (h : Both W P (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)) :
+    Boths W P (erase_all Fs) xs ys := by
+  obtain ⟨l, hl, h1, h2⟩ := h
+  obtain ⟨_, _, _, _, F1, e1, e2, hF1, h1, -⟩ := tr_adt_cases h1
+  obtain ⟨_, _, _, _, F2, e3, e4, hF2, h2, -⟩ := tr_adt_cases h2
+  cases e1; cases e2; cases e3; cases e4
+  rw [hF] at hF1 hF2; cases hF1; cases hF2
+  exact ⟨l, hl, h1, h2⟩
+
+theorem boths_cons {W : Oracle} {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
+    (h : Boths W P (T :: Ts) (x :: xs) (y :: ys)) : Both W P T x y ∧ Boths W P Ts xs ys := by
+  obtain ⟨l, hl, h1, h2⟩ := h
+  cases h1 with | cons h1 t1 =>
+  cases h2 with | cons h2 t2 =>
+  exact ⟨⟨l, hl, h1, h2⟩, l, hl, t1, t2⟩
 
 section
 variable {c : Ty → Value → Int} {K : Id → Option Id}
@@ -330,25 +358,18 @@ theorem lowerT_cstepN
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b) :
     ∀ {l : Leaf} {T : Ty} {a b : Value}, erase T = T → TRq O P l T a b →
-    (∀ W, World O P W → TR W P T a b ∧ TR W P T b a) → SelfT O P T a → SelfT O P T b → NoColl a →
+    (∀ W, World O P W → Both W P T a b) → SelfT O P T a → SelfT O P T b → NoColl a →
     lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a =
       lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b
   | _, _, _, _, hT, .tuple h1, h, h3, h4, hN => by
     simp only [erase, Ty.TupleType.injEq] at hT
     simp only [lowerT]
-    rw [lowerTs_cstepN hF hT h1 (fun W hW => ⟨tr_tuple_inv (h W hW).1, tr_tuple_inv (h W hW).2⟩)
+    rw [lowerTs_cstepN hF hT h1 (fun W hW => both_tuple (h W hW))
       (selfT_tuple h3) (selfT_tuple h4) hN]
   | _, _, _, _, _, (.adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _ _), h, h3, h4, hN => by
-    have h2 : ∀ W, World O P W → TRL W P (erase_all Fs) xs ys ∧ TRL W P (erase_all Fs) ys xs :=
-      fun W hW => by
-        obtain ⟨-, -, Fs2, hF2, h2⟩ := tr_adt_inv (h W hW).1
-        obtain ⟨-, -, Fs3, hF3, h3⟩ := tr_adt_inv (h W hW).2
-        rw [hF1] at hF2 hF3
-        cases hF2; cases hF3
-        exact ⟨h2, h3⟩
     simp only [lowerT, hF1]
     rw [lowerTs_erase Fs xs, lowerTs_erase Fs ys,
-      lowerTs_cstepN hF (erase_all_erase_all Fs) h1 h2
+      lowerTs_cstepN hF (erase_all_erase_all Fs) h1 (fun W hW => both_adt hF1 (h W hW))
         (selfT_adt hF1 h3) (selfT_adt hF1 h4) hN]
   | _, _, _, _, hT, .fo _ _ _ _ _ ⟨ps, b, e, hf⟩ ⟨ps', b', e', hg⟩, h2, h3, h4, _ => by
     subst hf hg
@@ -372,7 +393,7 @@ theorem lowerTs_cstepN
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b) :
     ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, erase_all Ts = Ts →
-    TRLq O P l Ts xs ys → (∀ W, World O P W → TRL W P Ts xs ys ∧ TRL W P Ts ys xs) →
+    TRLq O P l Ts xs ys → (∀ W, World O P W → Boths W P Ts xs ys) →
     SelfTs O P Ts xs → SelfTs O P Ts ys → NoColls xs →
     lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts xs =
       lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys
@@ -383,9 +404,9 @@ theorem lowerTs_cstepN
     obtain ⟨h4, t4⟩ := selfTs_cons h4
     simp only [NoColls] at hN
     simp only [lowerTs]
-    rw [lowerT_cstepN hF hT.1 h (fun W hW => ⟨(trl_inv (h2 W hW).1).1, (trl_inv (h2 W hW).2).1⟩)
+    rw [lowerT_cstepN hF hT.1 h (fun W hW => (boths_cons (h2 W hW)).1)
         h3 h4 hN.1,
-      lowerTs_cstepN hF hT.2 t (fun W hW => ⟨(trl_inv (h2 W hW).1).2, (trl_inv (h2 W hW).2).2⟩)
+      lowerTs_cstepN hF hT.2 t (fun W hW => (boths_cons (h2 W hW)).2)
         t3 t4 hN.2]
 end
 
@@ -397,7 +418,8 @@ theorem lowerT_csameN {T : Ty} (hT : erase T = T) {a b : Value} (h : CSame O P T
   induction h with
   | step h =>
     obtain ⟨h3, h4, h | h⟩ := h
-    · exact lowerT_cstepN hF hT (h O world_self).1 h h3 h4 hN
+    · obtain ⟨l, -, h0, -⟩ := h O world_self
+      exact lowerT_cstepN hF hT h0 h h3 h4 hN
     · refine lowerT_ev (A := fun T => erase T = T) (Q := NoColl) (fun Ts h T hm => ?_)
         (fun _ _ _ Fs _ _ T hm => ?_) (fun T h => ?_)
         (fun xs h x hx => noColls_mem (by simpa only [NoColl] using h) hx)
@@ -420,11 +442,12 @@ theorem csame_tparam {x : Id} {a b : Value} (h : CSame O P (.TypeParameter x) a 
   induction h with
   | @step a b h =>
     obtain ⟨h0, -, h1 | h⟩ := h
-    · cases (h1 O world_self).1 with
+    · obtain ⟨l, -, h1, -⟩ := h1 O world_self
+      cases h1 with
       | base _ => rfl
       | perm _ ha hb hc =>
         exact eq_of_canonD_noColl a b _ (by cases a <;> simp_all [valTy, baseV, NoColl]) ha hb hc
-    · have hv := tr_valTy (h0 O world_self)
+    · have hv := tr_valTy (tcv_tr (l := none) (h0 O world_self))
       cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
       exact ((Inox.Equivalent.eqv_iff _ _).1 h).symm
   | symm _ ih => exact ih.symm
