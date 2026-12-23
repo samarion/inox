@@ -2125,9 +2125,70 @@ def Link.fieldGs (L : Link) (R : InputRead) (s : Id) (Us : List Ty) : List Id :=
   let i := L.nm s (erase_all Us)
   if !L.fnSort R i then [] else (L.fnFam R i).flatMap (L.instGs R)
 
+mutual
+/-- The functions of `cg` that apply the function values inside of a value of the type `U` that is
+lowered along it (`kA`): those of its components, elements, keys and values, and `kf` for those of the
+fields of datatypes. -/
+def kindGs (cg : List (Ty × Id)) (kf : List Id) : Ty → List Id
+  | .TupleType Ts => kindsGs cg kf Ts
+  | .RefinementType _ T _ | .SetType T => kindGs cg kf T
+  | .MapType K V => kindGs cg kf K ++ kindGs cg kf V
+  | .SigmaType ps U => kindPsGs cg kf ps ++ kindGs cg kf U
+  | .FunctionType As B => (fnTyGraph cg (erase (.FunctionType As B))).toList
+  | .PiType ps B => (fnTyGraph cg (erase (.PiType ps B))).toList
+  | .ADTType _ _ => kf
+  | _ => []
+/-- `kindGs` of each type. -/
+def kindsGs (cg : List (Ty × Id)) (kf : List Id) : List Ty → List Id
+  | [] => []
+  | T :: Ts => kindGs cg kf T ++ kindsGs cg kf Ts
+/-- `kindGs` of the types of parameters. -/
+def kindPsGs (cg : List (Ty × Id)) (kf : List Id) : List Param → List Id
+  | [] => []
+  | .Param _ T :: ps => kindGs cg kf T ++ kindPsGs cg kf ps
+end
+
+/-- The functions of Logos that apply the function values of the fields of the datatypes of `kf`. -/
+def Link.kfGs (L : Link) (R : InputRead) : List Id :=
+  L.kf.flatMap fun (s, tps) => R.ctors.flatMap fun
+    | .Constructor c _ _ => kindsGs (L.cg R) [] (fieldsAt R.ctors R.sorts s tps c)
+
+theorem tysGs_mem {cg : List (Ty × Id)} {fs : Id → List Ty → List Id} {g : Id} {T : Ty} :
+    ∀ {Ts : List Ty}, T ∈ Ts → g ∈ tyGs cg fs T → g ∈ tysGs cg fs Ts
+  | _ :: _, .head _, h => by simp [tysGs, h]
+  | _ :: _, .tail _ hT, h => by simp [tysGs, tysGs_mem hT h]
+
+mutual
+/-- The type has a set, a map or a datatype of `M` inside that is not first-order, other than in the
+types of function values. -/
+def collFn (M : List (Ty × Id)) (fo : Ty → Bool) : Ty → Bool
+  | .SetType A => !fo (.SetType A)
+  | .MapType A B => !fo (.MapType A B)
+  | .ADTType s Us => richIn M s Us && !fo (.ADTType s Us)
+  | .TupleType Ts => collFns M fo Ts
+  | .RefinementType _ T _ => collFn M fo T
+  | _ => false
+/-- `collFn` of one of the types. -/
+def collFns (M : List (Ty × Id)) (fo : Ty → Bool) : List Ty → Bool
+  | [] => false
+  | T :: Ts => collFn M fo T || collFns M fo Ts
+end
+
+theorem collFns_mem {M : List (Ty × Id)} {fo : Ty → Bool} {T : Ty} :
+    ∀ {Ts : List Ty}, T ∈ Ts → collFn M fo T = true → collFns M fo Ts = true
+  | _ :: _, .head _, h => by simp [collFns, h]
+  | _ :: _, .tail _ hT, h => by simp [collFns, collFns_mem hT h]
+
+/-- The erasure of `T` is a type of first-order values, which the semantics compares up to the
+order of sets and maps. -/
+def InputRead.fo (R : InputRead) (T : Ty) : Bool :=
+  foTy R.sorts (foSorts R.ctors R.sorts) (erase T)
+
 /-- The functions of Logos that apply the function values inside of a result of the type `U` of a
-function value. -/
-def Link.compGs (L : Link) (R : InputRead) (U : Ty) : List Id := tyGs (L.cg R) (L.fieldGs R) U
+function value: those of its components and of the fields of its datatypes, and, where it is lowered
+along its type (`Link.lowK`), those of its elements, keys and values too. -/
+def Link.compGs (L : Link) (R : InputRead) (U : Ty) : List Id := tyGs (L.cg R) (L.fieldGs R) U ++
+  if collFn L.μ R.fo U then kindGs (L.cg R) (L.kfGs R) U else []
 
 /-- The results of the function values whose applications call `g'` are function values whose
 applications call `g`, or hold such function values (`compGs`). -/
@@ -2247,11 +2308,45 @@ def Link.eqS (L : Link) (R : InputRead) (s : Id) : Bool := (L.eqList R).contains
 def Link.clS (L : Link) (R : InputRead) (s : Id) : Bool :=
   (L.eqList R).contains s || (L.clList R).contains s
 
+mutual
+/-- The function values inside of the values that Inox gives the type `T` are of types whose function
+values terminate at their erasures under total functions (`InputRead.fnOk`), and the type arguments of
+the datatypes inside have no refinements. -/
+def InputRead.innerOk (R : InputRead) : Ty → Bool
+  | .RefinementType _ T _ | .SetType T => R.innerOk T
+  | .TupleType Ts => R.innersOk Ts
+  | .SigmaType ps U => R.paramsOk ps && R.innerOk U
+  | .MapType K V => R.innerOk K && R.innerOk V
+  | .ADTType _ Us => Inox.Lowered.tysEqB (erase_all Us) Us
+  | .FunctionType As U => R.fnOk (.FunctionType As U)
+  | .PiType ps U => R.fnOk (.PiType ps U)
+  | _ => true
+/-- `innerOk` of each type. -/
+def InputRead.innersOk (R : InputRead) : List Ty → Bool
+  | [] => true
+  | T :: Ts => R.innerOk T && R.innersOk Ts
+/-- `innerOk` of the types of parameters. -/
+def InputRead.paramsOk (R : InputRead) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => R.innerOk T && R.paramsOk ps
+end
+
+/-- The types of the fields of the datatypes of `kf`, as Inox instantiates them, are of `innerOk`: Inox
+types the function values inside of the values of these datatypes at their erasures. -/
+def Link.kfIn (L : Link) (R : InputRead) : Bool :=
+  L.kf.all fun (s, tps) => match lookup_sort R.sorts s with
+    | .Ok (.Sort _ tparams _ _) => R.ctors.all fun
+      | .Constructor _ s0 fs => s0 != s || fs.all fun
+        | .Param _ T => R.innerOk (Inox.TypeSubst.dsubst
+            (fun x => (tparams.zip (erase_all tps)).lookup x) T)
+    | _ => false
+
 /-- The graph that applies the function values of a type (`Link.cg`), where Inox types each of them at
-the erasure of the type if it types those of the graph (`Link.clTyped`). -/
+the erasure of the type if it types those of the graph (`Link.clTyped`): functions are partial and it
+types all of the type, or it types those inside of the values that it types (`Link.kfIn`). -/
 def Link.cgFn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
   (fnTyGraph (L.cg R) T).filter fun h =>
-    !L.clTyped R h || (!R.total && typedTy R.ctors R.sorts (erase T))
+    !L.clTyped R h || (!R.total && typedTy R.ctors R.sorts (erase T)) || L.kfIn R
 
 /-- The datatypes of `kf`, at their type arguments. -/
 def Link.kfdom (L : Link) (s : Id) (tps : List Ty) : Bool :=
@@ -2288,27 +2383,6 @@ def Link.fnK (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if L.kfOk R then (kA L.τ L.kfdom L.nmE (L.cgFn R) T).filter
     (keysFo (L.eqS R) (L.clS R)) else none
 
-/-- The erasure of `T` is a type of first-order values, which the semantics compares up to the
-order of sets and maps. -/
-def InputRead.fo (R : InputRead) (T : Ty) : Bool :=
-  foTy R.sorts (foSorts R.ctors R.sorts) (erase T)
-
-mutual
-/-- The type has a set, a map or a datatype of `M` inside that is not first-order, other than in the
-types of function values. -/
-def collFn (M : List (Ty × Id)) (fo : Ty → Bool) : Ty → Bool
-  | .SetType A => !fo (.SetType A)
-  | .MapType A B => !fo (.MapType A B)
-  | .ADTType s Us => richIn M s Us && !fo (.ADTType s Us)
-  | .TupleType Ts => collFns M fo Ts
-  | .RefinementType _ T _ => collFn M fo T
-  | _ => false
-/-- `collFn` of one of the types. -/
-def collFns (M : List (Ty × Id)) (fo : Ty → Bool) : List Ty → Bool
-  | [] => false
-  | T :: Ts => collFn M fo T || collFns M fo Ts
-end
-
 /-- The kind of the results of function values of the type `T` that are lowered along the type: sets,
 maps and datatypes with function values inside, at any depth. -/
 def Link.lowK (L : Link) (R : InputRead) (T : Ty) : Option LK :=
@@ -2318,6 +2392,14 @@ def Link.lowK (L : Link) (R : InputRead) (T : Ty) : Option LK :=
 and maps, and with the types of results that are lowered along them. -/
 def Link.ds (L : Link) (R : InputRead) : Insts :=
   { L.ins R with has := L.elemData R, rich := L.richAt R, low := L.lowK R }
+
+theorem lowK_coll {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).lowOf T = some k) :
+    collFn L.μ R.fo T = true := by
+  have h := (Insts.lowOf_low h).1
+  simp only [Link.ds, Link.lowK] at h
+  split at h
+  · assumption
+  · cases h
 
 theorem lowK_spec {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).lowOf T = some k) :
     L.fnK R T = some k := by
@@ -3197,9 +3279,12 @@ def Link.ctxF (L : Link) (y : Id) (k : LK) : LK :=
   | _, k => k
 
 /-- The kind of the values of a type `T` other than of function values, along the type: those that may
-have function values inside, type-checked closures (`InputRead.clTy`), and those of dependent tuples. -/
+have function values inside, type-checked closures (`InputRead.clTy`), and those of dependent tuples.
+Where the classes go by results (`Link.qt`), the types are ones whose values are of the classes: without
+function values inside, or of `toldTy`. -/
 def Link.gk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
-  if R.clTy T && !isFnTy T then (L.fnK R T).filter (·.noFn) else none
+  if R.clTy T && !isFnTy T && (!L.qt || foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
+      Inox.Lowered.tyEq 100 (erase T) T && toldTy true R.ctors R.sorts T) then (L.fnK R T).filter (·.noFn) else none
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the
 variable `y` of the query: of the kind of the values of its sort for a sort of `dataKind` or of

@@ -157,6 +157,17 @@ structure PartsH (cs : List Constructor) (ss : List ADTSort) (dom : Id → List 
   adt : ∀ {s tps c t vs}, dom s tps = true → H (.ADTType s tps) (.ADTV c t vs) →
     List.Forall₂ H (fieldsAt cs ss s tps c) vs
 
+/-- The parts of a value of two predicates are of both. -/
+theorem PartsH.and {H H' : Ty → Value → Prop} (h : PartsH cs ss dom H) (h' : PartsH cs ss dom H') :
+    PartsH cs ss dom fun T v => H T v ∧ H' T v where
+  refine hv := ⟨h.refine hv.1, h'.refine hv.2⟩
+  sigma hv := ⟨h.sigma hv.1, h'.sigma hv.2⟩
+  tuple hv := forall₂_and (h.tuple hv.1) (h'.tuple hv.2)
+  set hv x hx := ⟨h.set hv.1 x hx, h'.set hv.2 x hx⟩
+  map hv := ⟨fun a b hm => ⟨⟨((h.map hv.1).1 a b hm).1, ((h'.map hv.2).1 a b hm).1⟩,
+    ⟨((h.map hv.1).1 a b hm).2, ((h'.map hv.2).1 a b hm).2⟩⟩, (h.map hv.1).2, (h'.map hv.2).2⟩
+  adt hd hv := forall₂_and (h.adt hd hv.1) (h'.adt hd hv.2)
+
 theorem PartsH.bare {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) {v : Value} :
     ∀ {T : Ty}, H T v → H (bareTy T) v
   | .RefinementType _ T _, h => by rw [bareTy]; exact hH.bare (hH.refine h)

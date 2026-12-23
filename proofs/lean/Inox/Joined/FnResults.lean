@@ -149,7 +149,10 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
     exact erase_fieldsAt (kindsF_link hk) hd hc hs
   case prop => rintro ⟨k, h⟩; simpa [kA] using (fnK_spec h).2.1
   case bag => rintro A ⟨k, h⟩; simpa [kA] using (fnK_spec h).2.1
-  case sigma => rintro ps B ⟨k, h⟩; simpa [kA] using (fnK_spec h).2.1
+  case sigma =>
+    rintro ps B ⟨k, h⟩
+    obtain ⟨hk, h1, h2⟩ := fnK_spec h
+    exact mk hk (by rwa [kA_sigma] at h1) h2
 
 /-- **The values of one class at a type with a kind have lowerings of one normal form**, whatever
 sets, maps and datatypes of function values the type has inside. -/
@@ -168,7 +171,8 @@ theorem fnK_csame (hCC : ClassCd O R.program cd)
   cases T <;> simp only [isArrow, Bool.false_eq_true] at ha
   · refine hF _ _ a b ?_ hs
     rw [← erase, erase_erase]
-  · simpa [kA] using (fnK_spec h).2.1
+  · refine hF _ _ a b ?_ hs
+    rw [← erase, erase_erase]
 end
 
 end Inox.Joined

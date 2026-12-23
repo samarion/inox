@@ -32,7 +32,7 @@ functions are total, also outside of the refinements of their parameters (`Input
 no quantifier is over the type of an instance of an uninterpreted one, which may have no
 interpretation. -/
 def perLinkCheck (R : InputRead) (L : Link) : Bool :=
-  R.total && (L.θs.all fun p => !L.qfTy (erase (interpTy R (L.fn p.1) p.2))) &&
+  R.total && L.qt && (L.θs.all fun p => !L.qfTy (erase (interpTy R (L.fn p.1) p.2))) &&
   (R.vars.all fun p => (L.fk R p.2).isNone || toldTy true R.ctors R.sorts (erase p.2) &&
     (Inox.Lowered.tyEq 100 (R.tyOf p.1 p.2) (erase p.2) || isFnTy (R.tyOf p.1 p.2) && totalFnTy (R.tyOf p.1 p.2))) &&
   (L.resGs.all fun g => (L.appTy R g).all fun T =>
@@ -77,12 +77,15 @@ theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
     exact ⟨h.1, h.2.imp_left (Inox.Lowered.tyEq_eq _ _ _)⟩, fun on => by
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1, fun hq => by
+    exact h.1.1.1.1.1, fun hq => by
     refine Classical.byContradiction fun on => ?_
     simp [perLinkOk, on, hq] at hL, fun on f θ hf => by
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
-    simpa using h.1.1.1.2 _ (Inox.Lowered.mem_of_lookup hf)⟩
+    simpa using h.1.1.1.2 _ (Inox.Lowered.mem_of_lookup hf), fun on => by
+    have h := h on
+    simp only [perLinkCheck, Bool.and_eq_true] at h
+    exact h.1.1.1.1.2⟩
   simp only [Link.laTy] at hT
   split at hT
   · split at hT
