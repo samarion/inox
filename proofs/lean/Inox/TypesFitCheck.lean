@@ -1,6 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedEncTyping
 import Inox.Joined.GTMonoSpec
+import Inox.Joined.GTCombine
+import Inox.Joined.Admissible
 
 /-!
 # The instances of the encoder's functions
@@ -116,6 +118,11 @@ def BagCtors (N : Names) (cs : List Constructor) : Prop :=
     (c = N.elem ∧ fs = [.Param N.key (.TypeParameter N.T), .Param N.value .IntegerType]) ∨
     (c = N.leaf ∧ fs = [])
 
+/-- The parts of a program. -/
+def progFuns : Program → List FunDef | .Program fs _ _ _ _ _ => fs
+def progCtors : Program → List Constructor | .Program _ cs _ _ _ _ => cs
+def progSorts : Program → List ADTSort | .Program _ _ ss _ _ _ => ss
+
 section
 variable {N : Names} {inv bi : Id} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
@@ -211,5 +218,387 @@ theorem invI_ok (hP : HasBags N (.Program fs cs ss is eqv ft)) (hsel : BagSels N
     erase_all, erase, hA, is_type, ht]
 
 end
+
+/-! ## Substitutions without type parameters -/
+
+mutual
+theorem erase_subst_nil : ∀ t : Ty, erase (subst_type [] t) = erase t
+  | .TypeParameter x => by simp [subst_type, ctx_type]
+  | .BagType t => by simp only [subst_type, erase, erase_subst_nil t]
+  | .TupleType ts => by simp only [subst_type, erase, erase_substs_nil ts]
+  | .SetType t => by simp only [subst_type, erase, erase_subst_nil t]
+  | .MapType k v => by simp only [subst_type, erase, erase_subst_nil k, erase_subst_nil v]
+  | .FunctionType ts t => by simp only [subst_type, erase, erase_substs_nil ts, erase_subst_nil t]
+  | .ADTType _ ts => by simp only [subst_type, erase, erase_substs_nil ts]
+  | .RefinementType _ t _ => by simp only [subst_type, erase, erase_subst_nil t]
+  | .PiType ps t => by simp only [subst_type, erase, erase_substp_nil ps, erase_subst_nil t]
+  | .SigmaType ps t => by
+    simp only [subst_type, erase, erase_all_append, erase_substp_nil ps, erase_all, erase_subst_nil t]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .PropType => by simp [subst_type]
+theorem erase_substs_nil : ∀ ts : List Ty, erase_all (subst_types [] ts) = erase_all ts
+  | [] => rfl
+  | t :: ts => by simp only [subst_types, erase_all, erase_subst_nil t, erase_substs_nil ts]
+theorem erase_substp_nil : ∀ ps : List Param, erase_all (subst_params [] ps) = erase_params ps
+  | [] => rfl
+  | .Param _ t :: ps => by simp only [subst_params, erase_all, erase_params, erase_subst_nil t, erase_substp_nil ps]
+end
+
+/-! ## Instances -/
+
+theorem find_instance_mem {g : Id} {tps : List Ty} : ∀ {gt : List Instance} {i : Instance},
+    find_instance gt g tps = some i → i ∈ gt ∧ ∃ us ts u, i = .Instance g us ts u ∧ erase_all us = tps
+  | [], _, h => by simp [find_instance] at h
+  | .Instance h us ts u :: gt, i, hf => by
+    simp only [find_instance] at hf
+    split at hf
+    · rename_i hc; cases hf; obtain ⟨rfl, rfl⟩ := hc
+      exact ⟨List.mem_cons_self, us, ts, u, rfl, rfl⟩
+    · obtain ⟨hm, rest⟩ := find_instance_mem hf
+      exact ⟨List.mem_cons_of_mem _ hm, rest⟩
+
+/-- An instance that a list of instances that `instances_ok` accepts finds for a function without
+type parameters has the erased types of the function. -/
+theorem found_types {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+    (hok : instances_ok (.Program fs cs ss is eqv ft) gt gt = true) {g : Id} {tps : List Ty}
+    {nm : Id} {itps ts : List Ty} {u : Ty}
+    (hf : find_instance gt g tps = some (.Instance nm itps ts u))
+    {nm' : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr}
+    (hl : lookup_fun fs g = .Ok (.FunDef nm' tparams ids pts r body)) :
+    erase_all ts = erase_all (subst_types (zip_params tparams tps) pts) ∧
+      erase u = erase (subst_type (zip_params tparams tps) r) := by
+  obtain ⟨hm, us, ts', u', he, hus⟩ := find_instance_mem hf
+  simp only [Instance.Instance.injEq] at he
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := he
+  have := Inox.Joined.inst_types (Inox.Joined.instances_ok_mem hok _ hm) hl
+  subst hus
+  rw [this.1, this.2, Inox.Joined.erase_all_subst_types_zip tparams (erase_all_erase_all _).symm,
+    Inox.Joined.erase_subst_type_zip tparams (erase_all_erase_all _).symm]
+  exact ⟨rfl, rfl⟩
+
+/-! ## What the typing of encodings needs of the two programs -/
+
+/-- The encoding of a constructor: its fields of the encoded types. -/
+def encCtor (N : Names) : Constructor → Constructor
+  | .Constructor c s fs => .Constructor c s (encParams N fs)
+
+theorem field_type_enc (N : Names) (sel : Id) : ∀ fs : List Param,
+    field_type sel (encParams N fs) = (field_type sel fs).map (encTy N)
+  | [] => rfl
+  | .Param f t :: fs => by
+    simp only [encParams, field_type]
+    split <;> simp [field_type_enc N sel fs]
+
+/-- What the typing of the encodings of the input `R0` (functions `fs`, constructors `cs`, sorts
+`ss`) needs of the encoded program `Re` (`fs'`, `cs'`, `ss'`), without the instances: the
+constructors and sorts of the input are those of the encoded program, of the encoded fields; the
+encoder's datatypes and functions are defined as the encoder does; the elements of bags in the
+fields and results of the input have an equality; the functions of the input have no type
+parameters, and those of the same names in the encoded program have the encoded types; and the
+encoded program's functions without type parameters type check under the instances `G0`. -/
+structure ProgFit (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Constructor)
+    (ss : List ADTSort) (fs' : List FunDef) (cs' : List Constructor) (ss' : List ADTSort)
+    (is2 : List Interpretation) (eqv2 : FunctionEquality) (ft2 : FunctionTypes) : Prop where
+  ctor : ∀ c k, lookup_ctor cs c = .Ok k → lookup_ctor (cs') c = .Ok (encCtor N k)
+  ctorSort : ∀ c d s fl, lookup_ctor cs c = .Ok (.Constructor d s fl) → ∃ srt, lookup_sort ss s = .Ok srt
+  sort : ∀ s srt, lookup_sort ss s = .Ok srt → lookup_sort (ss') s = .Ok srt
+  sortCtors : ∀ s srt, lookup_sort ss s = .Ok srt → ∀ c fl, Constructor.Constructor c s fl ∈ cs' →
+    ∃ fl0, Constructor.Constructor c s fl0 ∈ cs ∧ fl = encParams N fl0
+  sortCtors' : ∀ c s fl, Constructor.Constructor c s fl ∈ cs →
+    Constructor.Constructor c s (encParams N fl) ∈ cs'
+  eqSorts : ∀ s, mem_id s (eq_sorts cs ss) = true → mem_id s (eq_sorts (cs') (ss')) = true
+  bagEq : mem_id N.bag (eq_sorts (cs') (ss')) = true
+  bagCtors : BagCtors N (cs')
+  wrapCtors : ∀ c fl, Constructor.Constructor c N.wbag fl ∈ cs' →
+    c = N.wrap ∧ fl = [.Param N.tree (.ADTType N.bag [.TypeParameter N.T])]
+  apart : FieldsApart N
+  distinct : N.Distinct
+  bags : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2)
+  bagSort : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2)
+  wrap : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2)
+  bagFns : HasBagFns N inv bi (.Program fs' cs' ss' is2 eqv2 ft2)
+  fieldsEq : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → ∀ x t, Param.Param x t ∈ fl →
+    bagsEq ss (eq_sorts cs ss) t = true
+  funs : ∀ g nm tparams ids pts r body, lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body) →
+    tparams = [] ∧ bagsEq ss (eq_sorts cs ss) (erase r) = true ∧
+    ∃ nm' ids' pts' r' body', lookup_fun (fs') g = .Ok (.FunDef nm' [] ids' pts' r' body') ∧
+      erase_all pts' = encTys N (erase_all pts) ∧ erase r' = encTy N (erase r)
+
+theorem field_type_mem {sel : Id} {t : Ty} : ∀ {fs : List Param}, field_type sel fs = some t →
+    Param.Param sel t ∈ fs
+  | [], h => by simp [field_type] at h
+  | .Param f u :: fs, h => by
+    simp only [field_type] at h
+    split at h
+    · rename_i hf; cases h; subst hf; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (field_type_mem h)
+
+theorem selector_types_mem {s sel : Id} {sub : List Param} {u : Ty} : ∀ {cs : List Constructor},
+    u ∈ selector_types cs s sub sel →
+    ∃ c fs t, Constructor.Constructor c s fs ∈ cs ∧ field_type sel fs = some t ∧ u = erase (subst_type sub t)
+  | [], h => by simp [selector_types] at h
+  | .Constructor c s2 fs :: cs, h => by
+    simp only [selector_types] at h
+    have lift : ∀ {c' : Id} {fs' : List Param}, Constructor.Constructor c' s fs' ∈ cs →
+        Constructor.Constructor c' s fs' ∈ Constructor.Constructor c s2 fs :: cs :=
+      fun hm => List.mem_cons_of_mem _ hm
+    split at h
+    · rename_i hs; subst hs
+      split at h
+      · rename_i t ht
+        rcases List.mem_cons.1 h with rfl | h
+        · exact ⟨c, fs, t, List.mem_cons_self, ht, rfl⟩
+        · obtain ⟨c', fs', t', hm, h1, h2⟩ := selector_types_mem h
+          exact ⟨c', fs', t', lift hm, h1, h2⟩
+      · obtain ⟨c', fs', t', hm, h1, h2⟩ := selector_types_mem h
+        exact ⟨c', fs', t', lift hm, h1, h2⟩
+    · obtain ⟨c', fs', t', hm, h1, h2⟩ := selector_types_mem h
+      exact ⟨c', fs', t', lift hm, h1, h2⟩
+
+theorem mem_selector_types {s sel : Id} {sub : List Param} {c : Id} {fs : List Param} {t : Ty} :
+    ∀ {cs : List Constructor}, Constructor.Constructor c s fs ∈ cs → field_type sel fs = some t →
+    erase (subst_type sub t) ∈ selector_types cs s sub sel
+  | [], hm, _ => by simp at hm
+  | .Constructor c2 s2 fs2 :: cs, hm, ht => by
+    simp only [selector_types]
+    rcases List.mem_cons.1 hm with h | hm
+    · simp only [Constructor.Constructor.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      simp [ht]
+    · have := mem_selector_types (sub := sub) hm ht
+      split
+      · split <;> simp_all
+      · exact this
+
+theorem all_same_mem {t : Ty} : ∀ {ts : List Ty}, all_same_type t ts = true → ∀ u ∈ ts, u = t
+  | [], _, u, hu => by simp at hu
+  | v :: ts, h, u, hu => by
+    simp only [all_same_type, Bool.and_eq_true, decide_eq_true_eq] at h
+    rcases List.mem_cons.1 hu with rfl | hu
+    · exact h.1
+    · exact all_same_mem h.2 u hu
+
+/-- What `selector_type` gives: the type of the selector in every constructor of the sort that
+has it, of which there is one. -/
+theorem selector_type_inv {cs : List Constructor} {ss : List ADTSort} {s sel : Id} {tps : List Ty}
+    {T : Ty} (h : selector_type cs ss s tps sel = some T) :
+    ∃ id tparams inv eq, lookup_sort ss s = .Ok (.Sort id tparams inv eq) ∧
+      (∀ c fs, Constructor.Constructor c s fs ∈ cs → ∀ t,
+        field_type sel fs = some t → erase (subst_type (zip_params tparams tps) t) = T) ∧
+      ∃ c fs t, Constructor.Constructor c s fs ∈ cs ∧ field_type sel fs = some t ∧
+        T = erase (subst_type (zip_params tparams tps) t) := by
+  unfold selector_type at h
+  split at h
+  · rename_i id tparams inv eq hl
+    split at h
+    · rename_i u0 rest hq
+      split at h
+      · rename_i hall
+        cases h
+        have hall' := all_same_mem hall
+        refine ⟨id, tparams, inv, eq, hl, fun c fs hm t ht => ?_, ?_⟩
+        · have hu : erase (subst_type (zip_params tparams tps) t) ∈
+              selector_types cs s (zip_params tparams tps) sel := mem_selector_types hm ht
+          rw [hq] at hu
+          rcases List.mem_cons.1 hu with h | h
+          · exact h
+          · exact hall' _ h
+        · have : T ∈ selector_types cs s (zip_params tparams tps) sel := by rw [hq]; exact List.mem_cons_self
+          obtain ⟨c, fs, t, hm, ht, he⟩ := selector_types_mem this
+          exact ⟨c, fs, t, hm, ht, he⟩
+      · cases h
+    · cases h
+  · cases h
+
+theorem found_fun {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+    (hok : instances_ok (.Program fs cs ss is eqv ft) gt gt = true) {g : Id} {tps : List Ty}
+    {i : Instance} (hf : find_instance gt g tps = some i) :
+    ∃ nm tparams ids pts r body, lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body) := by
+  obtain ⟨hm, us, ts, u, rfl, -⟩ := find_instance_mem hf
+  have h := Inox.Joined.instances_ok_mem hok _ hm
+  simp only [instances_ok, Bool.and_true] at h
+  split at h
+  · rename_i nm tparams ids pts r body hl
+    exact ⟨nm, tparams, ids, pts, r, body, hl⟩
+  · cases h
+
+section Fit
+variable {N : Names} {K : EncCfg} {inv bi eq : Id} {fs : List FunDef} {cs : List Constructor}
+  {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
+  {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort} {is2 : List Interpretation}
+  {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {gt gt' : List Instance} {U : Ty → Prop}
+
+/-- The instances of the input and the encoded instances, at a function of the input. -/
+theorem call_types (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
+    (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
+    (hgt' : instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' gt' = true)
+    {g : Id} {tps tps' : List Ty} {nm : Id} {itps ts : List Ty} {u : Ty}
+    (hf : find_instance gt g tps = some (.Instance nm itps ts u))
+    {nm' : Id} {itps' ts' : List Ty} {u' : Ty}
+    (hf' : find_instance gt' g tps' = some (.Instance nm' itps' ts' u')) :
+    erase_all ts' = encTys N (erase_all ts) ∧ erase u' = encTy N (erase u) ∧
+      bagsEq ss (eq_sorts cs ss) (erase u) = true := by
+  obtain ⟨nm0, tparams, ids, pts, r, body, hl⟩ := found_fun hgt hf
+  obtain ⟨rfl, heq, nm1, ids', pts', r', body', hl', hp, hr⟩ := hF.funs g _ _ _ _ _ _ hl
+  have e := found_types hgt hf hl
+  have e' := found_types hgt' hf' hl'
+  simp only [zip_params, erase_substs_nil, erase_subst_nil] at e e'
+  rw [e.1, e.2, e'.1, e'.2]
+  exact ⟨hp, hr, heq⟩
+
+theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
+    (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
+    (hgt' : instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' gt' = true)
+    (hcall : ∀ g tps i, find_instance gt g tps = some i →
+      ∃ i', find_instance gt' g (encTys N tps) = some i')
+    (hget : ∀ T, U T → ∃ i, find_instance gt' N.get [T] = some i)
+    (hinv : ∀ T, U T → ∃ i, find_instance gt' inv [T] = some i)
+    (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
+    (hKr : ∀ base, Refines (K.elemTy base) base)
+    (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false) :
+    TypesFit N K cs ss cs' ss' gt gt' [] U where
+  ctor := by
+    intro c s h
+    simp only [ctor_sort] at h ⊢
+    split at h
+    · rename_i d s0 fl hl
+      cases h
+      rw [hF.ctor c _ hl]; rfl
+    · cases h
+  fields := by
+    intro c s tps fts _ h
+    simp only [field_types] at h ⊢
+    split at h
+    · rename_i d s2 fl hl
+      rw [hF.ctor c _ hl]
+      split at h
+      · rename_i id tparams i e hs
+        rw [hF.sort s _ hs]
+        simp only [encCtor]
+        split at h
+        · rename_i h2; cases h; subst h2
+          simp [param_types_encParams, ← encParams_zip, subst_encTys]
+        · cases h
+      · cases h
+    · cases h
+  inv := by
+    intro c s tps _ h
+    simp only [invariant_ok] at h ⊢
+    split at h
+    · rename_i id tparams i e hs
+      rw [hF.sort s _ hs]
+      cases i with
+      | none => rfl
+      | some f =>
+        simp only at h ⊢
+        cases hfi : find_instance gt f tps with
+        | none => simp [hfi] at h
+        | some inst =>
+          obtain ⟨nm, itps, ts, r⟩ := inst
+          obtain ⟨⟨nm', itps', ts', r'⟩, hfi'⟩ := hcall f tps _ hfi
+          obtain ⟨e1, e2, -⟩ := call_types hF hgt hgt' hfi hfi'
+          simp only [hfi, hfi', Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+          rw [e1, e2, h.1, h.2]
+          simp [encTy, encTys]
+    · cases h
+  sel := by
+    intro s tps sel T h
+    obtain ⟨id, tparams, i, e, hl, hall, c, fl, t, hm, ht, rfl⟩ := selector_type_inv h
+    have hl' := hF.sort s _ hl
+    refine selector_type_of hl' (fun c' fl' hm' t' ht' => ?_) (hF.sortCtors' c s fl hm)
+      (t := encTy N t) (by rw [field_type_enc, ht]; rfl)
+    obtain ⟨fl0, hm0, rfl⟩ := hF.sortCtors s _ hl c' fl' hm'
+    rw [field_type_enc] at ht'
+    cases ht0 : field_type sel fl0 with
+    | none => simp [ht0] at ht'
+    | some t0 =>
+      simp only [ht0, Option.map_some, Option.some.injEq] at ht'
+      subst ht'
+      rw [← encParams_zip, erase_subst_enc, hall c' fl0 hm0 t0 ht0, hall c fl hm t ht]
+  ctorEq := by
+    intro c s h
+    simp only [ctor_sort] at h
+    split at h
+    · rename_i d s0 fl hl
+      cases h
+      obtain ⟨srt, hs⟩ := hF.ctorSort c _ _ _ hl
+      simp only [sort_has_equality, hs, hF.sort _ _ hs]
+    · cases h
+  hasEq := by
+    intro s h
+    simp only [sort_has_equality] at h ⊢
+    split at h
+    · rename_i id tparams i e hs
+      rw [hF.sort s _ hs]; exact h
+    · cases h
+  eqSorts := hF.eqSorts
+  arity := by
+    intro s ts h
+    rw [arity_congr _ _ (encTys_len N ts)]
+    simp only [sort_arity_fits] at h ⊢
+    split at h
+    · rename_i id tparams i e hs
+      rw [hF.sort s _ hs]; exact h
+    · cases h
+  call := by
+    intro g tps nm itps ts u hf
+    obtain ⟨⟨nm', itps', ts', u'⟩, hf'⟩ := hcall g tps _ hf
+    obtain ⟨e1, e2, -⟩ := call_types hF hgt hgt' hf hf'
+    exact ⟨nm', itps', ts', u', hf', e1, e2⟩
+  selEq := by
+    intro s tps sel T h hb
+    obtain ⟨id, tparams, i, e, hl, -, c, fl, t, hm, ht, rfl⟩ := selector_type_inv h
+    refine bagsEq_erase _ (bagsEq_subst (fun x u hx => bagsEqs_of_mem hb (ctx_type_zip_mem hx)) _ ?_)
+    exact hF.fieldsEq c s fl hm sel t (field_type_mem ht)
+  callEq := by
+    intro g tps nm itps ts u hf
+    obtain ⟨nm0, tparams, ids, pts, r, body, hl⟩ := found_fun hgt hf
+    obtain ⟨rfl, heq, -⟩ := hF.funs g _ _ _ _ _ _ hl
+    have e := found_types hgt hf hl
+    simp only [zip_params, erase_subst_nil] at e
+    rw [e.2]; exact heq
+  subEq := by intro x u h; simp [ctx_type] at h
+  treeSel := by
+    intro t ht
+    have hW := hF.wrap
+    simp only [HasWrap] at hW
+    obtain ⟨hwrap, hwbag⟩ := hW
+    refine selector_type_of hwbag (fun c fl hm t' ht' => ?_) (lookup_ctor_mem hwrap)
+      (t := .ADTType N.bag [.TypeParameter N.T]) (by simp [field_type])
+    obtain ⟨rfl, rfl⟩ := hF.wrapCtors c fl hm
+    simp only [field_type, dite_true, Option.some.injEq] at ht'
+    subst ht'
+    simp [subst_type, subst_types, zip_params, ctx_type, erase_all, erase_enc, ht]
+  treeInv := by
+    intro t ht _ hU
+    have hS := hF.bagSort
+    simp only [HasSort] at hS
+    obtain ⟨_, hbag, _⟩ := hS
+    obtain ⟨⟨nm, itps, ts, r⟩, hfi⟩ := hinv _ hU
+    have hfn := hF.bagFns
+    simp only [HasBagFns] at hfn
+    have e := found_types hgt' hfi hfn.2
+    simp only [invariant_ok, hbag, hfi, Bool.and_eq_true, decide_eq_true_eq]
+    rw [e.1, e.2]
+    simp [subst_type, subst_types, zip_params, ctx_type, erase, erase_all, erase_enc, ht]
+  treeSort := hF.bagEq
+  get := by
+    intro t ht _ hU
+    obtain ⟨⟨nm, itps, ts, r⟩, hfi⟩ := hget _ hU
+    have hfn := hF.bagFns
+    simp only [HasBagFns] at hfn
+    have e := found_types hgt' hfi hfn.1
+    refine ⟨nm, itps, ts, r, hfi, ?_, ?_⟩
+    · rw [e.1]; simp [subst_type, subst_types, zip_params, ctx_type, erase, erase_all, erase_enc, ht]
+    · rw [e.2]; simp [subst_type]
+  elemOp := by
+    intro t ht _
+    rw [erase_subst_nil]; exact hKe t ht
+  elemLit := hKr
+  fresh := hKf
+
+end Fit
 
 end Inox.Encoded
