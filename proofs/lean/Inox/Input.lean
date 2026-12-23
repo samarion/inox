@@ -974,7 +974,9 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     | none => (x, s, none)
   let varTys : List (Id × Ty × Ty) := varSorts.filterMap fun (x, s, s') => do
     let T0 ← erasedTy cin s
-    let base (c : Ctx) (s : Sexp) := readSortTy c [] 100 (Inox.Joined.peelRefs 100 s).1
+    let base (c : Ctx) (s : Sexp) := match s, Inox.Joined.varRefs (readSortTy c [] 100) x s with
+      | .expr (.atom "Tuple" :: _), some (T, _, _) => some T
+      | _, _ => readSortTy c [] 100 (Inox.Joined.peelRefs 100 s).1
     match base cin s, s'.bind (base cout) with
     | some T, some T' => some (x, T, T')
     | _, _ => some (x, T0, encTy N T0)
@@ -1550,10 +1552,10 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
         | (.Param _ T, kf) => fnKindsIn (elemTy Te) closed.types (Inox.Local.tsubst (Inox.Local.argS tps args) T) kf
       | none => []
     | none => []
-  let fnVars := (R.varTys.filter fun v => holdsFns v.2.1).map ((closed, ·.2))
-  let fnTypes (l : List (Scope × Ty × Ty)) := (l.filter fun q => holdsFns q.2.1).filterMap
+  let fnTypes (l : List (Scope × Ty × Ty)) := l.filterMap
     fun (C, t, t') => (E.of C t).map fun k => (C.types, k, t, t')
-  let fns := (fnTypes (fnVars ++ quants)).filter fun f =>
+  let varTys := R.varTys.map ((closed, ·.2))
+  let fns := (fnTypes ((varTys ++ quants).filter fun q => holdsFns q.2.1)).filter fun f =>
     fnsCheck N { S with fns := [f] } Te own (fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1 ++ fieldKinds) fnSorts
   let S := { S with preds := preds, fns := fns }
   let fnKinds := S.fns.flatMap (fun f => fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1) ++ fieldKinds
@@ -1603,7 +1605,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   (gate
     { names := N, sig := S, kinds := E, ranges := F, refs := refs, low := low, lowAt := lowAt
       bare := bare, bareAt := bareAt, own := own, fnKinds := fnKinds, fnSorts := fnSorts
-      varTypes := fnTypes fnVars
+      varTypes := fnTypes (varTys.filter fun q => holdsFns q.2.1 || !tyEq (erase q.2.1) q.2.1)
       defs := es.map fun e => (e.fn.name, e.fn.tparams, e.fn.params, e.fn.body, e.fn.body')
       scopes := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.scope)
       scopesAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.scope)
