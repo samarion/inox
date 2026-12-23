@@ -17,7 +17,8 @@ import all Cpc.SmtModelDefs
 is true, by a chain of at most `n` steps of the clauses: `b` itself, a conjunct of `b`, `true`, or
 what a clause gives (`gives`): a clause that is `c`, a conjunct of it, the conclusion of an
 implication whose premise holds where `b` does, the branch of a conditional whose condition does,
-or one side of an equality whose other side does.
+one side of an equality whose other side does, or the disjunct of a disjunction with `false`, as
+the targets of `Enables` rules with one blocker mean (`Inox.Certify.blockClauses`).
 
 These are the chains along which Inox's typings and blockers are defined (see
 `Inox/Rules/Coverage/Typed.lean`). `holdsAt_sound` proves the check, and `Derives` is the inductive
@@ -37,6 +38,7 @@ def inT (c : SmtTerm) : SmtTerm → Bool
   | t@(.imp _ y) => decide (t = c) || inT c y
   | t@(.ite _ x _) => decide (t = c) || inT c x
   | t@(.eq x y) => decide (t = c) || inT c x || inT c y
+  | t@(.or x y) => decide (t = c) || inT c x || inT c y
   | t => decide (t = c)
 
 mutual
@@ -61,6 +63,8 @@ def gives (C : List SmtTerm) : Nat → SmtTerm → SmtTerm → SmtTerm → Bool
     | .ite k ψ _ => inT c ψ && gives C n b ψ c && holdsAt C n b k
     | .eq p ψ => (inT c ψ && gives C n b ψ c && holdsAt C n b p) ||
         (inT c p && gives C n b p c && holdsAt C n b ψ)
+    | .or x y => (decide (y = .Boolean false) && gives C n b x c) ||
+        (decide (x = .Boolean false) && gives C n b y c)
     | _ => false
 end
 
@@ -88,6 +92,18 @@ theorem eval_and_true {M : SmtModel} {a b : SmtTerm}
   simp only [__smtx_model_eval] at h
   cases ha : __smtx_model_eval M a <;> cases hb : __smtx_model_eval M b <;>
     simp_all [__smtx_model_eval_and, native_and]
+
+theorem eval_or_false_right {M : SmtModel} {a : SmtTerm}
+    (h : __smtx_model_eval M (.or a (.Boolean false)) = .Boolean true) :
+    __smtx_model_eval M a = .Boolean true := by
+  simp only [__smtx_model_eval] at h
+  cases ha : __smtx_model_eval M a <;> simp_all [__smtx_model_eval_or, native_or]
+
+theorem eval_or_false_left {M : SmtModel} {a : SmtTerm}
+    (h : __smtx_model_eval M (.or (.Boolean false) a) = .Boolean true) :
+    __smtx_model_eval M a = .Boolean true := by
+  simp only [__smtx_model_eval] at h
+  cases ha : __smtx_model_eval M a <;> simp_all [__smtx_model_eval_or, native_or]
 
 theorem eval_imp_mp {M : SmtModel} {a b : SmtTerm}
     (himp : __smtx_model_eval M (.imp a b) = .Boolean true)
@@ -157,6 +173,11 @@ theorem gives_sound {M : SmtModel} {C : List SmtTerm}
       rcases h with ⟨⟨_, hg⟩, hp⟩ | ⟨⟨_, hg⟩, hψ⟩
       · exact gives_sound hC n b ψ c hg hb (eval_eq_true_left hφ (holdsAt_sound hC n b p hp hb))
       · exact gives_sound hC n b p c hg hb (eval_eq_true_right hφ (holdsAt_sound hC n b ψ hψ hb))
+    · next x y =>
+      simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+      rcases h with ⟨rfl, hg⟩ | ⟨rfl, hg⟩
+      · exact gives_sound hC n b x c hg hb (eval_or_false_right hφ)
+      · exact gives_sound hC n b y c hg hb (eval_or_false_left hφ)
     · cases h
 end
 
@@ -184,6 +205,7 @@ inductive Yields (C : List SmtTerm) : Nat → SmtTerm → SmtTerm → SmtTerm �
       Yields C (n + 1) b (.eq p ψ) c
   | eqR {n : Nat} {b p ψ c : SmtTerm} : Yields C n b p c → Derives C n b ψ →
       Yields C (n + 1) b (.eq p ψ) c
+  | orF {n : Nat} {b x c : SmtTerm} : Yields C n b x c → Yields C (n + 1) b (.or x (.Boolean false)) c
 end
 
 theorem inT_self (c : SmtTerm) : inT c c = true := by
@@ -198,6 +220,7 @@ theorem inT_of_yields {C : List SmtTerm} :
   | _, _, _, _, .ite h _ => by simp [inT, inT_of_yields h]
   | _, _, _, _, .eqL h _ => by simp [inT, inT_of_yields h]
   | _, _, _, _, .eqR h _ => by simp [inT, inT_of_yields h]
+  | _, _, _, _, .orF h => by simp [inT, inT_of_yields h]
 
 mutual
 theorem holdsAt_of_derives {C : List SmtTerm} :
@@ -224,6 +247,7 @@ theorem gives_of_yields {C : List SmtTerm} :
     simp [gives, gives_of_yields h, holdsAt_of_derives hk, inT_of_yields h]
   | _, _, _, _, .eqR h hk => by
     simp [gives, gives_of_yields h, holdsAt_of_derives hk, inT_of_yields h]
+  | _, _, _, _, .orF h => by simp [gives, gives_of_yields h]
 end
 
 mutual
@@ -245,6 +269,7 @@ theorem Yields.mono {C : List SmtTerm} :
   | _, _, _, _, .ite h hk => .ite h.mono hk.mono
   | _, _, _, _, .eqL h hk => .eqL h.mono hk.mono
   | _, _, _, _, .eqR h hk => .eqR h.mono hk.mono
+  | _, _, _, _, .orF h => .orF h.mono
 end
 
 theorem Derives.le {C : List SmtTerm} {n m : Nat} {b c : SmtTerm} (h : Derives C n b c)
