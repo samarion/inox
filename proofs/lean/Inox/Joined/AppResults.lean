@@ -1884,7 +1884,7 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
     · obtain ⟨w, hw, h⟩ := List.mem_flatMap.mp h
       exact fnRefs_hold hO hTW (hws w hw) G t h
     · obtain ⟨w, hw, h⟩ := List.mem_flatMap.mp h
-      have hb := build_ok (c := linkBuild R r L (linkVals R r L J)) hO hTW hty hsat.1 hD (fkOf_ok false _)
+      have hb := build_ok (c := linkBuild R r L (linkVals R r L J)) hO hTW hty hsat.1 hD codesT_plain (fkOf_ok false _)
         (linkPredEval_ok hO hTW hty hsrc' hP hL hM hsat.1) (fun _ _ _ _ h => by cases h)
         (cmpTy_ok hO hTW) (linkBuild_key (r := r) (V := linkVals R r L J) hO hTW codesT_plain hL.typed.inj.1)
         hL.typed.syms (hVals J hJ) hG fnCodes_le
