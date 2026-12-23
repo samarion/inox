@@ -51,23 +51,13 @@ def defCalls (r : TermSteps) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) 
     | none => none
   else []
 
-/-- The applications in the term `t`, those of its assumptions (the conditions that `backG` reads so)
-included. -/
-def srcTerms : SmtTerm → List SmtTerm
-  | .Apply f a => .Apply f a :: (srcTerms f ++ srcTerms a)
-  | .and x y | .or x y | .eq x y | .imp x y | .xor x y | .plus x y | .neg x y | .mult x y | .lt x y
-  | .leq x y | .gt x y | .geq x y => srcTerms x ++ srcTerms y
-  | .not x | .uneg x => srcTerms x
-  | .ite c a b => srcTerms c ++ srcTerms a ++ srcTerms b
-  | _ => []
-
 /-- The applications in the body of the function that `c` calls, with its assumptions, at the arguments
 of `c`. -/
 def srcCalls (r : TermSteps) (c : SmtTerm) : List SmtTerm :=
   match defEq r c with
   | none => []
   | some e => match __eo_to_smt (e.source.getD e.term) with
-    | .eq _ rhs => (srcTerms rhs).map (substSmt (bindParams e.params (smtArgs c)))
+    | .eq _ rhs => (appTerms rhs).map (substSmt (bindParams e.params (smtArgs c)))
     | _ => []
 
 /-- The call `c` is one of a typing symbol of the link at a term of the type of its parameter. -/
@@ -117,7 +107,7 @@ def instCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : Lis
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let ks := (C.flatMap smtArgs).eraseDups
   ((queryEv r).flatMap condAlls).flatMap fun a =>
-    let ts := (srcTerms (tr D S (a.ps ++ Γ) a.body)).eraseDups
+    let ts := (appTerms (tr D S (a.ps ++ Γ) a.body)).eraseDups
     (instTuples ks [] D a.ps).flatMap fun us =>
       (ts.map (substSmt (bindParams (ptys D a.ps) us))).filter keep
 
@@ -329,7 +319,8 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
-      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query)
+      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query
+        (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)))
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))

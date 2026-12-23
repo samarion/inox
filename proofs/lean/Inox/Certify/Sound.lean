@@ -120,8 +120,12 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     obtain ⟨hrules, ⟨⟨⟨hsrc, hplain⟩, hlink⟩, htyped⟩, hfnT⟩ := h
     have hassums := termSteps_parse hr
     exact no_input_solution_rules sound hO hEC hRsp hty hAccept
-      (by rw [Inox.Rules.arranged_assums]; exact hassums)
-      (fun t ht => htrust t (by rw [Inox.Rules.arranged_trusted] at ht; exact ht)) hsrc _
+      (by
+        rw [Inox.Rules.arranged_assums]
+        simpa only [markSafe, markRound_fields] using hassums)
+      (fun t ht => htrust t (by
+        rw [Inox.Rules.arranged_trusted] at ht
+        simpa only [markSafe, markRound_fields] using ht)) hsrc _
       hplain hrules hlink htyped hc.1 hfnT (hTW _) (fun _ h => h) is hit (hTW _)
 
 /-- The arms of the input with bags. -/
@@ -136,6 +140,8 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
   simp only at h
   split at h
   · next Re _ =>
+    have hc : ({ Re with contracts := [] } : InputRead).contracts = [] := rfl
+    generalize ({ Re with contracts := [] } : InputRead) = Re at h hc
     split at h
     · next hbags =>
       have hu := Inox.BagInput.unintTys_of_check hbags
@@ -143,7 +149,8 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
         (hTW _) (hTW _) hbags hs
       exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust
         (by simpa using h) Re.interps
-        ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩ vs' hs'
+        ⟨fun c h => by simp [hc] at h, fun f T h => by simp [hu] at h,
+          fun f tparams T h => by simp [hu] at h⟩ vs' hs'
     · simp at h
   · simp at h
 
