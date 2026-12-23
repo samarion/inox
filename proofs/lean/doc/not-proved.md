@@ -60,7 +60,9 @@ the `Lean checker on the regression suite` workflow does.
   takes what the solver assumes of them (`InputRead.QuotientsAssumed`): that the
   equivalences are ones and that no function or constraint tells the members of a
   class apart. Inox doesn't check it, and Stainless proves it of its quotient
-  classes with their laws. An input without quotients satisfies it.
+  classes with their laws. An input without quotients satisfies it. Next to
+  quotients, the theorem concludes about the function values that don't tell the
+  members of a class apart (`InputRead.CongruentValues`).
 - **Cycles of `Enables` rules through a value.** Steps that depend on each other are
   introduced together, as the least model of their definitions
   ([`Inox/Rules/Blocks.lean`](../Inox/Rules/Blocks.lean)), where each of them defines a Boolean
