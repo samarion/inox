@@ -377,7 +377,7 @@ theorem appStepAt_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyp
   have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
     build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts (hM.1 1)
+      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_known (kn := []) hO hTW (fun _ _ h => by cases h)) hL.consts (hM.1 1)
   rcases argAlts_ok (c := linkBuild R r L) hTW hb (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩
   · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
@@ -850,7 +850,7 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   simp only [resultApart, Bool.and_eq_true] at hap
   obtain ⟨⟨⟨⟨heq, hk1⟩, hk2⟩, hqf⟩, hpd⟩ := hap
   have hb := build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-    (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts
+    (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_known (kn := []) hO hTW (fun _ _ h => by cases h)) hL.consts
     (hM.1 1) 12
   have hctx' : CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M []

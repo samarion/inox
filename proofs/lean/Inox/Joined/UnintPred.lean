@@ -500,7 +500,7 @@ theorem buildU_ok (hO : O.Sound)
       G g = some (typingGB (opn g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C)
-    (hsy : Inox.TypedTerms.FnSymOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT CF opn)
+    (hsy : Inox.TypedTerms.KnownOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT CF opn M)
     (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) : ∀ n,
     RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (buildU c kd n) ∧
@@ -535,12 +535,13 @@ end Build
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the
 query: those of `builtX`, and under total functions also those of the refinements whose predicates call
 uninterpreted functions. -/
-def typsX (R : InputRead) (r : TermSteps) (L : Link) (ks : List SmtTerm) : List SmtTerm :=
+def typsX (R : InputRead) (r : TermSteps) (L : Link) (kn : List (List SmtTerm × TRef))
+    (ks : List SmtTerm) : List SmtTerm :=
   if R.total && !R.unintTys.isEmpty then
-    let c := linkBuild R r L
+    let c := linkBuildW R r L kn
     let kd := kindU R c.fk 32
     altsClauses c (buildStepU c kd (buildU c kd 12)) ks
-  else builtX R r L ks
+  else builtX R r L kn ks
 
 /-- The clauses of `typsX` hold in the models that agree with the evaluation, where the graph
 interprets the typing symbols by `typingGS`. -/
@@ -553,27 +554,29 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
+    {kn : List (List SmtTerm × TRef)} (hkn : GHold (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M kn)
     (ks : List SmtTerm) :
-    ∀ c ∈ typsX R r L ks, __smtx_model_eval M c = SmtValue.Boolean true := by
+    ∀ c ∈ typsX R r L kn ks, __smtx_model_eval M c = SmtValue.Boolean true := by
   unfold typsX
   split
   swap
-  · exact builtX_hold hO hTW hty hsrc hP hG hL hM hw ks
+  · exact builtX_hold hO hTW hty hsrc hP hG hL hM hw hkn ks
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hS := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2
   have hkd : KindsOk O R.program (kindU R (fkOf false R.program) 32) := fun _ _ _ _ h hE =>
     kindU_ok hO hRsp hTW hit (fkOf_ok false _) 32 h hE
-  exact altsClauses_sound (c := linkBuild R r L) hty hw hS
-    (buildU_ok (c := linkBuild R r L) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts
+  exact altsClauses_sound (c := linkBuildW R r L kn) hty hw hS
+    (buildU_ok (c := linkBuildW R r L kn) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_known hO hTW hkn) hL.consts
       (hM.1 1) 12).2 hG (fun _ h => fnCodes_none h)
     (fun _ _ _ _ _ => mng_ty) (hM.1 1) ks
 
 theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     typsX { R with interps := is } r L = typsX R r L := by
-  funext ks
+  funext kn ks
   have hk : ∀ fk n Γ e, kindU { R with interps := is } fk n Γ e = kindU R fk n Γ e := by
     intro fk n
     induction n with
@@ -588,6 +591,6 @@ theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     unfold linkBuild
     rw [linkPredEval_interps]
     rfl
-  simp only [typsX, hb, hk', builtX_interps]
+  simp only [typsX, linkBuildW, hb, hk', builtX_interps]
 
 end Inox.Joined

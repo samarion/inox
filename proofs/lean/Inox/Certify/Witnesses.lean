@@ -303,13 +303,57 @@ def scriptEqs (r : TermSteps) : List (SmtTerm × SmtTerm) :=
     | .eq a (.UConst n T) => some (a, .UConst n T)
     | _ => none
 
+/-- The fields that the script selects of the terms that it says equal to applications of
+constructors: the arguments of these. -/
+def selClauses (r : TermSteps) : List SmtTerm :=
+  let es := scriptEqs r
+  ((scriptTerms r).flatMap fun
+    | .Apply (.DtSel s d i j) x => es.filterMap fun (a, b) =>
+        let b := if a = x then b else a
+        match notSame x b, selArg s d i j b with
+        | some G, some t => some (Inox.TypedTerms.orAll G (.eq (.Apply (.DtSel s d i j) x) t))
+        | _, _ => none
+    | _ => []).filter fun c => decide (__smtx_typeof c = .Bool)
+
+/-- They hold in every model. -/
+theorem selClauses_hold (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hw : model_wf M) :
+    ∀ c ∈ selClauses r, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  obtain ⟨hc, hb⟩ := List.mem_filter.mp hc
+  rw [decide_eq_true_eq] at hb
+  obtain ⟨t, -, hc⟩ := List.mem_flatMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next s d i j x =>
+  obtain ⟨⟨a, b⟩, -, hc⟩ := List.mem_filterMap.mp hc
+  simp only at hc
+  split at hc
+  swap
+  · cases hc
+  next G u hG hu =>
+  cases hc
+  refine Inox.TypedTerms.orAll_true hty hw hb ((notSame_ok hty hw hG).imp_right fun he => ?_)
+  have h1 := Inox.eval_selArg hty hw hu
+  simp only [__smtx_model_eval] at h1 ⊢
+  rw [he, h1]
+  exact Inox.Fresh.eval_eq_self _
+
+/-- The types of the function values of the values of `T`, `n` tuples deep. -/
+def fnTysIn : Nat → Ty → List Ty
+  | 0, _ => []
+  | n + 1, T => if (fnParts T).isSome then [T] else match T with
+    | .TupleType Ts => Ts.flatMap (fnTysIn n)
+    | .RefinementType _ U _ => fnTysIn n U
+    | _ => []
+
 /-- The arguments that the steps of `r` name where a function value of one of the terms `ts` isn't of
-a type of a typing symbol: those of the applications of the term, with the constants that may say
+a type of a typing symbol, or of the tuples of one: those of the applications of the term, with the constants that may say
 that it isn't of the type. -/
 def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet native_String)
     (ts : List (TRef × (Ty → Bool))) : List ArgWit :=
   let D := dataOf r
-  let tys := (L.tys.map fun (_, _, T) => T).filter fun T => (fnParts T).isSome
+  let tys := L.tys.flatMap fun (_, _, T) => fnTysIn 20 T
   if tys.isEmpty then [] else
   let es := scriptEqs r
   let A := (appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (callsI r)).map fun a =>

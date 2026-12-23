@@ -847,7 +847,7 @@ theorem inv_valuesIter {R : InputRead} {r : TermSteps} {L : Link} {qf : List Ino
 
 /-- What the tag checks know of the program of the link. -/
 def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
-  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsX R r L,
+  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsX R r L [],
     alts := linkAlts R r L, vals := (valuesOf R r L).1,
     call := codeFailCall r L }
 
@@ -909,20 +909,23 @@ variables, of its lambdas and of the applications of function values that have v
 (`typedAppsX`), with the arguments where function values aren't of their types, the equations of the
 calls that have values under total functions (`totalK`, `defClauses`), also for the names that the
 steps give to their bodies (`viaClauses`), the converses of those of the terms of the typing symbols
-(`typsX`), what the failures of the applications of codes are (`codeFailClauses`), and what makes the
+(`typsX`), what the failures of the applications of codes are (`codeFailClauses`), the fields of the
+applications of constructors (`selClauses`), and what makes the
 values of its variables witnesses where the check of its witnesses accepts them (`witFlag`). -/
 def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let (J, K) := valuesOf R r L
   let E := defClauses r J K
   typedAppsX R r L J (codeFailTerms r L J) (lamRefs R r L) (witsOf R r L) ++
     ((E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
-      (typsX R r L ((symCalls r).flatMap smtArgs).eraseDups ++
-        (codeFailClauses R r L J (lamTab R r L).run ++ witClausesV r (dataOf r) (sigsR r)
-          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L))))
+      (typsX R r L ((witsOf R r L).flatMap (fnRefs R)) ((symCalls r).flatMap smtArgs).eraseDups ++
+        (codeFailClauses R r L J (lamTab R r L).run ++ (selClauses r ++
+          witClausesV r (dataOf r) (sigsR r)
+            (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L)))))
 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     intendedX { R with interps := is } r L = intendedX R r L := by
-  simp only [intendedX, typedAppsX_interps, valuesOf_interps, typsX_interps, witFlag_interps,
+  have hf : fnRefs { R with interps := is } = fnRefs R := rfl
+  simp only [intendedX, hf, typedAppsX_interps, valuesOf_interps, typsX_interps, witFlag_interps,
     lamRefs_interps, witsOf_interps, lamTab_interps, codeFailClauses_interps]
 
 /-- The quantifiers of the counterexamples are ones that the query assumes (`Paths.alls`): they
@@ -1752,17 +1755,22 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       · exact hE c hc
       · exact viaClauses_hold hty hsat.1 (Inox.Rules.eval_baseCtx hsat fun _ h => h) hE c hc
     rcases List.mem_append.mp hc with hc | hc
-    · exact typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 _ c hc
+    · exact typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 (fun G t h => by
+          obtain ⟨w, hw, h⟩ := List.mem_flatMap.mp h
+          exact fnRefs_hold hO hTW (hK w hw) G t h) _ c hc
     rcases List.mem_append.mp hc with hc | hc
     · exact codeFailClauses_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1 hEnv hM.1.2.1 htot hJ
         hCl hLm.runs hLf c hc
+    rcases List.mem_append.mp hc with hc | hc
+    · exact selClauses_hold hty hsat.1 c hc
     · exact witClausesV_sound hEnv hM.1 hWv c hc
   -- and so do the clauses and the conditions that conclude the typings of terms
   have hBt : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →
       (teOf R r L).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M :=
-    fun M hM hsat => ⟨fun ks => typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 ks,
+    fun M hM hsat => ⟨fun ks => typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1
+        (fun _ _ h => by cases h) ks,
       fun _ _ _ hFT hwT hwn hz =>
         linkAlts_hold hO hTW hty hsrc hP hTysG hTr hM.1 hsat.1 hFT hwT hwn hz,
       hVal M hM hsat⟩

@@ -166,6 +166,8 @@ structure BuildSig where
   /-- the typing symbols of function values that hold only of those of their type, with the kinds of the
   codes that these have (`FnSymOk`) -/
   fnSym : Id → LK → Bool := fun _ _ => false
+  /-- terms that hold values of their types unless one of their conditions holds -/
+  kn : List (List SmtTerm × TRef) := []
 
 /-- The conditions under which a term may not hold a value of a type, in several ways, for a term
 whose value is of a type of the query, and is the lowering at a kind. The flag asks for a value of
@@ -280,10 +282,18 @@ def fnSyms (c : BuildSig) (tenv : List TypeBinding) (z : SmtTerm) (k : LK) (T A 
       | _ => none
     | _, _ => none).take 1
 
-/-- The condition that a typing symbol of the type `T`, of a kind that `holdsKind` accepts, does not hold
-of `z`. -/
+/-- The conditions of the terms of `kn` that are `z`, at the type `T`. -/
+def knAlts (c : BuildSig) (tenv : List TypeBinding) (z : SmtTerm) (k : LK) (T A : Ty) :
+    List (List SmtTerm) :=
+  (c.kn.filterMap fun (G, t) =>
+    if t.z = z ∧ (t.tenv.isEmpty && t.ctx.isEmpty && tyBeq t.A A && t.k.eqB k &&
+      sameClosed tenv T t.T) = true then some G else none).take altCap
+
+/-- The conditions that a typing symbol of the type `T`, of a kind that `holdsKind` accepts, does not
+hold of `z`, and those of the terms that are known to be of the type. -/
 def symAlts (c : BuildSig) (full : Bool) (tenv : List TypeBinding) (z : SmtTerm) (k : LK) (T A : Ty) :
-    List (List SmtTerm) := symsFor (holdsKind c full k A) c tenv z T A ++ fnSyms c tenv z k T A
+    List (List SmtTerm) := 
+    symsFor (holdsKind c full k A) c tenv z T A ++ (fnSyms c tenv z k T A ++ knAlts c tenv z k T A)
 
 /-- The condition that a typing symbol of the sets of `U` does not hold of the set `z` of values of the
 type `A`, for elements of the kind `e`. -/
@@ -1023,13 +1033,41 @@ theorem fnSyms_ok {P Pq : Program} {G : Graph} {CF : Ty → Codes} {opn : Id →
   exact .inr ⟨v, _, he, fun _ => ⟨hw, hr⟩, (has_type_sameClosed (P := P) hTW hsame bs [] v).trans hT,
     vk_all hr⟩
 
+/-- What `build` reads of the typing symbols of function values and of the known terms holds. -/
+def KnownOk (c : BuildSig) (O : Oracle) (P : Program) (C : Codes) (CT : DCodes) (CF : Ty → Codes)
+    (opn : Id → Inox.Joined.Mng) (M : SmtModel) : Prop :=
+  FnSymOk c O P C CT CF opn ∧ GHold c.data O P c.names C CT M c.kn
+
+/-- The terms that are known to be of the type hold values of it. -/
+theorem knAlts_ok {P : Program} (hk : GHold c.data O P c.names C CT M c.kn) {full : Bool}
+    {tenv : List TypeBinding} {bs : List Binding} {z : SmtTerm} {k : LK} {T A : Ty}
+    {L : List SmtTerm} (hL : L ∈ knAlts c tenv z k T A) :
+    (∃ g ∈ L, __smtx_model_eval M g = .Boolean true) ∨
+      Got c.data O P c.names C CT M full (.Env tenv bs) z k T A := by
+  obtain ⟨⟨G, t⟩, hm, hL⟩ := List.mem_filterMap.mp (List.mem_of_mem_take hL)
+  simp only at hL
+  split at hL
+  swap
+  · cases hL
+  next hok =>
+  cases hL
+  obtain ⟨rfl, hok⟩ := hok
+  simp only [Bool.and_eq_true, List.isEmpty_iff] at hok
+  obtain ⟨⟨⟨⟨h1, h2⟩, hA⟩, hK⟩, hs⟩ := hok
+  refine (hk _ _ hm).imp_right fun ⟨bs', hc, v, w, he, hw, ⟨hT, hv⟩, hv'⟩ => ?_
+  rw [h1] at hT
+  have hA := tyBeq_eq _ _ hA
+  have hK := LK.eqB_eq _ _ hK
+  subst hA hK
+  exact ⟨v, w, he, fun _ => ⟨hw, hv'⟩, (has_type_sameClosed (P := P) hTW hs bs bs' v).trans hT, hv⟩
+
 /-- The condition that a typing symbol does not hold of a term. -/
 theorem symAlts_ok (hD : DataOk c.data) {P Pq : Program} {G : Graph} {CF : Ty → Codes}
     {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C) (hcmp : CmpOk O P c.cmp) (hup : UpOk c.data O P c.names C CT c.up)
-    (hsy : FnSymOk c O P C CT CF opn)
+    (hsy : KnownOk c O P C CT CF opn M)
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) {full : Bool} {tenv : List TypeBinding}
     {bs : List Binding} {z : SmtTerm} {k : LK} {T A : Ty} {L : List SmtTerm} (hz : AtTy c.data M z A)
     (hL : L ∈ symAlts c full tenv z k T A) :
@@ -1037,7 +1075,9 @@ theorem symAlts_ok (hD : DataOk c.data) {P Pq : Program} {G : Graph} {CF : Ty �
       Got c.data O P c.names C CT M full (.Env tenv bs) z k T A := by
   rcases List.mem_append.mp hL with hL | hL
   swap
-  · exact fnSyms_ok hO hTW hG hsy hcalls hz hL
+  · rcases List.mem_append.mp hL with hL | hL
+    · exact fnSyms_ok hO hTW hG hsy.1 hcalls hz hL
+    · exact knAlts_ok hO hTW hsy.2 hL
   obtain ⟨w, hw, he⟩ := hz
   refine (symsFor_ok hO hTW (fun k _ hk => (Bool.and_eq_true_iff.mp hk).1) hG hcalls (bs := bs) hw he
     hL).imp_right fun ⟨T', k', v, v', hk, hsc, hv', hT⟩ => ?_
@@ -1541,7 +1581,7 @@ theorem build_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
       G g = some (typingGB (opn g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C)
-    (hsy : FnSymOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT CF opn)
+    (hsy : KnownOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT CF opn M)
     (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) :
     ∀ n, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (build c n)
@@ -1568,7 +1608,7 @@ theorem buildClauses_sound (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.
       G g = some (typingGB (opn g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C)
-    (hsy : FnSymOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT CF opn)
+    (hsy : KnownOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT CF opn M)
     (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
     (hallC : ∀ T, c.allC T = true → CF T = C)
     (hopn : ∀ g g0 k T A, c.tys.find? (·.1 == g) = some (g0, k, T) → (opn g).ty = some A →
