@@ -23,22 +23,6 @@ variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value 
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S0 : Sig}
   {G : List (Ty × Kind)} {L : List LambdaEntry}
 
-theorem encOracle_admits_eq :
-    (encOracle O Ps P N R E T0 S0 G L).admits = encAdmits O Ps P N R E T0 S0 G := rfl
-
-/-- The oracle of the encoded program admits in the input what `O` admits. -/
-theorem encOracle_admitted_Ps (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
-    (t : Ty) (v : Value) :
-    admitted (encOracle O Ps P N R E T0 S0 G L) Ps t v = admitted O Ps t v := by
-  have hO1 := encOracle_sound (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
-    (S := S0) (G := G) (L := L) hO hT hR hne
-  have hl : (encOracle O Ps P N R E T0 S0 G L).lambdas Ps = O.lambdas Ps := by
-    simp [encOracle, Oracle.splice, Oracle.withAnswers, hne]
-  have ha : (encOracle O Ps P N R E T0 S0 G L).admits Ps (erase t) v = O.admits Ps (erase t) v := by
-    rw [encOracle_admits_eq, encAdmits, ite_eq_right (fun h => hne h.1)]
-  unfold admitted
-  rw [hl, ← admissible_oracle hO.toSoundRest hO1.toSoundRest, ha]
-
 /-- **The oracle of the encoded program admits the closures of its lambdas** (`Oracle.AdmitsLams`), where
 `encLamsCheck` holds of them, the values of the types of the variables that they capture relate to values of the
 input (`hcap`), the closures of the lambdas of the input are admitted (`hin`), and are of the types of `G` where
@@ -97,7 +81,7 @@ theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) 
   rw [admitted_erase hef]
   have hpf : erase (.FunctionType (param_types ps) u) = erase (.FunctionType ts u) := by
     simp only [erase, hpt, he2.1]
-  refine encOracle_closure hO hTk hee henc hTy (fun h => argTy_resolved hO hT0 hTy (hcmp h))
+  refine encOracle_closure hO hT hR hne hTk hee henc hTy (fun h => argTy_resolved hO hT0 hTy (hcmp h))
     (Q := fun x v => ∃ T, ctx_type ctx x = some T ∧ ∀ E, O.has_type Ps (.Env [] E) v (erase T) = true)
     (fun x kx hx hf => ?_) (fun vars hq hr => ?_) ?_
   · obtain ⟨kx', T, T', e1, e2, e3, e4, e5, e6⟩ := hcaps x hf

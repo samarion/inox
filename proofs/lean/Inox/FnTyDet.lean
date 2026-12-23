@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnBack
+import Inox.FnEncDet
+import Inox.FnAdmit
 import Inox.PairBack
-import Inox.ExtCoherent
 
 /-!
 # The typing of functions of the input is determined, and functions are typed where their encodings are
@@ -20,12 +20,6 @@ open Inox.Semantics Inox.SetOps Inox.Bags
 
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {inv bi eq b1 b2 : Id}
-
-/-- A question is determined where any answers that agree with determination give its definition the same
-truth. -/
-theorem wfc_of (hT : O.Answered) {q : Question} (h : ∀ qa1 qa2, O.ConsistentC qa1 → O.ConsistentC qa2 →
-    O.rhsWith qa1 q = true → O.rhsWith qa2 q = true) : O.WFC q :=
-  ⟨_, hT.step fun qa hqa => Bool.eq_iff_iff.2 ⟨h qa O.answer hqa hT.consistentC, h O.answer qa hT.consistentC hqa⟩⟩
 
 section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
@@ -432,7 +426,7 @@ theorem fnTy_fn_back (hK : Keeps O P plain) {plainS : Ty → Prop} (hKS : Keeps 
     (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.ClosureV ps b e) = true →
       admitted O Ps t (.ClosureV ps b e) = true)
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
-    (hf : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G (.FunctionType ts u) (.fn ks k))
+    (hf : S.asms = false ∨ ArgTy S N Te (.TupleType ts) (.tuple ks))
     (pl : plainS (O.resolve tys (.TupleType ts)))
     (hts : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G (.TupleType ts) (.tuple ks))
     (hu : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G u k)
@@ -458,7 +452,7 @@ theorem fnTy_fn_back (hK : Keeps O P plain) {plainS : Ty → Prop} (hKS : Keeps 
     (by simp only [argFo]; exact hkf.1)
   have hu1 := fnTy_det hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hp hadm hel hdt hfw hu ht.2 hkf.2
   have det : TypeDet O Ps (O.resolve tys (.TupleType ts)) :=
-    hdt.elim ht1.1 fun h => argTy_det hB hSo hC hT (h _ _ _ _ hf htf) hte
+    hf.elim ht1.1 fun h => argTy_det hB hSo hC hT h hte
   rw [hO.resolve] at al ht1 det pl hc ⊢
   simp only [erase, Ty.TupleType.injEq] at al hc ⊢
   exact fn_back hB hSo hF htot hR hFt hKS hAd hs (by simp only [erase, al.1, alu.1]) pl al.2.1 det al.2.2 ht1.2
@@ -508,7 +502,8 @@ theorem fnTy_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
     have low : ∀ {t k}, FnsTy S N Te (OwnedBoth O Ps P N R T0 Te) G t k →
         FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G t k :=
       fun h => h.mono (fun _ h i hi => (h i hi).1) fun _ _ h => h
-    exact fnTy_fn_back hB hR hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hp hadm hel hdt hfw hK hKS hAd (low hft)
+    exact fnTy_fn_back hB hR hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hp hadm hel hdt hfw hK hKS hAd
+      (hdt.imp id fun h => h _ _ _ _ (low hft) hf)
       (hpS _ _ hts (by simp only [erase, ht.1])) (low hts) (low hu) hf hkf2 (ihu ht.2 hkf.2) hr hc h1 h2 cg
   | @tupleCons t ts k ks hk hr ih ihr =>
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
@@ -538,9 +533,10 @@ theorem FnsTy.fn_inv {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty �
     {A : Id → Bool} (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
     (h : FnsTy S N Te ok G (.FunctionType ts u) (.fn ks k)) :
-    G (.FunctionType ts u) (.fn ks k) ∧ FnsTy S N Te ok G (.TupleType ts) (.tuple ks) ∧ FnsTy S N Te ok G u k := by
+    G (.FunctionType ts u) (.fn ks k) ∧ (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) ∧
+      FnsTy S N Te ok G (.TupleType ts) (.tuple ks) ∧ FnsTy S N Te ok G u k := by
   cases h with
-  | fn hg _ hts hu => exact ⟨hg, hts, hu⟩
+  | fn hg hc hts hu => exact ⟨hg, hc, hts, hu⟩
   | base h _ =>
     have : foKind A (.fn ks k) = true := by
       generalize hk : Kind.fn ks k = kf at h

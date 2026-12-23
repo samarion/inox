@@ -95,7 +95,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     ∀ vs, ¬ InputSolution O R0 vs := by
   have hTA : O.Answered := (hTW R0.program).toAnswered
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
-    List.isEmpty_iff, beq_iff_eq, bne_iff_ne] at h
+    beq_iff_eq, bne_iff_ne] at h
   obtain ⟨h, hc, hfit, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, htot, hlen, hm, hlp, hsc, hvc,
     hvs, hls, hlq, hlt, hxl⟩ := h
   have hne : R0.program ≠ Re.program := fun e => hlen (by
@@ -130,20 +130,24 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>
     varOracle_typingWF hO hTA hR hne hx (hTW Q)
   have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
+  have hU := unintsAt_of hO hTA hok h hi hc hfa hpl har hdc hUD hb hpf hef hm hit hP
+  have hEx : ExactAdmits O C R0 Re LC.entries := exactAdmits_of hO hTA hR hTW hok h hi' hc hU hne htot hsc
+    (sigOfCheck_sound hc).1 how hel (plainCheck_sort hpl) hf hk hkS fun hx => by
+      simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
+      exact hxl.1
   intro vs hs
   have hs' : Solves O R0 vs := by
     obtain ⟨hty, hq⟩ := hs
     exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
-  have hU := unintsAt_of hO hTA hok h hi hc hfa hpl har hdc hUD hb hpf hef hm hit hP
   obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR (hTW _) hok h hi' hc hU hne htot
-    hfw hsc hvc hvs (sigOfCheck_sound hc).1 how hel hf hk hs'
+    hfw hsc hvc hvs (sigOfCheck_sound hc).1 how hel hf hEx hk hs'
   exact hno _ h1 (encOracle_answered hO hTA hR hne) hW1
     (fun hx => varOracle_admitsLams hO hTA hR hTW hok h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
-      (plainCheck_sort hpl) hf hk hkS hGi hGe hx hxl hin) (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
+      (plainCheck_sort hpl) hf hEx hk hkS hGi hGe hx hxl hin) (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
     (allInterps_typed hO hTA hR hTW hok h hi hc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc hfc
-      (sigOfCheck_sound hc).1 how hel hf hk
+      (sigOfCheck_sound hc).1 how hel hf hEx hk
       (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hfw hsc hvs (sigOfCheck_sound hc).1
-        how hel hf hk) hm hit hP) vs' hs1
+        how hel hf hEx hk) hm hit hP) vs' hs1
 
 end
 

@@ -32,12 +32,12 @@ theorem EncAlike.pos {t : Ty} {k : Kind} (h : EncAlike O Ps P N R E T0 S t k) : 
   ⟨fun vars vars' => (h vars vars').pair, fun vars => (h vars []).fwd⟩
 
 /-- What the encodings of the functions of the input take of the encoded program: it admits those of functions
-of the type `t` that type check at the encoded type, and each function that the input admits at the type `t` has
+admitted at the type `t`, and of the type where bodies may assume propositions, that type check at the encoded type, and each function that the input admits at the type `t` has
 one. -/
 structure AdmitsFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty) (k : Kind) : Prop where
-  adm : ∀ f f', O.has_type Ps (.Env [] []) f t = true → RelE O P N R E T0 S k f f' →
-    admissible O P (O.lambdas P) (encTy N t) f' = true → admitted O P (encTy N t) f' = true
+  adm : ∀ f f', admitted O Ps t f = true → (S.asms = true → O.has_type Ps (.Env [] []) f t = true) →
+    RelE O P N R E T0 S k f f' → admissible O P (O.lambdas P) (encTy N t) f' = true → admitted O P (encTy N t) f' = true
   fwd : ∀ f, admitted O Ps t f = true → ∃ w f', equiv_value f w = true ∧
     Rel O P N R E T0 S k w f' ∧ admissible O P (O.lambdas P) (encTy N t) f' = true
 
@@ -141,7 +141,10 @@ theorem fn_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
     (hcg f f' hr (by rwa [has_type_vars hO hT hef Ps vars []] at hf)) ?_ hf)
   simp only [env_types, Inox.Bridge.resolve_empty hO]
   rw [← encTy]
-  exact hadm.adm f f' (by rwa [has_type_vars hO hT hef Ps vars []] at hf) hr.1 hr.2
+  rw [has_type_vars hO hT hef Ps vars []] at hf
+  have ha0 := FnTyping.typed_admitted hO hT hf
+  rw [env_types, Inox.Bridge.resolve_empty hO] at ha0
+  exact hadm.adm f f' ha0 (fun _ => hf) hr.1 hr.2
 
 /-- A function of a type is one that the program admits, of parameters of the types, and congruent. -/
 theorem fn_parts (hO : O.Sound) (hT : O.Answered) {Q : Program} {vars : List Binding} {f : Value} {ts : List Ty}
