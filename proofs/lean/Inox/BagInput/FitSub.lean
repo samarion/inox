@@ -20,17 +20,24 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
 def ErTBs (O : Oracle) (tys : List TypeBinding) : Prop :=
   ∀ x y u uenv, lookup_type tys x = some (.TypeBinding y u uenv) → erase (O.resolve uenv u) = O.resolve uenv u
 
+theorem erase_all_app : ∀ (ts us : List Ty),
+    erase_all (append_types ts us) = append_types (erase_all ts) (erase_all us)
+  | [], _ => rfl
+  | t :: ts, us => by simp only [append_types, erase_all, erase_all_app ts us]
+
 section Resolve
 variable {O : Oracle} (hO : O.Sound) {tys : List TypeBinding} (htys : ErTBs O tys)
 include hO htys
+set_option linter.unusedSectionVars false
 
 theorem resolve_all_append : ∀ (ts us : List Ty),
     O.resolve_all tys (append_types ts us) = append_types (O.resolve_all tys ts) (O.resolve_all tys us)
   | [], us => by rw [hO.resolve_all tys []]; rfl
   | t :: ts, us => by
     rw [show append_types (t :: ts) us = t :: append_types ts us from rfl,
-      hO.resolve_all tys (t :: append_types ts us), hO.resolve_all tys (t :: ts),
-      resolve_all_append ts us]
+      hO.resolve_all tys (t :: append_types ts us), hO.resolve_all tys (t :: ts)]
+    dsimp only
+    rw [resolve_all_append ts us]
     rfl
 
 mutual
@@ -40,31 +47,33 @@ theorem resolve_erase_subst : ∀ t : Ty,
   | .TypeParameter x => by
     simp only [erase, subst_type]
     rw [hO.resolve, ctx_type_env_subst]
+    dsimp only
     cases hl : lookup_type tys x with
-    | none => simp [erase]
+    | none => simp
     | some b =>
       obtain ⟨y, u, uenv⟩ := b
       simp only [Option.map_some]
       exact (htys x y u uenv hl).symm
   | .TupleType ts => by
-    simp only [erase, subst_type]; rw [hO.resolve]; simp only [resolve_all_erase_subst ts]
+    simp only [erase, subst_type]; rw [hO.resolve]; dsimp only; simp only [resolve_all_erase_subst ts]
   | .ADTType s ts => by
-    simp only [erase, subst_type]; rw [hO.resolve]; simp only [resolve_all_erase_subst ts]
-  | .SetType t => by simp only [erase, subst_type]; rw [hO.resolve]; simp only [resolve_erase_subst t]
-  | .BagType t => by simp only [erase, subst_type]; rw [hO.resolve]; simp only [resolve_erase_subst t]
+    simp only [erase, subst_type]; rw [hO.resolve]; dsimp only; simp only [resolve_all_erase_subst ts]
+  | .SetType t => by simp only [erase, subst_type]; rw [hO.resolve]; dsimp only; simp only [resolve_erase_subst t]
+  | .BagType t => by simp only [erase, subst_type]; rw [hO.resolve]; dsimp only; simp only [resolve_erase_subst t]
   | .MapType k v => by
-    simp only [erase, subst_type]; rw [hO.resolve]; simp only [resolve_erase_subst k, resolve_erase_subst v]
+    simp only [erase, subst_type]; rw [hO.resolve]; dsimp only; simp only [resolve_erase_subst k, resolve_erase_subst v]
   | .FunctionType ts u => by
-    simp only [erase, subst_type]; rw [hO.resolve]
+    simp only [erase, subst_type]; rw [hO.resolve]; dsimp only
     simp only [resolve_all_erase_subst ts, resolve_erase_subst u]
   | .RefinementType _ t _ => by simp only [erase, subst_type]; exact resolve_erase_subst t
   | .PiType ps u => by
-    simp only [erase, subst_type]; rw [hO.resolve]
+    simp only [erase, subst_type]; rw [hO.resolve]; dsimp only
     simp only [resolve_params_erase_subst ps, resolve_erase_subst u]
   | .SigmaType ps u => by
-    simp only [erase, subst_type]; rw [hO.resolve, resolve_all_append hO htys,
-      resolve_params_erase_subst ps, hO.resolve_all tys [_], hO.resolve_all tys [],
-      resolve_erase_subst u, erase_all_append]
+    simp only [erase, subst_type]; rw [hO.resolve]; dsimp only
+    rw [resolve_all_append hO htys, resolve_params_erase_subst ps, hO.resolve_all tys [_]]
+    dsimp only
+    rw [hO.resolve_all tys [], resolve_erase_subst u, erase_all_app]
     rfl
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
   | .FPType _ _ | .RoundingModeType | .PropType => by simp only [erase, subst_type]; rw [hO.resolve]
@@ -72,13 +81,13 @@ theorem resolve_all_erase_subst : ∀ ts : List Ty,
     O.resolve_all tys (erase_all ts) = erase_all (subst_types (env_subst O tys) ts)
   | [] => by simp only [erase_all, subst_types]; rw [hO.resolve_all]
   | t :: ts => by
-    simp only [erase_all, subst_types]; rw [hO.resolve_all]
+    simp only [erase_all, subst_types]; rw [hO.resolve_all]; dsimp only
     simp only [resolve_erase_subst t, resolve_all_erase_subst ts]
 theorem resolve_params_erase_subst : ∀ ps : List Param,
     O.resolve_all tys (erase_params ps) = erase_all (subst_params (env_subst O tys) ps)
   | [] => by simp only [erase_params, subst_params, erase_all]; rw [hO.resolve_all]
   | .Param _ t :: ps => by
-    simp only [erase_params, subst_params, erase_all]; rw [hO.resolve_all]
+    simp only [erase_params, subst_params, erase_all]; rw [hO.resolve_all]; dsimp only
     simp only [resolve_erase_subst t, resolve_params_erase_subst ps]
 end
 
@@ -125,7 +134,8 @@ theorem fit_at (N : Names) (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = 
       bagKind := fun t hok => ?_
       cmp := fun ps h => ?_
       closed := fun x t => fv_erase x t
-      fresh := fun x e h => h ▸ freshOf_not_free e }
+      fresh := fun x e h => h ▸ freshOf_not_free e
+      merge := fun _ h => by cases h }
   · -- constructors
     intro c s tps fts hcs hfs
     unfold ctor_sort at hcs
@@ -142,7 +152,7 @@ theorem fit_at (N : Names) (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = 
       · rename_i name tparams inv eq hs
         simp only [dite_eq_ite, ↓reduceIte, Option.some.injEq] at hfs
         subst hfs
-        simp only [ctorIn] at hin
+        simp only [ctorFits] at hin
         refine ⟨fun hg => ?_, fun hg => ?_⟩
         · rw [hgen] at hg
           simp only [hg, Bool.false_eq_true, ↓reduceIte] at hin
@@ -233,7 +243,7 @@ theorem fit_at (N : Names) (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = 
       obtain ⟨hmf, a0, b0, c0, d0, e0, hfd⟩ := lookup_fun_some hl
       cases hfd
       have hfi := hfun _ hmf
-      simp only [funIn, Bool.and_eq_true, List.isEmpty_iff] at hfi
+      simp only [funFits, Bool.and_eq_true, List.isEmpty_iff] at hfi
       obtain ⟨⟨htp, hta⟩, hfi⟩ := hfi
       subst htp
       split at hfi
@@ -256,8 +266,8 @@ theorem fit_at (N : Names) (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = 
     have hok : okTy C (erase (subst_type (env_subst O tys) base)) = true := by
       simpa only [K_of, elemOkOf, erase_erase] using hok
     refine ⟨?_, refines_erase_self base⟩
-    show O.resolve tys (erase base) = elemsAt C (bagOf C (erase (erase (subst_type (env_subst O tys) base))))
-    rw [erase_erase, resolve_erase_subst hO htys]
+    simp only [teAt, K_of, K0]
+    rw [resolve_erase_subst hO htys]
     exact (elemsAt_bagOf hel _ (erase_erase _) hok).1.symm
   · -- kinds of bags
     have hok : okTy C (erase t) = true := by simpa only [K_of, elemOkOf, erase_erase] using hok

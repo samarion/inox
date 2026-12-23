@@ -335,7 +335,9 @@ structure QHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → V
       (.ClosureV ps' b' (.Env tys' vars')) →
     (∀ x v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v → ctx_type c x = some t →
       ∃ v', lookup_var vars' x = .Ok v' ∧ Q (erase t) v') →
-    ((pure_expr b = true ∧ ps' = encParams N ps ∧ tys' = encTBs N tys ∧
+    ((pure_expr b = true ∧ gapFree N K (.Lambda ps b) = true ∧
+        bagsOk K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) = true ∧
+        ps' = encParams N ps ∧ tys' = encTBs N tys ∧
         b' = enc N K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) (bodyCtx (env_subst O tys) c ps) b) ∨
       (∃ ctx, mem_lambda ps b ctx L = true ∧ c = entryCtx O tys ctx ∧ QL ps b ctx tys ps' b' tys')) →
     Q (.FunctionType ts u) (.ClosureV ps' b' (.Env tys' vars'))
@@ -623,7 +625,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
         rw [hpts]; simp only [kindOf, kindsOf_erase, kindOf_erase]
       rw [hk] at hr
       exact ⟨_, hr, hQ.closure ts u ps b tys vars c _ _ _ _ hc0 hcb hct hty hr (hQc c hcb hct)
-        (.inl ⟨hp, rfl, rfl, rfl⟩)⟩
+        (.inl ⟨hp, hg, hbo, rfl, rfl, rfl⟩)⟩
     · obtain ⟨Te', cl, ub, Γ, ps', b', tys', he, hTy, hArg, hΓ, hQL⟩ := hlam ctx ts u hm hpts (is_type_inv hty)
       simp only [kindOf] at he
       have hr := lambda_closure_rel (vars := vars)
