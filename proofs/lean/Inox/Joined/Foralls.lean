@@ -2038,7 +2038,7 @@ theorem true_stuck {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               lowers_eval0N hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
                 hS0 fuel.toNat hna B env env' hE fuel (Int.self_le_toNat fuel) _
                 (not_of (Lowered.eval_bool_ok hc))
-            rw [vr_bool r1] at e1
+            rw [any_prim r1 rfl] at e1
             obtain ⟨m, hm⟩ := true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge
               hBase hPS hS0 hpf n Γ env (.Or [q]) (.Or bs) fuel hE hq (by
                 simp only [dite_true] at he
@@ -2091,7 +2091,7 @@ theorem true_stuck {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         · obtain ⟨_, _, r1, N1, e1⟩ :=
             lowers_eval0N hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
               hS0 fuel.toNat ha B env env' hE fuel (Int.self_le_toNat fuel) _ hf
-          rw [vr_bool r1] at e1
+          rw [any_prim r1 rfl] at e1
           obtain ⟨m, hm⟩ := true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge
             hBase hPS hS0 hpf n Γ env (.Or qs) (.Or bs) fuel hE hq hs
           exact or_tail_stuck hO e1 hm
