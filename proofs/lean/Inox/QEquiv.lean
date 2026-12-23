@@ -1425,7 +1425,16 @@ noncomputable def eqvHolds (O : Oracle) (qa : Question → Bool) (P : Program) (
     | _ => false
   | _ => false
 
-theorem eqvHolds_eq {P : Program} {f : Id} {tps : List Ty} {xs xs' : List Value} {b b' : Value}
+omit hR hqa in
+/-- `eqvHolds` is the same of equivalent values, where the truth of the calls of the equivalence
+is the same on equivalent arguments. -/
+theorem eqvHolds_eq_of {P : Program} {f : Id} {tps : List Ty}
+    (hc : ∀ {xs xs' : List Value}, EVs xs xs' →
+      ((∃ fuel t cenv, call O P false fuel f tps [] xs = .Ok (.PropV t cenv) ∧
+        qa (.prop_holds P cenv t) = true) ↔
+      (∃ fuel t cenv, call O P false fuel f tps [] xs' = .Ok (.PropV t cenv) ∧
+        qa (.prop_holds P cenv t) = true)))
+    {xs xs' : List Value} {b b' : Value}
     (hx : EVs xs xs') (hb : EV b b') : eqvHolds O qa P f tps xs b = eqvHolds O qa P f tps xs' b' := by
   rcases xs with _ | ⟨x, _ | ⟨x2, r⟩⟩ <;> rcases xs' with _ | ⟨x', _ | ⟨x2', r'⟩⟩ <;>
     (try (change equiv_values _ _ = true at hx; simp [values_cons] at hx; done)) <;>
@@ -1444,8 +1453,12 @@ theorem eqvHolds_eq {P : Program} {f : Id} {tps : List Ty} {xs xs' : List Value}
     change equiv_values _ _ = true at hys
     simp only [values_cons, Bool.and_eq_true] at hys
     simp only [eqvHolds, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
-    exact prop_call_iff hR hqa (xs := [x, y]) (xs' := [x', y'])
+    exact hc (xs := [x, y]) (xs' := [x', y'])
       (by change equiv_values _ _ = true; simp only [values_cons, values_nil, hx.1, hys.1, Bool.and_self])
+
+theorem eqvHolds_eq {P : Program} {f : Id} {tps : List Ty} {xs xs' : List Value} {b b' : Value}
+    (hx : EVs xs xs') (hb : EV b b') : eqvHolds O qa P f tps xs b = eqvHolds O qa P f tps xs' b' :=
+  eqvHolds_eq_of (fun h => prop_call_iff hR hqa h) hx hb
 
 theorem rhs_ext_equal (hO : O.SoundRest) {P : Program} {a a' b b' : Value} (ha : EV a a')
     (hb : EV b b') :

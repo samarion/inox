@@ -311,7 +311,10 @@ theorem exact : ∃ (O : Oracle) (hO : O.Sound) (P0 : Program) (hT : O.TypingWF 
   exact ⟨_, ha.sound, _, ha.typingWF, ha.respects, h, fun vars qs hc =>
     assumption_of_classes ha.sound ha.typingWF hc (classDiscipline_of_admits
       (coded_of ha.sound ha.respects ha.typingWF
-        (Rules.extRespects_of_noExt ha.sound ha.respects rfl) (resp ha.sound ha.typingWF ha.respects))
+        (Rules.extRespects_of_noExt ha.sound ha.respects rfl
+          (Rules.eqvPropsWF_of_bool fun c f hse g tps ps pts r b hl => by
+            rcases eq_of hse with rfl | rfl <;> simp [realFuns, setFuns, lookup_fun] at hl <;>
+              obtain ⟨-, -, -, -, -, rfl⟩ := hl <;> rfl)) (resp ha.sound ha.typingWF ha.respects))
       .refl fun _ T v hv => (h T v).1 hv)⟩
 
 open Classical in
