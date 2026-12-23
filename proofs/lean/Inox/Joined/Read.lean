@@ -158,6 +158,9 @@ def ekOf (τ : List (Id × Id)) (ds : Insts) : Ty → Option LK
   | .MapType A B => match ekOf τ ds A, ekOf τ ds B with
     | some k, some w => some (.mmap (some (erase A)) (some (erase B)) k w)
     | _, _ => none
+  | .SigmaType ps U => (ekPs τ ds ps (match ekOf τ ds U with
+    | some k => some [k]
+    | none => none)).map .tuple
   | _ => none
 /-- `ekOf` of each type. -/
 def ekOfs (τ : List (Id × Id)) (ds : Insts) : List Ty → Option (List LK)
@@ -165,7 +168,25 @@ def ekOfs (τ : List (Id × Id)) (ds : Insts) : List Ty → Option (List LK)
   | T :: Ts => match ekOf τ ds T, ekOfs τ ds Ts with
     | some k, some ks => some (k :: ks)
     | _, _ => none
+/-- `ekOf` of the type of each parameter, before other kinds. -/
+def ekPs (τ : List (Id × Id)) (ds : Insts) : List Param → Option (List LK) → Option (List LK)
+  | [], r => r
+  | .Param _ T :: ps, r => match ekOf τ ds T, ekPs τ ds ps r with
+    | some k, some ks => some (k :: ks)
+    | _, _ => none
 end
+
+/-- The kind of a dependent tuple is that of the tuple of its components. -/
+theorem ekOf_sigma {τ : List (Id × Id)} {ds : Insts} (ps : List Param) (U : Ty) :
+    ekOf τ ds (.SigmaType ps U) = ekOf τ ds (.TupleType (param_types ps ++ [U])) := by
+  have h : ∀ ps : List Param, ekPs τ ds ps (match ekOf τ ds U with
+      | some k => some [k]
+      | none => none) = ekOfs τ ds (param_types ps ++ [U]) := by
+    intro ps
+    induction ps with
+    | nil => simp only [ekPs, param_types, List.nil_append, ekOfs]; cases ekOf τ ds U <;> rfl
+    | cons p ps ih => cases p; simp only [ekPs, param_types, List.cons_append, ekOfs, ih]
+  simp only [ekOf, h]
 
 /-- The kind of a variable of a type of sets or maps of elements of `ekOf`, or of a datatype whose
 fields are of such types. -/
@@ -809,6 +830,9 @@ noncomputable def lowC : Ty → Value → Value
   | .MapType A B, .MapV _ _ es d => .MapV (lowTy τs M A) (lowTy τs M B)
       (es.map fun e => .MapEntry (lowC A (entryKey e)) (lowC B (entryVal e))) (lowC B d)
   | .TupleType Ts, .TupleV vs => .TupleV (lowCs Ts vs)
+  | .SigmaType ps U, .TupleV vs => .TupleV (lowCp ps (fun
+    | v :: vs => lowC U v :: lowerVs (cd .UnitType) K vs
+    | [] => lowerVs (cd .UnitType) K []) vs)
   | .RefinementType _ T _, v => lowC T v
   | .ADTType s tps, v => if richIn M s tps then lowA cs ss cd K τ τs M (.ADTType s tps) v
     else lowerIn cs ss cd K τ (.ADTType s tps) (unCanon cs ss (.ADTType s tps) v)
@@ -817,7 +841,23 @@ noncomputable def lowC : Ty → Value → Value
 noncomputable def lowCs : List Ty → List Value → List Value
   | T :: Ts, v :: vs => lowC T v :: lowCs Ts vs
   | _, vs => lowerVs (cd .UnitType) K vs
+/-- `lowC` at the type of each parameter, before what `f` gives the other values. -/
+noncomputable def lowCp : List Param → (List Value → List Value) → List Value → List Value
+  | .Param _ T :: ps, f, v :: vs => lowC T v :: lowCp ps f vs
+  | [], f, vs => f vs
+  | _, _, vs => lowerVs (cd .UnitType) K vs
 end
+
+/-- A dependent tuple is lowered as the tuple of its components. -/
+theorem lowC_sigma (ps : List Param) (U : Ty) (vs : List Value) :
+    lowC cs ss cd K τ τs M (.SigmaType ps U) (.TupleV vs) =
+      lowC cs ss cd K τ τs M (.TupleType (param_types ps ++ [U])) (.TupleV vs) := by
+  simp only [lowC, Value.TupleV.injEq]
+  induction ps generalizing vs with
+  | nil => cases vs <;> simp only [lowCp, param_types, List.nil_append, lowCs]
+  | cons p ps ih =>
+    cases p
+    cases vs <;> simp only [lowCp, param_types, List.cons_append, lowCs, ih]
 
 /-- The lowering of the normal form of a value for the equality of the semantics (`canonD`), so that
 values that the semantics finds equal are lowered to one value. -/

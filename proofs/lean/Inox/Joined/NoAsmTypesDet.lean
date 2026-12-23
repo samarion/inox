@@ -382,7 +382,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
   · -- primitive types
     intro T hp _hT σ tenv w _hS _hf
     have he : dsubst σ T = T := by
-      clear ihn ihk; cases T <;> simp_all only [shPrim, dsubst, Bool.false_eq_true]
+      clear ihn ihk; clear ihn ihk; cases T <;> simp_all only [shPrim, dsubst, Bool.false_eq_true]
     rw [he]
     exact prim_ok S hp _ v
   · -- type parameters
@@ -452,7 +452,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
       simp only [dsubst, hdu]
       refine ⟨.set (tcve_iff.2 fun x h => (hx x h).1) ?_, ?_⟩
       · simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
-        exact ⟨hb, keyTy_distinct hO (keyTyF_key hk) (fun x h => (hx x h).1) hd⟩
+        exact ⟨hb, prims_distinct_of_values hO.toSoundRest hd⟩
       · simp only [noAsmV]
         exact noAsmVs_iff.2 fun x h => (hx x h).2
     all_goals exact ok_false fun _ => rfl
@@ -489,10 +489,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
       simp only [dsubst, hdK]
       refine ⟨.map (tcvm_iff.2 fun a b h => ⟨(hx a b h).1.1, (hx a b h).2.1⟩) hdd.1 ⟨?_, ht⟩, ?_⟩
       · simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
-        refine ⟨hk, keyTy_distinct hO (keyTyF_key hT.1) (fun x hm => ?_) hn⟩
-        rw [map_keys_eq] at hm
-        obtain ⟨⟨a, b⟩, he, rfl⟩ := List.mem_map.mp hm
-        exact (hx a b he).1.1
+        exact ⟨hk, prims_distinct_of_values hO.toSoundRest hn⟩
       · simp only [noAsmV, Bool.and_eq_true]
         exact ⟨noAsmMap_iff.2 fun a b h => ⟨(hx a b h).1.2, (hx a b h).2.2⟩, hdd.2⟩
     all_goals exact ok_false fun _ => rfl

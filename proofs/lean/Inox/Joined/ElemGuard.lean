@@ -372,20 +372,41 @@ theorem applyVs_ne_notValue : ∀ (as : List Smtm.SmtValue) (f : Smtm.SmtValue),
     have := applyVs_ne_notValue as (.Apply f a) (by simp)
     simpa [applyVs] using this
 
+omit [FunTyping] [FunCodes] in
+/-- `mapsPlain` of a dependent tuple is that of its components. -/
+theorem mapsPlain_sigma {τs : List (Id × Id)} {M : List (Ty × Id)} {ns ms : List Id} (U : Ty) :
+    ∀ ps : List Param, (mapsPlainP τs M ns ms ps && mapsPlain τs M ns ms U) =
+      mapsPlains τs M ns ms (param_types ps ++ [U])
+  | [] => by simp only [mapsPlainP, param_types, List.nil_append, mapsPlains, Bool.true_and, Bool.and_true]
+  | .Param _ _ :: ps => by
+    simp only [mapsPlainP, param_types, List.cons_append, mapsPlains, ← mapsPlain_sigma U ps, Bool.and_assoc]
+
+omit [FunTyping] [FunCodes] in
+/-- A dependent tuple has a value for each component. -/
+theorem sigmaTyped_length {O : Oracle} {P : Program} {U : Ty} : ∀ {ps : List Param} {E : Env}
+    {vs : List Value}, SigmaTyped O P E vs ps U → vs.length = (param_types ps ++ [U]).length
+  | [], _, [_], _ => rfl
+  | [], _, [], h | [], _, _ :: _ :: _, h | _ :: _, _, [], h => by simp [SigmaTyped] at h
+  | .Param _ _ :: _, _, _ :: _, h => by
+    simp only [SigmaTyped] at h
+    simp only [param_types, List.cons_append, List.length_cons, sigmaTyped_length h.2]
+
 section
 variable {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTWs : O.TypingWF Ps)
   (hTW : O.TypingWF P) {D : List Data}
   (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P) {ns : List Id} (hP : PlainData D ns P)
   {K : CMap} {C : Codes} {CT : DCodes} {τ τs : List (Id × Id)} {ds : Insts}
-  {M : List (Ty × Id)} {E : Env}
+  {M : List (Ty × Id)}
   (hW : ∀ c s, (∃ a, τ.lookup a = some c) → wrapOk D c s = true → ∀ i env',
     O.has_type P env' (.ADTV c [] [.IntV i]) (.ADTType s []) = true)
-  (hDt : ∀ s, ds s = true → ∀ v v' w, O.has_type Ps E v (.ADTType s []) = true →
+  (hDt : ∀ s, ds s = true → ∀ vars v v' w,
+    O.has_type Ps (.Env [] vars) v (.ADTType s []) = true →
     VK K C (.data s) v v' CT → trV D v' = trV D w → HasV D w (.ADTType (lowData M s []) []) →
       ∃ u, TypedAs D O P (.ADTType (lowData M s []) []) w u)
   (hRi : ∀ s Us, ds.rich s Us = true → richIn M s Us = true) {ms : List Id}
   (hRt : ∀ s Us, ds.rich s Us = true → mapFreeIn ms (lowTy τs M (.ADTType s Us)) = true →
-    ekTyOk D τ τs M (.ADTType s Us) = true → ∀ v v' w, O.has_type Ps E v (.ADTType s Us) = true →
+    ekTyOk D τ τs M (.ADTType s Us) = true → ∀ vars v v' w,
+    O.has_type Ps (.Env [] vars) v (.ADTType s Us) = true →
     VK K C (.data (ds.name s (erase_all Us))) v v' CT → trV D v' = trV D w →
     HasV D w (lowTy τs M (.ADTType s Us)) → ∃ u, TypedAs D O P (lowTy τs M (.ADTType s Us)) w u)
 include hO hTWs hTW hD hF hPD hP hW hDt hRi hRt
@@ -394,18 +415,22 @@ mutual
 /-- A value `w` of the sort that a type `A` of the input is lowered to, with the SMT value of the
 lowering of a value of `A`, has the SMT value of a value that the program of the query types. -/
 theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ τs M A = true →
-    mapsPlain τs M ns ms A = true → ∀ {v v' w : Value}, O.has_type Ps E v A = true →
+    mapsPlain τs M ns ms A = true → ∀ {vars : List Binding} {v v' w : Value},
+      O.has_type Ps (.Env [] vars) v A = true →
       VK K C e v v' CT → trV D v' = trV D w → HasV D w (lowTy τs M A) →
         ∃ u, TypedAs D O P (lowTy τs M A) w u
-  | .IntegerType, _, _, _, _, _, _, _, _, _, _, hw | .BooleanType, _, _, _, _, _, _, _, _, _, _, hw
-  | .RealType, _, _, _, _, _, _, _, _, _, _, hw | .StringType, _, _, _, _, _, _, _, _, _, _, hw
-  | .CharType, _, _, _, _, _, _, _, _, _, _, hw | .UnitType, _, _, _, _, _, _, _, _, _, _, hw
-  | .RoundingModeType, _, _, _, _, _, _, _, _, _, _, hw
-  | .BVType _ _, _, _, _, _, _, _, _, _, _, _, hw | .FPType _ _, _, _, _, _, _, _, _, _, _, _, hw => by
+  | .IntegerType, _, _, _, _, _, _, _, _, _, _, _, hw
+  | .BooleanType, _, _, _, _, _, _, _, _, _, _, _, hw
+  | .RealType, _, _, _, _, _, _, _, _, _, _, _, hw
+  | .StringType, _, _, _, _, _, _, _, _, _, _, _, hw
+  | .CharType, _, _, _, _, _, _, _, _, _, _, _, hw | .UnitType, _, _, _, _, _, _, _, _, _, _, _, hw
+  | .RoundingModeType, _, _, _, _, _, _, _, _, _, _, _, hw
+  | .BVType _ _, _, _, _, _, _, _, _, _, _, _, _, hw
+  | .FPType _ _, _, _, _, _, _, _, _, _, _, _, _, hw => by
     simp only [lowTy] at hw ⊢
     exact hasV_typed hO hTW hD hPD hP _ _ _ (Nat.lt_succ_self _) hw
       (by simp [Fo, Fos]) (by simp [FoIn, FoIns])
-  | .TypeParameter a, _, h, hok, _, v, v', w, _, hk, ht, hw => by
+  | .TypeParameter a, _, h, hok, _, _, v, v', w, _, hk, ht, hw => by
     simp only [ekTyOk] at hok
     split at hok
     · next c s hc hs =>
@@ -419,7 +444,7 @@ theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ 
         trV D (.ADTV c tps [.IntV i]) by simp only [trV]).trans ht, wrapOk_hasV hok.1.1 i,
         hW c s ⟨a, hc⟩ hok.1.1 i⟩
     · cases hok
-  | .ADTType s Us, _, h, hok, hm, v, v', w, hv, hk, ht, hw => by
+  | .ADTType s Us, _, h, hok, hm, _, v, v', w, hv, hk, ht, hw => by
     simp only [ekOf] at h
     split at h
     · next hr =>
@@ -427,7 +452,7 @@ theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ 
       rcases hm with hm | hm
       swap
       · cases h
-        exact hRt s Us hr hm hok v v' w hv hk ht hw
+        exact hRt s Us hr hm hok _ v v' w hv hk ht hw
       have h1 := foInB_spec hm
       exact hasV_typed hO hTW hD hPD hP _ _ _ (Nat.lt_succ_self _) hw h1.1 h1.2
     · split at h <;> cases h
@@ -435,10 +460,10 @@ theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ 
       simp only [Bool.and_eq_true, List.isEmpty_iff] at hs
       obtain ⟨rfl, hs⟩ := hs
       simp only [lowTy] at hw ⊢
-      exact hDt s hs v v' w hv hk ht hw
-  | .RefinementType _ T _, _, h, hok, hm, v, v', w, hv, hk, ht, hw =>
+      exact hDt s hs _ v v' w hv hk ht hw
+  | .RefinementType _ T _, _, h, hok, hm, _, v, v', w, hv, hk, ht, hw =>
     ek_guard (A := T) h hok hm ((has_type_ref hO hTWs).mp hv).1 hk ht hw
-  | .TupleType Ts, _, h, hok, hm, v, v', w, hv, hk, ht, hw => by
+  | .TupleType Ts, _, h, hok, hm, _, v, v', w, hv, hk, ht, hw => by
     obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp h
     have hfr := ek_frag hF hok
     simp only [ekTyOk, Bool.and_eq_true] at hok
@@ -459,7 +484,32 @@ theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ 
       · exact absurd ht.symm (applyVs_ne_notValue _ _ (by simp))
     obtain ⟨us, hl, hus⟩ := ek_guards hks hok.1 hm hvs hk he hws
     exact ⟨_, tuple_typedAs hO hTW hfr hus hl⟩
-  | .SetType A, _, h, hok, hm, v, v', w, hv, hk, ht, hw => by
+  | .SigmaType ps U, _, h, hok, hm, _, v, v', w, hv, hk, ht, hw => by
+    rw [ekOf_sigma] at h
+    rw [ekTyOk_sigma] at hok
+    rw [mapsPlain, mapsPlain_sigma] at hm
+    rw [lowTy_sigma] at hw ⊢
+    obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp h
+    have hfr := ek_frag hF hok
+    simp only [ekTyOk, Bool.and_eq_true] at hok
+    simp only [lowTy] at hfr hw ⊢
+    obtain ⟨vs, rfl, hvs⟩ := (has_type_sigma hO hTWs).mp hv
+    obtain ⟨ws, rfl, hws⟩ := hasV_tuple hw
+    cases v' <;> simp only [VK] at hk
+    rename_i vs'
+    obtain ⟨_, d, hf, -, -, -⟩ := fragTy_tuple hfr
+    have hlen : vs'.length = ws.length := by
+      rw [← (vks_length hk).1, sigmaTyped_length hvs, hws.length_eq, lowTys_length]
+    have he : vs'.map (trV D) = ws.map (trV D) := by
+      rw [trV_tuple hD hf hws] at ht
+      simp only [trV] at ht
+      split at ht
+      · rw [trVs_eq] at ht
+        exact (applyVs_inj _ _ _ _ (by simp [hlen]) ht).2
+      · exact absurd ht.symm (applyVs_ne_notValue _ _ (by simp))
+    obtain ⟨us, hl, hus⟩ := ek_guardP ps hks hok.1 hm hvs hk he hws
+    exact ⟨_, tuple_typedAs hO hTW hfr hus hl⟩
+  | .SetType A, _, h, hok, hm, _, v, v', w, hv, hk, ht, hw => by
     obtain ⟨k, hkk, rfl⟩ := Option.map_eq_some_iff.mp h
     have hok : ekTyOk D τ τs M A = true := hok
     simp only [lowTy] at hw ⊢
@@ -478,28 +528,31 @@ theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ 
     obtain ⟨y, hy, he⟩ := hx'
     obtain ⟨x0, hx0, hr⟩ := hk.2 y hy
     exact ek_guard hkk hok hm (hxs x0 hx0) hr he (hws x hx)
-  | .MapType A B, _, _, _, hm, _, _, w, _, _, _, hw => by
+  | .MapType A B, _, _, _, hm, _, _, _, w, _, _, _, hw => by
     simp only [mapsPlain, Bool.and_eq_true] at hm
     have h1 := foInB_spec hm.1
     have h2 := foInB_spec hm.2
     simp only [lowTy] at hw ⊢
     exact hasV_typed hO hTW hD hPD hP _ _ _ (Nat.lt_succ_self _) hw ⟨h1.1, h2.1⟩ ⟨h1.2, h2.2⟩
-  | .BagType _, _, h, _, _, _, _, _, _, _, _, _
-  | .FunctionType _ _, _, h, _, _, _, _, _, _, _, _, _ | .PropType, _, h, _, _, _, _, _, _, _, _, _
-  | .PiType _ _, _, h, _, _, _, _, _, _, _, _, _
-  | .SigmaType _ _, _, h, _, _, _, _, _, _, _, _, _ => by simp [ekOf] at h
+  | .BagType _, _, h, _, _, _, _, _, _, _, _, _, _
+  | .FunctionType _ _, _, h, _, _, _, _, _, _, _, _, _, _
+  | .PropType, _, h, _, _, _, _, _, _, _, _, _, _
+  | .PiType _ _, _, h, _, _, _, _, _, _, _, _, _, _ => by
+    simp [ekOf] at h
+termination_by A => sizeOf A
+decreasing_by all_goals sigma_dec
 /-- `ek_guard` of each value. -/
 theorem ek_guards : ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es →
-    ekTysOk D τ τs M As = true → mapsPlains τs M ns ms As = true → ∀ {vs vs' ws : List Value},
-      List.Forall₂ (fun v t => O.has_type Ps E v t = true) vs As → VKs K C es vs vs' CT →
+    ekTysOk D τ τs M As = true → mapsPlains τs M ns ms As = true → ∀ {vars : List Binding} {vs vs' ws : List Value},
+      List.Forall₂ (fun v t => O.has_type Ps (.Env [] vars) v t = true) vs As → VKs K C es vs vs' CT →
         vs'.map (trV D) = ws.map (trV D) → List.Forall₂ (HasV D) ws (lowTys τs M As) →
           ∃ us, ws.length = us.length ∧
             List.Forall₂ (fun p T => TypedAs D O P T p.1 p.2) (ws.zip us) (lowTys τs M As)
-  | [], _, _, _, _, _, _, _, _, _, _, hws => by
+  | [], _, _, _, _, _, _, _, _, _, _, _, hws => by
     simp only [lowTys] at hws ⊢
     cases hws
     exact ⟨[], rfl, .nil⟩
-  | A :: As, _, h, hok, hm, v :: vs, vs', ws, hvs, hk, he, hws => by
+  | A :: As, _, h, hok, hm, _, v :: vs, vs', ws, hvs, hk, he, hws => by
     simp only [ekOfs] at h
     split at h <;> cases h
     next hk1 hks =>
@@ -518,6 +571,59 @@ theorem ek_guards : ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es 
     obtain ⟨u, hu⟩ := ek_guard hk1 hok.1 hm.1 hv hk.1 he.1 hw
     obtain ⟨us, hl, hus⟩ := ek_guards hks hok.2 hm.2 hvs hk.2 he.2 hws
     exact ⟨u :: us, by simp [hl], .cons hu hus⟩
+termination_by As => sizeOf As
+decreasing_by all_goals sigma_dec
+/-- `ek_guard` of each component of a dependent tuple. -/
+theorem ek_guardP {U : Ty} : ∀ (ps : List Param) {es : List LK},
+    ekOfs τ ds (param_types ps ++ [U]) = some es → ekTysOk D τ τs M (param_types ps ++ [U]) = true →
+    mapsPlains τs M ns ms (param_types ps ++ [U]) = true →
+    ∀ {vars : List Binding} {vs vs' ws : List Value}, SigmaTyped O Ps (.Env [] vars) vs ps U →
+      VKs K C es vs vs' CT → vs'.map (trV D) = ws.map (trV D) →
+        List.Forall₂ (HasV D) ws (lowTys τs M (param_types ps ++ [U])) →
+          ∃ us, ws.length = us.length ∧ List.Forall₂ (fun p T => TypedAs D O P T p.1 p.2) (ws.zip us)
+            (lowTys τs M (param_types ps ++ [U]))
+  | [], _, h, hok, hm, _, [v], vs', ws, hvs, hk, he, hws => by
+    simp only [param_types, List.nil_append] at h hok hm hws ⊢
+    simp only [ekOfs] at h
+    split at h <;> cases h
+    next hk1 hks =>
+    cases hks
+    simp only [ekTysOk, Bool.and_eq_true] at hok
+    simp only [mapsPlains, Bool.and_eq_true] at hm
+    simp only [lowTys] at hws ⊢
+    cases hws with
+    | cons hw hws =>
+    cases hws
+    cases vs' with
+    | nil => simp at he
+    | cons v' vs' =>
+    simp only [List.map_cons, List.cons.injEq] at he
+    simp only [VKs] at hk
+    obtain ⟨u, hu⟩ := ek_guard hk1 hok.1 hm.1 hvs hk.1 he.1 hw
+    exact ⟨[u], rfl, .cons hu .nil⟩
+  | [], _, _, _, _, _, [], _, _, hvs, _, _, _ | [], _, _, _, _, _, _ :: _ :: _, _, _, hvs, _, _, _
+  | _ :: _, _, _, _, _, _, [], _, _, hvs, _, _, _ => by simp [SigmaTyped] at hvs
+  | .Param x A :: ps, _, h, hok, hm, _, v :: vs, vs', ws, hvs, hk, he, hws => by
+    simp only [param_types, List.cons_append] at h hok hm hws ⊢
+    simp only [ekOfs] at h
+    split at h <;> cases h
+    next hk1 hks =>
+    simp only [ekTysOk, Bool.and_eq_true] at hok
+    simp only [mapsPlains, Bool.and_eq_true] at hm
+    simp only [lowTys] at hws ⊢
+    cases hws with
+    | cons hw hws =>
+    cases vs' with
+    | nil => simp at he
+    | cons v' vs' =>
+    simp only [List.map_cons, List.cons.injEq] at he
+    simp only [VKs] at hk
+    simp only [SigmaTyped] at hvs
+    obtain ⟨u, hu⟩ := ek_guard hk1 hok.1 hm.1 hvs.1 hk.1 he.1 hw
+    obtain ⟨us, hl, hus⟩ := ek_guardP ps hks hok.2 hm.2 hvs.2 hk.2 he.2 hws
+    exact ⟨u :: us, by simp [hl], .cons hu hus⟩
+termination_by ps => sizeOf ps + sizeOf U
+decreasing_by all_goals sigma_dec
 end
 end
 
