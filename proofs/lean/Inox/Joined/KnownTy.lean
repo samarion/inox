@@ -30,7 +30,7 @@ mutual
 def knTy (ss : List ADTSort) (S E : List Id) : Ty → Bool
   | .FunctionType Ts U => knTys ss S E Ts && knTy ss S E U
   | .TupleType Ts => knTys ss S E Ts
-  | T => shTy ss S (fun _ => true) T && openTy ss E T
+  | T => shTy ss S true (fun _ => true) T && openTy ss E T
 /-- `knTy` of each type. -/
 def knTys (ss : List ADTSort) (S E : List Id) : List Ty → Bool
   | [] => true
@@ -54,7 +54,7 @@ mutual
 /-- Types of `sameTy` whose functions have parameters of `shTy` only, whose typings don't ask that
 functions terminate: their values are told apart where functions are total too (`sameTy_of_congTy`). -/
 def congTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType Ts U => Ts.all (fun T => shTy ss (shSorts cs ss) (fun _ => true) T &&
+  | .FunctionType Ts U => Ts.all (fun T => shTy ss (shSorts cs ss) true (fun _ => true) T &&
       knTy ss (shSorts cs ss) (tcvSorts cs ss) T) && congTy cs ss U
   | .TupleType Ts => congTys cs ss Ts
   | T => foTy ss (foSorts cs ss) T
@@ -67,7 +67,7 @@ end
 mutual
 /-- A type without refinements whose values are those of type-checked closures, as Inox types them
 where functions are partial, or where the type has no function values (`typed_of_tcv`): of
-`argTyOk0`, tuples, sets and maps of such types, whose elements and keys equality compares as values
+`argTyOk0` or `shTy`, tuples, sets and maps of such types, whose elements and keys equality compares as values
 (`elemTy`), and function values of such results. The parameters and the results of the function
 values are of types whose values evaluation tells apart (`sameTy`), and the values that Inox gives
 the types of the parameters are values of type-checked closures (`tcvTy`, `knTy`). -/
@@ -77,7 +77,7 @@ def typedTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .TupleType Ts => typedTys cs ss Ts
   | .SetType T => elemTy T && argTyOk0 cs ss T
   | .MapType K V => elemTy K && argTyOk0 cs ss K && typedTy cs ss V
-  | T => argTyOk0 cs ss T
+  | T => argTyOk0 cs ss T || shTy ss (shSorts cs ss) true (fun _ => true) T
 /-- `typedTy` of each type. -/
 def typedTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true

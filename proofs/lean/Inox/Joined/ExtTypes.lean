@@ -37,7 +37,7 @@ theorem partFns_program (R : InputRead) : partFns R.program = !R.total := by
 functions are partial (`part`), the constructors `cs` and the sorts `ss`: of `shTy`, and, where
 functions are partial, of `knTy`. -/
 def toldTy (part : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  shTy ss (shSorts cs ss) (fun _ => true) T || part && knTy ss (shSorts cs ss) (tcvSorts cs ss) T
+  shTy ss (shSorts cs ss) true (fun _ => true) T || part && knTy ss (shSorts cs ss) (tcvSorts cs ss) T
 
 mutual
 /-- First-order types, tuples, and types of functions whose parameters are of `toldTy`, curried ones
