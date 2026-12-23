@@ -3166,13 +3166,18 @@ lambdas named by the constants of the link. Neither depends on the refinements o
 calls of the link (`Link.ur`, `Link.rf`), which the lowering doesn't read. -/
 def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
   let L0 : Link := { L with ur := [], rf := [] }
-  let lc : List Param → Expr → Option Id := fun ps b => ((L0.lm ++ L0.lc ++ L0.lf).find? fun m =>
-    Inox.Lowered.paramsEq 1000 m.2.1 ps && Inox.Lowered.exprEq 1000 m.2.2.1 b).map (·.1)
   match L0.φ.find? (·.2 == s.name) with
   | some (f, _) => match lookup_fun R.funs (L0.fn f), (L0.sig R).funs (L0.fn f) (L0.θs.lookup f) with
     | .Ok (.FunDef _ tp ps _ _ b), some (_, ks, k) =>
       if ps.length == s.params.length && ks.length == ps.length then
         let S := (L0.sig R).scope (L0.θs.lookup f) tp
+        -- the constants name the lambdas with the types of the instance in place
+        let σ := Inox.TypeSubst.instS S.tenv
+        let lc : List Param → Expr → Option Id := fun ps b =>
+          let ps := Inox.TypeSubst.psubst σ ps
+          let b := Inox.TypeSubst.esubst σ b
+          ((L0.lm ++ L0.lc ++ L0.lf).find? fun m =>
+            Inox.Lowered.paramsEq 1000 m.2.1 ps && Inox.Lowered.exprEq 1000 m.2.2.1 b).map (·.1)
         let Γ := paramsCtx ps (s.params.map Prod.fst) ks
         -- the body with the checks of its result, else without them (`peelResultRefs`)
         let lowAt (b : Expr) : Option Expr := match k with
@@ -4467,14 +4472,16 @@ def bodyGuards (L : Link) (R : InputRead) : List (List (Id × Expr) × List Para
       guardsIn 1000 (bodySimpG R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b)
     | _, _ => []
 
-/-- The lambdas of the bodies of the functions of `φ` without type parameters, with names of
-their own and the variables of the bodies that they capture, with the types of these: the lowering
+/-- The lambdas of the bodies of the functions of `φ`, with the types of the instance in place of the
+type parameters of the function, with names of their own and the variables of the bodies that they capture, with the types of these: the lowering
 of these bodies calls the graphs of these names, at the values of these variables, for the codes of
 their closures. -/
 def bodyLams (L : Link) (R : InputRead) : List (Id × List Param × Expr × List (Id × Ty)) :=
   let lams := L.φ.flatMap fun (f, _) => match lookup_fun R.funs (L.fn f) with
-    | .Ok (.FunDef _ [] ps pts _ b) =>
-      let Γ := ps.zip (erase_all pts)
+    | .Ok (.FunDef _ tps ps pts _ b) =>
+      let σ := Inox.TypeSubst.instS (tps.zip ((L.θs.lookup f).getD []))
+      let b := Inox.TypeSubst.esubst σ b
+      let Γ := ps.zip (erase_all (Inox.TypeSubst.dsubsts σ pts))
       let Γ := Γ ++ bindersIn R 1000 Γ b
       (lamsIn 1000 b).filterMap fun (ps, b) =>
         let xs := Γ.filter fun (x, _) => occurs_free x (.Lambda ps b)
@@ -4862,6 +4869,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
         ds'.all fun d => !xs.any (·.1 == d.1) with
     | some (ds', _, _) => (c, ds', ps, b, xs)
     | none => (c, ds, ps, b, xs)
+  let lifted := atInstances R r L lifted
   let lamsL : List (Id × List Param × Expr × List (Id × Ty)) := lifted.map fun (c, ds, ps, b, xs) =>
     (c, ps, letsE ds b, xs)
   let ψc := if lamsC.isEmpty && lamsL.isEmpty then [] else R.vars.filterMap fun (x, T) =>
@@ -6957,17 +6965,13 @@ def Link.sideFn (L : Link) (y : Id) : Option Id :=
 /-- The constant `c` names the closures of the lambda `e`, with the lets around it, of the kind
 `k` (`LSig.NamesLam`). -/
 def sideLam (S : LSig) (c : Id) (e : Expr) (k : LK) : Bool :=
-  (S.lams c).any fun (ps0, b0, k0) => k0.eqB k &&
-    ((ps0, b0) :: S.lamRens c).any fun q => exprEq 10000 (letsE (S.lamDefs c) (.Lambda q.1 q.2)) e
+  (S.lamOf c e).any (·.eqB k)
 
 theorem sideLam_spec {S : LSig} {c : Id} {e : Expr} {k : LK} (h : sideLam S c e k = true) :
-    ∃ ps b, S.NamesLam c ps b k ∧ e = letsE (S.lamDefs c) (.Lambda ps b) := by
-  obtain ⟨⟨ps0, b0, k0⟩, hl, h1⟩ := (Option.any_eq_true _ _).mp h
-  simp only [Bool.and_eq_true] at h1
-  obtain ⟨hk, h2⟩ := h1
+    S.NamesLam c e k := by
+  obtain ⟨k0, hl, hk⟩ := (Option.any_eq_true _ _).mp h
   obtain rfl := LK.eqB_eq _ _ hk
-  obtain ⟨⟨ps, b⟩, hm, he⟩ := List.any_eq_true.mp h2
-  exact ⟨ps, b, ⟨ps0, b0, hl, by simpa using hm⟩, (exprEq_eq _ _ _ he).symm⟩
+  exact LSig.lamOf_spec hl
 
 /-- The closure of the variable `y` of the query, to which the expression `e` is lowered at the
 dispatcher `h`, has the code of the value of `e`: where the query quantifies over the function values

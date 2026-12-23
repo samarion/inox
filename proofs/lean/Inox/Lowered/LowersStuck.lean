@@ -1088,8 +1088,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
       · exact absurd hsa (total_not_stuck hO (envOk_all hΓ) ht fuel)
       · exact ihb Bf env env' hΓ hTy fuel hfn (strict_stuck hO (envOk_all hΓ).has hsa m b' ht)
     · cases hst
-  case lamLet ps a b0 b x c k hl hd args hvar hfr ht =>
+  case lamLet a b0 x c k hl args hvar hfr ht =>
     intro Bf env env' hΓ hTy fuel hfn hst
+    obtain ⟨ps, b, hd⟩ := LSig.NamesLam.lets hl
     exact absurd (hd ▸ hst) (lets_not_stuck hO fuel hΓ.has (ht hSP))
   case minusZeroNeg a a' ha iha =>
     intro Bf env env' hΓ hTy fuel hfn hs

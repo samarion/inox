@@ -657,8 +657,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             · split at h
               · next hl =>
                 simp only [Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
-                obtain ⟨⟨⟨⟨⟨he, hs⟩, rfl⟩, hv⟩, hT⟩, ha⟩ := h
-                exact .weaken (.lamLet hl (exprEq_eq _ _ _ he) (capsEq_spec hv) ha
+                obtain ⟨⟨⟨⟨hs, rfl⟩, hv⟩, hT⟩, ha⟩ := h
+                exact .weaken (.lamLet (LSig.lamOf_spec hl) (capsEq_spec hv) ha
                   fun hp => letsTotalB_sound (by simpa [hp] using hT)) hs
               · cases h
             · cases h
@@ -1257,9 +1257,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · split at h
         · next k0 hl =>
           simp only [Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
-          obtain ⟨⟨⟨⟨hd, hs⟩, ht⟩, hv⟩, ha⟩ := h
+          obtain ⟨⟨⟨hs, ht⟩, hv⟩, ha⟩ := h
           subst ht
-          exact .weaken (.lam (LSig.lamOf_spec hl) hd (capsEq_spec hv) ha) hs
+          exact .weaken (.lam (LSig.lamOf_spec hl) (capsEq_spec hv) ha) hs
         · cases h
       · simp only [Bool.or_eq_true] at h
         rcases h with ((((h | h) | h) | h) | h) | h

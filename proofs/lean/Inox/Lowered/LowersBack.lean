@@ -1498,9 +1498,10 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
             (show fuel ≤ max M fuel by omega) _ env').ok (toC hO hAl hv)] at h2
           cases h2
         · exact absurd h1 hN
-  case lamLet ps a b0 b x c k hl hd args hvar hfr ht =>
+  case lamLet a b0 x c k hl args hvar hfr ht =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    exact ⟨0, by rw [← hd]; exact lets_not_oof hO 0 hΓ.has (ht hSP)⟩
+    obtain ⟨ps, b, hd⟩ := LSig.NamesLam.lets hl
+    exact ⟨0, by rw [hd]; exact lets_not_oof hO 0 hΓ.has (ht hSP)⟩
   case minusZeroNeg a a' ha iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv

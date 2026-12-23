@@ -336,10 +336,10 @@ environment, the closure that a lambda gives with the lets around it (`LSig.lamD
 kind from the arguments that stand for the values of the captured variables. -/
 def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs G : Graph) (O : Oracle)
     (Ps : Program) : Prop :=
-  ∀ c ps b k, S.NamesLam c ps b k → ∀ env,
+  ∀ Θ c e k, (S.at Θ).NamesLam c e k → ∀ env, TyOk O Θ env →
     ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
         LamArgV CT S C Cd c p.1 w v) (S.lamArgs c) vs →
-    ∀ fuel v, feval Gs O Ps fuel env (letsE (S.lamDefs c) (.Lambda ps b)) = .Ok v →
+    ∀ fuel v, feval Gs O Ps fuel env e = .Ok v →
     Has S.kinds Cd k v ∧
       ∃ v', VK S.cmap C k v v' CT ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok v'
 
