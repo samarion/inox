@@ -175,31 +175,36 @@ def typesBelow (C : Coverage) (Te : Types) : Bool :=
   Te.all fun p => tyEq p.2 p.2 && decide (p.1 < top C)
 
 /-- Whether the type `t` of the kind `k` is encoded as `t'`, as a parameter of functions whose type may have
-refinements (`RefArg`). -/
-def refArgCheck (N : Names) (S : CSig) (Te : Types) : Ty → Ty → Kind → Bool
+refinements (`RefArg`), after the components `Γ` of a dependent tuple. -/
+def refArgCheck (N : Names) (S : CSig) (Te : Types) (Γ : List (Id × Kind)) : Ty → Ty → Kind → Bool
   | t, t', k =>
     (tyEq (erase t) t && tyEq (encTy N t) t' &&
       match paramKindCheck N S Te t t' with | some k' => kindEq k' k | none => false) ||
     match t, t', k with
     | .RefinementType x t p, .RefinementType x' t' p', k =>
-      x == x' && refArgCheck N S Te t t' k && predCheck S Te k x p p'
+      x == x' && refArgCheck N S Te [] t t' k &&
+        predCheck S Te Γ k x p p'
     | .TupleType [], .TupleType [], .tuple [] => true
     | .TupleType (t :: ts), .TupleType (t' :: ts'), .tuple (k :: ks) =>
-      refArgCheck N S Te t t' k && refArgCheck N S Te (.TupleType ts) (.TupleType ts') (.tuple ks)
+      refArgCheck N S Te [] t t' k && refArgCheck N S Te [] (.TupleType ts) (.TupleType ts') (.tuple ks)
     | .BagType A, .ADTType s [A'], .bag i =>
-      s == N.wbag && (refArgCheck N S Te A A' (.elem i) || refArgCheck N S Te A A' (S.sig.elemKind i)) &&
+      s == N.wbag && (refArgCheck N S Te [] A A' (.elem i) || refArgCheck N S Te [] A A' (S.sig.elemKind i)) &&
         Te.any fun p => p.1 == i && tyEq p.2 (erase A)
-    | .SetType A, .SetType A', .set k => refArgCheck N S Te A A' k && foCheck S k && noBag N (erase A)
+    | .SetType A, .SetType A', .set k => refArgCheck N S Te [] A A' k && foCheck S k && noBag N (erase A)
     | .MapType A B, .MapType A' B', .map kk kv =>
-      refArgCheck N S Te A A' kk && refArgCheck N S Te B B' kv && foCheck S kk && noBag N (erase A) &&
+      refArgCheck N S Te [] A A' kk && refArgCheck N S Te [] B B' kv && foCheck S kk && noBag N (erase A) &&
         noBag N (erase B)
+    | .SigmaType [] U, .SigmaType [] U', .tuple [k] => refArgCheck N S Te Γ U U' k
+    | .SigmaType (.Param x A :: ps) U, .SigmaType (.Param x' A' :: ps') U', .tuple (k :: ks) =>
+      x == x' && refArgCheck N S Te Γ A A' k &&
+        refArgCheck N S Te ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)
     | _, _, _ => false
 termination_by t => sizeOf t
 
-theorem refArgCheck_sound {N : Names} {S : CSig} {Te : Types} : ∀ (n : Nat) {t t' : Ty} {k : Kind}, sizeOf t < n →
-    refArgCheck N S Te t t' k = true → RefArg S.sig N (TeOf Te) t t' k
-  | 0, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
-  | n + 1, t, t', k, hn, h => by
+theorem refArgCheck_sound {N : Names} {S : CSig} {Te : Types} : ∀ (n : Nat) {Γ : List (Id × Kind)} {t t' : Ty}
+    {k : Kind}, sizeOf t < n → refArgCheck N S Te Γ t t' k = true → RefArg S.sig N (TeOf Te) Γ t t' k
+  | 0, _, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, Γ, t, t', k, hn, h => by
     unfold refArgCheck at h
     rcases Bool.or_eq_true _ _ ▸ h with h | h
     · simp only [Bool.and_eq_true] at h
@@ -228,6 +233,11 @@ theorem refArgCheck_sound {N : Names} {S : CSig} {Te : Types} : ∀ (n : Nat) {t
     · simp only [Bool.and_eq_true] at h
       exact .map (refArgCheck_sound n (by simp at hn; omega) h.1.1.1.1)
         (refArgCheck_sound n (by simp at hn; omega) h.1.1.1.2) (foCheck_sound h.1.1.2) h.1.2 h.2
+    · exact .sigmaLast (refArgCheck_sound n (by simp at hn; omega) h)
+    · simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨rfl, h1⟩, h2⟩ := h
+      exact .sigmaCons (refArgCheck_sound n (by simp at hn; omega) h1)
+        (refArgCheck_sound n (by simp at hn ⊢; omega) h2)
     · cases h
 
 /-- Whether the functions of the type `ts → u`, of parameters `ts'` in the encoding, are those of a type of
@@ -240,7 +250,7 @@ def fnEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) (t
     fnTyCheck C.names C.sig (elemTy C.elems) Te C.own (exactFns C) (.TupleType (erase_all ts)) (.tuple ks) &&
     argFo (foOf C.sig) (.tuple ks) && foPosTyCheck C F Te (erase u) k &&
     (tysEq (erase_all ts) ts && tysEq (encTys C.names ts) ts' ||
-      !C.sig.asms && refArgCheck C.names C.sig Te (.TupleType ts) (.TupleType ts') (.tuple ks))
+      !C.sig.asms && refArgCheck C.names C.sig Te [] (.TupleType ts) (.TupleType ts') (.tuple ks))
 
 /-- Whether the functions of the dependent type `ps → u`, of parameters `ps'` in the encoding, are those of a
 type of functions of the coverage once refinements are erased, as `fnEncCheck` says of the types of the
@@ -732,7 +742,7 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O
         obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
         exact ⟨vs, (tupleV_iff hO1 hT1).1 (hts ▸ hv), hr⟩
     · have hra := (refArgCheck_sound _ (Nat.lt_succ_self _) h6).move (sigOf_extends hfa)
-      obtain ⟨a1, -, a3⟩ := refArg_alike hB hSo (Coverage.funs_parts hok hF).2.2 hT hra
+      obtain ⟨a1, -, a3⟩ := refArg_alike hB hSo (Coverage.funs_parts hok hF).2.2 hT1 hT hra
       have her := hra.erased
       simp only [erase, encTy, Ty.TupleType.injEq] at her a3
       refine ⟨hal.1, hal.2, p1, p2,

@@ -93,7 +93,7 @@ theorem pureTy_enc {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} (hw
   | map _ _ _ _ ih1 ih2 => simp only [noBag, encTy, ih1, ih2, Bool.and_self, and_self]
 
 /-- No predicate refines a type of parameters on values that hold bags. -/
-def _root_.Inox.Encoded.Sig.Unrefined (S : Sig) : Prop := ∀ Te k x p p', ¬ S.refine Te k x p p'
+def _root_.Inox.Encoded.Sig.Unrefined (S : Sig) : Prop := ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p'
 
 /-- The encoder makes of the type of a parameter of a quantifier what it makes of types. -/
 theorem paramKind_enc (hw : S.sorts N.wbag = none) (hr : S.Unrefined) {t t' : Ty} {k : Kind}
@@ -107,7 +107,7 @@ theorem paramKind_enc (hw : S.sorts N.wbag = none) (hr : S.Unrefined) {t t' : Ty
   | tupleCons _ _ ih1 ih2 =>
     simp only [noBag, encTy, Ty.TupleType.injEq] at ih2
     simp only [noBag, noBags, encTy, encTys, ih1, ih2, Bool.and_self, and_self]
-  | refine _ hp => exact absurd hp (hr _ _ _ _ _)
+  | refine _ hp => exact absurd hp (hr _ _ _ _ _ _)
 
 /-- The type of a parameter of a quantifier is determined by what the encoder makes of it, where
 the wrapper of bags is no sort of the input. -/

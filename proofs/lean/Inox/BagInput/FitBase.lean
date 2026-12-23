@@ -163,13 +163,13 @@ theorem sortsOf_move {Ps P : Program} {N : Names} {oks : Id → Bool}
     exact kindsBelow_map (substKind κs) (hpc _ _ _ hfs) (kindBelow_subst hk)
 
 
-variable {rf : (Nat → Ty → Prop) → Kind → Id → Expr → Expr → Prop}
+variable {rf : (Nat → Ty → Prop) → List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
 
 /-- `Sig.withElems` with other predicates of refined types. -/
 @[reducible] def _root_.Inox.Encoded.Sig.withRefs (S : Sig) (ek : Nat → Kind)
     (fa : Id → List Ty → Option (List Kind × Kind)) (ta : Id → List Ty → Bool) (qt : Nat → Bool)
     (fu : Id → List Nat → Option (List Kind × Kind)) (fl tot : Id → List Nat → Bool)
-    (rf : (Nat → Ty → Prop) → Kind → Id → Expr → Expr → Prop) : Sig :=
+    (rf : (Nat → Ty → Prop) → List (Id × Kind) → Kind → Id → Expr → Expr → Prop) : Sig :=
   { S.withElems ek fa ta qt fu fl tot with refine := rf }
 
 /-- What `BaseCore` assumes in a signature with other elements gives it in `S`, where the kinds of
@@ -447,13 +447,13 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
       rw [elt hlt] at he
       have h := h.2
       rwa [show C.plain.sig.sig.elemKind i = _ from he, Bool.false_or] at h)
-    (fun _ _ _ _ _ ⟨_, h, _⟩ => by cases h)
+    (fun _ _ _ _ _ _ ⟨_, h, _⟩ => by cases h)
 
 /-- The elements of bags relate alike whatever the predicates of refined types, as they hold no
 functions. -/
 theorem elems_refine {O : Oracle} {Ps P : Program} {N : Names} {T0 : Nat → Ty} {S : Sig} {κ : Nat → Kind}
     {A : Id → Bool} (hA : S.fo A) (hk : ∀ i, foKind A (κ i) = true)
-    (r : (Nat → Ty → Prop) → Kind → Id → Expr → Expr → Prop) :
+    (r : (Nat → Ty → Prop) → List (Id × Kind) → Kind → Id → Expr → Expr → Prop) :
     elems O Ps P N T0 { S with refine := r } κ = elems O Ps P N T0 S κ := by
   have h : ∀ n, stage O Ps P N T0 { S with refine := r } κ n = stage O Ps P N T0 S κ n := fun n => by
     induction n with
@@ -523,20 +523,23 @@ theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
           have := sig_quant_ge (C := C) hi
           exact absurd h (by rw [show C.sig.noPreds.sig.quant i = _ from this]; exact Bool.false_ne_true)
         rwa [show (bareOf C).elemKind i = _ from sigOf_elemKind_lt hi])
-      refined := fun _ _ _ _ _ ⟨_, h, _⟩ => by cases h }
+      refined := fun _ _ _ _ _ _ ⟨_, h, _⟩ => by cases h }
   have h2 := Coverage.base hok h1 hFs
   have hp := hok.2.2.2.1
   simp only [predsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, List.all_eq_true] at hp
   refine hB.under (S' := sigOf C) (fun i => ⟨_, hA, sigOf_elemKind_fo hel i⟩)
-    fun Te k x p p' hr tys tys' hT vars vars' v v' hv => ?_
-  refine h2.refined Te k x p p' hr tys tys' (hT.mono hq) vars vars' v v' ?_
+    fun Te Γ k x p p' hr tys tys' hT vars vars' hΓ v v' hv => ?_
   obtain ⟨L, hm, rfl⟩ := hr
-  rcases hp with hp | ⟨-, hp⟩
-  · rw [hp] at hm; cases hm
+  rcases hp with hp1 | ⟨-, hp⟩
+  · rw [hp1] at hm; cases hm
   have h := hp _ hm
-  simp only [predOk, Bool.and_eq_true] at h
-  obtain ⟨A, hA', hk⟩ := foCheck_sound h.1
-  exact rel_ctors (S := sigOf C) (S' := C.sig.sig) rfl rfl hA' hv hk
+  simp only [predOk, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨h1, h3⟩, -⟩ := h
+  obtain ⟨A, hA', hk⟩ := foCheck_sound h1
+  exact h2.refined _ Γ k x p p' ⟨L, hm, rfl⟩ tys tys' (hT.mono hq) vars vars'
+    (relEnv_ctors (S := sigOf C) (S' := C.sig.sig) rfl rfl
+      (fun y ky hy => let ⟨A, hA, hk⟩ := foCheck_sound (h3 _ (mem_of_lookup' hy)); ⟨A, hA, hk⟩) hΓ) v v'
+    (rel_ctors (S := sigOf C) (S' := C.sig.sig) rfl rfl hA' hv hk)
 
 /-- `base_sigOf` where the coverage is checked (`coverCheck`), given its functions at the elements `elemsAt C` (`hFs`, from `funsDefs_elemsAt`) and the interpretations of the
 encoded input (`hi`). -/

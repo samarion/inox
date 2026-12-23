@@ -65,9 +65,10 @@ structure CSig where
   /-- The kinds of the arguments of the functions that the input compares. -/
   cmpArgs : List (List Kind) := []
   /-- The predicates that refine the types of quantified parameters on values that hold bags: the types
-  of the elements of bags where they are, the kind of the values, the variable of the predicate, and the
-  predicate in the input and after the encoder. -/
-  preds : List (List (Nat × Ty) × Kind × Id × Expr × Expr) := []
+  of the elements of bags where they are, the variables before the value that the predicate may mention
+  with their kinds, the last first (those of the components before it of a dependent tuple), the kind of
+  the value, the variable of the predicate, and the predicate in the input and after the encoder. -/
+  preds : List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr) := []
   /-- The types of quantified parameters whose typing need not be determined in the input, such as those
   of functions: the types of the elements of bags where they are, the kind of the values, and the type
   in the input and after the encoder. -/
@@ -122,7 +123,7 @@ def CSig.sig (S : CSig) : Sig where
   total f is := S.total.contains (f, is)
   totalAt f tps := S.totalAt.any fun e => e.1 == f && tysEq e.2 tps
   cmpArgs ks := S.cmpArgs.any (kindsEq ks)
-  refine Te k x p p' := ∃ L, (L, k, x, p, p') ∈ S.preds ∧ Te = fun i T => (i, T) ∈ L
+  refine Te Γ k x p p' := ∃ L, (L, Γ, k, x, p, p') ∈ S.preds ∧ Te = fun i T => (i, T) ∈ L
   oneWay Te k t t' := ∃ L, (L, k, t, t') ∈ S.fns ∧ Te = fun i T => (i, T) ∈ L
 
 /-- The types of the elements of bags in a context: each with the elements that it is the type of.
@@ -758,17 +759,31 @@ theorem typesEq_eq : ∀ {l l' : Types}, typesEq l l' = true → l = l'
     rw [h.1.1, tyEq_eq h.1.2, typesEq_eq h.2]
   | [], _ :: _, h | _ :: _, [], h => by simp [typesEq] at h
 
-/-- Whether `p'` is what the encoder makes of the predicate `p` on `x`, a value of the kind `k`, by the
-predicates of the signature. -/
-def predCheck (S : CSig) (Te : Types) (k : Kind) (x : Id) (p p' : Expr) : Bool :=
-  S.preds.any fun e => kindEq e.2.1 k && e.2.2.1 == x && exprEq e.2.2.2.1 p && exprEq e.2.2.2.2 p' &&
-    typesEq e.1 Te
+/-- Whether two lists of variables with their kinds are equal. -/
+def ctxEq : List (Id × Kind) → List (Id × Kind) → Bool
+  | [], [] => true
+  | (x, k) :: Γ, (y, k') :: Γ' => x == y && kindEq k k' && ctxEq Γ Γ'
+  | _, _ => false
 
-theorem predCheck_sound {S : CSig} {Te : Types} {k : Kind} {x : Id} {p p' : Expr}
-    (h : predCheck S Te k x p p' = true) : S.sig.refine (TeOf Te) k x p p' := by
-  obtain ⟨⟨L, k2, x2, q, q'⟩, hm, h⟩ := List.any_eq_true.1 h
+theorem ctxEq_eq : ∀ {Γ Γ' : List (Id × Kind)}, ctxEq Γ Γ' = true → Γ = Γ'
+  | [], [], _ => rfl
+  | (x, k) :: Γ, (y, k') :: Γ', h => by
+    simp only [ctxEq, Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1.1, kindEq_eq h.1.2, ctxEq_eq h.2]
+  | [], _ :: _, h | _ :: _, [], h => by simp [ctxEq] at h
+
+/-- Whether `p'` is what the encoder makes of the predicate `p` on `x`, a value of the kind `k` after the
+variables `Γ` (the components before it of a dependent tuple), by the predicates of the signature. -/
+def predCheck (S : CSig) (Te : Types) (Γ : List (Id × Kind)) (k : Kind) (x : Id) (p p' : Expr) : Bool :=
+  S.preds.any fun e => ctxEq e.2.1 Γ && kindEq e.2.2.1 k && e.2.2.2.1 == x && exprEq e.2.2.2.2.1 p &&
+    exprEq e.2.2.2.2.2 p' && typesEq e.1 Te
+
+theorem predCheck_sound {S : CSig} {Te : Types} {Γ : List (Id × Kind)} {k : Kind} {x : Id} {p p' : Expr}
+    (h : predCheck S Te Γ k x p p' = true) : S.sig.refine (TeOf Te) Γ k x p p' := by
+  obtain ⟨⟨L, Γ2, k2, x2, q, q'⟩, hm, h⟩ := List.any_eq_true.1 h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨⟨⟨h1, rfl⟩, h2⟩, h3⟩, h4⟩ := h
+  obtain ⟨⟨⟨⟨⟨h0, h1⟩, rfl⟩, h2⟩, h3⟩, h4⟩ := h
+  cases ctxEq_eq h0
   cases kindEq_eq h1
   cases exprEq_eq h2
   cases exprEq_eq h3
@@ -805,7 +820,7 @@ def paramKindCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) : Ty → Ty →
         pureCheck S [] (.RefinementType x A p) then
       some (pureKind S.paramKind (.RefinementType x A p)) else
       (paramKindCheck N S Te A A').bind fun k =>
-        if x == y && predCheck S Te k x p p' then some k else none
+        if x == y && predCheck S Te [] k x p p' then some k else none
   | t, t' =>
     if paramTyEq S t t' && pureCheck S [] t then some (pureKind S.paramKind t) else
       (Te.find? fun p => tyEq p.2 t && S.sig.quant p.1 && tyEq (encTy N t) t' && noBag N t).map

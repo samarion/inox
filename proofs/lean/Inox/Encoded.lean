@@ -190,9 +190,11 @@ structure Sig where
   /-- The invariants of the sorts. Those of the sorts of `sorts` are functions of `calls`. -/
   invs : Id → Option Id := fun _ => none
   /-- The predicates that refine the types of quantified parameters on values that hold bags, given the
-  types of the elements, the kind of the value and its variable: that of the input and what the encoder
-  makes of it. -/
-  refine : (Nat → Ty → Prop) → Kind → Id → Expr → Expr → Prop := fun _ _ _ _ _ => False
+  types of the elements, the variables before the value that the predicate may mention with their kinds
+  (none, or the components before it of a dependent tuple), the kind of the value and its variable: that
+  of the input and what the encoder makes of it. -/
+  refine : (Nat → Ty → Prop) → List (Id × Kind) → Kind → Id → Expr → Expr → Prop :=
+    fun _ _ _ _ _ _ => False
   /-- The types of quantified parameters, given the types of the elements and the kind of the values,
   with what the encoder makes of them, whose typing need not be determined in the input, such as those
   of functions. The truth of a quantifier over them gives that of its encoding, but not the converse. -/
@@ -442,7 +444,7 @@ inductive ParamKind (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Ty
       (hr : ParamKind S N Te (.TupleType ts) (.TupleType ts') (.tuple ks)) :
       ParamKind S N Te (.TupleType (t :: ts)) (.TupleType (t' :: ts')) (.tuple (k :: ks))
   | refine {t t' : Ty} {k : Kind} {x : Id} {p p' : Expr} (h : ParamKind S N Te t t' k)
-      (hp : S.refine Te k x p p') :
+      (hp : S.refine Te [] k x p p') :
       ParamKind S N Te (.RefinementType x t p) (.RefinementType x t' p') k
 
 mutual
@@ -1443,6 +1445,35 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   does. -/
   funEq : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P)
 
+/-- The variables `Γ` have values that relate, at their kinds, in the environments `vars` and `vars'`. -/
+def RelEnv (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (Γ : List (Id × Kind))
+    (vars vars' : List Binding) : Prop :=
+  ∀ y k, Γ.lookup y = some k → ∃ v v', lookup_var vars y = .Ok v ∧ lookup_var vars' y = .Ok v' ∧
+    Rel O P N R E T0 S k v v'
+
+/-- The variables of `Γ` and the variable `x` of the kind `k` have values that relate where those of `Γ` do and
+the values of `x` do. -/
+theorem RelEnv.cons {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {Γ : List (Id × Kind)} {vars vars' : List Binding}
+    (h : RelEnv O P N R E T0 S Γ vars vars') {x : Id} {k : Kind} {v v' : Value}
+    (hv : Rel O P N R E T0 S k v v') :
+    RelEnv O P N R E T0 S ((x, k) :: Γ) (.Binding x v :: vars) (.Binding x v' :: vars') := by
+  intro y ky hy
+  by_cases e : y = x
+  · subst e
+    simp only [List.lookup_cons, beq_self_eq_true, Option.some.injEq] at hy
+    subst hy
+    exact ⟨v, v', by simp [lookup_var], by simp [lookup_var], hv⟩
+  · have hne : (y == x) = false := by simpa using e
+    simp only [List.lookup_cons, hne] at hy
+    obtain ⟨w, w', h1, h2, h3⟩ := h y ky hy
+    exact ⟨w, w', by simp [lookup_var, e, h1], by simp [lookup_var, e, h2], h3⟩
+
+theorem RelEnv.nil {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} (vars vars' : List Binding) : RelEnv O P N R E T0 S [] vars vars' :=
+  fun _ _ h => by cases h
+
 /-- What the theorems assume of the programs and of the elements of bags: `BaseCore`, and that the
 types of elements that quantifiers range over have the same values in both programs. -/
 structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
@@ -1454,13 +1485,26 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → 
   inhab : ∀ i, S.quant i = true → inhKind (S.elemKind i) = true →
     ∃ v, O.has_type Ps (.Env [] []) v (T0 i) = true
   /-- A predicate that refines a type and what the encoder makes of it have the same truth, which is
-  well-founded, on values that relate. -/
-  refined : ∀ Te k x p p', S.refine Te k x p p' → ∀ tys tys', TysAt O N S.quant Te T0 tys tys' →
-    ∀ vars vars' v v', Rel O P N R E T0 S k v v' →
+  well-founded, on values that relate, where the variables before them that they may mention relate. -/
+  refined : ∀ Te Γ k x p p', S.refine Te Γ k x p p' → ∀ tys tys', TysAt O N S.quant Te T0 tys tys' →
+    ∀ vars vars', RelEnv O P N R E T0 S Γ vars vars' → ∀ v v', Rel O P N R E T0 S k v v' →
       O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
       O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
       O.holds Ps (.Env tys (.Binding x v :: vars)) p =
         O.holds P (.Env tys' (.Binding x v' :: vars')) p'
+
+/-- `Base.refined` for the predicates that mention no variable before their own. -/
+theorem Base.refined0 {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {inv bi eq b1 b2 : Id}
+    (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat → Ty → Prop} {k : Kind} {x : Id}
+    {p p' : Expr} (hp : S.refine Te [] k x p p') {tys tys' : List TypeBinding}
+    (hT : TysAt O N S.quant Te T0 tys tys') (vars vars' : List Binding) (v v' : Value)
+    (hv : Rel O P N R E T0 S k v v') :
+    O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
+      O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
+      O.holds Ps (.Env tys (.Binding x v :: vars)) p =
+        O.holds P (.Env tys' (.Binding x v' :: vars')) p' :=
+  hB.refined Te [] k x p p' hp tys tys' hT vars vars' (fun _ _ h => by cases h) v v' hv
 
 /-- What the theorems assume in `Base` for the equality of values that relate. -/
 structure EqBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
@@ -3484,7 +3528,7 @@ theorem param_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       (refines_enc hB.sound hT.2.2.1 hV hV' hm)
   | tupleNil => exact nil_alike hB.sound
   | tupleCons _ _ iht ihr => exact cons_alike hB.sound iht ihr
-  | refine _ hp ih => exact refine_alike hB.sound ih (hB.refined _ _ _ _ _ hp _ _ hT)
+  | refine _ hp ih => exact refine_alike hB.sound ih (hB.refined0 hp hT)
 
 /-- The value `v` relates to one that is equivalent to `v'`, up to the names of the variables of
 closures, which the proofs of the encoded program don't tell from `v'` (`FRespects`). -/
