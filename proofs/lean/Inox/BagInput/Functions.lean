@@ -56,14 +56,11 @@ def FnsForward (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaE
 /-- The elements of the coverage are elements of the signature, where the checks hold. -/
 theorem cover_elems_lt (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) :
     ∀ p ∈ C.elems, p.1 < top C := by
-  obtain ⟨hp, -, -, -, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨-, -, -, -, -⟩ := sigOfCheck_sound hc
   have h0 := h
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h0
-  have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
-  have hpl : C.plain = C := by simp only [Coverage.plain, e]
-  rw [hpl] at hel
-  exact fun p hp => elems_lt hel p.1 p.2 hp
+  exact fun p hp => elems_lt (C := C.plain) hel p.1 p.2 hp
 
 /-- The types of the elements of the coverage are those of `elemsAt C`, where the checks hold. -/
 theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
@@ -103,14 +100,14 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   have hs1 : SameRest O (fnOracle O C R0 Re Ls) := encOracle_same hO
   have hrel : relAt O C R0 Re = relAt (fnOracle O C R0 Re Ls) C R0 Re := elems_oracle hs1
   have hveq : veq O R0.program = veq (fnOracle O C R0 Re Ls) R0.program := veq_oracle hs1
-  obtain ⟨hp, -, -, hfa, hTe, hki⟩ := sigOfCheck_sound hc
+  obtain ⟨-, -, hfa, hTe, hki⟩ := sigOfCheck_sound hc
   obtain ⟨hF, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
-  have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.2.1 hF hU
+  have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
   refine solution_at hO1 hT1 hok h hi hc hU ?_ (varsFwd_nil hvf) (hs.sameAt (encOracle_sameAt hO hTW hR hne))
   refine C.oneWay hok (sigOf_extends hfa) (fun L k t t' hm p hp => elemsAt_lt (hTe L k t t' hm p hp))
     hB hFn (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1)
     (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems
-    he.own (coverCheck_fo_sigOf h hp).1 (coverCheck_fo_sigOf h hp).2 hpk
+    he.own (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 hpk
     (fun _ _ _ _ hm => List.all_eq_true.1 hak _ hm) hna (fun t k hm => ?_)
     (fun _ => ⟨tysAt_cover hO1 hT1 hok h hi hc, fun p hp => elemsAt_lt (cover_elems_lt h hc p hp)⟩)
     ((dataSortsCheck_sound hO1 (foFnTyCheck_sound he.own) hfs).move fun _ _ h => h.move (sigOf_extends hfa))

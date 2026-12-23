@@ -356,14 +356,14 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   simp only [unintInterpsCheck, Bool.and_eq_true, List.all_eq_true (l := Re.unintTys)] at hck'
   obtain ⟨⟨⟨⟨⟨⟨hcon, htb⟩, -⟩, -⟩, hun⟩, hne'⟩, hmt⟩ := hck'
   refine ⟨?_, fun f T hm => ?_, fun f tparams T hm tps ps pts r b hmi hl => ?_⟩
-  · obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
+  · obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
     obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi' hc
     have r0 := Inox.Bridge.resolve_empty hO1
     exact contractsHold_of_keep (sigOf_extends hfa) hB (sigOk_sound hok.1)
-      (funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.2.1 hF hU) (encOracle_respects hO hTW hR hne) hT1 hcov
+      (funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU) (encOracle_respects hO hTW hR hne) hT1 hcov
       (fun b hb => by
         cases hb
-        have hown := own_of_check (sigOfCheck_sound hc).1 hbl hB hfx how
+        have hown := own_of_check hbl hB hfx how
         refine ⟨plain, ⟨hk.keeps, fun t k ha hb he => by
           have := hk.plain C.elems [] [] hcov t k (.base ha hb trivial) he
           rwa [r0] at this, hown, elems_of_check hO1 hT1 hok h hi' hc hbl hel⟩, fun T T' k hr => ?_⟩

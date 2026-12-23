@@ -9,7 +9,7 @@ import Inox.EncodesCl
 `solution_of` at `sigOf C`, the signature of the coverage with the elements of every other type past
 those of the coverage, whose relation of elements is `relAt`: there the values of the input relate to
 encodings that the encoder makes of them for any type of bags, such as those of the bags that closures
-hold. `sigOfCheck` is what this takes of the coverage past `coverCheck`: it has no predicates and, for
+hold. `sigOfCheck` is what this takes of the coverage past `coverCheck`: it has, for
 now, no functions at type arguments, its kinds are of its elements (`belowCheck`), and so are the
 elements of the scopes of its functions (`scopesBelow`) and the types of elements of the quantifiers
 over functions.
@@ -61,7 +61,7 @@ theorem plainFuns_sound {C : Coverage} (h : plainFuns C = true) {f : Id} {ks : L
 
 /-- What `solution_at` takes of the coverage past `coverCheck`. -/
 def sigOfCheck (C : Coverage) : Bool :=
-  C.sig.preds.isEmpty && belowCheck C && scopesBelow C && C.sig.funsAt.isEmpty &&
+  belowCheck C && scopesBelow C && C.sig.funsAt.isEmpty &&
     (C.sig.fns.all fun f => f.1.all fun p => decide (p.1 < top C)) && plainFuns C &&
     C.fnKinds.all fun p => match p.2 with | .fn _ (.elem i) => decide (i < top C) | _ => true
 
@@ -69,14 +69,14 @@ section
 variable {C : Coverage}
 
 theorem sigOfCheck_sound (h : sigOfCheck C = true) :
-    C.sig.preds = [] ∧ belowCheck C = true ∧ scopesBelow C = true ∧ C.sig.funsAt = [] ∧
+    belowCheck C = true ∧ scopesBelow C = true ∧ C.sig.funsAt = [] ∧
       (∀ L k t t', (L, k, t, t') ∈ C.sig.fns → ∀ p ∈ L, p.1 < top C) ∧
       ∀ t ks i, (t, .fn ks (.elem i)) ∈ C.fnKinds → i < top C := by
   unfold sigOfCheck at h
   simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨hp, hb⟩, hf⟩, ha⟩, hn⟩, -⟩, hk⟩ := h
+  obtain ⟨⟨⟨⟨⟨hb, hf⟩, ha⟩, hn⟩, -⟩, hk⟩ := h
   simp only [List.all_eq_true, decide_eq_true_eq] at hn hk
-  exact ⟨hp, hb, hf, ha, fun L k t t' hm => hn _ hm, fun t ks i hm => by simpa using hk _ hm⟩
+  exact ⟨hb, hf, ha, fun L k t t' hm => hn _ hm, fun t ks i hm => by simpa using hk _ hm⟩
 
 theorem sigOfCheck_plainFuns (h : sigOfCheck C = true) : plainFuns C = true := by
   simp only [sigOfCheck, Bool.and_eq_true] at h
@@ -216,16 +216,10 @@ theorem coverCheck_sigOf_fixed (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
       L.inv L.bi L.eq L.b1 L.b2 ∧
     ElemsFixed O C Re := by
-  obtain ⟨hp, hbl, hsb, hfa, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨hbl, hsb, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨hFs0, -, -⟩ := coverCheck_base hO hTW hok h hi
-  have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
-  have hpl : C.plain = C := by simp only [Coverage.plain, e]
-  have h0 := h
-  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h0
-  rw [hpl] at hsig
   have hFs := funsDefs_elemsAt hsb hfa hFs0
-  exact ⟨hFs, coverCheck_base_sigOf hO hTW hok h hp hbl hFs (hpl ▸ hi)⟩
+  exact ⟨hFs, coverCheck_base_sigOf hO hTW hok h hbl hFs hi⟩
 
 /-- What `coverCheck` and `sigOfCheck` give at `sigOf C`: the functions of the coverage at the elements
 `elemsAt C`, and `Base`. -/
@@ -250,20 +244,17 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
     (hV : VarsFwd O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
       (elemsAt C) (sigOf C) C.varFns)
     {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution O Re vs' := by
-  obtain ⟨hp, -, hsb, hfa, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨-, hsb, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
   obtain ⟨hFs, hB⟩ := coverCheck_sigOf hO hTW hok h hi hc
-  have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
-  have hpl : C.plain = C := by simp only [Coverage.plain, e]
   have h0 := h
   have hsk := coverCheck_skips h
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, hcs⟩, -⟩, -⟩, -⟩, hvars⟩, hqs⟩ := h0
-  rw [hpl] at hel
   have hC := (Coverage.funs_parts hok hFs).2.2
   have hF := funs_sigOf hO hok hfa (sigOfCheck_plainFuns hc) hsb hFs hU
   have hX := sigOf_extends hfa
-  have hT' := tysAt_elemsAt (fun p hp => elems_lt hel p.1 p.2 hp) (hT (sigOf C).quant)
+  have hT' := tysAt_elemsAt (C := C) (fun p hp => elems_lt (C := C.plain) hel p.1 p.2 hp) (hT (sigOf C).quant)
   obtain ⟨hty, bs, hbind, hq⟩ := hs
   obtain ⟨ws, ws', vs', bs', hE, hw, hbw, hbind', hrel, htys⟩ := vars_enc hX hB (sigOk_sound hok.1) hC
     hT' hW hV hcs _ _ _ vs bs hvars

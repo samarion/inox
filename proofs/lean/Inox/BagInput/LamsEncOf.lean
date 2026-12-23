@@ -185,7 +185,7 @@ theorem lamsEnc_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : cov
       h0.2.2.1, fun i T hm => h0.2.2.2 i T (List.mem_of_mem_filter hm)⟩
   have hT : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys) :=
     TysAt.of_nil hO hT0 (fun i T hm => by simpa using (List.mem_filter.1 hm).2) (tysRel_of_declared hO hW hd)
-  obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
   refine lamEnc_mono (fun ctx _ _ _ _ hq => qLt_qLD hO hF.declEnc hq)
     (lamsCheckT_sound hO (sigOf_grows hfa) (coverCheck_sigOf hO hTW hok h hi hc).2.erased
       (lamsCheck_withSub hcl (lamsCheckC_sound hlc) hGi hlt (env_subst O tys) hgt) hGi hGe

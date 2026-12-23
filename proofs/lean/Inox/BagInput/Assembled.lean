@@ -71,7 +71,7 @@ theorem fnKinds_admits (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok 
       (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C) t k := by
   have hO1 : (fnOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (fnOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
-  obtain ⟨-, -, -, hfa, -, hki⟩ := sigOfCheck_sound hc
+  obtain ⟨-, -, hfa, -, hki⟩ := sigOfCheck_sound hc
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
   intro t k hm
   have hk1 := List.all_eq_true.1 hk _ hm
@@ -128,9 +128,9 @@ theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok :
   have hs1 : SameRest O (fnOracle O C R0 Re Ls) := encOracle_same hO
   have hrel : relAt O C R0 Re = relAt (fnOracle O C R0 Re Ls) C R0 Re := elems_oracle hs1
   have hveq : veq O R0.program = veq (fnOracle O C R0 Re Ls) R0.program := veq_oracle hs1
-  obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨hF, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
-  have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.2.1 hF hU
+  have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   have hsame : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
@@ -203,7 +203,7 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   refine ⟨fnOracle O C R0 Re Ls, encOracle_sound hO hTW hR hne, encOracle_answered hO hTW hR hne,
     encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, rfl,
     solution_fns hO hTW hR hok h hi hc hU hne htot hpk hak hna hf he hfs hvf hs⟩
-  obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
   exact encOracle_admitsLams hO hTW hR hne hsame (fns_applyBack hO hTW hR hok h hi hc hU hne htot ht) (sigOf_grows hfa) hcl (fnKindsIbCheck_sound hG)
     (fnKinds_admits hO hTW hR hok h hi hc hne hf (tysAt_cover hO hTW hok h hi hc) hk)
     (tysAt_cover hO hTW hok h hi hc)

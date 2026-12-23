@@ -424,7 +424,7 @@ theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : co
       h0.2.2.1, fun i T hm => h0.2.2.2 i T (List.mem_of_mem_filter hm)⟩
   have hT : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys) :=
     TysAt.of_nil hO hT0 (fun i T hm => by simpa using (List.mem_filter.1 hm).2) (tysRel_of_declared hO hW hd)
-  obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
   refine lamEnc_mono (fun ctx _ _ _ _ hq => qLt_qLD hO hF.declEnc hq) ?_
   intro ctx ts u hm hd' hpts hty
   rcases List.mem_append.1 (hL ps b ctx hm) with hm1 | hm2

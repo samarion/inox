@@ -1118,6 +1118,28 @@ partial def predsIn (N : Names) (S : CSig) (Te : Types) (t t' : Ty) :
   | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => predsIn N S Te t t'
   | _, _ => []
 
+/-- The predicates that refine the type `t` of a parameter of functions, encoded as `t'`, on values of the kinds
+that `kindOf` gives, the innermost first. -/
+partial def paramPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
+    List (List (Nat × Ty) × Kind × Id × Expr × Expr) :=
+  match t, t' with
+  | .RefinementType x A p, .RefinementType _ A' p' =>
+    paramPreds kindOf Te A A' ++ (kindOf A).toList.map fun k => (Te, k, x, p, p')
+  | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => paramPreds kindOf Te A A'
+  | .MapType A B, .MapType A' B' => paramPreds kindOf Te A A' ++ paramPreds kindOf Te B B'
+  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => paramPreds kindOf Te t t'
+  | _, _ => []
+
+/-- `paramPreds` for the parameters of the functions in the type `t`, encoded as `t'`. -/
+partial def fnParamPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
+    List (List (Nat × Ty) × Kind × Id × Expr × Expr) :=
+  match t, t' with
+  | .FunctionType ts u, .FunctionType ts' u' =>
+    paramPreds kindOf Te (.TupleType ts) (.TupleType ts') ++ fnParamPreds kindOf Te u u'
+  | .RefinementType _ A _, .RefinementType _ A' _ => fnParamPreds kindOf Te A A'
+  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => fnParamPreds kindOf Te t t'
+  | _, _ => []
+
 /-- Whether functions may be parts of the values of the type `t`, other than in the fields of sorts. -/
 def mentionsFns (t : Ty) : Bool := (partsTy t).any fun | .FunctionType _ _ => true | _ => false
 
@@ -1470,7 +1492,8 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     ((es.filter (·.atElems)).map fun e => (e.fn.name, e.is),
       (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps))
   let quants := R.quants.map ((closed, ·)) ++ entries.flatMap fun e => e.fn.quants.map ((e.scope, ·))
-  let preds := quants.flatMap fun (C, t, t') => predsIn N S C.types t t'
+  let preds := (quants.flatMap fun (C, t, t') => predsIn N S C.types t t') ++
+    R.varTys.flatMap fun (_, t, t') => fnParamPreds (E.of closed) closed.types t t'
   let rec keepLow (sigOf : CSig → List (Id × List Nat) → List (Id × List Ty) → CSig) :
       Nat → List Entry → List Entry
     | 0, es => es
