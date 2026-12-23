@@ -120,7 +120,8 @@ theorem ctxOver_ok {PW : Program} (hTW : O.TypingWF PW) {vs : List CVar}
 theorem ctxOver_val {vs : List CVar} (h : VarsHold D O Ps K C CT M E vs) {xs : List Id}
     {ctx : List CVar} (hc : ctxOver vs xs = some ctx) : ∀ z ∈ xs, ∃ v, lookup_var E z = .Ok v := by
   intro z hz
-  have hz' : z ∈ cnames ctx := by simpa using List.all_eq_true.mp (List.find?_some hc) z hz
+  have hxs := List.find?_some hc
+  have hz' : z ∈ cnames ctx := by simpa using List.all_eq_true.mp hxs z hz
   rcases List.mem_cons.mp (List.mem_of_find?_eq_some hc) with rfl | hm
   · cases hz'
   · cases List.mem_singleton.mp hm
