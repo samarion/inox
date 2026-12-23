@@ -26,6 +26,9 @@ structure Quots where
   /-- the functions of the query whose calls have the values that the calls of the input have, rather than
   those of their bodies (`ansGraph`) -/
   ans : List Id := []
+  /-- the functions that the typings of the query state of the parts of a variable that are of a datatype,
+  as the invariants of the input that hold there: the function, the variable and the datatype -/
+  invs : List (Id × Id × Id) := []
 
 /-- The class function of the constructor `c` at `tps`, which no other entry has. -/
 def Quots.absAt (Q : Quots) (c : Id) (tps : List Ty) : Option Id :=

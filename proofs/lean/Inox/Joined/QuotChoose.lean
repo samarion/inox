@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.QuotTypes
+import Inox.Joined.QuotInvs
 import Inox.Joined.Foralls
 
 /-!
@@ -9,13 +9,14 @@ import Inox.Joined.Foralls
 class function of a quotient is the free function of the query from the datatype of the quotient to
 itself that is no function of the input, and a function that reads representations is lowered to the read of the field of the
 datatype. The functions that no equation of the query defines and that read the representations of their
-arguments are answered by their results in the input (`Quots.ans`). The checks of the link (`quotLinkCheck`) say whether the choice is right, so no proof relies
+arguments are answered by their results in the input (`Quots.ans`). The invariants that the typings of the
+query may state of the parts of its variables are those of `invPartsCheck` (`invsOf`). The checks of the link (`quotLinkCheck`) say whether the choice is right, so no proof relies
 on it.
 -/
 
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
-open Inox.Quotient (readB)
+open Inox.Quotient (readB ctorSort)
 
 /-- The instances of `s` whose constructors have fields of kinds whose equality is kept, by at most `n`
 rounds of leaving out those that haven't. -/
@@ -36,6 +37,20 @@ def calledInsts (R : InputRead) : Nat → List (Id × List Ty) → List (Id × L
     match calls.find? fun (f, θ) => !θ.isEmpty && θ.all atomTy && (θs.lookup f).isNone with
     | some i => calledInsts R n (θs ++ [i])
     | none => θs
+
+/-- The entries of `Quots.invs` for the link `L` with the quotients `Q`: the functions that the invariants of the
+sorts of its instances are lowered to, of each variable of the query that is matched with one of the input. -/
+def invsOf (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) : List (Id × Id × Id) :=
+  let gs := ((quotTab R L).filterMap fun (c, θ, s, _) => match ctorSort R.program c with
+    | some s0 => match lookup_sort R.sorts s0 with
+      | .Ok (.Sort _ _ (some i) _) =>
+        ((L.sig R).funs i (funTargs R L i θ)).map fun (g, _) => (g, quotData (dataOf r) L s)
+      | _ => none
+    | none => none).eraseDups
+  let ys := (R.vars.filterMap fun (x, _) => match L.ctx R x with
+    | some (.Variable y, _) => some y
+    | _ => none).eraseDups
+  (gs.flatMap fun (g, d) => ys.map fun y => (g, y, d)).filter fun i => invPartsCheck R r L { Q with invs := [i] } es
 
 /-- The link `L` with the quotients of the input `R`, and the instances whose equality it keeps, where
 each quotient that the link lowers has one class function in the query. -/
@@ -83,6 +98,7 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   -- (`richVarTy`): only the link with the quotients keeps the equality of these
   let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)
     (L.kd.length + 1) L.kd
-  some ({ L with kd := [], kf }, es)
+  let L : Link := { L with kd := [], kf }
+  some ({ L with quots := some { Q with invs := invsOf R r L Q es } }, es)
 
 end Inox.Joined

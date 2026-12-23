@@ -16,12 +16,14 @@ namespace Inox.Certify
 open Inox.Semantics Inox.Bridge
 
 /-- A quotient of the query: its datatype `d`, the constructor `c` of `d`, the class function `g`, and
-the equivalence `f` of the representations. -/
+the equivalence `f` of the representations. Where `full` is false, only some of the constructions have a
+class: those of representations that satisfy their invariants. -/
 structure ClassSig where
   d : Id
   c : Id
   g : Id
   f : Id
+  full : Bool := true
 deriving DecidableEq, Repr
 
 variable [FunTyping] [FunCodes]
@@ -31,12 +33,12 @@ as `w`: the sets in both may list their elements in different orders. -/
 def ClassOf (G : Graph) (O : Oracle) (P : Program) (D : List Data) (q : ClassSig) (v w : Value) : Prop :=
   ∃ n w', fcall G O P n q.g [] [] [v] = .Ok w' ∧ HasV D w' (.ADTType q.d []) ∧ trV D w' = trV D w
 
-/-- Each value of the datatype of `q` is a construction, whose class is a value of the datatype that is
-its own class, and the equivalence of `q` holds of two representations where the classes of their
+/-- Each value of the datatype of `q` is a construction, whose class, which it has if `q` is `full`, is a
+value of the datatype that is its own class, and the equivalence of `q` holds of two representations where the classes of their
 constructions are the same SMT value, and is false of others. -/
 structure ClassOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (q : ClassSig) : Prop where
   shape : ∀ v, HasV D v (.ADTType q.d []) → ∃ x, v = .ADTV q.c [] [x]
-  total : ∀ v, HasV D v (.ADTType q.d []) → ∃ w, ClassOf G O P D q v w ∧
+  total : q.full = true → ∀ v, HasV D v (.ADTType q.d []) → ∃ w, ClassOf G O P D q v w ∧
     HasV D w (.ADTType q.d []) ∧ ClassOf G O P D q w w
   eqv : ∀ x y v w, HasV D (.ADTV q.c [] [x]) (.ADTType q.d []) →
     HasV D (.ADTV q.c [] [y]) (.ADTType q.d []) → ClassOf G O P D q (.ADTV q.c [] [x]) v →

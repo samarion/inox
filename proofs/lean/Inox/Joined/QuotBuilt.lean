@@ -98,7 +98,7 @@ theorem LinkLowers.expr (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (h
     (fun f _ _ h => by rw [hS.unints] at h; cases h)
     (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
-    ⟨fun c _ _ _ h => (by obtain ⟨_, _, h, -⟩ := h; rw [hS.lams] at h; cases h),
+    ⟨H.lam,
       fun t k h => (by rw [hS.valKinds] at h; cases h)⟩
     H.inl
     (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)

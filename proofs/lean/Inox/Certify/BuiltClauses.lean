@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Certify.QuotientClauses
+import Inox.Certify.DefClauses
 
 /-!
 # The calls of functions on values of quotients that are built in place
@@ -91,15 +92,57 @@ def builtClausesWith (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts :
           its.filterMap (builtClause D S b s g c)
       else []
 
+/-- The calls of `J` without those under a guard that also have values under none. -/
+def leastGuards (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  let free := (J.filter fun q => q.1 matches .Boolean true).map Prod.snd
+  J.filter fun q => (q.1 matches .Boolean true) || !free.contains q.2
+
+/-- The clauses `X`, with those that the clauses `f ts` of the classes `ts` of their conclusions add to
+the conclusions, and those that `g` gives of these, `n` times over. -/
+def addClasses (f g : List SmtTerm → List SmtTerm) : Nat → List SmtTerm → List SmtTerm
+  | 0, X => X
+  | n + 1, X =>
+    let U := unitsOf X 4
+    let Y := (f (U.flatMap quotSubterms).eraseDups).filter fun c => (leafOf U c).isSome && !X.contains c
+    let Z := (g U).filter fun c => !X.contains c
+    if Y.isEmpty && Z.isEmpty then X else addClasses f g n (X ++ Y ++ Z)
+
 /-- The equations that the unrolling states of the calls of `J` of the functions `Bs`, for the classes of
-the terms of the steps of `r`. -/
+the terms of the steps of `r`, and for those that these equations give the results of such calls, up to
+the definitions of the steps. -/
 def builtX (r : TermSteps) (Bs : List BuiltSig) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   if Bs.isEmpty then [] else
-  builtClausesWith (dataOf r) (sigsR r)
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    ((stepTerms r).flatMap quotSubterms).eraseDups Bs J
+  let f := fun ts => builtClausesWith (dataOf r) (sigsR r)
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ts Bs J
+  let ts := ((stepTerms r).flatMap quotSubterms).eraseDups
+  let qs := Bs.flatMap fun b => b.reads.map Prod.snd
+  let norm := (Inox.Rules.pathsI r).normSel
+  let C := (qs.flatMap fun q => (itemsOf (dataOf r) (sigsR r) [] ts q).map Prod.fst).eraseDups
+  let C := C.map fun t => (t, norm t)
+  let heads := (C.map fun p => smtHead p.1).eraseDups
+  let known := C.map Prod.snd
+  -- the classes of the steps stand for those with the same normal forms
+  let new := fun t => !(heads.contains (smtHead t) && known.contains (norm t))
+  addClasses (fun ts => f (ts.filter new)) (defUnits norm C) 4 (f ts)
 
 /-! ## The clauses hold -/
+
+/-- The clauses of `addClasses` hold where `X` and those that `f` and `g` give do. -/
+theorem addClasses_true {M : SmtModel} {f g : List SmtTerm → List SmtTerm}
+    (hf : ∀ ts, ∀ c ∈ f ts, __smtx_model_eval M c = .Boolean true)
+    (hg : ∀ U, (∀ u ∈ U, __smtx_model_eval M u = .Boolean true) →
+      ∀ c ∈ g U, __smtx_model_eval M c = .Boolean true) :
+    ∀ (n : Nat) {X : List SmtTerm}, (∀ c ∈ X, __smtx_model_eval M c = .Boolean true) →
+      ∀ c ∈ addClasses f g n X, __smtx_model_eval M c = .Boolean true
+  | 0, _, hX => hX
+  | n + 1, X, hX => by
+    simp only [addClasses]
+    split
+    · exact hX
+    · refine addClasses_true hf hg n fun c hc => ?_
+      rcases List.mem_append.mp hc with hc | hc
+      · exact (List.mem_append.mp hc).elim (hX c) fun h => hf _ c (List.mem_filter.mp h).1
+      · exact hg _ (unitsOf_true hX 4) c (List.mem_filter.mp hc).1
 
 theorem mem_choices {α : Type} : ∀ {ls : List (List α)} {t : List α}, t ∈ choices ls →
     List.Forall₂ (fun l a => a ∈ l) ls t
@@ -158,30 +201,22 @@ theorem itemsOf_ok (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {q : C
   · next k hk =>
     exact (List.mem_append.mp h).elim (classItems_ok hty hk hq hw hC it) (varItems_ok hk hq hvars hV it)
 
-/-- The equation of a call of `J` holds. -/
-theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {b : BuiltSig} {s : Sig} (hs : S.find? (·.name == b.f) = some s) (hsh : builtShape D S b s = true)
-    (hb : BuiltOk G O P D S b) {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M)
-    {g c : SmtTerm} (hc : smtHead c = ClassShape.head D s)
-    (hJ : __smtx_model_eval M g = .Boolean true → Called G O P D S M c)
-    {its : List (SmtTerm × SmtTerm)}
-    (hits : List.Forall₂ (fun rd it => ItemOk G O P D rd.2 M it) b.reads its) {t : SmtTerm}
-    (h : builtClause D S b s g c its = some t) : __smtx_model_eval M t = .Boolean true := by
-  unfold builtClause at h
-  dsimp only at h
-  split at h
-  swap
-  · cases h
-  next hchk =>
-  cases h
-  simp only [Bool.and_eq_true, List.all_cons, decide_eq_true_eq, List.all_eq_true] at hchk
-  obtain ⟨hpar, het, hgt, hht⟩ := hchk
-  refine impsOf_true hty hw het (fun h hh => ?_) fun hh => ?_
-  · rcases List.mem_cons.mp hh with rfl | hh
-    · exact hgt
-    · exact hht h hh
-  have hgv := hJ (hh g (.head _))
-  replace hh := fun h hm => hh h (List.mem_cons_of_mem _ hm)
+/-- Where a call of `J` has a value, and the arguments that the body of its function reads are the classes
+`its`, the body has the value of the call. -/
+theorem built_run (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.find? (·.name == b.f) = some s)
+    (hsh : builtShape D S b s = true) (hb : BuiltOk G O P D S b) (hty : LogosTyping) {M : SmtModel}
+    (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) {c : SmtTerm}
+    (hc : smtHead c = ClassShape.head D s) (hgv : Called G O P D S M c) {its : List (SmtTerm × SmtTerm)}
+    (hits : List.Forall₂ (fun rd it => ItemOk G O P D rd.2 M it) b.reads its)
+    (hpar : paramsB (ptys D (b.zs ++ s.params)) (its.map Prod.snd ++ smtArgs c) = true)
+    (hh : ∀ h ∈ (b.reads.zip its).filterMap fun (rd, it) => ((smtArgs c)[rd.1]?).map fun a => .eq a it.1,
+      __smtx_model_eval M h = .Boolean true) :
+    ∃ N bs m w k, Through D S (b.zs ++ s.params)
+        (substSmt (bindParams (ptys D (b.zs ++ s.params)) (its.map Prod.snd ++ smtArgs c))) M N ∧
+      model_wf N ∧ (∀ i, CallsOk G O P D S i N) ∧ VarsOk D (b.zs ++ s.params) (.Env [] bs) N ∧
+      EnvTy D (b.zs ++ s.params) (.Env [] bs) ∧
+      feval G O P m (.Env [] bs) b.body = .Ok w ∧ HasTy D S (b.zs ++ s.params) b.body k ∧
+      __smtx_model_eval M c = trV D w := by
   obtain ⟨s', hs', us, vs, rfl, hus, hvs, n, v, hr⟩ := hgv
   have hsm := List.mem_of_find?_eq_some hs
   have hsn : s.name = b.f := by simpa using List.find?_some hs
@@ -194,14 +229,14 @@ theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
     rcases hr with ⟨-, h⟩ | ⟨h, -⟩
     · exact h
     · rw [happ] at h; cases h
-  simp only [smtArgs_spine, smtArgs, List.nil_append] at hpar hh ⊢
+  simp only [smtArgs_spine, smtArgs, List.nil_append] at hpar hh
   -- the arguments that the body reads are the classes of the items
   have hread : ∃ ms, its.map (fun it => __smtx_model_eval M it.2) = ms.map (trV D) ∧
       List.Forall₂ (HasV D) ms (b.zs.map Prod.snd) ∧
       List.Forall₂ (fun (rd : Nat × ClassSig) m => ∃ a, vs[rd.1]? = some a ∧
         HasV D a (.ADTType rd.2.d []) ∧ HasV D (.ADTV rd.2.c [] [m]) (.ADTType rd.2.d []) ∧
         ClassOf G O P D rd.2 (.ADTV rd.2.c [] [m]) a) b.reads ms := by
-    clear hs hinf hnb hfr hpar het hht hgt
+    clear hs hinf hnb hfr hpar
     generalize b.reads = rds at hlen hrds hits hh
     generalize b.zs = zs at hlen hrds
     induction hits generalizing zs with
@@ -252,33 +287,56 @@ theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
       exact ⟨x :: ms, by simp [he2, h1], .cons (hT ▸ hasV_field hf hx) h2,
         .cons ⟨_, List.getElem?_eq_getElem hi', hvT, hx, n1, w1, hc1, hw1, hcl.trans heq.symm⟩ h3⟩
   obtain ⟨ms, hms, hmT, hrd⟩ := hread
-  let s0 : Sig := { name := b.f, params := b.zs ++ s'.params, ret := .IntegerType }
-  have hall : List.Forall₂ (HasV D) (ms ++ vs) (s0.params.map Prod.snd) := by
-    simp only [s0, List.map_append]
+  have hall : List.Forall₂ (HasV D) (ms ++ vs) ((b.zs ++ s'.params).map Prod.snd) := by
+    rw [List.map_append]
     exact List.rel_append hmT hvs
-  obtain ⟨hwf', hcalls', hVgen⟩ := bound_model' (G := G) (O := O) (P := P) hS (s := s0)
-    (fun p hp s1 hs1 => hfr p hp s1 hs1) hw hall
-  obtain ⟨bs, hbs⟩ := Inox.Bridge.bind_all_ok (ids := s0.params.map Prod.fst) (vs := ms ++ vs)
+  obtain ⟨bs, hbs⟩ := Inox.Bridge.bind_all_ok (ids := (b.zs ++ s'.params).map Prod.fst) (vs := ms ++ vs)
     (by simpa using hall.length_eq.symm)
-  obtain ⟨m, w, hev, hwv⟩ := hb s' hsm hsn vs n v hvs hcall ms hrd bs hbs
-  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hinf
-  have hE : EnvTy D s0.params (.Env [] bs) := fun x T hx w hw => by
-    obtain ⟨u, hu, huT⟩ := bind_lookup s0.params _ bs hbs hall x T hx
-    rw [lookup_var_det hw hu]; exact huT
-  have hbody := (ev hO hty hS hP.data (call_ty' hO hty hS hP m)
-    (infer_sound (dataOk_of_check hD) (foData_of_check hD) S _ _ _ hk) _ _ hE hev).2 _ hwf'
-    (hcalls' m (hC m)) (hVgen bs hbs)
   have hargs : (its.map Prod.snd ++ us).map (__smtx_model_eval M) = (ms ++ vs).map (trV D) := by
     rw [List.map_append, List.map_append, hus, ← hms, List.map_map]; rfl
+  let s0 : Sig := { name := b.f, params := b.zs ++ s'.params, ret := .IntegerType }
+  obtain ⟨hw', hc', hV'⟩ := bound_model' (G := G) (O := O) (P := P) hS (s := s0)
+    (fun p hp s1 hs1 => hfr p hp s1 hs1) hw hall
   obtain ⟨hσ, -⟩ := params_of_paramsB hty hw hpar
-  have hl : __smtx_model_eval M (spine (.UConst (nm s'.name) (s'.toDef D).ty) us) = trV D v := by
-    rw [eval_spine M _ _ rfl, hus]
+  obtain ⟨m, w, hev, hwv⟩ := hb s' hsm hsn vs n v hvs hcall ms hrd bs hbs
+  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hinf
+  refine ⟨_, bs, m, w, _, fun e T h => ?_, hw', fun i => hc' i (hC i), hV' bs hbs, fun x T hx u hu => ?_, hev,
+    infer_sound (dataOk_of_check hD) (foData_of_check hD) S _ _ _ hk, ?_⟩
+  · simp only [smtArgs_spine, smtArgs, List.nil_append]
+    rw [eval_subst hσ M _ (noBinder_tr h), bindingValues_bindParams, hargs]
+  · obtain ⟨u', hu', huT⟩ := bind_lookup _ _ bs hbs hall x T hx
+    rw [lookup_var_det hu hu']
+    exact huT
+  · rw [eval_spine M _ _ rfl, hus, hwv]
     exact (hC n).1 s' hsm hpr [] vs v hvs hcall
-  have hrhs : __smtx_model_eval M (substSmt (bindParams (ptys D (b.zs ++ s'.params))
-      (its.map Prod.snd ++ us)) (tr D S (b.zs ++ s'.params) b.body)) = trV D v := by
-    rw [eval_subst hσ M _ hnb, bindingValues_bindParams, hargs]
-    exact hbody.trans hwv
-  simp only [__smtx_model_eval, hl, hrhs, eval_eq_trV', decide_true]
+
+/-- The equation of a call of `J` holds. -/
+theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {b : BuiltSig} {s : Sig} (hs : S.find? (·.name == b.f) = some s) (hsh : builtShape D S b s = true)
+    (hb : BuiltOk G O P D S b) {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M)
+    {g c : SmtTerm} (hc : smtHead c = ClassShape.head D s)
+    (hJ : __smtx_model_eval M g = .Boolean true → Called G O P D S M c)
+    {its : List (SmtTerm × SmtTerm)}
+    (hits : List.Forall₂ (fun rd it => ItemOk G O P D rd.2 M it) b.reads its) {t : SmtTerm}
+    (h : builtClause D S b s g c its = some t) : __smtx_model_eval M t = .Boolean true := by
+  unfold builtClause at h
+  dsimp only at h
+  split at h
+  swap
+  · cases h
+  next hchk =>
+  cases h
+  simp only [Bool.and_eq_true, List.all_cons, decide_eq_true_eq, List.all_eq_true] at hchk
+  obtain ⟨hpar, het, hgt, hht⟩ := hchk
+  refine impsOf_true hty hw het (fun h hh => ?_) fun hh => ?_
+  · rcases List.mem_cons.mp hh with rfl | hh
+    · exact hgt
+    · exact hht h hh
+  have hgv := hJ (hh g (.head _))
+  obtain ⟨N, bs, m, w, k, hT, hwN, hcN, hvN, hE, hev, hk, hl⟩ := built_run hS hs hsh hb hty hw hC hc hgv hits hpar
+    fun h hm => hh h (List.mem_cons_of_mem _ hm)
+  have hbv := (ev hO hty hS hP.data (call_ty' hO hty hS hP m) hk _ w hE hev).2 N hwN (hcN m) hvN
+  simp only [__smtx_model_eval, hl, hT _ _ hk, hbv, eval_eq_trV', decide_true]
 
 /-- **The equations of the calls on values that are built in place hold** in a model of a solution of the
 query, where the graph and the program say of the quotients what `ClassOk` says, and of the functions

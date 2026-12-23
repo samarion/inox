@@ -5,7 +5,7 @@ import Inox.Lowered.Answered
 /-!
 # Answering the calls of a link by their results in the input
 
-The calls of the functions of the input that a link without lambdas lowers are lowered on its graph
+The calls of the functions of the input that a link lowers are lowered on its graph
 (`LinkLowers.calls`), for any number of arguments and at the type arguments of any environment, so the
 graph may answer some of the functions by the results that they have in the input
 (`Inox.Lowered.ansGraph`), and the link lowers the input on that graph too (`LinkLowers.answered`).
@@ -147,7 +147,7 @@ theorem LinkLowers.calls (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (
       (fun f _ _ h => by rw [hS.unints] at h; cases h)
       (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
       (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
-      ⟨fun c _ _ _ h => (by obtain ⟨_, _, h, -⟩ := h; rw [hS.lams] at h; cases h),
+      ⟨H.lam,
         fun t k h => (by rw [hS.valKinds] at h; cases h)⟩
       H.inl
       (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
@@ -188,9 +188,14 @@ theorem LinkLowers.body (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (h
 that answers these by their results in the input. -/
 theorem LinkLowers.answered (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = Option.none → G g = Option.none) :
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = Option.none → G g = Option.none)
+    (hA : ∀ g, A g = true → G g = Option.none) :
     LinkLowers Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT :=
-  { H with none := ansGraph_calls hO (H.calls hO hTW hsrc hAp) hG }
+  { H with
+    none := ansGraph_calls hO (H.calls hO hTW hsrc hAp) hG
+    lam := fun c ps b k hl env ws hws n v hv =>
+      let ⟨h1, v', h2, gc, h3, h4⟩ := H.lam c ps b k hl env ws hws n v hv
+      ⟨h1, v', h2, gc, ansGraph_some hA h3, h4⟩ }
 
 omit [G.Unfolds] [S.Applies Gs] in
 /-- The graph that answers `A` answers the dispatchers as `G` does. -/

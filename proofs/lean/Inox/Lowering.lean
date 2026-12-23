@@ -639,16 +639,18 @@ partial def unassume (e : Sexp) : Sexp :=
   | .expr items => .expr (items.map unassume)
   | other => other
 
+mutual
 /-- `e` without the conjuncts that have markers, of its conjunctions that hold where `e` does and
 of the conditions of its assumptions there, and without the assumptions whose conditions are
-then `true` or still have a marker, `(assume c b)` being `b`, there and inside its other
+then `true` or still have a marker (`stripBranches`), `(assume c b)` being `b`, there and inside its other
 subterms (`unassume`). The typings of values are the calls of their typing symbols first
 (`typingSymbolCalls`), which are kept. The other assumptions are kept, for the readings of
 `Inox/Terms.lean`. -/
 partial def strip (e : Sexp) : Sexp :=
   match e with
   | .expr [.atom "assume", c, b] =>
-    let c := strip (typingSymbolCalls c)
+    let c' := strip (typingSymbolCalls c)
+    let c := if t.hasMarker c' then stripBranches c else c'
     if t.hasMarker c || c == tt then strip b else .expr [.atom "assume", c, strip b]
   | .expr (.atom "and" :: cs) =>
     match (cs.map fun c => strip (typingSymbolCalls c)).filter (!t.hasMarker ·) with
@@ -656,6 +658,24 @@ partial def strip (e : Sexp) : Sexp :=
     | [c] => c
     | kept => .expr (.atom "and" :: kept)
   | other => t.unassume other
+
+/-- `strip` of the condition of an assumption that has markers left, such as the typing of a value of a
+datatype, which has those of the fields of each constructor in the branches of conditionals: without the
+conjuncts of these that have markers. -/
+partial def stripBranches (e : Sexp) : Sexp :=
+  match e with
+  | .expr [.atom "ite", c, a, b] =>
+    let (a, b) := (stripBranches a, stripBranches b)
+    if t.hasMarker c || (a == tt && b == tt) then tt else .expr [.atom "ite", c, a, b]
+  | .expr (.atom "and" :: cs) =>
+    match (cs.map stripBranches).filter (· != tt) with
+    | [] => tt
+    | [c] => c
+    | kept => .expr (.atom "and" :: kept)
+  | other =>
+    let c := strip (typingSymbolCalls other)
+    if t.hasMarker c then tt else c
+end
 
 /-- `e` mentions the atom `x`. -/
 partial def mentionsAtom (x : String) : Sexp → Bool

@@ -1146,7 +1146,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     have hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R)
         (invLowFn R r L0) L.μ := by
       have ht := htyped
-      simp only [typedCheck, Bool.and_eq_true, List.all_eq_true] at ht
+      simp only [typedCheck, typedCheckW, Bool.and_eq_true, List.all_eq_true] at ht
       obtain ⟨⟨hrc, -⟩, -⟩ := ht
       rw [hLc, hLrefs, hLμ] at hrc
       exact refCtors_of (K := (L.sig R).cmap) hrc
@@ -1434,7 +1434,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     have hRCA : RefCtorsA R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R)
         (invLowFnA R r L0) L.kdom := by
       have ht := htyped
-      simp only [typedCheck, Bool.and_eq_true] at ht
+      simp only [typedCheck, typedCheckW, Bool.and_eq_true] at ht
       have h := ht.1.2.1
       rw [hLc, hLrefs, hLkd] at h
       exact refCtorsA_of (dom := L.kdom) h fun _ _ h => kdom_mem h
