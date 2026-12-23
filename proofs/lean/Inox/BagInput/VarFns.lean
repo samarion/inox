@@ -178,13 +178,12 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O
   have hT0 : TysAt O1 C.names (TeOf Te) (elemTy C.elems) tys tys' :=
     ⟨fun i T h => elemsAt_lt (hTe (i, T) h).2 ▸ hT.1 i T h,
       fun i T h => elemsAt_lt (hTe (i, T) h).2 ▸ hT.2.1 i T h, hT.2.2⟩
-  obtain ⟨e, henc, -⟩ := posTy_enc hB hR1 hk.keeps hSo hFn ht (ftOf_same hs) hna
+  have H := posTy_enc hB hR1 hk.keeps hSo hFn ht (ftOf_same hs) hna
     (coverCheck_fo_sigOf h hp).1 (coverCheck_fo_sigOf h hp).2 hpk hFn.2.2.2 hs hT elems
-    (fun ks k f f' hr => apply_alike_base hB hSo hFn hR1.oracle (ftOf_same hs) ht hr) hpos
-    (hk.plain Te tys tys' hT) (fun ts u ks k hpt hg hte => ?_) he1 hkf
-  · obtain ⟨w, v', h1, h2, h3⟩ := henc.typed hO1 hT1 hT e vars vars' hv
-    exact ⟨w, v', h1, .inr hfr, h2, h3⟩
-  · have er : O1.resolve tys (.FunctionType ts u) = atTy (elemTy C.elems) Te (.FunctionType ts u) :=
+    (fun ks k f f' hr => apply_alike_base hB hSo hFn hR1 (ftOf_same hs) ht hr) hpos
+    (hk.plain Te tys tys' hT)
+  obtain ⟨e, henc, -⟩ := H (fun ts u ks k hpt hg hte => by
+    have er : O1.resolve tys (.FunctionType ts u) = atTy (elemTy C.elems) Te (.FunctionType ts u) :=
       atTy_eq hO1 (fun p hp => (hTe p hp).1) hT0 hpt.fnsTy
     have ee := fnTy_erase hB.toBaseCore hT hpt.fnsTy hte
     refine ⟨fun f f' hr hc => ?_, fun f hf1 => ?_⟩
@@ -195,7 +194,10 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O
     · rw [er] at hf1 ee ⊢
       rw [hty1] at hf1
       obtain ⟨w, f', q, h1, h2⟩ := hf _ _ hg ee f hf1
-      exact ⟨w, f', q, by rw [← hro]; exact h1, by rw [← ha, hl]; exact h2⟩
+      rw [hrel, hveq, hro] at h1
+      exact ⟨w, f', q, h1, by rw [← ha, hl]; exact h2⟩) he1 hkf
+  obtain ⟨w, v', h1, h2, h3⟩ := henc.typed hO1 hT1 hT e vars vars' hv
+  exact ⟨w, v', h1, .inr hfr, h2, h3⟩
 
 /-- A solution of the input gives one of the encoded input under `varOracle`, where the checks hold and no
 quantifier ranges over functions. -/
@@ -284,7 +286,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
   obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR (hTW _) hok h (.of_eq hi) hc (unintsAt_nil hun) hne htot
     hfns hsc hvc (sigOfCheck_sound hc).2.1 how hel hf hk hs'
-  exact hno _ h1 hW1 (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hTA hR hne hE)
+  exact hno _ h1 hW1 (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
     (interpsTyped_of_check (R := Re) (is := Re.interps) h1
       (fun K V _ _ _ _ _ _ _ _ => (hW1 _).admits _ _) (by rw [hi]; exact hm)) vs' hs1
 

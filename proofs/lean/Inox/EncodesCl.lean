@@ -145,6 +145,9 @@ theorem Encodes.to_false {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
     | (apply Encodes.extEquals <;> cl_close)
     | (apply Encodes.extMember <;> cl_close)
     | (apply Encodes.extSubset <;> cl_close)
+    | (rename_i hub hcb _ _ _ _ hps hkb hb _
+       exact Encodes.forallUnused (cl := false) hub (fun h => hcb (.inr (h.resolve_left (by simp)))) hps
+         hkb hb)
 
 /-- An encoding at `cl` is one at any `cl'` that is true only where `cl` is. -/
 theorem Encodes.mono_cl {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}

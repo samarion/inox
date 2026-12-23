@@ -142,14 +142,14 @@ theorem sub {Te L : Types} (h : (Te.all fun p => L.any fun q => q.1 == p.1 && ty
 /-- The values of the types `V` that hold functions, of `Ps`, have encodings of the encoded types, of
 `P`, in the environments that make the types of elements theirs. -/
 def VarsFwd (O : Oracle) (Ps P : Program) (N : Inox.Bags.Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (V : List (Types × Kind × Ty × Ty)) : Prop :=
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Encoded.Sig) (V : List (Types × Kind × Ty × Ty)) : Prop :=
   ∀ Te k t t', (Te, k, t, t') ∈ V → ∀ tys tys', TysAt O N (TeOf Te) T0 tys tys' → ∀ vars vars' v,
     O.has_type Ps (.Env tys vars) v t = true →
       ∃ w v', equiv_value v w = true ∧ (w = v ∨ Inox.FEquivalent.FRespects noGraph O Ps) ∧
         O.has_type P (.Env tys' vars') v' t' = true ∧ Rel O P N R E T0 S k w v'
 
 theorem varsFwd_nil {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {V : List (Types × Kind × Ty × Ty)}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Encoded.Sig} {V : List (Types × Kind × Ty × Ty)}
     (h : V = []) : VarsFwd O Ps P N R E T0 S V := fun _ _ _ _ hm => by rw [h] at hm; cases hm
 
 /-- A value of a variable of the input with bags relates to a value of the variable in the encoded

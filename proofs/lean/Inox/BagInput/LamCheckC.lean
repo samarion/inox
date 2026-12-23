@@ -13,6 +13,25 @@ namespace Inox.BagInput
 
 open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
+/-- `mem_lambda`, computed. -/
+def memLambdaC (ps : List Param) (b : Expr) (ctx : List Param) : List LambdaEntry → Bool
+  | [] => false
+  | .LambdaEntry ps1 b1 ctx1 :: rest =>
+    (paramsEq ps1 ps && exprEq b1 b && paramsEq ctx1 ctx) || memLambdaC ps b ctx rest
+
+theorem memLambdaC_sound {ps : List Param} {b : Expr} {ctx : List Param} :
+    ∀ {L : List LambdaEntry}, memLambdaC ps b ctx L = true → mem_lambda ps b ctx L = true
+  | [], h => by cases h
+  | .LambdaEntry ps1 b1 ctx1 :: rest, h => by
+    simp only [memLambdaC, Bool.or_eq_true, Bool.and_eq_true] at h
+    simp only [mem_lambda, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    rcases h with ⟨⟨h1, h2⟩, h3⟩ | h
+    · cases paramsEq_eq h1
+      cases exprEq_eq h2
+      cases paramsEq_eq h3
+      exact .inl ⟨⟨rfl, rfl⟩, rfl⟩
+    · exact .inr (memLambdaC_sound h)
+
 /-- `lamCheck` at `K_of C`, computed: the kinds are those of `pkind`. -/
 def lamCheckC (C : Coverage) (S : CSig) (Te : Types) (g : List (Id × Kind) → Expr → Kind) (P : Program)
     (gt : List Instance) (Le : List LambdaEntry) (ps : List Param) (b : Expr) (ctx : List Param)
@@ -28,7 +47,7 @@ def lamCheckC (C : Coverage) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
             | some k => kindEq k p.2
             | none => false
           | none => false) &&
-        !S.sig.cmpArgs ks && mem_lambda c.ps' c.body' (encParams C.names ctx) Le
+        !S.sig.cmpArgs ks && memLambdaC c.ps' c.body' (encParams C.names ctx) Le
     | _ => false
   | none => true
 
@@ -59,7 +78,7 @@ theorem lamCheckC_sound {C : Coverage} {S : CSig} {Te : Types} {g : List (Id × 
           (Encoded.kindOf (K_of C) U) = .fn ks k := by
         have := pkind_kind C _ _ hk
         simpa only [Encoded.kindOf] using this
-      refine ⟨⟨⟨by rw [hfn]; exact he, ?_⟩, by rw [hks]; exact hcmp⟩, hm⟩
+      refine ⟨⟨⟨by rw [hfn]; exact he, ?_⟩, by rw [hks]; exact hcmp⟩, memLambdaC_sound hm⟩
       refine List.all_eq_true.2 fun p hp => ?_
       have := List.all_eq_true.1 hc p hp
       split at this
@@ -82,9 +101,7 @@ theorem lamsCheckC_sound {C : Coverage} {S : CSig} {Te : Types} {g : List (Id ×
   simp only [lamsCheckC, lamsCheck, List.all_eq_true] at h ⊢
   intro p hp
   have := h p hp
-  split at this
-  rename_i ps b ctx _
-  simp only [*]
+  obtain ⟨⟨ps, b, ctx⟩, c⟩ := p
   exact lamCheckC_sound this
 
 end Inox.BagInput

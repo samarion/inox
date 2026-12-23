@@ -97,14 +97,29 @@ theorem type_of_noTP_lt (P : Program) (gt : List Instance) (s1 s2 : List Param) 
       fun ts h => subst_types_noTP s1 s2 ts (noTPs_all h)
     refine ⟨fun e ctx h ha => ?_, fun es ctx h ha => ?_, fun es ctx k v h ha => ?_⟩
     · obtain ⟨fs, cs, ss, is', eqv, ft⟩ := P
-      cases e <;> (try simp at h) <;>
-        (try simp only [anyE, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true',
-          Bool.not_eq_false, Bool.false_or, Bool.not_eq_false'] at ha) <;>
+      cases e
+      case ADT c tps args =>
+        simp at h
+        simp only [anyE, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true',
+          Bool.not_eq_false, Bool.false_or] at ha
+        simp only [type_of]
+        rw [hts tps ha.1, hl args ctx (by omega) ha.2]
+      case FiniteMap es d kt vt =>
+        simp at h
+        simp only [anyE, Bool.or_eq_false_iff, Bool.not_eq_false', Bool.false_or] at ha
+        simp only [type_of]
+        rw [subst_type_noTP s1 s2 kt ha.1.2, subst_type_noTP s1 s2 vt ha.2,
+          he d ctx (by omega) ha.1.1.2, hp es ctx _ _ (by omega) ha.1.1.1]
+      all_goals
+        simp at h
+        simp only [anyE, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true',
+          Bool.not_eq_false, Bool.false_or, Bool.not_eq_false'] at ha
+        try casesm* _ ∧ _
         first
-          | (simp (disch := first | omega | exact ha | simp [ha]) only [type_of, he, hl, hp, hts,
-              subst_type_noTP s1 s2]; done)
+          | (simp (disch := first | omega | assumption) only [type_of, he, hl, hp, hts,
+              subst_type_noTP s1 s2])
           | (unfold type_of; rfl)
-    · cases es <;> (try simp at h) <;>
+    · cases es <;> simp at h <;>
         simp only [anyL, Bool.or_eq_false_iff] at ha <;>
         simp (disch := first | omega | simp [ha]) only [type_of_list, he, hl]
     · cases es with
