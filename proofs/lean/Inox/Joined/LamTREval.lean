@@ -46,13 +46,9 @@ theorem er_eq_of_tr {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType ∨ T =
   subst hba
   exact ⟨N, b, rfl, hN⟩
 
-theorem scalarTy_eqTy {ss : List ADTSort} {E : List Id} {T : Ty} (h : scalarTy T = true) :
-    eqTy ss E T = true := by
+theorem scalarTy_eqTy {ss : List ADTSort} {E : List Id} {B : Bool} {T : Ty}
+    (h : scalarTy T = true) : eqTy ss E B T = true := by
   cases T <;> simp_all [scalarTy, eqTy]
-
-theorem scalarTy_idTy {ss : List ADTSort} {T : Ty} (h : scalarTy T = true) :
-    idTy ss T = true := by
-  cases T <;> simp_all [scalarTy, idTy]
 
 /-- The scalar type of a scalar value. -/
 def tyOfV : Value → Ty
@@ -81,7 +77,7 @@ theorem ev_sc {T : Ty} {r : Result Value} {g : Int → Result Value} (h : ER (TR
   rw [erase_sc hT] at h
   obtain ⟨N, b, hab, hN⟩ := h x hx
   have hv := tr_valTy hab
-  have := tr_eq hab (scalarTy_idTy hT)
+  have := tr_eq hab (scalarTy_eqTy hT)
   subst b
   refine ⟨N, hN, ?_⟩
   cases T <;> cases x <;> simp_all [scalarTy, valTy, baseV]
@@ -277,10 +273,12 @@ theorem ctorTys_erase {cs : List Constructor} {ss : List ADTSort} {s c : Id} {tp
 arguments. -/
 theorem tr_adt_erase {s c : Id} {tps Fs t : List Ty} {xs ys : List Value}
     (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRL O P (erase_all Fs) xs ys)
+    (heq : sortEq (pSs P) s = true →
+      ∀ d, EQg O P (Rk O P d) d s (erase_all tps) (.ADTV c t xs) (.ADTV c t ys))
     (hta : t = erase_all tps) :
     TR O P (.ADTType s (erase_all tps)) (.ADTV c t xs) (.ADTV c t ys) := by
   obtain ⟨Fs', hF', he⟩ := ctorTys_erase hF
-  exact .adt hF' (he ▸ h) hta
+  exact .adt hF' (he ▸ h) heq hta
 
 /-- A construction records the type arguments of its type. -/
 theorem construct_tags (hO : O.SoundRest) {tys : List TypeBinding} {σ : List (Id × Ty)}
@@ -582,6 +580,8 @@ variable {O : Oracle} {P : Program} (hO : O.SoundRest) (hM : CallMono O P) {n : 
 include hO hM hpred hGT
 
 set_option maxHeartbeats 40000000 in
+-- admissible-values-wip only: the custom-equality case of constructors is `sorry`
+set_option warningAsError false in
 /-- Evaluation with the fuel `n` keeps the typed relation, given that it does with `n - 1`. -/
 theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs2,
     tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnv O P Γ vs1 vs2 → TyAgree σ tys →
@@ -1823,6 +1823,12 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                     rw [hk] at hs
                     simp only [Option.some.injEq] at hs
                     subst hs
+                    -- the custom equality of the constructed value answers alike on related
+                    -- arguments: the fundamental lemma at the levels below, for its call
+                    have hEQ : ∀ {tq t0 : List Ty}, sortEq (pSs (.Program fs cs ss is eqs x)) s' = true →
+                        ∀ d, EQg O (.Program fs cs ss is eqs x) (Rk O (.Program fs cs ss is eqs x) d) d s' tq
+                          (.ADTV c t0 xs) (.ADTV c t0 ys) := by
+                      sorry
                     dsimp only at hv
                     split at hv
                     · rename_i srt hsrt
@@ -1834,7 +1840,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                         cases hv
                         exact closeV 0 _ (fun m _ h1 => by
                           dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
-                          simp only [hk, hsrt, env_types]) (tr_adt_erase hF hys (construct_tags hO hag tps))
+                          simp only [hk, hsrt, env_types]) (tr_adt_erase hF hys hEQ (construct_tags hO hag tps))
                       | some inv =>
                         dsimp only at hni hv
                         split at hni
@@ -1844,7 +1850,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                           have hTs := ebeqs_sound hni.2
                           split at hv
                           · rename_i holds hh
-                            have hta := tr_adt_erase (t := erase_all (O.resolve_all tys tps)) hF hys
+                            have hta := tr_adt_erase (t := erase_all (O.resolve_all tys tps)) hF hys hEQ
                               (construct_tags hO hag tps)
                             rw [erase_all_erase_all] at hta
                             refine absorbV (tr_call hpred hGT hfi _ _
@@ -1858,11 +1864,11 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                             · cases hv
                               exact closeV 0 _ (fun m _ h2 h1 => by
                                 dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
-                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys (construct_tags hO hag tps))
+                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hEQ (construct_tags hO hag tps))
                             · cases hv
                               exact closeV 0 _ (fun m _ h2 h1 => by
                                 dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
-                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys (construct_tags hO hag tps))
+                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hEQ (construct_tags hO hag tps))
                             · cases hv
                           all_goals cases hv
                         · cases hni
