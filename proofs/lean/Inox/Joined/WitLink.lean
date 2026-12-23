@@ -14,9 +14,10 @@ Two function values of the input that differ at some arguments (`PDiff`) are rea
 closures that differ at the lowerings of these arguments, as `WitVF` asks: one has a value and the
 other has none, or both have values of distinct SMT values (`witF_apps`). This asks of the kinds of
 the arguments only that they are those of the parameters of the functions that the closures call, and
-of the results that values which differ are lowered to values of distinct SMT values (`NeK`). This is
-so of a kind whose equality the lowering keeps (`EqK`), at a type whose values the query compares
-(`EqTy`), and of function values, whether they are lowered to their codes or to closures.
+of the results that values which aren't of one class are lowered to values of distinct SMT values
+(`NeK`). This is so of a kind whose equality the lowering keeps (`EqK`), at a first-order type whose
+values the query compares (`EqTy`), and of function values, whether they are lowered to their codes or
+to closures, as those of one code are of one class.
 -/
 
 namespace Inox.Joined
@@ -49,56 +50,68 @@ def AppsBoth (G : Graph) (O : Oracle) (Ps : Program) (K : CMap)
       ∀ n v, apply O Ps true n w xs = .Ok v → Inox.Lowered.Has T Cd k v ∧
         ∃ v', VK K C k v v' CT ∧ gg (.IntV j :: xs') = .Ok v'
 
-/-- Values of the kind `k` that differ are lowered to values of distinct SMT values, where the
-lowerings `x` are those of `A`. -/
+/-- Values of type-checked closures of the type `U` that aren't of one class, of the kind `k`, are
+lowered to values of distinct SMT values, where the lowerings `x` are those of `A`. -/
 def NeK (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (K : CMap)
-    (C : Codes) (CT : DCodes) (D : List Data) (k : LK) (A : Value → Prop) : Prop :=
+    (C : Codes) (CT : DCodes) (D : List Data) (k : LK) (U : Ty) (A : Value → Prop) : Prop :=
   ∀ {a c x y : Value}, Inox.Lowered.Has T Cd k a → Inox.Lowered.Has T Cd k c → VK K C k a x CT →
-    VK K C k c y CT → A x → A y → (∀ n, O.value_eq Ps n a c = .Ok false) → trV D x ≠ trV D y
+    VK K C k c y CT → A x → A y → TCV O Ps U a → TCV O Ps U c → ¬CSame O Ps U a c → trV D x ≠ trV D y
+
+/-- Values of a first-order type with one normal form are of one class. -/
+theorem csame_of_canonD {O : Oracle} {P : Program} {T : Ty} (hT : FoTy P T) {a b : Value}
+    (ha : TCV O P T a) (hb : TCV O P T b) (h : canonD a = canonD b) : CSame O P T a b :=
+  .step ⟨ha, hb, .inl ⟨none, leafOks_none, .perm hT (tcv_valTy ha) (tcv_valTy hb) h,
+    .perm hT (tcv_valTy hb) (tcv_valTy ha) h.symm⟩⟩
 
 variable [FunTyping] in
-/-- `NeK` of a kind whose equality the lowering keeps, at values of a type that the query compares. -/
+/-- `NeK` of a kind whose equality the lowering keeps, at a first-order type whose values the query
+compares. -/
 theorem neK_of_eqTy {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
     {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
     {D : List Data} (hD : DataOk D) (hPD : ProgData D P) {k : LK} (hEq : EqK O Ps P T Cd K C CT k)
-    {U : Ty} (hU : EqTy D U) {A : Value → Prop} (hA : ∀ x, A x → HasV D x U) :
-    NeK O Ps T Cd K C CT D k A := by
-  intro a c x y ka kc vx vy hx hy hac he
-  have h := hEq (fuel := 0) ka kc vx vy (hac 0)
+    {U V : Ty} (hV : FoTy Ps V) (hU : EqTy D U) {A : Value → Prop} (hA : ∀ x, A x → HasV D x U) :
+    NeK O Ps T Cd K C CT D k V A := by
+  intro a c x y ka kc vx vy hx hy ta tc hac he
+  have hf : O.value_eq Ps 0 a c = .Ok false := by
+    rw [value_eq_canonD hO.toSoundRest hV (tcv_valTy ta) (tcv_valTy tc)]
+    simp only [Result.Ok.injEq, decide_eq_false_iff_not]
+    exact fun h => hac (csame_of_canonD hV ta tc h)
+  have h := hEq (fuel := 0) ka kc vx vy hf
   rw [value_eq_hasV hD hO P hPD hU (hA x hx) (hA y hy)] at h
   simp [he] at h
 
 variable [FunTyping] in
-/-- `NeK` of function values: those that differ have other codes, whether they are lowered to these
-or to the closures that apply them. -/
-theorem neK_of_fnKind {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
+/-- `NeK` of function values: those that aren't of one class have other codes, whether they are
+lowered to these or to the closures that apply them. -/
+theorem neK_of_fnKind {O : Oracle} {Ps : Program} {K : CMap}
     {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
-    {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
-    (hEq : ∀ h, EqK O Ps P T Cd K C CT (.code h)) {k : LK} (hk : fnKind k = true)
-    {A : Value → Prop} : NeK O Ps T Cd K C CT D k A := by
-  have key : ∀ {h : Id} {a c : Value} {i j : Int}, Cd h a → Cd h c →
-      VK K C (.code h) a (.IntV i) CT → VK K C (.code h) c (.IntV j) CT →
-      (∀ n, O.value_eq Ps n a c = .Ok false) → i ≠ j := by
-    rintro h a c i j ha hc vi vj hac rfl
-    have h := hEq h (fuel := 0) (.code ha) (.code hc) vi vj (hac 0)
-    rw [value_eq_hasV hD hO P hPD (T := .IntegerType) ⟨trivial, .inl trivial⟩
-      (a := .IntV i) (b := .IntV i) (by unfold HasV; trivial) (by unfold HasV; trivial)] at h
-    simp at h
-  intro a c x y ka kc vx vy _ _ hac he
+    {D : List Data} {k : LK} (hk : fnKind k = true) {U : Ty}
+    (hC : ∀ {h : Id} {n : Nat}, k = .fn h n ∨ k = .code h → ∀ {j : Int} {B : Value → Prop} {a c : Value},
+      codesAt CT h C j = some B → B a → B c → TCV O Ps U a → TCV O Ps U c → CSame O Ps U a c)
+    {A : Value → Prop} : NeK O Ps T Cd K C CT D k U A := by
+  have key : ∀ {h : Id} {n : Nat}, k = .fn h n ∨ k = .code h → ∀ {a c : Value} {i j : Int},
+      Own.CodeR (codesAt CT h C) a (.IntV i) → Own.CodeR (codesAt CT h C) c (.IntV j) →
+      TCV O Ps U a → TCV O Ps U c → ¬CSame O Ps U a c → i ≠ j := by
+    rintro h n hk a c i j vi vj ta tc hac rfl
+    cases vi with | mk hi ha =>
+    cases vj with | mk hj hc =>
+    rw [hi] at hj
+    cases hj
+    exact hac (hC (n := n) hk hi ha hc ta tc)
+  intro a c x y ka kc vx vy _ _ ta tc hac he
   cases k with
   | code h =>
     cases ka with | code ha =>
     cases kc with | code hc =>
     obtain ⟨_, _, _, i, _, rfl, rfl, -⟩ := vk_code_clo vx
     obtain ⟨_, _, _, j, _, rfl, rfl, -⟩ := vk_code_clo vy
-    exact key ha hc vx vy hac (by simpa [trV] using he)
+    simp only [VK] at vx vy
+    exact key (n := 0) (.inr rfl) vx vy ta tc hac (by simpa [trV] using he)
   | fn h n =>
-    cases ka with | fn ha =>
-    cases kc with | fn hc =>
     simp only [VK] at vx vy
     obtain ⟨i, ps, ri, rfl, -⟩ := vx
     obtain ⟨j, qs, rj, rfl, -⟩ := vy
-    refine key ha hc (by simpa only [VK] using ri) (by simpa only [VK] using rj) hac ?_
+    refine key (.inl rfl) ri rj ta tc hac ?_
     simp only [mkClo, trV, Smtm.SmtValue.Numeral.injEq] at he
     exact (mkClo_same (h := h) (h' := h) (ps := ps) (qs := qs) (funCode_eq_iff.mp he)).2
   | _ => simp [fnKind] at hk
@@ -109,7 +122,7 @@ theorem witF_apps {G : Graph} {O : Oracle} {Ps P : Program} {K : CMap}
     {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
     {D : List Data} {ks : List LK} {k : LK} {h1 h2 : Id}
     (hA1 : AppsBoth G O Ps K T C Cd CT h1 ks k) (hA2 : AppsBoth G O Ps K T C Cd CT h2 ks k)
-    (hne : NeK O Ps T Cd K C CT D k fun x =>
+    {U : Ty} (hne : NeK O Ps T Cd K C CT D k U fun x =>
       ∃ h gg vs, (h = h1 ∨ h = h2) ∧ G h = some gg ∧ gg vs = .Ok x)
     {fv gv fv' gv' : Value} {n1 n2 : Nat} (hn1 : n1 = ks.length) (hn2 : n2 = ks.length)
     (hfc : ∃ ps b e, fv = .ClosureV ps b e) (hgc : ∃ ps b e, gv = .ClosureV ps b e)
@@ -117,7 +130,7 @@ theorem witF_apps {G : Graph} {O : Oracle} {Ps P : Program} {K : CMap}
     (hfk : VK K C (.fn h1 n1) fv fv' CT) (hgk : VK K C (.fn h2 n2) gv gv' CT)
     {xs xs' : List Value} (hlen : xs'.length = ks.length)
     (hxs : Inox.Lowered.Has T Cd (.tuple ks) (.TupleV xs)) (hvk : VKs K C ks xs xs' CT)
-    {tot : Bool} (hd : WDiff O Ps tot fv gv xs) :
+    {tot : Bool} (hd : WDiff O Ps U tot fv gv xs) :
     ((Fails G O P fv' xs' ∧ ¬Fails G O P gv' xs') ∨ (¬Fails G O P fv' xs' ∧ Fails G O P gv' xs') ∨
       ∃ n x m y, fapply G O P n fv' xs' = .Ok x ∧ fapply G O P m gv' xs' = .Ok y ∧
         trV D x ≠ trV D y) ∧
@@ -147,13 +160,14 @@ theorem witF_apps {G : Graph} {O : Oracle} {Ps P : Program} {K : CMap}
         h, gg, _, hr, hgg, hq⟩
   obtain ⟨b1, f1⟩ := key hA1 (.inl rfl) hn1 hfc hf hfk
   obtain ⟨b2, f2⟩ := key hA2 (.inr rfl) hn2 hgc hg hgk
-  have hv : (∃ a c, Has O Ps fv xs a ∧ Has O Ps gv xs c ∧ ∀ n, O.value_eq Ps n a c = .Ok false) →
+  have hv : (∃ a c, Has O Ps fv xs a ∧ Has O Ps gv xs c ∧ TCV O Ps U a ∧ TCV O Ps U c ∧
+      ¬CSame O Ps U a c) →
       ∃ n x m y, fapply G O P n fv' xs' = .Ok x ∧ fapply G O P m gv' xs' = .Ok y ∧
         trV D x ≠ trV D y := by
-    rintro ⟨a, c, ha, hc, hac⟩
+    rintro ⟨a, c, ha, hc, ta, tc, hac⟩
     obtain ⟨ka, x, vx, hx, tx⟩ := f1 a ha
     obtain ⟨kc, y, vy, hy, ty⟩ := f2 c hc
-    exact ⟨2, x, 2, y, hx, hy, hne ka kc vx vy tx ty hac⟩
+    exact ⟨2, x, 2, y, hx, hy, hne ka kc vx vy tx ty ta tc hac⟩
   refine ⟨?_, fun ht => hv (hd.2 ht)⟩
   rcases hd.1 with ⟨⟨a, ha⟩, hc⟩ | ⟨ha, ⟨c, hc⟩⟩ | h
   · obtain ⟨-, x, -, hx, -⟩ := f1 a ha
@@ -161,6 +175,11 @@ theorem witF_apps {G : Graph} {O : Oracle} {Ps P : Program} {K : CMap}
   · obtain ⟨-, y, -, hy, -⟩ := f2 c hc
     exact .inl ⟨fun n x hx => let ⟨a, h⟩ := b1 n x hx; ha a h, fun hF => hF 2 y hy⟩
   · exact .inr (.inr (hv h))
+
+/-- The type of the results of a type of functions. -/
+def resultOf : Ty → Ty
+  | .FunctionType _ U => U
+  | T => T
 
 /-- At the values `bs` of the variables of the input, those of the variables `p.2.2.1` are arguments
 where the applications of the values of the expressions `p.1` and `p.2.1` differ, unless these two
@@ -171,7 +190,7 @@ def DiffAt (O : Oracle) (P : Program) (tot : Bool) (bs : List Binding)
   ∃ n fv gv xs, feval noGraph O P n (.Env [] bs) p.1 = .Ok fv ∧
     feval noGraph O P n (.Env [] bs) p.2.1 = .Ok gv ∧
     List.Forall₂ (fun y x => lookup_var bs y = .Ok x) p.2.2.1 xs ∧
-    (WDiff O P tot fv gv xs ∨ CSame O P (erase p.2.2.2) fv gv)
+    (WDiff O P (resultOf (erase p.2.2.2)) tot fv gv xs ∨ CSame O P (erase p.2.2.2) fv gv)
 
 /-- The bindings `bs` give the variables of the definition the parts of the value `v`: the first
 element of a set, or the first key of a map, its value and the default, where there are some, and `v`

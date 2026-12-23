@@ -9,9 +9,9 @@ import Inox.Joined.WitLink
 # Checking the extensions of an input by arguments where function values differ
 
 `diffsCheckP R ds` checks of each definition of `ds` that it is that of two expressions of the
-input, variables or lambdas, of one type of function values of parameters of `Told` and
-first-order results (`sideTy`), that are variables that the input says differ (`neqIn`) or whose parameters are of types
-that have values, and that its variables are fresh: then the solutions of `R` extend to solutions of `R.addVarsL ds` (`diffsOkP_of_check`), whose values of
+input, variables or lambdas, of one type of function values (`sideTy`) of parameters of `inTy` and
+results of `extIn`, functions included, that are variables that the input says differ (`neqIn`) or are
+of a type of `extTy` whose parameters have values, and that its variables are fresh: then the solutions of `R` extend to solutions of `R.addVarsL ds` (`diffsOkP_of_check`), whose values of
 the arguments are where the two function values differ if they do (`diffsHold_at`), so that `R` has
 no solution where the extension has none (`no_solution_withWits`).
 -/
@@ -21,15 +21,14 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Classes Inox.Lowered
 
 /-- The definition `d` extends `R` by arguments where two expressions of the input differ: `f` and
-`g` have function values of parameters `Ts`, of `Told`, and first-order results `U` (`sideTy`), which
-have values
-at every argument where functions are total (`sideTotal`); the variables `ws` are distinct, one for
+`g` have function values of parameters `Ts`, of `inTy`, and results `U`, of `extIn` (`sideTy`), which
+have values at every argument where functions are total (`sideTotal`); the variables `ws` are distinct, one for
 each parameter, and fresh. -/
 def diffTyCheck (R : InputRead) (d : DiffDef) : Bool :=
   sideTy R d.f (.FunctionType d.Ts d.U) && sideTy R d.g (.FunctionType d.Ts d.U) &&
   (!R.total || sideTotal R d.f d.Ts d.U && sideTotal R d.g d.Ts d.U) &&
-  d.Ts.all (toldTy (!R.total) R.ctors R.sorts) &&
-  foTy R.sorts (foSorts R.ctors R.sorts) d.U &&
+  d.Ts.all (inTy R.program) &&
+  extIn R.program d.U &&
   tyEq 100 (erase (.FunctionType d.Ts d.U)) (.FunctionType d.Ts d.U) &&
   decide d.ws.Nodup && d.ws.length == d.Ts.length &&
   d.ws.all fun w => !(R.vars.map Prod.fst).contains w && (R.funTys.lookup w).isNone &&
@@ -52,10 +51,11 @@ theorem hasValue_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
   let ⟨n, _, hn⟩ := List.any_eq_true.mp h
   inhabited_typed hO hTW hTW.admitsConsts n T hn
 
-/-- The definition `d` is of `diffTyCheck`, of variables that the input says differ or whose
-parameters are of types that have values. -/
+/-- The definition `d` is of `diffTyCheck`, of variables that the input says differ, or of function
+values of a type of `extTy` whose parameters are of types that have values. -/
 def diffStepCheckP (R : InputRead) (d : DiffDef) : Bool :=
-  diffTyCheck R d && (diffNeq R d || d.Ts.all (hasValue R.ctors R.sorts))
+  diffTyCheck R d && (diffNeq R d ||
+    extTy R.program (.FunctionType d.Ts d.U) && d.Ts.all (hasValue R.ctors R.sorts))
 
 /-- What `diffTyCheck` gives of a definition in every solution of `R`: as `DiffStepP`, where the
 values of `f` and `g` aren't extensionally equal if the input says that they differ. -/
@@ -63,21 +63,19 @@ theorem diffTy_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
     [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) (hE : IsExt R.program) {d : DiffDef}
     (h : diffTyCheck R d = true) :
-    (∀ T ∈ d.Ts, Told R.program T) ∧ FoTy R.program d.U ∧ d.ws.Nodup ∧ d.ws.length = d.Ts.length ∧
+    (∀ T ∈ d.Ts, inTy R.program T = true) ∧ extIn R.program d.U = true ∧ d.ws.Nodup ∧ d.ws.length = d.Ts.length ∧
     FreshFor R d.ws ∧
     ∀ vs, InputSolution O R vs → ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∃ n fv gv,
       feval noGraph O R.program n (.Env [] bs) d.f = .Ok fv ∧
       feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
       TCV O R.program (.FunctionType d.Ts d.U) fv ∧ TCV O R.program (.FunctionType d.Ts d.U) gv ∧
       (diffNeq R d = true → O.ext_equal R.program fv gv = false) ∧
-      (R.total = true → ∀ ys, TCVL O R.program d.Ts ys →
+      (R.total = true → ∀ ys, O.have_types R.program (.Env [] []) ys d.Ts = true →
         (∃ a, Has O R.program fv ys a) ∧ ∃ c, Has O R.program gv ys c) := by
   simp only [diffTyCheck, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
     Option.isNone_iff_eq_none, decide_eq_true_eq, beq_iff_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hsf, hsg⟩, htot⟩, hTs⟩, hU⟩, herase⟩, hnd⟩, hlen⟩, hfr⟩ := h
-  have hTs' : ∀ T ∈ d.Ts, Told R.program T := fun T h => by
-    simp only [Told, partFns_program]; exact hTs T h
-  refine ⟨hTs', hU, hnd, hlen, fun w hw => ?_, fun vs hsol bs hbs => ?_⟩
+  refine ⟨hTs, hU, hnd, hlen, fun w hw => ?_, fun vs hsol bs hbs => ?_⟩
   · obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := hfr w hw
     exact ⟨by simpa using h1, h2, h3, h4⟩
   obtain ⟨fv, hf, hfT⟩ := side_value hO hTW hsol hbs hsf
@@ -111,11 +109,12 @@ theorem diffTy_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
       cases hx; cases hy
       cases he : O.ext_equal R.program fv gv
       · rfl
-      · rw [ext_symm hO hTW hEC hE (.fn (argsTold_told hO hTW hTs') (.fo hU)) hfT hgT he] at hxy; cases hxy
+      · rw [ext_symm hO hTW hEC hE (.fn (argsIn_of hO hTW hTs) (extIn_of hO hTW hU)) hfT hgT he] at hxy; cases hxy
   · simp only [ht, Bool.not_true, Bool.false_or, Bool.and_eq_true] at htot
-    have hsh := fun T hm => told_sh (hTs' T hm) (by simp [InputRead.program, ht, partFns])
-    exact ⟨side_total hO hTW ht hsol hbs (sideTy_vars hsf) htot.1 (hf 0) hsh hys,
-      side_total hO hTW ht hsol hbs (sideTy_vars hsg) htot.2 (hg 0) hsh hys⟩
+    have hyt := tcvl_of_inTy hO hTW hTs hys
+    have hyb := (Inox.Lowered.have_types_iff hO hTW).2 (have_types_inTy hO hTW hTs [] bs hys)
+    exact ⟨side_total hO hTW ht hsol hbs (sideTy_vars hsf) htot.1 (hf 0) hyt hyb,
+      side_total hO hTW ht hsol hbs (sideTy_vars hsg) htot.2 (hg 0) hyt hyb⟩
 
 /-! ## The definitions of the witnesses, and the theorem through them
 
@@ -200,11 +199,12 @@ theorem diffsOkP_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) :
       diffsOkP_of_check hO hEC ds (R := R.addVars d.ws d.Ts) hTW hE h.2⟩
     · obtain ⟨-, hin⟩ := h1
       obtain ⟨n, fv, gv, h1, h2, h3, h4, h5, h6⟩ := hfg vs hs bs hbs
-      refine ⟨n, fv, gv, h1, h2, h3, h4, hin.imp h5 fun hi => ?_, h6⟩
+      refine ⟨n, fv, gv, h1, h2, h3, h4, hin.imp h5 fun ⟨hto, hi⟩ => ?_, h6⟩
+      refine ⟨hto, ?_⟩
       obtain ⟨ys, hys, -⟩ := inhab_list (r := false) hTW
         (fun T h => (hasValue_typed hO hTW T h).imp fun _ h => ⟨h, by simp⟩) d.Ts
         (List.all_eq_true.mpr hi)
-      rw [erase_all_id fun T hT => told_erase (hTs T hT)] at hys
+      rw [erase_all_id fun T hT => inTy_erase (hTs T hT)] at hys
       exact ⟨ys, hys⟩
 
 theorem addVars_ids {R : InputRead} {ws : List Id} {Ts : List Ty} (h : ws.length = Ts.length) :
@@ -253,9 +253,9 @@ theorem diffsHold_at {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead} {vs 
         rw [← (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 e (Nat.lt_succ_self _) n [] _ _
           (side_agree hbs (sideTy_vars hs) _)]
         exact hv
-      refine ⟨n, fv, gv, ys, hext hsf hf, hext hsg hg, ?_, hd.imp_right fun h => ?_⟩
+      refine ⟨n, fv, gv, ys, hext hsf hf, hext hsg hg, ?_, ?_⟩
       rotate_left
-      · simp only [DiffDef.dw]; rw [her]; exact h
+      · simp only [DiffDef.dw]; rw [her]; exact hd
       refine (forall₂_zipBinds hnd hyl.symm).imp fun w y ⟨hw, hl⟩ => ?_
       have hw' : w ∉ R.vars.map Prod.fst := by
         have := (hfr w hw).1.1.1
@@ -291,7 +291,11 @@ theorem interpsTyped_addVarsL {O : Oracle} : ∀ (ds : List DiffDef) {R : InputR
   | d :: ds, R, h => interpsTyped_addVarsL ds (R := R.addVars d.ws d.Ts) h
 
 theorem diffStepCheckP_interps (R : InputRead) (is : List Interpretation) (d : DiffDef) :
-    diffStepCheckP { R with interps := is } d = diffStepCheckP R d := rfl
+    diffStepCheckP { R with interps := is } d = diffStepCheckP R d := by
+  have hU : extIn ({ R with interps := is } : InputRead).program d.U = extIn R.program d.U :=
+    extIn_interps d.U
+  simp only [diffStepCheckP, diffTyCheck, hU]
+  rfl
 
 theorem diffsCheckP_interps (is : List Interpretation) : ∀ (ds : List DiffDef) (R : InputRead),
     diffsCheckP { R with interps := is } ds = diffsCheckP R ds

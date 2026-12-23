@@ -6161,11 +6161,11 @@ theorem code_chain {O : Oracle} {R : InputRead} {L : Link} {g : Id} {k : LK}
     rw [hg, ← hT]
     rfl
 
-/-- A function value of the type of the dispatcher `g`, a type of `extTy`, is related by `RelK` to
+/-- A function value of the type of the dispatcher `g`, a type of `extIn`, is related by `RelK` to
 what it is lowered to at the kind of the codes of `g`. -/
 theorem relK_of_vk {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {L : Link} {g : Id} {v v' : Value}
-    (hext : extTy R.program (erase (kindTy R L (.code g))) = true)
+    (hext : extIn R.program (erase (kindTy R L (.code g))) = true)
     (hq : L.qfTy (erase (kindTy R L (.code g))) = false)
     (hfp : FunPlain O R (kindTy R L (.code g)) v)
     (hvk : VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) (.code g) v v'
@@ -6197,11 +6197,12 @@ theorem xFn_ext {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.p
   obtain ⟨⟨⟨harr, hext⟩, hq⟩, hT⟩ := hg
   replace hq : L.qfTy (erase (kindTy R L (.code g))) = false := by simpa using hq
   obtain rfl := Inox.Lowered.tyEq_eq _ _ _ hT
-  have h1 := relK_of_vk hO hTW hext hq ⟨harr, tv⟩ rv
-  have h2 := relK_of_vk hO hTW hext hq ⟨harr, tw⟩ rw'
+  have hext' := extIn_of_extTy hext
+  have h1 := relK_of_vk hO hTW hext' hq ⟨harr, tv⟩ rv
+  have h2 := relK_of_vk hO hTW hext' hq ⟨harr, tw⟩ rw'
   obtain ⟨-, i, rfl⟩ := relK_code_closure h1
   obtain ⟨-, j, rfl⟩ := relK_code_closure h2
-  exact ⟨i, j, rfl, rfl, relK_code_eq hO hTW hEC hE h1 h2⟩
+  exact ⟨i, j, rfl, rfl, relK_code_eq hO hTW hEC hE (extT_of_extTy hO hTW hext) h1 h2⟩
 
 /-- Values related by `XRel` are extensionally equal exactly when their values in the query are
 equal. -/
@@ -6283,10 +6284,10 @@ theorem extS_link {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
         simp only [xFn, Bool.and_eq_true] at hg
         obtain ⟨⟨⟨harr, hext⟩, hqf⟩, hT⟩ := hg
         have hT := Inox.Lowered.tyEq_eq _ _ _ hT
-        have h2 := relK_of_vk hO hTW hext (by simpa using hqf) ⟨harr, hT ▸ ty⟩ ry
+        have h2 := relK_of_vk hO hTW (extIn_of_extTy hext) (by simpa using hqf) ⟨harr, hT ▸ ty⟩ ry
         obtain ⟨-, i, rfl⟩ := relK_code_closure hv
         obtain ⟨-, j, rfl⟩ := relK_code_closure h2
-        have := relK_code_eq hO hTW hEC hE hv h2
+        have := relK_code_eq hO hTW hEC hE (extT_of_extTy hO hTW hext) hv h2
         rw [hO.value_eq]
         simp only [Result.Ok.injEq, Value.IntV.injEq]
         rw [Bool.eq_iff_iff, decide_eq_true_eq]
@@ -6330,7 +6331,7 @@ codes of function values at the type of their kind, and at the other kinds the v
 lowered to (`XRel`). The closures of the query that `fnVarOk` names have the parameters `fnParams`
 (`hCan`), and the ordinary lowering is sound (`hLow`). -/
 theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
-    {L : Link} {all : Bool} {D : List Data} {Sq : List Sig}
+    {L : Link} {all neg : Bool} {D : List Data} {Sq : List Sig}
     {Γt : List (Id × Ty)} {G : Graph} {Pq : Program} {B : Int} {Γ : Id → Option (Expr × LK)}
     {vars : List Binding} {env' : Env}
     (hCan : ∀ y v, fnVarOk R L Γt y = true → lookup_var (env_vars env') y = .Ok v →
@@ -6346,7 +6347,7 @@ theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.p
     (hE : EnvOk G O Pq (L.sig R).cmap (codesT O R.program (linkCd O R.program)) (L.sig R).kinds (CodeTy O R L) B Γ
       (.Env [] vars) env' (linkCT O (linkCd O R.program) R L))
     {Δ : Id → Option Ty} (hΔ : DeclV O R.program Δ vars)
-    (hk : fkE (L.sig R) R L all D Sq Γt Γ Δ a a' k = true) {v : Value}
+    (hk : fkE (L.sig R) R L all neg D Sq Γt Γ Δ a a' k = true) {v : Value}
     (hv : feval noGraph O R.program f (.Env [] vars) a = .Ok v) :
     ∃ v', RelO O R.program (kindTy R L) (XRel O R L) k v v' ∧
       ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok v' := by
@@ -6360,6 +6361,7 @@ theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.p
   · next g n =>
     simp only [Bool.and_eq_true, fkE.fnTyOk] at hk
     obtain ⟨⟨-, hsh⟩, ⟨⟨harr, hext⟩, hqf⟩, hty⟩ := hk
+    replace hext := extIn_of_ite hext
     have hfp : FunPlain O R (kindTy R L (.fn g n)) v := ⟨harr, opTyped_tcv hO hTW hE hΔ hty hv⟩
     refine .inl ⟨rfl, ?_, (relK_of_funPlain (L := L) (k := .fn g n) hO hTW rfl hext hfp).2⟩
     obtain ⟨ps, b, e, rfl⟩ := funPlain_closure hfp
@@ -6373,7 +6375,7 @@ theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.p
     rfl
   · next g =>
     simp only [Bool.and_eq_true, fkE.fnTyOk] at hk
-    exact .inl ⟨rfl, relK_of_vk hO hTW hk.1.1.2 (by simpa using hk.1.2) ⟨hk.1.1.1, opTyped_tcv hO hTW hE hΔ hk.2 hv⟩ hvk⟩
+    exact .inl ⟨rfl, relK_of_vk hO hTW (extIn_of_ite hk.1.1.2) (by simpa using hk.1.2) ⟨hk.1.1.1, opTyped_tcv hO hTW hE hΔ hk.2 hv⟩ hvk⟩
   · next h1 h2 =>
     simp only [Bool.and_eq_true, Option.any_eq_true] at hk
     obtain ⟨-, U, hU, hx, hty⟩ := hk
@@ -12843,11 +12845,20 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
       exact hc
     rw [vk_fn_code hCC hfc hfv hfq (hS.2 hy1 hfl'), vk_fn_code hCC hgc hgv hgq (hS.2 hy2 hgl'), he]
   have hA := appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj (dataFo_link L R) ha
+  have hres : resultOf (erase Tw) = erase U := by
+    rw [Inox.Lowered.tyEq_eq _ _ _ hTw]; simp only [erase, resultOf]
+  rw [hres] at hd
   refine witF_apps (P := Pq) hA hA ?_ rfl rfl hfc hgc hfk hgk hfv hgv hlen hxk hxv hd
   simp only [Bool.or_eq_true, Bool.and_eq_true] at hE
-  rcases hE with hE | ⟨⟨hE, hU⟩, hr⟩
-  · exact neK_of_fnKind hO hD hPD (fun _ => eqK_link hO hKp _ rfl) hE
-  · refine neK_of_eqTy hO hD hPD (eqK_link hO hKp _ hE) (eqTy_of_check hD hU) ?_
+  rcases hE with ⟨hE, hkT⟩ | ⟨⟨⟨hE, hfo⟩, hU⟩, hr⟩
+  · -- function values of one code are of one class at the type of the kind
+    refine neK_of_fnKind hE fun {h n} hk {j B a c} hj ha hc ta tc => ?_
+    have hT : erase (L.dTy R h) = erase U := by
+      have := Inox.Lowered.tyEq_eq _ _ _ hkT
+      rcases hk with rfl | rfl <;> exact this
+    rw [← hT] at ta tc ⊢
+    exact codeOf_csame hCC.1 (codeOf_codesAt hj ha) (codeOf_codesAt hj hc) ta tc
+  · refine neK_of_eqTy hO hD hPD (eqK_link hO hKp _ hE) hfo (eqTy_of_check hD hU) ?_
     rintro x ⟨h, gg, vs, rfl | rfl, hg, hx⟩ <;> exact hret hT hr gg vs x hg hx
 
 /-- The checks of the link on constructors and fields are sound for the program of the query. -/
@@ -15687,17 +15698,17 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     have hOpX : ∀ (all : Bool) (bsX : List Binding), (all = true → ∀ y T, (L.gkeys R).lookup y = some T →
           lookup_var bsX y = .Ok (awVal cd R L (AW ++ AWg) y)) →
         (∀ y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst,
-          lookup_var bsX y = .Ok (g y)) → ∀ B (Γ : Id → Option (Expr × LK)) Δ vars a a' k f v, 0 ≤ f →
+          lookup_var bsX y = .Ok (g y)) → ∀ neg B (Γ : Id → Option (Expr × LK)) Δ vars a a' k f v, 0 ≤ f →
         EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (L.sig R).cmap
           (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B Γ (Env.Env [] vars) (Env.Env [] bsX)
           (linkCT O cd R L) → DeclV O R.program Δ vars →
-        fkE (L.sig R) R L all (dataOf r) (sigsR r)
+        fkE (L.sig R) R L all neg (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Γ Δ a a' k = true →
         feval noGraph O R.program f (Env.Env [] vars) a = .Ok v →
         ∃ v', RelO O R.program (kindTy R L) (XRel O R L) k v v' ∧ ∃ N : Int, ∀ m, N ≤ m →
           feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m
             (Env.Env [] bsX) a' = .Ok v' := by
-      intro all bsX hga hlX B Γ Δ vars a a' k f v h0 hE hΔ hk hv
+      intro all bsX hga hlX neg B Γ Δ vars a a' k f v h0 hE hΔ hk hv
       exact fkE_rel hO hTW (hCanX bsX hlX) (hσX all bsX hga hlX)
         (fun v hv hlc => by
           obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
@@ -15906,8 +15917,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨N, hN⟩ := falseQ_sound hO hEC hTW
           (fun h => by simp [IsExt, InputRead.program, h]) hCgW
           (fun _ _ _ _ hd hcl ht => ⟨dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht, dsorts_noCloT hO hTW hd hcl ht⟩)
-          (hTk _) (hLow _) (fun B Γ vars => hVal _ B Γ (.Env [] vars)) (hσX true (bs' ++ gb) hga hlG) (fun B Γ Δ vars a a' k f v h0 hE hΔ h hv =>
-            hOpX true (bs' ++ gb) hga hlG B Γ Δ vars a a' k f v h0 hE hΔ h hv)
+          (hTk _) (hLow _) (fun B Γ vars => hVal _ B Γ (.Env [] vars)) (hσX true (bs' ++ gb) hga hlG) (fun neg B Γ Δ vars a a' k f v h0 hE hΔ h hv =>
+            hOpX true (bs' ++ gb) hga hlG neg B Γ Δ vars a a' k f v h0 hE hΔ h hv)
           (fun B Γ Δ vars a U f v hE hΔ h hv => opTyped_tcv hO hTW hE hΔ h hv)
           (fun h => extX_link hO hTW hEC (by simp [IsExt, InputRead.program, h]) hC hKp)
           (fun h => extS_link hO hTW hEC (by simp [IsExt, InputRead.program, h]) hC hKp) rfl hInl (fun _ _ _ _ => rfl) hGFs.2.2.1
@@ -15953,12 +15964,12 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) (Inv := Inv)
         (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ e e' k hk v hv => by
           subst hE1
-          have hk' := hk.elim id id
-          simp only [Bool.and_eq_true] at hk'
-          have hE : IsExt R.program := by simp [IsExt, InputRead.program, hk'.1]
-          exact fkR_relK hO hTW hEC hE (fun a v h hv => opTyped_tcv hO hTW hE2 hD h hv)
-            (fun a v h hv => hOpX false bs' (fun h => by cases h) hl' B1 c.Γ c.Δ
-            vs a e' k (max f0 0) v (le_max_right _ _) hE2 hD h hv) hk'.2 hv)
+          rcases hk with hk' | hk' <;>
+          · simp only [Bool.and_eq_true] at hk'
+            have hE : IsExt R.program := by simp [IsExt, InputRead.program, hk'.1]
+            exact fkR_relK hO hTW hE (fun a v h hv => opTyped_tcv hO hTW hE2 hD h hv)
+              (fun a v h hv => hOpX false bs' (fun h => by cases h) hl' _ B1 c.Γ c.Δ
+              vs a e' k (max f0 0) v (le_max_right _ _) hE2 hD h hv) hk'.2 hv)
         (fun c E hI => hBI' c E hI f0)
         (fun c E hI a a' ha hh => by
           obtain ⟨m, hm⟩ := (Inox.FMono.asmC_as_iff hO).mp hh
@@ -15968,7 +15979,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           simp only [Bool.and_eq_true] at hf
           have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
           exact extP_kind (L := L) hO hTW hEC hE (extX_link hO hTW hEC hE hC hKp)
-            (fkR_kind hf.2) hv hw h ha hb)
+            (fkR_kind hf.2) (fun hk => extT_of_extTy hO hTW (fkR_extTy hf.2 hk)) hv hw h ha hb)
         (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
           simp only [Bool.and_eq_true] at hf hf'
           have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
@@ -15992,13 +16003,11 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             exact hHF e e' (by simpa only [Bool.and_eq_true, and_assoc] using hq.2) hh)
         hO
         (fun _ k a a' v v' A xs s' m hfk hv hs => by
-          have hfx := hfk.elim id id
-          simp only [Bool.and_eq_true] at hfx
-          exact (extS_link hO hTW hEC (by simp [IsExt, InputRead.program, hfx.1]) hC hKp).mem _ _ _ _ _ _ _ hv hs)
+          have hfx := hfk.elim (fun h => (Bool.and_eq_true_iff.mp h).1) fun h => (Bool.and_eq_true_iff.mp h).1
+          exact (extS_link hO hTW hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp).mem _ _ _ _ _ _ _ hv hs)
         (fun _ k a a' A xs s' B ys t' m hfk h1 h2 => by
-          have hfx := hfk.elim id id
-          simp only [Bool.and_eq_true] at hfx
-          exact (extS_link hO hTW hEC (by simp [IsExt, InputRead.program, hfx.1]) hC hKp).sub _ _ _ _ _ _ _ _ h1 h2)
+          have hfx := hfk.elim (fun h => (Bool.and_eq_true_iff.mp h).1) fun h => (Bool.and_eq_true_iff.mp h).1
+          exact (extS_link hO hTW hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp).sub _ _ _ _ _ _ _ _ h1 h2)
         Inox.FLocal.asmC_local
         (guardOkN_sound (fun g' hg => by
           -- a guard that a typing or a final constraint entails
@@ -16468,7 +16477,7 @@ theorem falseQ_interps (S : LSig) (L : Link) (D : List Data) (Sq : List Sig)
   | succ n ih =>
     funext Γ Δ e b'
     unfold falseQ
-    simp only [ih]
+    simp only [ih, fkR_interps]
     rfl
 mutual
 theorem argN_interps (L : Link) : ∀ T : Ty, L.argN { R with interps := is } T = L.argN R T
@@ -16740,7 +16749,7 @@ theorem plowR_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
   unfold plowR
   simp only [sig_interps, ctx_interps, dlc_interps, lp_interps,
     heldFacts_interps, exs_interps, wits_interps, falseQ_interps, typGuards_interps, guardOkN_interps,
-    truthVarOf_interps, lowerQuant_interps]
+    truthVarOf_interps, lowerQuant_interps, fkR_interps]
   rfl
 
 theorem plowTo_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

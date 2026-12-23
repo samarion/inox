@@ -186,6 +186,8 @@ structure Tables where
   /-- the typing functions of the datatype types with refined type arguments whose datatype has
   several such instances (`typingFnName`), whose typings are read as calls of them -/
   typingFns : Std.HashSet String := {}
+  /-- whether the values of function types are total, as the certificate says -/
+  totalFunctions : Bool := false
 
 def atomOf (what : String) : Sexp → Lower String
   | .atom a => pure a
@@ -404,10 +406,12 @@ values, such as `(Set Int)`: the quantifier is over the values of these types on
 it, and its body is guarded by them. Not every value of the sort of such a type is the lowering of
 one of the type, such as a set of elements of a refined type, so that the link reads the guard as
 the typing of the type (`Inox.Joined.Link.tys`). The parameters of function types are left
-unguarded: the link reads them by the codes that the dispatcher of their type applies. -/
+unguarded where functions may be partial: every code that the dispatcher of their type applies is one
+of a function of the type. Where functions are total, a code may be one of a function without a value
+at some arguments, which isn't of the type, so that the body is guarded by the typing. -/
 def typingGuard (bs : List (String × Sexp)) : Option Sexp :=
   let guarded (s : Sexp) : Bool := (atomsS s).any (· == ":restrict") ||
-    (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
+    (atomsS s).any (· == "->") && t.totalFunctions || (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
   match bs.filterMap fun (x, s) =>
       if guarded s then some (app (typingFnName s) [.atom x]) else none with
   | [] => none
@@ -548,7 +552,7 @@ where
       -- the variables whose typings already guard the body are guarded by them, which are
       -- read as their predicates (`Terms.typingsTrue`)
       let unguarded := bs.filter fun (x, _) => !(guardedVars body).contains x
-      let body := match typingGuard unguarded with
+      let body := match t.typingGuard unguarded with
         | some g => mkImplies g body
         | none => body
       let body ← lower (bound.insertMany (bs.map (·.1))) body
@@ -563,7 +567,7 @@ where
       let negated := match body with
         | .expr [.atom "not", b] => b
         | b => mkNot b
-      let negated := match typingGuard bs with
+      let negated := match t.typingGuard bs with
         | some g => mkImplies g negated
         | none => negated
       let negated ← lower (bound.insertMany (bs.map (·.1))) negated

@@ -171,13 +171,13 @@ def sideFuns (R : InputRead) (e : Expr) : List (Id × List Ty) :=
 
 /-- The function value of `e`, of `sideTy` at `FunctionType Ts U`, has a value at every argument,
 where functions are total: `e` is a variable of the type, or a lambda whose body always has a value
-(`valued`). -/
+(`valued`), of parameters of `shTy`. -/
 def sideTotal (R : InputRead) (e : Expr) (Ts : List Ty) (U : Ty) : Bool :=
   match e with
   | .Variable x => match (inTys R).lookup x with
     | some T => Inox.Lowered.tyEq 100 T (.FunctionType Ts U)
     | none => false
-  | .Lambda ps b => (param_ids ps).length == Ts.length &&
+  | .Lambda ps b => (param_ids ps).length == Ts.length && Ts.all (shB R.program) &&
       valued R.funs R.ctors R.sorts (instL (lamGt R e)) 1000 []
         ((sideFuns R e).filter fun p => !mem_id p.1 (param_ids ps))
         ((param_ids ps).zip Ts ++ sideCtx R e) b
@@ -188,15 +188,15 @@ of its parameters, where functions are total. -/
 theorem inTys_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (htot : R.total = true) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {x : Id} {Ts : List Ty} {U : Ty}
-    (hx : (inTys R).lookup x = some (.FunctionType Ts U)) (hTs : ∀ T ∈ Ts, Sh R.program T)
-    {w : Value} (hw : lookup_var bs x = .Ok w) {A : Ask} {ys : List Value} (hys : TCVLA A R.program Ts ys) :
+    (hx : (inTys R).lookup x = some (.FunctionType Ts U))
+    {w : Value} (hw : lookup_var bs x = .Ok w) {ys : List Value}
+    (hh : O.have_types R.program (.Env [] bs) ys Ts = true) :
     ∃ a, Has O R.program w ys a := by
   obtain ⟨w', hw', ht⟩ := inTys_typed h hbs hx
   rw [hw] at hw'; cases hw'
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
     simp [InputRead.program, htot]
-  have hh := (have_types_told hO hTW (fun T h => by simp [Told, toldTy, hTs T h]) bs ys).2 (tcvl_sh hO hTs hys)
   rw [hP] at ht hh hTW ⊢
   exact has_of_total hO hTW ht hh
 
@@ -208,8 +208,9 @@ theorem side_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (h
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {e : Expr} {Ts : List Ty} {U : Ty}
     (hs : sideVars R e = true) (he : sideTotal R e Ts U = true) {v : Value}
     {m : Int}
-    (hev : feval noGraph O R.program m (.Env [] bs) e = .Ok v) (hTs : ∀ T ∈ Ts, Sh R.program T)
-    {ys : List Value} (hyt : TCVL O R.program Ts ys) :
+    (hev : feval noGraph O R.program m (.Env [] bs) e = .Ok v)
+    {ys : List Value} (hyt : TCVL O R.program Ts ys)
+    (hyh : O.have_types R.program (.Env [] bs) ys Ts = true) :
     ∃ a, Has O R.program v ys a := by
   unfold sideTotal at he
   split at he
@@ -218,11 +219,12 @@ theorem side_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (h
     · next T hT =>
       rw [Inox.Lowered.tyEq_eq _ _ _ he] at hT
       simp only [fevalA, env_vars] at hev
-      exact inTys_total hO hTW htot h hbs hT hTs hev hyt
+      exact inTys_total hO hTW htot h hbs hT hev hyh
     · cases he
   · next ps b =>
     simp only [Bool.and_eq_true, beq_iff_eq] at he
-    obtain ⟨hl, hk⟩ := he
+    obtain ⟨⟨hl, hTs⟩, hk⟩ := he
+    replace hTs : ∀ T ∈ Ts, Sh R.program T := List.all_eq_true.mp hTs
     obtain ⟨cs, hcs⟩ := Inox.Lowered.bind_all_ok' (hl.trans (tcvl_length hyt))
     obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hs
     have hF : FunsV (.none O) O R.program (sideFuns R (.Lambda ps b))
@@ -238,7 +240,9 @@ theorem side_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (h
       · cases hy
       next hsh =>
       cases hy
-      exact inTys_total hO hTW htot h hbs hT (List.all_eq_true.mp hsh) (lookup_trim_ok hw).2 hx
+      replace hsh : ∀ T ∈ As, Sh R.program T := List.all_eq_true.mp hsh
+      exact inTys_total hO hTW htot h hbs hT (lookup_trim_ok hw).2
+        ((have_types_told hO hTW (fun T h => by simp [Told, toldTy, hsh T h]) bs xs).2 (tcvl_sh hO hsh hx))
     simp only [fevalA, Result.Ok.injEq] at hev
     subst hev
     obtain ⟨a, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) (evalOk_of_sound hO) (gtOk_of_instances_ok (lamGt_ok R (.Lambda ps b)))

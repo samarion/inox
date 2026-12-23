@@ -9,7 +9,7 @@ import Inox.Joined.ExtTypes
 `plowP` (`Inox/Joined/PropLink.lean`) lowers an extensional equality of two function values to
 the equality of the expressions of the query that they are lowered to, at a kind of function
 values that the link compares by their integers. `kindTy` is the type of the function values of
-such a kind; `fkX` and `fkR` (`Inox/Joined/Operands.lean`) say which expressions of the input are
+such a kind; `fkR` (`Inox/Joined/Operands.lean`) say which expressions of the input are
 lowered to which of the query there.
 -/
 

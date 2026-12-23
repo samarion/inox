@@ -6,6 +6,7 @@ import Inox.Joined.LamRen
 import Inox.Joined.PropKinds
 import Inox.Joined.TypeOfBridge
 import Inox.Joined.HasTypeTcv
+import Inox.Joined.ExtFo
 import Inox.Lowered.Check
 
 /-!
@@ -161,8 +162,9 @@ def closShape (ok : Id → Bool) : Expr → Bool
 
 /-- The operand `a` of an extensional equality is lowered to `a'` at the kind `k`, where `Γ` lowers
 its variables: at a kind of function values of a type of `extTy`, or at another kind, of tuples or
-of datatypes with function values, of `xOk`. -/
-def fkE (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq : List Sig)
+of datatypes with function values, of `xOk`. The extensional equality of the operand is one that doesn't
+hold where `neg`. -/
+def fkE (S : LSig) (R : InputRead) (L : Link) (all neg : Bool) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a a' : Expr) (k : LK) :
     Bool :=
   (match k with
@@ -172,31 +174,32 @@ def fkE (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq :
       xOk R L k (erase U) && opTyped R L Γ Δ a U) &&
   lowersCheck S 1000 Γ a (lamSubW L all a') k
 where
-  /-- The operand is of the type `T` of function values of `extTy`, over which no quantifier of the
-  query quantifies: the codes of these are those of one class each. -/
+  /-- The operand is of the type `T` of function values over which no quantifier of the query
+  quantifies, of `extTy`: the codes of these are those of one class each. For an equality that
+  doesn't hold (`neg`), those of `extIn` do too: the functions of one code are extensionally equal. -/
   fnTyOk (T : Ty) : Bool :=
-    isArrow T && extTy R.program (erase T) && !L.qfTy (erase T) && opTyped R L Γ Δ a T
+    isArrow T && (if neg then extIn R.program (erase T) else extTy R.program (erase T)) && !L.qfTy (erase T) && opTyped R L Γ Δ a T
 
 /-- `fkE`, or `fkE` of the renaming of the parameters of a lambda that the link names, where the
 lambda type checks at the type of the kind. -/
-def fkR (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq : List Sig)
+def fkR (S : LSig) (R : InputRead) (L : Link) (all neg : Bool) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a a' : Expr) (k : LK) :
     Bool :=
-  fkE S R L all D Sq Γt Γ Δ a a' k ||
+  fkE S R L all neg D Sq Γt Γ Δ a a' k ||
   match a, a' with
   | .Lambda ps b, .Variable c => match L.lm.lookup c <|> L.lc.lookup c with
     | some (ps', b', _) => fnKind k && lamRen ps b ps' b' &&
-        opTyped R L Γ Δ (.Lambda ps b) (kindTy R L k) && fkE S R L all D Sq Γt Γ Δ (.Lambda ps' b') a' k
+        opTyped R L Γ Δ (.Lambda ps b) (kindTy R L k) && fkE S R L all neg D Sq Γt Γ Δ (.Lambda ps' b') a' k
     | none => false
   | _, _ => false
 
-theorem fkR_spec {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
+theorem fkR_spec {S : LSig} {R : InputRead} {L : Link} {all neg : Bool} {D : List Data}
     {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty} {a a' : Expr} {k : LK}
-    (h : fkR S R L all D Sq Γt Γ Δ a a' k = true) :
-    fkE S R L all D Sq Γt Γ Δ a a' k = true ∨ ∃ ps b ps' b', a = .Lambda ps b ∧ fnKind k = true ∧
+    (h : fkR S R L all neg D Sq Γt Γ Δ a a' k = true) :
+    fkE S R L all neg D Sq Γt Γ Δ a a' k = true ∨ ∃ ps b ps' b', a = .Lambda ps b ∧ fnKind k = true ∧
       lamRen ps b ps' b' = true ∧ opTyped R L Γ Δ (.Lambda ps b) (kindTy R L k) = true ∧
-      fkE S R L all D Sq Γt Γ Δ (.Lambda ps' b') a' k = true := by
+      fkE S R L all neg D Sq Γt Γ Δ (.Lambda ps' b') a' k = true := by
   simp only [fkR, Bool.or_eq_true] at h
   rcases h with h | h
   · exact .inl h
@@ -216,10 +219,10 @@ def OpKind (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) (a' : Expr) (
 
 /-- The operands of `fkE` are at a kind `.fn` of a type of function values of the query, at a kind
 `.code`, or at a kind of other values. -/
-theorem fkE_kind {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
+theorem fkE_kind {S : LSig} {R : InputRead} {L : Link} {all neg : Bool} {D : List Data}
     {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty} {a a' : Expr} {k : LK}
-    (h : fkE S R L all D Sq Γt Γ Δ a a' k = true) :
+    (h : fkE S R L all neg D Sq Γt Γ Δ a a' k = true) :
     OpKind D Sq Γt a' k := by
   simp only [fkE, Bool.and_eq_true] at h
   obtain ⟨h, -⟩ := h
@@ -233,21 +236,64 @@ theorem fkE_kind {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Da
     cases k <;> first | rfl | exact absurd rfl (h1 _ _) | exact absurd rfl (h2 _)
 
 /-- `fkE_kind` for `fkR`. -/
-theorem fkR_kind {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
+theorem fkR_kind {S : LSig} {R : InputRead} {L : Link} {all neg : Bool} {D : List Data}
     {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty} {a a' : Expr} {k : LK}
-    (h : fkR S R L all D Sq Γt Γ Δ a a' k = true) :
+    (h : fkR S R L all neg D Sq Γt Γ Δ a a' k = true) :
     OpKind D Sq Γt a' k := by
   rcases fkR_spec h with h | ⟨_, _, _, _, _, _, _, _, h⟩ <;> exact fkE_kind h
+
+/-- The types of the operands of `fkE` are of `extIn`. -/
+theorem extIn_of_ite {neg : Bool} {P : Program} {T : Ty}
+    (h : (if neg then extIn P T else extTy P T) = true) : extIn P T = true := by
+  cases neg
+  · exact extIn_of_extTy (by simpa using h)
+  · simpa using h
+
+/-- The function values of the operands of the extensional equalities that hold are of a type of
+`extTy`. -/
+theorem fkE_extTy {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
+    {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
+    {Δ : Id → Option Ty} {a a' : Expr} {k : LK}
+    (h : fkE S R L all false D Sq Γt Γ Δ a a' k = true) (hk : fnKind k = true) :
+    extTy R.program (erase (kindTy R L k)) = true := by
+  simp only [fkE, Bool.and_eq_true] at h
+  obtain ⟨h, -⟩ := h
+  split at h
+  · simp only [fkE.fnTyOk, Bool.and_eq_true] at h
+    simpa using h.2.1.1.2
+  · simp only [fkE.fnTyOk, Bool.and_eq_true] at h
+    simpa using h.1.1.2
+  · next h1 h2 =>
+    cases k <;> first | (cases hk; done) | exact absurd rfl (h1 _ _) | exact absurd rfl (h2 _)
+
+/-- `fkE_extTy` for `fkR`. -/
+theorem fkR_extTy {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
+    {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
+    {Δ : Id → Option Ty} {a a' : Expr} {k : LK}
+    (h : fkR S R L all false D Sq Γt Γ Δ a a' k = true) (hk : fnKind k = true) :
+    extTy R.program (erase (kindTy R L k)) = true := by
+  rcases fkR_spec h with h | ⟨_, _, _, _, _, _, _, _, h⟩ <;> exact fkE_extTy h hk
 
 /-- The declared types of the variables of the input. -/
 def InputRead.declTys (R : InputRead) : Id → Option Ty :=
   declTy R.program (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) fun _ => none
 
-/-- The operands of extensional propositions outside quantifiers, where the input has extensional
-equalities of function values: where it hasn't, there are none to lower. -/
-def fkX (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
-    (a a' : Expr) (k : LK) : Bool :=
-  R.extEq && fkR (L.sig R) R L false D Sq Γt (L.ctx R) R.declTys a a' k
+/-- `fkR` doesn't depend on the interpretations of the input. -/
+theorem fkR_interps {S : LSig} {R : InputRead} {is : List Interpretation} {L : Link} {all neg : Bool}
+    {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
+    {Δ : Id → Option Ty} {a a' : Expr} {k : LK} :
+    fkR S { R with interps := is } L all neg D Sq Γt Γ Δ a a' k = fkR S R L all neg D Sq Γt Γ Δ a a' k := by
+  have h : ∀ T, extIn ({ R with interps := is } : InputRead).program T = extIn R.program T :=
+    fun T => extIn_interps T
+  have hE : ∀ a, fkE S { R with interps := is } L all neg D Sq Γt Γ Δ a a' k =
+      fkE S R L all neg D Sq Γt Γ Δ a a' k := by
+    intro a
+    unfold fkE fkE.fnTyOk
+    simp only [h]
+    rfl
+  unfold fkR
+  simp only [hE]
+  rfl
 
 end Inox.Joined
