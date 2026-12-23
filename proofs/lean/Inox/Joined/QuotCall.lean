@@ -21,15 +21,16 @@ variable {Gs G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.
 
 /-- A held function has, on a graph that answers none of the held functions, the values that it has in
 the semantics, whether guarded or not. -/
-theorem call_heldOn [Gs.Reads] {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+theorem call_heldOn {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {gd : Bool}
-    (h : heldOk fs ss = true) (hG : HeldOn Gs fs ss) {f : Id} (hf : (heldSet fs ss).contains f = true)
+    (h : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) {f : Id} (hf : (heldSet fs cs ss).contains f = true)
     {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value} {n : Int}
     (hv : call O (.Program fs cs ss is eqs ft) gd n f tps tenv vs = .Ok v) :
     fcall Gs O (.Program fs cs ss is eqs ft) n f tps tenv vs = .Ok v := by
   simp only [heldOk, Bool.and_eq_true] at h
-  exact call_graph_of h.1 (fun _ _ => rfl) hG
-    (fun _ _ _ he _ h' => held_graph h.1 h.2 (fun _ _ => rfl) hG he h') f hf tps tenv vs v
+  exact call_graph_of h.1 (fun _ _ => rfl) hG.1
+    (fun _ _ _ he _ h' => held_graph h.1 h.2 (fun _ _ => rfl) hG.1 (fun s hs => ⟨rfl, hG.2 s hs⟩) he h')
+    f hf tps tenv vs v
     (call_held (A := asmC noGraph O (.Program fs cs ss is eqs ft)) h.1 h.2 hf hv)
 
 /-- A call of a function that a link without lambdas lowers has in the query the lowering of its value. -/
@@ -103,11 +104,11 @@ theorem eqv_lowered [G.Reads] [Gs.Reads] (hO : O.Sound) (hTW : O.TypingWF Ps)
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hpt : partialFns Ps = true → S.isPartial = true)
     (hheld : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft →
-      heldOk fs ss = true ∧ HeldOn Gs fs ss)
+      heldOk fs cs ss = true ∧ HeldOn Gs fs cs ss)
     {f g : Id} {k kr : LK} {tps : List Ty} {o : Option (List Ty)}
     (hf : S.funs f o = some (g, [k, k], kr)) (hkr : kr = .bool ∨ kr = .prim)
     (ho : ∀ θ, o = some θ → θ = tps)
-    (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs ss).contains f = true)
+    (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs cs ss).contains f = true)
     (hcl : closedTys tps = true) (her : erase_all tps = tps)
     {x y x' y' : Value} {b : Bool} {n : Int} (hx : Has S.kinds Cd k x) (hy : Has S.kinds Cd k y)
     (hvx : VK S.cmap C k x x' CT) (hvy : VK S.cmap C k y y' CT)

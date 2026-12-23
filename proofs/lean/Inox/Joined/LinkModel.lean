@@ -125,8 +125,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     hgtc⟩, hwac⟩, ⟨hheld, htyp⟩⟩, ⟨hgnd, hgk⟩, htdc⟩ := hlink
   have hBI : InvsBool O R.program := invsBool_sound hO hinvb
   have hIH : InvsOn noGraph O R.program := invsOn_noGraph (invsHeld_of_heldOk hheld)
-  have hRH0 : RefsHeld O R.program (heldSet R.funs R.sorts) := refsHeld_of_heldOk hheld
-  have hRH : RefsOn noGraph O R.program (heldSet R.funs R.sorts) (!(L.sig R).hasQuots) :=
+  have hRH0 : RefsHeld O R.program (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) := refsHeld_of_heldOk hheld
+  have hRH : RefsOn noGraph O R.program (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) (!(L.sig R).hasQuots) :=
     refsOn_noGraph hO hTW hRH0
   have hTr : TruthOn noGraph O R.program (truthOk (L.sig R)) := truthOn_noGraph hO hTW
   have hF : Funs noGraph O R.program (linkProgram R r L0) (L.sig R) := by

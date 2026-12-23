@@ -401,7 +401,7 @@ theorem pathTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 /-- The refinements of the types of the paths of the input (`pathTypings`) hold, with enough fuel,
 where the variables of the input have values of their types. -/
 theorem pathTypings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (hRH : RefsHeld O R.program (heldSet R.funs R.sorts)) {bs : List Binding}
+    (hRH : RefsHeld O R.program (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts)) {bs : List Binding}
     (hV : ∀ x T0, R.vars.lookup x = some T0 →
       ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] bs) v (R.tyOf x T0) = true) :
     ∀ e ∈ pathTypings R, ∃ N : Int, ∀ m, N ≤ m →

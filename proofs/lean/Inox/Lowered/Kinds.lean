@@ -1194,6 +1194,9 @@ structure LSig where
   of the refinements that the checks read are held with them, so that they have the same values
   in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
   held : List Id := []
+  /-- the fields that held expressions may select: none of the representations of quotients
+  (`Inox.Joined.nonRep`) -/
+  heldSel : Id → Bool := fun _ => true
   /-- whether the input has quotients, whose representations a graph reads, so that a predicate has
   the same value on the graph as in the semantics only where it is held -/
   hasQuots : Bool := false

@@ -3926,7 +3926,7 @@ def LowerEval (G : Graph) (O : Oracle) (P : Program) (R : InputRead) (L : Link) 
 theorem leafTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).cmap C CT CF (L.fnKindOk R))
     (hTG : Inox.Rules.TysGraph G D O R.program (L.sig R).cmap CF L.tys)
-    {fn : Bool} (hRH : RefsOn noGraph O R.program (heldSet R.funs R.sorts) fn) (hBI : InvsBool O R.program)
+    {fn : Bool} (hRH : RefsOn noGraph O R.program (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
     (hLE : LowerEval G O P R L C Cd CT) {es : Expr} {T : Ty} {c : Expr}
@@ -4354,7 +4354,7 @@ constructor of `κ` where there is one. -/
 theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).cmap C CT CF (L.fnKindOk R))
     (hTG : Inox.Rules.TysGraph G D O R.program (L.sig R).cmap CF L.tys)
-    {fn : Bool} (hRH : RefsOn noGraph O R.program (heldSet R.funs R.sorts) fn) (hBI : InvsBool O R.program)
+    {fn : Bool} (hRH : RefsOn noGraph O R.program (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
     (hLE : LowerEval G O P R L C Cd CT) {ps : List PartDef}
@@ -4469,7 +4469,7 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
 theorem typGuards_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).cmap C CT CF (L.fnKindOk R))
     (hTG : Inox.Rules.TysGraph G D O R.program (L.sig R).cmap CF L.tys)
-    {fn : Bool} (hRH : RefsOn noGraph O R.program (heldSet R.funs R.sorts) fn) (hBI : InvsBool O R.program)
+    {fn : Bool} (hRH : RefsOn noGraph O R.program (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program) (hLE : LowerEval G O P R L C Cd CT) :
     TypGuardsOk G O P R.program (L.sig R) C Cd CT B0 env' (typGuards R L) := by
   intro Γ x T g h vars hEnv v bsE hv ht

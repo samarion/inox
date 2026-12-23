@@ -126,7 +126,8 @@ theorem checked {Rep : Id → List Ty → Value → Prop}
     interp := False.elim
     bnd := False.elim
     ext := False.elim
-    exp := False.elim }
+    exp := False.elim
+    expSel := False.elim }
   refl _ := rfl
   eucl := by rintro _ _ _ rfl rfl; rfl
   lawRel _ h := h.elim

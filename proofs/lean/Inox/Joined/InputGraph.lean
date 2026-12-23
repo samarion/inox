@@ -25,7 +25,7 @@ open Inox.Quotient (HasQuotients QuotientAssumption TypedRep CmpArgs SortsCmp cm
 structure InputOn (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
     (CT : DCodes) (cd : Ty → Value → Int) (B : List Id) : Prop where
   invs : InvsOn Gs O Ps
-  refs : RefsOn Gs O Ps B !S.hasQuots
+  refs : RefsOn Gs O Ps S.heldSel B !S.hasQuots
   truth : TruthOn Gs O Ps (truthOk S)
   src : Source Gs G O Ps P S C Cd CT
   plain : S.hasQuots = false → Gs = noGraph ∧ C = codesT O Ps cd
@@ -39,22 +39,50 @@ local notation "Ps" => Program.Program fns cs ss is eqm ft
 
 /-- A program without quotients is read as it is. -/
 theorem inputOn_none {Cd : Vals} {CT : DCodes} (hO : O.Sound) (hT : O.TypingWF Ps)
-    (hh : heldOk fns ss = true) (hsrc : Source noGraph G O Ps P S (codesT O Ps cd) Cd CT) :
-    InputOn noGraph G O Ps P S (codesT O Ps cd) Cd CT cd (heldSet fns ss) where
+    (hh : heldOk fns cs ss = true) (hBs : S.heldSel = nonRep cs ss)
+    (hsrc : Source noGraph G O Ps P S (codesT O Ps cd) Cd CT) :
+    InputOn noGraph G O Ps P S (codesT O Ps cd) Cd CT cd (heldSet fns cs ss) where
   invs := invsOn_noGraph (invsHeld_of_heldOk hh)
-  refs := refsOn_noGraph hO hT (refsHeld_of_heldOk hh)
+  refs := hBs ▸ refsOn_noGraph hO hT (refsHeld_of_heldOk hh)
   truth := truthOn_noGraph hO hT
   src := hsrc
   plain _ := ⟨rfl, rfl⟩
 
+theorem lookup_sort_named {s : Id} {d : ADTSort} : ∀ {ss : List ADTSort},
+    lookup_sort ss s = .Ok d → d ∈ ss ∧ ∃ xs inv eq, d = .Sort s xs inv eq
+  | [], h => by simp [lookup_sort] at h
+  | .Sort _ _ _ _ :: ss, h => by
+    simp only [lookup_sort] at h
+    split at h
+    · next e => cases h; subst e; exact ⟨.head _, _, _, _, rfl⟩
+    · exact ⟨.tail _ (lookup_sort_named h).1, (lookup_sort_named h).2⟩
+
+/-- A field that `nonRep` accepts is no representation of a quotient. -/
+theorem not_isRep_of_nonRep {s : Id} (h : nonRep cs ss s = true) : ¬ Inox.Quotient.IsRep Ps s := by
+  rintro ⟨c, k, srt, T, h1, h2⟩
+  obtain ⟨hm, -⟩ := Inox.Simplified.lookup_ctor_mem h2
+  simp only [sort_equality, h2] at h1
+  cases hs : lookup_sort ss srt with
+  | Ok d =>
+    rw [hs] at h1
+    obtain ⟨hd, xs, inv, eq, rfl⟩ := lookup_sort_named hs
+    simp only [nonRep, Bool.not_eq_true', List.any_eq_false] at h
+    have := h _ hm
+    simp only [beq_self_eq_true, Bool.true_and, List.any_eq_true, Bool.and_eq_true, beq_iff_eq,
+      not_exists, not_and] at this
+    exact absurd h1 (by simpa using this _ hd rfl)
+  | _ => rw [hs] at h1; cases h1
+
 /-- The graph of the chosen members answers none of the functions of `B`, where none of them reads a
-representation or is of `A`. -/
+representation or is of `A`, and no selection of a field that is no representation. -/
 theorem heldOn_srcGraph {E : Bool → Id → Bool} {A : Id → Option (List Ty)} {F : Value → Prop}
-    (h : ∀ f, (heldSet fns ss).contains f = true → readFn Ps f = none ∧ A f = none) :
-    HeldOn (srcGraph E O Ps A F) fns ss := fun f hf => by
-  obtain ⟨h1, h2⟩ := h f hf
-  simp [srcGraph, Inox.Quotient.classGraph, Inox.Quotient.readGraph, Inox.Quotient.resultGraph, h1,
-    h2]
+    (h : ∀ f, (heldSet fns cs ss).contains f = true → readFn Ps f = none ∧ A f = none) :
+    HeldOn (srcGraph E O Ps A F) fns cs ss := by
+  refine ⟨fun f hf => ?_, fun s hs => ?_⟩
+  · obtain ⟨h1, h2⟩ := h f hf
+    simp [srcGraph, Inox.Quotient.classGraph, Inox.Quotient.readGraph, Inox.Quotient.resultGraph, h1,
+      h2]
+  · simp [srcGraph, Inox.Quotient.classGraph, Inox.Quotient.readGraph, not_isRep_of_nonRep hs]
 
 /-- A program with quotients is read with the graph of the chosen members of their classes, under
 the assumption that Stainless proves of it. -/
@@ -62,8 +90,9 @@ theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty
     {vars : List (Id × Ty)} {qs : List Expr} {σ : Id → Id} {CT : DCodes}
     {code : Id → Value → Prop} {B : Id → Bool} {D : Id → List Ty}
     {N : LK → Value → Prop} {H : LK → Prop} (hO : O.Sound) (hT : O.TypingWF Ps)
-    (hh : heldOk fns ss = true) (hB : S.held = heldSet fns ss) (hq : S.hasQuots = true)
-    (hr : ∀ f, (heldSet fns ss).contains f = true → readFn Ps f = none ∧ A f = none)
+    (hh : heldOk fns cs ss = true) (hB : S.held = heldSet fns cs ss) (hBs : S.heldSel = nonRep cs ss)
+    (hq : S.hasQuots = true)
+    (hr : ∀ f, (heldSet fns cs ss).contains f = true → readFn Ps f = none ∧ A f = none)
     (hE : HasQuotients Ps) (hC : Ctors Ps P S) (hQ : QuotKinds Ps S.kinds B D σ)
     (hK : KindTys Ps S.kinds B D σ)
     (hBE : ∀ s, B s = true → S.clSorts s = true)
@@ -76,13 +105,13 @@ theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty
     (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds B⟩ (linkCodes E O Ps cd) CT B N H)
     (hG : ∀ s, B s = true → H (.data s)) :
     InputOn (srcGraph E O Ps A F) G O Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds B⟩ CT cd (heldSet fns ss) where
+      ⟨code, TypedData O Ps S.kinds B⟩ CT cd (heldSet fns cs ss) where
   invs := invsOn_of_heldOk hh (heldOn_srcGraph hr)
   refs := {
-    value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_srcGraph hr) h hw⟩
+    value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_srcGraph hr) (hBs ▸ h) hw⟩
     app := fun h => by rw [hq] at h; cases h }
   truth := fun h he => truth_held hO hT hh (heldOn_srcGraph hr)
-    (by simpa [truthOk, hq, hB] using h) he
+    (by simpa [truthOk, hq, hB, hBs] using h) he
   src := by
     rw [linkCodes_of_eq hE] at hsig hN ⊢
     exact source_of_typed hO hT hC hQ hK hBE hcl hS hcmp hA hcon hsig hN hG

@@ -71,6 +71,26 @@ class Graph.Unfolds (G : Graph) : Prop where
 class Graph.Reads (G : Graph) : Prop where
   sel : ∀ s, G.sel s = none
 
+/-- The field `sel` of the value `v` of `P`, as a selection reads it where no graph answers it. -/
+def selectField (P : Program) (v : Value) (sel : Id) : Result Value :=
+  match v with
+  | .ADTV c _ vs => match P with
+    | .Program _ cs _ _ _ _ => match lookup_ctor cs c with
+      | .Ok (.Constructor _ _ fields) => select_field fields vs sel
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel
+  | _ => .Stuck
+
+/-- The selection `sel` of the value `v` of `P`, which the graph `G` answers where it has an answer. -/
+def Graph.select (G : Graph) (P : Program) (sel : Id) (v : Value) : Result Value :=
+  match G.sel sel with
+  | some g => g v
+  | none => selectField P v sel
+
+theorem Graph.select_reads (G : Graph) [h : G.Reads] (P : Program) (sel : Id) (v : Value) :
+    G.select P sel v = selectField P v sel := by
+  simp only [Graph.select, h.sel]
+
 /-- A truth assignment says of some quantifiers, of an environment, parameters and a body, whether
 they hold (`fa`), and of some propositions assumed in an environment whether they hold (`as`). -/
 structure Asm where
@@ -1645,5 +1665,34 @@ notation:max "ftruth " G:max O:max P:max => ftruthA (asmC G O P) G O P
 notation:max "ftruth_all " G:max O:max P:max => ftruth_allA (asmC G O P) G O P
 notation:max "ftruth_any " G:max O:max P:max => ftruth_anyA (asmC G O P) G O P
 notation:max "ftinstance " G:max O:max P:max => ftinstanceA (asmC G O P) G O P
+
+end Inox.Semantics
+
+namespace Inox.Semantics
+
+/-- A selection is the one that the graph answers, of the value of the selected expression. -/
+theorem fevalA_select (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env)
+    (e : Expr) (sel : Id) :
+    fevalA A G O P fuel env (.ADTSelector e sel) = match fevalA A G O P fuel env e with
+      | .Ok v => G.select P sel v
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel := by
+  rw [fevalA]
+  rcases fevalA A G O P fuel env e with v | _ | _
+  · dsimp only [Graph.select]
+    cases G.sel sel with
+    | some g => rfl
+    | none =>
+      dsimp only [selectField]
+      cases v <;> try rfl
+      cases P with
+      | Program _ cs _ _ _ _ =>
+      dsimp only
+      cases lookup_ctor cs _ with
+      | Ok k => cases k; rfl
+      | Stuck => rfl
+      | OutOfFuel => rfl
+  · rfl
+  · rfl
 
 end Inox.Semantics

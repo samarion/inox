@@ -100,7 +100,7 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
       let d := quotData D L s
       if Q.absAt c θ == some g && es.contains s && k1.eqB k && k2.eqB k && (kr.eqB .bool || kr.eqB .prim) &&
           qArg (foDatas D) (.ADTType d []) && closedTys θ && tysEqB (erase_all θ) θ &&
-          (heldSet R.funs R.sorts).contains f && repKind W.contains k &&
+          (heldSet R.funs R.ctors R.sorts).contains f && repKind W.contains k &&
           D.all (fun d' => d'.name != d || d'.ctors.all (·.1 == c')) &&
           ((coreVars r).all fun (y, T) =>
             !tysEqB [T] [.ADTType d []] || R.vars.any fun (x, _) => match L.ctx R x with
@@ -201,7 +201,7 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
       (L.sig R).funs f (funTargs R L f θ) = some (q.f, [k, k], kr) ∧
       q.d = quotData (dataOf r) L s ∧ Q.absAt c θ = some q.g ∧ es.contains s = true ∧
       qArg (foDatas (dataOf r)) (.ADTType q.d []) = true ∧ closedTys θ = true ∧
-      erase_all θ = θ ∧ (heldSet R.funs R.sorts).contains f = true ∧ repKind W.contains k = true ∧
+      erase_all θ = θ ∧ (heldSet R.funs R.ctors R.sorts).contains f = true ∧ repKind W.contains k = true ∧
       (∀ d' ∈ dataOf r, d'.name = q.d → ∀ p ∈ d'.ctors, p.1 = q.c) ∧
       (∀ y, (y, Ty.ADTType q.d []) ∈ coreVars r → ∃ x, L.ctx R x = some (.Variable y, .data s)) ∧
       (∀ x y k', x ∈ R.vars.map Prod.fst → L.ctx R x = some (.Variable y, k') →
@@ -276,7 +276,7 @@ theorem linkGraph_abs {E : Bool → Id → Bool} {c g s : Id} {θ : List Ty} {k 
 
 /-- **The clauses of the solver hold of the quotients of the query** (`Certify.ClassOk`). -/
 theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
-    (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hh : heldOk R.funs R.sorts = true)
+    (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hh : heldOk R.funs R.ctors R.sorts = true)
     {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L Q es) :
     Inox.Certify.ClassOk (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q := by
   obtain ⟨W, hW, e, he⟩ := quotClasses_mem h
@@ -340,7 +340,7 @@ theorem quotClasses_low (H : QuotBase (cmpSorts R.program) O R r L Q es F)
 /-- A value of the same SMT value as one that is its own class is its own class as well. -/
 theorem quotClasses_same (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hty : quotTypesCheck R L es = true) (H : QuotBase (cmpSorts R.program) O R r L Q es F)
-    (hh : heldOk R.funs R.sorts = true) {q : Inox.Certify.ClassSig}
+    (hh : heldOk R.funs R.ctors R.sorts = true) {q : Inox.Certify.ClassSig}
     (h : q ∈ quotClasses R r L Q es) {u v : Value} (hu : HasV (dataOf r) u (.ADTType q.d []))
     (hv : HasV (dataOf r) v (.ADTType q.d [])) (e : trV (dataOf r) u = trV (dataOf r) v)
     (hc : Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O
@@ -472,7 +472,7 @@ theorem quotClasses_fun {q q' : Inox.Certify.ClassSig} (h : q ∈ quotClasses R 
 
 /-- Each type of elements of a set whose typing the query unfolds has a value that is its own class. -/
 theorem ownClass_some (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L))
-    (hty : quotTypesCheck R L es = true) (hh : heldOk R.funs R.sorts = true)
+    (hty : quotTypesCheck R L es = true) (hh : heldOk R.funs R.ctors R.sorts = true)
     (H : QuotBase (cmpSorts R.program) O R r L Q es F) (A : Ty)
     (hF : FragTy (dataOf r) A) (hA : setElTy R r L A = true) :
     ∃ v, O.has_type (linkProgram R r L) (.Env [] []) v A = true ∧ HasV (dataOf r) v A ∧

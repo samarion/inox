@@ -116,6 +116,58 @@ theorem isRepB_iff {sel : Id} : isRepB P sel = true ↔ IsRep P sel := by
     refine ⟨_, h3, ?_⟩
     rw [h4, h2]; simp [h1]
 
+mutual
+/-- The fields that the template selects. -/
+def Tm.sels : Tm → List Id
+  | .op1 _ a => a.sels
+  | .op2 _ a b | .eq a b | .assume a b | .bind a b => a.sels ++ b.sels
+  | .ite c a b => c.sels ++ a.sels ++ b.sels
+  | .sel a s => s :: a.sels
+  | .adt _ _ as => Tm.selsL as
+  | _ => []
+/-- The fields that the templates select. -/
+def Tm.selsL : List Tm → List Id
+  | [] => []
+  | a :: as => a.sels ++ Tm.selsL as
+end
+
+mutual
+theorem Tm.mem_sels {s : Id} : ∀ (t : Tm), t.HasSel s → s ∈ t.sels
+  | .hole _, h | .bound _, h | .int _, h | .bool _, h => by simp [Tm.HasSel] at h
+  | .op1 _ a, h => by simp only [Tm.HasSel] at h; simpa [Tm.sels] using Tm.mem_sels a h
+  | .op2 _ a b, h | .eq a b, h | .assume a b, h | .bind a b, h => by
+    simp only [Tm.HasSel] at h
+    rcases h with h | h
+    · simp [Tm.sels, Tm.mem_sels a h]
+    · simp [Tm.sels, Tm.mem_sels b h]
+  | .ite c a b, h => by
+    simp only [Tm.HasSel] at h
+    rcases h with h | h | h
+    · simp [Tm.sels, Tm.mem_sels c h]
+    · simp [Tm.sels, Tm.mem_sels a h]
+    · simp [Tm.sels, Tm.mem_sels b h]
+  | .sel a s', h => by
+    simp only [Tm.HasSel] at h
+    rcases h with rfl | h
+    · simp [Tm.sels]
+    · simp [Tm.sels, Tm.mem_sels a h]
+  | .adt _ _ as, h => by simp only [Tm.HasSel] at h; simpa [Tm.sels] using Tm.mem_selsL as h
+theorem Tm.mem_selsL {s : Id} : ∀ (as : List Tm), Tm.HasSelL s as → s ∈ Tm.selsL as
+  | [], h => by simp [Tm.HasSelL] at h
+  | a :: as, h => by
+    simp only [Tm.HasSelL] at h
+    rcases h with h | h
+    · simp [Tm.selsL, Tm.mem_sels a h]
+    · simp [Tm.selsL, Tm.mem_selsL as h]
+end
+
+/-- A template whose selections are of no representation of a quotient. -/
+theorem not_isRep_of_sels {t : Tm} (h : t.sels.all (fun s => !isRepB P s) = true) {s : Id}
+    (hs : t.HasSel s) : ¬ IsRep P s := fun hr => by
+  have := List.all_eq_true.1 h s (Tm.mem_sels t hs)
+  rw [isRepB_iff.2 hr] at this
+  cases this
+
 theorem readB_eq (f : Id) : readB P f = readFn P f := by
   have h := fun sel => isRepB_iff (P := P) (sel := sel)
   cases P with
@@ -274,7 +326,7 @@ def Decls.rules (O : Oracle) : Rules where
       Ts = stA dc.E (O.resolve_all tys (param_types ps))
   Ext _ := False
   Cap := ST.Plain
-  Exp t Ts U := (t, Ts, U) ∈ dc.exps
+  Exp t Ts U := (t, Ts, U) ∈ dc.exps ∧ t.sels.all (fun s => !isRepB P s) = true
   Opaque := dc.opq = true
   Fn := dc.fn
 
@@ -358,7 +410,8 @@ def Decls.plainTable (σ : List Param) : Table where
 /-- The table that finds the instances of templates, of which `n` inside each other. -/
 def Decls.tableN (σ : List Param) : Nat → Table
   | 0 => dc.plainTable P σ
-  | n + 1 => { dc.plainTable P σ with exp := fun Γ e => expT (Decls.tableN σ n) Γ e dc.exps }
+  | n + 1 => { dc.plainTable P σ with
+      exp := fun Γ e => expT (Decls.tableN σ n) Γ e (dc.exps.filter fun p => p.1.sels.all fun s => !isRepB P s) }
 
 /-- The table of the bodies whose type parameters have the closed types that `σ` gives them. -/
 def Decls.table (σ : List Param) : Table :=
@@ -523,7 +576,8 @@ theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P t
     | zero => exact h0
     | succ n ih =>
       exact ⟨h0.tg, h0.csort, h0.ceq, h0.ft, h0.cmp, h0.field, h0.rep, h0.read, h0.sig, h0.con,
-        h0.int, h0.claw, h0.rept, h0.inv, h0.bnd, h0.ext, h0.cap, expT_sound ih fun h => h, h0.opq⟩
+        h0.int, h0.claw, h0.rept, h0.inv, h0.bnd, h0.ext, h0.cap,
+        expT_sound ih fun h => List.mem_filter.1 h, h0.opq⟩
   exact h _
 
 end

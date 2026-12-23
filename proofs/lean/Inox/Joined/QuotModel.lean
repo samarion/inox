@@ -113,7 +113,7 @@ def quotLinkCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : L
   quotFieldB Q R.program &&
   quotKindsB R.program (L.ctorKinds R) es.contains (L.instTargs R) L.srt (quotTab R L) es &&
   es.all (fun s => (L.sig R).clSorts s) &&
-  (heldSet R.funs R.sorts).all (fun f => (readB R.program f).isNone) &&
+  (heldSet R.funs R.ctors R.sorts).all (fun f => (readB R.program f).isNone) &&
   R.funs.all (fun | .FunDef f _ _ _ _ _ => (readB R.program f).isNone || Q.readFns.contains f) &&
   R.sorts.all (fun | .Sort _ _ i _ => i.all fun f => (readB R.program f).isNone) &&
   L.φ.all (fun (h, g) => (readB R.program (L.fn h)).isNone && !Q.abs.any (·.2.2 == g)) &&
@@ -385,7 +385,7 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
   have hQ : QuotKinds R.program (L.ctorKinds R) B (L.instTargs R) L.srt := quotKinds_of_check hTab q3
   have hK : KindTys R.program (L.ctorKinds R) B (L.instTargs R) L.srt :=
     kindTys_of_check hTab (fun s h => List.contains_iff_mem.mp h) q3
-  have hheld : heldOk R.funs R.sorts = true := by
+  have hheld : heldOk R.funs R.ctors R.sorts = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
     unfold linkCheckOn at hl

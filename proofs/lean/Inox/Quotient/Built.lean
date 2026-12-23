@@ -153,7 +153,9 @@ theorem calls_class (hch : Choice O P D.F Rep ch) :
     exact ⟨w, ⟨1, fun m hm => (classGraph_answered (readFn_none h hE) hA hO).2
       ⟨by omega, hw.at⟩⟩, r⟩
   refine ⟨fun hc => ⟨(c1.code hc).1, (c1.code hc).1⟩, fun f => ?_, fun f => ?_, c1.ctor, c1.con,
-    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨?_, ?_⟩, ?_, ?_⟩
+    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨?_, ?_⟩, ?_, ?_, ?_,
+    fun h => ⟨sel_classGraph_none h, sel_classGraph_none h⟩,
+    fun hq => ⟨select_classGraph_plain hq _ _, select_classGraph_plain hq _ _⟩⟩
   · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE _ hr hv
     obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
     exact ans hA hf (.inr hE) hr hv
@@ -196,6 +198,21 @@ theorem calls_class (hch : Choice O P D.F Rep ch) :
     refine ⟨z', ⟨1, fun m hm => ?_⟩, r⟩
     dsimp only
     rw [call_readGraph hf (by omega), readChosen, readRep_of hs hd]
+    dsimp only
+    rw [e2]; exact readRep_of hs hd'
+  · intro sel s g θ a b x hs hr hx
+    obtain ⟨c, d, x', y, rfl, rfl, hc, hd, -⟩ := r_rep_of hO hs hr
+    have hab := r_sh.1 hr
+    have ha := alike_chosen hch hs hab.1
+    have hb := alike_chosen hch hs hab.2.1
+    obtain ⟨c', d', z, z', e1, e2, hc', hd', r⟩ := r_rep_of hO hs
+      (.sh (alike_trans hO hL (alike_symm hO hL ha) (alike_trans hO hL hab hb)) : R D O P Rep Te _ _ _)
+    rw [select_classGraph (isRep_of_repSel hs hc), selChosen, readRep_of hs hc] at hx
+    dsimp only at hx
+    rw [e1, readRep_of hs hc'] at hx
+    cases hx
+    refine ⟨z', ?_, r⟩
+    rw [select_classGraph (isRep_of_repSel hs hd), selChosen, readRep_of hs hd]
     dsimp only
     rw [e2]; exact readRep_of hs hd'
 

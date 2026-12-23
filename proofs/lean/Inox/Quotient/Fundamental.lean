@@ -77,6 +77,8 @@ structure Rules.Ok : Prop where
         O.ext_equal P a b = O.ext_equal P a' b'
   /-- The templates satisfy their laws. -/
   exp : ∀ {t Ts U}, D.Exp t Ts U → ExpLaw D O P Rep Te t Ts U
+  /-- The templates select no representation of a quotient. -/
+  expSel : ∀ {t Ts U}, D.Exp t Ts U → ∀ s, t.HasSel s → ¬ IsRep P s
 
 /-- The calls of `f`, of a type that `E` gives it, have related results at related type arguments
 and on related arguments. -/
@@ -121,6 +123,15 @@ structure Calls (G G' : Graph) : Prop where
   read : ∀ {f sel s g θ a b n tps tys tps' tys' x}, readFn P f = some sel → RepSel P s sel g →
     R D O P Rep Te (.sh (.adt s θ)) a b → fcall G O P n f tps tys [a] = .Ok x →
       ∃ y, Ev (fun m => fcall G' O P m f tps' tys' [b]) y ∧ RepR O P Rep g θ x y
+  /-- The graphs read the representations of related values of a quotient as related ones. -/
+  sel : ∀ {sel s g θ a b x}, RepSel P s sel g → R D O P Rep Te (.sh (.adt s θ)) a b →
+    G.select P sel a = .Ok x → ∃ y, G'.select P sel b = .Ok y ∧ RepR O P Rep g θ x y
+  /-- They answer no selection of a field that is no representation of a quotient. -/
+  nonrep : ∀ {sel}, ¬ IsRep P sel → G.sel sel = none ∧ G'.sel sel = none
+  /-- They read the fields of the values of the other sorts as the selections do. -/
+  plain : ∀ {sel c tps vs}, sort_equality P c = none →
+    G.select P sel (.ADTV c tps vs) = selectField P (.ADTV c tps vs) sel ∧
+      G'.select P sel (.ADTV c tps vs) = selectField P (.ADTV c tps vs) sel
 
 /-- The quantifiers and the assumptions that are checked have the truth that `A` gives them in
 related environments. -/
@@ -360,7 +371,7 @@ theorem fconstruct_eq {G : Graph} {tys : List TypeBinding} {vars : List Binding}
 include hO hD hC hA in
 /-- An instance of a template that satisfies a law has related values in two evaluations where the
 expressions in its holes do. -/
-theorem exp_ok [G'.Reads] [G.Reads] (hl : FLocal.ALocal A) {tys tys' : List TypeBinding} {vs vs' : List Binding} {t : Tm}
+theorem exp_ok (hl : FLocal.ALocal A) {tys tys' : List TypeBinding} {vs vs' : List Binding} {t : Tm}
     {Ts : List ST} {U : ST} {es : List Expr} {e : Expr} (hE : D.Exp t Ts U) (ht : Te tys tys')
     (hi : Inst O D.Con tys es [] t e) (hn : es.length = Ts.length)
     (he : ∀ p ∈ es.zip Ts, Val D O P Rep Te A G G' n (.Env tys vs) (.Env tys' vs') p.1 p.2) :
@@ -387,14 +398,16 @@ theorem exp_ok [G'.Reads] [G.Reads] (hl : FLocal.ALocal A) {tys tys' : List Type
     (fun x y b h1 => eqV_of ⟨n, fun m hm => (value_eq_mono_all hO hm x y).ok h1⟩)
     (fun hc h1 => by
       cases fconstruct_eq h1
-      exact ⟨rfl, hC.con hc (fconstruct_ok hO hA h1)⟩) hi (β := []) rfl hv
+      exact ⟨rfl, hC.con hc (fconstruct_ok hO hA h1)⟩) hi
+    (fun s hs => (hC.nonrep (hD.expSel hE s hs)).1) (β := []) rfl hv
   obtain ⟨w, hw, r⟩ := hD.exp hE h h' v (fun i x hx => (hh i x).1 hx) hv
   exact ⟨w, inst_down (S := semAll O P) (h := h') (fun i v hx => (hh i v).2 hx)
     (fun x y v hx => by
       simp only [semAll, eqV] at hx
       split at hx <;> cases hx
       next hb => exact ⟨_, rfl, veq_eqB hb⟩)
-    (fun hc h1 => hC.build hc h1) (hi.tag (funext fun _ => hD.tag ht)) (β := []) rfl hw, r⟩
+    (fun hc h1 => hC.build hc h1) (hi.tag (funext fun _ => hD.tag ht))
+    (fun s hs => (hC.nonrep (hD.expSel hE s hs)).2) (β := []) rfl hw, r⟩
 
 /-! ## The truth of expressions -/
 
@@ -561,7 +574,7 @@ end
 /-! ## The induction on expressions -/
 
 include hO hD hC hA ih in
-theorem fund_step [G'.Reads] [G.Reads] (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P Rep Te A G') :
+theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P Rep Te A G') :
     Fund D O P Rep Te A G G' n := by
   intro tys Γ e T tys' vs vs' hj ht he
   have lf : ∀ {vs vs' : List Binding} {e : Expr} {T : ST}, propForm e = false →
@@ -624,7 +637,7 @@ theorem fund_step [G'.Reads] [G.Reads] (hL : Laws O P Rep) (hl : FLocal.ALocal A
     obtain ⟨w, hw, r⟩ := (ihe he).1 v hv
     exact ⟨w, hw, r_adt_raw r⟩
   | isCtor _ ihe => exact lf rfl (val_isCtor (ihe he).1 hO)
-  | field _ h ihe => exact lf rfl (val_field (ihe he).1 h)
+  | field _ h ihe => exact lf rfl (val_field hC.plain (ihe he).1 h)
   | adtS _ hc ihe =>
     refine ⟨fun v hv => ?_, fun h => absurd h (not_truthy nofun nofun)⟩
     obtain ⟨w, hw, r⟩ := (ihe he).1 v hv
@@ -661,7 +674,7 @@ theorem fund_step [G'.Reads] [G.Reads] (hL : Laws O P Rep) (hl : FLocal.ALocal A
     refine ⟨fun v hv => ?_, fun h => absurd h (not_truthy nofun nofun)⟩
     obtain ⟨w, hw, r⟩ := (ihe he).1 v hv
     exact ⟨w, hw, r_rep.2 (hD.rept hr r)⟩
-  | sel _ hs ihe => exact lf rfl (val_sel hO (ihe he).1 hs)
+  | sel _ hs ihe => exact lf rfl (val_sel (hC.sel hs) (ihe he).1)
   | read hf _ hs ihe =>
     refine lf rfl fun v hv => ?_
     rw [fevalA] at hv
@@ -782,7 +795,7 @@ theorem j_forall {tys : List TypeBinding} {Γ : List (Id × ST)} {ps : List Para
     | (subst he; cases ‹Inst _ _ _ _ _ _ _›.propForm ‹_›)
 
 /-- Evaluations with the truth of `A` are related where this truth is. -/
-theorem fund_all [G'.Reads] [G.Reads] (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
+theorem fund_all (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
     (hC : Calls D O P Rep Te G G') (hA : A.Le (asmC G O P)) (hl : FLocal.ALocal A)
     (hT : Truths D O P Rep Te A G') :
     ∀ (k : Nat) (n : Int), n.toNat ≤ k → Fund D O P Rep Te A G G' n
@@ -796,7 +809,7 @@ include hO hL hD hC
 
 /-- A quantifier has the same truth in related environments, where its instances have the truth that
 it says they have, by quantifiers that have the same truth in related environments. -/
-theorem truths_forall [G'.Reads] [G.Reads] {A : List Value → Asm} (hl : ∀ xs, FLocal.ALocal (A xs))
+theorem truths_forall {A : List Value → Asm} (hl : ∀ xs, FLocal.ALocal (A xs))
     (hA : ∀ xs, (A xs).Le (asmC G O P)) (hT : ∀ xs, Truths D O P Rep Te (A xs) G')
     (hr : Coded O P Rep → ∀ xs, FEquivalent.AsmRespects (A xs) (A xs))
     {tys tys' : List TypeBinding} {Γ : List (Id × ST)} {ps : List Param} {b : Expr}
@@ -839,7 +852,7 @@ theorem truths_forall [G'.Reads] [G.Reads] {A : List Value → Asm} (hl : ∀ xs
 
 /-- The classes of the quantifiers at each depth have the same truth in related environments, where
 equivalent code has equivalent results. -/
-theorem truths_class [G'.Reads] [G.Reads] (hc : Coded O P Rep) :
+theorem truths_class (hc : Coded O P Rep) :
     ∀ d : Depth, Truths D O P Rep Te (classA (asmD G O P d)) G'
   | .zero => ⟨fun _ _ _ h => (by rw [classA_zero] at h; cases h),
       fun _ _ _ _ h => (by rw [classA_zero_as] at h; cases h)⟩
@@ -857,7 +870,7 @@ theorem truths_class [G'.Reads] [G.Reads] (hc : Coded O P Rep) :
       exact asmC_as_of_capture hO hN
 
 /-- The quantifiers at each depth have the same truth in related environments. -/
-theorem truths_depth [G'.Reads] [G.Reads] : ∀ d : Depth, Truths D O P Rep Te (asmD G O P d) G'
+theorem truths_depth : ∀ d : Depth, Truths D O P Rep Te (asmD G O P d) G'
   | .zero => ⟨fun _ _ _ h => by simp [asmD] at h, fun _ _ _ _ h => by simp [asmD] at h⟩
   | .node g => by
     by_cases hc : Coded O P Rep
@@ -880,14 +893,14 @@ end
 
 /-- Two evaluations of a checked expression in related environments, with graphs whose answers
 are related, have related results and the same truth. -/
-theorem fundamental [G'.Reads] [G.Reads] (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
+theorem fundamental (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
     (hC : Calls D O P Rep Te G G') (n : Int) : Fund D O P Rep Te (asmC G O P) G G' n :=
   fund_all hO hL hD hC (Asm.Le.refl _) FLocal.asmC_local (truths_depth hO hL hD hC (dstar G O P)) n.toNat n
     (Nat.le_refl _)
 
 /-- The calls of the functions whose bodies are checked or that satisfy a law, on related
 arguments, have related results. -/
-theorem calls_ok [G'.Reads] [G.Reads] (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
+theorem calls_ok (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
     (hC : Calls D O P Rep Te G G') (f : Id) :
     Dir D O P Rep Te (fun f tys Ts U => D.Body f tys Ts U ∨ D.Law f tys Ts U) G G' f :=
   fun hf hB ht hv h => call_def hO hD hC (Asm.Le.refl _) (fun _ => fundamental hO hL hD hC _)

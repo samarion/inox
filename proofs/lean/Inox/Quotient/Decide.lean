@@ -266,7 +266,8 @@ theorem checked_of_check {P0 : Program} (hT : O.TypingWF P0) {Rep : Id → List 
         fun ⟨β, d⟩ => ⟨β, d.inv hT.rhs_sq (QEquiv.sq_equivalence.symm q)⟩⟩,
         hT.respecting _ _ q, hB h1 h2⟩
     ext := False.elim
-    exp := hL.exps }
+    exp := fun h => hL.exps h.1
+    expSel := fun h s hs => not_isRep_of_sels h.2 hs }
   refl := .refl
   eucl := .eucl
   lawRel := hL.funs

@@ -494,7 +494,8 @@ theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
     interp := False.elim
     bnd := False.elim
     ext := False.elim
-    exp := False.elim }
+    exp := False.elim
+    expSel := False.elim }
   refl := .refl
   eucl := .eucl
   lawRel := by

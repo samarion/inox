@@ -32,9 +32,6 @@ noncomputable def srcGraph (A : Id → Option (List Ty)) (F : Value → Prop := 
 instance {A : Id → Option (List Ty)} : (srcGraph E O P A).Unfolds :=
   inferInstanceAs (classGraph O P (leastRep E O P) A).Unfolds
 
-instance {A : Id → Option (List Ty)} {F : Value → Prop} : (srcGraph E O P A F).Reads :=
-  inferInstanceAs (classGraph O P (leastRep E O P) A F).Reads
-
 /-- A program without quotients is read with no graph. -/
 theorem srcGraph_of_noEq (h : ¬ HasQuotients P) : srcGraph E O P (fun _ => none) = noGraph :=
   classGraph_of_noEq h _

@@ -361,49 +361,65 @@ theorem ctorSort_lookup {c k s s' : Id} {fs : List Param} (h : ctorSort P c = so
   simp only [ctors] at h'
   simpa [ctorSort, h'] using h
 
-theorem val_field [G.Reads] [G'.Reads] {e : Expr} {s sel : Id} {θ : List Ty} {T : ST} (he : Vl e (.raw s θ))
+theorem val_field {e : Expr} {s sel : Id} {θ : List Ty} {T : ST}
+    (hpl : ∀ {c tps vs}, sort_equality P c = none →
+      G.select P sel (.ADTV c tps vs) = selectField P (.ADTV c tps vs) sel ∧
+        G'.select P sel (.ADTV c tps vs) = selectField P (.ADTV c tps vs) sel)
+    (he : Vl e (.raw s θ))
     (hT : ∀ c k fs Ts U, ctorSort P c = some s →
       lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) → D.FT c θ = some Ts →
         fieldT fs Ts sel = some U → U = T) : Vl (.ADTSelector e sel) T := by
   intro v hv
-  rw [fevalA] at hv
+  rw [fevalA_select] at hv
   split at hv <;> try cases hv
   next u hu =>
-  simp only [Graph.Reads.sel] at hv
   obtain ⟨u', h1, r⟩ := he u hu
-  obtain ⟨d, Ts, xs, ys, rfl, rfl, hs, -, hF, r'⟩ := r_raw_inv r
+  obtain ⟨d, Ts, xs, ys, rfl, rfl, hs, hq, hF, r'⟩ := r_raw_inv r
+  rw [(hpl hq).1] at hv
+  have hpl' := (hpl (tps := θ) (vs := ys) hq).2
   cases P with
   | Program fs cs ss is eqm ft =>
-  dsimp only at hv
-  split at hv <;> try cases hv
-  next k hk =>
+  dsimp only [selectField] at hv
+  cases hk : lookup_ctor cs d with
+  | Stuck | OutOfFuel => rw [hk] at hv; cases hv
+  | Ok k =>
+  rw [hk] at hv
   obtain ⟨c', s', flds⟩ := k
   dsimp only at hv
   obtain ⟨U, w, e1, e2, r⟩ := r'.field hv
   cases ctorSort_lookup hs hk
   cases hT _ _ _ _ _ hs hk hF e1
-  exact ⟨w, h1.step1 fun m e => by rw [fevalA, e]; simp only [Graph.Reads.sel]; rw [hk]; exact e2, r⟩
+  exact ⟨w, h1.step1 fun m e => by
+    rw [fevalA_select, e]; dsimp only; rw [hpl']; dsimp only [selectField]; rw [hk]; exact e2, r⟩
 
-/-- Reads of equal values of a quotient are of representations of the same class. -/
-theorem val_sel [G.Reads] [G'.Reads] (hO : O.Sound) {e : Expr} {s sel g : Id} {θ : List Ty}
-    (he : Vl e (.sh (.adt s θ))) (hs : RepSel P s sel g) : Vl (.ADTSelector e sel) (.rep g θ) := by
+/-- Reads of equal values of a quotient are of representations of the same class, where the graphs
+read them so. -/
+theorem val_sel {e : Expr} {s sel g : Id} {θ : List Ty}
+    (hsl : ∀ {a b x}, Rl (.sh (.adt s θ)) a b → G.select P sel a = .Ok x →
+      ∃ y, G'.select P sel b = .Ok y ∧ RepR O P Rep g θ x y)
+    (he : Vl e (.sh (.adt s θ))) : Vl (.ADTSelector e sel) (.rep g θ) := by
   intro v hv
-  rw [fevalA] at hv
+  rw [fevalA_select] at hv
   split at hv <;> try cases hv
   next u hu =>
-  simp only [Graph.Reads.sel] at hv
   obtain ⟨u', h1, r⟩ := he u hu
+  obtain ⟨y, hy, r⟩ := hsl r hv
+  exact ⟨y, h1.step1 fun m e => by rw [fevalA_select, e]; exact hy, r_rep.2 r⟩
+
+/-- The reads of the representations of related values of a quotient, where no graph answers them. -/
+theorem sel_reads (hO : O.Sound) [G.Reads] [G'.Reads] {s sel g : Id} {θ : List Ty}
+    (hs : RepSel P s sel g) {a b x : Value} (r : Rl (.sh (.adt s θ)) a b)
+    (hv : G.select P sel a = .Ok x) : ∃ y, G'.select P sel b = .Ok y ∧ RepR O P Rep g θ x y := by
+  rw [Graph.select_reads] at hv ⊢
   obtain ⟨c, d, x, y, rfl, rfl, hc, hd, r⟩ := r_rep_of hO hs r
   obtain ⟨-, k, t, hk⟩ := hs c hc
   obtain ⟨-, k', t', hk'⟩ := hs d hd
   cases P with
   | Program fs cs ss is eqm ft =>
-  dsimp only [ctors] at hk hk' hv
-  rw [hk] at hv
-  simp only [select_field, dite_true, Result.Ok.injEq] at hv
+  dsimp only [ctors] at hk hk'
+  simp only [selectField, hk, select_field, dite_true, Result.Ok.injEq] at hv
   subst hv
-  exact ⟨y, h1.step1 fun m e => by rw [fevalA, e]; simp only [Graph.Reads.sel]; rw [hk']; simp [select_field],
-    r_rep.2 r⟩
+  exact ⟨y, by simp [selectField, hk', select_field], r⟩
 
 /-! ## Sets, bags and maps -/
 
