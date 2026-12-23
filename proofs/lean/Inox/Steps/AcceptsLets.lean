@@ -25,9 +25,9 @@ variable (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
 
 /-- `ruleV0` takes every step that `rootCheck` accepts, of any rule, where stuck terms needn't
 stay stuck. -/
-theorem ruleV0_of_rootCheck (fns : List FunDef) (s : Step) (B : List Id) (G : List (Id × Expr))
+theorem ruleV0_of_rootCheck (fns : List FunDef) (fe : Bool) (s : Step) (B : List Id) (G : List (Id × Expr))
     {t : Expr} (h : rootCheck cs ss s.rule Fs t s.result = true) :
-    ruleV0 cs ss fns s false Fs B G t = some s.result := by
+    ruleV0 cs ss fns fe s false Fs B G t = some s.result := by
   unfold rootCheck at h
   simp [ruleV0, h]
 
@@ -70,18 +70,18 @@ theorem logic_let_ite {x : Id} {c a b a2 b2 : Expr} (hx : occurs_free x c = fals
     (by simp [table]) (by simp [LetIte.letIte, hx, exprEq_self]))
 
 /-- L16, L24: the tester of a construction becomes whether it is of that constructor. -/
-theorem logic_tester_ctor (fns : List FunDef) (pos : List Nat) (B : List Id) (G : List (Id × Expr))
+theorem logic_tester_ctor (fns : List FunDef) (fe : Bool) (pos : List Nat) (B : List Id) (G : List (Id × Expr))
     (d : Id) (tps : List Ty) (es : List Expr) (c : Id) :
-    ruleV0 cs ss fns ⟨"logic", pos, .BooleanLiteral (decide (c = d))⟩ false Fs B G
+    ruleV0 cs ss fns fe ⟨"logic", pos, .BooleanLiteral (decide (c = d))⟩ false Fs B G
       (.IsConstructor (.ADT d tps es) c) = some (.BooleanLiteral (decide (c = d))) := by
   simp [ruleV0, testerCheck]
 
 /-- L16: a tester becomes `true` where the facts leave only its constructor for the tested term,
 and `false` where they rule its constructor out, for a term whose kind the facts give
 (`Exact.kindOf`: a variable of a `kinded` fact, a selection of such a variable). -/
-theorem logic_tester_path (fns : List FunDef) (pos : List Nat) (B : List Id) (G : List (Id × Expr))
+theorem logic_tester_path (fns : List FunDef) (fe : Bool) (pos : List Nat) (B : List Id) (G : List (Id × Expr))
     {a : Expr} {c : Id} {b : Bool} (h : Exact.tester cs Fs (.IsConstructor a c) (.BooleanLiteral b)) :
-    ruleV0 cs ss fns ⟨"logic", pos, .BooleanLiteral b⟩ false Fs B G (.IsConstructor a c) =
+    ruleV0 cs ss fns fe ⟨"logic", pos, .BooleanLiteral b⟩ false Fs B G (.IsConstructor a c) =
       some (.BooleanLiteral b) := by
   simp [ruleV0, h]
 
