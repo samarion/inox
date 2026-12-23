@@ -279,6 +279,20 @@ def srcOf (Q : Program) (f : Id) : Option (List Id × List Id × Expr) :=
     | .Ok (.FunDef _ tparams ps _ _ b) => some (tparams, ps, b)
     | _ => none
 
+theorem call_of_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : Defines G P F)
+    {f : Id} {ps : List Id} {b : Expr} (hf : F f = some (ps, b)) {vs : List Value}
+    {bs : List Binding} (hbs : bind_all ps vs = .Ok bs) {k : Int} {v : Value}
+    (hv : feval G O P k (.Env [] bs) b = .Ok v) (n : Int) (tps : List Ty)
+    (tenv : List TypeBinding) : ∃ m, n ≤ m ∧ fcall G O P m f tps tenv vs = .Ok v := by
+  obtain ⟨hG, hl⟩ := hF f ps b hf
+  cases P with
+  | Program fs _ _ _ _ _ =>
+  obtain ⟨f0, Ts, U, hl⟩ := hl
+  refine ⟨max (max k n) 0 + 1, by omega, ?_⟩
+  rw [fcallA, dite_eq_right (by omega)]
+  simp only [hG, hl, hbs, bind_types]
+  exact (feval_mono_all hO (by omega) b _).ok hv
+
 /-- A call of a function of the input has a value where its body does, in the type environment of the
 call. -/
 theorem call_of_body (hO : O.Sound) {f : Id} {tparams ps : List Id} {b : Expr}
