@@ -41,14 +41,14 @@ theorem type_of_interps_lt : ∀ n : Nat,
         bag_elem_type (.Program fs cs ss js eqv ft) t := fun _ => rfl
     have ho : ∀ a b, bag_op_type (.Program fs cs ss is eqv ft) a b =
         bag_op_type (.Program fs cs ss js eqv ft) a b := fun a b => by
-      cases a <;> cases b <;> first | rfl | (rename_i t _; cases t <;> rfl) | (rename_i t; cases t <;> rfl)
+      cases a <;> cases b <;> rfl
     refine ⟨fun e ctx h => ?_, fun es ctx h => ?_, fun es ctx k v h => ?_⟩
-    · cases e <;> (try simp at h) <;>
+    · cases e <;> simp at h <;>
         (first
-          | simp (disch := omega) only [type_of, he, hl, hp, ho, hb] <;>
+          | simp (disch := omega) only [type_of, he, hl, hp, ho, hb]
             first | done | rfl | (rw [hp _ _ _ _ (by omega)])
           | (unfold type_of; rfl))
-    · cases es <;> (try simp at h) <;> simp (disch := omega) only [type_of_list, he, hl]
+    · cases es <;> simp at h <;> simp (disch := omega) only [type_of_list, he, hl]
     · cases es with
       | nil => simp only [type_of_pairs]
       | cons p es =>
@@ -114,14 +114,30 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Instance) (LC 
     exact this _ _
   have h7 : ∀ n, ownCheck C { R0 with interps := is } Re n = ownCheck C R0 Re n := fun _ => by
     simp only [ownCheck, h0]
-  have h8 : ∀ n, elemsCheck C { R0 with interps := is } Re n = elemsCheck C R0 Re n := fun _ => by
-    simp only [elemsCheck, h0]
+  have h8 : ∀ n, elemsCheck C { R0 with interps := is } Re n = elemsCheck C R0 Re n := fun n => by
+    have hr : pairRanges C { R0 with interps := is } Re n = pairRanges C R0 Re n := by
+      simp only [pairRanges, h0]
+      exact congrArg (fun p => keepAll p _ _) rfl
+    simp only [elemsCheck, pairAt, h0, hr]
   have h9 : varSigCheck C ({ R0 with interps := is } : InputRead).program = varSigCheck C R0.program := by
     unfold varSigCheck InputRead.program
     cases R0.total <;> rfl
-  have h10 : unintInterpsCheck C { R0 with interps := is } Re = unintInterpsCheck C R0 Re := rfl
+  have h11 : dataSorts C ({ R0 with interps := is } : InputRead).program Re.program =
+      dataSorts C R0.program Re.program := by
+    have a : fnRefs C ({ R0 with interps := is } : InputRead).program Re.program =
+      fnRefs C R0.program Re.program := by unfold fnRefs; rfl
+    have b : ∀ refs base F, sortInvCheck C refs base ({ R0 with interps := is } : InputRead).program Re.program F =
+      sortInvCheck C refs base R0.program Re.program F := fun _ _ _ => rfl
+    have c : ∀ F refs, nextSorts C refs ({ R0 with interps := is } : InputRead).program Re.program F =
+      nextSorts C refs R0.program Re.program F := fun _ _ =>
+        congrArg (fun p => keepAll p _ _) (funext fun F => b _ _ F)
+    unfold dataSorts
+    rw [a]
+    exact congrArg (fun p => growList p _ _) (funext fun F => c F _)
+  have h10 : ∀ F, unintInterpsCheck C F { R0 with interps := is } Re = unintInterpsCheck C F R0 Re :=
+    fun _ => rfl
   unfold checkVars varsChecks
-  rw [hc, hl, hv, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10]
+  rw [hc, hl, hv, h11, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10]
 
 /-- `checkVars` doesn't read the interpretations of the encoded input. -/
 theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Instance) (LC : LamsCert)
@@ -169,11 +185,27 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Instance) 
     exact this _ _
   have h7 : ∀ n, ownCheck C R0 { Re with interps := js } n = ownCheck C R0 Re n := fun _ => by
     simp only [ownCheck, h0]
-  have h8 : ∀ n, elemsCheck C R0 { Re with interps := js } n = elemsCheck C R0 Re n := fun _ => by
-    simp only [elemsCheck, h0]
-  have h9 : unintInterpsCheck C R0 { Re with interps := js } = unintInterpsCheck C R0 Re := rfl
+  have h8 : ∀ n, elemsCheck C R0 { Re with interps := js } n = elemsCheck C R0 Re n := fun n => by
+    have hr : pairRanges C R0 { Re with interps := js } n = pairRanges C R0 Re n := by
+      simp only [pairRanges, h0]
+      exact congrArg (fun p => keepAll p _ _) rfl
+    simp only [elemsCheck, pairAt, h0, hr]
+  have h11 : dataSorts C R0.program ({ Re with interps := js } : InputRead).program =
+      dataSorts C R0.program Re.program := by
+    have a : fnRefs C R0.program ({ Re with interps := js } : InputRead).program =
+      fnRefs C R0.program Re.program := by unfold fnRefs; rfl
+    have b : ∀ refs base F, sortInvCheck C refs base R0.program ({ Re with interps := js } : InputRead).program F =
+      sortInvCheck C refs base R0.program Re.program F := fun _ _ _ => rfl
+    have c : ∀ F refs, nextSorts C refs R0.program ({ Re with interps := js } : InputRead).program F =
+      nextSorts C refs R0.program Re.program F := fun _ _ =>
+        congrArg (fun p => keepAll p _ _) (funext fun F => b _ _ F)
+    unfold dataSorts
+    rw [a]
+    exact congrArg (fun p => growList p _ _) (funext fun F => c F _)
+  have h9 : ∀ F, unintInterpsCheck C F R0 { Re with interps := js } = unintInterpsCheck C F R0 Re :=
+    fun _ => rfl
   unfold checkVars varsChecks
-  rw [hc, hl, hv, h6, h7, h8, h9, hb]
+  rw [hc, hl, hv, h11, h6, h7, h8, h9, hb]
 
 /-! ## Inputs without functions -/
 
@@ -237,11 +269,15 @@ def unintKinds (C : Coverage) (R0 : InputRead) : List (Ty × Kind) :=
       | none => []
     | none => []
 
-/-- The coverage `C` of the input `R0` without quantifiers over the types of `CSig.fns`, which are those of
-its variables, and with the types of its uninterpreted functions, where its checks hold. -/
+/-- The types of functions in those of the variables of the coverage. -/
+def varKinds (C : Coverage) : List (Ty × Kind) :=
+  C.varFns.flatMap fun (Te, k, t, _) => fnKindsIn (elemTy C.elems) Te t k
+
+/-- The coverage `C` of the input `R0` without quantifiers over the types of `CSig.fns`, and with the types of
+its variables that hold functions and those of its uninterpreted functions, where its checks hold. -/
 def varsCover (C : Coverage) (R0 : InputRead) : Coverage :=
-  let C := { C with sig := { C.sig with fns := [] }, varFns := C.sig.fns }
-  gate { C with fnKinds := C.fnKinds ++ unintKinds C R0 }
+  let C := { C with sig := { C.sig with fns := [] }, varFns := C.varTypes }
+  gate { C with fnKinds := C.fnKinds ++ varKinds C ++ unintKinds C R0 }
 
 theorem varsCover_ok (C : Coverage) (R0 : InputRead) : (varsCover C R0).Ok := gate_ok _
 

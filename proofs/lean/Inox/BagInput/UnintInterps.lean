@@ -124,16 +124,16 @@ def _root_.Inox.Semantics.Oracle.LamsPure (O : Oracle) (R0 : InputRead) : Prop :
 
 /-- Whether the uninterpreted function `f` of the input, of the type `T'` in the encoded input `Re`, has
 a type of functions without refinements, of the sorts of the input, whose values have encodings
-(`foPosTyCheck`), and whose encoded type is `T'`. Under total functions, `ResultsRefined` asks for typed
+(`foPosTyCheck`, with the sorts `F`), and whose encoded type is `T'`. Under total functions, `ResultsRefined` asks for typed
 results also where the arguments break the invariants of their types; the results or all arguments
 are of types without these. -/
-def unintCallOk (C : Coverage) (R0 Re : InputRead) (f : Id) (T' : Ty) : Bool :=
+def unintCallOk (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : InputRead) (f : Id) (T' : Ty) : Bool :=
   match unintTyOf R0 f with
   | some (.FunctionType ts u) =>
     tyEq (encTy C.names (.FunctionType ts u)) T' && tysEq (erase_all ts) ts && tyEq (erase u) u &&
       declared_type R0.sorts (.FunctionType ts u) &&
       (match pkind C [] (.FunctionType ts u) with
-        | some k => foPosTyCheck C C.elems (.FunctionType ts u) k
+        | some k => foPosTyCheck C F C.elems (.FunctionType ts u) k
         | none => false) &&
       (!Re.total || argTyOk Re.ctors Re.sorts (encTy C.names u) ||
         (encTys C.names ts).all (argTyOk Re.ctors Re.sorts))
@@ -141,20 +141,20 @@ def unintCallOk (C : Coverage) (R0 Re : InputRead) (f : Id) (T' : Ty) : Bool :=
 
 /-- Whether the uninterpreted functions of the encoded input are those of merges of maps, whose
 interpretations are typed, and the ones of the coverage, whose encodings are (`unintCallOk`). -/
-def unintInterpsCheck (C : Coverage) (R0 Re : InputRead) : Bool :=
+def unintInterpsCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : InputRead) : Bool :=
   Re.contracts.all (keepContract C R0 Re) && typesBelow C C.elems && unintsAtCheck C R0 &&
     C.sig.unint.all (fun u => Re.unintTys.any fun p => p.1 == u.1 && p.2.1.isEmpty) &&
     Re.unintTys.all (fun p => !p.2.1.isEmpty ||
-      C.sig.unint.any (fun u => u.1 == p.1) && unintCallOk C R0 Re p.1 p.2.2) &&
+      C.sig.unint.any (fun u => u.1 == p.1) && unintCallOk C F R0 Re p.1 p.2.2) &&
     (mergeInterps C.plain.sig Re).all (fun | .Interpretation _ tps _ _ => !tps.isEmpty) &&
     mergesTypedCheck Re (mergeInterps C.plain.sig Re)
 
 /-- What `unintCallOk` says of the type of an uninterpreted function. -/
-theorem unintCallOk_spec {C : Coverage} {R0 Re : InputRead} {f : Id} {T' : Ty}
-    (h : unintCallOk C R0 Re f T' = true) : ∃ ts u, unintTyOf R0 f = some (.FunctionType ts u) ∧
+theorem unintCallOk_spec {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re : InputRead} {f : Id} {T' : Ty}
+    (h : unintCallOk C F R0 Re f T' = true) : ∃ ts u, unintTyOf R0 f = some (.FunctionType ts u) ∧
       T' = encTy C.names (.FunctionType ts u) ∧ erase_all ts = ts ∧ erase u = u ∧
       declared_type R0.sorts (.FunctionType ts u) = true ∧
-      foPosTyCheck C C.elems (.FunctionType ts u) (Encoded.kindOf (K_of C) (.FunctionType ts u)) = true ∧
+      foPosTyCheck C F C.elems (.FunctionType ts u) (Encoded.kindOf (K_of C) (.FunctionType ts u)) = true ∧
       (Re.total = true → argTyOk Re.ctors Re.sorts (encTy C.names u) = true ∨
         ∀ t ∈ encTys C.names ts, argTyOk Re.ctors Re.sorts t = true) := by
   unfold unintCallOk at h
@@ -246,7 +246,7 @@ theorem lookup_encInterps {C : Coverage} {R0 : InputRead} {f : Id} {i : Interpre
         exact ih
 
 section
-variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
+variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead} {F : List (Id × List Ty × Kind)}
 
 /-- An uninterpreted function of the coverage has an interpretation in the input, whose closure has
 parameters of the types of the function, and whose body the encoder covers. -/
@@ -281,9 +281,9 @@ theorem interp_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck
   · simp only [interpCtx, paramTysOf, hts]; exact hbo
 
 /-- What `unintInterpsCheck` says of each uninterpreted function of the coverage. -/
-theorem unintInterpsCheck_unint (hck : unintInterpsCheck C R0 Re = true) {f : Id} {is : List Nat}
+theorem unintInterpsCheck_unint (hck : unintInterpsCheck C F R0 Re = true) {f : Id} {is : List Nat}
     {ks : List Kind} {k : Kind} (hm : (f, is, ks, k) ∈ C.sig.unint) :
-    is = [] ∧ ∃ T', (f, [], T') ∈ Re.unintTys ∧ unintCallOk C R0 Re f T' = true := by
+    is = [] ∧ ∃ T', (f, [], T') ∈ Re.unintTys ∧ unintCallOk C F R0 Re f T' = true := by
   simp only [unintInterpsCheck, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq,
     Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_iff] at hck
   obtain ⟨⟨⟨⟨⟨-, ha⟩, hu⟩, hp⟩, -⟩, -⟩ := hck
@@ -303,7 +303,7 @@ theorem interpsEncodable_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : 
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
-    (hck : unintInterpsCheck C R0 Re = true) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0) :
+    (hck : unintInterpsCheck C F R0 Re = true) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0) :
     InterpsEncodable C R0 := by
   intro f is ks k hm T hT
   obtain ⟨-, T', -, hT'⟩ := unintInterpsCheck_unint hck hm
@@ -330,7 +330,7 @@ theorem unintsAt_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
-    (hck : unintInterpsCheck C R0 Re = true) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0) :
+    (hck : unintInterpsCheck C F R0 Re = true) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0) :
     UnintsAt C R0.program Re.program (elemsAt C) := by
   have hel : elemsOk C.plain = true := by
     simp only [coverCheck, Bool.and_eq_true] at h
@@ -372,7 +372,8 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain)
-    (hck : unintInterpsCheck C R0 Re = true) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0) :
+    (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F)
+    (hck : unintInterpsCheck C F R0 Re = true) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0) :
     InputRead.InterpsTyped (varOracle O C R0 Re Ls) Re := by
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
@@ -421,7 +422,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         (by rw [param_ids_interpParams]; exact hty)
       rw [param_ids_interpParams, encParams_interpParams] at hr ha
       have hpos := (foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hk htb hcov
-        hfo (by simp only [erase, hts, hw])).2
+        hD hfo (by simp only [erase, hts, hw])).2.1
       rw [Inox.Bridge.resolve_empty hO1] at hpos
       have hht' := hpos.pair [] [] _ _ ⟨hr.toE, ha⟩ (by rw [hty1]; exact hht)
       simp only [List.zip_nil_right, Inox.Joined.tyAt_nil]

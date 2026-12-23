@@ -94,7 +94,9 @@ end Declared
 /-- The sorts of the input have as many type parameters as the signature of the coverage gives
 them. -/
 def sortArityCheck (C : Coverage) (R0 : InputRead) : Bool :=
-  R0.sorts.all fun | .Sort s xs _ _ => C.sig.sorts.all fun e => e.1 != s || xs.length == e.2.1.length
+  R0.sorts.all fun | .Sort s xs _ _ => match sortArity C.sig s with
+    | some n => xs.length == n
+    | none => true
 
 theorem same_arity_length : ∀ {xs : List Id} {ts : List Ty}, same_arity xs ts = true → ts.length = xs.length
   | [], [], _ => rfl
@@ -125,15 +127,15 @@ theorem paramTyOk_declared (h : sortArityCheck C R0 = true) : ∀ t : Ty,
     simp only [declared_type, paramTyOk, Bool.and_eq_true] at hd ⊢
     refine ⟨?_, paramTysOk_declared h ts hd.2⟩
     split
-    · rename_i tps fl hl
+    · rename_i n hl
       have ha := hd.1
       split at ha
       · rename_i s' xs inv eqm hs
         simp only [sortArityCheck, List.all_eq_true] at h
         obtain ⟨hm, _, _, _, he⟩ := lookup_sort_some hs
         cases he
-        have hc := h _ hm _ (lookup_mem hl)
-        simp only [bne_self_eq_false, Bool.false_or, beq_iff_eq] at hc
+        have hc := h _ hm
+        simp only [hl, beq_iff_eq] at hc
         simp only [beq_iff_eq, same_arity_length ha, hc]
       · cases ha
     · rfl

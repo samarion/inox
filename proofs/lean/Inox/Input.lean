@@ -396,6 +396,8 @@ structure Coverage where
   /-- The types that hold functions of the variables of the input, as `CSig.fns` gives those that
   quantifiers range over, where no quantifier needs to range over them. -/
   varFns : List (Types × Kind × Ty × Ty) := []
+  /-- These types as they are read, for `varFns`: a quantifier may not be able to range over them. -/
+  varTypes : List (Types × Kind × Ty × Ty) := []
 
 /-- The types of the elements of bags of the coverage, by their number. -/
 def elemTy (elems : Types) (i : Nat) : Ty := (elems.lookup i).getD .IntegerType
@@ -921,8 +923,9 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     let (elems, calls) := usesIn f.ctx I withBags body (elemsOf I (ret :: sorts), [])
     pure ⟨f.name, f.tparams, f.params, sorts, ret, e, e', elems, calls, lamsIn f.ctx body,
       quantsIn f.ctx cout body body'⟩
-  -- the invariants of the datatypes, whose functions are those that the certificate names, by the sort,
-  -- or that the encoded program defines with the same body, or else named after the sort
+  -- the invariants of the datatypes, whose functions are named after the sort where `names` is given, as
+  -- `Inox.Joined.readInput` names them, or else are those that the certificate names, by the sort, or that
+  -- the encoded program defines with the same body, or named after the sort
   let invNames : List (String × String) := (sectionOf certificate "lowering").flatMap fun
     | .expr (.atom "invariants" :: rows) => rows.filterMap fun
       | .expr [.atom sort, .atom g] => some (sort, g)
@@ -933,7 +936,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let funsOut : List Fun := funsOf cout encoded
   let invs : List (Id × Fun × Option Fun) := (invsOf cin definitions).map fun ((sort, f) : String × Fun) =>
     let out : Option Fun := (invsOut.find? fun (a, _) => tout.id a == tin.id sort).map (·.2)
-    let g := match invNames.lookup sort with
+    let g := if names.isSome then tin.id sort ++ "$inv" else match invNames.lookup sort with
       | some g => tout.id g
       | none => match out.bind fun f' => funsOut.find? fun h =>
           h.body == f'.body && h.params == f'.params && h.sorts == f'.sorts with
@@ -1462,9 +1465,9 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
       | none => []
     | none => []
   let fnVars := (R.vars.filter fun v => holdsFns v.2).map fun v => (closed, v.2, encTy N v.2)
-  let fns := ((fnVars ++ quants).filter fun q => holdsFns q.2.1).filterMap fun (C, t, t') =>
-    (E.of C t).map fun k => (C.types, k, t, t')
-  let fns := fns.filter fun f =>
+  let fnTypes (l : List (Scope × Ty × Ty)) := (l.filter fun q => holdsFns q.2.1).filterMap
+    fun (C, t, t') => (E.of C t).map fun k => (C.types, k, t, t')
+  let fns := (fnTypes (fnVars ++ quants)).filter fun f =>
     fnsCheck N { S with fns := [f] } Te own (fnKindsIn (elemTy Te) f.1 f.2.2.1 f.2.1 ++ fieldKinds) fnSorts
   let S := { S with preds := preds, fns := fns }
   let fnKinds := S.fns.flatMap (fun f => fnKindsIn (elemTy Te) f.1 f.2.2.1 f.2.1) ++ fieldKinds
@@ -1514,6 +1517,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   (gate
     { names := N, sig := S, kinds := E, ranges := F, refs := refs, low := low, lowAt := lowAt
       bare := bare, bareAt := bareAt, own := own, fnKinds := fnKinds, fnSorts := fnSorts
+      varTypes := fnTypes fnVars
       defs := es.map fun e => (e.fn.name, e.fn.tparams, e.fn.params, e.fn.body, e.fn.body')
       scopes := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.scope)
       scopesAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.scope)

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.EncodesMove
+import Inox.TypedEncoder
 
 /-! # Encodings at other elements
 
@@ -171,23 +172,28 @@ structure Fits (N : Names) (S : Sig) (Te Te' : Nat → Ty → Prop) (σ : KSub) 
   closed : σ.Closed
   te : ∀ i T, Te i T → Te' (σ.bag i) T
   bag : ∀ i T k, Te i T → BagKind S i k → BagKind S (σ.bag i) (σ.kind k)
-  quant : ∀ i T, Te i T → S.quant i = true → S.quant (σ.bag i) = true
-  inh : ∀ i T, Te i T → S.quant i = true → inhKind (S.elemKind i) = true →
-    inhKind (S.elemKind (σ.bag i)) = true
-  funs : ∀ f is ks k, S.funs f is = some (ks, k) →
+  funs : ∀ f is tps ks k, ElemTys Te is tps → S.funs f is = some (ks, k) →
     S.funs f (is.map σ.bag) = some (ks.map σ.kind, σ.kind k)
-  total : ∀ f is, S.total f is = true → S.total f (is.map σ.bag) = true
-  unint : ∀ f is ks k, S.unint f is = some (ks, k) →
+  total : ∀ f is tps, ElemTys Te is tps → S.total f is = true → S.total f (is.map σ.bag) = true
+  unint : ∀ f is tps ks k, ElemTys Te is tps → S.unint f is = some (ks, k) →
     S.unint f (is.map σ.bag) = some (ks.map σ.kind, σ.kind k)
   funsAt : ∀ f tps ks k, S.funsAt f tps = some (ks, k) → S.funsAt f tps = some (ks.map σ.kind, σ.kind k)
   ctors : ∀ c s fs, S.ctors c = some (s, fs) → ∀ p ∈ fs, σ.kind p.2 = p.2
   pctors : ∀ c s fs, S.pctors c = some (s, fs) → ∀ p ∈ fs, σ.kind p.2 = p.2
   paramKind : σ.kind S.paramKind = S.paramKind
-  fo : ∀ k, Fo S k → Fo S (σ.kind k)
-  cmpExt : ∀ k, CmpExt S k → CmpExt S (σ.kind k)
   cmp : ∀ ks t, S.cmpArgs (ks.map σ.kind) = true → (S.cmpArgs ks = true → ArgTyAt S N Te t (.tuple ks)) →
     ArgTyAt S N Te' t (.tuple (ks.map σ.kind))
   mergeTys : ∀ (T0 : Nat → Ty) tps, S.mergeTys (fun i => T0 (σ.bag i)) tps → S.mergeTys T0 tps
+
+/-- What a signature has to keep of a substitution for the encodings of quantifiers and of extensional
+operations: the elements that quantifiers range over and their inhabited kinds, first-order kinds,
+the kinds that extensional operations compare, and the refined and one-way types of parameters. -/
+structure FitsQ (N : Names) (S : Sig) (Te Te' : Nat → Ty → Prop) (σ : KSub) : Prop where
+  quant : ∀ i T, Te i T → S.quant i = true → S.quant (σ.bag i) = true
+  inh : ∀ i T, Te i T → S.quant i = true → inhKind (S.elemKind i) = true →
+    inhKind (S.elemKind (σ.bag i)) = true
+  fo : ∀ k, Fo S k → Fo S (σ.kind k)
+  cmpExt : ∀ k, CmpExt S k → CmpExt S (σ.kind k)
   refine : ∀ k x p p', S.refine Te k x p p' → S.refine Te' (σ.kind k) x p p'
   oneWay : ∀ k t t', S.oneWay Te k t t' → S.oneWay Te' (σ.kind k) t t'
 
@@ -213,28 +219,28 @@ theorem TysAt.subst (hσ : σ.Fits N S Te Te') {O : Oracle} {T0 : Nat → Ty} {t
     (h : TysAt O N Te' T0 tys tys') : TysAt O N Te (fun i => T0 (σ.bag i)) tys tys' :=
   ⟨fun i T hT => h.1 _ _ (hσ.te i T hT), fun i T hT => h.2.1 _ _ (hσ.te i T hT), h.2.2⟩
 
-theorem ParamKind.subst (hσ : σ.Fits N S Te Te') {T T' : Ty} {k : Kind} (h : ParamKind S N Te T T' k) :
+theorem ParamKind.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {T T' : Ty} {k : Kind} (h : ParamKind S N Te T T' k) :
     ParamKind S N Te' T T' (σ.kind k) := by
   induction h with
-  | elem h hq hk hT hn => exact .elem (hσ.te _ _ h) (hσ.quant _ _ h hq) (hσ.bag _ _ _ h hk) hT hn
+  | elem h hq hk hT hn => exact .elem (hσ.te _ _ h) (hQ.quant _ _ h hq) (hσ.bag _ _ _ h hk) hT hn
   | pure h =>
     rw [KSub.kind_pureKind, hσ.paramKind]; exact .pure h
   | bag _ hk hT hA hA' ih =>
     rw [KSub.kind_bag]; exact .bag ih (hσ.bag _ _ _ hT hk) (hσ.te _ _ hT) hA hA'
-  | set _ hk hA hA' hn ih => rw [KSub.kind_set]; exact .set ih (hσ.fo _ hk) hA hA' hn
+  | set _ hk hA hA' hn ih => rw [KSub.kind_set]; exact .set ih (hQ.fo _ hk) hA hA' hn
   | map _ _ hf hA hA' hn hB hB' hm ih iv =>
-    rw [KSub.kind_map]; exact .map ih iv (hσ.fo _ hf) hA hA' hn hB hB' hm
+    rw [KSub.kind_map]; exact .map ih iv (hQ.fo _ hf) hA hA' hn hB hB' hm
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir =>
     simp only [KSub.kind_tuple, List.map_cons] at ir ⊢; exact .tupleCons ih ir
-  | refine _ hp ih => exact .refine ih (hσ.refine _ _ _ _ hp)
+  | refine _ hp ih => exact .refine ih (hQ.refine _ _ _ _ hp)
 
-theorem ParamsOk.subst (hσ : σ.Fits N S Te Te') {b : Bool} {ps ps' : List Param} {ks : List Kind}
+theorem ParamsOk.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {b : Bool} {ps ps' : List Param} {ks : List Kind}
     (h : ParamsOk S N Te b ps ps' ks) : ParamsOk S N Te' b ps ps' (ks.map σ.kind) := by
   induction h with
   | nil => exact .nil
-  | cons hk _ ih => exact .cons (hk.subst hσ) ih
-  | oneWay hb hk _ ih => exact .oneWay hb (hσ.oneWay _ _ _ hk) ih
+  | cons hk _ ih => exact .cons (hk.subst hσ hQ) ih
+  | oneWay hb hk _ ih => exact .oneWay hb (hQ.oneWay _ _ _ hk) ih
 
 /-- `ArgTy` at the types of elements that the substitution gives. -/
 theorem ArgTy.subst {U U' : Nat → Ty → Prop} (hte : ∀ i T, U i T → U' (σ.bag i) T)
@@ -265,11 +271,12 @@ theorem ArgTyAt.subst (hte : ∀ i T, Te i T → Te' (σ.bag i) T)
     (U' := fun i T => T = T0 i) (fun _ _ h => h) (fun i _ k _ h => hbag i k h) (fun i _ _ h => hq i h)
     hpk hfo
 
-theorem Inhab.subst (hσ : σ.Fits N S Te Te') {t : Ty} (h : Inhab S Te t) : Inhab S Te' t := by
+theorem Inhab.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {t : Ty} (h : Inhab S Te t) :
+    Inhab S Te' t := by
   cases h with
   | int => exact .int
   | bool => exact .bool
-  | elem h hq hi => exact .elem (hσ.te _ _ h) (hσ.quant _ _ h hq) (hσ.inh _ _ h hq hi)
+  | elem h hq hi => exact .elem (hσ.te _ _ h) (hQ.quant _ _ h hq) (hQ.inh _ _ h hq hi)
 
 theorem Total.subst (hσ : σ.Fits N S Te Te') {Γ Γ' : Id → Option Kind}
     (hΓ : ∀ x, Γ' x = (Γ x).map σ.kind) {e : Expr} {k : Kind} (h : Total S Γ e k) :
@@ -310,9 +317,9 @@ theorem InvCall.subst (hσ : σ.Fits N S Te Te') {b : Bool} (hb : b = true → �
   obtain ⟨kb, hkb, h | ⟨h1, h2, h3⟩⟩ := h
   · obtain ⟨is, h1, h2, h3, h4⟩ := h
     have e : σ.kind kb = kb := by rcases hkb with rfl | rfl <;> rfl
-    have hf := hσ.funs _ _ _ _ h1
+    have hf := hσ.funs _ _ _ _ _ h2 h1
     simp only [List.map_cons, List.map_nil, e] at hf
-    refine ⟨kb, hkb, .inl ⟨is.map σ.bag, hf, h2.subst hσ, fun hu' => ?_, fun hc => hσ.total _ _ (h4 hc)⟩⟩
+    refine ⟨kb, hkb, .inl ⟨is.map σ.bag, hf, h2.subst hσ, fun hu' => ?_, fun hc => hσ.total _ _ _ h2 (h4 hc)⟩⟩
     simp only [Bool.and_eq_true] at hu'
     exact (hb hu'.2).flat _ _ (h3 hu'.1)
   · have e : σ.kind kb = kb := by rcases hkb with rfl | rfl <;> rfl
@@ -373,20 +380,63 @@ theorem upd_none {Γ Γ' : Id → Option Kind} (hΓ : ∀ x, Γ' x = (Γ x).map 
     ∀ y, (fun y => if y = x then none else Γ' y) y = ((fun y => if y = x then none else Γ y) y).map σ.kind := by
   intro y; by_cases hy : y = x <;> simp [hy, hΓ]
 
+/-- The constructs whose encodings ask more of a substitution (`KSub.FitsQ`): quantifiers and
+extensional operations. -/
+def isQ : Expr → Bool
+  | .Forall _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
+  | _ => false
+
+theorem anyPairs_append (p : Expr → Bool) (q : Ty → Bool) : ∀ l1 l2 : List ExprPair,
+    anyPairs p q (l1 ++ l2) = (anyPairs p q l1 || anyPairs p q l2)
+  | [], _ => by simp [anyPairs]
+  | .ExprPair a b :: l1, l2 => by
+    simp only [List.cons_append, anyPairs, anyPairs_append p q l1 l2, Bool.or_assoc]
+
+theorem anyPairs_zipWith (p : Expr → Bool) (q : Ty → Bool) : ∀ (ks vs : List Expr),
+    anyPairs p q (List.zipWith ExprPair.ExprPair ks vs) = false → ks.length = vs.length →
+      anyL p q ks = false ∧ anyL p q vs = false
+  | [], [], _, _ => by simp [anyL]
+  | k :: ks, v :: vs, h, hl => by
+    simp only [List.zipWith_cons_cons, anyPairs, Bool.or_eq_false_iff] at h
+    obtain ⟨⟨h1, h2⟩, h3⟩ := h
+    have := anyPairs_zipWith p q ks vs h3 (by simpa using hl)
+    simp only [anyL, h1, h2, this, Bool.or_self, and_self]
+  | [], _ :: _, _, hl | _ :: _, [], _, hl => by simp at hl
+
+theorem anyL_primOp {e e' : Expr} {es es' : List Expr} {ks : List Inox.Prim.PrimK} {k : Inox.Prim.PrimK}
+    (hp : Inox.Prim.PrimOp e e' es es' ks k) (h : anyE isQ (fun _ => false) e = false) :
+    anyL isQ (fun _ => false) es = false := by
+  cases hp <;> simp_all [anyE, anyL, isQ]
+
+set_option linter.unusedTactic false in
+/-- The encodings of tuples have as many components as their kinds. -/
+theorem Encodes.tuple_length {N : Names} {S : Sig} {Te : Nat → Ty → Prop} {cl : Bool}
+    {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool} (h : Encodes N S Te cl Γ e e' k u) :
+    ∀ {es ks}, e = .Tuple es → k = .tuple ks → es.length = ks.length := by
+  induction h <;> intro es ks he hk <;> (try cases he) <;> (try cases hk) <;> try rfl
+  case tupleCons ih => simp only [List.length_cons, ih rfl rfl]
+  case primOp hk _ => cases ‹Prim.PrimK› <;> cases hk
+
+/-- Gives `KSub.FitsQ` or the absence of the constructs of `isQ` in a subexpression. -/
+local macro "qs" : tactic => `(tactic|
+  exact (‹KSub.FitsQ _ _ _ _ _ ∨ _›).imp_right fun h => by
+    (simp only [anyE, anyL, anyPairs, anyPairs_append, isQ, Bool.or_eq_false_iff, Bool.false_or,
+      Bool.or_false] at h ⊢) <;>
+      simp only [h])
+
 /-- Closes a premise of a constructor of `Encodes` at the substitution. -/
 local macro "sb" : tactic => `(tactic| first
   | assumption
   | exact KSub.Fits.te ‹_› _ _ ‹_›
   | exact KSub.Fits.bag ‹_› _ _ _ ‹_› ‹_›
   | exact ElemTys.subst ‹_› ‹_›
-  | exact ParamsOk.subst ‹_› ‹_›
   | exact truthKind_subst _ ‹_›
-  | (apply_assumption <;> first | assumption | exact upd_some ‹_› _ _ | exact upd_none ‹_› _)
+  | (apply_assumption <;> first | assumption | exact upd_some ‹_› _ _ | exact upd_none ‹_› _ | qs)
   | (intros; first
     | exact InvCall.subst ‹_› ‹_› (by apply_assumption <;> assumption)
     | exact Total.subst ‹_› ‹_› (by apply_assumption <;> assumption)
-    | exact KSub.Fits.total ‹_› _ _ (by apply_assumption <;> assumption)
-    | exact Inhab.subst ‹_› (by apply_assumption <;> assumption)
+    | exact KSub.Fits.total ‹_› _ _ _ ‹_› (by apply_assumption <;> assumption)
+    | exact Inhab.subst ‹_› ‹_› (by apply_assumption <;> assumption)
     | (apply_assumption <;> assumption)))
 
 set_option linter.unusedTactic false in
@@ -397,9 +447,10 @@ signature keeps `σ` (`KSub.Fits`). -/
 theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → σ.FlatFits S)
     (hfl : b = false → S.flatFns = false) {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr}
     {k : Kind} {u : Bool} (h : Encodes N S Te cl Γ e e' k u) :
+    σ.FitsQ N S Te Te' ∨ anyE isQ (fun _ => false) e = false →
     ∀ {Γ' : Id → Option Kind}, (∀ x, Γ' x = (Γ x).map σ.kind) →
       Encodes N S Te' cl Γ' e e' (σ.kind k) (u && b) := by
-  induction h <;> intro Γ' hΓ
+  induction h <;> intro hQ Γ' hΓ
   case var x k h => exact .var x _ (by rw [hΓ, h]; rfl)
   case int => exact .int _
   case bool => exact .bool _
@@ -415,7 +466,7 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
   case imod => apply Encodes.imod <;> sb
   case uminus => apply Encodes.uminus <;> sb
   case eq _ _ _ _ _ _ _ k hu _ _ iha ihb =>
-    exact .eq (k := σ.kind k) (nbU hb hu) (iha hΓ) (ihb hΓ)
+    exact .eq (k := σ.kind k) (nbU hb hu) (iha (by qs) hΓ) (ihb (by qs) hΓ)
   case not => apply Encodes.not <;> sb
   case andNil => exact .andNil
   case andCons => apply Encodes.andCons <;> sb
@@ -423,7 +474,7 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
   case orCons => apply Encodes.orCons <;> sb
   case implies => apply Encodes.implies <;> sb
   case ite => apply Encodes.ite <;> sb
-  case let_ _ _ _ x _ _ _ _ _ _ _ _ iha ihb => exact .let_ x (iha hΓ) (ihb (upd_some hΓ x _))
+  case let_ _ _ _ x _ _ _ _ _ _ _ _ iha ihb => exact .let_ x (iha (by qs) hΓ) (ihb (by qs) (upd_some hΓ x _))
   case assume => apply Encodes.assume <;> sb
   case empty => apply Encodes.empty <;> sb
   case single => apply Encodes.single <;> sb
@@ -431,8 +482,8 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
   case singleIf => apply Encodes.singleIf <;> sb
   case singleLet => apply Encodes.singleLet <;> sb
   case snoc _ _ i T hT ps e e' m m' b' k base A hA hk b x y hxb hyb hy _ _ _ ihb ihe ihm =>
-    refine .snoc _ (hσ.te _ _ hT) hA (hσ.bag _ _ _ hT hk) b x y hxb hyb hy (ihb hΓ) (ihe (upd_none hΓ b))
-      (ihm fun z => ?_)
+    refine .snoc _ (hσ.te _ _ hT) hA (hσ.bag _ _ _ hT hk) b x y hxb hyb hy (ihb (by qs) hΓ) (ihe (by qs) (upd_none hΓ b))
+      (ihm (by qs) fun z => ?_)
     by_cases h1 : z = x <;> by_cases h2 : z = b <;> simp [h1, h2, hΓ]
   case add => apply Encodes.add <;> sb
   case union => apply Encodes.union <;> sb
@@ -441,63 +492,63 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
   case mult => apply Encodes.mult <;> sb
   case tupleNil => exact .tupleNil
   case tupleCons _ _ _ _ _ _ _ _ _ _ _ ihe ihr =>
-    have := ihr hΓ
+    have := ihr (by qs) hΓ
     simp only [KSub.kind_tuple, List.map_cons] at this ⊢
-    exact .tupleCons (ihe hΓ) this
+    exact .tupleCons (ihe (by qs) hΓ) this
   case tupleSelect _ _ _ _ _ _ _ i _ hk iht =>
-    have := iht hΓ
+    have := iht (by qs) hΓ
     rw [KSub.kind_tuple] at this
     exact .tupleSelect i this (σ.nthKind_map _ i hk)
   case adt _ _ _ c s fs tps tps' es es' hc htps hnb hi _ iha =>
-    have := iha hΓ
+    have := iha (by qs) hΓ
     simp only [KSub.kind_tuple, List.map_map] at this
     rw [List.map_congr_left (f := σ.kind ∘ Prod.snd) (g := Prod.snd) fun p hp => hσ.ctors _ _ _ hc p hp] at this
     exact .adt tps tps' hc htps hnb (fun g hg => InvCall.subst hσ hb (hi g hg)) this
   case sel _ _ _ _ _ s sel k _ hk ihe =>
-    refine .sel sel (ihe hΓ) fun c fs hc k' hf => ?_
+    refine .sel sel (ihe (by qs) hΓ) fun c fs hc k' hf => ?_
     rw [← hk c fs hc k' hf]
     obtain ⟨p, hp, rfl⟩ := fieldKind_mem hf
     exact (hσ.ctors _ _ _ hc p hp).symm
   case isCtor => apply Encodes.isCtor <;> sb
   case adtApp cl _ u c s fs ks tps tps' es es' hc _ htps hnb hi iha =>
-    have := iha hΓ
+    have := iha (by qs) hΓ
     rw [KSub.kind_tuple, σ.substFields_map hσ.closed ks fs (hσ.pctors _ _ _ hc)] at this
     have hi' : ∀ g, S.invs s = some g → InvCall S Te' cl (u && b) g tps (.app s (ks.map σ.kind)) :=
       fun g hg => by have := InvCall.subst hσ hb (hi g hg); rwa [KSub.kind_app] at this
     rw [KSub.kind_app]
     exact .adtApp tps tps' hc this htps hnb hi'
   case selApp _ _ _ _ _ s ks sel k _ hk ihe =>
-    have := ihe hΓ
+    have := ihe (by qs) hΓ
     rw [KSub.kind_app] at this
     refine .selApp sel this fun c fs hc k' hf => ?_
     rw [← hk c fs hc k' hf, σ.kind_substKind hσ.closed]
     obtain ⟨p, hp, rfl⟩ := fieldKind_mem hf
     rw [hσ.pctors _ _ _ hc p hp]
   case isCtorApp _ _ _ _ _ _ _ c _ ihe =>
-    have := ihe hΓ
+    have := ihe (by qs) hΓ
     rw [KSub.kind_app] at this
     exact .isCtorApp c this
   case callPoly _ _ _ f is tps ks k es es' hf hts hnb hu hcl _ iha =>
-    have := iha hΓ
+    have := iha (by qs) hΓ
     rw [KSub.kind_tuple] at this
-    exact .callPoly (is := is.map σ.bag) (hσ.funs _ _ _ _ hf) (hts.subst hσ) hnb
-      (fun h => by simp only [Bool.and_eq_true] at h; exact (hb h.2).flat _ _ (hu h.1)) (fun h => hσ.total _ _ (hcl h)) this
+    exact .callPoly (is := is.map σ.bag) (hσ.funs _ _ _ _ _ hts hf) (hts.subst hσ) hnb
+      (fun h => by simp only [Bool.and_eq_true] at h; exact (hb h.2).flat _ _ (hu h.1)) (fun h => hσ.total _ _ _ hts (hcl h)) this
   case callAt _ _ f tps ks k es es' hf _ hnb hcl iha =>
-    have := iha hΓ
+    have := iha (by qs) hΓ
     rw [KSub.kind_tuple] at this
     exact .callAt (hσ.funsAt _ _ _ _ hf) this hnb hcl
   case mapMerge _ _ f g kk kv tps m m' a a' b b' hS hl ht _ _ _ ihm iha ihb =>
-    have h1 := ihm hΓ
-    have h2 := iha hΓ
-    have h3 := ihb hΓ
+    have h1 := ihm (by qs) hΓ
+    have h2 := iha (by qs) hΓ
+    have h3 := ihb (by qs) hΓ
     rw [KSub.kind_set] at h1
     rw [KSub.kind_map] at h2 h3 ⊢
     exact .mapMerge hS hl (fun O hO T0 tys tys' hT => hσ.mergeTys _ _ (ht O hO _ tys tys' (hT.subst hσ)))
       h1 h2 h3
   case mapMergeOp _ _ kk kv _ _ _ _ _ _ _ _ _ ihm iha ihb =>
-    have h1 := ihm hΓ
-    have h2 := iha hΓ
-    have h3 := ihb hΓ
+    have h1 := ihm (by qs) hΓ
+    have h2 := iha (by qs) hΓ
+    have h3 := ihb (by qs) hΓ
     rw [KSub.kind_set] at h1
     rw [KSub.kind_map] at h2 h3 ⊢
     exact .mapMergeOp h1 h2 h3
@@ -511,7 +562,7 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
         · rw [hfl rfl] at h; cases h
         · simp at h
       | true => simp only [Bool.and_true] at h ⊢; exact hub h
-    refine .lambda (ub := ub && b) hub' hcb (Γ0.map fun p => (p.1, σ.kind p.2)) ?_ ?_ ?_ hp (ihb ?_) hps hnb ?_
+    refine .lambda (ub := ub && b) hub' hcb (Γ0.map fun p => (p.1, σ.kind p.2)) ?_ ?_ ?_ hp (ihb (by qs) ?_) hps hnb ?_
     · intro p hp
       obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
       rw [hΓ, hΓ0 q hq]; rfl
@@ -525,43 +576,45 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
       rw [← lookup_map_snd σ.kind, List.map_append, zip_map_snd]
     · exact fun h => hσ.cmp _ _ h hty
   case app _ _ _ f f' es es' ks k hub hcl _ _ ihf iha =>
-    have h1 := ihf hΓ
-    have h2 := iha hΓ
+    have h1 := ihf (by qs) hΓ
+    have h2 := iha (by qs) hΓ
     rw [KSub.kind_fn] at h1
     rw [KSub.kind_tuple] at h2
     exact .app (fun h => hub (by simp only [Bool.and_eq_true] at h; exact h.1)) hcl h1 h2
   case forall_ _ cb _ _ ub hub hcb ps ps' body body' ks kb bq h2 hk hkb _ ihb =>
+    have hQ' := hQ.resolve_right (by simp [anyE, isQ])
     refine .forall_ (ub := ub && b)
       (fun h => by simp only [Bool.and_eq_true] at h ⊢; exact ⟨hub h.1, h.2⟩) hcb
       (fun h => h2 (h.imp (fun h => by simp only [Bool.and_eq_true] at h; exact h.1) id))
-      (hk.subst hσ) (truthKind_subst b hkb) (ihb fun x => ?_)
+      (hk.subst hσ hQ') (truthKind_subst b hkb) (ihb (by qs) fun x => ?_)
     rw [lookup_zip_map, hΓ]
     dsimp only
     cases ((param_ids ps).zip ks).lookup x <;> rfl
   case forallUnused _ cb _ _ ub hub hcb ps body body' kb hps hkb _ ihb =>
+    have hQ' := hQ.resolve_right (by simp [anyE, isQ])
     refine .forallUnused (ub := ub && b)
       (fun h => by simp only [Bool.and_eq_true] at h ⊢; exact ⟨hub h.1, h.2⟩) hcb
-      (fun p hp => (hps p hp).subst hσ) (truthKind_subst b hkb)
-      (ihb fun x => ?_)
+      (fun p hp => (hps p hp).subst hσ hQ') (truthKind_subst b hkb)
+      (ihb (by qs) fun x => ?_)
     by_cases hx : x ∈ param_ids ps <;> simp [hx, hΓ]
-  case propNot _ _ _ _ _ _ hka _ iha => exact .propNot (truthKind_subst b hka) (iha hΓ)
+  case propNot _ _ _ _ _ _ hka _ iha => exact .propNot (truthKind_subst b hka) (iha (by qs) hΓ)
   case propImplies _ _ _ _ _ _ _ _ _ hka _ hkb _ iha ihb =>
-    exact .propImplies (truthKind_subst b hka) (iha hΓ) (truthKind_subst b hkb) (ihb hΓ)
+    exact .propImplies (truthKind_subst b hka) (iha (by qs) hΓ) (truthKind_subst b hkb) (ihb (by qs) hΓ)
   case propEquals _ _ _ _ _ _ _ _ _ hka _ hkb _ iha ihb =>
-    exact .propEquals (truthKind_subst b hka) (iha hΓ) (truthKind_subst b hkb) (ihb hΓ)
+    exact .propEquals (truthKind_subst b hka) (iha (by qs) hΓ) (truthKind_subst b hkb) (ihb (by qs) hΓ)
   case propIf _ _ _ _ _ _ _ _ _ _ _ _ hkc _ hka _ hkb _ ihc iha ihb =>
-    exact .propIf (truthKind_subst b hkc) (ihc hΓ) (truthKind_subst b hka) (iha hΓ) (truthKind_subst b hkb) (ihb hΓ)
+    exact .propIf (truthKind_subst b hkc) (ihc (by qs) hΓ) (truthKind_subst b hka) (iha (by qs) hΓ) (truthKind_subst b hkb) (ihb (by qs) hΓ)
   case propAndNil => exact .propAndNil
-  case propAndCons _ _ _ _ _ _ _ _ hka _ _ iha ihr => exact .propAndCons (truthKind_subst b hka) (iha hΓ) (ihr hΓ)
+  case propAndCons _ _ _ _ _ _ _ _ hka _ _ iha ihr => exact .propAndCons (truthKind_subst b hka) (iha (by qs) hΓ) (ihr (by qs) hΓ)
   case propOrNil => exact .propOrNil
-  case propOrCons _ _ _ _ _ _ _ _ hka _ _ iha ihr => exact .propOrCons (truthKind_subst b hka) (iha hΓ) (ihr hΓ)
+  case propOrCons _ _ _ _ _ _ _ _ hka _ _ iha ihr => exact .propOrCons (truthKind_subst b hka) (iha (by qs) hΓ) (ihr (by qs) hΓ)
   case propAssume _ _ _ _ _ _ _ _ _ hcl hkp _ _ ihp ihb =>
-    exact .propAssume hcl (truthKind_subst b hkp) (ihp hΓ) (ihb hΓ)
+    exact .propAssume hcl (truthKind_subst b hkp) (ihp (by qs) hΓ) (ihb (by qs) hΓ)
   case uninterp _ _ _ is f tps ks k es es' hf hts hnb hu hcl _ iha =>
-    have := iha hΓ
+    have := iha (by qs) hΓ
     rw [KSub.kind_tuple] at this
-    exact .uninterp (is := is.map σ.bag) (hσ.unint _ _ _ _ hf) (hts.subst hσ) hnb
-      (fun h => by simp only [Bool.and_eq_true] at h; exact (hb h.2).flat _ _ (hu h.1)) (fun h => hσ.total _ _ (hcl h)) this
+    exact .uninterp (is := is.map σ.bag) (hσ.unint _ _ _ _ _ hts hf) (hts.subst hσ) hnb
+      (fun h => by simp only [Bool.and_eq_true] at h; exact (hb h.2).flat _ _ (hu h.1)) (fun h => hσ.total _ _ _ hts (hcl h)) this
   case error => exact .error _
   case frac => exact .frac _ _
   case bvLit => apply Encodes.bvLit <;> sb
@@ -574,72 +627,83 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
   case toUnsigned => apply Encodes.toUnsigned <;> sb
   case primOp _ _ _ e e' es es' ks k hp _ kk hk iha =>
     subst hk
-    have := iha hΓ
+    have := iha (hQ.imp_right fun h => by simp only [anyE, isQ, Bool.false_or]; exact anyL_primOp hp h) hΓ
     have e1 : (ks.map primKind).map σ.kind = ks.map primKind := by
       simp only [List.map_map, Function.comp_def, KSub.kind_primKind]
     rw [KSub.kind_tuple, e1] at this
     exact .primOp hp this (σ.kind_primKind k)
   case mapEmpty _ _ _ kk kv d d' kt vt hkt hvt _ ihd =>
-    rw [KSub.kind_map]; exact .mapEmpty hkt hvt (ihd hΓ)
-  case mapLit _ _ _ kk kv ks ks' vs vs' d d' kt vt hu hkt hvt _ _ _ ihks ihvs ihd =>
-    have h1 := ihks hΓ
-    have h2 := ihvs hΓ
+    rw [KSub.kind_map]; exact .mapEmpty hkt hvt (ihd (by qs) hΓ)
+  case mapLit _ _ _ kk kv ks ks' vs vs' d d' kt vt hu hkt hvt _ hvs _ ihks ihvs ihd =>
+    have hl : ks.length = vs.length := by
+      have := hvs.tuple_length rfl rfl
+      simp only [List.length_replicate] at this; exact this.symm
+    have hz : ∀ h : anyE isQ (fun _ => false) (.FiniteMap (List.zipWith ExprPair.ExprPair ks vs) d kt vt) = false,
+        anyL isQ (fun _ => false) ks = false ∧ anyL isQ (fun _ => false) vs = false ∧
+          anyE isQ (fun _ => false) d = false := fun h => by
+      simp only [anyE, isQ, Bool.false_or, Bool.or_eq_false_iff, and_true] at h
+      exact ⟨(anyPairs_zipWith _ _ ks vs h.1 hl).1, (anyPairs_zipWith _ _ ks vs h.1 hl).2, h.2⟩
+    have h1 := ihks (hQ.imp_right fun h => by simp only [anyE, isQ, Bool.false_or]; exact (hz h).1) hΓ
+    have h2 := ihvs (hQ.imp_right fun h => by simp only [anyE, isQ, Bool.false_or]; exact (hz h).2.1) hΓ
     rw [KSub.kind_tuple, KSub.kind_replicate] at h1 h2
     rw [KSub.kind_map]
-    exact .mapLit (nbU hb hu) hkt hvt h1 h2 (ihd hΓ)
+    exact .mapLit (nbU hb hu) hkt hvt h1 h2 (ihd (hQ.imp_right fun h => (hz h).2.2) hΓ)
   case mapApply _ _ _ kk kv m m' k k' hu _ _ ihm ihk =>
-    have h1 := ihm hΓ
+    have h1 := ihm (by qs) hΓ
     rw [KSub.kind_map] at h1
-    exact .mapApply (nbU hb hu) h1 (ihk hΓ)
+    exact .mapApply (nbU hb hu) h1 (ihk (by qs) hΓ)
   case mapUpdated _ _ _ kk kv m m' k k' w w' hu _ _ _ ihm ihk ihw =>
-    have h1 := ihm hΓ
+    have h1 := ihm (by qs) hΓ
     rw [KSub.kind_map] at h1 ⊢
-    exact .mapUpdated (nbU hb hu) h1 (ihk hΓ) (ihw hΓ)
+    exact .mapUpdated (nbU hb hu) h1 (ihk (by qs) hΓ) (ihw (by qs) hΓ)
   case setEmpty _ _ _ k t ht => rw [KSub.kind_set]; exact .setEmpty _ ht
   case setLit _ _ _ k es es' t hu ht _ iha =>
-    have h1 := iha hΓ
+    have h1 := iha (by qs) hΓ
     rw [KSub.kind_tuple, KSub.kind_replicate] at h1
     rw [KSub.kind_set]
     exact .setLit (nbU hb hu) ht h1
   case setAdd _ _ _ k a a' e e' hu _ _ iha ihe =>
-    have h1 := iha hΓ
+    have h1 := iha (by qs) hΓ
     rw [KSub.kind_set] at h1 ⊢
-    exact .setAdd (nbU hb hu) h1 (ihe hΓ)
+    exact .setAdd (nbU hb hu) h1 (ihe (by qs) hΓ)
   case member _ _ _ k e e' a a' hu _ _ ihe iha =>
-    have h1 := iha hΓ
+    have h1 := iha (by qs) hΓ
     rw [KSub.kind_set] at h1
-    exact .member (nbU hb hu) (ihe hΓ) h1
+    exact .member (nbU hb hu) (ihe (by qs) hΓ) h1
   case subset _ _ _ k a a' b b' hu _ _ iha ihb =>
-    have h1 := iha hΓ
-    have h2 := ihb hΓ
+    have h1 := iha (by qs) hΓ
+    have h2 := ihb (by qs) hΓ
     rw [KSub.kind_set] at h1 h2
     exact .subset (nbU hb hu) h1 h2
   case setUnion _ _ _ k a a' b b' hu _ _ iha ihb =>
-    have h1 := iha hΓ
-    have h2 := ihb hΓ
+    have h1 := iha (by qs) hΓ
+    have h2 := ihb (by qs) hΓ
     rw [KSub.kind_set] at h1 h2 ⊢
     exact .setUnion (nbU hb hu) h1 h2
   case setInter _ _ _ k a a' b b' hu _ _ iha ihb =>
-    have h1 := iha hΓ
-    have h2 := ihb hΓ
+    have h1 := iha (by qs) hΓ
+    have h2 := ihb (by qs) hΓ
     rw [KSub.kind_set] at h1 h2 ⊢
     exact .setInter (nbU hb hu) h1 h2
   case setDiff _ _ _ k a a' b b' hu _ _ iha ihb =>
-    have h1 := iha hΓ
-    have h2 := ihb hΓ
+    have h1 := iha (by qs) hΓ
+    have h2 := ihb (by qs) hΓ
     rw [KSub.kind_set] at h1 h2 ⊢
     exact .setDiff (nbU hb hu) h1 h2
   case extEquals _ _ _ k a a' b b' hc _ _ iha ihb =>
-    exact .extEquals (hσ.cmpExt _ hc) (iha hΓ) (ihb hΓ)
+    have hQ' := hQ.resolve_right (by simp [anyE, isQ])
+    exact .extEquals (hQ'.cmpExt _ hc) (iha (by qs) hΓ) (ihb (by qs) hΓ)
   case extMember _ _ _ k a a' b b' hc _ _ iha ihb =>
-    have h2 := ihb hΓ
+    have hQ' := hQ.resolve_right (by simp [anyE, isQ])
+    have h2 := ihb (by qs) hΓ
     rw [KSub.kind_set] at h2
-    exact .extMember (hσ.cmpExt _ hc) (iha hΓ) h2
+    exact .extMember (hQ'.cmpExt _ hc) (iha (by qs) hΓ) h2
   case extSubset _ _ _ k a a' b b' hc _ _ iha ihb =>
-    have h1 := iha hΓ
-    have h2 := ihb hΓ
+    have hQ' := hQ.resolve_right (by simp [anyE, isQ])
+    have h1 := iha (by qs) hΓ
+    have h2 := ihb (by qs) hΓ
     rw [KSub.kind_set] at h1 h2
-    exact .extSubset (hσ.cmpExt _ hc) h1 h2
+    exact .extSubset (hQ'.cmpExt _ hc) h1 h2
 
 end
 

@@ -15,7 +15,7 @@ open Inox.Semantics
 
 mutual
 /-- The calls of functions, at their type arguments with those of `σ` substituted, in the forms
-of `e` that `tcE` reads, invariants of the sorts of constructed data values included. -/
+of `e` that `tcE` reads, the invariants and equalities of the sorts of constructed data values included. -/
 def tcCallsE (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (e : Expr) : List (Id × List Ty) :=
   match e with
   | .Let _ v b | .Assume v b => tcCallsE cs ss σ v ++ tcCallsE cs ss σ b
@@ -45,7 +45,7 @@ def tcCallsE (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) 
   | .ADT c tps args =>
     let inv := match ctorSortP cs c with
       | some s => match lookup_sort ss s with
-        | .Ok (.Sort _ _ (some g) _) => [(g, erase_all (tps.map (esubst fun x => σ.lookup x)))]
+        | .Ok (.Sort _ _ g q) => (g.toList ++ q.toList).map (·, erase_all (tps.map (esubst fun x => σ.lookup x)))
         | _ => []
       | none => []
     inv ++ tcCallsL cs ss σ args

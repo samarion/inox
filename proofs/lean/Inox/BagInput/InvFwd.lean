@@ -11,7 +11,7 @@ Where the variables of the input are functions, it is enough that they hold of t
 values of which they hold (`PredsFwd`, `InvFwd`), as the encoded propositions of the input do of its
 solutions (`encodes_truth`).
 
-`sortsInvCheck` decides that the sorts of a coverage whose fields hold functions are encoded this way.
+`sortInvCheck` decides that a sort whose fields hold functions is encoded this way.
 -/
 
 namespace Inox.Encoded
@@ -94,12 +94,12 @@ def refsFwdCheck (C : Coverage) (refs : List SortRefs) : Bool :=
     L.all (fun (i, V) => tyEq (erase V) V && C.elems.any fun (j, T) => j == i && tyEq (fieldAt tps args V) T) &&
     rs.all fun (k, x, p, p') => termCheck C L k x p p'
 
-/-- Whether the sorts `C.fnSorts` are as `DataSortsInv` takes them, with fields of types that `base` accepts
-and of these sorts, or that refine such types by predicates of `refs`. -/
-def sortsInvCheck (C : Coverage) (refs : List SortRefs) (base : Ty → Kind → Bool) (Ps P : Program) :
-    Bool :=
-  C.fnSorts.all fun (s, args, k) => closedTys args && match sortDefCheck Ps P (C.sig.invs.lookup s) s with
-    | some d => sortFieldsCheck C.names C.sig refs (dataCheck base C.fnSorts) [(s, d)] (s, args, k)
+/-- Whether the sort `e` at type arguments is as `DataSortsInv` takes it, with fields of types that `base`
+accepts and of the sorts `F`, or that refine such types by predicates of `refs`. -/
+def sortInvCheck (C : Coverage) (refs : List SortRefs) (base : Ty → Kind → Bool) (Ps P : Program)
+    (F : List (Id × List Ty × Kind)) (e : Id × List Ty × Kind) : Bool :=
+  closedTys e.2.1 && match sortDefCheck Ps P (C.sig.invs.lookup e.1) e.1 with
+    | some d => sortFieldsCheck C.names C.sig refs (dataCheck base F) [(e.1, d)] e
     | none => false
 
 /-- The predicates of the types of the fields of the sorts `C.fnSorts`, which the coverage doesn't have, with
@@ -116,20 +116,21 @@ def fnRefs (C : Coverage) (Ps P : Program) : List SortRefs :=
           (C.elems.find? fun p => tyEq (fieldAt tps args V) p.2).map (·.1, V), rs)
     | none => none
 
-theorem sortsInvCheck_sound {O : Oracle} (hO : O.Sound) {C : Coverage} {refs : List SortRefs}
+theorem sortInvCheck_sound {O : Oracle} (hO : O.Sound) {C : Coverage} {refs : List SortRefs}
     {base : Ty → Kind → Bool} {B : Ty → Kind → Prop} {Ps P : Program}
-    (h0 : ∀ t k, base t k = true → B t k) (h : sortsInvCheck C refs base Ps P = true) :
+    (h0 : ∀ t k, base t k = true → B t k) {F : List (Id × List Ty × Kind)}
+    (h : ∀ e ∈ F, sortInvCheck C refs base Ps P F e = true) :
     DataSortsInv O Ps P C.sig.sig C.names
       (fun s args tps k x p p' => (k, x, p, p') ∈ refsFor refs s args tps) B
-      (fun s args k => (s, args, k) ∈ C.fnSorts) := by
+      (fun s args k => (s, args, k) ∈ F) := by
   intro s args k hF
-  have h := List.all_eq_true.1 h _ hF
-  simp only [Bool.and_eq_true] at h
+  have h := h _ hF
+  simp only [sortInvCheck, Bool.and_eq_true] at h
   obtain ⟨hc, h⟩ := h
   split at h
   · next d hd =>
     obtain ⟨he, tps, hE⟩ := sortFieldsCheck_sound
-      (field' := DataTy B (fun s args k => (s, args, k) ∈ C.fnSorts))
+      (field' := DataTy B (fun s args k => (s, args, k) ∈ F))
       (fun _ _ h => dataCheck_sound h0 _ (Nat.lt_succ_self _) h) hd h
     refine ⟨he, fun tys => resolve_closed hO tys (.ADTType s args) hc, tps, ?_⟩
     refine ⟨hE.len, hE.noBag, hE.kind, hE.sortS, hE.sortP, fun c ps hc => ?_, hE.ctorP⟩

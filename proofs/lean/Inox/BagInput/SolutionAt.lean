@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.FitBase
+import Inox.BagInput.PolyFns
 import Inox.CoverageMove
 import Inox.EncodesCl
 
@@ -41,13 +41,23 @@ theorem plainFuns_sound {C : Coverage} (h : plainFuns C = true) {f : Id} {ks : L
   have hf := List.all_eq_true.1 h _ (entryAt_mem hf)
   simp only [List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true,
     List.all_eq_true, bne_iff_ne] at hf
-  refine ⟨fun d hd => by simpa [hd] using hf.1, fun tps => ?_⟩
+  have hd : ∀ d, C.defs.lookup f = some d → d.1 = [] := fun d hd => by simpa [hd] using hf.1
+  have hpo : polyOf C f = none := by
+    unfold polyOf
+    cases hl : C.defs.lookup f with
+    | none => rfl
+    | some d => simp [hd d hl]
+  have hpa : ∀ tps, polyAt C f tps = none := fun tps => by
+    unfold polyAt; split
+    · exact polyEntry_none hpo tps
+    · rfl
+  refine ⟨hd, fun tps => ?_⟩
   rcases hf.2 with ht | ht
   · simp only [sigOf, ht, Bool.true_or]
   · have : C.sig.sig.totalAt f tps = false := by
       simp only [CSig.sig, List.any_eq_false, Bool.and_eq_true, beq_iff_eq, not_and]
       exact fun e he hef => absurd hef (ht e he)
-    simp only [sigOf, this, Bool.or_false]
+    simp only [sigOf, this, hpa, Option.isSome_none, Bool.false_and, Bool.or_false]
 
 /-- What `solution_at` takes of the coverage past `coverCheck`. -/
 def sigOfCheck (C : Coverage) : Bool :=
@@ -71,37 +81,6 @@ theorem sigOfCheck_sound (h : sigOfCheck C = true) :
 theorem sigOfCheck_plainFuns (h : sigOfCheck C = true) : plainFuns C = true := by
   simp only [sigOfCheck, Bool.and_eq_true] at h
   exact h.1.2
-
-theorem sigOf_eq : sigOf C = C.sig.sig.withElems (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt
-    (sigOf C).quant :=
-  rfl
-
-/-- `sigOf C` keeps the signature of the coverage. -/
-theorem sigOf_extends (hfa : C.sig.funsAt = []) :
-    C.sig.sig.Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant where
-  bag i k h := by
-    rcases h with h | h
-    · exact .inl h
-    · by_cases hi : i < top C
-      · exact .inr (by rw [h]; exact (sigOf_elemKind_lt hi).symm)
-      · exact .inl (by rw [h, sig_elemKind_ge hi])
-  quant i h := by
-    have hi : i < top C := by
-      by_contra hi
-      rw [sig_quant_ge hi] at h
-      cases h
-    exact sigOf_elemKind_lt hi
-  quantQ i h := by
-    have hi : i < top C := by
-      by_contra hi
-      rw [sig_quant_ge hi] at h
-      cases h
-    rw [sigOf_quant_lt hi, h]
-  funsAt f tps x h := by simp [CSig.sig, hfa, entryOf] at h
-  totalAt f tps h := by simp only [sigOf, h, Bool.or_true]
-
-theorem sigOf_grows (hfa : C.sig.funsAt = []) : C.sig.sig.Grows (sigOf C) :=
-  ⟨_, _, _, _, _, _, _, rfl, sigOf_extends hfa⟩
 
 /-- The functions of the coverage at the elements of `sigOf C`, where their scopes are below `top C`
 (`scopesBelow`) and the coverage has no functions at type arguments. -/
@@ -139,35 +118,52 @@ theorem unintsAt_nil (hu : C.sig.unint = []) {Ps P : Program} {T0 : Nat → Ty} 
 uninterpreted functions at `sigOf C` (`UnintsAt`), where it has no functions at type arguments. -/
 theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt = [])
     (hpf : plainFuns C = true) {Ps P : Program}
-    {T0 : Nat → Ty} (hFs : C.FunsDefs O Ps P T0) (hU : UnintsAt C Ps P T0) :
-    Funs O Ps P C.names T0 (sigOf C) := by
+    (hFs : C.FunsDefs O Ps P (elemsAt C)) (hU : UnintsAt C Ps P (elemsAt C)) :
+    Funs O Ps P C.names (elemsAt C) (sigOf C) := by
   obtain ⟨h1, h3, h4⟩ := Coverage.funs_parts hok hFs
   have hX := sigOf_extends (C := C) hfa
   refine ⟨fun f is ks k h => ?_, fun f is ks k h => ?_, fun f tps ks k h => ?_, h4⟩
-  · obtain ⟨Tf, tparams, params, body, body', i1, i2, he, hr⟩ := h1 f is ks k h
-    exact ⟨Tf, tparams, params, body, body', i1, i2, he.move hX, hr⟩
+  · rw [sigOf_funs] at h
+    cases hc : C.sig.sig.funs f is with
+    | some x =>
+      rw [hc, Option.some_or] at h
+      cases h
+      obtain ⟨Tf, tparams, params, body, body', i1, i2, he, hr⟩ := h1 f is ks k hc
+      have ht : (sigOf C).total f is = C.sig.sig.total f is := by
+        have : polyFuns C f is = none := by simp [polyFuns, hc]
+        rw [sigOf_total, this, Option.isSome_none, Bool.false_and, Bool.or_false]
+      exact ⟨Tf, tparams, params, body, body', i1, i2, ht ▸ he.move hX, hr⟩
+    | none =>
+      rw [hc, Option.none_or] at h
+      exact polyFuns_funs hO hok hfa hFs h
   · obtain ⟨Tu, params, body, body', i1, i2, he, hr⟩ := hU f is ks k h
     exact ⟨Tu, params, body, body', i1, i2, he, hr O hO⟩
-  · have h : C.sig.sig.funs f [] = some (ks, k) := by
-      cases hf : C.sig.sig.funs f [] with
-      | none => simp [sigOf, hf, show C.sig.sig.funsAt f tps = none by simp [CSig.sig, hfa, entryOf]] at h
-      | some x => simpa [sigOf, hf] using h
-    obtain ⟨htp, hta⟩ := plainFuns_sound hpf h
-    have hD := hok.2.1
-    simp only [defsCheck, bodiesCheck, Bool.and_eq_true] at hD
-    have hall := List.all_eq_true.1 hD.1.1 _ (entryAt_mem h)
-    dsimp only at hall
-    split at hall
-    · next tparams params body body' c hd hc =>
-      obtain ⟨i1, i2, hr⟩ := hFs.1 f [] ks k _ _ _ _ c h hd hc
-      obtain rfl : tparams = [] := htp _ hd
-      refine ⟨TeOf c.types, [], params, body, body', i1, i2, ?_, fun tys i T hT => ?_⟩
-      · rw [hta]
-        exact (Encodes.move hX (encodesCheck_sound hall)).unflat
-      · have h0 : ∀ tps, bind_types [] tps tys = [] := fun tps => by cases tps <;> simp [bind_types]
-        rw [h0, ← h0 []]
-        exact hr tys [] (by rw [hO.resolve_all, List.map_nil]) i T hT
-    · cases hall
+  · have hna : C.sig.sig.funsAt f tps = none := by simp [CSig.sig, hfa, entryOf]
+    change ((C.sig.sig.funs f []).or (C.sig.sig.funsAt f tps)).or (polyAt C f tps) = some (ks, k) at h
+    rw [hna, Option.or_none] at h
+    cases hf : C.sig.sig.funs f [] with
+    | none =>
+      rw [hf, Option.none_or] at h
+      exact polyAt_funs hO hok hfa hFs h
+    | some x =>
+      rw [hf, Option.some_or] at h
+      cases h
+      obtain ⟨htp, hta⟩ := plainFuns_sound hpf hf
+      have hD := hok.2.1
+      simp only [defsCheck, bodiesCheck, Bool.and_eq_true] at hD
+      have hall := List.all_eq_true.1 hD.1.1 _ (entryAt_mem hf)
+      dsimp only at hall
+      split at hall
+      · next tparams params body body' c hd hc =>
+        obtain ⟨i1, i2, hr⟩ := hFs.1 f [] ks k _ _ _ _ c hf hd hc
+        obtain rfl : tparams = [] := htp _ hd
+        refine ⟨TeOf c.types, [], params, body, body', i1, i2, ?_, fun tys i T hT => ?_⟩
+        · rw [hta]
+          exact (Encodes.move hX (encodesCheck_sound hall)).unflat
+        · have h0 : ∀ tps, bind_types [] tps tys = [] := fun tps => by cases tps <;> simp [bind_types]
+          rw [h0, ← h0 []]
+          exact hr tys [] (by rw [hO.resolve_all, List.map_nil]) i T hT
+      · cases hall
 
 /-- The elements of the coverage are among those below `top C`. -/
 theorem elems_lt (hel : elemsOk C = true) : ∀ i T, (i, T) ∈ C.elems → i < top C := by

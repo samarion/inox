@@ -98,13 +98,17 @@ def fnClosedsOk (ss : List ADTSort) : List Ty → Bool
 end
 
 mutual
-/-- The types of the fields of a sort of the type parameters `tps`: these, sorts of such type
-arguments, the types of `closedOk` without type parameters, and types of functions of `fnClosedOk`. -/
+/-- The types of the fields of a sort of the type parameters `tps`: types without dependent types, bags and
+other type parameters. -/
 def fieldTyOk (ss : List ADTSort) (tps : List Id) : Ty → Bool
   | .TypeParameter a => decide (a ∈ tps)
   | .ADTType s args => sortOf ss s args.length && fieldTysOk ss tps args
-  | .FunctionType Ts U => fnClosedsOk ss Ts && fnClosedOk ss U
-  | T => closedOk ss false T
+  | .FunctionType Ts U => fieldTysOk ss tps Ts && fieldTyOk ss tps U
+  | .RefinementType _ T _ => fieldTyOk ss tps T
+  | .SetType T => fieldTyOk ss tps T
+  | .MapType K V => fieldTyOk ss tps K && fieldTyOk ss tps V
+  | .TupleType Ts => fieldTysOk ss tps Ts
+  | T => readTy T
 /-- `fieldTyOk` of each type. -/
 def fieldTysOk (ss : List ADTSort) (tps : List Id) : List Ty → Bool
   | [] => true
@@ -227,73 +231,6 @@ theorem at_lookup {ss : List ADTSort} {tenv : List TypeBinding} {a : Id} :
         simp [List.lookup, this, h2]
 
 mutual
-/-- A type without type parameters is itself at any types of these. -/
-theorem substTy_closed {ss : List ADTSort} (σ : List (Id × Ty)) :
-    ∀ T : Ty, closedOk ss false T = true → Inox.Simplified.substTy σ T = T
-  | .TypeParameter _, h => by simp [closedOk] at h
-  | .RefinementType _ T _, h => by
-    simp only [Inox.Simplified.substTy, substTy_closed σ T (by simpa only [closedOk] using h)]
-  | .SetType T, h => by
-    simp only [Inox.Simplified.substTy, substTy_closed σ T (by simpa only [closedOk] using h)]
-  | .MapType K V, h => by
-    simp only [closedOk, Bool.and_eq_true] at h
-    simp only [Inox.Simplified.substTy, substTy_closed σ K h.1, substTy_closed σ V h.2]
-  | .TupleType Ts, h => by
-    simp only [Inox.Simplified.substTy, substTys_closed σ Ts (by simpa only [closedOk] using h)]
-  | .ADTType s args, h => by
-    simp only [closedOk, Bool.and_eq_true] at h
-    simp only [Inox.Simplified.substTy, substTys_closed σ args h.2]
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .RoundingModeType, _ | .FPType _ _, _ | .BVType _ _, _ | .PropType, _ => by
-    simp only [Inox.Simplified.substTy]
-  | .BagType _, h | .FunctionType _ _, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp [closedOk, readTy] at h
-theorem substTys_closed {ss : List ADTSort} (σ : List (Id × Ty)) :
-    ∀ Ts : List Ty, closedsOk ss false Ts = true → Inox.Simplified.substTys σ Ts = Ts
-  | [], _ => by simp only [Inox.Simplified.substTys]
-  | T :: Ts, h => by
-    simp only [closedsOk, Bool.and_eq_true] at h
-    simp only [Inox.Simplified.substTys, substTy_closed σ T h.1, substTys_closed σ Ts h.2]
-end
-
-mutual
-/-- `substTy_closed` for the types that may be of functions. -/
-theorem substTy_fnClosed {ss : List ADTSort} (σ : List (Id × Ty)) :
-    ∀ T : Ty, fnClosedOk ss T = true → Inox.Simplified.substTy σ T = T
-  | .RefinementType _ T _, h => by
-    simp only [Inox.Simplified.substTy, substTy_fnClosed σ T (by simpa only [fnClosedOk] using h)]
-  | .SetType T, h => by
-    simp only [Inox.Simplified.substTy, substTy_fnClosed σ T (by simpa only [fnClosedOk] using h)]
-  | .MapType K V, h => by
-    simp only [fnClosedOk, Bool.and_eq_true] at h
-    simp only [Inox.Simplified.substTy, substTy_fnClosed σ K h.1, substTy_fnClosed σ V h.2]
-  | .FunctionType Ts U, h => by
-    simp only [fnClosedOk, Bool.and_eq_true] at h
-    simp only [Inox.Simplified.substTy, substTys_fnClosed σ Ts h.1, substTy_fnClosed σ U h.2]
-  | .TupleType Ts, h => by
-    simp only [Inox.Simplified.substTy, substTys_fnClosed σ Ts (by simpa only [fnClosedOk] using h)]
-  | .ADTType s args, h => by
-    simp only [fnClosedOk, Bool.and_eq_true] at h
-    simp only [Inox.Simplified.substTy, substTys_fnClosed σ args h.2]
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .RoundingModeType, _ | .FPType _ _, _ | .BVType _ _, _ | .PropType, _ => by
-    simp only [Inox.Simplified.substTy]
-  | .TypeParameter _, h | .BagType _, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp [fnClosedOk, readTy] at h
-theorem substTys_fnClosed {ss : List ADTSort} (σ : List (Id × Ty)) :
-    ∀ Ts : List Ty, fnClosedsOk ss Ts = true → Inox.Simplified.substTys σ Ts = Ts
-  | [], _ => by simp only [Inox.Simplified.substTys]
-  | T :: Ts, h => by
-    simp only [fnClosedsOk, Bool.and_eq_true] at h
-    simp only [Inox.Simplified.substTys, substTy_fnClosed σ T h.1, substTys_fnClosed σ Ts h.2]
-end
-
-theorem at_closed_subst {ss : List ADTSort} {tenv : List TypeBinding} (σ : List (Id × Ty)) (T : Ty)
-    (h : closedOk ss false T = true) : At ss tenv T (Inox.Simplified.substTy σ T) := by
-  rw [substTy_closed σ T h]
-  exact at_closed (free := false) (by simp) T h
-
-mutual
 theorem at_field {ss : List ADTSort} {tenv : List TypeBinding} {tps : List Id}
     {args Gs : List Ty} (hG : At ss tenv (.TupleType args) (.TupleType Gs))
     (hl : tps.length = args.length) :
@@ -310,13 +247,25 @@ theorem at_field {ss : List ADTSort} {tenv : List TypeBinding} {tps : List Id}
     exact .adt h.1 (ats_field hG hl args' h.2)
   | .FunctionType Ts U, h => by
     simp only [fieldTyOk, Bool.and_eq_true] at h
-    simp only [Inox.Simplified.substTy, substTys_fnClosed _ Ts h.1, substTy_fnClosed _ U h.2]
-    exact .fn (ats_fnClosed Ts h.1) (at_fnClosed U h.2)
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .RoundingModeType, h | .FPType _ _, h | .BVType _ _, h | .TupleType _, h
-  | .SetType _, h | .BagType _, h | .MapType _ _, h
-  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h =>
-    at_closed_subst _ _ (by simpa only [fieldTyOk] using h)
+    simp only [Inox.Simplified.substTy]
+    exact .fn (ats_field hG hl Ts h.1) (at_field hG hl U h.2)
+  | .RefinementType _ T _, h => by
+    simp only [Inox.Simplified.substTy]
+    exact .refine (at_field hG hl T (by simpa only [fieldTyOk] using h))
+  | .SetType T, h => by
+    simp only [Inox.Simplified.substTy]
+    exact .set (at_field hG hl T (by simpa only [fieldTyOk] using h))
+  | .MapType K V, h => by
+    simp only [fieldTyOk, Bool.and_eq_true] at h
+    simp only [Inox.Simplified.substTy]
+    exact .map (at_field hG hl K h.1) (at_field hG hl V h.2)
+  | .TupleType Ts, h => by
+    simp only [Inox.Simplified.substTy]
+    exact ats_field hG hl Ts (by simpa only [fieldTyOk] using h)
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .RoundingModeType, _ => .prim rfl
+  | .FPType _ _, h | .BVType _ _, h => .prim (by simpa only [fieldTyOk] using h)
+  | .BagType _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [fieldTyOk, readTy] at h
 theorem ats_field {ss : List ADTSort} {tenv : List TypeBinding} {tps : List Id}
     {args Gs : List Ty} (hG : At ss tenv (.TupleType args) (.TupleType Gs))
     (hl : tps.length = args.length) :
