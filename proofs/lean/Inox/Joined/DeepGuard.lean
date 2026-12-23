@@ -74,7 +74,8 @@ theorem mem_map_keys_iff {k : Value} : ∀ {es : List MapEntry}, k ∈ map_keys 
 
 mutual
 /-- Values of type-checked closures of a type of `deepTy` are of the type, as Inox types them. -/
-theorem has_type_deep (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
+theorem has_type_deep
+    [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
     (E : List Binding) : ∀ (T : Ty), deepTy (pCs P) (pSs P) T = true → erase T = T → ∀ {v : Value},
       TCV O P T v → O.has_type P (.Env [] E) v T = true
   | .TupleType Ts, hT, hE, v, h => by
@@ -112,7 +113,8 @@ theorem has_type_deep (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Part
   | .PiType _ _, hT, hE, v, h | .SigmaType _ _, hT, hE, v, h => by
     simp only [deepTy] at hT
     exact hTW.detC _ _ (typed_of_tcv hO hTW _ (.inl hP) hT hE E h)
-theorem has_types_deep (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
+theorem has_types_deep
+    [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
     (E : List Binding) : ∀ (Ts : List Ty), deepTys (pCs P) (pSs P) Ts = true → erase_all Ts = Ts →
       ∀ {vs : List Value}, TCVL O P Ts vs →
         List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) vs Ts
@@ -137,7 +139,8 @@ variable {O : Oracle} {cd : Ty → Value → Int}
 sets, maps and tuples whose contracts are of `deepOk`, at whose lowering the typing symbol of the type
 is `true`, is of the type. The symbol names the type `A` of the query (`Mng.ty`), whose values the
 argument is lowered to with the stored types of `A` (`rk`). -/
-theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
+theorem param_typed_deep {s : Mng} {R : InputRead}
+    [KeepsAdmitted O R.program] {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)

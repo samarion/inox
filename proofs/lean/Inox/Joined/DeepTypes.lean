@@ -159,6 +159,7 @@ section Main
 variable [FunTyping]
 attribute [local instance] FunCodes.classes
 
+variable [KeepsAdmitted O P]
 variable (hO : O.Sound) (hTW : O.TypingWF P) (hC : ClassCodes O P cd)
   (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
   {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hF : HasTyFields P) {opn : Bool} (hX : opn = true → ¬IsExt P)
@@ -202,11 +203,12 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     have hs := (coded_csame hO hC hK (erase_erase B) tu tv ha hb hc).resolve_right hn
     have hE : CEnv (.admitted O P) O P [] E E := cenv_nil _ _
     have hE' := cenv_cons hE x (sameW_mono (fun _ hW => .inl hW) hs)
-    have hp := predCheck_sound hT.2
+    obtain ⟨hp, hpure⟩ := predCheck_sound hT.2
     have hself := cenv_self hE'
     simp only [env_bind] at hu ⊢
     exact (holds_iff_evals hO hTW hGT hp hself.2.tenvq).2
-      ((evals_cenv (runs_of_sound hO hTW) hGT hp hE').1 ((holds_iff_evals hO hTW hGT hp hself.1.tenvq).1 hu.2))
+      ((evals_cenv (runs_of_sound hO hTW) hGT hp (KeepsAdmitted.lamsOk hO hGT hpure) hE').1
+        ((holds_iff_evals hO hTW hGT hp hself.1.tenvq).1 hu.2))
   | .TupleType Ts, hT =>
     simp only [deepOk] at hT
     simp only [HasTyOk] at ht

@@ -498,7 +498,7 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] {σ 
     (fun _ _ _ hf => by simp at hf)
   exact ⟨v, hv, hT T h, tcE_erased' h⟩
 
-theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
+theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) :
     ∀ {ps : List Param} {vs : List Value} {env : Env}, (∃ bs, env = .Env [] bs) →
       TCVL O P (param_types ps) vs → (∀ T ∈ param_types ps, erase T = T) →
       (param_types ps).all (fun T => typedTy (pCs P) (pSs P) T && noFun T) = true → ParamsTyped O P env vs ps
@@ -772,7 +772,7 @@ def boolT (R : InputRead) (tenv : List TypeBinding) (ctx : List CVar) (p : Expr)
     | _ => false
 
 theorem boolT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.Sound)
-    (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
     {D : List Data} {K : CMap} {tenv : List TypeBinding} {ctx : List CVar}
     {bs : List Binding} {p : Expr} (h : boolT R tenv ctx p = true)
     (hc : CtxOk D O R.program K C CT M tenv ctx bs) :

@@ -139,7 +139,8 @@ theorem params_free {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 the types of the parameters without their contracts, and where they are all `true`, the arguments
 are of the types of the parameters: also function values, whose contracts the strict meaning of the
 symbols decides (`Link.opn`). -/
-theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
     {L : Link} {G : Graph} {D : List Data} (hD : DataOk D) {Q : List Id}
     (hQ : Q.all (plainData D Q) = true)

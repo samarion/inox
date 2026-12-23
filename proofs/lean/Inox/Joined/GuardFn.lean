@@ -56,7 +56,8 @@ theorem dataOnto_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
 /-- `GuardUp` of a parameter of a type `T` lowered along it (`Link.gk`), where the graph answers its
 typing symbol by `typingGB` at the kind of the type along it, with the meaning that the value it finds is
 of the type of the parameter, and that its codes are those of the dispatchers. -/
-theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
+theorem guardUp_fn {G : Graph} {O : Oracle}
+    [KeepsAdmitted O R.program] (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
     (hTP : O.TypingWF P) {D : List Data} (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {Cd : Vals} {cd : Ty → Value → Int} {dk : Id → List Ty → Bool} {ns : List Id}
     (hfn : FnOnto (L.sig R).cmap (codesT O R.program cd) Cd (linkCT O cd R L) (L.cgFn R) (L.ontoFn R))
@@ -108,7 +109,8 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
 
 omit [FunTyping] [FunCodes] in
 /-- The values of type-checked closures of the types of `Link.typesTcv` are of them as Inox types them. -/
-theorem typesTcv_has {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty}
+theorem typesTcv_has {O : Oracle}
+    [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty}
     (h : L.typesTcv R T = true) : erase T = T ∧ ∀ (E : List Binding) (v : Value),
       TCV O R.program T v → O.has_type R.program (.Env [] E) v T = true := by
   simp only [Link.typesTcv, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
@@ -124,7 +126,8 @@ omit [FunTyping] [FunCodes] in
 /-- `GuardUp` of a parameter of a type `T` that needs no guard (`Link.freeElem`): every value of the
 sort that `T` is lowered to is what a value of the kind along `T` is lowered to (`kA_onto`), one that
 Inox types (`typesTcv_has`). -/
-theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
+theorem guardUp_free {G : Graph} {O : Oracle}
+    [KeepsAdmitted O R.program] (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
     (hTP : O.TypingWF P) {Cd : Vals} {C : Codes} (hrp : C.Plain) {CT : DCodes} {r : TermSteps}
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R))
     (hU : ∀ n, DataOnto O P (L.sig R).cmap C Cd CT L.τ L.τs L.kfdom L.nmE (L.sig R).eqSorts
@@ -150,7 +153,7 @@ theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW 
     (ElCtors.fo (link_elKinds L R)) foA_spec hkA hon (Nat.lt_succ_self _) hwt
   have ho := kA_ofTy hA (fun _ g v _ => hCl g v) _ x T (Nat.lt_succ_self _) hkA hx
   have ht := kA_tcv (P := R.program) hA (fun s tps hd h => by
-      rw [show sortEq _ s = false from kfdom_noEq hkf hd] at h; cases h) hCd _ x T (Nat.lt_succ_self _) hkA hx ho
+      rw [show pSs R.program = R.sorts from rfl, show sortEq _ s = false from kfdom_noEq hkf hd] at h; cases h) hCd _ x T (Nat.lt_succ_self _) hkA hx ho
   obtain ⟨tys0, vars⟩ := E0
   cases hE0
   exact ⟨x, hTW.not_false (q := .has_type R.program (.Env [] vars) x T) (hht vars x (hE ▸ ht)), hx, hv⟩
