@@ -3654,7 +3654,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       O.has_type (linkProgram R r L0) E w T' = true → ∃ u, O.has_type R.program (.Env [] []) u T = true ∧
         VK (L.sig R).cmap (codesT O R.program cd) k u w (linkCT O cd R L) := by
     intro T T' k hfn hf E w hw
-    obtain ⟨-, h⟩ := guardUp_free_link hO hTW hTQ (dataOk_of_check (by
+    obtain ⟨-, h⟩ := guardUp_free_link hO hTW hCC.1 hTQ (dataOk_of_check (by
         simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hC hrmF hLrefs
       (upOk_sub hUp (M' := lowM R r L) fun m hm => by
         unfold lowM at hm
