@@ -3709,14 +3709,14 @@ def tupSym (D : List Data) (T A : Ty) : Bool :=
   | some (T', _) => Inox.Lowered.tyEq 100 T' A && tupFrag D A
   | none => false
 
-/-- `k` is the kind of the set or map type `T` (`smKind`). -/
-def smKindIs (τ : List (Id × Id)) (ds : Id → Bool) (T : Ty) (k : LK) : Bool :=
-  (smKind τ ds T).any (k.eqB ·)
+/-- `k` is the kind of the type `T` of elements (`ekOf`). -/
+def ekIs (τ : List (Id × Id)) (ds : Id → Bool) (T : Ty) (k : LK) : Bool :=
+  (ekOf τ ds T).any (k.eqB ·)
 
-theorem smKindIs_eq {τ : List (Id × Id)} {ds : Id → Bool} {T : Ty} {k : LK}
-    (h : smKindIs τ ds T k = true) : smKind τ ds T = some k := by
-  unfold smKindIs at h
-  cases hk : smKind τ ds T with
+theorem ekIs_eq {τ : List (Id × Id)} {ds : Id → Bool} {T : Ty} {k : LK}
+    (h : ekIs τ ds T k = true) : ekOf τ ds T = some k := by
+  unfold ekIs at h
+  cases hk : ekOf τ ds T with
   | none => simp [hk] at h
   | some k' => rw [hk] at h; rw [LK.eqB_eq _ _ h]
 
@@ -3727,12 +3727,14 @@ def wrapSymOk (R : InputRead) (r : TermSteps) (L : Link) (k : LK) (A : Ty) : Boo
   | .wrap (_, c), .ADTType s [] => wrapOk (dataOf r) c s && (L.refinements R).all (·.1 != c)
   | _, _ => false
 
-/-- `A` is the sort of the sets or the maps that the values of the type `T` are lowered to, where the
+/-- `A` is the sort that the values of the type `T` of elements are lowered to, where the
 wrappers of the type parameters have no refinements, nor have the datatypes of the keys and the
 values of maps: a value of this sort that a typing symbol of `T` holds of has the SMT value of one
-that the program of the query types (`ek_guard`). -/
-def collSym (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
-  smTyOk (dataOf r) L.τ L.τs (L.elemData R) L.μ T A &&
+that the program of the query types (`ek_guard`). A type of tuples of primitive values has the sort
+of `tupSym`. -/
+def elemSym (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
+  (ekOf L.τ (L.elemData R) T).isSome && Inox.Lowered.tyEq 100 (lowTy L.τs L.μ T) A &&
+  ekTyOk (dataOf r) L.τ L.τs L.μ T && (guardedTup T).isNone &&
   (let Rf := L.refinements R
   let ns := plainNames (dataOf r) Rf
   L.τ.all (fun p => Rf.all (·.1 != p.2)) && plainFields (dataOf r) Rf ns && mapsPlain L.τs L.μ ns T)
@@ -3751,19 +3753,19 @@ def parOnly (T : Ty) : Bool :=
 
 /-- The typing symbol `g` of the link is a free function of the query of one parameter to the
 Booleans, of the sort that lowers its type (`fieldTyOk`, or the sort of a set or a map at its kind,
-`collSym`, or of tuples of primitive values) or, for a type of functions, of the integers of their
+`elemSym`, or of tuples of primitive values) or, for a type of functions, of the integers of their
 codes, or of any sort at a kind of closures (`LK.noFn`) or for a type of `parOnly`, where the symbol
 guards no quantifier (`Link.guardSyms`), which no other table of the
 graph answers, and no function of the input or equation of the query is: the graph answers it
 with the typing of its type (`typingGraph`). -/
 def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
   | (g, k, T) =>
-  (k.plain || smKindIs L.τ (L.elemData R) T k || (k matches .wrap _) || !k.noFn || parOnly T) &&
+  (k.plain || ekIs L.τ (L.elemData R) T k || (k matches .wrap _) || !k.noFn || parOnly T) &&
   (freeSigs r).all (fun s => s.name != g ||
     s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
       (match s.params.map Prod.snd with
         | [A] => k.plain && (fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)) ||
-          smKindIs L.τ (L.elemData R) T k && collSym R r L T A ||
+          ekIs L.τ (L.elemData R) T k && elemSym R r L T A ||
           k.plain && tupSym (dataOf r) T A ||
           wrapSymOk R r L k A || !k.noFn || parOnly T
         | _ => false)) &&
@@ -6389,7 +6391,7 @@ def Link.withPathTys (L : Link) (checked : Checked) (R : InputRead) (r : TermSte
   let Qt := queryOf r.tuples (appIds r) r.query
   let kindAt (T : Ty) : LK := match wrapTy L.τ T with
     | some c => .wrap c
-    | none => (smKind L.τ (L.elemData R) T).getD (kindOfTy T)
+    | none => (ekOf L.τ (L.elemData R) T).getD (kindOfTy T)
   -- the function values of a path are of the kind that the path is lowered at
   let kindOf (p : Expr) (T : Ty) : LK := if !isFnTy T then kindAt T else
     match Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) p with

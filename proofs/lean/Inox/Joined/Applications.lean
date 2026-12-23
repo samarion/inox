@@ -2823,14 +2823,14 @@ theorem tysCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : L
 
 /-- The parameter sort of a typing symbol that the check accepts lowers its type, at a plain
 kind, or is the integers of the codes of the values of a type of functions, or is the sort of a type of
-sets or maps (`collSym`), or of tuples of primitive values, where the kind has no closures and the
+elements (`elemSym`), or of tuples of primitive values, where the kind has no closures and the
 type is not of `parOnly`. -/
 theorem tysCheck_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : LK} {T : Ty}
     (hc : tysCheck R r L (g, k, T) = true) (hk : k.noFn = true)
     (hpo : parOnly T = false) {s} (hs : s ∈ freeSigs r) (hn : s.name = g) :
     ∃ A, s.params.map Prod.snd = [A] ∧
       (k.plain = true ∧ (fieldTyOk L.μ T A = true ∨ A = .IntegerType) ∨
-        smKindIs L.τ (L.elemData R) T k = true ∧ collSym R r L T A = true ∨
+        ekIs L.τ (L.elemData R) T k = true ∧ elemSym R r L T A = true ∨
         tupSym (dataOf r) T A = true ∨ wrapSymOk R r L k A = true) := by
   unfold tysCheck at hc
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
@@ -2887,10 +2887,9 @@ theorem tysCheck_tup {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k k' :
       obtain ⟨h1, h2⟩ := fieldTyOk_tup (M := L.μ) (A := A) he
       simp only [Bool.or_eq_true, Bool.and_eq_true, h1, h2, Bool.false_eq_true, false_and,
         and_false, or_self, false_or] at hm
-      rcases hm with (((⟨hm, -⟩ | ⟨-, hm⟩) | hm) | hm) | hm
-      · have h := smKindIs_eq hm
-        exfalso; revert h he
-        cases T <;> simp [smKind, erase]
+      rcases hm with (((⟨-, hm⟩ | ⟨-, hm⟩) | hm) | hm) | hm
+      · simp only [elemSym, ht, Option.isNone_some, Bool.and_eq_true, Bool.false_eq_true, and_false,
+          false_and] at hm
       · obtain ⟨_, hg, -⟩ := tupSym_spec hm
         cases hg.symm.trans ht
         exact hm
@@ -10106,13 +10105,12 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
   intro v v' hvt hv w hw hwT
   rcases hf with ⟨hkp, hf⟩ | ⟨hks, hf⟩ | hf | hf
   rotate_left
-  · -- the sort of a type of sets or maps
-    simp only [collSym, Bool.and_eq_true, List.all_eq_true] at hf
-    obtain ⟨hsm, ⟨hwr, hpf⟩, hmp⟩ := hf
-    obtain ⟨k0, hk0, rfl, hok⟩ := smTyOk_spec hsm
-    cases hk0.symm.trans (smKindIs_eq hks)
-    have hnf : ¬isFnTy T = true := by
-      cases T <;> simp [smKind] at hk0 <;> simp [isFnTy]
+  · -- the sort of a type of elements
+    simp only [elemSym, Bool.and_eq_true, List.all_eq_true] at hf
+    obtain ⟨⟨⟨⟨-, htl⟩, hok⟩, -⟩, ⟨hwr, hpf⟩, hmp⟩ := hf
+    cases Inox.Lowered.tyEq_eq _ _ _ htl
+    have hk0 := ekIs_eq hks
+    have hnf : ¬isFnTy T = true := by simp [ekOf_isFnTy hk0]
     have hQ : linkProgram R r L0 = programWithR (dataOf r) (L.refinements R) r.equations
         (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality := by
       rw [← hLrefs]; rfl
@@ -10135,7 +10133,7 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
       exact typed_lower_vk (fns := R.funs) (is := R.interps) (eqm := _) (sig_plain L R) rfl hO hTW
         hTQm hdm hRC hIL hs.2 hv hr w ht hw
     exact ek_guard (E := .Env [] []) hO hTW hTQ hDo hFo (progData_programWithR _ _ _ _ _)
-      (hQ ▸ plainFields_spec hpf) hW hDt (smKind_ek hk0) hok hmp (hvt.resolve_right hnf)
+      (hQ ▸ plainFields_spec hpf) hW hDt hk0 hok hmp (hvt.resolve_right hnf)
       (vk_mono (CT' := DCodes.all) (fnCodes_le T)
         (fun g => by simpa only [codesAt_all] using fnCodes_le T) hv) hw hwT
   · -- a sort of tuples of primitive values: `w` itself, which any program types
