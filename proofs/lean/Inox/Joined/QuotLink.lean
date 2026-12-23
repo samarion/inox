@@ -154,11 +154,6 @@ def noAdtWits (R : InputRead) (L : Link) : Bool :=
     | .Forall ps _ => (keysOf (L.wg R) L.ω ps).isEmpty
     | _ => true
 
-/-- The type is one of sets or maps. -/
-def isCollTy : Ty → Bool
-  | .SetType _ | .MapType _ _ => true
-  | _ => false
-
 mutual
 /-- The type is a scalar one, one of datatypes, or one of tuples of such types. -/
 def plainTupTy : Ty → Bool
@@ -208,14 +203,14 @@ theorem foVarTy_spec {R : InputRead} {L : Link} {T : Ty} (h : foVarTy R L T = tr
     simpa [isFoTy, hc] using h1
 
 /-- The type `T` of a variable of the input is one of a datatype whose values are lowered along the types
-of their fields, which may be tuples (`Link.fk`), without function values inside, where the link lowers
-each of these datatypes. -/
+of their fields, which may be tuples (`Link.fk`), or one of sets or maps of such values, without function
+values inside, where the link lowers each of these datatypes. -/
 def richVarTy (R : InputRead) (L : Link) (T : Ty) : Bool :=
-  isDataTy T && (smKind L.τ (L.ds R) T).isNone && (L.fk R T).any (elK (L.sig R).eqSorts) &&
+  (isDataTy T || isCollTy T) && (smKind L.τ (L.ds R) T).isNone && (L.fk R T).any (elK (L.sig R).eqSorts) &&
     L.kf.all fun (s, tps) => L.μ.any fun p => Inox.Lowered.tyEq 100 (unRich p.1) (.ADTType s tps)
 
 theorem richVarTy_spec {R : InputRead} {L : Link} {T : Ty} (h : richVarTy R L T = true) :
-    isDataTy T = true ∧ smKind L.τ (L.ds R) T = none ∧
+    (isDataTy T || isCollTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧
       (∃ k, L.fk R T = some k ∧ elK (L.sig R).eqSorts k = true) ∧
       ∀ s tps, L.kfdom s tps = true → ∃ s', (Ty.ADTType s tps, s') ∈ L.μ.map fun p => (unRich p.1, p.2) := by
   simp only [richVarTy, Bool.and_eq_true, Option.isNone_iff_eq_none, Option.any_eq_true,
@@ -233,7 +228,9 @@ theorem dataVarTy_spec {R : InputRead} {L : Link} {T : Ty} (h : dataVarTy R L T 
     isFoTy T = true ∧ (foVarTy R L T = true ∨ richVarTy R L T = true) := by
   have h := Bool.or_eq_true_iff.mp h
   refine ⟨h.elim (fun h => (foVarTy_spec h).1) fun h => ?_, h⟩
-  simp [isFoTy, (richVarTy_spec h).1]
+  have h := (richVarTy_spec h).1
+  simp only [isFoTy, Bool.or_eq_true] at h ⊢
+  exact .inl (h.elim (fun h => .inl (.inr h)) .inr)
 
 /-- The variable `p` of the input is of a type of functions, and the query applies its values by a
 dispatcher, or doesn't mention it. -/
@@ -1071,7 +1068,7 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
       (fun _ _ h => nomatch h) (partsH_tcv (O := O) (P := R.program) (kindsF_link hkf)) hRs
       (fun c tps vs s args E hd h => ?_) (sizeOf u + 1) u (Nat.lt_succ_self _) T (.Env [] []) (.Env [] [])
       (hasNA_has (fun Ts hTs => by subst hTs; cases hda)
-        (by revert hda; cases T <;> simp [isDataTy, isArrow]) hna) _
+        (by revert hda; cases T <;> simp [isDataTy, isCollTy, isArrow]) hna) _
       (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]) v hr hv (tcv_of_fk hk he hv)
       ⟨_, hkA⟩ hok
     obtain ⟨s', hm⟩ := hμ _ _ hd

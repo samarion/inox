@@ -9636,6 +9636,12 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
         · obtain ⟨rfl, Ts, rfl, hT, hf⟩ := witTupOk_spec hc
           simp only [dfltT]
           exact tup_hasV hT hf (tup_dflt hT)
+
+/-- The type is one of sets or maps. -/
+def isCollTy : Ty → Bool
+  | .SetType _ | .MapType _ _ => true
+  | _ => false
+
 /-- The values of the variables of the query are of their types in the program of Logos. -/
 theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr → Bool} {L0 L : Link}
     {bs : List Binding} {AW AWg : List (Id × Value)} {sk : Id → Int} {I IA : Id → Option Id} (hO : O.Sound) (hTW : O.TypingWF R.program)
@@ -9659,7 +9665,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
             ∀ T0, smTyOk (dataOf r) L.τ L.τs (L.ds R) L.μ T T0 = true →
               O.has_type (linkProgram R r L0) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
                 L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true) ∨
-          (isDataTy T = true ∧ smKind L.τ (L.ds R) T = none ∧
+          ((isDataTy T || isCollTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧
             ∀ T0, fnTyOk (dataOf r) L.τ L.τs (L.fk R) L.μ T T0 = true →
               O.has_type (linkProgram R r L0) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
                 L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true)) ∧ lookup_var bs x = .Ok v ∧
@@ -9743,7 +9749,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           simp only [hnf, Bool.false_eq_true, ↓reduceIte]
           simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
             ite_false, ite_true]
-          obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [hsk, hk, isDataTy])
+          obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [hsk, hk, isDataTy, isCollTy])
           rcases hv with ⟨ho, ht, -⟩ | hf
           swap
           · simp [FunPlain, isArrow] at hf
