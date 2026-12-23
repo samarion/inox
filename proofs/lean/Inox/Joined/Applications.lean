@@ -3,6 +3,7 @@ import Inox.Truth
 import Inox.ExprEqRefl
 import Inox.Joined.LinkRich
 import Inox.Joined.LowTyped
+import Inox.Joined.RichGuard
 import Inox.Joined.ArgLow
 import Inox.Bridge.Complete
 import Inox.Joined.ChainLower
@@ -22,6 +23,7 @@ import Inox.Joined.Held
 import Inox.Joined.Mk
 import Inox.Joined.LamRen
 import Inox.Joined.PathTy
+import Inox.Joined.Parts
 import Inox.Joined.InBs
 import Inox.Joined.LetVals
 import Inox.Joined.ScopedTyping
@@ -2347,7 +2349,7 @@ theorem csames_of_vks {R : InputRead} {L : Link}
 theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D)
     (hF : FoData D)
     {C : Codes} {s : Sig} {Ts Ts' : List Ty} {U : Ty} {SD : List Id}
-    (hT : L.appTy R s.name = some (.FunctionType Ts U)) (hSD : SD.all (plainData D SD) = true)
+    (hT : L.appTy R s.name = some (.FunctionType Ts U)) (hSD : SD.all (foData D SD) = true)
     (hp : s.params.map Prod.snd = .IntegerType :: Ts') (hTs' : ∀ T ∈ Ts', qArg SD T = true)
     (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors D L.μ = true)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors D L.τ L.τs L.μ L.kd = true)
@@ -2442,12 +2444,12 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       ArgsL L R Ts ∧
       (∀ e ∈ r.equations, (sigOf e).name ≠ g) ∧
       (∀ p ∈ L.φ, p.2 ≠ g) ∧
-      (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
+      (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
       ((∃ s ∈ freeSigs r, s.name = g ∧
         (L.resCode g = none → resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U s.ret = true) ∧
         (∀ g0, L.resCode g = some g0 → s.ret = .IntegerType) ∧ ∃ Ts',
         s.params.map Prod.snd = .IntegerType :: Ts' ∧
-          ∀ T ∈ Ts', qArg (plainDatas (dataOf r)) T = true) ∨
+          ∀ T ∈ Ts', qArg (foDatas (dataOf r)) T = true) ∨
         (∀ s ∈ freeSigs r, s.name ≠ g) ∧ L.resCode g = none ∧
           resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U U = true) := by
   unfold appCheck at h
@@ -2485,7 +2487,7 @@ theorem appCheckT_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       ArgsL L R Ts ∧
       (∀ e ∈ r.equations, (sigOf e).name ≠ g) ∧
       (∀ p ∈ L.φ, p.2 ≠ g) ∧
-      (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
+      (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
       (∀ s ∈ sigsR r, s.name ≠ g) ∧ L.resCode g = none ∧ L.fnT.lookup g = some Ts.length ∧
       ((fnRes L.fg U).isSome = true ∨
         ∃ T, resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U T = true) := by
@@ -2538,7 +2540,7 @@ theorem appCheckL_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       (L.na.contains g = false →
         (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true ∧
         ArgsL L R Ts ∧
-        (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
+        (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
         (L.resCode g = none → (fnRes L.fg U).isSome = true ∨
           ∃ T', resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U T' = true)) := by
   unfold appCheckL at h
@@ -2602,10 +2604,10 @@ theorem rappCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true ∧
       (∀ e ∈ r.equations, (sigOf e).name ≠ g) ∧
       (∀ p ∈ L.φ, p.2 ≠ g) ∧ (∀ p ∈ L.ψ, p.2 ≠ g) ∧
-      (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
+      (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
       ∃ s ∈ freeSigs r, s.name = g ∧ L.resTo R r g U s.ret = true ∧ ∃ Ts',
         s.params.map Prod.snd = .IntegerType :: Ts' ∧
-          ∀ T ∈ Ts', qArg (plainDatas (dataOf r)) T = true := by
+          ∀ T ∈ Ts', qArg (foDatas (dataOf r)) T = true := by
   unfold rappCheck at h
   split at h
   · next Ts0 Ts U T' hx hg =>
@@ -3789,7 +3791,7 @@ theorem typedAsm_spec {R : InputRead} {L : Link} {Γs : List (Id × Ty)} {a : Ex
     (∃ g e, a = .FunctionInvocation g [] [e] ∧
       (pathTypedAsm R L g e = true ∨ witTypedAsm R L g e = true ∨ depTypedAsm R L g e = true)) ∨
     (∃ x T, R.vars.lookup x = some T ∧ closedIn 100 [] (R.tyOf x T) = true ∧
-      unfTypingOk R L (L.ctx R) 40 (.Variable x) (R.tyOf x T) none a = true) ∨
+      unfTypingOk R L (L.ctx R) L.parts 40 (.Variable x) (R.tyOf x T) none a = true) ∨
     setTypingAsm R L Γs a = true := by
   simp only [typedAsm, Bool.or_eq_true] at h
   rcases h with ((h | h) | h) | h
@@ -4145,6 +4147,118 @@ theorem testAt_eval
     · cases h
   · cases h
 
+/-- An expression of the query that a Boolean expression of the input is lowered to has the value
+of that expression. -/
+theorem lowersB_eval
+    (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
+    (hLE : LowerEval G O P R L C Cd CT) {e g : Expr} {b : Bool}
+    (h : lowersCheck (L.sig R) 1000 Γ e g .prim = true)
+    (hv : ∀ n, fevalA (asmC noGraph O R.program) noGraph O R.program n (Env.Env [] bs) e =
+      .Ok (.BoolV b)) :
+    ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' g = .Ok b := by
+  obtain ⟨-, b', hvkb, B', hev⟩ := hLE ((lowers_sound _ 1000).1 _ _ _ _ h) _ _ _ hEnv 0 _ (hv 0)
+  rw [show b' = .BoolV b from hvkb.2] at hev
+  exact ⟨max 0 B', fun m hm => by simp [feval_boolA, hev m hm]⟩
+
+/-- The typing of a set or a map that isn't empty where it is made of its parts. -/
+theorem partIte_holds {g g' b : Expr} {b0 : Bool}
+    (h1 : ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' g = .Ok b0)
+    (h2 : b0 = false → (∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' g' = .Ok true) ∧
+      ∀ c ∈ conjsOf b, ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' c = .Ok true) :
+    ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env'
+      (.IfExpr g (.BooleanLiteral true) (.Assume g' b)) = .Ok true := by
+  obtain ⟨N1, h1⟩ := h1
+  cases b0 with
+  | true =>
+    refine ⟨N1, fun m hm => ?_⟩
+    rw [feval_boolA, fevalA, h1 m hm]
+    simp [fevalA]
+  | false =>
+    obtain ⟨⟨N2, h2⟩, hc⟩ := h2 rfl
+    obtain ⟨N, hN⟩ := fuel_all (Q := fun m c =>
+      feval_boolA (asmC G O P) G O P m env' c = .Ok true) (conjsOf b) hc
+    refine ⟨max N1 (max N2 N), fun m hm => ?_⟩
+    have hb : fevalA (asmC G O P) G O P m env' b = .Ok (.BoolV true) := by
+      by_cases hA : ∃ cs, b = .And cs
+      · obtain ⟨cs, rfl⟩ := hA
+        rw [fevalA]
+        exact feval_andA_true fun c hc => hN c hc m (by omega)
+      · exact fevalA_of_boolA (hN b (by rw [conjsOf_not_and hA]; exact List.mem_singleton_self _)
+          m (by omega))
+    rw [feval_boolA, fevalA, h1 m (by omega)]
+    simp only [Bool.false_eq_true, dite_false]
+    rw [fevalA, h2 m (by omega)]
+    simp [hb]
+
+/-- An assumption of `partGuard` holds where the path of the definition has a value of the type `T`
+and the variables of the definition its parts. -/
+theorem partGuard_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
+    (hLE : LowerEval G O P R L C Cd CT) {rec : Expr → Ty → Expr → Bool} {T : Ty} {d : PartDef}
+    {a : Expr} (hd : PartAt O R bs d) (h : partGuard R L Γ rec T d a = true)
+    (hrec : ∀ e U c, rec e U c = true → ∀ (w : Value) (bsE : List Binding),
+      (∀ (A : Asm) (n : Int), fevalA A noGraph O R.program n (Env.Env [] bs) e = .Ok w) →
+      O.has_type R.program (Env.Env [] bsE) w U = true →
+      ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' c = .Ok true)
+    {v : Value} {bsE : List Binding}
+    (hu : ∀ (A : Asm) (n : Int), fevalA A noGraph O R.program n (Env.Env [] bs) d.path = .Ok v)
+    (hty : O.has_type R.program (Env.Env [] bsE) v T = true) :
+    ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' a = .Ok true := by
+  obtain ⟨hfo, hofv, hb⟩ := hd v hu
+  have hvar : ∀ {x w}, lookup_var bs x = .Ok w → ∀ (A : Asm) (n : Int),
+      fevalA A noGraph O R.program n (Env.Env [] bs) (.Variable x) = .Ok w := fun h A n => by
+    rw [fevalA]; exact h
+  unfold partGuard at h
+  split at h
+  · next p e rest U W =>
+    split at h
+    · next g g' b =>
+      simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h
+      obtain ⟨⟨hg, hg'⟩, hcs⟩ := h
+      obtain ⟨hr, B, xs, rfl, hx⟩ := hb
+      simp only [PartDef.ty, erase, foTy] at hfo
+      obtain ⟨_, _, he, -, hxs, -⟩ := (Inox.Lowered.has_type_set hO hTW).mp hty
+      cases he
+      refine partIte_holds (lowersB_eval hEnv hLE hg fun n =>
+        set_empty_eval (P := R.program) hO (hu _ n)) fun h0 => ?_
+      cases xs with
+      | nil => simp at h0
+      | cons x xs =>
+        refine ⟨lowersB_eval hEnv hLE hg' fun n => set_parts_eval (P := R.program) hO hfo (hu _ n)
+          hofv (.head _) (hx x xs rfl) hr, fun c hc => ?_⟩
+        rcases hcs c hc with h | h
+        · exact hrec _ _ _ h x bsE (hvar (hx x xs rfl)) (hxs x (.head _))
+        · exact hrec _ _ _ h _ bsE (hvar hr) hty
+    · cases h
+  · next p k w dv rest K V A B =>
+    obtain ⟨hr, k0, v0, es, δ, rfl, hδ, hx⟩ := hb
+    simp only [PartDef.ty, erase, foTy, Bool.and_eq_true] at hfo
+    obtain ⟨_, _, _, _, he, -, -, hdT, hes, -⟩ := (Inox.Lowered.has_type_map hO hTW).mp hty
+    cases he
+    simp only [Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact hrec _ _ _ h δ bsE (hvar hδ) hdT
+    · split at h
+      · next g g' b =>
+        simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h
+        obtain ⟨⟨hg, hg'⟩, hcs⟩ := h
+        refine partIte_holds (lowersB_eval hEnv hLE hg fun n =>
+          map_empty_eval (P := R.program) hO hfo.1 hfo.2 (hu _ n) hofv hδ) fun h0 => ?_
+        cases es with
+        | nil =>
+          exact absurd (canonD_map_iff.mpr ⟨rfl, fun _ => rfl⟩) (@of_decide_eq_false _ (_) h0)
+        | cons y es =>
+          obtain ⟨a, b'⟩ := y
+          obtain ⟨ha, hb'⟩ := hx a b' es rfl
+          refine ⟨lowersB_eval hEnv hLE hg' fun n =>
+            map_parts_eval (P := R.program) hO hfo.1 hfo.2 (hu _ n) hofv ha hb' hr, fun c hc => ?_⟩
+          rcases hcs c hc with (h | h) | h
+          · exact hrec _ _ _ h a bsE (hvar ha) (hes a b' (.head _)).1
+          · exact hrec _ _ _ h b' bsE (hvar hb') (hes a b' (.head _)).2
+          · exact hrec _ _ _ h _ bsE (hvar hr) hty
+      · cases h
+  · cases h
+
 /-- An assumption of `unfTypingOk` holds where `es` has a value of the type `T`, of the
 constructor of `κ` where there is one. -/
 theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
@@ -4153,8 +4267,8 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hRH : RefsHeld O R.program (heldSet R.funs)) (hBI : InvsBool O R.program)
     (hIH : InvsHeld O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
-    (hLE : LowerEval G O P R L C Cd CT) : ∀ (n : Nat) (es : Expr) (T : Ty)
-      (κ : Option (Id × List Param)) (a : Expr), unfTypingOk R L Γ n es T κ a = true →
+    (hLE : LowerEval G O P R L C Cd CT) {ps : List PartDef} (hPA : ∀ d ∈ ps, PartAt O R bs d) :
+    ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr), unfTypingOk R L Γ ps n es T κ a = true →
       ∀ (v : Value) (bsE : List Binding),
       (∀ (A : Asm) (n : Int), fevalA A noGraph O R.program n (Env.Env [] bs) es = .Ok v) →
       O.has_type R.program (Env.Env [] bsE) v T = true →
@@ -4168,7 +4282,14 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     intro es T κ a h v bsE hu hty hκ
     unfold unfTypingOk at h
     simp only [Bool.or_eq_true] at h
-    rcases h with (h | h) | h
+    rcases h with ((h | h) | h) | h
+    rotate_left 3
+    · -- unfolded at the parts of a set or a map
+      obtain ⟨d, hd, h⟩ := List.any_eq_true.mp h
+      simp only [Bool.and_eq_true] at h
+      obtain rfl := Inox.Lowered.exprEq_eq _ _ _ h.1
+      refine partGuard_holds hO hTW hEnv hLE (hPA d hd) h.2 (fun e U c hc w bsE' hw hwt => ?_) hu hty
+      exact ih e U none c hc w bsE' hw hwt (fun _ _ h => by cases h)
     · exact leafTypingOk_holds hO hTW hCF hTG hRH hBI hIH hEnv hLE h hu hty
     · split at h
       · next b => subst h; exact ⟨0, fun m _ => by simp [feval_boolA, fevalA]⟩
@@ -4261,7 +4382,7 @@ theorem typGuards_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hIH : InvsHeld O R.program) (hLE : LowerEval G O P R L C Cd CT) :
     TypGuardsOk G O P R.program (L.sig R) C Cd CT B0 env' (typGuards R L) := by
   intro Γ x T g h vars hEnv v bsE hv ht
-  exact unfTypingOk_holds hO hTW hCF hTG hRH hBI hIH hEnv hLE 40 _ T none g h v bsE
+  exact unfTypingOk_holds hO hTW hCF hTG hRH hBI hIH hEnv hLE (ps := []) (fun _ h => by cases h) 40 _ T none g h v bsE
     (fun A m => by simp only [fevalA, env_vars, hv]) ht (fun _ _ h => by cases h)
 
 end Unfolded
@@ -7288,7 +7409,7 @@ theorem nf_ty {O : Oracle} {R : InputRead} {r : TermSteps} (hsrc : DataOk (dataO
   rw [hb'] at hv'
   cases hv'
   rw [hps] at hvs hvs'
-  have := trVs_canonDs hsrc hSD vs vs' (.IntegerType :: Ts') (fun T hT' => by
+  have := trVs_canonDs hsrc (foData_of_plain hSD) vs vs' (.IntegerType :: Ts') (fun T hT' => by
     rcases List.mem_cons.mp hT' with rfl | h
     · rfl
     · exact hTs' T h) (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') he
@@ -9611,7 +9732,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
       subst hTU
       obtain ⟨-, -, hres, hSD, ⟨Ts', hps, hTs'⟩, -⟩ :=
         waFree_spec (hfw _ (List.of_mem_zip hp).1 rfl).2 rfl
-      exact appGraph_ty hD (foData_of_source hsrc) hT hSD hps
+      exact appGraph_ty hD (foData_of_source hsrc) hT (foData_of_plain hSD) hps
         hTs' hdm hrm (resTo_ty hres)
     rotate_right
     · exact absurd rfl ((gtCheck_names (hgtc _ (Inox.Lowered.mem_of_lookup hgl))).2.2 _
@@ -10212,54 +10333,10 @@ theorem instApart_link {R : InputRead} {r : TermSteps} {L : Link}
   simp only [h1, h2, Bool.and_eq_true, bne_self_eq_false, Bool.false_or] at hk
   exact ctorsApart_spec hk.2 hc1 hc2 hn
 
-/-- A construction that has the SMT value of one of a constructor of `D` is of that constructor, and
-their fields have the same SMT values. -/
-theorem trV_adt_ctor {D : List Data} (hD : DataOk D) {c c' : Id} {tps tps' : List Ty}
-    {xs ys : List Value} {r : Data × Nat × List (Id × Ty)} (hc' : findCtor D c' = some r)
-    (h : trV D (.ADTV c tps xs) = trV D (.ADTV c' tps' ys)) :
-    c = c' ∧ (xs.length = ys.length → xs.map (trV D) = ys.map (trV D)) := by
-  obtain ⟨d', i', fs'⟩ := r
-  cases hc : findCtor D c with
-  | none =>
-    simp only [trV, hc, hc', trVs_eq] at h
-    have hh := congrArg Smtm.__smtx_apply_head_value h
-    rw [head_applyVs] at hh
-    simp [Smtm.__smtx_apply_head_value] at hh
-  | some r =>
-    obtain ⟨d, i, fs⟩ := r
-    simp only [trV, hc, hc', trVs_eq] at h
-    have hh := congrArg Smtm.__smtx_apply_head_value h
-    rw [head_applyVs, head_applyVs] at hh
-    simp only [Smtm.__smtx_apply_head_value, Smtm.SmtValue.DtCons.injEq] at hh
-    obtain ⟨hn, _, rfl⟩ := hh
-    have hdd := data_eq_of_name hD.nodup (findCtor_spec hc).1 (findCtor_spec hc').1 (nm_inj hn)
-    subst hdd
-    have h1 := (findCtor_spec hc).2
-    rw [(findCtor_spec hc').2] at h1
-    cases h1
-    exact ⟨rfl, fun hl => (applyVs_inj _ _ _ _ (by simpa using hl) h).2⟩
-
 theorem vrs_length {K : CMap} {C : Codes} : ∀ {vs vs' : List Value}, VRs K C vs vs' →
     vs.length = vs'.length
   | _, _, .nil => rfl
   | _, _, .cons _ hs => by simp [vrs_length hs]
-
-/-- A tuple that has the SMT value of one of a type of tuples has components of the same SMT
-values. -/
-theorem trV_tuple_eq {D : List Data} (hD : DataOk D) {xs ys : List Value} {Ts : List Ty}
-    (hy : HasV D (.TupleV ys) (.TupleType Ts)) (h : trV D (.TupleV xs) = trV D (.TupleV ys))
-    (hl : xs.length = ys.length) : xs.map (trV D) = ys.map (trV D) := by
-  simp only [HasV] at hy
-  obtain ⟨⟨-, hd⟩, hvs⟩ := hy
-  obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp hd
-  rw [trV_tuple hD hd (hasVs_iff.mp hvs)] at h
-  simp only [trV] at h
-  split at h
-  · rw [trVs_eq] at h
-    exact (applyVs_inj _ _ _ _ (by simpa using hl) h).2
-  · have hh := congrArg Smtm.__smtx_apply_head_value h
-    rw [head_applyVs] at hh
-    simp [Smtm.__smtx_apply_head_value] at hh
 
 mutual
 /-- A value `v1` that `v` relates to at a kind of `LK.lowOk`, and that has the SMT value of a value
@@ -10488,6 +10565,12 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     (hIL : InvLow (allCd O R.program cd) O R.program (programWithR (dataOf r) (L.refinements R) r.equations
       (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (L.sig R).ctors
       (invLowFn R r L0))
+    (hC : Ctors R.program (linkProgram R r L0) (L.sig R))
+    (hRCA : RefCtorsA R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R)
+      (invLowFnA R r L0) L.kdom)
+    (hILA : L.kdOk R = true → InvLowA O R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ L.kdom R.program
+      (programWithR (dataOf r) (L.refinements R) r.equations
+        (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (invLowFnA R r L0))
     (env : Env) :
     GuardsOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) (sigsR r)
       env L.guardSyms := by
@@ -10535,7 +10618,7 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
   rotate_left
   · -- the sort of a type of sets or maps
     simp only [collSym, Bool.and_eq_true, List.all_eq_true] at hf
-    obtain ⟨hsm, ⟨hwr, hpf⟩, hmp⟩ := hf
+    obtain ⟨hsm, ⟨⟨hwr, hpf⟩, hmf⟩, hmp⟩ := hf
     obtain ⟨k0, hk0, rfl, hok⟩ := smTyOk_spec hsm
     cases hk0.symm.trans (smKindIs_eq hks)
     have hnf : ¬isFnTy T = true := by
@@ -10562,8 +10645,17 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
       exact typed_lower_vk (fns := R.funs) (is := R.interps) (eqm := _) (sig_low L R) hDo
         (instApart_link (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq))) rfl hO hTW
         hTQm hdm hRC hIL hs.2 hv hr w ht hw
+    have hRt := rich_guard (cd := cd) (C := codesT O R.program cd) (CT := DCodes.all) (L := L)
+      (R := R) (r := r) (P := linkProgram R r L0) hO hTW hDo hFo hC.ctorInj
+      hrm hmf fun s Us hd hkd v hv hof hok env' => by
+        rw [hQ]
+        exact lowA_typed (cd := cd) (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hTQm hDo hFo
+          (dataTyA_link hrm) (kAs_link hkd) hRCA (fun c s h hw i env' => hQ ▸ hW c s h hw i env')
+          (hILA hkd) (sizeOf v + 1) v (Nat.lt_succ_self _) (.ADTType s Us) (.Env [] []) env' hv _
+          (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO])
+          hof ⟨_, kA_kdom hd⟩ hok
     exact ek_guard (E := .Env [] []) hO hTW hTQ hDo hFo (progData_programWithR _ _ _ _ _)
-      (hQ ▸ plainFields_spec hpf) hW hDt (fun _ _ h => (richAt_spec h).2.1)
+      (hQ ▸ plainFields_spec hpf) hW hDt (fun _ _ h => (richAt_spec h).2.1) hRt
       (smKind_ek hk0) hok hmp (hvt.resolve_right hnf)
       (vk_mono (CT' := DCodes.all) (fnCodes_le T)
         (fun g => by simpa only [codesAt_all] using fnCodes_le T) hv) hw hwT
@@ -13755,6 +13847,13 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         hGf hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS rfl (sigOk_of_check hDo hFo hS') hEq
         s g hg E2 w _ hw2 (kdom_has hkd hd hof) (kdom_vk hC.ctorInj hkd hd (rep_self hof))
         (fun B hB => tyEq_eq _ _ _ hB ▸ kdom_hasV hFo hrm hkd hd (rep_self hof)) E1 y
+    have hRCA : RefCtorsA R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R)
+        (invLowFnA R r L0) L.kdom := by
+      have ht := htyped
+      simp only [typedCheck, Bool.and_eq_true] at ht
+      have h := ht.1.2
+      rw [hLc, hLrefs, hLkd] at h
+      exact refCtorsA_of (dom := L.kdom) h fun _ _ h => kdom_mem h
     have hvsT' := noInput_typed (AW := AW) (sk := sk) hO hTW hTQ htyped hlinkL hLc hLrefs hLμ hLτ hLτs hLed hLfg hLkd hLfnT hLp0
       hFb0 hg2 hDH hC hRCw (invLow_of_all hIL)
       (dataOk_of_check (by simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) (foData_of_source hsrc) hILA hnd' hAWty hAWadt
@@ -14300,7 +14399,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         hsrc'.1.1.1.2 hbodies hDisp hFailS (freeSigs_ord hfo.2.1) hSafe, (fun env => by
         have hty0 : L0.guardSyms = L.guardSyms := by rcases hLL with rfl | rfl <;> rfl
         rw [hty0]
-        exact guardsOk_link hO hTW hTQ (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1) hlinkL hLrefs hLp0 hFb0 hRCw hIL env),
+        exact guardsOk_link hO hTW hTQ (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1) hlinkL hLrefs hLp0 hFb0 hRCw hIL hC hRCA hILA env),
         hTV, Inox.TypedTerms.lowerTruth_of hO hTW hF hC hGf hApp hUn hUnT hGF hLamC hInl hRef
           hMerge hBase hPS,
         linkTyped_link (dataOk_of_check hsrc'.1.1.1.1) hO hTW hTQ hlinkL hLrefs hLp0 hFb0 hLc hLμ
@@ -14684,6 +14783,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨v0, hv0, hty⟩ := hTy x T hxT
         have hty1 : O.has_type R.program (Env.Env [] []) v0 (R.tyOf x T) = true := hty hcl
         refine unfTypingOk_holds hO hTW (codesAtTy_link hO hTW) hTG hRH hBI hIH hEnv (fun hl B bs env' hE fuel v hv => ?_)
+          (by rw [show L.parts = L0.parts by rcases hLL with rfl | rfl <;> rfl]; exact (hWI bs hbs).2)
           40 _ _ none a hun v0 [] (fun A m => by simp only [fevalA, env_vars, hv0]) hty1
           (fun _ _ h => by cases h)
         obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF
@@ -15421,7 +15521,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       witFOk_sound hO hTW hCC (dataOk_of_check (by
           simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1))
         (foData_of_source hsrc) (progData_programWithR _ _ _ _ _) hdm hrm hψ hψr hgtc hwac hC hEnvI
-        (by rw [hLdw]; exact hWI bs hbs) (fun h => chainCodeT_eq h) hSide0 h
+        (by rw [hLdw]; exact (hWI bs hbs).1) (fun h => chainCodeT_eq h) hSide0 h
     refine ⟨fun a ha => ?_, fun w hw => ?_, fun w hw => ?_⟩
     · -- the applications that the constraints of the query need have values, as these hold
       simp only [appOksOf, List.mem_flatMap] at ha
@@ -15672,13 +15772,13 @@ theorem ctx_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     L.ctx { R with interps := is } = L.ctx R := rfl
 
 theorem unfTypingOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
-    (Γ : Id → Option (Expr × LK)) :
+    (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),
-      unfTypingOk { R with interps := is } L Γ n es T κ a = unfTypingOk R L Γ n es T κ a
+      unfTypingOk { R with interps := is } L Γ ps n es T κ a = unfTypingOk R L Γ ps n es T κ a
   | 0, _, _, _, _ => rfl
   | n + 1, es, T, κ, a => by
-    have ih : unfTypingOk { R with interps := is } L Γ n = unfTypingOk R L Γ n := by
-      funext es T κ a; exact unfTypingOk_interps R is L Γ n es T κ a
+    have ih : unfTypingOk { R with interps := is } L Γ ps n = unfTypingOk R L Γ ps n := by
+      funext es T κ a; exact unfTypingOk_interps R is L Γ ps n es T κ a
     unfold unfTypingOk
     simp only [ih]
     unfold leafTypingOk testAt refTypingOk plainOk InputRead.sorted
@@ -15686,7 +15786,7 @@ theorem unfTypingOk_interps (R : InputRead) (is : List Interpretation) (L : Link
 
 theorem typGuards_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     typGuards { R with interps := is } L = typGuards R L := by
-  funext Γ x T g; exact unfTypingOk_interps R is L Γ 40 _ T none g
+  funext Γ x T g; exact unfTypingOk_interps R is L Γ [] 40 _ T none g
 
 theorem depTy_interps (R : InputRead) (is : List Interpretation) :
     ∀ n p, depTy { R with interps := is } n p = depTy R n p

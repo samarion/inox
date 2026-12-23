@@ -180,7 +180,8 @@ def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
 /-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), extended by
-the arguments where function values differ if they do (`witDiffs`): each fact
+the parts of its sets and maps that the query names (`chooseParts`) and by the arguments where
+function values differ if they do (`witDiffs`): each fact
 holds in the intended model of the steps, for one of the choices of the meanings of their targets
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
@@ -188,6 +189,10 @@ input (`coverAll`). -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L0 := Link.choose certificate checked R r
+  -- the input extended by the parts of its sets and maps that the query names
+  let ps := chooseParts R r L0
+  let R := R.addParts ps
+  let L0 := L0.addParts ps
   -- the input extended by the arguments where function values differ if they do, which the
   -- witnesses read
   let ws := witDiffs R r L0

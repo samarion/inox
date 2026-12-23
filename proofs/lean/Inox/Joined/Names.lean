@@ -307,6 +307,30 @@ structure MergeEntry where
   keyTy : Ty
   valTy : Ty
 
+/-- The parts that the typing of a set or a map of the input names, where it is unfolded: the set or
+the map is the value of the path `p`, a variable of the input or a component or field of the value of
+a path. -/
+inductive PartDef where
+  /-- the element `e` and the rest `rest` of a set of elements of the type `U` -/
+  | set (p : Expr) (e rest : Id) (U : Ty)
+  /-- the key `k`, its value `v`, the default `d` and the rest `rest` of a map of keys of the type
+  `K` and values of the type `V` -/
+  | map (p : Expr) (k v d rest : Id) (K V : Ty)
+
+/-- The path of the set or the map. -/
+def PartDef.path : PartDef → Expr
+  | .set p _ _ _ | .map p _ _ _ _ _ _ => p
+
+/-- The type of the set or the map. -/
+def PartDef.ty : PartDef → Ty
+  | .set _ _ _ U => .SetType U
+  | .map _ _ _ _ _ K V => .MapType K V
+
+/-- The variables that name the parts, with their types. -/
+def PartDef.vars : PartDef → List (Id × Ty)
+  | .set _ e rest U => [(e, U), (rest, .SetType U)]
+  | .map _ k v d rest K V => [(k, K), (v, V), (d, V), (rest, .MapType K V)]
+
 /-- The matching of the names of the input with those of the query of Logos. -/
 structure Link where
   /-- the variables of the input, with those of the query -/
@@ -476,6 +500,9 @@ captures, with the code of the closure in the environment of these values, as fo
   fields (`kA`), where some have fields that only these kinds are those of, such as sets and maps: `μ`
   has these with `richTy` -/
   kd : List (Id × List Ty) := []
+  /-- the parts of sets and maps of the input that the unfolded typings of the query name, whose
+  variables are variables of the input that the values of the parts are given to (`PartAt`) -/
+  parts : List PartDef := []
 
 /-- The graph answers the function `g` by an uninterpreted function (`Link.gf`) or as the failures of
 applications (`Link.nf`). -/
@@ -3093,10 +3120,10 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     match T with
     | .FunctionType Ts U =>
       let S := L.plainSorts R
-      let SD := plainDatas (dataOf r)
+      let SD := foDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
       Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
-      SD.all (plainData (dataOf r) SD) &&
+      SD.all (foData (dataOf r) SD) &&
       (((freeSigs r).any fun s => s.name == g &&
         (match L.resCode g with
           | some _ => (s.ret matches .IntegerType)
@@ -3286,10 +3313,10 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     match T with
     | .FunctionType Ts U =>
       let S := L.plainSorts R
-      let SD := plainDatas (dataOf r)
+      let SD := foDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
       Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
-      SD.all (plainData (dataOf r) SD) &&
+      SD.all (foData (dataOf r) SD) &&
       (sigsR r).all (·.name != g) && (L.resCode g).isNone &&
       L.fnT.lookup g == some Ts.length &&
       ((fnRes L.fg U).isSome || (resTys (dataOf r) L.μ L.τs U ++ (freeSigs r).map (·.ret)).any
@@ -3324,9 +3351,9 @@ def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     tyEq 100 (.FunctionType Ts U) T' &&
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && L.ψ.all (·.2 != g) &&
     let S := L.plainSorts R
-    let SD := plainDatas (dataOf r)
+    let SD := foDatas (dataOf r)
     S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
-    SD.all (plainData (dataOf r) SD) &&
+    SD.all (foData (dataOf r) SD) &&
     (freeSigs r).any fun s => s.name == g && L.resTo R r g U s.ret &&
       match s.params.map Prod.snd with
       | .IntegerType :: Ts' => Ts'.all (qArg SD)
