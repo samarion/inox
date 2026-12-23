@@ -124,7 +124,7 @@ def CSig.sig (S : CSig) : Sig where
   totalAt f tps := S.totalAt.any fun e => e.1 == f && tysEq e.2 tps
   cmpArgs ks := S.cmpArgs.any (kindsEq ks)
   refine Te Γ k x p p' := ∃ L, (L, Γ, k, x, p, p') ∈ S.preds ∧ Te = fun i T => (i, T) ∈ L
-  oneWay Te k t t' := ∃ L, (L, k, t, t') ∈ S.fns ∧ Te = fun i T => (i, T) ∈ L
+  oneWay Te _ k t t' := ∃ L, (L, k, t, t') ∈ S.fns ∧ Te = fun i T => (i, T) ∈ L
 
 /-- The types of the elements of bags in a context: each with the elements that it is the type of.
 Several types may be of the same elements, such as a type parameter of a function and the type that
@@ -941,7 +941,7 @@ def oneWayCheck (S : CSig) (Te : Types) (t t' : Ty) : Option Kind :=
   (S.fns.find? fun e => typesEq e.1 Te && tyEq e.2.2.1 t && tyEq e.2.2.2 t').map (·.2.1)
 
 theorem oneWayCheck_sound {S : CSig} {Te : Types} {t t' : Ty} {k : Kind}
-    (h : oneWayCheck S Te t t' = some k) : S.sig.oneWay (TeOf Te) k t t' := by
+    (h : oneWayCheck S Te t t' = some k) (Γ : List (Id × Kind)) : S.sig.oneWay (TeOf Te) Γ k t t' := by
   obtain ⟨⟨L, k', u, u'⟩, he, rfl⟩ := Option.map_eq_some_iff.1 h
   have hp := List.find?_some he
   simp only [Bool.and_eq_true] at hp
@@ -961,9 +961,9 @@ def paramsCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) (b : Bool) :
     else none
   | _, _ => none
 
-theorem paramsCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} {b : Bool} :
+theorem paramsCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} {b : Bool} {Γ : Id → Option Kind} :
     ∀ {ps ps' : List Param} {ks : List Kind}, paramsCheck N S Te b ps ps' = some ks →
-      ParamsOk S.sig N (TeOf Te) b ps ps' ks
+      ParamsOk S.sig N (TeOf Te) b Γ ps ps' ks
   | [], [], ks, h => by
     simp only [paramsCheck, Option.some.injEq] at h
     subst h
@@ -979,7 +979,9 @@ theorem paramsCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} {b : Boo
       · exact .cons (paramKindCheck_sound hk) (paramsCheck_sound h')
       · split at hk
         · cases hk
-        · next hb => exact .oneWay (by simpa using hb) (oneWayCheck_sound hk) (paramsCheck_sound h')
+        · next hb =>
+          exact .oneWay (by simpa using hb) (oneWayCheck_sound hk []) (fun _ _ h => by simp at h)
+            (paramsCheck_sound h')
     · cases h
   | [], _ :: _, _, h | _ :: _, [], _, h => by simp [paramsCheck] at h
 
@@ -2010,10 +2012,11 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     · cases h
   · exact .error _
   · next ih =>
-    have hok := paramsCheck_sound ‹paramsCheck N S Te _ _ _ = some _›
+    have hok := fun G => paramsCheck_sound (Γ := G) ‹paramsCheck N S Te _ _ _ = some _›
     have hb := ih h
     simp only [List.lookup_append] at hb
-    exact .forall_ id (fun h => by simpa [CSig.sig] using h) (fun h => by rcases h with h | h <;> simp [h]) hok (truthKind_ok _ _ _ _) hb
+    exact .forall_ id (fun h => by simpa [CSig.sig] using h) (fun h => by rcases h with h | h <;> simp [h]) (hok _)
+      (truthKind_ok _ _ _ _) hb
   · next ih =>
     simp only [Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨hp, hi⟩, hb⟩ := h

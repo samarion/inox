@@ -535,7 +535,7 @@ theorem forall_false_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Par
   simp only [ite_true] at hk
   subst hk
   cases he
-  case forall_ hk hkb hcb hb hub hb2 =>
+  case forall_ hkb hcb hk hb hub hb2 =>
     obtain rfl := hcb (.inl rfl)
     obtain rfl := hb2 (.inr rfl)
     rename_i ps ps' body body' ks kb
@@ -595,7 +595,7 @@ theorem forall_true_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Part
   simp only [ite_true] at hk
   subst hk
   cases he
-  case forall_ hk hkb hcb hb hub hb2 =>
+  case forall_ hkb hcb hk hb hub hb2 =>
     obtain rfl := hcb (.inl rfl)
     obtain rfl := hb2 (.inr rfl)
     rename_i ps ps' body body' ks kb

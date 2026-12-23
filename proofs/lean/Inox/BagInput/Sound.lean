@@ -193,7 +193,7 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
           fun i T h => hT.2.2.2 i T (sub hTe h)⟩
       rcases hk with ⟨he, hk⟩ | hk
       · obtain ⟨Te, hm, hTe⟩ := varIn_sound hk
-        obtain ⟨w, v', hE, hw, h1, h2⟩ := (hW _ _ _ _ ⟨Te, hm, rfl⟩ [] [] (hT' hTe)).fwd env [] v hv
+        obtain ⟨w, v', hE, hw, h1, h2⟩ := (hW _ [] _ _ _ ⟨Te, hm, rfl⟩ [] [] (hT' hTe)).fwd env [] (fun _ _ h => by simp at h) v hv
         have e : erase (O.resolve [] U) = O.resolve [] U := by
           rw [Inox.Bridge.resolve_empty hB.sound]; exact tyEq_eq he
         exact ⟨w, v', hE, hw, h2, fun vars => by
@@ -534,7 +534,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
   simp only [checkAt, Bool.and_eq_true, List.isEmpty_iff] at h
   obtain ⟨⟨⟨hfns, hvf⟩, hun⟩, h⟩ := h
   refine solution_of hO hTW hok h (.of_eq hi) hun ?_ (varsFwd_nil hvf) (vs := vs) ?_
-  · exact fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
+  · exact fun _ _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
   · obtain ⟨hty, hq⟩ := hs
     exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
 

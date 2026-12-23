@@ -69,12 +69,13 @@ theorem ArgTyAt.move (hX : S.Extends ek fa ta qt fu fl tot) {t : Ty} {k : Kind} 
     ArgTyAt (S.withElems ek fa ta qt fu fl tot) N Te t k :=
   fun O hO T0 he tys tys' hT => (h O hO T0 he tys tys' hT).move hX
 
-theorem ParamsOk.move (hX : S.Extends ek fa ta qt fu fl tot) {b : Bool} {ps ps' : List Param} {ks : List Kind}
-    (h : ParamsOk S N Te b ps ps' ks) : ParamsOk (S.withElems ek fa ta qt fu fl tot) N Te b ps ps' ks := by
+theorem ParamsOk.move (hX : S.Extends ek fa ta qt fu fl tot) {b : Bool} {Γ : Id → Option Kind}
+    {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te b Γ ps ps' ks) :
+    ParamsOk (S.withElems ek fa ta qt fu fl tot) N Te b Γ ps ps' ks := by
   induction h with
   | nil => exact .nil
   | cons hk _ ih => exact .cons (hk.move hX) ih
-  | oneWay hb hk _ ih => exact .oneWay hb hk ih
+  | oneWay hb hk hΓ _ ih => exact .oneWay hb hk hΓ ih
 
 theorem Inhab.move (hX : S.Extends ek fa ta qt fu fl tot) {t : Ty} (h : Inhab S Te t) :
     Inhab (S.withElems ek fa ta qt fu fl tot) Te t := by

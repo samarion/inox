@@ -320,7 +320,8 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
       (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ C.fnKinds)
       (fun s args k => (s, args, k) ∈ C.fnSorts)) :
     OneWay O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) := by
-  rintro Te k t t' ⟨L, hm, rfl⟩ tys tys' hT
+  rintro Te Γ k t t' ⟨L, hm, rfl⟩ tys tys' hT
+  refine TypedFwd.at ?_ Γ
   have h := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2.2).1 _ hm
   simp only [Bool.and_eq_true, Bool.or_eq_true] at h
   obtain ⟨⟨⟨⟨⟨htot, he1⟩, he2⟩, hrf⟩, hre⟩, -⟩ := h

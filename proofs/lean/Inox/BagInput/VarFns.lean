@@ -626,7 +626,7 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.O
     OneWay (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) := by
   by_cases hfns : C.sig.fns = []
-  · exact fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
+  · exact fun _ _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
   simp only [fnsWayCheck, Bool.or_eq_true, List.isEmpty_iff, hfns, false_or, Bool.and_eq_true] at hfw
   obtain ⟨hak, hfs⟩ := hfw
   have ex := exactFns_of_fns hfns
