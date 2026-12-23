@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.MonoAll
-import Inox.Simplified
-import Inox.Classes
-import Inox.Bridge
-import Inox.BoundTyping
-import Inox.ClassCodes
+module
+
+public import Inox.MonoAll
+public import Inox.Simplified
+public import Inox.Classes
+public import Inox.Bridge
+public import Inox.BoundTyping
+public import Inox.ClassCodes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Types, contexts and captured environments

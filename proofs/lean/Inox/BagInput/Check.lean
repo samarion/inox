@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Input
-import Inox.BagNames
-import Inox.Joined
+module
+
+public import Inox.Input
+public import Inox.BagNames
+public import Inox.Joined
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The input with bags and its encoding: the check

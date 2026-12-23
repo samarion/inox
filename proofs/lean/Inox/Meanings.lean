@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Sexp
+module
+
+public import Inox.Sexp
+import all Logos.Sexp
+
+@[expose] public section
+
 
 /-!
 # The meanings of the symbols of a template

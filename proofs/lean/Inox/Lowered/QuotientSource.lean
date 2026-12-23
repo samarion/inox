@@ -1,8 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.QuotientReps
-import Inox.Lowered.LowersBoth
-import Inox.Lowered.EqHalts
-import Inox.Quotient.Contract
+module
+
+public import Inox.Lowered.QuotientReps
+public import Inox.Lowered.LowersBoth
+public import Inox.Lowered.EqHalts
+public import Inox.Quotient.Contract
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # How the graphs read and construct the values of quotients

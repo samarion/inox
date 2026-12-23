@@ -1,7 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FEval
-import Inox.FMono
-import Inox.Truth
+module
+
+public import Inox.FEval
+public import Inox.FMono
+public import Inox.Truth
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Predicates whose evaluation never runs out of fuel

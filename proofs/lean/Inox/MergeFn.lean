@@ -1,8 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FLocal
-import Inox.Lowered
-import Inox.Bridge
-import Inox.ClassCodes
+module
+
+public import Inox.FLocal
+public import Inox.Lowered
+public import Inox.Bridge
+public import Inox.ClassCodes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The functions that merge maps

@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ContractCheck
-import Inox.Joined.DomainContracts
-import Inox.Joined.LamHasType
-import Inox.TypedTerms.Results
-import Inox.Joined.TypeWitness
+module
+
+public import Inox.Joined.ContractCheck
+public import Inox.Joined.DomainContracts
+public import Inox.Joined.LamHasType
+public import Inox.TypedTerms.Results
+public import Inox.Joined.TypeWitness
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Types of function values whose typing is decided

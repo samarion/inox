@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FoEq
-import Inox.Joined.SameTcv
-import Inox.Joined.Stored
-import Inox.Joined.ScopedTyping
-import Inox.Lowered.TypingOf
-import Inox.TypeSubst
-import Inox.Extensional
+module
+
+public import Inox.Joined.FoEq
+public import Inox.Joined.SameTcv
+public import Inox.Joined.Stored
+public import Inox.Joined.ScopedTyping
+public import Inox.Lowered.TypingOf
+public import Inox.TypeSubst
+public import Inox.Extensional
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Types whose values the semantics types by their shapes

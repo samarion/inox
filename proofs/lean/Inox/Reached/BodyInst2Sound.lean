@@ -1,8 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reached.Sound
-import Inox.Reached.BodyInst2
-import Inox.QuantSubst
-import Inox.SubstVar
+module
+
+public import Inox.Reached.Sound
+public import Inox.Reached.BodyInst2
+public import Inox.QuantSubst
+public import Inox.SubstVar
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Instances of quantifiers of two variables that bodies assume hold

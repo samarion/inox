@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Down
-import Inox.Extensional
+module
+
+public import Inox.Joined.Down
+public import Inox.Extensional
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 namespace Inox.Joined
 

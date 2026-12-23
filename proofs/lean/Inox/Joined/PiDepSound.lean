@@ -1,5 +1,19 @@
-import Inox.Joined.PiDep
-import Inox.Founded
+module
+
+public import Inox.Joined.PiDep
+public import Inox.Founded
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 namespace Inox.Joined
 

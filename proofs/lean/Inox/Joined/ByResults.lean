@@ -1,4 +1,9 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+
+@[expose] public section
+
 
 /-!
 # The mode of the classes of functions

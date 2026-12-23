@@ -1,8 +1,23 @@
-import Inox.Joined.Truth
-import Inox.ParamFacts
-import Inox.Simplified
-import Inox.Steps.Exact
-import Inox.Steps.Table
+module
+
+public import Inox.Joined.Truth
+public import Inox.ParamFacts
+public import Inox.Simplified
+public import Inox.Steps.Exact
+public import Inox.Steps.Table
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Steps up to the values of closures

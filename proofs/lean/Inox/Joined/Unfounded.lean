@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Founded
+module
+
+public import Inox.Founded
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # A typing question that isn't well-founded, whatever the program

@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Steps.Drop
-import Inox.TypingClass
+module
+
+public import Inox.Steps.Drop
+public import Inox.TypingClass
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Steps of the rule `lift-assumptions`

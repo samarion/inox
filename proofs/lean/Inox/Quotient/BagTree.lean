@@ -1,7 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bags
-import Inox.FSound
-import Inox.Quotient.Decide
+module
+
+public import Inox.Bags
+public import Inox.FSound
+public import Inox.Quotient.Decide
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The trees of the encoder of bags, on elements of any type whose values are compared

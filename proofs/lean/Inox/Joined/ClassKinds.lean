@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.PropCodes
-import Inox.Joined.ExtFo
-import Inox.Joined.WitFns
+module
+
+public import Inox.Joined.PropCodes
+public import Inox.Joined.ExtFo
+public import Inox.Joined.WitFns
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The kinds of function values compared by their classes

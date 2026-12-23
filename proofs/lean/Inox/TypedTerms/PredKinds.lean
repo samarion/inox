@@ -1,9 +1,15 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.TypingOf
-import Inox.Intended
-import Inox.Lowered.Eval
-import Inox.PrimsDistinct
-import Inox.Lowered.Values
+module
+
+public import Inox.Lowered.TypingOf
+public import Inox.Intended
+public import Inox.Lowered.Eval
+public import Inox.PrimsDistinct
+public import Inox.Lowered.Values
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The kinds of typed values

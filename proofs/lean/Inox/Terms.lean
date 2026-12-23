@@ -1,8 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Accept
-import Inox.InstArgs
-import Inox.TypingFold
-import Cpc.SmtTranslate
+module
+
+public import Inox.Accept
+public import Inox.InstArgs
+public import Inox.TypingFold
+public import Cpc.SmtTranslate
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
+
 
 /-!
 # The rules of a certificate, as the terms that Logos reads
@@ -831,7 +843,7 @@ open Inox.Extend
 
 /-! ## The text of the clauses -/
 
-private def declarationHeads : List String :=
+def declarationHeads : List String :=
   ["declare-const", "declare-fun", "declare-sort", "declare-datatype", "declare-datatypes",
     "define"]
 

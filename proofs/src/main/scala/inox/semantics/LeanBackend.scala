@@ -624,8 +624,10 @@ object LeanBackend {
     val w = new Writer(spec, measures, assumed, questions)
     val b = new StringBuilder
     b ++= "/- Copyright 2009-2026 EPFL, Lausanne -/\n\n"
+    b ++= "module\n\n"
     b ++= s"-- Generated from $source by inox.semantics.Codegen. Do not edit: change $source\n"
     b ++= "-- and regenerate (see proofs/README.md).\n\n"
+    b ++= "@[expose] public section\n\n"
     b ++= "set_option autoImplicit false\n"
     b ++= "set_option linter.unusedVariables false\n\n"
     b ++= s"namespace $namespace\n\n"

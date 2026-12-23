@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.TypingOf
+module
+
+public import Inox.Lowered.TypingOf
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The parts of a value at a type

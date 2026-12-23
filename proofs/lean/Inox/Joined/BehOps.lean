@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.HelperBnd
+module
+
+public import Inox.Joined.HelperBnd
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The operations on sets, bags and maps keep Howe's closure

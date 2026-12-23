@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Decode
+module
+
+public import Inox.Decode
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Bags up to the order of their entries

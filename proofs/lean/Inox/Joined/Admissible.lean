@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TypeOfBridge
-import Inox.Joined.TypedClosures
+module
+
+public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.TypedClosures
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Admissible values are type-checked values
@@ -238,6 +252,7 @@ theorem tyAgree_env_subst {O : Oracle} (hO : O.SoundRest) :
       rw [e2, ih, esubst_tp, esubst_tp]
       simp [env_subst, ctxL, List.lookup_cons, hb]
 
+set_option maxHeartbeats 1000000 in
 /-- A value that the semantics checks at `t`, with instances whose bodies type check, is a value of
 `TCV` at the erased `t`. -/
 theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List Instance}

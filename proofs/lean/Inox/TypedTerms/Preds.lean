@@ -1,13 +1,29 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.Clauses
-import Inox.TypedTerms.PredKinds
-import Inox.TypedTerms.PredQuants
-import Inox.Lowered.Check
-import Inox.Lowered.LowerSound
-import Inox.Lowered.ConjunctsSound
-import Inox.Reached.Steps
-import Inox.QuantSubst
-import Inox.Lowered.LowersBack
+module
+
+public import Inox.TypedTerms.Clauses
+public import Inox.TypedTerms.PredKinds
+public import Inox.TypedTerms.PredQuants
+public import Inox.Lowered.Check
+public import Inox.Lowered.LowerSound
+public import Inox.Lowered.ConjunctsSound
+public import Inox.Reached.Steps
+public import Inox.QuantSubst
+public import Inox.Lowered.LowersBack
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The predicates of the input in typing clauses

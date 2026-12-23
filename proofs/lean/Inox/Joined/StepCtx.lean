@@ -1,14 +1,29 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Closures
-import Inox.Joined.AlwaysValued
-import Inox.Joined.FreeVarsComplete
-import Inox.Joined.GtOf
-import Inox.Joined.SimStep
-import Inox.Joined.SplitCheck
-import Inox.Joined.SplitProp
-import Inox.Joined.TcvOfTyped
-import Inox.Joined.UnfoldStep
-import Inox.LamBodies
+module
+
+public import Inox.Closures
+public import Inox.Joined.AlwaysValued
+public import Inox.Joined.FreeVarsComplete
+public import Inox.Joined.GtOf
+public import Inox.Joined.SimStep
+public import Inox.Joined.SplitCheck
+public import Inox.Joined.SplitProp
+public import Inox.Joined.TcvOfTyped
+public import Inox.Joined.UnfoldStep
+public import Inox.LamBodies
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Steps inside of the arguments of calls, in the constraints

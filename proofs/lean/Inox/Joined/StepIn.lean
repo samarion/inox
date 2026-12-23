@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ArgSteps
-import Inox.Joined.FreeVars
-import Inox.Joined.TypedEval
-import Inox.Lowered.TypingOf
+module
+
+public import Inox.Joined.ArgSteps
+public import Inox.Joined.FreeVars
+public import Inox.Joined.TypedEval
+public import Inox.Lowered.TypingOf
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # A checker for steps at any position of a term

@@ -1,5 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reached.Steps
+module
+
+public import Inox.Reached.Steps
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The universal quantifiers that the query assumes under conditions

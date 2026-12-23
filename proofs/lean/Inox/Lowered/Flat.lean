@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.RepK
+module
+
+public import Inox.Lowered.RepK
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The lowering of the values with their representatives

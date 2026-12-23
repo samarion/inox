@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BoundTyping
+module
+
+public import Inox.BoundTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Typing where type parameters stand for type arguments

@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.MonoWith
+module
+
+public import Inox.MonoWith
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Monotonicity of evaluation with answers, in the fuel and in the answers to assumptions

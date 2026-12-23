@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Steps.Quant
-import Inox.Scoped
+module
+
+public import Inox.Steps.Quant
+public import Inox.Scoped
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Lambdas that are the same up to the names of their parameters

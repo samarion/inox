@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.AlwaysValued
-import Inox.Joined.HasTypeTcv
-import Inox.Joined.LamHasType
-import Inox.Joined.LamInstances
-import Inox.Joined.BodyVal
-import Inox.Joined.CallArgs
+module
+
+public import Inox.Joined.AlwaysValued
+public import Inox.Joined.HasTypeTcv
+public import Inox.Joined.LamHasType
+public import Inox.Joined.LamInstances
+public import Inox.Joined.BodyVal
+public import Inox.Joined.CallArgs
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Expressions that call uninterpreted functions, under total functions
@@ -262,6 +276,7 @@ theorem entries_eval : ∀ {es : List ExprPair} {ks : List Expr} {vs : List Valu
         · rw [repair, eval_map_entries, eval_map_entries]
           simp only [ha, hb, hk, hl, i2]
 
+set_option maxHeartbeats 1000000 in
 /-- An operation has the same value on operands of the same values. -/
 theorem parts_eval {e : Expr} {es ks : List Expr} {mk : List Expr → Expr} {vs : List Value}
     (h : parts e = some (es, mk)) (h1 : eval_list O P true n env es = .Ok vs)

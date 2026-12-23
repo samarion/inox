@@ -1,7 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LamRen
-import Inox.Canon
-import Inox.Founded
+module
+
+public import Inox.Joined.LamRen
+public import Inox.Canon
+public import Inox.Founded
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Renaming the parameters of a quantifier in propositions with lambdas

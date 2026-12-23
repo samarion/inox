@@ -1,7 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Ctx
-import Inox.Rules.LamReach
-import Inox.Reached.Total
+module
+
+public import Inox.Rules.Ctx
+public import Inox.Rules.LamReach
+public import Inox.Reached.Total
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The rules about lambdas, as a fact rule

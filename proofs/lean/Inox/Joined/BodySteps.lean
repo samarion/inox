@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Steps.Exact
-import Inox.Steps.Table
-import Inox.Lowered.Relation
+module
+
+public import Inox.Steps.Exact
+public import Inox.Steps.Table
+public import Inox.Lowered.Relation
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The steps of the simplifications of the definitions

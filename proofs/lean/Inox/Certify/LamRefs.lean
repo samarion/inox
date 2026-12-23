@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ContractVals
-import Inox.Joined.DecidedTypes
-import Inox.Joined.LamRuns
-import Inox.Joined.LamTyped
-import Inox.Joined.TypeWitness
-import Inox.Certify.Lambdas
-import Inox.TypedTerms.Symbols
+module
+
+public import Inox.Joined.ContractVals
+public import Inox.Joined.DecidedTypes
+public import Inox.Joined.LamRuns
+public import Inox.Joined.LamTyped
+public import Inox.Joined.TypeWitness
+public import Inox.Certify.Lambdas
+public import Inox.TypedTerms.Symbols
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typings of the lambdas of the query

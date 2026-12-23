@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.Constraints
-import Inox.Joined.FreeVars
-import Inox.TypedTerms.Nullary
+module
+
+public import Inox.TypedTerms.Constraints
+public import Inox.Joined.FreeVars
+public import Inox.TypedTerms.Nullary
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typed terms of a query

@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Founded
+module
+
+public import Inox.Founded
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Typing at closed types, in environments of variables that they don't mention

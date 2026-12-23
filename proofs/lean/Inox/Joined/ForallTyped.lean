@@ -1,9 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ForallRef
-import Inox.Joined.ForallData
-import Inox.Joined.TypingGraphTy
-import Inox.Joined.ClosedEnv
-import Inox.Joined.QueryGuards
+module
+
+public import Inox.Joined.ForallRef
+public import Inox.Joined.ForallData
+public import Inox.Joined.TypingGraphTy
+public import Inox.Joined.ClosedEnv
+public import Inox.Joined.QueryGuards
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Quantifiers guarded by typing symbols

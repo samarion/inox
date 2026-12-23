@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Admissible
-import Inox.Joined.FreeVars
-import Inox.QEquiv
-import Inox.MonoWith
+module
+
+public import Inox.Joined.Admissible
+public import Inox.Joined.FreeVars
+public import Inox.QEquiv
+public import Inox.MonoWith
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Evaluation gives values of type-checked closures

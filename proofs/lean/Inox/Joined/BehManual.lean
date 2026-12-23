@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BehFund
+module
+
+public import Inox.Joined.BehFund
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-! # The cases of evaluation that bind, apply, call, or build data, proved by hand -/
 

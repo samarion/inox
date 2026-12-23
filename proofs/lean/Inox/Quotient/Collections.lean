@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.ValueEq
-import Inox.SetOps
+module
+
+public import Inox.Quotient.ValueEq
+public import Inox.SetOps
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The operations on sets, bags and maps, of an equivalence of their elements

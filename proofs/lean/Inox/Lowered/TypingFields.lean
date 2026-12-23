@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.TypingOf
-import Inox.Joined.ClosedEnv
+module
+
+public import Inox.Lowered.TypingOf
+public import Inox.Joined.ClosedEnv
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typings of the fields of a typed value of a datatype

@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.KindDet
-import Inox.Lowered.CollOps
+module
+
+public import Inox.Lowered.KindDet
+public import Inox.Lowered.CollOps
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The parts of what sets and maps are lowered to

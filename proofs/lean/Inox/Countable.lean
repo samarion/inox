@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.MonoAll
-import Inox.Mathlib.Countable
+module
+
+public import Inox.MonoAll
+public import Inox.Mathlib.Countable
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The values of Inox are countable

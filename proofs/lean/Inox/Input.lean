@@ -1,7 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Sexp
-import Inox.Encoded
-import Inox.ExprEq
+module
+
+public import Inox.Sexp
+public import Inox.Encoded
+public import Inox.ExprEq
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The input of a certificate in the semantics

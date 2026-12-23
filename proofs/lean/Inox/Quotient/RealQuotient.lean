@@ -1,7 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Mathlib.LinearCombination
-import Inox.Quotient.BagQuotient
-import Inox.Quotient.Entries
+module
+
+public import Inox.Mathlib.LinearCombination
+public import Inox.Quotient.BagQuotient
+public import Inox.Quotient.Entries
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The reals of the encoder satisfy what the check asks of a quotient

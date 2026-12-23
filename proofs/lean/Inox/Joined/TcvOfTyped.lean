@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Admissible
-import Inox.Joined.ElemTyped
-import Inox.Joined.ScopedTyping
-import Inox.PrimsDistinct
-import Inox.TypingClass
+module
+
+public import Inox.Joined.Admissible
+public import Inox.Joined.ElemTyped
+public import Inox.Joined.ScopedTyping
+public import Inox.PrimsDistinct
+public import Inox.TypingClass
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The values that Inox gives a type are values of type-checked closures

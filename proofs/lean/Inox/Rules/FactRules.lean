@@ -1,8 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Typed
-import Inox.Rules.CycleBlock
-import Inox.Rules.Complete
-import Inox.Rules.Ctx
+module
+
+public import Inox.Rules.Typed
+public import Inox.Rules.CycleBlock
+public import Inox.Rules.Complete
+public import Inox.Rules.Ctx
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Guarded ADT invariant, unreachable path, assumption, root, and uninterpreted-call fact rules
@@ -162,7 +178,7 @@ private theorem spine_append : ∀ (f : SmtTerm) (xs ys : List SmtTerm),
   | _, [], _ => rfl
   | f, x :: xs, ys => spine_append (.Apply f x) xs ys
 
-private def applyDepth : SmtTerm → Nat
+def applyDepth : SmtTerm → Nat
   | .Apply f _ => applyDepth f + 1
   | _ => 0
 
@@ -250,7 +266,7 @@ theorem kSound_addGuardK {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
   kSound_closeUnder hty hC (Inox.kSound_append (Inox.lits_sound g true hg) hK)
 
 /-- Symmetric non-`RegLan` equality invariant transferred across `eqClose` and `termEqAltsK`. -/
-private def SameNonRegM (M : SmtModel) (u w : SmtTerm) : Prop :=
+def SameNonRegM (M : SmtModel) (u w : SmtTerm) : Prop :=
   ((∀ r, __smtx_model_eval M u ≠ .RegLan r) ↔ (∀ r, __smtx_model_eval M w ≠ .RegLan r)) ∧
   ((∀ r, __smtx_model_eval M w ≠ .RegLan r) → __smtx_model_eval M u = __smtx_model_eval M w)
 
@@ -499,6 +515,7 @@ end Helpers
 
 section AdtAndFieldRules
 
+set_option maxHeartbeats 1000000 in
 /-- Pure fragment of `Expr` expressions whose `Semantics.eval` and `FEval.fevalA` agree and
 never produce a `PropV` value. -/
 def pureRefPredB (eqSyms : List Id) : List Id → Expr → Bool
@@ -922,6 +939,7 @@ private theorem eval_call_eq_fcall {A : Asm} {G : Graph} {O : Oracle} {P : Progr
       | Stuck => rfl
       | OutOfFuel => rfl
 
+set_option maxHeartbeats 1000000 in
 private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {eqSyms : List Id} {fuel : Int}
     (hCall : ∀ f tenv vs, f ∈ eqSyms →
@@ -1384,6 +1402,7 @@ private theorem env_bind_eq_vars {env1 env2 : Env} {y : Id} {v : Value}
       · have hw := hvars w
         simpa [hwy, env_vars] using hw
 
+set_option maxHeartbeats 1000000 in
 private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program} {x0 : Id} :
     ∀ (sz : Nat) (e : Expr) (fuel : Int) (env1 env2 : Env),
       sizeOf e ≤ sz → substSafeExpr x0 e = true →
@@ -1587,6 +1606,7 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
       | OutOfFuel => rfl
     | _ => simp [substSafeExpr] at hsafe
 
+set_option maxHeartbeats 1000000 in
 private theorem feval_substExpr_safe {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {x0 z : Id} {s : Expr} {v vs : Value}
     (hs : ∀ (fuel' : Int) (env' : Env),
@@ -2274,7 +2294,7 @@ theorem dtTester_single_ctor {D : List Data} (hD : DataOk D) {M : SmtModel}
   simp only [__smtx_model_eval, hv, __smtx_model_eval_dt_tester, trV, hc', trVs_eq, head_applyVs,
     __smtx_apply_head_value, native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq]
 
-private def TypedInfoOk (O : Oracle) (P : Program) (D : List Data) (Rf : List Refinement)
+def TypedInfoOk (O : Oracle) (P : Program) (D : List Data) (Rf : List Refinement)
     (M : SmtModel) (info : TypedInfo) : Prop :=
   ∃ v E, __smtx_model_eval M info.term = trV D v ∧ HasV D v info.ty ∧
     O.DetC QEquiv.SQ (.has_type P E v info.ty) true ∧

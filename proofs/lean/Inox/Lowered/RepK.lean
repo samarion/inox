@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.CanonK
-import Inox.Lowered.RightNorm
-import Inox.Lowered.Functional
+module
+
+public import Inox.Lowered.CanonK
+public import Inox.Lowered.RightNorm
+public import Inox.Lowered.Functional
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Normal forms and the representatives of values

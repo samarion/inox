@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bags
+module
+
+public import Inox.Bags
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # What the encoder of bags makes of types

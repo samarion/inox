@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Census
-import Inox.Certify.Sound
-import Inox.Certify.Once
+module
+
+public import Inox.Census
+public import Inox.Certify.Sound
+public import Inox.Certify.Once
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether its input has no

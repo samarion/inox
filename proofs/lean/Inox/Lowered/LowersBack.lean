@@ -1,7 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.LowersEval
-import Inox.Lowered.Compared
-import Inox.Lowered.EqHalts
+module
+
+public import Inox.Lowered.LowersEval
+public import Inox.Lowered.Compared
+public import Inox.Lowered.EqHalts
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 namespace Inox.Lowered
 

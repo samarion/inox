@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.CloKinds
+module
+
+public import Inox.Lowered.CloKinds
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The lowering keeps the comparisons of values

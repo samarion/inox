@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Encoded
-import Inox.Simplified
+module
+
+public import Inox.Encoded
+public import Inox.Simplified
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of the bags of a solution

@@ -1,10 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.LocalTyping
-import Inox.SameUpTo
-import Inox.TypingClass
-import Inox.FLocal
-import Inox.Joined.Never
-import Inox.Steps.Quant
+module
+
+public import Inox.LocalTyping
+public import Inox.SameUpTo
+public import Inox.TypingClass
+public import Inox.FLocal
+public import Inox.Joined.Never
+public import Inox.Steps.Quant
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Nested quantifiers

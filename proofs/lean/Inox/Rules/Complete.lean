@@ -1,5 +1,27 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.LamExtract
+module
+
+public import Inox.Rules.LamExtract
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.Proofs.Closed.ContainsAtomicTermListFree
+import all Cpc.Proofs.Closed.Support
+import all Cpc.Proofs.Common
+import all Cpc.Proofs.Translation.EoTypeofCore
+import all Cpc.Proofs.Translation.Inversions
+import all Cpc.Proofs.TypePreservation.Common
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Soundness of `OpenJunctions` (`AssumedComplete`) completeness assumptions
@@ -1513,6 +1535,7 @@ end
 
 section EvalCoreSound
 
+set_option maxHeartbeats 1000000 in
 mutual
 private theorem evalTrueCore_sound (stepTrue stepFalse : List SmtTerm → SmtTerm → Bool)
     (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)

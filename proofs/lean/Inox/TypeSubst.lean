@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Founded
-import Batteries.Data.List.Basic
+module
+
+public import Inox.Founded
+public import Batteries.Data.List.Basic
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Typing at types with their type parameters replaced

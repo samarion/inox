@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.BagTree
-import Inox.Quotient.Parts
-import Inox.Quotient.Same
+module
+
+public import Inox.Quotient.BagTree
+public import Inox.Quotient.Parts
+public import Inox.Quotient.Same
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The bags of the encoder satisfy what the check asks of a quotient

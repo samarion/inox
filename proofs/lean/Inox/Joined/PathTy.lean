@@ -1,11 +1,26 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Foralls
-import Inox.Joined.ClosedEnv
-import Inox.Lowered.TypingOf
-import Inox.Lowered.ConjunctsSound
-import Inox.Joined.LamTR
-import Inox.Joined.FnTyErase
-import Inox.Joined.ChainLower
+module
+
+public import Inox.Joined.Foralls
+public import Inox.Joined.ClosedEnv
+public import Inox.Lowered.TypingOf
+public import Inox.Lowered.ConjunctsSound
+public import Inox.Joined.LamTR
+public import Inox.Joined.FnTyErase
+public import Inox.Joined.ChainLower
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The values of the paths of the input

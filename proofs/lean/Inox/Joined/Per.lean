@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LeafTcv
-import Inox.Joined.SameTcv
-import Inox.Joined.StepIn
+module
+
+public import Inox.Joined.LeafTcv
+public import Inox.Joined.SameTcv
+public import Inox.Joined.StepIn
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Functions that give the same results on the same arguments

@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ClassLower
-import Inox.Joined.LowAll
-import Inox.Joined.LowKinds
+module
+
+public import Inox.Joined.ClassLower
+public import Inox.Joined.LowAll
+public import Inox.Joined.LowKinds
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Values of one class are lowered to one value

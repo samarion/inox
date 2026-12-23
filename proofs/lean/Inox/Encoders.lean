@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Sexp
-import Inox.Lowering
+module
+
+public import Inox.Sexp
+public import Inox.Lowering
+import all Logos.Sexp
+
+@[expose] public section
+
 
 /-!
 The check of the input of a certificate: that each of its constraints is encoded as the

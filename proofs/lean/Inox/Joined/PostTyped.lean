@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Contracts
-import Inox.Joined.TotalPred
-import Inox.TypedTerms.Results
+module
+
+public import Inox.Joined.Contracts
+public import Inox.Joined.TotalPred
+public import Inox.TypedTerms.Results
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The predicates of the refinements of results

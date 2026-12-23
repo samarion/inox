@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Guarded
-import Inox.Quotient.Same
+module
+
+public import Inox.Guarded
+public import Inox.Quotient.Same
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # First-order invariants don't hang on what is assumed

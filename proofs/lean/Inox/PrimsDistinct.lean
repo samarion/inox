@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ContainsFunction
-import Inox.NormalForm
+module
+
+public import Inox.ContainsFunction
+public import Inox.NormalForm
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The set and map operations keep their elements and keys distinct

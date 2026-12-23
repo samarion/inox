@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Steps
-import Inox.Quotient.Transport
+module
+
+public import Inox.Quotient.Steps
+public import Inox.Quotient.Transport
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Evaluation can't tell related values apart
