@@ -1483,7 +1483,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     let isTotal (e : Entry) := total.any fun t => t.1 == e.fn.name && tysEq t.2 e.tps
     { S with total := if !conv then [] else unints.map (fun u => (u.1, u.2.1)) ++
                (es.filter fun e => e.atElems && isTotal e).map fun e => (e.fn.name, e.is)
-             totalAt := total
+             totalAt := total.filter fun t => es.any fun e => !e.atElems && e.fn.name == t.1 && tysEq t.2 e.tps
              funs := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.kinds, e.kind)
              funsAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.kinds, e.kind)
              -- the uninterpreted functions aren't flat: their interpretations may have bags
