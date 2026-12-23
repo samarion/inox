@@ -510,7 +510,7 @@ kind. -/
 theorem symKey_spec {a : LK} {A : Ty} (h : symKey a A = true) :
     (scalK a = true ∧ plainQField [] A = true) ∧
       (∀ {CT : DCodes} {x y : Value}, Own.VK K C a x y CT → x = y ∧ IsPrim y = true ∧ HasV D y A) ∧
-      ∀ {x : Value}, HasV D x A → IsPrim x = true ∧ ∀ CT : DCodes, VK K C a x x CT := by
+      ∀ {x : Value}, HasV D x A → IsPrim x = true ∧ ∀ CT : DCodes, Own.VK K C a x x CT := by
   unfold symKey at h
   split at h
   · refine ⟨⟨rfl, rfl⟩, fun hr => ?_, fun {x} hx => ?_⟩
@@ -534,7 +534,7 @@ theorem symKey_spec {a : LK} {A : Ty} (h : symKey a A = true) :
 
 /-- Keys of the same SMT value are the same. -/
 theorem symKey_inj (hD : DataOk D) {a : LK} {A : Ty} (h : symKey a A = true) {x y : Value} (hx : HasV D x A)
-    (hy : ∃ x0, VK K C a x0 y CT) (e : trV D x = trV D y) : x = y := by
+    (hy : ∃ x0, Own.VK K C a x0 y CT) (e : trV D x = trV D y) : x = y := by
   obtain ⟨x0, hy⟩ := hy
   have hs := symKey_spec (D := D) (K := K) (C := C) h
   exact trV_inj_plain hD (S := []) rfl _ _ A hs.1.2 hx (hs.2.1 hy).2.2 e

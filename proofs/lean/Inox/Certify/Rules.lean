@@ -1199,7 +1199,7 @@ theorem inv_typedCalls [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp
   intro q hq hg
   obtain ⟨⟨Gs, c⟩, hm, rfl⟩ := List.mem_map.mp hq
   have hm := (List.mem_filter.mp (List.mem_eraseDups.mp (List.mem_filter.mp hm).1)).1
-  exact (Inox.TypedTerms.leafCalls_ok hO hTW
+  exact (Inox.TypedTerms.leafCalls_ok hO hTW codesT_plain.repTyped
     (Inox.TypedTerms.linkPredCalls_ok hO hRsp hTW hty hsrc hP hL hM hw)
     (Inox.TypedTerms.dropRefuted_ok hty hw hgs) _ hm).resolve_left
       fun ⟨g, hgm, hgt⟩ => Inox.Rules.guardOf_sound hg g hgm hgt

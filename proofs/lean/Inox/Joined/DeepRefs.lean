@@ -51,11 +51,12 @@ def deepRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
 /-- The typings of the terms of the calls `cs` of the typing symbols of types of function values whose
 contracts the class of a code decides (`Link.decFn`), each unless the call is false, or one of the
 conditions `ways` holds, under which the term may hold no function value of the erased type. The
-symbols that are also `true` of function values of undetermined typings (`Link.opn`) say nothing. -/
-def symFnRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+symbols that are also `true` of function values of undetermined typings (`Link.opn`) say nothing, and
+neither does any where the classes go by results. -/
+def symFnRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     List (List SmtTerm × TRef) :=
-  cs.flatMap fun
+  if ByResults.on then [] else cs.flatMap fun
     | .Apply h z => (L.tys.map (·.1)).flatMap fun g =>
       match L.tys.find? (·.1 == g), (sigsR r).find? (fun s => s.name == g) with
       | some (_, k0, T), some s => match s.params.map Prod.snd with
@@ -248,6 +249,11 @@ theorem symFnRefs_ok [FunTyping] [ByResults] {G : Graph} {O : Oracle} (hO : O.So
     GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (symFnRefs R r L V ways cs) := by
   intro Gs t ht
+  unfold symFnRefs at ht
+  split at ht
+  · cases ht
+  next hoff =>
+  have : NotByResults := ⟨hoff⟩
   obtain ⟨c, -, ht⟩ := List.mem_flatMap.mp ht
   split at ht
   swap
@@ -289,10 +295,10 @@ theorem symFnRefs_ok [FunTyping] [ByResults] {G : Graph} {O : Oracle} (hO : O.So
   have hT := param_typed_fn hO hTW (opn := !R.extEq) (fun h => by
       intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
     classCodes_chain (lamGt_ok R _) hks (totalFns_program R ▸ hct) hg hkT hvT hvk
-    (fun h => by rw [hname, show (L.mng R g).opn = L.opn R g from rfl, hop] at h; cases h) hb
+    (fun h => by rw [hname, show (L.mngC O (linkCd O R.program) R g).opn = L.opn R g from rfl, hop] at h; cases h) hb
   exact .inr ⟨[], trivial, v, w, he, hwA, ⟨hT, vk_all hvk⟩, hvk⟩
 
-theorem symFnRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+theorem symFnRefs_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     symFnRefs { R with interps := is } r L V ways cs = symFnRefs R r L V ways cs := rfl
 
