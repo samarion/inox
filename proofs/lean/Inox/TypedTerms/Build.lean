@@ -570,7 +570,7 @@ theorem vk_of_fieldKinds {K : CMap} {CT : DCodes} {k : LK} {cn c' : Id} {θ : Li
         subst hs
         exact vk_data.mpr (.mk hc hN (vks_rels.mp h))
     · cases hk
-  · cases hk
+  · split at hk <;> cases hk
     exact vk_any.mpr (.adt hc (vks_rep_any h))
   · cases hk
 

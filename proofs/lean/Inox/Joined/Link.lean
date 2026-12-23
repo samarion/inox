@@ -150,10 +150,11 @@ type arguments of the instance. -/
 theorem sig_kinds {L : Link} {R : InputRead} {c i : Id} {fs : List Param}
     (hc : lookup_ctor R.ctors c = .Ok (.Constructor c (L.srt i) fs))
     (hκ : (L.κ.lookup (c, i)).isSome = true) (hi : L.nm (L.srt i) (L.instTargs R i) = i)
-    (hn : noFnParams (instFieldsA R.sorts (L.ins R) i fs)) :
+    (hr : L.rich i = false) (hn : noFnParams (instFieldsA R.sorts (L.ins R) i fs))
+    (hnr : ∀ p ∈ instFieldsA R.sorts (L.ins R) i fs, L.notRich (paramTy p)) :
     (L.sig R).kinds c (L.instTargs R i) =
       some (i, (instFieldsA R.sorts (L.ins R) i fs).map (fieldKindOf L.nm)) := by
-  rw [← fieldKinds_nfn L R (i := i) hn]
+  rw [← fieldKinds_nfn L R hr hn hnr]
   simp [Link.sig, Link.ctorKinds, hc, hi, hκ, instFields_eq, tysEqB_refl]
 
 /-- What the kinds of the link say of a constructor: it is one of the sort of the instance, at its
@@ -249,6 +250,44 @@ theorem plainFieldE_of {S : List Id} {A : Insts} (hA : ∀ s ∈ S, erase_all (A
   | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
   | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h | .TypeParameter _, h => by simp [plainField] at h
+
+theorem notRich_plainE {L : Link} {R : InputRead} {cs : List Constructor} {ss : List ADTSort}
+    {S : List Id} (hS : S.all (plainSort cs ss S (L.ins R)) = true) :
+    ∀ {T : Ty}, PlainFieldE S (L.ins R) T → L.notRich T
+  | .ADTType s Us, h, j, hj => by
+    simp only [fieldKindOfTy, LK.data.injEq] at hj
+    subst hj
+    exact plainSort_rich (List.all_eq_true.mp hS _ h.1)
+  | .RefinementType _ T _, h, j, hj =>
+    notRich_plainE hS (T := T) h j (by simpa only [fieldKindOfTy] using hj)
+  | .IntegerType, _, _, hj | .BooleanType, _, _, hj => by cases hj
+  | .UnitType, h, _, _ | .CharType, h, _, _ | .RealType, h, _, _ | .StringType, h, _, _
+  | .BVType _ _, h, _, _ | .FPType _ _, h, _, _ | .RoundingModeType, h, _, _
+  | .TypeParameter _, h, _, _ | .TupleType _, h, _, _ | .SetType _, h, _, _ | .BagType _, h, _, _
+  | .MapType _ _, h, _, _ | .FunctionType _ _, h, _, _ | .PropType, h, _, _ | .PiType _ _, h, _, _
+  | .SigmaType _ _, h, _, _ => h.elim
+
+/-- A type of a field of a plain sort is none of a datatype whose values are lowered along the types
+of their fields. -/
+theorem notRich_plain {L : Link} {R : InputRead} {cs : List Constructor} {ss : List ADTSort}
+    {S : List Id} (hS : S.all (plainSort cs ss S (L.ins R)) = true) {T : Ty}
+    (h : plainField S (L.ins R) T = true) : L.notRich T :=
+  notRich_plainE hS (plainFieldE_of (fun s hs => by
+    obtain ⟨_, _, _, _, _, he, -⟩ := plainSort_spec (List.all_eq_true.mp hS s hs)
+    exact he) h)
+
+/-- The types of the fields of a plain sort are none of datatypes of `Link.rich`. -/
+theorem plain_notRich {L : Link} {R : InputRead} {cs : List Constructor} {ss : List ADTSort}
+    {S : List Id} (hS : S.all (plainSort cs ss S (L.ins R)) = true) {s c : Id} {fs : List Param}
+    (hs : plainSort cs ss S (L.ins R) s = true)
+    (hc : lookup_ctor cs c = .Ok (.Constructor c ((L.ins R).sort s) fs)) :
+    ∀ p ∈ instFieldsA ss (L.ins R) s fs, L.notRich (paramTy p) := by
+  obtain ⟨tparams, inv, eq, hls, -, -, hcs, -⟩ := plainSort_spec hs
+  obtain ⟨hmem, _⟩ := Inox.Simplified.lookup_ctor_mem hc
+  rw [instFieldsA_of hls]
+  intro p hm
+  cases p
+  exact notRich_plain hS (List.all_eq_true.mp (hcs _ _ _ hmem rfl) _ hm)
 
 theorem plainFieldE_erase {S : List Id} {A : Insts} :
     ∀ U : Ty, PlainFieldE S A (erase U) ↔ PlainFieldE S A U

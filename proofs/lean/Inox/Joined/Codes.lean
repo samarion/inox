@@ -34,14 +34,21 @@ inductive DFs (K : CMap) (CT : DCodes) : List LK → List Value → List Value �
 end
 
 variable {K : CMap} {C : Codes} {CT : DCodes} {Cd : Vals}
+  {P : Id → Bool}
+
+/-- The kinds of `LK.plain`, where those of datatypes are of the datatypes of `P`. -/
+def _root_.Inox.Lowered.LK.plainIn (P : Id → Bool) : LK → Bool
+  | .data s => P s
+  | k => k.plain
 
 mutual
 /-- A value that is another one up to the names of the constructors, of a kind whose fields are of
-the kinds of `LK.plain`, is lowered to it at the kind, where `DF` holds of its codes. -/
+the kinds of `LK.plainIn`, is lowered to it at the kind, where `DF` holds of its codes. -/
 theorem vk_of_vr_df (hr : C.Plain)
-    (hT : ∀ c s tps ks, K.kinds c tps = some (s, ks) → ks.all LK.plain = true)
+    (hT : ∀ c s tps ks, K.kinds c tps = some (s, ks) → P s = true →
+      ks.all (LK.plainIn P) = true)
     (hCd : ∀ g v, Cd g v → ∃ ps b e, v = .ClosureV ps b e) :
-    ∀ {v v' : Value} {k : LK}, k.plain = true → VR K C v v' → Has K.kinds Cd k v →
+    ∀ {v v' : Value} {k : LK}, k.plainIn P = true → VR K C v v' → Has K.kinds Cd k v →
       DF K CT k v v' → VK K C k v v' CT
   | _, _, k, hk, .prim hp, hh, _ => by
     cases hh with
@@ -51,15 +58,15 @@ theorem vk_of_vr_df (hr : C.Plain)
     | prim => exact ⟨hp, rfl⟩
     | int | bool | bv | str => exact ⟨⟨_, rfl⟩, rfl⟩
     | real => exact ⟨⟨_, _, rfl⟩, rfl⟩
-    | fn => simp [LK.plain] at hk
-    | _ => simp [LK.plain] at hk
+    | fn => simp [LK.plainIn, LK.plain] at hk
+    | _ => simp [LK.plainIn, LK.plain] at hk
   | _, _, k, hk, .adt hc hs, hh, hd => by
     cases hh with
-    | fn => simp [LK.plain] at hk
+    | fn => simp [LK.plainIn, LK.plain] at hk
     | data hc' hv =>
       refine vk_adt_iff.mpr ⟨_, _, _, _, _, rfl, hc, hc', ?_⟩
       rw [hr] at hs ⊢
-      refine vks_of_vrs_dfs hr hT hCd (hT _ _ _ _ hc') hs hv ?_
+      refine vks_of_vrs_dfs hr hT hCd (hT _ _ _ _ hc' hk) hs hv ?_
       cases hd with
       | data h1 h2 => rw [hc'] at h1; cases h1; exact .inr h2
       | other _ h => exact absurd rfl (h _)
@@ -72,8 +79,8 @@ theorem vk_of_vr_df (hr : C.Plain)
     | code h => obtain ⟨_, _, _, h⟩ := hCd _ _ h; cases h
     | any => exact vk_any_of_vr (.tuple hs)
     | prim hp => simp [IsPrim] at hp
-    | fn => simp [LK.plain] at hk
-    | _ => simp [LK.plain] at hk
+    | fn => simp [LK.plainIn, LK.plain] at hk
+    | _ => simp [LK.plainIn, LK.plain] at hk
   | _, _, k, hk, .code hj hb, hh, hd => by
     cases hh with
     | code h =>
@@ -85,18 +92,19 @@ theorem vk_of_vr_df (hr : C.Plain)
       | noClo h => simp [contains_function] at h
     | any => exact vk_any_of_vr (.code hj hb)
     | prim hp => simp [IsPrim] at hp
-    | _ => simp [LK.plain] at hk
+    | _ => simp [LK.plainIn, LK.plain] at hk
   | _, _, k, hk, .prop p p' e e', hh, _ => by
     cases hh with
-    | fn => simp [LK.plain] at hk
+    | fn => simp [LK.plainIn, LK.plain] at hk
     | code h => obtain ⟨_, _, _, h⟩ := hCd _ _ h; cases h
     | any => exact vk_any_of_vr (.prop p p' e e')
     | prim hp => simp [IsPrim] at hp
 /-- `vk_of_vr_df` position by position. -/
 theorem vks_of_vrs_dfs (hr : C.Plain)
-    (hT : ∀ c s tps ks, K.kinds c tps = some (s, ks) → ks.all LK.plain = true)
+    (hT : ∀ c s tps ks, K.kinds c tps = some (s, ks) → P s = true →
+      ks.all (LK.plainIn P) = true)
     (hCd : ∀ g v, Cd g v → ∃ ps b e, v = .ClosureV ps b e) :
-    ∀ {vs vs' : List Value} {ks : List LK}, ks.all LK.plain = true → VRs K C vs vs' →
+    ∀ {vs vs' : List Value} {ks : List LK}, ks.all (LK.plainIn P) = true → VRs K C vs vs' →
       Has K.kinds Cd (.tuple ks) (.TupleV vs) → any_contains_function vs = false ∨ DFs K CT ks vs vs' →
       VKs K C ks vs vs' CT
   | _, _, _, _, .nil, hh, _ => by cases hh; trivial

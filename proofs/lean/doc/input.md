@@ -1032,6 +1032,16 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   `Link.instFields`), so that the parameters of function values may be of such
   instances (`plainSort`, `plainField`), and a variable of a refined instance
   is of the kind of the values of its sort (`PlainFieldE`, `erase_erase`).
+- **Several instances of a datatype.** A query has one datatype for each
+  instance of a sort of the input, such as `List[Int]` and `List[Boolean]`. The
+  link names these instances by the type arguments without their refinements
+  (`Link.insts`, `Link.nm`), and matches each constructor at each instance with
+  a constructor of Logos (`Link.κ`). The lowering of a constructor and the
+  kinds of its fields are those at the type arguments that the value holds
+  (`CMap`, `LSig.ctors`, `LSig.kinds`), so that a value determines its instance
+  (`LSig.dtargs`). A constructor of Logos is that of one constructor of the
+  input, so testers and equalities of the lowered values are those of the
+  values (`Ctors.ctorInj`).
 
 ### Bit-vectors
 
@@ -1255,14 +1265,16 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   that its interpretation is a function value of its type without refinements
   (`InputRead.fvTy`).
 - **Calls with type arguments.** A function of the input with type parameters
-  whose body calls such a function with type arguments is lowered at the one
-  instance of the function of Logos that it is matched with (`Link.θs`,
-  `LSig.finst`), where its type parameters have the types of the instance
-  (`LSig.scope`, `TyOk`), its calls with type arguments of those types
-  (`TysAt`). A call of an uninterpreted function with type arguments of the
-  types of its one instance is lowered to the application of the code of its
-  interpretation at that instance (`Lowers.unintT`), whose interpretations are
-  of their types at their type arguments (`tyAt`). Boolean arguments of these
+  whose calls have several type arguments is lowered once for each instance
+  that the query has a function of Logos for (`Link.fi`, `Link.fkey`). A call
+  is lowered to the function of the instance of its type arguments
+  (`LSig.funs`, `Link.nameAt`), and the body of each instance is lowered where
+  the type parameters have the types of the instance (`Link.θs`,
+  `LSig.scope`, `TyOk`), its calls at type arguments of those types (`TysAt`).
+  A call of an uninterpreted function with type arguments is lowered to the
+  application of the code of its interpretation at the instance of its type
+  arguments (`Lowers.unintT`, `LSig.unintsT`), whose interpretations are of
+  their types at their type arguments (`tyAt`). Boolean arguments of these
   applications are of the kind of the Booleans (`LK.bool`).
 - **Calls lowered under their refinement.** A call of an uninterpreted function
   without type parameters whose result is refined, of a dependent type whose
