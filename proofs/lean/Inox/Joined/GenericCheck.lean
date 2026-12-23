@@ -87,7 +87,11 @@ def InputRead.declSig (R : InputRead) : USig := fun f =>
 
 /-- Every uninterpreted function has one declaration, that of the input where it has one, and its
 interpretations are of the types that it declares, at their type arguments. The lambdas in the
-bodies of the interpretations only capture variables of declared types, and so no propositions. -/
+bodies of the interpretations only capture variables of declared types, and so no propositions.
+The results that the declarations give the uninterpreted functions are of declared types, so the
+results of their interpretations are too, at declared type arguments: `sigsFitB` checks this of the
+declarations of the input, and it is a check on the certificate, not a restriction of the
+interpretations that the theorem is about. -/
 def InputRead.SigsFit (R : InputRead) : Prop :=
   ∃ S, SigsOk R.program S ∧ (∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) ∧
     (∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ R.interps →

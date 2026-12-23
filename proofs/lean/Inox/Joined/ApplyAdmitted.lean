@@ -410,11 +410,13 @@ end Pure
 theorem ctx_type_zip_subst_nil (x : Id) : ∀ ctx : List Param,
     ctx_type (zip_params (param_ids ctx) (erase_all (subst_params [] ctx))) x =
       (ctx_type ctx x).map erase
-  | [] => by simp [param_ids, subst_params, erase_all, zip_params, ctx_type]
+  | [] => by simp [param_ids, subst_params, zip_params, ctx_type]
   | .Param y t :: ctx => by
     have ih := ctx_type_zip_subst_nil x ctx
     have e : erase (subst_type [] t) = erase t := by
-      rw [subst_type_esubst]; simp only [ctxL]; rw [esubst_nil, erase_erase]
+      rw [subst_type_esubst]
+      show erase (esubst (fun x => List.lookup x []) t) = _
+      rw [esubst_nil, erase_erase]
     simp only [param_ids, subst_params, erase_all, zip_params, ctx_type]
     split
     · simp [e]
@@ -440,7 +442,7 @@ theorem admitted_of_listed_ctx {O : Oracle} (hO : O.SoundRest) (hTW : O.TypingWF
   have h := admissible_of_listed (tys := []) hO hR hGT hb' tyAgree_nil
     (fun x hx => by
       obtain ⟨T, w, hT, hw, -⟩ := hcap x hx
-      rw [← ctx_type_eq, hT]; simp [hw])
+      rw [← ctx_type_eq, hT]; exact ⟨fun _ => ⟨w, hw⟩, fun _ => rfl⟩)
     (fun x T a hT ha => by
       rw [← ctx_type_eq] at hT
       cases hx : occurs_free x (.Lambda ps b)

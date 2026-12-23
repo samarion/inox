@@ -299,6 +299,7 @@ theorem lamsOf_error {P : Program} {Γ : List (Id × Ty)} : ∀ n, lamsOf P (gen
   | 0 => rfl
   | _ + 1 => rfl
 
+set_option maxHeartbeats 2000000 in
 /-- The bodies of the lambdas that `lamsOf` lists for an expression that type checks generically,
 in an erased context, type check generically in the context of their parameters and free
 variables. -/
