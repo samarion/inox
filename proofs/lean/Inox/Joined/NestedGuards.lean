@@ -134,14 +134,14 @@ include hGT
 /-- A predicate that type checks, and holds in an environment with `openAns`, evaluates to
 `true` there. -/
 theorem evals_of_open {Γ : List (Id × Ty)} {p : Expr} {E : List Binding}
-    (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType) (hE : TEnv (openO O) P Γ E E)
+    (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType) (hE : TEnv (· = openO O) P Γ E E)
     (h : openAns O (.holds P (.Env [] E) p) = true) : Evals (openO O) P E p := by
   have h := open_holds hTW h
   simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h
   obtain ⟨n, v, hv, hh⟩ := h
   rw [Inox.QEquiv.eval_with_eq] at hv
   have hR := runs_withAnswers (P := P) hO (openAns_consistent hTW)
-  obtain ⟨N, w, hw, -⟩ := tr_congr hR.rest hR.mono n GT hGT [] _ p _ [] _ _ hp hE tyAgree_nil _ hv
+  obtain ⟨N, w, hw, -⟩ := tr_congr (Ws := (· = openO O)) rfl hR.rest hR.mono n GT hGT [] _ p _ [] _ _ hp hE tyAgree_nil _ hv
   obtain ⟨-, hb⟩ := tr_scalar hw (.inr (.inl rfl))
   cases v <;> simp [baseV] at hb
   simp only [value_holds_with] at hh
@@ -159,14 +159,14 @@ theorem open_of_evals {p : Expr} {E : List Binding} (h : Evals (openO O) P E p) 
 
 /-- A predicate that type checks holds where it evaluates to `true`. -/
 theorem holds_iff_evals {Γ : List (Id × Ty)} {p : Expr} {E : List Binding}
-    (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType) (hE : TEnv O P Γ E E) :
+    (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType) (hE : TEnv (· = O) P Γ E E) :
     O.holds P (.Env [] E) p = true ↔ Evals O P E p := by
   constructor
   · intro h
     rw [(hTW.so hO).holds _ _ _ (hTW.wf (q := .holds _ _ _) h)] at h
     simp only [decide_eq_true_eq, Bool.and_eq_true] at h
     obtain ⟨n, v, hv, hh⟩ := h
-    obtain ⟨N, w, hw, -⟩ := tr_congr hO.toSoundRest (callMono_of_sound hO) n GT hGT [] _ p _ []
+    obtain ⟨N, w, hw, -⟩ := tr_congr (Ws := (· = O)) rfl hO.toSoundRest (callMono_of_sound hO) n GT hGT [] _ p _ []
       _ _ hp hE tyAgree_nil _ hv
     obtain ⟨-, hb⟩ := tr_scalar hw (.inr (.inl rfl))
     cases v <;> simp [baseV] at hb

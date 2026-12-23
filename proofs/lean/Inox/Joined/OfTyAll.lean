@@ -367,15 +367,15 @@ end
 /-! ## Related values are values of their types -/
 
 section
-variable {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
 
 /-- Values that the typed relation relates at the erasure of a type are values of that type. -/
-theorem ofTy_of_tr_erase {T : Ty} {v w : Value} (h : TR O P (erase T) v w) :
+theorem ofTy_of_tr_erase {T : Ty} {v w : Value} (h : TR Ws P (erase T) v w) :
     OfTy (pCs P) (pSs P) T v :=
   ofTy_of_valTy_erase T v (tr_valTy h)
 
 /-- `ofTy_of_tr_erase` of the value on the right. -/
-theorem ofTy_of_tr_erase_r {T : Ty} {v w : Value} (h : TR O P (erase T) v w) :
+theorem ofTy_of_tr_erase_r {T : Ty} {v w : Value} (h : TR Ws P (erase T) v w) :
     OfTy (pCs P) (pSs P) T w :=
   ofTy_of_valTy_erase T w (tr_valTy_r h)
 

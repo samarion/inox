@@ -154,20 +154,21 @@ theorem fnK_spec {T : Ty} {k : LK} (h : L.fnK R T = some k) :
 /-- The function values of a type with a graph are those of the type of the graph, where they and what
 they capture type check, and Inox types them where it types those of the graph. -/
 theorem cgFn_code {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty} {g : Id}
-    (h : L.cgFn R T = some g) {v : Value} (hv : TCV O R.program (erase T) v) :
+    (hk : L.kfIn R = false) (h : L.cgFn R T = some g) {v : Value} (hv : TCV O R.program (erase T) v) :
     ∃ T', L.appTy R g = some T' ∧ FunPlain O R T' v ∧
       (L.clTyped R g = true → ∀ E, O.has_type R.program (.Env [] E) v (erase T') = true) := by
   obtain ⟨hg, hc⟩ := Option.filter_eq_some_iff.mp h
   obtain ⟨Ts, U, hT, he, -⟩ := fnTyGraph_cg hg
   have hp : FunPlain O R (.FunctionType Ts U) v := ⟨rfl, he ▸ hv⟩
   refine ⟨_, hT, hp, fun ht E => ?_⟩
-  simp only [ht, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true'] at hc
+  simp only [ht, hk, Bool.not_true, Bool.false_or, Bool.or_false, Bool.and_eq_true, Bool.not_eq_true'] at hc
   exact has_type_of_funPlain hO hTW hc.1 (he ▸ hc.2) hp E
 
 /-- The kind of the values of the datatypes of `kf`. -/
 theorem fnK_kfdom (h : L.kfOk R = true) {s : Id} {Us : List Ty} (hd : L.kfdom s Us = true) :
     L.fnK R (.ADTType s Us) = some (.data (L.nmE s Us)) := by
   obtain ⟨_, _, _, _, _, _, hE, -⟩ := kfOk_spec h hd
+  have hE : L.clS R (L.nmE s Us) = true := hE
   simp only [Link.fnK, h, ite_true, kA, hd, Option.filter, keysFo, hE]
 
 /-- The values that Inox gives a type of `InputRead.clTy` are of type-checked closures. -/
