@@ -111,7 +111,7 @@ theorem has_type_deep (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Part
   | .FunctionType _ _, hT, hE, v, h | .RefinementType _ _ _, hT, hE, v, h | .PropType, hT, hE, v, h
   | .PiType _ _, hT, hE, v, h | .SigmaType _ _, hT, hE, v, h => by
     simp only [deepTy] at hT
-    exact hTW.detC _ _ (typed_of_tcv hO hTW hP _ hT hE E h)
+    exact hTW.detC _ _ (typed_of_tcv hO hTW _ (.inl hP) hT hE E h)
 theorem has_types_deep (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
     (E : List Binding) : ∀ (Ts : List Ty), deepTys (pCs P) (pSs P) Ts = true → erase_all Ts = Ts →
       ∀ {vs : List Value}, TCVL O P Ts vs →
@@ -138,7 +138,7 @@ sets, maps and tuples whose contracts are of `deepOk`, at whose lowering the typ
 is `true`, is of the type. The symbol names the type `A` of the query (`Mng.ty`), whose values the
 argument is lowered to with the stored types of `A` (`rk`). -/
 theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
+    (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hpl : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
