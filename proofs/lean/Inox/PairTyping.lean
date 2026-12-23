@@ -706,10 +706,10 @@ makes of its type are of that type, where the elements of the bags in it that re
 
 /-- The value `v` checks at the type `t` up to the names of the variables of closures, for some lambdas of
 the program: what `admissible` asks, for given instances of the functions that it calls. -/
-def ValChecks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : Value) : Prop :=
+def ValChecks (O : Oracle) (P : Program) (gt : List Inst) (t : Ty) (v : Value) : Prop :=
   ∃ L w, equiv_value v w = true ∧ value_checks O P gt L t w = true
 
-theorem ValChecks.tuple {gt : List Instance} {t : Ty} {ts : List Ty} {v : Value} {vs : List Value}
+theorem ValChecks.tuple {gt : List Inst} {t : Ty} {ts : List Ty} {v : Value} {vs : List Value}
     (h : ValChecks O P gt (.TupleType (t :: ts)) (.TupleV (v :: vs))) :
     ValChecks O P gt t v ∧ ValChecks O P gt (.TupleType ts) (.TupleV vs) := by
   obtain ⟨L, w, hw, h⟩ := h
@@ -724,7 +724,7 @@ theorem ValChecks.tuple {gt : List Instance} {t : Ty} {ts : List Ty} {v : Value}
 
 /-- The fields of a value of a sort that checks do, as a tuple. -/
 theorem ValChecks.adt {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {gt : List Inst}
     {s c : Id} {tps vt : List Ty} {vs : List Value}
     (h : ValChecks O (.Program fs cs ss is eqs ft) gt (.ADTType s tps) (.ADTV c vt vs)) :
     ∃ Fs, field_types cs ss s tps c = some Fs ∧
@@ -739,7 +739,7 @@ theorem ValChecks.adt {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
       by simpa only [value_checks] using h.2⟩
   · cases h
 
-theorem all_check_mem {gt : List Instance} {L : List LambdaEntry} {t : Ty} {x : Value} :
+theorem all_check_mem {gt : List Inst} {L : List LambdaEntry} {t : Ty} {x : Value} :
     ∀ {xs ys : List Value}, equiv_values xs ys = true → all_check O P gt L t ys = true → x ∈ xs →
       ValChecks O P gt t x
   | [], _, _, _, hx => by cases hx
@@ -751,14 +751,14 @@ theorem all_check_mem {gt : List Instance} {L : List LambdaEntry} {t : Ty} {x : 
     · exact ⟨L, z, hE.1, h.1⟩
     · exact all_check_mem hE.2 h.2 hx
 
-theorem ValChecks.set {gt : List Instance} {A t : Ty} {xs : List Value}
+theorem ValChecks.set {gt : List Inst} {A t : Ty} {xs : List Value}
     (h : ValChecks O P gt (.SetType A) (.SetV t xs)) : ∀ x ∈ xs, ValChecks O P gt A x := by
   obtain ⟨L, w, hw, h⟩ := h
   obtain ⟨u, ys, rfl, -, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
   simp only [value_checks, Bool.and_eq_true] at h
   exact fun x hx => all_check_mem hE h.1.2 hx
 
-theorem map_check_mem {gt : List Instance} {L : List LambdaEntry} {A B : Ty} {a b : Value} :
+theorem map_check_mem {gt : List Inst} {L : List LambdaEntry} {A B : Ty} {a b : Value} :
     ∀ {xs ys : List MapEntry}, equiv_map xs ys = true → map_check O P gt L A B ys = true →
       MapEntry.MapEntry a b ∈ xs → ValChecks O P gt A a ∧ ValChecks O P gt B b
   | [], _, _, _, hx => by cases hx
@@ -770,7 +770,7 @@ theorem map_check_mem {gt : List Instance} {L : List LambdaEntry} {A B : Ty} {a 
     · cases e; exact ⟨⟨L, c', hE.1.1, h.1.1⟩, L, d', hE.1.2, h.1.2⟩
     · exact map_check_mem hE.2 h.2 hx
 
-theorem ValChecks.map {gt : List Instance} {A B k t : Ty} {xs : List MapEntry} {d : Value}
+theorem ValChecks.map {gt : List Inst} {A B k t : Ty} {xs : List MapEntry} {d : Value}
     (h : ValChecks O P gt (.MapType A B) (.MapV k t xs d)) : ValChecks O P gt B d ∧
       ∀ a b, MapEntry.MapEntry a b ∈ xs → ValChecks O P gt A a ∧ ValChecks O P gt B b := by
   obtain ⟨L, w, hw, h⟩ := h
@@ -802,7 +802,7 @@ theorem PairTyped.checked {tys tys' : List TypeBinding} {t t' : Ty} {k : Kind}
   fun _ vars vars' v v' hr hv _ => h vars vars' v v' hr hv
 
 /-- The keys of a tree of the encoder's bags that checks at the elements `A` check at `A`. -/
-theorem tree_keys_check (hP : HasBags N P) (hS : HasSort N inv bi P) {gt : List Instance} {A : Ty}
+theorem tree_keys_check (hP : HasBags N P) (hS : HasSort N inv bi P) {gt : List Inst} {A : Ty}
     (hA : erase A = A) {K : Value → Prop} {t : Value} {d : Nat} {ks : List Value}
     (h : Shape N K t d ks) (hc : ValChecks O P gt (.ADTType N.bag [A]) t) :
     ∀ k ∈ ks, ValChecks O P gt A k := by
@@ -833,7 +833,7 @@ theorem tree_keys_check (hP : HasBags N P) (hS : HasSort N inv bi P) {gt : List 
     · exact ih2 hc.tuple.2.tuple.2.tuple.1 k h
 
 /-- The tree of an encoded bag that checks at the encoder's datatype checks at its datatype of trees. -/
-theorem wrap_check (hW : HasWrap N eq P) {gt : List Instance} {A : Ty} (hA : erase A = A)
+theorem wrap_check (hW : HasWrap N eq P) {gt : List Inst} {A : Ty} (hA : erase A = A)
     {c : Id} {tps : List Ty} {args : List Value}
     (hc : ValChecks O P gt (.ADTType N.wbag [A]) (.ADTV N.wrap tps [.ADTV c tps args])) :
     ValChecks O P gt (.ADTType N.bag [A]) (.ADTV c tps args) := by

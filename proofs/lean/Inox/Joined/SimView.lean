@@ -69,7 +69,7 @@ theorem view_sub {e : Expr} {op : List Expr → Expr} {es : List Expr} (h : view
         exact ⟨by simp +arith, fun x hx => by simp [occurs_free, hx]⟩)
 
 section
-variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
   {σ Γ : List (Id × Ty)}
 
 theorem parts_typed {K V : Ty} : ∀ {es : List ExprPair}, tcP cs ss GT σ Γ K V es = true → ∀ a ∈ partsOf es,

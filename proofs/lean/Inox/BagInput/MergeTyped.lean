@@ -1310,12 +1310,12 @@ theorem mergeInterp_typed (hO : O.Sound) {R : InputRead}
 
 /-- An interpretation that is the merge of its three distinct parameters. -/
 def mergeInterpOk : Interpretation → Bool
-  | .Interpretation _ _ ps (.MapMerge (.Variable m) (.Variable a) (.Variable b)) =>
+  | .Interpretation _ _ ps _ _ (.MapMerge (.Variable m) (.Variable a) (.Variable b)) =>
     decide (ps = [m, a, b]) && decide [m, a, b].Nodup
   | _ => false
 
-theorem mergeInterpOk_spec {f : Id} {tps : List Ty} {ps : List Id} {b : Expr}
-    (h : mergeInterpOk (.Interpretation f tps ps b) = true) :
+theorem mergeInterpOk_spec {f : Id} {tps : List Ty} {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr}
+    (h : mergeInterpOk (.Interpretation f tps ps pts r b) = true) :
     ∃ m a c, ps = [m, a, c] ∧ b = mergeBody m a c ∧ [m, a, c].Nodup := by
   unfold mergeInterpOk at h
   split at h
@@ -1336,7 +1336,7 @@ theorem interpsTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpre
     InputRead.InterpsTyped O { R with interps := is } := by
   simp only [interpsTypedCheck, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨hu, hi⟩ := h
-  refine ⟨fun f T hf => ?_, fun f tparams T hf tps ps b hb _ => ?_⟩
+  refine ⟨fun f T hf => ?_, fun f tparams T hf tps ps _ _ b hb _ => ?_⟩
   · have := hu _ hf
     simp at this
   · have hT := (hu _ hf).2

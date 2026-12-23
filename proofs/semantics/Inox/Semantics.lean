@@ -215,7 +215,7 @@ inductive ADTSort : Type where
   | Sort (id : Id) (tparams : List Id) (invariant : Option Id) (equality : Option Id) : ADTSort
 
 inductive Interpretation : Type where
-  | Interpretation (id : Id) (tps : List Ty) (params : List Id) (body : Expr) : Interpretation
+  | Interpretation (id : Id) (tps : List Ty) (params : List Id) (ptypes : List Ty) (result : Ty) (body : Expr) : Interpretation
 
 inductive FunctionEquality : Type where
   | NoFunctionEquality : FunctionEquality
@@ -266,8 +266,9 @@ inductive BagOp : Type where
   | UnionOp : BagOp
   | DifferenceOp : BagOp
 
-inductive Instance : Type where
-  | Instance (id : Id) (tps : List Ty) (params : List Ty) (result : Ty) : Instance
+inductive Inst : Type where
+  | Instance (id : Id) (tps : List Ty) (params : List Ty) (result : Ty) : Inst
+  | Interp (id : Id) (tps : List Ty) (params : List Ty) (result : Ty) : Inst
 
 inductive LambdaEntry : Type where
   | LambdaEntry (params : List Param) (body : Expr) (ctx : List Param) : LambdaEntry
@@ -833,7 +834,7 @@ def lookup_interpretation (is : List Interpretation) (f : Id) (tps : List Ty) : 
     Result.Stuck
   | (List.cons i rest) =>
     (match i with
-    | (Interpretation.Interpretation g us _ _) =>
+    | (Interpretation.Interpretation g us _ _ _ _) =>
       (if _h : (f = g) ∧ (tps = us) then
         (Result.Ok i)
       else
@@ -1992,7 +1993,7 @@ def bag_remove (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEntry) (v :
     (match (O.value_eq P fuel x v) with
     | Result.Ok same =>
       (if _h : same = true then
-        (Result.Ok rest)
+        (bag_remove O P fuel rest v)
       else
         (match (bag_remove O P fuel rest v) with
         | Result.Ok ys =>
@@ -2079,7 +2080,7 @@ def map_remove (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (k :
     (match (O.value_eq P fuel x k) with
     | Result.Ok same =>
       (if _h : same = true then
-        (Result.Ok rest)
+        (map_remove O P fuel rest k)
       else
         (match (map_remove O P fuel rest k) with
         | Result.Ok ys =>
@@ -2193,7 +2194,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
           (match (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) with
           | Result.Ok i =>
             (match i with
-            | (Interpretation.Interpretation _ _ params body) =>
+            | (Interpretation.Interpretation _ _ params _ _ body) =>
               (match (bind_all params vs) with
               | Result.Ok bs =>
                 (eval O P guarded (fuel - (1 : Int)) (Env.Env List.nil bs) body)
@@ -4352,19 +4353,35 @@ def comparing (cs : List Constructor) (ss : List ADTSort) (k : Ty) (t : Ty) : Op
   else
     Option.none)
 
-def find_instance (gt : List Instance) (g : Id) (tps : List Ty) : Option Instance :=
+def find_instance (gt : List Inst) (g : Id) (tps : List Ty) : Option Inst :=
   (match gt with
   | List.nil =>
     Option.none
   | (List.cons i rest) =>
     (match i with
-    | (Instance.Instance h us _ _) =>
+    | (Inst.Instance h us _ _) =>
       (if _h : (h = g) ∧ ((erase_all us) = tps) then
         (Option.some i)
       else
-        (find_instance rest g tps))))
+        (find_instance rest g tps))
+    | (Inst.Interp _ _ _ _) =>
+      (find_instance rest g tps)))
 
-def invariant_ok (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List Ty) : Bool :=
+def find_interp (gt : List Inst) (f : Id) (tps : List Ty) : Option Inst :=
+  (match gt with
+  | List.nil =>
+    Option.none
+  | (List.cons i rest) =>
+    (match i with
+    | (Inst.Instance _ _ _ _) =>
+      (find_interp rest f tps)
+    | (Inst.Interp h us _ _) =>
+      (if _h : (h = f) ∧ ((erase_all us) = tps) then
+        (Option.some i)
+      else
+        (find_interp rest f tps))))
+
+def invariant_ok (ss : List ADTSort) (gt : List Inst) (s : Id) (tps : List Ty) : Bool :=
   (match (lookup_sort ss s) with
   | (Result.Ok (ADTSort.Sort _ _ inv _)) =>
     (match inv with
@@ -4372,14 +4389,14 @@ def invariant_ok (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List T
       true
     | (Option.some f) =>
       (match (find_instance gt f tps) with
-      | (Option.some (Instance.Instance _ _ ts r)) =>
+      | (Option.some (Inst.Instance _ _ ts r)) =>
         ((decide ((erase r) = Ty.BooleanType)) && (decide ((erase_all ts) = (List.cons (Ty.ADTType s tps) List.nil))))
-      | Option.none =>
+      | _ =>
         false))
   | _ =>
     false)
 
-def equality_ok (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List Ty) (fs : List Ty) : Bool :=
+def equality_ok (ss : List ADTSort) (gt : List Inst) (s : Id) (tps : List Ty) (fs : List Ty) : Bool :=
   (match (lookup_sort ss s) with
   | (Result.Ok (ADTSort.Sort _ _ _ eq)) =>
     (match eq with
@@ -4387,9 +4404,9 @@ def equality_ok (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List Ty
       true
     | (Option.some f) =>
       (match (find_instance gt f tps) with
-      | (Option.some (Instance.Instance _ _ ts r)) =>
+      | (Option.some (Inst.Instance _ _ ts r)) =>
         ((decide ((erase r) = Ty.BooleanType)) && (decide ((erase_all ts) = (append_types (erase_all fs) (erase_all fs)))))
-      | Option.none =>
+      | _ =>
         false))
   | _ =>
     false)
@@ -4483,7 +4500,7 @@ def bag_op_type (P : Program) (a : Option Ty) (b : Option Ty) : Option Ty :=
     Option.none)
 
 mutual
-def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Param) (e : Expr) : Option Ty :=
+def type_of (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param) (e : Expr) : Option Ty :=
   (match P with
   | (Program.Program _ cs ss _ _ _) =>
     (match e with
@@ -4844,7 +4861,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         Option.none)
     | (Expr.FunctionInvocation g tps args) =>
       (match (find_instance gt g (erase_all (subst_types sub tps))) with
-      | (Option.some (Instance.Instance _ _ ts u)) =>
+      | (Option.some (Inst.Instance _ _ ts u)) =>
         (match (type_of_list P gt sub ctx args) with
         | (Option.some ats) =>
           (if _h : ats = (erase_all ts) then
@@ -4853,7 +4870,20 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
             Option.none)
         | Option.none =>
           Option.none)
-      | Option.none =>
+      | _ =>
+        Option.none)
+    | (Expr.UninterpretedCall f tps args) =>
+      (match (find_interp gt f (erase_all (subst_types sub tps))) with
+      | (Option.some (Inst.Interp _ _ ts u)) =>
+        (match (type_of_list P gt sub ctx args) with
+        | (Option.some ats) =>
+          (if _h : ats = (erase_all ts) then
+            (Option.some (erase u))
+          else
+            Option.none)
+        | Option.none =>
+          Option.none)
+      | _ =>
         Option.none)
     | (Expr.FiniteSet es base) =>
       (let t := (erase (subst_type sub base))
@@ -5064,7 +5094,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
     | _ =>
       Option.none))
 
-def type_of_list (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Param) (es : List Expr) : Option (List Ty) :=
+def type_of_list (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param) (es : List Expr) : Option (List Ty) :=
   (match es with
   | List.nil =>
     (Option.some List.nil)
@@ -5079,7 +5109,7 @@ def type_of_list (P : Program) (gt : List Instance) (sub : List Param) (ctx : Li
     | Option.none =>
       Option.none))
 
-def type_of_pairs (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Param) (k : Ty) (v : Ty) (es : List ExprPair) : Bool :=
+def type_of_pairs (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param) (k : Ty) (v : Ty) (es : List ExprPair) : Bool :=
   (match es with
   | List.nil =>
     true
@@ -5107,11 +5137,11 @@ def program_sorts (P : Program) : List ADTSort :=
   | (Program.Program _ _ ss _ _ _) =>
     ss)
 
-def instances_ok (P : Program) (gt : List Instance) (insts : List Instance) : Bool :=
+def instances_ok (P : Program) (gt : List Inst) (insts : List Inst) : Bool :=
   (match insts with
   | List.nil =>
     true
-  | (List.cons (Instance.Instance g tps ts u) rest) =>
+  | (List.cons (Inst.Instance g tps ts u) rest) =>
     ((match P with
     | (Program.Program fs _ _ _ _ _) =>
       (match (lookup_fun fs g) with
@@ -5119,7 +5149,15 @@ def instances_ok (P : Program) (gt : List Instance) (insts : List Instance) : Bo
         (let sub := (zip_params tparams tps)
         ((((ids_fit_exactly ids ts) && (declared_types (program_sorts P) tps)) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (is_type (erase u) (type_of P gt sub (zip_params ids ts) body))))
       | _ =>
-        false)) && (instances_ok P gt rest)))
+        false)) && (instances_ok P gt rest))
+  | (List.cons (Inst.Interp f tps ts u) rest) =>
+    (((declared_types (program_sorts P) tps) && (match P with
+    | (Program.Program _ _ _ is _ _) =>
+      (match (lookup_interpretation is f (erase_all tps)) with
+      | (Result.Ok (Interpretation.Interpretation _ _ params pts r body)) =>
+        (((ids_fit_exactly params ts) && ((decide ((erase_all ts) = (erase_all pts))) && (decide ((erase u) = (erase r))))) && (is_type (erase u) (type_of P gt List.nil (zip_params params ts) body)))
+      | _ =>
+        false))) && (instances_ok P gt rest)))
 
 def env_subst (O : Oracle) (tys : List TypeBinding) : List Param :=
   (match tys with
@@ -5473,7 +5511,7 @@ def no_type_bindings (tys : List TypeBinding) : Bool :=
     false)
 
 mutual
-def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (t : Ty) (v : Value) : Bool :=
+def value_checks (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (t : Ty) (v : Value) : Bool :=
   (match t with
   | (Ty.TupleType ts) =>
     (match v with
@@ -5532,7 +5570,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Lambd
     ((base_value t v) && (value_in_range v)))
 termination_by (sizeOf v, sizeOf t)
 
-def values_check (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (ts : List Ty) (vs : List Value) : Bool :=
+def values_check (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (ts : List Ty) (vs : List Value) : Bool :=
   (match ts with
   | List.nil =>
     (match vs with
@@ -5548,7 +5586,7 @@ def values_check (O : Oracle) (P : Program) (gt : List Instance) (L : List Lambd
       ((value_checks O P gt L t v) && (values_check O P gt L rest more))))
 termination_by (sizeOf vs, 0)
 
-def all_check (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (t : Ty) (vs : List Value) : Bool :=
+def all_check (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (t : Ty) (vs : List Value) : Bool :=
   (match vs with
   | List.nil =>
     true
@@ -5556,7 +5594,7 @@ def all_check (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEn
     ((value_checks O P gt L t v) && (all_check O P gt L t rest)))
 termination_by (sizeOf vs, 0)
 
-def bag_check (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (t : Ty) (xs : List BagEntry) : Bool :=
+def bag_check (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (t : Ty) (xs : List BagEntry) : Bool :=
   (match xs with
   | List.nil =>
     true
@@ -5564,7 +5602,7 @@ def bag_check (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEn
     (((decide ((0 : Int) < n)) && (value_checks O P gt L t v)) && (bag_check O P gt L t rest)))
 termination_by (sizeOf xs, 0)
 
-def map_check (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (k : Ty) (w : Ty) (xs : List MapEntry) : Bool :=
+def map_check (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (k : Ty) (w : Ty) (xs : List MapEntry) : Bool :=
   (match xs with
   | List.nil =>
     true
@@ -5572,7 +5610,7 @@ def map_check (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEn
     (((value_checks O P gt L k a) && (value_checks O P gt L w b)) && (map_check O P gt L k w rest)))
 termination_by (sizeOf xs, 0)
 
-def captured_typed (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (ctx : List Param) (seen : List Id) (bs : List Binding) : Bool :=
+def captured_typed (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (ctx : List Param) (seen : List Id) (bs : List Binding) : Bool :=
   (match bs with
   | List.nil =>
     true
@@ -6784,7 +6822,7 @@ termination_by (sizeOf v + sizeOf vars2, 0, 0)
 end
 
 def admissible (O : Oracle) (P : Program) (L : List LambdaEntry) (t : Ty) (v : Value) : Bool :=
-  (decide (∃ (w : Value) (gt : List Instance), ((equiv_value v w) && ((instances_ok P gt gt) && (value_checks O P gt L (erase t) w))) = true))
+  (decide (∃ (w : Value) (gt : List Inst), ((equiv_value v w) && ((instances_ok P gt gt) && (value_checks O P gt L (erase t) w))) = true))
 
 def equiv_chain (v : Value) (vs : List Value) (w : Value) : Bool :=
   (match vs with
@@ -6990,7 +7028,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
           (match (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) with
           | Result.Ok i =>
             (match i with
-            | (Interpretation.Interpretation _ _ params body) =>
+            | (Interpretation.Interpretation _ _ params _ _ body) =>
               (match (bind_all params vs) with
               | Result.Ok bs =>
                 (eval_with O qa P guarded (fuel - (1 : Int)) (Env.Env List.nil bs) body)

@@ -65,7 +65,7 @@ theorem encTys_boolean (N : Names) : ∀ {ts : List Ty}, all_boolean ts = true �
     obtain ⟨rfl, h⟩ := h
     simp [encTys, encTy, encTys_boolean N h]
 
-theorem is_error_of_typed {P : Program} {gt : List Instance} {sub c : List Param} {a : Expr}
+theorem is_error_of_typed {P : Program} {gt : List Inst} {sub c : List Param} {a : Expr}
     {T : Ty} (h : type_of P gt sub c a = some T) : is_error a = false := by
   cases a <;> try rfl
   cases P; simp [type_of] at h
@@ -128,7 +128,7 @@ theorem ctx_type_zip_mem : ∀ {ids : List Id} {ts : List Ty} {x : Id} {u : Ty},
 
 section Blocks2
 variable {N : Names} {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort}
-  {is2 : List Interpretation} {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {gt' : List Instance}
+  {is2 : List Interpretation} {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {gt' : List Inst}
   {sub' c : List Param} {inv bi eq : Id} {A t : Ty}
 
 theorem var_typed {x : Id} {u : Ty} (h : ctx_type c x = some u) (he : erase u = u) :
@@ -176,7 +176,7 @@ theorem get_typed {nm : Id} {itps ts : List Ty} {u : Ty} {tr x : Expr}
 encoder's trees of the elements of the type `t`, at the type argument `A`. -/
 structure TreeAt (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Constructor)
     (ss : List ADTSort) (is : List Interpretation) (eqv : FunctionEquality) (ft : FunctionTypes)
-    (gt' : List Instance) (sub' : List Param) (A t : Ty) : Prop where
+    (gt' : List Inst) (sub' : List Param) (A t : Ty) : Prop where
   bags : HasBags N (.Program fs cs ss is eqv ft)
   sort : HasSort N inv bi (.Program fs cs ss is eqv ft)
   wrap : HasWrap N eq (.Program fs cs ss is eqv ft)
@@ -462,7 +462,7 @@ the instances `gt` of its functions, of the substitution `sub` of type parameter
 program's constructors `cs'`, sorts `ss'` and instances `gt'`, and of the encoder's configuration
 `K`. `es` are the sorts of the input with an equality, by their fields (`eq_sorts`). -/
 structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List ADTSort)
-    (cs' : List Constructor) (ss' : List ADTSort) (gt gt' : List Instance) (sub : List Param)
+    (cs' : List Constructor) (ss' : List ADTSort) (gt gt' : List Inst) (sub : List Param)
     (U : Ty → Prop) : Prop where
   /-- The constructors of the input are those of the encoded program, of the encoded fields. -/
   ctor : ∀ c s, ctor_sort cs c = some s → ctor_sort cs' c = some s
@@ -552,7 +552,7 @@ variable {N : Names} {K : EncCfg} {fs : List FunDef} {cs : List Constructor} {ss
   {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
   {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort}
   {is2 : List Interpretation} {eqv2 : FunctionEquality} {ft2 : FunctionTypes}
-  {gt gt' : List Instance} {sub : List Param} {inv bi eq : Id} {U : Ty → Prop}
+  {gt gt' : List Inst} {sub : List Param} {inv bi eq : Id} {U : Ty → Prop}
 
 /-- The trees of the elements of a type `t` with an equality, erased. -/
 theorem TypesFit.treeAt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
@@ -820,7 +820,7 @@ theorem all_same_encTys {N : Names} {t : Ty} : ∀ {ts : List Ty}, all_same_type
     simp [encTys, all_same_type, all_same_encTys h2]
 
 /-- The pairs that `f` maps to pairs of the types `k'` and `v'` have those types. -/
-theorem pairs_typed {N : Names} {K : EncCfg} {P P' : Program} {gt gt' : List Instance}
+theorem pairs_typed {N : Names} {K : EncCfg} {P P' : Program} {gt gt' : List Inst}
     {sub sub' ctx ctx' : List Param} {k' v' : Ty}
     : ∀ {l : List ExprPair},
     (∀ a b, ExprPair.ExprPair a b ∈ l → type_of P' gt' sub' ctx' (enc N K P gt sub ctx a) = some k' ∧

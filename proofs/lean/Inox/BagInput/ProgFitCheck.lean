@@ -108,7 +108,7 @@ def funOk (N : Names) (cs : List Constructor) (ss : List ADTSort) (fs fs' : List
 
 /-- What `ProgFit` asks of the input `R0` and the encoded program `Re`, with the instances `G0` of
 the encoded program. -/
-noncomputable def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 : List Instance) : Bool :=
+noncomputable def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 : List Inst) : Bool :=
   match R0, Re with
   | .Program fs cs ss _ _ _, .Program fs' cs' ss' is2 eqv2 ft2 =>
     cs.all (fun k => match k with
@@ -153,7 +153,7 @@ noncomputable def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 :
 theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
     {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort} {is2 : List Interpretation}
-    {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {G0 : List Instance}
+    {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {G0 : List Inst}
     (hb : bagsCheck N inv bi eq b1 b2 (.Program fs' cs' ss' is2 eqv2 ft2) = true)
     (h : progFitCheck N inv bi (.Program fs cs ss is eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) G0 = true) :
     ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2 := by
@@ -258,7 +258,7 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
 open Inox.Joined in
 /-- `progFit_of` for the input and the encoded input of a certificate, with the names `L` of the
 encoder. -/
-theorem progFit_read {L : BagLink} {R0 Re : InputRead} {G0 : List Instance}
+theorem progFit_read {L : BagLink} {R0 Re : InputRead} {G0 : List Inst}
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (h : progFitCheck L.N L.inv L.bi R0.program Re.program G0 = true) :
     ProgFit L.N L.inv L.bi L.eq R0.funs R0.ctors R0.sorts Re.funs Re.ctors Re.sorts Re.interps

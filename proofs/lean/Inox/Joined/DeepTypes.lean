@@ -161,7 +161,7 @@ attribute [local instance] FunCodes.classes
 
 variable (hO : O.Sound) (hTW : O.TypingWF P) (hC : ClassCodes O P cd)
   (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-  {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hF : HasTyFields P) {opn : Bool} (hX : opn = true → ¬IsExt P)
+  {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hF : HasTyFields P) {opn : Bool} (hX : opn = true → ¬IsExt P)
 include hO hTW hC hK hGT hF hX
 
 /-- `typed_of_low` for the types of `ctOk`, whose contracts say the same of all values of one class. -/

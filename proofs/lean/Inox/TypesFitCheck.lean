@@ -22,11 +22,11 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.Bags
 
 /-- The instance of `get` at the type of elements `A`. -/
-def getI (N : Names) (A : Ty) : Instance :=
+def getI (N : Names) (A : Ty) : Inst :=
   .Instance N.get [A] [.ADTType N.bag [A], A] .IntegerType
 
 /-- The instance of the invariant `inv` of the encoder's datatype at the type of elements `A`. -/
-def invI (N : Names) (inv : Id) (A : Ty) : Instance :=
+def invI (N : Names) (inv : Id) (A : Ty) : Inst :=
   .Instance inv [A] [.ADTType N.bag [A]] .BooleanType
 
 /-- The program defines the encoder's `get` and `inv` with the parameters and results that the
@@ -129,7 +129,7 @@ def progSorts : Program → List ADTSort | .Program _ _ ss _ _ _ => ss
 
 section
 variable {N : Names} {inv bi : Id} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-  {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+  {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst}
 
 theorem lookup_ctor_mem : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
     lookup_ctor cs c = .Ok k → k ∈ cs
@@ -184,7 +184,7 @@ end
 
 section
 variable {N : Names} {inv bi : Id} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-  {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+  {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst}
 
 theorem getBody_typed (hN : N.Distinct) (hP : HasBags N (.Program fs cs ss is eqv ft))
     (hsel : BagSels N cs ss) {A : Ty} (hA : erase A = A)
@@ -250,7 +250,7 @@ end
 
 /-! ## Instances -/
 
-theorem find_instance_mem {g : Id} {tps : List Ty} : ∀ {gt : List Instance} {i : Instance},
+theorem find_instance_mem {g : Id} {tps : List Ty} : ∀ {gt : List Inst} {i : Inst},
     find_instance gt g tps = some i → i ∈ gt ∧ ∃ us ts u, i = .Instance g us ts u ∧ erase_all us = tps
   | [], _, h => by simp [find_instance] at h
   | .Instance h us ts u :: gt, i, hf => by
@@ -264,7 +264,7 @@ theorem find_instance_mem {g : Id} {tps : List Ty} : ∀ {gt : List Instance} {i
 /-- An instance that a list of instances that `instances_ok` accepts finds for a function without
 type parameters has the erased types of the function. -/
 theorem found_types {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+    {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst}
     (hok : instances_ok (.Program fs cs ss is eqv ft) gt gt = true) {g : Id} {tps : List Ty}
     {nm : Id} {itps ts : List Ty} {u : Ty}
     (hf : find_instance gt g tps = some (.Instance nm itps ts u))
@@ -273,7 +273,7 @@ theorem found_types {fs : List FunDef} {cs : List Constructor} {ss : List ADTSor
     erase_all ts = erase_all (subst_types (zip_params tparams tps) pts) ∧
       erase u = erase (subst_type (zip_params tparams tps) r) := by
   obtain ⟨hm, us, ts', u', he, hus⟩ := find_instance_mem hf
-  simp only [Instance.Instance.injEq] at he
+  simp only [Inst.Instance.injEq] at he
   obtain ⟨rfl, rfl, rfl, rfl⟩ := he
   have := Inox.Joined.inst_types (Inox.Joined.instances_ok_mem hok _ hm) hl
   subst hus
@@ -331,8 +331,8 @@ structure ProgFit (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Con
   getInv : N.get ≠ inv
   /-- Instances of the encoded program's functions, among which one of each function of the input,
   that `instances_ok` accepts. -/
-  g0 : ∃ G0 : List Instance, instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) G0 G0 = true ∧
-    ∀ g d, lookup_fun fs g = .Ok d → ∃ us ts u, Instance.Instance g us ts u ∈ G0
+  g0 : ∃ G0 : List Inst, instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) G0 G0 = true ∧
+    ∀ g d, lookup_fun fs g = .Ok d → ∃ us ts u, Inst.Instance g us ts u ∈ G0
 
 theorem field_type_mem {sel : Id} {t : Ty} : ∀ {fs : List Param}, field_type sel fs = some t →
     Param.Param sel t ∈ fs
@@ -421,9 +421,9 @@ theorem selector_type_inv {cs : List Constructor} {ss : List ADTSort} {s sel : I
   · cases h
 
 theorem found_fun {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+    {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst}
     (hok : instances_ok (.Program fs cs ss is eqv ft) gt gt = true) {g : Id} {tps : List Ty}
-    {i : Instance} (hf : find_instance gt g tps = some i) :
+    {i : Inst} (hf : find_instance gt g tps = some i) :
     ∃ nm tparams ids pts r body, lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body) := by
   obtain ⟨hm, us, ts, u, rfl, -⟩ := find_instance_mem hf
   have h := Inox.Joined.instances_ok_mem hok _ hm
@@ -437,7 +437,7 @@ section Fit
 variable {N : Names} {K : EncCfg} {inv bi eq : Id} {fs : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
   {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort} {is2 : List Interpretation}
-  {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {gt gt' : List Instance} {U : Ty → Prop}
+  {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {gt gt' : List Inst} {U : Ty → Prop}
 
 /-- The instances of the input and the encoded instances, at a function of the input. -/
 theorem call_types (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
@@ -614,26 +614,26 @@ end Fit
 /-! ## The instances under which an encoding checks -/
 
 /-- The instances of `get` and `inv` at the types of elements `L`. -/
-def bagIs (N : Names) (inv : Id) (L : List Ty) : List Instance :=
+def bagIs (N : Names) (inv : Id) (L : List Ty) : List Inst :=
   L.flatMap fun A => [getI N A, invI N inv A]
 
 /-- The instance of the encoded program for an instance of the input: that of `G0` of the same
 function, at the encoded type arguments. -/
-noncomputable def copyI (N : Names) (G0 : List Instance) : Instance → Instance
+noncomputable def copyI (N : Names) (G0 : List Inst) : Inst → Inst
   | .Instance g us ts u =>
     match G0.find? (fun | .Instance h _ _ _ => decide (h = g)) with
     | some (.Instance _ _ ts0 u0) => .Instance g (encTys N (erase_all us)) ts0 u0
     | none => .Instance g us ts u
 
-theorem funsOk_of_ok {P : Program} {gt : List Instance} :
-    ∀ {l : List Instance}, instances_ok P gt l = true → Inox.Joined.FunsOk P l
+theorem funsOk_of_ok {P : Program} {gt : List Inst} :
+    ∀ {l : List Inst}, instances_ok P gt l = true → Inox.Joined.FunsOk P l
   | [], _, g, tps, ts, u, hm => by cases hm
   | .Instance g' tps' ts' u' :: l, h, g, tps, ts, u, hm => by
     cases P with
     | Program fs cs ss is eqv ft =>
     simp only [instances_ok, Bool.and_eq_true] at h
     rcases List.mem_cons.1 hm with he | hm
-    · simp only [Instance.Instance.injEq] at he
+    · simp only [Inst.Instance.injEq] at he
       obtain ⟨rfl, rfl, rfl, rfl⟩ := he
       have h1 := h.1
       split at h1
@@ -641,8 +641,8 @@ theorem funsOk_of_ok {P : Program} {gt : List Instance} :
       · cases h1
     · exact funsOk_of_ok h.2 g tps ts u hm
 
-theorem find_instance_append_some {g : Id} {tps : List Ty} {i : Instance} :
-    ∀ (l1 : List Instance) {l2 : List Instance}, find_instance l2 g tps = some i →
+theorem find_instance_append_some {g : Id} {tps : List Ty} {i : Inst} :
+    ∀ (l1 : List Inst) {l2 : List Inst}, find_instance l2 g tps = some i →
     ∃ j, find_instance (l1 ++ l2) g tps = some j
   | [], _, h => ⟨_, h⟩
   | .Instance h us ts u :: l1, l2, hf => by
@@ -651,8 +651,8 @@ theorem find_instance_append_some {g : Id} {tps : List Ty} {i : Instance} :
     · exact ⟨_, rfl⟩
     · exact find_instance_append_some l1 hf
 
-theorem find_instance_append_left {g : Id} {tps : List Ty} {i : Instance} :
-    ∀ {l1 : List Instance} (l2 : List Instance), find_instance l1 g tps = some i →
+theorem find_instance_append_left {g : Id} {tps : List Ty} {i : Inst} :
+    ∀ {l1 : List Inst} (l2 : List Inst), find_instance l1 g tps = some i →
     find_instance (l1 ++ l2) g tps = some i
   | [], _, h => by simp [find_instance] at h
   | .Instance h us ts u :: l1, l2, hf => by
@@ -668,12 +668,12 @@ variable {N : Names} {inv bi eq : Id} {fs : List FunDef} {cs : List Constructor}
   {eqv2 : FunctionEquality} {ft2 : FunctionTypes}
 
 theorem find_instance_cons_eq {g : Id} {us ts : List Ty} {u : Ty} {tps : List Ty}
-    (l : List Instance) (h : erase_all us = tps) :
+    (l : List Inst) (h : erase_all us = tps) :
     find_instance (.Instance g us ts u :: l) g tps = some (.Instance g us ts u) := by
   rw [find_instance, dite_eq_left_of_eq_true (eq_true ⟨rfl, h⟩)]
 
 theorem find_instance_cons_ne {g h : Id} {us ts : List Ty} {u : Ty} {tps : List Ty}
-    (l : List Instance) (hn : ¬(h = g ∧ erase_all us = tps)) :
+    (l : List Inst) (hn : ¬(h = g ∧ erase_all us = tps)) :
     find_instance (.Instance h us ts u :: l) g tps = find_instance l g tps := by
   rw [find_instance, dite_eq_right_of_eq_false (eq_false hn)]
 
@@ -728,7 +728,7 @@ theorem bagIs_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {L
     exact ⟨h1.1, h2.1, h3⟩
 
 theorem find_instance_of_mem {g : Id} {us ts : List Ty} {u : Ty} {tps : List Ty} :
-    ∀ {l : List Instance}, Instance.Instance g us ts u ∈ l → erase_all us = tps →
+    ∀ {l : List Inst}, Inst.Instance g us ts u ∈ l → erase_all us = tps →
     ∃ j, find_instance l g tps = some j
   | [], hm, _ => by cases hm
   | .Instance h us' ts' u' :: l, hm, he => by
@@ -736,12 +736,12 @@ theorem find_instance_of_mem {g : Id} {us ts : List Ty} {u : Ty} {tps : List Ty}
     · rw [find_instance, dite_eq_left_of_eq_true (eq_true hc)]; exact ⟨_, rfl⟩
     · rw [find_instance_cons_ne _ hc]
       rcases List.mem_cons.1 hm with h' | hm
-      · simp only [Instance.Instance.injEq] at h'
+      · simp only [Inst.Instance.injEq] at h'
         obtain ⟨rfl, rfl, rfl, rfl⟩ := h'
         exact absurd ⟨rfl, he⟩ hc
       · exact find_instance_of_mem hm he
 
-theorem inst_ok_retarget {P : Program} {gt : List Instance} {g nm : Id} {ids : List Id}
+theorem inst_ok_retarget {P : Program} {gt : List Inst} {g nm : Id} {ids : List Id}
     {pts : List Ty} {r : Ty} {body : Expr} (hl : lookup_fun (Inox.Joined.instFuns P) g =
       .Ok (.FunDef nm [] ids pts r body)) (us us' ts : List Ty) (u : Ty) :
     instances_ok P gt [.Instance g us ts u] = instances_ok P gt [.Instance g us' ts u] := by
@@ -752,9 +752,9 @@ theorem inst_ok_retarget {P : Program} {gt : List Instance} {g nm : Id} {ids : L
   rfl
 
 /-- A copy of an instance of a function of the input is accepted with the instances `G0`. -/
-theorem copyI_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {G0 : List Instance}
+theorem copyI_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {G0 : List Inst}
     (h0 : instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) G0 G0 = true)
-    (hhas : ∀ g d, lookup_fun fs g = .Ok d → ∃ us ts u, Instance.Instance g us ts u ∈ G0)
+    (hhas : ∀ g d, lookup_fun fs g = .Ok d → ∃ us ts u, Inst.Instance g us ts u ∈ G0)
     {g : Id} {us ts : List Ty} {u : Ty} {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty}
     {body : Expr} (hl : lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body)) :
     instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) G0 [copyI N G0 (.Instance g us ts u)] = true ∧
@@ -779,7 +779,7 @@ theorem copyI_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {G
 
 /-- The instances under which the encoding of a value with the instances `gt` of the input checks,
 at the types of elements `L`. -/
-theorem value_insts (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {gt : List Instance}
+theorem value_insts (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {gt : List Inst}
     (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true) {L : List Ty}
     (hL : ∀ B ∈ L, erase B = B) :
     ∃ gt', instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' gt' = true ∧
@@ -799,7 +799,7 @@ theorem value_insts (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     simp only [Inox.Joined.instFuns] at hd
     obtain ⟨h1, h2⟩ := copyI_ok hF h0 hhas (us := us) (ts := ts) (u := u) hd
     exact ⟨h1, g, us, ts, u, rfl, _, _, h2⟩
-  have hcopies : ∀ l : List Instance, (∀ i ∈ l, i ∈ gt) →
+  have hcopies : ∀ l : List Inst, (∀ i ∈ l, i ∈ gt) →
       instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) (G0 ++ copies) (l.map (copyI N G0)) = true := by
     intro l hl
     induction l with
@@ -821,7 +821,7 @@ theorem value_insts (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
   · intro g tps i hf
     obtain ⟨hm, us, ts, u, rfl, hus⟩ := find_instance_mem hf
     obtain ⟨-, g', us', ts', u', he, ts1, u1, hcp⟩ := hc _ hm
-    simp only [Instance.Instance.injEq] at he
+    simp only [Inst.Instance.injEq] at he
     obtain ⟨rfl, rfl, rfl, rfl⟩ := he
     have hmc : copyI N G0 (.Instance g us ts u) ∈ copies := List.mem_map_of_mem hm
     rw [hcp] at hmc
@@ -838,7 +838,7 @@ theorem value_insts (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
 `instances_ok` accepts, with no type parameters to substitute, type checks at the encoded type under
 instances of the encoded program that `instances_ok` accepts. -/
 theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
-    {gt : List Instance} (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
+    {gt : List Inst} (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
     (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
     (hKr : ∀ base, Refines (K.elemTy base) base)
     (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false)

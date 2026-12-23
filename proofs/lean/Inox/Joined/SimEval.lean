@@ -364,7 +364,7 @@ structure EnvR (O : Oracle) (P : Program) (S : Prop) (vs vs' : List Binding) : P
   rel : ∀ x a a', lookup_var vs x = .Ok a → lookup_var vs' x = .Ok a' → VR O P S a a'
 
 /-- What the simulation asks of the environments of a term of the variables `Γ`. -/
-structure Two (O : Oracle) (P : Program) (S : Prop) (GT : List (Id × List Ty × List Ty × Ty))
+structure Two (O : Oracle) (P : Program) (S : Prop) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (tys : List TypeBinding) (vs vs' : List Binding) : Prop where
   gt : GTOk P GT
   tys : TyAgree σ tys
@@ -433,7 +433,7 @@ abbrev Run (O : Oracle) (P : Program) (S : Prop) (n : Int) (tys : List TypeBindi
   Sim S (VR O P S) (eval O P true n (.Env tys vs) e) (fun m => eval O P true m (.Env tys vs') e')
 
 /-- The term is the same after the step, or the facts of the path to the step hold. -/
-def Stepped (O : Oracle) (P : Program) (S : Prop) (GT : List (Id × List Ty × List Ty × Ty))
+def Stepped (O : Oracle) (P : Program) (S : Prop) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (tys : List TypeBinding) (vs' : List Binding) (e e' : Expr) : Prop :=
   e = e' ∨ ∃ Fs, Bnd Γ vs' ∧ PathH O P Fs (.Env tys vs') ∧ XR O P S GT σ Γ Fs e e'
 
@@ -512,7 +512,7 @@ theorem sim_apply {Ts : List Ty} {U : Ty} {f f' : Value} (hf : VR O P S f f')
         · exact Inox.Bridge.lookup_bind_not vs' h2 hy
 
 /-- A call of an instance of `GT` on related values. -/
-theorem sim_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+theorem sim_call {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs xs' : List Value} (hx : RL (VR O P S) xs xs')
     (hX : TCVL O P (erase_all Ts) xs')
@@ -521,7 +521,7 @@ theorem sim_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) 
   by_cases hn : n ≤ 0
   · rw [call, dite_eq_left hn]; exact .oof
   replace H := H (by omega)
-  unfold findInst at hg
+  unfold findInst findK at hg
   obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
   have hmem := List.mem_of_find?_eq_some hq
   have hqp := List.find?_some hq

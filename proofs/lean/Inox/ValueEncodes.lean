@@ -114,7 +114,7 @@ theorem tyEnc_ex {N : Names} {t : Ty} (h : encTy N (erase t) = erase t ∨ noBag
 /-! ## What the checks of values give -/
 
 section
-variable {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry}
+variable {O : Oracle} {P : Program} {gt : List Inst} {L : List LambdaEntry}
 
 theorem all_checks_mem {t : Ty} : ∀ {xs : List Value}, all_check O P gt L t xs = true →
     ∀ x ∈ xs, value_checks O P gt L t x = true
@@ -210,14 +210,14 @@ abbrev entryCtx (O : Oracle) (tys : List TypeBinding) (ctx : List Param) : List 
 
 /-- The type that the check gives the body `b` of a closure, with its parameters `ps` and the captured
 values at the types of `c`. -/
-noncomputable abbrev bodyTy (O : Oracle) (P : Program) (gt : List Instance) (ps : List Param) (b : Expr)
+noncomputable abbrev bodyTy (O : Oracle) (P : Program) (gt : List Inst) (ps : List Param) (b : Expr)
     (tys : List TypeBinding) (c : List Param) : Option Ty :=
   type_of P gt (env_subst O tys) (append_params (zip_params (param_ids ps)
     (erase_all (subst_types (env_subst O tys) (param_types ps)))) c) b
 
 /-- A context `c` of the captured values with which `value_checks` accepts a pure closure of
 result type `u`: the closure has no type bindings, and the types of `c` name sorts of the program. -/
-def PureCtx (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (u : Ty)
+def PureCtx (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (u : Ty)
     (ps : List Param) (b : Expr) (tys : List TypeBinding) (vars : List Binding) (c : List Param) : Prop :=
   pure_expr (program_sorts P) b = true ∧ tys = [] ∧ declared_params (program_sorts P) c = true ∧
     ctx_bound c vars = true ∧ captured_typed O P gt L c [] vars = true ∧
@@ -225,7 +225,7 @@ def PureCtx (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntr
 
 /-- A context `c` of the captured values with which `value_checks` accepts a closure of result type
 `u` of an entry of `L`: that of the entry, in type bindings to types that name sorts of the program. -/
-def LamCtx (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (u : Ty)
+def LamCtx (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (u : Ty)
     (ps : List Param) (b : Expr) (tys : List TypeBinding) (vars : List Binding) (c : List Param) : Prop :=
   (∃ ctx, mem_lambda ps b ctx L = true ∧ c = entryCtx O tys ctx) ∧
     declared_params (program_sorts P) (env_subst O tys) = true ∧
@@ -235,7 +235,7 @@ def LamCtx (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry
 /-- What `closure_rel` asks of a pure closure that the check accepts, at types of elements `Te` of
 the closure's own. -/
 def PureEnc (O : Oracle) (N : Names) (S : Sig) (T0 : Nat → Ty) (K : EncCfg) (cs : List Constructor)
-    (ss : List ADTSort) (P : Program) (gt : List Instance) (L : List LambdaEntry) (u : Ty)
+    (ss : List ADTSort) (P : Program) (gt : List Inst) (L : List LambdaEntry) (u : Ty)
     (ps : List Param) (b : Expr) (tys : List TypeBinding) (vars : List Binding) : Prop :=
   ∀ c, PureCtx O P gt L u ps b tys vars c →
     gapFree N K (.Lambda ps b) = true ∧
@@ -250,7 +250,7 @@ bindings `tys`, give: for an entry `(ps, b, ctx)` at which the body has the type
 derivation of the lambda whose context gives the captured variables the kinds of their types in
 `entryCtx`, related type bindings, the typing of the arguments, and `QL`. -/
 def LamEnc (O : Oracle) (N : Names) (S : Sig) (T0 : Nat → Ty) (K : EncCfg) (P : Program)
-    (gt : List Instance) (L : List LambdaEntry)
+    (gt : List Inst) (L : List LambdaEntry)
     (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop)
     (ps : List Param) (b : Expr) (tys : List TypeBinding) : Prop :=
   ∀ ctx (ts : List Ty) (u : Ty), mem_lambda ps b ctx L = true →
@@ -274,7 +274,7 @@ inductive Ann (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig)
     (K : EncCfg) (fs : List FunDef) (cs : List Constructor)
     (ss : List ADTSort) (is' : List Interpretation) (eqv : FunctionEquality) (ft : FunctionTypes)
-    (gt : List Instance) (L : List LambdaEntry) (Q : Ty → Value → Prop)
+    (gt : List Inst) (L : List LambdaEntry) (Q : Ty → Value → Prop)
     (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop) :
     Ty → Value → Prop where
   | base (t : Ty) (v : Value) (h : base_value t v = true) :
@@ -326,7 +326,7 @@ and the relation of the whole give `Q` of the whole encoding. -/
 structure QHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (K : EncCfg)
     (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (is' : List Interpretation)
-    (eqv : FunctionEquality) (ft : FunctionTypes) (gt : List Instance) (L : List LambdaEntry)
+    (eqv : FunctionEquality) (ft : FunctionTypes) (gt : List Inst) (L : List LambdaEntry)
     (Q : Ty → Value → Prop)
     (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop) :
     Prop where
@@ -407,7 +407,7 @@ variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value →
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {Te : Nat → Ty → Prop} {K : EncCfg} {fs : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
-  {gt : List Instance} {L : List LambdaEntry} {Q : Ty → Value → Prop}
+  {gt : List Inst} {L : List LambdaEntry} {Q : Ty → Value → Prop}
   {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
 
 /-- A value of a scalar type that checks is valid, and relates to itself. -/
@@ -692,7 +692,7 @@ theorem admitted_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_ty
     (hkR : ∀ i v v', Rel O P N R E T0 S (S.elemKind i) v v' → R i v v')
     (hO : O.Sound) (hnc : ∀ i v v', R i v v' → contains_function v = false)
     (htp : ∀ a n, Rel O P N R E T0 S (K.tparam a) (.GenericV a n) (.GenericV a n))
-    {Q : List Instance → Ty → Value → Prop}
+    {Q : List Inst → Ty → Value → Prop}
     (hQ : ∀ gt, instances_ok (Pin fs cs ss is' eqv ft) gt gt = true →
       QHooks O P N R E T0 S K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL)
     {t : Ty} {v : Value} (hv : admitted O (Pin fs cs ss is' eqv ft) t v = true)

@@ -86,7 +86,7 @@ theorem uninterp_stuck {A : Asm} {O : Oracle} {Q : Program} {f : Id} {tps tps0 :
     fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) = .Stuck := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params body) := h
+  obtain ⟨_, _, h⟩ := h
   rw [fevalA, hvs]
   simp only []
   rw [dite_eq_right_of_eq_false (eq_false (by omega))]

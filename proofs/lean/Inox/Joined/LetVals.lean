@@ -29,7 +29,7 @@ variable {O : Oracle} {P : Program}
 /-- A type-checked expression that has a value in an environment has one of the same code in any
 environment of values of the same codes, whatever types the environments bind, and has none in both
 or in neither: the expression is the body of a closure without parameters. -/
-theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty × List Ty × Ty)}
+theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {Γ : List (Id × Ty)} {X : List Id} {e : Expr} {U : Ty}
     (hcl : lamClosedIn X [] e = true) (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U)
     {tys : List TypeBinding} {vs1 vs2 : List Binding} (hbd : CtxBound Γ vs1 (.Lambda [] e))
@@ -117,7 +117,7 @@ theorem letsFn_none {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {vs : 
 /-- The function values of a lambda with lets around it, in environments whose values have the same
 codes, are of its type and have the same code. -/
 theorem letsFn_code (hO : O.Sound) (hTW : O.TypingWF P)
-    {GT GT' : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hGT' : GTOk P GT')
+    {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hGT' : GTOk P GT')
     {Γ : List (Id × Ty)} {X : List Id} {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {U : Ty}
     (hcl : lamClosedIn X [] (Inox.Lowered.letsE ds (.Lambda ps b)) = true)
     (hT : tcE (pCs P) (pSs P) GT [] Γ (Inox.Lowered.letsE ds (.Lambda ps b)) = some U)

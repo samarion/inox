@@ -95,7 +95,7 @@ def rawFns (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
 end
 
 section
-variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
 
 /-- The predicate type checks at the Booleans in `Γ`. -/
 def predCheck (Γ : List (Id × Ty)) (p : Expr) : Bool :=

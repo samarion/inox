@@ -83,7 +83,7 @@ theorem clo_ev {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : 
   all_goals exact this.elim
 
 section
-variable (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
+variable (GT : List (Callee × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
   (Γ : List (Id × Ty)) {U : Ty} {ps : List Param} {b : Expr} (tys : List TypeBinding)
   (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
     (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U) (htag : TyAgree σ tys)
@@ -271,7 +271,7 @@ theorem envSame_of_codes {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
 /-- The closures of a lambda whose body type checks, capturing values of `TCV` from one
 environment and any values of the same codes from another, have one code: the query passes a
 function that it lifts the lambda to the codes of the captured values only. -/
-theorem capture_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem capture_code {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {σ Γ : List (Id × Ty)} {U T : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
@@ -287,7 +287,7 @@ theorem capture_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P 
 /-- The closure of a lambda in an environment that binds types, equivalent to that in the same
 environment without types, has the code of the closure over any values of the codes of its captured
 values: the lambda reads its types only through its instance (`EV`), whose body type checks. -/
-theorem lam_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem lam_code {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {U T : Ty} {ps : List Param} {b : Expr}
     (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) ++ Γ) b = some U)

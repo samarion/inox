@@ -55,7 +55,7 @@ theorem eval_bnd_UninterpretedCall (O : Oracle) (P : Program) (guarded : Bool) (
         | (Program.Program _ _ _ is _ _) =>
           (bnd (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) (fun i =>
             (match i with
-            | (Interpretation.Interpretation _ _ params body) =>
+            | (Interpretation.Interpretation _ _ params _ _ body) =>
               (bnd (bind_all params vs) (fun bs =>
                 (eval O P guarded (fuel - (1 : Int)) (Env.Env List.nil bs) body)))))))))) := by
   rw [eval]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))

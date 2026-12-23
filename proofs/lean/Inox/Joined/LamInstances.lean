@@ -18,7 +18,7 @@ namespace Inox.Joined
 open Inox.Semantics
 
 /-- `instances-ok`, with the type check of `tcE` and the comparisons of types of `ebeq`. -/
-def gtOkB : Program → List Instance → List Instance → Bool
+def gtOkB : Program → List Inst → List Inst → Bool
   | .Program fs cs ss _ _ _, gt, insts => insts.all fun
     | .Instance g tps ts u => match lookup_fun fs g with
       | .Ok (.FunDef _ tparams ids pts r body) =>
@@ -31,8 +31,8 @@ def gtOkB : Program → List Instance → List Instance → Bool
         | none => false
       | _ => false
 
-theorem instances_ok_of_gtOkB {P : Program} {gt : List Instance} :
-    ∀ {insts : List Instance}, gtOkB P gt insts = true → instances_ok P gt insts = true
+theorem instances_ok_of_gtOkB {P : Program} {gt : List Inst} :
+    ∀ {insts : List Inst}, gtOkB P gt insts = true → instances_ok P gt insts = true
   | [], _ => by simp [instances_ok]
   | .Instance g tps ts u :: rest, h => by
     obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
@@ -55,8 +55,8 @@ theorem instances_ok_of_gtOkB {P : Program} {gt : List Instance} :
     · cases h1
 
 /-- The instances of the functions that the body `b` of a lambda calls, if `gtOkB` accepts them. -/
-def lamGt (R : InputRead) (b : Expr) : List Instance :=
-  let gt := (gtOf R.funs R.ctors R.sorts b).map fun (g, tps, ts, u) => Instance.Instance g tps ts u
+def lamGt (R : InputRead) (b : Expr) : List Inst :=
+  let gt := (gtOf R.funs R.ctors R.sorts b).map fun (g, tps, ts, u) => Inst.Instance g tps ts u
   if gtOkB R.program gt gt then gt else []
 
 theorem lamGt_ok (R : InputRead) (b : Expr) : instances_ok R.program (lamGt R b) (lamGt R b) = true := by

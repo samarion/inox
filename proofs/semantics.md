@@ -289,7 +289,7 @@ invariant, a function of one argument, if it has one, and its equality, a
 function of two arguments, if it has one: the sort is then a quotient (Inox's `IsQuotient`),
 whose values are compared by their representations (see Equality). It also
 gives the uninterpreted functions of a model, one function of the arguments for
-each instantiation, and how functions are compared, which is a proposition:
+each instantiation, with the types of its parameters and of its result there, and how functions are compared, which is a proposition:
 under `NoFunctionEquality` (Inox's default) no two functions are equal, and
 under `ExtensionalEquality` they are equal when they agree on every input. Last, it
 says whether the values of function types are partial or total (see Types
@@ -309,7 +309,7 @@ terminate on their domains) it has a value on each of them.
   (Sort (id Id) (tparams (List Id)) (invariant (Option Id)) (equality (Option Id))))
 
 (datatype Interpretation
-  (Interpretation (id Id) (tps (List Type)) (params (List Id)) (body Expr)))
+  (Interpretation (id Id) (tps (List Type)) (params (List Id)) (ptypes (List Type)) (result Type) (body Expr)))
 
 (datatype FunctionEquality
   (NoFunctionEquality)
@@ -1942,7 +1942,8 @@ operand. Equality doesn't look at them.
 
 A bag maps each element to its multiplicity, and leaves out the elements of
 multiplicity zero or less. Building a bag keeps the last multiplicity given
-for an element. The union adds multiplicities, the intersection takes the
+for an element: setting the multiplicity of an element drops every entry equal
+to it, as Inox does, so that the entries stay distinct whatever the equality. The union adds multiplicities, the intersection takes the
 smaller one, and the difference subtracts them.
 
 ```inox-sem
@@ -1959,7 +1960,7 @@ smaller one, and the difference subtracts them.
     ((Cons (BagEntry x n) rest)
       (let! ((same (value-eq P fuel x v)))
         (if same
-          (Ok rest)
+          (bag-remove P fuel rest v)
           (let! ((ys (bag-remove P fuel rest v)))
             (Ok (Cons (BagEntry x n) ys))))))))
 
@@ -2066,7 +2067,8 @@ smaller one, and the difference subtracts them.
 ```
 
 A map gives each key its value, or the default value. Building a map keeps
-the last value given for a key, and evaluates the pairs before the default.
+the last value given for a key: setting the value of a key drops every entry
+of a key equal to it, as Inox does. Building a map evaluates the pairs before the default.
 `MapMerge` takes the keys of the set `mask` from the first map, and the
 others, and the default, from the second. Two maps are equal when their
 defaults are, and they give each key of either the same value. That
@@ -2087,7 +2089,7 @@ order in which a map lists its entries doesn't change the result.
     ((Cons (MapEntry x v) rest)
       (let! ((same (value-eq P fuel x k)))
         (if same
-          (Ok rest)
+          (map-remove P fuel rest k)
           (let! ((ys (map-remove P fuel rest k)))
             (Ok (Cons (MapEntry x v) ys))))))))
 
@@ -2257,7 +2259,7 @@ model rather than by the program.
     ((Nil) (Stuck))
     ((Cons i rest)
       (match i
-        ((Interpretation g us _ _)
+        ((Interpretation g us _ _ _ _)
           (if (and (= f g) (= tps us)) (Ok i) (lookup-interpretation rest f tps)))))))
 
 (case eval (UninterpretedCall f tps args)
@@ -2268,7 +2270,7 @@ model rather than by the program.
         ((Program _ _ _ is _ _)
           (let! ((i (lookup-interpretation is f (erase-all (resolve-all (env-types env) tps)))))
             (match i
-              ((Interpretation _ _ params body)
+              ((Interpretation _ _ params _ _ body)
                 (let! ((bs (bind-all params vs)))
                   (eval P guarded (- fuel 1) (Env (Nil) bs) body))))))))))
 ```
@@ -2832,7 +2834,16 @@ the declared types of the function's parameters and result, with its type
 parameters standing for the instance's type arguments, and the body of each
 type checks at its result type, in the context of its parameter types, and
 the type arguments of each are types of the program's sorts (`instances-ok`). An instance is thus determined by the function and its type
-arguments, so that consistent instances of different values agree. A type parameter of the closure's environment stands for the
+arguments, so that consistent instances of different values agree.
+The check takes the uninterpreted functions likewise, as instances of another
+kind (`Interp`): an uninterpreted function at type arguments, with the types of
+its parameters and of its result. A call of an uninterpreted function type
+checks at such an instance as a call of a function does, and the instance is
+consistent when the program has an interpretation at these type arguments,
+the one that evaluation calls, whose types are those of the instance, and its
+body type checks at the result type, in the context of its parameter types and
+of no type parameters, as evaluation binds only its parameters. An instance of
+an uninterpreted function is thus determined by it and its type arguments too. A type parameter of the closure's environment stands for the
 type it is bound to (`subst-type`, which also erases the type, as the check never
 looks inside refinements and dependent types: a type parameter in the base of a
 refinement stands for its type as well).
@@ -3357,18 +3368,28 @@ through one variable is admissible where the other is.
 (define (comparing (cs (List Constructor)) (ss (List Sort)) (k Type) (t Type)) (Option Type)
   (if (comparable-type (comparable-sorts cs ss) k) (Some t) (None)))
 
-(datatype Instance
-  (Instance (id Id) (tps (List Type)) (params (List Type)) (result Type)))
+(datatype Inst
+  (Instance (id Id) (tps (List Type)) (params (List Type)) (result Type))
+  (Interp (id Id) (tps (List Type)) (params (List Type)) (result Type)))
 
-(define (find-instance (gt (List Instance)) (g Id) (tps (List Type))) (Option Instance)
+(define (find-instance (gt (List Inst)) (g Id) (tps (List Type))) (Option Inst)
   (match gt
     ((Nil) (None))
     ((Cons i rest)
       (match i
-        ((Instance h us _ _) (if (and (= h g) (= (erase-all us) tps)) (Some i) (find-instance rest g tps)))))))
+        ((Instance h us _ _) (if (and (= h g) (= (erase-all us) tps)) (Some i) (find-instance rest g tps)))
+        ((Interp _ _ _ _) (find-instance rest g tps))))))
+
+(define (find-interp (gt (List Inst)) (f Id) (tps (List Type))) (Option Inst)
+  (match gt
+    ((Nil) (None))
+    ((Cons i rest)
+      (match i
+        ((Instance _ _ _ _) (find-interp rest f tps))
+        ((Interp h us _ _) (if (and (= h f) (= (erase-all us) tps)) (Some i) (find-interp rest f tps)))))))
 
 ;; the sort `s` has no invariant, or one with an instance at `tps` from the sort to Booleans
-(define (invariant-ok (ss (List Sort)) (gt (List Instance)) (s Id) (tps (List Type))) Bool
+(define (invariant-ok (ss (List Sort)) (gt (List Inst)) (s Id) (tps (List Type))) Bool
   (match (lookup-sort ss s)
     ((Ok (Sort _ _ inv _))
       (match inv
@@ -3377,12 +3398,12 @@ through one variable is admissible where the other is.
           (match (find-instance gt f tps)
             ((Some (Instance _ _ ts r))
               (and (= (erase r) (BooleanType)) (= (erase-all ts) (Cons (ADTType s tps) (Nil)))))
-            ((None) false)))))
+            (_ false)))))
     (_ false)))
 
 ;; the custom equality of the sort `s`, if any, has an instance at `tps` that compares two
 ;; lists of fields of the types `fs`: value-eq calls it on the fields of the values it compares
-(define (equality-ok (ss (List Sort)) (gt (List Instance)) (s Id) (tps (List Type)) (fs (List Type))) Bool
+(define (equality-ok (ss (List Sort)) (gt (List Inst)) (s Id) (tps (List Type)) (fs (List Type))) Bool
   (match (lookup-sort ss s)
     ((Ok (Sort _ _ _ eq))
       (match eq
@@ -3392,7 +3413,7 @@ through one variable is admissible where the other is.
             ((Some (Instance _ _ ts r))
               (and (= (erase r) (BooleanType))
                 (= (erase-all ts) (append-types (erase-all fs) (erase-all fs)))))
-            ((None) false)))))
+            (_ false)))))
     (_ false)))
 
 (define (is-error (e Expr)) Bool
@@ -3437,7 +3458,7 @@ through one variable is admissible where the other is.
 (define (bag-elem-type (P Program) (t Type)) Bool
   (match P ((Program _ cs ss _ _ _) (eq-type ss (eq-sorts cs ss true) true t))))
 
-(define (type-of (P Program) (gt (List Instance)) (sub (List Param)) (ctx (List Param)) (e Expr)) (Option Type)
+(define (type-of (P Program) (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (e Expr)) (Option Type)
   (match P
     ((Program _ cs ss _ _ _)
       (match e
@@ -3635,7 +3656,14 @@ through one variable is admissible where the other is.
               (match (type-of-list P gt sub ctx args)
                 ((Some ats) (if (= ats (erase-all ts)) (Some (erase u)) (None)))
                 ((None) (None))))
-            ((None) (None))))
+            (_ (None))))
+        ((UninterpretedCall f tps args)
+          (match (find-interp gt f (erase-all (subst-types sub tps)))
+            ((Some (Interp _ _ ts u))
+              (match (type-of-list P gt sub ctx args)
+                ((Some ats) (if (= ats (erase-all ts)) (Some (erase u)) (None)))
+                ((None) (None))))
+            (_ (None))))
         ((FiniteSet es base)
           (let ((t (erase (subst-type sub base))))
             (match (type-of-list P gt sub ctx es)
@@ -3755,7 +3783,7 @@ through one variable is admissible where the other is.
         (_ (None))))
     (_ (None))))
 
-(define (type-of-list (P Program) (gt (List Instance)) (sub (List Param)) (ctx (List Param)) (es (List Expr))) (Option (List Type))
+(define (type-of-list (P Program) (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (es (List Expr))) (Option (List Type))
   (match es
     ((Nil) (Some (Nil)))
     ((Cons e rest)
@@ -3767,7 +3795,7 @@ through one variable is admissible where the other is.
         ((None) (None))))))
 
 ;; the pairs `es` have keys of the type `k` and values of the type `v`
-(define (type-of-pairs (P Program) (gt (List Instance)) (sub (List Param)) (ctx (List Param)) (k Type) (v Type) (es (List ExprPair))) Bool
+(define (type-of-pairs (P Program) (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (k Type) (v Type) (es (List ExprPair))) Bool
   (match es
     ((Nil) true)
     ((Cons (ExprPair a b) rest)
@@ -3775,8 +3803,9 @@ through one variable is admissible where the other is.
         (type-of-pairs P gt sub ctx k v rest)))))
 
 ;; the instances of `gt` are of functions of the program, at their declared types, and their
-;; bodies type check at their result types
-(define (instances-ok (P Program) (gt (List Instance)) (insts (List Instance))) Bool
+;; bodies type check at their result types; those of uninterpreted functions are at the types of
+;; their interpretations, whose bodies type check at their result types
+(define (instances-ok (P Program) (gt (List Inst)) (insts (List Inst))) Bool
   (match insts
     ((Nil) true)
     ((Cons (Instance g tps ts u) rest)
@@ -3792,6 +3821,19 @@ through one variable is admissible where the other is.
                         (= (erase u) (erase (subst-type sub r)))))
                     (is-type (erase u) (type-of P gt sub (zip-params ids ts) body)))))
               (_ false))))
+        (instances-ok P gt rest)))
+    ((Cons (Interp f tps ts u) rest)
+      (and
+        (and (declared-types (program-sorts P) tps)
+          (match P
+            ((Program _ _ _ is _ _)
+              (match (lookup-interpretation is f (erase-all tps))
+                ((Ok (Interpretation _ _ params pts r body))
+                  (and
+                    (and (ids-fit-exactly params ts)
+                      (and (= (erase-all ts) (erase-all pts)) (= (erase u) (erase r))))
+                    (is-type (erase u) (type-of P gt (Nil) (zip-params params ts) body))))
+                (_ false)))))
         (instances-ok P gt rest)))))
 
 (define (ids-fit-exactly (xs (List Id)) (ts (List Type))) Bool
@@ -4101,7 +4143,7 @@ through one variable is admissible where the other is.
 (define (no-type-bindings (tys (List TypeBinding))) Bool
   (match tys ((Nil) true) (_ false)))
 
-(define (value-checks (P Program) (gt (List Instance)) (L (List LambdaEntry)) (t Type) (v Value)) Bool
+(define (value-checks (P Program) (gt (List Inst)) (L (List LambdaEntry)) (t Type) (v Value)) Bool
   (match t
     ((TupleType ts) (match v ((TupleV xs) (values-check P gt L ts xs)) (_ false)))
     ((ADTType s tps)
@@ -4173,7 +4215,7 @@ through one variable is admissible where the other is.
         (_ false)))
     (_ (and (base-value t v) (value-in-range v)))))
 
-(define (values-check (P Program) (gt (List Instance)) (L (List LambdaEntry)) (ts (List Type)) (vs (List Value))) Bool
+(define (values-check (P Program) (gt (List Inst)) (L (List LambdaEntry)) (ts (List Type)) (vs (List Value))) Bool
   (match ts
     ((Nil) (match vs ((Nil) true) (_ false)))
     ((Cons t rest)
@@ -4181,17 +4223,17 @@ through one variable is admissible where the other is.
         ((Nil) false)
         ((Cons v more) (and (value-checks P gt L t v) (values-check P gt L rest more)))))))
 
-(define (all-check (P Program) (gt (List Instance)) (L (List LambdaEntry)) (t Type) (vs (List Value))) Bool
+(define (all-check (P Program) (gt (List Inst)) (L (List LambdaEntry)) (t Type) (vs (List Value))) Bool
   (match vs
     ((Nil) true)
     ((Cons v rest) (and (value-checks P gt L t v) (all-check P gt L t rest)))))
 
-(define (bag-check (P Program) (gt (List Instance)) (L (List LambdaEntry)) (t Type) (xs (List BagEntry))) Bool
+(define (bag-check (P Program) (gt (List Inst)) (L (List LambdaEntry)) (t Type) (xs (List BagEntry))) Bool
   (match xs
     ((Nil) true)
     ((Cons (BagEntry v n) rest) (and (and (< 0 n) (value-checks P gt L t v)) (bag-check P gt L t rest)))))
 
-(define (map-check (P Program) (gt (List Instance)) (L (List LambdaEntry)) (k Type) (w Type) (xs (List MapEntry))) Bool
+(define (map-check (P Program) (gt (List Inst)) (L (List LambdaEntry)) (k Type) (w Type) (xs (List MapEntry))) Bool
   (match xs
     ((Nil) true)
     ((Cons (MapEntry a b) rest)
@@ -4199,7 +4241,7 @@ through one variable is admissible where the other is.
 
 ;; each captured value that `ctx` gives a type checks at the erasure of that type: the values
 ;; that `lookup-var` finds, those of the variables not in `seen`
-(define (captured-typed (P Program) (gt (List Instance)) (L (List LambdaEntry)) (ctx (List Param)) (seen (List Id)) (bs (List Binding))) Bool
+(define (captured-typed (P Program) (gt (List Inst)) (L (List LambdaEntry)) (ctx (List Param)) (seen (List Id)) (bs (List Binding))) Bool
   (match bs
     ((Nil) true)
     ((Cons (Binding x v) rest)
@@ -4214,7 +4256,7 @@ through one variable is admissible where the other is.
 ;; a value equivalent to `v` checks at the erasure of `t`, under instances whose bodies type check,
 ;; with the closures of the lambdas `L` whatever their bodies
 (define (admissible (P Program) (L (List LambdaEntry)) (t Type) (v Value)) Bool
-  (exists ((w Value) (gt (List Instance)))
+  (exists ((w Value) (gt (List Inst)))
     (and (equiv-value v w) (and (instances-ok P gt gt) (value-checks P gt L (erase t) w)))))
 ```
 

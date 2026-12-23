@@ -33,7 +33,7 @@ theorem Sim.bool_or {R : Value → Value → Prop} {v w : Value} (h : R v w) (b 
 
 section
 variable (hO : EvalOk O P) {n : Int} (H : 0 < n → SimH O P S (n - 1))
-variable {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+variable {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
 variable {tys : List TypeBinding} {vs vs' : List Binding}
 include hO
 

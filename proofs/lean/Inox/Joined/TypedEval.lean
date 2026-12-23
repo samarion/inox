@@ -553,7 +553,7 @@ theorem mem_pairs {es : List ExprPair} {k c a : Expr} (hm : ExprPair.ExprPair k 
 
 /-- The evaluation of `e` in the context `Γ` may give closures of the lambda of parameters `ps` and
 body `b`, in the context `Δ`. -/
-inductive LamIn (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) :
+inductive LamIn (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) :
     List (Id × Ty) → Expr → List (Id × Ty) → List Param → Expr → Prop where
   | lam {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} : LamIn P GT σ Γ (.Lambda ps b) Γ ps b
   | kid {Γ Δ : List (Id × Ty)} {e a : Expr} {ps : List Param} {b : Expr} (ha : a ∈ valKids e)
@@ -567,7 +567,7 @@ inductive LamIn (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (σ :
 /-- The semantics admits the closures that the evaluation of `e` makes itself, in environments of
 the context `Γ` and the type environments of `σ`, where they capture values of type-checked
 closures. -/
-def LamsOk (A : Ask) (P : Program) (GT : List (Id × List Ty × List Ty × Ty))
+def LamsOk (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (e : Expr) : Prop :=
   ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → ∀ U, tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U →
@@ -580,7 +580,7 @@ def LamsOk (A : Ask) (P : Program) (GT : List (Id × List Ty × List Ty × Ty))
 admits, applied to values of the types of their parameters, and in those of the functions of the
 program. -/
 class EvalAdmits (A : Ask) (P : Program) : Prop where
-  apply : ∀ {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
+  apply : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
     {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty}, GTOk P GT →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U →
@@ -590,7 +590,7 @@ class EvalAdmits (A : Ask) (P : Program) : Prop where
       (.ClosureV ps b (.Env tys vs)) →
     LamsOk A P GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b
-  call : ∀ {GT : List (Id × List Ty × List Ty × Ty)}, GTOk P GT → ∀ q ∈ GT,
+  call : ∀ {GT : List (Callee × List Ty × List Ty × Ty)}, GTOk P GT → ∀ q ∈ GT,
     ∀ nm tparams ids pts r body,
       lookup_fun (progFuns P) q.1 = .Ok (.FunDef nm tparams ids pts r body) →
         LamsOk A P GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body
@@ -603,7 +603,7 @@ def TcvHA (A : Ask) (O : Oracle) (P : Program) (n : Int) : Prop :=
     CtxBound Γ vs e → TyAgree σ tys → ∀ v, eval O P true n (.Env tys vs) e = .Ok v →
     TCVA A P (erase T) v
 
-theorem LamsOk.kid {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e a : Expr}
+theorem LamsOk.kid {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e a : Expr}
     (h : LamsOk A P GT σ Γ e) (ha : a ∈ valKids e) : LamsOk A P GT σ Γ a :=
   fun Δ ps b hm => h Δ ps b (.kid ha hm)
 
@@ -632,13 +632,13 @@ theorem tcva_apply {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.Function
       all_goals cases hr
 
 /-- A call of an instance of `GT` on values of type-checked closures has such values. -/
-theorem tcva_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+theorem tcva_call {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs : List Value}
     (hx : TCVLA A P (erase_all Ts) xs)
     (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv))
     {r : Value} (hr : call O P true n g tps0 tenv xs = .Ok r) : TCVA A P (erase U) r := by
-  unfold findInst at hg
+  unfold findInst findK at hg
   obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
   have hmem := List.mem_of_find?_eq_some hq
   have hqp := List.find?_some hq
@@ -675,7 +675,7 @@ theorem tcva_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
 
 end
 
-theorem tcv_list {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {env : Env}
+theorem tcv_list {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {env : Env}
     {n : Int} : ∀ {es : List Expr} {Ts : List Ty}, tcL (pCs P) (pSs P) GT σ Γ es = some Ts →
     (∀ a ∈ es, ∀ T, tcE (pCs P) (pSs P) GT σ Γ a = some T → ∀ v, eval O P true n env a = .Ok v →
       TCVA A P (erase T) v) →
@@ -700,7 +700,7 @@ theorem tcv_list {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id 
       all_goals cases hv
     · cases h
 
-theorem tcv_bag_entries [CollsOk A O P] {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem tcv_bag_entries [CollsOk A O P] {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     {env : Env} {n : Int} {T t : Ty} : ∀ {es : List ExprPair} {acc ys : List BagEntry},
     eval_bag_entries O P true n env acc es = .Ok ys →
     (∀ x k, BagEntry.BagEntry x k ∈ acc → TCVA A P (erase T) x) →
@@ -727,7 +727,7 @@ theorem tcv_bag_entries [CollsOk A O P] {GT : List (Id × List Ty × List Ty × 
       all_goals cases hv
     all_goals cases hv
 
-theorem tcv_map_entries [CollsOk A O P] {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem tcv_map_entries [CollsOk A O P] {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     {env : Env} {n : Int} {K V kt vt : Ty} {d : Value} : ∀ {es : List ExprPair} {acc ys : List MapEntry},
     eval_map_entries O P true n env acc es = .Ok ys →
     (∀ k w, MapEntry.MapEntry k w ∈ acc → TCVA A P (erase K) k ∧ TCVA A P (erase V) w) →
@@ -765,7 +765,7 @@ theorem tcv_prop {Γ : List (Id × Ty)} {vs : List Binding} (h : CtxVA A P Γ vs
 
 section
 variable [EvalAdmits A P] [CollsOk A O P] (hO : O.SoundRest) (hM : CallMono O P) {n : Int} (hpred : 0 < n → TcvHA A O P (n - 1))
-  {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+  {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
 include hO hM hpred hGT
 
 theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
@@ -1368,7 +1368,7 @@ theorem ResAll.mono {O : Oracle} {P : Program} {f : Value} {xs : List Value}
 /-- `tcva_eval`, with any answers. -/
 theorem eval_with_tcva [EvalAdmits A P] (hO : O.Sound) (qa : Question → Bool)
     [CollsOk A (O.withAnswers qa) P]
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) (hL : LamsOk A P GT σ Γ e)
     {tys : List TypeBinding} {vs : List Binding} (hE : CtxVA A P Γ vs) (hB : CtxBound Γ vs e)
     (hag : TyAgree σ tys) {n : Int} {v : Value}
@@ -1380,7 +1380,7 @@ theorem eval_with_tcva [EvalAdmits A P] (hO : O.Sound) (qa : Question → Bool)
 /-! ## Without what is asked beyond the types -/
 
 /-- Nothing is asked of the closures that evaluation makes. -/
-theorem lamsOk_none {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr} :
+theorem lamsOk_none {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr} :
     LamsOk (.none O) P GT σ Γ e := fun _ _ _ _ _ _ _ _ _ _ _ => trivial
 
 instance : EvalAdmits (.none O) P where
@@ -1420,7 +1420,7 @@ theorem tcv_eval (hO : O.SoundRest) (hM : CallMono O P) (n : Int) : TcvH O P n :
 
 /-- `eval_with_tcva`, of `TCV`. -/
 theorem eval_with_tcv (hO : O.Sound) (qa : Question → Bool)
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) {tys : List TypeBinding}
     {vs : List Binding} (hE : CtxV O P Γ vs) (hB : CtxBound Γ vs e)
     (hag : TyAgree σ tys) {n : Int} {v : Value}

@@ -194,7 +194,7 @@ theorem lookup_capKinds {K : EncCfg} {ctx : List Param} {c : Id → Bool} {x : I
 section Main
 variable {N : Names} {S : Sig} {Te : Nat → Ty → Prop} {K : EncCfg} {fs : List FunDef}
   {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality}
-  {ft : FunctionTypes} {gt : List Instance} {sub : List Param}
+  {ft : FunctionTypes} {gt : List Inst} {sub : List Param}
 
 /-- The types of the subexpressions that `anyE` reads, of an expression without gaps, don't
 mention the datatype of the encoder. -/
@@ -218,7 +218,7 @@ macro "ihl" a:term:max h:term:max : term => `(IHL $a (by simp at hs; omega) _ $h
 /-- The kind of a scalar type. -/
 macro "sck" h:term:max : term => `(scalar_kind _ $h)
 
-theorem type_of_list_length {P : Program} {gt : List Instance} {sub ctx : List Param} :
+theorem type_of_list_length {P : Program} {gt : List Inst} {sub ctx : List Param} :
     ∀ {es : List Expr} {ts : List Ty}, type_of_list P gt sub ctx es = some ts → ts.length = es.length
   | [], ts, h => by simp [type_of_list] at h; subst h; rfl
   | e :: es, ts, h => by
@@ -240,7 +240,7 @@ theorem kindsOf_same {K : EncCfg} {t : Ty} : ∀ {ts : List Ty}, all_same_type t
     obtain ⟨rfl, h⟩ := h
     simp [kindsOf, kindsOf_same h, List.replicate_succ]
 
-theorem pairs_mem {P : Program} {gt : List Instance} {sub ctx : List Param} {k v : Ty} {a b : Expr} :
+theorem pairs_mem {P : Program} {gt : List Inst} {sub ctx : List Param} {k v : Ty} {a b : Expr} :
     ∀ {es : List ExprPair}, type_of_pairs P gt sub ctx k v es = true → ExprPair.ExprPair a b ∈ es →
       is_type k (type_of P gt sub ctx a) = true ∧ is_type v (type_of P gt sub ctx b) = true
   | [], _, hm => by simp at hm
@@ -262,7 +262,7 @@ theorem anyPairs_mem {p : Expr → Bool} {q : Ty → Bool} {a b : Expr} :
     · exact ⟨h.1.1, h.1.2⟩
     · exact anyPairs_mem h.2 hm
 
-theorem bagsOkP_mem {K : EncCfg} {P : Program} {gt : List Instance} {sub ctx : List Param}
+theorem bagsOkP_mem {K : EncCfg} {P : Program} {gt : List Inst} {sub ctx : List Param}
     {a b : Expr} : ∀ {es : List ExprPair}, bagsOkP K P gt sub ctx es = true → ExprPair.ExprPair a b ∈ es →
       bagsOk K P gt sub ctx a = true ∧ bagsOk K P gt sub ctx b = true
   | [], _, hm => by simp at hm

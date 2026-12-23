@@ -356,15 +356,18 @@ the merges of maps (`CSig.mergeAt`), with the parameters of the encoder's functi
 def mergeInterps (S : CSig) (R : InputRead) : List Interpretation :=
   match S.merge with
   | some (f, g) => match lookup_fun R.funs f with
-    | .Ok (.FunDef _ _ [x, y, z] _ _ _) => S.mergeAt.map fun tps =>
-      .Interpretation g tps [x, y, z] (.MapMerge (.Variable x) (.Variable y) (.Variable z))
+    | .Ok (.FunDef _ tparams [x, y, z] pts r _) => S.mergeAt.map fun tps =>
+      .Interpretation g tps [x, y, z] (pts.map (Inox.Local.tsubst fun a => (tparams.zip tps).lookup a))
+        (Inox.Local.tsubst (fun a => (tparams.zip tps).lookup a) r)
+        (.MapMerge (.Variable x) (.Variable y) (.Variable z))
     | _ => []
   | none => []
 
-theorem lookup_mergeInterps (g : Id) (ps : List Id) (b : Expr) {tps : List Ty} :
+theorem lookup_mergeInterps (g : Id) (ps : List Id) (pts : List Ty → List Ty) (r : List Ty → Ty)
+    (b : Expr) {tps : List Ty} :
     ∀ {L : List (List Ty)}, L.any (tysEq tps) = true →
-      lookup_interpretation (L.map fun us => .Interpretation g us ps b) g tps =
-        .Ok (.Interpretation g tps ps b)
+      lookup_interpretation (L.map fun us => .Interpretation g us ps (pts us) (r us) b) g tps =
+        .Ok (.Interpretation g tps ps (pts tps) (r tps) b)
   | [], h => by simp at h
   | us :: L, h => by
     simp only [List.map_cons, lookup_interpretation]
@@ -372,7 +375,7 @@ theorem lookup_mergeInterps (g : Id) (ps : List Id) (b : Expr) {tps : List Ty} :
     · subst e; simp
     · rw [dite_eq_right_of_eq_false (by simp [e])]
       simp only [List.any_cons, Bool.or_eq_true] at h
-      exact lookup_mergeInterps g ps b (h.resolve_left fun h' => e (tysEq_eq h'))
+      exact lookup_mergeInterps g ps pts r b (h.resolve_left fun h' => e (tysEq_eq h'))
 
 /-- Where `mergeCheck` holds, the program of `R` with the interpretations `mergeInterps` has the
 encoder's function of merges, and interprets its uninterpreted function as the merge at the type
@@ -390,9 +393,8 @@ theorem mergeIn_of {S : CSig} {R : InputRead} (h : mergeCheck S R = true) (T0 : 
     obtain ⟨⟨⟨⟨hAB, hxy⟩, hxz⟩, hyz⟩, hf⟩ := h
     refine ⟨A, B, x, y, z, x, y, z, hAB, hxy, hxz, hyz, hxy, hxz, hyz,
       funIn_sound (R := { R with interps := mergeInterps S R }) hf, fun tps htps => ?_⟩
-    show lookup_interpretation (mergeInterps S R) g tps = _
     simp only [mergeInterps, hS, hl]
-    exact lookup_mergeInterps g _ _ htps
+    exact ⟨_, _, lookup_mergeInterps g _ _ _ _ htps⟩
   · cases h
 
 /-- Both programs define the signature of the coverage `C` as the encoding theorem assumes: the

@@ -73,7 +73,7 @@ end
 the type of their elements is that of the elements of the index that `K_of C` gives them. -/
 theorem bagHook_of (hel : elemsOk C.plain = true) {O : Oracle} {fs : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality}
-    {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
+    {ft : FunctionTypes} {gt : List Inst} {L : List LambdaEntry}
     (hgen : EqSorts C ss (eq_sorts cs ss true)) {u t : Ty} {xs : List BagEntry}
     (hn : noBag C.names u = true)
     (hc : value_checks O (.Program fs cs ss is' eqv ft) gt L (.BagType u) (.BagV t xs) = true) :
@@ -95,7 +95,7 @@ and without propositions, where the fields of the constructors are such types, t
 theorem annHooks_of (hel : elemsOk C.plain = true) {O : Oracle} {P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {S : Sig}
     {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation}
-    {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
+    {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst} {L : List LambdaEntry}
     {Q : Ty → Value → Prop}
     {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
     (hgen : EqSorts C ss (eq_sorts cs ss true))
@@ -132,7 +132,7 @@ theorem fitCheck_eqSorts {R0 : InputRead} (hf : fitCheck C R0 = true) :
 closures: the types of elements of `sigOf C` relate the empty bindings to themselves, the
 configuration fits the program, and the arguments of compared functions are of `ArgTy`. -/
 theorem closureFit_nil {R0 : InputRead} (hel : elemsOk C.plain = true)
-    (hf : fitCheck C R0 = true) {gt : List Instance} (hgt : instances_ok R0.program gt gt = true)
+    (hf : fitCheck C R0 = true) {gt : List Inst} (hgt : instances_ok R0.program gt gt = true)
     {O : Oracle} (hO : O.Sound) :
     ∃ Te : Nat → Ty → Prop, TysAt O C.names Te (elemsAt C) [] (encTBs C.names []) ∧
       Fit C.names (sigOf C) Te (K_of C) R0.ctors R0.sorts gt (env_subst O []) ∧

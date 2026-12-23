@@ -156,7 +156,7 @@ def Evals (O : Oracle) (P : Program) (E : List Binding) (p : Expr) : Prop :=
   ∃ n, eval O P true n (.Env [] E) p = .Ok (.BoolV true)
 
 /-- A predicate that type checks evaluates to `true` in all environments of a class or in none. -/
-theorem evals_cenv (hO : Runs O P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem evals_cenv (hO : Runs O P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {p : Expr} (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType)
     {E1 E2 : List Binding} (h : CEnv O P Γ E1 E2) : Evals O P E1 p ↔ Evals O P E2 p := by
   have tr : ∀ {l : Leaf}, LeafOk (· = O) P l → ∀ {E1 E2 : List Binding}, TEnvq (· = O) P l Γ E1 E2 →

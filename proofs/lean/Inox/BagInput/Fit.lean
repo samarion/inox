@@ -779,7 +779,7 @@ theorem lookup_fun_some : ∀ {fs : List FunDef} {f : Id} {fd : FunDef}, lookup_
     · obtain ⟨hm, hk⟩ := lookup_fun_some h
       exact ⟨List.mem_cons_of_mem _ hm, hk⟩
 
-theorem find_instance_some : ∀ {gt : List Instance} {g : Id} {tps : List Ty} {i : Instance},
+theorem find_instance_some : ∀ {gt : List Inst} {g : Id} {tps : List Ty} {i : Inst},
     find_instance gt g tps = some i → i ∈ gt ∧ ∃ us ts u, i = .Instance g us ts u
   | [], _, _, _, h => by simp [find_instance] at h
   | .Instance h us ts u :: gt, g, tps, i, hf => by
@@ -789,7 +789,7 @@ theorem find_instance_some : ∀ {gt : List Instance} {g : Id} {tps : List Ty} {
     · obtain ⟨hm, hk⟩ := find_instance_some hf
       exact ⟨List.mem_cons_of_mem _ hm, hk⟩
 
-theorem instances_ok_of_mem {P : Program} {gt : List Instance} : ∀ {insts : List Instance},
+theorem instances_ok_of_mem {P : Program} {gt : List Inst} : ∀ {insts : List Inst},
     instances_ok P gt insts = true → ∀ i ∈ insts, instances_ok P gt [i] = true
   | [], _, _, hi => by cases hi
   | i :: rest, h, j, hj => by
@@ -1089,7 +1089,7 @@ theorem paramTysOk_all {S : CSig} : ∀ {ts : List Ty}, ts.all (paramTyOk S) = t
 /-- `Fit` holds of `K_of C` and `sigOf C` for the closures without type bindings, where the
 checks hold. -/
 theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
-    {gt : List Instance} (hgt : instances_ok R0.program gt gt = true) :
+    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitCheck, Bool.and_eq_true, List.all_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨htot, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hfun⟩, hek⟩, -⟩, -⟩ := hf

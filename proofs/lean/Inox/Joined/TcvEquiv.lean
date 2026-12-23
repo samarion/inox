@@ -22,7 +22,7 @@ open Inox.Semantics
 open Inox.Equivalent (EV EVs EB EM eqv_symm eqv_trans captures_iff lookup_eq lk scalar)
 open Inox.QEquiv (CRel SubPair subPair_env type_of_pair_all cv_expr ctx_vars_pair)
 
-variable {A : Ask} {O : Oracle} {P : Program} {gt : List Instance}
+variable {A : Ask} {O : Oracle} {P : Program} {gt : List Inst}
 
 /-! ## Instances of functions -/
 
@@ -36,7 +36,7 @@ theorem ids_fit_exactly_iff : ∀ (xs : List Id) (ts : List Ty),
     simp [ids_fit_exactly_iff xs ts h]
 
 /-- Instances that `semantics.md` accepts are instances whose bodies `tcE` accepts. -/
-theorem gtOk_of_instances_ok {P : Program} {gt : List Instance} (h : instances_ok P gt gt = true) :
+theorem gtOk_of_instances_ok {P : Program} {gt : List Inst} (h : instances_ok P gt gt = true) :
     GTOk P (instL gt) := by
   intro q hq
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hq
@@ -59,18 +59,18 @@ theorem gtOk_of_instances_ok {P : Program} {gt : List Instance} (h : instances_o
     exact this
 
 /-- `semantics.md` accepts the instances `gt`. -/
-def GoodInsts (P : Program) (gt : List Instance) : Prop := instances_ok P gt gt = true
+def GoodInsts (P : Program) (gt : List Inst) : Prop := instances_ok P gt gt = true
 
 theorem goodInsts_nil : GoodInsts P [] := by simp [GoodInsts, instances_ok]
 
 /-- Two lists of instances have one that agrees with both. -/
-theorem GoodInsts.merge {gt1 gt2 : List Instance} (h1 : GoodInsts P gt1) (h2 : GoodInsts P gt2) :
+theorem GoodInsts.merge {gt1 gt2 : List Inst} (h1 : GoodInsts P gt1) (h2 : GoodInsts P gt2) :
     ∃ gt, GoodInsts P gt ∧ InstAgree (instL gt1) (instL gt) ∧ InstAgree (instL gt2) (instL gt) :=
   ⟨gt1 ++ gt2, instances_ok_append h1 h2 (funsOk_of_ok h1),
     by rw [instL_append]; exact instAgree_append _ _, instAgree_shadow h1 h2 (funsOk_of_ok h1)⟩
 
 /-- Instances as tuples are those of a list of instances of the semantics. -/
-theorem instL_surj (GT : List (Id × List Ty × List Ty × Ty)) :
+theorem instL_surj (GT : List (Callee × List Ty × List Ty × Ty)) :
     instL (GT.map fun q => .Instance q.1 q.2.1 q.2.2.1 q.2.2.2) = GT := by
   simp [instL, Function.comp_def]
 
@@ -82,7 +82,7 @@ theorem ids_fit_exactly_of_length : ∀ {xs : List Id} {ts : List Ty},
   | _ :: _, _ :: _, h => by
     simp only [ids_fit_exactly]; exact ids_fit_exactly_of_length (by simpa using h)
 
-theorem instances_ok_of_mem : ∀ {insts : List Instance},
+theorem instances_ok_of_mem : ∀ {insts : List Inst},
     (∀ i ∈ insts, instances_ok P gt [i] = true) → instances_ok P gt insts = true
   | [], _ => by simp [instances_ok]
   | .Instance g tps ts u :: rest, h => by
@@ -110,13 +110,13 @@ theorem instances_ok_of_gtOk (h : GTOk P (instL gt)) : GoodInsts P gt := by
     exact (ebeq_iff_l (erase_erase u)).2 rfl
 
 /-- An instance of `GT1` that shadows one of `GT2` has the same types up to erasure. -/
-theorem instAgree_shadow_gt {GT1 GT2 : List (Id × List Ty × List Ty × Ty)} (h1 : GTOk P GT1)
+theorem instAgree_shadow_gt {GT1 GT2 : List (Callee × List Ty × List Ty × Ty)} (h1 : GTOk P GT1)
     (h2 : GTOk P GT2) : InstAgree GT2 (GT1 ++ GT2) := by
   intro g tps Ts U h
   obtain ⟨⟨g2, us, Ts2, U2⟩, hq, hg, hus, hTU⟩ := findInst_some h
   simp only at hg hus hTU
   cases hTU; subst hg
-  unfold findInst at h ⊢
+  unfold findInst findK at h ⊢
   rw [List.find?_append]
   cases hf : GT1.find? (fun q => q.1 == g2 && ebeqs (erase_all q.2.1) tps) with
   | none => simp only [Option.none_or]; exact ⟨Ts, U, h, rfl, rfl⟩
@@ -139,7 +139,7 @@ theorem instAgree_shadow_gt {GT1 GT2 : List (Id × List Ty × List Ty × Ty)} (h
     exact ⟨e1.trans (ha.trans e3.symm), e2.trans (hr.trans e4.symm)⟩
 
 /-- Two lists of instances have one of the semantics that agrees with both. -/
-theorem gtOk_merge {GT1 GT2 : List (Id × List Ty × List Ty × Ty)} (h1 : GTOk P GT1) (h2 : GTOk P GT2) :
+theorem gtOk_merge {GT1 GT2 : List (Callee × List Ty × List Ty × Ty)} (h1 : GTOk P GT1) (h2 : GTOk P GT2) :
     ∃ gt, InstAgree GT1 (instL gt) ∧ InstAgree GT2 (instL gt) :=
   ⟨(GT1 ++ GT2).map fun q => .Instance q.1 q.2.1 q.2.2.1 q.2.2.2,
     by rw [instL_surj]; exact instAgree_append _ _, by rw [instL_surj]; exact instAgree_shadow_gt h1 h2⟩
@@ -232,7 +232,7 @@ theorem crel_of {ta tb : List TypeBinding} {Γ1 Γ2 : List (Id × Ty)} {vs1 vs2 
     rw [e1, e2]
 
 /-- The body of a closure that type checks does so as the semantics checks it. -/
-theorem clo_type_of (hO : O.SoundRest) {GT : List (Id × List Ty × List Ty × Ty)}
+theorem clo_type_of (hO : O.SoundRest) {GT : List (Callee × List Ty × List Ty × Ty)}
     (hA : InstAgree GT (instL gt)) {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr}
     {U : Ty} {tys : List TypeBinding}
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip

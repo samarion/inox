@@ -383,7 +383,7 @@ end
 /-- The term `e'` may replace `e` where the variables have values of the types `Γ` and the facts of
 the path `Fs` hold: `e` type checks, `e'` has the values of `e`, and, given `S`, it gets stuck where
 `e` does. -/
-def PartStep (O : Oracle) (P : Program) (S : Prop) (GT : List (Id × List Ty × List Ty × Ty))
+def PartStep (O : Oracle) (P : Program) (S : Prop) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (Fs : List Fact) (e e' : Expr) : Prop :=
   (∃ T, tcE (pCs P) (pSs P) GT σ Γ e = some T) ∧
   ∀ tys vs, TyAgree σ tys → Bnd Γ vs → CtxV O P Γ vs → PathH O P Fs (.Env tys vs) →
@@ -391,7 +391,7 @@ def PartStep (O : Oracle) (P : Program) (S : Prop) (GT : List (Id × List Ty × 
     (S → ∀ m, eval O P true m (.Env tys vs) e = .Stuck → ∃ k, eval O P true k (.Env tys vs) e' = .Stuck)
 
 /-- `e'` is `e` after a step (`PartStep`) at a position of it. -/
-inductive XR (O : Oracle) (P : Program) (S : Prop) (GT : List (Id × List Ty × List Ty × Ty))
+inductive XR (O : Oracle) (P : Program) (S : Prop) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ : List (Id × Ty)) : List (Id × Ty) → List Fact → Expr → Expr → Prop where
   | root {Γ : List (Id × Ty)} {Fs : List Fact} {e e' : Expr} (h : PartStep O P S GT σ Γ Fs e e') :
       XR O P S GT σ Γ Fs e e'
@@ -446,7 +446,7 @@ inductive VR (O : Oracle) (P : Program) (S : Prop) : Value → Value → Prop wh
       (hd : VR O P S d d') : VR O P S (.MapV k t xs d) (.MapV k t ys d')
   | prop (e e' : Expr) (E E' : Env) : VR O P S (.PropV e E) (.PropV e' E')
   | clo {ps : List Param} {b b' : Expr} {tys : List TypeBinding} {vs vs' : List Binding}
-      {E E' : Env} (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ Γ : List (Id × Ty))
+      {E E' : Env} (GT : List (Callee × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ Γ : List (Id × Ty))
       (Fs : List Fact) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b' = some U)
       (hval : CtxV O P Γ vs') (hag : TyAgree σ tys)

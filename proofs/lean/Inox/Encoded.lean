@@ -1328,7 +1328,7 @@ def CtorIn (I : Id → Option Id) (c s : Id) (fs : List (Id × Kind)) : Program 
 /-- The program interprets the uninterpreted function `f` at the type arguments `tps`. -/
 def InterpIn (f : Id) (tps : List Ty) (params : List Id) (body : Expr) : Program → Prop
   | .Program _ _ _ is _ _ =>
-    lookup_interpretation is f tps = .Ok (.Interpretation f tps params body)
+    ∃ pts r, lookup_interpretation is f tps = .Ok (.Interpretation f tps params pts r body)
 
 /-- The program has the function `f` of the encoder of merges of maps, whose body calls the
 uninterpreted function `g`, which it interprets as the merge at the type arguments `M`. -/
@@ -2357,7 +2357,7 @@ theorem uninterp_inv {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List 
         fevalA A noGraph O Q (fuel - 1) (Env.Env [] bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params body) := h
+  obtain ⟨_, _, h⟩ := h
   rw [fevalA] at hc
   split at hc
   · next vs hvs =>
@@ -2382,7 +2382,7 @@ theorem uninterp_fun {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List 
       fevalA A noGraph O Q (fuel - 1) (Env.Env [] bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params body) := h
+  obtain ⟨_, _, h⟩ := h
   rw [fevalA, hvs]
   simp only []
   rw [dite_eq_right_of_eq_false (eq_false (by omega))]

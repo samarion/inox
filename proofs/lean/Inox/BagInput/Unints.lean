@@ -58,7 +58,7 @@ checks without type bindings or instances at the type of the result of the funct
 of its parameters, and is one that the encoder covers (`gapFree`, `bagsOk`). -/
 def InterpsEncodable (C : Coverage) (R0 : InputRead) : Prop :=
   ∀ f is ks k, (f, is, ks, k) ∈ C.sig.unint → ∀ T, unintTyOf R0 f = some T →
-    ∃ ps b, lookup_interpretation R0.interps f [] = .Ok (.Interpretation f [] ps b) ∧
+    ∃ ps pts r b, lookup_interpretation R0.interps f [] = .Ok (.Interpretation f [] ps pts r b) ∧
       pure_expr R0.sorts b = true ∧
       type_of R0.program [] [] (interpCtx T ps) b = some (erase (resTyOf T)) ∧
       gapFree C.names (K_of C) b = true ∧
@@ -68,8 +68,9 @@ def InterpsEncodable (C : Coverage) (R0 : InputRead) : Prop :=
 makes of its interpretation in the input. -/
 noncomputable def encInterp (C : Coverage) (R0 : InputRead) (f : Id) : Option Interpretation :=
   match lookup_interpretation R0.interps f [], unintTyOf R0 f with
-  | .Ok (.Interpretation _ _ ps b), some T =>
-    some (.Interpretation f [] ps (enc C.names (K_of C) R0.program [] [] (interpCtx T ps) b))
+  | .Ok (.Interpretation _ _ ps pts r b), some T =>
+    some (.Interpretation f [] ps (pts.map (encTy C.names)) (encTy C.names r)
+      (enc C.names (K_of C) R0.program [] [] (interpCtx T ps) b))
   | _, _ => none
 
 /-- The interpretations of the uninterpreted functions of the coverage in the encoded input. -/
@@ -100,7 +101,8 @@ interprets the functions as `encInterp`. -/
 theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
     (hgt : instances_ok R0.program [] [] = true) (hc : unintsAtCheck C R0 = true)
     (hE : InterpsEncodable C R0) {P : Program}
-    (hP : ∀ f ps b', encInterp C R0 f = some (.Interpretation f [] ps b') → InterpIn f [] ps b' P) :
+    (hP : ∀ f ps pts r b', encInterp C R0 f = some (.Interpretation f [] ps pts r b') →
+      InterpIn f [] ps b' P) :
     UnintsAt C R0.program P (elemsAt C) := by
   intro f is ks k hu
   have hm : (f, is, ks, k) ∈ C.sig.unint := entryAt_mem hu
@@ -115,7 +117,7 @@ theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true
       obtain ⟨hks', hk'⟩ := hck
       cases kindsEq_eq hks'
       cases kindEq_eq hk'
-      obtain ⟨ps, b, hl, -, hty, hg, hbo⟩ := hE f [] ks k hm T hT
+      obtain ⟨ps, pts, r, b, hl, -, hty, hg, hbo⟩ := hE f [] ks k hm T hT
       have hF := fit_of hel hfit hgt
       have he := enc_encodes_ctx hF hty hg hbo
       rw [pkind_kind C _ _ hk] at he
@@ -123,8 +125,8 @@ theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true
         funext x
         rw [interpCtx, ctxKinds_zip, pkinds_kind C _ _ hks]
       rw [hΓ] at he
-      refine ⟨teOf C, ps, b, enc C.names (K_of C) R0.program [] [] (interpCtx T ps) b, hl,
-        hP f ps _ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
+      refine ⟨teOf C, ps, b, enc C.names (K_of C) R0.program [] [] (interpCtx T ps) b, ⟨_, _, hl⟩,
+        hP f ps _ _ _ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
       · have hfl' : (sigOf C).flat f [] = false := by
           simpa [sigOf, CSig.sig] using hfl
         rw [hfl']

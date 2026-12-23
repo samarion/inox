@@ -24,7 +24,7 @@ def AdmEnc (O : Oracle) (Re : InputRead) (N : Names) (L : List LambdaEntry) (T :
 /-- The hooks of `value_rel` for `AdmEnc`, under instances `gt` of the input. -/
 abbrev AdmHooks (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry)
     (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop)
-    (gt : List Instance) : Prop :=
+    (gt : List Inst) : Prop :=
   QHooks O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
     (sigOf C) (K_of C) R0.funs R0.ctors R0.sorts R0.interps
     (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)

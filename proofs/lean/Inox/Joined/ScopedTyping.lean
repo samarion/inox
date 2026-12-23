@@ -20,7 +20,7 @@ namespace Inox.Joined
 open Inox.Semantics
 open Inox.TypeSubst (unitS)
 
-variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
 
 /-- The expression names no type parameter: replacing them all by a type changes nothing. -/
 def NoTyParams (e : Expr) : Prop := Inox.TypeSubst.esubst unitS e = e
@@ -222,7 +222,7 @@ theorem lamClosedIn_noTy {X : List Id} {ps : List Param} {b : Expr}
 
 /-- The closures of a lambda that type checks and names no type parameter are values of its type
 in any type environment, where the variables that it captures have such values of their types. -/
-theorem tcv_lam {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+theorem tcv_lam {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {U : Ty} {ps : List Param} {b : Expr} {X : List Id} (hcl : lamClosedIn X ps b = true)
     (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip (erase_all (param_types ps)) ++ Γ) b =
       some U) {vs : List Binding} (hbd : CtxBound Γ vs (.Lambda ps b))

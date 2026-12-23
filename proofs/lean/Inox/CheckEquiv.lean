@@ -619,7 +619,7 @@ theorem subPair_nil (_hO : O.SoundRest) (sub : List Param) : SubPair [] [] sub s
   rw [← subst_erase sub t, ← subst_erase sub u, e]
 
 section
-variable (P : Program) (gt : List Instance) {ta tb : List TypeBinding} {sub1 sub2 : List Param}
+variable (P : Program) (gt : List Inst) {ta tb : List TypeBinding} {sub1 sub2 : List Param}
   (HS : SubPair ta tb sub1 sub2)
 
 /-- A pair of some of the matches is one of all of them. -/

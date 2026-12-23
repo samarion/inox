@@ -246,7 +246,7 @@ theorem er_or {n : Int} {e1 e2 : Env} : ∀ {es : List Expr},
           exact h2 m (by omega)⟩
     all_goals cases hv
 
-theorem tcL_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem tcL_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ : List (Id × Ty)} {Γ : List (Id × Ty)} : ∀ {es : List Expr} {As : List Ty},
     tcL cs ss GT σ Γ es = some As → ∀ a ∈ es, ∃ A ∈ As, tcE cs ss GT σ Γ a = some A
   | [], _, _, a, ha => by cases ha
@@ -421,7 +421,7 @@ theorem tr_prop_capture {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEn
   exact .prop Γ (fun z hz => List.all_eq_true.mp he z hz) t.1 t.2.1 t.2.2
 
 /-- Type-checked lists of expressions have related values, given that their elements do. -/
-theorem er_tlist {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+theorem er_tlist {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     {Γ : List (Id × Ty)} {e1 e2 : Env} {n : Int} :
     ∀ {es : List Expr} {Ts : List Ty}, tcL (pCs P) (pSs P) GT σ Γ es = some Ts →
     (∀ a ∈ es, ∀ T, tcE (pCs P) (pSs P) GT σ Γ a = some T →
@@ -464,7 +464,7 @@ theorem trl_all {T : Ty} : ∀ {As : List Ty} {xs ys : List Value}, TRLq Ws P l 
     subst this
     exact .cons h (trl_all t hA.2)
 
-theorem tcP_cons {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem tcP_cons {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ : List (Id × Ty)} {Γ : List (Id × Ty)} {K V : Ty} {k c : Expr} {rest : List ExprPair}
     (h : tcP cs ss GT σ Γ K V (.ExprPair k c :: rest) = true) :
     tcE cs ss GT σ Γ k = some K ∧ tcE cs ss GT σ Γ c = some V ∧ tcP cs ss GT σ Γ K V rest = true := by
@@ -483,7 +483,7 @@ variable (hO : O.SoundRest) (hM : CallMono O P) {n : Int} (hC : EqResp O P n)
 include hO hM hC
 
 /-- The entries of a type-checked bag literal are related. -/
-theorem er_tbag_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+theorem er_tbag_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     {Γ : List (Id × Ty)} {e1 e2 : Env} {T : Ty}
     (hT : eqTy (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase T) = true) :
     ∀ {es : List ExprPair} {acc acc' : List BagEntry}, RB (TRq Ws P l (erase T)) acc acc' →
@@ -521,7 +521,7 @@ theorem er_tbag_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ : List 
     all_goals cases hv
 
 /-- The entries of a type-checked map literal are related. -/
-theorem er_tmap_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+theorem er_tmap_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     {Γ : List (Id × Ty)} {e1 e2 : Env} {K V : Ty} (hK' : CompP P (erase K)) :
     ∀ {es : List ExprPair} {acc acc' : List MapEntry}, RM (TRq Ws P l (erase K)) (TRq Ws P l (erase V)) acc acc' →
     tcP (pCs P) (pSs P) GT σ Γ K V es = true →
@@ -637,7 +637,7 @@ def ctorInv : Program → Id → Option Id
 fuel `n` asks of what evaluation doesn't do by itself: applications and calls keep the relation,
 and the closures of a lambda in related environments are related. -/
 structure StepOk (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n : Int)
-    (GT : List (Id × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (Q : Parts) : Prop where
+    (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (Q : Parts) : Prop where
   app : ∀ {Ts : List Ty} {U : Ty} {f g : Value} {xs ys : List Value},
     TRq Ws P l (.FunctionType Ts U) f g → TRLq Ws P l Ts xs ys →
       ER (TRq Ws P l U) (apply O P true n f xs) (fun m => apply O P true m g ys)
@@ -647,6 +647,12 @@ structure StepOk (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n
       (∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) →
       ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs)
         (fun m => call O P true m g tps0 tenv ys)
+  interp : ∀ {f : Id} {tps Ts : List Ty} {U : Ty}, Q.call f = true →
+    findInterp GT f tps = some (Ts, U) → ∀ (tps0 : List Ty) (tenv : List TypeBinding)
+      {xs ys : List Value}, TRLq Ws P l (erase_all Ts) xs ys →
+      erase_all (O.resolve_all tenv tps0) = tps →
+      ER (TRq Ws P l (erase U)) (callInterp O P true n f tps0 tenv xs)
+        (fun m => callInterp O P true m f tps0 tenv ys)
   ctor : ∀ {c g : Id}, Q.ctor c = true → ctorInv P c = some g → Q.call g = true
   lam : ∀ {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {tys : List TypeBinding}
     {vs1 vs2 : List Binding}, Q.lam Γ ps b = true →
@@ -660,10 +666,11 @@ structure StepOk (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n
 
 section
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hO : O.SoundRest) (hM : CallMono O P)
-  {n : Int} {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+  {n : Int} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
   {Q : Parts} (hS : StepOk Ws O P l n GT σ Q) (hC : EqResp O P n) (hGT : GTOk P GT)
 include hO hM hS hC hGT
 
+set_option linter.unusedTactic false in
 set_option maxHeartbeats 40000000 in
 /-- Evaluation of an expression of the parts `Q` with the fuel `n` keeps the typed relation. -/
 theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
@@ -1922,6 +1929,30 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
           all_goals cases hv
         · cases hok
       cases hok
+    case UninterpretedCall f tps args =>
+      split at hok
+      · rename_i Ts U As hg hAs
+        split at hok
+        · rename_i hsame
+          cases hok
+          have hAT := ebeqs_sound hsame
+          subst hAT
+          rw [erase_erase]
+          rw [eval_uninterpreted] at hv
+          split at hv
+          · rename_i xs hxs
+            refine absorbV (er_tlist hAs (IHL args (by so)) xs hxs) ?_
+            intro ys hys
+            rw [erase_all_erase_all] at hys
+            simp only [env_types] at hv
+            refine absorbV (hS.interp hQ.1 hg tps tys hys
+              (by rw [construct_tags hO hag, erase_all_erase_all]) v hv) ?_
+            intro w hw
+            exact closeV 0 w (fun m _ h2 h1 => by
+              dsimp only at *; rw [eval_uninterpreted, h1]; dsimp only; simp only [env_types]; exact h2) hw
+          all_goals cases hv
+        · cases hok
+      cases hok
     case ADT c tps args =>
       split at hok
       · rename_i s0 hs
@@ -2687,6 +2718,7 @@ theorem tr_step {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW
     tr_step_s (Q := .all) hO hM
       { app := fun h h' => tr_apply_leaf hW hpred hl h h'
         call := fun _ => tr_call hpred hGT
+        interp := fun _ => tr_interp hpred hGT
         ctor := fun _ _ => rfl
         lam := fun _ hU hE hag hB =>
           have : SideC l _ := ⟨fun L h => ⟨(hl L h).1, hB.out L h⟩⟩

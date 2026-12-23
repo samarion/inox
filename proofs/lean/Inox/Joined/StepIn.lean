@@ -146,7 +146,7 @@ def lamTys (σ : List (Id × Ty)) (ps : List Param) : List Ty :=
   erase_all ((param_types ps).map (esubst fun x => σ.lookup x))
 
 section
-variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
   (σ : List (Id × Ty))
 
 /-- `e` after the step `r` at the position `p`, which may use the types of the variables, the

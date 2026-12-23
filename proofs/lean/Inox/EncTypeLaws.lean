@@ -410,7 +410,7 @@ end BagsEq
 
 section Blocks
 variable {N : Names} {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort}
-  {is2 : List Interpretation} {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {gt' : List Instance}
+  {is2 : List Interpretation} {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {gt' : List Inst}
   {sub' c : List Param} {inv bi eq : Id} {A t : Ty}
 
 /-- A leaf of the trees of the elements of the type `t`, of the type argument `A` that is `t` once

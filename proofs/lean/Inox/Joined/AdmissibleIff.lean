@@ -58,16 +58,16 @@ theorem apply_with_admitted [EvalAdmits (.admitted O P) P] (hO : O.Sound) (hAd :
 /-! ## Values of every type -/
 
 /-- `v` is equivalent to a value that `semantics.md` checks at `T` with the instances `gt`. -/
-def ChecksEv (O : Oracle) (P : Program) (gt : List Instance) (T : Ty) (v : Value) : Prop :=
+def ChecksEv (O : Oracle) (P : Program) (gt : List Inst) (T : Ty) (v : Value) : Prop :=
   ∃ w, equiv_value v w = true ∧ value_checks O P gt (O.lambdas P) T w = true
 
-theorem ChecksEv.mono {gt gt' : List Instance} {T : Ty} {v : Value} (h : ChecksEv O P gt T v)
+theorem ChecksEv.mono {gt gt' : List Inst} {T : Ty} {v : Value} (h : ChecksEv O P gt T v)
     (hA : InstAgree (instL gt) (instL gt')) : ChecksEv O P gt' T v :=
   let ⟨w, h1, h2⟩ := h
   ⟨w, h1, value_checks_mono hA _ _ (Nat.lt_succ_self _) _ h2⟩
 
 /-- Properties of the instances that hold of more instances hold together. -/
-theorem goodInsts_all {α : Type} {Q : List Instance → α → Prop}
+theorem goodInsts_all {α : Type} {Q : List Inst → α → Prop}
     (hQ : ∀ {gt gt' a}, InstAgree (instL gt) (instL gt') → Q gt a → Q gt' a) :
     ∀ l : List α, (∀ a ∈ l, ∃ gt, GoodInsts P gt ∧ Q gt a) → ∃ gt, GoodInsts P gt ∧ ∀ a ∈ l, Q gt a
   | [], _ => ⟨[], goodInsts_nil, fun _ h => by simp at h⟩
@@ -80,7 +80,7 @@ theorem goodInsts_all {α : Type} {Q : List Instance → α → Prop}
       · exact hQ hA1 q1
       · exact hQ hA2 (q2 b hb)⟩
 
-theorem values_check_of {gt : List Instance} : ∀ {Ts : List Ty} {xs : List Value},
+theorem values_check_of {gt : List Inst} : ∀ {Ts : List Ty} {xs : List Value},
     List.Forall₂ (ChecksEv O P gt) Ts xs →
       ∃ ws, equiv_values xs ws = true ∧ values_check O P gt (O.lambdas P) Ts ws = true
   | _, _, .nil => ⟨[], by simp, by simp [values_check]⟩
@@ -88,7 +88,7 @@ theorem values_check_of {gt : List Instance} : ∀ {Ts : List Ty} {xs : List Val
     obtain ⟨ws, h3, h4⟩ := values_check_of t
     exact ⟨w :: ws, by simp [h1, h3], by simp [values_check, h2, h4]⟩
 
-theorem all_check_of {gt : List Instance} {T : Ty} : ∀ {xs : List Value},
+theorem all_check_of {gt : List Inst} {T : Ty} : ∀ {xs : List Value},
     (∀ x ∈ xs, ChecksEv O P gt T x) →
       ∃ ws, equiv_values xs ws = true ∧ all_check O P gt (O.lambdas P) T ws = true
   | [], _ => ⟨[], by simp, by simp [all_check]⟩
@@ -97,7 +97,7 @@ theorem all_check_of {gt : List Instance} {T : Ty} : ∀ {xs : List Value},
     obtain ⟨ws, h3, h4⟩ := all_check_of fun y hy => h y (.tail _ hy)
     exact ⟨w :: ws, by simp [h1, h3], by simp [all_check, h2, h4]⟩
 
-theorem bag_check_of {gt : List Instance} {T : Ty} : ∀ {xs : List BagEntry},
+theorem bag_check_of {gt : List Inst} {T : Ty} : ∀ {xs : List BagEntry},
     (∀ x k, BagEntry.BagEntry x k ∈ xs → 0 < k ∧ ChecksEv O P gt T x) →
       ∃ ws, equiv_bag xs ws = true ∧ bag_check O P gt (O.lambdas P) T ws = true
   | [], _ => ⟨[], by simp, by simp [bag_check]⟩
@@ -106,7 +106,7 @@ theorem bag_check_of {gt : List Instance} {T : Ty} : ∀ {xs : List BagEntry},
     obtain ⟨ws, h3, h4⟩ := bag_check_of fun y j hy => h y j (.tail _ hy)
     exact ⟨.BagEntry w k :: ws, by simp [h1, h3], by simp [bag_check, h2, h4, hk]⟩
 
-theorem map_check_of {gt : List Instance} {K V : Ty} : ∀ {xs : List MapEntry},
+theorem map_check_of {gt : List Inst} {K V : Ty} : ∀ {xs : List MapEntry},
     (∀ x c, MapEntry.MapEntry x c ∈ xs → ChecksEv O P gt K x ∧ ChecksEv O P gt V c) →
       ∃ ws, equiv_map xs ws = true ∧ map_check O P gt (O.lambdas P) K V ws = true
   | [], _ => ⟨[], by simp, by simp [map_check]⟩
@@ -116,7 +116,7 @@ theorem map_check_of {gt : List Instance} {K V : Ty} : ∀ {xs : List MapEntry},
     exact ⟨.MapEntry w u :: ws, by simp [h1, h1', h3], by simp [map_check, h2, h2', h4]⟩
 
 /-- Captured values that check at the types of the context are typed by it. -/
-theorem captured_typed_of {gt : List Instance} {L : List LambdaEntry} {ctx : List Param} :
+theorem captured_typed_of {gt : List Inst} {L : List LambdaEntry} {ctx : List Param} :
     ∀ {vars : List Binding} {seen : List Id}, (∀ x T a, mem_id x seen = false →
       ctx_type ctx x = some T → lookup_var vars x = .Ok a → value_checks O P gt L (erase T) a = true) →
     captured_typed O P gt L ctx seen vars = true
@@ -182,7 +182,7 @@ theorem lookup_mapVals {f : Id → Value → Value} {x : Id} : ∀ {vs : List Bi
 open Classical in
 /-- A proposition whose captured values are equivalent to values that check is equivalent to one
 that checks. -/
-theorem prop_checks {gt : List Instance} {Γ : List (Id × Ty)} {e : Expr} {tys : List TypeBinding}
+theorem prop_checks {gt : List Inst} {Γ : List (Id × Ty)} {e : Expr} {tys : List TypeBinding}
     {vs : List Binding} (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true) (hbd : CtxBound Γ vs e)
     (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a) :
     ChecksEv O P gt .PropType (.PropV e (.Env tys vs)) := by
@@ -239,7 +239,7 @@ theorem prop_checks {gt : List Instance} {Γ : List (Id × Ty)} {e : Expr} {tys 
 
 /-- A sort without a custom equality asks for no instance. -/
 theorem eqOk_of_not {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Id × List Ty × List Ty × Ty)} {s c : Id} {tps Fs Fs' : List Ty}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {s c : Id} {tps Fs Fs' : List Ty}
     (hF : ctorTys cs ss s tps c = some Fs') (h : sortEq ss s = false) : eqOk ss GT s tps Fs = true := by
   unfold ctorTys at hF
   unfold sortEq at h

@@ -53,7 +53,7 @@ def QLe (N : Names) (Le : List LambdaEntry) (_ps : List Param) (_b : Expr) (ctx 
 /-- The check of one entry of the lambdas against an entry of the certificate, at its
 instantiation. -/
 noncomputable def lamCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → Expr → Kind) (K : EncCfg)
-    (P : Program) (gt : List Instance) (Le : List LambdaEntry) (ps : List Param) (b : Expr)
+    (P : Program) (gt : List Inst) (Le : List LambdaEntry) (ps : List Param) (b : Expr)
     (ctx : List Param) (c : LamCert) : Bool :=
   match type_of P gt c.sub (append_params (zip_params (param_ids ps)
       (erase_all (subst_types c.sub (param_types ps)))) (entryCtxS c.sub ctx)) b with
@@ -69,7 +69,7 @@ noncomputable def lamCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × 
 
 /-- The check of the entries of a certificate, each an entry of the lambdas at an instantiation. -/
 noncomputable def lamsCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → Expr → Kind)
-    (K : EncCfg) (P : Program) (gt : List Instance) (Le : List LambdaEntry)
+    (K : EncCfg) (P : Program) (gt : List Inst) (Le : List LambdaEntry)
     (C : List (LambdaEntry × LamCert)) : Bool :=
   C.all fun p => match p.1 with
     | .LambdaEntry ps b ctx => lamCheck N S Te g K P gt Le ps b ctx p.2
@@ -96,7 +96,7 @@ theorem lookup_mem_of_eq {x : Id} {k : Kind} : ∀ {Γ : List (Id × Kind)}, Γ.
 an instantiation that the certificate lists for each entry of the lambda, with encoded entries in
 `Le`, given the relation of the type bindings to their encodings. -/
 theorem lamsCheck_sound {O : Oracle} {N : Names} {S : CSig} {S0 : Sig} (hS : S.sig.Grows S0) {Te : Types} {T0 : Nat → Ty}
-    {g : List (Id × Kind) → Expr → Kind} {K : EncCfg} {P : Program} {gt : List Instance}
+    {g : List (Id × Kind) → Expr → Kind} {K : EncCfg} {P : Program} {gt : List Inst}
     {Le L : List LambdaEntry} {C : List (LambdaEntry × LamCert)}
     (h : lamsCheck N S Te g K P gt Le C = true) {ps : List Param} {b : Expr} {tys : List TypeBinding}
     (hTy : TysAt O N (TeOf Te) T0 tys (encTBs N tys))
