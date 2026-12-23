@@ -2291,7 +2291,7 @@ def cmpShaped : Expr → Bool
 /-- The body `e` of the invariant of a construction of the constructor `c`, of the parameter `p`,
 where the selection of each field of `p` is the argument `args` of the construction of the fields
 `fields`, whether `p` is of a constructor is whether it is `c`, and a conditional on a literal is
-its branch, `n` deep, for the bodies that don't depend on the fuel or the types: no calls,
+its branch, `n` deep, for the bodies that don't depend on the types: no calls at type arguments, no
 constructions or lets, and no other variables. -/
 def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr → Option Expr
   | 0, _ => none
@@ -2338,6 +2338,7 @@ def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr �
       match es.mapM r with
       | some [.BooleanLiteral false, x] => if cmpShaped x then some x else some (.Or [.BooleanLiteral false, x])
       | o => o.map .Or
+    | .FunctionInvocation f [] es => (es.mapM r).map (.FunctionInvocation f [])
     | _ => none
 
 /-- `Γ` where the variable `x` is `true`. -/
