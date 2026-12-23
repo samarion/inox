@@ -24,14 +24,14 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 /-- The types of functions of `G` whose encodings take and give integers and Booleans are their own
 encodings, of the kinds of `ibKind`. -/
-def fnKindsIbCheck (N : Names) (G : List (Ty × Kind)) : Bool :=
+def fnKindsIbCheck (N : Inox.Bags.Names) (G : List (Ty × Kind)) : Bool :=
   G.all fun p => match encTy N p.1 with
     | .FunctionType ts u =>
       !(ts.all intOrBool && intOrBool u) ||
         (tyEq p.1 (.FunctionType ts u) && Encoded.kindEq p.2 (.fn (ts.map ibKind) (ibKind u)))
     | _ => true
 
-theorem fnKindsIbCheck_sound {N : Names} {G : List (Ty × Kind)} (h : fnKindsIbCheck N G = true) :
+theorem fnKindsIbCheck_sound {N : Inox.Bags.Names} {G : List (Ty × Kind)} (h : fnKindsIbCheck N G = true) :
     ∀ T k, (T, k) ∈ G → ∀ ts u, encTy N T = .FunctionType ts u → (∀ t ∈ ts, intOrBool t = true) →
       intOrBool u = true → T = .FunctionType ts u ∧ k = .fn (ts.map ibKind) (ibKind u) := by
   intro T k hm ts u he hts hu
@@ -51,7 +51,7 @@ def fnKindsAdmitCheck (C : Coverage) (S : CSig) (Te : Types) : Bool :=
     | .FunctionType ts _, .fn ks _ => !S.sig.cmpArgs ks || argTyCheck C.names S Te (.TupleType ts) (.tuple ks)
     | _, _ => false
 
-theorem tysAt_empty {O O' : Oracle} (hO : O.Sound) (hO' : O'.Sound) {N : Names} {Te : Nat → Ty → Prop}
+theorem tysAt_empty {O O' : Oracle} (hO : O.Sound) (hO' : O'.Sound) {N : Inox.Bags.Names} {Te : Nat → Ty → Prop}
     {T0 : Nat → Ty} (h : TysAt O N Te T0 [] []) : TysAt O' N Te T0 [] [] :=
   ⟨fun i T hT => by rw [Inox.Bridge.resolve_empty hO']; rw [← Inox.Bridge.resolve_empty hO T]; exact h.1 i T hT,
     fun i T hT => by
@@ -92,7 +92,7 @@ theorem fnKinds_admits (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok 
     exact this
 
 /-- Tuples of integers and Booleans are arguments of compared functions, at the kinds of `ibKind`. -/
-theorem argTy_ib {S : Sig} {N : Names} {Te : Nat → Ty → Prop} :
+theorem argTy_ib {S : Sig} {N : Inox.Bags.Names} {Te : Nat → Ty → Prop} :
     ∀ ts : List Ty, (∀ t ∈ ts, intOrBool t = true) →
       ArgTy S N Te (.TupleType ts) (.tuple (ts.map ibKind))
   | [], _ => .tupleNil
@@ -156,14 +156,14 @@ theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok :
 /-- The checks of the functions of a coverage that the assembled solution takes: of the lambdas `es`
 of the encoded input (`capLamsCheck`), of the types of functions (`fnKindsIbCheck`,
 `fnKindsAdmitCheck`, `fnsForwardCheck`), and the totality of the functions of the signature. -/
-def fnsCheck (C : Coverage) (S : CSig) (g : List (Id × Kind) → Expr → Kind)
+def fnsCheck (P0 : Program) (C : Coverage) (S : CSig) (g : List (Id × Kind) → Expr → Kind)
     (lams : List (List Param × Expr)) (es : List LamEntry) : Bool :=
-  capLamsCheck C.names S C.elems g lams C.fnKinds es && fnKindsIbCheck C.names C.fnKinds &&
+  capLamsCheck P0 C.names S C.elems g lams C.fnKinds es && fnKindsIbCheck C.names C.fnKinds &&
     fnKindsAdmitCheck C S C.elems && fnsForwardCheck C && C.sig.sig.totalFns
 
 theorem fnsCheck_sound {C : Coverage} {S : CSig} {g : List (Id × Kind) → Expr → Kind}
-    {lams : List (List Param × Expr)} {es : List LamEntry} (h : fnsCheck C S g lams es = true) :
-    capLamsCheck C.names S C.elems g lams C.fnKinds es = true ∧
+    {lams : List (List Param × Expr)} {es : List LamEntry} {P0 : Program} (h : fnsCheck P0 C S g lams es = true) :
+    capLamsCheck P0 C.names S C.elems g lams C.fnKinds es = true ∧
       fnKindsIbCheck C.names C.fnKinds = true ∧ fnKindsAdmitCheck C S C.elems = true ∧
       fnsForwardCheck C = true ∧ (sigOf C).totalFns = true := by
   simp only [fnsCheck, Bool.and_eq_true] at h
@@ -179,8 +179,10 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain)
     {S : CSig} (hS : S.sig = sigOf C) {g : List (Id × Kind) → Expr → Kind}
     {lams : List (List Param × Expr)} {es : List LamEntry}
-    (hfc : fnsCheck C S g lams es = true)
-    (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u vars,
+    (hfc : fnsCheck R0.program C S g lams es = true)
+    (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u, intOrBool u = true →
+      (.FunctionType (param_types ps) u, .fn ((param_types ps).map ibKind) (ibKind u)) ∈ C.fnKinds →
+      lamBodyTy R0.program ps b (capCtx C.names C.fnKinds (.Lambda ps b) ctx) = some (erase u) → ∀ vars,
       (∀ x kx, (capKinds C.names C.fnKinds ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
         ∃ v, lookup_var vars x = .Ok v ∧ CapQ O R0.program C.names C.fnKinds ctx x v) →
       admitted O R0.program (.FunctionType (param_types ps) u) (.ClosureV ps b (.Env [] vars)) = true)
