@@ -449,7 +449,7 @@ def polyOk (C : Coverage) : Bool :=
       fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)) &&
     C.sig.ctors.all (fun e => e.2.2.all fun p => fixedAll C p.2) &&
     C.sig.pctors.all (fun e => e.2.2.all fun p => fixedAll C p.2) &&
-    fixedAll C C.sig.paramKind && C.defs.all (polyFnOk C)
+    fixedAll C C.sig.paramKind && C.defs.all (polyFnOk C) && elemsOk C.plain
 
 /-- The types `us` are of `okTy`. -/
 noncomputable def okArgs (C : Coverage) (us : List Ty) : Bool := us.all (okTy C)

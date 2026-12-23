@@ -98,10 +98,10 @@ def BagsAtP (C : Coverage) (xs : List Id) : List Param → Prop
   | .Param _ t :: ps => BagsAt C xs t ∧ BagsAtP C xs ps
 end
 
-theorem kindsOf_append (K : EncCfg) : ∀ ts us : List Ty,
+theorem kindsOf_append_types (K : EncCfg) : ∀ ts us : List Ty,
     kindsOf K (append_types ts us) = kindsOf K ts ++ kindsOf K us
   | [], _ => by simp [append_types, kindsOf]
-  | t :: ts, us => by simp only [append_types, kindsOf, kindsOf_append K ts us, List.cons_append]
+  | t :: ts, us => by simp only [append_types, kindsOf, kindsOf_append_types K ts us, List.cons_append]
 
 mutual
 /-- **The kinds of instances**: the kind of a type where `us` stand for `xs` is what `instSub C xs us`
@@ -132,7 +132,7 @@ theorem kindOf_subst (hel : elemsOk C.plain = true) (xs : List Id) (us : List Ty
   | .PiType ps t, h => by
     simp only [subst_type, Encoded.kindOf, KSub.kind_fn, kindsOfP_subst hel xs us ps h.1, kindOf_subst hel xs us t h.2]
   | .SigmaType ps t, h => by
-    simp only [subst_type, Encoded.kindOf, KSub.kind_tuple, kindsOf_append, kindsOfP_subst hel xs us ps h.1,
+    simp only [subst_type, Encoded.kindOf, KSub.kind_tuple, kindsOf_append_types, kindsOfP_subst hel xs us ps h.1,
       kindsOf, kindOf_subst hel xs us t h.2, List.map_append, List.map_cons, List.map_nil]
   | .BagType t, h => by
     simp only [subst_type, Encoded.kindOf, KSub.kind_bag]
@@ -159,8 +159,8 @@ end
 
 /-! ## The types that the instances of a function resolve to -/
 
-theorem erase_ne_refinement : ∀ (t : Ty) (x : Id) (u : Ty) (p : Expr), erase t ≠ .RefinementType x u p
-  | .RefinementType _ t _, x, u, p => by rw [erase_refinement]; exact erase_ne_refinement t x u p
+theorem erase_ne_refinementType : ∀ (t : Ty) (x : Id) (u : Ty) (p : Expr), erase t ≠ .RefinementType x u p
+  | .RefinementType _ t _, x, u, p => by rw [erase_refinement]; exact erase_ne_refinementType t x u p
   | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _ | .CharType, _, _, _
   | .RealType, _, _, _ | .StringType, _, _, _ | .BVType _ _, _, _, _ | .FPType _ _, _, _, _
   | .RoundingModeType, _, _, _ | .PropType, _, _, _ | .TypeParameter _, _, _, _ | .TupleType _, _, _, _
@@ -173,7 +173,7 @@ include hO
 
 /-- The binding of a type parameter in `bind_types xs tps tys` is the type of `zip_params` of what
 `tps` resolve to. -/
-theorem lookup_bind_types (a : Id) : ∀ (xs : List Id) (tps : List Ty),
+theorem lookup_bind_types_zip (a : Id) : ∀ (xs : List Id) (tps : List Ty),
     match lookup_type (bind_types xs tps tys) a with
     | some (.TypeBinding _ t env) => env = tys ∧ t ∈ tps ∧
         ctx_type (zip_params xs (O.resolve_all tys tps)) a = some (O.resolve tys t)
@@ -181,7 +181,7 @@ theorem lookup_bind_types (a : Id) : ∀ (xs : List Id) (tps : List Ty),
   | [], _ => by simp [bind_types, lookup_type, zip_params, ctx_type]
   | _ :: _, [] => by simp [bind_types, lookup_type, hO.resolve_all, zip_params, ctx_type]
   | x :: xs, t :: tps => by
-    have ih := lookup_bind_types a xs tps
+    have ih := lookup_bind_types_zip a xs tps
     rw [hO.resolve_all]
     simp only [bind_types, lookup_type, zip_params, ctx_type]
     by_cases hax : a = x
@@ -206,7 +206,7 @@ theorem resolve_bind_subst (xs : List Id) (tps : List Ty)
     rw [hO.resolve]; rfl
   | .TypeParameter a, _ => by
     rw [hO.resolve]
-    have h := lookup_bind_types hO tys a xs tps
+    have h := lookup_bind_types_zip hO tys a xs tps
     simp only [subst_type]
     cases hl : lookup_type (bind_types xs tps tys) a with
     | none => rw [hl] at h; simp only [h]; rfl
@@ -236,7 +236,7 @@ theorem resolve_bind_subst (xs : List Id) (tps : List Ty)
   | .ADTType s ts, hT => by
     simp only [erase, Ty.ADTType.injEq] at hT
     rw [hO.resolve]; simp only [subst_type, erase, resolve_all_bind_subst xs tps hE ts hT.2]
-  | .RefinementType x u p, hT => absurd hT (erase_ne_refinement _ x u p)
+  | .RefinementType x u p, hT => absurd hT (erase_ne_refinementType _ x u p)
   | .PiType _ _, hT => by simp [erase] at hT
   | .SigmaType _ _, hT => by simp [erase] at hT
 theorem resolve_all_bind_subst (xs : List Id) (tps : List Ty)
@@ -260,7 +260,7 @@ theorem resolve_bind_self (xs : List Id) : ∀ T : Ty,
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by rw [hO.resolve]
   | .TypeParameter a => by
     rw [hO.resolve]
-    have h := lookup_bind_types hO [] a xs (xs.map .TypeParameter)
+    have h := lookup_bind_types_zip hO [] a xs (xs.map .TypeParameter)
     cases hl : lookup_type (bind_types xs (xs.map .TypeParameter) []) a with
     | none => simp only [hl]
     | some b =>
@@ -307,7 +307,7 @@ end
 
 /-! ## Types of `okTy` at instances -/
 
-theorem ctx_type_zip_mem {a : Id} {u : Ty} : ∀ {xs : List Id} {us : List Ty},
+theorem ctx_type_zip_mem_of {a : Id} {u : Ty} : ∀ {xs : List Id} {us : List Ty},
     ctx_type (zip_params xs us) a = some u → u ∈ us
   | [], _, h => by simp [zip_params, ctx_type] at h
   | _ :: _, [], h => by simp [zip_params, ctx_type] at h
@@ -315,7 +315,7 @@ theorem ctx_type_zip_mem {a : Id} {u : Ty} : ∀ {xs : List Id} {us : List Ty},
     simp only [zip_params, ctx_type] at h
     split at h
     · cases h; exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ctx_type_zip_mem h)
+    · exact List.mem_cons_of_mem _ (ctx_type_zip_mem_of h)
 
 mutual
 /-- A substitution of kinds keeps first-order kinds if it gives first-order kinds to type parameters. -/
@@ -351,7 +351,7 @@ theorem okTy_subst (hel : elemsOk C.plain = true) {xs : List Id} {us : List Ty} 
     okTy C (erase (subst_type (zip_params xs us) T)) = true := by
   simp only [okTy, Bool.and_eq_true] at hT ⊢
   refine ⟨noBag_erase _ _ (noBag_subst (fun x u h => ?_) T hT.1), ?_⟩
-  · have := hu u (ctx_type_zip_mem h)
+  · have := hu u (ctx_type_zip_mem_of h)
     simp only [okTy, Bool.and_eq_true] at this
     exact this.1
   · rw [kindOf_erase, ← kindOf_K, kindOf_subst hel xs us T hB]
@@ -360,15 +360,15 @@ theorem okTy_subst (hel : elemsOk C.plain = true) {xs : List Id} {us : List Ty} 
     cases h : ctx_type (zip_params xs us) a with
     | none => rfl
     | some u =>
-      have := hu u (ctx_type_zip_mem h)
+      have := hu u (ctx_type_zip_mem_of h)
       simp only [okTy, Bool.and_eq_true] at this
       simp only [kindOf_K]; exact this.2
 
 /-! ## What the check of functions with type parameters gives -/
 
-theorem foKinds_append (A : Id → Bool) : ∀ a b : List Kind, foKinds A (a ++ b) = (foKinds A a && foKinds A b)
+theorem foKinds_append_kinds (A : Id → Bool) : ∀ a b : List Kind, foKinds A (a ++ b) = (foKinds A a && foKinds A b)
   | [], _ => by simp [foKinds]
-  | k :: a, b => by simp only [List.cons_append, foKinds, foKinds_append A a b, Bool.and_assoc]
+  | k :: a, b => by simp only [List.cons_append, foKinds, foKinds_append_kinds A a b, Bool.and_assoc]
 
 mutual
 /-- First-order kinds of types don't depend on the elements of bags. -/
@@ -386,7 +386,7 @@ theorem foKind_kindOf_congr {K K' : EncCfg} (ht : K.tparam = K'.tparam) (hg : K.
     split <;> simp only [foKind, foKinds_kindOf_congr ht hg A ts]
   | .RefinementType _ t _ => by simp only [Encoded.kindOf, foKind_kindOf_congr ht hg A t]
   | .SigmaType ps t => by
-    simp only [Encoded.kindOf, foKind, foKinds_append, foKindsP_kindOf_congr ht hg A ps, foKinds,
+    simp only [Encoded.kindOf, foKind, foKinds_append_kinds, foKindsP_kindOf_congr ht hg A ps, foKinds,
       foKind_kindOf_congr ht hg A t]
 theorem foKinds_kindOf_congr {K K' : EncCfg} (ht : K.tparam = K'.tparam) (hg : K.gen = K'.gen)
     (A : Id → Bool) : ∀ ts : List Ty, foKinds A (kindsOf K ts) = foKinds A (kindsOf K' ts)
@@ -413,7 +413,7 @@ theorem elemsAt_bagOf_index (hel : elemsOk C.plain = true) {u : Ty} {l : Nat} (h
   exact ⟨bagOf_index h, hlt, by rw [elemsAt_lt hlt, he]⟩
 
 /-- The elements of `elemsFit` are of erased types. -/
-theorem elemsAt_erase (hf : elemsFit C = true) (i : Nat) : erase (elemsAt C i) = elemsAt C i := by
+theorem elemsAt_erase_fit (hf : elemsFit C = true) (i : Nat) : erase (elemsAt C i) = elemsAt C i := by
   by_cases hi : i < top C
   · simp only [elemsFit, List.all_eq_true, List.mem_range, Bool.and_eq_true] at hf
     rw [elemsAt_lt hi]; exact tyEq_eq (hf i hi).1
@@ -623,7 +623,7 @@ theorem ctx_type_zip_map (ys : List Id) (vs : List Ty) (F : Ty → Ty) (a : Id) 
   rw [ctx_type_zip, ctx_type_zip]
   cases idx ys a <;> simp [List.getElem?_map]
 
-theorem ctx_type_zip_some {ys : List Id} {vs : List Ty} (hl : ys.length = vs.length) {a : Id}
+theorem ctx_type_zip_some_of {ys : List Id} {vs : List Ty} (hl : ys.length = vs.length) {a : Id}
     (h : ys.contains a = true) : ∃ v, ctx_type (zip_params ys vs) a = some v := by
   obtain ⟨i, hi⟩ := idx_some h
   have hlt := idx_lt hi
@@ -642,7 +642,7 @@ theorem subst_comp (hl : ys.length = vs.length) : ∀ T : Ty, tpsIn ys T = true 
       erase (subst_type (zip_params ys (vs.map fun v => erase (subst_type (zip_params xs us) v))) T)
   | .TypeParameter a, h => by
     simp only [tpsIn] at h
-    obtain ⟨v, hv⟩ := ctx_type_zip_some hl h
+    obtain ⟨v, hv⟩ := ctx_type_zip_some_of hl h
     simp only [subst_type, ctx_type_zip_map, hv, Option.map_some, erase_erase]
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
   | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
@@ -689,37 +689,37 @@ include hO
 
 mutual
 /-- Types without type parameters resolve to themselves. -/
-theorem resolve_closed : ∀ t : Ty, freeTP t = false → O.resolve tys t = t
+theorem resolve_noTP : ∀ t : Ty, freeTP t = false → O.resolve tys t = t
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
   | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => by rw [hO.resolve]
   | .TypeParameter _, h => by simp [freeTP] at h
-  | .TupleType ts, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_all_closed ts h]
-  | .ADTType _ ts, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_all_closed ts h]
-  | .SetType t, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_closed t h]
-  | .BagType t, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_closed t h]
-  | .RefinementType _ t _, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_closed t h]
+  | .TupleType ts, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_all_noTP ts h]
+  | .ADTType _ ts, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_all_noTP ts h]
+  | .SetType t, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_noTP t h]
+  | .BagType t, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_noTP t h]
+  | .RefinementType _ t _, h => by simp only [freeTP] at h; rw [hO.resolve]; simp only [resolve_noTP t h]
   | .MapType k v, h => by
     simp only [freeTP, Bool.or_eq_false_iff] at h; rw [hO.resolve]
-    simp only [resolve_closed k h.1, resolve_closed v h.2]
+    simp only [resolve_noTP k h.1, resolve_noTP v h.2]
   | .FunctionType ts t, h => by
     simp only [freeTP, Bool.or_eq_false_iff] at h; rw [hO.resolve]
-    simp only [resolve_all_closed ts h.1, resolve_closed t h.2]
+    simp only [resolve_all_noTP ts h.1, resolve_noTP t h.2]
   | .PiType ps t, h => by
     simp only [freeTP, Bool.or_eq_false_iff] at h; rw [hO.resolve]
-    simp only [resolve_params_closed ps h.1, resolve_closed t h.2]
+    simp only [resolve_params_noTP ps h.1, resolve_noTP t h.2]
   | .SigmaType ps t, h => by
     simp only [freeTP, Bool.or_eq_false_iff] at h; rw [hO.resolve]
-    simp only [resolve_params_closed ps h.1, resolve_closed t h.2]
-theorem resolve_all_closed : ∀ ts : List Ty, freeTPs ts = false → O.resolve_all tys ts = ts
+    simp only [resolve_params_noTP ps h.1, resolve_noTP t h.2]
+theorem resolve_all_noTP : ∀ ts : List Ty, freeTPs ts = false → O.resolve_all tys ts = ts
   | [], _ => by rw [hO.resolve_all]
   | t :: ts, h => by
     simp only [freeTPs, Bool.or_eq_false_iff] at h; rw [hO.resolve_all]
-    simp only [resolve_closed t h.1, resolve_all_closed ts h.2]
-theorem resolve_params_closed : ∀ ps : List Param, freeTPP ps = false → O.resolve_params tys ps = ps
+    simp only [resolve_noTP t h.1, resolve_all_noTP ts h.2]
+theorem resolve_params_noTP : ∀ ps : List Param, freeTPP ps = false → O.resolve_params tys ps = ps
   | [], _ => by rw [hO.resolve_params]
   | .Param _ t :: ps, h => by
     simp only [freeTPP, Bool.or_eq_false_iff] at h; rw [hO.resolve_params]
-    simp only [resolve_closed t h.1, resolve_params_closed ps h.2]
+    simp only [resolve_noTP t h.1, resolve_params_noTP ps h.2]
 end
 
 end
@@ -768,7 +768,7 @@ theorem elemsAt_instBag {i : Nat} (hB : BagsAt C xs (elemsAt C i)) (hok : okTy C
   · exact (elemsAt_bagOf hel _ (erase_erase _) (okTy_subst hel hB hok hu)).1
   · next hm =>
     rw [Bool.not_eq_true] at hm
-    rw [subst_unmentioned xs us _ hm, erase_erase, elemsAt_erase hf]
+    rw [subst_unmentioned xs us _ hm, erase_erase, elemsAt_erase_fit hf]
 
 omit hf hu in
 /-- The elements of an instance at the types of another instance. -/
@@ -820,8 +820,8 @@ theorem instSub_comp {ys : List Id} {vs : List Ty} (hl : ys.length = vs.length)
     simp only [KSub.kind_bag, instSub, instBag_comp hel hl (fun v hv' => (hv v hv').2) h]
   | .other a, h => by
     simp only [genK] at h
-    obtain ⟨v, hv'⟩ := ctx_type_zip_some hl h
-    have hm : v ∈ vs := ctx_type_zip_mem hv'
+    obtain ⟨v, hv'⟩ := ctx_type_zip_some_of hl h
+    have hm : v ∈ vs := ctx_type_zip_mem_of hv'
     have e : (instSub C ys vs).other a = Encoded.kindOf (K_of C) v := by simp only [instSub, hv']
     have e' : (instSub C ys (vs.map fun v => erase (subst_type (zip_params xs us) v))).other a =
         Encoded.kindOf (K_of C) (erase (subst_type (zip_params xs us) v)) := by
@@ -860,24 +860,24 @@ variable (h : polyOk C = true)
 include h
 
 theorem polyOk_cmp : C.sig.cmpArgs = [] := by
-  simp only [polyOk, Bool.and_eq_true, List.isEmpty_iff] at h; exact h.1.1.1.1.1.1.1.1.1.1
+  simp only [polyOk, Bool.and_eq_true, List.isEmpty_iff] at h; exact h.1.1.1.1.1.1.1.1.1.1.1
 
 theorem polyOk_fit : elemsFit C = true := by
-  simp only [polyOk, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.1.2
+  simp only [polyOk, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.1.1.2
 
 theorem polyOk_totalAt : ∀ e ∈ C.sig.totalAt, polyOf C e.1 = none := by
   simp only [polyOk, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at h
-  exact h.1.1.1.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.1.1.2
 
 theorem polyOk_flat {f : Id} {is : List Nat} (hf : C.sig.sig.flat f is = true) :
     (C.sig.sig.funs f is).isSome ∨ (C.sig.sig.unint f is).isSome := by
   simp only [polyOk, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h
-  exact h.1.1.1.1.1.1.1.2 (f, is) (by simpa [CSig.sig] using hf)
+  exact h.1.1.1.1.1.1.1.1.2 (f, is) (by simpa [CSig.sig] using hf)
 
 theorem polyOk_total {f : Id} {is : List Nat} (hf : C.sig.sig.total f is = true) :
     (C.sig.sig.funs f is).isSome ∨ (C.sig.sig.unint f is).isSome := by
   simp only [polyOk, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h
-  exact h.1.1.1.1.1.1.2 (f, is) (by simpa [CSig.sig] using hf)
+  exact h.1.1.1.1.1.1.1.2 (f, is) (by simpa [CSig.sig] using hf)
 
 omit h in
 theorem fixedAll_sound {k : Kind} (hk : fixedAll C k = true) {xs : List Id} (hx : xs ∈ gens C) :
@@ -887,7 +887,7 @@ theorem polyOk_plain {f : Id} {is : List Nat} {ks : List Kind} {k : Kind}
     (hf : C.sig.sig.funs f is = some (ks, k)) (hp : polyOf C f = none) :
     is = [] ∧ fixedAll C k = true ∧ ∀ k' ∈ ks, fixedAll C k' = true := by
   simp only [polyOk, Bool.and_eq_true, List.all_eq_true] at h
-  have := h.1.1.1.1.1.2 _ (entryAt_mem hf)
+  have := h.1.1.1.1.1.1.2 _ (entryAt_mem hf)
   simp only [hp, Option.isSome_none, Bool.false_or, Bool.and_eq_true, List.isEmpty_iff,
     List.all_eq_true] at this
   exact ⟨this.1.1, this.1.2, this.2⟩
@@ -897,7 +897,7 @@ theorem polyOk_unint {f : Id} {is : List Nat} {ks : List Kind} {k : Kind}
     polyOf C f = none ∧ (∀ i ∈ is, i < top C ∧ ∀ xs ∈ gens C, mentionsIn xs (elemsAt C i) = false) ∧
       fixedAll C k = true ∧ ∀ k' ∈ ks, fixedAll C k' = true := by
   simp only [polyOk, Bool.and_eq_true, List.all_eq_true] at h
-  have := h.1.1.1.1.2 _ (entryAt_mem hf)
+  have := h.1.1.1.1.1.2 _ (entryAt_mem hf)
   simp only [Option.isNone_iff_eq_none, decide_eq_true_eq, Bool.not_eq_true'] at this
   refine ⟨this.1.1.1, fun i hi => ⟨(this.1.1.2 i hi).1, fun xs hx => ?_⟩, this.1.2, this.2⟩
   rw [elemsAt_lt (this.1.1.2 i hi).1]; exact (this.1.1.2 i hi).2 xs hx
@@ -905,18 +905,21 @@ theorem polyOk_unint {f : Id} {is : List Nat} {ks : List Kind} {k : Kind}
 theorem polyOk_ctors {c s : Id} {fs : List (Id × Kind)} (hc : C.sig.sig.ctors c = some (s, fs)) :
     ∀ p ∈ fs, fixedAll C p.2 = true := by
   simp only [polyOk, Bool.and_eq_true, List.all_eq_true] at h
-  exact h.1.1.1.2 _ (lookup_mem hc)
+  exact h.1.1.1.1.2 _ (lookup_mem hc)
 
 theorem polyOk_pctors {c s : Id} {fs : List (Id × Kind)} (hc : C.sig.sig.pctors c = some (s, fs)) :
     ∀ p ∈ fs, fixedAll C p.2 = true := by
   simp only [polyOk, Bool.and_eq_true, List.all_eq_true] at h
-  exact h.1.1.2 _ (lookup_mem hc)
+  exact h.1.1.1.2 _ (lookup_mem hc)
 
 theorem polyOk_paramKind : fixedAll C C.sig.paramKind = true := by
-  simp only [polyOk, Bool.and_eq_true] at h; exact h.1.2
+  simp only [polyOk, Bool.and_eq_true] at h; exact h.1.1.2
+
+theorem polyOk_elems : elemsOk C.plain = true := by
+  simp only [polyOk, Bool.and_eq_true] at h; exact h.2
 
 theorem polyOk_defs : ∀ d ∈ C.defs, polyFnOk C d = true := by
-  simp only [polyOk, Bool.and_eq_true, List.all_eq_true] at h; exact h.2
+  simp only [polyOk, Bool.and_eq_true, List.all_eq_true] at h; exact h.1.2
 
 end PolyOk
 
@@ -1362,5 +1365,181 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
   case cmp =>
     intro ks' t h _
     simp [sigOf, CSig.sig, polyOk_cmp hpo] at h
+
+/-! ## `sigOf C` keeps the signature of the coverage -/
+
+theorem sigOf_eq : sigOf C = C.sig.sig.withElems (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt
+    (sigOf C).quant (sigOf C).funs (sigOf C).flat (sigOf C).total :=
+  rfl
+
+/-- `sigOf C` keeps the signature of the coverage. -/
+theorem sigOf_extends (hfa : C.sig.funsAt = []) :
+    C.sig.sig.Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant
+      (sigOf C).funs (sigOf C).flat (sigOf C).total where
+  bag i k h := by
+    rcases h with h | h
+    · exact .inl h
+    · by_cases hi : i < top C
+      · exact .inr (by rw [h]; exact (sigOf_elemKind_lt hi).symm)
+      · exact .inl (by rw [h, sig_elemKind_ge hi])
+  quant i h := by
+    have hi : i < top C := by
+      by_contra hi
+      rw [sig_quant_ge hi] at h
+      cases h
+    exact sigOf_elemKind_lt hi
+  quantQ i h := by
+    have hi : i < top C := by
+      by_contra hi
+      rw [sig_quant_ge hi] at h
+      cases h
+    rw [sigOf_quant_lt hi, h]
+  funsAt f tps x h := by simp [CSig.sig, hfa, entryOf] at h
+  totalAt f tps h := by simp only [sigOf, h, Bool.or_true, Bool.true_or]
+  funs f is x h := by rw [sigOf_funs, h, Option.some_or]
+  total f is h := by rw [sigOf_total, h, Bool.true_or]
+
+theorem sigOf_grows (hfa : C.sig.funsAt = []) : C.sig.sig.Grows (sigOf C) :=
+  ⟨_, _, _, _, _, _, _, rfl, sigOf_extends hfa⟩
+
+/-! ## The functions of the instances -/
+
+theorem lookup_zip_ksub (σ : KSub) : ∀ (ps : List Id) (ks : List Kind) (x : Id),
+    (ps.zip (ks.map σ.kind)).lookup x = ((ps.zip ks).lookup x).map σ.kind
+  | [], _, _ => rfl
+  | _ :: _, [], _ => rfl
+  | p :: ps, k :: ks, x => by
+    simp only [List.map_cons, List.zip_cons_cons, List.lookup]
+    split
+    · rfl
+    · exact lookup_zip_ksub σ ps ks x
+
+theorem mem_resolve_all {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) {t : Ty} :
+    ∀ {tps : List Ty}, t ∈ tps → O.resolve tys t ∈ O.resolve_all tys tps
+  | [], h => by simp at h
+  | u :: tps, h => by
+    rw [hO.resolve_all]
+    rcases List.mem_cons.1 h with rfl | h
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_resolve_all hO tys h)
+
+/-- **The body of an instance**: at types `us` of `okTy`, the body of a function with type parameters
+is encoded at `sigOf C` with the kinds that `instSub` makes of its entry at the elements of its type
+parameters, and the types of its elements resolve to those of the elements of the instance. -/
+theorem polyInst {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hpo : polyOk C = true) (hfa : C.sig.funsAt = [])
+    {f : Id} {xs : List Id} {js : List Nat} {ks : List Kind} {k : Kind} {c : Scope} {ps : List Id}
+    {body body' : Expr} (hP : PolyEntry C f xs js ks k c ps body body') (hf : polyOf C f = some xs)
+    {Ps P : Program} {T0 : Nat → Ty} (hFs : C.FunsDefs O Ps P T0)
+    {us : List Ty} (hu : ∀ u ∈ us, okTy C u = true) (hue : ∀ u ∈ us, erase u = u) :
+    FunIn f xs ps body Ps ∧ FunIn f xs ps body' P ∧
+      Encodes C.names (sigOf C) (fun j T => ∃ i, (i, T) ∈ c.types ∧ j = instBag C xs us i)
+        (C.sig.sig.total f js) (fun x => (ps.zip (ks.map (instSub C xs us).kind)).lookup x) body body'
+        ((instSub C xs us).kind k) false ∧
+      ∀ tys tps, O.resolve_all tys tps = us → ∀ j T, (∃ i, (i, T) ∈ c.types ∧ j = instBag C xs us i) →
+        O.resolve (bind_types xs tps tys) T = elemsAt C j := by
+  have hel := polyOk_elems hpo
+  have hfit := polyOk_fit hpo
+  obtain ⟨i1, i2, -⟩ := hFs.1 f js ks k xs ps body body' c hP.funs hP.defs hP.scope
+  refine ⟨i1, i2, ?_, ?_⟩
+  · have hD := hok.2.1
+    simp only [defsCheck, bodiesCheck, Bool.and_eq_true] at hD
+    have hall := List.all_eq_true.1 hD.1.1 _ (entryAt_mem hP.funs)
+    simp only [hP.defs, hP.scope] at hall
+    have he := Encodes.move (sigOf_extends hfa) (encodesCheck_sound hall)
+    have hs := Encodes.subst (instSub_fits hel hpo hfa hP hf hu) false (fun h => by cases h) (fun _ => rfl) he
+      (.inr hP.noQ) (Γ' := fun x => (ps.zip (ks.map (instSub C xs us).kind)).lookup x)
+      (fun x => lookup_zip_ksub _ ps ks x)
+    rw [Bool.and_false] at hs
+    exact hs
+  · rintro tys tps hr j T ⟨i, hi, rfl⟩
+    obtain ⟨-, hT, he, hokT, hB, -⟩ := hP.types (i, T) hi
+    have hE : ∀ t ∈ tps, erase (O.resolve tys t) = O.resolve tys t := fun t ht =>
+      hue _ (hr ▸ mem_resolve_all hO tys ht)
+    rw [resolve_bind_subst hO tys xs tps hE T he, hr, elemsAt_instBag hel hfit hu (hT ▸ hB) (hT ▸ hokT), ← hT]
+
+/-- The functions of `polyFuns` are what `Funs` asks of the functions of `sigOf C`. -/
+theorem polyFuns_funs {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt = [])
+    {Ps P : Program} {T0 : Nat → Ty} (hFs : C.FunsDefs O Ps P T0) {f : Id} {is : List Nat} {ks' : List Kind}
+    {k' : Kind} (h : polyFuns C f is = some (ks', k')) :
+    ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
+      Encodes C.names (sigOf C) Tf ((sigOf C).total f is) (fun x => (params.zip ks').lookup x) body body' k'
+        ((sigOf C).flat f is) ∧
+      ∀ tys tps, O.resolve_all tys tps = is.map (elemsAt C) →
+        ∀ i T, Tf i T → O.resolve (bind_types tparams tps tys) T = elemsAt C i := by
+  unfold polyFuns at h
+  split at h
+  · next hc =>
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
+    obtain ⟨⟨⟨hpo, hoa⟩, hcf⟩, hcu⟩ := hc
+    have hfit := polyOk_fit hpo
+    obtain ⟨xs, hf, hlen⟩ := polyEntry_length h
+    rcases polyOk_gen (polyOk_elems hpo) hpo hf with hn | ⟨js, ks, k, c, ps, body, body', hP⟩
+    · rw [polyEntry_none' hf hn] at h; cases h
+    · simp only [polyEntry_eq hP hf, hlen, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      have hu : ∀ u ∈ is.map (elemsAt C), okTy C u = true := List.all_eq_true.1 hoa
+      have hue : ∀ u ∈ is.map (elemsAt C), erase u = u := fun u hu' => by
+        obtain ⟨i, -, rfl⟩ := List.mem_map.1 hu'
+        exact elemsAt_erase_fit hfit i
+      obtain ⟨i1, i2, he, hr⟩ := polyInst hO hok hpo hfa hP hf hFs hu hue
+      have ht : (sigOf C).total f is = C.sig.sig.total f js := by
+        have hct : C.sig.sig.total f is = false := by
+          cases ht : C.sig.sig.total f is
+          · rfl
+          · rcases polyOk_total hpo ht with h' | h' <;> simp [hcf, hcu] at h'
+        rw [sigOf_total, hct, Bool.false_or]
+        simp only [polyFuns, hpo, hoa, hcf, hcu, Option.isNone_none, Bool.and_self, ↓reduceIte,
+          polyEntry_eq hP hf, hlen, Option.isSome_some, Bool.true_and, polyTotal_eq hP hf]
+      have hfl : (sigOf C).flat f is = false := by
+        show C.sig.sig.flat f is = false
+        cases ht : C.sig.sig.flat f is
+        · rfl
+        · rcases polyOk_flat hpo ht with h' | h' <;> simp [hcf, hcu] at h'
+      exact ⟨_, xs, ps, body, body', i1, i2, by rw [ht, hfl]; exact he, fun tys tps h' => hr tys tps h'⟩
+  · cases h
+
+/-- The functions of `polyAt` are what `Funs` asks of the functions at type arguments of `sigOf C`. -/
+theorem polyAt_funs {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt = [])
+    {Ps P : Program} {T0 : Nat → Ty} (hFs : C.FunsDefs O Ps P T0) {f : Id} {tps : List Ty} {ks' : List Kind}
+    {k' : Kind} (h : polyAt C f tps = some (ks', k')) :
+    ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
+      Encodes C.names (sigOf C) Tf ((sigOf C).totalAt f tps) (fun x => (params.zip ks').lookup x) body body' k'
+        false ∧
+      ∀ tys i T, Tf i T → O.resolve (bind_types tparams tps tys) T = elemsAt C i := by
+  unfold polyAt at h
+  split at h
+  · next hc =>
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+    obtain ⟨⟨⟨hpo, hfr⟩, hte⟩, hoa⟩ := hc
+    obtain ⟨xs, hf, hlen⟩ := polyEntry_length h
+    rcases polyOk_gen (polyOk_elems hpo) hpo hf with hn | ⟨js, ks, k, c, ps, body, body', hP⟩
+    · rw [polyEntry_none' hf hn] at h; cases h
+    · simp only [polyEntry_eq hP hf, hlen, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      have hu : ∀ u ∈ tps, okTy C u = true := List.all_eq_true.1 hoa
+      have hue : ∀ u ∈ tps, erase u = u := erase_of_mem_erase_all (tysEq_eq hte)
+      obtain ⟨i1, i2, he, hr⟩ := polyInst hO hok hpo hfa hP hf hFs hu hue
+      have ht : (sigOf C).totalAt f tps = C.sig.sig.total f js := by
+        have h1 : C.sig.sig.total f [] = false := by
+          cases ht : C.sig.sig.total f []
+          · rfl
+          · rcases polyOk_total hpo ht with h' | h'
+            · obtain ⟨⟨a, b⟩, h'⟩ := Option.isSome_iff_exists.1 h'
+              obtain ⟨hl0, -⟩ := hP.others [] a b h'
+              exact absurd (List.length_eq_zero_iff.1 hl0.symm) (polyOf_some hf).1
+            · obtain ⟨⟨a, b⟩, h'⟩ := Option.isSome_iff_exists.1 h'
+              rw [(polyOk_unint hpo h').1] at hf; cases hf
+        have h2 : C.sig.sig.totalAt f tps = false := by
+          simp only [CSig.sig, List.any_eq_false, Bool.and_eq_true, beq_iff_eq, not_and]
+          intro e he hef
+          have := polyOk_totalAt hpo e he
+          rw [hef, hf] at this; cases this
+        show (C.sig.sig.total f [] || C.sig.sig.totalAt f tps || ((polyAt C f tps).isSome && polyTotal C f)) = _
+        rw [h1, h2]
+        simp only [polyAt, hpo, hfr, hte, hoa, Bool.not_false, Bool.and_self, ↓reduceIte, polyEntry_eq hP hf,
+          hlen, Option.isSome_some, Bool.true_and, Bool.false_or, polyTotal_eq hP hf]
+      exact ⟨_, xs, ps, body, body', i1, i2, by rw [ht]; exact he,
+        fun tys => hr tys tps (resolve_all_noTP hO tys tps hfr)⟩
+  · cases h
 
 end Inox.BagInput
