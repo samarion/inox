@@ -265,7 +265,7 @@ theorem sim_bag_remove {v v' : Value} (hv : R v v') : ∀ {xs xs' : List BagEntr
       (Nat.lt_succ_of_le (Nat.le_add_left _ _)) hx hv with a b N hab hr hg
     subst hab
     split
-    · exact .ok tx
+    · exact ih
     · follow ih with zs zs' N hz hr hg
       exact .ok (.cons hx hz)
 
@@ -314,7 +314,7 @@ theorem sim_map_remove {v v' : Value} (hv : R v v') : ∀ {xs xs' : List MapEntr
       (Nat.lt_succ_of_le (Nat.le_add_left _ _)) hx hv with a b N hab hr hg
     subst hab
     split
-    · exact .ok tx
+    · exact ih
     · follow ih with zs zs' N hz hr hg
       exact .ok (.cons hx hw hz)
 
