@@ -1954,7 +1954,7 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : FreeTs S.tenv) (hTr : TruthOn Gs O Ps (truthOk S))
+    (hS0 : TyOk0 O S) (hTr : TruthOn Gs O Ps (truthOk S))
     (hTI : ∀ t T b0 rs, S.tysI t = some T → refChainB T = some (b0, rs) → ∃ gt, G t = some gt ∧
       ∀ v, WitV.WitV0 v b0 → ∃ b, gt [v] = .Ok (.BoolV b) ∧
         (b = true → O.has_type Ps (.Env [] []) v T = true))
@@ -2093,7 +2093,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : FreeTs S.tenv) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
+    (hS0 : TyOk0 O S) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
       Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →

@@ -1090,10 +1090,9 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     lowerApp S (rec Γ) f' k es
   | .UninterpretedCall f tps es => lowerUnint S (rec Γ) f tps es
   | .Lambda ps b => match lc ps b with
-    | some c => match S.lamOf c ps b with
+    | some c => match S.lamOf c (.Lambda ps b) with
       | some k =>
-        if (S.lamDefs c).isEmpty &&
-            freeOk (.Lambda ps b) (S.lamArgs c) then
+        if freeOk (.Lambda ps b) (S.lamArgs c) then
           (capArgs S c Γ (S.lamArgs c)).map fun as => (.FunctionInvocation c [] as, k)
         else none
       | none => none

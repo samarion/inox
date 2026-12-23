@@ -1187,9 +1187,14 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     match at?, θf.find? fun (p : (Id × Id) × List Ty) => p.1 == (f, g) with
     | some θ, _ | none, some (_, θ) => some (f, θ, g)
     | none, none => none) id
+  -- (an uninterpreted function may also be called at type parameters of the input, which are those
+  -- that no function has)
+  let ofInput : Ty → Bool := fun
+    | .TypeParameter a => !R.funs.any fun | .FunDef _ tps _ _ _ _ => tps.contains a
+    | T => closedTy T
   let uis : List (Id × Id × List Ty × Id × Id) := named (N.unints.eraseDups.filterMap fun (f, c) =>
     match N.uinsts.find? fun (f0, tps, c0, _) =>
-      f0 == f && c0 == c && !tps.isEmpty && closedTys tps with
+      f0 == f && c0 == c && !tps.isEmpty && tps.all ofInput with
     | some (_, tps, _, g) => some (f, erase_all tps, c, g)
     | none => match θu.lookup f, N.apps.lookup f with
       | some θ, some g => some (f, θ, c, g)
@@ -1444,11 +1449,13 @@ def Link.sortPairs (L : Link) : List (Id × List Ty × Id) :=
     | (.ADTType s Ts, s') => if argTys Ts && !L.exPairs.contains s' then some (s, Ts, s') else none
     | _ => none
 
-/-- The type arguments of the instance `i` of a sort of the input, where they are of `argTys`, or
+/-- The type arguments of the instance `i` of a sort of the input, where they are of no type
+parameters but those of the input that `τ` has a wrapper for, or
 else these without their contracts, where those are, or none. -/
 def Link.sortTargs (L : Link) (i : Id) : List Ty :=
+  let ok := boundTys (Inox.Lowered.absTys (L.τ.map (·.1)))
   match L.insts.lookup i with
-  | some (_, Ts) => if argTys Ts then Ts else if argTys (erase_all Ts) then erase_all Ts else []
+  | some (_, Ts) => if ok Ts then Ts else if ok (erase_all Ts) then erase_all Ts else []
   | none => []
 
 /-- The type arguments, without their refinements, of the values of the instance `i` of a sort of
@@ -2644,15 +2651,20 @@ def fnInsides : List Ty → Bool
 end
 
 /-- `instKinds`, where the parameters and the result with function values inside tuples, sets or maps
-are of the kinds of their types, at the instance, with the codes of these (`argK`). -/
+are of the kinds of their types, at the instance, with the codes of these (`argK`), and so are those of
+a type parameter that is a datatype at the instance and of datatypes of type parameters. -/
 def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : List LK × LK :=
   let (ks, k) := L.instKinds R f ks k
   match lookup_fun R.funs (L.fn f) with
   | .Ok (.FunDef _ tps _ pts ret _) =>
     if ks.length != pts.length then (ks, k) else
     let σ := fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a
+    let atData : Ty → Bool := fun
+      | .TypeParameter a => (σ a).any (· matches .ADTType _ _)
+      | .ADTType _ Ts => Ts.any (· matches .TypeParameter _)
+      | _ => false
     let atTy : LK → Ty → LK := fun k T =>
-      if knownK k || !fnInside T then k else
+      if knownK k || !(fnInside T || atData T) then k else
       let k' := argK L.τ (L.ds R) (L.cg R) (esubst σ T)
       if knownK k' then k' else k
     ((ks.zip pts).map fun (k, T) => atTy k T, atTy k ret)
@@ -3262,7 +3274,8 @@ theorem freeTs_freeTenv (R : InputRead) : Inox.Lowered.FreeTs R.freeTenv :=
 
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
-  tenv := R.freeTenv
+  abs := L.τ.map (·.1)
+  tenv := Inox.Lowered.absTys (L.τ.map (·.1))
   total := R.total
   isPartial := !R.total
   propAsm := R.propAsm

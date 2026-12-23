@@ -464,16 +464,6 @@ theorem erase_all_mem : ∀ {Vs : List Ty} {U : Ty}, U ∈ erase_all Vs → ∃ 
     · obtain ⟨W, hW, rfl⟩ := erase_all_mem h
       exact ⟨W, by simp [hW], rfl⟩
 
-theorem sortTargs_argTys (L : Link) (i : Id) : argTys (L.sortTargs i) = true := by
-  unfold Link.sortTargs
-  split
-  · split
-    · assumption
-    · split
-      · assumption
-      · rfl
-  · rfl
-
 theorem lookup_zip_mem' : ∀ {tps : List Id} {Us : List Ty} {a : Id} {U : Ty},
     (tps.zip Us).lookup a = some U → U ∈ Us
   | [], _, _, _, h => by simp at h

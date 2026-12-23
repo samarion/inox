@@ -1407,7 +1407,8 @@ theorem callEqs_interps (R : InputRead) (is : List Interpretation) (r : TermStep
 theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     teOf { R with interps := is } r L = teOf R r L := by
   unfold teOf
-  simp only [refs_interps, typsC_interps, linkAlts_interps, valuesOf_interps, linkVals_interps, callEqs_interps,
+  simp only [refs_interps, typsC_interps, linkAlts_interps, valuesOf_interps,
+    linkVals_interps, callEqs_interps,
     lamTab_interps, typedWith_interps, typedAppsX_interps]
   rfl
 

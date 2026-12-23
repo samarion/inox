@@ -33,6 +33,7 @@ public import Inox.Joined.LamRen
 public import Inox.Joined.PathTy
 public import Inox.Joined.Parts
 public import Inox.Joined.InBs
+public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
 public import Inox.Joined.IbValues
@@ -2097,14 +2098,14 @@ def LamWf (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
 /-- Where the classes go by results, an expression of `LamWf` has the same results in environments of
 values of one class. -/
 theorem evalSame_of_lamWf {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (hR : ByResults.on → ResultsOk O R.program) {Γ : List (Id × Ty)} {X : List Id} {e : Expr} {T : Ty}
-    {gt : List Instance} (hgt : instances_ok R.program gt gt = true) (hc : lamClosedIn X [] e = true)
+    (hR : ByResults.on → ResultsOk O R.program) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    {gt : List Instance} (hgt : instances_ok R.program gt gt = true)
     (hT : tcE R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e =
       some (erase T))
     (hs : ByResults.on → sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true)
     (on : ByResults.on) :
     EvalSame O R.program (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e (erase T) :=
-  evalSame_of_check on hO hTW ((hR on).adm _) (gtOk_of_instances_ok hgt) hc hT (hs on)
+  evalSame_of_check on hO hTW ((hR on).adm _) (gtOk_of_instances_ok hgt) hT (hs on)
 
 theorem lamWfB_spec {R : InputRead} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : lamWfB R Γ e T = true) : LamWf R Γ e T := by
@@ -2131,8 +2132,8 @@ theorem laVal_none {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {
     | some T => cases hT T hw; rfl
 
 /-- A lambda that the link names by a constant (`Link.lm`): it captures only the variables
-of `Link.la`, of the types of `Link.laTy`, names no type parameter and has no lets around it, and
-it is applied through a function `h` of `fnT` of as many arguments, whose type is its own
+of `Link.la`, of the types of `Link.laTy`, and has no lets around it, and it is
+applied through a function `h` of `fnT` of as many arguments, whose type is its own
 (`lamWfB`). -/
 def lamCheck (R : InputRead) (L : Link) : Id × List Param × Expr × Id → Bool
   | (c, ps, b, h) =>
@@ -2336,7 +2337,7 @@ of its constant, as the lambda of the constant does. The constant has no lets ar
 def lrCheck (R : InputRead) (L : Link) : Id × List Param × Expr → Bool
   | (c, ps, b) =>
     let as := (L.la.lookup c).getD []
-    lrNamed L (c, ps, b) && lamClosedIn (as.map Prod.fst) ps b && (L.ld.lookup c).isNone &&
+    lrNamed L (c, ps, b) && (L.ld.lookup c).isNone &&
     match (L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)).bind fun q => L.appTy R q.2.2 with
     | some (.FunctionType Ts U) => lamWfB R (L.laCtx R c as) (.Lambda ps b) (.FunctionType Ts U)
     | _ => false
@@ -2344,15 +2345,14 @@ def lrCheck (R : InputRead) (L : Link) : Id × List Param × Expr → Bool
 theorem lrCheck_spec {R : InputRead} {L : Link} {c h : Id} {ps ps0 : List Param} {b b0 : Expr}
     (hc : lrCheck R L (c, ps, b) = true)
     (hl : (L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)) = some (ps0, b0, h)) :
-    L.ld.lookup c = none ∧ lamClosedIn (((L.la.lookup c).getD []).map Prod.fst) ps b = true ∧
-      Inox.Alpha.lamAlpha ps b ps0 b0 = true ∧
+    L.ld.lookup c = none ∧ Inox.Alpha.lamAlpha ps b ps0 b0 = true ∧
       ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
         LamWf R (L.laCtx R c ((L.la.lookup c).getD [])) (.Lambda ps b) (.FunctionType Ts U) := by
   simp only [lrCheck, lrNamed, hl, Option.bind_some, Bool.and_eq_true,
     Option.isNone_iff_eq_none] at hc
-  obtain ⟨⟨⟨⟨ha, -⟩, hsc⟩, hld⟩, hty⟩ := hc
+  obtain ⟨⟨⟨ha, -⟩, hld⟩, hty⟩ := hc
   split at hty
-  · next Ts U hT => exact ⟨hld, hsc, ha, Ts, U, hT, lamWfB_spec hty⟩
+  · next Ts U hT => exact ⟨hld, ha, Ts, U, hT, lamWfB_spec hty⟩
   · cases hty
 
 /-- `Link.appRefs` of the link of the input to the query, of the functions of the query: a
@@ -5190,6 +5190,14 @@ theorem ctxBound_captured {ps : List Param} {b : Expr} {Γ : List (Id × Ty)}
       · exact absurd rfl hne
       · exact ih hp
 
+/-- The first of environments whose values have the same codes, on both sides. -/
+theorem envRel_self {Q : Ty → Value → Prop} {O : Oracle} {P : Program} {Γ : List (Id × Ty)}
+    {vs1 vs2 : List Binding}
+    (h : EnvRel (fun T a b => Q T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
+    EnvRel (fun T a b => Q T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs1 :=
+  fun x T hx => (h x T hx).imp (fun ⟨a, _, h1, _, h2, _⟩ => ⟨a, a, h1, h1, h2, rfl⟩)
+    fun h => ⟨h.1, h.1⟩
+
 /-- The second of related environments has values of the variables of which the first has. -/
 theorem envRel_bound {R : Ty → Value → Value → Prop} {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
     (h : EnvRel R Γ vs1 vs2) (hb : ∀ p ∈ Γ, ∃ a, lookup_var vs1 p.1 = .Ok a) :
@@ -5224,25 +5232,61 @@ theorem ctxBound_erase {Γ : List (Id × Ty)} {vs : List Binding} {e : Expr} (h 
   rw [ibVarTy_erase, Option.isSome_map]; exact h x hx
 
 /-- A value of a type-checked lambda with lets around it is a function value of its type, and it has
-the code of the value that the lambda has in any environment of values of the same classes. -/
+the code of the value that the lambda has in any environment of values of the same codes, where the
+environment binds no type parameter or the lambda names none. -/
 theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResultsOk O R.program)
     {Γ : List (Id × Ty)} {e : Expr} {Ts : List Ty} {U : Ty}
     (hw : LamWf R Γ e (.FunctionType Ts U)) {vs1 vs2 : List Binding}
     (hb : ∀ p ∈ Γ, ∃ a, lookup_var vs1 p.1 = .Ok a)
     (hv : EnvSame O R.program Γ vs1 vs2)
-    {tys : List TypeBinding} {n : Int} {v : Value}
+    {tys : List TypeBinding} (hty : tys = [] ∨ NoTyParams e) {n : Int} {v : Value}
     (h : eval O R.program true n (.Env tys vs1) e = .Ok v) :
     (FunPlain O R (.FunctionType Ts U) v ∧
       (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) v v)) ∧ ∃ m v', eval O R.program true m (.Env [] vs2) e = .Ok v' ∧
       linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U) v' := by
   obtain ⟨hc, gt, hgt, hT, hs⟩ := hw
-  obtain ⟨ht, m, v', hv', he⟩ := (let_val (P := R.program) hO hTW (gtOk_of_instances_ok hgt) hc hT
-    (evalSame_of_lamWf hO hTW hR hgt hc hT hs)
-    (ctxBound_erase (ctxBound_captured hc hb))
+  have hbd := ctxBound_erase (ctxBound_captured hc hb)
+  have H : ∃ σ, TyAgree σ tys ∧ tcE R.ctors R.sorts (instL gt) σ
+      (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase (.FunctionType Ts U)) ∧
+      Inox.Equivalent.EV (.ClosureV [] e (.Env tys vs1)) (.ClosureV [] e (.Env [] vs1)) := by
+    rcases hty with rfl | hty
+    · exact ⟨[], tyAgree_nil, hT, Inox.Equivalent.eqv_refl _⟩
+    · exact ⟨_, tyAgree_tysOf tys, (tcE_noTyParams _ hty _).trans hT,
+        Inox.TypeSubst.ev_tyfree_clo rfl hty tys [] vs1⟩
+  obtain ⟨σ, hag, hT1, hev⟩ := H
+  obtain ⟨ht, m, v', hv', he⟩ := (let_val (P := R.program) hO hTW (gtOk_of_instances_ok hgt) hag
+    hT1 hT (evalSame_of_lamWf hO hTW hR hgt hT hs) hev hbd hbd
     (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb))) (envRel_erase hv)).1 h
   rw [erase_erase] at ht he
   exact ⟨⟨⟨rfl, ht.tcv⟩, ht.per⟩, m, v', hv', he⟩
+
+/-- `lamWf_val`, for the expression of a function of type parameters, evaluated where these have the
+types of `Θ`, that is the type-checked one with these types in their place. -/
+theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hR : ByResults.on → ResultsOk O R.program)
+    {Γ Θ : List (Id × Ty)} {e : Expr} {Ts : List Ty} {U : Ty}
+    (he : ∀ a u, Θ.lookup a = some u → erase u = u)
+    (hX : Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS Θ)) e = e)
+    (hw : LamWf R Γ (Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) e) (.FunctionType Ts U))
+    {vs1 vs2 : List Binding} (hb : ∀ p ∈ Γ, ∃ a, lookup_var vs1 p.1 = .Ok a)
+    (hv : EnvRel (fun T a b => SelfT O R.program T a ∧
+      chainCodeT O R.program T a = chainCodeT O R.program T b) Γ vs1 vs2)
+    {tys : List TypeBinding} (hTy : TyOk O Θ (.Env tys vs1)) {n : Int} {v : Value}
+    (h : eval O R.program true n (.Env tys vs1) e = .Ok v) :
+    (FunPlain O R (.FunctionType Ts U) v ∧
+      (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) v v)) ∧ ∃ m v', eval O R.program true m (.Env [] vs2)
+        (Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) e) = .Ok v' ∧
+      linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U) v' := by
+  obtain ⟨hc, gt, hgt, hT, hs⟩ := hw
+  obtain ⟨ht, m, v', hv', hco⟩ := let_val_inst (P := R.program) hO hTW (gtOk_of_instances_ok hgt)
+    (fun a u hu => by
+      rw [← Intended.soundRest_resolve_eq hO.toSoundRest]; exact hTy a u hu) he hX hT
+    (evalSame_of_lamWf hO hTW hR hgt hT hs)
+    (ctxBound_erase (ctxBound_captured hc hb))
+    (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb))) (envRel_erase hv) h
+  rw [erase_erase] at ht hco
+  exact ⟨⟨⟨rfl, ht.tcv⟩, ht.per⟩, m, v', hv', hco⟩
 
 /-- The function value of a type-checked lambda with lets around it (`letsFn`) is of its type, and
 has one code in environments of values of the same classes. -/
@@ -5261,8 +5305,8 @@ theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   obtain ⟨hc, gt, hgt, hT, hs⟩ := hw
   obtain ⟨hc', gt', hgt', hT', hs'⟩ := hw'
   obtain ⟨ht, he⟩ := letsFn_code (P := R.program) hO hTW (gtOk_of_instances_ok hgt)
-    (gtOk_of_instances_ok hgt') hc hT hc' hT' (evalSame_of_lamWf hO hTW hR hgt hc hT hs)
-    (evalSame_of_lamWf hO hTW hR hgt' hc' hT' hs') (ctxBound_erase (ctxBound_captured hc hb))
+    (gtOk_of_instances_ok hgt') hT hT' (evalSame_of_lamWf hO hTW hR hgt hT hs)
+    (evalSame_of_lamWf hO hTW hR hgt' hT' hs') (ctxBound_erase (ctxBound_captured hc hb))
     (ctxBound_erase (ctxBound_captured hc' hb))
     (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb)))
     (ctxBound_erase (ctxBound_captured hc' (envRel_bound hv hb))) (envRel_erase hv)
@@ -6907,8 +6951,8 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   have hE' := opCtx_same hE hΔ hs
   simp only [opSame, Bool.and_eq_true] at hs
   replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ = true)
-  obtain ⟨_, _, _, hc⟩ := evalSame_of_check on hO hTW ((hR on).adm _) hGT hs.1.2 hT hs.2 [] [] vars vars
-    hB hB hE' f v h0
+  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW ((hR on).adm _) hGT hT hs.2).nil hGT hT
+    hB hB hE' h0
   rw [he, erase_erase] at hc
   exact (csame_val hc).1.2 on
 
@@ -13041,6 +13085,19 @@ theorem laVal_fnWit {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
         rcases hS with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> simp [hk]
       exact ⟨u, hH, h0 ▸ hV⟩
 
+/-- The function values of the lambdas of `S` with the lets of `LSig.lamDefs` around them
+(`letsFn`), in the values of the variables that they capture: the lets can be moved into the lambda,
+and, whether they have values or not, the function values are of the kind of the lambda, and the graph
+of the constant of the lambda gives their lowerings. -/
+def LiftOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (G : Graph) (O : Oracle)
+    (Ps : Program) : Prop :=
+  ∀ c ps b k, S.lams c = some (ps, b, k) → letsIn ps (S.lamDefs c) = true ∧
+    ∀ vs ws, List.Forall₂ (fun p v => ∃ w, lookup_var vs p.1 = .Ok w ∧
+        LamArgV CT S C Cd c p.1 w v) (S.lamArgs c) ws →
+    Has S.kinds Cd k (letsFn O Ps (S.lamDefs c) ps b vs) ∧
+      ∃ v', VK S.cmap C k (letsFn O Ps (S.lamDefs c) ps b vs) v' CT ∧
+        ∃ gc, G c = some gc ∧ gc ws = .Ok v'
+
 /-- The variables of the query that name lambdas of the link have the codes of closures of these
 lambdas, or the closures that apply these codes, as `val` gives them (`Inox.Lowered.LamVar`), where
 the variables that they capture are free in them, and the query has the variables that these are
@@ -13067,7 +13124,7 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
     (hW : WitsOk O R.program (L.wits R) (L.sig R).kinds (CodeTy O R L))
     (hAWw : ∀ y T, (L.wkeys R).lookup y = some T →
       (AW ++ AWg).lookup y = AW.lookup y)
-    (hLamC : ValuesOk (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L) noGraph G O R.program)
+    (hLift : LiftOk (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L) G O R.program)
     {c h : Id} {ps : List Param} {b : Expr} {k : LK} {val : Int → Value}
     (hlk : (L.sig R).lams c = some (ps, b, k)) (hld : L.ld.lookup c = none)
     (hcd : ∀ v, Has (L.sig R).kinds (CodeTy O R L) k v → CodeTy O R L h v)
@@ -13207,30 +13264,16 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
       .Env [] (capEnv ps b (as.map Prod.fst) (as.map wf)) :=
     Inox.FMono.capture_idem (.Env [] (zipB (as.map Prod.fst) (as.map wf))) (.Lambda ps b)
   have hla : (L.sig R).lamArgs c = as := has
-  obtain ⟨hhas, v', hvk, gc, hgc, hgv⟩ := hLamC.lam c ps b k ⟨_, _, hlk, .inl rfl⟩
-    (.Env [] (capEnv ps b (as.map Prod.fst) (as.map wf)))
-    (as.map (laVal cd R r L bs (AW ++ AWg)))
-    (by rw [hla]; exact forall₂_of_map _ as fun p hp => ⟨wf p, hlu p hp, (hwf p hp).2⟩) 0 _
-    (by rw [hds, Inox.Lowered.letsE, List.foldr_nil, fevalA, hcap])
+  obtain ⟨hhas, v', hvk, gc, hgc, hgv⟩ := (hLift c ps b k hlk).2
+    (capEnv ps b (as.map Prod.fst) (as.map wf)) (as.map (laVal cd R r L bs (AW ++ AWg)))
+    (by rw [hla]; exact forall₂_of_map _ as fun p hp => ⟨wf p, hlu p hp, (hwf p hp).2⟩)
+  rw [hds, letsFn_nil hO, hcap] at hhas hvk
   rw [hgr] at hgc
   cases hgc
   cases hgv
   obtain ⟨B, hj, hB⟩ := hdec _ _ hvk
   exact ⟨_, as.map (laVal cd R r L bs (AW ++ AWg)), B, hqc, hj, hB, hcd _ hhas,
     forall₂_of_map _ as fun p hp => ⟨_, hlu p hp, (hwf p hp).1, (hwf p hp).2⟩⟩
-
-/-- The function values of the lambdas of `S` with the lets of `LSig.lamDefs` around them
-(`letsFn`), in the values of the variables that they capture: the lets can be moved into the lambda,
-and, whether they have values or not, the function values are of the kind of the lambda, and the graph
-of the constant of the lambda gives their lowerings. -/
-def LiftOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (G : Graph) (O : Oracle)
-    (Ps : Program) : Prop :=
-  ∀ c ps b k, S.lams c = some (ps, b, k) → letsIn ps (S.lamDefs c) = true ∧
-    ∀ vs ws, List.Forall₂ (fun p v => ∃ w, lookup_var vs p.1 = .Ok w ∧
-        LamArgV CT S C Cd c p.1 w v) (S.lamArgs c) ws →
-    Has S.kinds Cd k (letsFn O Ps (S.lamDefs c) ps b vs) ∧
-      ∃ v', VK S.cmap C k (letsFn O Ps (S.lamDefs c) ps b vs) v' CT ∧
-        ∃ gc, G c = some gc ∧ gc ws = .Ok v'
 
 /-- What the link theorem gives of the lambdas of the link: the link `L` is `L0` with or without
 its refinements of results, at some values `inBs` of the input, the lowering of the expressions of
@@ -14988,25 +15031,43 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       obtain ⟨h1, v', h2, -⟩ := h _ hf hc
       exact ⟨h1, v', h2⟩
     -- the closures of lambdas, those that apply them with their codes
-    have hLam' : ∀ c ps b k, (L.sig R).NamesLam c ps b k → ∀ env,
+    have hLam' : ∀ Θ c e k, ((L.sig R).at Θ).NamesLam c e k → ∀ env, TyOk O Θ env →
         ∀ ws, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
             LamArgV (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L) c p.1 w v)
           ((L.sig R).lamArgs c) ws →
-        ∀ fuel v, feval noGraph O R.program fuel env (letsE ((L.sig R).lamDefs c) (.Lambda ps b)) =
-            .Ok v →
+        ∀ fuel v, feval noGraph O R.program fuel env e = .Ok v →
         Has (L.sig R).kinds (CodeTy O R L) k v ∧
           ∃ v', (VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧
             ∃ gc, appGraph cd O R L (codesT O R.program cd) (dataOf r) c = some gc ∧
               gc ws = .Ok v') ∧
             ∀ h n, k = .fn h n → ∃ qs, v' = mkClo h qs (cd (L.dTy R h) v) := by
-      rintro c ps1 b1 k ⟨ps0, b0, hl, hren⟩ env ws hws fuel v hv
-      obtain ⟨tys, vs⟩ := env
+      rintro Θ c e k ⟨ps0, b0, hl, ⟨ps1, b1⟩, hren, hq⟩ ⟨tys, vs⟩ hTy ws hws fuel v hv
+      change (ps1, b1) = (ps0, b0) ∨ (ps1, b1) ∈ (L.sig R).lamRens c at hren
       obtain ⟨h0, Ts, U, vs2, hlk0, hT, hwf, hwf', hb, hrel, h⟩ := (hLams c ps0 b0 k hl).2 vs ws hws
+      have hvE := Inox.Truth.feval_sound_guarded hO hTW hv
+      clear hv
+      -- the lambda of the constant, or one of its renamed ones, where no type is bound
+      suffices H : LamWf R (L.laCtx R c ((L.la.lookup c).getD []))
+            (letsE ((L.sig R).lamDefs c) (.Lambda ps1 b1)) (.FunctionType Ts U) ∧
+          ∀ tys, (tys = [] ∨ NoTyParams (letsE ((L.sig R).lamDefs c) (.Lambda ps1 b1))) →
+            ∀ n v, eval O R.program true n (.Env tys vs)
+              (letsE ((L.sig R).lamDefs c) (.Lambda ps1 b1)) = .Ok v →
+            linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U)
+              (letsFn O R.program ((L.sig R).lamDefs c) ps0 b0 vs2) by
+        obtain ⟨hwfE, H⟩ := H
+        rcases hq with ⟨hn, rfl⟩ | ⟨he, hX, hq⟩
+        · exact h _ (lamWf_val hO hTW (PerLink.res (L := L)) hwfE hb hrel (.inr hn) hvE).1 (H _ (.inr hn) _ _ hvE)
+        · have hq : Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) e =
+              letsE ((L.sig R).lamDefs c) (.Lambda ps1 b1) := hq
+          obtain ⟨hf, m, v', hv', hc⟩ := lamWf_val_inst hO hTW (PerLink.res (L := L)) he hX (hq ▸ hwfE) hb
+            (envRel_self hrel) hTy hvE
+          exact h _ hf (hc.trans (H _ (.inl rfl) _ _ (hq ▸ hv')))
+      clear hvE hq hTy v
       rcases hren with hren | hren
       · cases hren
-        obtain ⟨hf, m, v', hv', hc⟩ := lamWf_val hO hTW (PerLink.res (L := L)) hwf hb hrel
-          (Inox.Truth.feval_sound_guarded hO hTW hv)
-        exact h _ hf (by rw [letsFn_eq hO hv']; exact hc)
+        refine ⟨hwf, fun tys hty n v hvE => ?_⟩
+        obtain ⟨-, m, v', hv', hc⟩ := lamWf_val hO hTW (PerLink.res (L := L)) hwf hb hrel hty hvE
+        rw [letsFn_eq hO hv']; exact hc
       -- the closure is that of the lambda of the constant over the same captured values, up to the
       -- names of the variables that they bind
       obtain ⟨q, hqf, he⟩ := List.mem_map.mp hren
@@ -15015,33 +15076,36 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       obtain ⟨c', q⟩ := q
       obtain rfl : c' = c := by simpa using hqc
       obtain rfl : q = (ps1, b1) := he
-      obtain ⟨hld, hsc1, ha, Ts1, U1, hT1, hwf1⟩ := lrCheck_spec (hlrc _ hq) hlk0
+      obtain ⟨hld, ha, Ts1, U1, hT1, hwf1⟩ := lrCheck_spec (hlrc _ hq) hlk0
       obtain ⟨rfl, rfl⟩ : Ts1 = Ts ∧ U1 = U := by
         have := hT1.symm.trans hT
         simpa using this
       have hds : (L.sig R).lamDefs c' = [] := by simp only [Link.sig, hld, Option.getD_none]
-      rw [hds] at hwf hv h
-      simp only [letsE, List.foldr_nil] at hwf hv
-      have hev := Inox.Truth.feval_sound_guarded hO hTW hv
+      rw [hds] at hwf ⊢
+      simp only [letsE, List.foldr_nil] at hwf ⊢
+      refine ⟨hwf1, fun tys hty n v hev => ?_⟩
       obtain rfl : Value.ClosureV ps1 b1 (capture (.Env tys vs) (.Lambda ps1 b1)) = v := by
         simpa only [eval, Result.Ok.injEq] using hev
       have clo : ∀ ps b, eval O R.program true 0 (.Env [] vs) (.Lambda ps b) =
           .Ok (.ClosureV ps b (capture (.Env [] vs) (.Lambda ps b))) := fun ps b => by
         simp only [eval]
-      have hf := (lamWf_val hO hTW (PerLink.res (L := L)) hwf1 hb hrel hev).1
-      have hf1 := (lamWf_val hO hTW (PerLink.res (L := L)) hwf1 hb hrel (clo ps1 b1)).1
-      obtain ⟨hf0, m, v', hv', hc⟩ := lamWf_val hO hTW (PerLink.res (L := L)) hwf hb hrel (clo ps0 b0)
-      refine h _ hf ?_
+      have hf := (lamWf_val hO hTW (PerLink.res (L := L)) hwf1 hb hrel hty hev).1
+      have hf1 := (lamWf_val hO hTW (PerLink.res (L := L)) hwf1 hb hrel (.inl rfl) (clo ps1 b1)).1
+      obtain ⟨hf0, m, v', hv', hc⟩ := lamWf_val hO hTW (PerLink.res (L := L)) hwf hb hrel (.inl rfl)
+        (clo ps0 b0)
       rw [letsFn_eq hO (ds := []) hv']
       refine Eq.trans (chainCodeT_eq (.trans
-        (.step ⟨CVal.selfT ⟨hf.1.2, hf.2⟩, CVal.selfT ⟨hf1.1.2, hf1.2⟩, .inr (ev_lam_tys hsc1 tys [] _)⟩)
+        (.step ⟨CVal.selfT ⟨hf.1.2, hf.2⟩, CVal.selfT ⟨hf1.1.2, hf1.2⟩, .inr (by
+          rcases hty with rfl | hty
+          · exact Inox.Equivalent.eqv_refl _
+          · exact ev_lam_tys hty tys [] _)⟩)
         (.step ⟨CVal.selfT ⟨hf1.1.2, hf1.2⟩, CVal.selfT ⟨hf0.1.2, hf0.2⟩, .inr
           (Inox.Alpha.lamAlpha_ev ha fun x h1 h0 => (Inox.Canon.lookup_sort_trim h1 vs).trans
             (Inox.Canon.lookup_sort_trim h0 vs).symm)⟩))) hc
     have hLam : LamOk (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
         noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program := by
-      intro c ps b k hl env ws hws fuel v hv
-      obtain ⟨h1, v', h2, -⟩ := hLam' c ps b k hl env ws hws fuel v hv
+      intro Θ c e k hl env hTy ws hws fuel v hv
+      obtain ⟨h1, v', h2, -⟩ := hLam' Θ c e k hl env hTy ws hws fuel v hv
       exact ⟨h1, v', h2⟩
     have hLamC : ValuesOk (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
         noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program := ⟨hLam, valKinds_graph hO hTW htys, typs_graph htysA⟩
@@ -15333,7 +15397,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have hI0 : invLowFn R r L0 = invLowFn R r L := by
         rcases hLL with rfl | rfl <;> rfl
       have := invLow_sound (C := codesT O R.program cd) (Cd := CodeTy O R L) (cd := allCd O R.program cd) hO hTW hBI hIH hF hC
-        hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) (sigOk_of_check hDo hFo hS') hEq
+        hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) (sigOk_of_check hDo hFo hS') hEq
         (fun {T B E v u w'} hv hB hu hw => by
           cases repV_det hu (repV_own v)
           exact lower_vhL (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hdm (hLrefs ▸ hRCw)
@@ -15370,7 +15434,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       intro s g hg hd T E w hw hres hof _ E1 y
       obtain ⟨E2, hw2⟩ := has_type_adt_resolved hO hTW _ T E w (Nat.lt_succ_self _) hw hres
       exact invLowW_sound (C := codesT O R.program cd) (Cd := CodeTy O R L) hO hTW hBI hIH hF hC
-        hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) (sigOk_of_check hDo hFo hS') hEq
+        hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) (sigOk_of_check hDo hFo hS') hEq
         s g hg E2 w _ hw2 (kdom_has hkd hd (fun _ _ _ _ _ _ => trivial) hof) (kdom_vk hC.ctorInj codesT_plain hkd hd (rep_self hof))
         (fun B hB => tyEq_eq _ _ _ hB ▸ kdom_hasV hFo hrm hkd hd (rep_self hof)) E1 y
     have hRCA : RefCtorsA R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R)
@@ -15405,7 +15469,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       obtain ⟨E2, hw2⟩ := has_type_adt_resolved hO hTW _ T E w (Nat.lt_succ_self _) hw hres
       have hw2 := has_type_adt_env hTW hw2 (.Env [] [])
       exact invLowW_sound (C := codesT O R.program cd) (Cd := CodeTy O R L) hO hTW hBI hIH hF hC
-        hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) (sigOk_of_check hDo hFo hS') hEq
+        hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) (sigOk_of_check hDo hFo hS') hEq
         s g hg (.Env [] []) w _ hw2 (fnK_code hO hTW (fnK_kfdom hkd hd) hof hcv
           (.inl ⟨[], .ADTType s [], rfl, rfl, hw2⟩))
         (fnK_vk hC.ctorInj (fnK_kfdom hkd hd) (fun F g ps b e h => by
@@ -15805,7 +15869,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           hInl hRef hMerge hBase hPS fuel.toNat h B _ _ hE hTy fuel (Int.self_le_toNat fuel) _ hv
         exact ⟨h1, v', h2, max fuel B', h3⟩
       obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC
-        hInl hRef hMerge hBase hPS (freeTs_freeTenv R) fuel.toNat h B _ _ hE (by envty) fuel
+        hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) fuel.toNat h B _ _ hE (by envty) fuel
         (Int.self_le_toNat fuel) _ hv
       exact ⟨h1, v', h2, max fuel B', h3⟩
     have hAWi : ∀ y v, AW.lookup y = some v → (L.wkeys R).lookup y = some .IntegerType →
@@ -15846,7 +15910,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           exact ⟨hpre, List.mem_map.mpr ⟨y1, hy1, hy⟩⟩)
         hAWv hAWd hAWadt hCgW
         (fun y T hy => by simp only [List.lookup_append, hAWgnone y (hwg y T hy), Option.or_none])
-        hLamC
+        hLift
     have hLV : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) →
         (∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
           L.ωg.any (·.2 == p.2) = false ∧ L.capOk R c p = true) →
@@ -16009,7 +16073,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     have hSide : SideRead cd O R r L bs bs' :=
       ⟨@fun e y h n hlc hsc hyo fuel v hv => by
         obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
-          hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) fuel.toNat
+          hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) fuel.toNat
           ((lowers_sound _ 1000).1 _ _ _ _ hlc) _ _ _ hEnv (by envty) fuel (Int.self_le_toNat fuel) _ hv
         have h4 := hσ _ _ _ (le_max_right (max fuel B') 1) (h3 _ (le_max_left _ _))
         simp only [fevalA, env_vars] at h4
@@ -16042,9 +16106,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           have hls : lamSub L (.Variable y) = .FunctionInvocation c [] args := by assumption
           simp only [Bool.and_eq_true] at hsc
           obtain ⟨hlo, hca⟩ := hsc
-          obtain ⟨ps, b, hnl, rfl⟩ := sideLam_spec hlo
+          have hnl := sideLam_spec hlo
           obtain ⟨ws, hws, hwe⟩ := capArgs_eval hEnv (Inox.Lowered.capsEq_spec hca)
-          obtain ⟨-, v'', ⟨-, gc, hgc, hgv⟩, hq⟩ := hLam' c ps b _ hnl _ ws hws _ _ hv
+          obtain ⟨-, v'', ⟨-, gc, hgc, hgv⟩, hq⟩ := hLam' (L.sig R).tenv c _ _ hnl _ (tyOk_abs hO _ rfl) ws hws _ _ hv
           have h5 := hσ (.Variable y) 1 v'' (by omega) (by
             rw [hls]
             simp only [fevalA, hwe 1 (by omega)]
@@ -16059,7 +16123,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         unfold codeLow at hc
         obtain ⟨hlc, hsc⟩ := Bool.and_eq_true_iff.mp hc
         obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
-          hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) fuel.toNat
+          hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) fuel.toNat
           ((lowers_sound _ 1000).1 _ _ _ _ hlc) _ _ _ hEnv (by envty) fuel (Int.self_le_toNat fuel) _ hv
         have h4 := hσ _ _ _ (le_max_right (max fuel B') 1) (h3 _ (le_max_left _ _))
         simp only [fevalA, env_vars] at h4
@@ -16122,12 +16186,12 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') := by
       intro e e' h fuel b hv
       obtain ⟨-, v', hvk, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl
-        hRef hMerge hBase hPS (freeTs_freeTenv R) fuel.toNat h _ _ _ hEnv (by envty) fuel
+        hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) fuel.toNat h _ _ _ hEnv (by envty) fuel
         (Int.self_le_toNat fuel) _ hv
       rw [show v' = .BoolV b from any_prim hvk rfl] at hev
       exact ⟨max fuel B', hev⟩
     have hCS := Inox.Lowered.truthSound_of_truth hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef
-      hMerge hBase hPS hEnv (tyOk_free hO (freeTs_freeTenv R) rfl)
+      hMerge hBase hPS hEnv (tyOk_abs hO _ rfl)
     have hBxR : BoolsOk (boolExpr R.funs) noGraph O R.program := fun _ he _ _ _ hv =>
       boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv)
     have hbl : ∀ e, boolExpr R.funs e = true → ∀ fuel,
@@ -16135,7 +16199,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         feval noGraph O R.program fuel (Env.Env [] bs) e = .Ok (.BoolV true) :=
       fun e he fuel hf0 => Inox.FMono.ftruth_bool hf0 fun v hv => hBxR e he fuel _ v hv
     have hFS := falseSound_of hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-      hPS (freeTs_freeTenv R) hCgW
+      hPS (fun _ he => tyOk_abs hO _ he) hCgW
       (fun s tps i vars v hd hcl ht =>
         has_cd_mono CodeTyE.codeTy (fun _ h => h) (witDK_of_has_type hO hTW hψ hd hcl ht).1)
       (X := Link.exs R) rfl hEnv (fun e he p hp => (hW e he p hp).mono fun _ _ _ h => witDK_inst h)
@@ -16153,7 +16217,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         · simp only [topEx, List.mem_flatMap]
           exact ⟨_, he, by simp [topEx]⟩
     have hDS := dataTruthSound_of hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-      hPS (freeTs_freeTenv R) (upOk_sub hUp (M' := lowM R r L) fun m hm => by
+      hPS (fun _ he => tyOk_abs hO _ he) (upOk_sub hUp (M' := lowM R r L) fun m hm => by
         unfold lowM at hm
         rw [← hLp0] at hm
         exact (List.mem_filter.mp hm).1)
@@ -16180,23 +16244,23 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         (L.sig R).inlT f = some tparams → TysAt (L.sig R).tenv tps tps →
         ftruth noGraph O R.program fuel (Env.Env [] bs) (.FunctionInvocation f tps es) = .Ok true →
         ∃ E m, ftruth noGraph O R.program m E (.Forall qs b) = .Ok true ∧
-          Inox.Lowered.TruthSound noGraph ((L.sig R).at (tparams.zip tps)) (inlineCtx (L.ctx R) ps es) O
+          Inox.Lowered.TruthSound noGraph ((L.sig R).scope (some tps) tparams) (inlineCtx (L.ctx R) ps es) O
             R.program E (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') ∧
-          (((L.sig R).at (tparams.zip tps)).tenv = [] →
-            Inox.Lowered.DataTruthSound noGraph ((L.sig R).at (tparams.zip tps)) (lowM R r L)
+          (((L.sig R).scope (some tps) tparams).baseTy = true →
+            Inox.Lowered.DataTruthSound noGraph ((L.sig R).scope (some tps) tparams) (lowM R r L)
               (inlineCtx (L.ctx R) ps es) O R.program E (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') ∧
-            Inox.Lowered.RefTruthSound noGraph (rfm ((L.sig R).at (tparams.zip tps)))
+            Inox.Lowered.RefTruthSound noGraph (rfm ((L.sig R).scope (some tps) tparams))
               (inlineCtx (L.ctx R) ps es) O R.program E (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs')) ∧
-          Inox.Lowered.LowSound noGraph ((L.sig R).at (tparams.zip tps)) (inlineCtx (L.ctx R) ps es) O
+          Inox.Lowered.LowSound noGraph ((L.sig R).scope (some tps) tparams) (inlineCtx (L.ctx R) ps es) O
             R.program E (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') := by
       intro rfm hrfm f tps es ps qs b tparams fuel hf ht hθ he
       obtain ⟨bs2, m, hE2, hTy2, hb⟩ := Inox.Lowered.inline_env hInl (fun _ _ _ _ => rfl) hO hf ht hθ
-        (by simp [Inox.FMono.propForm]) hEnv (tyOk_free hO (freeTs_freeTenv R) rfl) he
+        (by simp [Inox.FMono.propForm]) hEnv (tyOk_abs hO _ rfl) he
       refine ⟨_, m, hb, ?_, ?_, ?_⟩
       · exact Inox.Lowered.truthSound_at hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC
           hInl hRef hMerge hBase hPS hE2 hTy2
       · intro hz
-        have hz' : tparams.zip tps = [] := hz
+        have hz' : tparams.zip tps = [] := baseTy_scope hz
         have hbt : bind_types tparams tps (env_types (Env.Env [] bs)) = [] := by
           cases tparams with
           | nil => simp [bind_types]
@@ -16215,7 +16279,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs s'
               (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
           exact dataTruthSound_of hO hTW hF (ctors_at hC []) hGn (source_at hSrc []) hApp hUn hUnT hGF (valuesOk_at hLamC [])
-            (S := (L.sig R).at []) hInl hRef hMerge hBase hPS freeTs_nil (upOk_at hUp' []) hQd
+            (S := (L.sig R).at []) hInl hRef hMerge hBase hPS (tyOk0_nil rfl) (upOk_at hUp' []) hQd
             (wraps_wf (R := R) hO (progData_programWithR _ _ _ _ _) hwl) rfl hE2
         · exact hrfm _ (.inr rfl) _ _ _ _ rfl hE2
       · intro e e' h fuel b0 hv
@@ -16432,7 +16496,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨-, u, hu, hut⟩ := pathTy_eval (R := R.only y T1)
           (bs := append_env [.Binding y v] bs) hO hTW (hVW _ (lookup_single_append _ _ _)) 1000 p T hpT
         obtain ⟨-, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
-          hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) 0
+          hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) 0
           (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnvW (by envty) 0 (le_refl _) _ (hu _ _ 0)
         exact ⟨max (max 0 B') 1, fun m hm => typingSym_call hTG hf (by omega)
           (hev m (by omega)) ((vk_of_symKind hkk
@@ -16456,7 +16520,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             rw [hyE]; exact lookup_single_append _ _ _) p (depTy_pathOn 1000 p T δ hpT)] at h1
           exact Result.Ok.inj (h1.symm.trans h2)
         obtain ⟨-, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
-          hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) 0
+          hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) 0
           (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnvW (by envty) 0 (le_refl _) _ (hu _ _ 0)
         have hG := typingD_graph (cd := cd) (O := O) (C := codesT O R.program cd) (D := dataOf r) htysA h0 hf
         rw [hinBs, ← typingGB_open] at hG
@@ -16514,7 +16578,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨g0, k, T, p, k', hf, hpT, hl, hkk, hkT⟩ := pathTypedIn_spec hpa
         obtain ⟨-, u, hu, hut⟩ := pathTy_eval hO hTW hVO 1000 p T hpT
         obtain ⟨-, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
-          hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) 0
+          hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) 0
           (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv (by envty) 0 (le_refl _) _ (hu _ _ 0)
         exact ⟨max (max 0 B') 1, fun m hm => typingSym_call hTG hf (by omega)
           (hev m (by omega)) ((vk_of_symKind hkk
@@ -16526,7 +16590,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨h0, g0, k, T, δ, p, k', hf, hpT, hl, hkk, hkT, hsc⟩ := depTypedAsm_spec hda
         obtain ⟨u, hu, hut⟩ := depTy_eval hO hTW hVO 1000 p T δ hpT
         obtain ⟨-, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
-          hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) 0
+          hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) 0
           (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv (by envty) 0 (le_refl _) _ (hu _ _ 0)
         have hG := typingD_graph (cd := cd) (O := O) (C := codesT O R.program cd) (D := dataOf r) htysA h0 hf
         rw [hinBs, ← typingGB_open] at hG
@@ -16550,7 +16614,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           40 _ _ none a hun v0 [] (fun A m => by simp only [fevalA, env_vars, hv0]) hty1
           (fun _ _ h => by cases h)
         obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
-          hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) fuel.toNat hl _ _ _ hE (by envty)
+          hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) fuel.toNat hl _ _ _ hE (by envty)
           fuel (Int.self_le_toNat fuel) _ hv
         exact ⟨h1, v', h2, B', h3⟩
       · -- the unfolded typing of a variable of a set of integers
@@ -16607,7 +16671,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               obtain ⟨-, f0, w, hf0, hw⟩ := refs_spec hO hTW hRH (ok := fun _ => true) 100 U htu
                 (fun _ _ => rfl) r0 hr0
               obtain ⟨hh, w', rw', B'', -, hm⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
-                hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) f0.toNat
+                hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) f0.toNat
                 ((lowers_sound _ 1000).1 _ _ _ _ hlc) _ _ _
                 (envOk_letIn (B := 0) (Γ := fun _ => none) (env := Env.Env [] []) (x := r0.1)
                   (fun _ _ _ h => by cases h) (.int i0) ⟨⟨_, rfl⟩, rfl⟩
@@ -16655,7 +16719,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         (tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT O R.program cd) htys) hRH hBI hIH
         (fun hl B bs env' hE fuel v hv => by
           obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
-            hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) fuel.toNat hl _ _ _ hE (by envty)
+            hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) fuel.toNat hl _ _ _ hE (by envty)
             fuel (Int.self_le_toNat fuel) _ hv
           exact ⟨h1, v', h2, B', h3⟩)
         (hWA bsX hEnvX fun e he p hp => by
@@ -16679,7 +16743,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       exact fkE_rel hO hTW (PerLink.res (L := L)) (hCanX bsX hlX) (hσX all bsX hga hlX)
         (fun v hv hlc => by
           obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
-            hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) f.toNat
+            hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) f.toNat
             ((lowers_sound _ 1000).1 _ _ _ _ hlc) _ _ _ hE (by envty) f (Int.self_le_toNat f) _ hv
           exact ⟨h1, v', h2, max f B', h3⟩) hE hΔ hk hv
     have hDecl : DeclV O R.program R.declTys bs := declV_input hO hTW hSolIn hbs
@@ -16694,7 +16758,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       obtain ⟨n', hn⟩ := hFins q hqf
       have hqN := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left n' 0) q _).ok hn
       obtain ⟨B', hB'⟩ := holds_sound hO hTW hTQ hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl
-        hRef hMerge hBase hPS (freeTs_freeTenv R) (Pc := R.sorted) ⟨rfl, rfl⟩
+        hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) (Pc := R.sorted) ⟨rfl, rfl⟩
         (fun _ _ _ _ hd hcl ht => ⟨dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht, dsorts_noCloT hO hTW hd hcl ht⟩) hBI hIH hTr hRH hGFs hTI hUp rfl hCgW hEnv hW (keysIn_link hwkN)
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _ hEnv fun _ _ h => h) hBxR noStuckAt_none
@@ -16763,7 +16827,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             (Env.Env [] bs') e' = .Ok (.BoolV true) := by
       intro f0 e e' hH he
       exact hLS e' (holds_sound hO hTW hTQ hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl
-        hRef hMerge hBase hPS (freeTs_freeTenv R) (Pc := R.sorted) ⟨rfl, rfl⟩
+        hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) (Pc := R.sorted) ⟨rfl, rfl⟩
         (fun _ _ _ _ hd hcl ht => ⟨dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht, dsorts_noCloT hO hTW hd hcl ht⟩) hBI hIH hTr hRH hGFs hTI hUp rfl hCgW hEnv hW (keysIn_link hwkN)
         (qdOf_wf hO (dataOk_of_check (by
           simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _ hEnv fun _ _ h => h) hBxR noStuckAt_none
@@ -16780,29 +16844,29 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       obtain ⟨hshape, hlow⟩ := Bool.and_eq_true_iff.mp hplow
       have hf := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f0 0) q _).ok hf0
       -- the Boolean expressions are lowered soundly
-      have hVal : ∀ (E' : Env) B (Γ : Id → Option (Expr × LK)) env e e' k fuel v,
+      have hVal : ∀ (E' : Env) B (Γ : Id → Option (Expr × LK)) vars e e' k fuel v,
           env_types env = [] → EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds
-            (CodeTy O R L) B Γ env E' (linkCT O cd R L) →
+            (CodeTy O R L) B Γ (.Env [] vars) E' (linkCT O cd R L) →
           Inox.Lowered.lowersCheck (L.sig R) 1000 Γ e e' k = true →
-          feval noGraph O R.program fuel env e = .Ok v →
+          feval noGraph O R.program fuel (.Env [] vars) e = .Ok v →
           Has (L.sig R).kinds (CodeTy O R L) k v ∧
             ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ B' : Int, ∀ m, B' ≤ m →
               feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m E' e' = .Ok v' := by
-        intro E' B Γ env e e' k fuel v hty hEo hlc hev
+        intro E' B Γ vars e e' k fuel v hty hEo hlc hev
         obtain ⟨hh, v', rv, B', -, hm⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
-          hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) fuel.toNat ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hlc)
+          hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) fuel.toNat ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hlc)
           _ env _ hEo (by envty) fuel (Int.self_le_toNat fuel) _ hev
         exact ⟨hh, v', rv, max fuel B', hm⟩
-      have hLow : ∀ (E' : Env) B (Γ : Id → Option (Expr × LK)) env e e' fuel r', 0 ≤ fuel →
+      have hLow : ∀ (E' : Env) B (Γ : Id → Option (Expr × LK)) vars e e' fuel r', 0 ≤ fuel →
           env_types env = [] →
           EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds
-            (CodeTy O R L) B Γ env E' (linkCT O cd R L) →
+            (CodeTy O R L) B Γ (.Env [] vars) E' (linkCT O cd R L) →
           Inox.Lowered.lowersCheck (L.sig R) 1000 Γ e e' .prim = true →
-          ftruth noGraph O R.program fuel env e = .Ok r' →
+          ftruth noGraph O R.program fuel (.Env [] vars) e = .Ok r' →
           ∃ B' : Int, ∀ m, B' ≤ m → feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m E' e' = .Ok (.BoolV r') := by
-        intro E' B Γ env e e' fuel r' _ hty hEo hlc he
+        intro E' B Γ vars e e' fuel r' _ hty hEo hlc he
         obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
-        obtain ⟨hh, v', rv, B', hm⟩ := hVal E' B Γ env e e' _ fuel v hty hEo hlc hev
+        obtain ⟨hh, v', rv, B', hm⟩ := hVal E' B Γ vars e e' _ fuel v hty hEo hlc hev
         obtain rfl := vt_prim_bool hh hvt
         rw [Inox.Lowered.vk_primLike_eq rfl rv] at hm
         exact ⟨B', hm⟩
@@ -17013,7 +17077,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           (fun c E x v c' w ⟨vs, hE1, ⟨B1, hE2⟩, hD⟩ hc hw => by
             subst hE1
             obtain ⟨-, h2, h3⟩ := envOk_bind
-              (fun e' k hl => hVal _ B1 c.Γ (.Env [] vs) v e' k _ w (by envty) hE2 hl hw) hE2 hD hc
+              (fun e' k hl => hVal _ B1 c.Γ vs v e' k _ w (by envty) hE2 hl hw) hE2 hD hc
             exact ⟨_, rfl, h2, h3⟩)
           (fun _ h => Inox.Bridge.boolTyE_iff.mp h) 1000 _ _ ⟨vars, rfl, hcx⟩).1 q q' hpl hf
       -- a context and its environment, outside bindings those of the input
@@ -17117,7 +17181,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             exact ⟨Na, fun m hm => feval_boolA_true (hNa m hm)⟩
           obtain ⟨m0, hm0⟩ := hNt e he
           exact hLS g' (holds_sound hO hTW hTQ hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl
-              hRef hMerge hBase hPS (freeTs_freeTenv R) (Pc := R.sorted) ⟨rfl, rfl⟩
+              hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) (Pc := R.sorted) ⟨rfl, rfl⟩
               (fun _ _ _ _ hd hcl ht => ⟨dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht, dsorts_noCloT hO hTW hd hcl ht⟩) hBI hIH hTr hRH hGFs hTI hUp rfl hCgW hEnv hW (keysIn_link hwkN)
               (qdOf_wf hO (dataOk_of_check (by
                 simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _ hEnv fun _ _ h => h) hBxR noStuckAt_none
@@ -17126,7 +17190,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         (fun c E x v c' w ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ hc hw => by
           subst hE1
           obtain ⟨h1, h2, h3⟩ := envOk_bind
-            (fun e' k hl => hVal _ B1 c.Γ (.Env [] vs) v e' k _ w rfl hE2 hl hw) hE2 hD hc
+            (fun e' k hl => hVal _ B1 c.Γ vs v e' k _ w rfl hE2 hl hw) hE2 hD hc
           exact ⟨_, rfl, h2, h3, fun h => by rw [h1] at h; cases h⟩)
         (fun _ h => Inox.Bridge.boolTyE_iff.mp h) 1000 _ _ ⟨bs, rfl, ⟨0, hEnv⟩, hDecl, fun _ => rfl⟩).1 q q' hlow hf
       exact ⟨N, fun m hm => ⟨(hN m hm).1, fun hfe => (hN m hm).2 hfe (by
@@ -17333,7 +17397,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       exact ⟨N, hN N (le_refl _)⟩
     rcases hqq with hqq | hqq
     · obtain ⟨B', hB'⟩ := holds_sound hO hTW hTQ hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl
-        hRef hMerge hBase hPS (freeTs_freeTenv R) (Pc := R.sorted) ⟨rfl, rfl⟩
+        hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) (Pc := R.sorted) ⟨rfl, rfl⟩
         (fun _ _ _ _ hd hcl ht => ⟨dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht, dsorts_noCloT hO hTW hd hcl ht⟩) hBI hIH hTr hRH hGFs hTI hUp rfl hCgW hEnv hW (keysIn_link hwkN)
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _ hEnv fun _ _ h => h) hBxR noStuckAt_none
@@ -17357,7 +17421,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         (rw [(hTW.so hO).has_type] at ht <;> try twf)
         revert ht
         cases g y <;> simp [WitV, WitV.WitV0, keptTy]
-      obtain ⟨B', hB'⟩ := lets_sound hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (freeTs_freeTenv R) hTr hTI hUp
+      obtain ⟨B', hB'⟩ := lets_sound hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (fun _ he => tyOk_abs hO _ he) hTr hTI hUp
         hSk 1000 _ [] [] _ q (lamSub L q') (max n' 0) (le_max_right _ _) rfl hEnv
         (by simp) (by simp) hqq hqN
       exact ⟨_, hB'⟩

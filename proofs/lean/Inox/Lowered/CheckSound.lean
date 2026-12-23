@@ -484,7 +484,7 @@ theorem inlineArm_sound {S : LSig} {n : Nat} {Γ : Id → Option (Expr × LK)} {
   unfold inlineArm at h
   split at h
   · next ps b hi =>
-    simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
     rcases Bool.or_eq_true_iff.mp h.2 with h2 | h2
     · obtain ⟨h3, h2⟩ := Bool.and_eq_true_iff.mp h2
       exact .inline hi h.1.1 h.1.2 (ih _ _ _ _ h2) (chk_args h3)
@@ -747,8 +747,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             · split at h
               · next hl =>
                 simp only [Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
-                obtain ⟨⟨⟨⟨⟨he, hs⟩, rfl⟩, hv⟩, hT⟩, ha⟩ := h
-                exact .weaken (.lamLet hl (exprEq_eq _ _ _ he) (capsEq_spec hv) ha
+                obtain ⟨⟨⟨⟨hs, rfl⟩, hv⟩, hT⟩, ha⟩ := h
+                exact .weaken (.lamLet (LSig.lamOf_spec hl) (capsEq_spec hv) ha
                   fun hp => letsTotalB_sound (by simpa [hp] using hT)) hs
               · cases h
             · cases h
@@ -1043,7 +1043,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         exact .beta (ih _ _ _ _ h.2) (chk_beta h.1).1 (chk_beta h.1).2
       · split at h
         · next ps b hf =>
-          simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+          simp only [Bool.and_eq_true] at h
           exact .betaInl hf h.1.1 (ih _ _ _ _ h.2) (chk_beta h.1.2).1 (chk_beta h.1.2).2
         · cases h
       · rcases Bool.or_eq_true_iff.mp h with h | h
@@ -1346,9 +1346,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · split at h
         · next k0 hl =>
           simp only [Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
-          obtain ⟨⟨⟨⟨hd, hs⟩, ht⟩, hv⟩, ha⟩ := h
+          obtain ⟨⟨⟨hs, ht⟩, hv⟩, ha⟩ := h
           subst ht
-          exact .weaken (.lam (LSig.lamOf_spec hl) hd (capsEq_spec hv) ha) hs
+          exact .weaken (.lam (LSig.lamOf_spec hl) (capsEq_spec hv) ha) hs
         · cases h
       · simp only [Bool.or_eq_true] at h
         rcases h with ((((h | h) | h) | h) | h) | h

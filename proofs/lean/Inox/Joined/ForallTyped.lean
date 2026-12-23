@@ -319,7 +319,8 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O P
   case isFalse => cases hq
   case isTrue hS0 =>
   simp only [List.isEmpty_iff] at hS0
-  replace hS0 : FreeTs S.tenv := by rw [hS0]; exact freeTs_nil
+  replace hS0 : TyOk0 O S := tyOk0_nil hS0
+  replace hS0 := tyOk0_base hO hS0
   split at hq
   case h_2 => cases hq
   case h_1 qs' ks gs hps =>
