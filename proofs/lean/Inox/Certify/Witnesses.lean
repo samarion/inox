@@ -285,7 +285,7 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : 
 theorem liftValuedB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     liftValuedB R (L.withInBs bs) = liftValuedB R L := by
   funext W V f ps b h
-  simp only [liftValuedB, sig_inBs]
+  simp only [liftValuedB, sig_inBs, lamValued_inBs]
   rfl
 
 theorem liftRefB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
@@ -298,7 +298,7 @@ theorem liftRefB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
 have values where it says so. -/
 theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {r : TermSteps}
-    {L0 L : Link} {G : Graph} {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
+    {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
@@ -374,7 +374,8 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
       simp only [capture] at htcv ⊢
       rw [Option.getD_some, hTe]
       rw [hTe] at htcv
-      refine lamValued_typed hO hRsp hTW (contractVals_ok hO hTW hit _) (contractTys_ok hO hTW hit _)
+      have hclL : L.CloSorts R (L.cloSorts R) := by obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact hcl0
+      refine lamValued_typed hO hRsp hTW hclL (contractVals_ok hO hTW hit _) (contractTys_ok hO hTW hit _)
         (fun p hp => ?_) hcl htcv []
       obtain ⟨w, h1, h2⟩ := hcap p hp
       exact ⟨w, (Canon.lookup_sort_trim (hfree p hp) ws).trans h1, h2⟩
@@ -402,7 +403,8 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
 values of the types of `lamRefs`,
 whose applications have values where `lamRefsD` says so. -/
 theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {r : TermSteps} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L0 L : Link} {G : Graph} {vs : List Value}
+    {R : InputRead} {r : TermSteps} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L0 L : Link}
+    (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hD : dataCheck (dataOf r) = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
@@ -419,12 +421,12 @@ theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp 
   rcases List.mem_append.mp hp with hp | hp
   · rcases List.mem_append.mp hp with hp | hp
     · exact clLamRefs_hold hO hTW hL hbs hEnv hV p hp
-    · exact liftLamRefs_hold hO hRsp hTW hit hL hty hS hD hP hbs hEnv hw hcalls hV p hp
+    · exact liftLamRefs_hold hO hRsp hTW hit hcl0 hL hty hS hD hP hbs hEnv hw hcalls hV p hp
   · split at hp
     · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hp
       obtain ⟨h1, h2⟩ := valLamRefs_closed t ht
       obtain ⟨bs', hc, f, f', hf⟩ :=
-        valLamRefs_hold hO hRsp hTW hit (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
+        valLamRefs_hold hO hRsp hTW hit hcl0 (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
       rw [h2] at hc
       cases bs' with
       | nil => exact ⟨h1, h2, f, f', h1 ▸ hf, fun _ h => by cases h⟩
@@ -812,7 +814,7 @@ theorem lamRefsD_interps (R : InputRead) (is : List Interpretation) (r : TermSte
     rfl
   have h2 : ∀ L', liftRefB { R with interps := is } L' = liftRefB R L' := fun L' => by
     funext W V D S Γ u
-    simp only [liftRefB, sig_interps, capTermB_interps]
+    simp only [liftRefB, liftValuedB, sig_interps, capTermB_interps, lamValued_interps]
     rfl
   simp only [lamRefsD, clLamRefs, liftLamRefs, h1, h2, contractVals_interps, contractTys_interps, withRefs_interps, valLamRefs_interps]
   rfl
