@@ -164,12 +164,12 @@ theorem witValues_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
   obtain ⟨hA0, hkt, hfit⟩ := hcs
   obtain ⟨g, hg, hgk⟩ := Option.bind_eq_some_iff.mp hhd
   refine condClause_ok hty hw ?_ c hc
-  obtain ⟨f, f', ⟨hzv, hwA, ⟨hfT, -⟩, hfk⟩, ⟨h0, -⟩ | ⟨-, vs, hlen, hctx, hfail⟩⟩ := hws w hwm
+  obtain ⟨E, f, f', -, ⟨hzv, hwA, ⟨hfT, -⟩, hfk⟩, ⟨h0, -⟩ | ⟨-, vs, hlen, hctx, hfail⟩⟩ := hws w hwm
   · refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
     simp only [__smtx_model_eval, ArgWit.con] at h0 ⊢
     rw [h0]; rfl
   right
-  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) hO hTW _ _ _ _ hkt [] f f' hfT hfk
+  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) hO hTW _ _ _ _ hkt E f f' hfT hfk
   obtain ⟨-, -, ws', hws', hev, hvh', hvks⟩ :=
     argsFit_sound hO hTW (linkKindTo_ok (r := r) hO hTW) hfit hlen hctx
   obtain ⟨n, a, ha⟩ := hfail.1 (by simp [partialFns, InputRead.program, htot])

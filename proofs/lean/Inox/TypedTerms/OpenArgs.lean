@@ -151,13 +151,22 @@ end Semantics
 
 /-! ## The arguments in the query -/
 
+/-- The names `xs` have the same values in the contexts `ctx` and `ctx'`, by variables that `same`
+accepts. -/
+def ctxAgree (same : CVar → CVar → Bool) (xs : List Id) (ctx ctx' : List CVar) : Bool :=
+  xs.all fun x => match ctx.find? fun u => decide (x = u.x), ctx'.find? fun u => decide (x = u.x) with
+    | some u, some u' => same u u'
+    | _, _ => false
+
 /-- The condition under which the term `u` may not hold a function value whose typing at the type `T`
-isn't refuted: that the certificate names arguments where it isn't of the type; with the kind of the
-function value and its type, the erasure of `T`. -/
-def openWays (wits : List ArgWit) (tenv : List TypeBinding) (u : SmtTerm) (T A : Ty) :
-    List (List SmtTerm × LK × Ty) :=
+isn't refuted, where its variables have the values of the terms of `ctx`: that the certificate names
+arguments where it isn't of the type; with the kind of the function value and its type, the erasure of
+`T`. -/
+def openWays (same : CVar → CVar → Bool) (wits : List ArgWit) (tenv : List TypeBinding)
+    (ctx : List CVar) (u : SmtTerm) (T A : Ty) : List (List SmtTerm × LK × Ty) :=
   (wits.filterMap fun w =>
-    if w.t.z = u ∧ (tyBeq w.t.A A && sameClosed tenv T w.T &&
+    if w.t.z = u ∧ (tyBeq w.t.A A && (sameClosed tenv T w.T ||
+          (tenv.isEmpty && tyBeq T w.T && ctxAgree same (fvT T) ctx w.ctx)) &&
         sameClosed tenv (erase w.T) (erase w.T)) = true then
       some ([w.con], w.t.k, erase w.T) else none).take 1
 
@@ -170,34 +179,79 @@ def underAll (G : List SmtTerm) (alts : List (List SmtTerm × List CVar)) :
 parameters `ps` aren't refuted, as `argAlts` gives those of typed ones, where one of them needs
 `openWays` (`o`). The context binds a parameter of the latter to its term at the erasure of its
 type. -/
-def openAlts (c : BuildSig) (tot : Bool) (kindTo : KindTo) (known : List TRef) (wits : List ArgWit)
+def openAlts (c : BuildSig) (tot : Bool) (kindTo : KindTo) (same : CVar → CVar → Bool) (known : List TRef) (wits : List ArgWit)
     (tenv : List TypeBinding) :
     Bool → List CVar → List Param → List Ty → List LK → List SmtTerm → List (List SmtTerm × List CVar)
   | o, ctx, [], [], [], [] => if o then [([], ctx)] else []
   | o, ctx, .Param x T :: ps, A :: As, k :: ks, u :: us =>
-    ((openWays wits tenv u T A).flatMap (fun (G, k0, T0) =>
+    ((openWays same wits tenv ctx u T A).flatMap (fun (G, k0, T0) =>
       if kindTo tenv T0 k0 k then
         underAll G
-          (openAlts c tot kindTo known wits tenv true (⟨x, k0, T0, A, u⟩ :: ctx) ps As ks us)
+          (openAlts c tot kindTo same known wits tenv true (⟨x, k0, T0, A, u⟩ :: ctx) ps As ks us)
       else []) ++
     (argWays c tot known tenv ctx u k T A).flatMap (fun (G, k0) =>
       if kindTo tenv T k0 k then
-        underAll G (openAlts c tot kindTo known wits tenv o (⟨x, k0, T, A, u⟩ :: ctx) ps As ks us)
+        underAll G (openAlts c tot kindTo same known wits tenv o (⟨x, k0, T, A, u⟩ :: ctx) ps As ks us)
       else [])).take altCap
   | _, _, _, _, _, _ => []
 
+/-- What `same` says of two variables of contexts: they have the same value. -/
+def SameOk [FunTyping] [FunCodes] (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
+    (CT : DCodes) (M : SmtModel) (same : CVar → CVar → Bool) : Prop :=
+  ∀ u u', same u u' = true → ∀ E E' v w v' w',
+    HoldsAt D O Ps K C CT M (.Env [] E) u.t u.k u.T u.A v w →
+      HoldsAt D O Ps K C CT M (.Env [] E') u'.t u'.k u'.T u'.A v' w' → v = v'
+
 section Sound
 variable [FunTyping] [FunCodes]
+
+/-- The variable of a context has the value that its term holds. -/
+theorem ctx_find {D : List Data} {P : Program} {K : CMap} {C : Codes} {CT : DCodes}
+    {M : SmtModel} {tenv : List TypeBinding} {y : Id} {u : CVar} : ∀ {ctx : List CVar} {bs : List Binding},
+    CtxOk D O P K C CT M tenv ctx bs → ctx.find? (fun u => decide (y = u.x)) = some u →
+      ∃ bs0 v w, lookup_var bs y = .Ok v ∧ HoldsAt D O P K C CT M (.Env tenv bs0) u.t u.k u.T u.A v w
+  | [], _, _, h => by cases h
+  | _ :: _, [], hc, _ => by simp [CtxOk] at hc
+  | c :: ctx, .Binding x v :: bs, ⟨hx, ⟨w, hw⟩, hc⟩, h => by
+    subst hx
+    rw [lookup_var]
+    by_cases hy : y = c.x
+    · subst hy
+      simp only [List.find?_cons, decide_true, Option.some.injEq] at h
+      subst h
+      exact ⟨bs, v, w, by simp, hw⟩
+    · simp only [List.find?_cons, hy, decide_false] at h
+      obtain ⟨bs0, v', w', h1, h2⟩ := ctx_find hc h
+      exact ⟨bs0, v', w', by simp [hy, h1], h2⟩
+
+theorem ctxAgree_ok {D : List Data} {O : Oracle} {P : Program} {K : CMap} {C : Codes} {CT : DCodes}
+    {M : SmtModel} {same : CVar → CVar → Bool} (hs : SameOk D O P K C CT M same) {xs : List Id}
+    {ctx ctx' : List CVar} (h : ctxAgree same xs ctx ctx' = true) {bs bs' : List Binding}
+    (hc : CtxOk D O P K C CT M [] ctx bs) (hc' : CtxOk D O P K C CT M [] ctx' bs') :
+    ∀ x ∈ xs, lookup_var bs x = lookup_var bs' x := by
+  intro x hx
+  have h := List.all_eq_true.mp h x hx
+  split at h
+  · next u u' hu hu' =>
+    obtain ⟨E, v, w, h1, h2⟩ := ctx_find hc hu
+    obtain ⟨E', v', w', h3, h4⟩ := ctx_find hc' hu'
+    rw [h1, h3, hs u u' h _ _ _ _ _ _ h2 h4]
+  · cases h
+
 variable {c : BuildSig} {O : Oracle} (hO : O.Sound) {is : List Interpretation}
   {fe : FunctionEquality} {ft : FunctionTypes}
   (hTW : O.TypingWF (.Program c.funs c.ctors c.sorts is fe ft)) {C : Codes} {CT : DCodes} {M : SmtModel}
   {N : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
 
 include hTW in
-theorem openWays_ok {wits : List ArgWit}
+theorem openWays_ok {same : CVar → CVar → Bool}
+    (hs : SameOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M same)
+    {wits : List ArgWit}
     (hw : ∀ w ∈ wits, WitOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M w)
-    {tenv : List TypeBinding} {bs : List Binding} {u : SmtTerm} {T A : Ty} {G : List SmtTerm}
-    {k0 : LK} {T0 : Ty} (hG : (G, k0, T0) ∈ openWays wits tenv u T A) :
+    {tenv : List TypeBinding} {ctx : List CVar} {bs : List Binding}
+    (hc : CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv ctx bs)
+    {u : SmtTerm} {T A : Ty} {G : List SmtTerm} {k0 : LK} {T0 : Ty}
+    (hG : (G, k0, T0) ∈ openWays same wits tenv ctx u T A) :
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
       ∃ v w, HoldsAt c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M
         (.Env tenv bs) u k0 T0 A v w ∧
@@ -206,15 +260,19 @@ theorem openWays_ok {wits : List ArgWit}
   split at h
   swap
   · cases h
-  next hc =>
+  next hcond =>
   cases h
-  obtain ⟨hz, hc⟩ := hc
-  simp only [Bool.and_eq_true] at hc
-  obtain ⟨⟨hA, hT⟩, hE⟩ := hc
-  obtain ⟨f, f', ⟨he, hA', ⟨ht, hr1⟩, hr2⟩, ⟨-, hd⟩ | ⟨hd, -⟩⟩ := hw w hwm
+  obtain ⟨hz, hcond⟩ := hcond
+  simp only [Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hcond
+  obtain ⟨⟨hA, hT⟩, hE⟩ := hcond
+  obtain ⟨E, f, f', hctx, ⟨he, hA', ⟨ht, hr1⟩, hr2⟩, ⟨-, hd⟩ | ⟨hd, -⟩⟩ := hw w hwm
   · refine .inr ⟨f, f', ⟨hz ▸ he, tyBeq_eq _ _ hA ▸ hA', ⟨?_, hr1⟩, hr2⟩, ?_⟩
-    · exact (has_type_sameClosed hTW hE bs [] f).trans ht
-    · exact unrefuted_sameClosed hTW hT bs [] hd
+    · exact (has_type_sameClosed hTW hE bs E f).trans ht
+    · rcases hT with hT | ⟨⟨rfl, hT⟩, hag⟩
+      · exact unrefuted_sameClosed hTW hT bs E hd
+      · have hT := tyBeq_eq _ _ hT
+        rw [hT] at hag ⊢
+        exact unrefuted_agree hTW (fun z hz => (ctxAgree_ok hs hag hc hctx z hz).symm) hd
   · exact .inl ⟨_, List.mem_singleton_self _, hd⟩
 
 include hO hTW
@@ -231,6 +289,8 @@ theorem openAlts_ok
     {kindTo : KindTo}
     (hkt : KindToOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT N Cd kindTo) {known : List TRef}
     (hk : ∀ r ∈ known, RefHold c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M r)
+    {same : CVar → CVar → Bool}
+    (hs : SameOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M same)
     {wits : List ArgWit}
     (hwit : ∀ w ∈ wits, WitOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M w)
     {tenv : List TypeBinding} :
@@ -239,7 +299,7 @@ theorem openAlts_ok
       CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv ctx bs →
       List.Forall₂ (HasV c.data) ws0 As →
       us.map (__smtx_model_eval M) = ws0.map (trV c.data) →
-      (G, ctx') ∈ openAlts c tot kindTo known wits tenv o ctx ps As ks us →
+      (G, ctx') ∈ openAlts c tot kindTo same known wits tenv o ctx ps As ks us →
       (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
         ∃ vs ws, ParamsOpen O (.Program c.funs c.ctors c.sorts is fe ft) (.Env tenv bs) vs ps ∧
           List.Forall₂ (HasV c.data) ws As ∧
@@ -260,7 +320,7 @@ theorem openAlts_ok
             (.Env tenv bs) u k0 T0 A v w ∧
             Unrefuted O (.Program c.funs c.ctors c.sorts is fe ft) (.Env tenv bs) v T) →
         kindTo tenv T0 k0 k = true →
-        (G2, ctx2) ∈ openAlts c tot kindTo known wits tenv o' (⟨x, k0, T0, A, u⟩ :: ctx) ps As ks us →
+        (G2, ctx2) ∈ openAlts c tot kindTo same known wits tenv o' (⟨x, k0, T0, A, u⟩ :: ctx) ps As ks us →
         (∃ g ∈ G1 ++ G2, __smtx_model_eval M g = .Boolean true) ∨
         ∃ vs ws, ParamsOpen O (.Program c.funs c.ctors c.sorts is fe ft) (.Env tenv bs) vs (.Param x T :: ps) ∧
           List.Forall₂ (HasV c.data) ws (A :: As) ∧
@@ -271,7 +331,7 @@ theorem openAlts_ok
       intro o' G1 G2 k0 T0 ctx2 h1 hkk hG2
       rcases h1 with ⟨g, hg, h⟩ | ⟨v, w, hv, hopen⟩
       · exact .inl ⟨g, List.mem_append_left _ hg, h⟩
-      rcases openAlts_ok hfk hpr hap htot hb hkt hk hwit (ctx := ⟨x, k0, T0, A, u⟩ :: ctx)
+      rcases openAlts_ok hfk hpr hap htot hb hkt hk hs hwit (ctx := ⟨x, k0, T0, A, u⟩ :: ctx)
         (bs := .Binding x v :: bs) ⟨rfl, ⟨w, hv⟩, hc⟩ hws he.2 hG2 with
         ⟨g, hg, h⟩ | ⟨vs, ws, h1, h2, h3, h4, h5, h6⟩
       · exact .inl ⟨g, List.mem_append_right _ hg, h⟩
@@ -290,7 +350,7 @@ theorem openAlts_ok
       obtain ⟨⟨G2, ctx2⟩, hG2, h⟩ := List.mem_map.mp hG
       simp only [Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
-      exact key (openWays_ok hTW hwit hG1) hkk hG2
+      exact key (openWays_ok hTW hs hwit hc hG1) hkk hG2
     · obtain ⟨⟨G1, k0⟩, hG1, hG⟩ := List.mem_flatMap.mp hG
       simp only at hG
       split at hG
