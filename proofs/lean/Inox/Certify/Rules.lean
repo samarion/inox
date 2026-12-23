@@ -1361,7 +1361,8 @@ of its type or the certificate names arguments where it isn't, and the first cas
 these arguments are, and `cmpClauses` compares them. Also those at `guardedArgs`, whose typings may follow
 from others, such as that of a list from those of its tail and of its head. -/
 def witInsts (R : InputRead) (r : TermSteps) (L : Link) (X : List SmtTerm) : List SmtTerm :=
-  let ks := (witHolders r (witsOf R r L) ++ guardedArgs r L).eraseDups
+  let zs := witHolders r (witsOf R r L)
+  let ks := (zs ++ guardedArgs r L).eraseDups
   if ks.isEmpty then [] else
   altInstClauses r (teOf R r L) ks ++ (failInstClauses r (teOf R r L) ks ++
     if zs.isEmpty then [] else cmpClauses X)
@@ -1502,13 +1503,15 @@ def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
   let T := (lamTab R r L).run
   let B := codeFailTerms r L V (T.map (·.code))
   let ws := witsOf R r L
-  let ks := (witHolders r ws ++ guardedArgs r L).eraseDups
+  let zs := witHolders r ws
+  let as := guardedArgs r L
+  let ks := (zs ++ as).eraseDups
   let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L) (defClauses r J ++ sameFns r J)
   let A := typedAppsX R r L J B ws gs
   let F := codeFailClauses R r L V J T
   withSel <| A ++
     (te.eqs ++
-      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs ++ ks).eraseDups ++
+      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs ++ zs ++ as).eraseDups ++
         (F ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
