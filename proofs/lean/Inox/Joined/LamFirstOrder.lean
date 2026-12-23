@@ -38,7 +38,6 @@ structure ApplyLams (S : LSig) : Prop where
   gfuns : ∀ f, S.gfuns f = none
   valKinds : ∀ t, S.valKinds t = []
   urefs : S.urefs = []
-  merges : ∀ g kk, S.merges g kk = false
   fps : ∀ g, S.fps g = none
   nf : ∀ f, S.nf f = none
   tysI : ∀ t, S.tysI t = none
@@ -60,7 +59,7 @@ answers with the lowerings of their closures (`hLam`), and lowers constant maps 
 that the graph answers with these maps (`hK`). -/
 theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Selects Gs] {Pc : Program} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P) (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
-    (hK : ∀ g, S.consts g = true → ConstOk G O P g)
+    (hK : ∀ g, S.consts g = true → ConstOk G O P g) (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk)
     (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
@@ -90,7 +89,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       fun t h => (by rw [hS.typs] at h; cases h)⟩
     hInl
     (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
-    ⟨fun g _ h => (by rw [hS.merges] at h; cases h), hK,
+    ⟨hM, hK,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
     (fun hp => ⟨hpt hp, hAp.stuck,
