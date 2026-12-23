@@ -11,6 +11,7 @@ public import Inox.Rules.CoverOnce
 public import Inox.Rules.RulesOnce
 public import Inox.Rules.CycleBlock
 public import Inox.Rules.StepCalls
+public import Inox.Rules.PredUnfold
 public import Inox.Rules.Silent
 public import Inox.Rules.EqLawsCheck
 public import Inox.Rules.FactRules
@@ -1569,6 +1570,7 @@ theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
       (∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
         ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v) →
+      Inox.Rules.PredEqsOk G O (linkProgram R r L) (dataOf r) (sigsR r) r.equations →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       ¬ Satisfies M r.base) :
@@ -1673,8 +1675,19 @@ theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
   have hcalls := fun m => callsOk_starP hO hty hS_sig hP cd hM0 hN rfl m
   have hpcalls := fun m => pcallsOk_star_of hO hty hS_sig hP (hQA hS_sig) hPB hPQ cd hM0 hN rfl m
   have hvars := varsOk_starP (G := G) (O := O) (P := linkProgram R r L) hΓ M0 cd hbs []
+  have hPE : Inox.Rules.PredEqsOk G O (linkProgram R r L) (dataOf r) (sigsR r) r.equations := by
+    intro e he hp
+    have hc := List.all_eq_true.mp hE' e he
+    have hq := peqCheck_of_P hc hp
+    simp only [peqCheck, Bool.and_eq_true, decide_eq_true_eq] at hq
+    have hs : sigOf e ∈ sigsR r := List.mem_append_left _ (List.mem_map_of_mem he)
+    have hb : HasBody G (linkProgram R r L) (sigOf e) (bodyOf e) :=
+      hasBody_of_eqP (L.refinements R) hD hF (extra := freeDefs (freeSigs r) (freeBodies R r L))
+        (fe := .NoFunctionEquality) hS' he ((hG e he).ty.none_of_prop hp) hc hp
+    exact ⟨hs, hq.1.1.1, hq.1.1.2, fun M hw hc vs n b hvs ht =>
+      pcall_eval_of hO hty hS_sig hP (hQA hS_sig) hPB hPQ hw hc hs hp hb hvs ht⟩
   exact k hbs hS_sig hP hEnv hbase hE hEB
-    ⟨envBd_of_bind hbs, allBodies_ok hO hS_sig.data hP.data (hGd (Env.Env [] bs)) hsolP⟩ hsolP
+    ⟨envBd_of_bind hbs, allBodies_ok hO hS_sig.data hP.data (hGd (Env.Env [] bs)) hsolP⟩ hsolP hPE
     M ⟨hcalls, hvars, hpcalls⟩
     ⟨hw, base_true_of_plainBase hO hty hsrc (plainBase_of_predsCheck hplain) hG hU hvs hbs hsolQR hw
       ⟨hcalls, hvars⟩⟩
@@ -1783,7 +1796,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
   have : G.Reads := by rw [hGL]; infer_instance
   refine with_solutionQ_model hO hty hsrc L hplain (fun hS => quantsAgree_link hO hTW hS)
     (fun e he => .inl (hG e he)) hU (fun env => guardsOk_mono (hGd env) hgL) hS
-    fun {bs} hbs hS_sig hP hEnv hbase hE hEB halls hsolP M hA hsat => ?_
+    fun {bs} hbs hS_sig hP hEnv hbase hE hEB halls hsolP _ M hA hsat => ?_
   have hcx : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       model_wf M →
