@@ -364,28 +364,129 @@ noncomputable def mergeG (vs : List Value) : Result Value :=
 
 /-! ## The function that merges -/
 
-/-- The call of `h` on the code of `c` and the parameters. -/
-def mergeCall (h c p1 p2 p3 : Id) : Expr :=
-  .FunctionInvocation h [] [.FunctionInvocation c [] [], .Variable p1, .Variable p2, .Variable p3]
+/-- The values that the body of a function that merges names: the set, the maps, and the result of the
+call of `h`. -/
+inductive Src where
+  | ks
+  | m1
+  | m2
+  | res
+deriving DecidableEq
 
-/-- The body of the function that merges, of the parameters `p1`, `p2` and `p3`. -/
-def mergeBody (h c p1 p2 p3 x : Id) (T : Ty) : Expr :=
-  .PropAssume (.Forall [.Param x T] (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
-      (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))
-        (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x)))))
-    (mergeCall h c p1 p2 p3)
+/-- What the expression of the body is, where the variables of `σ` are what `σ` says: one of them, or
+the call of `h` on the code of `c`, the set and the maps. -/
+def srcOf (h c : Id) (σ : List (Id × Src)) : Expr → Option Src
+  | .Variable y => σ.lookup y
+  | .FunctionInvocation h' [] [.FunctionInvocation c' [] [], .Variable y1, .Variable y2, .Variable y3] =>
+    if h' = h ∧ c' = c ∧ σ.lookup y1 = some .ks ∧ σ.lookup y2 = some .m1 ∧ σ.lookup y3 = some .m2 then
+      some .res else none
+  | _ => none
 
-theorem mergeCall_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {h c p1 p2 p3 : Id} {ks m1 m2 cv : Value} {gc : List Value → Result Value}
+/-- The expression is the body of a function that merges, where the variables of `σ` are what `σ`
+says: the assumption of the quantifier over the keys of the type `T` and the result of the call of `h`,
+below bindings of the set, the maps and this result, and below assumptions of the typing of the code
+of `c` by the symbols of `ts`. -/
+def mergeBodyOk (ts : Id → Bool) (h c : Id) (T : Ty) : List (Id × Src) → Expr → Bool
+  | σ, .Assume (.FunctionInvocation t [] [.FunctionInvocation c' [] []]) b =>
+    ts t && c' == c && mergeBodyOk ts h c T σ b
+  | σ, .Let y e b => match srcOf h c σ e with
+    | some s => mergeBodyOk ts h c T ((y, s) :: σ) b
+    | none => false
+  | σ, .PropAssume (.Forall [.Param x T'] (.Equals (.MapApply e0 (.Variable x0))
+      (.IfExpr (.ElementOfSet (.Variable x1) e1) (.MapApply e2 (.Variable x2))
+        (.MapApply e3 (.Variable x3))))) e =>
+    let σ' := σ.filter (·.1 != x)
+    tyEq 100 T' T && x0 == x && x1 == x && x2 == x && x3 == x && srcOf h c σ' e0 == some .res &&
+      srcOf h c σ' e1 == some .ks && srcOf h c σ' e2 == some .m1 && srcOf h c σ' e3 == some .m2 &&
+      srcOf h c σ e == some .res
+  | _, _ => false
+
+/-- The call of a function on the code of another, a set and two maps. -/
+def callOf : Expr → Option (Id × Id)
+  | .FunctionInvocation h [] [.FunctionInvocation c [] [], _, _, _] => some (h, c)
+  | _ => none
+
+/-- The functions `h` and `c` and the type of the keys of the body of a function that merges, where
+`hc` are those of a call before it. -/
+def mergeHead : Option (Id × Id) → Expr → Option (Id × Id × Ty)
+  | hc, .Assume _ b => mergeHead hc b
+  | hc, .Let _ e b => mergeHead (hc.or (callOf e)) b
+  | hc, .PropAssume (.Forall [.Param _ T] _) e => (hc.or (callOf e)).map fun (h, c) => (h, c, T)
+  | _, _ => none
+
+/-- The typing symbols that the body of a function that merges assumes to hold. -/
+def mergeTypings : Expr → List Id
+  | .Assume (.FunctionInvocation t _ _) b => t :: mergeTypings b
+  | .Let _ _ b => mergeTypings b
+  | _ => []
+
+/-- The values that `vl` gives have the variables of `σ` in `env`. -/
+def SrcEnv (vl : Src → Value) (σ : List (Id × Src)) (env : Env) : Prop :=
+  ∀ y s, σ.lookup y = some s → lookup_var (env_vars env) y = .Ok (vl s)
+
+theorem SrcEnv.bind {vl : Src → Value} {σ : List (Id × Src)} {env : Env} (h : SrcEnv vl σ env)
+    (y : Id) (s : Src) : SrcEnv vl ((y, s) :: σ) (env_bind env y (vl s)) := by
+  intro z s' hz
+  obtain ⟨tys, vars⟩ := env
+  simp only [env_bind, env_vars, lookup_var, List.lookup_cons] at hz ⊢
+  by_cases hzy : z = y
+  · subst hzy
+    simp only [beq_self_eq_true, Option.some.injEq] at hz
+    subst hz; simp
+  · have : (z == y) = false := by simpa using hzy
+    simp only [this] at hz
+    simpa [env_vars, hzy] using h z s' hz
+
+theorem lookup_filter_ne {x y : Id} {s : Src} : ∀ {σ : List (Id × Src)},
+    (σ.filter (·.1 != x)).lookup y = some s → y ≠ x ∧ σ.lookup y = some s
+  | [], h => by cases h
+  | (z, s') :: σ, h => by
+    simp only [List.filter_cons] at h
+    split at h
+    · next hz =>
+      have hzx : z ≠ x := by simpa using hz
+      simp only [List.lookup_cons] at h ⊢
+      split at h
+      · next hyz =>
+        have hyz' : y = z := by simpa using hyz
+        exact ⟨hyz' ▸ hzx, h⟩
+      · exact lookup_filter_ne h
+    · next hz =>
+      have hzx : z = x := by simpa using hz
+      obtain ⟨h1, h2⟩ := lookup_filter_ne h
+      refine ⟨h1, ?_⟩
+      have : (y == z) = false := by simpa [hzx] using h1
+      simpa only [List.lookup_cons, this] using h2
+
+theorem SrcEnv.filter {vl : Src → Value} {σ : List (Id × Src)} {tys : List TypeBinding}
+    {vars : List Binding} (h : SrcEnv vl σ (.Env tys vars)) (x : Id) (u : Value) :
+    SrcEnv vl (σ.filter (·.1 != x)) (.Env tys (.Binding x u :: vars)) := by
+  intro y s hy
+  obtain ⟨hyx, hy⟩ := lookup_filter_ne hy
+  simpa [env_vars, lookup_var, hyx] using h y s hy
+
+theorem srcOf_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {h c : Id} {vl : Src → Value} {cv : Value} {gc : List Value → Result Value}
     (hf : 0 < fuel) (hGh : G h = some mergeG) (hGc : G c = some gc) (hcv : gc [] = .Ok cv)
-    (h1 : lookup_var (env_vars env) p1 = .Ok ks) (h2 : lookup_var (env_vars env) p2 = .Ok m1)
-    (h3 : lookup_var (env_vars env) p3 = .Ok m2) :
-    feval G O P fuel env (mergeCall h c p1 p2 p3) = mergeG [cv, ks, m1, m2] := by
-  have ec : fcall G O P fuel c [] (env_types env) [] = .Ok cv := by
-    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hGc]
-    exact hcv
-  simp only [mergeCall, fevalA, feval_listA, ec, h1, h2, h3]
-  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hGh]
+    (hr : mergeG [cv, vl .ks, vl .m1, vl .m2] = .Ok (vl .res)) {σ : List (Id × Src)}
+    (hσ : SrcEnv vl σ env) {e : Expr} {s : Src} (he : srcOf h c σ e = some s) :
+    feval G O P fuel env e = .Ok (vl s) := by
+  unfold srcOf at he
+  split at he
+  · simp only [fevalA]; exact hσ _ _ he
+  · rename_i h' c' y1 y2 y3
+    split at he
+    · next hc =>
+      obtain ⟨rfl, rfl, h1, h2, h3⟩ := hc
+      cases he
+      have ec : fcall G O P fuel c' [] (env_types env) [] = .Ok cv := by
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hGc]
+        exact hcv
+      simp only [fevalA, feval_listA, ec, hσ _ _ h1, hσ _ _ h2, hσ _ _ h3]
+      rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hGh]
+      exact hr
+    · cases he
+  · cases he
 
 theorem pht_single {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {x : Id} {T : Ty}
     (hw : ∀ w, O.WF (.has_type P env w T)) (vs : List Value) :
@@ -552,16 +653,16 @@ theorem keyV_of_has_type_mergeKey {O : Oracle} (hO : O.Sound) {fns : List FunDef
   · exact keyV_of_has_type hO hmk hss env w h
   · exact hmk.elim
 
-/-- A function of the body `mergeBody` evaluates to the merge of its arguments, where the graph
-answers the calls of `h` with the merge and those of `c`, and the values of the type of the
-parameter of the quantifier are keys. -/
+/-- A function of a body of `mergeBodyOk` evaluates to the merge of its arguments, where the graph
+answers the calls of `h` with the merge and those of `c`, the typing symbols of `ts` hold of the code
+of `c`, and the values of the type of the parameter of the quantifier are keys. -/
 theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
-    (hne : ∀ c, sort_equality P c = none) {g h c p1 p2 p3 x : Id} {T : Ty} {kk : LK}
-    (hfun : Inox.Encoded.FunIn g [] [p1, p2, p3] (mergeBody h c p1 p2 p3 x T) P)
+    (hne : ∀ c, sort_equality P c = none) {ts : Id → Bool} {g h c p1 p2 p3 : Id} {T : Ty} {kk : LK}
+    {b : Expr} (hfun : Inox.Encoded.FunIn g [] [p1, p2, p3] b P)
+    (hb : mergeBodyOk ts h c T [(p1, .ks), (p2, .m1), (p3, .m2)] b = true)
     (hGg : G g = none) (hGh : G h = some mergeG) {gc : List Value → Result Value}
     (hGc : G c = some gc) {cv : Value} (hcv : gc [] = .Ok cv)
-    (hx1 : x ≠ p1) (hx2 : x ≠ p2) (hx3 : x ≠ p3) (h12 : p1 ≠ p2) (h13 : p1 ≠ p3)
-    (h23 : p2 ≠ p3)
+    (hts : ∀ t, ts t = true → ∃ gt, G t = some gt ∧ gt [cv] = .Ok (.BoolV true))
     (hT : ∀ env w, O.has_type P env w T = true → KeyV kk w)
     (hWT : ∀ env w, O.WF (.has_type P env w T)) :
     MergeOk G O P g kk := by
@@ -594,62 +695,34 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
         .Binding p3 (.MapV kt vt ys d2)] := by
     simp [bind_all]
   rw [Inox.Lowered.fcall_fun hGg hfun (by omega) tps tenv hbs]
-  -- the variables of the body and of the instances of the quantifier
-  have l0 : ∀ (vars : List Binding), lookup_var (.Binding p1 (.SetV A kl) ::
-      .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: vars) p1 =
-      .Ok (.SetV A kl) := by intro vars; simp [lookup_var]
-  have l1 : ∀ (vars : List Binding), lookup_var (.Binding p1 (.SetV A kl) ::
-      .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: vars) p2 =
-      .Ok (.MapV A1 B1 xs d1) := by intro vars; simp [lookup_var, Ne.symm h12]
-  have l2 : ∀ (vars : List Binding), lookup_var (.Binding p1 (.SetV A kl) ::
-      .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: vars) p3 =
-      .Ok (.MapV kt vt ys d2) := by
-    intro vars; simp [lookup_var, Ne.symm h13, Ne.symm h23]
-  have hcall : ∀ (tys : List TypeBinding) (vars : List Binding),
-      feval G O P (fuel - 1) (.Env tys (.Binding p1 (.SetV A kl) ::
-        .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: vars))
-        (mergeCall h c p1 p2 p3) =
-        .Ok (.MapV kt vt (takeK xs d1 kl (withoutK kl ys)) d2) := by
-    intro tys vars
-    rw [mergeCall_eval (env := .Env tys (.Binding p1 (.SetV A kl) ::
-        .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: vars))
-      (by omega) hGh hGc hcv (l0 vars) (l1 vars) (l2 vars)]
-    rfl
+  -- the values that the body names
+  let vl : Src → Value
+    | .ks => .SetV A kl
+    | .m1 => .MapV A1 B1 xs d1
+    | .m2 => .MapV kt vt ys d2
+    | .res => .MapV kt vt (takeK xs d1 kl (withoutK kl ys)) d2
+  have hres : mergeG [cv, vl .ks, vl .m1, vl .m2] = .Ok (vl .res) := rfl
+  have hsrc := fun {env : Env} {σ : List (Id × Src)} (hσ : SrcEnv vl σ env) {e : Expr} {s : Src}
+    (he : srcOf h c σ e = some s) =>
+    srcOf_eval (O := O) (P := P) (fuel := fuel - 1) (by omega) hGh hGc hcv hres hσ he
   -- each instance of the quantifier is true
-  have hinst : ∀ u (E : Env), O.has_type P E u T = true →
-      finstance G O P (fuel - 1) (.Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),
-        .Binding p2 (.MapV A1 B1 xs d1), .Binding p3 (.MapV kt vt ys d2)]) [.Param x T] [u]
-        (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
-          (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))
-            (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x)))) =
-        .Ok (.BoolV true) := by
-    intro u _ hu
+  have hinst : ∀ {tys : List TypeBinding} {vars : List Binding} {σ : List (Id × Src)}
+      {x : Id} {T' : Ty} {e0 e1 e2 e3 : Expr}, SrcEnv vl σ (.Env tys vars) →
+      srcOf h c (σ.filter (·.1 != x)) e0 = some .res → srcOf h c (σ.filter (·.1 != x)) e1 = some .ks →
+      srcOf h c (σ.filter (·.1 != x)) e2 = some .m1 → srcOf h c (σ.filter (·.1 != x)) e3 = some .m2 →
+      ∀ u (E : Env), O.has_type P E u T = true →
+      finstance G O P (fuel - 1) (.Env tys vars) [.Param x T'] [u]
+        (.Equals (.MapApply e0 (.Variable x)) (.IfExpr (.ElementOfSet (.Variable x) e1)
+          (.MapApply e2 (.Variable x)) (.MapApply e3 (.Variable x)))) = .Ok (.BoolV true) := by
+    intro tys vars σ x T' e0 e1 e2 e3 hσ h0 h1 h2 h3 u _ hu
     have hku : KeyV kk u := hT _ u hu
+    have hσ' := hσ.filter x u
     rw [Inox.Lowered.instance_one]
-    have m0 : ∀ (y : Id) (v : Value), y ≠ x → lookup_var (.Binding x u :: .Binding p1 (.SetV A kl) ::
-        .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: []) y =
-        lookup_var (.Binding p1 (.SetV A kl) :: .Binding p2 (.MapV A1 B1 xs d1) ::
-          .Binding p3 (.MapV kt vt ys d2) :: []) y := by
-      intro y v hy; simp [lookup_var, hy]
-    have ec := mergeCall_eval (G := G) (O := O) (P := P) (fuel := fuel - 1)
-      (env := .Env (bind_types [] tps tenv) (.Binding x u :: .Binding p1 (.SetV A kl) ::
-        .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: []))
-      (by omega) hGh hGc hcv
-      (by simp only [env_vars]; rw [m0 p1 u (Ne.symm hx1)]; exact l0 [])
-      (by simp only [env_vars]; rw [m0 p2 u (Ne.symm hx2)]; exact l1 [])
-      (by simp only [env_vars]; rw [m0 p3 u (Ne.symm hx3)]; exact l2 [])
-    have lx : lookup_var (.Binding x u :: .Binding p1 (.SetV A kl) ::
-        .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: []) x = .Ok u := by
-      simp [lookup_var]
-    have lp1 : lookup_var (.Binding x u :: .Binding p1 (.SetV A kl) ::
-        .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: []) p1 =
-        .Ok (.SetV A kl) := by rw [m0 p1 u (Ne.symm hx1)]; exact l0 []
-    have lp2 : lookup_var (.Binding x u :: .Binding p1 (.SetV A kl) ::
-        .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: []) p2 =
-        .Ok (.MapV A1 B1 xs d1) := by rw [m0 p2 u (Ne.symm hx2)]; exact l1 []
-    have lp3 : lookup_var (.Binding x u :: .Binding p1 (.SetV A kl) ::
-        .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: []) p3 =
-        .Ok (.MapV kt vt ys d2) := by rw [m0 p3 u (Ne.symm hx3)]; exact l2 []
+    have lx : lookup_var (.Binding x u :: vars) x = .Ok u := by simp [lookup_var]
+    have ev0 := hsrc hσ' h0
+    have ev1 := hsrc hσ' h1
+    have ev2 := hsrc hσ' h2
+    have ev3 := hsrc hσ' h3
     have hz := keysV_take (xs := xs) (d := d1) hK (keysV_without (ks := kl) hyk)
     have g0 := map_get_eq (fuel := fuel - 1) hO hne (d := d2) hku hz
     have g1 := map_get_eq (fuel := fuel - 1) hO hne (d := d1) hku hxk
@@ -657,66 +730,67 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
     have sc := set_contains_eq (fuel := fuel - 1) hO hne hku hK
     have hv1 := lookK_keyV (w := u) (keyV_of_vk hwk hd1) hxv
     have hv2 := lookK_keyV (w := u) (keyV_of_vk hwk hd2) hyv
-    simp only [fevalA, feval_boolA, feval_setA, env_vars] at ec ⊢
-    simp only [ec, mergeG, lx, lp1, lp2, lp3, set_elems, sc, g0, g1, g2, lookK_merge]
+    simp only [fevalA, feval_boolA, feval_setA, env_vars, ev0, ev1, ev2, ev3, vl, lx, set_elems, sc,
+      g0, g1, g2, lookK_merge]
     by_cases hc : ∃ y ∈ kl, κ y = κ u
     · simp only [hc, ite_true, decide_true, dite_true, key_eq hO hne hv1 hv1]
     · simp only [hc, ite_false, decide_false, Bool.false_eq_true, dite_false,
         key_eq hO hne hv2 hv2]
       simp
-  -- the quantifier is true, and the body is the result of the call
-  have hq : ∀ E vs, O.params_have_types P E vs [.Param x T] = true →
-      finstance G O P (fuel - 1) (.Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),
-        .Binding p2 (.MapV A1 B1 xs d1), .Binding p3 (.MapV kt vt ys d2)]) [.Param x T] vs
-        (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
-          (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))
-            (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x)))) =
-        .Ok (.BoolV true) := by
-    intro E vs hvs
-    obtain ⟨u, rfl, hu⟩ := (pht_single hO (fun w => hWT _ w) vs).mp hvs
-    exact hinst u E hu
-  have hw : ∀ E vs, O.WF (.params_have_types P E vs [.Param x T]) := fun _ vs => by
-    cases vs with
-    | nil => wf_leaf
-    | cons v rest =>
-      exact wf_params_cons (hO.det_answer (hWT _ v)) fun _ => by cases rest <;> wf_leaf
-  have hfa := Inox.FLocal.asmC_true hO (fun vs => hTW.wfc (hw _ vs)) (fun vs hvs => ⟨fuel - 1, hq _ vs hvs⟩)
-  rw [mergeBody, Inox.FMono.feval_assume_forall hO, hfa]
-  exact hcall _ []
-
-/-- The function that merges, of a function of the body `mergeBody`: `h`, `c`, the parameters,
-the parameter of the quantifier and its type. -/
-def mergeShape : FunDef → Option (Id × Id × Id × Id × Id × Id × Ty)
-  | .FunDef _ [] [p1, p2, p3] _ _
-      (.PropAssume (.Forall [.Param x T] (.Equals (.MapApply (.FunctionInvocation h [] [
-          .FunctionInvocation c [] [], .Variable q1, .Variable q2, .Variable q3]) (.Variable x1))
-        (.IfExpr (.ElementOfSet (.Variable x2) (.Variable q4))
-          (.MapApply (.Variable q5) (.Variable x3)) (.MapApply (.Variable q6) (.Variable x4)))))
-        (.FunctionInvocation h' [] [.FunctionInvocation c' [] [], .Variable q7, .Variable q8,
-          .Variable q9])) =>
-    if q1 = p1 ∧ q2 = p2 ∧ q3 = p3 ∧ q4 = p1 ∧ q5 = p2 ∧ q6 = p3 ∧ q7 = p1 ∧ q8 = p2 ∧ q9 = p3 ∧
-        x1 = x ∧ x2 = x ∧ x3 = x ∧ x4 = x ∧ h' = h ∧ c' = c then
-      some (h, c, p1, p2, p3, x, T)
-    else none
-  | _ => none
-
-theorem mergeShape_spec {f : Id} {tps : List Id} {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr}
-    {h c p1 p2 p3 x : Id} {T : Ty}
-    (hs : mergeShape (.FunDef f tps ps pts r b) = some (h, c, p1, p2, p3, x, T)) :
-    tps = [] ∧ ps = [p1, p2, p3] ∧ b = mergeBody h c p1 p2 p3 x T := by
-  unfold mergeShape at hs
-  split at hs
-  · rename_i heq
-    simp only [FunDef.FunDef.injEq] at heq
-    obtain ⟨-, rfl, rfl, -, -, rfl⟩ := heq
-    split at hs
-    · next he =>
-      obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := he
-      simp only [Option.some.injEq, Prod.mk.injEq] at hs
-      obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hs
-      exact ⟨rfl, rfl, rfl⟩
-    · cases hs
-  · cases hs
+  have hbody : ∀ (σ : List (Id × Src)) (b : Expr) (env : Env), SrcEnv vl σ env →
+      mergeBodyOk ts h c T σ b = true → feval G O P (fuel - 1) env b = .Ok (vl .res) := by
+    intro σ b
+    fun_induction mergeBodyOk ts h c T σ b with
+    | case1 σ t c' b ih =>
+      intro env hσ hok
+      simp only [Bool.and_eq_true, beq_iff_eq] at hok
+      obtain ⟨⟨ht, rfl⟩, hok⟩ := hok
+      obtain ⟨gt, hGt, hgt⟩ := hts t ht
+      have ec : fcall G O P (fuel - 1) c' [] (env_types env) [] = .Ok cv := by
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hGc]
+        exact hcv
+      have et : fcall G O P (fuel - 1) t [] (env_types env) [cv] = .Ok (.BoolV true) := by
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hGt]
+        exact hgt
+      simp only [fevalA, feval_boolA, feval_listA, ec, et, dite_true]
+      exact ih env hσ hok
+    | case2 σ y e b s hs ih =>
+      intro env hσ hok
+      simp only [fevalA, hsrc hσ hs]
+      exact ih _ (hσ.bind y s) hok
+    | case3 σ y e b hs => intro env hσ hok; cases hok
+    | case4 σ x T' e0 x0 x1 e1 e2 x2 e3 x3 e σ' =>
+      intro env hσ hok
+      obtain ⟨tys, vars⟩ := env
+      simp only [Bool.and_eq_true, beq_iff_eq] at hok
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hTT, rfl⟩, rfl⟩, rfl⟩, rfl⟩, h0⟩, h1⟩, h2⟩, h3⟩, he⟩ := hok
+      cases Inox.Lowered.tyEq_eq _ _ _ hTT
+      have hw : ∀ E vs, O.WF (.params_have_types P E vs [.Param x3 T]) := fun _ vs => by
+        cases vs with
+        | nil => wf_leaf
+        | cons v rest =>
+          exact wf_params_cons (hO.det_answer (hWT _ v)) fun _ => by cases rest <;> wf_leaf
+      have hfa := Inox.FLocal.asmC_true (G := G) (env := .Env tys vars) hO (fun vs => hTW.wfc (hw _ vs))
+        (fun vs hvs => ⟨fuel - 1, by
+          obtain ⟨u, rfl, hu⟩ := (pht_single hO (fun w => hWT _ w) vs).mp hvs
+          exact hinst hσ h0 h1 h2 h3 u _ hu⟩)
+      rw [Inox.FMono.feval_assume_forall hO, hfa]
+      exact hsrc hσ he
+    | case5 => intro env hσ hok; cases hok
+  refine hbody _ b _ (fun y s hy => ?_) hb
+  simp only [List.lookup_cons, List.lookup_nil] at hy
+  simp only [env_vars, lookup_var]
+  by_cases h1 : y = p1
+  · subst h1; simp only [beq_self_eq_true, Option.some.injEq] at hy; subst hy; simp [vl]
+  have h1' : (y == p1) = false := by simpa using h1
+  by_cases h2 : y = p2
+  · subst h2; simp only [h1', beq_self_eq_true, Option.some.injEq] at hy; subst hy; simp [vl, h1]
+  have h2' : (y == p2) = false := by simpa using h2
+  by_cases h3 : y = p3
+  · subst h3; simp only [h1', h2', beq_self_eq_true, Option.some.injEq] at hy; subst hy
+    simp [vl, h1, h2]
+  have h3' : (y == p3) = false := by simpa using h3
+  simp [h1', h2', h3'] at hy
 
 /-! ## The graph of the merge, on values of the bridge -/
 

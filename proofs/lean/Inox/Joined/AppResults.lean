@@ -1672,7 +1672,7 @@ def deepSymRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValS
     (known : List TRef) (A : List AppTerm) : List (List SmtTerm × TRef) :=
   let ways := argWays (appBuild R r L V Y A) R.total (linkKindTo R r L) known [] []
   deepRefs R r L V ways (symCalls r) ++ builtRefs R r L V ways (symCalls r) ++
-    symFnRefs R r L V ways (symCalls r)
+    symFnRefs R r L V ways (symCalls r) ++ (freeRefs R r L (symCalls r)).map (([], ·))
 
 /-- The typing symbols of the types that mention variables of the input (`Link.tysD`), and none of the
 parameters of dependent tuples, with the variables and their terms. -/
@@ -1825,7 +1825,7 @@ theorem deepSymRefs_interps [ByResults] (known : List TRef) (A : List AppTerm) :
     deepSymRefs { R with interps := is } r L V Y known A = deepSymRefs R r L V Y known A := by
   unfold deepSymRefs
   simp only [linkKindTo_interps, appBuild_interps, deepRefs_interps, builtRefs_interps,
-    symFnRefs_interps]
+    symFnRefs_interps, freeRefs_interps]
 
 theorem depTys_interps : depTys { R with interps := is } r L = depTys R r L := rfl
 
@@ -1991,6 +1991,11 @@ theorem deepSymRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Resp
       (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
       (linkKindTo_ok (r := r) codesT_plain hO hTW) hk (tenv := []) (ctx := []) trivial hz hN
   intro Gs t ht
+  rcases List.mem_append.mp ht with ht | ht
+  swap
+  · obtain ⟨t', ht', he⟩ := List.mem_map.mp ht
+    cases he
+    exact .inr (freeRefs_ok hO hTW hty hD hFo hL hw _ _ ht')
   rcases List.mem_append.mp ht with ht | ht
   swap
   · exact symFnRefs_ok hO hTW hG (hM.1 1) hvals hw' _ _ _ ht
