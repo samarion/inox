@@ -211,7 +211,7 @@ Informational table computed from the Lean sources (not gated by `coverage.tsv`)
 
 ## `Input.readPure` coverage
 
-Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean`. 24 / 114 `Expr` constructors are accepted in refinement predicates (90 not accepted).
+Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean`. 30 / 114 `Expr` constructors are accepted in refinement predicates (84 not accepted).
 
 | Name | Accepted |
 | --- | --- |
@@ -223,6 +223,7 @@ Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean
 | `IfExpr` | yes |
 | `IntegerLiteral` | yes |
 | `BooleanLiteral` | yes |
+| `ADT` | yes |
 | `IsConstructor` | yes |
 | `ADTSelector` | yes |
 | `Equals` | yes |
@@ -238,21 +239,130 @@ Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean
 | `GreaterThan` | yes |
 | `LessEquals` | yes |
 | `GreaterEquals` | yes |
+| `Tuple` | yes |
 | `TupleSelect` | yes |
+| `FiniteSet` | yes |
+| `SetAdd` | yes |
+| `FiniteBag` | yes |
+| `FiniteMap` | yes |
 
 ## `Lower.lower` executable coverage
 
-Informational table computed from the top-level match arms of `def lower` in `proofs/lean/Inox/Lowered/Lower.lean`. 104 / 114 `Expr` constructors have an executable lowering arm (10 omitted below, falling through to `none`).
+Informational table computed from the top-level match arms of `def lower` in `proofs/lean/Inox/Lowered/Lower.lean`. 0 / 114 `Expr` constructors have an executable lowering arm (114 omitted below, falling through to `none`).
 
 | Omitted `Expr` | Note |
 | --- | --- |
+| `Assume` |  |
+| `Variable` |  |
+| `Let` |  |
+| `Application` |  |
+| `Lambda` |  |
+| `Forall` |  |
+| `UninterpretedCall` |  |
 | `Error` | Lowered to an unsatisfiable `Assume` in `Lowered/Relation.lean`, not in `Lower.lower`. |
+| `FunctionInvocation` |  |
+| `IfExpr` |  |
+| `CharLiteral` |  |
+| `BVLiteral` |  |
+| `IntegerLiteral` |  |
+| `FractionLiteral` |  |
+| `FPLiteral` |  |
+| `BooleanLiteral` |  |
+| `StringLiteral` |  |
+| `UnitLiteral` |  |
+| `RoundNearestTiesToEven` |  |
+| `RoundNearestTiesToAway` |  |
+| `RoundTowardPositive` |  |
+| `RoundTowardNegative` |  |
+| `RoundTowardZero` |  |
+| `ADT` |  |
+| `IsConstructor` |  |
+| `ADTSelector` |  |
+| `Equals` |  |
+| `And` |  |
+| `Or` |  |
+| `Implies` |  |
+| `Not` |  |
+| `StringConcat` |  |
+| `SubString` |  |
+| `StringLength` |  |
+| `Plus` |  |
+| `Minus` |  |
+| `UMinus` |  |
+| `Times` |  |
+| `Division` |  |
+| `Remainder` |  |
+| `Modulo` |  |
+| `LessThan` |  |
+| `GreaterThan` |  |
+| `LessEquals` |  |
+| `GreaterEquals` |  |
+| `BVNot` |  |
+| `BVAnd` |  |
+| `BVOr` |  |
+| `BVXor` |  |
+| `BVShiftLeft` |  |
+| `BVAShiftRight` |  |
+| `BVLShiftRight` |  |
+| `BVNarrowingCast` |  |
+| `BVWideningCast` |  |
+| `BVUnsignedToSigned` |  |
+| `BVSignedToUnsigned` |  |
+| `BVToInt` |  |
+| `IntToBV` |  |
+| `FPEquals` |  |
+| `FPAdd` |  |
+| `FPSub` |  |
+| `FPUMinus` |  |
+| `FPFMA` |  |
+| `FPMul` |  |
+| `FPDiv` |  |
+| `FPAbs` |  |
+| `FPMax` |  |
+| `FPMin` |  |
+| `FPRound` |  |
+| `Sqrt` |  |
+| `FPCast` |  |
+| `FPFromBinary` |  |
+| `FPToBV` |  |
+| `FPToReal` |  |
+| `FPLessThan` |  |
+| `FPGreaterThan` |  |
+| `FPLessEquals` |  |
+| `FPGreaterEquals` |  |
+| `FPIsZero` |  |
+| `FPIsInfinite` |  |
+| `FPIsNaN` |  |
+| `FPIsNegative` |  |
+| `FPIsPositive` |  |
+| `FPIsNormal` |  |
+| `FPIsSubnormal` |  |
+| `Tuple` |  |
+| `TupleSelect` |  |
+| `FiniteSet` |  |
+| `SetAdd` |  |
+| `ElementOfSet` |  |
+| `SubsetOf` |  |
+| `SetIntersection` |  |
+| `SetUnion` |  |
+| `SetDifference` |  |
 | `FiniteBag` | Handled through the datatype encoding in `BagInput/`. |
 | `BagAdd` | Handled through the datatype encoding in `BagInput/`. |
 | `MultiplicityInBag` | Handled through the datatype encoding in `BagInput/`. |
 | `BagIntersection` | Handled through the datatype encoding in `BagInput/`. |
 | `BagUnion` | Handled through the datatype encoding in `BagInput/`. |
 | `BagDifference` | Handled through the datatype encoding in `BagInput/`. |
+| `FiniteMap` |  |
+| `MapApply` |  |
+| `MapUpdated` |  |
+| `MapMerge` |  |
+| `PropAnd` | Lowered in `Joined/PropLink.lean`. |
+| `PropOr` | Lowered in `Joined/PropLink.lean`. |
+| `PropImplies` | Lowered in `Joined/PropLink.lean`. |
+| `PropNot` | Lowered in `Joined/PropLink.lean`. |
+| `PropEquals` | Lowered in `Joined/PropLink.lean`. |
+| `PropIf` | Lowered in `Joined/PropLink.lean`. |
+| `PropAssume` |  |
 | `ExtEquals` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
 | `ExtElementOfSet` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
 | `ExtSubsetOf` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
