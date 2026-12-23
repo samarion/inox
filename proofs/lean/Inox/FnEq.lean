@@ -185,6 +185,26 @@ def plainQueryW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qx : List
     List Expr :=
   qx.filter fun q => (inferQ D S Γ q).isSome
 
+/-- `appIds`, from the signatures `S` of `r`. -/
+def appIdsW (S : List Sig) (r : TermSteps) : BackHints :=
+  { apps := r.fns.apps.map fun p => idOf p.1
+    vars := (fnVars r.tuples r.fns).map fun p => (idOf p.1, p.2)
+    calls := (S.filter fun s => s.params.isEmpty).map fun s => nm s.name
+    props := ((sigsOf r.equations).filter (·.prop)).map (·.name) }
+
+/-- `queryEv`, reading the datatypes, the signatures and the variables once rather than once for each
+expression of the query. -/
+def queryEvOnce (r : TermSteps) : List Expr :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let pq := plainQueryW D S Γ (queryOf r.tuples (appIdsW S r) r.query)
+  pq.filter (fun q => !hasFnEq D S Γ q) ++
+    ((pq.filter (hasFnEq D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem queryEv_eq_once : @queryEv = @queryEvOnce := rfl
+
 /-- `plainBase`, from the hints `al`, the datatypes `D`, the signatures `S` and the variables `Γ`
 of `r`. -/
 def plainBaseW (r : TermSteps) (al : BackHints) (D : List Data) (S : List Sig)

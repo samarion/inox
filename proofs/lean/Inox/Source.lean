@@ -2584,6 +2584,175 @@ def sigOf (e : Equation) : Sig :=
       safe := e.safe }
   | _ => { name := "", params := [], ret := .UnitType }
 
+section
+omit [FunTyping] [FunCodes]
+
+/-- The variables that `backLets` binds around a body are some. -/
+def isLets : SmtTerm → Bool
+  | .and (.eq (.ite (.xor (.eq (.String _) (.String _)) (.Boolean true)) _ _) _) _ => true
+  | .eq (.ite (.xor (.eq (.String _) (.String _)) (.Boolean true)) _ _) _ => true
+  | _ => false
+
+mutual
+/-- Whether the term `t` is read as a proposition (`BackHints.propE` of `backG`), where the hints name
+no predicate, without the expression that it is read as. -/
+def isProp : SmtTerm → Bool
+  | .ite (.xor _ (.Boolean false)) _ _ => false
+  | .ite (.xor (.eq (.String _) (.String _)) (.Boolean true)) _ _ => false
+  | .ite (.xor c (.Boolean true)) b _ => !isLets c && isProp b
+  | .ite _ a b => isProp a || isProp b
+  | .not (.exists _ _ _) => true
+  | .not a => isProp a
+  | .imp a b | .eq a b => isProp a || isProp b
+  | .and a r => isProp a || isPropAnd r
+  | .or a r => isProp a || isPropOr r
+  | _ => false
+
+/-- Whether a conjunct of the rest `r` of a conjunction is read as a proposition. -/
+def isPropAnd : SmtTerm → Bool
+  | .and a r => isProp a || isPropAnd r
+  | _ => false
+
+/-- Whether a disjunct of the rest `r` of a disjunction is read as a proposition. -/
+def isPropOr : SmtTerm → Bool
+  | .or a r => isProp a || isPropOr r
+  | _ => false
+end
+
+theorem propE_backLets {tl al gl} (al' : BackHints) (c : SmtTerm) (e : Expr) :
+    al'.propE (backLets tl al gl c e) = (!isLets c && al'.propE e) := by
+  unfold backLets isLets
+  split <;> simp [BackHints.propE]
+
+theorem propE_props {al al' : BackHints} (h : al.props = al'.props) (e : Expr) :
+    al.propE e = al'.propE e := by
+  unfold BackHints.propE; rw [h]
+
+theorem propE_assumeOf (al : BackHints) (p b : Expr) : al.propE (assumeOf p b) = false := by
+  unfold assumeOf; split <;> rfl
+
+theorem propE_assumeEach (al : BackHints) {es : List Expr} (h : es.any isForall = true) (b : Expr) :
+    al.propE (assumeEach es b) = false := by
+  cases es with
+  | nil => cases h
+  | cons e es => exact propE_assumeOf al e _
+
+
+mutual
+theorem propE_backG {tl gl} {al : BackHints} (hal : al.props = []) (t : SmtTerm) :
+    al.propE (backG tl al gl t) = isProp t := by
+  unfold backG
+  split
+  case h_1 => split <;> simp [isProp, BackHints.propE, hal]
+  case h_4 c a x =>
+    simp only [isProp]
+    split
+    · split
+      · next h => exact propE_assumeEach al h _
+      · rfl
+    · split
+      · next h => exact propE_assumeEach al h _
+      · rfl
+    · exact propE_assumeOf al _ _
+  case h_6 c b x h =>
+    rw [propE_backLets, propE_backG hal b, isProp]
+    exact h
+  case h_7 c a b h1 h2 h3 =>
+    rw [isProp]
+    · simp only [← propE_backG (tl := tl) (gl := gl) hal a, ← propE_backG (tl := tl) (gl := gl) hal b]
+      split <;> simp_all [BackHints.propE]
+    all_goals assumption
+  case h_9 a h =>
+    rw [isProp]
+    · simp only [← propE_backG (tl := tl) (gl := gl) hal a]
+      split <;> simp_all [BackHints.propE]
+    assumption
+  case h_11 a b =>
+    rw [isProp, ← propE_backG (tl := tl) (gl := gl) hal a, ← propE_backG (tl := tl) (gl := gl) hal b]
+    simp only []
+    split <;> simp_all [BackHints.propE]
+  case h_12 a b =>
+    rw [isProp, ← propE_backG (tl := tl) (gl := gl) hal a, ← propE_backG (tl := tl) (gl := gl) hal b]
+    simp only []
+    split <;> simp_all [BackHints.propE]
+  case h_62 a r =>
+    rw [isProp, ← propE_backG (tl := tl) (gl := gl) hal a, ← propE_backAndG (tl := tl) (gl := gl) hal r,
+      ← List.any_cons]
+    simp only []
+    split <;> simp_all [BackHints.propE]
+  case h_63 a r =>
+    rw [isProp, ← propE_backG (tl := tl) (gl := gl) hal a, ← propE_backOrG (tl := tl) (gl := gl) hal r,
+      ← List.any_cons]
+    simp only []
+    split <;> simp_all [BackHints.propE]
+  all_goals first
+    | simp [isProp, BackHints.propE, hal]; done
+    | simp only [isProp]; repeat' split
+      all_goals simp [BackHints.propE, hal]
+termination_by sizeOf t
+
+theorem propE_backAndG {tl gl} {al : BackHints} (hal : al.props = []) (t : SmtTerm) :
+    (backAndG tl al gl t).any al.propE = isPropAnd t := by
+  unfold backAndG
+  split
+  · next a r => rw [List.any_cons, propE_backG hal a, propE_backAndG hal r, isPropAnd]
+  · next h => unfold isPropAnd; split <;> simp_all
+termination_by sizeOf t
+
+theorem propE_backOrG {tl gl} {al : BackHints} (hal : al.props = []) (t : SmtTerm) :
+    (backOrG tl al gl t).any al.propE = isPropOr t := by
+  unfold backOrG
+  split
+  · next a r => rw [List.any_cons, propE_backG hal a, propE_backOrG hal r, isPropOr]
+  · next h => unfold isPropOr; split <;> simp_all
+termination_by sizeOf t
+end
+
+/-- `sigOf`, which reads only the form of the body. -/
+def sigOfFast (e : Equation) : Sig :=
+  match __eo_to_smt e.term with
+  | .eq lhs rhs =>
+    { name := backHead lhs
+      params := match e.params with
+        | [] => []
+        | ps => let vs := fnVars e.tuples e.fns
+          ps.map fun p => (idOf p.1, (vs.lookup p.1).getD (tyOf e.tuples p.2))
+      ret := tyOf e.tuples (resultTy e.params.length (headTy lhs))
+      prop := match e.source with
+        | none => isProp rhs
+        | some s => match __eo_to_smt s with
+          | .eq _ rhs => isProp rhs
+          | _ => false
+      safe := e.safe }
+  | _ => { name := "", params := [], ret := .UnitType }
+
+@[csimp] theorem sigOf_eq_fast : @sigOf = @sigOfFast := by
+  funext e
+  unfold sigOf
+  have hp : ({} : BackHints).propE (bodyOf e) = match __eo_to_smt (e.source.getD e.term) with
+      | .eq _ rhs => isProp rhs
+      | _ => false := by
+    unfold bodyOf
+    cases __eo_to_smt (e.source.getD e.term) <;> first
+      | exact (propE_props rfl _).trans (propE_backG (al := { apps := _, vars := _ }) rfl _)
+      | rfl
+  split
+  · next lhs rhs h =>
+    rw [hp]
+    simp only [sigOfFast, h]
+    congr 1
+    · cases e.params <;> rfl
+    · cases hs : e.source with
+      | none => simp only [Option.getD_none, h]
+      | some s => rfl
+  · next h =>
+    unfold sigOfFast
+    split
+    · next h' => exact absurd h' (h _ _)
+    · rfl
+
+end
+
 /-- The checks of the refinements of the result of the function of `e`, as expressions of its
 parameters and of the variable of the result (`wrapRefs`). -/
 def refsOf (e : Equation) : List (Id × Expr) :=
