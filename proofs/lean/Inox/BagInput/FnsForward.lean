@@ -57,7 +57,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
       ((K_of C).gen s = true → ∃ fs, (sigOf C).pctors c = some (s, fs) ∧
         (substFields (kindsOf (K_of C) tps) fs).map Prod.snd = kindsOf (K_of C) fts))
     (hBK : ∀ t, (K_of C).elemOk t = true → BagKind (sigOf C) ((K_of C).bag (erase t)) (kindOf (K_of C) t))
-    (ha : ∀ gt w T, instances_ok R0.program gt gt = true →
+    (ha : ∀ gt w T k, (T, k) ∈ C.fnKinds → erase T = T → instances_ok R0.program gt gt = true →
       value_checks O R0.program gt (O.lambdas R0.program) T w = true →
       Ann O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (fun _ => False)
         (sigOf C) (K_of C) R0.funs R0.ctors R0.sorts R0.interps
@@ -89,7 +89,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
   obtain ⟨w, gt, hew, hgt, hck⟩ := hadm.1
   rw [he] at hck
   obtain ⟨w', hrw, hq⟩ := value_rel (hC gt hgt) hBK hB.keyS hB.key hB.kindR hO
-    (fun i v v' h => (hB.noClosure i v v' h).1) (fun _ n => .int n) (hQ gt hgt) (ha gt w _ hgt hck) hck
+    (fun i v v' h => (hB.noClosure i v v' h).1) (fun _ n => .int n) (hQ gt hgt) (ha gt w _ _ hm (by rw [he]) hgt hck) hck
   refine ⟨w, w', hew, hk ▸ hrw, ?_⟩
   simpa only [AdmEnc, he] using hq
 
