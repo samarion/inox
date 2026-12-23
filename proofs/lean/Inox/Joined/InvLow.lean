@@ -70,9 +70,9 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
     (hApp : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
-        VKs (L.sig R).ctors C ks vs vs' CT →
+        VKs (L.sig R).cmap C ks vs vs' CT →
         ∀ fuel r, fapply Gs O R.program fuel w vs = .Ok r → Has (L.sig R).kinds Cd k r ∧
-          ∃ r', VK (L.sig R).ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+          ∃ r', VK (L.sig R).cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, (L.sig R).unints f = some (c, g) → ∀ fuel vs r,
       unintEval Gs O R.program fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O R.program fuel w vs = .Ok r ∧
@@ -81,7 +81,7 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
         ∀ t, (L.sig R).restyp f t = true → ∀ ks k, (L.sig R).apps g = some (ks, k) →
           Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK (L.sig R).ctors C k r v' CT →
+          ∀ v', VK (L.sig R).cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, (L.sig R).unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt Gs O R.program fuel f θ vs = .Ok r →
@@ -101,10 +101,9 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
         feval Gs O R.program fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
         ∀ t, (L.sig R).rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
-    (hMerge : MapsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
+    (hMerge : Inox.Lowered.MapsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hBase : (L.sig R).urefs ≠ [] →
       BaseSound Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) C Cd (L.sig R) CT)
-    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = ((L.sig R).kinds c tps).map (·.2))
     (hPS : PartialOk Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
     (hS0 : (L.sig R).tenv = [])
     (hS : SigOk (dataOf r) (sigsR r))
@@ -112,10 +111,10 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
       (dataOf r) (sigsR r) e)
     (hVR : ∀ {T B : Ty} {E : Env} {v u w' : Value}, O.has_type R.program E v T = true →
       fieldTyOk L.μ (O.resolve (env_types E) T) B = true → RepV C.rep v u →
-      LowOf cd (L.sig R).ctors u w' → VR (L.sig R).ctors C v w' ∧ HasV (dataOf r) w' B)
-    (hLD : ∀ s E v u w', (L.sig R).dsorts s [] = true →
-      O.has_type R.program E v (.ADTType s []) = true → RepV C.rep v u → LowOf cd (L.sig R).ctors u w' →
-      CT.plain = true ∨ DF CT (.data ((L.sig R).instOf s [])) v w')
+      LowOf cd (L.sig R).ctors u w' → VR (L.sig R).cmap C v w' ∧ HasV (dataOf r) w' B)
+    (hLD : ∀ s E v w', (L.sig R).dsorts s [] = true →
+      O.has_type R.program E v (.ADTType s []) = true → VR (L.sig R).cmap C v w' →
+      VK (L.sig R).cmap C (.data ((L.sig R).instOf s [])) v w' CT)
     (hDK : ∀ s E v, (L.sig R).dsorts s [] = true →
       O.has_type R.program E v (.ADTType s []) = true → Has (L.sig R).kinds Cd (.data ((L.sig R).instOf s [])) v) :
     InvLowR C.rep cd O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors
@@ -151,7 +150,7 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
             (is := R.interps) hO hTW hBI hIH hwe hw2 hs
           -- the value is related to its lowering
           obtain ⟨hvr, hvB⟩ := hVR (B := B) hw (by rw [hres]; exact hsig) hu hw'
-          have hEnv : EnvOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors C
+          have hEnv : EnvOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).cmap C
               (L.sig R).kinds Cd 0 (invGamma (invKind R L s)) (.Env [] [.Binding invVar w])
               (.Env [] [.Binding invVar (w')]) CT := by
             intro z y' k hz
@@ -165,8 +164,8 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
                 unfold invKind
                 split
                 · next hd =>
-                  exact vk_of_vr_df rfl hvr (hLD s E2 w u w' hd hw2 hu hw')
-                · exact hvr
+                  exact hLD s E2 w w' hd hw2 hvr
+                · exact vk_any_of_vr hvr
               · unfold invKind
                 split
                 · next hd =>
@@ -176,9 +175,9 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
             · cases hz
           -- the call of the function the invariant is lowered to gives `true`
           obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
-            hMerge hBase hDk hPS hS0 N.toNat hlow 0 _ _ hEnv
+            hMerge hBase hPS hS0 N.toNat hlow 0 _ _ hEnv
             N (Int.self_le_toNat N) _ (hN N (le_refl _))
-          rw [vr_bool rv] at hm
+          rw [vk_primLike_eq rfl rv] at hm
           have hf := hm (max N B') (le_refl _)
           have hfc : fcall G O (programWithR (dataOf r) Rf r.equations extra fe) (max N B') g [] []
               [w'] = .Ok (.BoolV true) := by

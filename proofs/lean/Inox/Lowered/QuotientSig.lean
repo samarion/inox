@@ -8,8 +8,7 @@ import Inox.Quotient.Table
 `withQuots` adds to a signature the functions that construct and read the quotients of the input
 (`Quots`): the class function that each constructor of a quotient is lowered to at type arguments,
 and the field that each function that reads a representation is lowered to at an instance. It keeps
-only those that it finds to be of quotients of the input whose equality is kept, so nothing is
-trusted of them. The graph `quotGraph` answers the class functions, and the others as another graph
+only those that it finds to be of quotients of the input, so nothing is trusted of them. The graph `quotGraph` answers the class functions, and the others as another graph
 does. `quotSig_of` proves what the lowering needs of the reading of quotients (`QuotSig`) of these.
 -/
 
@@ -87,13 +86,13 @@ def withQuots (Ps P : Program) (S : LSig) (Q : Quots) (tab : List (Id × List Ty
     quots := fun c => (sort_equality Ps c).isSome
     quotf := fun f => Inox.Quotient.isRepB Ps f
     absf := fun c tps => match S.kinds c tps with
-      | some (s, [k]) => if (sort_equality Ps c).isSome && S.eqSorts s then
+      | some (s, [k]) => if (sort_equality Ps c).isSome then
           (Q.absAt c tps).map fun g => (g, s, k) else none
       | _ => none
     reads := fun f s => match readB Ps f, Q.reads.find? (fun e => e.1 == f && e.2.1 == s),
         tab.find? (·.2.2.1 == s) with
       | some sel, some (_, _, f'), some (_, _, _, [k]) =>
-        if S.eqSorts s && tab.all (readEntryB Ps P S.ctors sel f' s k) then some (f', k) else none
+        if tab.all (readEntryB Ps P S.ctors sel f' s k) then some (f', k) else none
       | _, _, _ => none }
 
 /-- The graph that answers the class functions of `Q`, and the others as `G`. -/
@@ -101,7 +100,7 @@ noncomputable def quotGraph (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes) (Q 
     (G : Graph) : Graph := fun g =>
   match Q.abs.find? (·.2.2 == g) with
   | some (c, tps, _) => match S.kinds c tps with
-    | some (s, [k]) => some (absBy S.kinds Cd S.ctors C CT c tps s k)
+    | some (s, [k]) => some (absBy S.cmap Cd C CT c tps s k)
     | _ => G g
   | none => G g
 
@@ -114,7 +113,7 @@ theorem quotGraph_none {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {Q : Quo
 for a graph `Gs` that reads the members `ch` and answers no function that is inlined, no invariant,
 and those that are lowered to functions as these are. -/
 theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
-    {ch : Value → Value} {Q : Quots} {tab : List (Id × List Ty × Id × List LK)}
+    {E : Id → Bool} {ch : Value → Value} {Q : Quots} {tab : List (Id × List Ty × Id × List LK)}
     (hT : InTab S.kinds tab)
     (hr : ∀ f sel, readFn Ps f = some sel → Gs f = some (readChosen Ps ch sel))
     (inl : ∀ f ps b, S.inl f = some (ps, b) → Gs f = none)
@@ -123,13 +122,12 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
         lookup_sort ss s = .Ok (.Sort s0 tps (some i) eq) → Gs i = none)
     (ans : ∀ f o g ks k hs, S.funs f o = some (g, ks, k) → Gs f = some hs →
       ∃ gg, quotGraph S C Cd CT Q G g = some gg ∧ ∀ vs vs',
-        Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
-          (∀ v, hs vs = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' CT ∧ gg vs' = .Ok v') ∧
+        Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+          (∀ v, hs vs = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧ gg vs' = .Ok v') ∧
           (hs vs = .Stuck → gg vs' = .Stuck))
-    (ctors : ∀ c tps s ks, S.kinds c tps = some (s, ks) → S.eqSorts s = true →
-      ∃ c', S.ctors c tps = some c')
-    (repD : CT.plain = false → CT.rep = C.rep) :
-    QuotSig Gs (quotGraph S C Cd CT Q G) Ps P (withQuots Ps P S Q tab) C Cd CT ch where
+    (ctors : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true →
+      ∃ c', S.ctors c tps = some c') :
+    QuotSig Gs (quotGraph S C Cd CT Q G) Ps P (withQuots Ps P S Q tab) C Cd CT E ch where
   inl := inl
   inv := inv
   ans := ans
@@ -142,10 +140,9 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
     · next s0 k0 hk =>
       split at h
       · next hc =>
-        simp only [Bool.and_eq_true] at hc
         obtain ⟨g0, hg, he⟩ := Option.map_eq_some_iff.mp h
         cases he
-        refine ⟨Option.isSome_iff_exists.mp hc.1, hc.2, hk, ?_⟩
+        refine ⟨Option.isSome_iff_exists.mp hc, hk, ?_⟩
         simp only [quotGraph, Quots.absAt_find hg, hk]
       · cases h
     · cases h
@@ -156,9 +153,9 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
       split at h
       · next hc =>
         cases h
-        simp only [Bool.and_eq_true, List.all_eq_true] at hc
-        refine ⟨sel, hr f sel (by rw [← Inox.Quotient.readB_eq]; exact hsel), hc.1, fun c tps ks hck => ?_⟩
-        have := hc.2 _ (hT _ _ _ _ hck)
+        simp only [List.all_eq_true] at hc
+        refine ⟨sel, hr f sel (by rw [← Inox.Quotient.readB_eq]; exact hsel), fun c tps ks hck => ?_⟩
+        have := hc _ (hT _ _ _ _ hck)
         simp only [readEntryB, bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at this
         obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := this
         obtain ⟨ps, hp, hn⟩ := ctorFieldB_spec h3
@@ -171,7 +168,6 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
         exact ctorFieldB_spec h4
       · cases h
     · cases h
-  repD := repD
 
 /-- The constructors of quotients have one field. -/
 def quotFieldB : Program → Bool

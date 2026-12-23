@@ -4,16 +4,17 @@ import Inox.Rules.StepCalls
 import Inox.Reached.CondAlls
 
 /-!
-# The calls that have values under total functions, and their equations
+# The calls that have values without a step that says so, and their equations
 
-Where the functions of the input are total, the applications of function values at arguments of the
-types of their parameters have values (`totalApps`), and with them the calls of the functions of the
-query whose bodies these are the calls of (`defCalls`), such as those that only forward to an
-uninterpreted function. The intended model answers the calls of the typing symbols, and the codes of the
-uninterpreted functions are its constants (`modelCalls`). `totalK` starts with these and alternates
-the other two, for the calls that the script and the bodies of the functions name, their assumptions
-included (`totalCands`), and `defClauses` has the equations of the calls of functions that it finds,
-under their guards.
+A call of a function of the query has a value where the calls of its body have some and its
+assumptions hold (`defCalls`). Where the functions of the input are total, the applications of
+function values at arguments of the types of their parameters also have values (`totalApps`), and
+with them the calls of the functions of the query that only forward to an uninterpreted function.
+The intended model answers the calls of the typing symbols, and the codes of the uninterpreted
+functions are its constants (`modelCalls`). `totalK` starts with these and alternates the other two,
+for the calls that the script and the bodies of the functions name, their assumptions included
+(`totalCands`), and `defClauses` has the equations of the calls of functions that it finds, under
+their guards.
 -/
 
 namespace Inox.Joined
@@ -128,9 +129,9 @@ def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let C := ((clauseCalls r keep).map Prod.snd).eraseDups
   bodyCands r keep 2 (C ++ instCalls r keep C).eraseDups
 
-/-- The calls among `C` that have values under total functions, given that those of `J` and `K` have
-some, after `K`: the applications of function values, and the calls of the functions whose bodies have
-values with them, `n` times over. -/
+/-- The calls among `C` that have values, given that those of `J` and `K` have
+some, after `K`: the applications of function values under total functions, and the calls of the
+functions whose bodies have values with them, `n` times over. -/
 def totalIter (R : InputRead) (r : TermSteps) (L : Link) (Ca Cd : List SmtTerm)
     (J : List (SmtTerm × SmtTerm)) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
@@ -140,14 +141,13 @@ def totalIter (R : InputRead) (r : TermSteps) (L : Link) (Ca Cd : List SmtTerm)
     let B := (defCalls r (J ++ K1) Cd).filter fun q => !(J ++ K1).contains q
     if B.isEmpty then K1 else totalIter R r L Ca Cd J n (K1 ++ B)
 
-/-- The calls that have values under total functions, each with a guard, other than those of `J`. -/
+/-- The calls that have values where their guards hold, other than those of `J`: `totalApps` adds
+applications of function values only under total functions. -/
 def totalK (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
     List (SmtTerm × SmtTerm) :=
-  if R.total then
-    let C := totalCands R r L
-    totalIter R r L (C.filter (appCall R r L)) (C.filter fun c => (defEq r c).isSome) J 3
-      (modelCalls R r L C)
-  else []
+  let C := totalCands R r L
+  totalIter R r L (C.filter (appCall R r L)) (C.filter fun c => (defEq r c).isSome) J 3
+    (modelCalls R r L C)
 
 /-- The equations of the calls of functions of `K`, under their guards, where the calls of `J` have
 values under theirs. -/
@@ -261,7 +261,7 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
 /-- The calls of `modelCalls` have values. -/
 theorem inv_modelCalls (hty : LogosTyping) (hsrc : sourceCheck r = true) {M : SmtModel}
     (hw : model_wf M)
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
+    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G) (C : List SmtTerm) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (modelCalls R r L C) := by
@@ -318,13 +318,15 @@ theorem defClauses_hold (hO : O.Sound) (hty : LogosTyping)
 /-- The calls of `totalK` have values where their guards hold. -/
 theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
+    (hKi : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hE : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
+    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
-    (hV : QueryTyped (dataOf r) O R.program (L.sig R).ctors
+    (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
       (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query)
@@ -352,17 +354,15 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
       intro K hK
       simp only [totalIter]
       have hA := inv_append hK
-        (hf (fun q => !(J ++ K).contains q) (inv_totalApps hO hRsp hTW hty hsrc hP hG hL hV hM hsat hK Ca))
+        (hf (fun q => !(J ++ K).contains q)
+          (inv_totalApps hO hRsp hTW hty hsrc hKi hP hG hL hV hM hsat hK Ca))
       rw [List.append_assoc] at hA
       split
       · exact hA
       refine ih _ ?_
       rw [← List.append_assoc]
       exact inv_append hA (hf _ (inv_defCalls hO hty hFo hS hP hE hsat.1 hM.1 hA Cd))
-  unfold totalK
-  split
-  · exact hiter _ _ _ _ (inv_append hJ (inv_modelCalls hty hsrc hsat.1 hG hL _))
-  · rwa [List.append_nil]
+  exact hiter _ _ _ _ (inv_append hJ (inv_modelCalls hty hsrc hsat.1 hG hL _))
 
 end Sound
 

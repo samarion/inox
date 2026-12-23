@@ -1962,8 +1962,8 @@ partial def sexpMentions (a : String) : Sexp → Bool
   | .atom b => b == a
   | .expr xs => xs.any (sexpMentions a)
 
-/-- The type that a sort reads as, of integers, booleans, the type parameters `B`, the elements,
-sorts and refinements, where it is one of these. -/
+/-- The type that a sort reads as, of integers, booleans, the type parameters `B` and those of `c`,
+the elements, sorts and refinements, where it is one of these. -/
 def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
   | 0, _ => none
   | n + 1, s =>
@@ -1980,7 +1980,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
       if !w.isEmpty && w.all Char.isDigit then some (.BVType false w.toNat!) else none
     | .atom a =>
       if let some t := fpSortTy (.atom a) then some t else
-      if B.contains a then some (.TypeParameter a)
+      if B.contains a || c.params.contains a then some (.TypeParameter a)
       else if a == c.elem then some (if c.ints then .IntegerType else .TypeParameter a)
       else if c.table.kind a == "sort" then some (.ADTType (c.table.id a) [])
       else if c.table.kind a == "usort" then some (.TypeParameter a)
@@ -2648,14 +2648,17 @@ structure Fun where
 def Fun.entry (f : Fun) : Id × List Id × Ty × List Kind × Kind :=
   (f.name, f.tparams, f.elem, f.kinds, f.kind)
 
-/-- The functions that the definitions of the input give, where their sorts have kinds. -/
-def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp) : List Fun :=
+/-- The functions that the definitions of the input give, where their sorts have kinds. Those of
+several type parameters, which have no type of elements, are read where `several`. -/
+def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp)
+    (several : Bool := false) : List Fun :=
   definitions.filterMap fun d =>
     let read (tparams : List String) (elem : String) (f : String) (params : List Sexp)
         (ret body : Sexp) : Option Fun :=
       -- the sorts of the parameters, which give the widths of the bit-vectors (`widthOf`)
       let ss := params.filterMap fun | .expr [.atom p, sort] => some (p, sort) | _ => none
-      let c : Ctx := ⟨{ t with sorts := ss ++ t.sorts }, elem, ints, []⟩
+      let c : Ctx := ⟨{ t with sorts := ss ++ t.sorts }, elem, ints,
+        if tparams.length > 1 then tparams else []⟩
       match params.mapM fun
         | .expr [.atom p, sort] => (kindOfSort c 100 sort).toOption.map fun k => (p, k)
         | _ => none, (kindOfSort c 100 ret).toOption with
@@ -2667,6 +2670,10 @@ def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp) : 
     | .expr [.atom def_, .expr [.atom "par", .expr [.atom a],
         .expr [.atom f, .expr params, ret, body]]] =>
       if def_ == "define-fun" || def_ == "define-fun-rec" then read [a] a f params ret body
+      else none
+    | .expr [.atom def_, .expr [.atom "par", .expr tps, .expr [.atom f, .expr params, ret, body]]] =>
+      if several && (def_ == "define-fun" || def_ == "define-fun-rec") then
+        read (tps.filterMap fun | .atom a => some a | _ => none) "" f params ret body
       else none
     | .expr [.atom def_, .atom f, .expr params, ret, body] =>
       if def_ == "define-fun" || def_ == "define-fun-rec" then read [] top f params ret body

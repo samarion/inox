@@ -13,7 +13,8 @@ them, whose own datatypes are again of the list: recursive datatypes, parametric
 with function fields too. `dataH` accepts the kind of a sort for a type by these checks, as `hasK`
 reads it, and `dataH_sound` proves it by induction on the sizes of values.
 
-`cloOk` checks that the values of a list of sorts have no function values in them.
+`relOk` checks that the lowerings of the values of a list of sorts at the kind of any value are those
+at the kinds of the sorts.
 -/
 
 namespace Inox.TypedTerms
@@ -100,51 +101,72 @@ def dataH (cs : List Constructor) (ss : List ADTSort) (N : Id → List Ty → Op
     | _, _ => false
 
 mutual
-/-- The values of the kind `k` have no function values in them, where those of the instances `S`
-have none. -/
-def noClo (S : List Id) : LK → Bool
-  | .any | .code _ | .fn _ _ => false
+/-- The lowerings of values of the kind `k` at the kind of any value are their lowerings at `k`,
+where so are those of the instances `S`. -/
+def relAny (S : List Id) : LK → Bool
+  | .any => true
   | .data s => S.contains s
-  | .tuple ks | .tupd _ ks => noClos S ks
-  | _ => true
-/-- `noClo` of each kind. -/
-def noClos (S : List Id) : List LK → Bool
+  | .tuple ks => relAnys S ks
+  | k => k.primLike
+/-- `relAny` of each kind. -/
+def relAnys (S : List Id) : List LK → Bool
   | [] => true
-  | k :: ks => noClo S k && noClos S ks
+  | k :: ks => relAny S k && relAnys S ks
 end
 
-/-- The fields of the values of the instance `i`, whose type arguments `A` gives, have no function
-values in them, where those of the instances `S` have none. -/
-def cloInst (cs : List Constructor) (N : Id → List Ty → Option (Id × List LK)) (A : Id → List Ty)
+/-- The lowerings of values of the instance `i`, whose type arguments `A` gives, at the kind of any
+value are those at the kind of `i`, where those of the instances `S` are: the fields of their
+constructors are of kinds that `relAny` accepts. -/
+def relInst (cs : List Constructor) (N : Id → List Ty → Option (Id × List LK)) (A : Id → List Ty)
     (S : List Id) (i : Id) : Bool :=
   cs.all fun
     | .Constructor c _ _ => match N c (A i) with
-      | some (i', ks) => i' != i || noClos S ks
+      | some (i', ks) => i' != i || relAnys S ks
       | none => true
 
-/-- The values of the instances `S` have no function values in them. -/
-def cloOk (cs : List Constructor) (N : Id → List Ty → Option (Id × List LK)) (A : Id → List Ty)
+/-- The lowerings of values of the instances `S` at the kind of any value are those at their
+kinds. -/
+def relOk (cs : List Constructor) (N : Id → List Ty → Option (Id × List LK)) (A : Id → List Ty)
     (S : List Id) : Bool :=
-  S.all (cloInst cs N A S)
+  S.all (relInst cs N A S)
 
-/-- The instances among `S` that `cloOk` keeps, after at most `n` removals of those it doesn't. -/
-def cloSorts (cs : List Constructor) (N : Id → List Ty → Option (Id × List LK))
+/-- The instances among `S` that `relOk` keeps, after at most `n` removals of those it doesn't. -/
+def relSorts (cs : List Constructor) (N : Id → List Ty → Option (Id × List LK))
     (A : Id → List Ty) : Nat → List Id → List Id
-  | 0, S => if cloOk cs N A S then S else []
-  | n + 1, S => if cloOk cs N A S then S else cloSorts cs N A n (S.filter (cloInst cs N A S))
+  | 0, S => if relOk cs N A S then S else []
+  | n + 1, S => if relOk cs N A S then S else relSorts cs N A n (S.filter (relInst cs N A S))
 
-theorem cloSorts_ok (cs : List Constructor) (N : Id → List Ty → Option (Id × List LK))
-    (A : Id → List Ty) : ∀ (n : Nat) (S : List Id), cloOk cs N A (cloSorts cs N A n S) = true
+theorem relSorts_ok (cs : List Constructor) (N : Id → List Ty → Option (Id × List LK))
+    (A : Id → List Ty) : ∀ (n : Nat) (S : List Id), relOk cs N A (relSorts cs N A n S) = true
   | 0, S => by
-    unfold cloSorts
+    unfold relSorts
     split
     · next h => exact h
     · rfl
   | n + 1, S => by
-    unfold cloSorts
+    unfold relSorts
     split
     · next h => exact h
-    · exact cloSorts_ok cs N A n _
+    · exact relSorts_ok cs N A n _
+
+theorem relSorts_sub (cs : List Constructor) (N : Id → List Ty → Option (Id × List LK))
+    (A : Id → List Ty) : ∀ (n : Nat) (S : List Id), ∀ i ∈ relSorts cs N A n S, i ∈ S
+  | 0, S, i, h => by
+    unfold relSorts at h
+    split at h
+    · exact h
+    · cases h
+  | n + 1, S, i, h => by
+    unfold relSorts at h
+    split at h
+    · exact h
+    · exact (List.mem_filter.mp (relSorts_sub cs N A n _ i h)).1
+
+/-- The constructors of the instances `S` are lowered to one constructor, at all type arguments. -/
+def OneCtor (K : CMap) (S : List Id) : Prop :=
+  ∀ i ∈ S, ∀ c tps ks, K.kinds c tps = some (i, ks) → ∀ tps0,
+    (∀ c', K c tps0 = some c' → K c tps = some c') ∧
+      ∀ r, K.kinds c tps0 = some r → r = (i, ks)
 
 /-! ## They are sound -/
 
@@ -232,31 +254,59 @@ theorem dataH_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
         ((has_type_sameClosed hTW hs bs [] v).symm.trans hv)
     · cases h
 
-/-- The values of the kinds that `noClo` accepts have no function values in them. -/
-theorem noClo_sound {S : List Id} {A : Id → List Ty} (hS : cloOk cs N A S = true)
-    (hN : ∀ c θ i ks, N c θ = some (i, ks) →
-      θ = A i ∧ ∃ s fs, Constructor.Constructor c s fs ∈ cs) {k : LK} {v : Value}
-    (h : Has N Cd k v) (hk : noClo S k = true) : has_closure v = false := by
+/-- The lowerings of values of the kinds that `relAny` accepts at the kind of any value are those at
+these kinds. -/
+theorem relAny_sound {K : CMap} {C : Codes} {CT : DCodes} {S : List Id} {A : Id → List Ty}
+    (hS : relOk cs K.kinds A S = true) (hOne : OneCtor K S)
+    (hN : ∀ c θ i ks, K.kinds c θ = some (i, ks) →
+      θ = A i ∧ ∃ s fs, Constructor.Constructor c s fs ∈ cs)
+    (hrep : ∀ c θ i ks, K.kinds c θ = some (i, ks) → i ∈ S → ∀ vs, C.rep c θ vs = vs) {k : LK}
+    {v : Value} (h : Has K.kinds Cd k v) : relAny S k = true → ∀ {w : Value},
+      VK K C .any v w CT → VK K C k v w CT := by
+  have prim : ∀ {k : LK} {v w : Value}, k.primLike = true → Has K.kinds Cd k v →
+      VK K C .any v w CT → VK K C k v w CT := fun hp h hw => by
+    rw [any_prim hw (has_primLike hp h)]; exact vk_primLike hp h
   induction h with
-  | prim hp => cases ‹Value› <;> simp_all [Inox.Encoded.IsPrim, has_closure]
-  | tupleNil => simp [has_closure, any_has_closure]
-  | tupleCons _ _ ih ihr =>
-    simp only [noClo, noClos, Bool.and_eq_true] at hk
-    have h1 := ih hk.1
-    have h2 := ihr (by simpa only [noClo] using hk.2)
-    simp only [has_closure, any_has_closure] at h2 ⊢
-    simp [h1, h2]
-  | tupd _ ih =>
-    simp only [noClo] at hk
-    exact ih (by simpa only [noClo] using hk)
-  | data hc _ _ ih =>
+  | any _ => exact fun _ _ hw => hw
+  | tupleNil =>
+    intro _ w hw
+    obtain ⟨ws, rfl, hs⟩ := anyRs_of_tuple hw
+    cases hs
+    trivial
+  | @tupleCons k ks v vs _ _ ih ihr =>
+    intro hk w hw
+    simp only [relAny, relAnys, Bool.and_eq_true] at hk
+    obtain ⟨ws, rfl, hs⟩ := anyRs_of_tuple hw
+    cases hs with
+    | cons h1 h2 =>
+      have hr := ihr (by simpa only [relAny] using hk.2) (vk_any.mpr (.tuple h2))
+      simp only [VK] at hr ⊢
+      exact ⟨ih hk.1 (vk_any.mpr h1), hr⟩
+  | @data s c tps ks vs hc _ _ ih =>
+    intro hk w hw
     obtain ⟨rfl, s', fs, hm⟩ := hN _ _ _ _ hc
-    simp only [noClo, List.contains_iff_mem] at hk
-    have := List.all_eq_true.mp (List.all_eq_true.mp hS _ hk) _ hm
-    simp only [hc, bne_self_eq_false, Bool.false_or] at this
-    simpa only [has_closure] using ih (by simpa only [noClo] using this)
-  | any | code | fn => simp [noClo] at hk
-  | _ => simp [has_closure]
+    simp only [relAny, List.contains_iff_mem] at hk
+    have hs := List.all_eq_true.mp (List.all_eq_true.mp hS _ hk) _ hm
+    simp only [hc, bne_self_eq_false, Bool.false_or] at hs
+    cases vk_any.mp hw with
+    | prim hp => simp [Inox.Encoded.IsPrim] at hp
+    | adt hc' hvs =>
+      have hr := hrep _ _ _ _ hc hk vs
+      rw [hr] at hvs
+      have := ih (by simpa only [relAny] using hs) (vk_any.mpr (.tuple hvs))
+      simp only [VK] at this
+      exact vk_data.mpr (.mk ((hOne _ hk _ _ _ hc _).1 _ hc') hc (by rw [hr]; exact vks_rels.mp this))
+    | @kind k _ _ hkc h =>
+      cases k <;> simp only [LK.coll, Bool.false_eq_true] at hkc
+      · have h' := h
+        cases vk_data.mp h with
+        | mk _ hk' _ => cases (hOne _ hk _ _ _ hc _).2 _ hk'; exact h'
+      all_goals exact h.elim
+  | int i => exact fun _ _ hw => prim rfl (.int i) hw
+  | bool b => exact fun _ _ hw => prim rfl (.bool b) hw
+  | bv h | real h | str h => exact fun _ _ hw => prim rfl (by constructor; exact h) hw
+  | prim h => exact fun _ _ hw => prim rfl (.prim h) hw
+  | _ => exact fun hk => by simp [relAny, LK.primLike] at hk
 
 end Sound
 

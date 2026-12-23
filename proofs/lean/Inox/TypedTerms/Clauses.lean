@@ -54,7 +54,7 @@ def chosenClauses (sc : Scan) : List SmtTerm :=
       decide (__smtx_typeof c = .Bool) then some c else none
 
 /-- The clauses that the typings of the terms `rs`, and of their parts to the depth `n`, give. -/
-def typingClauses (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
+def typingClauses (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : CMap)
     (leaf : Leaf) (n : Nat) (sc : Scan) (rs : List TRef) : List SmtTerm :=
   let front := rs.map fun r => ([], r)
   leafClauses leaf (close (steps D cs ss K sc) n front front) ++ chosenClauses sc
@@ -81,25 +81,16 @@ def invLeaf (ss : List ADTSort) (pr : PredTr) : Leaf := fun r => match r.T with
   | _ => []
 
 /-- The lowerings of a value of the kind `k` are lowerings of it of the kind `k'`. -/
-def kindLe (k k' : LK) : Bool :=
-  LK.eqB k k' || (k matches .any | .prim | .int | .bool | .data _ | .code _) &&
-    (k' matches .any | .prim | .int | .bool | .data _ | .code _)
+def kindLe (k k' : LK) : Bool := Sub k k'
 
-theorem kindLe_sound {K : Id → List Ty → Option Id} {C : Codes} {k k' : LK} (h : kindLe k k' = true)
-    {v w : Value} (hv : VK K C k v w) : VK K C k' v w := by
-  unfold kindLe at h
-  rcases Bool.or_eq_true_iff.mp h with h | h
-  · rw [← LK.eqB_eq _ _ h]; exact hv
-  · simp only [Bool.and_eq_true] at h
-    have hr : VK K C k v w = VR K C v w := by cases k <;> first | rfl | simp at h
-    have hr' : VK K C k' v w = VR K C v w := by cases k' <;> first | rfl | simp at h
-    rw [hr']; rw [hr] at hv; exact hv
+theorem kindLe_sound {K : CMap} {C : Codes} {k k' : LK} (h : kindLe k k' = true)
+    {v w : Value} (hv : VK K C k v w) : VK K C k' v w := vk_sub h hv
 
 /-- The lowerings of a value of the kind `k` are lowerings of it of the kind `k'` of a typing
 symbol, or of one that applies its function values by other graphs (`LK.like`). -/
 def symLe (k k' : LK) : Bool := kindLe k k' || k'.like k
 
-theorem symLe_sound {K : Id → List Ty → Option Id} {C : Codes} {k k' : LK} (h : symLe k k' = true)
+theorem symLe_sound {K : CMap} {C : Codes} {k k' : LK} (h : symLe k k' = true)
     {v w : Value} (hv : VK K C k v w) : ∃ k'', k'.like k'' = true ∧ VK K C k'' v w := by
   rcases Bool.or_eq_true_iff.mp h with h | h
   · exact ⟨k', like_refl k', kindLe_sound h hv⟩
@@ -123,24 +114,24 @@ variable [FunTyping] [FunCodes]
 /-! ## They hold -/
 
 section Sound
-variable {D : List Data} {O : Oracle} {Ps : Program} {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes}
+variable {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {CT : DCodes}
   {M : SmtModel}
 
 /-- What `leaf` gives of a term is true where it holds a value of its type. -/
-def LeafOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes)
+def LeafOk (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (M : SmtModel) (leaf : Leaf) : Prop :=
   ∀ r, RefHold D O Ps K C CT M r → ∀ c ∈ leaf r, __smtx_model_eval M c = .Boolean true
 
 /-- What `pr` gives of a predicate is true where the predicate holds, where its variables have
 values whose lowerings the terms of `ctx` hold. -/
-def PredOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes)
+def PredOk (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (M : SmtModel) (pr : PredTr) : Prop :=
   ∀ tenv ctx bs p, CtxOk D O Ps K C CT M tenv ctx bs → O.holds Ps (.Env tenv bs) p = true →
     ∀ c ∈ pr tenv ctx p, __smtx_model_eval M c = .Boolean true
 
 /-- `PredOk` for the predicates that the evaluator of the proofs evaluates to true on the graph
 `Gs`. -/
-def PredEvalOk (Gs : Graph) (D : List Data) (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes)
+def PredEvalOk (Gs : Graph) (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
     (CT : DCodes) (M : SmtModel) (pr : PredTr) : Prop :=
   ∀ tenv ctx bs p, CtxOk D O Ps K C CT M tenv ctx bs →
     (∃ n, ftruth Gs O Ps n (.Env tenv bs) p = .Ok true) →
@@ -191,7 +182,7 @@ theorem invLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : Li
   · next s args =>
     split at hm
     · next s1 tps1 f eq1 hls =>
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hls', _, _, hi, -⟩ :=
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hls', _, _, hi, -⟩ :=
         typed_unfold hO hTW hR hv.2.2.1
       rw [hls] at hls'
       cases hls'
@@ -342,20 +333,22 @@ theorem chosenClauses_sound (hty : LogosTyping) (hwf : model_wf M) (sc : Scan) :
   · cases hc
 
 /-- The terms `rs` hold values of their types. -/
-def RefsHold (D : List Data) (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes)
+def RefsHold (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (M : SmtModel) (rs : List TRef) : Prop := ∀ r ∈ rs, RefHold D O Ps K C CT M r
 
 /-- The clauses that typings give hold where the clauses `Cs` of the script hold and where the
 typed terms hold values of their types, for every type: refinements, sets, bags, maps, tuples,
 dependent tuples, datatypes, functions and type parameters, nested in any way. -/
 theorem typingClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hty : LogosTyping) (hwf : model_wf M) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
     (hR : C.RepTyped O (.Program fns cs ss is fe ft)) {leaf : Leaf} (hl : LeafOk D O (.Program fns cs ss is fe ft) K C CT M leaf)
     {Cs ts : List SmtTerm} (hC : ∀ c ∈ Cs, __smtx_model_eval M c = .Boolean true)
-    {dflts : List (SmtTerm × SmtTerm)} (hdf : DfltsOk M dflts) {rs : List TRef}
+    {dflts : List (SmtTerm × SmtTerm)} (hdf : DfltsOk M dflts)
+    {fo : Id → Bool} (hfo : FoCtors fo K.kinds) (hKA : AnyFields K) {rs : List TRef}
     (hrs : RefsHold D O (.Program fns cs ss is fe ft) K C CT M rs) (n : Nat) :
-    ∀ c ∈ typingClauses D cs ss K leaf n (scanOf Cs ts dflts) rs,
+    ∀ c ∈ typingClauses D cs ss K leaf n (scanOf Cs ts dflts fo) rs,
       __smtx_model_eval M c = .Boolean true := by
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
@@ -365,7 +358,7 @@ theorem typingClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
       cases heq
       exact .inr (hrs _ hr')
     exact leafClauses_sound hty hwf hl (close_sound
-      (fun r hr => steps_sound hO hTW hD hR hty hwf (constDefs_ok hty hwf hC) hdf hr) n _ _ h0 h0) c hc
+      (fun r hr => steps_sound hO hTW hD hR hK hty hwf (constDefs_ok hty hwf hC) hdf hfo hKA hr) n _ _ h0 h0) c hc
   · exact chosenClauses_sound hty hwf _ c hc
 
 end Sound

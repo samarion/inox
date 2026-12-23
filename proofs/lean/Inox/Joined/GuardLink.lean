@@ -93,7 +93,7 @@ theorem has_type_intRef {Ps : Program} {v : Value} :
 open Classical in
 include hO hTW in
 /-- The typing symbol of a refined type of integers, at an integer, is its typing. -/
-theorem typingGS_intRef {D : List Data} {Ps : Program} {K : Id → List Ty → Option Id} {C : Codes}
+theorem typingGS_intRef {D : List Data} {Ps : Program} {K : CMap} {C : Codes}
     {n : Nat} {T : Ty} (hT : intRef n T = true) (i : Int) :
     typingGS D O Ps K C (.Env [] []) .int T [.IntV i] =
       .Ok (.BoolV (O.has_type Ps (.Env [] []) (.IntV i) T)) := by
@@ -104,13 +104,12 @@ theorem typingGS_intRef {D : List Data} {Ps : Program} {K : Id → List Ty → O
     rintro ⟨v', hv', hat⟩
     obtain ⟨v, hty, hvk⟩ := (typingAt_iff rfl).mp hat
     obtain ⟨⟨j, rfl⟩, -⟩ := (has_type_intRef hO hTW n T hT).mp hty
-    cases hvk with
-    | prim _ =>
-      simp only [trV, Smtm.SmtValue.Numeral.injEq] at hv'
-      subst hv'
-      rw [hb] at hty; cases hty
+    obtain rfl := hvk.2
+    simp only [trV, Smtm.SmtValue.Numeral.injEq] at hv'
+    subst hv'
+    rw [hb] at hty; cases hty
   · apply decide_eq_true
-    exact ⟨.IntV i, rfl, typingAt_of ⟨.IntV i, hb, .prim rfl⟩⟩
+    exact ⟨.IntV i, rfl, typingAt_of ⟨.IntV i, hb, ⟨⟨_, rfl⟩, rfl⟩⟩⟩
 
 end
 
@@ -148,15 +147,15 @@ variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
 def LowEval (Gs G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes) : Prop :=
   ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S Γ e e' k →
-    ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+    ∀ B env env', EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
     ∀ fuel v, feval Gs O Ps fuel env e = .Ok v →
-      ∃ v', VK S.ctors C k v v' CT ∧ ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
+      ∃ v', VK S.cmap C k v v' CT ∧ ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
 
 /-- The lowering gets stuck where the expression does. -/
 def LowStuck (Gs G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes) : Prop :=
   ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S Γ e e' k →
-    ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+    ∀ B env env', EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
     ∀ fuel, feval Gs O Ps fuel env e = .Stuck → ∃ m, feval G O P m env' e' = .Stuck
 
 variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
@@ -172,9 +171,9 @@ theorem pred_agree {x y : Id} {p τ : Expr} {n0 : Nat}
     (hm : feval G O P m env' τ = .Ok (.BoolV c)) :
     O.holds Ps (.Env [] [.Binding y (.IntV i)]) p = c := by
   have hL := (lowers_sound S 1000).1 _ _ _ _ hl
-  have hE : EnvOk G O P S.ctors C S.kinds Cd 0 (bindCtx (fun _ => none) y (some (.Variable x, .int)))
+  have hE : EnvOk G O P S.cmap C S.kinds Cd 0 (bindCtx (fun _ => none) y (some (.Variable x, .int)))
       (env_bind (.Env [] []) y (.IntV i)) env' CT :=
-    envOk_letIn (fun _ _ _ h => by cases h) (.int i) (VR.prim rfl)
+    envOk_letIn (fun _ _ _ h => by cases h) (.int i) ⟨⟨_, rfl⟩, rfl⟩
       (fun _ _ => by rw [fevalA]; exact hx)
   have hEK : EnvK [(y, .int)] (env_bind (.Env [] []) y (.IntV i)) := by
     intro z k hz
@@ -188,7 +187,7 @@ theorem pred_agree {x y : Id} {p τ : Expr} {n0 : Nat}
   have hp := lowered_agree (G := G) (P := P) hO hfk hk hEK
     (fun fuel r hv => by
       obtain ⟨v', hvk, B', hB'⟩ := hLE hL 0 _ env' hE fuel _ hv
-      rw [vr_bool hvk] at hB'
+      rw [vk_primLike_eq rfl hvk] at hB'
       exact ⟨B', hB'⟩)
     (fun fuel hs => hLS hL 0 _ env' hE fuel hs) hm
   exact holds_of_feval hO hTW hp
@@ -231,7 +230,7 @@ omit hLE hLS in
 include hO hTW hfk in
 /-- The typing symbol of a refined type of integers is what its guard evaluates to. -/
 theorem guard_agree {Gs : Graph} (hQ : S.hasQuots = false → Gs = noGraph)
-    (hLE : LowEval Gs G O P Ps S C Cd CT) (hLS : LowStuck Gs G O P Ps S C Cd CT) {D : List Data} {K : Id → List Ty → Option Id} {C' : Codes} {sym x : Id} {T : Ty}
+    (hLE : LowEval Gs G O P Ps S C Cd CT) (hLS : LowStuck Gs G O P Ps S C Cd CT) {D : List Data} {K : CMap} {C' : Codes} {sym x : Id} {T : Ty}
     {g : Expr} (hg : typingGuardOk S fk x T g = true)
     (hG : G sym = some (typingGS D O Ps K C' (.Env [] []) .int T)) {n : Int} {tys : List TypeBinding}
     {vars : List Binding} {m : Int} {b : Bool} (tenv : List TypeBinding)
@@ -269,7 +268,7 @@ variable {G : Graph} {O : Oracle} {P Ps : Program}
 /-- The typing symbol of a refined type of integers has a Boolean value at every integer, with any
 fuel and in any environment of types. -/
 theorem typing_total (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data}
-    {K : Id → List Ty → Option Id} {C' : Codes} {sym : Id} {T : Ty} (hT : intRef 100 T = true)
+    {K : CMap} {C' : Codes} {sym : Id} {T : Ty} (hT : intRef 100 T = true)
     (hG : G sym = some (typingGS D O Ps K C' (.Env [] []) .int T)) (n : Int)
     (tenv : List TypeBinding) :
     ∃ b : Bool, ∀ k : Int, 0 < k → fcall G O P k sym [] tenv [.IntV n] = .Ok (.BoolV b) := by
@@ -313,7 +312,7 @@ symbol by `typingGS` of the type of its first entry of `tys`. -/
 theorem typingGuards_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {Gs : Graph} (hQ : S.hasQuots = false → Gs = noGraph)
     (hLE : LowEval Gs G O P Ps S C Cd CT) (hLS : LowStuck Gs G O P Ps S C Cd CT)
-    {D D' : List Data} (hD : DataOk D) (hF : FoData D) {K : Id → List Ty → Option Id} {C' : Ty → Codes}
+    {D D' : List Data} (hD : DataOk D) (hF : FoData D) {K : CMap} {C' : Ty → Codes}
     {tys : List (Id × LK × Ty)}
     (hTG : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS D' O Ps K (C' T) (.Env [] []) k T))

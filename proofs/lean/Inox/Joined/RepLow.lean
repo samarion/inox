@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Lowered.Flat
 import Inox.Lowered.Representatives
 import Inox.Joined.ChosenCodes
 import Inox.Joined.CollLow
@@ -130,7 +131,7 @@ theorem repOf_spec (hS : RepsSmaller rep) (v : Value) : RepV rep v (repOf rep v)
 /-! ## The lowering -/
 
 section
-variable {K : Id → List Ty → Option Id} {D : List Data} {M : List (Ty × Id)} {C : Codes}
+variable {K : CMap} {D : List Data} {M : List (Ty × Id)} {C : Codes}
   {cd : Ty → Value → Int}
 
 /-- The values with their representatives have no quotient left to choose for. -/
@@ -165,7 +166,7 @@ end
 
 section
 variable {O : Oracle} {fns : List FunDef} {is : List Interpretation} {eqm : FunctionEquality}
-  {ft : FunctionTypes} {K : Id → List Ty → Option Id} {D : List Data} {M : List (Ty × Id)}
+  {ft : FunctionTypes} {K : CMap} {D : List Data} {M : List (Ty × Id)}
 
 /-- The types of datatypes in `M` have as many type arguments as their sorts have parameters. -/
 def AritiesOk (ss : List ADTSort) (M : List (Ty × Id)) : Prop :=
@@ -456,7 +457,7 @@ end
 /-- What the proof of the link needs of the representatives that the codes `C` give the values of the
 input: they are smaller, and of the types of what they represent, so that the values of the types of
 `G` are related to the lowerings of the values with their representatives. -/
-structure RepsOk (O : Oracle) (P : Program) (K : Id → List Ty → Option Id) (D : List Data)
+structure RepsOk (O : Oracle) (P : Program) (K : CMap) (D : List Data)
     (M : List (Ty × Id)) (C : Codes) (cd : Ty → Value → Int) (G : Ty → Prop) : Prop where
   small : RepsSmaller C.rep
   typed : RepsTyped O P M C.rep
@@ -470,7 +471,7 @@ structure RepsOk (O : Oracle) (P : Program) (K : Id → List Ty → Option Id) (
 
 section
 variable {O : Oracle} {fns : List FunDef} {is : List Interpretation} {eqm : FunctionEquality}
-  {ft : FunctionTypes} {K : Id → List Ty → Option Id} {D : List Data} {M : List (Ty × Id)}
+  {ft : FunctionTypes} {K : CMap} {D : List Data} {M : List (Ty × Id)}
   {C : Codes} {cd : Ty → Value → Int}
 
 /-- Values that represent themselves are lowered as they are, whatever their types. -/

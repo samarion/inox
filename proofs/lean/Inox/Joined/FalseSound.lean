@@ -45,6 +45,15 @@ def ExtX (O : Oracle) (P Pq : Program) (X : LK → Value → Value → Prop) : P
   ∀ k v w v' w' (m : Int), X k v v' → X k w w' →
     O.value_eq Pq m v' w' = .Ok (O.ext_equal P v w)
 
+/-- The query finds what values are lowered to in what sets of them are lowered to where they are
+extensionally equal to an element, and the inclusions of these sets alike. -/
+structure ExtS (O : Oracle) (P Pq : Program) (Rel : LK → Value → Value → Prop) : Prop where
+  mem : ∀ k v v' A xs s' m, Rel k v v' → Rel (.mset none k) (.SetV A xs) s' →
+    ∃ A' xs', s' = .SetV A' xs' ∧ O.set_contains Pq m xs' v' = .Ok (ext_member O P xs v)
+  sub : ∀ k A xs s' B ys t' m, Rel (.mset none k) (.SetV A xs) s' →
+    Rel (.mset none k) (.SetV B ys) t' → ∃ A' xs' B' ys', s' = .SetV A' xs' ∧ t' = .SetV B' ys' ∧
+      O.subset Pq m xs' ys' = .Ok (ext_subset O P xs ys)
+
 /-- `hEqP` of `plow_sound` for the operands of `fkR`. -/
 theorem extP_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     (hEC : O.ExtCoherent) (hE : IsExt P) {X : LK → Value → Value → Prop} (hX : ExtX O P Pq X)
@@ -118,12 +127,6 @@ theorem extN_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
       cases h
     simp only [hne, decide_false] at this
     exact ⟨.bool this, fun _ _ => this⟩
-
-/-- `hCode` of `plow_sound`. -/
-theorem relO_code_closure {Tk : LK → Ty} {X : LK → Value → Value → Prop} {g : Id} {v v' : Value}
-    (hv : RelO O P Tk X (.code g) v v') :
-    (∃ ps b e, v = .ClosureV ps b e) ∧ ∃ j : Int, v' = .IntV j :=
-  relK_code_closure (relO_fn hv rfl)
 
 end Kinds
 
@@ -379,10 +382,10 @@ theorem envOk_bind {G : Graph} {O : Oracle} {P Pq : Program} {S : LSig} {C : Cod
     {Cd : Vals} {CT : DCodes} {B : Int} {vars : List Binding} {env' : Env}
     {c c' : LetCtx} {x : Id} {v : Expr} {w : Value}
     (hVal : ∀ e' k, lowersCheck S 1000 c.Γ v e' k = true → Has S.kinds Cd k w ∧
-      ∃ v', VK S.ctors C k w v' CT ∧ ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok v')
-    (hE : EnvOk G O Pq S.ctors C S.kinds Cd B c.Γ (.Env [] vars) env' CT)
+      ∃ v', VK S.cmap C k w v' CT ∧ ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok v')
+    (hE : EnvOk G O Pq S.cmap C S.kinds Cd B c.Γ (.Env [] vars) env' CT)
     (hΔ : DeclV O P c.Δ vars) (hc : c.bind S x v = some c') :
-    c'.top = false ∧ (∃ B', EnvOk G O Pq S.ctors C S.kinds Cd B' c'.Γ
+    c'.top = false ∧ (∃ B', EnvOk G O Pq S.cmap C S.kinds Cd B' c'.Γ
       (env_bind (.Env [] vars) x w) env' CT) ∧ DeclV O P c'.Δ (.Binding x w :: vars) := by
   unfold LetCtx.bind at hc
   split at hc
@@ -422,46 +425,46 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     O.has_type Ps (.Env [] vars) v U = true → Cd g v)
   -- the values of the sorts of `dsorts` are those of their datatypes
   (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
-    O.has_type Ps E v (.ADTType s tps) = true → Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ has_closure v = false)
+    O.has_type Ps E v (.ADTType s tps) = true → Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
   -- the typings of the parameters of quantifiers
   (hTk : TypGuardsOk G O Pq Ps S C Cd CT B env' τok)
   -- the lowering of Boolean expressions is sound
   (hLow : ∀ B Γ env e e' fuel r, 0 ≤ fuel → env_types env = [] →
-    EnvOk G O Pq S.ctors C S.kinds Cd B Γ env env' CT →
+    EnvOk G O Pq S.cmap C S.kinds Cd B Γ env env' CT →
     lowersCheck S 1000 Γ e e' .prim = true → ftruth Gs O Ps fuel env e = .Ok r →
     ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok (.BoolV r))
   -- and so is that of the values of bindings
   (hVal : ∀ B Γ vars e e' k fuel w,
-    EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
+    EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
     lowersCheck S 1000 Γ e e' k = true → feval Gs O Ps fuel (.Env [] vars) e = .Ok w →
-    Has S.kinds Cd k w ∧ ∃ v', VK S.ctors C k w v' CT ∧
+    Has S.kinds Cd k w ∧ ∃ v', VK S.cmap C k w v' CT ∧
       ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok v')
   -- the constants of lambdas read as calls have the values of the constants
   (hσ : ∀ e' m v, 1 ≤ m → feval G O Pq m env' (lamSubW L true e') = .Ok v →
     feval G O Pq m env' e' = .Ok v)
   -- the operands of extensional equalities
   (hOp : ∀ B Γ Δ vars a a' k f v, 0 ≤ f →
-    EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
+    EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
     fkE S R L true D Sq Γq Γ Δ a a' k = true → feval Gs O Ps f (.Env [] vars) a = .Ok v →
     ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok v')
-  (hX : ExtX O Ps Pq X)
+  (hX : ExtX O Ps Pq X) (hXS : ExtS O Ps Pq (RelO O Ps (kindTy R L) X))
   -- the declared types are those of the input
   (hP : R.program = Ps)
-include hP hO hEC hTW hE hCg hDK hTk hLow hVal hσ hOp hX
+include hP hO hEC hTW hE hCg hDK hTk hLow hVal hσ hOp hX hXS
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (vars : List Binding)
-      (e b' : Expr) (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
+      (e b' : Expr) (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
       DeclV O Ps Δ vars → falseQ S R L D Sq Γq τok cg ω n Γ Δ e b' = true →
       ftruth Gs O Ps fuel (.Env [] vars) e = .Ok false →
-      (∀ p ∈ wits Gs O Ps cg ω (.Env [] vars) e, WitL S.ctors C env' p cg ω CT) →
+      (∀ p ∈ wits Gs O Ps cg ω (.Env [] vars) e, WitL S.cmap C env' p cg ω CT (dataWitI S)) →
       KeysIn CT (witKeys cg ω e) →
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m b'
   | 0, _, _, _, _, _, _, _, _, _, h, _, _, _ => by cases h
   | n + 1, Γ, Δ, vars, e, b', fuel, h0, hEo, hΔ, h, he, hw, hK => by
     -- what the base check lowers
-    have hFB : ∀ B Γ vars, EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
+    have hFB : ∀ B Γ vars, EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
         ∀ a a', falseB S L Γ a a' = true →
         ftruthA (asmC Gs O Ps) Gs O Ps fuel (.Env [] vars) a = .Ok false →
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
@@ -525,7 +528,7 @@ theorem falseQ_sound :
           hK.mono fun k hk => by simp only [witKeys, List.mem_append]; exact .inl hk
         obtain ⟨Γ', hΓ, h⟩ := List.any_eq_true.mp h
         simp only [Bool.and_eq_true] at h
-        have hE' : EnvOk G O Pq S.ctors C S.kinds Cd B Γ' (.Env [] (append_env bs vars)) env' CT := by
+        have hE' : EnvOk G O Pq S.cmap C S.kinds Cd B Γ' (.Env [] (append_env bs vars)) env' CT := by
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hΓ
           rcases hΓ with rfl | rfl
           · exact envOk_wctx hO hTW hCg hE0 hEo hp hbs (fun p hp' => hw p (.inl hp'))
@@ -550,7 +553,7 @@ theorem falseQ_sound :
       -- a context and its environment: the lowering of its variables, their declared types, and
       -- outside bindings those of the proposition
       let Inv : LetCtx → Env → Prop := fun c E => ∃ vs, E = .Env [] vs ∧
-        (∃ B', EnvOk G O Pq S.ctors C S.kinds Cd B' c.Γ (.Env [] vs) env' CT) ∧
+        (∃ B', EnvOk G O Pq S.cmap C S.kinds Cd B' c.Γ (.Env [] vs) env' CT) ∧
         DeclV O Ps c.Δ vs ∧ (c.top = true → vs = vars)
       have hB : ∀ c E, Inv c E → ∀ fuel, 0 ≤ fuel → ∀ a a',
           lowersCheck S 1000 c.Γ a (lamSubW L true a') .prim = true →
@@ -585,8 +588,8 @@ theorem falseQ_sound :
             exact falseQ_sound n Γ Δ _ _ a' fuel h0 hEo hΔ ha hh
               (fun p hp => hw p (wits_wpath _ _ ha0 p hp))
               (hK.mono (witKeys_wpath _ _ ha0))) hO
-        (fun _ _ _ hv => relO_code_closure hv)
-        (fun _ _ _ _ _ _ _ _ _ hv hw => relK_code_eq hO hTW hEC hE (relO_fn hv rfl) (relO_fn hw rfl))
+        (fun _ _ _ _ _ _ _ _ _ _ _ hv hs => hXS.mem _ _ _ _ _ _ _ hv hs)
+        (fun _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 => hXS.sub _ _ _ _ _ _ _ _ h1 h2)
         Inox.FLocal.asmC_local (fun _ h => by cases h)
         (fun c E x v c' w ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ hc hw => by
           subst hE1

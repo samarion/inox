@@ -223,22 +223,23 @@ of the program (`KindTys`), and what the input constructs has the types of its s
 theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {code : Id → Value → Prop}
     {codes : Int → Option (Value → Prop)} {C : Bool → Id → Bool} {A : Id → Option (List Ty)}
     {vars : List (Id × Ty)} {qs : List Expr} (hO : O.Sound) (hT : O.TypingWF P0) (hC : Ctors Ps P S)
-    (hQ : QuotKinds Ps S.kinds S.eqSorts S.dtargs σ) (hK : KindTys Ps S.kinds S.eqSorts S.dtargs σ)
-    (hS : SortsCmp C Ps)
-    (hcmp : ∀ s, S.eqSorts s = true → cmpT C false (.ADTType (σ s) (S.dtargs s)) = true)
+    (hQ : QuotKinds Ps S.kinds E D σ) (hK : KindTys Ps S.kinds E D σ)
+    (hE : ∀ s, E s = true → S.clSorts s = true)
+    (hcl : ∀ {g : Id} {v : Value}, code g v → ∃ ps b env, v = .ClosureV ps b env)
+    (hS : SortsCmp C Ps) (hcmp : ∀ s, E s = true → cmpT C false (.ADTType (σ s) (D s)) = true)
     (hA : QuotientAssumption (TypedRep (CmpArgs C) O Ps) O Ps (fieldShapes Ps) A vars qs)
     (hcon : ConstructsTyped (classGraph O Ps
       (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A) O Ps
-      S.kinds S.eqSorts)
+      S.kinds E)
     (hsig : QuotSig (classGraph O Ps (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A) G
       Ps P S (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
-      ⟨code, TypedData O Ps S.kinds S.eqSorts⟩ CT
+      ⟨code, TypedData O Ps S.kinds E⟩ CT E
       (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps))) :
     Source (classGraph O Ps (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
-      ⟨code, TypedData O Ps S.kinds S.eqSorts⟩ CT :=
-  source_of_assumption hO hC hQ (repKinds_typed hT hO hQ hK (fun _ => .rfl) hS hcmp hA.laws)
-    (constructsOk_typed hQ hK (fun _ => .rfl) hcon) hA hsig
+      ⟨code, TypedData O Ps S.kinds E⟩ CT :=
+  source_of_assumption hO hC hE hQ (repKinds_typed hT hO hQ hK (fun _ => .rfl) hS hcmp hA.laws)
+    hcl (constructsOk_typed hQ hK (fun _ => .rfl) hcon) hA hsig
 
 end
 

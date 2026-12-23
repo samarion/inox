@@ -417,8 +417,8 @@ where their applications have values. -/
 def AppRefl (K : Id → Bool) (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals)
     (CT : DCodes) : Prop :=
   ∀ g ks k, S.apps g = some (ks, k) → K g = true → ∃ gg, G g = some gg ∧
-    ∀ w, Cd g w → ∀ w', VK S.ctors C (.code g) w w' CT →
-    ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+    ∀ w, Cd g w → ∀ w', VK S.cmap C (.code g) w w' CT →
+    ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
     ∀ r, gg (w' :: vs') = .Ok r → ∃ n v, fapply Gs O Ps n w vs = .Ok v
 
 /-- Two values with some fuel are values with the same fuel. -/
@@ -445,9 +445,9 @@ include hO hsim in
 /-- An expression and its lowering, where both have values, have values that relate. -/
 theorem low_rel {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (hl : lowersCheck S 1000 Γ e e' k = true) {B : Int} {env env' : Env}
-    (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (ht : env_types env = [])
+    (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : env_types env = [])
     {n m : Int} {v v' : Value} (h : feval Gs O Ps n env e = .Ok v)
-    (h' : feval G O P m env' e' = .Ok v') : Has S.kinds Cd k v ∧ VK S.ctors C k v v' CT := by
+    (h' : feval G O P m env' e' = .Ok v') : Has S.kinds Cd k v ∧ VK S.cmap C k v v' CT := by
   obtain ⟨hk, w, hw, B', hB'⟩ := hsim.low ((lowers_sound _ _).1 _ _ _ _ hl) hE ht n v h
   cases val_uniq hO (hB' B' le_rfl) h'
   exact ⟨hk, hw⟩
@@ -456,18 +456,18 @@ include hO hsim in
 /-- `low_rel` at the kind of primitive values: they are the same. -/
 theorem low_prim {Γ : Id → Option (Expr × LK)} {e e' : Expr}
     (hl : lowersCheck S 1000 Γ e e' .prim = true) {B : Int} {env env' : Env}
-    (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (ht : env_types env = [])
+    (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : env_types env = [])
     {n m : Int} {v v' : Value} (h : feval Gs O Ps n env e = .Ok v)
     (h' : feval G O P m env' e' = .Ok v') : v' = v ∧ IsPrim v = true := by
   obtain ⟨hk, hw⟩ := low_rel hO hsim hl hE ht h h'
   have hp := has_primLike rfl hk
-  exact ⟨vk_primLike_eq rfl hp hw, hp⟩
+  exact ⟨vk_primLike_eq rfl hw, hp⟩
 
 include hO hsim in
 /-- An expression of integers has one. -/
 theorem low_int {Γ : Id → Option (Expr × LK)} {e e' : Expr}
     (hl : lowersCheck S 1000 Γ e e' .int = true) {B : Int} {env env' : Env}
-    (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (ht : env_types env = [])
+    (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : env_types env = [])
     {n m : Int} {v v' : Value} (h : feval Gs O Ps n env e = .Ok v)
     (h' : feval G O P m env' e' = .Ok v') : ∃ i, v = .IntV i := by
   obtain ⟨hk, -⟩ := low_rel hO hsim hl hE ht h h'
@@ -518,7 +518,7 @@ include hO hsim hF hF' hA in
 /-- **An expression that `reflB` accepts has a value wherever the one it is lowered to does.** -/
 theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr},
     reflB S K F F' n Γ e e' = true → ∀ {B : Int} {env env' : Env},
-    EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → env_types env = [] →
+    EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT → env_types env = [] →
     HasVal G O P env' e' → HasVal Gs O Ps env e := by
   intro n
   induction n with
@@ -557,7 +557,7 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
       (decide (es.length = es'.length) && (es.zip es').all (fun p => reflB S K F F' n Γ p.1 p.2) &&
         lowersCheck S 1000 Γ (.Tuple es) (.Tuple es') (.tuple ks)) = true →
       feval_list G O P m env' es' = .Ok vs' → ∃ m vs, feval_list Gs O Ps m env es = .Ok vs ∧
-        vs.length = es.length ∧ Has S.kinds Cd (.tuple ks) (.TupleV vs) ∧ VKs S.ctors C ks vs vs' CT := by
+        vs.length = es.length ∧ Has S.kinds Cd (.tuple ks) (.TupleV vs) ∧ VKs S.cmap C ks vs vs' CT := by
     intro es es' ks m vs' h hvs'
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
     obtain ⟨⟨h1, h2⟩, h3⟩ := h
@@ -686,7 +686,7 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
       refine ⟨max m (max m1 m2), .BoolV r, ?_⟩
       have hr' := (Inox.Bridge.value_eq_mono_all hO (P := P) (show m ≤ max m (max m1 m2) by omega) va vb).ok hr
       rw [fevalA, hx, hy]
-      simp only [value_eq_prims hO (P := P) hp hq, hr']
+      simp only [value_eq_prims hO (Ps := Ps) (P := P) hp, hr']
     · -- a conditional
       next c a b c' a' b' =>
       simp only [Bool.and_eq_true] at h
@@ -792,7 +792,7 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
       obtain ⟨m1, vs, hvs, hl, hH, hK⟩ := argsV ha hvs'
       obtain ⟨bs', hbs', hv'⟩ := call_body hF' hg hv
       obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hlen, hl])
-      have hE' : EnvOk G O P S.ctors C S.kinds Cd B
+      have hE' : EnvOk G O P S.cmap C S.kinds Cd B
           (Inox.Joined.lamBodyCtx (fun _ => none) ps ys ks) (.Env [] (append_env bs []))
           (.Env [] (append_env bs' [])) CT :=
         Inox.Joined.envOk_lamBody (tys := []) (tys' := []) (vars1 := []) (vars2 := [])
@@ -877,9 +877,9 @@ theorem relTs_of_reflB {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
       | _ => false) = true →
     Has (L.sig R).kinds (CodeTy O R L) (.tuple (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R)))) (.TupleV xs) →
     Has (L.sig R).kinds (CodeTy O R L) (.tuple (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R)))) (.TupleV vs) →
-    VKs (L.sig R).ctors (codesT O R.program cd) (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R))) xs us (linkCT O cd R L) →
+    VKs (L.sig R).cmap (codesT O R.program cd) (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R))) xs us (linkCT O cd R L) →
     canonDs us = canonDs vs' →
-    VKs (L.sig R).ctors (codesT O R.program cd) (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R))) vs vs' (linkCT O cd R L) →
+    VKs (L.sig R).cmap (codesT O R.program cd) (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R))) vs vs' (linkCT O cd R L) →
     List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts →
     RelTs (CSame O R.program) (erase_all Ts) xs vs
   | [], xs, vs, _, _, _, hx, hv, _, _, _, _ => by
@@ -909,8 +909,8 @@ theorem relTs_of_reflB {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
       intro hk
       have hpx := has_primLike hk hx
       have hpv := has_primLike hk hv
-      have hu := vk_primLike_eq hk hpx h1.1
-      have hv' := vk_primLike_eq hk hpv h2.1
+      have hu := vk_primLike_eq hk h1.1
+      have hv' := vk_primLike_eq hk h2.1
       have : x = v := by
         rw [hu, hv'] at hs
         rwa [canonD_prim hpx, canonD_prim hpv] at hs
@@ -930,7 +930,7 @@ theorem relTs_of_reflB {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
           have h1 := h1.1
           rcases hk with hk | ⟨n, hk⟩
           · rw [hk] at h1
-            obtain ⟨j, _, rfl, -⟩ := vk_code_clo h1
+            obtain ⟨_, _, _, j, _, _, rfl, -⟩ := vk_code_clo h1
             exact .inl ⟨j, rfl⟩
           · rw [hk] at h1
             obtain ⟨j, ps, -, rfl, -⟩ := h1
@@ -972,7 +972,8 @@ theorem appRefl_link {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   subst hks
   refine ⟨_, by simp only [appGraph, hT]; rfl, fun w hw w' hww vs vs' hH hV r hr => ?_⟩
   obtain ⟨ps, b, e, rfl⟩ := clo_of_code hw
-  obtain ⟨j, B, rfl, hj, hB⟩ := vk_code_clo hww
+  obtain ⟨_, _, _, j, B, hwc, rfl, hj, hB⟩ := vk_code_clo hww
+  rw [← hwc] at hB
   obtain ⟨T, hT', hp, -⟩ := hw
   cases hT.symm.trans hT'
   have hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) (.ClosureV ps b e) j :=

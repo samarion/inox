@@ -20,6 +20,9 @@ set_option linter.unusedSectionVars false
 
 variable [FunTyping] [FunCodes]
 
+theorem sub_any_plain {k : LK} (h : k.plain = true) : Sub k .any = true := by
+  cases k <;> first | rfl | simp [LK.plain] at h
+
 theorem append_types_eq : ∀ Ts Us : List Ty, append_types Ts Us = Ts ++ Us
   | [], _ => by simp [append_types]
   | T :: Ts, Us => by rw [append_types, append_types_eq Ts Us]; rfl
@@ -170,10 +173,10 @@ mutual
 /-- The values of a sort of `tupPrim` are of its kind, lowered to themselves alone, and are of the
 sort in any program. -/
 theorem tup_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {D : List Data}
-    {F : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : Id → List Ty → Option Id}
+    {F : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap}
     {C : Codes} {CT : DCodes} :
     ∀ {T : Ty} {k : LK} {v : Value}, tupPrim T = some k → HasV D v T →
-      Has F Cd k v ∧ VK K C k v v CT ∧ (∀ v', VR K C v v' → v' = v) ∧
+      Has F Cd k v ∧ VK K C k v v CT ∧ (∀ v', VK K C .any v v' CT → v' = v) ∧
         ∀ E, O.has_type P E v T = true
   | .TupleType Ts, k, v, h, hv => by
     obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp (by simpa only [tupPrim] using h)
@@ -182,13 +185,19 @@ theorem tup_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
       hO hTW hk hvs
     refine ⟨h1, by simpa only [VK] using h2, fun v' hr => ?_, fun E =>
       (has_type_tuple hO hTW).mpr ⟨vs, rfl, h4 E⟩⟩
-    obtain ⟨vs', rfl, hrs⟩ := vr_tuple_inv hr
-    rw [h3 _ hrs]
+    cases vk_any.mp hr with
+    | prim h => simp [IsPrim] at h
+    | tuple hrs => rw [h3 _ hrs]
+    | @kind k _ _ hk h =>
+      cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
+      · cases vk_data.mp h
+      · simp [VK] at h
+      · simp [VK] at h
   | .RealType, k, v, h, hv => by
     cases h
     cases v <;> simp only [HasV] at hv
     obtain ⟨q, rfl, rfl⟩ := hv
-    exact ⟨.real (rat_canon q), by simpa only [VK] using .prim rfl, fun v' hr => vr_prim hr rfl,
+    exact ⟨.real (rat_canon q), vk_primLike rfl (T := F) (Cd := Cd) (.real (rat_canon q)), fun v' hr => any_prim hr rfl,
       fun E => (real_has_type_iff (D := D) hO).mpr (by simp only [HasV]; exact ⟨q, rfl, rfl⟩)⟩
   | .IntegerType, _, v, h, hv | .BooleanType, _, v, h, hv | .UnitType, _, v, h, hv
   | .CharType, _, v, h, hv | .StringType, _, v, h, hv | .BVType _ _, _, v, h, hv
@@ -201,15 +210,16 @@ theorem tup_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
     obtain ⟨h1, h2⟩ := collPrim_has (T := F) (Cd := Cd) hp hv
     have hP : IsPrim v = true := by
       cases p <;> simp only [PK.ofV] at h2 <;> obtain ⟨_, _, rfl⟩ := h2 <;> rfl
-    refine ⟨h1, ?_, fun v' hr => vr_prim hr hP, has_type_of_hasV_prim hO (collPrim_spec hp).1 hv⟩
-    cases p <;> simp only [EK.lk, VK] <;> exact .prim hP
+    refine ⟨h1, ?_, fun v' hr => any_prim hr hP, has_type_of_hasV_prim hO (collPrim_spec hp).1 hv⟩
+    exact vk_primLike (PK.lk_primLike p) h1
 /-- `tup_self` of each value. -/
 theorem tups_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {D : List Data}
-    {F : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : Id → List Ty → Option Id}
+    {F : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap}
     {C : Codes} {CT : DCodes} :
     ∀ {Ts : List Ty} {ks : List LK} {vs : List Value}, tupPrims Ts = some ks →
       List.Forall₂ (HasV D) vs Ts →
-      Has F Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs vs CT ∧ (∀ vs', VRs K C vs vs' → vs' = vs) ∧
+      Has F Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs vs CT ∧
+        (∀ vs', AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs' → vs' = vs) ∧
         ∀ E, List.Forall₂ (fun v T => O.has_type P E v T = true) vs Ts
   | [], _, _, h, hv => by
     cases h; cases hv
@@ -225,7 +235,7 @@ theorem tups_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     refine ⟨.tupleCons a1 b1, by simp only [VKs]; exact ⟨a2, b2⟩, fun vs' hr => ?_,
       fun E => .cons (a4 E) (b4 E)⟩
     cases hr with
-    | cons hr hrs => rw [a3 _ hr, b3 _ hrs]
+    | cons hr hrs => rw [a3 _ (vk_any.mpr hr), b3 _ hrs]
 end
 
 theorem guardedTup_spec {T T' : Ty} {k : LK} (h : guardedTup T = some (T', k)) :
@@ -259,7 +269,7 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {S : LSig} {C : Codes} {C' : Ty → Codes} {Cd : Vals} {CT : DCodes}
     {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
     (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) →
-      G g = some (typingGS D O Ps S.ctors (C' T1) (.Env [] []) k1 T1))
+      G g = some (typingGS D O Ps S.cmap (C' T1) (.Env [] []) k1 T1))
     (hg : tyGuard tys T g = true) (hcl : closedDep 100 [] T = true)
     (hA : tupSym D T T' = true) (hT : guardedTup T = some (T', k))
     (hinj : ∀ v v', plainQField [] T' = true → HasV D v T' → HasV D v' T' → trV D v = trV D v' →
@@ -286,11 +296,11 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     typingGS_true (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
   cases like_eq hnf hlk
   have hv : HasV D v T' := he ▸ tupPrim_hasV hO hTW (he ▸ hk) (he ▸ hF) ht
-  obtain ⟨h1, h2, h3, -⟩ := tup_self (P := Ps) (F := S.kinds) (Cd := Cd) (K := S.ctors) (C := C)
+  obtain ⟨h1, h2, h3, -⟩ := tup_self (P := Ps) (F := S.kinds) (Cd := Cd) (K := S.cmap) (C := C)
     (CT := CT) hO hTW hk hw
-  obtain ⟨-, -, h4, -⟩ := tup_self (P := Ps) (F := S.kinds) (Cd := Cd) (K := S.ctors) (C := C' T)
-    (CT := CT) hO hTW hk hv
-  rw [h4 _ (vr_of_vk hpl hvk)] at htr
+  obtain ⟨-, -, h4, -⟩ := tup_self (P := Ps) (F := S.kinds) (Cd := Cd) (K := S.cmap) (C := C' T)
+    (CT := .all) hO hTW hk hv
+  rw [h4 _ (vk_sub (sub_any_plain hpl) hvk)] at htr
   rw [hinj _ _ hpq hv hw htr] at ht
   refine ⟨w, ?_, h1, h2⟩
   cases E with

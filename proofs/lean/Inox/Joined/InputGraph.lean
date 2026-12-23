@@ -60,18 +60,20 @@ theorem heldOn_srcGraph {E : Bool → Id → Bool} {A : Id → Option (List Ty)}
 the assumption that Stainless proves of it. -/
 theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty)}
     {vars : List (Id × Ty)} {qs : List Expr} {σ : Id → Id} {CT : DCodes}
-    {code : Id → Value → Prop} (hO : O.Sound) (hT : O.TypingWF Ps)
+    {code : Id → Value → Prop} {B : Id → Bool} {D : Id → List Ty} (hO : O.Sound) (hT : O.TypingWF Ps)
     (hh : heldOk fns ss = true) (hB : S.held = heldSet fns) (hq : S.hasQuots = true)
     (hr : ∀ f, (heldSet fns).contains f = true → readFn Ps f = none ∧ A f = none)
-    (hE : HasQuotients Ps) (hC : Ctors Ps P S) (hQ : QuotKinds Ps S.kinds S.eqSorts S.dtargs σ)
-    (hK : KindTys Ps S.kinds S.eqSorts S.dtargs σ) (hS : SortsCmp E Ps)
-    (hcmp : ∀ s, S.eqSorts s = true → cmpT E false (.ADTType (σ s) (S.dtargs s)) = true)
+    (hE : HasQuotients Ps) (hC : Ctors Ps P S) (hQ : QuotKinds Ps S.kinds B D σ)
+    (hK : KindTys Ps S.kinds B D σ)
+    (hBE : ∀ s, B s = true → S.clSorts s = true)
+    (hcl : ∀ {g : Id} {v : Value}, code g v → ∃ ps b env, v = .ClosureV ps b env) (hS : SortsCmp E Ps)
+    (hcmp : ∀ s, B s = true → cmpT E false (.ADTType (σ s) (D s)) = true)
     (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs)
-    (hcon : ConstructsTyped (srcGraph E O Ps A) O Ps S.kinds S.eqSorts)
+    (hcon : ConstructsTyped (srcGraph E O Ps A) O Ps S.kinds B)
     (hsig : QuotSig (srcGraph E O Ps A) G Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds S.eqSorts⟩ CT (leastRep E O Ps)) :
+      ⟨code, TypedData O Ps S.kinds B⟩ CT B (leastRep E O Ps)) :
     InputOn (srcGraph E O Ps A) G O Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds S.eqSorts⟩ CT cd (heldSet fns) where
+      ⟨code, TypedData O Ps S.kinds B⟩ CT cd (heldSet fns) where
   invs := invsOn_of_heldOk hh (heldOn_srcGraph hr)
   refs := {
     value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_srcGraph hr) h hw⟩
@@ -80,7 +82,7 @@ theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty
     (by simpa [truthOk, hq, hB] using h) he
   src := by
     rw [linkCodes_of_eq hE] at hsig ⊢
-    exact source_of_typed hO hT hC hQ hK hS hcmp hA hcon hsig
+    exact source_of_typed hO hT hC hQ hK hBE hcl hS hcmp hA hcon hsig
   plain h := by rw [hq] at h; cases h
 
 end
