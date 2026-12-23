@@ -5696,8 +5696,9 @@ def readInputKinds (certificate : Sexp) :
     | none, some (.PiType ps U) =>
       ((readPiSort c intVars s).map fun T => (x, T)).orElse fun _ => written (.PiType ps U)
     | _, _ => none
-  -- a variable of a refined sort whose predicates mention their own variables only is read as a
-  -- variable of the sort, and its refinements as a constraint of the input (`varRefs`)
+  -- a variable of a refined sort whose predicates mention their own variables only, or also those of
+  -- the components before them in a tuple, is read as a variable of the sort, and its refinements as
+  -- a constraint of the input (`varRefs`)
   let refinedVars : List (String × Ty × Expr) := declared.filterMap fun (x, s) => do
     let baseTy (b : Sexp) : Option Ty := match Inox.Input.readSortTy c [] 100 b with
       | some (.ADTType a tps) => some (.ADTType a tps)
@@ -5709,9 +5710,13 @@ def readInputKinds (certificate : Sexp) :
       | some (.PiType ps U) => some (plainTy (.PiType ps U))
       | _ => none
     let (T, rs, mk) ← varRefs baseTy x s
-    let es : List Expr ← rs.mapM fun (y, p) => do
+    -- the predicate of a component of a tuple may mention the components before it
+    let scope (i : Nat) (y : String) : List Id := match s with
+      | .expr (.atom "Tuple" :: _) => (rs.take (i + 1)).map (·.1)
+      | _ => [y]
+    let es : List Expr ← rs.zipIdx.mapM fun ((y, p), i) => do
       let e ← (readExpr c 1000 p).toOption
-      if ownOnly [y] e then some e else none
+      if ownOnly (scope i y) e then some e else none
     -- but a set of no elements, whose predicate is `false`, which `neEmpty` reads as the empty set
     match s, es with
     | .expr [.atom "Set", .expr (.atom "!" :: _)], [.BooleanLiteral false] => none
