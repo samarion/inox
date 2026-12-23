@@ -103,12 +103,12 @@ def bodyCands (es : List Equation) (D : List Data) (keep : SmtTerm → Bool) :
 
 /-- The terms of `ks` of the sorts of the parameters `ps`, or some constants of `cs` where `ks` has
 none, as for a parameter that the quantifier doesn't use. -/
-def instTuples (ks cs : List SmtTerm) (D : List Data) : List (Id × Ty) → List (List SmtTerm)
+def instTuples (ks : List SmtTerm) (cs : Unit → List SmtTerm) (D : List Data) : List (Id × Ty) → List (List SmtTerm)
   | [] => [[]]
   | p :: ps =>
     let of (l : List SmtTerm) := l.filter fun u => paramsB (ptys D [p]) [u]
     let us := of ks
-    let us := if us.isEmpty then (of cs).take 4 else us
+    let us := if us.isEmpty then (of (cs ())).eraseDups.take 4 else us
     (us.flatMap fun u => (instTuples ks cs D ps).map (u :: ·)).take 256
 
 /-- The calls that `keep` accepts of the instances of the quantifiers that the query assumes
@@ -120,7 +120,7 @@ def instCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : Lis
   let ks := (C.flatMap smtArgs).eraseDups
   ((queryEv r).flatMap condAlls).flatMap fun a =>
     let ts := (appTerms (tr D S (a.ps ++ Γ) a.body)).eraseDups
-    (instTuples ks [] D a.ps).flatMap fun us =>
+    (instTuples ks (fun _ => []) D a.ps).flatMap fun us =>
       (ts.map (substSmt (bindParams (ptys D a.ps) us))).filter keep
 
 /-- The calls whose values `totalK` looks for: those of the clauses of the steps and of the facts,

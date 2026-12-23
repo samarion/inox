@@ -563,6 +563,72 @@ def allInstClauses (r : TermSteps) (ks : List SmtTerm) : List SmtTerm :=
       some (substSmt (bindParams [(a.1, a.2.1)] [u]) a.2.2)
     else none
 
+/-- The rational number that a term of the reals, or of the integers, writes, if it writes one. -/
+def ratOfT : SmtTerm → Option ℚ
+  | .Rational q => some q
+  | .Numeral n => some (n : ℚ)
+  | .uneg a => (ratOfT a).map (- ·)
+  | .qdiv a b => (ratOfT a).bind fun p => (ratOfT b).bind fun q => if q = 0 then none else some (p / q)
+  | _ => none
+
+theorem eval_ratOfT {M : SmtModel} : ∀ {t : SmtTerm} {q : ℚ}, ratOfT t = some q →
+    __smtx_to_real_coerce (__smtx_model_eval M t) = .Real (q : ℝ) := by
+  intro t
+  fun_induction ratOfT t with
+  | case1 q =>
+    intro q' h
+    cases h
+    simp [__smtx_model_eval, __smtx_to_real_coerce, native_rat_to_real]
+  | case2 n =>
+    intro q' h
+    cases h
+    simp [__smtx_model_eval, __smtx_to_real_coerce, native_int_to_real]
+  | case3 a ih =>
+    intro q' h
+    obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.mp h
+    have := ih hp
+    simp only [__smtx_model_eval]
+    cases hv : __smtx_model_eval M a <;> rw [hv] at this <;>
+      simp_all [__smtx_to_real_coerce, __smtx_model_eval_uneg, native_rneg, native_zneg,
+        native_int_to_real]
+  | case4 a b iha ihb =>
+    intro q' h
+    obtain ⟨p, hp, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨q, hq, h⟩ := Option.bind_eq_some_iff.mp h
+    split at h
+    · cases h
+    rename_i hq0
+    cases h
+    have hq0' : (q : ℝ) ≠ 0 := by exact_mod_cast hq0
+    simp only [__smtx_model_eval, iha hp, ihb hq]
+    simp [__smtx_model_eval_eq, native_veq, __smtx_model_eval_ite, __smtx_model_eval_qdiv_total,
+      native_rdiv_total, native_mk_real, hq0', __smtx_to_real_coerce]
+  | case5 => intro _ h; cases h
+
+/-- Whether each value of the sort of the type `T` that the term `u` may have is that of a value of
+Inox: every one is, but for the reals that aren't rational, and those of terms that write a rational
+number are. -/
+def valueB (D : List Data) (T : Ty) (u : SmtTerm) : Bool :=
+  smtNoReal (trT D T) || (match T with
+    | .RealType => (ratOfT u).isSome
+    | _ => false)
+
+theorem value_of_valueB [Inox.Bridge.FunTyping] {D : List Data} {S : List Sig} (hD : DataOk D)
+    {x : Id} {T : Ty} (hB : QBinder D S x T) {u : SmtTerm} (h : valueB D T u = true)
+    {M : SmtModel} (hTy : __smtx_typeof_value (__smtx_model_eval M u) = trT D T) {uc : SmtUSortDom}
+    (hc : __smtx_value_canonical uc (__smtx_model_eval M u) = true) :
+    ∃ v, trV D v = __smtx_model_eval M u ∧ HasV D v T ∧ NodupV D v := by
+  rcases Bool.or_eq_true _ _ ▸ h with hR | h
+  · exact value_of_typeof hD hB hR hTy hc
+  cases T <;> try cases h
+  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp h
+  have he := eval_ratOfT (M := M) hq
+  refine ⟨.RealV q.num q.den, ?_, hasV_real_of q, by simp [NodupV]⟩
+  rw [show trV D (.RealV q.num q.den) = .Real (q : ℝ) by
+    simp [trV, ratOf_num_den, native_rat_to_real], ← he]
+  cases hv : __smtx_model_eval M u <;> rw [hv] at hTy <;>
+    simp_all [__smtx_to_real_coerce, __smtx_typeof_value, trT]
+
 /-- The conditions under which one of the terms `us` may not be of the type of its parameter of `ps`,
 in several ways: none for the types that every value of their sorts is of, and those of
 `te.alts`. -/
@@ -578,7 +644,7 @@ theorem altsOf_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P : Progra
     {S : List Sig} {te : TagEnv} {M : SmtModel} (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
     (hte : te.Holds G O P D S M) :
     ∀ {ps : List (Id × Ty)} {us : List SmtTerm}, (∀ p ∈ ps, QBinder D S p.1 p.2) →
-      (∀ p ∈ ps, smtNoReal (trT D p.2) = true) →
+      (∀ q ∈ ps.zip us, valueB D q.1.2 q.2 = true) →
       List.Forall₂ (Typed M) (ptys D ps) (us.map (__smtx_model_eval M)) →
       ∀ A ∈ altsOf te ps us, (∃ g ∈ A, __smtx_model_eval M g = SmtValue.Boolean true) ∨
         ∃ vs, List.Forall₂ (fun v p => HasV D v p.2 ∧ ∀ env, O.has_type P env v p.2 = true) vs ps ∧
@@ -591,7 +657,7 @@ theorem altsOf_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P : Progra
     simp only [altsOf, List.mem_flatMap, List.mem_map] at hA
     obtain ⟨A1, hA1, A2, hA2, rfl⟩ := hA
     have hBp := hB p List.mem_cons_self
-    obtain ⟨w, hw, hwT, hwn⟩ := value_of_typeof hD hBp (hR p List.mem_cons_self) hTy hcan
+    obtain ⟨w, hw, hwT, hwn⟩ := value_of_valueB hD hBp (hR (p, u) List.mem_cons_self) hTy hcan
     have hal : (∃ g ∈ A1, __smtx_model_eval M g = SmtValue.Boolean true) ∨
         ∃ v, trV D v = trV D w ∧ HasV D v p.2 ∧ ∀ env, O.has_type P env v p.2 = true := by
       split at hA1
@@ -612,6 +678,12 @@ def failsOf (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Optio
   if safeB D S Γ b then none else
     (failT D S call (fun _ _ => none) Γ b).filter fun ft => noBinder ft && noVarB ft
 
+/-- The constants that a quantifier is instantiated at where the terms of the fact have none of the
+sort of a parameter: those that the steps define, and those of the facts. -/
+def instConsts (r : TermSteps) (_ : Unit) : List SmtTerm :=
+  (r.fresh.map fun st => __eo_to_smt st.const) ++
+    r.facts.flatMap fun t => (Inox.Bridge.consts (__eo_to_smt t)).map fun (s, T) => .UConst s T
+
 /-- The instances at the terms `ks` of the universal quantifiers that the query assumes under
 conditions (`condAlls`), or that the paths don't read (`Paths.alls`), as those under an assumption, or
 over several parameters, or over types that the program doesn't give to every value of their sorts,
@@ -623,24 +695,22 @@ def altInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List SmtT
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let cs := (r.fresh.map fun st => __eo_to_smt st.const).eraseDups
   (((queryEv r).flatMap condAlls).filter fun a =>
       !(a.conds.isEmpty && match a.ps with
-      | [p] => dataFree p.2 && (ks.any fun u => paramsB (ptys D [p]) [u]) &&
+      | [p] => dataFree p.2 && smtNoReal (trT D p.2) && (ks.any fun u => paramsB (ptys D [p]) [u]) &&
           (Inox.Rules.pathsI r).alls.any fun q => decide (q.2.2 = tr D S (a.ps ++ Γ) a.body)
       | _ => false)).flatMap fun a =>
-    if (a.ps.all fun p => smtNoReal (trT D p.2)) = true then
       let G := a.guards D S Γ
       let b := tr D S (a.ps ++ Γ) a.body
-      (instTuples ks cs D a.ps).flatMap fun us =>
+      (instTuples ks (instConsts r) D a.ps).flatMap fun us =>
         let V := Inox.Rules.instC D S te.vals Γ a.ps a.body us
-        if paramsB (ptys D a.ps) us = true && !V.contains (.Boolean true) then
+        if (paramsB (ptys D a.ps) us && (a.ps.zip us).all fun q => valueB D q.1.2 q.2) = true ∧
+            !V.contains (.Boolean true) then
           (altsOf te a.ps us).filterMap fun A =>
             let c := Inox.TypedTerms.orAll ((V ++ (G ++ A)).filter (!Inox.TypedTerms.refuted ·))
               (substSmt (bindParams (ptys D a.ps) us) b)
             if __smtx_typeof c = .Bool then some c else none
         else []
-    else []
 
 /-- The instances of `altInstClauses` for the quantifiers whose bodies can get stuck, where the failure
 of the body has a term (`failsOf`): each holds or its body fails there, as the quantifier skips these
@@ -649,21 +719,18 @@ def failInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List Smt
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let cs := (r.fresh.map fun st => __eo_to_smt st.const).eraseDups
   ((queryEv r).flatMap condAlls).flatMap fun a =>
     ((failsOf D S te.call (a.ps ++ Γ) a.body).toList).flatMap fun f =>
-    if (a.ps.all fun p => smtNoReal (trT D p.2)) = true then
       let G := a.guards D S Γ
       let b := tr D S (a.ps ++ Γ) a.body
-      (instTuples ks cs D a.ps).flatMap fun us =>
-        if paramsB (ptys D a.ps) us = true then
+      (instTuples ks (instConsts r) D a.ps).flatMap fun us =>
+        if (paramsB (ptys D a.ps) us && (a.ps.zip us).all fun q => valueB D q.1.2 q.2) = true then
           (altsOf te a.ps us).filterMap fun A =>
             let f := substSmt (bindParams (ptys D a.ps) us) f
             let c := Inox.TypedTerms.orAll ((G ++ A ++ [f]).filter (!Inox.TypedTerms.refuted ·))
               (substSmt (bindParams (ptys D a.ps) us) b)
             if __smtx_typeof c = .Bool then some c else none
         else []
-    else []
 
 /-- The applications in the clauses `C` of a function to the two sides of an equation of `ks` are equal
 where the equation holds: what `C` has of the one says it of the other. -/
@@ -742,17 +809,13 @@ theorem altInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO
   obtain ⟨hqt, n, v, hv⟩ := hqs q hq
   have hg := (condAlls_sound hO q hqt hv a ha).guards hO hty hS_sig hP.data
     (call_ty' hO hty hS_sig hP) hEnv hC.wf hC.calls hC.vars
-  split at hu
-  swap
-  · cases hu
-  rename_i hRT
   obtain ⟨us, -, hu⟩ := List.mem_flatMap.mp hu
   dsimp only at hu
   split at hu
   swap
   · cases hu
   rename_i hp
-  replace hp := of_decide_eq_true ((Bool.and_eq_true _ _ ▸ hp).1)
+  obtain ⟨hp, hRT⟩ := (Bool.and_eq_true _ _).mp hp.1
   obtain ⟨A, hA, hu⟩ := List.mem_filterMap.mp hu
   split at hu
   swap
@@ -801,15 +864,12 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (h
   obtain ⟨hqt, n, v, hv⟩ := hqs q hq
   have hg := (condAlls_sound hO q hqt hv a ha).guards hO hty hS_sig hP.data
     (call_ty' hO hty hS_sig hP) hEnv hC.wf hC.calls hC.vars
-  split at hu
-  swap
-  · cases hu
-  rename_i hRT
   obtain ⟨us, -, hu⟩ := List.mem_flatMap.mp hu
   split at hu
   swap
   · cases hu
   rename_i hp
+  obtain ⟨hp, hRT⟩ := (Bool.and_eq_true _ _).mp hp
   obtain ⟨A, hA, hu⟩ := List.mem_filterMap.mp hu
   dsimp only at hu
   split at hu
