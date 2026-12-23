@@ -285,7 +285,7 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     exact ⟨_, _, _, H.hyps.kinds.sort h1', flat_adt t1 hTW hO (H.hyps.kinds.sort h1') h6.1 h6.2.1 (H.tys.fields h1 h7) rfl
       (by simpa using a1) (.inl (by simpa [h3] using h6.2.2))⟩
   · have := H.applies
-    exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source
+    exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source
       H.lowers.inl H.lowers.part (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) h4 hkr
       (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)
       (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 h10 hx hy hvx hvy hc

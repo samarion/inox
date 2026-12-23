@@ -7,6 +7,7 @@ import Inox.Joined.QuotInsts
 import Inox.Joined.QuotLink
 import Inox.Joined.QuotLams
 import Inox.Joined.Answered
+import Inox.Joined.QuotConsts
 import Inox.Lowered.QuotientSig
 
 /-!
@@ -68,6 +69,14 @@ functions whose calls the graph answers by those of the input. -/
 def lamsApart (L : Link) (Q : Quots) : Bool :=
   L.lc.all fun p => !Q.abs.any (·.2.2 == p.1) && !Q.ans.contains p.1
 
+/-- The functions that constant maps are lowered to are neither class functions of `Q`, functions whose
+calls the graph answers by those of the input, dispatchers, constants of lambdas, typing symbols,
+functions of the input nor functions of equations. -/
+def constsApart (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) : Bool :=
+  L.cs.all fun c => !Q.abs.any (·.2.2 == c.1) && !Q.ans.contains c.1 && ((L.sig R).apps c.1).isNone &&
+    !L.lc.any (·.1 == c.1) && !(typingSyms r L).contains c.1 && L.φ.all (·.2 != c.1) &&
+    r.equations.all (fun e => (sigOf e).name != c.1)
+
 /-- The graph may answer the calls of the function of the equation `e`: it is marked so, its results are
 scalars or of a kind whose equality is kept, in a plain type, and it is neither a predicate nor marked safe and checks no
 refinements of its results. -/
@@ -109,7 +118,7 @@ def quotLinkCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : L
   kindDataB (dataOf r) (L.ctorAt R) es.contains (quotData (dataOf r) L) (quotTab R L) &&
   ((foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) &&
     (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r)))) &&
-  (dispatchOk R r L Q es && lamsApart L Q)
+  (dispatchOk R r L Q es && (lamsApart L Q && constsApart R r L Q))
 
 section
 variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
@@ -183,7 +192,7 @@ noncomputable abbrev baseGraph (E : Bool → Id → Bool) (O : Oracle) (R : Inpu
     (appsBy (linkSrc E O R F) O R.program (L.sig R) (linkCodes E O R.program (linkCd O R.program))
       (linkVals E O R L es F) (linkCT O (linkCd O R.program) R L) (linkLows r L)
       (lamsBy (linkCT O (linkCd O R.program) R L) (L.sig R) (linkCodes E O R.program (linkCd O R.program))
-        (linkVals E O R L es F) (linkSrc E O R F) O R.program noGraph))
+        (linkVals E O R L es F) (linkSrc E O R F) O R.program (Inox.Lowered.constsBy L.cs noGraph)))
 
 /-- The graph of the query, which also answers the functions of `Q.ans` by the results of the calls of the
 input. -/
@@ -398,8 +407,10 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
   have : G.Unfolds := inferInstanceAs (baseGraph E O R r L Q es F).Unfolds
   simp only [quotLinkCheck, Bool.and_eq_true] at hq
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q0, q1⟩, q2⟩, q3, q3'⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, q11⟩, q12, q15⟩, q13⟩ := hq
-  obtain ⟨q13, q16⟩ := q13
+  obtain ⟨q13, q16, q17⟩ := q13
   simp only [lamsApart, List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at q16
+  simp only [constsApart, List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none,
+    bne_iff_ne, ne_eq] at q17
   simp only [dispatchOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at q13
   obtain ⟨q13, q14⟩ := q13
   simp only [List.all_eq_true] at q4 q5 q6 q7 q8 q9 q10
@@ -436,13 +447,14 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
   have hrd : ∀ f, readFn R.program f = none → Gs f = none := fun f h => by
     simp [Gs, srcGraph, classGraph, readGraph, resultGraph, h]
   have hno0 : ∀ g, (Q.abs.any (·.2.2 == g)) = false →
-      G g = appsBy Gs O R.program (L.sig R) C Cd CT N0 (lamsBy CT (L.sig R) C Cd Gs O R.program noGraph) g := fun g h =>
+      G g = appsBy Gs O R.program (L.sig R) C Cd CT N0 (lamsBy CT (L.sig R) C Cd Gs O R.program (Inox.Lowered.constsBy L.cs noGraph)) g := fun g h =>
     quotGraph_none fun e he h' => by
       have := List.any_eq_false.mp h e he
       simp [h'] at this
   have hno : ∀ g, (Q.abs.any (·.2.2 == g)) = false → (L.sig R).apps g = none → (∀ p ∈ L.lc, p.1 ≠ g) →
-      G g = none :=
-    fun g h h' h'' => ((hno0 g h).trans (appsBy_none h')).trans (lamsBy_none (hlams g h''))
+      (∀ c ∈ L.cs, c.1 ≠ g) → G g = none :=
+    fun g h h' h'' hc => (((hno0 g h).trans (appsBy_none h')).trans (lamsBy_none (hlams g h''))).trans
+      (Inox.Lowered.constsBy_none hc)
   have hapφ : ∀ q ∈ L.φ, (L.sig R).apps q.2 = none := fun q hq => by
     cases h' : (L.sig R).apps q.2 with
     | none => rfl
@@ -457,7 +469,8 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     have := q8 _ hm
     simp only [(nameAt_spec hn).1, Inox.Quotient.readB_eq, Bool.and_eq_true, Option.isNone_iff_eq_none,
       Bool.not_eq_true'] at this
-    exact ⟨hrd _ this.1, hno _ this.2 (hapφ _ hm) fun p hp => Ne.symm ((hlcS p hp).1 _ hm)⟩
+    exact ⟨hrd _ this.1, hno _ this.2 (hapφ _ hm) (fun p hp => Ne.symm ((hlcS p hp).1 _ hm))
+      fun c hc h' => (q17 c hc).1.2 _ hm h'.symm⟩
   have hsig : QuotSig Gs G R.program (linkProgram R r L) (L.sig R) C Cd CT B
       (leastRep E O R.program) N0 := by
     refine quotSig_of hTab hRQ q1 (fun f sel h => ?_) (fun f ps b h => ?_) (fun c x _ => ?_)
@@ -566,12 +579,29 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     unfold absSigOk at h10
     cases hf : Q.abs.find? (·.2.2 == s.name) with
     | none =>
-      have hG0 : G s.name = appsBy Gs O R.program (L.sig R) C Cd CT N0 (lamsBy CT (L.sig R) C Cd Gs O R.program noGraph) s.name := by
+      have hG0 : G s.name = appsBy Gs O R.program (L.sig R) C Cd CT N0 (lamsBy CT (L.sig R) C Cd Gs O R.program (Inox.Lowered.constsBy L.cs noGraph)) s.name := by
         simp only [G, quotGraph, hf]
         rfl
       cases hg : (L.sig R).apps s.name with
-      | none => exact .inl ((hG0.trans (appsBy_none hg)).trans
-          (lamsBy_none (hlams _ fun p hp => Ne.symm ((hlcS p hp).2.2.1 s hs))))
+      | none =>
+        have hG1 := (hG0.trans (appsBy_none hg)).trans
+          (lamsBy_none (hlams _ fun p hp => Ne.symm ((hlcS p hp).2.2.1 s hs)))
+        cases hc : L.cs.find? (·.1 == s.name) with
+        | none =>
+          exact .inl (hG1.trans (Inox.Lowered.constsBy_none fun c hc' he =>
+            by simpa [he] using List.find?_eq_none.mp hc c hc'))
+        | some c =>
+          -- a free function that constant maps are lowered to calls of
+          right
+          have hm0 := List.mem_of_find?_eq_some hc
+          have he0 : c.1 = s.name := by simpa using List.find?_some hc
+          obtain ⟨⟨s', hs', hsn, hsp, hsr⟩, hk, -⟩ := constCheck_spec (firstOrder_consts hchk c hm0)
+          have hnd := hSig.nodup
+          rw [sigsR, List.map_append] at hnd
+          have hss : s' = s := eq_of_nodup_map (List.nodup_append.mp hnd).2.1 hs' hs (hsn.trans he0)
+          subst hss
+          exact graphTy_constG (foData_of_check hsrc.1.1.1.1) hk hsp hsr
+            (hG1.trans (Inox.Lowered.constsBy_find hc))
       | some p =>
         obtain ⟨ks, k⟩ := p
         have h14 := q14 s hs
@@ -633,11 +663,25 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
   have hGcB : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc, G c = some gc ∧
       gc [] = .Ok (.IntV (linkCd O R.program (L.dTy R h) (.ClosureV ps b (capture (.Env [] []) (.Lambda ps b))))) :=
     fun c ps b h hl => ⟨_, hGl c ps b _ (lams_lc hlc hl), lamBy_link hO hTW hlc hqf hCc hl⟩
+  -- the graph answers the functions that constant maps are lowered to with these maps
+  have hGk : ∀ g, L.cs.any (·.1 == g) = true → ∃ K V, G g = some (Inox.Lowered.constG K V) := by
+    intro g h
+    obtain ⟨c, hc, he⟩ := List.any_eq_true.mp h
+    have he : c.1 = g := by simpa using he
+    subst he
+    obtain ⟨⟨⟨⟨⟨⟨h1, -⟩, h3⟩, h4⟩, -⟩, -⟩, -⟩ := q17 c hc
+    have e1 := ((hno0 c.1 h1).trans (appsBy_none h3)).trans (lamsBy_none (hlams _ fun p hp h' => by
+      have := List.any_eq_false.mp h4 p hp
+      simp [h'] at this))
+    obtain ⟨K, V, e2⟩ := Inox.Lowered.constsBy_const (G := noGraph) h
+    exact ⟨K, V, e1.trans e2⟩
   have hL0 : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT :=
     firstOrder_lowers hO hchk (quotF_of hRQ q2) (fun h => by simp [Link.sig, hQL] at h)
       (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link hO hTW hlc hCc hfl hGl)
+      fun g h => hGk g (by simpa only [Link.sig] using h)
   have hnoE : ∀ e ∈ r.equations, G (sigOf e).name = none :=
-    fun e he => hno _ (by simpa using q9 e he) (hapE e he) fun p hp => Ne.symm ((hlcS p hp).2.1 e he)
+    fun e he => hno _ (by simpa using q9 e he) (hapE e he) (fun p hp => Ne.symm ((hlcS p hp).2.1 e he))
+      fun c hc h' => (q17 c hc).2 e he h'.symm
   have hans : ∀ g, Q.ans.contains g = true → G g = none ∧
       ∀ e ∈ r.equations, (sigOf e).name = g → ansEqOk R r L es e = true := by
     intro g hg
@@ -645,6 +689,9 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at h
     exact ⟨hno g h.1.1.1 h.1.1.2 (fun p hp h' => by
       have := (q16 p hp).2
+      rw [h', hg] at this
+      cases this) (fun c hc h' => by
+      have := (q17 c hc).1.1.1.1.1.2
       rw [h', hg] at this
       cases this), fun e he h' => by
       simpa [h'] using List.all_eq_true.mp h.1.2 e he⟩
@@ -669,8 +716,10 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     have hsF := (List.mem_filter.mp hs).1
     have hs := (List.mem_filter.mp hs).2
     simp only [Bool.and_eq_true, hQL, Option.all_some, List.all_eq_true, bne_iff_ne] at hs
-    refine ((hno0 _ (by simpa using hs.2)).trans (appsBy_none ?_)).trans
-      (lamsBy_none (hlams _ fun p hp => Ne.symm ((hlcS p hp).2.2.1 s hsF)))
+    refine (((hno0 _ (by simpa using hs.2)).trans (appsBy_none ?_)).trans
+      (lamsBy_none (hlams _ fun p hp => Ne.symm ((hlcS p hp).2.2.1 s hsF)))).trans
+      (Inox.Lowered.constsBy_none fun c hc h' => absurd (q17 c hc).1.1.2
+        (by rw [h', List.contains_iff_mem.mpr hg]; decide))
     cases ha : (L.sig R).apps s.name with
     | none => rfl
     | some p =>
