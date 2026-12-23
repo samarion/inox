@@ -6,6 +6,7 @@ public import Inox.Lowered.Shape
 public import Inox.Lowered.Known
 public import Inox.Lowered.SubstA
 public import Inox.FLocal
+public import Inox.Lowered.FuelFree
 public import Inox.Joined.FreeVars
 import all Inox.FEval
 import all Inox.Semantics
@@ -1811,6 +1812,19 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   | propAssume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hpa : S.propAsm = true) (hp : LowersAt S Θ Γ p p' (propK p)) (ha : LowersAt S Θ Γ a a' k) :
       LowersAt S Θ Γ (.PropAssume p a) (.PropAssume p' a') k
+  /-- A call of a lemma, at the kind of the results of lemmas. -/
+  | lemmaCall {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {tps tps' : List Ty}
+      {es es' : List Expr} (hf : S.lemmas f = some (g, ks))
+      (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
+      LowersAt S Θ Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') .truth
+  /-- An assumption of a call of a lemma, at arguments of the input whose values don't depend on
+  the fuel (`fuelFree`), lowered to the assumption that the call of the lemma of the query gives `true`. -/
+  | lemmaAssume {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {tps tps' : List Ty}
+      {es es' : List Expr} {a a' : Expr} {k : LK} (hpa : S.propAsm = true)
+      (hf : S.lemmas f = some (g, ks)) (hfr : ∀ e ∈ es, Inox.FMono.fuelFree e = true)
+      (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hb : LowersAt S Θ Γ a a' k) :
+      LowersAt S Θ Γ (.PropAssume (.FunctionInvocation f tps es) a)
+        (.Assume (.FunctionInvocation g tps' es') a') k
   /-- The negation of a proposition. -/
   | propNot {Γ : Id → Option (Expr × LK)} {a a' : Expr}
       (ha : LowersAt S Θ Γ a a' (propK a)) : LowersAt S Θ Γ (.PropNot a) (.PropNot a') .any
