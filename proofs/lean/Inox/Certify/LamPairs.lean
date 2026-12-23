@@ -164,6 +164,15 @@ those of the parameters, and those that the kinds of the captured variables tell
 def LamSrc.tys (s : LamSrc) (R : InputRead) (L : Link) (Ts : List Ty) : List (Id × Ty) :=
   (param_ids s.ps).zip Ts ++ s.caps.filterMap fun p => (kindVTy R L (s.kd p.src)).map (p.src, ·)
 
+/-- What holds of the variables of the body of the lambda `s`, whose parameters are of the types `Ts`:
+those whose values are of a datatype with one constructor are of this constructor, by their types or by
+the kinds of the captured variables. -/
+def LamSrc.facts (s : LamSrc) (R : InputRead) (L : Link) (Ts : List Ty) : List Inox.Simplified.Fact :=
+  ctorFacts R.ctors (s.tys R L Ts) ++ s.caps.filterMap fun p => if p.src ∈ param_ids s.ps then none else
+    match kindClass R L 1 (s.kd p.src) with
+    | .data c _ => some (.holds (.IsConstructor (.Variable p.src) c))
+    | _ => none
+
 /-- The names of the parameters of `s` are distinct, and so are those of the captured variables, which
 are free in the lambda. -/
 def LamSrc.okB (s : LamSrc) : Bool :=
@@ -201,8 +210,8 @@ def srcPairs (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) :
         !L.qfTy (erase (L.dTy R s1.h)) &&
         foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) &&
         s1.okB && s2.okB then
-      let c2s := sameBodies R (s2.tys R L Ts) s2.ps s2.b
-      (sameBodies R (s1.tys R L Ts) s1.ps s1.b).flatMap fun c1 => c2s.filterMap fun c2 =>
+      let c2s := sameBodies R (s2.facts R L Ts) s2.ps s2.b
+      (sameBodies R (s1.facts R L Ts) s1.ps s1.b).flatMap fun c1 => c2s.filterMap fun c2 =>
         match pairsOf (.Lambda s1.ps c1) (.Lambda s2.ps c2) with
         | some xs => if pairsFn xs && xs.all fun p => (capPair D s1 s2 p).isSome then
             some (xs.filterMap (capPair D s1 s2)) else none
@@ -217,9 +226,10 @@ def lamPairs (R : InputRead) (L : Link) (D : List Data) (Γ : List (Id × Ty)) (
   | some s1, some s2 => srcPairs R L D s1 s2
   | _, _ => []
 
-theorem sameBodies_interps (R : InputRead) (is : List Interpretation) (Γ : List (Id × Ty))
-    (ps : List Param) (b : Expr) : sameBodies { R with interps := is } Γ ps b = sameBodies R Γ ps b := by
-  have h : eqStep { R with interps := is } Γ = eqStep R Γ := rfl
+theorem sameBodies_interps (R : InputRead) (is : List Interpretation)
+    (Fs : List Inox.Simplified.Fact) (ps : List Param) (b : Expr) :
+    sameBodies { R with interps := is } Fs ps b = sameBodies R Fs ps b := by
+  have h : eqStep { R with interps := is } Fs = eqStep R Fs := rfl
   simp only [sameBodies, simpBodies, lamBodySteps_interps, h]
 
 theorem lamPairs_interps (R : InputRead) (is : List Interpretation) (L : Link) (D : List Data)
@@ -229,11 +239,31 @@ theorem lamPairs_interps (R : InputRead) (is : List Interpretation) (L : Link) (
     funext n
     cases n <;> rfl
   have h2 : srcPairs { R with interps := is } L D = srcPairs R L D := by
+    have h : ∀ s : LamSrc, s.facts { R with interps := is } L = s.facts R L := fun s => by
+      funext Ts
+      simp only [LamSrc.facts, kindClass_congr (R := R) (R' := { R with interps := is }) (L := L)
+        (L' := L) rfl rfl rfl]
+      rfl
     funext s1 s2
-    simp only [srcPairs, sameBodies_interps]
+    simp only [srcPairs, sameBodies_interps, h]
     rfl
   funext n1 n2
   simp only [lamPairs, h1, h2]
+
+theorem lamPairs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
+    (hk : (L'.sig R).lamKind = (L.sig R).lamKind) (hl : (L'.sig R).lams = (L.sig R).lams)
+    (hd : (L'.sig R).lamDefs = (L.sig R).lamDefs) (h2 : L'.κ = L.κ)
+    (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L) (h5 : L'.appTy R = L.appTy R)
+    (h6 : L'.qfTy = L.qfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
+    (h9 : lamCaps L' = lamCaps L) (D : List Data) : lamPairs R L' D = lamPairs R L D := by
+  have hs : lamSrc? R L' D = lamSrc? R L D := by
+    funext Γ n
+    cases n <;> simp only [lamSrc?, hk, hl, hd, h8, h9]
+  have hf : ∀ s : LamSrc, s.facts R L' = s.facts R L := fun s => by
+    funext Ts
+    simp only [LamSrc.facts, LamSrc.tys, h4, kindClass_congr h1 h2 h3]
+  funext Γ n1 n2
+  simp only [lamPairs, srcPairs, hs, hf, h5, h6, h7]
 
 /-- The lists of pairs of terms whose equalities make the lambdas that `n1` and `n2` name equal, where
 the link accepts these (`srcOk2`). -/
@@ -348,6 +378,33 @@ theorem LamSrc.ctxH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s
     refine ⟨w c', ?_, (tcv_of_has (plainSorts_ok L R) (hw c' hc')).1 _ hV'⟩
     rw [lookup_bind_not _ hb h2]
     exact LamSrc.lookup_captured hs w c' hc'
+
+/-- The facts of the variables of the body of `s` hold. -/
+theorem LamSrc.factsH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s.okB = true) {Ts : List Ty}
+    {w : LiftCap → Value} (hw : ∀ p ∈ s.caps, Has (L.sig R).kinds (CodeTy O R L) (s.kd p.src) (w p))
+    {xs : List Value} (hxs : TCVL O R.program (erase_all Ts) xs) {bx : List Binding}
+    (hb : bind_all (param_ids s.ps) xs = .Ok bx) (As : Asm) (m : Int) :
+    ∀ f ∈ s.facts R L Ts, f.Holds (A := As) O R.program m (.Env []
+      (append_env bx (env_vars (capture (.Env [] (s.vars w)) (.Lambda s.ps s.b))))) := by
+  intro f hf
+  rcases List.mem_append.mp hf with hf | hf
+  · exact ctorFacts_hold m (LamSrc.ctxH hs hw hxs hb) f hf
+  · obtain ⟨p, hp, hf⟩ := List.mem_filterMap.mp hf
+    split at hf
+    · cases hf
+    next hnp =>
+    split at hf
+    swap
+    · cases hf
+    next c ks hk =>
+    cases hf
+    have hi := kindClass_is (n := 1) (hw p hp)
+    rw [hk] at hi
+    obtain ⟨tps, vs, hv, -⟩ := hi
+    have hl := LamSrc.lookup_captured hs w p hp
+    rw [hv] at hl
+    generalize env_vars (capture (.Env [] (s.vars w)) (.Lambda s.ps s.b)) = E at hl
+    simp [Inox.Simplified.Fact.Holds, fevalA, env_vars, lookup_bind_not _ hb hnp, hl]
 
 theorem find_src {l : List LiftCap} (hn : (l.map LiftCap.src).Nodup) {p : LiftCap} (hp : p ∈ l) :
     l.find? (·.src == p.src) = some p := by
@@ -467,8 +524,8 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       (s2.closure w') := by
     refine csame_of_bodies hO hTW hU hc1 hc2 (hdT ▸ (codeTy_val hc1').selfT)
       (hdT ▸ (hh ▸ codeTy_val hc2').selfT)
-      (fun ys hys bx hbx => LamSrc.ctxH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
-      (fun ys hys bx hbx => LamSrc.ctxH ok2 (fun p hp => (hwv p hp).1.1) hys hbx)
+      (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
+      (fun ys hys bx hbx => LamSrc.factsH ok2 (fun p hp => (hwv p hp).1.1) hys hbx)
       (clo_ev_pairs (pairsOf_eq hxs) fun x y hm => ?_)
     obtain ⟨p1, m1, p2, m2, rfl, rfl, -⟩ := pair x y hm
     obtain ⟨p1', m1', hs, he⟩ := hwx p2 m2 _ hm

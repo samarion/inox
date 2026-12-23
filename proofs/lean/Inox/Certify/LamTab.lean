@@ -145,7 +145,8 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
   intro n1 hn1 n2 hn2 hg1 hg2 ts hts ht
   have hsrc : ∀ Γ, lamPairs R L0 (dataOf r) Γ = lamPairs R L (dataOf r) Γ := by
     intro Γ
-    obtain ⟨_, rfl | rfl⟩ := hL.link <;> funext n1 n2 <;> cases n1 <;> cases n2 <;> rfl
+    obtain ⟨_, rfl | rfl⟩ := hL.link <;>
+      refine (congrFun (lamPairs_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _) Γ).symm <;> rfl
   have hok2 : ∀ n, srcOk2 R r L0 n = true → srcOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n = true := by
     intro n h
