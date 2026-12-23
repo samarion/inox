@@ -806,7 +806,7 @@ numbers, made declared symbols in everything that Logos reads (`Inox/Opaque.lean
 declarations of these symbols in its proof, and the steps of `arrays-select-const` trusted ones,
 whose conclusions it assumes after its other assumptions. -/
 def Checked.abstracted (c : Checked) : Checked :=
-  if !(c.cpc.any Opaque.needed || c.script.any Opaque.needed) then c else
+  if !(c.cpc.any Opaque.needed || c.script.any Opaque.needed || c.templateScript.any Opaque.needed) then c else
   let run : Opaque.M Checked := do
     let cpc ← c.cpc.mapM Opaque.absCommand
     let script ← c.script.mapM Opaque.absCommand
