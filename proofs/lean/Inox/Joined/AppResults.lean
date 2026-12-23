@@ -1522,12 +1522,13 @@ def typedArgs (r : TermSteps) : List SmtTerm :=
     | _ => none).eraseDups
 
 /-- The typings that the calls of the typing symbols of types that hold function values inside give of
-their terms (`deepRefs`), where these hold values of the erased types by the typings `known` and `kn`
+their terms (`deepRefs`), where these hold values of the erased types, or of the types
+(`builtRefs`), by the typings `known` and `kn`
 and through the applications `A`. -/
 def deepSymRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (known : List TRef)
     (kn : List (List SmtTerm × TRef)) (A : List AppTerm) : List (List SmtTerm × TRef) :=
-  deepRefs R r L V (argWays (appBuild R r L V A kn) R.total (linkKindTo R r L) known [] [])
-    (symCalls r)
+  let ways := argWays (appBuild R r L V A kn) R.total (linkKindTo R r L) known [] []
+  deepRefs R r L V ways (symCalls r) ++ builtRefs R r L V ways (symCalls r)
 
 /-- The typings of the terms of the query that those of the variables of the input, of the terms `ls`,
 of the terms of the typing symbols (`symRefs`, `deepSymRefs`), of the uninterpreted functions and their results
@@ -1626,7 +1627,7 @@ theorem appStep_interps (known : List TRef) (kn : List (List SmtTerm × TRef)) (
 theorem deepSymRefs_interps (known : List TRef) (kn : List (List SmtTerm × TRef)) (A : List AppTerm) :
     deepSymRefs { R with interps := is } r L V known kn A = deepSymRefs R r L V known kn A := by
   unfold deepSymRefs
-  rw [linkKindTo_interps, appBuild_interps, deepRefs_interps]
+  simp only [linkKindTo_interps, appBuild_interps, deepRefs_interps, builtRefs_interps]
 
 theorem codeResults_interps (known : List TRef) (A : List AppTerm) :
     codeResults { R with interps := is } r L V known A = codeResults R r L V known A := by
@@ -1723,11 +1724,19 @@ theorem deepSymRefs_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
     buildX_ok (c := appBuild R r L V A kn) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
       (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le
       (linkBuild_known (V := V) hO hTW hkn) hL.consts (hM.1 1)
-  exact deepRefs_ok hO hTW (sigOk_of_check hD hFo hsrc'.1.1.1.2) hFo hK hG (hM.1 1) hvals
-    (fun z k T A' hz N k' hN => argWays_ok (c := appBuild R r L V A kn) (bs := []) hO hTW
+  have hw : ∀ z k T A', AtTy (dataOf r) M z A' → ∀ N k', (N, k') ∈ argWays (appBuild R r L V A kn) R.total
+      (linkKindTo R r L) known [] [] z k T A' →
+      (∃ g ∈ N, __smtx_model_eval M g = .Boolean true) ∨
+        ∃ v w, HoldsAt (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+          (linkCT O (linkCd O R.program) R L) M (.Env [] []) z k' T A' v w :=
+    fun z k T A' hz N k' hN => argWays_ok (c := appBuild R r L V A kn) (bs := []) hO hTW
       (fkOf_ok false _) hpr (linkApps_ok hO hRsp hTW hty hsrc hP hL hM hA)
       (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-      (linkKindTo_ok (r := r) hO hTW) hk (tenv := []) (ctx := []) trivial hz hN) _
+      (linkKindTo_ok (r := r) hO hTW) hk (tenv := []) (ctx := []) trivial hz hN
+  intro Gs t ht
+  rcases List.mem_append.mp ht with ht | ht
+  · exact deepRefs_ok hO hTW (sigOk_of_check hD hFo hsrc'.1.1.1.2) hFo hK hG (hM.1 1) hvals hw _ _ _ ht
+  · exact builtRefs_ok (L := L) hvals hw _ _ _ ht
 
 /-- The typings of `typedAll` hold in the models of the base clauses and definitions of the script
 that agree with the evaluation, where the graph interprets the typing symbols by `typingGS`, the

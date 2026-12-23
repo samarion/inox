@@ -12,6 +12,9 @@ hold a value of the erased type (`param_typed_deep`): the function values inside
 codes the term has, whose contracts the class of a code decides. So a tuple of a lambda that such a
 symbol holds of has a component of the type of the component, contracts included (`deepRefs`), which the
 script may refute for the lambda.
+
+The terms of these calls are of the types of the symbols too where their parts are (`builtRefs`), as
+where the body of a function has a tuple of a parameter, which no term of the input is.
 -/
 
 namespace Inox.Joined
@@ -42,6 +45,78 @@ def deepRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
         | _ => []
       | _, _ => []
     | _ => []
+
+/-- `T` is a type of tuples, sets or maps that hold function values. -/
+def deepFnTy : Ty → Bool
+  | .TupleType Ts => !Inox.Simplified.noFnTy (.TupleType Ts)
+  | .SetType T => !Inox.Simplified.noFnTy T
+  | .MapType A B => !(Inox.Simplified.noFnTy A && Inox.Simplified.noFnTy B)
+  | _ => false
+
+/-- The typings of the terms of the calls `cs` of the typing symbols of types of tuples, sets and maps
+that hold function values, at these types, each unless one of the conditions `ways` holds. -/
+def builtRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+    (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
+    List (List SmtTerm × TRef) :=
+  cs.flatMap fun
+    | .Apply h z => L.tys.flatMap fun (g, _, T) =>
+      if deepFnTy T then
+        match (sigsR r).find? (fun s => s.name == g) with
+        | some s => match s.params.map Prod.snd with
+          | [A] =>
+            if h = .UConst (nm s.name) (s.toDef (dataOf r)).ty then
+              match V.vals A z with
+              | some N => (ways z (argK L.τ (L.ds R) (L.cg R) T) T A).map fun (G, k') =>
+                (N ++ G, ⟨[], [], z, k', T, A⟩)
+              | none => []
+            else []
+          | _ => []
+        | none => []
+      else []
+    | _ => []
+
+/-- The typings of `builtRefs` hold. -/
+theorem builtRefs_ok [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+    {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
+    {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
+    {ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)}
+    (hw : ∀ z k T A, AtTy (dataOf r) M z A → ∀ N k', (N, k') ∈ ways z k T A →
+      (∃ g ∈ N, __smtx_model_eval M g = .Boolean true) ∨
+        ∃ v w, HoldsAt (dataOf r) O R.program K C CT M (.Env [] []) z k' T A v w)
+    (cs : List SmtTerm) :
+    GHold (dataOf r) O R.program K C CT M (builtRefs R r L V ways cs) := by
+  intro Gs t ht
+  obtain ⟨c, -, ht⟩ := List.mem_flatMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  next h z =>
+  obtain ⟨⟨g, k0, T⟩, -, ht⟩ := List.mem_flatMap.mp ht
+  simp only at ht
+  split at ht
+  swap
+  · cases ht
+  split at ht
+  swap
+  · cases ht
+  split at ht
+  swap
+  · cases ht
+  split at ht
+  swap
+  · cases ht
+  split at ht
+  swap
+  · cases ht
+  next N hN =>
+  obtain ⟨⟨G1, k'⟩, hG1, ht⟩ := List.mem_map.mp ht
+  simp only [Prod.mk.injEq] at ht
+  obtain ⟨rfl, rfl⟩ := ht
+  rcases hvals _ _ _ hN with ⟨x, hx, hxt⟩ | hz
+  · exact .inl ⟨x, List.mem_append_left _ hx, hxt⟩
+  rcases hw _ _ _ _ hz _ _ hG1 with ⟨x, hx, hxt⟩ | h
+  · exact .inl ⟨x, List.mem_append_right _ hx, hxt⟩
+  exact .inr ⟨[], trivial, h⟩
 
 /-- The typings of `deepRefs` hold. -/
 theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
@@ -130,5 +205,9 @@ theorem deepRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSte
   unfold deepRefs
   simp only [hd, deepSort, argN_interps, hi]
   rfl
+
+theorem builtRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
+    builtRefs { R with interps := is } r L V ways cs = builtRefs R r L V ways cs := rfl
 
 end Inox.Joined
