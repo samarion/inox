@@ -5290,6 +5290,17 @@ def widenSteps : Sexp → List Sexp → List Sexp
   | s, st :: steps => st :: widenSteps s steps
   | _, [] => []
 
+/-- The steps `steps` of the simplification of `s`, with their positions read with the calls of
+the uninterpreted functions `us` as applications (`shiftStep`), each in the expression that the
+steps before it make of `s`: an earlier step can turn such a call into another position. -/
+def shiftSteps (us : List String) : Sexp → List Sexp → List Sexp
+  | s, .expr [rule, pos, sub] :: steps =>
+    match readPos pos with
+    | some p => shiftStep us s (.expr [rule, pos, sub]) :: shiftSteps us (putAt sub p s) steps
+    | none => .expr [rule, pos, sub] :: shiftSteps us s steps
+  | s, st :: steps => st :: shiftSteps us s steps
+  | _, [] => []
+
 /-- The source expressions of the simplifications, with their steps, whose symbols are those of
 the sources. The names that the solver gives their subterms don't matter, since the steps are
 checked on the expressions as they are read.
@@ -5311,7 +5322,7 @@ def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
   (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
-      let ss := (widenSteps original ss).map fun st => unintApps us 1000 (shiftStep us original st)
+      let ss := (shiftSteps us original (widenSteps original ss)).map (unintApps us 1000)
       let original := unintApps us 1000 original
       let (k, body) := untyped 100 original
       let read := match (readExpr c 1000 body).toOption, readSteps c k ss with
@@ -5330,7 +5341,7 @@ def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
     | .expr (.atom "function" :: .atom f :: original :: rest) => rest.flatMap fun
       | .expr (.atom "steps" :: ss) =>
         let c := funCtx (sectionOf certificate "source-definitions") c f
-        let ss := (widenSteps original ss).map fun st => unintApps us 1000 (shiftStep us original st)
+        let ss := (shiftSteps us original (widenSteps original ss)).map (unintApps us 1000)
         match (readExpr c 1000 (unintApps us 1000 original)).toOption, readSteps c 0 ss with
         | some e, some steps => [(e, steps)]
         | _, _ => []
