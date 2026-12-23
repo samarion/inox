@@ -141,22 +141,22 @@ end
 
 mutual
 theorem eq_of_groundEq {ss : List ADTSort} {es : List Id} : ∀ t : Ty, groundEq ss es t = true →
-    eq_type ss es t = true
+    eq_type ss es true t = true
   | .SetType t, h | .BagType t, h => by
     simp only [groundEq, eq_type] at h ⊢; exact eq_of_groundEq t h
   | .TupleType ts, h => by simp only [groundEq, eq_type] at h ⊢; exact eqs_of_groundEqs ts h
   | .MapType k v, h => by
-    simp only [groundEq, eq_type, Bool.and_eq_true] at h ⊢
+    simp only [groundEq, eq_type, Bool.and_eq_true, Bool.true_and] at h ⊢
     exact ⟨eq_of_groundEq k h.1, eq_of_groundEq v h.2⟩
   | .ADTType s ts, h => by
-    simp only [groundEq, eq_type, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+    simp only [groundEq, eq_type, Bool.or_eq_true, Bool.and_eq_true, Bool.true_and] at h ⊢
     exact h.imp id fun h => ⟨h.1, eqs_of_groundEqs ts h.2⟩
   | .TypeParameter _, h | .FunctionType _ _, h | .RefinementType _ _ _, h
   | .PiType _ _, h | .SigmaType _ _, h | .PropType, h => by simp [groundEq] at h
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by simp [eq_type]
 theorem eqs_of_groundEqs {ss : List ADTSort} {es : List Id} : ∀ ts : List Ty,
-    groundEqs ss es ts = true → eq_types ss es ts = true
+    groundEqs ss es ts = true → eq_types ss es true ts = true
   | [], _ => by simp [eq_types]
   | t :: ts, h => by
     simp only [groundEqs, eq_types, Bool.and_eq_true] at h ⊢
@@ -237,17 +237,17 @@ theorem eq_type_encTy (hW : sort_has_equality ss' N.wbag = true)
     (hE : ∀ s, sort_has_equality ss s = true → sort_has_equality ss' s = true)
     (hM : ∀ s, mem_id s es = true → mem_id s es' = true)
     (hA : ∀ s ts, sort_arity_fits ss s ts = true → sort_arity_fits ss' s (encTys N ts) = true) :
-    ∀ t : Ty, eq_type ss es t = true → eq_type ss' es' (encTy N t) = true
+    ∀ t : Ty, eq_type ss es true t = true → eq_type ss' es' true (encTy N t) = true
   | .BagType _, _ => by simp [encTy, eq_type, hW]
   | .SetType t, h => by
     simp only [eq_type, encTy] at h ⊢; exact eq_type_encTy hW hE hM hA t h
   | .MapType k v, h => by
-    simp only [eq_type, encTy, Bool.and_eq_true] at h ⊢
+    simp only [eq_type, encTy, Bool.and_eq_true, Bool.true_and] at h ⊢
     exact ⟨eq_type_encTy hW hE hM hA k h.1, eq_type_encTy hW hE hM hA v h.2⟩
   | .TupleType ts, h => by
     simp only [eq_type, encTy] at h ⊢; exact eq_types_encTys hW hE hM hA ts h
   | .ADTType srt ts, h => by
-    simp only [eq_type, encTy, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+    simp only [eq_type, encTy, Bool.or_eq_true, Bool.and_eq_true, Bool.true_and] at h ⊢
     rcases h with h | ⟨⟨hm, ha⟩, hts⟩
     · exact .inl (hE _ h)
     · exact .inr ⟨⟨hM _ hm, hA _ _ ha⟩, eq_types_encTys hW hE hM hA ts hts⟩
@@ -260,7 +260,7 @@ theorem eq_types_encTys (hW : sort_has_equality ss' N.wbag = true)
     (hE : ∀ s, sort_has_equality ss s = true → sort_has_equality ss' s = true)
     (hM : ∀ s, mem_id s es = true → mem_id s es' = true)
     (hA : ∀ s ts, sort_arity_fits ss s ts = true → sort_arity_fits ss' s (encTys N ts) = true) :
-    ∀ ts : List Ty, eq_types ss es ts = true → eq_types ss' es' (encTys N ts) = true
+    ∀ ts : List Ty, eq_types ss es true ts = true → eq_types ss' es' true (encTys N ts) = true
   | [], _ => by simp [eq_types, encTys]
   | t :: ts, h => by
     simp only [eq_types, encTys, Bool.and_eq_true] at h ⊢
@@ -455,7 +455,7 @@ theorem elem_typed (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
 
 theorem wrap_typed (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2))
     (hA : erase (subst_type sub' A) = encTy N t) (he : erase (encTy N t) = encTy N t)
-    (hE : eq_type ss' (eq_sorts cs' ss') (.ADTType N.bag [encTy N t]) = true) {tr : Expr}
+    (hE : eq_type ss' (eq_sorts cs' ss' true) true (.ADTType N.bag [encTy N t]) = true) {tr : Expr}
     (htr : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c tr = some (.ADTType N.bag [encTy N t])) :
     type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c (.ADT N.wrap [A] [tr]) =
       some (.ADTType N.wbag [encTy N t]) := by

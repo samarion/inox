@@ -311,8 +311,8 @@ structure ProgFit (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Con
     ∃ fl0, Constructor.Constructor c s fl0 ∈ cs ∧ fl = encParams N fl0
   sortCtors' : ∀ c s fl, Constructor.Constructor c s fl ∈ cs →
     Constructor.Constructor c s (encParams N fl) ∈ cs'
-  eqSorts : ∀ s, mem_id s (eq_sorts cs ss) = true → mem_id s (eq_sorts (cs') (ss')) = true
-  bagEq : mem_id N.bag (eq_sorts (cs') (ss')) = true
+  eqSorts : ∀ s, mem_id s (eq_sorts cs ss true) = true → mem_id s (eq_sorts (cs') (ss') true) = true
+  bagEq : mem_id N.bag (eq_sorts (cs') (ss') true) = true
   bagCtors : BagCtors N (cs')
   wrapCtors : ∀ c fl, Constructor.Constructor c N.wbag fl ∈ cs' →
     c = N.wrap ∧ fl = [.Param N.tree (.ADTType N.bag [.TypeParameter N.T])]
@@ -323,9 +323,9 @@ structure ProgFit (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Con
   wrap : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2)
   bagFns : HasBagFns N inv bi (.Program fs' cs' ss' is2 eqv2 ft2)
   fieldsEq : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → ∀ x t, Param.Param x t ∈ fl →
-    bagsEq ss (eq_sorts cs ss) t = true
+    bagsEq ss (eq_sorts cs ss true) t = true
   funs : ∀ g nm tparams ids pts r body, lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body) →
-    tparams = [] ∧ bagsEq ss (eq_sorts cs ss) (erase r) = true ∧
+    tparams = [] ∧ bagsEq ss (eq_sorts cs ss true) (erase r) = true ∧
     ∃ nm' ids' pts' r' body', lookup_fun (fs') g = .Ok (.FunDef nm' [] ids' pts' r' body') ∧
       erase_all pts' = encTys N (erase_all pts) ∧ erase r' = encTy N (erase r)
   getInv : N.get ≠ inv
@@ -448,7 +448,7 @@ theorem call_types (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     {nm' : Id} {itps' ts' : List Ty} {u' : Ty}
     (hf' : find_instance gt' g tps' = some (.Instance nm' itps' ts' u')) :
     erase_all ts' = encTys N (erase_all ts) ∧ erase u' = encTy N (erase u) ∧
-      bagsEq ss (eq_sorts cs ss) (erase u) = true := by
+      bagsEq ss (eq_sorts cs ss true) (erase u) = true := by
   obtain ⟨nm0, tparams, ids, pts, r, body, hl⟩ := found_fun hgt hf
   obtain ⟨rfl, heq, nm1, ids', pts', r', body', hl', hp, hr⟩ := hF.funs g _ _ _ _ _ _ hl
   have e := found_types hgt hf hl
@@ -845,8 +845,8 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
     {ctx : List Param} {e : Expr} {T : Ty}
     (hKm : K.merge = none)
     (hT : type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T) (hg : gapFree N K e = true)
-    (hq : eqElems ss (eq_sorts cs ss) e = true)
-    (hctx : ∀ x t, ctx_type ctx x = some t → bagsEq ss (eq_sorts cs ss) t = true) :
+    (hq : eqElems ss (eq_sorts cs ss true) e = true)
+    (hctx : ∀ x t, ctx_type ctx x = some t → bagsEq ss (eq_sorts cs ss true) t = true) :
     ∃ gt', instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' gt' = true ∧
       Inox.Joined.FunsOk (.Program fs' cs' ss' is2 eqv2 ft2) gt' ∧
       type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' [] (encParams N ctx)

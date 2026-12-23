@@ -99,7 +99,7 @@ encoding in `fs'` has the encoded types. -/
 def funOk (N : Names) (cs : List Constructor) (ss : List ADTSort) (fs fs' : List FunDef) (g : Id) : Bool :=
   match lookup_fun fs g with
   | .Ok (.FunDef _ tparams _ pts r _) =>
-    tparams.isEmpty && bagsEq ss (eq_sorts cs ss) (erase r) &&
+    tparams.isEmpty && bagsEq ss (eq_sorts cs ss true) (erase r) &&
       match lookup_fun fs' g with
       | .Ok (.FunDef _ tp' _ pts' r' _) =>
         tp'.isEmpty && tysEq (erase_all pts') (encTys N (erase_all pts)) && tyEq (erase r') (encTy N (erase r))
@@ -125,8 +125,8 @@ noncomputable def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 :
         | .Constructor c0 s0 fl0 => c0 == c && s0 == s && paramsEq fl (encParams N fl0)) &&
     cs.all (fun k => match k with
       | .Constructor c s fl => cs'.any fun k1 => ctorEq k1 (.Constructor c s (encParams N fl))) &&
-    (eq_sorts cs ss).all (fun s => mem_id s (eq_sorts cs' ss')) &&
-    mem_id N.bag (eq_sorts cs' ss') &&
+    (eq_sorts cs ss true).all (fun s => mem_id s (eq_sorts cs' ss' true)) &&
+    mem_id N.bag (eq_sorts cs' ss' true) &&
     cs'.all (fun k => match k with
       | .Constructor c s fl => s != N.bag || (c == N.node && paramsEq fl (nodeFields N)) ||
           (c == N.elem && paramsEq fl (elemFields N)) || (c == N.leaf && fl.isEmpty)) &&
@@ -140,7 +140,7 @@ noncomputable def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 :
     funIs fs' inv [N.T] [bi] [.ADTType N.bag [.TypeParameter N.T]] .BooleanType (invBody N bi) &&
     cs.all (fun k => match k with
       | .Constructor _ _ fl => fl.all fun p => match p with
-        | .Param _ t => bagsEq ss (eq_sorts cs ss) t) &&
+        | .Param _ t => bagsEq ss (eq_sorts cs ss true) t) &&
     fs.all (fun d => match d with
       | .FunDef g _ _ _ _ _ => funOk N cs ss fs fs' g) &&
     N.get != inv &&

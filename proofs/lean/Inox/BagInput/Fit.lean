@@ -647,10 +647,10 @@ def EqSorts (C : Coverage) (ss : List ADTSort) (es : List Id) : Prop :=
 def eqSortsCheck (C : Coverage) (cs : List Constructor) (ss : List ADTSort) : Bool :=
   C.sig.pctors.all (fun e => !sort_has_equality ss e.2.1) &&
     C.sig.allCtors.all fun e => foOf C.sig e.2.1 ||
-      !(sort_has_equality ss e.2.1 || mem_id e.2.1 (eq_sorts cs ss))
+      !(sort_has_equality ss e.2.1 || mem_id e.2.1 (eq_sorts cs ss true))
 
 theorem eqSortsCheck_sound {C : Coverage} {cs : List Constructor} {ss : List ADTSort}
-    (h : eqSortsCheck C cs ss = true) : EqSorts C ss (eq_sorts cs ss) := by
+    (h : eqSortsCheck C cs ss = true) : EqSorts C ss (eq_sorts cs ss true) := by
   simp only [eqSortsCheck, Bool.and_eq_true] at h
   refine ⟨fun s hs => ?_, fun s hs => ?_⟩
   · simp only [genOf, List.any_eq_false, beq_iff_eq]

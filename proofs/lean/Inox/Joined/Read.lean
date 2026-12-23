@@ -4259,13 +4259,14 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answ
       have hwt : ∀ ctx, type_of P [] (env_subst O []) ctx (literalOf U) = some U := by
         intro ctx; rcases hUl with rfl | rfl <;> (unfold type_of; rfl)
       have hpl : erase U = U := by rcases hUl with rfl | rfl <;> rfl
-      have hpu : pure_expr (literalOf U) = true := by rcases hUl with rfl | rfl <;> rfl
+      have hpu : ∀ ss, pure_expr ss (literalOf U) = true := by
+        intro ss; rcases hUl with rfl | rfl <;> rfl
       rw [hO.resolve, hb]
-      simp only [instances_ok, erase, value_checks, param_types_map, hpu, hU, hpl, Bool.true_and,
+      simp only [instances_ok, erase, value_checks, no_type_bindings, param_types_map, hpu, hU, hpl, Bool.true_and,
         Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
       rw [erase_subst_resolve_all hO [] Ts]
       exact ⟨(erase_all_erase_all _).symm,
-        .inl ⟨[], by simp [ctx_bound, captured_typed, hwt, is_type]⟩⟩
+        .inl ⟨[], by simp [ctx_bound, captured_typed, declared_params, hwt, is_type]⟩⟩
     have hadm : admitted O P (O.resolve [] (.FunctionType Ts U))
         (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) = true :=
       admitted_of_inert hadm0 (by rcases hUl with rfl | rfl <;> rfl)

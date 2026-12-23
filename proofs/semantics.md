@@ -2767,9 +2767,11 @@ refinement stands for its type as well).
 Two forms are checked more strictly than their values need, as the proofs
 relate the values of a type by their parts. A constructor of a sort with an
 equality of its own has fields of types with an equality (`eq-type`), the types
-that bags hold, as is a proposition's assumption: not functions nor
-propositions, which the custom equality and the assumption could tell apart
-where they are related. A
+that bags hold: not functions nor propositions, which the custom equality could
+tell apart where they are related. A proposition's assumption has free
+variables of types whose related values are the same, without sets and maps,
+which related values may list in another order, so that the assumption tells
+apart only values that are the same anyway. A
 proposition is checked only for its free variables being in the context.
 
 `value-checks` says that a value is of a type as far as the check goes: a
@@ -2781,8 +2783,14 @@ parts, propositions whose captured values check, and closures whose bodies type
 check at the type, in some context of types of the variables that their
 environment binds, at which their captured values check, and whose bodies are
 pure: without propositions nor assumptions of propositions (`pure-expr`), which
-have no type of their own that a function could return. The closures of a list
-of lambdas `L` check whatever their bodies, in the context of their entry: those
+have no type of their own that a function could return. Such a closure has no
+type bindings, as one with its types substituted is equivalent, and its context
+and the types that annotate its body are of the sorts of the program
+(`declared-type`) and without propositions: a value that names other sorts,
+such as an empty set of elements of an unknown sort, is left out, as is a type
+parameter bound inside it. The closures of a list
+of lambdas `L` check whatever their bodies, in the context of their entry, with
+type bindings of the sorts of the program: those
 of the program and of what is asked of it (`lambdas`), which evaluation makes,
 each with the types of the variables of its scope, resolved in the type
 bindings of the closure (a lambda of a generic function has type parameters in
@@ -2988,12 +2996,70 @@ through one variable is admissible where the other is.
     ((Ok (Sort _ tparams _ _)) (ids-fit tparams tps))
     (_ false)))
 
+;; each data type in the type, at any depth, is of one of the sorts `ss`, and the type has no
+;; propositions
+(define (declared-type (ss (List Sort)) (t Type)) Bool
+  :cases t)
+
+(case declared-type (TupleType ts) (declared-types ss ts))
+
+(case declared-type (SetType u) (declared-type ss u))
+
+(case declared-type (BagType u) (declared-type ss u))
+
+(case declared-type (MapType u w) (and (declared-type ss u) (declared-type ss w)))
+
+(case declared-type (FunctionType ts u) (and (declared-types ss ts) (declared-type ss u)))
+
+(case declared-type (ADTType srt ts)
+  (and (match (lookup-sort ss srt) ((Ok _) true) (_ false)) (declared-types ss ts)))
+
+(case declared-type (RefinementType _ u _) (declared-type ss u))
+
+(case declared-type (PiType ps u) (and (declared-params ss ps) (declared-type ss u)))
+
+(case declared-type (SigmaType ps u) (and (declared-params ss ps) (declared-type ss u)))
+
+(case declared-type (TypeParameter _) true)
+
+(case declared-type (IntegerType) true)
+
+(case declared-type (BooleanType) true)
+
+(case declared-type (UnitType) true)
+
+(case declared-type (CharType) true)
+
+(case declared-type (RealType) true)
+
+(case declared-type (StringType) true)
+
+(case declared-type (BVType _ _) true)
+
+(case declared-type (FPType _ _) true)
+
+(case declared-type (RoundingModeType) true)
+
+(case declared-type (PropType) false)
+
+(define (declared-types (ss (List Sort)) (ts (List Type))) Bool
+  (match ts
+    ((Nil) true)
+    ((Cons t rest) (and (declared-type ss t) (declared-types ss rest)))))
+
+(define (declared-params (ss (List Sort)) (ps (List Param))) Bool
+  (match ps
+    ((Nil) true)
+    ((Cons (Param _ t) rest) (and (declared-type ss t) (declared-params ss rest)))))
+
 ;; the types with an equality: those whose values `value-eq` compares, given the sorts `es` whose
 ;; fields are of such types: scalars, type parameters, which the substitution of the check leaves
 ;; only where they are unbound, of integers, tuples, sets, bags and maps of such types, and data of
 ;; a sort with a custom equality or of a sort of `es` at such type arguments; not functions nor
-;; propositions
-(define (eq-type (ss (List Sort)) (es (List Id)) (t Type)) Bool
+;; propositions. Without `sets`, not sets and maps either, nor data of a sort with a custom
+;; equality unless its fields are of such types: the types whose related values are the same, as
+;; related sets and maps may list their elements in another order
+(define (eq-type (ss (List Sort)) (es (List Id)) (sets Bool) (t Type)) Bool
   (match t
     ((IntegerType) true)
     ((BooleanType) true)
@@ -3005,52 +3071,52 @@ through one variable is admissible where the other is.
     ((FPType _ _) true)
     ((RoundingModeType) true)
     ((TypeParameter _) true)
-    ((TupleType ts) (eq-types ss es ts))
-    ((SetType u) (eq-type ss es u))
-    ((BagType u) (eq-type ss es u))
-    ((MapType k w) (and (eq-type ss es k) (eq-type ss es w)))
+    ((TupleType ts) (eq-types ss es sets ts))
+    ((SetType u) (and sets (eq-type ss es sets u)))
+    ((BagType u) (eq-type ss es sets u))
+    ((MapType k w) (and sets (and (eq-type ss es sets k) (eq-type ss es sets w))))
     ((ADTType s tps)
-      (or (sort-has-equality ss s)
-        (and (and (mem-id s es) (sort-arity-fits ss s tps)) (eq-types ss es tps))))
+      (or (and sets (sort-has-equality ss s))
+        (and (and (mem-id s es) (sort-arity-fits ss s tps)) (eq-types ss es sets tps))))
     (_ false)))
 
-(define (eq-types (ss (List Sort)) (es (List Id)) (ts (List Type))) Bool
+(define (eq-types (ss (List Sort)) (es (List Id)) (sets Bool) (ts (List Type))) Bool
   (match ts
     ((Nil) true)
-    ((Cons t rest) (and (eq-type ss es t) (eq-types ss es rest)))))
+    ((Cons t rest) (and (eq-type ss es sets t) (eq-types ss es sets rest)))))
 
-(define (all-eq-types (ss (List Sort)) (es (List Id)) (ts (List Type))) Bool
-  (eq-types ss es ts))
+(define (all-eq-types (ss (List Sort)) (es (List Id)) (sets Bool) (ts (List Type))) Bool
+  (eq-types ss es sets ts))
 
 ;; the fields of every constructor of the sort `s` are of `eq-type` types, given the sorts `es`
-(define (ctors-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (s Id)) Bool
+(define (ctors-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (sets Bool) (s Id)) Bool
   (match cs
     ((Nil) true)
     ((Cons (Constructor _ s2 fs) rest)
-      (and (or (not (= s2 s)) (all-eq-types ss es (param-types fs)))
-        (ctors-fields-eq rest ss es s)))))
+      (and (or (not (= s2 s)) (all-eq-types ss es sets (param-types fs)))
+        (ctors-fields-eq rest ss es sets s)))))
 
-(define (sort-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (s Id)) Bool
+(define (sort-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (sets Bool) (s Id)) Bool
   (match (lookup-sort ss s)
-    ((Ok _) (ctors-fields-eq cs ss es s))
+    ((Ok _) (ctors-fields-eq cs ss es sets s))
     (_ false)))
 
-(define (filter-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (xs (List Id))) (List Id)
+(define (filter-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (sets Bool) (xs (List Id))) (List Id)
   (match xs
     ((Nil) (Nil))
     ((Cons x rest)
-      (if (sort-fields-eq cs ss es x)
-        (Cons x (filter-fields-eq cs ss es rest))
-        (filter-fields-eq cs ss es rest)))))
+      (if (sort-fields-eq cs ss es sets x)
+        (Cons x (filter-fields-eq cs ss es sets rest))
+        (filter-fields-eq cs ss es sets rest)))))
 
-(define (all-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (xs (List Id))) Bool
+(define (all-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (sets Bool) (xs (List Id))) Bool
   (match xs
     ((Nil) true)
-    ((Cons x rest) (and (sort-fields-eq cs ss es x) (all-fields-eq cs ss es rest)))))
+    ((Cons x rest) (and (sort-fields-eq cs ss es sets x) (all-fields-eq cs ss es sets rest)))))
 
 ;; removes, `k` times, the sorts of `es` whose fields are not of `eq-type` types given `es`
-(define (eq-sorts-iter (cs (List Constructor)) (ss (List Sort)) (k Int) (es (List Id))) (List Id)
-  (if (<= k 0) es (eq-sorts-iter cs ss (- k 1) (filter-fields-eq cs ss es es))))
+(define (eq-sorts-iter (cs (List Constructor)) (ss (List Sort)) (sets Bool) (k Int) (es (List Id))) (List Id)
+  (if (<= k 0) es (eq-sorts-iter cs ss sets (- k 1) (filter-fields-eq cs ss es sets es))))
 
 (define (sort-ids (ss (List Sort))) (List Id)
   (match ss
@@ -3064,9 +3130,9 @@ through one variable is admissible where the other is.
 
 ;; the sorts whose fields are of `eq-type` types given these sorts: the greatest such set,
 ;; computed from all sorts, and checked
-(define (eq-sorts (cs (List Constructor)) (ss (List Sort))) (List Id)
-  (let ((es (eq-sorts-iter cs ss (+ (sort-count ss) 1) (sort-ids ss))))
-    (if (all-fields-eq cs ss es es) es (Nil))))
+(define (eq-sorts (cs (List Constructor)) (ss (List Sort)) (sets Bool)) (List Id)
+  (let ((es (eq-sorts-iter cs ss sets (+ (sort-count ss) 1) (sort-ids ss))))
+    (if (all-fields-eq cs ss es sets es) es (Nil))))
 
 (datatype Instance
   (Instance (id Id) (tps (List Type)) (params (List Type)) (result Type)))
@@ -3106,7 +3172,7 @@ through one variable is admissible where the other is.
   (forall ((z Id))
     (or (not (occurs-free z e))
       (match (ctx-type ctx z)
-        ((Some t) (eq-type ss (eq-sorts cs ss) t))
+        ((Some t) (eq-type ss (eq-sorts cs ss false) false t))
         ((None) false)))))
 
 (define (all-boolean (ts (List Type))) Bool
@@ -3131,7 +3197,7 @@ through one variable is admissible where the other is.
 
 ;; the types of the elements of bags: the types with an equality
 (define (bag-elem-type (P Program) (t Type)) Bool
-  (match P ((Program _ cs ss _ _ _) (eq-type ss (eq-sorts cs ss) t))))
+  (match P ((Program _ cs ss _ _ _) (eq-type ss (eq-sorts cs ss true) true t))))
 
 (define (type-of (P Program) (gt (List Instance)) (sub (List Param)) (ctx (List Param)) (e Expr)) (Option Type)
   (match P
@@ -3305,7 +3371,7 @@ through one variable is admissible where the other is.
                     (match (type-of-list P gt sub ctx args)
                       ((Some ats)
                         (if (and (and (invariant-ok ss gt s tps2) (= ats (erase-all fs)))
-                              (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss) fs)))
+                              (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss true) true fs)))
                           (Some (ADTType s tps2)) (None)))
                       ((None) (None))))
                   ((None) (None))))
@@ -3500,29 +3566,29 @@ through one variable is admissible where the other is.
     ((Cons (TypeBinding x u uenv) rest) (Cons (Param x (resolve uenv u)) (env-subst rest)))))
 
 ;; the expression has no propositions nor assumptions of propositions, at any depth: the
-;; bodies of the lambdas in it included
-(define (pure-expr (e Expr)) Bool
+;; bodies of the lambdas in it included, and the types that annotate it are of the sorts `ss`
+(define (pure-expr (ss (List Sort)) (e Expr)) Bool
   :cases e)
 
-(case pure-expr (Assume x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (Assume x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
 (case pure-expr (Variable _) true)
 
-(case pure-expr (Let _ x1 x2) (and (pure-expr x1) (pure-expr x2)))
+(case pure-expr (Let _ x1 x2) (and (pure-expr ss x1) (pure-expr ss x2)))
 
-(case pure-expr (Application x0 x1) (and (pure-expr x0) (pure-exprs x1)))
+(case pure-expr (Application x0 x1) (and (pure-expr ss x0) (pure-exprs ss x1)))
 
-(case pure-expr (Lambda _ x1) (pure-expr x1))
+(case pure-expr (Lambda x0 x1) (and (declared-params ss x0) (pure-expr ss x1)))
 
 (case pure-expr (Forall _ x1) false)
 
-(case pure-expr (UninterpretedCall _ _ x2) (pure-exprs x2))
+(case pure-expr (UninterpretedCall _ x1 x2) (and (declared-types ss x1) (pure-exprs ss x2)))
 
 (case pure-expr (Error) true)
 
-(case pure-expr (FunctionInvocation _ _ x2) (pure-exprs x2))
+(case pure-expr (FunctionInvocation _ x1 x2) (and (declared-types ss x1) (pure-exprs ss x2)))
 
-(case pure-expr (IfExpr x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+(case pure-expr (IfExpr x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
 
 (case pure-expr (CharLiteral _) true)
 
@@ -3550,167 +3616,167 @@ through one variable is admissible where the other is.
 
 (case pure-expr (RoundTowardZero) true)
 
-(case pure-expr (ADT _ _ x2) (pure-exprs x2))
+(case pure-expr (ADT _ x1 x2) (and (declared-types ss x1) (pure-exprs ss x2)))
 
-(case pure-expr (IsConstructor x0 _) (pure-expr x0))
+(case pure-expr (IsConstructor x0 _) (pure-expr ss x0))
 
-(case pure-expr (ADTSelector x0 _) (pure-expr x0))
+(case pure-expr (ADTSelector x0 _) (pure-expr ss x0))
 
-(case pure-expr (Equals x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (Equals x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (And x0) (pure-exprs x0))
+(case pure-expr (And x0) (pure-exprs ss x0))
 
-(case pure-expr (Or x0) (pure-exprs x0))
+(case pure-expr (Or x0) (pure-exprs ss x0))
 
-(case pure-expr (Implies x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (Implies x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (Not x0) (pure-expr x0))
+(case pure-expr (Not x0) (pure-expr ss x0))
 
-(case pure-expr (StringConcat x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (StringConcat x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (SubString x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+(case pure-expr (SubString x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
 
-(case pure-expr (StringLength x0) (pure-expr x0))
+(case pure-expr (StringLength x0) (pure-expr ss x0))
 
-(case pure-expr (Plus x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (Plus x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (Minus x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (Minus x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (UMinus x0) (pure-expr x0))
+(case pure-expr (UMinus x0) (pure-expr ss x0))
 
-(case pure-expr (Times x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (Times x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (Division x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (Division x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (Remainder x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (Remainder x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (Modulo x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (Modulo x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (LessThan x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (LessThan x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (GreaterThan x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (GreaterThan x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (LessEquals x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (LessEquals x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (GreaterEquals x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (GreaterEquals x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (BVNot x0) (pure-expr x0))
+(case pure-expr (BVNot x0) (pure-expr ss x0))
 
-(case pure-expr (BVAnd x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (BVAnd x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (BVOr x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (BVOr x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (BVXor x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (BVXor x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (BVShiftLeft x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (BVShiftLeft x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (BVAShiftRight x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (BVAShiftRight x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (BVLShiftRight x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (BVLShiftRight x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (BVNarrowingCast x0 _) (pure-expr x0))
+(case pure-expr (BVNarrowingCast x0 _) (pure-expr ss x0))
 
-(case pure-expr (BVWideningCast x0 _) (pure-expr x0))
+(case pure-expr (BVWideningCast x0 _) (pure-expr ss x0))
 
-(case pure-expr (BVUnsignedToSigned x0) (pure-expr x0))
+(case pure-expr (BVUnsignedToSigned x0) (pure-expr ss x0))
 
-(case pure-expr (BVSignedToUnsigned x0) (pure-expr x0))
+(case pure-expr (BVSignedToUnsigned x0) (pure-expr ss x0))
 
-(case pure-expr (BVToInt x0) (pure-expr x0))
+(case pure-expr (BVToInt x0) (pure-expr ss x0))
 
-(case pure-expr (IntToBV _ _ x2) (pure-expr x2))
+(case pure-expr (IntToBV _ _ x2) (pure-expr ss x2))
 
-(case pure-expr (FPEquals x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (FPEquals x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (FPAdd x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+(case pure-expr (FPAdd x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
 
-(case pure-expr (FPSub x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+(case pure-expr (FPSub x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
 
-(case pure-expr (FPUMinus x0) (pure-expr x0))
+(case pure-expr (FPUMinus x0) (pure-expr ss x0))
 
-(case pure-expr (FPFMA x0 x1 x2 x3) (and (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)) (pure-expr x3)))
+(case pure-expr (FPFMA x0 x1 x2 x3) (and (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)) (pure-expr ss x3)))
 
-(case pure-expr (FPMul x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+(case pure-expr (FPMul x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
 
-(case pure-expr (FPDiv x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+(case pure-expr (FPDiv x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
 
-(case pure-expr (FPAbs x0) (pure-expr x0))
+(case pure-expr (FPAbs x0) (pure-expr ss x0))
 
-(case pure-expr (FPMax x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (FPMax x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (FPMin x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (FPMin x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (FPRound x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (FPRound x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (Sqrt x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (Sqrt x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (FPCast _ _ x2 x3) (and (pure-expr x2) (pure-expr x3)))
+(case pure-expr (FPCast _ _ x2 x3) (and (pure-expr ss x2) (pure-expr ss x3)))
 
-(case pure-expr (FPFromBinary _ _ x2) (pure-expr x2))
+(case pure-expr (FPFromBinary _ _ x2) (pure-expr ss x2))
 
-(case pure-expr (FPToBV _ _ x2 x3) (and (pure-expr x2) (pure-expr x3)))
+(case pure-expr (FPToBV _ _ x2 x3) (and (pure-expr ss x2) (pure-expr ss x3)))
 
-(case pure-expr (FPToReal x0) (pure-expr x0))
+(case pure-expr (FPToReal x0) (pure-expr ss x0))
 
-(case pure-expr (FPLessThan x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (FPLessThan x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (FPGreaterThan x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (FPGreaterThan x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (FPLessEquals x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (FPLessEquals x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (FPGreaterEquals x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (FPGreaterEquals x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (FPIsZero x0) (pure-expr x0))
+(case pure-expr (FPIsZero x0) (pure-expr ss x0))
 
-(case pure-expr (FPIsInfinite x0) (pure-expr x0))
+(case pure-expr (FPIsInfinite x0) (pure-expr ss x0))
 
-(case pure-expr (FPIsNaN x0) (pure-expr x0))
+(case pure-expr (FPIsNaN x0) (pure-expr ss x0))
 
-(case pure-expr (FPIsNegative x0) (pure-expr x0))
+(case pure-expr (FPIsNegative x0) (pure-expr ss x0))
 
-(case pure-expr (FPIsPositive x0) (pure-expr x0))
+(case pure-expr (FPIsPositive x0) (pure-expr ss x0))
 
-(case pure-expr (FPIsNormal x0) (pure-expr x0))
+(case pure-expr (FPIsNormal x0) (pure-expr ss x0))
 
-(case pure-expr (FPIsSubnormal x0) (pure-expr x0))
+(case pure-expr (FPIsSubnormal x0) (pure-expr ss x0))
 
-(case pure-expr (Tuple x0) (pure-exprs x0))
+(case pure-expr (Tuple x0) (pure-exprs ss x0))
 
-(case pure-expr (TupleSelect x0 _) (pure-expr x0))
+(case pure-expr (TupleSelect x0 _) (pure-expr ss x0))
 
-(case pure-expr (FiniteSet x0 _) (pure-exprs x0))
+(case pure-expr (FiniteSet x0 x1) (and (pure-exprs ss x0) (declared-type ss x1)))
 
-(case pure-expr (SetAdd x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (SetAdd x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (ElementOfSet x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (ElementOfSet x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (SubsetOf x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (SubsetOf x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (SetIntersection x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (SetIntersection x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (SetUnion x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (SetUnion x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (SetDifference x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (SetDifference x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (FiniteBag x0 _) (pure-entries x0))
+(case pure-expr (FiniteBag x0 x1) (and (pure-entries ss x0) (declared-type ss x1)))
 
-(case pure-expr (BagAdd x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (BagAdd x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (MultiplicityInBag x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (MultiplicityInBag x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (BagIntersection x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (BagIntersection x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (BagUnion x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (BagUnion x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (BagDifference x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (BagDifference x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (FiniteMap x0 x1 _ _) (and (pure-entries x0) (pure-expr x1)))
+(case pure-expr (FiniteMap x0 x1 x2 x3) (and (and (pure-entries ss x0) (pure-expr ss x1)) (and (declared-type ss x2) (declared-type ss x3))))
 
-(case pure-expr (MapApply x0 x1) (and (pure-expr x0) (pure-expr x1)))
+(case pure-expr (MapApply x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case pure-expr (MapUpdated x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+(case pure-expr (MapUpdated x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
 
-(case pure-expr (MapMerge x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+(case pure-expr (MapMerge x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
 
 (case pure-expr (PropAnd x0) false)
 
@@ -3733,15 +3799,15 @@ through one variable is admissible where the other is.
 (case pure-expr (ExtSubsetOf x0 x1) false)
 
 
-(define (pure-exprs (es (List Expr))) Bool
+(define (pure-exprs (ss (List Sort)) (es (List Expr))) Bool
   (match es
     ((Nil) true)
-    ((Cons e rest) (and (pure-expr e) (pure-exprs rest)))))
+    ((Cons e rest) (and (pure-expr ss e) (pure-exprs ss rest)))))
 
-(define (pure-entries (es (List ExprPair))) Bool
+(define (pure-entries (ss (List Sort)) (es (List ExprPair))) Bool
   (match es
     ((Nil) true)
-    ((Cons (ExprPair a b) rest) (and (and (pure-expr a) (pure-expr b)) (pure-entries rest)))))
+    ((Cons (ExprPair a b) rest) (and (and (pure-expr ss a) (pure-expr ss b)) (pure-entries ss rest)))))
 
 ;; each variable of the context has a value in the environment
 (define (ctx-bound (ctx (List Param)) (bs (List Binding))) Bool
@@ -3776,6 +3842,12 @@ through one variable is admissible where the other is.
     ((Nil) false)
     ((Cons (LambdaEntry qs c d) rest)
       (or (and (and (= ps qs) (= b c)) (= ctx d)) (mem-lambda ps b ctx rest)))))
+
+(define (program-sorts (P Program)) (List Sort)
+  (match P ((Program _ _ ss _ _ _) ss)))
+
+(define (no-type-bindings (tys (List TypeBinding))) Bool
+  (match tys ((Nil) true) (_ false)))
 
 (define (value-checks (P Program) (gt (List Instance)) (L (List LambdaEntry)) (t Type) (v Value)) Bool
   (match t
@@ -3822,17 +3894,18 @@ through one variable is admissible where the other is.
             (let ((pts (erase-all (subst-types sub (param-types ps)))))
               (and (= pts (erase-all ts))
                 (or
-                  ;; a pure body, in some context
-                  (and (pure-expr b)
+                  ;; a pure body, without type bindings, in some context of declared types
+                  (and (and (pure-expr (program-sorts P) b) (no-type-bindings tys))
                     (exists ((ctx (List Param)))
-                      (and (and (ctx-bound ctx vars) (captured-typed P gt L ctx (Nil) vars))
+                      (and (and (and (ctx-bound ctx vars) (declared-params (program-sorts P) ctx))
+                          (captured-typed P gt L ctx (Nil) vars))
                         (is-type (erase u)
                           (type-of P gt sub (append-params (zip-params (param-ids ps) pts) ctx) b)))))
                   ;; a lambda of `L`, in the context of its entry, resolved in the closure's type
                   ;; bindings
                   (exists ((ctx (List Param)))
                     (let ((c (zip-params (param-ids ctx) (subst-params sub ctx))))
-                      (and (and (mem-lambda ps b ctx L)
+                      (and (and (and (mem-lambda ps b ctx L) (declared-params (program-sorts P) sub))
                           (and (ctx-bound c vars) (captured-typed P gt L c (Nil) vars)))
                         (is-type (erase u)
                           (type-of P gt sub (append-params (zip-params (param-ids ps) pts) c) b))))))))))
