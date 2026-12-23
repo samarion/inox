@@ -4809,11 +4809,14 @@ input is a variable of the type of function values of its sorts, so that the sol
 input are of all its function values, and among them those of every interpretation of it. -/
 def unintApps (us : List String) : Nat → Sexp → Sexp
   | 0, s => s
+  | n + 1, .expr [.atom "as", .atom f, srt] =>
+    if us.contains f then .atom f else .expr [.atom "as", .atom f, unintApps us n srt]
   | n + 1, .expr (.atom f :: a :: args) =>
     let args' := (a :: args).map (unintApps us n)
     if us.contains f then .expr (.expr [.atom "as", .atom "@", .atom "_"] :: .atom f :: args')
     else .expr (.atom f :: args')
-  -- a call of a function with type parameters, `((as f S) args)`
+  -- a function with type parameters, at its type arguments: a call `((as f S) args)`, or a constant
+  -- `(as f S)`
   | n + 1, .expr (.expr [.atom "as", .atom f, srt] :: a :: args) =>
     if us.contains f then
       .expr (.expr [.atom "as", .atom "@", .atom "_"] :: .atom f :: (a :: args).map (unintApps us n))
@@ -4821,19 +4824,16 @@ def unintApps (us : List String) : Nat → Sexp → Sexp
   | n + 1, .expr items => .expr (items.map (unintApps us n))
   | _, s => s
 
-/-- Every call of `f` in `s`, `n` deep, is `((as f S) xs)` of variables `xs` whose sorts in
-`decl` are the sorts `ps` of its parameters, and `f` is mentioned nowhere else: the type
-parameters of `f` are then the sorts that they are named as, at every call. -/
-def parCallsOk (f : String) (ps : List Sexp) (decl : List (String × Sexp)) : Nat → Sexp → Bool
+/-- Every mention of `f` in `s`, `n` deep, is `(as f tps)`, at its type parameters `tps` themselves. -/
+def parUsesOk (f : String) (tps : List Sexp) : Nat → Sexp → Bool
   | 0, _ => false
   | _, .atom a => a != f
-  | n + 1, .expr (.expr [.atom "as", .atom g, _] :: args) =>
-    if g == f then
-      args.length == ps.length && (args.zip ps).all fun
-        | (.atom x, p) => decl.lookup x == some p
+  | n + 1, .expr [.atom "as", .atom g, .expr S] =>
+    if g == f then S.length == tps.length && (S.zip tps).all fun
+        | (.atom a, .atom b) => a == b
         | _ => false
-    else args.all (parCallsOk f ps decl n)
-  | n + 1, .expr items => items.all (parCallsOk f ps decl n)
+      else S.all (parUsesOk f tps n)
+  | n + 1, .expr items => items.all (parUsesOk f tps n)
 
 /-- The declarations of the datatypes of a declaration of mutually recursive ones, one by one,
 which are the same sorts of the program. -/
@@ -4951,7 +4951,7 @@ function value that it applies. -/
 def shiftPos (us : List String) : Nat → Sexp → List Nat → List Nat
   | n + 1, .expr xs, i :: p =>
     let i' := match xs with
-      | .atom f :: _ => if us.contains f && 1 ≤ i then i + 1 else i
+      | .atom f :: _ | .expr [.atom "as", .atom f, _] :: _ => if us.contains f && 1 ≤ i then i + 1 else i
       | _ => i
     i' :: shiftPos us n (xs.getD i (.atom "")) p
   | _, _, p => p
@@ -5089,6 +5089,20 @@ def calledIn (definitions : List Sexp) (f : String) : Bool :=
     | .expr [.atom "declare-fun", .atom g, .expr (_ :: _), .expr (.atom "!" :: _)] => g == f
     | .expr (.atom "declare-fun" :: _) => false
     | d => mentions f 1000 d
+
+/-- The uninterpreted functions of the input that are read as variables, with the sorts of their
+parameters and of their results: those that no definition calls (`calledIn`), as those that definitions
+call are called in the program, where they have interpretations, since a body doesn't bind variables.
+One with type parameters is read so where the input only mentions it at these type parameters
+themselves (`parUsesOk`), which are then sorts of the input that no definition declares: it is the
+function of these sorts. -/
+def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sexp) :=
+  let called := calledIn definitions
+  let constraints := input.filter fun | .expr (.atom "constraint" :: _) => true | _ => false
+  (unintsOf definitions).filter (fun (f, _, _) => !called f) ++ definitions.filterMap fun
+    | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
+      if !called f && constraints.all (parUsesOk f tps 1000) then some (f, ps, ret) else none
+    | _ => none
 
 /-- The predicate mentions no variable other than those of `xs` (`pureIn`), nor do the type
 arguments of its calls. -/
@@ -5487,14 +5501,17 @@ def sortAtoms : Nat → Sexp → List String
 /-- The sorts that the variables and the functions of the input are of and that no symbol of
 the table declares, such as those of `(declare-sort S 0)`: Inox reads them as type parameters
 that no definition binds, of the variables (`uninterpTy`) as of the parameters and results of
-the functions. The type parameters of a function are its own. -/
-def undeclaredSorts (t : Table) (symbols definitions : List Sexp) : List String :=
+the functions and of the uninterpreted functions `unints` that are variables. The type parameters of
+a function are its own. -/
+def undeclaredSorts (t : Table) (symbols definitions : List Sexp)
+    (unints : List (String × List Sexp × Sexp)) : List String :=
   let ofVars := symbols.flatMap fun
     | .expr [.atom _, .atom "variable", _, _, s] => sortAtoms 100 s
     | _ => []
   let ofFuns := (Inox.Input.funsOf t true "Int" definitions (several := true)).flatMap fun f =>
     ((f.ret :: f.sorts).flatMap (sortAtoms 100)).filter (!f.tparams.contains ·)
-  ((ofVars ++ ofFuns).filter fun a => a.contains '!' && t.kind a == "").eraseDups
+  let ofUnints := unints.flatMap fun (_, ps, ret) => (ret :: ps).flatMap (sortAtoms 100)
+  ((ofVars ++ ofFuns ++ ofUnints).filter fun a => a.contains '!' && t.kind a == "").eraseDups
 
 /-- The input of the certificate, or why it isn't read: every definition is that of a function
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
@@ -5509,25 +5526,9 @@ def readInputKinds (certificate : Sexp) :
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
   -- the uninterpreted functions, which are read as variables of function values
-  -- the uninterpreted functions that no definition calls, without type parameters: those
-  -- that definitions call are called in the program, where they have interpretations, since
-  -- a body doesn't bind variables, and so are those of refined results (`calledIn`)
+  -- (`varUnints`)
   let called := calledIn definitions
-  let unints0 := (unintsOf definitions).filter fun (f, _, _) => !called f
-  -- an uninterpreted function whose type parameters are sorts of the variables of the input,
-  -- which Inox declares over the uninterpreted sorts that it mentions, and that the input only
-  -- calls at these sorts (`parCallsOk`): it is the function of these sorts
-  let declSorts : List (String × Sexp) := symbols.filterMap fun
-    | .expr [.atom x, .atom "variable", _, _, srt] => some (x, srt)
-    | _ => none
-  let parUnints := definitions.filterMap fun
-    | .expr [.atom "declare-fun",
-        .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps@(_ :: _), ret]]] =>
-      if !called f && tps.all (fun tp => declSorts.any (·.2 == tp)) &&
-          (input.filter fun | .expr (.atom "constraint" :: _) => true | _ => false).all
-            (parCallsOk f ps declSorts 1000) then some (f, ps, ret) else none
-    | _ => none
-  let unints := unints0 ++ parUnints
+  let unints := varUnints input definitions
   let us := unints.map (·.1)
   let decls := (definitions.filter fun | .expr (.atom "declare-fun" :: _) => true | _ => false).length
   let definitions0 := definitions
@@ -5547,7 +5548,7 @@ def readInputKinds (certificate : Sexp) :
     if k == "sort" && !dts.contains (t0.id a) then (a, "usort", d) else (a, k, d) }
   -- and so are the sorts that no symbol declares (`undeclaredSorts`)
   let t : Table := { t with rows := t.rows ++
-    (undeclaredSorts t symbols definitions).map fun a => (a, "usort", []) }
+    (undeclaredSorts t symbols definitions unints).map fun a => (a, "usort", []) }
   let c : Ctx := ⟨t, "Int", true, []⟩
   let fs := funsOf t true "Int" definitions (several := true)
   let sorts := Inox.Input.sortsOf t true "Int" definitions
