@@ -13019,7 +13019,7 @@ theorem laVal_fnWit {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 lambdas, or the closures that apply these codes, as `val` gives them (`Inox.Lowered.LamVar`), where
 the variables that they capture are free in them, and the query has the variables that these are
 read from. -/
-theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link} {G : Graph}
+theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L] {G : Graph}
     {Pq : Program} {bs bs' : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool}
     {sk : Id → Int} {B0 : Int}
     (hl' : ∀ y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst,

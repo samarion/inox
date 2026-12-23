@@ -2075,7 +2075,7 @@ theorem knownRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respec
       fun hm => by
         obtain ⟨⟨g, k, T, ctx⟩, hd, hm⟩ := List.mem_flatMap.mp hm
         obtain ⟨bs, E, hb, hGg, hE⟩ := depTys_ok hTW hM.2.1 hV hd
-        exact symRefsIn_ok (c := linkBuild R r L V) hO hTW hS hvals (anyFields_link L R) hGg hb hE
+        exact symRefsIn_ok (c := linkBuild R r L V) codesT_plain hO hTW hS hvals (anyFields_link L R) hGg hb hE
           (fnCodes_le T) (hM.1 1) _ G t hm)
       (hkn G t)
   exact fun G t hm => (List.mem_append.mp hm).elim (hY G t)

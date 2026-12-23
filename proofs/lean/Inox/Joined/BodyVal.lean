@@ -474,6 +474,7 @@ theorem failC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgT
   | false => exact .inr (hv.mp rfl)
   | true => exact .inl ⟨_, List.mem_singleton_self _, (hA.subst f hc.1 hc.2).trans hb⟩
 
+set_option maxHeartbeats 800000 in
 /-- An expression has a value unless one of the conditions of `valC` holds. -/
 theorem valC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M : SmtModel} (hw : model_wf M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
