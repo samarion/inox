@@ -212,6 +212,7 @@ def main (args : List String) : IO UInt32 := do
       | .ok certificate =>
         -- `certifyWhy certificate` (`Inox.Certify.certifyWhy_eq_P`), whose readings of the script
         -- the report is on
+        let certificate := shareTuples certificate
         let acc := acceptTable certificate
         match inputSolutionWhyW certificate acc with
         | some why =>

@@ -3548,8 +3548,8 @@ def kindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option LK
   | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
   | .RoundTowardNegative | .RoundTowardZero => some .rm
   | .FunctionInvocation f tps _ => (S.funAt f tps).map (·.2.2)
-  | .Application (.Variable f) _ => match Γ f with
-    | some (_, .code g) | some (_, .fn g _) => (S.apps g).map (·.2)
+  | .Application f _ => match kindOf S Γ f with
+    | some (.code g) | some (.fn g _) => (S.apps g).map (·.2)
     | _ => none
   | .ADT c tps _ => (S.kindsAt c tps).map fun p => .data p.1
   | .ADTSelector a f => match kindOf S Γ a with

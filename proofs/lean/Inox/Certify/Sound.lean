@@ -278,6 +278,7 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit
+  replace hR := (readInput_shareTuples certificate _ _ _).trans hR
   unfold certify certifyWhy inputSolutionWhy at h
   split at h
   · next checked hAccept =>
