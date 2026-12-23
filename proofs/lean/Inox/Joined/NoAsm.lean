@@ -146,10 +146,11 @@ end
 
 mutual
 /-- The closures that `v` holds outside of propositions have bodies of `noAsm`, and capture values
-of `noAsmV`. -/
+of `noAsmV`, or have bodies that are literals or errors (`inert_expr`), which read nothing: the
+semantics admits these whatever they capture. -/
 def noAsmV : Value → Bool
   | .TupleV xs => noAsmVs xs
-  | .ClosureV _ b (.Env _ bs) => noAsm b && noAsmBs bs
+  | .ClosureV _ b (.Env _ bs) => inert_expr b || (noAsm b && noAsmBs bs)
   | .SetV _ xs => noAsmVs xs
   | .BagV _ xs => noAsmBag xs
   | .MapV _ _ xs d => noAsmMap xs && noAsmV d
