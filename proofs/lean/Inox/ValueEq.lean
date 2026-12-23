@@ -484,7 +484,7 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
           subst hs
           cases h
           exact ⟨sort_equality_ctor (cS _ _ _ hc), ih _ (by
-            simpa only [foKind] using hA.1 _ _ _ hc (by simpa only [foKind] using hk))⟩
+            simpa only [foKind] using (hA.1 _ _ _ hc (by simpa only [foKind] using hk)).1)⟩
         · cases h
       · cases h
     · cases h with
@@ -506,7 +506,7 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
           cases h
           exact ⟨sort_equality_ctor (pS _ _ _ hc), ih _ (by
             simp only [foKind, substFields_snd]
-            exact foKinds_subst hk.2 _ (hA.2 _ _ _ hc hk.1))⟩
+            exact foKinds_subst hk.2 _ (hA.2 _ _ _ hc hk.1).1)⟩
         · cases h
       · cases h
     · cases h with
