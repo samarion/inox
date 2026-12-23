@@ -461,8 +461,8 @@ oracles that don't admit every closure.
 
 Where no quantifier ranges over functions, only the functions that the variables of a solution
 hold need encodings, in one direction: `VarsFwd` says that each value of the type of a variable has one.
-These types are functions of first-order arguments, tuples, and datatypes that hold such functions, recursive
-ones included (`PosTy`, `foPosTyCheck`). No oracle is restricted then: `varOracle` admits every closure of the
+These types are functions of first-order arguments, tuples, sets and maps of these whose types mention no bags,
+and datatypes that hold such functions, recursive ones included (`PosTy`, `foPosTyCheck`). No oracle is restricted then: `varOracle` admits every closure of the
 encoded program.
 
 A function may give values of a datatype that holds functions, also of the one that holds the function, such as
@@ -470,6 +470,10 @@ a stream with a function for its tail (`dataSorts_pos` in [`DataResults.lean`](.
 The encoded values that relate to typed results are typed, by induction on what a typing needs (`needs_induct`
 in [`Needs.lean`](../Inox/Needs.lean)), and results are the same where their encodings are, by induction on
 the depth at which the semantics compares them. `dataSorts` are the datatypes of the coverage that these cover.
+
+Two encodings of a set may hold distinct elements where the set of the input holds them once, so the elements
+of the encoded set are distinct only because equality gives the same answer on related values, functions
+included (`distinct_rel` in [`CollPos.lean`](../Inox/CollPos.lean)).
 
 - `checkVars` decides from the certificate that the definitions and the lambdas of the input have
   encodings that type check, that the types of the values of the elements of bags are those of the
@@ -495,14 +499,12 @@ the certificate check doesn't use `varsOf`.
 
 **Limits.** Next to bags, these inputs are refused:
 
-- variables of functions that take functions, and of maps and sets of functions or of datatypes that hold
-  some;
-- datatypes with type parameters that hold bags, as arguments of functions, at bit vectors or
-  floating-point numbers;
+- variables of functions that take functions, and of maps and sets of functions whose types mention bags;
 - sorts with an equality of their own that have type parameters or function fields;
 - functions and lambdas with type parameters, and contracts of functions whose parameters or result are
   of types with bags or functions, or whose refinements don't encode to themselves (the encoded input
   drops these contracts; see below);
+- functions with type parameters whose bags have elements of refined types that mention these parameters;
 - uninterpreted functions whose types have type parameters;
 - partial functions together with assumptions of propositions.
 
