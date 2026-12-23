@@ -54,6 +54,21 @@ theorem isFnTy_erase : ∀ {T : Ty}, isFnTy T = true → isFnTy (erase T) = true
   | .RefinementType _ B _, h => by
     rw [erase_refinement]; exact isFnTy_erase (T := B) h
 
+/-- A type is one of function values where its erasure is. -/
+theorem isFnTy_erase_eq : ∀ T : Ty, isFnTy (erase T) = isFnTy T
+  | .RefinementType _ B _ => by
+    simp only [erase_refinement, isFnTy]; exact isFnTy_erase_eq B
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _
+  | .SetType _ | .BagType _ | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType
+  | .PiType _ _ | .SigmaType _ _ => by simp [erase, isFnTy]
+
+/-- The erasure of a type of function values has parameters and a result. -/
+theorem erase_of_isFnTy : ∀ {T : Ty}, isFnTy T = true → ∃ Ts U, erase T = .FunctionType Ts U
+  | .FunctionType _ _, _ | .PiType _ _, _ => by simp only [erase]; exact ⟨_, _, rfl⟩
+  | .RefinementType _ B _, h => by
+    rw [erase_refinement]; exact erase_of_isFnTy (T := B) h
+
 /-- A function value `v` of the erasure of the type `T` of function values whose typing at `T` isn't
 determined to fail. -/
 def OpenFn (O : Oracle) (Ps : Program) (env : Env) (T : Ty) (v : Value) : Prop :=
@@ -215,6 +230,24 @@ theorem typingGS_of_open {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
   exact congrArg (fun b => Result.Ok (Value.BoolV b))
     (decide_eq_true (show ∃ u', trV D u' = trV D v' ∧
       (TypingAt O Ps K C env k T u' ∨ OpenAt O Ps K C env k T u') from ⟨v', rfl, .inr h⟩))
+
+open Classical in
+/-- `typingGS_true_or` with either meaning of the typing symbol. -/
+theorem typingGB_true_or {opn : Bool} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value}
+    (h : typingGB opn D O Ps K C env k T [w] = .Ok (.BoolV true)) :
+    ∃ v', trV D v' = trV D w ∧ ∃ k', k.like k' = true ∧ ∃ v,
+      (O.has_type Ps env v T = true ∨ OpenFn O Ps env T v) ∧ VK K C k' v v' := by
+  obtain ⟨v', he, ⟨k', hk, v, ht, hv⟩ | ⟨-, k', hk, v, ht, hv⟩⟩ := typingGB_true h
+  · exact ⟨v', he, k', hk, v, .inl ht, hv⟩
+  · exact ⟨v', he, k', hk, v, .inr ht, hv⟩
+
+/-- `typingGS_true` with either meaning of the typing symbol. -/
+theorem typingGB_noFn {opn : Bool} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value} (hT : isFnTy T = false)
+    (h : typingGB opn D O Ps K C env k T [w] = .Ok (.BoolV true)) :
+    ∃ v', trV D v' = trV D w ∧ ∃ k', k.like k' = true ∧ ∃ v, LTyped O Ps K C env k' T v v' :=
+  typingGS_true hT (typingGB_eq hT ▸ h)
 
 /-- Where the SMT values of a type of values other than function values are those of one value each
 (`trV` is injective on them), `typingGS` is `typingG`. -/

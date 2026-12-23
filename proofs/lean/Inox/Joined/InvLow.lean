@@ -65,7 +65,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hBI : InvsBool O R.program) (hIH : InvsHeld O R.program)
     (hF : Funs O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hC : Ctors R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
-    (hG : ∀ f g ks k, (L.sig R).funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
@@ -82,7 +82,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
           Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK (L.sig R).cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, (L.sig R).unintsT f = some (θ, c, g) → ∀ fuel vs r,
+    (hUnT : ∀ f θ c g, (L.sig R).unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt O R.program fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O R.program fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
@@ -105,11 +105,11 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
     (hRC : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) Rf I L.μ)
     (hCd : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
-    (hLD : ∀ s E v w', (L.sig R).dsorts s = true → (L.sig R).dtargs s = [] →
+    (hLD : ∀ s E v w', (L.sig R).dsorts s [] = true →
       O.has_type R.program E v (.ADTType s []) = true → VR (L.sig R).cmap C v w' →
-      VK (L.sig R).cmap C (.data s) v w' CT)
-    (hDK : ∀ s E v, (L.sig R).dsorts s = true → (L.sig R).dtargs s = [] →
-      O.has_type R.program E v (.ADTType s []) = true → Has (L.sig R).kinds Cd (.data s) v) :
+      VK (L.sig R).cmap C (.data ((L.sig R).instOf s [])) v w' CT)
+    (hDK : ∀ s E v, (L.sig R).dsorts s [] = true →
+      O.has_type R.program E v (.ADTType s []) = true → Has (L.sig R).kinds Cd (.data ((L.sig R).instOf s [])) v) :
     InvLow cd O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors
       (invLowFn R r L) := by
   intro s g hg T E w hw hres w' hw' E1 y
@@ -117,7 +117,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
   split at hg
   · next s0 i eq hs =>
     split at hg
-    · next k1 k0 hfi hfn =>
+    · next g0 k1 k0 hfi =>
       split at hg
       · next hc =>
         cases hg
@@ -126,7 +126,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
         -- the call of the invariant is lowered to the call of `g`
         have hlow : Lowers (L.sig R) (invGamma (invKind R L s)) (.FunctionInvocation i [] [.Variable invVar])
             (.FunctionInvocation g [] [.Variable invVar]) .prim :=
-          .weaken (.call hfi (fun θ h => by rw [hfn] at h; cases h)
+          .weaken (.call (o := none) hfi (fun θ h => by cases h)
             (.tupleCons (.weaken (.var (by simp [invGamma])) hk1) .tupleNil)) hk0
         cases hsg : (sigsR r).find? (·.name == g) with
         | none => simp [hsg] at hsig
@@ -160,14 +160,12 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
                 unfold invKind
                 split
                 · next hd =>
-                  simp only [Bool.and_eq_true, List.isEmpty_iff] at hd
-                  exact hLD s E2 w w' hd.1 hd.2 hw2 hvr
+                  exact hLD s E2 w w' hd hw2 hvr
                 · exact vk_any_of_vr hvr
               · unfold invKind
                 split
                 · next hd =>
-                  simp only [Bool.and_eq_true, List.isEmpty_iff] at hd
-                  exact hDK s E2 w hd.1 hd.2 hw2
+                  exact hDK s E2 w hd hw2
                 · exact .any _
               · exact fun fuel _ => by simp [fevalA, lookup_var, env_vars]
             · cases hz

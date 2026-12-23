@@ -68,18 +68,6 @@ def appHead (D : List Data) (s : Sig) (n : Nat) : LK → Option Id
   | .fn g m => if s.app && decide (m = n) then some g else none
   | _ => none
 
-theorem anyFields_link (L : Link) (R : InputRead) : AnyFields (L.sig R).cmap := by
-  intro c s tps ks h
-  have h := sig_plain L R c s tps ks h
-  clear * - h
-  induction ks with
-  | nil => rfl
-  | cons k ks ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    simp only [SubAny, Bool.and_eq_true]
-    refine ⟨?_, ih h.2⟩
-    cases k <;> first | rfl | simp [LK.plain] at h
-
 /-- The kind of the values of a kind of the link that are integers or Booleans. -/
 def scalarK : LK → Option SK
   | .int => some .int

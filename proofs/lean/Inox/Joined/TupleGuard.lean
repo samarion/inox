@@ -173,7 +173,7 @@ mutual
 /-- The values of a sort of `tupPrim` are of its kind, lowered to themselves alone, and are of the
 sort in any program. -/
 theorem tup_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {D : List Data}
-    {F : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {K : CMap}
+    {F : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {K : CMap}
     {C : Codes} {CT : DCodes} :
     ∀ {T : Ty} {k : LK} {v : Value}, tupPrim T = some k → HasV D v T →
       Has F Cd k v ∧ VK K C k v v CT ∧ (∀ v', VK K C .any v v' CT → v' = v) ∧
@@ -214,7 +214,7 @@ theorem tup_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
     exact vk_primLike (PK.lk_primLike p) h1
 /-- `tup_self` of each value. -/
 theorem tups_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {D : List Data}
-    {F : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {K : CMap}
+    {F : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {K : CMap}
     {C : Codes} {CT : DCodes} :
     ∀ {Ts : List Ty} {ks : List LK} {vs : List Value}, tupPrims Ts = some ks →
       List.Forall₂ (HasV D) vs Ts →
@@ -268,8 +268,9 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (hTW : O.TypingWF Ps) {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
     {S : LSig} {C : Codes} {C' : Ty → Codes} {Cd : Id → Value → Prop} {CT : DCodes}
     {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
+    {opn : Id → Bool}
     (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) →
-      G g = some (typingGS D O Ps S.cmap (C' T1) (.Env [] []) k1 T1))
+      G g = some (typingGB (opn g) D O Ps S.cmap (C' T1) (.Env [] []) k1 T1))
     (hg : tyGuard tys T g = true) (hcl : closedIn 100 [] T = true)
     (hA : tupSym D T T' = true) (hT : guardedTup T = some (T', k))
     (hinj : ∀ v v', plainQField [] T' = true → HasV D v T' → HasV D v' T' → trV D v = trV D v' →
@@ -297,7 +298,7 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     hasV_of_has_type_k (ns := []) hO hD (by simp [fieldDataN]) hPD (sizeOf w + 1) w _ E'
       (Nat.lt_succ_self _) hfN hF hwf hwt
   obtain ⟨v', htr, k2, hlk, v, ht, hvk⟩ :=
-    typingGS_true hnfn (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
+    typingGB_noFn hnfn (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
   cases like_eq hnf hlk
   have hv : HasV D v T' := he ▸ tupPrim_hasV hO hTW (he ▸ hk) (he ▸ hF) ht
   obtain ⟨h1, h2, h3, -⟩ := tup_self (P := Ps) (F := S.kinds) (Cd := Cd) (K := S.cmap) (C := C)

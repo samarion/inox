@@ -108,7 +108,7 @@ variable [FunTyping] [FunCodes]
 
 theorem ofV_collPrim {D : List Data} {A : Ty} {p : PK} (h : collPrim A = some p) {v : Value}
     (hv : HasV D v A) : p.ofV v :=
-  (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) h hv).2
+  (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) h hv).2
 
 section
 variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
@@ -172,12 +172,17 @@ def ElemTyped (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) 
   (∃ y, HasV D y A ∧ trV D y = s) ∧ ∃ v w, trV D w = s ∧
     (full = true → HasV D w A ∧ VK K C e v w CT) ∧ O.has_type P E v U = true ∧ VK K C e v w
 
+/-- The SMT value `s` is a set of values of the type `A` of the query that are lowerings of values of the
+type `U`. -/
+def SetHolds (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes)
+    (full : Bool) (E : Env) (e : LK) (s : SmtValue) (U A : Ty) : Prop :=
+  ∃ ws, s = .Set (setOf (trT D A) ws) ∧ ∀ s ∈ ws, ElemTyped D O P K C CT full E e U A s
+
 /-- `z` holds a set of values of the type `A` of the query that are lowerings of values of the type
 `U`. -/
-def SetElems (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes)
+abbrev SetElems (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (full : Bool) (M : SmtModel) (E : Env) (e : LK) (z : SmtTerm) (U A : Ty) : Prop :=
-  ∃ ws, __smtx_model_eval M z = .Set (setOf (trT D A) ws) ∧
-    ∀ s ∈ ws, ElemTyped D O P K C CT full E e U A s
+  SetHolds D O P K C CT full E e (__smtx_model_eval M z) U A
 
 theorem elemTyped_ok (hD : DataOk D) {E : Env} {e : LK} {U A : Ty} {ws : List SmtValue}
     (h : ∀ s ∈ ws, ElemTyped D O P K C CT full E e U A s) (uc : SmtUSortDom) :
@@ -371,13 +376,13 @@ theorem setElems_of_typed {C' : Codes} (hle : CodesLe C' C) {E : Env} {U A : Ty}
 
 /-- A set of lowerings of values of the type of the elements is the lowering of a set of the type of
 sets of them, where the semantics compares those without functions. -/
-theorem setElems_typed {tenv : List TypeBinding} {bs : List Binding} {U A : Ty} {z : SmtTerm}
+theorem setElems_typed {tenv : List TypeBinding} {bs : List Binding} {U A : Ty} {s : SmtValue}
     {k e : LK} (hk : setKind k = some e)
     (hc : ∀ a b, O.has_type P (.Env tenv bs) a U = true → O.has_type P (.Env tenv bs) b U = true →
       contains_function a = false → contains_function b = false → EqC O P a b)
     (hF : FragTy D A) (hSE : SetEl D A)
-    (h : SetElems D O P K C CT full M (.Env tenv bs) e z U A) :
-    ∃ v w, __smtx_model_eval M z = trV D w ∧
+    (h : SetHolds D O P K C CT full (.Env tenv bs) e s U A) :
+    ∃ v w, s = trV D w ∧
       (full = true → HasV D w (.SetType A) ∧ VK K C k v w CT) ∧
       O.has_type P (.Env tenv bs) v (.SetType U) = true ∧ VK K C k v w := by
   classical

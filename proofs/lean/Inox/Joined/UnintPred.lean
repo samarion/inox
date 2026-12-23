@@ -438,7 +438,7 @@ def buildStepU (c : BuildSig) (kd : List (Id × SK) → Expr → Option SK) (rec
 def buildU (c : BuildSig) (kd : List (Id × SK) → Expr → Option SK) : Nat → Alts
   | 0 => fun _ _ _ _ _ _ _ => []
   | n + 1 => fun full tenv ctx z k T A =>
-    (if full then [] else symAlts c tenv z k T A) ++
+    symAlts c full tenv z k T A ++
       buildStepU c kd (buildU c kd n) full tenv ctx z k T A
 
 section Build
@@ -496,10 +496,12 @@ theorem buildU_ok (hO : O.Sound)
     {kd : List (Id × SK) → Expr → Option SK}
     (hkd : KindsOk O (.Program c.funs c.ctors c.sorts is fe ft) kd)
     (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
-    (hkey : KeyOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C c.key) {Pq : Program} {G : Graph}
+    (hkey : KeyOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C c.key)
+    (hup : Inox.TypedTerms.UpOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT c.up) {Pq : Program} {G : Graph}
     {CF : Ty → Codes}
+    {opn : Id → Bool}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
+      G g = some (typingGB (opn g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C)
     (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
@@ -514,7 +516,7 @@ theorem buildU_ok (hO : O.Sound)
     unfold buildStepU at hL
     split at hL
     · exact predAlts_ok hO hTW hpr hkd hrec _ _ _ _ _ _ _ _ _ hc hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hG hle hcst hcalls hrec
+    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hup hG hle hcst hcalls hrec
         _ _ _ _ _ _ _ _ _ hc hz hL
   intro n
   induction n with
@@ -527,12 +529,7 @@ theorem buildU_ok (hO : O.Sound)
         (buildU c kd (n + 1)) := by
       intro full tenv ctx bs z k T A L hc hz hL0
       rcases List.mem_append.mp hL0 with hL | hL
-      · split at hL
-        · cases hL
-        · next hf =>
-          rw [Bool.not_eq_true] at hf
-          subst hf
-          exact symAlts_ok hO hTW hG hle hcalls hz hL
+      · exact symAlts_ok hO hTW hD hG hle hcmp hup hcalls hz hL
       · exact ih.2 _ _ _ _ _ _ _ _ _ hc hz hL
     exact ⟨h1, hstep h1⟩
 
@@ -554,7 +551,7 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
     {R : InputRead} {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -573,7 +570,7 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
     kindU_ok hO hRsp hTW hit (fkOf_ok false _) 32 h hE
   exact altsClauses_sound (c := linkBuild R r L) hty hw hS
     (buildU_ok (c := linkBuild R r L) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts
+      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts
       (hM.1 1) 12).2 hG (fun _ h => fnCodes_none h) (hM.1 1) ks
 
 theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

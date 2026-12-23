@@ -56,7 +56,7 @@ theorem trV_inj_prim {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p)
 /-- The values of a type of `collPrim` are compared alike in any program. -/
 theorem collPrim_scalar {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
     (hv : HasV D v E) : ScalarV v := by
-  have := (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) h hv).2
+  have := (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) h hv).2
   cases p with
   | real => obtain ⟨_, _, rfl⟩ := this; trivial
   | _ => obtain ⟨_, rfl⟩ := this; trivial
@@ -188,8 +188,9 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (hTW : O.TypingWF Ps) {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
     (hres : ∀ T, O.resolve [] T = T) {S : LSig} {C : Codes} {C' : Ty → Codes}
     {Cd : Id → Value → Prop} {CT : DCodes} {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
+    {opn : Id → Bool}
     (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) →
-      G g = some (typingGS D O Ps S.cmap (C' T1) (.Env [] []) k1 T1))
+      G g = some (typingGB (opn g) D O Ps S.cmap (C' T1) (.Env [] []) k1 T1))
     (hg : collGuard tys T g = true) (hcl : closedIn 100 [] T = true)
     (hT : guardedColl T = some (T', k)) :
     GuardUp G O Ps P S C Cd CT (some g) T T' k := by
@@ -231,7 +232,7 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     have hn : xs.Nodup := nodup_of_distinct_pk hO
       (fun x hx => (collPrim_has (T := S.kinds) (Cd := Cd) hA (hxs x hx)).2) hdist.choose_spec
     obtain ⟨v', htr, k2, hlk, v, ht, hvk⟩ :=
-      typingGS_true rfl (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
+      typingGB_noFn rfl (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
     have hk2 : ∃ A0 e, k2 = .mset A0 e ∧ e.primLike = true := by
       obtain ⟨b, ys, rfl, -⟩ := (has_type_set hO hTW).mp ht
       split at hkc
@@ -274,7 +275,7 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     have hn : (map_keys es).Nodup := nodup_of_distinct_pk hO
       (fun x hx => (collPrim_has (T := S.kinds) (Cd := Cd) hA (hks x hx)).2) hdist.choose_spec
     obtain ⟨v', htr, k2, hlk, v, ht, hvk⟩ :=
-      typingGS_true rfl (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
+      typingGB_noFn rfl (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
     have hk2 : ∃ A0 B0 a b, k2 = .mmap A0 B0 a b ∧ a.primLike = true ∧ b.primLike = true := by
       obtain ⟨a, b, ys, d', rfl, -⟩ := (has_type_map hO hTW).mp ht
       split at hkc

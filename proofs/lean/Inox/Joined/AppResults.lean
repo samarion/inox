@@ -91,7 +91,7 @@ function at type arguments, which may have no interpretation, are such where one
 def codeRefs (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) :
     List (List SmtTerm × TRef) :=
   L.υ.flatMap fun (f, c) =>
-    match R.unintTys.find? (·.1 == f), L.ψ.lookup f,
+    match R.unintTys.find? (·.1 == L.fn f), L.ψ.lookup f,
       (sigsR r).find? fun s => decide (s.name = c) && s.params.isEmpty && !s.prop with
     | some (_, tps, T), some g, some s =>
       let t : TRef := ⟨[], [], .UConst (nm s.name) (s.toDef (dataOf r)).ty, .code g,
@@ -127,7 +127,7 @@ takes the arguments of `ws`. -/
 theorem linkArgs_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -148,7 +148,8 @@ theorem linkArgs_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
   have hkt := linkKindTo_ok (r := r) (L := L) (C := codesT O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) hO hTW
   refine buildX_ok (c := linkBuild R r L) hTW hO hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-    (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1) (fun rec hrec => ?_) 12
+    (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (hM.1 1)
+    (fun rec hrec => ?_) 12
   intro full tenv ctx bs z k T B G' hc hz hG'
   rcases List.mem_append.mp hG' with hG' | hG'
   swap
@@ -597,7 +598,7 @@ def argTerms (D : List Data) (xs : List ArgConst) : List SmtTerm :=
 /-- The values that the constants of the arguments hold are those that the function value is applied
 to. -/
 theorem argsFit_sound (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {D : List Data}
-    {K : CMap} {C : Codes} {CT : DCodes} {N : Id → Option (Id × List Ty × List LK)}
+    {K : CMap} {C : Codes} {CT : DCodes} {N : Id → List Ty → Option (Id × List LK)}
     {Cd : Id → Value → Prop} {kt : KindTo} (hkt : KindToOk O R.program K C CT N Cd kt) {M : SmtModel} :
     ∀ {ps : List Param} {ks : List LK} {As : List Ty} {xs : List ArgConst} {ctx : List CVar}
       {vs : List Value} {E : List Binding}, argsFit R.total kt ps ks As xs = true →
@@ -665,7 +666,7 @@ def appFails (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) (w : 
 theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -733,7 +734,7 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   simp only [resultApart, Bool.and_eq_true] at hap
   obtain ⟨⟨⟨⟨heq, hk1⟩, hk2⟩, hqf⟩, hpd⟩ := hap
   have hb := build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-    (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts
+    (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts
     (hM.1 1) 12
   have hctx' : CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M []
@@ -756,7 +757,7 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
       O.has_type R.program (.Env [] E) v T = true → Has (L.sig R).kinds (CodeTy O R L) k v :=
     fun h hv => hasK_sound (m := sizeOf _ + 1) hO hTW
       (fun tenv T k h bs v _ hv => hAt.has tenv T k h bs v hv) _ h (Nat.lt_succ_self _) hv
-  have := Inox.Lowered.vk_inj_eq hL.typed.inj.1 hL.typed.inj.2 (hh hk2 (hre [])) heq (hh hk1 hv0)
+  have := Inox.Lowered.vk_inj_eq hL.typed.inj.1 hL.typed.inj.2.1 hL.typed.inj.2.2 (hh hk2 (hre [])) heq (hh hk1 hv0)
     hvk' hr0
   exact this ▸ hv0
 
@@ -816,7 +817,7 @@ def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × 
       (erasedLeaf R r L.tys (L.fnKindOk R) t ++
         (predLeaf (linkPredEval R r L) t ++ invLeaf R.sorts (linkPredEval R r L) t)))
     (dropRefuted (typedAll R r L J B ls ws)) ++ chosenClauses (typedScan R r L) ++
-    ws.flatMap fun w => witTyping (dataOf r) (sigsR r) L.tys (L.fnKindOk R) w ++
+    ws.flatMap fun w => witTyping (dataOf r) (sigsR r) (L.openTys R) (L.fnKindOk R) w ++
       appFails R r L (appTermsOf (dataOf r) (sigsR r) J ++ B) w
 
 section
@@ -943,9 +944,10 @@ query holds where the input does (`LinkTruth`), the variables are lowerings of v
 types, and the calls of `J` have values where their guards hold. -/
 theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
-    (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
@@ -1010,7 +1012,7 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
   refine close_sound (fun t ht G' t' hm => ?_) _ _ _ h0 h0
   rcases List.mem_append.mp hm with hm | hm
   · refine steps_sound hO hTW hD hK hty hsat.1 (constDefs_ok hty hsat.1 fun c hc => ?_)
-      (fun _ h => absurd h List.not_mem_nil) (foCtors_plain (plainSorts_ok L R)) ht G' t' hm
+      (fun _ h => absurd h List.not_mem_nil) (foCtors_plain (plainSorts_ok L R)) (anyFields_link L R) ht G' t' hm
     obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hc
     exact hsat.2 t ht
   · exact appStep_ok hO hTW hty hsrc' hP hL hM hsat.1 hrs
@@ -1045,9 +1047,10 @@ and the applications `B` where their conditions don't,
 and the model takes the arguments of `ws` (`WitOk`). -/
 theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
-    (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
@@ -1075,7 +1078,7 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
       (appTermsOf (dataOf r) (sigsR r) J ++ B) := fun a ha =>
     (List.mem_append.mp ha).elim (appTermsOf_ok hty hsat.1 hJ a) (hB a)
   have ht := typingLeaf_ok (S := sigsR r) (CT := linkCT O (linkCd O R.program) R L) hTW
-    (codesAtTy_link hO hTW) (fun g g0 k T h => ⟨_, hG g g0 k T h, fun _ hv => typingGS_of hv⟩) (hM.1 1)
+    (codesAtTy_link hO hTW) (fun g g0 k T h => ⟨_, hG g g0 k T h, fun _ hv => typingGB_of hv⟩) (hM.1 1)
   have hl := LeafOk.append ht (.append (erasedLeaf_ok hO hTW ht)
     (.append (predLeaf_ok hO hTW hpr) (invLeaf_ok hO hTW hpr)))
   intro c hc
@@ -1084,7 +1087,9 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
   · obtain ⟨w, hw, hc⟩ := List.mem_flatMap.mp hc
     rcases List.mem_append.mp hc with hc | hc
     · exact witTyping_hold hty hsat.1 (codesAtTy_link hO hTW) fnCodes_erase
-        (fun g g0 k T h => ⟨_, hG g g0 k T h, fun _ hv => typingGS_of_open hv⟩) (hM.1 1) (hws w hw)
+        (fun g g0 k T h => ⟨_, by
+          rw [hG g g0 k T (openTys_find h).1, (openTys_find h).2, typingGB_open],
+          fun _ hv => typingGS_of_open hv⟩) (hM.1 1) (hws w hw)
         c hc
     · exact appFails_hold hO hTW hty hsrc' hP hG hL hM hsat.1 hA
         (hws w hw) c hc

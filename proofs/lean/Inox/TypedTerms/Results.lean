@@ -26,8 +26,7 @@ def buildX (c : BuildSig) (ext : Alts → Alts) : Nat → Alts
   | 0 => fun _ _ _ _ _ _ _ => []
   | n + 1 => fun full tenv ctx z k T A =>
     ext (buildX c ext n) full tenv ctx z k T A ++
-      ((if full then [] else symAlts c tenv z k T A) ++
-        buildStep c (buildX c ext n) full tenv ctx z k T A)
+      (symAlts c full tenv z k T A ++ buildStep c (buildX c ext n) full tenv ctx z k T A)
 
 /-- Whether a value of a type, in a type environment, whose lowering is known at the first kind is of
 the second. -/
@@ -67,7 +66,7 @@ section Sound
 variable [FunTyping] [FunCodes]
 variable {c : BuildSig} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   {Ps : Program} {C : Codes} {CT : DCodes} {M : SmtModel}
-  {N : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+  {N : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
 
 /-- What `buildX` gives is sound at every depth, where the conditions `ext` are. -/
 theorem buildX_ok {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
@@ -77,9 +76,10 @@ theorem buildX_ok {is : List Interpretation} {fe : FunctionEquality} {ft : Funct
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
     (hkey : KeyOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C c.key)
-    {Pq : Program} {G : Graph} {CF : Ty → Codes}
+    (hup : UpOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT c.up)
+    {Pq : Program} {G : Graph} {CF : Ty → Codes} {opn : Id → Bool}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
+      G g = some (typingGB (opn g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C)
     (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
@@ -89,22 +89,17 @@ theorem buildX_ok {is : List Interpretation} {fe : FunctionEquality} {ft : Funct
     ∀ n, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (buildX c ext n)
   | 0 => fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h
   | n + 1 => by
-    have ih := buildX_ok hTW hO hty hwf hD hfk hpr hcmp hkey hG hle hcst hcalls hext n
+    have ih := buildX_ok hTW hO hty hwf hD hfk hpr hcmp hkey hup hG hle hcst hcalls hext n
     intro full tenv ctx bs z k T A L hc hz hL0
     rcases List.mem_append.mp hL0 with hL | hL0
     · exact hext _ ih _ _ _ _ _ _ _ _ _ hc hz hL
     rcases List.mem_append.mp hL0 with hL | hL
-    · split at hL
-      · cases hL
-      · next hf =>
-        rw [Bool.not_eq_true] at hf
-        subst hf
-        exact symAlts_ok hO hTW hG hle hcalls hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hG hle hcst hcalls ih _ _ _ _ _ _ _ _ _ hc hz hL
+    · exact symAlts_ok hO hTW hD hG hle hcmp hup hcalls hz hL
+    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hup hG hle hcst hcalls ih _ _ _ _ _ _ _ _ _ hc hz hL
 
 /-- What `kindTo` says of the values of a type. -/
 def KindToOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
-    (N : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (kindTo : KindTo) : Prop :=
+    (N : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) (kindTo : KindTo) : Prop :=
   ∀ tenv T k0 k, kindTo tenv T k0 k = true → ∀ bs v w, O.has_type Ps (.Env tenv bs) v T = true →
     VK K C k0 v w CT → Has N Cd k v ∧ VK K C k v w CT
 

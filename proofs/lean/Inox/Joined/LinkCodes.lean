@@ -204,29 +204,35 @@ theorem codeOf_codesAt {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} 
     CodeOf O R.program cd (L.dTy R h) v j :=
   linkCT_ct_inv ((codesAt_inv hj hb).2)
 
-/-- What `cloSort` checks of a field: it is of a type of `plainField`, or the dispatcher of its
-kind applies function values of its type. -/
-def Link.CloField (L : Link) (R : InputRead) (S : List Id) (σ : List (Id × Ty)) (f : Id) (T : Ty) : Prop :=
-  (plainField S (L.instTargs R) (Inox.Simplified.substTy σ T) = true ∧
+/-- What `cloSort` checks of a field of the instance `i`: it is of a type of `plainField`, or the
+dispatcher of its kind applies function values of its type. -/
+def Link.CloField (L : Link) (R : InputRead) (S : List Id) (i : Id) (σ : List (Id × Ty)) (f : Id)
+    (T : Ty) : Prop :=
+  (plainField S (L.ins R) (Inox.Simplified.substTy σ T) = true ∧
     erase (Inox.Simplified.substTy σ T) = erase (esubst (fun x => σ.lookup x) T)) ∨
-  isArrow T = true ∧ ∃ g U, L.fieldKind R (.Param f T) = .code g ∧ L.appTy R g = some U ∧
+  isFnTy (arrowAt σ T) = true ∧
+    ∃ g U, L.fieldKind R i (.Param f (Inox.Simplified.substTy σ T)) = .code g ∧ L.appTy R g = some U ∧
     erase U = erase (esubst (fun x => σ.lookup x) T)
 
-/-- The sorts `S` are of `cloSort`, given `S`. -/
+/-- The instances `S` are of `cloSort`, given `S`. -/
 def Link.CloSorts (L : Link) (R : InputRead) (S : List Id) : Prop :=
-  ∀ s ∈ S, ∃ tparams inv, lookup_sort R.sorts s = .Ok (.Sort s tparams inv none) ∧
-    tparams.length = (L.instTargs R s).length ∧ erase_all (L.instTargs R s) = L.instTargs R s ∧
-    ∀ c fs, Constructor.Constructor c s fs ∈ R.ctors → ∀ f T, Param.Param f T ∈ fs →
-      L.CloField R S (tparams.zip (L.instTargs R s)) f T
+  ∀ i ∈ S, ∃ tparams inv, lookup_sort R.sorts (L.srt i) = .Ok (.Sort (L.srt i) tparams inv none) ∧
+    tparams.length = (L.instTargs R i).length ∧ erase_all (L.instTargs R i) = L.instTargs R i ∧
+    ∀ c fs, Constructor.Constructor c (L.srt i) fs ∈ R.ctors → ∀ f T, Param.Param f T ∈ fs →
+      L.CloField R S i (tparams.zip (L.instTargs R i)) f T
 
 /-- What `Link.cloArg` checks. -/
 theorem cloArg_spec {L : Link} {R : InputRead} (hcl : L.CloSorts R (L.cloSorts R)) {T : Ty}
-    (h : L.cloArg R T = true) : ∃ s Us, T = .ADTType s Us ∧ s ∈ L.cloSorts R ∧
-      erase_all (L.instTargs R s) = L.instTargs R s ∧ Us = L.instTargs R s := by
+    (h : L.cloArg R T = true) : ∃ i, T = .ADTType (L.srt i) (L.instTargs R i) ∧ i ∈ L.cloSorts R ∧
+      erase_all (L.instTargs R i) = L.instTargs R i ∧ L.nm (L.srt i) (L.instTargs R i) = i := by
   cases T <;> simp only [Link.cloArg, Bool.false_eq_true] at h
-  simp only [Bool.and_eq_true, List.contains_iff_mem] at h
-  obtain ⟨_, _, _, _, he, _⟩ := hcl _ h.1
-  exact ⟨_, _, rfl, h.1, he, Inox.Lowered.tysEqB_eq h.2⟩
+  simp only [Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at h
+  obtain ⟨⟨hm, hs⟩, hU⟩ := h
+  have hU := Inox.Lowered.tysEqB_eq hU
+  obtain ⟨_, _, _, _, he, _⟩ := hcl _ hm
+  refine ⟨_, ?_, hm, he, ?_⟩
+  · rw [hs, ← hU]
+  · rw [hs, ← hU]
 
 /-- A function value at a kind of a dispatcher `h` is lowered to a code that stands for it at the type
 of `h`. -/

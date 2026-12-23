@@ -40,6 +40,9 @@ def selTy (tenv : List TypeBinding) (ctx : List CVar) : Expr → Option (List Ty
 def selK (tenv : List TypeBinding) (ctx : List CVar) (e : Expr) : Option SK :=
   (selTy tenv ctx e).bind fun (tenv', T) => tyK 32 tenv' T
 
+set_option linter.unusedSectionVars false
+variable [FunTyping] [FunCodes]
+
 /-- A variable of a context has the value that its term holds. -/
 theorem ctx_find {O : Oracle} {D : List Data} {P : Program} {K : CMap} {C : Codes} {CT : DCodes}
     {M : SmtModel} {tenv : List TypeBinding} {x : Id} {u : CVar} :

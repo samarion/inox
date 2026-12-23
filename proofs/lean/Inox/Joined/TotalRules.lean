@@ -81,7 +81,7 @@ def symCallOk (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
 of no parameters. -/
 def codeCalls (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   L.υ.filterMap fun (f, c) =>
-    match R.unintTys.find? (·.1 == f), L.ψ.lookup f,
+    match R.unintTys.find? (·.1 == L.fn f), L.ψ.lookup f,
       (sigsR r).find? fun s => decide (s.name = c) && s.params.isEmpty && !s.prop with
     | some _, some _, some s => some (.UConst (nm s.name) (s.toDef (dataOf r)).ty)
     | _, _, _ => none
@@ -261,7 +261,7 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
 /-- The calls of `modelCalls` have values. -/
 theorem inv_modelCalls (hty : LogosTyping) (hsrc : sourceCheck r = true) {M : SmtModel}
     (hw : model_wf M)
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G) (C : List SmtTerm) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (modelCalls R r L C) := by
@@ -318,11 +318,12 @@ theorem defClauses_hold (hO : O.Sound) (hty : LogosTyping)
 /-- The calls of `totalK` have values where their guards hold. -/
 theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
-    (hKi : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
+    (hKi : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hE : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap

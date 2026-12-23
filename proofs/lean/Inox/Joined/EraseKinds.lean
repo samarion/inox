@@ -18,7 +18,7 @@ open Inox.Simplified (OfTy)
 open Inox.Lowered (LK tysEqB)
 
 set_option linter.unusedSectionVars false
-variable [FunTyping] {τ : List (Id × Id)} {ds : Id → Bool}
+variable [FunTyping] {τ : List (Id × Id)} {ds : Insts}
 
 mutual
 /-- The kind of the elements of a set is that of those of the erasure of their type. -/
@@ -66,14 +66,14 @@ theorem valKs_append (Ts Us : List Ty) :
   | nil => rfl
   | cons T Ts ih => simp only [append_types, valKs, ih, List.cons_append]
 
-theorem argLs_append_types {S : List Id} {A : Id → List Ty} {fo : Ty → Bool} (Ts Us : List Ty) :
+theorem argLs_append_types {S : List Id} {A : Insts} {fo : Ty → Bool} (Ts Us : List Ty) :
     argLs S A τ ds fo (append_types Ts Us) = (argLs S A τ ds fo Ts && argLs S A τ ds fo Us) := by
   induction Ts with
   | nil => simp [append_types, argLs]
   | cons T Ts ih => simp only [append_types, argLs, ih, Bool.and_assoc]
 
 section
-variable {S : List Id} {A : Id → List Ty} {fo : Ty → Bool} (hA : ∀ s, erase_all (A s) = A s)
+variable {S : List Id} {A : Insts} {fo : Ty → Bool} (hA : ∀ s, erase_all (A.targs s) = A.targs s)
   (hfo : ∀ T, fo (erase T) = fo T)
 include hA hfo
 
@@ -95,10 +95,8 @@ theorem argL_erase : ∀ {T : Ty}, argL S A τ ds fo T = true →
       by simp only [erase, valK, valKs_append, valKs, h2, h4]⟩
   | .ADTType s Us, h => by
     simp only [argL, Bool.and_eq_true] at h
-    refine ⟨?_, rfl⟩
-    have he := Inox.Lowered.tysEqB_eq h.2
-    simp only [erase, argL, Bool.and_eq_true]
-    exact ⟨h.1, by have h2 := h.2; rw [he] at h2 ⊢; rw [hA]; exact h2⟩
+    have he : erase_all Us = Us := by rw [Inox.Lowered.tysEqB_eq h.2, hA]
+    exact ⟨by simp only [erase, argL, he, h.1, h.2, Bool.and_self], by simp only [erase, he]⟩
   | .SetType E, h => by
     simp only [argL, Bool.and_eq_true] at h
     obtain ⟨⟨h1, h2⟩, h3⟩ := h
@@ -145,6 +143,10 @@ theorem argLps_erase : ∀ {ps : List Param}, argLps S A τ ds fo ps = true →
       by simp only [erase_params, valKs, valKps, h2, h4]⟩
 end
 end
+
+theorem erase_all_eq_map : ∀ Ts : List Ty, erase_all Ts = Ts.map erase
+  | [] => rfl
+  | T :: Ts => by simp only [erase_all, List.map_cons, erase_all_eq_map Ts]
 
 /-- The type arguments of the instance of a sort that the link matches have no refinements. -/
 theorem erase_instTargs (L : Link) (R : InputRead) (s : Id) :

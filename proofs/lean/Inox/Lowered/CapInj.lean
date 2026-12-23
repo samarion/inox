@@ -17,8 +17,10 @@ variable {K : CMap} {Cd Cd' : Id → Value → Prop} {C : Codes} {CT CT' : DCode
 
 /-- Values of a kind of `eqKindT` (whose datatypes are of `E`, with fields of `eqKind`) that are
 lowered to the same value are equal, where the lowering of constructors is injective. -/
-theorem vk_inj_eq {E : Id → Bool} (hK : ∀ c1 c2 c', K c1 = some c' → K c2 = some c' → c1 = c2)
-    (hE : ∀ c s tps ks, K.kinds c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+theorem vk_inj_eq {E : Id → Bool} {D : Id → List Ty}
+    (hK : ∀ c1 tps1 c2 tps2 c', K c1 tps1 = some c' → K c2 tps2 = some c' → c1 = c2)
+    (hE : ∀ c s tps ks, K.kinds c tps = some (s, ks) → E s = true → ks.all (eqKind E) = true)
+    (hD : ∀ c s tps ks, K.kinds c tps = some (s, ks) → D s = tps)
     {k : LK} {v1 : Value} (h1 : Has K.kinds Cd k v1) :
     eqKindT E k = true → ∀ {v2 v' : Value}, Has K.kinds Cd' k v2 → VK K C k v1 v' CT →
       VK K C k v2 v' CT' → v1 = v2 := by
@@ -45,7 +47,10 @@ theorem vk_inj_eq {E : Id → Bool} (hK : ∀ c1 c2 c', K c1 = some c' → K c2 
     obtain ⟨c1, t1, tp1, ks1, ws1, rfl, hK1, hc1, hs1⟩ := vk_adt_iff.mp r1
     obtain ⟨c2, t2, tp2, ks2, ws2, he, hK2, hc3, hs2⟩ := vk_adt_iff.mp r2
     cases he
-    obtain rfl := hK _ _ _ hK1 hK2
+    obtain rfl := hK _ _ _ _ _ hK1 hK2
+    obtain rfl := (hD _ _ _ _ hc).symm.trans (hD _ _ _ _ hc2)
+    obtain rfl := (hD _ _ _ _ hc).symm.trans (hD _ _ _ _ hc1)
+    obtain rfl := (hD _ _ _ _ hc).symm.trans (hD _ _ _ _ hc3)
     rw [hc] at hc2 hc1 hc3
     cases hc2; cases hc1; cases hc3
     have e := ih (by simpa [eqKindT] using hE _ _ _ _ hc (by simpa [eqKindT, eqKind] using hk))
@@ -60,8 +65,9 @@ theorem vk_inj_eq {E : Id → Bool} (hK : ∀ c1 c2 c', K c1 = some c' → K c2 
 equality it keeps are of kinds whose equality it keeps: captured values of datatypes lowered to the
 same value are equal. -/
 def CapInj (S : LSig) : Prop :=
-  (∀ c d c', S.ctors c = some c' → S.ctors d = some c' → c = d) ∧
-    ∀ c s tps ks, S.kinds c = some (s, tps, ks) → S.eqSorts s = true →
-      ks.all (eqKind S.eqSorts) = true
+  (∀ c tps d tps' c', S.ctors c tps = some c' → S.ctors d tps' = some c' → c = d) ∧
+    (∀ c s tps ks, S.kinds c tps = some (s, ks) → S.eqSorts s = true →
+      ks.all (eqKind S.eqSorts) = true) ∧
+    ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps
 
 end Inox.Lowered

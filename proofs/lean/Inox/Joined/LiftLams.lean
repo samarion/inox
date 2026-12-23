@@ -126,15 +126,23 @@ def withLifts (r : TermSteps) (tys : List (Id × Ty)) (q : Expr) (bs : List Expr
       | _ => T) (sigOf e).params.tail (Inox.Bridge.bodyOf e))
   if ms.isEmpty then bs else bs ++ bs.map (applyOps ms 100)
 
+/-- The equations of the applications of the lambdas of the certificate, whose bodies read the
+variables of the query as variables, and not as calls of functions of no parameters
+(`globalsOf`). -/
+def lamEqs (r : TermSteps) : List Equation :=
+  r.lambdas.map fun e => { e with locals :=
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst }
+
 /-- The functions that lift the lambdas of the bodies of the lambdas `lams` of the constraints,
 which constants of the query name: the calls of the equations of these constants. They capture the
 variables of the input, which `L` matches with those of the query, and the parameters of the
 lambdas. -/
 def queryLifted (R : InputRead) (r : TermSteps) (L : Link) (lams : List (Id × List Param × Expr)) :
     List Lifted :=
+  let eqs := lamEqs r
   let given := R.vars.filterMap fun (x, T) => (L.ρ.lookup x).map fun y => (y, x, T)
   lams.foldl (init := []) fun acc (y, ps, b) =>
-    match r.lambdas.find? fun e => (sigOf e).params.head?.any (·.1 == y) with
+    match eqs.find? fun e => (sigOf e).params.head?.any (·.1 == y) with
     | some e =>
       let vars := ((sigOf e).params.tail.map Prod.fst).zip
         ((param_ids ps).zip (erase_all (param_types ps))) ++ given

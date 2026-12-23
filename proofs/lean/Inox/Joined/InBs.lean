@@ -113,8 +113,8 @@ theorem plowOk_inBs : plowOk R r (L.withInBs bs) = plowOk R r L := by
   unfold plowOk
   simp only [plowR_inBs]
 
-theorem branchesOk_inBs (F A M Q p σ) (cs : List Constructor) :
-    ∀ e, branchesOk F A M (L.withInBs bs) Q p σ cs e = branchesOk F A M L Q p σ cs e := by
+theorem branchesOk_inBs (F A M Q p i σ) (cs : List Constructor) :
+    ∀ e, branchesOk F A M (L.withInBs bs) Q p i σ cs e = branchesOk F A M L Q p i σ cs e := by
   induction cs with
   | nil => intro; rfl
   | cons c cs ih => intro e; cases c; simp only [branchesOk, ih]; rfl
@@ -145,6 +145,11 @@ end
 
 theorem argC_inBs : (L.withInBs bs).argC R = L.argC R := by
   funext T; simp only [Link.argC, argN_inBs]
+
+theorem refsOf_inBs : (L.withInBs bs).refsOf R = L.refsOf R := by
+  have h : (L.withInBs bs).refPar R = L.refPar R := by
+    funext T; simp only [Link.refPar, argC_inBs]; rfl
+  unfold Link.refsOf; simp only [h]; rfl
 
 theorem appCheckL_inBs : appCheckL R r (L.withInBs bs) = appCheckL R r L := by
   funext x g

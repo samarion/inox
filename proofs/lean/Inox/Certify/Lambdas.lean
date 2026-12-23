@@ -104,13 +104,6 @@ def lamCode? (D : List Data) (Γ : List (Id × Ty)) (e : Equation) : Option LamC
   | (c, C) :: _ => some (lamCodeOf D Γ e c C)
   | [] => none
 
-/-- The equations of the applications of the lambdas of the certificate, whose bodies read the
-variables of the query as variables, and not as calls of functions of no parameters
-(`globalsOf`). -/
-def lamEqs (r : TermSteps) : List Equation :=
-  r.lambdas.map fun e => { e with locals :=
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst }
-
 /-- The variable of the query that is the code of the lambda of `q`. -/
 def LamCode.codeVar (q : LamCode) : Id := (((sigOf q.eq).params.map Prod.fst).head?).getD ""
 
@@ -170,23 +163,80 @@ def srcFun (R : InputRead) (f : Id) : Option (List Id × Expr) :=
   | .Ok (.FunDef _ [] ps _ _ b) => some (ps, b)
   | _ => none
 
+/-- The expression of the input that the expression `e` of the query may be the lowering of: its
+variables are those that the link matches with those of `e`, and the functions that it calls are
+those that the link lowers to the functions that `e` calls, where `pre`, `ctx` and `S` are those of
+the link and `fs` the functions of the input. It is only a candidate, which `capExprB` checks. -/
+def unlink (pre : Id → Option Id) (ctx : Id → Option (Expr × LK)) (S : LSig) (fs : List FunDef) :
+    Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e =>
+    let re := unlink pre ctx S fs n
+    let var (y : Id) : Expr := .Variable ((pre y).getD y)
+    match e with
+    | .Variable y => var y
+    | .BVUnsignedToSigned (.Variable y) => match (pre y).bind ctx with
+      | some (.BVUnsignedToSigned _, _) | some (_, .sbv _) => var y
+      | _ => .BVUnsignedToSigned (var y)
+    | .Tuple es => .Tuple (es.map re)
+    | .TupleSelect a i => .TupleSelect (re a) i
+    | .Plus a b => .Plus (re a) (re b)
+    | .Minus a b => .Minus (re a) (re b)
+    | .Times a b => .Times (re a) (re b)
+    | .UMinus a => .UMinus (re a)
+    | .LessThan a b => .LessThan (re a) (re b)
+    | .GreaterThan a b => .GreaterThan (re a) (re b)
+    | .LessEquals a b => .LessEquals (re a) (re b)
+    | .GreaterEquals a b => .GreaterEquals (re a) (re b)
+    | .Equals a b => .Equals (re a) (re b)
+    | .Not a => .Not (re a)
+    | .And es => .And (es.map re)
+    | .Or es => .Or (es.map re)
+    | .IfExpr c a b => .IfExpr (re c) (re a) (re b)
+    | .FunctionInvocation g _ es =>
+      match fs.find? fun | .FunDef f _ _ _ _ _ => (S.funs f).any (·.1 == g) with
+      | some (.FunDef f _ _ _ _ _) => .FunctionInvocation f [] (es.map re)
+      | none => e
+    | e => e
+
+/-- The term `u` of the type `T` is that of an expression of the query to which an expression of the
+input is lowered at the kind `k` that always has a value (`classOf`), as a variable that the link
+matches with one of the input, or a tuple of such variables. -/
+def capExprB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (k : LK) (T : Ty) (u : SmtTerm) : Bool :=
+  let e' := Inox.Bridge.backG ((D.filter (·.tuple)).map fun d => nm d.name) {} [] u
+  let e := unlink L.pre (L.ctx R) (L.sig R) R.funs 1000 e'
+  decide (tr D S Γ e' = u) &&
+    (match infer D S Γ e' with
+      | some k' => tyBeq k'.ty T
+      | none => false) &&
+    (classOf (srcFun R) 1000 (((fvE e).eraseDups.filterMap fun x =>
+      (L.ctx R x).map fun a => (x, ValClass.ofKind a.2))) e).isSome &&
+    lowersCheck (L.sig R) 1000 (L.ctx R) e e' k
+
 /-- The context of the variables of `xs`, of the given kinds. -/
 def varsCtx (xs : List (Id × LK)) : Id → Option (Expr × LK) := fun z =>
   (xs.lookup z).map fun k => (.Variable z, k)
 
+/-- The constructors of the input at the type arguments of the instances that `L` matches with
+constructors of Logos. -/
+def ctorInsts (R : InputRead) (L : Link) : List (Id × List Ty) :=
+  L.κ.map fun ((c, i), _) => (c, L.instTargs R i)
+
 /-- Whether the term `u`, of the type `T`, has the value of a value of the input of the kind `k`, to
-the depth `n`: a code (`capCodeB`), a term of a type whose values are all lowerings of values of the
-kind, a constant that `Δ` defines as such a term, the call of a function that lifts a lambda of the body
-of a function, at values that the lambda captures, or the call of a function of the input that
-always gives a value (`classOf`), whose arguments have values of the kinds of its parameters. -/
+the depth `n`: an expression of the input that always has a value (`capExprB`), a code (`capCodeB`),
+a term of a type whose values are all lowerings of values of the kind, a constant that `Δ` defines
+as such a term, the call of a function that lifts a lambda of the body of a function, at values that
+the lambda captures, or the call of a function of the input that always gives a value (`classOf`),
+whose arguments have values of the kinds of its parameters. -/
 def capTermB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (Δ : List (SmtTerm × SmtTerm)) : Nat → LK → Ty → SmtTerm → Bool
   | 0, _, _, _ => false
   | n + 1, k, T, u =>
-    (match k with
+    capExprB R L D S Γ k T u || (match k with
     | .code g => (T matches .IntegerType) && capCodeB R L D Γ g u
     | k => capValB D Γ T u &&
-      lamArgsB D (L.sig R).ctors (L.sig R).kinds (L.κ.map Prod.fst) [k] [T]) ||
+      lamArgsB D (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) [k] [T]) ||
     (Δ.any fun d => decide (d.1 = u) && valueSortB d.2 && capTermB R L D S Γ Δ n k T d.2) ||
     (S.any fun s => !s.prop && tyBeq s.ret T &&
       decide (u = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs u)) &&
@@ -201,7 +251,7 @@ def capTermB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : Lis
     S.any fun s => !s.prop && tyBeq s.ret T &&
       decide (u = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs u)) &&
       decide ((s.params.map Prod.fst).Nodup) &&
-      R.funs.any fun | .FunDef f _ _ _ _ _ => match (L.sig R).funs f with
+      R.funs.any fun | .FunDef f _ _ _ _ _ => match (L.sig R).funs f none with
         | some (g, ks, _) => g == s.name && decide (ks.length = s.params.length) &&
           decide ((smtArgs u).length = s.params.length) &&
           (classOf (srcFun R) 1000 ((s.params.map Prod.fst).zip (ks.map ValClass.ofKind))
@@ -268,7 +318,7 @@ def lamFailOkB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) : Bool 
   | (c, _) :: xs => match lamInfo L c with
     | some (true, ps, b, h) => match (L.sig R).apps h with
       | some (ks, _) => appReflB R L h &&
-        lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (L.κ.map Prod.fst) ks
+        lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks
           (xs.map Prod.snd) &&
         decide (ps.length = xs.length) &&
         (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R) [] ps b)).any fun b =>
@@ -573,6 +623,48 @@ theorem defines_srcFun (R : InputRead) : Defines noGraph R.program (srcFun R) :=
   · next f0 ps' Ts U b' hl => cases h; exact ⟨rfl, f0, Ts, U, hl⟩
   · cases h
 
+/-- A term that `capExprB` accepts has the value of an expression of the input. -/
+theorem capExpr_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
+    {G : Graph} {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
+    (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
+    (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
+      .Ok bs)
+    (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
+    (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
+    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (.Env [] bs) M) {k : LK} {T : Ty} {u : SmtTerm}
+    (h : capExprB R L (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) k T u = true) :
+    ∃ v w, HasV (dataOf r) v T ∧ __smtx_model_eval M u = trV (dataOf r) v ∧
+      Has (L.sig R).kinds (CodeTy O R L) k w ∧
+      VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k w v
+        (linkCT O (linkCd O R.program) R L) := by
+  unfold capExprB at h
+  extract_lets e' e at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨hu, hT⟩, hval⟩, hlow⟩ := h
+  split at hT
+  swap
+  · cases hT
+  next k' hk' =>
+  cases tyBeq_eq _ _ hT
+  obtain ⟨bsI, B0, hE⟩ := hL.env bs hbs
+  obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp hval
+  -- the variables of the input have values of the classes of their kinds
+  obtain ⟨m, w, hwv, -⟩ := classOf_val hO (defines_srcFun R) hc (env := .Env [] bsI) (by
+    intro x d hx
+    obtain ⟨y, -, hy⟩ := List.mem_filterMap.mp (Inox.Lowered.mem_of_lookup hx)
+    obtain ⟨⟨a, k0⟩, hctx, he⟩ := Option.map_eq_some_iff.mp hy
+    cases he
+    obtain ⟨w, h1, h2, -⟩ := hE _ _ _ hctx
+    exact ⟨w, h1, ValClass.is_ofKind h2⟩)
+  obtain ⟨hHas, v, hVK, B, hB⟩ := hL.sim.low ((lowers_sound _ _).1 _ _ _ _ hlow) hE rfl m w hwv
+  obtain ⟨hvT, hve⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP B)
+    (infer_sound (dataOk_of_check hD) (foData_of_check hD) _ _ _ _ hk') _ v hEnv (hB B le_rfl)
+  exact ⟨v, w, hvT, hu ▸ hve M hw (hcalls B) hV, hHas, hVK⟩
+
 /-- **The call of a function that lifts a lambda of the body of a function has the value of the
 code of the function value of the lambda** (`letsFn`), in the values `wf` of the variables that it
 captures, where the terms of its arguments have the values `f` that these are lowered to. -/
@@ -653,7 +745,8 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
   | n + 1, k, T, u, h0 => by
     unfold capTermB at h0
     simp only [Bool.or_eq_true (_ || _), Bool.or_eq_true] at h0
-    rcases h0 with ((h | h) | h) | h
+    rcases h0 with (((h | h) | h) | h) | h
+    · exact capExpr_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV h
     · split at h
       · next g =>
         simp only [Bool.and_eq_true] at h
@@ -1079,18 +1172,20 @@ def lamTab (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=
 
 theorem capData_congr {L L' : Link} {R R' : InputRead}
     (h1 : ∀ s, L'.dataKind R' s = L.dataKind R s)
-    (h3 : ∀ s, L'.instTargs R' s = L.instTargs R s) (T : Ty) :
+    (h2 : ∀ s θ, L'.nm s θ = L.nm s θ)
+    (h3 : ∀ i s Us, L'.instIs R' i s Us = L.instIs R i s Us) (T : Ty) :
     L'.capData R' T = L.capData R T := by
   cases T with
-  | RefinementType x B p => simp only [Link.capData]; exact capData_congr h1 h3 B
-  | ADTType s Us => simp only [Link.capData, h1, h3]
+  | RefinementType x B p => simp only [Link.capData]; exact capData_congr h1 h2 h3 B
+  | ADTType s Us => simp only [Link.capData, h1, h2, h3]
   | _ => rfl
 
 theorem lamOkB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamOkB R (L.withInBs bs) = lamOkB R L := by
   funext D S Γ e
   have h : (L.withInBs bs).capData R = L.capData R := funext fun T =>
-    capData_congr (L := L) (L' := L.withInBs bs) (R := R) (R' := R) (fun _ => rfl) (fun _ => rfl) T
+    capData_congr (L := L) (L' := L.withInBs bs) (R := R) (R' := R)
+      (fun _ => rfl) (fun _ _ => rfl) (fun _ _ _ => rfl) T
   simp only [lamOkB, lamLowB, Link.capOk, h, sig_inBs]
   rfl
 
@@ -1098,7 +1193,8 @@ theorem capCodeB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     capCodeB R (L.withInBs bs) = capCodeB R L := by
   funext D Γ g u
   have h : (L.withInBs bs).capData R = L.capData R := funext fun T =>
-    capData_congr (L := L) (L' := L.withInBs bs) (R := R) (R' := R) (fun _ => rfl) (fun _ => rfl) T
+    capData_congr (L := L) (L' := L.withInBs bs) (R := R) (R' := R)
+      (fun _ => rfl) (fun _ _ => rfl) (fun _ _ _ => rfl) T
   simp only [capCodeB, Link.capOk, h]
   rfl
 
@@ -1107,8 +1203,24 @@ theorem capCodeB_interps (R : InputRead) (is : List Interpretation) (L : Link) :
   funext D Γ g u
   have h : L.capData { R with interps := is } = L.capData R := funext fun T =>
     capData_congr (L := L) (L' := L) (R := R) (R' := { R with interps := is }) (fun _ => rfl)
-      (fun _ => rfl) T
+      (fun _ _ => rfl) (fun _ _ _ => rfl) T
   simp only [capCodeB, Link.capOk, h]
+  rfl
+
+theorem capExprB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
+    capExprB R (L.withInBs bs) = capExprB R L := by
+  have h : (L.withInBs bs).ctx R = L.ctx R := rfl
+  funext D S Γ k T u
+  unfold capExprB
+  rw [sig_inBs, h]
+  rfl
+
+theorem capExprB_interps (R : InputRead) (is : List Interpretation) (L : Link) :
+    capExprB { R with interps := is } L = capExprB R L := by
+  have h : L.ctx { R with interps := is } = L.ctx R := rfl
+  funext D S Γ k T u
+  unfold capExprB
+  rw [sig_interps, h]
   rfl
 
 theorem capTermB_inBs (R : InputRead) (L : Link) (bs : List Binding) (D : List Data)
@@ -1116,7 +1228,7 @@ theorem capTermB_inBs (R : InputRead) (L : Link) (bs : List Binding) (D : List D
     capTermB R (L.withInBs bs) D S Γ Δ n k T u = capTermB R L D S Γ Δ n k T u
   | 0, _, _, _ => rfl
   | n + 1, k, T, u => by
-    simp only [capTermB, sig_inBs, capCodeB_inBs, capTermB_inBs R L bs D S Γ Δ n]
+    simp only [capTermB, sig_inBs, capExprB_inBs, capCodeB_inBs, capTermB_inBs R L bs D S Γ Δ n]
     rfl
 
 theorem capTermB_interps (R : InputRead) (is : List Interpretation) (L : Link) (D : List Data)
@@ -1124,7 +1236,7 @@ theorem capTermB_interps (R : InputRead) (is : List Interpretation) (L : Link) (
     capTermB { R with interps := is } L D S Γ Δ n k T u = capTermB R L D S Γ Δ n k T u
   | 0, _, _, _ => rfl
   | n + 1, k, T, u => by
-    simp only [capTermB, sig_interps, capCodeB_interps, capTermB_interps R is L D S Γ Δ n]
+    simp only [capTermB, sig_interps, capExprB_interps, capCodeB_interps, capTermB_interps R is L D S Γ Δ n]
     rfl
 
 theorem liftOkB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
@@ -1144,7 +1256,8 @@ theorem lamTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
   have h1 : ∀ L', lamOkB { R with interps := is } L' = lamOkB R L' := fun L' => by
     funext D S Γ e
     have h : L'.capData { R with interps := is } = L'.capData R := funext fun T =>
-      capData_congr (L := L') (L' := L') (R := R) (R' := { R with interps := is }) (fun _ => rfl) (fun _ => rfl) T
+      capData_congr (L := L') (L' := L') (R := R) (R' := { R with interps := is })
+        (fun _ => rfl) (fun _ _ => rfl) (fun _ _ _ => rfl) T
     simp only [lamOkB, lamLowB, Link.capOk, h, sig_interps, simpBodies_interps]
     rfl
   have h2 : ∀ L', lamFailOkB { R with interps := is } r L' = lamFailOkB R r L' := fun L' => by

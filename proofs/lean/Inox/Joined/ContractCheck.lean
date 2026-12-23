@@ -111,36 +111,36 @@ variable {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
 
 mutual
 theorem envCheck_sound : ∀ {T : Ty} {Γ : List (Id × Ty)},
-    envCheck (pCs P) (pSs P) GT Γ T = true → EnvTyOk P GT Γ T
+    envCheck (pCs P) (pSs P) GT Γ T = true → PredEnvOk P GT Γ T
   | .RefinementType _ B _, Γ, h => by
     simp only [envCheck, Bool.and_eq_true] at h
-    simp only [EnvTyOk]
+    simp only [PredEnvOk]
     exact ⟨envCheck_sound h.1.1, predCheck_sound h.1.2, h.2⟩
   | .TupleType Ts, Γ, h => by
-    simp only [envCheck] at h; simp only [EnvTyOk]; exact envChecks_sound h
+    simp only [envCheck] at h; simp only [PredEnvOk]; exact envChecks_sound h
   | .SigmaType ps U, Γ, h => by
     simp only [envCheck, Bool.and_eq_true] at h
-    simp only [EnvTyOk]
+    simp only [PredEnvOk]
     exact ⟨envCheckP_sound h.1, envCheck_sound h.2⟩
   | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h
   | .RealType, _, h | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h
   | .RoundingModeType, _, h | .TypeParameter _, _, h | .SetType _, _, h | .BagType _, _, h
   | .MapType _ _, _, h | .ADTType _ _, _, h | .PropType, _, h | .FunctionType _ _, _, h
   | .PiType _ _, _, h => by
-    simp only [envCheck] at h; simp only [EnvTyOk]; exact isErased_eq h
+    simp only [envCheck] at h; simp only [PredEnvOk]; exact isErased_eq h
 theorem envChecks_sound : ∀ {Ts : List Ty} {Γ : List (Id × Ty)},
-    envChecks (pCs P) (pSs P) GT Γ Ts = true → EnvTyOks P GT Γ Ts
-  | [], _, _ => by simp only [EnvTyOks]
+    envChecks (pCs P) (pSs P) GT Γ Ts = true → PredEnvOks P GT Γ Ts
+  | [], _, _ => by simp only [PredEnvOks]
   | T :: Ts, _, h => by
     simp only [envChecks, Bool.and_eq_true] at h
-    simp only [EnvTyOks]
+    simp only [PredEnvOks]
     exact ⟨envCheck_sound h.1, envChecks_sound h.2⟩
 theorem envCheckP_sound : ∀ {ps : List Param} {Γ : List (Id × Ty)},
-    envCheckP (pCs P) (pSs P) GT Γ ps = true → EnvTyOkP P GT Γ ps
-  | [], _, _ => by simp only [EnvTyOkP]
+    envCheckP (pCs P) (pSs P) GT Γ ps = true → PredEnvOkP P GT Γ ps
+  | [], _, _ => by simp only [PredEnvOkP]
   | .Param _ T :: ps, _, h => by
     simp only [envCheckP, Bool.and_eq_true] at h
-    simp only [EnvTyOkP]
+    simp only [PredEnvOkP]
     exact ⟨envCheck_sound h.1.1, h.1.2, envCheckP_sound h.2⟩
 end
 

@@ -100,7 +100,7 @@ def predCheck (Γ : List (Id × Ty)) (p : Expr) : Bool :=
   | _ => false
 
 mutual
-/-- The check of `EnvTyOk`. -/
+/-- The check of `PredEnvOk`. -/
 def envCheck (Γ : List (Id × Ty)) : Ty → Bool
   | .RefinementType x B p => envCheck Γ B && predCheck cs ss GT ((x, B) :: Γ) p &&
     tcvTy ss (tcvSorts cs ss) (erase B)
@@ -158,6 +158,26 @@ its function types are of types whose values their typings tell. With `opn`, the
 compare functions, so that values of one class are of one class with the answers of `openAns`
 too. -/
 def ctOk (total opn : Bool) (T : Ty) : Bool := ctCheck cs ss GT total true opn true true [] T
+end
+
+mutual
+/-- The predicates of the refinements anywhere in a type. -/
+def tyPreds : Ty → List Expr
+  | .RefinementType _ B p => p :: tyPreds B
+  | .TupleType Ts | .ADTType _ Ts => tysPreds Ts
+  | .FunctionType As U => tysPreds As ++ tyPreds U
+  | .PiType ps U | .SigmaType ps U => paramsPreds ps ++ tyPreds U
+  | .SetType T | .BagType T => tyPreds T
+  | .MapType K V => tyPreds K ++ tyPreds V
+  | _ => []
+/-- `tyPreds` of each type. -/
+def tysPreds : List Ty → List Expr
+  | [] => []
+  | T :: Ts => tyPreds T ++ tysPreds Ts
+/-- `tyPreds` of the type of each parameter. -/
+def paramsPreds : List Param → List Expr
+  | [] => []
+  | .Param _ T :: ps => tyPreds T ++ paramsPreds ps
 end
 
 end Inox.Joined

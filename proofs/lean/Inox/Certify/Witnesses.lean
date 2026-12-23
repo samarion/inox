@@ -53,7 +53,8 @@ theorem lamRefB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamRefB R (L.withInBs bs) = lamRefB R L := by
   funext c
   have h : (L.withInBs bs).capData R = L.capData R := funext fun T =>
-    capData_congr (L := L) (L' := L.withInBs bs) (R := R) (R' := R) (fun _ => rfl) (fun _ => rfl) T
+    capData_congr (L := L) (L' := L.withInBs bs) (R := R) (R' := R) (fun _ => rfl) (fun _ _ => rfl)
+      (fun _ _ _ => rfl) T
   simp only [lamRefB, Link.capOk, h]
   rfl
 
@@ -356,7 +357,7 @@ theorem lamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermStep
     funext c
     have h : L'.capData { R with interps := is } = L'.capData R := funext fun T =>
       capData_congr (L := L') (L' := L') (R := R) (R' := { R with interps := is }) (fun _ => rfl)
-        (fun _ => rfl) T
+        (fun _ _ => rfl) (fun _ _ _ => rfl) T
     simp only [lamRefB, Link.capOk, h]
     rfl
   simp only [lamRefs, h1, withRefs_interps]

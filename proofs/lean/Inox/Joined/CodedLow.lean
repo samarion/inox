@@ -228,17 +228,17 @@ theorem low_tuple {xs : List Value} {a : Value} (h : VK K C k (.TupleV xs) a CT)
 /-- Data is lowered to data of the lowerings of its fields. -/
 theorem low_adt {c : Id} {t : List Ty} {xs : List Value} {a : Value}
     (h : VK K C k (.ADTV c t xs) a CT) :
-    ∃ c' t' ks as, a = .ADTV c' t' as ∧ K c = some c' ∧ VKs K C ks xs as CT := by
+    ∃ c' t' ks as, a = .ADTV c' t' as ∧ (∃ θ, K c θ = some c') ∧ VKs K C ks xs as CT := by
   have data : ∀ {s}, VK K C (.data s) (.ADTV c t xs) a CT →
-      ∃ c' t' ks as, a = .ADTV c' t' as ∧ K c = some c' ∧ VKs K C ks xs as CT := fun h => by
-    obtain ⟨_, _, _, _, _, rfl, hc, -, hs⟩ := vk_adt_iff.mp h
-    exact ⟨_, _, _, _, rfl, hc, hs⟩
+      ∃ c' t' ks as, a = .ADTV c' t' as ∧ (∃ θ, K c θ = some c') ∧ VKs K C ks xs as CT := fun h => by
+    cases vk_data.mp h with
+    | mk hc hk hs => exact ⟨_, _, _, _, rfl, ⟨_, hc⟩, vks_rels.mpr hs⟩
   cases k with
   | any =>
     simp only [VK] at h
     cases h with
     | prim h => simp [IsPrim] at h
-    | adt hc hs => exact ⟨_, _, _, _, rfl, hc, anyRs_vks hs⟩
+    | adt hc hs => exact ⟨_, _, _, _, rfl, ⟨_, hc⟩, anyRs_vks hs⟩
     | @kind k _ _ hk h =>
       have h := vk_iff_vkw.mpr h
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
@@ -501,7 +501,7 @@ theorem eq_of_relTs : ∀ {Ts : List Ty} {xs ys : List Value},
 
 /-- Values of a first-order type that are lowered to values of one normal form, at any kinds and with
 any codes, are of one normal form. -/
-theorem low_canonD (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {T : Ty} (hT : FoTy P T)
+theorem low_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {T : Ty} (hT : FoTy P T)
     (hE : erase T = T) {k k' : LK} {u v a b : Value} (tu : TCV O P T u) (tv : TCV O P T v)
     (hu : VK K C k u a CT) (hv : VK K C' k' v b CT') (hc : canonD a = canonD b) :
     canonD u = canonD v := by
@@ -534,11 +534,11 @@ theorem low_canonD (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) 
     case ADTType s tps =>
       obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt tu
       obtain ⟨d, ys, Fs', rfl, hF', ty⟩ := tcv_adt tv
-      obtain ⟨c', _, ks, as, rfl, hc1, h1⟩ := low_adt hu
-      obtain ⟨d', _, ks', bs, rfl, hd1, h2⟩ := low_adt hv
+      obtain ⟨c', _, ks, as, rfl, ⟨_, hc1⟩, h1⟩ := low_adt hu
+      obtain ⟨d', _, ks', bs, rfl, ⟨_, hd1⟩, h2⟩ := low_adt hv
       simp only [canonD, Value.ADTV.injEq] at hc
       obtain ⟨rfl, -, hc⟩ := hc
-      cases hK _ _ _ hc1 hd1
+      cases hK _ _ _ _ _ hc1 hd1
       cases hF.symm.trans hF'
       simp only [Value.ADTV.sizeOf_spec] at hs
       simp only [canonD, Value.ADTV.injEq, true_and]
@@ -607,7 +607,7 @@ theorem SameTy.step {T : Ty} (h : SameTy P T) : SameStep P (SameTy P) T := by
 
 /-- Values of a type of `SameTy` that are lowered to values of one normal form, at any kinds and with
 any codes, are the same. -/
-theorem low_eq (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {T : Ty} (hT : SameTy P T)
+theorem low_eq (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {T : Ty} (hT : SameTy P T)
     {k k' : LK} {u v a b : Value} (tu : TCV O P T u) (tv : TCV O P T v)
     (hu : VK K C k u a CT) (hv : VK K C' k' v b CT') (hc : canonD a = canonD b) : u = v := by
   suffices H : ∀ n {T : Ty} {k : LK} {u v a b : Value}, sizeOf u < n → TCV O P T u →
@@ -639,11 +639,11 @@ theorem low_eq (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {T :
     case ADTType s tps =>
       obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt tu
       obtain ⟨d, ys, Fs', rfl, hF', ty⟩ := tcv_adt tv
-      obtain ⟨c', _, ks, as, rfl, hc1, h1⟩ := low_adt hu
-      obtain ⟨d', _, ks', bs, rfl, hd1, h2⟩ := low_adt hv
+      obtain ⟨c', _, ks, as, rfl, ⟨_, hc1⟩, h1⟩ := low_adt hu
+      obtain ⟨d', _, ks', bs, rfl, ⟨_, hd1⟩, h2⟩ := low_adt hv
       simp only [canonD, Value.ADTV.injEq] at hc
       obtain ⟨rfl, -, hc⟩ := hc
-      cases hK _ _ _ hc1 hd1
+      cases hK _ _ _ _ _ hc1 hd1
       cases hF.symm.trans hF'
       simp only [Value.ADTV.sizeOf_spec] at hs
       rw [eq_of_relTs (vks_match @ih (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) tx h1
@@ -668,7 +668,7 @@ inductive Coded (O : Oracle) (P : Program) (cd : Ty → Value → Int) (K : CMap
       (h : CodeOf O P cd (.FunctionType Ts U) v j) : Coded O P cd K CT (.FunctionType Ts U) v v'
   | tuple {Ts : List Ty} {xs ys : List Value} {v' : Value} (ht : TupleOf v' ys)
       (h : CodedL O P cd K CT Ts xs ys) : Coded O P cd K CT (.TupleType Ts) (.TupleV xs) v'
-  | adt {s c c' : Id} {tps t t' Fs : List Ty} {xs ys : List Value} (hc : K c = some c')
+  | adt {s c c' : Id} {tps t t' θ Fs : List Ty} {xs ys : List Value} (hc : K c θ = some c')
       (hs : sortEq (pSs P) s = false) (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
       (h : CodedL O P cd K CT (erase_all Fs) xs ys) :
       Coded O P cd K CT (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)
@@ -752,7 +752,7 @@ lowered to their codes at any type. The integers of the second one stand for its
 the types of their places; one of them may do so as the code of no function value of its type, for
 the default one. The kinds that the values are lowered at don't matter. -/
 theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {CT CT' : DCodes} {T : Ty} {k : LK}
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT CT' : DCodes} {T : Ty} {k : LK}
     {u v a b : Value} (hE : erase T = T) (tu : TCV O P T u) (tv : TCV O P T v)
     (hu : VK K (codesT O P cd) k u a CT) (hv : Coded O P cd K CT' T v b) (hc : canonD a = canonD b) :
     CSame O P T u v ∨ DfltIn O P cd T v b := by
@@ -793,10 +793,10 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
     | adt hcv hse hF h =>
       obtain ⟨c, xs, Fs1, rfl, hF1, tx⟩ := tcv_adt tu
       obtain ⟨_, _, Fs2, e, hF2, ty⟩ := tcv_adt tv; cases e
-      obtain ⟨c', _, ks, as, rfl, hcu, h1⟩ := low_adt hu
+      obtain ⟨c', _, ks, as, rfl, ⟨_, hcu⟩, h1⟩ := low_adt hu
       simp only [canonD, Value.ADTV.injEq] at hc
       obtain ⟨rfl, -, hc⟩ := hc
-      cases hK _ _ _ hcu hcv
+      cases hK _ _ _ _ _ hcu hcv
       cases hF.symm.trans hF1
       cases hF.symm.trans hF2
       simp only [Value.ADTV.sizeOf_spec] at hs
