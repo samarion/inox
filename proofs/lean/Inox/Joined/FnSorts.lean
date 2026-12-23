@@ -379,22 +379,23 @@ theorem fnSorts_fields {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C
       List.Forall₂ (fun p w => match p with
         | .Param f T0 => Has (L.sig R).kinds Cd (L.fieldKind R i
             (.Param f (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0))) w ∧
-          ∀ (O : Oracle) (cd : Ty → Value → Int) (T' : Ty), erase T' = erase (dsubst (fun x => (tparams.zip Us).lookup x) T0) →
-            DF (L.sig R).cmap (linkCT O cd R L) (L.fieldKind R i
+          ∀ (cd : Ty → Value → Int) (CT : DCodes), L.Takes R cd CT → ∀ T' : Ty,
+            erase T' = erase (dsubst (fun x => (tparams.zip Us).lookup x) T0) →
+            DF (L.sig R).cmap CT (L.fieldKind R i
               (.Param f (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0))) w
               (lowerT R.ctors R.sorts cd (L.sig R).ctors T' w)) fs vs →
       Has (L.sig R).kinds Cd (.tuple ((Inox.Simplified.substParams (tparams.zip (erase_all Us)) fs).map
         (L.fieldKind R i))) (.TupleV vs) ∧
-      ∀ O : Oracle, DFs (L.sig R).cmap (linkCT O cd R L)
+      ∀ CT : DCodes, L.Takes R cd CT → DFs (L.sig R).cmap CT
         ((Inox.Simplified.substParams (tparams.zip (erase_all Us)) fs).map (L.fieldKind R i)) vs
         (lowerTs R.ctors R.sorts cd (L.sig R).ctors
           ((param_types fs).map (esubst fun x => (tparams.zip Us').lookup x)) vs)
-  | [], [], _ => ⟨by simpa [Inox.Simplified.substParams] using Has.tupleNil, fun _ => by
+  | [], [], _ => ⟨by simpa [Inox.Simplified.substParams] using Has.tupleNil, fun _ _ => by
       simp only [Inox.Simplified.substParams, param_types, List.map_nil, lowerTs]; exact .nil⟩
   | .Param f T0 :: fs, w :: vs, .cons h hs => by
     obtain ⟨h1, h2⟩ := fnSorts_fields hU hs
     simp only [Inox.Simplified.substParams, List.map_cons, param_types, lowerTs]
-    refine ⟨.tupleCons h.1 h1, fun O => .cons (h.2 O _ _ ?_) (h2 O)⟩
+    refine ⟨.tupleCons h.1 h1, fun CT hCT => .cons (h.2 _ CT hCT _ ?_) (h2 CT hCT)⟩
     rw [erase_fnField, hU, erase_fnFieldTy, erase_arrowAt_dsubst]
 
 theorem forall₂_both_mem {α β : Type _} {P : α → β → Prop} : ∀ {xs : List α} {ys : List β},
@@ -421,8 +422,8 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Vals} {F : List Id}
     ∀ (n : Nat) {v : Value}, sizeOf v < n → ∀ {i s : Id} {T : Ty} {Us : List Ty}, i ∈ F →
       baseTy T = .ADTType s Us → L.instIs R i s Us = true → Q T v →
       Has (L.sig R).kinds Cd (.data i) v ∧
-        ∀ (O : Oracle) (cd : Ty → Value → Int) (T' : Ty), erase T' = erase T →
-          DF (L.sig R).cmap (linkCT O cd R L) (.data i) v
+        ∀ (cd : Ty → Value → Int) (CT : DCodes), L.Takes R cd CT → ∀ T' : Ty, erase T' = erase T →
+          DF (L.sig R).cmap CT (.data i) v
             (lowerT R.ctors R.sorts cd (L.sig R).ctors T' v)
   | 0, _, hn, _, _, _, _, _, _, _, _ => absurd hn (Nat.not_lt_zero _)
   | n + 1, v, hn, i, s, T, Us, hi, hT, hin, hv => by
@@ -456,8 +457,9 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Vals} {F : List Id}
     have key := (forall₂_both_mem hfs).imp (S := fun p w => match p with
         | .Param f T0 => Has (L.sig R).kinds Cd (L.fieldKind R i
             (.Param f (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0))) w ∧
-          ∀ (O : Oracle) (cd : Ty → Value → Int) (T' : Ty), erase T' = erase (dsubst (fun x => (tparams.zip Us).lookup x) T0) →
-            DF (L.sig R).cmap (linkCT O cd R L) (L.fieldKind R i
+          ∀ (cd : Ty → Value → Int) (CT : DCodes), L.Takes R cd CT → ∀ T' : Ty,
+            erase T' = erase (dsubst (fun x => (tparams.zip Us).lookup x) T0) →
+            DF (L.sig R).cmap CT (L.fieldKind R i
               (.Param f (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0))) w
               (lowerT R.ctors R.sorts cd (L.sig R).ctors T' w)) fun p w hw => by
       obtain ⟨f, T0⟩ := p
@@ -475,7 +477,7 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Vals} {F : List Id}
         have hS' := List.all_eq_true.mpr hS
         rw [fieldKind_nfn L R hri (notRich_plain hS' hp) (nfn_of_plainField hp), fieldKindOf]
         have hh := hw.plain hp
-        exact ⟨hh.1, fun _ _ _ _ => .noClo (has_noClo (dataSorts_kinds_noClo hS) hh.2
+        exact ⟨hh.1, fun _ _ _ _ _ => .noClo (has_noClo (dataSorts_kinds_noClo hS) hh.2
           (noCloK_plainField (A := L.ins R) (fun s hs =>
             (plainSort_spec (hS s hs)).choose_spec.choose_spec.choose_spec.2.2.1) hp))⟩
       · -- a field of function values
@@ -490,7 +492,7 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Vals} {F : List Id}
             refine ⟨_, (lookup_ctor_mem hc).1, ?_⟩
             simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, List.mem_filterMap, hif]
             exact ⟨_, substParams_mem hm, by simp [hfk]⟩
-          refine ⟨.code (hw.leaf harr hok g hg hgT), fun O cd T' hT' => .code fun ps b env j hv' hj => ?_⟩
+          refine ⟨.code (hw.leaf harr hok g hg hgT), fun cd CT hCT T' hT' => .code fun ps b env j hv' hj => ?_⟩
           subst hv'
           have harr' : isFnTy T' = true := by
             rw [← isFnTy_erase_eq, hT', ← erase_arrowAt_dsubst, isFnTy_erase_eq]; exact harr
@@ -498,7 +500,7 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Vals} {F : List Id}
             (K := (L.sig R).ctors) ps b env harr'
           rw [hl] at hj
           cases hj
-          refine linkCT_ct ?_ _
+          refine hCT _ _ _ ?_
           rw [he, hT', ← erase_arrowAt_dsubst]
           simp [Link.dTy, hgT, erase_fnFieldTy]
         | _ => simp at hk
@@ -529,7 +531,7 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Vals} {F : List Id}
         · rw [ht] at h; cases h
         · rw [ha] at h; cases h
         · exact Inox.Lowered.tyEq_eq _ _ _ h
-    refine ⟨.data hkc (fnSorts_fields (cd := fun _ _ => 0) (Us' := Us) rfl key).1 hcd, fun O cd T' hT' => ?_⟩
+    refine ⟨.data hkc (fnSorts_fields (cd := fun _ _ => 0) (Us' := Us) rfl key).1 hcd, fun cd CT hCT T' hT' => ?_⟩
     rw [erase_baseTy T, hT, erase_adt] at hT'
     obtain ⟨Us2, hb, hU2⟩ := baseTy_of_erase_adt hT'
     have hct : ctorTys R.ctors R.sorts (L.srt i) Us2 c =
@@ -540,7 +542,7 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Vals} {F : List Id}
     rw [lowerT_baseTy, hb]
     simp only [lowerT, hct]
     exact .data (ks := (Inox.Simplified.substParams (tparams.zip (erase_all Us)) fs).map
-      (L.fieldKind R i)) hkc ((fnSorts_fields hU2 key).2 O)
+      (L.fieldKind R i)) hkc ((fnSorts_fields hU2 key).2 CT hCT)
 
 /-! ## Types that mention no variable -/
 

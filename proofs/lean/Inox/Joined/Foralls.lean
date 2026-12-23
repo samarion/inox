@@ -5992,28 +5992,42 @@ def Link.oneK (L : Link) (R : InputRead) (k : LK) : Bool :=
 
 /-- The conditions `g` and `g'` of the query say of the value of the path of the definition that it is
 empty, and what its parts make it, where the kinds of the parts are of `clK`, with function values
-inside: the path, and the variables of the definition, are lowered to the sides of the equations. What
-one value is lowered to in two places is equal where each function value inside has one code at its
-dispatcher, so where the query quantifies over no function values of its type (`Link.oneK`). -/
-def partLow (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (d : PartDef) (g g' : Expr) :
-    Bool :=
-  let chk := lowersCheck (L.sig R) 1000 Γ
+inside: the path, and the variables of the definition, are lowered to the sides of the equations, as
+`chk` finds it. What one value is lowered to in two places is equal where each function value inside
+has one code at its dispatcher, which `one` says of its kind. -/
+def partLowOf (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
+    (chk : Expr → Expr → LK → Bool) (one : LK → Bool) (d : PartDef) (g g' : Expr) : Bool :=
   match d, g, g' with
   | .set p e rest _, .Equals q (.FiniteSet [] _), .Equals q' (.SetUnion s r) =>
     match Γ rest, Inox.Lowered.Own.oneElem s with
     | some (_, .mset A ke), some e' =>
-      L.oneK R ke && clK (L.sig R).eqSorts (L.sig R).clSorts ke && chk p q (.mset A ke) &&
+      one ke && clK (L.sig R).eqSorts (L.sig R).clSorts ke && chk p q (.mset A ke) &&
         chk p q' (.mset A ke) && chk (.Variable rest) r (.mset A ke) && chk (.Variable e) e' ke
     | _, _ => false
   | .map p k v d rest _ _, .Equals q (.FiniteMap [] δ _ _), .Equals q' (.MapUpdated r k' v') =>
     match Γ rest with
     | some (_, .mmap A B kk kw) =>
-      L.oneK R (.mmap A B kk kw) && clK (L.sig R).eqSorts (L.sig R).clSorts (.mmap A B kk kw) &&
+      one (.mmap A B kk kw) && clK (L.sig R).eqSorts (L.sig R).clSorts (.mmap A B kk kw) &&
         chk p q (.mmap A B kk kw) && chk p q' (.mmap A B kk kw) &&
         chk (.Variable rest) r (.mmap A B kk kw) && chk (.Variable k) k' kk &&
         chk (.Variable v) v' kw && chk (.Variable d) δ kw
     | _ => false
   | _, _, _ => false
+
+/-- The variable `e` of the input is lowered to `q`, of the kind `k`, by the context. -/
+def ctxLow (Γ : Id → Option (Expr × LK)) (e q : Expr) (k : LK) : Bool :=
+  match e with
+  | .Variable x => (Γ x).any fun (q', k') => Inox.Lowered.exprEq 1000 q' q && k'.eqB k
+  | _ => false
+
+/-- `partLowOf` of the lowerings of any path, where the query quantifies over no function values of
+the types of those inside (`Link.oneK`), and of a path that is a variable, whatever the query
+quantifies over: the values of the variables are lowered to the codes of the function values
+themselves, of which each has one. -/
+def partLow (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (d : PartDef) (g g' : Expr) :
+    Bool :=
+  partLowOf R L Γ (lowersCheck (L.sig R) 1000 Γ) (L.oneK R) d g g' ||
+    partLowOf R L Γ (ctxLow Γ) (fun _ => true) d g g'
 
 /-- The conditions `g` and `g'` of the query say of the value of the path of the definition that it is
 empty, and what its parts make it: they are the lowerings of the equations of the input, where the

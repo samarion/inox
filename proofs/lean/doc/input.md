@@ -1262,7 +1262,11 @@ encoders leave them as they are (`Encodes.strLit` and the like).
 - **One code.** Each function value has one code at a dispatcher where the query
   quantifies over no function values of its type (`oneCode_link`, `Link.oneK`). A value of these kinds is
   then lowered to values of one normal form (`vk_canon`), so an equality of the
-  query with the empty set or map says that the value of the input is empty.
+  query with the empty set or map says that the value of the input is empty. The
+  values of the variables of the input are lowered to the codes of the function
+  values themselves, of which each has one whatever the query quantifies over
+  (`ownCT`, `oneCode_own`), so the set or the map of a variable may be unfolded
+  there too (`ctxLow`, `OwnEnv`).
 - **Elements and entries.** The query names an element, or an entry, of an
   unfolded set or map, and the rest. The input gets variables for these
   (`InputRead.addParts`), of elements of any type, function values included. The
@@ -1484,6 +1488,10 @@ that they are lowered to compares.
   elements are distinct, as those of the input are, since the semantics
   compares them as it compares what they are lowered to (`distinct_pw`,
   `sm_has_type`).
+- The values of a datatype at type arguments in such a set or map, such as those
+  of a set of `Option[Int]`, are lowered along the types of their fields
+  (`richTy`, `Link.kd`), as the values of datatypes with fields of any kind are,
+  also where the type arguments are refined.
 - The functions of the input whose parameters or results are such sets or maps
   are read (`elemKind`), and the empty set and the constant map of the input
   are of the type of the sort that they are written with (`tyOf`), so that an
