@@ -25,6 +25,11 @@ theorem sig_inBs : (L.withInBs bs).sig R = L.sig R := rfl
 
 theorem ds_inBs : (L.withInBs bs).ds R = L.ds R := rfl
 
+theorem ds_refs (ur : List (Id × List Id × Id × Expr)) (rf : List Id) :
+    ({ L with ur := ur, rf := rf } : Link).ds R = L.ds R := rfl
+
+theorem ds_withRefs : (L.withRefs R r).ds R = L.ds R := ds_refs ..
+
 theorem ctx_inBs : (L.withInBs bs).ctx R = L.ctx R := rfl
 
 theorem wkeys_inBs : (L.withInBs bs).wkeys R = L.wkeys R := rfl
