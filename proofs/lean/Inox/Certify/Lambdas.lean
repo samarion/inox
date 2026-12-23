@@ -185,7 +185,7 @@ def lamOkB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List 
     | some (clo, ps, b, h) =>
       (match Γ.lookup c with | some C' => tyBeq C' C | none => false) &&
       (lamCaps L c).all (fun p => occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) &&
-        L.capOk R p) &&
+        L.capOk R c p) &&
       lamLowB R L D (lamCond R L D S Γ ((L.sig R).lamKind c) (lamCaps L c) ps u) e
         ((L.sig R).lamKind c) h [] ps b (lamCaps L c) xs &&
       (if clo then
@@ -293,7 +293,7 @@ def capCodeB (R : InputRead) (L : Link) (D : List Data) (Γ : List (Id × Ty)) (
       | none => false) ||
     match lamInfo L z.1 with
     | some (false, ps, b, h) => h == g && (lamCaps L z.1).all fun p =>
-        occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R p
+        occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R z.1 p
     | _ => false)
 
 /-- The term `u` of the type `T` is that of an expression of the query to which an expression of the
@@ -531,11 +531,11 @@ theorem lamVar_of_info {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link
       .Ok bs) {c : Id} {clo : Bool} {ps : List Param} {b : Expr} {h : Id}
     (hi : lamInfo L c = some (clo, ps, b, h))
     (hf : (lamCaps L c).all (fun p => occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) &&
-        L.capOk R p) = true) :
+        L.capOk R c p) = true) :
     LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
       ((L.sig R).lamKind c)
       (if clo then mkClo h (Inox.Lowered.fnParams ps.length) else .IntV)
-      (L.lcCode O (linkCd O R.program) R ps b h ((lamCaps L c).map Prod.fst)) bs c ps b h
+      (L.lcCode O (linkCd O R.program) R c ps b h ((lamCaps L c).map Prod.fst)) bs c ps b h
       (lamCaps L c) := by
   have hf' := List.all_eq_true.mp hf
   simp only [Bool.and_eq_true, Bool.not_eq_true', and_assoc] at hf'
@@ -1436,7 +1436,7 @@ theorem lamCodes_same {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
         (lamCaps L (LamCode.codeVar q)) ws ∧
       __smtx_model_eval M q.code = trV (dataOf r)
         ((if clo then mkClo h (Inox.Lowered.fnParams ps.length) else .IntV)
-          (L.lcCode O (linkCd O R.program) R ps b h
+          (L.lcCode O (linkCd O R.program) R (LamCode.codeVar q) ps b h
             ((lamCaps L (LamCode.codeVar q)).map Prod.fst) ws)) := by
     intro q hq
     obtain ⟨u, e, he, hqe⟩ := hqs q hq
