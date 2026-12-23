@@ -123,7 +123,7 @@ theorem guardedClause_true (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) 
   · exact hh g (List.mem_eraseDups.mpr (List.mem_filter.mpr ⟨hg, by simpa using e⟩))
 
 section
-variable (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+variable [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
   {n : Nat} (hB : ownProgB D S qs n P = true) (hG : GraphOwn G O P D S qs)
   (hcoh : ∀ q ∈ qs, ∀ q' ∈ qs, q'.c = q.c → q' = q) (hfull : ∀ q ∈ qs, q.full = true)
   (hok : ∀ q ∈ qs, ClassOk G O P D q)

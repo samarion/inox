@@ -339,8 +339,8 @@ theorem flat_adt {O : Oracle} {P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound)
 /-- **What the input constructs has a type of its sort**, at the instances of `W`: the constructions check the
 invariants, whose calls the graph leaves. -/
 theorem constructsTyped_flat {O : Oracle} {P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound)
-    {Gs : Graph} (hh : heldOk (Inox.Quotient.funs P) (sorts P) = true)
-    (hG : HeldOn Gs (Inox.Quotient.funs P) (sorts P))
+    {Gs : Graph} (hh : heldOk (Inox.Quotient.funs P) (Inox.Quotient.ctors P) (sorts P) = true)
+    (hG : HeldOn Gs (Inox.Quotient.funs P) (Inox.Quotient.ctors P) (sorts P))
     {T : Id → List Ty → Option (Id × List LK)} {E : Id → Bool}
     (hE : ∀ {c s : Id} {θ : List Ty} {ks : List LK}, T c θ = some (s, ks) → E s = true →
       ∃ s0, ctorSort P c = some s0 ∧ inList W s0 θ = true ∧ simpleA θ = true) :
@@ -557,13 +557,13 @@ theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : 
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk
     exact hchk.1.1.1.1.1.1.2
   have hN := flatTys_inst t1
-  have hheld : heldOk R.funs R.sorts = true := by
+  have hheld : heldOk R.funs R.ctors R.sorts = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
     exact hl.1.2.1
-  have hHG : HeldOn (linkSrc (cmpSorts R.program) O R (R.Answers O)) R.funs R.sorts :=
+  have hHG : HeldOn (linkSrc (cmpSorts R.program) O R (R.Answers O)) R.funs R.ctors R.sorts :=
     heldOn_srcGraph fun f hf => ⟨by
       simp only [quotLinkCheck, Bool.and_eq_true] at hq
       have := List.all_eq_true.mp hq.1.1.1.1.1.1.1.1.2 f (List.contains_iff_mem.mp hf)

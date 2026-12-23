@@ -81,7 +81,7 @@ section Sound
 variable [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- The calls of `bodyCalls` have values where the call does and `U` holds. -/
-theorem bodyCalls_called (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem bodyCalls_called [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {b : BuiltSig} {s : Sig} (hs : S.find? (·.name == b.f) = some s) (hsh : builtShape D S b s = true)
     (hb : BuiltOk G O P D S b) {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M)
     {U : List SmtTerm} (hU : ∀ u ∈ U, __smtx_model_eval M u = .Boolean true)
@@ -116,7 +116,7 @@ theorem bodyCalls_called (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP
   exact hsh.1.1.2 z hz s2 hs2 (nm_inj ((congrArg Prod.fst hze).trans hbe.1))
 
 /-- The calls of `builtCalls` have values where those of `J` do and `U` holds. -/
-theorem builtCalls_called (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem builtCalls_called [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {ts : List SmtTerm} {Bs : List BuiltSig}
     (hB : ∀ b ∈ Bs, BuiltOk G O P D S b)
     (hok : ∀ b ∈ Bs, ∀ rd ∈ b.reads, ClassOk G O P D rd.2)
@@ -149,7 +149,7 @@ end Sound
 
 /-- **The calls of `builtVals` have values** in a model where those of `J` do where their guards hold and
 the equations of `builtX` hold. -/
-theorem inv_builtVals [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {r : TermSteps}
+theorem inv_builtVals [FunTyping] [FunCodes] {G : Graph} [G.Reads] {O : Oracle} {P : Program} {r : TermSteps}
     (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P) {env : Env}
     {Bs : List BuiltSig} (hB : ∀ b ∈ Bs, BuiltOk G O P (dataOf r) (sigsR r) b)
