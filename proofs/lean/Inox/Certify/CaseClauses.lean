@@ -33,9 +33,11 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridg
 /-- What an equation of `C` whose hypotheses are among `H` says that the term `t` is equal to, where `t` is
 not a regular language: these are equal where they have the same words. -/
 def defOf (C H : List SmtTerm) (t : SmtTerm) : Option SmtTerm :=
-  if decide (__smtx_typeof t = .None) || decide (__smtx_typeof t = .RegLan) then none else C.findSome? fun x => match leafOf H x with
-    | some (.eq a b) => if decide (a = t) then some b else none
-    | _ => none
+  if decide (__smtx_typeof t = .None) || decide (__smtx_typeof t = .RegLan) then none else C.findSome? fun x =>
+    if (match conclOf x with | .eq a _ => decide (a = t) | _ => false) then match leafOf H x with
+      | some (.eq a b) => if decide (a = t) then some b else none
+      | _ => none
+    else none
 
 /-- The term `t` with the terms that the equations `C` say that its calls are equal to in their place, and
 the branches that the conditions `H` choose, for `n` levels. -/
@@ -66,7 +68,7 @@ def casesB (Q C : List SmtTerm) (g : SmtTerm) : Nat → List SmtTerm → Bool
   | 0, _ => false
   | n + 1, H =>
     let g' := resolve C H 16 g
-    Q.contains g' || (Q.any fun x => decide (leafOf H x = some g')) || match condOf g' with
+    Q.contains g' || (Q.any fun x => decide (conclOf x = g') && decide (leafOf H x = some g')) || match condOf g' with
       | some c => decide (__smtx_typeof c = .Bool) && casesB Q C g n (c :: H) && casesB Q C g n (.not c :: H)
       | none => false
 
@@ -112,6 +114,7 @@ theorem defOf_true (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {C H : L
   next ht =>
   simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at ht
   obtain ⟨x, hx, h⟩ := List.exists_of_findSome?_eq_some h
+  replace h := (Option.ite_none_right_eq_some.mp h).2
   split at h
   · next a b hl =>
     split at h
@@ -158,8 +161,9 @@ theorem casesB_true (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {Q C : 
       casesB Q C g n H = true → __smtx_model_eval M g = .Boolean true
   | 0, _, _, h => by cases h
   | n + 1, H, hH, h => by
-    simp only [casesB, Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true, decide_eq_true_eq] at h
-    rcases h with (h | ⟨x, hx, h⟩) | h
+    simp only [casesB, Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true, decide_eq_true_eq,
+      Bool.and_eq_true] at h
+    rcases h with (h | ⟨x, hx, -, h⟩) | h
     · rw [← eval_resolve hty hw hC hH 16 g]
       exact hQ _ h
     · rw [← eval_resolve hty hw hC hH 16 g]

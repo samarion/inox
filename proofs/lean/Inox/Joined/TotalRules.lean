@@ -52,10 +52,13 @@ def defEqIn (es : List Equation) (D : List Data) (c : SmtTerm) : Option Equation
 def defEq (r : TermSteps) (c : SmtTerm) : Option Equation := defEqIn (funEqs r) (dataOf r) c
 
 /-- The body of the function that `c` calls, at the arguments of `c`. -/
-def defBody (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
-  (defEq r c).bind fun e => match __eo_to_smt e.term with
+def defBodyIn (es : List Equation) (D : List Data) (c : SmtTerm) : Option SmtTerm :=
+  (defEqIn es D c).bind fun e => match __eo_to_smt e.term with
     | .eq _ rhs => some (substSmt (bindParams e.params (smtArgs c)) rhs)
     | _ => none
+
+/-- `defBodyIn` for the functions of the equations of `r`. -/
+def defBody (r : TermSteps) (c : SmtTerm) : Option SmtTerm := defBodyIn (funEqs r) (dataOf r) c
 
 /-- The calls among the terms `C` of functions of equations, each with a guard where the calls of the
 function's body have values, given that those of `J` have some where their guards hold, where the
@@ -188,7 +191,9 @@ def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (Smt
 values under theirs. -/
 def defClauses (r : TermSteps) (J K : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   let qs := (Inox.Rules.pathsI r).eqs
-  K.filterMap fun (g, c) => (defBody r c).bind fun b =>
+  let D := dataOf r
+  let es := funEqs r
+  K.filterMap fun (g, c) => (defBodyIn es D c).bind fun b =>
     if guardedEq0 qs J g c b then some (.imp g (.eq c b)) else none
 
 /-- The clauses `C` that conclude an equation, `g ⇒ x = y`, for the other side of an equation of `B` of

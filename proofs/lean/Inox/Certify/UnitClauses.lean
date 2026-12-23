@@ -42,10 +42,23 @@ def leafOf (U : List SmtTerm) : SmtTerm → Option SmtTerm
     if heldBy U h then leafOf U c else none
   | t => some t
 
+/-- The conclusion of the clause `t`, whatever its hypotheses. -/
+def conclOf : SmtTerm → SmtTerm
+  | .imp _ c => conclOf c
+  | t => t
+
+/-- `U` with the conclusions of the clauses `X` whose hypotheses are in it or conclusions of others, in
+`n` rounds. -/
+def unitsFrom : Nat → List SmtTerm → List SmtTerm → List SmtTerm
+  | 0, _, U => U
+  | n + 1, X, U =>
+    let T := X.map fun c => (c, leafOf U c)
+    let Y := T.filterMap (·.2)
+    if Y.isEmpty then U else
+      unitsFrom n ((T.filter (·.2.isNone)).map (·.1)) (U ++ Y).eraseDups
+
 /-- The conclusions of the clauses `X` whose hypotheses are conclusions of others, in `n` rounds. -/
-def unitsOf (X : List SmtTerm) : Nat → List SmtTerm
-  | 0 => []
-  | n + 1 => (X.filterMap (leafOf (unitsOf X n))).eraseDups
+def unitsOf (X : List SmtTerm) (n : Nat) : List SmtTerm := unitsFrom n X []
 
 /-- The equalities of the terms that `U` says are equal to the same application. -/
 def joinUnits (U : List SmtTerm) : List SmtTerm :=
@@ -91,14 +104,31 @@ theorem leafOf_true {M : SmtModel} {U : List SmtTerm}
   | case2 => intro c hc; cases hc
   | case3 => intro c hc ht; cases hc; exact ht
 
+/-- The conclusions of `unitsFrom` hold where the clauses and those that it starts with do. -/
+theorem unitsFrom_true {M : SmtModel} :
+    ∀ (n : Nat) {X U : List SmtTerm}, (∀ c ∈ X, __smtx_model_eval M c = .Boolean true) →
+      (∀ u ∈ U, __smtx_model_eval M u = .Boolean true) →
+      ∀ u ∈ unitsFrom n X U, __smtx_model_eval M u = .Boolean true
+  | 0, _, _, _, hU => hU
+  | n + 1, X, U, hX, hU => by
+    simp only [unitsFrom]
+    split
+    · exact hU
+    · refine unitsFrom_true n (fun c hc => ?_) fun u hu => ?_
+      · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hc
+        obtain ⟨c', hc', rfl⟩ := List.mem_map.mp (List.mem_filter.mp hp).1
+        exact hX c' hc'
+      · rcases List.mem_append.mp (List.mem_eraseDups.mp hu) with hu | hu
+        · exact hU u hu
+        · obtain ⟨p, hp, h⟩ := List.mem_filterMap.mp hu
+          obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hp
+          exact leafOf_true hU h (hX c hc)
+
 /-- The conclusions of `unitsOf` hold where the clauses do. -/
 theorem unitsOf_true {M : SmtModel} {X : List SmtTerm}
-    (hX : ∀ c ∈ X, __smtx_model_eval M c = .Boolean true) :
-    ∀ n, ∀ u ∈ unitsOf X n, __smtx_model_eval M u = .Boolean true
-  | 0, _, h => by cases h
-  | n + 1, u, h => by
-    obtain ⟨c, hc, h⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp h)
-    exact leafOf_true (unitsOf_true hX n) h (hX c hc)
+    (hX : ∀ c ∈ X, __smtx_model_eval M c = .Boolean true) (n : Nat) :
+    ∀ u ∈ unitsOf X n, __smtx_model_eval M u = .Boolean true :=
+  unitsFrom_true n hX fun _ h => by cases h
 
 /-- The equalities of `joinUnits` hold where `U` does. -/
 theorem joinUnits_true {M : SmtModel} {U : List SmtTerm}
