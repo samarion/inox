@@ -268,7 +268,7 @@ include hTW in
 theorem extLeaf_ok : LeafOk (· = O) P (some (extLeaf O P)) := by
   rintro L hL
   cases hL
-  refine ⟨trivial, askLeaf_keeps (Ws := (· = O)) rfl (by
+  refine ⟨trivial, askLeaf_keeps (Ws := (· = O)) (by
     rintro _ rfl; exact ⟨hO.toSoundRest, callMono_of_sound hO, inferInstance⟩), ?_⟩
   rintro Ts U b c hbc xs ys hxy hy W hW n r hr
   cases hW

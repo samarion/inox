@@ -936,7 +936,7 @@ theorem admissible_merge {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true
   simp [instances_ok, value_checks, mergeTy, erase, erase_params, erase_key hK, erase_key hV,
     env_subst, subst_types, param_types, mergeParams, subst_type, subst_type_key hK,
     subst_type_key hV, type_of, mergeBody, zip_params, erase_all, append_params,
-    ctx_type, erase_type, param_ids, Ne.symm hma, Ne.symm hmb, Ne.symm hab, pure_expr,
+    ctx_type, erase_type, param_ids, Ne.symm hma, Ne.symm hmb, Ne.symm hab, pure_expr, reads_declared,
     captured_typed, no_type_bindings, fo_type_key hK]
   exact .inl ⟨⟨[], by simp [ctx_bound, ctx_covers, declared_params]⟩, by simp [is_type]⟩
 

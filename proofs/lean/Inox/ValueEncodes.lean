@@ -699,7 +699,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
         occurs_free x (.Lambda ps b) = true → ∃ t, ctx_type c x = some t := fun c hcv x v' hl hf => by
       obtain ⟨v, hv⟩ := lookup_encVarsBy_inv hl
       exact ctx_covers_lookup hcv hv hf
-    rcases hbr with ⟨⟨hp, htys⟩, c, ⟨⟨⟨hcb, hcv⟩, hd⟩, hct⟩, hty⟩ |
+    rcases hbr with ⟨⟨⟨hp, -⟩, htys⟩, c, ⟨⟨⟨hcb, hcv⟩, hd⟩, hct⟩, hty⟩ |
       ⟨ctx, ⟨⟨⟨hm, hdx⟩, hd⟩, ⟨hcb, hcv⟩, hct⟩, hty⟩
     · have htn : tys = [] := by cases tys <;> simp_all [no_type_bindings]
       have hcc : PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c :=

@@ -37,12 +37,13 @@ this type. -/
 theorem value_checks_closed {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry}
     {ts : List Ty} {u : Ty} {qs : List Param} {b : Expr} (hts : erase_all ts = ts) (hu : erase u = u)
     (hq : erase_all (param_types qs) = ts) (hp : pure_expr (program_sorts P) b = true)
+    (hrd : reads_declared (program_sorts P) qs b = true)
     (hT : type_of P gt [] (zip_params (param_ids qs) ts) b = some u) :
     value_checks O P gt L (.FunctionType ts u) (.ClosureV qs b (.Env [] [])) = true := by
   rw [value_checks]
   classical
   simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, env_subst, subst_nils, hq, hts, true_and]
-  refine .inl ⟨⟨hp, by simp [no_type_bindings]⟩, ⟨[], ?_⟩⟩
+  refine .inl ⟨⟨⟨hp, hrd⟩, by simp [no_type_bindings]⟩, ⟨[], ?_⟩⟩
   simp [ctx_bound, ctx_covers, declared_params, captured_typed, QEquiv.append_params_nil', hT,
     is_type, hu]
 
@@ -78,7 +79,9 @@ theorem interp_rel (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
   have hW := plainCheck_sort hpl
   have hPF := progFit_of hb hpf hef
   have hck : value_checks O R0.program gt (O.lambdas R0.program) (.FunctionType ts u) (.ClosureV qs b (.Env [] [])) = true :=
-    value_checks_closed hts hu hq hp hT
+    value_checks_closed hts hu hq hp (reads_declared_iff.mpr fun x t hm _ => by
+      simp only [declared_type, Bool.and_eq_true, ← hq] at hd
+      exact declared_types_mem (declared_of_erase_all _ hd.1) (mem_param_types hm)) hT
   have hbody : bodyCtx [] [] qs = zip_params (param_ids qs) ts := by
     simp only [bodyCtx, subst_nils, hq, hts, QEquiv.append_params_nil']
   obtain ⟨hg, hbo, Te, hTe, hF, hA⟩ := pureEnc_of_fit hel hfit.1 hO hgt har (fitBase_eqSorts hfit.2) hW

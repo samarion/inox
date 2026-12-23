@@ -14,19 +14,27 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-/-- The lambdas with a pure body and declared types of the variables that they capture, which name
-no type parameters. -/
+/-- The lambdas with a pure body and declared types of the variables that they capture and of the
+parameters that the body reads, which name no type parameters. -/
 def pureParts (ss : List ADTSort) : Parts where
   call _ := true
   ctor _ := true
   prop := true
-  lam Γ ps b := pure_expr ss b && lamClosedIn (fvE (.Lambda ps b)) ps b &&
+  lam Γ ps b := pure_expr ss b && reads_declared ss ps b && lamClosedIn (fvE (.Lambda ps b)) ps b &&
     Γ.all fun p => !occurs_free p.1 (.Lambda ps b) || declared_type ss (erase p.2)
 
 /-- The lambdas that the evaluation of `e` comes to are of `pureParts`. -/
 def lamsPure (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (e : Expr) : Bool :=
   partsOk (pureParts ss) (tcE cs ss GT σ) Γ e
+
+theorem mem_of_ibVarTy {x : Id} {T : Ty} : ∀ {Γ : List (Id × Ty)}, ibVarTy Γ x = some T → (x, T) ∈ Γ
+  | [], h => by simp [ibVarTy] at h
+  | (y, U) :: Γ, h => by
+    simp only [ibVarTy] at h
+    split at h
+    · next e => cases h; subst e; exact .head _
+    · exact .tail _ (mem_of_ibVarTy h)
 
 /-- The semantics admits the closures that the evaluation of an expression of `lamsPure` makes. -/
 theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : DistinctEv O P)
@@ -37,7 +45,7 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
   have hl := partsOk_lam hm h
   simp only [pureParts, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true,
     Bool.not_eq_true'] at hl
-  obtain ⟨⟨hp, hcl⟩, hd⟩ := hl
+  obtain ⟨⟨⟨hp, hrd⟩, hcl⟩, hd⟩ := hl
   obtain ⟨hn1, hn2⟩ := lamClosedIn_noTy hcl
   have hps : ∀ σ : List (Id × Ty), erase_all ((param_types ps).map (esubst fun x => σ.lookup x)) =
       erase_all (param_types ps) := fun σ => by
@@ -46,8 +54,8 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
   rw [hps σ, ← hps []]
   refine hE _ _ _ (ev_lam_tys hcl tys [] vs) (hAd _ _ (by simp only [erase, erase_erase,
     erase_all_erase_all]) ?_)
-  exact admissible_of_clo hR hO hGT hb tyAgree_nil hp hbd
-    (fun p hp hx => (hd p hp).resolve_left (by simp [hx])) hval
+  exact admissible_of_clo hR hO hGT hb tyAgree_nil hp hrd hbd
+    (fun x T hT hx => (hd _ (mem_of_ibVarTy hT)).resolve_left (by simp [hx])) hval
 
 /-- `lamsOk_of_pure`, where the oracle admits each closure that type checks. -/
 theorem KeepsAdmitted.lamsOk {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound)

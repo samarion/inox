@@ -2879,12 +2879,12 @@ check at the type, in some context of types of the variables that their
 environment binds, at which their captured values check, and whose bodies are
 pure: without propositions nor assumptions of propositions (`pure-expr`), which
 have no type of their own that a function could return. Such a closure has no
-type bindings, as one with its types substituted is equivalent, and its context
-and the types that annotate its body are of the sorts of the program
-(`declared-type`) and without propositions: a value that names other sorts,
-such as an empty set of elements of an unknown sort, is left out, as is a type
-parameter bound inside it. The closures of a list
-of lambdas `L` check whatever their bodies, in the context of their entry, with
+type bindings, as one with its types substituted is equivalent, and its context,
+the types of the parameters that its body reads (`reads-declared`) and those that
+annotate its body are of the sorts of the program (`declared-type`) and without
+propositions: a value that names other sorts, such as an empty set of elements
+of an unknown sort, is left out, as is a type parameter bound inside it. The
+closures of a list of lambdas `L` check whatever their bodies, in the context of their entry, with
 type bindings of the sorts of the program: those
 of the program and of what is asked of it (`lambdas`), which evaluation makes,
 each with the types of the variables of its scope, resolved in the type
@@ -4142,6 +4142,13 @@ through one variable is admissible where the other is.
 (define (program-sorts (P Program)) (List Sort)
   (match P ((Program _ _ ss _ _ _) ss)))
 
+;; the types of the parameters `ps` that `e` reads are of the sorts `ss`
+(define (reads-declared (ss (List Sort)) (ps (List Param)) (e Expr)) Bool
+  (match ps
+    ((Nil) true)
+    ((Cons (Param x t) rest)
+      (and (or (not (occurs-free x e)) (declared-type ss t)) (reads-declared ss rest e)))))
+
 (define (no-type-bindings (tys (List TypeBinding))) Bool
   (match tys ((Nil) true) (_ false)))
 
@@ -4197,7 +4204,8 @@ through one variable is admissible where the other is.
               (and (= pts (erase-all ts))
                 (or
                   ;; a pure body, without type bindings, in some context of declared types
-                  (and (and (pure-expr (program-sorts P) b) (no-type-bindings tys))
+                  (and (and (and (pure-expr (program-sorts P) b) (reads-declared (program-sorts P) ps b))
+                      (no-type-bindings tys))
                     (exists ((ctx (List Param)))
                       (and (and (and (and (ctx-bound ctx vars) (ctx-covers ctx vars (Lambda ps b)))
                             (declared-params (program-sorts P) ctx))

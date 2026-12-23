@@ -2,6 +2,7 @@
 import Inox.Founded
 import Inox.Joined.TypedEval
 import Inox.QEquiv
+import Inox.ReadsDeclared
 
 /-!
 # Admitted closures are the type-checked closures
@@ -143,19 +144,66 @@ theorem captured_typed_of {gt : List Inst} {L : List LambdaEntry} {ctx : List Pa
       · simp only [mem_id, Bool.or_eq_false_iff, decide_eq_false_iff_not] at hs
         exact h x T a hs.2 hT (by simpa [lookup_var, hs.1] using ha)
 
-/-- The part of a context whose variables are free in `e`. -/
-def freeCtx (e : Expr) : List Param → List Param
-  | [] => []
-  | .Param x t :: ps => if occurs_free x e then .Param x t :: freeCtx e ps else freeCtx e ps
+/-- The part of a context whose variables are free in `e`, each of them once, at the type that the
+context gives it. -/
+def freeCtx (e : Expr) (Γ : List Param) : List Param :=
+  Γ.filterMap fun | .Param x _ => if occurs_free x e then (ctx_type Γ x).map (.Param x) else none
 
-theorem freeCtx_type {e : Expr} {x : Id} : ∀ {ps : List Param},
-    ctx_type (freeCtx e ps) x = if occurs_free x e then ctx_type ps x else none
-  | [] => by simp [freeCtx, ctx_type]
-  | .Param y t :: ps => by
-    simp only [freeCtx, ctx_type]
-    by_cases hx : x = y
-    · subst hx; by_cases h : occurs_free x e = true <;> simp [h, ctx_type, freeCtx_type (ps := ps)]
-    · by_cases h : occurs_free y e = true <;> simp [h, ctx_type, hx, freeCtx_type (ps := ps)]
+theorem ctx_type_filterMap {f : Id → Option Ty} {x : Id} : ∀ {ps : List Param},
+    (∀ t, Param.Param x t ∉ ps) ∨ f x = none →
+      ctx_type (ps.filterMap fun | .Param y _ => (f y).map (.Param y)) x = none
+  | [], _ => rfl
+  | .Param y t :: ps, h => by
+    have ih := ctx_type_filterMap (f := f) (x := x) (ps := ps)
+      (h.imp_left fun h t hm => h t (.tail _ hm))
+    simp only [List.filterMap_cons]
+    cases hy : f y with
+    | none => exact ih
+    | some u =>
+      have hxy : x ≠ y := fun e => by
+        subst e; rcases h with h | h
+        · exact h t (.head _)
+        · rw [hy] at h; cases h
+      simpa only [Option.map_some, ctx_type, hxy, dite_false] using ih
+
+theorem ctx_type_filterMap_mem {f : Id → Option Ty} {x : Id} {u : Ty} (hf : f x = some u) :
+    ∀ {ps : List Param} {t : Ty}, Param.Param x t ∈ ps →
+      ctx_type (ps.filterMap fun | .Param y _ => (f y).map (.Param y)) x = some u
+  | .Param y t :: ps, t', hm => by
+    by_cases hxy : x = y
+    · subst hxy; simp [hf, ctx_type]
+    · have ih := ctx_type_filterMap_mem hf (ps := ps) (t := t') (by simpa [hxy] using hm)
+      simp only [List.filterMap_cons]
+      cases hy : f y with
+      | none => exact ih
+      | some w => simpa only [Option.map_some, ctx_type, hxy, dite_false] using ih
+
+theorem ctx_type_some_mem {x : Id} {t : Ty} : ∀ {ps : List Param}, ctx_type ps x = some t →
+    Param.Param x t ∈ ps
+  | [], h => by simp [ctx_type] at h
+  | .Param y u :: ps, h => by
+    by_cases hxy : x = y
+    · subst hxy; simp only [ctx_type, dite_true, Option.some.injEq] at h; subst h; exact .head _
+    · simp only [ctx_type, hxy, dite_false] at h; exact .tail _ (ctx_type_some_mem h)
+
+theorem freeCtx_eq {e : Expr} {Γ : List Param} : freeCtx e Γ = Γ.filterMap fun
+    | .Param y _ => ((if occurs_free y e then ctx_type Γ y else none).map (.Param y)) := by
+  unfold freeCtx
+  refine List.filterMap_congr fun p _ => ?_
+  cases p; dsimp only; split <;> rfl
+
+theorem freeCtx_type {e : Expr} {x : Id} {ps : List Param} :
+    ctx_type (freeCtx e ps) x = if occurs_free x e then ctx_type ps x else none := by
+  rw [freeCtx_eq]
+  cases h : (if occurs_free x e then ctx_type ps x else none) with
+  | none => exact ctx_type_filterMap (f := fun y => if occurs_free y e then ctx_type ps y else none) (.inr h)
+  | some u =>
+    have hm : ctx_type ps x = some u := by
+      split at h
+      · exact h
+      · cases h
+    exact ctx_type_filterMap_mem (f := fun y => if occurs_free y e then ctx_type ps y else none) h
+      (ctx_type_some_mem hm)
 
 theorem ctx_bound_of {bs : List Binding} : ∀ {ps : List Param},
     (∀ x, (ctx_type ps x).isSome = true → ∃ a, lookup_var bs x = .Ok a) → ctx_bound ps bs = true
@@ -302,27 +350,40 @@ theorem ctx_type_append_congr {x : Id} {c1 c2 : List Param} :
     · rename_i hy
       exact ctx_type_append_congr (by simpa using hl) fun hm => h (by simp [mem_id, hy, hm])
 
-theorem declared_freeCtx {ss : List ADTSort} {e : Expr} : ∀ {Γ : List (Id × Ty)},
-    (∀ p ∈ Γ, occurs_free p.1 e = true → declared_type ss (erase p.2) = true) →
-      declared_params ss (freeCtx e (eCtx Γ)) = true
-  | [], _ => by simp [eCtx, freeCtx, declared_params]
-  | p :: Γ, h => by
-    have ih := declared_freeCtx fun q hq => h q (.tail _ hq)
-    simp only [eCtx, List.map_cons, freeCtx] at ih ⊢
-    split
-    · simp only [declared_params, Bool.and_eq_true]; exact ⟨h p (.head _) ‹_›, ih⟩
-    · exact ih
+theorem declared_params_of {ss : List ADTSort} : ∀ {ps : List Param},
+    (∀ x t, Param.Param x t ∈ ps → declared_type ss t = true) → declared_params ss ps = true
+  | [], _ => rfl
+  | .Param x t :: ps, h => by
+    simp only [declared_params, h x t (.head _), Bool.true_and]
+    exact declared_params_of fun y u hm => h y u (.tail _ hm)
+
+theorem declared_freeCtx {ss : List ADTSort} {e : Expr} {Γ : List (Id × Ty)}
+    (h : ∀ x T, ibVarTy Γ x = some T → occurs_free x e = true → declared_type ss (erase T) = true) :
+    declared_params ss (freeCtx e (eCtx Γ)) = true := by
+  refine declared_params_of fun x t hm => ?_
+  obtain ⟨⟨y, u⟩, -, hy⟩ := List.mem_filterMap.mp hm
+  dsimp only at hy
+  split at hy
+  · obtain ⟨w, hw, he⟩ := Option.map_eq_some_iff.mp hy
+    cases he
+    rw [ctx_type_eCtx] at hw
+    obtain ⟨T, hT, rfl⟩ := Option.map_eq_some_iff.mp hw
+    exact h _ _ hT ‹_›
+  · cases hy
 
 open Classical in
 /-- A closure of a body without type bindings that `pure-expr` accepts is equivalent to one that
-checks, if its captured values are equivalent to values that check, at declared types. -/
+checks, if its captured values are equivalent to values that check, at declared types, and the
+parameters that the body reads are of declared types. -/
 theorem clo_checks (hO : O.SoundRest) {gt : List Inst} {GT : List (Callee × List Ty × List Ty × Ty)}
     (hA : InstAgree GT (instL gt)) {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty}
     {vs : List Binding}
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
-    (hag : TyAgree σ []) (hp : pure_expr (pSs P) b = true) (hbd : CtxBound Γ vs (.Lambda ps b))
-    (hdecl : ∀ p ∈ Γ, occurs_free p.1 (.Lambda ps b) = true → declared_type (pSs P) (erase p.2) = true)
+    (hag : TyAgree σ []) (hp : pure_expr (pSs P) b = true)
+    (hps : reads_declared (pSs P) ps b = true) (hbd : CtxBound Γ vs (.Lambda ps b))
+    (hdecl : ∀ x T, ibVarTy Γ x = some T → occurs_free x (.Lambda ps b) = true →
+      declared_type (pSs P) (erase T) = true)
     (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a) :
     ChecksEv O P gt (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env [] vs)) := by
@@ -340,9 +401,10 @@ theorem clo_checks (hO : O.SoundRest) {gt : List Inst} {GT : List (Callee × Lis
       rw [freeCtx_type, ite_eq_left (by simp [occurs_free, hm, hx])]] at ht
   unfold value_checks
   simp only [Bool.and_eq_true, Bool.or_eq_true]
-  refine ⟨decide_eq_true (by rw [e1, erase_all_erase_all]), .inl ⟨⟨?_, rfl⟩,
+  refine ⟨decide_eq_true (by rw [e1, erase_all_erase_all]), .inl ⟨⟨⟨?_, ?_⟩, rfl⟩,
     decide_eq_true ⟨freeCtx (.Lambda ps b) (eCtx Γ), ?_⟩⟩⟩
   · obtain ⟨fs, cs, ss, is, eqs, x⟩ := P; exact hp
+  · obtain ⟨fs, cs, ss, is, eqs, x⟩ := P; exact hps
   · refine ⟨⟨⟨⟨h1, h2⟩, ?_⟩, h3⟩, ?_⟩
     · obtain ⟨fs, cs, ss, is, eqs, x⟩ := P; exact declared_freeCtx hdecl
     · rw [ht, erase_erase, tcE_erased' hb]; exact decide_eq_true rfl
@@ -535,13 +597,16 @@ theorem admissible_of_tcad {T : Ty} {v : Value} (h : TCV O P (erase T) v) :
 
 open Classical in
 /-- A closure of a body without type bindings that `pure-expr` accepts is admissible at the type that
-its body has, if it captures values of `TCV` at declared types. -/
+its body has, if it captures values of `TCV` at declared types, and the parameters that the body
+reads are of declared types. -/
 theorem admissible_of_clo (hO : O.SoundRest) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {vs : List Binding}
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
-    (hag : TyAgree σ []) (hp : pure_expr (pSs P) b = true) (hbd : CtxBound Γ vs (.Lambda ps b))
-    (hdecl : ∀ p ∈ Γ, occurs_free p.1 (.Lambda ps b) = true → declared_type (pSs P) (erase p.2) = true)
+    (hag : TyAgree σ []) (hp : pure_expr (pSs P) b = true)
+    (hps : reads_declared (pSs P) ps b = true) (hbd : CtxBound Γ vs (.Lambda ps b))
+    (hdecl : ∀ x T, ibVarTy Γ x = some T → occurs_free x (.Lambda ps b) = true →
+      declared_type (pSs P) (erase T) = true)
     (hval : CtxVA (.admitted O P) P Γ vs) :
     admissible O P (O.lambdas P) (.FunctionType
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
@@ -557,7 +622,7 @@ theorem admissible_of_clo (hO : O.SoundRest) {GT : List (Callee × List Ty × Li
           rw [hT] at h; rw [ha] at h'; cases h; cases h'; exact hk⟩
       · exact ⟨[], goodInsts_nil, fun T a hT ha => absurd ⟨T, a, hT, ha⟩ h⟩
   obtain ⟨gt, hg, hA0, hA1⟩ := (instances_ok_of_gtOk hGT).merge hg1
-  obtain ⟨w, h1, h2⟩ := clo_checks hO hA0 hb hag hp hbd hdecl fun x T a hT ha => by
+  obtain ⟨w, h1, h2⟩ := clo_checks hO hA0 hb hag hp hps hbd hdecl fun x T a hT ha => by
     obtain ⟨p, hp, rfl⟩ := ibVarTy_mem hT
     exact (hk _ (List.mem_map_of_mem hp) T a hT ha).mono hA1
   unfold admissible

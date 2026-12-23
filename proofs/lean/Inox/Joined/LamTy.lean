@@ -2,6 +2,7 @@
 import Inox.Joined.Read
 import Inox.CheckEquiv
 import Inox.FMono
+import Inox.ReadsDeclared
 
 namespace Inox.Joined
 
@@ -870,7 +871,10 @@ theorem admissible_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {L : List La
       (append_params (zip_params (param_ids ps) (erase_all (subst_types [] (param_types ps)))) Γ') b)
       = true := by
     rw [subst_types_nil_ib _ hpi, erase_all_ib' _ hpi, hty', erase_erase]; simp [is_type]
-  simp only [Inox.Equivalent.eqv_refl, hgt, Bool.true_and, erase, value_checks, hpure, no_type_bindings,
+  have hread : reads_declared (program_sorts P) ps b = true := reads_declared_iff.mpr fun x t hm _ => by
+    have := List.all_eq_true.mp hpi t (mem_param_types hm)
+    cases t <;> simp only [intOrBool, Bool.false_eq_true] at this <;> rfl
+  simp only [Inox.Equivalent.eqv_refl, hgt, Bool.true_and, erase, value_checks, hpure, hread, no_type_bindings,
     Bool.or_eq_true, Bool.and_eq_true]
   refine ⟨@decide_eq_true _ (@instDecidableEqList _ (Classical.decEq _) _ _) hpe', .inl (@decide_eq_true _ (Classical.propDecidable _) ⟨Γ', ?_⟩)⟩
   have hd' : declared_params (program_sorts P) Γ' = true := declared_params_filter _ _ Γ hdecl
