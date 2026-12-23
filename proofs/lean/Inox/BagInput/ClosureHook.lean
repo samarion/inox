@@ -292,4 +292,44 @@ theorem closureHook_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true
 
 end Hook
 
+/-- What the hooks of `Ann` take of the input with bags: the datatype of the encoder isn't one of its
+sorts, and its constructors aren't of it and have fields without it or propositions. -/
+def plainCheck (N : Inox.Bags.Names) (R0 : InputRead) : Bool :=
+  (match lookup_sort R0.sorts N.wbag with | .Ok _ => false | _ => true) &&
+    R0.ctors.all fun | .Constructor _ s fl => (s != N.wbag) && noBagPs N fl && noPropPs fl
+
+theorem ctor_mem_of_lookup : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
+    lookup_ctor cs c = .Ok k → k ∈ cs
+  | [], _, _, h => by simp [lookup_ctor] at h
+  | .Constructor d s fs :: cs, c, k, h => by
+    simp only [lookup_ctor] at h
+    split at h
+    · cases h; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ctor_mem_of_lookup h)
+
+section Plain
+variable {N : Inox.Bags.Names} {R0 : InputRead} (h : plainCheck N R0 = true)
+include h
+
+theorem plainCheck_sort : ∀ a, lookup_sort R0.sorts N.wbag ≠ .Ok a := by
+  intro a ha
+  simp only [plainCheck, ha, Bool.false_and] at h
+  cases h
+
+theorem plainCheck_mem : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
+    (s != N.wbag) = true ∧ noBagPs N fl = true ∧ noPropPs fl = true := by
+  intro c s fl hm
+  simp only [plainCheck, Bool.and_eq_true, List.all_eq_true] at h
+  have := h.2 _ hm
+  simp only at this
+  exact ⟨this.1.1, this.1.2, this.2⟩
+
+theorem plainCheck_ctor : ∀ c c' srt fields, lookup_ctor R0.ctors c = .Ok (.Constructor c' srt fields) →
+    noBagPs N fields = true ∧ noPropPs fields = true := by
+  intro c c' srt fields hl
+  have := plainCheck_mem h _ _ _ (ctor_mem_of_lookup hl)
+  exact ⟨this.2.1, this.2.2⟩
+
+end Plain
+
 end Inox.BagInput
