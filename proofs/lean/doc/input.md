@@ -370,6 +370,30 @@ elements in `T0`, and its entries are distinct and of positive multiplicities, a
 signature that fits the program (`Fit`) and type bindings that relate (`TysAt`); and propositions,
 the values of quantifiers, relate. Values of type parameters relate to themselves at their kinds.
 
+### Quantifiers over functions next to bags ([`FnApply.lean`](../Inox/FnApply.lean), [`FnAdmit.lean`](../Inox/FnAdmit.lean), [`BagInput/Functions.lean`](../Inox/BagInput/Functions.lean))
+
+A quantifier over functions ranges over the closures that the oracle admits (`Oracle.admits`), and
+those of the encoded program are more than the encodings of functions of the input. So the solution of
+the encoded input is one for another oracle, `encOracle`: at what the encoder makes of a type of
+functions that quantifiers range over (`Coverage.fnKinds`), it admits the closures equivalent to an
+encoding of a typed function of the input (`EncodesFn`), and it answers all else as the given
+oracle does.
+
+- `encOracle` has the laws of the oracle (`encOracle_sound`, `encOracle_answered`,
+  `encOracle_respects`, `encOracle_extCoherent`), and a solution of the input stays one, because the
+  truth of a constraint only reads the answers about its own program ([`AnswersAt.lean`](../Inox/AnswersAt.lean)).
+- `Coverage.oneWay` relates the functions of these types in both directions, given that each function
+  of the input has an encoding that checks (`FnsForward`) and that the encoded functions take
+  typed arguments to typed results (`Keeps`). They relate up to the names of the variables of closures
+  (`RelE`). `fnsCheck` decides the shape of the types, and a function of the encoded program
+  that returns a literal relates to one of the input (`Rel.const`, [`ConstFns.lean`](../Inox/ConstFns.lean)). A result type
+  that is a type parameter of the elements of bags isn't covered by this rule.
+- `solution_fns` gives the solution of the encoded input. The certificate then refutes the encoded
+  input for each oracle that admits the closures of its lambdas; `lambda_back`
+  ([`LambdaBack.lean`](../Inox/LambdaBack.lean)) relates these to closures of the lambdas of the input.
+
+`check` doesn't accept these inputs yet: `FnsForward` and `Keeps` are hypotheses.
+
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
 `Input.lean` reads the definitions and the constraints of a certificate's input
