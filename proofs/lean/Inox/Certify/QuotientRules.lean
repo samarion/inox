@@ -67,11 +67,11 @@ guards hold. -/
 abbrev OfCalls (α : Type) := List (SmtTerm × SmtTerm) → List α
 
 /-- The calls that have values where their guards hold, given that those of `V` do: those of the steps
-of `r`, and those of the functions whose bodies have values with them. -/
+of `r`, and those of the functions whose bodies have values with them, each under the least guards. -/
 def callVals (r : TermSteps) (V : OfCalls (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   let keep := fun c => (defEq r c).isSome
-  callsIter r (bodyCands r keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups) 3
-    (stepIter r 8 (underAll r (queryVals r ++ V (queryVals r))))
+  leastGuards (callsIter r (bodyCands r keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups) 3
+    (leastGuards (stepIter r 8 (underAll r (queryVals r ++ V (queryVals r))))))
 
 /-- The clauses `X`, and the equations of the calls of `J`, each under the least guards, with the
 equalities that they give two results of a call, and what the clauses say of the equalities of the
@@ -237,9 +237,10 @@ theorem no_solutionQ_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
     have hq := Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hctx
       (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM hctx) fun _ => true
-    exact inv_callsIter hO hty (foData_of_source hsrc) hS_sig hP hEB hsat.1 hM.1.1 _ _
-      (inv_stepIter hO hTQ hty hS_sig hP hEnv hctx _
-        (inv_underAll (inv_append hq (hX hbs hS_sig hP M hM hsat hctx _ hq).2)))
+    refine fun q h => inv_callsIter hO hty (foData_of_source hsrc) hS_sig hP hEB hsat.1 hM.1.1 _ _
+      (fun q h => ?_) q (List.mem_of_mem_filter h)
+    exact inv_stepIter hO hTQ hty hS_sig hP hEnv hctx _
+      (inv_underAll (inv_append hq (hX hbs hS_sig hP M hM hsat hctx _ hq).2)) q (List.mem_of_mem_filter h)
   have hX : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →
