@@ -426,8 +426,8 @@ def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Boo
   | some js, some (xs, _, body, _) => match C.sig.sig.funs d.1 js, entryAt C.scopes d.1 js with
     | some (ks, k), some c =>
       xs == d.2.1 && !anyE isQ (fun _ => false) body &&
-      c.types.all (fun p => decide (p.1 < top C) && tyEq (erase p.2) p.2 && okTyC C p.2 && bagsIn C xs p.2 &&
-        tpsIn xs p.2) &&
+      c.types.all (fun p => decide (p.1 < top C) && tyEq p.2 (elemTy C.elems p.1) && tyEq (erase p.2) p.2 &&
+        okTyC C p.2 && bagsIn C xs p.2 && tpsIn xs p.2) &&
       genK C xs k && genKs C xs ks &&
       C.sig.funs.all fun e => e.1 != d.1 || (e.2.1.length == xs.length && e.2.1.all (· < top C) &&
         (match instKindsC C xs (e.2.1.map (elemTy C.elems)) (k :: ks) with
@@ -465,15 +465,18 @@ noncomputable def polyAt (C : Coverage) (f : Id) (tps : List Ty) : Option (List 
   if polyOk C && !freeTPs tps && tysEq (erase_all tps) tps && okArgs C tps then polyEntry C f tps else none
 
 /-- The signature of the coverage, with the elements of every other type, of the kinds of their
-types, where quantifiers may range over those of other type parameters, and functions without type
-parameters called at any type arguments. -/
+types, where quantifiers may range over those of other type parameters, functions without type
+parameters called at any type arguments, and functions with type parameters at the instances of
+`polyFuns` and `polyAt`. -/
 noncomputable def sigOf (C : Coverage) : Sig :=
   let S := C.sig.sig
   { S with
     elemKind := fun i => if i < top C then S.elemKind i else kindOf (K_of C) (elemsAt C i)
     quant := fun i => if i < top C then S.quant i else isTParam C (elemsAt C i)
-    funsAt := fun f tps => (S.funs f []).or (S.funsAt f tps)
-    totalAt := fun f tps => S.total f [] || S.totalAt f tps }
+    funsAt := fun f tps => ((S.funs f []).or (S.funsAt f tps)).or (polyAt C f tps)
+    totalAt := fun f tps => S.total f [] || S.totalAt f tps || ((polyAt C f tps).isSome && polyTotal C f)
+    funs := fun f is => (S.funs f is).or (polyFuns C f is)
+    total := fun f is => S.total f is || ((polyFuns C f is).isSome && polyTotal C f) }
 
 /-- The types of the elements of `sigOf`. -/
 noncomputable def teOf (C : Coverage) (i : Nat) (T : Ty) : Prop := elemsAt C i = T
