@@ -175,9 +175,9 @@ theorem mem_param_ids_of : ∀ {ctx : List Param} {x : Id} {T : Ty}, Param.Param
 
 /-- The types of an entry's context are as many as its variables. -/
 theorem entryTys_length (s : List Param) : ∀ ctx : List Param,
-    (param_ids ctx).length = (subst_params s ctx).length
+    (param_ids ctx).length = (erase_all (subst_params s ctx)).length
   | [] => rfl
-  | .Param _ _ :: ctx => by simp [param_ids, subst_params, entryTys_length s ctx]
+  | .Param _ _ :: ctx => by simp [param_ids, subst_params, erase_all, entryTys_length s ctx]
 
 /-! ## The encoded closures check -/
 
@@ -234,7 +234,7 @@ theorem qLt_qLD (hO : O.Sound)
   have hctx : entryCtxS (env_subst O (encTBs N tys)) (encParams N ctx) =
       encParams N (entryCtx O tys ctx) := by
     rw [hsub, entryCtx_eq]
-    simp only [entryCtxS, param_ids_encParams, subst_encParams, encParams_zip]
+    simp only [entryCtxS, param_ids_encParams, subst_encParams, erase_all_enc, encParams_zip]
   simp only [erase, encTy]
   rw [value_checks]
   simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
@@ -253,7 +253,7 @@ theorem qLt_qLD (hO : O.Sound)
     exact ⟨v', hv'⟩
   · -- the variables that the encoded lambda reads have types
     refine ctx_covers_of fun x v' _ hf => ?_
-    exact ctx_type_zip_some (tys := subst_params (env_subst O (encTBs N tys)) (encParams N ctx))
+    exact ctx_type_zip_some (tys := erase_all (subst_params (env_subst O (encTBs N tys)) (encParams N ctx)))
       (entryTys_length _ _) (by rw [param_ids_encParams]; exact hfv x hf)
   · -- the captured values check
     show captured_typed O _ _ Le (entryCtxS (env_subst O (encTBs N tys)) (encParams N ctx)) [] vars' = true

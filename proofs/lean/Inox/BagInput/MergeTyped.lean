@@ -77,6 +77,9 @@ theorem subKey_keyOk {s t : Ty} {v : Value} (h : subKey s t = true) (hv : keyOk 
 theorem subKey_keyTy {s t : Ty} (h : subKey s t = true) : keyTy s = true ∧ keyTy t = true := by
   cases s <;> cases t <;> simp_all [subKey, keyTy]
 
+theorem declared_key {ss : List ADTSort} {t : Ty} (ht : keyTy t = true) : declared_type ss t = true := by
+  cases t <;> simp_all [keyTy, declared_type]
+
 theorem fo_type_key {ss : List ADTSort} {es : List Id} {t : Ty} (ht : keyTy t = true) :
     fo_type ss es t = true := by
   cases t <;> simp_all [keyTy, fo_type]
@@ -937,7 +940,7 @@ theorem admissible_merge {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true
     env_subst, subst_types, param_types, mergeParams, subst_type, subst_type_key hK,
     subst_type_key hV, type_of, mergeBody, zip_params, erase_all, append_params,
     ctx_type, erase_type, param_ids, Ne.symm hma, Ne.symm hmb, Ne.symm hab, pure_expr, reads_declared,
-    captured_typed, no_type_bindings, fo_type_key hK]
+    declared_type, declared_key hK, declared_key hV, captured_typed, no_type_bindings, fo_type_key hK]
   exact .inl ⟨⟨[], by simp [ctx_bound, ctx_covers, declared_params]⟩, by simp [is_type]⟩
 
 theorem setOk_shape {t : Ty} {v : Value} (h : setOk t v = true) : ∃ base ks, v = .SetV base ks := by

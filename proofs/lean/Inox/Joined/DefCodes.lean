@@ -1,4 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.DeclaredErase
+import Inox.LocalTyping
 import Inox.Joined.ClassLower
 import Inox.Joined.DfltFns
 import Inox.Joined.Down
@@ -38,7 +40,7 @@ theorem dfltE_tc {cs : List Constructor} {ss : List ADTSort}
   | .SetType T, _, _, h => by
     simp only [dfltE, Option.ite_none_right_eq_some, Option.some.injEq] at h
     obtain ⟨-, rfl⟩ := h
-    have := esubst_nil T
+    have := esubst_nil (erase T)
     simp only [List.lookup_nil] at this
     simp [tcE, tcL, erase, this, erase_erase]
   | .BagType T, _, _, h => by
@@ -47,7 +49,7 @@ theorem dfltE_tc {cs : List Constructor} {ss : List ADTSort}
     · next hE =>
       cases h
       simp only [dfltTys, Bool.and_eq_true] at hE
-      have := esubst_nil T
+      have := esubst_nil (erase T)
       simp only [List.lookup_nil] at this
       simp [tcE, tcP, erase, this, erase_erase, hE.2]
     · cases h
@@ -59,7 +61,7 @@ theorem dfltE_tc {cs : List Constructor} {ss : List ADTSort}
     simp only [dfltE, Option.ite_none_right_eq_some, Option.map_eq_some_iff] at h
     obtain ⟨-, b, h, rfl⟩ := h
     simp only [tcE, erase, dfltE_tc h, Option.map_some, param_types_dflt]
-    rw [← esubsts_nil Ts]
+    rw [esubsts_nil (erase_all Ts), erase_all_erase_all]
   | .CharType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h | .RoundingModeType, _, _, h
   | .TypeParameter _, _, _, h | .MapType _ _, _, _, h | .ADTType _ _, _, _, h
   | .RefinementType _ _ _, _, _, h | .PropType, _, _, h | .PiType _ _, _, _, h
@@ -88,12 +90,12 @@ theorem dfltE_pure {cs : List Constructor} {ss : List ADTSort} :
   | .SetType T, _, h => by
     simp only [dfltE, Option.ite_none_right_eq_some, Option.some.injEq] at h
     obtain ⟨hd, rfl⟩ := h
-    simpa [pure_expr, pure_exprs, dfltTys] using hd
+    simpa [pure_expr, pure_exprs, dfltTys] using declared_erase _ _ hd
   | .BagType T, _, h => by
     simp only [dfltE, Option.ite_none_right_eq_some, Option.some.injEq] at h
     obtain ⟨hd, rfl⟩ := h
     simp only [dfltTys, Bool.and_eq_true] at hd
-    simpa [pure_expr, pure_entries] using hd.1
+    simpa [pure_expr, pure_entries] using declared_erase _ _ hd.1
   | .TupleType Ts, _, h => by
     simp only [dfltE, Option.map_eq_some_iff] at h
     obtain ⟨es, h, rfl⟩ := h
@@ -107,8 +109,8 @@ theorem dfltE_pure {cs : List Constructor} {ss : List ADTSort} :
     | nil => rfl
     | cons T Ts ih =>
       simp only [List.all_cons, Bool.and_eq_true] at hd
-      simp only [List.map_cons, declared_params, ih hd.2, Bool.and_true]
-      exact hd.1
+      simp only [erase_all, List.map_cons, declared_params, ih hd.2, Bool.and_true]
+      exact declared_erase _ _ hd.1
   | .CharType, _, h | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h
   | .TypeParameter _, _, h | .MapType _ _, _, h | .ADTType _ _, _, h
   | .RefinementType _ _ _, _, h | .PropType, _, h | .PiType _ _, _, h
@@ -137,7 +139,7 @@ theorem dfltE_closed {E : DfltTys} {x : Id} :
   | .SetType T, _, h | .BagType T, _, h => by
     simp only [dfltE, Option.ite_none_right_eq_some, Option.some.injEq] at h
     obtain ⟨-, rfl⟩ := h
-    simp [occurs_free, occurs_free_exprs, occurs_free_entries]
+    simp [occurs_free, occurs_free_exprs, occurs_free_entries, Inox.Local.fv_erase]
   | .TupleType Ts, _, h => by
     simp only [dfltE, Option.map_eq_some_iff] at h
     obtain ⟨es, h, rfl⟩ := h
@@ -145,7 +147,11 @@ theorem dfltE_closed {E : DfltTys} {x : Id} :
   | .FunctionType Ts U, _, h => by
     simp only [dfltE, Option.ite_none_right_eq_some, Option.map_eq_some_iff] at h
     obtain ⟨-, b, h, rfl⟩ := h
-    simp [occurs_free, dfltE_closed (x := x) h]
+    have : ∀ Ts : List Ty, occurs_free_params x ((erase_all Ts).map (.Param "$x")) = false := fun Ts => by
+      induction Ts with
+      | nil => rfl
+      | cons T Ts ih => simp [erase_all, occurs_free_params, Inox.Local.fv_erase, ih]
+    simp [occurs_free, dfltE_closed (x := x) h, this]
   | .CharType, _, h | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h
   | .TypeParameter _, _, h | .MapType _ _, _, h | .ADTType _ _, _, h
   | .RefinementType _ _ _, _, h | .PropType, _, h | .PiType _ _, _, h

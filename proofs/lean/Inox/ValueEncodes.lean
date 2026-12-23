@@ -216,9 +216,9 @@ abbrev Pin (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (is' :
     (eqv : FunctionEquality) (ft : FunctionTypes) : Program := .Program fs cs ss is' eqv ft
 
 /-- The context in which `value_checks` checks the values that a closure of an entry `(ps, b, ctx)`
-of the lambdas captures: that of the entry, resolved in the closure's type bindings. -/
+of the lambdas captures: that of the entry, resolved in the closure's type bindings, without refinements. -/
 abbrev entryCtx (O : Oracle) (tys : List TypeBinding) (ctx : List Param) : List Param :=
-  zip_params (param_ids ctx) (subst_params (env_subst O tys) ctx)
+  zip_params (param_ids ctx) (erase_all (subst_params (env_subst O tys) ctx))
 
 /-- The type that the check gives the body `b` of a closure, with its parameters `ps` and the captured
 values at the types of `c`. -/

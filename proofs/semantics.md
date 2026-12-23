@@ -2888,7 +2888,7 @@ closures of a list of lambdas `L` check whatever their bodies, in the context of
 type bindings of the sorts of the program: those
 of the program and of what is asked of it (`lambdas`), which evaluation makes,
 each with the types of the variables of its scope, resolved in the type
-bindings of the closure (a lambda of a generic function has type parameters in
+bindings of the closure and without their refinements (a lambda of a generic function has type parameters in
 its scope); a lambda fixes the types of its free variables, as an empty set
 checks at any element type. Either context gives a type to each captured
 variable that the lambda reads (`ctx-covers`), and binds no variable that the
@@ -4213,9 +4213,9 @@ through one variable is admissible where the other is.
                         (is-type (erase u)
                           (type-of P gt sub (append-params (zip-params (param-ids ps) pts) ctx) b)))))
                   ;; a lambda of `L`, in the context of its entry, of declared types, resolved in the closure's type
-                  ;; bindings
+                  ;; bindings, without refinements
                   (exists ((ctx (List Param)))
-                    (let ((c (zip-params (param-ids ctx) (subst-params sub ctx))))
+                    (let ((c (zip-params (param-ids ctx) (erase-all (subst-params sub ctx)))))
                       (and (and (and (and (mem-lambda ps b ctx L) (declared-params (program-sorts P) ctx))
                             (declared-params (program-sorts P) sub))
                           (and (and (ctx-bound c vars) (ctx-covers c vars (Lambda ps b)))
