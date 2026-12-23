@@ -917,7 +917,7 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
       | nil =>
         have := printExprs_nil hss; subst this
         cases sts with
-        | nil => simp at hty
+        | nil => exact absurd hty (by intro h; cases h)
         | cons st sts =>
           rw [keyed, appOrAtom, read_of_sym (readSym_keyed0 c _ _ _ _ hsym), readKeyed0]
           simp only [hkind, beq_self_eq_true, ite_true, hid, hty]
@@ -955,7 +955,7 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
       | nil =>
         have := printExprs_nil hss; subst this
         cases sts with
-        | nil => simp at hty
+        | nil => exact absurd hty (by intro h; cases h)
         | cons st sts =>
           rw [keyed, appOrAtom, read_of_sym (readSym_keyed0 c _ _ _ _ hsym), readKeyed0]
           simp only [hkind, beq_self_eq_true, beq_iff_eq, ite_true, hid, hty]
@@ -1120,11 +1120,12 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     cases es with
     | nil =>
       simp [printExprs] at hss; subst hss
-      rw [inserts, read_emptyset, hty]; rfl
+      rw [inserts, read_emptyset, tyRead_of hty]; rfl
     | cons e es' =>
       simp only [List.cons.sizeOf_spec] at hn
       obtain ⟨m', rfl⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
-      rw [read_inserts c (m' + 1) _ _ ss _ (read_emptyset c m' st) ip (printExprs_ne hss), hty]
+      rw [read_inserts c (m' + 1) _ _ ss _ (by rw [read_emptyset, tyRead_of hty]; rfl) ip
+        (printExprs_ne hss)]
       rfl
   | .FiniteBag ps t, s, n, hok, hp, hn => by
     obtain ⟨m, rfl⟩ := fuel_succ hn
@@ -1137,7 +1138,7 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
       simp [printPairs] at hpp; subst hpp
       obtain ⟨st, hst, hty⟩ := hemp rfl
       simp [hst] at hp; subst hp
-      rw [read_bagempty, hty]; rfl
+      rw [read_bagempty, tyRead_of hty]; rfl
     | [.ExprPair a b], qs, hpp, hps, _, hn, hp =>
       rcases ha : printExpr N a with _ | sa <;> rcases hb : printExpr N b with _ | sb <;>
         simp [printPairs, ha, hb] at hpp
@@ -1171,7 +1172,7 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
       (by omega) ?_ n (by omega)
     intro j hj
     obtain ⟨j', rfl⟩ : ∃ j', j = j' + 1 := ⟨j - 1, by omega⟩
-    rw [read_const, read_print N c d sd j' hokd hd (by omega), htk, htv]
+    rw [read_const, read_print N c d sd j' hokd hd (by omega), tyRead_of htk, tyRead_of htv]
     rfl
   | .Plus a b, s, n, hok, hp, hn => by
     rcases hsa : printExpr N a with _ | sa <;> rcases hsb : printExpr N b with _ | sb <;>

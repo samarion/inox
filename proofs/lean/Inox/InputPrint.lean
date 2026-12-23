@@ -657,7 +657,7 @@ def SymOk (c : Ctx) (kind : String) (k : String) (id : Id) : Prop :=
 
 /-- A type that a type argument reads back as: `tyOf` of its print is the type. -/
 def TyArgOk (N : Names) (c : Ctx) (t : Ty) : Prop :=
-  ∃ s, printTy N t = some s ∧ tyOf c s = t
+  ∃ s, printTy N t = some s ∧ tyOf c s = some t
 
 /-- A type of a parameter of a lambda or a quantifier that reads back as itself. -/
 def ParamTyOk (N : Names) (c : Ctx) (t : Ty) : Prop :=

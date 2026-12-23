@@ -700,8 +700,11 @@ theorem readSym_keyed0 (c : Ctx) (rd : Sexp → Except String Expr) (k : String)
     readSym c rd (.expr [.atom "as", .atom k, .expr (t :: ts)]) = some (readKeyed0 c k t ts) := by
   simp [readSym, h]
 
+theorem tyRead_of {c : Ctx} {s : Sexp} {t : Ty} (h : tyOf c s = some t) : tyRead c s = .ok t := by
+  simp only [tyRead, h]
+
 theorem tys_read (N : Names) (c : Ctx) : ∀ (tps : List Ty) (ss : List Sexp),
-    (∀ t ∈ tps, TyArgOk N c t) → printTys N tps = some ss → ss.map (tyOf c) = tps
+    (∀ t ∈ tps, TyArgOk N c t) → printTys N tps = some ss → ss.mapM (tyRead c) = .ok tps
   | [], ss, _, hp => by simp [printTys] at hp; subst hp; rfl
   | t :: tps, ss, hok, hp => by
     rcases ht : printTy N t with _ | st <;> rcases hss : printTys N tps with _ | ss' <;>
@@ -709,7 +712,8 @@ theorem tys_read (N : Names) (c : Ctx) : ∀ (tps : List Ty) (ss : List Sexp),
     subst hp
     obtain ⟨s', hs', hr⟩ := hok t (by simp)
     rw [ht] at hs'; cases hs'
-    simp only [List.map_cons, hr, tys_read N c tps ss' (fun t ht => hok t (by simp [ht])) hss]
+    rw [List.mapM_cons, tyRead_of hr, tys_read N c tps ss' (fun t ht => hok t (by simp [ht])) hss]
+    rfl
 
 theorem printExprs_nil {N : Names} {es : List Expr} (h : printExprs N es = some []) : es = [] := by
   cases es with
@@ -786,13 +790,15 @@ theorem readIte_fp (rd : Sexp → Except String Expr) (e x a b : Sexp) (w : Int)
   simp only [readIte, h]
 
 theorem read_emptyset (c : Ctx) (m : Nat) (t : Sexp) :
-    readExpr c (m + 1) (.expr [.atom "as", .atom "emptyset", t]) = .ok (.FiniteSet [] (tyOf c t)) := by
+    readExpr c (m + 1) (.expr [.atom "as", .atom "emptyset", t]) =
+      (do pure (.FiniteSet [] (← tyRead c t))) := by
   cases t with
   | atom => rfl
   | expr l => cases l <;> rfl
 
 theorem read_bagempty (c : Ctx) (m : Nat) (t : Sexp) :
-    readExpr c (m + 1) (.expr [.atom "as", .atom "bag.empty", t]) = .ok (.FiniteBag [] (tyOf c t)) := by
+    readExpr c (m + 1) (.expr [.atom "as", .atom "bag.empty", t]) =
+      (do pure (.FiniteBag [] (← tyRead c t))) := by
   cases t with
   | atom => rfl
   | expr l => cases l <;> rfl
@@ -804,7 +810,7 @@ theorem read_singleton (c : Ctx) (m : Nat) (e k : Sexp) :
 
 theorem read_const (c : Ctx) (m : Nat) (k v d : Sexp) :
     readExpr c (m + 1) (.expr [.expr [.atom "as", .atom "const", .expr [.atom "Array", k, v]], d]) =
-      (do pure (.FiniteMap [] (← readExpr c m d) (tyOf c k) (tyOf c v))) := rfl
+      (do pure (.FiniteMap [] (← readExpr c m d) (← tyRead c k) (← tyRead c v))) := rfl
 
 theorem read_insert_many (c : Ctx) (m : Nat) (a e e' : Sexp) (es : List Sexp) :
     readExpr c (m + 1) (.expr (.atom "insert" :: a :: e :: e' :: es)) =

@@ -720,15 +720,20 @@ def CtxOk (c : Ctx) : Prop :=
   ∀ a ∈ ["Int", "Bool", "Real", "String", "Char", "UnitTuple", "RoundingMode"],
     c.table.kind a ≠ "sort" ∧ (a = c.elem → a = "Int" ∨ a = "Bool")
 
+theorem tyOf_atom (c : Ctx) (a : String) :
+    tyOf c (.atom a) = some (if a != c.elem && c.table.kind a == "sort" then
+      Ty.ADTType (c.table.id a) []
+      else if a != c.elem then (readSortTy c [] 100 (.atom a)).getD (readTy (.atom a))
+      else readTy (.atom a)) := by
+  simp only [tyOf]; split <;> (try split) <;> rfl
+
 theorem tyOf_print_aux {N : Names} {c : Ctx} {t : Ty} {s : Sexp} (hc : CtxOk c) (n : Nat)
     (hok : TyOk N c [] (n + 1) t)
-    (hr : readSortTy c [] 100 s = some t) (hp : printTy N t = some s) : tyOf c s = t := by
+    (hr : readSortTy c [] 100 s = some t) (hp : printTy N t = some s) : tyOf c s = some t := by
   cases s with
-  | expr xs =>
-    show (readSortTy c [] 100 (.expr xs)).getD (readTy (.expr xs)) = t
-    rw [hr]
-    rfl
+  | expr xs => exact hr
   | atom a =>
+    rw [tyOf_atom, Option.some.injEq]
     show (if a != c.elem && c.table.kind a == "sort" then Ty.ADTType (c.table.id a) []
       else if a != c.elem then (readSortTy c [] 100 (.atom a)).getD (readTy (.atom a))
       else readTy (.atom a)) = t
@@ -828,7 +833,7 @@ theorem tyOf_print_aux {N : Names} {c : Ctx} {t : Ty} {s : Sexp} (hc : CtxOk c) 
 
 /-- **The type that a type argument is printed as reads back as the type**, where `TyOk` holds. -/
 theorem tyOf_print {N : Names} {c : Ctx} {t : Ty} {s : Sexp} (hc : CtxOk c)
-    (hok : TyOk N c [] 100 t) (hp : printTy N t = some s) : tyOf c s = t :=
+    (hok : TyOk N c [] 100 t) (hp : printTy N t = some s) : tyOf c s = some t :=
   tyOf_print_aux hc 99 hok (read_printTy hok hp) hp
 
 /-- A type argument of a call reads back where `TyOk` holds, as the round trip of expressions asks
