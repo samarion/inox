@@ -61,6 +61,15 @@ theorem declared_param_types : ∀ {ps : List Param}, declared_params ss ps = tr
     show (declared_type ss t && declared_types ss (param_types ps)) = true
     simp [h.1, declared_param_types h.2]
 
+theorem same_arity_erase : ∀ (xs : List Id) (ts : List Ty), same_arity xs (erase_all ts) = same_arity xs ts
+  | [], [] | [], _ :: _ | _ :: _, [] => rfl
+  | _ :: xs, _ :: ts => same_arity_erase xs ts
+
+theorem same_arity_subst (s : List Param) : ∀ (xs : List Id) (ts : List Ty),
+    same_arity xs (subst_types s ts) = same_arity xs ts
+  | [], [] | [], _ :: _ | _ :: _, [] => rfl
+  | _ :: xs, _ :: ts => same_arity_subst s xs ts
+
 mutual
 /-- Erasing the refinements of a declared type keeps it declared. -/
 theorem declared_erase : ∀ (t : Ty), declared_type ss t = true → declared_type ss (erase t) = true
@@ -77,9 +86,7 @@ theorem declared_erase : ∀ (t : Ty), declared_type ss t = true → declared_ty
     simp [declared_erase_all ts h.1, declared_erase u h.2]
   | .ADTType s ts, h => by
     simp only [declared_type, Bool.and_eq_true] at h
-    show ((match lookup_sort ss s with | .Ok _ => true | _ => false) &&
-      declared_types ss (erase_all ts)) = true
-    rw [Bool.and_eq_true]
+    simp only [erase, declared_type, same_arity_erase, Bool.and_eq_true]
     exact ⟨h.1, declared_erase_all ts h.2⟩
   | .RefinementType _ u _, h => declared_erase u h
   | .PiType ps u, h => by
@@ -138,9 +145,7 @@ theorem declared_subst (hs : ∀ x u, ctx_type s x = some u → declared_type ss
     simp [declared_subst_types hs ts h.1, declared_subst hs u h.2]
   | .ADTType srt ts, h => by
     simp only [declared_type, Bool.and_eq_true] at h
-    show ((match lookup_sort ss srt with | .Ok _ => true | _ => false) &&
-      declared_types ss (subst_types s ts)) = true
-    rw [Bool.and_eq_true]
+    simp only [subst_type, declared_type, same_arity_subst, Bool.and_eq_true]
     exact ⟨h.1, declared_subst_types hs ts h.2⟩
   | .RefinementType _ u _, h => declared_subst hs u h
   | .PiType ps u, h => by
@@ -371,6 +376,22 @@ theorem declared_type_at : ∀ {ts : List Ty} {i : Int} {T : Ty}, declared_types
     · cases h; exact hn.1
     · exact declared_type_at hn.2 h
 
+/-- The type arguments that `field_types` takes are as many as the type parameters of the sort. -/
+theorem arity_of_field_types {cs : List Constructor} {s c : Id} {tps fts : List Ty}
+    (h : field_types cs ss s tps c = some fts) :
+    (match lookup_sort ss s with
+      | .Ok (.Sort _ tparams _ _) => same_arity tparams tps
+      | _ => false) = true := by
+  unfold field_types at h
+  split at h
+  · split at h
+    · rename_i hl
+      split at h
+      · rename_i hc; simp only [hl]; exact hc.2
+      · cases h
+    · cases h
+  · cases h
+
 theorem sort_declared_of_invariant_ok {gt : List Instance} {s : Id} {tps : List Ty}
     (h : invariant_ok ss gt s tps = true) :
     (match lookup_sort ss s with | .Ok _ => true | _ => false) = true := by
@@ -477,9 +498,8 @@ theorem declared_lt
   | BVNarrowingCast a w | BVWideningCast a w | BVUnsignedToSigned a | BVSignedToUnsigned a
   | BVToInt a | Not a | IsConstructor a _ =>
     simp only [type_of] at hT
-    split at hT
-    · cases hT; rfl
-    · cases hT
+    repeat' split at hT
+    all_goals first | (cases hT; rfl) | cases hT
   | IntegerLiteral _ | BooleanLiteral _ | UnitLiteral | FractionLiteral _ _ | RoundNearestTiesToEven
   | RoundNearestTiesToAway | RoundTowardPositive | RoundTowardNegative | RoundTowardZero =>
     simp only [type_of, Option.some.injEq] at hT; subst hT; rfl
@@ -555,7 +575,7 @@ theorem declared_lt
       | some u =>
         simp only [ha, hb] at hT
         split at hT
-        · cases hT; rfl
+        · cases comparing_inv hT; rfl
         · cases hT
   | And es | Or es =>
     simp only [type_of] at hT
@@ -601,13 +621,10 @@ theorem declared_lt
         | some ats =>
           simp only [hcs', hfs, hats] at hT
           split at hT
-          · rename_i hc; cases hT
+          · cases hT
             simp only [pure_expr, Bool.and_eq_true] at hp
-            show ((match lookup_sort ss s with | .Ok _ => true | _ => false) &&
-              declared_types ss (erase_all (subst_types sub tps))) = true
-            rw [Bool.and_eq_true]
-            exact ⟨sort_declared_of_invariant_ok hc.1.1,
-              declared_erase_all ss _ (declared_subst_types hsub _ hp.1)⟩
+            simp only [declared_type, Bool.and_eq_true]
+            exact ⟨arity_of_field_types hfs, declared_erase_all ss _ (declared_subst_types hsub _ hp.1)⟩
           · cases hT
   | FunctionInvocation g tps args =>
     simp only [type_of] at hT
@@ -659,12 +676,13 @@ theorem declared_lt
     split at hT
     · split at hT
       · split at hT
-        · cases hT; rfl
+        · cases comparing_inv hT; rfl
         · cases hT
       · cases hT
     · cases hT
   | SetIntersection a b | SetUnion a b | SetDifference a b =>
     simp only [type_of] at hT
+    try replace hT := comparing_set_inv hT
     obtain ⟨t, ha, -, rfl⟩ := set_op_type_inv hT
     exact ihc a ha
   | FiniteBag es base =>
@@ -701,7 +719,7 @@ theorem declared_lt
     simp only [type_of] at hT
     split at hT
     · split at hT
-      · cases hT
+      · cases comparing_inv hT
         simp only [pure_expr, Bool.and_eq_true] at hp
         show (declared_type ss _ && declared_type ss _) = true
         simp [declared_erase ss _ (declared_subst hsub _ hp.2.1),
@@ -714,7 +732,7 @@ theorem declared_lt
     · rename_i k v ha
       split at hT
       · split at hT
-        · cases hT
+        · cases comparing_inv hT
           have ea := ihc a ha
           simp only [declared_type, Bool.and_eq_true] at ea; exact ea.2
         · cases hT
@@ -727,7 +745,7 @@ theorem declared_lt
       split at hT
       · split at hT
         · split at hT
-          · cases hT; exact ihc a ha
+          · cases comparing_inv hT; exact ihc a ha
           · cases hT
         · cases hT
       · cases hT

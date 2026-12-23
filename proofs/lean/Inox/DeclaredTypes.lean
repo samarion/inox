@@ -16,16 +16,23 @@ open Inox.Semantics Inox.Bags
 
 section Enc
 variable {N : Names} {ss ss' : List ADTSort}
-  (hS : ∀ s, (∃ d, lookup_sort ss s = .Ok d) → ∃ d, lookup_sort ss' s = .Ok d)
-  (hW : ∃ d, lookup_sort ss' N.wbag = .Ok d)
+  (hS : ∀ s d, lookup_sort ss s = .Ok d → lookup_sort ss' s = .Ok d)
+  (hW : ∃ s x i e, lookup_sort ss' N.wbag = .Ok (.Sort s [x] i e))
+
+theorem same_arity_encTys (N : Names) : ∀ (xs : List Id) (ts : List Ty),
+    same_arity xs (encTys N ts) = same_arity xs ts
+  | [], [] | [], _ :: _ | _ :: _, [] => by simp [same_arity, encTys]
+  | _ :: xs, _ :: ts => by simp only [same_arity, encTys, same_arity_encTys N xs ts]
 
 include hS in
-theorem declared_sort {s : Id} (h : (match lookup_sort ss s with | .Ok _ => true | _ => false) = true) :
-    (match lookup_sort ss' s with | .Ok _ => true | _ => false) = true := by
+theorem declared_sort {s : Id} {ts : List Ty}
+    (h : (match lookup_sort ss s with | .Ok (.Sort _ ps _ _) => same_arity ps ts | _ => false) = true) :
+    (match lookup_sort ss' s with
+      | .Ok (.Sort _ ps _ _) => same_arity ps (encTys N ts) | _ => false) = true := by
   split at h
-  · rename_i d hd
-    obtain ⟨d', hd'⟩ := hS s ⟨d, hd⟩
-    rw [hd']
+  · rename_i hd
+    rw [hS s _ hd]
+    simpa only [same_arity_encTys] using h
   · cases h
 
 set_option linter.unusedSectionVars false
@@ -37,8 +44,8 @@ theorem declared_encTy : ∀ t : Ty, declared_type ss t = true →
     declared_type ss' (encTy N t) = true
   | .BagType t, h => by
     simp only [declared_type, encTy, Bool.and_eq_true] at h ⊢
-    obtain ⟨d, hd⟩ := hW
-    simp only [hd, declared_types, declared_encTy t h, Bool.and_self, and_self]
+    obtain ⟨d, x, i, e, hd⟩ := hW
+    simp only [hd, same_arity, declared_types, declared_encTy t h, Bool.and_self, and_self]
   | .TupleType ts, h => by
     simp only [declared_type, encTy] at h ⊢; exact declared_encTys ts h
   | .SetType t, h | .RefinementType _ t _, h => by

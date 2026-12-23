@@ -44,7 +44,7 @@ theorem gtOk_of_instances_ok {P : Program} {gt : List Instance} (h : instances_o
     rename_i nm tparams ids pts r body hl
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
     obtain ⟨⟨hlen, hts, hu⟩, hty⟩ := hc
-    refine ⟨nm, tparams, ids, pts, r, body, hl, ids_fit_exactly_iff _ _ hlen, ⟨?_, ?_⟩, ?_⟩
+    refine ⟨nm, tparams, ids, pts, r, body, hl, ids_fit_exactly_iff _ _ hlen.1, ⟨?_, ?_⟩, ?_⟩
     · rw [subst_types_map, ctxL_zip] at hts; exact hts
     · rw [subst_type_eq, ctxL_zip] at hu; exact hu
     rw [is_type_eq (erase_erase u)] at hty

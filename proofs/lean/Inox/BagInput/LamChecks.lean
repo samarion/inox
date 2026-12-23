@@ -115,12 +115,13 @@ theorem lamEnc_mono {O : Oracle} {N : Bags.Names} {S : Sig} {T0 : Nat → Ty} {K
     {gt : List Instance} {L : List LambdaEntry}
     {QL1 QL2 : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
     {ps : List Param} {b : Expr} {tys : List TypeBinding}
-    (hm : ∀ ctx ps' b' tys', mem_lambda ps b ctx L = true → QL1 ps b ctx tys ps' b' tys' →
+    (hm : ∀ ctx ps' b' tys', mem_lambda ps b ctx L = true →
+      declared_params (program_sorts P) ctx = true → QL1 ps b ctx tys ps' b' tys' →
       QL2 ps b ctx tys ps' b' tys')
     (h : LamEnc O N S T0 K P gt L QL1 ps b tys) : LamEnc O N S T0 K P gt L QL2 ps b tys := by
-  intro ctx ts u hmem hpts hty
-  obtain ⟨Te', cl, ub, Γ, ps', b', tys', he, hT, hA, hΓ, hq⟩ := h ctx ts u hmem hpts hty
-  exact ⟨Te', cl, ub, Γ, ps', b', tys', he, hT, hA, hΓ, hm ctx ps' b' tys' hmem hq⟩
+  intro ctx ts u hmem hd hpts hty
+  obtain ⟨Te', cl, ub, Γ, ps', b', tys', he, hT, hA, hΓ, hq⟩ := h ctx ts u hmem hd hpts hty
+  exact ⟨Te', cl, ub, Γ, ps', b', tys', he, hT, hA, hΓ, hm ctx ps' b' tys' hmem hd hq⟩
 
 /-- `lamsCheck_sound` with `lamTypedCheck`: `LamEnc` with `QLt`. -/
 theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig} {S0 : Sig}
@@ -133,7 +134,7 @@ theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig}
     (hin : ∀ ctx, mem_lambda ps b ctx L = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ C ∧ c.sub = env_subst O tys) :
     LamEnc O N S0 T0 K P gt L (QLt O N P Pe Le) ps b tys := by
-  intro ctx ts u hm hpts hty
+  intro ctx ts u hm _ hpts hty
   obtain ⟨c, hcm, hcs⟩ := hin ctx hm
   simp only [lamTypedCheck, Bool.and_eq_true, List.all_eq_true] at ht
   obtain ⟨⟨hGi, hGe⟩, ht⟩ := ht
@@ -289,25 +290,25 @@ theorem lamEncD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
     (hcl : elemsClosedCheck C = true) {G0 : List Instance}
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true)
+    (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     {g : List (Id × Kind) → Expr → Kind} {gt : List Instance}
     {Le Ls : List LambdaEntry} {Cc : List (LambdaEntry × LamCert)} {Gi Ge : List Instance}
     (hlc : lamsCheck C.names C.sig C.elems g (K_of C) R0.program gt Le Cc = true)
     (hlt : lamTypedCheck C.names R0.program Gi Re.program Ge Cc = true)
     {ps : List Param} {b : Expr} {tys : List TypeBinding} (hn : nbTBs C.names tys = true)
     (hin : ∀ ctx, mem_lambda ps b ctx Ls = true →
-      ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ Cc ∧ c.sub = env_subst O tys)
-    (hLd : ∀ ctx, mem_lambda ps b ctx Ls = true → declared_params R0.sorts ctx = true) :
+      ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ Cc ∧ c.sub = env_subst O tys) :
     LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.program gt Ls
       (QLD O R0.program Re.program Le R0.sorts C.names) ps b tys := by
-  have hF := progFit_of hb hpf
+  have hF := progFit_of hb hpf hef
   have h0 := tysAt_cover hO hTW hok h hi hc
   have hT : TysAt O C.names (TeOf C.elems) (elemsAt C) tys (encTBs C.names tys) :=
     TysAt.of_nil hO h0 (fun i T hm => by
       have := List.all_eq_true.1 hcl _ hm
       simpa using this) hn
   obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  exact lamEnc_mono (fun ctx _ _ _ hm hq => qLt_qLD hO (fun s ⟨d, hd⟩ => ⟨d, hF.sort s d hd⟩)
-      ⟨_, hF.wrap.2⟩ (hLd ctx hm) hq)
+  exact lamEnc_mono (fun ctx _ _ _ _ hd hq => qLt_qLD hO (fun s ⟨d, hd⟩ => ⟨d, hF.sort s d hd⟩)
+      ⟨_, hF.wrap.2⟩ hd hq)
     (lamsCheckT_sound hO (L := Ls) (sigOf_grows hfa) hlc hlt hT hin)
 
 end

@@ -103,7 +103,7 @@ theorem lamsCheck_sound {O : Oracle} {N : Names} {S : CSig} {S0 : Sig} (hS : S.s
     (hin : ∀ ctx, mem_lambda ps b ctx L = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ C ∧ c.sub = env_subst O tys) :
     LamEnc O N S0 T0 K P gt L (QLe N Le) ps b tys := by
-  intro ctx ts u hm hpts hty
+  intro ctx ts u hm _ hpts hty
   obtain ⟨c, hcm, hcs⟩ := hin ctx hm
   simp only [lamsCheck, List.all_eq_true] at h
   have hc := h _ hcm

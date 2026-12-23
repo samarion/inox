@@ -66,11 +66,12 @@ theorem admHooks_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
     (hi : Re.interps = mergeInterps C.plain.sig Re) (hc : sigOfCheck C = true) {G0 : List Instance}
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true)
+    (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     (hdc : declCheck R0 = true) {Ls : List LambdaEntry} :
     ∀ gt, instances_ok R0.program gt gt = true →
       AdmHooks O C R0 Re Ls (QLD O R0.program Re.program Ls R0.sorts C.names) gt := by
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW hok h hi hc
-  have hF := progFit_of hb hpf
+  have hF := progFit_of hb hpf hef
   intro gt hgt
   exact qHooksD hB.toBaseCore hF hgt hO.toSoundRest (fun _ => rfl)
     (fun t ht => by show erase (erase t) = t; rw [erase_erase, ht]) refines_erase_self

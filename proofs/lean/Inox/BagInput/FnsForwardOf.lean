@@ -20,8 +20,6 @@ they capture have declared types, and their closures at declared type bindings h
 structure LamsEnc (O : Oracle) (C : Coverage) (R0 : InputRead) (gt : List Instance)
     (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop) :
     Prop where
-  captured : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas R0.program) = true →
-    declared_params R0.sorts ctx = true
   enc : ∀ ps b tys, declared_params R0.sorts (env_subst O tys) = true →
     LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.program gt (O.lambdas R0.program) QL ps b tys
 
@@ -35,6 +33,7 @@ theorem fnsForward_of_checks (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok :
     (hpl : plainCheck C.names R0 = true) (hdc : declCheck R0 = true) {G0 : List Instance}
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true)
+    (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     {Ls : List LambdaEntry}
     (hL : ∀ gt, instances_ok R0.program gt gt = true →
       LamsEnc O C R0 gt (QLD O R0.program Re.program Ls R0.sorts C.names)) :
@@ -43,10 +42,10 @@ theorem fnsForward_of_checks (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok :
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.1.1.2
   have hW := plainCheck_sort hpl
-  have hPF := progFit_of hb hpf
+  have hPF := progFit_of hb hpf hef
   have hgen := fitCheck_eqSorts hfit
   refine fnsForward_of hO hTW hok h hi hc hfc hfd
-    (admHooks_of hO hTW.toAnswered hok h hi hc hb hpf hdc)
+    (admHooks_of hO hTW.toAnswered hok h hi hc hb hpf hef hdc)
     (fun gt hgt => (fit_of hel hfit hgt).ctor)
     (fun t ht => (fit_of (gt := []) hel hfit (by simp [instances_ok])).bagKind t ht)
     fun gt w T k hm he hgt hck => ?_

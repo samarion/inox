@@ -6,17 +6,15 @@ import Inox.ValueChecksHooks
 
 The hooks of `value_rel` (`QHooks`) for `QD`: the encoding of a value of a type of the sorts of the
 input (`declared_type` of its erasure) is checked by `value_checks` in the encoded program, at the
-encoded type, under instances that `instances-ok` accepts. This is `qHooks` (`ValueChecksHooks`)
-without its gaps:
+encoded type, under instances that `instances-ok` accepts:
 
-- sets and maps, whatever the kinds of their elements and keys: their encodings are distinct where
-  the values are (`distinct_rel`), which needs only the relation of `value_eq`, not the converse
-  that `distinct_alike` gives for first-order kinds;
-- pure closures with parameters of undeclared types: a closure checked at a declared type of
-  functions has parameters of declared types (`declared_params_of_erase`), since `value_checks`
-  asks that their erasures be those of the type.
+- sets and maps, whatever the kinds of their elements and keys: the scalars among their encodings
+  are distinct where those among the values are (`prims_distinct_rel`), since scalars are their own
+  encodings (`rel_prim`);
+- pure closures: a closure checked at a declared type of functions has parameters of declared types
+  (`declared_params_of_erase`), since `value_checks` asks that their erasures be those of the type.
 
-The closures of lambda entries are those that `QLD` describes, as `QLE` does in `qHooks`.
+The closures of lambda entries are those that `QLD` describes.
 -/
 
 namespace Inox.Encoded
@@ -51,7 +49,7 @@ theorem declared_of_erase : ∀ t : Ty, declared_type ss (erase t) = true → de
     exact ⟨declared_of_erase_all ts h.1, declared_of_erase u h.2⟩
   | .ADTType s ts, h => by
     simp only [erase, declared_type, Bool.and_eq_true] at h ⊢
-    exact ⟨h.1, declared_of_erase_all ts h.2⟩
+    exact ⟨by simpa only [same_arity_erase] using h.1, declared_of_erase_all ts h.2⟩
   | .RefinementType _ u _, h => by
     simp only [erase, declared_type] at h ⊢; exact declared_of_erase u h
   | .PiType ps u, h => by
@@ -82,22 +80,6 @@ theorem declared_params_of_erase : ∀ ps : List Param, declared_types ss (erase
     exact ⟨declared_of_erase t h.1, declared_params_of_erase ps h.2⟩
 end
 
-theorem declared_types_mem {t : Ty} : ∀ {ts : List Ty}, declared_types ss ts = true → t ∈ ts →
-    declared_type ss t = true
-  | [], _, hm => by cases hm
-  | u :: ts, h, hm => by
-    simp only [declared_types, Bool.and_eq_true] at h
-    rcases List.mem_cons.1 hm with rfl | hm
-    · exact h.1
-    · exact declared_types_mem h.2 hm
-
-theorem declared_types_of_mem : ∀ {ts : List Ty}, (∀ t ∈ ts, declared_type ss t = true) →
-    declared_types ss ts = true
-  | [], _ => rfl
-  | u :: ts, h => by
-    simp only [declared_types, Bool.and_eq_true]
-    exact ⟨h u List.mem_cons_self, declared_types_of_mem fun t ht => h t (List.mem_cons_of_mem _ ht)⟩
-
 theorem mem_erase_all {t : Ty} : ∀ {ts : List Ty}, t ∈ erase_all ts → ∃ u ∈ ts, t = erase u
   | [], h => by simp [erase_all] at h
   | u :: ts, h => by
@@ -121,7 +103,7 @@ theorem erase_params_types : ∀ ps : List Param, erase_params ps = erase_all (p
 
 theorem declared_ctx_zip {ids : List Id} {ts : List Ty} (h : declared_types ss ts = true) :
     ∀ x u, ctx_type (zip_params ids ts) x = some u → declared_type ss u = true :=
-  fun _ _ hx => declared_types_mem h (ctx_type_zip_memT hx)
+  fun _ _ hx => declared_types_mem _ h _ (ctx_type_zip_memT hx)
 
 /-- The types of the fields of a constructor of declared fields, at declared type arguments, are
 declared. -/
@@ -143,26 +125,14 @@ theorem declared_field_types {cs : List Constructor}
 
 end Declared
 
-/-! ## Distinct elements -/
+/-! ## Sets and maps -/
 
-section Distinct
+section Collections
 variable {O : Oracle} {Ps P : Program} {N : Bags.Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {K : EncCfg}
-  {inv bi eq b1 b2 : Id}
-
-/-- The encodings of distinct values are distinct, whatever their kind: `value_eq` of the encodings
-is that of the values (`rel_value_eq`), and the encodings have functions where the values do
-(`rel_closure`), which `distinct_values` skips alike. -/
-theorem distinct_rel (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {k : Kind}
-    {xs xs' : List Value} (h : Inox.SetOps.Each (Rel O P N R E T0 S k) xs xs')
-    (hd : ∃ fuel, distinct_values O Ps fuel xs = .Ok true) :
-    ∃ fuel, distinct_values O P fuel xs' = .Ok true := by
-  obtain ⟨fuel, hf⟩ := hd
-  obtain ⟨m, -, hm⟩ := Inox.SetOps.distinct_up hB.sound (rel_value_eq hB (fuel := fuel)) (rel_closure hB k) h hf
-  exact ⟨m, hm m (Int.le_refl _)⟩
 
 /-- The encoding of a set whose encoded elements are checked. -/
-theorem set_checkD (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {gt0 : List Instance}
+theorem set_checkD (hR : PrimSame R) {gt0 : List Instance}
     {L0 : List LambdaEntry} {gt' : List Instance} {L' : List LambdaEntry} {u t t' : Ty}
     {xs xs' : List Value}
     (hc : value_checks O Ps gt0 L0 (.SetType u) (.SetV t xs) = true)
@@ -173,14 +143,14 @@ theorem set_checkD (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {gt0 : List
   obtain ⟨_, _, _, _, he, he', hE, ht⟩ := rel_set_inv hr
   cases he; cases he'
   simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
-  obtain ⟨⟨hu, -⟩, hd⟩ := hc
+  obtain ⟨⟨hu, hd⟩, -⟩ := hc
   simp only [erase, encTy]
   rw [value_checks]
   simp only [Bool.and_eq_true, decide_eq_true_eq]
-  exact ⟨⟨tyEnc_check ht hu, all_check_of h⟩, distinct_rel hB hE hd⟩
+  exact ⟨⟨tyEnc_check ht hu, prims_distinct_rel hR hE hd⟩, all_check_of h⟩
 
 /-- The encoding of a map whose encoded keys, values and default are checked. -/
-theorem map_checkD (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {gt0 : List Instance}
+theorem map_checkD (hR : PrimSame R) {gt0 : List Instance}
     {L0 : List LambdaEntry} {gt' : List Instance} {L' : List LambdaEntry} {k w kt vt kt' vt' : Ty}
     {xs xs' : List MapEntry} {d d' : Value}
     (hc : value_checks O Ps gt0 L0 (.MapType k w) (.MapV kt vt xs d) = true)
@@ -194,14 +164,14 @@ theorem map_checkD (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {gt0 : List
   obtain ⟨_, _, _, _, _, _, _, _, he, he', hE, -, hkt, hvt⟩ := rel_map_inv hr
   cases he; cases he'
   simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
-  obtain ⟨⟨⟨hku, hwu⟩, -⟩, hdis⟩ := hc
+  obtain ⟨⟨⟨hku, hwu⟩, hdis⟩, -⟩ := hc
   simp only [erase, encTy]
   rw [value_checks]
   simp only [Bool.and_eq_true, decide_eq_true_eq]
-  exact ⟨⟨⟨tyEnc_check hkt hku, tyEnc_check hvt hwu⟩, map_check_of h, hd⟩,
-    distinct_rel hB hE.keys hdis⟩
+  exact ⟨⟨⟨tyEnc_check hkt hku, tyEnc_check hvt hwu⟩, prims_distinct_rel hR hE.keys hdis⟩,
+    map_check_of h, hd⟩
 
-end Distinct
+end Collections
 
 /-! ## The hooks -/
 
@@ -225,7 +195,7 @@ def QLD (O : Oracle) (Pi P : Program) (L' : List LambdaEntry) (ss : List ADTSort
     (∃ gt0, instances_ok Pi gt0 gt0 = true ∧ type_of Pi gt0 (env_subst O tys)
       (append_params (zip_params (param_ids ps) (erase_all (subst_types (env_subst O tys) (param_types ps))))
         (entryCtx O tys ctx)) b = some (erase u)) →
-    ctx_bound (entryCtx O tys ctx) vars = true →
+    ctx_bound (entryCtx O tys ctx) vars = true → declared_params ss ctx = true →
     declared_params ss (env_subst O tys) = true →
     (∀ x v t, lookup_var vars x = .Ok v → ctx_type (entryCtx O tys ctx) x = some t →
       ∃ v', lookup_var vars' x = .Ok v' ∧ QD O P L' ss N (erase t) v') →
@@ -257,27 +227,25 @@ theorem qHooksD
     (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
     (hO : O.SoundRest)
-    (hKt : ∀ a, K.tparam a = .int)
+    (hRp : PrimSame R)
     (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
     (hKr : ∀ base, Refines (K.elemTy base) base)
     (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false) (hKm : K.merge = none)
     (hKv : ∀ x t, occurs_free_type x (K.elemTy t) = false)
     (hKd : ∀ t, declared_type ss t = true → declared_type ss (K.elemTy t) = true)
-    (hSs : ∀ s, (∃ d, lookup_sort ss s = .Ok d) → ∃ d, lookup_sort ss' s = .Ok d)
-    (hWs : ∃ d, lookup_sort ss' N.wbag = .Ok d)
     (hcsd : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → declared_params ss fl = true)
     (hgtd : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → declared_type ss u = true) :
     QHooks O (.Program fs' cs' ss' is2 eqv2 ft2) N R E T0 S K fs cs ss is' eqv ft gt L
       (QD O (.Program fs' cs' ss' is2 eqv2 ft2) L' ss N)
       (QLD O (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) L' ss N) where
   base := fun t v v' hb hc hr _ =>
-    ⟨[], by simp [instances_ok], fun _ _ _ _ h => by simp at h, base_check hKt hb hc hr _ _ _⟩
+    ⟨[], by simp [instances_ok], fun _ _ _ _ h => by simp at h, base_check hRp hb hc hr _ _ _⟩
   tuple := by
     intro ts xs xs' hc hr hq hd
     simp only [erase, declared_type] at hd
     obtain ⟨g, hok, hfo, hall⟩ := combine_valChecks (P := .Program fs' cs' ss' is2 eqv2 ft2) (L' := L')
       (fun p : Ty × Value => encTy N (erase p.1)) Prod.snd (ts.zip xs')
-      (fun p hp => hq p hp (declared_types_mem hd (erase_mem_erase_all (List.of_mem_zip hp).1)))
+      (fun p hp => hq p hp (declared_types_mem _ hd _ (erase_mem_erase_all (List.of_mem_zip hp).1)))
     exact ⟨g, hok, hfo, tuple_check hc hr hall⟩
   adt := by
     intro s tps c vtps xs fts tps' xs' hf hc hr hq hd
@@ -288,14 +256,20 @@ theorem qHooksD
       (fun p hp => hq p hp (by
         obtain ⟨t', ht', e⟩ := mem_erase_all (List.of_mem_zip hp).1
         rw [e, erase_erase]
-        exact declared_erase _ _ (declared_types_mem hfd ht')))
-    exact ⟨g, hok, hfo, adt_check (fun _ _ _ _ _ h => hF.fieldsEnc h) hf hc hr hall⟩
+        exact declared_erase _ _ (declared_types_mem _ hfd _ ht')))
+    obtain ⟨gE, hokE, hfoE, hcall, -⟩ := value_insts (L := []) hF hgt (by simp) (by simp)
+    have hA : InstAgree (instL g) (instL (gE ++ g)) := instAgree_shadow hokE hok hfoE
+    exact ⟨gE ++ g, instances_ok_append hokE hok hfoE, funsOk_append hfoE hfo,
+      adt_check (fun _ _ _ _ _ h => hF.fieldsEnc h) hf hc hr
+        (fun hqk _ hfe => equality_ok_append _
+          (equality_ok_enc hF hgt hokE hcall hfe (equality_ok_erase hqk)))
+        fun p hp => value_checks_mono hA _ _ (Nat.lt_succ_self _) _ (hall p hp)⟩
   set := by
     intro u t xs t' xs' hc hr hq hd
     simp only [erase, declared_type] at hd
     obtain ⟨g, hok, hfo, hall⟩ := combine_valChecks (P := .Program fs' cs' ss' is2 eqv2 ft2) (L' := L')
       (fun _ => encTy N (erase u)) id xs' (fun x hx => hq x hx hd)
-    exact ⟨g, hok, hfo, set_checkD hB hc hr hall⟩
+    exact ⟨g, hok, hfo, set_checkD hRp hc hr hall⟩
   bag := by
     intro u t xs ys hc hys hr hd
     simp only [erase, declared_type] at hd
@@ -309,8 +283,21 @@ theorem qHooksD
       (fun e he => by
         obtain ⟨y, n⟩ := e
         exact entriesRel_right hys y n he hd)
-    exact ⟨g, hok, hfo, bag_check hF.bags hF.bagSort hF.wrap (hB.erased _) hc
-      (entriesRel_mono hys fun y n hm _ => hall _ hm) hr⟩
+    have hq : eq_type ss (eq_sorts cs ss true) true (erase u) = true := by
+      have hc' := hc
+      rw [value_checks] at hc'
+      simp only [bag_elem_type, Bool.and_eq_true] at hc'
+      exact hc'.1.1.2
+    have hdE := hF.declEnc _ hd
+    obtain ⟨gE, hokE, hfoE, -, -, -, heq⟩ := value_insts (L := [encTy N (erase u)]) hF hgt
+      (by simp [erase_encTy_erase]) (by simpa using hdE)
+    have hA : InstAgree (instL g) (instL (gE ++ g)) := instAgree_shadow hokE hok hfoE
+    exact ⟨gE ++ g, instances_ok_append hokE hok hfoE, funsOk_append hfoE hfo,
+      bag_check hF.bags hF.bagSort hF.wrap (hB.erased _)
+        (equality_ok_append _ (wrap_equality_ok hF (erase_encTy_erase u)
+          (heq _ (by simp) (hF.cmpEnc hq hdE)))) hc
+        (entriesRel_mono hys fun y n hm _ =>
+          value_checks_mono hA _ _ (Nat.lt_succ_self _) _ (hall (.BagEntry y n) hm)) hr⟩
   map := by
     intro k w kt vt xs d kt' vt' xs' d' hc hr hq hd hdd
     simp only [erase, declared_type, Bool.and_eq_true] at hdd
@@ -332,7 +319,7 @@ theorem qHooksD
     obtain ⟨gd, hokd, hfod, hcd⟩ := hd hdd.2
     refine ⟨g ++ gd, instances_ok_append hok hokd hfo, funsOk_append hfo hfod, ?_⟩
     have hA1 : InstAgree (instL g) (instL (g ++ gd)) := by rw [instL_append]; exact instAgree_append _ _
-    refine map_checkD hB hc hr (fun a' b' hm => ?_)
+    refine map_checkD hRp hc hr (fun a' b' hm => ?_)
       (value_checks_mono (instAgree_shadow hok hokd hfo) _ _ (Nat.lt_succ_self _) _ hcd)
     have := hall _ hm
     exact ⟨value_checks_mono hA1 _ _ (Nat.lt_succ_self _) _ this.1,
@@ -345,7 +332,7 @@ theorem qHooksD
       rw [value_checks] at hc'
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc'
       exact hc'.1
-    rcases hbr with ⟨hp, rfl, hdc, hgf, -, rfl, rfl, rfl⟩ | ⟨hds, ctx, -, rfl, hql⟩
+    rcases hbr with ⟨hp, rfl, hdc, hgf, -, rfl, rfl, rfl⟩ | ⟨hds, ctx, -, hdc, rfl, hql⟩
     · -- the captured values of the context
       obtain ⟨gc, hokc, hfoc, hallc⟩ := combine_gen (P := .Program fs' cs' ss' is2 eqv2 ft2)
         (fun x g => ∀ v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v →
@@ -373,24 +360,30 @@ theorem qHooksD
         split at hty
         · rename_i T hT; simp only [decide_eq_true_eq] at hty; subst hty; exact hT
         · cases hty
-      obtain ⟨gb, hokb, hfob, htb⟩ := enc_typed_insts (K := K) hF hgt hKe hKr hKf hKm hT (gapFree_body hgf)
       have hpts : erase_all (param_types ps) = erase_all ts := by
         simp only [env_subst] at hpts0
         rw [← erase_substs_nil]; exact hpts0
-      refine ⟨gb ++ gc, instances_ok_append hokb hokc hfob, funsOk_append hfob hfoc, ?_⟩
       -- the parameters, of the types that the declared type of the closure erases to
       have hps : declared_params ss ps = true := by
         simp only [erase, declared_type, Bool.and_eq_true] at hd
         refine declared_params_of_erase ps ?_
         rw [erase_params_types, hpts]; exact hd.1
+      have hTy : ∀ ctx e T, CtxDeclared ss ctx → pure_expr ss e = true →
+          type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T → declared_type ss T = true :=
+        fun ctx e T hc he hT => type_of_declared' hcsd hgtd (fun x u h => by simp [ctx_type] at h) hc he hT
+      have hbp : pure_expr ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] (bodyCtx [] c ps) b) = true :=
+        pure_enc (sub := []) hF.declEnc hKd (fun x u h => by simp [ctx_type] at h) hTy _ _
+          (bodyCtx_declared hps hdc) hp
+      obtain ⟨gb, hokb, hfob, htb⟩ := enc_typed_insts (K := K) hF hgt hKe hKr hKf hKm hT (gapFree_body hgf) hbp
+      refine ⟨gb ++ gc, instances_ok_append hokb hokc hfob, funsOk_append hfob hfoc, ?_⟩
       refine closure_enc_check (Pi := .Program fs cs ss is' eqv ft) (P' := .Program fs' cs' ss' is2 eqv2 ft2)
-        hO hKv (declared_encTy hSs hWs) hKd
-        (fun ctx e T hc he hT => type_of_declared' hcsd hgtd (fun x u h => by simp [ctx_type] at h) hc he hT)
+        hO hKv hF.declEnc hKd
+        hTy
         hpts hp hps hdc hcb (fun x v t h1 h2 h3 => ?_)
         (type_of_mono (by rw [instL_append]; exact instAgree_append _ _) htb)
       obtain ⟨v', hv', hcv⟩ := hallc x (mem_ids_of_ctx_type h3) v t h1 h2 h3
       exact ⟨v', hv', value_checks_mono (instAgree_shadow hokb hokc hfob) _ _ (Nat.lt_succ_self _) _ hcv⟩
-    · exact hql ts u vars vars' hpts0 ⟨gt, hgt, is_type_inv hty⟩ hcb hds hQv hd
+    · exact hql ts u vars vars' hpts0 ⟨gt, hgt, is_type_inv hty⟩ hcb hdc hds hQv hd
 
 end Hooks
 

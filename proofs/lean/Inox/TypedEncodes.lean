@@ -59,12 +59,27 @@ theorem comparing_inv {cs : List Constructor} {ss : List ADTSort} {k t T : Ty}
   · exact Option.some.inj h
   · cases h
 
+theorem comparing_some {cs : List Constructor} {ss : List ADTSort} {k t T : Ty}
+    (h : comparing cs ss k t = some T) : comparable_type (comparable_sorts cs ss) k = true ∧ t = T := by
+  unfold comparing at h
+  split at h
+  · rename_i hc; exact ⟨hc, Option.some.inj h⟩
+  · cases h
+
 theorem comparing_set_inv {cs : List Constructor} {ss : List ADTSort} {a : Option Ty} {T : Ty}
     (h : comparing_set cs ss a = some T) : a = some T := by
   unfold comparing_set at h
   split at h
   · rw [comparing_inv h]
   · cases h
+
+theorem comparing_set_some {cs : List Constructor} {ss : List ADTSort} {a : Option Ty} {T : Ty}
+    (h : comparing_set cs ss a = some T) :
+    a = some T ∧ ∀ t, T = .SetType t → comparable_type (comparable_sorts cs ss) t = true := by
+  refine ⟨comparing_set_inv h, ?_⟩
+  rintro t rfl
+  rw [comparing_set_inv h] at h
+  exact (comparing_some h).1
 
 theorem set_op_type_inv {a b : Option Ty} {T : Ty} (h : set_op_type a b = some T) :
     ∃ t, a = some (.SetType t) ∧ b = some (.SetType t) ∧ T = .SetType t := by

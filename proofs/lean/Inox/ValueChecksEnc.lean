@@ -2,6 +2,7 @@ import Inox.ValueEncodes
 import Inox.EncPure
 import Inox.EncTypeLaws
 import Inox.CheckEquiv
+import Inox.PrimsDistinct
 
 /-!
 # The encodings of values that the input checks are checked in the encoded program
@@ -19,15 +20,48 @@ section Shapes
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {K : EncCfg}
 
+/-- The elements that `value_eq` compares as scalars (`eq_prim`) relate to themselves only. -/
+def PrimSame (R : Nat → Value → Value → Prop) : Prop :=
+  ∀ i v v', R i v v' → eq_prim v = true ∨ eq_prim v' = true → v = v'
+
+theorem rel_prim (hR : PrimSame R) {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v')
+    (hp : eq_prim v = true ∨ eq_prim v' = true) : v = v' := by
+  cases h with
+  | elem _ _ _ h => exact hR _ _ _ h hp
+  | int | bool | prim | other => rfl
+  | _ => simp [eq_prim] at hp
+
+/-- The encodings of values whose scalars are distinct are such values. -/
+theorem prims_distinct_rel (hR : PrimSame R) {k : Kind} {xs xs' : List Value}
+    (h : Inox.SetOps.Each (Rel O P N R E T0 S k) xs xs') (hd : prims_distinct xs = true) :
+    prims_distinct xs' = true := by
+  induction h with
+  | nil => rfl
+  | @cons x x' xs xs' hx hr ih =>
+    rw [prims_distinct_iff, List.pairwise_cons] at hd
+    refine prims_distinct_cons (fun hp hm => ?_) (ih ((prims_distinct_iff _).2 hd.2))
+    obtain rfl := rel_prim hR hx (.inr hp)
+    obtain ⟨y, hy⟩ := mem_zip_right ((Inox.SetOps.each_iff).1 hr).1 hm
+    have e := rel_prim hR (((Inox.SetOps.each_iff).1 hr).2 y _ hy) (.inr hp)
+    exact hd.1 y (List.of_mem_zip hy).1 hp e.symm
+
 /-- A base value is its own encoding, checked in any program. -/
-theorem base_check (hKt : ∀ a, K.tparam a = .int) {P0 : Program} {gt0 : List Instance}
+theorem base_check (hR : PrimSame R) {P0 : Program} {gt0 : List Instance}
     {L0 : List LambdaEntry} {t : Ty} {v v' : Value} (hb : base_value t v = true)
     (hc : value_checks O P0 gt0 L0 t v = true) (hr : Rel O P N R E T0 S (kindOf K t) v v')
     (P' : Program) (gt' : List Instance) (L' : List LambdaEntry) :
     value_checks O P' gt' L' (encTy N (erase t)) v' = true := by
+  have e : v = v' := by
+    cases t with
+    | TypeParameter a =>
+      cases v <;> simp only [base_value, Bool.false_eq_true] at hb
+      exact rel_prim hR hr (.inl rfl)
+    | _ =>
+      simp only [base_value, Bool.false_eq_true] at hb
+      all_goals simp only [kindOf] at hr; cases hr; rfl
+  subst e
   cases t <;> simp only [base_value, Bool.false_eq_true] at hb <;>
-    simp only [kindOf, hKt] at hr <;> cases hr <;>
-    simp_all [value_checks, erase, encTy, base_value, Inox.Prim.PrimC.has]
+    simp_all [value_checks, erase, encTy, base_value]
 
 /-- Bindings whose values are checked at the types of the context are captured. -/
 theorem captured_typed_of {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry}
@@ -157,50 +191,6 @@ theorem tyEnc_check {t t' u : Ty} (ht : TyEnc N t t') (hu : erase t = erase u) :
     erase t' = erase (encTy N (erase u)) := by
   rw [ht.1, hu, erase_encTy_erase]
 
-/-- The encoding of a set whose encoded elements are checked, where the elements have no
-functions in them. -/
-theorem set_check {Ps : Program} {inv bi eq b1 b2 : Id}
-    (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {gt0 : List Instance}
-    {L0 : List LambdaEntry} {gt' : List Instance} {L' : List LambdaEntry} {u t t' : Ty}
-    {xs xs' : List Value} (hk : Fo S (kindOf K u))
-    (hc : value_checks O Ps gt0 L0 (.SetType u) (.SetV t xs) = true)
-    (hr : Rel O P N R E T0 S (kindOf K (.SetType u)) (.SetV t xs) (.SetV t' xs'))
-    (h : ∀ x' ∈ xs', value_checks O P gt' L' (encTy N (erase u)) x' = true) :
-    value_checks O P gt' L' (encTy N (erase (.SetType u))) (.SetV t' xs') = true := by
-  simp only [kindOf] at hr
-  obtain ⟨_, _, _, _, he, he', hE, ht⟩ := rel_set_inv hr
-  cases he; cases he'
-  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
-  obtain ⟨⟨hu, -⟩, hd⟩ := hc
-  simp only [erase, encTy]
-  rw [value_checks]
-  simp only [Bool.and_eq_true, decide_eq_true_eq]
-  exact ⟨⟨tyEnc_check ht hu, all_check_of h⟩, (distinct_alike hB hk hE).1 hd⟩
-
-/-- The encoding of a map whose encoded keys, values and default are checked, where the keys have
-no functions in them. -/
-theorem map_check {Ps : Program} {inv bi eq b1 b2 : Id}
-    (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {gt0 : List Instance}
-    {L0 : List LambdaEntry} {gt' : List Instance} {L' : List LambdaEntry} {k w kt vt kt' vt' : Ty}
-    {xs xs' : List MapEntry} {d d' : Value} (hk : Fo S (kindOf K k))
-    (hc : value_checks O Ps gt0 L0 (.MapType k w) (.MapV kt vt xs d) = true)
-    (hr : Rel O P N R E T0 S (kindOf K (.MapType k w)) (.MapV kt vt xs d) (.MapV kt' vt' xs' d'))
-    (h : ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' →
-      value_checks O P gt' L' (encTy N (erase k)) a' = true ∧
-        value_checks O P gt' L' (encTy N (erase w)) b' = true)
-    (hd : value_checks O P gt' L' (encTy N (erase w)) d' = true) :
-    value_checks O P gt' L' (encTy N (erase (.MapType k w))) (.MapV kt' vt' xs' d') = true := by
-  simp only [kindOf] at hr
-  obtain ⟨_, _, _, _, _, _, _, _, he, he', hE, -, hkt, hvt⟩ := rel_map_inv hr
-  cases he; cases he'
-  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
-  obtain ⟨⟨⟨hku, hwu⟩, -⟩, hdis⟩ := hc
-  simp only [erase, encTy]
-  rw [value_checks]
-  simp only [Bool.and_eq_true, decide_eq_true_eq]
-  exact ⟨⟨⟨tyEnc_check hkt hku, tyEnc_check hvt hwu⟩, map_check_of h, hd⟩,
-    (distinct_alike hB hk hE.keys).1 hdis⟩
-
 /-- The encoding of entries whose elements are checked at `A` is checked at the encoder's datatype
 of trees. -/
 theorem entries_check {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry} {inv bi : Id}
@@ -216,7 +206,7 @@ theorem entries_check {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntr
   | nil =>
     intro _
     simp [encodeEntries, value_checks, field_types, hleaf, hbag, subst_types, param_types,
-      erase_all, hA, values_check]
+      erase_all, hA, values_check, equality_ok, same_arity]
   | cons e ys ih =>
     obtain ⟨y, n⟩ := e
     intro h
@@ -224,7 +214,8 @@ theorem entries_check {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntr
     have hys := ih fun z m hz => h z m (List.mem_cons_of_mem _ hz)
     simp only [encodeEntries] at hys ⊢
     simp [value_checks, field_types, hnode, helem, hbag, subst_types, param_types, subst_type,
-      zip_params, ctx_type, erase_all, erase, hA, values_check, hy, hys, prim_has_type]
+      zip_params, ctx_type, erase_all, erase, hA, values_check, hy, hys, equality_ok, same_arity, value_in_range,
+      base_value]
 
 /-- The elements on the right of entries that relate. -/
 theorem entriesRel_right {Q : Value → Prop} : ∀ {xs ys : List BagEntry},
@@ -246,6 +237,8 @@ theorem bag_check {inv bi eq : Id} (hP : HasBags N P) (hS : HasSort N inv bi P) 
     {Ps : Program} {gt0 : List Instance} {L0 : List LambdaEntry} {gt' : List Instance}
     {L' : List LambdaEntry} {u t : Ty} {xs ys : List BagEntry}
     (hT : erase (T0 (K.bag (erase u))) = T0 (K.bag (erase u)))
+    (hQ : equality_ok (program_sorts P) gt' N.wbag [encTy N (erase u)]
+      [.ADTType N.bag [encTy N (erase u)]] = true)
     (hc : value_checks O Ps gt0 L0 (.BagType u) (.BagV t xs) = true)
     (hys : EntriesRel (fun _ y => value_checks O P gt' L' (encTy N (erase u)) y = true) xs ys)
     (hr : Rel O P N R E T0 S (kindOf K (.BagType u)) (.BagV t xs)
@@ -263,10 +256,11 @@ theorem bag_check {inv bi eq : Id} (hP : HasBags N P) (hS : HasSort N inv bi P) 
   cases P with
   | Program fs cs ss is eqs ft =>
   obtain ⟨hwrap, hwbag⟩ := hW
+  simp only [program_sorts] at hQ
   simp only [erase, encTy]
   rw [value_checks]
   simp [field_types, hwrap, hwbag, subst_types, param_types, subst_type, zip_params, ctx_type,
-    erase_all, erase, hA, values_check, htr]
+    erase_all, erase, hA, values_check, htr, hQ, same_arity]
 
 /-! ## Contexts of the variables that a closure reads -/
 
@@ -390,6 +384,14 @@ theorem mem_encParams {x : Id} {t' : Ty} : ∀ {c : List Param}, Param.Param x t
     · cases h; exact ⟨u, List.mem_cons_self⟩
     · obtain ⟨t, ht⟩ := mem_encParams h; exact ⟨t, List.mem_cons_of_mem _ ht⟩
 
+/-- The context of the body of a closure of declared parameters and context is declared. -/
+theorem bodyCtx_declared {ss : List ADTSort} {c ps : List Param} (hps : declared_params ss ps = true)
+    (hdc : declared_params ss c = true) : CtxDeclared ss (bodyCtx [] c ps) := by
+  simp only [bodyCtx]
+  exact ctxDeclared_append (ctxDeclared_zip (declared_erase_all _ _
+    (declared_subst_types (fun x u h => by simp [ctx_type] at h) _
+      (declared_param_types _ hps)))) (ctxDeclared_params hdc)
+
 /-- The encoding of a closure without type bindings, of a pure body, whose captured values that the
 body reads are encoded to values checked at the encoded types of the check's context `c`, and whose
 encoded body has the encoded type of the result. -/
@@ -417,11 +419,7 @@ theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Instance
   let f := fun x => occurs_free x (.Lambda ps b)
   have hl : (param_ids ps).length = (encTys N (erase_all (param_types ps))).length := by
     rw [encTys_len, eraseAll_length, ids_types_length]
-  have hbc : CtxDeclared (program_sorts Pi) (bodyCtx [] c ps) := by
-    simp only [bodyCtx]
-    exact ctxDeclared_append (ctxDeclared_zip (declared_erase_all _ _
-      (declared_subst_types (fun x u h => by simp [ctx_type] at h) _
-        (declared_param_types _ hps)))) (ctxDeclared_params hdc)
+  have hbc := bodyCtx_declared hps hdc
   refine closure_check (c' := keepCtx f (encParams N c)) hpts
     (pure_enc hD hKd (fun x u h => by simp [ctx_type] at h) hTy _ _ hbc hpure) ?_
     (declared_keep f _ (encParams_decl hD _ hdc)) ?_ ?_

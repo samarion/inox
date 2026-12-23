@@ -28,6 +28,8 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
     ("the input declares its types", declCheck R0),
     ("the encoder's functions on bags are as defined",
       bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program),
+    ("the encoder's equality of bags is as defined",
+      eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs),
     ("the definitions of the encoded input are encodings",
       progFitCheck C.names L.inv L.bi R0.program Re.program G0),
     ("the values of the elements of functions are typed", ownCheck C ownFuel),
@@ -58,6 +60,7 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
   plain : plainCheck C.names R0 = true
   declared : declCheck R0 = true
   bags : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true
+  eqFns : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true
   prog : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true
   own : ownCheck C ownFuel = true
   elems : elemsCheck C ownFuel = true
@@ -71,8 +74,8 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
 theorem checkFns_sound (h : checkFns L C lams es G0 R0 Re = true) : FnsChecked L C lams es G0 R0 Re := by
   simp only [checkFns, fnsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h1, h2, h3, hfd, hpl, hd, hb, hpf, h4, h5, h6, h7, h8, h9, h10, hfs⟩ := h
-  refine ⟨h1, h2, h3, hfd, hpl, hd, hb, hpf, h4, h5, h6, h7, fun e => h8 ?_, h9, h10, hfs⟩
+  obtain ⟨h1, h2, h3, hfd, hpl, hd, hb, hef, hpf, h4, h5, h6, h7, h8, h9, h10, hfs⟩ := h
+  refine ⟨h1, h2, h3, hfd, hpl, hd, hb, hef, hpf, h4, h5, h6, h7, fun e => h8 ?_, h9, h10, hfs⟩
   simp only [InputRead.program, Program.Program.injEq] at e
   rw [e.2.1]
 
@@ -104,7 +107,7 @@ theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     ∀ vs, ¬ InputSolution O R0 vs := by
   have H := checkFns_sound h
   have hf : FnsForward O C R0 Re Ls := fnsForward_of_checks hO hTW0 hok H.cover hi H.sig
-    (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit H.plain H.declared H.bags H.prog hL
+    (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit H.plain H.declared H.bags H.prog H.eqFns hL
   exact no_solution_fns hO hTW hR hE hTW0 hTWF hok H.cover hi (by rw [hi]; exact H.merges) H.fit H.sig
     (unintsAt_nil H.unint) H.ne H.total hf (sigOfCheck_sound H.sig).2.1 H.own H.elems hk hp H.fns H.fnSorts hin hno
 

@@ -237,6 +237,131 @@ theorem eq_types_encTys (hW : (sets && sort_has_equality ss' N.wbag) = true)
     exact ⟨eq_type_encTy hW hE hM hA t h.1, eq_types_encTys hW hE hM hA ts h.2⟩
 end
 
+mutual
+/-- The encoding of a comparable type is comparable in the encoded program, where the comparable
+sorts still are, and the sort of the encoded bags is. -/
+theorem comparable_encTy (hW : mem_id N.wbag es' = true)
+    (hM : ∀ s, mem_id s es = true → mem_id s es' = true) :
+    ∀ t : Ty, comparable_type es t = true → comparable_type es' (encTy N t) = true
+  | .BagType t, h => by
+    simp only [comparable_type] at h
+    simp only [encTy, comparable_type, comparable_types, hW, comparable_encTy hW hM t h, Bool.and_self]
+  | .SetType t, h => by
+    simp only [comparable_type, encTy] at h ⊢; exact comparable_encTy hW hM t h
+  | .MapType k w, h => by
+    simp only [comparable_type, encTy, Bool.and_eq_true] at h ⊢
+    exact ⟨comparable_encTy hW hM k h.1, comparable_encTy hW hM w h.2⟩
+  | .TupleType ts, h => by
+    simp only [comparable_type, encTy] at h ⊢; exact comparable_encTys hW hM ts h
+  | .ADTType srt ts, h => by
+    simp only [comparable_type, encTy, Bool.and_eq_true] at h ⊢
+    exact ⟨hM _ h.1, comparable_encTys hW hM ts h.2⟩
+  | .FunctionType _ _, h | .RefinementType _ _ _, h
+  | .PiType _ _, h | .SigmaType _ _, h => by simp [comparable_type] at h
+  | .PropType, _ | .TypeParameter _, _ | .IntegerType, _ | .BooleanType, _ | .UnitType, _
+  | .CharType, _ | .RealType, _ | .StringType, _ | .BVType _ _, _ | .FPType _ _, _
+  | .RoundingModeType, _ => by simp [encTy, comparable_type]
+theorem comparable_encTys (hW : mem_id N.wbag es' = true)
+    (hM : ∀ s, mem_id s es = true → mem_id s es' = true) :
+    ∀ ts : List Ty, comparable_types es ts = true → comparable_types es' (encTys N ts) = true
+  | [], _ => by simp [comparable_types, encTys]
+  | t :: ts, h => by
+    simp only [comparable_types, encTys, Bool.and_eq_true] at h ⊢
+    exact ⟨comparable_encTy hW hM t h.1, comparable_encTys hW hM ts h.2⟩
+end
+
+mutual
+/-- The encoding of a type that holds no bags nor data of a sort with an equality is one in the
+encoded program, where the sorts of such data still are. -/
+theorem fo_encTy (hM : ∀ s, sort_has_equality ss s = false → mem_id s es = true →
+      sort_has_equality ss' s = false ∧ mem_id s es' = true) :
+    ∀ t : Ty, fo_type ss es t = true → fo_type ss' es' (encTy N t) = true
+  | .SetType t, h | .RefinementType _ t _, h => by
+    simp only [fo_type, encTy] at h ⊢; exact fo_encTy hM t h
+  | .MapType k w, h => by
+    simp only [fo_type, encTy, Bool.and_eq_true] at h ⊢
+    exact ⟨fo_encTy hM k h.1, fo_encTy hM w h.2⟩
+  | .TupleType ts, h => by
+    simp only [fo_type, encTy] at h ⊢; exact fo_encTys hM ts h
+  | .ADTType srt ts, h => by
+    simp only [fo_type, encTy, Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
+    exact ⟨hM _ h.1.1 h.1.2, fo_encTys hM ts h.2⟩
+  | .BagType _, h | .FunctionType _ _, h | .PropType, h
+  | .PiType _ _, h | .SigmaType _ _, h => by simp [fo_type] at h
+  | .TypeParameter _, _ | .IntegerType, _ | .BooleanType, _ | .UnitType, _
+  | .CharType, _ | .RealType, _ | .StringType, _ | .BVType _ _, _ | .FPType _ _, _
+  | .RoundingModeType, _ => by simp [encTy, fo_type]
+theorem fo_encTys (hM : ∀ s, sort_has_equality ss s = false → mem_id s es = true →
+      sort_has_equality ss' s = false ∧ mem_id s es' = true) :
+    ∀ ts : List Ty, fo_types ss es ts = true → fo_types ss' es' (encTys N ts) = true
+  | [], _ => by simp [fo_types, encTys]
+  | t :: ts, h => by
+    simp only [fo_types, encTys, Bool.and_eq_true] at h ⊢
+    exact ⟨fo_encTy hM t h.1, fo_encTys hM ts h.2⟩
+end
+
+mutual
+/-- The values of a type with an equality hold no functions, if the sorts with an equality of their
+own have no type parameters, and these and the sorts whose fields have an equality are comparable,
+for a type whose encoding is declared. -/
+theorem comparable_of_eq (hS : ∀ s d, lookup_sort ss s = .Ok d → lookup_sort ss' s = .Ok d)
+    (hE : ∀ s n ps i e, lookup_sort ss s = .Ok (.Sort n ps i (some e)) → ps = [] ∧ mem_id s es' = true)
+    (hM : ∀ s, mem_id s es = true → mem_id s es' = true) :
+    ∀ t : Ty, eq_type ss es sets t = true → declared_type ss' (encTy N t) = true →
+      comparable_type es' t = true
+  | .BagType t, h, hd => by
+    simp only [eq_type] at h
+    simp only [encTy, declared_type, declared_types, Bool.and_true, Bool.and_eq_true] at hd
+    simp only [comparable_type]; exact comparable_of_eq hS hE hM t h hd.2
+  | .SetType t, h, hd => by
+    simp only [eq_type, Bool.and_eq_true] at h
+    simp only [encTy, declared_type] at hd
+    simp only [comparable_type]; exact comparable_of_eq hS hE hM t h.2 hd
+  | .MapType k w, h, hd => by
+    simp only [eq_type, Bool.and_eq_true] at h
+    simp only [encTy, declared_type, Bool.and_eq_true] at hd
+    simp only [comparable_type, Bool.and_eq_true]
+    exact ⟨comparable_of_eq hS hE hM k h.2.1 hd.1, comparable_of_eq hS hE hM w h.2.2 hd.2⟩
+  | .TupleType ts, h, hd => by
+    simp only [eq_type] at h
+    simp only [encTy, declared_type] at hd
+    simp only [comparable_type]; exact comparables_of_eq hS hE hM ts h hd
+  | .ADTType s ts, h, hd => by
+    simp only [eq_type, Bool.or_eq_true, Bool.and_eq_true] at h
+    simp only [encTy, declared_type, Bool.and_eq_true] at hd
+    simp only [comparable_type, Bool.and_eq_true]
+    rcases h with ⟨-, h⟩ | ⟨⟨hm, -⟩, hts⟩
+    · simp only [sort_has_equality] at h
+      split at h
+      · rename_i n ps i e hl
+        split at h
+        · obtain ⟨rfl, hm⟩ := hE _ _ _ _ _ hl
+          have ha := hd.1
+          rw [hS _ _ hl] at ha
+          cases ts with
+          | nil => exact ⟨hm, by simp [comparable_types]⟩
+          | cons => simp [same_arity, encTys] at ha
+        · cases h
+      · cases h
+    · exact ⟨hM _ hm, comparables_of_eq hS hE hM ts hts hd.2⟩
+  | .FunctionType _ _, h, _ | .RefinementType _ _ _, h, _
+  | .PiType _ _, h, _ | .SigmaType _ _, h, _ | .PropType, h, _ => by simp [eq_type] at h
+  | .TypeParameter _, _, _ | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _
+  | .CharType, _, _ | .RealType, _, _ | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _
+  | .RoundingModeType, _, _ => by simp [comparable_type]
+theorem comparables_of_eq (hS : ∀ s d, lookup_sort ss s = .Ok d → lookup_sort ss' s = .Ok d)
+    (hE : ∀ s n ps i e, lookup_sort ss s = .Ok (.Sort n ps i (some e)) → ps = [] ∧ mem_id s es' = true)
+    (hM : ∀ s, mem_id s es = true → mem_id s es' = true) :
+    ∀ ts : List Ty, eq_types ss es sets ts = true → declared_types ss' (encTys N ts) = true →
+      comparable_types es' ts = true
+  | [], _, _ => by simp [comparable_types]
+  | t :: ts, h, hd => by
+    simp only [eq_types, Bool.and_eq_true] at h
+    simp only [encTys, declared_types, Bool.and_eq_true] at hd
+    simp only [comparable_types, Bool.and_eq_true]
+    exact ⟨comparable_of_eq hS hE hM t h.1 hd.1, comparables_of_eq hS hE hM ts h.2 hd.2⟩
+end
+
 end EqEnc
 
 /-! ## The types of the encoder's terms -/
@@ -255,7 +380,7 @@ theorem leaf_typed (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
       some (.ADTType N.bag [encTy N t]) := by
   obtain ⟨_, hbag, hleaf⟩ := hS
   simp [type_of, subst_types, erase_all, hA, ctor_sort, hleaf, field_types, hbag, type_of_list, hI,
-    sort_has_equality, param_types]
+    sort_has_equality, param_types, equality_ok, same_arity]
 
 theorem node_typed (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
     (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
@@ -270,7 +395,7 @@ theorem node_typed (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
   obtain ⟨_, hbag, _⟩ := hS
   rw [type_of]
   simp [subst_types, erase_all, hA, ctor_sort, hnode, field_types, hbag, type_of_list, hI,
-    sort_has_equality, param_types, subst_type, zip_params, ctx_type, erase, he, ha, hl, hr]
+    sort_has_equality, param_types, subst_type, zip_params, ctx_type, erase, he, ha, hl, hr, equality_ok, same_arity]
 
 theorem elem_typed (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
     (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
@@ -284,11 +409,12 @@ theorem elem_typed (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
   obtain ⟨_, hbag, _⟩ := hS
   rw [type_of]
   simp [subst_types, erase_all, hA, ctor_sort, helem, field_types, hbag, type_of_list, hI,
-    sort_has_equality, param_types, subst_type, zip_params, ctx_type, erase, he, hk, hm]
+    sort_has_equality, param_types, subst_type, zip_params, ctx_type, erase, he, hk, hm, equality_ok, same_arity]
 
 theorem wrap_typed (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2))
     (hA : erase (subst_type sub' A) = encTy N t) (he : erase (encTy N t) = encTy N t)
-    (hE : eq_type ss' (eq_sorts cs' ss' true) true (.ADTType N.bag [encTy N t]) = true) {tr : Expr}
+    (hE : eq_type ss' (eq_sorts cs' ss' true) true (.ADTType N.bag [encTy N t]) = true)
+    (hQ : equality_ok ss' gt' N.wbag [encTy N t] [.ADTType N.bag [encTy N t]] = true) {tr : Expr}
     (htr : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c tr = some (.ADTType N.bag [encTy N t])) :
     type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c (.ADT N.wrap [A] [tr]) =
       some (.ADTType N.wbag [encTy N t]) := by
@@ -296,7 +422,7 @@ theorem wrap_typed (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2))
   rw [type_of]
   simp [subst_types, erase_all, hA, ctor_sort, hwrap, field_types, hwbag, type_of_list,
     sort_has_equality, param_types, subst_type, zip_params, ctx_type, erase, he, htr, invariant_ok,
-    eq_types, hE]
+    eq_types, hE, hQ, same_arity]
 
 end Blocks
 

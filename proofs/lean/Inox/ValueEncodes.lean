@@ -236,10 +236,12 @@ def PureCtx (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntr
     bodyTy O P gt ps b tys c = some (erase u)
 
 /-- A context `c` of the captured values with which `value_checks` accepts a closure of result type
-`u` of an entry of `L`: that of the entry, in type bindings to types that name sorts of the program. -/
+`u` of an entry of `L`: that of the entry, whose types are declared, in type bindings to types that
+name sorts of the program. -/
 def LamCtx (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (u : Ty)
     (ps : List Param) (b : Expr) (tys : List TypeBinding) (vars : List Binding) (c : List Param) : Prop :=
-  (∃ ctx, mem_lambda ps b ctx L = true ∧ c = entryCtx O tys ctx) ∧
+  (∃ ctx, mem_lambda ps b ctx L = true ∧ declared_params (program_sorts P) ctx = true ∧
+      c = entryCtx O tys ctx) ∧
     declared_params (program_sorts P) (env_subst O tys) = true ∧
     ctx_bound c vars = true ∧ captured_typed O P gt L c [] vars = true ∧
     bodyTy O P gt ps b tys c = some (erase u)
@@ -258,7 +260,7 @@ def PureEnc (O : Oracle) (N : Names) (S : Sig) (T0 : Nat → Ty) (K : EncCfg) (c
         (.tuple (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps))))))
 
 /-- What the encodings of the closures of a lambda `.Lambda ps b` of the entries of `L`, with type
-bindings `tys`, give: for an entry `(ps, b, ctx)` at which the body has the type `u`, an `Encodes`
+bindings `tys`, give: for an entry `(ps, b, ctx)` of declared types at which the body has the type `u`, an `Encodes`
 derivation of the lambda whose context gives the captured variables the kinds of their types in
 `entryCtx`, related type bindings, the typing of the arguments, and `QL`. -/
 def LamEnc (O : Oracle) (N : Names) (S : Sig) (T0 : Nat → Ty) (K : EncCfg) (P : Program)
@@ -266,6 +268,7 @@ def LamEnc (O : Oracle) (N : Names) (S : Sig) (T0 : Nat → Ty) (K : EncCfg) (P 
     (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop)
     (ps : List Param) (b : Expr) (tys : List TypeBinding) : Prop :=
   ∀ ctx (ts : List Ty) (u : Ty), mem_lambda ps b ctx L = true →
+    declared_params (program_sorts P) ctx = true →
     erase_all (subst_types (env_subst O tys) (param_types ps)) = erase_all ts →
     type_of P gt (env_subst O tys) (append_params (zip_params (param_ids ps)
       (erase_all (subst_types (env_subst O tys) (param_types ps)))) (entryCtx O tys ctx)) b = some (erase u) →
@@ -383,7 +386,8 @@ structure QHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → V
         ps' = encParams N ps ∧ tys' = encTBs N tys ∧
         b' = enc N K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) (bodyCtx (env_subst O tys) c ps) b) ∨
       (declared_params ss (env_subst O tys) = true ∧
-        ∃ ctx, mem_lambda ps b ctx L = true ∧ c = entryCtx O tys ctx ∧ QL ps b ctx tys ps' b' tys')) →
+        ∃ ctx, mem_lambda ps b ctx L = true ∧ declared_params ss ctx = true ∧
+          c = entryCtx O tys ctx ∧ QL ps b ctx tys ps' b' tys')) →
     Q (.FunctionType ts u) (.ClosureV ps' b' (.Env tys' vars'))
 
 /-- The values of bindings, as `g` makes those of each variable. -/
@@ -568,7 +572,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
     have hc0 := hc
     simp only [value_checks, Bool.and_eq_true] at hc
     have hcs := bag_check_mem hc.1.2
-    have hdis := of_decide_eq_true hc.2
+    have hdis := hc.2
     simp only [decide_eq_true_eq] at hdis
     have hRel : ∀ x x', Rel O P N R E T0 S (kindOf K u) x x' → R (K.bag (erase u)) x x' := by
       intro x x' hx'
@@ -661,7 +665,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
       obtain ⟨w, hw, hl', -, hq⟩ := hcap c hcc x t ht
       rw [hl] at hw; cases hw
       exact ⟨_, hl', hq⟩
-    rcases hbr with ⟨⟨hp, htys⟩, c, ⟨⟨hcb, hd⟩, hct⟩, hty⟩ | ⟨ctx, ⟨⟨hm, hd⟩, hcb, hct⟩, hty⟩
+    rcases hbr with ⟨⟨hp, htys⟩, c, ⟨⟨hcb, hd⟩, hct⟩, hty⟩ | ⟨ctx, ⟨⟨⟨hm, hdx⟩, hd⟩, hcb, hct⟩, hty⟩
     · have htn : tys = [] := by cases tys <;> simp_all [no_type_bindings]
       have hcc : PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c :=
         ⟨hp, htn, hd, hcb, hct, is_type_inv hty⟩
@@ -679,8 +683,8 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
       exact ⟨_, hr, hQ.closure ts u ps b tys vars c _ _ _ _ hc0 hcb hct hty hr (hQc c (.inl hcc))
         (.inl ⟨hp, htn, hd, hg, hbo, rfl, rfl, rfl⟩)⟩
     · have hcc : LamCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars (entryCtx O tys ctx) :=
-        ⟨⟨ctx, hm, rfl⟩, hd, hcb, hct, is_type_inv hty⟩
-      obtain ⟨Te', cl, ub, Γ, ps', b', tys', he, hTy, hArg, hΓ, hQL⟩ := hlam ctx ts u hm hpts (is_type_inv hty)
+        ⟨⟨ctx, hm, hdx, rfl⟩, hd, hcb, hct, is_type_inv hty⟩
+      obtain ⟨Te', cl, ub, Γ, ps', b', tys', he, hTy, hArg, hΓ, hQL⟩ := hlam ctx ts u hm hdx hpts (is_type_inv hty)
       simp only [kindOf] at he
       have hr := lambda_closure_rel (vars := vars)
         (vars' := encVarsBy (capEnc O P N R E T0 S K Q (entryCtx O tys ctx)) vars) he hTy hArg
@@ -692,7 +696,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
           (.ClosureV ps' b' (.Env tys' (encVarsBy (capEnc O P N R E T0 S K Q (entryCtx O tys ctx)) vars))) := by
         simp only [kindOf]; exact hr
       exact ⟨_, hr', hQ.closure ts u ps b tys vars _ _ _ _ _ hc0 hcb hct hty hr' (hQc _ (.inr hcc))
-        (.inr ⟨hd, ctx, hm, rfl, hQL⟩)⟩
+        (.inr ⟨hd, ctx, hm, hdx, rfl, hQL⟩)⟩
 
 /-- `value_rel` for a value admitted at `t`: an equivalent value checks, under instances that
 `instances_ok` accepts, and has an encoding. -/
