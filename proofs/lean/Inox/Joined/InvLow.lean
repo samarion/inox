@@ -133,7 +133,7 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
     (hBase : (L.sig R).urefs ≠ [] →
       BaseSound Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) C Cd (L.sig R) CT)
     (hPS : PartialOk Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
-    (hS0 : (L.sig R).tenv = [])
+    (hS0 : FreeTs (L.sig R).tenv)
     (hS : SigOk (dataOf r) (sigsR r))
     (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
       (dataOf r) (sigsR r) e) :
@@ -185,7 +185,7 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
             · cases hz
           -- the call of the function the invariant is lowered to gives `true`
           obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
-            hMerge hBase hPS hS0 N.toNat hlow 0 _ _ hEnv
+            hMerge hBase hPS hS0 N.toNat hlow 0 _ _ hEnv rfl
             N (Int.self_le_toNat N) _ (hN N (le_refl _))
           rw [vk_primLike_eq rfl rv] at hm
           have hf := hm (max N B') (le_refl _)
@@ -269,7 +269,7 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
     (hBase : (L.sig R).urefs ≠ [] →
       BaseSound Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) C Cd (L.sig R) CT)
     (hPS : PartialOk Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
-    (hS0 : (L.sig R).tenv = [])
+    (hS0 : FreeTs (L.sig R).tenv)
     (hS : SigOk (dataOf r) (sigsR r))
     (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
       (dataOf r) (sigsR r) e)
