@@ -134,9 +134,12 @@ make those calls true (`cxCallClauses`). -/
 def refClausesK (r : TermSteps) (cs : ResultChecks) (t : SmtTerm) (K : List (SmtTerm × Bool)) :
     List SmtTerm :=
   let p := pathsI r
-  let calls := (refCands r t).filter fun c => reachedBy p.eqs p.base p.alls (callsI r) K c
+  let J := callsI r
+  let D := dataOf r
+  let S := sigsR r
+  let calls := (refCands r t).filter fun c => reachedBy p.eqs p.base p.alls J K c
   let checks := calls.flatMap fun c =>
-    (callChecks (dataOf r) (sigsR r) cs c).map fun u => (c, u)
+    (callChecks D S cs c).map fun u => (c, u)
   checks.map (·.2) ++ instCallClauses (groundsSmt (withDefs r 4 [t])) checks ++
     cxCallClauses r checks
 

@@ -24,11 +24,15 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 open Inox.Rules (guardOf guardOf_sound defConds called_of_defConds clauseCalls)
 
-/-- The equation of the function that `c` calls, to all its arguments. -/
-def defEq (r : TermSteps) (c : SmtTerm) : Option Equation :=
-  (funEqs r).find? fun e =>
-    decide (smtHead c = .UConst (nm (sigOf e).name) ((sigOf e).toDef (dataOf r)).ty) &&
+/-- `defEq`, among the equations `es`, where `D` are the datatypes of the query: read once for all
+calls. -/
+def defEqIn (es : List Equation) (D : List Data) (c : SmtTerm) : Option Equation :=
+  es.find? fun e =>
+    decide (smtHead c = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) &&
       decide ((smtArgs c).length = (sigOf e).params.length)
+
+/-- The equation of the function that `c` calls, to all its arguments. -/
+def defEq (r : TermSteps) (c : SmtTerm) : Option Equation := defEqIn (funEqs r) (dataOf r) c
 
 /-- The body of the function that `c` calls, at the arguments of `c`. -/
 def defBody (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
@@ -42,29 +46,33 @@ arguments have values of Inox, which `V` tells, and where the assumptions of the
 the refinements of its result hold (`defConds`). -/
 def defCalls (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
     List (SmtTerm × SmtTerm) :=
-  C.filterMap fun c => match defEq r c with
+  let D := dataOf r
+  let S := sigsR r
+  let es := funEqs r
+  C.filterMap fun c => match defEqIn es D c with
     | some e =>
       if decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) then
         (valArgs V.vals ((sigOf e).params.map Prod.snd) (smtArgs c)).bind fun A =>
-          let G := A ++ defConds (dataOf r) (sigsR r) J e (smtArgs c)
+          let G := A ++ defConds D S J e (smtArgs c)
           if G.contains (.Boolean true) then none else some (guardOf G, c)
       else none
     | none => none
 
-/-- The applications in the body of the function that `c` calls, with its assumptions, at the arguments
-of `c`. -/
-def srcCalls (r : TermSteps) (c : SmtTerm) : List SmtTerm :=
-  match defEq r c with
+/-- The applications in the body of the function of the equations `es` that `c` calls, with its
+assumptions, at the arguments of `c`, where `D` are the datatypes of the query. -/
+def srcCalls (es : List Equation) (D : List Data) (c : SmtTerm) : List SmtTerm :=
+  match defEqIn es D c with
   | none => []
   | some e => match __eo_to_smt (e.source.getD e.term) with
     | .eq _ rhs => (appTerms rhs).map (substSmt (bindParams e.params (smtArgs c)))
     | _ => []
 
-/-- The typing symbol of the link that the call `c` is one of. -/
-def symOf (r : TermSteps) (L : Link) (c : SmtTerm) : Option Sig :=
-  (sigsR r).find? fun s => !s.prop &&
+/-- The typing symbol of the link that the call `c` is one of, where the datatypes and the signatures of
+the query are `D` and `S`. -/
+def symOf (D : List Data) (S : List Sig) (L : Link) (c : SmtTerm) : Option Sig :=
+  S.find? fun s => !s.prop &&
     (L.tys.find? (·.1 == s.name)).isSome && decide (s.params.length = 1) &&
-      decide (c = spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (smtArgs c))
+      decide (c = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs c))
 
 /-- The constants of the query that are the codes of the uninterpreted functions, as calls of functions
 of no parameters. -/
@@ -80,15 +88,18 @@ def codeCalls (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
 uninterpreted functions. -/
 def modelCalls (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (C : List SmtTerm) :
     List (SmtTerm × SmtTerm) :=
-  (codeCalls R r L).map (.Boolean true, ·) ++ C.filterMap fun c => (symOf r L c).bind fun s =>
+  let D := dataOf r
+  let S := sigsR r
+  (codeCalls R r L).map (.Boolean true, ·) ++ C.filterMap fun c => (symOf D S L c).bind fun s =>
     (valArgs V.vals (s.params.map Prod.snd) (smtArgs c)).map fun A => (guardOf A, c)
 
 /-- The terms `C`, and the calls that `keep` accepts of the bodies of the functions that they call,
-`n` times over. -/
-def bodyCands (r : TermSteps) (keep : SmtTerm → Bool) : Nat → List SmtTerm → List SmtTerm
+`n` times over, where `es` and `D` are the equations and the datatypes of the query. -/
+def bodyCands (es : List Equation) (D : List Data) (keep : SmtTerm → Bool) :
+    Nat → List SmtTerm → List SmtTerm
   | 0, C => C
-  | n + 1, C => bodyCands r keep n
-    (C ++ C.flatMap fun c => (srcCalls r c).filter keep).eraseDups
+  | n + 1, C => bodyCands es D keep n
+    (C ++ C.flatMap fun c => (srcCalls es D c).filter keep).eraseDups
 
 /-- The terms of `ks` of the sorts of the parameters `ps`, or some constants of `cs` where `ks` has
 none, as for a parameter that the quantifier doesn't use. -/
@@ -116,9 +127,12 @@ def instCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : Lis
 those of the instances of the quantifiers at their arguments,
 and of the bodies of the functions that they call. -/
 def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
-  let keep := fun c => appCall R r L c || (defEq r c).isSome || (symOf r L c).isSome
+  let D := dataOf r
+  let S := sigsR r
+  let es := funEqs r
+  let keep := fun c => appCallIn R L D S c || (defEqIn es D c).isSome || (symOf D S L c).isSome
   let C := ((clauseCalls r keep).map Prod.snd).eraseDups
-  bodyCands r keep 2 (C ++ instCalls r keep C).eraseDups
+  bodyCands es D keep 2 (C ++ instCalls r keep C).eraseDups
 
 /-- The calls among `C` that have values, given that those of `J` and `K` have
 some, after `K`: the applications of function values under total functions, and the calls of the
@@ -137,14 +151,18 @@ applications of function values only under total functions. -/
 def totalK (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
     List (SmtTerm × SmtTerm) :=
   let C := totalCands R r L
-  totalIter R r L (C.filter (appCall R r L)) (C.filter fun c => (defEq r c).isSome) J 3
+  let D := dataOf r
+  let S := sigsR r
+  let es := funEqs r
+  totalIter R r L (C.filter (appCallIn R L D S)) (C.filter fun c => (defEqIn es D c).isSome) J 3
     (modelCalls R r L (linkVals R r L J) C)
 
 /-- The equations of the calls of functions of `K`, under their guards, where the calls of `J` have
 values under theirs. -/
 def defClauses (r : TermSteps) (J K : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+  let qs := (Inox.Rules.pathsI r).eqs
   K.filterMap fun (g, c) => (defBody r c).bind fun b =>
-    if guardedEq0 (Inox.Rules.pathsI r).eqs J g c b then some (.imp g (.eq c b)) else none
+    if guardedEq0 qs J g c b then some (.imp g (.eq c b)) else none
 
 /-- The clauses `C` that conclude an equation, `g ⇒ x = y`, for the other side of an equation of `B` of
 `y`, `z = y` or `y = z`: the name that the steps give to the body of a call. -/
@@ -207,7 +225,7 @@ theorem totalIter_interps (R : InputRead) (is : List Interpretation) (r : TermSt
 theorem totalK_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) :
     totalK { R with interps := is } r L J = totalK R r L J := by
-  simp only [totalK, totalIter_interps, totalCands, appCall_interps]
+  simp only [totalK, totalIter_interps, totalCands]
   rfl
 
 section Sound
@@ -224,6 +242,7 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
     Inv G O P (dataOf r) (sigsR r) M (defCalls r V J C) := by
   rintro ⟨g, c⟩ hq hg
   unfold defCalls at hq
+  dsimp only at hq
   obtain ⟨c', -, hq⟩ := List.mem_filterMap.mp hq
   split at hq
   swap
