@@ -1417,8 +1417,16 @@ function says (`ContractsHold`), which the theorem assumes. Under
 `--assume-checked`, a call of the query of a function of the input at arguments
 of the types of the parameters so holds a value of the type of the result
 (`contractResults`, [`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)).
-Without it, the checker doesn't use the contracts yet: the call of the query may
-have a value where that of the input has none.
+Without it, a call of the query may have a value where that of the input has none.
+The converse of the lowering decides this: where the lowering of an expression
+has a value, the expression has one, and the first is a lowering of it
+(`lowers_back`, [`Lowered/LowersBack.lean`](../Inox/Lowered/LowersBack.lean)). So the
+calls of the query that have values are those of calls of the input that have some, whose
+results the contracts type (`contractRuns`,
+[`Joined/ContractRuns.lean`](../Inox/Joined/ContractRuns.lean)). This holds in inputs that
+assume no proposition, as an assumed quantifier may be true where Inox determines no value of it,
+and of the functions whose parameters reach neither maps nor function values: the values of Logos are
+their normal forms, which drop the entries of maps that no lookup needs.
 
 The width of a bit-vector that a parameter of a function is comes from the
 sort of the parameter (`widthOf` reads the sorts of the parameters, with
@@ -1600,6 +1608,13 @@ that return them do, applied to arguments of their parameters' types (`apply_has
 graphs whose function values are typed are the largest set of graphs that this holds of
 (`Link.typedGs`), so that function values may return and take each other's.
 
+A function value whose applications have values is of a type whose typings are all determined, unless
+some arguments show that it isn't (`has_type_of_open_fn`,
+[`Joined/DecidedTypes.lean`](../Inox/Joined/DecidedTypes.lean)). So the constant that a certificate
+introduces to say that a lambda fails its type also types the lambda where it is false (`fnRefs`),
+and the typing symbol of a type of function values gives the typing of the codes that it holds of where it
+holds of no others (`BuildSig.fnSym`).
+
 The converse, that a term is of a type, comes from the same types
 (`altsClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
 call of a typing symbol at a term holds where the predicates of the type hold of
@@ -1611,6 +1626,11 @@ positive integers is `(typing.T 1)`. A value without parts is of its type where 
 the type (`leafAlts_ok`, [`TypedTerms/Leaves.lean`](../Inox/TypedTerms/Leaves.lean)): the bits of a
 floating-point number are not those of a NaN other than that of the semantics, and those of a rounding
 mode are at most `4`.
+A typing symbol gives the typing of its term at the kind of the lowerings that the query reads there
+(`symKind`, [`TypedTerms/Symbols.lean`](../Inox/TypedTerms/Symbols.lean)): that of any value where the
+SMT values tell the lowerings apart, and else the kind of the symbol. This one it gives for the scalars that
+the query reads as their codes or their bits (`codeTy`), for sets and maps of scalars, and for tuples
+and dependent pairs of these, component by component (`collTy`, `collPs`).
 A set of elements of any type is of a type of sets
 where it is empty, or where the element that Logos chooses of it
 is of the type of the elements and the others are a typed set, and a set of one element and a union

@@ -676,16 +676,16 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp this
     exact hS.params s hsS p hp
   refine orAll_true hty hwf hb (Or.imp_left holds_not_refuted ?_)
-  obtain ⟨G1, h1, G2, h2, rfl⟩ := bothAlts_mem hL
+  obtain ⟨G1, hG1, G2, hG2, rfl⟩ := bothAlts_mem hL
   have hat : (∃ g ∈ G1, __smtx_model_eval M g = .Boolean true) ∨ AtTy c.data M z B := by
-    unfold atAlts at h1
-    split at h1
+    unfold atAlts at hG1
+    split at hG1
     · next hR =>
       simp only [Bool.and_eq_true] at hR
       have hT := hty.1 M z hwf hzt.2
       rw [hzt.1] at hT
       exact .inr (typed_inv1 hS.data (realFreeT_of hR.1) hBf (noRealT_sound hR.2) hT.1 hT.2)
-    · obtain ⟨⟨G, r⟩, hr, h⟩ := List.mem_filterMap.mp (List.mem_of_mem_take h1)
+    · obtain ⟨⟨G, r⟩, hr, h⟩ := List.mem_filterMap.mp (List.mem_of_mem_take hG1)
       simp only at h
       split at h
       · next hc =>
@@ -696,7 +696,7 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
   rcases hat with ⟨g, hg, h⟩ | hat
   · exact .inl ⟨g, List.mem_append_left _ hg, h⟩
   obtain ⟨w, hw, he⟩ := hat
-  rcases halts _ [] [] [] z k T B G2 trivial ⟨w, hw, he⟩ h2 with
+  rcases halts _ [] [] [] z k T B G2 trivial ⟨w, hw, he⟩ hG2 with
     ⟨g, hg, h⟩ | ⟨v, w', he', hfl, hT', hVK⟩
   · exact .inl ⟨g, List.mem_append_right _ hg, h⟩
   refine .inr ?_

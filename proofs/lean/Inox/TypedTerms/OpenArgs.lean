@@ -247,7 +247,7 @@ theorem openWays_ok {same : CVar → CVar → Bool}
   obtain ⟨hz, hcond⟩ := hcond
   simp only [Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hcond
   obtain ⟨⟨hA, hT⟩, hE⟩ := hcond
-  obtain ⟨E, f, f', hctx, ⟨he, hA', ⟨ht, hr1⟩, hr2⟩, ⟨-, hd⟩ | ⟨hd, -⟩⟩ := hw w hwm
+  obtain ⟨E, f, f', hctx, ⟨he, hA', ⟨ht, hr1⟩, hr2⟩, -, ⟨-, hd⟩ | ⟨hd, -⟩⟩ := hw w hwm
   · refine .inr ⟨f, f', ⟨hz ▸ he, tyBeq_eq _ _ hA ▸ hA', ⟨?_, hr1⟩, hr2⟩, ?_⟩
     · exact (has_type_sameClosed hTW hE bs E f).trans ht
     · rcases hT with hT | ⟨⟨rfl, hT⟩, hag⟩
