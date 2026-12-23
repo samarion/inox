@@ -130,6 +130,22 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
         simpa only [markSafe, markRound_fields] using ht)) hsrc _
       hplain hrules hlink htyped hc.1 hfnT (hTW _) (fun _ h => h) is hit (hTW _)
 
+/-- The arm of an input whose lambdas are named by variables. -/
+theorem namedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold) {R : InputRead}
+    (h : (namedWhy input checked r R).isSome = true) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+      ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
+  unfold namedWhy at h
+  split at h
+  · simp at h
+  · split at h
+    · next hd =>
+      exact no_solution_nameLams hO hRsp hTW _ hd
+        (linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust h)
+    · simp at h
+
 /-- The arms of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -180,18 +196,27 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         cases this
         rfl
       subst e0
-      rcases isSome_orElse h with h | h
-      · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
+      -- a reading with no solution is one of the input with other simplifications and kinds
+      have key : ∀ R ∈ opReadings certificate (inputReadings R1 sigsAt plain),
+          (∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+            ∀ vs, ¬ InputSolution O { R with interps := is } vs) →
+          ∀ vs, ¬ InputSolution O { R1 with interps := is } vs := by
+        intro R hmem hR vs hs
         obtain ⟨R2, hmem, hsimps⟩ := opReadings_read hmem
         obtain ⟨-, -, -, -, hsigs⟩ := inputReadings_read hk hmem
         have e : ({ R with interps := is } : InputRead) =
             { { R1 with interps := is } with
                 sigs := R.sigs, simps := R.simps, reading := R.reading } := by
           rw [hsimps, hsigs]
-        intro vs hs
-        refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hR is ?_ vs ?_
+        refine hR is ?_ vs ?_
         · rw [e]; exact hit
         · rw [e]; exact hs
+      rcases isSome_orElse h with h | h
+      · rcases isSome_orElse h with h | h
+        · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
+          exact key R hmem (linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hR)
+        · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
+          exact key R hmem (namedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hR)
       · exact bagsWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust h is
     · simp at h
 

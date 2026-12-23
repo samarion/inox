@@ -3,6 +3,7 @@ import Inox.Certify.Hints
 import Inox.Certify.OpReadings
 import Inox.Certify.Share
 import Inox.Joined
+import Inox.Joined.NamedLams
 import Inox.LamInput
 import Inox.LamExt
 import Inox.LamSetMem
@@ -205,6 +206,21 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
   arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L)
     "the input has no solution"
 
+/-- The arm of the input `R` where variables name the lambdas of its constraints that capture
+variables which the query leaves out (`chooseNamed`), if it has some: the certificate says nothing
+of these lambdas (`no_solution_nameLams`). -/
+def namedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+    Option String :=
+  match chooseNamed R (Link.choose certificate checked R r) with
+  | [] => none
+  | ds => if namedsCheck R ds then linkedWhy certificate checked r (R.nameLams ds) else none
+
+/-- The arms of the readings `Rs` of the input: each linked with the query, and then each with its
+lambdas named by variables. -/
+def readingsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (Rs : List InputRead) :
+    Option String :=
+  Rs.findSome? (linkedWhy certificate checked r) <|> Rs.findSome? (namedWhy certificate checked r)
+
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
 of the input `R0` gives one of `Re` (`Inox.BagInput.check`). -/
 def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
@@ -225,7 +241,7 @@ def termsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Op
   if !(r.trusted.isEmpty && sourceCheck r) then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
-    (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy certificate checked r) <|>
+    readingsWhy certificate checked r (opReadings certificate (inputReadings R0 sigsAt plain)) <|>
       bagsWhy certificate checked r R0
   | .error _ => none
 

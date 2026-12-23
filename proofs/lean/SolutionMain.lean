@@ -145,6 +145,15 @@ def diagnoseLinked (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps
     | some why => some { stage := 3, why, at? := some (certificate, checked, R, r) }
     | none => Report.best ((choicesOf R r L).map fun r' => diagnoseRules R r' L remaining))
 
+/-- What fails of the arm of the input `R` where variables name some of its lambdas (`namedWhy`). -/
+def diagnoseNamed (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
+    (R : Inox.Joined.InputRead) : Option Report :=
+  match Inox.Joined.chooseNamed R (Inox.Joined.Link.choose certificate checked R r) with
+  | [] => none
+  | ds => if Inox.Joined.namedsCheck R ds then
+      diagnoseLinked certificate checked r remaining (R.nameLams ds)
+    else none
+
 /-- What fails of the arms of the terms `t` that Logos reads from the certificate (`termsWhy`). -/
 def diagnoseTerms (certificate : Logos.Sexp) (checked : Checked) (remaining : Bool)
     (t : Except String TermSteps) : Report :=
@@ -163,8 +172,9 @@ def diagnoseTerms (certificate : Logos.Sexp) (checked : Checked) (remaining : Bo
         | .error _ => []
       let trusts := if r.trusted.isEmpty then "" else
         s!", trusting {r.trusted.length} steps of the proof"
-      match Report.best ((opReadings certificate (inputReadings R0 sigsAt plain)).filterMap
-          (diagnoseLinked certificate checked r remaining) ++ bags) with
+      let Rs := opReadings certificate (inputReadings R0 sigsAt plain)
+      match Report.best (Rs.filterMap (diagnoseLinked certificate checked r remaining) ++
+          Rs.filterMap (diagnoseNamed certificate checked r remaining) ++ bags) with
       | some d => { d with why := d.why ++ trusts }
       | none => { stage := 2, why := "the input isn't read" }
 

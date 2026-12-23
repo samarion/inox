@@ -60,7 +60,7 @@ def termsWhyC (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok
   if !(r.trusted.isEmpty && ok) then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
-    (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy certificate checked r) <|>
+    readingsWhy certificate checked r (opReadings certificate (inputReadings R0 sigsAt plain)) <|>
       bagsWhy certificate checked r R0
   | .error _ => none
 
