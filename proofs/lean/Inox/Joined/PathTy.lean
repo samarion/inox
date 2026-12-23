@@ -439,8 +439,8 @@ theorem pathLowers_spec {L : Link} {S : LSig} {Γ : Id → Option (Expr × LK)} 
   · cases h
 
 /-- The values that the kind of a typing symbol relates (`symKind`), at one of the kinds like it. -/
-theorem vk_of_symKind {K : CMap} {C : Codes} {a b : LK} (h : symKind a b = true)
-    {v v' : Value} (hv : VK K C b v v') : ∃ a', a.like a' = true ∧ VK K C a' v v' := by
+theorem vk_of_symKind {K : CMap} {C : Codes} {CT : DCodes} {a b : LK} (h : symKind a b = true)
+    {v v' : Value} (hv : VK K C b v v' CT) : ∃ a', a.like a' = true ∧ VK K C a' v v' CT := by
   unfold symKind at h
   rw [Bool.or_eq_true] at h
   rcases h with h | h

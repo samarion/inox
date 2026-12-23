@@ -190,12 +190,21 @@ side the quantifier is on.
   lowered to (`ontoTy`). For the datatypes that are lowered along the types of their fields
   (`Link.kd`), that follows from the types of the fields, by induction on the size of the value
   (`kind_onto`, `Link.ontoKd`).
+- **Types with function values inside** follow the same rule (`Link.gk`, `guardUp_fn`), at the kind
+  along the type (`kA`), where functions may be of dependent types too. So do dependent tuples, whose
+  values are lowered along the type of tuples of their components (`alongSig`). An integer that is no code is of no kind, so here the type of the query has more
+  values than the type has lowerings. The typing symbol settles it: it reads the codes that it finds at
+  the types of their dispatchers (`Mng.ct`). It leaves out parts of the values of maps and datatypes, such
+  as the default of a map, so of the types of functions inside of these, and only of these, every integer
+  has to stand for a function value (`rightTy`, `kA_right`, `Link.ontoFn`, `Link.ontoKf`).
 - **A quantifier that fails** has a witness, a value of the types of its parameters, so the guard
   only has to hold of a value of the type. `typedGuardsOk` takes any conjunction of assumptions
   that `unfTypingOk` accepts of one of the parameters, for quantifiers of Boolean bodies
   (`falseCheck`) and over propositions (`falseQ`): the typing symbol of the type, or the typing
   unfolded to any depth. It is the check of the assumptions that the query makes of the
-  variables of the input, in the context of the witnesses.
+  variables of the input, in the context of the witnesses. A witness is related to what it is lowered to
+  at the kind of its type: through its elements (`ekOf`), or along the type where it has function values
+  inside (`Link.gk`), in `Link.wits`.
 
 ## Function values and dispatchers
 

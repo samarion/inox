@@ -349,7 +349,7 @@ theorem lowA_typed [FunTyping] [FunCodes] (hO : O.Sound)
       obtain ⟨ws, hws, hv⟩ := hasV_tuple hV
       cases hv
       exact (has_type_tuple hO hTQ).mpr ⟨_, hws, .nil⟩
-    | FunctionType =>
+    | FunctionType | «PiType» =>
       subst hres; exact has_type_of_hasV_prim hO (.inl rfl) hV _
     | RefinementType y U p =>
       subst hres

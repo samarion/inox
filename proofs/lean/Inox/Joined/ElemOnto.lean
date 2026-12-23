@@ -35,7 +35,7 @@ structure DataOnto (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCode
 
 /-- Every integer stands for a function value of the types of `fn` that `cg` gives a dispatcher. -/
 def FnOnto (K : CMap) (C : Codes) (CT : DCodes) (cg : Ty → Option Id) (fn : Ty → Bool) : Prop :=
-  ∀ As B g, cg (erase (.FunctionType As B)) = some g → fn (.FunctionType As B) = true →
+  ∀ F g, cg (erase F) = some g → fn F = true →
     ∀ i, ∃ x, VK K C (.code g) x (.IntV i) CT
 
 /-- Lists of values that values are related to. -/
@@ -203,13 +203,13 @@ theorem kA_onto (hO : O.Sound) (hTW : O.TypingWF PW)
     obtain ⟨x, hx, hv⟩ := hD.data s Us hd (by simpa only [ontoTy] using hu) env w hsz
       (by simpa only [lowTy] using hw)
     exact ⟨x, fun hf => hx (by simpa only [foK] using hf), hv⟩
-  | .FunctionType As B, _, h, hu, env, w, hsz, hw => by
+  | .FunctionType _ _, _, h, hu, env, w, hsz, hw | .PiType _ _, _, h, hu, env, w, hsz, hw => by
     simp only [kA] at h
     obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp h
     simp only [lowTy] at hw
     rw [(hTW.so hO).has_type] at hw <;> try twf
     cases w <;> simp at hw
-    obtain ⟨x, hx⟩ := hfn As B g hg (by simpa only [ontoTy] using hu) _
+    obtain ⟨x, hx⟩ := hfn _ g hg (by simpa only [ontoTy] using hu) _
     exact ⟨x, by simp [foK], hx⟩
   | .RefinementType _ T _, _, h, hu, env, w, hsz, hw =>
     kA_onto hO hTW hD hfn hK hE hky (A := T) (by simpa only [kA] using h)
@@ -280,7 +280,7 @@ theorem kA_onto (hO : O.Sound) (hTW : O.TypingWF PW)
         (fun a b hm => ⟨(ha a (hA _ _ hm)).1, (ha a (hA _ _ hm)).2, (hb b (hB _ _ hm)).2⟩)
         (hb d hd').2
   | .BagType _, _, h, _, _, _, _, _ | .PropType, _, h, _, _, _, _, _
-  | .PiType _ _, _, h, _, _, _, _, _ | .SigmaType _ _, _, h, _, _, _, _, _ => by simp [kA] at h
+  | .SigmaType _ _, _, h, _, _, _, _, _ => by simp [kA] at h
 /-- `kA_onto` of each component. -/
 theorem kAs_onto (hO : O.Sound) (hTW : O.TypingWF PW)
     (hD : DataOnto O P K C CT τ τs dom nm E dk M n) (hfn : FnOnto K C CT cg fn)
@@ -333,7 +333,7 @@ theorem kA_keysFo (hky : ∀ A k, kA τ dom nm cg A = some k → ky A = true →
     rfl
   | .TypeParameter _, _, h, _ => by
     obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp h; rfl
-  | .FunctionType _ _, _, h, _ => by
+  | .FunctionType _ _, _, h, _ | .PiType _ _, _, h, _ => by
     simp only [kA] at h
     obtain ⟨g, -, rfl⟩ := Option.map_eq_some_iff.mp h; rfl
   | .ADTType s Us, _, h, hu => by
@@ -355,7 +355,7 @@ theorem kA_keysFo (hky : ∀ A k, kA τ dom nm cg A = some k → ky A = true →
     simp only [ontoTy, Bool.and_eq_true] at hu
     simp only [keysFo, hky A _ hk hu.1.1, kA_keysFo hky hQ hk hu.1.2, kA_keysFo hky hQ hw hu.2,
       Bool.and_self]
-  | .BagType _, _, h, _ | .PropType, _, h, _ | .PiType _ _, _, h, _ | .SigmaType _ _, _, h, _ => by
+  | .BagType _, _, h, _ | .PropType, _, h, _ | .SigmaType _ _, _, h, _ => by
     simp [kA] at h
 /-- `kA_keysFo` of each type. -/
 theorem kAs_keysFo (hky : ∀ A k, kA τ dom nm cg A = some k → ky A = true → foK E k = true)
@@ -458,14 +458,15 @@ theorem kA_right (hO : O.Sound) (hTW : O.TypingWF PW)
     simp only [kA] at h
     split at h <;> cases h
     exact vk_right_prim (vk_isPrim rfl hv) hv he
-  | .FunctionType As B, _, h, _, _, _, _, _, _, _, hv, he => by
+  | .FunctionType _ _, _, h, _, _, _, _, _, _, _, hv, he
+  | .PiType _ _, _, h, _, _, _, _, _, _, _, hv, he => by
     simp only [kA] at h
     obtain ⟨g, -, rfl⟩ := Option.map_eq_some_iff.mp h
     refine vk_right_prim ?_ hv he
     simp only [VK] at hv
     cases hv; rfl
   | .BagType _, _, h, _, _, _, _, _, _, _, _, _ | .PropType, _, h, _, _, _, _, _, _, _, _, _
-  | .PiType _ _, _, h, _, _, _, _, _, _, _, _, _ | .SigmaType _ _, _, h, _, _, _, _, _, _, _, _, _ => by
+  | .SigmaType _ _, _, h, _, _, _, _, _, _, _, _, _ => by
     simp [kA] at h
 /-- `kA_right` of each component. -/
 theorem kAs_right (hO : O.Sound) (hTW : O.TypingWF PW)

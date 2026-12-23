@@ -83,15 +83,15 @@ def invLeaf (ss : List ADTSort) (pr : PredTr) : Leaf := fun r => match r.T with
 /-- The lowerings of a value of the kind `k` are lowerings of it of the kind `k'`. -/
 def kindLe (k k' : LK) : Bool := Sub k k'
 
-theorem kindLe_sound {K : CMap} {C : Codes} {k k' : LK} (h : kindLe k k' = true)
-    {v w : Value} (hv : VK K C k v w) : VK K C k' v w := vk_sub h hv
+theorem kindLe_sound {K : CMap} {C : Codes} {CT : DCodes} {k k' : LK} (h : kindLe k k' = true)
+    {v w : Value} (hv : VK K C k v w CT) : VK K C k' v w CT := vk_sub h hv
 
 /-- The lowerings of a value of the kind `k` are lowerings of it of the kind `k'` of a typing
 symbol, or of one that applies its function values by other graphs (`LK.like`). -/
 def symLe (k k' : LK) : Bool := kindLe k k' || k'.like k
 
-theorem symLe_sound {K : CMap} {C : Codes} {k k' : LK} (h : symLe k k' = true)
-    {v w : Value} (hv : VK K C k v w) : ∃ k'', k'.like k'' = true ∧ VK K C k'' v w := by
+theorem symLe_sound {K : CMap} {C : Codes} {CT : DCodes} {k k' : LK} (h : symLe k k' = true)
+    {v w : Value} (hv : VK K C k v w CT) : ∃ k'', k'.like k'' = true ∧ VK K C k'' v w CT := by
   rcases Bool.or_eq_true_iff.mp h with h | h
   · exact ⟨k', like_refl k', kindLe_sound h hv⟩
   · exact ⟨k, h, hv⟩
@@ -214,7 +214,7 @@ theorem typingLeaf_ok {PW : Program} (hTW : O.TypingWF PW) {G : Graph} {P : Prog
     {S : List Sig} {tys : List (Id × LK × Ty)} {CF : Ty → Codes} {ok : Ty → LK → Bool}
     (hCF : CodesAtTy O Ps K C CT CF ok)
     (hG : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) → ∃ gg, G g = some gg ∧
-      ∀ w, TypingAt O Ps K (CF T) (.Env [] []) k T w → gg [w] = .Ok (.BoolV true))
+      ∀ w, TypingAtC O Ps K (CF T) CT (.Env [] []) k T w → gg [w] = .Ok (.BoolV true))
     (hcalls : CallsOk G O P D S 1 M) : LeafOk D O Ps K C CT M (typingLeaf D S tys ok) := by
   rintro ⟨tenv, ctx, z, k, T, A⟩ ⟨bs, -, v, w, he, hA, hT, hvc⟩ c hm
   simp only at he hA hT hvc

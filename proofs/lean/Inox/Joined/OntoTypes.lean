@@ -22,6 +22,7 @@ def ontoTy (τs : List (Id × Id)) (dk : Id → List Ty → Bool) (fn ky : Ty �
   | .TypeParameter a => (τs.lookup a).isSome
   | .ADTType s Us => dk s Us
   | .FunctionType As B => fn (.FunctionType As B)
+  | .PiType ps B => fn (.PiType ps B)
   | .RefinementType _ T _ => ontoTy τs dk fn ky T
   | .TupleType Ts => ontoTys τs dk fn ky Ts
   | .SetType A => ontoTy τs dk fn ky A

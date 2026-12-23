@@ -171,7 +171,7 @@ theorem richIn_none {cs : List Constructor} {ss : List ADTSort} {fo : Ty → Boo
 theorem rich_has {s : Id} {Us : List Ty} (h : (L.ds R).rich s Us = true)
     {Cd : Id → Value → Prop} {x : Value} (hx : OfTy R.ctors R.sorts (.ADTType s Us) x) :
     Has (L.sig R).kinds Cd (.data ((L.ds R).name s (erase_all Us))) x :=
-  kA_has (kindsA_link (richAt_spec h).2.2.1) (fun _ _ _ _ _ _ h => by cases h) _ x _
+  kA_has (kindsA_link (richAt_spec h).2.2.1) (fun _ _ _ _ _ h => by cases h) _ x _
     (Nat.lt_succ_self _) hx (kA_rich h)
 
 mutual
@@ -224,7 +224,7 @@ theorem kA_kdom {s : Id} {Us : List Ty} (h : L.kdom s Us = true) :
 theorem kdom_has (hk : L.kdOk R = true) {s : Id} {Us : List Ty} (h : L.kdom s Us = true)
     {Cd : Id → Value → Prop} {x : Value} (hx : OfTy R.ctors R.sorts (.ADTType s Us) x) :
     Has (L.sig R).kinds Cd (.data (L.nmE s Us)) x :=
-  kA_has (kindsA_link hk) (fun _ _ _ _ _ _ h => by cases h) _ x _ (Nat.lt_succ_self _) hx (kA_kdom h)
+  kA_has (kindsA_link hk) (fun _ _ _ _ _ h => by cases h) _ x _ (Nat.lt_succ_self _) hx (kA_kdom h)
 
 /-- The values of a type that has a kind of elements, given those of the datatypes of `kd`, and their
 normal forms, are related by the kind to what they are lowered to. -/
@@ -248,7 +248,7 @@ theorem kA_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
     (fun k hf => vk_keepsD hK (ElCtors.fo hEl) hf) (fun s tps hd c fs hc ks hks => ?_)
     hK hEl.1 (fun c s tps ks hks hE => keysFos_of_el (hEl.2 _ _ _ _ hks hE))
     (dataVK_of (K := (L.sig R).cmap) hA fun s tps hd c fs hc => ?_)
-    (fun _ _ _ _ _ _ h => by cases h) _ y _ (Nat.lt_succ_self _) hy h
+    (fun _ _ _ _ _ h => by cases h) _ y _ (Nat.lt_succ_self _) hy h
     (keysFo_of_el hel)
   · obtain ⟨ks, h1, h2⟩ := hels s tps hd c fs hc
     exact ⟨ks, h1, elKs_foKs h2⟩

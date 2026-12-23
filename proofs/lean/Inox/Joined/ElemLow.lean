@@ -567,7 +567,7 @@ theorem ek_eqTy (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true →
     Fo (lowTy τs M A) ∧ FoIn (foNames D) (lowTy τs M A)
   | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ | .CharType, _
   | .UnitType, _ | .RoundingModeType, _ | .BVType _ _, _ | .FPType _ _, _
-  | .FunctionType _ _, _ => ⟨trivial, trivial⟩
+  | .FunctionType _ _, _ | .PiType _ _, _ => ⟨trivial, trivial⟩
   | .TypeParameter _, h => by
     simp only [ekTyOk] at h
     split at h
@@ -590,7 +590,7 @@ theorem ek_eqTy (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true →
     have h2 := ek_eqTy hF h.1.2
     exact ⟨⟨h1.1, h2.1⟩, ⟨h1.2, h2.2⟩⟩
   | .BagType _, h
-  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [ekTyOk] at h
+  | .PropType, h | .SigmaType _ _, h => by simp [ekTyOk] at h
 theorem ek_eqTys (hF : FoData D) : ∀ {As : List Ty}, ekTysOk D τ τs M As = true →
     Fos (lowTys τs M As) ∧ FoIns (foNames D) (lowTys τs M As)
   | [], _ => ⟨trivial, trivial⟩
@@ -608,7 +608,7 @@ mutual
 /-- The types that elements are lowered to are of the bridge. -/
 theorem ek_frag (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true → FragTy D (lowTy τs M A)
   | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _
-  | .FunctionType _ _, _ => trivial
+  | .FunctionType _ _, _ | .PiType _ _, _ => trivial
   | .CharType, _ => by simp [lowTy, FragTy]
   | .RoundingModeType, _ => by simp [lowTy, FragTy]
   | .UnitType, h => ⟨trivial, h⟩
@@ -634,7 +634,7 @@ theorem ek_frag (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true → F
     simp only [ekTyOk, Bool.and_eq_true] at h
     exact ⟨ek_frag hF h.1.1, ek_frag hF h.1.2, infSort_finite h.2, ek_eq hF h.1.1, ek_eq hF h.1.2⟩
   | .BagType _, h
-  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [ekTyOk] at h
+  | .PropType, h | .SigmaType _ _, h => by simp [ekTyOk] at h
 theorem ek_frags (hF : FoData D) : ∀ {As : List Ty}, ekTysOk D τ τs M As = true →
     FragTys D (lowTys τs M As)
   | [], _ => trivial

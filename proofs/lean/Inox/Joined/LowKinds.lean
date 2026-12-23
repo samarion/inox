@@ -103,8 +103,8 @@ structure PartsH (cs : List Constructor) (ss : List ADTSort) (dom : Id → List 
 /-- The values of a type that has a kind are of the kind, where the code kinds hold of the
 function values of `H`. -/
 theorem kA_hasH {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) (hT : KindsA cs ss T τ dom nm cg)
-    (hC : ∀ As B g ps b e, cg (erase (.FunctionType As B)) = some g →
-      H (.FunctionType As B) (.ClosureV ps b e) → Cd g (.ClosureV ps b e)) :
+    (hC : ∀ F g ps b e, cg (erase F) = some g →
+      H F (.ClosureV ps b e) → Cd g (.ClosureV ps b e)) :
     ∀ (n : Nat) (x : Value) (A : Ty), sizeOf x < n → OfTy cs ss A x → H A x → ∀ {k : LK},
       kA τ dom nm cg A = some k → Lowered.Has T Cd k x
   | 0, _, _, h, _, _, _, _ => absurd h (Nat.not_lt_zero _)
@@ -147,10 +147,10 @@ theorem kA_hasH {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) (hT : Kind
       obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp hk
       exact .wrap _
     | refine => exact absurd rfl (hne _ _ _)
-    | fn =>
+    | fn | pi =>
       obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hk
-      exact .code (hC _ _ g _ _ _ hg hh)
-    | pi | sigma => simp [kA] at hk
+      exact .code (hC _ g _ _ _ hg hh)
+    | sigma => simp [kA] at hk
     | bag | prop => simp [kA] at hk
     | tuple h =>
       have hh := hH.tuple hh
@@ -213,10 +213,10 @@ theorem partsH_ofTy : PartsH cs ss dom (OfTy cs ss) where
 /-- The values of a type that has a kind are of the kind, where the code kinds hold of all function
 values. -/
 theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
-    (hC : ∀ As B g ps b e, cg (erase (.FunctionType As B)) = some g → Cd g (.ClosureV ps b e))
+    (hC : ∀ F g ps b e, cg (erase F) = some g → Cd g (.ClosureV ps b e))
     (n : Nat) (x : Value) (A : Ty) (hn : sizeOf x < n) (hx : OfTy cs ss A x) {k : LK}
     (hk : kA τ dom nm cg A = some k) : Lowered.Has T Cd k x :=
-  kA_hasH partsH_ofTy hT (fun As B g ps b e hg _ => hC As B g ps b e hg) n x A hn hx hx hk
+  kA_hasH partsH_ofTy hT (fun F g ps b e hg _ => hC F g ps b e hg) n x A hn hx hx hk
 
 /-- The values of the kind of a type are of the type. -/
 theorem kA_ofTy (hT : KindsA cs ss T τ dom nm cg)
@@ -270,9 +270,18 @@ theorem kA_ofTy (hT : KindsA cs ss T τ dom nm cg)
     | TypeParameter a =>
       obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp hk
       cases hx; exact .tparam _ _
-    | FunctionType As B =>
+    | FunctionType _ _ =>
       obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hk
-      cases hx with | code h => obtain ⟨_, _, _, rfl⟩ := hC _ _ _ hg h; exact .fn
+      cases hx with
+      | code h =>
+        obtain ⟨_, _, _, rfl⟩ := hC _ _ _ hg h
+        exact .fn
+    | «PiType» _ _ =>
+      obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hk
+      cases hx with
+      | code h =>
+        obtain ⟨_, _, _, rfl⟩ := hC _ _ _ hg h
+        exact .pi
     | TupleType Ts =>
       obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp hk
       obtain ⟨vs, rfl, hvs⟩ := has_tuple_all hx
@@ -354,8 +363,8 @@ theorem kA_valTy (hT : KindsA cs ss T τ dom nm cg) :
     cases hx with
     | int | bool | real | str | char | unit | rm | bv | fp | tparam => simp_all [erase, valTy, baseV]
     | refine => exact absurd rfl (hne _ _ _)
-    | fn => simp [erase, valTy]
-    | pi | sigma => simp [kA] at hk
+    | fn | pi => simp [erase, valTy]
+    | sigma => simp [kA] at hk
     | bag | prop => simp [kA] at hk
     | tuple h =>
       obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp hk

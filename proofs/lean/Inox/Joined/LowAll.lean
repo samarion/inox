@@ -342,7 +342,7 @@ theorem lowA_foV {E : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm s
       have := List.sizeOf_lt_of_mem hx
       simp only [Value.ADTV.sizeOf_spec] at hsz
       omega
-    | FunctionType As B =>
+    | FunctionType _ _ | «PiType» _ _ =>
       obtain ⟨h, -, rfl⟩ := Option.map_eq_some_iff.mp hk
       simp [foK] at hf
     | IntegerType | BooleanType | RealType | StringType | CharType | UnitType | RoundingModeType
@@ -364,8 +364,8 @@ theorem lowA_vk {E P : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm 
     (hKeysK : ∀ c s tps ks, K.kinds c tps = some (s, ks) → P s = true →
       keysFos E P ks = true)
     (hD : DataVK cs ss K C CT Kc τ dom nm cg)
-    (hC : ∀ As B h ps b e, cg (erase (.FunctionType As B)) = some h →
-      VK K C (.code h) (.ClosureV ps b e) (.IntV (cd (.FunctionType As B) (.ClosureV ps b e))) CT) :
+    (hC : ∀ F h ps b e, cg (erase F) = some h →
+      VK K C (.code h) (.ClosureV ps b e) (.IntV (cd F (.ClosureV ps b e))) CT) :
     ∀ (n : Nat) (y : Value) (T : Ty), sizeOf y < n → Rep cs ss T y → ∀ {k : LK},
       kA τ dom nm cg T = some k → keysFo E P k = true →
         VK K C k y (lowA cs ss cd Kc τ τs M T y) CT
@@ -449,13 +449,13 @@ theorem lowA_vk {E P : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm 
       have := List.sizeOf_lt_of_mem hx
       simp only [Value.ADTV.sizeOf_spec] at hsz
       omega
-    | FunctionType As B =>
+    | FunctionType _ _ | «PiType» _ _ =>
       obtain ⟨h, hh, rfl⟩ := Option.map_eq_some_iff.mp hk
       obtain ⟨x, hx, hy⟩ := hy
       cases hx
       obtain rfl : y = _ := by simpa only [canonD, or_self] using hy
       simp only [lowA]
-      exact hC As B h _ _ _ hh
+      exact hC _ h _ _ _ hh
     | IntegerType | BooleanType =>
       cases hk; cases rep_prim hy (fun x h => by cases h; rfl)
       exact ⟨⟨_, rfl⟩, by simp [lowA, lowerV]⟩
@@ -604,7 +604,7 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
       have := List.sizeOf_lt_of_mem hx
       simp only [Value.ADTV.sizeOf_spec] at hsz
       omega
-    | FunctionType As B =>
+    | FunctionType _ _ | «PiType» _ _ =>
       obtain ⟨x, hx, hy⟩ := hy
       cases hx
       obtain rfl : y = _ := by simpa only [canonD, or_self] using hy

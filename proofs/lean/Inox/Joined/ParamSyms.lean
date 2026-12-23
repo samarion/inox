@@ -160,7 +160,7 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
         (linkCT O cd R L) →
       (∀ t, some t ∈ ts → ∀ g k T, L.tys.find? (·.1 == t) = some (g, k, T) →
         (isFnTy T = true → L.opn R t = false) ∧
-        G t = some (typingGB (L.mng R t) D O R.program (L.sig R).cmap
+        G t = some (typingGB (L.mngC O cd R t) D O R.program (L.sig R).cmap
           (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T)) →
       ∃ gs, Inox.Lowered.GuardVals G ts vs' gs ∧ (gs.all id = true → ∀ E,
         O.params_have_types R.program (.Env [] E) vs ps = true)
@@ -208,9 +208,9 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
         rw [hCU, typingGB_alpha hTW hal fun hs => by
           cases hU : isFnTy U with
           | false => rfl
-          | true => rw [show (L.mng R t).opn = L.opn R t from rfl, hop hU] at hs; cases hs] at hgt
+          | true => rw [show (L.mngC O cd R t).opn = L.opn R t from rfl, hop hU] at hs; cases hs] at hgt
         classical
-        obtain ⟨b, hbv⟩ : ∃ b, typingGB (L.mng R t) D O R.program (L.sig R).cmap
+        obtain ⟨b, hbv⟩ : ∃ b, typingGB (L.mngC O cd R t) D O R.program (L.sig R).cmap
           (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T [v'] = .Ok (.BoolV b) :=
           ⟨_, rfl⟩
         refine ⟨b :: gs, ⟨⟨_, hgt, hbv⟩, hgs⟩, fun h E => ?_⟩
@@ -229,7 +229,7 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
           exact param_typed_fn hO hTW (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
             hC (lamGt_ok R _) hks (totalFns_program R ▸ hct) hg0 hkT (hfv hfp hat []) hk
-            (fun h => by rw [show (L.mng R t).opn = L.opn R t from rfl, hop] at h; cases h) hbv
+            (fun h => by rw [show (L.mngC O cd R t).opn = L.opn R t from rfl, hop] at h; cases h) hbv
         · have hcs := hA T List.mem_cons_self hdt hn
           simp only [Link.decTy, Bool.and_eq_true] at hdt
           have hkd : L.parKind R T = valK L.τ (L.ds R) T := by
@@ -249,7 +249,7 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
               (foCtors_link (plainSorts_ok L R)) hM (plCtors_plain (plainSorts_ok L R)) (fun _ h => h)
               hdt.1 hd2.2 hd2.1 hB hvT hk hbv
         · -- an argument that holds function values
-          have hty : (L.mng R t).ty = some A := by simp only [Link.mng, hf, Option.bind_some, hsy]
+          have hty : (L.mngC O cd R t).ty = some A := by simp only [Link.mngC, Link.mng, hf, Option.bind_some, hsy]
           obtain ⟨hN, hqA, hFA, hrA⟩ := hE T List.mem_cons_self hdd t A h1 hty
           simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
           obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, hpt⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, hdT⟩, hnd⟩, hke⟩ := hdd

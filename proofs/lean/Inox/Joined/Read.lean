@@ -683,6 +683,7 @@ def kA (τ : List (Id × Id)) (dom : Id → List Ty → Bool) (nm : Id → List 
     | some k, some w => some (.mmap (some (erase A)) (some (erase B)) k w)
     | _, _ => none
   | .FunctionType As B => (cg (erase (.FunctionType As B))).map .code
+  | .PiType ps B => (cg (erase (.PiType ps B))).map .code
   | _ => none
 /-- `kA` of each type. -/
 def kAs (τ : List (Id × Id)) (dom : Id → List Ty → Bool) (nm : Id → List Ty → Id)
@@ -773,7 +774,7 @@ to the one of `D` that `M` matches it with, tuples have a datatype of `D`, and t
 infinite. -/
 def ekTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .CharType | .RoundingModeType
-  | .FunctionType _ _ => true
+  | .FunctionType _ _ | .PiType _ _ => true
   | .UnitType => (findTuple D []).isSome
   | .BVType _ w => decide (0 < w)
   | .FPType e s => decide (0 < e + s)
