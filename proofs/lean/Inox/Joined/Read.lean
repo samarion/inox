@@ -5244,10 +5244,14 @@ a function of its own, it is also the constraint, read with the symbols of the i
 and the subterms of its steps where the encoding differs from the constraint are those of the
 constraint: the steps rewrite the constraint as they rewrite its encoding, which they check.
 
-The bodies of the functions, with the steps of their simplifications, are among them. -/
+The bodies of the functions, with the steps of their simplifications, are among them. The sorts
+that `cIn` reads as type parameters of the input are read as those here too. -/
 def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
     (encs : List (Sexp × Sexp) := []) : List (Expr × List Step) :=
-  let c : Ctx := ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩
+  let t := unintTable us (sectionOf certificate "source-symbols")
+  let t : Table := { t with rows := t.rows.map fun (a, k, d) =>
+    if k == "sort" && cIn.table.kind a == "usort" then (a, "usort", d) else (a, k, d) }
+  let c : Ctx := ⟨t, "Int", true, []⟩
   (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
@@ -5323,8 +5327,9 @@ def compSort (s : Sexp) : Bool :=
 /-- Whether the function `f` is one of the program that the input is read as: the definitions
 `definitions` of the input call it, or it is an uninterpreted function whose result is refined, as
 the calls of a variable of function values say nothing of the refinement, or one that takes or gives
-function values, sets, maps or tuples, as the variables of function values that are read don't. -/
-def calledIn (definitions : List Sexp) (f : String) : Bool :=
+function values, sets, maps or tuples, as the variables of function values that are read don't (one
+with type parameters only where `par` holds). -/
+def calledIn (definitions : List Sexp) (f : String) (par : Bool := true) : Bool :=
   let rec mentions (f : String) : Nat → Sexp → Bool
     | 0, _ => true
     | _ + 1, .atom a => a == f
@@ -5333,24 +5338,25 @@ def calledIn (definitions : List Sexp) (f : String) : Bool :=
     | .expr (.atom "!" :: _) => true
     | _ => false
   definitions.any fun d => match d with
-    | .expr [.atom "declare-fun", .atom g, .expr ps@(_ :: _), ret]
-    | .expr [.atom "declare-fun", .expr [.atom "par", _, .expr [.atom g, .expr ps@(_ :: _), ret]]] =>
+    | .expr [.atom "declare-fun", .atom g, .expr ps@(_ :: _), ret] =>
       g == f && (refined ret || (ret :: ps).any compSort)
+    | .expr [.atom "declare-fun", .expr [.atom "par", _, .expr [.atom g, .expr ps@(_ :: _), ret]]] =>
+      g == f && (refined ret || par && (ret :: ps).any compSort)
     | .expr (.atom "declare-fun" :: _) => false
     | d => mentions f 1000 d
 
 /-- The uninterpreted functions of the input that are read as variables, with the sorts of their
 parameters and of their results: those that no definition calls (`calledIn`), as those that definitions
 call are called in the program, where they have interpretations, since a body doesn't bind variables.
-One with type parameters is read so where the input only mentions it at these type parameters
-themselves (`parUsesOk`), which are then sorts of the input that no definition declares: it is the
+One with type parameters is read so, also where it takes or gives function values, where the input only
+mentions it at these type parameters themselves (`parUsesOk`), which are then sorts of the input that no definition declares: it is the
 function of these sorts. -/
 def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sexp) :=
-  let called := calledIn definitions
+  let called := fun f => calledIn definitions f
   let constraints := input.filter fun | .expr (.atom "constraint" :: _) => true | _ => false
   (unintsOf definitions).filter (fun (f, _, _) => !called f) ++ definitions.filterMap fun
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
-      if !called f && constraints.all (parUsesOk f tps 1000) then some (f, ps, ret) else none
+      if !calledIn definitions f false && constraints.all (parUsesOk f tps 1000) then some (f, ps, ret) else none
     | _ => none
 
 /-- The body that `n` checks of refinements of its value wrap, with their variables and predicates,
@@ -5748,8 +5754,8 @@ def readInputKinds (certificate : Sexp) :
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
   -- the uninterpreted functions, which are read as variables of function values
   -- (`varUnints`)
-  let called := calledIn definitions
   let unints := varUnints input definitions
+  let called := fun f => calledIn definitions f && unints.all (·.1 != f)
   let us := unints.map (·.1)
   let decls := (definitions.filter fun | .expr (.atom "declare-fun" :: _) => true | _ => false).length
   let definitions0 := definitions

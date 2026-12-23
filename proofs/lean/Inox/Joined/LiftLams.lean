@@ -64,12 +64,17 @@ def LiftLam.vars (l : LiftLam) : List (Id × Id) := l.caps.map fun p => (p.src, 
 sort `T`: the declared constants of a certificate have smaller numbers. -/
 def capConst (i : Nat) (T : Term) : Term := .UConst (1000000000 + i) T
 
-/-- The definitions of `ds` that the term `u` and its arguments use, to the depth `n`. -/
-def defsIn (ds : List (SmtTerm × SmtTerm)) : Nat → SmtTerm → List (SmtTerm × SmtTerm)
+/-- The definitions of `ds` of the constants of the term `u`, and of those of the definitions, to the
+depth `n`, where `tups` names the datatypes of the tuples. -/
+def defsIn (tups : List native_String) (ds : List (SmtTerm × SmtTerm)) :
+    Nat → SmtTerm → List (SmtTerm × SmtTerm)
   | 0, _ => []
-  | n + 1, u => match ds.find? fun d => decide (d.1 = u) with
-    | some d => d :: defsIn ds n d.2
-    | none => (smtArgs u).flatMap (defsIn ds n)
+  | n + 1, u => (fvE (Inox.Bridge.backG tups {} [] u)).eraseDups.flatMap fun z =>
+    match ds.find? fun d => match d.1 with
+      | .UConst k _ => k == nm z
+      | _ => false with
+    | some d => d :: defsIn tups ds n d.2
+    | none => []
 
 /-- The constants of what the lambda `c` captures and the equation of its applications that reads
 them, from the function that lifts it (`TermSteps.lifts`). -/
@@ -118,6 +123,7 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
   let ds := r.fresh.filterMap fun
     | .define k rhs => some (__eo_to_smt k, __eo_to_smt rhs)
     | _ => none
+  let tups := ((dataOf r).filter (·.tuple)).map fun d => nm d.name
   r.lambdas.flatMap fun e => Option.getD (dflt := []) do
     let c ← e.args.head?
     let rhs ← r.fresh.findSome? fun
@@ -136,7 +142,7 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
         term := replaceAll (ts.zip ks) e.term
         source := e.source.map (replaceAll (ts.zip ks))
         locals := ids }
-      defs := (us.flatMap fun u => defsIn ds 1000 (__eo_to_smt u)).dedup
+      defs := (us.flatMap fun u => defsIn tups ds 1000 (__eo_to_smt u)).dedup
       places := ((placeConds r c).map fun ts =>
         ts.map fun t => __eo_to_smt (replaceAll (us.zip ks) t)).filter (!·.isEmpty) }
     let l := lift e us
@@ -219,5 +225,37 @@ def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) : Nat �
             (pairs 1000 b0 q).lfs)
       | none => acc
     if more.isEmpty then ls else nestedLams R r S L n (ls ++ more)
+
+/-- The types of the type parameters of the function of the input whose body, at the instance that
+the function of the query is of, has the lambda that `c` lifts: the function whose equation calls
+`c`, or that of the lambda whose body has it. -/
+def instTypes (R : InputRead) (r : TermSteps) (L : Link) (ls : List Lifted) :
+    Nat → Id → List (Id × Ty)
+  | 0, _ => []
+  | n + 1, c =>
+    let outer (c : Id) : List (Id × Ty) := match ls.lookup c with
+      | some (_, ps, b, _) =>
+        match ls.find? fun (c', ds', _, b', _) => c' != c && (lamsIn 1000 (letsE ds' b')).any
+            fun (ps0, b0) => Inox.Lowered.paramsEq 1000 ps0 ps && Inox.Lowered.exprEq 1000 b0 b with
+        | some (c', _) => instTypes R r L ls n c'
+        | none => []
+      | none => []
+    match r.equations.find? fun e => (calleesIn 1000 (Inox.Bridge.bodyOf e)).contains c with
+    | some e => match L.φ.find? (·.2 == (sigOf e).name) with
+      | some (f, _) => match lookup_fun R.funs (L.fn f) with
+        | .Ok (.FunDef _ tps _ _ _ _) => tps.zip ((L.θs.lookup f).getD [])
+        | _ => outer c
+      | none => outer c
+    | none => outer c
+
+/-- The lambdas of `ls` with the types of the instance of the function that has them (`instTypes`) in
+place of its type parameters, which a lifted function has none of. -/
+def atInstances (R : InputRead) (r : TermSteps) (L : Link) (ls : List Lifted) : List Lifted :=
+  ls.map fun (c, ds, ps, b, xs) =>
+    let Θ := instTypes R r L ls 100 c
+    if Θ.isEmpty then (c, ds, ps, b, xs) else
+    let σ := Inox.TypeSubst.instS Θ
+    (c, ds.map fun (x, a) => (x, Inox.TypeSubst.esubst σ a), Inox.TypeSubst.psubst σ ps,
+      Inox.TypeSubst.esubst σ b, xs.map fun (x, T) => (x, erase (Inox.TypeSubst.dsubst σ T)))
 
 end Inox.Joined

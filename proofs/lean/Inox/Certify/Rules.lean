@@ -1241,22 +1241,34 @@ def callEqs (R : InputRead) (r : TermSteps) (L : Link)
   E ++ (viaClauses (Inox.Rules.baseCtx r) E ++
     (J.flatMap (callFacts (dataOf r) (sigsR r) (funEqs r) false)).eraseDups)
 
-/-- The clauses of `C` that call a symbol at one of the terms `ks`. -/
-def callsAt (C ks : List SmtTerm) : List SmtTerm :=
-  C.filter fun c => (appTerms c).any fun
+/-- The clauses of the typings of the variables of the query, of the applications of function values and
+of the lambdas (`typedAppsX`), whatever the arguments where function values aren't of their types. -/
+def knownTypings (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+  let J := (valuesOf R r L).1
+  let B := codeFailTerms r L (linkVals R r L J) ((lamTab R r L).run.map (·.code))
+  typedAppsX R r L J B [] (typedWith R r L J)
+
+theorem knownTypings_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    knownTypings { R with interps := is } r L = knownTypings R r L := by
+  simp only [knownTypings, valuesOf_interps, linkVals_interps, lamTab_interps,
+    typedWith_interps, typedAppsX_interps]
+
+/-- The clauses of `C` that call a symbol at one of the terms `ks`, or whose applications are all to
+these terms. -/
+def clausesAt (C ks : List SmtTerm) : List SmtTerm :=
+  C.filter fun c => ((appTerms c).any fun
     | .Apply (.UConst _ _) z => ks.contains z
-    | _ => false
+    | _ => false) || (appTerms c).all fun a => (smtArgs a).all ks.contains
 
 /-- What the tag checks know of the program of the link: its clauses about the typings of terms are those
 that conclude them (`typsX`), and those that the typings of the terms of the query give
-(`typedAppsX`). -/
+(`knownTypings`). -/
 def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
   let J := (valuesOf R r L).1
-  let A := typedAppsX R r L J (codeFailTerms r L (linkVals R r L J) ((lamTab R r L).run.map (·.code))) []
-    (typedWith R r L J)
-  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L,
-    typs := fun ks => typsXD R r L (typsC R r L) ks ++ callsAt A ks,
-    alts := linkAlts R r L (linkVals R r L J), vals := J, call := codeFailCall r L,
+  let K := knownTypings R r L
+  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L
+    typs := fun ks => typsXD R r L (typsC R r L) ks ++ clausesAt K ks
+    alts := linkAlts R r L (linkVals R r L J), vals := J, call := codeFailCall r L
     eqs := callEqs R r L }
 
 /-- The bodies of the functions without equations whose calls the graph doesn't answer have the
@@ -1361,8 +1373,8 @@ theorem callEqs_interps (R : InputRead) (is : List Interpretation) (r : TermStep
 theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     teOf { R with interps := is } r L = teOf R r L := by
   unfold teOf
-  simp only [refs_interps, typsC_interps, linkAlts_interps, valuesOf_interps, linkVals_interps, callEqs_interps,
-    lamTab_interps, typedWith_interps, typedAppsX_interps]
+  simp only [refs_interps, typsC_interps, knownTypings_interps, linkAlts_interps, valuesOf_interps,
+    linkVals_interps, callEqs_interps]
   rfl
 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
@@ -1410,17 +1422,18 @@ def rulesCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 
 /-- `coveredITExt`, given what `coveredITX` reads from the certificate (`c`), what the rule
 recognizers read of it (`k`), `eqIdsOf r` (`ids`)
-and the calls that have values (`TagEnv.vals`), also in the bodies of the lambdas of `T` (`Jl`). -/
+and the calls that have values (`TagEnv.vals`), also in the bodies of the lambdas of `T` (`Jl`). The rules
+about lambdas come first: the others search longer for such facts. -/
 def coveredITExtWith (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term)
     (te : TagEnv := { plain := Rf.isEmpty }) : Bool :=
+  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
   c.covers r t ||
   Inox.Rules.extraRulesBP k r t ||
   (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t) ||
   Inox.Rules.openJunctionB r t ||
   Inox.Rules.equalityIP k ids t ||
-  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
   Inox.Rules.factRulesWithB r Rf typed [] t ||
   tagI r te t
 
@@ -1434,7 +1447,8 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement)
   simp only [coveredITExtWith, Inox.Rules.coverITX_covers, coveredITExt,
     ← Inox.Rules.extraRulesB_eq_P, ← Inox.Rules.bodyInstNI_eq_P r X,
     ← Inox.Rules.enablesEqB_eq_P r X, ← Inox.Rules.equalityI_eq_P r X]
-  simp only [Inox.Rules.ruleCtx]
+  simp only [Inox.Rules.ruleCtx, Bool.or_assoc]
+  simp only [Bool.or_left_comm (Inox.Rules.lamFactsB _ _ _ _ _ _ _)]
 
 /-- `teOf`, given what `valuesOf` reads from the certificate. -/
 def teOfWith (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps)
@@ -1444,10 +1458,10 @@ def teOfWith (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)) (R : 
   let B := codeFailTerms r L V ((lamTab R r L).run.map (·.code))
   let gs := typedAll R r L J B (lamRefs R r L) []
   let c := knownBuild R r L V gs
-  let A := typedAppsX R r L J B [] gs
-  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L,
-    typs := fun ks => typsXD R r L c ks ++ callsAt A ks,
-    alts := linkAlts R r L V, vals := J, call := codeFailCall r L,
+  let K := typedAppsX R r L J B [] gs
+  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L
+    typs := fun ks => typsXD R r L c ks ++ clausesAt K ks
+    alts := linkAlts R r L V, vals := J, call := codeFailCall r L
     eqs := callEqs R r L JK }
 
 /-- `intendedX`, given the calls `J` of `valuesOf` and what `teOf` reads from the certificate. -/
@@ -2003,11 +2017,10 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (teOf R r L).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M :=
     fun M hM hsat => ⟨fun ks c hc => (List.mem_append.mp hc).elim
         (typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 hTV
-          (hVls M hM hsat.1 _ (hVal M hM hsat))
-          (hGs M hM hsat _ (hVal M hM hsat)) ks c)
+          (hVls M hM hsat.1 _ (hVal M hM hsat)) (hGs M hM hsat _ (hVal M hM hsat)) ks c)
         fun hc => typedAppsX_hold hO hRsp hTW hty hsrc hP hTysG hTr hM.1 hsat (hVls M hM hsat.1)
           (hVal M hM hsat) (codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ (hVal M hM hsat)))
-          (ws := []) (fun _ h => absurd h List.not_mem_nil) (hGs M hM hsat _ (hVal M hM hsat)) c
+          (fun _ h => absurd h List.not_mem_nil) (hGs M hM hsat _ (hVal M hM hsat)) c
           (List.mem_filter.mp hc).1,
       fun _ _ _ hFT hwT hwn hz =>
         linkAlts_hold hO hTW hty hsrc hP hTysG hTr hM.1 hsat.1

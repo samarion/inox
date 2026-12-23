@@ -320,6 +320,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O P
   case isTrue hc =>
   simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
   obtain ⟨hNR, hS0⟩ := hc
+  replace hS0 := tyOk0_base hO hS0
   split at hq
   case h_2 => cases hq
   case h_1 qs' ks gs hps =>
