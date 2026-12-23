@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.CallArgs
 import Inox.Joined.DecidedTypes
+import Inox.Joined.DeepRefs
 import Inox.Joined.DiffInput
 import Inox.Joined.PostTyped
 import Inox.TypedTerms.OpenArgs
@@ -1520,8 +1521,16 @@ def typedArgs (r : TermSteps) : List SmtTerm :=
     | .eq _ (.Apply _ t) => some t
     | _ => none).eraseDups
 
+/-- The typings that the calls of the typing symbols of types that hold function values inside give of
+their terms (`deepRefs`), where these hold values of the erased types by the typings `known` and `kn`
+and through the applications `A`. -/
+def deepSymRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (known : List TRef)
+    (kn : List (List SmtTerm × TRef)) (A : List AppTerm) : List (List SmtTerm × TRef) :=
+  deepRefs R r L V (argWays (appBuild R r L V A kn) R.total (linkKindTo R r L) known [] [])
+    (symCalls r)
+
 /-- The typings of the terms of the query that those of the variables of the input, of the terms `ls`,
-of the terms of the typing symbols (`symRefs`), of the uninterpreted functions and their results
+of the terms of the typing symbols (`symRefs`, `deepSymRefs`), of the uninterpreted functions and their results
 (`codeRefs`, `codeResults`) and of the results of the functions of the input (`contractResults`)
 give, through the parts of values and through the applications of function values among the calls of
 `J` and among `B` (`appStep`); and those of the arguments `ws` where function values aren't of their
@@ -1535,7 +1544,8 @@ def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × Sm
   let V := linkVals R r L J
   let rs := typedRefs R r L ++ ls
   let kn := ws.flatMap (fnRefs R)
-  let cs := codeRefs R r L A ++ symRefs (linkBuild R r L V) (symCalls r) ++
+  let cs := codeRefs R r L A ++
+      (symRefs (linkBuild R r L V) (symCalls r) ++ deepSymRefs R r L V rs kn A) ++
     contractResults R r L V rs (J.map Prod.snd ++ typedArgs r).eraseDups
   let front := rs.map (fun t => ([], t)) ++ (cs ++ codeResults R r L V rs A) ++
     (ws.flatMap (witRefs D) ++ kn)
@@ -1613,6 +1623,11 @@ theorem appStep_interps (known : List TRef) (kn : List (List SmtTerm × TRef)) (
   rw [linkKindTo_interps, appBuild_interps]
   rfl
 
+theorem deepSymRefs_interps (known : List TRef) (kn : List (List SmtTerm × TRef)) (A : List AppTerm) :
+    deepSymRefs { R with interps := is } r L V known kn A = deepSymRefs R r L V known kn A := by
+  unfold deepSymRefs
+  rw [linkKindTo_interps, appBuild_interps, deepRefs_interps]
+
 theorem codeResults_interps (known : List TRef) (A : List AppTerm) :
     codeResults { R with interps := is } r L V known A = codeResults R r L V known A := by
   unfold codeResults appStepAt appStepWith
@@ -1630,7 +1645,7 @@ theorem typedAll_interps (J : List (SmtTerm × SmtTerm)) (B : List AppTerm) (ls 
     typedAll { R with interps := is } r L J B ls ws = typedAll R r L J B ls ws := by
   unfold typedAll
   simp only [linkVals_interps, linkBuild_interps, appStep_interps, codeResults_interps,
-    contractResults_interps]
+    contractResults_interps, deepSymRefs_interps]
   rfl
 
 end
@@ -1676,6 +1691,43 @@ theorem appTermsOf_ok [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : Li
 section Sound
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+
+/-- The typings of `deepSymRefs` hold. -/
+theorem deepSymRefs_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+    (hsrc : sourceCheck r = true)
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d)
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    {env : Env} {M : SmtModel}
+    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
+    (hL : LinkTruth O R r L G)
+    (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
+    {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
+    {known : List TRef} (hk : RefsHold (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M known)
+    {kn : List (List SmtTerm × TRef)} (hkn : GHold (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M kn)
+    {A : List AppTerm}
+    (hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M A) :
+    GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (deepSymRefs R r L V known kn A) := by
+  have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
+  have hFo := foData_of_source hsrc
+  have hsrc' := hsrc
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+  have hD := dataOk_of_check hsrc'.1.1.1.1
+  have hb : BuildXOk (appBuild R r L V A kn) O R.program (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M :=
+    buildX_ok (c := appBuild R r L V A kn) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+      (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le
+      (linkBuild_known (V := V) hO hTW hkn) hL.consts (hM.1 1)
+  exact deepRefs_ok hO hTW (sigOk_of_check hD hFo hsrc'.1.1.1.2) hFo hK hG (hM.1 1) hvals
+    (fun z k T A' hz N k' hN => argWays_ok (c := appBuild R r L V A kn) (bs := []) hO hTW
+      (fkOf_ok false _) hpr (linkApps_ok hO hRsp hTW hty hsrc hP hL hM hA)
+      (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
+      (linkKindTo_ok (r := r) hO hTW) hk (tenv := []) (ctx := []) trivial hz hN) _
 
 /-- The typings of `typedAll` hold in the models of the base clauses and definitions of the script
 that agree with the evaluation, where the graph interprets the typing symbols by `typingGS`, the
@@ -1724,10 +1776,16 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
       (appTermsOf (dataOf r) (sigsR r) J ++ B) := fun a ha =>
     (List.mem_append.mp ha).elim (appTermsOf_ok hty hsat.1 hJ a) (hB a)
   have hS := sigOk_of_check hD (foData_of_source hsrc') hsrc.1.1.1.2
+  have hkn : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (ws.flatMap (fnRefs R)) := fun G t h => by
+    obtain ⟨w, hw, h⟩ := List.mem_flatMap.mp h
+    exact fnRefs_hold hO hTW (hws w hw) G t h
   have h0 : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M ((typedRefs R r L ++ ls).map (fun t => ([], t)) ++
         ((codeRefs R r L (appTermsOf (dataOf r) (sigsR r) J ++ B) ++
-            symRefs (linkBuild R r L (linkVals R r L J)) (symCalls r) ++
+            (symRefs (linkBuild R r L (linkVals R r L J)) (symCalls r) ++
+              deepSymRefs R r L (linkVals R r L J) (typedRefs R r L ++ ls) (ws.flatMap (fnRefs R))
+                (appTermsOf (dataOf r) (sigsR r) J ++ B)) ++
             contractResults R r L (linkVals R r L J) (typedRefs R r L ++ ls)
               (J.map Prod.snd ++ typedArgs r).eraseDups) ++
           codeResults R r L (linkVals R r L J) (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B)) ++
@@ -1748,8 +1806,11 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
       · exact contractResults_ok hO hRsp hTW hty hsrc' hP hG hL hM hsat.1 (hVals J hJ) hrs _ _ _ hm
       rcases List.mem_append.mp hm with hm | hm
       swap
-      · exact symRefs_ok (c := linkBuild R r L (linkVals R r L J)) hO hTW hS
-          (hVals J hJ) (anyFields_link L R) hG fnCodes_le (hM.1 1) _ _ _ hm
+      · rcases List.mem_append.mp hm with hm | hm
+        swap
+        · exact deepSymRefs_ok hO hRsp hTW hty hsrc' hK hP hG hL hM hsat.1 (hVals J hJ) hrs hkn hA _ _ hm
+        exact symRefs_ok (c := linkBuild R r L (linkVals R r L J)) hO hTW hS
+            (hVals J hJ) (anyFields_link L R) hG fnCodes_le (hM.1 1) _ _ _ hm
       obtain ⟨hte, hct, h | ⟨v, w, hv, -⟩⟩ := codeRefs_ok hL hM.1 hS hA hm
       · exact .inl h
       · exact .inr ⟨[], by rw [hct]; trivial, v, w, by rw [hte]; exact hv⟩
@@ -1761,9 +1822,7 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
     obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hc
     exact hsat.2 t ht
   · exact appStep_ok hO hRsp hTW hty hsrc' hP hG hL hM hsat.1 (hVals J hJ) hrs
-      (fun G t h => by
-        obtain ⟨w, hw, h⟩ := List.mem_flatMap.mp h
-        exact fnRefs_hold hO hTW (hws w hw) G t h) hA ht hws G' t' hm
+      hkn hA ht hws G' t' hm
 
 /-- What `erasedLeaf` gives of a term holds where it holds a function value of its type. -/
 theorem erasedLeaf_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data}
