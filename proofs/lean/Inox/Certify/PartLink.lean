@@ -47,13 +47,14 @@ section
 variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
   {F : Value → Prop}
 
-/-- **The quotients inside of the values of the variables of the input are their own classes.** -/
+/-- **The quotients inside of the values of the variables of the input are their own classes**, as are those
+that are elements of the sets in them. -/
 theorem quotClasses_parts {vs' : List Value} {Own : Value → Ty → Prop}
     (H : QuotCtx (cmpSorts R.program) O R r L Q es F Own vs')
     {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L Q es) {bs' : List Binding}
     (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs') {y : Id} (hy : y ∈ partVars R L es)
     {T : Ty} {v w : Value} (hv : lookup_var bs' y = .Ok v) (hT : HasV (dataOf r) v T)
-    (hw : PartOf (dataOf r) v T w (.ADTType q.d [])) :
+    (hw : Inox.Certify.InPart (dataOf r) v T w (.ADTType q.d [])) :
     Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q w w := by
   obtain ⟨bs, bs1, e1, hE, -⟩ := H.vars
   rw [hbs] at e1; cases e1
@@ -74,15 +75,25 @@ theorem quotClasses_parts {vs' : List Value} {Own : Value → Ty → Prop}
   cases hv.symm.trans h0
   obtain ⟨W, hW, e, he⟩ := quotClasses_mem h
   obtain ⟨c, θ, s, k1, f, kr, -, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, -, -⟩ := classAt_spec he
-  obtain ⟨hl, hwT⟩ : LowInst O R L es F w ∧ HasV (dataOf r) w (.ADTType q.d []) := by
+  -- the parts are values that ones of the input are lowered to, but for a tuple itself
+  have hpart : ∀ {w' : Value} {U : Ty}, PartOf (dataOf r) v T w' U →
+      (∀ c ks, k = .tupd c ks → w' = v → U = T → False) →
+      LowInst O R L es F w' ∧ HasV (dataOf r) w' U := by
+    intro w' U hw hne
     by_cases hkr : repKind es.contains k = true
     · exact lowOf_part H.toQuotBase ⟨k, u, hkr, hu, hv'⟩ hT hw
     cases k <;> try exact absurd hk hkr
     next ct ks =>
     simp only [partKind, Bool.and_eq_true] at hk
-    obtain ⟨tps, vs, rfl⟩ := vk_tupd_adt hv'
-    obtain hself | h := lowOf_tupdPart H.toQuotBase hk.1 hu hv' hT hw
-    · obtain ⟨rfl, rfl⟩ := hself
+    obtain ⟨h1, h2⟩ | h := lowOf_tupdPart H.toQuotBase hk.1 hu hv' hT hw
+    · exact (hne _ _ rfl h1 h2).elim
+    · exact h
+  obtain ⟨hl, hwT⟩ : LowInst O R L es F w ∧ HasV (dataOf r) w (.ADTType q.d []) := by
+    rcases hw with hw | ⟨B, xs, hw, hx⟩
+    · refine hpart hw ?_
+      rintro ct ks rfl rfl rfl
+      simp only [partKind, Bool.and_eq_true] at hk
+      obtain ⟨tps, vs, rfl⟩ := vk_tupd_adt hv'
       -- the constructor of the tuples is not that of the quotient
       obtain ⟨c', us, d, i, fs, e', hc', hd, -⟩ := hasV_data hT
       cases e'
@@ -90,7 +101,13 @@ theorem quotClasses_parts {vs' : List Value} {Own : Value → Ty → Prop}
       have := List.all_eq_true.mp hk.2 _ (quotTab_in R L _ _ _ _ h1)
       simp only [h7, Bool.not_true, Bool.false_or, bne_iff_ne, ne_eq] at this
       exact absurd (by rw [h2, ← h13 d hm hd p hp]) this
-    · exact h
+    · obtain ⟨hl, hT'⟩ := hpart hw (by
+        rintro ct ks rfl rfl -
+        obtain ⟨tps, vs, e⟩ := vk_tupd_adt hv'
+        cases e)
+      obtain ⟨_, _, e, -, -, hxs⟩ := hasV_set hT'
+      cases e
+      exact ⟨lowOf_elem hl w hx, hxs w hx⟩
   exact lowInst_own H.toQuotBase h hap hl hwT
 
 end

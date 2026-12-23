@@ -2,7 +2,7 @@
 module
 
 public import Inox.Certify.BuiltClauses
-public import Inox.Certify.CaseClauses
+public import Inox.Certify.TestedCases
 public import Inox.Certify.Rules
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -118,13 +118,14 @@ def callVals (r : TermSteps) (V : OfCalls (SmtTerm × SmtTerm)) : List (SmtTerm 
 /-- The clauses `X`, and the equations of the calls of `J`, each under the least guards, with the
 equalities that they give two results of a call, and what the clauses say of the equalities of the
 steps between calls with given results (`eqClauses`), also where the bodies of the functions of these
-calls have branches (`caseClauses`). -/
+calls have branches (`caseClauses`), or where the tests of items hold (`testedCases`). -/
 def callsX (r : TermSteps) (J : List (SmtTerm × SmtTerm)) (X : OfCalls SmtTerm) : List SmtTerm :=
   let C := defClauses r J (leastGuards J)
   let Y := X J ++ C
   let U := unitsOf Y 4
   let T := stepSubterms r
-  Y ++ (joinUnits U ++ (eqClauses T U Y ++ caseClauses (Inox.Rules.pathsI r).normSel T U Y C))
+  Y ++ (joinUnits U ++ (eqClauses T U Y ++ (caseClauses (Inox.Rules.pathsI r).normSel T U Y C ++
+    testedCases (Inox.Rules.pathsI r).normSel T U Y C)))
 
 /-- What the tag checks know of the query without its input, where the calls of `J` have values. -/
 def queryTe (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) : TagEnv :=
@@ -350,8 +351,11 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
     exact (List.mem_append.mp hc).elim (hY c) fun hc => (List.mem_append.mp hc).elim
       (joinUnits_true (unitsOf_true hY 4) c) fun hc => (List.mem_append.mp hc).elim
         (eqClauses_true (unitsOf_true hY 4) hY c)
-        (caseClauses_true hty hsat.1 (eval_normSel hctx hty) (unitsOf_true hY 4) hY
-          (fun u hu => hY u (List.mem_append_right _ hu)) c)
+        fun hc => (List.mem_append.mp hc).elim
+          (caseClauses_true hty hsat.1 (eval_normSel hctx hty) (unitsOf_true hY 4) hY
+            (fun u hu => hY u (List.mem_append_right _ hu)) c)
+          (testedCases_true hty hsat.1 (eval_normSel hctx hty) (unitsOf_true hY 4) hY
+            (fun u hu => hY u (List.mem_append_right _ hu)) c)
   have hBt : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →

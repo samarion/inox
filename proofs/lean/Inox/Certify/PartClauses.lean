@@ -73,18 +73,28 @@ def partItems (D : List Data) (q : ClassSig) (k : ClassShape) (Γ : List (Id × 
       | none => none
     | _ => none
 
+/-- The items of the quotient `q` among the terms `ts`, with their tests: the fields of the variables `ys`
+(`partItems`), and without tests the calls of the class function and the constructions (`classItems`) and
+the variables `Γ` (`varItems`). -/
+def testedItems (D : List Data) (q : ClassSig) (k : ClassShape) (Γ : List (Id × Ty)) (ys : List Id)
+    (ts : List SmtTerm) : List (List SmtTerm × SmtTerm × SmtTerm) :=
+  partItems D q k Γ ys ts ++ (classItems D q k ts ++ varItems D q k Γ).map ([], ·)
+
+/-- The clauses of the items `ps`, under their tests: each is its own class, and is equal to one of `all`
+where their representations are equivalent. -/
+def itemClauses (D : List Data) (k : ClassShape) (ps all : List (List SmtTerm × SmtTerm × SmtTerm)) :
+    List SmtTerm :=
+  let pair := fun (a b : List SmtTerm × SmtTerm × SmtTerm) =>
+    impsOf (a.1 ++ b.1) (.eq (.eq a.2.1 b.2.1) (k.eqv D a.2.2 b.2.2))
+  ps.map (fun p => impsOf p.1 (.eq p.2.1 (k.cls D p.2.1))) ++
+    ps.flatMap fun a => all.flatMap fun b => [pair a b, pair b a]
+
 /-- The clauses of the fields of the variables `ys` among the terms `ts` for the quotient `q`. -/
 def partClausesOf (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ys : List Id) (ts : List SmtTerm)
     (q : ClassSig) : List SmtTerm :=
   match classShape D S q with
   | none => []
-  | some k =>
-    let ps := partItems D q k Γ ys ts
-    let all := ps ++ (classItems D q k ts ++ varItems D q k Γ).map ([], ·)
-    let pair := fun (a b : List SmtTerm × SmtTerm × SmtTerm) =>
-      impsOf (a.1 ++ b.1) (.eq (.eq a.2.1 b.2.1) (k.eqv D a.2.2 b.2.2))
-    ps.map (fun p => impsOf p.1 (.eq p.2.1 (k.cls D p.2.1))) ++
-      ps.flatMap fun a => all.flatMap fun b => [pair a b, pair b a]
+  | some k => itemClauses D k (partItems D q k Γ ys ts) (testedItems D q k Γ ys ts)
 
 /-- The clauses of the fields of the variables `ys` for the quotients `qs`, for the terms of the steps of
 `r`. -/
@@ -137,6 +147,11 @@ theorem eval_field (hD : DataOk D) {c : Id} {us : List Value} {d : Data} {i j : 
   obtain ⟨hd, hi⟩ := findCtor_spec hc
   refine eval_sel (us := us) (Fs := _) (by rw [ctorFields_data hD hd, hi]; rfl) (by simpa using hl) hw ?_
   rw [ha]; simp only [trV, hc, trVs_eq]
+
+/-- The value `w`, of the type `U`, is a part of the value `v` of the type `T` (`PartOf`), or an element of a
+set that is one. -/
+def InPart (D : List Data) (v : Value) (T : Ty) (w : Value) (U : Ty) : Prop :=
+  PartOf D v T w U ∨ ∃ B xs, PartOf D v T (.SetV B xs) (.SetType U) ∧ w ∈ xs
 
 variable (D) in
 /-- The value of the term is a field, of the type `T`, of the value of one of the variables `ys`. -/
@@ -217,9 +232,15 @@ theorem partTy_sound (hD : DataOk D) {Γ : List (Id × Ty)} {ys : List Id} {env 
         (h5.trans (trV_tuple hD hd hvs))⟩
   | _ => intro gs T h; cases h
 
-/-- The clauses of the fields hold in a model where the calls and the variables agree with a solution
+variable (G O P D) in
+/-- The tests of the item are Booleans, and it is one of the quotient `q` (`ItemOk`) where they hold. -/
+def TestedOk (q : ClassSig) (M : SmtModel) (p : List SmtTerm × SmtTerm × SmtTerm) : Prop :=
+  (∀ g ∈ p.1, ∃ b, __smtx_model_eval M g = .Boolean b) ∧
+    ((∀ g ∈ p.1, __smtx_model_eval M g = .Boolean true) → ItemOk G O P D q M p.2)
+
+/-- The items `testedItems` are ones in a model where the calls and the variables agree with a solution
 whose variables `ys` have fields that are their own classes. -/
-theorem partClausesOf_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List Id} {env : Env}
+theorem testedItems_ok (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List Id} {env : Env}
     {q : ClassSig} {ts : List SmtTerm} (hq : ClassOk G O P D q)
     (hvars : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v T)
     (hown : ∀ x, Γ.lookup x = some (.ADTType q.d []) → ∀ v, lookup_var (env_vars env) x = .Ok v →
@@ -227,20 +248,13 @@ theorem partClausesOf_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List
     (hparts : ∀ y ∈ ys, ∀ T v w, Γ.lookup y = some T → lookup_var (env_vars env) y = .Ok v →
       PartOf D v T w (.ADTType q.d []) → ClassOf G O P D q w w)
     {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M)
-    (hPC : ∀ m, PCallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
-    ∀ c ∈ partClausesOf D S Γ ys ts q, __smtx_model_eval M c = .Boolean true := by
-  intro c hc
-  unfold partClausesOf at hc
-  split at hc
-  · cases hc
-  next k hk =>
+    (hV : VarsOk D Γ env M) {k : ClassShape} (hk : classShape D S q = some k) :
+    ∀ p ∈ testedItems D q k Γ ys ts, TestedOk G O P D q M p := by
   obtain ⟨fx, hct, -, -, -, -, -, -, -, -, hDc, -⟩ := classShape_spec hk
   have hD := dataOk_of_check hDc
-  -- the fields are items where their tests hold
-  have hps : ∀ p ∈ partItems D q k Γ ys ts, (∀ g ∈ p.1, ∃ b, __smtx_model_eval M g = .Boolean b) ∧
-      ((∀ g ∈ p.1, __smtx_model_eval M g = .Boolean true) → ItemOk G O P D q M p.2) := by
-    intro p hp
-    obtain ⟨t, -, ht⟩ := List.mem_filterMap.mp hp
+  intro p hp
+  rcases List.mem_append.mp hp with hp | hp
+  · obtain ⟨t, -, ht⟩ := List.mem_filterMap.mp hp
     split at ht
     · next f a =>
       split at ht
@@ -258,35 +272,56 @@ theorem partClausesOf_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List
         · cases ht
       · cases ht
     · cases ht
-  have hall : ∀ p ∈ partItems D q k Γ ys ts ++ (classItems D q k ts ++ varItems D q k Γ).map ([], ·),
-      (∀ g ∈ p.1, ∃ b, __smtx_model_eval M g = .Boolean b) ∧
-        ((∀ g ∈ p.1, __smtx_model_eval M g = .Boolean true) → ItemOk G O P D q M p.2) := by
-    intro p hp
-    rcases List.mem_append.mp hp with hp | hp
-    · exact hps p hp
-    · obtain ⟨it, hit, rfl⟩ := List.mem_map.mp hp
-      refine ⟨fun _ h => (by cases h), fun _ => ?_⟩
-      rcases List.mem_append.mp hit with h | h
-      · exact classItems_ok hty hk hq hw hC _ h
-      · exact varItems_ok hk hq (fun x hx => (hvars x _ hx).imp fun v h => ⟨h.1, h.2, hown x hx v h.1⟩) hV
-          _ h
+  · obtain ⟨it, hit, rfl⟩ := List.mem_map.mp hp
+    refine ⟨fun _ h => (by cases h), fun _ => ?_⟩
+    rcases List.mem_append.mp hit with h | h
+    · exact classItems_ok hty hk hq hw hC _ h
+    · exact varItems_ok hk hq (fun x hx => (hvars x _ hx).imp fun v h => ⟨h.1, h.2, hown x hx v h.1⟩) hV
+        _ h
+
+/-- The clauses of items hold in a model where they are ones. -/
+theorem itemClauses_hold {q : ClassSig} (hq : ClassOk G O P D q) {k : ClassShape}
+    (hk : classShape D S q = some k) {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M)
+    (hPC : ∀ m, PCallsOk G O P D S m M) {ps all : List (List SmtTerm × SmtTerm × SmtTerm)}
+    (hps : ∀ p ∈ ps, TestedOk G O P D q M p) (hall : ∀ p ∈ all, TestedOk G O P D q M p) :
+    ∀ c ∈ itemClauses D k ps all, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
   have hbool : ∀ a b, ∃ β, __smtx_model_eval M (.eq a b) = .Boolean β := fun a b => by
     simp only [__smtx_model_eval]
     exact eval_eq_bool _ _
-  have hpair : ∀ a b : List SmtTerm × SmtTerm × SmtTerm,
-      a ∈ partItems D q k Γ ys ts ++ (classItems D q k ts ++ varItems D q k Γ).map ([], ·) →
-      b ∈ partItems D q k Γ ys ts ++ (classItems D q k ts ++ varItems D q k Γ).map ([], ·) →
+  have hpair : ∀ a b : List SmtTerm × SmtTerm × SmtTerm, TestedOk G O P D q M a →
+      TestedOk G O P D q M b →
       __smtx_model_eval M (impsOf (a.1 ++ b.1) (.eq (.eq a.2.1 b.2.1) (k.eqv D a.2.2 b.2.2))) =
         .Boolean true := fun a b ha hb =>
-    (impsOf_holds (hbool _ _) fun g hg =>
-      (List.mem_append.mp hg).elim ((hall a ha).1 g) ((hall b hb).1 g)).2 fun h => pair_holds hk hq hC hPC ((hall a ha).2 fun g hg => h g (List.mem_append_left _ hg))
-        ((hall b hb).2 fun g hg => h g (List.mem_append_right _ hg))
-  simp only [List.mem_append, List.mem_map, List.mem_flatMap, List.mem_cons, List.not_mem_nil,
+    (impsOf_holds (hbool _ _) fun g hg => (List.mem_append.mp hg).elim (ha.1 g) (hb.1 g)).2 fun h =>
+      pair_holds hk hq hC hPC (ha.2 fun g hg => h g (List.mem_append_left _ hg))
+        (hb.2 fun g hg => h g (List.mem_append_right _ hg))
+  simp only [itemClauses, List.mem_append, List.mem_map, List.mem_flatMap, List.mem_cons, List.not_mem_nil,
     or_false] at hc
   rcases hc with ⟨p, hp, rfl⟩ | ⟨a, ha, b, hb, rfl | rfl⟩
   · exact (impsOf_holds (hbool _ _) (hps p hp).1).2 fun h => (cls_holds hk hC ((hps p hp).2 h)).2
-  · exact hpair a b (List.mem_append_left _ ha) (by simpa only [List.mem_append, List.mem_map] using hb)
-  · exact hpair b a (by simpa only [List.mem_append, List.mem_map] using hb) (List.mem_append_left _ ha)
+  · exact hpair a b (hps a ha) (hall b hb)
+  · exact hpair b a (hall b hb) (hps a ha)
+
+/-- The clauses of the fields hold in a model where the calls and the variables agree with a solution
+whose variables `ys` have fields that are their own classes. -/
+theorem partClausesOf_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List Id} {env : Env}
+    {q : ClassSig} {ts : List SmtTerm} (hq : ClassOk G O P D q)
+    (hvars : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v T)
+    (hown : ∀ x, Γ.lookup x = some (.ADTType q.d []) → ∀ v, lookup_var (env_vars env) x = .Ok v →
+      ClassOf G O P D q v v)
+    (hparts : ∀ y ∈ ys, ∀ T v w, Γ.lookup y = some T → lookup_var (env_vars env) y = .Ok v →
+      PartOf D v T w (.ADTType q.d []) → ClassOf G O P D q w w)
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M)
+    (hPC : ∀ m, PCallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
+    ∀ c ∈ partClausesOf D S Γ ys ts q, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  unfold partClausesOf at hc
+  split at hc
+  · cases hc
+  next k hk =>
+  have hall := testedItems_ok (ts := ts) hty hq hvars hown hparts hw hC hV hk
+  exact itemClauses_hold hq hk hC hPC (fun p hp => hall p (List.mem_append_left _ hp)) hall c hc
 
 /-- The clauses `partX r ys qs` hold in the intended models of a solution of the query of `r` where the
 graph and the program say of each quotient of `qs` what `ClassOk` says, and the fields of the values of

@@ -75,7 +75,7 @@ def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
       lookup_var bs y = .Ok v → HasV (dataOf r) v (.ADTType q.d []) →
         ClassOf G O (linkProgram R r L) (dataOf r) q v v) →
     (∀ q ∈ qs, ∀ y ∈ ps, ∀ T v w, lookup_var bs y = .Ok v → HasV (dataOf r) v T →
-      PartOf (dataOf r) v T w (.ADTType q.d []) → ClassOf G O (linkProgram R r L) (dataOf r) q w w) →
+      InPart (dataOf r) v T w (.ADTType q.d []) → ClassOf G O (linkProgram R r L) (dataOf r) q w w) →
     (∀ q ∈ qs, q.full = true → ∀ y ∈ ownSetVars R r L, (y, Ty.SetType (.ADTType q.d [])) ∈ queryVars r → ∀ B xs,
       lookup_var bs y = .Ok (.SetV B xs) →
       HasV (dataOf r) (.SetV B xs) (.SetType (.ADTType q.d [])) →
@@ -179,7 +179,7 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
         exact h
       · obtain ⟨v', hv', hT⟩ := hXs y T hl
         cases hv.symm.trans hv'
-        exact hps q hq y hy T v w hv hT hw
+        exact hps q hq y hy T v w hv hT (.inl hw)
   rcases List.mem_append.mp hc with hc | hc
   · exact hQ c hc
   · exact hbX c hc
@@ -187,12 +187,22 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
 /-- The clauses of the typings of sets of quotients (`setX`) hold. -/
 theorem setX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs : List ClassSig} {Bs : List BuiltSig} {ps : List Id} :
-    ClausesHold R r L qs Bs ps (fun _ => setX r (typingSyms r L) (ownSetVars R r L) (qs.filter (·.full)))
+    ClausesHold R r L qs Bs ps (fun _ => setX r (typingSyms r L) (ownSetVars R r L) ps (qs.filter (·.full)))
       (fun _ => []) := by
-  intro _ O G _ vs' bs _ _ hsrc hG _ _ hvs _ _ _ _ hbs _ _ hsets _ _
-  refine fun M hM hsat _ _ _ => ⟨setX_holds hty
+  intro _ O G _ vs' bs _ _ hsrc hG _ _ hvs hok _ _ _ hbs hvars hps hsets _ _
+  refine fun M hM hsat _ _ _ => ⟨setX_holds (env := .Env [] bs) hty
+    (fun q hq => hok q (List.mem_of_mem_filter hq))
+    (fun q hq x hx v hv => by
+      obtain ⟨v', hv', hT⟩ := bind_lookup_typed _ vs' bs hbs hvs x _ hx
+      cases hv.symm.trans hv'
+      exact hvars q (List.mem_of_mem_filter hq) x v (Inox.Lowered.mem_of_lookup hx) hv hT)
     (fun g hg v => ⟨1, typingSyms_true hsrc hg (hG g hg) (le_refl _) v⟩)
-    (fun q hq y hy hT => ?_) M hM hsat, fun _ h => by cases h⟩
+    (fun x T hx => bind_lookup_typed _ vs' bs hbs hvs x T hx) (fun q hq y hy hT => ?_)
+    (fun q hq y hy T v w hl hv hw => ?_) M hM hsat, fun _ h => by cases h⟩
+  swap
+  · obtain ⟨v', hv', hT⟩ := bind_lookup_typed _ vs' bs hbs hvs y T hl
+    cases hv.symm.trans hv'
+    exact hps q (List.mem_of_mem_filter hq) y hy T v w hv hT hw
   obtain ⟨hq, hfull⟩ := List.mem_filter.mp hq
   obtain ⟨v, hv, hT'⟩ := bind_lookup_typed _ vs' bs hbs hvs y _ hT
   obtain ⟨B, xs, rfl, -⟩ := hasV_set hT'
@@ -223,7 +233,7 @@ quotients. -/
 def linkX (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) (Bs : List BuiltSig)
     (ps : List Id) : OfCalls SmtTerm :=
   let X := quotXs r qs Bs ps
-  let Y := setX r (typingSyms r L) (ownSetVars R r L) (qs.filter (·.full))
+  let Y := setX r (typingSyms r L) (ownSetVars R r L) ps (qs.filter (·.full))
   let Z := callLinkX R r L (qs.filter (·.full))
   fun J => X J ++ Y ++ Z J
 
