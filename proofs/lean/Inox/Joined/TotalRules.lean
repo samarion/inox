@@ -342,7 +342,7 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
-    {J : List (SmtTerm × SmtTerm)}
+    (hit : R.InterpsTyped O) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalK R r L J) := by
   have hFo := foData_of_source hsrc
@@ -364,7 +364,7 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
       simp only [totalIter]
       have hA := inv_append hK
         (hf (fun q => !(J ++ K).contains q)
-          (inv_totalApps hO hRsp hTW hty hsrc hKi hP hG hL hV hM hsat hK Ca))
+          (inv_totalApps hO hRsp hTW hty hsrc hKi hP hG hL hV hM hsat hit hK Ca))
       rw [List.append_assoc] at hA
       split
       · exact hA

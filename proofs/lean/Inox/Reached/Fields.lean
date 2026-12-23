@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reached.Lambdas
 import Inox.Reached.ReflCheck
+import Inox.SelFold
 
 namespace Inox.Bridge
 
@@ -242,7 +243,8 @@ def typedFn (fresh : List Step) (defs : List (SmtTerm × SmtTerm)) (K : List (Sm
 
 /-- `t` is `(=> g φ)`, and `(=> g φ')` follows from the clauses `C` under the literals `K`, where
 `φ'` is `φ` with the definitions of the steps that `g` guards in place (`guardedBindings`), as
-often as there are such definitions: as the root of the template of a query `(not inst)`, where
+often as there are such definitions, or that with the fields in place of their selections from the
+constructions that the definitions put under them (`selAll`): as the root of the template of a query `(not inst)`, where
 `inst` is the instance of a quantifier at its counterexample, and the query states that instance
 with the local symbols of the instance, all defined under the same guard, in place. -/
 def guardedSubst (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool)) :
@@ -252,7 +254,9 @@ def guardedSubst (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bo
     !σ.isEmpty && decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
       decide (__smtx_typeof (__eo_to_smt φ) = .Bool) &&
       substNB σ (σ.length + 1) (__eo_to_smt φ) &&
-      entailedBy [] C K (.imp (__eo_to_smt g) (substN σ (σ.length + 1) (__eo_to_smt φ)))
+      (let φ' := substN σ (σ.length + 1) (__eo_to_smt φ)
+      entailedBy [] C K (.imp (__eo_to_smt g) φ') ||
+        (decide (selAll φ' ≠ φ') && entailedBy [] C K (.imp (__eo_to_smt g) (selAll φ'))))
   | _ => false
 
 /-- The definitions of the steps of `fresh` without a guard of the symbols that are not Booleans:
@@ -263,12 +267,14 @@ def valueBindings (fresh : List Step) : List (native_String × SmtType × SmtTer
 /-- `t` follows from the clauses `C` under the literals `K` once the definitions of
 `valueBindings` are in place, in what they put too: a fact may state the value of an
 application as the local symbol of the body of its instance, where a clause states it as the
-body. -/
+body, with the fields in place of their selections from constructions (`selAll`). -/
 def plainSubst (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool)) (t : Term) :
     Bool :=
   let σ := valueBindings fresh
   !σ.isEmpty && decide (substN σ 4 (__eo_to_smt t) ≠ __eo_to_smt t) &&
-    substNB σ 4 (__eo_to_smt t) && entailedBy [] C K (substN σ 4 (__eo_to_smt t))
+    substNB σ 4 (__eo_to_smt t) &&
+      (let t' := substN σ 4 (__eo_to_smt t)
+      entailedBy [] C K t' || (decide (selAll t' ≠ t') && entailedBy [] C K (selAll t')))
 
 /-- The clauses of the steps with the definitions of `valueBindings` in place, where that changes
 them: a clause may define a Boolean from a local symbol of a value, which the reduction decides
@@ -395,7 +401,9 @@ def guardedSubstC (fresh : List Step) (e : EntailCache) : Term → Bool
     !σ.isEmpty && decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
       decide (__smtx_typeof (__eo_to_smt φ) = .Bool) &&
       substNB σ (σ.length + 1) (__eo_to_smt φ) &&
-      e.entailedBy (.imp (__eo_to_smt g) (substN σ (σ.length + 1) (__eo_to_smt φ)))
+      (let φ' := substN σ (σ.length + 1) (__eo_to_smt φ)
+      e.entailedBy (.imp (__eo_to_smt g) φ') ||
+        (decide (selAll φ' ≠ φ') && e.entailedBy (.imp (__eo_to_smt g) (selAll φ'))))
   | _ => false
 
 omit [FunTyping] [FunCodes] in
@@ -411,7 +419,9 @@ theorem guardedSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTe
 def plainSubstC (fresh : List Step) (e : EntailCache) (t : Term) : Bool :=
   let σ := valueBindings fresh
   !σ.isEmpty && decide (substN σ 4 (__eo_to_smt t) ≠ __eo_to_smt t) &&
-    substNB σ 4 (__eo_to_smt t) && e.entailedBy (substN σ 4 (__eo_to_smt t))
+    substNB σ 4 (__eo_to_smt t) &&
+      (let t' := substN σ 4 (__eo_to_smt t)
+      e.entailedBy t' || (decide (selAll t' ≠ t') && e.entailedBy (selAll t')))
 
 omit [FunTyping] [FunCodes] in
 theorem plainSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool))

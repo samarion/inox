@@ -3856,6 +3856,15 @@ theorem ekIs_eq {τ : List (Id × Id)} {ds : Insts} {T : Ty} {k : LK}
   | none => simp [hk] at h
   | some k' => rw [hk] at h; rw [LK.eqB_eq _ _ h]
 
+/-- The kind of a typing symbol of the type `T`, which is of no type parameter: that of the sets and maps
+of the query (`smKind`), and for rounding modes and floating-point numbers that of their codes and
+bits, which the predicates of refinements of these are lowered at. -/
+def symTyKind (τ : List (Id × Id)) (ds : Insts) (T : Ty) : LK :=
+  (smKind τ ds (baseTy T)).getD (match baseTy T with
+    | .RoundingModeType => .rm
+    | .FPType e s => .fp e s
+    | _ => kindOfTy T)
+
 /-- A typing symbol of the kind of the wrapper `c` of a type parameter, whose parameter is the
 datatype `s` of `c`, which wraps the integers (`wrapOk`) and whose field has no refinement. -/
 def wrapSymOk (R : InputRead) (r : TermSteps) (L : Link) (k : LK) (A : Ty) : Bool :=
@@ -3923,25 +3932,31 @@ def parOnly (T : Ty) : Bool :=
   | .MapType A B => holdsFn A || holdsFn B
   | _ => false
 
+/-- The kind of a typing symbol of the type `T` of tuples of primitive values (`guardedTup`) is that of
+the tuples of values of the kinds of their components: the symbol guards the parameters of uninterpreted
+functions (`Link.uguardOf`) and no quantifier (`Link.guardSyms`). -/
+def partSym (k : LK) (T : Ty) : Bool := (k matches .tuple _) && (guardedTup T).isSome
+
 /-- The typing symbol `g` of the link is a free function of the query of one parameter to the
 Booleans, of the sort that lowers its type (`fieldTyOk`, or the sort of a set or a map at its kind,
 `elemSym`, or of tuples of primitive values, or the sort of values with function values inside, at
 their kind, without refined fields, `plainSym`) or, for a type of functions, of the integers of their
-codes, or of any sort at a kind of closures (`LK.noFn`) or for a type of `parOnly`, where the symbol
+codes, or of any sort at a kind of closures (`LK.noFn`) or for a type of `parOnly` or of `partSym`,
+where the symbol
 guards no quantifier (`Link.guardSyms`), which no other table of the
 graph answers, and no function of the input or equation of the query is: the graph answers it
 with the typing of its type (`typingGraph`). -/
 def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
   | (g, k, T) =>
   (k.plain || ekIs L.τ (L.ds R) T k || (L.fk R T).any (k.eqB ·) || (k matches .wrap _) || !k.noFn ||
-    parOnly T) &&
+    parOnly T || partSym k T) &&
   (freeSigs r).all (fun s => s.name != g ||
     s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
       (match s.params.map Prod.snd with
         | [A] => k.plain && (fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)) ||
           ekIs L.τ (L.ds R) T k && elemSym R r L T A ||
           k.plain && tupSym (dataOf r) T A ||
-          wrapSymOk R r L k A || !k.noFn || parOnly T ||
+          wrapSymOk R r L k A || !k.noFn || parOnly T || partSym k T ||
           (L.fk R T).any (k.eqB ·) && plainSym R r L T A
         | _ => false)) &&
   (freeSigs r).any (·.name == g) &&
@@ -3957,9 +3972,11 @@ def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Boo
 /-- The typing symbols of the link that guard the quantifiers of the query (`GuardsOk`): the values
 that such a symbol holds of are typed in the program of the query. This leaves out the symbols at
 kinds of closures (`LK.noFn`), as the typing of a closure there would ask for that of its body, and
-those of the types of `parOnly`, whose values the lowering of the query is not read for. -/
+those of the types of `parOnly` and of `partSym`, whose values the lowering of the query is
+not read for. -/
 def Link.guardSyms (L : Link) : List Id :=
-  (L.tys.map (·.1)).filter fun g => (L.tys.find? (·.1 == g)).any fun t => t.2.1.noFn && !parOnly t.2.2
+  (L.tys.map (·.1)).filter fun g => (L.tys.find? (·.1 == g)).any fun t =>
+    t.2.1.noFn && !parOnly t.2.2 && !partSym t.2.1 t.2.2
 
 /-- What the link checks of a function `f` of the input whose calls are lowered to calls of the
 free function `g` of the query, which the graph answers by the evaluation of the uninterpreted
@@ -4954,10 +4971,9 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
         -- the function values of the reading with the hints for them, at any graph (`LK.like`)
         | some { params := [(_, .FunctionType As _)], .. } => .fn "" As.length
         | _ => if (L.decTy R T || L.decDeep R T) && R.guardTys.any (tyEq 100 · T) then L.parKind R T
-          else ((ekOf L.τ (L.ds R) T).or (L.fk R T)).getD (kindOfTy T)
+          else ((ekOf L.τ (L.ds R) T).or (L.fk R T)).getD (symTyKind L.τ (L.ds R) T)
     pure (g, k, T)
-  let L := { L with tys := tys.filter fun t => tysCheck R r L t &&
-    (!parOnly t.2.2 || R.guardTys.any (tyEq 100 · t.2.2)) }
+  let L := { L with tys := tys.filter (tysCheck R r L) }
   -- the element and the rest of the unfolded typings of the sets of the input in the query
   let sd := ((queryOf r.tuples (appIds r) r.query).flatMap (sdOf 8)).filterMap fun (q, e, rest) =>
     (R.vars.find? fun (x, _) => match L.ctx R x with

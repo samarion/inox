@@ -20,6 +20,7 @@ import Inox.Joined.AppResults
 import Inox.Joined.TotalRules
 import Inox.Joined.InstVal
 import Inox.Joined.UnintPred
+import Inox.Joined.ConstSelect
 import Inox.Justified
 import Inox.Certify.Cover
 import Inox.Certify.Lambdas
@@ -991,9 +992,19 @@ theorem inv_valuesIter {R : InputRead} {r : TermSteps} {L : Link} {qf : List Ino
     · exact hK J h
     · exact inv_valuesIter hK hL n _ _ (hL _ (hK J h) _)
 
+/-- What the conclusions of the typings of the query read (`typBuild`), with the calls that have values
+(`valuesOf`), the applications of codes that have none, and the lambdas. -/
+def typsC (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.BuildSig :=
+  let J := (valuesOf R r L).1
+  typBuild R r L J (codeFailTerms r L J ((lamTab R r L).run.map (·.code))) (lamRefs R r L)
+
+theorem typsC_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    typsC { R with interps := is } r L = typsC R r L := by
+  simp only [typsC, valuesOf_interps, lamRefs_interps, lamTab_interps, typBuild_interps]
+
 /-- What the tag checks know of the program of the link. -/
 def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
-  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsX R r L,
+  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsX (typsC R r L),
     alts := linkAlts R r L, vals := (valuesOf R r L).1,
     call := codeFailCall r L }
 
@@ -1065,34 +1076,38 @@ calls that have values under total functions (`totalK`, `defClauses`), also for 
 steps give to their bodies (`viaClauses`), the converses of those of the terms of the typing symbols
 (`typsX`), what the failures of the applications of codes are (`codeFailClauses`), also at arguments
 that are function values (`codeArgClauses`), and what makes the
-values of its variables witnesses where the check of its witnesses accepts them (`witFlag`), and
-that the targets of the `Enables` steps hold only where a blocker does (`blockClauses`), and the
-instances of the quantifiers of the query at the function values that may not be of their types
-(`witInsts`), and that the expressions of the query have values (`noFailClauses`). -/
+values of its variables witnesses where the check of its witnesses accepts them (`witFlag`), the
+values of the selections from constant maps (`constSelects`), that the targets of the `Enables` steps
+hold only where a blocker does (`blockClauses`), the instances of the quantifiers of the query at
+the function values that may not be of their types (`witInsts`), and that the expressions of the query
+have values (`noFailClauses`). Each is also there with the fields in
+place of their selections from constructions (`withSel`). -/
 def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let (J, K) := valuesOf R r L
   let E := defClauses r J K
   let B := codeFailTerms r L J ((lamTab R r L).run.map (·.code))
   let ws := witsOf R r L
   let gs := typedAll R r L J B (lamRefs R r L) ws
-  typedAppsX R r L J B ws gs ++
+  withSel <| typedAppsX R r L J B ws gs ++
     ((E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
-      (typsX R r L ((symCalls r).flatMap smtArgs).eraseDups ++
-        (codeFailClauses R r L J (lamTab R r L).run ++ witClausesV r (dataOf r) (sigsR r)
-          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L)))) ++
+      (typsX (typsC R r L) ((symCalls r).flatMap smtArgs).eraseDups ++
+        (codeFailClauses R r L J (lamTab R r L).run ++ (witClausesV r (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
+          constSelects R r L (r.facts.map __eo_to_smt))))) ++
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r (teOf R r L) ++
       (witInsts R r L ++ codeArgClauses R r L J gs ws)))
 
 theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     teOf { R with interps := is } r L = teOf R r L := by
   unfold teOf
-  rw [refs_interps, typsX_interps, linkAlts_interps, valuesOf_interps]
+  rw [refs_interps, typsC_interps, linkAlts_interps, valuesOf_interps]
   rfl
 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     intendedX { R with interps := is } r L = intendedX R r L := by
-  simp only [intendedX, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, valuesOf_interps, typsX_interps, witFlag_interps,
-    lamRefs_interps, witsOf_interps, lamTab_interps, codeFailClauses_interps, witInsts, teOf_interps]
+  simp only [intendedX, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, valuesOf_interps,
+    typsC_interps, witFlag_interps, lamRefs_interps, witsOf_interps, lamTab_interps,
+    codeFailClauses_interps, witInsts, teOf_interps, constSelects_interps]
 
 /-- The quantifiers of the counterexamples are ones that the query assumes (`Paths.alls`): they
 hold in the models that agree with a solution (`eval_allForall`), whatever their instances. -/
@@ -1895,7 +1910,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
     refine inv_valuesIter (Good := Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M)
       (fun J hJ => inv_totalK hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hEB hTysG hTr hTV hM.1
-        hsat hJ)
+        hsat hit hJ)
       (fun J hJ p => inv_append hJ fun q hq => Inox.Rules.inv_lamValues hC hctx hJ
         (hLam M hM hsat.1).1.fails _ q (List.mem_filter.mp hq).1) _ _ _ ?_
     exact Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hctx
@@ -1907,7 +1922,10 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →
       (teOf R r L).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M :=
-    fun M hM hsat => ⟨fun ks => typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 ks,
+    fun M hM hsat => ⟨fun ks => typsX_hold hO hRsp hTW hit hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat
+        (hVal M hM hsat)
+        (codeFailTerms_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1 hEnv hM.1.2.1 htot (hVal M hM hsat))
+        (hLr M hM.1.2.1) ks,
       fun _ _ _ hFT hwT hwn hz =>
         linkAlts_hold hO hTW hty hsrc hP hTysG hTr hM.1 hsat.1 hFT hwT hwn hz,
       hVal M hM hsat⟩
@@ -1918,16 +1936,15 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       WitsOk O R r L (witsOf R r L) M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ intendedX R r L, __smtx_model_eval M c = SmtValue.Boolean true := by
-    intro M hM hK hsat c hc
+    intro M hM hK hsat
+    refine withSel_hold hty hsat.1 fun c hc => ?_
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
     obtain ⟨hLm, hLf⟩ := hLam M hM hsat.1
     have hJ := hVal M hM hsat
     have hBs := codeFailTerms_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1 hEnv hM.1.2.1 htot hJ
       (zs := (lamTab R r L).run.map (·.code))
-    have hgs := typedAll_ok hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hJ
+    have hgs := typedAll_ok hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hit hJ
       hBs (hLr M hM.1.2.1) hK
-    unfold intendedX at hc
-    simp only at hc
     rcases List.mem_append.mp hc with hc | hc
     swap
     · rcases List.mem_append.mp hc with hc | hc
@@ -1953,11 +1970,15 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       · exact hE c hc
       · exact viaClauses_hold hty hsat.1 (Inox.Rules.eval_baseCtx hsat fun _ h => h) hE c hc
     rcases List.mem_append.mp hc with hc | hc
-    · exact typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 _ c hc
+    · exact typsX_hold hO hRsp hTW hit hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hJ
+        (codeFailTerms_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1 hEnv hM.1.2.1 htot hJ)
+        (hLr M hM.1.2.1) _ c hc
     rcases List.mem_append.mp hc with hc | hc
     · exact codeFailClauses_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1 hEnv hM.1.2.1 htot hJ
         hCl hLm.runs (hLf true) c hc
+    rcases List.mem_append.mp hc with hc | hc
     · exact witClausesV_sound hEnv hM.1 hWv c hc
+    · exact constSelects_hold hty hsrc hsat.1 (hM.1.1 2) hTr.consts _ c hc
   -- the models also read the symbols that the query doesn't constrain as false everywhere
   let K : SmtModel → Prop := fun M => WitsOk O R r L (witsOf R r L) M ∧
     Inox.Rules.Silent (Inox.Rules.silents (dataOf r) (sigsR r)

@@ -35,7 +35,7 @@ def codeArgsAt (R : InputRead) (r : TermSteps) (L : Link) (gs : List (List SmtTe
       fun G => Gs.map (G ++ ·)).take altCap) [[]]
     Gs.flatMap fun G =>
       let known := on.filterMap fun g => if g.1.all (G.contains ·) then some g.2 else none
-      (argAlts (linkBuild R r L) R.total (linkKindTo R r L) (known ++ known.filterMap (eraseRef R)) [] []
+      (argAlts (appBuild R r L gs []) R.total (linkKindTo R r L) (known ++ known.filterMap (eraseRef R)) [] []
         (Ts.map (.Param "")) As ks us).map fun a => G ++ a.1
   | _, _ => []
 
@@ -71,7 +71,7 @@ theorem codeArgClauses_interps (R : InputRead) (is : List Interpretation) (r : T
   have h1 : codeArgsAt { R with interps := is } r L gs = codeArgsAt R r L gs := by
     funext h As us
     unfold codeArgsAt
-    rw [linkBuild_interps, linkKindTo_interps]
+    rw [appBuild_interps, linkKindTo_interps]
     rfl
   have h2 : ∀ ps, witValues { R with interps := is } r L ps ws = witValues R r L ps ws := fun ps => by
     unfold witValues
@@ -101,12 +101,15 @@ theorem codeArgsAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
       ∃ ws', List.Forall₂ (HasV (dataOf r)) ws' As ∧
         us.map (__smtx_model_eval M) = ws'.map (trV (dataOf r)) ∧ CodeArgs O R L false h ws' := by
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
+  have happs := linkApps_ok hO hRsp hTW hty hsrc hP hL hM (A := [])
+    fun _ h => absurd h List.not_mem_nil
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hD := dataOk_of_check hsrc.1.1.1.1
-  have hb : BuildXOk (linkBuild R r L) O R.program (codesT O R.program (linkCd O R.program))
+  have hb : BuildXOk (appBuild R r L gs []) O R.program (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M :=
-    buildX_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (hM.1 1)
+    buildX_ok (c := appBuild R r L gs []) hO hTW hty hw hD (fkOf_ok false _) hpr
+      (fun _ _ _ _ => boolT_ok hO hRsp hTW hL.interps) (cmpTy_ok hO hTW)
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (hM.1 1) hgs
   unfold codeArgsAt at hB
   split at hB
   swap
@@ -127,7 +130,8 @@ theorem codeArgsAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
       Option.some.injEq] at he
     obtain ⟨he, rfl⟩ := he
     exact (hgs _ _ (List.mem_filter.mp h0).1).resolve_left fun ⟨g, hg, h⟩ => hG0 ⟨g, he g hg, h⟩
-  rcases argAlts_ok (c := linkBuild R r L) hO hTW (fkOf_ok false _) hpr appsOk_nil
+  rcases argAlts_ok (c := appBuild R r L gs []) hO hTW (fkOf_ok false _) hpr
+    (fun _ _ _ _ => boolT_ok hO hRsp hTW hL.interps) happs
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
     (linkKindTo_ok (r := r) hO hTW) (fun t ht => (List.mem_append.mp ht).elim (hkn t) fun ht => by
       obtain ⟨t0, h0, he⟩ := List.mem_filterMap.mp ht
