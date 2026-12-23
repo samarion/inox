@@ -481,4 +481,16 @@ theorem construct_of {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {c : Id} 
   obtain ⟨s, tps0, eq, hc, hs⟩ := h
   simp [fconstructA, hc, hs]
 
+/-- Under partial functions, the constructions of the constructors that `nofB` reads
+(`LSig.noInvB`) never run out of fuel in the input. -/
+theorem Ctors.noInv_nof {Ps P : Program} {S : LSig} (hC : Ctors Ps P S) (hSP : S.isPartial = true)
+    {Am : Asm} {G : Graph} {O : Oracle} {fuel : Int} {env : Env} :
+    ∀ c tps vs, S.noInvB c tps = true → fconstructA Am G O Ps fuel env c tps vs ≠ .OutOfFuel := by
+  intro c tps vs h
+  simp only [LSig.noInvB, Bool.and_eq_true, Option.isNone_iff_eq_none,
+    Option.isSome_iff_exists] at h
+  obtain ⟨hi, c', hc⟩ := h
+  obtain ⟨fs, hcf⟩ := hC.noInv hSP c tps c' hc hi
+  rw [construct_of hcf]; exact fun h => by cases h
+
 end Inox.Lowered

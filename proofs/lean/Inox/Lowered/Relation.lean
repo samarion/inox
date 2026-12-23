@@ -809,7 +809,8 @@ def inlineArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr �
         chk (argsCtx Γ ps es (ω.lookup ·)) b e' k) &&
         (!S.isPartial || es.all (totalB 1000 Γ · .any) ||
           match inlineBody ps es b with
-          | some b0 => es.all (fun a => totalB 1000 Γ a .any || strictB 1000 Γ a b0) && chk Γ b0 e' k
+          | some b0 =>
+            es.all (fun a => totalB 1000 Γ a .any || strictB S.noInvB 1000 Γ a b0) && chk Γ b0 e' k
           | none => false))
   | none => false
 
@@ -919,7 +920,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | none => false)) ||
       S.isPartial && !(a matches .Lambda _ _) && !isLetsLam b &&
         match Inox.Simplified.substL x a 1000 b with
-        | some b' => strictB 1000 Γ a b' && lowersCheck S n Γ b' e' k
+        | some b' => strictB S.noInvB 1000 Γ a b' && lowersCheck S n Γ b' e' k
         | none => false
     | .IntegerLiteral a, .IntegerLiteral b => a == b && Sub .int k
     | .BooleanLiteral a, .BooleanLiteral b => a == b && Sub .bool k
@@ -1461,7 +1462,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | letSubst {Γ : Id → Option (Expr × LK)} {x : Id} {a b b' e' : Expr} {k : LK}
       {m : Nat} (hs : Inox.Simplified.substL x a m b = some b')
       (hb : Lowers S Γ b' e' k)
-      (ht : S.isPartial = true → TotalK Γ a .any ∨ ∃ n, strictB n Γ a b' = true) :
+      (ht : S.isPartial = true → TotalK Γ a .any ∨ ∃ n, strictB S.noInvB n Γ a b' = true) :
       Lowers S Γ (.Let x a b) e' k
   | int {Γ : Id → Option (Expr × LK)} (n : Int) :
       Lowers S Γ (.IntegerLiteral n) (.IntegerLiteral n) .int
@@ -2029,7 +2030,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (ha : ∀ p a' ka, ω p = some (a', ka) → Lowers S Γ (A p) a' ka)
       (hb : Lowers S (argsCtx Γ ps es ω) body e' k) (hs : st = true → Lowers S Γ b0 e' k)
       (ht : S.isPartial = true → ∀ a ∈ es, TotalK Γ a .any ∨
-        st = true ∧ ∃ m, strictB m Γ a b0 = true) :
+        st = true ∧ ∃ m, strictB S.noInvB m Γ a b0 = true) :
       Lowers S Γ (.FunctionInvocation f tps es) e' k
   /-- The selection of a component of a tuple that is constructed: the component. -/
   | tupleSel {Γ : Id → Option (Expr × LK)} {es : List Expr} {i : Int} {e e' : Expr} {k : LK}

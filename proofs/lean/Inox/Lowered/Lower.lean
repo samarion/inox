@@ -491,7 +491,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | _ =>
         if S.isPartial && !isLetsLam b then
           (Inox.Simplified.substL x a 1000 b).bind fun b' =>
-            if strictB 1000 Γ a b' then rec Γ b' else none
+            if strictB S.noInvB 1000 Γ a b' then rec Γ b' else none
         else none)
   | .IntegerLiteral i => some (.IntegerLiteral i, .int)
   | .BooleanLiteral b => some (.BooleanLiteral b, .bool)

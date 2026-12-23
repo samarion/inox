@@ -68,11 +68,11 @@ theorem strict_args {S : LSig} {n : Nat} {Γ : Id → Option (Expr × LK)} {es :
     {k : LK} {o : Option Expr}
     (ih : ∀ e, lowersCheck S n Γ e e' k = true → Lowers S Γ e e' k)
     (h : (!S.isPartial || es.all (totalB 1000 Γ · .any) || match o with
-      | some b0 => es.all (fun a => totalB 1000 Γ a .any || strictB 1000 Γ a b0) &&
+      | some b0 => es.all (fun a => totalB 1000 Γ a .any || strictB S.noInvB 1000 Γ a b0) &&
         lowersCheck S n Γ b0 e' k
       | none => false) = true) :
     ∃ st b0, (st = true → Lowers S Γ b0 e' k) ∧ (S.isPartial = true → ∀ a ∈ es,
-      TotalK Γ a .any ∨ st = true ∧ ∃ m, strictB m Γ a b0 = true) := by
+      TotalK Γ a .any ∨ st = true ∧ ∃ m, strictB S.noInvB m Γ a b0 = true) := by
   rcases Bool.or_eq_true_iff.mp h with h | h
   · refine ⟨false, .Error, nofun, fun hp a ha => .inl ?_⟩
     simp only [hp, Bool.not_true, Bool.false_or, List.all_eq_true] at h
