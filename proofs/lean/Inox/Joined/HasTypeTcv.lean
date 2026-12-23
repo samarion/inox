@@ -193,12 +193,12 @@ theorem prims_distinct_of_distinct_values {O : Oracle} (hO : O.Sound) {P : Progr
 section
 variable {O : Oracle} {P : Program}
 
-theorem tcvl_of_forall₂ {tys : List TypeBinding} {env : Env} :
+theorem tcvl_of_forall₂ {A : Ask} {tys : List TypeBinding} {env : Env} :
     ∀ {vs : List Value} {ts : List Ty},
       List.Forall₂ (fun v t => O.has_type P env v t = true) vs ts → HasTysOk (pSs P) ts = true →
       (∀ a ∈ vs, ∀ t, HasTyOk (pSs P) t = true → O.has_type P env a t = true →
-        TCV O P (erase (Intended.resolveT tys t)) a) →
-      TCVL O P (erase_all (Intended.resolveA tys ts)) vs
+        TCVA A P (erase (Intended.resolveT tys t)) a) →
+      TCVLA A P (erase_all (Intended.resolveA tys ts)) vs
   | _, _, .nil, _, _ => by rw [Intended.resolveA]; exact .nil
   | _, _, .cons h hs, hok, ih => by
     simp only [HasTysOk, Bool.and_eq_true] at hok
@@ -210,13 +210,13 @@ theorem env_types_bind (env : Env) (x : Id) (v : Value) :
     env_types (env_bind env x v) = env_types env := by
   cases env; rfl
 
-theorem tcvl_of_sigmaTyped {tys : List TypeBinding} {B0 : Ty} :
+theorem tcvl_of_sigmaTyped {A : Ask} {tys : List TypeBinding} {B0 : Ty} :
     ∀ {env : Env} {vs : List Value} {ps : List Param}, env_types env = tys →
       Lowered.SigmaTyped O P env vs ps B0 → HasPsOk (pSs P) ps = true →
       HasTyOk (pSs P) B0 = true →
       (∀ a ∈ vs, ∀ env' t, env_types env' = tys → HasTyOk (pSs P) t = true →
-        O.has_type P env' a t = true → TCV O P (erase (Intended.resolveT tys t)) a) →
-      TCVL O P (append_types (erase_params (Intended.resolveP tys ps))
+        O.has_type P env' a t = true → TCVA A P (erase (Intended.resolveT tys t)) a) →
+      TCVLA A P (append_types (erase_params (Intended.resolveP tys ps))
         [erase (Intended.resolveT tys B0)]) vs
   | env, [v], [], he, h, _, hto, ih => by
     rw [Intended.resolveP]
@@ -231,12 +231,12 @@ theorem tcvl_of_sigmaTyped {tys : List TypeBinding} {B0 : Ty} :
   | _, [], [], _, h, _, _, _ | _, _ :: _ :: _, [], _, h, _, _, _
   | _, [], .Param _ _ :: _, _, h, _, _, _ => by simp [Lowered.SigmaTyped] at h
 
-theorem tcvl_of_paramsTyped {tenv : List TypeBinding} {σ : List (Id × Ty)} (hag : TyAgree σ tenv) :
+theorem tcvl_of_paramsTyped {A : Ask} {tenv : List TypeBinding} {σ : List (Id × Ty)} (hag : TyAgree σ tenv) :
     ∀ {env : Env} {vs : List Value} {ps : List Param}, env_types env = tenv →
       Lowered.ParamsTyped O P env vs ps → HasPsOk (pSs P) ps = true →
       (∀ a ∈ vs, ∀ env' t, env_types env' = tenv → HasTyOk (pSs P) t = true →
-        O.has_type P env' a t = true → TCV O P (erase (Intended.resolveT tenv t)) a) →
-      TCVL O P (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) vs
+        O.has_type P env' a t = true → TCVA A P (erase (Intended.resolveT tenv t)) a) →
+      TCVLA A P (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) vs
   | _, [], [], _, _, _, _ => by simp [param_types]; exact .nil
   | env, v :: vs, .Param x t :: ps, he, h, hps, ih => by
     simp only [Lowered.ParamsTyped] at h

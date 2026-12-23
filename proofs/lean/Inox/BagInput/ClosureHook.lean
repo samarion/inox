@@ -274,11 +274,11 @@ end Pure
 /-- The types of the context of an entry, in a substitution, are those of the entry's own
 context, substituted. -/
 theorem ctx_type_entry (s : List Param) : ∀ {ctx : List Param} {x : Id} {t : Ty},
-    ctx_type (zip_params (param_ids ctx) (subst_params s ctx)) x = some t →
-      ∃ T, Param.Param x T ∈ ctx ∧ t = subst_type s T
+    ctx_type (zip_params (param_ids ctx) (erase_all (subst_params s ctx))) x = some t →
+      ∃ T, Param.Param x T ∈ ctx ∧ t = erase (subst_type s T)
   | [], _, _, h => by simp [param_ids, zip_params, ctx_type] at h
   | .Param y T :: ctx, x, t, h => by
-    simp only [param_ids, subst_params, zip_params, ctx_type] at h
+    simp only [param_ids, subst_params, erase_all, zip_params, ctx_type] at h
     split at h
     · rename_i hxy
       cases h; subst hxy; exact ⟨T, List.mem_cons_self, rfl⟩
@@ -377,6 +377,7 @@ theorem closureHook_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (h
     exact declared_erase _ _ (declared_ctx_type hd ht)
   · simp only [program_sorts] at hd hdc
     obtain ⟨T, hT, rfl⟩ := ctx_type_entry _ ht
+    rw [erase_erase]
     exact declared_erase _ _ (declared_subst (fun _ _ h => declared_ctx_type hd h) _ (declared_mem hdc hT))
 
 end Hook
