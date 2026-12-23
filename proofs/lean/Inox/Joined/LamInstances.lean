@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Admissible
 import Inox.Joined.GtOf
+import Inox.Joined.LamsPure
 import Inox.Joined.Read
 import Inox.Joined.ScopedTyping
 import Inox.Joined.TypeOfBridge
@@ -68,13 +69,16 @@ theorem lamGt_ok (R : InputRead) (b : Expr) : instances_ok R.program (lamGt R b)
 
 /-- The expression `e`, a lambda or lets around one, names no type parameter and only variables of
 `Γ`, and it type checks at `T` without refinements, with the instances of the functions that it
-calls (`lamGt`), where the variables of `Γ` have their types, erased: its values in environments
+calls (`lamGt`), where the variables of `Γ` have their types, erased, and its lambdas are of
+`lamsPure`: its values in environments
 of values of the same codes are then function values of `T` of the same code (`let_val`). -/
 def lamWfB (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Bool :=
   lamClosedIn (Γ.map Prod.fst) [] e &&
-    match tcE R.ctors R.sorts (instL (lamGt R e)) []
+    (match tcE R.ctors R.sorts (instL (lamGt R e)) []
         (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e with
     | some U => ebeq U (erase T)
-    | none => false
+    | none => false) &&
+    lamsPure R.ctors R.sorts (instL (lamGt R e)) []
+      (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) (.Lambda [] e)
 
 end Inox.Joined

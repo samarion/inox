@@ -1458,6 +1458,9 @@ theorem plainSort_erase {cs : List Constructor} {ss : List ADTSort} {S : List Id
       erase (esubst (fun x => (tparams.zip (A.targs s)).lookup x) T) := by
   unfold plainSort at h
   rw [hls] at h
+  cases eq with
+  | some => cases h
+  | none =>
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   have := h.2 _ hm
   simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at this
@@ -2207,10 +2210,11 @@ theorem funPlain_erase {O : Oracle} {R : InputRead} {T T' : Ty} {v : Value}
     FunPlain O R T' v := ⟨hT, he ▸ h.2⟩
 
 /-- A function value that the semantics admits at its type. -/
-theorem funPlain_of_admissible {O : Oracle} (hO : O.SoundRest) {R : InputRead} {T : Ty} {v : Value}
+theorem funPlain_of_admissible {O : Oracle} (hO : O.SoundRest) {R : InputRead}
+    [KeepsAdmitted O R.program] {T : Ty} {v : Value}
     (hT : isArrow T = true)
     (h : admissible O R.program (O.lambdas R.program) T v = true) : FunPlain O R T v :=
-  let ⟨_, _, h⟩ := tcv_of_admissible hO h; ⟨hT, h⟩
+  ⟨hT, tcad_of_admissible hO KeepsAdmitted.checked KeepsAdmitted.ev h⟩
 
 /-- A function value is a closure. -/
 theorem funPlain_closure {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
@@ -2228,15 +2232,17 @@ theorem funPlain_params {O : Oracle} (hO : O.SoundRest) {R : InputRead} {Ts : Li
 
 /-- The values of a function value on arguments of the types of its parameters are of the type of
 its result. -/
-theorem funPlain_res {O : Oracle} (hO : O.Sound) {R : InputRead} {Ts : List Ty} {U : Ty} {v : Value}
+theorem funPlain_res {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    {Ts : List Ty} {U : Ty} {v : Value}
     (h : FunPlain O R (.FunctionType Ts U) v) {xs : List Value}
     (hx : List.Forall₂ (ArgOf O R) xs Ts) : ResAll O R.program v xs fun r =>
       OfTy R.ctors R.sorts (baseTy U) r ∧ TCV O R.program (erase U) r := fun qa hqa n r hr => by
   have hr' := resAll_tcv hO (by simpa only [erase] using h.2) (args_tcv hx) qa hqa n r hr
-  exact ⟨ofTy_of_tcv (O := O) (P := R.program) (T := baseTy U) (by rw [← erase_baseTy]; exact hr'), hr'⟩
+  exact ⟨ofTy_of_tcv (P := R.program) (T := baseTy U) (by rw [← erase_baseTy]; exact hr'), hr'⟩
 
 /-- `funPlain_res` at a dependent type of function values. -/
-theorem funPlain_res_pi {O : Oracle} (hO : O.Sound) {R : InputRead} {ps : List Param} {U : Ty}
+theorem funPlain_res_pi {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    {ps : List Param} {U : Ty}
     {v : Value} (h : FunPlain O R (.PiType ps U) v) {xs : List Value}
     (hx : List.Forall₂ (ArgOf O R) xs (param_types ps)) : ResAll O R.program v xs fun r =>
       OfTy R.ctors R.sorts (baseTy U) r ∧ TCV O R.program (erase U) r :=
@@ -2387,7 +2393,8 @@ theorem admissible_of_erase {O : Oracle} {P : Program} {L : List LambdaEntry} {t
     (h : erase t = erase u) : admissible O P L t v = admissible O P L u v := by
   unfold admissible; rw [h]
 
-theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v : Value}
+theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] {T : Ty} {v : Value}
     {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R T v := by
   refine funPlain_of_admissible hO.toSoundRest ?_ h.1
   have h := h.2
@@ -2398,6 +2405,7 @@ theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {
 
 /-- A function value that Inox gives a type of function values, in an environment without types. -/
 theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program]
     (hTW : O.Answered) {vars : List Binding} {T : Ty} {v : Value} (hT : isArrow T = true)
     (h : O.has_type R.program (.Env [] vars) v T = true) : FunPlain O R T v := by
   refine funPlain_of_admissible hO.toSoundRest hT ?_
@@ -2418,7 +2426,8 @@ theorem isArrow_of {T : Ty} (h : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W
 
 /-- A function value that Inox gives a type of function values is one of each type of function
 values of the same erasure. -/
-theorem funPlain_at {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
+theorem funPlain_at {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.Answered)
     {vars : List Binding} {T T' : Ty} {v : Value} (hT : isArrow T = true)
     (h : O.has_type R.program (.Env [] vars) v T = true) (hT' : isArrow T' = true)
     (he : erase T' = erase T) : FunPlain O R T' v :=
@@ -3006,7 +3015,8 @@ theorem baseTy_baseTy : ∀ U, baseTy (baseTy U) = baseTy U
   | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => by
     simp [baseTy]
 
-theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v : Value}
+theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] {T : Ty} {v : Value}
     {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R (plainTy T) v := by
   have hf := funTyped_funPlain hO h
   refine funPlain_erase hf ?_ (erase_plainTy T)
@@ -3814,7 +3824,8 @@ theorem fieldShape_baseTy {ss : List ADTSort} : ∀ {T : Ty}, fieldShape ss T = 
 
 
 /-- A function value that Inox gives a type of function values is of it as `FunTyped` types it. -/
-theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered) {T : Ty} {v : Value}
+theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.Answered) {T : Ty} {v : Value}
     (hT : isArrow T = true) {E : List Binding}
     (h : O.has_type R.program (Env.Env [] E) v T = true) :
     FunTypedE O R E T v := by
@@ -4319,7 +4330,8 @@ theorem closed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answere
 
 /-- The function values of the variables of the input, of their types as Inox types them, are of
 them as `FunTyped` types them (`funTysOk`). -/
-theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered) (hR : R.funTysOk = true)
+theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.Answered) (hR : R.funTysOk = true)
     {E : Ty → List Binding} :
     ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
     List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
@@ -4351,7 +4363,8 @@ theorem not_ofTy_fun {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : V
 /-- Values of the types of the variables of the input are values of the types of `vars`: those
 other than function values as `HasNA` types them, where the environment of the types that
 mention no variable, `E`, is the one without variables. -/
-theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered) (hR : R.funTysOk = true)
+theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.Answered) (hR : R.funTysOk = true)
     {E : Ty → List Binding} (hE : ∀ T, closedIn 100 [] T = true → E T = []) :
     ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
     List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧

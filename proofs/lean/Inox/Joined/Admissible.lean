@@ -9,7 +9,7 @@ import Inox.Joined.TcvEquiv
 
 A value that `semantics.md` admits at a type (`admissible`: it is equivalent to a value whose
 closures, and the closures they capture, have bodies that its erased type check accepts, with
-function instances whose bodies it accepts) is a value of `TCV` at the erased type
+function instances whose bodies it accepts) is a value of `TCW` at the erased type
 (`tcv_of_admissible`), as equivalent values are alike (`tcva_ev`), which the typed relation relates to
 itself (`tcv_tr`).
 -/
@@ -300,7 +300,7 @@ theorem value_checks_fn_erase {O : Oracle} {P : Program} {gt : List Instance} {L
 set_option linter.unusedTactic false in
 open Classical in
 /-- A value that the semantics checks at `t`, with instances whose bodies type check, is a value of
-`TCV` at `t`, which has no refinements. -/
+`TCW` at `t`, which has no refinements. -/
 theorem tcva_of_checks {A : Ask} {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List Instance}
     (hAd : AskChecked A O P) (hgt : instances_ok P gt gt = true) :
     ∀ n, ∀ v : Value, sizeOf v < n → ∀ t, erase t = t →
@@ -474,17 +474,22 @@ theorem tcva_of_admissible {A : Ask} {O : Oracle} (hO : O.SoundRest) {P : Progra
   exact ⟨_, gtOk_of_instances_ok hg.2.1, tcva_ev hO hE
     (tcva_of_checks hO hAd hg.2.1 _ w (Nat.lt_succ_self _) _ (erase_erase t) hg.2.2) hg.1⟩
 
-/-- A value that the semantics admits at `t` is a value of `TCV` at the erased `t`, with instances
+/-- A value that the semantics admits at `t` is a value of `TCW` at the erased `t`, with instances
 whose bodies type check. -/
 theorem tcv_of_admissible {O : Oracle} (hO : O.SoundRest) {P : Program} {t : Ty} {v : Value}
-    (h : admissible O P (O.lambdas P) t v = true) : ∃ GT, GTOk P GT ∧ TCV O P (erase t) v :=
+    (h : admissible O P (O.lambdas P) t v = true) : ∃ GT, GTOk P GT ∧ TCW O P (erase t) v :=
   tcva_of_admissible hO askChecked_none askEv_none h
 
-/-- A value that the semantics admits at `t` is a value of `TCAd` at the erased `t`, if the oracle
+/-- A value that the semantics admits at `t` is a value of `TCV` at the erased `t`, if the oracle
 admits each closure that type checks. -/
 theorem tcad_of_admissible {O : Oracle} (hO : O.SoundRest) {P : Program}
     (hAd : AskChecked (.admitted O P) O P) (hE : AskEv (.admitted O P)) {t : Ty} {v : Value}
-    (h : admissible O P (O.lambdas P) t v = true) : TCAd O P (erase t) v :=
+    (h : admissible O P (O.lambdas P) t v = true) : TCV O P (erase t) v :=
   let ⟨_, _, h⟩ := tcva_of_admissible hO hAd hE h; h
+
+/-- What the semantics admits is of type-checked closures. -/
+instance {O' O : Oracle} {P : Program} : AdmitsCaptured (.none O') O P :=
+  ⟨fun hO _ _ h => (tcv_of_admissible hO (admissible_of_admitted h)).choose_spec.2,
+    fun _ _ _ _ _ => trivial⟩
 
 end Inox.Joined

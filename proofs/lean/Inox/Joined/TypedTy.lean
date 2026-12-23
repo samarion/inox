@@ -22,15 +22,115 @@ def sortArityEq (ss : List ADTSort) (s : Id) (ts : List Ty) : Bool :=
   | _ => false
 
 mutual
+/-- A type of values with an equality, whatever the type parameters stand for: of scalars, of tuples,
+sets, bags and maps of such types, and of datatypes with an equality of their own. The semantics asks
+it of the elements of bags in what function values capture. -/
+def bagTy (ss : List ADTSort) : Ty → Bool
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
+  | .TupleType Ts => bagTys ss Ts
+  | .SetType T | .BagType T => bagTy ss T
+  | .MapType K V => bagTy ss K && bagTy ss V
+  | .ADTType s _ => sortEq ss s
+  | .RefinementType _ T _ => bagTy ss T
+  | .SigmaType ps U => bagPs ss ps && bagTy ss U
+  | _ => false
+/-- `bagTy` of each type. -/
+def bagTys (ss : List ADTSort) : List Ty → Bool
+  | [] => true
+  | T :: Ts => bagTy ss T && bagTys ss Ts
+/-- `bagTy` of the type of each parameter. -/
+def bagPs (ss : List ADTSort) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => bagTy ss T && bagPs ss ps
+end
+
+mutual
+theorem bagTy_erase (ss : List ADTSort) : ∀ T : Ty, bagTy ss (erase T) = bagTy ss T
+  | .TupleType Ts => by simp only [erase, bagTy]; exact bagTys_erase ss Ts
+  | .SetType T | .BagType T => by simp only [erase, bagTy]; exact bagTy_erase ss T
+  | .MapType K V => by simp only [erase, bagTy, bagTy_erase ss K, bagTy_erase ss V]
+  | .RefinementType _ T _ => by simp only [erase, bagTy]; exact bagTy_erase ss T
+  | .ADTType s Ts => by simp only [erase, bagTy]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .FunctionType _ _
+  | .PiType _ _ | .PropType => by simp only [erase, bagTy]
+  | .SigmaType ps U => by
+    simp only [erase, bagTy, bagPs_erase, bagTys, bagTy_erase ss U, Bool.and_true]
+theorem bagTys_erase (ss : List ADTSort) : ∀ Ts : List Ty, bagTys ss (erase_all Ts) = bagTys ss Ts
+  | [] => by simp only [erase_all]
+  | T :: Ts => by simp only [erase_all, bagTys, bagTy_erase ss T, bagTys_erase ss Ts]
+theorem bagPs_erase (ss : List ADTSort) : ∀ (ps : List Param) (Us : List Ty),
+    bagTys ss (append_types (erase_params ps) Us) = (bagPs ss ps && bagTys ss Us)
+  | [], Us => by simp only [erase_params, append_types, bagPs, Bool.true_and]
+  | .Param _ T :: ps, Us => by
+    simp only [erase_params, append_types, bagTys, bagPs, bagTy_erase ss T, bagPs_erase ss ps Us,
+      Bool.and_assoc]
+end
+
+mutual
+/-- A type of `bagTy` has an equality, whatever its type parameters are bound to. -/
+theorem eqTy_of_bagTy {ss : List ADTSort} (E : List Id) (tenv : List TypeBinding) : ∀ {T : Ty},
+    bagTy ss T = true → eqTy ss E true (erase (Intended.resolveT tenv T)) = true
+  | .TupleType Ts, h => by
+    simp only [bagTy] at h
+    rw [Intended.resolveT]; simp only [erase, eqTy]; exact eqTys_of_bagTys E tenv h
+  | .SetType T, h => by
+    simp only [bagTy] at h
+    rw [Intended.resolveT]; simp only [erase, eqTy, Bool.true_and]; exact eqTy_of_bagTy E tenv h
+  | .BagType T, h => by
+    simp only [bagTy] at h
+    rw [Intended.resolveT]; simp only [erase, eqTy]; exact eqTy_of_bagTy E tenv h
+  | .MapType K V, h => by
+    simp only [bagTy, Bool.and_eq_true] at h
+    rw [Intended.resolveT]
+    simp only [erase, eqTy, Bool.true_and, eqTy_of_bagTy E tenv h.1, eqTy_of_bagTy E tenv h.2]
+  | .RefinementType _ T _, h => by
+    simp only [bagTy] at h
+    rw [Intended.resolveT]; simp only [erase]; exact eqTy_of_bagTy E tenv h
+  | .ADTType s Ts, h => by
+    simp only [bagTy] at h
+    rw [Intended.resolveT]; simp only [erase, eqTy, h, Bool.true_and, Bool.true_or]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
+    unfold Intended.resolveT; simp only [erase, eqTy]
+  | .SigmaType ps U, h => by
+    simp only [bagTy, Bool.and_eq_true] at h
+    rw [Intended.resolveT]; simp only [erase, eqTy]
+    exact eqTys_of_bagPs E tenv h.1 (by
+      simp only [eqTys, eqTy_of_bagTy E tenv h.2, Bool.true_and])
+  | .TypeParameter _, h | .FunctionType _ _, h | .PiType _ _, h
+  | .PropType, h => by simp only [bagTy, Bool.false_eq_true] at h
+theorem eqTys_of_bagTys {ss : List ADTSort} (E : List Id) (tenv : List TypeBinding) :
+    ∀ {Ts : List Ty}, bagTys ss Ts = true →
+      eqTys ss E true (erase_all (Intended.resolveA tenv Ts)) = true
+  | [], _ => by rw [Intended.resolveA]; simp only [erase_all, eqTys]
+  | T :: Ts, h => by
+    simp only [bagTys, Bool.and_eq_true] at h
+    rw [Intended.resolveA]
+    simp only [erase_all, eqTys, eqTy_of_bagTy E tenv h.1, eqTys_of_bagTys E tenv h.2, Bool.true_and]
+theorem eqTys_of_bagPs {ss : List ADTSort} (E : List Id) (tenv : List TypeBinding) :
+    ∀ {ps : List Param} {Us : List Ty}, bagPs ss ps = true → eqTys ss E true Us = true →
+      eqTys ss E true (append_types (erase_params (Intended.resolveP tenv ps)) Us) = true
+  | [], _, _, h => by rw [Intended.resolveP]; simpa only [erase_params, append_types] using h
+  | .Param _ T :: ps, _, h, hU => by
+    simp only [bagPs, Bool.and_eq_true] at h
+    rw [Intended.resolveP]
+    simp only [erase_params, append_types, eqTys, eqTy_of_bagTy E tenv h.1,
+      eqTys_of_bagPs E tenv h.2 hU, Bool.true_and]
+end
+
+mutual
 /-- The type has, outside of function types, no type of propositions, bit-vectors of a positive
-width, floating-point numbers of a valid format, and data types of the arity of their sorts. -/
+width, floating-point numbers of a valid format, datatypes of the arity of their sorts, without an
+equality of their own, and bags of elements with an equality (`bagTy`). -/
 def HasTyOk (ss : List ADTSort) : Ty → Bool
   | .PropType => false
   | .TupleType ts => HasTysOk ss ts
   | .SetType u => HasTyOk ss u
-  | .BagType u => HasTyOk ss u
+  | .BagType u => HasTyOk ss u && bagTy ss u
   | .MapType u w => HasTyOk ss u && HasTyOk ss w
-  | .ADTType s ts => sortArityEq ss s ts && HasTysOk ss ts
+  | .ADTType s ts => sortArityEq ss s ts && !sortEq ss s && HasTysOk ss ts
   | .RefinementType _ u _ => HasTyOk ss u
   | .SigmaType ps u => HasPsOk ss ps && HasTyOk ss u
   | .BVType _ w => decide (0 < w)
@@ -59,8 +159,9 @@ mutual
 /-- `HasTyOk` goes by the type without its refinements. -/
 theorem hasTyOk_erase {ss : List ADTSort} : ∀ T : Ty, HasTyOk ss (erase T) = HasTyOk ss T
   | .TupleType Ts => by simp only [erase, HasTyOk]; exact hasTysOk_erase Ts
-  | .SetType T | .BagType T | .RefinementType _ T _ => by
+  | .SetType T | .RefinementType _ T _ => by
     simp only [erase, HasTyOk]; exact hasTyOk_erase T
+  | .BagType T => by simp only [erase, HasTyOk, hasTyOk_erase T, bagTy_erase ss T]
   | .MapType K V => by simp only [erase, HasTyOk, hasTyOk_erase K, hasTyOk_erase V]
   | .ADTType s Ts => by
     simp only [erase, HasTyOk, hasTysOk_erase Ts, sortArityEq, Inox.QEquiv.erase_all_length']

@@ -15,7 +15,7 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
-variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
+variable {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
 include hO hTW
 
 /-- The semantics gives the types of `toldTy` exactly the values of type-checked closures, in every
@@ -24,8 +24,7 @@ theorem has_type_told {T : Ty} (hT : Told P T) (E : List Binding) (v : Value) :
     O.has_type P (.Env [] E) v T = true ↔ TCV O P T v := by
   simp only [Told, toldTy, Bool.or_eq_true, Bool.and_eq_true] at hT
   rcases hT with h | ⟨hP, h⟩
-  · exact (has_type_sh hO hTW hTW _ T v E (Nat.lt_succ_self _) h).trans
-      ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (sh_fo h), tcv_valTy⟩
+  · exact has_type_sh_tcv hO hTW h E v
   · exact has_type_kn hO hTW (partFns_iff.1 hP) T h E v
 
 theorem have_types_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) (E : List Binding)
@@ -33,7 +32,7 @@ theorem have_types_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) (E : List B
   rw [Inox.Lowered.have_types_iff hO hTW, tcvl_iff_forall₂]
   exact forall₂_congr_mem fun v _ T hm => has_type_told hO hTW (hT T hm) E v
 
-theorem argsTold_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) : ArgsTold O P Ts :=
+theorem argsTold_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) : ArgsTold (.admitted O P) O P Ts :=
   have_types_told hO hTW hT []
 
 omit hO hTW in

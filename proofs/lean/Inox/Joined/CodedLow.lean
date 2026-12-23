@@ -733,7 +733,7 @@ theorem csame_of_codes (hC : ClassCodes O P cd) {A : Ty} (hA : isArrow A = true)
     · obtain ⟨he, h⟩ := hC (hc'.trans hc.symm)
       rw [he, hT', hE] at h
       rcases h with rfl | h
-      · exact .step (cstep_self (selfT_of_tcv tu))
+      · exact .step (cstep_self tu)
       · exact h
     · have he := dfltV_ty hd tu hA
       rw [erase_erase] at he
@@ -776,10 +776,10 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
       have wu := tcv_valTy tu
       have wv := tcv_valTy tv
       have h := low_canonD hK hT hE tu tv hu hv hc
-      exact .step ⟨selfT_of_tcv tu, selfT_of_tcv tv, .inl ⟨none, leafOks_none, .perm hT wu wv h, .perm hT wv wu h.symm⟩⟩
+      exact .step ⟨tu, tv, .inl ⟨none, leafOks_none, .perm hT wu wv h, .perm hT wv wu h.symm⟩⟩
     | same hT hv =>
       cases low_eq hK hT tu tv hu hv hc
-      exact .step (cstep_self (selfT_of_tcv tu))
+      exact .step (cstep_self tu)
     | fn hj h =>
       obtain ⟨_, _, _, rfl⟩ := tcv_closure tu
       obtain ⟨i, B, hi, hB, hb⟩ := low_clo hu

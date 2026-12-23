@@ -29,10 +29,10 @@ variable {O : Oracle} {P : Program}
 /-- A type-checked expression that has a value in an environment has one of the same code in any
 environment of values of the same codes, whatever types the environments bind, and has none in both
 or in neither: the expression is the body of a closure without parameters. -/
-theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty × List Ty × Ty)}
+theorem let_val [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {Γ : List (Id × Ty)} {X : List Id} {e : Expr} {U : Ty}
     (hcl : lamClosedIn X [] e = true) (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U)
-    {tys : List TypeBinding} {vs1 vs2 : List Binding} (hbd : CtxBound Γ vs1 (.Lambda [] e))
+    (hL : LamsOk (.admitted O P) P GT [] Γ (.Lambda [] e)) {tys : List TypeBinding} {vs1 vs2 : List Binding} (hbd : CtxBound Γ vs1 (.Lambda [] e))
     (hbd2 : CtxBound Γ vs2 (.Lambda [] e))
     (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
     (∀ {n : Int} {v : Value}, eval O P true n (.Env tys vs1) e = .Ok v →
@@ -44,10 +44,17 @@ theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty ×
     intro x T a hx ha
     rcases h x T hx with ⟨a', _, h1, _, h2, _⟩ | ⟨h1, _⟩ <;> rw [h1] at ha <;> cases ha
     exact h2
+  have hb : tcE (pCs P) (pSs P) GT [] ((param_ids []).zip
+      (erase_all ((param_types []).map (esubst fun x => List.lookup x []))) ++ Γ) e = some U := by
+    simpa [param_ids, param_types] using hT
+  have : Asked (Ask.admitted O P (.FunctionType (erase_all (param_types [])) (erase U))
+      (.ClosureV [] e (.Env tys vs1))) :=
+    ⟨KeepsAdmitted.ev _ _ _ (ev_lam_tys hcl tys [] vs1)
+      (hL _ _ _ .lam _ hb [] vs1 tyAgree_nil hbd hval)⟩
   have hc := tcv_lam hGT hcl (ps := []) (b := e) (Γ := Γ) (by simpa [param_ids, param_types] using hT)
     (vs := vs1) hbd hval tys
   have hcode := lam_code hGT (ps := []) (b := e) (Γ := Γ) (U := U)
-    (by simpa [param_ids, param_types] using hT) hbd hbd2 h rfl (selfT_of_tcv hc) (ev_lam_tys hcl tys [] vs1)
+    hb hL hbd hbd2 h rfl hc (ev_lam_tys hcl tys [] vs1)
   -- the bodies of the closures are the expression
   have happ : ∀ {n : Int} {tys : List TypeBinding} {vs : List Binding} {v : Value},
       eval O P true n (.Env tys vs) e = .Ok v →
@@ -68,13 +75,11 @@ theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty ×
     split at h
     · cases h
     · exact h
-  have hcs := csame_apply_fun hO hTW (xs := []) (Ts := []) (fun _ _ => .nil)
-    (csame_of_code (selfT_of_tcv hc) hcode)
+  have hcs := csame_apply_fun hO hTW (xs := []) (Ts := []) .nil
+    (csame_of_code hc hcode)
   refine ⟨fun hv => ?_, fun hv => ?_⟩
   · obtain ⟨m, v', hv', hs⟩ := hcs.1 _ _ (happ hv).choose_spec
-    exact ⟨eval_with_tcv hO O.answer hGT ((tcE_noTyParams _ (lamClosedIn_noTy hcl).2 _).trans hT)
-        hval (fun x hx => hbd x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx))
-        (tyAgree_tysOf tys) (by rw [eval_with_answer]; exact hv),
+    exact ⟨apply_tcv hO hc .nil (happ hv).choose_spec,
       _, v', hbody hv', chainCodeT_eq hs⟩
   · obtain ⟨m, v', hv', -⟩ := hcs.2 _ _ (happ hv).choose_spec
     exact ⟨_, v', hbody hv'⟩
@@ -116,13 +121,15 @@ theorem letsFn_none {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {vs : 
 
 /-- The function values of a lambda with lets around it, in environments whose values have the same
 codes, are of its type and have the same code. -/
-theorem letsFn_code (hO : O.Sound) (hTW : O.TypingWF P)
+theorem letsFn_code [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
     {GT GT' : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hGT' : GTOk P GT')
     {Γ : List (Id × Ty)} {X : List Id} {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {U : Ty}
     (hcl : lamClosedIn X [] (Inox.Lowered.letsE ds (.Lambda ps b)) = true)
     (hT : tcE (pCs P) (pSs P) GT [] Γ (Inox.Lowered.letsE ds (.Lambda ps b)) = some U)
     (hcl' : lamClosedIn X [] (.Lambda ps (Inox.Lowered.letsE ds b)) = true)
     (hT' : tcE (pCs P) (pSs P) GT' [] Γ (.Lambda ps (Inox.Lowered.letsE ds b)) = some U)
+    (hL : LamsOk (.admitted O P) P GT [] Γ (.Lambda [] (Inox.Lowered.letsE ds (.Lambda ps b))))
+    (hL' : LamsOk (.admitted O P) P GT' [] Γ (.Lambda [] (.Lambda ps (Inox.Lowered.letsE ds b))))
     {vs1 vs2 : List Binding}
     (hbd : CtxBound Γ vs1 (.Lambda [] (Inox.Lowered.letsE ds (.Lambda ps b))))
     (hbd' : CtxBound Γ vs1 (.Lambda [] (.Lambda ps (Inox.Lowered.letsE ds b))))
@@ -132,7 +139,7 @@ theorem letsFn_code (hO : O.Sound) (hTW : O.TypingWF P)
     TCV O P (erase U) (letsFn O P ds ps b vs1) ∧
       chainCodeT O P (erase U) (letsFn O P ds ps b vs1) =
         chainCodeT O P (erase U) (letsFn O P ds ps b vs2) := by
-  have h1 := let_val hO hTW hGT hcl hT hbd hbd2 h (tys := [])
+  have h1 := let_val hO hTW hGT hcl hT hL hbd hbd2 h (tys := [])
   by_cases hx : ∃ v n, eval O P true n (.Env [] vs1) (Inox.Lowered.letsE ds (.Lambda ps b)) = .Ok v
   · obtain ⟨v, n, hv⟩ := hx
     obtain ⟨ht, m, v', hv', hc⟩ := h1.1 hv
@@ -140,7 +147,7 @@ theorem letsFn_code (hO : O.Sound) (hTW : O.TypingWF P)
     exact ⟨ht, hc⟩
   · have hx' : ¬ ∃ v n, eval O P true n (.Env [] vs2) (Inox.Lowered.letsE ds (.Lambda ps b)) =
         .Ok v := fun ⟨v, n, hv⟩ => let ⟨m, v', hv'⟩ := h1.2 hv; hx ⟨v', m, hv'⟩
-    obtain ⟨ht, m, v', hv', hc⟩ := (let_val hO hTW hGT' hcl' hT' hbd' hbd2' h (tys := [])).1 (n := 0)
+    obtain ⟨ht, m, v', hv', hc⟩ := (let_val hO hTW hGT' hcl' hT' hL' hbd' hbd2' h (tys := [])).1 (n := 0)
       (v := .ClosureV ps (Inox.Lowered.letsE ds b)
         (capture (.Env [] vs1) (.Lambda ps (Inox.Lowered.letsE ds b)))) (by simp [eval])
     simp only [eval, Result.Ok.injEq] at hv'

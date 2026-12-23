@@ -447,7 +447,7 @@ theorem repsOfTy_chosen (hO : O.Sound) (hT : O.TypingWF P)
     obtain ⟨-, c', env, s', args, hf', ht⟩ := hy
     cases hinj hf' hf
     obtain ⟨s, fs, he, hc⟩ := ofTy_adt_erase hv
-    refine ofTy_of_tcv (O := O) ?_
+    refine ofTy_of_tcv ?_
     rw [he] at hG ⊢
     have := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) ht
     refine tcv_of_hasE hO.toSoundRest hN ?_ (hq c s fs tps hc (by simp [hf]) hG)

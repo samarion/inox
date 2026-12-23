@@ -13,7 +13,7 @@ import Inox.TypingClass
 /-!
 # Types that have values
 
-A type of `inhabited` has a value, which is a value of type-checked closures that the semantics admits (`TCAd`) and which
+A type of `inhabited` has a value, which is a value of type-checked closures that the semantics admits (`TCV`) and which
 Inox gives the type, whether functions are partial or total (`inhabited_typed`): scalars, type
 parameters, empty sets and bags, and tuples, maps, function values and data values of such types.
 A function value is that of a lambda that returns a variable that it captures, whose value is one of
@@ -184,8 +184,8 @@ def _root_.Inox.Semantics.Oracle.AdmitsConsts (O : Oracle) (P : Program) : Prop 
 /-- A constant function of a value that the semantics admits is one that it admits. -/
 theorem tcad_constV (hO : O.Sound) (hR : DistinctEv O P)
     (hC : O.AdmitsConsts P) {Ts : List Ty} {U : Ty} {v : Value}
-    (hU : declared_type (pSs P) (erase U) = true) (h : TCAd O P (erase U) v) :
-    TCAd O P (.FunctionType (erase_all Ts) (erase U)) (constV Ts v) := by
+    (hU : declared_type (pSs P) (erase U) = true) (h : TCV O P (erase U) v) :
+    TCV O P (.FunctionType (erase_all Ts) (erase U)) (constV Ts v) := by
   have hps : erase_all ((param_types (constParams Ts)).map (esubst fun x => List.lookup x [])) =
       erase_all Ts := by
     rw [param_types_const]
@@ -232,14 +232,14 @@ theorem tcad_constV (hO : O.Sound) (hR : DistinctEv O P)
 /-- `v` is a value that the semantics admits at the type `T`, and Inox gives it the type in every
 environment of variables. -/
 def Inhab (O : Oracle) (P : Program) (T : Ty) (v : Value) : Prop :=
-  TCAd O P (erase T) v ∧ ∀ E, O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true
+  TCV O P (erase T) v ∧ ∀ E, O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true
 
 /-- `Inhab`, where, if `r`, the value is the same as itself. -/
 def InhabR (O : Oracle) (P : Program) (r : Bool) (T : Ty) (v : Value) : Prop :=
   Inhab O P T v ∧ (r = true → SelfSame O P v)
 
 theorem inhab_of_det (hTW : O.Answered) {r : Bool} {T : Ty} {v : Value}
-    (h : TCAd O P (erase T) v) (hs : SelfSame O P v)
+    (h : TCV O P (erase T) v) (hs : SelfSame O P v)
     (ht : ∀ E, O.Det (.has_type P (.Env [] E) v T) true) :
     ∃ v, InhabR O P r T v :=
   ⟨v, ⟨h, fun _ => hTW.detC_of_det (ht _)⟩, fun _ => hs⟩
@@ -325,7 +325,7 @@ theorem inhab_fields (hTW : O.Answered) {r : Bool} {f : Ty → Bool}
     obtain ⟨v, ⟨h1, h2⟩, s1⟩ := ih _ h.1
     obtain ⟨vs, h3, h4, s2⟩ := inhab_fields hTW ih hE hσ fs h.2
     refine ⟨v :: vs, .cons ?_ h3, fun w => ?_, fun hr qa hq n => .cons (s1 hr qa hq n) (s2 hr qa hq n)⟩
-    · show TCAd O P (erase (esubst σ' F)) v
+    · show TCV O P (erase (esubst σ' F)) v
       rw [esubst, erase_tsubst_dsubst hσ]; exact h1
     · have ht : O.DetC QEquiv.SQ (.has_type P (.Env tys w) v F) true :=
         hTW.true_detC _ (by simp [Question.IsExt])

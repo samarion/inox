@@ -101,7 +101,7 @@ theorem tyFacts_hold (hO : O.Sound) (hTW : O.Answered) {nt : Bool} {x : Id} {T :
     · rw [← Intended.soundRest_resolve_eq hO.toSoundRest]; exact Lowered.resolve_closed hO tys h
   have ho : OfTy (pCs P) (pSs P) T v := by
     obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-    have := tcv_of_typed hO hTW v tys T vars (by rw [hr]; exact hc.2) (open_type hTW hv)
+    have := tcv_of_typed (A := Joined.Ask.none O) hO hTW v tys T vars (by rw [hr]; exact hc.2) (open_type hTW hv)
     rw [hr] at this
     exact ofTy_of_tcv this
   rcases List.mem_cons.mp hf with rfl | hf

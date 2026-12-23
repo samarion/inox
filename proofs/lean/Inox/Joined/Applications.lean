@@ -1044,7 +1044,7 @@ theorem args_self {O : Oracle} {R : InputRead} : ∀ {xs : List Value} {Ts : Lis
     List.Forall₂ (ArgOf O R) xs Ts →
       List.Forall₂ (fun v T => SelfT O R.program (erase T) v) xs Ts
   | _, _, .nil => .nil
-  | _, _, .cons h hs => .cons (selfT_of_tcv h.2) (args_self hs)
+  | _, _, .cons h hs => .cons h.2 (args_self hs)
 
 /-- Arguments of `ArgOf` are of their erased types. -/
 theorem args_tcvs {O : Oracle} {R : InputRead} {xs : List Value} {Ts : List Ty}
@@ -1731,13 +1731,15 @@ def Link.appRefs (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
 def LamWf (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
   lamClosedIn (Γ.map Prod.fst) [] e = true ∧
     ∃ gt, instances_ok R.program gt gt = true ∧ tcE R.ctors R.sorts (instL gt) []
-      (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase T)
+      (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase T) ∧
+      lamsPure R.ctors R.sorts (instL gt) []
+        (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) (.Lambda [] e) = true
 
 theorem lamWfB_spec {R : InputRead} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : lamWfB R Γ e T = true) : LamWf R Γ e T := by
   simp only [lamWfB, Bool.and_eq_true] at h
-  obtain ⟨hc, h⟩ := h
-  refine ⟨hc, _, lamGt_ok R e, ?_⟩
+  obtain ⟨⟨hc, h⟩, hp⟩ := h
+  refine ⟨hc, _, lamGt_ok R e, ?_, hp⟩
   split at h
   · next U hU => rw [hU, (ebeq_iff_r (erase_erase T)).mp h]
   · cases h
@@ -2392,7 +2394,7 @@ end
 /-- A function value of the input is of its erased type, with every oracle. -/
 theorem tr_self_of_funPlain {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : FunPlain O R T v) : SelfT O R.program (erase T) v :=
-  selfT_of_tcv h.2
+  h.2
 
 /-- The type of a variable in a context of erased types. -/
 theorem ibVarTy_erase {Γ : List (Id × Ty)} {x : Id} :
@@ -4830,8 +4832,9 @@ theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     (h : eval O R.program true n (.Env tys vs1) e = .Ok v) :
     FunPlain O R (.FunctionType Ts U) v ∧ ∃ m v', eval O R.program true m (.Env [] vs2) e = .Ok v' ∧
       linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U) v' := by
-  obtain ⟨hc, gt, hgt, hT⟩ := hw
+  obtain ⟨hc, gt, hgt, hT, hp⟩ := hw
   obtain ⟨ht, m, v', hv', he⟩ := (let_val (P := R.program) hO hTW (gtOk_of_instances_ok hgt) hc hT
+    (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt) hp)
     (ctxBound_erase (ctxBound_captured hc hb))
     (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb))) (envRel_erase hv)).1 h
   rw [erase_erase] at ht he
@@ -4849,10 +4852,11 @@ theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
     FunPlain O R (.FunctionType Ts U) (letsFn O R.program ds ps b vs1) ∧
       linkCd O R.program (.FunctionType Ts U) (letsFn O R.program ds ps b vs1) =
         linkCd O R.program (.FunctionType Ts U) (letsFn O R.program ds ps b vs2) := by
-  obtain ⟨hc, gt, hgt, hT⟩ := hw
-  obtain ⟨hc', gt', hgt', hT'⟩ := hw'
+  obtain ⟨hc, gt, hgt, hT, hp⟩ := hw
+  obtain ⟨hc', gt', hgt', hT', hp'⟩ := hw'
   obtain ⟨ht, he⟩ := letsFn_code (P := R.program) hO hTW (gtOk_of_instances_ok hgt)
-    (gtOk_of_instances_ok hgt') hc hT hc' hT' (ctxBound_erase (ctxBound_captured hc hb))
+    (gtOk_of_instances_ok hgt') hc hT hc' hT' (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt) hp)
+    (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt') hp') (ctxBound_erase (ctxBound_captured hc hb))
     (ctxBound_erase (ctxBound_captured hc' hb))
     (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb)))
     (ctxBound_erase (ctxBound_captured hc' (envRel_bound hv hb))) (envRel_erase hv)

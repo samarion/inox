@@ -77,12 +77,12 @@ theorem params_erased (hTW : O.TypingWF P) {σ : Id → Option Ty} {tenv : List 
     simp only [param_types, erase_all, List.cons.injEq] at h
     simp only [ParamsTyped, param_types, List.map_cons, List.forall₂_cons, env_bind]
     rw [params_erased hTW hE h.2]
-    have := Inox.TypeSubst.has_type_dsubst_closed hTW hE w [] v F (erased_pair tenv h.1)
+    have := Inox.TypeSubst.has_type_dsubst_closed (P := P) hTW.toAnswered hE w [] v F (erased_pair tenv h.1)
     exact and_congr_left fun _ => by rw [show O.has_type P (.Env tenv w) v F = _ from this]; rfl
 
 /-- The values of type-checked closures of a type of `typedIn` are of the type as Inox types it, in every
 environment of variables, where functions are partial and the instances of `dt` are of `typedDt`. -/
-theorem typed_of_tcvIn (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
+theorem typed_of_tcvIn [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
     {dt : Id → List Ty → Bool} (hdt : ∀ s Us, dt s Us = true → typedDt (pCs P) (pSs P) dt s Us = true) :
     ∀ (n : Nat) (v : Value) (T : Ty), sizeOf v < n → typedIn (pCs P) (pSs P) dt T = true → erase T = T →
       TCV O P T v → ∀ E, O.has_type P (.Env [] E) v T = true
@@ -140,7 +140,7 @@ theorem typed_of_tcvIn (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Par
       obtain ⟨fns, cs, ss, is, fe, ft⟩ := P
       cases h with
       | base h => simp [baseV] at h
-      | @adt _ _ c t xs Fs hF h hta =>
+      | @adt _ _ c t xs Fs hF h _ hta =>
       subst hta
       unfold ctorTys at hF
       split at hF

@@ -8,7 +8,7 @@ import Inox.Joined.TypedTy
 
 Where the programs' functions are partial, or a type has no function values, Inox gives the values of type-checked closures (`TCV`) of
 a type of `typedTy` that type, in every environment (`typed_of_tcv`). They are admissible
-(`admissible_of_tcv`), whatever they capture, and the results of their applications are values of
+(`admitted_of_tcv`), whatever they capture, and the results of their applications are values of
 type-checked closures again, of the type of the result. The parameters of the function values may be
 of any types whose values the types tell: all but sets, bags and maps, whose types don't tell those
 that they are stored with. Where functions are total, a closure has a type only if its applications
@@ -48,7 +48,8 @@ theorem typedTy_elem {cs : List Constructor} {ss : List ADTSort} {T : Ty} (h : e
   cases T <;> simp_all [elemTy, typedTy]
 
 section
-variable {O : Oracle} {P : Program}
+set_option linter.unusedSectionVars false
+variable {O : Oracle} {P : Program} [KeepsAdmitted O P]
 
 theorem detC_types_of_tcvl (hTW : O.TypingWF P) {env : Env} : ∀ {Ts : List Ty} {xs : List Value},
     (∀ T ∈ Ts, ∀ x, TCV O P T x → O.DetC QEquiv.SQ (.has_type P env x T) true) →
@@ -74,8 +75,7 @@ theorem typed_of_tcv_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U :
     (hcg : O.congruent P (.ClosureV ps b e) = true) :
     O.DetC QEquiv.SQ (.has_type P (.Env [] E) (.ClosureV ps b e) (.FunctionType Ts U)) true := by
   have hE : erase (.FunctionType Ts U) = .FunctionType Ts U := by simp only [erase, hE1, hE2]
-  have hadm : admissible O P (.FunctionType Ts U) (.ClosureV ps b e) = true :=
-    admissible_of_tcv hO.toSoundRest (hE.symm ▸ h)
+  have hadm : admitted O P (.FunctionType Ts U) (.ClosureV ps b e) = true := admitted_of_tcv hE h
   have hpe := tcv_params hO.toSoundRest h
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
   have hmem : ∀ T ∈ Ts, tcvTy ss (tcvSorts cs ss)
@@ -84,8 +84,8 @@ theorem typed_of_tcv_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U :
   have hE' : erase_all (Intended.resolveA [] Ts) = Ts := by rw [QEquiv.resolveA_nil, hE1]
   have hV : ∀ vs, openAns O (.have_types _ (.Env [] E) vs Ts) = true →
       TCVL O (.Program fs cs ss is eqs ft) Ts vs := fun vs hv => by
-    have := tcvl_of_types hTW (tenv := []) (fun x _ T hm hs =>
-      tcv_of_typed hO hTW x [] T E (hmem T hm) (open_type hTW hs)) hv
+    have := tcvl_of_types (P := .Program fs cs ss is eqs ft) hTW (tenv := []) (fun x _ T hm hs =>
+      tcv_of_typed (A := .admitted O (.Program fs cs ss is eqs ft)) hO hTW x [] T E (hmem T hm) (open_type hTW hs)) hv
     rwa [hE'] at this
   have hres := fun vs (hv : TCVL O _ Ts vs) => resAll_tcv hO h hv
   have htd : O.DetC QEquiv.SQ (.function_has_type (.Program fs cs ss is eqs ft) (.Env [] E)
@@ -107,10 +107,10 @@ theorem typed_of_tcv_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U :
       erase_all (O.resolve_all [] Ts) := by
     rw [Inox.Bridge.resolve_all_empty hO, hpe, hE1]
   have henv : env_types (.Env [] E) = [] := rfl
-  have hadm' : admissible O (.Program fs cs ss is eqs ft) (O.resolve [] (.FunctionType Ts U))
+  have hadm' : admitted O (.Program fs cs ss is eqs ft) (O.resolve [] (.FunctionType Ts U))
       (.ClosureV ps b e) = true := by rw [Inox.Bridge.resolve_empty hO]; exact hadm
   exact hTW.step fun qa hqa => by
-    simp only [Oracle.rhsWith, hTW.admitted, henv, hadm', hps, hqa.2 _ _ htd,
+    simp only [Oracle.rhsWith, henv, hadm', hps, hqa.2 _ _ htd,
       hqa.2 _ _ hterm, hqa.2 _ _ (hTW.true_detC (.congruent _ (.ClosureV ps b e))
         (by simp [Question.IsExt]) hcg), decide_true,
       Bool.and_self]
@@ -220,7 +220,7 @@ end
 
 /-- The function values of a type whose erasure is of `typedTy` are of the erasure, as Inox types
 them, in every environment, where the functions of the input are partial. -/
-theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) {T : Ty} {x : Value} (hP : R.total = false)
     (hT : typedTy R.ctors R.sorts (erase T) = true) (h : FunPlain O R T x) (E : List Binding) :
     O.has_type R.program (.Env [] E) x (erase T) = true :=

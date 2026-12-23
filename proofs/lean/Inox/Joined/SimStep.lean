@@ -100,10 +100,11 @@ theorem sim_adt (W : Two O P S GT σ Γ tys vs vs') {c : Id} {tps : List Ty} {es
           (by rw [eqTy]; exact hce)
         cases this; rfl
       obtain ⟨Fs', hF', he⟩ := ctorTys_erase hF
+      rw [erase_all_erase_all] at hF'
       have hA : ∀ {t : List Ty}, VR O P S (.ADTV c t xs) (.ADTV c t ys) := .adt hx hyx
       have heq : sortEq (pSs P) s0 = true → EqEv P s0 _ Fs' := fun hs => (eqEv_erase he.symm).mp
         ⟨by simpa [hs] using hce, GT, W.gt, hq⟩
-      have hT := TCVA.adt (A := .none O) hF' (he ▸ hX) heq (construct_tags hO.rest W.tys tps)
+      have hT := TCVA.adt (A := .none O) hF' (he ▸ hX) heq ((construct_tags hO.rest W.tys tps).trans (erase_all_erase_all _))
       obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
       simp only [ctorSortP, pCs] at hs
       simp only [invOk, pSs] at hni
@@ -124,7 +125,7 @@ theorem sim_adt (W : Two O P S GT σ Γ tys vs vs') {c : Id} {tps : List Ty} {es
             simp only [Bool.and_eq_true] at hni
             have hTs := ebeqs_sound hni.2
             have hc := sim_call hO H W.gt hi tps tys (.cons (hA (t := erase_all (O.resolve_all tys tps))) .nil)
-              (by rw [hTs]; exact .cons (by rw [← erase_all_erase_all]; exact hT) .nil)
+              (by rw [hTs]; exact .cons (by rw [← erase_all_erase_all]; exact (by rw [erase_all_erase_all]; exact hT)) .nil)
               (fun tparams => tyAgree_bind W.tys tparams tps)
             follow hc with b b' N' hb hr' hg'
             have hf := hb.form
@@ -702,7 +703,7 @@ theorem simH_of (hO : EvalOk O P) : ∀ (k : Nat) (n : Int), n.toNat ≤ k → S
 /-- The term after a step has the values of the term before it up to closures whose bodies differ by
 steps, and, given `S`, it gets stuck where the term before does. -/
 theorem run_step {Γ : List (Id × Ty)} {Fs : List Fact} {e e' : Expr} (hx : XR O P S GT σ Γ Fs e e')
-    (hGT : GTOk P GT) (hσ : TyAgree σ tys) (hb : Bnd Γ vs) (hV : CtxV O P Γ vs)
+    (hGT : GTOk P GT) (hσ : TyAgree σ tys) (hb : Bnd Γ vs) (hV : CtxW O P Γ vs)
     (hP : PathH O P Fs (.Env tys vs)) {T : Ty} (ht : tcE (pCs P) (pSs P) GT σ Γ e' = some T) (n : Int) :
     Run O P S n tys vs vs e e' :=
   simH_of hO _ n (Nat.le_refl _) GT σ Γ tys vs vs ⟨hGT, hσ, hV, .refl vs⟩ e e' T ht (bnd_bound hb _)

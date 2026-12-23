@@ -95,7 +95,7 @@ theorem ofTys_of_tcvl {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {vs : List
 /-- The closure of a lambda that type checks, whose parameters and whose result are integers and
 Booleans, is of the type of its values as Inox types it, where its body is of the expressions that `tk`
 reads and what it captures is of the kinds `Γ`. -/
-theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {Ts : List Ty}
+theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) {Ts : List Ty}
     {U : Ty} {ps : List Param} {b : Expr} {e : Env}
     (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e)) {ks : List SK} {k : SK}
     (hTs : Ts.map skOf = ks.map some) (hU : skOf U = some k) {fk : GFK}

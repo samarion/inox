@@ -159,32 +159,33 @@ theorem tcva_of_noFn [∀ T v, Asked (A T v)] : ∀ (T : Ty) (v : Value), CmpTy 
 termination_by T v => (sizeOf v, sizeOf T)
 decreasing_by all_goals first | decreasing_tactic | (subst_vars; simp_wf; left; simp only [MapEntry.MapEntry.sizeOf_spec] at *; omega)
 
-theorem tcv_unref {T : Ty} {v : Value} (h : TCV O P (unrefTy T) v) : TCV O P T v := tcva_unref h
+theorem tcv_unref {T : Ty} {v : Value} (h : TCW O P (unrefTy T) v) : TCW O P T v := tcva_unref h
 
-/-- `tcva_of_valTy`, of `TCV`. -/
+/-- `tcva_of_valTy`, of `TCW`. -/
 theorem tcv_of_valTy (s : Nat) (T : Ty) (v : Value) (hs : sizeOf v < s) (hT : FoTy P T)
-    (h : valTy (pCs P) (pSs P) T v = true) : TCV O P T v := tcva_of_valTy s T v hs hT h
+    (h : valTy (pCs P) (pSs P) T v = true) : TCW O P T v := tcva_of_valTy s T v hs hT h
 
-/-- `tcva_of_noFn`, of `TCV`. -/
+/-- `tcva_of_noFn`, of `TCW`. -/
 theorem tcv_of_noFn (T : Ty) (v : Value) (hT : CmpTy (pCs P) (pSs P) T)
-    (h : valTy (pCs P) (pSs P) T v = true) (hc : contains_function v = false) : TCV O P T v :=
+    (h : valTy (pCs P) (pSs P) T v = true) (hc : contains_function v = false) : TCW O P T v :=
   tcva_of_noFn T v hT h hc
 
 theorem tcvl_of_trl : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
-    TRL Ws P Ts xs ys → TCVL O P Ts xs
+    TRL Ws P Ts xs ys → TCWL O P Ts xs
   | _, _, _, _, .nil => .nil
   | _, _, _, hT, .cons h t => .cons (tcva_of_valTy _ _ _ (Nat.lt_succ_self _) (hT _ (.head _))
       (tr_valTy h)) (tcvl_of_trl (fun U hU => hT U (.tail _ hU)) t)
 
-theorem tcv_closure {O : Oracle} {P : Program} {Ts : List Ty} {U : Ty} {v : Value}
-    (h : TCV O P (.FunctionType Ts U) v) : ∃ ps b e, v = .ClosureV ps b e := by
+theorem tcv_closure {A : Ask} {P : Program} {Ts : List Ty} {U : Ty} {v : Value}
+    (h : TCVA A P (.FunctionType Ts U) v) : ∃ ps b e, v = .ClosureV ps b e := by
   cases h with
   | base h => simp [baseV] at h
   | clo => exact ⟨_, _, _, rfl⟩
 
-/-- The parameters of a closure of `TCV` are of the types of the parameters of its type. -/
+/-- The parameters of a closure of `TCW` are of the types of the parameters of its type. -/
 theorem tcv_params {O : Oracle} (hO : O.SoundRest) {P : Program} {Ts : List Ty} {U : Ty}
-    {ps : List Param} {b : Expr} {e : Env} (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e)) :
+    {A : Ask}
+    {ps : List Param} {b : Expr} {e : Env} (h : TCVA A P (.FunctionType Ts U) (.ClosureV ps b e)) :
     erase_all (O.resolve_all (env_types e) (param_types ps)) = Ts := by
   cases h with
   | base h => simp [baseV] at h
@@ -197,9 +198,9 @@ theorem ctxV_both {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
     (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → lookup_var vs2 x ≠ .Stuck)
     (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck → lookup_var vs2 x = .Stuck)
     (h : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → lookup_var vs2 x = .Ok a' →
-      TCV O P (erase T) a ∧ TCV O P (erase T) a') :
-    (∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → TCV O P (erase T) a) ∧
-      ∀ x T a, ibVarTy Γ x = some T → lookup_var vs2 x = .Ok a → TCV O P (erase T) a := by
+      TCW O P (erase T) a ∧ TCW O P (erase T) a') :
+    (∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → TCW O P (erase T) a) ∧
+      ∀ x T a, ibVarTy Γ x = some T → lookup_var vs2 x = .Ok a → TCW O P (erase T) a := by
   refine ⟨fun x T a hx ha => ?_, fun x T a hx ha => ?_⟩
   · rcases Inox.Canon.lookup_cases vs2 x with ⟨a', h2⟩ | h2
     · exact (h x T a a' hx ha h2).1
@@ -208,13 +209,37 @@ theorem ctxV_both {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
     · exact (h x T a' a hx h1 ha).2
     · rw [hstk x T hx h1] at ha; cases ha
 
+/-- Function values related with a leaf relation of `askLeaf` that relates values of `TCVA A` are
+such values. -/
+theorem trq_fn_asks {rel : List Ty → Ty → Value → Value → Prop}
+    (hrel : ∀ {Ts U b c}, rel Ts U b c → TCVA A P (.FunctionType Ts U) b ∧ TCVA A P (.FunctionType Ts U) c) :
+    ∀ {l : Leaf} {T : Ty} {f g : Value}, TRq Ws P l T f g → l = some (askLeaf A P rel) →
+      ∀ {Ts : List Ty} {U : Ty}, T = .FunctionType Ts U → TCVA A P T f ∧ TCVA A P T g
+  | _, _, _, _, .comp h hL _ _, hl, _, _, _ => by
+    have h1 := trq_fn_asks hrel h hl rfl
+    cases hl
+    exact ⟨h1.1, (hrel hL).2⟩
+  | _, _, _, _, .sem (hs := hs) _ _ _, hl, _, _, _ => by cases hl; exact absurd trivial hs
+  | _, _, _, _, .fo .., hl, _, _, _ => by cases hl
+  | _, _, _, _, .clo (hsd := _) GT _ σ Γ _ _ _ _ _, hl, _, _, _ => by
+    have h := ((‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).out _ hl).2.2.2.1
+    subst hl
+    exact ⟨leafAsks_ask.1 h.1, leafAsks_ask.1 h.2⟩
+  | _, _, _, _, .base h, _, _, _, hT => by subst hT; simp [baseV] at h
+  | _, _, _, _, .perm hF _ _ _, _, _, _, hT => by subst hT; simp [foTy] at hF
+  | _, _, _, _, .tuple _, _, _, _, hT | _, _, _, _, .adt _ _ _ _, _, _, _, hT
+  | _, _, _, _, .prop (hsd := _) .., _, _, _, hT | _, _, _, _, .set _ _, _, _, _, hT
+  | _, _, _, _, .bag (hsd := _) _, _, _, _, hT | _, _, _, _, .map _ _ _, _, _, _, hT
+  | _, _, _, _, .refine _, _, _, _, hT | _, _, _, _, .mapS _ _ _ _, _, _, _, hT
+  | _, _, _, _, .setS _ _ _ _ _ _, _, _, _, hT => by cases hT
+
 mutual
 /-- Values related with a leaf relation that relates to values of type-checked closures are such
 values. -/
 theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
-      TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c) →
-    TCV O P T a ∧ TCV O P T b
+      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) →
+    TCW O P T a ∧ TCW O P T b
   | _, _, _, _, .base h, _ => ⟨.base h, .base h⟩
   | _, _, _, _, .tuple h, hL => ⟨.tuple (trlq_tcv h hL).1, .tuple (trlq_tcv h hL).2⟩
   | _, _, _, _, .adt hF h heq hta, hL =>
@@ -262,37 +287,37 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hL => by
     have hv := ctxV_both hdom hstk fun x T a a' h1 h2 h3 => trq_tcv (hval x T a a' h1 h2 h3) hL
     obtain ⟨L, h1, -⟩ := hL
-    have hs := ((‹SideC _ (CtxBound Γ _ (.Lambda _ _) ∧ CtxBound Γ _ (.Lambda _ _))›).out L h1).2
+    have hs := ((‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).out L h1).2.1
     exact ⟨.clo GT hGT σ Γ hb hs.1 hv.1 hag, .clo GT hGT σ Γ hb hs.2 hv.2 hag⟩
 
 theorem trlq_tcv : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
-      TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c) →
-    TCVL O P Ts xs ∧ TCVL O P Ts ys
+      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) →
+    TCWL O P Ts xs ∧ TCWL O P Ts ys
   | _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, .cons h t, hL =>
     ⟨.cons (trq_tcv h hL).1 (trlq_tcv t hL).1, .cons (trq_tcv h hL).2 (trlq_tcv t hL).2⟩
 
 theorem treq_tcv : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
-      TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c) →
-    TCVE O P T xs ∧ TCVE O P T ys
+      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) →
+    TCWE O P T xs ∧ TCWE O P T ys
   | _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, .cons h t, hL =>
     ⟨.cons (trq_tcv h hL).1 (treq_tcv t hL).1, .cons (trq_tcv h hL).2 (treq_tcv t hL).2⟩
 
 theorem trbq_tcv : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
-      TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c) →
-    TCVB O P T xs ∧ TCVB O P T ys
+      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) →
+    TCWB O P T xs ∧ TCWB O P T ys
   | _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, .cons h t, hL =>
     ⟨.cons (trq_tcv h hL).1 (trbq_tcv t hL).1, .cons (trq_tcv h hL).2 (trbq_tcv t hL).2⟩
 
 theorem trmq_tcv : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
-      TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c) →
-    TCVM O P K V xs ∧ TCVM O P K V ys
+      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) →
+    TCWM O P K V xs ∧ TCWM O P K V ys
   | _, _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, _, .cons h hv t, hL =>
     ⟨.cons (trq_tcv h hL).1 (trq_tcv hv hL).1 (trmq_tcv t hL).1,
@@ -301,8 +326,8 @@ theorem trmq_tcv : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P 
 theorem trcq_tcv : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
     FoTy P K → TRCq Ws P l K V d d' xs ys →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
-      TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c) →
-    TCVM O P K V xs ∧ TCVM O P K V ys
+      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) →
+    TCWM O P K V xs ∧ TCWM O P K V ys
   | _, _, _, _, _, _, _, _, .same h, hL => trmq_tcv h hL
   | _, _, _, _, _, _, _, hK, .left _ hk h, hL =>
     ⟨.cons (tcva_of_valTy _ _ _ (Nat.lt_succ_self _) hK hk) (trq_tcv h hL).1 .nil, .nil⟩

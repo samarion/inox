@@ -21,14 +21,14 @@ decides with the answers of `O'` and `value-checks` with those of `O`: values wi
 compare alike with both, equality is a congruence on them, and holds of none and a value with
 functions. -/
 class KeyLaws (O O' : Oracle) (P : Program) : Prop where
-  agree : ∀ {T : Ty} {n : Int} {x y : Value} {b : Bool}, TCAd O P T x → TCAd O P T y →
+  agree : ∀ {T : Ty} {n : Int} {x y : Value} {b : Bool}, TCV O P T x → TCV O P T y →
     contains_function x = false → contains_function y = false → O'.value_eq P n x y = .Ok b →
       ∃ m, O.value_eq P m x y = .Ok b
-  congr : ∀ {T : Ty} {n m : Int} {x y v : Value}, TCAd O P T x → TCAd O P T y → TCAd O P T v →
+  congr : ∀ {T : Ty} {n m : Int} {x y v : Value}, TCV O P T x → TCV O P T y → TCV O P T v →
     contains_function x = false → contains_function y = false → contains_function v = false →
       O.value_eq P n x v = .Ok true → O.value_eq P m y x = .Ok false →
         ∃ k, O.value_eq P k y v = .Ok false
-  fns : ∀ {T : Ty} {n : Int} {x v : Value}, TCAd O P T x → TCAd O P T v →
+  fns : ∀ {T : Ty} {n : Int} {x v : Value}, TCV O P T x → TCV O P T v →
     O'.value_eq P n x v = .Ok true → contains_function v = false → contains_function x = false
 
 section
@@ -85,9 +85,28 @@ theorem set_contains_of_none (hO : O.Sound) {v : Value} : ∀ {xs : List Value},
     obtain ⟨m, hm⟩ := set_contains_of_none hO fun y hy => h y (.tail _ hy)
     refine ⟨max n m, ?_⟩
     rw [hO.set_contains]
-    simp only [value_eq_mono_all hO (Int.le_max_left n m) x v _ hn]
+    simp only [(value_eq_mono_all hO (Int.le_max_left n m) x v).ok hn]
     simp only [Bool.false_eq_true, ↓reduceDIte]
-    exact le_set_contains' hO (value_eq_mono_all hO (Int.le_max_right n m)) _ hm
+    exact (le_set_contains' hO (value_eq_mono_all hO (Int.le_max_right n m))).ok hm
+
+theorem le_distinct_values (hO : O.Sound) {n m : Int}
+    (hve : ∀ a b, Le (O.value_eq P n a b) (O.value_eq P m a b)) : ∀ {xs : List Value},
+      Le (distinct_values O P n xs) (distinct_values O P m xs)
+  | [] => by simp only [distinct_values]; exact .inr rfl
+  | x :: xs => by
+    have ih := le_distinct_values hO hve (xs := xs)
+    rw [distinct_values, distinct_values]
+    split
+    · exact ih
+    · rcases le_set_contains' (P := P) (xs := without_functions xs) (v := x) hO hve with h | h
+      · rw [h]; exact .inl rfl
+      · rw [h]
+        split
+        · split
+          · exact .inr rfl
+          · exact ih
+        · exact .inr rfl
+        · exact .inr rfl
 
 /-- The values `xs` are distinct, with some fuel. -/
 def Dist (O : Oracle) (P : Program) (xs : List Value) : Prop := ∃ n, distinct_values O P n xs = .Ok true
@@ -104,7 +123,7 @@ theorem dist_cons (hO : O.Sound) {x : Value} {xs : List Value} : Dist O P (x :: 
     rw [distinct_values] at h
     split at h
     · rename_i hx
-      exact ⟨fun h' => by rw [hx] at h'; cases h', n, h⟩
+      exact ⟨fun h' => absurd h' (by simp [hx]), n, h⟩
     · split at h
       · split at h
         · cases h
@@ -124,49 +143,56 @@ theorem dist_cons (hO : O.Sound) {x : Value} {xs : List Value} : Dist O P (x :: 
         h1 (by simpa using hx) y hy hf
       refine ⟨max m n, ?_⟩
       rw [distinct_values, dite_eq_right hx]
-      simp only [le_set_contains' hO (value_eq_mono_all hO (Int.le_max_left m n)) _ hm,
+      simp only [(le_set_contains' hO (value_eq_mono_all hO (Int.le_max_left m n))).ok hm,
         Bool.false_eq_true, ↓reduceDIte]
-      exact le_distinct_values hO (value_eq_mono_all hO (Int.le_max_right m n)) _ h2
+      exact (le_distinct_values hO (value_eq_mono_all hO (Int.le_max_right m n))).ok h2
 
 theorem dist_sublist (hO : O.Sound) {xs ys : List Value} (hs : xs.Sublist ys) :
     Dist O P ys → Dist O P xs := by
   induction hs with
   | slnil => exact id
   | cons _ _ ih => exact fun h => ih ((dist_cons hO).mp h).2
-  | cons_cons _ hs ih => exact fun h =>
-      have ⟨h1, h2⟩ := (dist_cons hO).mp h
-      (dist_cons hO).mpr ⟨fun hx y hy => h1 hx y (hs.subset hy), ih h2⟩
+  | cons_cons _ hs ih =>
+    intro h
+    obtain ⟨h1, h2⟩ := (dist_cons hO).mp h
+    exact (dist_cons hO).mpr ⟨fun hx y hy => h1 hx y (hs.subset hy), ih h2⟩
 
 variable {O' : Oracle}
 
 /-- What removing the entry of a key leaves: the other entries, of which none is equal to it. -/
-theorem dist_replace (hO : O.Sound) [KeyLaws O O' P] {T : Ty} {n : Int} {v : Value} (hv : TCAd O P T v) :
-    ∀ {xs ys : List Value}, (∀ x ∈ xs, TCAd O P T x) → Dist O P xs →
+theorem dist_replace (hO : O.Sound) [KeyLaws O O' P] {T : Ty} {n : Int} {v : Value} (hv : TCV O P T v) :
+    ∀ {xs ys : List Value}, (∀ x ∈ xs, TCV O P T x) → Dist O P xs →
       ((∃ l x r, xs = l ++ x :: r ∧ ys = l ++ r ∧ (∀ y ∈ l, O'.value_eq P n y v = .Ok false) ∧
         O'.value_eq P n x v = .Ok true) ∨ ys = xs ∧ ∀ y ∈ xs, O'.value_eq P n y v = .Ok false) →
       Dist O P (v :: ys)
-  | xs, ys, hx, hd, .inr ⟨rfl, h⟩ => (dist_cons hO).mpr ⟨fun hf y hy hyf =>
+  | _, _, hx, hd, .inr ⟨rfl, h⟩ => (dist_cons hO).mpr ⟨fun hf y hy hyf =>
       KeyLaws.agree (O' := O') (hx y hy) hv hyf hf (h y hy), hd⟩
-  | _, _, hx, hd, .inl ⟨[], x, r, rfl, rfl, _, h⟩ => by
-    obtain ⟨h1, h2⟩ := (dist_cons hO).mp hd
-    refine (dist_cons hO).mpr ⟨fun hf y hy hyf => ?_, h2⟩
-    have hTx := hx x (.head _)
-    have hxf := KeyLaws.fns (O := O) hTx hv h hf
-    obtain ⟨m, hm⟩ := h1 hxf y hy hyf
-    obtain ⟨k, hk⟩ := KeyLaws.agree (O' := O') hTx hv hxf hf h
-    exact KeyLaws.congr (O' := O') hTx (hx y (.tail _ hy)) hv hxf hyf hf hk hm
-  | _, _, hx, hd, .inl ⟨z :: l, x, r, rfl, rfl, hl, h⟩ => by
-    obtain ⟨h1, h2⟩ := (dist_cons hO).mp hd
-    have ih := dist_replace hO hv (xs := l ++ x :: r) (ys := l ++ r) (fun y hy => hx y (.tail _ hy)) h2
-      (.inl ⟨l, x, r, rfl, rfl, fun y hy => hl y (.tail _ hy), h⟩)
-    obtain ⟨h3, h4⟩ := (dist_cons hO).mp ih
-    refine (dist_cons hO).mpr ⟨fun hf y hy hyf => ?_, (dist_cons hO).mpr ⟨fun hz y hy => h1 hz y ?_, h4⟩⟩
-    · rcases List.mem_cons.mp hy with rfl | hy
-      · exact KeyLaws.agree (O' := O') (hx y (.head _)) hv hyf hf (hl y (.head _))
-      · exact h3 hf y hy hyf
-    · rcases List.mem_append.mp hy with hy | hy
-      · exact List.mem_append_left _ hy
-      · exact List.mem_append_right _ (.tail _ hy)
+  | xs, ys, hx, hd, .inl h => by
+    obtain ⟨l, x, r, rfl, rfl, hl, h⟩ := h
+    cases l with
+    | nil =>
+      simp only [List.nil_append] at hx hd ⊢
+      obtain ⟨h1, h2⟩ := (dist_cons hO).mp hd
+      refine (dist_cons hO).mpr ⟨fun hf y hy hyf => ?_, h2⟩
+      have hTx := hx x (.head _)
+      have hxf := KeyLaws.fns (O := O) hTx hv h hf
+      obtain ⟨m, hm⟩ := h1 hxf y hy hyf
+      obtain ⟨k, hk⟩ := KeyLaws.agree (O' := O') hTx hv hxf hf h
+      exact KeyLaws.congr (O' := O') hTx (hx y (.tail _ hy)) hv hxf hyf hf hk hm
+    | cons z l =>
+      simp only [List.cons_append] at hx hd ⊢
+      obtain ⟨h1, h2⟩ := (dist_cons hO).mp hd
+      have ih := dist_replace hO hv (xs := l ++ x :: r) (ys := l ++ r) (fun y hy => hx y (.tail _ hy)) h2
+        (.inl ⟨l, x, r, rfl, rfl, fun y hy => hl y (.tail _ hy), h⟩)
+      obtain ⟨h3, h4⟩ := (dist_cons hO).mp ih
+      refine (dist_cons hO).mpr ⟨fun hf y hy hyf => ?_, (dist_cons hO).mpr ⟨fun hz y hy => h1 hz y ?_, h4⟩⟩
+      · rcases List.mem_cons.mp hy with rfl | hy
+        · exact KeyLaws.agree (O' := O') (hx y (.head _)) hv hyf hf (hl y (.head _))
+        · exact h3 hf y hy hyf
+      · rcases List.mem_append.mp hy with hy | hy
+        · exact List.mem_append_left _ hy
+        · exact List.mem_append_right _ (.tail _ hy)
+termination_by xs => xs.length
 
 theorem set_filter_sublist {n : Int} {ws : List Value} {keep : Bool} : ∀ {xs ys : List Value},
     set_filter O P n xs ws keep = .Ok ys → ys.Sublist xs

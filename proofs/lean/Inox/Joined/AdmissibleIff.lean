@@ -7,8 +7,8 @@ import Inox.QEquiv
 # Admitted closures are the type-checked closures
 
 The closures that `semantics.md` admits at a type of functions (`admitted`) are exactly those of
-`TCAd` at the erased type (`admitted_iff_tcv`), if the oracle admits each closure that type checks:
-`tcad_of_admissible` is one direction, and `TCAd` asks for the other of each closure, at any depth.
+`TCV` at the erased type (`admitted_iff_tcv`), if the oracle admits each closure that type checks:
+`tcad_of_admissible` is one direction, and `TCV` asks for the other of each closure, at any depth.
 
 So are the values that it admits at any type (`admissible_iff_tcad`).
 
@@ -24,7 +24,7 @@ variable {O : Oracle} {P : Program}
 
 /-- A closure that is a value of type-checked closures is one that the semantics admits. -/
 theorem admitted_of_tcv {T : Ty} {Ts : List Ty} {U : Ty} {f : Value} (hT : erase T = .FunctionType Ts U)
-    (h : TCAd O P (.FunctionType Ts U) f) : admitted O P T f = true := by
+    (h : TCV O P (.FunctionType Ts U) f) : admitted O P T f = true := by
   rw [admitted_erase (u := .FunctionType Ts U) (by rw [← hT, erase_erase])]
   cases h with
   | base h => simp [baseV] at h
@@ -32,18 +32,24 @@ theorem admitted_of_tcv {T : Ty} {Ts : List Ty} {U : Ty} {f : Value} (hT : erase
 
 /-- A closure that is a value of type-checked closures is admissible. -/
 theorem admissible_of_tcv {T : Ty} {Ts : List Ty} {U : Ty} {f : Value}
-    (hT : erase T = .FunctionType Ts U) (h : TCAd O P (.FunctionType Ts U) f) :
+    (hT : erase T = .FunctionType Ts U) (h : TCV O P (.FunctionType Ts U) f) :
     admissible O P (O.lambdas P) T f = true :=
   admissible_of_admitted (admitted_of_tcv hT h)
 
-/-- The closures that `semantics.md` admits at a type of functions are those of `TCAd` at the erased
+/-- The closures that `semantics.md` admits at a type of functions are those of `TCV` at the erased
 type. -/
 theorem admitted_iff_tcv (hO : O.SoundRest) (hAd : AskChecked (.admitted O P) O P)
     (hE : AskEv (.admitted O P)) {T : Ty} {Ts : List Ty} {U : Ty}
     (hT : erase T = .FunctionType Ts U) {f : Value} :
-    admitted O P T f = true ↔ TCAd O P (.FunctionType Ts U) f :=
+    admitted O P T f = true ↔ TCV O P (.FunctionType Ts U) f :=
   ⟨fun h => hT ▸ tcad_of_admissible hO hAd hE (admissible_of_admitted h),
     admitted_of_tcv hT⟩
+
+/-- What an admitted closure captures is admitted, if the oracle admits each closure that type
+checks. -/
+theorem admitsCaptured (hO : O.SoundRest) (hAd : AskChecked (.admitted O P) O P)
+    (hE : AskEv (.admitted O P)) : AdmitsCaptured (.admitted O P) O P :=
+  ⟨fun _ _ _ h => tcad_of_admissible hO hAd hE (admissible_of_admitted h), fun _ _ _ _ _ => trivial⟩
 
 /-- An admitted closure, applied with any answers to values of type-checked closures, has such
 values as results. -/
@@ -52,7 +58,7 @@ theorem apply_with_admitted [EvalAdmits (.admitted O P) P] (hO : O.Sound) (hAd :
     [CollsOk (.admitted O P) (O.withAnswers qa) P] {Ts : List Ty} {U : Ty} {f : Value}
     (hf : admitted O P (.FunctionType Ts U) f = true) {xs : List Value}
     (hx : TCVLA (.admitted O P) P (erase_all Ts) xs) {n : Int} {r : Value}
-    (hr : apply_with O qa P true n f xs = .Ok r) : TCAd O P (erase U) r :=
+    (hr : apply_with O qa P true n f xs = .Ok r) : TCV O P (erase U) r :=
   apply_with_tcv hO qa ((admitted_iff_tcv hO.toSoundRest hAd hE (by simp only [erase])).mp hf) hx hr
 
 /-! ## Values of every type -/
@@ -370,8 +376,8 @@ theorem distinct_checks {xs ws : List Value} (h : ∃ n, distinct_values O P n x
 
 set_option linter.unusedSectionVars false in
 mutual
-/-- A value of `TCAd` at an erased type is equivalent to one that `semantics.md` checks at this type. -/
-theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCAd O P T v → erase T = T →
+/-- A value of `TCV` at an erased type is equivalent to one that `semantics.md` checks at this type. -/
+theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCV O P T v → erase T = T →
     ∃ gt, GoodInsts P gt ∧ ChecksEv O P gt T v
   | T, v, .base h, _ => ⟨[], goodInsts_nil, v, Inox.Equivalent.eqv_refl v, by
       rw [← base_value_eq] at h
@@ -520,8 +526,8 @@ theorem checks_of_tcvm : ∀ {K V : Ty} {xs : List MapEntry}, TCVMA (.admitted O
 end
 
 open Classical in
-/-- A value of `TCAd` at the erased `T` is admissible at `T`. -/
-theorem admissible_of_tcad {T : Ty} {v : Value} (h : TCAd O P (erase T) v) :
+/-- A value of `TCV` at the erased `T` is admissible at `T`. -/
+theorem admissible_of_tcad {T : Ty} {v : Value} (h : TCV O P (erase T) v) :
     admissible O P (O.lambdas P) T v = true := by
   obtain ⟨gt, hg, w, h1, h2⟩ := checks_of_tcv hR h (erase_erase T)
   unfold admissible
@@ -529,7 +535,7 @@ theorem admissible_of_tcad {T : Ty} {v : Value} (h : TCAd O P (erase T) v) :
 
 open Classical in
 /-- A closure of a body without type bindings that `pure-expr` accepts is admissible at the type that
-its body has, if it captures values of `TCAd` at declared types. -/
+its body has, if it captures values of `TCV` at declared types. -/
 theorem admissible_of_clo (hO : O.SoundRest) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {vs : List Binding}
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
@@ -559,10 +565,10 @@ theorem admissible_of_clo (hO : O.SoundRest) {GT : List (Id × List Ty × List T
   rw [Bool.and_eq_true, Bool.and_eq_true]
   exact ⟨h1, hg, by simpa only [erase, erase_erase, erase_all_erase_all] using h2⟩
 
-/-- The values that `semantics.md` admits at `T` are those of `TCAd` at the erased `T`. -/
+/-- The values that `semantics.md` admits at `T` are those of `TCV` at the erased `T`. -/
 theorem admissible_iff_tcad (hO : O.SoundRest) (hAd : AskChecked (.admitted O P) O P)
     (hE : AskEv (.admitted O P)) {T : Ty} {v : Value} :
-    admissible O P (O.lambdas P) T v = true ↔ TCAd O P (erase T) v :=
+    admissible O P (O.lambdas P) T v = true ↔ TCV O P (erase T) v :=
   ⟨tcad_of_admissible hO hAd hE, admissible_of_tcad hR⟩
 
 end
