@@ -22,8 +22,9 @@ open Inox.Semantics
 
 /-- Whether the functions of the program are partial. -/
 def partFns : Program → Bool
-  | .Program _ _ _ _ _ .PartialFunctions => true
-  | _ => false
+  | .Program _ _ _ _ _ ft => match ft with
+    | .PartialFunctions => true
+    | _ => false
 
 theorem partFns_iff {P : Program} : partFns P = true ↔ Inox.Typing.PartialFns P := by
   obtain ⟨_, _, _, _, _, ft⟩ := P
