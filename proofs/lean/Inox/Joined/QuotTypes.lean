@@ -450,12 +450,11 @@ theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : 
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hA : HasQuotients R.program → R.QuotientsOk O)
     (hR : R.hasFns = true → O.Respects) {vs : List Value} (hSol : InputSolution O R vs)
     (hI : ∀ v ∈ vs, R.Congruent O v) {Own : Value → Ty → Prop}
-    (hOwnS : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O) → ∀ x y k v v' A, x ∈ R.vars.map Prod.fst →
-      L.ctx R x = some (.Variable y, k) → (y, .SetType A) ∈ queryVars r →
-      setElTy R r L A = true → Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es (R.Answers O)) k v →
+    (hOwnS : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O) → ∀ x y k v v' T0 p w A, x ∈ R.vars.map Prod.fst →
+      L.ctx R x = some (.Variable y, k) → SetPart r y v' T0 p w A → Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es (R.Answers O)) k v →
       VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v v'
         (linkCT O (linkCd O R.program) R L) →
-      HasV (dataOf r) v' (.SetType A) → ∀ B xs, v' = .SetV B xs → ∀ u ∈ xs, Own u A)
+      ∀ B xs, w = .SetV B xs → ∀ u ∈ xs, Own u A)
     (hdflt : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O) → ∀ A,
       FragTy (dataOf r) A → setElTy R r L A = true → ∃ v,
       O.has_type (linkProgram R r L) (.Env [] []) v A = true ∧ HasV (dataOf r) v A ∧ Own v A) :

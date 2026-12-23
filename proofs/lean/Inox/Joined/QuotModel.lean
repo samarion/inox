@@ -314,12 +314,11 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
       (∀ E, O.has_type R.program (.Env [] E) v (erase (L.dTy R g)) = true) →
         CodeTy O R L g v → FnVal E O R L F g v)
     {Own : Value → Ty → Prop}
-    (hOwnS : QuotBase E O R r L Q es F → ∀ x y k v v' A, x ∈ R.vars.map Prod.fst →
-      L.ctx R x = some (.Variable y, k) → (y, .SetType A) ∈ queryVars r →
-      setElTy R r L A = true → Has (L.sig R).kinds (linkVals E O R L es F) k v →
+    (hOwnS : QuotBase E O R r L Q es F → ∀ x y k v v' T0 p w A, x ∈ R.vars.map Prod.fst →
+      L.ctx R x = some (.Variable y, k) → SetPart r y v' T0 p w A → Has (L.sig R).kinds (linkVals E O R L es F) k v →
       VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k v v'
         (linkCT O (linkCd O R.program) R L) →
-      HasV (dataOf r) v' (.SetType A) → ∀ B xs, v' = .SetV B xs → ∀ u ∈ xs, Own u A)
+      ∀ B xs, w = .SetV B xs → ∀ u ∈ xs, Own u A)
     (hdflt : QuotBase E O R r L Q es F → ∀ A, FragTy (dataOf r) A →
       setElTy R r L A = true → ∃ v,
       O.has_type (linkProgram R r L) (.Env [] []) v A = true ∧ HasV (dataOf r) v A ∧ Own v A) :

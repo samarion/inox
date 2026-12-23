@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Certify.BuiltClauses
+import Inox.Joined.SetUnfold
 
 /-!
 # The clauses of the quotients inside of the variables of a query
@@ -24,17 +25,7 @@ of a solution of the query where the fields of the values of the variables are t
 namespace Inox.Certify
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
-
-/-- The value `w`, of the type `U`, is the value `v` of the type `T`, or a field of it or a component of a
-tuple in it, at any depth. -/
-inductive PartOf (D : List Data) (v : Value) (T : Ty) : Value → Ty → Prop
-  | self : PartOf D v T v T
-  | field {c : Id} {us : List Value} {d : Data} {i j : Nat} {fs : List (Id × Ty)} {w : Value} {f : Id × Ty}
-      (h : PartOf D v T (.ADTV c [] us) (.ADTType d.name [])) (hc : findCtor D c = some (d, i, fs))
-      (hw : us[j]? = some w) (hf : fs[j]? = some f) : PartOf D v T w f.2
-  | comp {us : List Value} {Ts : List Ty} {j : Nat} {w : Value} {U : Ty}
-      (h : PartOf D v T (.TupleV us) (.TupleType Ts)) (hw : us[j]? = some w) (hU : Ts[j]? = some U) :
-      PartOf D v T w U
+open Inox.Joined (PartOf)
 
 /-- The type of the term `t`, one of the variables `ys` or a field or component of one, with the tests of the
 constructors that its selections are of. -/
