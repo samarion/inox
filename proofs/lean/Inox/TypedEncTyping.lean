@@ -25,18 +25,44 @@ namespace Inox.Encoded
 
 open Inox.Semantics Inox.Bags
 
-/-- A substitution doesn't read refinements. -/
+theorem subst_params_types (s : List Param) : ∀ ps : List Param,
+    subst_params s ps = subst_types s (param_types ps)
+  | [] => by simp [subst_params, param_types, subst_types]
+  | .Param _ t :: ps => by simp [subst_params, param_types, subst_types, subst_params_types s ps]
+
+theorem erase_all_append_types : ∀ (ts us : List Ty),
+    erase_all (append_types ts us) = append_types (erase_all ts) (erase_all us)
+  | [], _ => rfl
+  | t :: ts, us => by
+    show erase t :: erase_all (append_types ts us) = erase t :: _
+    rw [erase_all_append_types ts us]
+
+theorem subst_types_append_types (s : List Param) : ∀ ts us : List Ty,
+    subst_types s (append_types ts us) = append_types (subst_types s ts) (subst_types s us)
+  | [], _ => by simp [append_types, subst_types]
+  | t :: ts, us => by simp [append_types, subst_types, subst_types_append_types s ts us]
+
+/-- A substitution, up to erasure, doesn't read refinements. -/
 theorem subst_of_refines (s : List Param) {T A : Ty} (h : Refines T A) :
-    subst_type s A = subst_type s T := by
+    erase (subst_type s A) = erase (subst_type s T) := by
   induction h with
   | refl => rfl
   | refine _ ih => simp only [subst_type]; exact ih
   | tupleCons _ _ ih1 ih2 =>
-    simp only [subst_type, subst_types, Ty.TupleType.injEq] at ih2 ⊢; rw [ih1, ih2]
-  | bag _ ih => simp only [subst_type, ih]
-  | set _ ih => simp only [subst_type, ih]
-  | map _ _ ih1 ih2 => simp only [subst_type, ih1, ih2]
-  | adt _ ih => simp only [subst_type, Ty.TupleType.injEq] at ih ⊢; rw [ih]
+    simp only [subst_type, subst_types, erase, erase_all, Ty.TupleType.injEq] at ih2 ⊢; rw [ih1, ih2]
+  | bag _ ih => simp only [subst_type, erase, ih]
+  | set _ ih => simp only [subst_type, erase, ih]
+  | map _ _ ih1 ih2 => simp only [subst_type, erase, ih1, ih2]
+  | adt _ ih => simp only [subst_type, erase, Ty.TupleType.injEq] at ih ⊢; rw [ih]
+  | fn _ _ ih1 ih2 => simp only [subst_type, erase, Ty.TupleType.injEq] at ih1 ⊢; rw [ih1, ih2]
+  | pi _ _ ih1 ih2 =>
+    simp only [subst_type, erase, Ty.TupleType.injEq] at ih1 ⊢
+    rw [subst_params_types, ← ih1, ih2]
+  | sigma _ ih =>
+    simp only [subst_type, erase, Ty.TupleType.injEq] at ih ⊢
+    rw [subst_params_types, ← ih, subst_types_append_types, erase_all_append_types,
+      erase_all_append_types]
+    simp [subst_types, erase_all]
 
 theorem encTy_scalar (N : Names) {t : Ty} (h : scalar_type t = true) : encTy N t = t := by
   cases t <;> simp_all [scalar_type, encTy]
@@ -771,6 +797,14 @@ macro "lit" : tactic => `(tactic| (
   simp only [enc]; rw [type_of]; rfl))
 
 set_option hygiene false in
+/-- A literal that the typing checks. -/
+macro "litc" : tactic => `(tactic| (
+  simp only [type_of] at hT
+  split at hT
+  · rename_i hh; cases hT; refine ⟨rfl, rfl, ?_⟩; simp only [enc]; rw [type_of]; simp only [hh, dite_true]; rfl
+  · cases hT))
+
+set_option hygiene false in
 /-- An operation on bit-vectors that keeps or changes their width. -/
 macro "bv1" a:ident : tactic => `(tactic| (
   simp only [type_of] at hT
@@ -979,11 +1013,11 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
   | IntegerLiteral v => lit
   | BooleanLiteral v => lit
   | UnitLiteral => lit
-  | CharLiteral v => lit
-  | FPLiteral a b d => lit
-  | BVLiteral a b d => lit
+  | CharLiteral v => litc
+  | FPLiteral a b d => litc
+  | BVLiteral a b d => litc
   | FractionLiteral a b => lit
-  | StringLiteral a => lit
+  | StringLiteral a => litc
   | RoundNearestTiesToEven => lit
   | RoundNearestTiesToAway => lit
   | RoundTowardPositive => lit
@@ -1513,7 +1547,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     | none => simp [anyE, gapE, hK] at hg
     | some f =>
     simp only [anyE, gapE, hK, Option.isNone_some, Bool.false_or] at hg
-    simp only [enc, hK] at hag ⊢
+    simp only [enc, hK] at hag hU ⊢
     simp only [type_of] at hT
     cases hm : type_of (.Program fs cs ss is' eqv ft) gt sub ctx m with
     | none => simp [hm] at hT
@@ -1632,7 +1666,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
       | some u =>
         simp only [hb] at hT
         split at hT
-        · cases hT; rename_i h; subst h
+        · cases hT; rename_i h; obtain ⟨h, -⟩ := h; subst h
           obtain ⟨g1, g2, ea⟩ := iht a ha
           obtain ⟨-, -, eb⟩ := iht b hb
           simp only [erase, Ty.BagType.injEq] at g1
@@ -1656,17 +1690,28 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
         cases t <;> simp only [hb, reduceCtorEq] at hT
         rename_i t
         split at hT
-        · cases hT; rename_i h; subst h
-          obtain ⟨-, -, ea⟩ := iht a ha
-          obtain ⟨g1, g2, eb⟩ := iht b hb
+        · cases hT; rename_i h; obtain ⟨h, -⟩ := h; subst h
+          obtain ⟨ga, -, ea⟩ := iht a ha
+          obtain ⟨x0, hx0⟩ : ∃ x0, K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) = x0 :=
+            ⟨_, rfl⟩
+          have fx0 := hF.fresh _ _ hx0
+          obtain ⟨g1, g2, eb⟩ := IH b (by simp at hs; omega) ctx _ (.Param x0 (encTy N u) :: ctx') hb
+            (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
+            (by simp only [anyE, litNoEq, Bool.or_eq_false_iff, Bool.false_or] at hq; simp [hq])
+            hctx (fun z hz => by
+              have hne : z ≠ x0 := fun h => by rw [h] at hz; simp_all
+              simp only [ctx_type, hne, dite_false]
+              exact hag z (by simp [enc, occurs_free, occurs_free_exprs, treeOf, hz, hx0, hne]))
+            (fun A hA => hU A (by simp [enc, tysE, tysL, argTys, treeOf, hA]))
           simp only [erase, Ty.BagType.injEq] at g1
           simp only [bagsEq, Bool.and_eq_true] at g2
           have hTA := hF.treeAt hP hS hW g1 g2.1 (hF.opElem g1 g2.1)
             (U_of hU (hF.opElem g1 g2.1) (by simp [enc, bagElemTy, hb, tysE, tysL, argTys]))
           refine ⟨rfl, rfl, ?_⟩
-          simp only [enc, bagElemTy, hb]
+          simp only [enc, bagElemTy, hb, hx0]
           simp only [encTy] at eb ⊢
-          exact hTA.getT (hTA.tree eb) ea
+          rw [type_of]; simp only [ea]
+          exact hTA.getT (hTA.tree eb) (var_typed (by simp [ctx_type]) (by rw [erase_enc, ga]))
         · cases hT
   | FiniteBag es base =>
     simp only [type_of] at hT
@@ -1704,7 +1749,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
             (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) = true →
             ctx_type ctx' x = ctx_type (encParams N ctx) x := fun x hx => hag x (fv_snocs_mono _ _ hx)
         simp only [type_of_pairs, Bool.and_eq_true] at hp
-        obtain ⟨⟨hpe1, hpm1⟩, hrest⟩ := hp
+        obtain ⟨-, ⟨hpe1, hpm1⟩, hrest⟩ := hp
         simp only [anyPairs, Bool.or_eq_false_iff] at hpq hg0
         simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec, Expr.FiniteBag.sizeOf_spec] at hs
         obtain ⟨-, -, ee⟩ := IH e (by omega) ctx _ ctx' (is_type_inv hpe1) hg0.1.1.1 hpq.1.1 hctx

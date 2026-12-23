@@ -122,68 +122,6 @@ theorem lookup_encVars (f : Value → Value) {x : Id} {v : Value} :
     · simp only [hxy, ↓reduceDIte, Result.Ok.injEq] at h ⊢; rw [h]
     · simp only [hxy, ↓reduceDIte] at h ⊢; exact lookup_encVars f h
 
-/-- The context of the variables that a value captures has the types of their values. -/
-theorem captured_ctx_type {O : Oracle} {P : Program} {gt : List Instance} {e : Expr} :
-    ∀ {seen : List Id} {bs : List Binding} {ctx : List Param},
-    captured_ctx O P gt e seen bs = some ctx → ∀ x t, ctx_type ctx x = some t →
-      mem_id x seen = false ∧ occurs_free x e = true ∧
-      ∃ v, lookup_var bs x = .Ok v ∧ value_type O P gt v = some t
-  | seen, [], ctx, h, x, t, ht => by
-    simp only [captured_ctx, Option.some.injEq] at h; subst h; simp [ctx_type] at ht
-  | seen, .Binding y w :: rest, ctx, h, x, t, ht => by
-    simp only [captured_ctx] at h
-    split at h
-    · rename_i hc
-      cases hw : value_type O P gt w with
-      | none => simp [hw] at h
-      | some u =>
-        cases hr : captured_ctx O P gt e (y :: seen) rest with
-        | none => simp [hw, hr] at h
-        | some ctx' =>
-          simp only [hw, hr, Option.some.injEq] at h; subst h
-          simp only [ctx_type] at ht
-          by_cases hxy : x = y
-          · subst hxy
-            simp only [↓reduceDIte, Option.some.injEq] at ht; subst ht
-            refine ⟨Bool.eq_false_iff.2 hc.2, hc.1, w, by simp [lookup_var], hw⟩
-          · simp only [hxy, ↓reduceDIte] at ht
-            obtain ⟨hs, ho, v, hv, hvt⟩ := captured_ctx_type hr x t ht
-            simp only [mem_id, Bool.or_eq_false_iff, decide_eq_false_iff_not] at hs
-            exact ⟨hs.2, ho, v, by simp [lookup_var, hxy, hv], hvt⟩
-    · obtain ⟨hs, ho, v, hv, hvt⟩ := captured_ctx_type h x t ht
-      simp only [mem_id, Bool.or_eq_false_iff, decide_eq_false_iff_not] at hs
-      exact ⟨hs.2, ho, v, by simp [lookup_var, hs.1, hv], hvt⟩
-
-/-- A closure of the input that has a type relates, at the kind of the type, to the closure of
-the encoded program with what the encoder makes of its function, in the context of the types of
-the values that it captures, given related type bindings and values `f v` of the captured
-variables that relate to `v` at the kinds of their types. -/
-theorem closure_value_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop}
-    {ps : List Param} {b : Expr} {tys tys' : List TypeBinding} {vars : List Binding}
-    (hF : Fit N S Te K cs ss gt (env_subst O tys)) {ctx : List Param}
-    {T : Ty} (hc : captured_ctx O (.Program fs cs ss is' eqv ft) gt (.Lambda ps b) [] vars = some ctx)
-    (hv : value_type O (.Program fs cs ss is' eqv ft) gt (.ClosureV ps b (.Env tys vars)) = some T)
-    (hg : gapFree N K (.Lambda ps b) = true)
-    (hbo : bagsOk K (.Program fs cs ss is' eqv ft) gt (env_subst O tys) ctx (.Lambda ps b) = true)
-    (hTy : TysAt O N Te T0 tys tys')
-    (hArg : S.cmpArgs (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))) = true →
-      ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
-        (.tuple (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))))) (f : Value → Value)
-    (hf : ∀ x v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v →
-      value_type O (.Program fs cs ss is' eqv ft) gt v = some t →
-      Rel O P N R E T0 Ko S (kindOf K t) v (f v)) :
-    Rel O P N R E T0 Ko S (kindOf K T) (.ClosureV ps b (.Env tys vars))
-      (.ClosureV (encParams N ps)
-        (enc N K (.Program fs cs ss is' eqv ft) gt (env_subst O tys) (bodyCtx (env_subst O tys) ctx ps) b)
-        (.Env tys' (encVars f vars))) := by
-  have hT : type_of (.Program fs cs ss is' eqv ft) gt (env_subst O tys) ctx (.Lambda ps b) = some T := by
-    simp only [value_type, hc] at hv
-    simpa only [type_of] using hv
-  refine closure_rel hF hT hg hbo hTy hArg fun x t hx ht => ?_
-  obtain ⟨-, -, v, hl, hvt⟩ := captured_ctx_type hc x t ht
-  exact ⟨v, f v, hl, lookup_encVars f hl, hf x v t hx hl hvt⟩
-
 end Main
 
 end Inox.Encoded

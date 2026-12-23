@@ -316,7 +316,9 @@ noncomputable def enc (ctx : List Param) : Expr → Expr
       [.IntegerLiteral 0, treeOf N (enc ctx b),
         .ADT N.elem [encTy N (bagElemTy K P gt sub ctx b)] [enc ctx e, .IntegerLiteral 1]]]
   | .MultiplicityInBag e b =>
-    .FunctionInvocation N.get [encTy N (bagElemTy K P gt sub ctx b)] [treeOf N (enc ctx b), enc ctx e]
+    .Let (K.fresh (enc ctx b)) (enc ctx e)
+      (.FunctionInvocation N.get [encTy N (bagElemTy K P gt sub ctx b)]
+        [treeOf N (enc ctx b), .Variable (K.fresh (enc ctx b))])
   | .BagUnion a b =>
     .ADT N.wrap [encTy N (bagElemTy K P gt sub ctx a)] [.ADT N.node [encTy N (bagElemTy K P gt sub ctx a)]
       [.IntegerLiteral 0, treeOf N (enc ctx a), treeOf N (enc ctx b)]]
