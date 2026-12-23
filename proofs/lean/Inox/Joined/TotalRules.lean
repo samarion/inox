@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TotalCalls
+import Inox.Joined.FreeCalls
 import Inox.Rules.StepCalls
 import Inox.Reached.CondAlls
 
@@ -11,7 +11,8 @@ assumptions hold (`defCalls`). Where the functions of the input are total, the a
 function values at arguments of the types of their parameters also have values (`totalApps`), and
 with them the calls of the functions of the query that only forward to an uninterpreted function.
 The intended model answers the calls of the typing symbols, and the codes of the uninterpreted
-functions are its constants (`modelCalls`). `totalK` starts with these and alternates the other two,
+functions are its constants (`modelCalls`). The functions that no equation defines have the bodies that
+the link gives them (`freeCalls`). `totalK` starts with these and alternates the others,
 for the calls that the script and the bodies of the functions name, their assumptions included
 (`totalCands`), and `defClauses` has the equations of the calls of functions that it finds, under
 their guards.
@@ -94,12 +95,12 @@ def modelCalls (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (C : List
     (valArgs V.vals (s.params.map Prod.snd) (smtArgs c)).map fun A => (guardOf A, c)
 
 /-- The terms `C`, and the calls that `keep` accepts of the bodies of the functions that they call,
-`n` times over, where `es` and `D` are the equations and the datatypes of the query. -/
-def bodyCands (es : List Equation) (D : List Data) (keep : SmtTerm → Bool) :
+`n` times over, where `src` gives the calls of the body of the function that a term calls. -/
+def bodyCands (src : SmtTerm → List SmtTerm) (keep : SmtTerm → Bool) :
     Nat → List SmtTerm → List SmtTerm
   | 0, C => C
-  | n + 1, C => bodyCands es D keep n
-    (C ++ C.flatMap fun c => (srcCalls es D c).filter keep).eraseDups
+  | n + 1, C => bodyCands src keep n
+    (C ++ C.flatMap fun c => (src c).filter keep).eraseDups
 
 /-- The terms of `ks` of the sorts of the parameters `ps`, or some constants of `cs` where `ks` has
 none, as for a parameter that the quantifier doesn't use. -/
@@ -130,21 +131,27 @@ def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let D := dataOf r
   let S := sigsR r
   let es := funEqs r
-  let keep := fun c => appCallIn R L D S c || (defEqIn es D c).isSome || (symOf D S L c).isSome
+  let fs := freeFns R r L
+  let keep := fun c => appCallIn R L D S c || (defEqIn es D c).isSome || (symOf D S L c).isSome ||
+    (freeOf fs D c).isSome
   let C := ((clauseCalls r keep).map Prod.snd).eraseDups
-  bodyCands es D keep 2 (C ++ instCalls r keep C).eraseDups
+  bodyCands (fun c => srcCalls es D c ++ freeSrc fs D S c) keep 2 (C ++ instCalls r keep C).eraseDups
 
 /-- The calls among `C` that have values, given that those of `J` and `K` have
 some, after `K`: the applications of function values under total functions, and the calls of the
-functions whose bodies have values with them, `n` times over. -/
-def totalIter (R : InputRead) (r : TermSteps) (L : Link) (Ca Cd : List SmtTerm)
+functions whose bodies have values with them, also of those of `fs`, which no equation defines, `n`
+times over. -/
+def totalIter (R : InputRead) (r : TermSteps) (L : Link) (fs : List (Sig × Expr))
+    (Ca Cd Cf : List SmtTerm)
     (J : List (SmtTerm × SmtTerm)) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, K => K
   | n + 1, K =>
     let K1 := K ++ (totalApps R r L Ca (J ++ K)).filter fun q => !(J ++ K).contains q
-    let B := (defCalls r (linkVals R r L (J ++ K1)) (J ++ K1) Cd).filter fun q => !(J ++ K1).contains q
-    if B.isEmpty then K1 else totalIter R r L Ca Cd J n (K1 ++ B)
+    let V := linkVals R r L (J ++ K1)
+    let B := (defCalls r V (J ++ K1) Cd ++ freeCalls fs (dataOf r) (sigsR r) V (J ++ K1) Cf).filter
+      fun q => !(J ++ K1).contains q
+    if B.isEmpty then K1 else totalIter R r L fs Ca Cd Cf J n (K1 ++ B)
 
 /-- The calls that have values where their guards hold, other than those of `J`: `totalApps` adds
 applications of function values only under total functions. -/
@@ -154,7 +161,9 @@ def totalK (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtT
   let D := dataOf r
   let S := sigsR r
   let es := funEqs r
-  totalIter R r L (C.filter (appCallIn R L D S)) (C.filter fun c => (defEqIn es D c).isSome) J 3
+  let fs := freeFns R r L
+  totalIter R r L fs (C.filter (appCallIn R L D S)) (C.filter fun c => (defEqIn es D c).isSome)
+    (C.filter fun c => (freeOf fs D c).isSome) J 3
     (modelCalls R r L (linkVals R r L J) C)
 
 /-- The equations of the calls of functions of `K`, under their guards, where the calls of `J` have
@@ -216,11 +225,12 @@ theorem viaClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {B 
     · cases hc
 
 theorem totalIter_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (Ca Cd : List SmtTerm) (J : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (K : _),
-    totalIter { R with interps := is } r L Ca Cd J n K = totalIter R r L Ca Cd J n K
+    (fs : List (Sig × Expr)) (Ca Cd Cf : List SmtTerm) (J : List (SmtTerm × SmtTerm)) :
+    ∀ (n : Nat) (K : _),
+    totalIter { R with interps := is } r L fs Ca Cd Cf J n K = totalIter R r L fs Ca Cd Cf J n K
   | 0, _ => rfl
   | n + 1, K => by
-    simp only [totalIter, totalApps_interps, linkVals_interps, totalIter_interps R is r L Ca Cd J n]
+    simp only [totalIter, totalApps_interps, linkVals_interps, totalIter_interps R is r L fs Ca Cd Cf J n]
 
 theorem totalK_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) :
@@ -332,6 +342,7 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
       (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hE : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
+    (hFr : FreeOk G (linkProgram R r L) (freeFns R r L))
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
@@ -356,10 +367,10 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M K →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (K.filter p) :=
     fun p h q hq => h q (List.mem_filter.mp hq).1
-  have hiter : ∀ (Ca Cd : List SmtTerm) (n : Nat) (K : List (SmtTerm × SmtTerm)),
+  have hiter : ∀ (Ca Cd Cf : List SmtTerm) (n : Nat) (K : List (SmtTerm × SmtTerm)),
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ K) →
-        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalIter R r L Ca Cd J n K) := by
-    intro Ca Cd n
+        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalIter R r L (freeFns R r L) Ca Cd Cf J n K) := by
+    intro Ca Cd Cf n
     induction n with
     | zero => exact fun _ h => h
     | succ n ih =>
@@ -373,8 +384,10 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
       · exact hA
       refine ih _ ?_
       rw [← List.append_assoc]
-      exact inv_append hA (hf _ (inv_defCalls hO hty hFo hS hP hE hsat.1 hM.1 (hVals _ hA) hA Cd))
-  exact hiter _ _ _ _ (inv_append hJ (inv_modelCalls (hVals _ hJ) hG hL _))
+      exact inv_append hA (hf _ (inv_append
+        (inv_defCalls hO hty hFo hS hP hE hsat.1 hM.1 (hVals _ hA) hA Cd)
+        (inv_freeCalls hO hty hFo hS hP hFr hsat.1 hM.1 (hVals _ hA) hA Cf)))
+  exact hiter _ _ _ _ _ (inv_append hJ (inv_modelCalls (hVals _ hJ) hG hL _))
 
 end Sound
 
