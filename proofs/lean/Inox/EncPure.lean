@@ -4,7 +4,8 @@ import Inox.TypedEncoder
 # The encoder keeps bodies pure
 
 What the encoder makes of an expression that `pure-expr` accepts is accepted by `pure-expr`: the
-encoder introduces only datatypes, bindings, conditionals and calls (`pure_enc`).
+encoder introduces only datatypes, bindings, conditionals and calls (`pure_enc`). Also the erasure of
+types substituted by no type parameters (`erase_subst_nil`).
 -/
 
 namespace Inox.Encoded
@@ -197,5 +198,30 @@ theorem pure_encPairs : ∀ (es : List ExprPair) (ctx : List Param),
 end
 
 end Enc
+
+/-! ## Substitutions without type parameters -/
+
+mutual
+theorem erase_subst_nil : ∀ t : Ty, erase (subst_type [] t) = erase t
+  | .TypeParameter x => by simp [subst_type, ctx_type]
+  | .BagType t => by simp only [subst_type, erase, erase_subst_nil t]
+  | .TupleType ts => by simp only [subst_type, erase, erase_substs_nil ts]
+  | .SetType t => by simp only [subst_type, erase, erase_subst_nil t]
+  | .MapType k v => by simp only [subst_type, erase, erase_subst_nil k, erase_subst_nil v]
+  | .FunctionType ts t => by simp only [subst_type, erase, erase_substs_nil ts, erase_subst_nil t]
+  | .ADTType _ ts => by simp only [subst_type, erase, erase_substs_nil ts]
+  | .RefinementType _ t _ => by simp only [subst_type, erase, erase_subst_nil t]
+  | .PiType ps t => by simp only [subst_type, erase, erase_substp_nil ps, erase_subst_nil t]
+  | .SigmaType ps t => by
+    simp only [subst_type, erase, erase_all_append, erase_substp_nil ps, erase_all, erase_subst_nil t]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .PropType => by simp [subst_type]
+theorem erase_substs_nil : ∀ ts : List Ty, erase_all (subst_types [] ts) = erase_all ts
+  | [] => rfl
+  | t :: ts => by simp only [subst_types, erase_all, erase_subst_nil t, erase_substs_nil ts]
+theorem erase_substp_nil : ∀ ps : List Param, erase_all (subst_params [] ps) = erase_params ps
+  | [] => rfl
+  | .Param _ t :: ps => by simp only [subst_params, erase_all, erase_params, erase_subst_nil t, erase_substp_nil ps]
+end
 
 end Inox.Encoded
