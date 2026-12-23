@@ -146,13 +146,13 @@ end Build
 
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the
 query: those of `Inox.TypedTerms.buildClauses`, and those of the refinements whose predicates have a value by `boolT`. -/
-def typsX (R : InputRead) (r : TermSteps) (L : Link) (ks : List SmtTerm) : List SmtTerm :=
+def typsX [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ks : List SmtTerm) : List SmtTerm :=
   let c := linkBuild R r L
   altsClauses c (buildStepU c (boolT R) (buildU c (boolT R) 12)) ks
 
 /-- The clauses of `typsX` hold in the models that agree with the evaluation, where the graph
 interprets the typing symbols by `typingGS`. -/
-theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+theorem typsX_hold [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L] (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
@@ -177,7 +177,7 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
       (hM.1 1) 12).2 hG (fun _ h => fnCodes_none h)
     (fun _ _ _ _ _ => mng_ty) (hM.1 1) ks
 
-theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+theorem typsX_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     typsX { R with interps := is } r L = typsX R r L := by
   funext ks
   have hk : boolT { R with interps := is } = boolT R := boolT_interps R is
