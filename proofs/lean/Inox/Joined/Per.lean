@@ -374,9 +374,9 @@ theorem per_apply_clo {GT : List (Id × List Ty × List Ty × Ty)} {Q : List (Id
   split at hr
   · rename_i bs hbs
     obtain ⟨bs', hbs', hE'⟩ := tenv_bind (Ts := lamTys σ ps) hE
-      (by rw [erase_all_erase_all]; exact (trlq_iff_per hTs _ _).2 hxy) hbs
+      (by rw [lamTys, erase_all_erase_all]; exact (trlq_iff_per hTs _ _).2 hxy) hbs
     have hlen : (param_ids ps).length = (lamTys σ ps).length := by
-      simp [erase_all_len, Inox.Typing.param_ids_length', Inox.QEquiv.param_types_length]
+      simp [lamTys, erase_all_len, Inox.Typing.param_ids_length', Inox.QEquiv.param_types_length]
     obtain ⟨N, r', hrr, hN⟩ := hB _ σ _ _ _ _ _ _ hU hE' hag
       ⟨.bind hlen hbs fun x hx hxb => b1 x (by simp [occurs_free, hx, hxb]),
         .bind hlen hbs' fun x hx hxb => b2 x (by simp [occurs_free, hx, hxb])⟩ hQ r hr
