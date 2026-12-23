@@ -368,7 +368,6 @@ theorem distinct_checks {xs ws : List Value} (h : ∃ n, distinct_values O P n x
   let ⟨n, hn⟩ := distinct_ev hR h hw
   decide_eq_true ⟨n, decide_eq_true hn⟩
 
-set_option warn.sorry false in
 set_option linter.unusedSectionVars false in
 mutual
 /-- A value of `TCAd` at an erased type is equivalent to one that `semantics.md` checks at this type. -/
@@ -412,10 +411,7 @@ theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCAd O P T v → erase T = T �
     have hF : field_types cs ss s tps c = some Fs := (field_types_eq cs ss s tps c).trans hF
     unfold value_checks
     simp only [pCs, pSs] at hq1 hq2
-    -- until `value-checks` erases the fields
-    have hq0 : eq_types ss (eq_sorts cs ss true) true Fs =
-      eq_types ss (eq_sorts cs ss true) true (erase_all Fs) := sorry
-    simp only [hF, h2, he, hq1, hq0, hq2, decide_true, Bool.and_true]
+    simp only [hF, h2, he, hq1, hq2, decide_true, Bool.and_true]
   | _, _, .prop Γ hfv hbd hval, _ => by
     obtain ⟨gt, hg, hk⟩ := goodInsts_all (P := P) (Q := fun gt (x : Id) => ∀ T a, ibVarTy Γ x = some T →
         lookup_var _ x = .Ok a → ChecksEv O P gt (erase T) a)

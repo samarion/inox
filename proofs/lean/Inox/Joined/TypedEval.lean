@@ -1014,7 +1014,7 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
               have heq : sortEq (pSs P) s0 = true → EqEv P s0 _ Fs' := fun hs => by
                 have hce := hc.2
                 simp only [Bool.or_eq_true, Bool.not_eq_true'] at hce
-                exact (eqEv_erase he.symm).mp ⟨eqTys_erase (hce.resolve_left (by simp [hs])), GT, hGT, hc.1.1.2⟩
+                exact (eqEv_erase he.symm).mp ⟨hce.resolve_left (by simp [hs]), GT, hGT, hc.1.1.2⟩
               rw [construct_tags hO hag tps, erase_all_erase_all]
               rw [erase_all_erase_all] at hF'
               exact .adt (hA := ⟨CollsOk.adt O hF' (he ▸ hx) heq⟩) hF' (he ▸ hx) heq rfl

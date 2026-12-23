@@ -298,7 +298,6 @@ theorem value_checks_fn_erase {O : Oracle} {P : Program} {gt : List Instance} {L
   rw [erase_erase, erase_all_erase_all]
 
 set_option linter.unusedTactic false in
-set_option warn.sorry false in
 open Classical in
 /-- A value that the semantics checks at `t`, with instances whose bodies type check, is a value of
 `TCV` at `t`, which has no refinements. -/
@@ -359,7 +358,7 @@ theorem tcva_of_checks {A : Ask} {O : Oracle} (hO : O.SoundRest) {P : Program} {
           rw [sort_has_equality_eq, eq_sorts_eq, eq_types_eq, Bool.or_eq_true] at hety
           rcases hety with h' | h'
           · simp [show sortEq ss s = true from hs] at h'
-          · exact sorry
+          · exact h'
         · cases h
       | PropType =>
         dsimp only at h

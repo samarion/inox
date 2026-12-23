@@ -1958,7 +1958,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
                         EqEv (.Program fs cs ss is eqs x) s'
                           (erase_all (erase_all (tps.map (esubst fun x => σ.lookup x)))) Fs := fun hse => by
                       rw [erase_all_erase_all]
-                      refine ⟨eqTys_erase (hce.resolve_left (by simp [hse])), GT, hGT, heqOk⟩
+                      refine ⟨hce.resolve_left (by simp [hse]), GT, hGT, heqOk⟩
                     dsimp only at hv
                     split at hv
                     · rename_i srt hsrt
