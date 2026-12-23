@@ -185,9 +185,11 @@ theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSte
     · exact markRound_fields R L n _
 
 /-- `r` with its functions that never get stuck marked: those that its equations define, and those
-that the link lowers from the input. -/
+that the link lowers from the input. The bodies of the functions read the calls of its predicates as
+propositions. -/
 def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
-  let equations := r.equations.map fun e => { e with safe := true }
+  let props := ((sigsOf r.equations).filter (·.prop)).map (·.name)
+  let equations := r.equations.map fun e => { e with safe := true, props }
   let safe := (freeSigs r).map (·.name)
   markRound R L (equations.length + safe.length + 1) { r with equations, safe }
 
@@ -305,7 +307,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
 /-- The arms of the terms `r` that Logos reads from the certificate: those of each reading of the
 input linked with the query, and that of its bags. -/
 def termsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Option String :=
-  if !(r.trusted.isEmpty && sourceCheck r) then none else
+  if !r.trusted.isEmpty then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
     readingsWhy certificate checked r (opReadings certificate (inputReadings R0 sigsAt plain)) <|>

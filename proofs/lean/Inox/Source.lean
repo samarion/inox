@@ -2570,7 +2570,8 @@ def bodyOf (e : Equation) : Expr :=
   | .eq _ rhs =>
     backG e.tuples
       { apps := e.fns.apps.map fun p => idOf p.1
-        vars := (fnVars e.tuples e.fns).map fun p => (idOf p.1, p.2) }
+        vars := (fnVars e.tuples e.fns).map fun p => (idOf p.1, p.2)
+        props := e.props }
       ((globalsOf e).map Prod.fst) rhs
   | _ => .Error
 
@@ -2591,7 +2592,8 @@ def refsOf (e : Equation) : List (Id × Expr) :=
   e.refs.map fun (y, t) => (idOf y,
     backG e.tuples
       { apps := e.fns.apps.map fun p => idOf p.1
-        vars := (fnVars e.tuples e.fns).map fun p => (idOf p.1, p.2) }
+        vars := (fnVars e.tuples e.fns).map fun p => (idOf p.1, p.2)
+        props := e.props }
       ((globalsOf e).map Prod.fst) (__eo_to_smt t))
 
 /-- The function that the equation `e` defines: its body, with the checks of its result. -/

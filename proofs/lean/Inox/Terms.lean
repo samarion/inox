@@ -1220,6 +1220,9 @@ structure Equation where
   /-- whether the calls of the function never get stuck (`Inox.Bridge.safeB` of its body, which
   the checker checks) -/
   safe : Bool := false
+  /-- the functions of the equations that are predicates, whose calls the body reads as propositions:
+  a hint that nothing relies on -/
+  props : List String := []
 
 /-- The arguments of a call, if it is one. -/
 def callArgs : Term → Option (List Term)
