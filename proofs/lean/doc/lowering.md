@@ -435,6 +435,14 @@ these steps follow from. The quotients inside of the fields of a variable, at an
 classes too (`quotClasses_parts`, `Certify/PartLink.lean`), and `partX` (`Certify/PartClauses.lean`) gives the
 clauses of the terms that select them, under the tests of the constructors that they are fields of.
 
+The representation of a quotient may hold values of other quotients. Not every construction of such a
+quotient has a class then, but those of representations whose quotient parts are their own classes do
+(`nestClasses_ok`, `Certify/NestLink.lean`): such a value is what one of the input is lowered to (`up_own`,
+`Joined/NestFacts.lean`). `ownTm` finds the terms with such values, and `nestX`
+(`Certify/NestClauses.lean`) gives the clauses of the classes of constructions of them, and those of the
+fields of these classes, which are their own classes too (`nestClasses_parts`). A kind of maps of quotients in
+a representation is left out (`nestKind`).
+
 The sort of a representation may have an invariant with Boolean results that assumes nothing (`invsFlat`,
 `Joined/InvFlat.lean`), as the values of the input then have their types whatever the solver assumes. The query
 states it of the parts of its variables, and it holds of these as they are what values of the input are lowered
@@ -451,10 +459,18 @@ different. They take the lambdas that capture no variables and that the query na
 which `lams_of_checked` derives from the laws of the quotients in `Joined/QuotLamsOk.lean`), and reject other
 lambdas next to quotients. The certificates of these are refused too:
 
-- those that unfold a function whose results are sets, maps or function values, and that the query defines
+- those that unfold a function whose results are function values, and that the query defines
   by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
 - those with an invariant on the sort of a quotient itself, or that construct values of a quotient, or have sets of
-  values of one, whose representations have an invariant.
+  values of one, whose representations have an invariant,
+- those with quotients in sets, maps or bags that a representation holds of datatypes with them, or of
+  maps of them,
+- those with bags of quotients: the input has to be the one with the bags encoded, which is related to
+  the input only for the elements that Inox compares by their parts,
+- those that simplify the comparison of a value of a quotient with itself, which is true by the assumption
+  of the solver and not by the semantics (`reflCheck`),
+- those whose constraints tell the members of a class apart, as in `(= (rep (upair p)) p)`: the assumption
+  of the solver is false of these.
 
 Inox gives no certificates for variables that are maps of quotients, whose typing it can't state to cvc5, nor
 for merges of maps with quotients as keys.

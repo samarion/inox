@@ -109,11 +109,11 @@ def mergesApart (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) : Bool :=
   L.mg.all fun m => mergeFree R r L Q m.h && mergeFree R r L Q m.c && !Q.ans.contains m.g
 
 /-- The graph may answer the calls of the function of the equation `e`: it is marked so, its results are
-scalars or of a kind whose equality is kept, in a plain type, and it is neither a predicate nor marked safe and checks no
+scalars or of a kind whose equality is kept, in a type that SMT compares, and it is neither a predicate nor marked safe and checks no
 refinements of its results. -/
 def ansEqOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Equation) : Bool :=
   e.answered && !(sigOf e).prop && !(sigOf e).safe && e.refs.isEmpty &&
-  plainQField (plainDatas (dataOf r)) (sigOf e).ret &&
+  eqTyCheck (dataOf r) (sigOf e).ret &&
   L.φ.all fun (h, g) => g != (sigOf e).name || match (L.sig R).funs (L.fn h) (L.θs.lookup h) with
     | some (_, _, k) => repKind es.contains k && keysIn (L.sig R).eqSorts k || k.eqB .prim
     | none => true

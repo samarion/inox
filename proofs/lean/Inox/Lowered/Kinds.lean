@@ -3817,7 +3817,10 @@ def findVar (x : Id) : Nat → Expr → Expr → Option Expr
     | .FunctionInvocation _ _ es, .FunctionInvocation _ _ es' => all es es'
     | .Application f es, .FunctionInvocation _ _ es' | .Application f es, .UninterpretedCall _ _ es' =>
       all (f :: es) es'
-    | .UninterpretedCall _ _ es, .FunctionInvocation _ _ es' => all es es'
+    | .UninterpretedCall _ _ es, .FunctionInvocation _ _ es' =>
+      if es'.length = es.length + 1 then all es es'.tail else all es es'
+    | .UninterpretedCall _ _ es, .UninterpretedCall _ _ es' => all es es'
+    | .Application f es, .Application f' es' => all (f :: es) (f' :: es')
     | .ADT _ _ es, .ADT _ _ es' => all es es'
     | .IsConstructor a _, .IsConstructor a' _ => findVar x n a a'
     | .ADTSelector a _, .ADTSelector a' _ => findVar x n a a'
@@ -4383,13 +4386,15 @@ def strictB (ni : Id → List Ty → Bool) : Nat → (Id → Option (Expr × LK)
     | .Not b | .UMinus b | .ADTSelector b _ | .IsConstructor b _ | .TupleSelect b _
     | .Implies b _ | .Let _ b _ => strictB ni n Γ a b
     | .Plus b c | .Minus b c | .Times b c | .Division b c | .Remainder b c | .Modulo b c
-    | .LessThan b c | .GreaterThan b c | .LessEquals b c | .GreaterEquals b c | .Equals b c =>
+    | .LessThan b c | .GreaterThan b c | .LessEquals b c | .GreaterEquals b c | .Equals b c
+    | .SetAdd b c | .ElementOfSet b c | .SubsetOf b c | .SetUnion b c | .SetIntersection b c
+    | .SetDifference b c | .MapApply b c =>
       strictB ni n Γ a b || ((totalB 1000 Γ b .any || nofB ni 1000 b) && strictB ni n Γ a c)
     | .Assume p b => strictB ni n Γ a p || (totalB 1000 Γ p .bool && strictB ni n Γ a b)
     | .IfExpr c b d =>
       strictB ni n Γ a c || (totalB 1000 Γ c .bool && strictB ni n Γ a b && strictB ni n Γ a d)
     | .And (b :: _) | .Or (b :: _) => strictB ni n Γ a b
-    | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es => strictL ni n Γ a es
+    | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es | .FiniteSet es _ => strictL ni n Γ a es
     | .Application f es => strictL ni n Γ a (f :: es)
     | _ => false
 
@@ -4401,6 +4406,14 @@ def strictL (ni : Id → List Ty → Bool) : Nat → (Id → Option (Expr × LK)
     strictB ni n Γ a e || ((totalB 1000 Γ e .any || nofB ni 1000 e) && strictL ni n Γ a es)
 
 end
+
+/-- `strictB`, also of an expression that isn't an operand of `e`, a construction by constructors of `ni`:
+it can't get stuck (`totalB`) but in the arguments that `e` always evaluates. -/
+def dropB (ni : Id → List Ty → Bool) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
+  | 0, _, _, _ => false
+  | n + 1, Γ, a, e => strictB ni 1000 Γ a e || match a with
+    | .ADT c tps es => ni c tps && es.all fun x => totalB 1000 Γ x .any || dropB ni n Γ x e
+    | _ => false
 
 /-- The values of the lets of `ds` can't get stuck (`TotalK`) where the variables of `Γ` have values
 of their kinds and those of the lets before each have any values. -/

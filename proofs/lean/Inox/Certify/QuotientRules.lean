@@ -123,7 +123,7 @@ equalities that they give two results of a call, and what the clauses say of the
 steps between calls with given results (`eqClauses`), also where the bodies of the functions of these
 calls have branches (`caseClauses`), or where the tests of items hold (`testedCases`). -/
 def callsX (r : TermSteps) (J : List (SmtTerm × SmtTerm)) (X : OfCalls SmtTerm) : List SmtTerm :=
-  let C := defClauses r J (leastGuards J)
+  let C := defClauses r J
   let Y := X J ++ C
   let U := unitsOf Y 4
   let T := stepSubterms r
@@ -165,13 +165,12 @@ def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (
     let J := callVals r V
     let X := callsX r J X
     let c := Inox.Rules.coverITX r Rf typed X
-    let fo := noFunSigsCheck (dataOf r) (sigsR r)
     let rc := Inox.Rules.ruleCtx r X
     let ids := eqIdsOf r
     let te := queryTe R r L J
     let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) noLams.run te.vals
     coverAll r true (X ++ silentX r) (c.covers r) ||
-      coverAll r true (X ++ silentX r) fun t => coveredITExtWith c rc fo ids r Rf typed noLams Jl t te
+      coverAll r true (X ++ silentX r) fun t => coveredITExtWith c rc ids r Rf typed noLams Jl t te
 
 @[csimp] theorem queryRulesCheck_eq_once : @queryRulesCheck = @queryRulesCheckOnce := by
   funext _ R r L X V
@@ -310,7 +309,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
     have h := hin
     simp only [Inox.Rules.intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at h
     exact h.1
-  refine with_solutionQ_model hO hty hsrc L hplain hG hU
+  refine with_solutionQ_model hO hty hsrc L (predsCheck_of_plain hplain _) hG hU
     (fun env s _ h => by simp [hgs] at h) hS
     fun {bs} hbs hS_sig hP hEnv hbase hE hEB halls hqs M hA hsat => ?_
   have htot := fun x A hx => Inox.Bridge.bind_lookup_val _ _ _ hbs x A hx
@@ -351,13 +350,13 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
       ∀ c ∈ callsX r (callVals r V) X0, __smtx_model_eval M c = SmtValue.Boolean true := by
     intro M hM hsat c hc
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
-    have hY : ∀ c ∈ X0 (callVals r V) ++ defClauses r (callVals r V) (leastGuards (callVals r V)),
+    have hY : ∀ c ∈ X0 (callVals r V) ++ defClauses r (callVals r V),
         __smtx_model_eval M c = SmtValue.Boolean true := fun c hc =>
       (List.mem_append.mp hc).elim ((hX hbs hS_sig hP M hM hsat hctx _ (hJ M hM hsat)).1 c)
-        (defClauses_hold hO hty hS_sig hP hctx (hJ M hM hsat) _ c)
+        (defClauses_hold hO hty hS_sig hP hctx (hJ M hM hsat) c)
     exact (List.mem_append.mp hc).elim (hY c) fun hc => (List.mem_append.mp hc).elim
       (joinUnits_true (unitsOf_true hY 4) c) fun hc => (List.mem_append.mp hc).elim
-        (eqClauses_true (unitsOf_true hY 4) hY c)
+        (eqClauses_true hty hsat.1 (unitsOf_true hY 4) hY c)
         fun hc => (List.mem_append.mp hc).elim
           (caseClauses_true hty hsat.1 (eval_normSel hctx hty) (unitsOf_true hY 4) hY
             (fun u hu => hY u (List.mem_append_right _ hu)) c)

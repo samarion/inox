@@ -88,82 +88,11 @@ def kindClass (R : InputRead) (L : Link) : Nat → LK → ValClass
     | _ => .adt
   | _, k => .ofKind k
 
-/-- The expression of the input that the expression `e` of the query may be the lowering of: its
-variables are those that the link matches with those of `e`, and the functions that it calls are
-those that the link lowers to the functions that `e` calls, at the type arguments of the instance,
-where `pre` and `ctx` are those of the link and `fns` gives the function of the input and the type
-arguments (`Link.callOf`), `cs` the constructor and `flds` the field (`Link.ctorOf`, `Link.fieldOf`). The literals of bit-vectors are signed if `sg` holds: the query has the bits
-only. It is only a candidate, which `capExprB` checks. -/
-def unlink (sg : Bool) (pre : Id → Option Id) (ctx : Id → Option (Expr × LK))
-    (fns cs : Id → Option (Id × List Ty)) (flds : Id → Option Id) : Nat → Expr → Expr
-  | 0, e => e
-  | n + 1, e =>
-    let re := unlink sg pre ctx fns cs flds n
-    let var (y : Id) : Expr := .Variable ((pre y).getD y)
-    match e with
-    | .Variable y => var y
-    | .BVUnsignedToSigned (.Variable y) => match (pre y).bind ctx with
-      | some (.BVUnsignedToSigned _, _) | some (_, .sbv _) => var y
-      | _ => .BVUnsignedToSigned (var y)
-    | .Tuple es => .Tuple (es.map re)
-    | .TupleSelect a i => .TupleSelect (re a) i
-    | .Plus a b => .Plus (re a) (re b)
-    | .Minus a b => .Minus (re a) (re b)
-    | .Times a b => .Times (re a) (re b)
-    | .UMinus a => .UMinus (re a)
-    | .LessThan a b => .LessThan (re a) (re b)
-    | .GreaterThan a b => .GreaterThan (re a) (re b)
-    | .LessEquals a b => .LessEquals (re a) (re b)
-    | .GreaterEquals a b => .GreaterEquals (re a) (re b)
-    | .Equals a b => .Equals (re a) (re b)
-    | .Not a => .Not (re a)
-    | .And es => .And (es.map re)
-    | .Or es => .Or (es.map re)
-    | .IfExpr c a b => .IfExpr (re c) (re a) (re b)
-    | .BVLiteral s w x => .BVLiteral (s || sg) w x
-    | .StringConcat a b => .StringConcat (re a) (re b)
-    | .StringLength a => .StringLength (re a)
-    | .SubString a b c => .SubString (re a) (re b) (re c)
-    | .SetAdd s a => .SetAdd (re s) (re a)
-    | .FiniteSet es T => .FiniteSet (es.map re) T
-    | .ElementOfSet a s => .ElementOfSet (re a) (re s)
-    | .SubsetOf a b => .SubsetOf (re a) (re b)
-    | .SetUnion a b => .SetUnion (re a) (re b)
-    | .SetIntersection a b => .SetIntersection (re a) (re b)
-    | .SetDifference a b => .SetDifference (re a) (re b)
-    | .FiniteMap [] d A B => .FiniteMap [] (re d) A B
-    | .MapApply m k => .MapApply (re m) (re k)
-    | .MapUpdated m k v => .MapUpdated (re m) (re k) (re v)
-    | .FunctionInvocation g _ es =>
-      match fns g with
-      | some (f, θ) => .FunctionInvocation f θ (es.map re)
-      | none => e
-    | .ADT c _ es => match cs c with
-      | some (c0, θ) => .ADT c0 θ (es.map re)
-      | none => e
-    | .IsConstructor a c => .IsConstructor (re a) (((cs c).map Prod.fst).getD c)
-    | .ADTSelector a f => .ADTSelector (re a) ((flds f).getD f)
-    | e => e
-
-/-- The function of the input that is lowered to the function `g` of the query, with the type
-arguments of its instance. -/
-def _root_.Inox.Joined.Link.callOf (L : Link) (g : Id) : Option (Id × List Ty) :=
-  (L.φ.find? (·.2 == g)).map fun (h, _) => (L.fn h, (L.θs.lookup h).getD [])
-
-/-- The constructor of the input that is lowered to the constructor `c` of the query, with the type
-arguments of its instance. -/
-def _root_.Inox.Joined.Link.ctorOf (R : InputRead) (L : Link) (c : Id) : Option (Id × List Ty) :=
-  (L.κ.find? (·.2 == c)).map fun ((c0, i), _) => (c0, L.instTargs R i)
-
-/-- The field of the input that is lowered to the field `f` of the query. -/
-def _root_.Inox.Joined.Link.fieldOf (L : Link) (f : Id) : Option Id :=
-  (L.σ.find? (·.2 == f)).map (·.1.2)
-
 /-- `exprTerm?`, for the candidate whose literals of bit-vectors are signed if `sg` holds. -/
 def exprTermAt? (sg : Bool) (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (pre : Id → Option Id) (ctx : Id → Option (Expr × LK)) (k : LK) (T : Ty) (u : SmtTerm) : Option Expr :=
   let e' := Inox.Bridge.backG ((D.filter (·.tuple)).map fun d => nm d.name) {} [] u
-  let e := unlink sg pre ctx L.callOf (L.ctorOf R) L.fieldOf 1000 e'
+  let e := unlink sg pre ctx L.callOf (L.ctorOf R) L.fieldOf (fun _ => none) (fun _ => false) 1000 e'
   if decide (tr D S Γ e' = u) &&
     (match infer D S Γ e' with
       | some k' => tyBeq k'.ty T
@@ -377,7 +306,8 @@ def capVars (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List
           ((L.sig R).lams s.name).isSome with
       | some s => ((L.sig R).lams s.name).map fun q => (z, s.ret, q.2.2)
       | none =>
-        let e := unlink false L.pre (L.ctx R) L.callOf (L.ctorOf R) L.fieldOf 1000 (back d.2)
+        let e := unlink false L.pre (L.ctx R) L.callOf (L.ctorOf R) L.fieldOf (fun _ => none)
+          (fun _ => false) 1000 (back d.2)
         match infer D S Γ (back d.2), kindOf (L.sig R) (L.ctx R) e with
         | some T, some k => some (z, T.ty, k)
         | _, _ => none
@@ -501,12 +431,19 @@ def liftCodesOf (R : InputRead) (r : TermSteps) (L0 : Link) : List LamCode :=
 
 /-! ## Where applications fail -/
 
-/-- The functions of the query whose calls are unfolded (not marked `answered`), with their
-parameters and bodies, which check the refinements of their results. -/
-def qryFun (r : TermSteps) (g : Id) : Option (List Id × Expr) :=
-  (((funEqs r).filter fun e => !e.answered).find? fun e => decide ((sigOf e).name = g)).map fun e =>
-    ((sigOf e).params.map Prod.fst,
+/-- The functions of the query, with their parameters and bodies: those of the equations, which check
+the refinements of their results, but for the ones whose calls aren't unfolded (`answered`), and those
+that no equation defines, as the certificate never unfolds
+them, with the bodies that the link gives them (`freeBodies`), where the graph doesn't answer their
+calls. -/
+def qryFun (R : InputRead) (r : TermSteps) (L : Link) (g : Id) : Option (List Id × Expr) :=
+  match ((funEqs r).filter fun e => !e.answered).find? fun e => decide ((sigOf e).name = g) with
+  | some e => some ((sigOf e).params.map Prod.fst,
       Inox.Bridge.wrapRefs (Inox.Bridge.refsOf e) (Inox.Bridge.bodyOf e))
+  | none => if L.answers g then none else
+      ((freeSigs r).find? fun s => decide (s.name = g) && !s.app && !s.fail).map fun s =>
+        (s.params.map Prod.fst, (freeBody R L s).getD (if mergeFails r L s then .BooleanLiteral false
+          else dfltBody (dataLiterals (dataOf r)) s))
 
 /-- Whether the applications of the lambda of the equation `e`, whose code is a closure, fail
 exactly where its body does (`failsAs_of_clo`): the body has a value only where that of the lambda
@@ -523,7 +460,7 @@ def lamFailOkB (R : InputRead) (r : TermSteps) (L : Link) (u : SmtTerm) (e : Equ
           ((L.sig R).lamKind c) (lamCaps L c) ps u) (lamBodyStepRev R (bodyTys R L
           (lamCapCtx ((L.sig R).lamKind c) (lamCaps L c)) (param_ids ps)
           (xs.map Prod.fst) ks b))) [] ps b)).any fun b =>
-          reflB R (L.sig R) (qryFun r) 1000
+          reflB R (L.sig R) (qryFun R r L) 1000
             (lamBodyCtx (lamCapCtx ((L.sig R).lamKind c) (lamCaps L c)) (param_ids ps)
               (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
       | none => false
@@ -1585,19 +1522,55 @@ theorem liftPair_same {D : List Data} {S : List Sig} {M : SmtModel} {q1 q2 : Lam
   have l2 : q2.caps.lookup a.1 = some b.2 := hab ▸ Inox.Joined.lookup_nodup (hn ▸ hnd) hb
   simpa only [LamCode.term, l1, l2] using this
 
-theorem defines_qryFun {G : Graph} {P : Program} {D : List Data} {S : List Sig} {r : TermSteps}
-    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e) : Defines G P (qryFun r) := by
-  intro g ps b h
-  simp only [qryFun, Option.map_eq_some_iff, Prod.mk.injEq] at h
-  obtain ⟨e, he, rfl, rfl⟩ := h
-  have hn := List.find?_some he
-  simp only [decide_eq_true_eq] at hn
-  obtain ⟨he', ha⟩ := List.mem_filter.mp (List.mem_of_find?_eq_some he)
-  obtain ⟨hG, hl⟩ := (hEB e he').hasBodyW (by simpa using ha)
-  subst hn
+/-- A function of the query that no equation defines, whose calls the graph doesn't answer, has the body
+that the link gives it. -/
+theorem hasBody_free {G : Graph} {R : InputRead} {r : TermSteps} {L : Link}
+    (hS : ((sigsR r).map Sig.name).Nodup) {s : Sig} {b : Expr}
+    (hp : (s, b) ∈ (freeSigs r).zip (freeBodies R r L)) (hA : (s.app || s.fail) = false)
+    (hG : G s.name = none) : HasBody G (linkProgram R r L) s b := by
   refine ⟨hG, ?_⟩
-  cases P with
-  | Program fs _ _ _ _ _ => exact ⟨_, _, _, hl⟩
+  unfold sigsR at hS
+  rw [List.map_append] at hS
+  obtain ⟨-, hnd2, hdis⟩ := List.nodup_append.mp hS
+  show lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) s.name = _
+  rw [lookup_fun_append_right _ (fun fd hfd heq => by
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
+    exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
+      (List.mem_map_of_mem (List.of_mem_zip hp).1) heq)]
+  exact lookup_freeDefs hS.of_append_right (s, b) hp hA
+
+theorem defines_qryFun {G : Graph} {R : InputRead} {r : TermSteps} {L : Link}
+    (hS : SigOk (dataOf r) (sigsR r))
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L) (dataOf r) (sigsR r) e)
+    (hAns : ∀ g, L.answers g = false → G g = none) :
+    Defines G (linkProgram R r L) (qryFun R r L) := by
+  intro g ps b h
+  unfold qryFun at h
+  split at h
+  · next e he =>
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    have hn := List.find?_some he
+    simp only [decide_eq_true_eq] at hn
+    obtain ⟨he', ha⟩ := List.mem_filter.mp (List.mem_of_find?_eq_some he)
+    obtain ⟨hG, hl⟩ := (hEB e he').hasBodyW (by simpa using ha)
+    subst hn
+    exact ⟨hG, _, _, _, hl⟩
+  · split at h
+    · cases h
+    · next hans =>
+      simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+      obtain ⟨s, hs, rfl, rfl⟩ := h
+      have hn := List.find?_some hs
+      simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hn
+      obtain ⟨⟨rfl, hA⟩, hF⟩ := hn
+      have hm : (s, (freeBody R L s).getD (if mergeFails r L s then .BooleanLiteral false
+          else dfltBody (dataLiterals (dataOf r)) s)) ∈ (freeSigs r).zip (freeBodies R r L) := by
+        unfold freeBodies
+        rw [List.zip_map_right, List.mem_map]
+        exact ⟨(s, s), Inox.Joined.zip_self_mem (List.mem_of_find?_eq_some hs), rfl⟩
+      obtain ⟨hG, hl⟩ := hasBody_free hS.nodup hm (by simp [hA, hF]) (hAns _ (by simpa using hans))
+      exact ⟨hG, _, _, _, hl⟩
 
 /-- **The applications of the lambdas of the query fail exactly where their bodies do**, in the
 graph of the link, where `lamFailOkB` accepts them. -/
@@ -1606,7 +1579,7 @@ theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : Inp
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
-    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hF : Defines G (linkProgram R r L0) (qryFun R r L))
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs)
@@ -1672,7 +1645,7 @@ theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : Inp
   intro hg
   have hcnd := lamCond_true hO hL hty hS hP hEnv hw hcalls hV (envOk_caps hcap) (ps := ps) hg
   refine failsAs_of_clo hinst hO hD hL.sim hL.apps
-    (defines_qryFun hEB) hl hpar (tysBeq_eq _ _ hCf) hargs hr hlen hj hB hcd
+    hF hl hpar (tysBeq_eq _ _ hCf) hargs hr hlen hj hB hcd
     rfl (appsTo_of_body hO hbb hcnd fun h => ⟨_, h⟩) (appsTo_of_body hO hb1 hcnd fun h => ⟨_, h⟩)
     (envOk_caps hcap)
     ⟨hEnv, fun z T hz => ?_⟩ ⟨_, hfT, hcode.symm⟩ hcode hg

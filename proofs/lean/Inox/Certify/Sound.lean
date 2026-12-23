@@ -126,10 +126,11 @@ def InputProgram (certificate : Logos.Sexp) (P : Program) : Prop :=
 
 /-! ## The arms -/
 
-/-- The check of the arm of the rules refuses inputs of partial functions where the classes go by
-results. -/
-theorem rulesArm_total [ByResults] {r : TermSteps} {R : InputRead} {L : Link} {why : String} (on : ByResults.on)
-    (h : (if !(R.funTysOk && linkedCheck R r L) then none else
+/-- The check of the arm of the rules, after any other check `b`, refuses inputs of partial functions
+where the classes go by results. -/
+theorem rulesArm_total [ByResults] {r : TermSteps} {R : InputRead} {L : Link} {b : Bool} {why : String}
+    (on : ByResults.on)
+    (h : (if !(R.funTysOk && b) then none else
       arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L &&
         r'.guards.all (L.guardSyms R r').contains) why).isSome = true) : R.total = true := by
   split at h
@@ -145,12 +146,13 @@ variable {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping) (hO :
   (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P) [ByResults]
 include sound hty hO hEC hRsp hTW
 
-/-- The arm of the rules, of any input `R` and any link `L` of it with the steps. -/
+/-- The arm of the rules, of any input `R` and any link `L` of it with the steps, after any other
+check `b`. -/
 theorem rulesArm_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold) {R : InputRead} {L : Link}
-    {why : String}
-    (h : (if !(R.funTysOk && linkedCheck R r L) then none else
+    {b : Bool} {why : String}
+    (h : (if !(R.funTysOk && b) then none else
       arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L &&
         r'.guards.all (L.guardSyms R r').contains) why).isSome = true)
     (hRes : ByResults.on → ∀ is : List Interpretation, ResultsOk O { R with interps := is }.program) :
@@ -306,9 +308,8 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
   split at h
   · simp at h
   · next hc =>
-    simp only [Bool.not_eq_true', Bool.not_eq_false, List.isEmpty_iff] at hc
-    have hnil := hc
-    have htrust : r.TrustedHold := fun t ht => by rw [hnil] at ht; cases ht
+    simp only [Bool.not_eq_true', Bool.not_eq_false] at hc
+    have htrust : r.TrustedHold := trustOk_sound hty hc
     split at h
     · next R1 sigsAt plain hk =>
       have e0 : R1 = R0 := by
@@ -440,7 +441,7 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   have hC : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
       ∀ v ∈ vs, ({ R with interps := is } : InputRead).Congruent O v := by
     unfold InputRead.CongruentValues at hC; exact hC
-  let _ : ByResults := ⟨false⟩
+  let _ : ByResults := ⟨false, []⟩
   unfold quotLinkedWhy at h
   dsimp only at h
   obtain ⟨r1, L1, ⟨ha1, ht1⟩, -, h⟩ := withCalls_isSome h
@@ -456,8 +457,8 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
         exact ⟨hs1, hs2⟩
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
-      rw [← quotCheck_interps R is, ← quotClasses_interps R is,
-        ← quotBuilts_interps R is, ← partVars_interps R is, ← linkX_interps R is, ← quotVs_interps R is] at h
+      rw [← quotCheck_interps R is, ← quotClasses_interps R is, ← nestClasses_interps R is,
+        ← quotBuilts_interps R is, ← partVars_interps R is, ← linkX_interps R is, ← linkVs_interps R is] at h
       exact no_input_solution_quotients (fun h => by cases h) sound hO hty hTW hAccept hassums
         (fun t ht => by rw [hnil] at ht; cases ht) hQ (linkX_clausesHold hty quotBuilts_reads) h hA
         hRsp vs hC hS

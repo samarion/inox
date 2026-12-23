@@ -180,10 +180,10 @@ def LamSrc.okB (s : LamSrc) : Bool :=
     s.caps.all fun p => occurs_free p.src (.Lambda s.ps s.b)
 
 /-- The pairs of free variables of the match of `e` with `f` (`pair_expr`), if they match. -/
-def pairsOf (e f : Expr) : Option (List IdPair) := (pairExprFuel (exprDepth e + 1) [] e f).join
+def lamPairsOf (e f : Expr) : Option (List IdPair) := (pairExprFuel (exprDepth e + 1) [] e f).join
 
-theorem pairsOf_eq {tys tys' : List TypeBinding} {e f : Expr} {xs : List IdPair}
-    (h : pairsOf e f = some xs) : pair_expr tys tys' [] e f = some xs :=
+theorem lamPairsOf_eq {tys tys' : List TypeBinding} {e f : Expr} {xs : List IdPair}
+    (h : lamPairsOf e f = some xs) : pair_expr tys tys' [] e f = some xs :=
   (pairFuel_eq (exprDepth e + 1)).2 [] e f _ (Option.join_eq_some_iff.mp h)
 
 /-- The terms of the captured variables `x` of `s1` and `y` of `s2`, if they are of one kind and one
@@ -207,12 +207,12 @@ def srcPairs (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) :
   match L.appTy R s1.h with
   | some (.FunctionType Ts U) =>
     if s1.clo == s2.clo && s1.h == s2.h && decide (s1.ps.length = s2.ps.length) &&
-        !L.qfTy (erase (L.dTy R s1.h)) &&
+        !L.jfTy (erase (L.dTy R s1.h)) &&
         foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) &&
         s1.okB && s2.okB then
       let c2s := sameBodies R (s2.facts R L Ts) s2.ps s2.b
       (sameBodies R (s1.facts R L Ts) s1.ps s1.b).flatMap fun c1 => c2s.filterMap fun c2 =>
-        match pairsOf (.Lambda s1.ps c1) (.Lambda s2.ps c2) with
+        match lamPairsOf (.Lambda s1.ps c1) (.Lambda s2.ps c2) with
         | some xs => if pairsFn xs && xs.all fun p => (capPair D s1 s2 p).isSome then
             some (xs.filterMap (capPair D s1 s2)) else none
         | none => none
@@ -254,7 +254,7 @@ theorem lamPairs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L
     (hk : (L'.sig R).lamKind = (L.sig R).lamKind) (hl : (L'.sig R).lams = (L.sig R).lams)
     (hd : (L'.sig R).lamDefs = (L.sig R).lamDefs) (h2 : L'.κ = L.κ)
     (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L) (h5 : L'.appTy R = L.appTy R)
-    (h6 : L'.qfTy = L.qfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
+    (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
     (h9 : lamCaps L' = lamCaps L) (D : List Data) : lamPairs R L' D = lamPairs R L D := by
   have hs : lamSrc? R L' D = lamSrc? R L D := by
     funext Γ n
@@ -526,7 +526,7 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       (hdT ▸ (hh ▸ codeTy_val hc2').selfT)
       (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
       (fun ys hys bx hbx => LamSrc.factsH ok2 (fun p hp => (hwv p hp).1.1) hys hbx)
-      (clo_ev_pairs (pairsOf_eq hxs) fun x y hm => ?_)
+      (clo_ev_pairs (lamPairsOf_eq hxs) fun x y hm => ?_)
     obtain ⟨p1, m1, p2, m2, rfl, rfl, -⟩ := pair x y hm
     obtain ⟨p1', m1', hs, he⟩ := hwx p2 m2 _ hm
     have l1 := LamSrc.lookup_captured ok1 w1 p1' m1'

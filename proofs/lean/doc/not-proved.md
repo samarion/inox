@@ -87,7 +87,9 @@ asked is not proved.
 [`measure.sh`](../measure.sh) counts the reasons over the answers of the test suite, as the
 `Lean checker on the regression suite` workflow does.
 
-- **Trusted steps.** A proof with trusted steps is refused, which includes the proofs about
+- **Trusted steps.** A proof with a trusted step is refused unless what the step trusts, that its
+  premises imply its conclusion, holds in every model by the entailment that the rules use
+  (`trustOk` of [`Trust.lean`](../Inox/Certify/Trust.lean)). This refuses the proofs about
   floating-point numbers that cvc5 doesn't check ([README](../README.md)).
 - **The facts that no rule covers.** Each clause of the certificate that is neither a defining
   equation, a base clause nor the clause of a step that introduces a fresh symbol is a fact, which
@@ -169,3 +171,29 @@ As for Logos itself: its parser is not verified, it doesn't read the constant
 arrays of Inox's maps and bags, which are in cvc5's expert signature (the
 checker then checks the rules, and Ethos the proof), and it reports a proof
 outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
+
+## Maps with finite key sorts
+
+A certificate over a map whose keys are Booleans, bit-vectors or the unit type
+is refused: `Source.kind` (`Inox/Source.lean`) gives a map a kind only where
+`infSort` holds of the sort of its keys.
+
+The reason is in the canonical maps of Logos. Where the sort of the keys is
+finite, `__smtx_map_default_canonical` requires the default of a canonical map
+to be the default value of the sort of its values. `Bridge.mapOf`
+(`Inox/Maps.lean`) keeps the default of the map of Inox, which is canonical
+only where the keys are infinite (`mapOf_canonical`, `infSort_finite`).
+
+A proof needs:
+
+- for each finite sort of keys (Booleans, `BitVec n`, the unit datatype, and
+  the finite sorts built from these), the list of its canonical values, with a
+  proof that it is complete;
+- a map of Logos of a map of Inox over such keys: the default of the sort of
+  the values, with an entry for every key whose value in the map of Inox
+  differs from it;
+- for that map, what `mapOf_canonical`, `mapOf_lookup`, `mapOf_ext` and
+  `map_inv` say of `mapOf`;
+- then `kind` without the `infSort` condition, and the same in
+  `Inox/Joined/ElemLow.lean`, `Inox/Joined/LowAll.lean` and the check of types
+  in `Inox/Joined/Read.lean`.

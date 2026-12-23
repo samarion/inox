@@ -2906,7 +2906,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | _ => []
     let witArgs : List Term := (witFns ++ witSrcs.flatMap fun e => match e with
       | .Apply (.Apply (.UOp .eq) _) (.Apply (.UOp .not) (.Apply (.Apply (.UOp .eq) A) _)) =>
-        ((appArgs A).drop 1).filter fun w => match asConst (__eo_to_smt w) with
+        (((appArgs A).drop 1).foldl valueConsts []).filter fun w => match asConst (__eo_to_smt w) with
           | some (n, _) => !keptNames.contains n && mentionsNone fresh w
           | none => false
       | .Apply (.Apply (.UOp .eq) _) rhs =>
@@ -3061,7 +3061,9 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let given := given0
     let lams := lambdas0.map ({ · with tuples := tups, fns := fns })
     let copies := lambdaCopies base lams ++ if checked.lambdaDecls.isEmpty then
-      instanceCopies base eqs lams fresh facts else []
+      -- (the constants of the instances of typings are defined where these are unfolded)
+      instanceCopies base eqs lams fresh ((facts.zip (factKinds checked counts ruleTerms
+        (fresh ++ fresh0))).filterMap fun (t, k, _) => if k.startsWith "Unfold" then none else some t) else []
     let tried :=
       let fresh' := unconstrained eqs base fresh defs facts defd given ++ fresh
       addDefinitions eqs base fresh' (defs ++ copies ++ unreachedDefs fresh' defs unreached)
