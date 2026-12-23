@@ -396,6 +396,8 @@ structure Coverage where
   /-- The types that hold functions of the variables of the input, as `CSig.fns` gives those that
   quantifiers range over, where no quantifier needs to range over them. -/
   varFns : List (Types × Kind × Ty × Ty) := []
+  /-- These types as they are read, for `varFns`: a quantifier may not be able to range over them. -/
+  varTypes : List (Types × Kind × Ty × Ty) := []
 
 /-- The types of the elements of bags of the coverage, by their number. -/
 def elemTy (elems : Types) (i : Nat) : Ty := (elems.lookup i).getD .IntegerType
@@ -1463,9 +1465,9 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
       | none => []
     | none => []
   let fnVars := (R.vars.filter fun v => holdsFns v.2).map fun v => (closed, v.2, encTy N v.2)
-  let fns := ((fnVars ++ quants).filter fun q => holdsFns q.2.1).filterMap fun (C, t, t') =>
-    (E.of C t).map fun k => (C.types, k, t, t')
-  let fns := fns.filter fun f =>
+  let fnTypes (l : List (Scope × Ty × Ty)) := (l.filter fun q => holdsFns q.2.1).filterMap
+    fun (C, t, t') => (E.of C t).map fun k => (C.types, k, t, t')
+  let fns := (fnTypes (fnVars ++ quants)).filter fun f =>
     fnsCheck N { S with fns := [f] } Te own (fnKindsIn (elemTy Te) f.1 f.2.2.1 f.2.1 ++ fieldKinds) fnSorts
   let S := { S with preds := preds, fns := fns }
   let fnKinds := S.fns.flatMap (fun f => fnKindsIn (elemTy Te) f.1 f.2.2.1 f.2.1) ++ fieldKinds
@@ -1515,6 +1517,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   (gate
     { names := N, sig := S, kinds := E, ranges := F, refs := refs, low := low, lowAt := lowAt
       bare := bare, bareAt := bareAt, own := own, fnKinds := fnKinds, fnSorts := fnSorts
+      varTypes := fnTypes fnVars
       defs := es.map fun e => (e.fn.name, e.fn.tparams, e.fn.params, e.fn.body, e.fn.body')
       scopes := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.scope)
       scopesAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.scope)

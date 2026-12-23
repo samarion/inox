@@ -39,13 +39,13 @@ def varsChecks (L : BagLink) (C : Coverage) (G0 : List Instance) (LC : LamsCert)
     ("no quantifier ranges over functions", C.sig.fns.isEmpty),
     ("functions are total in both or neither", R0.total == Re.total),
     ("the programs differ", R0.ctors.length != Re.ctors.length),
-    ("the interpretations of uninterpreted functions are typed", unintInterpsCheck C R0 Re),
+    ("the interpretations of uninterpreted functions are typed", unintInterpsCheck C (dataSorts C R0.program Re.program) R0 Re),
     ("the lambdas of the input are pure where it has uninterpreted functions",
       C.sig.unint.isEmpty || LC.certs.all fun p => match p.1 with
         | .LambdaEntry _ b _ => pure_expr R0.sorts b),
     ("the functions of the signature are total", varSigCheck C R0.program),
-    ("the functions of the variables have encodings", varFnsCheck C),
-    ("the datatypes that hold functions have encodings", varSortsCheck C R0.program Re.program),
+    ("the functions of the variables have encodings", varFnsCheck C (dataSorts C R0.program Re.program)),
+    ("the invariants and predicates of datatypes that hold functions have encodings", varSortsCheck C R0.program Re.program),
     ("the lambdas of the input have encodings",
       lamsEncCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re LC.inst LC.instE LC.entries LC.certs)]
 
@@ -97,11 +97,14 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
       simp [InputRead.tyOf, h.1.1.1.1.2]
     rw [e] at hty
     exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
-  obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR (hTW _) hok h hi' hc (unintsAt_of hO hTA hok h hi hc hfit hpl har hdc hb hpf hef hm hit hP) hne htot
+  have hU := unintsAt_of hO hTA hok h hi hc hfit hpl har hdc hb hpf hef hm hit hP
+  obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR (hTW _) hok h hi' hc hU hne htot
     hfns hsc hvc hvs (sigOfCheck_sound hc).2.1 how hel hf hk hs'
   exact hno _ h1 hW1 (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
     (allInterps_typed hO hTA hR hTW hok h hi hc hfit hpl har hdc hb hpf hef hne htot hsc
-      (sigOfCheck_sound hc).2.1 how hel hf hk hm hit hP) vs' hs1
+      (sigOfCheck_sound hc).2.1 how hel hf hk
+      (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hfns hsc hvs (sigOfCheck_sound hc).2.1
+        how hel hf hk) hm hit hP) vs' hs1
 
 end
 
