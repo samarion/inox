@@ -534,7 +534,7 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
   | succ n ih =>
   intro Γ e e' h B env env' hE ht hv
   have tot : ∀ {a : Expr}, totalB 1000 Γ a .any = true → HasVal noGraph O Ps env a := fun ha =>
-    let ⟨v, hv, _⟩ := total_ok (envOk_all hE).has (totalB_sound ha) 0
+    let ⟨v, hv, _⟩ := total_ok hO (envOk_all hE).has (totalB_sound ha) 0
     ⟨0, v, hv⟩
   -- two integer operands
   have ints : ∀ {a b a' b' : Expr}, reflB S K F F' n Γ a a' = true →

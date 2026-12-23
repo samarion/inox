@@ -3153,6 +3153,16 @@ inductive TotalK : (Id → Option (Expr × LK)) → Expr → LK → Prop where
   | not {Γ : Id → Option (Expr × LK)} {a : Expr} (ha : TotalK Γ a .bool) : TotalK Γ (.Not a) .bool
   | ite {Γ : Id → Option (Expr × LK)} {c a b : Expr} {k : LK} (hc : TotalK Γ c .bool)
       (ha : TotalK Γ a k) (hb : TotalK Γ b k) : TotalK Γ (.IfExpr c a b) k
+  | and {Γ : Id → Option (Expr × LK)} {es : List Expr} (h : ∀ a ∈ es, TotalK Γ a .bool) :
+      TotalK Γ (.And es) .bool
+  | or {Γ : Id → Option (Expr × LK)} {es : List Expr} (h : ∀ a ∈ es, TotalK Γ a .bool) :
+      TotalK Γ (.Or es) .bool
+  | implies {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .bool)
+      (hb : TotalK Γ b .bool) : TotalK Γ (.Implies a b) .bool
+  | equals {Γ : Id → Option (Expr × LK)} {a b : Expr} {k : LK} (hk : k = .int ∨ k = .bool)
+      (ha : TotalK Γ a k) (hb : TotalK Γ b k) : TotalK Γ (.Equals a b) .bool
+  | letIn {Γ : Id → Option (Expr × LK)} {x : Id} {a b : Expr} {k k' : LK} (ha : TotalK Γ a k')
+      (hb : TotalK (bindCtx Γ x (some (.Variable x, k'))) b k) : TotalK Γ (.Let x a b) k
   | lambda {Γ : Id → Option (Expr × LK)} (ps : List Param) (b : Expr) :
       TotalK Γ (.Lambda ps b) .any
   | forallQ {Γ : Id → Option (Expr × LK)} (ps : List Param) (b : Expr) :
@@ -3175,6 +3185,15 @@ def totalB : Nat → (Id → Option (Expr × LK)) → Expr → LK → Bool
     | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
       Sub .bool k && totalB n Γ a .int && totalB n Γ b .int
     | .Not a => Sub .bool k && totalB n Γ a .bool
+    | .And es | .Or es => Sub .bool k && es.all (totalB n Γ · .bool)
+    | .Implies a b => Sub .bool k && totalB n Γ a .bool && totalB n Γ b .bool
+    | .Equals a b => Sub .bool k && (totalB n Γ a .int && totalB n Γ b .int ||
+        totalB n Γ a .bool && totalB n Γ b .bool)
+    | .Let x a b =>
+      -- the most precise kind of the value of the variable
+      match [LK.int, .bool, .prim, .any].find? (totalB n Γ a) with
+      | some k' => totalB n (bindCtx Γ x (some (.Variable x, k'))) b k
+      | none => false
     | .IfExpr c a b => totalB n Γ c .bool && totalB n Γ a k && totalB n Γ b k
     | .Lambda _ _ | .Forall _ _ => Sub .any k
     | _ => false
@@ -3199,6 +3218,18 @@ theorem totalB_sound : ∀ {n : Nat} {Γ : Id → Option (Expr × LK)} {e : Expr
     case LessEquals => exact .weaken (.le (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
     case GreaterEquals => exact .weaken (.ge (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
     case Not => exact .weaken (.not (totalB_sound h.2)) h.1
+    case And => exact .weaken (.and fun a ha => totalB_sound (List.all_eq_true.mp h.2 a ha)) h.1
+    case Or => exact .weaken (.or fun a ha => totalB_sound (List.all_eq_true.mp h.2 a ha)) h.1
+    case Implies => exact .weaken (.implies (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case Equals =>
+      simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+      rcases h.2 with h2 | h2
+      · exact .weaken (.equals (.inl rfl) (totalB_sound h2.1) (totalB_sound h2.2)) h.1
+      · exact .weaken (.equals (.inr rfl) (totalB_sound h2.1) (totalB_sound h2.2)) h.1
+    case Let =>
+      split at h
+      · next k' hk => exact .letIn (totalB_sound (List.find?_some hk)) (totalB_sound h)
+      · cases h
     case IfExpr => exact .ite (totalB_sound h.1.1) (totalB_sound h.1.2) (totalB_sound h.2)
     case Lambda => exact .weaken (.lambda _ _) h
     case Forall => exact .weaken (.forallQ _ _) h

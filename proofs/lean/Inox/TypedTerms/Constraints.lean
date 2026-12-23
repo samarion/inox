@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.Clauses
+import Inox.TypedTerms.Compared
+import Inox.Lowered.Total
 import Inox.Joined.FoEq
 import Inox.Truth
 import Inox.LocalTyping
@@ -300,32 +301,52 @@ end Typed
 
 /-! ## The type that a constraint gives -/
 
+/-- The kind that the values of a type are known to be of where their operations can't get stuck
+(`TotalK`): integers and Booleans, and any other values. -/
+def tyLK : Ty → LK
+  | .IntegerType => .int
+  | .BooleanType => .bool
+  | .RefinementType _ B _ => tyLK B
+  | _ => .any
+
+/-- The kinds of the variables that a constraint is on. -/
+abbrev KCtx := Id → Option (Expr × LK)
+
+/-- The constraint `q` on the elements `s : B` of a set has a value, as does whether an element is a
+member: under partial functions, a quantifier says nothing of the instances that get stuck. -/
+def elemTotal (cs : List Constructor) (ss : List ADTSort) (Γ : KCtx) (s : Id) (B : Ty) (q : Expr) :
+    Bool :=
+  cmpTy false (cmpSorts false cs ss) cmpDepth [] B &&
+    totalB 1000 (bindCtx Γ s (some (.Variable s, tyLK B))) q .bool
+
 /-- The type of `y : B` where the constraint `q` holds: a set of the elements of the type that `q`
-gives them, where it is a constraint on each member of `y` (as a Boolean implication or as one of
-propositions); the type that a constraint on another name of `y` gives; the type that each
+gives them, where it is a constraint on each member of `y` (as a Boolean implication, which has a
+value where functions are partial (`elemTotal`), or as one of propositions); the type that a
+constraint on another name of `y` gives; the type that each
 conjunct gives after those before it; or the refinement of `B` by `q`. -/
-def refOf (tot : Bool) (cs : List Constructor) (ss : List ADTSort) : Id → Ty → Expr → Ty
-  | y, .SetType B, .Forall [.Param s B'] (.Implies (.ElementOfSet (.Variable s') (.Variable y')) q) =>
-    let U := refOf tot cs ss s B q
-    if tot && s' == s && y' == y && s != y && tyBeq B' B && foTy ss (foSorts cs ss) B &&
-        !occurs_free_type y B && !occurs_free_type y U then .SetType U
+def refOf (tot : Bool) (cs : List Constructor) (ss : List ADTSort) :
+    KCtx → Id → Ty → Expr → Ty
+  | Γ, y, .SetType B, .Forall [.Param s B'] (.Implies (.ElementOfSet (.Variable s') (.Variable y')) q) =>
+    let U := refOf tot cs ss (bindCtx Γ s (some (.Variable s, tyLK B))) s B q
+    if (tot || elemTotal cs ss Γ s B q) && s' == s && y' == y && s != y && tyBeq B' B &&
+        foTy ss (foSorts cs ss) B && !occurs_free_type y B && !occurs_free_type y U then .SetType U
     else .RefinementType y (.SetType B)
       (.Forall [.Param s B'] (.Implies (.ElementOfSet (.Variable s') (.Variable y')) q))
-  | y, .SetType B, .Forall [.Param s B']
+  | Γ, y, .SetType B, .Forall [.Param s B']
       (.PropImplies (.ElementOfSet (.Variable s') (.Variable y')) q) =>
-    let U := refOf tot cs ss s B q
-    if tot && s' == s && y' == y && s != y && tyBeq B' B && foTy ss (foSorts cs ss) B &&
+    let U := refOf tot cs ss (bindCtx Γ s (some (.Variable s, tyLK B))) s B q
+    if s' == s && y' == y && s != y && tyBeq B' B && foTy ss (foSorts cs ss) B &&
         !occurs_free_type y B && !occurs_free_type y U then .SetType U
     else .RefinementType y (.SetType B)
       (.Forall [.Param s B'] (.PropImplies (.ElementOfSet (.Variable s') (.Variable y')) q))
-  | y, B, .Let z (.Variable y') q =>
-    let U := refOf tot cs ss z B q
+  | Γ, y, B, .Let z (.Variable y') q =>
+    let U := refOf tot cs ss (bindCtx Γ z (Γ y)) z B q
     if y' == y && !occurs_free_type y B && !occurs_free_type y U then U
     else .RefinementType y B (.Let z (.Variable y') q)
-  | y, B, .And qs => qs.attach.foldl (fun T ⟨q, _⟩ => refOf tot cs ss y T q) B
-  | y, B, .PropAnd qs => qs.attach.foldl (fun T ⟨q, _⟩ => refOf tot cs ss y T q) B
-  | y, B, q => .RefinementType y B q
-termination_by _ _ q => sizeOf q
+  | Γ, y, B, .And qs => qs.attach.foldl (fun T ⟨q, _⟩ => refOf tot cs ss Γ y T q) B
+  | Γ, y, B, .PropAnd qs => qs.attach.foldl (fun T ⟨q, _⟩ => refOf tot cs ss Γ y T q) B
+  | _, y, B, q => .RefinementType y B q
+termination_by _ _ _ q => sizeOf q
 
 /-- What a step keeps of a type, all of them keep. -/
 theorem foldl_keeps {α β : Type} {f : β → α → β} {I : β → Prop} : ∀ {l : List α} {b : β}, I b →
@@ -344,16 +365,16 @@ include hO in
 /-- The type that a constraint gives is a refinement of the type, at any depth: they are erased to
 the same type. -/
 theorem erase_resolve_refOf (tot : Bool) (cs : List Constructor) (ss : List ADTSort) (tys : List TypeBinding) :
-    ∀ (y : Id) (B : Ty) (q : Expr),
-      erase (O.resolve tys (refOf tot cs ss y B q)) = erase (O.resolve tys B) := by
-  intro y B q
-  fun_induction refOf tot cs ss y B q with
-  | case1 y B s B' s' y' q U h ih | case3 y B s B' s' y' q U h ih =>
+    ∀ (Γ : KCtx) (y : Id) (B : Ty) (q : Expr),
+      erase (O.resolve tys (refOf tot cs ss Γ y B q)) = erase (O.resolve tys B) := by
+  intro Γ y B q
+  fun_induction refOf tot cs ss Γ y B q with
+  | case1 Γ y B s B' s' y' q U h ih | case3 Γ y B s B' s' y' q U h ih =>
     rw [hO.resolve, hO.resolve tys (.SetType B)]
     simp only [erase]
     exact congrArg _ ih
-  | case5 y B z y' q U h ih => exact ih
-  | case7 y B qs ih | case8 y B qs ih =>
+  | case5 Γ y B z y' q U h ih => exact ih
+  | case7 Γ y B qs ih | case8 Γ y B qs ih =>
     exact foldl_keeps (I := fun T => erase (O.resolve tys T) = erase (O.resolve tys B)) rfl
       fun T ⟨q, hq⟩ _ hT => (ih T q hq).trans hT
   | case2 | case4 | case6 | case9 =>
@@ -361,10 +382,12 @@ theorem erase_resolve_refOf (tot : Bool) (cs : List Constructor) (ss : List ADTS
     simp only [erase]
 
 include hO hTW in
-/-- Where a quantifier holds, its body holds of each value of the type of its variable. -/
+/-- Where a quantifier holds, its body holds of each value of the type of its variable for which it
+doesn't get stuck, as it may under partial functions. -/
 theorem forall_one {d : Depth} {n : Int} {tys : List TypeBinding} {vars : List Binding} {s : Id}
     {B : Ty} {b : Expr} {w : Value}
-    (hpf : partialFns P = false)
+    (hpf : partialFns P = true → ∀ d' m, fevalA (asmD noGraph O P d') noGraph O P m
+      (.Env tys (.Binding s w :: vars)) b ≠ .Stuck)
     (h : ftruthA (asmD noGraph O P d) noGraph O P n (.Env tys vars) (.Forall [.Param s B] b) =
       .Ok true) (hw : O.has_type P (.Env tys vars) w B = true) :
     ∃ d' m, ftruthA (asmD noGraph O P d') noGraph O P m (.Env tys (.Binding s w :: vars)) b =
@@ -383,7 +406,10 @@ theorem forall_one {d : Depth} {n : Int} {tys : List TypeBinding} {vars : List B
             [.Param s B] = true :=
           (Inox.Local.pht_capture_iff hO hTW).mpr
             ((params_have_types_iff hO hTW).mpr ⟨hw, trivial⟩)
-        obtain ⟨m, hm⟩ := hall [w] (fun _ => hp) (fun h => absurd h (by rw [hpf]; simp))
+        obtain ⟨m, hm⟩ := hall [w] (fun _ => hp) (fun hpt _ ⟨m, hst⟩ => by
+          rw [Inox.FLocal.finstance_capture (Inox.FLocal.asmD_local _)] at hst
+          simp only [finstanceA, param_ids, bind_all, append_env] at hst
+          exact hpf hpt _ m hst)
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
         exact ⟨_, m, hm⟩
@@ -525,28 +551,111 @@ theorem members_ref {tys : List TypeBinding} {vars : List Binding} {y : Id} {B U
   exact h w b xs rfl hw (value_eq_self hO hTW (hxs w hw) hfo htys)
     (by rw [has_type_bind hTW hyB]; exact hxs w hw)
 
+/-- What the kinds say of the variables of a constraint: no function values. -/
+abbrev KHas (Γ : KCtx) (vars : List Binding) : Prop :=
+  ∀ x y k, Γ x = some (y, k) → ∃ v, lookup_var vars x = .Ok v ∧
+    Has (fun _ _ => none) (fun _ _ => True) k v
+
+theorem kHas_bind {Γ : KCtx} {vars : List Binding} {x : Id} {v : Value} {o : Option (Expr × LK)}
+    (h : KHas Γ vars) (ho : ∀ y k, o = some (y, k) → Has (fun _ _ => none) (fun _ _ => True) k v) :
+    KHas (bindCtx Γ x o) (.Binding x v :: vars) := by
+  intro z y k hz
+  simp only [bindCtx] at hz
+  split at hz
+  · next hx => exact ⟨v, by simp [lookup_var, hx], ho y k hz⟩
+  · next hx =>
+    obtain ⟨w, hw, hk⟩ := h z y k hz
+    exact ⟨w, by simpa [lookup_var, hx] using hw, hk⟩
+
 include hO hTW in
+/-- The values of a type are of the kind `tyLK`. -/
+theorem has_tyLK {env : Env} {v : Value} : ∀ {B : Ty}, O.has_type P env v B = true →
+    Has (fun _ _ => none) (fun _ _ => True) (tyLK B) v := by
+  intro B h
+  fun_induction tyLK B with
+  | case1 =>
+    rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+    cases v <;> simp at h
+    exact .int _
+  | case2 =>
+    rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+    cases v <;> simp at h
+    exact .bool _
+  | case3 x B p ih => exact ih ((has_type_ref hO hTW).mp h).1
+  | case4 => exact .any _
+
+include hO in
+/-- An instance of a constraint on the elements of a set doesn't get stuck (`elemTotal`). -/
+theorem elem_not_stuck (hTW : O.TypingWF P) {Γ : KCtx} {vars : List Binding} {s y : Id} {B : Ty}
+    {q : Expr}
+    (h : elemTotal (pCs P) (pSs P) Γ s B q = true) (hΓ : KHas Γ vars) (hne : s ≠ y)
+    {b : Ty} {xs : List Value} {w : Value} (hy : lookup_var vars y = .Ok (.SetV b xs))
+    (hx : ∀ x ∈ xs, O.has_type P (.Env [] vars) x B = true)
+    (hw : O.has_type P (.Env [] vars) w B = true) (A : Asm) (n : Int) :
+    fevalA A noGraph O P n (.Env [] (.Binding s w :: vars))
+      (.Implies (.ElementOfSet (.Variable s) (.Variable y)) q) ≠ .Stuck := by
+  obtain ⟨fns, cs, ss, is, fe, ft⟩ := P
+  simp only [elemTotal, Bool.and_eq_true] at h
+  have hB : cmpTy false (cmpSorts false cs ss) cmpDepth [] B = true := by
+    simpa only [pCs, pSs] using h.1
+  have hc : ∀ x ∈ xs, ∃ r, O.value_eq (.Program fns cs ss is fe ft) n x w = .Ok r := by
+    intro x hm
+    have hq : EqC O (.Program fns cs ss is fe ft) x w :=
+      cmpTy_ok hO hTW [] B hB vars x w (hx x hm) hw (foV_noClo (foTy_ok hO hTW hB (hx x hm)))
+        (foV_noClo (foTy_ok hO hTW hB hw))
+    exact ⟨_, hq n⟩
+  have hm := Inox.Lowered.contains_ok hO hc
+  have hΓ' := kHas_bind (x := s) (v := w) (o := some (.Variable s, tyLK B)) hΓ
+    fun _ _ e => by cases e; exact has_tyLK hO hTW hw
+  obtain ⟨r, hr, hk⟩ := total_ok hO (A := A) (G := noGraph) (O := O)
+    (P := .Program fns cs ss is fe ft) (env := .Env [] (.Binding s w :: vars))
+    hΓ' (totalB_sound h.2) n
+  cases hk
+  have hs : fevalA A noGraph O (.Program fns cs ss is fe ft) n (.Env [] (.Binding s w :: vars))
+      (.Variable s) = .Ok w := by
+    rw [fevalA]; simp [env_vars, lookup_var]
+  have hx : feval_setA A noGraph O (.Program fns cs ss is fe ft) n
+      (.Env [] (.Binding s w :: vars)) (.Variable y) = .Ok (.SetV b xs) := by
+    rw [feval_setA, fevalA]
+    have hv : lookup_var (.Binding s w :: vars) y = lookup_var vars y := by
+      simp only [lookup_var, Ne.symm hne, ↓reduceDIte]
+    simp [env_vars, hv, hy]
+  rw [fevalA, feval_boolA, fevalA, hs, hx]
+  simp only [set_elems, hm, feval_boolA, hr]
+  split <;> simp
+
+include hO in
 /-- A value of the type `B` where the constraint `q` holds is of the type that it gives. -/
-theorem refOf_sound {tot : Bool} (htot : tot = true → partialFns P = false) {tys : List TypeBinding}
-    (htys : foEnv (pSs P) (foSorts (pCs P) (pSs P)) tys = true) :
-    ∀ (y : Id) (B : Ty) (q : Expr) {d : Depth} {n : Int} {vars : List Binding} {v : Value},
-      O.has_type P (.Env tys vars) v B = true →
-      ftruthA (asmD noGraph O P d) noGraph O P n (.Env tys (.Binding y v :: vars)) q = .Ok true →
-      O.has_type P (.Env tys vars) v (refOf tot (pCs P) (pSs P) y B q) = true := by
-  intro y B q
-  fun_induction refOf tot (pCs P) (pSs P) y B q with
-  | case1 y B s B' s' y' q U hc ih =>
-    intro d n vars v hv h
+theorem refOf_sound (hTW : O.TypingWF P) {tot : Bool} (htot : tot = true → partialFns P = false) :
+    ∀ (Γ : KCtx) (y : Id) (B : Ty) (q : Expr) {d : Depth} {n : Int} {vars : List Binding}
+      {v : Value}, KHas Γ (.Binding y v :: vars) →
+      O.has_type P (.Env [] vars) v B = true →
+      ftruthA (asmD noGraph O P d) noGraph O P n (.Env [] (.Binding y v :: vars)) q = .Ok true →
+      O.has_type P (.Env [] vars) v (refOf tot (pCs P) (pSs P) Γ y B q) = true := by
+  intro Γ y B q
+  fun_induction refOf tot (pCs P) (pSs P) Γ y B q with
+  | case1 Γ y B s B' s' y' q U hc ih =>
+    intro d n vars v hΓ hv h
     simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, Bool.not_eq_true'] at hc
     obtain ⟨⟨⟨⟨⟨⟨⟨htt, rfl⟩, rfl⟩, hne⟩, hB⟩, hfo⟩, hyB⟩, hyU⟩ := hc
+    rw [Bool.or_eq_true] at htt
     cases tyBeq_eq _ _ hB
-    refine members_ref hO hTW htys hfo hyB hyU (erase_resolve_refOf hO _ _ _ _ _ _ _) hv
+    refine members_ref hO hTW (tys := []) (by simp [foEnv]) hfo hyB hyU
+      (erase_resolve_refOf hO _ _ _ _ _ _ _ _) hv
       fun w b xs hvs hw hself hwB => ?_
-    obtain ⟨d', m, hm⟩ := forall_one hO hTW (htot htt) h hwB
-    refine ih hwB (d := d') (n := m) ?_
+    obtain ⟨d', m, hm⟩ := forall_one hO hTW (fun hp => by
+      rcases htt with htt | htt
+      · rw [htot htt] at hp; cases hp
+      · intro d' m
+        obtain ⟨b, xs, rfl, -, hxs, -⟩ := (has_type_set hO hTW).mp hv
+        refine elem_not_stuck hO hTW htt hΓ hne (b := b) (xs := xs)
+          (by rw [lookup_var]; simp) (fun x hx => ?_) hwB _ m
+        rw [has_type_bind hTW hyB]; exact hxs x hx) h hwB
+    refine ih (kHas_bind hΓ fun _ _ e => by cases e; exact has_tyLK hO hTW hwB) hwB (d := d')
+      (n := m) ?_
     rw [ftruthA_leaf _ _ _ _ _ _ rfl, fevalA] at hm
     have hl : ∀ r, feval_boolA (asmD noGraph O P d') noGraph O P m
-        (.Env tys (.Binding s' w :: .Binding y' v :: vars))
+        (.Env [] (.Binding s' w :: .Binding y' v :: vars))
         (.ElementOfSet (.Variable s') (.Variable y')) = .Ok r → r = true := by
       intro r hr
       rw [feval_boolA] at hr
@@ -577,22 +686,24 @@ theorem refOf_sound {tot : Bool} (htot : tot = true → partialFns P = false) {t
       · cases hm
     · cases hm
     · cases hm
-  | case3 y B s B' s' y' q U hc ih =>
-    intro d n vars v hv h
+  | case3 Γ y B s B' s' y' q U hc ih =>
+    intro d n vars v hΓ hv h
     simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, Bool.not_eq_true'] at hc
-    obtain ⟨⟨⟨⟨⟨⟨⟨htt, rfl⟩, rfl⟩, hne⟩, hB⟩, hfo⟩, hyB⟩, hyU⟩ := hc
+    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, hne⟩, hB⟩, hfo⟩, hyB⟩, hyU⟩ := hc
     cases tyBeq_eq _ _ hB
-    refine members_ref hO hTW htys hfo hyB hyU (erase_resolve_refOf hO _ _ _ _ _ _ _) hv
+    refine members_ref hO hTW (tys := []) (by simp [foEnv]) hfo hyB hyU
+      (erase_resolve_refOf hO _ _ _ _ _ _ _ _) hv
       fun w b xs hvs hw hself hwB => ?_
-    obtain ⟨d', m, hm⟩ := forall_one hO hTW (htot htt) h hwB
-    refine ih hwB (d := d') (n := m) ?_
+    obtain ⟨d', m, hm⟩ := forall_one hO hTW (fun _ _ _ => by rw [fevalA]; simp) h hwB
+    refine ih (kHas_bind hΓ fun _ _ e => by cases e; exact has_tyLK hO hTW hwB) hwB (d := d')
+      (n := m) ?_
     rw [ftruthA] at hm
     split at hm
     · next a ha =>
       have : a = true := by
         rw [ftruthA_leaf _ _ _ _ _ _ rfl] at ha
         cases he : fevalA (asmD noGraph O P d') noGraph O P m
-            (.Env tys (.Binding s' w :: .Binding y' v :: vars))
+            (.Env [] (.Binding s' w :: .Binding y' v :: vars))
             (.ElementOfSet (.Variable s') (.Variable y')) with
         | Ok r =>
           rw [he, member_true hO hne (b := b) (xs := xs) (by rw [lookup_var, hvs]; simp) hw hself he] at ha
@@ -603,39 +714,41 @@ theorem refOf_sound {tot : Bool} (htot : tot = true → partialFns P = false) {t
       simpa using hm
     · cases hm
     · cases hm
-  | case5 y B z y' q U hc ih =>
-    intro d n vars v hv h
+  | case5 Γ y B z y' q U hc ih =>
+    intro d n vars v hΓ hv h
     simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hc
     obtain ⟨⟨rfl, hyB⟩, hyU⟩ := hc
-    have hx : fevalA (asmD noGraph O P d) noGraph O P n (.Env tys (.Binding y' v :: vars))
+    have hx : fevalA (asmD noGraph O P d) noGraph O P n (.Env [] (.Binding y' v :: vars))
         (.Variable y') = .Ok v := by
       rw [fevalA]; simp [env_vars, lookup_var]
     rw [ftruthA_leaf _ _ _ _ _ _ rfl, fevalA, hx] at h
     obtain ⟨m, hm⟩ := ftruth_of_leaf (Inox.FLocal.asmD_local _) h
     rw [← has_type_bind hTW hyU (y := y') (v := v)]
-    exact ih (by rw [has_type_bind hTW hyB]; exact hv) hm
-  | case7 y B qs ih =>
-    intro d n vars v hv h
+    exact ih (kHas_bind hΓ fun _ _ e => by
+      obtain ⟨u, hu, hk⟩ := hΓ _ _ _ e
+      rw [lookup_var] at hu; simp at hu; exact hu ▸ hk) (by rw [has_type_bind hTW hyB]; exact hv) hm
+  | case7 Γ y B qs ih =>
+    intro d n vars v hΓ hv h
     rw [ftruthA_leaf _ _ _ _ _ _ rfl, fevalA] at h
-    have h' : feval_andA (asmD noGraph O P d) noGraph O P n (.Env tys (.Binding y v :: vars)) qs =
+    have h' : feval_andA (asmD noGraph O P d) noGraph O P n (.Env [] (.Binding y v :: vars)) qs =
         .Ok (.BoolV true) := by
       cases hr : feval_andA (asmD noGraph O P d) noGraph O P n
-          (.Env tys (.Binding y v :: vars)) qs with
+          (.Env [] (.Binding y v :: vars)) qs with
       | Ok r =>
         obtain ⟨b, rfl⟩ := feval_and_bool hr
         rw [hr] at h
         simpa [leafT] using h
       | Stuck => rw [hr] at h; cases h
       | OutOfFuel => rw [hr] at h; cases h
-    exact foldl_keeps (I := fun T => O.has_type P (.Env tys vars) v T = true) hv
-      fun T ⟨q, hq⟩ _ hT => ih T q hq hT (and_true h' q hq)
-  | case8 y B qs ih =>
-    intro d n vars v hv h
+    exact foldl_keeps (I := fun T => O.has_type P (.Env [] vars) v T = true) hv
+      fun T ⟨q, hq⟩ _ hT => ih T q hq hΓ hT (and_true h' q hq)
+  | case8 Γ y B qs ih =>
+    intro d n vars v hΓ hv h
     rw [ftruthA] at h
-    exact foldl_keeps (I := fun T => O.has_type P (.Env tys vars) v T = true) hv
-      fun T ⟨q, hq⟩ _ hT => ih T q hq hT (all_true h q hq)
+    exact foldl_keeps (I := fun T => O.has_type P (.Env [] vars) v T = true) hv
+      fun T ⟨q, hq⟩ _ hT => ih T q hq hΓ hT (all_true h q hq)
   | case2 | case4 | case6 | case9 =>
-    intro d n vars v hv h
+    intro d n vars v hΓ hv h
     exact (has_type_ref hO hTW).mpr ⟨hv, holds_of_ftruth hO hTW h⟩
 
 end Sound

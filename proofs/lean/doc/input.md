@@ -1477,7 +1477,9 @@ of such typed terms (`TRef`), by recursion on their types:
 A constraint of the input may refine a type as well: where the input has
 `(forall ((y Int)) (=> (member y x) p))`, the variable `x` is of a set of integers
 of `p`, at any depth of sets and for any type of members whose equality is that
-of values (`refOf`, `refOf_sound`). `typingClauses_sound` is the one theorem: every
+of values (`refOf`, `refOf_sound`). Where the functions are partial, the quantifier
+says nothing of the instances that get stuck, so `p` has to have a value whatever the
+values of its variables (`elemTotal`, by `TotalK`). `typingClauses_sound` is the one theorem: every
 clause holds in each model of the definitions of the script where the terms hold
 values of their types. The theorems on the terms take these clauses as extra ones
 (`typedVarsX`).

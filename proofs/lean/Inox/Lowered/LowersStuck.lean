@@ -1046,11 +1046,11 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
     · next w hw =>
       rw [Inox.Simplified.substL_evalA hAl hw _ _ _ hs] at hst
       exact ihb Bf env env' hΓ hTy fuel hfn hst
-    · next hsa => exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht hSP) fuel)
+    · next hsa => exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht hSP) fuel)
     · cases hst
   case lamLet ps a b0 b x c k hl hd args hvar hfr ht =>
     intro Bf env env' hΓ hTy fuel hfn hst
-    exact absurd (hd ▸ hst) (lets_not_stuck fuel hΓ.has (ht hSP))
+    exact absurd (hd ▸ hst) (lets_not_stuck hO fuel hΓ.has (ht hSP))
   case minusZeroNeg a a' ha iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
@@ -1309,7 +1309,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
         intro hL hT
         obtain ⟨m, hm⟩ := ih (fun q hq => hL q (List.mem_cons_of_mem _ hq))
           (fun q hq => hT q (List.mem_cons_of_mem _ hq))
-        obtain ⟨v, hv, -⟩ := total_ok (A := A) (G := noGraph) (O := O) (P := Ps)
+        obtain ⟨v, hv, -⟩ := total_ok hO (A := A) (G := noGraph) (O := O) (P := Ps)
           (envOk_all hΓ).has (hT p List.mem_cons_self) fuel
         obtain ⟨-, v', -, Ne, -, e⟩ :=
           (both n (hL p List.mem_cons_self)).1 Bf env env' hΓ hTy fuel hfn v hv
@@ -1855,14 +1855,14 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
       exact ihb (max (max fuel Bf) (max fuel Ne1)) _ env'
         (envOk_letIn (envOk_mono hΓ (by omega)) hka ra (fun f hf => e1 f (by omega)))
         (tyOk_types hTy (by cases env; rfl)) fuel hfn hs
-    · next hsa => exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht hSP) fuel)
+    · next hsa => exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht hSP) fuel)
     · cases hs
   case letDrop x a b e' k hb ht ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · exact ihb Bf _ env' (envOk_letDrop hΓ) (tyOk_types hTy (by cases env; rfl)) fuel hfn hs
-    · next hsa => exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht hSP) fuel)
+    · next hsa => exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht hSP) fuel)
     · cases hs
   case ite c c' a a' b b' k hc ha hb ihc iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -2658,7 +2658,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
       obtain ⟨a, ha, has⟩ := list_stuck hl
       rcases ht hSP a ha with rfl | hT
       · exact ih Bf env env' hΓ hTy fuel hfn has
-      · exact absurd has (total_not_stuck (envOk_all hΓ) hT fuel)
+      · exact absurd has (total_not_stuck hO (envOk_all hΓ) hT fuel)
     | OutOfFuel => simp only [hl] at hs; cases hs
   case strConcat a a' b b' ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -2889,7 +2889,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
       · cases hs
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
-      exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+      exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
     · cases hs
   case isCtor e e' c c' hc he ihe =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -3042,7 +3042,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
       exact ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) hbody
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
-      exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+      exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
     · cases hs
   case inlineAt f tps θ es e' k0 ps tparams body m hf htp hθ hl hb ht =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -3067,7 +3067,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
         hTy0 (fuel - 1) (by omega) hbody
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
-      exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+      exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
     · cases hs
   case beta ps b es e' k0 hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -3091,7 +3091,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
         · cases hs
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
-      exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+      exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
     · cases hs
   case betaInl f tps ps b es e' k0 hf h0 hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -3133,7 +3133,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
         · cases hcl
       · next hsl =>
         obtain ⟨a, ha', hsa⟩ := list_stuck hsl
-        exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+        exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
       · cases hs
     · next hscl =>
       split at hscl
@@ -3923,7 +3923,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
     intro Bf env env' hΓ hTy fuel hfn hs
     have hdv : ∃ dv, fevalA A noGraph O Ps fuel env d = .Ok dv := by
       rcases hdt (by simpa [LSig.at] using hSP) with ht | ⟨c, tps, rfl, hc, hni⟩
-      · obtain ⟨dv, h, -⟩ := total_ok (A := A) (G := noGraph) (O := O) (P := Ps) (envOk_all hΓ).has ht fuel
+      · obtain ⟨dv, h, -⟩ := total_ok hO (A := A) (G := noGraph) (O := O) (P := Ps) (envOk_all hΓ).has ht fuel
         exact ⟨dv, h⟩
       · obtain ⟨c', hc'⟩ := Option.isSome_iff_exists.mp hc
         obtain ⟨fs, hcf⟩ := hC.noInv hSP c _ c' (ctorAt_val hO hC hTy (ctorAt_spec hc')) hni
