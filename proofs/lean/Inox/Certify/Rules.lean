@@ -2041,17 +2041,20 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         (Inox.TypedTerms.queryRefs_hold (tot := R.total) hO hTW
           (fun h => by simp [Inox.Semantics.partialFns, h]) hTV hM.2.1 _ _)
         ((hLr M hM.2.1).refs _)
-      obtain ⟨p, hp, ht, hd, he⟩ := witCands_mem w hw
+      obtain ⟨p, hp, ht, he⟩ := witCands_mem w hw
       have hE : ∃ E, Inox.TypedTerms.CtxOk (dataOf r) O R.program (L.sig R).cmap
           (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M [] w.ctx E := by
         rcases he with he | ⟨t, ht, hte, he⟩
         · exact ⟨[], by rw [he]; exact trivial⟩
         · obtain ⟨E, hE, -⟩ := hr t (witTerms_refs ▸ ht)
           exact ⟨E, by rw [he, ← hte]; exact hE⟩
+      rcases ht with ⟨ht, hd, hy⟩ | ⟨ht, hd, hte, hT⟩
+      swap
+      · exact witRef_of_typed hO hTW hok hd (hr p.1 (witTerms_refs ▸ List.mem_map_of_mem hp)) ht hte hT hE
       rcases List.mem_append.mp hp with hp | hp
       · obtain ⟨t, htm, rfl⟩ := List.mem_map.mp hp
-        exact Inox.TypedTerms.witRef_of_ref hTW hok hd (ht ▸ hr t (List.mem_append_left _ htm)) hE
-      · exact (hLr M hM.2.1).wit hTW hok hp ht hd hE) hA1 hsat1 hQ
+        exact Inox.TypedTerms.witRef_of_ref hTW hok hd hy (ht ▸ hr t (List.mem_append_left _ htm)) hE
+      · exact (hLr M hM.2.1).wit hTW hok hp ht hd hy hE) hA1 hsat1 hQ
   exact Inox.Rules.no_agreeing_model_of_rulesITK_nf sound hO hTQ hty hS_sig hP hEnv
     hAccept hassums hcheck htrust hapart hin rfl rfl hbase hE hEB halls hcx rfl rfl hqs
     (fun _ => rfl) hbound (fun ht => Inox.AdtTypings.adtOkNF_of_adtOk (hAdt ht)) (K := K)

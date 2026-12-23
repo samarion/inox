@@ -87,6 +87,8 @@ structure ArgWit where
   xs : List ArgConst
   /-- the applications of the function value have values (`AppsDet`) -/
   det : Bool := false
+  /-- the function value is of the type, so that there are no such arguments -/
+  typ : Bool := false
 
 /-- The parameters of the type of `w`. -/
 def ArgWit.ps (w : ArgWit) : List Param := ((fnParts w.T).map (·.1)).getD []
@@ -151,7 +153,8 @@ def WitOk (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT
     (M : SmtModel) (w : ArgWit) : Prop :=
   ∃ E f f', CtxOk D O Ps K C CT M [] w.ctx E ∧
     HoldsAt D O Ps K C CT M (.Env [] E) w.t.z w.t.k (erase w.T) w.t.A f f' ∧
-    (w.det = true → AppsDet O Ps f (erase_params w.ps)) ∧
+    ((w.det = true → AppsDet O Ps f (erase_params w.ps)) ∧
+      (w.typ = true → __smtx_model_eval M w.con = .Boolean false)) ∧
     ((__smtx_model_eval M w.con = .Boolean false ∧
         ¬O.DetC QEquiv.SQ (.has_type Ps (.Env [] E) f w.T) false) ∨
       __smtx_model_eval M w.con = .Boolean true ∧ ∃ vs, vs.length = w.ps.length ∧
@@ -160,12 +163,13 @@ def WitOk (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT
           O.has_type Ps (.Env [] (if w.dep then bindArgs w.ps vs E else E)) r w.U = true)
 
 /-- The variables of the context of `w` have values, and its term holds a function value of the erasure of
-its type, whose applications have values where `w` says so. -/
+its type, whose applications have values, or which is of the type, where `w` says so. -/
 def WitRef (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (M : SmtModel) (w : ArgWit) : Prop :=
   ∃ E f f', CtxOk D O Ps K C CT M [] w.ctx E ∧
     HoldsAt D O Ps K C CT M (.Env [] E) w.t.z w.t.k (erase w.T) w.t.A f f' ∧
-    (w.det = true → AppsDet O Ps f (erase_params w.ps))
+    (w.det = true → AppsDet O Ps f (erase_params w.ps)) ∧
+    (w.typ = true → O.has_type Ps (.Env [] E) f w.T = true)
 
 /-- What `low` says of a type, a kind and a type of the query: the values of the type have
 lowerings of them. -/
@@ -283,7 +287,7 @@ theorem WitOk.keeps {w : ArgWit} {s : native_String} {S : SmtType} (hf : w.free 
   rintro M u ⟨E, f, f', hE, hf, hd, h⟩
   have he : __smtx_model_eval (setConst s S M u) w.con = __smtx_model_eval M w.con :=
     eval_setConst hs M u _ (mentions_other (hc _ List.mem_cons_self) _ _)
-  refine ⟨E, f, f', hE.setConst hs hu, hf.setConst hs hz, hd, ?_⟩
+  refine ⟨E, f, f', hE.setConst hs hu, hf.setConst hs hz, ⟨hd.1, fun h => he.trans (hd.2 h)⟩, ?_⟩
   rw [he]
   refine h.imp id fun ⟨h1, vs, h2, h3, h4⟩ => ⟨h1, vs, h2, h3.setConst hs ?_, h4⟩
   exact hctx hu fun a ha =>
@@ -291,13 +295,13 @@ theorem WitOk.keeps {w : ArgWit} {s : native_String} {S : SmtType} (hf : w.free 
 
 /-- `WitRef` of a term that holds a value of its type. -/
 theorem witRef_of_ref {PW : Program} (hTW : O.TypingWF PW) {low : Ty → LK → Ty → Bool} {w : ArgWit}
-    (hok : w.ok D low = true) (hd : w.det = false) {M : SmtModel}
+    (hok : w.ok D low = true) (hd : w.det = false) (hy : w.typ = false) {M : SmtModel}
     (h : RefHold D O Ps K C CT M w.t) (hE : ∃ E, CtxOk D O Ps K C CT M [] w.ctx E) : WitRef D O Ps K C CT M w := by
   simp only [ArgWit.ok, Bool.and_eq_true] at hok
   obtain ⟨bs, -, f, f', he, hA, ⟨hft, hfk⟩, hfc⟩ := h
   obtain ⟨E, hE⟩ := hE
   rw [has_type_sameClosed hTW hok.1.1.1.1.1.2 bs E] at hft
-  exact ⟨E, f, f', hE, ⟨he, hA, ⟨hft, hfk⟩, hfc⟩, fun h => by rw [hd] at h; cases h⟩
+  exact ⟨E, f, f', hE, ⟨he, hA, ⟨hft, hfk⟩, hfc⟩, fun h => by (rw [hd] at h; cases h), fun h => by (rw [hy] at h; cases h)⟩
 
 /-- A model takes the arguments of `w` where Inox determines that the function value isn't of its
 type, and what its other constants say (`Good`) stays. -/
@@ -337,10 +341,11 @@ theorem choose_witness (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD :
           (List.mem_map_of_mem (f := fun a : ArgConst => (a.1, trT D a.2.2)) ha))
       ⟨hkeep _ List.mem_cons_self M _ hg, eval_setConst_self M _, hE.setConst hc.1 hc.2.2,
         hf.setConst hc.1 hc.2.1⟩
-    exact ⟨M', h1, h4, E, f, f', h2', h3, happ, .inr ⟨h2, vs, h5, h6, hfail⟩⟩
+    exact ⟨M', h1, h4, E, f, f', h2', h3, ⟨happ.1, fun h => by
+      cases (happ.2 h).symm.trans (hTW.detC _ _ hdet)⟩, .inr ⟨h2, vs, h5, h6, hfail⟩⟩
   · exact ⟨setConst w.c .Bool M (.Boolean false), hkeep _ List.mem_cons_self M _ hg,
       wf_setConst_bool hw false, E, f, f', hE.setConst hc.1 hc.2.2, hf.setConst hc.1 hc.2.1,
-      happ, .inl ⟨eval_setConst_self M _, hdet⟩⟩
+      ⟨happ.1, fun _ => eval_setConst_self M _⟩, .inl ⟨eval_setConst_self M _, hdet⟩⟩
 
 /-- A model takes the arguments of each of `ws` where Inox determines that its function value isn't
 of its type, and what `Good` says stays. -/
