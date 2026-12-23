@@ -76,8 +76,14 @@ theorem unfTypingOk_inBs (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     simp only [ih]
     rfl
 
+theorem witTypedAsm_inBs : witTypedAsm R (L.withInBs bs) = witTypedAsm R L := by
+  funext g e
+  unfold witTypedAsm pathTypedIn depTypedIn
+  simp only [pathsTo_inBs]
+  rfl
+
 theorem typGuards_inBs : typGuards R (L.withInBs bs) = typGuards R L := by
-  funext Γ x T g; simp only [typGuards, unfTypingOk_inBs]
+  funext Γ x T g; simp only [typGuards, unfTypingOk_inBs, witTypedAsm_inBs]
 
 theorem setTypingAsm_inBs (Γs : List (Id × Ty)) :
     setTypingAsm R (L.withInBs bs) Γs = setTypingAsm R L Γs := rfl
@@ -85,8 +91,8 @@ theorem setTypingAsm_inBs (Γs : List (Id × Ty)) :
 theorem typedAsm_inBs (Γs : List (Id × Ty)) :
     typedAsm R (L.withInBs bs) Γs = typedAsm R L Γs := by
   funext a
-  unfold typedAsm pathTypedAsm witTypedAsm depTypedAsm pathTypedIn
-  simp only [pathsTo_inBs, unfTypingOk_inBs, setTypingAsm_inBs]
+  unfold typedAsm pathTypedAsm depTypedAsm pathTypedIn depTypedIn
+  simp only [pathsTo_inBs, unfTypingOk_inBs, setTypingAsm_inBs, witTypedAsm_inBs]
   rfl
 
 theorem typedAsmsOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) (n : Nat) :

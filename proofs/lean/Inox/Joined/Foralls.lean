@@ -6221,6 +6221,10 @@ def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps
       | .TupleType Ts, _ => (List.range Ts.length).any fun i => match Ts[i]? with
         | some U => unfTypingOk R L Γ ps n (.TupleSelect es (i + 1)) U none a
         | none => false
+      | .SigmaType Ps U, _ => (List.range (Ps.length + 1)).any fun i =>
+        match (param_types Ps ++ [U])[i]? with
+        | some V => unfTypingOk R L Γ ps n (.TupleSelect es (1 + i)) V none a
+        | none => false
       | .ADTType s _, none => R.ctors.all fun
         | .Constructor cI s' fs => s' != s || unfTypingOk R L Γ ps n es T (some (cI, fs)) a
       | .ADTType s tps, some (_, fs) => decide (fieldSels es ≤ fieldDepth 1000 a) && fs.any fun
@@ -6230,11 +6234,6 @@ def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps
       | _, _ => false) ||
     ps.any (fun d => Inox.Lowered.exprEq 1000 d.path es &&
       partGuard R L Γ (fun e U c => unfTypingOk R L Γ ps n e U none c) T d a))
-
-/-- Whether an expression of the query holds where a variable of the input, in a context, has a value
-of a type: it is the typing of the variable, unfolded (`unfTypingOk`). -/
-def typGuards (R : InputRead) (L : Link) : TypGuards :=
-  fun Γ x T g => unfTypingOk R L Γ [] 40 (.Variable x) T none g
 
 /-- The conjunct `c` is the predicate of one of the refinements of the type `T` (`refsOf`), with
 its variable bound to the expression `e'` of the query, of the kind `k`, lowered
@@ -6446,27 +6445,52 @@ parameter of a quantifier of the type `T`, as itself. -/
 def Link.witCtx (L : Link) (R : InputRead) (y : Id) (T : Ty) : Id → Option (Expr × LK) :=
   wctxK (L.witDK R) (L.ctx R) (L.wits R) [(y, y)] [.Param y T]
 
-/-- `pathTypedIn` of the paths of a variable `y` of the query that witnesses a parameter, of closed
-type, of a negated quantifier that is a conjunct of a constraint of the input (`adtWitOk`): the
-witness is then a value of that type. -/
-def witTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
-  (L.wkeys R).any fun (y, T) => adtWitOk R L y && closedIn 100 [] T &&
-    pathTypedIn (R.only y T) (L.fnKindOk R) L (L.sig R) (L.witCtx R y T) g e
-
 /-- The variables and the paths of their values of `a` and of `b` are the same. -/
 def depsEq : List (Id × Expr) → List (Id × Expr) → Bool
   | [], [] => true
   | (x, e) :: a, (y, f) :: b => x == y && Inox.Lowered.exprEq 1000 e f && depsEq a b
   | _, _ => false
 
-/-- The expression `e` of the query is the lowering of a path of the input whose type mentions
-variables, that of the typing symbol `g` (`Link.tysD`), whose call at `e` then holds. -/
-def depTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
+/-- The expression `e` of the query is the lowering, where `Γ` gives the variables of `R`, of a path
+of them whose type mentions variables, that of the typing symbol `g` (`Link.tysD`), of a kind that
+`ok` accepts for this type. -/
+def depTypedIn (R : InputRead) (ok : Ty → LK → Bool) (L : Link) (S : Inox.Lowered.LSig)
+    (Γ : Id → Option (Expr × LK)) (g : Id) (e : Expr) : Bool :=
   (L.tys.find? (·.1 == g)).isNone && match L.tysD.find? (·.1 == g) with
-  | some (_, k, T, δ) => (pathsTo R L (L.sig R) (L.ctx R) 1000 e).any fun p =>
+  | some (_, k, T, δ) => (pathsTo R L S Γ 1000 e).any fun p =>
     (depTy R 1000 p).any (fun t => Inox.Lowered.tyEq 1000 t.1 T && depsEq t.2 δ) &&
-      pathLowers L (L.sig R) (L.ctx R) (fun k' => symKind k k' && L.fnKindOk R T k') p e
+      pathLowers L S Γ (fun k' => symKind k k' && ok T k') p e
   | none => false
+
+/-- The type `T` mentions variables of the input and those that `δ` gives paths of the input. -/
+def depsScoped (R : InputRead) (T : Ty) (δ : List (Id × Expr)) : Bool :=
+  (δ.all fun d => pathOn (R.vars.map Prod.fst) d.2) &&
+    (Inox.Joined.fvT T).all fun x => (δ.map Prod.fst ++ R.vars.map Prod.fst).contains x
+
+/-- `depTypedIn` of the paths of the input: the call of the typing symbol `g` at `e` holds where the
+graph reads its type at the values of the input (`Link.inBs`). -/
+def depTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
+  (L.tysD.find? (·.1 == g)).any (fun t => depsScoped R t.2.2.1 t.2.2.2) &&
+    depTypedIn R (L.fnKindOk R) L (L.sig R) (L.ctx R) g e
+
+/-- `pathTypedIn` of the paths of a variable `y` of the query that witnesses a parameter, of closed
+type, of a negated quantifier that is a conjunct of a constraint of the input (`adtWitOk`): the
+witness is then a value of that type. The type of the path, such as that of a component of a
+dependent tuple, may mention the components before it (`depTypedIn`), which the graph then reads in
+the witness (`Link.inBs`). -/
+def witTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
+  (L.wkeys R).any fun (y, T) => adtWitOk R L y && closedIn 100 [] T &&
+    (pathTypedIn (R.only y T) (L.fnKindOk R) L (L.sig R) (L.witCtx R y T) g e ||
+      (R.vars.lookup y).isNone &&
+        depTypedIn (R.only y T) (L.fnKindOk R) L (L.sig R) (L.witCtx R y T) g e)
+
+/-- Whether an expression of the query holds where a variable of the input, in a context, has a value
+of a type: it is the typing of the variable, unfolded (`unfTypingOk`), or one that holds of a witness
+of the query (`witTypedAsm`). -/
+def typGuards (R : InputRead) (L : Link) : TypGuards :=
+  fun Γ x T a => unfTypingOk R L Γ [] 40 (.Variable x) T none a || (match a with
+    | .FunctionInvocation g [] [e] => witTypedAsm R L g e
+    | _ => false)
 
 /-- An assumption of the query that holds where its variables are the lowerings of those of a
 solution of the input: the call of a typing symbol on a variable that it types
@@ -7088,7 +7112,7 @@ def Link.withPathTys (L : Link) (checked : Checked) (R : InputRead) (r : TermSte
           (depTy R 1000 p).map fun t => (kindOf p t.1, t.1, t.2)) <|>
         ((L.wkeys R).filter fun (y, T) => adtWitOk R L y && closedIn 100 [] T).findSome? fun (y, T) =>
           (pathsTo (R.only y T) L (L.sig R) (L.witCtx R y T) 1000 e).findSome? fun p =>
-            (pathTy (R.only y T) 1000 p).map fun T => (kindAt T, T, ([] : List (Id × Expr)))).map (g, ·)
+            (depTy (R.only y T) 1000 p).map fun t => (kindAt t.1, t.1, t.2)).map (g, ·)
   let found := found.filter fun t => tysCheck R r L (t.1, t.2.1, t.2.2.1)
   let (tys, tysD) := found.partition fun t => closedIn 100 [] t.2.2.1
   let (inp, named) := (L.tys.filter fun t => !found.any (·.1 == t.1)).partition fun t =>
