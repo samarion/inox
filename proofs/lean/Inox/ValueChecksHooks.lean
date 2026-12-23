@@ -161,10 +161,10 @@ theorem entriesRel_mono {Q1 Q2 : Value → Prop} : ∀ {xs ys : List BagEntry},
 
 section Shapes
 variable {O : Oracle} {P : Program} {N : Bags.Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {K : EncCfg}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {K : EncCfg}
 
 theorem rel_adt_tps {s c : Id} {tps vtps tps' : List Ty} {xs xs' : List Value}
-    (hr : Rel O P N R E T0 Ko S (kindOf K (.ADTType s tps)) (.ADTV c vtps xs) (.ADTV c tps' xs')) :
+    (hr : Rel O P N R E T0 S (kindOf K (.ADTType s tps)) (.ADTV c vtps xs) (.ADTV c tps' xs')) :
     tps' = encTys N vtps ∧ xs.length = xs'.length := by
   simp only [kindOf] at hr
   split at hr
@@ -191,7 +191,7 @@ theorem adt_check {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {s c : Id} {tps vtps fts tps' : List Ty} {xs xs' : List Value}
     (hf : field_types cs ss s tps c = some fts)
     (hc : value_checks O (.Program fs cs ss is' eqv ft) gt0 L0 (.ADTType s tps) (.ADTV c vtps xs) = true)
-    (hr : Rel O P N R E T0 Ko S (kindOf K (.ADTType s tps)) (.ADTV c vtps xs) (.ADTV c tps' xs'))
+    (hr : Rel O P N R E T0 S (kindOf K (.ADTType s tps)) (.ADTV c vtps xs) (.ADTV c tps' xs'))
     (hq : equality_ok ss gt0 s tps fts = true → ∀ fts', erase_all fts' = encTys N (erase_all fts) →
       equality_ok ss' g s (encTys N (erase_all tps)) fts' = true)
     (h : ∀ p ∈ (erase_all fts).zip xs',
@@ -223,7 +223,7 @@ end Shapes
 
 section Hooks
 variable {O : Oracle} {N : Bags.Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {K : EncCfg}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {K : EncCfg}
   {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation}
   {eqv : FunctionEquality} {ft : FunctionTypes}
   {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort} {is2 : List Interpretation}
@@ -233,7 +233,7 @@ variable {O : Oracle} {N : Bags.Names} {R : Nat → Value → Value → Prop}
 /-- The hooks of `value_rel` for `QE`, for an input whose functions have no type parameters
 (`ProgFit`) and whose instances `instances-ok` accepts. -/
 theorem qHooks
-    (hB : BaseCore O (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) N R E T0 Ko S
+    (hB : BaseCore O (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) N R E T0 S
       inv bi eq b1 b2)
     (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
@@ -248,7 +248,7 @@ theorem qHooks
     (hWs : ∃ d, lookup_sort ss' N.wbag = .Ok d)
     (hcsd : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → declared_params ss fl = true)
     (hgtd : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → declared_type ss u = true) :
-    QHooks O (.Program fs' cs' ss' is2 eqv2 ft2) N R E T0 Ko S K fs cs ss is' eqv ft gt L
+    QHooks O (.Program fs' cs' ss' is2 eqv2 ft2) N R E T0 S K fs cs ss is' eqv ft gt L
       (QE O (.Program fs' cs' ss' is2 eqv2 ft2) L' ss N S K)
       (QLE O (.Program fs' cs' ss' is2 eqv2 ft2) L' ss N S K) where
   base := fun t v v' hb hc hr _ =>

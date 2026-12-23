@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.ClosureEncodes
 import Inox.BagTyping
+import Inox.ContainsFunction
 
 /-!
 # Every value that checks has an encoding
@@ -94,6 +95,11 @@ theorem canon_of_distinct {O : Oracle} (hO : O.Sound) {Q : Program} {K : Value �
     simp only [bag_elems] at hd
     rw [distinct_values] at hd
     simp only [hnc x hx.1, Bool.false_eq_true, ↓reduceDIte] at hd
+    have hwf : without_functions (bag_elems rest) = bag_elems rest :=
+      Inox.without_functions_eq fun y hy => by
+        obtain ⟨m, hm⟩ := Inox.mem_bag_elems hy
+        exact hnc y (hr y m hm).1
+    rw [hwf] at hd
     cases hs : O.set_contains Q fuel (bag_elems rest) x with
     | Ok b =>
       cases b with
@@ -190,7 +196,7 @@ theorem ctor_sort_of_field_types {cs : List Constructor} {ss : List ADTSort} {s 
   split at h
   · split at h
     · split at h
-      · rename_i hs; rw [hs]
+      · rename_i hs; rw [hs.1]
       · cases h
     · cases h
   · cases h
@@ -420,14 +426,11 @@ theorem base_rel (htp : ∀ a n, Rel O P N R E T0 S (K.tparam a) (.GenericV a n)
     | exact ⟨_, .int _⟩
     | exact ⟨_, .bool _⟩
     | exact ⟨_, .prim _ _ rfl⟩
-    | exact ⟨_, htp _ _⟩
-    | (simp only [value_checks, prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
+    | (simp only [decide_eq_true_eq] at h; subst h; exact ⟨_, htp _ _⟩)
+    | (simp only [value_checks, value_in_range, fp_bits_ok, fp_format, Bool.and_eq_true,
+         decide_eq_true_eq] at hc
        refine ⟨_, .prim _ _ ?_⟩
-       simp only [Inox.Prim.PrimC.has, decide_eq_true_eq]
-       first
-       | exact hc
-       | (obtain ⟨⟨_, e⟩, h⟩ := hc; rw [← e]; exact h)
-       | (obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := hc; exact fun _ _ => ⟨h1, h2.symm⟩))
+       simp_all [Inox.Prim.PrimC.has])
 
 theorem tuple_rel : ∀ {ts : List Ty} {xs : List Value}, ts.length = xs.length →
     (∀ p ∈ ts.zip xs, ∃ v', Rel O P N R E T0 S (kindOf K p.1) p.2 v' ∧ Q p.1 v') →
@@ -540,7 +543,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
   | set u t xs ht _ ih =>
     have hc0 := hc
     simp only [value_checks, Bool.and_eq_true] at hc
-    have hcs := all_checks_mem hc.1.2
+    have hcs := all_checks_mem hc.2
     obtain ⟨xs', hl, hxs⟩ := list_choose
       (Q := fun x x' => Rel O P N R E T0 S (kindOf K u) x x' ∧ Q u x') xs
       fun x hx => ih x hx (hcs x hx)
@@ -588,7 +591,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
   | map k w kt vt xs d hkt hvt _ _ _ ihk ihw ihd =>
     have hc0 := hc
     simp only [value_checks, Bool.and_eq_true] at hc
-    have hcs := map_checks_mem hc.1.2.1
+    have hcs := map_checks_mem hc.2.1
     obtain ⟨xs', hl, hxs⟩ := list_choose
       (Q := fun e e' => match e, e' with
         | MapEntry.MapEntry a b, MapEntry.MapEntry a' b' =>
@@ -599,7 +602,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
         obtain ⟨a', ha', qa⟩ := ihk a b he (hcs a b he).1
         obtain ⟨b', hb', qb⟩ := ihw a b he (hcs a b he).2
         exact ⟨MapEntry.MapEntry a' b', ⟨ha', hb'⟩, qa, qb⟩
-    obtain ⟨d', hd', qd⟩ := ihd hc.1.2.2
+    obtain ⟨d', hd', qd⟩ := ihd hc.2.2
     obtain ⟨kt', hkt'⟩ := tyEnc_ex hkt
     obtain ⟨vt', hvt'⟩ := tyEnc_ex hvt
     have hr : Rel O P N R E T0 S (kindOf K (.MapType k w)) (.MapV kt vt xs d) (.MapV kt' vt' xs' d') := by
@@ -647,7 +650,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
       obtain ⟨w, hw, hl', -, hq⟩ := hcap c hcc x t ht
       rw [hl] at hw; cases hw
       exact ⟨_, hl', hq⟩
-    rcases hbr with ⟨⟨hp, htys⟩, c, ⟨⟨hcb, hd⟩, hct⟩, hty⟩ | ⟨ctx, ⟨⟨hm, hd⟩, hcb, hct⟩, hty⟩
+    rcases hbr with ⟨⟨hp, htys⟩, c, ⟨⟨hcb, hd⟩, hct⟩, hty⟩ | ⟨ctx, ⟨⟨⟨hm, -⟩, hd⟩, hcb, hct⟩, hty⟩
     · have htn : tys = [] := by cases tys <;> simp_all [no_type_bindings]
       have hcc : PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c :=
         ⟨hp, htn, hd, hcb, hct, is_type_inv hty⟩
