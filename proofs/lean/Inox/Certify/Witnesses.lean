@@ -421,7 +421,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
   refine ⟨rfl, rfl, _, v', ⟨hve, hvT, ⟨?_, vk_all hvk⟩, hvk⟩, fun T hd => ?_⟩
   · rw [Link.dTy, hT]
     rcases Bool.or_eq_true _ _ ▸ hcl with hcl | hcl
-    · exact hty' hcl []
+    · exact hty'.1 hcl []
     · simp only [liftValuedB, Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true] at hcl
       obtain ⟨⟨⟨-, hds⟩, hfree⟩, hcl⟩ := hcl
       split at hcl
