@@ -58,30 +58,33 @@ theorem pair_closed {n : Nat} {T : Ty} (h : closedIn n [] T = true) :
 
 /-- Whether a value of the type is found at a depth of at most `n`: a data value is one of a
 constructor whose fields have values of their types, of a sort without invariant. If `r`, the value
-is the same as itself: its data values are of sorts without an equality of their own. -/
-def inhabitedR (cs : List Constructor) (ss : List ADTSort) : Nat → Bool → Ty → Bool
-  | 0, _, _ => false
-  | n + 1, r, T => match T with
+is the same as itself: its data values are of sorts without an equality of their own. The value has no
+part of a type of data of `seen`, those around it: the smallest one doesn't. -/
+def inhabitedR (cs : List Constructor) (ss : List ADTSort) : Nat → List Ty → Bool → Ty → Bool
+  | 0, _, _, _ => false
+  | n + 1, seen, r, T => match T with
     | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
     | .RoundingModeType | .TypeParameter _
     | .SetType _ | .BagType _ => true
     | .BVType _ w => decide (0 < w)
     | .FPType e s => fp_format e s
-    | .MapType _ V => inhabitedR cs ss n r V
-    | .TupleType Ts => Ts.all (inhabitedR cs ss n r)
-    | .FunctionType _ U => Inox.Lowered.tyEq 0 (erase U) U && inhabitedR cs ss n true U
-    | .ADTType s args => args.all (closedIn 1000 []) && match lookup_sort ss s with
+    | .MapType _ V => inhabitedR cs ss n seen r V
+    | .TupleType Ts => Ts.all (inhabitedR cs ss n seen r)
+    | .FunctionType _ U => Inox.Lowered.tyEq 0 (erase U) U && inhabitedR cs ss n seen true U
+    | .ADTType s args => !seen.any (Inox.Lowered.tyEq 100 (.ADTType s args)) && args.all (closedIn 1000 []) &&
+      match lookup_sort ss s with
       | .Ok (.Sort _ tparams none eq) => !(r && eq.isSome) && tparams.length == args.length &&
         cs.any fun | .Constructor c _ _ => match lookup_ctor cs c with
           | .Ok (.Constructor _ s' fs) => s' == s && fs.all fun
-            | .Param _ F => inhabitedR cs ss n r (dsubst (bindS noS (bind_types tparams args [])) F)
+            | .Param _ F => inhabitedR cs ss n (.ADTType s args :: seen) r
+                (dsubst (bindS noS (bind_types tparams args [])) F)
           | _ => false
       | _ => false
     | _ => false
 
 /-- Whether a value of the type is found at a depth of at most `n`. -/
 def inhabited (cs : List Constructor) (ss : List ADTSort) (n : Nat) (T : Ty) : Bool :=
-  inhabitedR cs ss n false T
+  inhabitedR cs ss n [] false T
 
 /-- The variable that the lambda of a constant function captures. -/
 def constVar : Id := "$c"
@@ -314,10 +317,11 @@ theorem inhab_fields (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
 open Classical in
 /-- A type of `inhabitedR` has a value, which is the same as itself if `r`. -/
 theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
-    ∀ (n : Nat) (r : Bool) (T : Ty), inhabitedR (pCs P) (pSs P) n r T = true → ∃ v, InhabR O P r T v
-  | 0, _, _, h => by simp [inhabitedR] at h
-  | n + 1, r, T, h => by
-    have ih := inhabitedR_typed hO hTW n
+    ∀ (n : Nat) (seen : List Ty) (r : Bool) (T : Ty), inhabitedR (pCs P) (pSs P) n seen r T = true →
+      ∃ v, InhabR O P r T v
+  | 0, _, _, _, h => by simp [inhabitedR] at h
+  | n + 1, seen, r, T, h => by
+    have ih := fun {seen : List Ty} => inhabitedR_typed hO hTW n seen
     have scalar : ∀ v, baseV (erase T) v = true →
         (∀ E, O.Det (.has_type P (.Env [] E) v T) true) → ∃ v, InhabR O P r T v :=
       fun v hb ht => inhab_of_det hTW (.base hb) (fun qa _ _ =>
@@ -407,7 +411,7 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
     · next s args =>
       obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
       simp only [Bool.and_eq_true] at h
-      obtain ⟨hc, h⟩ := h
+      obtain ⟨⟨-, hc⟩, h⟩ := h
       split at h
       · next s0 tparams eq hs =>
         simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -444,7 +448,7 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
 /-- A type of `inhabited` has a value. -/
 theorem inhabited_typed (hO : O.Sound) (hTW : O.TypingWF P) (n : Nat) (T : Ty)
     (h : inhabited (pCs P) (pSs P) n T = true) : ∃ v, Inhab O P T v :=
-  (inhabitedR_typed hO hTW n false T h).imp fun _ h => h.1
+  (inhabitedR_typed hO hTW n [] false T h).imp fun _ h => h.1
 
 /-- The parameters of `inhabited` types have values of their types. -/
 theorem inhabited_params (hO : O.Sound) (hTW : O.TypingWF P) {n : Nat} :
