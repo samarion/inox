@@ -39,7 +39,7 @@ theorem fn_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs
       QHooks O P N R E T0 Ko S K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL)
     (hf : O.has_type (Pin fs cs ss is' eqv ft) env f (.FunctionType ts u) = true)
     (ha : ∀ gt w, instances_ok (Pin fs cs ss is' eqv ft) gt gt = true → equiv_value f w = true →
-      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL
+      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL
         (erase (O.resolve (env_types env) (.FunctionType ts u))) w) :
     ∃ w gt, equiv_value f w = true ∧ instances_ok (Pin fs cs ss is' eqv ft) gt gt = true ∧
       ∃ w', Rel O P N R E T0 Ko S (kindOf K (O.resolve (env_types env) (.FunctionType ts u))) w w' ∧
