@@ -2919,15 +2919,16 @@ theorem witKindT_witTy {T : Ty} (h : (witKindT T).isSome = true) :
   · exact h
 
 /-- What the variables of the query that witness parameters of quantifiers are: the functions of
-`wg` apply those of function types, and those of the other types of elements are lowered by
-`lowC`, at the kinds of `ekOf`. -/
+`wg` apply those of function types, those of the other types of elements are lowered by
+`lowC`, at the kinds of `ekOf`, and those of the types with function values inside along the type, at
+the kinds of `Link.gk`. -/
 def Link.wits (L : Link) (R : InputRead) : Wits where
   fns := L.wg R
-  ek T := if (witKindT T).isSome then none else ekOf L.τ (L.witDs R) T
+  ek T := if (witKindT T).isSome then none else (ekOf L.τ (L.witDs R) T).or (L.gk R T)
   ek_wit U h := ⟨by simp [h], by simp [witKindT_witTy h]⟩
-  ek_fn As B := by simp [ekOf]
-  ek_pi ps B := by simp [ekOf]
-  ek_sigma ps B := by simp [ekOf]
+  ek_fn As B := by simp [ekOf, Link.gk, isFnTy]
+  ek_pi ps B := by simp [ekOf, Link.gk, isFnTy]
+  ek_sigma ps B := by simp [ekOf, Link.gk, Link.fnK, kA]
 
 /-- `lowC` lowers the values of the type `T'` of elements to values of the type `T`. -/
 def witElOk (D : List Data) (L : Link) (T' T : Ty) : Bool :=
@@ -4203,12 +4204,26 @@ def quantTys : Nat → Expr → List Ty
     | .PropImplies a b | .Implies a b | .PropAssume a b | .Assume a b => quantTys n a ++ quantTys n b
     | _ => []
 
+/-- The types of functions inside the maps and the datatypes of the type, `n` deep, whose codes in the
+values of its sort a typing symbol may say nothing of (`rightTy`). -/
+def partFnTys (R : InputRead) : Nat → Bool → Ty → List Ty
+  | 0, _, _ => []
+  | n + 1, inside, T => match T with
+    | .RefinementType _ T _ | .SetType T => partFnTys R n inside T
+    | .TupleType Ts => Ts.flatMap (partFnTys R n inside)
+    | .MapType A B => partFnTys R n true A ++ partFnTys R n true B
+    | .ADTType s Us => R.ctors.flatMap fun
+      | .Constructor c s0 _ => if s0 == s then
+          (fieldsAt R.ctors R.sorts s Us c).flatMap (partFnTys R n true) else []
+    | .FunctionType Ts U => if inside then [erase (.FunctionType Ts U)] else []
+    | _ => []
+
 /-- The types of functions without refinements over which the quantifiers of the constraints
-quantify, each once, that have a default function value (`Link.qf`): those of functions that are
-partial. -/
+quantify, or inside the types over which they do (`partFnTys`), each once, that have a default function
+value (`Link.qf`): those of functions that are partial. -/
 def quantFnTys (R : InputRead) : List Ty :=
   if R.total then [] else
-  (R.final.flatMap (quantTys 20)).foldl (fun acc T =>
+  ((R.final.flatMap (quantTys 20)).flatMap fun T => T :: partFnTys R 5 false T).foldl (fun acc T =>
     if (T matches .FunctionType _ _) && tyEq 100 (erase T) T && typedTy R.ctors R.sorts (erase T) &&
       (dfltV (compSorts R.ctors R.sorts) (erase T)).isSome && !acc.any (tyEq 100 · T) then acc ++ [T] else acc) []
 
@@ -4954,10 +4969,10 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
         -- the function values of the reading with the hints for them, at any graph (`LK.like`)
         | some { params := [(_, .FunctionType As _)], .. } => .fn "" As.length
         | _ => if (L.decTy R T || L.decDeep R T) && R.guardTys.any (tyEq 100 · T) then L.parKind R T
-          else ((ekOf L.τ (L.ds R) T).or (L.fk R T)).getD (kindOfTy T)
+          else ((ekOf L.τ (L.ds R) T).or ((L.gk R T).or (L.fk R T))).getD (kindOfTy T)
     pure (g, k, T)
   let L := { L with tys := tys.filter fun t => tysCheck R r L t &&
-    (!parOnly t.2.2 || R.guardTys.any (tyEq 100 · t.2.2)) }
+    (!parOnly t.2.2 || (R.guardTys ++ R.final.flatMap (quantTys 20)).any (tyEq 100 · t.2.2)) }
   -- the element and the rest of the unfolded typings of the sets of the input in the query
   let sd := ((queryOf r.tuples (appIds r) r.query).flatMap (sdOf 8)).filterMap fun (q, e, rest) =>
     (R.vars.find? fun (x, _) => match L.ctx R x with
@@ -5138,11 +5153,11 @@ theorem witTyOk_cases {D : List Data} {R : InputRead} {L : Link} {y : Id} {T' T 
   · next hk => exact .inl ⟨by simpa using hk, h⟩
 
 theorem Link.wits_ek {R : InputRead} {L : Link} {T : Ty} {k : LK} (h : (L.wits R).ek T = some k) :
-    ekOf L.τ (L.witDs R) T = some k := by
+    ekOf L.τ (L.witDs R) T = some k ∨ (ekOf L.τ (L.witDs R) T = none ∧ L.gk R T = some k) := by
   simp only [Link.wits] at h
   split at h
   · cases h
-  · exact h
+  · exact Option.or_eq_some_iff.mp h
 
 theorem waFree_spec {R : InputRead} {r : TermSteps} {L : Link} {Ts : List Ty} {U : Ty} {g : Id}
     {s : Sig} (h : waFree R r L Ts U g s = true) (hn : s.name = g) :
@@ -5644,29 +5659,43 @@ def lowerConsWBy (rfm : LSig → (Id → Option (Expr × LK)) → List Param →
   | some c' => weakOk L 4 c' (lamSub L q')
   | none => false
 
-/-- The instances of datatypes of `kd` that `chk` accepts, where it is given the instances that it
-accepts. -/
-def Link.instFix (L : Link) (chk : (Id → List Ty → Bool) → Id → List Ty → Bool) :
+/-- The instances of the list `l` of datatypes at type arguments that `chk` accepts, given the others that
+it does: the largest set of them that it accepts with itself. -/
+def instFix (l : List (Id × List Ty)) (chk : (Id → List Ty → Bool) → Id → List Ty → Bool) :
     Id → List Ty → Bool :=
   let mem := fun (l : List (Id × List Ty)) s tps =>
     l.any fun p => p.1 == s && Inox.Lowered.tysEqB p.2 tps
-  mem (filterFix (fun l p => chk (mem l) p.1 p.2) (L.kd.length + 1) L.kd)
+  mem (filterFix (fun l p => chk (mem l) p.1 p.2) (l.length + 1) l)
 
 /-- The types of the fields of every constructor of the datatype `s` at the type arguments `tps`
 are of `ok`. -/
 def ctorFieldsAll (R : InputRead) (s : Id) (tps : List Ty) (ok : List Ty → Bool) : Bool :=
   R.ctors.all fun | .Constructor c s0 _ => s0 != s || ok (fieldsAt R.ctors R.sorts s tps c)
 
-/-- The datatypes, at type arguments, that are lowered along the types of their fields, whose values in
-the query are all what a value of the input is lowered to: the types of their fields are of `ontoTy`,
-and the constructors of the datatype of the query are those of their constructors. -/
-def Link.ontoKd (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
-  L.kdOk R && L.instFix (fun dk s tps => ctorFieldsAll R s tps (ontoTys L.τs dk (fun _ => false)
-        (foA (L.sig R).eqSorts L.τ L.kdom L.nmE fun _ => none)) &&
+/-- The datatypes of the list `l`, at type arguments, that are lowered along the types of their fields,
+with the codes of the function values of the types that `cg` gives a function, whose values in the query
+are all what a value of the input is lowered to: the types of their fields are of `ontoTy`, with types of
+functions of `fn`, and the constructors of the datatype of the query are those of their constructors. -/
+def Link.ontoIn (L : Link) (R : InputRead) (r : TermSteps) (l : List (Id × List Ty))
+    (cg : Ty → Option Id) (fn : Ty → Bool) : Id → List Ty → Bool :=
+  instFix l fun dk s tps => ctorFieldsAll R s tps (ontoTys L.τs dk fn
+        (foA (L.sig R).eqSorts L.τ (fun s tps => l.any fun p => p.1 == s && Inox.Lowered.tysEqB p.2 tps)
+          L.nmE cg)) &&
     (dataOf r).all fun d => d.name != lowData L.μ s tps || d.ctors.all fun p =>
       R.ctors.any fun | .Constructor c _ _ => (match lookup_ctor R.ctors c with
           | .Ok (.Constructor c0 s0 _) => c0 == c && s0 == s
-          | _ => false) && (L.sig R).ctors c (erase_all tps) == some p.1) s tps
+          | _ => false) && (L.sig R).ctors c (erase_all tps) == some p.1
+
+/-- `Link.ontoIn` of the datatypes without function values in their fields. -/
+def Link.ontoKd (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
+  L.kdOk R && L.ontoIn R r L.kd (fun _ => none) (fun _ => false) s tps
+
+/-- Every integer stands for a function value of the type `T` (`Link.qfn`). -/
+def Link.ontoFn (L : Link) (R : InputRead) (T : Ty) : Bool := (L.qfn R (erase T)).isSome
+
+/-- `Link.ontoIn` of the datatypes that may have function values in their fields. -/
+def Link.ontoKf (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
+  L.kfOk R && L.ontoIn R r L.kf (L.cgFn R) (L.ontoFn R) s tps
 
 /-- The datatypes, at type arguments, whose values in the query are all what a value of the input is
 lowered to: those of `ontoKd`, and those of `elemData` that `lowM` pairs with a datatype of the query. -/
@@ -5674,22 +5703,32 @@ def Link.ontoData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : Lis
   L.ontoKd R r s tps || tps.isEmpty && L.elemData R s && (lowM R r L).any fun (s0, Ts, s') =>
     s0 == s && Ts.isEmpty && s' == lowData L.μ s []
 
-/-- The sort of a parameter of a type `T` of elements (`ekOf`) whose values a typing symbol guards,
-and the kind of these values: the type that `T` is lowered to (`lowTy`), whose values the program of
-the query types with an answer, as its datatypes have fields refined only by predicates of
-`PureExpr`. -/
-def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
+/-- The values of the type that `T` is lowered to (`lowTy`) are typed by the program of the query with an
+answer, as its datatypes have fields refined only by predicates of `PureExpr`, and the typing symbol of
+`T` says that the value it finds is of this type. -/
+def Link.guardSort (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Bool :=
   let D := dataOf r
   let A := lowTy L.τs L.μ T
+  ekTyOk D L.τ L.τs L.μ T && (L.symTy R T).any (Inox.Lowered.tyEq 100 · A) &&
+    Inox.Bridge.fieldTyN (wfNames (L.refinements R) D) A &&
+    wfDatas (L.refinements R) D (wfNames (L.refinements R) D) && foDataCheck D
+
+/-- The sort of a parameter of a type `T` whose values a typing symbol guards, and the kind of these
+values: the type that `T` is lowered to, for a type of elements (`ekOf`) and for one whose values have
+function values inside (`Link.gk`). The parts of the values of the sort that the symbol says nothing
+of are all what a value of the input is lowered to (`rightTy`). -/
+def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
   match ekOf L.τ (L.witDs R) T with
   | some k =>
-    if ekTyOk D L.τ L.τs L.μ T && rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false)
-          (foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none)) T &&
-        (L.symTy R T).any (Inox.Lowered.tyEq 100 · A) &&
-        Inox.Bridge.fieldTyN (wfNames (L.refinements R) D) A &&
-        wfDatas (L.refinements R) D (wfNames (L.refinements R) D) && foDataCheck D
-    then some (A, k) else none
-  | none => none
+    if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false)
+          (foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none)) T
+    then some (lowTy L.τs L.μ T, k) else none
+  | none => match L.gk R T with
+    | some k =>
+      if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R)
+            (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R))) T
+      then some (lowTy L.τs L.μ T, k) else none
+    | none => none
 
 /-- `lowerConsWBy` with quantifiers over refinements guarded by their predicates (`lowerForallR`),
 or, where the query guards quantifiers by typing symbols, by those of the types of their
@@ -6737,7 +6776,7 @@ def Link.withPathTys (L : Link) (checked : Checked) (R : InputRead) (r : TermSte
   let Qt := queryOf r.tuples (appIds r) r.query
   let kindAt (T : Ty) : LK := match wrapTy L.τ T with
     | some c => .wrap c
-    | none => ((ekOf L.τ (L.ds R) T).or (L.fk R T)).getD (kindOfTy T)
+    | none => ((ekOf L.τ (L.ds R) T).or ((L.gk R T).or (L.fk R T))).getD (kindOfTy T)
   -- the function values of a path are of the kind that the path is lowered at
   let kindOf (p : Expr) (T : Ty) : LK := if !isFnTy T then kindAt T else
     match Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) p with
@@ -6762,8 +6801,9 @@ def Link.withPathTys (L : Link) (checked : Checked) (R : InputRead) (r : TermSte
 `Link.decDeep`, where they are of `deepSort` (`Link.symTy`). -/
 def Link.withDeepTys (L : Link) (R : InputRead) (r : TermSteps) : Link :=
   let parOf (g : Id) : Option (List Ty) := ((freeSigs r).find? (·.name == g)).map (·.params.map Prod.snd)
-  let sy := L.tys.filterMap fun (g, _, T) => if L.decDeep R T then match parOf g with
-      | some [A] => if deepSort R r L T A && L.tys.all fun (g', _, T') =>
+  let sy := L.tys.filterMap fun (g, _, T) => if L.decDeep R T || (L.gk R T).isSome then match parOf g with
+      | some [A] => if (L.decDeep R T && deepSort R r L T A ||
+          !L.decDeep R T && Inox.Lowered.tyEq 100 A (lowTy L.τs L.μ T)) && L.tys.all fun (g', _, T') =>
           !tyBeq T T' || (parOf g').any (tysEqB [A]) then some (T, A) else none
       | _ => none
     else none

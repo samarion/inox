@@ -153,7 +153,7 @@ theorem codesAtTy_link {O : Oracle} (hO : O.Sound) {cd : Ty → Value → Int} {
     cases hg : fnTyGraph (L.cg R) T with
     | none =>
       rw [fnCodes_none (by rw [hg]; rfl)]
-      exact vk_all hv
+      exact hv
     | some g0 =>
       obtain ⟨-, ps, b, e, rfl⟩ := has_type_fn_clo hO hTW (isFnTy_of_graph hg) ht
       have hC : L.fnCodes O cd R (codesT O R.program cd) T =
@@ -178,14 +178,26 @@ theorem codesAtTy_link {O : Oracle} (hO : O.Sound) {cd : Ty → Value → Int} {
       · next g =>
         obtain ⟨_, _, _, j, B, h, rfl, hj, hb⟩ := vk_code_clo hv
         cases h
-        exact vk_code_of (by rw [codesAt_all]) (hct hok hj hb)
+        obtain ⟨B', hj', hb'⟩ := codesAt_mk (CT := linkCT O cd R L) (h := g)
+          (C := fun j => some fun v => L.StandsFor O cd R T v j) rfl (hct hok hj hb)
+          (codesAt_inv hj hb).2
+        exact vk_code_of hj' hb'
       · next g n =>
         obtain ⟨j, qs, hr, rfl, hn, hl⟩ := hv
         refine ⟨j, qs, ?_, rfl, hn, hl⟩
-        rw [codesAt_all]
         cases hr with
-        | mk hj hb => exact .mk rfl (hct hok hj hb)
+        | mk hj hb =>
+          obtain ⟨B', hj', hb'⟩ := codesAt_mk (CT := linkCT O cd R L) (h := g)
+            (C := fun j => some fun v => L.StandsFor O cd R T v j) rfl (hct hok hj hb)
+            (codesAt_inv hj hb).2
+          exact .mk hj' hb'
       · cases hok
+
+/-- What the typing symbol `t` of the query means in the intended model (`Link.mng`): it also says
+which function value the codes inside the value that it finds stand for, where the dispatchers of
+the link apply them. -/
+noncomputable def Link.mngC (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (L : Link) (t : Id) :
+    Mng := { L.mng R t with ct := linkCT O cd R L }
 
 /-- A code that a dispatcher takes for a function value is its code, where the query quantifies over
 no function values of the type. -/
