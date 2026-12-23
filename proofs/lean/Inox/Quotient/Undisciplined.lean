@@ -9,12 +9,16 @@ The program has one quotient, of the integers by the relation that always holds,
 that reads its representations. The constraint `f(q) == 1` on a function `f` and a value `q` of
 the quotient reads no representation, and the program satisfies all that `quotientAssumption_of`
 asks but the discipline of its function values. Still, the solver's assumption doesn't hold
-(`undisciplined`): the closure `q => if (read(q) == z) 0 else 1` is a value of the type of `f`, and
-where `z` is the representation of the chosen member of the class, the constraint holds of the
-actual member `z + 1` and not of the chosen one.
+(`undisciplined`). The closure `p => if (read(q) == z) 0 else 1`, which captures the member
+`z + 1` as `q`, is a value of the type of `f`. It is the constant function of 1 (`closure_const`).
+But where `z` is the representation of the chosen member of the class, its body reads `z` in the
+evaluation that reads the chosen members, and the constraint doesn't hold there.
 
 So the discipline can't be derived from the laws and a check of the program
-(`undisciplined_values`), and it can't be dropped.
+(`undisciplined_values`), and it can't be dropped. It also doesn't follow from typing if this asks
+function values for equal results on equal arguments, as a constant function has these: the
+assumption on reads evaluates the bodies of the function values with the chosen members, and says
+nothing of the functions that they are.
 -/
 
 namespace Inox.Quotient.Undisciplined
@@ -42,13 +46,14 @@ def constraint : Expr :=
 /-- The member of the class with the representation `z`. -/
 def member (z : Int) : Value := .ADTV "abs" [] [.IntV z]
 
-/-- The body of the closure, which tells the member `z` from the others. -/
+/-- The body of the closures, which tells the member `z` from the others. -/
 def body (z : Int) : Expr :=
   .IfExpr (.Equals (.FunctionInvocation "read" [] [.Variable "q"]) (.IntegerLiteral z))
     (.IntegerLiteral 0) (.IntegerLiteral 1)
 
-/-- The closure `q => if (read(q) == z) 0 else 1`. -/
-def closure (z : Int) : Value := .ClosureV [.Param "q" Q] (body z) (.Env [] [])
+/-- The closure `p => if (read(q) == z) 0 else 1`, which captures the member `z + 1` as `q`. -/
+def closure (z : Int) : Value :=
+  .ClosureV [.Param "p" Q] (body z) (.Env [] [.Binding "q" (member (z + 1))])
 
 /-- The sorts whose values are compared. -/
 def E (_ : Bool) (s : Id) : Bool := s == "Q"
@@ -66,6 +71,7 @@ def D : Rules where
   Bnd _ _ _ _ := False
   Ext _ := False
   Cap _ := False
+  Exp _ _ _ := False
 
 theorem eq_abs {c f : Id} (h : sort_equality prog c = some f) : c = "abs" ∧ f = "eqv" := by
   by_cases e : c = "abs"
@@ -104,7 +110,8 @@ theorem laws {Rep : Id → List Ty → Value → Prop} : Laws O prog Rep where
 
 /-- The program satisfies what is asked of its functions, as it has none with a law or a body to
 check. -/
-theorem checked {Rep : Id → List Ty → Value → Prop} :
+theorem checked {Rep : Id → List Ty → Value → Prop}
+    (hs : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality prog c = some f) :
     Checked D O prog Rep (· = ·) fun _ => none where
   ok := {
     total := False.elim
@@ -114,13 +121,15 @@ theorem checked {Rep : Id → List Ty → Value → Prop} :
     body := False.elim
     interp := False.elim
     bnd := False.elim
-    ext := False.elim }
+    ext := False.elim
+    exp := False.elim }
   refl _ := rfl
   eucl := by rintro _ _ _ rfl rfl; rfl
   lawRel _ h := h.elim
   ctorRel h := h.elim
   lawDef _ h := h.elim
   ctorDef h := h.elim
+  sort h := hs h
   inv h := h.elim (fun ⟨_, _, h⟩ => h.elim) False.elim
   noRead _ := ⟨rfl, fun _ _ _ => ⟨id, id⟩⟩
   answered h := h.elim
@@ -139,7 +148,7 @@ theorem checks : J D O prog [] ((vars.map Prod.fst).zip
       = [("f", .fn [.sh (.adt "Q" [])] .int), ("q", .sh (.adt "Q" []))] := by
     simp [vars, resolveT, resolveA, erase, erase_all, stT, stA, E, cmpA, shapeT]
   rw [e]
-  refine .eq (S := .base .int) (.app (Ts := [.sh (.adt "Q" [])]) (.var rfl .refl) rfl fun p hp => ?_)
+  refine .eq (S := .base .int) (.app id (Ts := [.sh (.adt "Q" [])]) (.var rfl .refl) rfl fun p hp => ?_)
     (.lit rfl)
   simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_singleton] at hp
   subst hp; exact .var rfl .refl
@@ -192,7 +201,10 @@ theorem closure_admissible (z : Int) :
     subst_type, is_type, type_of, closure, body, value_checks, value_type, env_subst, param_types,
     captured_ctx, captured_check, param_ids, append_params, ctx_type, erase_type, selector_type,
     find_instance, type_of_list, lookup_sort, selector_types, field_type, all_same_type, comparing,
-    comparable_type]
+    comparable_type, occurs_free, occurs_free_params, occurs_free_types,
+    occurs_free_exprs, occurs_free_type, lookup_ctor, mem_id, member,
+    values_check, field_types, ctor_sort, same_arity, base_value,
+    value_in_range]
 
 theorem det_closure (hA : ∀ t v, O.admits prog t v = true) {env : Env} (z : Int) :
     O.DetC QEquiv.SQ (.has_type prog env (closure z) (.FunctionType [Q] .IntegerType)) true := by
@@ -222,6 +234,22 @@ theorem det_closure (hA : ∀ t v, O.admits prog t v = true) {env : Env} (z : In
   simp only [closure] at e1 e2 ⊢
   simp [e1, e2, param_types, hO.resolve_all, hO.resolve]
 
+/-- The closure is the constant function of 1: it gives equal results on all arguments, whatever
+equality of values these are compared with. -/
+theorem closure_const (z : Int) (v : Value) {n : Int} (hn : 2 < n) :
+    apply O prog true n (closure z) [v] = .Ok (.IntV 1) := by
+  have hv : O.value_eq prog (n - 1) (.IntV (z + 1)) (.IntV z) = .Ok false := by
+    rw [ve_base hO.toSoundRest (k := .int) rfl rfl]; simp; omega
+  have hr : call O prog true (n - 1) "read" [] [] [member (z + 1)] = .Ok (.IntV (z + 1)) := by
+    rw [call]
+    simp only [show ¬ n - 1 ≤ 0 by omega, dite_false, prog, lookup_fun, bind_all, dite_true,
+      show ¬ ("read" : Id) = "eqv" by decide]
+    simp [eval, env_vars, lookup_var, member, select_field, lookup_ctor]
+  rw [closure, apply]
+  simp only [show ¬ n ≤ 0 by omega, dite_false, param_ids, bind_all, append_env]
+  simp only [body, eval, eval_bool, eval_list, env_vars, lookup_var, dite_true, env_types,
+    dite_false, show ¬ ("q" : Id) = "p" by decide, hr, hv, Bool.false_eq_true]
+
 /-! ## The constraint -/
 
 omit hO in
@@ -236,7 +264,8 @@ theorem truth {G : Graph} (hO : O.Sound) {z m k : Int} (hm : 2 < m) (hr : ∀ n,
   have ha : fapply G O prog m (closure z) [member (z + 1)] = .Ok (.IntV (if k = z then 0 else 1)) := by
     rw [closure, fapplyA]
     simp only [show ¬ m ≤ 0 by omega, dite_false, param_ids, bind_all, append_env]
-    simp only [body, fevalA, feval_boolA, feval_listA, env_vars, lookup_var, dite_true, env_types]
+    simp only [body, fevalA, feval_boolA, feval_listA, env_vars, lookup_var, dite_true, env_types,
+      dite_false, show ¬ ("q" : Id) = "p" by decide]
     rw [hr']
     dsimp only
     rw [hv]
@@ -312,7 +341,8 @@ theorem undisciplined :
       (J D O prog [] ((vars.map Prod.fst).zip
         ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) constraint .bool) ∧
       ¬ QuotientAssumption (TypedRep (CmpArgs E) O prog) O prog (fieldShapes prog) (fun _ => none) vars [constraint] :=
-  ⟨⟨"abs", "eqv", by simp [sort_equality, prog, lookup_ctor, lookup_sort]⟩, laws, checked, sortsCmp,
+  ⟨⟨"abs", "eqv", by simp [sort_equality, prog, lookup_ctor, lookup_sort]⟩, laws,
+    checked fun ⟨_, c, _, _, _, h, _⟩ => ⟨c, h⟩, sortsCmp,
     checks, fun h => not_readsChosen hO hT (choice_least hO laws) h.reads⟩
 
 /-- The program has function values without the discipline. -/
@@ -320,8 +350,8 @@ theorem undisciplined_values : ¬ ReadDiscipline E D O prog (TypedRep (CmpArgs E
   refine (undisciplined hO hT).2.2.2.2.2 (quotientAssumption_of (W := fun _ _ => False) hO hT laws (fun _ _ _ h => h)
     (fun c f tps x y hc _ _ _ => by
       obtain ⟨-, rfl⟩ := eq_abs hc; exact ⟨1, eqv_true 1 (by omega) _ _ _⟩)
-    h (fun _ => rfl) (fun _ => checked) sortsCmp (fun _ _ _ _ _ h => h.elim) rfl
-    (fun c θ ts h => by simp [D, h]) (by rintro _ _ rfl; exact .refl _) ?_ (fun _ h => h.elim)
+    h (fun _ => rfl) (fun _ => checked fun ⟨_, c, _, _, _, h, _⟩ => ⟨c, h⟩) sortsCmp (fun _ _ _ _ _ h => h.elim) rfl
+    (fun _ _ _ _ _ _ h => by simp [D, h]) (by rintro _ _ rfl; exact .refl _) ?_ (fun _ h => h.elim)
     (fun _ _ h => by cases h) ?_ fun q hq => ?_)
   · intro c θ Ts hf T hT
     by_cases e : c = "abs"

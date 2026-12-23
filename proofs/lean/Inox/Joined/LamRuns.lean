@@ -126,8 +126,8 @@ function values of the type: with `g` an integer that codes nothing, which stand
 function value, the lambda `x => g` evaluates to `g`, while the graph answers the code of the default
 one. -/
 theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Program} {S : LSig}
-    {Cd : Id → Value → Prop} {CT : DCodes}
-    (hsim : LinkSim G O P R.program S (codesT O R.program cd) Cd CT) {D : List Data} (hD : DataOk D)
+    {Cd : Vals} {CT : DCodes}
+    (hsim : LinkSim noGraph G O P R.program S (codesT O R.program cd) Cd CT) {D : List Data} (hD : DataOk D)
     (hPD : ProgData D P) {T U : Ty} {k : LK} (hk : detK S.eqSorts S.clSorts k = true)
     (hct : ∀ h, k = .code h → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j')
     (hU : (∃ h, k = .code h) ∨ (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
@@ -319,7 +319,7 @@ def lamBodyCtx (Γ : Id → Option (Expr × LK)) (ps ys : List Id) (ks : List LK
   | some (y, k) => some (.Variable y, k)
   | none => Γ z
 
-theorem lookup_params {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem lookup_params {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {K : CMap} {C : Codes} {CT : DCodes}
     (vars1 vars2 : List Binding) : ∀ {ps ys : List Id} {ks : List LK} {vs vs' : List Value}
     {bs1 bs2 : List Binding}, ys.Nodup → Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT →
@@ -374,7 +374,7 @@ theorem lookup_params {T : Id → List Ty → Option (Id × List LK)} {Cd : Id �
 /-- The parameters of a lambda and the variables that it captures, at arguments and the values
 that these are lowered to. -/
 theorem envOk_lamBody {G : Graph} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
-    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {CT : DCodes} {B : Int}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {CT : DCodes} {B : Int}
     {Γ : Id → Option (Expr × LK)} {vars1 vars2 : List Binding} {tys tys' : List TypeBinding}
     (hE : EnvOk G O P K C T Cd B Γ (.Env tys vars1) (.Env tys' vars2) CT) {ps ys : List Id}
     (hΓ : ∀ z e k, z ∉ ps → Γ z = some (e, k) → ∃ y, e = .Variable y ∧ y ∉ ys)
@@ -421,7 +421,7 @@ def primRes : Ty → Option LK
 
 /-- A primitive value of the type `U` that is lowered to `v'` is so at the kind of `U`. -/
 theorem has_primRes {P : Program} {O : Oracle} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} {K : CMap} {C : Inox.Lowered.Codes} {CT : DCodes} {U : Ty} {k : LK}
+    {Cd : Vals} {K : CMap} {C : Inox.Lowered.Codes} {CT : DCodes} {U : Ty} {k : LK}
     (hU : primRes U = some k) {v v' : Value} (hv : TR O P U v v)
     (h : VK K C .prim v v' CT) : Has T Cd k v ∧ VK K C k v v' CT := by
   have hb := tr_valTy_r hv
@@ -489,7 +489,7 @@ link to `h` at `j` and the arguments `ws` are the values of the lowered body. -/
 theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
+    (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
@@ -584,7 +584,7 @@ graph apply the codes, and the code of `q` is `j`. -/
 theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
+    (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
@@ -646,7 +646,7 @@ theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
+    (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b0 b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}

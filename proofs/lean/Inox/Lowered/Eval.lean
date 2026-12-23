@@ -7,18 +7,20 @@ namespace Inox.Lowered
 open Inox.Semantics
 open Inox.Encoded (IsPrim FunIn)
 
+variable {Gs : Graph}
+
 /-! ## Evaluation -/
 
 /-- The value of a call of the uninterpreted function `f` without type arguments with the
 arguments `vs`, as the semantics evaluates it: its interpretation in `Ps`, where its parameters
 are the arguments. -/
-noncomputable def unintEval (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
+noncomputable def unintEval (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
     Result Value :=
   if fuel ≤ 0 then .OutOfFuel else
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f [] with
     | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
-      | .Ok bs => feval noGraph O Ps (fuel - 1) (.Env [] bs) body
+      | .Ok bs => feval Gs O Ps (fuel - 1) (.Env [] bs) body
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel
     | .Stuck => .Stuck
@@ -26,8 +28,8 @@ noncomputable def unintEval (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (v
 
 theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env : Env}
     {f : Id} {es : List Expr} {vs : List Value}
-    (h : feval_list noGraph O Ps fuel env es = .Ok vs) :
-    feval noGraph O Ps fuel env (.UninterpretedCall f [] es) = unintEval O Ps fuel f vs := by
+    (h : feval_list Gs O Ps fuel env es = .Ok vs) :
+    feval Gs O Ps fuel env (.UninterpretedCall f [] es) = unintEval Gs O Ps fuel f vs := by
   rw [fevalA, h]
   simp only [hO.resolve_all, unintEval, erase_all]
   by_cases hf : fuel ≤ 0
@@ -44,26 +46,26 @@ theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env
 /-- The value of a call of the uninterpreted function `f` with the arguments `vs`, where its type
 arguments resolve to `θ`, as the semantics evaluates it: its interpretation at `θ` in `Ps`, where
 its parameters are the arguments. -/
-noncomputable def unintEvalAt (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (θ : List Ty)
+noncomputable def unintEvalAt (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (θ : List Ty)
     (vs : List Value) : Result Value :=
   if fuel ≤ 0 then .OutOfFuel else
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f θ with
     | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
-      | .Ok bs => feval noGraph O Ps (fuel - 1) (.Env [] bs) body
+      | .Ok bs => feval Gs O Ps (fuel - 1) (.Env [] bs) body
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel
     | .Stuck => .Stuck
     | .OutOfFuel => .OutOfFuel
 
 theorem unintEval_at (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
-    unintEvalAt O Ps fuel f [] vs = unintEval O Ps fuel f vs := rfl
+    unintEvalAt Gs O Ps fuel f [] vs = unintEval Gs O Ps fuel f vs := rfl
 
 theorem feval_unintAt {O : Oracle} {Ps : Program} {fuel : Int} {env : Env}
     {f : Id} {tps θ : List Ty} {es : List Expr} {vs : List Value}
     (ht : erase_all (O.resolve_all (env_types env) tps) = θ)
-    (h : feval_list noGraph O Ps fuel env es = .Ok vs) :
-    feval noGraph O Ps fuel env (.UninterpretedCall f tps es) = unintEvalAt O Ps fuel f θ vs := by
+    (h : feval_list Gs O Ps fuel env es = .Ok vs) :
+    feval Gs O Ps fuel env (.UninterpretedCall f tps es) = unintEvalAt Gs O Ps fuel f θ vs := by
   rw [fevalA, h]
   simp only [ht, unintEvalAt]
   by_cases hf : fuel ≤ 0
@@ -324,7 +326,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
 /-- The value `w` of the variable `x` that the lambda of the constant `c` of `lams` captures, and
 the argument `v` of the call of `c` that stands for it: a value of the kind `lamKind` of `x`, and its
 lowering at this kind, with codes that `CT` accepts. -/
-def LamArgV (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c x : Id) (w v : Value) :
+def LamArgV (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (c x : Id) (w v : Value) :
     Prop :=
   Has S.kinds Cd (S.lamKind c x) w ∧ VK S.cmap C (S.lamKind c x) w v CT
 
@@ -332,30 +334,30 @@ def LamArgV (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c
 environment, the closure that a lambda gives with the lets around it (`LSig.lamDefs`) in the program
 `Ps` is of its kind, and the graph `G` of its constant gives the lowering of the closure at this
 kind from the arguments that stand for the values of the captured variables. -/
-def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) (O : Oracle)
+def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs G : Graph) (O : Oracle)
     (Ps : Program) : Prop :=
   ∀ c ps b k, S.NamesLam c ps b k → ∀ env,
     ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
         LamArgV CT S C Cd c p.1 w v) (S.lamArgs c) vs →
-    ∀ fuel v, feval noGraph O Ps fuel env (letsE (S.lamDefs c) (.Lambda ps b)) = .Ok v →
+    ∀ fuel v, feval Gs O Ps fuel env (letsE (S.lamDefs c) (.Lambda ps b)) = .Ok v →
     Has S.kinds Cd k v ∧
       ∃ v', VK S.cmap C k v v' CT ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok v'
 
 /-- The typing symbols of `S.valKinds` hold of what the values of their kinds are lowered to. -/
-def ValTypOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) : Prop :=
+def ValTypOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (G : Graph) : Prop :=
   ∀ t, ∀ k ∈ S.valKinds t, ∃ gt, G t = some gt ∧ ∀ v v', Has S.kinds Cd k v →
     VK S.cmap C k v v' CT → gt [v'] = .Ok (.BoolV true)
 
 /-- What the graph gives of the values that the expressions of the query build: the lowerings of
 the closures of the lambdas that the query names, and the typings of values. -/
-structure ValuesOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph)
+structure ValuesOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs G : Graph)
     (O : Oracle) (Ps : Program) : Prop where
-  lam : LamOk CT S C Cd G O Ps
+  lam : LamOk CT S C Cd Gs G O Ps
   typ : ValTypOk CT S C Cd G
 
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : CMap)
-    (C : Codes) (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop)
+    (C : Codes) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
         (B : Int)
     (Γ : Id → Option (Expr × LK)) (env env' : Env) (CT : DCodes := DCodes.all) :
     Prop :=
@@ -1505,11 +1507,11 @@ theorem list_sub {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {
 
 /-- The lowering of `S.base` is sound: what it lowers an expression to has the value of the
 expression, with enough fuel. -/
-def BaseSound (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
-    (Cd : Id → Value → Prop) (S : LSig) (CT : DCodes := DCodes.all) : Prop :=
+def BaseSound (Gs : Graph) (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
+    (Cd : Vals) (S : LSig) (CT : DCodes := DCodes.all) : Prop :=
   ∀ n Γ e e' k, lowersCheck S.base n Γ e e' k = true → ∀ B env env',
     EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT → ∀ fuel v,
-      feval noGraph O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧
+      feval Gs O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
 
 /-- The graph gives the values `bs` of the typing symbols `ts` of the parameters at the lowered
@@ -1527,7 +1529,7 @@ fuel: at all arguments of the kinds of the parameters, or, for a function of `S.
 at whose lowerings the typing symbols of the parameters are all `true`. These symbols are `true`
 or `false` of every value, and the typing symbol of the result (`S.rtyp`) holds of what it is
 lowered to. -/
-def RefsOk (G : Graph) (O : Oracle) (Ps : Program) (C : Codes) (Cd : Id → Value → Prop) (S : LSig)
+def RefsOk (Gs G : Graph) (O : Oracle) (Ps : Program) (C : Codes) (Cd : Vals) (S : LSig)
     (CT : DCodes := DCodes.all) : Prop :=
   ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
     S.unints f = some (c, g) → S.apps g = some (ks, k) →
@@ -1535,14 +1537,14 @@ def RefsOk (G : Graph) (O : Oracle) (Ps : Program) (C : Codes) (Cd : Id → Valu
       ∀ v, ∃ b, gt [v] = .Ok (.BoolV b)) ∧
     ∀ fuel vs v,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-    unintEval O Ps fuel f vs = .Ok v → ∃ bs, bind_all xs vs = .Ok bs ∧
+    unintEval Gs O Ps fuel f vs = .Ok v → ∃ bs, bind_all xs vs = .Ok bs ∧
       (S.uguard f = none → ∃ fuel0,
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true)) ∧
+        feval Gs O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true)) ∧
       (∀ t, S.rtyp f = some t → ∃ gt, G t = some gt ∧
         ∀ v', VK S.cmap C k v v' CT → gt [v'] = .Ok (.BoolV true)) ∧
       ∀ ts, S.uguard f = some ts → ∀ vs', VKs S.cmap C ks vs vs' CT → ∃ gs,
         GuardVals G ts vs' gs ∧ (gs.all id = true → ∃ fuel0,
-          feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+          feval Gs O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
 
 /-- The calls of the typing symbols of the parameters at expressions of the values `vs` have the
 values that the graph gives. -/

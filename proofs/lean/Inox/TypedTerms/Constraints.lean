@@ -554,10 +554,10 @@ theorem members_ref {tys : List TypeBinding} {vars : List Binding} {y : Id} {B U
 /-- What the kinds say of the variables of a constraint: no function values. -/
 abbrev KHas (Γ : KCtx) (vars : List Binding) : Prop :=
   ∀ x y k, Γ x = some (y, k) → ∃ v, lookup_var vars x = .Ok v ∧
-    Has (fun _ _ => none) (fun _ _ => True) k v
+    Has (fun _ _ => none) { code := fun _ _ => True } k v
 
 theorem kHas_bind {Γ : KCtx} {vars : List Binding} {x : Id} {v : Value} {o : Option (Expr × LK)}
-    (h : KHas Γ vars) (ho : ∀ y k, o = some (y, k) → Has (fun _ _ => none) (fun _ _ => True) k v) :
+    (h : KHas Γ vars) (ho : ∀ y k, o = some (y, k) → Has (fun _ _ => none) { code := fun _ _ => True } k v) :
     KHas (bindCtx Γ x o) (.Binding x v :: vars) := by
   intro z y k hz
   simp only [bindCtx] at hz
@@ -570,7 +570,7 @@ theorem kHas_bind {Γ : KCtx} {vars : List Binding} {x : Id} {v : Value} {o : Op
 include hO hTW in
 /-- The values of a type are of the kind `tyLK`. -/
 theorem has_tyLK {env : Env} {v : Value} : ∀ {B : Ty}, O.has_type P env v B = true →
-    Has (fun _ _ => none) (fun _ _ => True) (tyLK B) v := by
+    Has (fun _ _ => none) { code := fun _ _ => True } (tyLK B) v := by
   intro B h
   fun_induction tyLK B with
   | case1 =>

@@ -14,13 +14,13 @@ can't get stuck, so the input doesn't get stuck on them where the lowered expres
 doesn't evaluate them, wouldn't. -/
 
 /-- The variables of `Γ` have values of their kinds in `env`. -/
-def EnvHas (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop)
+def EnvHas (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
     (Γ : Id → Option (Expr × LK)) (env : Env) : Prop :=
   ∀ x y k, Γ x = some (y, k) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ Has T Cd k v
 
 /-- An operand that can't get stuck has a value of its kind with any fuel. -/
 theorem total_ok_all {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
-    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {Γ : Id → Option (Expr × LK)} {a : Expr} {k : LK} (h : TotalK Γ a k) (fuel : Int) :
     ∀ {env : Env}, EnvHas T Cd Γ env → ∃ v, fevalA A G O P fuel env a = .Ok v ∧ Has T Cd k v := by
   induction h with
@@ -163,7 +163,7 @@ theorem total_ok_all {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Prog
     exact ⟨_, by rw [fevalA], .any _⟩
 
 theorem EnvOk.has {G : Graph} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
-    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {B : Int}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {B : Int}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {CT : DCodes}
     (h : EnvOk G O P K C T Cd B Γ env env' CT) : EnvHas T Cd Γ env := fun x y k hx =>
   let ⟨v, hl, hk, _⟩ := h x y k hx
@@ -171,7 +171,7 @@ theorem EnvOk.has {G : Graph} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
 
 /-- `total_ok_all` in an environment. -/
 theorem total_ok {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
-    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
     {a : Expr} {k : LK} (h : TotalK Γ a k) (fuel : Int) :
     ∃ v, fevalA A G O P fuel env a = .Ok v ∧ Has T Cd k v :=
@@ -179,7 +179,7 @@ theorem total_ok {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
 
 /-- A lambda with lets around it whose values can't get stuck doesn't get stuck. -/
 theorem lets_not_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
-    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {ps : List Param}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {ps : List Param}
     {b : Expr} (fuel : Int) : ∀ {ds : List (Id × Expr)} {Γ : Id → Option (Expr × LK)} {env : Env},
     EnvHas T Cd Γ env → LetsTotal Γ ds →
     fevalA A G O P fuel env (letsE ds (.Lambda ps b)) ≠ .Stuck
@@ -201,7 +201,7 @@ theorem lets_not_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Pr
 /-- An operand that can't get stuck doesn't. -/
 theorem total_not_stuck {A : Asm} {G G' : Graph} {O O' : Oracle} (hO : O.Sound) {P P' : Program}
     {K : CMap} {C : Codes} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} {B : Int} {Γ : Id → Option (Expr × LK)} {env env' : Env}
+    {Cd : Vals} {B : Int} {Γ : Id → Option (Expr × LK)} {env env' : Env}
     (hΓ : EnvOk G' O' P' K C T Cd B Γ env env') {a : Expr} {k : LK} (h : TotalK Γ a k)
     (fuel : Int) : fevalA A G O P fuel env a ≠ .Stuck := by
   obtain ⟨v, hv, -⟩ := total_ok hO (A := A) (G := G) (O := O) (P := P) hΓ.has h fuel

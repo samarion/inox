@@ -992,8 +992,26 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             obtain ⟨_, hes, rfl, rfl⟩ := h
             exact .callG hf hk.1 hk.2 (argsAt_lowers ihr hes)
           · cases h
-        · cases h
+        · split at h
+          · obtain ⟨s, -, h⟩ := List.exists_of_findSome?_eq_some h
+            split at h
+            · next hr => obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .read hr (ihk ha)
+            · cases h
+          · cases h
     case ADT c tps es =>
+      split at h
+      · next hq =>
+        obtain ⟨hcl, hq⟩ := absAt_spec hq
+        split at h
+        · cases h
+        next hpi =>
+        split at h
+        · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
+          exact .quot hq hcl (ihk ha) fun hp => by
+            cases hi : S.invs c
+            · rfl
+            · simp [hp, hi] at hpi
+        · cases h
       split at h
       · rename_i c' hc
         split at h
@@ -1035,15 +1053,19 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · cases h
     case ADTSelector a f =>
       split at h
+      · cases h
+      next hqf =>
+      replace hqf : S.quotf f = false := by simpa using hqf
+      split at h
       · next hr =>
         cases h
         obtain ⟨s, -, h⟩ := List.exists_of_findSome?_eq_some hr
         split at h
         · next hf hk =>
-          obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .selData hf hk (ihk ha)
+          obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .selData hf hk hqf (ihk ha)
         · cases h
       · split at h
-        · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .sel (by assumption) (ihk ha)
+        · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .sel (by assumption) hqf (ihk ha)
         · cases h
     case Tuple es =>
       obtain ⟨es', ks, h1, rfl, rfl⟩ := h

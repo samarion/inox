@@ -66,7 +66,7 @@ theorem keyV_adt {c : Id} {d : Id × Id} {tps : List Ty} {i : Int} : KeyV (.wrap
 
 /-- The values of the kind `e` of the input are lowered to keys. -/
 theorem keyV_of_vk {K : CMap} {C : Codes} {e : LK} (hk : e.key = true)
-    {v v' : Value} (h : VK K C e v v') : KeyV e v' := by
+    {v v' : Value} (h : Own.VK K C e v v') : KeyV e v' := by
   cases e <;> simp only [LK.key, Bool.false_eq_true] at hk
   case wrap c => obtain ⟨i, tps, rfl, rfl⟩ := h; exact keyV_adt
   all_goals obtain ⟨hp, rfl⟩ := h; exact hp
@@ -395,11 +395,13 @@ theorem lookK_keyV {w d : Value} (hd : KeyV e d) : ∀ {es : List MapEntry}, Val
 
 theorem pm_keyV {K : CMap} {C : Codes} {e : LK} (hk : e.key = true) {xs0 xs : List Value}
     (h : Pm (fun x x' => VK K C e x x') xs0 xs) : ∀ x ∈ xs, KeyV e x := fun x hx =>
-  let ⟨_, _, r⟩ := h.2 x hx; keyV_of_vk hk r
+  let ⟨_, _, r⟩ := h.2 x hx
+  let ⟨_, _, r⟩ := vk_rep.mp r
+  keyV_of_vk hk r
 
 theorem lookRel_keyV {K : CMap} {C : Codes} {kk w : LK} (hkk : kk.key = true)
     (hwk : w.key = true) {xs0 xs : List MapEntry} {d0 d : Value}
-    (h : LookRel (fun x x' => VK K C kk x x') (fun x x' => VK K C w x x') xs0 d0 xs d) :
+    (h : LookRel (fun x x' => Own.VK K C kk x x') (fun x x' => Own.VK K C w x x') xs0 d0 xs d) :
     KeysV kk xs ∧ ValsV w xs :=
   ⟨fun k v hm => let ⟨_, _, r, _⟩ := h.2.2.1 k (by
       rw [entryKeys_eq_map]; exact List.mem_map.mpr ⟨_, hm, rfl⟩); keyV_of_vk hkk r,
@@ -555,6 +557,14 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
   cases v3 <;> cases m2 <;> try exact (hm2 : False).elim
   rename_i A0 ks0 A kl A10 B10 xs0 d10 A1 B1 xs d1 A20 B20 ys0 d20 kt vt ys d2
   simp only [VK] at hks hm1 hm2
+  obtain ⟨_, hr1, hm1⟩ := hm1
+  cases hr1 with
+  | leaf h => simp [isLeaf] at h
+  | map _ _ =>
+  obtain ⟨_, hr2, hm2⟩ := hm2
+  cases hr2 with
+  | leaf h => simp [isLeaf] at h
+  | map _ _ =>
   have hK := pm_keyV hkk hks
   obtain ⟨hxk, hxv⟩ := lookRel_keyV hkk hwk hm1
   obtain ⟨hyk, hyv⟩ := lookRel_keyV hkk hwk hm2

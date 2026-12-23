@@ -33,7 +33,7 @@ theorem mapFree_ofTy {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
 
 theorem rich_guard [FunTyping] [FunCodes] {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {r : TermSteps} {L : Link} {P : Program} {cd : Ty → Value → Int}
-    {C : Codes} {CT : DCodes} (hDo : DataOk (dataOf r)) (hFo : FoData (dataOf r))
+    {C : Codes} (hrp : C.Plain) {CT : DCodes} (hDo : DataOk (dataOf r)) (hFo : FoData (dataOf r))
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kd = true)
     (hmf : mapFreeD (dataOf r) (L.mapFree R r) = true)
@@ -52,13 +52,14 @@ theorem rich_guard [FunTyping] [FunCodes] {O : Oracle} (hO : O.Sound) {R : Input
   intro s Us hr hm hok v v' w hv hk ht hw
   obtain ⟨hd, -, hkd, hE⟩ := richAt_spec hr
   have hof := mapFree_ofTy hO hTW (List.contains_iff_mem.mp hm) hd hv
-  have hvk := kdom_vk (cd := cd) (τs := L.τs) (C := C) (CT := CT) hK hkd hd (rep_self hof)
+  have hvk := kdom_vk (cd := cd) (τs := L.τs) (C := C) (CT := CT) hK hrp hkd hd (rep_self hof)
   have hu := kdom_hasV (cd := cd) hFo hrm hkd hd (rep_self hof)
   have hEl := link_elKinds L R
   have hf : elK (L.sig R).eqSorts (.data (L.nmE s Us)) = true := hE
   have fv := has_foV (ElCtors.fo hEl)
-    (kdom_has (Cd := fun _ _ => False) hkd hd hof) (elK_foK hf)
-  have hc := (vk_keepsD hK (ElCtors.fo hEl) (elK_foK hf) _ _ _ _ fv fv hk hvk).mp rfl
+    (kdom_has (Cd := ⟨fun _ _ => False, fun _ => True⟩) hkd hd (fun _ _ _ _ _ _ => trivial) hof)
+    (elK_foK hf)
+  have hc := (vk_keepsD hrp hK (ElCtors.fo hEl) (elK_foK hf) _ _ _ _ fv fv hk hvk).mp rfl
   exact ⟨_, trV_of_canonD hDo (mapFreeD_spec hmf) hm (ek_eq hFo hok) hu hw hc ht, hu,
     hT s Us hd hkd v hv hof hok⟩
 

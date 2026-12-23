@@ -132,7 +132,7 @@ variable {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link}
 /-- A code of the typing symbol of a type with a dispatcher stands for its function values. -/
 theorem codeOf_fnCodes {T : Ty} (hg : (fnTyGraph (L.cg R) T).isSome = true)
     {ps : List Param} {b : Expr} {e : Env} {j : Int}
-    (h : CodeR (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps b e) (.IntV j)) :
+    (h : Own.CodeR (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps b e) (.IntV j)) :
     CodeOf O R.program cd T (.ClosureV ps b e) j := by
   unfold Link.fnCodes at h
   rw [ite_eq_left hg] at h
@@ -182,7 +182,7 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
   refine lowDecides_csame hO hTW hX hGT hE hT hv tv fun k' u u' hl hu he => ?_
   obtain ⟨tu, ps1, b1, e1, rfl⟩ := clo hfn rfl hu.1
   have hu := hu.2
-  suffices h : CodeR (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps1 b1 e1) (.IntV j) from
+  suffices h : Own.CodeR (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps1 b1 e1) (.IntV j) from
     codeOf_csame hC (codeOf_fnCodes hg h) (codeOf_erase hd hj) tu tv
   rcases hkg with rfl | ⟨n, rfl⟩
   · obtain ⟨rfl, -⟩ | ⟨qs, rfl⟩ := hv'
@@ -190,7 +190,7 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
       obtain ⟨_, _, _, j1, B, -, rfl, -, -⟩ := vk_code_clo hu
       simp only [trV, Smtm.SmtValue.Numeral.injEq] at he
       subst he
-      replace hu : CodeR (codesAt .all g _) _ _ := hu
+      replace hu : Own.CodeR (codesAt .all g _) _ _ := hu
       rwa [codesAt_all] at hu
     · obtain ⟨_, _, _, j1, _, -, h1, -, -⟩ := vk_code_clo hvk
       cases h1
@@ -264,7 +264,7 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
     (hTW : O.TypingWF P) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
-    {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+    (hr : C.Plain) {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
     {k : LK} {T A : Ty} (hT : CtOk P GT true true true true Γ T)
@@ -282,7 +282,8 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
   rw [erase_erase] at tv
   have wv := tr_valTy (tcv_tr tv)
   have hu' := hlow k' u u' hl hu.1 hu.2
-  have hc : canonD u = canonD v := low_canonD hK hfo (erase_erase T) tu tv hu.2 hvk
+  have hc : canonD u = canonD v := low_canonD hK hfo (erase_erase T) tu tv
+    ((vk_own hr).mp hu.2) ((vk_own hr).mp hvk)
     ((trV_canonD hD hu' hv' (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hv')).mp he)
   have same : ∀ W, SameO W P (erase T) u v := fun _ =>
     sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (.perm hfo wu wu rfl)
@@ -298,7 +299,7 @@ theorem param_typed_fo {s : Bool} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
     (hTW : O.TypingWF P) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
-    {CT : DCodes} {gt : List Instance} (hgt : instances_ok P gt gt = true) {vars : List Binding}
+    (hr : C.Plain) {CT : DCodes} {gt : List Instance} (hgt : instances_ok P gt gt = true) {vars : List Binding}
     {k : LK} {T A : Ty}
     (hT : ctOk (pCs P) (pSs P) (instL gt) (totalFns P) true T = true)
     (hfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true)
@@ -309,7 +310,7 @@ theorem param_typed_fo {s : Bool} {D : List Data} (hD : DataOk D) {S : List Id}
     (hvk : VK K C k v v' CT)
     (h : typingGB s D O P K C (.Env [] vars) k T [v'] = .Ok (.BoolV true)) :
     O.has_type P (.Env [] vars) v T = true :=
-  typed_of_typingGB (lowDecides_fo hD hS hO hTW hK (gtOk_of_instances_ok hgt) (Γ := [])
+  typed_of_typingGB (lowDecides_fo hD hS hO hTW hK hr (gtOk_of_instances_ok hgt) (Γ := [])
     (fun _ _ _ hx => by simp [ibVarTy] at hx) (ctOk_sound hT) hfo htc hA hlow hv hv' hvk)
     (fun _ => not_openNear (isFnTy_of_fo hfo) v') h
 

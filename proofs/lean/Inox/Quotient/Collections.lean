@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Quotient.ValueEq
+import Inox.SetOps
 
 /-!
 # The operations on sets, bags and maps, of an equivalence of their elements
@@ -26,8 +27,7 @@ variable (e : Value → Value → Bool)
 
 /-- The result of `set_insert`. -/
 def insB (xs : List Value) (v : Value) : List Value :=
-  if contains_function v then v :: xs
-  else if memB e (without_functions xs) v then xs else v :: xs
+  if contains_function v then v :: xs else if memB e (without_functions xs) v then xs else v :: xs
 
 /-- The result of `set_insert_all`. -/
 def insAllB (xs : List Value) : List Value → List Value
@@ -182,8 +182,7 @@ theorem ev_mapGet {xs : List MapEntry} {k d : Value} (hx : MapIn C CV xs) (hk : 
 
 theorem ev_set_insert {xs : List Value} {v : Value} (hx : ∀ x ∈ xs, C x) (hv : C v) :
     Ev (fun n => set_insert O P n xs v) (insB e xs v) := by
-  obtain ⟨N, hN⟩ := ev_contains hO h (xs := without_functions xs)
-    (fun x hm => hx x (mem_without_functions.mp hm).1) hv
+  obtain ⟨N, hN⟩ := ev_contains hO h (fun x hm => hx x (mem_without_functions.1 hm).1) hv
   refine ⟨N, fun m hm => ?_⟩
   have h1 := hN m hm
   dsimp only at h1 ⊢
@@ -355,11 +354,9 @@ theorem memB_insB {xs : List Value} {v w : Value} (hx : ∀ x ∈ xs, C x) (hv :
   · rename_i hm
     cases hvw : e v w
     · simp
-    · have hx' : ∀ x ∈ without_functions xs, C x := fun x hm => hx x (mem_without_functions.mp hm).1
-      have hm' : memB e (without_functions xs) w = true := (memB_congr h hx' hv hw hvw).symm.trans hm
-      obtain ⟨x, hxm, hxw⟩ := List.any_eq_true.mp hm'
-      have : memB e xs w = true := List.any_eq_true.mpr ⟨x, (mem_without_functions.mp hxm).1, hxw⟩
-      simp [this]
+    · obtain ⟨x, hx1, hxv⟩ := List.any_eq_true.1 hm
+      have : memB e xs v = true := List.any_eq_true.2 ⟨x, (mem_without_functions.1 hx1).1, hxv⟩
+      rw [← memB_congr h hx hv hw hvw, this]; rfl
   · simp [memB]
 
 theorem memB_insAllB {w : Value} (hw : C w) : ∀ {vs xs : List Value}, (∀ x ∈ xs, C x) →
