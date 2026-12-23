@@ -148,7 +148,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     · next hbags =>
       simp only [Bool.and_eq_true] at hbags
       obtain ⟨⟨hbags, hcc⟩, hty'⟩ := hbags
-      exact Inox.BagInput.no_solution_of_encoded hO (hTW _) hbags hcc hty' is hit.1
+      exact Inox.BagInput.no_solution_of_encoded hO hRsp (hTW _) hbags hcc hty' is hit.1
         (linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust (by simpa using h) _) vs hs
     · simp at h
   · simp at h

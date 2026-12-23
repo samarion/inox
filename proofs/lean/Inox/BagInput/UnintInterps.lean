@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.ContractsEnc
+import Inox.BagInput.ContractsBags
 
 /-!
 # The interpretations of the uninterpreted functions that definitions call
@@ -389,7 +389,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   · obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
     obtain ⟨hF, hB, -⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi' hc
     exact contractsHold_of_keep (sigOf_extends hfa) hB (sigOk_sound hok.1)
-      (funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) hF hU) hT1
+      (funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) hF hU) (encOracle_respects hO hTW hR hne) hT1 hcov
       (contractsHold_congr (encOracle_sameAt hO hTW hR hne) hty1 hit.1) hcon
   · have h1 := hun _ hm
     simp only [List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.any_eq_true,

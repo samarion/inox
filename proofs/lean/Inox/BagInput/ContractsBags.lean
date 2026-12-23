@@ -380,11 +380,6 @@ and their encodings. -/
 def ArgBase (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (T T' : Ty) (k : Kind) : Prop :=
   ArgTy S N Te T k ∧ erase T = T ∧ T' = encTy N T
 
-/-- Whether a type is a refinement. -/
-def isRefTy : Ty → Bool
-  | .RefinementType _ _ _ => true
-  | _ => false
-
 /-- The bases of the types of results: pure types other than refinements, the same in both
 programs. -/
 def PureBase (S : Sig) (T T' : Ty) (k : Kind) : Prop :=
@@ -421,6 +416,125 @@ theorem pureBase_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
 theorem pureBase_post {S : Sig} : ∀ T T' k, PureBase S T T' k → ∀ b, postBody T b = b ∧ postBody T' b = b := by
   rintro T T' k ⟨-, -, rfl, hr⟩ b
   cases T' <;> first | exact ⟨rfl, rfl⟩ | simp [isRefTy] at hr
+
+
+/-! ## The soundness of the checks -/
+
+theorem refsEncCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
+    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
+    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
+    {bc : Ty → Ty → Kind → Bool} {Bs : Ty → Ty → Kind → Prop} (hbc : ∀ T T' k, bc T T' k = true → Bs T T' k)
+    {Γ : List (Id × Kind)} {k : Kind} :
+    ∀ (n : Nat) (T T' : Ty), sizeOf T < n → refsEncCheck C bc Γ k T T' = true →
+      RefsEnc C.names (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf []) Bs (fun x => Γ.lookup x) k false T T'
+  | 0, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, T, T', hn, h => by
+    rw [refsEncCheck.eq_def] at h
+    split at h
+    · next y A q y' A' q' =>
+      simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+      rcases h with ⟨⟨rfl, h1⟩, h2⟩ | h
+      · refine .ref (refsEncCheck_sound hX hbc n A A' (by simp at hn; omega) h1) ?_
+        have := (encodesCheck_sound h2).move hX
+        rwa [lookup_cons_fun] at this
+      · exact .base (hbc _ _ _ h)
+    · exact .base (hbc _ _ _ h)
+
+theorem argBaseCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
+    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
+    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot) :
+    ∀ T T' k, argBaseCheck C T T' k = true → ArgBase (C.sig.sig.withElems ek fa ta qt fu fl tot) C.names (TeOf C.elems) T T' k := by
+  intro T T' k h
+  simp only [argBaseCheck, Bool.and_eq_true] at h
+  obtain ⟨⟨h1, h2⟩, h3⟩ := h
+  exact ⟨(argTyCheck_sound _ (Nat.lt_succ_self _) h1).move hX, tyEq_eq h2, tyEq_eq h3⟩
+
+theorem pureBaseCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
+    {ta : Id → List Ty → Bool} {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)}
+    {fl tot : Id → List Nat → Bool} :
+    ∀ T T' k, pureBaseCheck C T T' k = true → PureBase (C.sig.sig.withElems ek fa ta qt fu fl tot) T T' k := by
+  intro T T' k h
+  simp only [pureBaseCheck, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  exact ⟨pureCheck_sound h1, kindEq_eq h2, tyEq_eq h3, h4⟩
+
+theorem paramsEncCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
+    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
+    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot) :
+    ∀ (Γ : List (Id × Kind)) ps ps' ks, paramsEncCheck C Γ ps ps' ks = true →
+      ParamsEnc C.names (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf []) (ArgBase (C.sig.sig.withElems ek fa ta qt fu fl tot) C.names (TeOf C.elems)) false
+        (fun x => Γ.lookup x) ps ps' ks
+  | _, [], [], [], _ => .nil
+  | Γ, .Param x t :: ps, .Param x' t' :: ps', k :: ks, h => by
+    simp only [paramsEncCheck, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, h1⟩, h2⟩ := h
+    refine .cons (refsEncCheck_sound hX (argBaseCheck_sound hX) _ t t' (Nat.lt_succ_self _) h1) ?_
+    have := paramsEncCheck_sound hX ((x, k) :: Γ) ps ps' ks h2
+    rwa [lookup_cons_fun] at this
+  | _, [], [], _ :: _, h | _, [], _ :: _, _, h | _, _ :: _, [], _, h
+  | _, .Param _ _ :: _, .Param _ _ :: _, [], h => by simp [paramsEncCheck] at h
+
+
+/-- **The contracts that the encoded input keeps hold** where those of the input do: each is that of a
+contract of the input (`contract_enc_bags`). -/
+theorem keepContract_holds {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
+    {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
+    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
+    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
+    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
+    (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok)
+    (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)) (hR : O.Respects) (hTW : O.Answered)
+    (hTe : TysAt O C.names (TeOf C.elems) T0 [] [])
+    (hR0 : R0.ContractsHold O) {c' : Contract}
+    (hk : keepContract C R0 Re c' = true) : ContractAt O Re.program Re.total c' [] := by
+  simp only [keepContract, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff, List.any_eq_true,
+    beq_iff_eq] at hk
+  obtain ⟨⟨⟨⟨⟨htf, has⟩, htot⟩, hc0'⟩, harg⟩, c, hc, h⟩ := hk
+  obtain ⟨⟨⟨⟨⟨⟨hf, hc0⟩, hids⟩, hlS⟩, hlP⟩, hnb⟩, hm⟩ := h
+  split at hm
+  · next ks k hfun =>
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hm
+    obtain ⟨⟨⟨htf1, hcmp⟩, hpc⟩, hrc⟩ := hm
+    obtain ⟨f, tps, ps, U, b⟩ := c
+    obtain ⟨f', tps', ps', U', b'⟩ := c'
+    simp only at hf hc0 hids hlS hlP hnb hc0' hfun htf1 hpc hrc ⊢
+    subst hf hc0 hc0'
+    have hTe0 : ∀ i T, ¬ TeOf ([] : Types) i T := fun i T h => by simp [TeOf] at h
+    have hpo := paramsEncCheck_sound hX [] _ _ _ hpc
+    have hn : (fun x => ([] : List (Id × Kind)).lookup x) = fun _ => none := rfl
+    rw [hn] at hpo
+    exact contract_enc_bags (c := ⟨f, [], ps, U, b⟩) (c' := ⟨f, [], ps', U', b'⟩) hB hSo hF ⟨htf, has⟩ hR hTW
+      rfl rfl (hX.funs _ _ _ hfun) (hX.total _ _ htf1) rfl hcmp (funBodyIs_sound hlS) (funBodyIs_sound hlP)
+      hids hnb hTe0 pureBase_post hpo
+      (refsEncCheck_sound hX pureBaseCheck_sound _ _ _ (Nat.lt_succ_self _) hrc)
+      (argBase_back hB hSo hF hTe) (pureBase_pair hB hSo hF) (fun h => by simpa [h] using htot)
+      (hR0 _ hc [] rfl harg)
+  · cases hm
+
+theorem keepContract_tparams {C : Coverage} {R0 Re : InputRead} {c : Contract}
+    (h : keepContract C R0 Re c = true) : c.tparams = [] := by
+  simp only [keepContract, Bool.and_eq_true, List.isEmpty_iff] at h
+  exact h.1.1.2
+
+/-- **The contracts of the encoded input hold** where it keeps them all (`keepContract`) and those of
+the input hold. -/
+theorem contractsHold_of_keep {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
+    {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
+    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
+    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
+    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
+    (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok)
+    (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)) (hR : O.Respects) (hTW : O.Answered)
+    (hTe : TysAt O C.names (TeOf C.elems) T0 [] [])
+    (hR0 : R0.ContractsHold O) (hall : Re.contracts.all (keepContract C R0 Re) = true) :
+    Re.ContractsHold O := by
+  intro c hc θ hl _
+  have hk := List.all_eq_true.1 hall c hc
+  rw [keepContract_tparams hk] at hl
+  cases List.length_eq_zero_iff.1 hl.symm
+  exact keepContract_holds hX hB hSo hF hR hTW hTe hR0 hk
 
 end
 

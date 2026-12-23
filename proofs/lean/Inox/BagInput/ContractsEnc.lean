@@ -9,7 +9,8 @@ import Inox.BagInput.ContractsCheck
 # The contracts of the encoded functions
 
 The encoded input assumes the contracts of its functions (`InputRead.ContractsHold`) that `keepContract`
-keeps, where those of the input hold (`contractsHold_of_keep`). The body of such a function is, at no
+keeps, where those of the input hold (`contractsHold_of_keep`, in `ContractsBags.lean`). Here, for
+contracts of the same types in both programs: the body of such a function is, at no
 type arguments, the encoding of that of the function of the input (`Funs`), and so are the checks of
 the refinements of its result (`postBody_enc`); so the closures of the two bodies relate
 (`Rel.closure`). The parameters and the result are of pure types with refinements that encode to
@@ -477,37 +478,6 @@ theorem lookup_cons_fun (y : Id) (k : Kind) (Γ : List (Id × Kind)) :
   · simp [List.lookup, h]
   · simp only [List.lookup, h, ite_false, beq_eq_false_iff_ne.2 h]
 
-theorem refsCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
-    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot) {Γ : List (Id × Kind)} {k : Kind} :
-    ∀ T, refsCheck C Γ k T = true →
-      RefsOver C.names (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf []) (fun x => Γ.lookup x) k false T
-  | .RefinementType y T q, h => by
-    simp only [refsCheck, Bool.and_eq_true] at h
-    refine ⟨refsCheck_sound hX T h.1, ?_⟩
-    have := (encodesCheck_sound h.2).move hX
-    rwa [lookup_cons_fun] at this
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
-  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h => by
-    simp only [refsCheck, Bool.and_eq_true] at h
-    exact ⟨pureCheck_sound h.1, kindEq_eq h.2⟩
-
-theorem paramsCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
-    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot) :
-    ∀ (Γ : List (Id × Kind)) ps ks, paramsCheck C Γ ps ks = true →
-      ParamsOver C.names (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf []) false (fun x => Γ.lookup x) ps ks
-  | _, [], [], _ => trivial
-  | Γ, .Param x t :: ps, k :: ks, h => by
-    simp only [paramsCheck, Bool.and_eq_true] at h
-    refine ⟨refsCheck_sound hX t h.1, ?_⟩
-    have := paramsCheck_sound hX ((x, k) :: Γ) ps ks h.2
-    rwa [lookup_cons_fun] at this
-  | _, [], _ :: _, h | _, .Param _ _ :: _, [], h => by simp [paramsCheck] at h
-
 theorem funBodyIs_sound {Q : Program} {f : Id} {ps : List Id} {b : Expr} (h : funBodyIs Q f ps b = true) :
     FunIn f [] ps b Q := by
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := Q
@@ -519,64 +489,6 @@ theorem funBodyIs_sound {Q : Program} {f : Id} {ps : List Id} {b : Expr} (h : fu
     exact ⟨pts, r, by rw [e, exprEq_eq hb]⟩
   · cases h
 
-
-/-- **The contracts that the encoded input keeps hold** where those of the input do: each is that of a
-contract of the input (`contract_enc`). -/
-theorem keepContract_holds {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
-    {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
-    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
-    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
-    (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok)
-    (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)) (hTW : O.Answered)
-    (hR0 : R0.ContractsHold O) {c' : Contract}
-    (hk : keepContract C R0 Re c' = true) : ContractAt O Re.program Re.total c' [] := by
-  simp only [keepContract, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff, List.any_eq_true,
-    beq_iff_eq] at hk
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨htf, has⟩, htot⟩, hc0'⟩, harg⟩, ⟨c, hc, ⟨⟨⟨⟨hf, hc0⟩, hps⟩, hU⟩, hlS⟩⟩⟩, hlP⟩, hep⟩, hnb⟩, hm⟩ := hk
-  split at hm
-  · next ks k hfun =>
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hm
-    obtain ⟨⟨⟨htf1, hcmp⟩, hpc⟩, hrc⟩ := hm
-    obtain ⟨f, tps, ps, U, b⟩ := c
-    obtain ⟨f', tps', ps', U', b'⟩ := c'
-    simp only at hf hc0 hps hU hlS hc0' hlP hep hnb hfun htf1 hpc hrc ⊢
-    cases Inox.Input.paramsEq_eq hps
-    cases tyEq_eq hU
-    subst hf hc0 hc0'
-    have hTe0 : ∀ i T, ¬ TeOf ([] : Types) i T := fun i T h => by simp [TeOf] at h
-    have hpo := paramsCheck_sound hX [] _ _ hpc
-    have hn : (fun x => ([] : List (Id × Kind)).lookup x) = fun _ => none := rfl
-    rw [hn] at hpo
-    exact contract_enc (c := ⟨f, [], ps, U, b⟩) (b' := b') hB hSo hF ⟨htf, has⟩ hTW rfl (hX.funs _ _ _ hfun) (hX.total _ _ htf1) rfl hcmp
-      (funBodyIs_sound hlS) (funBodyIs_sound hlP) (Inox.Input.paramsEq_eq hep) hnb hTe0 hpo
-      (refsCheck_sound hX _ hrc) (fun h => by simpa [h] using htot) (hR0 _ hc [] rfl harg)
-  · cases hm
-
-
-theorem keepContract_tparams {C : Coverage} {R0 Re : InputRead} {c : Contract}
-    (h : keepContract C R0 Re c = true) : c.tparams = [] := by
-  simp only [keepContract, Bool.and_eq_true, List.isEmpty_iff] at h
-  exact h.1.1.1.1.1.1.2
-
-/-- **The contracts of the encoded input hold** where it keeps them all (`keepContract`) and those of
-the input hold. -/
-theorem contractsHold_of_keep {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
-    {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
-    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
-    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
-    (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok)
-    (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)) (hTW : O.Answered)
-    (hR0 : R0.ContractsHold O) (hall : Re.contracts.all (keepContract C R0 Re) = true) :
-    Re.ContractsHold O := by
-  intro c hc θ hl _
-  have hk := List.all_eq_true.1 hall c hc
-  rw [keepContract_tparams hk] at hl
-  cases List.length_eq_zero_iff.1 hl.symm
-  exact keepContract_holds hX hB hSo hF hTW hR0 hk
 
 /-- Evaluation with guards in a program is the same under oracles that answer the questions about it
 alike. -/
