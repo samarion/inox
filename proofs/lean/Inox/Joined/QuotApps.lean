@@ -201,7 +201,7 @@ theorem appsAgree_congruent (hO : O.Sound) (hTW : O.TypingWF Ps) (hQ : QuotKinds
       FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F (T g) (ks.map (Inox.Lowered.kindTy σ D))
         (Inox.Lowered.kindTy σ D k) j w) :
     AppsAgree (classGraph O Ps ch A F) O Ps S C Cd CT M := by
-  have hS := repKinds_typed (Cd := Cd) hTW hO hQ hKT hd hSC hcmp hL
+  have hS := repKinds_typed (Cd := Cd) hTW hO hQ hKT hQ hKT hd hSC hcmp hL
   refine appsAgree_of_equal hO hQ hS hL hK hM hH hrep hR hE hq hk
     fun {g ks k} hg {j w w'} hj hj' {vs us} hvs hus hv {n r} hr => ?_
   obtain ⟨k1, k2⟩ := hk g ks k hg

@@ -118,9 +118,9 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
 /-- The quotients of the query of the link `L`: those of the same datatype have the same class function. -/
 def quotClasses (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) :
     List Inox.Certify.ClassSig :=
-  let W := flatInsts R r L (es.length + 1) es
+  let W := flatInsts R r L (es.length + 1) (typedInsts R L es)
   let qs := Q.abs.filterMap (classAt R r L Q es W)
-  if W.all (fun s => es.contains s && flatInstB R r L W s) &&
+  if W.all (fun s => (typedInsts R L es).contains s && flatInstB R r L W s) &&
       qs.all fun q => qs.all fun q' => q.d != q'.d || q.g == q'.g then qs
   else []
 
@@ -144,7 +144,7 @@ variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q 
 a kind is of one of the input. -/
 theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
     (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id}
-    (hW : ∀ s ∈ W, es.contains s = true ∧ flatInstB R r L W s = true) {k : LK} {v' : Value}
+    (hW : ∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true) {k : LK} {v' : Value}
     (hk : repKind W.contains k = true) (hg : setTags L.srt (L.instTargs R) k = true)
     (h : HasV (dataOf r) v' (kindLowTy (quotData (dataOf r) L) k)) :
     ∃ v, HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v ∧
@@ -182,11 +182,13 @@ theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
     have hes := (hW s (hW' hs)).1
     have h6 := t6 _ (hTab _ _ _ _ h)
     simp only [hes, Bool.not_true, Bool.false_or, H.hyps.kinds.sort h, Bool.and_eq_true] at h6
-    exact typed_ctor t1 hTW hO (H.hyps.kinds.sort h) h6.1 h6.2 (H.tys.fields h hes) (by simpa using hl) hx
+    exact typed_ctor t1 hTW hO (H.hyps.kinds.sort h) h6.1 h6.2 (H.typedTys.fields h hes) (by simpa using hl) hx
   obtain ⟨v, a1, a2, a3, a4⟩ := (up_ex (O := O) (Ps := R.program) (K := (L.sig R).cmap)
     (Cd := linkVals (cmpSorts R.program) O R L es F) (C := linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
-    (CT := linkCT O (linkCd O R.program) R L) (D := dataOf r) (E := es.contains) (W := W.contains)
-    (T := L.instTargs R) (σ := L.srt) (nm := quotData (dataOf r) L) H.tys H.hyps.data
+    (CT := linkCT O (linkCd O R.program) R L) (D := dataOf r) (E := (typedInsts R L es).contains) (W := W.contains)
+    (T := L.instTargs R) (σ := L.srt) (nm := quotData (dataOf r) L) H.typedTys
+    (fun _ _ _ _ _ h hs hc => ⟨(H.typedKinds.eqOk _ _ _ _ h hs).1,
+      (H.hyps.data _ _ _ _ _ h (typedInsts_sub hs) hc).2⟩)
     H.hyps.kinds.sort hUp (fun s hs => (hW s (hW' hs)).1) (fun c θ s ks h hs => (hq c θ s ks h hs).2)
     (fun c θ s ks vs h hs => H.hyps.ok.own (hq c θ s ks h hs).1 θ vs) (fun _ h => h) hct
     (sizeOf v' + 1)).1 k v' (Nat.lt_succ_self _) hk hg h
@@ -253,7 +255,7 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
 
 omit [FunTyping] in
 theorem quotClasses_mem {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L Q es) :
-    ∃ W : List Id, (∀ s ∈ W, es.contains s = true ∧ flatInstB R r L W s = true) ∧
+    ∃ W : List Id, (∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true) ∧
       ∃ e, classAt R r L Q es W e = some q := by
   unfold quotClasses at h
   dsimp only at h
@@ -295,7 +297,7 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     rintro c1 tps1 vs1 s1 ks1 e hc1 -
     cases e
     have h6 := t6 _ (quotTab_in R L _ _ _ _ h1)
-    simp only [h7, Bool.not_true, Bool.false_or, H.hyps.kinds.sort h1', Bool.and_eq_true] at h6
+    simp only [H.typedKinds.quot h3 h1', Bool.not_true, Bool.false_or, H.hyps.kinds.sort h1', Bool.and_eq_true] at h6
     exact ⟨_, (typed_ctor t1 hTW hO (H.hyps.kinds.sort h1') h6.1 h6.2 (H.tys.fields h1 h7) rfl
       (by simpa using a1)).imp fun _ h => h.imp fun _ h => ⟨H.hyps.kinds.sort h1', h⟩⟩
   · have := H.applies

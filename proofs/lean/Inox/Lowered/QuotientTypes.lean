@@ -18,7 +18,7 @@ namespace Inox.Lowered
 
 open Inox.Semantics
 open Inox.Semantics.Intended (resolveT)
-open Inox.Quotient (HasS HasE Laws TypedRep CmpArgs SortsCmp ctorSort fieldTys fieldShapes cmpT shapeT
+open Inox.Quotient (HasS HasE Laws TypedRep CmpArgs SortsCmp ctorSort fieldTys fieldShapes cmpT shapeT shapeA
   hasS_of_hasE hasE_of_type least classGraph QuotientAssumption)
 
 mutual
@@ -311,28 +311,70 @@ theorem has_typed {Cd0 : Vals} (hc : ∀ g v, Cd0.code g v → Cd.code g v)
   | str h => exact fun _ => .str h
   | tupd _ ih => exact fun ht => .tupd (ih ht)
 
+/-- The values of a kind whose equality is kept have the shape of its type, where those of the kinds of
+`Et`, which are all the quotients, have the types of their sorts. -/
+theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} (hO : O.Sound)
+    (hQt : QuotKinds Ps T Et D σ) (hKt : KindTys Ps T Et D σ) (hQ : QuotKinds Ps T E D σ)
+    (hK : KindTys Ps T E D σ) (hd : ∀ v, Cd.data v → TypedData O Ps T Et v) (hC : SortsCmp C Ps)
+    (hcmp : ∀ s, E s = true → cmpT C false (.ADTType (σ s) (D s)) = true)
+    (hL : Laws O Ps (TypedRep (CmpArgs C) O Ps)) {k : LK} {v : Value} (h : Has T Cd k v) :
+    repKind E k = true →
+      HasS O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps) (shapeT (kindTy σ D k)) v := by
+  induction h with
+  | int | bool | real | str | bv => exact fun _ => .base rfl
+  | tupleNil => exact fun _ => .tuple rfl fun _ h => by cases h
+  | tupleCons _ _ ih ihr =>
+    intro hk
+    simp only [repKind, repKinds, Bool.and_eq_true] at hk
+    cases ihr hk.2 with
+    | tuple hl hs =>
+    exact .tuple (congrArg (· + 1) hl) fun p hp => by
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact ih hk.1
+      · exact hs p hp
+  | mset _ _ _ ih => exact fun hk => .set fun x hx => ih x hx hk
+  | @data s c tps ks vs hc h hv ih =>
+    intro hk
+    replace hk : E s = true := hk
+    cases he : sort_equality Ps c with
+    | some f =>
+      exact hasS_of_hasE hC hO hL (fun _ _ _ h => h)
+        (hasE_of_has hQt hKt hd (k := .data s) (hQt.quot he hc) rfl (.data hc h hv)) (hcmp _ hk)
+    | none =>
+      obtain ⟨hks, hD⟩ := hQ.eqOk _ _ _ _ hc hk
+      have hf : fieldShapes Ps c tps = some (shapeA (kindTys σ D ks)) := by
+        rw [fieldShapes, hK.fields hc hk, kindTys_map]; rfl
+      cases ih (repKind_tuple.trans hks) with
+      | tuple hl hs =>
+      show HasS _ _ _ _ (.adt (σ s) (D s)) _
+      rw [hD]
+      exact .adt (hQ.sort hc) he hf hl hs
+  | _ => simp [repKind]
+
 /-- The values of the kinds whose equality is kept have the shapes of the types of these kinds, and
-the constructions of typed representations are of the kinds of their quotients. -/
-theorem repKinds_typed {C : Bool → Id → Bool} (hT : O.TypingWF P0) (hO : O.Sound)
-    (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
-    (hd : ∀ v, Cd.data v ↔ TypedData O Ps T E v) (hC : SortsCmp C Ps)
+the constructions of typed representations are of the kinds of their quotients. The values of the kinds
+of `Et` have the types of their sorts. -/
+theorem repKinds_typed {C : Bool → Id → Bool} {Et : Id → Bool} (hT : O.TypingWF P0) (hO : O.Sound)
+    (hQt : QuotKinds Ps T Et D σ) (hKt : KindTys Ps T Et D σ) (hQ : QuotKinds Ps T E D σ)
+    (hK : KindTys Ps T E D σ)
+    (hd : ∀ v, Cd.data v ↔ TypedData O Ps T Et v) (hC : SortsCmp C Ps)
     (hcmp : ∀ s, E s = true → cmpT C false (.ADTType (σ s) (D s)) = true)
     (hL : Laws O Ps (TypedRep (CmpArgs C) O Ps)) :
     RepKinds O Ps T Cd E D σ (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps) where
-  shape hs h := hasS_of_hasE hC hO hL (fun _ _ _ h => h)
-    (hasE_of_has hQ hK (fun v => (hd v).1) (k := .data _) hs rfl h) (hcmp _ hs)
+  shape hs h := hasS_of_has hO hQt hKt hQ hK (fun v => (hd v).1) hC hcmp hL h hs
   mem := by
-    rintro c f s tps ks x hf hc hs ⟨-, c', env, s', args, hf', ht⟩
-    cases hQ.inj hf' hf
+    rintro c f s tps ks x hf hc - ⟨-, c', env, s', args, hf', ht⟩
+    cases hQt.inj hf' hf
+    have hs := hQt.quot hf hc
     have h := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) ht
     rw [resolveT] at h
-    have hD := (hQ.eqOk _ _ _ _ hc hs).2
-    refine has_of_hasE hQ hK (fun v => (hd v).2) h (k := .data s) ?_ hs rfl
+    have hD := (hQt.eqOk _ _ _ _ hc hs).2
+    refine has_of_hasE hQt hKt (fun v => (hd v).2) h (k := .data s) ?_ hs rfl
     simp only [erase_adt] at h ⊢
     cases h with
     | prim h => simp [prim_has_type] at h
     | adt h1 _ _ _ _ =>
-      rw [hQ.sort hc] at h1; cases h1
+      rw [hQt.sort hc] at h1; cases h1
       rw [kindTy, hD]
 
 /-- What the input constructs is of the values that the kinds are about, where it has the types of its
@@ -353,11 +395,13 @@ theorem constructsOk_typed {Gs : Graph} (hQ : QuotKinds Ps T E D σ) (hK : KindT
 
 /-- `source_of_assumption` of the representations that have the types of their sorts, at which
 Stainless proves the laws of the equivalences: the kinds whose equality is kept are those of the types
-of the program (`KindTys`), and what the input constructs has the types of its sorts. -/
-theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {code : Id → Value → Prop}
+of the program (`KindTys`), and what the input constructs of those of `Et`, which are all the quotients,
+has the types of its sorts. -/
+theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et : Id → Bool} {code : Id → Value → Prop}
     {codes : Int → Option (Value → Prop)} {C : Bool → Id → Bool} {A : Id → Option (List Ty)}
     {vars : List (Id × Ty)} {qs : List Expr} {Ans I : Value → Prop}
     {N : LK → Value → Prop} (hO : O.Sound) (hT : O.TypingWF P0) (hC : Ctors Ps P S)
+    (hQt : QuotKinds Ps S.kinds Et D σ) (hKt : KindTys Ps S.kinds Et D σ)
     (hQ : QuotKinds Ps S.kinds E D σ) (hK : KindTys Ps S.kinds E D σ)
     (hE : ∀ s, E s = true → S.clSorts s = true)
     (hcl : ∀ {g : Id} {v : Value}, code g v → ∃ ps b env, v = .ClosureV ps b env)
@@ -365,19 +409,19 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {code
     (hA : QuotientAssumption (TypedRep (CmpArgs C) O Ps) O Ps (fieldShapes Ps) A vars qs Ans I)
     (hcon : ConstructsTyped (classGraph O Ps
       (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) O Ps
-      S.kinds E)
+      S.kinds Et)
     (hsig : QuotSig (classGraph O Ps (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) G
       Ps P S (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
-      ⟨code, TypedData O Ps S.kinds E⟩ CT E
+      ⟨code, TypedData O Ps S.kinds Et⟩ CT E
       (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) N)
-    {H : LK → Prop} (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds E⟩
+    {H : LK → Prop} (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Et⟩
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps))) CT E N H)
     (hG : ∀ s, E s = true → H (.data s)) :
     Source (classGraph O Ps (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
-      ⟨code, TypedData O Ps S.kinds E⟩ CT :=
-  source_of_assumption hO hC hE hQ (repKinds_typed hT hO hQ hK (fun _ => .rfl) hS hcmp hA.laws)
-    hcl (constructsOk_typed hQ hK (fun _ => .rfl) hcon) hA hsig hN hG
+      ⟨code, TypedData O Ps S.kinds Et⟩ CT :=
+  source_of_assumption hO hC hE hQ (repKinds_typed hT hO hQt hKt hQ hK (fun _ => .rfl) hS hcmp hA.laws)
+    hcl (constructsOk_typed hQt hKt (fun _ => .rfl) hcon) hA hsig hN hG
 
 end
 
