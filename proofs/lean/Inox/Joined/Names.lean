@@ -438,6 +438,12 @@ structure Link where
   query guards by calls of typing functions, with these functions and their datatypes of Logos
   (`Inox.Joined.typFnOk`) -/
   typFns : List (Ty × Id × Id) := []
+  /-- the sorts of the input with an invariant whose quantifiers the query guards by the invariant,
+  with their invariants and the datatypes of Logos of their values (`Inox.Joined.invSortOk`) -/
+  invSorts : List (Ty × Id × Id) := []
+  /-- the datatypes of Logos whose values may not be lowered from values of the sorts that `μ`
+  matches with them: those of sorts with an invariant, or with fields of such sorts -/
+  exPairs : List Id := []
   /-- the sorts of the input whose invariants refine the fields of their sort in the program of
   Logos, by the functions that `invLowFn` checks the invariants are lowered to -/
   iv : List Id := []
@@ -1237,10 +1243,11 @@ theorem fvTy_unint {R : InputRead} {f f' : Id} {T : Ty} (hv : R.vars.lookup f = 
     (h : R.unintTys.find? (·.1 == f) = some (f', [], T)) : R.fvTy f = some (plainTy T) := by
   simp [InputRead.fvTy, hv, h]
 
-/-- The sorts of the input, of their type arguments, that `μ` matches with datatypes of Logos. -/
+/-- The sorts of the input, of their type arguments, that `μ` matches with datatypes of Logos, other
+than those of `exPairs`. -/
 def Link.sortPairs (L : Link) : List (Id × List Ty × Id) :=
   L.μ.filterMap fun
-    | (.ADTType s Ts, s') => if argTys Ts then some (s, Ts, s') else none
+    | (.ADTType s Ts, s') => if argTys Ts && !L.exPairs.contains s' then some (s, Ts, s') else none
     | _ => none
 
 /-- The type arguments of the instance `i` of a sort of the input, where they are of `argTys`, or
@@ -2920,6 +2927,9 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
       | _, _, _ => none
     | none => none
   typFns := L.typFns
+  invSorts := L.invSorts
+  shapes i := some (R.ctors.filterMap fun
+    | .Constructor c s fs => if s == L.srt i then some (c, Inox.Lowered.fieldNames fs) else none)
   lams c := ((L.lm.lookup c).map fun (ps, b, h) => (ps, b, .fn h ps.length)) <|>
     (L.lc.lookup c <|> L.lf.lookup c).map fun (ps, b, h) => (ps, b, .code h)
   lamRens c := (L.lr.filter (·.1 == c)).map Prod.snd

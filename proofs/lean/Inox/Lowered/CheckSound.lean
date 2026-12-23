@@ -57,6 +57,28 @@ theorem chk_total {S : LSig} {Γ : Id → Option (Expr × LK)} {a : Expr}
     (h : (!S.isPartial || totalB 1000 Γ a .any) = true) : S.isPartial = true → TotalK Γ a .any :=
   fun hp => totalB_sound (by simpa [hp] using h)
 
+/-- Where the check of `lowersCheck` of the arguments `es` of a function that is inlined holds, none
+can get stuck, or `o`, which is lowered to what the call is, reads those that can. -/
+theorem strict_args {S : LSig} {n : Nat} {Γ : Id → Option (Expr × LK)} {es : List Expr} {e' : Expr}
+    {k : LK} {o : Option Expr}
+    (ih : ∀ e, lowersCheck S n Γ e e' k = true → Lowers S Γ e e' k)
+    (h : (!S.isPartial || es.all (totalB 1000 Γ · .any) || match o with
+      | some b0 => es.all (fun a => totalB 1000 Γ a .any || strictB 1000 Γ a b0) &&
+        lowersCheck S n Γ b0 e' k
+      | none => false) = true) :
+    ∃ st b0, (st = true → Lowers S Γ b0 e' k) ∧ (S.isPartial = true → ∀ a ∈ es,
+      TotalK Γ a .any ∨ st = true ∧ ∃ m, strictB m Γ a b0 = true) := by
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · refine ⟨false, .Error, nofun, fun hp a ha => .inl ?_⟩
+    simp only [hp, Bool.not_true, Bool.false_or, List.all_eq_true] at h
+    exact totalB_sound (h a ha)
+  · split at h
+    · next b0 _ =>
+      simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h
+      exact ⟨true, b0, fun _ => ih _ h.2, fun _ a ha => (h.1 a ha).imp
+        totalB_sound fun h => ⟨rfl, _, h⟩⟩
+    · cases h
+
 theorem chk_args {S : LSig} {Γ : Id → Option (Expr × LK)} {es : List Expr}
     (h : (!S.isPartial || es.all (totalB 1000 Γ · .any)) = true) : ArgsTotal S Γ es :=
   fun hp a ha => totalB_sound (by simp [hp] at h; exact h a ha)
@@ -448,6 +470,30 @@ theorem lowers_propConn {S : LSig} {Γ : Id → Option (Expr × LK)} :
     have hr := lowers_propConn (es := es) (es' := es') (by simpa using hl)
       fun p hp => h p (by simp [hp])
     exact ⟨.propAndCons ha hr.1, .propOrCons ha hr.2⟩
+
+theorem inlineArm_sound {S : LSig} {n : Nat} {Γ : Id → Option (Expr × LK)} {k : LK} {f : Id}
+    {tps : List Ty} {es : List Expr} {e' : Expr}
+    (ih : ∀ Γ' a a' k', lowersCheck S n Γ' a a' k' = true → Lowers S Γ' a a' k')
+    (h : inlineArm S (lowersCheck S n) Γ k f es e' = true) :
+    Lowers S Γ (.FunctionInvocation f tps es) e' k := by
+  unfold inlineArm at h
+  split at h
+  · next ps b hi =>
+    simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+    rcases Bool.or_eq_true_iff.mp h.2 with h2 | h2
+    · obtain ⟨h3, h2⟩ := Bool.and_eq_true_iff.mp h2
+      exact .inline hi h.1.1 h.1.2 (ih _ _ _ _ h2) (chk_args h3)
+    · obtain ⟨h2, h3⟩ := Bool.and_eq_true_iff.mp h2
+      obtain ⟨st, b0, hs1, hs2⟩ := strict_args (ih _ · _ _) h3
+      refine .inlineArgs (A := fun p => ((ps.zip es).lookup p).getD .Error) hi h.1.1
+        h.1.2 ?_ ?_ (ih _ _ _ _ (Bool.and_eq_true_iff.mp h2).2) hs1 hs2
+      · intro p a' ka hp
+        obtain ⟨a, ha, -⟩ := argLows_spec hp
+        rw [ha]; rfl
+      · intro p a' ka hp
+        obtain ⟨a, ha, hc⟩ := argLows_spec hp
+        rw [ha]; exact ih _ _ _ _ hc
+  · cases h
 
 theorem adtInvLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)}
     {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
@@ -894,6 +940,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         obtain ⟨hp, ha⟩ := h
         exact .assume (ih _ _ _ _ hp) (ih _ _ _ _ ha)
       · rcases Bool.or_eq_true_iff.mp h with h | h
+        swap
+        · exact inlineArm_sound (fun _ _ _ _ h => ih _ _ _ _ h) h
+        rcases Bool.or_eq_true_iff.mp h with h | h
         · split at h
           · next hf =>
             simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -999,11 +1048,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             · cases h
           · cases h
       · rcases Bool.or_eq_true_iff.mp h with h | h
-        · split at h
-          · next ps b hi =>
-            simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
-            exact .inline hi h.1.1.1 h.1.1.2 (ih _ _ _ _ h.2) (chk_args h.1.2)
-          · cases h
+        · exact inlineArm_sound (fun _ _ _ _ h => ih _ _ _ _ h) h
         · split at h
           · simp only [Bool.and_eq_true, beq_iff_eq] at h
             obtain ⟨⟨rfl, hs⟩, ha⟩ := h

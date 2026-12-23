@@ -368,21 +368,21 @@ def wrapLinkCheck (L : Link) (P : Program) : Bool :=
     | some s' => wrapCtorsOk P c s'
     | none => true
 
-/-- The sorts of the input that `M` matches with sorts of the program `P` of Logos, at type
-arguments of `argTys`, have as many type parameters and no invariants, those of `P` have no type
-parameters, and each constructor of a sort of `P` is matched by `κ` with a constructor of the
-sort of the input, of these type arguments (`targs`), with fields of the types that `fieldPair`
-matches with theirs once the type parameters are the type arguments, and of the kinds of the names of
-these types. -/
-def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
-    Bool :=
-  M.all fun (s, Ts, s') =>
+/-- The sort `s` of the input, at the type arguments `Ts`, of `argTys`, is lowered to the sort `s'` of
+the program `P` of Logos: it has as many type parameters, `s'` has none, and each constructor of `s'`
+is matched by `κ` with a constructor of `s`, of these type arguments (`targs`), with fields of the
+types that `fieldPair` matches with theirs once the type parameters are the type arguments, and of the
+kinds of the names of these types. The sort may have an invariant, which the values of `s'` may not
+satisfy. -/
+def dataEntry (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    Id × List Ty × Id → Bool
+  | (s, Ts, s') =>
     argTys Ts &&
     (match lookup_sort (Inox.Simplified.sortsOf P) s' with
       | .Ok (.Sort s0 tps _ _) => s0 == s' && tps.isEmpty
       | _ => false) &&
     match lookup_sort R.sorts s with
-    | .Ok (.Sort s0 tps none _) => s0 == s && tps.length == Ts.length &&
+    | .Ok (.Sort s0 tps _ _) => s0 == s && tps.length == Ts.length &&
       (Inox.Simplified.ctorsOf P).all fun
         | .Constructor c'' s2 fs' => s2 != s' || match L.ctorPre c'' with
           | some (c, i) => L.κ.lookup (c, i) == some c'' &&
@@ -397,6 +397,25 @@ def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List
             | _ => false
           | none => false
     | _ => false
+
+/-- The invariant of the sort `s` of the input, or none where it has none. -/
+def invFnOf (R : InputRead) (s : Id) : Option Id :=
+  match lookup_sort R.sorts s with
+  | .Ok (.Sort _ _ inv _) => inv
+  | _ => none
+
+/-- The sorts of the input that `M` matches with sorts of the program `P` of Logos have no
+invariants, and are lowered to these (`dataEntry`). -/
+def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    Bool :=
+  M.all fun q => dataEntry R L P M q && (invFnOf R q.1).isNone
+
+/-- The type `T` of the input is a sort with the invariant `f`, whose values are lowered to those of the
+sort `s'` of the program `P` of Logos (`dataEntry`), with fields of the sorts of `M`. -/
+def invSortOk (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    Ty × Id × Id → Bool
+  | (.ADTType s Ts, f, s') => invFnOf R s == some f && dataEntry R L P M (s, Ts, s')
+  | _ => false
 
 theorem erase_all_mem : ∀ {Vs : List Ty} {U : Ty}, U ∈ erase_all Vs → ∃ V ∈ Vs, U = erase V
   | [], _, h => by simp [erase_all] at h
@@ -1145,15 +1164,32 @@ theorem wrap_wf {O : Oracle} (hO : O.Sound) {D : List Data} {Q : Program} (hPD :
     · cases hfs
   all_goals wf_leaf
 
-/-- A value of a sort of the program of Logos that its program types is lowered from its `upV`,
-which is of the sort of the input that `M` matches with it, at type arguments that resolve to
-those that `M` gives. -/
-theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q) (hM : dataLinkCheck R L Q M = true) :
-    ∀ n, UpIH O R L M C Cd Q n CT
-  | 0, _, h, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
-  | n + 1, v, hsz, s, Ts, s', E, E', args, hm, hres, h => by
-    have hc := List.all_eq_true.mp hM _ hm
-    simp only [Bool.and_eq_true] at hc
+/-- The invariant of a value holds where the function of the invariant evaluates to `true` at it. -/
+theorem invariant_det (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') {P : Program} {n : Int} {f : Id}
+    {args : List Ty} {tenv : List TypeBinding} {v : Value}
+    (h : fcall noGraph O P n f args tenv [v] = .Ok (.BoolV true)) :
+    O.DetC QEquiv.SQ (.invariant_holds P f args tenv v) true :=
+  hT.step fun qa hqa => by
+    simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
+    exact ⟨n, .BoolV true,
+      Inox.FMono.fcall_sound_with (fun _ => Inox.Truth.guardOk_consistent hO hT hqa) h, rfl⟩
+
+/-- A value of a sort of the program of Logos that its program types is lowered from its `upV`, of the
+kind of the sort of the input that `dataEntry` matches with it, at type arguments that resolve to
+those of the match, and of that sort where its invariant, if it has one, holds of it. -/
+theorem up_entry (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q)
+    {n : Nat} (ih : UpIH O R L M C Cd Q n CT) {v : Value} (hsz : sizeOf v < n + 1) {s : Id}
+    {Ts : List Ty} {s' : Id} {E E' : Env} {args : List Ty}
+    (hc : dataEntry R L Q M (s, Ts, s') = true)
+    (hres : O.resolve_all (env_types E) args = Ts)
+    (h : O.has_type Q E' v (.ADTType s' []) = true) :
+    ((∀ f, invFnOf R s = some f → ∃ m, fcall noGraph O R.program m f args (env_types E)
+        [upV L L.targs v] = .Ok (.BoolV true)) →
+      O.has_type R.program E (upV L L.targs v) (.ADTType s args) = true) ∧
+    VK (L.sig R).cmap C (.data (L.nm s (erase_all Ts))) (upV L L.targs v) v CT ∧
+    Has (L.sig R).kinds Cd (.data (L.nm s (erase_all Ts))) (upV L L.targs v) ∧
+    contains_function (upV L L.targs v) = false := by
+    simp only [dataEntry, Bool.and_eq_true] at hc
     obtain ⟨⟨-, hsQ⟩, hsI⟩ := hc
     cases Q with
     | Program fns cs ss is eqs ft =>
@@ -1173,7 +1209,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
           obtain ⟨hmem, _, _, hk⟩ := Inox.Simplified.lookup_ctor_mem hlc
           cases hk
           split at hsI
-          · next s4 tps4 eq4 hls4 =>
+          · next s4 tps4 inv4 eq4 hls4 =>
             simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hsI
             obtain ⟨⟨rfl, hlen⟩, hcs⟩ := hsI
             have hcc := hcs _ hmem
@@ -1204,16 +1240,23 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                   rw [resolve_inst hO tps4 args (env_types E) T, hres]
                   exact this
                 obtain ⟨a, c, d, e⟩ := up_fields hO hTW hTQ (Q := .Program fns cs ss is eqs ft)
-                  (up_typed hO hTW hTQ hM n) fs fields' vs
+                  ih fs fields' vs
                   (.Env (bind_types tps4 args (env_types E)) []) (.Env [] [])
                   hvs (by simpa using hl) hfs'
                   (by simpa [bind_types] using hpv)
                 simp only [upV, hpre, Option.map_some, Option.getD_some]
                 refine ⟨?_, ?_, ?_, by simp only [contains_function]; exact e⟩
-                · simp only [InputRead.program] at a ⊢
+                · intro hinv
+                  simp only [InputRead.program] at a hinv ⊢
                   refine hTW.answer_of_step (q := .has_type _ _ _ _) (fun qa hqa => ?_)
                   have ha := hqa.2 _ _ (hTW.det_params hO a)
-                  simp [Oracle.rhsWith, hlc0, hls4, hA', hres, ha]
+                  cases inv4 with
+                  | none => simp [Oracle.rhsWith, hlc0, hls4, hA', hres, ha]
+                  | some f =>
+                    obtain ⟨m, hm⟩ := hinv f (by simp [invFnOf, hls4])
+                    have hi := hqa.2 _ _ (invariant_det hO hTW hm)
+                    simp only [hA'] at hi
+                    simp [Oracle.rhsWith, hlc0, hls4, hA', hres, ha, hi]
                 all_goals
                   have hT : L.sortTargs i = Ts := by
                     rw [← hA']
@@ -1251,6 +1294,40 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
         · cases h
       · cases h
     | _ => simp at h
+
+/-- A value of a sort of the program of Logos that its program types is lowered from its `upV`,
+which is of the sort of the input that `M` matches with it, at type arguments that resolve to
+those that `M` gives. -/
+theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q) (hM : dataLinkCheck R L Q M = true) :
+    ∀ n, UpIH O R L M C Cd Q n CT
+  | 0, _, h, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
+  | n + 1, v, hsz, s, Ts, s', E, E', args, hm, hres, h => by
+    have hc := List.all_eq_true.mp hM _ hm
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
+    obtain ⟨a, b⟩ := up_entry hO hTW hTQ (up_typed hO hTW hTQ hM n) hsz hc.1 hres h
+    exact ⟨a (fun f hf => by rw [hc.2] at hf; cases hf), b⟩
+
+/-- A value of the query of the datatype of a sort with an invariant (`invSortOk`) is lowered from its
+`upV`, of the kind of the sort, and of the sort where its invariant evaluates to `true` at it. -/
+theorem up_inv (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q)
+    (hM : dataLinkCheck R L Q M = true) {s : Id} {Ts : List Ty} {f s' : Id}
+    (hm : invSortOk R L Q M (.ADTType s Ts, f, s') = true) {v : Value} {E E' : Env}
+    (hE : env_types E = []) (h : O.has_type Q E' v (.ADTType s' []) = true) :
+    ((∃ m, fcall noGraph O R.program m f Ts [] [upV L L.targs v] = .Ok (.BoolV true)) →
+      O.has_type R.program E (upV L L.targs v) (.ADTType s Ts) = true) ∧
+    VK (L.sig R).cmap C (.data (L.nm s (erase_all Ts))) (upV L L.targs v) v CT ∧
+    Has (L.sig R).kinds Cd (.data (L.nm s (erase_all Ts))) (upV L L.targs v) := by
+  simp only [invSortOk, Bool.and_eq_true, beq_iff_eq] at hm
+  obtain ⟨hf0, hc⟩ := hm
+  have ha : argTys Ts = true := by
+    simp only [dataEntry, Bool.and_eq_true] at hc; exact hc.1.1
+  obtain ⟨a, b, c, -⟩ := up_entry (C := C) (Cd := Cd) (CT := CT) hO hTW hTQ
+    (up_typed hO hTW hTQ hM (sizeOf v)) (Nat.lt_succ_self _) (E := E) (args := Ts) hc
+    (by rw [hE]; exact resolve_argTys hO [] ha) h
+  refine ⟨fun hi => a fun f hf => ?_, b, c⟩
+  rw [hf0] at hf; cases hf
+  rw [hE]; exact hi
+
 end Up
 
 end Inox.Joined

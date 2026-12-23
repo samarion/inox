@@ -62,7 +62,7 @@ def codeArgClauses (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm
   let V := linkVals R r L J
   witValues R r L ps ws ++
     lamClauses (dataOf r) (sigsR r) V ps
-      (codeFailCall r L) (codeArgsAt R r L V gs) [] ((lamCodeFailsOf false R r L).filter fun q =>
+      (codeFailCall R r L) (codeArgsAt R r L V gs) [] ((lamCodeFailsOf false R r L).filter fun q =>
         !(lamCodeFailOkB true R r { L with ur := [] } q.eq &&
           lamCodeFailOkB true R r (L.withRefs R r) q.eq)) (scriptTerms r)
 
@@ -78,7 +78,7 @@ theorem codeArgClauses_interps (R : InputRead) (is : List Interpretation) (r : T
     unfold witValues
     rw [linkKindTo_interps]
     rfl
-  simp only [codeArgClauses, h1, h2, lamCodeFailsOf_interps, lamCodeFailOkB_interps, withRefs_interps,
+  simp only [codeArgClauses, h1, h2, lamCodeFailsOf_interps, codeFailCall_interps, lamCodeFailOkB_interps, withRefs_interps,
     linkVals_interps]
 
 section
@@ -193,7 +193,7 @@ theorem codeArgClauses_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     {J : List (SmtTerm × SmtTerm)} (hvals : ValsOk (dataOf r) M (linkVals R r L J).vals)
-    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall r L))
+    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L))
     (hfail : ∀ q ∈ lamCodeFailsOf false R r L,
       q.FailsIn (CodeArgs O R L false) G O (linkProgram R r L) (dataOf r) (sigsR r) M)
     {gs : List (List SmtTerm × TRef)}

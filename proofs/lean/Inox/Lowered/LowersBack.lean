@@ -3267,6 +3267,52 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     rw [fcall_fun (G := noGraph) rfl hFS (show (0 : Int) < max N1 0 + 1 by omega) _ _ hbs,
       hN1 _ (by omega)]
     exact hr1
+  case inlineArgs ω f tps es e' k0 ps body E st b0 hf h0 hl hz ha hb hs0 ht _ ihb ihs =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨tparams, hFS, -⟩ := H.hInl f ps body hf
+    have hSP' : S.isPartial = true := by simpa [LSig.at] using hSP
+    -- the arguments halt: they can't get stuck, or `b0`, which halts, reads them
+    have hA : ∃ N, feval_listA (asmC noGraph O Ps) noGraph O Ps N env es ≠ .OutOfFuel := by
+      by_cases hst : st = true
+      · obtain ⟨N, hN⟩ := ihs hst Bf env env' hΓ hTy fuel hfn v' hv
+        refine ⟨N, fun h => ?_⟩
+        obtain ⟨a, ha', hoa⟩ := list_oof h
+        rcases ht hSP' a ha' with ht | ⟨-, m, ht⟩
+        · obtain ⟨va, hva, -⟩ := total_ok (A := asmC noGraph O Ps) (G := noGraph) (O := O) (P := Ps)
+            hΓ.has ht N
+          rw [hva] at hoa; cases hoa
+        · rcases strict_oof hΓ.has hoa m b0 ht with h1 | h1
+          · obtain ⟨M, hM⟩ := H.stuck (hs0 hst) Bf env env' hΓ hTy N h1
+            have h2 := hM (max M fuel) (by omega)
+            rw [(Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) hO
+              (show fuel ≤ max M fuel by omega) _ env').ok (toC hO hAl hv)] at h2
+            cases h2
+          · exact absurd h1 hN
+      · obtain ⟨vs, hvs⟩ := total_list_stable (Ps := Ps) hO hΓ.has
+          (fun a ha' => (ht hSP' a ha').resolve_right fun h => hst h.1)
+        exact ⟨0, by rw [hvs 0 (Int.le_refl _)]; simp⟩
+    obtain ⟨N, hN⟩ := hA
+    cases hvs : feval_listA (asmC noGraph O Ps) noGraph O Ps N env es with
+    | OutOfFuel => exact absurd hvs hN
+    | Stuck => exact ⟨N, by simp only [fevalA, hvs]; simp⟩
+    | Ok vs =>
+    obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hl, list_length hvs])
+    obtain ⟨B1, -, -, hE⟩ := envOk_args (tys := bind_types tparams tps (env_types env)) hΓ hvs
+      hbs hz fun p a k hp => (both N.toNat (ha p a k hp)).1 Bf env env' hΓ hTy N (Int.self_le_toNat _)
+    have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by
+      have h0' : Θ = [] := h0
+      subst h0'; exact tyOk_nil _ _
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO (ihb B1 _ env' hE hTy0 fuel hfn v' hv)
+    refine ⟨max (max N N1) 0 + 1, ?_⟩
+    have hv1 : feval_listA (asmC noGraph O Ps) noGraph O Ps (max (max N N1) 0 + 1) env es = .Ok vs :=
+      eval_tuple_inv ((Inox.FMono.feval_mono_all (A := asmC noGraph O Ps) (G := noGraph) (P := Ps) hO
+        (show N ≤ max (max N N1) 0 + 1 by omega) (.Tuple es) env).ok (by simp only [fevalA, hvs]))
+    simp only [fevalA]
+    rw [hv1]
+    dsimp only
+    rw [fcall_fun (G := noGraph) rfl hFS (show (0 : Int) < max (max N N1) 0 + 1 by omega) _ _ hbs,
+      hN1 _ (by omega)]
+    exact hr1
   case beta ps b es e' k0 hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     cases env with

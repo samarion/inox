@@ -5,6 +5,7 @@ import Inox.LocalTyping
 import Inox.Joined.Witnesses
 import Inox.Joined.LiftLams
 import Inox.Joined.Typings
+import Inox.Joined.DataKinds
 import Inox.Joined.AlphaTypes
 import Inox.Subst
 import Inox.Joined.PropKinds
@@ -589,6 +590,24 @@ def trueCheck (S : LSig) (sk : Bool) (M : List (Id × List Ty × Id)) (ω : List
           trueCheck S sk M ω tps n (uwctx Γ S.wraps S.instOf ω [.Param x T]) body b''
       | _, _ => false
     | _, _ => false) ||
+    -- a quantifier over a sort with an invariant, lowered to one over the datatype of the sort whose
+    -- body is guarded by what the invariant is lowered to, where it always has a value
+    (match e, b' with
+    | .Forall [.Param x T] body, .Implies g b'' =>
+      match ω.lookup x, S.invSorts.find? (fun e => tyEq 100 e.1 T) with
+      | some k, some (.ADTType s Ts, f, s') => (sk || S.total || instSafe body) &&
+          (match tps.lookup k with
+            | some T' => tyEq 100 T' (.ADTType s' [])
+            | none => false) &&
+          isBoolK (dkind S S.shapes 100
+            (fun z => if z = x then some (.data (S.instOf s (erase_all Ts))) else none)
+            (fun z => if z = x then S.shapes (S.instOf s (erase_all Ts)) else none)
+            (.FunctionInvocation f Ts [.Variable x])) &&
+          lowersCheck S 1000 (uwctx Γ S.wraps S.instOf ω [.Param x T])
+            (.FunctionInvocation f Ts [.Variable x]) g .prim &&
+          trueCheck S sk M ω tps n (uwctx Γ S.wraps S.instOf ω [.Param x T]) body b''
+      | _, _ => false
+    | _, _ => false) ||
     -- a quantifier over refinements by `true`, lowered to one over the type that they refine
     -- without a guard
     (match e with
@@ -948,6 +967,16 @@ structure UpOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     (∃ f tenv, fcall G O P f g [] tenv [v'] = .Ok (.BoolV true)) →
     O.has_type Ps E (up v') T = true ∧
       Has S.kinds Cd (fieldKindOfTy S.instOf T) (up v') ∧ VK S.cmap C (fieldKindOfTy S.instOf T) (up v') v' CT
+  /-- a value of the query of the datatype of a sort with an invariant is lowered from one of the
+  kind of the sort, and of the sort where the invariant evaluates to `true` at it -/
+  inv : ∀ v' s Ts f s' E E', (.ADTType s Ts, f, s') ∈ S.invSorts → env_types E = [] →
+    O.has_type P E' v' (.ADTType s' []) = true →
+    ((∃ m, fcall noGraph O Ps m f Ts [] [up v'] = .Ok (.BoolV true)) →
+      O.has_type Ps E (up v') (.ADTType s Ts) = true) ∧
+      Has S.kinds Cd (fieldKindOfTy S.instOf (.ADTType s Ts)) (up v') ∧
+      VK S.cmap C (fieldKindOfTy S.instOf (.ADTType s Ts)) (up v') v' CT
+  /-- `S.shapes` has all the constructors of the values of each instance of a datatype -/
+  shapes : ShapesAll S Ps S.shapes
   /-- every integer stands for a function value of a type of `qfn` -/
   code : ∀ T g, S.qfn T = some g → ∀ E i, env_types E = [] → ∃ u,
     O.has_type Ps E u T = true ∧ Has S.kinds Cd (.code g) u ∧ VK S.cmap C (.code g) u (.IntV i) CT
@@ -1995,7 +2024,7 @@ theorem true_stuck {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       · rw [hC.totalP ht] at hpf; cases hpf
     unfold trueCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with ((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h
+    rcases h with (((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h) | h
     · exact low ((lowers_sound _ 1000).1 _ _ _ _ h) he
     · split at h
       · simp only [fevalA] at he; cases he
@@ -2151,7 +2180,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
   | n + 1, Γ, env, e, b', fuel, hty, hE, h, he, hNS => by
     unfold trueCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with ((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h
+    rcases h with (((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h) | h
     · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
       obtain ⟨hh, v', rv, N0, hm⟩ :=
         lowers_eval0N hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 fuel.toNat ((lowers_sound
@@ -2541,6 +2570,105 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
                 (fun f hf => by simp [feval_boolA, fevalA, feval_listA, hl, hb0 f hf]) hm)
             exact ⟨max f0 N2, fun f hf => by
               simp [fevalA, feval_boolA, feval_listA, hl, hb0 f (by omega), e2 f (by omega)]⟩
+        · cases h
+      · cases h
+    · split at h
+      · next x T body g b'' =>
+        split at h
+        · next k s Ts f s' hk hfi =>
+          simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨⟨⟨hsafe, htk⟩, hdk⟩, hg⟩, hb⟩ := h
+          have hmem := List.mem_of_find?_eq_some hfi
+          obtain rfl : Ty.ADTType s Ts = T := by
+            have := List.find?_some hfi
+            exact Inox.Lowered.tyEq_eq _ _ _ this
+          -- the value of the variable of the query, of the datatype of the sort
+          obtain ⟨T', hlk, hT'⟩ : ∃ T', tps.lookup k = some T' ∧ T' = .ADTType s' [] := by
+            cases hlk : tps.lookup k with
+            | none => simp [hlk] at htk
+            | some T' => simp only [hlk] at htk; exact ⟨T', rfl, Inox.Lowered.tyEq_eq _ _ _ htk⟩
+          subst hT'
+          obtain ⟨v', hl, hwv⟩ := htps k _ hlk (by simp [uwitKind])
+          rcases hwv with hwv | ⟨s'', he', E', ht⟩
+          · exact absurd hwv (by simp [WitV, WitV.WitV0, keptTy])
+          cases he'
+          obtain ⟨tys, vars0⟩ := env
+          simp only [env_types] at hty
+          subst hty
+          obtain ⟨hinv, hhas, hvk⟩ := hU.inv v' s Ts f s' (.Env [] vars0) E' hmem rfl ht
+          have hux : uwitVar S.wraps S.instOf ω x (.ADTType s Ts) =
+              some (k, fieldKindOfTy S.instOf (.ADTType s Ts)) := by
+            cases Ts <;> simp [uwitVar, hk, pwitKind, uwitKind, fieldKindOfTy, erase_all]
+          have hn1 : UOk S.cmap C S.kinds Cd S.wraps S.instOf ω (env_vars env') CT
+              [.Param x (.ADTType s Ts)] [up v'] := by
+            simp only [UOk, and_true]
+            intro y k1 h1
+            rw [hux] at h1
+            simp only [Option.some.injEq, Prod.mk.injEq] at h1
+            obtain ⟨rfl, rfl⟩ := h1
+            exact ⟨hhas, v', hvk, hl⟩
+          have hE1 := envOk_uwctx (ω := ω) (ps := [Param.Param x (.ADTType s Ts)])
+            (bs := [Binding.Binding x (up v')]) hE (by simp [param_ids, bind_all]) hn1
+          have hlx : lookup_var (env_vars (Env.Env [] (append_env [Binding.Binding x (up v')] vars0)))
+              x = .Ok (up v') := by simp [env_vars, append_env, lookup_var]
+          -- the invariant has a value, and what it is lowered to has the same
+          obtain ⟨fu, w, hw, hkw⟩ := dkind_eval (Cd := Cd) hO hC.kinds hU.shapes
+            (fun f ps b h => let ⟨tp, h, _⟩ := hInl f ps b h; ⟨tp, h⟩) 100 _ _
+            (Env.Env [] (append_env [Binding.Binding x (up v')] vars0)) _ _ (isBoolK_eq hdk)
+            (fun z k1 hz => by
+              split at hz
+              · next h1 =>
+                subst h1; cases hz
+                exact ⟨_, hlx, by simpa only [fieldKindOfTy] using hhas⟩
+              · cases hz)
+            (fun z cs hz => by
+              split at hz
+              · next h1 =>
+                subst h1
+                simp only [fieldKindOfTy] at hhas
+                generalize up v' = u at hhas hlx
+                cases hhas with
+                | data hc0 hr0 =>
+                  exact ⟨_, hlx, _, _, _, rfl, hU.shapes _ _ hz _ _ _ hc0⟩
+              · cases hz)
+          cases hkw with
+          | bool c =>
+          have hw0 := hw (max fu 0) (le_max_left _ _)
+          obtain ⟨_, _, r1, N1, e1⟩ :=
+            lowers_eval0N hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
+              hS0 (max fu 0).toNat (.weaken (k' := .any) ((lowers_sound _ 1000).1 _ _ _ _ hg) rfl) B _ env' hE1
+              (max fu 0) (Int.self_le_toNat _) _ hw0
+          rw [any_prim r1 rfl] at e1
+          have hg1 : ∀ f, N1 ≤ f → feval_boolA (asmC G O P) G O P f env' g = .Ok c :=
+            fun f hf => by simp [feval_boolA, e1 f hf]
+          cases c with
+          | false => exact ⟨N1, fun f hf => by simp [fevalA, hg1 f hf]⟩
+          | true =>
+            -- the invariant holds, so the value of the input is of the sort, and the instance of
+            -- the quantifier at it holds
+            have hty1 := hinv ⟨max fu 0, by
+              simp only [fevalA, feval_listA, hlx] at hw0
+              simpa only [env_types] using hw0⟩
+            have hpr : O.params_have_types Ps (Env.Env [] vars0) [up v'] [.Param x (.ADTType s Ts)] =
+                true := hTW.params_cons_up hO hty1 (hO.params_of_det Oracle.Det.params_nil)
+            obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
+              (instSk_ns hC hsafe (by
+                rintro rfl hpf tys vars bs heq hbs ⟨m, hm⟩
+                cases heq
+                exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf n _ _ body _ m
+                  (envOk_uwctx (ω := ω) (ps := [Param.Param x (.ADTType s Ts)]) hE
+                    (by simpa [param_ids] using hbs) hn1) hb hm)
+                  implies_stuck hO hg1 h))))
+            obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
+            cases heq
+            have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x (.ADTType s Ts)]) hE
+              (by simpa [param_ids] using hbs) hn1
+            rw [hx] at hb2
+            obtain ⟨N2, e2⟩ := true_sound hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge
+              hBase hPS hS0 hTI hU htps n _ _ body b'' m (by simp [env_types]) hE' hb hb2
+              fun hsk hpf ⟨_, hm⟩ => hNS hsk hpf (implies_stuck hO hg1 hm)
+            exact ⟨max N1 N2, fun f hf => by
+              simp [fevalA, hg1 f (by omega), feval_boolA, e2 f (by omega)]⟩
         · cases h
       · cases h
     · split at h
@@ -4169,6 +4297,40 @@ def typingSigs (r : TermSteps) (ns : List String) : List (Id × Id) :=
       | _ => none
     else none
 
+/-- The link `L` with the sorts of the input whose values those of their datatypes of Logos are lowered
+from (`dataLinkCheck`), without the others of `μ` (`exPairs`), and those with an invariant that guards
+the quantifiers over them (`invSortOk`). -/
+def Link.withInvSorts (L : Link) (R : InputRead) (r : TermSteps) : Link :=
+  let Q := linkProgram R r L
+  let N : List (Id × List Ty × Id) := L.sortPairs
+  let good : List (Id × List Ty × Id) :=
+    filterFix (fun S q => dataEntry R L Q S q && (invFnOf R q.1).isNone) (N.length + 1) N
+  let inv : Id × List Ty × Id → Option (Ty × Id × Id) := fun (s, Ts, s') =>
+    match invFnOf R s with
+    | some f =>
+      if invSortOk R L Q good (.ADTType s Ts, f, s') then some (.ADTType s Ts, f, s') else none
+    | none => none
+  { L with
+    exPairs := (N.map fun q => q.2.2).filter fun s' => !good.any fun q => q.2.2 == s'
+    invSorts := N.filterMap inv }
+
+/-- `shapes` of the signature of a link has the constructors of the input, of each sort. -/
+theorem shapesAll_link (R : InputRead) (L : Link) :
+    ShapesAll (L.sig R) R.program (L.sig R).shapes := by
+  intro i cs h c tps ks hk fs hfs
+  obtain ⟨s, hl⟩ : ∃ s, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) := hfs
+  simp only [Link.sig, Link.ctorKinds, hl] at hk
+  split at hk
+  · next hc =>
+    simp only [Option.some.injEq, Prod.mk.injEq] at hk
+    obtain ⟨rfl, -⟩ := hk
+    simp only [Bool.and_eq_true, beq_iff_eq] at hc
+    simp only [Link.sig, Option.some.injEq] at h
+    subst h
+    obtain ⟨hm, -⟩ := Inox.Simplified.lookup_ctor_mem hl
+    exact List.mem_filterMap.mpr ⟨_, hm, by simp [hc.1.2]⟩
+  · cases hk
+
 /-- The typing functions of the link `L`: the instances of `typCands` with the typing functions
 of their datatypes of Logos whose bodies are theirs (`typFnEntryOk`), with their own calls and
 those of the fields of the previous round, `8` rounds. -/
@@ -4956,6 +5118,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)
     (L.kf.length + 1) L.kf
   let L := { L with kf }
+  let L := L.withInvSorts R r
   let L := { L with typFns := chooseTypFns R r ns L }
   -- the sorts whose invariants refine the fields of their sort: those whose invariants are
   -- lowered to total functions of Logos
@@ -5393,7 +5556,8 @@ uninterpreted functions of the link are those that `tysCheck` and `gfCheck` acce
 def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   typFnOk R L (linkProgram R r L) M L.typFns &&
-    (L.typFns.all (fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g) &&
+    ((L.typFns.all (fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g) &&
+        L.invSorts.all (invSortOk R L (linkProgram R r L) M)) &&
       (L.tysAll.all (tysCheck R r L) &&
         (decide (L.gf.map Prod.snd).Nodup && L.gf.all (gfCheck R r L) &&
           (decide (L.nf.map Prod.fst).Nodup && L.nf.all (nfCheck R r L)))))

@@ -8466,8 +8466,9 @@ theorem linkCheckAt_accepted {R : InputRead} {r : TermSteps} {L : Link}
 open Eo SmtEval Smtm in
 /-- What a predicate that evaluates to true gives of the terms that its variables have: its
 translation at them. The lowering is that of the link that the check accepts, which the code finds once
-where it names this function rather than for each predicate: hence the inlining. -/
-@[inline] def linkPredEval (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.PredTr :=
+where it names this function rather than for each predicate: hence the inlining, before the compiler adds
+the parameters of the predicates to it. -/
+@[macro_inline] def linkPredEval (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.PredTr :=
   Inox.TypedTerms.predTr (Inox.TypedTerms.linkPred R r (L.accepted R r))
 
 /-- The kind `k` is one of the values of the primitive type `T`, which are lowered to themselves. -/
@@ -13030,7 +13031,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   simp only [typFnsCheck, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq]
     at htyp'
   rw [← hLp0] at htyp'
-  obtain ⟨htf, htfe, -⟩ := htyp'
+  obtain ⟨htf, ⟨htfe, hinvs⟩, -⟩ := htyp'
   have hGtyp : ∀ T g s', (T, g, s') ∈ L.typFns → appGraph cd O R L (codesT O R.program cd) (dataOf r) g = none := by
     intro T g s' hm
     obtain ⟨e, he, hn⟩ := htfe _ hm
@@ -13044,12 +13045,13 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     refine ⟨fun v hv => upV_prim hv, fun v' s Ts s' E E' hm hE h => ?_,
       fun v' a c s' E' hw h => ?_, fun vs => by simp [upV],
       fun v' T g s' E tenv hm h => ?_, fun v' T g s' E E' hm hE h hf => ?_,
+      fun v' s Ts f s' E E' hm hE h => ?_, shapesAll_link R L,
       fun T g hg E i hE => qfn_code hO hTW hg E i hE⟩
     · have hc := List.all_eq_true.mp hdl _ hm
-      simp only [Bool.and_eq_true] at hc
+      simp only [Bool.and_eq_true, dataEntry] at hc
       obtain ⟨a1, a2, a3, a4⟩ := up_typed (C := (codesT O R.program cd)) (Cd := CodeTy O R L) hO hTW hTQ hdl
         (sizeOf v' + 1) v' (by omega) s Ts s' E E' Ts hm
-        (by rw [hE]; exact resolve_argTys hO [] hc.1.1) h
+        (by rw [hE]; exact resolve_argTys hO [] hc.1.1.1) h
       exact ⟨a1, a3, a2⟩
     · simp only [Link.sig] at hw
       split at hw
@@ -13073,6 +13075,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           (by rw [hE]; exact resolve_argTys hO [] hc.1.1.1.1.1) h hf
         exact ⟨a1, a3, a2⟩
       | _ => simp at hc
+    · obtain ⟨a1, a2, a3⟩ := up_inv (C := codesT O R.program cd) (Cd := CodeTy O R L) hO hTW hTQ hdl
+        (hinvs _ hm) hE h
+      exact ⟨a1, a3, a2⟩
   have hInl0 : ∀ f ps b, (L.sig R).inl f = some (ps, b) →
       ∃ tparams, FunIn f tparams ps b R.program := by
     intro f ps b h
