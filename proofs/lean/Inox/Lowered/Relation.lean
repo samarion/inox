@@ -734,6 +734,22 @@ def unintWidth (S : LSig) (f : Id) (tps : List Ty) : Option Int :=
   | some (_, .sbv w) => some w
   | _ => none
 
+/-- The width of the results of the dispatcher `g` of function values, where they are signed
+bit-vectors, lowered to their unsigned bits. -/
+def appWidth (S : LSig) (g : Id) : Option Int := match S.apps g with
+  | some (_, .sbv w) => some w
+  | _ => none
+
+/-- The width of the signed bit-vector `e`, a call of an uninterpreted function or an application of
+a function value whose lowering `e'` is its unsigned bits. -/
+def signedWidth (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → Option Int
+  | .UninterpretedCall f tps _, _ => unintWidth S f tps
+  | .Application _ _, .FunctionInvocation g _ _ => appWidth S g
+  | .Application (.Variable x) _, .Application _ _ => match Γ x with
+    | some (_, .fn h _) => appWidth S h
+    | _ => none
+  | _, _ => none
+
 /-- Whether the values of `e` may be strings of characters of SMT-LIB (`LK.str`), from its
 shape: the check binds the variable of a let of `e` at that kind only then. -/
 def mayStr (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Bool
@@ -1264,14 +1280,12 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (match e, e' with
         | .Minus (.IntegerLiteral 0) a, .UMinus a' => Sub .int k && lowersCheck S n Γ a a' .int
         | _, _ => false) ||
-      -- the signed view of a call whose result is of the kind of its unsigned bits
-      (match e, e' with
-        | .UninterpretedCall f tps es, .BVUnsignedToSigned e0 =>
-          match unintWidth S f tps with
-          | some w =>
-            Sub (.bv true w) k && lowersCheck S n Γ (.UninterpretedCall f tps es) e0 (.sbv w)
+      -- the signed view of a call or an application whose result is of the kind of its unsigned bits
+      (match e' with
+        | .BVUnsignedToSigned e0 => match signedWidth S Γ e e0 with
+          | some w => Sub (.bv true w) k && lowersCheck S n Γ e e0 (.sbv w)
           | none => false
-        | _, _ => false)
+        | _ => false)
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
 values. -/

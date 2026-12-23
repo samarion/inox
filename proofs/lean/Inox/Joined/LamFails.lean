@@ -88,7 +88,8 @@ theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : 
     · cases hv
     rw [hbs1] at hv
     obtain ⟨k0, hlow, -⟩ := hl.low
-    obtain ⟨-, r1, -, N, hN⟩ := hsim.low hlow hE' rfl _ _ hv
+    obtain ⟨-, r1, -, N, hN⟩ := hlow.elim (fun h => hsim.low h hE' rfl _ _ hv)
+      (fun h => hsim.low h (envOk_sbvView hE') rfl _ _ hv)
     exact ⟨N, r1, hN N le_rfl⟩
   · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim.ops (fun _ _ _ _ h => ⟨(kinds_targs h).1, kinds_ctorIn h⟩) hF' hrefl 1000 hr hE' (tyOk_nil _ _) hv
     have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b' (.Env [] vs)) xs = .Ok v := by
@@ -126,9 +127,10 @@ theorem failsAs_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst :
     {vs : List Binding} {j : Int}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
     (hB : B (.ClosureV ps b0 (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b0 (.Env [] vs)))
-    {x : Bool} {e0 : Expr} {E : Env → Prop} (hE0 : E = CtxH O R.program
-      (bodyTys R L Γ (param_ids ps) (xs0.map Prod.fst) ks e0))
-    (hb1 : RunTo O R.program E x b0 b) (hb2 : RunTo O R.program E false b' b0)
+    {x : Bool} {e0 : Expr} {A : List Value → Prop} (hA : A = ArgsIn (CtxH O R.program
+      (bodyTys R L Γ (param_ids ps) (xs0.map Prod.fst) ks e0)) ps (.Env [] vs))
+    (hb1 : AppsTo O R.program A x (.ClosureV ps b0 (.Env [] vs)) (.ClosureV ps b (.Env [] vs)))
+    (hb2 : AppsTo O R.program A false (.ClosureV ps b' (.Env [] vs)) (.ClosureV ps b0 (.Env [] vs)))
     {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env [] vars) (linkCT O cd R L)) {M : SmtModel}
@@ -151,8 +153,7 @@ theorem failsAs_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst :
     (fun _ _ _ _ _ _ _ => ⟨rfl, trivial⟩)
     (List.forall₂_map_right_iff.mpr hws)
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hsim hAB hF' hl hr hlen hj hB hcd
-    (congrArg (ArgsIn · ps (.Env [] vs)) hE0)
-    (appsTo_of_runTo hO hb1 fun h => ⟨_, h⟩) (appsTo_of_runTo hO hb2 fun h => ⟨_, h⟩) hE hH hV hbs
+    hA hb1 hb2 hE hH hV hbs
   subst hinst
   let _ := mkTyping Hs
   obtain ⟨h', qs, i, rfl, -, hnd, hlen'⟩ := mkTyping_fun hf

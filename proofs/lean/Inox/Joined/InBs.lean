@@ -157,16 +157,16 @@ theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := b
   unfold truthVarOf
   simp only [truth_inBs]
 
-theorem fkR_inBs (S : LSig) (all : Bool) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) :
+theorem fkR_inBs [ByResults] (S : LSig) (all : Bool) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) :
     fkR S R (L.withInBs bs) all D Sq Γt = fkR S R L all D Sq Γt := rfl
 
-theorem plowIn_inBs : plowIn R r (L.withInBs bs) = plowIn R r L := by
+theorem plowIn_inBs [ByResults] : plowIn R r (L.withInBs bs) = plowIn R r L := by
   funext A c q q'
   unfold plowIn
   simp only [sig_inBs, fkR_inBs]
   rfl
 
-theorem quantProp_inBs : quantProp R r (L.withInBs bs) = quantProp R r L := by
+theorem quantProp_inBs [ByResults] : quantProp R r (L.withInBs bs) = quantProp R r L := by
   funext c e e'
   unfold quantProp
   rw [sig_inBs, plowIn_inBs, lowM_inBs, guardElem_inBs, freeElem_inBs]
@@ -300,10 +300,10 @@ theorem waCheck_inBs : waCheck R r (L.withInBs bs) = waCheck R r L := by
 theorem laTy_inBs : (L.withInBs bs).laTy R = L.laTy R := by
   have h : (L.withInBs bs).capTy R = L.capTy R := by
     funext T; simp only [Link.capTy, argN_inBs]; rfl
-  funext x; unfold Link.laTy; simp only [h]; rfl
+  funext c x; unfold Link.laTy; simp only [h]; rfl
 
 theorem laCheck_inBs : laCheck R r (L.withInBs bs) = laCheck R r L := by
-  funext p
+  funext c p
   unfold laCheck
   simp only [laTy_inBs, wkeys_inBs]
   rfl
