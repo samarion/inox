@@ -61,13 +61,13 @@ theorem vk_inj_eq {E : Id → Bool} {D : Id → List Ty}
     exact (vk_primLike_eq rfl r1).symm.trans (vk_primLike_eq rfl r2)
   | _ => intro hk; simp [eqKindT, eqKind] at hk
 
-/-- The lowering of the constructors of `S` is injective, and the fields of the datatypes whose
-equality it keeps are of kinds whose equality it keeps: captured values of datatypes lowered to the
+/-- The lowering of the constructors of `S` is injective, and the fields of the datatypes of
+`injSorts` are of kinds whose equality it keeps: captured values of datatypes lowered to the
 same value are equal. -/
 def CapInj (S : LSig) : Prop :=
   (∀ c tps d tps' c', S.ctors c tps = some c' → S.ctors d tps' = some c' → c = d) ∧
-    (∀ c s tps ks, S.kinds c tps = some (s, ks) → S.eqSorts s = true →
-      ks.all (eqKind S.eqSorts) = true) ∧
+    (∀ c s tps ks, S.kinds c tps = some (s, ks) → S.injSorts s = true →
+      ks.all (eqKind S.injSorts) = true) ∧
     ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps
 
 end Inox.Lowered

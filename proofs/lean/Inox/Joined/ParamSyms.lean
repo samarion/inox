@@ -269,11 +269,14 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
           rw [hkd] at hk hbv
           rw [fnCodes_none (fnTyGraph_noFn (argL_isFnTy hdt.1)), typingGB_eq (argL_isFnTy hdt.1)] at hbv
           by_cases hcl : collTy R.funs R.ctors R.sorts T = true
-          · exact coll_param_typed hO hTW (dsIn_link L R) (fun _ h => h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
+          · exact coll_param_typed hO hTW (dsIn_link L R) (richIn_link L R fun _ h => h)
+              (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) (fun _ h => h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
           · obtain ⟨B, hB⟩ := hcs.resolve_left hcl
+            have hdt' := Bool.and_eq_true_iff.mp ((Bool.or_eq_true _ _ ▸ hdt.2).resolve_right hcl)
             exact param_typed (P := R.program) (K := (L.sig R).cmap) hO hTW (dsIn_link L R) (plainSorts_ok L R) hD hQ hK
-              (foCtors_plain (plainSorts_ok L R)) hM (plCtors_plain (plainSorts_ok L R)) (fun _ h => h)
-              hdt.1 ((Bool.or_eq_true _ _ ▸ hdt.2).resolve_right hcl) hB hvT hk hbv
+              (richIn_link L R fun _ h => h) (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
+              (foCtors_link (plainSorts_ok L R)) hM (plCtors_plain (plainSorts_ok L R)) (fun _ h => h)
+              hdt.1 hdt'.2 hdt'.1 hB hvT hk hbv
     · cases hs
 
 end Inox.Joined
