@@ -17800,11 +17800,11 @@ theorem truth_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
 theorem truthVarOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     truthVarOf { R with interps := is } r L = truthVarOf R r L := rfl
 
-theorem fkR_interps [ByResults] (R : InputRead) (is : List Interpretation) (L : Link) (S : LSig) (all : Bool)
+theorem fkR_interps (R : InputRead) (is : List Interpretation) (L : Link) (S : LSig) (all : Bool)
     (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) :
     fkR S { R with interps := is } L all D Sq Γt = fkR S R L all D Sq Γt := rfl
 
-theorem plowIn_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+theorem plowIn_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     plowIn { R with interps := is } r L = plowIn R r L := by
   funext A c q q'
   unfold plowIn
@@ -17813,7 +17813,7 @@ theorem plowIn_interps [ByResults] (R : InputRead) (is : List Interpretation) (r
 theorem freeElem_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     L.freeElem { R with interps := is } r = L.freeElem R r := rfl
 
-theorem quantProp_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+theorem quantProp_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     quantProp { R with interps := is } r L = quantProp R r L := by
   funext c e e'
   unfold quantProp
