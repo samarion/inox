@@ -18,8 +18,7 @@ datatypes of `dk`. Reals and strings aren't of such types, as those that aren't 
 SMT values of others, and neither are sets and maps, whose SMT values have the types of their
 elements. -/
 def keyTyOk (τs : List (Id × Id)) (dk : Id → Bool) : Ty → Bool
-  | .IntegerType | .BooleanType | .BVType _ _ | .CharType | .UnitType => true
-  | .FPType e s => decide (1 ≤ e ∧ 2 ≤ s)
+  | .IntegerType | .BooleanType | .BVType _ _ | .CharType | .UnitType | .FPType _ _ => true
   | .TypeParameter a => (τs.lookup a).isSome
   | .ADTType s [] => dk s
   | .RefinementType _ T _ => keyTyOk τs dk T
@@ -32,11 +31,10 @@ def keyTysOk (τs : List (Id × Id)) (dk : Id → Bool) : List Ty → Bool
 end
 
 mutual
-/-- The types of the keys of the maps in `A` are of `keyTyOk`, its type parameters have a datatype,
-and its floating-point numbers a format of the semantics. -/
+/-- The types of the keys of the maps in `A` are of `keyTyOk`, and its type parameters have a
+datatype. -/
 def mapKeysOk (τs : List (Id × Id)) (dk : Id → Bool) : Ty → Bool
   | .TypeParameter a => (τs.lookup a).isSome
-  | .FPType e s => decide (1 ≤ e ∧ 2 ≤ s)
   | .RefinementType _ T _ => mapKeysOk τs dk T
   | .TupleType Ts => mapsKeysOk τs dk Ts
   | .SetType A => mapKeysOk τs dk A

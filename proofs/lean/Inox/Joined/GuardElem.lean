@@ -118,7 +118,7 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
   have hvw := ek_right hO hTW hD hF hd hR hE.fo hdE hK hDt hDV hk hok hm ht
     (vk_elK_codes (C' := C) (CT' := CT) hE hel hvk) htr hw
     (keysAt_ek hO hTP hU hK hE hdE hne hk (mapKeysOk_up hm) hwt)
-  refine ⟨v, hTW.not_false (q := .has_type Ps E0 v T) ?_, ek_has hDt hk (ek_ofTy hO hTW hd hk hm ht), hvw⟩
+  refine ⟨v, hTW.not_false (q := .has_type Ps E0 v T) ?_, ek_has hDt hk (ek_ofTy hO hTW hd hk ht), hvw⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0
