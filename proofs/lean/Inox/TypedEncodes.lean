@@ -388,7 +388,7 @@ theorem snocs_encodes (hF : Fit N S Te K cs ss gt sub) {ctx : List Param} {i : N
 set_option maxHeartbeats 4000000 in
 theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     sizeOf e < n → ∀ (ctx : List Param) (T : Ty) (Γ : Id → Option Kind),
-    type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T → anyE gapE (nbq N) e = false →
+    type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T → anyE (gapE K) (nbq N) e = false →
     Agree K Γ ctx (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) →
     Encodes N S Te true Γ e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) (kindOf K T) false := by
   have hM : Missing N S Te := Missing.holds
@@ -398,7 +398,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
   | succ n IH =>
   intro e hs ctx T Γ hT hg hA
   have IHL : ∀ (es : List Expr), sizeOf es < n → ∀ (ts : List Ty),
-      type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es = some ts → anyL gapE (nbq N) es = false →
+      type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es = some ts → anyL (gapE K) (nbq N) es = false →
       Agree K Γ ctx (.Tuple (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es)) →
       Encodes N S Te true Γ (.Tuple es) (.Tuple (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es))
         (.tuple (kindsOf K ts)) false := by
@@ -1275,7 +1275,37 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
   | ExtEquals _ _ => simp [anyE, gapE] at hg
   | ExtElementOfSet _ _ => simp [anyE, gapE] at hg
   | ExtSubsetOf _ _ => simp [anyE, gapE] at hg
-  | MapMerge _ _ _ => simp [anyE, gapE] at hg
+  | MapMerge m a b =>
+    cases hK : K.merge with
+    | none => simp [anyE, gapE, hK] at hg
+    | some f =>
+    obtain ⟨g, hS⟩ := hF.merge f hK
+    simp only [anyE, gapE, hK, Option.isNone_some, Bool.false_or] at hg
+    simp only [enc, hK] at hA ⊢
+    simp only [type_of] at hT
+    cases hm : type_of (.Program fs cs ss is' eqv ft) gt sub ctx m with
+    | none => simp [hm] at hT
+    | some t0 =>
+      cases t0 <;> simp only [hm, reduceCtorEq] at hT
+      rename_i k0
+      cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+      | none => simp [ha] at hT
+      | some t1 =>
+        cases t1 <;> simp only [ha, reduceCtorEq] at hT
+        rename_i k v
+        cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+        | none => simp [hb] at hT
+        | some t2 =>
+          cases t2 <;> simp only [hb, reduceCtorEq] at hT
+          rename_i k2 v2
+          split at hT
+          · cases hT; rename_i h; obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
+            have em := ihc m hm
+            have ea := ihc a ha
+            have eb := ihc b hb
+            simp only [kindOf] at em ea eb ⊢
+            exact .mapMerge hS em ea eb
+          · cases hT
   | UninterpretedCall _ _ _ => simp [type_of] at hT
   | Error => simp [type_of] at hT
   | Lambda ps b =>
@@ -1397,7 +1427,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     · rename_i hps
       cases hT
       simp only [kindOf, erase_erase]
-      have hgs : anyPairs gapE (nbq N) es = false := by
+      have hgs : anyPairs (gapE K) (nbq N) es = false := by
         simp only [anyE, Bool.or_eq_false_iff] at hg; exact hg.2.1
       have elems : ∀ e m, ExprPair.ExprPair e m ∈ es →
           (∀ Γ', Agree K Γ' ctx (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) →
@@ -1463,7 +1493,7 @@ encoding of it at the kind of its type, with `cl = true`, where the kinds of the
 the encoding are those of their types. -/
 theorem enc_encodes (hF : Fit N S Te K cs ss gt sub) {ctx : List Param}
     {e : Expr} {T : Ty} {Γ : Id → Option Kind}
-    (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) (hg : gapFree N e = true)
+    (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) (hg : gapFree N K e = true)
     (hA : Agree K Γ ctx (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)) :
     Encodes N S Te true Γ e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) (kindOf K T) false :=
   enc_encodes_lt hF _ e (Nat.lt_succ_self _) ctx T Γ hT (by simpa [gapFree] using hg) hA
@@ -1474,7 +1504,7 @@ def ctxKinds (K : EncCfg) (ctx : List Param) : Id → Option Kind := fun x => (c
 /-- `enc_encodes` with the kinds of the types of the context. -/
 theorem enc_encodes_ctx (hF : Fit N S Te K cs ss gt sub) {ctx : List Param}
     {e : Expr} {T : Ty} (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T)
-    (hg : gapFree N e = true) :
+    (hg : gapFree N K e = true) :
     Encodes N S Te true (ctxKinds K ctx) e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
       (kindOf K T) false :=
   enc_encodes hF hT hg fun _ _ _ ht => by simp [ctxKinds, ht]

@@ -339,6 +339,10 @@ too.
 A bag of several elements adds each element after the first by binding the bag so far, the
 element and its multiplicity to variables and setting the multiplicity of the element in the tree
 (`snocs`, `Encodes.snoc`).
+Where the encoder has a function for merges of maps (`EncCfg.merge`), `enc` makes a merge the call
+of that function at the encoded types of the keys and the values (`mergeTys`), which
+`Encodes.mapMerge` relates to the merge at any `cl`: where the call evaluates, so does the merge
+(`encodes_back`).
 
 **What it assumes.**
 
@@ -347,11 +351,12 @@ element and its multiplicity to variables and setting the multiplicity of the el
   calls, either at types of elements (`Sig.funs`) or at their own type arguments
   (`Sig.funsAt`); the types of elements of bags and their kinds, also of sorts with type
   arguments; functions whose bodies have values where their encodings do (`Sig.total`,
-  `Sig.totalFns`).
+  `Sig.totalFns`); the encoder's function for merges, that of the signature (`Sig.merge`).
 
 **What it doesn't cover** (`gapFree`): quantifiers and the other propositions, whose subterms
-`type_of` doesn't type, merges of maps and assumptions of propositions, which have no encoding with `cl = true`, and types
-that mention the datatype of the encoder.
+`type_of` doesn't type, assumptions of propositions, which have no encoding with `cl = true`,
+merges of maps where the encoder has no function for them, and types that mention the datatype
+of the encoder.
 
 ### The encodings of typed expressions type check ([`TypedEncTyping.lean`](../Inox/TypedEncTyping.lean), [`EncTypeLaws.lean`](../Inox/EncTypeLaws.lean))
 
@@ -370,6 +375,8 @@ types with an equality in the input (`bagsEq`), and shows it of the type of the 
   fields, the selectors and the invariants of their sorts at the encoded type arguments, the same
   sorts with an equality (`sort_has_equality`, `eq_sorts`), and instances of the functions of the
   input at the encoded type arguments, of the encoded parameters and results.
+- The instances of the encoder's function for merges of maps, where it has one, at the encoded
+  types of the keys and the values, of a set and two maps of these and a map of these (`merge`).
 - What it gives the encoder's trees, at the types of elements with an equality: the selector
   `tree` of `Bag`, the instances of the invariant of the trees and of `get`, and the sort of the
   trees among those with an equality.
