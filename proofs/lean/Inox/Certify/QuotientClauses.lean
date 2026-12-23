@@ -1,0 +1,427 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Certify.ClassOk
+import Inox.Rules.Model
+import Inox.Joined.ParamTyping
+
+/-!
+# The clauses that the solver states of quotients
+
+The unrolling of a query with quotients states, of the classes that its terms take, that two classes
+are equal where the equivalence holds of the representations of their constructions, and that the
+class of a class is itself. `quotX r qs` gives these clauses, for the terms of the steps of `r`, of
+each quotient of `qs`:
+
+- for terms `g a` and `g b` of the class function `g` of a quotient, with `rep a` the representation
+  `x` where `a` is the construction `c x`, and the selection of the field of `a` otherwise:
+  `(= (= (g a) (g b)) (f (rep a) (rep b)))`, with `f` the equivalence of the quotient;
+- the same of the variables `p` of the query of the datatype of the quotient, with `p` for `g a` and
+  the selection of the field of `p` for `rep a`, and `(= p (g p))`;
+- `(= (g (g a)) (g a))`.
+
+`quotX_holds` proves that each holds in every intended model of a solution of the query, where the
+graph and the program say of each quotient what `ClassOk` says, and the values of the variables of
+the query of the datatype of a quotient are their own classes. These are the clauses `X` of
+`no_solutionQ_rules` (`Inox/Certify/QuotientRules.lean`).
+
+A clause is only stated of a quotient whose datatype, class function and equivalence have the
+shapes that the proof asks for (`classShape`), and of terms of the sort of the datatype, so that the
+clauses hold of any reading of the certificate.
+-/
+
+namespace Inox.Certify
+
+open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
+open Inox.Joined (plainDatas plainData plainQField trV_inj_plain)
+
+set_option linter.unusedSectionVars false
+
+/-- How a quotient of the query is stated in the script: the datatype `d` of the quotient, with the
+constructor at index `i` and the type `T` of its one field, and the signatures of the class
+function `sg` and of the equivalence `sf`. -/
+structure ClassShape where
+  d : Data
+  i : Nat
+  T : Ty
+  sg : Sig
+  sf : Sig
+
+/-- The types whose SMT values are those of values (`typed_inv1`), on which these are injective
+(`trV_inj_plain`). -/
+def valTyB (D : List Data) (T : Ty) : Bool :=
+  (kind D T).isSome && noRealB T
+
+/-- The shape of the quotient `q` in the datatypes `D` and the signatures `S`, where it has the one
+that the clauses need: its datatype has the constructor `q.c` of one field, the class function is a
+function of the datatype, and the equivalence a function of two values of the field. -/
+def classShape (D : List Data) (S : List Sig) (q : ClassSig) : Option ClassShape :=
+  match findCtor D q.c with
+  | some (d, i, [(_, T)]) =>
+    match S.find? (·.name == q.g), S.find? (·.name == q.f) with
+    | some sg, some sf =>
+      if decide (d.name = q.d) && !sg.prop && !sf.prop &&
+          tyBeq (.TupleType (sg.params.map Prod.snd)) (.TupleType [.ADTType q.d []]) &&
+          tyBeq (.TupleType (sf.params.map Prod.snd)) (.TupleType [T, T]) && dataCheck D && realFreeB D &&
+          valTyB D (.ADTType q.d []) && valTyB D T &&
+          (plainDatas D).all (plainData D (plainDatas D)) &&
+          plainQField (plainDatas D) (.ADTType q.d []) then
+        some ⟨d, i, T, sg, sf⟩
+      else none
+    | _, _ => none
+  | _ => none
+
+/-- The function symbol of a signature. -/
+def ClassShape.head (D : List Data) (s : Sig) : SmtTerm := .UConst (nm s.name) (s.toDef D).ty
+
+/-- The class of `a`. -/
+def ClassShape.cls (D : List Data) (k : ClassShape) (a : SmtTerm) : SmtTerm :=
+  .Apply (ClassShape.head D k.sg) a
+
+/-- The selection of the field of `a`. -/
+def ClassShape.sel (k : ClassShape) (a : SmtTerm) : SmtTerm :=
+  .Apply (.DtSel (nm k.d.name) k.d.decl k.i 0) a
+
+/-- The representation of the construction `a`: its field where it is a construction, of a term of
+the type of the field, and its selection otherwise. -/
+def ClassShape.rep (D : List Data) (k : ClassShape) (a : SmtTerm) : SmtTerm :=
+  match a with
+  | .Apply (.DtCons s dd j) x =>
+    if decide (s = nm k.d.name) && decide (dd = k.d.decl) && decide (j = k.i) &&
+        decide (__smtx_typeof x = trT D k.T) then x
+    else k.sel a
+  | _ => k.sel a
+
+/-- The equivalence of `a` and `b`. -/
+def ClassShape.eqv (D : List Data) (k : ClassShape) (a b : SmtTerm) : SmtTerm :=
+  spine (ClassShape.head D k.sf) [a, b]
+
+/-- Collects the subterms of `t` under the Boolean connectives and applications. -/
+def quotSubterms : SmtTerm → List SmtTerm
+  | .Apply f a => .Apply f a :: (quotSubterms f ++ quotSubterms a)
+  | .not u => quotSubterms u
+  | .and a b => quotSubterms a ++ quotSubterms b
+  | .or a b => quotSubterms a ++ quotSubterms b
+  | .imp a b => quotSubterms a ++ quotSubterms b
+  | .eq a b => .eq a b :: (quotSubterms a ++ quotSubterms b)
+  | .ite c a b => .ite c a b :: (quotSubterms c ++ quotSubterms a ++ quotSubterms b)
+  | t => [t]
+
+/-- The classes of the terms `ts` that are classes of `k`, of terms of its datatype, with the
+representations of their constructions. -/
+def classItems (D : List Data) (q : ClassSig) (k : ClassShape) (ts : List SmtTerm) :
+    List (SmtTerm × SmtTerm) :=
+  ts.filterMap fun t =>
+    match t with
+    | .Apply h a =>
+      if decide (h = ClassShape.head D k.sg) && decide (__smtx_typeof a = trT D (.ADTType q.d []))
+      then some (t, k.rep D a) else none
+    | _ => none
+
+/-- The constants of the variables of `Γ` of the datatype of `q`, with the selections of their
+fields. -/
+def varItems (D : List Data) (q : ClassSig) (k : ClassShape) (Γ : List (Id × Ty)) :
+    List (SmtTerm × SmtTerm) :=
+  Γ.filterMap fun p =>
+    match Γ.lookup p.1 with
+    | some T =>
+      if tyBeq T (.ADTType q.d []) then
+        some (.UConst (nm p.1) (trT D T), k.sel (.UConst (nm p.1) (trT D T)))
+      else none
+    | none => none
+
+/-- The clauses of the quotient `q` of the terms `ts` and the variables `Γ`. -/
+def quotClausesOf (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts : List SmtTerm)
+    (q : ClassSig) : List SmtTerm :=
+  match classShape D S q with
+  | none => []
+  | some k =>
+    let cs := classItems D q k ts
+    let vs := varItems D q k Γ
+    let items := cs ++ vs
+    items.flatMap (fun a => items.map fun b => .eq (.eq a.1 b.1) (k.eqv D a.2 b.2)) ++
+      vs.map (fun p => .eq p.1 (k.cls D p.1)) ++
+      cs.map (fun a => .eq (k.cls D a.1) a.1)
+
+/-- The clauses of the quotients `qs` of the terms `ts` and the variables `Γ`. -/
+def quotClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts : List SmtTerm)
+    (qs : List ClassSig) : List SmtTerm :=
+  qs.flatMap (quotClausesOf D S Γ (ts.flatMap quotSubterms).eraseDups)
+
+/-- The terms of the steps of `r`: of its base clauses, of the clauses of its steps, of its facts,
+and of the definitions and the clauses of its instances. -/
+def stepTerms (r : TermSteps) : List SmtTerm :=
+  (r.base ++ r.fresh.flatMap Step.clauses ++ r.facts ++
+    r.instances.flatMap (fun p => p.1 ++ p.2)).map __eo_to_smt
+
+/-- The clauses that the unrolling states of the quotients `qs`, for the terms of the steps of
+`r`. -/
+def quotX (r : TermSteps) (qs : List ClassSig) : List SmtTerm :=
+  quotClauses (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    (stepTerms r) qs
+
+/-! ## The clauses hold -/
+
+section Sound
+
+variable [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+
+theorem classShape_spec {q : ClassSig} {k : ClassShape} (h : classShape D S q = some k) :
+    ∃ x, findCtor D q.c = some (k.d, k.i, [(x, k.T)]) ∧ k.d.name = q.d ∧
+      k.sg ∈ S ∧ k.sg.name = q.g ∧ k.sg.prop = false ∧
+      k.sg.params.map Prod.snd = [.ADTType q.d []] ∧
+      k.sf ∈ S ∧ k.sf.name = q.f ∧ k.sf.prop = false ∧ k.sf.params.map Prod.snd = [k.T, k.T] ∧
+      dataCheck D = true ∧ realFreeB D = true ∧ valTyB D (.ADTType q.d []) = true ∧
+      valTyB D k.T = true ∧ (plainDatas D).all (plainData D (plainDatas D)) = true ∧
+      plainQField (plainDatas D) (.ADTType q.d []) = true := by
+  unfold classShape at h
+  split at h
+  · next d i x T hc =>
+    split at h
+    · next sg sf hg hf =>
+      split at h
+      · next hcond =>
+        cases h
+        simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hcond
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hd, hgp⟩, hfp⟩, hgs⟩, hfs⟩, hD⟩, hR⟩, hv1⟩, hv2⟩, hpl⟩, hinj⟩ := hcond
+        have hgs := tyBeq_eq _ _ hgs
+        have hfs := tyBeq_eq _ _ hfs
+        injection hgs with hgs
+        injection hfs with hfs
+        have hg' := List.find?_some hg
+        have hf' := List.find?_some hf
+        simp only [beq_iff_eq] at hg' hf'
+        exact ⟨x, hc, hd, List.mem_of_find?_eq_some hg, hg', hgp, hgs,
+          List.mem_of_find?_eq_some hf, hf', hfp, hfs, hD, hR, hv1, hv2, hpl, hinj⟩
+      · cases h
+    · cases h
+  · cases h
+
+/-- A value of the type `T` of `valTyB`, in the sort of its SMT term, is that of a value. -/
+theorem val_of_typed (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFreeB D = true)
+    {T : Ty} (hT : valTyB D T = true) {M : SmtModel} (hw : model_wf M) {u : SmtTerm}
+    (hu : __smtx_typeof u = trT D T) : ∃ v, HasV D v T ∧ __smtx_model_eval M u = trV D v := by
+  simp only [valTyB, Bool.and_eq_true] at hT
+  have hF := fragTy_of_kind (foData_of_check hD) hT.1
+  have hne : __smtx_typeof u ≠ SmtType.None := hu ▸ trT_ne (dataOk_of_check hD) hF
+  obtain ⟨h1, h2⟩ := hty.1 M u hw hne
+  obtain ⟨v, hv, he⟩ := typed_inv1 (dataOk_of_check hD) (realFree_of hR) hF (noRealB_sound hT.2)
+    (h1.trans hu) h2
+  exact ⟨v, hv, he⟩
+
+/-- The SMT value of a construction of the constructor of `k`. -/
+theorem trV_cons1 {q : ClassSig} {k : ClassShape} {x : Id}
+    (hc : findCtor D q.c = some (k.d, k.i, [(x, k.T)])) (v : Value) :
+    trV D (.ADTV q.c [] [v]) = .Apply (.DtCons (nm k.d.name) k.d.decl k.i) (trV D v) := by
+  simp [trV, hc, trVs]
+
+/-- The field of a construction of the constructor of `k`, of the type of the field. -/
+theorem hasV_field {q : ClassSig} {k : ClassShape} {x : Id}
+    (hc : findCtor D q.c = some (k.d, k.i, [(x, k.T)])) {v : Value}
+    (h : HasV D (.ADTV q.c [] [v]) (.ADTType q.d [])) : HasV D v k.T := by
+  obtain ⟨c', vs, d', i', fs', he, hc', -, hvs⟩ := hasV_data h
+  cases he
+  rw [hc] at hc'
+  cases hc'
+  cases hvs with
+  | cons h _ => exact h
+
+/-- The selection of the field of a construction is its field. -/
+theorem eval_sel1 (hD : DataOk D) {q : ClassSig} {k : ClassShape} {x : Id}
+    (hc : findCtor D q.c = some (k.d, k.i, [(x, k.T)])) {M : SmtModel} {a : SmtTerm} {v : Value}
+    (ha : __smtx_model_eval M a = trV D (.ADTV q.c [] [v])) :
+    __smtx_model_eval M (k.sel a) = trV D v := by
+  obtain ⟨hd, hi⟩ := findCtor_spec hc
+  simp only [ClassShape.sel, __smtx_model_eval, ha, __smtx_model_eval_dt_sel, trV, hc,
+    trVs_eq, head_applyVs, __smtx_apply_head_value, native_veq, native_ite, decide_true,
+    ↓reduceIte]
+  rw [dt_num_sels k.d.decl, ctorFields_data hD hd, hi]
+  simp only [Option.map_some, Option.getD_some, List.map_cons, List.map_nil, List.length_cons,
+    List.length_nil]
+  have := arg_nth_applyVs (.DtCons (nm k.d.name) k.d.decl k.i) [trV D v] 0 (trV D v) rfl
+  simpa using this
+
+/-- The representation of a construction of the constructor of `k` is its field. -/
+theorem eval_rep (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFreeB D = true)
+    {q : ClassSig} {k : ClassShape} {x : Id} (hc : findCtor D q.c = some (k.d, k.i, [(x, k.T)]))
+    (hT : valTyB D k.T = true) {M : SmtModel} (hw : model_wf M) {a : SmtTerm} {v : Value}
+    (ha : __smtx_model_eval M a = trV D (.ADTV q.c [] [v])) :
+    __smtx_model_eval M (k.rep D a) = trV D v := by
+  unfold ClassShape.rep
+  split
+  · next s dd j y =>
+    split
+    · next hcond =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
+      obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hy⟩ := hcond
+      obtain ⟨u, hu, hyu⟩ := val_of_typed hty hD hR hT hw hy
+      have hne : trV D u ≠ .NotValue := trV_ne (dataOk_of_check hD) hu
+      have h1 : __smtx_model_eval M (.Apply (.DtCons (nm k.d.name) k.d.decl k.i) y) =
+          .Apply (.DtCons (nm k.d.name) k.d.decl k.i) (trV D u) := by
+        rw [eval_apply_plain M rfl, hyu]
+        have := applyAll_ctor M [trV D u] (.DtCons (nm k.d.name) k.d.decl k.i) trivial
+          (by simpa using hne)
+        simpa [applyAll, applyVs, __smtx_model_eval] using this
+      rw [h1, trV_cons1 hc] at ha
+      injection ha with _ h2
+      rw [hyu, h2]
+    · exact eval_sel1 (dataOk_of_check hD) hc ha
+  · exact eval_sel1 (dataOk_of_check hD) hc ha
+
+/-- The class of a term is the value that the class function gives for its value. -/
+theorem eval_cls {q : ClassSig} {k : ClassShape} (hg : k.sg ∈ S) (hgn : k.sg.name = q.g)
+    (hgp : k.sg.prop = false) (hgs : k.sg.params.map Prod.snd = [.ADTType q.d []])
+    {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M) {a : SmtTerm} {v w : Value}
+    (hv : HasV D v (.ADTType q.d [])) (hcl : ClassOf G O P q v w)
+    (ha : __smtx_model_eval M a = trV D v) : __smtx_model_eval M (k.cls D a) = trV D w := by
+  obtain ⟨n, hn⟩ := hcl
+  have h := (hC n).1 k.sg hg hgp [] [v] w (by rw [hgs]; exact .cons hv .nil) (by rw [hgn]; exact hn)
+  simp only [List.map_cons, List.map_nil, applyAll] at h
+  simp only [ClassShape.cls, ClassShape.head]
+  rw [eval_apply_plain M rfl, ha, h]
+
+/-- The equivalence of two terms is the value that the equivalence gives for their values. -/
+theorem eval_eqv {q : ClassSig} {k : ClassShape} (hf : k.sf ∈ S) (hfn : k.sf.name = q.f)
+    (hfp : k.sf.prop = false) (hfs : k.sf.params.map Prod.snd = [k.T, k.T])
+    {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M) {a b : SmtTerm} {x y : Value} {n : Int}
+    {β : Bool} (hx : HasV D x k.T) (hy : HasV D y k.T)
+    (hcall : fcall G O P n q.f [] [] [x, y] = .Ok (.BoolV β))
+    (ha : __smtx_model_eval M a = trV D x) (hb : __smtx_model_eval M b = trV D y) :
+    __smtx_model_eval M (k.eqv D a b) = .Boolean β := by
+  have h := (hC n).1 k.sf hf hfp [] [x, y] (.BoolV β) (by rw [hfs]; exact .cons hx (.cons hy .nil))
+    (by rw [hfn]; exact hcall)
+  simp only [List.map_cons, List.map_nil] at h
+  simp only [ClassShape.eqv, ClassShape.head]
+  rw [eval_spine M _ _ rfl]
+  simp only [List.map_cons, List.map_nil, ha, hb]
+  rw [h]
+  rfl
+
+variable (G O P D) in
+/-- What the clauses know of a term and the representation of its construction in `M`: the term is
+the class of a construction of the quotient `q`, of which the representation is the field. -/
+def ItemOk (q : ClassSig) (M : SmtModel) (it : SmtTerm × SmtTerm) : Prop :=
+  ∃ x w, HasV D (.ADTV q.c [] [x]) (.ADTType q.d []) ∧ ClassOf G O P q (.ADTV q.c [] [x]) w ∧
+    HasV D w (.ADTType q.d []) ∧ ClassOf G O P q w w ∧
+    __smtx_model_eval M it.1 = trV D w ∧ __smtx_model_eval M it.2 = trV D x
+
+theorem classItems_ok (hty : LogosTyping) {q : ClassSig} {k : ClassShape}
+    (hk : classShape D S q = some k) (hq : ClassOk G O P D q) {M : SmtModel} (hw : model_wf M)
+    (hC : ∀ m, CallsOk G O P D S m M) {ts : List SmtTerm} :
+    ∀ it ∈ classItems D q k ts, ItemOk G O P D q M it := by
+  obtain ⟨fx, hc, -, hg, hgn, hgp, hgs, -, -, -, -, hD, hR, hvd, hvT, -, -⟩ := classShape_spec hk
+  intro it hit
+  simp only [classItems, List.mem_filterMap] at hit
+  obtain ⟨t, -, ht⟩ := hit
+  split at ht
+  · next h a =>
+    split at ht
+    · next hcond =>
+      cases ht
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
+      obtain ⟨rfl, ha⟩ := hcond
+      obtain ⟨va, hva, hea⟩ := val_of_typed hty hD hR hvd hw ha
+      obtain ⟨x, rfl⟩ := hq.shape va hva
+      obtain ⟨w, hcl, hwT, hww⟩ := hq.total _ hva
+      exact ⟨x, w, hva, hcl, hwT, hww, eval_cls hg hgn hgp hgs hC hva hcl hea,
+        eval_rep hty hD hR hc hvT hw hea⟩
+    · cases ht
+  · cases ht
+
+theorem varItems_ok {q : ClassSig} {k : ClassShape} (hk : classShape D S q = some k)
+    (hq : ClassOk G O P D q) {Γ : List (Id × Ty)} {env : Env}
+    (hvars : ∀ x, Γ.lookup x = some (.ADTType q.d []) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧
+      HasV D v (.ADTType q.d []) ∧ ClassOf G O P q v v)
+    {M : SmtModel} (hV : VarsOk D Γ env M) :
+    ∀ it ∈ varItems D q k Γ, ItemOk G O P D q M it := by
+  obtain ⟨fx, hc, -, -, -, -, -, -, -, -, -, hD, -, -, -, -, -⟩ := classShape_spec hk
+  intro it hit
+  simp only [varItems, List.mem_filterMap] at hit
+  obtain ⟨p, -, ht⟩ := hit
+  split at ht
+  · next T hl =>
+    split at ht
+    · next hT =>
+      cases ht
+      have hT := tyBeq_eq _ _ hT
+      subst hT
+      obtain ⟨v, hlv, hv, hvv⟩ := hvars p.1 hl
+      have hev := hV p.1 _ hl v hlv
+      obtain ⟨x, rfl⟩ := hq.shape v hv
+      exact ⟨x, _, hv, hvv, hv, hvv, hev, eval_sel1 (dataOk_of_check hD) hc hev⟩
+    · cases ht
+  · cases ht
+
+/-- The clause of two items holds. -/
+theorem pair_holds {q : ClassSig} {k : ClassShape} (hk : classShape D S q = some k)
+    (hq : ClassOk G O P D q) {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M)
+    {a b : SmtTerm × SmtTerm} (ha : ItemOk G O P D q M a) (hb : ItemOk G O P D q M b) :
+    __smtx_model_eval M (.eq (.eq a.1 b.1) (k.eqv D a.2 b.2)) = .Boolean true := by
+  obtain ⟨fx, hc, -, -, -, -, -, hf, hfn, hfp, hfs, hD, -, -, -, hpl, hinj⟩ := classShape_spec hk
+  obtain ⟨xa, wa, hxa, hca, hwa, -, hea, hra⟩ := ha
+  obtain ⟨xb, wb, hxb, hcb, hwb, -, heb, hrb⟩ := hb
+  obtain ⟨n, β, hn, hβ⟩ := hq.eqv xa xb wa wb hxa hxb hca hcb
+  have he := eval_eqv hf hfn hfp hfs hC (hasV_field hc hxa) (hasV_field hc hxb) hn hra hrb
+  have hD' := dataOk_of_check hD
+  have hiff : trV D wa = trV D wb ↔ β = true :=
+    ⟨fun h => hβ.2 (Inox.Joined.trV_inj_plain hD' hpl wa wb _ hinj hwa hwb h), fun h => by rw [hβ.1 h]⟩
+  simp only [__smtx_model_eval, hea, heb, he, eval_eq_trV']
+  cases β <;> simp_all [__smtx_model_eval_eq, native_veq]
+
+/-- The class of an item is itself. -/
+theorem cls_holds {q : ClassSig} {k : ClassShape} (hk : classShape D S q = some k)
+    {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M) {a : SmtTerm × SmtTerm}
+    (ha : ItemOk G O P D q M a) :
+    __smtx_model_eval M (.eq (k.cls D a.1) a.1) = .Boolean true ∧
+      __smtx_model_eval M (.eq a.1 (k.cls D a.1)) = .Boolean true := by
+  obtain ⟨fx, -, -, hg, hgn, hgp, hgs, -⟩ := classShape_spec hk
+  obtain ⟨_, w, -, -, hw, hww, he, -⟩ := ha
+  have h := eval_cls hg hgn hgp hgs hC hw hww he
+  simp only [__smtx_model_eval, he, h, eval_eq_trV']
+  simp
+
+/-- The clauses of the quotients hold in a model where the calls and the variables agree with a
+solution whose variables of the datatypes of the quotients are their own classes, where the graph
+and the program say of the quotients what `ClassOk` says. -/
+theorem quotClauses_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
+    {qs : List ClassSig} {ts : List SmtTerm} (hok : ∀ q ∈ qs, ClassOk G O P D q)
+    (hvars : ∀ q ∈ qs, ∀ x, Γ.lookup x = some (.ADTType q.d []) →
+      ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v (.ADTType q.d []) ∧ ClassOf G O P q v v)
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
+    ∀ c ∈ quotClauses D S Γ ts qs, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  simp only [quotClauses, List.mem_flatMap] at hc
+  obtain ⟨q, hq, hc⟩ := hc
+  unfold quotClausesOf at hc
+  split at hc
+  · cases hc
+  · next k hk =>
+    have hcs := classItems_ok hty hk (hok q hq) hw hC (ts := (ts.flatMap quotSubterms).eraseDups)
+    have hvs := varItems_ok hk (hok q hq) (hvars q hq) hV
+    have hall : ∀ it ∈ classItems D q k (ts.flatMap quotSubterms).eraseDups ++ varItems D q k Γ,
+        ItemOk G O P D q M it := fun it h => (List.mem_append.mp h).elim (hcs it) (hvs it)
+    simp only [List.mem_append, List.mem_flatMap, List.mem_map] at hc
+    rcases hc with (⟨a, ha, b, hb, rfl⟩ | ⟨p, hp, rfl⟩) | ⟨a, ha, rfl⟩
+    · exact pair_holds hk (hok q hq) hC (hall a (List.mem_append.mpr ha))
+        (hall b (List.mem_append.mpr hb))
+    · exact (cls_holds hk hC (hvs p hp)).2
+    · exact (cls_holds hk hC (hcs a ha)).1
+
+/-- The clauses `quotX r qs` hold in the intended models of a solution `env` of the query of `r`,
+where the graph and the program say of each quotient of `qs` what `ClassOk` says, and the
+variables of the query of the datatype of a quotient have values that are their own classes: the
+hypothesis `hX` of `no_solutionQ_rules`. -/
+theorem quotX_holds (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
+    {env : Env} (hok : ∀ q ∈ qs, ClassOk G O P (dataOf r) q)
+    (hvars : ∀ q ∈ qs, ∀ x,
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
+        some (.ADTType q.d []) →
+      ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV (dataOf r) v (.ADTType q.d []) ∧
+        ClassOf G O P q v v) :
+    ∀ M, Inox.Rules.Intended G O P (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env r M →
+      Satisfies M (extend r.base r.fresh) →
+      ∀ c ∈ quotX r qs, __smtx_model_eval M c = SmtValue.Boolean true :=
+  fun _ hM hsat => quotClauses_hold hty hok hvars hsat.1 hM.1.1 hM.1.2.1
+
+end Sound
+
+end Inox.Certify
