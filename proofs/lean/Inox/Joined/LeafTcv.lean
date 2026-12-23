@@ -13,10 +13,10 @@ namespace Inox.Joined
 open Inox.Semantics
 
 section
-variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {A : Ask} {P : Program}
 
-theorem tcv_unref : ∀ {T : Ty} {v : Value}, TCV O P (unrefTy T) v → TCV O P T v
-  | .RefinementType _ T _, v, h => .refine (tcv_unref (T := T) (by simpa only [unrefTy] using h))
+theorem tcva_unref : ∀ {T : Ty} {v : Value}, TCVA A P (unrefTy T) v → TCVA A P T v
+  | .RefinementType _ T _, v, h => .refine (tcva_unref (T := T) (by simpa only [unrefTy] using h))
   | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h | .RealType, _, h
   | .StringType, _, h | .BVType .., _, h | .FPType .., _, h | .RoundingModeType, _, h
   | .TypeParameter _, _, h | .TupleType _, _, h | .SetType _, _, h | .BagType _, _, h
@@ -24,16 +24,16 @@ theorem tcv_unref : ∀ {T : Ty} {v : Value}, TCV O P (unrefTy T) v → TCV O P 
   | .SigmaType .., _, h | .ADTType .., _, h => by simpa only [unrefTy] using h
 
 /-- Values of the shape of a first-order type are values of the type whose closures, of which they
-have none, are type checked. -/
-theorem tcv_of_valTy : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → FoTy P T →
-    valTy (pCs P) (pSs P) T v = true → TCV O P T v := by
+have none, are type checked, if nothing more is asked of values. -/
+theorem tcva_of_valTy [∀ T v, Asked (A T v)] : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → FoTy P T →
+    valTy (pCs P) (pSs P) T v = true → TCVA A P T v := by
   intro s
   induction s with
   | zero => intro T v h; omega
   | succ s ih =>
     have hl : ∀ (Ts : List Ty) (xs : List Value), (∀ x ∈ xs, sizeOf x < s) →
         foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true →
-        valTys (pCs P) (pSs P) Ts xs = true → TCVL O P Ts xs := by
+        valTys (pCs P) (pSs P) Ts xs = true → TCVLA A P Ts xs := by
       intro Ts
       induction Ts with
       | nil => intro xs _ _ h; cases xs <;> simp only [valTys, Bool.false_eq_true] at h; exact .nil
@@ -48,7 +48,7 @@ theorem tcv_of_valTy : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → FoTy
       (E := foSorts (pCs P) (pSs P)) T0 v
     have hT : FoTy P (unrefTy T0) := hf.trans hT0
     have h := hv.trans h0
-    refine tcv_unref ?_
+    refine tcva_unref ?_
     generalize unrefTy T0 = T at hT h hnr
     clear hf hv h0 hT0
     cases T
@@ -65,7 +65,7 @@ theorem tcv_of_valTy : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → FoTy
       · rename_i Fs hFs
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         exact .adt hFs (hl _ _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
-          (ctorTys_foTys hFs hT) h.2) h.1
+          (ctorTys_foTys hFs hT) h.2) (fun hs => by simp [FoTy, foTy, hs] at hT) h.1
       · simp at h
     case SetType U =>
       cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
@@ -88,33 +88,33 @@ theorem tcv_of_valTy : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → FoTy
       | (simp [FoTy, foTy] at hT; done)
       | exact .base (by simpa only [valTy] using h)
 
-theorem tcvl_of_noFn : ∀ {Ts : List Ty} {xs : List Value},
-    (∀ T ∈ Ts, ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true → contains_function x = false → TCV O P T x) →
-      valTys (pCs P) (pSs P) Ts xs = true → (∀ x ∈ xs, contains_function x = false) → TCVL O P Ts xs
+theorem tcvla_of_noFn : ∀ {Ts : List Ty} {xs : List Value},
+    (∀ T ∈ Ts, ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true → contains_function x = false → TCVA A P T x) →
+      valTys (pCs P) (pSs P) Ts xs = true → (∀ x ∈ xs, contains_function x = false) → TCVLA A P Ts xs
   | [], [], _, _, _ => .nil
   | [], _ :: _, _, h, _ | _ :: _, [], _, h, _ => by simp [valTys] at h
   | T :: Ts, x :: xs, ih, h, hc => by
     simp only [valTys, Bool.and_eq_true] at h
     exact .cons (ih T (.head _) x (.head _) h.1 (hc x (.head _)))
-      (tcvl_of_noFn (fun U hU y hy => ih U (.tail _ hU) y (.tail _ hy)) h.2 fun y hy => hc y (.tail _ hy))
+      (tcvla_of_noFn (fun U hU y hy => ih U (.tail _ hU) y (.tail _ hy)) h.2 fun y hy => hc y (.tail _ hy))
 
 /-- Values without functions of the shape of a type of `CmpTy` are values of type-checked closures
 of the type. -/
-theorem tcv_of_noFn : ∀ (T : Ty) (v : Value), CmpTy (pCs P) (pSs P) T →
-    valTy (pCs P) (pSs P) T v = true → contains_function v = false → TCV O P T v
+theorem tcva_of_noFn [∀ T v, Asked (A T v)] : ∀ (T : Ty) (v : Value), CmpTy (pCs P) (pSs P) T →
+    valTy (pCs P) (pSs P) T v = true → contains_function v = false → TCVA A P T v
   | .RefinementType _ T _, v, hT, h, hc => by
     have hT := hT.step
     simp only [CmpStep] at hT
     simp only [valTy] at h
-    exact .refine (tcv_of_noFn T v hT h hc)
+    exact .refine (tcva_of_noFn T v hT h hc)
   | .TupleType Ts, v, hT, h, hc => by
     have hT := hT.step
     simp only [CmpStep] at hT
     cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
     simp only [contains_function, any_no_closure_iff] at hc
-    exact .tuple (tcvl_of_noFn (fun T hm x hx =>
+    exact .tuple (tcvla_of_noFn (fun T hm x hx =>
       have := List.sizeOf_lt_of_mem hx
-      tcv_of_noFn T x (hT T hm)) h hc)
+      tcva_of_noFn T x (hT T hm)) h hc)
   | .ADTType s tps, v, hT, h, hc => by
     have hT := hT.step
     simp only [CmpStep] at hT
@@ -123,9 +123,9 @@ theorem tcv_of_noFn : ∀ (T : Ty) (v : Value), CmpTy (pCs P) (pSs P) T →
     · rename_i Fs hFs
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       simp only [contains_function, any_no_closure_iff] at hc
-      exact .adt hFs (tcvl_of_noFn (fun T hm x hx =>
+      exact .adt hFs (tcvla_of_noFn (fun T hm x hx =>
         have := List.sizeOf_lt_of_mem hx
-        tcv_of_noFn T x (hT.2 _ _ hFs T hm)) h.2 hc) h.1
+        tcva_of_noFn T x (hT.2 _ _ hFs T hm)) h.2 hc) (fun hs => by simp [hT.1] at hs) h.1
     · simp at h
   | .SetType T, v, hT, h, hc => by
     have hT := hT.step
@@ -134,13 +134,13 @@ theorem tcv_of_noFn : ∀ (T : Ty) (v : Value), CmpTy (pCs P) (pSs P) T →
     simp only [contains_function, any_no_closure_iff] at hc
     exact .set (tcve_iff.2 fun x hx =>
       have := List.sizeOf_lt_of_mem hx
-      tcv_of_noFn T x hT (valAll_iff.mp h.1 x hx) (hc x hx)) h.2
+      tcva_of_noFn T x hT (valAll_iff.mp h.1 x hx) (hc x hx)) h.2
   | .MapType K V, v, hT, h, hc => by
     have hT := hT.step
     simp only [CmpStep] at hT
     cases v <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
     simp only [contains_function, Bool.or_eq_false_iff] at hc
-    refine .map (tcvm_iff.2 fun a b hm => ?_) (tcv_of_noFn V _ hT.2 h.1.1.2 hc.2) ⟨h.1.2, h.2⟩
+    refine .map (tcvm_iff.2 fun a b hm => ?_) (tcva_of_noFn V _ hT.2 h.1.1.2 hc.2) ⟨h.1.2, h.2⟩
     have hs := List.sizeOf_lt_of_mem hm
     have hv := valMap_iff.mp h.1.1.1 _ hm
     have hcb : contains_function b = false := by
@@ -148,7 +148,7 @@ theorem tcv_of_noFn : ∀ (T : Ty) (v : Value), CmpTy (pCs P) (pSs P) T →
       intro hb
       rw [← Bool.not_eq_true, any_contains_function_map_iff] at hc
       exact hc.1 ⟨a, b, hm, .inr hb⟩
-    exact ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) hT.1 hv.1, tcv_of_noFn V b hT.2 hv.2 hcb⟩
+    exact ⟨tcva_of_valTy _ _ _ (Nat.lt_succ_self _) hT.1 hv.1, tcva_of_noFn V b hT.2 hv.2 hcb⟩
   | .FunctionType _ _, v, hT, h, hc => by
     cases v <;> simp_all [valTy, baseV, contains_function]
   | .IntegerType, v, _, h, _ | .BooleanType, v, _, h, _ | .UnitType, v, _, h, _ | .CharType, v, _, h, _
@@ -159,10 +159,21 @@ theorem tcv_of_noFn : ∀ (T : Ty) (v : Value), CmpTy (pCs P) (pSs P) T →
 termination_by T v => (sizeOf v, sizeOf T)
 decreasing_by all_goals first | decreasing_tactic | (subst_vars; simp_wf; left; simp only [MapEntry.MapEntry.sizeOf_spec] at *; omega)
 
+theorem tcv_unref {T : Ty} {v : Value} (h : TCV O P (unrefTy T) v) : TCV O P T v := tcva_unref h
+
+/-- `tcva_of_valTy`, of `TCV`. -/
+theorem tcv_of_valTy (s : Nat) (T : Ty) (v : Value) (hs : sizeOf v < s) (hT : FoTy P T)
+    (h : valTy (pCs P) (pSs P) T v = true) : TCV O P T v := tcva_of_valTy s T v hs hT h
+
+/-- `tcva_of_noFn`, of `TCV`. -/
+theorem tcv_of_noFn (T : Ty) (v : Value) (hT : CmpTy (pCs P) (pSs P) T)
+    (h : valTy (pCs P) (pSs P) T v = true) (hc : contains_function v = false) : TCV O P T v :=
+  tcva_of_noFn T v hT h hc
+
 theorem tcvl_of_trl : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
     TRL Ws P Ts xs ys → TCVL O P Ts xs
   | _, _, _, _, .nil => .nil
-  | _, _, _, hT, .cons h t => .cons (tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (hT _ (.head _))
+  | _, _, _, hT, .cons h t => .cons (tcva_of_valTy _ _ _ (Nat.lt_succ_self _) (hT _ (.head _))
       (tr_valTy h)) (tcvl_of_trl (fun U hU => hT U (.tail _ hU)) t)
 
 theorem tcv_closure {O : Oracle} {P : Program} {Ts : List Ty} {U : Ty} {v : Value}
@@ -206,8 +217,8 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     TCV O P T a ∧ TCV O P T b
   | _, _, _, _, .base h, _ => ⟨.base h, .base h⟩
   | _, _, _, _, .tuple h, hL => ⟨.tuple (trlq_tcv h hL).1, .tuple (trlq_tcv h hL).2⟩
-  | _, _, _, _, .adt hF h _ hta, hL =>
-    ⟨.adt hF (trlq_tcv h hL).1 hta, .adt hF (trlq_tcv h hL).2 hta⟩
+  | _, _, _, _, .adt hF h heq hta, hL =>
+    ⟨.adt hF (trlq_tcv h hL).1 heq hta, .adt hF (trlq_tcv h hL).2 heq hta⟩
   | _, _, _, _, .fo .., hL => by obtain ⟨_, h, _⟩ := hL; cases h
   | _, _, _, _, .comp h hl _ _, hL => by
     refine ⟨(trq_tcv h hL).1, ?_⟩
@@ -227,10 +238,10 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     refine ⟨.set (tcve_iff.2 fun x hx' => ?_) hok.1, .set (tcve_iff.2 fun y hy' => ?_) hok.2⟩
     · obtain ⟨y, -, h | h⟩ := hm.1 x hx'
       · exact tcve_iff.1 hv.1 x (List.of_mem_zip h).1
-      · exact tcv_of_noFn _ _ hT (valAll_iff.mp hx x hx') h.2.1
+      · exact tcva_of_noFn _ _ hT (valAll_iff.mp hx x hx') h.2.1
     · obtain ⟨x, -, h | h⟩ := hm.2 y hy'
       · exact tcve_iff.1 hv.2 y (List.of_mem_zip h).2
-      · exact tcv_of_noFn _ _ hT (valAll_iff.mp hy y hy') h.2.2
+      · exact tcva_of_noFn _ _ hT (valAll_iff.mp hy y hy') h.2.2
   | _, _, _, _, .bag (hsd := _) h, hL => by
     have hv := trbq_tcv h hL
     obtain ⟨L, h1, -⟩ := hL
@@ -247,7 +258,7 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     · exact tcvm_iff.1 (hv _).2 k w (mem_clsE_self hm)
   | _, _, _, _, .refine h, hL => ⟨.refine (trq_tcv h hL).1, .refine (trq_tcv h hL).2⟩
   | _, _, _, _, .perm hT ha hb _, _ =>
-    ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) hT ha, tcv_of_valTy _ _ _ (Nat.lt_succ_self _) hT hb⟩
+    ⟨tcva_of_valTy _ _ _ (Nat.lt_succ_self _) hT ha, tcva_of_valTy _ _ _ (Nat.lt_succ_self _) hT hb⟩
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hL => by
     have hv := ctxV_both hdom hstk fun x T a a' h1 h2 h3 => trq_tcv (hval x T a a' h1 h2 h3) hL
     obtain ⟨L, h1, -⟩ := hL
@@ -294,9 +305,9 @@ theorem trcq_tcv : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEnt
     TCVM O P K V xs ∧ TCVM O P K V ys
   | _, _, _, _, _, _, _, _, .same h, hL => trmq_tcv h hL
   | _, _, _, _, _, _, _, hK, .left _ hk h, hL =>
-    ⟨.cons (tcv_of_valTy _ _ _ (Nat.lt_succ_self _) hK hk) (trq_tcv h hL).1 .nil, .nil⟩
+    ⟨.cons (tcva_of_valTy _ _ _ (Nat.lt_succ_self _) hK hk) (trq_tcv h hL).1 .nil, .nil⟩
   | _, _, _, _, _, _, _, hK, .right _ hk h, hL =>
-    ⟨.nil, .cons (tcv_of_valTy _ _ _ (Nat.lt_succ_self _) hK hk) (trq_tcv h hL).2 .nil⟩
+    ⟨.nil, .cons (tcva_of_valTy _ _ _ (Nat.lt_succ_self _) hK hk) (trq_tcv h hL).2 .nil⟩
 end
 
 end

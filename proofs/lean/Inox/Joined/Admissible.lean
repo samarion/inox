@@ -169,12 +169,18 @@ def AskChecked (A : Ask) (O : Oracle) (P : Program) : Prop := ∀ T v, erase T =
 theorem askChecked_none {O O' : Oracle} {P : Program} : AskChecked (.none O') O P :=
   fun _ _ _ _ => trivial
 
-open Classical in
-theorem distinct_ev {O : Oracle} {P : Program} (hR : O.Respects) {xs ys : List Value}
+/-- Lists of equivalent values are of distinct elements alike. -/
+def DistinctEv (O : Oracle) (P : Program) : Prop := ∀ {n : Int} {xs ys : List Value}, EVs xs ys →
+  distinct_values O P n xs = distinct_values O P n ys
+
+theorem distinctEv_of_respects {O : Oracle} (hR : O.Respects) {P : Program} : DistinctEv O P :=
+  Inox.QEquiv.distinct_eq hR
+
+theorem distinct_ev {O : Oracle} {P : Program} (hR : DistinctEv O P) {xs ys : List Value}
     (h : ∃ n, distinct_values O P n xs = .Ok true) (he : EVs xs ys) :
     ∃ n, distinct_values O P n ys = .Ok true :=
   let ⟨n, hn⟩ := h
-  ⟨n, (Inox.QEquiv.distinct_eq hR he).symm.trans hn⟩
+  ⟨n, (hR he).symm.trans hn⟩
 
 theorem bag_counts_ev : ∀ {xs ys : List BagEntry}, EB xs ys → (∀ x k, BagEntry.BagEntry x k ∈ xs → 0 < k) →
     ∀ x k, BagEntry.BagEntry x k ∈ ys → 0 < k
@@ -205,7 +211,7 @@ theorem bag_elem_type_eq {P : Program} (T : Ty) :
 
 /-- What `Ask.admitted` asks holds of equivalent values alike, if the oracle admits each closure
 that type checks. -/
-theorem askEv_of_admits {O : Oracle} {P : Program} (hR : O.Respects)
+theorem askEv_of_admits {O : Oracle} {P : Program} (hR : DistinctEv O P)
     (hAd : ∀ T ps b e, admissible O P (O.lambdas P) T (.ClosureV ps b e) = true →
       admitted O P T (.ClosureV ps b e) = true) : AskEv (.admitted O P) := by
   intro T v w hev hw
@@ -242,7 +248,7 @@ theorem askEv_of_admits {O : Oracle} {P : Program} (hR : O.Respects)
 open Classical in
 /-- What `Ask.admitted` asks holds of the values that the semantics admits, if the oracle admits each
 closure that type checks. -/
-theorem askChecked_of_admits {O : Oracle} {P : Program} (hR : O.Respects)
+theorem askChecked_of_admits {O : Oracle} {P : Program} (hR : DistinctEv O P)
     (hAd : ∀ T ps b e, admissible O P (O.lambdas P) T (.ClosureV ps b e) = true →
       admitted O P T (.ClosureV ps b e) = true) : AskChecked (.admitted O P) O P := by
   intro T v he h

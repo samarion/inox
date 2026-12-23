@@ -473,7 +473,7 @@ theorem sim_apply {Ts : List Ty} {U : Ty} {f f' : Value} (hf : VR O P S f f')
     cases hT with
     | base h => simp [baseV] at h
     | clo GT hGT σ Γ hb hbd hval hag =>
-      rename_i ps b tys vs U
+      rename_i ps b tys vs U _
       rw [apply, dite_eq_right hn]
       refine Sim.late 1 (fun m hm => by rw [apply, dite_eq_right (by omega)]) ?_
       rcases (EnvR.refl (O := O) (P := P) (S := S) vs).bind (ids := param_ids ps) hx with

@@ -139,6 +139,18 @@ theorem respects_answers (hO : O.SoundRest) {qa : Question → Bool}
       hqa (.assumption_fails P env p) (.assumption_fails P env2 q)
         (.inr (.step (.assumption_fails hpq)))⟩
 
+set_option smartUnfolding false in
+theorem distinct_withAdmits (a : Program → Ty → Value → Bool) :
+    distinct_values (withAdmits O a) = distinct_values O := by
+  with_unfolding_all rfl
+
+/-- An oracle that answers equivalent questions alike doesn't tell lists of equivalent values apart. -/
+theorem distinctEv_of_respecting (hO : O.SoundRest) (hT : Respecting QEquiv.SQ O.answer) :
+    DistinctEv O P := by
+  have h : DistinctEv (withAdmits O Oracle.base.admits) P := distinctEv_of_respects (respects_answers hO hT)
+  unfold DistinctEv at h ⊢
+  rwa [distinct_withAdmits] at h
+
 /-- The oracle of answers that agree with determination by class. -/
 theorem runs_withAnswers (hO : O.Sound) {qa : Question → Bool} (hqa : O.ConsistentC qa) :
     Runs (O.withAnswers qa) P where

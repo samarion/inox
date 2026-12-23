@@ -37,10 +37,11 @@ def tcvTys (ss : List ADTSort) (E : List Id) : List Ty → Bool
   | T :: Ts => tcvTy ss E T && tcvTys ss E Ts
 end
 
-/-- The fields of every constructor of the sort `s` are of `tcvTy` types, given the sorts `E`. -/
+/-- The sort `s` has no equality of its own, and the fields of its constructors are of `tcvTy` types,
+given the sorts `E`. -/
 def sortFieldsTcv (cs : List Constructor) (ss : List ADTSort) (E : List Id)
     (s : Id) : Bool :=
-  cs.all fun
+  !sortEq ss s && cs.all fun
     | .Constructor _ s' fs => s' != s || (param_types fs).all (tcvTy ss E)
 
 /-- Removes, `k` times, the sorts of `E` whose fields are not of `tcvTy` types given `E`. -/
@@ -166,9 +167,15 @@ theorem fields_bound {cs : List Constructor} {ss : List ADTSort} {s c c' s3 : Id
     tyAgree_map hag _, fun T hm => ?_⟩
   rw [tyAgree_erase hag T]
   refine tcvTy_erase (tcvTy_tsubst (fun x u h => lookup_zip_tcvTy ha h) _ (tcvTy_erase ?_))
-  have := List.all_eq_true.mp (tcvSorts_fields cs ss s hE) _ (lookup_ctor_mem' hc)
+  have := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (tcvSorts_fields cs ss s hE)).2 _ (lookup_ctor_mem' hc)
   simp only [bne_self_eq_false, Bool.false_or, List.all_eq_true] at this
   exact this T hm
+
+/-- The sort of a type of `tcvTy` has no equality of its own. -/
+theorem tcvTy_noEq {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List Ty}
+    (h : tcvTy ss (tcvSorts cs ss) (.ADTType s tps) = true) : sortEq ss s = false := by
+  simp only [tcvTy, Bool.and_eq_true, decide_eq_true_eq] at h
+  simpa using (Bool.and_eq_true_iff.mp (tcvSorts_fields cs ss s h.1.1)).1
 
 theorem lookup_ctor_name {cs : List Constructor} {c c' s : Id} {fs : List Param}
     (h : lookup_ctor cs c = .Ok (.Constructor c' s fs)) : c' = c := by
@@ -332,7 +339,7 @@ theorem tcv_of_typed {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List C
       TCV O (.Program fs cs ss is eqs ft) (erase (Intended.resolveT tenv t)) v := by
     rintro t h ⟨ps, b, e, rfl⟩
     rw [hTW.admitted, Intended.soundRest_resolve_eq hO.toSoundRest] at h
-    exact (tcv_of_admissible hO.toSoundRest h).choose_spec.2
+    exact let ⟨_, _, h⟩ := tcv_of_admissible hO.toSoundRest h; h
   cases T with
   | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | RoundingModeType
   | BVType _ _ | FPType _ _ =>
@@ -384,7 +391,10 @@ theorem tcv_of_typed {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List C
     obtain ⟨c, xs, c', s3, fs', tparams, inv, eqf, rfl, hc, hs, h⟩ := key
     obtain ⟨Fs, hF, he, hTs⟩ := fields_bound hc hs hT
     simp only [Intended.resolveT, erase]
-    refine .adt hF ?_ rfl
+    refine .adt hF ?_ (fun hq => ?_) rfl
+    swap
+    · simp only [Intended.resolveT, erase] at hT
+      simp [pSs, tcvTy_noEq hT] at hq
     rw [← he]
     exact tcvl_of_params hTW (fun x hx T hm vars' hs =>
       have := List.sizeOf_lt_of_mem hx

@@ -162,6 +162,33 @@ theorem ctx_bound_of {bs : List Binding} : ∀ {ps : List Param},
     · subst hxy; exact ⟨a, ha⟩
     · exact h x (by simpa [ctx_type, hxy] using hx)
 
+theorem binding_lookup {x : Id} {a : Value} : ∀ {vs : List Binding}, .Binding x a ∈ vs →
+    ∃ a, lookup_var vs x = .Ok a
+  | .Binding y b :: vs, h => by
+    by_cases hx : x = y
+    · subst hx; exact ⟨b, by simp [lookup_var]⟩
+    · rcases List.mem_cons.mp h with h | h
+      · cases h; exact absurd rfl hx
+      · simpa [lookup_var, hx] using binding_lookup h
+
+theorem ctx_covers_of {ctx : List Param} {e : Expr} : ∀ {vs : List Binding},
+    (∀ x a, occurs_free x e = true → lookup_var vs x = .Ok a → (ctx_type ctx x).isSome = true) →
+      ctx_covers ctx vs e = true
+  | vs, h => by
+    suffices H : ∀ us : List Binding, (∀ x a, Binding.Binding x a ∈ us → ∃ a, lookup_var vs x = .Ok a) →
+        ctx_covers ctx us e = true from H vs fun x a hx => binding_lookup hx
+    intro us
+    induction us with
+    | nil => intro _; simp [ctx_covers]
+    | cons u us ih =>
+      obtain ⟨y, w⟩ := u
+      intro hu
+      simp only [ctx_covers, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', is_some_type_eq]
+      refine ⟨?_, ih fun x a hx => hu x a (.tail _ hx)⟩
+      cases hy : occurs_free y e with
+      | false => exact .inl rfl
+      | true => obtain ⟨a, ha⟩ := hu y w (.head _); exact .inr (h y a hy ha)
+
 /-- The bindings `vs`, with the value `f x a` for each value `a` of a variable `x`. -/
 def mapVals (f : Id → Value → Value) : List Binding → List Binding
   | [] => []
@@ -180,12 +207,15 @@ theorem lookup_mapVals {f : Id → Value → Value} {x : Id} : ∀ {vs : List Bi
     · simp only [hx, ↓reduceDIte]; exact lookup_mapVals
 
 open Classical in
-/-- A proposition whose captured values are equivalent to values that check is equivalent to one
-that checks. -/
-theorem prop_checks {gt : List Instance} {Γ : List (Id × Ty)} {e : Expr} {tys : List TypeBinding}
-    {vs : List Binding} (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true) (hbd : CtxBound Γ vs e)
+/-- If the captured values of `e` are equivalent to values that check, bindings of such values can
+replace them: they are typed by the part of the context whose variables are free in `e`, and
+captured alike. -/
+theorem captured_checks {gt : List Instance} {Γ : List (Id × Ty)} {e : Expr} {tys : List TypeBinding}
+    {vs : List Binding} (hbd : CtxBound Γ vs e)
     (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a) :
-    ChecksEv O P gt .PropType (.PropV e (.Env tys vs)) := by
+    ∃ ws pairs, pair_expr tys tys [] e e = some pairs ∧ equiv_captures pairs vs ws = true ∧
+      ctx_bound (freeCtx e (eCtx Γ)) ws = true ∧ ctx_covers (freeCtx e (eCtx Γ)) ws e = true ∧
+      captured_typed O P gt (O.lambdas P) (freeCtx e (eCtx Γ)) [] ws = true := by
   let f : Id → Value → Value := fun x a =>
     if h : ∃ w, equiv_value a w = true ∧ ∀ T, ibVarTy Γ x = some T →
         value_checks O P gt (O.lambdas P) (erase T) w = true then h.choose else a
@@ -205,37 +235,111 @@ theorem prop_checks {gt : List Instance} {Γ : List (Id × Ty)} {e : Expr} {tys 
   have hct : ∀ x, ctx_type (freeCtx e (eCtx Γ)) x =
       if occurs_free x e then (ibVarTy Γ x).map erase else none := fun x => by
     rw [freeCtx_type, ctx_type_eCtx]
-  refine ⟨.PropV e (.Env tys (mapVals f vs)), ?_, ?_⟩
-  · obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_expr (tys1 := tys) (tys2 := tys)
-      (Inox.Equivalent.TEq.self tys) Inox.Equivalent.Diag.nil e
-    refine Inox.Equivalent.ev_prop hps ((Inox.Equivalent.captures_iff _ _ _).2 fun x y hm => ?_)
-    obtain rfl := hd x y hm
+  obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_expr (tys1 := tys) (tys2 := tys)
+    (Inox.Equivalent.TEq.self tys) Inox.Equivalent.Diag.nil e
+  refine ⟨mapVals f vs, ps, hps, (Inox.Equivalent.captures_iff _ _ _).2 fun x y hm => ?_,
+    ctx_bound_of fun x hx => ?_, ctx_covers_of fun x a hx ha => ?_, captured_typed_of fun x T a _ hT ha => ?_⟩
+  · obtain rfl := hd x y hm
     rw [Inox.Equivalent.lookup_eq, lookup_mapVals]
     have := Inox.Equivalent.lookup_not_oof vs x
     cases h : lookup_var vs x <;> simp_all [Inox.Equivalent.lk]
-  · unfold value_checks
-    refine decide_eq_true ⟨freeCtx e (eCtx Γ), ?_⟩
-    rw [Bool.and_eq_true, Bool.and_eq_true]
-    refine ⟨⟨?_, ctx_bound_of fun x hx => ?_⟩, captured_typed_of fun x T a _ hT ha => ?_⟩
-    · rw [ctx_vars_eq]
-      refine List.all_eq_true.mpr fun z hz => ?_
-      rw [← ctx_type_eq, hct, fvE_complete e hz]
-      simpa using hfv z hz
-    · rw [hct] at hx
-      split at hx
-      · rename_i h
-        obtain ⟨a, ha⟩ := (hbd x h).mp (by simpa using hx)
-        exact ⟨f x a, by rw [lookup_mapVals, ha]⟩
-      · cases hx
-    · rw [hct] at hT
-      split at hT
-      · obtain ⟨T', hT', rfl⟩ := Option.map_eq_some_iff.mp hT
-        rw [lookup_mapVals] at ha
-        split at ha
-        · cases ha; rw [erase_erase]; exact hf x T' _ hT' ‹_›
-        · cases ha
-        · cases ha
-      · cases hT
+  · rw [hct] at hx
+    split at hx
+    · rename_i h
+      obtain ⟨a, ha⟩ := (hbd x h).mp (by simpa using hx)
+      exact ⟨f x a, by rw [lookup_mapVals, ha]⟩
+    · cases hx
+  · rw [hct, hx]
+    rw [lookup_mapVals] at ha
+    split at ha
+    · simpa using (hbd x hx).mpr ⟨_, ‹_›⟩
+    · cases ha
+    · cases ha
+  · rw [hct] at hT
+    split at hT
+    · obtain ⟨T', hT', rfl⟩ := Option.map_eq_some_iff.mp hT
+      rw [lookup_mapVals] at ha
+      split at ha
+      · cases ha; rw [erase_erase]; exact hf x T' _ hT' ‹_›
+      · cases ha
+      · cases ha
+    · cases hT
+
+open Classical in
+/-- A proposition whose captured values are equivalent to values that check is equivalent to one
+that checks. -/
+theorem prop_checks {gt : List Instance} {Γ : List (Id × Ty)} {e : Expr} {tys : List TypeBinding}
+    {vs : List Binding} (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true) (hbd : CtxBound Γ vs e)
+    (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a) :
+    ChecksEv O P gt .PropType (.PropV e (.Env tys vs)) := by
+  obtain ⟨ws, ps, hps, hc, h1, -, h2⟩ := captured_checks (tys := tys) hbd hval
+  refine ⟨.PropV e (.Env tys ws), Inox.Equivalent.ev_prop hps hc, ?_⟩
+  unfold value_checks
+  refine decide_eq_true ⟨freeCtx e (eCtx Γ), ?_⟩
+  rw [Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨?_, h1⟩, h2⟩
+  rw [ctx_vars_eq]
+  refine List.all_eq_true.mpr fun z hz => ?_
+  rw [← ctx_type_eq, freeCtx_type, ctx_type_eCtx, fvE_complete e hz]
+  simpa using hfv z hz
+
+theorem ctx_type_append_congr {x : Id} {c1 c2 : List Param} :
+    ∀ {xs : List Id} {ts : List Ty}, xs.length = ts.length →
+      (mem_id x xs = false → ctx_type c1 x = ctx_type c2 x) →
+      ctx_type (append_params (zip_params xs ts) c1) x = ctx_type (append_params (zip_params xs ts) c2) x
+  | [], [], _, h => by simpa [zip_params, append_params] using h (by simp [mem_id])
+  | [], _ :: _, hl, _ | _ :: _, [], hl, _ => by simp at hl
+  | y :: xs, t :: ts, hl, h => by
+    simp only [zip_params, append_params, ctx_type]
+    split
+    · rfl
+    · rename_i hy
+      exact ctx_type_append_congr (by simpa using hl) fun hm => h (by simp [mem_id, hy, hm])
+
+theorem declared_freeCtx {ss : List ADTSort} {e : Expr} : ∀ {Γ : List (Id × Ty)},
+    (∀ p ∈ Γ, occurs_free p.1 e = true → declared_type ss (erase p.2) = true) →
+      declared_params ss (freeCtx e (eCtx Γ)) = true
+  | [], _ => by simp [eCtx, freeCtx, declared_params]
+  | p :: Γ, h => by
+    have ih := declared_freeCtx fun q hq => h q (.tail _ hq)
+    simp only [eCtx, List.map_cons, freeCtx] at ih ⊢
+    split
+    · simp only [declared_params, Bool.and_eq_true]; exact ⟨h p (.head _) ‹_›, ih⟩
+    · exact ih
+
+open Classical in
+/-- A closure of a body without type bindings that `pure-expr` accepts is equivalent to one that
+checks, if its captured values are equivalent to values that check, at declared types. -/
+theorem clo_checks (hO : O.SoundRest) {gt : List Instance} {GT : List (Id × List Ty × List Ty × Ty)}
+    (hA : InstAgree GT (instL gt)) {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty}
+    {vs : List Binding}
+    (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
+    (hag : TyAgree σ []) (hp : pure_expr (pSs P) b = true) (hbd : CtxBound Γ vs (.Lambda ps b))
+    (hdecl : ∀ p ∈ Γ, occurs_free p.1 (.Lambda ps b) = true → declared_type (pSs P) (erase p.2) = true)
+    (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a) :
+    ChecksEv O P gt (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
+      (erase U)) (.ClosureV ps b (.Env [] vs)) := by
+  obtain ⟨ws, pairs, hps, hc, h1, h2, h3⟩ := captured_checks (tys := []) hbd hval
+  obtain ⟨e1, ht⟩ := clo_type_of (gt := gt) hO hA hb hag
+  refine ⟨.ClosureV ps b (.Env [] ws), Inox.Equivalent.ev_closure
+    (by unfold pair_expr at hps; exact hps) hc, ?_⟩
+  have hl : ∀ ps : List Param, (param_ids ps).length = (param_types ps).length := fun ps => by
+    induction ps with
+    | nil => rfl
+    | cons p ps ih => obtain ⟨x, t⟩ := p; simpa [param_ids, param_types] using ih
+  rw [Inox.QEquiv.type_of_ctx_congr P gt hO _ b _ (append_params (zip_params (param_ids ps)
+    (erase_all (subst_types (env_subst O []) (param_types ps)))) (freeCtx (.Lambda ps b) (eCtx Γ)))
+    fun x hx => ctx_type_append_congr (by rw [e1, erase_all_len, List.length_map, hl]) fun hm => by
+      rw [freeCtx_type, ite_eq_left (by simp [occurs_free, hm, hx])]] at ht
+  unfold value_checks
+  simp only [Bool.and_eq_true, Bool.or_eq_true]
+  refine ⟨decide_eq_true (by rw [e1, erase_all_erase_all]), .inl ⟨⟨?_, rfl⟩,
+    decide_eq_true ⟨freeCtx (.Lambda ps b) (eCtx Γ), ?_⟩⟩⟩
+  · obtain ⟨fs, cs, ss, is, eqs, x⟩ := P; exact hp
+  · refine ⟨⟨⟨⟨h1, h2⟩, ?_⟩, h3⟩, ?_⟩
+    · obtain ⟨fs, cs, ss, is, eqs, x⟩ := P; exact declared_freeCtx hdecl
+    · rw [ht, erase_erase, tcE_erased' hb]; exact decide_eq_true rfl
 
 /-- A sort without a custom equality asks for no instance. -/
 theorem eqOk_of_not {cs : List Constructor} {ss : List ADTSort}
@@ -254,7 +358,7 @@ theorem eqOk_of_not {cs : List Constructor} {ss : List ADTSort}
   · cases hF
 
 section
-variable (hR : O.Respects)
+variable (hR : DistinctEv O P)
 include hR
 
 open Classical in
@@ -426,6 +530,38 @@ theorem admissible_of_tcad {T : Ty} {v : Value} (h : TCAd O P (erase T) v) :
   obtain ⟨gt, hg, w, h1, h2⟩ := checks_of_tcv hR h (erase_erase T)
   unfold admissible
   exact decide_eq_true ⟨w, gt, by rw [Bool.and_eq_true, Bool.and_eq_true]; exact ⟨h1, hg, h2⟩⟩
+
+open Classical in
+/-- A closure of a body without type bindings that `pure-expr` accepts is admissible at the type that
+its body has, if it captures values of `TCAd` at declared types. -/
+theorem admissible_of_clo (hO : O.SoundRest) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {vs : List Binding}
+    (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
+    (hag : TyAgree σ []) (hp : pure_expr (pSs P) b = true) (hbd : CtxBound Γ vs (.Lambda ps b))
+    (hdecl : ∀ p ∈ Γ, occurs_free p.1 (.Lambda ps b) = true → declared_type (pSs P) (erase p.2) = true)
+    (hval : CtxVA (.admitted O P) P Γ vs) :
+    admissible O P (O.lambdas P) (.FunctionType
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      (.ClosureV ps b (.Env [] vs)) = true := by
+  obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj GT⟩
+  obtain ⟨gt1, hg1, hk⟩ := goodInsts_all (P := P) (Q := fun gt (x : Id) => ∀ T a, ibVarTy Γ x = some T →
+      lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a)
+    (fun hA h T a hT ha => (h T a hT ha).mono hA) (Γ.map Prod.fst) fun x _ => by
+      by_cases h : ∃ T a, ibVarTy Γ x = some T ∧ lookup_var vs x = .Ok a
+      · obtain ⟨T, a, hT, ha⟩ := h
+        obtain ⟨gt, hg, hk⟩ := checks_of_tcv hR (hval x T a hT ha) (erase_erase T)
+        exact ⟨gt, hg, fun T' a' h h' => by
+          rw [hT] at h; rw [ha] at h'; cases h; cases h'; exact hk⟩
+      · exact ⟨[], goodInsts_nil, fun T a hT ha => absurd ⟨T, a, hT, ha⟩ h⟩
+  obtain ⟨gt, hg, hA0, hA1⟩ := (instances_ok_of_gtOk hGT).merge hg1
+  obtain ⟨w, h1, h2⟩ := clo_checks hO hA0 hb hag hp hbd hdecl fun x T a hT ha => by
+    obtain ⟨p, hp, rfl⟩ := ibVarTy_mem hT
+    exact (hk _ (List.mem_map_of_mem hp) T a hT ha).mono hA1
+  unfold admissible
+  refine decide_eq_true ⟨w, gt, ?_⟩
+  rw [Bool.and_eq_true, Bool.and_eq_true]
+  exact ⟨h1, hg, by simpa only [erase, erase_erase, erase_all_erase_all] using h2⟩
 
 /-- The values that `semantics.md` admits at `T` are those of `TCAd` at the erased `T`. -/
 theorem admissible_iff_tcad (hO : O.SoundRest) (hAd : AskChecked (.admitted O P) O P)
