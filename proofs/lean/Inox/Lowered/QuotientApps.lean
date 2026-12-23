@@ -29,14 +29,14 @@ open Inox.Semantics
 open Inox.Quotient (Veq Shape HasS Laws)
 
 /-- The dispatcher `g` takes the code `j` for the function value `w`. -/
-def CodeAt (CT : DCodes) (C : Codes) (Cd : Vals) (g : Id) (j : Int) (w : Value) : Prop :=
+def TakesCode (CT : DCodes) (C : Codes) (Cd : Vals) (g : Id) (j : Int) (w : Value) : Prop :=
   Cd g w ∧ ∃ B, codesAt CT g C j = some B ∧ B w
 
 /-- The value `r` is a result of the application of a function value of the code `j` to values that
 are lowered to `vs'`. -/
 def AppAt (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
     (g : Id) (ks : List LK) (j : Int) (vs' : List Value) (r : Value) : Prop :=
-  ∃ w vs n, CodeAt CT C Cd g j w ∧ Has S.kinds Cd (.tuple ks) (.TupleV vs) ∧
+  ∃ w vs n, TakesCode CT C Cd g j w ∧ Has S.kinds Cd (.tuple ks) (.TupleV vs) ∧
     VKs S.cmap C ks vs vs' CT ∧ fapply Gs O Ps n w vs = .Ok r
 
 /-- The value `r'` is the lowering of all the results of the applications of the function values of the
@@ -84,7 +84,7 @@ theorem appsBy_none {g : Id} (h : S.apps g = none) : appsBy Gs O Ps S C Cd CT N 
 arguments of one lowering, and none gets stuck where another has a result. -/
 def AppsAgree (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals)
     (CT : DCodes) (N : LK → Value → Prop) : Prop :=
-  ∀ ⦃g ks k⦄, S.apps g = some (ks, k) → ∀ ⦃j w w'⦄, CodeAt CT C Cd g j w → CodeAt CT C Cd g j w' →
+  ∀ ⦃g ks k⦄, S.apps g = some (ks, k) → ∀ ⦃j w w'⦄, TakesCode CT C Cd g j w → TakesCode CT C Cd g j w' →
     ∀ ⦃vs us vs'⦄, Has S.kinds Cd (.tuple ks) (.TupleV vs) → Has S.kinds Cd (.tuple ks) (.TupleV us) →
       VKs S.cmap C ks vs vs' CT → VKs S.cmap C ks us vs' CT →
         ∀ ⦃n r⦄, fapply Gs O Ps n w vs = .Ok r → Has S.kinds Cd k r ∧
@@ -106,7 +106,7 @@ theorem appBy_some {g : Id} {ks : List LK} {k : LK} {ws : List Value} {r' : Valu
 /-- The graph answers a call of a dispatcher as the input applies the function value, where the
 applications of one code agree. -/
 theorem appBy_ok (hA : AppsAgree Gs O Ps S C Cd CT N) {g : Id} {ks : List LK} {k : LK}
-    (hg : S.apps g = some (ks, k)) {w : Value} {j : Int} (hw : CodeAt CT C Cd g j w)
+    (hg : S.apps g = some (ks, k)) {w : Value} {j : Int} (hw : TakesCode CT C Cd g j w)
     {vs vs' : List Value} (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs))
     (hv : VKs S.cmap C ks vs vs' CT) {n : Int} {r : Value} (hr : fapply Gs O Ps n w vs = .Ok r) :
     Has S.kinds Cd k r ∧ ∃ r', VK S.cmap C k r r' CT ∧
@@ -120,7 +120,7 @@ theorem appBy_ok (hA : AppsAgree Gs O Ps S C Cd CT N) {g : Id} {ks : List LK} {k
 
 /-- A call of a dispatcher gets stuck where the application does. -/
 theorem appBy_stuck (hA : AppsAgree Gs O Ps S C Cd CT N) {g : Id} {ks : List LK} {k : LK}
-    (hg : S.apps g = some (ks, k)) {w : Value} {j : Int} (hw : CodeAt CT C Cd g j w)
+    (hg : S.apps g = some (ks, k)) {w : Value} {j : Int} (hw : TakesCode CT C Cd g j w)
     {vs vs' : List Value} (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs))
     (hv : VKs S.cmap C ks vs vs' CT) {n : Int} (hr : fapply Gs O Ps n w vs = .Stuck) :
     appBy Gs O Ps S C Cd CT N g ks k (.IntV j :: vs') = .Stuck := by
@@ -210,8 +210,8 @@ theorem appsAgree_of_equal (hO : O.Sound) (hQ : QuotKinds Ps S.kinds E D σ)
     (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P S.kinds Cd C.rep)
     (hE : ∀ s, E s = true → E'' s = true) (hq : KeepsEq O Ps P S.kinds Cd S.cmap C CT E' E'')
     (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (repKind E) = true ∧ repKind E k = true)
-    (hA : ∀ {g ks k}, S.apps g = some (ks, k) → ∀ {j w w'}, CodeAt CT C Cd g j w →
-      CodeAt CT C Cd g j w' → ∀ {vs us}, Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+    (hA : ∀ {g ks k}, S.apps g = some (ks, k) → ∀ {j w w'}, TakesCode CT C Cd g j w →
+      TakesCode CT C Cd g j w' → ∀ {vs us}, Has S.kinds Cd (.tuple ks) (.TupleV vs) →
         Has S.kinds Cd (.tuple ks) (.TupleV us) → List.Forall₂ (fun x y => Veq O Ps x y true) vs us →
           ∀ {n r}, fapply Gs O Ps n w vs = .Ok r → Has S.kinds Cd k r ∧
             ∀ m, fapply Gs O Ps m w' us ≠ .Stuck ∧ ∀ u, fapply Gs O Ps m w' us = .Ok u →

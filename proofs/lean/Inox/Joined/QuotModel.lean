@@ -173,6 +173,8 @@ theorem final_of_solution (hO : O.Sound) (hTW : O.TypingWF R.program) (hft : R.f
         (by simp [hpT]))⟩
     · cases hpf
 
+variable [ByResults]
+
 /-- The function value `w` is one of `F` that the dispatcher `g` takes a code for: it is congruent, with
 results of its type. -/
 def FnVal (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (L : Link) (F : Value → Prop) (g : Id)
@@ -338,7 +340,7 @@ lowers in the semantics (`hRT`).
 The function values of the variables are closures of `F`, which the assumption takes as answered by
 their results, congruent and with results of their types (`hfv`), and those that the values of the
 variables hold are of `I` (`hI`). Their dispatchers take arguments of the types `N`, which are flat. -/
-theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
+theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     (hchk : firstOrderCheck R r L = true) (hft : R.funTysOk = true)
@@ -578,7 +580,7 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     exact ⟨h2, h3, ⟨h6, h7, partsOk_of_frag (fragTy_of_kind (foData_of_check hsrc.1.1.1.1) h8)⟩, h1, h5⟩
   have hAgr : AppsAgree Gs O R.program (L.sig R) C Cd CT N0 :=
     appsAgree_congruent (E := Bt) (E' := (L.sig R).eqSorts) (E'' := (L.sig R).clSorts)
-      (T := L.dTy R) (cd := cd) hO hTW hQt hKt (fun _ => .rfl) hS (fun s hs => hcmp s (hBt s hs)) hA.laws
+      (T := L.dTy R) (cd := cd) off hO hTW hQt hKt (fun _ => .rfl) hS (fun s hs => hcmp s (hBt s hs)) hA.laws
       (fun c tps s ks h hs => hsig.ctors c tps s ks h (hBt s hs))
       (fun _ _ h1 h2 h3 => (hLow h1 (repKind_mono hBt h2) h3))
       (fun g ks k hg => (hdk hg).2.2.1.2.2) hCrep
@@ -591,7 +593,7 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
       fun g ks k hg j w hj => by
         have h5 := (hdk hg).2.2.2.2
         obtain ⟨h1, h2, h3⟩ := hj.1
-        exact fnAt_link (linkCodes_code cd) hj h5 (h5 ▸ codeTy_tcv h1) h2 (h3 _ _ h5).1 (h3 _ _ h5).2
+        exact fnAt_link (linkCodes_code cd) hj h5 (h5 ▸ codeTy_val h1) h2 (h3 _ _ h5).1 (h3 _ _ h5).2
   have hAp : AppsOk Gs G O R.program (L.sig R) C Cd CT := by
     by_cases hF : ∃ v, F v
     · exact appsOk_by hO (fun h => ⟨_, fapply_of_apply hO (hD hF) h⟩) hAgr

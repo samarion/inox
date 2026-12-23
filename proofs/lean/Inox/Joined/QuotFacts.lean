@@ -119,16 +119,16 @@ theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm)
       exact ⟨_, .prim rfl, .bool _, ⟨⟨_, rfl⟩, rfl⟩, .leaf rfl⟩
     case str =>
       cases v' <;> simp only [HasV] at h
-      exact ⟨_, .prim (by simpa [Inox.Lowered.kindTy, prim_has_type] using valid_chars_of h), .str h, ⟨⟨_, rfl⟩, rfl⟩, .leaf rfl⟩
+      exact ⟨_, .prim (by simpa [Inox.Lowered.kindTy, prim_has_type] using valid_chars_of h), .str h, ⟨⟨_, rfl, h⟩, rfl⟩, .leaf rfl⟩
     case real =>
       cases v' <;> simp only [HasV] at h
       obtain ⟨q, rfl, rfl⟩ := h
       exact ⟨_, .prim (by simpa [Inox.Lowered.kindTy, prim_has_type] using canon_of_rat q), .real (canon_of_rat q),
-        ⟨⟨_, _, rfl⟩, rfl⟩, .leaf rfl⟩
+        ⟨⟨_, _, rfl, canon_of_rat q⟩, rfl⟩, .leaf rfl⟩
     case bv s w =>
       cases v' <;> simp only [HasV] at h
       obtain ⟨rfl, rfl, h⟩ := h
-      exact ⟨_, .prim (by simpa [Inox.Lowered.kindTy, prim_has_type, pow2_eq (Int.le_of_lt h.1)] using h.2), .bv h, ⟨⟨_, rfl⟩, rfl⟩, .leaf rfl⟩
+      exact ⟨_, .prim (by simpa [Inox.Lowered.kindTy, prim_has_type, pow2_eq (Int.le_of_lt h.1)] using h.2), .bv h, ⟨⟨_, rfl, h⟩, rfl⟩, .leaf rfl⟩
     case tuple ks =>
       cases v' <;> simp only [HasV] at h
       next vs' =>

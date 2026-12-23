@@ -1136,6 +1136,7 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
       refine hfkC x T k _ hx hk (h.elim (fun h => hof h.2.1 h.2.2.1) fun h => ?_)
       rw [(alongTy_cases (fk_spec hk).1).2.1] at h; cases h.1) hDo
     (foData_of_source hsrc) (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) hnd' (fun _ h => by cases h) hAWadt
+    fun h => absurd rfl h
   -- the values of the elements and of the rests of the sets whose typings the query unfolds
   have hPD : ProgData (dataOf r) (linkProgram R r L) := progData_programWithR _ _ _ _ _
   have hcore : ∀ p ∈ queryVars r, p.1 ∈ Γt.map Prod.fst → p ∈ Γt := fun p hp hc => by

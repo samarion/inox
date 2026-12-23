@@ -137,7 +137,7 @@ variable {Gs : Graph} {O : Oracle} {Ps P PW : Program} {S : LSig} {C : Codes} {C
 /-- What is needed of the function values `w` that the dispatcher of the type `T` takes the code `j`
 for: `j` is their code at `T`, the source graph answers their applications, as one of `F`, and they
 are congruent functions with results of their type. -/
-structure FnAt (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop) (cd : Ty → Value → Int)
+structure FnAt [ByResults] (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop) (cd : Ty → Value → Int)
     (F : Value → Prop) (T : Ty) (ts : List Ty) (u : Ty) (j : Int) (w : Value) : Prop where
   ty : erase T = .FunctionType ts u
   code : TypedCodeOf O P cd T w j
@@ -147,10 +147,10 @@ structure FnAt (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Pr
 
 /-- `FnAt` of the function values that a dispatcher of a link takes a code for (`linkCT`), at the type of
 the dispatcher. -/
-theorem fnAt_link {R : InputRead} {L : Link} {Rep : Id → List Ty → Value → Prop} {g : Id} {ts : List Ty}
+theorem fnAt_link [ByResults] {R : InputRead} {L : Link} {Rep : Id → List Ty → Value → Prop} {g : Id} {ts : List Ty}
     {u : Ty} {j : Int} {w : Value} (hC : C.code = (codesT O R.program cd).code)
-    (hj : CodeAt (linkCT O cd R L) C Cd g j w) (hT : erase (L.dTy R g) = .FunctionType ts u)
-    (ht : TCV O R.program (.FunctionType ts u) w) (hF : F w)
+    (hj : TakesCode (linkCT O cd R L) C Cd g j w) (hT : erase (L.dTy R g) = .FunctionType ts u)
+    (ht : CVal O R.program (.FunctionType ts u) w) (hF : F w)
     (hc : CongruentFn O R.program Rep (shapeA ts) (shapeT u) w) (hr : FnTyped O R.program ts u w) :
     FnAt O R.program Rep cd F (L.dTy R g) ts u j w := by
   obtain ⟨-, B, hB, hb⟩ := hj
@@ -195,7 +195,7 @@ theorem classGraph_not_stuck {w : Value} (hF : F w) {X : Asm} {n : Int} {vs : Li
 /-- **The applications of one code have results of one lowering**, where the codes are by classes,
 and each function value of a code is a congruent one that the graph of the input answers with its
 results. -/
-theorem appsAgree_congruent (hO : O.Sound) (hTW : O.TypingWF Ps) (hQ : QuotKinds Ps S.kinds E D σ)
+theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF Ps) (hQ : QuotKinds Ps S.kinds E D σ)
     (hKT : KindTys Ps S.kinds E D σ) (hd : ∀ v, Cd.data v ↔ TypedData O Ps S.kinds E v)
     (hSC : SortsCmp EC Ps) (hcmp : ∀ s, E s = true → cmpT EC false (.ADTType (σ s) (D s)) = true)
     (hL : Laws O Ps (TypedRep (CmpArgs EC) O Ps))
@@ -211,7 +211,7 @@ theorem appsAgree_congruent (hO : O.Sound) (hTW : O.TypingWF Ps) (hQ : QuotKinds
     {N : Ty → Prop} (hN : FlatTys Ps N)
     (hNk : ∀ g ks k, S.apps g = some (ks, k) → ∀ i ∈ ks, N (Inox.Lowered.kindTy σ D i))
     (hCC : ClassCodes O Ps cd) {T : Id → Ty}
-    (hw : ∀ g ks k, S.apps g = some (ks, k) → ∀ j w, CodeAt CT C Cd g j w →
+    (hw : ∀ g ks k, S.apps g = some (ks, k) → ∀ j w, TakesCode CT C Cd g j w →
       FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F (T g) (ks.map (Inox.Lowered.kindTy σ D))
         (Inox.Lowered.kindTy σ D k) j w) :
     AppsAgree (classGraph O Ps ch A F) O Ps S C Cd CT M := by
@@ -261,7 +261,7 @@ theorem appsAgree_congruent (hO : O.Sound) (hTW : O.TypingWF Ps) (hQ : QuotKinds
     have : TCVL O Ps (ks.map (Inox.Lowered.kindTy σ D)) us := tcvl_of_zip l2 fun p hp => by
       obtain ⟨i, hi, e⟩ := List.mem_map.mp (List.of_mem_zip (a := p.1) hp).2
       exact tcv_of_hasE hO.toSoundRest hN (z2 p hp) (e ▸ hNk g ks k hg i hi)
-    exact fun W _ => tcvl_tr (tcvl_oracle this)
+    exact fun W _ => ⟨tcvl_oracle this, fun on => absurd on off⟩
   have hc := hf.code.csame hCC hf'.code
   rw [hf.ty] at hc
   obtain ⟨m3, u1, h3, h4⟩ := (csame_apply_fun hO hTW hs hc).1 m2 u0

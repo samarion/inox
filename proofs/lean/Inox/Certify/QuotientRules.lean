@@ -57,17 +57,41 @@ def callsIter (r : TermSteps) (C : List SmtTerm) :
 def atGuards (gs : List SmtTerm) (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   J.flatMap fun q => if q.1 matches .Boolean true then q :: gs.map (·, q.2) else [q]
 
-/-- The calls among `C` of the steps with the paths `p` that evaluation goes through, given that the calls
+/-- The literals `gs`, each with what it makes known (`Paths.under`). -/
+def underTable (p : Inox.Bridge.Paths) (gs : List SmtTerm) : List (SmtTerm × List (SmtTerm × Bool)) :=
+  gs.map fun g => (g, p.under g)
+
+/-- `Paths.under`, read from the table `T` for the literals in it. -/
+def underIn (p : Inox.Bridge.Paths) (T : List (SmtTerm × List (SmtTerm × Bool))) (g : SmtTerm) :
+    List (SmtTerm × Bool) :=
+  match T.find? fun q => decide (q.1 = g) with
+  | some q => q.2
+  | none => p.under g
+
+theorem underIn_eq (p : Inox.Bridge.Paths) (gs : List SmtTerm) : underIn p (underTable p gs) = p.under := by
+  funext g
+  simp only [underIn]
+  split
+  · next q hq =>
+    obtain ⟨g', -, rfl⟩ := List.mem_map.mp (List.mem_of_find?_eq_some hq)
+    have := List.find?_some hq
+    simp only [decide_eq_true_eq] at this
+    rw [this]
+  · rfl
+
+/-- The calls among `C` of the steps with the paths `p`, whose literals `u` gives (`Paths.under`), that evaluation goes through, given that the calls
 of `J` have values, after `J`, `n` times over: those that the bodies of the calls of `J` reach, those that
 their bodies do, and so on. -/
-def stepIter (p : Inox.Bridge.Paths) (C : List (SmtTerm × SmtTerm)) :
+def stepIter (p : Inox.Bridge.Paths) (u : SmtTerm → List (SmtTerm × Bool)) (C : List (SmtTerm × SmtTerm)) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, J => J
   | n + 1, J =>
     let B := C.filter fun q => !(J.any fun j => decide (j.2 = q.2) && (decide (j.1 = q.1) || (j.1 matches .Boolean true))) &&
       (let J := atGuards (q.1 :: (p.enab.filter fun e => decide (e.1 = q.1)).flatMap (·.2)).eraseDups J
-       p.guards J q.1 q.2 || Inox.Bridge.reachedBy p.eqs p.base p.alls J (p.under q.1) q.2)
-    if B.isEmpty then J else stepIter p C n (J ++ B)
+       (p.enab.any fun e => decide (e.1 = q.1) && !e.2.isEmpty && e.2.all fun b =>
+          Inox.Bridge.reachedBy p.eqs p.base p.alls J (u b) q.2) ||
+        Inox.Bridge.reachedBy p.eqs p.base p.alls J (u q.1) q.2)
+    if B.isEmpty then J else stepIter p u C n (J ++ B)
 
 /-- Clauses and calls of a query that a certificate reads, given the calls that have values where their
 guards hold. -/
@@ -79,8 +103,11 @@ def callVals (r : TermSteps) (V : OfCalls (SmtTerm × SmtTerm)) : List (SmtTerm 
   let D := dataOf r
   let es := funEqs r
   let keep := fun c => (defEqIn es D c).isSome
+  let p := Inox.Rules.pathsI r
+  let S := Inox.Rules.clauseCalls r fun _ => true
+  let T := underTable p (S.map Prod.fst ++ p.enab.flatMap (·.2)).eraseDups
   leastGuards (callsIter r (bodyCands (srcCalls es D) keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups) 3
-    (leastGuards (stepIter (Inox.Rules.pathsI r) (Inox.Rules.clauseCalls r fun _ => true) 8
+    (leastGuards (stepIter p (underIn p T) S 8
       (queryVals r ++ V (queryVals r)))))
 
 /-- The clauses `X`, and the equations of the calls of `J`, each under the least guards, with the
@@ -178,7 +205,7 @@ theorem inv_stepIter {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {r : Te
     (hC : Ctx G O P (dataOf r) (sigsR r) Γ env (Inox.Rules.pathsI r) M) :
     ∀ (n : Nat) {J : List (SmtTerm × SmtTerm)}, Inv G O P (dataOf r) (sigsR r) M J →
       Inv G O P (dataOf r) (sigsR r) M
-        (stepIter (Inox.Rules.pathsI r) (Inox.Rules.clauseCalls r fun _ => true) n J)
+        (stepIter (Inox.Rules.pathsI r) (Inox.Rules.pathsI r).under (Inox.Rules.clauseCalls r fun _ => true) n J)
   | 0, _, h => h
   | n + 1, J, h => by
     simp only [stepIter]
@@ -265,7 +292,8 @@ theorem no_solutionQ_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         hEnv hM.1.2.1 (fun x T h => (htot x T h)) hJ fun _ _ _ h => by cases h) _ _
       (fun q h => ?_) q (List.mem_of_mem_filter h)
     exact inv_stepIter hO hTQ hty hS_sig hP hEnv hctx _
-      (inv_append hq (hX hbs hS_sig hP M hM hsat hctx _ hq).2) q (List.mem_of_mem_filter h)
+      (inv_append hq (hX hbs hS_sig hP M hM hsat hctx _ hq).2) q
+      (List.mem_of_mem_filter (underIn_eq _ _ ▸ h))
   have hX : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →

@@ -9396,7 +9396,7 @@ def ValsHold (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
     Inox.TypedTerms.ValsOk (dataOf r) M (linkVals R r L J).vals
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
-theorem valsHold {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
+theorem valsHold {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
     (hty : Inox.Extend.LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
     {env : Env} {M : SmtModel} (hw : model_wf M)
@@ -9446,7 +9446,7 @@ theorem codesAt_some {CT : DCodes} {g : Id} {C : Codes} {j : Int} {B : Value →
   simp only [codesAt, h, Option.map_some]
 
 /-- A closure is lowered to one of its codes, at the kind of all values. -/
-theorem vk_any_clo {K : CMap} [G.Reads] {C : Codes} {CT : DCodes} {ps : List Param} {b : Expr} {e : Env}
+theorem vk_any_clo {K : CMap} {C : Codes} {CT : DCodes} {ps : List Param} {b : Expr} {e : Env}
     {v' : Value} (h : VK K C .any (.ClosureV ps b e) v' CT) :
     ∃ j B, C j = some B ∧ B (.ClosureV ps b e) ∧ v' = .IntV j := by
   cases vk_any.mp h with
@@ -10284,7 +10284,10 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
         (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) IA)
     (hnd' : (List.map Prod.fst (L.wkeys R)).Nodup)
     (hAWty : ∀ p ∈ AW, ∃ T, (p.1, T) ∈ L.wkeys R ∧ AWitV O R.program (L.wits R).ek p.2 T)
-    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW) :
+    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW)
+    (hKw : AW ≠ [] →
+      KeepsEq O R.program (linkProgram R r L0) (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap
+        (codesT O R.program cd) (linkCT O cd R L) (L.sig R).eqSorts (L.sig R).clSorts) :
     List.Forall₂
       (fun v T => (L0.fnT = [] ∨ ∀ As B, T ≠ .FunctionType As B) →
         O.has_type (linkProgram R r L0) (Env.Env [] []) v T = true)
@@ -10523,6 +10526,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
       rw [lookup_nodup hnd' hT'] at hc
       rw [show L.witCodeTy R y = T' by simp [Link.witCodeTy, lookup_nodup hnd' hT']]
       dsimp only
+      have hKp := hKw fun h => by rw [h] at hA; cases hA
       rcases witTyOk_cases hc with ⟨hek, hc⟩ | ⟨k, hek, hlt, hok, -⟩
       rotate_right
       · obtain ⟨vars, ht⟩ := awit_el hO hTW hek hw
