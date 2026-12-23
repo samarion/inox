@@ -683,7 +683,7 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     obtain ⟨m, v, ha, he⟩ := appsTo_of_runTo hO hb2 (ps := ps) (env := .Env [] vs) (fun h => ⟨_, h⟩) ha
     obtain ⟨m, ha⟩ := hap' ha
     exact ⟨m, v, ha, he⟩
-  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW classCd_link.1 hG hL.sim hL.apps (defines_srcFun R)
+  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hL.sim hL.apps
     (defines_qryFun hEB) hl hr hlen hj hB hcd (appsTo_of_runTo hO hbb hap) hback hE hH hVk hbs'
   have hsn : s.name = h := hh.name.trans hname
   refine Iff.trans ⟨fun ⟨n, a, hres⟩ => ⟨a, ?_⟩, fun ⟨a, ha⟩ => ⟨1, a, .inl ⟨hsp, ?_⟩⟩⟩ hiff
@@ -812,11 +812,11 @@ theorem lamCodeFailsOf_interps (R : InputRead) (is : List Interpretation) (r : T
     (L : Link) : lamCodeFailsOf { R with interps := is } r L = lamCodeFailsOf R r L := by
   have h2 : ∀ L', lamCodeFailOkB { R with interps := is } r L' = lamCodeFailOkB R r L' := fun L' => by
     funext e
-    simp only [lamCodeFailOkB, bodyReflB, sig_interps, simpBodiesRev_interps]
+    simp only [lamCodeFailOkB, bodyReflB, sig_interps, simpBodiesRev_interps, reflB_interps]
     rfl
   have h3 : ∀ L', liftFailOkB { R with interps := is } r L' = liftFailOkB R r L' := fun L' => by
     funext l
-    simp only [liftFailOkB, bodyReflB, sig_interps, simpBodiesRev_interps]
+    simp only [liftFailOkB, bodyReflB, sig_interps, simpBodiesRev_interps, reflB_interps]
     rfl
   have h4 : ∀ L', liftOkB { R with interps := is } L' = liftOkB R L' := fun L' => by
     funext D S Γ l

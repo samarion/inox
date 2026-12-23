@@ -193,7 +193,7 @@ def unlink (pre : Id → Option Id) (ctx : Id → Option (Expr × LK)) (S : LSig
     | .Or es => .Or (es.map re)
     | .IfExpr c a b => .IfExpr (re c) (re a) (re b)
     | .FunctionInvocation g _ es =>
-      match fs.find? fun | .FunDef f _ _ _ _ _ => (S.funs f).any (·.1 == g) with
+      match fs.find? fun | .FunDef f _ _ _ _ _ => (S.funs f none).any (·.1 == g) with
       | some (.FunDef f _ _ _ _ _) => .FunctionInvocation f [] (es.map re)
       | none => e
     | e => e
@@ -1062,7 +1062,6 @@ theorem defines_qryFun {G : Graph} {P : Program} {D : List Data} {S : List Sig} 
 graph of the link, where `lamFailOkB` accepts them. -/
 theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
     {G : Graph} {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
-    (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
     {bs : List Binding}
@@ -1123,7 +1122,7 @@ theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSte
   swap
   · cases hCf
   next As B' =>
-  refine failsAs_of_clo hinst hO hD hTW classCd_link.1 hG hL.sim hL.apps (defines_srcFun R)
+  refine failsAs_of_clo hinst hO hD hL.sim hL.apps
     (defines_qryFun hEB) hl hpar (tysBeq_eq _ _ hCf) hargs hr hlen hj hB hcd hbb hb2
     (envOk_caps hcap)
     ⟨hEnv, fun z T hz => ?_⟩ ⟨_, hfT, hcode.symm⟩ hcode
@@ -1295,7 +1294,7 @@ theorem lamTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
     rfl
   have h2 : ∀ L', lamFailOkB { R with interps := is } r L' = lamFailOkB R r L' := fun L' => by
     funext e
-    simp only [lamFailOkB, sig_interps, simpBodiesRev_interps]
+    simp only [lamFailOkB, sig_interps, simpBodiesRev_interps, reflB_interps]
     rfl
   have h3 : ∀ L', liftOkB { R with interps := is } L' = liftOkB R L' := fun L' => by
     funext D S Γ l
@@ -1371,7 +1370,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
       split at hqe <;> cases hqe
       rfl
     simp only [Bool.and_eq_true, hqeq] at hf
-    refine lamCode_failsAs hO hD hTW hG hL hinst hEB hbs hEnv hV he ?_ hqe
+    refine lamCode_failsAs hO hD hTW hL hinst hEB hbs hEnv hV he ?_ hqe
     obtain ⟨_, rfl | rfl⟩ := hL.link
     · exact (congrFun (lamFailOkB_inBs R r _ _) e).trans hf.1
     · exact (congrFun (lamFailOkB_inBs R r _ _) e).trans hf.2

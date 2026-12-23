@@ -567,6 +567,80 @@ def reflB (R : Inox.Joined.InputRead) (S : LSig) (F' : Id → Option (List Id ×
   reflIn (reflFix R S F' 1000 (reflFuns R S 1000 [] (callsIn S 1000 e))) R S F'
     n Γ e e'
 
+/-! The check doesn't read the interpretations of the uninterpreted functions. -/
+
+theorem absE_congr {Q Q' : Program} (h : ∀ c, Inox.Halts.noInvB Q c = Inox.Halts.noInvB Q' c)
+    (M : Inox.Halts.Slots) : ∀ n, Inox.Halts.absE Q M n = Inox.Halts.absE Q' M n
+  | 0 => rfl
+  | n + 1 => by
+    have hc : Inox.Halts.ctorNoInvB Q = Inox.Halts.ctorNoInvB Q' := by
+      funext e; cases e <;> simp only [Inox.Halts.ctorNoInvB, h]
+    funext e
+    unfold Inox.Halts.absE
+    rw [absE_congr h M n, hc]
+
+theorem haltB_congr {Q Q' : Program} (h : ∀ c, Inox.Halts.noInvB Q c = Inox.Halts.noInvB Q' c)
+    (hE : Inox.Halts.noEqB Q = Inox.Halts.noEqB Q') : ∀ n, Inox.Halts.haltB Q n = Inox.Halts.haltB Q' n
+  | 0 => rfl
+  | n + 1 => by
+    have hc : Inox.Halts.opHaltB Q = Inox.Halts.opHaltB Q' := by
+      funext e; cases e <;> simp only [Inox.Halts.opHaltB, h, hE]
+    have ih := haltB_congr h hE n
+    funext e
+    cases e <;> simp only [Inox.Halts.haltB, ih, hc]
+
+theorem opB_interps (R : Inox.Joined.InputRead) (is : List Interpretation) :
+    opB { R with interps := is }.program = opB R.program := by
+  funext S Γ re e e'
+  have key : ∀ {Q Q' : Program}, (∀ c, Inox.Halts.noInvB Q c = Inox.Halts.noInvB Q' c) →
+      Inox.Halts.noEqB Q = Inox.Halts.noEqB Q' → ctorsNoInvB Q S = ctorsNoInvB Q' S →
+      opB Q S Γ re e e' = opB Q' S Γ re e e' := by
+    intro Q Q' h hE hC
+    unfold opB
+    simp only [absE_congr h, haltB_congr h hE, hC]
+  exact key (fun _ => rfl) rfl rfl
+
+theorem reflIn_interps (T : FunInsts) (R : Inox.Joined.InputRead) (is : List Interpretation)
+    (S : LSig) (F' : Id → Option (List Id × Expr)) : ∀ n,
+    reflIn T { R with interps := is } S F' n = reflIn T R S F' n
+  | 0 => rfl
+  | n + 1 => by
+    funext Γ e e'
+    unfold reflIn
+    rw [reflIn_interps T R is S F' n, opB_interps]
+
+theorem funReflB_interps (T : FunInsts) (R : Inox.Joined.InputRead) (is : List Interpretation)
+    (S : LSig) (F' : Id → Option (List Id × Expr)) :
+    funReflB T { R with interps := is } S F' = funReflB T R S F' := by
+  funext p
+  unfold funReflB
+  simp only [reflIn_interps]
+  rfl
+
+theorem reflFix_interps (R : Inox.Joined.InputRead) (is : List Interpretation)
+    (S : LSig) (F' : Id → Option (List Id × Expr)) : ∀ (n : Nat) (T : FunInsts),
+    reflFix { R with interps := is } S F' n T = reflFix R S F' n T
+  | 0, _ => rfl
+  | n + 1, T => by
+    unfold reflFix
+    simp only [funReflB_interps, reflFix_interps R is S F' n]
+
+theorem reflFuns_interps (R : Inox.Joined.InputRead) (is : List Interpretation) (S : LSig) :
+    ∀ (n : Nat) (T : FunInsts) (fs : List (Id × Option (List Ty))),
+    reflFuns { R with interps := is } S n T fs = reflFuns R S n T fs
+  | 0, _, _ | _ + 1, _, [] => rfl
+  | n + 1, T, (f, o) :: fs => by
+    unfold reflFuns
+    simp only [reflFuns_interps R is S n]
+    rfl
+
+theorem reflB_interps (R : Inox.Joined.InputRead) (is : List Interpretation) (S : LSig)
+    (F' : Id → Option (List Id × Expr)) :
+    reflB { R with interps := is } S F' = reflB R S F' := by
+  funext n Γ e e'
+  unfold reflB
+  rw [reflFuns_interps, reflFix_interps, reflIn_interps]
+
 theorem reflFix_ok {R : Inox.Joined.InputRead} {S : LSig} {F' : Id → Option (List Id × Expr)} :
     ∀ {n : Nat} {T : FunInsts}, ∀ p ∈ reflFix R S F' n T,
       funReflB (reflFix R S F' n T) R S F' p = true
