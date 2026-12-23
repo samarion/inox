@@ -5,6 +5,8 @@ public import Inox.Joined.QuotCall
 public import Inox.Lowered.LowersEval
 public import Inox.Props
 public import Inox.Quotient.Laws
+public import Inox.Joined.Foralls
+public import Inox.Joined.QuotLink
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -377,5 +379,55 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
     rw [Inox.FMono.feval_propForm hp] at hbody
     cases hbody
     exact ⟨hp, hb _ _ _ _ _ _ rfl _ _ _ hFS⟩
+
+/-! ## The predicates that the link lowers -/
+
+/-- The bodies of the function `f` of the input and of the function `g` of the query are
+propositions. -/
+def predFormsB (fs P : List FunDef) (f g : Id) : Bool :=
+  match lookup_fun fs f, lookup_fun P g with
+  | .Ok (.FunDef _ _ _ _ _ b), .Ok (.FunDef _ _ _ _ _ b') =>
+    Inox.FMono.propForm b && Inox.FMono.propForm b'
+  | _, _ => false
+
+/-- A predicate whose body the link lowers (`funCheck`), in an input with quotients, where it lowers
+the body as it is, and whose body and that of its lowering are propositions, is lowered to a
+predicate of the query (`PredLow`). -/
+theorem predLow_of_funCheck {Gs G : Graph} {S : LSig} {R : InputRead} {P : List FunDef}
+    {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
+    {ft : FunctionTypes} {f g : Id} {o : Option (List Ty)} {ks : List LK}
+    (h : funCheck S R P f o g ks .any = true) (hq : S.hasQuots = true)
+    (hp : predFormsB R.funs P f g = true) (hGs : Gs f = none) (hG : G g = none) :
+    PredLow Gs G R.program (.Program P cs ss is eqm ft) S f g o ks := by
+  refine ⟨?_, hGs, hG⟩
+  unfold funCheck at h
+  split at h
+  · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
+    simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq,
+      Bool.or_eq_true, hq, Bool.not_true, Bool.false_and, Bool.false_eq_true, or_false] at h
+    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := h
+    simp only [predFormsB, hb, hb', Bool.and_eq_true] at hp
+    exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, hp.1, hp.2,
+      funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
+  · cases h
+
+/-- The link that `firstOrderCheck` accepts lowers the bodies of the functions that it lowers
+(`funCheck`). -/
+theorem funCheck_of_firstOrder [ByResults] {R : InputRead} {r : TermSteps} {L : Link}
+    (hchk : firstOrderCheck R r L = true) {f g : Id} {o : Option (List Ty)} {ks : List LK} {k : LK}
+    (hf : (L.sig R).funs f o = some (g, ks, k)) :
+    funCheck (L.sig R) R (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f o g ks k =
+      true := by
+  simp only [firstOrderCheck, Bool.and_eq_true] at hchk
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlink, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
+  unfold linkCheckOn at hlink
+  simp only [Bool.and_eq_true, List.all_eq_true] at hlink
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, hfuns⟩, -⟩, -⟩, -⟩, -⟩, -⟩,
+    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -, -⟩ := hlink
+  obtain ⟨h, hn, hm⟩ := funs_name hf
+  obtain ⟨hfn, hθ⟩ := nameAt_spec hn
+  have hc := hfuns (h, g) hm
+  simp only [hfn, hθ, hf] at hc
+  exact hc
 
 end Inox.Joined
