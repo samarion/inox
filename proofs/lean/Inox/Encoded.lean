@@ -343,8 +343,8 @@ def pureKind (κ : Kind) : Ty → Kind
   | .CharType => .prim .char
   | .RealType => .prim .real
   | .StringType => .prim .string
-  | .BVType _ _ => .prim .bv
-  | .FPType _ _ => .prim .fp
+  | .BVType s w => .prim (.bv s w)
+  | .FPType e s => .prim (.fp e s)
   | .RoundingModeType => .prim .rm
   | .TupleType ts => .tuple (pureKinds κ ts)
   | .SetType t => .set (pureKind κ t)
@@ -706,7 +706,7 @@ inductive Total (S : Sig) : (Id → Option Kind) → Expr → Kind → Prop wher
   | var {Γ : Id → Option Kind} (x : Id) (k : Kind) (h : Γ x = some k) : Total S Γ (.Variable x) k
   | int {Γ : Id → Option Kind} (n : Int) : Total S Γ (.IntegerLiteral n) .int
   | bool {Γ : Id → Option Kind} (b : Bool) : Total S Γ (.BooleanLiteral b) .bool
-  | bvLit {Γ : Id → Option Kind} (sg : Bool) (w x : Int) : Total S Γ (.BVLiteral sg w x) (.prim .bv)
+  | bvLit {Γ : Id → Option Kind} (sg : Bool) (w x : Int) : Total S Γ (.BVLiteral sg w x) (.prim (.bv sg w))
   | strLit {Γ : Id → Option Kind} (cs : List Int) : Total S Γ (.StringLiteral cs) (.prim .string)
   | plus {Γ : Id → Option Kind} {a b : Expr} (ha : Total S Γ a .int) (hb : Total S Γ b .int) : Total S Γ (.Plus a b) .int
   | minus {Γ : Id → Option Kind} {a b : Expr} (ha : Total S Γ a .int) (hb : Total S Γ b .int) :
@@ -1070,13 +1070,13 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       Encodes N S Te cl Γ (.FractionLiteral n d) (.FractionLiteral n d) (.prim .real) u
   | bvLit {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (sg : Bool) (w x : Int)
       (h : 0 ≤ x ∧ x < pow2 w) :
-      Encodes N S Te cl Γ (.BVLiteral sg w x) (.BVLiteral sg w x) (.prim .bv) u
+      Encodes N S Te cl Γ (.BVLiteral sg w x) (.BVLiteral sg w x) (.prim (.bv sg w)) u
   | div {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {c : Inox.Prim.PrimC}
       (ha : Encodes N S Te cl Γ a a' (.prim c) u) (hb : Encodes N S Te cl Γ b b' (.prim c) u) :
       Encodes N S Te cl Γ (.Division a b) (.Division a' b') (.prim c) u
-  | toSigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
-      (ha : Encodes N S Te cl Γ a a' (.prim .bv) u) :
-      Encodes N S Te cl Γ (.BVUnsignedToSigned a) (.BVUnsignedToSigned a') (.prim .bv) u
+  | toSigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {w : Int}
+      (ha : Encodes N S Te cl Γ a a' (.prim (.bv false w)) u) :
+      Encodes N S Te cl Γ (.BVUnsignedToSigned a) (.BVUnsignedToSigned a') (.prim (.bv true w)) u
   | strLit {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (cs : List Int)
       (h : valid_chars cs = true) :
       Encodes N S Te cl Γ (.StringLiteral cs) (.StringLiteral cs) (.prim .string) u
@@ -1090,9 +1090,9 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (ha : Encodes N S Te cl Γ a a' (.prim .string) u) (hb : Encodes N S Te cl Γ b b' .int u)
       (hc : Encodes N S Te cl Γ c c' .int u) :
       Encodes N S Te cl Γ (.SubString a b c) (.SubString a' b' c') (.prim .string) u
-  | toUnsigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
-      (ha : Encodes N S Te cl Γ a a' (.prim .bv) u) :
-      Encodes N S Te cl Γ (.BVSignedToUnsigned a) (.BVSignedToUnsigned a') (.prim .bv) u
+  | toUnsigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {w : Int}
+      (ha : Encodes N S Te cl Γ a a' (.prim (.bv true w)) u) :
+      Encodes N S Te cl Γ (.BVSignedToUnsigned a) (.BVSignedToUnsigned a') (.prim (.bv false w)) u
   /-- The operators on primitive values, which the encoders keep: their operands are encoded at
   their kinds. -/
   | primOp {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {e e' : Expr} {es es' : List Expr}
@@ -2507,7 +2507,10 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
     cases hp <;> (rw [hO.has_type] at h <;> try (first | ewf)) <;>
       (cases v <;> simp at h) <;> refine .prim _ _ ?_ <;>
       simp only [Prim.PrimC.has, decide_eq_true_eq] <;>
-      first | exact h | (obtain ⟨⟨rfl, rfl⟩, h⟩ := h; first | exact h | exact fun _ _ => ⟨h.1, h.2.symm⟩)
+      first
+      | exact h
+      | (obtain ⟨⟨rfl, rfl⟩, h⟩ := h; exact ⟨rfl, rfl, h⟩)
+      | (obtain ⟨⟨rfl, rfl⟩, h⟩ := h; exact ⟨rfl, rfl, fun _ _ => ⟨h.1, h.2.symm⟩⟩)
   | @tparam a h =>
     intro hC hty
     cases n with
@@ -4918,7 +4921,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
               .bag i _ _ N.node _ trivial (enc_single_zero (hB.key i) hr _ _ _)
                 (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
                 (.node 0 .leaf (.elem _ _ (Int.le_refl 0))), fun f hf => ?_⟩
-            simp only [fevalA, feval_boolA, Bool.false_eq_true, dite_true, dite_false, feval_listA, e2 f (by omega), e3 f (by omega),
+            simp only [fevalA, feval_boolA, Bool.false_eq_true, dite_false, feval_listA, e2 f (by omega), e3 f (by omega),
               arith_lt, hpos, decide_false,
               construct_leaf hB.names hB.sort (show 0 < f by omega),
               construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [_] ve' (Int.le_refl 0),

@@ -202,8 +202,8 @@ def pkind (C : Coverage) (xs : List Id) : Ty → Option Kind
   | .CharType => some (.prim .char)
   | .RealType => some (.prim .real)
   | .StringType => some (.prim .string)
-  | .BVType _ _ => some (.prim .bv)
-  | .FPType _ _ => some (.prim .fp)
+  | .BVType s w => some (.prim (.bv s w))
+  | .FPType e s => some (.prim (.fp e s))
   | .RoundingModeType => some (.prim .rm)
   | .TypeParameter a => match idx xs a with
     | some i => if (indexOf C (.TypeParameter a)).isNone then some (.param i) else none
@@ -885,8 +885,7 @@ end
 /-! ## The arguments of compared functions -/
 
 mutual
-/-- The type whose values are of the kind `k`, erased, if there is only one: the kinds of bit vectors and
-of floating-point numbers don't give their widths. -/
+/-- The type whose values are of the kind `k`, erased, if there is only one. -/
 def tyOfKind (C : Coverage) : Kind → Option Ty
   | .int => some .IntegerType
   | .bool => some .BooleanType
@@ -895,6 +894,8 @@ def tyOfKind (C : Coverage) : Kind → Option Ty
   | .prim .real => some .RealType
   | .prim .string => some .StringType
   | .prim .rm => some .RoundingModeType
+  | .prim (.bv s w) => some (.BVType s w)
+  | .prim (.fp e s) => some (.FPType e s)
   | .other a => some (.TypeParameter a)
   | .elem i => match elemTy C.elems i with
     | .TypeParameter a => some (.TypeParameter a)
@@ -1286,9 +1287,10 @@ mutual
 theorem erase_of_kind (hel : elemsOk C.plain = true) : ∀ (t u : Ty), paramTyOk C.sig t = true →
     tyOfKind C (kindOf (K_of C) t) = some u → erase t = u
   | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .CharType, _, _, h
-  | .RealType, _, _, h | .StringType, _, _, h | .RoundingModeType, _, _, h => by
+  | .RealType, _, _, h | .StringType, _, _, h | .RoundingModeType, _, _, h
+  | .BVType _ _, _, _, h | .FPType _ _, _, _, h => by
     simp only [Encoded.kindOf, tyOfKind, Option.some.injEq] at h; simp only [erase, h]
-  | .BVType _ _, _, _, h | .FPType _ _, _, _, h | .PropType, _, _, h => by
+  | .PropType, _, _, h => by
     simp [Encoded.kindOf, tyOfKind] at h
   | .TypeParameter a, u, _, h => by
     simpa only [Encoded.kindOf, K_of, K0, erase, tyOfKind, Option.some.injEq] using h

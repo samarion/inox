@@ -161,8 +161,8 @@ partial def Kinds.of (E : Kinds) (C : Scope) (T : Ty) : Option Kind :=
     | .CharType => some (.prim .char)
     | .RealType => some (.prim .real)
     | .StringType => some (.prim .string)
-    | .BVType _ _ => some (.prim .bv)
-    | .FPType _ _ => some (.prim .fp)
+    | .BVType s w => some (.prim (.bv s w))
+    | .FPType e s => some (.prim (.fp e s))
     | .RoundingModeType => some (.prim .rm)
     | .PropType => some .prop
 
@@ -191,12 +191,15 @@ partial def kindOf (E : Kinds) (S : CSig) (C : Scope) (Γ : List (Id × Kind)) :
   | .UnitLiteral => .prim .unit
   | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
   | .RoundTowardNegative | .RoundTowardZero => .prim .rm
-  | .BVLiteral _ _ _ | .BVUnsignedToSigned _ | .BVSignedToUnsigned _ | .BVNot _ | .BVAnd _ _
-  | .BVOr _ _ | .BVXor _ _ | .BVShiftLeft _ _ | .BVAShiftRight _ _ | .BVLShiftRight _ _
-  | .BVNarrowingCast _ _ | .BVWideningCast _ _ | .IntToBV _ _ _ | .FPToBV _ _ _ _ => .prim .bv
-  | .FPLiteral _ _ _ | .FPAdd _ _ _ | .FPSub _ _ _ | .FPMul _ _ _ | .FPDiv _ _ _
-  | .FPFMA _ _ _ _ | .FPUMinus _ | .FPAbs _ | .FPMax _ _ | .FPMin _ _ | .FPRound _ _ | .Sqrt _ _
-  | .FPCast _ _ _ _ | .FPFromBinary _ _ _ => .prim .fp
+  | .BVLiteral sg w _ | .IntToBV w sg _ | .FPToBV w sg _ _ => .prim (.bv sg w)
+  | .BVUnsignedToSigned a => .prim (.bv true (bvWidth (kindOf E S C Γ a)))
+  | .BVSignedToUnsigned a => .prim (.bv false (bvWidth (kindOf E S C Γ a)))
+  | .BVNarrowingCast a w | .BVWideningCast a w => .prim (.bv (bvSign (kindOf E S C Γ a)) w)
+  | .BVNot a | .BVAnd a _ | .BVOr a _ | .BVXor a _ | .BVShiftLeft a _ | .BVAShiftRight a _
+  | .BVLShiftRight a _ => kindOf E S C Γ a
+  | .FPLiteral e s _ | .FPCast e s _ _ | .FPFromBinary e s _ => .prim (.fp e s)
+  | .FPAdd _ a _ | .FPSub _ a _ | .FPMul _ a _ | .FPDiv _ a _ | .FPFMA _ a _ _ | .FPUMinus a
+  | .FPAbs a | .FPMax a _ | .FPMin a _ | .FPRound _ a | .Sqrt _ a => kindOf E S C Γ a
   | .StringLength _ | .BVToInt _ => .int
   | .Division a _ | .Plus a _ | .Minus a _ | .Times a _ | .Remainder a _ | .Modulo a _
   | .UMinus a => kindOf E S C Γ a

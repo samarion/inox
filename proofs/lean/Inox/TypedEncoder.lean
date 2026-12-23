@@ -54,8 +54,8 @@ def kindOf (K : EncCfg) : Ty → Kind
   | .CharType => .prim .char
   | .RealType => .prim .real
   | .StringType => .prim .string
-  | .BVType _ _ => .prim .bv
-  | .FPType _ _ => .prim .fp
+  | .BVType s w => .prim (.bv s w)
+  | .FPType e s => .prim (.fp e s)
   | .RoundingModeType => .prim .rm
   | .TypeParameter a => K.tparam a
   | .TupleType ts => .tuple (kindsOf K ts)
@@ -972,13 +972,13 @@ structure Missing : Prop where
     Encodes N S Te true Γ (f r a) (f r' a') k false
   fpCast : ∀ (ex m : Int) {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
     Encodes N S Te true Γ r r' (.prim .rm) false → Encodes N S Te true Γ a a' k false →
-    Encodes N S Te true Γ (.FPCast ex m r a) (.FPCast ex m r' a') (.prim .fp) false
+    Encodes N S Te true Γ (.FPCast ex m r a) (.FPCast ex m r' a') (.prim (.fp ex m)) false
   fpFromBinary : ∀ (ex m : Int) {Γ : Id → Option Kind} {a a' : Expr} {k : Kind}, IsScalarK k →
     Encodes N S Te true Γ a a' k false →
-    Encodes N S Te true Γ (.FPFromBinary ex m a) (.FPFromBinary ex m a') (.prim .fp) false
+    Encodes N S Te true Γ (.FPFromBinary ex m a) (.FPFromBinary ex m a') (.prim (.fp ex m)) false
   fpToBV : ∀ (w : Int) (sg : Bool) {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
     Encodes N S Te true Γ r r' (.prim .rm) false → Encodes N S Te true Γ a a' k false →
-    Encodes N S Te true Γ (.FPToBV w sg r a) (.FPToBV w sg r' a') (.prim .bv) false
+    Encodes N S Te true Γ (.FPToBV w sg r a) (.FPToBV w sg r' a') (.prim (.bv sg w)) false
   fpToReal : ∀ {Γ : Id → Option Kind} {a a' : Expr} {k : Kind}, IsScalarK k →
     Encodes N S Te true Γ a a' k false →
     Encodes N S Te true Γ (.FPToReal a) (.FPToReal a') (.prim .real) false
@@ -1016,15 +1016,15 @@ theorem Missing.holds : Missing N S Te where
   fpCast := by
     intro ex m Γ r r' a a' k hk hr ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
-    exact .prim2 (pa := .prim .rm) (pb := pk) (k := .prim .fp) (by constructor) hr ha
+    exact .prim2 (pa := .prim .rm) (pb := pk) (k := .prim (.fp ex m)) (by constructor) hr ha
   fpFromBinary := by
     intro ex m Γ a a' k hk ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
-    exact .prim1 (pa := pk) (k := .prim .fp) (by constructor) ha
+    exact .prim1 (pa := pk) (k := .prim (.fp ex m)) (by constructor) ha
   fpToBV := by
     intro w sg Γ r r' a a' k hk hr ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
-    exact .prim2 (pa := .prim .rm) (pb := pk) (k := .prim .bv) (by constructor) hr ha
+    exact .prim2 (pa := .prim .rm) (pb := pk) (k := .prim (.bv sg w)) (by constructor) hr ha
   fpToReal := by
     intro Γ a a' k hk ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
