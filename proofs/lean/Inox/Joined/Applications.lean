@@ -11214,7 +11214,7 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
       cases h
       have hfn := fnOnto_link (L := L) (cd := cd) hO hTW
-      exact guardUp_fn hO hTW hTQ hD hF hPD hfn
+      exact guardUp_fn hO hTW hTQ hD hF hPD (fun _ => trivial) hfn
         (dataOnto_kf hO hTQ codesT_plain (fun _ => trivial) hC.ctorInj hrmF hfn (fnK_spec (gk_spec hk).2.2.1).1 hU)
         (fun _ _ h => (ontoKf_spec h).2.1) hC.ctorInj
         (fun F g ps b e h ht => cgFn_code hO hTW h (by rwa [erase_erase])) hsd hk hok

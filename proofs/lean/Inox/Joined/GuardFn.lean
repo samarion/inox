@@ -55,7 +55,7 @@ of the type of the parameter, and that its codes are those of the dispatchers. -
 theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
     (hTP : O.TypingWF P) {D : List Data} (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {Cd : Vals} {cd : Ty → Value → Int} {dk : Id → List Ty → Bool} {ns : List Id}
-    (hfn : FnOnto (L.sig R).cmap (codesT O R.program cd) Cd (linkCT O cd R L) (L.cgFn R) (L.ontoFn R))
+    (hdat : ∀ v, Cd.data v) (hfn : FnOnto (L.sig R).cmap (codesT O R.program cd) Cd (linkCT O cd R L) (L.cgFn R) (L.ontoFn R))
     (hU : ∀ n, DataOnto O P (L.sig R).cmap (codesT O R.program cd) Cd (linkCT O cd R L) L.τ L.τs L.kfdom L.nmE
       (L.sig R).eqSorts dk L.μ n) (hdk : ∀ s Us, dk s Us = true → L.kfdom s Us = true)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
@@ -94,7 +94,7 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
       (fun c s tps ks hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs)) hkA hm
       (Nat.lt_succ_self _) hwt hvk hc
   refine ⟨v, hTW.not_false (q := .has_type R.program E0 v T) ?_,
-    fnK_has hfk hCd (ofTy_of_tcv htc) htc, hvw⟩
+    fnK_has hfk hCd (fun _ _ _ _ _ _ => hdat _) (ofTy_of_tcv htc) htc, hvw⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0
