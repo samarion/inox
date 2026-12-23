@@ -317,7 +317,7 @@ partial def annotate (N : Names) (tin tout : Table) (i e : Sexp) : Sexp :=
       | _ => i
     | _ => i
   | .expr [.atom "bag.multiplicity", x, b] => match e with
-    | .expr [_, b', x'] => .expr [.atom "bag.multiplicity", go x x', go b b']
+    | .expr [_, x', b'] => .expr [.atom "bag.multiplicity", go x x', go b b']
     | _ => i
   | .expr [.atom op, a, b] =>
     if ["bag.union", "bag.difference", "bag.intersection"].contains op then

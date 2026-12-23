@@ -5057,8 +5057,8 @@ def missingBagDefinitions (sdefs : List Sexp) : List Sexp × List Sexp :=
               ((as sameOn!bag (T)) ((as right (Tree T)) keys!bag) c1!bag c2!bag))
             (ite ((as (_ is Elem) (Tree T)) keys!bag)
               (=
-                ((as get (T)) c1!bag ((as key (Tree T)) keys!bag))
-                ((as get (T)) c2!bag ((as key (Tree T)) keys!bag)))
+                ((as get (T)) ((as key (Tree T)) keys!bag) c1!bag)
+                ((as get (T)) ((as key (Tree T)) keys!bag) c2!bag))
               true)))))
         (define-fun (par (T) (equals!bag ((b1!bag (Tree T)) (b2!bag (Tree T))) Bool
           (and
