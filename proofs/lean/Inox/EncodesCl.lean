@@ -149,6 +149,137 @@ theorem Encodes.to_false {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
        exact Encodes.forallUnused (cl := false) hub (fun h => hcb (.inr (h.resolve_left (by simp)))) hps
          hkb hb)
 
+theorem truthKind_unflat {k : Kind} {a : Expr} {u cl : Bool} (h : TruthKind k a u cl) :
+    TruthKind k a false cl := by
+  rcases h with h | h | ⟨h1, _, h3⟩
+  · exact .inl h
+  · exact .inr (.inl h)
+  · exact .inr (.inr ⟨h1, rfl, h3⟩)
+
+theorem invCall_unflat {cl u : Bool} {g : Id} {tps : List Ty} {k : Kind}
+    (h : InvCall S Te cl u g tps k) : InvCall S Te cl false g tps k := by
+  obtain ⟨kb, hkb, h | ⟨h1, _, h3⟩⟩ := h
+  · obtain ⟨is, h1, h2, _, h4⟩ := h
+    exact ⟨kb, hkb, .inl ⟨is, h1, h2, fun h => (by cases h), h4⟩⟩
+  · exact ⟨kb, hkb, .inr ⟨h1, rfl, h3⟩⟩
+
+/-- The steps that close the hypotheses of a rule of `Encodes` at `u = false`, from those at `u`. -/
+local macro "u_close" : tactic => `(tactic| first
+  | assumption
+  | contradiction
+  | (intro h0; cases h0; done)
+  | (exact truthKind_unflat ‹_›)
+  | (intro g hg; exact invCall_unflat (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg))
+  | (intro h0; apply_assumption; exact h0.imp id (fun h => by cases h))
+  | (intro h0; apply_assumption; exact h0.imp id (fun h => by cases h)))
+
+set_option linter.unusedTactic false in
+set_option maxHeartbeats 4000000 in
+/-- A flat encoding is an encoding. -/
+theorem Encodes.unflat {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
+    (h : Encodes N S Te cl Γ e e' k u) : Encodes N S Te cl Γ e e' k false := by
+  induction h
+  case adt =>
+    exact Encodes.adt _ _ ‹_› ‹_› ‹_›
+      (fun g hg => invCall_unflat (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg)) ‹_›
+  case adtApp =>
+    exact Encodes.adtApp _ _ ‹_› ‹_› ‹_› ‹_›
+      (fun g hg => invCall_unflat (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg))
+  case lambda =>
+    rename_i hub hcb _ _ _ _ _ _ _ hΓ hfree hfree' hp hb hps hnb hty _
+    exact Encodes.lambda (fun h => hub (h.imp id (fun h => by cases h))) hcb _ hΓ hfree hfree'
+      hp hb hps hnb hty
+  case forall_ =>
+    rename_i hub hcb _ _ _ _ _ _ _ h2 hk hkb hb _
+    exact Encodes.forall_ (fun h => by cases h) hcb (fun h => h2 (h.imp (fun h => by cases h) id)) hk hkb hb
+  case forallUnused =>
+    rename_i hub hcb _ _ _ _ hps hkb hb _
+    exact Encodes.forallUnused (fun h => by cases h) hcb hps hkb hb
+  all_goals first
+    | (apply Encodes.var <;> u_close)
+    | (apply Encodes.int <;> u_close)
+    | (apply Encodes.bool <;> u_close)
+    | (apply Encodes.plus <;> u_close)
+    | (apply Encodes.minus <;> u_close)
+    | (apply Encodes.lt <;> u_close)
+    | (apply Encodes.gt <;> u_close)
+    | (apply Encodes.le <;> u_close)
+    | (apply Encodes.ge <;> u_close)
+    | (apply Encodes.times <;> u_close)
+    | (apply Encodes.idiv <;> u_close)
+    | (apply Encodes.irem <;> u_close)
+    | (apply Encodes.imod <;> u_close)
+    | (apply Encodes.uminus <;> u_close)
+    | (apply Encodes.eq <;> u_close)
+    | (apply Encodes.not <;> u_close)
+    | (apply Encodes.andNil <;> u_close)
+    | (apply Encodes.andCons <;> u_close)
+    | (apply Encodes.orNil <;> u_close)
+    | (apply Encodes.orCons <;> u_close)
+    | (apply Encodes.implies <;> u_close)
+    | (apply Encodes.ite <;> u_close)
+    | (apply Encodes.let_ <;> u_close)
+    | (apply Encodes.assume <;> u_close)
+    | (apply Encodes.empty <;> u_close)
+    | (apply Encodes.single <;> u_close)
+    | (apply Encodes.singleZero <;> u_close)
+    | (apply Encodes.singleIf <;> u_close)
+    | (apply Encodes.singleLet <;> u_close)
+    | (apply Encodes.snoc <;> u_close)
+    | (apply Encodes.add <;> u_close)
+    | (apply Encodes.union <;> u_close)
+    | (apply Encodes.difference <;> u_close)
+    | (apply Encodes.intersection <;> u_close)
+    | (apply Encodes.mult <;> u_close)
+    | (apply Encodes.tupleNil <;> u_close)
+    | (apply Encodes.tupleCons <;> u_close)
+    | (apply Encodes.tupleSelect <;> u_close)
+    | (apply Encodes.sel <;> u_close)
+    | (apply Encodes.isCtor <;> u_close)
+    | (apply Encodes.selApp <;> u_close)
+    | (apply Encodes.isCtorApp <;> u_close)
+    | (apply Encodes.callPoly <;> u_close)
+    | (apply Encodes.callAt <;> u_close)
+    | (apply Encodes.mapMerge <;> u_close)
+    | (apply Encodes.mapMergeOp <;> u_close)
+    | (apply Encodes.app <;> u_close)
+    | (apply Encodes.propNot <;> u_close)
+    | (apply Encodes.propImplies <;> u_close)
+    | (apply Encodes.propEquals <;> u_close)
+    | (apply Encodes.propIf <;> u_close)
+    | (apply Encodes.propAndNil <;> u_close)
+    | (apply Encodes.propAndCons <;> u_close)
+    | (apply Encodes.propOrNil <;> u_close)
+    | (apply Encodes.propOrCons <;> u_close)
+    | (apply Encodes.propAssume <;> u_close)
+    | (apply Encodes.uninterp <;> u_close)
+    | (apply Encodes.error <;> u_close)
+    | (apply Encodes.frac <;> u_close)
+    | (apply Encodes.bvLit <;> u_close)
+    | (apply Encodes.div <;> u_close)
+    | (apply Encodes.toSigned <;> u_close)
+    | (apply Encodes.strLit <;> u_close)
+    | (apply Encodes.strConcat <;> u_close)
+    | (apply Encodes.strLen <;> u_close)
+    | (apply Encodes.substr <;> u_close)
+    | (apply Encodes.toUnsigned <;> u_close)
+    | (apply Encodes.primOp <;> u_close)
+    | (apply Encodes.mapEmpty <;> u_close)
+    | (apply Encodes.mapLit <;> u_close)
+    | (apply Encodes.mapApply <;> u_close)
+    | (apply Encodes.mapUpdated <;> u_close)
+    | (apply Encodes.setEmpty <;> u_close)
+    | (apply Encodes.setLit <;> u_close)
+    | (apply Encodes.setAdd <;> u_close)
+    | (apply Encodes.member <;> u_close)
+    | (apply Encodes.subset <;> u_close)
+    | (apply Encodes.setUnion <;> u_close)
+    | (apply Encodes.setInter <;> u_close)
+    | (apply Encodes.setDiff <;> u_close)
+    | (apply Encodes.extEquals <;> u_close)
+    | (apply Encodes.extMember <;> u_close)
+    | (apply Encodes.extSubset <;> u_close)
+
 /-- An encoding at `cl` is one at any `cl'` that is true only where `cl` is. -/
 theorem Encodes.mono_cl {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
     (h : Encodes N S Te cl Γ e e' k u) {cl' : Bool} (hc : cl' = true → cl = true) :

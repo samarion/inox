@@ -154,8 +154,8 @@ noncomputable def sigOf (C : Coverage) : Sig :=
   { S with
     elemKind := fun i => if i < top C then S.elemKind i else kindOf (K_of C) (elemsAt C i)
     quant := fun i => if i < top C then S.quant i else isTParam C (elemsAt C i)
-    funsAt := fun f tps => (S.funsAt f []).or (S.funsAt f tps)
-    totalAt := fun f tps => S.totalAt f [] || S.totalAt f tps }
+    funsAt := fun f tps => (S.funs f []).or (S.funsAt f tps)
+    totalAt := fun f tps => S.total f [] || S.totalAt f tps }
 
 /-- The types of the elements of `sigOf`. -/
 noncomputable def teOf (C : Coverage) (i : Nat) (T : Ty) : Prop := elemsAt C i = T
@@ -743,16 +743,16 @@ def ctorFits (C : Coverage) : Constructor → Bool
 /-- The invariant `e.2` of a sort `e.1` is of a sort without type parameters, and a function of
 the signature without type parameters, from the values of the sort to a truth. -/
 def invIn (C : Coverage) (e : Id × Id) : Bool :=
-  !genOf C e.1 && C.sig.sig.totalAt e.2 [] &&
-  match C.sig.sig.funsAt e.2 [] with
+  !genOf C e.1 && C.sig.sig.total e.2 [] &&
+  match C.sig.sig.funs e.2 [] with
   | some ([k], kb) => kindEq k (.adt e.1) && truthOf kb
   | _ => false
 
 /-- A function of the program has no type parameters, and is in the signature with the kinds of
 the types of its parameters and of its result. -/
 def funFits (C : Coverage) : FunDef → Bool
-  | .FunDef g tparams _ pts r _ => tparams.isEmpty && C.sig.sig.totalAt g [] &&
-    match C.sig.sig.funsAt g [], pkinds C [] pts, pkind C [] r with
+  | .FunDef g tparams _ pts r _ => tparams.isEmpty && C.sig.sig.total g [] &&
+    match C.sig.sig.funs g [], pkinds C [] pts, pkind C [] r with
     | some (ks, k), some ks', some k' => kindsEq ks ks' && kindEq k k'
     | _, _, _ => false
 
