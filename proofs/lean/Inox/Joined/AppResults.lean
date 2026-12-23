@@ -2014,9 +2014,11 @@ theorem depTys_ok (hTW : O.TypingWF R.program) {env : Env} {M : SmtModel}
   cases he
   obtain ⟨⟨E, hE, -, -, hDG⟩, -⟩ := hV
   obtain ⟨bs, hb, hl⟩ := ctxOver_ok hTW (varsHold_of hE hvars) hctx
+  obtain ⟨W, hDG⟩ := hDG
   refine ⟨bs, _, hb, (hDG g g0 k T δ (by simpa using h0) hf).trans (congrArg some typingGB_open.symm),
     fun v => has_type_agree hTW fun z hz => ?_⟩
-  rw [hl z hz, lookup_depEnv fun d hd => ?_]
+  obtain ⟨w, hw⟩ := ctxOver_val (varsHold_of hE hvars) hctx z hz
+  rw [hl z hz, lookup_depEnv fun d hd => ?_, hw, lookup_app_ok hw]
   simpa using List.all_eq_true.mp (List.all_eq_true.mp hδ z hz) d hd
 
 /-- The typings of `knownRefs` hold. -/
