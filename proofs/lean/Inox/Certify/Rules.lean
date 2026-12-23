@@ -1541,8 +1541,10 @@ theorems have of the evaluation, and a model of the query that agrees with it: `
 that there is none. -/
 theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     {r : TermSteps} (hsrc : sourceCheck r = true) {R : InputRead} (L : Link)
-    (hplain : plainCheck r = true) [Inox.Bridge.FunTyping]
+    {ok : List Param → Bool} (hplain : predsCheck ok r = true) [Inox.Bridge.FunTyping]
     {G : Graph} [G.Reads] {vs' : List Value}
+    (hQA : SigOk (dataOf r) (sigsR r) →
+      QuantsAgree G O (linkProgram R r L) (dataOf r) (sigsR r) ok)
     (hG : ∀ e ∈ r.equations, AnswerOk G O (linkProgram R r L) (dataOf r) e)
     (hU : FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r))
     (hGd : ∀ env, GuardsOk G O (linkProgram R r L) (dataOf r) (sigsR r) env r.guards)
@@ -1591,17 +1593,9 @@ theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
   have hE : ∀ e ∈ funEqs r, ∃ s ∈ sigsR r, EqFor G O (linkProgram R r L) (dataOf r) (sigsR r) s e :=
     fun e he => ⟨sigOf e, (hEB e he).1, (hEB e he).prop, Inox.Bridge.refsOf e, Inox.Bridge.bodyOf e, (hEB e he).2.1,
       (hEB e he).2.2.1, (hEB e he).2.2.2.1, (hEB e he).2.2.2.2.1⟩
-  have hplS : (∃ s ∈ sigsR r, s.prop = true) → ProgPlain (dataOf r) (linkProgram R r L) := by
-    rintro ⟨s, hs, hp⟩
-    exfalso
-    rcases List.mem_append.mp hs with hs | hs
-    · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
-      simp only [plainCheck, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hplain
-      have := hplain.1.1 e he
-      rw [hp] at this
-      cases this
-    · rw [freeSigs_prop r s hs] at hp
-      cases hp
+  have hPQ := predQuants_of_check (L.refinements R) hD hF
+    (extra := freeDefs (freeSigs r) (freeBodies R r L)) (fe := .NoFunctionEquality)
+    hS' hE' hG (freeSigs_prop r) (by simp only [predsCheck, Bool.and_eq_true] at hplain; exact hplain.1.1)
   obtain ⟨hvs, bs, hbs, hsol'⟩ := hS
   have hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (Env.Env [] bs) := by
@@ -1609,8 +1603,7 @@ theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     obtain ⟨u, hu, huT⟩ := bind_lookup _ vs' bs hbs hvs x T hx
     rw [lookup_var_det hw' hu]; exact huT
   have hqP_all : ∀ q ∈ queryOf r.tuples (appIds r) r.query, q ∈ plainQuery r := fun q hq => by
-    simp only [plainCheck, Bool.and_eq_true, List.all_eq_true] at hplain
-    exact List.mem_filter.mpr ⟨hq, hplain.1.2 q hq⟩
+    exact List.mem_filter.mpr ⟨hq, queryQ_of_predsCheck hplain q hq⟩
   have hqhP : ∀ q ∈ plainQuery r, ∃ n, QH G O (linkProgram R r L) (dataOf r) (sigsR r) n
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) q := by
     intro q hq
@@ -1678,12 +1671,13 @@ theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
   have hw := wf_star (defs (dataOf r) (sigsR r))
     (interpP G O (linkProgram R r L) (dataOf r) (sigsR r)) M0 cd hM0 hN rfl
   have hcalls := fun m => callsOk_starP hO hty hS_sig hP cd hM0 hN rfl m
-  have hpcalls := fun m => pcalls_starP hO hty hS_sig hP hPB hplS cd hM0 hN rfl m
+  have hpcalls := fun m => pcallsOk_star_of hO hty hS_sig hP (hQA hS_sig) hPB hPQ cd hM0 hN rfl m
   have hvars := varsOk_starP (G := G) (O := O) (P := linkProgram R r L) hΓ M0 cd hbs []
   exact k hbs hS_sig hP hEnv hbase hE hEB
     ⟨envBd_of_bind hbs, allBodies_ok hO hS_sig.data hP.data (hGd (Env.Env [] bs)) hsolP⟩ hsolP
     M ⟨hcalls, hvars, hpcalls⟩
-    ⟨hw, base_true_of_solutionQR hO hty hsrc hplain hG hU hvs hbs hsolQR hw ⟨hcalls, hvars⟩⟩
+    ⟨hw, base_true_of_plainBase hO hty hsrc (plainBase_of_predsCheck hplain) hG hU hvs hbs hsolQR hw
+      ⟨hcalls, hvars⟩⟩
 
 /-- The quantifiers of the counterexamples that the query assumes (`cxAllsCheck`) hold in the
 intended models, so that the counterexamples are ones. -/
@@ -1719,7 +1713,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : LogosTyping)
     {r : TermSteps} (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link) (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms R r)
-    (hplain : plainCheck r = true)
+    (hplain : predsCheck (linkQuants R r L) r = true)
     (hsk : ((r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true) ∨
       Inox.Justified.cxVacCheck r = true) ∨ cxAllsCheck r = true)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
@@ -1787,8 +1781,8 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     input_link_model_base_free hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hWI hsol
   have : G.Unfolds := by rw [hGL]; infer_instance
   have : G.Reads := by rw [hGL]; infer_instance
-  refine with_solutionQ_model hO hty hsrc L hplain (fun e he => .inl (hG e he)) hU
-    (fun env => guardsOk_mono (hGd env) hgL) hS
+  refine with_solutionQ_model hO hty hsrc L hplain (fun hS => quantsAgree_link hO hTW hS)
+    (fun e he => .inl (hG e he)) hU (fun env => guardsOk_mono (hGd env) hgL) hS
     fun {bs} hbs hS_sig hP hEnv hbase hE hEB halls hsolP M hA hsat => ?_
   have hcx : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
@@ -1818,7 +1812,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : LogosTyping)
     {r : TermSteps} (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link) (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms R r)
-    (hplain : plainCheck r = true)
+    (hplain : predsCheck (linkQuants R r L) r = true)
     (hin : Inox.Rules.intendedCheck r = true)
     (hsk : ((r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true) ∨
       Inox.Justified.cxVacCheck r = true) ∨ cxAllsCheck r = true)
@@ -2303,7 +2297,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
     (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {R : InputRead} (L : Link)
-    (hplain : plainCheck r = true) (hrules : rulesCheck R r L = true)
+    (hplain : predsCheck (linkQuants R r L) r = true) (hrules : rulesCheck R r L = true)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     [PerLink O R L]
@@ -2563,7 +2557,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
     (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {R : InputRead} (L : Link)
-    (hplain : plainCheck r = true) (hrules : rulesCheck R r L = true)
+    (hplain : predsCheck (linkQuants R r L) r = true) (hrules : rulesCheck R r L = true)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hTQ : O.TypingWF (linkProgram R r L))
     (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms R r)
@@ -2584,8 +2578,10 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck typedCheckW
     simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps]
-  exact no_input_solution_rules_at sound hO hEC hRsp hty hAccept hassums htrust hsrc L hplain
-    (by rw [rulesCheck_interps]; exact hrules) (by rw [e2]; exact hlink)
+  have e5 : linkQuants { R with interps := is } r L = linkQuants R r L := by
+    unfold linkQuants; rw [refs_interps]
+  exact no_input_solution_rules_at sound hO hEC hRsp hty hAccept hassums htrust hsrc L
+    (by rw [e5]; exact hplain) (by rw [rulesCheck_interps]; exact hrules) (by rw [e2]; exact hlink)
     (by rw [e4]; exact htyped) (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) rfl
     hit hTW (by rw [lp_interps]; exact hTQ) hgL
 

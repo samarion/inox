@@ -280,7 +280,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
     (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {R : InputRead} (L : Link)
-    (hplain : plainCheck r = true) {X0 : OfCalls SmtTerm}
+    (hplain : predsCheck (linkQuants R r L) r = true) {X0 : OfCalls SmtTerm}
     {V : OfCalls (SmtTerm × SmtTerm)}
     (hrules : queryRulesCheck R r L X0 V = true)
     [Inox.Bridge.FunTyping] (hTQ : O.TypingWF (linkProgram R r L)) {G : Graph} [G.Reads] {vs' : List Value}
@@ -310,7 +310,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
     have h := hin
     simp only [Inox.Rules.intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at h
     exact h.1
-  refine with_solutionQ_model hO hty hsrc L hplain hG hU
+  refine with_solutionQ_model hO hty hsrc L hplain (fun hS => quantsAgree_link hO hTQ hS) hG hU
     (fun env s _ h => by simp [hgs] at h) hS
     fun {bs} hbs hS_sig hP hEnv hbase hE hEB halls hqs M hA hsat => ?_
   have htot := fun x A hx => Inox.Bridge.bind_lookup_val _ _ _ hbs x A hx
