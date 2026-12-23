@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.FreeCalls
 import Inox.Joined.Structural
+import Inox.Joined.BodyRuns
 import Inox.Rules.StepCalls
 import Inox.Reached.CondAlls
 
@@ -166,8 +167,15 @@ def callDefs (r : TermSteps) (fs : List (Sig × Expr)) : List FnDef :=
     | some k => if tyBeq k.ty s.ret then some ⟨s, (splitRefs b).1, (splitRefs b).2⟩ else none
     | none => none
 
+/-- The functions that `callDefs` gives, called at constructions of datatype values: whether `builtRuns`
+follows the call `c`. -/
+def defCallIn (ds : List FnDef) (D : List Data) (c : SmtTerm) : Bool :=
+  ds.any fun e => decide (smtHead c = .UConst (nm e.sig.name) (e.sig.toDef D).ty) &&
+    decide ((smtArgs c).length = e.sig.params.length)
+
 /-- The calls that have values where their guards hold, other than those of `J`: `totalApps` adds
-applications of function values only under total functions. -/
+applications of function values only under total functions, and those that the calls at constructions
+of datatype values go through are followed to the end (`builtRuns`). -/
 def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
     List (SmtTerm × SmtTerm) :=
   let C := totalCands R r L
@@ -176,9 +184,10 @@ def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (Smt
   let es := funEqs r
   let fs := freeFns R r L
   let ds := callDefs r fs
-  totalIter R r L fs (structFns D S ds (ds.length + 1) []) (C.filter (appCallIn R L D S)) (C.filter fun c => (defEqIn es D c).isSome)
-    (C.filter fun c => (freeOf fs D c).isSome) J 3
+  let K := totalIter R r L fs (structFns D S ds (ds.length + 1) []) (C.filter (appCallIn R L D S))
+    (C.filter fun c => (defEqIn es D c).isSome) (C.filter fun c => (freeOf fs D c).isSome) J 3
     (modelCalls R r L (linkVals R r L J) C)
+  K ++ (builtRuns D S ds (defCallIn ds D) 16 (J ++ K)).filter fun q => !(J ++ K).contains q
 
 /-- The equations of the calls of functions of `J`, which have values where their guards hold, under
 these guards. -/
@@ -436,7 +445,14 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
         (inv_append (inv_structCalls hT (hVals _ hA) (Cd ++ Cf))
           (inv_defCalls hO hty hFo hS hP hE hsat.1 hM.1 (hVals _ hA) hA Cd))
         (inv_freeCalls hO hty hFo hS hP hFr hsat.1 hM.1 (hVals _ hA) hA Cf)))
-  exact hiter _ _ _ _ _ (inv_append hJ (inv_modelCalls (hVals _ hJ) hG hL _))
+  have hK := hiter ((totalCands R r L).filter (appCallIn R L (dataOf r) (sigsR r)))
+    ((totalCands R r L).filter fun c => (defEqIn (funEqs r) (dataOf r) c).isSome)
+    ((totalCands R r L).filter fun c => (freeOf (freeFns R r L) (dataOf r) c).isSome) 3 _
+    (inv_append hJ (inv_modelCalls (hVals _ hJ) hG hL (totalCands R r L)))
+  simp only [totalK]
+  rw [← List.append_assoc]
+  exact inv_append hK (hf _ (inv_builtRuns hO hty hS hP (defOk_callDefs hFo hS hE hFr) hsat.1 hM.1 _ _
+    hK))
 
 end Sound
 
