@@ -438,7 +438,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
   rcases hall G0 t ht with ⟨x, hx, h⟩ | ⟨bs, hctx, v, w, hzv, hwA, ⟨hvT, -⟩, hvk⟩
   · exact absurd h (hno x (List.mem_append_left _ hx))
   have hwA0 : HasV (dataOf r) w A0 := tyBeq_eq _ _ hA0 ▸ hwA
-  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) hO hTW _ _ _ _ hkt bs v w hvT hvk
+  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) codesT_plain hO hTW _ _ _ _ hkt bs v w hvT hvk
   obtain ⟨ws0, hus0, hws0⟩ : ∃ ws0, us.map (__smtx_model_eval M) = ws0.map (trV (dataOf r)) ∧
       List.Forall₂ (HasV (dataOf r)) ws0 As := by
     have hpp := hS.params s hsm
@@ -449,7 +449,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
       simp only [List.map_cons, List.cons.injEq] at hps
       obtain ⟨-, rfl⟩ := hps
       exact argsTyped_ok hty hD hrf hsat.1 hat fun p hp => hpp p (List.mem_cons_of_mem _ hp)
-  rcases argAlts_ok (c := linkBuild R r L) hTW hb (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
+  rcases argAlts_ok (c := linkBuild R r L) hTW hb (linkKindTo_ok (r := r) codesT_plain hO hTW) hk hctx hws0 hus0
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩
   · exact absurd h (hno x (List.mem_append_right _ hx))
   obtain ⟨n, a, ha⟩ := has_of_parts hO hTW ⟨_, _, _, _, _, by

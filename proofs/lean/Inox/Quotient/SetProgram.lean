@@ -99,7 +99,7 @@ def decls : Decls where
       ⟨"treeDifference", [I], [shSTr, shSTr], shSTr, false⟩,
       ⟨"treeIntersect", [I], [shSTr, shSTr], shSTr, false⟩,
       ⟨"included", [I], [shSTr, shSTr], .bool, false⟩, ⟨"subset", [I], [shS, shS], .bool, false⟩,
-      ⟨"get", [SI], [shB, shS], .int, false⟩, ⟨"treeGet", [SI], [shT, shS], .int, false⟩,
+      ⟨"get", [SI], [shB, shS], .int, false⟩, ⟨"treeGet", [SI], [shS, shT], .int, false⟩,
       ⟨"sameOn", [SI], [shT, shT, shT], .bool, false⟩, ⟨"inv", [SI], [shT], .bool, false⟩])
   claws := Sets.claws names I (.base .int) ++ Bag.claws BagProgram.names "equals" SI (.adt "Set" [I])
   cons := []
