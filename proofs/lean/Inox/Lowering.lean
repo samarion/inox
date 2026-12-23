@@ -787,9 +787,18 @@ partial def binds : Sexp → Bool
   | .expr items => items.any binds
   | .atom _ => false
 
+/-- The meaning `r` of a marker of the expression `e` mentions a variable that is neither one of `e` nor
+of those that `meanings` defines: one that the template picks, such as the element and the rest that
+the typing of the values of a set without refinements takes the set apart into. -/
+partial def picks (e : Sexp) (meanings : List (Sexp × Sexp)) (r : Sexp) : Bool :=
+  match r with
+  | .atom a => (t.source a "variable").isSome && (meanings.lookup r).isNone && !mentionsAtom a e
+  | .expr items => items.any (picks e meanings)
+
 /-- What the checker in Lean states of the expression of a lowered source of kind `expression`,
 which an instance of `expression` kind asserts: the expression, with the meanings that the source
-gives to its markers in place of the markers, and those of its local symbols that have no marker
+gives to its markers in place of the markers, but for the typings whose meanings pick variables
+(`picks`), which are the calls of their typing symbols, and those of its local symbols that have no marker
 left and bind no variable in place of these symbols, the typings of the elements of domains of
 refinements of the integers and the Booleans as their predicates (`domainTypings`), its unused
 bindings evaluated (`unusedLets`),
@@ -800,7 +809,9 @@ meanings of the markers, which only the Scala checker checks against the clauses
 template. -/
 def statement : Source → Option Sexp
   | .expression e meanings =>
-    let terms := meanings.filter fun (l, _) => match l with | .expr _ => true | _ => false
+    let terms := meanings.filter fun (l, r) => match l with
+      | .expr _ => !(t.hasMarker l && t.picks e meanings r)
+      | _ => false
     -- the local symbols whose meanings have no marker left and bind no variable, such as the
     -- components of a value that the meaning of its typing names, stand for their meanings: the
     -- statement is about the parameters of the source only

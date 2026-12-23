@@ -1010,7 +1010,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | none => none
     else none
   | .PropAssume p a => do
-    let p' ← atK (rec Γ p) (propK p)
+    let p' ← if S.propAsm then atK (rec Γ p) (propK p) else none
     let (a', k) ← rec Γ a
     pure (.PropAssume p' a', k)
   | .PropNot a => un1 (rec Γ a) (propK a) .PropNot .any

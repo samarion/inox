@@ -2718,6 +2718,7 @@ def Link.fieldKindAt (L : Link) (R : InputRead) (i f : Id) : Option LK := R.ctor
 def Link.sig (L : Link) (R : InputRead) : LSig where
   total := R.total
   isPartial := !R.total
+  propAsm := R.propAsm
   eqSorts s := (L.eqList R).contains s
   clSorts s := (L.eqList R).contains s || (L.clList R).contains s
   injSorts s := (L.injList R).contains s

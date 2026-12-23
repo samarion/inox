@@ -292,7 +292,7 @@ theorem inv_modelCalls (hty : LogosTyping) (hsrc : sourceCheck r = true) {M : Sm
     have hsc := List.find?_some hs
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, Bool.not_eq_true'] at hsc
     obtain ⟨⟨rfl, hsp⟩, hpr⟩ := hsc
-    obtain ⟨gc, j, hgc, hj, -⟩ := hL.codes f _ g hm hg f' tps T hfd
+    obtain ⟨gc, j, hgc, hj, -⟩ := (hL.codes f _ g hm hg).2 f' tps T hfd
     exact ⟨s, hsm, [], [], rfl, rfl, by rw [hsp]; exact .nil, 1, .IntV j,
       .inl ⟨hpr, by rw [fcall_graph hgc (by decide)]; exact hj⟩⟩
   · obtain ⟨-, h⟩ := List.mem_filter.mp hc

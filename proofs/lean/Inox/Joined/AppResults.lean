@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.CallArgs
+import Inox.Joined.ContractRuns
 import Inox.Joined.DiffInput
 import Inox.Joined.PostTyped
 import Inox.Joined.TotalPred
@@ -25,7 +26,8 @@ functions whatever the refinements of the parameters (`codeResults`).
 The contracts of the functions of the input hold (`InputRead.ContractsHold`): their calls at arguments
 of the types of the parameters are of the types of the results, refinements included, those of the
 parts of the result too, such as the elements of a set. Under total functions, these calls have values
-in the input, whose lowerings the calls of the query hold (`contractResults`).
+in the input, whose lowerings the calls of the query hold (`contractResults`). Under partial functions,
+they have values there where the calls of the query have them (`contractRuns`).
 -/
 
 namespace Inox.Joined
@@ -51,28 +53,6 @@ def appTermsOf (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : 
           (g = .Boolean true ∨ __smtx_typeof g = .Bool) then
         some ⟨c, s, z, us, if g = .Boolean true then [] else [.not g]⟩ else none
     | _, _ => none
-
-/-- A function value of the type `T`, up to its refinements, is one of those of the type of the
-function `g` of the link. -/
-def fnKindOk (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (g : Id) : Bool :=
-  match L.appTy R g with
-  | some (.FunctionType Ts U) => tenv.isEmpty && isFnTy T && (!R.total || totalFnTy T) &&
-      tyEq 100 (erase T) (erase (.FunctionType Ts U))
-  | _ => false
-
-/-- The values of the type `T` are of the kind `k`, as `linkPred` says or, for the function values of
-the functions of the link, by `fnKindOk`. -/
-def linkAtom (R : InputRead) (r : TermSteps) (L : Link) (tenv : List TypeBinding) (T : Ty) (k : LK) :
-    Bool :=
-  (linkPred R r L).atomH tenv T k || match k with
-    | .code g | .fn g _ => fnKindOk R L tenv T g
-    | _ => false
-
-/-- The kinds of the values of the types of the input that the link takes function values to, at any
-depth in sets, maps and tuples. -/
-def linkKindTo (R : InputRead) (r : TermSteps) (L : Link) : KindTo := fun tenv T k0 k =>
-  hasK (linkAtom R r L) (linkPred R r L).depth tenv T k &&
-    (LK.eqB k0 k || relK (linkPred R r L).atomR ((linkPred R r L).depth + 1) k0 k)
 
 /-- The function of the link that the application by `s` of a function value of the kind `k` to `n`
 arguments calls. -/
@@ -244,11 +224,6 @@ def contractOk (R : InputRead) (d : Contract) (θ : List Ty) : Bool :=
         (paramsT R.sorts (bind_types d.tparams θ []) d.ps []) d.U) &&
     decide (d.tparams.length = θ.length) && tysAtB [] θ θ
 
-/-- The type arguments that the calls of the function `f` of the input are lowered at: whatever they
-are (`none`), and those of its instances. -/
-def Link.callInsts (L : Link) (f : Id) : List (Option (List Ty)) :=
-  none :: L.θs.filterMap fun (h, θ) => if L.fn h = f then some (some θ) else none
-
 /-- The typings of the calls among `C` of the functions of the input whose results are of refined
 types, by their contracts (`InputRead.ContractsHold`), under total functions, where these calls have
 values in the input. -/
@@ -269,42 +244,6 @@ def contractResults (R : InputRead) (r : TermSteps) (L : Link) (Y : List (List S
 section Sound
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
-
-/-- `CodeTy` of the values of a type that `fnKindOk` accepts. -/
-theorem fnKindOk_sound (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List TypeBinding}
-    {T : Ty} {g : Id} (h : fnKindOk R L tenv T g = true) {bs : List Binding} {v : Value}
-    (hv : O.has_type R.program (.Env tenv bs) v T = true) : CodeTy O R L g v := by
-  unfold fnKindOk at h
-  split at h
-  · next Ts U hg =>
-    simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.or_eq_true, Bool.not_eq_true'] at h
-    obtain ⟨⟨⟨rfl, hT⟩, htot⟩, he⟩ := h
-    have ht : ∀ E, O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts U)) = true := by
-      intro E
-      rw [← Inox.Lowered.tyEq_eq _ _ _ he]
-      exact has_type_erase_isFn hO hTW hT (fun h => htot.resolve_left (by simp [h])) hv E
-    exact codeTy_of_typed hg (funPlain_at hO hTW (by simp only [erase, isArrow]) (ht []) rfl
-      (erase_erase _).symm) ht
-  · cases h
-
-theorem linkKindTo_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {C : Codes} {CT : DCodes} :
-    KindToOk O R.program (L.sig R).cmap C CT (L.sig R).kinds (CodeTy O R L) (linkKindTo R r L) := by
-  intro tenv T k0 k h bs v w hv hw
-  have hA := atomsOk_link (r := r) (L := L) (C := C) (CT := CT) hO hTW
-    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 h3
-  simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
-  obtain ⟨h1, h2⟩ := h
-  have hh := hasK_sound hO hTW (m := sizeOf v + 1) (fun tenv T k h bs v _ hv => by
-    unfold linkAtom at h
-    rcases Bool.or_eq_true_iff.mp h with h | h
-    · exact hA.has tenv T k h bs v hv
-    · cases k <;> simp only [Bool.false_eq_true] at h
-      · exact .code (fnKindOk_sound hO hTW h hv)
-      · exact .fn (fnKindOk_sound hO hTW h hv)) _ h1 (Nat.lt_succ_self _) hv
-  refine ⟨hh, ?_⟩
-  rcases h2 with h2 | h2
-  · exact LK.eqB_eq _ _ h2 ▸ hw
-  · exact relK_sound hA _ h2 hh hw
 
 /-- What the applications of `A` say: they are calls of functions of the query, which have values
 where their conditions don't hold. -/
@@ -843,7 +782,7 @@ theorem codeRefs_ok (hL : LinkTruth O R r L G) {M : SmtModel}
   have hsc := List.find?_some hs
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, Bool.not_eq_true'] at hsc
   obtain ⟨⟨rfl, hsp⟩, hpr⟩ := hsc
-  obtain ⟨gc, j, hgc, hj, hcase⟩ := hL.codes f _ g hm hg f' tps T hfd
+  obtain ⟨gc, j, hgc, hj, hcase⟩ := (hL.codes f _ g hm hg).2 f' tps T hfd
   have hz : __smtx_model_eval M (.UConst (nm s.name) (s.toDef (dataOf r)).ty) =
       .Numeral j := by
     have h := (hc 1).1 s hsm hpr [] [] (.IntV j) (by rw [hsp]; exact .nil)
@@ -855,7 +794,7 @@ theorem codeRefs_ok (hL : LinkTruth O R r L G) {M : SmtModel}
     rw [List.mem_singleton] at ht
     cases ht
     refine ⟨rfl, rfl, .inr ?_⟩
-    rcases hcase with ⟨w, B, hcd, hjB, hB, hT, hr⟩ | ⟨hn, -⟩
+    rcases hcase with ⟨w, B, hcd, hjB, hB, hT, hr, -⟩ | ⟨hn, -⟩
     · obtain ⟨ps, b, e, rfl⟩ := codeTy_clo hcd
       have hvk := vk_code_of (K := (L.sig R).cmap) hjB hB
       exact ⟨_, .IntV j, ⟨hz, hint, ⟨hT, vk_all hvk⟩, hvk⟩, g, rfl, hr⟩
@@ -865,7 +804,7 @@ theorem codeRefs_ok (hL : LinkTruth O R r L G) {M : SmtModel}
     refine ⟨rfl, rfl, ?_⟩
     simp only [List.mem_filter, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at ha
     obtain ⟨ham, ⟨⟨haz, hag⟩, haa⟩, hap⟩ := ha
-    rcases hcase with ⟨w, B, hcd, hjB, hB, hT, hr⟩ | ⟨-, hst⟩
+    rcases hcase with ⟨w, B, hcd, hjB, hB, hT, hr, -⟩ | ⟨-, hst⟩
     · obtain ⟨ps, b, e, rfl⟩ := codeTy_clo hcd
       have hvk := vk_code_of (K := (L.sig R).cmap) hjB hB
       exact .inr ⟨_, .IntV j, ⟨hz, hint, ⟨hT, vk_all hvk⟩, hvk⟩, g, rfl, hr⟩
@@ -1491,7 +1430,8 @@ def typedArgs (r : TermSteps) : List SmtTerm :=
 
 /-- The typings of the terms of the query that those of the variables of the input, of the terms `ls`,
 of the terms of the typing symbols (`symRefs`), of the uninterpreted functions and their results
-(`codeRefs`, `codeResults`) and of the results of the functions of the input (`contractResults`)
+(`codeRefs`, `codeResults`) and of the results of the functions of the input (`contractResults`,
+`contractRuns`)
 give, through the parts of values and through the applications of function values among the calls of
 `J` and among `B` (`appStep`); and those of the arguments `ws` where function values aren't of their
 types (`witRefs`). -/
@@ -1504,7 +1444,8 @@ def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × Sm
   let rs := typedRefs R r L ++ ls
   let Y := symRefs (linkBuild R r L) (symCalls r)
   let cs := codeRefs R r L A ++ Y ++
-    contractResults R r L Y rs (J.map Prod.snd ++ typedArgs r).eraseDups
+    contractResults R r L Y rs (J.map Prod.snd ++ typedArgs r).eraseDups ++
+    contractRuns R r L Y rs J
   let front := rs.map (fun t => ([], t)) ++ (cs ++ codeResults R r L Y rs A) ++ ws.flatMap (witRefs D)
   close (fun t => steps D R.ctors R.sorts (L.sig R).cmap sc t ++ appStep R r L Y rs ws A t)
     (typedDepth sc (rs ++ cs.map Prod.snd) + A.length) front front
@@ -1591,11 +1532,18 @@ theorem appFails_interps (A : List AppTerm) (w : ArgWit) :
   rw [linkKindTo_interps, linkBuild_interps, linkPred_interps]
   rfl
 
+theorem contractRuns_interps (known : List TRef) (J : List (SmtTerm × SmtTerm)) :
+    contractRuns { R with interps := is } r L Y known J = contractRuns R r L Y known J := by
+  unfold contractRuns contractRun knownBuild
+  simp only [linkBuild_interps, linkKindTo_interps, boolT_interps]
+  rfl
+
 theorem typedAll_interps (J : List (SmtTerm × SmtTerm)) (B : List AppTerm) (ls : List TRef)
     (ws : List ArgWit) :
     typedAll { R with interps := is } r L J B ls ws = typedAll R r L J B ls ws := by
   unfold typedAll
-  simp only [linkBuild_interps, appStep_interps, codeResults_interps, contractResults_interps]
+  simp only [linkBuild_interps, appStep_interps, codeResults_interps, contractResults_interps,
+    contractRuns_interps]
   rfl
 
 end
@@ -1696,7 +1644,8 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
         ((codeRefs R r L (appTermsOf (dataOf r) (sigsR r) J ++ B) ++
             symRefs (linkBuild R r L) (symCalls r) ++
             contractResults R r L (symRefs (linkBuild R r L) (symCalls r)) (typedRefs R r L ++ ls)
-              (J.map Prod.snd ++ typedArgs r).eraseDups) ++
+              (J.map Prod.snd ++ typedArgs r).eraseDups ++
+            contractRuns R r L (symRefs (linkBuild R r L) (symCalls r)) (typedRefs R r L ++ ls) J) ++
           codeResults R r L (symRefs (linkBuild R r L) (symCalls r)) (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B)) ++
         ws.flatMap (witRefs (dataOf r))) := by
     intro G r' hm
@@ -1710,6 +1659,9 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
       exact .inr (hrs _ hr')
     rcases List.mem_append.mp hm with hm | hm
     · rcases List.mem_append.mp hm with hm | hm
+      swap
+      · exact contractRuns_ok hO hRsp hTW hty hsrc' hP hG hL hM hsat.1 hit hY hrs hJ _ _ hm
+      rcases List.mem_append.mp hm with hm | hm
       swap
       · exact contractResults_ok hO hRsp hTW hty hsrc' hP hG hL hM hsat.1 hit hY hrs _ _ _ hm
       rcases List.mem_append.mp hm with hm | hm
