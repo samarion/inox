@@ -98,7 +98,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     ∀ vs, ¬ InputSolution O R0 vs := by
   have hTA : O.Answered := (hTW R0.program).toAnswered
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
-    List.isEmpty_iff, beq_iff_eq, bne_iff_ne] at h
+    beq_iff_eq, bne_iff_ne] at h
   obtain ⟨h, hc, hfit, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, htot, hlen, hm, hlp, hsc,
     hvc, hvs, hls, hlq, hlt, hxl⟩ := h
   have hne : R0.program ≠ Re.program := fun e => hlen (by
@@ -118,7 +118,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     exact h.1.1.1.1.1.1.1.2) hfit hUD, fitBase_of_Q hfit⟩
   have hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true := fun hne =>
     callOk_of_vals hvl (.inr hne)
-  have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hb hpf hef hm hit hP hco
+  have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP hco
   have hIF := instsFit_of hi hb hpf hef hdc hUD hEn hud (within_of_rel (interped_in hud hid hEn) hli) hif
   have hmc : mergeSigsCheck C Re = true := by
     have h := hif
@@ -135,7 +135,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>
     varOracle_typingWF hO hTA hR hne hx (hTW Q)
   have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
-  have hU := unintsAt_of hO hTA hok h hi hc hfa hpl har hdc hUD hb hpf hef hm hit hP hco
+  have hU := unintsAt_of hO h hi hfa hpl har hdc hUD hm hit hP hco
   have hEx : ExactAdmits O C R0 Re LC.entries := exactAdmits_of hO hTA hR hTW hok h hi' hc hU hne htot hsc
     (sigOfCheck_sound hc).1 how hel (plainCheck_sort hpl) hf hk hkS fun hx => by
       simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
