@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.Refuted
-import Inox.BagInput.FnsForwardOf
+import Inox.BagInput.LamsEncOf
 
 /-!
 # The check of an input whose quantifiers range over functions next to bags
@@ -17,9 +17,18 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined Inox.BagInput.
 /-- The fuel of the checks of the types of elements. -/
 def ownFuel : Nat := 1000
 
+/-- What the certificate gives for the lambdas of the input that `value-checks` lists: the entries
+of the encoded program, each entry of the input with its encoding, and the instances under which the
+bodies of the two programs type check. -/
+structure LamsCert where
+  entries : List LambdaEntry
+  certs : List (LambdaEntry × LamCert)
+  inst : List Instance
+  instE : List Instance
+
 /-- The computed hypotheses of `no_solution_fns`, each with its name. -/
 def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
-    (G0 : List Instance) (R0 Re : InputRead) : List (String × Bool) :=
+    (G0 : List Instance) (LC : LamsCert) (R0 Re : InputRead) : List (String × Bool) :=
   [("the encoded input is the encoding of the input", coverCheck L C R0 Re),
     ("the elements of bags are those of the coverage", sigOfCheck C),
     ("the definitions fit the coverage", fitCheck C R0),
@@ -41,19 +50,21 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
     ("the interpretations of merges are typed", interpsTypedCheck Re (mergeInterps C.plain.sig Re)),
     ("the lambdas of the encoded input are encodings",
       fnsCheck R0.program C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) lams es),
-    ("the sorts whose fields hold functions are encoded", fnSortsOk C R0 Re)]
+    ("the sorts whose fields hold functions are encoded", fnSortsOk C R0 Re),
+    ("the lambdas of the input have encodings",
+      lamsEncCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re LC.inst LC.instE LC.entries LC.certs)]
 
 /-- Whether the hypotheses of `no_solution_fns` that are computed hold. -/
 def checkFns (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
-    (G0 : List Instance) (R0 Re : InputRead) : Bool := (fnsChecks L C lams es G0 R0 Re).all (·.2)
+    (G0 : List Instance) (LC : LamsCert) (R0 Re : InputRead) : Bool := (fnsChecks L C lams es G0 LC R0 Re).all (·.2)
 
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {lams : List (List Param × Expr)}
-  {es : List LamEntry} {G0 : List Instance} {R0 Re : InputRead}
+  {es : List LamEntry} {G0 : List Instance} {LC : LamsCert} {R0 Re : InputRead}
 
 /-- What `checkFns` shows, in the form that `no_solution_fns` takes. -/
 structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Expr))
-    (es : List LamEntry) (G0 : List Instance) (R0 Re : InputRead) : Prop where
+    (es : List LamEntry) (G0 : List Instance) (LC : LamsCert) (R0 Re : InputRead) : Prop where
   cover : coverCheck L C R0 Re = true
   sig : sigOfCheck C = true
   fit : fitCheck C R0 = true
@@ -72,31 +83,32 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
   merges : interpsTypedCheck Re (mergeInterps C.plain.sig Re) = true
   fns : fnsCheck R0.program C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) lams es = true
   fnSorts : fnSortsOk C R0 Re = true
+  lams : lamsEncCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re LC.inst LC.instE LC.entries
+    LC.certs = true
 
-theorem checkFns_sound (h : checkFns L C lams es G0 R0 Re = true) : FnsChecked L C lams es G0 R0 Re := by
+theorem checkFns_sound (h : checkFns L C lams es G0 LC R0 Re = true) : FnsChecked L C lams es G0 LC R0 Re := by
   simp only [checkFns, fnsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, h4, h5, h6, h7, h8, h9, h10, hfs⟩ := h
-  refine ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, h4, h5, h6, h7, fun e => h8 ?_, h9, h10, hfs⟩
+  obtain ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, h4, h5, h6, h7, h8, h9, h10, hfs, hls⟩ := h
+  refine ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, h4, h5, h6, h7, fun e => h8 ?_, h9, h10, hfs, hls⟩
   simp only [InputRead.program, Program.Program.injEq] at e
   rw [e.2.1]
 
 /-- **`checkFns` decides that the input has no solution where the encoded input has none.** What is
-left is about evaluation, not about the certificate: the lambdas of the input have
-encodings (`LamsEnc`), evaluation keeps closures admissible in the encoded program (`Keeps`), and the input admits its lambdas. -/
+left is about evaluation and the oracle, not about the certificate: the lambdas that the oracle
+lists for the input are those of the certificate (`O.LamsIn`), evaluation keeps closures admissible
+in the encoded program (`Keeps`), and the input admits its lambdas. -/
 theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hE : O.ExtCoherent) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
-    (hi : Re.interps = mergeInterps C.plain.sig Re) (h : checkFns L C lams es G0 R0 Re = true)
-    {Ls : List LambdaEntry}
-    (hL : ∀ gt, instances_ok R0.program gt gt = true →
-      LamsEnc O C R0 gt (QLD O R0.program Re.program Ls R0.sorts C.names))
-    {plain : Ty → Prop} (hk : Keeps (fnOracle O C R0 Re Ls) Re.program plain)
-    (hp : ∀ Te tys tys', TysAt (fnOracle O C R0 Re Ls) C.names (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
+    (hi : Re.interps = mergeInterps C.plain.sig Re) (h : checkFns L C lams es G0 LC R0 Re = true)
+    (hL : O.LamsIn R0.program (LC.certs.map Prod.fst))
+    {plain : Ty → Prop} (hk : Keeps (fnOracle O C R0 Re LC.entries) Re.program plain)
+    (hp : ∀ Te tys tys', TysAt (fnOracle O C R0 Re LC.entries) C.names (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
       FnsTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
-        OwnedC (fnOracle O C R0 Re Ls) Re.program C.names (relAt (fnOracle O C R0 Re Ls) C R0 Re)
+        OwnedC (fnOracle O C R0 Re LC.entries) Re.program C.names (relAt (fnOracle O C R0 Re LC.entries) C R0 Re)
           (elemsAt C) i)
         (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) t k → erase t = t →
-          plain (encTy C.names ((fnOracle O C R0 Re Ls).resolve tys t)))
+          plain (encTy C.names ((fnOracle O C R0 Re LC.entries).resolve tys t)))
     (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u, intOrBool u = true →
       (.FunctionType (param_types ps) u, .fn ((param_types ps).map ibKind) (ibKind u)) ∈ C.fnKinds →
       lamBodyTy R0.program ps b (capCtx C.names C.fnKinds (.Lambda ps b) ctx) = some (erase u) →
@@ -108,8 +120,9 @@ theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       O1.AdmitsLams Re.program es → InputRead.InterpsTyped O1 Re → ∀ vs, ¬ InputSolution O1 Re vs) :
     ∀ vs, ¬ InputSolution O R0 vs := by
   have H := checkFns_sound h
-  have hf : FnsForward O C R0 Re Ls := fnsForward_of_checks hO hTW0 hok H.cover hi H.sig
-    (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit H.plain H.arity H.declared H.bags H.prog H.eqFns hL
+  have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checks hO hTW0 hok H.cover hi H.sig
+    (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit H.plain H.arity H.declared H.bags H.prog H.eqFns
+    fun _ hgt => lamsEnc_of_check hO hTW hok H.cover hi H.sig (plainCheck_sort H.plain) H.bags H.prog H.eqFns H.lams hL hgt
   exact no_solution_fns hO hTW hR hE hTW0 hTWF hok H.cover hi (by rw [hi]; exact H.merges) H.fit H.sig
     (unintsAt_nil H.unint) H.ne H.total hf (sigOfCheck_sound H.sig).2.1 H.own H.elems hk hp H.fns H.fnSorts hin hno
 
