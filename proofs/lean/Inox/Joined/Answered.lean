@@ -167,7 +167,7 @@ theorem LinkLowers.calls [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S 
         fun t k h => (by rw [hS.valKinds] at h; cases h), fun t h => (by rw [hS.typs] at h; cases h)⟩
       H.inl
       (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
-      ⟨fun g _ h => (by rw [hS.merges] at h; cases h), H.constOk,
+      ⟨H.merges, H.constOk,
         fun g _ h => (by rw [hS.fps] at h; cases h)⟩
       (fun h => absurd hS.urefs h)
       (fun hp => ⟨H.part hp, hAp.stuck,
@@ -205,7 +205,8 @@ that answers these by their results in the input. -/
 theorem LinkLowers.answered [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = Option.none → G g = Option.none)
-    (hA : ∀ g, A g = true → G g = Option.none) :
+    (hA : ∀ g, A g = true → G g = Option.none)
+    (hM : ∀ g kk, S.merges g kk = true → MergeOk (ansGraph Gs G O Ps P S C Cd CT A) O P g kk) :
     LinkLowers Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT :=
   { H with
     none := ansGraph_calls hO (H.calls hO hTW hsrc hAp) hG
@@ -214,7 +215,8 @@ theorem LinkLowers.answered [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P
       ⟨h1, v', h2, gc, ansGraph_some hA h3, h4⟩
     consts := fun g h =>
       let ⟨K, V, h'⟩ := H.consts g h
-      ⟨K, V, ansGraph_some hA h'⟩ }
+      ⟨K, V, ansGraph_some hA h'⟩
+    merges := hM }
 
 omit [G.Unfolds] [S.Applies Gs] in
 /-- The graph that answers `A` answers the dispatchers as `G` does. -/

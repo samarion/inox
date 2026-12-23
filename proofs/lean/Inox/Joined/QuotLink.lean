@@ -47,14 +47,14 @@ floating-point numbers, no typing symbols and no refinements of results. It may 
 (`Link.cs`). -/
 def Link.firstOrder (L : Link) : Bool :=
   L.ψr.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
-  L.lm.isEmpty && L.lf.isEmpty && L.tys.isEmpty && L.ur.isEmpty && L.mg.isEmpty &&
+  L.lm.isEmpty && L.lf.isEmpty && L.tys.isEmpty && L.ur.isEmpty &&
   L.fps.isEmpty && L.nf.isEmpty && L.typFns.isEmpty && L.qf.isEmpty &&
   L.fnT.isEmpty && L.tysD.isEmpty && !L.qt
 
 theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead) :
     ApplyLams (L.sig R) := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hυ⟩, hgf⟩, -⟩, -⟩, htys⟩, hur⟩, hmg⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hυ⟩, hgf⟩, -⟩, -⟩, htys⟩, hur⟩,
     hfps⟩, hnf⟩, htf⟩, hqf⟩, -⟩, htyD⟩, -⟩ := h
   exact {
     tenv := rfl
@@ -66,7 +66,6 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     valKinds := fun t => by
       simp [Link.sig, Link.valKindsOf, htys]
     urefs := hur
-    merges := fun g kk => by simp [Link.sig, hmg]
     fps := fun g => by simp [Link.sig, hfps]
     nf := fun f => by simp [Link.sig, hnf]
     tysI := fun t => by simp [Link.sig, htys, tysKept]
@@ -96,7 +95,7 @@ theorem Link.apps_firstOrder {L : Link} (h : L.firstOrder = true) {R : InputRead
     {p : List LK × LK} (hg : (L.sig R).apps g = some p) :
     (∃ x, (x, g) ∈ L.ψ) ∨ ∃ T, (g, T) ∈ L.wa := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψr, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψr, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   obtain ⟨-, hg⟩ := sig_apps_inv hg
   obtain ⟨T, hT, -⟩ := Option.bind_eq_some_iff.mp hg
   rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨-, x, -, hf, -⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩
@@ -606,6 +605,8 @@ structure LinkLowers (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C 
   lam : LamOk CT S C Cd Gs G O Ps
   /-- The functions that constant maps are lowered to calls of are answered with the constant maps. -/
   consts : ∀ g, S.consts g = true → ∃ K V, G g = some (Inox.Lowered.constG K V)
+  /-- The functions that merges of maps are lowered to calls of evaluate to the merges. -/
+  merges : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk
   funs : Funs Gs O Ps P S
   ctors : Ctors Ps P S
   none : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
@@ -633,6 +634,18 @@ theorem firstOrder_consts [ByResults] (hchk : firstOrderCheck R r L = true) : �
     -⟩, -⟩, -⟩, ⟨-, -⟩⟩, ⟨-, -⟩, -⟩ := hlink
   exact hcsc
 
+omit [FunTyping] in
+/-- The functions that merges of maps are lowered to are those that `mergeCheck` accepts. -/
+theorem firstOrder_merges [ByResults] (hchk : firstOrderCheck R r L = true) : ∀ m ∈ L.mg, mergeCheck R r L m = true := by
+  simp only [firstOrderCheck, Bool.and_eq_true] at hchk
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlink, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
+  unfold linkCheckOn at hlink
+  simp only [Bool.and_eq_true, List.all_eq_true] at hlink
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩,
+    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hmgc⟩, ⟨-, -⟩⟩, -⟩,
+    -⟩, -⟩, -⟩, ⟨-, -⟩⟩, ⟨-, -⟩, -⟩ := hlink
+  exact hmgc
+
 /-- What a link that `firstOrderCheck` accepts says of the functions and the constructors. -/
 theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hchk : firstOrderCheck R r L = true) {Gs G : Graph}
     (hquotF : ∀ c fs, CtorIn c fs R.program → (L.sig R).quots c = true →
@@ -640,7 +653,8 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hchk : firstOrderCheck R r
     (hGs : (L.sig R).hasQuots = false → Gs = noGraph)
     (hGn : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hLam : LamOk (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs G O R.program)
-    (hK : ∀ g, (L.sig R).consts g = true → ∃ K V, G g = some (Inox.Lowered.constG K V)) :
+    (hK : ∀ g, (L.sig R).consts g = true → ∃ K V, G g = some (Inox.Lowered.constG K V))
+    (hM : ∀ g kk, (L.sig R).merges g kk = true → MergeOk G O (linkProgram R r L) g kk) :
     LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd
       (linkCT O (linkCd O R.program) R L) := by
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
@@ -669,6 +683,7 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hchk : firstOrderCheck R r
     first := L.sig_firstOrder hFO R
     lam := hLam
     consts := hK
+    merges := hM
     funs := by
       intro f o g ks k hf
       obtain ⟨h, hn, hm⟩ := funs_name hf
@@ -807,6 +822,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
         CodeTy O R L g v → Cd g v)
     (hAp : AppsOk Gs G O R.program (L.sig R) C Cd (linkCT O (linkCd O R.program) R L))
     (hGa : ∀ g p, (L.sig R).apps g = some p → G g ≠ none)
+    (hGm : ∀ m ∈ L.mg, G m.h ≠ none ∧ G m.c ≠ none)
     (hGc : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc, G c = some gc ∧
       gc [] = .Ok (.IntV (linkCd O R.program (L.dTy R h) (.ClosureV ps b (capture (.Env [] []) (.Lambda ps b))))))
     (hsol : ∀ q ∈ R.final, ∃ n, ftruth Gs O R.program n (.Env [] bs) q = .Ok true) :
@@ -830,10 +846,11 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlinkL, hparts⟩, hFO⟩, hwk⟩, hvT⟩, -, hnf⟩, htyped, hinvq⟩, hnaw, hsafe⟩, hfs, hlc⟩ := hchk
   have hKo := hL.constOk
   have hKs := hL.consts
-  obtain ⟨hS, hLam, -, hF, hC, hGn, hInl, hpt⟩ := hL
+  have hMo := hL.merges
+  obtain ⟨hS, hLam, -, -, hF, hC, hGn, hInl, hpt⟩ := hL
   have hFO' := hFO
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at hFO'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψre, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, hlfe⟩, htyse⟩, hure⟩, hmge⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψre, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, hlfe⟩, htyse⟩, hure⟩,
     hfpse⟩, hnfe⟩, htfe⟩, hqfe⟩, hfnTe⟩, htyDe⟩, -⟩ := hFO'
   have hlink := hlinkL
   unfold linkCheckOn at hlink
@@ -1310,6 +1327,14 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
         obtain ⟨K, V, hK⟩ := hKs p.1.name hc
         rw [hK] at h
         cases h
+    have hmge : L.mg.any (fun m => m.h == p.1.name || m.c == p.1.name) = false := by
+      rw [Bool.eq_false_iff]
+      intro hm
+      obtain ⟨m, hm, he⟩ := List.any_eq_true.mp hm
+      simp only [Bool.or_eq_true, beq_iff_eq] at he
+      rcases he with he | he
+      · exact (hGm m hm).1 (he ▸ h)
+      · exact (hGm m hm).2 (he ▸ h)
     have h := (hfree p hp).2
     simp only [hA, hFl, Bool.false_eq_true, ↓reduceIte, hap, Option.isSome_none, hυe, hmge, hcse, hfpse,
       hlfe, List.any_nil, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at h
@@ -1366,7 +1391,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
       simp only [g, queryVal, hpre, List.lookup_nil, hwk, hv, hlk, hla']
       rfl
     obtain ⟨n, hn⟩ := hsol q hqm
-    obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) hO hTW hTQ hS hLam hKo hAp hF hC hGn hIn
+    obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) hO hTW hTQ hS hLam hKo hMo hAp hF hC hGn hIn
       hInl hpt ⟨rfl, rfl⟩
       (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
         (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
