@@ -393,6 +393,162 @@ theorem cutEE_nil : (es : List ExprPair) → cutEE [] es = es
 end
 
 
+
+/-- An entry that a lookup finds is in the list. -/
+theorem lookup_mem {τ : List (Id × Expr)} {x : Id} {t : Expr} (h : τ.lookup x = some t) : (x, t) ∈ τ := by
+  induction τ with
+  | nil => cases h
+  | cons p τ ih =>
+    obtain ⟨y, u⟩ := p
+    by_cases hxy : x = y
+    · subst hxy; simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at h; subst h
+      exact List.mem_cons_self
+    · have : (x == y) = false := by simp [hxy]
+      simp only [List.lookup, this] at h
+      exact List.mem_cons_of_mem _ (ih h)
+
+mutual
+/-- A variable that is no hole and that no term of a hole reads is free after the cut exactly where
+it is before. -/
+theorem cutE_free_eq {τ : List (Id × Expr)} {z : Id} (hz1 : τ.lookup z = none)
+    (hz2 : ∀ p ∈ τ, occurs_free z p.2 = false) : (e : Expr) → occurs_free z (cutE τ e) = occurs_free z e
+  | .Variable x => by
+    cases h : τ.lookup x with
+    | none => simp only [cutE, h, Option.getD_none]
+    | some t =>
+      have hm := lookup_mem h
+      have hxz : z ≠ x := fun e => by subst e; rw [hz1] at h; cases h
+      simp only [cutE, h, Option.getD_some, hz2 _ hm, occurs_free, hxz, decide_false]
+  | .Let y a b => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 a, cutE_free_eq hz1 hz2 b]
+  | .Lambda ps b => by simp only [cutE]
+  | .Forall _ _ => by simp only [cutE]
+  | .PropAssume p b => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 b]
+  | .Assume x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .Application x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutEL_free_eq hz1 hz2 x1]
+  | .UninterpretedCall y0 x1 x2 => by simp only [cutE, occurs_free, cutEL_free_eq hz1 hz2 x2]
+  | .FunctionInvocation y0 x1 x2 => by simp only [cutE, occurs_free, cutEL_free_eq hz1 hz2 x2]
+  | .IfExpr x0 x1 x2 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1, cutE_free_eq hz1 hz2 x2]
+  | .ADT y0 x1 x2 => by simp only [cutE, occurs_free, cutEL_free_eq hz1 hz2 x2]
+  | .IsConstructor x0 y0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .ADTSelector x0 y0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .Equals x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .And x0 => by simp only [cutE, occurs_free, cutEL_free_eq hz1 hz2 x0]
+  | .Or x0 => by simp only [cutE, occurs_free, cutEL_free_eq hz1 hz2 x0]
+  | .Implies x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .Not x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .StringConcat x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .SubString x0 x1 x2 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1, cutE_free_eq hz1 hz2 x2]
+  | .StringLength x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .Plus x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .Minus x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .UMinus x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .Times x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .Division x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .Remainder x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .Modulo x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .LessThan x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .GreaterThan x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .LessEquals x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .GreaterEquals x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .BVNot x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .BVAnd x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .BVOr x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .BVXor x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .BVShiftLeft x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .BVAShiftRight x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .BVLShiftRight x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .BVNarrowingCast x0 y0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .BVWideningCast x0 y0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .BVUnsignedToSigned x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .BVSignedToUnsigned x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .BVToInt x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .IntToBV y0 y1 x2 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x2]
+  | .FPEquals x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .FPAdd x0 x1 x2 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1, cutE_free_eq hz1 hz2 x2]
+  | .FPSub x0 x1 x2 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1, cutE_free_eq hz1 hz2 x2]
+  | .FPUMinus x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .FPFMA x0 x1 x2 x3 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1, cutE_free_eq hz1 hz2 x2, cutE_free_eq hz1 hz2 x3]
+  | .FPMul x0 x1 x2 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1, cutE_free_eq hz1 hz2 x2]
+  | .FPDiv x0 x1 x2 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1, cutE_free_eq hz1 hz2 x2]
+  | .FPAbs x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .FPMax x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .FPMin x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .FPRound x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .Sqrt x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .FPCast y0 y1 x2 x3 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x2, cutE_free_eq hz1 hz2 x3]
+  | .FPFromBinary y0 y1 x2 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x2]
+  | .FPToBV y0 y1 x2 x3 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x2, cutE_free_eq hz1 hz2 x3]
+  | .FPToReal x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .FPLessThan x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .FPGreaterThan x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .FPLessEquals x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .FPGreaterEquals x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .FPIsZero x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .FPIsInfinite x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .FPIsNaN x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .FPIsNegative x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .FPIsPositive x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .FPIsNormal x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .FPIsSubnormal x0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .Tuple x0 => by simp only [cutE, occurs_free, cutEL_free_eq hz1 hz2 x0]
+  | .TupleSelect x0 y0 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0]
+  | .FiniteSet x0 y1 => by simp only [cutE, occurs_free, cutEL_free_eq hz1 hz2 x0]
+  | .FiniteBag x0 y1 => by simp only [cutE, occurs_free, cutEE_free_eq hz1 hz2 x0]
+  | .FiniteMap x0 x1 y2 y3 => by simp only [cutE, occurs_free, cutEE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .SetAdd x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .ElementOfSet x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .SubsetOf x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .SetIntersection x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .SetUnion x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .SetDifference x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .BagAdd x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .MultiplicityInBag x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .BagIntersection x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .BagUnion x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .BagDifference x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .MapApply x0 x1 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1]
+  | .MapUpdated x0 x1 x2 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1, cutE_free_eq hz1 hz2 x2]
+  | .MapMerge x0 x1 x2 => by simp only [cutE, occurs_free, cutE_free_eq hz1 hz2 x0, cutE_free_eq hz1 hz2 x1, cutE_free_eq hz1 hz2 x2]
+  | .Error => by simp only [cutE]
+  | .CharLiteral _ => by simp only [cutE]
+  | .BVLiteral _ _ _ => by simp only [cutE]
+  | .IntegerLiteral _ => by simp only [cutE]
+  | .FractionLiteral _ _ => by simp only [cutE]
+  | .FPLiteral _ _ _ => by simp only [cutE]
+  | .BooleanLiteral _ => by simp only [cutE]
+  | .StringLiteral _ => by simp only [cutE]
+  | .UnitLiteral => by simp only [cutE]
+  | .RoundNearestTiesToEven => by simp only [cutE]
+  | .RoundNearestTiesToAway => by simp only [cutE]
+  | .RoundTowardPositive => by simp only [cutE]
+  | .RoundTowardNegative => by simp only [cutE]
+  | .RoundTowardZero => by simp only [cutE]
+  | .PropAnd _ => by simp only [cutE]
+  | .PropOr _ => by simp only [cutE]
+  | .PropImplies _ _ => by simp only [cutE]
+  | .PropNot _ => by simp only [cutE]
+  | .PropEquals _ _ => by simp only [cutE]
+  | .PropIf _ _ _ => by simp only [cutE]
+  | .ExtEquals _ _ => by simp only [cutE]
+  | .ExtElementOfSet _ _ => by simp only [cutE]
+  | .ExtSubsetOf _ _ => by simp only [cutE]
+/-- `cutE_free_eq` of each expression. -/
+theorem cutEL_free_eq {τ : List (Id × Expr)} {z : Id} (hz1 : τ.lookup z = none)
+    (hz2 : ∀ p ∈ τ, occurs_free z p.2 = false) :
+    (es : List Expr) → occurs_free_exprs z (cutEL τ es) = occurs_free_exprs z es
+  | [] => by simp only [cutEL]
+  | e :: es => by simp only [cutEL, occurs_free_exprs, cutE_free_eq hz1 hz2 e, cutEL_free_eq hz1 hz2 es]
+/-- `cutE_free_eq` of both expressions of each pair. -/
+theorem cutEE_free_eq {τ : List (Id × Expr)} {z : Id} (hz1 : τ.lookup z = none)
+    (hz2 : ∀ p ∈ τ, occurs_free z p.2 = false) :
+    (es : List ExprPair) → occurs_free_entries z (cutEE τ es) = occurs_free_entries z es
+  | [] => by simp only [cutEE]
+  | .ExprPair a b :: es => by
+    simp only [cutEE, occurs_free_entries, cutE_free_eq hz1 hz2 a, cutE_free_eq hz1 hz2 b,
+      cutEE_free_eq hz1 hz2 es]
+end
+
+
 theorem cutEL_map (σ : List (Id × Expr)) : ∀ es : List Expr, cutEL σ es = es.map (cutE σ)
   | [] => rfl
   | e :: es => by simp only [cutEL, List.map_cons, cutEL_map σ es]

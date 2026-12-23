@@ -25,7 +25,10 @@ goes with the fuel that the application gives the body, and nothing in between b
 They are the leaf relation `cutLeaf` of the typed relation: applications keep it, as the results
 are the same (`cutLeaf_ok`), and values related with it are related the other way around
 (`cutLeaf_symm`), since the variables that the terms read have values that the typed relation
-relates only to themselves (`rigidV`).
+relates only to themselves (`rigidV`). So both closures have one code (`cut_code_eq`), also where
+the other free variables of the template have values of one class (`cut_code`), and so does a
+closure equivalent to the second up to names (`cut_code_ev`), where the classes don't go by results
+and whether the program compares functions by their values or not.
 -/
 
 namespace Inox.Joined
@@ -73,31 +76,32 @@ end
 /-! ## The closures -/
 
 /-- What makes `cutE (cut1 σ) e0` in `V` and `cutE (cut2 σ) e0` in `V'` closures of the
-parameters `ps` that evaluate alike: nothing binds the holes and the variables that their terms
-read, which the template doesn't read itself; the other free variables of the template have the
-same values; no hole is left after the cut; each hole is in the template; the cut keeps the other
-free variables, and those of the terms, free; the terms read variables of values that the typed
+parameters `ps` that evaluate alike, but for the values of the other free variables of the
+template: nothing binds the holes and the variables that their terms read, which the template
+doesn't read itself; no hole is left after the cut; each hole is in the template; the cut keeps the other
+the variables of the terms free; the terms read variables of values that the typed
 relation relates only to themselves, and have the same values with enough fuel, with each oracle of
 the world of `O`. -/
-structure CutOk [ByResults] (O : Oracle) (P : Program) (ps : List Param) (e0 : Expr)
+structure CutPre [ByResults] (O : Oracle) (P : Program) (ps : List Param) (e0 : Expr)
     (σ : List (Id × Expr × Expr)) (tys : List TypeBinding) (V V' : List Binding) : Prop where
   nb : noBind (fun x => decide (x ∈ cutKeys σ)) e0 = true
   par : ∀ x ∈ param_ids ps, x ∉ cutKeys σ
   xs : ∀ x ∈ cutXs σ, occurs_free x (.Lambda ps e0) = false
-  ag : ∀ z, occurs_free z (.Lambda ps e0) = true → z ∉ cutHs σ → lookup_var V z = lookup_var V' z
   holes1 : ∀ x ∈ cutHs σ, occurs_free x (cutE (cut1 σ) e0) = false
   holes2 : ∀ x ∈ cutHs σ, occurs_free x (cutE (cut2 σ) e0) = false
   occ : ∀ p ∈ σ, occurs_free p.1 e0 = true
-  keep1 : ∀ z, occurs_free z (.Lambda ps e0) = true → z ∉ cutHs σ →
-    occurs_free z (.Lambda ps (cutE (cut1 σ) e0)) = true
-  keep2 : ∀ z, occurs_free z (.Lambda ps e0) = true → z ∉ cutHs σ →
-    occurs_free z (.Lambda ps (cutE (cut2 σ) e0)) = true
   xfree1 : ∀ p ∈ σ, ∀ x, occurs_free x p.2.1 = true → occurs_free x (.Lambda ps (cutE (cut1 σ) e0)) = true
   xfree2 : ∀ p ∈ σ, ∀ x, occurs_free x p.2.2 = true → occurs_free x (.Lambda ps (cutE (cut2 σ) e0)) = true
   rig1 : ∀ p ∈ σ, ∀ x, occurs_free x p.2.1 = true → ∃ w, lookup_var V x = .Ok w ∧ rigidV w = true
   rig2 : ∀ p ∈ σ, ∀ x, occurs_free x p.2.2 = true → ∃ w, lookup_var V' x = .Ok w ∧ rigidV w = true
   fill : ∀ W, World O P W → ∃ N, ∀ m, N ≤ m → ∀ p ∈ σ,
     eval W P true m (.Env tys V) p.2.1 = eval W P true m (.Env tys V') p.2.2
+
+/-- `CutPre`, where the other free variables of the template have the same values. -/
+structure CutOk [ByResults] (O : Oracle) (P : Program) (ps : List Param) (e0 : Expr)
+    (σ : List (Id × Expr × Expr)) (tys : List TypeBinding) (V V' : List Binding) : Prop
+    extends CutPre O P ps e0 σ tys V V' where
+  ag : ∀ z, occurs_free z (.Lambda ps e0) = true → z ∉ cutHs σ → lookup_var V z = lookup_var V' z
 
 section
 variable {O W : Oracle} {P : Program} [ByResults]
@@ -113,6 +117,30 @@ theorem free_key {σ : List (Id × Expr × Expr)} {p : Id × Expr × Expr} (hp :
   · cases h : occurs_free y p.2.2
     · rfl
     · exact absurd (mem_cutKeys_fv hp (.inr (fvE_sound _ h))) hy
+
+omit [ByResults] in
+/-- The cut keeps the free variables of the template that aren't holes, on either side. -/
+theorem cut_keep {ps : List Param} {e0 : Expr} {σ : List (Id × Expr × Expr)}
+    (hxs : ∀ x ∈ cutXs σ, occurs_free x (.Lambda ps e0) = false) {τ : List (Id × Expr)}
+    (hτ : τ = cut1 σ ∨ τ = cut2 σ) {z : Id} (hz : occurs_free z (.Lambda ps e0) = true)
+    (hn : z ∉ cutHs σ) : occurs_free z (.Lambda ps (cutE τ e0)) = true := by
+  have hz1 : τ.lookup z = none := by
+    cases h : τ.lookup z with
+    | none => rfl
+    | some t =>
+      have hm := List.mem_map_of_mem (f := Prod.fst) (lookup_mem h)
+      rcases hτ with rfl | rfl <;> simp [cut1, cut2, cutHs] at hm hn <;>
+        obtain ⟨_, _, hq⟩ := hm <;> exact absurd hq (hn _ _)
+  have hz2 : ∀ p ∈ τ, occurs_free z p.2 = false := by
+    intro p hp
+    cases h : occurs_free z p.2
+    · rfl
+    · have hx : z ∈ cutXs σ := by
+        rcases hτ with rfl | rfl <;> obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp <;>
+          exact List.mem_flatMap.2 ⟨q, hq, by simp [fvE_sound _ h]⟩
+      rw [hxs z hx] at hz; cases hz
+  simp only [occurs_free] at hz ⊢
+  rw [cutE_free_eq hz1 hz2]; exact hz
 
 /-- The two closures, applied to the same arguments with enough fuel, have the same results. -/
 theorem cut_apply {ps : List Param} {e0 : Expr} {σ : List (Id × Expr × Expr)}
@@ -197,8 +225,6 @@ theorem CutOk.swap {ps : List Param} {e0 : Expr} {σ : List (Id × Expr × Expr)
   occ p hp := by
     obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
     exact h.occ q hq
-  keep1 z hz hn := by rw [cut1_swap]; exact h.keep2 z hz (by rwa [cutHs_swap] at hn)
-  keep2 z hz hn := by rw [cut2_swap]; exact h.keep1 z hz (by rwa [cutHs_swap] at hn)
   xfree1 p hp x hx := by
     obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
     rw [cut1_swap]; exact h.xfree2 q hq x hx
@@ -406,7 +432,7 @@ theorem cut_left : ∀ {V : Oracle → Prop} {l : Leaf} {T : Ty} {b a : Value},
         ((∃ a, lookup_var vs1 z = .Ok a) ↔ ∃ a, lookup_var vs2 z = .Ok a) := by
       intro z hz
       simp only [R, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hz
-      have hf := hok.keep1 z hz.1 hz.2
+      have hf := cut_keep hok.xs (.inl rfl) hz.1 hz.2
       exact ⟨hok.ag z hz.1 hz.2, (hbd.1 z hf).symm.trans (hbd.2 z hf)⟩
     -- the closure of the second body in the environment `Va`
     have hbdA : CtxBound Γc Va (.Lambda ps (cutE (cut2 σ) e0)) := fun x hx => by
@@ -429,7 +455,7 @@ theorem cut_left : ∀ {V : Oracle → Prop} {l : Leaf} {T : Ty} {b a : Value},
       split at ha'
       · next h =>
         have ha1 := (hR x h).1.trans ha
-        have hf := hok.keep1 x (by simp only [R, Bool.and_eq_true] at h; exact h.1)
+        have hf := cut_keep hok.xs (.inl rfl) (by simp only [R, Bool.and_eq_true] at h; exact h.1)
           (by simp only [R, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h; exact h.2)
         obtain ⟨Tb, hTb⟩ := Option.isSome_iff_exists.1 ((hbd.1 x hf).2 ⟨a, ha1⟩)
         have hr := hval x Tb a a' hTb ha1 ha'
@@ -533,6 +559,127 @@ theorem cut_code_eq (off : ¬ByResults.on) {ps : List Param} {e0 : Expr} {σ : L
       chainCodeT O P (.FunctionType Ts U) (.ClosureV ps (cutE (cut2 σ) e0) (.Env tys V2)) :=
   chainCodeT_eq (.step (cut_cstep hO off
     ⟨⟨ps, e0, σ, tys, V1, V2, rfl, rfl, h⟩, fun _ => tcv_oracle h1, fun _ => tcv_oracle h2⟩))
+
+end
+
+/-! ## The other captured values of one class -/
+
+/-- The free variables of the template `e0` of the parameters `ps` that aren't holes of `σ`. -/
+def cutVar (ps : List Param) (e0 : Expr) (σ : List (Id × Expr × Expr)) (z : Id) : Bool :=
+  occurs_free z (.Lambda ps e0) && !decide (z ∈ cutHs σ)
+
+section
+variable {O : Oracle} {P : Program} [ByResults] (hO : O.Sound)
+include hO
+
+/-- Two closures of one template whose holes have terms of the same values, and whose other free
+variables have values of one class, have one code at their type, where the classes don't go by
+results: the first is of the class of the closure of the second body in the environment of the
+first at the variables of the template (`cut_code_eq`), and this of that of the second
+(`clo_csame`). -/
+theorem cut_code (off : ¬ByResults.on) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {σT Γ : List (Id × Ty)} {U : Ty} {ps : List Param} {e0 : Expr} {σ : List (Id × Expr × Expr)}
+    {tys : List TypeBinding} {V1 V2 : List Binding}
+    (hb : tcE (pCs P) (pSs P) GT σT ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σT.lookup x))) ++ Γ) (cutE (cut2 σ) e0) = some U)
+    (htag : TyAgree σT tys) (h : CutPre O P ps e0 σ tys V1 V2)
+    (h1 : TCV O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σT.lookup x)))
+      (erase U)) (.ClosureV ps (cutE (cut1 σ) e0) (.Env tys V1)))
+    (hbd : CtxBound Γ V2 (.Lambda ps (cutE (cut2 σ) e0))) (hval : CtxV O P Γ V2)
+    (hsame : ∀ z, cutVar ps e0 σ z = true →
+      (lookup_var V1 z = .Stuck ∧ lookup_var V2 z = .Stuck) ∨
+        ∃ T a a', ibVarTy Γ z = some T ∧ lookup_var V1 z = .Ok a ∧ lookup_var V2 z = .Ok a' ∧
+          CSame O P (erase T) a a') :
+    chainCodeT O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σT.lookup x)))
+      (erase U)) (.ClosureV ps (cutE (cut1 σ) e0) (.Env tys V1)) =
+    chainCodeT O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σT.lookup x)))
+      (erase U)) (.ClosureV ps (cutE (cut2 σ) e0) (.Env tys V2)) := by
+  let R := cutVar ps e0 σ
+  let VM := V1.filter (fun b => R (Inox.Canon.key b)) ++ V2.filter (fun b => !R (Inox.Canon.key b))
+  have hlk : ∀ z, lookup_var VM z = if R z = true then lookup_var V1 z else lookup_var V2 z :=
+    lookup_keepB R V1 V2
+  have hX2 : ∀ p ∈ σ, ∀ x, occurs_free x p.2.2 = true → R x = false := by
+    intro p hp x hx
+    have hxs : x ∈ cutXs σ := List.mem_flatMap.2 ⟨p, hp, List.mem_append_right _ (fvE_sound _ hx)⟩
+    simp [R, cutVar, h.xs x hxs]
+  have hok : CutOk O P ps e0 σ tys V1 VM :=
+    { h with
+      rig2 := fun p hp x hx => by
+        rw [hlk, ite_eq_right_of_eq_false _ _ (eq_false (by rw [hX2 p hp x hx]; simp))]
+        exact h.rig2 p hp x hx
+      fill := fun W hW => by
+        obtain ⟨N, hN⟩ := h.fill W hW
+        refine ⟨N, fun m hm p hp => ?_⟩
+        rw [Inox.Local.eval_local (v1 := VM) (v2 := V2)
+          (fun z hz => by rw [hlk, ite_eq_right_of_eq_false _ _ (eq_false (by rw [hX2 p hp z hz]; simp))])]
+        exact hN m hm p hp
+      ag := fun z hz hn => by
+        rw [hlk, ite_eq_left_of_eq_true _ _ (eq_true (by simp [R, cutVar, hz, hn]))] }
+  -- `V1` and `V2` bind the variables of the template alike
+  have hbind : ∀ z, R z = true → ((∃ a, lookup_var V1 z = .Ok a) ↔ ∃ a, lookup_var V2 z = .Ok a) := by
+    intro z hz
+    rcases hsame z hz with ⟨h1, h2⟩ | ⟨T, a, a', -, h1, h2, -⟩
+    · rw [h1, h2]
+    · rw [h1, h2]; simp
+  have hbdM : CtxBound Γ VM (.Lambda ps (cutE (cut2 σ) e0)) := fun x hx => by
+    rw [hbd x hx, hlk]
+    split
+    · next hr => exact (hbind x hr).symm
+    · rfl
+  have hvalM : CtxV O P Γ VM := fun x T a hx ha => by
+    rw [hlk] at ha
+    split at ha
+    · next hr =>
+      rcases hsame x hr with ⟨h1, -⟩ | ⟨T', b, b', hT', h1, -, hc⟩
+      · rw [h1] at ha; cases ha
+      · rw [hx] at hT'; cases hT'
+        rw [h1] at ha; cases ha
+        exact (csame_self hc).1.tcv
+    · exact hval x T a hx ha
+  have hTM := TCV.clo GT hGT σT Γ hb hbdM hvalM htag
+  have hS : EnvSame O P Γ VM V2 := by
+    intro x T hx
+    rw [hlk]
+    split
+    · next hr =>
+      rcases hsame x hr with ⟨h1, h2⟩ | ⟨T', a, a', hT', h1, h2, hc⟩
+      · exact .inr ⟨h1, h2⟩
+      · rw [hx] at hT'; cases hT'
+        exact .inl ⟨a, a', h1, h2, hc⟩
+    · rcases Inox.Canon.lookup_cases V2 x with ⟨a, ha⟩ | ha
+      · exact .inl ⟨a, a, ha, ha, .step (cstep_self
+          (selfT_of_tcv (hval x T a hx ha) fun on => (off on).elim))⟩
+      · exact .inr ⟨ha, ha⟩
+  exact (cut_code_eq hO off hok h1 hTM).trans
+    ((clo_csame GT hGT σT Γ tys hb htag off).code hbdM hbd hS rfl)
+
+
+/-- `cut_code`, up to the names of the parameters and of the captured variables of the second
+closure: one equivalent to it (`EV`, as `ev_closure` gives for lambdas that pair up) of the same
+type has the same code too. -/
+theorem cut_code_ev (off : ¬ByResults.on) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {σT Γ : List (Id × Ty)} {U : Ty} {ps : List Param} {e0 : Expr} {σ : List (Id × Expr × Expr)}
+    {tys : List TypeBinding} {V1 V2 : List Binding}
+    (hb : tcE (pCs P) (pSs P) GT σT ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σT.lookup x))) ++ Γ) (cutE (cut2 σ) e0) = some U)
+    (htag : TyAgree σT tys) (h : CutPre O P ps e0 σ tys V1 V2)
+    (h1 : TCV O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σT.lookup x)))
+      (erase U)) (.ClosureV ps (cutE (cut1 σ) e0) (.Env tys V1)))
+    (hbd : CtxBound Γ V2 (.Lambda ps (cutE (cut2 σ) e0))) (hval : CtxV O P Γ V2)
+    (hsame : ∀ z, cutVar ps e0 σ z = true →
+      (lookup_var V1 z = .Stuck ∧ lookup_var V2 z = .Stuck) ∨
+        ∃ T a a', ibVarTy Γ z = some T ∧ lookup_var V1 z = .Ok a ∧ lookup_var V2 z = .Ok a' ∧
+          CSame O P (erase T) a a')
+    {c : Value} (hc : TCV O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σT.lookup x)))
+      (erase U)) c)
+    (he : Inox.Equivalent.EV (.ClosureV ps (cutE (cut2 σ) e0) (.Env tys V2)) c) :
+    chainCodeT O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σT.lookup x)))
+      (erase U)) (.ClosureV ps (cutE (cut1 σ) e0) (.Env tys V1)) =
+    chainCodeT O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σT.lookup x)))
+      (erase U)) c :=
+  (cut_code hO off hGT hb htag h h1 hbd hval hsame).trans (chainCodeT_eq (.step
+    ⟨selfT_of_tcv (TCV.clo GT hGT σT Γ hb hbd hval htag) fun on => (off on).elim,
+      selfT_of_tcv hc fun on => (off on).elim, .inr he⟩))
 
 end
 
