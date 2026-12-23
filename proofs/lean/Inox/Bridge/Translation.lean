@@ -933,6 +933,47 @@ def HasBodyW (G : Graph) (P : Program) (s : Sig) (ws : List (Id × Expr)) (body 
 /-- The body of `s` in `P` is `body`, and the graph `G` doesn't answer its calls. -/
 def HasBody (G : Graph) (P : Program) (s : Sig) (body : Expr) : Prop := HasBodyW G P s [] body
 
+/-- Where a call of `s` to values of the types of its parameters has a value, the body of `s` with
+the checks `ws` of its result has one too, with some fuel, which is the same SMT value: one half of
+the equation of the body. -/
+def BodyUnfold (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig)
+    (ws : List (Id × Expr)) (body : Expr) : Prop :=
+  ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) → ∀ n v,
+    fcall G O P n s.name [] [] vs = .Ok v → ∀ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs →
+      ∃ m w, feval G O P m (Env.Env (bind_types [] [] []) bs) (wrapRefs ws body) = .Ok w ∧
+        trV D w = trV D v
+
+/-- The calls of `s` are unfolded to `body` with the checks `ws` (`HasBodyW`), or, where `a` says
+that the graph `G` may answer them, it does, with values that the body has (`BodyUnfold`). The
+rules that only go from a call that has a value to its body hold of both; those that go from a body
+that has a value to the call ask that `a` is `false` (`BodyOk.hasBodyW`). -/
+def BodyOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (a : Bool) (s : Sig)
+    (ws : List (Id × Expr)) (body : Expr) : Prop :=
+  HasBodyW G P s ws body ∨ (a = true ∧ G s.name ≠ none ∧ BodyUnfold G O P D s ws body)
+
+theorem BodyOk.of_hasBodyW {G : Graph} {O : Oracle} {P : Program} {D : List Data} {a : Bool}
+    {s : Sig} {ws : List (Id × Expr)} {body : Expr} (h : HasBodyW G P s ws body) :
+    BodyOk G O P D a s ws body :=
+  .inl h
+
+/-- A function whose calls may not be answered is unfolded. -/
+theorem BodyOk.hasBodyW {G : Graph} {O : Oracle} {P : Program} {D : List Data} {s : Sig}
+    {ws : List (Id × Expr)} {body : Expr} (h : BodyOk G O P D false s ws body) :
+    HasBodyW G P s ws body :=
+  h.elim id fun h => absurd h.1 (by decide)
+
+/-- So is one that the graph doesn't answer. -/
+theorem BodyOk.hasBodyW_of_none {G : Graph} {O : Oracle} {P : Program} {D : List Data} {a : Bool}
+    {s : Sig} {ws : List (Id × Expr)} {body : Expr} (h : BodyOk G O P D a s ws body)
+    (hG : G s.name = none) : HasBodyW G P s ws body :=
+  h.elim id fun h => absurd hG h.2.1
+
+/-- `BodyOk` holds where the calls may be answered once it holds at all. -/
+theorem BodyOk.answerable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {a : Bool}
+    {s : Sig} {ws : List (Id × Expr)} {body : Expr} (h : BodyOk G O P D a s ws body) :
+    BodyOk G O P D true s ws body :=
+  h.imp id fun h => ⟨rfl, h.2⟩
+
 /-- The graph `G` answers the calls of `s` to values of the types of its parameters by values of
 its type, the same SMT value for arguments with the same SMT values. -/
 def GraphTy (G : Graph) (D : List Data) (s : Sig) : Prop :=
@@ -1207,6 +1248,16 @@ theorem fcall_body {s : Sig} {body : Expr} (h : HasBody G P s body) (hn : ¬n �
   dsimp only at hl
   rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), hG]
   simp only [hl]; rfl
+
+/-- Where a call of a function that satisfies `BodyOk` has a value, its body has it. -/
+theorem BodyOk.unfold {D : List Data} {a : Bool} {s : Sig} {ws : List (Id × Expr)} {body : Expr}
+    (h : BodyOk G O P D a s ws body) : BodyUnfold G O P D s ws body := by
+  rcases h with h | ⟨-, -, h⟩
+  · intro vs _ n v hc bs hbs
+    by_cases hn : n ≤ 0
+    · rw [fcall_zero hn] at hc; cases hc
+    · rw [fcall_bodyW h hn, hbs] at hc; exact ⟨_, v, hc, rfl⟩
+  · exact h
 
 /-- What the applications of function values call is not called as a function. -/
 theorem AppSig.no_call {D : List Data} {s : Sig} (h : AppSig G O P D s) (tps tenv vs)

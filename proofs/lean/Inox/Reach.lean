@@ -2025,7 +2025,7 @@ The body is evaluated in a model `M` where the calls agree and the constants of 
 have the values of the arguments, and the literals have their values in a model where the terms
 have through `w` the values that they have in `M`. -/
 theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {s : Sig} {ws : List (Id × Expr)} {body : Expr} (hbody : HasBodyW G P s ws body)
+    {s : Sig} {a : Bool} {ws : List (Id × Expr)} {body : Expr} (hbody : BodyOk G O P D a s ws body)
     (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
     (hcall : fcall G O P n s.name [] [] vs = .Ok v) {M : SmtModel} (hw : model_wf M)
@@ -2035,18 +2035,9 @@ theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP :
     {N : SmtModel} {w : SmtTerm → SmtTerm} (hN : model_wf N) (hT : Through D S s.params w N M)
     {K : List (SmtTerm × Bool)} (hK : KSound N K) {c : SmtTerm}
     (hr : reachesW w K c true (tr D S s.params body) = true) : CalledW G O P D S N w c := by
-  by_cases hn : n ≤ 0
-  · rw [fcall_zero hn] at hcall; cases hcall
-  rw [fcall_bodyW hbody hn] at hcall
-  ok_split hcall
-  rename_i bs hbs
-  replace hcall := feval_wrapRefs_ok ws hcall
-  have hE : EnvTy D s.params (Env.Env (bind_types [] [] []) bs) := by
-    intro x T hx w hw'
-    obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
-    rw [lookup_var_det hw' hu]; exact huT
-  exact called_of_reachesW hO hty hS hP (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE hcall M hw
-    (hc (n - 1)) (hV bs hbs) N w hN hT K hK c hr
+  obtain ⟨bs, m, _w, hbs, hE, hcall, -⟩ := hbody.run hvs hcall
+  exact called_of_reachesW hO hty hS hP (call_ty' hO hty hS hP m) hbty _ _ hE hcall M hw
+    (hc m) (hV bs hbs) N w hN hT K hK c hr
 
 end Reach
 
@@ -3093,7 +3084,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 value, the term of each assumption that the evaluation of its body goes through, through `w`, is
 true, with the models of `called_of_call`. -/
 theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {s : Sig} {ws : List (Id × Expr)} {body : Expr} (hbody : HasBodyW G P s ws body)
+    {s : Sig} {a : Bool} {ws : List (Id × Expr)} {body : Expr} (hbody : BodyOk G O P D a s ws body)
     (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
     (hcall : fcall G O P n s.name [] [] vs = .Ok v) {M : SmtModel} (hw : model_wf M)
@@ -3103,20 +3094,11 @@ theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     {N : SmtModel} {w : SmtTerm → SmtTerm} (hN : model_wf N) (hT : Through D S s.params w N M)
     {K : List (SmtTerm × Bool)} (hK : KSound N K) {φ : SmtTerm}
     (hr : assumesW D S s.params w K φ body = true) :
-    ∃ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs ∧
-      AHolds G O P D S (n - 1) s.params (Env.Env (bind_types [] [] []) bs) w N φ := by
-  by_cases hn : n ≤ 0
-  · rw [fcall_zero hn] at hcall; cases hcall
-  rw [fcall_bodyW hbody hn] at hcall
-  ok_split hcall
-  rename_i bs hbs
-  replace hcall := feval_wrapRefs_ok ws hcall
-  have hE : EnvTy D s.params (Env.Env (bind_types [] [] []) bs) := by
-    intro x T hx w hw'
-    obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
-    rw [lookup_var_det hw' hu]; exact huT
-  exact ⟨bs, hbs, holds_of_assumesW hO hty hS hP.data (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE
-    hcall M hw (hc (n - 1)) (hV bs hbs) N w hN hT K hK φ hr⟩
+    ∃ bs m, bind_all (s.params.map Prod.fst) vs = .Ok bs ∧
+      AHolds G O P D S m s.params (Env.Env (bind_types [] [] []) bs) w N φ := by
+  obtain ⟨bs, m, _w, hbs, hE, hcall, -⟩ := hbody.run hvs hcall
+  exact ⟨bs, m, hbs, holds_of_assumesW hO hty hS hP.data (call_ty' hO hty hS hP m) hbty _ _ hE
+    hcall M hw (hc m) (hV bs hbs) N w hN hT K hK φ hr⟩
 
 end Assumed
 

@@ -1376,14 +1376,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, -⟩, -⟩ := hsrc2
       have hFo := foData_of_check hD'
       have hDo := dataOk_of_check hD'
-      have hEq : ∀ e ∈ funEqs r, EqBody (appGraph cd O R L (codesT O R.program cd) (dataOf r))
+      have hEq : ∀ e ∈ funEqs r, EqBody (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
           (programWithR (dataOf r) (L0.refinements R) r.equations
             (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (dataOf r) (sigsR r) e :=
         fun e he => by
           obtain ⟨he, hp⟩ := List.mem_filter.mp he
           simp only [Bool.not_eq_true'] at hp
           exact eqBody_of_checkR _ (U := freeSigs r) hDo hFo hS' he
-            (eqCheck_of_P (List.all_eq_true.mp hE' e he) hp) (hGe e he)
+            (eqCheck_of_P (List.all_eq_true.mp hE' e he) hp) (.inl (hGe e he))
       have hI0 : invLowFn R r L0 = invLowFn R r L := by
         rcases hLL with rfl | rfl <;> rfl
       have := invLow_sound (C := codesT O R.program cd) (Cd := CodeTy O R L) (cd := allCd O R.program cd) hO hTW hBI hIH hF hC
@@ -1410,14 +1410,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, -⟩, -⟩ := hsrc2
       have hFo := foData_of_check hD'
       have hDo := dataOk_of_check hD'
-      have hEq : ∀ e ∈ funEqs r, EqBody (appGraph cd O R L (codesT O R.program cd) (dataOf r))
+      have hEq : ∀ e ∈ funEqs r, EqBody (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
           (programWithR (dataOf r) (L0.refinements R) r.equations
             (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (dataOf r) (sigsR r) e :=
         fun e he => by
           obtain ⟨he, hp⟩ := List.mem_filter.mp he
           simp only [Bool.not_eq_true'] at hp
           exact eqBody_of_checkR _ (U := freeSigs r) hDo hFo hS' he
-            (eqCheck_of_P (List.all_eq_true.mp hE' e he) hp) (hGe e he)
+            (eqCheck_of_P (List.all_eq_true.mp hE' e he) hp) (.inl (hGe e he))
       have hI0 : invLowFnA R r L0 = invLowFnA R r L := by
         rcases hLL with rfl | rfl <;> rfl
       rw [hI0, ← hLrefs]
@@ -1444,14 +1444,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, -⟩, -⟩ := hsrc2
       have hFo := foData_of_check hD'
       have hDo := dataOk_of_check hD'
-      have hEq : ∀ e ∈ funEqs r, EqBody (appGraph cd O R L (codesT O R.program cd) (dataOf r))
+      have hEq : ∀ e ∈ funEqs r, EqBody (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
           (programWithR (dataOf r) (L0.refinements R) r.equations
             (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (dataOf r) (sigsR r) e :=
         fun e he => by
           obtain ⟨he, hp⟩ := List.mem_filter.mp he
           simp only [Bool.not_eq_true'] at hp
           exact eqBody_of_checkR _ (U := freeSigs r) hDo hFo hS' he
-            (eqCheck_of_P (List.all_eq_true.mp hE' e he) hp) (hGe e he)
+            (eqCheck_of_P (List.all_eq_true.mp hE' e he) hp) (.inl (hGe e he))
       have hI0 : invLowFnA R r L0 = invLowFnA R r L := by
         rcases hLL with rfl | rfl <;> rfl
       rw [hI0, ← hLrefs]
@@ -3013,7 +3013,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
   have hsrc2 := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc2
   have hΓv := varsFresh_of_check (foData_of_source hsrc) hsrc2.1.2
-  refine base_true_of_solutionQR hO hty hsrc hplain hGe hFree hvs1 hbs1 hsol1
+  refine base_true_of_solutionQR hO hty hsrc hplain (fun e he => .inl (hGe e he)) hFree hvs1 hbs1
+    hsol1
     (Inox.Fresh.wf_setConst hwf (v := .Numeral i) rfl rfl)
     ⟨fun m => (hA.1 m).of_same fun s' hs' ws => ?_, fun x T hx w hw => ?_⟩ t ht
   · rw [applyAll_setConst, eval_uconst_setConst M _ (fun ⟨h1, _⟩ =>

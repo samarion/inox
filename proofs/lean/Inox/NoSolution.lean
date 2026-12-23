@@ -56,7 +56,7 @@ def Total (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) 
 program for all the values of their parameters. -/
 theorem good_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (htot : Total G O P D S) {eqs : List Equation}
-    (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M0 N : SmtModel} (cd : Codes)
+    (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G O P D S s e) {M0 N : SmtModel} (cd : Codes)
     (hM0 : model_wf M0) (hN : model_wf N) (hu : N.usortDom = M0.usortDom) :
     Good eqs (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
   fun e he vs hvs =>
@@ -172,7 +172,7 @@ theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS 
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
-    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G O P D S s e)
     {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {qs : List Expr} (hbase : BaseFor D S Γ qs r.base)
     (hqs : ∀ q ∈ qs, ∃ q', QTy D S Γ q q')
     (hfacts : FactsHoldExcept (Good r.equations) r.covered (extend r.base r.fresh) r.facts) :
