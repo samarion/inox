@@ -52,7 +52,7 @@ theorem lambda_back {O : Oracle} {P : Program} {N : Names} {R : Nat → Value �
     {Te : Nat → Ty → Prop} {cl u : Bool} {Γ : Id → Option Kind} {ps ps' : List Param}
     {body body' : Expr} {ks : List Kind} {k : Kind}
     (he : Encodes N S Te cl Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u)
-    {tys tys' : List TypeBinding} {vars' : List Binding} (hTy : TysAt O N Te T0 tys tys')
+    {tys tys' : List TypeBinding} {vars' : List Binding} (hTy : TysAt O N S.quant Te T0 tys tys')
     (hArg : S.cmpArgs ks = true →
       ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks))
     {Q : Id → Value → Prop}

@@ -46,7 +46,7 @@ theorem ParamKind.move (hX : S.Extends ek fa ta qt fu fl tot) {T T' : Ty} {k : K
   induction h with
   | elem h hq hk hT hn => exact .elem h (hX.quantQ _ hq) (hX.bag _ _ hk) hT hn
   | pure h => exact .pure h
-  | bag _ hk hT hA hA' ih => exact .bag ih (hX.bag _ _ hk) hT hA hA'
+  | bag _ hk hT hA hA' hq ih => exact .bag ih (hX.bag _ _ hk) hT hA hA' (hX.quantQ _ hq)
   | set _ hk hA hA' hn ih => exact .set ih hk hA hA' hn
   | map _ _ hf hA hA' hn hB hB' hm ih iv => exact .map ih iv hf hA hA' hn hB hB' hm
   | tupleNil => exact .tupleNil
@@ -123,7 +123,7 @@ local macro "mv" : tactic => `(tactic| first
     | exact Sig.Extends.totalAt ‹_› _ _ (by apply_assumption <;> assumption)
     | exact Sig.Extends.flat ‹_› _ _ (by apply_assumption <;> assumption)
     | exact Sig.Extends.total ‹_› _ _ (by apply_assumption <;> assumption)
-    | (apply_assumption <;> assumption)))
+    | (apply_assumption <;> first | assumption | exact TysAt.mono (Sig.Extends.quantQ ‹_›) ‹_›)))
 
 set_option linter.unusedTactic false in
 theorem Encodes.move (hX : S.Extends ek fa ta qt fu fl tot) {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr}
@@ -219,8 +219,8 @@ theorem Encodes.move (hX : S.Extends ek fa ta qt fu fl tot) {cl : Bool} {Γ : Id
   case extMember => apply Encodes.extMember <;> mv
   case extSubset => apply Encodes.extSubset <;> mv
 
-/-- `Funs` at `S.withElems ek fa ta qt fu fl tot`, where each function of `fu` is one of `S`, as flat and as
-total, the uninterpreted functions are as flat and as total, and each function at type arguments of `fa`
+/-- `Funs` at `S.withElems ek fa ta qt fu fl tot`, with the same elements that quantifiers range over,
+where each function of `fu` is one of `S`, as flat and as total, the uninterpreted functions are as flat and as total, and each function at type arguments of `fa`
 is one of `S` at other type arguments that bind the same types. -/
 theorem Funs.move (hX : S.Extends ek fa ta qt fu fl tot) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
     (hF : Funs O Ps P N T0 S)
@@ -228,8 +228,9 @@ theorem Funs.move (hX : S.Extends ek fa ta qt fu fl tot) {O : Oracle} {Ps P : Pr
     (hun : ∀ f is x, S.unint f is = some x → fl f is = S.flat f is ∧ tot f is = S.total f is)
     (hfa : ∀ f tps x, fa f tps = some x → ∃ tps0, S.funsAt f tps0 = some x ∧ ta f tps = S.totalAt f tps0 ∧
       ∀ tparams params body, FunIn f tparams params body Ps → ∀ tys,
-        bind_types tparams tps tys = bind_types tparams tps0 tys) :
+        bind_types tparams tps tys = bind_types tparams tps0 tys) (hq : ∀ i, qt i = S.quant i) :
     Funs O Ps P N T0 (S.withElems ek fa ta qt fu fl tot) := by
+  obtain rfl : qt = S.quant := funext hq
   obtain ⟨h1, h2, h3, h4⟩ := hF
   refine ⟨fun f is ks k h => ?_, fun f is ks k h => ?_, fun f tps ks k h => ?_, h4⟩
   · obtain ⟨h0, hfl, hto⟩ := hfu f is _ h

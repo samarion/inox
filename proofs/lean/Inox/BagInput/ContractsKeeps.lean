@@ -151,7 +151,7 @@ theorem resBase_post {Te : Nat → Ty → Prop} :
 these types and are equivalent to admissible ones are of their types, where elements of the types
 of quantifiers are where they are admissible (`he`). -/
 theorem resBase_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
-    (hTW : O.Answered) {Te : Nat → Ty → Prop} (hTe : TysAt O N Te T0 [] [])
+    (hTW : O.Answered) {Te : Nat → Ty → Prop} (hTe : TysAt O N S.quant Te T0 [] [])
     (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       ValChecks O P gt (encTy N (T0 i)) v' → O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true) :
     ∀ T T' k vars vars' v v' w, ResBase O Ps P N R E T0 S Te T T' k → Rel O P N R E T0 S k v v' →
@@ -214,7 +214,7 @@ theorem keepContract_holds {C : Coverage} {R0 Re : InputRead} {R : Nat → Value
     (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
     (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok)
     (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)) (hR : O.Respects) (hTW : O.Answered)
-    (hTe : TysAt O C.names (TeOf C.elems) T0 [] []) {rb : Option (Ty → Ty → Kind → Bool)}
+    (hTe : TysAt O C.names qt (TeOf C.elems) T0 [] []) {rb : Option (Ty → Ty → Kind → Bool)}
     (hK : ∀ b, rb = some b → ∃ plain, ResKeeps O R0.program Re.program C.names R T0
       (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf C.elems) C.own plain ∧
       ∀ T T' k, b T T' k = true → ResBase O R0.program Re.program C.names R E T0
@@ -296,7 +296,7 @@ theorem contractsHold_of_keep {C : Coverage} {R0 Re : InputRead} {R : Nat → Va
     (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
     (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok)
     (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)) (hR : O.Respects) (hTW : O.Answered)
-    (hTe : TysAt O C.names (TeOf C.elems) T0 [] []) {rb : Option (Ty → Ty → Kind → Bool)}
+    (hTe : TysAt O C.names qt (TeOf C.elems) T0 [] []) {rb : Option (Ty → Ty → Kind → Bool)}
     (hK : ∀ b, rb = some b → ∃ plain, ResKeeps O R0.program Re.program C.names R T0
       (C.sig.sig.withElems ek fa ta qt fu fl tot) (TeOf C.elems) C.own plain ∧
       ∀ T T' k, b T T' k = true → ResBase O R0.program Re.program C.names R E T0

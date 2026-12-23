@@ -32,11 +32,11 @@ variable (O Ps N T0 S) in
 are determined. -/
 structure HypsB : Prop where
   params : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}
-    {ks : List Kind}, TysAt O N Te T0 tys tys' → ParamsOk S N Te true ps ps' ks →
+    {ks : List Kind}, TysAt O N S.quant Te T0 tys tys' → ParamsOk S N Te true ps ps' ks →
     ∀ (vars : List Binding) (vs : List Value),
       ∃ β, O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) β
   unused : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps : List Param},
-    TysAt O N Te T0 tys tys' → (∀ p ∈ ps, Inhab S Te (Inox.Typing.paramTy p)) →
+    TysAt O N S.quant Te T0 tys tys' → (∀ p ∈ ps, Inhab S Te (Inox.Typing.paramTy p)) →
     ∀ (vars : List Binding) (vs : List Value),
       ∃ β, O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) β
 

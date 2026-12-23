@@ -622,7 +622,7 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
     (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
     (hpk : foKind A S.paramKind = true)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
-    {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
+    {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       ValChecks O P gt (encTy N (T0 i)) v' →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
@@ -656,7 +656,7 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
     have p := arg_pairC hB hSo hC hT he h ho
     have e := argTy_resolve hB.toBaseCore hT h ht
     have e' : erase (O.resolve tys' (encTy N t)) = encTy N (O.resolve tys t) := by
-      rw [hT.2.2.1, resolve_enc hO, erase_enc, e]
+      rw [hT.2.2.1.1, resolve_enc hO, erase_enc, e]
     rw [e, e'] at a p
     have c := hK.typed _ (by rw [erase_enc, e]) (hp _ _ (.base h ho) ht)
     refine ⟨e, fun vars vars' => ⟨fun v' => hTP.wfc (a.wfP vars' v'), ?_, fun v hv => ?_,

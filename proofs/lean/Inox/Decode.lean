@@ -101,7 +101,7 @@ theorem paramKind_enc (hw : S.sorts N.wbag = none) (hr : S.Unrefined) {t t' : Ty
   induction h with
   | elem _ _ _ hT hn => exact ⟨hn, hT.symm⟩
   | pure h => exact pureTy_enc hw h
-  | bag _ _ _ _ _ ih | set _ _ _ _ _ ih => simp only [noBag, encTy, ih, and_self]
+  | bag _ _ _ _ _ _ ih | set _ _ _ _ _ ih => simp only [noBag, encTy, ih, and_self]
   | map _ _ _ _ _ _ _ _ _ ih1 ih2 => simp only [noBag, encTy, ih1, ih2, Bool.and_self, and_self]
   | tupleNil => simp only [noBag, noBags, encTy, encTys, and_self]
   | tupleCons _ _ ih1 ih2 =>

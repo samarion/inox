@@ -135,7 +135,7 @@ fuel on. -/
 theorem expr_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) {Te : Nat → Ty → Prop}
     {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool} (h : Encodes N S Te true Γ e e' k u)
-    {env env' : Env} (hT : TysAt O N Te T0 (env_types env) (env_types env'))
+    {env env' : Env} (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v')
     {n : Int} {v : Value} (hv : eval O Ps true n env e = .Ok v) :
@@ -152,7 +152,7 @@ the same fuel. -/
 theorem expr_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) {Te : Nat → Ty → Prop}
     {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool} (h : Encodes N S Te true Γ e e' k u)
-    {env env' : Env} (hT : TysAt O N Te T0 (env_types env) (env_types env'))
+    {env env' : Env} (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v')
     {n : Int} {v' : Value} (hv' : eval O P true n env' e' = .Ok v') :
@@ -183,7 +183,7 @@ theorem holds_enc_iff (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hTW : O.Answered)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {u : Bool}
     (h : Encodes N S Te true Γ p p' .bool u)
-    {env env' : Env} (hT : TysAt O N Te T0 (env_types env) (env_types env'))
+    {env env' : Env} (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v') :
     O.holds Ps env p = true ↔ O.holds P env' p' = true := by
@@ -242,7 +242,7 @@ environments that relate. -/
 theorem refsOver_iff (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hTW : O.Answered)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {k : Kind} {u : Bool} {tys tys' : List TypeBinding}
-    {vars vars' : List Binding} (hT : TysAt O N Te T0 tys tys')
+    {vars vars' : List Binding} (hT : TysAt O N S.quant Te T0 tys tys')
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var vars x = .Ok v ∧
       lookup_var vars' x = .Ok v' ∧ Rel O P N R E T0 S k v v') (v : Value) :
     ∀ U, RefsOver N S Te Γ k u U →
@@ -302,7 +302,7 @@ def ParamsOver (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (u : Bool) :
 the encoded program, and then relate to themselves. -/
 theorem paramsOver_iff (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hTW : O.Answered)
-    {Te : Nat → Ty → Prop} {u : Bool} {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') :
+    {Te : Nat → Ty → Prop} {u : Bool} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys') :
     ∀ (ps : List Param) (ks : List Kind) (Γ : Id → Option Kind) (vars vars' : List Binding),
       ParamsOver N S Te u Γ ps ks →
       (∀ x k, Γ x = some k → ∃ v v', lookup_var vars x = .Ok v ∧
@@ -416,10 +416,12 @@ theorem contract_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   obtain ⟨-, -, rfl⟩ := funIn_unique hFP hlP
   rw [htf] at hEnc
   have hbody := (postBody_enc c.U hEnc).1
-  have hT : TysAt O N Tf T0 [] [] :=
-    .of hO (fun i T h => by simpa [bind_types] using hTf [] [] (by simp [hO.resolve_all]) i T h)
-      (TysRel.nil N)
-  have hT0 : TysAt O N Te0 T0 [] [] := .of hO (fun i T h => (hTe0 i T h).elim) (TysRel.nil N)
+  have hTf0 := hTf [] [] (by rw [hO.resolve_all]; exact .nil)
+  have hT : TysAt O N S.quant Tf T0 [] [] :=
+    .of hO (fun i T h => by simpa [bind_types] using hTf0.1 i T h)
+      (fun i T h hq => by simpa [bind_types] using hTf0.2 i T h hq) (TysRel.nil N)
+  have hT0 : TysAt O N S.quant Te0 T0 [] [] :=
+    .of hO (fun i T h => (hTe0 i T h).elim) (fun i T h => (hTe0 i T h).elim) (TysRel.nil N)
   have hf : Rel O P N R E T0 S (.fn ks k) (.ClosureV c.ps c.body (.Env [] []))
       (.ClosureV c.ps b' (.Env [] [])) :=
     .closure (by simp [hfl]) (fun _ => rfl) [] rfl hT (by simpa using hbody) .tupleNil rfl rfl

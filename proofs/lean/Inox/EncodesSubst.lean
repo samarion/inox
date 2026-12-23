@@ -219,9 +219,11 @@ theorem ElemTys.subst (hσ : σ.Fits N S Te Te') {is : List Nat} {tps : List Ty}
   | cons h _ ih => exact .cons (hσ.te _ _ h) ih
 
 /-- Types of elements at `Te'` give those at `Te`, for the elements of the substitution. -/
-theorem TysAt.subst (hσ : σ.Fits N S Te Te') {O : Oracle} {T0 : Nat → Ty} {tys tys' : List TypeBinding}
-    (h : TysAt O N Te' T0 tys tys') : TysAt O N Te (fun i => T0 (σ.bag i)) tys tys' :=
-  ⟨fun i T hT => h.1 _ _ (hσ.te i T hT), fun i T hT => h.2.1 _ _ (hσ.te i T hT), h.2.2⟩
+theorem TysAt.subst (hσ : σ.Fits N S Te Te') {O : Oracle} {Q : Nat → Bool} {T0 : Nat → Ty}
+    {tys tys' : List TypeBinding} (h : TysAt O N Q Te' T0 tys tys') :
+    TysAt O N (fun i => Q (σ.bag i)) Te (fun i => T0 (σ.bag i)) tys tys' :=
+  ⟨fun i T hT => h.1 _ _ (hσ.te i T hT), fun i T hT => h.2.1 _ _ (hσ.te i T hT), h.2.2.1,
+    fun i T hT hq => h.2.2.2 _ _ (hσ.te i T hT) hq⟩
 
 theorem ParamKind.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {T T' : Ty} {k : Kind} (h : ParamKind S N Te T T' k) :
     ParamKind S N Te' T T' (σ.kind k) := by
@@ -229,8 +231,8 @@ theorem ParamKind.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {T
   | elem h hq hk hT hn => exact .elem (hσ.te _ _ h) (hQ.quant _ _ h hq) (hσ.bag _ _ _ h hk) hT hn
   | pure h =>
     rw [KSub.kind_pureKind, hσ.paramKind]; exact .pure h
-  | bag _ hk hT hA hA' ih =>
-    rw [KSub.kind_bag]; exact .bag ih (hσ.bag _ _ _ hT hk) (hσ.te _ _ hT) hA hA'
+  | bag _ hk hT hA hA' hq ih =>
+    rw [KSub.kind_bag]; exact .bag ih (hσ.bag _ _ _ hT hk) (hσ.te _ _ hT) hA hA' (hQ.quant _ _ hT hq)
   | set _ hk hA hA' hn ih => rw [KSub.kind_set]; exact .set ih (hQ.fo _ hk) hA hA' hn
   | map _ _ hf hA hA' hn hB hB' hm ih iv =>
     rw [KSub.kind_map]; exact .map ih iv (hQ.fo _ hf) hA hA' hn hB hB' hm
@@ -271,7 +273,8 @@ theorem ArgTyAt.subst (hte : ∀ i T, Te i T → Te' (σ.bag i) T)
     ArgTyAt S N Te' t (σ.kind k) := by
   intro O hO T0 he tys tys' hT
   exact (h O hO (fun i => T0 (σ.bag i)) (fun i => he _) tys tys'
-    ⟨fun i T hT' => hT.1 _ _ (hte i T hT'), fun i T hT' => hT.2.1 _ _ (hte i T hT'), hT.2.2⟩).subst
+    ⟨fun i T hT' => hT.1 _ _ (hte i T hT'), fun i T hT' => hT.2.1 _ _ (hte i T hT'), hT.2.2.1,
+      fun _ _ _ h => nomatch h⟩).subst
     (U' := fun i T => T = T0 i) (fun _ _ h => h) (fun i _ k _ h => hbag i k h) (fun i _ _ h => hq i h)
     hpk hfo
 

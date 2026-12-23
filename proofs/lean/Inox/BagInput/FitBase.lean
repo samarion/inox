@@ -275,12 +275,12 @@ theorem sig_quant_ge {i : Nat} (h : ¬ i < top C) : C.sig.sig.quant i = false :=
   simp only [CSig.sig, elems_none h]
 
 theorem sigOf_quant_lt {i : Nat} (h : i < top C) : (sigOf C).quant i = C.sig.sig.quant i := by
-  simp only [sigOf, h, ↓reduceIte]
+  simp only [sigOf, quantOf, h, ↓reduceIte]
 
 /-- Quantifiers range over the elements past those of the coverage that are type parameters. -/
 theorem sigOf_quant_ge {i : Nat} (h : ¬ i < top C) (hq : (sigOf C).quant i = true) :
     ∃ a, elemsAt C i = .TypeParameter a ∧ κOf C i = .other a := by
-  simp only [sigOf, h, ↓reduceIte] at hq
+  simp only [sigOf, quantOf, h, ↓reduceIte] at hq
   have hκ : κOf C i = kindOf (K_of C) (elemsAt C i) := by simp only [κOf, h, ↓reduceIte]
   cases he : elemsAt C i with
   | TypeParameter a =>
@@ -443,7 +443,7 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
     have hi := h.1 _ hm
     rw [elemsAt_lt hi.1]
-    exact (elems_at hO hel).1 i T hm
+    exact elems_res hO hel i T hm
   have ok := fun i => by
     have h := elemOk_all hel i
     simp only [elemOk, Bool.and_eq_true] at h

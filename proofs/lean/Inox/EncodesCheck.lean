@@ -788,7 +788,7 @@ def paramKindCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) : Ty → Ty →
     if s == N.wbag then
       (paramKindCheck N S Te A A').bind fun k =>
         (Te.find? fun p => refinesCheck p.2 A && refinesCheck (encTy N p.2) A' &&
-          bagKindCheck S p.1 k).map fun p => .bag p.1
+          bagKindCheck S p.1 k && S.sig.quant p.1).map fun p => .bag p.1
     else none
   | .TupleType ts, .TupleType ts' => (paramKindsCheck N S Te ts ts').map .tuple
   | .SetType A, .SetType A' =>
@@ -842,8 +842,8 @@ theorem paramKindCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} : ∀
       obtain ⟨⟨i, T⟩, hf, rfl⟩ := Option.map_eq_some_iff.1 h
       have hp := List.find?_some hf
       simp only [Bool.and_eq_true] at hp
-      exact .bag (paramKindCheck_sound hk) (bagKindCheck_sound hp.2) (List.mem_of_find?_eq_some hf)
-        (refinesCheck_sound hp.1.1) (refinesCheck_sound hp.1.2)
+      exact .bag (paramKindCheck_sound hk) (bagKindCheck_sound hp.1.2) (List.mem_of_find?_eq_some hf)
+        (refinesCheck_sound hp.1.1.1) (refinesCheck_sound hp.1.1.2) hp.2
     · cases h
   · obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.1 h
     exact paramKindsCheck_sound hk

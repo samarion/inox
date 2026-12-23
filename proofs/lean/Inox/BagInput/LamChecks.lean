@@ -98,7 +98,7 @@ theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig}
     (h : lamsCheck N S Te g K P gt Le C = true) (hGi : InstsHold P Gi) (hGe : InstsHold Pe Ge)
     (ht : lamTypedCheck N P Gi Pe Ge C = true)
     {ps : List Param} {b : Expr} {tys : List TypeBinding}
-    (hTy : TysAt O N (TeOf Te) T0 tys (encTBs N tys))
+    (hTy : TysAt O N S0.quant (TeOf Te) T0 tys (encTBs N tys))
     (hin : ∀ ctx, mem_lambda ps b ctx L = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ C ∧ c.sub = env_subst O tys) :
     LamEnc O N S0 T0 K P gt L (QLt O N P Pe Le) ps b tys := by
@@ -276,8 +276,8 @@ theorem lamEncD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
     LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.program gt Ls
       (QLD O R0.program Re.program Le R0.sorts C.names) ps b tys := by
   have hF := progFit_of hb hpf hef
-  have h0 := tysAt_cover hO hTW hok h hi hc
-  have hT : TysAt O C.names (TeOf C.elems) (elemsAt C) tys (encTBs C.names tys) :=
+  have h0 := tysAt_cover hO hTW hok h hi hc (Q := (sigOf C).quant)
+  have hT : TysAt O C.names (sigOf C).quant (TeOf C.elems) (elemsAt C) tys (encTBs C.names tys) :=
     TysAt.of_nil hO h0 (fun i T hm => by
       have := List.all_eq_true.1 hcl _ hm
       simpa using this) hn

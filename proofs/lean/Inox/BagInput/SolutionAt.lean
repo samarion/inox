@@ -82,6 +82,13 @@ theorem sigOfCheck_plainFuns (h : sigOfCheck C = true) : plainFuns C = true := b
   simp only [sigOfCheck, Bool.and_eq_true] at h
   exact h.1.2
 
+theorem resElems_congr {Q : Nat → Bool} {T0 T1 : Nat → Ty} :
+    ∀ {is : List Nat} {us : List Ty}, (∀ i ∈ is, T0 i = T1 i) → ResElems Q T0 is us → ResElems Q T1 is us
+  | [], [], _, .nil => .nil
+  | i :: _, _ :: _, h, .cons hu hr => by
+    rw [h i (List.mem_cons_self ..)] at hu
+    exact .cons hu (resElems_congr (fun j hj => h j (List.mem_cons_of_mem _ hj)) hr)
+
 /-- The functions of the coverage at the elements of `sigOf C`, where their scopes are below `top C`
 (`scopesBelow`) and the coverage has no functions at type arguments. -/
 theorem funsDefs_elemsAt {O : Oracle} {Ps P : Program} (hsb : scopesBelow C = true)
@@ -92,12 +99,11 @@ theorem funsDefs_elemsAt {O : Oracle} {Ps P : Program} (hsb : scopesBelow C = tr
   have hb := List.all_eq_true.1 hsb _ (entryAt_mem hc)
   simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hb
   obtain ⟨hbi, hbt⟩ := hb
-  have hm : is.map (elemsAt C) = is.map (elemTy C.elems) :=
-    List.map_congr_left fun i hi => elemsAt_lt (hbi i hi)
   obtain ⟨h1, h2, h3⟩ := hF.1 f is ks k tparams params body body' c hl hd hc
-  refine ⟨h1, h2, fun tys tps hr i T hiT => ?_⟩
-  rw [elemsAt_lt (hbt _ hiT)]
-  exact h3 tys tps (hm ▸ hr) i T hiT
+  refine ⟨h1, h2, fun Q tys tps hr => ?_⟩
+  obtain ⟨e1, e2⟩ := h3 Q tys tps (resElems_congr (fun i hi => elemsAt_lt (hbi i hi)) hr)
+  exact ⟨fun i T hiT => by rw [elemsAt_lt (hbt _ hiT)]; exact e1 i T hiT,
+    fun i T hiT hq => by rw [elemsAt_lt (hbt _ hiT)]; exact e2 i T hiT hq⟩
 
 /-- What `Funs` assumes of the uninterpreted functions at `sigOf C`, for any sound oracle: both
 programs interpret them, the interpretation of the encoded program `P` encodes that of `Ps`, and
@@ -117,7 +123,7 @@ theorem unintsAt_nil (hu : C.sig.unint = []) {Ps P : Program} {T0 : Nat → Ty} 
 /-- The functions of `sigOf C`, from the functions of the coverage (`Coverage.FunsDefs`) and its
 uninterpreted functions at `sigOf C` (`UnintsAt`), where it has no functions at type arguments. -/
 theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt = [])
-    (hpf : plainFuns C = true) {Ps P : Program}
+    (hpf : plainFuns C = true) (hsb : scopesBelow C = true) (hQc : PolyQClosed C) {Ps P : Program}
     (hFs : C.FunsDefs O Ps P (elemsAt C)) (hU : UnintsAt C Ps P (elemsAt C)) :
     Funs O Ps P C.names (elemsAt C) (sigOf C) := by
   obtain ⟨h1, h3, h4⟩ := Coverage.funs_parts hok hFs
@@ -128,14 +134,28 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt 
     | some x =>
       rw [hc, Option.some_or] at h
       cases h
-      obtain ⟨Tf, tparams, params, body, body', i1, i2, he, hr⟩ := h1 f is ks k hc
       have ht : (sigOf C).total f is = C.sig.sig.total f is := by
         have : polyFuns C f is = none := by simp [polyFuns, hc]
         rw [sigOf_total, this, Option.isSome_none, Bool.false_and, Bool.or_false]
-      exact ⟨Tf, tparams, params, body, body', i1, i2, ht ▸ he.move hX, hr⟩
+      have hD := hok.2.1
+      simp only [defsCheck, bodiesCheck, Bool.and_eq_true] at hD
+      have hall := List.all_eq_true.1 hD.1.1 _ (entryAt_mem hc)
+      dsimp only at hall
+      split at hall
+      · next tparams params body body' c hd hsc =>
+        obtain ⟨i1, i2, hr⟩ := hFs.1 f is ks k tparams params body body' c hc hd hsc
+        have hb := List.all_eq_true.1 hsb _ (entryAt_mem hsc)
+        simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hb
+        refine ⟨TeOf c.types, tparams, params, body, body', i1, i2,
+          ht ▸ (encodesCheck_sound hall).move hX, fun tys tps hrs => ?_⟩
+        obtain ⟨e1, e2⟩ := hr _ tys tps (hrs.mono hX.quantQ)
+        refine ⟨e1, fun i T hiT hq => e2 i T hiT (.inl ⟨rfl, ?_⟩)⟩
+        have hq' : quantOf C i = true := hq
+        simpa only [quantOf, hb.2 _ hiT, ↓reduceIte] using hq'
+      · cases hall
     | none =>
       rw [hc, Option.none_or] at h
-      exact polyFuns_funs hO hok hfa hFs h
+      exact polyFuns_funs hO hok hfa hQc hFs h
   · obtain ⟨Tu, params, body, body', i1, i2, he, hr⟩ := hU f is ks k h
     exact ⟨Tu, params, body, body', i1, i2, he, hr O hO⟩
   · have hna : C.sig.sig.funsAt f tps = none := by simp [CSig.sig, hfa, entryOf]
@@ -144,7 +164,7 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt 
     cases hf : C.sig.sig.funs f [] with
     | none =>
       rw [hf, Option.none_or] at h
-      exact polyAt_funs hO hok hfa hFs h
+      exact polyAt_funs hO hok hfa hQc hFs h
     | some x =>
       rw [hf, Option.some_or] at h
       cases h
@@ -162,7 +182,7 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt 
           exact (Encodes.move hX (encodesCheck_sound hall)).unflat
         · have h0 : ∀ tps, bind_types [] tps tys = [] := fun tps => by cases tps <;> simp [bind_types]
           rw [h0, ← h0 []]
-          exact hr tys [] (by rw [hO.resolve_all, List.map_nil]) i T hT
+          exact (hr C.sig.sig.quant tys [] (by rw [hO.resolve_all]; exact .nil)).2 i T hT (.inr rfl)
       · cases hall
 
 /-- The elements of the coverage are among those below `top C`. -/
@@ -172,11 +192,12 @@ theorem elems_lt (hel : elemsOk C = true) : ∀ i T, (i, T) ∈ C.elems → i < 
   exact (hel.1 _ hm).1
 
 /-- `TysAt` at the types of the elements of `sigOf C`. -/
-theorem tysAt_elemsAt {O : Oracle} {Te : Types} (hlt : ∀ p ∈ Te, p.1 < top C)
-    {tys tys' : List TypeBinding} (hT : TysAt O C.names (TeOf Te) (elemTy C.elems) tys tys') :
-    TysAt O C.names (TeOf Te) (elemsAt C) tys tys' :=
+theorem tysAt_elemsAt {O : Oracle} {Q : Nat → Bool} {Te : Types} (hlt : ∀ p ∈ Te, p.1 < top C)
+    {tys tys' : List TypeBinding} (hT : TysAt O C.names Q (TeOf Te) (elemTy C.elems) tys tys') :
+    TysAt O C.names Q (TeOf Te) (elemsAt C) tys tys' :=
   ⟨fun i T h => by rw [elemsAt_lt (hlt _ h)]; exact hT.1 i T h,
-    fun i T h => by rw [elemsAt_lt (hlt _ h)]; exact hT.2.1 i T h, hT.2.2⟩
+    fun i T h => by rw [elemsAt_lt (hlt _ h)]; exact hT.2.1 i T h, hT.2.2.1,
+    fun i T h hq => by rw [elemsAt_lt (hlt _ h)]; exact hT.2.2.2 i T h hq⟩
 
 end
 
@@ -228,8 +249,8 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
       (elemsAt C) (sigOf C))
     (hV : VarsFwd O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
       (elemsAt C) (sigOf C) C.varFns)
-    {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution O Re vs' := by
-  obtain ⟨hp, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
+    (hQc : PolyQClosed C) {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution O Re vs' := by
+  obtain ⟨hp, -, hsb, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
   obtain ⟨hFs, hB⟩ := coverCheck_sigOf hO hTW hok h hi hc
   have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
@@ -240,9 +261,9 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, hcs⟩, -⟩, -⟩, -⟩, hftE⟩, -⟩, hvars⟩, hqs⟩ := h0
   rw [hpl] at hel
   have hC := (Coverage.funs_parts hok hFs).2.2
-  have hF := funs_sigOf hO hok hfa (sigOfCheck_plainFuns hc) hFs hU
+  have hF := funs_sigOf hO hok hfa (sigOfCheck_plainFuns hc) hsb hQc hFs hU
   have hX := sigOf_extends hfa
-  have hT' := tysAt_elemsAt (fun p hp => elems_lt hel p.1 p.2 hp) hT
+  have hT' := tysAt_elemsAt (fun p hp => elems_lt hel p.1 p.2 hp) (hT (sigOf C).quant)
   obtain ⟨hty, bs, hbind, hq⟩ := hs
   have htyOfE : Re.vars.map (fun p => Re.tyOf p.1 p.2) = Re.vars.map Prod.snd := by
     simp [InputRead.tyOf, hftE]

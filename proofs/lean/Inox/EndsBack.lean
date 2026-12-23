@@ -445,7 +445,7 @@ theorem call_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hFS : FunIn f tparams params body Ps) (hFP : FunIn f tparams params body' P)
     (hEnc : Encodes N S Tf true (fun x => (params.zip ks).lookup x) body body' kb ub)
     {tps tps' : List Ty} {tenv tenv' : List TypeBinding}
-    (hT : TysAt O N Tf T0 (bind_types tparams tps tenv) (bind_types tparams tps' tenv'))
+    (hT : TysAt O N S.quant Tf T0 (bind_types tparams tps tenv) (bind_types tparams tps' tenv'))
     {vs vs' : List Value} (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
     {fuel : Int} (hfn : fuel ≤ n) :
     Back (Rel O P N R E T0 S kb) (fcallA A noGraph O Ps fuel f tps tenv vs)
@@ -474,7 +474,7 @@ theorem construct_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
     {fs : List (Id × Kind)} (hc : CtorIn S.invs c s fs Ps) (hc' : CtorIn S.invs c s fs P)
     {tps : List Ty} {k : Kind} (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps k)
     (hnb : noBags N tps = true) {env env' : Env}
-    (hT : TysAt O N Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
+    (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
     (hR : Rel O P N R E T0 S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
       (.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs')) {fuel : Int}
     (hfn : fuel ≤ n)
@@ -1414,7 +1414,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     · simp only [e2]
     simp only [e1, e2] at hv' ⊢
     exact (call_back hB hSo hF hasms hA ihn hFS hFP hEnc
-      (.of hB.sound (hTf _ _ hr1) (hE.1.2.2.bind tparams hnb)) hR hfn).1 hv'
+      (.ofAnd hB.sound (hTf _ _ hr1) (hE.1.2.2.1.bind tparams hnb)) hR hfn).1 hv'
   | @callAt cl Γ f tps ks k es es' hf ha hnb hcl1 iha =>
     intro hcl
     subst hcl
@@ -1430,7 +1430,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     · simp only [e2]
     simp only [e1, e2] at hv' ⊢
     exact (call_back hB hSo hF hasms hA ihn hFS hFP hEnc
-      (.of hB.sound (hTf _) (hE.1.2.2.bind tparams hnb)) hR hfn).1 hv'
+      (.exact hB.sound hB.erased (hTf _) (hE.1.2.2.1.bind tparams hnb)) hR hfn).1 hv'
   | @uninterp cl Γ u is f tps ks k es es' hf hts _ hu0 hcl1 ha iha =>
     intro hcl
     subst hcl
@@ -1450,7 +1450,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         rw [uninterp_fun hIP hrP e1 hf0 hbs'] at hv'
         rw [uninterp_fun hIS hrS e2 hf0 hbs]
         exact ihn (fuel - 1).toNat (by omega) hEnc (Env.Env [] bs) (Env.Env [] bs')
-          ⟨.of hB.sound hTu (TysRel.nil N), hl⟩ (fuel - 1) (by omega) hv'
+          ⟨.exact hB.sound hB.erased hTu (TysRel.nil N), hl⟩ (fuel - 1) (by omega) hv'
       · exact uninterp_stuck hIS hrS e2 hf0 (bind_all_stuck (rel_tuple_len hR) hbs')
     · rw [uninterp_oof e1 hf0] at hv'; cases hv'
   | adt tps tps' hc htps hnb hi ha iha =>
@@ -1467,7 +1467,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     · simp only [e2]
     simp only [e1, e2] at hv' ⊢
     exact construct_stuck hB hSo hF hasms hA ihn (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hi hnb hE.1
-      (Rel.adt hc hR (.inr (tps_enc hB.sound N hE.1.2.2 hnb))) hfn hv'
+      (Rel.adt hc hR (.inr (tps_enc hB.sound N hE.1.2.2.1 hnb))) hfn hv'
   | adtApp tps tps' hc ha htps hnb hi iha =>
     intro hcl
     subst hcl
@@ -1482,7 +1482,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     · simp only [e2]
     simp only [e1, e2] at hv' ⊢
     exact construct_stuck hB hSo hF hasms hA ihn (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hi hnb hE.1
-      (Rel.app hc hR (tps_enc hB.sound N hE.1.2.2 hnb).1 (tps_enc hB.sound N hE.1.2.2 hnb).2) hfn hv'
+      (Rel.app hc hR (tps_enc hB.sound N hE.1.2.2.1 hnb).1 (tps_enc hB.sound N hE.1.2.2.1 hnb).2) hfn hv'
   | app hff hcl1 hf ha ihf iha =>
     intro hcl
     subst hcl
@@ -2090,7 +2090,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     by_cases hpos2 : ¬ 0 < fuel - 1
     · simp only [fevalA, hargs, show fuel - 1 ≤ 0 by omega, dite_true, reduceCtorEq] at hv'
     replace hpos2 : 0 < fuel - 1 := by omega
-    rw [uninterp_fun (hI _ (ht O hB.sound T0 _ _ hE.1))
+    rw [uninterp_fun (hI _ (ht O hB.sound T0 _ _ hE.1.weak))
       (by simp only [env_types, resolve_merge_tys hB.sound hAB hl]) hargs hpos2 rfl] at hv'
     simp only [fevalA, feval_setA, env_vars, lookup_var, h01, h02, h12, dite_true,
       dite_false, Ne.symm h01, Ne.symm h02, Ne.symm h12, set_elems] at hv'

@@ -31,8 +31,8 @@ theorem lamEnc_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck
     (hin : ∀ ctx, mem_lambda ps b ctx Ls = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ Cc ∧ c.sub = env_subst O tys) :
     LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) P gt Ls (QLe C.names Le) ps b tys := by
-  have h0 := tysAt_cover hO hTW hok h hi hc
-  have hT : TysAt O C.names (TeOf C.elems) (elemsAt C) tys (encTBs C.names tys) :=
+  have h0 := tysAt_cover hO hTW hok h hi hc (Q := (sigOf C).quant)
+  have hT : TysAt O C.names (sigOf C).quant (TeOf C.elems) (elemsAt C) tys (encTBs C.names tys) :=
     TysAt.of_nil hO h0 (fun i T hm => by
       have := List.all_eq_true.1 hcl _ hm
       simpa using this) hn

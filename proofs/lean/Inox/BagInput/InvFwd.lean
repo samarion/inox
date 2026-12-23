@@ -29,7 +29,7 @@ theorem holds_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hR : O.Respects) (hTW : O.Answered) {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind}
     {p p' : Expr} {k : Kind} {u : Bool} (h : Encodes N S Te cl Γ p p' k u)
     (hcl : S.asms = true → cl = true) (hk : TruthKind k p u cl) {env env' : Env}
-    (hT : TysAt O N Te T0 (env_types env) (env_types env'))
+    (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v')
     (hp : O.holds Ps env p = true) : O.holds P env' p' = true := by
@@ -160,7 +160,7 @@ include hB hok hfa hF hW hpe hsk hR hTW
 
 /-- A term that `termCheck` accepts holds of the encodings of the values of which it holds. -/
 theorem termCheck_fwd {Te : Types} {k : Kind} {x : Id} {p p' : Expr} (h : termCheck C Te k x p p' = true)
-    {tys tys' : List TypeBinding} (hT : TysAt O C.names (TeOf Te) (elemsAt C) tys tys')
+    {tys tys' : List TypeBinding} (hT : TysAt O C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys')
     (vars vars' : List Binding) {v v' : Value} (hv : Rel O P C.names R E (elemsAt C) (sigOf C) k v v')
     (hp : O.holds Ps (.Env tys (.Binding x v :: vars)) p = true) :
     O.holds P (.Env tys' (.Binding x v' :: vars')) p' = true :=
@@ -170,7 +170,7 @@ theorem termCheck_fwd {Te : Types} {k : Kind} {x : Id} {p p' : Expr} (h : termCh
     (rel_binding hv _ _ _ _) hp
 
 theorem invsFwd_of_check (h : invsFwdCheck C = true)
-    (hT : TysAt O C.names (TeOf C.elems) (elemsAt C) [] []) {s : Id} {args : List Ty} {k : Kind}
+    (hT : TysAt O C.names (sigOf C).quant (TeOf C.elems) (elemsAt C) [] []) {s : Id} {args : List Ty} {k : Kind}
     (hs : (s, args, k) ∈ C.fnSorts) : InvFwd O Ps P C.names R E (elemsAt C) (sigOf C) s args k := by
   intro g hg v v' hv hi
   have h := List.all_eq_true.1 h _ hs
@@ -180,7 +180,7 @@ theorem invsFwd_of_check (h : invsFwdCheck C = true)
     ((inv_iff_holds hTW _ _ _ _ _ "x").1 hi))
 
 theorem predsFwd_of_check {refs : List SortRefs} (h : refsFwdCheck C refs = true)
-    (hT : TysAt O C.names (TeOf C.elems) (elemsAt C) [] []) {s : Id} {args : List Ty} {tps : List Id} :
+    (hT : TysAt O C.names (fun _ => true) (TeOf C.elems) (elemsAt C) [] []) {s : Id} {args : List Ty} {tps : List Id} :
     PredsFwd O Ps P C.names R E (elemsAt C) (sigOf C)
       (fun k x p p' => (k, x, p, p') ∈ refsFor refs s args tps) (bind_types tps args [])
       (bind_types tps (encTys C.names args) []) := by
@@ -191,12 +191,12 @@ theorem predsFwd_of_check {refs : List SortRefs} (h : refsFwdCheck C refs = true
   rcases h with h | ⟨⟨⟨hl, hn⟩, hL⟩, h⟩
   · rw [h] at hr; cases hr
   refine termCheck_fwd hB hok hfa hF hW hpe hsk hR hTW (h _ hr)
-    (.of hB.sound (fun i V hV => ?_) ((TysRel.nil C.names).bind tps hn)) vars vars' hv hp
+    (.exact hB.sound hB.erased (fun i V hV => ?_) ((TysRel.nil C.names).bind tps hn)) vars vars' hv hp
   obtain ⟨h1, h2⟩ := hL _ hV
   obtain ⟨⟨j, T⟩, hj, h2⟩ := List.any_eq_true.1 h2
   simp only [Bool.and_eq_true, beq_iff_eq] at h2
   obtain ⟨rfl, h3⟩ := h2
-  rw [resolve_field hB.sound hl (tyEq_eq h1), tyEq_eq h3, ← hT.1 _ _ hj, Inox.Bridge.resolve_empty hB.sound]
+  rw [resolve_field hB.sound hl (tyEq_eq h1), tyEq_eq h3, ← hT.2.2.2 _ _ hj rfl, Inox.Bridge.resolve_empty hB.sound]
 
 end
 

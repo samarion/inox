@@ -536,7 +536,7 @@ theorem paramKind_plain {Te : Nat → Ty → Prop} {t t' : Ty} {k : Kind}
   induction h with
   | elem _ _ _ hT _ => exact fun _ => hT
   | pure h => exact fun _ => (encTy_pure N h).symm
-  | bag _ _ _ _ _ ih =>
+  | bag _ _ _ _ _ _ ih =>
     intro e
     simp only [erase, Ty.BagType.injEq] at e
     simp only [encTy, ih e]
@@ -564,7 +564,7 @@ theorem paramKind_erase (hO : O.Sound) {Te : Nat → Ty → Prop} (tys : List Ty
   induction h with
   | elem _ _ _ hT _ => rw [hT]
   | pure h => rw [encTy_pure N h]
-  | bag _ _ _ _ _ ih =>
+  | bag _ _ _ _ _ _ ih =>
     rw [encTy, hO.resolve, hO.resolve tys (.ADTType _ _)]
     simp only [hO.resolve_all, erase, erase_all, ih]
   | set _ _ _ _ _ ih =>
@@ -589,7 +589,7 @@ theorem paramKind_erase (hO : O.Sound) {Te : Nat → Ty → Prop} (tys : List Ty
 encoder makes of it. -/
 theorem param_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop}
-    {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
+    {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     {t t' : Ty} {k : Kind} (h : ParamKind S N Te t t' k)
@@ -598,25 +598,25 @@ theorem param_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   have hO := hB.sound
   induction h with
   | @elem i T T' k h hq hk hT' hn =>
-    exact elem_pair hB hq hk (hT.1 i _ h) (hT' ▸ hT.2.1 i _ h) (he i hq)
+    exact elem_pair hB hq hk (hT.2.2.2 i _ h hq) (hT' ▸ hT.exactP hB.sound h hq) (he i hq)
   | pure h => exact pure_pair hB hSo hC h
-  | @bag i T A A' k h hk hi hA hA' ih =>
+  | @bag i T A A' k h hk hi hA hA' hq ih =>
     simp only [BagsPlain] at hp
     simp only [BagsOf] at ho
     obtain rfl := refines_plain hA hp
     obtain rfl := paramKind_plain h hp
-    exact bag_pair hB.toBaseCore (ho i hi) (hT.2.1 i _ hi)
+    exact bag_pair hB.toBaseCore (ho i hi) (hT.exactP hB.sound hi hq)
   | set h hk hA hA' hn ih =>
     simp only [BagsPlain] at hp
     simp only [BagsOf] at ho
     exact set_pair hB.toBaseCore (param_alike hB hSo hC hT h) (ih hp ho) hk
-      (refines_enc hO hT.2.2 hA hA' hn).1
+      (refines_enc hO hT.2.2.1 hA hA' hn).1
   | map h h' hf hA hA' hn hV hV' hm ihk ihv =>
     simp only [BagsPlain] at hp
     simp only [BagsOf] at ho
     exact map_pair hB.toBaseCore (param_alike hB hSo hC hT h) (param_alike hB hSo hC hT h')
-      (ihk hp.1 ho.1) (ihv hp.2 ho.2) hf (refines_enc hO hT.2.2 hA hA' hn).1
-      (refines_enc hO hT.2.2 hV hV' hm).1
+      (ihk hp.1 ho.1) (ihv hp.2 ho.2) hf (refines_enc hO hT.2.2.1 hA hA' hn).1
+      (refines_enc hO hT.2.2.1 hV hV' hm).1
   | tupleNil => exact nil_pair hO
   | tupleCons h h' iht ihr =>
     simp only [BagsPlain] at hp
@@ -632,7 +632,7 @@ theorem param_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
 bindings. -/
 theorem arg_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
-    (hT : TysAt O N Te T0 tys tys')
+    (hT : TysAt O N S.quant Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     {t : Ty} {k : Kind} (h : ArgTy S N Te t k)
@@ -646,14 +646,14 @@ theorem arg_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   have enc : ∀ {t : Ty}, noBag N t = true →
       erase (O.resolve [] (erase (O.resolve tys' (encTy N t)))) =
         encTy N (erase (O.resolve [] (erase (O.resolve tys t)))) := fun hn => by
-    rw [hT.2.2.1, resolve_enc hO, erase_enc]
+    rw [hT.2.2.1.1, resolve_enc hO, erase_enc]
     exact (refines_enc hO (TysRel.nil N) .refl .refl
-      (noBag_erase N _ (noBag_resolve hO N tys _ (hT.2.2.2 _ hO) hn))).1
+      (noBag_erase N _ (noBag_resolve hO N tys _ (hT.2.2.1.2 _ hO) hn))).1
   induction h with
   | @elem i t k h hq hk =>
     have e := hB.erased i
-    exact elem_pair hB hq hk (by rw [hT.1 i _ h, e, hB.closed])
-      (by rw [hT.2.1 i _ h, erase_enc, e, enc0]) (he i hq)
+    exact elem_pair hB hq hk (by rw [hT.1 i _ h, hB.closed])
+      (by rw [hT.2.1 i _ h, enc0]) (he i hq)
   | refine _ ih =>
     rw [hO.resolve, encTy, hO.resolve tys']
     simp only [BagsOf] at ho
@@ -666,7 +666,7 @@ theorem arg_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     rw [hO.resolve, encTy, hO.resolve tys']
     simp only [BagsOf] at ho
     simp only [erase, hO.resolve_all, erase_all]
-    exact bag_pair hB.toBaseCore (ho i hi) (by rw [hT.2.1 i _ hi, erase_enc, e, enc0])
+    exact bag_pair hB.toBaseCore (ho i hi) (by rw [hT.2.1 i _ hi, enc0])
   | set h hk hn ih =>
     have hA := arg_alike hB hSo hC hT h
     rw [hO.resolve, encTy, hO.resolve tys']
@@ -956,7 +956,7 @@ theorem elem_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {tys tys' : Lis
 relate and check are typed (`OwnedC`). -/
 theorem arg_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
-    (hT : TysAt O N Te T0 tys tys')
+    (hT : TysAt O N S.quant Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       ValChecks O P gt (encTy N (T0 i)) v' →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
@@ -971,14 +971,14 @@ theorem arg_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   have enc : ∀ {t : Ty}, noBag N t = true →
       erase (O.resolve [] (erase (O.resolve tys' (encTy N t)))) =
         encTy N (erase (O.resolve [] (erase (O.resolve tys t)))) := fun hn => by
-    rw [hT.2.2.1, resolve_enc hO, erase_enc]
+    rw [hT.2.2.1.1, resolve_enc hO, erase_enc]
     exact (refines_enc hO (TysRel.nil N) .refl .refl
-      (noBag_erase N _ (noBag_resolve hO N tys _ (hT.2.2.2 _ hO) hn))).1
+      (noBag_erase N _ (noBag_resolve hO N tys _ (hT.2.2.1.2 _ hO) hn))).1
   induction h with
   | @elem i t k h hq hk =>
     have e := hB.erased i
-    exact elem_pairC hB hq hk (by rw [hT.1 i _ h, e, hB.closed])
-      (by rw [hT.2.1 i _ h, erase_enc, e, enc0]) (he i hq)
+    exact elem_pairC hB hq hk (by rw [hT.1 i _ h, hB.closed])
+      (by rw [hT.2.1 i _ h, enc0]) (he i hq)
   | refine _ ih =>
     rw [hO.resolve, encTy, hO.resolve tys']
     simp only [BagsOf] at ho
@@ -991,7 +991,7 @@ theorem arg_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     rw [hO.resolve, encTy, hO.resolve tys']
     simp only [BagsOf] at ho
     simp only [erase, hO.resolve_all, erase_all]
-    exact bag_pairC hB.toBaseCore (ho i hi) (by rw [hT.2.1 i _ hi, erase_enc, e, enc0])
+    exact bag_pairC hB.toBaseCore (ho i hi) (by rw [hT.2.1 i _ hi, enc0])
   | set h hk hn ih =>
     have hA := arg_alike hB hSo hC hT h
     rw [hO.resolve, encTy, hO.resolve tys']

@@ -45,27 +45,29 @@ theorem bagsOfCheck_sound {Te : Types} {own : List Nat} {ok : Nat → Prop} (h :
     · split <;> simp_all
 
 section
-variable {O : Oracle} {N : Names} {T0 : Nat → Ty} {Te : Types} {tys tys' : List TypeBinding}
+variable {O : Oracle} {N : Names} {Q : Nat → Bool} {T0 : Nat → Ty} {Te : Types} {tys tys' : List TypeBinding}
 
-theorem elemAt_eq (hO : O.Sound) (hT : TysAt O N (TeOf Te) T0 tys tys') {t u : Ty}
-    (h : elemAt T0 Te t = some u) : O.resolve tys t = u := by
+theorem elemAt_eq (hO : O.Sound) (hT : TysAt O N Q (TeOf Te) T0 tys tys') {t u : Ty}
+    (h : elemAt T0 Te t = some u) (hx : erase (O.resolve tys t) = O.resolve tys t) : O.resolve tys t = u := by
   unfold elemAt at h
   split at h
   · next hc => cases h; exact resolve_closed hO _ _ hc
   · obtain ⟨⟨i, t'⟩, hf, rfl⟩ := Option.map_eq_some_iff.1 h
     have := List.find?_some hf
     cases tyEq_eq this
+    rw [← hx]
     exact hT.1 i _ (List.mem_of_find?_eq_some hf)
 
 theorem atTy_of_elemAt {t u : Ty} (h : elemAt T0 Te t = some u) : atTy T0 Te t = u := by
   unfold atTy
   split <;> simp [h]
 
-theorem getD_eq (hO : O.Sound) (hT : TysAt O N (TeOf Te) T0 tys tys') {t v : Ty}
+theorem getD_eq (hO : O.Sound) (hT : TysAt O N Q (TeOf Te) T0 tys tys') {t v : Ty}
+    (hx : erase (O.resolve tys t) = O.resolve tys t)
     (h : O.resolve tys t = v) : O.resolve tys t = (elemAt T0 Te t).getD v := by
   cases he : elemAt T0 Te t with
   | none => exact h
-  | some u => exact elemAt_eq hO hT he
+  | some u => exact elemAt_eq hO hT he hx
 
 theorem consTy_eq (hO : O.Sound) (t : Ty) (ts : List Ty) :
     O.resolve tys (.TupleType (t :: ts)) =
@@ -75,8 +77,13 @@ theorem consTy_eq (hO : O.Sound) (t : Ty) (ts : List Ty) :
   rw [e, e, hO.resolve_all]
   rfl
 
-theorem atTy_arg (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : TysAt O N (TeOf Te) T0 tys tys') {S : Sig} {t : Ty} {k : Kind}
-    (h : ArgTy S N (TeOf Te) t k) : O.resolve tys t = atTy T0 Te t := by
+/-- What an environment makes of a type of `ArgTy`, where it makes an erased type of it, from what
+it makes of the types of elements. -/
+theorem atTy_arg (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : TysAt O N Q (TeOf Te) T0 tys tys')
+    {S : Sig} {t : Ty} {k : Kind} (h : ArgTy S N (TeOf Te) t k)
+    (hx : erase (O.resolve tys t) = O.resolve tys t) : O.resolve tys t = atTy T0 Te t := by
+  have e : ∀ ts, O.resolve tys (.TupleType ts) = .TupleType (O.resolve_all tys ts) := fun ts => by
+    rw [hO.resolve]
   induction h with
   | @elem i t k h _ _ =>
     have : ∃ u, elemAt T0 Te t = some u := by
@@ -87,37 +94,69 @@ theorem atTy_arg (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : T
         rw [Option.isSome_map, List.find?_isSome]
         exact ⟨_, h, hr _ h⟩
     obtain ⟨u, hu⟩ := this
-    rw [elemAt_eq hO hT hu, atTy_of_elemAt hu]
+    rw [elemAt_eq hO hT hu hx, atTy_of_elemAt hu]
   | pure _ hc _ =>
     rw [resolve_closed hO _ _ hc]
     exact (atTy_of_elemAt (by simp [elemAt, hc])).symm
-  | refine _ ih =>
-    rw [atTy]; exact getD_eq hO hT (by rw [hO.resolve]; simp only [ih])
-  | bag _ _ _ ih => rw [atTy]; exact getD_eq hO hT (by rw [hO.resolve]; simp only [ih])
-  | set _ _ _ ih => rw [atTy]; exact getD_eq hO hT (by rw [hO.resolve]; simp only [ih])
-  | map _ _ _ _ _ ih ih' => rw [atTy]; exact getD_eq hO hT (by rw [hO.resolve]; simp only [ih, ih'])
+  | refine _ _ =>
+    rw [hO.resolve] at hx
+    exact absurd hx (erase_ne_refine _)
+  | bag _ _ _ ih =>
+    have hx1 := hx
+    rw [hO.resolve] at hx1
+    simp only [erase, Ty.BagType.injEq] at hx1
+    rw [atTy]; exact getD_eq hO hT hx (by rw [hO.resolve]; simp only [ih hx1])
+  | set _ _ _ ih =>
+    have hx1 := hx
+    rw [hO.resolve] at hx1
+    simp only [erase, Ty.SetType.injEq] at hx1
+    rw [atTy]; exact getD_eq hO hT hx (by rw [hO.resolve]; simp only [ih hx1])
+  | map _ _ _ _ _ ih ih' =>
+    have hx1 := hx
+    rw [hO.resolve] at hx1
+    simp only [erase, Ty.MapType.injEq] at hx1
+    rw [atTy]; exact getD_eq hO hT hx (by rw [hO.resolve]; simp only [ih hx1.1, ih' hx1.2])
   | tupleNil =>
     have h : elemAt T0 Te (.TupleType []) = some (.TupleType []) := by
       simp [elemAt, closedTy, closedTys]
-    rw [elemAt_eq hO hT h, atTy_of_elemAt h]
-  | tupleCons _ _ ih ihr =>
-    rw [atTy]; exact getD_eq hO hT (by rw [consTy_eq hO, ih, ihr])
+    rw [elemAt_eq hO hT h hx, atTy_of_elemAt h]
+  | @tupleCons t ts _ _ _ _ ih ihr =>
+    have hx' := hx
+    rw [e, hO.resolve_all] at hx'
+    simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at hx'
+    have h2 : erase (O.resolve tys (.TupleType ts)) = O.resolve tys (.TupleType ts) := by
+      rw [e]; simp only [erase, hx'.2]
+    rw [atTy]; exact getD_eq hO hT hx (by rw [consTy_eq hO, ih hx'.1, ihr h2])
 
-/-- What an environment makes of a type of `FnsTy`, from what it makes of the types of elements. -/
-theorem atTy_eq (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : TysAt O N (TeOf Te) T0 tys tys') {S : Sig} {ok : Ty → Prop}
-    {G : Ty → Kind → Prop} {t : Ty} {k : Kind} (h : FnsTy S N (TeOf Te) ok G t k) :
+/-- What an environment makes of a type of `FnsTy`, where it makes an erased type of it, from what it
+makes of the types of elements. -/
+theorem atTy_eq (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : TysAt O N Q (TeOf Te) T0 tys tys')
+    {S : Sig} {ok : Ty → Prop}
+    {G : Ty → Kind → Prop} {t : Ty} {k : Kind} (h : FnsTy S N (TeOf Te) ok G t k)
+    (hx : erase (O.resolve tys t) = O.resolve tys t) :
     O.resolve tys t = atTy T0 Te t := by
+  have e : ∀ ts, O.resolve tys (.TupleType ts) = .TupleType (O.resolve_all tys ts) := fun ts => by
+    rw [hO.resolve]
   induction h with
-  | base h _ => exact atTy_arg hO hr hT h
+  | base h _ => exact atTy_arg hO hr hT h hx
   | @fn ts u _ _ _ _ _ _ ih ihu =>
+    have hx' := hx
+    rw [hO.resolve] at hx'
+    simp only [erase, Ty.FunctionType.injEq] at hx'
+    have h1 : erase (O.resolve tys (.TupleType ts)) = O.resolve tys (.TupleType ts) := by
+      rw [e]; simp only [erase, hx'.1]
     rw [atTy]
-    refine getD_eq hO hT ?_
-    rw [← ih, ← ihu]
-    have e : O.resolve tys (.TupleType ts) = .TupleType (O.resolve_all tys ts) := by rw [hO.resolve]
+    refine getD_eq hO hT hx ?_
+    rw [← ih h1, ← ihu hx'.2]
     rw [e, hO.resolve]
     rfl
-  | tupleCons _ _ ih ihr =>
-    rw [atTy]; exact getD_eq hO hT (by rw [consTy_eq hO, ih, ihr])
+  | @tupleCons t ts _ _ _ _ ih ihr =>
+    have hx' := hx
+    rw [e, hO.resolve_all] at hx'
+    simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at hx'
+    have h2 : erase (O.resolve tys (.TupleType ts)) = O.resolve tys (.TupleType ts) := by
+      rw [e]; simp only [erase, hx'.2]
+    rw [atTy]; exact getD_eq hO hT hx (by rw [consTy_eq hO, ih hx'.1, ihr h2])
 
 end
 
@@ -230,7 +269,7 @@ theorem foFnTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} 
 def Coverage.FnsAt (C : Coverage) (O : Oracle) (T0 : Nat → Ty) (S : Sig) (t : Ty) (k : Kind) : Prop :=
   (t, k) ∈ C.fnKinds ∧ erase t = t ∧
     ∃ (Te : Types) (tys tys' : List TypeBinding) (ts : List Ty) (u : Ty) (ks : List Kind) (k' : Kind),
-      TysAt O C.names (TeOf Te) T0 tys tys' ∧ k = .fn ks k' ∧
+      TysAt O C.names S.quant (TeOf Te) T0 tys tys' ∧ k = .fn ks k' ∧
         t = O.resolve tys (.FunctionType ts u) ∧ (S.cmpArgs ks = true →
           ArgTy S C.names (TeOf Te) (.TupleType ts) (.tuple ks))
 
@@ -255,7 +294,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (hRs : Inox.FEquivalent.FRespects noGraph O Ps)
     (hR : Inox.FEquivalent.FRespects noGraph O P) (hs : FnTyping.SameFns Ps P)
     {plain : Ty → Prop} (hK : Keeps O P plain)
-    (hp : ∀ Te tys tys', TysAt O C.names (TeOf Te) T0 tys tys' → ∀ t k,
+    (hp : ∀ Te tys tys', TysAt O C.names qt (TeOf Te) T0 tys tys' → ∀ t k,
       FnsTy (C.sig.sig.withElems ek fa ta qt fu fl tot) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
         OwnedC O P C.names R T0 i) (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds)
         t k → erase t = t → plain (encTy C.names (O.resolve tys t)))
@@ -274,7 +313,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
       Inox.AsmConverse.ftOf Ps = .TotalFunctions)
     (ha : ∀ t k, C.FnsAt O T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) t k →
       Admits O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) t k)
-    (hTe : C.fnSorts ≠ [] → TysAt O C.names (TeOf C.elems) T0 [] [] ∧
+    (hTe : C.fnSorts ≠ [] → TysAt O C.names qt (TeOf C.elems) T0 [] [] ∧
       ∀ p ∈ C.elems, T0 p.1 = elemTy C.elems p.1)
     (hD : FnSorts O Ps P (C.sig.sig.withElems ek fa ta qt fu fl tot) C.names A (TeOf C.elems)
       (fun A => ∀ i, TeOf C.elems i A → OwnedC O P C.names R T0 i)
@@ -293,7 +332,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   -- the encoded program admits the encodings of the functions of the types of functions of a
   -- configuration of the types of elements
   have hadm : ∀ {L : Types} {tys tys' : List TypeBinding}, (∀ p ∈ L, T0 p.1 = elemTy C.elems p.1) →
-      (∀ p ∈ L, tyEq p.2 p.2 = true) → TysAt O C.names (TeOf L) T0 tys tys' → ∀ ts u ks k,
+      (∀ p ∈ L, tyEq p.2 p.2 = true) → TysAt O C.names qt (TeOf L) T0 tys tys' → ∀ ts u ks k,
       FnsTy (C.sig.sig.withElems ek fa ta qt fu fl tot) C.names (TeOf L)
         (fun A => ∀ i, TeOf L i A → OwnedC O P C.names R T0 i)
         (fun t k => (atTy (elemTy C.elems) L t, k) ∈ C.fnKinds) (.FunctionType ts u) (.fn ks k) →
@@ -305,9 +344,10 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
         (O.resolve tys (.FunctionType ts u)) (.fn ks k) := by
     intro L tys tys' e hr hT ts u ks k hf hg hc he
     refine ha _ _ ⟨?_, ?_, L, tys, tys', ts, u, ks, k, hT, rfl, rfl, hc⟩
-    · have hT' : TysAt O C.names (TeOf L) (elemTy C.elems) tys tys' :=
-        ⟨fun i T h => e (i, T) h ▸ hT.1 i T h, fun i T h => e (i, T) h ▸ hT.2.1 i T h, hT.2.2⟩
-      rw [atTy_eq hO hr hT' hf]
+    · have hT' : TysAt O C.names qt (TeOf L) (elemTy C.elems) tys tys' :=
+        ⟨fun i T h => e (i, T) h ▸ hT.1 i T h, fun i T h => e (i, T) h ▸ hT.2.1 i T h, hT.2.2.1,
+          fun i T h hq => e (i, T) h ▸ hT.2.2.2 i T h hq⟩
+      rw [atTy_eq hO hr hT' hf (fnTy_erase hB.toBaseCore hT hf he)]
       exact hg
     · exact fnTy_erase hB.toBaseCore hT hf he
   have e := data_erase hO (fun _ _ h => fnTy_erase hB.toBaseCore hT h.1)

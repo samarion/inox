@@ -89,7 +89,7 @@ theorem encOracle_admitsCtx (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (
     (hG : ∀ T k, (T, k) ∈ G → ∀ ts u, encTy N T = .FunctionType ts u → (∀ t ∈ ts, intOrBool t = true) →
       intOrBool u = true → T = .FunctionType ts u ∧ k = .fn (ts.map ibKind) (ibKind u))
     (hA : ∀ t k, (t, k) ∈ G → Admits (encOracle O Ps P N R E T0 S0 G L) Ps P N R E T0 S0 t k)
-    (hTy : TysAt O N (TeOf Te) T0 [] [])
+    (hTy : TysAt O N S0.quant (TeOf Te) T0 [] [])
     (hArg : ∀ ts : List Ty, (∀ t ∈ ts, intOrBool t = true) → S0.cmpArgs (ts.map ibKind) = true →
       ArgTy S0 N (fun i T => T = T0 i) (.TupleType ts) (.tuple (ts.map ibKind)))
     (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u, intOrBool u = true →
@@ -164,7 +164,7 @@ theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) 
     (hG : ∀ T k, (T, k) ∈ G → ∀ ts u, encTy N T = .FunctionType ts u → (∀ t ∈ ts, intOrBool t = true) →
       intOrBool u = true → T = .FunctionType ts u ∧ k = .fn (ts.map ibKind) (ibKind u))
     (hA : ∀ t k, (t, k) ∈ G → Admits (encOracle O Ps P N R E T0 S0 G L) Ps P N R E T0 S0 t k)
-    (hTy : TysAt O N (TeOf Te) T0 [] [])
+    (hTy : TysAt O N S0.quant (TeOf Te) T0 [] [])
     (hArg : ∀ ts : List Ty, (∀ t ∈ ts, intOrBool t = true) → S0.cmpArgs (ts.map ibKind) = true →
       ArgTy S0 N (fun i T => T = T0 i) (.TupleType ts) (.tuple (ts.map ibKind)))
     (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u, intOrBool u = true →

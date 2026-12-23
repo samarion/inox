@@ -76,7 +76,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (hTW : ∀ Q, O.TypingWF Q) (hok : C.Ok) (hi : Re.interps = allInterps C R0 Re)
     {G0 : List Inst} {LC : LamsCert} (h : checkVars L C G0 LC R0 Re = true)
     (hid : InterpsDeclared R0)
-    (hL : O.LamsIn R0.program LC.lams) (hLS : LC.Subst C R0 Re) (hit : InputRead.InterpsTyped O R0) {plain : Ty → Prop}
+    (hL : O.LamsIn R0.program LC.lams) (hLS : LC.Subst C R0 Re) (hQc : PolyQClosed C) (hit : InputRead.InterpsTyped O R0) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re LC.entries) C R0 Re plain)
     [KeepsAdmitted (varOracle O C R0 Re LC.entries) Re.program]
     (hno : ∀ O1 : Oracle, O1.Sound → (∀ Q, O1.TypingWF Q) → O1.Respects → O1.ExtCoherent →
@@ -125,12 +125,12 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     rw [e] at hty
     exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
   have hU := unintsAt_of hO hTA hok h hi hc hfa hpl har hdc hUD hb hpf hef hm hit hP
-  obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR (hTW _) hok h hi' hc hU hne htot
+  obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR (hTW _) hok h hi' hc hQc hU hne htot
     hfns hsc hvc hvs (sigOfCheck_sound hc).2.1 how hel hf hk hs'
   exact hno _ h1 hW1 (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
-    (allInterps_typed hO hTA hR hTW hok h hi hc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc
+    (allInterps_typed hO hTA hR hTW hok h hi hc hQc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc
       (sigOfCheck_sound hc).2.1 how hel hf hk
-      (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hfns hsc hvs (sigOfCheck_sound hc).2.1
+      (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hQc hU hne htot hfns hsc hvs (sigOfCheck_sound hc).2.1
         how hel hf hk) hm hit hP) vs' hs1
 
 end

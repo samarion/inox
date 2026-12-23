@@ -145,9 +145,9 @@ theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hE : O.ExtCoherent) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
     (hi : Re.interps = mergeInterps C.plain.sig Re) (h : checkFns L C lams es G0 LC R0 Re = true)
     (hid : InterpsDeclared R0) (hL : O.LamsIn R0.program LC.lams)
-    (hLS : LC.Subst C R0 Re)
+    (hLS : LC.Subst C R0 Re) (hQc : PolyQClosed C)
     {plain : Ty → Prop} (hk : Keeps (fnOracle O C R0 Re LC.entries) Re.program plain)
-    (hp : ∀ Te tys tys', TysAt (fnOracle O C R0 Re LC.entries) C.names (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
+    (hp : ∀ Te tys tys', TysAt (fnOracle O C R0 Re LC.entries) C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
       FnsTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
         OwnedC (fnOracle O C R0 Re LC.entries) Re.program C.names (relAt (fnOracle O C R0 Re LC.entries) C R0 Re)
           (elemsAt C) i)
@@ -185,7 +185,7 @@ theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (fitAll_poly (by
       have h := H.cover
       simp only [coverCheck, Bool.and_eq_true] at h
-      exact h.1.1.1.1.1.1.1.1.1.2) H.fit hUD) H.sig
+      exact h.1.1.1.1.1.1.1.1.1.2) H.fit hUD) H.sig hQc
     (unintsAt_nil H.unint) H.ne H.total hf (sigOfCheck_sound H.sig).2.1 H.own H.elems hk hp H.fns H.fnSorts H.varFns hin hno
 
 end

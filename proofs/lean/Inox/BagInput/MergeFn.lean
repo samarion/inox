@@ -116,7 +116,7 @@ theorem noBag_key {N : Names} {t : Ty} (ht : keyTy t = true) : noBag N t = true 
 no bag. -/
 theorem rel_mergeFn {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
-    {Te : Nat → Ty → Prop} (hT : TysAt O N Te T0 [] []) {K V : Ty} (hK : encTy N K = K)
+    {Te : Nat → Ty → Prop} (hT : TysAt O N S.quant Te T0 [] []) {K V : Ty} (hK : encTy N K = K)
     (hV : encTy N V = V) (hKb : noBag N K = true) (hVb : noBag N V = true) {m a b : Id}
     (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) (hfl : S.flatFns = false)
     {kk kv : Kind}

@@ -24,7 +24,7 @@ theorem Coverage.encoded_at {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
     (hF : Funs O Ps P C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot))
     (hW : OneWay O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot))
     (hpe : partialFns P = partialFns Ps) (hsk : partialFns P = true → C.sig.skips = true) {env env' : Env}
-    (hT : TysAt O C.names (TeOf C.elems) T0 (env_types env) (env_types env'))
+    (hT : TysAt O C.names qt (TeOf C.elems) T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, C.vars.lookup x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧
         Rel O P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) k v v')

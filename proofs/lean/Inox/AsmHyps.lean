@@ -28,7 +28,7 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value 
 section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
-  (hT : TysAt O N Te T0 tys tys')
+  (hT : TysAt O N S.quant Te T0 tys tys')
 include hB hSo hC hT
 
 /-- The typing of the parameters of the encoding of a quantifier none of whose parameters is of

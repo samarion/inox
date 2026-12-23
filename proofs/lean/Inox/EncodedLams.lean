@@ -157,7 +157,7 @@ theorem encOracle_closure (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hn
     {Te : Nat → Ty → Prop} {cl w : Bool} {Γ : Id → Option Kind} {ps ps' : List Param}
     {body body' : Expr}
     (he : Encodes N S Te cl Γ (.Lambda ps body) (.Lambda ps' body') (.fn (ts.map ibKind) (ibKind u)) w)
-    (hTy : TysAt O N Te T0 [] []) (hps : param_types ps = ts)
+    (hTy : TysAt O N S.quant Te T0 [] []) (hps : param_types ps = ts)
     (hArg : S.cmpArgs (ts.map ibKind) = true →
       ArgTy S N (fun i T => T = T0 i) (.TupleType ts) (.tuple (ts.map ibKind)))
     {Q : Id → Value → Prop} {vars' : List Binding}

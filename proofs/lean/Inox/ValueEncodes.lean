@@ -254,7 +254,7 @@ def PureEnc (O : Oracle) (N : Names) (S : Sig) (T0 : Nat → Ty) (K : EncCfg) (c
   ∀ c, PureCtx O P gt L u ps b tys vars c →
     gapFree N K (.Lambda ps b) = true ∧
     bagsOk K P gt (env_subst O tys) c (.Lambda ps b) = true ∧
-    ∃ Te : Nat → Ty → Prop, TysAt O N Te T0 tys (encTBs N tys) ∧ Fit N S Te K cs ss gt (env_subst O tys) ∧
+    ∃ Te : Nat → Ty → Prop, TysAt O N S.quant Te T0 tys (encTBs N tys) ∧ Fit N S Te K cs ss gt (env_subst O tys) ∧
     (S.cmpArgs (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))) = true →
       ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
         (.tuple (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps))))))
@@ -275,7 +275,7 @@ def LamEnc (O : Oracle) (N : Names) (S : Sig) (T0 : Nat → Ty) (K : EncCfg) (P 
     ∃ (Te' : Nat → Ty → Prop) (cl ub : Bool) (Γ : Id → Option Kind) (ps' : List Param) (b' : Expr)
       (tys' : List TypeBinding),
       Encodes N S Te' cl Γ (.Lambda ps b) (.Lambda ps' b') (kindOf K (.FunctionType ts u)) ub ∧
-      TysAt O N Te' T0 tys tys' ∧
+      TysAt O N S.quant Te' T0 tys tys' ∧
       (S.cmpArgs (kindsOf K ts) = true →
         ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
           (.tuple (kindsOf K ts))) ∧
