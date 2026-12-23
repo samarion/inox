@@ -779,11 +779,11 @@ theorem set_elems_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P :
     (h : LTyped O P K C E (.mset A k) (.SetType U) v (.SetV B xs'))
     (hc : VK K C (.mset A k) v (.SetV B xs') CT) :
     ∀ w ∈ xs', ∃ u, (LTyped O P K C E k U u w ∧ VK K C k u w CT) ∧
-      ∀ cs ss, Part cs ss E (.SetType U) v E U u := by
+      ∀ rep cs ss, Part rep cs ss E (.SetType U) v E U u := by
   intro w hw
   obtain ⟨b, xs, rfl, -, hxs, -⟩ := (has_type_set hO hTW).mp h.1
   obtain ⟨u, hu, r⟩ := hc.2 w hw
-  exact ⟨u, ⟨⟨hxs u hu, vk_all r⟩, r⟩, fun _ _ => .elem hu⟩
+  exact ⟨u, ⟨⟨hxs u hu, vk_all r⟩, r⟩, fun _ _ _ => .elem hu⟩
 
 theorem without_functions_sublist {xs ys : List Value} (h : ys.Sublist xs) :
     (without_functions ys).Sublist (without_functions xs) := by
@@ -867,7 +867,7 @@ theorem set_sub_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : P
     (hc : VK K C (.mset A k) v (.SetV B xs') CT) (p : Value → Bool) :
     ∃ u, (LTyped O P K C E (.mset A k) (.SetType U) u (.SetV B (xs'.filter p)) ∧
       VK K C (.mset A k) u (.SetV B (xs'.filter p)) CT) ∧
-      ∀ cs ss, Part cs ss E (.SetType U) v E (.SetType U) u := by
+      ∀ rep cs ss, Part rep cs ss E (.SetType U) v E (.SetType U) u := by
   classical
   obtain ⟨b, xs, rfl, hb, hxs, f, hd⟩ := (has_type_set hO hTW).mp h.1
   let ys := xs.filter fun x => decide (∃ x' ∈ xs'.filter p, VK K C k x x' CT)
@@ -878,7 +878,7 @@ theorem set_sub_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : P
     exact ⟨x, List.mem_filter.mpr ⟨hx, decide_eq_true ⟨x', hx', hr⟩⟩, hr⟩
   exact ⟨.SetV b ys, ⟨⟨(has_type_set hO hTW).mpr ⟨b, ys, rfl, hb,
     fun x hx => hxs x (hs.subset hx), f, distinct_sublist hO hs hd⟩, vk_all hv⟩, hv⟩,
-    fun _ _ => .subset hs⟩
+    fun _ _ _ => .subset hs⟩
 
 /-- The default and the values that keys find in a lowered map are lowerings of values of the
 types, and, where a value has one lowering, so are the keys that find another than the default. -/
@@ -888,29 +888,29 @@ theorem map_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Progr
     (h : LTyped O P K C E (.mmap A B k w) (.MapType U W) v (.MapV A' B' es d))
     (hc : VK K C (.mmap A B k w) v (.MapV A' B' es d) CT) :
     (∃ u, (LTyped O P K C E w W u d ∧ VK K C w u d CT) ∧
-        ∀ cs ss, Part cs ss E (.MapType U W) v E W u) ∧
+        ∀ rep cs ss, Part rep cs ss E (.MapType U W) v E W u) ∧
       ∀ a ∈ entryKeys es, (∃ u, (LTyped O P K C E w W u (mget es d a) ∧ VK K C w u (mget es d a) CT) ∧
-          ∀ cs ss, Part cs ss E (.MapType U W) v E W u) ∧
+          ∀ rep cs ss, Part rep cs ss E (.MapType U W) v E W u) ∧
         (FnD (fun x x' => VK K C w x x' CT) → canonD (mget es d a) ≠ canonD d →
           ∃ u, (LTyped O P K C E k U u a ∧ VK K C k u a CT) ∧
-            ∀ cs ss, Part cs ss E (.MapType U W) v E U u) := by
+            ∀ rep cs ss, Part rep cs ss E (.MapType U W) v E U u) := by
   obtain ⟨kt, vt, xs, d0, rfl, -, -, hd, hxs, -⟩ := (has_type_map hO hTW).mp h.1
   obtain ⟨_, hr0, hc⟩ := hc
   cases hr0 with
   | leaf h => simp [isLeaf] at h
   | map hes hd0 =>
   have hd' := vk_rep.mpr ⟨_, hd0, hc.1⟩
-  refine ⟨⟨d0, ⟨⟨hd, vk_all hd'⟩, hd'⟩, fun _ _ => .default⟩, fun a ha => ?_⟩
+  refine ⟨⟨d0, ⟨⟨hd, vk_all hd'⟩, hd'⟩, fun _ _ _ => .default⟩, fun a ha => ?_⟩
   obtain ⟨u, -, hk, hv⟩ := hc.2.2.1 a ha
   rcases mget_mem _ _ u with he | ⟨b', hb', he⟩
   · rw [he] at hv
     have hv := vk_rep.mpr ⟨_, hd0, hv⟩
-    exact ⟨⟨d0, ⟨⟨hd, vk_all hv⟩, hv⟩, fun _ _ => .default⟩, fun hf hn => absurd (hf _ _ _ hv hd') hn⟩
+    exact ⟨⟨d0, ⟨⟨hd, vk_all hv⟩, hv⟩, fun _ _ _ => .default⟩, fun hf hn => absurd (hf _ _ _ hv hd') hn⟩
   · obtain ⟨b, w0, hb, hbr, hwr⟩ := repVE_mem hes hb'
     have hk' := vk_rep.mpr ⟨_, hbr, Own.vk_leftD k _ _ _ hk he.symm⟩
     have hv := vk_rep.mpr ⟨_, hwr, hv⟩
-    exact ⟨⟨_, ⟨⟨(hxs _ _ hb).2, vk_all hv⟩, hv⟩, fun _ _ => .value hb⟩,
-      fun _ _ => ⟨b, ⟨⟨(hxs _ _ hb).1, vk_all hk'⟩, hk'⟩, fun _ _ => .key hb⟩⟩
+    exact ⟨⟨_, ⟨⟨(hxs _ _ hb).2, vk_all hv⟩, hv⟩, fun _ _ _ => .value hb⟩,
+      fun _ _ => ⟨b, ⟨⟨(hxs _ _ hb).1, vk_all hk'⟩, hk'⟩, fun _ _ _ => .key hb⟩⟩
 
 /-- The value of a map at a key is its default or that which one of its keys finds. -/
 theorem eval_select (hD : DataOk D) {t m : SmtTerm} {A B : Ty} {A' B' : Ty} {es : List MapEntry}
@@ -1012,7 +1012,7 @@ include hO hTW hD hR hK
 /-- Each step from a term that holds a value of its type of which `Q` holds is one, unless one of its
 conditions holds, where `Q` holds of the parts of the values that it holds of. -/
 theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
-    (hQ : ∀ {E T v E' T' v'}, Part cs ss E T v E' T' v' → Q E T v → Q E' T' v') (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
+    (hQ : ∀ {E T v E' T' v'}, Part C.rep cs ss E T v E' T' v' → Q E T v → Q E' T' v') (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     (hdefs : DefsOk M sc.defs) (hdf : DfltsOk M sc.dflts) (hfo : FoCtors sc.fo K.kinds)
     (hKA : AnyFields K) {r : TRef}
     (hr : RefHoldAt D O (.Program fns cs ss is fe ft) K C CT M Q r) :
@@ -1102,7 +1102,7 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
           rw [trV, trVl_eq, hBA] at hz
           have hmem := setOf_inj M.usortDom A1 (fun w hw => (hws w hw).1) hcx (by simpa using hz)
           refine ⟨bs, hc, u, .SetV B (xs'.filter fun x => decide (trV D x ∈ ws)), ⟨?_, ?_, hu, huV⟩,
-            hQ (hp _ _) hq⟩
+            hQ (hp _ _ _) hq⟩
           · rw [heS, trV, trVl_eq, hBA]
             congr 1
             refine setOf_ext M.usortDom A1 (fun w hw => (hws w (hsub w hw)).1)
@@ -1135,7 +1135,7 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
       simp only [SmtValue.Boolean.injEq, decide_eq_true_eq, trVl_eq] at hl
       obtain ⟨w', hw', hea⟩ := List.mem_map.mp hl
       obtain ⟨u, hu, hp⟩ := set_elems_typed hO hTW hT hV w' hw'
-      exact ⟨bs, hc, u, w', ⟨hea.symm, hxs w' hw', hu⟩, hQ (hp _ _) hq⟩
+      exact ⟨bs, hc, u, w', ⟨hea.symm, hxs w' hw', hu⟩, hQ (hp _ _ _) hq⟩
     · cases hm
   · -- a map
     next U W =>
@@ -1152,9 +1152,9 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
           subst hmz
           obtain ⟨w', hw', hwB, hor⟩ := eval_select (t := t) hD he hA
           rcases hor with rfl | ⟨e, hee, rfl, -, -⟩
-          · exact .inr ⟨bs, hc, u, _, ⟨hw', hwB, hu⟩, hQ (hp _ _) hq⟩
+          · exact .inr ⟨bs, hc, u, _, ⟨hw', hwB, hu⟩, hQ (hp _ _ _) hq⟩
           · obtain ⟨u, hu, hp⟩ := (hes e hee).1
-            exact .inr ⟨bs, hc, u, _, ⟨hw', hwB, hu⟩, hQ (hp _ _) hq⟩
+            exact .inr ⟨bs, hc, u, _, ⟨hw', hwB, hu⟩, hQ (hp _ _ _) hq⟩
         · cases hmt
       · obtain ⟨⟨m, d'⟩, hmd, hm⟩ := List.mem_flatMap.mp hm
         split at hm
@@ -1168,7 +1168,7 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
           simp only at hd'
           rcases List.mem_cons.mp hm with hm | hm
           · cases hm
-            exact .inr ⟨bs, hc, u, d, ⟨hd', hdB, hu⟩, hQ (hp _ _) hq⟩
+            exact .inr ⟨bs, hc, u, d, ⟨hd', hdB, hu⟩, hQ (hp _ _ _) hq⟩
           · split at hm
             swap
             · cases hm
@@ -1190,7 +1190,7 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
                 · exact absurd rfl hwd
                 · obtain ⟨u, hu, hp⟩ := (hes a ha).2 hf fun h =>
                     hwd ((Inox.Joined.trV_canonD_eq hD (Inox.Joined.hasV_eqTys hA).2 hwB hdB).mpr h)
-                  exact .inr ⟨bs, hc, u, _, ⟨hkt.symm, haA, hu⟩, hQ (hp _ _) hq⟩
+                  exact .inr ⟨bs, hc, u, _, ⟨hkt.symm, haA, hu⟩, hQ (hp _ _ _) hq⟩
             · cases hmt
         · cases hm
     · cases hm
@@ -1292,7 +1292,7 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
 /-- Each step from a term that holds a value of its type of which `Q` holds is one, unless one of its
 conditions holds, where `Q` holds of the parts of the values that it holds of. -/
 theorem steps_soundAt {Q : Env → Ty → Value → Prop}
-    (hQ : ∀ {E T v E' T' v'}, Part cs ss E T v E' T' v' → Q E T v → Q E' T' v') (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
+    (hQ : ∀ {E T v E' T' v'}, Part C.rep cs ss E T v E' T' v' → Q E T v → Q E' T' v') (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     (hdefs : DefsOk M sc.defs) (hdf : DfltsOk M sc.dflts) (hfo : FoCtors sc.fo K.kinds)
     (hKA : AnyFields K) {r : TRef}
     (hr : RefHoldAt D O (.Program fns cs ss is fe ft) K C CT M Q r) :
@@ -1308,7 +1308,7 @@ theorem steps_soundAt {Q : Env → Ty → Value → Prop}
     · split at hm
       · next hz => cases hm; exact .inr ⟨bs, hc, v, w, ⟨by rw [← he, ← hz]; exact hd.symm, h⟩, hq⟩
       · cases hm
-  · exact partSteps_soundAt hO hTW hD hK hQ hty hwf hdefs hdf hfo hKA hr G r' hm
+  · exact partSteps_soundAt hO hTW hD hR hK hQ hty hwf hdefs hdf hfo hKA hr G r' hm
 
 /-- Each step from a term that holds a value of its type is one, unless one of its conditions
 holds. -/

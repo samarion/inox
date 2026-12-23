@@ -4,11 +4,13 @@ import Inox.Lowered.TypingOf
 /-!
 # The parts of a value at a type
 
-`Part cs ss E T v E' T' v'` says that the value `v'` is a part of the value `v` of the type `T` in the
+`Part rep cs ss E T v E' T' v'` says that the value `v'` is a part of the value `v` of the type `T` in the
 environment `E`, of the type `T'` in the environment `E'`, by cases on `T`: the value itself at the base
 of a refinement, the components of a tuple or of a dependent tuple, the elements of a set or of a bag,
 the subsets of a set, the keys, the values and the default of a map, the fields of a value of a
-datatype, and the value at what a type parameter stands for.
+datatype, and the value at what a type parameter stands for. The fields are those that `rep` gives,
+which are the fields that the value stores but where its sort is a quotient, of which `rep` chooses the
+representations.
 -/
 
 namespace Inox.Joined
@@ -26,34 +28,36 @@ inductive ParamPart : Env → List Param → List Value → Env → Ty → Value
 
 /-- `v'` is a part of the value `v` of the type `T` in the environment `E`, of the type `T'` in the
 environment `E'`. -/
-inductive Part (cs : List Constructor) (ss : List ADTSort) : Env → Ty → Value → Env → Ty → Value → Prop
+inductive Part (rep : Id → List Ty → List Value → List Value) (cs : List Constructor) (ss : List ADTSort) :
+    Env → Ty → Value → Env → Ty → Value → Prop
   | base {E : Env} {y : Id} {U : Ty} {p : Expr} {v : Value} :
-      Part cs ss E (.RefinementType y U p) v E U v
+      Part rep cs ss E (.RefinementType y U p) v E U v
   | tuple {E : Env} {Ts : List Ty} {vs : List Value} {j : Nat} {T : Ty} {v : Value}
-      (hT : Ts[j]? = some T) (hv : vs[j]? = some v) : Part cs ss E (.TupleType Ts) (.TupleV vs) E T v
+      (hT : Ts[j]? = some T) (hv : vs[j]? = some v) : Part rep cs ss E (.TupleType Ts) (.TupleV vs) E T v
   | sigma {E E' : Env} {ps : List Param} {U T : Ty} {vs : List Value} {v : Value}
       (h : ParamPart E (ps ++ [.Param "" U]) vs E' T v) :
-      Part cs ss E (.SigmaType ps U) (.TupleV vs) E' T v
+      Part rep cs ss E (.SigmaType ps U) (.TupleV vs) E' T v
   | elem {E : Env} {U b : Ty} {xs : List Value} {x : Value} (h : x ∈ xs) :
-      Part cs ss E (.SetType U) (.SetV b xs) E U x
+      Part rep cs ss E (.SetType U) (.SetV b xs) E U x
   | subset {E : Env} {U b : Ty} {xs ys : List Value} (h : ys.Sublist xs) :
-      Part cs ss E (.SetType U) (.SetV b xs) E (.SetType U) (.SetV b ys)
+      Part rep cs ss E (.SetType U) (.SetV b xs) E (.SetType U) (.SetV b ys)
   | bagElem {E : Env} {U b : Ty} {xs : List BagEntry} {x : Value} {n : Int}
-      (h : BagEntry.BagEntry x n ∈ xs) : Part cs ss E (.BagType U) (.BagV b xs) E U x
+      (h : BagEntry.BagEntry x n ∈ xs) : Part rep cs ss E (.BagType U) (.BagV b xs) E U x
   | key {E : Env} {U W kt vt : Ty} {xs : List MapEntry} {d x y : Value}
-      (h : MapEntry.MapEntry x y ∈ xs) : Part cs ss E (.MapType U W) (.MapV kt vt xs d) E U x
+      (h : MapEntry.MapEntry x y ∈ xs) : Part rep cs ss E (.MapType U W) (.MapV kt vt xs d) E U x
   | value {E : Env} {U W kt vt : Ty} {xs : List MapEntry} {d x y : Value}
-      (h : MapEntry.MapEntry x y ∈ xs) : Part cs ss E (.MapType U W) (.MapV kt vt xs d) E W y
+      (h : MapEntry.MapEntry x y ∈ xs) : Part rep cs ss E (.MapType U W) (.MapV kt vt xs d) E W y
   | default {E : Env} {U W kt vt : Ty} {xs : List MapEntry} {d : Value} :
-      Part cs ss E (.MapType U W) (.MapV kt vt xs d) E W d
+      Part rep cs ss E (.MapType U W) (.MapV kt vt xs d) E W d
   | field {E E' : Env} {s c c0 s0 : Id} {args tps : List Ty} {vs : List Value} {fields : List Param}
       {tparams : List Id} {inv eq : Option Id} {T : Ty} {v : Value}
       (hc : lookup_ctor cs c = .Ok (.Constructor c0 s fields))
       (hs : lookup_sort ss s = .Ok (.Sort s0 tparams inv eq))
-      (h : ParamPart (.Env (bind_types tparams args (env_types E)) []) fields vs E' T v) :
-      Part cs ss E (.ADTType s args) (.ADTV c tps vs) E' T v
+      (h : ParamPart (.Env (bind_types tparams args (env_types E)) []) fields
+        (rep c tps vs) E' T v) :
+      Part rep cs ss E (.ADTType s args) (.ADTV c tps vs) E' T v
   | param {E : Env} {x y : Id} {U : Ty} {uenv : List TypeBinding} {v : Value}
       (h : lookup_type (env_types E) x = some (.TypeBinding y U uenv)) :
-      Part cs ss E (.TypeParameter x) v (.Env uenv []) U v
+      Part rep cs ss E (.TypeParameter x) v (.Env uenv []) U v
 
 end Inox.Joined

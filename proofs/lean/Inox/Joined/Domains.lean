@@ -43,7 +43,7 @@ inductive Reached (O : Oracle) (P : Program) (S : Env → Ty → Value → Prop)
       (h : Reached O P S (.Env tys vs) T v)
       (hl : ∀ z ∈ fvT T, lookup_var vs' z = lookup_var vs z) : Reached O P S (.Env tys vs') T v
   | part {E E' : Env} {T T' : Ty} {v v' : Value} (h : Reached O P S E T v)
-      (hp : Part (pCs P) (pSs P) E T v E' T' v') : Reached O P S E' T' v'
+      (hp : Part (fun _ _ vs => vs) (pCs P) (pSs P) E T v E' T' v') : Reached O P S E' T' v'
   | result {E E' : Env} {T U : Ty} {v r : Value} {xs : List Value} {n : Int}
       (h : Reached O P S E T v) (hT : resultTy E T xs = some (E', U)) (hx : ArgsOfClo O P v xs)
       (ha : apply O P true n v xs = .Ok r) : Reached O P S E' U r
